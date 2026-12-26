@@ -209,6 +209,8 @@ type AppState struct {
 	CommandOpen      *core.Signal[bool]
 	NewWorkspaceOpen *core.Signal[bool]
 
+	// closedFolderNotices are the folders whose notice the user closed, by session.
+	closedFolderNotices *core.Signal[map[string]string]
 	// WorkspaceCreation is the New Workspace dialog's keyed creation in flight, nil when idle.
 	WorkspaceCreation *core.Signal[*protocol.CreationSnapshot]
 
@@ -641,6 +643,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		ShowArchived:         core.NewSignal(cx, false),
 		CommandOpen:          core.NewSignal(cx, false),
 		NewWorkspaceOpen:     core.NewSignal(cx, false),
+		closedFolderNotices:  core.NewSignalFunc(cx, map[string]string(nil), nil),
 		WorkspaceCreation:    core.NewSignal[*protocol.CreationSnapshot](cx, nil),
 		AddHostOpen:          core.NewSignal(cx, false),
 		SSHSetup:             newSSHSetupState(cx),

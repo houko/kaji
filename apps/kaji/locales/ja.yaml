@@ -412,6 +412,10 @@ sessionTurnStalled:
   message: "{minutes} 分間進捗がないため、このターンを停止しました"
 sessionTurnStalledTools:
   message: "実行中だったツール：{tools}"
+sessionTurnRepeated:
+  message: "同じ呼び出しを繰り返していたため、このターンを停止しました"
+sessionTurnRepeatedCall:
+  message: "{tool} が同じ入力と結果で {calls} 回続けて実行されました"
 turnRetrySeconds:
   message: "モデルに接続できませんでした。{seconds} 秒後に再試行します（{attempt}/{limit} 回目）"
 turnRetryMinutes:
@@ -3249,6 +3253,12 @@ subagentDetachTitle:
   message: "サブエージェントを切り離しますか？"
 subagentDetachMessage:
   message: "{title} はこの一覧から外れ、独立したセッションとして続行します。"
+sessionFolder:
+  message: "このセッションは {folder} で作業しています"
+sessionFolderGo:
+  message: "ワークスペースへ移動"
+sessionFolderOpen:
+  message: "ワークスペースとして開く"
 subagentParent:
   message: "親セッション"
 subagentStatusRunning:
@@ -3799,6 +3809,14 @@ autoReviewModelInherit:
   message: "自動"
 autoReviewSaveError:
   message: "自動レビューの設定を更新できません"
+backupModelsTitle:
+  message: "予備のモデル"
+backupModelsHint:
+  message: "利用枠の使い切り、ログインの拒否、長引く障害などでモデルが止まると、ここで最初に使えるモデルがそのターンを続けます。別のエージェントのモデルにはチャット履歴が渡されます。"
+backupModelsAdd:
+  message: "モデルを追加"
+modelHandover:
+  message: "{from} が止まったため、{to} が続けます。"
 settingsLimitsTitle:
   message: 上限
 settingsLimitsFooter:
@@ -8023,6 +8041,12 @@ phoneAlwaysAllowAsk:
   message: "{tool} を常に許可しますか？"
 phoneAlwaysAllowScope:
   message: "このセッションは今後、内容にかかわらず {tool} を使う前に確認しません。"
+phoneAlwaysAllowCommandScope:
+  message: "このセッションは今後、引数が違っても {command} を実行する前に確認しません。"
+phoneAlwaysAllowExactAsk:
+  message: "このコマンドを常に許可しますか？"
+phoneAlwaysAllowExactScope:
+  message: "このセッションは今後、このコマンドとまったく同じものを実行する前に確認しません。ほかのコマンドは引き続き確認します。"
 phoneAlwaysAllowed:
   message: "常に許可しました"
 phoneApproved:
@@ -8625,6 +8649,20 @@ shortcutPromptPrevious:
   message: 前の自分のメッセージへ
 shortcutPromptNext:
   message: 次の自分のメッセージへ
+composerSendLater:
+  message: "後で送信"
+trayLaterCount:
+  message: "後で送信 {count} 件"
+laterCustomTitle:
+  message: "送信する時刻"
+laterSchedule:
+  message: "予約"
+laterWithdrawn:
+  message: "予約した送信を取り消しました"
+laterWithdraw:
+  message: "予約した送信を取り消す"
+laterNotSent:
+  message: "送信できませんでした: {error}"
 referenceCopy:
   message: "参照としてコピー"
 # The deploy panel ships without Japanese.

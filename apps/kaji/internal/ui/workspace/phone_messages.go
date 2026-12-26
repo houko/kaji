@@ -103,6 +103,7 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 						return t.entry(cx, item)
 					}),
 					t.empty(cx),
+					t.recap(cx),
 					t.asks(cx),
 					t.delivery(cx),
 					t.pending(cx),
@@ -276,6 +277,12 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 	if lim := first.Item.Limit; lim != nil {
 		return phoneNote(cx, turnLimitIcon(*lim), colors.Waiting, func() string { return turnLimitText(cx, *lim) })
 	}
+	if r := first.Item.Retry; r != nil {
+		return core.View{TestID: "turn-retry-notice", Children: []core.Node{phoneNote(cx, lucide.RefreshCw, colors.Waiting, func() string { return withReason(turnRetryText(cx, *r), r.Error) })}}
+	}
+	if h := first.Item.Handover; h != nil {
+		return core.View{TestID: "model-handover-row", Children: []core.Node{phoneNote(cx, lucide.ArrowRightLeft, colors.Waiting, func() string { return withReason(modelHandoverText(cx, app, first.Item), h.Error) })}}
+	}
 	switch first.Item.Type {
 	case protocol.TimelineUserMessage:
 		return t.bubble(cx, row)
@@ -339,6 +346,22 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 		return timelineRowNode(cx, app, t.sessionID, row, t.conv, t.promptRefs)
 	}
 	return phoneNote(cx, lucide.Info, colors.Faint, func() string { return item().Text })
+}
+
+// withReason is text with what the agent reported on the line below it.
+func withReason(text, reason string) string {
+	if reason = strings.TrimSpace(reason); reason != "" {
+		text += "\n" + reason
+	}
+	return text
+}
+
+// recap says where the session stands, for a user who comes back to it. It goes with the next turn.
+func (t *phoneThread) recap(cx *core.Scope) core.Node {
+	text := func() string { return currentRecap(t.app) }
+	return core.Show{When: func() bool { return text() != "" }, Then: func(cx *core.Scope) core.Node {
+		return core.View{TestID: "session-recap", LabelFunc: saying(cx, locales.SessionRecap), Children: []core.Node{phoneNote(cx, lucide.ClockFading, t.colors.Faint, text)}}
+	}}
 }
 
 // event is something the daemon told the session about, as another session finishing. Pressing it opens the session it came from.

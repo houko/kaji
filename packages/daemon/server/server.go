@@ -31,6 +31,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/bots"
 	"github.com/yldm-ai/kaji/packages/daemon/browsertools"
 	"github.com/yldm-ai/kaji/packages/daemon/canvas"
+	"github.com/yldm-ai/kaji/packages/daemon/cloud"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/deploy"
 	"github.com/yldm-ai/kaji/packages/daemon/files"
@@ -100,6 +101,8 @@ type Options struct {
 	ResourceThresholds     *resources.Thresholds
 	// MachineLoad overrides the machine status that placement measures (tests).
 	MachineLoad func() protocol.MachineStatus
+	// Cloud replaces the clouds and machines of cloud nodes (tests).
+	Cloud *CloudOptions
 	// RemoteDesktopBackend replaces the OS screen capture and input backend (tests).
 	RemoteDesktopBackend remotedesktop.Backend
 	// RemoteDesktopDevices replaces the attached phones and emulators (tests); with a RemoteDesktopBackend and without this there are none.
@@ -141,9 +144,11 @@ type Daemon struct {
 	skills    *skills.Manager
 	tunnels   *tunnels.Manager
 	hub       *hub.Manager
-	speech    *speech.Service
-	mcp       *mcp.Server
-	prompts   *prompts.Library
+	// cloud owns the machines that this daemon created in public clouds (see cloud.go).
+	cloud   *cloud.Manager
+	speech  *speech.Service
+	mcp     *mcp.Server
+	prompts *prompts.Library
 	// reviews runs the review session (see handlers_review.go).
 	reviews   *review.Runner
 	watcher   *workspaceWatcher
@@ -430,6 +435,7 @@ func Start(opts Options) (*Daemon, error) {
 	am.SetSecretSource(sessionSecrets{d: d})
 	am.SetWorktreeEnv(d.sessionWorktreeEnv)
 	am.SetSharedMcpServers(d.sharedMcpServers)
+	am.SetWorktreeLister(d.git.ListWorktrees)
 	am.SetHandoffTokenBudget(func() int { return d.cfgMgr.Config().EffectiveHandoffTokenBudget() })
 	am.SetTurnStallMinutes(func() int { return cfgMgr.Config().TurnStallMinutes })
 	am.SetLimitConfig(cfgMgr.Config)
@@ -617,6 +623,9 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc("/ws", d.handleWS)
 	d.startConnectedHosts()
 	d.startPlacement()
+	if err := d.startCloud(); err != nil {
+		d.logger().Error("read cloud nodes; their machines are not watched", "error", err)
+	}
 	mux.HandleFunc("/health", d.handleHealth)
 	mux.HandleFunc("GET "+protocol.FleetPath, d.handleFleetPage)
 	mux.HandleFunc("GET "+protocol.FleetDataPath, d.handleFleetData)
@@ -761,6 +770,9 @@ func (d *Daemon) Close() {
 		d.providers.Close()
 	}
 	d.stopMirrors()
+	if d.cloud != nil {
+		d.cloud.Close()
+	}
 	d.stopConnectedHosts()
 	d.kiln.cancelAll()
 	d.gitHost.Close()
@@ -1212,6 +1224,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			RunningScripts:           true,
 			ScriptOutput:             true,
 			ChildSessionModel:        true,
+			BackupModels:             true,
 			DispatchAttachments:      true,
 			TaskRules:                true,
 			IdempotentArena:          true,
@@ -1235,6 +1248,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Cluster:                  true,
 			AgentWorker:              d.agentWorkers != nil,
 			Placement:                true,
+			CloudNodes:               true,
 			ControlCenter:            true,
 			RemoteDesktop:            true,
 			RemoteDesktopVideo:       d.remoteVideo != nil,
@@ -2824,9 +2838,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, publicDaemonConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		// A client that predates auto_update, placement or turn_retries sends the config without it, which must not change it.
+		// A client that predates auto_update, placement, turn_repeat_calls, turn_retries or backup_models sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Placement: current.Placement, TurnRetries: current.TurnRetries}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Placement: current.Placement, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: current.BackupModels}
 		if err := json.Unmarshal(sm.Data, &next); err != nil {
 			d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, nil, err)
 			return

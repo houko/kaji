@@ -402,6 +402,10 @@ func (la *liveSession) beginGoalTurnLocked(turnID string, src *protocol.SessionM
 		next.Status = protocol.GoalActive
 		next.ResetAt = nil
 		next.RunID = turnID
+	case src != nil && src.Kind == protocol.SessionMessageKindModelBackup && src.TurnID != "" && src.TurnID == g.RunID:
+		// Another model goes on with the goal's turn, which does not count again.
+		next.RunID = turnID
+		row = &protocol.TimelineGoal{Objective: next.Objective, Turn: next.Turns, MaxTurns: next.MaxTurns}
 	default:
 		next.RunID = ""
 	}

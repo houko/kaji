@@ -82,7 +82,9 @@ func TestKajiBackgroundWorkAndSubagentTracks(t *testing.T) {
 }
 func TestKajiTurnLimitCard(t *testing.T)          { sessions.TurnLimitCard(t) }
 func TestKajiTurnStallWatchdog(t *testing.T)      { sessions.TurnStallWatchdog(t) }
+func TestKajiTurnRepeatGuard(t *testing.T)        { sessions.TurnRepeatGuard(t) }
 func TestKajiTurnRetry(t *testing.T)              { sessions.TurnRetry(t) }
+func TestKajiBackupModel(t *testing.T)            { sessions.BackupModel(t) }
 func TestKajiLostSession(t *testing.T)            { sessions.LostSession(t) }
 func TestKajiCompletionTriggers(t *testing.T)     { sessions.CompletionTriggers(t) }
 func TestKajiCompletionForgeTrigger(t *testing.T) { sessions.CompletionForgeTrigger(t) }
@@ -109,6 +111,7 @@ func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
 
 func TestKajiFailedUpload(t *testing.T)            { chat.FailedUpload(t) }
 func TestKajiComposerPowerTools(t *testing.T)      { chat.ComposerPowerTools(t) }
+func TestKajiSendLater(t *testing.T)               { chat.SendLater(t) }
 func TestKajiAttachmentsSentAlone(t *testing.T)    { chat.AttachmentsSentAlone(t) }
 func TestKajiComposerPromptLinks(t *testing.T)     { chat.ComposerPromptLinks(t) }
 func TestKajiPictureMarkup(t *testing.T)           { chat.PictureMarkup(t) }
@@ -129,6 +132,7 @@ func TestKajiChatUXVisualAcceptance(t *testing.T) { chat.ChatUXVisualAcceptance(
 func TestKajiComposerSlim(t *testing.T)           { chat.ComposerSlim(t) }
 func TestKajiStepGroupStaysOpen(t *testing.T)     { chat.StepGroupStaysOpen(t) }
 func TestKajiTurnElapsed(t *testing.T)            { chat.TurnElapsed(t) }
+func TestKajiSessionFolder(t *testing.T)          { chat.SessionFolder(t) }
 func TestKajiUnreadLine(t *testing.T)             { chat.UnreadLine(t) }
 func TestKajiMessageActions(t *testing.T)         { chat.MessageActions(t) }
 func TestKajiCalmTranscript(t *testing.T)         { chat.CalmTranscript(t) }

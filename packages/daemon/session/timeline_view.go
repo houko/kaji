@@ -28,7 +28,7 @@ func buildTrigramBloom(s string) trigramBloom {
 		return b
 	}
 	for i := 0; i <= len(s)-3; i++ {
-		h := (uint32(s[i])*131 + uint32(s[i+1]))*131 + uint32(s[i+2])
+		h := (uint32(s[i])*131+uint32(s[i+1]))*131 + uint32(s[i+2])
 		h ^= h >> 16
 		bit := h & 511
 		b[bit>>6] |= 1 << (bit & 63)

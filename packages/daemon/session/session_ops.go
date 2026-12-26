@@ -43,6 +43,7 @@ func (m *Manager) Reload(ctx context.Context, sessionID string) (protocol.Sessio
 	la.snap.UsageLimit = nil
 	la.usage.settle(false)
 	la.snap.PermissionRules = nil
+	m.armLaterLocked(la, 0)
 	saved, err := m.store.SaveSession(la.snap)
 	if err == nil {
 		la.snap = saved

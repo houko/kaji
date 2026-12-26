@@ -1,6 +1,7 @@
 //go:build unix && !ios && !android
 
-package control
+// The package is external because the server depends on control.
+package control_test
 
 import (
 	"context"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
 
@@ -53,13 +55,13 @@ func runHelperDaemon(args []string) int {
 	return 0
 }
 
-func helperStart(t *testing.T, home string, extra ...string) StartResult {
+func helperStart(t *testing.T, home string, extra ...string) control.StartResult {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := Start(StartOptions{
+	res, err := control.Start(control.StartOptions{
 		Home:    home,
 		Binary:  exe,
 		Args:    append([]string{"--listen", "127.0.0.1:0"}, extra...),
@@ -74,12 +76,12 @@ func helperStart(t *testing.T, home string, extra ...string) StartResult {
 
 func TestStartFindStop(t *testing.T) {
 	home := t.TempDir()
-	if _, ok, err := Find(home); err != nil || ok {
+	if _, ok, err := control.Find(home); err != nil || ok {
 		t.Fatalf("fresh home should have no daemon: ok=%v err=%v", ok, err)
 	}
 
 	res := helperStart(t, home)
-	t.Cleanup(func() { _, _ = Stop(home, StopOptions{Force: true}) })
+	t.Cleanup(func() { _, _ = control.Stop(home, control.StopOptions{Force: true}) })
 	if !res.Spawned || !res.Instance.Healthy || res.Instance.PID == os.Getpid() {
 		t.Fatalf("unexpected start result %+v", res)
 	}
@@ -89,15 +91,15 @@ func TestStartFindStop(t *testing.T) {
 		t.Fatalf("second start should reuse the running daemon: %+v", again)
 	}
 
-	inst, ok, err := Find(home)
+	inst, ok, err := control.Find(home)
 	if err != nil || !ok || !inst.Healthy || inst.PID != res.Instance.PID {
 		t.Fatalf("find = %+v %v %v", inst, ok, err)
 	}
 
 	// A failing shutdown RPC falls back to SIGTERM.
-	stopped, err := Stop(home, StopOptions{
+	stopped, err := control.Stop(home, control.StopOptions{
 		Timeout: 10 * time.Second,
-		RequestShutdown: func(context.Context, Instance) error {
+		RequestShutdown: func(context.Context, control.Instance) error {
 			return errors.New("rpc unavailable")
 		},
 	})
@@ -107,10 +109,10 @@ func TestStartFindStop(t *testing.T) {
 	if stopped.Action != "stopped" || stopped.PID != res.Instance.PID {
 		t.Fatalf("unexpected stop result %+v", stopped)
 	}
-	if ProcessAlive(res.Instance.PID) {
+	if control.ProcessAlive(res.Instance.PID) {
 		t.Fatal("daemon process still alive after stop")
 	}
-	if notRunning, err := Stop(home, StopOptions{}); err != nil || notRunning.Action != "not_running" {
+	if notRunning, err := control.Stop(home, control.StopOptions{}); err != nil || notRunning.Action != "not_running" {
 		t.Fatalf("second stop = %+v %v", notRunning, err)
 	}
 }
@@ -118,17 +120,17 @@ func TestStartFindStop(t *testing.T) {
 func TestStopOnAHomeWhoseConfigIsRefused(t *testing.T) {
 	home := t.TempDir()
 	res := helperStart(t, home)
-	t.Cleanup(func() { _, _ = Stop(home, StopOptions{Force: true}) })
+	t.Cleanup(func() { _, _ = control.Stop(home, control.StopOptions{Force: true}) })
 	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("agent_max_cost_usd: 5\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Start(StartOptions{Home: home, Binary: os.Args[0]}); err == nil {
+	if _, err := control.Start(control.StartOptions{Home: home, Binary: os.Args[0]}); err == nil {
 		t.Fatal("start accepted the config of an earlier version")
 	}
-	if inst, ok, err := Find(home); err != nil || !ok || inst.PID != res.Instance.PID {
+	if inst, ok, err := control.Find(home); err != nil || !ok || inst.PID != res.Instance.PID {
 		t.Fatalf("find = %+v %v %v", inst, ok, err)
 	}
-	if stopped, err := Stop(home, StopOptions{Timeout: 10 * time.Second}); err != nil || stopped.Action != "stopped" {
+	if stopped, err := control.Stop(home, control.StopOptions{Timeout: 10 * time.Second}); err != nil || stopped.Action != "stopped" {
 		t.Fatalf("stop = %+v %v", stopped, err)
 	}
 }
@@ -139,7 +141,7 @@ func TestStartReportsEarlyExit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = Start(StartOptions{
+	_, err = control.Start(control.StartOptions{
 		Home:    home,
 		Binary:  exe,
 		Args:    []string{"--bogus-flag"},
@@ -174,8 +176,8 @@ func TestStopWillNotSignalUnresponsivePIDWithoutForce(t *testing.T) {
 	if err := mgr.WritePID(config.PIDRecord{PID: other.Process.Pid, ListenAddr: "127.0.0.1:1", StartedAt: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Stop(home, StopOptions{Timeout: time.Second}); !errors.Is(err, ErrUnresponsive) {
-		t.Fatalf("expected ErrUnresponsive, got %v", err)
+	if _, err := control.Stop(home, control.StopOptions{Timeout: time.Second}); !errors.Is(err, control.ErrUnresponsive) {
+		t.Fatalf("expected control.ErrUnresponsive, got %v", err)
 	}
 	select {
 	case <-exited:

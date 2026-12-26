@@ -1435,10 +1435,11 @@ func providerPhoneRow(cx *core.Scope, item func() protocol.ProviderSnapshotEntry
 	}
 }
 
-// settingsModels is Settings → Sessions → Models & permissions: the reviewer of tool requests in auto permission mode, the turn and cost limits, auto-compact and the model of one-shot metadata generations.
+// settingsModels is Settings → Sessions → Models & permissions: the reviewer of tool requests in auto permission mode, the backup models, the turn and cost limits, auto-compact and the model of one-shot metadata generations.
 func settingsModels(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{
 		settingsAutoReview(cx, app),
+		settingsBackupModels(cx, app),
 		settingsLimits(cx, app),
 		settingsAutoCompact(cx, app),
 		settingsMetadataGeneration(cx, app),
