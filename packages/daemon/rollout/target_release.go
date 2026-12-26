@@ -51,7 +51,7 @@ func newRelease(source string, needKey bool) (*Release, error) {
 	if !isOfficial(source) {
 		return nil, fmt.Errorf("daemons update themselves only from the releases of %s, so the rollout target release has to follow that repository and not %s", backendrelease.Repository, source)
 	}
-	if !slices.Contains(releasePlatforms, hostPlatform) {
+	if !slices.Contains(protocol.RolloutPlatforms, hostPlatform) {
 		return nil, errors.New("a release of Kaji needs a Mac or a Linux computer, which tries out the build")
 	}
 	for _, tool := range []string{"bash", "curl", "gh"} {
@@ -82,6 +82,10 @@ func newRelease(source string, needKey bool) (*Release, error) {
 }
 
 func (b Build) releaseTag() string { return "v" + b.Version }
+
+func (t *Release) Complete(ctx context.Context, b Build) (Build, error) {
+	return t.source.complete(ctx, b)
+}
 
 func (t *Release) Upload(ctx context.Context, b Build) error {
 	_, err := t.publish(ctx, b)
