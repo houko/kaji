@@ -196,6 +196,10 @@ Agents you manage are now called sessions.
 - The large message box keeps Send and its other buttons in view when the window is small.
 - In a short window the Review tab keeps its room for the diff: the comments fold to one line under it, which opens them.
 - The daemon's process number shows as a whole number, and a folder with several repositories no longer offers a Push that does nothing.
+- When a page cannot be loaded, Kaji's browser says why and offers to try again, and the session that opened it is told at once instead of going on with the page before.
+- The browser offers the pages you were at under its address as you type; the arrow keys pick one, and each can be forgotten.
+- In the browser, Command+L or Ctrl+L goes to the address, Command+R or Ctrl+R reloads the page, and a tab shows the title of its page.
+- Going to another pane or another tab no longer loads the page in the browser again: the pages seen last stay as they are for 20 minutes, and the others give their memory back until you return to them.
 
 ### Connected computers
 
@@ -284,6 +288,7 @@ Agents you manage are now called sessions.
 - The remote desktop starts the iOS simulators and Android emulators of the other computer from a menu at the top right, shows them and shuts them down again; `kaji simulator` does the same in a terminal.
 - Sessions that may control a Mac can press buttons, choose menu items and fill in fields by name instead of guessing from a picture, without moving your pointer; password apps, System Settings and Kaji itself stay off limits.
 - A project without a worktree setup command is offered the one that installs its dependencies, read from its lockfiles; one press fills it in.
+- Text selected in a page of the browser can be quoted in your message with the Quote button; the session learns which page it is from.
 
 ## 0.1.1 - 2026-12-25
 

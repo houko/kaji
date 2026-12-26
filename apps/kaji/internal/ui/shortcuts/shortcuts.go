@@ -154,6 +154,10 @@ func Label(cx *core.Scope, id string) string {
 		return locales.ShellToggleTerminal(cx)
 	case "script.main.toggle":
 		return locales.ScriptsToggleMain(cx)
+	case "browser.address":
+		return locales.BrowserEditAddress(cx)
+	case "browser.reload":
+		return locales.BrowserReloadPage(cx)
 	case "browser.tab.reopen":
 		return locales.BrowserReopenTab(cx)
 	case "chat.prompt.previous":

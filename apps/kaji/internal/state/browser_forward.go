@@ -232,6 +232,7 @@ func (b *BrowserState) watch(cx *core.Scope) {
 		}
 	})
 	b.followUses(cx)
+	b.followSight(cx)
 	cx.Effect(func() {
 		host := b.app.ActiveHostID.Get()
 		cx.Untrack(func() { b.hostChanged(host) })
@@ -288,7 +289,7 @@ func (b *BrowserState) hostChanged(host string) {
 		case t.HostID != host && !t.Away:
 			b.dropForwards(t.ID)
 			b.refStore.Clear(t.ID)
-			b.updateTab(t.ID, func(t *BrowserTab) { t.Away, t.SourceURL, t.Loading = true, "", false })
+			b.updateTab(t.ID, func(t *BrowserTab) { t.Away, t.SourceURL, t.Loading, t.Failed = true, "", false, "" })
 		case t.HostID == host && t.Away:
 			b.load(t.ID, t.URL)
 		}
@@ -299,7 +300,7 @@ func (b *BrowserState) hostChanged(host string) {
 func (b *BrowserState) load(id, rawURL string) {
 	src, host := b.source(id, rawURL)
 	b.updateTab(id, func(t *BrowserTab) {
-		t.URL, t.SourceURL, t.Loading, t.Away = rawURL, src, src != "", false
+		t.URL, t.SourceURL, t.Loading, t.Failed, t.Away = rawURL, src, src != "", "", false
 		if host != "" {
 			t.HostID = host
 		}

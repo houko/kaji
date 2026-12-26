@@ -17,7 +17,7 @@ A session's browser command needs a running page, and a page only ran while the 
 
 - **A panel of its own above all apps**: it covers other apps' windows for something the user reads about in Kaji.
 - **The live page in the small view**: a web view cannot move to another place in the tree without loading its page again, and a page laid out at that size is another page to the session.
-- **Keep the pages of every session for good**: each costs a web process. After the turn they go as before, unless the Browser pane shows.
+- **Keep the pages of every session for good**: each costs a web process. After the turn they rest like every page nobody looks at (see [pages nobody looks at rest](2026-12-26-pages-nobody-looks-at-rest.md)).
 
 ## Consequences
 
