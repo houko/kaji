@@ -312,11 +312,17 @@ func (s *AppState) sendSplitPrompt(text string, how sendMode) {
 		s.NotifyError(locales.DaemonNotConnected(s.Scope))
 		return
 	}
+	if s.sendEdit(s.Chat.SessionDraftKey(sessionID), sessionID, text, s.SplitAttachments.GetUntracked()) {
+		return
+	}
 	if strings.HasPrefix(text, "/") && s.handleSplitSlashCommand(sessionID, text) {
 		s.SplitDraft.Set("")
 		return
 	}
 	key := s.Chat.SessionDraftKey(sessionID)
+	if s.Chat.waitsForUpload(key) {
+		return
+	}
 	attachments := append([]protocol.SessionAttachment(nil), s.SplitAttachments.GetUntracked()...)
 	s.SplitDraft.Set("")
 	s.SplitAttachments.Set(nil)
@@ -331,12 +337,13 @@ func (s *AppState) sendSplitPrompt(text string, how sendMode) {
 			s.Chat.RestoreDraft(key, text, attachments)
 		})
 	}
+	messageID := newClientMessageID()
 	go func() {
 		if how == sendSteer {
-			s.steerPrompt(sessionID, text, fail)
+			s.steerPrompt(sessionID, text, messageID, fail)
 			return
 		}
-		s.sendSessionMessage(sessionID, text, attachments, newClientMessageID(), fail)
+		s.sendSessionMessage(sessionID, text, attachments, messageID, fail)
 	}()
 }
 

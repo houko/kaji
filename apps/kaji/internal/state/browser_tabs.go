@@ -26,7 +26,7 @@ type BrowserTab struct {
 	WorkspaceID string
 	// Seq numbers tabs in opening order; test IDs use it.
 	Seq int
-	// SourceURL is what the tab's web view was asked to load; URL is where it is now.
+	// SourceURL is what the tab's web view was asked to load; URL is where it is now. They differ for a server of another computer, which the web view reaches through a forward.
 	SourceURL    string
 	URL          string
 	Title        string
@@ -37,6 +37,9 @@ type BrowserTab struct {
 	ViewportW int
 	ViewportH int
 	BySession bool
+	// HostID is the computer whose servers the tab has shown through a forward. Away says that the app is connected to another one, so the tab has no web view.
+	HostID string
+	Away   bool
 }
 
 // Label is the tab's strip label: its title, else its host.
@@ -69,6 +72,8 @@ type BrowserState struct {
 	Tabs *core.Signal[[]BrowserTab]
 	// Active maps a workspace ID to its shown tab.
 	Active *core.Signal[map[string]string]
+	// closed are the pages of the tabs the user closed, the last one at the end, for ReopenTab.
+	closed *core.Signal[[]closedTab]
 	// HostLabel is the name sessions see for this window in browser_list_hosts.
 	HostLabel  string
 	instanceID string
@@ -77,10 +82,22 @@ type BrowserState struct {
 	seq     int
 	refs    map[string]*core.Ref
 	waiters map[string][]chan core.WebNavigation
+	// forwards maps a tab ID to what its web view reaches another computer's servers through.
+	forwards map[string][]shownForward
+	host     string // the computer of the last hostChanged
 
 	refStore browserauto.RefStore
 	tabLocks sync.Map // tab ID -> *sync.Mutex
 }
+
+// closedTab is a tab the user closed and the place it had among all tabs.
+type closedTab struct {
+	tab BrowserTab
+	at  int
+}
+
+// closedTabsMax is how many closed tabs can be opened again.
+const closedTabsMax = 25
 
 func newBrowserState(s *AppState) *BrowserState {
 	host, err := os.Hostname()
@@ -92,11 +109,13 @@ func newBrowserState(s *AppState) *BrowserState {
 	return &BrowserState{
 		app:        s,
 		Tabs:       core.NewSignalFunc(s.Scope, []BrowserTab{}, nil),
+		closed:     core.NewSignalFunc(s.Scope, []closedTab(nil), nil),
 		Active:     core.NewSignalFunc(s.Scope, map[string]string{}, nil),
 		HostLabel:  fmt.Sprintf("%s · Kaji (%s)", host, instance[:4]),
 		instanceID: instance,
 		refs:       map[string]*core.Ref{},
 		waiters:    map[string][]chan core.WebNavigation{},
+		forwards:   map[string][]shownForward{},
 	}
 }
 
@@ -156,11 +175,11 @@ func (b *BrowserState) OpenTab(workspaceID, rawURL string, activate, bySession b
 		ID:          uuid.NewString(),
 		WorkspaceID: workspaceID,
 		Seq:         b.seq,
-		SourceURL:   rawURL,
 		URL:         rawURL,
 		BySession:   bySession,
-		Loading:     rawURL != "",
 	}
+	t.SourceURL, t.HostID = b.source(t.ID, rawURL)
+	t.Loading = t.SourceURL != ""
 	if t.URL == "" {
 		t.URL = "about:blank"
 	}
@@ -183,8 +202,49 @@ func (b *BrowserState) Activate(workspaceID, tabID string) {
 	})
 }
 
-// CloseTab removes a tab; the workspace then shows its last remaining tab.
+// CloseTab closes a tab for the user, who can open it again (ReopenTab).
 func (b *BrowserState) CloseTab(id string) {
+	list := b.Tabs.GetUntracked()
+	if at := slices.IndexFunc(list, func(t BrowserTab) bool { return t.ID == id }); at >= 0 && list[at].URL != "about:blank" {
+		closed := append(slices.Clone(b.closed.GetUntracked()), closedTab{tab: list[at], at: at})
+		b.closed.Set(closed[max(0, len(closed)-closedTabsMax):])
+	}
+	b.removeTab(id)
+}
+
+// CanReopenTab reports whether the user closed a tab of the selected workspace that can open again (tracked).
+func (b *BrowserState) CanReopenTab() bool {
+	return lastClosedTab(b.app.SelectedWorkspaceID.Get(), b.closed.Get()) >= 0
+}
+
+func lastClosedTab(workspaceID string, closed []closedTab) int {
+	for i := len(closed) - 1; i >= 0; i-- {
+		if closed[i].tab.WorkspaceID == workspaceID {
+			return i
+		}
+	}
+	return -1
+}
+
+// ReopenTab opens the tab of the selected workspace that the user closed last at the page it showed, in the place it had, and shows it. It reports whether there was one.
+func (b *BrowserState) ReopenTab() bool {
+	ws, closed := b.app.SelectedWorkspaceID.GetUntracked(), b.closed.GetUntracked()
+	i := lastClosedTab(ws, closed)
+	if i < 0 {
+		return false
+	}
+	c := closed[i]
+	b.closed.Set(slices.Delete(slices.Clone(closed), i, i+1))
+	t := BrowserTab{ID: uuid.NewString(), WorkspaceID: ws, Seq: c.tab.Seq, SourceURL: c.tab.URL, URL: c.tab.URL, Title: c.tab.Title, BySession: c.tab.BySession, Loading: true, ViewportW: c.tab.ViewportW, ViewportH: c.tab.ViewportH}
+	b.Tabs.Update(func(list []BrowserTab) []BrowserTab {
+		return slices.Insert(slices.Clone(list), min(c.at, len(list)), t)
+	})
+	b.Activate(ws, t.ID)
+	return true
+}
+
+// removeTab removes a tab; the workspace then shows its last remaining tab.
+func (b *BrowserState) removeTab(id string) {
 	tab, ok := b.Tab(id)
 	if !ok {
 		return
@@ -198,6 +258,7 @@ func (b *BrowserState) CloseTab(id string) {
 		}
 		return out
 	})
+	b.dropForwards(id)
 	b.refStore.Clear(id)
 	b.tabLocks.Delete(id)
 	if b.Active.GetUntracked()[tab.WorkspaceID] == id {
@@ -231,14 +292,10 @@ func (b *BrowserState) Navigate(id, rawURL string) {
 	}
 	b.refStore.Clear(id)
 	ref := b.refs[id]
-	b.updateTab(id, func(t *BrowserTab) {
-		t.URL = rawURL
-		t.SourceURL = rawURL
-		t.Loading = true
-	})
+	b.load(id, rawURL)
 	// The web view reloads by itself when SourceURL changes; the same source needs an explicit load.
-	if tab.SourceURL == rawURL && ref != nil {
-		ref.Load(core.WebSrc(rawURL))
+	if now, _ := b.Tab(id); tab.SourceURL == now.SourceURL && now.SourceURL != "" && ref != nil {
+		ref.Load(core.WebSrc(now.SourceURL))
 	}
 }
 
@@ -272,6 +329,7 @@ func (b *BrowserState) WebViewRef(id string) *core.Ref { return b.refs[id] }
 
 // NoteNavigation records a tab's navigation state from its web view.
 func (b *BrowserState) NoteNavigation(id string, nav core.WebNavigation) {
+	nav.URL = b.PageURL(id, nav.URL)
 	b.updateTab(id, func(t *BrowserTab) {
 		if nav.URL != "" {
 			if nav.URL != t.URL {
@@ -376,7 +434,7 @@ func (b *BrowserState) handleAutomation(req protocol.BrowserAutomationRequest) {
 	}
 	switch cmd.Command {
 	case protocol.BrowserCmdCloseTab:
-		b.CloseTab(tab.ID)
+		b.removeTab(tab.ID)
 		b.reply(protocol.BrowserSuccess(req.RequestID, protocol.BrowserAutomationResult{Command: cmd.Command, BrowserID: tab.ID}))
 		return
 	case protocol.BrowserCmdResize:
@@ -659,6 +717,12 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 		t, _ := onUI(b, time.Second, func() BrowserTab { t, _ := b.Tab(id); return t })
 		return t
 	}
+	pageURL := func(raw string) string {
+		if u, answered := onUI(b, time.Second, func() string { return b.PageURL(id, raw) }); answered {
+			return u
+		}
+		return raw
+	}
 
 	switch cmd.Command {
 	case protocol.BrowserCmdSnapshot:
@@ -674,7 +738,7 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 		t := currentTab()
 		return ok(protocol.BrowserAutomationResult{
 			WorkspaceID: t.WorkspaceID,
-			URL:         snap.URL,
+			URL:         pageURL(snap.URL),
 			Title:       snap.Title,
 			Format:      "aria-yaml",
 			Snapshot:    snap.Text,
@@ -898,7 +962,7 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 				Text string `json:"text"`
 			}
 			if err := b.evalInto(id, browserauto.PageTextScript, 3*time.Second, &page); err == nil {
-				if cmd.URL != "" && strings.Contains(page.URL, cmd.URL) {
+				if cmd.URL != "" && strings.Contains(pageURL(page.URL), cmd.URL) {
 					return ok(protocol.BrowserAutomationResult{Matched: "url"})
 				}
 				if cmd.Text != "" && strings.Contains(page.Text, cmd.Text) {

@@ -34,6 +34,7 @@ var (
 	// ErrNoInputGrant is an input the OS would drop without a word: macOS discards posted events from a process without the Accessibility grant.
 	ErrNoInputGrant = errors.New("this computer has not let Kaji control it; allow it in System Settings → Privacy & Security → Accessibility")
 	ErrNoStream     = errors.New("no such remote desktop stream")
+	errDeviceGone   = errors.New("this device is not attached any more")
 )
 
 // Owner is the client a stream belongs to.
@@ -47,6 +48,8 @@ type Owner struct {
 // Options configures a Service.
 type Options struct {
 	Backend Backend
+	// Devices are the attached phones, tablets and emulators; nil is none.
+	Devices Devices
 	// Enabled reads the host's switch.
 	Enabled func() bool
 	// SessionsChanged hears the sessions whenever one starts or ends.
@@ -133,12 +136,12 @@ func (s *Service) RequestGrant(grant string) error {
 func (s *Service) Status() protocol.RemoteDesktopStatus {
 	ok, reason := s.opts.Backend.Supported()
 	st := protocol.RemoteDesktopStatus{Supported: ok, Reason: reason, Enabled: s.opts.Enabled(), Sessions: s.Sessions()}
+	st.Displays = s.displays()
 	if !ok {
 		st.ScreenPermission, st.InputPermission = protocol.RemoteDesktopPermDenied, protocol.RemoteDesktopPermDenied
 		return st
 	}
 	st.ScreenPermission, st.InputPermission = s.opts.Backend.Permissions()
-	st.Displays = s.opts.Backend.Displays()
 	return st
 }
 
@@ -173,14 +176,14 @@ func (s *Service) Admit() error {
 
 // Start begins streaming req's display to owner, replacing a stream of the same ID.
 func (s *Service) Start(owner Owner, req protocol.RemoteDesktopStartRequest) (protocol.RemoteDesktopStartResponse, error) {
-	if err := s.Admit(); err != nil {
+	if !s.opts.Enabled() {
+		return protocol.RemoteDesktopStartResponse{}, ErrDisabled
+	}
+	display, err := s.admit(req.DisplayID)
+	if err != nil {
 		return protocol.RemoteDesktopStartResponse{}, err
 	}
-	display, ok := pickDisplay(s.opts.Backend.Displays(), req.DisplayID)
-	if !ok {
-		return protocol.RemoteDesktopStartResponse{}, fmt.Errorf("display %d is not connected", req.DisplayID)
-	}
-	first, err := s.opts.Backend.Capture(display)
+	first, display, err := s.capture(display)
 	if err != nil {
 		return protocol.RemoteDesktopStartResponse{}, err
 	}
@@ -336,25 +339,40 @@ func (s *Service) Input(clientID string, in protocol.RemoteDesktopInput) error {
 }
 
 func (s *Service) inputLoop(ctx context.Context, st *stream) {
+	var next *protocol.RemoteDesktopInput
 	for {
-		select {
-		case <-ctx.Done():
-			return
-		case in := <-st.inputs:
-			if !s.opts.Enabled() {
-				continue
+		var in protocol.RemoteDesktopInput
+		if next != nil {
+			in, next = *next, nil
+		} else {
+			select {
+			case <-ctx.Done():
+				return
+			case in = <-st.inputs:
 			}
-			if err := s.apply(st.display, in); err != nil {
-				st.errMu.Lock()
-				st.inputErr = err.Error()
-				st.errMu.Unlock()
-			}
+		}
+		if st.display.IsDevice() {
+			in, next = mergeScrolls(in, st.inputs)
+		}
+		if !s.opts.Enabled() {
+			continue
+		}
+		if err := s.apply(st.display, in); err != nil {
+			st.errMu.Lock()
+			st.inputErr = err.Error()
+			st.errMu.Unlock()
 		}
 	}
 }
 
 // apply posts one input on display d.
 func (s *Service) apply(d protocol.RemoteDisplay, in protocol.RemoteDesktopInput) error {
+	if d.IsDevice() {
+		if screen := s.device(d); screen != nil {
+			return screen.Input(in)
+		}
+		return errDeviceGone
+	}
 	s.inputMu.Lock()
 	defer s.inputMu.Unlock()
 	b := s.opts.Backend
@@ -479,7 +497,7 @@ func (s *Service) run(ctx context.Context, st *stream, first *image.RGBA) {
 		next = time.Now().Add(s.opts.Interval)
 		if capture == nil {
 			var err error
-			if capture, err = s.opts.Backend.Capture(st.display); err != nil {
+			if capture, _, err = s.capture(st.display); err != nil {
 				end(err.Error())
 				return
 			}
@@ -542,6 +560,9 @@ func (s *Service) run(ctx context.Context, st *stream, first *image.RGBA) {
 
 // cursorIn places the pointer in a frame of fw by fh showing display d, or -1, -1 off it.
 func (s *Service) cursorIn(d protocol.RemoteDisplay, fw, fh int) (int, int) {
+	if d.IsDevice() {
+		return -1, -1
+	}
 	x, y := s.opts.Backend.Cursor()
 	if x < d.X || y < d.Y || x >= d.X+d.Width || y >= d.Y+d.Height || d.Width <= 0 || d.Height <= 0 {
 		return -1, -1

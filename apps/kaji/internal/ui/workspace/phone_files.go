@@ -267,7 +267,7 @@ func (f *phoneFiles) row(cx *core.Scope, e func() protocol.FileEntry) core.Node 
 		return parentFolder(e().Path)
 	}
 	return core.Group{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Edges{Right: 4}}, Children: []core.Node{
-		base.Button{TestID: "explorer-entry-" + first.Name, LabelFunc: func() string { return e().Name }, OnPress: func(core.PressEvent) { f.open(core.Untracked(cx, e)) }, OnLongPress: func(core.PressEvent) { f.about(core.Untracked(cx, e)) },
+		base.Button{TestID: "explorer-entry-" + first.Name, LabelFunc: func() string { return phone.Spoken(e().Name, where(), gitStateLabel(cx, e().GitState)) }, OnPress: func(core.PressEvent) { f.open(core.Untracked(cx, e)) }, OnLongPress: func(core.PressEvent) { f.about(core.Untracked(cx, e)) },
 			Style: phone.Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(48), Padding: core.Edges{Left: phone.Inset, Top: 5, Bottom: 5}}), StyleFunc: phone.Pressed(cx), Children: []core.Node{
 				theme.Icon(icon, 21, colors.Muted),
 				core.View{Style: phone.Grow, Children: []core.Node{
@@ -286,6 +286,23 @@ func (f *phoneFiles) row(cx *core.Scope, e func() protocol.FileEntry) core.Node 
 			}},
 		phone.IconButton{TestID: "explorer-menu-" + first.Name, Icon: lucide.Ellipsis, Size: 20, Label: func() string { return locales.ExplorerEntryActions(cx, e().Name) }, OnPress: func() { f.about(core.Untracked(cx, e)) }},
 	}}, phone.Hairline(cx, 50)}
+}
+
+// gitStateLabel says a file's Git mark in words.
+func gitStateLabel(cx *core.Scope, mark string) string {
+	switch mark {
+	case "":
+		return ""
+	case "A":
+		return locales.ExplorerGitAdded(cx)
+	case "D":
+		return locales.ExplorerGitDeleted(cx)
+	case "R":
+		return locales.ExplorerGitRenamed(cx)
+	case "?":
+		return locales.ExplorerGitUntracked(cx)
+	}
+	return locales.ExplorerGitModified(cx)
 }
 
 func (f *phoneFiles) about(e protocol.FileEntry) {
@@ -441,6 +458,8 @@ func (f *phoneFiles) sheets(cx *core.Scope) core.Node {
 func (f *phoneFiles) file(cx *core.Scope) core.Node {
 	app := f.app
 	dirty := func() bool { t, ok := app.ActiveOpenFileTab(); return ok && t.Dirty() }
+	// The next file opens without the find bar.
+	cx.Cleanup(func() { app.PaneFindOpen.Set(false) })
 	return core.View{Style: phone.Fill, Children: []core.Node{
 		phone.PushHeader{Title: func() string { return path.Base(app.OpenFilePath.Get()) }, Detail: func() string { return parentFolder(app.OpenFilePath.Get()) }, Lined: true, Back: phone.Back(cx, app), Trailing: core.View{Style: core.Style{Direction: core.Row, FlexShrink: core.NoShrink}, Children: []core.Node{
 			core.Show{When: dirty, Then: func(cx *core.Scope) core.Node {
@@ -471,7 +490,7 @@ func (f *phoneFiles) file(cx *core.Scope) core.Node {
 		}},
 		f.notices(cx),
 		core.Show{When: func() bool { return app.PaneFindOpen.Get() && !officeOpen(app) }, Then: f.find},
-		editorSurface(cx, app),
+		editorSurface(cx, app, false),
 	}}
 }
 

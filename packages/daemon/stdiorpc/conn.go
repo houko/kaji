@@ -36,10 +36,6 @@ type rpcResult struct {
 	err error
 }
 
-type pendingCall struct {
-	done chan rpcResult
-}
-
 // Conn is a JSON-RPC 2.0 connection over a child process's newline-delimited stdin and stdout.
 type Conn struct {
 	w      io.WriteCloser
@@ -50,7 +46,7 @@ type Conn struct {
 	sendMu     sync.Mutex
 	mu         sync.Mutex
 	readErr    error
-	pending    map[uint64]*pendingCall
+	pending    map[uint64]chan rpcResult
 	drained    chan struct{}
 	closeWOnce sync.Once
 }
@@ -66,7 +62,7 @@ func New(w io.WriteCloser, r io.Reader, opts Options) *Conn {
 	c := &Conn{
 		w:       w,
 		opts:    opts,
-		pending: make(map[uint64]*pendingCall, 8),
+		pending: make(map[uint64]chan rpcResult, 8),
 		drained: make(chan struct{}),
 	}
 	br := bufioReaderPool.Get().(*bufio.Reader)
@@ -86,7 +82,7 @@ func (c *Conn) Call(ctx context.Context, method string, params any) (json.RawMes
 		releaseLineEncoder(pe)
 		return nil, err
 	}
-	call := &pendingCall{done: make(chan rpcResult, 1)}
+	done := make(chan rpcResult, 1)
 
 	c.sendMu.Lock()
 	c.mu.Lock()
@@ -96,7 +92,7 @@ func (c *Conn) Call(ctx context.Context, method string, params any) (json.RawMes
 		releaseLineEncoder(pe)
 		return nil, c.closedCallErr(method)
 	}
-	c.pending[n] = call
+	c.pending[n] = done
 	c.mu.Unlock()
 
 	_, werr := c.w.Write(pe.buf.Bytes())
@@ -116,12 +112,12 @@ func (c *Conn) Call(ctx context.Context, method string, params any) (json.RawMes
 	select {
 	case <-ctx.Done():
 		c.mu.Lock()
-		if c.pending[n] == call {
+		if c.pending[n] == done {
 			delete(c.pending, n)
 		}
 		c.mu.Unlock()
 		return nil, ctx.Err()
-	case res := <-call.done:
+	case res := <-done:
 		if res.err == nil {
 			return res.raw, nil
 		}
@@ -181,9 +177,9 @@ func (c *Conn) closeW() error {
 }
 
 func (c *Conn) failPendingLocked() {
-	for id, call := range c.pending {
+	for id, done := range c.pending {
 		delete(c.pending, id)
-		call.done <- rpcResult{err: jsonrpc2.ErrClosed}
+		done <- rpcResult{err: jsonrpc2.ErrClosed}
 	}
 }
 
@@ -657,10 +653,54 @@ func readLine(br *bufio.Reader, lineBuf *[]byte) ([]byte, error) {
 	return *lineBuf, err
 }
 
+const (
+	notifReqSlabSize   = 32
+	notifBytesSlabSize = 8 * 1024
+	notifMaxSlabParam  = 2 * 1024
+)
+
+// readArena allocates immutable *Request structs and 3-index-capped Params byte slices
+// for incoming notifications in chunked append-only slabs, eliminating 2 heap allocations per streamed notification.
+type readArena struct {
+	reqs []Request
+	buf  []byte
+}
+
+func (a *readArena) allocNotif(method string, paramsRaw []byte, c *Conn) *Request {
+	if len(a.reqs) == 0 {
+		a.reqs = make([]Request, notifReqSlabSize)
+	}
+	r := &a.reqs[0]
+	a.reqs = a.reqs[1:]
+
+	var params json.RawMessage
+	if n := len(paramsRaw); n > 0 {
+		if n <= notifMaxSlabParam {
+			if len(a.buf) < n {
+				a.buf = make([]byte, notifBytesSlabSize)
+			}
+			dst := a.buf[:n:n]
+			copy(dst, paramsRaw)
+			a.buf = a.buf[n:]
+			params = dst
+		} else {
+			params = bytes.Clone(paramsRaw)
+		}
+	}
+	*r = Request{
+		Method: method,
+		Params: params,
+		Notif:  true,
+		conn:   c,
+	}
+	return r
+}
+
 func (c *Conn) readLoop(br *bufio.Reader) {
 	var (
 		lineBuf []byte
 		msg     wireMessage
+		arena   readArena
 	)
 	defer func() {
 		br.Reset(nil)
@@ -670,7 +710,7 @@ func (c *Conn) readLoop(br *bufio.Reader) {
 	for {
 		line, err := readLine(br, &lineBuf)
 		if trimmed := trimASCIISpaceBytes(line); len(trimmed) > 0 {
-			c.dispatchLine(trimmed, &msg)
+			c.dispatchLine(trimmed, &msg, &arena)
 		}
 		if err != nil {
 			c.mu.Lock()
@@ -966,7 +1006,7 @@ func parseFastWire(data []byte, fw *fastWire) bool {
 	}
 }
 
-func (c *Conn) dispatchLine(trimmed []byte, msg *wireMessage) {
+func (c *Conn) dispatchLine(trimmed []byte, msg *wireMessage, arena *readArena) {
 	if trimmed[0] != '{' {
 		if c.opts.OnInvalidLine != nil {
 			c.opts.OnInvalidLine(bytes.Clone(trimmed), errUnknownRPCMessage)
@@ -985,13 +1025,19 @@ func (c *Conn) dispatchLine(trimmed []byte, msg *wireMessage) {
 			return
 		}
 		if isRequest {
-			var id jsonrpc2.ID
-			if fw.idPresent && !fw.idNull {
-				if fw.idIsString {
-					id = jsonrpc2.ID{Str: string(fw.idRawStr), IsString: true}
-				} else {
-					id = jsonrpc2.ID{Num: fw.idNum}
+			isNotif := !fw.idPresent || fw.idNull
+			if isNotif {
+				if c.opts.Handle == nil {
+					return
 				}
+				c.opts.Handle(arena.allocNotif(internMethodBytes(fw.methodRaw), fw.paramsRaw, c))
+				return
+			}
+			var id jsonrpc2.ID
+			if fw.idIsString {
+				id = jsonrpc2.ID{Str: string(fw.idRawStr), IsString: true}
+			} else {
+				id = jsonrpc2.ID{Num: fw.idNum}
 			}
 			var params json.RawMessage
 			if len(fw.paramsRaw) > 0 {
@@ -1001,7 +1047,7 @@ func (c *Conn) dispatchLine(trimmed []byte, msg *wireMessage) {
 				Method: internMethodBytes(fw.methodRaw),
 				Params: params,
 				ID:     id,
-				Notif:  !fw.idPresent || fw.idNull,
+				Notif:  false,
 				conn:   c,
 			}
 			if c.opts.Handle == nil {
@@ -1012,16 +1058,16 @@ func (c *Conn) dispatchLine(trimmed []byte, msg *wireMessage) {
 			return
 		}
 
-		var call *pendingCall
+		var done chan rpcResult
 		if fw.idPresent && !fw.idNull && fw.idHasNum && fw.idIsString == c.opts.StringIDs {
 			c.mu.Lock()
-			call = c.pending[fw.idNum]
-			if call != nil {
+			done = c.pending[fw.idNum]
+			if done != nil {
 				delete(c.pending, fw.idNum)
 			}
 			c.mu.Unlock()
 		}
-		if call == nil {
+		if done == nil {
 			if c.opts.OnUnmatchedResponse != nil {
 				var id jsonrpc2.ID
 				if fw.idPresent && !fw.idNull {
@@ -1042,7 +1088,7 @@ func (c *Conn) dispatchLine(trimmed []byte, msg *wireMessage) {
 		} else {
 			raw = bytes.Clone(fw.resultRaw)
 		}
-		call.done <- rpcResult{raw: raw}
+		done <- rpcResult{raw: raw}
 		return
 	}
 
@@ -1079,7 +1125,7 @@ func (c *Conn) dispatchLine(trimmed []byte, msg *wireMessage) {
 	}
 
 	id := msg.ID.id
-	var call *pendingCall
+	var done chan rpcResult
 	if msg.ID.present && !msg.ID.isNull && id.IsString == c.opts.StringIDs {
 		var num uint64
 		var ok bool
@@ -1090,15 +1136,15 @@ func (c *Conn) dispatchLine(trimmed []byte, msg *wireMessage) {
 		}
 		if ok {
 			c.mu.Lock()
-			call = c.pending[num]
-			if call != nil {
+			done = c.pending[num]
+			if done != nil {
 				delete(c.pending, num)
 			}
 			c.mu.Unlock()
 		}
 	}
 
-	if call == nil {
+	if done == nil {
 		if c.opts.OnUnmatchedResponse != nil {
 			resp := &jsonrpc2.Response{ID: id, Error: msg.Error}
 			if len(msg.Result) > 0 {
@@ -1114,14 +1160,14 @@ func (c *Conn) dispatchLine(trimmed []byte, msg *wireMessage) {
 	}
 
 	if msg.Error != nil {
-		call.done <- rpcResult{err: msg.Error}
+		done <- rpcResult{err: msg.Error}
 		return
 	}
 	raw := msg.Result
 	if len(raw) == 0 {
 		raw = jsonNullBytes
 	}
-	call.done <- rpcResult{raw: raw}
+	done <- rpcResult{raw: raw}
 }
 
 // peerGoneError is a write the peer no longer reads. It is an io.EOF like the end of the peer's output, since which of the two a call meets first is chance.

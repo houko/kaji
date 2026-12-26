@@ -112,6 +112,8 @@ func ConnectedHostsVisualAcceptance(t *testing.T) {
 	app.Press("id:add-host-method-ssh")
 	app.WaitFor("id:add-host-ssh-target", 3*time.Second)
 	app.Type("id:add-host-ssh-target", "dev@build-box")
+	app.Press("id:add-host-ssh-advanced")
+	app.WaitFor("id:add-host-ssh-daemon-password", 3*time.Second)
 	app.Type("id:add-host-ssh-daemon-password", "example-secret")
 	app.Settle()
 	app.Screenshot("connected-hosts/add-host-ssh")
@@ -149,7 +151,7 @@ func ConnectedHostsVisualAcceptance(t *testing.T) {
 	app.Type("id:add-host-url", remote.WSURL())
 	app.Press("id:add-host-submit")
 	app.WaitForGone("id:add-host-dialog", 3*time.Second)
-	app.WaitFor("text:billing-api", 10*time.Second)
+	app.WaitFor("id:left-sidebar >> text:billing-api", 10*time.Second)
 	app.WaitFor("id:sidebar-other-hosts", 10*time.Second)
 
 	// Opening a local workspace from the other-hosts list switches back to the local daemon, and the remote one keeps its host badge.

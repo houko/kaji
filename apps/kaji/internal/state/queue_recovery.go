@@ -26,6 +26,23 @@ func (u *ChatUXState) recoverQueued(key string, msg protocol.QueuedMessage) {
 	}
 }
 
+// editQueued puts a withdrawn message ahead of the draft in key's composer and gives that the focus. When the composer is no longer on screen the message waits there to be recovered.
+func (u *ChatUXState) editQueued(key string, msg protocol.QueuedMessage) {
+	pane := ChatPaneMain
+	switch {
+	case key == u.activeKey:
+		// Dictation writes into this draft.
+		u.app.EndDictation()
+	case key == u.splitKey:
+		pane = ChatPaneSplit
+	default:
+		u.recoverQueued(key, msg)
+		return
+	}
+	u.RestoreDraft(key, msg.Text, msg.Attachments)
+	u.QueueJoined.Set(pane)
+}
+
 func (u *ChatUXState) RestoreQueued(key string, index int) bool {
 	draft, _ := u.live(key)
 	if draft == nil || !u.Draft(key).empty() {

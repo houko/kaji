@@ -3,6 +3,7 @@
 package session
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"html"
@@ -10,7 +11,10 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
+	"unicode/utf8"
 
+	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -37,4 +41,99 @@ func (m *Manager) Brief(sessionID string) (protocol.SessionBrief, error) {
 		Instructions: m.redactorFor(snap.WorkspaceID).Redact(strings.TrimSpace(text)),
 		McpServers:   slices.Sorted(maps.Keys(m.turnMcpServers(snap))),
 	}, nil
+}
+
+// ProposeRule records a rule for the project's later sessions that sessionID offers. It has no effect of its own: the user reads it on a card and adopts or declines it.
+func (m *Manager) ProposeRule(sessionID, text, reason string) (protocol.RuleProposal, error) {
+	la, ok := m.lookup(sessionID)
+	if !ok {
+		return protocol.RuleProposal{}, fmt.Errorf("session %q not found", sessionID)
+	}
+	la.mu.Lock()
+	snap := la.snap
+	la.mu.Unlock()
+	red := m.redactorFor(snap.WorkspaceID)
+	p := protocol.RuleProposal{ID: "rule-" + uuid.NewString()[:8], Text: red.Redact(strings.TrimSpace(text)), Reason: red.Redact(strings.TrimSpace(reason)), CreatedAt: time.Now().UTC()}
+	switch {
+	case p.Text == "" || p.Reason == "":
+		return protocol.RuleProposal{}, errors.New("a rule needs its text and a reason")
+	case utf8.RuneCountInString(p.Text) > protocol.MaxRuleProposalChars:
+		return protocol.RuleProposal{}, fmt.Errorf("the rule is longer than %d characters; keep it to one thing to know", protocol.MaxRuleProposalChars)
+	case utf8.RuneCountInString(p.Reason) > protocol.MaxRuleProposalReasonChars:
+		return protocol.RuleProposal{}, fmt.Errorf("the reason is longer than %d characters", protocol.MaxRuleProposalReasonChars)
+	}
+	key, scope := ruleKey(p.Text), m.ruleScope(snap)
+	if settled, err := m.store.RuleSettled(scope, key); err != nil {
+		return protocol.RuleProposal{}, err
+	} else if settled {
+		return protocol.RuleProposal{}, errors.New("the user decided about this rule before; go on with your task")
+	}
+	for _, a := range m.List("", true) {
+		if slices.ContainsFunc(a.RuleProposals, func(o protocol.RuleProposal) bool { return ruleKey(o.Text) == key }) && m.ruleScope(a) == scope {
+			return protocol.RuleProposal{}, errors.New("this rule waits for the user already; go on with your task")
+		}
+	}
+	la.mu.Lock()
+	switch {
+	case slices.ContainsFunc(la.snap.Rules, func(r protocol.AppliedRule) bool { return ruleKey(r.Body) == key }):
+		la.mu.Unlock()
+		return protocol.RuleProposal{}, errors.New("this is a rule of yours already")
+	case len(la.snap.RuleProposals) >= protocol.MaxRuleProposals:
+		la.mu.Unlock()
+		return protocol.RuleProposal{}, fmt.Errorf("%d proposed rules wait for the user already; go on with your task", len(la.snap.RuleProposals))
+	}
+	// Snapshots handed out earlier share the slice, so it is replaced and never changed.
+	la.snap.RuleProposals = append(slices.Clip(la.snap.RuleProposals), p)
+	_, err := m.saveAndUnlock(la)
+	return p, err
+}
+
+// ruleKey is what two wordings of a rule have in common that differ only in case and spacing.
+func ruleKey(text string) string { return strings.ToLower(strings.Join(strings.Fields(text), " ")) }
+
+// ruleScope is what a rule that a proposes belongs to: its project, or its workspace or the session itself for work without one.
+func (m *Manager) ruleScope(a protocol.SessionSnapshot) string {
+	if a.ProjectID != "" {
+		return a.ProjectID
+	}
+	if ws, ok, err := m.store.GetWorkspace(a.WorkspaceID); err == nil && ok && ws.ProjectID != "" {
+		return ws.ProjectID
+	}
+	return cmp.Or(a.WorkspaceID, a.ID)
+}
+
+// ResolveRuleProposal takes a proposed rule off its session, once the user adopted or declined it, and remembers it with the project, so that no session offers it again. One that is gone already, as when two devices answer, is no error.
+func (m *Manager) ResolveRuleProposal(sessionID, proposalID string) (protocol.SessionSnapshot, error) {
+	la, ok := m.lookup(sessionID)
+	if !ok {
+		return protocol.SessionSnapshot{}, fmt.Errorf("session %q not found", sessionID)
+	}
+	la.mu.Lock()
+	snap := la.snap
+	la.mu.Unlock()
+	is := func(p protocol.RuleProposal) bool { return p.ID == proposalID }
+	i := slices.IndexFunc(snap.RuleProposals, is)
+	if i < 0 {
+		return snap, nil
+	}
+	if err := m.store.SettleRule(m.ruleScope(snap), ruleKey(snap.RuleProposals[i].Text)); err != nil {
+		return protocol.SessionSnapshot{}, err
+	}
+	la.mu.Lock()
+	la.snap.RuleProposals = slices.DeleteFunc(slices.Clone(la.snap.RuleProposals), is)
+	return m.saveAndUnlock(la)
+}
+
+// saveAndUnlock stores la's snapshot, releases la.mu, which the caller holds, and tells the clients.
+func (m *Manager) saveAndUnlock(la *liveSession) (protocol.SessionSnapshot, error) {
+	saved, err := m.store.SaveSession(la.snap)
+	if err == nil {
+		la.snap = saved
+	}
+	la.mu.Unlock()
+	if err != nil {
+		return protocol.SessionSnapshot{}, err
+	}
+	m.broadcastUpdate(saved)
+	return saved, nil
 }

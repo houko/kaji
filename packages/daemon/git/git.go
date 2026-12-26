@@ -44,6 +44,7 @@ type Service struct {
 	layouts   repoLayoutCache
 
 	commitDiffs      commitDiffCache
+	branchDiffs      branchDiffCache
 	mergeBases       oidPairCache
 	ancestors        ancestorCache
 	blobs            blobObjectCache
@@ -1125,7 +1126,7 @@ func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targ
 	return targetDir, nil
 }
 
-// RemoveWorktree removes a git worktree cleanly. Shared directory links are unlinked first so even a forced removal never deletes what they point at in the main checkout, and are put back when git refuses the removal. Commits that only a detached HEAD holds need force like uncommitted files do.
+// RemoveWorktree removes a git worktree cleanly. Shared directory links are unlinked first so even a forced removal never deletes what they point at in the main checkout, and are put back when git refuses the removal. Commits that only a detached HEAD holds need force like uncommitted files do, and so does the work of a repository inside the worktree, which git deletes without a word when its folder is ignored.
 // Once git had begun to delete files it fails with a *PartialRemovalError.
 func (s *Service) RemoveWorktree(ctx context.Context, repoRoot, worktreeDir string, force bool) error {
 	if _, ok := ctx.Deadline(); !ok {
@@ -1135,7 +1136,7 @@ func (s *Service) RemoveWorktree(ctx context.Context, repoRoot, worktreeDir stri
 		defer cancel()
 	}
 	if !force {
-		if err := s.refuseLosingCommits(ctx, repoRoot, worktreeDir); err != nil {
+		if err := s.refuseLosingWorkGitIgnores(ctx, repoRoot, worktreeDir); err != nil {
 			return err
 		}
 	}
@@ -1163,8 +1164,8 @@ func (s *Service) RemoveWorktree(ctx context.Context, repoRoot, worktreeDir stri
 	return nil
 }
 
-// refuseLosingCommits fails when the worktree at worktreeDir has a detached HEAD with commits no branch or tag holds. git removes it without a word, and the reflog that still names them with it.
-func (s *Service) refuseLosingCommits(ctx context.Context, repoRoot, worktreeDir string) error {
+// refuseLosingWorkGitIgnores fails when the worktree at worktreeDir has work that git removes without a word: commits of a detached HEAD that no branch or tag holds, with the reflog that still names them, and repositories inside it.
+func (s *Service) refuseLosingWorkGitIgnores(ctx context.Context, repoRoot, worktreeDir string) error {
 	entries, err := s.ListWorktrees(ctx, repoRoot)
 	if err != nil {
 		return err
@@ -1175,7 +1176,13 @@ func (s *Service) refuseLosingCommits(ctx context.Context, repoRoot, worktreeDir
 	}
 	for _, e := range entries {
 		// git takes the last part of a worktree's path as its name too.
-		if e.Main || e.Branch != "" || !samePath(e.Path, abs) && !strings.HasSuffix(e.Path, "/"+filepath.ToSlash(worktreeDir)) {
+		if e.Main || !samePath(e.Path, abs) && !strings.HasSuffix(e.Path, "/"+filepath.ToSlash(worktreeDir)) {
+			continue
+		}
+		if err := s.RefuseLosingRepositories(ctx, e.Path); err != nil {
+			return err
+		}
+		if e.Branch != "" {
 			continue
 		}
 		out, err := runGit(ctx, repoRoot, "rev-list", "--max-count=1", e.Head, "--not", "--branches", "--remotes", "--tags")

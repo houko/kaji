@@ -2,6 +2,7 @@ package beach
 
 import (
 	"math"
+	"math/bits"
 	"slices"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
@@ -25,6 +26,14 @@ var (
 	sandPebbleZ     [360]float32
 	seaRippleQ      [155]float32
 	seaRippleU      [155]float32
+	seaRippleSinF   [155]float32
+	seaRippleCosF   [155]float32
+	sparkleSinF     [74]float32
+	sparkleCosF     [74]float32
+	sparkleSin5F    [74]float32
+	sparkleCos5F    [74]float32
+	sparkleSin16F   [74]float32
+	sparkleCos16F   [74]float32
 	cloudYFactor    [8]float32
 	cloudSizeFactor [8]float32
 	birdSin3        [5]float32
@@ -52,6 +61,18 @@ func init() {
 	for i := range seaRippleQ {
 		seaRippleQ[i] = float32((i*97)%157) / 157
 		seaRippleU[i] = float32((i*43)%151) / 151
+		sf, cf := math.Sincos(float64(i))
+		seaRippleSinF[i] = float32(sf)
+		seaRippleCosF[i] = float32(cf)
+	}
+	for i := range sparkleSinF {
+		f := float64(i)
+		sf, cf := math.Sincos(f)
+		sparkleSinF[i], sparkleCosF[i] = float32(sf), float32(cf)
+		s5, c5 := math.Sincos(5 * f)
+		sparkleSin5F[i], sparkleCos5F[i] = float32(s5), float32(c5)
+		s16, c16 := math.Sincos(16 * f)
+		sparkleSin16F[i], sparkleCos16F[i] = float32(s16), float32(c16)
 	}
 	for i := range 8 {
 		u := float32(i)
@@ -278,9 +299,15 @@ func (s shore) sea(sun float32) {
 	}
 	// Group visible sea ripples by exact RGBA color (alpha quantized to uint8) into one path per distinct alpha.
 	// Head stores index+1 so zero-initialization means empty.
+	// Precompute time trig values once and use sin(a+b) = sin(a)cos(b)+cos(a)sin(b) to avoid 600+ math.Sin calls per frame.
+	s87t, c87t := math.Sincos(float64(.87 * s.t))
+	sin87t, cos87t := float32(s87t), float32(c87t)
+	s2t, c2t := math.Sincos(float64(2 * s.t))
+	sin2t, cos2t := float32(s2t), float32(c2t)
 	var (
 		ripHead [64]int16
 		ripCol  [64]core.Color
+		ripMask uint64
 		ripNext [155]int16
 		ripX    [155]float32
 		ripY    [155]float32
@@ -288,11 +315,11 @@ func (s shore) sea(sun float32) {
 		ripRY   [155]float32
 	)
 	for i := 154; i >= 0; i-- {
-		f := float32(i)
 		q := seaRippleQ[i]
 		qq := q * q
 		rx := h * (.004 + .05*qq)
-		cx := w*seaRippleU[i] + h*.016*sin(.87*s.t+f) - s.pos.X*q*h*.025
+		sf, cf := seaRippleSinF[i], seaRippleCosF[i]
+		cx := w*seaRippleU[i] + h*.016*(sin87t*cf+cos87t*sf) - s.pos.X*q*h*.025
 		if cx+rx < 0 || cx-rx > w {
 			continue
 		}
@@ -302,18 +329,17 @@ func (s shore) sea(sun float32) {
 			continue
 		}
 		ripX[i], ripY[i], ripRX[i], ripRY[i] = cx, cy, rx, ry
-		col := core.RGBA(0xffffff, .14+.1*sin(2*s.t+f))
+		col := core.RGBA(0xffffff, .14+.1*(sin2t*cf+cos2t*sf))
 		// Alpha for 0.04..0.24 is in [10, 62]; mask keeps indexing bounds-safe.
-		bucket := int(uint8(col)) & 63
+		bucket := uint(uint8(col)) & 63
 		ripCol[bucket] = col
 		ripNext[i] = ripHead[bucket]
 		ripHead[bucket] = int16(i + 1)
+		ripMask |= 1 << bucket
 	}
-	for b := range ripHead {
+	for m := ripMask; m != 0; m &= m - 1 {
+		b := bits.TrailingZeros64(m)
 		head := ripHead[b]
-		if head == 0 {
-			continue
-		}
 		s.SetFillColor(ripCol[b]).BeginPath()
 		for head != 0 {
 			idx := head - 1
@@ -323,9 +349,16 @@ func (s shore) sea(sun float32) {
 		s.Fill()
 	}
 	// Group visible sun sparkles by exact RGBA color (alpha quantized to uint8) into one path per distinct alpha.
+	sT, cT := math.Sincos(float64(s.t))
+	sinT, cosT := float32(sT), float32(cT)
+	s63t, c63t := math.Sincos(float64(.63 * s.t))
+	sin63t, cos63t := float32(s63t), float32(c63t)
+	s18t, c18t := math.Sincos(float64(1.8 * s.t))
+	sin18t, cos18t := float32(s18t), float32(c18t)
 	var (
 		spkHead [256]int16
 		spkCol  [256]core.Color
+		spkMask [4]uint64
 		spkNext [74]int16
 		spkX    [74]float32
 		spkY    [74]float32
@@ -333,37 +366,39 @@ func (s shore) sea(sun float32) {
 		spkRY   [74]float32
 	)
 	for i := 73; i >= 0; i-- {
-		f := float32(i)
-		q := f / 74
-		rx := h * (.008 + .006*sin(5*f+s.t) + q*.019)
-		cx := sun + h*(.04+.1*q)*sin(16*f+.63*s.t)
+		q := float32(i) / 74
+		rx := h * (.008 + .006*(sparkleSin5F[i]*cosT+sparkleCos5F[i]*sinT) + q*.019)
+		cx := sun + h*(.04+.1*q)*(sparkleSin16F[i]*cos63t+sparkleCos16F[i]*sin63t)
 		if cx+rx < 0 || cx-rx > w {
 			continue
 		}
 		ry := h * (.0008 + .001*q)
-		cy := y + h*(q*q*.34+.001*sin(1.8*s.t+f))
+		sf, cf := sparkleSinF[i], sparkleCosF[i]
+		cy := y + h*(q*q*.34+.001*(sin18t*cf+cos18t*sf))
 		if cy-ry > h || cy+ry < 0 {
 			continue
 		}
 		spkX[i], spkY[i], spkRX[i], spkRY[i] = cx, cy, rx, ry
-		col := core.RGBA(0xfffada, .59+.37*cos(f+s.t*2))
-		bucket := int(uint8(col))
+		col := core.RGBA(0xfffada, .59+.37*(cf*cos2t-sf*sin2t))
+		bucket := uint(uint8(col))
 		spkCol[bucket] = col
 		spkNext[i] = spkHead[bucket]
 		spkHead[bucket] = int16(i + 1)
+		spkMask[bucket>>6] |= 1 << (bucket & 63)
 	}
-	for b := range spkHead {
-		head := spkHead[b]
-		if head == 0 {
-			continue
+	for wIdx := range 4 {
+		base := wIdx << 6
+		for m := spkMask[wIdx]; m != 0; m &= m - 1 {
+			b := base + bits.TrailingZeros64(m)
+			head := spkHead[b]
+			s.SetFillColor(spkCol[b]).BeginPath()
+			for head != 0 {
+				idx := head - 1
+				s.Ellipse(spkX[idx], spkY[idx], spkRX[idx], spkRY[idx])
+				head = spkNext[idx]
+			}
+			s.Fill()
 		}
-		s.SetFillColor(spkCol[b]).BeginPath()
-		for head != 0 {
-			idx := head - 1
-			s.Ellipse(spkX[idx], spkY[idx], spkRX[idx], spkRY[idx])
-			head = spkNext[idx]
-		}
-		s.Fill()
 	}
 	// A sloop pitches around its waterline, with the hull and both sails on one mast.
 	x := -3.3*min(1, w/h) + 1.5*sin(s.t*.11)

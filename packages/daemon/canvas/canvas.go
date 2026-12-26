@@ -82,6 +82,7 @@ type Board struct {
 	lineSlab      []line
 	joined        []WorkerInfo // joined or left since the last frame
 	viewers       map[chan Frame]bool
+	wake          chan struct{} // tells a clock that stands still that there is something to do
 }
 
 func (b *Board) newLine(meta Line) *line {
@@ -96,7 +97,7 @@ func (b *Board) newLine(meta Line) *line {
 }
 
 func NewBoard(width, height int) *Board {
-	return &Board{width: width, height: height, viewers: map[chan Frame]bool{}}
+	return &Board{width: width, height: height, viewers: map[chan Frame]bool{}, wake: make(chan struct{}, 1)}
 }
 
 // Size is the size of the picture in pixels.
@@ -138,6 +139,7 @@ func (b *Board) Join(sessionID, name string) (*Worker, error) {
 	b.workers = append(b.workers, w)
 	b.active++
 	b.joined = append(b.joined, w.info)
+	b.poke()
 	return w, nil
 }
 
@@ -269,6 +271,7 @@ func (w *Worker) do(j *job) (<-chan struct{}, error) {
 		return nil, ErrLeft
 	}
 	w.jobs = append(w.jobs, j)
+	w.b.poke()
 	return j.done, nil
 }
 
@@ -317,6 +320,30 @@ func (b *Board) Waiting() (idle, here int) {
 		}
 	}
 	return idle, here
+}
+
+// poke wakes the board's clock, or keeps it from stopping. The caller holds the lock.
+func (b *Board) poke() {
+	select {
+	case b.wake <- struct{}{}:
+	default:
+	}
+}
+
+// busy reports whether the next step has something to show, and how many pointers are on the board. When it has nothing, only what happens from now on wakes the clock.
+func (b *Board) busy() (busy bool, here int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	busy = len(b.joined) > 0 || slices.ContainsFunc(b.workers, func(w *Worker) bool {
+		return !w.info.Gone && (len(w.jobs) > 0 || w.state != stateIdle)
+	})
+	if !busy {
+		select {
+		case <-b.wake:
+		default:
+		}
+	}
+	return busy, b.active
 }
 
 // Step moves every pointer by dt, sends the frame to the viewers and returns it.

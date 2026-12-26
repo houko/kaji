@@ -125,38 +125,45 @@ func timeSig(t *time.Time) uint64 {
 
 func hashRowLanes(r *protocol.TimelineRow) (uint64, uint64) {
 	it := &r.Item
+	typ := string(it.Type)
 	x := uint64(r.Sequence) ^ (uint64(r.Epoch) << 48) ^ timeSig(&r.Timestamp)
 	if r.Retired {
 		x ^= 0x100000001
 	}
-	x ^= strSig(string(it.Type))
+	x ^= strSig(typ)
 	x = (x * 0x9e3779b97f4a7c15) ^ strSig(it.TurnID)
 	x = (x * 0xbf58476d1ce4e5b9) ^ strSig(it.Text)
 
 	var y uint64
-	switch it.Type {
-	case protocol.TimelineToolCall:
-		y = strSig(it.ToolName) ^ (strSig(string(it.ToolStatus)) * 0x94d049bb133111eb)
-		if d := it.Detail; d != nil {
-			y ^= uint64(uintptr(unsafe.Pointer(d))) ^ (strSig(string(d.Type)) * 0x517cc1b727220a95) ^ strSig(d.FilePath)
-		}
-		if it.TurnDurationMs != 0 || it.TurnDiff != nil {
-			y ^= uint64(it.TurnDurationMs)
+	// Dispatch on length + first byte to avoid full string compares on every row.
+	if len(typ) == 9 {
+		if typ[0] == 't' && typ == string(protocol.TimelineToolCall) {
+			y = strSig(it.ToolName) ^ (strSig(string(it.ToolStatus)) * 0x94d049bb133111eb)
+			if d := it.Detail; d != nil {
+				y ^= uint64(uintptr(unsafe.Pointer(d))) ^ (strSig(string(d.Type)) * 0x517cc1b727220a95) ^ strSig(d.FilePath)
+			}
+			if it.TurnDurationMs != 0 {
+				y ^= uint64(it.TurnDurationMs)
+			}
 			if td := it.TurnDiff; td != nil {
 				y ^= uint64(uintptr(unsafe.Pointer(td))) ^ (uint64(td.Files) << 16)
 			}
+			return x, y
 		}
-	case protocol.TimelineReasoning:
-		if it.Streaming {
-			y = 1
-		}
-		if it.TurnDurationMs != 0 || it.TurnDiff != nil {
-			y ^= uint64(it.TurnDurationMs)
+		if typ[0] == 'r' && typ == string(protocol.TimelineReasoning) {
+			if it.Streaming {
+				y = 1
+			}
+			if it.TurnDurationMs != 0 {
+				y ^= uint64(it.TurnDurationMs)
+			}
 			if td := it.TurnDiff; td != nil {
 				y ^= uint64(uintptr(unsafe.Pointer(td))) ^ (uint64(td.Files) << 16)
 			}
+			return x, y
 		}
-	case protocol.TimelineUserMessage, protocol.TimelineAssistantMessage:
+	} else if (len(typ) == 12 && typ == string(protocol.TimelineUserMessage)) ||
+		(len(typ) == 17 && typ == string(protocol.TimelineAssistantMessage)) {
 		y = uint64(it.TurnDurationMs) ^ (uint64(len(it.Attachments)) << 32)
 		if it.Streaming {
 			y ^= 1
@@ -167,21 +174,21 @@ func hashRowLanes(r *protocol.TimelineRow) (uint64, uint64) {
 		if td := it.TurnDiff; td != nil {
 			y ^= uint64(uintptr(unsafe.Pointer(td))) ^ (uint64(td.Files) << 16)
 		}
-	default:
-		y = uint64(it.TurnDurationMs) ^ (uint64(len(it.Attachments)) << 32) ^ (uint64(len(it.Todos)) << 48)
-		if it.Streaming {
-			y ^= 1
-		}
-		y ^= strSig(it.ProviderMessageID) * 0x9e3779b97f4a7c15
-		if td := it.TurnDiff; td != nil {
-			y ^= uint64(uintptr(unsafe.Pointer(td))) ^ (uint64(td.Files) << 16)
-		}
-		rare := uint64(len(it.Title)) | uint64(len(it.VisualID)) | uint64(len(it.ErrorCode)) |
-			uint64(uintptr(unsafe.Pointer(it.Goal))) | uint64(uintptr(unsafe.Pointer(it.Compaction))) | uint64(uintptr(unsafe.Pointer(it.Restack)))
-		if rare != 0 {
-			y ^= strSig(it.Title) ^ (strSig(it.VisualID) << 5) ^ (strSig(it.ErrorCode) << 17)
-			y ^= uint64(uintptr(unsafe.Pointer(it.Goal))) ^ uint64(uintptr(unsafe.Pointer(it.Compaction))) ^ uint64(uintptr(unsafe.Pointer(it.Restack)))
-		}
+		return x, y
+	}
+	y = uint64(it.TurnDurationMs) ^ (uint64(len(it.Attachments)) << 32) ^ (uint64(len(it.Todos)) << 48)
+	if it.Streaming {
+		y ^= 1
+	}
+	y ^= strSig(it.ProviderMessageID) * 0x9e3779b97f4a7c15
+	if td := it.TurnDiff; td != nil {
+		y ^= uint64(uintptr(unsafe.Pointer(td))) ^ (uint64(td.Files) << 16)
+	}
+	rare := uint64(len(it.Title)) | uint64(len(it.VisualID)) | uint64(len(it.ErrorCode)) |
+		uint64(uintptr(unsafe.Pointer(it.Goal))) | uint64(uintptr(unsafe.Pointer(it.Compaction))) | uint64(uintptr(unsafe.Pointer(it.Restack)))
+	if rare != 0 {
+		y ^= strSig(it.Title) ^ (strSig(it.VisualID) << 5) ^ (strSig(it.ErrorCode) << 17)
+		y ^= uint64(uintptr(unsafe.Pointer(it.Goal))) ^ uint64(uintptr(unsafe.Pointer(it.Compaction))) ^ uint64(uintptr(unsafe.Pointer(it.Restack)))
 	}
 	return x, y
 }

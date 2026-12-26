@@ -235,6 +235,8 @@ type sessionUpsertDelta struct {
 	id             string
 	prevWSID       string
 	newWSID        string
+	prevParentID   string
+	newParentID    string
 	prevBadge      bool
 	newBadge       bool
 	prevRetireKind string
