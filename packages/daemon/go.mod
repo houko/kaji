@@ -37,7 +37,7 @@ require (
 	github.com/joho/godotenv v1.5.1
 	github.com/kovidgoyal/imaging v1.11.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226054334-549cd8f701d0
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226075003-6c911f0404a5
 	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924
 	github.com/nsgo-dev/nsgo-deployer v0.1.1-0.20261226000620-d4103227da37
 	github.com/ollama/ollama v0.40.26
