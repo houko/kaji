@@ -33,7 +33,7 @@ func (c appConn) Write(p []byte) (int, error) { return len(p), c.write(p) }
 func showInApp(t *testing.T, m *Manager, info protocol.TerminalInfo, client string) {
 	t.Helper()
 	r, w := io.Pipe()
-	detach, err := m.Attach(info.ID, client, Subscriber{OnOutput: func(_ uint8, data []byte) { _, _ = w.Write(data) }})
+	_, _, detach, err := m.Attach(info.ID, client, Subscriber{Client: client, OnOutput: func(_ uint8, data []byte) { _, _ = w.Write(data) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,11 +107,46 @@ func TestTerminalQueryGetsOneAnswer(t *testing.T) {
 // An app stays attached after it closed the terminal, and then answers nothing.
 func TestDaemonAnswersForASilentApp(t *testing.T) {
 	m, info := askingTerminal(t)
-	if _, err := m.Attach(info.ID, "silent", Subscriber{OnOutput: func(uint8, []byte) {}}); err != nil {
+	if _, _, _, err := m.Attach(info.ID, "silent", Subscriber{Client: "silent", OnOutput: func(uint8, []byte) {}}); err != nil {
 		t.Fatal(err)
 	}
 	if got := ask(t, m, info, `\033[6n`); !cursorReport.MatchString(got) || len(cursorReport.FindString(got)) != len(got) {
 		t.Errorf("the program got %q, want one cursor report", got)
+	}
+}
+
+// An app attaches again without leaving, after a reconnect of its view or when it fell behind the output.
+func TestAttachingAgainKeepsTheAnswerDue(t *testing.T) {
+	m, info := askingTerminal(t)
+	var leave []func()
+	attach := func(subID string) {
+		_, _, detach, err := m.Attach(info.ID, subID, Subscriber{Client: "app", OnOutput: func(uint8, []byte) {}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		leave = append(leave, detach)
+	}
+	s, _ := m.lookupBySlot(info.Slot)
+	due := func() int {
+		s.answers.mu.Lock()
+		defer s.answers.mu.Unlock()
+		n := 0
+		for _, q := range s.answers.open {
+			n += len(q.owing)
+		}
+		return n
+	}
+	attach("first")
+	s.mu.Lock()
+	s.answers.scan([]byte("\x1b]11;?\a"), s.subs)
+	s.mu.Unlock()
+	attach("second")
+	attach("second")
+	for i, want := range []int{1, 1, 0} {
+		leave[i]()
+		if got := due(); got != want {
+			t.Errorf("%d answers are due after leaving %d of 3 subscriptions, want %d", got, i+1, want)
+		}
 	}
 }
 
@@ -127,7 +162,7 @@ func TestDaemonAnswersNoColors(t *testing.T) {
 func bookOf(clients ...string) (b *answerBook, subs map[string]*Subscriber, own func() string) {
 	subs = map[string]*Subscriber{}
 	for _, client := range clients {
-		subs[client] = &Subscriber{OnOutput: func(uint8, []byte) {}}
+		subs[client] = &Subscriber{Client: client, OnOutput: func(uint8, []byte) {}}
 	}
 	var written []byte
 	b = &answerBook{write: func(p []byte) { written = append(written, p...) }}

@@ -39,6 +39,8 @@ type ptyProcess struct {
 // Subscriber receives live terminal output bytes and exit notifications.
 // OnOutput's data slice is only valid for the duration of the call; callers that retain it must copy.
 type Subscriber struct {
+	// Client names the app whose terminal shows the output, and which answers what the program asks through WriteInputBySlot. Empty for one that answers nothing.
+	Client   string
 	OnOutput func(slot uint8, data []byte)
 	OnUpdate func(info protocol.TerminalInfo)
 }
@@ -439,6 +441,16 @@ func (m *Manager) GetBySlot(slot uint8) (protocol.TerminalInfo, bool) {
 	return info, true
 }
 
+// shownByLocked reports whether an app of client shows the terminal; s.mu is held.
+func (s *session) shownByLocked(client string) bool {
+	for _, sub := range s.subs {
+		if sub.Client == client {
+			return true
+		}
+	}
+	return false
+}
+
 // Attach subscribes subID to terminal id and returns the current scrollback snapshot.
 func (m *Manager) Attach(id, subID string, sub Subscriber) (protocol.TerminalInfo, []byte, func(), error) {
 	m.mu.RLock()
@@ -449,7 +461,6 @@ func (m *Manager) Attach(id, subID string, sub Subscriber) (protocol.TerminalInf
 	}
 	// Under the session lock no output passes between the snapshot and the subscription.
 	s.mu.Lock()
-	s.answers.forget(subID) // of its terminal before this one
 	s.subs[subID] = &sub
 	s.rebuildSubListLocked()
 	info := s.info
@@ -466,7 +477,10 @@ func (m *Manager) Attach(id, subID string, sub Subscriber) (protocol.TerminalInf
 		// The same client may have attached again since.
 		if s.subs[subID] == &sub {
 			delete(s.subs, subID)
-			s.answers.forget(subID)
+			// An app that attaches again does so before it leaves its earlier subscription.
+			if !s.shownByLocked(sub.Client) {
+				s.answers.forget(sub.Client)
+			}
 			s.rebuildSubListLocked()
 		}
 		s.mu.Unlock()
@@ -488,8 +502,8 @@ func (m *Manager) WriteInput(id string, data []byte) error {
 	return err
 }
 
-// WriteInputBySlot passes on what the terminal of the client attached as subID sends: what is typed, and its answers to the program.
-func (m *Manager) WriteInputBySlot(slot uint8, subID string, data []byte) error {
+// WriteInputBySlot passes on what the terminal in the app of client sends: what is typed, and its answers to the program.
+func (m *Manager) WriteInputBySlot(slot uint8, client string, data []byte) error {
 	s, ok := m.lookupBySlot(slot)
 	if !ok {
 		return fmt.Errorf("terminal slot %d not found", slot)
@@ -497,7 +511,7 @@ func (m *Manager) WriteInputBySlot(slot uint8, subID string, data []byte) error 
 	if isInterruptInput(data) {
 		m.updateActivity(s, func(a *activityTracker) bool { return a.interrupt() })
 	}
-	if data = s.answers.filter(subID, data); len(data) == 0 {
+	if data = s.answers.filter(client, data); len(data) == 0 {
 		return nil
 	}
 	_, err := s.proc.RW.Write(data)

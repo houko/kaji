@@ -11,6 +11,8 @@ Programs ask their terminal things, such as where the cursor is or what it can d
 - **The daemon notes what the program asks** (`terminal/answers.go`), before any app sees the output: device attributes, status, cursor, modes, sizes, colors, keyboard mode, version, settings and capabilities. A question knows which attached apps owe an answer.
 - **The first app's answer counts.** The same answer from another app that owes one is dropped. Input is looked at only if it is nothing but complete answers. An app sends those apart from what is typed or pasted, so everything else passes as it came, and so does an answer that nobody asked for.
 - **The daemon's emulator answers when no app does**: at once with none attached or when the last one leaves, and after a second when the attached ones say nothing. An app that closed a terminal stays attached until its connection ends.
+- **An answer belongs to an app, not to one of its subscriptions.** An app that attaches again, or that the daemon attaches again because it fell behind the output, still owes what it owed.
+- **Input never waits for the program** (`terminal/input.go`). The daemon answers while it holds the terminal, and a program that reads nothing would otherwise hold up its own output and its closing.
 - **The daemon never answers for colors and sizes in pixels**, as its emulator has no theme and no window. Without an app these questions stay open, as before.
 - **Shift+F3 has the bytes of a cursor in the first row** (`ESC [ 1 ; 2 R`). It is dropped only where an answer is due and the daemon's emulator has the cursor on that very cell.
 - **Everything is bounded**: 32 questions at a time, each for five seconds.

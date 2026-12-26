@@ -91,9 +91,9 @@ func (b *answerBook) ask(kinds ...string) {
 			b.open = slices.Delete(b.open, 0, 1)
 		}
 		q := &question{kind: kind, asked: time.Now()}
-		for client, sub := range b.subs {
-			if sub.OnOutput != nil {
-				q.owing = append(q.owing, client)
+		for _, sub := range b.subs {
+			if sub.OnOutput != nil && sub.Client != "" && !slices.Contains(q.owing, sub.Client) {
+				q.owing = append(q.owing, sub.Client)
 			}
 		}
 		b.open = append(b.open, q)
