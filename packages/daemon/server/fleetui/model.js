@@ -1,6 +1,10 @@
 // The data half of the page: turns a FleetStatus of packages/protocol/fleet.go into what the view shows, texts included. It knows neither the DOM nor the clock, so Node can test it.
 
+import { words } from "./words.js";
+
 /**
+ * A daemon answers with what its own version and that of each host know, so every field can be missing. A Metric of a host that does not report its limit has the limit at its max and "–" as limitText; one of a host out of reach has a null value and the series from before.
+ *
  * @typedef {{at: number, value: number|null}} Point  at is in ms; a null value is a gap
  * @typedef {{key: "cpu"|"memory"|"sessions", label: string, value: number|null, text: string, limit: number, limitText: string, max: number, over: boolean, series: Point[]}} Metric
  * @typedef {{key: string, label: string, value: string}} Fact
@@ -13,46 +17,120 @@
  * @typedef {{collectedAt: number, summary: Summary, hosts: Host[]}} Fleet
  */
 
-const percent = v => `${Math.round(v)}%`;
-const version = v => (v ? "v" + v.replace(/^v/, "") : "");
+const UNKNOWN = "–", GB = 2 ** 30;
+// STEP is the time between two samples of a history. Samples further apart than GAP have a gap between them.
+const STEP = 10_000, GAP = 3 * STEP;
+const STATES = ["active", "draining", "updating", "failed", "offline", "standby"];
 
-export function duration(sec) {
+const number = v => (Number.isFinite(v) ? v : null);
+const list = v => (Array.isArray(v) ? v : []);
+const percent = v => `${Math.round(v)}%`;
+const version = v => (v ? String(v).replace(/^v?(?=\d)/, "v") : "");
+const word = (texts, key) => (Object.hasOwn(texts, key) ? texts[key] : key || "");
+const stateLabel = (state, t) => (STATES.includes(state) ? t[state] : state || "");
+// Free space rounds down and needed space up, so that "9.9 GB free, needs 10 GB" never reads as if there were enough.
+const free = bytes => `${bytes < 10 * GB ? Math.floor(bytes / GB * 10) / 10 : Math.floor(bytes / GB)} GB`;
+const needed = bytes => `${Math.ceil(Number((bytes / GB * 10).toFixed(6))) / 10} GB`;
+
+/** duration writes seconds in the two largest units, in English without the texts t. */
+export function duration(sec, t = words.en) {
+  if (!Number.isFinite(sec)) return "";
   sec = Math.max(0, Math.floor(sec));
   const d = Math.floor(sec / 86400), h = Math.floor(sec / 3600) % 24, m = Math.floor(sec / 60) % 60;
-  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m` : `${sec}s`;
+  const parts = d ? { day: d, hour: h } : h ? { hour: h, minute: m } : m ? { minute: m } : { second: sec };
+  return Object.entries(parts).filter(([unit, n]) => n || unit === "second").map(([unit, n]) => t.units[unit](n)).join(t.unitSpace);
 }
 
-function metrics(n, t) {
-  const l = n.load;
-  if (!l) return [];
-  const series = pick => (n.history || []).map(s => ({ at: Date.parse(s.at), value: pick(s) ?? null }));
-  const share = (key, label, value, limit, pick) => ({ key, label, value: value ?? null, text: value == null ? "–" : percent(value), limit, limitText: percent(limit), max: 100, over: value != null && value >= limit, series: series(pick) });
-  const running = l.running + l.reserved, most = l.caps.maxSessions;
+// since is the time from an RFC 3339 time to now. Go writes the year 1 for a time that is not known.
+function since(at, now, t) {
+  const from = Date.parse(at);
+  return from > 0 && now ? duration((now - from) / 1000, t) : "";
+}
+
+// series is one value of the history, with a null point where the host did not answer, and ends with the current value, so that the end of the line and the number beside it agree.
+function series(n, now, value, pick) {
+  const out = [];
+  for (const s of list(n.history)) {
+    const at = Date.parse(s?.at);
+    if (!Number.isFinite(at)) continue;
+    if (out.length && at - out.at(-1).at > GAP) out.push({ at: out.at(-1).at + STEP, value: null });
+    out.push({ at, value: number(pick(s)) });
+  }
+  if (!now) return out;
+  if (n.load && n.reason !== "no_answer") {
+    if (out.length && now - out.at(-1).at > GAP) out.push({ at: out.at(-1).at + STEP, value: null });
+    if (out.length && now - out.at(-1).at < STEP / 2) out.pop();
+    out.push({ at: now, value });
+  } else if (out.length && now - out.at(-1).at > GAP) {
+    out.push({ at: now, value: null });
+  }
+  return out;
+}
+
+function metrics(n, now, t) {
+  const l = n.load, caps = l?.caps ?? {};
+  if (!l && !list(n.history).length) return [];
+  const metric = (key, label, value, cap, write, pick, scale) => {
+    const points = series(n, now, value, pick), known = cap > 0;
+    const max = scale ?? (known ? cap : 1 + points.reduce((most, p) => Math.max(most, p.value ?? 0), 0));
+    return { key, label, value, text: value === null ? UNKNOWN : write(value), limit: known ? cap : max, limitText: known ? write(cap) : UNKNOWN, max, over: known && value !== null && value >= cap, series: points };
+  };
   return [
-    share("cpu", t.cpu, l.cpuPercent, l.caps.maxCpuPercent, s => s.cpuPercent),
-    share("memory", t.memory, l.memoryPercent, l.caps.maxMemoryPercent, s => s.memoryPercent),
-    { key: "sessions", label: t.runningSessions, value: running, text: String(running), limit: most, limitText: String(most), max: most, over: running >= most, series: series(s => s.running) },
+    metric("cpu", t.cpu, number(l?.cpuPercent), caps.maxCpuPercent, percent, s => s.cpuPercent, 100),
+    metric("memory", t.memory, number(l?.memoryPercent), caps.maxMemoryPercent, percent, s => s.memoryPercent, 100),
+    metric("sessions", t.runningSessions, l ? running(l) : null, caps.maxSessions, String, s => s.running),
   ];
 }
 
+const running = l => (number(l.running) ?? 0) + (number(l.reserved) ?? 0);
+
+// blockedBy says why a host gets no work, with the numbers behind it. A host that reached a cap stays closed until it is clearly below it (reopenPercent, reopenShare and reopenDisk of packages/daemon/placement/gauge.go), so its reading may be fine again.
+function blockedBy(reason, l, t) {
+  const caps = l?.caps ?? {};
+  const share = (value, limit, name) => {
+    if (number(value) === null || !(limit > 0)) return "";
+    if (value >= limit) return t.reached[name](percent(value), percent(limit));
+    const reopen = Math.max(limit - 10, limit / 2);
+    return value > reopen ? t.reopens[name](`${Math.ceil(value)}%`, `${Math.floor(reopen)}%`) : "";
+  };
+  let detail = "";
+  if (reason === "cpu") detail = share(l?.cpuPercent, caps.maxCpuPercent, "cpu");
+  if (reason === "memory") detail = share(l?.memoryPercent, caps.maxMemoryPercent, "memory");
+  if (reason === "sessions" && caps.maxSessions > 0 && running(l) >= caps.maxSessions) detail = t.reached.sessions(running(l), caps.maxSessions);
+  if (reason === "disk" && number(l?.diskFree) !== null && caps.minFreeDiskGb > 0) {
+    const least = caps.minFreeDiskGb * GB, reopen = least * 1.2;
+    if (l.diskFree < reopen) detail = t.reached.disk(free(l.diskFree), needed(l.diskFree < least ? least : reopen));
+  }
+  return detail || word(t.reasons, reason);
+}
+
+const isDown = n => n.state === "offline" || n.state === "failed";
+
 function placement(n, t) {
-  if (n.state === "offline" || n.state === "failed") return null;
-  const used = n.load ? n.load.score : null;
-  if (n.reason) return { kind: "blocked", reason: n.reason, title: t.blocked, detail: t.reasons[n.reason] || n.reason, used };
+  if (isDown(n)) return null;
+  const used = number(n.load?.score);
+  if (n.reason) return { kind: "blocked", reason: n.reason, title: t.blocked, detail: blockedBy(n.reason, n.load, t), used };
   return { kind: n.next ? "next" : "ready", reason: "", title: n.next ? t.next : t.ready, detail: used === null ? "" : t.load(percent(used * 100)), used };
 }
 
+function rolloutTitle(r, t) {
+  const label = word(t.rollout, r.state), from = version(r.from), to = version(r.to);
+  // Draining replaces a daemon by one of the same version.
+  if (!from || !to || from === to) return [label, to || from].filter(Boolean).join(" ");
+  return t.with(label, from, to);
+}
+
 function cluster(c, now, t) {
-  if (!c) return null;
+  if (!c?.balancerPid) return null;
   const r = c.rollout;
   return {
     balancerPid: c.balancerPid, title: t.balancer(c.balancerPid),
-    members: c.members.map(m => ({
-      key: String(m.pid), pid: m.pid, version: version(m.version), state: m.state, stateLabel: t[m.state] || m.state, receives: m.state === "active",
-      uptime: duration((now - Date.parse(m.startedAt)) / 1000),
-      facts: ["workers", "runningSessions", "terminals", "scripts"].map(key => ({ key, label: t[key], value: String(m[key]) })),
+    members: list(c.members).map(m => ({
+      key: String(m.pid), pid: m.pid, version: version(m.version), state: m.state || "", stateLabel: stateLabel(m.state, t), receives: m.state === "active",
+      uptime: since(m.startedAt, now, t),
+      facts: ["workers", "runningSessions", "terminals", "scripts"].filter(key => number(m[key]) !== null).map(key => ({ key, label: t[key], value: String(m[key]) })),
     })),
-    rollout: r ? { state: r.state, title: t.with(t.rollout[r.state] || r.state, r.from.replace(/^v/, ""), r.to.replace(/^v/, "")), error: r.error || "" } : null,
+    rollout: r ? { state: r.state || "", title: rolloutTitle(r, t), error: r.error || "" } : null,
   };
 }
 
@@ -61,34 +139,36 @@ function host(n, now, t) {
   const fact = (key, value) => value != null && facts.push({ key, label: t[key], value: String(value) });
   if (s) {
     fact("sessions", s.sessions);
+    if (!l) fact("runningSessions", s.runningSessions); // too old to report its load
     fact("workers", s.workers);
     fact("terminals", s.terminals);
   }
   if (l) {
     fact("queued", l.queued);
-    fact("disk", l.diskFree == null ? null : `${Math.floor(l.diskFree / 2 ** 30)} GB`);
-    fact("cores", l.cores);
+    fact("disk", number(l.diskFree) === null ? null : free(l.diskFree));
+    fact("cores", l.cores || null);
   }
-  const p = placement(n, t), down = n.state === "failed" || n.state === "offline";
+  const p = placement(n, t), name = n.name || n.id || n.serverId || UNKNOWN, label = stateLabel(n.state, t);
   return {
-    key: n.id || "self", name: n.name, self: n.id === "", state: n.state, stateLabel: t[n.state] || n.state,
-    attention: down || p?.kind === "blocked" || n.cluster?.rollout?.state === "failed",
-    version: version(n.version), uptime: s ? duration(s.uptimeSec) : "", error: n.error || "",
-    metrics: metrics(n, t), facts, placement: p, cluster: cluster(n.cluster, now, t),
-    search: [n.name, n.serverId, n.version, t[n.state]].filter(Boolean).join(" ").toLowerCase(),
+    key: n.id || "self", name, self: !n.id, state: n.state || "", stateLabel: label,
+    // Turned off is what somebody chose for the host, not something to look into.
+    attention: isDown(n) || (p?.kind === "blocked" && p.reason !== "off") || n.cluster?.rollout?.state === "failed",
+    version: version(n.version), uptime: s ? duration(s.uptimeSec, t) : "", error: n.error || "",
+    metrics: metrics(n, now, t), facts, placement: p, cluster: cluster(n.cluster, now, t),
+    search: [name, n.serverId, n.version, label].filter(Boolean).join(" ").toLowerCase(),
   };
 }
 
 /** @returns {Fleet} */
 export function fleetModel(status, t) {
-  const now = Date.parse(status.collectedAt), hosts = status.nodes.map(n => host(n, now, t));
-  const total = pick => status.nodes.reduce((sum, n) => sum + (pick(n) || 0), 0);
+  const now = Date.parse(status?.collectedAt) || 0, nodes = list(status?.nodes), hosts = nodes.map(n => host(n, now, t));
+  const total = pick => nodes.reduce((sum, n) => sum + (number(pick(n)) ?? 0), 0);
   return {
     collectedAt: now, hosts,
     summary: {
       hosts: hosts.length, active: hosts.filter(h => h.state === "active").length, attention: hosts.filter(h => h.attention).length,
-      running: total(n => n.load && n.load.running + n.load.reserved), capacity: total(n => n.load?.caps.maxSessions),
-      sessions: total(n => n.status?.sessions), queued: total(n => n.load?.queued), next: status.nodes.find(n => n.next)?.name || "",
+      running: total(n => n.load && running(n.load)), capacity: total(n => n.load?.caps?.maxSessions),
+      sessions: total(n => n.status?.sessions), queued: total(n => n.load?.queued), next: hosts[nodes.findIndex(n => n.next)]?.name || "",
     },
   };
 }
