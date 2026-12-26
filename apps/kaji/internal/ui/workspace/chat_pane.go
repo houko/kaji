@@ -88,7 +88,7 @@ func chatPane(cx *core.Scope, app *state.AppState, conversation *sessionConversa
 			sessionFolderCallout(cx, app),
 
 			// Conversation viewport
-			conversation.Viewport(cx, "session-conversation", 760, func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }, func() bool { return true }),
+			conversation.Viewport(cx, "session-conversation", app.Chat.ColumnWidth(760), func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }, func() bool { return true }),
 
 			// Where the session stands, for a user who comes back to it
 			sessionRecap(cx, app),
@@ -178,7 +178,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 					}
 					return core.Style{}
 				},
-				Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760)},
+				Style: core.Style{Width: core.Pct(100), MaxWidth: app.Chat.MaxWidth(760)},
 				// Focus anywhere in the composer, its accessories included, makes this the focused chat pane; the composer's own keys, Up and Down recall over an empty or recalled draft among them, follow its editor's focus.
 				OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
 				Children: []core.Node{
@@ -610,7 +610,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 								return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
 							},
 							Children: []core.Node{
-								selectableToolLog(cx, output, func() bool { return itemFn().Item.ToolStatus == protocol.ToolCallRunning }, conv),
+								selectableToolLog(cx, app, output, func() bool { return itemFn().Item.ToolStatus == protocol.ToolCallRunning }, conv),
 							},
 						}
 					},

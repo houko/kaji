@@ -85,6 +85,7 @@ Agents you manage are now called sessions.
 - On phones, a conversation also shows where it stands after a break, a rule it proposes for the project and in your language when it tries again, and "Always allow" can cover one command instead of the whole tool.
 - A turn that makes the same call 20 times in a row with the same result is stopped instead of running on; `turn_repeat_calls` in the daemon's settings changes the number, and 0 turns it off.
 - "Send later" in the Send menu keeps a message and sends it to the session at the time you choose, even with the app closed; `kaji session later` does the same on the command line.
+- Appearance has a code font for files, diffs, code in replies and terminals, and a wide or full width for conversations; the file editor now also follows the code size.
 - A `localhost` link in a reply, a document or a terminal of another computer opens the page of that computer in Kaji's browser, the menu of a web link offers both browsers, and in Kaji's browser links for a new window get a tab and downloads go to your downloads folder.
 - The browser can keep several accounts of one site apart: its new profile button gives a tab sign-ins of its own, signs out of all sites in one profile, or deletes a profile with its cookies.
 - On a Mac, a key that works in any app can put a picture of the window in front into your message; record it under Settings › Shortcuts, at "Attach a picture of the front window". Nothing is sent until you send it.

@@ -982,6 +982,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																			default:
 																				return ui.TextView{
 																					MarkdownFunc: func() string { return strings.TrimSpace(item().Item.Text) },
+																					StyleOf:      theme.CodeText(app),
 																					Selectable:   true,
 																				}
 																			}

@@ -832,6 +832,22 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			}),
+			codeFontRow(cx, app),
+			settingsBesideList(cx, settingItem(cx, app, "appearance.chat-width", motion.FormRow{
+				TitleFunc: func() string { return locales.SettingsChatWidth(cx) },
+				Control: motion.Select[string]{
+					TestID:   "settings-chat-width",
+					Value:    app.Chat.Width.Get,
+					OnChange: func(v string) { _ = app.Chat.Width.Set(v) },
+					OptionsFunc: func() []ui.Option[string] {
+						return []ui.Option[string]{
+							{Value: state.ChatWidthStandard, Label: locales.SettingsChatWidthStandard(cx)},
+							{Value: state.ChatWidthWide, Label: locales.SettingsChatWidthWide(cx)},
+							{Value: state.ChatWidthFull, Label: locales.SettingsChatWidthFull(cx)},
+						}
+					},
+				},
+			})),
 			core.Show{When: func() bool { return pet.Available(cx) }, Then: func(cx *core.Scope) core.Node {
 				return settingItem(cx, app, "appearance.desktop-pet", petSetting(cx, app))
 			}},
@@ -856,7 +872,7 @@ func settingsFields(cx *core.Scope, align core.Align) core.Style {
 	return core.Style{Direction: core.Row, AlignItems: align, Gap: 8}
 }
 
-// settingsBesideList is node, or nothing on a phone, where the grid of themes has light, dark and the system's choice as well, a workspace has no row of tabs, and a conversation always folds its finished turns and has no outline.
+// settingsBesideList is node, or nothing on a phone, where the grid of themes has light, dark and the system's choice as well, a workspace has no row of tabs, and a conversation is as wide as the screen, always folds its finished turns and has no outline.
 func settingsBesideList(cx *core.Scope, node core.Node) core.Node {
 	if motion.Look.Use(cx) != nil {
 		return nil
