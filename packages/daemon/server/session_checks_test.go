@@ -109,7 +109,7 @@ func TestOpenedPullRequestSendsItsFailedChecksToTheSession(t *testing.T) {
 		}
 		var out []protocol.TimelineItem
 		for _, r := range res.Rows {
-			if r.Item.ToolName == protocol.SessionNotificationChecksFailed {
+			if r.Item.ToolName == "checks_failed" {
 				out = append(out, r.Item)
 			}
 		}
