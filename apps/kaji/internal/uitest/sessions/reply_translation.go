@@ -164,13 +164,17 @@ func ReplyTranslation(t *testing.T) {
 	phone.Screenshot("reply-translation/phone-actions")
 	answers <- errors.New("the model is overloaded")
 	phone.Press("id:message-translate")
-	phone.WaitFor("text:/could not be translated.*overloaded/", 10*time.Second)
+	const failure = "label:/could not be translated.*overloaded/"
+	phone.WaitFor(failure, 10*time.Second)
+	phone.Press(failure + " >> role:button")
+	phone.WaitForGone(failure, 3*time.Second)
 	phone.LongPress("id:assistant-message")
 	phone.WaitFor("id:message-translate", 3*time.Second)
 	answers <- nil
 	phone.Press("id:message-translate")
 	phone.WaitFor(translated, 10*time.Second)
-	phone.Settle()
+	// The words fade in one after the other.
+	phone.Advance(2 * time.Second)
 	phone.Screenshot("reply-translation/phone")
 	phone.Press("id:reply-translation-toggle")
 	phone.WaitFor(original, 3*time.Second)
