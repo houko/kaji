@@ -4,6 +4,7 @@ package power
 
 import (
 	"bufio"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -23,6 +24,9 @@ func (f fakeScreenSaver) Inhibit(sender dbus.Sender, app, reason string) (uint32
 func TestDisplayAssertionInhibitsTheScreenSaver(t *testing.T) {
 	path, err := exec.LookPath("dbus-daemon")
 	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal(err)
+		}
 		t.Skip("dbus-daemon is not installed")
 	}
 	bus := exec.Command(path, "--session", "--nofork", "--print-address")
