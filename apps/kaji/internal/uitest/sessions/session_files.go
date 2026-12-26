@@ -85,7 +85,6 @@ func SessionFiles(t *testing.T) {
 	phone.WaitFor("id:phone-contact", 3*time.Second)
 	phone.Press("id:contact-more")
 	phone.WaitFor("id:contact-files", 3*time.Second)
-	phone.ScrollIntoView("id:contact-files")
 	phone.Press("id:contact-files")
 	phone.WaitFor("id:session-files-dialog >> id:session-file-trip/plan.md", 5*time.Second)
 	phone.Settle()
