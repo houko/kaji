@@ -199,6 +199,18 @@ func TestReleaseBuildsAreNumberedLikeTheWorkflow(t *testing.T) {
 	if version, err := s.releaseVersion(t.Context(), head); err != nil || version != "0.2.0.102" || s.usable(t.Context(), b) {
 		t.Fatalf("version %q, %v", version, err)
 	}
+	// Numbers that went to the nodes count although GitHub does not know them yet.
+	for newest, want := range map[string]string{"0.2.0.101": "0.2.0.102", "0.2.0.102": "0.2.0.103", "0.2.0.109": "0.2.0.110", "0.3.0.100": "0.3.0.101"} {
+		if err := devrelease.WriteJSON(statePath(s.Dir), State{Newest: newest}); err != nil {
+			t.Fatal(err)
+		}
+		if version, err := s.releaseVersion(t.Context(), head); err != nil || version != want {
+			t.Fatalf("after %s: version %q, %v", newest, version, err)
+		}
+	}
+	if err := os.Remove(statePath(s.Dir)); err != nil {
+		t.Fatal(err)
+	}
 	// Its own release has the tag too.
 	run("tag", "-a", "-m", "release", "v0.2.0.102")
 	fetch()

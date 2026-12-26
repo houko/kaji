@@ -390,11 +390,11 @@ func boolField(m map[string]any, key string) bool {
 }
 
 func (c *ClaudeProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
-	home, err := os.UserHomeDir()
+	dir, err := configDir("claude", ".claude", c.conf.Env)
 	if err != nil {
 		return nil, err
 	}
-	root := filepath.Join(home, ".claude", "projects")
+	root := filepath.Join(dir, "projects")
 	entries, err := os.ReadDir(root)
 	if err != nil {
 		return nil, nil

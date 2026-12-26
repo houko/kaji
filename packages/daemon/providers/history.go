@@ -27,11 +27,11 @@ func (c *ClaudeProvider) ReadSessionHistory(ctx context.Context, providerSession
 	if strings.TrimSpace(providerSessionID) == "" {
 		return nil, nil
 	}
-	home, err := os.UserHomeDir()
+	dir, err := configDir("claude", ".claude", c.conf.Env)
 	if err != nil {
 		return nil, err
 	}
-	root := filepath.Join(home, ".claude", "projects")
+	root := filepath.Join(dir, "projects")
 	targetPath := findFileByName(root, providerSessionID+".jsonl")
 	if targetPath == "" {
 		return nil, nil
@@ -177,7 +177,7 @@ func (c *CodexProvider) ReadSessionHistory(ctx context.Context, providerSessionI
 	if id == "" {
 		return nil, nil
 	}
-	root, err := codexSessionsDir()
+	root, err := codexSessionsDir(c.conf.Env)
 	if err != nil {
 		return nil, err
 	}

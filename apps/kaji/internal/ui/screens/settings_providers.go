@@ -238,6 +238,21 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 							return nsgoBotForm(cx, app, providerID.GetUntracked(), busy, report)
 						},
 					},
+					core.Show{
+						When: func() bool { p := entry(); return p != nil && p.AccountDir != "" },
+						Then: func(cx *core.Scope) core.Node {
+							return agentAccount(cx, app, *app.ProviderByID(providerID.GetUntracked()), busy, begin, report)
+						},
+					},
+					core.Show{
+						When: func() bool { p := entry(); return p != nil && protocol.ProviderAccountEnv(p.Provider) != "" },
+						Then: func(cx *core.Scope) core.Node {
+							return agentAccountForm(cx, app, providerID.GetUntracked(), busy, report, func(provider string) {
+								reset()
+								providerID.Set(provider)
+							})
+						},
+					},
 					core.View{
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6},
 						Children: []core.Node{

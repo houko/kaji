@@ -105,6 +105,8 @@ type Options struct {
 	ResourceThresholds     *resources.Thresholds
 	// MachineLoad overrides the machine status that placement measures (tests).
 	MachineLoad func() protocol.MachineStatus
+	// SleepAssertion replaces the OS lock that keeps the computer awake (tests).
+	SleepAssertion power.AcquireFunc
 	// Cloud replaces the clouds and machines of cloud nodes (tests).
 	Cloud *CloudOptions
 	// RemoteDesktopBackend replaces the OS screen capture and input backend (tests).
@@ -437,7 +439,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.git.WorktreeRoot = d.worktreeRoot
 	d.imports = d.newProjectImports()
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
-	d.awake = d.newKeepAwake()
+	d.awake = d.newKeepAwake(opts.SleepAssertion)
 	d.screenOn = power.NewDisplayHolder()
 	d.skills = skills.NewManager(cfgMgr.HomeDir())
 	d.skills.Snapshot = d.git.RemoteSnapshot
@@ -1896,7 +1898,7 @@ func (d *Daemon) handleBinaryFrame(client *wsClient, raw []byte) {
 	}
 	switch frame.Opcode {
 	case protocol.TerminalOpInput:
-		_ = d.terminals.WriteInputBySlot(frame.Slot, frame.Payload)
+		_ = d.terminals.WriteInputBySlot(frame.Slot, client.id, frame.Payload)
 	case protocol.TerminalOpResize:
 		dims, err := protocol.DecodeTerminalResize(frame.Payload)
 		if err == nil {
