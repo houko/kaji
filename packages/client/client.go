@@ -89,6 +89,12 @@ type pendingRPC struct {
 	onReply func(protocol.SessionMessage)
 }
 
+var pendingRPCPool = sync.Pool{
+	New: func() any {
+		return &pendingRPC{ch: make(chan protocol.SessionMessage, 1)}
+	},
+}
+
 func (p *pendingRPC) deliver(sm protocol.SessionMessage) {
 	if p.onReply != nil {
 		p.onReply(sm)
@@ -1671,7 +1677,8 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 		return protocol.SessionMessage{}, err
 	}
 
-	p := &pendingRPC{ch: make(chan protocol.SessionMessage, 1), onReply: onReply}
+	p := pendingRPCPool.Get().(*pendingRPC)
+	p.onReply = onReply
 	var timer *time.Timer
 	c.pendingMu.Lock()
 	c.pending[reqID] = p
@@ -1696,8 +1703,13 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 
 	if err := c.writeRaw(ctx, websocket.MessageText, envBytes); err != nil {
 		c.pendingMu.Lock()
+		_, stillPending := c.pending[reqID]
 		delete(c.pending, reqID)
 		c.pendingMu.Unlock()
+		if stillPending {
+			p.onReply = nil
+			pendingRPCPool.Put(p)
+		}
 		putTimer(timer)
 		if ctx.Err() != nil {
 			return protocol.SessionMessage{}, err
@@ -1711,14 +1723,21 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 			if !ok {
 				return protocol.SessionMessage{}, ErrConnectionLost
 			}
+			p.onReply = nil
+			pendingRPCPool.Put(p)
 			if resp.Type == protocol.MsgRPCError {
 				return protocol.SessionMessage{}, rpcError(resp)
 			}
 			return resp, nil
 		case <-ctx.Done():
 			c.pendingMu.Lock()
+			_, stillPending := c.pending[reqID]
 			delete(c.pending, reqID)
 			c.pendingMu.Unlock()
+			if stillPending {
+				p.onReply = nil
+				pendingRPCPool.Put(p)
+			}
 			return protocol.SessionMessage{}, ctx.Err()
 		}
 	}
@@ -1735,21 +1754,33 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 		if !ok {
 			return protocol.SessionMessage{}, ErrConnectionLost
 		}
+		p.onReply = nil
+		pendingRPCPool.Put(p)
 		if resp.Type == protocol.MsgRPCError {
 			return protocol.SessionMessage{}, rpcError(resp)
 		}
 		return resp, nil
 	case <-timer.C:
 		c.pendingMu.Lock()
+		_, stillPending := c.pending[reqID]
 		delete(c.pending, reqID)
 		c.pendingMu.Unlock()
+		if stillPending {
+			p.onReply = nil
+			pendingRPCPool.Put(p)
+		}
 		putTimer(timer)
 		return protocol.SessionMessage{}, context.DeadlineExceeded
 	case <-ctx.Done():
 		timer.Stop()
 		c.pendingMu.Lock()
+		_, stillPending := c.pending[reqID]
 		delete(c.pending, reqID)
 		c.pendingMu.Unlock()
+		if stillPending {
+			p.onReply = nil
+			pendingRPCPool.Put(p)
+		}
 		putTimer(timer)
 		return protocol.SessionMessage{}, ctx.Err()
 	}
