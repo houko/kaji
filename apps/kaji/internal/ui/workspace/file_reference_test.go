@@ -38,7 +38,7 @@ func TestRevealSelection(t *testing.T) {
 func TestReferencesWithRangesAreFound(t *testing.T) {
 	text := "See `pkg/a.go:12-20`, `pkg/a.go#L4`, `App.swift:3:7` and `10:30`."
 	want := []string{"pkg/a.go:12-20", "pkg/a.go#L4", "App.swift:3:7"}
-	if got := extractFileLinkTokens(text); !slices.Equal(got, want) {
+	if got := ExtractFileLinkTokens(text); !slices.Equal(got, want) {
 		t.Errorf("found %s, want %s", strings.Join(got, ", "), strings.Join(want, ", "))
 	}
 }

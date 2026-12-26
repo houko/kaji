@@ -20,7 +20,7 @@ type shipOps struct {
 	app     *state.AppState
 	refresh func()
 	// preview is the dry run the confirmation sheet shows; nil while the sheet is closed.
-	preview *core.Signal[*protocol.WorkspaceShipResponse]
+	Preview *core.Signal[*protocol.WorkspaceShipResponse]
 	busy    *core.Signal[bool]
 }
 
@@ -28,7 +28,7 @@ func newShipOps(cx *core.Scope, app *state.AppState, refresh func()) *shipOps {
 	return &shipOps{
 		app:     app,
 		refresh: refresh,
-		preview: core.NewSignal[*protocol.WorkspaceShipResponse](cx, nil),
+		Preview: core.NewSignal[*protocol.WorkspaceShipResponse](cx, nil),
 		busy:    core.NewSignal(cx, false),
 	}
 }
@@ -44,7 +44,7 @@ func (s *shipOps) sessionID() string {
 }
 
 // disabled keeps Ship and Restack off outside a git checkout and in a repository chosen in a folder, while a request runs, and while the session waits on a permission decision.
-func (s *shipOps) disabled() bool {
+func (s *shipOps) Disabled() bool {
 	// The session is asked to deliver what is in its folder, which one of several repositories is not.
 	if s.busy.Get() || s.app.ActiveRepository() != "" {
 		return true
@@ -57,8 +57,8 @@ func (s *shipOps) disabled() bool {
 }
 
 // restackDisabled also keeps Restack off while a session of the workspace runs a turn or has prompts queued, which the daemon refuses: that work would land after the old head is recorded.
-func (s *shipOps) restackDisabled() bool {
-	if s.disabled() {
+func (s *shipOps) RestackDisabled() bool {
+	if s.Disabled() {
 		return true
 	}
 	ws := s.app.SelectedWorkspace()
@@ -96,7 +96,7 @@ func (s *shipOps) call(op func(ctx context.Context, ws protocol.Workspace) error
 }
 
 // start resolves the ship target; a policy that confirms opens the sheet, one that does not ships at once.
-func (s *shipOps) start(cx *core.Scope) {
+func (s *shipOps) Start(cx *core.Scope) {
 	sessionID := s.sessionID()
 	s.call(func(ctx context.Context, ws protocol.Workspace) error {
 		cl := s.app.Client()
@@ -110,17 +110,17 @@ func (s *shipOps) start(cx *core.Scope) {
 		if !preview.Confirm {
 			return s.ship(ctx, cx, ws, sessionID)
 		}
-		s.app.Scope.Post(func() { s.preview.Set(&preview) })
+		s.app.Scope.Post(func() { s.Preview.Set(&preview) })
 		return nil
 	})
 }
 
-func (s *shipOps) confirm(cx *core.Scope) {
+func (s *shipOps) Confirm(cx *core.Scope) {
 	sessionID := ""
-	if p := s.preview.GetUntracked(); p != nil && p.Session != nil {
+	if p := s.Preview.GetUntracked(); p != nil && p.Session != nil {
 		sessionID = p.Session.ID
 	}
-	s.preview.Set(nil)
+	s.Preview.Set(nil)
 	s.call(func(ctx context.Context, ws protocol.Workspace) error { return s.ship(ctx, cx, ws, sessionID) })
 }
 
@@ -142,7 +142,7 @@ func (s *shipOps) ship(ctx context.Context, cx *core.Scope, ws protocol.Workspac
 }
 
 // restack asks the workspace's session to rewrite the branch's commits; the daemon saves the old head first, so no confirmation is needed.
-func (s *shipOps) restack(cx *core.Scope) {
+func (s *shipOps) Restack(cx *core.Scope) {
 	sessionID := s.sessionID()
 	s.call(func(ctx context.Context, ws protocol.Workspace) error {
 		cl := s.app.Client()
@@ -159,21 +159,21 @@ func (s *shipOps) restack(cx *core.Scope) {
 	})
 }
 
-// button is the git pane header's primary Ship action.
-func (s *shipOps) button(cx *core.Scope) core.Node {
+// Button is the git pane header's primary Ship action.
+func (s *shipOps) Button(cx *core.Scope) core.Node {
 	return motion.Action{
 		TestID:   "git-ship-btn",
 		TextFunc: func() string { return locales.GitShip(cx) },
 		Icon:     lucide.Rocket,
 		Variant:  ui.ButtonPrimary,
 		Size:     ui.SizeSmall,
-		Disabled: s.disabled,
-		OnPress:  func() { s.start(cx) },
+		Disabled: s.Disabled,
+		OnPress:  func() { s.Start(cx) },
 	}
 }
 
-// shipTargetText words the ship target for the confirmation sheet.
-func shipTargetText(cx *core.Scope, t protocol.ShipTarget) string {
+// ShipTargetText words the ship target for the confirmation sheet.
+func ShipTargetText(cx *core.Scope, t protocol.ShipTarget) string {
 	switch t.Mode {
 	case protocol.ShipTrunk:
 		return locales.GitShipTargetTrunk(cx, t.Base, t.Remote)
@@ -186,25 +186,25 @@ func shipTargetText(cx *core.Scope, t protocol.ShipTarget) string {
 	return locales.GitShipTargetCustom(cx, t.Prompt, t.Branch)
 }
 
-// dialog is the confirmation sheet: the target the session delivers to and the session that does it.
-func (s *shipOps) dialog(cx *core.Scope) core.Node {
+// Dialog is the confirmation sheet: the target the session delivers to and the session that does it.
+func (s *shipOps) Dialog(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	preview := func() protocol.WorkspaceShipResponse {
-		if p := s.preview.Get(); p != nil {
+		if p := s.Preview.Get(); p != nil {
 			return *p
 		}
 		return protocol.WorkspaceShipResponse{}
 	}
 	return motion.Dialog{
 		TestID:    "git-ship-dialog",
-		Open:      func() bool { return s.preview.Get() != nil },
+		Open:      func() bool { return s.Preview.Get() != nil },
 		TitleFunc: func() string { return locales.GitShipTitle(cx) },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
-				s.preview.Set(nil)
+				s.Preview.Set(nil)
 			}
 		},
-		OnConfirm: func() { s.confirm(cx) },
+		OnConfirm: func() { s.Confirm(cx) },
 		Children: []core.Node{
 			core.View{
 				Style: core.Style{Gap: 6, MinWidth: core.Pt(360)},
@@ -215,7 +215,7 @@ func (s *shipOps) dialog(cx *core.Scope) core.Node {
 							theme.Icon(lucide.Rocket, 15, colors.Accent),
 							core.Text{
 								TestID:      "git-ship-target",
-								ContentFunc: func() string { return shipTargetText(cx, preview().Target) },
+								ContentFunc: func() string { return ShipTargetText(cx, preview().Target) },
 								Style:       core.Style{FontSize: 13, FontWeight: core.FontWeightMedium, FlexShrink: core.Shrink(1)},
 								StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
 							},
@@ -236,8 +236,8 @@ func (s *shipOps) dialog(cx *core.Scope) core.Node {
 			},
 		},
 		Footer: []core.Node{
-			motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { s.preview.Set(nil) }},
-			motion.Action{TestID: "git-ship-confirm", TextFunc: func() string { return locales.GitShip(cx) }, Icon: lucide.Rocket, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { s.confirm(cx) }},
+			motion.Action{TextFunc: func() string { return locales.ActionCancel(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { s.Preview.Set(nil) }},
+			motion.Action{TestID: "git-ship-confirm", TextFunc: func() string { return locales.GitShip(cx) }, Icon: lucide.Rocket, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: func() { s.Confirm(cx) }},
 		},
 	}
 }

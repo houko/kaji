@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
@@ -26,7 +27,7 @@ type arenaGroup struct {
 // NewArenaCmd gives one prompt to several sessions, each in its own worktree, and keeps the best result.
 func NewArenaCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "arena", Short: "Give several agents the same prompt in their own worktrees and keep the best result"}
-	cmd.AddCommand(newArenaLaunchCmd(), newArenaLsCmd(), newArenaAdoptCmd())
+	cmd.AddCommand(newArenaLaunchCmd(), newArenaLsCmd(), newArenaCheckCmd(), newArenaAdoptCmd(), newArenaStandingsCmd())
 	return cmd
 }
 
@@ -65,7 +66,7 @@ func newArenaLaunchCmd() *cobra.Command {
 		Use:     "launch <prompt>",
 		Short:   "Start one session per --agent on the same prompt, each on its own branch and worktree",
 		Long:    "Start one session per --agent on the same prompt, each on its own branch and worktree. It branches off --workspace, else --cwd, else the workspace this command runs in, else the current directory, which must be a Git repository.",
-		Example: "  kaji arena launch \"Fix the flaky login test\" --agent claude/claude-opus-4-8 --agent codex,label=Codex\n  kaji arena ls\n  kaji arena adopt <workspace-id>",
+		Example: "  kaji arena launch \"Fix the flaky login test\" --agent claude/claude-opus-4-8 --agent codex,label=Codex --check \"make test\"\n  kaji arena ls\n  kaji arena adopt <workspace-id>",
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			req.Prompt = strings.TrimSpace(strings.Join(args, " "))
@@ -94,6 +95,11 @@ func newArenaLaunchCmd() *cobra.Command {
 				req.IdempotencyKey = uuid.NewString()
 			}
 			return cmdutil.WithClient(cmdutil.ProviderCheckTimeout+cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
+				if req.Check != "" {
+					if err := requireArenaChecks(cl); err != nil {
+						return err
+					}
+				}
 				dir := req.Cwd
 				if req.BaseWorkspaceID != "" {
 					ws, err := cmdutil.FindWorkspace(ctx, cl, req.BaseWorkspaceID)
@@ -147,6 +153,7 @@ func newArenaLaunchCmd() *cobra.Command {
 	refVar(f, &req.BaseWorkspaceID, "workspace", "Workspace whose repository and base branch to use")
 	refVar(f, &req.Cwd, "cwd", "Repository to work in")
 	f.StringVar(&req.BaseBranch, "base", "", "Branch the worktrees start from (default: the workspace's base branch or the repository's default branch)")
+	f.StringVar(&req.Check, "check", "", "Command that judges each entry's work, such as the project's tests; it runs in the entry's folder each time its session finishes a turn")
 	f.StringVar(&req.Title, "title", "", "Title of the workspaces (default: the base workspace's or the directory's name)")
 	refVar(f, &req.IdempotencyKey, "idempotency-key", "Make the launch safe to retry: rerunning the same command with the same key keeps the sessions already started")
 	cmd.MarkFlagsMutuallyExclusive("workspace", "cwd")
@@ -182,9 +189,126 @@ func printArenaLanes(lanes []protocol.ArenaLane) {
 		if l.Session != nil {
 			sessionID, status = l.Session.ID, string(l.Session.Status)
 		}
-		rows[i] = []string{l.Workspace.ID, l.Workspace.Title, cmdutil.OrDash(l.Workspace.Branch), cmdutil.OrDash(sessionID), cmdutil.OrDash(status), cmdutil.OrDash(string(l.Workspace.BoardStatus))}
+		rows[i] = []string{l.Workspace.ID, l.Workspace.Title, cmdutil.OrDash(l.Workspace.Branch), cmdutil.OrDash(sessionID), cmdutil.OrDash(status), cmdutil.OrDash(string(l.Workspace.BoardStatus)), arenaCheckText(l.Workspace.ArenaCheck)}
 	}
-	cmdutil.PrintTable([]string{"WORKSPACE", "TITLE", "BRANCH", "SESSION", "STATUS", "COLUMN"}, rows)
+	cmdutil.PrintTable([]string{"WORKSPACE", "TITLE", "BRANCH", "SESSION", "STATUS", "COLUMN", "CHECK"}, rows)
+}
+
+func arenaCheckText(c *protocol.ArenaCheck) string {
+	switch {
+	case c == nil:
+		return "-"
+	case c.Status == "":
+		return "waiting"
+	case c.Status == protocol.ArenaCheckFailed && c.ExitCode > 0:
+		return fmt.Sprintf("failed (exit %d)", c.ExitCode)
+	}
+	return c.Status
+}
+
+// requireArenaChecks refuses what an older daemon would drop without a word.
+func requireArenaChecks(cl *client.Client) error {
+	if !cl.ServerInfo().Features.ArenaChecks {
+		return errors.New("this daemon is too old for arena checks; update it first")
+	}
+	return nil
+}
+
+func newArenaCheckCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "check <workspace>",
+		Short: "Run an arena entry's check again and wait for its outcome",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(arenaCheckWait, func(ctx context.Context, cl *client.Client) error {
+				if err := requireArenaChecks(cl); err != nil {
+					return err
+				}
+				ws, err := cmdutil.FindWorkspace(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				var before time.Time
+				if ws.ArenaCheck != nil && ws.ArenaCheck.FinishedAt != nil {
+					before = *ws.ArenaCheck.FinishedAt
+				}
+				if err := cl.RunArenaCheck(ctx, ws.ID); err != nil {
+					return err
+				}
+				tick := time.NewTicker(time.Second)
+				defer tick.Stop()
+				for {
+					ws, err = cmdutil.FindWorkspace(ctx, cl, ws.ID)
+					if err != nil {
+						return err
+					}
+					if c := ws.ArenaCheck; c != nil && c.FinishedAt != nil && c.FinishedAt.After(before) {
+						cmdutil.PrintOutput(c, func() {
+							if c.Output != "" {
+								fmt.Println(c.Output)
+							}
+							fmt.Println(arenaCheckText(c))
+						})
+						if c.Status != protocol.ArenaCheckPassed {
+							return fmt.Errorf("the check of %s failed", ws.Title)
+						}
+						return nil
+					}
+					select {
+					case <-tick.C:
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+				}
+			})
+		},
+	}
+}
+
+// arenaCheckWait covers a check that waits for others before it runs.
+const arenaCheckWait = 45 * time.Minute
+
+func newArenaStandingsCmd() *cobra.Command {
+	var project string
+	cmd := &cobra.Command{
+		Use:   "standings",
+		Short: "Show how often each agent's work was kept in the decided arenas",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				if err := requireArenaChecks(cl); err != nil {
+					return err
+				}
+				if project != "" {
+					if _, err := projectDir(ctx, cl, project); err != nil {
+						return err
+					}
+				}
+				list, err := cl.ArenaStandings(ctx, project)
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(list, func() {
+					if len(list) == 0 {
+						fmt.Println("No arena was decided yet.")
+						return
+					}
+					rows := make([][]string, len(list))
+					for i, s := range list {
+						passed := "-"
+						if s.Checked > 0 {
+							passed = fmt.Sprintf("%d of %d", s.Passed, s.Checked)
+						}
+						rows[i] = []string{s.Provider, cmdutil.OrDash(s.Model), fmt.Sprintf("%d of %d", s.Kept, s.Entered), passed}
+					}
+					cmdutil.PrintTable([]string{"AGENT", "MODEL", "KEPT", "PASSED THE CHECK"}, rows)
+				})
+				return nil
+			})
+		},
+	}
+	refVar(cmd.Flags(), &project, "project", "Count only the arenas of this project")
+	return cmd
 }
 
 func newArenaLsCmd() *cobra.Command {

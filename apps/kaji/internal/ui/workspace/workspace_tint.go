@@ -7,16 +7,6 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// headerTint is the open workspace's tint, its own or its project's, "" for none (Amp: a thread's colour tints its title bar).
-func headerTint(app *state.AppState) func() string {
-	return func() string {
-		if ws := app.SelectedWorkspace(); ws != nil {
-			return app.WorkspaceTint(*ws)
-		}
-		return ""
-	}
-}
-
 // headerLabels shows the open workspace's labels in its header; pressing one filters the sidebar by it.
 func headerLabels(cx *core.Scope, app *state.AppState) core.Node {
 	labels := func() []protocol.WorkspaceLabel {

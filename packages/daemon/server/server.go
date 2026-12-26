@@ -173,6 +173,7 @@ type Daemon struct {
 	eventHooks *eventHooks
 	// control follows the connected hosts while this daemon is the control center (see control_center.go).
 	control       *controlCenter
+	hostEvents    *hostEvents
 	tasks         *taskLedger
 	remoteDesktop *remotedesktop.Service
 	// remoteVideo serves a video session on a stream until ctx ends, nil where this daemon cannot; its tickets are apart from the tunnels'.
@@ -281,6 +282,9 @@ type Daemon struct {
 	webhookRefusals *schedule.WebhookAdmission
 	// webhookTests are the test deliveries that are on their way, by delivery id.
 	webhookTests sync.Map // string -> chan protocol.HookDelivery
+
+	// arenaChecks judges the entries of arenas with their check command.
+	arenaChecks *arenaChecks
 
 	mu         sync.RWMutex
 	clients    map[string]*wsClient
@@ -626,6 +630,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.startLocks()
 	d.scheduleSnoozeWake()
 	d.wireWorkflowHooks()
+	d.arenaChecks = startArenaChecks(d)
 	d.gc = newCollector(cfgMgr.HomeDir())
 	d.startEventHooks()
 	// It reports merged pull requests as events.
@@ -694,6 +699,7 @@ func Start(opts Options) (*Daemon, error) {
 		d.logger().Error("read cloud nodes; their machines are not watched", "error", err)
 	}
 	d.startPlacement()
+	d.hostEvents.start()
 	mux.HandleFunc("/health", d.handleHealth)
 	d.handlePages(mux, false)
 	mux.Handle("/hooks/activity", d.authMiddleware(http.HandlerFunc(d.handleHookActivity)))
@@ -841,6 +847,9 @@ func (d *Daemon) Close() {
 	if d.pages != nil {
 		d.pages.close()
 	}
+	if d.hostEvents != nil {
+		d.hostEvents.close()
+	}
 	if d.eventHooks != nil {
 		d.eventHooks.close()
 	}
@@ -896,6 +905,9 @@ func (d *Daemon) Close() {
 	}
 	if d.unsubHook != nil {
 		d.unsubHook()
+	}
+	if d.arenaChecks != nil {
+		d.arenaChecks.close()
 	}
 	if d.unsubAwake != nil {
 		d.unsubAwake()
@@ -1389,6 +1401,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			TimelineFreshnessCheck:   true,
 			WholeTurnTimeline:        true,
 			ScheduleOnce:             true,
+			ArenaChecks:              true,
 			DaemonLifecycle:          true,
 			StudioProfile:            true,
 			WebhookLog:               true,
@@ -1417,6 +1430,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			IssueCards:               true,
 			BoardProjects:            true,
 			SessionBrief:             true,
+			StoredRules:              true,
 			SaveFileData:             true,
 			Deploy:                   true,
 			AddFiles:                 true,

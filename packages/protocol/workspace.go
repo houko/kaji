@@ -89,6 +89,8 @@ type Workspace struct {
 	RepositoryWorktrees []string `json:"repositoryWorktrees,omitempty"`
 	// ArenaStart is the commit the arena lane started from, which tells a lane without a commit of its own from one that is merged already.
 	ArenaStart string `json:"arenaStart,omitempty"`
+	// ArenaCheck judges an arena lane's work with a command, when the arena has one.
+	ArenaCheck *ArenaCheck `json:"arenaCheck,omitempty"`
 	// ArchivedSessionIDs records the sessions archived together with the workspace so undo can restore them.
 	ArchivedSessionIDs []string `json:"archivedSessionIds,omitempty"`
 	// WorktreeRemovalError is why the worktree of this archived workspace is still on disk although it was to be deleted; nil once it is gone or the workspace is restored.
@@ -677,7 +679,7 @@ type DaemonConfig struct {
 	ControlCenter ControlCenterConfig `json:"-" yaml:"control_center,omitempty"`
 	// PullRequestEvents says which GitHub repositories are watched for the events that EventWebhook and ControlCenter send about pull requests. Like them it is only set in config.yaml.
 	PullRequestEvents PullRequestEventsConfig `json:"-" yaml:"pull_request_events,omitempty"`
-	// CloudPool is what every cloud node gets. It is only set in config.yaml: it names repositories that nodes get access to and a script that runs on them.
+	// CloudPool is what every cloud node gets, and lets the daemon create nodes by itself within a budget. It is only set in config.yaml: it spends money.
 	CloudPool CloudPoolConfig `json:"-" yaml:"cloud_pool,omitempty"`
 	// Rollout is where `kaji rollout` puts its builds. It is only set in config.yaml: only the command on this computer reads it.
 	Rollout RolloutConfig `json:"-" yaml:"rollout,omitempty"`

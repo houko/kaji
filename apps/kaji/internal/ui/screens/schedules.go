@@ -277,7 +277,7 @@ func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, timeLimitLabe
 	if raw := strings.TrimSpace(f.timeLimit.GetUntracked()); raw != "" {
 		minutes, err := protocol.ParseTimeLimit(raw)
 		if err != nil {
-			return sc, fmt.Errorf("%s: %q", timeLimitLabel, raw)
+			return sc, fmt.Errorf("%s: %q (45m, 2h)", timeLimitLabel, raw)
 		}
 		sc.TimeLimitMinutes = minutes
 	}

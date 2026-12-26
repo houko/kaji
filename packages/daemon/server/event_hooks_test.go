@@ -119,9 +119,17 @@ func TestEventWebhookReportsSessions(t *testing.T) {
 	}
 	rest := until(t, events, ag.ID, isIdle)
 	want := []string{"session.finished:completed", "session.started", "session.finished:completed", "session.state:done", "session.idle"}
-	got := slices.DeleteFunc(describe(rest), func(s string) bool { return s == "session.state:running" || s == "session.state:needs_input" })
+	got := slices.DeleteFunc(describe(rest), func(s string) bool {
+		return s == "session.state:running" || s == "session.state:needs_input" || s == "session.progress"
+	})
 	if !slices.Equal(got, want) {
 		t.Fatalf("events after the answer = %v, want %v", got, want)
+	}
+	// The to-do list of the session is progress that it need not report.
+	if !slices.ContainsFunc(rest, func(ev protocol.HookEvent) bool {
+		return ev.Type == protocol.HookSessionProgress && ev.Progress != nil && ev.Progress.Todo != nil && ev.Progress.Todo.Total == 2
+	}) {
+		t.Errorf("no progress of the to-do list in %v", describe(rest))
 	}
 
 	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "hit the usage limit"}); err != nil {
@@ -209,7 +217,8 @@ func TestEventWebhookSilentOnClose(t *testing.T) {
 	until(t, events, ag.ID, func(ev protocol.HookEvent) bool { return ev.Type == protocol.HookSessionStarted })
 	d.Close()
 	for len(events) > 0 {
-		if ev := <-events; ev.Type != protocol.HookSessionState || ev.State != protocol.HookStateRunning {
+		// The to-do list of the running turn may have moved on just before.
+		if ev := <-events; ev.Type != protocol.HookSessionState && ev.Type != protocol.HookSessionProgress || ev.State != protocol.HookStateRunning {
 			t.Fatalf("event after close = %+v", ev)
 		}
 	}

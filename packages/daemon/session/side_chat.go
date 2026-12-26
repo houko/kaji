@@ -52,7 +52,7 @@ func (m *Manager) CreateSideChat(req protocol.SideChatCreateRequest) (protocol.S
 			ProviderOptions: parent.ProviderOptions,
 			Rules:           parent.Rules,
 		},
-	}, parent.ID)
+	}, parent.ID, false)
 	if err != nil {
 		return protocol.SessionSnapshot{}, err
 	}

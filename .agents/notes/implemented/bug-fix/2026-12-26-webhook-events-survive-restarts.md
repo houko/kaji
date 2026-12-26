@@ -21,7 +21,7 @@ A manager that relies on the webhook of the [control center](../feature/2026-12-
 - **Undelivered events are in a file** (`control-webhook-queue.json`, `event-webhook-queue.json`), written once a delivery failed and at the stop. A delivery that works costs no write.
 - **A receiver that does not answer is not one that refuses.** Without an answer an event is tried for a day, with at most about 15 seconds between two attempts. An answer of 408, 429 or 5xx is tried five times, so that one event the receiver cannot take does not hold up the others for long.
 - **Delivery is at least once.** `X-Webhook-Id` and `X-Webhook-Event` repeat the `id` and the `type` of the body. They are what the generic HMAC preset of Kaji's own webhooks reads, so a receiver can drop a repeated event before it parses it.
-- **`rollout.done` and `rollout.failed` come from the state file of `kaji rollout`.** The daemon looks at it every 2 seconds. A rollout is known by its commit, its start and how it ended, so the regular check of the nodes afterwards is no second event.
+- **`rollout.done` and `rollout.failed` came from the state file of `kaji rollout` at first.** They are part of the [rollout events](../feature/2026-12-27-rollout-events.md) now, which the rollout records in a log of its own.
 - **`kaji control test` posts past the queue** and returns the status of the answer. It ignores `control_center.events`, and says so when they leave the type out. The sample has `test: true`.
 - **`kaji control status` shows the delivery**: the last one, how many events wait, and the last error.
 
@@ -39,8 +39,7 @@ A manager that relies on the webhook of the [control center](../feature/2026-12-
 - Events that wait over a restart get new numbers in `sequence`, which starts at 1 again.
 - The queue holds 1024 events; further ones are dropped with a warning in the log.
 - `control_center.events` that lists events does not get the new ones until they are added.
-- A rollout whose directory was moved with `--dir` is not reported.
 
 ## Verification
 
-`sender_test.go` in `packages/daemon/eventhooks` has a receiver that comes back only after a restart. `control_push_test.go` in `packages/daemon/server` ends a session on a host while the center is down, and covers the center's own sessions, the disk, rollouts that replace the daemon, a read at the end of a turn and a sample of each type. `conflict_test.go` in `packages/daemon/repowatch` covers conflicts.
+`sender_test.go` in `packages/daemon/eventhooks` has a receiver that comes back only after a restart. `control_push_test.go` in `packages/daemon/server` ends a session on a host while the center is down, and covers the center's own sessions, the disk, a read at the end of a turn and a sample of each type. `conflict_test.go` in `packages/daemon/repowatch` covers conflicts.
