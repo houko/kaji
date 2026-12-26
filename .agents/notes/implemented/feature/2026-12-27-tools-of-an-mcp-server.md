@@ -13,6 +13,10 @@ The test of an MCP server said only how many tools it has. Whether it is the rig
 - A description is the server's own text, often instructions for a model. It is put on one line, cut after 1000 characters, freed of the secrets the server was given, and shown in three lines at most.
 - `kaji mcp test` prints the same, in full.
 
+## Alternatives considered
+
+- Listing the tools as soon as the settings open: that starts every server each time.
+
 ## Consequences
 
 - The list is as old as the last test and is not kept: servers are not started only to show it.
