@@ -21,6 +21,8 @@ const (
 	cpuMaxGap = time.Minute
 	// reopenPercent is how far CPU or memory must fall below its cap before a machine that reached it accepts work again.
 	reopenPercent = 10
+	// reopenShare takes the place of reopenPercent for a cap so low that nothing is that far below it.
+	reopenShare = 0.5
 	// reopenDisk is the same for the free disk space, as a factor of the minimum.
 	reopenDisk = 1.2
 	// reservationTTL ends a reservation nobody used, for example because the host that asked for it went away.
@@ -170,7 +172,7 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 		if s := v / limit; s > l.Score {
 			l.Score = s
 		}
-		cpu = updateClosed(&g.closedCPU, v >= limit, v <= float64(caps.MaxCPUPercent-reopenPercent))
+		cpu = updateClosed(&g.closedCPU, v >= limit, v <= reopenAt(limit))
 	}
 
 	memory := false
@@ -182,7 +184,7 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 		if s := v / limit; s > l.Score {
 			l.Score = s
 		}
-		memory = updateClosed(&g.closedMemory, v >= limit, v <= float64(caps.MaxMemoryPercent-reopenPercent))
+		memory = updateClosed(&g.closedMemory, v >= limit, v <= reopenAt(limit))
 	}
 
 	disk := false
@@ -209,6 +211,9 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 	l.Accepting = l.Reason == ""
 	return l
 }
+
+// reopenAt is the reading at which a machine that reached limit accepts work again.
+func reopenAt(limit float64) float64 { return max(limit-reopenPercent, limit*reopenShare) }
 
 // updateClosed remembers that a cap was reached until it is clear again, and reports whether it holds work back.
 func updateClosed(closed *bool, reached, clear bool) bool {

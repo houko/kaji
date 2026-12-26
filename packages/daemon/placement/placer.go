@@ -43,6 +43,8 @@ type reading struct {
 	seenGen  uint64
 	outdated bool
 	asking   bool
+	// history is nil until the host has answered once.
+	history *history
 }
 
 type scoredHost struct {
@@ -73,12 +75,12 @@ func NewPlacer(src Source) *Placer {
 	return &Placer{src: src, now: time.Now, readings: map[string]*reading{}}
 }
 
-// Run keeps the load of all hosts fresh until ctx ends. A daemon without other hosts is only measured when someone asks.
+// Run keeps the load of all hosts fresh until ctx ends. A daemon without other hosts has nothing to choose from and is only measured for its history, but not while it still starts.
 func (p *Placer) Run(ctx context.Context) {
 	t := time.NewTicker(Interval)
 	defer t.Stop()
-	for {
-		if len(p.src.Hosts()) > 1 {
+	for starting := true; ; starting = false {
+		if len(p.src.Hosts()) > 1 || !starting && p.sampleDue() {
 			p.Refresh(ctx)
 		}
 		select {
@@ -158,6 +160,10 @@ func (p *Placer) refresh(ctx context.Context) {
 				r.asking, r.outdated = false, protocol.IsUnsupportedRPCError(err)
 				if err == nil {
 					r.load, r.at = load, p.now()
+					if r.history == nil {
+						r.history = &history{}
+					}
+					r.history.add(&r.load, r.at)
 				}
 			}(item.id, item.r)
 		}

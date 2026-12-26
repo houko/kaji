@@ -41,7 +41,7 @@ type FleetNode struct {
 	Status *DaemonStatus `json:"status,omitempty"`
 	// Load is nil for a host that did not answer or predates placement.
 	Load *HostLoad `json:"load,omitempty"`
-	// History is the recent load, oldest first. It has a gap where the host did not answer.
+	// History is the load of about the last half hour, oldest first, with a sample every 10 seconds or so and none from when the host did not answer. A host that is out of reach now keeps it.
 	History []FleetSample `json:"history,omitempty"`
 	// Reason says why the host gets no automatically placed work, and Next marks the one that gets the next.
 	Reason string `json:"reason,omitempty"`
