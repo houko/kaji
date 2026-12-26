@@ -1,6 +1,6 @@
-//go:build !darwin && !windows
+//go:build !windows
 
 package state
 
-// markDownloaded does nothing where the system has no mark for a downloaded file.
+// markDownloaded does nothing: WebKit marks a download for Gatekeeper itself, and the other systems have no such mark.
 func markDownloaded(string) {}

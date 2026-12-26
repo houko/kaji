@@ -237,12 +237,11 @@ func browserLinksInAPage(t *testing.T, app *nsgotest.App, st *state.AppState, re
 		t.Fatalf("the download holds %q: %v", got, err)
 	}
 	if runtime.GOOS == "darwin" {
-		// Gatekeeper checks what carries this mark before it first runs.
+		// Gatekeeper checks what carries this mark, which WebKit sets, before it first runs.
 		mark, err := exec.Command("/usr/bin/xattr", "-p", "com.apple.quarantine", filepath.Join(downloads, "orders.csv")).CombinedOutput()
 		if err != nil {
 			t.Fatalf("the download is not marked as one: %s", mark)
 		}
-		t.Logf("the download's mark: %s", mark)
 	}
 	fixture.ExpireToasts(app)
 
@@ -267,8 +266,10 @@ func browserLinksInAPage(t *testing.T, app *nsgotest.App, st *state.AppState, re
 	run(protocol.BrowserAutomationCommand{Command: protocol.BrowserCmdWait, BrowserID: tab, Text: "3 orders are ready", TimeoutMs: 15000})
 	press("Order 1042")
 	app.WaitUntil(15*time.Second, func() bool {
-		tabs := st.Browser.Tabs.GetUntracked()
-		return len(tabs) == 2 && strings.HasPrefix(tabs[1].URL, "http://localhost:") && strings.HasSuffix(tabs[1].URL, "/order/1042") && tabs[1].Title == "Order 1042" && st.Browser.Active.GetUntracked()["ws-orders"] == tabs[1].ID
+		return fixture.ReadState(app, func() bool {
+			tabs := st.Browser.Tabs.GetUntracked()
+			return len(tabs) == 2 && strings.HasPrefix(tabs[1].URL, "http://localhost:") && strings.HasSuffix(tabs[1].URL, "/order/1042") && tabs[1].Title == "Order 1042" && st.Browser.Active.GetUntracked()["ws-orders"] == tabs[1].ID
+		})
 	})
 	app.Settle()
 	app.Screenshot("browser-links/after-new-tab")

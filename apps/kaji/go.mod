@@ -37,7 +37,6 @@ require (
 	github.com/yldm-ai/kaji/packages/sshtunnel v0.0.0
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
-	golang.org/x/sys v0.51.0
 	mvdan.cc/sh/v3 v3.15.0
 	tailscale.com v1.106.7
 )
@@ -257,6 +256,7 @@ require (
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/term v0.49.0 // indirect
 	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
