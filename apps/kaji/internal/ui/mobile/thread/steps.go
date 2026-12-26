@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	basediff "github.com/nsgo-dev/nsgo/base/diff"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -195,8 +196,9 @@ func outputPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 				if said {
 					return phone.Pad(0, core.View{Style: core.Style{Padding: core.Symmetric(14, 0)}, Children: []core.Node{reviewui.PhoneText(cx, app, text, false, true, nil)}})
 				}
-				chunks := core.NewMemoFunc(cx, func() []string { return chunksOf(text(), reviewui.OutputChunk) }, nil).Get
-				return core.View{Selectable: true, Style: core.Style{Padding: core.Symmetric(12, phone.Inset), FlexShrink: core.NoShrink}, Children: []core.Node{
+				shown := func() string { return reviewdata.BesidesEdit(row().Item.Detail) }
+				chunks := core.NewMemoFunc(cx, func() []string { return chunksOf(shown(), reviewui.OutputChunk) }, nil).Get
+				return core.Group{core.Show{When: func() bool { _, _, ok := reviewdata.ToolEdit(row().Item.Detail); return ok }, Then: func(cx *core.Scope) core.Node { return stepDiff(cx, row) }}, core.View{Selectable: true, Style: core.Style{Padding: core.Symmetric(12, phone.Inset), FlexShrink: core.NoShrink}, Children: []core.Node{
 					core.Each(func() []int {
 						n := make([]int, len(chunks()))
 						for i := range n {
@@ -211,10 +213,35 @@ func outputPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 							return ""
 						}, phone.TypeMono, colors.Text, 0)
 					}),
-				}}
+				}}}
 			})}},
 		}}
 	}}
+}
+
+// stepDiffLines is how long an edit in the page of a step gets before it scrolls on its own.
+const stepDiffLines = 400
+
+// stepDiff shows the edit of a step like the page of changes does, without the numbers it does not know.
+func stepDiff(cx *core.Scope, row func() protocol.TimelineRow) core.Node {
+	before := core.NewMemo(cx, func() string { b, _, _ := reviewdata.ToolEdit(row().Item.Detail); return b }).Get
+	after := core.NewMemo(cx, func() string { _, a, _ := reviewdata.ToolEdit(row().Item.Detail); return a }).Get
+	view := basediff.DiffView{
+		TestID: "thread-output-diff", OldValue: before, NewValue: after,
+		LanguageFunc: func() string {
+			if d := row().Item.Detail; d != nil {
+				return d.FilePath
+			}
+			return ""
+		},
+		Unified: true, NoLineNumbers: true, SoftWrap: true, FitContent: true, Selectable: true, Indicators: basediff.IndicatorNone,
+		FontFamily: phone.TypeMono.FontFamily, FontSize: phone.TypeMono.FontSize, LineHeight: phone.TypeMono.LineHeight, StylesFunc: diffStyles(cx),
+	}
+	// A view that fits its lines makes all of them at once, which takes too long for a large file.
+	if core.Untracked(cx, func() int { return strings.Count(before(), "\n") + strings.Count(after(), "\n") }) > stepDiffLines {
+		view.FitContent, view.Style = false, core.Style{Height: core.Pt(560)}
+	}
+	return view
 }
 
 // chunksOf cuts s into texts of at most n lines, as one text of a whole log is slow to lay out.

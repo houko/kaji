@@ -164,6 +164,15 @@ func acpToolDetail(call ACPToolCall) *protocol.ToolCallDetail {
 	if detail.Output == "" {
 		detail.Output = acpContentOutput(call.Content)
 	}
+	if parts := acpEditParts(call.Content); len(parts) > 0 && detail.OldString == "" && detail.NewString == "" && detail.Content == "" {
+		if detail.Type == protocol.ToolDetailUnknown {
+			detail.Type = protocol.ToolDetailEdit
+		}
+		if detail.FilePath == "" {
+			detail.FilePath = parts[0].file
+		}
+		detail.OldString, detail.NewString = joinEditParts(parts)
+	}
 	return detail
 }
 
