@@ -584,7 +584,9 @@ type AppState struct {
 	clientHostID         string
 	localDaemon          *localdaemon.Handle
 	reconnectSeq         uint64
-	retrySeq             uint64     // the dial whose next try waits for its time, while it equals reconnectSeq
+	retrySeq             uint64        // the dial whose next try waits for its time, while it equals reconnectSeq
+	directoryLimit       time.Duration // how long the directory and the workspaces may each take to arrive in a refresh
+	refreshRetry         refreshRetry
 	launchMu             sync.Mutex // held while this computer's daemon starts
 	launchedURL          string     // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
 	shownDial            uint64     // the dial the connection's status is about (UI goroutine)
@@ -820,6 +822,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		Speech:               newSpeechState(cx),
 		timelines:            make(map[string]*core.Signal[[]protocol.TimelineRow]),
 		tsync:                newTimelineSync(),
+		directoryLimit:       30 * time.Second,
 		liveTerms:            make(map[string]*LiveTerminal),
 		attachingTerms:       make(map[string]bool),
 		pendingReattachTerms: make(map[string]struct{}),
@@ -1598,12 +1601,16 @@ func (s *AppState) refreshAll(done func()) {
 	s.LoadSessionPRRefs()
 	s.loadRunningScripts(cl)
 	go func() {
+		// What the app cannot do without has its own time each, so that one slow answer does not take it from the others.
+		dirCtx, dirCancel := context.WithTimeout(context.Background(), s.directoryLimit)
+		projects, sessions, projErr := s.syncDirectory(dirCtx, cl)
+		dirCancel()
+		agErr := projErr
+		wsCtx, wsCancel := context.WithTimeout(context.Background(), s.directoryLimit)
+		workspaces, wsErr := cl.ListWorkspaces(wsCtx, true)
+		wsCancel()
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-
-		projects, sessions, projErr := s.syncDirectory(ctx, cl)
-		agErr := projErr
-		workspaces, wsErr := cl.ListWorkspaces(ctx, true)
 		labels, lblErr := cl.ListLabels(ctx)
 		provs, provErr := cl.ListProviders(ctx)
 		cmds, cmdErr := cl.ListCommandsFor(ctx, cmdProvider, cmdCwd)
@@ -1686,6 +1693,12 @@ func (s *AppState) refreshAll(done func()) {
 				}
 				// No workspace is selected for the user: without one Home shows (HomeShown), which is where the app lands and where a task dispatched with dispatch.send.stay leaves the user.
 			})
+			switch {
+			case errors.Is(projErr, context.DeadlineExceeded) || errors.Is(wsErr, context.DeadlineExceeded):
+				s.retryRefresh(cl)
+			case projErr == nil && wsErr == nil:
+				s.refreshRetry = refreshRetry{}
+			}
 			// Messages written while the host was away go out now that the sessions and workspaces their files upload into are known.
 			if agErr == nil && wsErr == nil {
 				s.Outbox.Flush(s.ActiveHostID.GetUntracked())
@@ -1725,6 +1738,39 @@ func (s *AppState) refreshAll(done func()) {
 		s.Scope.Post(s.Prompts.Refresh)
 		s.Scope.Post(s.Bots.Refresh)
 	}()
+}
+
+// refreshRetry is the repeat of a refresh that failed for want of time (UI goroutine).
+type refreshRetry struct {
+	cl      *client.Client // the connection it is for
+	waiting bool
+	delay   time.Duration // the wait before the next one
+}
+
+// retryRefresh repeats a refresh whose directory or workspaces did not arrive in time, doubling the wait from 1s to 30s while the same connection holds. However many refreshes fail, one repeat waits. A refusal is not repeated, as the daemon would give it again.
+func (s *AppState) retryRefresh(cl *client.Client) {
+	r := &s.refreshRetry
+	if r.cl != cl {
+		*r = refreshRetry{cl: cl, delay: time.Second}
+	}
+	if r.waiting || !cl.Connected() {
+		return
+	}
+	r.waiting = true
+	delay := r.delay
+	r.delay = min(delay*2, 30*time.Second)
+	time.AfterFunc(delay, func() {
+		s.Scope.Post(func() {
+			// Another refresh may have read everything meanwhile, or the connection was replaced.
+			if r.cl != cl || !r.waiting {
+				return
+			}
+			r.waiting = false
+			if s.Client() == cl && cl.Connected() {
+				s.refreshAll(func() {})
+			}
+		})
+	})
 }
 
 // TimelineSignal returns (creating if needed) the reactive timeline slice for a session.
