@@ -90,7 +90,7 @@ func SharedMcpServers(t *testing.T) {
 	signintest.Open(t, page())
 	app.WaitFor("id:settings-mcp-row-wiki >> text:Works, 1 tool", 15*time.Second)
 	app.WaitFor("id:settings-mcp-sign-out-wiki", 5*time.Second)
-	app.WaitGone("id:settings-mcp-sign-in-wiki", 5*time.Second)
+	app.WaitForGone("id:settings-mcp-sign-in-wiki", 5*time.Second)
 	app.Settle()
 	app.Screenshot("shared-mcp/signed-in")
 	app.Press("id:settings-mcp-sign-out-wiki")
