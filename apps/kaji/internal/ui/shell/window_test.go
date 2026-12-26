@@ -13,7 +13,7 @@ func TestNewWindowOpensOnTheActiveHost(t *testing.T) {
 	token := state.HostEntry{ID: "token", URL: "wss://studio.example/ws", Token: "secret"}
 	ssh := state.HostEntry{ID: "ssh", Transport: state.HostTransportSSH, SSHTarget: "dev@studio.example", DaemonPort: 6767}
 	cx := core.NewRoot(core.RootOptions{})
-	app := &state.AppState{Hosts: core.NewSignalFunc(cx, []state.HostEntry{local, token, ssh}, nil), ActiveHostID: core.NewSignal(cx, "")}
+	app := &state.AppState{Hosts: core.NewSignalFunc(cx, []state.HostEntry{local, token, ssh}, nil), ActiveHostID: core.NewSignal(cx, ""), Cloudflare: &state.CloudflareState{}}
 	for _, want := range []state.HostEntry{token, ssh} {
 		app.ActiveHostID.Set(want.ID)
 		if got := windowOptions(app); got.DaemonURL != local.URL || got.Host == nil || *got.Host != want {
