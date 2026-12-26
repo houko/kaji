@@ -45,6 +45,8 @@ type TimelineView struct {
 	Prompts *core.Signal[[]protocol.TimelinePrompt]
 	// RevealSeq asks the chat to scroll the row with this sequence into view; the chat sets it back to 0.
 	RevealSeq *core.Signal[int64]
+	// jumpTo is the sequence that older pages are read back to until RevealSeq can ask for it, 0 when there is none. Only the UI thread uses it.
+	jumpTo int64
 }
 
 // timelineWindow is the authoritative range a chat holds. endSeq is the coverage end confirmed by a fetch or by contiguous live rows; unsettledFrom is the first row that may still change in place (a streaming message or a running tool), 0 when none.
@@ -509,42 +511,62 @@ func (s *AppState) placeLiveTimelineRowAt(rows []protocol.TimelineRow, row proto
 
 // LoadOlderTimeline prepends one older page of whole turns; the chat keeps the reader's place.
 func (s *AppState) LoadOlderTimeline(sessionID string) {
-	s.loadOlderTimeline(sessionID, 0)
+	s.loadOlderTimeline(sessionID)
 }
 
 // JumpToTimelinePrompt loads the history back to a prompt and scrolls the chat to it.
 func (s *AppState) JumpToTimelinePrompt(sessionID string, seq int64) {
-	rows := s.TimelineSignal(sessionID).GetUntracked()
 	view := s.TimelineView(sessionID)
-	if len(rows) > 0 && rows[0].Sequence <= seq {
-		view.RevealSeq.Set(seq)
-		return
+	view.jumpTo = seq
+	// A page that is being read goes on with the jump itself.
+	if !view.LoadingOlder.GetUntracked() {
+		s.continueJump(sessionID)
 	}
-	s.loadOlderTimeline(sessionID, seq)
 }
 
-// loadOlderTimeline reads the page before the chat's first row. With target > 0 the page reaches back to that row and the chat reveals it.
-func (s *AppState) loadOlderTimeline(sessionID string, target int64) {
+// continueJump reveals the message the chat jumps to, reads the next older page when it does not reach back to it yet, or says that the message is gone. A page of a long history holds as many bytes as one message to the app may, so a jump can take several.
+func (s *AppState) continueJump(sessionID string) {
+	view := s.TimelineView(sessionID)
+	seq := view.jumpTo
+	rows := s.TimelineSignal(sessionID).GetUntracked()
+	if seq == 0 {
+		return
+	}
+	if len(rows) > 0 && rows[0].Sequence > seq && view.HasOlder.GetUntracked() {
+		if !s.loadOlderTimeline(sessionID) {
+			view.jumpTo = 0
+		}
+		return
+	}
+	view.jumpTo = 0
+	switch {
+	case slices.ContainsFunc(rows, func(r protocol.TimelineRow) bool { return r.Sequence == seq }):
+		view.RevealSeq.Set(seq)
+	case len(rows) > 0:
+		s.NotifyInfo(locales.ChatMessageGone(s.Scope))
+	}
+}
+
+// loadOlderTimeline reads the page before the chat's first row, or as many rows as reach back to the message the chat jumps to. It is false when nothing can be read now.
+func (s *AppState) loadOlderTimeline(sessionID string) bool {
 	cl := s.Client()
 	view := s.TimelineView(sessionID)
 	rows := s.TimelineSignal(sessionID).GetUntracked()
 	if cl == nil || len(rows) == 0 || view.LoadingOlder.GetUntracked() || !view.HasOlder.GetUntracked() {
-		return
+		return false
 	}
 	t := s.tsync
 	t.mu.Lock()
 	w := t.windows[sessionID]
 	t.mu.Unlock()
 	if w == nil {
-		return
+		return false
 	}
 	first := rows[0].Sequence
 	cursor := protocol.TimelineCursor{Epoch: w.epoch, Seq: first}
 	limit := protocol.DefaultTimelinePageSize
-	var reveal int64
-	if target > 0 && target < first {
+	if target := view.jumpTo; target > 0 && target < first {
 		limit = int(min(first-target, 1000-int64(protocol.DefaultTimelinePageSize))) + protocol.DefaultTimelinePageSize/2
-		reveal = target
 	}
 	view.LoadingOlder.Set(true)
 	go func() {
@@ -560,9 +582,11 @@ func (s *AppState) loadOlderTimeline(sessionID string, target int64) {
 		s.Scope.Post(func() {
 			view.LoadingOlder.Set(false)
 			if err != nil {
+				view.jumpTo = 0
 				s.NotifyError(err.Error())
 				return
 			}
+			defer s.continueJump(sessionID)
 			if resp.Reset {
 				s.installTimelineTail(cl, sessionID, resp)
 				return
@@ -580,12 +604,10 @@ func (s *AppState) loadOlderTimeline(sessionID string, target int64) {
 				}
 			}
 			sig.Set(append(older, cur...))
-			view.HasOlder.Set(resp.HasOlder)
-			if reveal > 0 {
-				view.RevealSeq.Set(reveal)
-			}
+			view.HasOlder.Set(resp.HasOlder && len(older) > 0)
 		})
 	}()
+	return true
 }
 
 // CopyActiveConversation copies the selected session's whole conversation to the clipboard as Markdown, for the chat header's export button and the command center.

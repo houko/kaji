@@ -29,7 +29,7 @@ require (
 	github.com/xuri/excelize/v2 v2.11.1
 	github.com/xuri/nfp v0.0.2-0.20250530014748-2ddeb826f9a9
 	github.com/yldm-ai/ai-logo/nsgo v1.24.0
-	github.com/yldm-ai/kaji-assets/runtime v0.1.2
+	github.com/yldm-ai/kaji-assets/runtime v0.1.3-0.20261226025838-68911436f206
 	github.com/yldm-ai/kaji/packages/client v0.0.0
 	github.com/yldm-ai/kaji/packages/daemon v0.0.0
 	github.com/yldm-ai/kaji/packages/protocol v0.0.0

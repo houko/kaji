@@ -32,9 +32,9 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	// selectedLines are the lines last selected on a file's numbers, which the 'c' key writes a note on.
 	selectedLines := core.NewSignal[*diffNoteDraft](cx, nil)
 	revealNoteFile := core.NewSignal(cx, "")
-	// The pane stays mounted across workspaces, so a draft or line selection made in one must not write a note into the next.
+	// The pane stays mounted across workspaces, so a draft or line selection made in one checkout must not write a note into the next.
 	cx.Effect(func() {
-		app.SelectedWorkspaceID.Get()
+		app.CheckoutID()
 		cx.Untrack(func() {
 			draftNote.Set(nil)
 			draftCommentText.Set("")
