@@ -39,7 +39,9 @@ type Source interface {
 type reading struct {
 	load protocol.HostLoad
 	// at is when the load arrived, by this machine's clock. Zero means it never did.
-	at       time.Time
+	at time.Time
+	// known means that load was read once. It outlives at when the host goes offline, as labels and taints hardly change.
+	known    bool
 	seenGen  uint64
 	outdated bool
 	asking   bool
@@ -159,7 +161,7 @@ func (p *Placer) refresh(ctx context.Context) {
 				defer p.mu.Unlock()
 				r.asking, r.outdated = false, protocol.IsUnsupportedRPCError(err)
 				if err == nil {
-					r.load, r.at = load, p.now()
+					r.load, r.at, r.known = load, p.now(), true
 					if r.history == nil {
 						r.history = &history{}
 					}
@@ -193,8 +195,11 @@ func (p *Placer) refresh(ctx context.Context) {
 	p.mu.Unlock()
 }
 
-// reasonLocked says why host h gets no work, or "".
-func reasonFor(h Host, r *reading, now time.Time) string {
+// anyWork is work without rules. Taints keep it off a host.
+var anyWork protocol.HostRules
+
+// reasonFor says why host h gets no work with these rules, or "".
+func reasonFor(h Host, r *reading, now time.Time, rules protocol.HostRules) string {
 	switch {
 	case !h.Online:
 		return protocol.PlacementOffline
@@ -203,7 +208,16 @@ func reasonFor(h Host, r *reading, now time.Time) string {
 	case r == nil || r.at.IsZero() || now.Sub(r.at) > maxAge:
 		return protocol.PlacementNoAnswer
 	}
-	return r.load.Reason
+	return cmp.Or(mismatch(r, rules), r.load.Reason)
+}
+
+// mismatch says whether the host of r lacks a label or has a taint that keeps this work off it for good.
+func mismatch(r *reading, rules protocol.HostRules) string {
+	if len(rules.NodeSelector) == 0 && len(r.load.Caps.Taints) == 0 {
+		return ""
+	}
+	reason, _ := rules.Mismatch(r.load.Caps.Labels, r.load.Caps.Taints)
+	return reason
 }
 
 // chooseLocked keeps the current choice until it takes no more work or another host is clearly less loaded.
@@ -217,7 +231,7 @@ func (p *Placer) chooseLocked(now time.Time) {
 	)
 	for i, h := range p.hosts {
 		r := p.hostReadings[i]
-		if reasonFor(h, r, now) != "" {
+		if reasonFor(h, r, now, anyWork) != "" {
 			continue
 		}
 		score := r.load.Score
@@ -262,8 +276,8 @@ func (p *Placer) lockFresh(ctx context.Context) time.Time {
 	return p.now()
 }
 
-// Order lists the hosts in the order in which new work should try them, starting with the one that is next.
-func (p *Placer) Order(ctx context.Context) []Host {
+// Order lists the hosts that new work with these rules may go to, in the order in which it should try them, starting with the one that is next.
+func (p *Placer) Order(ctx context.Context, rules protocol.HostRules) []Host {
 	now := p.lockFresh(ctx)
 	defer p.mu.Unlock()
 
@@ -283,7 +297,7 @@ func (p *Placer) Order(ctx context.Context) []Host {
 	)
 	for i, h := range p.hosts {
 		r := p.hostReadings[i]
-		if reasonFor(h, r, now) != "" {
+		if reasonFor(h, r, now, rules) != "" {
 			continue
 		}
 		score := r.load.Score
@@ -295,12 +309,20 @@ func (p *Placer) Order(ctx context.Context) []Host {
 		}
 		scored = append(scored, scoredHost{host: h, score: score})
 	}
+	// Work with rules sees only some of the hosts, so what it finds best says nothing about the next work without rules.
+	plain := len(rules.NodeSelector) == 0 && len(rules.Tolerations) == 0
 	if len(scored) == 0 {
-		p.chosen = false
+		if plain {
+			p.chosen = false
+		}
 		return nil
 	}
+	first := p.next
 	if !nextValid || nextScore-bestScore > switchMargin {
-		p.next, p.chosen = bestID, true
+		first = bestID
+	}
+	if plain {
+		p.next, p.chosen = first, true
 	}
 	if len(scored) <= 32 {
 		for i := 1; i < len(scored); i++ {
@@ -321,7 +343,7 @@ func (p *Placer) Order(ctx context.Context) []Host {
 	out := make([]Host, len(scored))
 	nextIdx := -1
 	for i, s := range scored {
-		if s.host.ID == p.next {
+		if s.host.ID == first {
 			nextIdx = i
 			break
 		}
@@ -348,13 +370,22 @@ func (p *Placer) Note(id string, load protocol.HostLoad) {
 	defer p.mu.Unlock()
 	if r := p.readings[id]; r != nil {
 		now := p.now()
-		r.load, r.at = load, now
+		r.load, r.at, r.known = load, now, true
 		p.chooseLocked(now)
 	}
 }
 
-// Status lists all hosts with their load.
+// Status lists all hosts with their load, and why they get no work that has no rules.
 func (p *Placer) Status(ctx context.Context) protocol.PlacementStatus {
+	return p.status(ctx, nil)
+}
+
+// StatusFor is Status for work with these rules. A host that such work may never go to says so even while it is offline, as far as its labels and taints were read before, so that nobody waits for it.
+func (p *Placer) StatusFor(ctx context.Context, rules protocol.HostRules) protocol.PlacementStatus {
+	return p.status(ctx, &rules)
+}
+
+func (p *Placer) status(ctx context.Context, rules *protocol.HostRules) protocol.PlacementStatus {
 	now := p.lockFresh(ctx)
 	defer p.mu.Unlock()
 	p.chooseLocked(now)
@@ -363,8 +394,17 @@ func (p *Placer) Status(ctx context.Context) protocol.PlacementStatus {
 	loads := make([]protocol.HostLoad, 0, n)
 	for i, h := range p.hosts {
 		r := p.hostReadings[i]
-		out := protocol.PlacementHost{ID: h.ID, ServerID: h.ServerID, Name: h.Name, Reason: reasonFor(h, r, now), Next: p.chosen && p.next == h.ID}
-		if r != nil && !r.at.IsZero() {
+		out := protocol.PlacementHost{ID: h.ID, ServerID: h.ServerID, Name: h.Name, Next: p.chosen && p.next == h.ID}
+		never := ""
+		if rules == nil {
+			out.Reason = reasonFor(h, r, now, anyWork)
+		} else {
+			if r != nil && r.known {
+				never = mismatch(r, *rules)
+			}
+			out.Reason = cmp.Or(never, reasonFor(h, r, now, *rules))
+		}
+		if r != nil && (!r.at.IsZero() || never != "") {
 			loads = append(loads, r.load)
 			out.Load = &loads[len(loads)-1]
 		}

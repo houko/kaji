@@ -93,6 +93,8 @@ type ServerFeatures struct {
 	AgentWorker bool `json:"sessionWorker,omitempty"`
 	// Placement means the daemon reports its load and follows CreateWorkspaceRequest.Placement.
 	Placement bool `json:"placement,omitempty"`
+	// HostRules means the daemon keeps labels and taints in its placement config and follows the HostRules of a PlacementRequest, which an older daemon would ignore.
+	HostRules bool `json:"hostRules,omitempty"`
 	// CloudNodes advertises the cloud.* requests.
 	CloudNodes bool `json:"cloudNodes,omitempty"`
 	// ControlCenter advertises the control.* requests.
@@ -123,6 +125,8 @@ type ServerFeatures struct {
 	IdempotentSteer bool `json:"idempotentSteer,omitempty"`
 	// FileQuotes means the daemon gives the session the text of an AttachmentFileQuote.
 	FileQuotes bool `json:"fileQuotes,omitempty"`
+	// SwarmStatus advertises swarm.status.request and swarm.events.request.
+	SwarmStatus bool `json:"swarmStatus,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.

@@ -101,13 +101,14 @@ function blockedBy(reason, l, t) {
     const least = caps.minFreeDiskGb * GB, reopen = least * 1.2;
     if (l.diskFree < reopen) detail = t.reached.disk(free(l.diskFree), needed(l.diskFree < least ? least : reopen));
   }
+  if (reason === "taint" && caps.taints?.length) detail = t.reached.taint(caps.taints.join(", "));
   return detail || word(t.reasons, reason);
 }
 
 const isDown = n => n.state === "offline" || n.state === "failed";
 
-// A host that is about to restart or was turned off on purpose takes no tasks, but nothing is wrong with it.
-const calmReasons = new Set(["off", "draining"]);
+// A host that is about to restart, or was turned off or tainted on purpose, takes no tasks, but nothing is wrong with it.
+const calmReasons = new Set(["off", "draining", "taint"]);
 
 function placement(n, t) {
   if (isDown(n)) return null;

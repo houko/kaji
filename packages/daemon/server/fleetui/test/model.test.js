@@ -108,7 +108,13 @@ test("a refusal without numbers that explain it", () => {
   assert.equal(blocked("constructor", {}), "constructor");
 });
 
-test("a host that is turned off or restarts is no reason to look", () => {
+test("a tainted host names its taints", () => {
+  assert.equal(blocked("taint", { caps: { ...caps, taints: ["ci", "team=web"] } }), "only for tasks that tolerate ci, team=web");
+  for (const taints of [undefined, null, []]) assert.equal(blocked("taint", { caps: { ...caps, taints } }), words.en.reasons.taint);
+});
+
+test("a host that is turned off, tainted or restarts is no reason to look", () => {
+  assert.equal(one(node({ reason: "taint" })).attention, false);
   assert.equal(one(node({ reason: "draining" })).attention, false);
   assert.equal(one(node({ reason: "off" })).attention, false);
   assert.equal(one(node({ reason: "outdated" })).attention, true);
