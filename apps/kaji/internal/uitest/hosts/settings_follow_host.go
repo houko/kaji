@@ -169,6 +169,8 @@ func SettingsFollowHost(t *testing.T) {
 	shows("profile-name-input", "Reviewer")
 	app.WaitFor("id:repository-skill-tables", 5*time.Second)
 	app.ScrollIntoView("id:repository-skill-tables")
+	// The button is at the bottom right, under the toasts, which stay for good with -target.
+	fixture.ExpireToasts(app)
 	app.Press("id:repository-skill-remove-tables")
 	app.WaitFor("id:repository-skill-remove-dialog", 3*time.Second)
 	// The question covers the menu, so the other host becomes active behind it. Its button would remove a skill of the same name there.
