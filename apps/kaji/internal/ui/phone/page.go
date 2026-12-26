@@ -252,6 +252,11 @@ func (h PushHeader) Render(cx *core.Scope) core.Node {
 		title = base.Button{TestID: h.TitleID, LabelFunc: label, OnPress: func(core.PressEvent) { h.OnTitle() }, Style: Grow.Merge(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(Target)}), StyleFunc: Pressed(cx), Children: middle}
 	}
 	kids := []core.Node{back, title}
+	if first := firstKey.Use(cx); first != nil {
+		kids[0] = core.Show{When: func() bool { return !first() || levels != nil && levels.Open() }, Then: func(*core.Scope) core.Node { return back }, Else: func(*core.Scope) core.Node {
+			return core.View{Style: core.Style{Width: core.Pt(Inset - 4), FlexShrink: core.NoShrink}}
+		}}
+	}
 	if h.Trailing != nil {
 		kids = append(kids, h.Trailing)
 	}

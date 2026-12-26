@@ -170,11 +170,12 @@ var (
 	focusRing2       = ui.FocusRing(2)
 	focusRingNeg2    = ui.FocusRing(-2)
 	activeOpacity70  = &core.Style{Opacity: core.Alpha(.7)}
-	pressedStyleVal  = core.Style{Active: activeOpacity70, FocusVisible: focusRing2}
+	hoverOpacity85   = &core.Style{Opacity: core.Alpha(.85)}
+	pressedStyleVal  = core.Style{Hover: hoverOpacity85, Active: activeOpacity70, FocusVisible: focusRing2}
 	pressedStyleFunc = func() core.Style { return pressedStyleVal }
 )
 
-// Pressed is how a target of the kit looks under a finger and with the focus.
+// Pressed is how a target of the kit looks under a finger, under the pointer of a tablet and with the focus.
 func Pressed(cx *core.Scope) func() core.Style {
 	return pressedStyleFunc
 }
