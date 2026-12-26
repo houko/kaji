@@ -5,8 +5,11 @@ import (
 
 	_ "github.com/nsgo-dev/nsgo" // Link the on-device test host.
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
+
+func TestMain(m *testing.M) { nsgotest.Main(m) }
 
 func TestCompactLayout(t *testing.T) {
 	for _, tc := range []struct {

@@ -120,7 +120,7 @@ func sshAdvancedFields(cx *core.Scope, app *state.AppState, daemonPort, daemonPa
 
 func newAnyTLSForm(cx *core.Scope) formdata.AnyTLSForm {
 	field := func() *core.Signal[string] { return core.NewSignal(cx, "") }
-	return formdata.AnyTLSForm{field(), field(), field(), field(), field()}
+	return formdata.AnyTLSForm{Server: field(), Password: field(), Fingerprint: field(), Daemon: field(), Credential: field()}
 }
 
 // anyTLSHostFields asks for a computer behind an AnyTLS server. A complete anytls:// link in the first field is enough by itself.

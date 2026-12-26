@@ -168,7 +168,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 							queueRecovery(cx, app, sessionID),
 							messageEditing(cx, app, sessionID),
 							chatRecipient(cx, app, sessionID, "split"),
-							workspace.PromptImprovement{app, state.ChatPaneSplit}.Line(cx),
+							workspace.PromptImprovement{App: app, Pane: state.ChatPaneSplit}.Line(cx),
 							core.Show{
 								When: composerFocused.Get,
 								Then: func(cx *core.Scope) core.Node {

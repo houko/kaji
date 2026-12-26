@@ -193,7 +193,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 			core.Show{When: c.focused.Get, Then: func(cx *core.Scope) core.Node {
 				return shortcuts.ComposerBindings(app, func(id string) { workspace.RunComposerAction(app, id) })
 			}},
-			improvementLine(workspace.PromptImprovement{app, state.ChatPaneMain}, cx),
+			improvementLine(workspace.PromptImprovement{App: app, Pane: state.ChatPaneMain}, cx),
 			core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), BorderCurve: core.BorderCurveContinuous}, StyleFunc: func() core.Style {
 				if open() {
 					return core.Style{Padding: core.All(4), CornerRadius: 22, BorderWidth: 1, BorderColor: colors.Line(), Background: colors.Surface()}
