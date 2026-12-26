@@ -273,6 +273,13 @@ return 'design-mode-disabled';
 		}
 	}
 
+	bar.open = navigate
+	bar.recent = func(query string) []state.RecentPage {
+		t, _ := activeTab()
+		return br.RecentPages(t.Profile, query, t.URL)
+	}
+	bar.forget = br.ForgetPage
+
 	addTab := func(targetURL string) {
 		if ws := app.SelectedWorkspaceID.GetUntracked(); ws != "" {
 			// A tab beside one of a profile is most likely about the same account.
@@ -435,10 +442,10 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 		return empty() && !app.BrowserDesignMode.Get() && !devToolsOpen.Get() && len(br.WorkspaceTabs(wsID())) == 1
 	}
 	address := func() core.Node {
-		return motion.Input{TestID: "browser-url-input", Value: bar.text.Get, OnChange: bar.typed, OnSubmit: navigate, PlaceholderFunc: func() string { return locales.BrowserUrlPlaceholder(cx) }, LabelFunc: func() string { return locales.PaneBrowser(cx) }}
+		return motion.Input{TestID: "browser-url-input", Value: bar.text.Get, OnChange: bar.typed, OnSubmit: bar.submit, PlaceholderFunc: func() string { return locales.BrowserUrlPlaceholder(cx) }, LabelFunc: func() string { return locales.PaneBrowser(cx) }}
 	}
 	goButton := func(variant ui.ButtonVariant) core.Node {
-		return motion.Action{TestID: "browser-go-btn", TextFunc: func() string { return locales.BrowserGo(cx) }, Variant: variant, Size: ui.SizeSmall, OnPress: func() { navigate(bar.text.GetUntracked()) }}
+		return motion.Action{TestID: "browser-go-btn", TextFunc: func() string { return locales.BrowserGo(cx) }, Variant: variant, Size: ui.SizeSmall, OnPress: func() { bar.submit(bar.text.GetUntracked()) }}
 	}
 
 	return core.View{

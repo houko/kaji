@@ -4827,6 +4827,10 @@ browserDownloadPageClosed:
   message: "网页已关闭"
 browserLoadFailed:
   message: "无法打开此网页"
+browserRecentPages:
+  message: "最近访问的网页"
+browserForgetPage:
+  message: "从记录中移除此网页"
 browserDownloadsHeld:
   message: "{address} 想要下载更多文件"
 browserDownloadsAllow:
