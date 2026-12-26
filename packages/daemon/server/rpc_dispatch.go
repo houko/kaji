@@ -588,6 +588,13 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgBrowserHostRegisterReq,
 		protocol.MsgBrowserAutomationResultReq,
 	)
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleUICaptureRPC(c, sm)
+	},
+		protocol.MsgUIHostRegisterReq,
+		protocol.MsgUICaptureReq,
+		protocol.MsgUICaptureResultReq,
+	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleResourcesSessionRPC(ctx, c, sm)
 	},

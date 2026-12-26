@@ -20,6 +20,9 @@ type cliNotice struct {
 	command, state string
 }
 
+// cliNoticeTime is how long the notice of a finished command stays.
+const cliNoticeTime = 2400 * time.Millisecond
+
 // Distributed notifications are untrusted. Only render known commands for this window, never arbitrary text or executable input.
 func parseCLINotice(payload string, window uintptr) (cliNotice, bool) {
 	target, rest, ok := strings.Cut(payload, ":")
@@ -37,9 +40,29 @@ func parseCLINotice(payload string, window uintptr) (cliNotice, bool) {
 	return cliNotice{}, false
 }
 
-func cliActivity(cx *core.Scope) core.Node {
+// cliActivity shows what `kaji ui` does to this window. Its commands announce themselves, except for a picture the app takes of itself, which captured reports (state.UICaptureState.Taken).
+func cliActivity(cx *core.Scope, captured func() bool) core.Node {
 	current := core.NewSignal(cx, cliNotice{})
 	var stop func() bool
+	show := func(notice cliNotice, duration time.Duration) {
+		if stop != nil {
+			stop()
+		}
+		current.Set(notice)
+		stop = cx.AfterFunc(duration, func() { current.Set(cliNotice{}) })
+	}
+	shot := cliNotice{"screenshot", "done"}
+	cx.Effect(func() {
+		taken := captured()
+		cx.Untrack(func() {
+			if taken {
+				show(shot, cliNoticeTime)
+			} else if current.Get() == shot {
+				// The next picture must not show the notice of the last one.
+				current.Set(cliNotice{})
+			}
+		})
+	})
 	cx.Effect(func() {
 		window, ok := cx.Env().NativeWindow()
 		if !ok || window.Kind != core.NativeHandleAppKit {
@@ -58,15 +81,11 @@ func cliActivity(cx *core.Scope) core.Node {
 				return
 			}
 			cx.Post(func() {
-				if stop != nil {
-					stop()
-				}
-				current.Set(notice)
-				duration := 2400 * time.Millisecond
+				duration := cliNoticeTime
 				if notice.state == "running" {
 					duration = 35 * time.Second
 				}
-				stop = cx.AfterFunc(duration, func() { current.Set(cliNotice{}) })
+				show(notice, duration)
 			})
 		})
 		observer := center.Send(sel("addObserverForName:object:queue:usingBlock:"), name, objc.ID(0), objc.ID(0), block)

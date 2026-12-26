@@ -519,6 +519,8 @@ type AppState struct {
 
 	// Browser holds workspace browser tabs and serves browser_* session tools as this window's browser host.
 	Browser *BrowserState
+	// UICapture takes pictures of the window for `kaji ui screenshot` (see ui_capture.go).
+	UICapture *UICaptureState
 
 	// Streaming dictation, voice-mode phase and assistant session, and local speech models.
 	Speech *SpeechState
@@ -918,6 +920,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	}, nil)
 	s.Browser = newBrowserState(s)
 	s.Browser.watch(cx)
+	s.UICapture = newUICaptureState(s)
 	s.Chat = newChatUXState(cx, s)
 	s.Outbox = newOutboxState(cx, s)
 	s.Shares = newShareInState(cx, s)
@@ -1489,6 +1492,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		OnBrowserAutomation: func(req protocol.BrowserAutomationRequest) {
 			s.Scope.Post(func() { s.Browser.handleAutomation(req) })
 		},
+		OnUICapture: func(cmd protocol.UICaptureCommand) {
+			go s.UICapture.handle(cl, cmd)
+		},
 		OnDisconnect: func(err error) {
 			s.Scope.Post(func() {
 				// The host the app leaves hangs up after the next one is dialed.
@@ -1549,6 +1555,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	s.clientHostID = host.ID
 	s.mu.Unlock()
 	s.Browser.registerBrowserHost(cl)
+	s.UICapture.register(host, cl)
 
 	// Before the connected status lets a waiting daemon update go ahead, find out whether it still applies to the daemon that answers now.
 	var ld *localdaemon.Handle

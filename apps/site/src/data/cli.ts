@@ -138,7 +138,7 @@ export const CLI_GROUPS: { id: CliGroup; commands: CliCommand[] }[] = [
       { id: "service", command: "kaji daemon service", example: "kaji daemon service install" },
       { id: "invite", command: "kaji daemon invite", example: "kaji daemon invite" },
       { id: "plugin", command: "kaji plugin", example: "kaji plugin install git:owner/repo --ref v1.0.0" },
-      { id: "ui", command: "kaji ui", example: "kaji ui screenshot kaji.png" },
+      { id: "ui", command: "kaji ui", example: "kaji ui screenshot --view swarm kaji.png" },
     ],
   },
 ];

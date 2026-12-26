@@ -109,8 +109,8 @@ func Command() *cobra.Command {
 	var o options
 	root := &cobra.Command{
 		Use: "ui", Short: "Inspect and operate local Kaji desktop windows (macOS)",
-		Long:    "Control the local Kaji desktop directly. Run windows, then tree or screenshot. Coordinates are points from the top left of the window, independent of display scale. Use --pid, --window and --channel to disambiguate targets. Actions require macOS Accessibility access and screenshots require Screen Recording.",
-		Example: "  kaji ui windows --json\n  kaji ui tree --role AXButton\n  kaji ui click --name Settings\n  kaji ui click 120 80\n  kaji ui key cmd+k\n  kaji ui type 'Hello'\n  kaji ui scroll 300 400 --dy=-320\n  kaji ui screenshot view.png",
+		Long:    "Control the local Kaji desktop directly. Run windows, then tree or screenshot. Coordinates are points from the top left of the window, independent of display scale. Use --pid, --window and --channel to disambiguate targets. Actions require macOS Accessibility access. screenshot needs no access, because the app takes the image itself, and works on every platform and over SSH.",
+		Example: "  kaji ui windows --json\n  kaji ui tree --role AXButton\n  kaji ui click --name Settings\n  kaji ui click 120 80\n  kaji ui key cmd+k\n  kaji ui type 'Hello'\n  kaji ui scroll 300 400 --dy=-320\n  kaji ui screenshot --view sessions view.png",
 	}
 	root.PersistentFlags().IntVar(&o.pid, "pid", 0, "Kaji process ID")
 	root.PersistentFlags().IntVar(&o.window, "window", 0, "Window number from ui windows")
@@ -161,7 +161,7 @@ func Command() *cobra.Command {
 	wait := add("wait", "Wait for a matching control to appear", cobra.NoArgs, true)
 	wait.Flags().DurationVar(&o.timeout, "timeout", 10*time.Second, "Maximum wait")
 	wait.Flags().BoolVar(&o.gone, "gone", false, "Wait until the control disappears")
-	add("screenshot FILE.png", "Save an image of only the selected window", cobra.ExactArgs(1), false)
+	root.AddCommand(screenshotCommand(&o))
 	add("focus", "Activate a window or focus a matching control", cobra.NoArgs, true)
 	add("window ACTION [X Y]", "Move X Y (screen points), resize W H, minimize, restore, zoom, fullscreen, exit-fullscreen or close", cobra.RangeArgs(1, 3), false)
 	add("action ACTION", "Perform an accessibility action such as AXPress or AXShowMenu", cobra.ExactArgs(1), true)

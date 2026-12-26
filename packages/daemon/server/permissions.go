@@ -333,6 +333,10 @@ var inboundPermissions = map[string]permissionRequirement{
 	// Browser hosts receive session browser_* commands and return their results.
 	protocol.MsgBrowserHostRegisterReq:     reqWorkspaceWrite,
 	protocol.MsgBrowserAutomationResultReq: reqWorkspaceWrite,
+	// A picture of the desktop app shows whatever its user has open, as the remote desktop does.
+	protocol.MsgUIHostRegisterReq:  reqDaemonManage,
+	protocol.MsgUICaptureReq:       reqDaemonManage,
+	protocol.MsgUICaptureResultReq: reqDaemonManage,
 
 	// Projects, workspaces, labels
 	protocol.MsgProjectListReq:              reqReadOrHub,
@@ -601,6 +605,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgWorkflowUpdateEvent:           reqAutomation,
 	protocol.MsgBrowserCommandEvent:           reqWorkspaceWrite,
 	protocol.MsgBrowserAutomationExecuteEvent: reqWorkspaceWrite,
+	protocol.MsgUICaptureExecuteEvent:         reqDaemonManage,
 	protocol.MsgSessionAttentionEvent:         reqReadOrHub,
 	protocol.MsgSessionMoveProgress:           reqWorkspaceRead,
 	protocol.MsgMirrorChanged:                 reqWorkspaceRead,

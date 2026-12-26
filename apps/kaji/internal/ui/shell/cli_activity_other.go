@@ -4,4 +4,4 @@ package shell
 
 import "github.com/nsgo-dev/nsgo/core"
 
-func cliActivity(*core.Scope) core.Node { return core.Group{} }
+func cliActivity(*core.Scope, func() bool) core.Node { return core.Group{} }

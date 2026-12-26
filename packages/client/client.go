@@ -69,6 +69,8 @@ type EventHandlers struct {
 
 	// OnBrowserAutomation receives browser_* tool commands for a client registered as a browser host.
 	OnBrowserAutomation func(protocol.BrowserAutomationRequest)
+	// OnUICapture receives requests for a picture of the window of a client registered with RegisterUIHost.
+	OnUICapture func(protocol.UICaptureCommand)
 	// OnUsageUpdate receives one provider's usage snapshot after a running session observed newer account usage.
 	OnUsageUpdate func(protocol.UsageSnapshot)
 	// Orca Bots push events.
@@ -1566,6 +1568,13 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 			var req protocol.BrowserAutomationRequest
 			if json.Unmarshal(sm.Data, &req) == nil {
 				c.handlers.OnBrowserAutomation(req)
+			}
+		}
+	case protocol.MsgUICaptureExecuteEvent:
+		if c.handlers.OnUICapture != nil {
+			var cmd protocol.UICaptureCommand
+			if json.Unmarshal(sm.Data, &cmd) == nil {
+				c.handlers.OnUICapture(cmd)
 			}
 		}
 	case protocol.MsgUsageUpdateEvent:
