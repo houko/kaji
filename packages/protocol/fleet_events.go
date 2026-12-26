@@ -472,7 +472,7 @@ func (c *HookCloud) describe(eventType string) string {
 		if c.Fatal {
 			out += ", so the machine is destroyed"
 		} else {
-			out += "; the node goes on without it"
+			out += "; the node is kept"
 		}
 		return out + "." + because(c.Error)
 	case HookCloudDestroyed:
