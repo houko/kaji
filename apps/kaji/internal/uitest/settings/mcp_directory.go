@@ -67,6 +67,8 @@ func McpDirectory(t *testing.T) {
 			http.Error(w, "no", http.StatusUnauthorized)
 			return
 		}
+		// A server on this computer answers only to a name of this computer.
+		r.Host = "localhost"
 		handler.ServeHTTP(w, r)
 	}))
 	t.Cleanup(hs.Close)
@@ -142,7 +144,10 @@ func McpDirectory(t *testing.T) {
 	app.WaitFor("id:settings-mcp-origin >> text:Harbor Tickets, published as io.github.harbor-tools/tickets", 3*time.Second)
 	app.ScrollIntoView("id:settings-mcp-save")
 	app.Press("id:settings-mcp-save")
-	app.WaitFor("id:settings-mcp-problem >> text:Enter a value for workspace", 3*time.Second)
+	app.WaitFor("id:settings-mcp-problem", 3*time.Second)
+	if got := app.Find("id:settings-mcp-problem").Text; got != "Enter a value for workspace" {
+		t.Errorf("the incomplete form says %q", got)
+	}
 	saved := func() ([]protocol.SharedMcpServer, []protocol.SecretInfo) {
 		servers, err := cl.ListMcpServers(ctx, protocol.SecretScopeDaemon, "")
 		if err != nil {
