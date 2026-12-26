@@ -7,7 +7,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
@@ -66,7 +65,41 @@ const (
 	acpAuthRequired   = -32000
 )
 
-var acpLoginText = regexp.MustCompile(`(?i)auth|log ?in|sign ?in|credential|api key`)
+func matchesACPLoginText(s string) bool {
+	for i := 0; i < len(s); i++ {
+		switch errLower(s[i]) {
+		case 'a':
+			if hasFoldPrefixAt(s, i, "auth") || hasFoldPrefixAt(s, i, "api key") {
+				return true
+			}
+		case 'l':
+			if hasFoldPrefixAt(s, i, "log") {
+				j := i + 3
+				if j < len(s) && s[j] == ' ' {
+					j++
+				}
+				if hasFoldPrefixAt(s, j, "in") {
+					return true
+				}
+			}
+		case 's':
+			if hasFoldPrefixAt(s, i, "sign") {
+				j := i + 4
+				if j < len(s) && s[j] == ' ' {
+					j++
+				}
+				if hasFoldPrefixAt(s, j, "in") {
+					return true
+				}
+			}
+		case 'c':
+			if hasFoldPrefixAt(s, i, "credential") {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // acpCanReload reports whether the agent said in its initialize answer that it can reopen a session.
 func acpCanReload(initResult json.RawMessage) bool {
@@ -90,5 +123,5 @@ func acpLostSession(err error) bool {
 	if !errors.As(err, &rpcErr) || rpcErr.Code == acpAuthRequired {
 		return false
 	}
-	return !acpLoginText.MatchString(rpcErr.Message) && !IsPassingError(rpcErr.Error())
+	return !matchesACPLoginText(rpcErr.Message) && !IsPassingError(rpcErr.Error())
 }

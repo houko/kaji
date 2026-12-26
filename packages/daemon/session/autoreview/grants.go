@@ -4,7 +4,6 @@ package autoreview
 
 import (
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -40,11 +39,92 @@ func set(words ...string) map[string]bool {
 // targetBins run every operand as a target of its own, so each target needs its own rule: "make test deploy" is not covered by "make test".
 var targetBins = map[string]bool{"make": true, "just": true, "ninja": true, "gradle": true, "mvn": true}
 
-// targetOptions are the options that leave a targetBins program at the project's own build file and settings.
-var targetOptions = regexp.MustCompile(`^(-[jkl]\d*|-[qsB]|--(jobs|keep-going|silent|quiet|offline|no-daemon|always-make)(=\d+)?|\d+)$`)
+// isTargetOption matches options that leave a targetBins program at the project's own build file and settings:
+// ^(-[jkl]\d*|-[qsB]|--(jobs|keep-going|silent|quiet|offline|no-daemon|always-make)(=\d+)?|\d+)$
+func isTargetOption(s string) bool {
+	if s == "" {
+		return false
+	}
+	if s[0] >= '0' && s[0] <= '9' {
+		for i := 1; i < len(s); i++ {
+			if s[i] < '0' || s[i] > '9' {
+				return false
+			}
+		}
+		return true
+	}
+	if s[0] != '-' || len(s) < 2 {
+		return false
+	}
+	if s[1] != '-' {
+		switch s[1] {
+		case 'j', 'k', 'l':
+			for i := 2; i < len(s); i++ {
+				if s[i] < '0' || s[i] > '9' {
+					return false
+				}
+			}
+			return true
+		case 'q', 's', 'B':
+			return len(s) == 2
+		}
+		return false
+	}
+	name, val, hasEq := strings.Cut(s[2:], "=")
+	switch name {
+	case "jobs", "keep-going", "silent", "quiet", "offline", "no-daemon", "always-make":
+	default:
+		return false
+	}
+	if !hasEq {
+		return true
+	}
+	if val == "" {
+		return false
+	}
+	for i := 0; i < len(val); i++ {
+		if val[i] < '0' || val[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
 
-// subcommand is what a word must look like to name what a program does; anything else is an argument.
-var subcommand = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9:_-]*$`)
+// isSubcommandWord matches ^[A-Za-z][A-Za-z0-9:_-]*$ without allocating.
+func isSubcommandWord(s string) bool {
+	if s == "" {
+		return false
+	}
+	c0 := s[0]
+	if !((c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z')) {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == ':' || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
+func hasDotDotSegment(s string) bool {
+	for start := 0; start < len(s); {
+		slash := strings.IndexByte(s[start:], '/')
+		var seg string
+		if slash < 0 {
+			seg = s[start:]
+			start = len(s)
+		} else {
+			seg = s[start : start+slash]
+			start += slash + 1
+		}
+		if seg == ".." {
+			return true
+		}
+	}
+	return false
+}
 
 // packageManagers name a script of the project after "run".
 var packageManagers = map[string]bool{"npm": true, "pnpm": true, "yarn": true, "bun": true}
@@ -58,11 +138,28 @@ var ghTopics = map[string]bool{"pr": true, "issue": true, "run": true, "release"
 // CommandRules returns the permission rules that "always allow this command" adds for a shell request, nil when it runs no shell command in the workspace. A command made only of grantTools and grantCommands is covered with other arguments too, one rule for each; any other is covered as it is.
 func CommandRules(req protocol.SessionPermissionRequest, cwd string) []protocol.PermissionRule {
 	a := FromRequest(req, cwd)
-	roots := resolveRoots([]string{cwd})
-	if a.Kind != KindShell || a.Command == "" || len(a.Command) > maxShellChars || !insideRoots(absPath(a.Cwd, cwd), roots) {
+	if a.Kind != KindShell || a.Command == "" || len(a.Command) > maxShellChars {
 		return nil
 	}
-	c := &shellCheck{cwd: absPath(a.Cwd, cwd), roots: roots, verdict: Verdict{Outcome: Allow}, naming: true}
+	var rootBuf [1]string
+	var roots []string
+	cleanRoot := cleanPathFast(cwd)
+	if cleanRoot != "" {
+		rootBuf[0] = resolvePath(cleanRoot)
+		roots = rootBuf[:]
+	}
+	cmdCwd := cleanRoot
+	cmdCwdResolved := rootBuf[0]
+	if a.Cwd != "" && a.Cwd != cwd {
+		cmdCwd = absPath(a.Cwd, cwd)
+		if cmdCwd != cleanRoot {
+			cmdCwdResolved = resolvePath(cmdCwd)
+		}
+	}
+	if !insideResolvedRoots(cmdCwdResolved, roots) {
+		return nil
+	}
+	c := &shellCheck{cwd: cmdCwd, cwdResolved: cmdCwdResolved, roots: roots, verdict: Verdict{Outcome: Allow}, naming: true}
 	c.script(a.Command)
 	names := c.names
 	if len(names) == 0 {
@@ -71,7 +168,7 @@ func CommandRules(req protocol.SessionPermissionRequest, cwd string) []protocol.
 	if c.verdict.Outcome != Allow || len(names) == 0 {
 		return []protocol.PermissionRule{{Command: a.Command, Exact: true}}
 	}
-	var out []protocol.PermissionRule
+	out := make([]protocol.PermissionRule, 0, len(names))
 	for _, n := range names {
 		if r := (protocol.PermissionRule{Command: n}); !slices.Contains(out, r) {
 			out = append(out, r)
@@ -93,9 +190,11 @@ func (c *shellCheck) name(name string, args []string) {
 		c.reads = append(c.reads, name)
 		return
 	}
-	if slices.ContainsFunc(args, c.leavesWorkspace) {
-		c.review(reasonOutsideWorkspace)
-		return
+	for _, a := range args {
+		if c.leavesWorkspace(a) {
+			c.review(reasonOutsideWorkspace)
+			return
+		}
 	}
 	if targetBins[name] {
 		c.targets(name, args)
@@ -117,7 +216,18 @@ func (c *shellCheck) name(name string, args []string) {
 	if words > 0 {
 		c.options(name, args[0], rest)
 	}
-	c.names = append(c.names, strings.Join(append([]string{name}, args[:words]...), " "))
+	var label string
+	switch words {
+	case 0:
+		label = name
+	case 1:
+		label = name + " " + args[0]
+	case 2:
+		label = name + " " + args[0] + " " + args[1]
+	default:
+		label = strings.Join(append([]string{name}, args[:words]...), " ")
+	}
+	c.names = append(c.names, label)
 }
 
 // commandWords is how many of the arguments say what the program does: none for "pytest", one for "git commit", two for "npm run lint" and "gh pr create". It is negative for what only its exact command may allow.
@@ -131,7 +241,7 @@ func commandWords(name string, args []string) int {
 		return 1
 	case len(args) == 1:
 		return -1
-	case packageManagers[name] && args[0] == "run" && subcommand.MatchString(args[1]),
+	case packageManagers[name] && args[0] == "run" && isSubcommandWord(args[1]),
 		name == "gh" && ghTopics[args[0]] && ghActions[args[1]] && (args[0] != "repo" || args[1] != "create"):
 		return 2
 	}
@@ -143,8 +253,8 @@ func (c *shellCheck) targets(name string, args []string) {
 	named := false
 	for _, a := range args {
 		switch {
-		case targetOptions.MatchString(a):
-		case subcommand.MatchString(a):
+		case isTargetOption(a):
+		case isSubcommandWord(a):
 			c.names = append(c.names, name+" "+a)
 			named = true
 		default:
@@ -166,7 +276,7 @@ func (c *shellCheck) leavesWorkspace(arg string) bool {
 		}
 		arg = v
 	}
-	if !filepath.IsAbs(arg) && !strings.HasPrefix(arg, "/") && !strings.HasPrefix(arg, "~") && !slices.Contains(strings.Split(arg, "/"), "..") {
+	if !filepath.IsAbs(arg) && !strings.HasPrefix(arg, "/") && !strings.HasPrefix(arg, "~") && !hasDotDotSegment(arg) {
 		return false
 	}
 	return !insideResolvedRoots(resolvePath(absPath(arg, c.cwd)), c.roots)
