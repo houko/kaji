@@ -124,6 +124,7 @@ Agents you manage are now called sessions.
 - Kaji gives back the memory that opening the 3D office takes, about 4 GB on a Mac, as soon as the office is on the screen.
 - The 3D office needs about 0.7 GB less graphics memory, and its models are 11 MB smaller.
 - `kaji rollout --target release` publishes the local build as the next official release once it works on your computers, and a rollout finds Kaji on a host wherever it is installed, not only in `~/.kaji/bin`.
+- A locked Mac that you control from Kaji now asks for its password in the language of the app, with the user name filled in.
 
 ## 0.1.1 - 2026-12-25
 

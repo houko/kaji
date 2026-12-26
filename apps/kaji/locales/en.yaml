@@ -6216,6 +6216,20 @@ remoteDesktopDismiss:
   message: "Dismiss"
 remoteDesktopConnecting:
   message: "Connecting…"
+remoteDesktopLocked:
+  message: "{host} is locked"
+remoteDesktopUnlockHint:
+  message: "Unlock it with an account of that computer. The password goes only there and is not saved."
+remoteDesktopUnlockRefused:
+  message: "The user name or the password is wrong."
+remoteDesktopUnlockUser:
+  message: "User name"
+remoteDesktopUnlockPassword:
+  message: "Password"
+remoteDesktopUnlock:
+  message: "Unlock"
+remoteDesktopUnlockCanceled:
+  message: "The computer is still locked."
 remoteDesktopTransferProgress:
   message: "{done} of {total}"
 remoteDesktopTransferCancel:
