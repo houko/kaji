@@ -18,6 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/modelview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/pictures"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/reading"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -329,10 +330,9 @@ func editorSurface(cx *core.Scope, app *state.AppState, outline *documentOutline
 					core.View{
 						Style: core.Style{Padding: core.Symmetric(16, 24), MaxWidth: core.Pt(860)},
 						Children: []core.Node{core.View{Style: core.Style{Position: core.Relative}, Children: []core.Node{
-							ui.TextView{
+							reading.Document(cx, app, ui.TextView{
 								TestID:          "editor-markdown-text",
 								MarkdownFunc:    activeContent,
-								StyleOf:         theme.CodeText(app),
 								Selectable:      true,
 								OnTextSelection: selected,
 								Headings:        outline.headings,
@@ -350,7 +350,7 @@ func editorSurface(cx *core.Scope, app *state.AppState, outline *documentOutline
 								OnImagePress: func(img textview.Image) {
 									openDocumentImage(app, core.Untracked(cx, activePath), core.Untracked(cx, activeContent), img)
 								},
-							},
+							}),
 							quote,
 						}}},
 					},

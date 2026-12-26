@@ -98,13 +98,17 @@ func (v *viewer) header(cx *core.Scope) []core.Node {
 				Style: core.Style{FontSize: 12, FlexShrink: core.NoShrink, FontVariant: core.FontTabularNums}, StyleFunc: theme.Colored(colors.Muted)}
 		}},
 	}}
-	ready := func() bool { return len(v.content(v.at.Get()).Get().data) > 0 }
+	ready := func() bool { return v.content(v.at.Get()).Get().ready() }
+	// What draws itself is no file to save or share.
+	file := func(n core.Node) core.Node {
+		return core.Show{When: func() bool { return v.current().Draw == nil }, Then: func(*core.Scope) core.Node { return n }}
+	}
 	closing := v.tool(cx, "picture-close", lucide.X, locales.ActionClose, func() bool { return true }, func(func()) { v.close() })
 	copying := v.tool(cx, "picture-copy", lucide.Copy, locales.ActionCopy, ready, func(done func()) { v.copy(cx, done) })
 	saving := v.tool(cx, "picture-save", lucide.Download, locales.ActionSave, ready, func(done func()) { v.save(cx, done) })
 	if v.touch {
 		sharing := v.tool(cx, "picture-share", lucide.Share2, locales.PictureShare, ready, func(func()) { v.share(cx) })
-		return []core.Node{closing, words, copying, saving, sharing}
+		return []core.Node{closing, words, copying, file(saving), file(sharing)}
 	}
 	marking := core.Show{
 		When: func() bool {
@@ -118,7 +122,7 @@ func (v *viewer) header(cx *core.Scope) []core.Node {
 			}}
 		},
 	}
-	return []core.Node{words, marking, copying, saving, closing}
+	return []core.Node{words, marking, copying, file(saving), closing}
 }
 
 // tool is a button of the bar. It shows a check for a moment once run says it is done.
@@ -214,6 +218,11 @@ func (v *viewer) shown() core.SharedFile {
 }
 
 func (v *viewer) copy(cx *core.Scope, done func()) {
+	if p := v.pictures[v.at.GetUntracked()]; p.Copy != nil {
+		p.Copy(cx)
+		done()
+		return
+	}
 	if f := v.shown(); len(f.Data) > 0 {
 		cx.SetClipboardImage(f.Data)
 		done()

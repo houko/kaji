@@ -41,16 +41,23 @@ const (
 // unmeasured is the room of a picture whose size only the platform can read, until it has loaded.
 var unmeasured = core.Size{Width: 1024, Height: 768}
 
-// content is a picture as far as it is read.
+// content is a picture as far as it is read, or what draws itself.
 type content struct {
 	data   []byte
+	draw   func(cx *core.Scope) core.Node
 	size   core.Size
 	failed bool
 }
 
+func (c content) ready() bool { return len(c.data) > 0 || c.draw != nil }
+
 // read reads p for as long as cx lives.
 func read(cx *core.Scope, app *state.AppState, p state.Picture) *core.Signal[content] {
 	out := core.NewSignalFunc(cx, content{}, nil)
+	if p.Draw != nil {
+		out.Set(content{draw: p.Draw})
+		return out
+	}
 	if len(p.Data) > 0 {
 		out.Set(contentOf(p.Data))
 		return out
@@ -85,6 +92,9 @@ func laidOut(pixels core.Size) core.Size {
 
 // picture draws what got holds at its own size.
 func picture(got *core.Signal[content], name func() string, press func(core.PressEvent)) core.Node {
+	if draw := got.GetUntracked().draw; draw != nil {
+		return core.View{TestID: "picture", OnPress: press, Children: []core.Node{core.Func(draw)}}
+	}
 	return core.Image{
 		TestID:     "picture",
 		SourceFunc: func() core.ImageSource { return core.ImageSource{Data: got.Get().data} },
@@ -110,14 +120,14 @@ func loaded(cx *core.Scope, got *core.Signal[content], then func(*core.Scope) co
 	colors := ui.ColorsOf(cx)
 	centered := core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 10}
 	return core.Group{
-		core.Show{When: func() bool { return len(got.Get().data) > 0 }, Then: then},
+		core.Show{When: func() bool { return got.Get().ready() }, Then: then},
 		core.Show{When: func() bool { return got.Get().failed }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "picture-unreadable", Style: centered, Children: []core.Node{
 				theme.Icon(lucide.ImageOff, 28, colors.Muted),
 				theme.Textf(func() string { return locales.PictureUnreadable(cx) }, 13, ui.Regular, colors.Muted),
 			}}
 		}},
-		core.Show{When: func() bool { c := got.Get(); return !c.failed && len(c.data) == 0 }, Then: func(*core.Scope) core.Node {
+		core.Show{When: func() bool { c := got.Get(); return !c.failed && !c.ready() }, Then: func(*core.Scope) core.Node {
 			return core.View{Style: centered, Children: []core.Node{ui.Spinner{}}}
 		}},
 	}
@@ -174,6 +184,14 @@ func pinchable(cx *core.Scope, got *core.Signal[content], name func() string, ro
 		measured := core.NewMemo(cx, func() core.Size { return got.Get().size }).Get
 		return core.Dynamic(func(cx *core.Scope) core.Node {
 			size := measured()
+			if size.Width <= 0 || size.Height <= 0 {
+				// What draws itself says its size once it is laid out.
+				return core.View{Style: core.Style{Position: core.Absolute, Opacity: core.Alpha(0)}, OnLayout: func(b core.Bounds) {
+					c := got.GetUntracked()
+					c.size = b.Size
+					got.Set(c)
+				}, Children: []core.Node{picture(got, name, nil)}}
+			}
 			fit := float32(min(1, room.Width/size.Width, room.Height/size.Height))
 			ref, zoom := new(core.Ref), fit
 			return core.Scroll{

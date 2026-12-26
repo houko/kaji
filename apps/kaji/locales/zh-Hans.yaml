@@ -1618,6 +1618,10 @@ pictureShare:
   message: "分享"
 pictureUnreadable:
   message: "无法显示这张图片"
+pictureDiagram:
+  message: "图表"
+pictureTable:
+  message: "表格"
 markupTitle:
   message: 标注图片
 markupBox:

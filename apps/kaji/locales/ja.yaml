@@ -1618,6 +1618,10 @@ pictureShare:
   message: "共有"
 pictureUnreadable:
   message: "この画像を表示できません"
+pictureDiagram:
+  message: "図"
+pictureTable:
+  message: "表"
 markupTitle:
   message: 画像に書き込む
 markupBox:

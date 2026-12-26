@@ -1654,6 +1654,10 @@ pictureShare:
   message: "Share"
 pictureUnreadable:
   message: "This picture can't be shown"
+pictureDiagram:
+  message: "Diagram"
+pictureTable:
+  message: "Table"
 markupTitle:
   message: Mark up picture
 markupBox:

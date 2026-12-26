@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/reading"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -52,7 +53,7 @@ func ruleBasis(cx *core.Scope, app *state.AppState, id func() string) core.Node 
 					core.Each(all, func(p briefPart) string { return p.Key }, func(cx *core.Scope, get func() briefPart, _ func() int) core.Node {
 						return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
 							theme.Textf(func() string { return get().Title }, 12, ui.Medium, ui.ColorsOf(cx).Muted),
-							ui.TextView{MarkdownFunc: func() string { return get().Body }, Selectable: true},
+							reading.Text(cx, app, ui.TextView{MarkdownFunc: func() string { return get().Body }, Selectable: true}),
 						}}
 					}),
 					core.Show{When: func() bool { return note() != "" }, Then: func(cx *core.Scope) core.Node {

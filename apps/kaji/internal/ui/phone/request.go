@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/reading"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -529,7 +530,7 @@ func (c *requestCard) plan() []core.Node {
 		return append(out, c.answers(buttonRow(c.open(locales.ShellOpen), approve)))
 	}
 	if q.PlanText != "" {
-		out = append(out, c.box(core.View{Style: core.Style{Padding: core.Symmetric(10, 12)}, Children: []core.Node{ui.TextView{Markdown: q.PlanText, Selectable: true}}}))
+		out = append(out, c.box(core.View{Style: core.Style{Padding: core.Symmetric(10, 12)}, Children: []core.Node{reading.Text(cx, c.App, ui.TextView{Markdown: q.PlanText, Selectable: true})}}))
 	}
 	notes := func() string { return c.App.QuestionAnswerOf(q).Notes }
 	return append(out, c.answers(core.View{Style: core.Style{Gap: 10}, Children: []core.Node{

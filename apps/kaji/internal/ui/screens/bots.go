@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/reading"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -981,11 +982,10 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																			case protocol.TimelineTurnInterrupted:
 																				return workspace.TurnInterruptedRow(cx, item)
 																			default:
-																				return ui.TextView{
+																				return reading.Text(cx, app, ui.TextView{
 																					MarkdownFunc: func() string { return strings.TrimSpace(item().Item.Text) },
-																					StyleOf:      theme.CodeText(app),
 																					Selectable:   true,
-																				}
+																				})
 																			}
 																		}),
 																},

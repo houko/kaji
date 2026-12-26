@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -29,6 +30,9 @@ type Picture struct {
 	URL string
 	// Attachment is what a message or a composer carries the picture as, which can be drawn on.
 	Attachment *protocol.SessionAttachment
+	// Draw makes what is drawn rather than read, as a diagram or a wide table, at its own size, and Copy copies it.
+	Draw func(cx *core.Scope) core.Node
+	Copy func(cx *core.Scope)
 }
 
 // PictureShow is what the picture viewer shows: Pictures in their order, beginning at At.

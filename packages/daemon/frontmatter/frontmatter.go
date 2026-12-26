@@ -100,6 +100,28 @@ func Fields(content []byte) (map[string]string, []byte, error) {
 	return out, body, nil
 }
 
+// Field is one top-level key of front matter with its text.
+type Field struct{ Name, Value string }
+
+// Ordered decodes the YAML of a front matter block, without its delimiters, into its top-level keys in the order they are written, with the texts Fields gives. ok is false when it is not a mapping that can be read.
+func Ordered(front []byte) (fields []Field, ok bool) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(front, &doc); err != nil {
+		doc = yaml.Node{}
+		if err := yaml.Unmarshal(quoteInvalidValues(front), &doc); err != nil {
+			return nil, false
+		}
+	}
+	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
+		return nil, false
+	}
+	pairs := doc.Content[0].Content
+	for i := 0; i+1 < len(pairs); i += 2 {
+		fields = append(fields, Field{Name: nodeText(pairs[i]), Value: nodeText(pairs[i+1])})
+	}
+	return fields, true
+}
+
 // parseSimpleFields fast-paths flat top-level front matter (including common
 // unquoted Claude Code command values that quoteInvalidValues single-quotes,
 // null/~ literals, and simple plain flow sequences like [Bash, Read, Edit])

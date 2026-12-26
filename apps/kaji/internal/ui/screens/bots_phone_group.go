@@ -193,7 +193,7 @@ func botGroupPhoneMessage(cx *core.Scope, app *state.AppState, g botGroupPage, i
 		}, phone.TypeMeta, colors.Faint, 1),
 		menu,
 	}}
-	return botGroupLine(cx, id, botAvatar(app, from, phone.AvatarThread, nil), func() string { return botGroupSenderDisplay(cx, item().SenderType, item().SenderName) }, place, quoted, phoneMarkdown(func() string { return item().Content }))
+	return botGroupLine(cx, id, botAvatar(app, from, phone.AvatarThread, nil), func() string { return botGroupSenderDisplay(cx, item().SenderType, item().SenderName) }, place, quoted, phoneMarkdown(cx, app, func() string { return item().Content }))
 }
 
 // botGroupPhoneTurn is a member's running turn: what it asks, what it ran and what it has written so far.
@@ -219,7 +219,7 @@ func botGroupPhoneTurn(cx *core.Scope, app *state.AppState, item func() protocol
 			core.Show{When: func() bool { return len(work()) > 0 }, Then: func(cx *core.Scope) core.Node {
 				return workspace.WorkLine(cx, "bot-group-work-"+id, work)
 			}},
-			core.Show{When: func() bool { return text() != "" }, Then: func(*core.Scope) core.Node { return phoneMarkdown(text) }},
+			core.Show{When: func() bool { return text() != "" }, Then: func(cx *core.Scope) core.Node { return phoneMarkdown(cx, app, text) }},
 		),
 		core.Show{When: func() bool { return len(asks()) > 0 }, Then: func(*core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 10, Padding: core.Edges{Top: 10, Right: phone.Inset, Left: phone.Inset}}, Children: []core.Node{sessionCard(app, "bot-group-perm", asks)}}

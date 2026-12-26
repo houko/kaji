@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	rich "github.com/nsgo-dev/nsgo-rich"
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
@@ -17,6 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/reading"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -515,9 +515,8 @@ func (t *phoneThread) reply(cx *core.Scope, row func() protocol.TimelineRow) cor
 // phoneText is Markdown in the type of the conversation. Selectable text goes to selection as the user selects.
 func phoneText(cx *core.Scope, app *state.AppState, text func() string, streaming, selectable bool, selection func(core.TextSelection)) core.Node {
 	colors := phone.ColorsOf(cx)
-	return ui.TextView{
+	return reading.Text(cx, app, ui.TextView{
 		MarkdownFunc: text, Options: textview.Options{Streaming: streaming}, FadeIn: 140 * time.Millisecond, Selectable: selectable, OnTextSelection: selection,
-		Plugins:      rich.Plugins(),
 		OnLinkPress:  func(e textview.LinkPressEvent) { openReplyLink(app, e.URL) },
 		LinkMenu:     webLinkMenu(cx, app),
 		RenderImage:  func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
@@ -534,7 +533,7 @@ func phoneText(cx *core.Scope, app *state.AppState, text func() string, streamin
 				return lucide.Copy()
 			}, 17, colors.Muted)}}
 		},
-	}
+	})
 }
 
 func phoneTextStyle(colors phone.Colors) func(textview.Part) core.Style {

@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/reading"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -50,7 +51,7 @@ func settingsTaskRules(cx *core.Scope, app *state.AppState) core.Node {
 						r := get()
 						return fmt.Sprintf("%s %s · v%d · %s", r.Scope, r.Project, r.Version, r.Source)
 					}, 12, ui.Medium, ui.ColorsOf(cx).Muted),
-					ui.TextView{MarkdownFunc: func() string { return get().Body }, Selectable: true},
+					reading.Text(cx, app, ui.TextView{MarkdownFunc: func() string { return get().Body }, Selectable: true}),
 					motion.Action{Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string {
 						if get().Disabled {
 							return locales.TaskRuleEnable(cx)

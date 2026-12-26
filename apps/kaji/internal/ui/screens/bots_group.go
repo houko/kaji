@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/reading"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -917,11 +918,10 @@ func botGroupChatTab(
 																			}
 																		},
 																	},
-																	ui.TextView{
+																	reading.Text(cx, app, ui.TextView{
 																		MarkdownFunc: func() string { return item().Content },
-																		StyleOf:      theme.CodeText(app),
 																		Selectable:   true,
-																	},
+																	}),
 																},
 															},
 														},
@@ -1098,14 +1098,13 @@ func botGroupChatTab(
 																	return txt != ""
 																},
 																Then: func(cx *core.Scope) core.Node {
-																	return ui.TextView{
+																	return reading.Text(cx, app, ui.TextView{
 																		MarkdownFunc: func() string {
 																			txt, _ := latestTurnStream(app, item().ID)
 																			return txt
 																		},
-																		StyleOf:    theme.CodeText(app),
 																		Selectable: true,
-																	}
+																	})
 																},
 															},
 														},

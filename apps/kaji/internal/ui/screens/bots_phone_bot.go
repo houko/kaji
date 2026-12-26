@@ -13,6 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/reading"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -108,7 +109,7 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 					if len(item().Work) > 0 {
 						return workspace.WorkLine(cx, "bot-home-work", func() []protocol.TimelineRow { return item().Work })
 					}
-					return botPhoneMessage(cx, func() protocol.TimelineItem { return item().Row.Item })
+					return botPhoneMessage(cx, app, func() protocol.TimelineItem { return item().Row.Item })
 				}),
 			}}
 		}},
@@ -241,7 +242,7 @@ func botLines(rows []protocol.TimelineRow) []botLine {
 }
 
 // botPhoneMessage is something said in a bot's conversation: the owner's at the right, the bot's across the page, and what it failed at or that its turn was cut short in one line.
-func botPhoneMessage(cx *core.Scope, item func() protocol.TimelineItem) core.Node {
+func botPhoneMessage(cx *core.Scope, app *state.AppState, item func() protocol.TimelineItem) core.Node {
 	colors := phone.ColorsOf(cx)
 	switch item().Type {
 	case protocol.TimelineUserMessage:
@@ -254,7 +255,7 @@ func botPhoneMessage(cx *core.Scope, item func() protocol.TimelineItem) core.Nod
 	case protocol.TimelineTurnInterrupted:
 		return workspace.PhoneTurnInterrupted(cx, item)
 	}
-	return phoneMarkdown(func() string { return strings.TrimSpace(item().Text) })
+	return phoneMarkdown(cx, app, func() string { return strings.TrimSpace(item().Text) })
 }
 
 // phoneBubble is the owner's own message.
@@ -265,8 +266,8 @@ func phoneBubble(cx *core.Scope, text func() string) core.Node {
 	}}
 }
 
-func phoneMarkdown(text func() string) core.Node {
-	return ui.TextView{MarkdownFunc: text, Selectable: true, Styles: textview.Styles{textview.PartRoot: phone.TypeReading}}
+func phoneMarkdown(cx *core.Scope, app *state.AppState, text func() string) core.Node {
+	return reading.Text(cx, app, ui.TextView{MarkdownFunc: text, Selectable: true, Styles: textview.Styles{textview.PartRoot: phone.TypeReading}})
 }
 
 // botWorkingLine says that a turn runs, and stops it.
