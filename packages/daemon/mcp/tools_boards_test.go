@@ -5,6 +5,7 @@ package mcp
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/boards"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
@@ -45,7 +46,20 @@ func (boardToolOps) SetItemStatus(context.Context, protocol.Board, git.GitHubPro
 func (boardToolOps) AddItem(context.Context, protocol.Board, git.GitHubProject, protocol.BoardCard) (string, error) {
 	return "", nil
 }
-func (boardToolOps) Changed(protocol.BoardChanged) {}
+func (boardToolOps) ReadIssues(context.Context, protocol.Board, string, time.Time) (git.IssueFeed, error) {
+	return git.IssueFeed{}, nil
+}
+func (boardToolOps) NewestIssues(context.Context, protocol.Board) ([]git.FeedIssue, error) {
+	return nil, nil
+}
+func (boardToolOps) ReadIssue(context.Context, protocol.Board, int) (protocol.ForgeIssue, error) {
+	return protocol.ForgeIssue{}, nil
+}
+func (boardToolOps) OpenIssue(context.Context, protocol.Board, string, string, string) (protocol.ForgeIssue, error) {
+	return protocol.ForgeIssue{}, nil
+}
+func (boardToolOps) CloseIssue(context.Context, protocol.Board, int) error { return nil }
+func (boardToolOps) Changed(protocol.BoardChanged)                         {}
 
 // TestBoardCardModeCeiling checks that a supervised client cannot plant a card whose session would run above the client's mode ceiling once auto-run or a person starts it.
 func TestBoardCardModeCeiling(t *testing.T) {

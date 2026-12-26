@@ -59,6 +59,16 @@ type Ops interface {
 	SetItemStatus(ctx context.Context, board protocol.Board, project git.GitHubProject, itemID, optionID string) error
 	// AddItem adds the card's issue to the board's project, or a draft of the card, and returns the ID of the item.
 	AddItem(ctx context.Context, board protocol.Board, project git.GitHubProject, card protocol.BoardCard) (string, error)
+	// ReadIssues reads the open issues with label in the repository of the board's project, or with since what changed there since then.
+	ReadIssues(ctx context.Context, board protocol.Board, label string, since time.Time) (git.IssueFeed, error)
+	// NewestIssues reads the issues opened last, whatever their state.
+	NewestIssues(ctx context.Context, board protocol.Board) ([]git.FeedIssue, error)
+	// ReadIssue reads one issue.
+	ReadIssue(ctx context.Context, board protocol.Board, number int) (protocol.ForgeIssue, error)
+	// OpenIssue opens an issue, with label unless that is empty.
+	OpenIssue(ctx context.Context, board protocol.Board, title, body, label string) (protocol.ForgeIssue, error)
+	// CloseIssue closes an issue.
+	CloseIssue(ctx context.Context, board protocol.Board, number int) error
 	// Changed broadcasts a board change to clients.
 	Changed(protocol.BoardChanged)
 }
@@ -72,7 +82,9 @@ type Dispatcher struct {
 	// mirrorMu orders the writes of cards' columns to their workspaces.
 	mirrorMu sync.Mutex
 	// projectMu lets one sync with a GitHub project run at a time. It is taken before mu, which is not held while GitHub answers.
-	projectMu    sync.Mutex
+	projectMu sync.Mutex
+	// issueMu is projectMu for the issues that boards follow.
+	issueMu      sync.Mutex
 	projectKick  chan string
 	projectsDone chan struct{}
 	kick         chan struct{}
@@ -101,7 +113,7 @@ func New(st *store.Store, ops Ops) *Dispatcher {
 	}
 }
 
-// Start runs the auto-run loop: on every card or session change and once a minute it starts the top To do cards of each auto-run board while it has room. Boards that are in step with a GitHub project are synced beside it.
+// Start runs the auto-run loop: on every card or session change and once a minute it starts the top To do cards of each auto-run board while it has room. Boards that are in step with a GitHub project or follow issues are synced beside it.
 func (d *Dispatcher) Start() {
 	go d.projectLoop()
 	go func() {
@@ -168,7 +180,7 @@ func (d *Dispatcher) ListBoards(projectID string) ([]protocol.Board, error) {
 	return []protocol.Board{b}, nil
 }
 
-// UpsertBoard creates a board (no ID) or replaces a board's settings; the project, the creation time and the GitHub project stay. Another provider also takes the model, and a mode it does not have, from the cards that have yet to start on it. Auto-run only changes through SetAutoRun, which needs more permission: a new board starts with it off, and an edit keeps it.
+// UpsertBoard creates a board (no ID) or replaces a board's settings; the project, the creation time, the GitHub project and the issues it follows stay. Another provider also takes the model, and a mode it does not have, from the cards that have yet to start on it. Auto-run only changes through SetAutoRun, which needs more permission: a new board starts with it off, and an edit keeps it.
 func (d *Dispatcher) UpsertBoard(b protocol.Board) (protocol.Board, error) {
 	b.Name = strings.TrimSpace(b.Name)
 	if b.Name == "" {
@@ -183,14 +195,14 @@ func (d *Dispatcher) UpsertBoard(b protocol.Board) (protocol.Board, error) {
 			d.mu.Unlock()
 			return protocol.Board{}, fmt.Errorf("project %q not found", b.ProjectID)
 		}
-		b.ID, b.CreatedAt, b.Project = newBoardID(), time.Time{}, nil
+		b.ID, b.CreatedAt, b.Project, b.Issues = newBoardID(), time.Time{}, nil, nil
 	} else {
 		cur, err := d.board(b.ID)
 		if err != nil {
 			d.mu.Unlock()
 			return protocol.Board{}, err
 		}
-		b.ProjectID, b.CreatedAt, b.AutoRun, b.Project = cur.ProjectID, cur.CreatedAt, cur.AutoRun, cur.Project
+		b.ProjectID, b.CreatedAt, b.AutoRun, b.Project, b.Issues = cur.ProjectID, cur.CreatedAt, cur.AutoRun, cur.Project, cur.Issues
 		if cards, err = d.fitCards(cur, b); err != nil {
 			d.mu.Unlock()
 			return protocol.Board{}, err
@@ -543,6 +555,9 @@ func (d *Dispatcher) MoveCard(req protocol.BoardCardMoveRequest) (protocol.Board
 		d.mu.Unlock()
 		return protocol.BoardCard{}, errors.New("the card has not started: start it instead of moving it to in progress")
 	}
+	if req.Status == protocol.BoardDone && c.Status != protocol.BoardDone {
+		d.noteDone(&c)
+	}
 	if err := d.place(&c, req.Status, req.Order); err != nil {
 		d.mu.Unlock()
 		return protocol.BoardCard{}, err
@@ -723,6 +738,7 @@ func (d *Dispatcher) Accept(req protocol.BoardCardAcceptRequest) (protocol.Board
 			d.mu.Unlock()
 			return protocol.BoardCard{}, err
 		}
+		d.noteDone(&c)
 	}
 	now := d.now()
 	c.Status, c.FinishedAt = protocol.BoardDone, &now

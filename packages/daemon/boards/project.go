@@ -695,19 +695,25 @@ func (d *Dispatcher) synced(c protocol.BoardCard) {
 	d.Kick()
 }
 
-// skipItem remembers the item of a deleted card, so that it does not come back. The caller holds d.mu.
+// skipItem remembers the item and the issue of a deleted card, so that they do not come back. The caller holds d.mu.
 func (d *Dispatcher) skipItem(c protocol.BoardCard) (*protocol.Board, error) {
-	if c.Item == nil {
+	if c.Item == nil && c.Issue == nil {
 		return nil, nil
 	}
 	b, err := d.board(c.BoardID)
-	if err != nil || b.Project == nil {
+	if err != nil {
 		return nil, err
 	}
-	next := *b.Project
-	next.Skip = append(slices.Clone(next.Skip), c.Item.ID)
-	next.Skip = next.Skip[max(0, len(next.Skip)-maxSkippedItems):]
-	b.Project = &next
+	skipped := skipIssue(&b, c)
+	if c.Item != nil && b.Project != nil {
+		next := *b.Project
+		next.Skip = append(slices.Clone(next.Skip), c.Item.ID)
+		next.Skip = next.Skip[max(0, len(next.Skip)-maxSkippedItems):]
+		b.Project, skipped = &next, true
+	}
+	if !skipped {
+		return nil, nil
+	}
 	saved, err := d.store.SaveBoard(b)
 	return &saved, err
 }
@@ -721,7 +727,7 @@ func (d *Dispatcher) kickProject(boardID string) {
 	}
 }
 
-// projectLoop syncs the boards that are in step with a project: all of them now and then, and one soon after its cards changed.
+// projectLoop syncs the boards that are in step with a project or follow issues: all of them now and then, and one soon after its cards changed.
 func (d *Dispatcher) projectLoop() {
 	defer close(d.projectsDone)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -736,6 +742,7 @@ func (d *Dispatcher) projectLoop() {
 	tick := time.NewTicker(projectTick)
 	defer tick.Stop()
 	d.syncProjects(ctx, nil)
+	d.syncAllIssues(ctx, nil)
 	changed := map[string]bool{}
 	var soon <-chan time.Time
 	for {
@@ -749,9 +756,11 @@ func (d *Dispatcher) projectLoop() {
 			}
 		case <-soon:
 			d.syncProjects(ctx, changed)
+			d.syncAllIssues(ctx, changed)
 			changed, soon = map[string]bool{}, nil
 		case <-tick.C:
 			d.syncProjects(ctx, nil)
+			d.syncAllIssues(ctx, nil)
 		}
 	}
 }

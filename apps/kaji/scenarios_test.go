@@ -169,6 +169,7 @@ func TestKajiChangeRequestsVisualAcceptance(t *testing.T) { gitops.ChangeRequest
 func TestKajiMultiForgeVisualAcceptance(t *testing.T)     { gitops.MultiForgeVisualAcceptance(t) }
 func TestKajiIssueCards(t *testing.T)                     { gitops.IssueCards(t) }
 func TestKajiBoardProject(t *testing.T)                   { gitops.BoardProject(t) }
+func TestKajiBoardIssues(t *testing.T)                    { gitops.BoardIssues(t) }
 func TestKajiForgeSignIn(t *testing.T)                    { gitops.ForgeSignIn(t) }
 func TestKajiForgeSignInTerminal(t *testing.T)            { gitops.ForgeSignInTerminal(t) }
 func TestKajiTurnDiffFileTree(t *testing.T)               { gitops.TurnDiffFileTree(t) }
@@ -445,7 +446,7 @@ func TestKajiTurnEnds(t *testing.T) { chat.TurnEnds(t) }
 
 func TestKajiAttentionInboxSnooze(t *testing.T) { navigation.AttentionInboxSnooze(t) }
 
-func TestKajiTypingGoesToTheComposer(t *testing.T) { chat.TypingGoesToTheComposer(t) }
+func TestKajiTypingGoesToTheComposer(t *testing.T)    { chat.TypingGoesToTheComposer(t) }
 func TestKajiComposerSaysWhatReturnDoes(t *testing.T) { chat.ComposerSaysWhatReturnDoes(t) }
 
 func TestKajiBrandMark(t *testing.T)                   { settings.BrandMark(t) }

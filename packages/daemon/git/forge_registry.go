@@ -39,6 +39,12 @@ type Forge interface {
 	SetAutoMerge(ctx context.Context, cwd string, number int, method string, enabled bool) error
 	ListIssues(ctx context.Context, cwd, state string, limit int) ([]protocol.ForgeIssue, error)
 	GetIssue(ctx context.Context, cwd string, number int) (*protocol.ForgeIssue, error)
+	// IssuePage reads one page of the repository's issues.
+	IssuePage(ctx context.Context, cwd string, q issueQuery) (issuePage, error)
+	// PrivateRepo reports whether the repository is surely private.
+	PrivateRepo(ctx context.Context, cwd string) bool
+	// CreateIssue opens an issue, with label unless that is empty.
+	CreateIssue(ctx context.Context, cwd, title, body, label string) (*protocol.ForgeIssue, error)
 	// Comment posts a conversation comment on an issue or change request (kind is protocol.ForgeItemIssue or protocol.ForgeItemChangeRequest).
 	Comment(ctx context.Context, cwd, kind string, number int, body string) error
 	// SetIssueState closes ("closed") or reopens ("open") an issue.

@@ -405,6 +405,9 @@ func printBoardCards(cards []protocol.BoardCard) {
 				state += " (needs you)"
 			}
 			note := c.Error
+			if note == "" && c.Issue != nil && c.Issue.Closing {
+				note = c.Issue.Ref() + " is about to be closed"
+			}
 			if note == "" {
 				note = protocol.PreviewText(c.LastMessage)
 			}

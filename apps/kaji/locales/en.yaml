@@ -2689,6 +2689,35 @@ boardCardAddToProject:
 boardCardByHand:
   message: "Start by hand"
   description: "Badge of a planned card that auto-run leaves to the user."
+boardIssues:
+  message: "Follow the repository's issues"
+  description: "Switch in the board's settings: open issues become cards."
+boardIssuesLabel:
+  message: "Only with this label"
+  description: "Field that narrows the issues a board follows to those with a label."
+boardIssuesWrite:
+  message: "Close an issue when its card is done, and open issues from cards"
+  description: "Switch that lets the board change the repository, which everybody there sees."
+boardIssuesSync:
+  message: "Look for new issues"
+  description: "Button that syncs the board with the issues it follows."
+boardIssuesFailed:
+  message: "The issues were not synced: {error}"
+boardIssuesMore:
+  message: "Only the newest open issues are here. A label narrows them down."
+  description: "Shown when a repository has more open issues than a board takes."
+boardCardClosesIssue:
+  message: "Closes {issue} when done"
+  description: "On a card: moving it to Done closes the issue in the repository; issue is its number, like #12."
+boardCardClosingIssue:
+  message: "Closing {issue}…"
+  description: "On a card that has just been moved to Done; issue is a number like #12."
+boardCardNewIssue:
+  message: "Open an issue"
+  description: "Menu item and button that open an issue in the repository from a card."
+boardCardNewIssueAsk:
+  message: "Everybody who sees the repository will see the title and text of this card."
+  description: "Question on the card before an issue is opened from it."
 sidebarActiveFirst:
   message: Active-first sort
 sidebarHideAutomation:

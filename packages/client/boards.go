@@ -91,6 +91,27 @@ func (c *Client) UpdateBoardAutoRun(ctx context.Context, req protocol.BoardAutoR
 	return out, err
 }
 
+// SetBoardIssues makes a board follow the issues of its repository, or ends that.
+func (c *Client) SetBoardIssues(ctx context.Context, req protocol.BoardIssuesSetRequest) (protocol.Board, error) {
+	var out protocol.Board
+	err := c.Call(ctx, protocol.MsgBoardIssuesSetReq, req, &out)
+	return out, err
+}
+
+// SyncBoardIssues syncs a board with the issues it follows now.
+func (c *Client) SyncBoardIssues(ctx context.Context, boardID string) (protocol.Board, error) {
+	var out protocol.Board
+	err := c.Call(ctx, protocol.MsgBoardIssuesSyncReq, protocol.BoardIssuesSyncRequest{BoardID: boardID}, &out)
+	return out, err
+}
+
+// OpenBoardIssue opens an issue from a card.
+func (c *Client) OpenBoardIssue(ctx context.Context, cardID string) (protocol.BoardCard, error) {
+	var out protocol.BoardCard
+	err := c.Call(ctx, protocol.MsgBoardIssueOpenReq, protocol.BoardIssueOpenRequest{CardID: cardID}, &out)
+	return out, err
+}
+
 // BoardProjects lists the open GitHub projects of owner, or of the owner of the board's repository when that is empty.
 func (c *Client) BoardProjects(ctx context.Context, boardID, owner string) ([]protocol.BoardProject, error) {
 	var out protocol.BoardProjectListResponse

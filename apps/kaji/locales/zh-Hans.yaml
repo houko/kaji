@@ -2649,6 +2649,26 @@ boardCardAddToProject:
   message: "添加到 GitHub 项目"
 boardCardByHand:
   message: "需手动开始"
+boardIssues:
+  message: "跟踪仓库的 Issue"
+boardIssuesLabel:
+  message: "仅限带此标签的"
+boardIssuesWrite:
+  message: "卡片完成时关闭对应 Issue，并允许从卡片创建 Issue"
+boardIssuesSync:
+  message: "检查新的 Issue"
+boardIssuesFailed:
+  message: "Issue 未能同步：{error}"
+boardIssuesMore:
+  message: "这里只有最新的未关闭 Issue，可以用标签缩小范围。"
+boardCardClosesIssue:
+  message: "完成后会关闭 {issue}"
+boardCardClosingIssue:
+  message: "正在关闭 {issue}…"
+boardCardNewIssue:
+  message: "创建 Issue"
+boardCardNewIssueAsk:
+  message: "所有能看到该仓库的人都会看到这张卡片的标题和正文。"
 sidebarActiveFirst:
   message: 活跃优先排序
 sidebarHideAutomation:

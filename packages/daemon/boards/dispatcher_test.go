@@ -33,6 +33,7 @@ type recordingOps struct {
 	st        *store.Store
 	project   fakeProject
 	changes   []protocol.BoardChanged
+	repo      fakeRepo
 }
 
 func (o *recordingOps) ProjectExists(string) bool { return true }
