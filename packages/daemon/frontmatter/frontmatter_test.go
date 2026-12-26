@@ -1,6 +1,7 @@
 package frontmatter
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -80,5 +81,16 @@ func TestLeadSkipsHeadingsAndClips(t *testing.T) {
 	long := strings.Repeat("é", 130)
 	if got := Lead([]byte(long)); got != strings.Repeat("é", 120)+"…" {
 		t.Fatalf("clip = %q", got)
+	}
+}
+
+func TestOrderedKeepsTheOrder(t *testing.T) {
+	fields, ok := Ordered([]byte("zebra: 1\nargument-hint: [pr-number] [priority]\ntools: [Bash, Read]\napple: |\n  two\n  lines\n"))
+	want := []Field{{"zebra", "1"}, {"argument-hint", "[pr-number] [priority]"}, {"tools", "[Bash, Read]"}, {"apple", "two\nlines"}}
+	if !ok || !slices.Equal(fields, want) {
+		t.Errorf("Ordered = %q, %v, want %q", fields, ok, want)
+	}
+	if _, ok := Ordered([]byte("- a\n- b\n")); ok {
+		t.Error("a list was read as front matter")
 	}
 }
