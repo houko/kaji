@@ -62,6 +62,45 @@ func seedLongConversation(t *testing.T, d *server.Daemon, turns int) protocol.Cr
 	return res
 }
 
+// transcriptKeepsItsPlace grows the message box under a transcript that is at its end, whose last line must stay in view, and under one scrolled up, which must not move.
+func transcriptKeepsItsPlace(t *testing.T, app *nsgotest.App) {
+	t.Helper()
+	const transcript, box = "id:session-conversation", "id:session-composer-input"
+	bottom := func(v *nsgotest.View) core.Points {
+		f := v.WindowFrame()
+		return f.Origin.Y + f.Size.Height
+	}
+	lines := strings.Repeat("One more line\n", 6)
+	last := func() *nsgotest.View {
+		rows := app.Query(transcript + " >> text:/./")
+		return rows[len(rows)-1]
+	}
+	height := app.Find(transcript).WindowFrame().Size.Height
+	app.Paste(box, core.PasteEvent{Text: lines})
+	app.WaitUntil(3*time.Second, func() bool { return app.Find(transcript).WindowFrame().Size.Height < height })
+	app.Settle()
+	if at, end := bottom(last()), bottom(app.Find(transcript)); at > end {
+		t.Fatalf("the last line ends at %v, below the transcript's end at %v", at, end)
+	}
+	app.Screenshot("timeline-end-with-tall-message-box")
+	app.Clear(box)
+	app.WaitUntil(3*time.Second, func() bool { return app.Find(transcript).WindowFrame().Size.Height == height })
+
+	app.Scroll(transcript, -600)
+	app.Settle()
+	const read = transcript + " >> text:Follow-up 39 >> nth=0"
+	at := app.Find(read).WindowFrame().Origin.Y
+	app.Paste(box, core.PasteEvent{Text: lines})
+	app.WaitUntil(3*time.Second, func() bool { return app.Find(transcript).WindowFrame().Size.Height < height })
+	app.Settle()
+	if now := app.Find(read).WindowFrame().Origin.Y; now != at {
+		t.Fatalf("the line being read moved from %v to %v", at, now)
+	}
+	app.Clear(box)
+	app.Scroll(transcript, 600)
+	app.Settle()
+}
+
 func TimelineHistoryWindow(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
@@ -78,6 +117,7 @@ func TimelineHistoryWindow(t *testing.T) {
 	}
 	app.Settle()
 	app.Screenshot("timeline-open-long-conversation")
+	transcriptKeepsItsPlace(t, app)
 
 	// Export copies the whole conversation, not only the turns the chat holds, and leaves the chat's window as it was.
 	app.Press("id:chat-more")

@@ -3107,6 +3107,7 @@ const (
 	textDiffCheckpointMissing
 	textDiffSharedWorktree
 	textDiffHideTests
+	textWrapLongLines
 	textDiffFileOrder
 	textDiffOrderTree
 	textDiffOrderImportance
@@ -7079,6 +7080,7 @@ var keyOfText = [numTexts]string{
 	"diffCheckpointMissing",
 	"diffSharedWorktree",
 	"diffHideTests",
+	"wrapLongLines",
 	"diffFileOrder",
 	"diffOrderTree",
 	"diffOrderImportance",
@@ -11049,6 +11051,7 @@ No session turn with a checkpoint yet
 This turn's checkpoint is no longer in the repository
 Shared worktree: other sessions ran here during this turn, so their edits are included
 Hide tests
+Wrap long lines
 File order
 Order: tree
 Order: importance
@@ -15019,6 +15022,7 @@ Ship のメイン操作を実行
 このターンのチェックポイントはリポジトリにもうありません
 共有ワークツリー: このターン中に他のセッションもここで実行されたため、その変更も含まれます
 テストを隠す
+長い行を折り返す
 ファイルの順序
 順序: ツリー
 順序: 重要度
@@ -18989,6 +18993,7 @@ HEAD 处于分离状态
 该轮次的检查点已不在仓库中
 共享 worktree：本轮期间其他会话也在此运行，其改动也包含在内
 隐藏测试
+长行自动换行
 文件顺序
 顺序：目录树
 顺序：重要性
@@ -49262,6 +49267,13 @@ func DiffHideTests(cx *core.Scope) string { return textFor(cx, textDiffHideTests
 
 // DiffHideTests is the package's DiffHideTests in the language of msgs.
 func (msgs Messages) DiffHideTests() string { return msgs.text(textDiffHideTests) }
+
+// WrapLongLines says "Wrap long lines"
+// in the language the app shows under cx.
+func WrapLongLines(cx *core.Scope) string { return textFor(cx, textWrapLongLines) }
+
+// WrapLongLines is the package's WrapLongLines in the language of msgs.
+func (msgs Messages) WrapLongLines() string { return msgs.text(textWrapLongLines) }
 
 // DiffFileOrder says "File order"
 // in the language the app shows under cx.
