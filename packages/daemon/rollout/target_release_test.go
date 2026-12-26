@@ -473,3 +473,12 @@ func TestAReleaseGoesOnUpdatingItself(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
+
+func TestHostsReceiveAReleaseFromThisComputer(t *testing.T) {
+	for want, target := range map[bool]Target{true: &promoter{}, false: &fakeTarget{}} {
+		nodes := Nodes([]protocol.ConnectedHost{{ID: "ok", URL: "ssh://box"}}, NodeOptions{Target: target})
+		if got := nodes[1].(sshNode).opts.Target == nil; got != want {
+			t.Errorf("%T: over SSH is %v, want %v", target, got, want)
+		}
+	}
+}

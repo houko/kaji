@@ -202,6 +202,61 @@ func TestCloudActivity(t *testing.T) {
 	waitFor(t, 10*time.Second, "the turn to count as work", func() bool { return len(activity().Working) > 0 })
 }
 
+// TestCloudActivityOfTheHomeFolder: a session that ran in the home folder must not keep a paid machine alive for the files of its tools, but a repository there may.
+func TestCloudActivityOfTheHomeFolder(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	d, err := Start(Options{HomeDir: filepath.Join(home, ".kaji"), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	cl := dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	write := func(rel string) {
+		t.Helper()
+		p := filepath.Join(home, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unsaved := func() string {
+		t.Helper()
+		work, err := d.unsavedWork(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(work, "\n")
+	}
+	for _, rel := range []string{".claude/projects/a.jsonl", ".config/everyapi/credentials.json", ".cache/go/x", ".bashrc", "notes.txt"} {
+		write(rel)
+	}
+	for _, dir := range []string{home, filepath.Join(home, ".claude", "projects")} {
+		if _, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: dir}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := unsaved(); got != "" {
+		t.Fatalf("the home folder counts as work: %s", got)
+	}
+	// Tools check out repositories of their own, such as plugins.
+	gitT(t, home, "init", "--quiet", filepath.Join(home, ".cache", "plugin"))
+	write(".cache/plugin/new.txt")
+	repo := filepath.Join(home, "src", "shop")
+	gitT(t, home, "init", "--quiet", "-b", "main", repo)
+	if got := unsaved(); got != "" {
+		t.Fatalf("an empty repository counts as work: %s", got)
+	}
+	write("src/shop/main.go")
+	if got := unsaved(); !strings.Contains(got, "uncommitted changes in ") || strings.Contains(got, "plugin") {
+		t.Errorf("unsaved = %q, want only the changes of the repository", got)
+	}
+}
+
 // TestCloudRequestsThatChangeNeedManage: tokens with less than the right to manage the daemon can read about nodes at most.
 func TestCloudRequestsThatChangeNeedManage(t *testing.T) {
 	for _, msg := range []string{protocol.MsgCloudLoginReq, protocol.MsgCloudLogoutReq, protocol.MsgCloudQuoteReq, protocol.MsgCloudApproveReq, protocol.MsgCloudDestroyReq} {

@@ -210,6 +210,16 @@ func (w *Watcher) statuses(ctx context.Context, cl *github.Client, repo, sha, et
 	return failed, resp.Header.Get("ETag"), false, nil
 }
 
+// mergeable reads whether a pull request can be merged without conflicts; nil when GitHub does not know yet, or says the same as with etag.
+func (w *Watcher) mergeable(ctx context.Context, cl *github.Client, repo string, number int, etag string) (*bool, string, error) {
+	var pr github.PullRequest
+	resp, same, err := w.get(ctx, cl, fmt.Sprintf("repos/%s/pulls/%d", repo, number), etag, &pr)
+	if err != nil || same {
+		return nil, etag, err
+	}
+	return pr.Mergeable, resp.Header.Get("ETag"), nil
+}
+
 // webURL drops the address of a check that a browser should not open, since whoever reports a status chooses it.
 func webURL(raw string) string {
 	if u, err := url.Parse(raw); err != nil || u.Scheme != "https" && u.Scheme != "http" {

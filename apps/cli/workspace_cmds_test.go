@@ -795,6 +795,27 @@ func TestCLIHostPasswordsStayStored(t *testing.T) {
 	}
 }
 
+func TestCLIHostAddUsesThePairingLink(t *testing.T) {
+	d, remote := startCLIDaemon(t), startCLIDaemon(t)
+	inv, err := remote.cl.CreateInvitation(remote.ctx, protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cliJSON[protocol.ConnectedHost](t, d.Addr(), "host", "add", inv.Link, "--label", "Desk")
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		paired, err := remote.cl.ListPrincipals(remote.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(paired) == 1 && paired[0].Online && protocol.PresetFor(paired[0].Permissions) == protocol.PresetOperator {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the link did not pair: %+v", paired)
+		}
+	}
+}
+
 func TestCLIDuplicateHost(t *testing.T) {
 	d, remote := startCLIDaemon(t), startCLIDaemon(t)
 	h := linkHost(t, d, remote, "Build Server")

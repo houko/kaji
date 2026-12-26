@@ -31,6 +31,8 @@ jobs:
       - run: .github/scripts/next-version_test.sh
       - run: .github/scripts/carry-desktop_test.sh
       - run: .github/scripts/dev-version_test.sh
+      - run: shellcheck packages/daemon/cloud/images/*.sh
+      - run: packages/daemon/cloud/images/build_test.sh
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 24

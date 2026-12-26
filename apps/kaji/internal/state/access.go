@@ -126,7 +126,7 @@ func (s *AppState) authTokenFor(host HostEntry, dialURL string) string {
 		return host.Token
 	}
 	if host.IsLocal {
-		return localdaemon.LocalCredential(s.opts.LocalHomeDir, dialURL)
+		return localdaemon.LocalCredential(s.DaemonHome(), dialURL)
 	}
 	return ""
 }

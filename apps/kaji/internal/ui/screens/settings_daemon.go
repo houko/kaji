@@ -153,6 +153,7 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 	if desktop {
 		app.RefreshDaemonService()
 		rows = append(rows,
+			daemonHomeRow(cx, app),
 			cliToolRow(cx, app),
 			settingItem(cx, app, "daemon.service", motion.FormRow{
 				TitleFunc:  func() string { return locales.DaemonRunAsService(cx) },
@@ -163,7 +164,7 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 					OnChange:  app.SetDaemonService,
 					LabelFunc: func() string { return locales.DaemonRunAsService(cx) },
 					Disabled: func() bool {
-						return !lc.Service.Get().Supported || busy() || !isLocal()
+						return !lc.Service.Get().Supported || lc.Service.Get().Elsewhere || busy() || !isLocal()
 					},
 				},
 			}),
@@ -234,6 +235,43 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 		daemonPlacementSection(cx, app),
 		daemonClusterSection(cx, app),
 	}
+}
+
+// daemonHomeRow shows which Kaji home the local daemon keeps its sessions in. While that is not the home of this computer's daemon it offers to switch, and an app that switched can go back to its own.
+func daemonHomeRow(cx *core.Scope, app *state.AppState) core.Node {
+	lc := app.Lifecycle
+	return settingItem(cx, app, "daemon.home", motion.FormRow{
+		TitleFunc: func() string { return locales.DaemonHome(cx) },
+		TestID:    "settings-daemon-home",
+		Value:     func() string { return state.ShownHome(lc.Home.Get()) },
+		DetailFunc: func() string {
+			if home := lc.Elsewhere.Get(); home != "" {
+				return locales.DaemonHomeElsewhere(cx, state.ShownHome(home))
+			}
+			if app.CanLeaveHostDaemon() {
+				return locales.DaemonHomeOwnDetail(cx, state.ShownHome(""))
+			}
+			return ""
+		},
+		Control: core.Show{
+			When: func() bool { return lc.Elsewhere.Get() != "" || app.CanLeaveHostDaemon() },
+			Then: func(cx *core.Scope) core.Node {
+				return motion.Action{
+					TestID: "settings-daemon-home-switch",
+					TextFunc: func() string {
+						if lc.Elsewhere.Get() != "" {
+							return locales.DaemonElsewhereSwitch(cx)
+						}
+						return locales.DaemonHomeOwn(cx)
+					},
+					Variant:  ui.ButtonOutline,
+					Size:     ui.SizeSmall,
+					Disabled: func() bool { return lc.Busy.Get() != "" },
+					OnPress:  func() { app.FollowHostDaemon(lc.Elsewhere.GetUntracked() != "") },
+				}
+			},
+		},
+	})
 }
 
 // cliToolRow installs the bundled kaji CLI into ~/.local/bin, as Paseo's desktop "Install CLI" integration does.
