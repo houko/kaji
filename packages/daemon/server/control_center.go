@@ -536,6 +536,10 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 		if known && last.State == ev.State {
 			return
 		}
+		if h == c.local {
+			// It has now been told of, so resumeLocalLocked leaves it out.
+			delete(c.resume, ev.Session.ID)
+		}
 		if protocol.SessionStateFinished(ev.State) || ev.State == protocol.HookStateFailed {
 			// The end says more than the progress before it.
 			delete(h.progressHeld, ev.Session.ID)

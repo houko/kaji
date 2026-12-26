@@ -104,6 +104,21 @@ func TestControlCenterComparesItsOwnSessions(t *testing.T) {
 	c.resumeLocalLocked(now.Add(time.Minute))
 	c.mu.Unlock()
 	b.want("the one that ended", "session.idle ended")
+
+	// One that a start took up again and that is done like before was told of when it ended.
+	c.mu.Lock()
+	c.local.setSessions([]protocol.ControlSession{se("again", "done")})
+	c.resume = map[string]protocol.ControlSession{"again": se("again", "running")}
+	c.atStart = map[string]protocol.ControlSession{"again": se("again", "done")}
+	c.mu.Unlock()
+	for _, state := range []string{"running", "done"} {
+		c.localEvent(protocol.HookEvent{Type: protocol.HookSessionState, Session: &protocol.HookSession{ID: "again"}, State: state})
+	}
+	c.localEvent(protocol.HookEvent{Type: protocol.HookSessionIdle, Session: &protocol.HookSession{ID: "again"}, State: "done"})
+	c.mu.Lock()
+	c.resumeLocalLocked(now.Add(time.Hour))
+	c.mu.Unlock()
+	b.want("the end of one that went on", "session.idle again")
 }
 
 // A turn that ends has the repository read at once, long before the interval is over.
