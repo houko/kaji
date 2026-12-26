@@ -2407,6 +2407,8 @@ cleanupReasonScheduleRun:
   message: 已结束的定时任务
 cleanupReasonArenaLane:
   message: 已结束的竞技场分支
+cleanupReasonSwarmWorker:
+  message: 已结束的蜂群工作者
 cleanupReasonManual:
   message: 手动选择
 cleanupKeepNotRemovable:
@@ -3957,6 +3959,10 @@ settingsCleanupScheduleRuns:
   message: 已结束的定时任务
 settingsCleanupArenaLanes:
   message: 已结束的竞技场分支
+settingsCleanupSwarmWorkers:
+  message: 已结束的蜂群工作者
+settingsCleanupSwarmWorkersDetail:
+  message: 主会话的分支包含工作者的提交后，删除该工作者的 worktree。压缩合并的分支无法识别，其 worktree 会保留。
 settingsCleanupKeepWhen:
   message: 保留含有以下内容的 worktree
 settingsCleanupKeepAnyLocal:

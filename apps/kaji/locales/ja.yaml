@@ -2407,6 +2407,8 @@ cleanupReasonScheduleRun:
   message: 完了したスケジュール実行
 cleanupReasonArenaLane:
   message: 完了したアリーナのレーン
+cleanupReasonSwarmWorker:
+  message: 完了したスウォームのワーカー
 cleanupReasonManual:
   message: 手動で選択
 cleanupKeepNotRemovable:
@@ -3957,6 +3959,10 @@ settingsCleanupScheduleRuns:
   message: 完了したスケジュール実行
 settingsCleanupArenaLanes:
   message: 完了したアリーナのレーン
+settingsCleanupSwarmWorkers:
+  message: 完了したスウォームのワーカー
+settingsCleanupSwarmWorkersDetail:
+  message: リードセッションのブランチにワーカーのコミットが含まれたら、その worktree を削除します。スカッシュマージされたブランチは判別できないため、worktree は残ります。
 settingsCleanupKeepWhen:
   message: 次を含む worktree を保持
 settingsCleanupKeepAnyLocal:

@@ -214,6 +214,7 @@ var SettingsIndex = []SettingEntry{
 	{"cleanup.inactive-action", SettingsWorktrees, locales.Messages.SettingsCleanupInactiveAction, []string{"cleanup", "archive", "delete"}},
 	{"cleanup.schedule-runs", SettingsWorktrees, locales.Messages.SettingsCleanupScheduleRuns, []string{"cleanup", "schedules"}},
 	{"cleanup.arena-lanes", SettingsWorktrees, locales.Messages.SettingsCleanupArenaLanes, []string{"cleanup", "arena"}},
+	{"cleanup.swarm-workers", SettingsWorktrees, locales.Messages.SettingsCleanupSwarmWorkers, []string{"cleanup", "swarm", "worktree"}},
 	{"cleanup.keep-when", SettingsWorktrees, locales.Messages.SettingsCleanupKeepWhen, []string{"cleanup", "unpushed", "uncommitted"}},
 
 	{"integrations.github-issues", SettingsIntegrations, literalTitle("GitHub Issues"), []string{"github", "issues", "gh", "tasks"}},

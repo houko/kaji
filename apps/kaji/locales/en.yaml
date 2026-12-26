@@ -2439,6 +2439,8 @@ cleanupReasonScheduleRun:
   message: Finished schedule run
 cleanupReasonArenaLane:
   message: Finished arena lane
+cleanupReasonSwarmWorker:
+  message: Finished swarm worker
 cleanupReasonManual:
   message: Picked by hand
 cleanupKeepNotRemovable:
@@ -4035,6 +4037,10 @@ settingsCleanupScheduleRuns:
   message: Finished schedule runs
 settingsCleanupArenaLanes:
   message: Finished arena lanes
+settingsCleanupSwarmWorkers:
+  message: Finished swarm workers
+settingsCleanupSwarmWorkersDetail:
+  message: Delete a worker's worktree once the lead session's branch contains its commits. A squash-merged branch cannot be recognized, so its worktree stays.
 settingsCleanupKeepWhen:
   message: Keep worktrees with
 settingsCleanupKeepAnyLocal:
