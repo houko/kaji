@@ -16,8 +16,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// sayInTerminal has the only terminal of workspace ws print text, and waits until it has.
-func sayInTerminal(t *testing.T, app *nsgotest.App, cl *client.Client, ws, text string) {
+// sayInTerminal fills the only terminal of workspace ws with lines of text, waits until they are there and returns the terminal's ID.
+func sayInTerminal(t *testing.T, app *nsgotest.App, cl *client.Client, ws, text string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -27,19 +27,20 @@ func sayInTerminal(t *testing.T, app *nsgotest.App, cl *client.Client, ws, text 
 		terms, err = cl.ListTerminals(ctx, ws)
 		return err == nil && len(terms) == 1
 	})
-	if err := cl.SendTerminalInput(ctx, terms[0].ID, "clear; echo '"+text+"'\r"); err != nil {
+	if err := cl.SendTerminalInput(ctx, terms[0].ID, "clear; yes '"+text+"' | head -60\r"); err != nil {
 		t.Fatal(err)
 	}
 	app.WaitUntil(10*time.Second, func() bool {
 		out, err := cl.CaptureTerminal(ctx, terms[0].ID)
-		return err == nil && strings.Contains(out, text) && !strings.Contains(out, "echo")
+		return err == nil && strings.Contains(out, text) && !strings.Contains(out, "yes")
 	})
+	return terms[0].ID
 }
 
 // TerminalQuotes covers quoting what is selected in a terminal to the session, from the terminal's menu and from the button that shows while something is selected.
 func TerminalQuotes(t *testing.T) {
 	t.Setenv("PS1", "$ ")
-	app, d := fixture.StartTestApp(t, 1280, 820)
+	app, d := fixture.StartTestApp(t, 1280, 820, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
@@ -68,7 +69,7 @@ func TerminalQuotes(t *testing.T) {
 	if !quote().Disabled {
 		t.Fatal("the menu quotes nothing")
 	}
-	app.ChoosePopup("Select All")
+	app.ChoosePopup("Select all")
 	app.WaitFor("id:btn-terminal-quote", 3*time.Second)
 	app.Settle()
 	app.Screenshot("terminal-quotes/selection")
@@ -102,11 +103,11 @@ func PhoneTerminalQuotes(t *testing.T) {
 	app.ScrollIntoView("id:contact-pane-terminal")
 	app.Press("id:contact-pane-terminal")
 	app.WaitFor("id:terminal-keyboard", 10*time.Second)
-	sayInTerminal(t, app, cl, ws.Workspace.ID, "3 failed, 41 passed")
+	id := sayInTerminal(t, app, cl, ws.Workspace.ID, "3 failed, 41 passed")
 	if app.Exists("id:btn-terminal-quote") {
 		t.Fatal("a quote is offered while nothing is selected")
 	}
-	app.LongPress("id:terminal-view-")
+	app.LongPress("id:terminal-view-" + id + "-screen")
 	app.WaitFor("text:Select All", 3*time.Second)
 	app.Press("text:Select All")
 	app.WaitFor("id:btn-terminal-quote", 3*time.Second)
