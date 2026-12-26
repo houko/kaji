@@ -1,0 +1,23 @@
+/* The look of the cards, the overview and the charts, and the colours of the whole page. They are the ones of DESIGN.md. */
+:root {
+  color-scheme: light;
+  --ground: #f4f0ea; --surface: #fff; --surface2: #eae4db; --track: #ded6ca; --line: #e6e0d6; --border: #cbc1b3;
+  --text: #171411; --muted: #574f46; --faint: #6f665b; --ink: #171411; --on-ink: #fff;
+  --ok: #0b7547; --waiting: #b93f00; --waiting-fill: #e85400; --failed: #be2340; --info: #1a6bc0;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --ground: #161412; --surface: #221f1c; --surface2: #2e2a26; --track: #3b3631; --line: #2c2824; --border: #4a443d;
+    --text: #f6f1ea; --muted: #bdb4a8; --faint: #9e958a; --ink: #f5efe6; --on-ink: #171411;
+    --ok: #55cb93; --waiting: #ff8248; --waiting-fill: #ff6a2b; --failed: #ff6f86; --info: #74b6ff;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #161412; --surface: #221f1c; --surface2: #2e2a26; --track: #3b3631; --line: #2c2824; --border: #4a443d;
+  --text: #f6f1ea; --muted: #bdb4a8; --faint: #9e958a; --ink: #f5efe6; --on-ink: #171411;
+  --ok: #55cb93; --waiting: #ff8248; --waiting-fill: #ff6a2b; --failed: #ff6f86; --info: #74b6ff;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--ground); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }

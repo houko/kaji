@@ -4,9 +4,12 @@ package server
 
 import (
 	"context"
-	_ "embed"
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -15,8 +18,13 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-//go:embed fleet.html
-var fleetPage []byte
+// fleetFiles is the page: index.html at protocol.FleetPath and the files it loads below it.
+//
+//go:embed fleetui/index.html fleetui/*.css fleetui/*.js
+var fleetFiles embed.FS
+
+// fleetTypes are the files the page may load. They do not come from the system's MIME table, which can be wrong on Windows.
+var fleetTypes = map[string]string{".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8"}
 
 const (
 	// fleetMaxAge is how long an answer serves everyone who asks, so that open pages do not add up to load on the hosts.
@@ -112,13 +120,41 @@ func (d *Daemon) ownFleetStatus() fleetHostStatus {
 }
 
 // handleFleetPage serves the page, which holds no data and so needs no sign-in.
-func (d *Daemon) handleFleetPage(w http.ResponseWriter, _ *http.Request) {
+func (d *Daemon) handleFleetPage(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+	serveFleetFile(w, r, "index.html", "text/html; charset=utf-8")
+}
+
+// handleFleetFile serves a style sheet or script of the page.
+func (d *Daemon) handleFleetFile(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("file")
+	contentType, ok := fleetTypes[path.Ext(name)]
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	serveFleetFile(w, r, name, contentType)
+}
+
+func serveFleetFile(w http.ResponseWriter, r *http.Request, name, contentType string) {
+	body, err := fleetFiles.ReadFile("fleetui/" + name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	sum := sha256.Sum256(body)
 	h := w.Header()
-	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Content-Type", contentType)
+	// The daemon behind the address may be replaced at any time, so a browser asks each time whether its copy is still the right one.
 	h.Set("Cache-Control", "no-cache")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+	h.Set("ETag", `"`+hex.EncodeToString(sum[:8])+`"`)
 	h.Set("Referrer-Policy", "no-referrer")
-	_, _ = w.Write(fleetPage)
+	h.Set("X-Content-Type-Options", "nosniff")
+	if r.Header.Get("If-None-Match") == h.Get("ETag") {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	_, _ = w.Write(body)
 }
 
 func (d *Daemon) handleFleetData(w http.ResponseWriter, r *http.Request) {

@@ -575,6 +575,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.startPlacement()
 	mux.HandleFunc("/health", d.handleHealth)
 	mux.HandleFunc("GET "+protocol.FleetPath, d.handleFleetPage)
+	mux.HandleFunc("GET "+protocol.FleetPath+"/{file}", d.handleFleetFile)
 	mux.HandleFunc("GET "+protocol.FleetDataPath, d.handleFleetData)
 	mux.Handle("/hooks/activity", d.authMiddleware(http.HandlerFunc(d.handleHookActivity)))
 	mux.HandleFunc(protocol.WebhookPathPrefix, d.handleScheduleWebhook)
