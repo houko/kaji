@@ -41,6 +41,13 @@ func SettingsFollowHost(t *testing.T) {
 	localCl, remoteCl := fixture.DialTestDaemon(t, local), fixture.DialTestDaemon(t, remote)
 	setUp(localCl, "en", "Keep file paths")
 	setUp(remoteCl, "ja", "Keep test names")
+	if _, err := localCl.SetKeepAwake(t.Context(), protocol.KeepAwakeSession); err != nil {
+		t.Fatal(err)
+	}
+	profile, err := localCl.SaveProfile(t.Context(), protocol.SessionProfile{Name: "Reviewer", Provider: "demo"})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
@@ -109,6 +116,17 @@ func SettingsFollowHost(t *testing.T) {
 		t.Fatalf("a switch saved the instructions %q", got)
 	}
 
+	// The profile being edited stays with the host it is from.
+	fixture.SelectSettingsSection(app, state.SettingsProfiles)
+	app.WaitFor("id:profile-edit-"+profile.ID, 5*time.Second)
+	app.Press("id:profile-edit-" + profile.ID)
+	shows("profile-name-input", "Reviewer")
+	switchTo(other)
+	connected(other)
+	shows("profile-name-input", "")
+	switchTo("local")
+	connected("local")
+
 	// A host that was not read shows no values and takes no edits, with one line saying why.
 	remote.Close()
 	fixture.SelectSettingsSection(app, state.SettingsGeneral)
@@ -123,11 +141,20 @@ func SettingsFollowHost(t *testing.T) {
 	app.WaitFor("id:settings-host-notice >> text:Retry", 20*time.Second)
 	app.Settle()
 	app.Screenshot("settings-follow-host/01-not-read")
+	fixture.SelectSettingsSection(app, state.SettingsDaemon)
+	app.WaitFor("id:settings-item-daemon.resource-warnings >> text:—", 5*time.Second)
+	if !app.Exists("id:settings-item-daemon.keep-awake >> text:—") {
+		t.Fatal("a host whose settings are unknown shows when the one before stays awake")
+	}
+	fixture.SelectSettingsSection(app, state.SettingsGeneral)
 
 	// One that stops answering keeps its last values, without letting them be changed.
 	switchTo("local")
 	connected("local")
 	app.WaitForGone("id:settings-host-notice", 5*time.Second)
+	if !app.Exists("id:settings-usage-limit-auto-resume-switch") {
+		app.Press("id:settings-automation")
+	}
 	app.WaitFor("id:settings-usage-limit-auto-resume-switch", 5*time.Second)
 	local.Close()
 	app.WaitUntil(10*time.Second, func() bool { return !app.Enabled("id:settings-usage-limit-auto-resume-switch") })

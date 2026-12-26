@@ -30,11 +30,13 @@ type fakeConfigDaemon struct {
 	reads chan string
 	// keepAwakeSets are the keep-awake set requests the client sent; the test answers them with replyKeepAwake.
 	keepAwakeSets chan configSaveReq
-	done          chan struct{}
+	// asks are the request IDs of the ACP presets the client added and the primary bots it chose.
+	asks chan string
+	done chan struct{}
 }
 
 func newFakeConfigDaemon() *fakeConfigDaemon {
-	return &fakeConfigDaemon{toClient: make(chan []byte, 16), saves: make(chan configSaveReq, 16), reads: make(chan string, 16), keepAwakeSets: make(chan configSaveReq, 16), done: make(chan struct{})}
+	return &fakeConfigDaemon{toClient: make(chan []byte, 16), saves: make(chan configSaveReq, 16), reads: make(chan string, 16), keepAwakeSets: make(chan configSaveReq, 16), asks: make(chan string, 16), done: make(chan struct{})}
 }
 
 func (d *fakeConfigDaemon) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
@@ -61,6 +63,9 @@ func (d *fakeConfigDaemon) Write(_ context.Context, _ websocket.MessageType, dat
 		var sm protocol.SessionMessage
 		if json.Unmarshal(env.Payload, &sm) == nil && sm.Type == protocol.MsgDaemonConfigGetReq {
 			d.reads <- sm.RequestID
+		}
+		if sm.Type == protocol.MsgACPCatalogAddReq || sm.Type == protocol.MsgBotSetPrimaryReq {
+			d.asks <- sm.RequestID
 		}
 		if sm.Type == protocol.MsgDaemonConfigSetReq {
 			var cfg protocol.DaemonConfig
@@ -371,5 +376,58 @@ func TestConfigIsKnownOnceTheActiveHostWasRead(t *testing.T) {
 	h.s.cfgReadHost.Set("")
 	if h.s.ConfigKnown() {
 		t.Fatal("a config is known without a host")
+	}
+}
+
+func TestDaemonConfigEditWaitingForAHostTheAppLeftIsDropped(t *testing.T) {
+	h := newConfigSaveHarness(t, protocol.DaemonConfig{})
+	h.s.cfgReadHost.Set("")
+	h.s.SetHostPressureWarnings(false)
+	h.s.ActiveHostID.Set("remote")
+	// The new host's own edit is read for and saved, without the one made for the local host.
+	h.s.SetLimitSettings(func(c *protocol.DaemonConfig) { c.TurnMaxMinutes = 5 })
+	for range 2 {
+		h.daemon.replyRead(t, protocol.DaemonConfig{HostPressureWarnings: true})
+		h.runPost(t)
+	}
+	if save := h.daemon.nextSave(t); save.cfg.TurnMaxMinutes != 5 || !save.cfg.HostPressureWarnings {
+		t.Fatalf("remote save = turn %d min, pressure %v; want its own edit alone", save.cfg.TurnMaxMinutes, save.cfg.HostPressureWarnings)
+	}
+}
+
+// A daemon answers a change after the app went to another host: what it says about its own config must not reach the new host's.
+func TestAnswerOfAHostTheAppLeftKeepsTheNewHostsConfig(t *testing.T) {
+	for _, tc := range []struct {
+		name, reply string
+		data        any
+		change      func(*AppState)
+	}{
+		{"preset", protocol.MsgACPCatalogAddResp, protocol.DaemonConfig{TurnMaxMinutes: 9}, func(s *AppState) { s.AddACPPreset("example", func(error) {}) }},
+		{"primary bot", protocol.MsgBotSetPrimaryResp, map[string]any{"bot": protocol.Bot{ID: "reviewer"}}, func(s *AppState) { s.Bots.SetPrimaryBot("reviewer") }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newConfigSaveHarness(t, protocol.DaemonConfig{})
+			h.s.Bots = &BotsState{app: h.s, Bots: core.NewSignalFunc(h.s.Scope, []protocol.Bot{{ID: "planner", IsPrimary: true}}, nil)}
+			tc.change(h.s)
+			var id string
+			select {
+			case id = <-h.daemon.asks:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the change was not sent")
+			}
+			h.s.client = nil
+			h.s.ActiveHostID.Set("remote")
+			sm := protocol.SessionMessage{Type: tc.reply, RequestID: id}
+			sm.Data, _ = json.Marshal(tc.data)
+			payload, _ := json.Marshal(sm)
+			h.daemon.send(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: payload})
+			h.runPost(t)
+			if cfg := h.s.DaemonConfig.GetUntracked(); h.s.ConfigKnown() || cfg.TurnMaxMinutes != 0 || cfg.Bots.PrimaryBotID != "" {
+				t.Fatalf("the new host's config took %d min and bot %q from the host the app left", cfg.TurnMaxMinutes, cfg.Bots.PrimaryBotID)
+			}
+			if !h.s.Bots.Bots.GetUntracked()[0].IsPrimary {
+				t.Fatal("the new host's bot lost its place to one of the host the app left")
+			}
+		})
 	}
 }

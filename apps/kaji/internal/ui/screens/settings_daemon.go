@@ -177,7 +177,7 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			}),
 			quitGuardRow(cx, app),
-			keepAwakeRow(cx, app),
+			hostValues{app, []core.Node{keepAwakeRow(cx, app)}},
 		)
 		rows = append(rows, daemonUpdateRows(cx, app)...)
 	}

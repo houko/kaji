@@ -135,6 +135,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 		optionsIn.Set(nil)
 		formErr.Set("")
 	}
+	onHostChange(cx, app, resetForm)
 	editProfile := func(p protocol.SessionProfile) {
 		editingID.Set(p.ID)
 		nameIn.Set(p.Name)

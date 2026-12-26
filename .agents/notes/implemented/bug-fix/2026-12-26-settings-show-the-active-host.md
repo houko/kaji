@@ -15,7 +15,9 @@ The settings of a daemon showed whatever `AppState.DaemonConfig` held. After a s
 
 `hostSettings` puts one line above its part with the reason and the retry the host menu offers. A page of only such settings has one line, whatever its number of sections.
 
-A text field is a `hostField`: the draft, or else the saved value. The draft goes when another host becomes active and when the daemon confirms the save. Voice settings write only the fields that were edited.
+A text field is a `hostField`: the draft, or else the saved value. The draft goes when another host becomes active and when the daemon confirms the save. Voice settings write only the fields that were edited. The profile form empties when another host becomes active, as it names a profile of the one before.
+
+What was asked of a host stays with it: an edit waiting for a config names its host and is dropped if another host's config arrives first, and a late answer to a new preset, the primary bot or the keep-awake mode does not touch the values of the host the app went to.
 
 ## Alternatives considered
 
@@ -27,8 +29,8 @@ A text field is a `hostField`: the draft, or else the saved value. The draft goe
 
 - A new setting kept by the daemon belongs inside `hostSettings` or `hostValues`; a text field for one uses `newHostField`.
 - For the moment between a switch and the first read the rows show dashes and the line shows.
-- Edits made elsewhere before the config is read still wait for it, as `UpdateDaemonConfigLabeled` describes.
+- Edits made elsewhere before the config is read still wait for it, as `UpdateDaemonConfigLabeled` describes. One that is dropped because the app went to another host says nothing.
 
 ## Verification
 
-`TestKajiSettingsFollowHost` switches between two daemons with drafts typed, then closes them one after the other. `TestConfigIsKnownOnceTheActiveHostWasRead` and `TestPhoneSettingsOfAnUnreadComputer` cover the state and the phone's rows.
+`TestKajiSettingsFollowHost` switches between two daemons with drafts typed, then closes them one after the other. `TestDaemonConfigEditWaitingForAHostTheAppLeftIsDropped`, `TestAnswerOfAHostTheAppLeftKeepsTheNewHostsConfig` and `TestKeepAwakeChoiceLeavesTheNextHostAlone` cover late edits and answers. `TestConfigIsKnownOnceTheActiveHostWasRead` and `TestPhoneSettingsOfAnUnreadComputer` cover the state and the phone's rows.
