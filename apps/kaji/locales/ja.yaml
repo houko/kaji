@@ -658,6 +658,8 @@ diffReviewSessionChecksSkipped:
   message: 読み込めないリポジトリのチェックがあります
 reviewNeedsSession:
   message: 変更をレビューするセッションを選択してください
+reviewNeedsWorkspace:
+  message: "セッションによるレビューは、専用のワークスペースで使えます。"
 reviewAttached:
   message: 実行中のレビューに追加しました
 reviewRunning:
@@ -1016,6 +1018,26 @@ hostConnect:
   message: 接続
 hostPairSubtitle:
   message: モバイル端末用の QR コードと E2EE ペアリングリンクを表示
+folderRepositories:
+  message: "{count, plural, other {リポジトリ # 件}}"
+folderRepositoriesIncomplete:
+  message: フォルダーが大きいため、ほかにもリポジトリがある可能性があります。
+folderRepositoryChanged:
+  message: "{count, plural, other {変更ファイル # 件}}"
+folderRepositoryAhead:
+  message: "{count, plural, other {未プッシュのコミット # 件}}"
+folderRepositoryBehind:
+  message: "{count, plural, other {未プルのコミット # 件}}"
+folderRepositoryGone:
+  message: "リポジトリ {name} はこのフォルダーにありません。"
+folderRepositoriesAll:
+  message: "すべてのリポジトリ"
+folderRepositoryLimits:
+  message: "シップ、コミットの整理、ベースブランチの変更、リポジトリビューは、専用のワークスペースで使えます。"
+folderRepositoryLimitsPhone:
+  message: "シップ、整理、ベース変更はここでは使えません。"
+folderRepositoryOpen:
+  message: "ワークスペースとして開く"
 gitNewBranch:
   message: 新しいブランチ
 actionDelete:
