@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uiserver"
 )
 
 type cliNotice struct {
@@ -38,6 +39,7 @@ func parseCLINotice(payload string, window uintptr) (cliNotice, bool) {
 }
 
 func cliActivity(cx *core.Scope) core.Node {
+	uiserver.Window(cx)
 	current := core.NewSignal(cx, cliNotice{})
 	var stop func() bool
 	cx.Effect(func() {

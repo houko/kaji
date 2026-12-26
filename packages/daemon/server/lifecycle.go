@@ -406,6 +406,17 @@ func redactLines(lines []string) []string {
 	return lines
 }
 
+// activeSessionCount counts the sessions that are not finished: at work, waiting or failed.
+func (d *Daemon) activeSessionCount() int {
+	n := 0
+	for _, a := range d.sessions.List("", false) {
+		if !protocol.SessionStateFinished(protocol.SessionHookState(a)) {
+			n++
+		}
+	}
+	return n
+}
+
 // runningSessionCount counts sessions mid-turn; SSH host setup will not replace a daemon while any are (Orca managed-server-update-check.ts).
 func (d *Daemon) runningSessionCount() int {
 	n := 0

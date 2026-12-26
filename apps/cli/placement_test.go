@@ -1,11 +1,14 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -35,7 +38,7 @@ func TestCLIRunOnTheLeastLoadedHost(t *testing.T) {
 		t.Fatalf("cluster load: %+v", st)
 	}
 	out, err := runCLI(t, "--host", d.Addr(), "cluster", "load")
-	if err != nil || !strings.Contains(out, "no: cpu") || !strings.Contains(out, "95% / 80%") || !strings.Contains(out, "0 / 4") || !strings.Contains(out, "FREE SLOTS") || !strings.Contains(out, "Next: Build Server at ") {
+	if err != nil || !strings.Contains(out, "no: CPU is 95% used") || !strings.Contains(out, "0 running, ") || !strings.Contains(out, "95% / 80%") || !strings.Contains(out, "0 / 4") || !strings.Contains(out, "FREE SLOTS") || !strings.Contains(out, "Next: Build Server at ") {
 		t.Errorf("the table is\n%s%v", out, err)
 	}
 
@@ -97,7 +100,7 @@ func TestCLIPlacementByLabelsAndTaints(t *testing.T) {
 		t.Errorf("cluster load: %+v", st.Hosts[1])
 	}
 	out, err := runCLI(t, "--host", d.Addr(), "cluster", "load")
-	if err != nil || !strings.Contains(out, "LABELS") || !strings.Contains(out, "TAINTS") || !strings.Contains(out, "gpu=yes") || !strings.Contains(out, "no: taint") || strings.Contains(out, "arch=") {
+	if err != nil || !strings.Contains(out, "LABELS") || !strings.Contains(out, "TAINTS") || !strings.Contains(out, "gpu=yes") || !strings.Contains(out, "no: has the taint ci") || strings.Contains(out, "arch=") {
 		t.Errorf("the table is\n%s%v", out, err)
 	}
 
@@ -162,5 +165,53 @@ func TestCLISetsHostLabelsAndTaints(t *testing.T) {
 	}
 	if p := placement(); len(p.Labels)+len(p.Taints) != 0 || p.MaxSessions != 3 {
 		t.Errorf("cleared to %+v", p)
+	}
+}
+
+// A daemon that is replaced while kaji run waits for a host ends neither the command nor the work: the command says why it waits, comes back by itself and starts one session.
+func TestCLIRunGoesOnAfterADaemonRestart(t *testing.T) {
+	home := t.TempDir()
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0", MachineLoad: machineAt(95)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	addr := d.Addr()
+	repo, _ := newShipRepo(t)
+
+	said, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	stderr := os.Stderr
+	os.Stderr = said
+	defer func() { os.Stderr = stderr; _ = said.Close() }()
+	read := func() string { b, _ := os.ReadFile(said.Name()); return string(b) }
+
+	restarted := make(chan *server.Daemon, 1)
+	go func() {
+		defer close(restarted)
+		for end := time.Now().Add(30 * time.Second); !strings.Contains(read(), "Queued"); time.Sleep(20 * time.Millisecond) {
+			if time.Now().After(end) {
+				break
+			}
+		}
+		d.Close()
+		if next, err := server.Start(server.Options{HomeDir: home, ListenAddr: addr, MachineLoad: machineAt(5)}); err == nil {
+			restarted <- next
+		}
+	}()
+	res := cliJSON[struct{ SessionID string }](t, addr, "run", "--on", "auto", "--no-wait", "--cwd", repo, "--provider", "demo", "Say hello")
+	next := <-restarted
+	if next == nil {
+		t.Fatal("the daemon did not start again")
+	}
+	t.Cleanup(next.Close)
+	if out := read(); !strings.Contains(out, "Queued") || !strings.Contains(out, "80%") || !strings.Contains(out, "The daemon went away") {
+		t.Errorf("the command said %q", out)
+	}
+	list := cliJSON[[]protocol.SessionSnapshot](t, addr, "ls")
+	if len(list) != 1 || list[0].ID != res.SessionID {
+		t.Errorf("sessions %+v, want only %s", list, res.SessionID)
 	}
 }

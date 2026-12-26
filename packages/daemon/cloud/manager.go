@@ -106,7 +106,7 @@ type Manager struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	mu     sync.Mutex
+	mu     sync.RWMutex
 	closed bool
 	quotes map[string]quote
 	nodes  map[string]*node
@@ -206,11 +206,11 @@ func (m *Manager) provider(id string) (Provider, error) {
 
 // Status lists the providers and nodes.
 func (m *Manager) Status() (protocol.CloudStatus, error) {
-	out := protocol.CloudStatus{Providers: make([]protocol.CloudProvider, 0, len(catalog))}
+	out := protocol.CloudStatus{Providers: make([]protocol.CloudProvider, len(catalog))}
 	now := time.Now()
-	for _, e := range catalog {
+	for i, e := range catalog {
 		e, c := m.configured(e)
-		_, ok, err := m.o.Secrets.GetInternal(credentialsKey(e.ID))
+		_, ok, err := m.o.Secrets.GetInternal(e.credKey)
 		if err != nil {
 			return out, err
 		}
@@ -227,14 +227,14 @@ func (m *Manager) Status() (protocol.CloudStatus, error) {
 		m.mu.Lock()
 		p.Budget = m.budget(e.ID, c, now)
 		m.mu.Unlock()
-		out.Providers = append(out.Providers, p)
+		out.Providers[i] = p
 	}
-	m.mu.Lock()
+	m.mu.RLock()
 	out.Nodes = make([]protocol.CloudNode, 0, len(m.nodes))
 	for _, n := range m.nodes {
 		out.Nodes = append(out.Nodes, n.rec.Node)
 	}
-	m.mu.Unlock()
+	m.mu.RUnlock()
 	slices.SortFunc(out.Nodes, func(a, b protocol.CloudNode) int {
 		return cmp.Or(a.CreatedAt.Compare(b.CreatedAt), strings.Compare(a.ID, b.ID))
 	})
@@ -456,9 +456,9 @@ func (m *Manager) OwnsHost(host string) bool {
 	if !ok {
 		return false
 	}
-	m.mu.Lock()
+	m.mu.RLock()
 	_, owned := m.nodes[id]
-	m.mu.Unlock()
+	m.mu.RUnlock()
 	return owned
 }
 

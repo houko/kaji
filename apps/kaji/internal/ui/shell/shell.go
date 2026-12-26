@@ -283,6 +283,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		// Background update checks once a day while automatic checks are on (Sparkle and WinSparkle keep their own schedule).
 		updater.CheckDaily(cx)
 		app.WatchBackendReleases(cx)
+		app.WatchHostDaemon(cx)
 	}
 
 	// Install native desktop application menu & system tray.

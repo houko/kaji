@@ -54,6 +54,8 @@ type EventHandlers struct {
 	OnDisconnect      func(err error)
 	// OnCreationUpdate receives workspace.create.update / session.create.update milestones for keyed creations this client subscribed to.
 	OnCreationUpdate func(protocol.CreationSnapshot)
+	// OnPlacementUpdate says what a placed workspace creation of this client waits for.
+	OnPlacementUpdate func(protocol.PlacementUpdate)
 	// OnSessionAttention and OnTerminalAttention hear attention events; ShouldNotify marks the one client picked to show a notification.
 	OnSessionAttention  func(protocol.SessionAttentionEvent)
 	OnTerminalAttention func(protocol.TerminalAttentionEvent)
@@ -85,6 +87,12 @@ type pendingRPC struct {
 	ch chan protocol.SessionMessage
 	// onReply, when set, takes the reply on the read loop, ahead of the frames that follow it.
 	onReply func(protocol.SessionMessage)
+}
+
+var pendingRPCPool = sync.Pool{
+	New: func() any {
+		return &pendingRPC{ch: make(chan protocol.SessionMessage, 1)}
+	},
 }
 
 func (p *pendingRPC) deliver(sm protocol.SessionMessage) {
@@ -321,6 +329,8 @@ func internSessionMsgType(b []byte) string {
 		return protocol.MsgWorkspaceCreateUpdate
 	case protocol.MsgSessionCreateUpdate:
 		return protocol.MsgSessionCreateUpdate
+	case protocol.MsgPlacementUpdate:
+		return protocol.MsgPlacementUpdate
 	default:
 		return string(b)
 	}
@@ -1531,6 +1541,13 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 				c.handlers.OnCreationUpdate(snap)
 			}
 		}
+	case protocol.MsgPlacementUpdate:
+		if c.handlers.OnPlacementUpdate != nil {
+			var up protocol.PlacementUpdate
+			if json.Unmarshal(sm.Data, &up) == nil {
+				c.handlers.OnPlacementUpdate(up)
+			}
+		}
 	case protocol.MsgSessionAttentionEvent:
 		if c.handlers.OnSessionAttention != nil {
 			var ev protocol.SessionAttentionEvent
@@ -1660,7 +1677,8 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 		return protocol.SessionMessage{}, err
 	}
 
-	p := &pendingRPC{ch: make(chan protocol.SessionMessage, 1), onReply: onReply}
+	p := pendingRPCPool.Get().(*pendingRPC)
+	p.onReply = onReply
 	var timer *time.Timer
 	c.pendingMu.Lock()
 	c.pending[reqID] = p
@@ -1685,8 +1703,13 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 
 	if err := c.writeRaw(ctx, websocket.MessageText, envBytes); err != nil {
 		c.pendingMu.Lock()
+		_, stillPending := c.pending[reqID]
 		delete(c.pending, reqID)
 		c.pendingMu.Unlock()
+		if stillPending {
+			p.onReply = nil
+			pendingRPCPool.Put(p)
+		}
 		putTimer(timer)
 		if ctx.Err() != nil {
 			return protocol.SessionMessage{}, err
@@ -1700,14 +1723,21 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 			if !ok {
 				return protocol.SessionMessage{}, ErrConnectionLost
 			}
+			p.onReply = nil
+			pendingRPCPool.Put(p)
 			if resp.Type == protocol.MsgRPCError {
 				return protocol.SessionMessage{}, rpcError(resp)
 			}
 			return resp, nil
 		case <-ctx.Done():
 			c.pendingMu.Lock()
+			_, stillPending := c.pending[reqID]
 			delete(c.pending, reqID)
 			c.pendingMu.Unlock()
+			if stillPending {
+				p.onReply = nil
+				pendingRPCPool.Put(p)
+			}
 			return protocol.SessionMessage{}, ctx.Err()
 		}
 	}
@@ -1724,21 +1754,33 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 		if !ok {
 			return protocol.SessionMessage{}, ErrConnectionLost
 		}
+		p.onReply = nil
+		pendingRPCPool.Put(p)
 		if resp.Type == protocol.MsgRPCError {
 			return protocol.SessionMessage{}, rpcError(resp)
 		}
 		return resp, nil
 	case <-timer.C:
 		c.pendingMu.Lock()
+		_, stillPending := c.pending[reqID]
 		delete(c.pending, reqID)
 		c.pendingMu.Unlock()
+		if stillPending {
+			p.onReply = nil
+			pendingRPCPool.Put(p)
+		}
 		putTimer(timer)
 		return protocol.SessionMessage{}, context.DeadlineExceeded
 	case <-ctx.Done():
 		timer.Stop()
 		c.pendingMu.Lock()
+		_, stillPending := c.pending[reqID]
 		delete(c.pending, reqID)
 		c.pendingMu.Unlock()
+		if stillPending {
+			p.onReply = nil
+			pendingRPCPool.Put(p)
+		}
 		putTimer(timer)
 		return protocol.SessionMessage{}, ctx.Err()
 	}

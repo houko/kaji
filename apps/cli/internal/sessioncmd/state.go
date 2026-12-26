@@ -11,17 +11,25 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// stateWaiting is the state of a session that ended its turn to wait for what starts its next one. The daemon calls it idle and says what it waits for beside that.
-const stateWaiting = "waiting"
-
-func sessionState(a protocol.SessionSnapshot) string {
-	if a.WaitingOn != nil {
-		return stateWaiting
-	}
-	return string(a.Status)
+// sessionStates are the states a list shows, in its order: what may need someone first and what is over last.
+var sessionStates = []string{
+	protocol.HookStateRunning, protocol.HookStateNeedsInput, protocol.HookStateWaitingInput, protocol.HookStateFailed, protocol.HookStateWaiting,
+	protocol.HookStateWaitingReset, protocol.HookStateDone, protocol.HookStateClosed, protocol.HookStateArchived,
 }
 
-// activityLabels name what a session does; a kind without one, from a newer daemon, does not get here as protocol.SessionActivity reads it as working.
+// sessionState is the session's state in the words the control center uses too.
+func sessionState(a protocol.SessionSnapshot) string { return protocol.SessionHookState(a) }
+
+// stateLabel is sessionState with the reason a finished session is kept, as in "done, kept: uncommitted changes".
+func stateLabel(a protocol.SessionSnapshot) string {
+	state := sessionState(a)
+	if a.Finish != nil && a.Finish.Kept != nil && !a.Archived {
+		state += ", kept: " + a.Finish.Kept.Text()
+	}
+	return state
+}
+
+// activityLabels name what a session does, and nothing between turns, as its state says more; a kind without one, from a newer daemon, does not get here as protocol.SessionActivity reads it as working.
 var activityLabels = map[protocol.ActivityKind]string{
 	protocol.ActivityWorking:  "working",
 	protocol.ActivityWriting:  "writing code",
@@ -30,7 +38,6 @@ var activityLabels = map[protocol.ActivityKind]string{
 	protocol.ActivityReading:  "reading",
 	protocol.ActivityCommand:  "running command",
 	protocol.ActivityWaiting:  "waiting",
-	protocol.ActivityIdle:     "idle",
 }
 
 // waitingLabel says what a session that ended its turn waits for, "" when it does not wait.

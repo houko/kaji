@@ -148,15 +148,63 @@ func ParseURI(raw string) (Target, error) {
 	if _, hasPass := u.User.Password(); hasPass || (u.Path != "" && u.Path != "/") || u.Fragment != "" {
 		return Target{}, errors.New("invalid SSH host URI")
 	}
-	query := u.Query()
-	for k, v := range query {
-		switch k {
-		case "daemonPort", "identityFile", "knownHostsFile":
-		default:
-			return Target{}, fmt.Errorf("unsupported SSH host option: %s", k)
-		}
-		if len(v) > 1 {
-			return Target{}, fmt.Errorf("%s may only be specified once", k)
+	var (
+		daemonPortStr  string
+		identityFile   string
+		knownHostsFile string
+		hasDaemonPort  bool
+	)
+	if rawQuery := u.RawQuery; rawQuery != "" {
+		if !strings.ContainsAny(rawQuery, "%;+") {
+			var hasIdentity, hasKnownHosts bool
+			for q := rawQuery; q != ""; {
+				var part string
+				part, q, _ = strings.Cut(q, "&")
+				if part == "" {
+					continue
+				}
+				k, v, _ := strings.Cut(part, "=")
+				switch k {
+				case "daemonPort":
+					if hasDaemonPort {
+						return Target{}, fmt.Errorf("%s may only be specified once", k)
+					}
+					hasDaemonPort = true
+					daemonPortStr = v
+				case "identityFile":
+					if hasIdentity {
+						return Target{}, fmt.Errorf("%s may only be specified once", k)
+					}
+					hasIdentity = true
+					identityFile = v
+				case "knownHostsFile":
+					if hasKnownHosts {
+						return Target{}, fmt.Errorf("%s may only be specified once", k)
+					}
+					hasKnownHosts = true
+					knownHostsFile = v
+				default:
+					return Target{}, fmt.Errorf("unsupported SSH host option: %s", k)
+				}
+			}
+		} else {
+			query := u.Query()
+			for k, v := range query {
+				switch k {
+				case "daemonPort", "identityFile", "knownHostsFile":
+				default:
+					return Target{}, fmt.Errorf("unsupported SSH host option: %s", k)
+				}
+				if len(v) > 1 {
+					return Target{}, fmt.Errorf("%s may only be specified once", k)
+				}
+			}
+			identityFile = query.Get("identityFile")
+			knownHostsFile = query.Get("knownHostsFile")
+			if dp := query["daemonPort"]; len(dp) > 0 {
+				hasDaemonPort = true
+				daemonPortStr = dp[0]
+			}
 		}
 	}
 	host, err := ValidateHost(u.Hostname())
@@ -166,7 +214,7 @@ func ParseURI(raw string) (Target, error) {
 	if name := u.User.Username(); name != "" {
 		host = name + "@" + host
 	}
-	t := Target{Host: host, DaemonPort: DefaultDaemonPort, IdentityFile: query.Get("identityFile"), KnownHostsFile: query.Get("knownHostsFile")}
+	t := Target{Host: host, DaemonPort: DefaultDaemonPort, IdentityFile: identityFile, KnownHostsFile: knownHostsFile}
 	if p := u.Port(); p != "" {
 		n, err := strconv.Atoi(p)
 		if err != nil || ValidatePort(n, "SSH port") != nil {
@@ -174,8 +222,8 @@ func ParseURI(raw string) (Target, error) {
 		}
 		t.SSHPort = n
 	}
-	if dp := query["daemonPort"]; len(dp) > 0 {
-		n, err := strconv.Atoi(dp[0])
+	if hasDaemonPort {
+		n, err := strconv.Atoi(daemonPortStr)
 		if err != nil || ValidatePort(n, "Daemon port") != nil {
 			return Target{}, errors.New("Daemon port must be between 1 and 65535")
 		}
@@ -225,7 +273,10 @@ func (t Target) URI() string {
 	}
 	if t.IdentityFile != "" {
 		b.WriteByte(sep)
-		b.WriteString("identityFile=" + url.QueryEscape(t.IdentityFile) + "&knownHostsFile=" + url.QueryEscape(t.KnownHostsFile))
+		b.WriteString("identityFile=")
+		b.WriteString(url.QueryEscape(t.IdentityFile))
+		b.WriteString("&knownHostsFile=")
+		b.WriteString(url.QueryEscape(t.KnownHostsFile))
 	}
 	return b.String()
 }

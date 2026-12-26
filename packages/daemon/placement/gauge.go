@@ -43,6 +43,8 @@ type Reading struct {
 
 	Running, Workers, Queued int
 	Draining                 bool
+	// NoAgents means that no provider is ready, and NoGit that git is missing. Sessions can start with neither.
+	NoAgents, NoGit bool
 }
 
 type gaugeReservation struct {
@@ -296,6 +298,10 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 		l.Reason = protocol.PlacementMemory
 	case cpu:
 		l.Reason = protocol.PlacementCPU
+	case r.NoGit:
+		l.Reason = protocol.PlacementNoGit
+	case r.NoAgents:
+		l.Reason = protocol.PlacementNoAgents
 	case l.Running+l.Reserved >= caps.MaxSessions:
 		l.Reason = protocol.PlacementSessions
 	}
@@ -318,15 +324,15 @@ func freeSlots(l *protocol.HostLoad, memoryTotal uint64) int {
 	free := float64(l.Caps.MaxSessions - l.Running - l.Reserved)
 	if l.CPUPercent != nil && l.Cores > 0 {
 		cores := float64(l.Cores) * (float64(l.Caps.MaxCPUPercent) - *l.CPUPercent) / 100
-		free = min(free, cores/protocol.SessionCores-reserved)
+		free = min(free, cores/l.Caps.SessionCores-reserved)
 	}
 	if l.MemoryPercent != nil && memoryTotal > 0 {
 		gb := float64(memoryTotal) / (1 << 30) * (float64(l.Caps.MaxMemoryPercent) - *l.MemoryPercent) / 100
-		free = min(free, gb/protocol.SessionMemoryGB-reserved)
+		free = min(free, gb/l.Caps.SessionMemoryGB-reserved)
 	}
 	if l.DiskFree != nil {
 		gb := float64(*l.DiskFree)/(1<<30) - float64(l.Caps.MinFreeDiskGB)
-		free = min(free, gb/protocol.SessionDiskGB-reserved)
+		free = min(free, gb/l.Caps.SessionDiskGB-reserved)
 	}
 	return int(max(free, 0))
 }

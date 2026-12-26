@@ -154,8 +154,8 @@ func TestControlCenterLeavesOutWhatIsNoTransition(t *testing.T) {
 	later := since.Add(time.Second)
 	b.state("a", protocol.HookStateNeedsInput, &later)
 	b.want("the next request in the same state")
-	b.state("a", protocol.HookStateIdle, nil)
-	if ev := b.want("the end", "session.state a")[0]; ev.State != protocol.ControlStateDone {
+	b.state("a", protocol.HookStateDone, nil)
+	if ev := b.want("the end", "session.state a")[0]; ev.State != protocol.HookStateDone {
 		t.Errorf("state %q, want done", ev.State)
 	}
 
@@ -216,7 +216,7 @@ func TestControlCenterShowsHowLongSessionsWait(t *testing.T) {
 	old, fresh := time.Now().Add(-12*time.Minute), time.Now().Add(-2*time.Minute)
 	b.state("fresh", protocol.HookStateNeedsInput, &fresh)
 	b.state("old", protocol.HookStateNeedsInput, &old)
-	b.state("done", protocol.HookStateIdle, nil)
+	b.state("done", protocol.HookStateDone, nil)
 	// A host of an earlier version does not say since when; what the center heard first stays.
 	b.host(protocol.HookEvent{ID: "x", Type: protocol.HookSessionState, Time: fresh.Add(time.Minute), Session: &protocol.HookSession{ID: "older-host"}, State: protocol.HookStateNeedsInput})
 	b.c.mu.Lock()
@@ -231,7 +231,7 @@ func TestControlCenterShowsHowLongSessionsWait(t *testing.T) {
 		t.Errorf("waiting = %+v", list)
 	}
 	st := b.c.status(t.Context())
-	if len(st.NeedsInput) != 3 || !slices.ContainsFunc(st.Hosts[1].Sessions, func(s protocol.ControlSession) bool { return s.ID == "done" && s.State == protocol.ControlStateDone }) {
+	if len(st.NeedsInput) != 3 || !slices.ContainsFunc(st.Hosts[1].Sessions, func(s protocol.ControlSession) bool { return s.ID == "done" && s.State == protocol.HookStateDone }) {
 		t.Errorf("status = %+v", st)
 	}
 }
@@ -252,7 +252,7 @@ func TestControlCenterLeavesOutADigestWithoutNews(t *testing.T) {
 	hour("the first digest", digest)
 	b.load(protocol.PressureWarning)
 	hour("only the load changed")
-	b.state("a", protocol.HookStateIdle, nil)
+	b.state("a", protocol.HookStateDone, nil)
 	hour("a session is done", digest)
 	hour("nothing changed")
 	b.set("digest_unchanged", true)

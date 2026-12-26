@@ -15,24 +15,24 @@ The webhook of the [control center](2026-12-26-control-center.md) is read by who
 - **`session.stuck` has its own switch**, as the digest has. `control_center.events` cannot leave it out by accident, and a list written before the event existed gets it.
 - **The digest is left out when it says nothing new**, unless a session waits for an answer or something happened to a pull request. While one waits, it goes out each time, with the ages. Load, ages and the wording of connection errors do not count as news. `digest_unchanged` sends it always.
 - **`pr.merged` comes from the daemon of the session that opened the pull request**, on the change from another state to merged, and from the center's own [watch of the repositories](2026-12-26-pull-request-events.md), which adds the other pull request events. Whichever is first is sent, once per pull request. It is in the event webhook too.
-- **The center says `done` for `idle`** (`ControlState`), in events, status, digest and on the page. Links and the task table keep `idle`.
+- **A session with nothing left to do is `done`**, in events, status, digest and on the page. The center translated `idle` at first. Every daemon says `done` itself since [finished sessions leave the list](2026-12-26-finished-sessions-leave-the-list.md), because `idle` also covered sessions that wait for the user.
 
 ## Alternatives considered
 
 - **Filter on each host**: less traffic on the links. The status would then lack the current load, every host would need the thresholds, and an older host would go on sending noise.
 - **`session.stuck` in `control_center.events`**: one mechanism for all events. A list that names only `session.question` would then silently have no escalation, which is the failure this is meant to end.
 - **Repeat `session.stuck` until someone answers**: cannot be overlooked. The digest already repeats every waiting session with its age, and a second repeating event is noise again.
-- **Rename the state `idle` everywhere**: one word. Receivers of `event_webhook` and hosts of other versions depend on it.
+- **Translate `idle` in the center only**: receivers of `event_webhook` and hosts of other versions keep their word. The same session then had two names, depending on where one looked.
 - **Report every linked pull request that is merged**: also covers reviews. A session that lists the open pull requests of a repository links all of them.
 
 ## Consequences
 
-- A receiver that compares `state` with `idle` in events of the center has to compare with `done`. The event type `session.idle` keeps its name.
+- A receiver that compares `state` with `idle` has to compare with `done`. A host of an older version still says `idle` until it is updated, and its sessions are not reported as done. The event type `session.idle` keeps its name.
 - A quiet night has no digest, so its absence no longer says that the center is down; `digest_unchanged` gives that back.
 - What was sent is kept in memory. After a restart of the center, a session that still waits is reported as stuck once more.
 - `session.stuck` waits while its host is offline, which `host.offline` reports, and is up to 5 seconds late.
 - A merge is seen when the pull request is next polled. One on another forge than GitHub that is merged after its session was archived is not reported.
-- A session that never had a message counts as done.
+- A session that never had a message is `waiting_input`, not done.
 
 ## Verification
 
