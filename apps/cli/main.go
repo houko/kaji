@@ -25,11 +25,14 @@ import (
 )
 
 func main() {
+	root := newRootCmd()
+	// Before the command line is parsed, so that the daemon's build can also run what this one does not know.
+	daemoncmd.ForwardToDaemonBuild(root, os.Args[1:])
 	// Set here rather than in newRootCmd: a test binary does not serve the shim command.
 	if exe, err := os.Executable(); err == nil {
 		providers.SetEveryAPIShimLauncher(exe)
 	}
-	if err := newRootCmd().Execute(); err != nil {
+	if err := root.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

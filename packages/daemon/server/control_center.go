@@ -129,6 +129,7 @@ func (c *controlCenter) start() {
 			case <-c.stopped.Done():
 				return
 			case now := <-t.C:
+				c.d.pages.sync()
 				c.tick(now)
 			}
 		}
@@ -472,7 +473,7 @@ func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 	return out
 }
 
-// handleControlRPC serves control.*. Every daemon can be watched; the rest needs the role.
+// handleControlRPC serves control.*. Every daemon can be watched and has pages; the rest needs the role.
 func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	center := func() error {
 		if !d.control.config().Enabled {
@@ -519,6 +520,19 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 			res = d.control.sendDigest(ctx)
 		}
 		d.sendSessionReply(client, protocol.MsgControlDigestResp, sm.RequestID, res, err)
+	case protocol.MsgControlPagesReq:
+		d.sendSessionReply(client, protocol.MsgControlPagesResp, sm.RequestID, d.controlPages(ctx), nil)
+	case protocol.MsgControlLinkCreateReq:
+		var req protocol.CreateControlLinkRequest
+		var res protocol.CreateControlLinkResponse
+		err := json.Unmarshal(sm.Data, &req)
+		if err == nil {
+			client.mu.Lock()
+			issuer := client.principalID
+			client.mu.Unlock()
+			res, err = d.createControlLink(ctx, client.permissions(), issuer, req)
+		}
+		d.sendSessionReply(client, protocol.MsgControlLinkCreateResp, sm.RequestID, res, err)
 	default:
 		return false
 	}

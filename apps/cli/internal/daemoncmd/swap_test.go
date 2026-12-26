@@ -30,6 +30,9 @@ func TestMain(m *testing.M) {
 	if os.Getenv(swapHelperEnv) == "1" && len(os.Args) > 2 && os.Args[1] == "daemon" && os.Args[2] == "run" {
 		os.Exit(runSwapHelperDaemon(os.Args[3:]))
 	}
+	if version := os.Getenv(forwardHelperEnv); version != "" {
+		os.Exit(runForwardHelper(version, os.Args[1:]))
+	}
 	os.Exit(m.Run())
 }
 
