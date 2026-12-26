@@ -93,6 +93,9 @@ type liveSession struct {
 	subagentsDone *time.Timer
 	// waitCheck looks again at what the session waits for (see waiting.go).
 	waitCheck *time.Timer
+	// laterTimer looks for messages whose time has come, and sendingLater is set while such a look sends them (see later.go).
+	laterTimer   *time.Timer
+	sendingLater bool
 	// titleTried is set once this daemon run tried to generate the session's title after a turn (see titles.go).
 	titleTried bool
 	// recapTried is the end of the timeline this daemon run last tried to write a recap for (see recap.go).
@@ -238,6 +241,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		return nil, err
 	}
 	m.rearmUsageResumes()
+	m.rearmLater()
 	m.resumeWaits()
 	return m, nil
 }
@@ -1786,6 +1790,7 @@ func (m *Manager) Archive(sessionID string, archived bool) (protocol.SessionSnap
 		la.cancelUsageResumeLocked()
 		pauseGoalLocked(&la.snap)
 	}
+	m.armLaterLocked(la, 0)
 	saved, err := m.store.SaveSession(la.snap)
 	if err == nil {
 		la.snap = saved
@@ -1822,6 +1827,7 @@ func (m *Manager) Delete(sessionID string) error {
 		la.mu.Lock()
 		la.deleted = true
 		la.usage.settle(false)
+		m.armLaterLocked(la, 0)
 		providerID := la.snap.Provider
 		cwd = la.snap.Cwd
 		la.mu.Unlock()

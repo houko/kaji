@@ -655,6 +655,7 @@ func sessionCacheable(a *protocol.SessionSnapshot) bool {
 	return len(a.PendingPermissions) == 0 &&
 		len(a.PendingQuestions) == 0 &&
 		len(a.QueuedMessages) == 0 &&
+		len(a.LaterMessages) == 0 &&
 		len(a.ProviderOptions) == 0 &&
 		len(a.BackgroundWork) == 0 &&
 		len(a.ProviderSubagents) == 0 &&

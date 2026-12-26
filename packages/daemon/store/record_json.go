@@ -16,7 +16,7 @@ import (
 // protocol.SessionSnapshot, the fast codec automatically falls back to encoding/json.
 var (
 	workspaceCodecFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 39
-	sessionCodecFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 54
+	sessionCodecFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 55
 )
 
 func appendJSONTime(dst []byte, t time.Time) ([]byte, bool) {
@@ -848,7 +848,8 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		a.MoveProposal != nil ||
 		len(a.RuleProposals) > 0 ||
 		a.AutoCompact != nil ||
-		len(a.PermissionRules) > 0 {
+		len(a.PermissionRules) > 0 ||
+		len(a.LaterMessages) > 0 {
 		return dst, false
 	}
 	var ok bool

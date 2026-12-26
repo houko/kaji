@@ -557,6 +557,8 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgSessionCompactReq,
 		protocol.MsgSessionAutoCompactSetReq,
 		protocol.MsgSessionPermissionRuleRemoveReq,
+		protocol.MsgSessionLaterAddReq,
+		protocol.MsgSessionLaterChangeReq,
 		protocol.MsgSessionSideChatCreateReq,
 		protocol.MsgSessionGoalSetReq,
 		protocol.MsgSessionGoalUpdateReq,

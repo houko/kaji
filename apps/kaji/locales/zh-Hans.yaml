@@ -8627,5 +8627,19 @@ shortcutPromptPrevious:
   message: 上一条自己发送的消息
 shortcutPromptNext:
   message: 下一条自己发送的消息
+composerSendLater:
+  message: "稍后发送"
+trayLaterCount:
+  message: "{count} 条定时发送"
+laterCustomTitle:
+  message: "发送时间"
+laterSchedule:
+  message: "定时发送"
+laterWithdrawn:
+  message: "已撤回定时消息"
+laterWithdraw:
+  message: "撤回定时消息"
+laterNotSent:
+  message: "未能发送：{error}"
 referenceCopy:
   message: "复制为引用"
