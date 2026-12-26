@@ -571,6 +571,9 @@ func (m *Manager) FetchProviderSubagentTimeline(req protocol.ProviderSubagentTim
 	if err != nil {
 		return protocol.ProviderSubagentTimelineResponse{}, err
 	}
+	if n := rowsInPage(rows, false); n < len(rows) {
+		rows, hasMore = rows[:n], true
+	}
 	return protocol.ProviderSubagentTimelineResponse{
 		ParentSessionID: req.ParentSessionID,
 		SubagentID:      req.SubagentID,

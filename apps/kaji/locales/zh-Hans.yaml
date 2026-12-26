@@ -1470,6 +1470,8 @@ paletteSnooze:
   message: "稍后…"
 paletteNothingToRewind:
   message: "没有可回退到的提示"
+chatMessageGone:
+  message: "这条消息已不在对话中"
 chatNothingToExport:
   message: "没有可导出的对话"
 composerFreshConversation:

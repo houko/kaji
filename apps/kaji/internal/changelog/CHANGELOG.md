@@ -32,12 +32,14 @@ Agents you manage are now called sessions.
 - A turn you stop says after how long it was stopped, and one cut off because Kaji quit unexpectedly says so instead of seeming to run on.
 - While an agent works, the composer says that Return queues your message and which key steers the turn instead, and the thinking level shows beside the model.
 - Opening a workspace from the sidebar shows the model its agent runs in the composer, not the one used last.
+- A conversation with very long turns opens instead of losing the connection again and again, and a jump to an earlier message reaches it however far back it is.
 - A message sent into a running turn that was not read there no longer stays in the chat twice when the app was away meanwhile.
 - A command's long output keeps its end, where the failures are, and the output of a running command shows its last line.
 - The file list, and a conversation on a phone, open the changes of the workspace even when only pictures or other files without lines changed.
 - When a new workspace is ready while you already fill in the next one, your text stays, and a notice opens the finished one.
 - The open workspace keeps its state in the sidebar, selected workspaces carry a check, and a project is titled as you named it.
 - A step that worked says nothing more, a failed one stands out with its reason, and folded steps say how many failed.
+- A long turn that fills the context or loses its model goes on by itself like a short one, and a large picture of an earlier message can be marked up again.
 - Adding an SSH host keeps the dialog open until the host is connected, says why it is not, and installs Kaji there when it is missing.
 - On a Mac you reach over SSH, agents find the login they keep in the keychain, as long as somebody is logged in at that Mac.
 - Workspace cleanup recognises work that was squash or rebase merged, and removes its worktree and branch instead of keeping them for review.
@@ -64,6 +66,7 @@ Agents you manage are now called sessions.
 - A session whose model service is overloaded or whose connection drops waits a moment and goes on by itself instead of stopping with an error.
 - A session whose agent has deleted or lost its copy of the conversation goes on in a new one that starts with the chat history, instead of failing or forgetting everything.
 - A Claude Code turn whose login, model or credit is refused now ends as failed, with the reason, instead of looking finished.
+- A merged pull request no longer archives its workspace while a session or a terminal still works there, or when you pinned it; the daily cleanup takes it later.
 - A name, label or archive that you change while Kaji sets a base branch, adopts an arena winner or restores a worktree is kept.
 - A picture you attach reaches Kaji Agent, Gemini CLI, Pi and other agents as a picture instead of a file name, and a photo taken upright reaches every agent upright.
 - Select text in an open file or a rendered Markdown document and press Quote to add it to your message, with the path and lines it came from.
@@ -118,6 +121,7 @@ Agents you manage are now called sessions.
 - Remote desktop also shows and operates the Android phones, tablets and emulators attached to the computer, and so can sessions that may use it.
 - On a Mac with Xcode, remote desktop and the sessions that may use it also show and operate the iOS simulators that run.
 - Kaji gives back the memory that opening the 3D office takes, about 4 GB on a Mac, as soon as the office is on the screen.
+- The 3D office needs about 0.7 GB less graphics memory, and its models are 11 MB smaller.
 
 ## 0.1.1 - 2026-12-25
 
