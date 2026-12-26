@@ -215,6 +215,7 @@ func patchDiffView(cx *core.Scope, app *state.AppState, file func() *protocol.Ch
 		},
 		UnifiedFunc:        app.DiffUnified.Get,
 		Selectable:         true,
+		FontFamily:         app.CodeFamily(),
 		FontSize:           core.Points(app.CodeSize.Get()),
 		OnScroll:           onScroll,
 		OnHunkBoundsChange: onHunks,

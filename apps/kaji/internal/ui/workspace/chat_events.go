@@ -152,7 +152,7 @@ func eventRow(cx *core.Scope, app *state.AppState, sessionID func() string, item
 				return core.View{
 					Style:     core.Style{Padding: core.All(10), Margin: core.Edges{Top: 4}, CornerRadius: 8},
 					StyleFunc: theme.Filled(colors.Inset),
-					Children:  []core.Node{selectableToolLog(cx, func() string { return event().Text }, nil, conv)},
+					Children:  []core.Node{selectableToolLog(cx, app, func() string { return event().Text }, nil, conv)},
 				}
 			}},
 		},

@@ -182,6 +182,8 @@ type AppState struct {
 	LanguagePref   *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
 	InterfaceSize  *core.Persisted[int]
 	CodeSize       *core.Persisted[int]
+	// CodeFont is the name of the font code is shown in, "" for the system's monospaced one; CodeFamily is what a style takes.
+	CodeFont *core.Persisted[string]
 	// TerminalLook is how terminals look on this device.
 	TerminalLook *core.Persisted[TerminalLook]
 	// ShowWorkspaceTabs shows the row of open workspace tabs under the workspace header; the sidebar and the workspace tab keys reach them without it.
@@ -620,6 +622,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		LanguagePref:         core.NewPersisted(cx, "kaji.language", defaultLanguage(cx), core.PersistOptions{}),
 		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", 14, core.PersistOptions{}),
 		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
+		CodeFont:             core.NewPersisted(cx, "kaji.codeFont", "", core.PersistOptions{}),
 		TerminalLook:         core.NewPersisted(cx, "kaji.terminalLook", TerminalLook{}, core.PersistOptions{}),
 		ShowWorkspaceTabs:    core.NewPersisted(cx, "kaji.showWorkspaceTabs", false, core.PersistOptions{}),
 		EnterToSend:          core.NewPersisted(cx, "kaji.enterToSend", true, core.PersistOptions{}),

@@ -870,6 +870,16 @@ settingsInterfaceSize:
   message: インターフェースサイズ
 settingsCodeSize:
   message: コードサイズ
+settingsCodeFont:
+  message: コードフォント
+settingsChatWidth:
+  message: チャットの幅
+settingsChatWidthStandard:
+  message: 標準
+settingsChatWidthWide:
+  message: 広い
+settingsChatWidthFull:
+  message: 全幅
 terminalFont:
   message: "ターミナルのフォント"
 terminalFontSystem:

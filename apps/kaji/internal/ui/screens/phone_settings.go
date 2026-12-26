@@ -167,9 +167,11 @@ func settingShown(cx *core.Scope, app *state.AppState, id string) bool {
 	switch id {
 	case "appearance.desktop-pet":
 		return pet.Available(cx)
-	case "appearance.theme", "appearance.workspace-tabs", "chat.display", "chat.outline":
+	case "appearance.theme", "appearance.workspace-tabs", "appearance.chat-width", "chat.display", "chat.outline":
 		// settingsBesideList leaves these out.
 		return false
+	case "appearance.code-font":
+		return hasCodeFonts(cx)
 	case "general.enter-to-send", "appearance.interface-size", "hosts.pair", "hosts.directory-sync", "hub.directory-sync":
 		return !settingsOnTouch(cx)
 	case "daemon.cli", "daemon.service", "daemon.keep-running", "daemon.manage-built-in", "daemon.quit-guard", "daemon.keep-awake", "daemon.running-work", "daemon.update-restarts":

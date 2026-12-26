@@ -870,6 +870,16 @@ settingsInterfaceSize:
   message: 界面字号
 settingsCodeSize:
   message: 代码字号
+settingsCodeFont:
+  message: 代码字体
+settingsChatWidth:
+  message: 聊天宽度
+settingsChatWidthStandard:
+  message: 标准
+settingsChatWidthWide:
+  message: 较宽
+settingsChatWidthFull:
+  message: 占满
 terminalFont:
   message: "终端字体"
 terminalFontSystem:

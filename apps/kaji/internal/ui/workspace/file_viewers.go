@@ -317,6 +317,7 @@ func editorSurface(cx *core.Scope, app *state.AppState, quotes bool) core.Node {
 							ui.TextView{
 								TestID:          "editor-markdown-text",
 								MarkdownFunc:    activeContent,
+								StyleOf:         theme.CodeText(app),
 								Selectable:      true,
 								OnTextSelection: selected,
 								OnLinkPress:     func(e textview.LinkPressEvent) { openLink(cx, app, documentLink(e.URL)) },

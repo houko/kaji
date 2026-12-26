@@ -37,7 +37,7 @@ func reviewRunBar(cx *core.Scope, app *state.AppState) core.Node {
 			Children: []core.Node{
 				core.View{
 					Style: core.Style{
-						Width: core.Pct(100), MaxWidth: core.Pt(760), Gap: 6,
+						Width: core.Pct(100), MaxWidth: app.Chat.MaxWidth(760), Gap: 6,
 						Padding: core.Symmetric(10, 12), CornerRadius: 10, BorderWidth: 1,
 					},
 					StyleFunc: func() core.Style { return core.Style{Background: colors.Raised(), BorderColor: accent()} },
