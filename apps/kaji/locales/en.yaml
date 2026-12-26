@@ -8585,3 +8585,9 @@ officeCellPlaceholder:
   message: "Value or =formula"
 officeEditText:
   message: "Edit text"
+browserReopenTab:
+  message: Reopen Closed Browser Tab
+shortcutPromptPrevious:
+  message: Previous Message You Sent
+shortcutPromptNext:
+  message: Next Message You Sent

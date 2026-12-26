@@ -23,6 +23,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 	convState := chat.NewConversationState(cx)
 	sessionID := app.SplitSessionID.Get
 	conversation := newSessionConversation(cx, app, sessionID, convState)
+	conversation.followPromptKeys(cx, state.ChatPaneSplit)
 	composerFocused := core.NewSignal(cx, false)
 
 	title := func() string {
