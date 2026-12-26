@@ -50,6 +50,7 @@ func newDelivered(t *testing.T, gh *githubtest.Server, file string) *delivered {
 			d.last = ev
 			d.events = append(d.events, fmt.Sprintf("%s#%d", strings.TrimPrefix(ev.Type, "pr."), ev.PullRequest.Number))
 		},
+		Redact:   redactTest,
 		Logf:     t.Logf,
 		Interval: 20 * time.Millisecond,
 		Settle:   10 * time.Millisecond,
@@ -229,7 +230,7 @@ func TestPushCausesConflicts(t *testing.T) {
 
 	set(2, "MERGEABLE")
 	d.push()
-	d.want("a resolved conflict")
+	d.want("a resolved conflict", "conflict_resolved#2")
 	set(2, "CONFLICTING")
 	d.push()
 	d.want("the next conflict", "conflict#2")

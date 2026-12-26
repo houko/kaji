@@ -58,6 +58,7 @@ func (d *Daemon) startPullRequestEvents() {
 		Refused:  p.refused,
 		Owners:   p.owners,
 		Emit:     p.emit,
+		Redact:   func(text string) string { return redactDiagnostic(text) },
 		Logf:     func(format string, args ...any) { d.logger().Warn(fmt.Sprintf(format, args...)) },
 		Interval: d.opts.ChangeRequestPollInterval,
 		Settle:   d.opts.ChangeRequestPollInterval,

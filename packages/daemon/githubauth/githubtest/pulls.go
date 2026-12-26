@@ -24,6 +24,19 @@ type Pull struct {
 	Repository string
 	// Conflict says that it cannot be merged, and Unknown that GitHub has not worked that out yet.
 	Conflict, Unknown bool
+	Draft             bool
+	// Behind is how many commits of its base branch it does not have.
+	Behind int
+}
+
+// Comment is a review of a pull request, or a comment on its code when Path is set.
+type Comment struct {
+	Repository   string
+	Number       int
+	Author, Text string
+	Verdict      string // the state of a review, such as APPROVED
+	Path         string
+	At           time.Time
 }
 
 // Check is a check run, or a commit status when Status is set.
@@ -43,10 +56,14 @@ type pulls struct {
 	remaining  int
 	// merges counts the questions for what merges.
 	merges int
+	// comments have their place in the list as ID.
+	comments []Comment
+	// base is the newest commit of every base branch.
+	base string
 }
 
 func (s *Server) handlePulls(mux *http.ServeMux) {
-	s.pulls = pulls{checks: map[string][]Check{}, answers: map[int]int{}, remaining: 5000}
+	s.pulls = pulls{checks: map[string][]Check{}, answers: map[int]int{}, remaining: 5000, base: "base0"}
 	mux.HandleFunc("POST /api/graphql", s.authorized(s.mergeStates))
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/pulls", s.authorized(s.listPulls))
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/pulls/{number}", s.authorized(func(w http.ResponseWriter, r *http.Request) {
@@ -68,6 +85,33 @@ func (s *Server) handlePulls(mux *http.ServeMux) {
 			answer["mergeable"] = nil
 		}
 		s.conditional(w, r, answer)
+	}))
+	mux.HandleFunc("GET /api/repos/{owner}/{repo}/pulls/comments", s.authorized(func(w http.ResponseWriter, r *http.Request) {
+		out := s.commentsOf(r, func(c Comment) bool { return c.Path != "" })
+		slices.Reverse(out)
+		s.conditional(w, r, out)
+	}))
+	mux.HandleFunc("GET /api/repos/{owner}/{repo}/pulls/{number}/reviews", s.authorized(func(w http.ResponseWriter, r *http.Request) {
+		s.conditional(w, r, s.commentsOf(r, func(c Comment) bool { return c.Path == "" && strconv.Itoa(c.Number) == r.PathValue("number") }))
+	}))
+	mux.HandleFunc("GET /api/repos/{owner}/{repo}/git/ref/heads/{branch...}", s.authorized(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		base := s.pulls.base
+		s.mu.Unlock()
+		s.conditional(w, r, map[string]any{"ref": "refs/heads/" + r.PathValue("branch"), "object": map[string]any{"sha": base}})
+	}))
+	mux.HandleFunc("GET /api/repos/{owner}/{repo}/compare/{range}", s.authorized(func(w http.ResponseWriter, r *http.Request) {
+		base, head, _ := strings.Cut(r.PathValue("range"), "...")
+		s.mu.Lock()
+		i := slices.IndexFunc(s.pulls.list, func(p Pull) bool { return p.SHA == head })
+		if i < 0 || base != s.pulls.base {
+			s.mu.Unlock()
+			http.NotFound(w, r)
+			return
+		}
+		behind := s.pulls.list[i].Behind
+		s.mu.Unlock()
+		s.conditional(w, r, map[string]any{"behind_by": behind})
 	}))
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/commits/{sha}/check-runs", s.authorized(func(w http.ResponseWriter, r *http.Request) {
 		runs := []map[string]any{}
@@ -96,6 +140,40 @@ func (s *Server) SetPull(p Pull) {
 	defer s.mu.Unlock()
 	s.pulls.list = slices.DeleteFunc(s.pulls.list, func(o Pull) bool { return o.Repository == p.Repository && o.Number == p.Number })
 	s.pulls.list = append(s.pulls.list, p)
+}
+
+// AddComment adds a review or a comment. It is of now unless it says otherwise, and does not update its pull request.
+func (s *Server) AddComment(c Comment) {
+	if c.At.IsZero() {
+		c.At = time.Now().UTC().Truncate(time.Second)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pulls.comments = append(s.pulls.comments, c)
+}
+
+// SetBase is the newest commit of the base branch.
+func (s *Server) SetBase(sha string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pulls.base = sha
+}
+
+func (s *Server) commentsOf(r *http.Request, of func(Comment) bool) []map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := []map[string]any{}
+	for i, c := range s.pulls.comments {
+		if !strings.EqualFold(c.Repository, r.PathValue("owner")+"/"+r.PathValue("repo")) || !of(c) {
+			continue
+		}
+		page, at := fmt.Sprintf("%s/pull/%d", c.Repository, c.Number), c.At.Format(time.RFC3339)
+		out = append(out, map[string]any{
+			"id": i + 1, "user": map[string]any{"login": c.Author}, "body": c.Text, "state": c.Verdict, "submitted_at": at, "created_at": at, "path": c.Path, "line": 7,
+			"html_url": fmt.Sprintf("https://github.com/%s#c%d", page, i+1), "pull_request_url": fmt.Sprintf("https://api.github.com/repos/%s/pulls/%d", c.Repository, c.Number),
+		})
+	}
+	return out
 }
 
 // SetChecks replaces the checks of a commit.
@@ -196,7 +274,7 @@ func pullJSON(p Pull) map[string]any {
 		reviewers = append(reviewers, map[string]any{"login": name})
 	}
 	pr := map[string]any{
-		"number": p.Number, "title": p.Title, "state": "open", "html_url": fmt.Sprintf("https://github.com/%s/pull/%d", p.Repository, p.Number),
+		"number": p.Number, "title": p.Title, "state": "open", "draft": p.Draft, "html_url": fmt.Sprintf("https://github.com/%s/pull/%d", p.Repository, p.Number),
 		"user": map[string]any{"login": Login}, "requested_reviewers": reviewers,
 		"created_at": p.Created.Format(time.RFC3339), "updated_at": p.Updated.Format(time.RFC3339),
 		"head": map[string]any{"ref": branch, "sha": p.SHA, "repo": map[string]any{"full_name": headRepo}},

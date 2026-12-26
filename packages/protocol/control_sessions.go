@@ -132,8 +132,10 @@ type ControlSessionPullRequest struct {
 	FailedChecks []string `json:"failedChecks,omitempty"`
 	Review       string   `json:"review,omitempty"`
 	// Conflict says that it cannot be merged into its base branch as it is.
-	Conflict  bool       `json:"conflict,omitempty"`
-	CheckedAt *time.Time `json:"checkedAt,omitempty"`
+	Conflict bool `json:"conflict,omitempty"`
+	// BehindBase says that its base branch has commits that it does not have.
+	BehindBase bool       `json:"behindBase,omitempty"`
+	CheckedAt  *time.Time `json:"checkedAt,omitempty"`
 }
 
 // ControlSessionGit compares the session's directory with the base branch.
@@ -265,6 +267,9 @@ func (r *ControlSessionReport) summarize(now time.Time) string {
 		}
 		if p.State == "open" && p.Conflict {
 			s += ", conflicts with its base branch"
+		}
+		if p.State == "open" && p.BehindBase {
+			s += ", is behind its base branch"
 		}
 		out = append(out, s+".")
 	}

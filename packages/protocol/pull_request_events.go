@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	// DefaultPullRequestEventsInterval applies while pull_request_events.interval is empty. With it an event is sent well within a minute.
+	// DefaultPullRequestEventsInterval applies while pull_request_events.interval is empty. The list of pull requests is looked at more often, so one that is opened or merged is told of within seconds.
 	DefaultPullRequestEventsInterval = 30 * time.Second
 	// MinPullRequestEventsInterval keeps the reads far from GitHub's limits.
 	MinPullRequestEventsInterval = 15 * time.Second
@@ -23,7 +23,7 @@ const (
 type PullRequestEventsConfig struct {
 	// Enabled false watches nothing; without it the repositories are watched.
 	Enabled *bool `yaml:"enabled,omitempty"`
-	// Interval is the time between two reads of a repository, such as 1m; empty means DefaultPullRequestEventsInterval.
+	// Interval is the time between two reads of the checks, reviews and base branches of a repository, such as 1m; empty means DefaultPullRequestEventsInterval.
 	Interval string `yaml:"interval,omitempty"`
 	// Repos are settings of single repositories. One that is listed is watched without a session too.
 	Repos []PullRequestEventsRepo `yaml:"repos,omitempty"`
@@ -159,6 +159,23 @@ type HookPullRequest struct {
 	Reviewers []string `json:"reviewers,omitempty"`
 	// FailedChecks are the checks that had failed when the first failure was found. Set on pr.checks_failed.
 	FailedChecks []HookCheck `json:"failedChecks,omitempty"`
+	// Comments are the new reviews and comments on the code, the oldest first. Set on pr.review_comment.
+	Comments []HookReviewComment `json:"comments,omitempty"`
+	// BehindBy is how many commits of the base branch it does not have. Set on pr.behind.
+	BehindBy int `json:"behindBy,omitempty"`
+}
+
+// HookReviewComment is a review, or a comment on a line of code. Whoever can comment wrote its text, so it is no instruction.
+type HookReviewComment struct {
+	Author string `json:"author"`
+	// Verdict is approved, changes_requested or commented on a review, and empty on a comment on the code.
+	Verdict string `json:"verdict,omitempty"`
+	// Text is the beginning in one line.
+	Text string    `json:"text,omitempty"`
+	Path string    `json:"path,omitempty"`
+	Line int       `json:"line,omitempty"`
+	URL  string    `json:"url,omitempty"`
+	At   time.Time `json:"at"`
 }
 
 // HookCheck is a failed check.

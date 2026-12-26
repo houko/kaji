@@ -55,6 +55,8 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 		case protocol.HookSessionPermission:
 			ev.State, ev.NeedsInputSince = protocol.HookStateNeedsInput, &now
 			ev.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedApproval, Text: "a sample command", Since: now}, RequestID: "request-sample"}}
+		case protocol.HookSessionPromptCut:
+			ev.State, ev.Cut = protocol.HookStateWaitingInput, &protocol.HookPromptCut{At: now, Queued: 1}
 		case protocol.HookSessionCreated:
 			ev.State = protocol.HookStateRunning
 		case protocol.HookSessionArchived:
@@ -78,7 +80,7 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 		case protocol.HookHostGC:
 			ev.GC = &protocol.GCSummary{Trigger: protocol.GCTriggerManual, At: now, FreedBytes: 2e9, Freed: map[protocol.GCKind]int64{}, DiskFree: 50e9}
 		case protocol.HookHostPressure:
-			ev.Host = &protocol.HookHost{Level: protocol.PressureWarning, Pressure: &protocol.HostPressure{Kind: protocol.PressureDisk, Severity: protocol.PressureWarning, Since: now}}
+			ev.Host = &protocol.HookHost{Level: protocol.PressureWarning, Pressure: &protocol.HostPressure{Kind: protocol.PressureDisk, Severity: protocol.PressureWarning, Since: now}, Machine: protocol.MachineStatus{Disks: []protocol.DiskStatus{{Role: protocol.DiskRoleHome, Path: "/", Free: 4e9, Total: 500e9}}}}
 		}
 	case "pr":
 		ev.Session = session
@@ -90,6 +92,10 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 			ev.PullRequest.State = name
 		case protocol.HookPRReviewRequested:
 			ev.PullRequest.Reviewers = []string{"octocat"}
+		case protocol.HookPRReviewComment:
+			ev.PullRequest.Comments = []protocol.HookReviewComment{{Author: "octocat", Verdict: "changes_requested", Text: "A sample review", URL: url, At: now}}
+		case protocol.HookPRBehind:
+			ev.PullRequest.BehindBy = 2
 		case protocol.HookPRChecksFailed:
 			ev.PullRequest.FailedChecks = []protocol.HookCheck{{Name: "test", URL: url + "/checks"}}
 		}

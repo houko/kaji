@@ -52,7 +52,10 @@ func (f *fixture) restart(cfg protocol.PullRequestEventsConfig) {
 		Refused: func() {},
 		Owners:  func() []Owner { return f.owners },
 		Emit:    func(ev Event) { f.events = append(f.events, ev) },
-		Logf:    f.t.Logf,
+		Redact:  redactTest,
+		// Every read by hand reads everything.
+		Interval: time.Nanosecond,
+		Logf:     f.t.Logf,
 	})
 	f.Sync([]string{app}, cfg)
 }
@@ -77,6 +80,8 @@ func (f *fixture) want(what string, want ...string) {
 		f.t.Fatalf("%s: events %v, want %v", what, got, want)
 	}
 }
+
+func redactTest(text string) string { return strings.ReplaceAll(text, "hunter2", "[redacted]") }
 
 func pr(n int, state string) githubtest.Pull {
 	return githubtest.Pull{Repository: app, Number: n, Title: fmt.Sprintf("Change %d", n), Head: fmt.Sprintf("feat/%d", n), SHA: fmt.Sprintf("sha%d", n), State: state}

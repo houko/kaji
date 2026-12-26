@@ -22,20 +22,24 @@ const (
 	HookHostPressure    = "host.pressure"    // the machine ran short of CPU, memory or disk, the shortage changed, or it ended
 	HookHostGC          = "host.gc"          // garbage collection freed disk space
 
-	HookPROpened          = "pr.opened"           // a pull request was opened, or opened again
-	HookPRMerged          = "pr.merged"           // a pull request was merged, or a merge request of another forge that a session opened
-	HookPRClosed          = "pr.closed"           // a pull request was closed without being merged
-	HookPRReviewRequested = "pr.review_requested" // somebody was asked for a review
-	HookPRChecksFailed    = "pr.checks_failed"    // checks failed on the newest commit of an open pull request
-	HookPRChecksPassed    = "pr.checks_passed"    // all checks of the newest commit of an open pull request ended, and none failed
-	HookPRConflict        = "pr.conflict"         // an open pull request can no longer be merged without solving conflicts
+	HookPROpened          = "pr.opened"            // a pull request was opened, or opened again
+	HookPRMerged          = "pr.merged"            // a pull request was merged, or a merge request of another forge that a session opened
+	HookPRClosed          = "pr.closed"            // a pull request was closed without being merged
+	HookPRReviewRequested = "pr.review_requested"  // somebody was asked for a review
+	HookPRChecksFailed    = "pr.checks_failed"     // checks failed on the newest commit of an open pull request
+	HookPRChecksPassed    = "pr.checks_passed"     // all checks of the newest commit of an open pull request ended, and none failed
+	HookPRConflict        = "pr.conflict"          // an open pull request can no longer be merged without solving conflicts
+	HookPRConflictSolved  = "pr.conflict_resolved" // it can be merged again
+	HookPRReady           = "pr.ready_for_review"  // a draft became ready for review
+	HookPRReviewComment   = "pr.review_comment"    // somebody reviewed or commented on the code of an open pull request
+	HookPRBehind          = "pr.behind"            // the base branch got commits that an open pull request does not have
 )
 
 // PullRequestEventTypes lists the events of the watched GitHub repositories (PullRequestEventsConfig).
-var PullRequestEventTypes = []string{HookPROpened, HookPRMerged, HookPRClosed, HookPRReviewRequested, HookPRChecksFailed, HookPRChecksPassed, HookPRConflict}
+var PullRequestEventTypes = []string{HookPROpened, HookPRMerged, HookPRClosed, HookPRReviewRequested, HookPRChecksFailed, HookPRChecksPassed, HookPRConflict, HookPRConflictSolved, HookPRReady, HookPRReviewComment, HookPRBehind}
 
 // EventWebhookTypes lists every event type of the outbound webhook.
-var EventWebhookTypes = slices.Concat([]string{HookSessionCreated, HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookSessionPhase, HookSessionProgress, HookSessionPermission, HookSessionArchived, HookHostPressure, HookHostGC}, PullRequestEventTypes, RolloutEventTypes, FleetEventTypes)
+var EventWebhookTypes = slices.Concat([]string{HookSessionCreated, HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookSessionPhase, HookSessionProgress, HookSessionPermission, HookSessionPromptCut, HookSessionArchived, HookHostPressure, HookHostGC}, PullRequestEventTypes, RolloutEventTypes, FleetEventTypes)
 
 // Session states of session.state events. Unlike the state buckets of the sidebar they do not depend on what the user has read.
 const (
@@ -235,6 +239,8 @@ type HookEvent struct {
 	Progress *SessionProgress `json:"progress,omitempty"`
 	// Stuck says why a session is stuck. It is set on session.stuck.
 	Stuck *ControlStuck `json:"stuck,omitempty"`
+	// Cut is set on session.prompt_cut.
+	Cut *HookPromptCut `json:"cut,omitempty"`
 	// Host is set on host.pressure.
 	Host *HookHost `json:"host,omitempty"`
 	// GC is set on host.gc.

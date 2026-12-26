@@ -31,7 +31,7 @@ type job struct{ again bool }
 
 // Deliver takes a webhook delivery of GitHub, whose signature the caller has checked, and reports whether it was of use. The events that it causes are saved when it returns. Order and repetition do not matter: a delivery that is older than what is known changes nothing.
 func (w *Watcher) Deliver(event string, payload []byte) (bool, error) {
-	if !slices.Contains([]string{"pull_request", "push", "check_run", "check_suite", "status"}, event) {
+	if !slices.Contains([]string{"pull_request", "push", "check_run", "check_suite", "status", "pull_request_review", "pull_request_review_comment"}, event) {
 		return false, nil
 	}
 	parsed, err := github.ParseWebHook(event, payload)
@@ -65,6 +65,7 @@ func (w *Watcher) Deliver(event string, payload []byte) (bool, error) {
 			}
 			if pushed || e.GetAction() == "edited" && e.GetChanges().GetBase() != nil {
 				w.conflictsLaterLocked(r, pr.GetBase().GetRef())
+				w.behindLaterLocked(r, pr.GetBase().GetRef())
 			}
 			return events
 		}
@@ -77,6 +78,25 @@ func (w *Watcher) Deliver(event string, payload []byte) (bool, error) {
 		name = e.GetRepo().GetFullName()
 		change = func(r *repo) []Event {
 			w.conflictsLaterLocked(r, branch)
+			w.behindLaterLocked(r, branch)
+			return nil
+		}
+	case *github.PullRequestReviewEvent:
+		if e.GetAction() != "submitted" {
+			return false, nil
+		}
+		name = e.GetRepo().GetFullName()
+		change = func(r *repo) []Event {
+			w.commentsLaterLocked(r, e.GetPullRequest().GetNumber())
+			return nil
+		}
+	case *github.PullRequestReviewCommentEvent:
+		if e.GetAction() != "created" {
+			return false, nil
+		}
+		name = e.GetRepo().GetFullName()
+		change = func(r *repo) []Event {
+			w.commentsLaterLocked(r, 0)
 			return nil
 		}
 	case *github.CheckRunEvent:
@@ -249,7 +269,7 @@ func (w *Watcher) checksLaterLocked(r *repo, sha string) {
 
 // conflictsLaterLocked asks which open pull requests into base still merge, or into any branch when base is empty.
 func (w *Watcher) conflictsLaterLocked(r *repo, base string) {
-	if !slices.Contains(w.cfg.Events(r.Name), protocol.HookPRConflict) {
+	if !w.wantsConflictsLocked(r) {
 		return
 	}
 	if base != "" && !r.hasOpenInto(base) {
@@ -276,7 +296,7 @@ func (w *Watcher) conflictsLaterLocked(r *repo, base string) {
 					case "CONFLICTING":
 						events = append(events, p.merges(false)...)
 					case "MERGEABLE":
-						p.merges(true)
+						events = append(events, p.merges(true)...)
 					default:
 						settled = false
 					}

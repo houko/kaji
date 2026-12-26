@@ -54,7 +54,7 @@ type eventHooks struct {
 }
 
 // startEventHooks follows the sessions from their current state on, so a daemon start reports no changes by itself. It runs without a configured webhook too, as one can be set at any time.
-func (d *Daemon) startEventHooks() {
+func (d *Daemon) startEventHooks(cut []session.TurnSettled) {
 	h := &eventHooks{
 		d:        d,
 		sender:   eventhooks.New(d.cfgMgr.ServerID(), filepath.Join(d.cfgMgr.HomeDir(), "event-webhook-queue.json"), func() protocol.EventWebhookConfig { return d.cfgMgr.Config().EventWebhook }, d.logger()),
@@ -63,12 +63,21 @@ func (d *Daemon) startEventHooks() {
 		epoch:    uuid.NewString(),
 		watchers: map[*wsClient]struct{}{},
 	}
+	cuts := map[string]*protocol.HookPromptCut{}
+	for _, ev := range cut {
+		cuts[ev.Session.ID] = &protocol.HookPromptCut{At: time.Now().UTC(), Queued: len(ev.Session.QueuedMessages)}
+	}
 	for _, snap := range d.sessions.List("", true) {
 		if snap.Archived {
 			h.sessions[snap.ID] = protocol.ControlSession{HookSession: hookSessionBase(snap), State: protocol.HookStateArchived}
 			continue
 		}
-		h.sessions[snap.ID] = d.controlSession(snap)
+		s := d.controlSession(snap)
+		if s.Cut = cuts[snap.ID]; s.Cut != nil {
+			// A control center finds it in the state of the session, since nobody is linked yet.
+			h.sender.Emit(protocol.HookEvent{Type: protocol.HookSessionPromptCut, Session: &s.HookSession, State: s.State, Cut: s.Cut})
+		}
+		h.sessions[snap.ID] = s
 	}
 	d.eventHooks, d.tasks = h, newTaskLedger(d)
 	d.hostEvents = newHostEvents(d)
@@ -311,6 +320,9 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 	h.stopIdleLocked(sessionID)
 	next := h.d.controlSession(snap)
 	next.State = state
+	if state != protocol.HookStateRunning {
+		next.Cut = last.Cut
+	}
 	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &next.HookSession, State: state, PreviousState: prev, NeedsInputSince: next.NeedsInputSince, Progress: next.Progress}
 	if state == protocol.HookStateNeedsInput {
 		ev.Needs = protocol.WithAges(next.AllNeeds(), time.Now())

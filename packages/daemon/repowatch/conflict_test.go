@@ -34,7 +34,7 @@ func TestConflictsAreReportedOnce(t *testing.T) {
 	f.want("the same conflict after a restart")
 
 	f.gh.SetPull(pr(2, "open"))
-	f.want("solved")
+	f.want("solved", "conflict_resolved#2")
 	f.gh.SetPull(clash)
 	f.want("the next conflict", "conflict#2")
 

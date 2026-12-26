@@ -119,6 +119,7 @@ func TestAccessThatEndsIsReported(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	add("old", -30*24*time.Hour)
 	add("phone", 30*24*time.Hour)
 	b.after(time.Minute)
 	b.want("long before the end")

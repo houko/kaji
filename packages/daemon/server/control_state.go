@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"time"
@@ -50,6 +51,7 @@ func (c *controlCenter) stateFile() string {
 
 // loadState reads what the last run knew. It is called before anything else uses c.
 func (c *controlCenter) loadState(now time.Time) {
+	c.resumeAt, c.atStart = now.Add(controlResumeAfter), maps.Clone(c.local.sessions)
 	if !c.config().Enabled {
 		return
 	}
@@ -80,11 +82,7 @@ func (c *controlCenter) loadState(now time.Time) {
 	}
 	c.local.stopped, c.local.stalled = own.Stopped, own.Stalled
 	c.local.escalated, c.local.underPressure, c.local.diskLow = own.Escalated, own.UnderPressure, own.DiskLow
-	c.resume, c.resumeAt = own.Sessions, now.Add(controlResumeAfter)
-	c.atStart = make(map[string]protocol.ControlSession, len(c.local.sessions))
-	for id, s := range c.local.sessions {
-		c.atStart[id] = s
-	}
+	c.resume = own.Sessions
 }
 
 // restoreLocked gives a host that is followed for the first time what the last run knew of it. The answer to the watch then tells what it missed.
@@ -102,14 +100,24 @@ func (c *controlCenter) restoreLocked(h *controlHost, serverID string) {
 	}
 }
 
-// resumeLocalLocked reports the sessions of this daemon that are in another state than at the end of the last run. One that changed since the start has reported that itself.
+// resumeLocalLocked reports the sessions of this daemon that are in another state than at the end of the last run, and those whose prompt this start found cut off. One that changed since the start has reported that itself.
 func (c *controlCenter) resumeLocalLocked(now time.Time) {
-	if c.resume == nil || now.Before(c.resumeAt) {
+	if c.atStart == nil || now.Before(c.resumeAt) {
 		return
+	}
+	for id, s := range c.local.sessions {
+		// The last run may have ended before it wrote down a new session.
+		if _, ok := c.resume[id]; !ok && s.State == c.atStart[id].State {
+			c.cutLocked(c.local, s, protocol.ControlSession{})
+		}
 	}
 	for id, last := range c.resume {
 		s, ok := c.local.sessions[id]
-		if !ok || s.State == last.State || s.State != c.atStart[id].State {
+		if !ok || s.State != c.atStart[id].State {
+			continue
+		}
+		if s.State == last.State {
+			c.cutLocked(c.local, s, last)
 			continue
 		}
 		c.local.sessions[id] = last

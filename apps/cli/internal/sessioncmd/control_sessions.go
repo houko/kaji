@@ -168,6 +168,9 @@ func printSessionReport(r protocol.ControlSessionReport) {
 		if p.Conflict {
 			text += " (conflicts with its base branch)"
 		}
+		if p.State == "open" && p.BehindBase {
+			text += " (behind its base branch)"
+		}
 		line("Pull request", text)
 		line("", p.URL)
 	}
