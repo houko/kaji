@@ -210,7 +210,10 @@ func MediaFiles(t *testing.T) {
 		app.Press("id:media-retry")
 		app.WaitFor("id:media-video", 3*time.Second)
 	}
+	// The player's controls show while the pointer is over the video.
+	app.Hover("id:media-video")
 	shoot("video")
+	app.HoverOut()
 
 	if fixture.Headless() {
 		// The test's player knows no length for the sound, which it takes as one it cannot decode.
