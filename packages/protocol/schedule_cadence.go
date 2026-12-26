@@ -151,8 +151,11 @@ const MaxScheduleTimeLimitMinutes = 7 * 24 * 60
 // TimeLimit is how long a run may take, 0 for no limit.
 func (s Schedule) TimeLimit() time.Duration { return time.Duration(s.TimeLimitMinutes) * time.Minute }
 
-// ParseTimeLimit parses the time limit of a run, such as "45m" or "2h", into minutes.
+// ParseTimeLimit parses the time limit of a run, such as "45m" or "2h", into minutes. A number alone is minutes.
 func ParseTimeLimit(raw string) (int, error) {
+	if _, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil {
+		raw = strings.TrimSpace(raw) + "m"
+	}
 	d, err := ParseEveryDuration(raw)
 	if err != nil {
 		return 0, err
