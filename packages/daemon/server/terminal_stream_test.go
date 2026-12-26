@@ -5,7 +5,12 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"image"
+	"image/png"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -313,5 +318,88 @@ func TestTerminalStreamOrder(t *testing.T) {
 	run("echo closed-$((40+2))", "closed-42")
 	if st, _, err := d.attachTerminal(cl, info.ID); err != nil || !st.stopped || !second.stopped {
 		t.Fatalf("a closed client keeps a subscription: %v", err)
+	}
+}
+
+// TestTerminalKeepsPictures prints a picture as Sixel and another the way iTerm2 takes them, before anyone looks at the terminal: a client that opens it afterwards shows both.
+func TestTerminalKeepsPictures(t *testing.T) {
+	if err := nsterm.Load(); err != nil {
+		t.Skipf("libghostty-vt unavailable here: %v", err)
+	}
+	t.Setenv("SHELL", "/bin/sh")
+	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	dir := t.TempDir()
+	var logo bytes.Buffer
+	if err := png.Encode(&logo, image.NewRGBA(image.Rect(0, 0, 32, 32))); err != nil {
+		t.Fatal(err)
+	}
+	for name, picture := range map[string]string{
+		"chart": "\x1bPq\"1;1;60;12#1;2;100;0;0#1!60~-!60~\x1b\\\n",
+		"logo":  "\x1b]1337;File=inline=1;width=4;height=2:" + base64.StdEncoding.EncodeToString(logo.Bytes()) + "\x07\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(picture), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	info, err := cl.CreateTerminal(ctx, protocol.CreateTerminalRequest{Cwd: dir, Rows: 24, Cols: 80})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cl.SendTerminalInput(ctx, info.ID, "/bin/cat chart logo; echo end-$((40+2))\r"); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		out, err := cl.CaptureTerminal(ctx, info.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out, "end-42") {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	conn, err := cl.OpenTerminalConn(ctx, info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	term, err := nsterm.New(nsterm.Options{Conn: conn})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer term.Close()
+	term.Resize(80, 24)
+	mirror, err := term.NewMirror()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer mirror.Close()
+	// A terminal sends a picture on once and names it in the cells it covers.
+	var shown []byte
+	for bytes.Count(shown, []byte("\x1b_Ga=p,U=1")) < 2 {
+		if ctx.Err() != nil {
+			t.Fatalf("the terminal opened later shows %q", shown)
+		}
+		frame, _ := mirror.Frame()
+		shown = append(shown, frame...)
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !bytes.ContainsRune(shown, '\U0010EEEE') {
+		t.Fatalf("no cell shows a picture: %q", shown)
+	}
+	if text := term.Text(); strings.ContainsRune(text, '\U0010EEEE') || !strings.Contains(text, "end-42") {
+		t.Fatalf("the text of the terminal is %q", text)
 	}
 }
