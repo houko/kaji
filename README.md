@@ -382,13 +382,15 @@ kaji rollout status                    # the last rollout and what each host run
 `watch` looks at `main` of the remote `origin` every 30 seconds; the checkout itself is not touched. It needs git, Go and the local daemon, and for each new commit it does this:
 
 1. It waits until nothing was merged for two minutes, at most ten minutes, and takes the newest commit (`--quiet-period`, `--max-wait`).
-2. It builds the `kaji` command for all platforms and starts the one for this computer in an empty home. A commit that does not build or start reaches no host. A build that becomes a release of Kaji also has to pass `go vet` and the tests of the backend and the CLI, which run in a separate clone with an empty home and take some minutes.
+2. It builds the `kaji` command for the platforms that this computer and your hosts have, and starts the one for this computer in an empty home. A commit that does not build or start reaches no host. A build that becomes a release of Kaji also has to pass `go vet` and the tests of the backend and the CLI, which run at the same time in a separate clone with an empty home. They are left out when nothing they reach changed since they last passed, for example when a merge only changes the desktop app. `kaji rollout watch` logs how long the builds and the tests took.
 3. When you chose R2 or a repository for development builds as the target (see below), it uploads the build, because the hosts download it from there. An upload that fails is tried again every minute, and no host is touched before it worked.
 4. It gives the build to the local daemon and then to one host after the other that you added over SSH. The load balancer there rolls it in as described above. The next host follows when the new daemon stayed healthy for 30 seconds (`--soak`).
 5. When a daemon does not start, crashes or stops answering, its host goes back to the previous version, and the rollout stops. The remaining hosts keep what they have until the next merge or `kaji rollout now`. A host that already has the build keeps it.
-6. A build that becomes a release of Kaji is uploaded to GitHub now, after it worked on the hosts. The next merge does not wait for that.
+6. A build that becomes a release of Kaji is uploaded to GitHub now, after it worked on the hosts. The Mac and Linux platforms that no host has are built only then. The next merge does not wait for that.
 
 A host that is busy or out of reach is tried again every minute. Kaji is found in `~/.kaji/bin`, as a service, on the `PATH` or in `~/.local/bin`, and the home of the daemon that runs there is used. Hosts that were not added over SSH, have no Kaji, are managed by the desktop app or are pinned with `kaji daemon swap` (unless you pass `--replace-pinned`) are left alone; `kaji rollout status` says why. Desktop apps are not built.
+
+To choose the platforms yourself, set `rollout.platforms` or pass `--platforms linux/amd64,darwin/arm64`; `darwin/arm64`, `darwin/amd64`, `linux/amd64` and `linux/arm64` can be built, and Windows cannot. While a host never told which platform it has, all four are built.
 
 By default each host receives the build over its SSH connection, and nobody else gets it. To let the hosts download it from a bucket, or to publish it, choose a target. `--target ssh`, `r2`, `github` or `release` overrides the setting for one command:
 
