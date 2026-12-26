@@ -28,6 +28,7 @@ Agents you manage are now called sessions.
 - The `/status` page charts the last half hour of each computer, says with numbers why one gets no automatic tasks, and can be filtered, sorted and searched in light and dark, on a phone too.
 - A computer with a CPU or memory limit of 10% or less takes automatic tasks again after it once reached that limit.
 - Editing a queued message puts it ahead of what you have already typed.
+- Settings > Models & permissions > Titles follow the conversation gives a session that moved on to other work a new title; one you gave yourself stays.
 - A reply in another language can be translated into the language of the app: Translate stands with its other actions, code and file paths stay as they are, and the original is one press away.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
 - A turn you stop says after how long it was stopped, and one cut off because Kaji quit unexpectedly says so instead of seeming to run on.

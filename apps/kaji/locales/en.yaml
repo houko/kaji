@@ -3883,6 +3883,10 @@ metadataRecaps:
   message: "Recap when you come back"
 metadataRecapsHint:
   message: "One or two sentences on where a session stands when you open it after it was quiet for five minutes"
+metadataTitlesFollow:
+  message: "Titles follow the conversation"
+metadataTitlesFollowHint:
+  message: "Every four turns, a session gets a new title if it moved on to other work. Titles you gave stay."
 sessionRecap:
   message: "Recap"
 metadataInstructions:

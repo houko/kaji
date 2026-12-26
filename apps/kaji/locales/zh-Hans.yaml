@@ -3807,6 +3807,10 @@ metadataRecaps:
   message: "返回时显示概要"
 metadataRecapsHint:
   message: "打开已安静五分钟以上的会话时，用一两句话说明进展到哪里"
+metadataTitlesFollow:
+  message: "标题跟随对话"
+metadataTitlesFollowHint:
+  message: "每四轮检查一次，会话转去做别的事时换新标题。你自己取的标题不变"
 sessionRecap:
   message: "概要"
 metadataInstructions:

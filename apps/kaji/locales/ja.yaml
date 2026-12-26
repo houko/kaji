@@ -3807,6 +3807,10 @@ metadataRecaps:
   message: "戻ったときの要約"
 metadataRecapsHint:
   message: "5分以上動きのなかったセッションを開くと、現在の状況を1〜2文で示します"
+metadataTitlesFollow:
+  message: "タイトルを会話に合わせる"
+metadataTitlesFollowHint:
+  message: "4ターンごとに、別の作業へ移ったセッションのタイトルを付け直します。自分で付けたタイトルは変わりません"
 sessionRecap:
   message: "要約"
 metadataInstructions:
