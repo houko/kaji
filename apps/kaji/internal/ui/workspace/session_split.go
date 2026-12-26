@@ -50,6 +50,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 		return ""
 	}
 	uploads := func() []state.ComposerUpload { return app.Chat.SessionUploads(sessionID()) }
+	large := NewLargeEditor(cx, app.SplitDraft.Get, sessionID)
 	send := func() { app.SendSplitPrompt(app.SplitDraft.GetUntracked()) }
 	placeholder := func() string {
 		if conversation.Running() {
@@ -162,6 +163,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 									return shortcuts.ComposerBindings(app, func(id string) { runSplitComposerAction(app, id) })
 								},
 							},
+							large.Escape(composerFocused.Get),
 							chat.Composer{
 								TestID:             "session-split-composer",
 								Ref:                editor,
@@ -170,8 +172,9 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 								OnPaste:            app.AttachSplitPasted,
 								State:              convState,
 								Draft:              app.SplitDraft.Get,
-								OnDraftChange:      app.SplitDraft.Set,
-								SubmitBehaviorFunc: ReturnKey(cx, app),
+								OnDraftChange:      large.Typed(app.SplitDraft.Set),
+								EditorHeight:       large.Height(cx),
+								SubmitBehaviorFunc: large.ReturnKey(cx, app),
 								LabelFunc:          func() string { return locales.SessionSplitPlaceholder(cx) },
 								PlaceholderFunc:    placeholder,
 								SendLabelFunc:      func() string { return locales.SessionSend(cx) },
@@ -180,6 +183,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 								SendDisabled:       func() bool { return len(uploads()) > 0 },
 								OnSend:             send,
 								OnStop:             app.StopSplitSession,
+								Trailing:           func(cx *core.Scope) core.Node { return large.Button(cx, "session-split-large", editor) },
 								HasAttachments:     func() bool { return len(app.SplitAttachments.Get()) > 0 || len(uploads()) > 0 },
 								Attachments: func(cx *core.Scope) core.Node {
 									return core.View{

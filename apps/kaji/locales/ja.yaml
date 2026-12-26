@@ -492,6 +492,10 @@ composerVoiceStop:
   message: 音声停止
 composerMicHint:
   message: "音声入力 · 長押しで音声会話"
+composerLarge:
+  message: "大きな入力欄で書く"
+composerSmall:
+  message: "入力欄を元の大きさに戻す"
 composerSessionConfig:
   message: "セッション設定"
 composerCommands:

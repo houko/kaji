@@ -211,14 +211,15 @@ func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node 
 			cx.Post(ref.Focus)
 		})
 	})
-	return dispatchBar(cx, app, ref, autoFocus, func(stay bool) { h.Dispatch(stay) })
+	return dispatchBar(cx, app, ref, autoFocus, true, func(stay bool) { h.Dispatch(stay) })
 }
 
-// dispatchBar is the bar itself, whose composer ref names; dispatch starts its task.
-func dispatchBar(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus bool, dispatch func(stay bool)) core.Node {
+// dispatchBar is the bar itself, whose composer ref names and opens into a page where opens says there is room for one; dispatch starts its task.
+func dispatchBar(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus, opens bool, dispatch func(stay bool)) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
 	focused := core.NewSignal(cx, false)
+	large := workspace.NewLargeEditor(cx, h.Draft, func() string { return "" })
 	suggest, triggers := workspace.DispatchCompletions(cx, app)
 	return core.View{
 		TestID: "home-dispatch-bar",
@@ -263,13 +264,15 @@ func dispatchBar(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus b
 							})
 						},
 					},
+					large.Escape(focused.Get),
 					chat.Composer{
 						TestID:             "home-dispatch",
 						Ref:                ref,
 						AutoFocus:          autoFocus,
 						Draft:              h.Draft,
-						OnDraftChange:      h.SetDraft,
-						SubmitBehaviorFunc: workspace.ReturnKey(cx, app),
+						OnDraftChange:      large.Typed(h.SetDraft),
+						EditorHeight:       large.Height(cx),
+						SubmitBehaviorFunc: large.ReturnKey(cx, app),
 						LabelFunc:          func() string { return locales.HomeDispatchPlaceholder(cx) },
 						PlaceholderFunc:    func() string { return locales.HomeDispatchPlaceholder(cx) },
 						SendLabelFunc:      func() string { return locales.HomeDispatch(cx) },
@@ -303,6 +306,12 @@ func dispatchBar(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus b
 									homeCountMenu(cx, app),
 								},
 							}
+						},
+						Trailing: func(cx *core.Scope) core.Node {
+							if !opens {
+								return nil
+							}
+							return large.Button(cx, "home-dispatch-large", ref)
 						},
 					},
 					core.Show{When: h.HasUnassigned, Then: func(cx *core.Scope) core.Node {

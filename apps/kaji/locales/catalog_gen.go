@@ -1652,6 +1652,8 @@ const (
 	textComposerVoice
 	textComposerVoiceStop
 	textComposerMicHint
+	textComposerLarge
+	textComposerSmall
 	textComposerSessionConfig
 	textComposerCommands
 	textPermissionTitle
@@ -5611,6 +5613,8 @@ var keyOfText = [numTexts]string{
 	"composerVoice",
 	"composerVoiceStop",
 	"composerMicHint",
+	"composerLarge",
+	"composerSmall",
 	"composerSessionConfig",
 	"composerCommands",
 	"permissionTitle",
@@ -9568,6 +9572,8 @@ Attach file
 Dictate
 Stop dictation
 Dictate · hold for a voice conversation
+Write in a large box
+Make the box small again
 Session configuration
 Slash commands
 Permission requested
@@ -13525,6 +13531,8 @@ git サブモジュールを含むリポジトリは移動できません。
 音声入力
 音声停止
 音声入力 · 長押しで音声会話
+大きな入力欄で書く
+入力欄を元の大きさに戻す
 セッション設定
 スラッシュコマンド
 権限のリクエスト
@@ -17482,6 +17490,8 @@ tokens
 语音输入
 停止语音
 听写 · 长按进入语音对话
+用大输入框书写
+恢复输入框大小
 会话配置
 斜杠命令
 请求权限
@@ -28702,6 +28712,24 @@ func ComposerMicHint(cx *core.Scope) string { return textFor(cx, textComposerMic
 
 // ComposerMicHint is the package's ComposerMicHint in the language of msgs.
 func (msgs Messages) ComposerMicHint() string { return msgs.text(textComposerMicHint) }
+
+// ComposerLarge says "Write in a large box"
+// in the language the app shows under cx.
+//
+// Button of a message box: opens it into a page to write a long message on.
+func ComposerLarge(cx *core.Scope) string { return textFor(cx, textComposerLarge) }
+
+// ComposerLarge is the package's ComposerLarge in the language of msgs.
+func (msgs Messages) ComposerLarge() string { return msgs.text(textComposerLarge) }
+
+// ComposerSmall says "Make the box small again"
+// in the language the app shows under cx.
+//
+// Button of a message box that is open as a page: makes it as small as before.
+func ComposerSmall(cx *core.Scope) string { return textFor(cx, textComposerSmall) }
+
+// ComposerSmall is the package's ComposerSmall in the language of msgs.
+func (msgs Messages) ComposerSmall() string { return msgs.text(textComposerSmall) }
 
 // ComposerSessionConfig says "Session configuration"
 // in the language the app shows under cx.

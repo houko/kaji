@@ -511,6 +511,12 @@ composerVoiceStop:
 composerMicHint:
   message: "Dictate · hold for a voice conversation"
   description: "Tooltip of the composer microphone: a press dictates, a long press opens the voice conversation."
+composerLarge:
+  message: "Write in a large box"
+  description: "Button of a message box: opens it into a page to write a long message on."
+composerSmall:
+  message: "Make the box small again"
+  description: "Button of a message box that is open as a page: makes it as small as before."
 composerSessionConfig:
   message: "Session configuration"
   description: "The composer chip and its menu that pick the provider, model, mode, thinking effort, options and profile."
