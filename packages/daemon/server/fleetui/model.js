@@ -18,7 +18,7 @@ import { words } from "./words.js";
  */
 
 const UNKNOWN = "–", GB = 2 ** 30;
-// SESSION_DISK is protocol.SessionDiskGB.
+// SESSION_DISK is protocol.DefaultPlacementSessionDiskGB, for a daemon that does not name its own.
 const SESSION_DISK = 2;
 // STEP is the time between two samples of a history. Samples further apart than GAP have a gap between them.
 const STEP = 10_000, GAP = 3 * STEP;
@@ -127,7 +127,7 @@ function room(l, t) {
   if (!(max > 0)) return { slots: null, title: t.ready, detail: t.closest(closest.text()) };
   const left = max - taken, told = number(l.slots), slots = told ?? Math.max(1, Math.min(left, Math.round(max * (1 - closest.share))));
   // The disk has no share of a limit, but it holds a host back when it has space for no more sessions than this.
-  const disk = told !== null && told < left && number(l.diskFree) !== null && caps.minFreeDiskGb > 0 && Math.floor((l.diskFree / GB - caps.minFreeDiskGb) / SESSION_DISK) <= told;
+  const disk = told !== null && told < left && number(l.diskFree) !== null && caps.minFreeDiskGb > 0 && Math.floor((l.diskFree / GB - caps.minFreeDiskGb) / (caps.sessionDiskGb > 0 ? caps.sessionDiskGb : SESSION_DISK)) <= told;
   const held = disk ? t.of.disk(free(l.diskFree), needed(caps.minFreeDiskGb * GB)) : closest.text();
   return { slots, title: slots ? (slots < left ? t.roomAbout : t.room)(slots) : t.full, detail: (slots < left ? t.heldBy : t.closest)(held) };
 }

@@ -487,6 +487,10 @@ func (b *BotsState) ApplyBotChanged(ev protocol.BotChangedEvent) {
 	if ev.Bot == nil {
 		return
 	}
+	if b.SelectedBotID.GetUntracked() == ev.BotID && b.HasChatServices() {
+		// What a chat connector reports, as who was refused, comes with this event.
+		b.loadConnectors(ev.BotID)
+	}
 	if ev.Bot.IsPrimary {
 		for i := range list {
 			if list[i].ID != ev.Bot.ID && list[i].IsPrimary {
@@ -653,6 +657,26 @@ func (b *BotsState) CreateBot(req protocol.BotCreateRequest, onDone func(protoco
 			b.SelectBot(created.ID)
 			if onDone != nil {
 				onDone(created)
+			}
+		})
+	}()
+}
+
+// HasChatServices reports whether the daemon can connect a bot to Telegram and Discord (tracked).
+func (b *BotsState) HasChatServices() bool { return b.app.ServerInfo.Get().Features.ChatBots }
+
+func (b *BotsState) loadConnectors(botID string) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		conns, err := cl.ListBotConnectors(ctx, botID)
+		b.app.Scope.Post(func() {
+			if err == nil && b.SelectedBotID.GetUntracked() == botID {
+				b.Connectors.Set(conns)
 			}
 		})
 	}()

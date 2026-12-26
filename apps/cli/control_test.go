@@ -79,7 +79,7 @@ func TestCLIControlCenter(t *testing.T) {
 	}
 
 	out, err = runCLI(t, "--host", addr, "control", "status")
-	if err != nil || !strings.Contains(out, buildServer) || !strings.Contains(out, "PROJ-1") || !strings.Contains(out, local.ID) || strings.Contains(out, "No webhook") {
+	if err != nil || !strings.Contains(out, buildServer) || !strings.Contains(out, "PROJ-1") || !strings.Contains(out, local.ID) || strings.Contains(out, "No webhook") || strings.Contains(out, "unknown") {
 		t.Errorf("status is\n%s%v", out, err)
 	}
 	if !strings.Contains(out, "http://"+addr+"/control") || !strings.Contains(out, "control_center.listen") {

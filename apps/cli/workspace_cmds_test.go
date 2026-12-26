@@ -795,6 +795,27 @@ func TestCLIHostPasswordsStayStored(t *testing.T) {
 	}
 }
 
+func TestCLIHostAddUsesThePairingLink(t *testing.T) {
+	d, remote := startCLIDaemon(t), startCLIDaemon(t)
+	inv, err := remote.cl.CreateInvitation(remote.ctx, protocol.CreateInvitationRequest{Preset: protocol.PresetOperator})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cliJSON[protocol.ConnectedHost](t, d.Addr(), "host", "add", inv.Link, "--label", "Desk")
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		paired, err := remote.cl.ListPrincipals(remote.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(paired) == 1 && paired[0].Online && protocol.PresetFor(paired[0].Permissions) == protocol.PresetOperator {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the link did not pair: %+v", paired)
+		}
+	}
+}
+
 func TestCLIDuplicateHost(t *testing.T) {
 	d, remote := startCLIDaemon(t), startCLIDaemon(t)
 	h := linkHost(t, d, remote, "Build Server")
@@ -929,6 +950,9 @@ func TestCLIBlankTargetsAreRefused(t *testing.T) {
 }
 
 func TestCLIDeleteLinkToFolder(t *testing.T) {
+	// The trash is the one of this home.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", "")
 	d := startCLIDaemon(t)
 	dir, shared := t.TempDir(), t.TempDir()
 	ws := d.workspace(t, dir)
@@ -946,6 +970,11 @@ func TestCLIDeleteLinkToFolder(t *testing.T) {
 	}
 	if _, err := os.Stat(kept); err != nil {
 		t.Fatal(err)
+	}
+	gone := writeTestFile(t, dir, "gone.txt", "x")
+	runCLICapture(t, d.Addr(), "file", "delete", "gone.txt", "--permanent", "--workspace", ws.ID)
+	if _, err := os.Lstat(gone); !os.IsNotExist(err) {
+		t.Fatalf("file after --permanent: %v", err)
 	}
 }
 

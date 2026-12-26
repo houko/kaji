@@ -15,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/daemon/service"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
@@ -93,20 +94,32 @@ func targetFromHost(host, token string) (client.Options, error) {
 	return base, nil
 }
 
-// localWSURL discovers the local daemon from $KAJI_HOME (PID record, then config), falling back to the default port. A config that cannot be read is an error, because the daemon of another home may answer on the default port.
+// daemonHome is the home whose daemon a command talks to: the chosen one, else that of this computer's daemon, which the desktop app shows too. "" stands for the default home.
+func daemonHome() string {
+	if chosenHome() != "" || FlagHome != "" {
+		return FlagHome
+	}
+	if home, running := service.HostHome(); running {
+		return home
+	}
+	return ""
+}
+
+// localWSURL discovers the local daemon from daemonHome (PID record, then config), falling back to the default port. A config that cannot be read is an error, because the daemon of another home may answer on the default port.
 func localWSURL() (string, error) {
-	records, err := config.OpenRecords(FlagHome)
+	home := daemonHome()
+	records, err := config.OpenRecords(home)
 	if err != nil {
 		return "", err
 	}
 	if rec, err := records.ReadPID(); err == nil && rec.ListenAddr != "" {
 		if rec.BalancerPID != 0 {
 			// One daemon may be taking over from another, and only the new one publishes the credential this command needs.
-			_, _, _ = control.Find(FlagHome)
+			_, _, _ = control.Find(home)
 		}
 		return "ws://" + rec.ListenAddr + "/ws", nil
 	}
-	mgr, err := config.Open(FlagHome)
+	mgr, err := config.Open(home)
 	if err != nil {
 		return "", err
 	}

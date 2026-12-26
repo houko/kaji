@@ -53,8 +53,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 	renameError := core.NewSignal(cx, "")
 	renameBusy := false
 	openMenuPath := core.NewSignal(cx, "")
-	// deletingPath is the entry the delete confirmation asks about: the daemon removes it and everything under it for good.
+	// deletingPath is the entry the delete confirmation asks about, and trashRefusal why the trash did not take it, so that it would be deleted for good.
 	deletingPath := core.NewSignal(cx, "")
+	trashRefusal := core.NewSignal(cx, "")
 	revealTarget := core.NewSignal(cx, "")
 	// cut is the entry that waits for the folder it is to be moved to.
 	cut := core.NewSignal(cx, "")
@@ -412,30 +413,20 @@ func (v View) Render(cx *core.Scope) core.Node {
 		}()
 	}
 
-	deleteEntry := func(rel string) {
-		cl := app.Client()
+	// deleteEntry deletes rel. When the trash does not take it, the confirmation asks again, about deleting it for good.
+	deleteEntry := func(rel, noTrash string) {
 		ws := app.SelectedWorkspace()
-		if rel == "" || cl == nil || ws == nil {
+		if ws == nil {
 			return
 		}
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			if err := cl.DeleteFile(ctx, ws.Cwd, rel); err != nil {
-				app.Scope.Post(func() { app.NotifyError(err.Error()) })
-				return
-			}
-			app.Scope.Post(func() {
-				for _, t := range app.OpenFiles.GetUntracked() {
-					if t.Path == rel || strings.HasPrefix(t.Path, rel+"/") {
-						app.CloseOpenFile(t.Path)
-					}
-				}
-				app.NotifyInfo(locales.ExplorerDeleted(cx, rel))
-				refreshTree()
-			})
-			app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
-		}()
+		id, cwd, base := ws.ID, ws.Cwd, ws.BaseBranch
+		app.DeleteEntry(rel, noTrash != "", func() {
+			refreshTree()
+			app.RefreshWorkspaceSurface(id, cwd, base)
+		}, func(reason string) {
+			trashRefusal.Set(reason)
+			deletingPath.Set(rel)
+		})
 	}
 
 	openEntry := func(e protocol.FileEntry) {
@@ -820,7 +811,10 @@ func (v View) Render(cx *core.Scope) core.Node {
 																renameDraft.Set(e.Path)
 																renameError.Set("")
 															},
-															onDelete: deletingPath.Set,
+															onDelete: func(rel string) {
+																trashRefusal.Set("")
+																deletingPath.Set(rel)
+															},
 														})
 													})
 											},
@@ -995,12 +989,12 @@ func (v View) Render(cx *core.Scope) core.Node {
 				},
 			},
 
-			// Delete removes the entry from disk, a folder with everything in it, so it asks first.
+			// Delete takes the entry away, a folder with everything in it, so it asks first.
 			motion.AlertDialog{
 				TestID:          "explorer-delete-confirm",
 				Open:            func() bool { return deletingPath.Get() != "" },
 				TitleFunc:       func() string { return locales.ConfirmDeleteTitle(cx) },
-				DescriptionFunc: func() string { return deletingPath.Get() + "\n" + locales.ConfirmDeleteDesc(cx) },
+				DescriptionFunc: func() string { return deletingPath.Get() + "\n" + app.DeleteWarning(trashRefusal.Get()) },
 				OnOpenChange: func(open bool, _ base.Reason) {
 					if !open {
 						deletingPath.Set("")
@@ -1021,7 +1015,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 						OnPress: func() {
 							rel := deletingPath.GetUntracked()
 							deletingPath.Set("")
-							deleteEntry(rel)
+							deleteEntry(rel, trashRefusal.GetUntracked())
 						},
 					},
 				},
