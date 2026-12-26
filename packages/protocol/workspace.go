@@ -677,7 +677,7 @@ type DaemonConfig struct {
 	ControlCenter ControlCenterConfig `json:"-" yaml:"control_center,omitempty"`
 	// PullRequestEvents says which GitHub repositories are watched for the events that EventWebhook and ControlCenter send about pull requests. Like them it is only set in config.yaml.
 	PullRequestEvents PullRequestEventsConfig `json:"-" yaml:"pull_request_events,omitempty"`
-	// CloudPool is what every cloud node gets. It is only set in config.yaml: it names repositories that nodes get access to and a script that runs on them.
+	// CloudPool is what every cloud node gets, and lets the daemon create nodes by itself within a budget. It is only set in config.yaml: it spends money.
 	CloudPool CloudPoolConfig `json:"-" yaml:"cloud_pool,omitempty"`
 	// Rollout is where `kaji rollout` puts its builds. It is only set in config.yaml: only the command on this computer reads it.
 	Rollout RolloutConfig `json:"-" yaml:"rollout,omitempty"`

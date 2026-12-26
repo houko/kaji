@@ -19,6 +19,7 @@ const (
 	HookSessionIdle     = "session.idle"     // the session has nothing left to do: no turn, no queued message and nothing it waits for
 	HookSessionState    = "session.state"    // the session's state changed, to done too
 	HookHostPressure    = "host.pressure"    // the machine ran short of CPU, memory or disk, the shortage changed, or it ended
+	HookCloudBudget     = "cloud.budget"     // what cloud nodes cost today passed cloud_pool.daily_alert_usd
 	HookHostGC          = "host.gc"          // garbage collection freed disk space
 
 	HookPROpened          = "pr.opened"           // a pull request was opened, or opened again
@@ -40,7 +41,7 @@ var PullRequestEventTypes = []string{HookPROpened, HookPRMerged, HookPRClosed, H
 var RolloutEventTypes = []string{HookRolloutDone, HookRolloutFailed}
 
 // EventWebhookTypes lists every event type of the outbound webhook.
-var EventWebhookTypes = slices.Concat([]string{HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookHostPressure, HookHostGC}, PullRequestEventTypes, RolloutEventTypes)
+var EventWebhookTypes = slices.Concat([]string{HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookHostPressure, HookCloudBudget, HookHostGC}, PullRequestEventTypes, RolloutEventTypes)
 
 // Session states of session.state events. Unlike the state buckets of the sidebar they do not depend on what the user has read.
 const (
@@ -225,12 +226,21 @@ type HookEvent struct {
 	PullRequest *HookPullRequest `json:"pullRequest,omitempty"`
 	// Rollout is set on the rollout events.
 	Rollout *HookRollout `json:"rollout,omitempty"`
+	// Budget is set on cloud.budget.
+	Budget *HookBudget `json:"budget,omitempty"`
 	// Test says that nothing happened: somebody asked for a sample with `kaji control test`.
 	Test bool `json:"test,omitempty"`
 	// Error says why a host is offline, when known.
 	Error string `json:"error,omitempty"`
 	// Digest is set on control.digest.
 	Digest *ControlDigest `json:"digest,omitempty"`
+}
+
+// HookBudget is what the cloud nodes of the pool's provider cost, in US dollars.
+type HookBudget struct {
+	SpentUSD  float64 `json:"spentUsd"`
+	HourlyUSD float64 `json:"hourlyUsd"`
+	DailyUSD  float64 `json:"dailyUsd"`
 }
 
 // HookSession identifies the session of an event. It carries no conversation text.
