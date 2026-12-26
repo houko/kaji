@@ -513,6 +513,7 @@ func Start(opts Options) (*Daemon, error) {
 		Boards:         d.boards,
 		Bots:           d.bots,
 		MachineStatus:  func(ctx context.Context) protocol.MachineStatus { return d.resources.MachineStatus(ctx) },
+		HostLoad:       d.hostLoad,
 		Config:         cfgMgr.Config,
 		Principal:      d.activePrincipal,
 		ReadDir:        func(ctx context.Context, dir string) error { return d.checkReadable(ctx, dir) },
