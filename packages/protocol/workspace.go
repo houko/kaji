@@ -520,6 +520,10 @@ const (
 	MaxSwarmTasks          = 200
 	DefaultSwarmMaxWorkers = 8
 	MaxSwarmWorkers        = 64
+	DefaultSwarmMaxCostUSD = 10
+	MaxSwarmMaxCostUSD     = 1000
+	DefaultSwarmMaxMinutes = 120
+	MaxSwarmMaxMinutes     = 1440
 )
 
 // SwarmTaskCap is the most tasks a swarm this daemon leads may have.
@@ -527,6 +531,14 @@ func (c DaemonConfig) SwarmTaskCap() int { return cmp.Or(c.SwarmMaxTasks, Defaul
 
 // SwarmWorkerCap is the most workers of a swarm this daemon leads that may run at once.
 func (c DaemonConfig) SwarmWorkerCap() int { return cmp.Or(c.SwarmMaxWorkers, DefaultSwarmMaxWorkers) }
+
+// SwarmCostCap is what the workers of a swarm this daemon leads may cost together, in USD.
+func (c DaemonConfig) SwarmCostCap() float64 {
+	return cmp.Or(c.SwarmMaxCostUSD, DefaultSwarmMaxCostUSD)
+}
+
+// SwarmMinuteCap is how many minutes a swarm this daemon leads may work.
+func (c DaemonConfig) SwarmMinuteCap() int { return cmp.Or(c.SwarmMaxMinutes, DefaultSwarmMaxMinutes) }
 
 // ValidateSwarmSettings checks the limits of swarms.
 func ValidateSwarmSettings(c DaemonConfig) error {
@@ -538,6 +550,12 @@ func ValidateSwarmSettings(c DaemonConfig) error {
 	}
 	if n := c.SwarmMaxWorkers; n < 0 || n > MaxSwarmWorkers {
 		return fmt.Errorf("swarm_max_workers must be 1 to %d, or 0 for the default of %d", MaxSwarmWorkers, DefaultSwarmMaxWorkers)
+	}
+	if v := c.SwarmMaxCostUSD; !(v >= 0 && v <= MaxSwarmMaxCostUSD) {
+		return fmt.Errorf("swarm_max_cost_usd must be above 0 and at most %d, or 0 for the default of %d", MaxSwarmMaxCostUSD, DefaultSwarmMaxCostUSD)
+	}
+	if n := c.SwarmMaxMinutes; n < 0 || n > MaxSwarmMaxMinutes {
+		return fmt.Errorf("swarm_max_minutes must be 1 to %d, or 0 for the default of %d", MaxSwarmMaxMinutes, DefaultSwarmMaxMinutes)
 	}
 	return nil
 }
@@ -559,6 +577,8 @@ type DaemonConfig struct {
 	AutoArchiveMerge bool `json:"autoArchiveOnMerge" yaml:"auto_archive_on_merge"`
 	// WorkspaceCleanup holds the other daemon-wide workspace cleanup rules, run daily and on demand.
 	WorkspaceCleanup WorkspaceCleanupConfig `json:"workspaceCleanup" yaml:"workspace_cleanup,omitempty"`
+	// ArchiveFinishedAfter is how long a session stays done before the daemon archives it, such as 24h or 3d; empty means DefaultArchiveFinishedAfter and off or 0 never. Read it through ArchiveFinishedDelay.
+	ArchiveFinishedAfter string `json:"archiveFinishedAfter" yaml:"archive_finished_after,omitempty"`
 	// Hostnames extends the DNS-rebinding Host allowlist beyond the defaults (localhost, *.localhost, IP literals). A leading dot matches a domain and its subdomains; "*" allows any host.
 	Hostnames []string `json:"hostnames,omitempty" yaml:"hostnames,omitempty"`
 	// CORSAllowedOrigins lists browser origins (or "*") allowed to open WebSockets and call HTTP routes besides same-origin loopback pages.
@@ -611,6 +631,10 @@ type DaemonConfig struct {
 	SwarmMaxTasks int `json:"swarmMaxTasks,omitempty" yaml:"swarm_max_tasks,omitempty"`
 	// SwarmMaxWorkers is the most workers of such a swarm that run at once, on all hosts together; 0 means DefaultSwarmMaxWorkers. Read it through SwarmWorkerCap.
 	SwarmMaxWorkers int `json:"swarmMaxWorkers,omitempty" yaml:"swarm_max_workers,omitempty"`
+	// SwarmMaxCostUSD stops such a swarm once its workers cost this much together; 0 means DefaultSwarmMaxCostUSD. Providers that report no cost are limited by SwarmMaxMinutes only. Read it through SwarmCostCap.
+	SwarmMaxCostUSD float64 `json:"swarmMaxCostUsd,omitempty" yaml:"swarm_max_cost_usd,omitempty"`
+	// SwarmMaxMinutes stops such a swarm after this many minutes in which a worker was at work; 0 means DefaultSwarmMaxMinutes. Read it through SwarmMinuteCap.
+	SwarmMaxMinutes int `json:"swarmMaxMinutes,omitempty" yaml:"swarm_max_minutes,omitempty"`
 	// UsageLimitAutoResume continues a session automatically when the account usage limit its turn hit resets; on by default, and each session's banner can cancel or re-arm it.
 	UsageLimitAutoResume bool `json:"usageLimitAutoResume" yaml:"usage_limit_auto_resume"`
 	// SendFailedChecks starts a session with the checks that failed on a change request it opened or watches; on by default.
@@ -643,8 +667,14 @@ type DaemonConfig struct {
 	EventWebhook EventWebhookConfig `json:"-" yaml:"event_webhook,omitempty"`
 	// ControlCenter makes the daemon report on its connected hosts too. It is only set in config.yaml, for the same reason.
 	ControlCenter ControlCenterConfig `json:"-" yaml:"control_center,omitempty"`
+	// PullRequestEvents says which GitHub repositories are watched for the events that EventWebhook and ControlCenter send about pull requests. Like them it is only set in config.yaml.
+	PullRequestEvents PullRequestEventsConfig `json:"-" yaml:"pull_request_events,omitempty"`
 	// Rollout is where `kaji rollout` puts its builds. It is only set in config.yaml: only the command on this computer reads it.
 	Rollout RolloutConfig `json:"-" yaml:"rollout,omitempty"`
+	// Cloud holds the defaults, limits and images of the cloud providers, by their ID. It is only set in config.yaml, so that no client can raise a budget; clients see what applies in CloudStatus.
+	Cloud map[string]CloudProviderConfig `json:"-" yaml:"cloud,omitempty"`
+	// PrivateHosts keeps the connected hosts of this daemon to itself: it neither tells other daemons about them nor learns theirs. It is only set in config.yaml, so that no connected daemon can change it by saving the settings it sees.
+	PrivateHosts bool `json:"-" yaml:"private_hosts,omitempty"`
 }
 
 // ChildSessionModel is a provider with one of its models and thinking levels, each its own default when empty.

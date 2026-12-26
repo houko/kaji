@@ -27,16 +27,117 @@ func (c *ClaudeProvider) ReadSessionHistory(ctx context.Context, providerSession
 	if strings.TrimSpace(providerSessionID) == "" {
 		return nil, nil
 	}
-	home, err := os.UserHomeDir()
+	dir, err := configDir("claude", ".claude", c.conf.Env)
 	if err != nil {
 		return nil, err
 	}
-	root := filepath.Join(home, ".claude", "projects")
+	root := filepath.Join(dir, "projects")
 	targetPath := findFileByName(root, providerSessionID+".jsonl")
 	if targetPath == "" {
 		return nil, nil
 	}
 	return parseClaudeJSONLFile(targetPath)
+}
+
+var (
+	claudeMessageKeyBytes = []byte(`"message"`)
+	unicodeEscapeBytes    = []byte(`\u`)
+)
+
+type claudeHistoryBlock struct {
+	Type      string          `json:"type"`
+	Text      string          `json:"text"`
+	Thinking  string          `json:"thinking"`
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	Input     map[string]any  `json:"input"`
+	ToolUseID string          `json:"tool_use_id"`
+	IsError   bool            `json:"is_error"`
+	Content   json.RawMessage `json:"content"`
+}
+
+type claudeHistoryMessage struct {
+	Role    string          `json:"role"`
+	Content json.RawMessage `json:"content"`
+}
+
+type claudeHistoryRow struct {
+	Type             string                `json:"type"`
+	IsMeta           bool                  `json:"isMeta"`
+	IsSidechain      bool                  `json:"isSidechain"`
+	IsCompactSummary bool                  `json:"isCompactSummary"`
+	Message          *claudeHistoryMessage `json:"message"`
+}
+
+func extractBlockTextRaw(raw json.RawMessage) string {
+	b := bytes.TrimSpace(raw)
+	if len(b) == 0 {
+		return ""
+	}
+	switch b[0] {
+	case '"':
+		var s string
+		if json.Unmarshal(b, &s) == nil {
+			return s
+		}
+	case '[':
+		var blocks []struct {
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(b, &blocks) == nil {
+			var sb strings.Builder
+			for i := range blocks {
+				if blocks[i].Text != "" {
+					if sb.Len() > 0 {
+						sb.WriteByte('\n')
+					}
+					sb.WriteString(blocks[i].Text)
+				}
+			}
+			return sb.String()
+		}
+	}
+	return ""
+}
+
+func extractCodexMessageContentRaw(raw json.RawMessage) string {
+	b := bytes.TrimSpace(raw)
+	if len(b) == 0 {
+		return ""
+	}
+	switch b[0] {
+	case '"':
+		var s string
+		if json.Unmarshal(b, &s) == nil {
+			return strings.TrimSpace(s)
+		}
+	case '[':
+		var blocks []struct {
+			Text       string `json:"text"`
+			InputText  string `json:"input_text"`
+			OutputText string `json:"output_text"`
+		}
+		if json.Unmarshal(b, &blocks) == nil {
+			var sb strings.Builder
+			for i := range blocks {
+				t := blocks[i].Text
+				if t == "" {
+					t = blocks[i].InputText
+				}
+				if t == "" {
+					t = blocks[i].OutputText
+				}
+				if t = strings.TrimSpace(t); t != "" {
+					if sb.Len() > 0 {
+						sb.WriteByte('\n')
+					}
+					sb.WriteString(t)
+				}
+			}
+			return strings.TrimSpace(sb.String())
+		}
+	}
+	return ""
 }
 
 func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
@@ -55,52 +156,59 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 		if len(line) == 0 {
 			continue
 		}
-		var row map[string]any
+		if !bytes.Contains(line, claudeMessageKeyBytes) && !bytes.Contains(line, unicodeEscapeBytes) {
+			continue
+		}
+		var row claudeHistoryRow
 		if json.Unmarshal(line, &row) != nil {
 			continue
 		}
-		rowType := firstString(row, "type")
-		msg, _ := row["message"].(map[string]any)
-		if msg == nil || claudeAside(row) {
+		if row.Message == nil || row.IsMeta || row.IsSidechain || row.IsCompactSummary {
 			continue
 		}
-		role := firstString(msg, "role")
+		role := row.Message.Role
 		if role == "" {
-			role = rowType
+			role = row.Type
+		}
+		contentRaw := bytes.TrimSpace(row.Message.Content)
+		if len(contentRaw) == 0 {
+			continue
 		}
 
 		switch role {
 		case "user":
-			switch content := msg["content"].(type) {
-			case string:
-				if txt := strings.TrimSpace(content); txt != "" {
-					items = append(items, protocol.TimelineItem{
-						Type: protocol.TimelineUserMessage,
-						Text: txt,
-					})
-				}
-			case []any:
-				var textParts []string
-				for _, rawBlock := range content {
-					bm, ok := rawBlock.(map[string]any)
-					if !ok {
-						continue
+			switch contentRaw[0] {
+			case '"':
+				var content string
+				if json.Unmarshal(contentRaw, &content) == nil {
+					if txt := strings.TrimSpace(content); txt != "" {
+						items = append(items, protocol.TimelineItem{
+							Type: protocol.TimelineUserMessage,
+							Text: txt,
+						})
 					}
-					switch firstString(bm, "type") {
+				}
+			case '[':
+				var blocks []claudeHistoryBlock
+				if json.Unmarshal(contentRaw, &blocks) != nil {
+					continue
+				}
+				var textParts []string
+				for i := range blocks {
+					bm := &blocks[i]
+					switch bm.Type {
 					case "text":
-						if t := strings.TrimSpace(firstString(bm, "text")); t != "" {
+						if t := strings.TrimSpace(bm.Text); t != "" {
 							textParts = append(textParts, t)
 						}
 					case "tool_result":
-						callID := firstString(bm, "tool_use_id")
-						isErr, _ := bm["is_error"].(bool)
-						outText := extractBlockText(bm["content"])
-						if idx, ok := toolIndex[callID]; ok {
+						outText := extractBlockTextRaw(bm.Content)
+						if idx, ok := toolIndex[bm.ToolUseID]; ok {
 							if items[idx].Detail == nil {
 								items[idx].Detail = &protocol.ToolCallDetail{Type: protocol.ToolDetailUnknown}
 							}
 							items[idx].Detail.Output = outText
-							if isErr {
+							if bm.IsError {
 								items[idx].ToolStatus = protocol.ToolCallFailed
 							} else {
 								items[idx].ToolStatus = protocol.ToolCallCompleted
@@ -109,60 +217,73 @@ func parseClaudeJSONLFile(path string) ([]protocol.TimelineItem, error) {
 					}
 				}
 				if len(textParts) > 0 {
+					text := textParts[0]
+					if len(textParts) > 1 {
+						text = strings.Join(textParts, "\n")
+					}
 					items = append(items, protocol.TimelineItem{
 						Type: protocol.TimelineUserMessage,
-						Text: strings.Join(textParts, "\n"),
+						Text: text,
 					})
 				}
 			}
 
 		case "assistant":
-			switch content := msg["content"].(type) {
-			case string:
-				if txt := strings.TrimSpace(content); txt != "" {
-					items = append(items, protocol.TimelineItem{
-						Type: protocol.TimelineAssistantMessage,
-						Text: txt,
-					})
-				}
-			case []any:
-				var textParts []string
-				for _, rawBlock := range content {
-					bm, ok := rawBlock.(map[string]any)
-					if !ok {
-						continue
+			switch contentRaw[0] {
+			case '"':
+				var content string
+				if json.Unmarshal(contentRaw, &content) == nil {
+					if txt := strings.TrimSpace(content); txt != "" {
+						items = append(items, protocol.TimelineItem{
+							Type: protocol.TimelineAssistantMessage,
+							Text: txt,
+						})
 					}
-					switch firstString(bm, "type") {
+				}
+			case '[':
+				var blocks []claudeHistoryBlock
+				if json.Unmarshal(contentRaw, &blocks) != nil {
+					continue
+				}
+				var textParts []string
+				for i := range blocks {
+					bm := &blocks[i]
+					switch bm.Type {
 					case "thinking":
-						if th := strings.TrimSpace(firstString(bm, "thinking", "text")); th != "" {
+						th := bm.Thinking
+						if th == "" {
+							th = bm.Text
+						}
+						if th = strings.TrimSpace(th); th != "" {
 							items = append(items, protocol.TimelineItem{
 								Type: protocol.TimelineReasoning,
 								Text: th,
 							})
 						}
 					case "tool_use":
-						callID := firstString(bm, "id")
-						toolName := firstString(bm, "name")
-						inputMap, _ := bm["input"].(map[string]any)
-						detail := normalizeToolDetail(toolName, inputMap)
-						toolIndex[callID] = len(items)
+						detail := normalizeToolDetail(bm.Name, bm.Input)
+						toolIndex[bm.ID] = len(items)
 						items = append(items, protocol.TimelineItem{
 							Type:       protocol.TimelineToolCall,
-							CallID:     callID,
-							ToolName:   toolName,
+							CallID:     bm.ID,
+							ToolName:   bm.Name,
 							ToolStatus: protocol.ToolCallCompleted,
 							Detail:     detail,
 						})
 					case "text":
-						if t := strings.TrimSpace(firstString(bm, "text")); t != "" {
+						if t := strings.TrimSpace(bm.Text); t != "" {
 							textParts = append(textParts, t)
 						}
 					}
 				}
 				if len(textParts) > 0 {
+					text := textParts[0]
+					if len(textParts) > 1 {
+						text = strings.Join(textParts, "\n")
+					}
 					items = append(items, protocol.TimelineItem{
 						Type: protocol.TimelineAssistantMessage,
-						Text: strings.Join(textParts, "\n"),
+						Text: text,
 					})
 				}
 			}
@@ -177,7 +298,7 @@ func (c *CodexProvider) ReadSessionHistory(ctx context.Context, providerSessionI
 	if id == "" {
 		return nil, nil
 	}
-	root, err := codexSessionsDir()
+	root, err := codexSessionsDir(c.conf.Env)
 	if err != nil {
 		return nil, err
 	}
@@ -186,6 +307,40 @@ func (c *CodexProvider) ReadSessionHistory(ctx context.Context, providerSessionI
 		return nil, nil
 	}
 	return parseCodexJSONLFile(targetPath)
+}
+
+var (
+	codexResponseItemBytes  = []byte(`"response_item"`)
+	codexEventMsgBytes      = []byte(`"event_msg"`)
+	codexItemCompletedBytes = []byte(`"item.completed"`)
+)
+
+type codexHistoryRow struct {
+	Type    string               `json:"type"`
+	Payload *codexHistoryPayload `json:"payload"`
+	Item    json.RawMessage      `json:"item"`
+}
+
+type codexHistoryPayload struct {
+	Type      string          `json:"type"`
+	Role      string          `json:"role"`
+	Content   json.RawMessage `json:"content"`
+	Summary   json.RawMessage `json:"summary"`
+	CallID    string          `json:"call_id"`
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	Arguments string          `json:"arguments"`
+	Output    json.RawMessage `json:"output"`
+	Message   string          `json:"message"`
+	Text      string          `json:"text"`
+	Item      json.RawMessage `json:"item"`
+}
+
+type codexHistoryItem struct {
+	Type        string          `json:"type"`
+	Text        string          `json:"text"`
+	Content     json.RawMessage `json:"content"`
+	SummaryText []string        `json:"summary_text"`
 }
 
 // parseCodexJSONLFile reads a rollout file. Codex writes what the model was sent and answered (response_item) and, next to it, what the user sees (event_msg), so most messages are there twice, and the model's copy also has the project's instructions and the environment as user messages. Which kinds of events a file has depends on the version that wrote it: it shows the events, and from the model's copy only the kinds of messages without any event and the tool calls without one of their own.
@@ -213,7 +368,11 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 		items = append(items, it)
 		fromModel = append(fromModel, model)
 	}
-	addTool := func(item map[string]any) {
+	addToolRaw := func(rawItem json.RawMessage) {
+		var item map[string]any
+		if json.Unmarshal(rawItem, &item) != nil || item == nil {
+			return
+		}
 		if name, status, detail, ok := codexToolItem(item); ok {
 			add(false, protocol.TimelineItem{Type: protocol.TimelineToolCall, CallID: firstString(item, "id"), ToolName: name, ToolStatus: status, Detail: detail})
 		}
@@ -225,32 +384,43 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 		if len(line) == 0 {
 			continue
 		}
-		var row map[string]any
+		if !bytes.Contains(line, codexResponseItemBytes) &&
+			!bytes.Contains(line, codexEventMsgBytes) &&
+			!bytes.Contains(line, codexItemCompletedBytes) &&
+			!bytes.Contains(line, unicodeEscapeBytes) {
+			continue
+		}
+		var row codexHistoryRow
 		if json.Unmarshal(line, &row) != nil {
 			continue
 		}
-		payload, _ := row["payload"].(map[string]any)
-		switch firstString(row, "type") {
+		switch row.Type {
 		case "response_item":
-			switch firstString(payload, "type") {
+			payload := row.Payload
+			if payload == nil {
+				continue
+			}
+			switch payload.Type {
 			case "message":
-				txt := extractCodexMessageContent(payload["content"])
-				switch firstString(payload, "role") {
+				txt := extractCodexMessageContentRaw(payload.Content)
+				switch payload.Role {
 				case "user":
 					add(true, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: txt})
 				case "assistant":
 					add(true, protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: txt})
 				}
 			case "reasoning":
-				add(true, protocol.TimelineItem{Type: protocol.TimelineReasoning, Text: extractCodexMessageContent(payload["summary"])})
+				add(true, protocol.TimelineItem{Type: protocol.TimelineReasoning, Text: extractCodexMessageContentRaw(payload.Summary)})
 			case "function_call":
-				callID := firstString(payload, "call_id", "id")
-				name := firstString(payload, "name")
-				var argsMap map[string]any
-				if argStr, ok := payload["arguments"].(string); ok {
-					_ = json.Unmarshal([]byte(argStr), &argsMap)
+				callID := payload.CallID
+				if callID == "" {
+					callID = payload.ID
 				}
-				detail := normalizeToolDetail(name, argsMap)
+				var argsMap map[string]any
+				if payload.Arguments != "" {
+					_ = json.Unmarshal([]byte(payload.Arguments), &argsMap)
+				}
+				detail := normalizeToolDetail(payload.Name, argsMap)
 				if detail.Type == protocol.ToolDetailShell && detail.Command == "" {
 					// exec_command calls it cmd, and the older shell tool lists its arguments.
 					command := argsMap["command"]
@@ -263,50 +433,75 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 				add(true, protocol.TimelineItem{
 					Type:       protocol.TimelineToolCall,
 					CallID:     callID,
-					ToolName:   name,
+					ToolName:   payload.Name,
 					ToolStatus: protocol.ToolCallCompleted,
 					Detail:     detail,
 				})
 			case "function_call_output":
-				if idx, ok := toolIndex[firstString(payload, "call_id")]; ok {
-					items[idx].Detail.Output = extractBlockText(payload["output"])
+				if idx, ok := toolIndex[payload.CallID]; ok {
+					items[idx].Detail.Output = extractBlockTextRaw(payload.Output)
 				}
 			}
 
 		case "event_msg":
-			switch firstString(payload, "type") {
+			payload := row.Payload
+			if payload == nil {
+				continue
+			}
+			switch payload.Type {
 			case "user_message":
-				add(false, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: strings.TrimSpace(firstString(payload, "message", "text"))})
+				msg := payload.Message
+				if msg == "" {
+					msg = payload.Text
+				}
+				add(false, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: strings.TrimSpace(msg)})
 			case "agent_message":
-				add(false, protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: strings.TrimSpace(firstString(payload, "message", "text"))})
+				msg := payload.Message
+				if msg == "" {
+					msg = payload.Text
+				}
+				add(false, protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: strings.TrimSpace(msg)})
 			case "agent_reasoning":
-				add(false, protocol.TimelineItem{Type: protocol.TimelineReasoning, Text: strings.TrimSpace(firstString(payload, "text"))})
+				add(false, protocol.TimelineItem{Type: protocol.TimelineReasoning, Text: strings.TrimSpace(payload.Text)})
 			case "item_completed":
-				item, _ := payload["item"].(map[string]any)
-				switch firstString(item, "type") {
+				if len(payload.Item) == 0 {
+					continue
+				}
+				var it codexHistoryItem
+				if json.Unmarshal(payload.Item, &it) != nil {
+					continue
+				}
+				switch it.Type {
 				case "UserMessage":
-					add(false, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: extractCodexMessageContent(item["content"])})
+					add(false, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: extractCodexMessageContentRaw(it.Content)})
 				case "AgentMessage":
-					add(false, protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: extractCodexMessageContent(item["content"])})
+					add(false, protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: extractCodexMessageContentRaw(it.Content)})
 				case "Reasoning":
-					var parts []string
-					if summary, ok := item["summary_text"].([]any); ok {
-						for _, p := range summary {
-							if s, _ := p.(string); s != "" {
-								parts = append(parts, s)
+					var sb strings.Builder
+					for _, s := range it.SummaryText {
+						if s != "" {
+							if sb.Len() > 0 {
+								sb.WriteByte('\n')
 							}
+							sb.WriteString(s)
 						}
 					}
-					add(false, protocol.TimelineItem{Type: protocol.TimelineReasoning, Text: strings.TrimSpace(strings.Join(parts, "\n"))})
+					add(false, protocol.TimelineItem{Type: protocol.TimelineReasoning, Text: strings.TrimSpace(sb.String())})
 				default:
-					addTool(item)
+					addToolRaw(payload.Item)
 				}
 			}
 
 		case "item.completed":
-			item, _ := row["item"].(map[string]any)
-			txt := strings.TrimSpace(firstString(item, "text"))
-			switch firstString(item, "type") {
+			if len(row.Item) == 0 {
+				continue
+			}
+			var it codexHistoryItem
+			if json.Unmarshal(row.Item, &it) != nil {
+				continue
+			}
+			txt := strings.TrimSpace(it.Text)
+			switch it.Type {
 			case "user_message":
 				add(false, protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: txt})
 			case "agent_message":
@@ -314,7 +509,7 @@ func parseCodexJSONLFile(path string) ([]protocol.TimelineItem, error) {
 			case "reasoning":
 				add(false, protocol.TimelineItem{Type: protocol.TimelineReasoning, Text: txt})
 			default:
-				addTool(item)
+				addToolRaw(row.Item)
 			}
 		}
 	}

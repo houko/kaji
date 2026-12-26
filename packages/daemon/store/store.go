@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -109,6 +110,19 @@ func (s *Store) refuseAgentDatabase(homeDir string) error {
 		return fmt.Errorf("%w: nothing was changed. Go back to the earlier version, or move %s away to start fresh", ErrAgentDatabase, homeDir)
 	}
 	return nil
+}
+
+// CheckReadable reports ErrAgentDatabase when this version cannot read the database of homeDir. Ask it before a running daemon is stopped for one of this version. A home without a database is fine.
+func CheckReadable(homeDir string) error {
+	if _, err := os.Stat(filepath.Join(homeDir, "kaji.db")); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	s, err := openDatabase(homeDir)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	return s.refuseAgentDatabase(homeDir)
 }
 
 // OpenSecrets opens just the sealed records for the offline config CLI, without running unrelated daemon migrations.
@@ -396,7 +410,13 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateMirrors(); err != nil {
 		return err
 	}
-	return s.migrateCloudNodes()
+	if err := s.migrateCloudNodes(); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(cloudChargesSchema); err != nil {
+		return err
+	}
+	return s.migrateFleetMembers()
 }
 
 func (s *Store) migrateTimelineColumns() error {
@@ -509,7 +529,7 @@ func (s *Store) saveProject(p protocol.Project) (protocol.Project, error) {
 		`, p.ID, p.Path, p.Name, bytesToString(b), p.Sequence, now.UnixNano())
 	}
 	if err == nil && s.cache != nil {
-		s.cache.setProject(p.ID, p.Path, b)
+		s.cache.setProject(p.ID, p.Path, p.Name, b)
 	}
 	return p, err
 }
@@ -539,7 +559,7 @@ func (s *Store) GetProject(id string) (protocol.Project, bool, error) {
 		return p, true, err
 	}
 	if s.cache != nil {
-		s.cache.setProject(p.ID, p.Path, raw)
+		s.cache.setProject(p.ID, p.Path, p.Name, raw)
 	}
 	return p, true, nil
 }
@@ -569,7 +589,7 @@ func (s *Store) FindProjectByPath(path string) (protocol.Project, bool, error) {
 		return p, true, err
 	}
 	if s.cache != nil {
-		s.cache.setProject(p.ID, p.Path, raw)
+		s.cache.setProject(p.ID, p.Path, p.Name, raw)
 	}
 	return p, true, nil
 }
@@ -813,7 +833,7 @@ func (s *Store) ScanWorkspaces(includeArchived bool) ([]protocol.Workspace, []Un
 		}
 	}
 	if rows == nil && err == nil {
-		query := `SELECT id, project_id, cwd, data FROM workspaces`
+		query := `SELECT rowid, data FROM workspaces`
 		if !includeArchived {
 			query += ` WHERE archived = 0`
 		}
@@ -826,25 +846,40 @@ func (s *Store) ScanWorkspaces(includeArchived bool) ([]protocol.Workspace, []Un
 	defer rows.Close()
 	var list []protocol.Workspace
 	var unreadable []UnreadableRow
+	var badRowIDs []int64
+	var badErrs []error
+	var rowid int64
 	var raw string
+	scanArgs := []any{&rowid, &raw}
 	for rows.Next() {
-		var row UnreadableRow
-		if err := rows.Scan(&row.ID, &row.ParentID, &row.Cwd, &raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, nil, err
 		}
 		if list == nil {
-			list = make([]protocol.Workspace, 0, 16)
+			list = make([]protocol.Workspace, 0, 48)
 		}
 		list = append(list, protocol.Workspace{})
 		if err := unmarshalWorkspaceFast(raw, &list[len(list)-1]); err != nil {
 			list = list[:len(list)-1]
-			s.tellUnreadable("workspaces", row.ID, err)
-			unreadable = append(unreadable, row)
+			badRowIDs = append(badRowIDs, rowid)
+			badErrs = append(badErrs, err)
 			continue
 		}
 	}
+	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
+	}
+	for i, id := range badRowIDs {
+		var row UnreadableRow
+		// Whoever asks may be about to delete a folder that this row uses, so the row is not left out without a word.
+		if err := s.roDB().QueryRow(`SELECT id, project_id, cwd FROM workspaces WHERE rowid = ?`, id).Scan(&row.ID, &row.ParentID, &row.Cwd); errors.Is(err, sql.ErrNoRows) {
+			continue // deleted in the meantime
+		} else if err != nil {
+			return nil, nil, errors.Join(badErrs[i], err)
+		}
+		s.tellUnreadable("workspaces", row.ID, badErrs[i])
+		unreadable = append(unreadable, row)
 	}
 	if s.cache != nil {
 		s.cache.setWorkspaceList(includeArchived, gen, list, unreadable)
@@ -992,14 +1027,43 @@ func (s *Store) DeleteLabel(id string) error {
 
 // --- Sessions ---
 
+// sessionFinish is the Finish of a session that is saved at now. Every change of a session is saved here, so this is where it is found to be done; a later save, as of a new title or by the next daemon, keeps the time. Leaving the archive starts the time anew.
+func sessionFinish(a *protocol.SessionSnapshot, now time.Time) *protocol.SessionFinish {
+	f := a.Finish
+	switch state := protocol.SessionHookState(*a); {
+	case state == protocol.HookStateArchived:
+		if f != nil && f.AutoArchived {
+			return f
+		}
+		return nil
+	case !protocol.SessionStateFinished(state):
+		return nil
+	case f == nil || f.AutoArchived:
+		return &protocol.SessionFinish{At: now}
+	}
+	return f
+}
+
 func (s *Store) SaveSession(a protocol.SessionSnapshot) (protocol.SessionSnapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
+	a.UpdatedAt = now
+	return s.saveSessionLocked(a, now)
+}
+
+// SaveFinishedSession saves what the daemon itself did with a finished session: that it archived it, or why it keeps it. Nobody used the session, so its UpdatedAt stays.
+func (s *Store) SaveFinishedSession(a protocol.SessionSnapshot) (protocol.SessionSnapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.saveSessionLocked(a, time.Now().UTC())
+}
+
+func (s *Store) saveSessionLocked(a protocol.SessionSnapshot, now time.Time) (protocol.SessionSnapshot, error) {
 	if a.CreatedAt.IsZero() {
 		a.CreatedAt = now
 	}
-	a.UpdatedAt = now
+	a.Finish = sessionFinish(&a, now)
 	s.sessionSeq++
 	a.Sequence = s.sessionSeq
 	bp := getTimelineJSONBuf()
@@ -1015,13 +1079,13 @@ func (s *Store) SaveSession(a protocol.SessionSnapshot) (protocol.SessionSnapsho
 		arch = 1
 	}
 	if s.stmts != nil && s.stmts.upsertAgent != nil {
-		_, err = s.stmts.upsertAgent.Exec(a.ID, a.WorkspaceID, a.Cwd, arch, bytesToString(b), a.Sequence, now.UnixNano())
+		_, err = s.stmts.upsertAgent.Exec(a.ID, a.WorkspaceID, a.Cwd, arch, bytesToString(b), a.Sequence, a.UpdatedAt.UnixNano())
 	} else {
 		_, err = s.db.Exec(`
 			INSERT INTO sessions(id, workspace_id, cwd, archived, data, seq, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, cwd=excluded.cwd, archived=excluded.archived, data=excluded.data, seq=excluded.seq, updated_at=excluded.updated_at
-		`, a.ID, a.WorkspaceID, a.Cwd, arch, bytesToString(b), a.Sequence, now.UnixNano())
+		`, a.ID, a.WorkspaceID, a.Cwd, arch, bytesToString(b), a.Sequence, a.UpdatedAt.UnixNano())
 	}
 	if err != nil {
 		return a, err
@@ -1139,7 +1203,7 @@ func (s *Store) ScanSessions(workspaceID string, includeArchived bool) ([]protoc
 		if !includeArchived {
 			where = append(where, "archived = 0")
 		}
-		q := `SELECT id, workspace_id, cwd, data FROM sessions`
+		q := `SELECT rowid, data FROM sessions`
 		if len(where) > 0 {
 			q += ` WHERE ` + strings.Join(where, " AND ")
 		}
@@ -1153,10 +1217,13 @@ func (s *Store) ScanSessions(workspaceID string, includeArchived bool) ([]protoc
 	var out []protocol.SessionSnapshot
 	var unreadable []UnreadableRow
 	var entries []cachedAgent
+	var badRowIDs []int64
+	var badErrs []error
+	var rowid int64
 	var raw string
+	scanArgs := []any{&rowid, &raw}
 	for rows.Next() {
-		var row UnreadableRow
-		if err := rows.Scan(&row.ID, &row.ParentID, &row.Cwd, &raw); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, nil, err
 		}
 		if out == nil {
@@ -1165,8 +1232,8 @@ func (s *Store) ScanSessions(workspaceID string, includeArchived bool) ([]protoc
 		out = append(out, protocol.SessionSnapshot{})
 		if err := unmarshalSessionSnapshotFast(raw, &out[len(out)-1]); err != nil {
 			out = out[:len(out)-1]
-			s.tellUnreadable("sessions", row.ID, err)
-			unreadable = append(unreadable, row)
+			badRowIDs = append(badRowIDs, rowid)
+			badErrs = append(badErrs, err)
 			continue
 		}
 		if s.cache != nil {
@@ -1176,8 +1243,20 @@ func (s *Store) ScanSessions(workspaceID string, includeArchived bool) ([]protoc
 			entries = append(entries, makeCachedAgent(out[len(out)-1], stringBytes(raw)))
 		}
 	}
+	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
+	}
+	for i, id := range badRowIDs {
+		var row UnreadableRow
+		// Whoever asks may be about to delete a folder that this row uses, so the row is not left out without a word.
+		if err := s.roDB().QueryRow(`SELECT id, workspace_id, cwd FROM sessions WHERE rowid = ?`, id).Scan(&row.ID, &row.ParentID, &row.Cwd); errors.Is(err, sql.ErrNoRows) {
+			continue // deleted in the meantime
+		} else if err != nil {
+			return nil, nil, errors.Join(badErrs[i], err)
+		}
+		s.tellUnreadable("sessions", row.ID, badErrs[i])
+		unreadable = append(unreadable, row)
 	}
 	if s.cache != nil {
 		s.cache.setAgentList(workspaceID, includeArchived, gen, entries, unreadable)
@@ -2009,11 +2088,12 @@ func (s *Store) FetchTimeline(sessionID string, afterSeq int64, limit int, inclu
 		}
 	}
 	if rows == nil && err == nil {
-		query := `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND seq > ?`
-		if !includeRetired {
-			query += ` AND retired = 0`
+		var query string
+		if includeRetired {
+			query = `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?`
+		} else {
+			query = `SELECT epoch, seq, ts, item_json FROM timeline_rows WHERE session_id = ? AND retired = 0 AND seq > ? ORDER BY seq ASC LIMIT ?`
 		}
-		query += ` ORDER BY seq ASC LIMIT ?`
 		rows, err = s.roDB().Query(query, sessionID, afterSeq, limit+1)
 	}
 	if err != nil {
@@ -2021,19 +2101,32 @@ func (s *Store) FetchTimeline(sessionID string, afterSeq int64, limit int, inclu
 	}
 	defer rows.Close()
 	out := make([]protocol.TimelineRow, 0, min(limit+1, 256))
-	var itemJSON string
-	var slab detailSlab
+	var (
+		epoch    int
+		seq      int64
+		retired  int
+		tsNano   int64
+		itemJSON string
+		slab     detailSlab
+	)
+	var scanArgs []any
+	if includeRetired {
+		scanArgs = []any{&epoch, &seq, &retired, &tsNano, &itemJSON}
+	} else {
+		scanArgs = []any{&epoch, &seq, &tsNano, &itemJSON}
+	}
 	for rows.Next() {
-		out = append(out, protocol.TimelineRow{SessionID: sessionID})
-		r := &out[len(out)-1]
-		var retired int
-		var tsNano int64
-		if err := rows.Scan(&r.Epoch, &r.Sequence, &retired, &tsNano, &itemJSON); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, false, 0, err
 		}
-		r.Retired = retired != 0
-		r.Timestamp = time.Unix(0, tsNano).UTC()
-		if err := unmarshalTimelineItemFast(itemJSON, &r.Item, &slab); err != nil {
+		out = append(out, protocol.TimelineRow{
+			SessionID: sessionID,
+			Epoch:     epoch,
+			Sequence:  seq,
+			Retired:   includeRetired && retired != 0,
+			Timestamp: time.Unix(0, tsNano).UTC(),
+		})
+		if err := unmarshalTimelineItemFast(itemJSON, &out[len(out)-1].Item, &slab); err != nil {
 			return nil, false, 0, err
 		}
 	}

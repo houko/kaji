@@ -161,14 +161,18 @@ func sessionAttentionPtr(a *protocol.SessionSnapshot) state.AttentionKind {
 	return state.AttentionIdle
 }
 
-func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
+func fillSessionIndex(all []protocol.SessionSnapshot, byWS map[string]int, entries []wsSummaryEntry) (map[string]int, []wsSummaryEntry) {
+	clear(byWS)
+	entries = entries[:0]
 	if len(all) == 0 {
-		return sessionIndex{}
+		return byWS, entries
 	}
 	n := len(all)
-	capHint := n/2 + 1
-	byWS := make(map[string]int, capHint)
-	entries := make([]wsSummaryEntry, 0, capHint)
+	if byWS == nil {
+		capHint := n/2 + 1
+		byWS = make(map[string]int, capHint)
+		entries = make([]wsSummaryEntry, 0, capHint)
+	}
 
 	trackPtr := wsBuildTrackPool.Get().(*[]wsBuildTrack)
 	tracks := (*trackPtr)[:0]
@@ -177,25 +181,35 @@ func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
 		wsBuildTrackPool.Put(trackPtr)
 	}()
 
+	lastWS := ""
+	lastIdx := -1
 	for i := range all {
 		a := &all[i]
 		wsID := a.WorkspaceID
-		idx, ok := byWS[wsID]
-		if !ok {
-			idx = len(entries)
-			byWS[wsID] = idx
-			entries = append(entries, wsSummaryEntry{
-				head: i,
-				summary: wsSessionSummary{
-					bucket:       protocol.BucketDone,
-					bucketRank:   5,
-					kind:         state.AttentionIdle,
-					activity:     protocol.ActivityIdle,
-					scheduleOnly: true,
-					hasAny:       true,
-				},
-			})
-			tracks = append(tracks, wsBuildTrack{tail: i, winIdx: -1})
+		var idx int
+		if lastIdx >= 0 && wsID == lastWS {
+			idx = lastIdx
+		} else {
+			var ok bool
+			idx, ok = byWS[wsID]
+			if !ok {
+				idx = len(entries)
+				byWS[wsID] = idx
+				entries = append(entries, wsSummaryEntry{
+					head: i,
+					summary: wsSessionSummary{
+						bucket:       protocol.BucketDone,
+						bucketRank:   5,
+						kind:         state.AttentionIdle,
+						activity:     protocol.ActivityIdle,
+						scheduleOnly: true,
+						hasAny:       true,
+					},
+				})
+				tracks = append(tracks, wsBuildTrack{tail: i, winIdx: -1})
+			}
+			lastWS = wsID
+			lastIdx = idx
 		}
 		e := &entries[idx].summary
 		tr := &tracks[idx]
@@ -324,6 +338,14 @@ func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
 			}
 		}
 	}
+	return byWS, entries
+}
+
+func buildSessionIndex(all []protocol.SessionSnapshot) sessionIndex {
+	if len(all) == 0 {
+		return sessionIndex{}
+	}
+	byWS, entries := fillSessionIndex(all, nil, nil)
 	return sessionIndex{all: all, byWS: byWS, entries: entries}
 }
 
@@ -364,14 +386,29 @@ func (ix sessionIndex) sessionTitle(sessionID string) string {
 	return ""
 }
 
-// sidebarIndex holds list-wide indexed memos and O(1) selectors shared by every row in a sidebar mount.
+var defaultWSSessionSummary = wsSessionSummary{bucket: protocol.BucketDone, bucketRank: 5, kind: state.AttentionIdle}
+
+type keyedSig[T comparable] struct {
+	sig  *core.Signal[T]
+	refs int
+}
+
+// sidebarIndex holds list-wide indexed memos, keyed per-row signal dispatchers, and O(1) selectors shared by every row in a sidebar mount.
 type sidebarIndex struct {
+	scope             *core.Scope
+	app               *state.AppState
 	now               *core.Signal[time.Time]
-	sessions          *core.Memo[sessionIndex]
+	byWS              map[string]int
+	entries           []wsSummaryEntry
+	summarySigs       map[string]*keyedSig[wsSessionSummary]
+	curPicked         map[string]struct{}
+	nextPicked        map[string]struct{}
+	pickedSigs        map[string]*keyedSig[bool]
+	projectColors     *core.Memo[map[string]string]
+	labelsByID        *core.Memo[map[string]protocol.WorkspaceLabel]
 	hasChild          *core.Memo[map[string]bool]
 	openTabs          *core.Memo[map[string]bool]
 	jumpSlots         *core.Memo[map[string]int]
-	picked            *core.Memo[map[string]struct{}]
 	isSelected        func(string) bool
 	isSelectedSession func(string) bool
 	isCursor          func(string) bool
@@ -381,11 +418,88 @@ type sidebarIndex struct {
 func newSidebarIndex(cx *core.Scope, app *state.AppState, order func() []string, cursor func() string) *sidebarIndex {
 	sh := app.Shell
 	now := usageview.MinuteClock(cx)
-	sessions := core.NewMemoFunc(cx, func() sessionIndex {
-		return buildSessionIndex(app.Sessions.Get())
-	}, nil)
 
-	hasChild := core.NewMemoFunc(cx, func() map[string]bool {
+	idx := &sidebarIndex{
+		scope:       cx,
+		app:         app,
+		now:         now,
+		summarySigs: make(map[string]*keyedSig[wsSessionSummary], 64),
+		curPicked:   make(map[string]struct{}),
+		nextPicked:  make(map[string]struct{}),
+		pickedSigs:  make(map[string]*keyedSig[bool], 64),
+	}
+
+	// Populate initial snapshot synchronously so rows mounted in this render read current values immediately.
+	idx.byWS, idx.entries = fillSessionIndex(app.Sessions.GetUntracked(), nil, nil)
+	for _, id := range sh.SelectedWorkspaceIDs.GetUntracked() {
+		idx.curPicked[id] = struct{}{}
+	}
+
+	// Single effect updates only the per-workspace summary signals whose aggregated state actually changed, reusing byWS/entries with zero steady-state map allocations.
+	cx.Effect(func() {
+		all := app.Sessions.Get()
+		idx.byWS, idx.entries = fillSessionIndex(all, idx.byWS, idx.entries)
+		for wsID, entry := range idx.summarySigs {
+			next := defaultWSSessionSummary
+			if i, ok := idx.byWS[wsID]; ok {
+				next = idx.entries[i].summary
+			}
+			if entry.sig.GetUntracked() != next {
+				entry.sig.Set(next)
+			}
+		}
+	})
+
+	// Single effect diffs picked workspace IDs and updates only the rows whose picked state flipped.
+	cx.Effect(func() {
+		ids := sh.SelectedWorkspaceIDs.Get()
+		clear(idx.nextPicked)
+		for _, id := range ids {
+			idx.nextPicked[id] = struct{}{}
+			if _, was := idx.curPicked[id]; !was {
+				if entry := idx.pickedSigs[id]; entry != nil {
+					entry.sig.Set(true)
+				}
+			}
+		}
+		for id := range idx.curPicked {
+			if _, still := idx.nextPicked[id]; !still {
+				if entry := idx.pickedSigs[id]; entry != nil {
+					entry.sig.Set(false)
+				}
+			}
+		}
+		idx.curPicked, idx.nextPicked = idx.nextPicked, idx.curPicked
+	})
+
+	idx.projectColors = core.NewMemoFunc(cx, func() map[string]string {
+		projects := app.Projects.Get()
+		var m map[string]string
+		for i := range projects {
+			p := &projects[i]
+			if p.ID != "" && protocol.ValidColorToken(p.IconColor) {
+				if m == nil {
+					m = make(map[string]string, 8)
+				}
+				m[p.ID] = p.IconColor
+			}
+		}
+		return m
+	}, maps.Equal)
+
+	idx.labelsByID = core.NewMemoFunc(cx, func() map[string]protocol.WorkspaceLabel {
+		all := app.Labels.Get()
+		if len(all) == 0 {
+			return nil
+		}
+		m := make(map[string]protocol.WorkspaceLabel, len(all))
+		for i := range all {
+			m[all[i].ID] = all[i]
+		}
+		return m
+	}, maps.Equal)
+
+	idx.hasChild = core.NewMemoFunc(cx, func() map[string]bool {
 		all := app.Workspaces.Get()
 		m := make(map[string]bool)
 		for _, w := range all {
@@ -396,7 +510,7 @@ func newSidebarIndex(cx *core.Scope, app *state.AppState, order func() []string,
 		return m
 	}, maps.Equal)
 
-	openTabs := core.NewMemoFunc(cx, func() map[string]bool {
+	idx.openTabs = core.NewMemoFunc(cx, func() map[string]bool {
 		tabs := app.OpenWorkspaceTabs.Get()
 		m := make(map[string]bool, len(tabs))
 		for _, id := range tabs {
@@ -405,7 +519,7 @@ func newSidebarIndex(cx *core.Scope, app *state.AppState, order func() []string,
 		return m
 	}, maps.Equal)
 
-	jumpSlots := core.NewMemoFunc(cx, func() map[string]int {
+	idx.jumpSlots = core.NewMemoFunc(cx, func() map[string]int {
 		ids := order()
 		limit := min(len(ids), state.JumpSlots)
 		m := make(map[string]int, limit)
@@ -417,49 +531,84 @@ func newSidebarIndex(cx *core.Scope, app *state.AppState, order func() []string,
 		return m
 	}, maps.Equal)
 
-	picked := core.NewMemoFunc(cx, func() map[string]struct{} {
-		ids := sh.SelectedWorkspaceIDs.Get()
-		if len(ids) == 0 {
-			return nil
-		}
-		m := make(map[string]struct{}, len(ids))
-		for _, id := range ids {
-			m[id] = struct{}{}
-		}
-		return m
-	}, maps.Equal)
-
-	isSelected := core.NewSelector(cx, func() string {
+	idx.isSelected = core.NewSelector(cx, func() string {
 		if app.ActiveNav.Get() == state.NavWorkspace {
 			return app.SelectedWorkspaceID.Get()
 		}
 		return ""
 	})
-	isSelectedSession := core.NewSelector(cx, app.SelectedSessionID.Get)
-	isCursor := core.NewSelector(cx, cursor)
-	snoozeOpen := core.NewSelector(cx, sh.SidebarSnoozeMenu.Get)
+	idx.isSelectedSession = core.NewSelector(cx, app.SelectedSessionID.Get)
+	idx.isCursor = core.NewSelector(cx, cursor)
+	idx.snoozeOpen = core.NewSelector(cx, sh.SidebarSnoozeMenu.Get)
 
-	return &sidebarIndex{
-		now:               now,
-		sessions:          sessions,
-		hasChild:          hasChild,
-		openTabs:          openTabs,
-		jumpSlots:         jumpSlots,
-		picked:            picked,
-		isSelected:        isSelected,
-		isSelectedSession: isSelectedSession,
-		isCursor:          isCursor,
-		snoozeOpen:        snoozeOpen,
-	}
+	return idx
 }
 
-func (idx *sidebarIndex) isPicked(wsID string) bool {
-	m := idx.picked.Get()
-	if len(m) == 0 {
-		return false
+func (idx *sidebarIndex) currentSummary(wsID string) wsSessionSummary {
+	if i, ok := idx.byWS[wsID]; ok {
+		return idx.entries[i].summary
 	}
-	_, ok := m[wsID]
-	return ok
+	return defaultWSSessionSummary
+}
+
+func (idx *sidebarIndex) summaryFor(rowScope *core.Scope, wsID string) func() wsSessionSummary {
+	entry := idx.summarySigs[wsID]
+	if entry == nil {
+		entry = &keyedSig[wsSessionSummary]{sig: core.NewSignal(idx.scope, idx.currentSummary(wsID))}
+		idx.summarySigs[wsID] = entry
+	}
+	entry.refs++
+	rowScope.Cleanup(func() {
+		entry.refs--
+		if entry.refs == 0 && idx.summarySigs[wsID] == entry {
+			delete(idx.summarySigs, wsID)
+		}
+	})
+	return entry.sig.Get
+}
+
+func (idx *sidebarIndex) pickedFor(rowScope *core.Scope, wsID string) func() bool {
+	entry := idx.pickedSigs[wsID]
+	if entry == nil {
+		_, initial := idx.curPicked[wsID]
+		entry = &keyedSig[bool]{sig: core.NewSignal(idx.scope, initial)}
+		idx.pickedSigs[wsID] = entry
+	}
+	entry.refs++
+	rowScope.Cleanup(func() {
+		entry.refs--
+		if entry.refs == 0 && idx.pickedSigs[wsID] == entry {
+			delete(idx.pickedSigs, wsID)
+		}
+	})
+	return entry.sig.Get
+}
+
+func (idx *sidebarIndex) tintFor(w protocol.Workspace) string {
+	if protocol.ValidColorToken(w.Color) {
+		return w.Color
+	}
+	if w.ProjectID == "" {
+		return ""
+	}
+	return idx.projectColors.Get()[w.ProjectID]
+}
+
+func (idx *sidebarIndex) labelsFor(w protocol.Workspace) []protocol.WorkspaceLabel {
+	if len(w.LabelIDs) == 0 {
+		return nil
+	}
+	byID := idx.labelsByID.Get()
+	if len(byID) == 0 {
+		return nil
+	}
+	out := make([]protocol.WorkspaceLabel, 0, len(w.LabelIDs))
+	for _, id := range w.LabelIDs {
+		if l, ok := byID[id]; ok {
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 func (st wsSessionSummary) canOpenInSplit(selectedSessionID func() string) bool {
@@ -467,26 +616,6 @@ func (st wsSessionSummary) canOpenInSplit(selectedSessionID func() string) bool 
 		return true
 	}
 	return st.splitCandidateCount == 1 && st.splitOnlyID != selectedSessionID()
-}
-
-func (idx *sidebarIndex) summaryFor(wsID string) wsSessionSummary {
-	ix := idx.sessions.Get()
-	if i, ok := ix.byWS[wsID]; ok {
-		return ix.entries[i].summary
-	}
-	return wsSessionSummary{bucket: protocol.BucketDone, bucketRank: 5, kind: state.AttentionIdle}
-}
-
-func (idx *sidebarIndex) sessionsFor(wsID string) []protocol.SessionSnapshot {
-	return idx.sessions.Get().sessionsFor(wsID)
-}
-
-func (idx *sidebarIndex) hasSettled(wsID string) bool {
-	ix := idx.sessions.Get()
-	if i, ok := ix.byWS[wsID]; ok {
-		return ix.entries[i].summary.hasSettled
-	}
-	return false
 }
 
 func (idx *sidebarIndex) hasActiveDescendant(wsID string) bool {
@@ -499,6 +628,43 @@ func (idx *sidebarIndex) isOpenTab(wsID string) bool {
 
 func (idx *sidebarIndex) jumpHint(wsID string) int {
 	return idx.jumpSlots.Get()[wsID]
+}
+
+func provenanceOfSummary(w protocol.Workspace, st wsSessionSummary) protocol.WorkspaceProvenance {
+	if w.ArenaGroupID != "" {
+		return protocol.ProvenanceArena
+	}
+	if w.CreatedBy != "" {
+		return w.CreatedBy
+	}
+	if st.hasAny && st.scheduleOnly {
+		return protocol.ProvenanceSchedule
+	}
+	return protocol.ProvenanceUser
+}
+
+// provenanceTextFromSummary matches state.WorkspaceProvenanceText without subscribing every row to the full session index.
+func provenanceTextFromSummary(cx *core.Scope, app *state.AppState, w protocol.Workspace, st wsSessionSummary) string {
+	switch provenanceOfSummary(w, st) {
+	case protocol.ProvenanceCLI:
+		return locales.WorkspaceCreatedByCLI(cx)
+	case protocol.ProvenanceMCPSession:
+		if w.CreatorSessionID != "" {
+			for _, a := range app.Sessions.Get() {
+				if a.ID == w.CreatorSessionID && a.Title != "" {
+					return locales.WorkspaceCreatedByNamedSession(cx, a.Title)
+				}
+			}
+		}
+		return locales.WorkspaceCreatedBySession(cx)
+	case protocol.ProvenanceOtherClient:
+		return locales.WorkspaceCreatedByOtherClient(cx)
+	case protocol.ProvenanceSchedule:
+		return locales.WorkspaceCreatedBySchedule(cx)
+	case protocol.ProvenanceArena:
+		return locales.WorkspaceCreatedByArena(cx)
+	}
+	return locales.WorkspaceCreatedByUser(cx)
 }
 
 // rowSessionFrom mirrors AppState.WorkspaceSessionID + title lookup over a workspace's pre-filtered sessions slice.

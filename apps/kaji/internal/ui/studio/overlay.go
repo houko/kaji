@@ -813,8 +813,10 @@ func (w *world) officeLabelsWith(d *core.Drawing, sp screenProjector, f Floor) b
 	}
 	w.spreadTagsBuf(tags)
 	w.tagScratch = tags
+	pulse55 := .5 + .5*sin(w.elapsed*5.5)
+	pulse5 := .5 + .5*sin(w.elapsed*5)
 	for _, t := range tags {
-		w.drawTag(d, t)
+		w.drawTagWithPulse(d, t, pulse55, pulse5)
 		if t.compact {
 			w.signs = append(w.signs, signHit{room: t.room, seat: t.p.seat, x0: t.x - t.w/2 - 3, y0: t.y - 17, x1: t.x + t.w/2 + 3, y1: t.y + 7})
 		}
@@ -1004,6 +1006,10 @@ func spreadTagsWith(tags []tag, order []int) {
 
 // drawTag draws a person's name capsule, with the bobbing diamond over the lead, the selected seat and the active worker; a calling lead shows the bubble instead of the diamond.
 func (w *world) drawTag(d *core.Drawing, t tag) {
+	w.drawTagWithPulse(d, t, .5+.5*sin(w.elapsed*5.5), .5+.5*sin(w.elapsed*5))
+}
+
+func (w *world) drawTagWithPulse(d *core.Drawing, t tag, pulse55, pulse5 float32) {
 	x, y := t.x, t.y
 	if t.compact {
 		const h = float32(20)
@@ -1027,8 +1033,7 @@ func (w *world) drawTag(d *core.Drawing, t tag) {
 		dot := SeatStatusColor(t.status)
 		dx, dy := left+10, top+h/2
 		if t.status == SeatWorking || t.status == SeatAttention || t.status == SeatError || t.status == SeatCelebrating {
-			pulse := .5 + .5*sin(w.elapsed*5.5)
-			d.SetFillColor(ui.Alpha(dot, .38*(1-pulse))).BeginPath().Ellipse(dx, dy, 3.5+4*pulse, 3.5+4*pulse).Fill()
+			d.SetFillColor(ui.Alpha(dot, .38*(1-pulse55))).BeginPath().Ellipse(dx, dy, 3.5+4*pulse55, 3.5+4*pulse55).Fill()
 		}
 		d.SetFillColor(dot).BeginPath().Ellipse(dx, dy, 3.5, 3.5).Fill()
 		d.SetFillColor(core.RGB(0xffffff)).FillText(t.name, left+18, top+13.8, controlTagFont)
@@ -1037,7 +1042,7 @@ func (w *world) drawTag(d *core.Drawing, t tag) {
 			if t.status == SeatError {
 				beaconColor = core.RGB(0xff5f57)
 			}
-			by := top - 11 + 2.5*sin(w.elapsed*5)
+			by := top - 11 + 2.5*(2*pulse5-1)
 			d.SetFillColor(beaconColor).BeginPath().Ellipse(x, by, 8.5, 8.5).Fill()
 			bFont := core.Font{Size: 12, Weight: core.FontWeightBold}
 			btw := float32(d.TextMetrics("!", bFont).Width)
@@ -1262,37 +1267,61 @@ func (w *world) officeChart(d *core.Drawing, cam *scene3d.Camera, width, height 
 	return w.officeChartWith(d, newScreenProjector(cam, width, height), f)
 }
 
+// chartProj projects floor-plane (y=0) points onto screen coordinates without closure overhead.
+type chartProj struct {
+	d            *core.Drawing
+	m0, m8, m12  float32
+	m1, m9, m13  float32
+	m3, m11, m15 float32
+	halfW, halfH float32
+}
+
+func newChartProj(d *core.Drawing, sp screenProjector) chartProj {
+	vp := &sp.vp
+	return chartProj{
+		d:   d,
+		m0:  vp[0],
+		m8:  vp[8],
+		m12: vp[12],
+		m1:  vp[1],
+		m9:  vp[9],
+		m13: vp[13],
+		m3:  vp[3],
+		m11: vp[11],
+		m15: vp[15],
+		halfW: sp.halfW,
+		halfH: sp.halfH,
+	}
+}
+
+func (cp *chartProj) projectXZ(x, z float32) math3d.Vec2 {
+	cw := cp.m3*x + cp.m11*z + cp.m15
+	if cw <= 1e-6 {
+		return math3d.Vec2{}
+	}
+	invW := 1 / cw
+	cx := (cp.m0*x + cp.m8*z + cp.m12) * invW
+	cy := (cp.m1*x + cp.m9*z + cp.m13) * invW
+	return math3d.Vec2{X: (cx + 1) * cp.halfW, Y: (1 - cy) * cp.halfH}
+}
+
+func (cp *chartProj) addQuad(x0, z0, x1, z1 float32) {
+	a, b, c, e := cp.projectXZ(x0, z0), cp.projectXZ(x1, z0), cp.projectXZ(x1, z1), cp.projectXZ(x0, z1)
+	cp.d.MoveTo(a.X, a.Y).LineTo(b.X, b.Y).LineTo(c.X, c.Y).LineTo(e.X, e.Y).ClosePath()
+}
+
+func (cp *chartProj) addLine(x0, z0, x1, z1 float32) {
+	a, b := cp.projectXZ(x0, z0), cp.projectXZ(x1, z1)
+	cp.d.MoveTo(a.X, a.Y).LineTo(b.X, b.Y)
+}
+
 func (w *world) officeChartWith(d *core.Drawing, sp screenProjector, f Floor) bool {
 	layout := f.storey()
 	if !f.Office || f.Crews == nil {
 		return false
 	}
 	width, height := sp.width, sp.height
-	vp := &sp.vp
-	halfW, halfH := sp.halfW, sp.halfH
-	projectXZ := func(x, z float32) math3d.Vec2 {
-		cw := vp[3]*x + vp[11]*z + vp[15]
-		if cw <= 1e-6 {
-			return math3d.Vec2{}
-		}
-		invW := 1 / cw
-		cx := (vp[0]*x + vp[8]*z + vp[12]) * invW
-		cy := (vp[1]*x + vp[9]*z + vp[13]) * invW
-		return math3d.Vec2{X: (cx + 1) * halfW, Y: (1 - cy) * halfH}
-	}
-	addQuad := func(x0, z0, x1, z1 float32) {
-		a, b, c, e := projectXZ(x0, z0), projectXZ(x1, z0), projectXZ(x1, z1), projectXZ(x0, z1)
-		d.MoveTo(a.X, a.Y).LineTo(b.X, b.Y).LineTo(c.X, c.Y).LineTo(e.X, e.Y).ClosePath()
-	}
-	quad := func(x0, z0, x1, z1 float32) {
-		d.BeginPath()
-		addQuad(x0, z0, x1, z1)
-		d.Fill()
-	}
-	addLine := func(x0, z0, x1, z1 float32) {
-		a, b := projectXZ(x0, z0), projectXZ(x1, z1)
-		d.MoveTo(a.X, a.Y).LineTo(b.X, b.Y)
-	}
+	cp := newChartProj(d, sp)
 	d.SetFillColor(core.RGB(0x1a2236)).BeginPath().Rect(0, 0, width, height).Fill()
 	base := uint32(0x2b3550)
 	if f.Upper {
@@ -1302,25 +1331,26 @@ func (w *world) officeChartWith(d *core.Drawing, sp screenProjector, f Floor) bo
 		base = 0x271f3c
 	}
 	d.SetFillColor(core.RGB(base)).BeginPath()
-	addQuad(layout.Terrace.Min[0], layout.Terrace.Min[1], layout.Terrace.Max[0], layout.Terrace.Max[1])
-	addQuad(layout.Bounds.Min[0]-.3, layout.Bounds.Min[1]-.3, layout.Bounds.Max[0]+.3, layout.Bounds.Max[1]+.3)
+	cp.addQuad(layout.Terrace.Min[0], layout.Terrace.Min[1], layout.Terrace.Max[0], layout.Terrace.Max[1])
+	cp.addQuad(layout.Bounds.Min[0]-.3, layout.Bounds.Min[1]-.3, layout.Bounds.Max[0]+.3, layout.Bounds.Max[1]+.3)
 	d.Fill()
 	d.SetStrokeColor(core.RGBA(0xffeac5, .16)).SetLineWidth(2).BeginPath()
 	for _, e := range layout.Graph.Edges {
 		a, b := layout.Graph.Nodes[e[0]], layout.Graph.Nodes[e[1]]
-		addLine(a[0], a[1], b[0], b[1])
+		cp.addLine(a[0], a[1], b[0], b[1])
 	}
 	d.Stroke()
 	// The executive suite, project wall and service wings share the 3D collision plan.
 	if len(layout.Props) > 0 {
 		d.SetFillColor(core.RGB(0x45657a)).BeginPath()
 		for _, prop := range layout.Props {
-			addQuad(prop.Min[0], prop.Min[1], prop.Max[0], prop.Max[1])
+			cp.addQuad(prop.Min[0], prop.Min[1], prop.Max[0], prop.Max[1])
 		}
 		d.Fill()
 	}
-	d.SetFillColor(core.RGB(0x5a6684))
-	quad(layout.Core.Min[0], layout.Core.Min[1], layout.Core.Max[0], layout.Core.Max[1])
+	d.SetFillColor(core.RGB(0x5a6684)).BeginPath()
+	cp.addQuad(layout.Core.Min[0], layout.Core.Min[1], layout.Core.Max[0], layout.Core.Max[1])
+	d.Fill()
 	var roomCrews [16]Crew
 	var roomLit [16]bool
 	nRooms := len(layout.Rooms)
@@ -1346,7 +1376,7 @@ func (w *world) officeChartWith(d *core.Drawing, sp screenProjector, f Floor) bo
 			started = true
 		}
 		r := &layout.Rooms[i]
-		addQuad(r.Center[0]-r.Half[0], r.Center[1]-r.Half[1], r.Center[0]+r.Half[0], r.Center[1]+r.Half[1])
+		cp.addQuad(r.Center[0]-r.Half[0], r.Center[1]-r.Half[1], r.Center[0]+r.Half[0], r.Center[1]+r.Half[1])
 	}
 	if started {
 		d.Fill()
@@ -1361,116 +1391,72 @@ func (w *world) officeChartWith(d *core.Drawing, sp screenProjector, f Floor) bo
 			started = true
 		}
 		r := &layout.Rooms[i]
-		addQuad(r.Center[0]-r.Half[0], r.Center[1]-r.Half[1], r.Center[0]+r.Half[0], r.Center[1]+r.Half[1])
+		cp.addQuad(r.Center[0]-r.Half[0], r.Center[1]-r.Half[1], r.Center[0]+r.Half[0], r.Center[1]+r.Half[1])
 	}
 	if started {
 		d.Fill()
 	}
 	if w.closeup < .76 {
-		// Batch all room obstacles into a single path.
-		started = false
-		for i := range nRooms {
-			r := &layout.Rooms[i]
-			for _, b := range r.Obstacles {
-				if b.Min[0] < -r.Half[0] || b.Max[0] > r.Half[0] || b.Min[1] < -r.Half[1] || b.Max[1] > r.Half[1] {
-					continue
-				}
-				if !started {
-					d.SetFillColor(core.RGB(0x495d78)).BeginPath()
-					started = true
-				}
-				area := r.worldRect(b)
-				addQuad(area.Min[0], area.Min[1], area.Max[0], area.Max[1])
+		// Batch all precomputed room obstacles into a single path.
+		if len(layout.chartObstacles) > 0 {
+			d.SetFillColor(core.RGB(0x495d78)).BeginPath()
+			for i := range layout.chartObstacles {
+				area := &layout.chartObstacles[i]
+				cp.addQuad(area.Min[0], area.Min[1], area.Max[0], area.Max[1])
 			}
-		}
-		if started {
 			d.Fill()
 		}
-		// Batch all desk components across all rooms by color (5 paths instead of 4 * totalSeats).
-		// Precompute sin/cos once per desk seat instead of calling frame.turn (sin+cos) 12 times per seat.
-		type deskSeatFrame struct {
-			ox, oz float32
-			s, c   float32
-			lit    bool
-		}
-		deskAt := func(df *deskSeatFrame, lx, lz float32) (float32, float32) {
-			return df.ox + lx*df.c + lz*df.s, df.oz + lz*df.c - lx*df.s
-		}
-		var deskSeats [48]deskSeatFrame
-		nDesks := 0
-		for i := range nRooms {
-			r := &layout.Rooms[i]
-			if r.Kind != "desk" || island(*r) {
-				continue
-			}
-			lit := roomLit[i]
-			for _, s := range r.Seats[:r.furnished()] {
-				orig := r.at(s.Pos)
-				sy, cy := math.Sincos(float64(s.Yaw))
-				deskSeats[nDesks] = deskSeatFrame{ox: orig.X, oz: orig.Z, s: float32(sy), c: float32(cy), lit: lit}
-				nDesks++
-			}
-		}
-		if nDesks > 0 {
+		// Batch all precomputed desk components across all rooms by color (5 paths instead of 4 * totalSeats).
+		desks := layout.chartDesks
+		if len(desks) > 0 {
 			d.SetFillColor(core.RGB(0x162335)).BeginPath()
-			for i := range nDesks {
-				df := &deskSeats[i]
-				ax, az := deskAt(df, -.29, -.29)
-				bx, bz := deskAt(df, .29, .23)
-				addQuad(ax, az, bx, bz)
+			for i := range desks {
+				q := &desks[i].chair
+				cp.addQuad(q[0], q[1], q[2], q[3])
 			}
 			d.Fill()
 			d.SetFillColor(core.RGB(0x59708b)).BeginPath()
-			for i := range nDesks {
-				df := &deskSeats[i]
-				ax, az := deskAt(df, -.24, -.22)
-				bx, bz := deskAt(df, .24, .17)
-				addQuad(ax, az, bx, bz)
+			for i := range desks {
+				q := &desks[i].back
+				cp.addQuad(q[0], q[1], q[2], q[3])
 			}
 			d.Fill()
 			started = false
-			for i := range nDesks {
-				if !deskSeats[i].lit {
+			for i := range desks {
+				if !roomLit[desks[i].roomIdx] {
 					continue
 				}
 				if !started {
 					d.SetFillColor(core.RGB(0xe4c795)).BeginPath()
 					started = true
 				}
-				df := &deskSeats[i]
-				ax, az := deskAt(df, -.63, .30)
-				bx, bz := deskAt(df, .63, 1.0)
-				addQuad(ax, az, bx, bz)
+				q := &desks[i].top
+				cp.addQuad(q[0], q[1], q[2], q[3])
 			}
 			if started {
 				d.Fill()
 			}
 			started = false
-			for i := range nDesks {
-				if deskSeats[i].lit {
+			for i := range desks {
+				if roomLit[desks[i].roomIdx] {
 					continue
 				}
 				if !started {
 					d.SetFillColor(core.RGB(0x92a4b2)).BeginPath()
 					started = true
 				}
-				df := &deskSeats[i]
-				ax, az := deskAt(df, -.63, .30)
-				bx, bz := deskAt(df, .63, 1.0)
-				addQuad(ax, az, bx, bz)
+				q := &desks[i].top
+				cp.addQuad(q[0], q[1], q[2], q[3])
 			}
 			if started {
 				d.Fill()
 			}
 			d.SetFillColor(core.RGB(0x1b2b40)).BeginPath()
-			for i := range nDesks {
-				df := &deskSeats[i]
-				ax, az := deskAt(df, -.44, .69)
-				bx, bz := deskAt(df, .44, .85)
-				addQuad(ax, az, bx, bz)
-				ax, az = deskAt(df, -.22, .37)
-				bx, bz = deskAt(df, .22, .48)
-				addQuad(ax, az, bx, bz)
+			for i := range desks {
+				qm := &desks[i].monitor
+				cp.addQuad(qm[0], qm[1], qm[2], qm[3])
+				qk := &desks[i].keyboard
+				cp.addQuad(qk[0], qk[1], qk[2], qk[3])
 			}
 			d.Fill()
 		}
@@ -1478,13 +1464,13 @@ func (w *world) officeChartWith(d *core.Drawing, sp screenProjector, f Floor) bo
 	// Batch non-active room walls into one stroke pass, then draw active room wall on top.
 	addRoomWalls := func(r *roomLayout) {
 		x0, z0, x1, z1 := r.Center[0]-r.Half[0], r.Center[1]-r.Half[1], r.Center[0]+r.Half[0], r.Center[1]+r.Half[1]
-		addLine(x0, z0, x1, z0)
+		cp.addLine(x0, z0, x1, z0)
 		if r.Closed {
-			addLine(x0, z0, x0, z1)
-			addLine(x1, z0, x1, z1)
+			cp.addLine(x0, z0, x0, z1)
+			cp.addLine(x1, z0, x1, z1)
 			// The front wall is open across the door.
-			addLine(x0, z1, r.Center[0]+r.Door[0], z1)
-			addLine(r.Center[0]+r.Door[1], z1, x1, z1)
+			cp.addLine(x0, z1, r.Center[0]+r.Door[0], z1)
+			cp.addLine(r.Center[0]+r.Door[1], z1, x1, z1)
 		}
 	}
 	activeIdx := -1

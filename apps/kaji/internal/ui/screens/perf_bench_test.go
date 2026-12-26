@@ -356,7 +356,7 @@ func BenchmarkQuickTaskDispatchBar(b *testing.B) {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		s.Projects.Set(projects)
 		s.Providers.Set(provs)
-		return dispatchBar(cx, s, &core.Ref{}, true, func(bool) {})
+		return dispatchBar(cx, s, &core.Ref{}, true, true, func(bool) {})
 	}, nsgotest.Size(720, 520), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.Settle()
 
@@ -499,4 +499,76 @@ func TestPass6ScreensParity(t *testing.T) {
 		}
 	})
 	app.Settle()
+}
+
+func TestPass7HostStateAndFleetStatsParity(t *testing.T) {
+	now := time.Now()
+	hosts := []state.HostEntry{
+		{ID: "h0", Name: "Active", URL: "ws://10.0.0.1:6767/ws"},
+		{ID: "h1", Name: "Online", URL: "ws://10.0.0.2:6767/ws"},
+		{ID: "h2", Name: "Dialing", URL: "ws://10.0.0.3:6767/ws"},
+		{ID: "h3", Name: "Offline", URL: "ws://10.0.0.4:6767/ws"},
+	}
+	remotes := map[string]state.RemoteHost{
+		"h1": {ID: "h1", Status: state.RemoteOnline},
+		"h3": {ID: "h3", Status: state.RemoteOffline, Lost: now.Add(-5 * time.Minute)},
+	}
+	dialing := map[string]bool{"h2": true}
+
+	var s *state.AppState
+	var idx *hostListIndex
+	stateFns := make(map[string]func() hostview.State, len(hosts))
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.Hosts.Set(hosts)
+		s.ActiveHostID.Set("h0")
+		s.ConnStatus.Set("connected")
+		s.RemoteSessions.Set(remotes)
+		s.DialingHosts.Set(dialing)
+		idx = newHostListIndex(cx, s)
+		for _, h := range hosts {
+			stateFns[h.ID] = idx.stateFor(cx, h.ID)
+		}
+		return core.View{}
+	}, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+
+	app.Post(func() {
+		for _, h := range hosts {
+			if got, want := stateFns[h.ID](), hostview.StateOf(s, h); got != want {
+				t.Errorf("initial %s: stateFor = %+v, want %+v", h.ID, got, want)
+			}
+		}
+		next := map[string]state.RemoteHost{
+			"h1": {ID: "h1", Status: state.RemoteOffline, Lost: now.Add(-time.Minute)},
+			"h3": {ID: "h3", Status: state.RemoteOnline},
+		}
+		s.RemoteSessions.Set(next)
+	})
+	app.Settle()
+
+	app.Post(func() {
+		for _, h := range hosts {
+			if got, want := stateFns[h.ID](), hostview.StateOf(s, h); got != want {
+				t.Errorf("updated %s: stateFor = %+v, want %+v", h.ID, got, want)
+			}
+		}
+	})
+	app.Settle()
+
+	// Verify fillFleetSessionStats handles both grouped and interleaved sessions identically.
+	grouped := []protocol.SessionSnapshot{
+		{ID: "a1", WorkspaceID: "w1", Status: protocol.SessionStatusRunning},
+		{ID: "a2", WorkspaceID: "w1", Status: protocol.SessionStatusIdle, LastSequence: 2},
+		{ID: "b1", WorkspaceID: "w2", Status: protocol.SessionStatusIdle, PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p"}}},
+		{ID: "b2", WorkspaceID: "w2", Status: protocol.SessionStatusIdle, Archived: true},
+	}
+	interleaved := []protocol.SessionSnapshot{grouped[0], grouped[2], grouped[1], grouped[3]}
+	sg := buildFleetSessionStats(grouped)
+	si := buildFleetSessionStats(interleaved)
+	for _, wsID := range []string{"w1", "w2"} {
+		if sg[wsID] != si[wsID] {
+			t.Errorf("%s: grouped %+v != interleaved %+v", wsID, sg[wsID], si[wsID])
+		}
+	}
 }

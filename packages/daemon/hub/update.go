@@ -34,6 +34,7 @@ func (m *Manager) UpdateHost(req protocol.UpdateConnectedHostRequest) (protocol.
 		if h.URL, err = hostURL(*req.URL); err != nil {
 			return protocol.ConnectedHost{}, err
 		}
+		h.FromFleet = false
 	}
 	if req.AuthToken != nil {
 		h.AuthToken = *req.AuthToken
@@ -42,6 +43,12 @@ func (m *Manager) UpdateHost(req protocol.UpdateConnectedHostRequest) (protocol.
 		h.Disabled = *req.Disabled
 	}
 	if req.ReplaceIdentity {
+		// The daemon with the old identity is gone, so the other daemons should not keep it either.
+		if h.ServerID != "" && !ownedByOneDaemon(*h) {
+			if err := m.store.LeaveFleet(h.ServerID); err != nil {
+				return protocol.ConnectedHost{}, err
+			}
+		}
 		h.ServerID = ""
 	}
 	h.Error = ""

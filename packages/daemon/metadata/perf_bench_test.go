@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
@@ -357,9 +359,92 @@ func BenchmarkSessionRecapPrep(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		got, err := svc.GenerateSessionRecap(ctx, "/repo", history, nil)
+		_, got, err := svc.GenerateSessionRecap(ctx, "/repo", "", history, nil)
 		if err != nil || len(got) == 0 {
 			b.Fatalf("GenerateSessionRecap err=%v", err)
+		}
+	}
+}
+
+func BenchmarkWrittenIn(b *testing.B) {
+	english := "## Summary\n\nThe sender in `packages/daemon/eventhooks/sender.go` now retries up to five times, and each wait is twice as long as the one before. Should I change the checkout in the same way, or leave it for another day?\n\n```go\nfunc retry(n int) int {\n\treturn n * 2\n}\n```\n\n1. Run `go test ./packages/daemon/eventhooks` and inspect internal/queue/worker.go.\n2. Let me know if you want me to push the branch now.\n"
+	chineseMixed := "## 更新说明\n\n我更新了 `packages/daemon/metadata/translate.go`，把 `WrittenIn` 和 `proseOf` 的字符串分配消除了，并缓存了 BCP 47 语言标签。\n\n```go\nfunc retry(n int) int {\n\treturn n * 2\n}\n```\n\n1. 跑 `go test ./packages/daemon/metadata` 检查 internal/queue/worker.go。\n2. 所有测试都通过了，没有行为变化。\n"
+	japaneseCode := "変更しました。\n\n```go\n// Wait doubles each time, up to the limit that the caller has set for it.\nwait *= 2\n```\n\n`go test ./sender/internal/queue` は通ります。送信処理の再試行回数を五回に変更し、単体試験の全件成功を確認しました。"
+
+	b.Run("english_markdown", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if !WrittenIn(english, "en") {
+				b.Fatal("expected en")
+			}
+		}
+	})
+	b.Run("chinese_mixed", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if !WrittenIn(chineseMixed, "zh-Hans") {
+				b.Fatal("expected zh-Hans")
+			}
+		}
+	})
+	b.Run("japanese_code", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if !WrittenIn(japaneseCode, "ja") {
+				b.Fatal("expected ja")
+			}
+		}
+	})
+}
+
+func BenchmarkProseOf(b *testing.B) {
+	whole := "Updated `packages/daemon/metadata/service_0.go` and verified retry behavior in [the design doc](https://example.com/docs/retry?step=0&mode=fast) and internal/queue/worker_0.go plus ~/notes/release_0.md and /var/log/kaji/daemon.log."
+	keep := []string{
+		"packages/daemon/metadata/service_0.go",
+		"https://example.com/docs/retry?step=0&mode=fast",
+		"internal/queue/worker_0.go",
+		"~/notes/release_0.md",
+		"/var/log/kaji/daemon.log",
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		got := proseOf(whole, keep)
+		if len(got) == 0 {
+			b.Fatal("empty")
+		}
+	}
+}
+
+func BenchmarkLanguageOf(b *testing.B) {
+	english := strings.Repeat("The sender now retries up to five times, and each wait is twice as long as the one before. ", 20)
+	chineseMixed := strings.Repeat("我更新了 README，把 sender 的 retry 改成 exponential backoff，测试全部通过。", 15)
+	b.Run("english", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if got := languageOf(english); got != "en" {
+				b.Fatalf("got %q", got)
+			}
+		}
+	})
+	b.Run("chinese_mixed", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if got := languageOf(chineseMixed); got != "zh" {
+				b.Fatalf("got %q", got)
+			}
+		}
+	})
+}
+
+func BenchmarkFollowTitlePrompt(b *testing.B) {
+	history := strings.Repeat("User: Check why the webhook queue stalled.\nAssistant: Found the lock contention in sender.go and added a regression test.\n", 25)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		out := FollowTitlePrompt("Fix webhook queue lock contention", history, "Keep it concise.", ProjectInstructions{StyleTitle: "Sentence case."})
+		if len(out) == 0 {
+			b.Fatal("empty")
 		}
 	}
 }
@@ -563,5 +648,69 @@ func TestScanPromptReferencesParity(t *testing.T) {
 				t.Fatalf("scanPromptReferences(%q)[%d] = %q, want %q", s, i, got[i], want[i])
 			}
 		}
+	}
+}
+
+func TestCountScriptUnicodeParity(t *testing.T) {
+	var buf [4]byte
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		if !utf8.ValidRune(r) {
+			continue
+		}
+		n := utf8.EncodeRune(buf[:], r)
+		s := string(buf[:n])
+		gotHan, gotKana, gotWords, gotInWord := countScript(s, 0, 0, 0, false)
+		wantLatin := unicode.Is(unicode.Latin, r)
+		wantHan, wantKana, wantWords := 0, 0, 0
+		switch {
+		case unicode.In(r, unicode.Hiragana, unicode.Katakana):
+			wantKana = 1
+		case unicode.Is(unicode.Han, r):
+			wantHan = 1
+		case wantLatin:
+			wantWords = 1
+		}
+		if gotHan != wantHan || gotKana != wantKana || gotWords != wantWords || gotInWord != wantLatin {
+			t.Fatalf("rune U+%04X: got (%d,%d,%d,%v), want (%d,%d,%d,%v)",
+				r, gotHan, gotKana, gotWords, gotInWord, wantHan, wantKana, wantWords, wantLatin)
+		}
+	}
+}
+
+func TestProseOfAndFollowTitlePromptParity(t *testing.T) {
+	refProseOf := func(whole string, keep []string) string {
+		for _, k := range keep {
+			whole = strings.ReplaceAll(whole, k, " ")
+		}
+		return whole
+	}
+	for _, tc := range []struct {
+		whole string
+		keep  []string
+	}{
+		{"plain text", nil},
+		{"see `a.go` and `b.go`", []string{"a.go"}},
+		{"see `a.go` and `b.go` and `a.go`", []string{"a.go", "b.go"}},
+		{"aaaa", []string{"aa", "a"}},
+		{"abc", []string{"", "b"}},
+		{"no match here", []string{"foo", "bar"}},
+		{strings.Repeat("word /tmp/a.log ", 60), []string{"/tmp/a.log", "missing"}},
+	} {
+		if got, want := proseOf(tc.whole, tc.keep), refProseOf(tc.whole, tc.keep); got != want {
+			t.Fatalf("proseOf(%q, %q) = %q, want %q", tc.whole, tc.keep, got, want)
+		}
+	}
+
+	got := FollowTitlePrompt("Fix bug", "  User: hi\nAssistant: ok  ", "Host note", ProjectInstructions{StyleTitle: "Custom"})
+	want := BuildMetadataPrompt(PromptOptions{
+		Contract:         followTitleContract,
+		Styles:           sessionTitleStyles,
+		HostInstructions: "Host note",
+		Project:          ProjectInstructions{StyleTitle: "Custom"},
+		After:            "Return JSON only with a single field 'title'.",
+		Trailing:         "<present-title>\nFix bug\n</present-title>\n\n<conversation>\nUser: hi\nAssistant: ok\n</conversation>",
+	})
+	if got != want {
+		t.Fatalf("FollowTitlePrompt mismatch:\ngot:\n%s\nwant:\n%s", got, want)
 	}
 }

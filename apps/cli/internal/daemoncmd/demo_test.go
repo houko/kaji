@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -70,6 +71,37 @@ func TestDemoSampleWork(t *testing.T) {
 		}
 		return true
 	})
+}
+
+// The project of the Studio rehearsal can be there before the sample work is.
+func TestDemoSampleWorkBesideAnotherProject(t *testing.T) {
+	home := t.TempDir()
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	cl := client.New(client.Options{URL: d.WSURL(), AuthToken: config.ReadLocalCredential(home)}, client.EventHandlers{})
+	if err := cl.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	studio := filepath.Join(home, "studio-1")
+	if err := demoRepo(t.Context(), studio); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.CreateProject(t.Context(), protocol.CreateProjectRequest{Path: studio}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := seedDemo(t.Context(), d, home); err != nil {
+			t.Fatal(err)
+		}
+		projects, err := cl.ListProjects(t.Context())
+		if err != nil || len(projects) != 3 {
+			t.Fatalf("%d projects, want the one before and two samples: %v", len(projects), err)
+		}
+	}
 }
 
 // Without --home nothing is left behind.

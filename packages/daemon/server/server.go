@@ -109,6 +109,8 @@ type Options struct {
 	SleepAssertion power.AcquireFunc
 	// Cloud replaces the clouds and machines of cloud nodes (tests).
 	Cloud *CloudOptions
+	// Fleet replaces the addresses that daemons tell each other (tests).
+	Fleet *FleetOptions
 	// RemoteDesktopBackend replaces the OS screen capture and input backend (tests).
 	RemoteDesktopBackend remotedesktop.Backend
 	// RemoteDesktopDevices replaces the attached phones and emulators (tests); with a RemoteDesktopBackend and without this there are none.
@@ -179,6 +181,7 @@ type Daemon struct {
 	secrets           *secrets.Service
 	preferencesMu     sync.Mutex
 	preferencesCached protocol.SessionPreferences
+	preferencesRaw    json.RawMessage
 	preferencesLoaded bool
 	preferencesStored bool
 
@@ -227,7 +230,9 @@ type Daemon struct {
 	worktreeOwnersMu sync.Mutex
 	// cleanup runs the workspace cleanup rules daily and remembers measured worktree sizes.
 	cleanup workspaceCleanup
-	moves   sessionMoves
+	// stopSessionArchive ends the job that archives finished sessions.
+	stopSessionArchive func()
+	moves              sessionMoves
 	// stopDatabaseCopies ends the daily copies of the database.
 	stopDatabaseCopies func()
 	// searchBackfill indexes timelines older than the session search index.
@@ -245,6 +250,7 @@ type Daemon struct {
 	deploys    *deploy.Service
 	googlework googleWorkState
 	mcpSignIns mcpSignIns
+	pulls      *pullRequestEvents
 	imports    *projectImports
 
 	dirSyncOnce sync.Once
@@ -362,7 +368,7 @@ func Start(opts Options) (*Daemon, error) {
 		}
 	}
 	if opts.PracticeLAN && !cfgMgr.PasswordConfigured() {
-		// Without a password every client that reaches the port would be the owner. Nobody learns this one: devices pair with an invitation.
+		// Without a password every client on this computer would be the owner. Nobody learns this one: devices pair with an invitation.
 		if err := cfgMgr.SetPassword(rand.Text()); err != nil {
 			return nil, err
 		}
@@ -374,6 +380,11 @@ func Start(opts Options) (*Daemon, error) {
 	}
 	st, err := store.OpenVersion(cfgMgr.HomeDir(), Version)
 	if err != nil {
+		lock.Release()
+		return nil, err
+	}
+	if err := cfgMgr.SaveMigrated(); err != nil {
+		_ = st.Close()
 		lock.Release()
 		return nil, err
 	}
@@ -438,6 +449,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
 	d.git.WorktreeRoot = d.worktreeRoot
 	d.imports = d.newProjectImports()
+	d.pulls = &pullRequestEvents{d: d, remotes: make(map[string]string)}
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
 	d.awake = d.newKeepAwake(opts.SleepAssertion)
 	d.screenOn = power.NewDisplayHolder()
@@ -589,6 +601,9 @@ func Start(opts Options) (*Daemon, error) {
 		OnTurnSettled: func(ev session.TurnSettled) {
 			d.boards.TurnSettled(ev)
 			d.settleShipTurn(ev)
+			if (ev.Failed || ev.Canceled) && !ev.Continues && ev.Session.Labels[protocol.LabelCanvas] != "" {
+				d.canvases.Drop(ev.Session.ID)
+			}
 		},
 		OnDeleted: func(sessionID string) {
 			d.attn.forgetSession(sessionID)
@@ -600,11 +615,12 @@ func Start(opts Options) (*Daemon, error) {
 		},
 	})
 	d.watchAgentWorkers()
-	d.cr.start()
 	d.startLocks()
 	d.scheduleSnoozeWake()
 	d.wireWorkflowHooks()
 	d.startEventHooks()
+	// It reports merged pull requests as events.
+	d.cr.start()
 	d.startResources()
 	d.startRemoteDesktop(workerBin)
 	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source string) (string, error) {
@@ -627,6 +643,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.reviews.Start()
 	d.recoverShipState()
 	d.scheduleWorkspaceCleanup()
+	d.stopSessionArchive = d.startSessionArchive()
 	d.startSearchBackfill()
 	d.stopDatabaseCopies = startDatabaseCopies(cfgMgr.HomeDir())
 
@@ -696,6 +713,7 @@ func Start(opts Options) (*Daemon, error) {
 			if c, ok := conn.(interface{ SetWriteBuffer(bytes int) error }); ok {
 				_ = c.SetWriteBuffer(socketSendBytes)
 			}
+			relay.KeepReadBuffer(conn)
 			return ctx
 		},
 	}
@@ -887,6 +905,9 @@ func (d *Daemon) Close() {
 		d.bots.Close()
 	}
 	d.stopWorkspaceCleanup()
+	if d.stopSessionArchive != nil {
+		d.stopSessionArchive()
+	}
 	d.stopSearchBackfill()
 	if d.stopDatabaseCopies != nil {
 		d.stopDatabaseCopies()
@@ -977,20 +998,21 @@ func (d *Daemon) handleIndex(w http.ResponseWriter, r *http.Request) {
 	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><title>Kaji Daemon</title></head><body style="font-family:system-ui;padding:32px"><h1>Kaji Daemon v%s</h1><p>Server ID: <code>%s</code></p><p>WebSocket endpoint: <code>%s</code></p><p>MCP endpoint: <code>/mcp/sessions</code></p><p><a href="%s">Status of all daemons</a></p></body></html>`, Version, d.cfgMgr.ServerID(), d.WSURL(), protocol.FleetPath)
 }
 
+// authMiddleware lets the owner in: with the local credential, with the password, or on a daemon without one from this computer.
 func (d *Daemon) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if d.cfgMgr.PasswordConfigured() {
-			token := strings.TrimSpace(r.Header.Get("X-Kaji-Token"))
-			if token == "" {
-				auth := strings.TrimSpace(r.Header.Get("Authorization"))
-				if strings.HasPrefix(strings.ToLower(auth), "bearer ") {
-					token = strings.TrimSpace(auth[7:])
-				}
+		token := bearerToken(r)
+		allowed := config.MatchesLocalCredential(d.localCredential, token)
+		if !allowed {
+			if d.cfgMgr.PasswordConfigured() {
+				allowed = d.cfgMgr.VerifyPassword(token)
+			} else {
+				allowed = isLocalRequest(r)
 			}
-			if !config.MatchesLocalCredential(d.localCredential, token) && !d.cfgMgr.VerifyPassword(token) {
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
+		}
+		if !allowed {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -1005,7 +1027,9 @@ func (d *Daemon) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn.SetReadLimit(16 * 1024 * 1024)
-	d.serveTransport(r.Context(), relay.RawTransport{Conn: conn}, connMetaFor(r.RemoteAddr))
+	meta := connMetaFor(r.RemoteAddr)
+	meta.forwarded = meta.transport == protocol.SessionTransportLocal && !isLocalRequest(r)
+	d.serveTransport(r.Context(), relay.RawTransport{Conn: conn}, meta)
 }
 
 func (d *Daemon) handleNoiseWS(w http.ResponseWriter, r *http.Request, meta connMeta) {
@@ -1045,8 +1069,8 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		meta:        meta,
 		connectedAt: time.Now().UTC(),
 	}
-	// Only ordinary direct sockets can inherit passwordless owner access before hello.
-	if !meta.needsPairing() && !d.cfgMgr.PasswordConfigured() {
+	// Only a client on this computer can inherit passwordless owner access before hello.
+	if meta.onThisComputer() && !d.cfgMgr.PasswordConfigured() {
 		owner := ownerAdmission()
 		client.principalID = owner.principalID
 		client.setAuthLocked(true, newSessionPermissions(owner.permissions))
@@ -1159,7 +1183,8 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 				return
 			}
 			if !hasSession {
-				if err := json.Unmarshal(env.Payload, &sm); err != nil {
+				var err error
+				if sm, err = unmarshalSessionMessageFallback(env.Payload); err != nil {
 					continue
 				}
 			}
@@ -1377,10 +1402,12 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			RunningTerminals:         true,
 			IdempotentSteer:          true,
 			FileQuotes:               true,
+			TerminalQuotes:           true,
 			ImprovePrompts:           true,
 			TranslateReplies:         true,
 			SwarmStatus:              true,
 			McpDirectory:             true,
+			FleetSync:                d.sharesHosts(),
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),
@@ -1563,8 +1590,115 @@ func (pe *pooledSessionEncoder) cloneBytes() []byte {
 	return out
 }
 
+func appendFastString(dst []byte, s string) []byte {
+	if isPlainJSONString(s) {
+		dst = append(dst, '"')
+		dst = append(dst, s...)
+		return append(dst, '"')
+	}
+	return appendJSONString(dst, s)
+}
+
+func cloneSliceExact(src []byte) []byte {
+	out := make([]byte, len(src))
+	copy(out, src)
+	return out
+}
+
+func appendSessionReplyHeader(dst []byte, respType, reqID, errText, code string, hasData bool) []byte {
+	dst = append(dst, `{"type":"session","payload":{"type":`...)
+	dst = appendFastString(dst, respType)
+	if reqID != "" {
+		dst = append(dst, `,"requestId":`...)
+		dst = appendFastString(dst, reqID)
+	}
+	if errText != "" {
+		dst = append(dst, `,"error":`...)
+		dst = appendFastString(dst, errText)
+	}
+	if code != "" {
+		dst = append(dst, `,"code":`...)
+		dst = appendFastString(dst, code)
+	}
+	if hasData {
+		dst = append(dst, `,"data":`...)
+	}
+	return dst
+}
+
 func marshalSessionEvent(eventType string, data any) ([]byte, error) {
+	if raw, ok := data.(json.RawMessage); ok {
+		n := len(raw)
+		if n == 0 {
+			n = 4
+		}
+		out := make([]byte, 0, 48+len(eventType)+n)
+		out = append(out, `{"type":"session","payload":{"type":`...)
+		out = appendFastString(out, eventType)
+		out = append(out, `,"data":`...)
+		if len(raw) == 0 {
+			out = append(out, "null"...)
+		} else {
+			out = append(out, raw...)
+		}
+		return append(out, `}}`...), nil
+	}
 	pe := getSessionEncoder()
+	// Fast paths encode directly into pe.scratch (skipping pe.buf) and clone once into an exact-sized slice.
+	switch x := data.(type) {
+	case protocol.SessionSnapshot:
+		buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+		buf = appendFastString(buf, eventType)
+		buf = append(buf, `,"data":`...)
+		if next, ok := appendSessionSnapshotJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.SessionSnapshot:
+		if x != nil {
+			buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+			buf = appendFastString(buf, eventType)
+			buf = append(buf, `,"data":`...)
+			if next, ok := appendSessionSnapshotJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
+	case protocol.SessionStreamEvent:
+		buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+		buf = appendFastString(buf, eventType)
+		buf = append(buf, `,"data":`...)
+		if next, ok := appendSessionStreamEventJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.SessionStreamEvent:
+		if x != nil {
+			buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+			buf = appendFastString(buf, eventType)
+			buf = append(buf, `,"data":`...)
+			if next, ok := appendSessionStreamEventJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
+	}
 	pe.buf.WriteString(`{"type":"session","payload":{"type":`)
 	if err := pe.writeString(eventType); err != nil {
 		putSessionEncoder(pe)
@@ -1582,7 +1716,95 @@ func marshalSessionEvent(eventType string, data any) ([]byte, error) {
 }
 
 func marshalSessionReply(respType, reqID, errText, code string, hasData bool, data any) ([]byte, error) {
+	if !hasData {
+		out := make([]byte, 0, 80+len(respType)+len(reqID)+len(errText)+len(code))
+		out = appendSessionReplyHeader(out, respType, reqID, errText, code, false)
+		return append(out, `}}`...), nil
+	}
+	if raw, ok := data.(json.RawMessage); ok {
+		n := len(raw)
+		if n == 0 {
+			n = 4
+		}
+		out := make([]byte, 0, 96+len(respType)+len(reqID)+len(errText)+len(code)+n)
+		out = appendSessionReplyHeader(out, respType, reqID, errText, code, true)
+		if len(raw) == 0 {
+			out = append(out, "null"...)
+		} else {
+			out = append(out, raw...)
+		}
+		return append(out, `}}`...), nil
+	}
 	pe := getSessionEncoder()
+	// Fast paths encode directly into pe.scratch (skipping pe.buf) and clone once into an exact-sized slice.
+	switch x := data.(type) {
+	case protocol.FetchTimelineResponse:
+		buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
+		if next, ok := appendFetchTimelineResponseJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.FetchTimelineResponse:
+		if x != nil {
+			buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
+			if next, ok := appendFetchTimelineResponseJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
+	case protocol.UsageHistory:
+		buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
+		if next, ok := appendUsageHistoryJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.UsageHistory:
+		if x != nil {
+			buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
+			if next, ok := appendUsageHistoryJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
+	case protocol.SessionSnapshot:
+		buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
+		if next, ok := appendSessionSnapshotJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.SessionSnapshot:
+		if x != nil {
+			buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
+			if next, ok := appendSessionSnapshotJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
+	}
 	pe.buf.WriteString(`{"type":"session","payload":{"type":`)
 	if err := pe.writeString(respType); err != nil {
 		putSessionEncoder(pe)
@@ -1622,7 +1844,24 @@ func marshalSessionReply(respType, reqID, errText, code string, hasData bool, da
 	return out, nil
 }
 
+// stopping reports whether the daemon is being closed.
+func (d *Daemon) stopping() bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.closed
+}
+
+// resendable are the requests a client sends again, under the same key, once it is connected to the next daemon.
+func resendable(respType string) bool {
+	return respType == protocol.MsgCreateWorkspaceResp || respType == protocol.MsgCreateSessionResp || respType == protocol.MsgSendSessionMsgResp
+}
+
 func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data any, err error) {
+	if err != nil && resendable(respType) && d.stopping() {
+		// What fails now fails because the daemon stops. The connection closes next, which tells the client to send the request again.
+		d.logger().Info("left a request to the next daemon", "response", respType, "err", err)
+		return
+	}
 	if err != nil {
 		var code string
 		var errData any
@@ -1677,47 +1916,65 @@ func (d *Daemon) sendEnvelopeMessage(client *wsClient, sm protocol.SessionMessag
 }
 
 func marshalStreamEventBytes(ev *protocol.SessionStreamEvent) ([]byte, error) {
+	const prefix = `{"type":"session","payload":{"type":"` + protocol.MsgSessionStreamEvent + `","data":`
 	pe := getSessionEncoder()
-	pe.buf.WriteString(`{"type":"session","payload":{"type":"` + protocol.MsgSessionStreamEvent + `","data":`)
-	if out, ok := appendSessionStreamEventJSONFast(pe.scratch[:0], ev); ok {
-		pe.scratch = out
-		pe.buf.Write(out)
-	} else {
-		if err := pe.enc.Encode(ev); err != nil {
-			putSessionEncoder(pe)
-			return nil, err
-		}
-		b := pe.buf.Bytes()
-		if len(b) > 0 && b[len(b)-1] == '\n' {
-			pe.buf.Truncate(len(b) - 1)
-		}
+	buf := append(pe.scratch[:0], prefix...)
+	if next, ok := appendSessionStreamEventJSONFast(buf, ev); ok {
+		next = append(next, `}}`...)
+		pe.scratch = next
+		out := cloneSliceExact(next)
+		putSessionEncoder(pe)
+		return out, nil
+	}
+	pe.scratch = buf[:0]
+	pe.buf.WriteString(prefix)
+	if err := pe.enc.Encode(ev); err != nil {
+		putSessionEncoder(pe)
+		return nil, err
+	}
+	b := pe.buf.Bytes()
+	if len(b) > 0 && b[len(b)-1] == '\n' {
+		pe.buf.Truncate(len(b) - 1)
 	}
 	pe.buf.WriteString(`}}`)
-	out := pe.cloneBytes()
+	cloned := pe.cloneBytes()
 	putSessionEncoder(pe)
-	return out, nil
+	return cloned, nil
 }
 
 func marshalSessionUpdateBytes(snap *protocol.SessionSnapshot) ([]byte, error) {
+	const prefix = `{"type":"session","payload":{"type":"` + protocol.MsgSessionUpdateEvent + `","data":`
 	pe := getSessionEncoder()
-	pe.buf.WriteString(`{"type":"session","payload":{"type":"` + protocol.MsgSessionUpdateEvent + `","data":`)
-	if out, ok := appendSessionSnapshotJSONFast(pe.scratch[:0], snap); ok {
-		pe.scratch = out
-		pe.buf.Write(out)
-	} else {
-		if err := pe.enc.Encode(snap); err != nil {
-			putSessionEncoder(pe)
-			return nil, err
-		}
-		b := pe.buf.Bytes()
-		if len(b) > 0 && b[len(b)-1] == '\n' {
-			pe.buf.Truncate(len(b) - 1)
-		}
+	buf := append(pe.scratch[:0], prefix...)
+	if next, ok := appendSessionSnapshotJSONFast(buf, snap); ok {
+		next = append(next, `}}`...)
+		pe.scratch = next
+		out := cloneSliceExact(next)
+		putSessionEncoder(pe)
+		return out, nil
+	}
+	pe.scratch = buf[:0]
+	pe.buf.WriteString(prefix)
+	if err := pe.enc.Encode(snap); err != nil {
+		putSessionEncoder(pe)
+		return nil, err
+	}
+	b := pe.buf.Bytes()
+	if len(b) > 0 && b[len(b)-1] == '\n' {
+		pe.buf.Truncate(len(b) - 1)
 	}
 	pe.buf.WriteString(`}}`)
-	out := pe.cloneBytes()
+	cloned := pe.cloneBytes()
 	putSessionEncoder(pe)
-	return out, nil
+	return cloned, nil
+}
+
+// unmarshalSessionMessageFallback keeps json.Unmarshal off serveTransport's stack frame
+// so fast-path SessionMessages never escape to the heap.
+func unmarshalSessionMessageFallback(payload json.RawMessage) (protocol.SessionMessage, error) {
+	var sm protocol.SessionMessage
+	err := json.Unmarshal(payload, &sm)
+	return sm, err
 }
 
 // broadcastStreamEvent fans out a SessionStreamEvent without interface boxing when zero clients
@@ -1898,7 +2155,7 @@ func (d *Daemon) handleBinaryFrame(client *wsClient, raw []byte) {
 	}
 	switch frame.Opcode {
 	case protocol.TerminalOpInput:
-		_ = d.terminals.WriteInputBySlot(frame.Slot, frame.Payload)
+		_ = d.terminals.WriteInputBySlot(frame.Slot, client.id, frame.Payload)
 	case protocol.TerminalOpResize:
 		dims, err := protocol.DecodeTerminalResize(frame.Payload)
 		if err == nil {
@@ -2991,13 +3248,6 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	// --- Daemon Config & Pairing ---
 	case protocol.MsgDaemonStatusReq:
-		activeSessions := d.sessions.List("", false)
-		runningSessions := 0
-		for i := range activeSessions {
-			if activeSessions[i].Status == protocol.SessionStatusRunning || activeSessions[i].Status == protocol.SessionStatusInitializing {
-				runningSessions++
-			}
-		}
 		status := daemonStatusResponse{
 			ServerID:        d.cfgMgr.ServerID(),
 			Version:         Version,
@@ -3006,8 +3256,8 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			ListenAddr:      d.listenAddr,
 			HomeDir:         d.cfgMgr.HomeDir(),
 			UptimeSec:       int(time.Since(d.startedAt).Seconds()),
-			Sessions:        len(activeSessions),
-			RunningSessions: runningSessions,
+			Sessions:        d.activeSessionCount(),
+			RunningSessions: d.runningSessionCount(),
 			Terminals:       len(d.terminals.List("")),
 			PID:             os.Getpid(),
 			StartedAt:       d.startedAt,
@@ -3031,9 +3281,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, d.clientConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		// A client that predates auto_update, placement, projects, proxy, worktrees, turn_repeat_calls, turn_retries or backup_models sends the config without it, which must not change it.
+		// A client that predates auto_update, placement, projects, proxy, worktrees, turn_repeat_calls, turn_retries, backup_models or archive_finished_after sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels)}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ArchiveFinishedAfter: current.ArchiveFinishedAfter}
 		err := json.Unmarshal(sm.Data, &next)
 		if err == nil {
 			next.Placement, err = placementFromClient(sm.Data, current.Placement)
@@ -3052,9 +3302,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash, webhook, center, rollout := c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout
+			passHash, webhook, center, pulls, rollout, clouds, private := c.PasswordHash, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.PrivateHosts
 			*c = next
-			c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout = passHash, webhook, center, rollout
+			c.PasswordHash, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.PrivateHosts = passHash, webhook, center, pulls, rollout, clouds, private
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
@@ -3074,7 +3324,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req protocol.TailnetRequest
 		var status protocol.TailnetStatus
 		err := json.Unmarshal(sm.Data, &req)
-		if client.meta.transport != protocol.SessionTransportLocal || d.conn.tailnet == nil {
+		if !client.meta.onThisComputer() || d.conn.tailnet == nil {
 			err = fmt.Errorf("manage Tailscale from the host computer")
 		}
 		if err == nil {

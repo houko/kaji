@@ -445,6 +445,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgProviderCommandsReq,
 		protocol.MsgACPCatalogListReq,
 		protocol.MsgACPCatalogAddReq,
+		protocol.MsgProviderAccountAddReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleAgentWorkerRPC(c, sm)
@@ -502,6 +503,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgHubRouteFrame,
 		protocol.MsgHubRouteCloseReq,
 		protocol.MsgHubRouteCallReq,
+		protocol.MsgHubFleetSyncReq,
 		protocol.MsgNetTunnelTicketReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
@@ -729,6 +731,14 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	return m
 }
 
+// unmarshalEnvelopeFallback keeps json.Unmarshal off decodeInboundEnvelope's frame
+// so fast-path envelopes never escape to the heap.
+func unmarshalEnvelopeFallback(data []byte) (protocol.Envelope, error) {
+	var env protocol.Envelope
+	err := json.Unmarshal(data, &env)
+	return env, err
+}
+
 // decodeInboundEnvelope decodes an inbound WebSocket text message in a single zero-reflection
 // pass for the hot "session" and "ping" envelope types, falling back to encoding/json for
 // handshake frames, escaped control strings, or unusual shapes.
@@ -736,7 +746,8 @@ func decodeInboundEnvelope(data []byte) (env protocol.Envelope, sm protocol.Sess
 	if env, sm, hasSession, ok := decodeInboundEnvelopeFast(data); ok {
 		return env, sm, hasSession, nil
 	}
-	if err := json.Unmarshal(data, &env); err != nil {
+	env, err = unmarshalEnvelopeFallback(data)
+	if err != nil {
 		return protocol.Envelope{}, protocol.SessionMessage{}, false, err
 	}
 	return env, protocol.SessionMessage{}, false, nil
@@ -774,14 +785,163 @@ func scanPlainJSONString(b []byte, i int) (start, end, next int, ok bool) {
 	return 0, 0, i, false
 }
 
+// validatePlainJSONValue validates a single JSON value starting at b[i] in one pass
+// for common flat/nested JSON without escape sequences or non-ASCII bytes, returning
+// (next, validated, fallback). When fallback=true the caller verifies with json.Valid.
+func validatePlainJSONValue(b []byte, i int, depth int) (next int, ok bool, fallback bool) {
+	if depth > 32 || i >= len(b) {
+		return i, false, true
+	}
+	switch b[i] {
+	case '"':
+		i++
+		for i < len(b) {
+			c := b[i]
+			if c == '"' {
+				return i + 1, true, false
+			}
+			if c == '\\' || c < 0x20 || c >= 0x80 {
+				return i, false, true
+			}
+			i++
+		}
+		return i, false, false
+	case '{':
+		i = skipJSONWS(b, i+1)
+		if i < len(b) && b[i] == '}' {
+			return i + 1, true, false
+		}
+		for {
+			if i >= len(b) || b[i] != '"' {
+				return i, false, false
+			}
+			var kOk, fb bool
+			i, kOk, fb = validatePlainJSONValue(b, i, depth+1)
+			if !kOk {
+				return i, false, fb
+			}
+			i = skipJSONWS(b, i)
+			if i >= len(b) || b[i] != ':' {
+				return i, false, false
+			}
+			i = skipJSONWS(b, i+1)
+			var vOk bool
+			i, vOk, fb = validatePlainJSONValue(b, i, depth+1)
+			if !vOk {
+				return i, false, fb
+			}
+			i = skipJSONWS(b, i)
+			if i >= len(b) {
+				return i, false, false
+			}
+			if b[i] == ',' {
+				i = skipJSONWS(b, i+1)
+				continue
+			}
+			if b[i] == '}' {
+				return i + 1, true, false
+			}
+			return i, false, false
+		}
+	case '[':
+		i = skipJSONWS(b, i+1)
+		if i < len(b) && b[i] == ']' {
+			return i + 1, true, false
+		}
+		for {
+			var vOk, fb bool
+			i, vOk, fb = validatePlainJSONValue(b, i, depth+1)
+			if !vOk {
+				return i, false, fb
+			}
+			i = skipJSONWS(b, i)
+			if i >= len(b) {
+				return i, false, false
+			}
+			if b[i] == ',' {
+				i = skipJSONWS(b, i+1)
+				continue
+			}
+			if b[i] == ']' {
+				return i + 1, true, false
+			}
+			return i, false, false
+		}
+	case 't':
+		if i+4 <= len(b) && string(b[i:i+4]) == "true" {
+			return i + 4, true, false
+		}
+		return i, false, false
+	case 'f':
+		if i+5 <= len(b) && string(b[i:i+5]) == "false" {
+			return i + 5, true, false
+		}
+		return i, false, false
+	case 'n':
+		if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+			return i + 4, true, false
+		}
+		return i, false, false
+	default:
+		if b[i] == '-' {
+			i++
+			if i >= len(b) {
+				return i, false, false
+			}
+		}
+		if b[i] == '0' {
+			i++
+			if i < len(b) && b[i] >= '0' && b[i] <= '9' {
+				return i, false, false
+			}
+		} else if b[i] >= '1' && b[i] <= '9' {
+			for i < len(b) && b[i] >= '0' && b[i] <= '9' {
+				i++
+			}
+		} else {
+			return i, false, false
+		}
+		if i < len(b) && b[i] == '.' {
+			i++
+			fracStart := i
+			for i < len(b) && b[i] >= '0' && b[i] <= '9' {
+				i++
+			}
+			if i == fracStart {
+				return i, false, false
+			}
+		}
+		if i < len(b) && (b[i] == 'e' || b[i] == 'E') {
+			i++
+			if i < len(b) && (b[i] == '+' || b[i] == '-') {
+				i++
+			}
+			expStart := i
+			for i < len(b) && b[i] >= '0' && b[i] <= '9' {
+				i++
+			}
+			if i == expStart {
+				return i, false, false
+			}
+		}
+		return i, true, false
+	}
+}
+
 // scanJSONValueBounds finds the [start, end) slice of one JSON value starting at b[i].
-// Full RFC 8259 validation for composite/escaped values is confirmed via json.Valid.
+// Plain ASCII JSON values are validated in a single pass; escaped/UTF-8/deeply nested values
+// fall back to encoding/json.Valid for full RFC 8259 confirmation.
 func scanJSONValueBounds(b []byte, i int) (start, end int, ok bool) {
 	i = skipJSONWS(b, i)
 	if i >= len(b) {
 		return 0, 0, false
 	}
 	start = i
+	if endPos, valid, fallback := validatePlainJSONValue(b, i, 0); valid {
+		return start, endPos, true
+	} else if !fallback {
+		return 0, 0, false
+	}
 	switch b[i] {
 	case '{', '[':
 		depth := 0

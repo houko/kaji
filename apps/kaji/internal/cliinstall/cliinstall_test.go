@@ -34,7 +34,7 @@ func TestInstallLinksCLIAndUpdatesRC(t *testing.T) {
 	if link, _ := os.Readlink(filepath.Join(e.Home, ".local", "bin", "kaji")); link != e.Source {
 		t.Fatalf("link points to %q", link)
 	}
-	rc, _ := os.ReadFile(filepath.Join(e.Home, ".zshrc"))
+	rc, _ := os.ReadFile(filepath.Join(e.Home, ".zshenv"))
 	if !strings.Contains(string(rc), `export PATH="$HOME/.local/bin:$PATH"`) {
 		t.Fatalf("rc not updated: %q", rc)
 	}
@@ -44,7 +44,7 @@ func TestInstallLinksCLIAndUpdatesRC(t *testing.T) {
 	if err != nil || st.ShellUpdated {
 		t.Fatalf("reinstall = %+v %v", st, err)
 	}
-	rc2, _ := os.ReadFile(filepath.Join(e.Home, ".zshrc"))
+	rc2, _ := os.ReadFile(filepath.Join(e.Home, ".zshenv"))
 	if string(rc2) != string(rc) {
 		t.Fatal("rc file changed on reinstall")
 	}
@@ -83,7 +83,7 @@ func TestInstallSkipsRCWhenPathHasLocalBin(t *testing.T) {
 	if err != nil || st.ShellUpdated {
 		t.Fatalf("install = %+v %v", st, err)
 	}
-	if _, err := os.Stat(filepath.Join(e.Home, ".zshrc")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(e.Home, ".zshenv")); !os.IsNotExist(err) {
 		t.Fatal("rc file should not be created when PATH already has ~/.local/bin")
 	}
 }

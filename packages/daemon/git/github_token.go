@@ -62,13 +62,18 @@ func (s *Service) gitHubTokenEnv(ctx context.Context, cwd, address string) []str
 	if token == "" {
 		return nil
 	}
-	n, _ := strconv.Atoi(os.Getenv("GIT_CONFIG_COUNT"))
 	env := []string{gitHubTokenVar + "=" + token, "GIT_ALLOW_PROTOCOL=" + b.Scheme, "GIT_TERMINAL_PROMPT=0", "GIT_ASKPASS="}
-	for _, kv := range [][2]string{
+	return append(env, gitConfigEnv([][2]string{
 		{"credential." + base + ".helper", ""},
 		{"credential." + base + ".helper", gitHubTokenHelper},
 		{"core.hooksPath", "/dev/null"},
-	} {
+	})...)
+}
+
+// gitConfigEnv is the environment that adds settings to the ones git reads, after those the daemon's own environment adds.
+func gitConfigEnv(settings [][2]string) (env []string) {
+	n, _ := strconv.Atoi(os.Getenv("GIT_CONFIG_COUNT"))
+	for _, kv := range settings {
 		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", n, kv[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", n, kv[1]))
 		n++
 	}

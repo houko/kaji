@@ -1,0 +1,182 @@
+package githubtest
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Pull is a pull request of a repository on this GitHub. Head is a branch, or owner:branch for one in a fork.
+type Pull struct {
+	Number     int
+	Title      string
+	Head, SHA  string
+	State      string // "open", "closed" or "merged"
+	Reviewers  []string
+	Created    time.Time
+	Updated    time.Time
+	Closed     time.Time
+	Repository string
+}
+
+// Check is a check run, or a commit status when Status is set.
+type Check struct {
+	Name, Conclusion string // an empty conclusion is a run that goes on
+	At               time.Time
+	Status           bool
+}
+
+type pulls struct {
+	list   []Pull
+	checks map[string][]Check // by commit
+	// answers counts the answers by status code.
+	answers map[int]int
+	// limitUntil refuses every request as over the limit until then.
+	limitUntil time.Time
+	remaining  int
+}
+
+func (s *Server) handlePulls(mux *http.ServeMux) {
+	s.pulls = pulls{checks: map[string][]Check{}, answers: map[int]int{}, remaining: 5000}
+	mux.HandleFunc("GET /api/repos/{owner}/{repo}/pulls", s.authorized(s.listPulls))
+	mux.HandleFunc("GET /api/repos/{owner}/{repo}/commits/{sha}/check-runs", s.authorized(func(w http.ResponseWriter, r *http.Request) {
+		runs := []map[string]any{}
+		for _, c := range s.checksOf(r.PathValue("sha"), false) {
+			run := map[string]any{"name": c.Name, "status": "in_progress", "html_url": "https://github.com/runs/" + c.Name}
+			if c.Conclusion != "" {
+				run["status"], run["conclusion"], run["completed_at"] = "completed", c.Conclusion, c.At.Format(time.RFC3339)
+			}
+			runs = append(runs, run)
+		}
+		s.conditional(w, r, map[string]any{"total_count": len(runs), "check_runs": runs})
+	}))
+	mux.HandleFunc("GET /api/repos/{owner}/{repo}/commits/{sha}/status", s.authorized(func(w http.ResponseWriter, r *http.Request) {
+		statuses := []map[string]any{}
+		for _, c := range s.checksOf(r.PathValue("sha"), true) {
+			statuses = append(statuses, map[string]any{"context": c.Name, "state": c.Conclusion, "updated_at": c.At.Format(time.RFC3339), "target_url": "javascript:alert(1)"})
+		}
+		s.conditional(w, r, map[string]any{"statuses": statuses})
+	}))
+}
+
+// SetPull adds a pull request, or replaces the one of its number. It is updated now unless it says otherwise.
+func (s *Server) SetPull(p Pull) {
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, t := range []*time.Time{&p.Created, &p.Updated} {
+		if t.IsZero() {
+			*t = now
+		}
+	}
+	if p.State != "open" && p.Closed.IsZero() {
+		p.Closed = p.Updated
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pulls.list = slices.DeleteFunc(s.pulls.list, func(o Pull) bool { return o.Repository == p.Repository && o.Number == p.Number })
+	s.pulls.list = append(s.pulls.list, p)
+}
+
+// SetChecks replaces the checks of a commit.
+func (s *Server) SetChecks(sha string, checks ...Check) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pulls.checks[sha] = checks
+}
+
+// Limit refuses every request as over the rate limit until t.
+func (s *Server) Limit(t time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pulls.limitUntil = t
+}
+
+// SetRemaining is what the answers say is left of 5000 requests.
+func (s *Server) SetRemaining(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pulls.remaining = n
+}
+
+// Answers is how many requests about pull requests were answered with the status code.
+func (s *Server) Answers(code int) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pulls.answers[code]
+}
+
+func (s *Server) checksOf(sha string, status bool) []Check {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.DeleteFunc(slices.Clone(s.pulls.checks[sha]), func(c Check) bool { return c.Status != status })
+}
+
+func (s *Server) listPulls(w http.ResponseWriter, r *http.Request) {
+	repo := r.PathValue("owner") + "/" + r.PathValue("repo")
+	s.mu.Lock()
+	list := slices.DeleteFunc(slices.Clone(s.pulls.list), func(p Pull) bool {
+		return !strings.EqualFold(p.Repository, repo) || r.FormValue("state") == "open" && p.State != "open"
+	})
+	s.mu.Unlock()
+	slices.SortFunc(list, func(a, b Pull) int { return b.Updated.Compare(a.Updated) })
+	size, _ := strconv.Atoi(r.FormValue("per_page"))
+	page, _ := strconv.Atoi(r.FormValue("page"))
+	list = list[min(len(list), (page-1)*size):min(len(list), page*size)]
+	out := make([]map[string]any, 0, len(list))
+	for _, p := range list {
+		headRepo, branch := p.Repository, p.Head
+		if owner, name, ok := strings.Cut(p.Head, ":"); ok {
+			headRepo, branch = owner+"/"+r.PathValue("repo"), name
+		}
+		reviewers := []map[string]any{}
+		for _, name := range p.Reviewers {
+			reviewers = append(reviewers, map[string]any{"login": name})
+		}
+		pr := map[string]any{
+			"number": p.Number, "title": p.Title, "state": "open", "html_url": fmt.Sprintf("https://github.com/%s/pull/%d", p.Repository, p.Number),
+			"user": map[string]any{"login": Login}, "requested_reviewers": reviewers,
+			"created_at": p.Created.Format(time.RFC3339), "updated_at": p.Updated.Format(time.RFC3339),
+			"head": map[string]any{"ref": branch, "sha": p.SHA, "repo": map[string]any{"full_name": headRepo}},
+			"base": map[string]any{"ref": "main", "repo": map[string]any{"full_name": p.Repository}},
+		}
+		if p.State != "open" {
+			pr["state"], pr["closed_at"] = "closed", p.Closed.Format(time.RFC3339)
+			if p.State == "merged" {
+				pr["merged_at"] = p.Closed.Format(time.RFC3339)
+			}
+		}
+		out = append(out, pr)
+	}
+	s.conditional(w, r, out)
+}
+
+// conditional answers v, or that it is what the client has already.
+func (s *Server) conditional(w http.ResponseWriter, r *http.Request, v any) {
+	body, _ := json.Marshal(v)
+	tag := fmt.Sprintf(`W/"%x"`, sha256.Sum256(body))
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	code, remaining, reset := http.StatusOK, s.pulls.remaining, time.Now().Add(time.Hour)
+	switch {
+	case time.Now().Before(s.pulls.limitUntil):
+		code, remaining, reset = http.StatusForbidden, 0, s.pulls.limitUntil
+		body = []byte(`{"message":"API rate limit exceeded"}`)
+	case r.Header.Get("If-None-Match") == tag:
+		code = http.StatusNotModified
+	}
+	s.pulls.answers[code]++
+	h := w.Header()
+	h.Set("Content-Type", "application/json")
+	h.Set("ETag", tag)
+	h.Set("X-RateLimit-Limit", "5000")
+	h.Set("X-RateLimit-Remaining", strconv.Itoa(remaining))
+	h.Set("X-RateLimit-Reset", strconv.FormatInt(reset.Unix(), 10))
+	w.WriteHeader(code)
+	if code != http.StatusNotModified {
+		_, _ = w.Write(body)
+	}
+}

@@ -11,6 +11,7 @@ import (
 
 func TestDaemonBusySummaryIncludesKilnOAuthAndDeploys(t *testing.T) {
 	cx := core.NewRoot(core.RootOptions{})
+	t.Cleanup(cx.Dispose)
 	cx.SetLocale("en")
 	app := state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
 	app.ServerInfo.Set(protocol.ServerInfoPayload{

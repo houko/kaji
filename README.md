@@ -43,7 +43,7 @@ providers:
 
 ### Another computer through an AnyTLS server
 
-If your home network already has an [AnyTLS](https://github.com/anytls/anytls-go) server, such as sing-box, Kaji reaches the computers behind it by itself, without a system VPN or another app on the phone. The daemon has to listen on an address that the server can reach (`kaji-cli onboard --listen 192.168.1.10:6767`).
+If your home network already has an [AnyTLS](https://github.com/anytls/anytls-go) server, such as sing-box, Kaji reaches the computers behind it by itself, without a system VPN or another app on the phone. The daemon has to listen on an address that the server can reach (`kaji-cli onboard --listen 192.168.1.10:6767`). Every client that is not on the daemon's own computer has to be paired or use the daemon's password.
 
 On that computer, `kaji-cli daemon pair --anytls -` reads the link of your server from standard input, `anytls://password@home.example.com:8443/?daemon=192.168.1.10:6767`, and prints a QR code. Scan it with the phone and the computer stays connected wherever you are. The code holds the AnyTLS password, so show it only to your own devices. You can also choose **AnyTLS** when you add a computer in the app and fill in the server, its password and the computer's address.
 
@@ -104,11 +104,60 @@ kaji cloud destroy <node>
 ```
 
 - Nothing is created before you accept its hourly price. `create` shows it and asks. In a script, pass `--max-hourly "0.20 USD"`, or use `kaji cloud quote` and `kaji cloud approve`. Disk and traffic can cost extra, and Volcengine does not tell its price.
-- A new node has no agent CLIs, sign-ins or projects, and it gets work only once it has what the work needs. `--setup` runs your shell script on the node first, and `--repo` clones a repository there.
+- Every provider has its own daily budget of 30 USD by default, and `kaji cloud list` shows each one. A node is refused if the provider's nodes could then cost more, today or on a full day. The budget counts the list price of machines by UTC day; disks, addresses, traffic and nodes without a price in USD are not in it.
+- Google Cloud needs the Compute Engine and Cloud Billing APIs enabled in the project. Without the second one, prices are unknown.
+- At AWS and Google Cloud a node comes with EveryAPI, Claude Code, Codex, Antigravity, gh, git and the tools of the project's language; see [images](#cloud-node-images). `--repo` clones a repository there, and `--setup` runs your shell script on the node before it takes work.
+- Each node with these tools gets an EveryAPI token of its own, made with the `everyapi` CLI that is signed in on the daemon's computer. The token works only from the node's address, spends at most 50 USD (`cloud.<provider>.everyapi_quota_usd`, 0 for none), ends after 90 days and is revoked with the node. Your account's sign-in never goes to a node.
 - A node stays while it runs a session, script or terminal, has an active schedule, or holds changes, commits or stashes that exist nowhere else. Its session history is destroyed with it.
 - **Only a running daemon destroys its idle nodes.** While it is off, or cannot reach a node, the machine goes on costing money. `--idle never` turns the automatic destruction off.
 - SSH on the node is open to the internet and accepts only the daemon's key. Alibaba Cloud, Tencent Cloud and Volcengine use a security group of yours (`--security-group`), which has to allow port 22 from the daemon. Alibaba Cloud and Volcengine also need a `--subnet`.
 - Use credentials that may only manage virtual machines. Temporary AWS credentials are not supported.
+
+Region, machine type, allowed types, budget and images of each provider are set in `config.yaml` on the daemon's computer:
+
+```sh
+kaji daemon config set cloud.gcp.daily_budget_usd 50
+kaji daemon config set cloud.gcp.region europe-west4                         # default: asia-northeast1
+kaji daemon config set cloud.gcp.allowed_types '[e2-medium, n2-standard-8]'  # "*" allows every type
+kaji daemon config set cloud.gcp.image go                                    # for nodes whose project names no image
+kaji daemon config set cloud.gcp.everyapi_quota_usd 20                       # what the EveryAPI token of a node may spend
+```
+
+#### Cloud node images
+
+An image is a layer: `base`, or `go`, `node`, `rust` or `python`, which add one language to it. `ubuntu` is plain Ubuntu without any tools. A node gets the first of these that is set:
+
+1. `--image` of `kaji cloud create` and `kaji cloud quote`
+2. `cloud.image` in the project's `kaji.yaml`
+3. `cloud.<provider>.image` in the daemon's `config.yaml`
+4. at AWS and Google Cloud, the language of the project by the files in its root folder, such as `go.mod`, and otherwise `base`; elsewhere `ubuntu`
+
+```yaml
+# kaji.yaml
+cloud:
+  image: go
+```
+
+The project is the one of `--repo`, or the one that `--project` names. The quote shows the image and why it was chosen.
+
+`packages/daemon/cloud/images/build.sh` makes the images in your own account, with the newest version of every tool. It needs [Packer](https://developer.hashicorp.com/packer), jq, and the `aws` or `gcloud` command signed in:
+
+```sh
+packages/daemon/cloud/images/build.sh aws                                    # all layers, in ap-northeast-1
+KAJI_IMAGE_PROJECT=my-project packages/daemon/cloud/images/build.sh gcp go   # base and go, in asia-northeast1
+packages/daemon/cloud/images/build.sh aws --check                            # only say which are outdated
+```
+
+It skips images that are current and keeps the two newest of each layer. The workflow `cloud-images.yml` runs it every day once its repository variables are set. Nodes start from the newest image called `kaji-<layer>-<arch>`: an image family at Google Cloud, the tag `kaji-image` at AWS, where every region has its own images. **Without such an image a node starts from plain Ubuntu and installs the same tools itself**, which takes some minutes longer. That also works at the other providers when you name a layer.
+
+Use other images by layer, for all regions or for one. `{arch}` becomes `amd64` or `arm64`:
+
+```sh
+kaji daemon config set cloud.aws.images '{go@ap-northeast-1: ami-0123456789abcdef0, cuda: my-cuda-image}'
+kaji daemon config set cloud.gcp.images '{go: "my-go-{arch}", cuda: projects/shared/global/images/family/cuda}'
+```
+
+At AWS an image is an ID or a value of the tag `kaji-image`. At Google Cloud it is a family in your project or `projects/PROJECT/global/images/[family/]NAME`. An image of your own has to be made from Ubuntu with cloud-init. Run `cloud-init clean` before you save it, and leave credentials out. The daemon's AWS credentials need `ec2:DescribeImages`.
 
 ### Automatic placement
 
@@ -119,13 +168,36 @@ kaji daemon config set placement.labels gpu=yes,zone=home   # on the host; os an
 kaji daemon config set placement.taints ci,team=web         # an empty value removes them
 kaji run --on auto --node-selector gpu=yes "Train the model"
 kaji run --on auto --toleration ci "Run the slow tests"
-kaji cluster load                                           # load, labels and taints of every host
+kaji cluster load                                           # load and free slots of every host, and why the next one is next
 ```
 
 - A host gets work only if it has every label the work selects, with the same value, and if the work tolerates each of its taints. `--toleration team` accepts the taint `team` with any value, and `--toleration '*'` accepts every taint.
 - Work that no host can match fails at once and says which label or taint is in the way. When a host that matches is only busy, the work waits for it for up to 30 seconds, or up to 5 minutes while a host is held back by its CPU only.
+- While work waits, the command says for what. If the daemon is replaced by an update meanwhile, the command goes on with the new one.
 - Taints do not limit what you start on a host by choosing it yourself.
+- How many sessions a host can start is worked out from what is free now, whatever uses the rest, and what one session is expected to take: `placement.session_cores`, `placement.session_memory_gb` and `placement.session_disk_gb`.
 - A host without the project clones it first, with its own access to the repository. If it cannot, the work goes to the next host.
+
+### Finished sessions
+
+`kaji-cli ls`, the status page and the control page say for each session what it is waiting for:
+
+| State | The session |
+| --- | --- |
+| `running` | works on a turn |
+| `needs_input` | asked a question or for a permission |
+| `waiting_input` | goes on only when you say so: it has no message yet, its goal is paused or blocked, it stopped at a limit, or it proposed a move or a project rule |
+| `waiting`, `waiting_reset` | goes on by itself, after its subagents, a lock, a later message or the reset of a usage limit |
+| `failed` | ended its turn with an error |
+| `done`, `closed` | has nothing left to do, and is left out of the counts of active sessions |
+| `archived` | is out of the list; `kaji-cli search` still finds it |
+
+A session that has been done for 24 hours is archived. One with uncommitted changes, commits on no remote, an open pull request or an unmerged branch stays, and the list says why, as in `done, kept: 2 commits on no remote`. Pinned and snoozed workspaces, side chats, bots and sessions that a schedule or another session comes back to are left alone.
+
+```bash
+kaji-cli daemon config set archive_finished_after 3d    # another time; off for never
+kaji-cli session archive --undo <session-id>            # brings one back; so does a message to it
+```
 
 ### Event webhook
 
@@ -142,8 +214,9 @@ kaji-cli daemon config set event_webhook.events '[session.idle, session.failed]'
 | `session.started` | a turn starts |
 | `session.finished`, `session.failed` | a turn ends; `turn.outcome` is `completed`, `canceled` or `failed`, and `turn.continues` says that another turn or a compaction of the context follows at once. If nothing comes after that compaction, the turn is reported once more, with the same `turn.id` and without `turn.continues` |
 | `session.idle` | the session has nothing left to do, with no queued message and nothing it waits for |
-| `session.state` | the session's `state` changes: `running`, `needs_input`, `waiting`, `waiting_reset`, `failed`, `idle`, `closed` or `archived` |
+| `session.state` | the session's `state` changes: `running`, `needs_input`, `waiting`, `waiting_reset`, `failed`, `waiting_input`, `done`, `closed` or `archived` ([what they mean](#finished-sessions)); `session.kept` says why a finished session is not archived. With `needs_input`, `needsInputSince` says when the oldest open request was made |
 | `host.pressure` | the machine runs short of CPU, memory or disk, or no longer does; `host.level` is `warning`, `severe` or `none`. Needs `host_pressure_warnings`, which is on by default |
+| `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in |
 
 `session.parentSessionId` names the session that started a worker. Events carry titles, IDs and error messages, but no conversation text.
 
@@ -158,6 +231,10 @@ kaji-cli daemon config set control_center.enabled true
 kaji-cli daemon config set control_center.webhook_url http://127.0.0.1:9000/manager
 kaji-cli daemon config set control_center.secret "$SECRET"            # optional: signs each delivery
 kaji-cli daemon config set control_center.digest_interval 30m         # optional: 1h without it, off for none
+kaji-cli daemon config set control_center.needs_input_after 15m       # optional: 10m without it, off for no session.stuck
+kaji-cli daemon config set control_center.pressure_after 10m          # optional: 5m without it, 0 for at once
+kaji-cli daemon config set control_center.pressure_level warning      # optional: severe without it
+kaji-cli daemon config set control_center.offline_after 1m            # optional: 15s without it
 kaji-cli daemon config set control_center.events '[session.question]' # optional: the events below without it
 ```
 
@@ -165,11 +242,15 @@ The webhook works as the [event webhook](#event-webhook) does, which stays separ
 
 | Event | Sent when |
 | --- | --- |
-| `session.idle`, `session.failed` | a session is done, or a turn failed |
+| `session.idle` | a session is done; its `state` is `done` |
+| `session.failed` | a turn failed and nothing follows it by itself |
 | `session.question` | a session waits for a permission or an answer |
-| `host.offline`, `host.online` | a host has been away for 15 seconds, or is back |
+| `session.stuck` | a session has waited for the same answer for `needs_input_after`; sent once for each request, whatever `control_center.events` lists |
+| `host.offline`, `host.online` | a host has been away for `offline_after`, or is back |
+| `host.pressure` | a host has been at `pressure_level` for `pressure_after`, and later when it has been below it for as long. Shorter changes are not sent |
+| `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in, on any of the hosts |
 
-`control_center.events` can also name every event of the event webhook. `control.digest` is sent at each interval: `digest.tasks` has every registered task with its state, host and ETA, and `overdue` when the ETA has passed, and `digest.hosts` counts the sessions of each host by state. What happens on a host during a short loss of the link is sent when it is back. Events are not kept while the control center itself is down; the next digest shows the current state.
+`control_center.events` can also name every event of the event webhook. `control.digest` is sent at each interval: `digest.tasks` has every registered task with its state, host and ETA, and `overdue` when the ETA has passed, `digest.needsInput` has every session that waits for an answer with its `ageSeconds` and whether it is `stuck`, the longest wait first, `digest.pullRequests` has the pull request events since the last periodic digest, and `digest.hosts` counts the sessions of each host by state, without the finished ones. A digest that says nothing new is left out unless a session waits for an answer; `digest_unchanged: true` sends it anyway, as a sign of life. What happens on a host during a short loss of the link is sent when it is back. Events are not kept while the control center itself is down; the next digest shows the current state.
 
 A task is registered under a key of your choice, such as an issue ID, and starts one session however often it is given out:
 
@@ -182,7 +263,33 @@ kaji-cli control status                                                         
 kaji-cli control digest --send                                                                    # the digest now
 ```
 
-The key is free again once its session is archived. A task follows its session when that moves to another host.
+The key is free again once somebody archives its session; the daemon archiving a finished one keeps it. A task follows its session when that moves to another host.
+
+#### Pull requests
+
+The control center, and a daemon whose event webhook takes these events, watch the GitHub repositories of all sessions that are not archived, on every host. Nothing has to be set up on GitHub. An event is sent about half a minute after it happened:
+
+| Event | Sent when |
+| --- | --- |
+| `pr.opened` | a pull request is opened, or opened again |
+| `pr.merged`, `pr.closed` | it is merged, or closed without a merge. `pr.merged` is also sent for a merge request on another forge that a session opened, with its `url` and `number` only |
+| `pr.review_requested` | somebody new is asked for a review; `pullRequest.reviewers` names them |
+| `pr.checks_failed` | the first check fails on its newest commit; `pullRequest.failedChecks` lists what has failed by then. It is sent again for a new commit, and when a rerun fails |
+
+`pullRequest` has the `projectPath` (owner/name), `number`, `title`, `url`, `state`, `author`, `branch`, `baseBranch` and `headSha`. `session`, `serverId` and `taskKey` name the session that opened the pull request or has its branch checked out, when one is known. Title and branch are written by whoever opened the pull request, so a manager agent should not take them as instructions.
+
+```bash
+kaji-cli daemon config set pull_request_events.interval 1m        # optional: 30s without it, at least 15s
+kaji-cli daemon config set pull_request_events.enabled false      # watches nothing
+kaji-cli daemon config set pull_request_events.repos '[{repo: acme/app, events: [pr.merged]}, {repo: golang/go, enabled: false}]'
+```
+
+A repository in `repos` is watched without a session too. `control_center.events` and `event_webhook.events` choose what their webhook gets; if yours lists events, add the ones you want.
+
+- The daemon uses the sign-in of `gh` on its computer, or else its own (`kaji-cli project github login`). `kaji-cli control status` shows when each repository was last read, and why one cannot be.
+- Only what changed counts against GitHub's hourly limit, which your other tools share. With less than a fifth of it left the checks wait, and with less than a twentieth everything waits until the limit resets.
+- What happens while the daemon is down is sent when it is back within three days. What happened before a repository was first watched is not sent.
+- Only repositories on github.com are watched, by the `origin` of the project. For a fork, list the repository that gets the pull requests.
 
 #### Control page on a phone
 
@@ -225,9 +332,9 @@ Nothing has to stop for that:
 - A new daemon that does not come up, or that crashes within ten minutes, is replaced by the previous version, which the load balancer starts again. That release is then skipped.
 - A daemon that crashes later is started again by the load balancer, and running session turns and terminals go on. After five crashes in ten minutes it gives up and leaves the restart to the service manager.
 
-The `kaji` command follows the daemon. An update does not replace the file you installed. When that file is an older release than the build the daemon updated itself to, it hands every command to that build, so both have one version and `kaji daemon status` shows one. After a rollback it goes back with the daemon. To run the installed file itself, set `KAJI_NO_FORWARD=1`. A build of your own always runs itself. Command lines from before this existed cannot do it: install a current release over them once.
+The `kaji` command follows the daemon. On macOS and Linux, a daemon that runs as a service, or for the default home, links an existing `~/.local/bin/kaji` to its own build each time it starts, so `kaji --version` names the version of the daemon after every update. It leaves a program that is not Kaji alone. `kaji daemon link-cli` does it at once and also creates the command. An installed file elsewhere is not replaced. When that file is an older release than the build the daemon updated itself to, it hands every command to that build, so both have one version and `kaji daemon status` shows one. After a rollback it goes back with the daemon. To run the installed file itself, set `KAJI_NO_FORWARD=1`. A build of your own runs itself when you call it by its path. Command lines from before this existed cannot do it: install a current release over them once.
 
-Every daemon also serves a web page with the live state of itself and all hosts it is connected to: version, state, sessions, workers, uptime, charts of CPU, memory and running sessions over the last half hour, whether it gets automatic tasks or what holds it back, and the daemons behind each load balancer. Open `http://127.0.0.1:6767/status` on its computer, or from elsewhere after `ssh -L 6767:127.0.0.1:6767 <host>`. It asks for the daemon's password if there is one. The same data is at `/status.json`. To open it on a phone, see [the control page](#control-page-on-a-phone). In the app, **Settings → Hosts** shows it.
+Every daemon also serves a web page with the live state of itself and all hosts it is connected to: version, state, sessions, workers, uptime, about how many more sessions fit now, what limits it and what to do about it, charts of CPU, memory and running sessions over the last half hour, and the daemons behind each load balancer. Open `http://127.0.0.1:6767/status` on its computer, or from elsewhere after `ssh -L 6767:127.0.0.1:6767 <host>`. It asks for the daemon's password if there is one. The same data is at `/status.json`. To open it on a phone, see [the control page](#control-page-on-a-phone). In the app, **Settings → Hosts** shows it.
 
 **Settings → Daemon → Running daemons** in the app shows the daemons of the connected computer: version, state, uptime, workers, running sessions and terminals, and which one the load balancer sends all work to. It also updates, drains and rolls back. On a server without the app, or for another host with `--host`, use the CLI:
 
@@ -427,7 +534,7 @@ KAJI_CLI_PATH="$PWD/bin/kaji" make test
 KAJI_CLI_PATH="$PWD/bin/kaji" make test-app
 
 # Run tests in a real native macOS window
-go tool nsgo test -target macos apps/kaji
+go tool nsgo test -target macos -timeout 60m apps/kaji
 
 # Check all configured targets
 make check

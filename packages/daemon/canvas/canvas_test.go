@@ -317,6 +317,51 @@ func TestStoppedPointerIsSeenLeaving(t *testing.T) {
 	}
 }
 
+func TestStoppedPainterLeavesItsStrokesUndrawn(t *testing.T) {
+	st := &counting{}
+	boards := NewBoards(st)
+	if err := boards.Open("lead", 4000, 4000, false); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := boards.Get("lead")
+	// Minutes of drawing.
+	long := func(from [4]float64) Stroke {
+		s := Stroke{Color: "#aabbcc", Width: 9, Points: []Point{{from[1], from[2]}}}
+		for i := range 100 {
+			s.Points = append(s.Points, Point{float64(i%2) * 4000, float64(i) * 40})
+		}
+		return s
+	}
+	for i, stop := range []func(){
+		func() { boards.Drop("se-1") },
+		// Its session was seen to be idle before it was known how its turn ended.
+		func() { boards.Leave("lead", "se-1"); boards.Drop("se-1") },
+	} {
+		w, err := boards.Painter("lead", "se-1", "Sky")
+		if err != nil {
+			t.Fatal(err)
+		}
+		done, err := w.Queue(long(b.Whole().Cursors[0]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(4 * Tick)
+		stop()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatalf("%d: whoever waits for the strokes waits on", i)
+		}
+		if _, here := b.Waiting(); here != 0 {
+			t.Fatalf("%d: %d pointers are left", i, here)
+		}
+		st.at(t, b)
+	}
+	if n := len(b.Whole().Lines); n != 2 {
+		t.Errorf("%d lines, want what was drawn until then", n)
+	}
+}
+
 func TestPictureIsSavedOnceTheStoreWorksAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		st := &counting{}

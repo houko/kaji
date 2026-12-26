@@ -1,11 +1,11 @@
 // The interactive half of the page: reads the data, keeps the choices of the reader and hands the model to the view.
 import { createHeader, createNotice, createSignIn, createToolbar } from "./controls.js";
-import { fleetModel } from "./model.js";
+import { duration, fleetModel } from "./model.js";
 import { credentials, isPageToken, stored, tokenIn } from "./storage.js";
 import { createCard, createOverview, el } from "./view.js";
 import { pickLanguage, words } from "./words.js";
 
-const every = 5000, slowest = 30000, patience = 20000;
+const every = 5000, slowest = 30000, patience = 20000, old = 20000;
 
 const running = h => h.metrics.some(m => m.key === "sessions" && m.value > 0);
 const filters = { all: () => true, attention: h => h.attention, running };
@@ -151,7 +151,7 @@ async function refresh() {
   clearTimeout(timer);
   if (request || paused || document.hidden || (signedOut && !credentials.current())) return;
   const mine = request = new AbortController(), limit = setTimeout(() => mine.abort(new Error("no answer in time")), patience);
-  if (failures || signedOut) drawShell();
+  if (failures || signedOut || age() > old) drawShell();
   let wait = every, focusPassword = false;
   try {
     const next = await read(mine.signal);
@@ -196,10 +196,13 @@ function forget() {
   overview = fresh;
 }
 
+// age is how long ago the reading on the page was taken. After a pause, a lost connection or a sleeping computer it must not pass for the state of now.
+const age = () => (readAt ? Date.now() - readAt : 0);
+
 function drawShell() {
   const was = phase, time = readAt ? clock.format(readAt) : "", focused = document.activeElement;
   phase = signedOut ? "signin" : paused ? "paused" : failures ? "lost" : fleet ? "live" : "loading";
-  header.update({ phase, time, language, theme: prefs.theme }, t);
+  header.update({ phase, time, age: age() > old ? duration(age() / 1000, t) : "", language, theme: prefs.theme }, t);
   lost.update(t.lost, t.retry, request !== null);
   signIn.update({ error: denied ? t.denied : failures ? t.lost : "", denied, linkOnly, busy: request !== null }, t);
   loading.textContent = t.loading;
@@ -209,7 +212,7 @@ function drawShell() {
   loading.hidden = phase !== "loading";
   overview.el.hidden = grid.hidden = !fleet;
   if (!fleet) toolbar.el.hidden = noMatch.el.hidden = true;
-  main.classList.toggle("ui-stale", phase === "lost");
+  main.classList.toggle("ui-stale", phase === "lost" || age() > old);
   if (focusLeaves && phase !== "signin") was === "signin" ? main.focus({ preventScroll: true }) : header.focus();
   if (phase !== was) announcer.textContent = phase === "lost" ? t.lost : phase === "paused" ? t.paused : phase === "live" && was !== "loading" ? t.updated(time) : "";
 }
@@ -264,6 +267,8 @@ document.addEventListener("keydown", e => {
   if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.("input, select, textarea, [contenteditable]")) return;
   if (toolbar.focusSearch()) e.preventDefault();
 });
+
+setInterval(() => { if (!document.hidden && age() > old) drawShell(); }, 5000);
 
 speak();
 applyTheme();

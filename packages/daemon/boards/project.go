@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -36,9 +37,99 @@ var usualStatuses = map[protocol.WorkspaceBoardStatus][]string{
 	protocol.BoardDone:       {"done"},
 }
 
+func isStatusSep(c byte) bool { return c == ' ' || c == '-' || c == '_' }
+
 // statusName is a name as names are compared: capitals, spaces, dashes and underscores aside.
 func statusName(s string) string {
-	return strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return r == ' ' || r == '-' || r == '_' }), " ")
+	var stackBuf [64]byte
+	buf := stackBuf[:0]
+	if len(s) > len(stackBuf) {
+		buf = make([]byte, 0, len(s))
+	}
+	inSep := false
+	started := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= utf8.RuneSelf {
+			return strings.Join(strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return r == ' ' || r == '-' || r == '_' }), " ")
+		}
+		if isStatusSep(c) {
+			if started {
+				inSep = true
+			}
+			continue
+		}
+		if inSep {
+			buf = append(buf, ' ')
+			inSep = false
+		}
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		buf = append(buf, c)
+		started = true
+	}
+	return string(buf)
+}
+
+// equalStatusName reports whether statusName(a) == statusName(b) without allocating for ASCII names.
+func equalStatusName(a, b string) bool {
+	if a == b {
+		return true
+	}
+	ia, ib := 0, 0
+	na, nb := len(a), len(b)
+	for ia < na && isStatusSep(a[ia]) {
+		ia++
+	}
+	for ib < nb && isStatusSep(b[ib]) {
+		ib++
+	}
+	for ia < na && ib < nb {
+		ca, cb := a[ia], b[ib]
+		if ca >= utf8.RuneSelf || cb >= utf8.RuneSelf {
+			return statusName(a) == statusName(b)
+		}
+		sepA, sepB := isStatusSep(ca), isStatusSep(cb)
+		if sepA || sepB {
+			if sepA != sepB {
+				return false
+			}
+			for ia < na && isStatusSep(a[ia]) {
+				ia++
+			}
+			for ib < nb && isStatusSep(b[ib]) {
+				ib++
+			}
+			continue
+		}
+		if ca >= 'A' && ca <= 'Z' {
+			ca += 'a' - 'A'
+		}
+		if cb >= 'A' && cb <= 'Z' {
+			cb += 'a' - 'A'
+		}
+		if ca != cb {
+			return false
+		}
+		ia++
+		ib++
+	}
+	for ia < na && isStatusSep(a[ia]) {
+		ia++
+	}
+	for ib < nb && isStatusSep(b[ib]) {
+		ib++
+	}
+	return ia == na && ib == nb
+}
+
+func optionNames(options []git.GitHubProjectOption) string {
+	has := make([]string, len(options))
+	for i, o := range options {
+		has[i] = o.Name
+	}
+	return strings.Join(has, ", ")
 }
 
 // projectStatuses are the options of a project that a board's columns stand for.
@@ -47,22 +138,19 @@ type projectStatuses map[protocol.WorkspaceBoardStatus]git.GitHubProjectOption
 // statusesOf finds the option of every column, by the name the board has for it or else by the usual ones. A project without one for the review has those cards in progress.
 func statusesOf(options []git.GitHubProjectOption, named map[protocol.WorkspaceBoardStatus]string) (projectStatuses, error) {
 	find := func(name string) (git.GitHubProjectOption, bool) {
-		i := slices.IndexFunc(options, func(o git.GitHubProjectOption) bool { return statusName(o.Name) == statusName(name) })
-		if i < 0 {
-			return git.GitHubProjectOption{}, false
+		for i := range options {
+			if equalStatusName(options[i].Name, name) {
+				return options[i], true
+			}
 		}
-		return options[i], true
+		return git.GitHubProjectOption{}, false
 	}
-	var has []string
-	for _, o := range options {
-		has = append(has, o.Name)
-	}
-	out := projectStatuses{}
+	out := make(projectStatuses, len(projectColumns))
 	for _, column := range projectColumns {
 		if name := named[column]; name != "" {
 			o, ok := find(name)
 			if !ok {
-				return nil, fmt.Errorf("the project has no status %q; it has %s", name, strings.Join(has, ", "))
+				return nil, fmt.Errorf("the project has no status %q; it has %s", name, optionNames(options))
 			}
 			out[column] = o
 			continue
@@ -75,7 +163,7 @@ func statusesOf(options []git.GitHubProjectOption, named map[protocol.WorkspaceB
 		}
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("none of the project's statuses is one of the board's columns; it has %s. Name them with kaji board project set --todo and its other flags", strings.Join(has, ", "))
+		return nil, fmt.Errorf("none of the project's statuses is one of the board's columns; it has %s. Name them with kaji board project set --todo and its other flags", optionNames(options))
 	}
 	if _, ok := out[protocol.BoardInReview]; !ok {
 		if o, ok := out[protocol.BoardInProgress]; ok {
@@ -87,8 +175,11 @@ func statusesOf(options []git.GitHubProjectOption, named map[protocol.WorkspaceB
 
 // column is the board's column for a status, empty when it has none.
 func (s projectStatuses) column(status string) protocol.WorkspaceBoardStatus {
+	if status == "" {
+		return ""
+	}
 	for _, column := range projectColumns {
-		if o, ok := s[column]; ok && status != "" && statusName(o.Name) == statusName(status) {
+		if o, ok := s[column]; ok && equalStatusName(o.Name, status) {
 			return column
 		}
 	}
@@ -107,12 +198,16 @@ const (
 
 // whoMoved decides between a card and its item that are in different places. The one that is no longer where both agreed moved; when both are not, the later one counts. A card that has just been matched with an item agreed on nothing yet: it follows the item unless a session works on it.
 func (s projectStatuses) whoMoved(c protocol.BoardCard, item git.GitHubProjectItem) projectMove {
+	return s.whoMovedWithColumn(c, item, s.column(item.Status))
+}
+
+func (s projectStatuses) whoMovedWithColumn(c protocol.BoardCard, item git.GitHubProjectItem, itemCol protocol.WorkspaceBoardStatus) projectMove {
 	mine, known := s[c.Status]
-	if known && statusName(mine.Name) == statusName(item.Status) {
+	if known && equalStatusName(mine.Name, item.Status) {
 		return moveNone
 	}
 	theirs := moveCard
-	if s.column(item.Status) == "" {
+	if itemCol == "" {
 		// The project has the item where the board has no column, so the card stays.
 		theirs = moveNone
 	}
@@ -122,7 +217,7 @@ func (s projectStatuses) whoMoved(c protocol.BoardCard, item git.GitHubProjectIt
 		}
 		return theirs
 	}
-	cardMoved, itemMoved := known && c.Status != c.Item.Column, statusName(item.Status) != statusName(c.Item.Status)
+	cardMoved, itemMoved := known && c.Status != c.Item.Column, !equalStatusName(item.Status, c.Item.Status)
 	switch {
 	case cardMoved && (!itemMoved || c.UpdatedAt.After(item.StatusAt)):
 		return moveItem
@@ -261,6 +356,109 @@ func (d *Dispatcher) syncProject(ctx context.Context, boardID string) (protocol.
 	return cur, errors.Join(err, syncErr)
 }
 
+type issueRefKey struct {
+	provider string
+	ref      string
+}
+
+type unmatchedIssueIndex struct {
+	builtURL   bool
+	builtAll   bool
+	byURL      map[string]int
+	byRefNoURL map[issueRefKey]int
+	byRefAll   map[issueRefKey]int
+}
+
+func normIssueURL(u string) string {
+	u = strings.TrimRight(u, "/")
+	for i := 0; i < len(u); i++ {
+		c := u[i]
+		if c >= 'A' && c <= 'Z' {
+			return strings.ToLower(u)
+		}
+		if c >= utf8.RuneSelf {
+			return strings.ToLower(u)
+		}
+	}
+	return u
+}
+
+func lowerIssueRef(ref protocol.BoardCardIssue) string {
+	r := ref.Ref()
+	for i := 0; i < len(r); i++ {
+		c := r[i]
+		if c >= 'A' && c <= 'Z' || c >= utf8.RuneSelf {
+			return strings.ToLower(r)
+		}
+	}
+	return r
+}
+
+func (idx *unmatchedIssueIndex) find(cards []protocol.BoardCard, issue protocol.ForgeIssue) (int, bool) {
+	ref := protocol.BoardCardIssueOf(issue)
+	if ref.URL != "" {
+		if !idx.builtURL {
+			idx.builtURL = true
+			for i := range cards {
+				c := &cards[i]
+				if c.Item != nil || c.Issue == nil {
+					continue
+				}
+				if c.Issue.URL != "" {
+					if idx.byURL == nil {
+						idx.byURL = make(map[string]int, 16)
+					}
+					k := normIssueURL(c.Issue.URL)
+					if _, exists := idx.byURL[k]; !exists {
+						idx.byURL[k] = i
+					}
+				} else {
+					if idx.byRefNoURL == nil {
+						idx.byRefNoURL = make(map[issueRefKey]int, 8)
+					}
+					k := issueRefKey{provider: c.Issue.Provider, ref: lowerIssueRef(*c.Issue)}
+					if _, exists := idx.byRefNoURL[k]; !exists {
+						idx.byRefNoURL[k] = i
+					}
+				}
+			}
+		}
+		best := -1
+		if idx.byURL != nil {
+			if i, ok := idx.byURL[normIssueURL(ref.URL)]; ok {
+				best = i
+			}
+		}
+		if idx.byRefNoURL != nil {
+			if i, ok := idx.byRefNoURL[issueRefKey{provider: ref.Provider, ref: lowerIssueRef(ref)}]; ok && (best < 0 || i < best) {
+				best = i
+			}
+		}
+		return best, best >= 0
+	}
+	if !idx.builtAll {
+		idx.builtAll = true
+		for i := range cards {
+			c := &cards[i]
+			if c.Item != nil || c.Issue == nil {
+				continue
+			}
+			if idx.byRefAll == nil {
+				idx.byRefAll = make(map[issueRefKey]int, 16)
+			}
+			k := issueRefKey{provider: c.Issue.Provider, ref: lowerIssueRef(*c.Issue)}
+			if _, exists := idx.byRefAll[k]; !exists {
+				idx.byRefAll[k] = i
+			}
+		}
+	}
+	if idx.byRefAll == nil {
+		return -1, false
+	}
+	i, ok := idx.byRefAll[issueRefKey{provider: ref.Provider, ref: lowerIssueRef(ref)}]
+	return i, ok
+}
+
 // applyProject brings the cards of b and the items of p together. The caller holds d.projectMu.
 func (d *Dispatcher) applyProject(ctx context.Context, b protocol.Board, p git.GitHubProject) error {
 	statuses, err := statusesOf(p.Options, b.Project.Statuses)
@@ -271,30 +469,44 @@ func (d *Dispatcher) applyProject(ctx context.Context, b protocol.Board, p git.G
 	if err != nil {
 		return err
 	}
-	byItem := map[string]protocol.BoardCard{}
-	for _, c := range cards {
-		if c.Item != nil {
-			byItem[c.Item.ID] = c
+	byItem := make(map[string]protocol.BoardCard, len(cards))
+	for i := range cards {
+		if cards[i].Item != nil {
+			byItem[cards[i].Item.ID] = cards[i]
 		}
 	}
+	var skipSet map[string]struct{}
+	if len(b.Project.Skip) > 0 {
+		skipSet = make(map[string]struct{}, len(b.Project.Skip))
+		for _, id := range b.Project.Skip {
+			skipSet[id] = struct{}{}
+		}
+	}
+	var there map[string]struct{}
+	if p.Complete {
+		there = make(map[string]struct{}, len(p.Items))
+	}
+	var issueIdx unmatchedIssueIndex
 	var failed error
-	there := map[string]bool{}
-	for _, item := range p.Items {
-		there[item.ID] = true
+	for i := range p.Items {
+		item := p.Items[i]
+		if there != nil {
+			there[item.ID] = struct{}{}
+		}
 		c, ok := byItem[item.ID]
+		newlyMatched := false
 		if !ok && item.Issue != nil {
-			i := slices.IndexFunc(cards, func(c protocol.BoardCard) bool {
-				return c.Item == nil && c.Issue != nil && c.Issue.Same(protocol.BoardCardIssueOf(*item.Issue))
-			})
-			if ok = i >= 0; ok {
-				c = cards[i]
+			if idx, found := issueIdx.find(cards, *item.Issue); found {
+				ok = true
+				newlyMatched = true
+				c = cards[idx]
 				c.Item = &protocol.BoardCardItem{ID: item.ID}
 			}
 		}
 		if !ok {
-			err = d.addItemCard(ctx, b, statuses, item)
+			err = d.addItemCard(ctx, b, statuses, item, skipSet)
 		} else {
-			err = d.reconcile(ctx, b, p, statuses, c, item)
+			err = d.reconcile(ctx, b, p, statuses, c, item, newlyMatched)
 		}
 		// One item that fails does not hold up the others.
 		if failed == nil {
@@ -308,7 +520,7 @@ func (d *Dispatcher) applyProject(ctx context.Context, b protocol.Board, p git.G
 		return failed
 	}
 	for id, c := range byItem {
-		if there[id] {
+		if _, exists := there[id]; exists {
 			continue
 		}
 		// The item is gone or archived. The card stays, and what the project no longer plans does not start by itself.
@@ -326,9 +538,12 @@ func (d *Dispatcher) applyProject(ctx context.Context, b protocol.Board, p git.G
 }
 
 // addItemCard makes a card of an item that is in one of the board's columns and not done. Issues that another board of the project has a card for get none.
-func (d *Dispatcher) addItemCard(ctx context.Context, b protocol.Board, statuses projectStatuses, item git.GitHubProjectItem) error {
+func (d *Dispatcher) addItemCard(ctx context.Context, b protocol.Board, statuses projectStatuses, item git.GitHubProjectItem, skipSet map[string]struct{}) error {
 	column := statuses.column(item.Status)
-	if column == "" || column == protocol.BoardDone || slices.Contains(b.Project.Skip, item.ID) || item.Issue != nil && item.Issue.State == "closed" {
+	if column == "" || column == protocol.BoardDone || item.Issue != nil && item.Issue.State == "closed" {
+		return nil
+	}
+	if _, skipped := skipSet[item.ID]; skipped {
 		return nil
 	}
 	c := protocol.BoardCard{BoardID: b.ID, Title: item.Title, Prompt: item.Body, ByHand: item.Outside}
@@ -374,9 +589,9 @@ func shortCardPrompt(prompt, projectURL string, issue *protocol.ForgeIssue) stri
 }
 
 // reconcile brings a card and its item to the same place. c was read before the sync, with the item it stands for.
-func (d *Dispatcher) reconcile(ctx context.Context, b protocol.Board, p git.GitHubProject, statuses projectStatuses, c protocol.BoardCard, item git.GitHubProjectItem) error {
+func (d *Dispatcher) reconcile(ctx context.Context, b protocol.Board, p git.GitHubProject, statuses projectStatuses, c protocol.BoardCard, item git.GitHubProjectItem, newlyMatched bool) error {
 	column := statuses.column(item.Status)
-	move := statuses.whoMoved(c, item)
+	move := statuses.whoMovedWithColumn(c, item, column)
 	agreed := protocol.BoardCardItem{ID: item.ID, Status: item.Status, Column: c.Status}
 	switch move {
 	case moveItem:
@@ -391,7 +606,7 @@ func (d *Dispatcher) reconcile(ctx context.Context, b protocol.Board, p git.GitH
 	}
 	// A card that the user made of an outsider's issue is one that the user chose.
 	byHand := !c.Started() && (column == "" || item.Outside && c.ByHand)
-	if move == moveNone && c.ByHand == byHand && *c.Item == agreed && !d.unmatched(c) {
+	if !newlyMatched && move == moveNone && c.ByHand == byHand && *c.Item == agreed {
 		return nil
 	}
 	return d.changeCard(c.ID, func(cur *protocol.BoardCard) bool {
@@ -407,12 +622,6 @@ func (d *Dispatcher) reconcile(ctx context.Context, b protocol.Board, p git.GitH
 		}
 		return true
 	})
-}
-
-// unmatched reports whether the stored card has no item yet.
-func (d *Dispatcher) unmatched(c protocol.BoardCard) bool {
-	cur, err := d.card(c.ID)
-	return err == nil && cur.Item == nil
 }
 
 // AddToProject adds a card to the project of its board, at the status of its column.

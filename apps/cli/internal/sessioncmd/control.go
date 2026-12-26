@@ -50,7 +50,7 @@ func newControlStatusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
 		Short: "Show the hosts and the registered tasks",
-		Long:  "Show the hosts and the registered tasks as the control center knows them. With --json the sessions of every host are listed too. An offline host is shown with its last known state.",
+		Long:  "Show the hosts, the sessions that wait for an answer and for how long, and the registered tasks as the control center knows them. With --json the sessions of every host are listed too. An offline host is shown with its last known state.",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			return withControlCenter(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -61,14 +61,25 @@ func newControlStatusCmd() *cobra.Command {
 				pages := cmdutil.ControlPages(ctx, cl)
 				cmdutil.PrintOutput(controlStatus{st, pages}, func() {
 					hosts := make([]protocol.ControlDigestHost, 0, len(st.Hosts))
+					var kept [][]string
 					for _, h := range st.Hosts {
-						sum := protocol.ControlDigestHost{Name: h.Name, Online: h.Online, Error: h.Error, Load: h.Load, Sessions: map[string]int{}}
+						sum := protocol.ControlDigestHost{Name: h.Name, Online: h.Online, Error: h.Error, Load: h.Load, Placement: h.Placement, Sessions: map[string]int{}}
 						for _, s := range h.Sessions {
-							sum.Sessions[s.State]++
+							if !protocol.SessionStateFinished(s.State) {
+								sum.Sessions[s.State]++
+							}
+							if s.Kept != nil {
+								kept = append(kept, []string{s.ID, cmdutil.OrDash(cmdutil.OneLine(s.Title, 40)), h.Name, s.Kept.Text()})
+							}
 						}
 						hosts = append(hosts, sum)
 					}
-					printControl(hosts, st.Tasks)
+					printControl(hosts, st.Tasks, st.NeedsInput)
+					if len(kept) > 0 {
+						fmt.Println("\nFinished sessions that are kept:")
+						cmdutil.PrintTable([]string{"SESSION", "TITLE", "HOST", "KEPT FOR"}, kept)
+					}
+					printRepositories(st.Repositories)
 					switch {
 					case !st.Webhook:
 						fmt.Println("\nNo webhook is set: kaji daemon config set control_center.webhook_url URL")
@@ -91,7 +102,7 @@ func newControlDigestCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "digest",
 		Short: "Show the digest as it would be sent now, or send it",
-		Long:  "Show the digest of the tasks and hosts as it would be sent to the webhook now. With --send it is sent too; the periodic digest stays on its schedule, which control_center.digest_interval sets.",
+		Long:  "Show the digest of the tasks and hosts as it would be sent to the webhook now. With --send it is sent too; the periodic digest stays on its schedule, which control_center.digest_interval sets, and is left out when it would say nothing new.",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			return withControlCenter(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -99,7 +110,10 @@ func newControlDigestCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(digest, func() { printControl(digest.Hosts, digest.Tasks) })
+				cmdutil.PrintOutput(digest, func() {
+					printControl(digest.Hosts, digest.Tasks, digest.NeedsInput)
+					printPullRequestEvents(digest.PullRequests)
+				})
 				if send {
 					fmt.Fprintln(os.Stderr, "The digest is on its way to the webhook.")
 				}
@@ -269,7 +283,7 @@ func printRegistered(res protocol.ControlTaskRegisterResponse) {
 	fmt.Printf("Task %s has session %s%s (%s).\n", t.Key, t.SessionID, where, controlState(t))
 }
 
-func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTask) {
+func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTask, waiting []protocol.ControlNeedsInput) {
 	rows := make([][]string, 0, len(hosts))
 	for _, h := range hosts {
 		state, load := "online", "-"
@@ -279,17 +293,41 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 		if h.Error != "" {
 			state += ": " + cmdutil.OneLine(h.Error, 60)
 		}
-		if h.Load != nil {
-			load = h.Load.Level
+		room := "-"
+		if h.Online {
+			load = protocol.PressureNone
+			if h.Load != nil {
+				load = h.Load.Level
+			}
+			switch p := h.Placement; {
+			case p == nil:
+				room = "unknown"
+			case p.Reason != "":
+				room = "0: " + protocol.PlacementReasonText(p.Reason, p.Load, protocol.HostRules{})
+			case p.Load != nil && p.Load.Slots != nil:
+				room = fmt.Sprintf("%d (cap %d)", *p.Load.Slots, p.Load.Caps.MaxSessions)
+			}
 		}
 		var counts []string
 		for _, s := range slices.Sorted(maps.Keys(h.Sessions)) {
 			counts = append(counts, fmt.Sprintf("%d %s", h.Sessions[s], s))
 		}
-		rows = append(rows, []string{h.Name, state, cmdutil.OrDash(strings.Join(counts, ", ")), load})
+		rows = append(rows, []string{h.Name, state, cmdutil.OrDash(strings.Join(counts, ", ")), room, load})
 	}
-	cmdutil.PrintTable([]string{"HOST", "STATUS", "SESSIONS", "PRESSURE"}, rows)
+	cmdutil.PrintTable([]string{"HOST", "STATUS", "SESSIONS", "CAN START NOW", "PRESSURE"}, rows)
 	fmt.Println()
+	if len(waiting) > 0 {
+		rows = rows[:0]
+		for _, w := range waiting {
+			host := w.HostName
+			if w.HostOffline {
+				host += " (offline)"
+			}
+			rows = append(rows, []string{waitedFor(w), cmdutil.OrDash(cmdutil.OneLine(w.Session.Title, 40)), w.Session.ID, host, cmdutil.OrDash(w.TaskKey)})
+		}
+		cmdutil.PrintTable([]string{"NEEDS INPUT FOR", "TITLE", "SESSION", "HOST", "TASK"}, rows)
+		fmt.Println()
+	}
 	if len(tasks) == 0 {
 		fmt.Println("No tasks are registered.")
 		return
@@ -308,6 +346,18 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 	cmdutil.PrintTable([]string{"TASK", "TITLE", "STATE", "SESSION", "HOST", "ETA"}, rows)
 }
 
+// waitedFor is how long a session has waited for an answer, in minutes.
+func waitedFor(w protocol.ControlNeedsInput) string {
+	age := "under 1m"
+	if d := (time.Duration(w.AgeSeconds) * time.Second).Truncate(time.Minute); d > 0 {
+		age = strings.TrimSuffix(d.String(), "0s")
+	}
+	if w.Stuck {
+		age += " (stuck)"
+	}
+	return age
+}
+
 func controlState(t protocol.ControlTask) string {
 	state := cmp.Or(t.State, "unknown")
 	switch {
@@ -317,4 +367,39 @@ func controlState(t protocol.ControlTask) string {
 		return state + " (host offline)"
 	}
 	return state
+}
+
+// printRepositories lists the repositories whose pull requests are watched.
+func printRepositories(repos []protocol.WatchedRepository) {
+	if len(repos) == 0 {
+		return
+	}
+	rows := make([][]string, 0, len(repos))
+	for _, r := range repos {
+		read := "-"
+		if r.ReadAt != nil {
+			read = r.ReadAt.Local().Format("2006-01-02 15:04:05")
+		}
+		rows = append(rows, []string{r.Repository, read, cmdutil.OrDash(cmdutil.OneLine(r.Error, 100))})
+	}
+	fmt.Println()
+	cmdutil.PrintTable([]string{"REPOSITORY", "LAST READ", "ERROR"}, rows)
+}
+
+// printPullRequestEvents lists what happened to pull requests since the last periodic digest.
+func printPullRequestEvents(events []protocol.ControlPullRequestEvent) {
+	if len(events) == 0 {
+		return
+	}
+	rows := make([][]string, 0, len(events))
+	for _, ev := range events {
+		pr, session := ev.PullRequest, ""
+		if ev.Session != nil {
+			session = ev.Session.ID
+		}
+		what := strings.ReplaceAll(strings.TrimPrefix(ev.Type, "pr."), "_", " ")
+		rows = append(rows, []string{ev.Time.Local().Format("2006-01-02 15:04"), what, fmt.Sprintf("%s#%d", pr.ProjectPath, pr.Number), cmdutil.OneLine(pr.Title, 50), cmdutil.OrDash(session), pr.URL})
+	}
+	fmt.Println()
+	cmdutil.PrintTable([]string{"TIME", "PULL REQUEST", "NUMBER", "TITLE", "SESSION", "URL"}, rows)
 }

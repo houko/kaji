@@ -169,9 +169,11 @@ func settingShown(cx *core.Scope, app *state.AppState, id string) bool {
 	case "appearance.theme", "appearance.workspace-tabs", "appearance.chat-width", "chat.display", "chat.outline":
 		// settingsBesideList leaves these out.
 		return false
+	case "general.launch-at-login":
+		return startsAtLogin(cx)
 	case "appearance.code-font":
 		return hasCodeFonts(cx)
-	case "general.enter-to-send", "appearance.interface-size", "hosts.pair", "hosts.directory-sync", "hub.directory-sync":
+	case "general.enter-to-send", "hosts.pair", "hosts.directory-sync", "hub.directory-sync":
 		return !settingsOnTouch(cx)
 	case "daemon.cli", "daemon.service", "daemon.keep-running", "daemon.manage-built-in", "daemon.quit-guard", "daemon.keep-awake", "daemon.running-work", "daemon.update-restarts":
 		return settingsLocalDaemon(cx)

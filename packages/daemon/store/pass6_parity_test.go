@@ -102,8 +102,8 @@ func TestPass6FieldByFieldCodecParity_Workspace(t *testing.T) {
 
 func TestPass6FieldByFieldCodecParity_SessionSnapshot(t *testing.T) {
 	st := reflect.TypeFor[protocol.SessionSnapshot]()
-	if st.NumField() != 55 {
-		t.Fatalf("protocol.SessionSnapshot has %d fields (expected 55)", st.NumField())
+	if st.NumField() != 56 {
+		t.Fatalf("protocol.SessionSnapshot has %d fields (expected 56)", st.NumField())
 	}
 	for i := 0; i < st.NumField(); i++ {
 		f := st.Field(i)
@@ -154,7 +154,7 @@ func TestPass6FieldByFieldCodecParity_SessionSnapshot(t *testing.T) {
 		Persistence:     &protocol.SessionPersistenceHandle{Provider: "claude", ProviderSessionID: "ps-1", NativeHandle: "nh-1"},
 		Usage:           &protocol.SessionUsage{InputTokens: 100, CachedInputTokens: 200, OutputTokens: 50, TotalCostUSD: 0.00000042, ContextWindowMaxTokens: 200000, ContextWindowUsed: 350},
 		WaitingOn:       &protocol.SessionWaitingOn{SessionIDs: []string{"se-child"}, Subagents: 2, Lock: "build"},
-		Recap:           &protocol.SessionRecap{Text: "Line1\nLine2 <ok>", Epoch: 2, Sequence: 55, CreatedAt: now},
+		Recap:           &protocol.SessionRecap{Text: "Line1\nLine2 <ok>", Ask: "A \"quoted\" <ask>", Epoch: 2, Sequence: 55, CreatedAt: now},
 		RuleProposals:   []protocol.RuleProposal{{ID: "rp-1", Text: "Rule 1", Reason: "Reason 1", CreatedAt: now}},
 		AutoCompact:     &protocol.AutoCompactSetting{Enabled: true, ThresholdPercent: 85},
 		PermissionRules: []protocol.PermissionRule{{ID: "pr-1", Tool: "Bash", Command: "go test", Exact: true}, {}},

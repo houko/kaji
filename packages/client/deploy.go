@@ -17,6 +17,8 @@ import (
 const (
 	// deployCallLimit is longer than the daemon waits for a platform.
 	deployCallLimit = 150 * time.Second
+	// deployPlanLimit is that for a plan. With Argo CD the daemon has to fetch a repository first.
+	deployPlanLimit = 17 * time.Minute
 	// deployStopLimit is how long an apply that was stopped has to say what it did until then.
 	deployStopLimit = 20 * time.Second
 	// deployToldLimit is how long the daemon has to answer that it stops a run. Without an answer the connection may be dead, and nobody noticed yet.
@@ -33,7 +35,10 @@ var deploySentinels = map[string]error{
 	protocol.DeployErrStale:       deployer.ErrStale,
 	protocol.DeployErrPlanExpired: deployer.ErrStale,
 	protocol.DeployErrNotOwned:    deployer.ErrNotOwned,
+	protocol.DeployErrAdoptable:   deployer.ErrAdoptable,
 	protocol.DeployErrUnhealthy:   deployer.ErrUnhealthy,
+	protocol.DeployErrCommand:     deployer.ErrReleaseCommand,
+	protocol.DeployErrPending:     deployer.ErrPending,
 	protocol.DeployErrPlanUsed:    deployer.ErrPlanUsed,
 	protocol.DeployErrNoRelease:   deployer.ErrNoRelease,
 }
@@ -78,7 +83,7 @@ func (c *Client) DeployReleases(ctx context.Context, req protocol.DeployTargetRe
 
 // DeployPlan makes a plan and changes nothing. The daemon keeps it for DeployApplyOver.
 func (c *Client) DeployPlan(ctx context.Context, req protocol.DeployPlanRequest) (protocol.DeployPlan, error) {
-	return deployCall[protocol.DeployPlan](ctx, deployCallLimit, c, protocol.MsgDeployPlanReq, req)
+	return deployCall[protocol.DeployPlan](ctx, deployPlanLimit, c, protocol.MsgDeployPlanReq, req)
 }
 
 // DeployApplies lists the applies under way in a workspace, whoever started them. NewDeployFollowPlan reads one.
@@ -252,13 +257,19 @@ type deployTarget struct {
 	connect     GitHostConnect
 	workspaceID string
 	target      protocol.DeployTarget
+	adopt       bool // a deploy may take over an app that something else created
 }
 
 // NewDeployTarget returns a target of a workspace as DeployProject listed it, for code that works with the deployer's interface. connect finds the connection for every call, and the next one if it is lost during an apply or logs.
 //
 // The project file on the daemon's machine decides everything but the image, so of an App only Name and Image are taken; an empty Image is that of the file. Plans for another destination than the one listed are refused, since that is what a person was shown.
 func NewDeployTarget(connect GitHostConnect, workspaceID string, target protocol.DeployTarget) deployer.Target {
-	return &deployTarget{connect, workspaceID, target}
+	return &deployTarget{connect: connect, workspaceID: workspaceID, target: target}
+}
+
+// NewDeployTakeOver is NewDeployTarget for one that a deploy may take over although something else created it, which is what [deployer.ErrAdoptable] asks for. Use it for that plan only.
+func NewDeployTakeOver(connect GitHostConnect, workspaceID string, target protocol.DeployTarget) deployer.Target {
+	return &deployTarget{connect: connect, workspaceID: workspaceID, target: target, adopt: true}
 }
 
 // DeployTarget is NewDeployTarget on this connection alone.
@@ -276,10 +287,14 @@ func (t *deployTarget) request(app string) protocol.DeployTargetRequest {
 }
 
 func (t *deployTarget) Plan(ctx context.Context, app deployer.App) (*deployer.Plan, error) {
-	if app.Env != nil || app.Secrets != nil || app.Port != 0 || app.HealthPath != "" || app.Replicas != nil {
+	if app.Env != nil || app.Secrets != nil || app.Command != nil || app.ReleaseCommand != nil || app.Port != 0 || app.HealthPath != "" || app.Replicas != nil {
 		return nil, errors.New("only the image can be chosen here; everything else is in " + protocol.DeployFile)
 	}
-	return t.plan(ctx, protocol.DeployPlanRequest{DeployTargetRequest: t.request(app.Name), Kind: protocol.DeployPlanDeploy, Image: app.Image})
+	req := protocol.DeployPlanRequest{DeployTargetRequest: t.request(app.Name), Kind: protocol.DeployPlanDeploy, Image: app.Image}
+	if t.adopt {
+		req.Adopt = app.Name
+	}
+	return t.plan(ctx, req)
 }
 
 func (t *deployTarget) PlanRollback(ctx context.Context, app, release string) (*deployer.Plan, error) {
@@ -324,11 +339,13 @@ func deployPlan(p protocol.DeployPlan, apply func(context.Context, func(protocol
 		}
 		changes = append(changes, change)
 	}
-	return deployer.NewPlan(changes, p.Warnings, func(ctx context.Context, emit func(deployer.Event)) error {
+	plan := deployer.NewPlan(changes, p.Warnings, func(ctx context.Context, emit func(deployer.Event)) error {
 		return apply(ctx, func(e protocol.DeployEvent) {
 			emit(deployer.Event{Time: e.Time, Change: e.Change, Done: e.Done, Undone: e.Undone, Message: e.Message})
 		})
 	})
+	plan.NotRunning = p.NotRunning
+	return plan
 }
 
 func (t *deployTarget) Status(ctx context.Context, app string) (deployer.Status, error) {

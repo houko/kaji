@@ -392,7 +392,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	// --- Hub Hosts & Directory Sync ---
 	case protocol.MsgHubHostsReq:
 		list, err := d.listHosts()
-		d.sendSessionReply(client, protocol.MsgHubHostsResp, sm.RequestID, list, err)
+		d.sendHosts(client, protocol.MsgHubHostsResp, sm.RequestID, list, err)
 		return true
 
 	case protocol.MsgHubAddHostReq:
@@ -405,7 +405,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		if err == nil {
 			d.conn.links.Sync()
 		}
-		d.sendSessionReply(client, protocol.MsgHubAddHostResp, sm.RequestID, saved, err)
+		d.sendHost(client, protocol.MsgHubAddHostResp, sm.RequestID, saved, err)
 		return true
 
 	case protocol.MsgHubRemoveReq:
@@ -416,7 +416,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 		var err error
 		if d.cloud.OwnsHost(req.ID) {
 			err = errors.New("this host is a cloud node, whose machine costs money until it is destroyed; run `kaji cloud destroy` instead")
-		} else if err = d.hub.RemoveHost(req.ID); err == nil {
+		} else if err = d.hub.RemoveHostFromFleet(req.ID); err == nil {
 			d.conn.links.Sync()
 		}
 		d.sendSessionReply(client, protocol.MsgHubRemoveResp, sm.RequestID, rawJSONRemovedTrue, err)
@@ -424,7 +424,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 
 	case protocol.MsgHubProbeReq:
 		list, err := d.hub.ProbeHosts(ctx)
-		d.sendSessionReply(client, protocol.MsgHubProbeResp, sm.RequestID, list, err)
+		d.sendHosts(client, protocol.MsgHubProbeResp, sm.RequestID, list, err)
 		return true
 
 	case protocol.MsgDirSyncReq:

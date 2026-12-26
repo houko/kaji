@@ -59,7 +59,11 @@ func (d *Daemon) startEventHooks() {
 		watchers: map[*wsClient]struct{}{},
 	}
 	for _, snap := range d.sessions.List("", true) {
-		h.sessions[snap.ID] = controlSession(snap)
+		if snap.Archived {
+			h.sessions[snap.ID] = protocol.ControlSession{HookSession: hookSessionBase(snap), State: protocol.HookStateArchived}
+			continue
+		}
+		h.sessions[snap.ID] = d.controlSession(snap)
 	}
 	d.control = newControlCenter(d, h.activeSessionsLocked())
 	h.unsub = d.sessions.Subscribe("event-hooks", session.Listener{
@@ -69,7 +73,7 @@ func (d *Daemon) startEventHooks() {
 				return
 			}
 			if snap, ok := d.sessions.Get(ev.SessionID); ok {
-				h.publish(protocol.HookEvent{Type: protocol.HookSessionStarted, Session: webhookSession(snap), Turn: &protocol.HookTurn{ID: ev.TurnID}})
+				h.publish(protocol.HookEvent{Type: protocol.HookSessionStarted, Session: new(d.hookSession(snap)), Turn: &protocol.HookTurn{ID: ev.TurnID}})
 			}
 		},
 		OnTurnSettled: h.turnSettled,
@@ -86,10 +90,12 @@ func (d *Daemon) startEventHooks() {
 		},
 	})
 	d.eventHooks = h
+	d.startPullRequestEvents()
 }
 
 // close stops the events. The daemon calls it before it stops anything else, so the turns that a restart interrupts are not reported as ended.
 func (h *eventHooks) close() {
+	h.d.pulls.close()
 	h.unsub()
 	h.mu.Lock()
 	for id := range h.idle {
@@ -129,7 +135,10 @@ func (h *eventHooks) record(ev protocol.HookEvent, webhook bool) {
 		h.log[h.logHead] = ce
 		h.logHead = (h.logHead + 1) % eventLogSize
 	}
-	h.d.control.localEvent(ev)
+	if ev.Type != protocol.HookPRMerged {
+		// This daemon's center hears of a merge from the watcher of the repositories, which sends it once.
+		h.d.control.localEvent(ev)
+	}
 	if len(h.watchers) == 0 {
 		return
 	}
@@ -196,17 +205,23 @@ func (h *eventHooks) stopIdleLocked(sessionID string) {
 	}
 }
 
-func hookSessionValue(a protocol.SessionSnapshot) protocol.HookSession {
-	return protocol.HookSession{ID: a.ID, Title: a.Title, WorkspaceID: a.WorkspaceID, ParentSessionID: a.ParentSessionID, Provider: a.Provider, Model: a.Model}
+func hookSessionBase(a protocol.SessionSnapshot) protocol.HookSession {
+	return protocol.HookSession{ID: a.ID, Title: a.Title, WorkspaceID: a.WorkspaceID, ParentSessionID: a.ParentSessionID, Provider: a.Provider, Model: a.Model, Kept: keptOf(a)}
 }
 
-func controlSession(a protocol.SessionSnapshot) protocol.ControlSession {
-	return protocol.ControlSession{HookSession: hookSessionValue(a), State: protocol.SessionHookState(a)}
+func keptOf(a protocol.SessionSnapshot) *protocol.SessionKept {
+	if a.Finish == nil || a.Archived {
+		return nil
+	}
+	return a.Finish.Kept
 }
 
-func webhookSession(a protocol.SessionSnapshot) *protocol.HookSession {
-	s := hookSessionValue(a)
-	return &s
+func sameKept(a, b *protocol.SessionKept) bool {
+	return a == b || a != nil && b != nil && *a == *b
+}
+
+func (d *Daemon) controlSession(a protocol.SessionSnapshot) protocol.ControlSession {
+	return protocol.ControlSession{HookSession: d.hookSession(a), State: protocol.SessionHookState(a), NeedsInputSince: protocol.SessionNeedsInputSince(a)}
 }
 
 func (h *eventHooks) turnSettled(ev session.TurnSettled) {
@@ -217,10 +232,10 @@ func (h *eventHooks) turnSettled(ev session.TurnSettled) {
 	case ev.Canceled:
 		turn.Outcome = protocol.HookTurnCanceled
 	}
-	h.publish(protocol.HookEvent{Type: typ, Session: webhookSession(ev.Session), Turn: turn})
+	h.publish(protocol.HookEvent{Type: typ, Session: new(h.d.hookSession(ev.Session)), Turn: turn})
 }
 
-// sessionChanged reports the session's state when it is another than the last reported one. A session that turned idle is reported once it stayed so for eventHookIdleDelay (settled).
+// sessionChanged reports the session's state when it is another than the last reported one. A session that came to rest is reported once it stayed so for eventHookIdleDelay (settled).
 func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -231,22 +246,28 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 	}
 	last, known := h.sessions[sessionID]
 	prev, state := last.State, protocol.SessionHookState(snap)
-	if known && state == protocol.HookStateIdle && state != prev && !settled {
+	rests := state == protocol.HookStateDone || state == protocol.HookStateWaitingInput
+	if known && rests && state != prev && !settled {
 		if h.idle[sessionID] == nil {
 			h.idle[sessionID] = time.AfterFunc(eventHookIdleDelay, func() { h.sessionChanged(sessionID, true) })
 		}
 		return
 	}
 	h.stopIdleLocked(sessionID)
+	next := h.d.controlSession(snap)
+	next.State = state
+	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &next.HookSession, State: state, PreviousState: prev, NeedsInputSince: next.NeedsInputSince}
 	if state == prev {
+		// Only control centers show why a finished session is kept, and count how long the oldest open request waits.
+		if !sameKept(next.Kept, last.Kept) || state == protocol.HookStateNeedsInput && !sameTime(next.NeedsInputSince, last.NeedsInputSince) {
+			h.sessions[sessionID] = next
+			h.record(ev, false)
+		}
 		return
 	}
-	next := protocol.ControlSession{HookSession: hookSessionValue(snap), State: state}
 	h.sessions[sessionID] = next
-	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &next.HookSession, State: state, PreviousState: prev}
 	h.publish(ev)
-	// A new session that waits for its first message did not become idle.
-	if known && state == protocol.HookStateIdle {
+	if known && state == protocol.HookStateDone {
 		ev.Type = protocol.HookSessionIdle
 		h.publish(ev)
 	}
@@ -274,6 +295,10 @@ func (h *eventHooks) hostPressure(p *protocol.HostPressure) {
 	defer h.mu.Unlock()
 	h.load = next
 	h.publish(protocol.HookEvent{Type: protocol.HookHostPressure, Host: next})
+}
+
+func sameTime(a, b *time.Time) bool {
+	return a == b || a != nil && b != nil && a.Equal(*b)
 }
 
 func pressureKind(p *protocol.HostPressure) string {

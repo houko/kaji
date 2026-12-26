@@ -28,12 +28,52 @@ type ControlState struct {
 	// Deck is the queue of decisions (ControlDeck), where an answered one keeps its place while its outcome shows. It is empty of what a host the app has lost asked.
 	Deck *core.Memo[[]ControlRequest]
 	// DeckAt is the Key of the card the user moved the deck to, "" for the first.
-	DeckAt *core.Signal[string]
-	held   *core.Signal[map[string]HeldAnswer]
-	next   *core.Signal[ControlNext]
-	clock  *TurnClock
+	DeckAt   *core.Signal[string]
+	rowIndex *core.Memo[*controlRowIndex]
+	held     *core.Signal[map[string]HeldAnswer]
+	next     *core.Signal[ControlNext]
+	clock    *TurnClock
 	// stopNext ends the offer of next.
 	stopNext func() bool
+}
+
+type controlRowIndex struct {
+	rows          []ControlRow
+	byKey         map[string]int
+	byLocalWS     map[string]int
+	byLocalMainWS map[string]int
+	counts        map[ControlFilter]int
+	waiting       int
+}
+
+func buildControlRowIndex(rows []ControlRow) *controlRowIndex {
+	ix := &controlRowIndex{
+		rows:          rows,
+		byKey:         make(map[string]int, len(rows)),
+		byLocalWS:     make(map[string]int, len(rows)),
+		byLocalMainWS: make(map[string]int, len(rows)),
+		counts:        CountControl(rows),
+	}
+	ix.waiting = ix.counts[ControlWaiting]
+	for i := range rows {
+		r := &rows[i]
+		if _, exists := ix.byKey[r.Key]; !exists {
+			ix.byKey[r.Key] = i
+		}
+		if r.HostID == "" {
+			if r.Workspace.ID != "" {
+				if _, exists := ix.byLocalMainWS[r.Workspace.ID]; !exists {
+					ix.byLocalMainWS[r.Workspace.ID] = i
+				}
+			}
+			for _, wsID := range r.workspaces {
+				if _, exists := ix.byLocalWS[wsID]; !exists {
+					ix.byLocalWS[wsID] = i
+				}
+			}
+		}
+	}
+	return ix
 }
 
 // HeldAnswer is a request that was answered and still shows what with.
@@ -71,6 +111,9 @@ func newControlState(cx *core.Scope, s *AppState) *ControlState {
 		}
 		return BuildControlList(in)
 	}, nil)
+	c.rowIndex = core.NewMemoFunc(cx, func() *controlRowIndex {
+		return buildControlRowIndex(c.Rows.Get())
+	}, nil)
 	c.Deck = core.NewMemoFunc(cx, func() []ControlRequest {
 		deck := ControlDeck(c.Rows.Get())
 		if s.ConnStatus.Get() != "connected" {
@@ -81,7 +124,7 @@ func newControlState(cx *core.Scope, s *AppState) *ControlState {
 	// The filter that has nothing left to show gives way to the whole list.
 	cx.Effect(func() {
 		f := c.Filter.Get()
-		if f != ControlAll && len(c.Rows.Get()) > 0 && CountControl(c.Rows.Get())[f] == 0 {
+		if f != ControlAll && len(c.Rows.Get()) > 0 && c.Counts()[f] == 0 {
 			cx.Untrack(func() { c.Filter.Set(ControlAll) })
 		}
 	})
@@ -122,10 +165,20 @@ func (sh *ShellUIState) completedWorkspaces() map[string]bool {
 }
 
 // Counts is how many rows each filter shows (tracked).
-func (c *ControlState) Counts() map[ControlFilter]int { return CountControl(c.Rows.Get()) }
+func (c *ControlState) Counts() map[ControlFilter]int {
+	if c.rowIndex != nil {
+		return c.rowIndex.Get().counts
+	}
+	return CountControl(c.Rows.Get())
+}
 
 // Waiting is how many rows wait on the user (tracked): what the Control tab's dot and the chip count.
-func (c *ControlState) Waiting() int { return c.Counts()[ControlWaiting] }
+func (c *ControlState) Waiting() int {
+	if c.rowIndex != nil {
+		return c.rowIndex.Get().waiting
+	}
+	return c.Counts()[ControlWaiting]
+}
 
 // Threads are the rows below the deck under the filter (tracked).
 func (c *ControlState) Threads() []ControlRow {
@@ -134,9 +187,39 @@ func (c *ControlState) Threads() []ControlRow {
 
 // Row is the row with key (tracked).
 func (c *ControlState) Row(key string) (ControlRow, bool) {
+	if c.rowIndex != nil {
+		ix := c.rowIndex.Get()
+		if i, ok := ix.byKey[key]; ok {
+			return ix.rows[i], true
+		}
+		return ControlRow{}, false
+	}
 	rows := c.Rows.Get()
-	if i := slices.IndexFunc(rows, func(r ControlRow) bool { return r.Key == key }); i >= 0 {
-		return rows[i], true
+	for i := range rows {
+		if rows[i].Key == key {
+			return rows[i], true
+		}
+	}
+	return ControlRow{}, false
+}
+
+// MainWorkspaceRow is the active host's row whose Workspace.ID matches wsID (tracked).
+func (c *ControlState) MainWorkspaceRow(wsID string) (ControlRow, bool) {
+	if wsID == "" {
+		return ControlRow{}, false
+	}
+	if c.rowIndex != nil {
+		ix := c.rowIndex.Get()
+		if i, ok := ix.byLocalMainWS[wsID]; ok {
+			return ix.rows[i], true
+		}
+		return ControlRow{}, false
+	}
+	rows := c.Rows.Get()
+	for i := range rows {
+		if rows[i].HostID == "" && rows[i].Workspace.ID == wsID {
+			return rows[i], true
+		}
 	}
 	return ControlRow{}, false
 }
@@ -147,9 +230,17 @@ func (c *ControlState) Current() (ControlRow, bool) {
 	if id == "" {
 		return ControlRow{}, false
 	}
-	for _, r := range c.Rows.Get() {
-		if r.HostID == "" && slices.Contains(r.workspaces, id) {
-			return r, true
+	if c.rowIndex != nil {
+		ix := c.rowIndex.Get()
+		if i, ok := ix.byLocalWS[id]; ok {
+			return ix.rows[i], true
+		}
+		return ControlRow{}, false
+	}
+	rows := c.Rows.Get()
+	for i := range rows {
+		if rows[i].HostID == "" && slices.Contains(rows[i].workspaces, id) {
+			return rows[i], true
 		}
 	}
 	return ControlRow{}, false
@@ -170,13 +261,24 @@ func (c *ControlState) Requests() []ControlRequest {
 	if !ok {
 		return nil
 	}
+	held := c.held.Get()
+	if len(held) == 0 {
+		if len(r.Requests) == 0 {
+			return nil
+		}
+		return r.Requests[:len(r.Requests):len(r.Requests)]
+	}
 	out := slices.Clone(r.Requests)
-	for _, h := range c.held.Get() {
+	added := false
+	for _, h := range held {
 		if h.Request.Row == r.Key && !slices.ContainsFunc(out, func(q ControlRequest) bool { return q.Key == h.Request.Key }) {
 			out = append(out, h.Request)
+			added = true
 		}
 	}
-	slices.SortStableFunc(out, func(a, b ControlRequest) int { return a.Since.Compare(b.Since) })
+	if added && len(out) > 1 {
+		slices.SortStableFunc(out, func(a, b ControlRequest) int { return a.Since.Compare(b.Since) })
+	}
 	return out
 }
 

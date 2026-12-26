@@ -54,6 +54,8 @@ type EventHandlers struct {
 	OnDisconnect      func(err error)
 	// OnCreationUpdate receives workspace.create.update / session.create.update milestones for keyed creations this client subscribed to.
 	OnCreationUpdate func(protocol.CreationSnapshot)
+	// OnPlacementUpdate says what a placed workspace creation of this client waits for.
+	OnPlacementUpdate func(protocol.PlacementUpdate)
 	// OnSessionAttention and OnTerminalAttention hear attention events; ShouldNotify marks the one client picked to show a notification.
 	OnSessionAttention  func(protocol.SessionAttentionEvent)
 	OnTerminalAttention func(protocol.TerminalAttentionEvent)
@@ -327,6 +329,8 @@ func internSessionMsgType(b []byte) string {
 		return protocol.MsgWorkspaceCreateUpdate
 	case protocol.MsgSessionCreateUpdate:
 		return protocol.MsgSessionCreateUpdate
+	case protocol.MsgPlacementUpdate:
+		return protocol.MsgPlacementUpdate
 	default:
 		return string(b)
 	}
@@ -1535,6 +1539,13 @@ func (c *Client) dispatchEvent(sm protocol.SessionMessage) {
 			var snap protocol.CreationSnapshot
 			if json.Unmarshal(sm.Data, &snap) == nil {
 				c.handlers.OnCreationUpdate(snap)
+			}
+		}
+	case protocol.MsgPlacementUpdate:
+		if c.handlers.OnPlacementUpdate != nil {
+			var up protocol.PlacementUpdate
+			if json.Unmarshal(sm.Data, &up) == nil {
+				c.handlers.OnPlacementUpdate(up)
 			}
 		}
 	case protocol.MsgSessionAttentionEvent:

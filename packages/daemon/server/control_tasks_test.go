@@ -161,7 +161,7 @@ func TestControlTaskOnConnectedHosts(t *testing.T) {
 		defer center.control.mu.Unlock()
 		idle := 0
 		for _, h := range center.control.hosts {
-			if h.sessions[from].State == protocol.HookStateIdle || h.sessions[to].State == protocol.HookStateIdle {
+			if h.sessions[from].State == protocol.HookStateDone || h.sessions[to].State == protocol.HookStateDone {
 				idle++
 			}
 		}
@@ -188,7 +188,7 @@ func TestControlTaskOnConnectedHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, err := cl.ControlStatus(t.Context())
-	if err != nil || len(st.Tasks) != 1 || st.Tasks[0].SessionID != to || st.Tasks[0].HostName != "beta" || st.Tasks[0].State != protocol.HookStateIdle {
+	if err != nil || len(st.Tasks) != 1 || st.Tasks[0].SessionID != to || st.Tasks[0].HostName != "beta" || st.Tasks[0].State != protocol.HookStateDone {
 		t.Fatalf("after the move: %+v, %v", st.Tasks, err)
 	}
 

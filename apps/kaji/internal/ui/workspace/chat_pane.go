@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"fmt"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -100,8 +99,8 @@ func chatPane(cx *core.Scope, app *state.AppState, conversation *sessionConversa
 	}
 }
 
-// ComposerDock is the dock at the bottom of the workspace: the attention slot while slotShown, the tray of what goes on without the user, and the selected session's composer, over conv's transcript when it stands over one (nil for none). A sent draft denies the permission on show in the slot with the draft as the reason, as its placeholder says.
-func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationState, writing, slotShown func() bool) core.Node {
+// ComposerDock is the dock at the bottom of the workspace: the attention slot while slotShown, the tray of what goes on without the user, and the selected session's composer, over conv's transcript when it stands over one (nil for none). A sent draft denies the permission on show in the slot with the draft as the reason, as its placeholder says. room is the height of the column it closes.
+func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationState, writing, slotShown func() bool, room func() core.Points) core.Node {
 	timeline := core.NewMemoFunc(cx, func() []protocol.TimelineRow {
 		if id := app.SelectedSessionID.Get(); id != "" {
 			return app.TimelineSignal(id).Get()
@@ -124,6 +123,12 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		}
 	})
 	focusJoinedDraft(cx, app, state.ChatPaneMain, editor, app.ComposerDraft.Get)
+	// What the user types while nothing has the keyboard, as after a click on the transcript, goes to the composer, whichever pane is open beside it. Only Review has letters for keys of its own (j, k, n, p) while nothing has the keyboard, which would swallow a part of what is typed.
+	cx.Effect(func() {
+		if app.ActivePane.Get() != state.PaneDiff && (app.FocusedChatPane.Get() != state.ChatPaneSplit || !app.SessionSplitVisible()) {
+			cx.FocusOnTyping(editor)
+		}
+	})
 	// The composer stays under every pane; another pane taking the main view takes the keyboard from it, so that pane's keys (Review's j, k and mod+enter) work at once.
 	cx.Effect(func() {
 		if app.ActivePane.Get() != state.PaneChat {
@@ -135,6 +140,8 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		}
 	})
 	cx.Cleanup(app.EndDictation)
+	large := NewLargeEditor(cx, app.ComposerDraft.Get, app.SelectedSessionID.Get)
+	large.In(room)
 	mentions, triggers := composerTriggers(cx, app)
 	// "#" lists the forge's items, which a list asks for once per query, so they load when the composer takes the focus over a checkout with a forge, again once they are a minute old, rather than on each keystroke.
 	cx.Effect(func() {
@@ -163,6 +170,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		return locales.ComposerPlaceholder(cx)
 	}
 	return core.View{
+		OnLayout: large.Dock,
 		Style: core.Style{
 			Padding:    core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12},
 			FlexShrink: core.NoShrink,
@@ -194,6 +202,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 							return shortcuts.ComposerBindings(app, func(id string) { runComposerAction(app, id) })
 						},
 					},
+					large.Escape(composerFocused.Get),
 					chat.Composer{
 						TestID:             "session-composer",
 						Ref:                editor,
@@ -202,12 +211,13 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 						OnPaste:            app.AttachPasted,
 						State:              conv,
 						Draft:              app.ComposerDraft.Get,
-						OnDraftChange:      app.UpdateComposerDraft,
-						SubmitBehaviorFunc: ReturnKey(cx, app),
-						Label:              locales.ComposerPlaceholder(cx),
+						OnDraftChange:      large.Typed(app.UpdateComposerDraft),
+						EditorHeight:       large.Height(cx),
+						SubmitBehaviorFunc: large.ReturnKey(cx, app),
+						LabelFunc:          func() string { return locales.ComposerPlaceholder(cx) },
 						PlaceholderFunc:    placeholder,
-						SendLabel:          locales.SessionSend(cx),
-						StopLabel:          locales.SessionStop(cx),
+						SendLabelFunc:      func() string { return locales.SessionSend(cx) },
+						StopLabelFunc:      func() string { return locales.SessionStop(cx) },
 						Running:            isRunning,
 						SendDisabled:       func() bool { return app.SelectedSessionMoved() || len(app.Chat.Uploads()) > 0 },
 						OnSend: func() {
@@ -250,7 +260,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 							return composerAccessories(cx, app)
 						},
 						Trailing: func(cx *core.Scope) core.Node {
-							return composerTrailing(cx, app)
+							return core.Group{large.Button(cx, "composer-large", editor), composerTrailing(cx, app)}
 						},
 					},
 				},
@@ -851,31 +861,71 @@ func toolOutput(d *protocol.ToolCallDetail) string {
 	if d == nil {
 		return ""
 	}
-	var parts []string
+	hasDiff := d.OldString != "" || d.NewString != ""
+	n := 0
 	if d.Command != "" {
-		parts = append(parts, "$ "+d.Command)
+		n += 2 + len(d.Command) + 1
 	}
-	if d.OldString != "" || d.NewString != "" {
+	if hasDiff {
 		if d.FilePath != "" {
-			parts = append(parts, "--- "+d.FilePath)
+			n += 4 + len(d.FilePath) + 1
 		}
 		if d.OldString != "" {
-			parts = append(parts, "- "+d.OldString)
+			n += 2 + len(d.OldString) + 1
 		}
 		if d.NewString != "" {
-			parts = append(parts, "+ "+d.NewString)
+			n += 2 + len(d.NewString) + 1
 		}
 	}
 	if d.Output != "" {
-		parts = append(parts, d.Output)
+		n += len(d.Output) + 1
 	}
 	if d.ExitCode != nil {
-		parts = append(parts, fmt.Sprintf("[exit %d]", *d.ExitCode))
+		n += 18
 	}
-	if len(parts) > 0 {
-		return strings.Join(parts, "\n")
+	if n == 0 {
+		return d.Content
 	}
-	return d.Content
+	// Fast path when only Output is present (avoid copying large tool outputs).
+	if d.Command == "" && !hasDiff && d.ExitCode == nil {
+		return d.Output
+	}
+	var b strings.Builder
+	b.Grow(n)
+	writePart := func(prefix, text string) {
+		if b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(prefix)
+		b.WriteString(text)
+	}
+	if d.Command != "" {
+		writePart("$ ", d.Command)
+	}
+	if hasDiff {
+		if d.FilePath != "" {
+			writePart("--- ", d.FilePath)
+		}
+		if d.OldString != "" {
+			writePart("- ", d.OldString)
+		}
+		if d.NewString != "" {
+			writePart("+ ", d.NewString)
+		}
+	}
+	if d.Output != "" {
+		writePart("", d.Output)
+	}
+	if d.ExitCode != nil {
+		if b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		var numBuf [24]byte
+		b.WriteString("[exit ")
+		b.Write(strconv.AppendInt(numBuf[:0], int64(*d.ExitCode), 10))
+		b.WriteByte(']')
+	}
+	return b.String()
 }
 
 func toolSummary(d *protocol.ToolCallDetail) string {

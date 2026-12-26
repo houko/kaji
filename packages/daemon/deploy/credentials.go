@@ -3,6 +3,7 @@
 package deploy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -93,15 +94,17 @@ type opened struct {
 }
 
 // open reads the project file and signs in to the target a request names. Its error is ready for the client.
-func (s *Service) open(ctx context.Context, req protocol.DeployTargetRequest) (*opened, error) {
+//
+// adopt is the name of the app that may be taken over although something else created it, or "" for none.
+func (s *Service) open(ctx context.Context, req protocol.DeployTargetRequest, adopt string) (*opened, error) {
 	o := &opened{mask: s.newMask(req.WorkspaceID)}
-	if err := s.openInto(ctx, o, req); err != nil {
+	if err := s.openInto(ctx, o, req, adopt); err != nil {
 		return nil, o.mask.error(answerInTime(ctx, err))
 	}
 	return o, nil
 }
 
-func (s *Service) openInto(ctx context.Context, o *opened, req protocol.DeployTargetRequest) error {
+func (s *Service) openInto(ctx context.Context, o *opened, req protocol.DeployTargetRequest, adopt string) error {
 	f, err := s.file(req.WorkspaceID)
 	if err != nil {
 		return err
@@ -110,8 +113,11 @@ func (s *Service) openInto(ctx context.Context, o *opened, req protocol.DeployTa
 	if !ok {
 		return fmt.Errorf("%s has no target %q; it has %s", protocol.DeployFile, req.Target, strings.Join(f.TargetNames(), ", "))
 	}
-	if req.App != "" && req.App != f.App.Name {
-		return fmt.Errorf("%s is about the app %s now and not about %s: open it again", protocol.DeployFile, f.App.Name, req.App)
+	if name := appName(f, t); req.App != "" && req.App != name {
+		if req.App == f.App.Name {
+			return fmt.Errorf("%s calls the app %s on this target and not %s: open it again, and if that does not help, update this copy of Kaji, as older ones do not know that a target can name the app", protocol.DeployFile, name, req.App)
+		}
+		return fmt.Errorf("%s is about the app %s now and not about %s: open it again", protocol.DeployFile, name, req.App)
 	}
 	o.platform = t.Platform()
 	stored, err := s.Secrets(req.WorkspaceID)
@@ -141,6 +147,9 @@ func (s *Service) openInto(ctx context.Context, o *opened, req protocol.DeployTa
 			return err
 		}
 	}
+	creds.Adopt = adopt
+	// With Argo CD the manifests in Git have the secrets, which the library says in a warning of its own.
+	deploysSecrets := t.ArgoCD == nil
 	creds.Secret = func(name string) (string, bool) {
 		if value, ok := fromKaji(name); ok {
 			return value, true
@@ -149,8 +158,10 @@ func (s *Service) openInto(ctx context.Context, o *opened, req protocol.DeployTa
 		switch {
 		case ok:
 			o.mask.add(name, value)
-			o.warnings = append(o.warnings, "the value of "+name+" comes from the environment of Kaji's daemon")
-		case !protocol.ValidSecretName(name):
+			if deploysSecrets {
+				o.warnings = append(o.warnings, "the value of "+name+" comes from the environment of Kaji's daemon")
+			}
+		case deploysSecrets && !protocol.ValidSecretName(name):
 			o.warnings = append(o.warnings, name+" keeps its value on the platform: Kaji stores secrets under upper-case names only")
 		}
 		return value, ok
@@ -158,7 +169,7 @@ func (s *Service) openInto(ctx context.Context, o *opened, req protocol.DeployTa
 	if s.Target != nil {
 		o.destination = t.Destination(nil)
 		// The library makes the app only together with a target, and this one opens without an account.
-		t.K8s, t.Railway, t.DockerHost, t.Fly = nil, nil, nil, &fly.Config{Org: "test", Region: "nrt"}
+		t.K8s, t.Railway, t.DockerHost, t.ArgoCD, t.Fly = nil, nil, nil, nil, &fly.Config{Org: "test", Region: "nrt"}
 		f.Targets[req.Target], creds.FlyToken = t, deployer.NewSecret("test")
 	}
 	if o.target, o.app, err = f.Open(req.Target, creds); err != nil {
@@ -166,13 +177,19 @@ func (s *Service) openInto(ctx context.Context, o *opened, req protocol.DeployTa
 	}
 	if s.Target != nil {
 		o.target = s.Target(req.WorkspaceID, req.Target)
+		if foreign, ok := o.target.(interface{ Adopt() deployer.Target }); ok && adopt != "" {
+			o.target = foreign.Adopt()
+		}
 	} else {
 		o.destination = t.Destination(o.target)
 	}
 	return nil
 }
 
-// credentials collects what t needs. Kubernetes needs nothing here, as the library reads the user's standard kubeconfig.
+// appName is what the app of f is called on the target t.
+func appName(f *project.File, t project.Target) string { return cmp.Or(t.Name, f.App.Name) }
+
+// credentials collects what t needs. Kubernetes and Argo CD need nothing here: the library reads the user's standard kubeconfig, and changes the repository of Argo CD with the user's own git.
 func (s *Service) credentials(ctx context.Context, t project.Target, all sources, m *mask) (project.Credentials, error) {
 	var creds project.Credentials
 	switch {

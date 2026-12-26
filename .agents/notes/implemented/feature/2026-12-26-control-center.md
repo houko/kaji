@@ -12,14 +12,14 @@ A daemon with `control_center.enabled` follows its connected hosts, keeps a regi
 
 - **The center watches its hosts.** It sends `control.watch.request` over the links that `hub.LinkManager` holds already, and a daemon answers with its state and then pushes `control.event`. Every daemon answers, so the role is set in one place only.
 - **Events are numbered per run of a daemon** (`epoch`, `sequence`). After a lost link the host sends what was missed from a bounded log in memory. After a restart, or when the log no longer reaches back, the center compares the states and reports the difference.
-- **The link says who a host is.** The center overwrites `serverId` and `hostName`, and accepts only types in `EventWebhookTypes` from a host. `session.question`, `host.offline`, `host.online` and `control.digest` are its own.
-- **`event_webhook` is untouched.** It reports on its own daemon, with all events by default. The center has its own sender and sends only `DefaultControlEvents` by default. The digest is switched by `digest_interval` alone.
-- **A task key has at most one session that is not archived.** Registering it again answers with that session whatever its state, also while its host cannot be asked. Only `override` starts another, and it leaves the first one alone.
+- **The link says who a host is.** The center overwrites `serverId` and `hostName`, and accepts only types in `EventWebhookTypes` from a host. `session.question`, `session.stuck`, `host.offline`, `host.online` and `control.digest` are its own.
+- **`event_webhook` is separate.** It reports on its own daemon, with all events by default. The center has its own sender and sends only `DefaultControlEvents` by default. The digest is switched by `digest_interval` alone. What the center holds back, and how it reports a session nobody answers, is in [its filter](2026-12-26-control-center-reports-what-matters.md).
+- **A task key has at most one session that nobody archived.** Registering it again answers with that session whatever its state, also while its host cannot be asked. Only `override` starts another, and it leaves the first one alone. A session that the daemon archived because it was finished keeps its key, see [finished sessions leave the list](2026-12-26-finished-sessions-leave-the-list.md).
 - **The creation is stored before it runs**, with its idempotency key. One that failed halfway, or whose outcome is unknown, stays pending, and registering the key again replays the stored request, not the new one. A creation known to have left nothing frees the key.
 - **Tasks name a host by `serverId`**, so they survive a host that is removed and added again. They follow `LabelMovedTo` when a session moves.
 - **Placement stays flat.** A task that asks for `--on auto` goes through `placeWorkspace` like every other request. The center never chooses a host and changes nothing on one.
 
-The page that shows this state on a phone, and who may open it, is in [the control pages](2026-12-26-control-pages-on-the-network.md).
+What happens to pull requests is in [pull request events](2026-12-26-pull-request-events.md). The page that shows this state on a phone, and who may open it, is in [the control pages](2026-12-26-control-pages-on-the-network.md).
 
 A client needs `daemon.read` for the status and the digest, `workspace.manage` to register, and `daemon.manage` to send the digest or to bind a session of another host.
 
@@ -28,7 +28,7 @@ A client needs `daemon.read` for the status and the digest, `workspace.manage` t
 - **Hosts push to a center they are configured with**: works when the center cannot reach a host. It needs a second registration, a credential on every host and a queue there, while the links exist, authenticate both sides and reconnect by themselves.
 - **The center receives the event webhooks of its hosts**: no new message. A webhook has one URL, which the user may need for something else; it cannot tell a quiet host from a lost one, and a lost delivery cannot be asked for again.
 - **A task lives in a session label**: no table. A label is on the host, so whether a key is taken could not be answered while that host is away, which is when a duplicate is most likely.
-- **A finished session frees its key**: a retry after the work is done would then do it again. Archiving says that a session is done with.
+- **A finished session frees its key**: a retry after the work is done would then do it again. Somebody who archives the session says that it is done with.
 - **Digests on a cron schedule**: could be sent at 9:00. An interval is one value and needs no time zone; the manager can ask for a digest whenever it wants with `control digest --send`.
 
 ## Consequences

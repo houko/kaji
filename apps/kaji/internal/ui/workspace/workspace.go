@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -94,6 +95,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 	})
 	// rowWidth is the pane row's width, which the split's remembered ratio applies to.
 	rowWidth := core.NewSignal(cx, core.Points(0))
+	rowHeight := core.NewSignal(cx, core.Points(0))
 	// conv is the chat's transcript, which the composer under every pane stands over while the chat shows.
 	conv := chat.NewConversationState(cx)
 	conversation := newSessionConversation(cx, app, app.SelectedSessionID.Get, conv)
@@ -143,11 +145,11 @@ func (v View) Render(cx *core.Scope) core.Node {
 							wsTitles := core.NewMemoFunc(cx, func() map[string]string {
 								ws := app.Workspaces.Get()
 								m := make(map[string]string, len(ws))
-								for _, w := range ws {
-									m[w.ID] = w.Title
+								for i := range ws {
+									m[ws[i].ID] = ws[i].Title
 								}
 								return m
-							}, nil)
+							}, maps.Equal)
 							isActiveTab := core.NewSelector(cx, app.SelectedWorkspaceID.Get)
 							return core.Scroll{
 								Horizontal: true,
@@ -249,7 +251,10 @@ func (v View) Render(cx *core.Scope) core.Node {
 									Axis:        base.Horizontal,
 									HandleLabel: locales.WorkspaceResizePanes(cx),
 									Style:       core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-									OnLayout:    func(b core.Bounds) { rowWidth.Set(b.Size.Width) },
+									OnLayout: func(b core.Bounds) {
+										rowWidth.Set(b.Size.Width)
+										rowHeight.Set(b.Size.Height)
+									},
 									Panels: []base.ResizablePanel{
 										{
 											MinSize: 220,
@@ -261,7 +266,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												ComposerDock(cx, app, conv, func() bool {
 													return app.ActivePane.Get() == state.PaneChat || details() || v.Message == nil || v.Message()
 												},
-													func() bool { return true }),
+													func() bool { return true }, rowHeight.Get),
 											},
 										},
 										{

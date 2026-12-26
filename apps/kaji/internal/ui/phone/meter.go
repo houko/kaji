@@ -206,7 +206,8 @@ func (c LoadChart) Render(cx *core.Scope) core.Node {
 		loadLabel(cx, loadName(cx, c.Label), tone),
 		core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignBaseline, Gap: 10, RowGap: 0}, Children: head},
 		core.Canvas{ElementsHidden: true, Style: core.Style{Width: core.Pct(100), Height: core.Pt(chartHeight), Margin: core.Edges{Top: 8}}, Draw: func(d *core.Drawing, size core.Size) {
-			drawLoad(d, size, loadPoints(c.Values(), c.Top(), c.Capacity, size), LoadColor(cx, tone()), colors.Surface3())
+			var ptsBuf [64]core.Point
+			drawLoad(d, size, appendLoadPoints(ptsBuf[:0], c.Values(), c.Top(), c.Capacity, size), LoadColor(cx, tone()), colors.Surface3())
 		}},
 	}}
 }
@@ -216,24 +217,39 @@ const chartDot = 4
 
 // loadPoints places the newest capacity values in a chart of size, the last at the right edge.
 func loadPoints(values []float64, top float64, capacity int, size core.Size) []core.Point {
+	return appendLoadPoints(nil, values, top, capacity, size)
+}
+
+func appendLoadPoints(dst []core.Point, values []float64, top float64, capacity int, size core.Size) []core.Point {
 	capacity = max(capacity, 2)
 	values = values[max(len(values)-capacity, 0):]
 	w, h := float64(size.Width)-2*chartDot, float64(size.Height)-chartDot-1
 	if w <= 0 || h <= 0 {
 		return nil
 	}
-	points := make([]core.Point, len(values))
+	n := len(values)
+	if cap(dst) >= n {
+		dst = dst[:n]
+	} else {
+		dst = make([]core.Point, n)
+	}
+	scaleX := w / float64(capacity-1)
+	xBase := chartDot + scaleX*float64(capacity-n)
+	invTop := 0.0
+	if top > 0 {
+		invTop = 1 / top
+	}
 	for i, v := range values {
 		share := 0.0
-		if top > 0 {
-			share = fraction(v / top)
+		if invTop > 0 {
+			share = fraction(v * invTop)
 		}
-		points[i] = core.Point{
-			X: core.Points(chartDot + w*float64(capacity-len(values)+i)/float64(capacity-1)),
+		dst[i] = core.Point{
+			X: core.Points(xBase + scaleX*float64(i)),
 			Y: core.Points(chartDot + h*(1-share)),
 		}
 	}
-	return points
+	return dst
 }
 
 // drawLoad draws the points as a line over a soft fill, with a guide at half of the height and one at the base.

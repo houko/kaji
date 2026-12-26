@@ -13,6 +13,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -63,6 +64,8 @@ type Manager struct {
 	// configSig tracks config.yaml's last known stat signature so UpdateConfig can skip
 	// re-reading password_hash when no external process modified config.yaml.
 	configSig fileSig
+	// renamed tells that config.yaml still has names of an earlier version, which SaveMigrated replaces.
+	renamed bool
 
 	// lastAgentYAML caches the last sealed agent settings YAML and the storage stat signatures
 	// so UpdateConfig for non-agent fields skips opening SQLite when nothing on disk changed.
@@ -109,6 +112,8 @@ func DefaultConfig() protocol.DaemonConfig {
 		HostPressureWarnings: true,
 		SwarmMaxTasks:        protocol.DefaultSwarmMaxTasks,
 		SwarmMaxWorkers:      protocol.DefaultSwarmMaxWorkers,
+		SwarmMaxCostUSD:      protocol.DefaultSwarmMaxCostUSD,
+		SwarmMaxMinutes:      protocol.DefaultSwarmMaxMinutes,
 		AutoUpdate:           protocol.AutoUpdateConfig{Enabled: true},
 		Schedules: protocol.SchedulesConfig{
 			MaxConcurrentRuns: protocol.DefaultScheduleMaxConcurrentRuns,
@@ -224,7 +229,7 @@ func (m *Manager) Reload() (protocol.DaemonConfig, error) {
 	if err := m.loadOrInitConfig(); err != nil {
 		return m.config, err
 	}
-	return m.config, nil
+	return m.config, m.saveMigratedLocked()
 }
 
 // SetPassword stores a salted SHA-256 hash of password (empty clears password protection).
@@ -350,8 +355,8 @@ func (m *Manager) configPath() string {
 
 func (m *Manager) loadOrInitConfig() error {
 	path := m.configPath()
-	b, ref, err := m.readConfig()
-	if errors.Is(err, errNoConfig) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
 		m.config.KajiToolGroupsVersion = protocol.KajiToolGroupsLayoutVersion
 		return m.saveConfigLocked(m.config)
 	}
@@ -359,18 +364,60 @@ func (m *Manager) loadOrInitConfig() error {
 		return err
 	}
 	cfg := DefaultConfig()
-	if err := yaml.Unmarshal(b, &cfg); err != nil {
-		return fmt.Errorf("parse %s: %w", path, err)
-	}
-	if err := refuseAgentKeys(b); err != nil {
-		return fmt.Errorf("parse %s: %w", path, err)
+	var ref string
+	var renamed bool
+	if len(raw) > 0 {
+		var doc yaml.Node
+		if err := yaml.Unmarshal(raw, &doc); err != nil {
+			return fmt.Errorf("parse %s: %w", path, err)
+		}
+		if doc.Kind == yaml.DocumentNode && len(doc.Content) > 0 && doc.Content[0].Kind == yaml.MappingNode {
+			mapping := doc.Content[0]
+			renamed = renameOldKeys(mapping)
+			var hasAgentRef bool
+			for i := 0; i+1 < len(mapping.Content); i += 2 {
+				k := mapping.Content[i].Value
+				if k == agentRefKey {
+					hasAgentRef = true
+					valNode := mapping.Content[i+1]
+					if valNode.Kind != yaml.ScalarNode || valNode.Tag != "!!str" || uuid.Validate(valNode.Value) != nil {
+						return errors.New("invalid agent settings reference")
+					}
+					ref = valNode.Value
+					continue
+				}
+			}
+			if hasAgentRef {
+				for i := 0; i+1 < len(mapping.Content); i += 2 {
+					k := mapping.Content[i].Value
+					if isAgentKey(k) {
+						return fmt.Errorf("edit %s through daemon config, not config.yaml", k)
+					}
+				}
+			}
+		}
+		if err := doc.Decode(&cfg); err != nil {
+			return fmt.Errorf("parse %s: %w", path, err)
+		}
+		if ref != "" {
+			data, sigs, err := m.loadSealedAgentYAML(ref)
+			if err != nil {
+				return err
+			}
+			if err := decodeAgentSettingsInto(&cfg, []byte(data)); err != nil {
+				return err
+			}
+			m.lastAgentYAML = data
+			m.lastAgentSigs = sigs
+		}
 	}
 	if err := validateConfig(cfg); err != nil {
 		return fmt.Errorf("parse %s: %w", path, err)
 	}
 	m.agentRef = ref
 	m.configSig = statFile(path)
-	if protocol.MigrateKajiToolGroups(&cfg) || ref == "" && (len(cfg.Providers) != 0 || len(cfg.CustomACP) != 0) {
+	m.renamed = renamed
+	if (protocol.MigrateKajiToolGroups(&cfg) || ref == "" && (len(cfg.Providers) != 0 || len(cfg.CustomACP) != 0)) && !renamed {
 		if err := m.saveConfigLocked(cfg); err != nil {
 			return fmt.Errorf("migrate %s: %w", path, err)
 		}
@@ -388,22 +435,65 @@ var renamedKeys = [][2]string{
 	{"child_agent_model", "child_session_model"},
 }
 
-// refuseAgentKeys rejects a config of a version that called sessions agents. Read as it is, it would silently lose its cost limits.
-func refuseAgentKeys(raw []byte) error {
-	var top map[string]any
-	if err := yaml.Unmarshal(raw, &top); err != nil {
-		return err
+// renameOldKeys gives the settings of an earlier version their present names. A setting that also exists under its present name keeps that one.
+func renameOldKeys(mapping *yaml.Node) bool {
+	at := func(key string) int {
+		for i := 0; i+1 < len(mapping.Content); i += 2 {
+			if mapping.Content[i].Value == key {
+				return i
+			}
+		}
+		return -1
 	}
-	var old []string
+	changed := false
 	for _, k := range renamedKeys {
-		if _, ok := top[k[0]]; ok {
-			old = append(old, k[0]+" is now "+k[1])
+		i := at(k[0])
+		if i < 0 {
+			continue
+		}
+		changed = true
+		if at(k[1]) >= 0 {
+			mapping.Content = slices.Delete(mapping.Content, i, i+2)
+		} else {
+			mapping.Content[i].Value = k[1]
 		}
 	}
-	if len(old) == 0 {
+	return changed
+}
+
+// renameOldTreeKeys is renameOldKeys for a decoded config.
+func renameOldTreeKeys(tree map[string]any) bool {
+	changed := false
+	for _, k := range renamedKeys {
+		value, ok := tree[k[0]]
+		if !ok {
+			continue
+		}
+		changed = true
+		delete(tree, k[0])
+		if _, ok := tree[k[1]]; !ok {
+			tree[k[1]] = value
+		}
+	}
+	return changed
+}
+
+// SaveMigrated writes config.yaml with the present names of its settings when it was read with those of an earlier version. The daemon calls it once it could open the database, because an earlier version that is started again on this home would ignore the present names, and with them the cost limits.
+func (m *Manager) SaveMigrated() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.saveMigratedLocked()
+}
+
+func (m *Manager) saveMigratedLocked() error {
+	if !m.renamed {
 		return nil
 	}
-	return fmt.Errorf("it was written by an earlier version of Kaji (%s): go back to that version, or start with a new Kaji folder", strings.Join(old, ", "))
+	if err := m.saveConfigLocked(m.config); err != nil {
+		return fmt.Errorf("migrate %s: %w", m.configPath(), err)
+	}
+	m.renamed = false
+	return nil
 }
 
 // validateConfig rejects setting values the daemon cannot run with.
@@ -453,10 +543,19 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := cfg.EventWebhook.Validate(); err != nil {
 		return err
 	}
+	if _, err := cfg.ArchiveFinishedDelay(); err != nil {
+		return err
+	}
 	if err := cfg.ControlCenter.Validate(); err != nil {
 		return err
 	}
+	if err := cfg.PullRequestEvents.Validate(); err != nil {
+		return err
+	}
 	if err := cfg.Rollout.Validate(); err != nil {
+		return err
+	}
+	if err := protocol.ValidateCloudConfig(cfg.Cloud); err != nil {
 		return err
 	}
 	return protocol.ValidateKajiToolsModes(cfg)

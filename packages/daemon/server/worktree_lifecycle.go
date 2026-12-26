@@ -574,11 +574,11 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 	proj, ok, err := d.store.GetProject(ws.ProjectID)
 	ok = ok && err == nil
 	if !ok {
-		d.recordWorktreeRemoval(ws, force, errors.New("the project of this workspace is no longer in Kaji"))
+		d.recordWorktreeRemoval(ws, force, errors.New("the project of this workspace is no longer in Kaji"), nil)
 		return
 	}
 	if used, err := d.worktreeUsedByOtherWorkspace(ws); used || err != nil {
-		d.recordWorktreeRemoval(ws, force, err)
+		d.recordWorktreeRemoval(ws, force, err, nil)
 		return
 	}
 	l := &d.lifecycle
@@ -593,13 +593,17 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 	op := &lifecycleOp{cancel: cancel, abort: rmCancel, done: make(chan struct{})}
 	l.archives[ws.ID] = op
 	l.mu.Unlock()
+	release := func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		if l.archives[ws.ID] == op {
+			delete(l.archives, ws.ID)
+		}
+	}
 	go func() {
+		record := func(err error) { d.recordWorktreeRemoval(ws, force, err, release) }
 		defer func() {
-			l.mu.Lock()
-			if l.archives[ws.ID] == op {
-				delete(l.archives, ws.ID)
-			}
-			l.mu.Unlock()
+			release()
 			cancel()
 			rmCancel()
 			close(op.done)
@@ -627,32 +631,32 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 				err = errors.New("the daemon stopped before it deleted the worktree")
 			}
 			if err != nil {
-				d.recordWorktreeRemoval(ws, force, err)
+				record(err)
 				return
 			}
 		}
 		// Another workspace may have opened the directory while the teardown ran.
 		if used, err := d.worktreeUsedByOtherWorkspace(ws); used || err != nil {
-			d.recordWorktreeRemoval(ws, force, err)
+			record(err)
 			return
 		}
 		// Removing the directory is the point of no return, as in Paseo: cancelling it midway would leave a half-deleted checkout. Undo waits for it and recreates the worktree instead.
 		rmCtx, timeoutCancel := context.WithTimeout(rmCtx, worktreeRemovalTimeout)
 		defer timeoutCancel()
 		if len(ws.RepositoryWorktrees) > 0 {
-			d.recordWorktreeRemoval(ws, force, d.removeFolderWorktrees(rmCtx, ws, force))
+			record(d.removeFolderWorktrees(rmCtx, ws, force))
 			return
 		}
 		if partial {
-			d.recordWorktreeRemoval(ws, force, d.git.FinishWorktreeRemoval(rmCtx, proj.Path, ws.Cwd, force))
+			record(d.git.FinishWorktreeRemoval(rmCtx, proj.Path, ws.Cwd, force))
 			return
 		}
-		d.recordWorktreeRemoval(ws, force, d.removeWorktreeWithPlugins(rmCtx, proj.Path, ws.Cwd, force))
+		record(d.removeWorktreeWithPlugins(rmCtx, proj.Path, ws.Cwd, force))
 	}()
 }
 
-// recordWorktreeRemoval keeps err, why the worktree of the archived workspace ws was not deleted, on the workspace, or takes the last reason away when err is nil or nothing is left on disk. It announces the workspace either way, so clients inspect recovery again.
-func (d *Daemon) recordWorktreeRemoval(ws protocol.Workspace, force bool, err error) {
+// recordWorktreeRemoval keeps err, why the worktree of the archived workspace ws was not deleted, on the workspace, or takes the last reason away when err is nil or nothing is left on disk. It announces the workspace either way, so clients inspect recovery again. release runs before that, when it is not nil: a retry that answers the announcement must not find this removal still registered, which would drop it.
+func (d *Daemon) recordWorktreeRemoval(ws protocol.Workspace, force bool, err error, release func()) {
 	var failure *protocol.WorktreeRemovalError
 	if err != nil && isDir(ws.Cwd) {
 		var partial *git.PartialRemovalError
@@ -668,6 +672,9 @@ func (d *Daemon) recordWorktreeRemoval(ws protocol.Workspace, force bool, err er
 	})
 	if storeErr != nil {
 		d.logger().Warn("worktree removal not recorded", "workspace", ws.ID, "err", storeErr)
+	}
+	if release != nil {
+		release()
 	}
 	if cur.ID != "" {
 		d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, cur)

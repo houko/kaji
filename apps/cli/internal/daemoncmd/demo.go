@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"time"
 
@@ -20,6 +21,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+// demoProjects is the folder of the sample projects in the home of the demo.
+const demoProjects = "projects"
 
 // demoTasks leave a session in each state the control room lists: two that wait for an answer, two at work and one that is done. The words the built-in demo provider reacts to are "permission", "question" and "hang forever".
 var demoTasks = []struct{ project, title, prompt string }{
@@ -141,12 +145,13 @@ func seedDemo(ctx context.Context, d *server.Daemon, home string) error {
 	if err != nil {
 		return err
 	}
-	if len(projects) > 0 {
+	// The Studio rehearsal adds a project of its own while the daemon starts, sometimes before this.
+	if slices.ContainsFunc(projects, func(p protocol.Project) bool { return filepath.Base(filepath.Dir(p.Path)) == demoProjects }) {
 		return nil
 	}
 	created := map[string]bool{}
 	for _, t := range demoTasks {
-		dir := filepath.Join(home, "projects", t.project)
+		dir := filepath.Join(home, demoProjects, t.project)
 		if !created[t.project] {
 			if err := demoRepo(ctx, dir); err != nil {
 				return err

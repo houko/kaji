@@ -224,12 +224,43 @@ func (b *BoardsState) apply(ev protocol.BoardChanged) {
 		return
 	}
 	cards := slices.Clone(b.byBoard.GetUntracked()[ev.BoardID])
-	cards = slices.DeleteFunc(cards, func(c protocol.BoardCard) bool { return slices.Contains(ev.DeletedCardIDs, c.ID) })
-	for _, c := range ev.Cards {
-		if i := slices.IndexFunc(cards, func(cur protocol.BoardCard) bool { return cur.ID == c.ID }); i >= 0 {
-			cards[i] = c
-		} else {
-			cards = append(cards, c)
+	if len(ev.DeletedCardIDs) > 4 {
+		delSet := make(map[string]struct{}, len(ev.DeletedCardIDs))
+		for _, id := range ev.DeletedCardIDs {
+			delSet[id] = struct{}{}
+		}
+		cards = slices.DeleteFunc(cards, func(c protocol.BoardCard) bool { _, ok := delSet[c.ID]; return ok })
+	} else if len(ev.DeletedCardIDs) > 0 {
+		cards = slices.DeleteFunc(cards, func(c protocol.BoardCard) bool { return slices.Contains(ev.DeletedCardIDs, c.ID) })
+	}
+	if len(ev.Cards) > 4 && len(cards) > 8 {
+		byID := make(map[string]int, len(cards))
+		for i := range cards {
+			byID[cards[i].ID] = i
+		}
+		for i := range ev.Cards {
+			c := ev.Cards[i]
+			if idx, ok := byID[c.ID]; ok {
+				cards[idx] = c
+			} else {
+				byID[c.ID] = len(cards)
+				cards = append(cards, c)
+			}
+		}
+	} else {
+		for i := range ev.Cards {
+			c := ev.Cards[i]
+			found := false
+			for j := range cards {
+				if cards[j].ID == c.ID {
+					cards[j] = c
+					found = true
+					break
+				}
+			}
+			if !found {
+				cards = append(cards, c)
+			}
 		}
 	}
 	b.setCards(ev.BoardID, cards)

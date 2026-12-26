@@ -29,25 +29,34 @@ const (
 	MsgControlDigestResp = "control.digest.response"
 )
 
-// Event types only the control center sends.
+// Event types only the control center sends. control_center.events does not list the last two, which have switches of their own.
 const (
 	HookSessionQuestion = "session.question" // the session waits for a permission or an answer
 	HookHostOffline     = "host.offline"     // the control center lost a host, or never reached it
 	HookHostOnline      = "host.online"      // a host reported offline is back
-	HookControlDigest   = "control.digest"   // the periodic digest; control_center.digest_interval switches it, not control_center.events
+	HookSessionStuck    = "session.stuck"    // the session has waited for an answer for control_center.needs_input_after
+	HookControlDigest   = "control.digest"   // the periodic digest, every control_center.digest_interval
 )
 
 // ControlEventTypes lists every event type of control_center.events.
 var ControlEventTypes = append(slices.Clone(EventWebhookTypes), HookSessionQuestion, HookHostOffline, HookHostOnline)
 
-// DefaultControlEvents are the events sent at once unless control_center.events names others: a session is done, failed or needs an answer, or a host is lost or back.
-var DefaultControlEvents = []string{HookSessionIdle, HookSessionFailed, HookSessionQuestion, HookHostOffline, HookHostOnline}
+// DefaultControlEvents are the events sent at once unless control_center.events names others: a session is done, failed or needs an answer, a host is lost, back or short of resources for long, or something happened to a pull request.
+var DefaultControlEvents = append([]string{HookSessionIdle, HookSessionFailed, HookSessionQuestion, HookHostOffline, HookHostOnline, HookHostPressure}, PullRequestEventTypes...)
 
 const (
 	// DefaultControlDigestInterval applies while control_center.digest_interval is empty.
 	DefaultControlDigestInterval = time.Hour
 	// MinControlDigestInterval keeps a digest from being a poll.
 	MinControlDigestInterval = time.Minute
+	// DefaultControlNeedsInputAfter applies while control_center.needs_input_after is empty.
+	DefaultControlNeedsInputAfter = 10 * time.Minute
+	// MinControlNeedsInputAfter leaves someone the time to answer.
+	MinControlNeedsInputAfter = time.Minute
+	// DefaultControlPressureAfter applies while control_center.pressure_after is empty.
+	DefaultControlPressureAfter = 5 * time.Minute
+	// DefaultControlOfflineAfter applies while control_center.offline_after is empty. A restart or a short network failure stays below it.
+	DefaultControlOfflineAfter = 15 * time.Second
 )
 
 // ControlCenterConfig makes this daemon the control center of its connected hosts.
@@ -61,27 +70,73 @@ type ControlCenterConfig struct {
 	Events []string `yaml:"events,omitempty"`
 	// DigestInterval is how often the digest is sent, such as 30m; empty means DefaultControlDigestInterval and off or 0 sends none.
 	DigestInterval string `yaml:"digest_interval,omitempty"`
+	// DigestUnchanged also sends a digest that says nothing new, as a sign of life. Without it such a digest is left out, unless a session waits for an answer.
+	DigestUnchanged bool `yaml:"digest_unchanged,omitempty"`
+	// NeedsInputAfter is how long a session waits for an answer before session.stuck is sent; empty means DefaultControlNeedsInputAfter and off or 0 sends none.
+	NeedsInputAfter string `yaml:"needs_input_after,omitempty"`
+	// PressureLevel is the least level host.pressure is sent for, warning or severe; empty means severe.
+	PressureLevel string `yaml:"pressure_level,omitempty"`
+	// PressureAfter is how long a host has to be at that level, or below it again, before host.pressure says so; empty means DefaultControlPressureAfter and 0 at once.
+	PressureAfter string `yaml:"pressure_after,omitempty"`
+	// OfflineAfter is how long a host may be away before host.offline is sent; empty means DefaultControlOfflineAfter and 0 at once.
+	OfflineAfter string `yaml:"offline_after,omitempty"`
 	// Listen is an additional address, such as 0.0.0.0:6768, that serves the control and status pages and nothing else; empty opens none. It works without Enabled too, for the status page.
 	Listen string `yaml:"listen,omitempty"`
 }
 
 // Digest is the time between two digests, 0 for none.
 func (c ControlCenterConfig) Digest() (time.Duration, error) {
-	switch raw := strings.ToLower(strings.TrimSpace(c.DigestInterval)); raw {
-	case "":
-		return DefaultControlDigestInterval, nil
-	case "off", "false", "0":
+	return controlSwitch("digest_interval", c.DigestInterval, DefaultControlDigestInterval, MinControlDigestInterval)
+}
+
+// StuckAfter is how long a session may wait for an answer before session.stuck, 0 for no such event.
+func (c ControlCenterConfig) StuckAfter() (time.Duration, error) {
+	return controlSwitch("needs_input_after", c.NeedsInputAfter, DefaultControlNeedsInputAfter, MinControlNeedsInputAfter)
+}
+
+// PressureSustain is how long a pressure has to last, or to be over, before it is reported.
+func (c ControlCenterConfig) PressureSustain() (time.Duration, error) {
+	return controlDelay("pressure_after", c.PressureAfter, DefaultControlPressureAfter)
+}
+
+// OfflineGrace is how long a host may be away before it is reported.
+func (c ControlCenterConfig) OfflineGrace() (time.Duration, error) {
+	return controlDelay("offline_after", c.OfflineAfter, DefaultControlOfflineAfter)
+}
+
+// ReportsPressure says whether a host.pressure level is one to report.
+func (c ControlCenterConfig) ReportsPressure(level string) bool {
+	return level == PressureSevere || level == PressureWarning && c.PressureLevel == PressureWarning
+}
+
+// controlSwitch reads a duration that off or 0 switches off.
+func controlSwitch(name, raw string, def, least time.Duration) (time.Duration, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "off", "false":
 		return 0, nil
-	default:
-		d, err := ParseDuration(raw)
-		if err != nil {
-			return 0, fmt.Errorf("control_center.digest_interval: %w", err)
-		}
-		if d != 0 && d < MinControlDigestInterval {
-			return 0, fmt.Errorf("control_center.digest_interval must be at least %s, or off", MinControlDigestInterval)
-		}
-		return d, nil
 	}
+	d, err := controlDelay(name, raw, def)
+	if err == nil && d != 0 && d < least {
+		return 0, fmt.Errorf("control_center.%s must be at least %s, or off", name, least)
+	}
+	return d, err
+}
+
+func controlDelay(name, raw string, def time.Duration) (time.Duration, error) {
+	switch strings.TrimSpace(raw) {
+	case "":
+		return def, nil
+	case "0":
+		return 0, nil
+	}
+	d, err := ParseDuration(raw)
+	if err != nil {
+		return 0, fmt.Errorf("control_center.%s: %w", name, err)
+	}
+	if d < 0 {
+		return 0, fmt.Errorf("control_center.%s must not be negative", name)
+	}
+	return d, nil
 }
 
 // Webhook is the webhook the center sends to; its URL is empty while there is nowhere to send to or the daemon is no center.
@@ -93,7 +148,7 @@ func (c ControlCenterConfig) Webhook() EventWebhookConfig {
 	if len(events) == 0 {
 		events = DefaultControlEvents
 	}
-	return EventWebhookConfig{URL: c.WebhookURL, Secret: c.Secret, Events: append(slices.Clone(events), HookControlDigest)}
+	return EventWebhookConfig{URL: c.WebhookURL, Secret: c.Secret, Events: append(slices.Clone(events), HookSessionStuck, HookControlDigest)}
 }
 
 // Validate rejects a URL the daemon cannot post to, event types it does not have and an unusable interval. Its errors leave the URL out, which may hold a credential.
@@ -112,8 +167,15 @@ func (c ControlCenterConfig) Validate() error {
 	if err := validateControlListen(c.Listen); err != nil {
 		return err
 	}
-	_, err := c.Digest()
-	return err
+	if c.PressureLevel != "" && c.PressureLevel != PressureWarning && c.PressureLevel != PressureSevere {
+		return fmt.Errorf("control_center.pressure_level must be %s or %s", PressureWarning, PressureSevere)
+	}
+	for _, read := range []func() (time.Duration, error){c.Digest, c.StuckAfter, c.PressureSustain, c.OfflineGrace} {
+		if _, err := read(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ControlEvent is one entry of a daemon's event log. Epoch names the run of the daemon, and Sequence counts its events in that run.
@@ -123,10 +185,27 @@ type ControlEvent struct {
 	Event    HookEvent `json:"event"`
 }
 
-// ControlSession is a session with its state, one of the HookState constants.
+// ControlSession is a session with its state: one of the HookState constants.
 type ControlSession struct {
 	HookSession
 	State string `json:"state"`
+	// NeedsInputSince is when the oldest open request was made, in the state needs_input.
+	NeedsInputSince *time.Time `json:"needsInputSince,omitempty"`
+}
+
+// ControlNeedsInput is a session that waits for a permission or an answer.
+type ControlNeedsInput struct {
+	Session  HookSession `json:"session"`
+	HostID   string      `json:"hostId,omitempty"`
+	ServerID string      `json:"serverId,omitempty"`
+	HostName string      `json:"hostName"`
+	// HostOffline says that this is the last known state.
+	HostOffline bool      `json:"hostOffline,omitempty"`
+	TaskKey     string    `json:"taskKey,omitempty"`
+	Since       time.Time `json:"since"`
+	AgeSeconds  int64     `json:"ageSeconds"`
+	// Stuck says that the session has waited for control_center.needs_input_after.
+	Stuck bool `json:"stuck,omitempty"`
 }
 
 // ControlWatchRequest names the last event the caller has; both fields are empty when it has none.
@@ -158,7 +237,10 @@ type ControlHost struct {
 	// Error says why the host is offline or reports no events.
 	Error    string           `json:"error,omitempty"`
 	Sessions []ControlSession `json:"sessions"`
-	Load     *HookHost        `json:"load,omitempty"`
+	// Load is set for every host that was online once.
+	Load *HookHost `json:"load,omitempty"`
+	// Placement says how many sessions run and can start on the host now, or why none can.
+	Placement *PlacementHost `json:"placement,omitempty"`
 }
 
 // ControlTask is a registered task and what its session does.
@@ -193,6 +275,10 @@ type ControlStatus struct {
 	NextDigest *time.Time    `json:"nextDigest,omitempty"`
 	Hosts      []ControlHost `json:"hosts"`
 	Tasks      []ControlTask `json:"tasks"`
+	// NeedsInput lists the sessions that wait for an answer, registered as a task or not, the longest wait first.
+	NeedsInput []ControlNeedsInput `json:"needsInput"`
+	// Repositories are the GitHub repositories whose pull requests are watched.
+	Repositories []WatchedRepository `json:"repositories,omitempty"`
 }
 
 // ControlDigest sums up the tasks and the hosts.
@@ -200,6 +286,10 @@ type ControlDigest struct {
 	// Tasks are the registered tasks whose session is not archived.
 	Tasks []ControlTask       `json:"tasks"`
 	Hosts []ControlDigestHost `json:"hosts"`
+	// NeedsInput lists the sessions that wait for an answer, registered as a task or not, the longest wait first.
+	NeedsInput []ControlNeedsInput `json:"needsInput"`
+	// PullRequests are the events of pull requests since the last periodic digest, the oldest first.
+	PullRequests []ControlPullRequestEvent `json:"pullRequests,omitempty"`
 }
 
 // ControlDigestHost sums up one host.
@@ -209,9 +299,11 @@ type ControlDigestHost struct {
 	Name     string `json:"name"`
 	Online   bool   `json:"online"`
 	Error    string `json:"error,omitempty"`
-	// Sessions counts the host's sessions by state, registered as a task or not.
+	// Sessions counts the host's sessions by state, registered as a task or not. Finished ones are left out.
 	Sessions map[string]int `json:"sessions"`
-	Load     *HookHost      `json:"load,omitempty"`
+	// Load and Placement are those of ControlHost.
+	Load      *HookHost      `json:"load,omitempty"`
+	Placement *PlacementHost `json:"placement,omitempty"`
 }
 
 // ControlDigestRequest reads the digest.

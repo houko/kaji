@@ -1471,7 +1471,13 @@ type detailSlab struct {
 
 func (sl *detailSlab) alloc() *protocol.ToolCallDetail {
 	if sl.idx >= len(sl.chunk) {
-		sl.chunk = make([]protocol.ToolCallDetail, 32)
+		n := len(sl.chunk) * 2
+		if n < 64 {
+			n = 64
+		} else if n > 256 {
+			n = 256
+		}
+		sl.chunk = make([]protocol.ToolCallDetail, n)
 		sl.idx = 0
 	}
 	d := &sl.chunk[sl.idx]
@@ -1481,7 +1487,7 @@ func (sl *detailSlab) alloc() *protocol.ToolCallDetail {
 
 func (sl *detailSlab) allocInt(v int) *int {
 	if sl.intIdx >= len(sl.intChunk) {
-		sl.intChunk = make([]int, 32)
+		sl.intChunk = make([]int, 64)
 		sl.intIdx = 0
 	}
 	p := &sl.intChunk[sl.intIdx]
@@ -1496,7 +1502,7 @@ func (sl *detailSlab) allocString(b []byte) string {
 		return ""
 	}
 	if len(sl.strChunk)-sl.strOff < n {
-		chunkSize := 8 * 1024
+		chunkSize := 16 * 1024
 		if n > chunkSize {
 			chunkSize = n
 		}

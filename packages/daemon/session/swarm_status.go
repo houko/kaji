@@ -43,7 +43,7 @@ func (m *Manager) SwarmStatus() []protocol.SwarmInfo {
 		for j, sub := range groups[sw.ID] {
 			tasks[j] = m.swarmTaskState(sub)
 		}
-		out[i] = protocol.SwarmInfo{ID: sw.ID, CallerSessionID: sw.CallerSessionID, MaxWorkers: sw.MaxWorkers, Tasks: tasks}
+		out[i] = protocol.SwarmInfo{ID: sw.ID, CallerSessionID: sw.CallerSessionID, MaxWorkers: sw.MaxWorkers, Tasks: tasks, Budget: m.swarmBudget(sw, groups[sw.ID])}
 	}
 	return out
 }

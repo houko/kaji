@@ -25,7 +25,31 @@ const (
 func studioBrief(text string) bool { return strings.HasPrefix(text, "[Studio ") }
 
 func longMessage(text string) bool {
-	return utf8.RuneCountInString(text) > longMessageRunes || strings.Count(text, "\n") >= longMessageLines
+	if len(text) > longMessageRunes*utf8.UTFMax {
+		return true
+	}
+	runes := 0
+	lines := 0
+	for i := 0; i < len(text); {
+		b := text[i]
+		if b < utf8.RuneSelf {
+			if b == '\n' {
+				lines++
+				if lines >= longMessageLines {
+					return true
+				}
+			}
+			i++
+		} else {
+			_, sz := utf8.DecodeRuneInString(text[i:])
+			i += sz
+		}
+		runes++
+		if runes > longMessageRunes {
+			return true
+		}
+	}
+	return false
 }
 
 // readableReply is an answer the daemon asked for as JSON in words: why and what is proposed, or the fields as code when it has others.

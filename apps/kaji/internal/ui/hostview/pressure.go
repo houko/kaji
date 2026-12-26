@@ -52,6 +52,8 @@ func PressureAmount(cx *core.Scope, kind string, u protocol.ResourceUsage) strin
 	return state.FormatBytes(u.MemoryBytes)
 }
 
+var emptyHostPressure protocol.HostPressure
+
 // PhonePressure names the scarce resource and the heaviest process trees, each with a Stop that asks first.
 func PhonePressure(cx *core.Scope, app *state.AppState) core.Node {
 	colors := phone.ColorsOf(cx)
@@ -60,7 +62,7 @@ func PhonePressure(cx *core.Scope, app *state.AppState) core.Node {
 		if p := app.Resources.Notice(); p != nil {
 			return p
 		}
-		return &protocol.HostPressure{}
+		return &emptyHostPressure
 	}
 	return phone.Notice{TestID: "host-pressure-notice", Icon: lucide.TriangleAlert, Title: func() string { return PressureTitle(cx, notice().Kind) }, Tint: func() core.Color {
 		if notice().Severity == protocol.PressureSevere {

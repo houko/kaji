@@ -66,6 +66,7 @@ func (m *Manager) OpenSwarm(sw store.Swarm, tasks []store.SwarmTask) (store.Swar
 		_ = m.store.DeleteSwarm(sw.ID)
 		return sw, err
 	}
+	go m.watchSwarmBudget(sw.ID)
 	return sw, nil
 }
 
@@ -76,6 +77,9 @@ func (m *Manager) AddSwarmTasks(swarmID string, tasks []store.SwarmTask) error {
 	sw, ok := m.orch.swarms[swarmID]
 	if !ok || !m.swarmAtWorkLocked(swarmID) {
 		return ErrNoSwarm
+	}
+	if sw.Stop != nil {
+		return fmt.Errorf("%s; it takes no more tasks", sw.Stop.Text())
 	}
 	return m.queueSwarmTasksLocked(sw, tasks)
 }
@@ -235,10 +239,10 @@ func (m *Manager) editSwarmTask(subID string, edit func(*store.FinishSubscriptio
 	return m.store.SaveFinishSubscription(sub) == nil
 }
 
-// PlaceSwarmTask notes where the worker of a queued task is about to be created, so it is found again if the daemon stops right after. It returns false for a task that was canceled.
+// PlaceSwarmTask notes where the worker of a queued task is about to be created, so it is found again if the daemon stops right after. It returns false for a task that was canceled or whose swarm used up its budget.
 func (m *Manager) PlaceSwarmTask(subID string, w SwarmWorker) bool {
 	return m.editSwarmTask(subID, func(sub *store.FinishSubscription) bool {
-		if sub.Queued == nil {
+		if sub.Queued == nil || m.orch.swarms[sub.GroupID].Stop != nil {
 			return false
 		}
 		t := *sub.Queued
@@ -330,6 +334,7 @@ func (m *Manager) loadSwarms(groups map[string]bool) error {
 		m.orch.mu.Lock()
 		m.orch.swarms[sw.ID] = sw
 		m.orch.mu.Unlock()
+		go m.watchSwarmBudget(sw.ID)
 		_, queued, running, _ := m.SwarmState(sw.ID)
 		for _, sub := range queued {
 			m.restoreQueued(sub)
@@ -432,6 +437,13 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 		if !ok {
 			return
 		}
+		stop, stoppedAt := m.swarmStop(sub.GroupID)
+		if stop != nil && before.Queued == nil {
+			// Asked again on every round, since the host may not have heard it or the worker may just have begun another turn.
+			ctx, cancel := context.WithTimeout(context.Background(), remoteWait)
+			_ = m.remoteSessions().Call(ctx, r.ServerID, protocol.MsgAbortSessionReq, map[string]string{"sessionId": r.SessionID}, nil)
+			cancel()
+		}
 		var res protocol.WaitForFinishResponse
 		ctx, cancel := context.WithTimeout(context.Background(), remoteWait+10*time.Second)
 		err := m.remoteSessions().Call(ctx, r.ServerID, protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{SessionID: r.SessionID, TimeoutMs: int(remoteWait / time.Millisecond)}, &res)
@@ -443,6 +455,11 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 			switch {
 			case strings.Contains(err.Error(), fmt.Sprintf("session %q not found", r.SessionID)):
 				m.endSubscription(sub, child, finishNotice{reason: "was closed on " + r.HostName, event: protocol.SessionNotificationClosed}, "")
+				return
+			case stop != nil && time.Since(stoppedAt) > swarmStopPatience:
+				n := budgetNotice(stop)
+				n.work = fmt.Sprintf("%s could not be reached to stop it, so it may still be at work there, on branch %s.", r.HostName, sub.Branch)
+				m.endSubscription(sub, child, n, "")
 				return
 			case time.Since(reached) > m.orch.followLimit:
 				if m.leaveLostHost(sub) {
@@ -458,6 +475,15 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 		reached = time.Now()
 		child = res.Session
 		child.ID, child.Title = sub.ChildSessionID, cmp.Or(child.Title, r.Title)
+		if usd := remoteCost(child); usd > sub.CostUSD {
+			m.editSwarmTask(sub.ID, func(s *store.FinishSubscription) bool {
+				ok := s.ChildSessionID == sub.ChildSessionID
+				if ok {
+					s.CostUSD = usd
+				}
+				return ok
+			})
+		}
 		for id := range told {
 			if !slices.ContainsFunc(child.PendingPermissions, func(p protocol.SessionPermissionRequest) bool { return p.ID == id }) {
 				delete(told, id)
@@ -513,6 +539,10 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 				continue
 			}
 			n.reason, n.event = "errored", protocol.SessionNotificationErrored
+		}
+		if stop != nil && (res.Canceled || child.Status == protocol.SessionStatusError) {
+			n = budgetNotice(stop)
+			n.lastReply = res.LastMessage
 		}
 		n.work = m.bringBack(r, sub.Branch)
 		m.endSubscription(sub, child, n, "")

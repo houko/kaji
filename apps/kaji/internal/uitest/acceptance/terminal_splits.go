@@ -20,6 +20,12 @@ import (
 
 // TerminalSplits splits a workspace's terminal right and down, closes the middle pane, is asked before a pane with a running program closes, leaves for another workspace and comes back to the same panes, and follows terminals that another client starts, renames and ends.
 func TerminalSplits(t *testing.T) {
+	// The shells of this scenario do not read the start-up files of whoever runs it, which can take longer than a step waits.
+	rc := t.TempDir()
+	if err := os.WriteFile(filepath.Join(rc, ".zshrc"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ZDOTDIR", rc)
 	t.Setenv("PS1", "$ ")
 	app, d, get := startShellNavApp(t, 1280, 820)
 	cl := fixture.DialTestDaemon(t, d)
@@ -59,6 +65,18 @@ func TerminalSplits(t *testing.T) {
 		if err := cl.SendTerminalInput(ctx, id, cmd+"\r"); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// printed waits until the terminal shows line and its shell waits for the next command. The line as typed does not count: it stands there before the shell reads it.
+	printed := func(id, line string) {
+		t.Helper()
+		app.WaitUntil(20*time.Second, func() bool {
+			out, err := cl.CaptureTerminal(ctx, id)
+			if err != nil || !slices.Contains(strings.Split(out, "\n"), line) {
+				return false
+			}
+			running, err := cl.RunningTerminals(ctx, []string{id})
+			return err == nil && len(running) == 0
+		})
 	}
 	// activePanes are the active tab's panes, first to last.
 	activePanes := func() []workspace.PaneLayout {
@@ -140,12 +158,9 @@ func TerminalSplits(t *testing.T) {
 	run(left, "clear; echo 'dev server: http://localhost:3000'")
 	run(middle, "clear; echo 'tests: 42 passed'")
 	run(bottom, "clear; echo 'watching src'")
-	for id, want := range map[string]string{left: "localhost:3000", middle: "42 passed", bottom: "watching"} {
-		app.WaitUntil(10*time.Second, func() bool {
-			out, err := cl.CaptureTerminal(ctx, id)
-			return err == nil && strings.Contains(out, want)
-		})
-	}
+	printed(left, "dev server: http://localhost:3000")
+	printed(middle, "tests: 42 passed")
+	printed(bottom, "watching src")
 	if !fixture.Headless() {
 		time.Sleep(500 * time.Millisecond)
 	}
@@ -190,6 +205,7 @@ func TerminalSplits(t *testing.T) {
 		t.Fatalf("coming back left %d terminals, want 2", n)
 	}
 	run(left, "echo still-$((40+2))")
+	printed(left, "still-42")
 	onUI(func() { st.ActiveTerminalID.Set(left) })
 	app.Settle()
 	app.Press("id:btn-terminal-find")
@@ -241,7 +257,7 @@ func TerminalSplits(t *testing.T) {
 
 	// A program's title names the tab, while the pane keeps showing its directory: only a given title names the pane too.
 	onUI(func() { st.ActiveTerminalID.Set(left) })
-	run(left, `printf '\033]0;storefront dev\007'; cat`) // The shell sets its own title again at the next prompt.
+	run(left, `printf '\033]0;storefront dev\007'; /bin/cat`) // The shell sets its own title again at the next prompt.
 	app.WaitFor("id:terminal-tab-"+left+" >> text:storefront dev", 5*time.Second)
 	for _, info := range terms(first) {
 		if info.ID == left {

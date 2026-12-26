@@ -167,13 +167,14 @@ func BenchmarkGCPPriceScan_500SKUs(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	g := gcpCloud{project: "acme", billing: billingSvc}
+	g := gcpCloud{project: "acme", billing: billingSvc, prices: &gcpPrices{}}
 	spec := protocol.CloudNodeSpec{Region: "us-central1", InstanceType: "e2-standard-4"}
 	mt := &compute.MachineType{GuestCpus: 4, MemoryMb: 16384}
 
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
+		g.prices.rates = nil // read the catalog again
 		p := g.price(b.Context(), spec, mt)
 		if !p.Known {
 			b.Fatalf("price not known: %+v", p)

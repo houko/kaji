@@ -97,8 +97,10 @@ type ProviderSnapshotEntry struct {
 	DefaultModeID   string                 `json:"defaultModeId,omitempty"`
 	ShownModels     []string               `json:"shownModels,omitempty"`
 	Extends         string                 `json:"extends,omitempty"`
-	Controls        []AgentOptionControl   `json:"controls,omitempty"`
-	CatalogError    string                 `json:"catalogError,omitempty"`
+	// AccountDir is the folder of a profile that signs in to an account of its own, as the configuration writes it.
+	AccountDir   string               `json:"accountDir,omitempty"`
+	Controls     []AgentOptionControl `json:"controls,omitempty"`
+	CatalogError string               `json:"catalogError,omitempty"`
 	// ModelsComplete says that a session runs none but the listed models. Without it, as from an older daemon, a model that is not listed may still run.
 	ModelsComplete bool `json:"modelsComplete,omitempty"`
 	// CatalogPending says that the provider has not reported its own models and modes yet, so the listed ones only stand in for them.
@@ -420,6 +422,8 @@ type SessionSnapshot struct {
 	ProfileName string `json:"profileName,omitempty"`
 	// WorkFolder is another worktree of the repository of Cwd that the session changed files in last, as one it made for itself; empty while it works in its own and from daemons that do not say.
 	WorkFolder string `json:"workFolder,omitempty"`
+	// Finish is set while the session is done or closed, and on one the daemon archived for that; nil from daemons that do not say.
+	Finish *SessionFinish `json:"finish,omitempty"`
 }
 
 // SessionWaitingOn names what wakes a session that ended its turn to wait.

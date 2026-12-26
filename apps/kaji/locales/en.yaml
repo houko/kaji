@@ -146,12 +146,15 @@ deployFileFailed:
 deployChooseTarget:
   message: "Where should {app} go?"
   description: "A heading over the list of deploy targets. {app} is the app's name."
+deployChooseTargetUnnamed:
+  message: "Where should it go?"
+  description: "Like deployChooseTarget, where the app has another name on each target."
 deployChangeTarget:
   message: "Choose another target"
 deployEmptyTitle:
   message: "{file} says where this project goes"
 deployEmptyDetail:
-  message: "It names the container image to run and the servers it goes to: Kubernetes, Fly.io, Railway or your own with Docker. Passwords stay in Secrets."
+  message: "It names the container image to run and the servers it goes to: Kubernetes, Fly.io, Railway or your own with Docker, or the Git repository that Argo CD deploys from. Passwords stay in Secrets."
 deployConfigure:
   message: "Let a session write it"
 deployCopyExample:
@@ -160,6 +163,9 @@ deployApplied:
   message: "Changes applied"
 deployNotApplied:
   message: "Could not finish the changes"
+deployPending:
+  message: "Not deployed yet"
+  description: "A deploy made its changes and waits for something else before the new version runs, such as a pull request to be merged. The reason follows."
 deployNotStopped:
   message: "The deploy may still be running"
 deployNotStoppedDetail:
@@ -452,6 +458,12 @@ turnLimitCostStopped:
   message: "Turn cost limit reached ({amount}) — turn stopped"
 turnLimitCostCap:
   message: "Cost cap reached: {amount}"
+turnLimitSwarmCost:
+  message: "Swarm cost limit reached: {used} of {limit}"
+turnLimitSwarmTime:
+  message: "Swarm time limit reached ({minutes} min)"
+turnLimitSwarmDetail:
+  message: "The swarm ended: running workers were stopped and waiting tasks were dropped. The limit is in Settings > Models & permissions > Limits."
 turnLimitBudgetTurns:
   message: "{count, plural, one {Budget used up: # turn} other {Budget used up: # turns}}"
 turnLimitBudgetTokens:
@@ -505,6 +517,12 @@ composerVoiceStop:
 composerMicHint:
   message: "Dictate · hold for a voice conversation"
   description: "Tooltip of the composer microphone: a press dictates, a long press opens the voice conversation."
+composerLarge:
+  message: "Write in a large box"
+  description: "Button of a message box: opens it into a page to write a long message on."
+composerSmall:
+  message: "Make the box small again"
+  description: "Button of a message box that is open as a page: makes it as small as before."
 composerSessionConfig:
   message: "Session configuration"
   description: "The composer chip and its menu that pick the provider, model, mode, thinking effort, options and profile."
@@ -963,6 +981,10 @@ settingsEnterToSendDetail:
   message: Send messages on Return; use Shift+Return for a newline
 settingsEnterToSendOffDetail:
   message: "Return starts a new line; {key} sends"
+settingsLaunchAtLogin:
+  message: "Start Kaji when you log in"
+settingsLaunchAtLoginRefused:
+  message: "Your system keeps this off. Turn Kaji on in the system's login items."
 settingsPrivacy:
   message: "Privacy"
 settingsCrashReports:
@@ -3837,6 +3859,8 @@ diffSharedWorktree:
   message: "Shared worktree: other sessions ran here during this turn, so their edits are included"
 diffHideTests:
   message: Hide tests
+wrapLongLines:
+  message: Wrap long lines
 diffFileOrder:
   message: File order
 diffOrderTree:
@@ -3993,6 +4017,8 @@ metadataTitlesFollowHint:
   message: "Every four turns, a session gets a new title if it moved on to other work. Titles you gave stay."
 sessionRecap:
   message: "Recap"
+sessionRecapAsk:
+  message: "You asked for: {ask}"
 metadataInstructions:
   message: "Instructions"
 metadataInstructionsHint:
@@ -4055,6 +4081,14 @@ settingsLimitsSwarmWorkers:
   message: "Swarm workers at once"
 settingsLimitsSwarmWorkersDetail:
   message: "The most workers of one swarm that run at the same time, on all computers together. They share one provider account."
+settingsLimitsSwarmCost:
+  message: "Swarm cost"
+settingsLimitsSwarmCostDetail:
+  message: "Ends a swarm once its workers cost this much together. Workers that report no cost are limited by time only."
+settingsLimitsSwarmTime:
+  message: "Swarm time"
+settingsLimitsSwarmTimeDetail:
+  message: "Ends a swarm after this much time with a worker at work"
 settingsLimitsSwarmTaskCount:
   message: "{count, plural, one {# task} other {# tasks}}"
 settingsLimitsSwarmWorkerCount:
@@ -5356,6 +5390,8 @@ chatDisplayCollapseToolCalls:
   message: Collapse tool calls
 chatDisplayCollapseTurns:
   message: Collapse turns
+documentOutline:
+  message: "Outline"
 chatOutlineTitle:
   message: Chat outline
 chatOutlineDescription:
@@ -6507,6 +6543,18 @@ remoteDesktopScroll:
   message: "Scroll"
 remoteDesktopDrag:
   message: "Drag"
+remoteDesktopOptions:
+  message: "Picture options"
+remoteDesktopSharp:
+  message: "Stay sharp on a slow connection"
+remoteDesktopPrivate:
+  message: "Hide the screen at the computer"
+remoteDesktopPrivateFailed:
+  message: "That computer can't hide its screen."
+remoteDesktopPrivateLifted:
+  message: "Someone at the computer made its screen visible again."
+remoteDesktopVisibleAgain:
+  message: "The computer's screen is visible again."
 remoteDesktopFit:
   message: "Fit the window in front to this screen"
 remoteDesktopKeyboard:
@@ -9075,6 +9123,18 @@ nsgoBotAccessHint:
   message: "Paste what this prints on the bot's computer: {command}"
 nsgoBotAccessKept:
   message: "Leave empty to keep the saved code"
+agentAccount:
+  message: "Account"
+agentAccountAnother:
+  message: "Add another account"
+agentAccountName:
+  message: "Name"
+agentAccountHint:
+  message: "It signs in on its own, with its own settings and conversations."
+agentAccountAdd:
+  message: "Add"
+agentAccountFolder:
+  message: "Folder"
 shellAgentNoBot:
   message: "Set up the connection to your NSGo Bot in Provider settings, then refresh."
 forgeCliNotInstalled:
@@ -9154,11 +9214,11 @@ placementRestarting:
 placementFull:
   message: "No automatic tasks: {max} sessions run already"
 placementCPU:
-  message: "No automatic tasks: CPU is over {limit}"
+  message: "No automatic tasks: no CPU left below {limit}"
 placementMemory:
-  message: "No automatic tasks: memory is over {limit}"
+  message: "No automatic tasks: no memory left below {limit}"
 placementDisk:
-  message: "No automatic tasks: less than {size} of disk free"
+  message: "No automatic tasks: too little disk space, {size} must stay free"
 placementTainted:
   message: "Only tasks that tolerate the taints {taints}"
 placementNoLabel:
@@ -9169,6 +9229,12 @@ placementUsed:
   message: "{percent} of its limits"
 placementSessions:
   message: "{running} of {max} sessions"
+placementSlots:
+  message: "Room for {count} more"
+placementNoAgents:
+  message: "No automatic tasks: no agent is ready; install one or sign in"
+placementNoGit:
+  message: "No automatic tasks: git is not installed"
 placementQueued:
   message: "{count} queued"
 placementOutdated:

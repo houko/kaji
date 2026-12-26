@@ -2,8 +2,9 @@ package design
 
 import (
 	"crypto/rand"
+	"encoding/binary"
 	"html"
-	"strings"
+	"math/bits"
 	"unicode"
 	"unicode/utf8"
 	"unsafe"
@@ -61,29 +62,45 @@ var htmlExtraBytes = [256]uint8{
 	'>':  3, // &gt;
 }
 
+const (
+	htmlSwarLow7 = 0x7f7f7f7f7f7f7f7f
+	htmlSwarQuot = 0x2222222222222222 // '"'
+	htmlSwarAmp  = 0x2626262626262626 // '&'
+	htmlSwarApos = 0x2727272727272727 // '\''
+	htmlSwarLt   = 0x3c3c3c3c3c3c3c3c // '<'
+	htmlSwarGt   = 0x3e3e3e3e3e3e3e3e // '>'
+)
+
+func htmlEqMask(w, pattern uint64) uint64 {
+	x := w ^ pattern
+	return ^(((x & htmlSwarLow7) + htmlSwarLow7) | x | htmlSwarLow7)
+}
+
+// htmlEscapeMask returns a borrow-free byte-lane mask with bit 7 set in every lane matching '"', '&', '\”, '<', or '>'.
+func htmlEscapeMask(w uint64) uint64 {
+	return htmlEqMask(w, htmlSwarQuot) |
+		htmlEqMask(w, htmlSwarAmp) |
+		htmlEqMask(w, htmlSwarApos) |
+		htmlEqMask(w, htmlSwarLt) |
+		htmlEqMask(w, htmlSwarGt)
+}
+
 // escapedHTMLLen computes the exact byte length of html.EscapeString(s) so callers can size the output buffer in one allocation.
-// All 5 escaped bytes (&, ', ", <, >) are strictly below 0x40, so 8-byte chunks with all bytes >= 0x40 skip table lookups entirely.
+// Exact 5-byte SWAR skips spaces, digits, punctuation, and text at 8 bytes per step without false-positive table lookups.
 func escapedHTMLLen(s string) int {
+	b := unsafe.Slice(unsafe.StringData(s), len(s))
 	extra := 0
 	i := 0
-	n := len(s)
+	n := len(b)
 	for ; i+8 <= n; i += 8 {
-		w := uint64(s[i]) | uint64(s[i+1])<<8 | uint64(s[i+2])<<16 | uint64(s[i+3])<<24 |
-			uint64(s[i+4])<<32 | uint64(s[i+5])<<40 | uint64(s[i+6])<<48 | uint64(s[i+7])<<56
-		if ((w - 0x4040404040404040) & ^w & 0x8080808080808080) == 0 {
-			continue
+		m := htmlEscapeMask(binary.LittleEndian.Uint64(b[i : i+8]))
+		for m != 0 {
+			extra += int(htmlExtraBytes[b[i+(bits.TrailingZeros64(m)>>3)]])
+			m &= m - 1
 		}
-		extra += int(htmlExtraBytes[s[i]]) +
-			int(htmlExtraBytes[s[i+1]]) +
-			int(htmlExtraBytes[s[i+2]]) +
-			int(htmlExtraBytes[s[i+3]]) +
-			int(htmlExtraBytes[s[i+4]]) +
-			int(htmlExtraBytes[s[i+5]]) +
-			int(htmlExtraBytes[s[i+6]]) +
-			int(htmlExtraBytes[s[i+7]])
 	}
 	for ; i < n; i++ {
-		extra += int(htmlExtraBytes[s[i]])
+		extra += int(htmlExtraBytes[b[i]])
 	}
 	return n + extra
 }
@@ -117,46 +134,72 @@ func Preview(source string, interactive bool) string {
 
 // copyEscapedHTML writes html.EscapeString(s) directly into dst starting at pos and returns the new offset.
 func copyEscapedHTML(dst []byte, pos int, s string) int {
-	n := len(s)
+	b := unsafe.Slice(unsafe.StringData(s), len(s))
+	n := len(b)
 	last := 0
 	i := 0
-	for i < n {
-		for i+8 <= n {
-			w := uint64(s[i]) | uint64(s[i+1])<<8 | uint64(s[i+2])<<16 | uint64(s[i+3])<<24 |
-				uint64(s[i+4])<<32 | uint64(s[i+5])<<40 | uint64(s[i+6])<<48 | uint64(s[i+7])<<56
-			if ((w - 0x4040404040404040) & ^w & 0x8080808080808080) != 0 {
-				break
-			}
+	for i+8 <= n {
+		m := htmlEscapeMask(binary.LittleEndian.Uint64(b[i : i+8]))
+		if m == 0 {
 			i += 8
+			continue
 		}
-		if i >= n {
-			break
+		for m != 0 {
+			hit := i + (bits.TrailingZeros64(m) >> 3)
+			m &= m - 1
+			if hit > last {
+				pos += copy(dst[pos:], b[last:hit])
+			}
+			switch b[hit] {
+			case '&':
+				dst[pos], dst[pos+1], dst[pos+2], dst[pos+3], dst[pos+4] = '&', 'a', 'm', 'p', ';'
+				pos += 5
+			case '\'':
+				dst[pos], dst[pos+1], dst[pos+2], dst[pos+3], dst[pos+4] = '&', '#', '3', '9', ';'
+				pos += 5
+			case '<':
+				dst[pos], dst[pos+1], dst[pos+2], dst[pos+3] = '&', 'l', 't', ';'
+				pos += 4
+			case '>':
+				dst[pos], dst[pos+1], dst[pos+2], dst[pos+3] = '&', 'g', 't', ';'
+				pos += 4
+			case '"':
+				dst[pos], dst[pos+1], dst[pos+2], dst[pos+3], dst[pos+4] = '&', '#', '3', '4', ';'
+				pos += 5
+			}
+			last = hit + 1
 		}
-		c := s[i]
+		i += 8
+	}
+	for ; i < n; i++ {
+		c := b[i]
 		if htmlExtraBytes[c] == 0 {
-			i++
 			continue
 		}
 		if i > last {
-			pos += copy(dst[pos:], s[last:i])
+			pos += copy(dst[pos:], b[last:i])
 		}
 		switch c {
 		case '&':
-			pos += copy(dst[pos:], "&amp;")
+			dst[pos], dst[pos+1], dst[pos+2], dst[pos+3], dst[pos+4] = '&', 'a', 'm', 'p', ';'
+			pos += 5
 		case '\'':
-			pos += copy(dst[pos:], "&#39;")
+			dst[pos], dst[pos+1], dst[pos+2], dst[pos+3], dst[pos+4] = '&', '#', '3', '9', ';'
+			pos += 5
 		case '<':
-			pos += copy(dst[pos:], "&lt;")
+			dst[pos], dst[pos+1], dst[pos+2], dst[pos+3] = '&', 'l', 't', ';'
+			pos += 4
 		case '>':
-			pos += copy(dst[pos:], "&gt;")
+			dst[pos], dst[pos+1], dst[pos+2], dst[pos+3] = '&', 'g', 't', ';'
+			pos += 4
 		case '"':
-			pos += copy(dst[pos:], "&#34;")
+			dst[pos], dst[pos+1], dst[pos+2], dst[pos+3], dst[pos+4] = '&', '#', '3', '4', ';'
+			pos += 5
 		}
-		i++
-		last = i
+		last = i + 1
 	}
 	if last < n {
-		pos += copy(dst[pos:], s[last:])
+		pos += copy(dst[pos:], b[last:])
 	}
 	return pos
 }
@@ -166,59 +209,95 @@ func ElementHint(msg string) string {
 	if msg == "" {
 		return ""
 	}
-	if !utf8.ValidString(msg) || utf8.RuneCountInString(msg) > 500 {
-		return ""
-	}
-	// Fast path: already normalized (no leading/trailing space, no repeated or non-' ' whitespace).
+	// Single-pass UTF-8 validity, rune-count bound (<= 500), and already-normalized check.
 	clean := msg[0] != ' ' && msg[len(msg)-1] != ' '
-	if clean {
-		prevSpace := false
-		for i := 0; i < len(msg); i++ {
-			c := msg[i]
-			if c >= utf8.RuneSelf {
-				r, size := utf8.DecodeRuneInString(msg[i:])
-				if unicode.IsSpace(r) {
-					clean = false
-					break
-				}
-				prevSpace = false
-				i += size - 1
-				continue
+	prevSpace := false
+	runes := 0
+	asciiOnly := true
+	for i := 0; i < len(msg); {
+		c := msg[i]
+		if c < utf8.RuneSelf {
+			runes++
+			if runes > 500 {
+				return ""
 			}
-			if c == ' ' {
-				if prevSpace {
+			if clean {
+				if c == ' ' {
+					if prevSpace {
+						clean = false
+					} else {
+						prevSpace = true
+					}
+				} else if c < ' ' {
 					clean = false
-					break
+				} else {
+					prevSpace = false
 				}
-				prevSpace = true
-			} else if c < ' ' {
+			}
+			i++
+			continue
+		}
+		asciiOnly = false
+		r, size := utf8.DecodeRuneInString(msg[i:])
+		if r == utf8.RuneError && size == 1 {
+			return ""
+		}
+		runes++
+		if runes > 500 {
+			return ""
+		}
+		if clean {
+			if unicode.IsSpace(r) {
 				clean = false
-				break
 			} else {
 				prevSpace = false
 			}
 		}
-		if clean {
-			return msg
-		}
+		i += size
 	}
-	var b strings.Builder
-	b.Grow(len(msg))
+	if clean {
+		return msg
+	}
+	var stackBuf [512]byte
+	var out []byte
+	if len(msg) <= len(stackBuf) {
+		out = stackBuf[:0]
+	} else {
+		out = make([]byte, 0, len(msg))
+	}
 	pendingSpace := false
 	started := false
-	for _, r := range msg {
-		if unicode.IsSpace(r) {
-			if started {
-				pendingSpace = true
+	if asciiOnly {
+		for i := 0; i < len(msg); i++ {
+			c := msg[i]
+			if c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r' {
+				if started {
+					pendingSpace = true
+				}
+				continue
 			}
-			continue
+			if pendingSpace {
+				out = append(out, ' ')
+				pendingSpace = false
+			}
+			out = append(out, c)
+			started = true
 		}
-		if pendingSpace {
-			b.WriteByte(' ')
-			pendingSpace = false
+	} else {
+		for _, r := range msg {
+			if unicode.IsSpace(r) {
+				if started {
+					pendingSpace = true
+				}
+				continue
+			}
+			if pendingSpace {
+				out = append(out, ' ')
+				pendingSpace = false
+			}
+			out = utf8.AppendRune(out, r)
+			started = true
 		}
-		b.WriteRune(r)
-		started = true
 	}
-	return b.String()
+	return string(out)
 }

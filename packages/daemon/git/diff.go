@@ -14,7 +14,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -947,7 +946,7 @@ func (s *Service) BlobText(ctx context.Context, cwd, id string) (string, error) 
 
 // FileVersion reads the version of path, named from the repository root as in a diff, with the given blob id, of at most limit bytes: from the repository, or from the file itself when that is the version and git has not stored it.
 func (s *Service) FileVersion(ctx context.Context, cwd, path, blob string, limit int64) ([]byte, error) {
-	if !blobIDPattern.MatchString(blob) {
+	if !isLowerHexOID(blob) {
 		return nil, errors.New("invalid blob id")
 	}
 	tooLarge := fmt.Errorf("file exceeds %s transfer limit", protocol.FormatBytes(uint64(limit)))
@@ -990,8 +989,19 @@ func (s *Service) FileVersion(ctx context.Context, cwd, path, blob string, limit
 	return content, nil
 }
 
-// blobIDPattern matches a full SHA-1 or SHA-256 object id.
-var blobIDPattern = regexp.MustCompile(`^(?:[0-9a-f]{40}|[0-9a-f]{64})$`)
+// isLowerHexOID reports whether s is a full lowercase SHA-1 (40) or SHA-256 (64) hex object id.
+func isLowerHexOID(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return false
+		}
+	}
+	return true
+}
 
 // isBinaryImage reports an image whose two versions a client can ask for, by the blob ids the entry carries.
 func isBinaryImage(f *protocol.CheckoutDiffFile) bool {
@@ -1000,10 +1010,17 @@ func isBinaryImage(f *protocol.CheckoutDiffFile) bool {
 
 // blobID is the id git gives content as a blob.
 func blobID(content []byte) string {
+	var hdrBuf [32]byte
+	hdr := append(hdrBuf[:0], "blob "...)
+	hdr = strconv.AppendInt(hdr, int64(len(content)), 10)
+	hdr = append(hdr, 0)
 	h := sha1.New()
-	h.Write([]byte("blob " + strconv.Itoa(len(content)) + "\x00"))
-	h.Write(content)
-	return hex.EncodeToString(h.Sum(nil))
+	_, _ = h.Write(hdr)
+	_, _ = h.Write(content)
+	var sumBuf [sha1.Size]byte
+	var hexBuf [sha1.Size * 2]byte
+	hex.Encode(hexBuf[:], h.Sum(sumBuf[:0]))
+	return string(hexBuf[:])
 }
 
 // untrackedFiles lists the files git does not track and .gitignore does not exclude, narrowed to opts.Paths when set, with their contents as additions.
@@ -1152,26 +1169,121 @@ func appendChange(files []protocol.CheckoutDiffFile, f protocol.CheckoutDiffFile
 	return append(files, f)
 }
 
+func isAllZeroBytes(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] != '0' {
+			return false
+		}
+	}
+	return true
+}
+
+func nextNulField(out string, pos int) (field string, next int, ok bool) {
+	if pos >= len(out) {
+		return "", pos, false
+	}
+	idx := strings.IndexByte(out[pos:], 0)
+	if idx < 0 {
+		return out[pos:], len(out), true
+	}
+	return out[pos : pos+idx], pos + idx + 1, true
+}
+
+func nextWSField(rec string, i int) (field string, next int, ok bool) {
+	n := len(rec)
+	for i < n && (rec[i] == ' ' || rec[i] == '\t' || rec[i] == '\n' || rec[i] == '\r') {
+		i++
+	}
+	if i >= n {
+		return "", i, false
+	}
+	start := i
+	for i < n && rec[i] != ' ' && rec[i] != '\t' && rec[i] != '\n' && rec[i] != '\r' {
+		i++
+	}
+	return rec[start:i], i, true
+}
+
+// parseRawRecordHeader extracts the 3rd, 4th, and 5th whitespace-separated fields from a
+// `git diff --raw --no-abbrev` record without allocating a slice.
+func parseRawRecordHeader(rec string) (oldBlob, newBlob, code string, ok bool) {
+	// Fast path for standard single-space git raw format: ":100644 100644 <old> <new> <code>".
+	if len(rec) > 16 && rec[0] == ':' {
+		if s1 := strings.IndexByte(rec, ' '); s1 > 0 {
+			r1 := rec[s1+1:]
+			if s2 := strings.IndexByte(r1, ' '); s2 > 0 {
+				r2 := r1[s2+1:]
+				if s3 := strings.IndexByte(r2, ' '); s3 > 0 {
+					r3 := r2[s3+1:]
+					if s4 := strings.IndexByte(r3, ' '); s4 > 0 {
+						c := r3[s4+1:]
+						if len(c) > 0 && strings.IndexByte(c, ' ') < 0 && strings.IndexByte(c, '\t') < 0 {
+							return r2[:s3], r3[:s4], c, true
+						}
+					}
+				}
+			}
+		}
+	}
+	var i int
+	if _, i, ok = nextWSField(rec, 0); !ok {
+		return "", "", "", false
+	}
+	if _, i, ok = nextWSField(rec, i); !ok {
+		return "", "", "", false
+	}
+	if oldBlob, i, ok = nextWSField(rec, i); !ok {
+		return "", "", "", false
+	}
+	if newBlob, i, ok = nextWSField(rec, i); !ok {
+		return "", "", "", false
+	}
+	if code, i, ok = nextWSField(rec, i); !ok {
+		return "", "", "", false
+	}
+	n := len(rec)
+	for i < n && (rec[i] == ' ' || rec[i] == '\t' || rec[i] == '\n' || rec[i] == '\r') {
+		i++
+	}
+	if i != n || len(code) == 0 {
+		return "", "", "", false
+	}
+	return oldBlob, newBlob, code, true
+}
+
+// parseNumstatRecord splits "<add>\t<del>\t<path>" without allocating a slice.
+func parseNumstatRecord(rec string) (addStr, delStr, pathStr string, ok bool) {
+	t1 := strings.IndexByte(rec, '\t')
+	if t1 < 0 {
+		return "", "", "", false
+	}
+	rest := rec[t1+1:]
+	t2 := strings.IndexByte(rest, '\t')
+	if t2 < 0 {
+		return "", "", "", false
+	}
+	return rec[:t1], rest[:t2], rest[t2+1:], true
+}
+
+func parseNumstatValue(addStr, delStr string) numstatEntry {
+	var e numstatEntry
+	if addStr == diffNumstatBinaryTag && delStr == diffNumstatBinaryTag {
+		e.binary = true
+		return e
+	}
+	e.add, _ = strconv.Atoi(addStr)
+	e.del, _ = strconv.Atoi(delStr)
+	return e
+}
+
 // parseRawNumstatAndPatchZ parses combined `git diff --raw --numstat -p --no-abbrev -z` output
 // in a single pass without splitting the unified patch body on NUL bytes.
 func parseRawNumstatAndPatchZ(out string, staged bool) ([]protocol.CheckoutDiffFile, map[string]numstatEntry, map[string]string) {
 	pos := 0
-	nextNul := func() (string, bool) {
-		if pos >= len(out) {
-			return "", false
-		}
-		idx := strings.IndexByte(out[pos:], 0)
-		if idx < 0 {
-			s := out[pos:]
-			pos = len(out)
-			return s, true
-		}
-		s := out[pos : pos+idx]
-		pos += idx + 1
-		return s, true
-	}
-
 	var files []protocol.CheckoutDiffFile
+	if len(out) >= 256 {
+		files = make([]protocol.CheckoutDiffFile, 0, min(len(out)/512+1, 128))
+	}
 	records := 0
 	for pos < len(out) {
 		if out[pos] == 0 {
@@ -1181,26 +1293,29 @@ func parseRawNumstatAndPatchZ(out string, staged bool) ([]protocol.CheckoutDiffF
 		if out[pos] != ':' {
 			break
 		}
-		rec, ok := nextNul()
+		var rec string
+		var ok bool
+		rec, pos, ok = nextNulField(out, pos)
 		if !ok {
 			break
 		}
-		fields := strings.Fields(rec)
-		if len(fields) != 5 {
+		oldBlob, newBlob, code, ok := parseRawRecordHeader(rec)
+		if !ok {
 			break
 		}
 		f := protocol.CheckoutDiffFile{Staged: staged}
-		if strings.Trim(fields[2], "0") != "" {
-			f.OldBlob = fields[2]
+		if !isAllZeroBytes(oldBlob) {
+			f.OldBlob = oldBlob
 		}
-		if strings.Trim(fields[3], "0") != "" {
-			f.NewBlob = fields[3]
+		if !isAllZeroBytes(newBlob) {
+			f.NewBlob = newBlob
 		}
-		code := fields[4]
 		switch code[0] {
 		case 'R', 'C':
-			oldP, ok1 := nextNul()
-			newP, ok2 := nextNul()
+			var oldP, newP string
+			var ok1, ok2 bool
+			oldP, pos, ok1 = nextNulField(out, pos)
+			newP, pos, ok2 = nextNulField(out, pos)
 			if !ok1 || !ok2 {
 				return files, map[string]numstatEntry{}, nil
 			}
@@ -1211,7 +1326,9 @@ func parseRawNumstatAndPatchZ(out string, staged bool) ([]protocol.CheckoutDiffF
 				f.Status = diffStatusAdded
 			}
 		default:
-			p, ok1 := nextNul()
+			var p string
+			var ok1 bool
+			p, pos, ok1 = nextNulField(out, pos)
 			if !ok1 {
 				return files, map[string]numstatEntry{}, nil
 			}
@@ -1235,31 +1352,27 @@ func parseRawNumstatAndPatchZ(out string, staged bool) ([]protocol.CheckoutDiffF
 			// Empty NUL marks the separator before unified patches.
 			break
 		}
-		rec, ok := nextNul()
+		var rec string
+		var ok bool
+		rec, pos, ok = nextNulField(out, pos)
 		if !ok || rec == "" {
 			break
 		}
-		fields := strings.SplitN(rec, "\t", 3)
-		if len(fields) < 3 {
+		addStr, delStr, p, ok := parseNumstatRecord(rec)
+		if !ok {
 			continue
 		}
-		p := fields[2]
 		if p == "" {
-			_, ok1 := nextNul()
-			newP, ok2 := nextNul()
+			var newP string
+			var ok1, ok2 bool
+			_, pos, ok1 = nextNulField(out, pos)
+			newP, pos, ok2 = nextNulField(out, pos)
 			if !ok1 || !ok2 {
 				break
 			}
 			p = newP
 		}
-		var e numstatEntry
-		if fields[0] == diffNumstatBinaryTag && fields[1] == diffNumstatBinaryTag {
-			e.binary = true
-		} else {
-			e.add, _ = strconv.Atoi(fields[0])
-			e.del, _ = strconv.Atoi(fields[1])
-		}
-		stats[p] = e
+		stats[p] = parseNumstatValue(addStr, delStr)
 		parsed++
 	}
 
@@ -1289,46 +1402,59 @@ func parseRawNumstatAndPatchZ(out string, staged bool) ([]protocol.CheckoutDiffF
 
 // parseRawAndNumstatZ parses combined `git diff --raw --numstat --no-abbrev -z` output in a single pass.
 func parseRawAndNumstatZ(out string, staged bool) ([]protocol.CheckoutDiffFile, map[string]numstatEntry) {
-	parts := strings.Split(out, "\x00")
+	pos := 0
 	var files []protocol.CheckoutDiffFile
-	i := 0
-	for i < len(parts) {
-		if parts[i] == "" {
-			i++
+	if len(out) >= 160 {
+		files = make([]protocol.CheckoutDiffFile, 0, min(len(out)/160+1, 256))
+	}
+	for pos < len(out) {
+		if out[pos] == 0 {
+			pos++
 			continue
 		}
-		if parts[i][0] != ':' {
+		if out[pos] != ':' {
 			break
 		}
-		fields := strings.Fields(parts[i])
-		if len(fields) != 5 {
+		var rec string
+		var ok bool
+		rec, pos, ok = nextNulField(out, pos)
+		if !ok {
+			break
+		}
+		oldBlob, newBlob, code, ok := parseRawRecordHeader(rec)
+		if !ok {
 			break
 		}
 		f := protocol.CheckoutDiffFile{Staged: staged}
-		if strings.Trim(fields[2], "0") != "" {
-			f.OldBlob = fields[2]
+		if !isAllZeroBytes(oldBlob) {
+			f.OldBlob = oldBlob
 		}
-		if strings.Trim(fields[3], "0") != "" {
-			f.NewBlob = fields[3]
+		if !isAllZeroBytes(newBlob) {
+			f.NewBlob = newBlob
 		}
-		code := fields[4]
 		switch code[0] {
 		case 'R', 'C':
-			if i+2 >= len(parts) {
+			var oldP, newP string
+			var ok1, ok2 bool
+			oldP, pos, ok1 = nextNulField(out, pos)
+			newP, pos, ok2 = nextNulField(out, pos)
+			if !ok1 || !ok2 {
 				return files, map[string]numstatEntry{}
 			}
-			f.OldPath, f.Path = parts[i+1], parts[i+2]
+			f.OldPath, f.Path = oldP, newP
 			f.Status = diffStatusRenamed
 			if code[0] == 'C' {
 				f.OldPath = ""
 				f.Status = diffStatusAdded
 			}
-			i += 3
 		default:
-			if i+1 >= len(parts) {
+			var p string
+			var ok1 bool
+			p, pos, ok1 = nextNulField(out, pos)
+			if !ok1 {
 				return files, map[string]numstatEntry{}
 			}
-			f.Path = parts[i+1]
+			f.Path = p
 			switch code[0] {
 			case 'A':
 				f.Status = diffStatusAdded
@@ -1337,75 +1463,90 @@ func parseRawAndNumstatZ(out string, staged bool) ([]protocol.CheckoutDiffFile, 
 			default:
 				f.Status = diffStatusModified
 			}
-			i += 2
 		}
 		files = appendChange(files, f)
 	}
 	stats := make(map[string]numstatEntry, len(files))
-	for ; i < len(parts); i++ {
-		rec := parts[i]
+	for pos < len(out) {
+		var rec string
+		var ok bool
+		rec, pos, ok = nextNulField(out, pos)
+		if !ok {
+			break
+		}
 		if rec == "" {
 			continue
 		}
-		fields := strings.SplitN(rec, "\t", 3)
-		if len(fields) < 3 {
+		addStr, delStr, p, ok := parseNumstatRecord(rec)
+		if !ok {
 			continue
 		}
-		p := fields[2]
-		if p == "" && i+2 < len(parts) {
-			p = parts[i+2]
-			i += 2
+		if p == "" {
+			var newP string
+			var ok1, ok2 bool
+			_, pos, ok1 = nextNulField(out, pos)
+			newP, pos, ok2 = nextNulField(out, pos)
+			if ok1 && ok2 {
+				p = newP
+			}
 		}
-		var e numstatEntry
-		if fields[0] == diffNumstatBinaryTag && fields[1] == diffNumstatBinaryTag {
-			e.binary = true
-		} else {
-			e.add, _ = strconv.Atoi(fields[0])
-			e.del, _ = strconv.Atoi(fields[1])
-		}
-		stats[p] = e
+		stats[p] = parseNumstatValue(addStr, delStr)
 	}
 	return files, stats
 }
 
 // parseRawZ parses `git diff --raw --no-abbrev -z`: ":<old mode> <new mode> <old blob> <new blob> <code>\0<path>\0" or, for renames and copies, "...<code>\0<old>\0<new>\0". A blob id of zeros, a side without the file or one git has not hashed, is left empty.
 func parseRawZ(out string, staged bool) []protocol.CheckoutDiffFile {
-	parts := strings.Split(out, "\x00")
+	pos := 0
 	var files []protocol.CheckoutDiffFile
-	for i := 0; i < len(parts); {
-		if parts[i] == "" {
-			i++
+	if len(out) >= 120 {
+		files = make([]protocol.CheckoutDiffFile, 0, min(len(out)/120+1, 256))
+	}
+	for pos < len(out) {
+		if out[pos] == 0 {
+			pos++
 			continue
 		}
-		fields := strings.Fields(parts[i])
-		if len(fields) != 5 {
+		var rec string
+		var ok bool
+		rec, pos, ok = nextNulField(out, pos)
+		if !ok {
+			return files
+		}
+		oldBlob, newBlob, code, ok := parseRawRecordHeader(rec)
+		if !ok {
 			return files
 		}
 		f := protocol.CheckoutDiffFile{Staged: staged}
-		if strings.Trim(fields[2], "0") != "" {
-			f.OldBlob = fields[2]
+		if !isAllZeroBytes(oldBlob) {
+			f.OldBlob = oldBlob
 		}
-		if strings.Trim(fields[3], "0") != "" {
-			f.NewBlob = fields[3]
+		if !isAllZeroBytes(newBlob) {
+			f.NewBlob = newBlob
 		}
-		code := fields[4]
 		switch code[0] {
 		case 'R', 'C':
-			if i+2 >= len(parts) {
+			var oldP, newP string
+			var ok1, ok2 bool
+			oldP, pos, ok1 = nextNulField(out, pos)
+			newP, pos, ok2 = nextNulField(out, pos)
+			if !ok1 || !ok2 {
 				return files
 			}
-			f.OldPath, f.Path = parts[i+1], parts[i+2]
+			f.OldPath, f.Path = oldP, newP
 			f.Status = diffStatusRenamed
 			if code[0] == 'C' {
 				f.OldPath = ""
 				f.Status = diffStatusAdded
 			}
-			i += 3
 		default:
-			if i+1 >= len(parts) {
+			var p string
+			var ok1 bool
+			p, pos, ok1 = nextNulField(out, pos)
+			if !ok1 {
 				return files
 			}
-			f.Path = parts[i+1]
+			f.Path = p
 			switch code[0] {
 			case 'A':
 				f.Status = diffStatusAdded
@@ -1414,7 +1555,6 @@ func parseRawZ(out string, staged bool) []protocol.CheckoutDiffFile {
 			default:
 				f.Status = diffStatusModified
 			}
-			i += 2
 		}
 		files = appendChange(files, f)
 	}
@@ -1424,29 +1564,31 @@ func parseRawZ(out string, staged bool) []protocol.CheckoutDiffFile {
 // parseNumstatZ parses `git diff --numstat -z`, keyed by the new path: "<add>\t<del>\t<path>\0" or, for renames, "<add>\t<del>\t\0<old>\0<new>\0". Binary files report "-" for both counts.
 func parseNumstatZ(out string) map[string]numstatEntry {
 	res := map[string]numstatEntry{}
-	parts := strings.Split(out, "\x00")
-	for i := 0; i < len(parts); i++ {
-		rec := parts[i]
+	pos := 0
+	for pos < len(out) {
+		var rec string
+		var ok bool
+		rec, pos, ok = nextNulField(out, pos)
+		if !ok {
+			break
+		}
 		if rec == "" {
 			continue
 		}
-		fields := strings.SplitN(rec, "\t", 3)
-		if len(fields) < 3 {
+		addStr, delStr, p, ok := parseNumstatRecord(rec)
+		if !ok {
 			continue
 		}
-		path := fields[2]
-		if path == "" && i+2 < len(parts) {
-			path = parts[i+2]
-			i += 2
+		if p == "" {
+			var newP string
+			var ok1, ok2 bool
+			_, pos, ok1 = nextNulField(out, pos)
+			newP, pos, ok2 = nextNulField(out, pos)
+			if ok1 && ok2 {
+				p = newP
+			}
 		}
-		var e numstatEntry
-		if fields[0] == diffNumstatBinaryTag && fields[1] == diffNumstatBinaryTag {
-			e.binary = true
-		} else {
-			e.add, _ = strconv.Atoi(fields[0])
-			e.del, _ = strconv.Atoi(fields[1])
-		}
-		res[path] = e
+		res[p] = parseNumstatValue(addStr, delStr)
 	}
 	return res
 }

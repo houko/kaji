@@ -163,6 +163,15 @@ func settingsStar(id string, icon func() *core.SVG, label func() string, lit fun
 	}
 }
 
+var relayRingPoints = func() (pts [240][2]float32) {
+	for i := range pts {
+		a := float64(i) * math.Pi / 120
+		s, c := math.Sincos(a)
+		pts[i] = [2]float32{.5 + .36*float32(s), .5 - .37*float32(c)}
+	}
+	return pts
+}()
+
 // Keep the buttons in keyboard order as the connected stars orbit the relay.
 func relayChart(cx *core.Scope, stars []core.Node) core.Node {
 	point := func(a float64) (float32, float32) {
@@ -170,10 +179,11 @@ func relayChart(cx *core.Scope, stars []core.Node) core.Node {
 	}
 	nodes := []core.Node{
 		core.Canvas{Style: core.Style{Position: core.Absolute, Width: core.Pct(100), Height: core.Pct(100), PointerEvents: core.PointerEventsNone}, Draw: func(d *core.Drawing, s core.Size) {
+			w, h := float32(s.Width), float32(s.Height)
 			d.SetFillColor(core.RGBA(0xffda90, .65)).BeginPath()
-			for i := 0; i < 240; i++ {
-				x, y := point(float64(i) * math.Pi / 120)
-				d.Rect(x*float32(s.Width), y*float32(s.Height), 2, 2)
+			for i := range relayRingPoints {
+				p := relayRingPoints[i]
+				d.Rect(p[0]*w, p[1]*h, 2, 2)
 			}
 			d.Fill()
 		}},
@@ -218,9 +228,10 @@ var relayInventory = core.NewKey[bool]("kaji.relayInventory", false)
 func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node {
 	// A phone's page of one section is pushed over the list (PhoneSettingsPage).
 	pageOpen, pushed := app.Shell.MoreDetailOpen, phone.Pushed(cx)
-	wide := func() bool {
-		return fromMap && !app.CompactLayout.Get() && cx.Env().Window().Width >= 920 && cx.Env().Window().Height >= 700 && !app.SidebarOpen.Get()
-	}
+	wide := core.NewMemo(cx, func() bool {
+		win := cx.Env().Window()
+		return fromMap && !app.CompactLayout.Get() && win.Width >= 920 && win.Height >= 700 && !app.SidebarOpen.Get()
+	}).Get
 	chart := func() bool { return wide() && !pageOpen.Get() }
 	colors := ui.ColorsOf(cx)
 
@@ -549,6 +560,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						OnChange: func(v bool) { _ = app.EnterToSend.Set(v) },
 					},
 				})),
+				launchAtLoginRow(cx, app),
 			},
 		},
 		hostSettings(cx, app, motion.FormSection{
@@ -823,9 +835,10 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 					})
 				},
 			},
-			settingsAtComputer(cx, settingItem(cx, app, "appearance.interface-size", motion.FormRow{
+			settingItem(cx, app, "appearance.interface-size", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsInterfaceSize(cx) },
 				Control: motion.Select[int]{
+					TestID:   "settings-interface-size",
 					Value:    app.InterfaceSize.Get,
 					OnChange: func(v int) { _ = app.InterfaceSize.Set(v) },
 					Options: []ui.Option[int]{
@@ -835,7 +848,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 						{Value: 16, Label: "16 pt"},
 					},
 				},
-			})),
+			}),
 			settingItem(cx, app, "appearance.code-size", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsCodeSize(cx) },
 				Control: motion.Select[int]{
@@ -903,7 +916,7 @@ func settingsOnTouch(cx *core.Scope) bool {
 	return idiom == core.IdiomPhone || idiom == core.IdiomTablet
 }
 
-// settingsAtComputer is node, or nothing on a phone or tablet: pairing another device and copying folders between typed paths are done at the computer, Return on a touch keyboard always starts a new line, and the system sets the text size.
+// settingsAtComputer is node, or nothing on a phone or tablet: pairing another device and copying folders between typed paths are done at the computer, and Return on a touch keyboard always starts a new line.
 func settingsAtComputer(cx *core.Scope, node core.Node) core.Node {
 	if settingsOnTouch(cx) {
 		return nil

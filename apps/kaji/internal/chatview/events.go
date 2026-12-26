@@ -32,12 +32,27 @@ func EventOf(row protocol.TimelineRow) (Event, bool) {
 
 // eventPreview skips the opening line that only names the session, and the tags around what the session said.
 func eventPreview(text, sessionID string) string {
-	for i, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "<") || i == 0 && sessionID != "" && strings.HasPrefix(line, "Session "+sessionID+" ") {
-			continue
+	rem := text
+	for i := 0; ; i++ {
+		var line string
+		nl := strings.IndexByte(rem, '\n')
+		if nl < 0 {
+			line = rem
+		} else {
+			line = rem[:nl]
 		}
-		return strings.TrimPrefix(line, "Error: ")
+		line = strings.TrimSpace(line)
+		skipSessionHeader := i == 0 && sessionID != "" &&
+			len(line) > len("Session ")+len(sessionID) &&
+			strings.HasPrefix(line, "Session ") &&
+			line[len("Session "):len("Session ")+len(sessionID)] == sessionID &&
+			line[len("Session ")+len(sessionID)] == ' '
+		if line != "" && line[0] != '<' && !skipSessionHeader {
+			return strings.TrimPrefix(line, "Error: ")
+		}
+		if nl < 0 {
+			return ""
+		}
+		rem = rem[nl+1:]
 	}
-	return ""
 }

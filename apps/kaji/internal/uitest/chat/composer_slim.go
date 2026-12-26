@@ -61,9 +61,9 @@ func ComposerSlim(t *testing.T) {
 	fixture.ExpireToasts(app)
 	app.WaitForGone("id:toast-1", 3*time.Second)
 
-	// 3. The composer keeps attach, the session configuration chip, the microphone and Send with its ▾; the context ring is the header's alone.
+	// 3. The composer keeps attach, the session configuration chip, the microphone, the button for a large message box and Send with its ▾; the context ring is the header's alone.
 	app.Type("id:session-composer", "Add an offline queue to the share sheet")
-	if got, want := buttons("id:session-composer"), map[string]int{"btn-attach-file": 1, "composer-config": 1, "composer-mic": 1, "composer-send-options": 1, "": 1}; !maps.Equal(got, want) {
+	if got, want := buttons("id:session-composer"), map[string]int{"btn-attach-file": 1, "composer-config": 1, "composer-large": 1, "composer-mic": 1, "composer-send-options": 1, "": 1}; !maps.Equal(got, want) {
 		t.Fatalf("composer buttons %v, want %v and Send", got, want)
 	}
 	if app.Exists("id:session-composer >> id:context-meter") {

@@ -236,18 +236,29 @@ func (r *attentionRouter) clearTerminalAttention(terminalID string) bool {
 
 // --- Session RPCs ---
 
+// unmarshalClientHeartbeatFallback keeps json.Unmarshal off handleAttentionSessionRPC's
+// stack frame so the fast-path ClientHeartbeat never escapes to the heap.
+func unmarshalClientHeartbeatFallback(data []byte) (protocol.ClientHeartbeat, error) {
+	var hb protocol.ClientHeartbeat
+	if err := json.Unmarshal(data, &hb); err != nil {
+		return hb, err
+	}
+	hb.FocusedSessionID = strings.TrimSpace(hb.FocusedSessionID)
+	hb.SplitSessionID = strings.TrimSpace(hb.SplitSessionID)
+	hb.FocusedTerminalID = strings.TrimSpace(hb.FocusedTerminalID)
+	return hb, nil
+}
+
 // handleAttentionSessionRPC handles client heartbeats and the attention/unread/snooze RPCs. It returns false for other message types.
 func (d *Daemon) handleAttentionSessionRPC(client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgClientHeartbeat:
 		var hb protocol.ClientHeartbeat
 		if !decodeClientHeartbeatFast(sm.Data, &hb) {
-			if err := json.Unmarshal(sm.Data, &hb); err != nil {
+			var err error
+			if hb, err = unmarshalClientHeartbeatFallback(sm.Data); err != nil {
 				return true
 			}
-			hb.FocusedSessionID = strings.TrimSpace(hb.FocusedSessionID)
-			hb.SplitSessionID = strings.TrimSpace(hb.SplitSessionID)
-			hb.FocusedTerminalID = strings.TrimSpace(hb.FocusedTerminalID)
 		}
 		var prevBuf protocol.ClientHeartbeat
 		var prev *protocol.ClientHeartbeat

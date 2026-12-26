@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -137,7 +138,7 @@ func (m *Manager) ActivityRange(sessionID string, sinceSeq, untilSeq int64, limi
 				hasMore = false
 				break
 			}
-			entries = append(entries, fmt.Sprintf("#%d %s", r.Sequence, line))
+			entries = append(entries, "#"+strconv.FormatInt(r.Sequence, 10)+" "+line)
 		}
 		if !hasMore || len(rows) == 0 {
 			break
@@ -160,36 +161,74 @@ func activityLine(item protocol.TimelineItem) string {
 			return "[Thought] " + clip(t, activityTextLimit)
 		}
 	case protocol.TimelineToolCall:
-		line := "[Tool] " + item.ToolName
+		if d := item.Detail; d != nil && d.Type == protocol.ToolDetailSubAgent && d.Output != "" {
+			out := clip(strings.TrimSpace(d.Output), activityTextLimit)
+			var b strings.Builder
+			b.Grow(len(item.ToolName) + len(d.Description) + len(out) + 4)
+			b.WriteByte('[')
+			b.WriteString(item.ToolName)
+			b.WriteByte(' ')
+			b.WriteString(d.Description)
+			b.WriteString("] ")
+			b.WriteString(out)
+			return b.String()
+		}
+		var suffix, sep string
 		if d := item.Detail; d != nil {
 			switch {
-			case d.Type == protocol.ToolDetailSubAgent && d.Output != "":
-				return "[" + item.ToolName + " " + d.Description + "] " + clip(strings.TrimSpace(d.Output), activityTextLimit)
 			case d.Command != "":
-				line += " $ " + clip(d.Command, activityToolInputSize)
+				sep = " $ "
+				suffix = clip(d.Command, activityToolInputSize)
 			case d.FilePath != "":
-				line += " " + d.FilePath
+				sep = " "
+				suffix = d.FilePath
 			case d.Query != "":
-				line += " " + clip(d.Query, activityToolInputSize)
+				sep = " "
+				suffix = clip(d.Query, activityToolInputSize)
 			case d.URL != "":
-				line += " " + d.URL
+				sep = " "
+				suffix = d.URL
 			case len(d.RawInput) > 0:
-				if b, err := json.Marshal(d.RawInput); err == nil {
-					line += " " + clip(string(b), activityToolInputSize)
+				if raw, err := json.Marshal(d.RawInput); err == nil {
+					sep = " "
+					suffix = clip(string(raw), activityToolInputSize)
 				}
 			}
 		}
+		var b strings.Builder
+		est := len("[Tool] ") + len(item.ToolName) + len(sep) + len(suffix)
 		if item.ToolStatus != "" {
-			line += " (" + string(item.ToolStatus) + ")"
+			est += len(item.ToolStatus) + 3
 		}
-		return line
+		b.Grow(est)
+		b.WriteString("[Tool] ")
+		b.WriteString(item.ToolName)
+		if sep != "" {
+			b.WriteString(sep)
+			b.WriteString(suffix)
+		}
+		if item.ToolStatus != "" {
+			b.WriteString(" (")
+			b.WriteString(string(item.ToolStatus))
+			b.WriteByte(')')
+		}
+		return b.String()
 	case protocol.TimelineTodo:
-		var parts []string
-		for _, t := range item.Todos {
-			parts = append(parts, "- ["+t.Status+"] "+t.Content)
-		}
-		if len(parts) > 0 {
-			return "[Todo]\n" + strings.Join(parts, "\n")
+		if len(item.Todos) > 0 {
+			est := len("[Todo]")
+			for i := range item.Todos {
+				est += len("\n- [] ") + len(item.Todos[i].Status) + len(item.Todos[i].Content)
+			}
+			var b strings.Builder
+			b.Grow(est)
+			b.WriteString("[Todo]")
+			for i := range item.Todos {
+				b.WriteString("\n- [")
+				b.WriteString(item.Todos[i].Status)
+				b.WriteString("] ")
+				b.WriteString(item.Todos[i].Content)
+			}
+			return b.String()
 		}
 	case protocol.TimelineError:
 		return "[Error] " + clip(item.Text, activityTextLimit)

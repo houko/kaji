@@ -122,6 +122,7 @@ func NewDaemonLifecycleCmds(bundledCLI func(home string) (string, error)) []*cob
 		newDaemonAwakeCmd(),
 		newDaemonBusyCmd(),
 		newDaemonServiceCmd(),
+		newDaemonLinkCLICmd(),
 		newDaemonBackupCmd(),
 	}
 }
@@ -249,7 +250,7 @@ func NewDaemonStatusCmd() *cobra.Command {
 			}
 			cmdutil.PrintOutput(out, func() {
 				st, online := out["rpc"].(map[string]any)
-				fmt.Print(buildLines(cli, DaemonBuild(st), online, host != ""))
+				fmt.Print(buildLines(cli, DaemonBuild(st), online, versionFix(cli, DaemonBuild(st), host, st["homeDir"])))
 				endpointNote := ""
 				if p, ok := out["process"].(map[string]any); ok {
 					if p["running"] == true {
@@ -680,7 +681,7 @@ func newDaemonDiagnosticsCmd() *cobra.Command {
 }
 
 func newDaemonConfigCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "config", Short: "Read or edit config.yaml with dotted keys (e.g. keep_awake, swarm_max_tasks, swarm_max_workers, providers.claude.enabled)"}
+	cmd := &cobra.Command{Use: "config", Short: "Read or edit config.yaml with dotted keys (e.g. keep_awake, archive_finished_after, swarm_max_tasks, swarm_max_workers, swarm_max_cost_usd, swarm_max_minutes, providers.claude.enabled)"}
 	getCmd := &cobra.Command{
 		Use:   "get [path]",
 		Short: "Print a config value, or the whole config",

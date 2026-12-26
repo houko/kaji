@@ -39,7 +39,7 @@ func panelShows(s *nsgotest.Surface) bool {
 	return shown
 }
 
-// QuickTask covers the panel a system-wide key opens: it has no key until the user records one in Settings, which refuses a key without a modifier; the key shows and hides the panel; the panel shares Home's draft; and sending from it, by its button or by key, starts the task, hides the panel and leaves the window on the page it was.
+// QuickTask covers the panel a system-wide key opens: it has no key until the user records one in Settings, which refuses a key without a modifier; the key shows and hides the panel; the panel shares Home's draft; sending from it, by its button or by key, starts the task, hides the panel and leaves the window on the page it was; and its composer follows a change of the app's language.
 func QuickTask(t *testing.T) {
 	view, opts, cl, _ := homeTestApp(t, 1440, 900, nil)
 	// On Linux and Windows a test sees the app's other windows only when it starts the app as main does.
@@ -94,8 +94,7 @@ func QuickTask(t *testing.T) {
 	}
 	panel.Screenshot("quick-task/after-panel")
 	panel.Type("id:home-dispatch", " anywhere")
-	// The composer reads the button's text once, in the system's language (nsgo-dev/nsgo#6240), which on a target need not be English.
-	panel.Press("id:home-dispatch >> role:button >> text:/^(Dispatch|派发|ディスパッチ)$/")
+	panel.Press("id:home-dispatch >> role:button >> text:Dispatch")
 	if panelShows(panel) {
 		t.Fatal("the panel still shows after sending")
 	}
@@ -130,4 +129,15 @@ func QuickTask(t *testing.T) {
 		t.Fatalf("workspaces after sending by key = %+v, want two", started)
 	}
 	app.WaitFor("id:settings-item-general.enter-to-send", 3*time.Second)
+
+	// The composer in the panel and the one on Home follow the app's language after they were built.
+	app.Press("id:settings-language-select")
+	app.Press("id:settings-language-select-3")
+	press()
+	panel.WaitFor("id:home-dispatch >> role:button >> text:ディスパッチ", 3*time.Second)
+	press()
+	app.Press("id:settings-language-select")
+	app.Press("id:settings-language-select-1")
+	press()
+	panel.WaitFor("id:home-dispatch >> role:button >> text:Dispatch", 3*time.Second)
 }

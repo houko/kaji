@@ -152,13 +152,13 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 			core.View{
 				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 12},
 				Children: []core.Node{
-					usageStatCard(cx, colors, func() string { return locales.UsageTotalSessions(cx) }, func() string {
+					usageStatCard(colors, compact.Get, func() string { return locales.UsageTotalSessions(cx) }, func() string {
 						return strconv.Itoa(totals.Get().sessions)
 					}),
-					usageStatCard(cx, colors, func() string { return locales.UsageTotalTokens(cx) }, func() string {
+					usageStatCard(colors, compact.Get, func() string { return locales.UsageTotalTokens(cx) }, func() string {
 						return usageview.CompactTokens(totals.Get().tokens)
 					}),
-					usageStatCard(cx, colors, func() string { return locales.UsageRecordedSpend(cx) }, func() string {
+					usageStatCard(colors, compact.Get, func() string { return locales.UsageRecordedSpend(cx) }, func() string {
 						return usageview.Spend(totals.Get().costUSD)
 					}),
 				},
@@ -180,7 +180,7 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 						Children: []core.Node{
 							core.EachFunc(app.UsageSnapshots.Get, func(u protocol.UsageSnapshot) string { return u.Provider }, equalUsageSnapshot,
 								func(cx *core.Scope, item func() protocol.UsageSnapshot, _ func() int) core.Node {
-									return usageCard(cx, app, colors, item, now.Get)
+									return usageCardWith(cx, app, colors, compact.Get, item, now.Get)
 								}),
 						},
 					}
@@ -190,15 +190,14 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-func usageStatCard(cx *core.Scope, colors ui.Colors, label, value func() string) core.Node {
-	compact := compactMemo(cx)
+func usageStatCard(colors ui.Colors, compact func() bool, label, value func() string) core.Node {
 	return core.View{
 		Style: core.Style{
 			FlexGrow: 1,
 			Gap:      4,
 		},
 		StyleFunc: func() core.Style {
-			if compact.Get() {
+			if compact() {
 				return core.Style{MinWidth: core.Pt(80)}
 			}
 			return core.Style{MinWidth: core.Pt(160), Padding: core.All(12), CornerRadius: 10, BorderWidth: 1, Background: colors.Surface(), BorderColor: colors.Border()}
@@ -211,7 +210,10 @@ func usageStatCard(cx *core.Scope, colors ui.Colors, label, value func() string)
 }
 
 func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func() protocol.UsageSnapshot, now func() time.Time) core.Node {
-	compact := compactMemo(cx)
+	return usageCardWith(cx, app, colors, compactMemo(cx).Get, item, now)
+}
+
+func usageCardWith(cx *core.Scope, app *state.AppState, colors ui.Colors, compact func() bool, item func() protocol.UsageSnapshot, now func() time.Time) core.Node {
 	u := core.Untracked(cx, item)
 	chipMetrics := core.NewMemoFunc(cx, func() []protocol.UsageMetric { return usageChipMetrics(item()) }, slices.Equal)
 	statusColor := func() core.Color {
@@ -238,7 +240,7 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 			Gap: 10,
 		},
 		StyleFunc: func() core.Style {
-			if compact.Get() {
+			if compact() {
 				return core.Style{Padding: core.Symmetric(12, 0), Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: colors.Line()}}
 			}
 			return core.Style{Padding: core.All(14), CornerRadius: 10, BorderWidth: 1, Background: colors.Surface(), BorderColor: colors.Border()}
@@ -273,7 +275,7 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 									return theme.Textf(func() string { return usageview.Spend(item().CostUSD) }, 12.5, ui.Medium, colors.Text)
 								},
 							},
-							core.Show{When: compact.Get, Then: func(cx *core.Scope) core.Node {
+							core.Show{When: compact, Then: func(cx *core.Scope) core.Node {
 								return phone.Label(func() string { return usageview.StatusLabel(cx, item().Status) }, phone.TypeMeta, colors.Muted, 1)
 							}, Else: func(cx *core.Scope) core.Node {
 								return motion.Badge{TextFunc: func() string { return usageview.StatusLabel(cx, item().Status) }}
@@ -325,7 +327,7 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 								func(cx *core.Scope, mFn func() protocol.UsageMetric, _ func() int) core.Node {
 									return core.View{
 										StyleFunc: func() core.Style {
-											if compact.Get() {
+											if compact() {
 												return core.Style{Margin: core.Edges{Right: 6}}
 											}
 											return core.Style{Padding: core.Symmetric(4, 8), CornerRadius: 6, BorderWidth: 1, Background: colors.Inset(), BorderColor: colors.Line()}

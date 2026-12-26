@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
@@ -43,14 +45,95 @@ func (m *Manager) SetSwarmRetryDelay(d time.Duration) {
 
 // sentence makes one line of s that ends like a sentence.
 func sentence(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if r := []rune(s); len(r) > swarmDetailLimit {
-		s = string(r[:swarmDetailLimit]) + "…"
+	// Fast path for short, already-collapsed ASCII ending in sentence punctuation.
+	if len(s) <= swarmDetailLimit {
+		ascii := true
+		prevSpace := true
+		clean := true
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if c >= utf8.RuneSelf {
+				ascii = false
+				break
+			}
+			if c == ' ' {
+				if prevSpace {
+					clean = false
+				}
+				prevSpace = true
+			} else if c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f' {
+				clean = false
+				prevSpace = true
+			} else {
+				prevSpace = false
+			}
+		}
+		if ascii && clean && !prevSpace {
+			last := s[len(s)-1]
+			if last == '.' || last == '!' || last == '?' {
+				return s
+			}
+			return s + "."
+		}
 	}
-	if s == "" || strings.ContainsAny(s[len(s)-1:], ".!?") || strings.HasSuffix(s, "…") {
-		return s
+
+	var b strings.Builder
+	b.Grow(min(len(s)+1, swarmDetailLimit*2+4))
+	runes := 0
+	inSpace := true
+	started := false
+	truncated := false
+	var lastRune rune
+	for i := 0; i < len(s); {
+		var r rune
+		var sz int
+		if s[i] < utf8.RuneSelf {
+			c := s[i]
+			if c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f' {
+				inSpace = true
+				i++
+				continue
+			}
+			r, sz = rune(c), 1
+		} else {
+			r, sz = utf8.DecodeRuneInString(s[i:])
+			if unicode.IsSpace(r) {
+				inSpace = true
+				i += sz
+				continue
+			}
+		}
+		if started && inSpace {
+			if runes == swarmDetailLimit {
+				truncated = true
+				break
+			}
+			b.WriteByte(' ')
+			runes++
+		}
+		if runes == swarmDetailLimit {
+			truncated = true
+			break
+		}
+		started = true
+		inSpace = false
+		b.WriteString(s[i : i+sz])
+		lastRune = r
+		runes++
+		i += sz
 	}
-	return s + "."
+	if b.Len() == 0 {
+		return ""
+	}
+	if truncated {
+		b.WriteString("…")
+		return b.String()
+	}
+	if lastRune == '.' || lastRune == '!' || lastRune == '?' || lastRune == '…' {
+		return b.String()
+	}
+	b.WriteByte('.')
+	return b.String()
 }
 
 // takeUpSwarmTask makes a queued task that ok accepts count as at work.
@@ -124,6 +207,8 @@ func (m *Manager) cancelWaitingWorker(sessionID string) {
 func (m *Manager) noteSwarmEnd(sub store.FinishSubscription, child protocol.SessionSnapshot, n finishNotice) {
 	kind, detail := protocol.SwarmTaskFinished, "It "+n.reason
 	switch {
+	case n.budget != nil:
+		kind, detail = protocol.SwarmTaskStopped, n.budget.Text()
 	case n.event == protocol.SessionNotificationClosed || n.reason == "was canceled":
 		kind = protocol.SwarmTaskCanceled
 	case n.event == protocol.SessionNotificationErrored:
@@ -174,7 +259,7 @@ func (m *Manager) retriesLeft(sub store.FinishSubscription) bool {
 	if sw.Retries != nil {
 		most = *sw.Retries
 	}
-	return ok && sub.Retries < most
+	return ok && sw.Stop == nil && sub.Retries < most
 }
 
 // retryWorker puts a worker that failed back into the queue. False leaves its end to the caller. turnID is the turn that failed, "" when it is not known.
@@ -212,8 +297,8 @@ func (m *Manager) requeueWorker(sub store.FinishSubscription, turnID string, kin
 	}
 	m.orch.mu.Lock()
 	cur, ok := m.orch.subs[sub.ID]
-	_, known := m.orch.swarms[cur.GroupID]
-	if !ok || !known || cur.Done || cur.Queued != nil || cur.Task == nil || cur.ChildSessionID != sub.ChildSessionID {
+	sw, known := m.orch.swarms[cur.GroupID]
+	if !ok || !known || sw.Stop != nil || cur.Done || cur.Queued != nil || cur.Task == nil || cur.ChildSessionID != sub.ChildSessionID {
 		m.orch.mu.Unlock()
 		return false
 	}
@@ -264,6 +349,7 @@ func (m *Manager) restartSwarmTask(sub store.FinishSubscription, why string, edi
 		s.StartedAt, s.Pausing, s.FollowingSince = nil, nil, nil
 		s.ChildSessionID = "se-" + uuid.NewString()[:8]
 		s.Retries++
+		s.EarlierCostUSD, s.CostUSD = s.EarlierCostUSD+s.CostUSD, 0
 		next = *s
 		return true
 	})
@@ -358,7 +444,7 @@ func pausable(a protocol.SessionSnapshot) bool {
 func (m *Manager) ResumeSwarmTask(ctx context.Context, sub store.FinishSubscription) error {
 	var cur store.FinishSubscription
 	saved := m.editSwarmTask(sub.ID, func(s *store.FinishSubscription) bool {
-		if s.Queued == nil || !s.Queued.Resume || s.Queued.Starting || s.ChildSessionID != sub.ChildSessionID {
+		if s.Queued == nil || !s.Queued.Resume || s.Queued.Starting || s.ChildSessionID != sub.ChildSessionID || m.orch.swarms[s.GroupID].Stop != nil {
 			return false
 		}
 		t := *s.Queued

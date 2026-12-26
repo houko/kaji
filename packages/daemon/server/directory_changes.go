@@ -239,11 +239,11 @@ func (sh *structHasher) writeStringMap(m map[string]string, omitempty bool) {
 var (
 	projectTypedFast   = reflect.TypeOf(protocol.Project{}).NumField() == 18
 	workspaceTypedFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 40
-	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 55 &&
+	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 56 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
-		reflect.TypeOf(protocol.SessionRecap{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.SessionRecap{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.RuleProposal{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.AutoCompactSetting{}).NumField() == 2 &&
 		reflect.TypeOf(protocol.PermissionRule{}).NumField() == 4 &&
@@ -486,6 +486,7 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 	} else {
 		sh.writeByte(1)
 		sh.writeString(a.Recap.Text)
+		sh.writeString(a.Recap.Ask)
 		sh.writeUint64(uint64(a.Recap.Epoch))
 		sh.writeUint64(uint64(a.Recap.Sequence))
 		sh.writeTime(a.Recap.CreatedAt)
@@ -555,6 +556,12 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 	sh.writeString(a.ProfileID)
 	sh.writeString(a.ProfileName)
 	sh.writeString(a.WorkFolder)
+	if a.Finish == nil {
+		sh.writeByte(0)
+	} else {
+		sh.writeByte(1)
+		sh.hashValue(reflect.ValueOf(a.Finish).Elem(), false)
+	}
 	return sh.sum()
 }
 

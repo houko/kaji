@@ -112,6 +112,12 @@ func TurnLimitCard(t *testing.T) {
 	app.Press("id:settings-limits-swarm-workers-3")
 	app.WaitUntil(5*time.Second, func() bool { return d.Config().SwarmMaxWorkers == 16 })
 	app.WaitFor("id:settings-limits >> text:16 workers", 3*time.Second)
+	app.ScrollIntoView("id:settings-limits-swarm-minutes")
+	app.WaitFor("id:settings-limits >> text:$10", 3*time.Second)
+	app.WaitFor("id:settings-limits >> text:120 minutes", 3*time.Second)
+	app.Press("id:settings-limits-swarm-cost")
+	app.Press("id:settings-limits-swarm-cost-3")
+	app.WaitUntil(5*time.Second, func() bool { return d.Config().SwarmMaxCostUSD == 20 })
 	app.Settle()
 	app.Screenshot("turn-limits/05-swarm")
 }

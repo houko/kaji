@@ -201,37 +201,41 @@ func newFake(c *clock, ids ...string) (*fakeSource, *Placer) {
 	return f, p
 }
 
-func TestPlacerFollowsLoadWithoutFlapping(t *testing.T) {
+func TestPlacerFollowsTheLoad(t *testing.T) {
 	c := &clock{time.Unix(1000, 0)}
 	f, p := newFake(c, "", "a", "b")
 	next := func() string {
 		t.Helper()
 		c.t = c.t.Add(Interval)
 		order := p.Order(t.Context(), anyWork)
+		for _, h := range p.Status(t.Context()).Hosts {
+			if h.Next != (len(order) > 0 && h.ID == order[0].ID) {
+				t.Errorf("status says that next is %v for %q, and the order is %+v", h.Next, h.ID, order)
+			}
+		}
 		if len(order) == 0 {
 			return "none"
 		}
 		return order[0].ID
 	}
-	f.set("", .5, "")
-	f.set("a", .2, "")
-	f.set("b", .3, "")
-	if got := next(); got != "a" {
-		t.Fatalf("the least loaded is a, got %q", got)
-	}
-	// Two hosts that trade places by a little keep the choice.
-	for i := range 10 {
-		f.set("a", .2+.1*float64(i%2), "")
-		f.set("b", .3-.1*float64(i%2), "")
-		if got := next(); got != "a" {
-			t.Fatalf("round %d: the choice flapped to %q", i, got)
+	for _, step := range []struct {
+		here, a, b float64
+		want       string
+	}{
+		{.5, .2, .3, "a"},
+		{.5, .3, .2, "b"}, // a small lead counts, whoever was next before
+		{.5, .204, .201, "a"},
+		{.2, .2, .2, ""},
+	} {
+		f.set("", step.here, "")
+		f.set("a", step.a, "")
+		f.set("b", step.b, "")
+		if got := next(); got != step.want {
+			t.Errorf("%+v: %q is next", step, got)
 		}
 	}
+	f.set("", .5, "")
 	f.set("a", .6, "")
-	f.set("b", .2, "")
-	if got := next(); got != "b" {
-		t.Errorf("a clearly less loaded host is not taken: %q", got)
-	}
 	f.set("b", .1, protocol.PlacementMemory)
 	if got := next(); got != "" {
 		t.Errorf("a full host keeps the choice: %q", got)
@@ -240,6 +244,98 @@ func TestPlacerFollowsLoadWithoutFlapping(t *testing.T) {
 	f.set("a", 1, protocol.PlacementCPU)
 	if got := next(); got != "none" {
 		t.Errorf("work goes to %q while all are full", got)
+	}
+}
+
+func TestCompareBreaksTies(t *testing.T) {
+	load := func(score float64, slots *int, running int) *protocol.HostLoad {
+		return &protocol.HostLoad{Score: score, Slots: slots, Running: running}
+	}
+	for _, tc := range []struct {
+		name string
+		a, b *protocol.HostLoad
+		by   Advantage
+	}{
+		{"room before a lower load", load(.7, new(6), 5), load(.65, new(0), 0), AdvantageRoom},
+		{"load before slots", load(.2, new(3), 1), load(.6, new(9), 0), AdvantageLoad},
+		{"slots within a percent", load(.204, new(8), 1), load(.201, new(3), 0), AdvantageSlots},
+		{"sessions", load(.2, new(3), 0), load(.2, new(3), 1), AdvantageSessions},
+		{"a daemon that does not tell its slots has one", load(.2, new(2), 1), load(.2, nil, 0), AdvantageSlots},
+	} {
+		if c, by := Compare(tc.a, tc.b); c >= 0 || by != tc.by {
+			t.Errorf("%s: %d by %q", tc.name, c, by)
+		}
+		if c, by := Compare(tc.b, tc.a); c <= 0 || by != tc.by {
+			t.Errorf("%s, the other way round: %d by %q", tc.name, c, by)
+		}
+	}
+	if c, by := Compare(load(.2, nil, 0), load(.2, nil, 0)); c != 0 || by != AdvantageNone {
+		t.Errorf("equal hosts: %d by %q", c, by)
+	}
+}
+
+// machine is a host of the fleet of 2026-12-26, where work for the idle oracle went to the busy laptops.
+func machine(cores int, gb uint64, cpu, memory, load1 float64, running int) Reading {
+	return Reading{Cores: cores, MemoryTotal: gb << 30, CPUPercent: &cpu, MemoryPercent: &memory, Load1: &load1, DiskFree: ptr(uint64(200 << 30)), Running: running}
+}
+
+func TestFreeSlotsComeFromTheLoadNow(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		r     Reading
+		cfg   protocol.PlacementConfig
+		slots int
+	}{
+		{"oracle, idle", machine(4, 24, 3, 17, .2, 0), protocol.PlacementConfig{}, 3},
+		{"macbook-air, 51% CPU", machine(8, 16, 51, 60, 5, 3), protocol.PlacementConfig{}, 2},
+		{"macbook-pro, 68% CPU", machine(12, 32, 68, 60, 9, 2), protocol.PlacementConfig{}, 1},
+		{"other work fills the CPU", machine(20, 128, 79, 40, 18, 0), protocol.PlacementConfig{}, 0},
+		{"other work fills the memory", machine(20, 64, 5, 83, 1, 0), protocol.PlacementConfig{}, 0},
+		{"a queue for the cores behind a CPU that looks half idle", machine(20, 128, 45, 40, 47, 1), protocol.PlacementConfig{}, 0},
+		{"over a cap", machine(20, 128, 99, 40, 47, 1), protocol.PlacementConfig{}, 0},
+		{"the cap of sessions is only a limit", machine(20, 128, 5, 10, 1, 1), protocol.PlacementConfig{MaxSessions: 4}, 3},
+		{"turned off", machine(20, 128, 5, 10, 1, 0), protocol.PlacementConfig{Disabled: true}, 0},
+		{"heavier sessions by the config", machine(8, 32, 5, 20, .2, 0), protocol.PlacementConfig{SessionMemoryGB: 10}, 2},
+		{"lighter sessions by the config", machine(4, 24, 0, 17, .2, 0), protocol.PlacementConfig{SessionCores: .5, MaxSessions: 9}, 6},
+		{"unknown readings leave the cap", Reading{Cores: 4, Running: 1}, protocol.PlacementConfig{}, 3},
+	} {
+		if l := NewGauge().Load(tc.r, tc.cfg); l.Slots == nil || *l.Slots != tc.slots {
+			t.Errorf("%s: %v free slots, want %d", tc.name, *l.Slots, tc.slots)
+		}
+	}
+	full := machine(8, 64, 5, 10, 1, 0)
+	full.DiskFree = ptr(uint64(13 << 30))
+	if l := NewGauge().Load(full, protocol.PlacementConfig{}); *l.Slots != 1 {
+		t.Errorf("3 GB above the disk minimum leave %d slots", *l.Slots)
+	}
+	// Reserved work is not in the readings yet.
+	g := NewGauge()
+	for want := 2; want >= 0; want-- {
+		if _, l := g.Reserve(machine(4, 24, 3, 17, .2, 0), protocol.PlacementConfig{}); *l.Slots != want {
+			t.Errorf("%d slots after a reservation, want %d", *l.Slots, want)
+		}
+	}
+	if l := g.Load(machine(4, 24, 3, 17, .2, 0), protocol.PlacementConfig{}); *l.Slots != 0 {
+		t.Errorf("%d slots beside three reservations", *l.Slots)
+	}
+}
+
+func TestIdleHostWinsOverBusyLaptops(t *testing.T) {
+	c := &clock{time.Unix(1000, 0)}
+	f, p := newFake(c, "", "air", "oracle", "pve3")
+	// The laptop that dispatches is listed first, and pve3 has by far the most cores.
+	for id, r := range map[string]Reading{
+		"": machine(12, 32, 68, 60, 9, 2), "air": machine(8, 16, 51, 60, 5, 3),
+		"oracle": machine(4, 24, 3, 17, .2, 0), "pve3": machine(20, 128, 45, 40, 47, 1),
+	} {
+		f.loads[id] = NewGauge().Load(r, protocol.PlacementConfig{})
+	}
+	var got []string
+	for _, h := range p.Order(t.Context(), anyWork) {
+		got = append(got, h.ID)
+	}
+	if !slices.Equal(got, []string{"oracle", "air", "", "pve3"}) {
+		t.Errorf("order %q", got)
 	}
 }
 
@@ -507,10 +603,21 @@ func TestPlacerFollowsHostRules(t *testing.T) {
 	if got, want := reasons(p.Status(t.Context())), map[string]string{"": "", "ci": protocol.PlacementOffline, "gpu": "", "old": ""}; !maps.Equal(got, want) {
 		t.Errorf("status %v, want %v", got, want)
 	}
-	if got, want := reasons(p.StatusFor(t.Context(), protocol.HostRules{NodeSelector: gpu})), map[string]string{"": protocol.PlacementLabels, "ci": protocol.PlacementLabels, "gpu": "", "old": protocol.PlacementLabels}; !maps.Equal(got, want) {
+	if got, want := reasons(p.StatusFor(protocol.HostRules{NodeSelector: gpu})), map[string]string{"": protocol.PlacementLabels, "ci": protocol.PlacementLabels, "gpu": "", "old": protocol.PlacementLabels}; !maps.Equal(got, want) {
 		t.Errorf("status for the gpu %v, want %v", got, want)
 	}
-	if got := reasons(p.StatusFor(t.Context(), protocol.HostRules{Tolerations: []string{"ci"}})); got["ci"] != protocol.PlacementOffline {
+	if got := reasons(p.StatusFor(protocol.HostRules{Tolerations: []string{"ci"}})); got["ci"] != protocol.PlacementOffline {
 		t.Errorf("a host that may come back says %q", got["ci"])
+	}
+}
+
+// TestGaugeNeedsGitAndAnAgent: a host on which no session can start takes no work, however idle it is.
+func TestGaugeNeedsGitAndAnAgent(t *testing.T) {
+	noAgents, noGit := idle(), idle()
+	noAgents.NoAgents, noGit.NoGit = true, true
+	for want, r := range map[string]Reading{protocol.PlacementNoAgents: noAgents, protocol.PlacementNoGit: noGit} {
+		if l := NewGauge().Load(r, protocol.PlacementConfig{}); l.Accepting || l.Reason != want || *l.Slots != 0 {
+			t.Errorf("reason %q, accepting %v, %d slots; want %q", l.Reason, l.Accepting, *l.Slots, want)
+		}
 	}
 }

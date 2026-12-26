@@ -186,7 +186,10 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 		return err
 	}
 	defer lock.Release()
-	src := rollout.Source{URL: url, Branch: f.branch, Dir: dir}
+	log := func(format string, args ...any) {
+		fmt.Fprintf(os.Stderr, "%s  %s\n", time.Now().Format(time.DateTime), fmt.Sprintf(format, args...))
+	}
+	src := rollout.Source{URL: url, Branch: f.branch, Dir: dir, Log: log}
 	if release, ok := target.(*rollout.Release); ok {
 		release.Bind(&src)
 		if !release.Signed() {
@@ -210,9 +213,7 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 			})
 			return nodes, err
 		},
-		Log: func(format string, args ...any) {
-			fmt.Fprintf(os.Stderr, "%s  %s\n", time.Now().Format(time.DateTime), fmt.Sprintf(format, args...))
-		},
+		Log:  log,
 		Poll: f.poll, Quiet: f.quiet, Limit: f.limit, Retry: time.Minute, Check: 5 * time.Minute,
 	})
 }

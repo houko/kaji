@@ -118,7 +118,7 @@ func TestEventWebhookReportsSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	rest := until(t, events, ag.ID, isIdle)
-	want := []string{"session.finished:completed", "session.started", "session.finished:completed", "session.state:idle", "session.idle"}
+	want := []string{"session.finished:completed", "session.started", "session.finished:completed", "session.state:done", "session.idle"}
 	got := slices.DeleteFunc(describe(rest), func(s string) bool { return s == "session.state:running" || s == "session.state:needs_input" })
 	if !slices.Equal(got, want) {
 		t.Fatalf("events after the answer = %v, want %v", got, want)
@@ -226,10 +226,10 @@ func TestEventWebhookHiddenFromClients(t *testing.T) {
 	}
 }
 
-func TestClientEditsKeepTheRolloutTarget(t *testing.T) {
+func TestClientEditsKeepTheRolloutTargetAndCloudBudgets(t *testing.T) {
 	home := t.TempDir()
 	path := filepath.Join(home, "config.yaml")
-	if err := os.WriteFile(path, []byte("rollout:\n  target: r2\n  r2:\n    bucket: builds\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("rollout:\n  target: r2\n  r2:\n    bucket: builds\ncloud:\n  gcp:\n    daily_budget_usd: 12.5\n    images: {base: kaji-base}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
@@ -249,7 +249,20 @@ func TestClientEditsKeepTheRolloutTarget(t *testing.T) {
 	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
 		t.Fatal(err)
 	}
-	if data, err := os.ReadFile(path); err != nil || !strings.Contains(string(data), "target: r2") || !strings.Contains(string(data), "bucket: builds") {
+	if data, err := os.ReadFile(path); err != nil || !strings.Contains(string(data), "target: r2") || !strings.Contains(string(data), "bucket: builds") || !strings.Contains(string(data), "daily_budget_usd: 12.5") || !strings.Contains(string(data), "base: kaji-base") {
 		t.Fatalf("config.yaml: %s, %v", data, err)
+	}
+	st, err := cl.CloudStatus(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range st.Providers {
+		want := float64(protocol.DefaultCloudDailyBudgetUSD)
+		if p.ID == "gcp" {
+			want = 12.5
+		}
+		if p.Budget == nil || p.Budget.DailyUSD != want {
+			t.Errorf("budget of %s = %+v, want %v", p.ID, p.Budget, want)
+		}
 	}
 }

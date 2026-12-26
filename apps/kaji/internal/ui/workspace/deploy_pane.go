@@ -70,7 +70,7 @@ func deployPlace(cx *core.Scope, app *state.AppState, place state.DeployPlace) c
 		if !read || project.Err() != nil || project.Loading() || v == nil || v.Model.Applying() {
 			return
 		}
-		if p.App != v.Choice.App || !slices.Contains(p.Targets, v.Choice.DeployTarget) {
+		if p.AppName(v.Choice.DeployTarget) != v.Choice.App || !slices.Contains(p.Targets, v.Choice.DeployTarget) {
 			deploys.Leave()
 		}
 	})
@@ -121,10 +121,14 @@ func deployTargets(cx *core.Scope, app *state.AppState, p protocol.DeployProject
 	colors := ui.ColorsOf(cx)
 	rows := make([]core.Node, 0, len(p.Targets))
 	for i, t := range p.Targets {
+		name, detail := p.AppName(t), t.Destination
+		if name != p.App {
+			detail = name + " · " + detail
+		}
 		rows = append(rows, motion.Button{
 			TestID:    "deploy-target-" + t.Name,
-			LabelFunc: func() string { return t.Name + ", " + t.Destination },
-			OnPress:   func(core.PressEvent) { app.Deploys.Choose(p.App, t) },
+			LabelFunc: func() string { return t.Name + ", " + detail },
+			OnPress:   func(core.PressEvent) { app.Deploys.Choose(name, t) },
 			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(56), Padding: core.Symmetric(10, 14)},
 			StyleFunc: func() core.Style {
 				if i == 0 {
@@ -135,10 +139,10 @@ func deployTargets(cx *core.Scope, app *state.AppState, p protocol.DeployProject
 			Children: []core.Node{
 				core.View{Style: core.Style{Gap: 2, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, Children: []core.Node{
 					core.Text{Content: t.Name, Style: core.Style{FontSize: 14, FontWeight: ui.Medium}, StyleFunc: theme.Colored(colors.Text)},
-					core.Text{Content: t.Destination, Style: core.Style{FontSize: 12.5}, StyleFunc: theme.Colored(colors.Muted)},
+					core.Text{Content: detail, Style: core.Style{FontSize: 12.5}, StyleFunc: theme.Colored(colors.Muted)},
 				}},
 				core.Dynamic(func(*core.Scope) core.Node {
-					if v := app.Deploys.Connected(p.App, t); v != nil {
+					if v := app.Deploys.Connected(name, t); v != nil {
 						return deployview.Dot{Model: v.Model}
 					}
 					return core.Group{}
@@ -149,7 +153,12 @@ func deployTargets(cx *core.Scope, app *state.AppState, p protocol.DeployProject
 	}
 	return core.Scroll{TestID: "deploy-targets", Style: ui.FillRest, Children: []core.Node{
 		core.View{Style: core.Style{Padding: core.All(24), Gap: 12, Width: core.Pct(100), MaxWidth: core.Pt(560), AlignSelf: core.AlignCenter}, Children: []core.Node{
-			core.Text{Role: core.RoleHeader, ContentFunc: func() string { return locales.DeployChooseTarget(cx, p.App) }, Style: core.Style{FontSize: 16, FontWeight: ui.Semibold}, StyleFunc: theme.Colored(colors.Text)},
+			core.Text{Role: core.RoleHeader, ContentFunc: func() string {
+				if p.App == "" { // each target names it
+					return locales.DeployChooseTargetUnnamed(cx)
+				}
+				return locales.DeployChooseTarget(cx, p.App)
+			}, Style: core.Style{FontSize: 16, FontWeight: ui.Semibold}, StyleFunc: theme.Colored(colors.Text)},
 			core.View{Style: core.Style{BorderWidth: 1, CornerRadius: 10, Overflow: core.Hidden}, StyleFunc: func() core.Style { return core.Style{Background: colors.Surface(), BorderColor: colors.Border()} }, Children: rows},
 		}},
 	}}

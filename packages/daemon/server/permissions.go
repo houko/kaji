@@ -133,6 +133,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgProviderCommandsReq:         reqDaemonRead,
 	protocol.MsgACPCatalogListReq:           reqDaemonRead,
 	protocol.MsgACPCatalogAddReq:            reqDaemonManage,
+	protocol.MsgProviderAccountAddReq:       reqDaemonManage,
 	protocol.MsgListCommandsReq:             reqDaemonRead,
 	protocol.MsgUsageSnapshotReq:            reqDaemonRead,
 	protocol.MsgUsageHistoryReq:             reqDaemonRead,
@@ -294,6 +295,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgHubProbeReq:     reqTunnelManage,
 	// Routes act on a linked daemon with this daemon's link credential, so they need daemon.manage.
 	protocol.MsgHubUpdateHostReq:       reqTunnelManage,
+	protocol.MsgHubFleetSyncReq:        reqTunnelManage,
 	protocol.MsgHubRouteOpenReq:        reqDaemonManage,
 	protocol.MsgHubRouteFrame:          reqDaemonManage,
 	protocol.MsgHubRouteCloseReq:       reqDaemonManage,
@@ -639,19 +641,28 @@ const (
 )
 
 var (
-	permBitsByName    map[protocol.DaemonPermission]uint32
-	allPermsMask      uint32
-	inboundPermMasks  map[string]uint32
-	outboundPermMasks map[string]uint32
+	permBitsByName       map[protocol.DaemonPermission]uint32
+	allPermsMask         uint32
+	ownerPermissionsJSON []byte
+	inboundPermMasks     map[string]uint32
+	outboundPermMasks    map[string]uint32
 )
 
 func init() {
 	permBitsByName = make(map[protocol.DaemonPermission]uint32, len(protocol.AllDaemonPermissions))
+	ownerJSON := make([]byte, 0, 256)
+	ownerJSON = append(ownerJSON, '[')
 	for i, p := range protocol.AllDaemonPermissions {
 		bit := uint32(1) << uint(i)
 		permBitsByName[p] = bit
 		allPermsMask |= bit
+		if i > 0 {
+			ownerJSON = append(ownerJSON, ',')
+		}
+		ownerJSON = appendJSONString(ownerJSON, string(p))
 	}
+	ownerJSON = append(ownerJSON, ']')
+	ownerPermissionsJSON = ownerJSON
 	compileMasks := func(src map[string]permissionRequirement) map[string]uint32 {
 		out := make(map[string]uint32, len(src))
 		for k, req := range src {
@@ -720,6 +731,25 @@ func (s sessionPermissions) list() []protocol.DaemonPermission {
 		}
 	}
 	return out
+}
+
+// appendJSON encodes s as a JSON string array matching s.list() without allocating a slice.
+func (s sessionPermissions) appendJSON(dst []byte) []byte {
+	if s.isOwner() {
+		return append(dst, ownerPermissionsJSON...)
+	}
+	dst = append(dst, '[')
+	first := true
+	for _, p := range protocol.AllDaemonPermissions {
+		if s.has(p) {
+			if !first {
+				dst = append(dst, ',')
+			}
+			dst = appendJSONString(dst, string(p))
+			first = false
+		}
+	}
+	return append(dst, ']')
 }
 
 // isOwner reports whether the session holds every permission.

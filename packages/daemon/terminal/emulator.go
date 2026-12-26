@@ -17,15 +17,15 @@ const emulatorScrollbackBytes = 2 * 1024 * 1024
 // screenEmulator is a headless terminal emulator (NSGo's libghostty-vt terminal) fed a PTY's output, so that a client attaching later gets the screen and scrollback as they are, from a Mirror frame, rather than a replay of raw output whose start a bounded buffer cut off (Paseo's headless-terminal.ts and terminal-restore.ts).
 type screenEmulator struct {
 	term *nsterm.Terminal
-	conn *discardConn
+	conn *emulatorConn
 }
 
-// newScreenEmulator returns an emulator of the given size, or nil where libghostty-vt cannot load, which leaves callers on raw scrollback replay.
-func newScreenEmulator(cols, rows int) *screenEmulator {
+// newScreenEmulator returns an emulator of the given size, or nil where libghostty-vt cannot load, which leaves callers on raw scrollback replay. answer receives what it answers programs, such as cursor reports; nil drops it.
+func newScreenEmulator(cols, rows int, answer func([]byte)) *screenEmulator {
 	if nsterm.Load() != nil {
 		return nil
 	}
-	conn := &discardConn{done: make(chan struct{})}
+	conn := &emulatorConn{done: make(chan struct{}), answer: answer}
 	term, err := nsterm.New(nsterm.Options{Conn: conn, Scrollback: emulatorScrollbackBytes})
 	if err != nil {
 		return nil
@@ -77,8 +77,9 @@ func (e *screenEmulator) Close() { _ = e.term.Close() }
 // splitTerminalLines splits captured text into lines without the trailing empty ones a screen's unused rows leave.
 func splitTerminalLines(text string) []string {
 	n := strings.Count(text, "\n") + 1
-	lines := make([]string, 0, n)
+	lines := make([]string, n)
 	start := 0
+	idx := 0
 	for {
 		nl := strings.IndexByte(text[start:], '\n')
 		var end int
@@ -91,12 +92,14 @@ func splitTerminalLines(text string) []string {
 		for trimEnd > start && (text[trimEnd-1] == ' ' || text[trimEnd-1] == '\r') {
 			trimEnd--
 		}
-		lines = append(lines, text[start:trimEnd])
+		lines[idx] = text[start:trimEnd]
+		idx++
 		if nl < 0 {
 			break
 		}
 		start = end + 1
 	}
+	lines = lines[:idx]
 	for len(lines) > 0 {
 		last := lines[len(lines)-1]
 		if last != "" && strings.TrimSpace(stripANSI(last)) != "" {
@@ -107,20 +110,26 @@ func splitTerminalLines(text string) []string {
 	return lines
 }
 
-// discardConn is the emulator's Conn: the PTY's output comes through Feed, and what the emulator would answer programs (device attributes, cursor reports) is dropped, since the client terminals showing the session answer them.
-type discardConn struct {
-	once sync.Once
-	done chan struct{}
+// emulatorConn is the emulator's Conn: the PTY's output comes through Feed, and what the emulator answers programs (device attributes, cursor reports) goes to answer.
+type emulatorConn struct {
+	once   sync.Once
+	done   chan struct{}
+	answer func([]byte)
 }
 
-func (c *discardConn) Read([]byte) (int, error) {
+func (c *emulatorConn) Read([]byte) (int, error) {
 	<-c.done
 	return 0, io.EOF
 }
 
-func (c *discardConn) Write(p []byte) (int, error) { return len(p), nil }
+func (c *emulatorConn) Write(p []byte) (int, error) {
+	if c.answer != nil {
+		c.answer(p)
+	}
+	return len(p), nil
+}
 
-func (c *discardConn) Close() error {
+func (c *emulatorConn) Close() error {
 	c.once.Do(func() { close(c.done) })
 	return nil
 }

@@ -68,18 +68,23 @@ const (
 	amd64 = "amd64"
 )
 
+// gcpAllowedTypes may be created at Google Cloud unless the configuration names others.
+var gcpAllowedTypes = []string{"e2-small", "e2-medium", "e2-standard-2", "e2-standard-4", "n2-standard-2", "n2-standard-4"}
+
 type catalogEntry struct {
 	protocol.CloudProvider
 	credKey string
 	open    func(credentials map[string]string, hc *http.Client) (Provider, error)
+	// images is whether the image build in images/ makes images there, so that nodes start from one by default.
+	images bool
 }
 
 var catalog = []catalogEntry{
-	{credKey: "cloud.credentials.aws", open: newAWS, CloudProvider: protocol.CloudProvider{ID: "aws", Name: "AWS", Region: "us-east-1", InstanceType: "t3.large", Fields: []protocol.CloudCredentialField{
+	{credKey: "cloud.credentials.aws", open: newAWS, images: true, CloudProvider: protocol.CloudProvider{ID: "aws", Name: "AWS", Region: "us-east-1", InstanceType: "t3.large", Fields: []protocol.CloudCredentialField{
 		{Name: "accessKeyId", Label: "Access key ID", Env: "AWS_ACCESS_KEY_ID"},
 		{Name: "secretAccessKey", Label: "Secret access key", Env: "AWS_SECRET_ACCESS_KEY"},
 	}}},
-	{credKey: "cloud.credentials.gcp", open: newGCP, CloudProvider: protocol.CloudProvider{ID: "gcp", Name: "Google Cloud", Region: "us-central1", InstanceType: "e2-standard-2", Fields: []protocol.CloudCredentialField{
+	{credKey: "cloud.credentials.gcp", open: newGCP, images: true, CloudProvider: protocol.CloudProvider{ID: "gcp", Name: "Google Cloud", Region: "asia-northeast1", InstanceType: "e2-standard-2", AllowedTypes: gcpAllowedTypes, Fields: []protocol.CloudCredentialField{
 		{Name: "serviceAccount", Label: "Service account key (JSON)", Env: "GOOGLE_CREDENTIALS"},
 	}}},
 	{credKey: "cloud.credentials.azure", open: newAzure, CloudProvider: protocol.CloudProvider{ID: "azure", Name: "Azure", Region: "eastus", InstanceType: "Standard_D2s_v5", Fields: []protocol.CloudCredentialField{
@@ -194,6 +199,9 @@ func (e catalogEntry) complete(s protocol.CloudNodeSpec) (protocol.CloudNodeSpec
 	}
 	if !validSpecToken(s.Subnet) {
 		return s, fmt.Errorf("invalid subnet %q", s.Subnet)
+	}
+	if !validSpecToken(s.Image) {
+		return s, fmt.Errorf("invalid image %q", s.Image)
 	}
 	if !validSpecToken(s.SecurityGroup) {
 		return s, fmt.Errorf("invalid security group %q", s.SecurityGroup)

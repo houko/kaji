@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Item is one timeline item of a Muse session view (item/started, item/updated, item/completed).
@@ -129,35 +130,46 @@ func skipJSONWS(s string, i int) int {
 
 // scanSimpleJSONString scans a JSON string starting at s[i] == '"'. It returns the decoded string,
 // next index, whether the string is valid, and whether it was handled without falling back to encoding/json
-// (returns handled=false on \u escapes or control bytes so encoding/json preserves exact UTF-16/error semantics).
+// (returns handled=false on \u escapes, control bytes, or invalid UTF-8 so encoding/json preserves exact semantics).
 func scanSimpleJSONString(s string, i int) (val string, next int, ok, handled bool) {
 	if i >= len(s) || s[i] != '"' {
 		return "", i, false, true
 	}
 	i++
 	start := i
+	hasNonASCII := false
 	for i < len(s) {
 		c := s[i]
 		if c == '"' {
-			return s[start:i], i + 1, true, true
+			res := s[start:i]
+			if hasNonASCII && !utf8.ValidString(res) {
+				return "", i, false, false
+			}
+			return res, i + 1, true, true
 		}
 		if c == '\\' {
 			break
 		}
-		if c < 0x20 || c >= 0x80 {
+		if c < 0x20 {
 			return "", i, false, false
+		}
+		if c >= 0x80 {
+			hasNonASCII = true
 		}
 		i++
 	}
 	if i >= len(s) {
 		return "", i, false, true
 	}
-	// Has backslash escape: decode common ASCII escapes into a stack-backed buffer.
+	// Has backslash escape: decode common escapes into a stack-backed buffer.
 	var stackBuf [256]byte
 	buf := append(stackBuf[:0], s[start:i]...)
 	for i < len(s) {
 		c := s[i]
 		if c == '"' {
+			if hasNonASCII && !utf8.Valid(buf) {
+				return "", i, false, false
+			}
 			return string(buf), i + 1, true, true
 		}
 		if c == '\\' {
@@ -184,8 +196,11 @@ func scanSimpleJSONString(s string, i int) (val string, next int, ok, handled bo
 			i++
 			continue
 		}
-		if c < 0x20 || c >= 0x80 {
+		if c < 0x20 {
 			return "", i, false, false
+		}
+		if c >= 0x80 {
+			hasNonASCII = true
 		}
 		buf = append(buf, c)
 		i++
@@ -732,10 +747,105 @@ func IsEffort(s string) bool {
 	return false
 }
 
+func internEffortBytes(b []byte) string {
+	switch string(b) {
+	case "none":
+		return "none"
+	case "minimal":
+		return "minimal"
+	case "low":
+		return "low"
+	case "medium":
+		return "medium"
+	case "high":
+		return "high"
+	case "xhigh":
+		return "xhigh"
+	case "max":
+		return "max"
+	case "ultra":
+		return "ultra"
+	default:
+		return string(b)
+	}
+}
+
 // ModelVariants decodes a catalog model's reasoning effort variants; "unknown" or a malformed value yields none.
 func ModelVariants(raw json.RawMessage) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	// Fast path for flat ASCII string arrays such as ["minimal","low","medium","high"].
+	i := 0
+	for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
+		i++
+	}
+	if i < len(raw) && raw[i] == '[' {
+		i++
+		for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
+			i++
+		}
+		if i < len(raw) && raw[i] == ']' {
+			j := i + 1
+			for j < len(raw) && (raw[j] == ' ' || raw[j] == '\t' || raw[j] == '\n' || raw[j] == '\r') {
+				j++
+			}
+			if j == len(raw) {
+				return []string{}
+			}
+		} else {
+			out := make([]string, 0, 8)
+			fastOK := true
+			for {
+				if i >= len(raw) || raw[i] != '"' {
+					fastOK = false
+					break
+				}
+				i++
+				start := i
+				for i < len(raw) && raw[i] != '"' {
+					if raw[i] == '\\' || raw[i] < 0x20 || raw[i] >= 0x80 {
+						fastOK = false
+						break
+					}
+					i++
+				}
+				if !fastOK || i >= len(raw) {
+					fastOK = false
+					break
+				}
+				out = append(out, internEffortBytes(raw[start:i]))
+				i++
+				for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
+					i++
+				}
+				if i >= len(raw) {
+					fastOK = false
+					break
+				}
+				if raw[i] == ',' {
+					i++
+					for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
+						i++
+					}
+					continue
+				}
+				if raw[i] == ']' {
+					i++
+					for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
+						i++
+					}
+					if i == len(raw) {
+						return out
+					}
+				}
+				fastOK = false
+				break
+			}
+		}
+	}
 	var out []string
-	if len(raw) == 0 || json.Unmarshal(raw, &out) != nil {
+	if json.Unmarshal(raw, &out) != nil {
 		return nil
 	}
 	return out

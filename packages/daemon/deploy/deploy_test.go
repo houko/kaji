@@ -55,7 +55,7 @@ func newTestService(t *testing.T, file string, stored map[string]string) (*Servi
 
 func (s *Service) openTest(t *testing.T, target string) (*opened, error) {
 	t.Helper()
-	return s.open(t.Context(), protocol.DeployTargetRequest{WorkspaceID: "ws", Target: target})
+	return s.open(t.Context(), protocol.DeployTargetRequest{WorkspaceID: "ws", Target: target}, "")
 }
 
 func TestDeployFileName(t *testing.T) {
@@ -160,7 +160,7 @@ func TestPasswordKeepsItsServer(t *testing.T) {
 func TestProjectFile(t *testing.T) {
 	s, dir := newTestService(t, flyFile, nil)
 	p, err := s.Project("ws")
-	if err != nil || !p.Found || p.App != "web" || p.Image != "nginx" || len(p.Targets) != 1 || p.Targets[0] != (protocol.DeployTarget{Name: "prod", Platform: "fly", Destination: "Fly.io organization acme, region nrt"}) {
+	if err != nil || !p.Found || p.App != "web" || p.Image != "nginx" || len(p.Targets) != 1 || p.Targets[0] != (protocol.DeployTarget{Name: "prod", Platform: "fly", App: "web", Destination: "Fly.io organization acme, region nrt"}) {
 		t.Fatalf("project = %+v, %v", p, err)
 	}
 	path := filepath.Join(dir, protocol.DeployFile)
@@ -187,6 +187,100 @@ func TestProjectFile(t *testing.T) {
 		if _, err := s.Project("ws"); err == nil {
 			t.Error("a link out of the workspace was read")
 		}
+	}
+}
+
+// A target can call the app something else, and only that name reaches it.
+func TestTargetNamesTheApp(t *testing.T) {
+	s, _ := newTestService(t, "app: {name: web, image: nginx}\ntargets: {prod: {fly: {org: acme, region: nrt}}, staging: {name: web-staging, fly: {org: acme, region: nrt}}}\n", map[string]string{flyToken: "token"})
+	p, err := s.Project("ws")
+	if err != nil || p.AppName(p.Targets[0]) != "web" || p.AppName(p.Targets[1]) != "web-staging" {
+		t.Fatalf("project = %+v, %v", p, err)
+	}
+	for app, ok := range map[string]bool{"": true, "web-staging": true, "web": false} {
+		o, err := s.open(t.Context(), protocol.DeployTargetRequest{WorkspaceID: "ws", Target: "staging", App: app}, "")
+		if (err == nil) != ok || ok && o.app.Name != "web-staging" {
+			t.Errorf("staging as %q: %v", app, err)
+		}
+	}
+	for app, ok := range map[string]bool{"web-staging": true, "web": false} {
+		if _, err := s.open(t.Context(), protocol.DeployTargetRequest{WorkspaceID: "ws", Target: "staging"}, app); (err == nil) != ok {
+			t.Errorf("take over %q on staging: %v", app, err)
+		}
+	}
+}
+
+// What the platform says about a stop matters, unless it is only that it was stopped.
+func TestStoppedApplySaysWhatMayStillRun(t *testing.T) {
+	s, _ := newTestService(t, flyFile, nil)
+	for want, err := range map[string]error{errStopped.Message: context.Canceled, "the release command may still run": errors.New("the release command may still run")} {
+		s.Target = func(string, string) deployer.Target {
+			return &deploytest.Target{Changes: []deployer.Change{{Action: deployer.Create, Resource: "one"}}, Apply: func(ctx context.Context, _ func(deployer.Event)) error {
+				<-ctx.Done()
+				return err
+			}}
+		}
+		p, err := s.Plan(t.Context(), protocol.DeployPlanRequest{DeployTargetRequest: protocol.DeployTargetRequest{WorkspaceID: "ws", Target: "prod"}, Kind: protocol.DeployPlanDeploy})
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.AfterFunc(50*time.Millisecond, func() { s.Cancel(p.ID) })
+		part, err := s.Apply(t.Context(), protocol.DeployApplyRequest{WorkspaceID: "ws", Target: "prod", PlanID: p.ID, RunID: p.ID})
+		if err != nil || !part.Done || part.Error == nil || part.Error.Message != want {
+			t.Errorf("ended with %+v, %v; want %q", part.Error, err, want)
+		}
+	}
+}
+
+// The list of targets shows the cluster and the repository that a plan will show, although the file leaves the context to the kubeconfig.
+func TestArgoCDTarget(t *testing.T) {
+	s, dir := newTestService(t, "app: {name: web, image: nginx, secrets: [API_KEY]}\ntargets: {prod: {argocd: {repository: \"https://git.example/acme/deploy.git\"}}}\n", nil)
+	kubeconfig := filepath.Join(dir, "kubeconfig")
+	t.Setenv("KUBECONFIG", kubeconfig)
+	if err := os.WriteFile(kubeconfig, []byte("apiVersion: v1\nkind: Config\ncurrent-context: box\ncontexts: [{name: box, context: {cluster: box, user: box}}]\nclusters: [{name: box, cluster: {server: \"https://cluster.example\"}}]\nusers: [{name: box, user: {token: kube-token}}]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Project("ws")
+	if err != nil || len(p.Targets) != 1 || p.Targets[0].Platform != "argocd" {
+		t.Fatalf("project = %+v, %v", p, err)
+	}
+	o, err := s.openTest(t, "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := p.Targets[0].Destination; got != o.destination || !strings.Contains(got, "https://cluster.example") || !strings.Contains(got, "git.example/acme/deploy") {
+		t.Errorf("listed as %q, planned for %q", got, o.destination)
+	}
+}
+
+// A plan can have started a program and written files, so the daemon ends it and waits for it.
+func TestCloseWaitsForAPlan(t *testing.T) {
+	s, _ := newTestService(t, flyFile, nil)
+	planning, cleaned := make(chan struct{}), false
+	s.Target = func(string, string) deployer.Target {
+		return &deploytest.Target{Planning: func(ctx context.Context) {
+			close(planning)
+			<-ctx.Done()
+			time.Sleep(50 * time.Millisecond)
+			cleaned = true
+		}}
+	}
+	req := protocol.DeployPlanRequest{DeployTargetRequest: protocol.DeployTargetRequest{WorkspaceID: "ws", Target: "prod"}, Kind: protocol.DeployPlanDeploy}
+	ended := make(chan error, 1)
+	go func() {
+		_, err := s.Plan(context.Background(), req)
+		ended <- err
+	}()
+	<-planning
+	s.Close()
+	if !cleaned {
+		t.Error("the daemon did not wait for the plan")
+	}
+	if err := <-ended; err == nil {
+		t.Error("a plan of a closed daemon")
+	}
+	if _, err := s.Plan(t.Context(), req); !errors.Is(err, errClosed) {
+		t.Errorf("plan after the end: %v", err)
 	}
 }
 
@@ -296,6 +390,20 @@ func TestApplyHistoryIsBounded(t *testing.T) {
 	apply.follow(follower)
 	if n := len(follower.events); n != maxHistory || !follower.events[0].Done || !follower.events[n-1].Undone {
 		t.Fatalf("%d events, first %+v, last %+v", n, follower.events[0], follower.events[n-1])
+	}
+	line := protocol.DeployEvent{Change: -1, Message: strings.Repeat("x", 10_000)}
+	for range 3 * maxUnread / eventSize(line) {
+		apply.event(line)
+	}
+	if n := len(apply.events); apply.size > maxUnread || apply.size < maxUnread/4 || !apply.events[0].Done || !apply.events[1].Undone || apply.events[n-1].Message != line.Message {
+		t.Fatalf("%d bytes in %d events wait for a client", apply.size, n)
+	}
+	size := 0
+	for _, e := range apply.events {
+		size += eventSize(e)
+	}
+	if size != apply.size {
+		t.Fatalf("counted %d bytes, there are %d", apply.size, size)
 	}
 }
 
