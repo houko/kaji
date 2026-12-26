@@ -17,13 +17,21 @@ func (m *Manager) NoteSwarmTask(sub store.FinishSubscription, kind protocol.Swar
 	if t == nil {
 		return
 	}
-	ev := protocol.SwarmEvent{At: time.Now().UTC(), SwarmID: sub.GroupID, CallerSessionID: sub.CallerSessionID, TaskID: sub.ID, Title: t.Title, Kind: kind, SessionID: sub.ChildSessionID, Detail: detail}
+	ev := protocol.SwarmEvent{At: time.Now().UTC(), SwarmID: sub.GroupID, CallerSessionID: sub.CallerSessionID, TaskID: sub.ID, Title: t.Title, Kind: kind, SessionID: startedWorker(sub), Detail: detail}
 	if sub.Remote != nil {
 		ev.Host = sub.Remote.HostName
 	}
 	if err := m.store.AddSwarmEvent(ev); err != nil {
 		slog.Warn("a swarm event was not saved", "err", err)
 	}
+}
+
+// startedWorker returns the session of a task's worker, or "" while its ID is only reserved.
+func startedWorker(sub store.FinishSubscription) string {
+	if sub.Queued != nil && !sub.Queued.Resume {
+		return ""
+	}
+	return sub.ChildSessionID
 }
 
 // SwarmEvents reads the swarm log.

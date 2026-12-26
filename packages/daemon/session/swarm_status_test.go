@@ -3,6 +3,7 @@
 package session
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -28,6 +29,8 @@ func TestSwarmStatusShowsEveryTaskOfTheSwarmsAtWork(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, queued, _, _ := m.SwarmState(sw.ID)
+		// The queue is sorted by priority.
+		slices.SortFunc(queued, func(a, b store.FinishSubscription) int { return a.CreatedAt.Compare(b.CreatedAt) })
 		return sw.ID, queued
 	}
 	edit := func(sub store.FinishSubscription, fn func(*store.FinishSubscription)) {
@@ -88,5 +91,39 @@ func TestSwarmStatusShowsEveryTaskOfTheSwarmsAtWork(t *testing.T) {
 	}
 	if got := m.SwarmStatus(); len(got) != 1 || got[0].ID != second {
 		t.Fatalf("a swarm with nothing left to do is listed: %+v", got)
+	}
+}
+
+func TestAReservedWorkerIsNotShown(t *testing.T) {
+	m, _, _ := newOrchestrationManager(t)
+	lead := createChild(t, m, "", "Lead")
+	sw, err := m.OpenSwarm(store.Swarm{CallerSessionID: lead.ID}, []store.SwarmTask{{Title: "task", Prompt: "work"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, queued, _, _ := m.SwarmState(sw.ID)
+	sub := queued[0]
+	m.SetSwarmTaskWaiting(sub.ID, "every host is busy")
+	if st := m.SwarmStatus()[0].Tasks[0]; st.Reason != "Every host is busy." || st.SessionID != "" {
+		t.Fatalf("while it waits: %+v", st)
+	}
+	if !m.PlaceSwarmTask(sub.ID, SwarmWorker{Branch: "b"}) {
+		t.Fatal("not placed")
+	}
+	if st := m.SwarmStatus()[0].Tasks[0]; st.State != protocol.SwarmStateWaiting || st.Reason != "" || st.SessionID != "" {
+		t.Fatalf("while its worker starts: %+v", st)
+	}
+	m.SwarmTaskStarted(sub.ID)
+	if st := m.SwarmStatus()[0].Tasks[0]; st.State != protocol.SwarmStateRunning || st.SessionID != sub.ChildSessionID {
+		t.Fatalf("at work: %+v", st)
+	}
+	events, err := m.SwarmEvents(protocol.SwarmEventsRequest{SwarmID: sw.ID})
+	if err != nil || len(events) != 3 {
+		t.Fatalf("events = %+v, %v", events, err)
+	}
+	for _, e := range events {
+		if want := map[bool]string{true: sub.ChildSessionID}[e.Kind == protocol.SwarmTaskStarted]; e.SessionID != want {
+			t.Errorf("%s names session %q, want %q", e.Kind, e.SessionID, want)
+		}
 	}
 }

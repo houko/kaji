@@ -49,13 +49,9 @@ func (m *Manager) SwarmStatus() []protocol.SwarmInfo {
 }
 
 func (m *Manager) swarmTaskState(sub store.FinishSubscription) protocol.SwarmTaskState {
-	st := protocol.SwarmTaskState{TaskID: sub.ID, State: protocol.SwarmStateRunning, Retries: sub.Retries}
+	st := protocol.SwarmTaskState{TaskID: sub.ID, State: protocol.SwarmStateRunning, Retries: sub.Retries, SessionID: startedWorker(sub)}
 	if t := cmp.Or(sub.Queued, sub.Task); t != nil {
 		st.Title, st.Priority = t.Title, t.Priority
-	}
-	// Until a worker was started its ID is only reserved. A task that failed to start stays queued when it is done.
-	if sub.Queued == nil || sub.Queued.Resume {
-		st.SessionID = sub.ChildSessionID
 	}
 	if sub.Remote != nil {
 		st.Host = sub.Remote.HostName
@@ -69,7 +65,11 @@ func (m *Manager) swarmTaskState(sub store.FinishSubscription) protocol.SwarmTas
 	case sub.Done:
 		st.State = protocol.SwarmStateDone
 	case sub.Queued != nil:
-		st.State, st.Reason, st.NotBefore = protocol.SwarmStateWaiting, sub.Queued.Waiting, sub.Queued.NotBefore
+		st.State = protocol.SwarmStateWaiting
+		// The reason is from before room was found for a worker that is starting.
+		if !sub.Queued.Starting {
+			st.Reason, st.NotBefore = sub.Queued.Waiting, sub.Queued.NotBefore
+		}
 	}
 	return st
 }
