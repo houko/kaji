@@ -18,11 +18,11 @@ Agents you manage are now called sessions.
 - Replace All in the file editor replaces every match, also past the first 10,000, and long lines of very large files scroll to their end.
 - The remote desktop can stay sharp on a slow connection: with the new switch at the top right, the other computer sends fewer pictures instead of blurry ones.
 - While you control a Mac from another device, the new switch at the top right darkens the Mac's own screens so nobody in front of it can watch; holding Esc there brings them back.
+- `kaji daemon export` writes everything Kaji keeps, with your keys, to one file encrypted with a password, and `kaji daemon import` brings it in on another computer; the replaced data is kept and `--undo` brings it back.
 - The key bar of the remote desktop on a phone has the usual shortcuts, function keys behind fn, and modifiers that stay held after a second tap; the computer's sound can be turned off at the top right.
 - `kaji demo` always starts with its sample work; it sometimes showed none.
 - The status page of a daemon starts with the slots that are free right now next to everything else that runs on the computers, and every computer says in plain words what limits it and what to do; the control page names the resource a computer is short of.
 - On macOS and Linux, the `kaji` command in `~/.local/bin` becomes the daemon's version each time the daemon is updated or starts, `kaji --version` works, and when the versions still differ one line says which command makes them the same.
-- `kaji daemon export` writes everything Kaji keeps, with your keys, to one file encrypted with a password, and `kaji daemon import` brings it in on another computer; the replaced data is kept and `--undo` brings it back.
 - `kaji` without a command welcomes you with KAJI in big colorful letters, the state of the daemon, how busy each of your computers is, which agents are ready and the commands to start with, and never hangs; commands say in plain words when the daemon does not answer instead of waiting forever, and the settings of earlier versions are taken over by themselves.
 - The control center and the event webhook report within about half a minute when a pull request in a GitHub repository of your sessions is opened, merged or closed, asks for a review or fails its checks, with the session it belongs to; `pull_request_events` in `config.yaml` sets it per repository.
 - `kaji run --on auto` says what the work waits for, and goes on when an update replaces the daemon in the meantime instead of ending without a word.
