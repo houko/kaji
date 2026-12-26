@@ -25,6 +25,7 @@ var phoneTools = []struct{ kind, key, ready string }{
 	{"browser", "mod+alt+6", "id:browser-url-input"},
 	{"scripts", "mod+alt+7", "id:ws-env-section"},
 	{"design", "mod+alt+8", "id:design-brief"},
+	{"deploy", "mod+alt+0", "id:deploy-example"},
 }
 
 // openThread opens the workspace's conversation from Spaces and waits for the session's reply.

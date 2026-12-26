@@ -129,6 +129,35 @@ paneScripts:
   message: Scripts
 paneRepository:
   message: "Repository"
+paneDeploy:
+  message: "Deploy"
+deployUnavailable:
+  message: "No deploys for this workspace"
+deployLoading:
+  message: "Reading the deploy targets"
+deployFileFailed:
+  message: "The deploy targets could not be read"
+deployChooseTarget:
+  message: "Where should {app} go?"
+  description: "A heading over the list of deploy targets. {app} is the app's name."
+deployChangeTarget:
+  message: "Choose another target"
+deployEmptyTitle:
+  message: "{file} says where this project goes"
+deployEmptyDetail:
+  message: "It names the container image to run and the servers it goes to: Kubernetes, Fly.io, Railway or your own with Docker. Passwords stay in Secrets."
+deployConfigure:
+  message: "Let a session write it"
+deployCopyExample:
+  message: "Copy the example"
+deployApplied:
+  message: "Changes applied"
+deployNotApplied:
+  message: "Could not finish the changes"
+deployNotStopped:
+  message: "The deploy may still be running"
+deployNotStoppedDetail:
+  message: "Kaji's daemon did not confirm that it stopped. Check what runs before you deploy again."
 repositoryUnavailable:
   message: "No repository view for this workspace"
 repositorySessionTitle:
@@ -4191,7 +4220,7 @@ daemonManageBuiltInDetail:
 daemonQuitGuard:
   message: "Confirm quit while sessions run"
 daemonQuitGuardDetail:
-  message: "Quitting asks twice when it would stop running sessions"
+  message: "Quitting asks twice when it would stop running sessions or deploys"
 daemonKeepAwake:
   message: "Keep computer awake"
 daemonKeepAwakeOff:
@@ -4224,6 +4253,8 @@ daemonBusyOAuthFlows:
   message: "{count, plural, one {# OAuth flow} other {# OAuth flows}}"
 daemonBusyGitCommands:
   message: "{count, plural, one {# Git command} other {# Git commands}}"
+daemonBusyDeploys:
+  message: "{count, plural, one {# deploy} other {# deploys}}"
 daemonBusySeparator:
   message: ", "
 daemonBusyScheduleItem:
@@ -4274,6 +4305,8 @@ daemonUpdateConfirmStops:
   message: "Restarting now stops this work:"
 quitGuardSessionsRunning:
   message: "{count, plural, one {# session running} other {# sessions running}}"
+quitGuardDeploysRunning:
+  message: "{count, plural, one {# deploy running} other {# deploys running}}"
 quitGuardPressAgain:
   message: "Press {key} again to quit"
 quitGuardKeepDaemon:
@@ -5970,6 +6003,9 @@ chatTurnCost:
   message: "Cost: {cost}"
 chatJumpToLatest:
   message: Jump to latest
+chatUnreadLine:
+  message: New
+  description: The label of the line in a conversation above what arrived while the user was away.
 messageCopied:
   message: "Message copied"
 messageEdit:
