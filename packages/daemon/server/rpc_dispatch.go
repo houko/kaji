@@ -110,6 +110,8 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgScheduleHooksReq,
 		protocol.MsgScheduleHookSecretReq,
+		protocol.MsgScheduleHookLogReq,
+		protocol.MsgScheduleHookTestReq,
 	)
 
 	// Lifecycle / Update gate / Cluster / Keep-awake
@@ -631,6 +633,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgControlStatusReq,
 		protocol.MsgControlTaskRegisterReq,
 		protocol.MsgControlDigestReq,
+		protocol.MsgControlTestReq,
 		protocol.MsgControlPagesReq,
 		protocol.MsgControlLinkCreateReq,
 	)

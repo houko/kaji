@@ -58,7 +58,11 @@ func runFakeDaemon() {
 		os.Exit(5)
 	}
 	mux := http.NewServeMux()
+	slow, _ := time.ParseDuration(os.Getenv("KAJI_TEST_SLOW_HEALTH"))
 	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		if _, err := os.Stat(filepath.Join(home, "busy")); err == nil {
+			time.Sleep(slow)
+		}
 		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok", "serverId": mgr.ServerID()})
 	})
 	go func() { _ = http.Serve(ln, mux) }()

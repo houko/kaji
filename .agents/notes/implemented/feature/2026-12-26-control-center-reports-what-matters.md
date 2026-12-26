@@ -9,7 +9,7 @@ The webhook of the [control center](2026-12-26-control-center.md) is read by who
 ## Decision
 
 - **The center filters, the hosts do not.** A host sends every change over its link as before. The center keeps the raw state for `control status`, the page and the digest, and decides what goes to the webhook. The thresholds are therefore set in one place and work with hosts of any version.
-- **`host.pressure` needs time in both directions.** It is sent once a host has been at `pressure_level` (severe) for `pressure_after` (5m), and once more when it has been below it for as long.
+- **`host.pressure` needs time in both directions.** It is sent once a host has been at `pressure_level` (severe) for `pressure_after` (5m), and once more when it has been below it for as long. A low disk is the exception: it does not pass by itself, so it is sent at once from the level warning on, and once more when it gets severe.
 - **A state that is the same is not sent**, and neither is `session.failed` for a turn with `continues`, whose session goes on by itself.
 - **`session.stuck` is sent once per request**, when it is `needs_input_after` (10m) old. The age counts from the oldest open request (`needsInputSince`, which the host reports), so another request in the same state starts anew. For a host too old to report it, it counts from when the center first heard of the wait.
 - **`session.stuck` has its own switch**, as the digest has. `control_center.events` cannot leave it out by accident, and a list written before the event existed gets it.
@@ -29,7 +29,7 @@ The webhook of the [control center](2026-12-26-control-center.md) is read by who
 
 - A receiver that compares `state` with `idle` has to compare with `done`. A host of an older version still says `idle` until it is updated, and its sessions are not reported as done. The event type `session.idle` keeps its name.
 - A quiet night has no digest, so its absence no longer says that the center is down; `digest_unchanged` gives that back.
-- What was sent is kept in memory. After a restart of the center, a session that still waits is reported as stuck once more.
+- What was sent is kept over a restart of the center ([delivery](../bug-fix/2026-12-26-webhook-events-survive-restarts.md)).
 - `session.stuck` waits while its host is offline, which `host.offline` reports, and is up to 5 seconds late.
 - A merge is seen when the pull request is next polled. One on another forge than GitHub that is merged after its session was archived is not reported.
 - A session that never had a message is `waiting_input`, not done.

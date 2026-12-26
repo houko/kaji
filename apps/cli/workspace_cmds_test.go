@@ -950,6 +950,9 @@ func TestCLIBlankTargetsAreRefused(t *testing.T) {
 }
 
 func TestCLIDeleteLinkToFolder(t *testing.T) {
+	// The trash is the one of this home.
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", "")
 	d := startCLIDaemon(t)
 	dir, shared := t.TempDir(), t.TempDir()
 	ws := d.workspace(t, dir)
@@ -967,6 +970,11 @@ func TestCLIDeleteLinkToFolder(t *testing.T) {
 	}
 	if _, err := os.Stat(kept); err != nil {
 		t.Fatal(err)
+	}
+	gone := writeTestFile(t, dir, "gone.txt", "x")
+	runCLICapture(t, d.Addr(), "file", "delete", "gone.txt", "--permanent", "--workspace", ws.ID)
+	if _, err := os.Lstat(gone); !os.IsNotExist(err) {
+		t.Fatalf("file after --permanent: %v", err)
 	}
 }
 

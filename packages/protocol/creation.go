@@ -11,6 +11,8 @@ const (
 	MsgCreationSubscribeResp = "creation.subscribe.response"
 	MsgWorkspaceCreateUpdate = "workspace.create.update"
 	MsgSessionCreateUpdate   = "session.create.update"
+	// MsgPlacementUpdate tells the client that asked for a placed workspace, with Subscribe set, what the work waits for.
+	MsgPlacementUpdate = "workspace.placement.update"
 )
 
 // MaxIdempotencyKeyLength bounds client-chosen creation keys, matching Paseo's protocol schema.
@@ -63,6 +65,13 @@ type CreationSnapshot struct {
 	Error          string           `json:"error,omitempty"`
 	FailedStage    CreationStage    `json:"failedStage,omitempty"`
 	OutcomeUnknown bool             `json:"outcomeUnknown,omitempty"`
+}
+
+// PlacementUpdate is one step of finding a host for new work.
+type PlacementUpdate struct {
+	IdempotencyKey string `json:"idempotencyKey,omitempty"`
+	// Message is a sentence for the user.
+	Message string `json:"message"`
 }
 
 // CreationSubscribeRequest reads (and optionally follows) the creation registered under a key.

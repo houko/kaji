@@ -559,6 +559,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := cfg.PullRequestEvents.Validate(); err != nil {
 		return err
 	}
+	if err := cfg.CloudPool.Validate(); err != nil {
+		return err
+	}
 	if err := cfg.Rollout.Validate(); err != nil {
 		return err
 	}

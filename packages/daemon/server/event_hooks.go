@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -28,6 +29,8 @@ type eventHooks struct {
 	d      *Daemon
 	sender *eventhooks.Sender
 	unsub  func()
+	// rollouts stops the watch of `kaji rollout`.
+	rollouts func()
 
 	// mu is taken before logMu.
 	mu       sync.Mutex
@@ -52,7 +55,7 @@ type eventHooks struct {
 func (d *Daemon) startEventHooks() {
 	h := &eventHooks{
 		d:        d,
-		sender:   eventhooks.New(d.cfgMgr.ServerID(), func() protocol.EventWebhookConfig { return d.cfgMgr.Config().EventWebhook }, d.logger()),
+		sender:   eventhooks.New(d.cfgMgr.ServerID(), filepath.Join(d.cfgMgr.HomeDir(), "event-webhook-queue.json"), func() protocol.EventWebhookConfig { return d.cfgMgr.Config().EventWebhook }, d.logger()),
 		sessions: map[string]protocol.ControlSession{},
 		idle:     map[string]*time.Timer{},
 		epoch:    uuid.NewString(),
@@ -66,6 +69,9 @@ func (d *Daemon) startEventHooks() {
 		h.sessions[snap.ID] = d.controlSession(snap)
 	}
 	d.control = newControlCenter(d, h.activeSessionsLocked())
+	d.eventHooks = h
+	// Before the first event, which can ask for a repository to be read.
+	d.startPullRequestEvents()
 	h.unsub = d.sessions.Subscribe("event-hooks", session.Listener{
 		OnSessionUpdate: func(snap protocol.SessionSnapshot) { h.sessionChanged(snap.ID, false) },
 		OnStreamEvent: func(ev protocol.SessionStreamEvent) {
@@ -89,13 +95,13 @@ func (d *Daemon) startEventHooks() {
 			}
 		},
 	})
-	d.eventHooks = h
-	d.startPullRequestEvents()
+	h.rollouts = watchRollouts(d.logger(), d.cfgMgr.HomeDir(), rolloutCheck, h.publish)
 }
 
 // close stops the events. The daemon calls it before it stops anything else, so the turns that a restart interrupts are not reported as ended.
 func (h *eventHooks) close() {
 	h.d.pulls.close()
+	h.rollouts()
 	h.unsub()
 	h.mu.Lock()
 	for id := range h.idle {

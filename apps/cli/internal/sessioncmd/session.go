@@ -149,8 +149,10 @@ func NewRunCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			wsReq.IdempotencyKey = o.idempotencyKey
-			wsReq.Subscribe = o.idempotencyKey != ""
+			// Without a key of the user's, one is made up, so that a request can be sent again when the daemon is replaced before it answers.
+			key := cmp.Or(strings.TrimSpace(o.idempotencyKey), "run-"+uuid.NewString())
+			wsReq.IdempotencyKey = key
+			wsReq.Subscribe = o.idempotencyKey != "" || placed
 			provider, model := cmdutil.SplitProviderModel(o.provider)
 			if o.model != "" {
 				model = o.model
@@ -176,20 +178,22 @@ func NewRunCmd() *cobra.Command {
 
 			ctx, stop := cmdutil.SignalContext()
 			defer stop()
-			watch := newSessionWatch()
-			handlers := watch.handlers()
-			handlers.OnCreationUpdate = func(snap protocol.CreationSnapshot) {
-				if cmdutil.OutputFormat() == cmdutil.FormatTable && !cmdutil.FlagQuiet {
-					printCreationProgress(snap)
+			cl := &runConn{key: key, more: func(h *client.EventHandlers) {
+				h.OnCreationUpdate = func(snap protocol.CreationSnapshot) {
+					if o.idempotencyKey != "" && cmdutil.OutputFormat() == cmdutil.FormatTable && !cmdutil.FlagQuiet {
+						printCreationProgress(snap)
+					}
 				}
-			}
-			dctx, dcancel := context.WithTimeout(ctx, cmdutil.RequestTimeout)
-			cl, err := cmdutil.DialClient(dctx, handlers)
-			dcancel()
-			if err != nil {
+				h.OnPlacementUpdate = func(up protocol.PlacementUpdate) {
+					if !cmdutil.FlagQuiet {
+						fmt.Fprintln(os.Stderr, up.Message)
+					}
+				}
+			}}
+			if err := cl.dial(ctx); err != nil {
 				return err
 			}
-			defer func() { _ = cl.Close() }()
+			defer func() { cl.close() }()
 
 			timeout := cmdutil.WorktreeTimeout
 			if placed {
@@ -202,7 +206,7 @@ func NewRunCmd() *cobra.Command {
 			var target runTarget
 			targeted := false
 			if o.workspace == "" && isolation == "" {
-				target, targeted = resolveRunTarget(rctx, cl)
+				target, targeted = resolveRunTarget(rctx, cl.Client)
 			}
 			if target.callerSessionID != "" && !cmd.Flags().Changed("provider") {
 				// The daemon gives a subagent its caller's provider and model.
@@ -223,16 +227,16 @@ func NewRunCmd() *cobra.Command {
 				where.workspaceID = o.workspace
 			}
 			if o.cwd == "" && where != (runTarget{}) {
-				if dir, err = where.dir(rctx, cl); err != nil {
+				if dir, err = where.dir(rctx, cl.Client); err != nil {
 					return err
 				}
 			}
 			// Checked before the workspace is created, so that a refused run leaves none behind.
-			if cfg.ProviderOptions, err = checkRunConfig(rctx, cl, cfg, dir, target.callerSessionID, cmd.Flags().Changed("mode"), o.options); err != nil {
+			if cfg.ProviderOptions, err = checkRunConfig(rctx, cl.Client, cfg, dir, target.callerSessionID, cmd.Flags().Changed("mode"), o.options); err != nil {
 				return err
 			}
 			if workspaceID := o.workspace; workspaceID != "" {
-				if ws, err = cmdutil.FindWorkspace(rctx, cl, workspaceID); err != nil {
+				if ws, err = cmdutil.FindWorkspace(rctx, cl.Client, workspaceID); err != nil {
 					return err
 				}
 				if cwd != "" {
@@ -247,12 +251,15 @@ func NewRunCmd() *cobra.Command {
 				}
 			} else {
 				if placed {
-					if wsReq.Placement, err = placementRequest(cl, provider, rules); err != nil {
+					if wsReq.Placement, err = placementRequest(cl.Client, provider, rules); err != nil {
 						return err
 					}
 				}
-				resp, err := cl.CreateWorkspace(rctx, wsReq)
-				if err != nil {
+				var resp protocol.CreateWorkspaceResponse
+				if err := cl.resend(rctx, func() (err error) {
+					resp, err = cl.CreateWorkspace(rctx, wsReq)
+					return err
+				}); err != nil {
 					return err
 				}
 				ws = resp.Workspace
@@ -260,12 +267,11 @@ func NewRunCmd() *cobra.Command {
 				if resp.Host != nil {
 					// The rest of the run, and the commands it suggests, go to that host.
 					cmdutil.FlagOn, where = resp.Host.ID, " on "+resp.Host.Name
-					remote, err := cmdutil.DialClient(rctx, handlers)
-					if err != nil {
-						return fmt.Errorf("workspace %s was created%s, which cannot be reached now: %w", ws.ID, where, err)
+					if err := cl.dial(rctx); err != nil {
+						if err = cl.redial(rctx); err != nil {
+							return fmt.Errorf("workspace %s was created%s, which cannot be reached now: %w", ws.ID, where, err)
+						}
 					}
-					_ = cl.Close()
-					cl = remote
 				}
 				label := ws.Title
 				if ws.Branch != "" && ws.Branch != ws.Title {
@@ -283,11 +289,11 @@ func NewRunCmd() *cobra.Command {
 			if len(files) > 0 {
 				dir := ws.Cwd
 				if dir == "" {
-					if dir, err = target.dir(rctx, cl); err != nil {
+					if dir, err = target.dir(rctx, cl.Client); err != nil {
 						return err
 					}
 				}
-				if attachments, err = cmdutil.Upload(rctx, cl, dir, files); err != nil {
+				if attachments, err = cmdutil.Upload(rctx, cl.Client, dir, files); err != nil {
 					return err
 				}
 			}
@@ -300,18 +306,28 @@ func NewRunCmd() *cobra.Command {
 					Attachments:     attachments,
 					CallerSessionID: target.callerSessionID,
 					NotifyOnFinish:  target.callerSessionID != "" && !wait,
-					IdempotencyKey:  o.idempotencyKey,
+					IdempotencyKey:  key,
+				}
+				var ag protocol.SessionSnapshot
+				create := func() (err error) {
+					ag, err = cl.CreateSession(rctx, req)
+					return err
 				}
 				if p != "" {
-					return cl.CreateSession(rctx, req)
+					err := cl.resend(rctx, create)
+					return ag, err
 				}
 				// The daemon drops the attachments of a creation without a prompt, so they follow as the session's first message, which the key keeps from being sent twice.
 				req.Attachments = nil
-				ag, err := cl.CreateSession(rctx, req)
-				if err != nil {
+				if err := cl.resend(rctx, create); err != nil {
 					return ag, err
 				}
-				return cl.SendMessage(rctx, protocol.SendSessionMessageRequest{SessionID: ag.ID, Attachments: attachments, ClientMessageID: o.idempotencyKey})
+				sessionID := ag.ID
+				err := cl.resend(rctx, func() (err error) {
+					ag, err = cl.SendMessage(rctx, protocol.SendSessionMessageRequest{SessionID: sessionID, Attachments: attachments, ClientMessageID: key})
+					return err
+				})
+				return ag, err
 			}
 
 			if schema != nil {
@@ -324,10 +340,10 @@ func NewRunCmd() *cobra.Command {
 							return "", err
 						}
 						queuedID = queuedMessageID(sessionSnap, "", p)
-					} else if _, queuedID, err = sendMessage(cctx, cl, protocol.SendSessionMessageRequest{SessionID: sessionSnap.ID, Text: p}); err != nil {
+					} else if _, queuedID, err = sendMessage(cctx, cl.Client, protocol.SendSessionMessageRequest{SessionID: sessionSnap.ID, Text: p}); err != nil {
 						return "", err
 					}
-					out, err := waitForSentMessage(cctx, cl, watch, sessionSnap.ID, queuedID, waitTimeout, nil)
+					out, err := waitForSentMessage(cctx, cl.Client, cl.watch, sessionSnap.ID, queuedID, waitTimeout, nil)
 					if err != nil {
 						return "", err
 					}
@@ -368,7 +384,7 @@ func NewRunCmd() *cobra.Command {
 			if stream {
 				tw = newTimelineWriter(os.Stderr, "text", false, true)
 			}
-			out, err := waitForSentMessage(ctx, cl, watch, ag.ID, queuedMessageID(ag, "", prompt), waitTimeout, func(ev protocol.SessionStreamEvent) {
+			out, err := waitForSentMessage(ctx, cl.Client, cl.watch, ag.ID, queuedMessageID(ag, "", prompt), waitTimeout, func(ev protocol.SessionStreamEvent) {
 				if tw != nil {
 					tw.handle(ev)
 				}

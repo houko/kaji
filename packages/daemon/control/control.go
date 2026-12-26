@@ -83,6 +83,16 @@ func Find(home string) (Instance, bool, error) {
 	return find(mgr)
 }
 
+// Alive reports whether the process of the daemon published for home, or the balancer in front of it, exists. Unlike Find it asks the daemon nothing, so a busy one counts too.
+func Alive(home string) bool {
+	mgr, err := config.OpenRecords(home)
+	if err != nil {
+		return false
+	}
+	rec, err := mgr.ReadPID()
+	return err == nil && rec.ListenAddr != "" && (ProcessAlive(rec.PID) || ProcessAlive(rec.BalancerPID))
+}
+
 func find(mgr *config.Manager) (Instance, bool, error) {
 	for deadline := time.Now().Add(takeoverWait); ; time.Sleep(100 * time.Millisecond) {
 		inst, ok, err := look(mgr)
