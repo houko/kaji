@@ -13,6 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -31,35 +32,36 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 		return app.ServerInfo.Get().Access.Allows(protocol.PermAccessManage)
 	}
 
-	reload := func() {
-		cl := app.Client()
-		if cl == nil {
-			return
-		}
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-			defer cancel()
-			snap, cerr := cl.ListConnectedClients(ctx, true, false)
-			cs := snap.Sessions
-			ds, derr := cl.ListPrincipals(ctx)
-			is, ierr := cl.ListInvitations(ctx)
-			app.Scope.Post(func() {
-				if cerr == nil {
-					clients.Set(cs)
-				}
-				if derr == nil {
-					devices.Set(ds)
-				}
-				if ierr == nil {
-					invites.Set(is)
-					// Drop the shown link once its invitation was redeemed or expired.
-					if res := created.GetUntracked(); res != nil && !slices.ContainsFunc(is, func(inv protocol.PairingInvitation) bool { return inv.ID == res.Invitation.ID }) {
-						created.Set(nil)
-					}
-				}
-			})
-		}()
+	// A list that cannot be read stays as it is, so each has its own error.
+	type lists struct {
+		clients                       []protocol.ConnectedClient
+		devices                       []protocol.AccessPrincipal
+		invites                       []protocol.PairingInvitation
+		clientsErr, devErr, inviteErr error
 	}
+	load := func(ctx context.Context, cl *client.Client) (l lists, _ error) {
+		snap, err := cl.ListConnectedClients(ctx, true, false)
+		l.clients, l.clientsErr = snap.Sessions, err
+		l.devices, l.devErr = cl.ListPrincipals(ctx)
+		l.invites, l.inviteErr = cl.ListInvitations(ctx)
+		return l, nil
+	}
+	show := func(l lists) {
+		if l.clientsErr == nil {
+			clients.Set(l.clients)
+		}
+		if l.devErr == nil {
+			devices.Set(l.devices)
+		}
+		if l.inviteErr == nil {
+			invites.Set(l.invites)
+			// Drop the shown link once its invitation was redeemed or expired.
+			if res := created.GetUntracked(); res != nil && !slices.ContainsFunc(l.invites, func(inv protocol.PairingInvitation) bool { return inv.ID == res.Invitation.ID }) {
+				created.Set(nil)
+			}
+		}
+	}
+	reload := func() { hostRead(app, load, show) }
 
 	run := func(fn func(ctx context.Context) error) {
 		go func() {
@@ -69,7 +71,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 				app.Scope.Post(func() { app.NotifyError(err.Error()) })
 				return
 			}
-			reload()
+			app.Scope.Post(reload)
 		}()
 	}
 
@@ -79,7 +81,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 			return
 		}
 		creating.Set(true)
-		p := preset.GetUntracked()
+		p, host := preset.GetUntracked(), app.ActiveHostID.GetUntracked()
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 			defer cancel()
@@ -90,13 +92,21 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 					app.NotifyError(err.Error())
 					return
 				}
-				created.Set(&res)
+				if app.ActiveHostID.GetUntracked() == host {
+					created.Set(&res)
+				}
+				reload()
 			})
-			reload()
 		}()
 	}
 
-	reload()
+	hostLoad(cx, app, func() {
+		clients.Set(nil)
+		devices.Set(nil)
+		invites.Set(nil)
+		created.Set(nil)
+		revoking.Set(nil)
+	}, load, show)
 	// The outside agent dialog creates principals; refresh the lists once it closes.
 	mcpDialogWasOpen := false
 	cx.Effect(func() {

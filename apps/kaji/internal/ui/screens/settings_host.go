@@ -85,26 +85,34 @@ func hostLoad[T any](cx *core.Scope, app *state.AppState, forget func(), load fu
 				was = host
 				forget()
 			}
-			cl := app.Client()
-			if !connected || cl == nil {
+			if !connected {
 				return
 			}
-			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-				defer cancel()
-				res, err := load(ctx, cl)
-				app.Scope.Post(func() {
-					switch {
-					case app.ActiveHostID.GetUntracked() != host:
-					case err != nil:
-						app.NotifyError(err.Error())
-					default:
-						show(res)
-					}
-				})
-			}()
+			hostRead(app, load, show)
 		})
 	})
+}
+
+// hostRead shows what load reads from the active host, unless another one is active by the time it answers.
+func hostRead[T any](app *state.AppState, load func(context.Context, *client.Client) (T, error), show func(T)) {
+	host, cl := app.ActiveHostID.GetUntracked(), app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		res, err := load(ctx, cl)
+		app.Scope.Post(func() {
+			switch {
+			case app.ActiveHostID.GetUntracked() != host:
+			case err != nil:
+				app.NotifyError(err.Error())
+			default:
+				show(res)
+			}
+		})
+	}()
 }
 
 func (f hostField) Get() string {

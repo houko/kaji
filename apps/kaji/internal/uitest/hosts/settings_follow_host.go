@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -52,6 +53,18 @@ func SettingsFollowHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	installSkill(t, localCl)
+	if _, err := localCl.CreateMCPClient(t.Context(), protocol.CreateMCPClientRequest{Name: "Release agent"}); err != nil {
+		t.Fatal(err)
+	}
+	principals, err := localCl.ListPrincipals(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent := slices.IndexFunc(principals, func(p protocol.AccessPrincipal) bool { return p.Name == "Release agent" })
+	if agent < 0 {
+		t.Fatal("the outside agent has no access")
+	}
+	revoke := "id:access-revoke-" + principals[agent].ID
 	profile, err := localCl.SaveProfile(t.Context(), protocol.SessionProfile{Name: "Reviewer", Provider: "demo"})
 	if err != nil {
 		t.Fatal(err)
@@ -80,6 +93,17 @@ func SettingsFollowHost(t *testing.T) {
 		app.WaitFor("id:host-menu-"+host, 3*time.Second)
 		app.Press("id:host-menu-" + host)
 		app.WaitForGone("id:host-menu-"+host, 3*time.Second)
+	}
+	behind := func(host string) {
+		t.Helper()
+		app.Post(func() {
+			for _, h := range st.Hosts.GetUntracked() {
+				if h.ID == host {
+					go st.ConnectHost(h)
+				}
+			}
+		})
+		connected(host)
 	}
 	shows := func(field, want string) {
 		t.Helper()
@@ -140,14 +164,30 @@ func SettingsFollowHost(t *testing.T) {
 	app.Press("id:profile-edit-" + profile.ID)
 	shows("profile-name-input", "Reviewer")
 	app.WaitFor("id:repository-skill-tables", 5*time.Second)
-	switchTo(other)
-	connected(other)
-	shows("profile-name-input", "")
-	// Its button would remove a skill of the same name there.
+	app.ScrollIntoView("id:repository-skill-tables")
+	app.Press("id:repository-skill-remove-tables")
+	app.WaitFor("id:repository-skill-remove-dialog", 3*time.Second)
+	// The question covers the menu, so the other host becomes active behind it. Its button would remove a skill of the same name there.
+	behind(other)
+	app.WaitForGone("id:repository-skill-remove-dialog", 5*time.Second)
 	app.WaitForGone("id:repository-skill-tables", 5*time.Second)
+	shows("profile-name-input", "")
 	switchTo("local")
 	connected("local")
 	app.WaitFor("id:repository-skill-tables", 5*time.Second)
+
+	// So does the access of a host, with the question whether to take it away.
+	fixture.SelectSettingsSection(app, state.SettingsAccess)
+	app.WaitFor(revoke, 5*time.Second)
+	app.ScrollIntoView(revoke)
+	app.Press(revoke)
+	app.WaitFor("id:access-revoke-ask >> text:Release agent", 3*time.Second)
+	behind(other)
+	app.WaitForGone("id:access-revoke-ask", 5*time.Second)
+	app.WaitForGone(revoke, 5*time.Second)
+	switchTo("local")
+	connected("local")
+	app.WaitFor(revoke, 5*time.Second)
 
 	// A host that was not read shows no values and takes no edits, with one line saying why.
 	remote.Close()
