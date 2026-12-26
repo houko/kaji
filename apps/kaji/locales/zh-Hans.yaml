@@ -3951,6 +3951,8 @@ explorerRenamed:
   message: "已重命名为 {path}"
 explorerFilterFiles:
   message: 筛选文件...
+explorerReadFailed:
+  message: "无法读取此文件夹"
 explorerNoMatches:
   message: 没有匹配的文件
 explorerGitAdded:
