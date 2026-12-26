@@ -26,7 +26,7 @@ func NewControlCmd() *cobra.Command {
 		Short: "Follow the sessions of all connected hosts from one control center",
 		Long:  "A control center is a daemon that follows the sessions and the machines of its connected hosts (kaji hub), keeps a register of the tasks given out, and reports to a webhook: what matters at once, and a digest from time to time. Make a daemon one with kaji daemon config set control_center.enabled true and control_center.webhook_url. Hosts need no configuration, and where work runs stays as it is.",
 	}
-	cmd.AddCommand(newControlStatusCmd(), newControlRegisterCmd(), newControlDigestCmd())
+	cmd.AddCommand(newControlStatusCmd(), newControlRegisterCmd(), newControlDigestCmd(), newControlLinkCmd())
 	return cmd
 }
 
@@ -38,6 +38,12 @@ func withControlCenter(timeout time.Duration, fn func(ctx context.Context, cl *c
 		}
 		return fn(ctx, cl)
 	})
+}
+
+// controlStatus is what kaji control status prints with --json.
+type controlStatus struct {
+	protocol.ControlStatus
+	Pages *protocol.ControlPages `json:"pages,omitempty"`
 }
 
 func newControlStatusCmd() *cobra.Command {
@@ -52,7 +58,8 @@ func newControlStatusCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(st, func() {
+				pages := cmdutil.ControlPages(ctx, cl)
+				cmdutil.PrintOutput(controlStatus{st, pages}, func() {
 					hosts := make([]protocol.ControlDigestHost, 0, len(st.Hosts))
 					for _, h := range st.Hosts {
 						sum := protocol.ControlDigestHost{Name: h.Name, Online: h.Online, Error: h.Error, Load: h.Load, Sessions: map[string]int{}}
@@ -67,6 +74,10 @@ func newControlStatusCmd() *cobra.Command {
 						fmt.Println("\nNo webhook is set: kaji daemon config set control_center.webhook_url URL")
 					case st.NextDigest != nil:
 						fmt.Printf("\nNext digest: %s\n", st.NextDigest.Local().Format("2006-01-02 15:04"))
+					}
+					if pages != nil {
+						fmt.Println()
+						printPages(*pages)
 					}
 				})
 				return nil

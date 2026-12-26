@@ -103,6 +103,7 @@ Agents you manage are now called sessions.
 - The settings search finds the voice endpoints and the daemon's details by their names in Japanese and Chinese.
 - A session profile you add, change or delete works in new sessions at once, not only after the daemon starts again.
 - One daemon can be the control center of your computers: it reports sessions that finish, fail or need an answer to a webhook, sends a regular digest, and `kaji control` gives each task to one session only.
+- The control center and the `/status` page open on a phone over the LAN or Tailscale: set `control_center.listen`, then scan the QR code of `kaji control link`, which signs the phone in to read and nothing more.
 - Icon buttons ease into their hover and pressed colors like the other buttons again.
 - Remote desktop also shows and operates the Android phones, tablets and emulators attached to the computer, and so can sessions that may use it.
 - On a Mac with Xcode, remote desktop and the sessions that may use it also show and operate the iOS simulators that run.
