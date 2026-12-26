@@ -170,8 +170,49 @@ func EncodePairingURL(offer protocol.PairingOffer) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	encoded := base64.RawURLEncoding.EncodeToString(raw)
-	return "kaji://pair?offer=" + url.QueryEscape(encoded), nil
+	const prefix = "kaji://pair?offer="
+	// RawURLEncoding only emits [A-Za-z0-9_-], which never requires URL query escaping.
+	encLen := base64.RawURLEncoding.EncodedLen(len(raw))
+	buf := make([]byte, len(prefix)+encLen)
+	copy(buf, prefix)
+	base64.RawURLEncoding.Encode(buf[len(prefix):], raw)
+	return string(buf), nil
+}
+
+func extractSimplePairingOffer(input string) (string, bool) {
+	var rest string
+	if strings.HasPrefix(input, "kaji://") {
+		rest = input[len("kaji://"):]
+	} else if strings.HasPrefix(input, "paseo://") {
+		rest = input[len("paseo://"):]
+	} else {
+		return "", false
+	}
+	q := strings.IndexByte(rest, '?')
+	if q < 0 {
+		return "", false
+	}
+	for i := 0; i < q; i++ {
+		c := rest[i]
+		if c <= 0x20 || c >= 0x7f || c == '#' {
+			return "", false
+		}
+	}
+	query := rest[q+1:]
+	if !strings.HasPrefix(query, "offer=") {
+		return "", false
+	}
+	val := query[len("offer="):]
+	if val == "" {
+		return "", false
+	}
+	for i := 0; i < len(val); i++ {
+		c := val[i]
+		if c <= 0x20 || c >= 0x7f || c == '&' || c == '#' || c == '%' || c == '+' {
+			return "", false
+		}
+	}
+	return val, true
 }
 
 // DecodePairingURL parses a kaji://pair?... or paseo://pair?... pairing link or raw JSON offer.
@@ -187,25 +228,40 @@ func DecodePairingURL(input string) (protocol.PairingOffer, error) {
 		}
 		return offer, nil
 	}
-	u, err := url.Parse(input)
-	if err != nil {
-		return protocol.PairingOffer{}, fmt.Errorf("parse pairing URL: %w", err)
-	}
-	if u.Scheme != "kaji" && u.Scheme != "paseo" && u.Scheme != "https" {
-		return protocol.PairingOffer{}, fmt.Errorf("unsupported pairing scheme %q", u.Scheme)
-	}
-	encoded := u.Query().Get("offer")
-	if encoded == "" && strings.HasPrefix(u.Fragment, "offer=") {
-		encoded = strings.TrimPrefix(u.Fragment, "offer=")
-	}
-	if encoded == "" {
-		return protocol.PairingOffer{}, errors.New("missing offer query parameter")
-	}
-	raw, err := base64.RawURLEncoding.DecodeString(encoded)
-	if err != nil {
-		raw, err = base64.StdEncoding.DecodeString(encoded)
+	encoded, fast := extractSimplePairingOffer(input)
+	if !fast {
+		u, err := url.Parse(input)
 		if err != nil {
-			return protocol.PairingOffer{}, fmt.Errorf("decode pairing offer: %w", err)
+			return protocol.PairingOffer{}, fmt.Errorf("parse pairing URL: %w", err)
+		}
+		if u.Scheme != "kaji" && u.Scheme != "paseo" && u.Scheme != "https" {
+			return protocol.PairingOffer{}, fmt.Errorf("unsupported pairing scheme %q", u.Scheme)
+		}
+		encoded = u.Query().Get("offer")
+		if encoded == "" && strings.HasPrefix(u.Fragment, "offer=") {
+			encoded = strings.TrimPrefix(u.Fragment, "offer=")
+		}
+		if encoded == "" {
+			return protocol.PairingOffer{}, errors.New("missing offer query parameter")
+		}
+	}
+	var stackRaw [512]byte
+	var raw []byte
+	maxLen := base64.RawURLEncoding.DecodedLen(len(encoded))
+	if maxLen <= len(stackRaw) {
+		n, err := base64.RawURLEncoding.Decode(stackRaw[:], []byte(encoded))
+		if err == nil {
+			raw = stackRaw[:n]
+		}
+	}
+	if raw == nil {
+		var err error
+		raw, err = base64.RawURLEncoding.DecodeString(encoded)
+		if err != nil {
+			raw, err = base64.StdEncoding.DecodeString(encoded)
+			if err != nil {
+				return protocol.PairingOffer{}, fmt.Errorf("decode pairing offer: %w", err)
+			}
 		}
 	}
 	var offer protocol.PairingOffer

@@ -65,6 +65,7 @@ Agents you manage are now called sessions.
 - A conversation with very long turns opens instead of losing the connection again and again, and a jump to an earlier message reaches it however far back it is.
 - A message sent into a running turn that was not read there no longer stays in the chat twice when the app was away meanwhile.
 - A command's long output keeps its end, where the failures are, and the output of a running command shows its last line.
+- A program in a terminal gets one answer when it asks about the cursor or what the terminal can do, also with two apps on that terminal or none.
 - The file list, and a conversation on a phone, open the changes of the workspace even when only pictures or other files without lines changed.
 - When a new workspace is ready while you already fill in the next one, your text stays, and a notice opens the finished one.
 - On Windows, an agent you just installed is found without restarting Kaji.
@@ -142,6 +143,7 @@ Agents you manage are now called sessions.
 - Closing a terminal that still runs something asks first and names the program.
 - Above the files of a change, a line says how many of its lines are code, tests, generated files and documents.
 - The notification of a finished session takes your next message, and that of a question its options or an answer in your own words, without opening Kaji.
+- On Linux text after a tab stands in its column and words that are too long for their box break, and holding Escape closes only the dialog on top.
 - The Cloudflare console opens from More, the command center or Settings > Integrations with an API token, which stays in the keychain of this device; leaving it asks first when something there is not saved.
 - Rest the pointer on a workspace in the sidebar to see its whole title, its state, model and branch, and the last reply.
 - While a session uses the browser, its conversation stays on screen and a small view in the corner shows the page; press it to open the browser there.

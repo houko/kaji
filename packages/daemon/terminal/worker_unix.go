@@ -156,7 +156,7 @@ func RunWorker(opts WorkerOptions) error {
 		exitCode   int
 	)
 	// The worker's emulator gives a reattaching daemon the screen as it is rather than raw output cut at the scrollback bound.
-	emu := newScreenEmulator(opts.Cols, opts.Rows)
+	emu := newScreenEmulator(opts.Cols, opts.Rows, nil)
 	if emu != nil {
 		defer emu.Close()
 	}
