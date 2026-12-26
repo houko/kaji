@@ -380,6 +380,11 @@ func Start(opts Options) (*Daemon, error) {
 		lock.Release()
 		return nil, err
 	}
+	if err := cfgMgr.SaveMigrated(); err != nil {
+		_ = st.Close()
+		lock.Release()
+		return nil, err
+	}
 	workerBin := opts.WorkerBinary
 	if workerBin == "" {
 		workerBin = resolvePTYWorkerBinary()

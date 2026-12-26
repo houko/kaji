@@ -9,6 +9,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 )
 
 // PendingUpdate returns the update waiting to replace the adopted daemon, or nil.
@@ -64,9 +65,12 @@ func (h *Handle) ReplaceWith(binary, targetVersion string) (ReplaceResult, error
 	if timeout <= 0 || timeout > HealthTimeout {
 		timeout = HealthTimeout
 	}
-	// Nothing could be started again on a home whose config this version refuses, so the running daemon stays.
+	// Nothing could be started again on a home whose config or database this version refuses, so the running daemon stays.
 	mgr, err := config.Open(home)
 	if err != nil {
+		return ReplaceResult{}, err
+	}
+	if err := store.CheckReadable(mgr.HomeDir()); err != nil {
 		return ReplaceResult{}, err
 	}
 	logPath := mgr.LogPath()

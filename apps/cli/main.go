@@ -20,6 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/cli/internal/sessioncmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/toolcmd"
 	"github.com/yldm-ai/kaji/apps/cli/internal/uicmd"
+	"github.com/yldm-ai/kaji/apps/cli/internal/welcome"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
@@ -47,6 +48,7 @@ func newRootCmd() *cobra.Command {
 		SilenceErrors: true,
 		// Cobra adds --version only when this is set; the template prints the line.
 		Version: server.Version,
+		Run:     func(*cobra.Command, []string) { welcome.Show() },
 	}
 	cobra.AddTemplateFunc("kajiVersion", daemoncmd.VersionLine)
 	root.SetVersionTemplate("{{kajiVersion}}\n")

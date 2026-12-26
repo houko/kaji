@@ -9,6 +9,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 )
 
 // Takeover hands the daemon for home over to the user service: a running standalone or app-managed daemon is stopped first through requestShutdown (callers keep its terminals, which the service's daemon then adopts), the service is installed, and Takeover waits until its daemon answers /health. spec.Home and spec.LogPath are filled from home.
@@ -18,6 +19,9 @@ func Takeover(home string, spec Spec, requestShutdown func(ctx context.Context, 
 	}
 	mgr, err := config.Open(home)
 	if err != nil {
+		return Status{}, err
+	}
+	if err := store.CheckReadable(mgr.HomeDir()); err != nil {
 		return Status{}, err
 	}
 	spec.Home, spec.LogPath = mgr.HomeDir(), mgr.LogPath()
