@@ -6478,6 +6478,10 @@ remoteDesktopClipGiven:
   message: "已放到 {host} 的剪贴板，可在那边粘贴。"
 remoteDesktopClipEmpty:
   message: "本机剪贴板里没有文字或图片"
+remoteDesktopFull:
+  message: "全屏"
+remoteDesktopFullLeave:
+  message: "退出全屏"
 remoteDesktopSound:
   message: "声音"
 remoteDesktopSharp:

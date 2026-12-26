@@ -6603,6 +6603,10 @@ remoteDesktopClipGiven:
   message: "On {host}'s clipboard. Paste it there."
 remoteDesktopClipEmpty:
   message: "There is no text or picture on this clipboard"
+remoteDesktopFull:
+  message: "Full screen"
+remoteDesktopFullLeave:
+  message: "Leave full screen"
 remoteDesktopSound:
   message: "Sound"
 remoteDesktopSharp:

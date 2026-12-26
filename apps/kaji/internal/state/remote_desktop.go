@@ -62,6 +62,8 @@ type RemoteDesktopState struct {
 	InputError *core.Signal[string]
 	// Fit shows the host's window in front alone, in the shape of ViewSize, rather than the whole display.
 	Fit *core.Signal[bool]
+	// Full leaves a phone's screen to the picture alone, with the bars around it hidden.
+	Full *core.Signal[bool]
 	// ViewSize is the room the view has for the picture.
 	ViewSize *core.Signal[core.Size]
 	// Touch is what one finger does.
@@ -142,6 +144,7 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 		Cursor:     core.NewSignal(cx, core.Point{X: -1, Y: -1}),
 		InputError: core.NewSignal(cx, ""),
 		Fit:        core.NewSignal(cx, false),
+		Full:       core.NewSignal(cx, false),
 		ViewSize:   core.NewSignal(cx, core.Size{}),
 		Touch:      core.NewSignal(cx, RemoteTouchScroll),
 		trackpad:   core.NewPersisted(cx, "kaji.remoteDesktopTrackpad", false, core.PersistOptions{}),
@@ -300,6 +303,7 @@ func (r *RemoteDesktopState) Show() {
 // Close stops the stream and closes the view.
 func (r *RemoteDesktopState) Close() {
 	r.Fit.Set(false)
+	r.Full.Set(false)
 	r.Private.Set(false)
 	r.Stop()
 	r.Open.Set(false)
