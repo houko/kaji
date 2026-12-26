@@ -9295,6 +9295,10 @@ officeCellPlaceholder:
   message: "値または =数式"
 officeEditText:
   message: "テキストを編集"
+browserEditAddress:
+  message: アドレスを編集
+browserReloadPage:
+  message: ページを再読み込み
 browserReopenTab:
   message: 閉じたブラウザタブを開き直す
 shortcutPromptPrevious:

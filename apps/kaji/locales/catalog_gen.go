@@ -5469,6 +5469,8 @@ const (
 	textOfficeSheets
 	textOfficeCellPlaceholder
 	textOfficeEditText
+	textBrowserEditAddress
+	textBrowserReloadPage
 	textBrowserReopenTab
 	textShortcutPromptPrevious
 	textShortcutPromptNext
@@ -9474,6 +9476,8 @@ var keyOfText = [numTexts]string{
 	"officeSheets",
 	"officeCellPlaceholder",
 	"officeEditText",
+	"browserEditAddress",
+	"browserReloadPage",
 	"browserReopenTab",
 	"shortcutPromptPrevious",
 	"shortcutPromptNext",
@@ -13477,6 +13481,8 @@ This sheet can’t be shown.
 Sheets
 Value or =formula
 Edit text
+Edit Address
+Reload Page
 Reopen Closed Browser Tab
 Previous Message You Sent
 Next Message You Sent
@@ -17480,6 +17486,8 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 シート
 値または =数式
 テキストを編集
+アドレスを編集
+ページを再読み込み
 閉じたブラウザタブを開き直す
 前の自分のメッセージへ
 次の自分のメッセージへ
@@ -21483,6 +21491,8 @@ CPU 上限
 工作表
 值或 =公式
 编辑文本
+编辑地址
+重新加载页面
 重新打开关闭的浏览器标签页
 上一条自己发送的消息
 下一条自己发送的消息
@@ -86539,6 +86549,20 @@ func OfficeEditText(cx *core.Scope) string { return textFor(cx, textOfficeEditTe
 
 // OfficeEditText is the package's OfficeEditText in the language of msgs.
 func (msgs Messages) OfficeEditText() string { return msgs.text(textOfficeEditText) }
+
+// BrowserEditAddress says "Edit Address"
+// in the language the app shows under cx.
+func BrowserEditAddress(cx *core.Scope) string { return textFor(cx, textBrowserEditAddress) }
+
+// BrowserEditAddress is the package's BrowserEditAddress in the language of msgs.
+func (msgs Messages) BrowserEditAddress() string { return msgs.text(textBrowserEditAddress) }
+
+// BrowserReloadPage says "Reload Page"
+// in the language the app shows under cx.
+func BrowserReloadPage(cx *core.Scope) string { return textFor(cx, textBrowserReloadPage) }
+
+// BrowserReloadPage is the package's BrowserReloadPage in the language of msgs.
+func (msgs Messages) BrowserReloadPage() string { return msgs.text(textBrowserReloadPage) }
 
 // BrowserReopenTab says "Reopen Closed Browser Tab"
 // in the language the app shows under cx.

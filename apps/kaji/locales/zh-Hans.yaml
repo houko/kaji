@@ -9295,6 +9295,10 @@ officeCellPlaceholder:
   message: "值或 =公式"
 officeEditText:
   message: "编辑文本"
+browserEditAddress:
+  message: 编辑地址
+browserReloadPage:
+  message: 重新加载页面
 browserReopenTab:
   message: 重新打开关闭的浏览器标签页
 shortcutPromptPrevious:
