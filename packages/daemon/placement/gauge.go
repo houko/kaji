@@ -36,6 +36,7 @@ const (
 type Reading struct {
 	Cores         int
 	CPUPercent    *float64
+	Load1         *float64
 	MemoryTotal   uint64
 	MemoryPercent *float64
 	DiskFree      *uint64
@@ -138,13 +139,16 @@ func (g *Gauge) Reserve(r Reading, cfg protocol.PlacementConfig) (id string, loa
 		g.earliest = now
 	}
 	load.Reserved = g.reservedCountLocked()
+	if n := *load.Slots; n > 0 {
+		load.Slots = new(n - 1)
+	}
 	sessionScore := float64(load.Running+load.Reserved+load.Queued) / float64(load.Caps.MaxSessions)
 	if sessionScore > load.Score {
 		load.Score = sessionScore
 	}
 	if load.Running+load.Reserved >= load.Caps.MaxSessions {
 		load.Reason = protocol.PlacementSessions
-		load.Accepting = false
+		load.Accepting, load.Slots = false, new(0)
 	}
 	return id, load
 }
@@ -231,6 +235,7 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 	caps.Labels, caps.Taints = g.hostLabelsLocked(cfg)
 	l := protocol.HostLoad{
 		Cores:         r.Cores,
+		Load1:         r.Load1,
 		MemoryPercent: r.MemoryPercent,
 		DiskFree:      r.DiskFree,
 		Running:       r.Running,
@@ -295,7 +300,35 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 		l.Reason = protocol.PlacementSessions
 	}
 	l.Accepting = l.Reason == ""
+	// Processes that queue for the cores, or for the disk a full swap keeps busy, slow new work down even where the cores look partly idle. That puts the host behind others but does not close it, as the average stays high for a while after a burst.
+	queue := l.LoadPerCore()
+	if queue > 1 {
+		l.Score = max(l.Score, queue)
+	}
+	l.Slots = new(0)
+	if l.Accepting && queue <= 1 {
+		l.Slots = new(freeSlots(&l, r.MemoryTotal))
+	}
 	return l
+}
+
+// freeSlots is how many more sessions fit between what the whole machine uses now, whoever uses it, and its caps. Sessions at work are part of the readings, while reserved ones are not yet.
+func freeSlots(l *protocol.HostLoad, memoryTotal uint64) int {
+	reserved := float64(l.Reserved)
+	free := float64(l.Caps.MaxSessions - l.Running - l.Reserved)
+	if l.CPUPercent != nil && l.Cores > 0 {
+		cores := float64(l.Cores) * (float64(l.Caps.MaxCPUPercent) - *l.CPUPercent) / 100
+		free = min(free, cores/protocol.SessionCores-reserved)
+	}
+	if l.MemoryPercent != nil && memoryTotal > 0 {
+		gb := float64(memoryTotal) / (1 << 30) * (float64(l.Caps.MaxMemoryPercent) - *l.MemoryPercent) / 100
+		free = min(free, gb/protocol.SessionMemoryGB-reserved)
+	}
+	if l.DiskFree != nil {
+		gb := float64(*l.DiskFree)/(1<<30) - float64(l.Caps.MinFreeDiskGB)
+		free = min(free, gb/protocol.SessionDiskGB-reserved)
+	}
+	return int(max(free, 0))
 }
 
 // reopenAt is the reading at which a machine that reached limit accepts work again.

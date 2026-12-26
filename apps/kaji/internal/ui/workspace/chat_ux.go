@@ -22,44 +22,98 @@ import (
 
 // overviewLabel says in one sentence what a stretch of session work did, such as "Edited 2 files and ran 3 commands · 1 failed" (Paseo tool-calls/detail-level/overview/label.ts). Reasoning stays in the details unless it is all there is.
 func overviewLabel(cx *core.Scope, s chatview.Summary) string {
-	var parts []string
-	for _, p := range []struct {
-		n   int
-		say func(*core.Scope, int) string
-	}{
-		{s.EditedFiles, locales.ToolGroupEditedFiles},
-		{s.Commands, locales.ToolGroupCommands},
-		{s.ReadFiles, locales.ToolGroupReadFiles},
-		{s.Searches, locales.ToolGroupSearches},
-		{s.OtherTools, locales.ToolGroupOtherTools},
-	} {
-		if p.n > 0 {
-			parts = append(parts, p.say(cx, p.n))
-		}
+	var parts [5]string
+	n := 0
+	if s.EditedFiles > 0 {
+		parts[n] = locales.ToolGroupEditedFiles(cx, s.EditedFiles)
+		n++
 	}
-	if len(parts) == 0 {
+	if s.Commands > 0 {
+		parts[n] = locales.ToolGroupCommands(cx, s.Commands)
+		n++
+	}
+	if s.ReadFiles > 0 {
+		parts[n] = locales.ToolGroupReadFiles(cx, s.ReadFiles)
+		n++
+	}
+	if s.Searches > 0 {
+		parts[n] = locales.ToolGroupSearches(cx, s.Searches)
+		n++
+	}
+	if s.OtherTools > 0 {
+		parts[n] = locales.ToolGroupOtherTools(cx, s.OtherTools)
+		n++
+	}
+	if n == 0 {
 		if s.Thoughts > 0 {
 			return locales.ToolGroupThought(cx)
 		}
 		return ""
 	}
 	and := locales.ToolGroupAnd(cx)
-	joined := parts[0]
-	switch {
-	case len(parts) == 2:
-		joined = parts[0] + " " + and + " " + parts[1]
-	case len(parts) > 2:
-		joined = strings.Join(parts[:len(parts)-1], ", ") + ", " + and + " " + parts[len(parts)-1]
+	var b strings.Builder
+	totalLen := 0
+	for i := 0; i < n; i++ {
+		totalLen += len(parts[i])
 	}
+	var failedText string
 	if s.Failed > 0 {
-		joined += " · " + locales.ToolGroupFailed(cx, s.Failed)
+		failedText = locales.ToolGroupFailed(cx, s.Failed)
+		totalLen += len(" · ") + len(failedText)
 	}
-	return upperFirst(joined)
+	b.Grow(totalLen + len(and) + n*2 + 4)
+	switch n {
+	case 1:
+		b.WriteString(parts[0])
+	case 2:
+		b.WriteString(parts[0])
+		b.WriteByte(' ')
+		b.WriteString(and)
+		b.WriteByte(' ')
+		b.WriteString(parts[1])
+	default:
+		for i := 0; i < n-1; i++ {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(parts[i])
+		}
+		b.WriteString(", ")
+		b.WriteString(and)
+		b.WriteByte(' ')
+		b.WriteString(parts[n-1])
+	}
+	if failedText != "" {
+		b.WriteString(" · ")
+		b.WriteString(failedText)
+	}
+	return upperFirst(b.String())
 }
 
 func upperFirst(s string) string {
+	if s == "" {
+		return ""
+	}
+	if b := s[0]; b < utf8.RuneSelf {
+		if b < 'a' || b > 'z' {
+			return s
+		}
+		var out strings.Builder
+		out.Grow(len(s))
+		out.WriteByte(b - ('a' - 'A'))
+		out.WriteString(s[1:])
+		return out.String()
+	}
 	r, size := utf8.DecodeRuneInString(s)
-	return string(unicode.ToUpper(r)) + s[size:]
+	up := unicode.ToUpper(r)
+	if up == r {
+		return s
+	}
+	var out strings.Builder
+	out.Grow(len(s) + utf8.UTFMax)
+	out.WriteRune(up)
+	out.WriteString(s[size:])
+	return out.String()
 }
 
 // summaryBadge is the disclosure row a tool-call group or a folded turn shows: an icon, the summary and a chevron, with a spinner while work in it still runs.
@@ -237,11 +291,21 @@ func promptPreview(text string) string {
 	if i := strings.IndexByte(text, '\n'); i >= 0 {
 		text = text[:i]
 	}
-	if utf8.RuneCountInString(text) > 80 {
-		r := []rune(text)
-		text = string(r[:80]) + "…"
+	return clipEllipsis(text, 80)
+}
+
+func clipEllipsis(s string, maxRunes int) string {
+	if len(s) <= maxRunes {
+		return s
 	}
-	return text
+	runes := 0
+	for i := range s {
+		if runes == maxRunes {
+			return s[:i] + "…"
+		}
+		runes++
+	}
+	return s
 }
 
 // plainDocument shows text as written, its line breaks kept, so a TextView can show a prompt without reading Markdown in it and the transcript's find reaches it.

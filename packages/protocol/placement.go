@@ -28,6 +28,13 @@ const (
 	DefaultPlacementMinFreeDiskGB    = 10
 )
 
+// What one more session is expected to use, by which the room that a machine has left is counted.
+const (
+	SessionCores    = 1.0
+	SessionMemoryGB = 2.0
+	SessionDiskGB   = 2.0
+)
+
 // PlacementConfig caps what automatic placement may start on this machine, so that the other work on it keeps its share. It does not limit what a user starts on this host by choosing it. A zero cap means its default.
 type PlacementConfig struct {
 	// Disabled keeps automatically placed work off this machine.
@@ -51,7 +58,7 @@ func (c PlacementConfig) Effective(cores int, memoryTotal uint64) PlacementConfi
 	if c.MaxSessions <= 0 {
 		c.MaxSessions = max(cores, 1)
 		if memoryTotal > 0 {
-			c.MaxSessions = max(min(c.MaxSessions, int(memoryTotal/(2<<30))), 1)
+			c.MaxSessions = max(min(c.MaxSessions, int(memoryTotal/(SessionMemoryGB*(1<<30)))), 1)
 		}
 	}
 	percent := func(v, def int) int {
@@ -138,7 +145,9 @@ const (
 type HostLoad struct {
 	Cores int `json:"cores"`
 	// CPUPercent is the busy share of all cores, smoothed over some seconds. Only where that is unknown is it the one-minute load average per core, which may be above 100.
-	CPUPercent    *float64 `json:"cpuPercent"`
+	CPUPercent *float64 `json:"cpuPercent"`
+	// Load1 is the one-minute load average, nil where the system keeps none or the daemon does not tell.
+	Load1         *float64 `json:"load1,omitempty"`
 	MemoryPercent *float64 `json:"memoryPercent"`
 	// DiskFree is the free space of the fullest volume with workspaces.
 	DiskFree *uint64 `json:"diskFree"`
@@ -151,12 +160,25 @@ type HostLoad struct {
 	Queued int `json:"queued"`
 	// Caps are the caps in effect, with all labels and taints of the host.
 	Caps PlacementConfig `json:"caps"`
-	// Score is the share of its caps that the machine uses, by the cap that is closest: 1 is full. New work goes to the lowest score.
+	// Slots is how many more sessions fit into what the machine has left now of its caps, whatever uses the rest. Caps.MaxSessions is only its upper limit. It is 0 for a machine that does not accept work and nil from a daemon that predates it.
+	Slots *int `json:"slots,omitempty"`
+	// Score is the share of its caps that the machine uses, by the cap that is closest: 1 is full. More processes at work or waiting than there are cores raise it to their number per core. New work goes to the lowest score among the machines with a free slot.
 	Score     float64 `json:"score"`
 	Accepting bool    `json:"accepting"`
 	// Reason says why the machine does not accept work.
 	Reason      string    `json:"reason,omitempty"`
 	CollectedAt time.Time `json:"collectedAt"`
+}
+
+// HasRoom reports whether a session fits now, as far as the machine tells.
+func (l *HostLoad) HasRoom() bool { return l.Slots == nil || *l.Slots > 0 }
+
+// LoadPerCore is the one-minute load average per core, 0 when it is not known.
+func (l *HostLoad) LoadPerCore() float64 {
+	if l.Load1 == nil || l.Cores <= 0 {
+		return 0
+	}
+	return *l.Load1 / float64(l.Cores)
 }
 
 // HostReserveRequest describes the work a host is asked to keep room for.
@@ -211,4 +233,16 @@ type PlacementHost struct {
 // PlacementStatus lists the hosts, the daemon that answers first.
 type PlacementStatus struct {
 	Hosts []PlacementHost `json:"hosts"`
+	// Why says in one line why the next host is next, or why none is.
+	Why string `json:"why,omitempty"`
+	// Last is the last work this daemon placed, nil before the first since it started.
+	Last *PlacementDecision `json:"last,omitempty"`
+}
+
+// PlacementDecision is where work was placed and why. The host that Next marks may have refused it, for example because it could not clone the project.
+type PlacementDecision struct {
+	At   time.Time `json:"at"`
+	Host string    `json:"host"`
+	// Why names the hosts that were passed over too, in one line.
+	Why string `json:"why"`
 }

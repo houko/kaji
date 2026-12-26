@@ -18,7 +18,7 @@ export const words = {
     reopens: { cpu: (v, l) => `CPU ${v}, resumes at ${l}`, memory: (v, l) => `memory ${v}, resumes at ${l}` },
     online: "Online", restarting: "Restarting", hostsOnline: "Computers online", updateFailed: "Update failed", freeNow: "Free slots now", runningCount: n => `${n} running`, queuedCount: n => `${n} queued`, more: n => `+${n} more`, updatedAgo: (at, d) => `Read ${d} ago, at ${at}`,
     room: n => `Room for ${n} more session${n === 1 ? "" : "s"}`, full: "No free slots", unknownLoad: "Load not known", roomAbout: n => `Room for about ${n} more session${n === 1 ? "" : "s"}`, closest: v => `Closest limit: ${v}`, heldBy: v => `Limited by ${v}`,
-    of: { cpu: (v, l) => `CPU at ${v}, limit ${l}`, memory: (v, l) => `memory at ${v}, limit ${l}`, sessions: (n, l) => `${n} of ${l} sessions running or queued` },
+    of: { load: (v, n) => `a load average of ${v} on ${n} cores`, disk: (v, l) => `${v} of disk free, of which ${l} stay free`, cpu: (v, l) => `CPU at ${v}, limit ${l}`, memory: (v, l) => `memory at ${v}, limit ${l}`, sessions: (n, l) => `${n} of ${l} sessions running or queued` },
     trouble: { cpu: "CPU busy", memory: "Low memory", sessions: "Full", disk: "Low disk space", outdated: "Needs update", no_answer: "No reading" },
     problems: { offline: "Kaji cannot reach this computer.", failed: "Its daemon is connected but does not answer." }, oldReading: d => `last load reading ${d} ago`, noReadingYet: "no load reading yet",
     actions: {
@@ -47,7 +47,7 @@ export const words = {
     reopens: { cpu: (v, l) => `CPU ${v}，降到 ${l} 后恢复`, memory: (v, l) => `内存 ${v}，降到 ${l} 后恢复` },
     online: "在线", restarting: "正在重启", hostsOnline: "在线电脑", updateFailed: "更新失败", freeNow: "当前空位", runningCount: n => `${n} 个运行中`, queuedCount: n => `${n} 个排队中`, more: n => `另有 ${n} 台`, updatedAgo: (at, d) => `${d}前的数据，${at}`,
     room: n => `还可运行 ${n} 个会话`, full: "没有空位", unknownLoad: "负载未知", roomAbout: n => `约可再运行 ${n} 个会话`, closest: v => `最接近的上限：${v}`, heldBy: v => `受限于：${v}`,
-    of: { cpu: (v, l) => `CPU ${v}，上限 ${l}`, memory: (v, l) => `内存 ${v}，上限 ${l}`, sessions: (n, l) => `运行和排队的会话 ${n}/${l}` },
+    of: { load: (v, n) => `平均负载 ${v}（${n} 核）`, disk: (v, l) => `磁盘可用 ${v}，须保留 ${l}`, cpu: (v, l) => `CPU ${v}，上限 ${l}`, memory: (v, l) => `内存 ${v}，上限 ${l}`, sessions: (n, l) => `运行和排队的会话 ${n}/${l}` },
     trouble: { cpu: "CPU 繁忙", memory: "内存不足", sessions: "已满", disk: "磁盘空间不足", outdated: "需要更新", no_answer: "暂无数据" },
     problems: { offline: "Kaji 无法连接这台电脑。", failed: "已连接，但它的守护进程没有响应。" }, oldReading: d => `上次负载数据在 ${d}前`, noReadingYet: "尚无负载数据",
     actions: {
@@ -76,7 +76,7 @@ export const words = {
     reopens: { cpu: (v, l) => `CPU ${v}、${l} まで下がると再開`, memory: (v, l) => `メモリ ${v}、${l} まで下がると再開` },
     online: "オンライン", restarting: "再起動中", hostsOnline: "オンラインのコンピュータ", updateFailed: "アップデート失敗", freeNow: "現在の空き枠", runningCount: n => `実行中 ${n}`, queuedCount: n => `待機中 ${n}`, more: n => `ほか ${n} 台`, updatedAgo: (at, d) => `${d}前のデータ、${at}`,
     room: n => `あと ${n} セッション実行可能`, full: "空き枠なし", unknownLoad: "負荷は不明", roomAbout: n => `あと約 ${n} セッション実行可能`, closest: v => `最も近い上限：${v}`, heldBy: v => `制限要因：${v}`,
-    of: { cpu: (v, l) => `CPU ${v}、上限 ${l}`, memory: (v, l) => `メモリ ${v}、上限 ${l}`, sessions: (n, l) => `実行中と待機中のセッション ${n} / ${l}` },
+    of: { load: (v, n) => `ロードアベレージ ${v}（${n} コア）`, disk: (v, l) => `ディスクの空き ${v}（${l} は確保）`, cpu: (v, l) => `CPU ${v}、上限 ${l}`, memory: (v, l) => `メモリ ${v}、上限 ${l}`, sessions: (n, l) => `実行中と待機中のセッション ${n} / ${l}` },
     trouble: { cpu: "CPU 高負荷", memory: "メモリ不足", sessions: "満員", disk: "ディスク不足", outdated: "要アップデート", no_answer: "データなし" },
     problems: { offline: "Kaji はこのコンピュータに接続できません。", failed: "接続していますが、デーモンが応答しません。" }, oldReading: d => `最後の負荷データは ${d}前`, noReadingYet: "負荷データはまだありません",
     actions: {

@@ -134,10 +134,23 @@ func newSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		c.held.Set(held)
 	})
 	c.reading = newReadingPlace(cx, c)
-	var prevPrompts []protocol.TimelineRow
+	var (
+		prevPrompts       []protocol.TimelineRow
+		prevPromptSession string
+		prevPromptApply   uint64
+		prevPromptSeq     uint64
+	)
 	c.Prompts = core.NewMemoFunc(cx, func() []protocol.TimelineRow {
+		id := sessionID()
 		rows := c.Timeline.Get()
-		// Zero-allocation fast path: streaming assistant/tool chunks leave all user prompts unchanged.
+		// O(1) fast path for streaming assistant/tool chunks via applyStreamEvent.
+		if prevPrompts != nil && id != "" && id == prevPromptSession {
+			if applySeq, promptSeq, _, ok := app.TimelineStreamCounters(id, rows); ok && applySeq != prevPromptApply && promptSeq == prevPromptSeq {
+				prevPromptApply = applySeq
+				return prevPrompts
+			}
+		}
+		// Zero-allocation fallback for direct Signal.Set updates without prompt changes.
 		if prevPrompts != nil {
 			matched := 0
 			same := true
@@ -152,10 +165,26 @@ func newSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 				}
 			}
 			if same && matched == len(prevPrompts) {
+				prevPromptSession = id
+				if applySeq, promptSeq, _, ok := app.TimelineStreamCounters(id, rows); ok {
+					prevPromptApply = applySeq
+					prevPromptSeq = promptSeq
+				} else {
+					prevPromptApply = 0
+					prevPromptSeq = 0
+				}
 				return prevPrompts
 			}
 		}
 		prevPrompts = chatview.Prompts(rows)
+		prevPromptSession = id
+		if applySeq, promptSeq, _, ok := app.TimelineStreamCounters(id, rows); ok {
+			prevPromptApply = applySeq
+			prevPromptSeq = promptSeq
+		} else {
+			prevPromptApply = 0
+			prevPromptSeq = 0
+		}
 		return prevPrompts
 	}, timelinePromptsEqual)
 	return c

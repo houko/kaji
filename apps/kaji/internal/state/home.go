@@ -14,13 +14,13 @@ import (
 )
 
 type homeDecisionEntry struct {
-	hasCard     bool
-	primary     decisionCardRef
-	subStart    int
-	subEnd      int
-	hostID      string
-	serverID    string
-	remoteHost  bool
+	hasCard    bool
+	primary    decisionCardRef
+	subStart   int
+	subEnd     int
+	hostID     string
+	serverID   string
+	remoteHost bool
 }
 
 type homeViewScratch struct {
@@ -189,27 +189,74 @@ func homeSection(k AttentionKind) string {
 	return ""
 }
 
+func homeSectionIndex(k AttentionKind) int {
+	switch k {
+	case AttentionPermission, AttentionQuestion:
+		return 0
+	case AttentionFailed, AttentionUsageLimited:
+		return 1
+	case AttentionReady:
+		return 2
+	case AttentionWorking:
+		return 3
+	case AttentionSnoozed:
+		return 4
+	}
+	return -1
+}
+
 // HomeSections places a ranking (RankAllWorkspaces) into Home's sections, each in ranking order; archived and read idle workspaces leave Home. A remote host's workspace goes under its RemoteHostKey, so the layout held while the list is frozen tells it from another host's. A section without rows is left out, except Needs you.
 func HomeSections(ranked []RankedWorkspace) []SidebarSection {
-	rows := map[string][]protocol.Workspace{}
-	for _, r := range ranked {
+	return homeSectionsFiltered(ranked, nil)
+}
+
+func homeSectionsFiltered(ranked []RankedWorkspace, completed map[string]bool) []SidebarSection {
+	var counts [5]int
+	total := 0
+	for i := range ranked {
+		r := &ranked[i]
 		if r.Workspace.Archived {
 			continue
 		}
-		if key := homeSection(r.Kind); key != "" {
+		if len(completed) > 0 && r.HostID == "" && completed[r.Workspace.ID] {
+			continue
+		}
+		if bi := homeSectionIndex(r.Kind); bi >= 0 {
+			counts[bi]++
+			total++
+		}
+	}
+	slab := make([]protocol.Workspace, total)
+	var buckets [5][]protocol.Workspace
+	off := 0
+	for bi, c := range counts {
+		if c > 0 {
+			buckets[bi] = slab[off : off : off+c]
+			off += c
+		}
+	}
+	for i := range ranked {
+		r := &ranked[i]
+		if r.Workspace.Archived {
+			continue
+		}
+		if len(completed) > 0 && r.HostID == "" && completed[r.Workspace.ID] {
+			continue
+		}
+		if bi := homeSectionIndex(r.Kind); bi >= 0 {
 			w := r.Workspace
 			if r.HostID != "" {
 				w.ID = RemoteHostKey(r.HostID, w.ID)
 			}
-			rows[key] = append(rows[key], w)
+			buckets[bi] = append(buckets[bi], w)
 		}
 	}
 	out := make([]SidebarSection, 0, len(HomeSectionOrder))
-	for _, key := range HomeSectionOrder {
-		if key != HomeNeedsYou && len(rows[key]) == 0 {
+	for bi, key := range HomeSectionOrder {
+		if key != HomeNeedsYou && len(buckets[bi]) == 0 {
 			continue
 		}
-		out = append(out, SidebarSection{Kind: "home", Key: key, Workspaces: rows[key]})
+		out = append(out, SidebarSection{Kind: "home", Key: key, Workspaces: buckets[bi]})
 	}
 	return out
 }
@@ -914,10 +961,11 @@ func (h *HomeState) sections() []SidebarSection {
 
 func (h *HomeState) freshSections() []SidebarSection {
 	ranked := h.shown.Get()
+	var completed map[string]bool
 	if h.app.Shell != nil {
-		ranked = slices.DeleteFunc(slices.Clone(ranked), func(r RankedWorkspace) bool { return r.HostID == "" && h.app.Shell.IsCompleted(r.Workspace.ID) })
+		completed = h.app.Shell.completedWorkspaces()
 	}
-	return HomeSections(ranked)
+	return homeSectionsFiltered(ranked, completed)
 }
 
 // ScopeHosts narrows the hosts Home's list takes to host filter filter (HomeState.HostFilter): whether it takes the active host active, and which remote hosts. An empty filter, or one that names no host, takes them all.

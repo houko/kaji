@@ -111,32 +111,75 @@ func remoteHostStatus(linkOnline, failed bool, fetched, now time.Time) RemoteHos
 
 // visibleRemoteHosts are the remote hosts the rankings show, sorted by name: a host the active daemon links to and the app also reaches with a session of its own shows once, through the session, which streams, unless only the link is up; a host that is the active daemon itself does not show.
 func visibleRemoteHosts(hosts map[string]RemoteHost, self string) []RemoteHost {
-	linked := map[string]bool{}
+	if len(hosts) == 0 {
+		return nil
+	}
+	hasHub, hasDirect := false, false
 	for _, h := range hosts {
-		if h.Hub && h.Status != RemoteOffline {
-			linked[h.ServerID] = true
+		if h.Hub {
+			hasHub = true
+		} else {
+			hasDirect = true
+		}
+		if hasHub && hasDirect {
+			break
 		}
 	}
-	direct := map[string]bool{}
-	for _, h := range hosts {
-		if !h.Hub && (h.Status != RemoteOffline || !linked[h.ServerID]) {
-			direct[h.ServerID] = true
+	var linked, direct map[string]bool
+	if hasHub && hasDirect {
+		linked = make(map[string]bool, len(hosts))
+		for _, h := range hosts {
+			if h.Hub && h.Status != RemoteOffline {
+				linked[h.ServerID] = true
+			}
+		}
+		direct = make(map[string]bool, len(hosts))
+		for _, h := range hosts {
+			if !h.Hub && (h.Status != RemoteOffline || !linked[h.ServerID]) {
+				direct[h.ServerID] = true
+			}
 		}
 	}
 	out := make([]RemoteHost, 0, len(hosts))
 	for _, h := range hosts {
-		if h.ServerID != "" && (h.ServerID == self || h.Hub && direct[h.ServerID] || !h.Hub && !direct[h.ServerID]) {
-			continue
+		if h.ServerID != "" {
+			if h.ServerID == self {
+				continue
+			}
+			if hasHub && hasDirect {
+				if h.Hub && direct[h.ServerID] || !h.Hub && !direct[h.ServerID] {
+					continue
+				}
+			}
 		}
 		out = append(out, h)
 	}
-	slices.SortFunc(out, func(a, b RemoteHost) int {
-		if c := strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); c != 0 {
-			return c
-		}
-		return strings.Compare(a.ID, b.ID)
-	})
+	if len(out) > 1 {
+		slices.SortFunc(out, func(a, b RemoteHost) int {
+			if c := compareFoldASCII(a.Name, b.Name); c != 0 {
+				return c
+			}
+			return strings.Compare(a.ID, b.ID)
+		})
+	}
 	return out
+}
+
+type remoteHostsSnapshot struct {
+	list []RemoteHost
+	byID map[string]int
+}
+
+func buildRemoteHostsSnapshot(hosts map[string]RemoteHost, self string) remoteHostsSnapshot {
+	list := visibleRemoteHosts(hosts, self)
+	if len(list) == 0 {
+		return remoteHostsSnapshot{}
+	}
+	byID := make(map[string]int, len(list))
+	for i := range list {
+		byID[list[i].ID] = i
+	}
+	return remoteHostsSnapshot{list: list, byID: byID}
 }
 
 // syncHubHosts folds the active daemon's connected hosts into hosts: one entry per enabled host that is not the active daemon, renamed and marked offline as the daemon reports its link; entries of hosts it no longer lists leave. due are the hosts to list now: linked ones never listed, or listed while their link was down.
@@ -214,20 +257,26 @@ func (s *AppState) initRemoteSessions(cx *core.Scope) {
 	var tick func()
 	tick = func() {
 		now := cx.Now()
-		linked := map[string]bool{}
-		for _, c := range s.HubHosts.GetUntracked() {
-			linked[c.ID] = c.Status == "online"
-		}
-		for _, h := range visibleRemoteHosts(s.RemoteSessions.GetUntracked(), s.ServerInfo.GetUntracked().ServerID) {
-			last := h.Fetched
-			if t := s.remoteSessions.tried[h.ID]; t.After(last) {
-				last = t
+		hubs := s.HubHosts.GetUntracked()
+		remotes := s.RemoteSessions.GetUntracked()
+		if len(hubs) > 0 && len(remotes) > 0 {
+			linked := make(map[string]bool, len(hubs))
+			for i := range hubs {
+				linked[hubs[i].ID] = hubs[i].Status == "online"
 			}
-			if h.Hub && linked[h.ID] && now.Sub(last) >= remoteSessionsPoll {
-				s.pollRemoteHost(h.ID)
+			for _, h := range visibleRemoteHosts(remotes, s.ServerInfo.GetUntracked().ServerID) {
+				last := h.Fetched
+				if t := s.remoteSessions.tried[h.ID]; t.After(last) {
+					last = t
+				}
+				if h.Hub && linked[h.ID] && now.Sub(last) >= remoteSessionsPoll {
+					s.pollRemoteHost(h.ID)
+				}
 			}
 		}
-		s.markStaleRemoteHosts(now)
+		if len(remotes) > 0 {
+			s.markStaleRemoteHosts(now)
+		}
 		cx.AfterFunc(remoteSessionsTick, tick)
 	}
 	cx.AfterFunc(remoteSessionsTick, tick)
@@ -387,7 +436,35 @@ func (s *AppState) upsertRemoteWorkspace(hostID string, w protocol.Workspace) {
 
 // RemoteHosts are the remote hosts the rankings show (tracked), sorted by name.
 func (s *AppState) RemoteHosts() []RemoteHost {
+	if s.remoteHostsMemo != nil {
+		return s.remoteHostsMemo.Get().list
+	}
 	return visibleRemoteHosts(s.RemoteSessions.Get(), s.ServerInfo.Get().ServerID)
+}
+
+// RemoteHostName returns the display name of visible remote host id, falling back to id (tracked).
+func (s *AppState) RemoteHostName(id string) string {
+	if id == "" {
+		return ""
+	}
+	if s.remoteHostsMemo != nil {
+		snap := s.remoteHostsMemo.Get()
+		if idx, ok := snap.byID[id]; ok {
+			if name := snap.list[idx].Name; name != "" {
+				return name
+			}
+		}
+		return id
+	}
+	for _, h := range s.RemoteHosts() {
+		if h.ID == id {
+			if h.Name != "" {
+				return h.Name
+			}
+			return id
+		}
+	}
+	return id
 }
 
 // RemoteHost returns the remote host with ID id (tracked).

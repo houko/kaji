@@ -166,19 +166,27 @@ func (s *AppState) QuestionAnswerOf(q protocol.SessionQuestionRequest) QuestionA
 	if a, ok := s.QuestionAnswers.Get()[q.ID]; ok {
 		return a
 	}
-	a := QuestionAnswer{Picked: map[string]string{}}
-	for _, item := range q.Questions {
+	var picked map[string]string
+	for i := range q.Questions {
+		item := &q.Questions[i]
 		if len(item.Options) > 0 && !item.MultiSelect {
-			a.Picked[QuestionAnswerKey(item)] = item.Options[0].Label
+			if picked == nil {
+				picked = make(map[string]string, len(q.Questions))
+			}
+			picked[QuestionAnswerKey(*item)] = item.Options[0].Label
 		}
 	}
-	return a
+	return QuestionAnswer{Picked: picked}
 }
 
 // updateQuestionAnswer replaces q's answer with what edit makes of a copy of it.
 func (s *AppState) updateQuestionAnswer(q protocol.SessionQuestionRequest, edit func(a *QuestionAnswer)) {
 	a := core.Untracked(s.Scope, func() QuestionAnswer { return s.QuestionAnswerOf(q) })
-	a.Picked = maps.Clone(a.Picked)
+	if a.Picked == nil {
+		a.Picked = make(map[string]string, 1)
+	} else {
+		a.Picked = maps.Clone(a.Picked)
+	}
 	edit(&a)
 	s.QuestionAnswers.Update(func(m map[string]QuestionAnswer) map[string]QuestionAnswer {
 		next := maps.Clone(m)
@@ -263,6 +271,9 @@ func (s *AppState) SubmitQuestion(q protocol.SessionQuestionRequest) {
 	}
 	req.Answers = maps.Clone(a.Picked)
 	if notes != "" {
+		if req.Answers == nil {
+			req.Answers = make(map[string]string, 1)
+		}
 		req.Answers[protocol.QuestionNotes] = notes
 	}
 	req.Attachments = s.QuestionDraftAttachments(q.ID)

@@ -423,8 +423,8 @@ func TestWorktreeStaysWhileTheWorkspacesCannotBeListed(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	// SQLite lets a text key be NULL, which ends the reading of the whole list.
-	if _, err := db.ExecContext(f.ctx, `INSERT INTO workspaces (id, cwd, data, updated_at) VALUES (NULL, '', '{}', 0)`); err != nil {
+	// Nobody can tell which folder this workspace uses: its record cannot be read, and SQLite lets its text key be NULL.
+	if _, err := db.ExecContext(f.ctx, `INSERT INTO workspaces (id, cwd, data, updated_at) VALUES (NULL, '', 'damaged', 0)`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.cl.ArchiveWorkspaceWithWorktree(f.ctx, f.ws.ID, true); err == nil || !strings.Contains(err.Error(), "could not tell whether another workspace uses") {

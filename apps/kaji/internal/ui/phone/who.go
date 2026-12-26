@@ -40,10 +40,8 @@ func SpaceWork(w protocol.Workspace, a protocol.SessionSnapshot) string {
 
 // SpaceName is what a list calls workspace w of the active host, the same as its conversation does (tracked).
 func SpaceName(app *state.AppState, w protocol.Workspace) string {
-	for _, r := range app.Control.Rows.Get() {
-		if r.HostID == "" && r.Workspace.ID == w.ID {
-			return cmp.Or(SpaceWork(w, r.Session), w.ID)
-		}
+	if r, ok := app.Control.MainWorkspaceRow(w.ID); ok {
+		return cmp.Or(SpaceWork(w, r.Session), w.ID)
 	}
 	return w.Title
 }
@@ -51,24 +49,14 @@ func SpaceName(app *state.AppState, w protocol.Workspace) string {
 // RowPlace is where the row's work is: its project, or the other computer it runs on (tracked).
 func RowPlace(app *state.AppState, r state.ControlRow) string {
 	if r.HostID != "" {
-		for _, h := range app.RemoteHosts() {
-			if h.ID == r.HostID {
-				return cmp.Or(h.Name, h.ID)
-			}
-		}
-		return r.HostID
+		return app.RemoteHostName(r.HostID)
 	}
 	return ProjectName(app, r.Workspace.ProjectID)
 }
 
 // ProjectName is the name of project id on the active host, "" for none (tracked).
 func ProjectName(app *state.AppState, id string) string {
-	for _, p := range app.Projects.Get() {
-		if p.ID == id && id != "" {
-			return p.Name
-		}
-	}
-	return ""
+	return app.ProjectName(id)
 }
 
 // RowBadge is what r's avatar says about it.
@@ -89,9 +77,10 @@ func RowBadge(r state.ControlRow) Badge {
 // BotFace is a bot's portrait: that of the employee it works as, else one picked by its name (tracked).
 func BotFace(app *state.AppState, b protocol.Bot) string {
 	if studio := app.Shell.Studio.Get(); studio != nil && b.ID != "" {
-		for _, e := range studio.Staff.Get() {
-			if e.ID == b.ID {
-				return Face(e)
+		staff := studio.Staff.Get()
+		for i := range staff {
+			if staff[i].ID == b.ID {
+				return Face(staff[i])
 			}
 		}
 	}

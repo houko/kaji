@@ -2,7 +2,6 @@ package state
 
 import (
 	"net/netip"
-	"net/url"
 	"strings"
 	"time"
 
@@ -11,12 +10,11 @@ import (
 
 // lanHost is the host of a direct daemon URL on the local network: a private or link-local address or a .local name, which iOS 14+ and macOS 15+ keep from the app until the user allows Local Network access. Loopback, public and Tailscale addresses answer "".
 func lanHost(rawURL string) string {
-	u, err := url.Parse(rawURL)
-	if err != nil {
+	_, h, ok := URLHost(rawURL)
+	if !ok || h == "" {
 		return ""
 	}
-	h := u.Hostname()
-	if strings.HasSuffix(strings.ToLower(h), ".local") {
+	if len(h) >= 6 && strings.EqualFold(h[len(h)-6:], ".local") {
 		return h
 	}
 	ip, err := netip.ParseAddr(h)

@@ -57,13 +57,14 @@ func sameTurnDiffs(a, b []TurnDiff) bool {
 // TurnDiffs lists the turns of a session's timeline that have a start checkpoint, newest first. A turn without an end checkpoint is listed only when it is the latest, since only the running turn can still be compared with the working tree.
 func TurnDiffs(rows []protocol.TimelineRow) []TurnDiff {
 	var out []TurnDiff
-	for _, r := range rows {
+	for i := range rows {
+		r := &rows[i]
 		if r.Retired || r.Item.CheckpointRef == "" || r.Item.TurnID == "" {
 			continue
 		}
 		prompt := strings.TrimSpace(r.Item.Text)
-		if i := strings.IndexByte(prompt, '\n'); i >= 0 {
-			prompt = prompt[:i]
+		if nl := strings.IndexByte(prompt, '\n'); nl >= 0 {
+			prompt = prompt[:nl]
 		}
 		out = append(out, TurnDiff{TurnID: r.Item.TurnID, PromptSeq: r.Sequence, Prompt: prompt, FromRef: r.Item.CheckpointRef, ToRef: r.Item.EndCheckpointRef, Stat: r.Item.TurnDiff})
 	}
@@ -96,30 +97,54 @@ func ReconcileTurnSelection(selected string, turns []TurnDiff) string {
 
 // DiffFileFingerprint identifies a changed file's current content: git's blob id of its new text, or of the text a deleted file had, whether the diff carries that text or only its id, else a hash of its patch and counts. Marking a file viewed remembers it, so a later change reopens the file, while loading its diff does not.
 func DiffFileFingerprint(f protocol.CheckoutDiffFile) string {
-	blob := func(content string) string {
-		return sha1Hex("blob " + strconv.Itoa(len(content)) + "\x00" + content)
-	}
 	switch {
 	case f.NewBlob != "":
 		return f.NewBlob
 	case f.NewContent != "" || (f.Patch == "" && f.Status != "deleted" && !f.Binary && !f.TooLarge && !f.Deferred):
-		return blob(f.NewContent)
+		return gitBlobSHA1Hex(f.NewContent)
 	case f.Status == "deleted" && f.OldBlob != "":
 		return "deleted " + f.OldBlob
 	case f.Status == "deleted" && f.OldContent != "":
-		return "deleted " + blob(f.OldContent)
+		return "deleted " + gitBlobSHA1Hex(f.OldContent)
 	}
 	// A new file is untracked in the working tree and added once a turn's snapshot or the index has it; the content is the same, so is the fingerprint.
 	status := f.Status
 	if status == "untracked" {
 		status = "added"
 	}
-	return sha1Hex(status + "\x00" + strconv.Itoa(f.Additions) + "\x00" + strconv.Itoa(f.Deletions) + "\x00" + f.Patch)
+	h := sha1.New()
+	var hdr [64]byte
+	b := hdr[:0]
+	b = append(b, status...)
+	b = append(b, 0)
+	b = strconv.AppendInt(b, int64(f.Additions), 10)
+	b = append(b, 0)
+	b = strconv.AppendInt(b, int64(f.Deletions), 10)
+	b = append(b, 0)
+	h.Write(b)
+	if len(f.Patch) > 0 {
+		h.Write(unsafe.Slice(unsafe.StringData(f.Patch), len(f.Patch)))
+	}
+	var sum [sha1.Size]byte
+	var dst [sha1.Size * 2]byte
+	hex.Encode(dst[:], h.Sum(sum[:0]))
+	return string(dst[:])
 }
 
-func sha1Hex(s string) string {
-	sum := sha1.Sum([]byte(s))
-	return hex.EncodeToString(sum[:])
+func gitBlobSHA1Hex(content string) string {
+	h := sha1.New()
+	var hdr [32]byte
+	b := append(hdr[:0], "blob "...)
+	b = strconv.AppendInt(b, int64(len(content)), 10)
+	b = append(b, 0)
+	h.Write(b)
+	if len(content) > 0 {
+		h.Write(unsafe.Slice(unsafe.StringData(content), len(content)))
+	}
+	var sum [sha1.Size]byte
+	var dst [sha1.Size * 2]byte
+	hex.Encode(dst[:], h.Sum(sum[:0]))
+	return string(dst[:])
 }
 
 // diffReviewMaxEntries bounds the remembered collapsed scopes and viewed files; the oldest go first.
@@ -414,7 +439,11 @@ func (d *DiffReviewState) Collapsed(wsID string, f protocol.CheckoutDiffFile) bo
 	if d.ViewedChanged(wsID, f) {
 		return false
 	}
-	scope := d.collapsed.Get()[collapsedKey(wsID, d.ScopeKey())]
+	collapsed := d.collapsed.Get()
+	if len(collapsed) == 0 {
+		return false
+	}
+	scope := collapsed[collapsedKey(wsID, d.ScopeKey())]
 	return slices.Contains(scope.Paths, f.Path)
 }
 
@@ -440,13 +469,21 @@ func (d *DiffReviewState) SetCollapsed(wsID, path string, collapsed bool) {
 
 // Viewed reports whether a file is marked viewed at its current content.
 func (d *DiffReviewState) Viewed(wsID string, f protocol.CheckoutDiffFile) bool {
-	m, ok := d.viewed.Get()[viewedKey(wsID, f.Path)]
+	viewed := d.viewed.Get()
+	if len(viewed) == 0 {
+		return false
+	}
+	m, ok := viewed[viewedKey(wsID, f.Path)]
 	return ok && m.Fingerprint == DiffFileFingerprint(f)
 }
 
 // ViewedChanged reports a file marked viewed whose content changed since (t3code's "Changed" state).
 func (d *DiffReviewState) ViewedChanged(wsID string, f protocol.CheckoutDiffFile) bool {
-	m, ok := d.viewed.Get()[viewedKey(wsID, f.Path)]
+	viewed := d.viewed.Get()
+	if len(viewed) == 0 {
+		return false
+	}
+	m, ok := viewed[viewedKey(wsID, f.Path)]
 	return ok && m.Fingerprint != DiffFileFingerprint(f)
 }
 

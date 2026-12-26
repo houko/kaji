@@ -1,8 +1,6 @@
 package chatview
 
 import (
-	"strings"
-
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -57,10 +55,11 @@ func (r *Recall) show(messages []string, index int) (string, bool) {
 func SentMessages(rows []protocol.TimelineRow) []string {
 	var out []string
 	for i := len(rows) - 1; i >= 0; i-- {
-		if rows[i].Item.Type != protocol.TimelineUserMessage {
+		r := &rows[i]
+		if r.Item.Type != protocol.TimelineUserMessage {
 			continue
 		}
-		if t := rows[i].Item.Text; strings.TrimSpace(t) != "" {
+		if t := r.Item.Text; hasNonSpace(t) {
 			out = append(out, t)
 		}
 	}
