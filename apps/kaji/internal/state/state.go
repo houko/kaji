@@ -818,7 +818,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		SidebarGroupByProj:   core.NewSignal(cx, false),
 		FleetViewMode:        core.NewSignal(cx, "lanes"),
 		ArenaLauncherOpen:    core.NewSignal(cx, false),
-		ArenaStandings:       core.NewSignal[[]protocol.ArenaStanding](cx, nil),
+		ArenaStandings:       core.NewSignalFunc(cx, []protocol.ArenaStanding(nil), nil),
 		ListeningPorts:       core.NewSignalFunc(cx, []protocol.ListeningPort(nil), nil),
 		WorkspaceEnv:         core.NewSignalFunc(cx, map[string]string{}, nil),
 		WorkspaceEnvPath:     core.NewSignal(cx, ""),
