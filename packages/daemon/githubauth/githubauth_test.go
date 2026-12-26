@@ -75,6 +75,42 @@ func signedIn(t *testing.T, gh *githubtest.Server) (*Service, *memStore) {
 	return s, st
 }
 
+// slowStore runs during after it read a value.
+type slowStore struct {
+	*memStore
+	during func()
+}
+
+func (s slowStore) Get(k string) (string, bool, error) {
+	v, ok, err := s.memStore.Get(k)
+	s.during()
+	return v, ok, err
+}
+
+func TestStatusWhileTheSignInEnds(t *testing.T) {
+	s, st := newService(t, githubtest.New(t), githubtest.ClientID)
+	s.pending = &flow{cancel: func() {}}
+	s.opts.Store = slowStore{st, func() {
+		ended := make(chan struct{})
+		go func() {
+			defer close(ended)
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.pending = nil
+			if err := s.save(stored{Token: &oauth2.Token{AccessToken: githubtest.Token}, Login: githubtest.Login}); err != nil {
+				t.Error(err)
+			}
+		}()
+		select {
+		case <-ended:
+		case <-time.After(100 * time.Millisecond):
+		}
+	}}
+	if got, err := s.Status(); err != nil || got.Pending == nil && !got.Connected {
+		t.Fatalf("neither waiting nor signed in: %+v, %v", got, err)
+	}
+}
+
 func TestSignIn(t *testing.T) {
 	gh := githubtest.New(t)
 	s, _ := newService(t, gh, githubtest.ClientID)
