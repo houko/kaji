@@ -941,6 +941,10 @@ settingsEnterToSendDetail:
   message: Send messages on Return; use Shift+Return for a newline
 settingsEnterToSendOffDetail:
   message: "Return starts a new line; {key} sends"
+settingsLaunchAtLogin:
+  message: "Start Kaji when you log in"
+settingsLaunchAtLoginRefused:
+  message: "Your system keeps this off. Turn Kaji on in the system's login items."
 settingsPrivacy:
   message: "Privacy"
 settingsCrashReports:

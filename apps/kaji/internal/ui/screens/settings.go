@@ -532,6 +532,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						OnChange: func(v bool) { _ = app.EnterToSend.Set(v) },
 					},
 				})),
+				launchAtLoginRow(cx, app),
 			},
 		},
 		motion.FormSection{
