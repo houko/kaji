@@ -96,6 +96,22 @@ func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, st
 	return core.View{Style: style.Merge(core.Style{Position: core.Relative, Overflow: core.Hidden}), Children: []core.Node{source, quote.button(cx)}}
 }
 
+// utf16Len returns the UTF-16 code unit length of s without allocating.
+func utf16Len(s string) int {
+	if isASCIIString(s) {
+		return len(s)
+	}
+	n := 0
+	for _, r := range s {
+		if u := utf16.RuneLen(r); u > 0 {
+			n += u
+		} else {
+			n++
+		}
+	}
+	return n
+}
+
 // revealSelection is what r selects in a text of lines lines. A file can have changed since something named a place in it: a line past its end is its last one.
 func revealSelection(r state.EditorReveal, lines int, line func(int) string) editor.Selection {
 	last := max(lines-1, 0)
@@ -104,7 +120,7 @@ func revealSelection(r state.EditorReveal, lines int, line func(int) string) edi
 		return editor.Selection{Anchor: at, Head: editor.Position{Line: at.Line, Column: at.Column + r.Length}}
 	}
 	head := editor.Position{Line: min(r.EndLine-1, last), Column: r.EndColumn}
-	if width := len(utf16.Encode([]rune(line(head.Line)))); head.Column == 0 || head.Column > width {
+	if width := utf16Len(line(head.Line)); head.Column == 0 || head.Column > width {
 		head.Column = width
 	}
 	if head.Line == at.Line && head.Column <= at.Column {

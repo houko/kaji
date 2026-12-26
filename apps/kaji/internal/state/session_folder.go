@@ -24,8 +24,12 @@ func (s *AppState) SelectedSessionFolder() SessionFolder {
 		return SessionFolder{}
 	}
 	f := SessionFolder{SessionID: ag.ID, Dir: ag.WorkFolder}
-	for _, w := range s.Workspaces.Get() {
-		if w.Archived || !sameWorktree(f.Dir, w.Cwd) {
+	dirNorm := trimSlashPath(f.Dir)
+	dirBase := baseName(f.Dir)
+	workspaces := s.Workspaces.Get()
+	for i := range workspaces {
+		w := &workspaces[i]
+		if w.Archived || !sameWorktreePrecomputed(f.Dir, dirNorm, dirBase, w.Cwd) {
 			continue
 		}
 		if w.ID == ag.WorkspaceID {
@@ -37,10 +41,23 @@ func (s *AppState) SelectedSessionFolder() SessionFolder {
 	return f
 }
 
+func trimSlashPath(p string) string {
+	if strings.IndexByte(p, '\\') >= 0 {
+		p = strings.ReplaceAll(p, `\`, "/")
+	}
+	return strings.TrimRight(p, "/")
+}
+
+func sameWorktreePrecomputed(resolved, resolvedNorm, resolvedBase, dir string) bool {
+	if resolvedNorm == trimSlashPath(dir) {
+		return true
+	}
+	return resolvedBase == baseName(dir) && samePath(resolved, dir)
+}
+
 // sameWorktree compares the resolved path of a worktree on the host with the folder of a workspace there. Only folders of the same name are looked up on this disk, which is not the host's when it is another computer.
 func sameWorktree(resolved, dir string) bool {
-	slashes := func(p string) string { return strings.TrimRight(strings.ReplaceAll(p, `\`, "/"), "/") }
-	return slashes(resolved) == slashes(dir) || baseName(resolved) == baseName(dir) && samePath(resolved, dir)
+	return sameWorktreePrecomputed(resolved, trimSlashPath(resolved), baseName(resolved), dir)
 }
 
 // OpenSessionFolder shows the workspace of f, which it first adds when there is none. The session stays in its own.
