@@ -1435,6 +1435,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			GitHost:                  true,
 			IssueCards:               true,
 			BoardProjects:            true,
+			BoardPause:               true,
 			SessionBrief:             true,
 			StoredRules:              true,
 			SaveFileData:             true,

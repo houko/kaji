@@ -2627,6 +2627,10 @@ boardModel:
   message: 模型
 boardBaseBranch:
   message: 基准分支
+boardPause:
+  message: "不自动开始的时段"
+boardPausedUntil:
+  message: "暂停至 {time}"
 boardArchiveOnAccept:
   message: 卡片通过时归档其工作区
 boardGithubProject:

@@ -81,8 +81,13 @@ func (c *Client) AcceptBoardCard(ctx context.Context, cardID string) (protocol.B
 
 // SetBoardAutoRun turns a board's auto-run on or off; concurrency 0 keeps the current number.
 func (c *Client) SetBoardAutoRun(ctx context.Context, boardID string, enabled bool, concurrency int) (protocol.Board, error) {
+	return c.UpdateBoardAutoRun(ctx, protocol.BoardAutoRunSetRequest{BoardID: boardID, Enabled: enabled, Concurrency: concurrency})
+}
+
+// UpdateBoardAutoRun is SetBoardAutoRun with the hours in which the board starts nothing.
+func (c *Client) UpdateBoardAutoRun(ctx context.Context, req protocol.BoardAutoRunSetRequest) (protocol.Board, error) {
 	var out protocol.Board
-	err := c.Call(ctx, protocol.MsgBoardAutoRunSetReq, protocol.BoardAutoRunSetRequest{BoardID: boardID, Enabled: enabled, Concurrency: concurrency}, &out)
+	err := c.Call(ctx, protocol.MsgBoardAutoRunSetReq, req, &out)
 	return out, err
 }
 

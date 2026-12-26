@@ -151,6 +151,8 @@ type ServerFeatures struct {
 	IssueCards bool `json:"issueCards,omitempty"`
 	// BoardProjects advertises the board.project.* requests.
 	BoardProjects bool `json:"boardProjects,omitempty"`
+	// BoardPause means a board can have hours in which it starts nothing (BoardAutoRunSetRequest.Pause).
+	BoardPause bool `json:"boardPause,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// StoredRules advertises the rule.* requests: the daemon keeps the rules and gives them to every session it starts.

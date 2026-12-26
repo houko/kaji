@@ -267,11 +267,12 @@ func (d *Dispatcher) SetProject(ctx context.Context, req protocol.BoardProjectSe
 	if err != nil {
 		return protocol.Board{}, err
 	}
-	d.ops.Changed(protocol.BoardChanged{BoardID: b.ID, Board: &b, Cards: cards})
+	d.changed(protocol.BoardChanged{BoardID: b.ID, Board: &b, Cards: cards})
 	if link == nil {
-		return b, nil
+		return d.timed(b), nil
 	}
-	return d.syncProject(ctx, b.ID)
+	b, err = d.syncProject(ctx, b.ID)
+	return d.timed(b), err
 }
 
 func sameProject(a, b protocol.BoardProject) bool {
@@ -311,7 +312,8 @@ func (d *Dispatcher) linkProject(boardID string, link *protocol.BoardProject) (p
 func (d *Dispatcher) SyncProject(ctx context.Context, boardID string) (protocol.Board, error) {
 	d.projectMu.Lock()
 	defer d.projectMu.Unlock()
-	return d.syncProject(ctx, boardID)
+	b, err := d.syncProject(ctx, boardID)
+	return d.timed(b), err
 }
 
 // syncProject is SyncProject for a caller that holds d.projectMu. What went wrong is kept on the board as well, since most syncs have nobody waiting for them.
@@ -351,7 +353,7 @@ func (d *Dispatcher) syncProject(ctx context.Context, boardID string) (protocol.
 	}
 	d.mu.Unlock()
 	if changed && err == nil {
-		d.ops.Changed(protocol.BoardChanged{BoardID: cur.ID, Board: &cur})
+		d.changed(protocol.BoardChanged{BoardID: cur.ID, Board: &cur})
 	}
 	return cur, errors.Join(err, syncErr)
 }

@@ -314,6 +314,7 @@ Agents you manage are now called sessions.
 - Settings > Daemon > Storage and `kaji daemon storage` show how much room Kaji takes on a computer and for what, and give back what deleted sessions left unused in the database.
 - The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone.
 - Kaji lets the display turn off again: the campus, the office, the city, the beach and the canvas of a swarm kept it on for as long as they were open, on a phone too.
+- A board that starts its cards by itself can rest at the hours you set in its settings, such as `22-6`; what runs goes on, and you can still start a card yourself. `kaji board autorun --pause` does the same.
 
 ## 0.1.1 - 2026-12-25
 

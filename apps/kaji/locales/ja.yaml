@@ -2627,6 +2627,10 @@ boardModel:
   message: モデル
 boardBaseBranch:
   message: ベースブランチ
+boardPause:
+  message: "自動で開始しない時間帯"
+boardPausedUntil:
+  message: "{time} まで停止中"
 boardArchiveOnAccept:
   message: カードの承認時にワークスペースをアーカイブ
 boardGithubProject:

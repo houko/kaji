@@ -63,6 +63,10 @@ const (
 type BoardAutoRun struct {
 	Enabled     bool `json:"enabled,omitempty"`
 	Concurrency int  `json:"concurrency,omitempty"`
+	// Pause holds the hours of the day, on the clock of the daemon's computer, in which auto-run starts nothing, as NormalizePauseHours writes them. Cards that run go on, and one can be started by hand.
+	Pause string `json:"pause,omitempty"`
+	// PausedUntil is when the pause hours that auto-run is in now end. The daemon derives it as it sends the board.
+	PausedUntil *time.Time `json:"pausedUntil,omitempty"`
 }
 
 // EffectiveConcurrency is Concurrency within its bounds, DefaultBoardAutoRunConcurrency when unset.
@@ -250,11 +254,13 @@ type BoardCardAcceptRequest struct {
 	CardID string `json:"cardId"`
 }
 
-// BoardAutoRunSetRequest turns a board's auto-run on or off and sets how many cards it keeps in progress (0 keeps the current number).
+// BoardAutoRunSetRequest turns a board's auto-run on or off and sets how many cards it keeps in progress (0 keeps the current number) and the hours in which it starts nothing (nil keeps them, empty clears them).
 type BoardAutoRunSetRequest struct {
 	BoardID     string `json:"boardId"`
 	Enabled     bool   `json:"enabled"`
 	Concurrency int    `json:"concurrency,omitempty"`
+	// Pause needs a daemon with ServerFeatures.BoardPause.
+	Pause *string `json:"pause,omitempty"`
 }
 
 // BoardProjectListRequest lists the open GitHub projects of Owner, or of the owner of the board's repository when that is empty.

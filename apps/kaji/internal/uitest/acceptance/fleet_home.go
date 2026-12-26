@@ -247,11 +247,33 @@ func AcceptFleetHome(t *testing.T) {
 		list, _ := cl.ListBoards(ctx, e.proj.ID)
 		return len(list) == 1 && list[0].AutoRun.Enabled
 	})
+	// Hours around the present one pause it, and the header says until when.
+	now := time.Now()
+	until := now.Add(2 * time.Hour)
+	app.Press("id:board-settings")
+	app.WaitFor("id:board-settings-panel", 3*time.Second)
+	app.Type("id:board-pause", "at night")
+	if !app.Find("id:board-settings-save").Props.Disabled {
+		t.Fatal("pause hours that are none can be saved")
+	}
+	app.Clear("id:board-pause")
+	app.Type("id:board-pause", now.Add(-time.Hour).Format("15:04")+"-"+until.Format("15:04"))
+	e.shot("05-board-pause")
+	app.Press("id:board-settings-save")
+	app.WaitUntil(5*time.Second, func() bool {
+		list, _ := cl.ListBoards(ctx, e.proj.ID)
+		return len(list) == 1 && list[0].AutoRun.Enabled && list[0].AutoRun.PausedUntil != nil
+	})
+	app.WaitFor("id:board-paused", 5*time.Second)
+	if text := app.Find("id:board-paused").Text(); !strings.Contains(text, until.Format("15:04")) {
+		t.Fatalf("the board says it is %q", text)
+	}
 	app.Press("id:board-autorun")
 	app.WaitUntil(5*time.Second, func() bool {
 		list, _ := cl.ListBoards(ctx, e.proj.ID)
 		return len(list) == 1 && !list[0].AutoRun.Enabled
 	})
+	app.WaitForGone("id:board-paused", 5*time.Second)
 
 	// A started card lands in review; Send back with a message runs it again, then Accept finishes it.
 	if _, err := cl.UpsertBoardCard(ctx, protocol.BoardCard{BoardID: board.ID, Title: "Health check", Prompt: "Add a /healthz endpoint"}); err != nil {
