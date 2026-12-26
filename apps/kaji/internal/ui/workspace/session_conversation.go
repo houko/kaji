@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -109,19 +108,16 @@ func newSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		searching := conv.SearchOpen() && conv.Search().Query() != ""
 		var turnOpen func(int64) bool
 		var groupClosed func(string) bool
-		if searching || len(open) == 0 {
-			turnOpen = func(int64) bool { return searching }
-			groupClosed = func(string) bool { return false }
-		} else {
+		if searching {
+			turnOpen = func(int64) bool { return true }
+		} else if len(open) > 0 {
 			draftKey := app.Chat.SessionDraftKey(id)
 			prefix := host + "/" + id + "/"
 			turnOpen = func(seq int64) bool { return open[turnKey(draftKey, seq)] }
 			groupClosed = func(k string) bool { return open[prefix+k] }
 		}
 		var holdsFn func(int64, int64) bool
-		if held.session == "" || held.session != id {
-			holdsFn = func(int64, int64) bool { return false }
-		} else {
+		if held.session != "" && held.session == id {
 			holdsFn = func(hostSeq, last int64) bool { return held.holds(id, hostSeq, last) }
 		}
 		return chatview.ProjectReading(c.Timeline.Get(), chatview.ParseDisplay(app.Chat.Display.Get()), c.Running(), turnOpen, groupClosed, holdsFn)
@@ -498,7 +494,8 @@ func (c *sessionConversation) entryNode(cx *core.Scope, item func() chatview.Ent
 			Else: func(cx *core.Scope) core.Node { return row },
 		}
 	}
-	return core.View{Ref: ref, Children: []core.Node{c.reading.lineAbove(cx, func() string { return item().Key }), node}}
+	entryKey := core.Untracked(cx, item).Key
+	return core.View{Ref: ref, Children: []core.Node{c.reading.lineAbove(cx, func() string { return entryKey }), node}}
 }
 
 // sessionQueueDrawer shows pending messages and lets the user reorder them without interrupting the active turn.
@@ -672,7 +669,7 @@ func focusJoinedDraft(cx *core.Scope, app *state.AppState, pane string, editor *
 		cx.Untrack(func() {
 			app.Chat.QueueJoined.Set("")
 			editor.Focus()
-			end := len(utf16.Encode([]rune(draft())))
+			end := utf16Len(draft())
 			editor.SetSelection(end, end)
 		})
 	})

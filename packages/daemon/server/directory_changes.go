@@ -238,7 +238,7 @@ func (sh *structHasher) writeStringMap(m map[string]string, omitempty bool) {
 // hashing automatically falls back to reflection until the typed hasher is updated.
 var (
 	projectTypedFast   = reflect.TypeOf(protocol.Project{}).NumField() == 18
-	workspaceTypedFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 39
+	workspaceTypedFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 40
 	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 55 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
@@ -328,6 +328,7 @@ func (sh *structHasher) hashWorkspace(w *protocol.Workspace) valueFingerprint {
 	sh.writeString(w.OriginalWorkDir)
 	sh.writeString(w.ArenaStart)
 	sh.writeStringSlice(w.ArchivedSessionIDs, true)
+	sh.writeStringSlice(w.RepositoryWorktrees, true)
 	if w.WorktreeRemovalError == nil {
 		sh.writeByte(0)
 	} else {

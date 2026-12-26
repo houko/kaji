@@ -46,8 +46,10 @@ func ofWorkspace(cx *core.Scope, app *state.AppState, page func(*core.Scope) cor
 // phoneThread is the conversation of the selected workspace as the phone shows it.
 type phoneThread struct {
 	*sessionConversation
-	colors  phone.Colors
-	entries *core.Memo[[]chatview.PhoneEntry]
+	colors      phone.Colors
+	entries     *core.Memo[[]chatview.PhoneEntry]
+	entriesHost string
+	entriesSess string
 	// held is the turn that keeps its lines although it is done, as the user reads above its end.
 	held *core.Signal[int64]
 	// Each is about one message: its actions, and what they open.
@@ -79,10 +81,18 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 	t.files = newTurnFiles(cx, app, t.sessionConversation)
 	translateArrivals(cx, t.sessionConversation, readableReply)
 	t.entries = core.NewMemoFunc(cx, func() []chatview.PhoneEntry {
+		t.entriesHost = app.ActiveHostID.Get()
+		t.entriesSess = t.sessionID()
 		held := t.held.Get()
 		// Find reaches what a finished turn folded away.
 		searching := t.conv.SearchOpen() && t.conv.Search().Query() != ""
-		return chatview.PhoneTurns(t.Timeline.Get(), t.Running(), t.working(), func(turn int64) bool { return searching || turn == held })
+		var unfolded func(int64) bool
+		if searching {
+			unfolded = func(int64) bool { return true }
+		} else if held != 0 {
+			unfolded = func(turn int64) bool { return turn == held }
+		}
+		return chatview.PhoneTurns(t.Timeline.Get(), t.Running(), t.working(), unfolded)
 	}, nil)
 	// A turn that ends folds only once the user is back at the end, so nothing moves under what they read.
 	cx.Effect(func() {
