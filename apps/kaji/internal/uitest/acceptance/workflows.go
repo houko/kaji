@@ -346,8 +346,8 @@ func OrcaFeaturesVisualAcceptance(t *testing.T) {
 	// 2. Session Fleet Dashboard with live Parallel Worktree Arena comparison + KPI cards
 	app.WaitFor("id:screen-fleet", 8*time.Second)
 	app.WaitFor("id:fleet-arena-section", 8*time.Second)
-	app.WaitFor("id:fleet-arena-section >> text:Check failed", 30*time.Second)
-	app.WaitFor("id:fleet-arena-section >> text:cache.go is missing", 3*time.Second)
+	app.WaitFor("id:fleet-arena-section >> text:Check failed >> nth=1", 30*time.Second)
+	app.WaitFor("id:fleet-arena-section >> text:cache.go is missing >> nth=1", 3*time.Second)
 	app.Settle()
 	app.Screenshot("38-desktop-fleet-dashboard")
 
