@@ -4199,6 +4199,14 @@ schedulesPresetInterval:
   message: "一定間隔"
 schedulesPresetEventOnly:
   message: "イベント時のみ"
+schedulesPresetOnce:
+  message: "指定した時刻に1回だけ"
+schedulesAt:
+  message: "実行時刻"
+schedulesOnceAt:
+  message: "1回 · {time}"
+schedulesTimeLimit:
+  message: "1回あたりの制限時間"
 schedulesInterval:
   message: "間隔"
 schedulesTimezone:

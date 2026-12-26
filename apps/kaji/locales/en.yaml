@@ -4286,6 +4286,14 @@ schedulesPresetInterval:
   message: "Fixed interval"
 schedulesPresetEventOnly:
   message: "Only on events"
+schedulesPresetOnce:
+  message: "Once, at a set time"
+schedulesAt:
+  message: "Run at"
+schedulesOnceAt:
+  message: "Once · {time}"
+schedulesTimeLimit:
+  message: "Time limit per run"
 schedulesInterval:
   message: "Interval"
 schedulesTimezone:

@@ -4199,6 +4199,14 @@ schedulesPresetInterval:
   message: "固定间隔"
 schedulesPresetEventOnly:
   message: "仅由事件触发"
+schedulesPresetOnce:
+  message: "在指定时间运行一次"
+schedulesAt:
+  message: "运行时间"
+schedulesOnceAt:
+  message: "一次 · {time}"
+schedulesTimeLimit:
+  message: "每次运行的时限"
 schedulesInterval:
   message: "间隔"
 schedulesTimezone:
