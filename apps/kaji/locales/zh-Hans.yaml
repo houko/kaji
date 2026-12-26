@@ -2539,6 +2539,8 @@ boardCardMoveLeft:
   message: 左移
 boardCardMoveRight:
   message: 右移
+boardCardOpenIssue:
+  message: "打开 Issue {ref}"
 boardProject:
   message: 项目
 boardSelect:
@@ -2747,6 +2749,10 @@ gitIssuesEmpty:
   message: 暂无已加载的 Issue（需要已登录该仓库所在平台的 gh、glab 或 tea）
 gitIssueStartWorktree:
   message: 创建 Worktree
+gitIssueToBoard:
+  message: 加入看板
+gitIssueOnBoard:
+  message: 已在看板
 gitChecksSendSession:
   message: 将失败检查交给会话修复
 settingsAccess:
@@ -4647,6 +4653,10 @@ settingsUsageLimitAutoResume:
   message: 用量上限重置后自动继续
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续
+settingsFailedChecks:
+  message: 把失败的检查交给会话
+settingsFailedChecksDetail:
+  message: "会话创建的拉取请求检查失败时，会话自动开始修复，最多连续三次"
 settingsReviewAutoSend:
   message: 自动发送审查结果
 settingsReviewAutoSendDetail:
@@ -4961,6 +4971,14 @@ shortcutScopeReview:
   message: 审阅
 shortcutScopeDispatch:
   message: 派发栏
+windowPicture:
+  message: "附上最前面窗口的截图"
+windowPictureNone:
+  message: "最前面没有可以截图的窗口"
+windowPictureRefused:
+  message: "Kaji 还不能看到其他应用的窗口。请在系统设置中允许，然后重新打开 Kaji。"
+windowPictureAllow:
+  message: "允许"
 quickTask:
   message: "快速任务"
 shortcutScopeSystem:
@@ -6022,6 +6040,10 @@ eventLockGranted:
   message: "已获得锁 {name}"
 eventLockLost:
   message: "已失去锁 {name}"
+eventChecksFailed:
+  message: "{name} 的检查失败了"
+eventChecksGivenUp:
+  message: "{name} 的检查试了三次仍然失败。要继续，请给会话发一条消息。"
 eventShowMessage:
   message: "显示消息"
 chatTurnTook:
@@ -8763,3 +8785,49 @@ laterNotSent:
   message: "未能发送：{error}"
 referenceCopy:
   message: "复制为引用"
+explorerAddFiles:
+  message: "添加文件…"
+explorerDropHint:
+  message: "添加到 {folder}"
+explorerAddPreparing:
+  message: "正在准备文件…"
+explorerAddProgress:
+  message: "{name} · 第 {number} 个，共 {count} 个"
+explorerAddStop:
+  message: "停止"
+explorerAddRetry:
+  message: "重试"
+explorerAddDismiss:
+  message: "关闭"
+explorerAddFailed:
+  message: "{count, plural, other {有 # 项未能添加}}"
+explorerAddFailedMore:
+  message: "{count, plural, other {另有 # 项}}"
+explorerAddFailedElsewhere:
+  message: "{count, plural, other {有 # 项未能送达 {folder}}}"
+explorerAddedOne:
+  message: "已将 {name} 添加到 {folder}"
+explorerAdded:
+  message: "{count, plural, other {已将 # 项添加到 {folder}}}"
+explorerAddLinksLeftOut:
+  message: "{count, plural, other {其中 # 个链接未添加。}}"
+explorerAddStopped:
+  message: "{count, plural, other {已停止，{folder} 收到 # 个文件}}"
+explorerAddTooMany:
+  message: "一次最多添加 {count} 个文件"
+explorerAddOffline:
+  message: "尚未连接到此工作区所在的电脑"
+explorerAddHostOutdated:
+  message: "“{host}”上的 Kaji 版本过旧，无法添加文件。请在该主机上更新。"
+explorerAddTooLarge:
+  message: "超过 {size}"
+explorerAddNotAFile:
+  message: "不是文件"
+modelFavorites:
+  message: "收藏"
+modelAll:
+  message: "全部模型"
+modelFavoriteAdd:
+  message: "添加到收藏"
+modelFavoriteRemove:
+  message: "从收藏中移除"

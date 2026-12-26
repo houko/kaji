@@ -78,6 +78,7 @@ func AcceptSettings(t *testing.T) {
 	}{
 		{"settings-terminal-hooks-switch", func(c protocol.DaemonConfig) bool { return c.EnableTerminalAgentHooks }},
 		{"settings-browser-tools-switch", func(c protocol.DaemonConfig) bool { return c.BrowserTools }},
+		{"settings-failed-checks-switch", func(c protocol.DaemonConfig) bool { return c.SendFailedChecks }},
 		{"settings-usage-limit-auto-resume-switch", func(c protocol.DaemonConfig) bool { return c.UsageLimitAutoResume }},
 		{"settings-review-auto-send-switch", func(c protocol.DaemonConfig) bool { return c.Review.AutoSend }},
 	} {

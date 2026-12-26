@@ -2571,6 +2571,8 @@ boardCardMoveLeft:
   message: Move left
 boardCardMoveRight:
   message: Move right
+boardCardOpenIssue:
+  message: "Open issue {ref}"
 boardProject:
   message: Project
 boardSelect:
@@ -2783,6 +2785,10 @@ gitIssuesEmpty:
   message: No open issues loaded (requires gh, glab, or tea signed in to this repository's forge)
 gitIssueStartWorktree:
   message: Start Worktree
+gitIssueToBoard:
+  message: Add to Board
+gitIssueOnBoard:
+  message: On the Board
 gitChecksSendSession:
   message: Send Failing Checks to Session
 settingsAccess:
@@ -4734,6 +4740,10 @@ settingsUsageLimitAutoResume:
   message: Continue after usage limits reset
 settingsUsageLimitAutoResumeDetail:
   message: When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets
+settingsFailedChecks:
+  message: Send failed checks to the session
+settingsFailedChecksDetail:
+  message: "When checks fail on a pull request that a session opened, the session starts on them, at most three times in a row"
 settingsReviewAutoSend:
   message: Send review findings automatically
 settingsReviewAutoSendDetail:
@@ -5049,6 +5059,14 @@ shortcutScopeReview:
   message: Review
 shortcutScopeDispatch:
   message: Dispatch bar
+windowPicture:
+  message: "Attach a picture of the front window"
+windowPictureNone:
+  message: "No window is in front to take a picture of"
+windowPictureRefused:
+  message: "Kaji may not see the windows of other apps yet. Allow it in System Settings, then open Kaji again."
+windowPictureAllow:
+  message: "Allow"
 quickTask:
   message: "Quick task"
 shortcutScopeSystem:
@@ -6132,6 +6150,10 @@ eventLockGranted:
   message: "Got the lock {name}"
 eventLockLost:
   message: "Lost the lock {name}"
+eventChecksFailed:
+  message: "Checks failed on {name}"
+eventChecksGivenUp:
+  message: "The checks of {name} still fail after three tries. Write to the session to go on."
 eventShowMessage:
   message: "Show message"
 chatTurnTook:
@@ -8894,3 +8916,49 @@ laterNotSent:
   message: "Not sent: {error}"
 referenceCopy:
   message: "Copy as reference"
+explorerAddFiles:
+  message: "Add files…"
+explorerDropHint:
+  message: "Add to {folder}"
+explorerAddPreparing:
+  message: "Getting the files ready…"
+explorerAddProgress:
+  message: "{name} · {number} of {count}"
+explorerAddStop:
+  message: "Stop"
+explorerAddRetry:
+  message: "Try again"
+explorerAddDismiss:
+  message: "Dismiss"
+explorerAddFailed:
+  message: "{count, plural, one {# item was not added} other {# items were not added}}"
+explorerAddFailedMore:
+  message: "{count, plural, one {and # more} other {and # more}}"
+explorerAddFailedElsewhere:
+  message: "{count, plural, one {# item did not reach {folder}} other {# items did not reach {folder}}}"
+explorerAddedOne:
+  message: "Added {name} to {folder}"
+explorerAdded:
+  message: "{count, plural, one {Added # item to {folder}} other {Added # items to {folder}}}"
+explorerAddLinksLeftOut:
+  message: "{count, plural, one {# link in it was left out.} other {# links in it were left out.}}"
+explorerAddStopped:
+  message: "{count, plural, one {Stopped after # file for {folder}} other {Stopped after # files for {folder}}}"
+explorerAddTooMany:
+  message: "More than {count} files at once are not added"
+explorerAddOffline:
+  message: "Not connected to the computer of this workspace"
+explorerAddHostOutdated:
+  message: "Kaji on “{host}” is too old to add files. Update it on that host."
+explorerAddTooLarge:
+  message: "larger than {size}"
+explorerAddNotAFile:
+  message: "not a file"
+modelFavorites:
+  message: "Favorites"
+modelAll:
+  message: "All models"
+modelFavoriteAdd:
+  message: "Add to favorites"
+modelFavoriteRemove:
+  message: "Remove from favorites"
