@@ -89,6 +89,7 @@ Agents you manage are now called sessions.
 - A notification that starts the app, or that belongs to another of your computers, opens its conversation once that computer answers.
 - The browser opens the web servers that run on a paired computer, on a phone too, if the device was paired with owner access.
 - A port opened from Scripts or a workspace's list of ports loads in the browser tab that is already there.
+- A cloud computer whose order took minutes to go through is found and used, or destroyed if it failed, instead of being left running.
 
 ### Messages
 
