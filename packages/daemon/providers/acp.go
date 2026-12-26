@@ -4,7 +4,6 @@ package providers
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -273,6 +272,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	// 2. Open or resume ACP session
 	providerSessionID := ""
 	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
+		var refused error
 		replaying.Store(true)
 		for _, method := range acpResumeMethods(initRaw) {
 			raw, err := call(method, map[string]any{
@@ -281,6 +281,9 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 				"mcpServers": mcpList,
 			})
 			if err != nil {
+				if !acpUnknownMethod(err) {
+					refused = err
+				}
 				continue
 			}
 			providerSessionID = req.Resume.ProviderSessionID
@@ -290,6 +293,15 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 			break
 		}
 		replaying.Store(false)
+		// An agent that cannot reopen sessions at all starts a new one below.
+		if providerSessionID == "" && refused != nil && acpCanReload(initRaw) {
+			err := exitError(refused)
+			stop()
+			if acpLostSession(refused) {
+				err = &SessionLostError{Message: refused.Error()}
+			}
+			return result, err
+		}
 	}
 	if providerSessionID == "" {
 		raw, err := call("session/new", map[string]any{
@@ -2174,21 +2186,15 @@ func buildACPPromptBlocks(req TurnRequest) []map[string]any {
 			blocks = append(blocks, map[string]any{"type": "text", "text": protocol.RenderContextAttachment(a)})
 			continue
 		}
-		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
-			if b, err := store.ReadFile(a.Path); err == nil && len(b) <= 10*1024*1024 {
-				blocks = append(blocks, map[string]any{
-					"type":     "image",
-					"mimeType": a.MimeType,
-					"data":     base64.StdEncoding.EncodeToString(b),
-				})
-				continue
-			}
+		if pic, ok := openPicture(req.Cwd, a); ok {
+			blocks = append(blocks, map[string]any{"type": "image", "mimeType": pic.MimeType, "data": pic.base64()})
+			continue
 		}
 		if a.Path != "" {
 			blocks = append(blocks, map[string]any{
 				"type":     "resource_link",
 				"name":     a.Name,
-				"uri":      "file://" + a.Path,
+				"uri":      fileURI(attachedFile(req.Cwd, a.Path)),
 				"mimeType": a.MimeType,
 			})
 		}

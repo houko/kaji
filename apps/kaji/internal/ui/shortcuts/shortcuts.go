@@ -121,6 +121,8 @@ func Label(cx *core.Scope, id string) string {
 		return locales.HomeDispatch(cx)
 	case "dispatch.send.stay":
 		return locales.HomeDispatchStay(cx)
+	case state.ActionQuickTask:
+		return locales.QuickTask(cx)
 	case "pane.chat":
 		return locales.PaneChat(cx)
 	case "pane.terminal":
@@ -137,6 +139,8 @@ func Label(cx *core.Scope, id string) string {
 		return locales.PaneDesign(cx)
 	case "pane.repository":
 		return locales.PaneRepository(cx)
+	case "pane.deploy":
+		return locales.PaneDeploy(cx)
 	case "pane.canvas":
 		return locales.PaneCanvas(cx)
 	case "pane.scripts":
@@ -147,6 +151,12 @@ func Label(cx *core.Scope, id string) string {
 		return locales.ShellToggleTerminal(cx)
 	case "script.main.toggle":
 		return locales.ScriptsToggleMain(cx)
+	case "browser.tab.reopen":
+		return locales.BrowserReopenTab(cx)
+	case "chat.prompt.previous":
+		return locales.ShortcutPromptPrevious(cx)
+	case "chat.prompt.next":
+		return locales.ShortcutPromptNext(cx)
 	case "split.review":
 		return locales.PaneSplitReview(cx)
 	case "split.close":
@@ -228,6 +238,8 @@ func ScopeLabel(cx *core.Scope, scope state.ShortcutScope) string {
 		return locales.ShortcutGroupComposer(cx)
 	case state.ScopeDispatch:
 		return locales.ShortcutScopeDispatch(cx)
+	case state.ScopeSystem:
+		return locales.ShortcutScopeSystem(cx)
 	}
 	return locales.ShortcutScopeGlobal(cx)
 }
@@ -273,6 +285,9 @@ func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 			}
 			if a.Live != nil && !a.Live(app) {
 				continue
+			}
+			if a.InText {
+				opts.When = core.KeyAlways
 			}
 			id := a.ID
 			combo := app.Shell.ShortcutCombo(id)

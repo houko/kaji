@@ -349,7 +349,7 @@ func (c workContact) current(cx *core.Scope) core.Node {
 	}
 	reason := func() string {
 		if r := c.row(); r.Kind == state.AttentionFailed {
-			return strings.TrimSpace(cmp.Or(r.Session.LastError, r.Mission.WaitReason))
+			return strings.TrimSpace(cmp.Or(state.ErrorText(cx, r.Session.LastError), r.Mission.WaitReason))
 		}
 		return ""
 	}
@@ -477,6 +477,7 @@ func (c workContact) tools(cx *core.Scope) core.Node {
 			return state.BrowserURLLabel(app.BrowserURL.Get())
 		}),
 		pane(state.PaneScripts), pane(state.PaneDesign),
+		core.Show{When: app.DeployAllowed, Then: func(*core.Scope) core.Node { return pane(state.PaneDeploy) }},
 	)
 }
 

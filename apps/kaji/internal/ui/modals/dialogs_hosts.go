@@ -28,8 +28,9 @@ func parsePortField(v string) int {
 	return n
 }
 
-// sshHostFields are the add-host inputs for a daemon reached over SSH (Paseo add-remote-ssh-host-modal.tsx), with the ~/.ssh/config host picker and the step that installs and starts kaji on the host.
+// sshHostFields are the add-host inputs for a daemon reached over SSH, with the ~/.ssh/config host picker, how the connection to the host goes and the setup of a host without kaji. The address stays as it is while the setup runs.
 func sshHostFields(cx *core.Scope, app *state.AppState, errVal, target, sshPort, daemonPort, daemonPassword *core.Signal[string]) core.Node {
+	installing := func() bool { return app.SSHSetup.Run.Get().Running }
 	return core.View{
 		Style: core.Style{Gap: 12},
 		Children: []core.Node{
@@ -39,44 +40,78 @@ func sshHostFields(cx *core.Scope, app *state.AppState, errVal, target, sshPort,
 					TestID:      "add-host-ssh-target",
 					Value:       target.Get,
 					OnChange:    target.Set,
+					Disabled:    installing,
 					Placeholder: "user@host",
 					LabelFunc:   func() string { return locales.HostSSHTarget(cx) },
 				}),
-			core.View{
-				Style: core.Style{Direction: core.Row, Gap: 10},
+			modalField(cx, func() string { return locales.HostSSHPort(cx) }, "",
+				motion.Input{
+					TestID:      "add-host-ssh-port",
+					Value:       sshPort.Get,
+					OnChange:    sshPort.Set,
+					Disabled:    installing,
+					Placeholder: "22",
+					LabelFunc:   func() string { return locales.HostSSHPort(cx) },
+				}),
+			sshAdvancedFields(cx, app, daemonPort, daemonPassword),
+			sshJoinResult(cx, app),
+			sshSetupPanel(cx, app, core.Show{
+				When: func() bool { return app.SSHSetup.Join.Get().NeedsInstall() },
+				Then: func(cx *core.Scope) core.Node { return sshSetupService(cx, app) },
+			}),
+		},
+	}
+}
+
+// sshAdvancedFields are the inputs for a daemon that does not run with its defaults, folded until one of them has a value or the daemon asks for its password.
+func sshAdvancedFields(cx *core.Scope, app *state.AppState, daemonPort, daemonPassword *core.Signal[string]) core.Node {
+	colors := ui.ColorsOf(cx)
+	installing := func() bool { return app.SSHSetup.Run.Get().Running }
+	open := core.NewSignal(cx, daemonPort.GetUntracked() != "" || daemonPassword.GetUntracked() != "")
+	cx.Effect(func() {
+		if app.SSHSetup.Join.Get().PasswordRefused {
+			open.Set(true)
+		}
+	})
+	title := func() string { return locales.HostSSHAdvanced(cx) }
+	return core.View{
+		Style: core.Style{Gap: 8},
+		Children: []core.Node{
+			motion.Button{
+				TestID: "add-host-ssh-advanced", LabelFunc: title, Expanded: open.Get,
+				OnPress:   func(core.PressEvent) { open.Set(!open.GetUntracked()) },
+				Style:     core.Style{Direction: core.Row, AlignSelf: core.AlignStart, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(4, 6), CornerRadius: 8},
+				StyleFunc: func() core.Style { return core.Style{FocusVisible: ui.FocusRing(2)} },
 				Children: []core.Node{
-					core.View{
-						Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)},
-						Children: []core.Node{
-							modalField(cx, func() string { return locales.HostSSHPort(cx) }, "",
-								motion.Input{
-									TestID:      "add-host-ssh-port",
-									Value:       sshPort.Get,
-									OnChange:    sshPort.Set,
-									Placeholder: "22",
-									LabelFunc:   func() string { return locales.HostSSHPort(cx) },
-								}),
-						},
-					},
-					core.View{
-						Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0)},
+					theme.IconOf(func() *core.SVG {
+						if open.Get() {
+							return lucide.ChevronDown()
+						}
+						return lucide.ChevronRight()
+					}, 14, colors.Muted),
+					theme.Textf(title, 13, ui.Regular, colors.Text),
+				},
+			},
+			motion.Reveal{
+				When: open.Get,
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{Gap: 12},
 						Children: []core.Node{
 							modalField(cx, func() string { return locales.HostDaemonPort(cx) }, "",
 								motion.Input{
 									TestID:      "add-host-daemon-port",
 									Value:       daemonPort.Get,
 									OnChange:    daemonPort.Set,
+									Disabled:    installing,
 									Placeholder: "6767",
 									LabelFunc:   func() string { return locales.HostDaemonPort(cx) },
 								}),
+							modalField(cx, func() string { return locales.HostDaemonPassword(cx) }, "", daemonPasswordInput(cx, daemonPassword, installing)),
 						},
-					},
+					}
 				},
 			},
-			modalField(cx, func() string { return locales.HostDaemonPassword(cx) }, "", daemonPasswordInput(cx, daemonPassword)),
-			sshSetupPanel(cx, app, func() {
-				app.SetupSSHHost(target.GetUntracked(), parsePortField(sshPort.GetUntracked()), parsePortField(daemonPort.GetUntracked()))
-			}),
 		},
 	}
 }
@@ -115,27 +150,28 @@ func anyTLSHostFields(cx *core.Scope, f anyTLSForm, errVal *core.Signal[string])
 		Style: core.Style{Gap: 12},
 		Children: []core.Node{
 			modalFieldErr(cx, server, errVal.Get, input("add-host-anytls-server", "home.example.com:8443", server, f.server)),
-			modalField(cx, password, "", maskedInput(cx, "add-host-anytls-password", password, f.password)),
+			modalField(cx, password, "", maskedInput(cx, "add-host-anytls-password", password, f.password, nil)),
 			modalField(cx, fingerprint, "", input("add-host-anytls-fingerprint", "SHA-256", fingerprint, f.fingerprint)),
 			modalField(cx, daemon, "", input("add-host-anytls-daemon", "192.168.1.10:6767", daemon, f.daemon)),
-			modalField(cx, credential, "", maskedInput(cx, "add-host-anytls-credential", credential, f.credential)),
+			modalField(cx, credential, "", maskedInput(cx, "add-host-anytls-credential", credential, f.credential, nil)),
 		},
 	}
 }
 
 // daemonPasswordInput is the optional remote daemon password (Paseo add-remote-ssh-host-modal.tsx).
-func daemonPasswordInput(cx *core.Scope, password *core.Signal[string]) core.Node {
-	return maskedInput(cx, "add-host-ssh-daemon-password", func() string { return locales.HostDaemonPassword(cx) }, password)
+func daemonPasswordInput(cx *core.Scope, password *core.Signal[string], disabled func() bool) core.Node {
+	return maskedInput(cx, "add-host-ssh-daemon-password", func() string { return locales.HostDaemonPassword(cx) }, password, disabled)
 }
 
 // maskedInput is a secret, masked unless the user reveals it to check what they typed.
-func maskedInput(cx *core.Scope, id string, label func() string, password *core.Signal[string]) core.Node {
+func maskedInput(cx *core.Scope, id string, label func() string, password *core.Signal[string], disabled func() bool) core.Node {
 	visible := core.NewSignal(cx, false)
 	field := func(masked bool) core.Node {
 		return motion.Input{
 			TestID:        id,
 			Value:         password.Get,
 			OnChange:      password.Set,
+			Disabled:      disabled,
 			Masked:        masked,
 			NoAutoCorrect: true,
 			LabelFunc:     label,

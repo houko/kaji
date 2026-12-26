@@ -30,11 +30,14 @@ func UsageDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 // refreshUsage reads what the open tab shows again.
 func refreshUsage(app *state.AppState) {
-	if app.Resources.UsageTab.GetUntracked() == state.UsageTabResources {
+	switch app.Resources.UsageTab.GetUntracked() {
+	case state.UsageTabResources:
 		app.Resources.RefreshSnapshot()
-		return
+	case state.UsageTabHistory:
+		app.Resources.History.Refresh()
+	default:
+		app.RefreshUsage(true)
 	}
-	app.RefreshUsage(true)
 }
 
 func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node {
@@ -58,8 +61,11 @@ func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node 
 				Children: []core.Node{
 					shellkit.MissionHeading("resource-ledger", lucide.Gauge, func() string { return locales.CampusEnergy(cx) }, func() string {
 						label := locales.UsageTabQuotas(cx)
-						if tab.Get() == state.UsageTabResources {
+						switch tab.Get() {
+						case state.UsageTabResources:
 							label = locales.UsageTabResources(cx)
+						case state.UsageTabHistory:
+							label = locales.UsageTabHistory(cx)
 						}
 						return app.ActiveHostName() + "  ·  " + label
 					}),
@@ -71,6 +77,7 @@ func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node 
 								OptionsFunc: func() []ui.Option[string] {
 									return []ui.Option[string]{
 										{Value: state.UsageTabQuotas, Label: locales.UsageTabQuotas(cx), TestID: "usage-tab-quotas"},
+										{Value: state.UsageTabHistory, Label: locales.UsageTabHistory(cx), TestID: "usage-tab-history"},
 										{Value: state.UsageTabResources, Label: locales.UsageTabResources(cx), TestID: "usage-tab-resources"},
 									}
 								},
@@ -94,7 +101,13 @@ func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node 
 							motion.Reveal{
 								When: func() bool { return tab.Get() == state.UsageTabResources },
 								Then: func(cx *core.Scope) core.Node { return usageview.Resources(cx, app) },
-								Else: func(cx *core.Scope) core.Node { return usageQuotas(cx, app) },
+								Else: func(cx *core.Scope) core.Node {
+									return motion.Reveal{
+										When: func() bool { return tab.Get() == state.UsageTabHistory },
+										Then: func(cx *core.Scope) core.Node { return usageview.History(cx, app) },
+										Else: func(cx *core.Scope) core.Node { return usageQuotas(cx, app) },
+									}
+								},
 							},
 						},
 					},

@@ -156,19 +156,89 @@ func (w *world) clickPoint(people []personHit, i int, width, height float32) (fl
 	if x1-x0 < 4 || y1-y0 < 4 {
 		return 0, 0, false
 	}
+	// Pre-filter signs and nearer people whose bounding boxes overlap [x0, y0, x1, y1].
+	var ovSigns [16]int
+	nSigns := 0
+	signsOverflow := false
+	for si := len(w.signs) - 1; si >= 0; si-- {
+		s := &w.signs[si]
+		if s.x1 < x0 || s.x0 > x1 || s.y1 < y0 || s.y0 > y1 {
+			continue
+		}
+		if nSigns < len(ovSigns) {
+			ovSigns[nSigns] = si
+			nSigns++
+		} else {
+			signsOverflow = true
+			break
+		}
+	}
+	var ovNear [16]int
+	nNear := 0
+	nearOverflow := false
+	depth := p.depth
+	for j := range people {
+		if j == i {
+			continue
+		}
+		o := &people[j]
+		if o.depth > depth || (o.depth == depth && j > i) {
+			continue
+		}
+		if o.x1 <= x0 || o.x0 >= x1 || o.y1 < y0 || o.y0 > y1 {
+			continue
+		}
+		if nNear < len(ovNear) {
+			ovNear[nNear] = j
+			nNear++
+		} else {
+			nearOverflow = true
+			break
+		}
+	}
+	sitting := w.sitting()
+	if nSigns == 0 && !signsOverflow && nNear == 0 && !nearOverflow && !sitting && w.uncovered == nil {
+		return x0 + (x1-x0)*.5, y0 + (y1-y0)*.5, true
+	}
 	for _, v := range [...]float32{.5, .3, .7, .1, .9} {
 		for _, u := range [...]float32{.5, .2, .8} {
 			x, y := x0+(x1-x0)*u, y0+(y1-y0)*v
-			if w.sitting() && overStandUp(x, y, width) {
+			if sitting && overStandUp(x, y, width) {
 				continue
 			}
-			if s, ok := w.signAt(x, y); ok {
+			var hitSign signHit
+			hasSign := false
+			if signsOverflow {
+				hitSign, hasSign = w.signAt(x, y)
+			} else {
+				for k := range nSigns {
+					s := w.signs[ovSigns[k]]
+					if x >= s.x0 && x <= s.x1 && y >= s.y0 && y <= s.y1 {
+						hitSign, hasSign = s, true
+						break
+					}
+				}
+			}
+			if hasSign {
 				// A name tag in the control room selects the same person.
-				if s.seat != p.seat || s.room != p.room {
+				if hitSign.seat != p.seat || hitSign.room != p.room {
 					continue
 				}
-			} else if coveredByNearer(people, i, x, y) {
-				continue
+			} else if nearOverflow {
+				if coveredByNearer(people, i, x, y) {
+					continue
+				}
+			} else {
+				covered := false
+				for k := range nNear {
+					if people[ovNear[k]].holds(x, y) {
+						covered = true
+						break
+					}
+				}
+				if covered {
+					continue
+				}
 			}
 			if w.uncovered == nil || w.uncovered(x, y) {
 				return x, y, true

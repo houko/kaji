@@ -7,6 +7,12 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 )
 
+// What a page without a background of its own is drawn on, as in a browser: white, or nearly black for a page in the dark scheme, whose text is light.
+const (
+	pageCanvas     core.Color = 0xffffffff
+	pageCanvasDark core.Color = 0x1e1e1eff
+)
+
 type browserTabLayerHooks struct {
 	visible   func() bool
 	onMessage func(string)
@@ -53,11 +59,15 @@ func browserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks brows
 			OnDownloadStart:         place,
 			OnDownload:              func(d core.WebDownload) { br.NoteDownload(id, d) },
 			StyleFunc: func() core.Style {
+				canvas := pageCanvas
+				if br.Console.Get()[id].Dark {
+					canvas = pageCanvasDark
+				}
 				t := tab()
 				if t.ViewportW > 0 && t.ViewportH > 0 {
-					return core.Style{Width: core.Pt(core.Points(t.ViewportW)), Height: core.Pt(core.Points(t.ViewportH)), FlexShrink: core.NoShrink}
+					return core.Style{Background: canvas, Width: core.Pt(core.Points(t.ViewportW)), Height: core.Pt(core.Points(t.ViewportH)), FlexShrink: core.NoShrink}
 				}
-				return core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
+				return core.Style{Background: canvas, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
 			},
 		}
 	}

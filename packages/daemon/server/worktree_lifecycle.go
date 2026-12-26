@@ -462,16 +462,17 @@ func (d *Daemon) allowWorkspaceSetup(ws *protocol.Workspace) error {
 		return err
 	}
 	if hash := cfg.Hash(); hash != "" {
-		proj, ok, err := d.store.GetProject(ws.ProjectID)
+		saved, ok, err := d.store.UpdateProject(ws.ProjectID, func(proj *protocol.Project) bool {
+			if slices.Contains(proj.AllowedSetupHashes, hash) {
+				return false
+			}
+			proj.AllowedSetupHashes = append(proj.AllowedSetupHashes, hash)
+			return true
+		})
 		if err != nil {
 			return err
 		}
-		if ok && !slices.Contains(proj.AllowedSetupHashes, hash) {
-			proj.AllowedSetupHashes = append(proj.AllowedSetupHashes, hash)
-			saved, err := d.store.SaveProject(proj)
-			if err != nil {
-				return err
-			}
+		if ok {
 			d.broadcastSessionEvent(protocol.MsgProjectUpdateEvent, saved)
 		}
 	}
@@ -823,17 +824,33 @@ func (d *Daemon) recreateWorktree(ctx context.Context, ws protocol.Workspace) er
 	return nil
 }
 
+// unarchiveWorkspaceRecord makes ws active again together with the sessions archived with it. Recreating the worktree and restoring the sessions takes a while, so only its own fields go onto the record as it is now, and a workspace archived or restored since ws was read stays as it is.
 func (d *Daemon) unarchiveWorkspaceRecord(ws protocol.Workspace) (protocol.Workspace, error) {
 	for _, sessionID := range ws.ArchivedSessionIDs {
 		_, _ = d.sessions.Archive(sessionID, false)
 	}
-	return d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) {
-		ws.Archived = false
-		ws.ArchivedAt = nil
-		ws.ArchivedSessionIDs = nil
-		ws.SnoozedUntil = nil
-		ws.WorktreeRemovalError = nil
+	saved, ok, err := d.store.UpdateWorkspace(ws.ID, func(cur *protocol.Workspace) bool {
+		if cur.Archived != ws.Archived {
+			return false
+		}
+		cur.Archived = false
+		cur.ArchivedAt = nil
+		cur.ArchivedSessionIDs = nil
+		cur.SnoozedUntil = nil
+		cur.WorktreeRemovalError = nil
+		return true
 	})
+	if err != nil {
+		return ws, err
+	}
+	if !ok {
+		if saved.ID == "" {
+			return ws, errors.New("workspace not found")
+		}
+		return saved, nil
+	}
+	d.broadcastSessionEvent(protocol.MsgWorkspaceUpdateEvent, saved)
+	return saved, nil
 }
 
 func isDir(path string) bool {

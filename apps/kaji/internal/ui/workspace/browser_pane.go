@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -28,12 +29,12 @@ const (
 
 // browserModel is the browser of the selected workspace without its look: its tabs, their address, design mode and the console.
 type browserModel struct {
-	app         *state.AppState
-	urlInput    *core.Signal[string]
-	consoleLogs *core.Signal[[]string]
-	wsID        func() string
-	activeID    func() string
-	activeTab   func() (state.BrowserTab, bool)
+	app       *state.AppState
+	urlInput  *core.Signal[string]
+	console   *browserConsole
+	wsID      func() string
+	activeID  func() string
+	activeTab func() (state.BrowserTab, bool)
 	// activeRef is the shown tab's web view (untracked); nil until it mounts.
 	activeRef func() *core.Ref
 	navigate  func(raw string)
@@ -43,7 +44,7 @@ type browserModel struct {
 	empty                func() bool
 	toggleDesignMode     func()
 	captureActiveElement func()
-	handleWebMessage     func(raw string)
+	handleWebMessage     func(id, raw string)
 	// loaded turns design mode on in the page tab id has loaded.
 	loaded func(id string)
 }
@@ -73,7 +74,7 @@ func newBrowserModel(cx *core.Scope, app *state.AppState) *browserModel {
 		done("", errors.New("no browser tab is shown"))
 	}
 	urlInput := core.NewSignal(cx, app.BrowserURL.GetUntracked())
-	consoleLogs := core.NewSignalFunc(cx, []string{}, nil)
+	console := newBrowserConsole(cx, app, activeID)
 
 	const designModeEnableJS = `(function(){
 if(window.__kajiDesignOn){return 'already-on';}
@@ -151,7 +152,10 @@ var b=document.getElementById('__kaji_design_box');if(b)b.remove();
 return 'design-mode-disabled';
 })()`
 
-	handleWebMessage := func(raw string) {
+	handleWebMessage := func(id, raw string) {
+		if br.NoteConsole(id, raw) {
+			return
+		}
 		var envelope struct {
 			Type string `json:"type"`
 		}
@@ -217,21 +221,11 @@ return 'design-mode-disabled';
 			var msg string
 			if err == nil && json.Unmarshal([]byte(out), &msg) == nil && strings.Contains(msg, "kaji-design-pick") {
 				if done.CompareAndSwap(false, true) {
-					cx.Post(func() { handleWebMessage(msg) })
+					cx.Post(func() { handleWebMessage(core.Untracked(cx, activeID), msg) })
 				}
 				return
 			}
 			fallbackPick()
-		})
-	}
-
-	appendLog := func(entry string) {
-		consoleLogs.Update(func(prev []string) []string {
-			next := append(append([]string(nil), prev...), entry)
-			if len(next) > 60 {
-				next = next[len(next)-60:]
-			}
-			return next
 		})
 	}
 
@@ -240,16 +234,16 @@ return 'design-mode-disabled';
 		if script == "" {
 			return
 		}
-		appendLog("> " + script)
+		console.add("", "> "+script)
 		evalActive(script, func(out string, err error) {
 			if err != nil {
-				appendLog("ERR: " + err.Error())
+				console.add("error", "ERR: "+err.Error())
 				return
 			}
 			if strings.TrimSpace(out) == "" {
-				appendLog("undefined")
+				console.add("", "undefined")
 			} else {
-				appendLog(out)
+				console.add("", out)
 			}
 		})
 	}
@@ -380,7 +374,7 @@ return 'design-mode-disabled';
 	})
 
 	return &browserModel{
-		app: app, urlInput: urlInput, consoleLogs: consoleLogs, wsID: wsID, activeID: activeID, activeTab: activeTab, activeRef: activeRef,
+		app: app, urlInput: urlInput, console: console, wsID: wsID, activeID: activeID, activeTab: activeTab, activeRef: activeRef,
 		navigate: navigate, addTab: addTab, evalJS: evalJS, toggleDesignMode: toggleDesignMode, captureActiveElement: captureActiveElement, handleWebMessage: handleWebMessage,
 		empty: func() bool {
 			t, ok := activeTab()
@@ -407,7 +401,7 @@ func (b *browserModel) stack(cx *core.Scope) core.Node {
 				func(cx *core.Scope, item func() state.BrowserTab, _ func() int) core.Node {
 					return browserTabLayer(cx, app, core.Untracked(cx, item).ID, browserTabLayerHooks{
 						visible:   func() bool { return !empty() && item().WorkspaceID == wsID() && activeID() == item().ID },
-						onMessage: b.handleWebMessage,
+						onMessage: func(raw string) { b.handleWebMessage(core.Untracked(cx, item).ID, raw) },
 						onLoad:    func() { b.loaded(item().ID) },
 					})
 				}),
@@ -420,10 +414,10 @@ func (b *browserModel) stack(cx *core.Scope) core.Node {
 func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	br, b := app.Browser, newBrowserModel(cx, app)
-	urlInput, consoleLogs := b.urlInput, b.consoleLogs
+	urlInput, console := b.urlInput, b.console
 	wsID, activeID, activeTab, activeRef, empty := b.wsID, b.activeID, b.activeTab, b.activeRef, b.empty
 	navigate, addTab, evalJS, toggleDesignMode, captureActiveElement := b.navigate, b.addTab, b.evalJS, b.toggleDesignMode, b.captureActiveElement
-	devToolsOpen := core.NewSignal(cx, false)
+	devToolsOpen := console.open
 	jsInput := core.NewSignal(cx, "")
 	designInstruction := core.NewSignal(cx, "")
 
@@ -638,9 +632,14 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 								Icon:      lucide.Terminal,
 								Size:      26,
 								Selected:  devToolsOpen.Get,
-								LabelFunc: func() string { return locales.BrowserDevtoolsTitle(cx) },
+								LabelFunc: func() string { return console.title(cx) },
 								OnPress:   func() { devToolsOpen.Update(func(v bool) bool { return !v }) },
 							},
+							core.Show{When: func() bool { return console.errorCount() > 0 }, Then: func(cx *core.Scope) core.Node {
+								return core.View{TestID: "browser-console-errors", Style: core.Style{Margin: core.Edges{Left: -4}}, Children: []core.Node{
+									theme.Textf(func() string { return strconv.Itoa(console.errorCount()) }, 11, ui.Semibold, colors.Danger),
+								}}
+							}},
 						},
 					},
 				}
@@ -925,38 +924,20 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 											},
 										},
 									},
-									motion.Action{
-										TextFunc: func() string { return locales.BrowserClearLogs(cx) },
-										Variant:  ui.ButtonGhost,
-										Size:     ui.SizeSmall,
-										OnPress:  func() { consoleLogs.Set(nil) },
-									},
-								},
-							},
-							core.Scroll{
-								Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), Padding: core.Symmetric(6, 10)},
-								Children: []core.Node{
-									core.View{
-										Style: core.Style{Gap: 3},
-										Children: []core.Node{
-											core.Show{
-												When: func() bool { return len(consoleLogs.Get()) == 0 },
-												Then: func(cx *core.Scope) core.Node {
-													return theme.Text(locales.BrowserDevtoolsHint(cx), 11.5, ui.Regular, colors.Muted)
-												},
-											},
-											core.Each(consoleLogs.Get, func(s string) string { return s },
-												func(cx *core.Scope, item func() string, _ func() int) core.Node {
-													return core.Text{
-														ContentFunc: item,
-														Style:       core.Style{FontSize: 11.5, FontFamily: core.FontMonospace},
-														StyleFunc:   func() core.Style { return core.Style{Color: colors.Text()} },
-													}
-												}),
+									core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
+										core.Show{When: func() bool { return len(console.errors()) > 0 }, Then: func(cx *core.Scope) core.Node {
+											return motion.Action{TestID: "browser-console-send", Icon: lucide.TextQuote, TextFunc: func() string { return locales.BrowserConsoleSendErrors(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { console.quote(core.Untracked(cx, console.errors)) }}
+										}},
+										motion.Action{
+											TextFunc: func() string { return locales.BrowserClearLogs(cx) },
+											Variant:  ui.ButtonGhost,
+											Size:     ui.SizeSmall,
+											OnPress:  console.clear,
 										},
-									},
+									}},
 								},
 							},
+							console.list(cx),
 							core.View{
 								Style: core.Style{
 									Direction:  core.Row,

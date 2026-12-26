@@ -37,6 +37,8 @@ type Summary struct {
 	ReadFiles   int
 	Searches    int
 	OtherTools  int
+	// Failed is how many of the calls counted above did not work.
+	Failed int
 }
 
 // HasWork reports whether the summary counts anything but thoughts.
@@ -107,7 +109,7 @@ func IsTurnTrigger(r protocol.TimelineRow) bool {
 
 func isTurnTriggerPtr(r *protocol.TimelineRow) bool {
 	switch r.Item.Type {
-	case protocol.TimelineUserMessage, protocol.TimelineProviderSwitch, protocol.TimelineUsageResumed, protocol.TimelineGoalTurn:
+	case protocol.TimelineUserMessage, protocol.TimelineProviderSwitch, protocol.TimelineUsageResumed, protocol.TimelineModelBackup, protocol.TimelineGoalTurn:
 		return true
 	case protocol.TimelineToolCall:
 		return isDeliveredPromptTool(r.Item.ToolName)
@@ -176,6 +178,19 @@ func isRunningPtr(r *protocol.TimelineRow) bool {
 		return r.Item.Streaming
 	}
 	return r.Item.ToolStatus == protocol.ToolCallRunning || r.Item.ToolStatus == protocol.ToolCallWaiting
+}
+
+// CallFailed reports a tool call that did not work, by its status or by the exit code of a command its provider reports as completed.
+func CallFailed(it protocol.TimelineItem) bool { return callFailed(&it) }
+
+func callFailed(it *protocol.TimelineItem) bool {
+	switch it.ToolStatus {
+	case protocol.ToolCallFailed:
+		return true
+	case protocol.ToolCallCompleted:
+		return it.Detail != nil && it.Detail.ExitCode != nil && *it.Detail.ExitCode != 0
+	}
+	return false
 }
 
 func equalFoldASCIILower(s, lower string) bool {
@@ -277,6 +292,9 @@ func accumulateSummary(c *protocol.TimelineRow, s *Summary, edited, read *smallS
 	}
 	if c.Item.Type != protocol.TimelineToolCall || isTurnTriggerPtr(c) {
 		return
+	}
+	if callFailed(&c.Item) {
+		s.Failed++
 	}
 	var kind protocol.ToolCallDetailType
 	path := ""
@@ -461,7 +479,7 @@ func isRowReply(r *protocol.TimelineRow) bool {
 	return r.Item.Type == protocol.TimelineAssistantMessage
 }
 
-// staysVisibleWhenCollapsed keeps turn triggers, context markers, goal completion dividers, restack verifications and published visuals out of a folded turn; a visual is part of the answer and shows above the reply.
+// staysVisibleWhenCollapsed keeps turn triggers, context markers, goal completion dividers, restack verifications, the note that a turn was cut short and published visuals out of a folded turn; a visual is part of the answer and shows above the reply.
 func staysVisibleWhenCollapsed(e *Entry) bool {
 	if e.Kind != EntryRow {
 		return false
@@ -471,7 +489,7 @@ func staysVisibleWhenCollapsed(e *Entry) bool {
 
 func rowStaysVisibleWhenCollapsed(r *protocol.TimelineRow) bool {
 	switch r.Item.Type {
-	case protocol.TimelineCompaction, protocol.TimelineProviderSwitch, protocol.TimelineVisual, protocol.TimelineGoalAchieved, protocol.TimelineRestack:
+	case protocol.TimelineCompaction, protocol.TimelineProviderSwitch, protocol.TimelineVisual, protocol.TimelineGoalAchieved, protocol.TimelineRestack, protocol.TimelineTurnInterrupted:
 		return true
 	}
 	return isTurnTriggerPtr(r)
@@ -771,6 +789,28 @@ func LastSequence(entries []Entry) int64 {
 		return 0
 	}
 	return entries[len(entries)-1].rep().Sequence
+}
+
+// UnreadEntry is the key of the entry that opens the unread part of a conversation, "" without one: the first entry with only rows after read, the last row the user has read, and with one no later than opened, the last row as the conversation was opened. A summary that also stands for read rows is not unread, nor is a message of the user's own.
+func UnreadEntry(entries []Entry, read, opened int64) string {
+	for i := range entries {
+		e := &entries[i]
+		// The rows a turn summary stands for follow its prompt.
+		first := e.HostSeq + 1
+		switch e.Kind {
+		case EntryToolGroup:
+			first = e.Calls[0].Sequence
+		case EntryRow:
+			first = e.Row.Sequence
+		}
+		if first > opened {
+			return ""
+		}
+		if first > read && !(e.Kind == EntryRow && e.Row.Item.Type == protocol.TimelineUserMessage) {
+			return e.Key
+		}
+	}
+	return ""
 }
 
 // markReplies sets FirstReply and LastReply. The summary row a folded turn leaves has no row of its own and belongs to the turn it follows.

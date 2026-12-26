@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/base64"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -140,6 +141,7 @@ func (c *phoneComposer) follow(cx *core.Scope) {
 			})
 		}
 	})
+	focusJoinedDraft(cx, app, state.ChatPaneMain, c.editor, app.ComposerDraft.Get)
 	// A page over the conversation takes the keyboard from it.
 	cx.Effect(func() {
 		if !c.t.onTop() || app.ActivePane.Get() != state.PaneChat {
@@ -558,17 +560,27 @@ func (c *phoneComposer) attachments(cx *core.Scope) core.Node {
 			core.Each(app.Chat.Uploads, func(u state.ComposerUpload) string { return u.ID }, func(cx *core.Scope, item func() state.ComposerUpload, _ func() int) core.Node {
 				up := core.Untracked(cx, item)
 				label := func() string { return locales.ComposerRemoveAttachment(cx) + ", " + up.Name }
-				cancel := func(core.PressEvent) { app.Chat.CancelUpload(up.ID) }
-				fill := func() core.Style { return phone.Pressed(cx)().Merge(core.Style{Background: colors.Surface2()}) }
-				spinner := ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Text}
-				if up.Preview != nil {
-					return base.Button{TestID: "composer-upload", LabelFunc: label, OnPress: cancel, StyleFunc: fill, Style: core.Style{Width: core.Pt(composerThumb), Height: core.Pt(composerThumb), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusBox)), Children: []core.Node{
-						core.Image{Source: core.ImageSource{Data: up.Preview}, ResizeMode: core.Cover, Label: up.Name, Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Width: core.Pt(composerThumb), Height: core.Pt(composerThumb), Opacity: core.Alpha(.4)}},
-						spinner,
+				failed := func(cx *core.Scope) core.Node {
+					return core.View{TestID: "composer-upload-failed", StyleFunc: theme.Filled(colors.Surface2), Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Height: core.Pt(composerThumb), MaxWidth: core.Pt(260), Padding: core.Edges{Left: 12}}.Merge(phone.Rounded(phone.RadiusBox)), Children: []core.Node{
+						theme.Icon(lucide.TriangleAlert, 15, colors.Danger),
+						core.Text{Content: up.Name, MaxLines: 1, Style: phone.TypeMonoName.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: theme.Colored(colors.Text)},
+						phone.IconButton{TestID: "composer-upload-retry", Icon: lucide.RotateCcw, Size: 17, Label: func() string { return locales.ComposerAttachmentRetry(cx) + ", " + up.Name }, OnPress: func() { app.Chat.RetryUpload(up.ID) }},
+						phone.IconButton{TestID: "composer-upload-remove", Icon: lucide.X, Size: 15, Label: label, OnPress: func() { app.Chat.CancelUpload(up.ID) }},
 					}}
 				}
-				return base.Button{TestID: "composer-upload", LabelFunc: label, OnPress: cancel, StyleFunc: fill, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Height: core.Pt(composerThumb), MaxWidth: core.Pt(230), Padding: core.Symmetric(0, 12)}.Merge(phone.Rounded(phone.RadiusBox)), Children: []core.Node{
-					core.Text{Content: up.Name, MaxLines: 1, Style: phone.TypeMonoName.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: theme.Colored(colors.Text)}, spinner,
+				cancel := func(core.PressEvent) { app.Chat.CancelUpload(up.ID) }
+				fill := func() core.Style { return phone.Pressed(cx)().Merge(core.Style{Background: colors.Surface2()}) }
+				return core.Show{When: func() bool { return item().Error != "" }, Then: failed, Else: func(cx *core.Scope) core.Node {
+					spinner := ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Text}
+					if up.Preview != nil {
+						return base.Button{TestID: "composer-upload", LabelFunc: label, OnPress: cancel, StyleFunc: fill, Style: core.Style{Width: core.Pt(composerThumb), Height: core.Pt(composerThumb), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Overflow: core.Hidden}.Merge(phone.Rounded(phone.RadiusBox)), Children: []core.Node{
+							core.Image{Source: core.ImageSource{Data: up.Preview}, ResizeMode: core.Cover, Label: up.Name, Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Width: core.Pt(composerThumb), Height: core.Pt(composerThumb), Opacity: core.Alpha(.4)}},
+							spinner,
+						}}
+					}
+					return base.Button{TestID: "composer-upload", LabelFunc: label, OnPress: cancel, StyleFunc: fill, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Height: core.Pt(composerThumb), MaxWidth: core.Pt(230), Padding: core.Symmetric(0, 12)}.Merge(phone.Rounded(phone.RadiusBox)), Children: []core.Node{
+						core.Text{Content: up.Name, MaxLines: 1, Style: phone.TypeMonoName.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: theme.Colored(colors.Text)}, spinner,
+					}}
 				}}
 			}),
 		}},
@@ -699,6 +711,14 @@ func IsPicture(att protocol.SessionAttachment) bool {
 	return att.Type == "image" || strings.HasPrefix(strings.ToLower(att.MimeType), "image/")
 }
 
+// pictureName is what assistive technology calls a picture. A client may send one without its name, or its data alone.
+func pictureName(cx *core.Scope, att protocol.SessionAttachment) string {
+	if att.Name == "" && att.Path == "" {
+		return locales.LightboxTitle(cx)
+	}
+	return cmp.Or(att.Name, filepath.Base(att.Path))
+}
+
 // HostImage is a picture an attachment carries, or keeps in the workspace.
 func HostImage(cx *core.Scope, app *state.AppState, att protocol.SessionAttachment, style core.Style, fit core.ResizeMode) core.Node {
 	colors := phone.ColorsOf(cx)
@@ -711,8 +731,8 @@ func HostImage(cx *core.Scope, app *state.AppState, att protocol.SessionAttachme
 	if ws := core.Untracked(cx, app.SelectedWorkspace); ws != nil && att.Path != "" && len(data.GetUntracked()) == 0 {
 		hostImageData(cx, app, ws.Cwd, att.Path, data.Set)
 	}
-	return core.Show{When: func() bool { return len(data.Get()) > 0 }, Then: func(*core.Scope) core.Node {
-		return core.Image{SourceFunc: func() core.ImageSource { return core.ImageSource{Data: data.Get()} }, ResizeMode: fit, Style: style, Label: att.Name}
+	return core.Show{When: func() bool { return len(data.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+		return core.Image{SourceFunc: func() core.ImageSource { return core.ImageSource{Data: data.Get()} }, ResizeMode: fit, Style: style, LabelFunc: func() string { return pictureName(cx, att) }}
 	}, Else: func(*core.Scope) core.Node {
 		return core.View{Style: style.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}), StyleFunc: theme.Filled(colors.Surface2), Children: []core.Node{theme.Icon(lucide.Image, 22, colors.Faint)}}
 	}}

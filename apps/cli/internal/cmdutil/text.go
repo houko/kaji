@@ -18,10 +18,15 @@ func ShortRev(rev string) string {
 	return rev
 }
 
-func Confirm(prompt string) bool {
-	fmt.Fprintf(os.Stderr, "%s [y/N] ", prompt)
+// Ask prints prompt on stderr and reads the line a person answers with.
+func Ask(prompt string) string {
+	fmt.Fprint(os.Stderr, prompt+" ")
 	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
-	switch strings.ToLower(strings.TrimSpace(line)) {
+	return strings.TrimSpace(line)
+}
+
+func Confirm(prompt string) bool {
+	switch strings.ToLower(Ask(prompt + " [y/N]")) {
 	case "y", "yes":
 		return true
 	}

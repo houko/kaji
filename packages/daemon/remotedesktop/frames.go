@@ -152,8 +152,9 @@ func scaleBox2xRGBA(dst, src *image.RGBA) {
 				r1 := unsafe.Add(sBasePtr, s1)
 				dr := unsafe.Add(dBasePtr, d)
 				x := 0
-				for ; x+1 < dstW; x += 2 {
+				for ; x+3 < dstW; x += 4 {
 					sx := uintptr(x * 8)
+					dx := uintptr(x * 4)
 					q0a := *(*uint64)(unsafe.Add(r0, sx))
 					q1a := *(*uint64)(unsafe.Add(r1, sx))
 					rb01a := (q0a & mask64) + (q1a & mask64)
@@ -170,9 +171,27 @@ func scaleBox2xRGBA(dst, src *image.RGBA) {
 					gab := ((uint32(ga01b) + uint32(ga01b>>32) + 0x00020002) >> 2) & 0x00ff00ff
 					pxb := rbb | (gab << 8)
 
-					*(*uint64)(unsafe.Add(dr, uintptr(x*4))) = uint64(pxa) | (uint64(pxb) << 32)
+					*(*uint64)(unsafe.Add(dr, dx)) = uint64(pxa) | (uint64(pxb) << 32)
+
+					q0c := *(*uint64)(unsafe.Add(r0, sx+16))
+					q1c := *(*uint64)(unsafe.Add(r1, sx+16))
+					rb01c := (q0c & mask64) + (q1c & mask64)
+					ga01c := ((q0c >> 8) & mask64) + ((q1c >> 8) & mask64)
+					rbc := ((uint32(rb01c) + uint32(rb01c>>32) + 0x00020002) >> 2) & 0x00ff00ff
+					gac := ((uint32(ga01c) + uint32(ga01c>>32) + 0x00020002) >> 2) & 0x00ff00ff
+					pxc := rbc | (gac << 8)
+
+					q0d := *(*uint64)(unsafe.Add(r0, sx+24))
+					q1d := *(*uint64)(unsafe.Add(r1, sx+24))
+					rb01d := (q0d & mask64) + (q1d & mask64)
+					ga01d := ((q0d >> 8) & mask64) + ((q1d >> 8) & mask64)
+					rbd := ((uint32(rb01d) + uint32(rb01d>>32) + 0x00020002) >> 2) & 0x00ff00ff
+					gad := ((uint32(ga01d) + uint32(ga01d>>32) + 0x00020002) >> 2) & 0x00ff00ff
+					pxd := rbd | (gad << 8)
+
+					*(*uint64)(unsafe.Add(dr, dx+8)) = uint64(pxc) | (uint64(pxd) << 32)
 				}
-				if x < dstW {
+				for ; x < dstW; x++ {
 					sx := uintptr(x * 8)
 					q0 := *(*uint64)(unsafe.Add(r0, sx))
 					q1 := *(*uint64)(unsafe.Add(r1, sx))
@@ -224,6 +243,8 @@ func scaleBilinearRGBA(dst, src *image.RGBA) {
 	taps := tapsBuf.taps
 	xRatio := float64(srcW) / float64(dstW)
 	maxSX := srcW - 1
+	fastStart := dstW
+	fastEnd := 0
 	for x := 0; x < dstW; x++ {
 		fx := (float64(x)+0.5)*xRatio - 0.5
 		if fx <= 0 {
@@ -241,6 +262,10 @@ func scaleBilinearRGBA(dst, src *image.RGBA) {
 			off1: uint32((ix + 1) * 4),
 			wx:   uint32(math.Round((fx - float64(ix)) * 256)),
 		}
+		if fastStart == dstW {
+			fastStart = x
+		}
+		fastEnd = x + 1
 	}
 
 	srcStride, dstStride := src.Stride, dst.Stride
@@ -271,55 +296,96 @@ func scaleBilinearRGBA(dst, src *image.RGBA) {
 				r0Ptr := unsafe.Add(sBasePtr, srcBase+y0*srcStride)
 				dPtr := unsafe.Add(dBasePtr, dstBase+y*dstStride)
 				if wy == 0 {
-					for x := 0; x < dstW; x++ {
+					for x := 0; x < fastStart; x++ {
 						t := taps[x]
-						wx := uint64(t.wx)
-						var p00, p01 uint64
-						if t.off1 == t.off0+4 {
-							q0 := *(*uint64)(unsafe.Add(r0Ptr, uintptr(t.off0)))
-							p00 = q0 & 0xffffffff
-							p01 = q0 >> 32
-						} else {
-							p00 = uint64(*(*uint32)(unsafe.Add(r0Ptr, uintptr(t.off0))))
-							p01 = uint64(*(*uint32)(unsafe.Add(r0Ptr, uintptr(t.off1))))
-						}
+						*(*uint32)(unsafe.Add(dPtr, uintptr(x*4))) = *(*uint32)(unsafe.Add(r0Ptr, uintptr(t.off0)))
+					}
+					for x := fastStart; x < fastEnd; x++ {
+						t := taps[x]
+						wx := t.wx
 						iwx := 256 - wx
-						rb := (((p00 & 0xff) | ((p00 & 0x00ff0000) << 16))*iwx + ((p01 & 0xff) | ((p01 & 0x00ff0000) << 16))*wx + 0x00000080_00000080) >> 8
-						ga := ((((p00 >> 8) & 0xff) | ((p00 & 0xff000000) << 8))*iwx + (((p01 >> 8) & 0xff) | ((p01 & 0xff000000) << 8))*wx + 0x00000080_00000080) >> 8
-						px := uint32(rb&0xff) | uint32((ga&0xff)<<8) | uint32((rb>>16)&0x00ff0000) | uint32((ga>>8)&0xff000000)
-						*(*uint32)(unsafe.Add(dPtr, uintptr(x*4))) = px
+						q0 := *(*uint64)(unsafe.Add(r0Ptr, uintptr(t.off0)))
+						p00, p01 := uint32(q0), uint32(q0>>32)
+						rb := ((p00&0x00ff00ff)*iwx + (p01&0x00ff00ff)*wx + 0x00800080) >> 8
+						ga := (((p00>>8)&0x00ff00ff)*iwx + ((p01>>8)&0x00ff00ff)*wx + 0x00800080) >> 8
+						*(*uint32)(unsafe.Add(dPtr, uintptr(x*4))) = (rb & 0x00ff00ff) | ((ga & 0x00ff00ff) << 8)
+					}
+					for x := fastEnd; x < dstW; x++ {
+						t := taps[x]
+						*(*uint32)(unsafe.Add(dPtr, uintptr(x*4))) = *(*uint32)(unsafe.Add(r0Ptr, uintptr(t.off0)))
 					}
 					continue
 				}
 				r1Ptr := unsafe.Add(sBasePtr, srcBase+y1*srcStride)
-				iwy64 := uint64(256 - wy)
+				iwy32 := 256 - wy
+				iwy64 := uint64(iwy32)
 				wy64 := uint64(wy)
-				for x := 0; x < dstW; x++ {
+				for x := 0; x < fastStart; x++ {
 					t := taps[x]
-					wx := uint64(t.wx)
+					p00 := *(*uint32)(unsafe.Add(r0Ptr, uintptr(t.off0)))
+					p10 := *(*uint32)(unsafe.Add(r1Ptr, uintptr(t.off0)))
+					rb := ((p00&0x00ff00ff)*iwy32 + (p10&0x00ff00ff)*wy + 0x00800080) >> 8
+					ga := (((p00>>8)&0x00ff00ff)*iwy32 + ((p10>>8)&0x00ff00ff)*wy + 0x00800080) >> 8
+					*(*uint32)(unsafe.Add(dPtr, uintptr(x*4))) = (rb & 0x00ff00ff) | ((ga & 0x00ff00ff) << 8)
+				}
+				x := fastStart
+				for ; x+1 < fastEnd; x += 2 {
+					ta := taps[x]
+					wxa := ta.wx
+					iwxa := 256 - wxa
+					q0a := *(*uint64)(unsafe.Add(r0Ptr, uintptr(ta.off0)))
+					q1a := *(*uint64)(unsafe.Add(r1Ptr, uintptr(ta.off0)))
+					p00a, p01a := uint32(q0a), uint32(q0a>>32)
+					p10a, p11a := uint32(q1a), uint32(q1a>>32)
+					rb0a := (p00a&0x00ff00ff)*iwxa + (p01a&0x00ff00ff)*wxa
+					rb1a := (p10a&0x00ff00ff)*iwxa + (p11a&0x00ff00ff)*wxa
+					rba := ((uint64(rb0a&0xffff)|uint64(rb0a&0xffff0000)<<16)*iwy64 + (uint64(rb1a&0xffff)|uint64(rb1a&0xffff0000)<<16)*wy64 + 0x00008000_00008000) >> 16
+					ga0a := ((p00a>>8)&0x00ff00ff)*iwxa + ((p01a>>8)&0x00ff00ff)*wxa
+					ga1a := ((p10a>>8)&0x00ff00ff)*iwxa + ((p11a>>8)&0x00ff00ff)*wxa
+					gaa := ((uint64(ga0a&0xffff)|uint64(ga0a&0xffff0000)<<16)*iwy64 + (uint64(ga1a&0xffff)|uint64(ga1a&0xffff0000)<<16)*wy64 + 0x00008000_00008000) >> 16
+					pxa := uint32(rba&0xff) | uint32((gaa&0xff)<<8) | uint32((rba>>16)&0x00ff0000) | uint32((gaa>>8)&0xff000000)
+
+					tb := taps[x+1]
+					wxb := tb.wx
+					iwxb := 256 - wxb
+					q0b := *(*uint64)(unsafe.Add(r0Ptr, uintptr(tb.off0)))
+					q1b := *(*uint64)(unsafe.Add(r1Ptr, uintptr(tb.off0)))
+					p00b, p01b := uint32(q0b), uint32(q0b>>32)
+					p10b, p11b := uint32(q1b), uint32(q1b>>32)
+					rb0b := (p00b&0x00ff00ff)*iwxb + (p01b&0x00ff00ff)*wxb
+					rb1b := (p10b&0x00ff00ff)*iwxb + (p11b&0x00ff00ff)*wxb
+					rbb := ((uint64(rb0b&0xffff)|uint64(rb0b&0xffff0000)<<16)*iwy64 + (uint64(rb1b&0xffff)|uint64(rb1b&0xffff0000)<<16)*wy64 + 0x00008000_00008000) >> 16
+					ga0b := ((p00b>>8)&0x00ff00ff)*iwxb + ((p01b>>8)&0x00ff00ff)*wxb
+					ga1b := ((p10b>>8)&0x00ff00ff)*iwxb + ((p11b>>8)&0x00ff00ff)*wxb
+					gab := ((uint64(ga0b&0xffff)|uint64(ga0b&0xffff0000)<<16)*iwy64 + (uint64(ga1b&0xffff)|uint64(ga1b&0xffff0000)<<16)*wy64 + 0x00008000_00008000) >> 16
+					pxb := uint32(rbb&0xff) | uint32((gab&0xff)<<8) | uint32((rbb>>16)&0x00ff0000) | uint32((gab>>8)&0xff000000)
+
+					*(*uint64)(unsafe.Add(dPtr, uintptr(x*4))) = uint64(pxa) | (uint64(pxb) << 32)
+				}
+				if x < fastEnd {
+					t := taps[x]
+					wx := t.wx
 					iwx := 256 - wx
-					var p00, p01, p10, p11 uint64
-					if t.off1 == t.off0+4 {
-						q0 := *(*uint64)(unsafe.Add(r0Ptr, uintptr(t.off0)))
-						q1 := *(*uint64)(unsafe.Add(r1Ptr, uintptr(t.off0)))
-						p00, p01 = q0&0xffffffff, q0>>32
-						p10, p11 = q1&0xffffffff, q1>>32
-					} else {
-						p00 = uint64(*(*uint32)(unsafe.Add(r0Ptr, uintptr(t.off0))))
-						p01 = uint64(*(*uint32)(unsafe.Add(r0Ptr, uintptr(t.off1))))
-						p10 = uint64(*(*uint32)(unsafe.Add(r1Ptr, uintptr(t.off0))))
-						p11 = uint64(*(*uint32)(unsafe.Add(r1Ptr, uintptr(t.off1))))
-					}
-					rb0 := ((p00 & 0xff) | ((p00 & 0x00ff0000) << 16))*iwx + ((p01 & 0xff) | ((p01 & 0x00ff0000) << 16))*wx
-					rb1 := ((p10 & 0xff) | ((p10 & 0x00ff0000) << 16))*iwx + ((p11 & 0xff) | ((p11 & 0x00ff0000) << 16))*wx
-					rb := (rb0*iwy64 + rb1*wy64 + 0x00008000_00008000) >> 16
-
-					ga0 := (((p00 >> 8) & 0xff) | ((p00 & 0xff000000) << 8))*iwx + (((p01 >> 8) & 0xff) | ((p01 & 0xff000000) << 8))*wx
-					ga1 := (((p10 >> 8) & 0xff) | ((p10 & 0xff000000) << 8))*iwx + (((p11 >> 8) & 0xff) | ((p11 & 0xff000000) << 8))*wx
-					ga := (ga0*iwy64 + ga1*wy64 + 0x00008000_00008000) >> 16
-
+					q0 := *(*uint64)(unsafe.Add(r0Ptr, uintptr(t.off0)))
+					q1 := *(*uint64)(unsafe.Add(r1Ptr, uintptr(t.off0)))
+					p00, p01 := uint32(q0), uint32(q0>>32)
+					p10, p11 := uint32(q1), uint32(q1>>32)
+					rb0 := (p00&0x00ff00ff)*iwx + (p01&0x00ff00ff)*wx
+					rb1 := (p10&0x00ff00ff)*iwx + (p11&0x00ff00ff)*wx
+					rb := ((uint64(rb0&0xffff)|uint64(rb0&0xffff0000)<<16)*iwy64 + (uint64(rb1&0xffff)|uint64(rb1&0xffff0000)<<16)*wy64 + 0x00008000_00008000) >> 16
+					ga0 := ((p00>>8)&0x00ff00ff)*iwx + ((p01>>8)&0x00ff00ff)*wx
+					ga1 := ((p10>>8)&0x00ff00ff)*iwx + ((p11>>8)&0x00ff00ff)*wx
+					ga := ((uint64(ga0&0xffff)|uint64(ga0&0xffff0000)<<16)*iwy64 + (uint64(ga1&0xffff)|uint64(ga1&0xffff0000)<<16)*wy64 + 0x00008000_00008000) >> 16
 					px := uint32(rb&0xff) | uint32((ga&0xff)<<8) | uint32((rb>>16)&0x00ff0000) | uint32((ga>>8)&0xff000000)
 					*(*uint32)(unsafe.Add(dPtr, uintptr(x*4))) = px
+				}
+				for x := fastEnd; x < dstW; x++ {
+					t := taps[x]
+					p00 := *(*uint32)(unsafe.Add(r0Ptr, uintptr(t.off0)))
+					p10 := *(*uint32)(unsafe.Add(r1Ptr, uintptr(t.off0)))
+					rb := ((p00&0x00ff00ff)*iwy32 + (p10&0x00ff00ff)*wy + 0x00800080) >> 8
+					ga := (((p00>>8)&0x00ff00ff)*iwy32 + ((p10>>8)&0x00ff00ff)*wy + 0x00800080) >> 8
+					*(*uint32)(unsafe.Add(dPtr, uintptr(x*4))) = (rb & 0x00ff00ff) | ((ga & 0x00ff00ff) << 8)
 				}
 			}
 			return
@@ -355,12 +421,12 @@ func scaleBilinearRGBA(dst, src *image.RGBA) {
 				p10 := uint64(binary.LittleEndian.Uint32(sRow1[o0:]))
 				p11 := uint64(binary.LittleEndian.Uint32(sRow1[o1:]))
 
-				rb0 := ((p00 & 0xff) | ((p00 & 0x00ff0000) << 16))*iwx + ((p01 & 0xff) | ((p01 & 0x00ff0000) << 16))*wx
-				rb1 := ((p10 & 0xff) | ((p10 & 0x00ff0000) << 16))*iwx + ((p11 & 0xff) | ((p11 & 0x00ff0000) << 16))*wx
+				rb0 := ((p00&0xff)|((p00&0x00ff0000)<<16))*iwx + ((p01&0xff)|((p01&0x00ff0000)<<16))*wx
+				rb1 := ((p10&0xff)|((p10&0x00ff0000)<<16))*iwx + ((p11&0xff)|((p11&0x00ff0000)<<16))*wx
 				rb := (rb0*iwy64 + rb1*wy64 + 0x00008000_00008000) >> 16
 
-				ga0 := (((p00 >> 8) & 0xff) | ((p00 & 0xff000000) << 8))*iwx + (((p01 >> 8) & 0xff) | ((p01 & 0xff000000) << 8))*wx
-				ga1 := (((p10 >> 8) & 0xff) | ((p10 & 0xff000000) << 8))*iwx + (((p11 >> 8) & 0xff) | ((p11 & 0xff000000) << 8))*wx
+				ga0 := (((p00>>8)&0xff)|((p00&0xff000000)<<8))*iwx + (((p01>>8)&0xff)|((p01&0xff000000)<<8))*wx
+				ga1 := (((p10>>8)&0xff)|((p10&0xff000000)<<8))*iwx + (((p11>>8)&0xff)|((p11&0xff000000)<<8))*wx
 				ga := (ga0*iwy64 + ga1*wy64 + 0x00008000_00008000) >> 16
 
 				px := uint32(rb&0xff) | uint32((ga&0xff)<<8) | uint32((rb>>16)&0x00ff0000) | uint32((ga>>8)&0xff000000)
@@ -382,52 +448,137 @@ func changedRects(prev, cur *image.RGBA) (rects []image.Rectangle, key bool) {
 	contiguous := prev.Stride == cur.Stride && prev.Stride == w*4 && b.Min == (image.Point{})
 	stride := cur.Stride
 
-	// For contiguous frames, scan 64-row bands directly (avoiding a duplicate full-frame pass on dirty frames).
-	// When the frame is large (>= 2 MiB) and band 0 is clean, check remaining bands in parallel across cores.
-	var dirtyBandsBuf [64]bool
-	var dirtyBands []bool
-	usedBandScan := false
-	if contiguous && rows <= len(dirtyBandsBuf) {
+	// Fast parallel band+tile pass for contiguous frames up to 4096x4096 (64x64 tiles).
+	// Probe band 0 first: when band 0 is heavily dirty (typical of scrolling/keyframes), stay
+	// sequential so keyframe early-exit pays zero goroutine-launch overhead; otherwise fan out
+	// remaining bands across workers so each dirty band's tile bitmask is resolved while hot in cache.
+	if contiguous && len(cur.Pix) >= 2<<20 && rows >= 4 && rows <= 64 && cols <= 64 {
 		pPix, cPix := prev.Pix, cur.Pix
-		y1First := min(tileSize, h)
-		firstDirty := !bytes.Equal(pPix[:y1First*stride], cPix[:y1First*stride])
-		if !firstDirty && len(cPix) >= 2<<20 && rows >= 4 {
-			dirtyBands = dirtyBandsBuf[:rows]
-			dirtyBands[0] = false
-			workers := min(runtime.GOMAXPROCS(0), 4, rows-1)
-			var anyDirty atomic.Bool
-			var wg sync.WaitGroup
-			wg.Add(workers - 1)
-			checkRange := func(start, end int) {
-				localDirty := false
-				for ty := start; ty < end; ty++ {
-					y0 := ty * tileSize
-					y1 := min(y0+tileSize, h)
-					if !bytes.Equal(pPix[y0*stride:y1*stride], cPix[y0*stride:y1*stride]) {
-						dirtyBands[ty] = true
-						localDirty = true
+		var bandMasks [64]uint64
+		keyLimit := int32(math.Floor(keyThreshold))
+
+		scanOneBand := func(ty int) (uint64, int) {
+			y0 := ty * tileSize
+			y1 := min(y0+tileSize, h)
+			if bytes.Equal(pPix[y0*stride:y1*stride], cPix[y0*stride:y1*stride]) {
+				return 0, 0
+			}
+			var mask uint64
+			bandChanged := 0
+			rowBase := y0 * stride
+			for y := y0; y < y1; y++ {
+				if !bytes.Equal(pPix[rowBase:rowBase+stride], cPix[rowBase:rowBase+stride]) {
+					for tx := 0; tx < cols; tx++ {
+						bit := uint64(1) << uint(tx)
+						if mask&bit != 0 {
+							continue
+						}
+						x0 := tx * tileSize
+						x1 := min(x0+tileSize, w)
+						off := x0 * 4
+						rowBytes := (x1 - x0) * 4
+						if !bytes.Equal(pPix[rowBase+off:rowBase+off+rowBytes], cPix[rowBase+off:rowBase+off+rowBytes]) {
+							mask |= bit
+							bandChanged++
+						}
+					}
+					if bandChanged == cols {
+						break
 					}
 				}
-				if localDirty {
-					anyDirty.Store(true)
+				rowBase += stride
+			}
+			return mask, bandChanged
+		}
+
+		mask0, changed0 := scanOneBand(0)
+		bandMasks[0] = mask0
+		if int32(changed0) > keyLimit {
+			return []image.Rectangle{b}, true
+		}
+
+		var total int32
+		if changed0 >= cols/2 {
+			// Heavily dirty top band: scan remaining bands sequentially for fastest keyframe early-abort.
+			total = int32(changed0)
+			for ty := 1; ty < rows; ty++ {
+				m, c := scanOneBand(ty)
+				bandMasks[ty] = m
+				total += int32(c)
+				if total > keyLimit {
+					return []image.Rectangle{b}, true
 				}
 			}
+		} else {
+			var totalChanged atomic.Int32
+			if changed0 > 0 {
+				totalChanged.Store(int32(changed0))
+			}
+			var keyAbort atomic.Bool
+			workers := min(runtime.GOMAXPROCS(0), 6, rows-1)
 			rem := rows - 1
+			scanBandRange := func(start, end int) {
+				for ty := start; ty < end; ty++ {
+					if keyAbort.Load() {
+						return
+					}
+					m, c := scanOneBand(ty)
+					if c == 0 {
+						continue
+					}
+					bandMasks[ty] = m
+					if totalChanged.Add(int32(c)) > keyLimit {
+						keyAbort.Store(true)
+						return
+					}
+				}
+			}
+			var wg sync.WaitGroup
+			wg.Add(workers - 1)
 			for wk := 1; wk < workers; wk++ {
 				s := 1 + wk*rem/workers
 				e := 1 + (wk+1)*rem/workers
 				go func(start, end int) {
 					defer wg.Done()
-					checkRange(start, end)
+					scanBandRange(start, end)
 				}(s, e)
 			}
-			checkRange(1, 1+rem/workers)
+			scanBandRange(1, 1+rem/workers)
 			wg.Wait()
-			if !anyDirty.Load() {
-				return nil, false
+			if keyAbort.Load() {
+				return []image.Rectangle{b}, true
 			}
-			usedBandScan = true
+			total = totalChanged.Load()
 		}
+
+		if total == 0 {
+			return nil, false
+		}
+		for ty := range rows {
+			mask := bandMasks[ty]
+			if mask == 0 {
+				continue
+			}
+			y0 := ty * tileSize
+			y1 := min(y0+tileSize, h)
+			runStart := -1
+			for tx := 0; tx <= cols; tx++ {
+				if tx < cols && (mask&(uint64(1)<<uint(tx))) != 0 {
+					if runStart < 0 {
+						runStart = tx
+					}
+					continue
+				}
+				if runStart >= 0 {
+					rects = append(rects, image.Rect(runStart*tileSize, y0, min(tx*tileSize, w), y1))
+					runStart = -1
+				}
+			}
+		}
+		if len(rects) <= 1 {
+			return rects, false
+		}
+		return mergeColumns(rects), false
 	}
 
 	changed := 0
@@ -442,11 +593,7 @@ func changedRects(prev, cur *image.RGBA) (rects []image.Rectangle, key bool) {
 	for ty := range rows {
 		y0 := ty * tileSize
 		y1 := min(y0+tileSize, h)
-		if usedBandScan {
-			if !dirtyBands[ty] {
-				continue
-			}
-		} else if contiguous {
+		if contiguous {
 			bandStart := y0 * stride
 			bandEnd := y1 * stride
 			if bytes.Equal(prev.Pix[bandStart:bandEnd], cur.Pix[bandStart:bandEnd]) {

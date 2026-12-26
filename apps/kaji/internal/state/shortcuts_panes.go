@@ -18,6 +18,7 @@ var paneShortcuts = []ShortcutAction{
 	{ID: "pane.scripts", Default: "mod+alt+7", Group: ShortcutGroupPanes, Run: showPane(PaneScripts)},
 	{ID: "pane.design", Default: "mod+alt+8", Group: ShortcutGroupPanes, Run: showPane(PaneDesign)},
 	{ID: "pane.repository", Default: "mod+alt+9", Group: ShortcutGroupPanes, Live: func(app *AppState) bool { return app.RepositoryPaneAvailable() }, Run: showPane(PaneRepository)},
+	{ID: "pane.deploy", Default: "mod+alt+0", Group: ShortcutGroupPanes, Live: func(app *AppState) bool { return app.DeployPaneAvailable() }, Run: showPane(PaneDeploy)},
 	{ID: "pane.review.toggle", Default: "mod+d", Group: ShortcutGroupPanes, Run: togglePane(PaneDiff)},
 	{ID: "pane.terminal.toggle", Default: "mod+j", Group: ShortcutGroupPanes, Run: togglePane(PaneTerminal)},
 
@@ -28,6 +29,8 @@ var paneShortcuts = []ShortcutAction{
 		}
 		return ok
 	}},
+
+	{ID: "browser.tab.reopen", Default: "mod+alt+shift+t", Group: ShortcutGroupPanes, Live: func(app *AppState) bool { return app.paneShown(PaneBrowser) && app.Browser.CanReopenTab() }, Run: func(app *AppState) bool { return app.Browser.ReopenTab() }},
 
 	{ID: "split.review", Default: "mod+\\", Group: ShortcutGroupPanes, Run: func(app *AppState) bool { return app.ToggleReviewSplit() }},
 	// mod+w is bound only while a split shows, so it closes the window otherwise, as the File menu's Close Window does.
@@ -102,4 +105,9 @@ func togglePane(k PaneKind) func(app *AppState) bool {
 		}
 		return app.Shell.TogglePane(k)
 	}
+}
+
+// paneShown reports whether pane k of the selected workspace is on screen, in the main view or beside it (tracked).
+func (s *AppState) paneShown(k PaneKind) bool {
+	return s.ActiveNav.Get() == NavWorkspace && (s.ActivePane.Get() == k || s.SplitPane.Get() == k)
 }

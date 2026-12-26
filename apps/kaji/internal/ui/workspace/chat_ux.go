@@ -20,7 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// overviewLabel says in one sentence what a stretch of session work did, such as "Edited 2 files and ran 3 commands" (Paseo tool-calls/detail-level/overview/label.ts). Reasoning stays in the details unless it is all there is.
+// overviewLabel says in one sentence what a stretch of session work did, such as "Edited 2 files and ran 3 commands · 1 failed" (Paseo tool-calls/detail-level/overview/label.ts). Reasoning stays in the details unless it is all there is.
 func overviewLabel(cx *core.Scope, s chatview.Summary) string {
 	var parts []string
 	for _, p := range []struct {
@@ -50,6 +50,9 @@ func overviewLabel(cx *core.Scope, s chatview.Summary) string {
 		joined = parts[0] + " " + and + " " + parts[1]
 	case len(parts) > 2:
 		joined = strings.Join(parts[:len(parts)-1], ", ") + ", " + and + " " + parts[len(parts)-1]
+	}
+	if s.Failed > 0 {
+		joined += " · " + locales.ToolGroupFailed(cx, s.Failed)
 	}
 	return upperFirst(joined)
 }
@@ -274,11 +277,14 @@ func plainDocument(text string) textview.Document {
 
 // openReplyLink opens a link pressed in an assistant reply: a file in the editor, a URL where OpenWebLink says (Paseo assistant-file-links).
 func openReplyLink(app *state.AppState, url string) {
-	root := ""
+	openLink(app, chatview.ClassifyLink(url, workspaceRoot(app)))
+}
+
+func workspaceRoot(app *state.AppState) string {
 	if ws := app.SelectedWorkspace(); ws != nil {
-		root = ws.Cwd
+		return ws.Cwd
 	}
-	openLink(app, chatview.ClassifyLink(url, root))
+	return ""
 }
 
 func openLink(app *state.AppState, l chatview.Link) {
@@ -286,7 +292,7 @@ func openLink(app *state.AppState, l chatview.Link) {
 	case chatview.LinkExternal:
 		app.OpenWebLink(l.URL)
 	case chatview.LinkFile:
-		app.OpenFileLink(l.Path)
+		app.OpenFileReference(l)
 	}
 }
 

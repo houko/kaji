@@ -146,6 +146,57 @@ func TestBuildInbox(t *testing.T) {
 	}
 }
 
+// The rows at work keep their places whatever moves their sessions' and workspaces' UpdatedAt, on the sidebar as on Home.
+func TestWorkingRowsHoldStill(t *testing.T) {
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	at := func(m int) time.Time { return now.Add(time.Duration(m) * time.Minute) }
+	workspaces := []protocol.Workspace{
+		{ID: "early", CreatedAt: at(-90), UpdatedAt: at(-30)},
+		{ID: "late", CreatedAt: at(-95), UpdatedAt: at(-10)},
+		{ID: "draft-old", CreatedAt: at(-80), UpdatedAt: at(-80)},
+		{ID: "draft-new", CreatedAt: at(-70), UpdatedAt: at(-70)},
+	}
+	sessions := []protocol.SessionSnapshot{
+		{ID: "a-early", WorkspaceID: "early", Status: protocol.SessionStatusRunning, CreatedAt: at(-90), TurnStartedAt: new(at(-30)), UpdatedAt: at(-30)},
+		{ID: "a-late", WorkspaceID: "late", Status: protocol.SessionStatusRunning, CreatedAt: at(-95), TurnStartedAt: new(at(-10)), UpdatedAt: at(-10)},
+	}
+	check := func(when string, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, working ...string) {
+		t.Helper()
+		got := sectionIDs(BuildInbox(InboxInput{Workspaces: workspaces, Sessions: sessions, Now: now}))
+		if !slices.Equal(got[InboxWorking], working) || !slices.Equal(got[InboxDrafts], []string{"draft-new", "draft-old"}) {
+			t.Errorf("%s: sidebar shows working %v and drafts %v, want %v", when, got[InboxWorking], got[InboxDrafts], working)
+		}
+		for _, sec := range HomeSections(RankWorkspaces(workspaces, sessions, now)) {
+			if ids := sectionIDs([]SidebarSection{sec})[""]; sec.Key == HomeWorking && !slices.Equal(ids, working) {
+				t.Errorf("%s: Home shows %v, want %v", when, ids, working)
+			}
+		}
+	}
+	check("at first", workspaces, sessions, "late", "early")
+
+	touched := slices.Clone(sessions)
+	touched[0].Title, touched[0].UpdatedAt = "Renamed", at(-1)
+	check("a session renamed or read", workspaces, touched, "late", "early")
+	child := protocol.SessionSnapshot{ID: "child", ParentSessionID: "a-early", WorkspaceID: "early", Status: protocol.SessionStatusRunning, CreatedAt: at(-2), TurnStartedAt: new(at(-2)), UpdatedAt: at(-1)}
+	check("a subagent at work", workspaces, append(slices.Clone(sessions), child), "late", "early")
+	renamed := slices.Clone(workspaces)
+	renamed[0].UpdatedAt, renamed[2].UpdatedAt = at(-1), at(-1)
+	check("a workspace and a draft renamed", renamed, sessions, "late", "early")
+
+	next := slices.Clone(sessions)
+	next[0].TurnStartedAt = new(at(-3))
+	check("a new turn", workspaces, next, "early", "late")
+
+	// A daemon that does not say when a turn started leaves the sessions' creation, and equal times the IDs.
+	unknown := slices.Clone(sessions)
+	unknown[0].TurnStartedAt, unknown[1].TurnStartedAt = nil, nil
+	check("no turn start", workspaces, unknown, "early", "late")
+	unknown[1].CreatedAt = unknown[0].CreatedAt
+	for _, list := range [][]protocol.Workspace{workspaces, {workspaces[1], workspaces[0], workspaces[3], workspaces[2]}} {
+		check("equal times", list, unknown, "early", "late")
+	}
+}
+
 func TestFreezeInboxLayout(t *testing.T) {
 	ws := func(ids ...string) []protocol.Workspace {
 		out := make([]protocol.Workspace, 0, len(ids))
