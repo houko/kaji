@@ -154,7 +154,8 @@ func (p *ACPProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSi
 }
 
 func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []string, req TurnRequest, sink EventSink) (TurnResult, error) {
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd, end := harnessCommand(ctx, bin, args...)
+	defer end()
 	cmd.Dir = req.Cwd
 	cmd.Env = env
 	applyTurnEnv(cmd, req.Env)
@@ -168,7 +169,6 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	}
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
-	cmd.WaitDelay = harnessExitGrace
 	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, err
@@ -370,7 +370,16 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		"sessionId": providerSessionID,
 		"prompt":    promptBlocks,
 	}
-	promptRaw, promptErr := call("session/prompt", promptParams)
+	if err := ctx.Err(); err != nil {
+		stop()
+		return result, err
+	}
+	// A stopped turn is canceled over the protocol: the agent ends what it runs and then answers the prompt, or it is killed.
+	stopCancel := context.AfterFunc(ctx, func() {
+		_ = conn.Notify("session/cancel", map[string]any{"sessionId": providerSessionID})
+	})
+	promptRaw, promptErr := conn.Call(context.WithoutCancel(ctx), "session/prompt", promptParams)
+	stopCancel()
 	if promptErr == nil {
 		if u := parseACPPromptUsage(promptRaw); u != nil {
 			stateMu.Lock()
@@ -381,18 +390,20 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 			sink.OnUsage(merged)
 		}
 	}
-	if promptErr != nil && ctx.Err() != nil && providerSessionID != "" {
-		_ = conn.Notify("session/cancel", map[string]any{"sessionId": providerSessionID})
+	if ctx.Err() != nil {
+		promptErr = ctx.Err()
 	}
 	promptErr = exitError(promptErr)
 	_ = conn.Close()
+	// The turn is over: an agent or a command it left behind that keeps the output open must not hold it up.
+	lingered := time.AfterFunc(harnessExitGrace, end)
 	<-conn.Drained()
 	result.LastText = lastText.String()
 	waitErr := waitHarness(cmd)
 	if promptErr != nil {
 		return result, promptErr
 	}
-	if waitErr != nil && ctx.Err() == nil {
+	if lingered.Stop() && waitErr != nil && ctx.Err() == nil {
 		if msg := strings.TrimSpace(stderrBuf.String()); msg != "" {
 			return result, errors.New(msg)
 		}

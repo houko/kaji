@@ -31,6 +31,7 @@ Agents you manage are now called sessions.
 - A reply in another language can be translated into the language of the app: Translate stands with its other actions, code and file paths stay as they are, and the original is one press away.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
 - A turn you stop says after how long it was stopped, and one cut off because Kaji quit unexpectedly says so instead of seeming to run on.
+- Stopping a turn or closing a session also ends the commands its agent started, instead of leaving them running on the computer.
 - While an agent works, the composer says that Return queues your message and which key steers the turn instead, and the thinking level shows beside the model.
 - Opening a workspace from the sidebar shows the model its agent runs in the composer, not the one used last.
 - A conversation with very long turns opens instead of losing the connection again and again, and a jump to an earlier message reaches it however far back it is.
