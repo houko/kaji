@@ -330,11 +330,16 @@ func (s *AppState) RefreshForgeIssues(cwd string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		issues, err := cl.ListForgeIssues(ctx, cwd, "open", 20)
-		if err != nil {
-			s.Scope.Post(func() { s.ForgeIssues.Set(nil) })
-			return
-		}
-		s.Scope.Post(func() { s.ForgeIssues.Set(issues) })
+		s.Scope.Post(func() {
+			// The issues of a checkout that is no longer the open one are not shown under the next.
+			if ws := s.GitWorkspace(); ws == nil || ws.Cwd != cwd {
+				return
+			}
+			if err != nil {
+				issues = nil
+			}
+			s.ForgeIssues.Set(issues)
+		})
 	}()
 }
 
@@ -389,7 +394,7 @@ func (s *AppState) OpenTaskDrawer(source string) {
 	case TaskSourceJira:
 		s.RefreshJiraIssues()
 	default:
-		if ws := s.SelectedWorkspace(); ws != nil {
+		if ws := s.GitWorkspace(); ws != nil {
 			s.RefreshForgeIssues(ws.Cwd)
 		}
 	}
@@ -400,7 +405,7 @@ func (s *AppState) OpenTaskDrawer(source string) {
 
 // StartWorkspaceFromIssue creates an isolated worktree and a session briefed on an issue; the daemon renders the repository's issue prompt and derives the branch and title.
 func (s *AppState) StartWorkspaceFromIssue(issue protocol.ForgeIssue) {
-	ws := s.SelectedWorkspace()
+	ws := s.GitWorkspace()
 	if ws == nil {
 		return
 	}

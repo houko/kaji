@@ -585,6 +585,12 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgPlacementStatusReq,
 		protocol.MsgHostReserveReq,
 	)
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleSwarmRPC(c, sm)
+	},
+		protocol.MsgSwarmStatusReq,
+		protocol.MsgSwarmEventsReq,
+	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleCloudRPC(ctx, c, sm)
 	},
@@ -603,6 +609,8 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgControlStatusReq,
 		protocol.MsgControlTaskRegisterReq,
 		protocol.MsgControlDigestReq,
+		protocol.MsgControlPagesReq,
+		protocol.MsgControlLinkCreateReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleRemoteDesktopSessionRPC(c, sm)
@@ -662,6 +670,17 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgGoogleWorkMailDraftReq,
 		protocol.MsgGoogleWorkMailReviewReq,
 		protocol.MsgGoogleWorkMailSendReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleProjectImportRPC(ctx, c, sm)
+	},
+		protocol.MsgGitHubStatusReq,
+		protocol.MsgGitHubConnectStartReq,
+		protocol.MsgGitHubConnectCancelReq,
+		protocol.MsgGitHubDisconnectReq,
+		protocol.MsgGitHubRepoListReq,
+		protocol.MsgProjectImportReq,
+		protocol.MsgProjectSyncReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleCanvasRPC(c, sm)

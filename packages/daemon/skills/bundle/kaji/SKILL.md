@@ -80,6 +80,8 @@ kaji logs <session-id>
 kaji stop <session-id>
 kaji lock ls                             # who holds and waits for what
 kaji lock acquire --reason "merge" && git push origin main && kaji lock release   # fails while another session holds the lock
+kaji swarm status                       # tasks of the swarms at work: state, host, why one waits
+kaji swarm events --limit 50            # what happened to the tasks, newest last; --swarm or --session narrows it
 kaji workspace ls
 kaji workspace current --json             # read the status comment before replacing it
 kaji workspace set --comment "Reproduced the auth failure; testing the credential-chain fix" --status in_progress

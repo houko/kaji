@@ -183,9 +183,15 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 									return core.View{
 										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Padding: core.Symmetric(4, 8)},
 										Children: []core.Node{
-											core.Each(app.SplitAttachments.Get, state.AttachmentKey,
+											core.Each(app.SplitAttachments.Get, func(a protocol.SessionAttachment) string {
+												return app.SplitSessionID.GetUntracked() + " " + state.AttachmentKey(a)
+											},
 												func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
-													return ComposerAttachmentChip(cx, item(), func() { app.MarkUpSplitPicture(item()) }, func() { app.RemoveSplitAttachment(item()) })
+													cwd := ""
+													if a := core.Untracked(cx, app.SplitSession); a != nil {
+														cwd = a.Cwd
+													}
+													return ComposerAttachmentChip(cx, app, cwd, item(), func() { app.MarkUpSplitPicture(item()) }, func() { app.RemoveSplitAttachment(item()) })
 												}),
 											uploadChips(app, uploads),
 										},

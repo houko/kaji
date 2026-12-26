@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -117,6 +118,8 @@ type Options struct {
 	Providers []providers.Provider
 	// DeployTarget replaces the platforms that the targets of a workspace's project file name (tests). The file is still read, and no credential for a platform is needed.
 	DeployTarget func(workspaceID, target string) deployer.Target
+	// GitHub replaces the GitHub that the daemon signs in to (tests).
+	GitHub *GitHubOptions
 }
 
 // Daemon is the full Paseo-compatible local/remote session orchestration server.
@@ -227,6 +230,7 @@ type Daemon struct {
 	gitHost    *githost.Service
 	deploys    *deploy.Service
 	googlework googleWorkState
+	imports    *projectImports
 
 	dirSyncOnce sync.Once
 	dirSync     *directorySync
@@ -239,6 +243,7 @@ type Daemon struct {
 	instanceLock    *config.InstanceLock
 	localCredential string
 	fleet           fleetState
+	pages           *controlPagesServer
 	// accessMu serializes principal-bound admission with grant updates and revocation.
 	accessMu sync.Mutex
 	// mcpAuthFailures throttles failed bearer attempts on /mcp/sessions per remote address.
@@ -408,6 +413,7 @@ func Start(opts Options) (*Daemon, error) {
 	})
 	d.openLog()
 	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
+	d.imports = d.newProjectImports()
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
 	d.awake = d.newKeepAwake()
 	d.skills = skills.NewManager(cfgMgr.HomeDir())
@@ -513,6 +519,7 @@ func Start(opts Options) (*Daemon, error) {
 		Boards:         d.boards,
 		Bots:           d.bots,
 		MachineStatus:  func(ctx context.Context) protocol.MachineStatus { return d.resources.MachineStatus(ctx) },
+		HostLoad:       d.hostLoad,
 		Config:         cfgMgr.Config,
 		Principal:      d.activePrincipal,
 		ReadDir:        func(ctx context.Context, dir string) error { return d.checkReadable(ctx, dir) },
@@ -621,14 +628,14 @@ func Start(opts Options) (*Daemon, error) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", d.handleWS)
+	d.pages = newControlPagesServer(d)
 	d.startConnectedHosts()
 	d.startPlacement()
 	if err := d.startCloud(); err != nil {
 		d.logger().Error("read cloud nodes; their machines are not watched", "error", err)
 	}
 	mux.HandleFunc("/health", d.handleHealth)
-	mux.HandleFunc("GET "+protocol.FleetPath, d.handleFleetPage)
-	mux.HandleFunc("GET "+protocol.FleetDataPath, d.handleFleetData)
+	d.handlePages(mux, false)
 	mux.Handle("/hooks/activity", d.authMiddleware(http.HandlerFunc(d.handleHookActivity)))
 	mux.HandleFunc(protocol.WebhookPathPrefix, d.handleScheduleWebhook)
 	mux.HandleFunc(botWebhookPathPrefix, d.handleBotWebhook)
@@ -675,6 +682,7 @@ func Start(opts Options) (*Daemon, error) {
 	go func() {
 		_ = d.httpServer.Serve(ln)
 	}()
+	d.pages.start()
 	d.startPluginRuntime()
 	d.schedules.ResumeRuns()
 	// Prompts the previous daemon held for its restart start now.
@@ -755,6 +763,9 @@ func (d *Daemon) Close() {
 	d.clientSnap.Store(nil)
 	d.mu.Unlock()
 	d.subHub.clear()
+	if d.pages != nil {
+		d.pages.close()
+	}
 	if d.eventHooks != nil {
 		d.eventHooks.close()
 	}
@@ -778,6 +789,7 @@ func (d *Daemon) Close() {
 	d.gitHost.Close()
 	d.deploys.Close()
 	d.googlework.closeAll()
+	d.imports.close()
 	if d.tunnels != nil {
 		d.tunnels.CloseAll()
 	}
@@ -1248,21 +1260,26 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Cluster:                  true,
 			AgentWorker:              d.agentWorkers != nil,
 			Placement:                true,
+			HostRules:                true,
 			CloudNodes:               true,
 			ControlCenter:            true,
+			ControlPages:             true,
 			RemoteDesktop:            true,
 			RemoteDesktopVideo:       d.remoteVideo != nil,
 			ProjectIcons:             true,
 			Kiln:                     true,
 			GoogleWork:               true,
+			ProjectImport:            true,
 			DemoWorkspace:            true,
 			GitHost:                  true,
 			SessionBrief:             true,
 			SaveFileData:             true,
 			Deploy:                   true,
+			FileRanges:               true,
 			IdempotentSteer:          true,
 			FileQuotes:               true,
 			TranslateReplies:         true,
+			SwarmStatus:              true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),
@@ -1763,12 +1780,17 @@ func (d *Daemon) handleBinaryFrame(client *wsClient, raw []byte) {
 	}
 }
 
-// readTransfer reads the workspace file a client downloads, or the version of it that meta.Blob names.
-func (d *Daemon) readTransfer(ctx context.Context, meta protocol.FileBeginMeta) ([]byte, error) {
-	if meta.Blob != "" {
-		return d.git.FileVersion(ctx, meta.Cwd, meta.Path, meta.Blob, protocol.MaxFileDownloadBytes)
+// readTransfer reads the workspace file a client downloads, the version of it that meta.Blob names or the part that meta.Length asks for, and tells the size of the whole.
+func (d *Daemon) readTransfer(ctx context.Context, meta protocol.FileBeginMeta) (data []byte, size int64, err error) {
+	switch {
+	case meta.Blob != "":
+		data, err = d.git.FileVersion(ctx, meta.Cwd, meta.Path, meta.Blob, protocol.MaxFileDownloadBytes)
+	case meta.Length != 0:
+		return d.files.ReadRange(meta.Cwd, meta.Path, meta.Offset, meta.Length)
+	default:
+		data, err = d.files.ReadBytes(meta.Cwd, meta.Path)
 	}
-	return d.files.ReadBytes(meta.Cwd, meta.Path)
+	return data, int64(len(data)), err
 }
 
 func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
@@ -1903,17 +1925,17 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 	}
 }
 
-// sendFile streams one workspace file, or the version of it that meta.Blob names, to the session that asked for it, waiting for its socket to drain between chunks: queueing a large file at once would pass the outbound limit and close the session.
+// sendFile streams what readTransfer reads to the session that asked for it, waiting for its socket to drain between chunks: queueing a large file at once would pass the outbound limit and close the session.
 func (d *Daemon) sendFile(client *wsClient, streamID uint32, meta protocol.FileBeginMeta) {
 	send := func(op protocol.FileTransferOpcode, payload []byte) {
 		client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(op, streamID, payload))
 	}
-	data, err := d.readTransfer(context.Background(), meta)
+	data, size, err := d.readTransfer(context.Background(), meta)
 	if err != nil {
 		send(protocol.FileOpError, []byte(err.Error()))
 		return
 	}
-	begin, _ := json.Marshal(protocol.FileBeginMeta{Cwd: meta.Cwd, Path: meta.Path, Size: int64(len(data)), Direction: "download"})
+	begin, _ := json.Marshal(protocol.FileBeginMeta{Cwd: meta.Cwd, Path: meta.Path, Size: size, Offset: meta.Offset, Length: meta.Length, Direction: "download"})
 	send(protocol.FileOpBegin, begin)
 	for off := 0; off < len(data); off += protocol.FileTransferChunkSize {
 		if !client.waitOutboundBelow(protocol.MaxOutboundBufferBytes / 2) {
@@ -2372,6 +2394,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		_ = json.Unmarshal(sm.Data, &req)
 		branches, err := d.git.Branches(ctx, req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutBranchesResp, sm.RequestID, branches, err)
+
+	case protocol.MsgFolderRepositoriesReq:
+		var req protocol.FolderRepositoriesRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		repositories, err := d.git.FolderRepositories(ctx, req.Cwd, req.Fresh)
+		d.sendSessionReply(client, protocol.MsgFolderRepositoriesResp, sm.RequestID, repositories, err)
 
 	case protocol.MsgCheckoutSwitchReq:
 		var req struct {
@@ -2833,10 +2861,14 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, publicDaemonConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		// A client that predates auto_update, placement, turn_repeat_calls, turn_retries or backup_models sends the config without it, which must not change it.
+		// A client that predates auto_update, placement, projects, turn_repeat_calls, turn_retries or backup_models sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Placement: current.Placement, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: current.BackupModels}
-		if err := json.Unmarshal(sm.Data, &next); err != nil {
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels)}
+		err := json.Unmarshal(sm.Data, &next)
+		if err == nil {
+			next.Placement, err = placementFromClient(sm.Data, current.Placement)
+		}
+		if err != nil {
 			d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, nil, err)
 			return
 		}
@@ -2901,7 +2933,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleSessionOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handlePlacementRPC(ctx, client, sm) && !d.handleControlRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleSessionMoveRPC(ctx, client, sm) && !d.handleSessionReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) && !d.handleCanvasRPC(client, sm) && !d.handleGitHostRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleSessionOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handlePlacementRPC(ctx, client, sm) && !d.handleControlRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleSessionMoveRPC(ctx, client, sm) && !d.handleSessionReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) && !d.handleProjectImportRPC(ctx, client, sm) && !d.handleCanvasRPC(client, sm) && !d.handleSwarmRPC(client, sm) && !d.handleGitHostRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}

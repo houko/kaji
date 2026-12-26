@@ -28,7 +28,7 @@ type ReviewNotesState struct {
 	PRLoading *core.Signal[bool]
 	PRError   *core.Signal[string]
 
-	// drafts maps workspace ID to the comment the phone's Review page has open, which outlives that page.
+	// drafts maps a checkout (CheckoutID) to the comment the phone's Review page has open, which outlives that page.
 	drafts *core.Signal[map[string]ReviewDraft]
 
 	pr      *core.Signal[prTimelineLoad]
@@ -225,9 +225,27 @@ func (r *ReviewNotesState) AnchoredForFile(path string) []protocol.ReviewNote {
 	return out
 }
 
-// Selected returns the selected workspace's notes in the order they were written (tracked).
+// Selected returns the selected workspace's notes in the order they were written, and of a folder with several repositories those on files of the chosen one, named from its root as its diff does (tracked).
 func (r *ReviewNotesState) Selected() []protocol.ReviewNote {
-	return r.byWorkspace.Get()[r.app.SelectedWorkspaceID.Get()]
+	notes := r.byWorkspace.Get()[r.app.SelectedWorkspaceID.Get()]
+	repository := r.app.ActiveRepository()
+	if repository == "" {
+		return notes
+	}
+	var out []protocol.ReviewNote
+	for _, n := range notes {
+		if file, ok := strings.CutPrefix(n.File, repository+"/"); ok {
+			n.File = file
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// stored is n as the host and the sessions know it, with its file named from the workspace's folder.
+func (r *ReviewNotesState) stored(n protocol.ReviewNote) protocol.ReviewNote {
+	n.File = r.app.inWorkspace(n.File)
+	return n
 }
 
 // Unresolved returns the selected workspace's notes still open, which the next send includes (tracked).
@@ -285,45 +303,46 @@ func (r *ReviewNotesState) changeThen(op func(ctx context.Context, cl *client.Cl
 
 // Add saves a new note on the selected workspace.
 func (r *ReviewNotesState) Add(n protocol.ReviewNote) {
+	n = r.stored(n)
 	r.change(func(ctx context.Context, cl *client.Client, wsID string) (protocol.ReviewNotesUpdate, error) {
 		return cl.UpsertReviewNotes(ctx, wsID, []protocol.ReviewNote{n})
 	})
 }
 
-// Draft returns the comment being written in the selected workspace, on the lines its text has moved to (tracked).
+// Draft returns the comment being written in the selected workspace's checkout, on the lines its text has moved to (tracked).
 func (r *ReviewNotesState) Draft() (ReviewDraft, bool) {
-	d, ok := r.drafts.Get()[r.app.SelectedWorkspaceID.Get()]
+	d, ok := r.drafts.Get()[r.app.CheckoutID()]
 	if ok {
 		d.Note = AnchorReviewNotes([]protocol.ReviewNote{d.Note}, r.app.DiffFiles.Get())[0]
 	}
 	return d, ok
 }
 
-// SetDraft keeps n as the comment being written in the selected workspace.
+// SetDraft keeps n as the comment being written in the selected workspace's checkout.
 func (r *ReviewNotesState) SetDraft(n protocol.ReviewNote) {
-	r.setDraft(r.app.SelectedWorkspaceID.GetUntracked(), &ReviewDraft{Note: n})
+	r.setDraft(r.app.CheckoutID(), &ReviewDraft{Note: n})
 }
 
-// DropDraft gives up the comment being written in the selected workspace.
+// DropDraft gives up the comment being written in the selected workspace's checkout.
 func (r *ReviewNotesState) DropDraft() {
-	r.setDraft(r.app.SelectedWorkspaceID.GetUntracked(), nil)
+	r.setDraft(r.app.CheckoutID(), nil)
 }
 
-func (r *ReviewNotesState) setDraft(wsID string, d *ReviewDraft) {
+func (r *ReviewNotesState) setDraft(checkout string, d *ReviewDraft) {
 	next := maps.Clone(r.drafts.GetUntracked())
 	if next == nil {
 		next = map[string]ReviewDraft{}
 	}
-	delete(next, wsID)
-	if d != nil && wsID != "" {
-		next[wsID] = *d
+	delete(next, checkout)
+	if d != nil && checkout != "" {
+		next[checkout] = *d
 	}
 	r.drafts.Set(next)
 }
 
 // SaveDraft saves the comment being written, which stays until the host has it.
 func (r *ReviewNotesState) SaveDraft() {
-	wsID := r.app.SelectedWorkspaceID.GetUntracked()
+	checkout := r.app.CheckoutID()
 	var d ReviewDraft
 	r.app.Scope.Untrack(func() { d, _ = r.Draft() })
 	if d.Saving || strings.TrimSpace(d.Note.Body) == "" {
@@ -334,18 +353,19 @@ func (r *ReviewNotesState) SaveDraft() {
 		d.Note.ID = "rn-" + uuid.NewString()[:12]
 	}
 	d.Saving = true
-	r.setDraft(wsID, &d)
+	r.setDraft(checkout, &d)
+	note := r.stored(d.Note)
 	r.changeThen(func(ctx context.Context, cl *client.Client, wsID string) (protocol.ReviewNotesUpdate, error) {
-		return cl.UpsertReviewNotes(ctx, wsID, []protocol.ReviewNote{d.Note})
+		return cl.UpsertReviewNotes(ctx, wsID, []protocol.ReviewNote{note})
 	}, func(ok bool) {
-		switch cur, open := r.drafts.GetUntracked()[wsID]; {
+		switch cur, open := r.drafts.GetUntracked()[checkout]; {
 		case !open || cur.Note.ID != d.Note.ID:
 			// Given up or replaced meanwhile.
 		case ok:
-			r.setDraft(wsID, nil)
+			r.setDraft(checkout, nil)
 		default:
 			d.Saving = false
-			r.setDraft(wsID, &d)
+			r.setDraft(checkout, &d)
 		}
 	})
 }
@@ -357,8 +377,18 @@ func (r *ReviewNotesState) Delete(id string) {
 	})
 }
 
-// ClearAll deletes every note of the selected workspace.
+// ClearAll deletes every note Selected returns.
 func (r *ReviewNotesState) ClearAll() {
+	if r.app.ActiveRepository() != "" {
+		var ids []string
+		for _, n := range r.Selected() {
+			ids = append(ids, n.ID)
+		}
+		r.change(func(ctx context.Context, cl *client.Client, wsID string) (protocol.ReviewNotesUpdate, error) {
+			return cl.DeleteReviewNotes(ctx, wsID, ids, false)
+		})
+		return
+	}
 	r.change(func(ctx context.Context, cl *client.Client, wsID string) (protocol.ReviewNotesUpdate, error) {
 		return cl.DeleteReviewNotes(ctx, wsID, nil, true)
 	})
@@ -397,6 +427,7 @@ func (r *ReviewNotesState) send(sessionID string, comments []ReviewComment) bool
 	var notes []protocol.ReviewNote
 	var threads []protocol.PRThread
 	for _, c := range comments {
+		c = r.forSession(c)
 		if c.Thread != nil {
 			threads = append(threads, *c.Thread)
 		} else {
@@ -412,14 +443,14 @@ func (r *ReviewNotesState) send(sessionID string, comments []ReviewComment) bool
 	}
 	contents := make(map[string]string)
 	for _, f := range app.DiffFiles.GetUntracked() {
-		contents[f.Path] = f.NewContent
+		contents[app.inWorkspace(f.Path)] = f.NewContent
 	}
 	var parts []string
 	if len(notes) > 0 {
 		parts = append(parts, protocol.ReviewCommentsPrompt("Please address these inline code review comments:", notes, contents))
 	}
 	if len(threads) > 0 {
-		parts = append(parts, PRThreadsPrompt(*pr, threads, contents))
+		parts = append(parts, app.InRepository(PRThreadsPrompt(*pr, threads, contents)))
 	}
 	r.SendMenuOpen.Set(false)
 	app.ActivePane.Set(PaneChat)
@@ -441,6 +472,17 @@ func (r *ReviewNotesState) send(sessionID string, comments []ReviewComment) bool
 		return cl.MarkReviewNotesSent(ctx, wsID, ids)
 	})
 	return true
+}
+
+// forSession is c with its file named from the workspace's folder, where the sessions work.
+func (r *ReviewNotesState) forSession(c ReviewComment) ReviewComment {
+	if c.Thread != nil {
+		th := *c.Thread
+		th.Path = r.app.inWorkspace(th.Path)
+		return ReviewComment{Thread: &th}
+	}
+	n := r.stored(*c.Note)
+	return ReviewComment{Note: &n}
 }
 
 // PostAsPRReview submits the unresolved new-side notes as one comment review with inline comments on change request number and deletes them once the forge accepted it, since they then live on as the PR's review threads; done runs on the UI thread either way.

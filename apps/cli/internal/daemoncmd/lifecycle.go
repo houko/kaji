@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -155,15 +156,18 @@ func newDaemonStartCmd() *cobra.Command {
 			if listen != "" {
 				extra = append(extra, "--listen", listen)
 			}
+			timeout := time.Duration(timeoutSec) * time.Second
+			moved := startInDesktopSession(exe, extra, timeout)
 			res, err := control.Start(control.StartOptions{
 				Home:    cmdutil.FlagHome,
 				Binary:  exe,
 				Args:    extra,
-				Timeout: time.Duration(timeoutSec) * time.Second,
+				Timeout: timeout,
 			})
 			if err != nil {
 				return err
 			}
+			res.Spawned = res.Spawned || moved
 			action := "already_running"
 			if res.Spawned {
 				action = "started"
@@ -181,6 +185,18 @@ func newDaemonStartCmd() *cobra.Command {
 	cmd.Flags().StringVar(&listen, "listen", "", "Listen address (default from config.yaml, 127.0.0.1:6767)")
 	cmd.Flags().IntVar(&timeoutSec, "timeout", int(control.DefaultStartTimeout/time.Second), "Readiness deadline in seconds")
 	return cmd
+}
+
+// startInDesktopSession runs this very command in the desktop session of a Mac that it was called on over SSH, so the daemon's agents reach the login keychain. It is false when the daemon runs already or has to be started from here.
+func startInDesktopSession(exe string, extra []string, timeout time.Duration) bool {
+	if inst, ok, err := control.Find(cmdutil.FlagHome); err != nil || ok && inst.Healthy {
+		return false
+	}
+	argv := []string{exe, "daemon", "start", "--timeout", strconv.Itoa(int(timeout / time.Second))}
+	if cmdutil.FlagHome != "" {
+		argv = append(argv, "--home", cmdutil.FlagHome)
+	}
+	return service.StartInDesktopSession(append(argv, extra...), timeout+5*time.Second)
 }
 
 func NewDaemonStatusCmd() *cobra.Command {
@@ -215,6 +231,9 @@ func NewDaemonStatusCmd() *cobra.Command {
 					rpcErr = err
 				} else {
 					out["rpc"] = st
+					if pages := cmdutil.ControlPages(ctx, cl); pages != nil {
+						out["pages"] = pages
+					}
 					mismatch := cli.Differs(DaemonBuild(st))
 					out["buildMismatch"] = mismatch
 					// Another daemon may answer on the port of a home whose own does not run.
@@ -229,7 +248,8 @@ func NewDaemonStatusCmd() *cobra.Command {
 				out["rpcError"] = rpcErr.Error()
 			}
 			cmdutil.PrintOutput(out, func() {
-				fmt.Printf("CLI:      %s\n", cli)
+				st, online := out["rpc"].(map[string]any)
+				fmt.Print(buildLines(cli, DaemonBuild(st), online, host != ""))
 				endpointNote := ""
 				if p, ok := out["process"].(map[string]any); ok {
 					if p["running"] == true {
@@ -247,13 +267,18 @@ func NewDaemonStatusCmd() *cobra.Command {
 				}
 				printCluster(out["rpc"])
 				fmt.Printf("Endpoint: %s%s\n", out["endpoint"], endpointNote)
-				if st, ok := out["rpc"].(map[string]any); ok {
-					fmt.Printf("RPC:      online · %s · serverId=%v · sessions=%v · terminals=%v · uptime=%vs\n", DaemonBuild(st), st["serverId"], st["sessions"], st["terminals"], st["uptimeSec"])
+				if online {
+					fmt.Printf("RPC:      online · serverId=%v · sessions=%v · terminals=%v · uptime=%vs\n", st["serverId"], st["sessions"], st["terminals"], st["uptimeSec"])
 				} else {
 					fmt.Printf("RPC:      unreachable (%v)\n", rpcErr)
 				}
-				if out["buildMismatch"] == true {
-					fmt.Println("Warning:  this CLI and the daemon are different builds")
+				if pages, ok := out["pages"].(*protocol.ControlPages); ok {
+					if pages.Error != "" {
+						fmt.Printf("Pages:    not open on %s (%s)\n", pages.Listen, pages.Error)
+					}
+					for _, p := range pages.URLs {
+						fmt.Printf("Pages:    %s and %s (%s)\n", strings.TrimSuffix(p.URL, protocol.ControlPath)+protocol.FleetPath, protocol.ControlPath, p.Network)
+					}
 				}
 				if binary, ok := out["pinnedBinary"]; ok {
 					hint := ""
@@ -693,13 +718,25 @@ func newDaemonConfigCmd() *cobra.Command {
 	setCmd := &cobra.Command{
 		Use:   "set <path> <value>",
 		Short: "Set a config value and apply it to a running daemon",
-		Args:  cobra.ExactArgs(2),
+		Long:  "Set a config value and apply it to a running daemon. The value is read as YAML. The labels and taints of this host for automatic placement are comma lists, and an empty value removes them.",
+		Example: "  kaji daemon config set swarm_max_workers 4\n" +
+			"  kaji daemon config set placement.labels gpu=yes,zone=home\n" +
+			"  kaji daemon config set placement.taints ci,team=web",
+		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var value any = args[1]
 			if !literal {
 				value = config.ParseConfigScalar(args[1])
 			}
+			value, err := hostListValue(args[0], args[1], value)
+			if err != nil {
+				return err
+			}
 			return editConfigAndApply(func(mgr *config.Manager) error {
+				if value == nil {
+					_, err := mgr.UnsetConfigValue(args[0])
+					return err
+				}
 				_, err := mgr.SetConfigValue(args[0], value)
 				return err
 			})
@@ -719,6 +756,29 @@ func newDaemonConfigCmd() *cobra.Command {
 	}
 	cmd.AddCommand(getCmd, setCmd, unsetCmd)
 	return cmd
+}
+
+// hostListValue turns the comma lists of placement.labels and placement.taints into what config.yaml holds, or nil for an empty one. Every other value, and a map or list written as YAML, stays as it is.
+func hostListValue(path, raw string, value any) (any, error) {
+	switch value.(type) {
+	case map[string]any, []any:
+		return value, nil
+	}
+	switch strings.TrimSpace(path) {
+	case "placement.labels":
+		labels, err := protocol.ParseHostLabels(raw)
+		if err != nil || len(labels) == 0 {
+			return nil, err
+		}
+		return labels, nil
+	case "placement.taints":
+		taints, err := protocol.ParseHostTaints(raw)
+		if err != nil || len(taints) == 0 {
+			return nil, err
+		}
+		return taints, nil
+	}
+	return value, nil
 }
 
 // OpenLocalConfig opens config.yaml of this computer's home for the named command. With --host or $KAJI_HOST it would read or change a file the other daemon never sees and still report success.
