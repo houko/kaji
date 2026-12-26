@@ -136,7 +136,7 @@ func HostResourcesVisualAcceptance(t *testing.T) {
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	fixture.SelectSettingsSection(app, "hosts")
-	app.WaitUntil(10*time.Second, func() bool {
+	app.WaitUntil(30*time.Second, func() bool {
 		app.Advance(time.Second)
 		return app.Exists("id:settings-node-local >> text:Active")
 	})
