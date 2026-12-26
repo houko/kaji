@@ -53,32 +53,32 @@ func Loops(t *testing.T) {
 	}
 
 	// Leaving the dialog puts the command back.
-	command("/loop 5m Check the deploy")
+	command("/loop 5m Check the build")
 	app.WaitFor("id:loop-dialog", 3*time.Second)
-	if every, prompt := app.Find("id:loop-every").Text, app.Find("id:loop-prompt").Text; every != "5m" || prompt != "Check the deploy" {
+	if every, prompt := app.Find("id:loop-every").Text, app.Find("id:loop-prompt").Text; every != "5m" || prompt != "Check the build" {
 		t.Fatalf("the dialog opens with %q every %q", prompt, every)
 	}
 	app.Press("id:loop-cancel")
 	app.WaitForGone("id:loop-dialog", 3*time.Second)
 	app.WaitUntil(3*time.Second, func() bool {
-		return app.Find("id:session-composer-input").Text == "/loop 5m Check the deploy"
+		return app.Find("id:session-composer-input").Text == "/loop 5m Check the build"
 	})
-	if got := app.Find("id:session-composer-input").Text; got != "/loop 5m Check the deploy" {
+	if got := app.Find("id:session-composer-input").Text; got != "/loop 5m Check the build" {
 		t.Fatalf("composer = %q", got)
 	}
 	app.Clear("id:session-composer")
 
 	// A loop that ends on a condition: the demo agent finds it to hold on its second run.
-	command("/loop 1s Check the deploy")
+	command("/loop 1s Check the build")
 	app.WaitFor("id:loop-dialog", 3*time.Second)
-	app.Type("id:loop-until", "the deploy is live")
+	app.Type("id:loop-until", "the build is green")
 	app.Settle()
 	app.Screenshot("loops/01-dialog")
 	app.Press("id:loop-start")
 	app.WaitForGone("id:loop-dialog", 5*time.Second)
 	app.WaitFor("id:tray-loop", 5*time.Second)
 	first := schedule(1, "that ended on its condition", func(sc protocol.Schedule) bool { return sc.Completed })
-	if first.RunCount != 2 || first.MaxRuns != protocol.DefaultLoopRuns || first.Until != "the deploy is live" {
+	if first.RunCount != 2 || first.MaxRuns != protocol.DefaultLoopRuns || first.Until != "the build is green" {
 		t.Fatalf("loop = %+v", first)
 	}
 	app.WaitForGone("id:tray-loop", 5*time.Second)
@@ -87,8 +87,8 @@ func Loops(t *testing.T) {
 	command("/loop 1h Look for new issues")
 	app.WaitFor("id:loop-dialog", 3*time.Second)
 	app.Clear("id:loop-runs")
-	app.WaitUntil(3*time.Second, func() bool { return !app.Find("id:loop-start").Enabled })
-	if app.Find("id:loop-start").Enabled {
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:loop-start").Props.Disabled })
+	if !app.Find("id:loop-start").Props.Disabled {
 		t.Fatal("a loop without an end can start")
 	}
 	app.Type("id:loop-for", "3h")

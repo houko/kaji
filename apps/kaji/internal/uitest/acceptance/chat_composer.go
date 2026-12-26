@@ -74,12 +74,15 @@ func AcceptChatComposer(t *testing.T) {
 
 	// 1. Completions: "/" lists the slash commands, "@" the workspace's files.
 	app.Type("id:session-composer", "/")
-	// The app's own commands /compact, /btw and /export are listed, and the built-in saved prompts after them once they load.
-	for _, name := range []string{"/goal", "/loop", "/compact", "/btw", "/export", "/restack"} {
+	for _, name := range []string{"/goal", "/loop", "/compact", "/btw", "/export"} {
 		app.WaitFor("id:session-composer-suggestions >> text:"+name, 3*time.Second)
 	}
 	app.Settle()
 	app.Screenshot("accept-chat/02-slash-completions")
+	app.Clear("id:session-composer")
+	// The built-in saved prompts are listed as well once they load, below the rows that the bare list renders.
+	app.Type("id:session-composer", "/rest")
+	app.WaitFor("id:session-composer-suggestions >> text:/restack", 3*time.Second)
 	// "/rev" lists /review once: the built-in review prompt behind the command showed a second "/review" row. The bare list renders only its first rows, which leave the prompt out, so the query narrows it to the two candidates.
 	app.Clear("id:session-composer")
 	app.Type("id:session-composer", "/rev")

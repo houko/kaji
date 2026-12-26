@@ -37,11 +37,11 @@ func TestLoopStartsAtOnceAndEndsOnItsCondition(t *testing.T) {
 	ag := f.idleSession(t)
 	// A message of a moment ago does not hold the first run back.
 	f.runner.NoteUserInput(ag.ID)
-	sc, err := f.runner.StartLoop(protocol.LoopStartRequest{SessionID: ag.ID, Prompt: "Check the deploy\nand say what you see", EveryMs: 1000, Until: " the deploy is live "})
+	sc, err := f.runner.StartLoop(protocol.LoopStartRequest{SessionID: ag.ID, Prompt: "Check the build\nand say what you see", EveryMs: 1000, Until: " the build is green "})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sc.Name != "Check the deploy" || sc.Until != "the deploy is live" || sc.MaxRuns != protocol.DefaultLoopRuns || sc.Deferred != nil || !sc.Loops(ag.ID) {
+	if sc.Name != "Check the build" || sc.Until != "the build is green" || sc.MaxRuns != protocol.DefaultLoopRuns || sc.Deferred != nil || !sc.Loops(ag.ID) {
 		t.Fatalf("loop = %+v", sc)
 	}
 	if runs, err := f.runner.Logs(sc.ID, 5); err != nil || len(runs) != 1 || runs[0].Manual {
@@ -61,7 +61,7 @@ func TestLoopStartsAtOnceAndEndsOnItsCondition(t *testing.T) {
 	}
 	asked := 0
 	for _, row := range rows {
-		if row.Item.Type == protocol.TimelineUserMessage && strings.Contains(row.Item.Text, "until this condition holds:\nthe deploy is live") {
+		if row.Item.Type == protocol.TimelineUserMessage && strings.Contains(row.Item.Text, "until this condition holds:\nthe build is green") {
 			asked++
 		}
 	}
