@@ -114,6 +114,7 @@ func TestKajiComposerPowerTools(t *testing.T)      { chat.ComposerPowerTools(t) 
 func TestKajiSendLater(t *testing.T)               { chat.SendLater(t) }
 func TestKajiAttachmentsSentAlone(t *testing.T)    { chat.AttachmentsSentAlone(t) }
 func TestKajiComposerPictures(t *testing.T)        { chat.ComposerPictures(t) }
+func TestKajiLargeComposer(t *testing.T)           { chat.LargeComposer(t) }
 func TestKajiComposerPromptLinks(t *testing.T)     { chat.ComposerPromptLinks(t) }
 func TestKajiPictureMarkup(t *testing.T)           { chat.PictureMarkup(t) }
 func TestKajiNativeCompaction(t *testing.T)        { chat.NativeCompaction(t) }
