@@ -585,6 +585,8 @@ var notificationToolNames = map[string]string{
 	protocol.SessionNotificationClosed:             "session_closed",
 	protocol.SessionNotificationLockGranted:        "lock_granted",
 	protocol.SessionNotificationLockLost:           "lock_lost",
+	protocol.SessionNotificationChecksFailed:       "checks_failed",
+	protocol.SessionNotificationChecksGivenUp:      "checks_given_up",
 }
 
 // Timeline tool names for the other marked message kinds.
@@ -597,10 +599,21 @@ var sourcedKindToolNames = map[string]string{
 // sessionMessageCallPrefix starts the call ID of every row sourcedMessageItem makes.
 const sessionMessageCallPrefix = "kaji-session-message:"
 
+// daemonSourceAttr is the attribute that names what a message of the daemon itself is about, or "" for one that has a session or a plugin as its source.
+func daemonSourceAttr(src *protocol.SessionMessageSource) string {
+	switch src.Kind {
+	case protocol.SessionMessageKindLock:
+		return "lock"
+	case protocol.SessionMessageKindChecks:
+		return "change-request"
+	}
+	return ""
+}
+
 // sourcedMessageItem turns a prompt row into the completed tool-call row clients show for a message from another session or the daemon.
 func sourcedMessageItem(item protocol.TimelineItem, src *protocol.SessionMessageSource) protocol.TimelineItem {
 	name := "session_message"
-	if src.Kind == protocol.SessionMessageKindNotification || src.Kind == protocol.SessionMessageKindLock {
+	if src.Kind == protocol.SessionMessageKindNotification || daemonSourceAttr(src) != "" {
 		if n, ok := notificationToolNames[src.Event]; ok {
 			name = n
 		}
@@ -612,7 +625,7 @@ func sourcedMessageItem(item protocol.TimelineItem, src *protocol.SessionMessage
 		label = src.SessionID
 	}
 	detailType := protocol.ToolDetailSubAgent
-	if src.Kind == protocol.SessionMessageKindLock {
+	if daemonSourceAttr(src) != "" {
 		detailType = protocol.ToolDetailPlainText
 	}
 	return protocol.TimelineItem{
@@ -637,8 +650,8 @@ func sourcedMessageItem(item protocol.TimelineItem, src *protocol.SessionMessage
 func formatSessionMessage(id string, src *protocol.SessionMessageSource, text string) string {
 	text = strings.TrimLeft(text, " \t\r\n")
 	attrs := [][2]string{{"kind", src.Kind}, {"message-id", id}}
-	if src.Kind == protocol.SessionMessageKindLock {
-		attrs = append(attrs, [2]string{"lock", src.Title})
+	if attr := daemonSourceAttr(src); attr != "" {
+		attrs = append(attrs, [2]string{attr, src.Title})
 	} else {
 		attrs = append(attrs, [2]string{"source-session-id", src.SessionID})
 		if src.Title != "" {

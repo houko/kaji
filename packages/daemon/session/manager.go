@@ -593,6 +593,10 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 			return protocol.SessionSnapshot{}, fmt.Errorf("plugin %s cannot continue the session: %s", src.Title, reason)
 		}
 	}
+	if src != nil && src.Kind == protocol.SessionMessageKindChecks && (!la.checksReadyLocked() || m.turnsHeldLocked(la) || la.limitHoldLocked(limitCfg) != nil) {
+		la.mu.Unlock()
+		return protocol.SessionSnapshot{}, errChecksNotReady
+	}
 	la.continueGuard.observe(src)
 	held := m.turnsHeldLocked(la)
 	if held && src != nil && src.Kind == protocol.SessionMessageKindGoal {

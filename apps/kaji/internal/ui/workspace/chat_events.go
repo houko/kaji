@@ -44,6 +44,10 @@ func eventText(cx *core.Scope, app *state.AppState, row protocol.TimelineRow, e 
 		return locales.EventLockGranted(cx, name)
 	case "lock_lost":
 		return locales.EventLockLost(cx, name)
+	case "checks_failed":
+		return locales.EventChecksFailed(cx, name)
+	case "checks_given_up":
+		return locales.EventChecksGivenUp(cx, name)
 	}
 	return ""
 }
@@ -66,6 +70,8 @@ func eventIcon(name string) func() *core.SVG {
 		return lucide.Lock
 	case "lock_lost":
 		return lucide.LockOpen
+	case "checks_failed", "checks_given_up":
+		return lucide.CircleAlert
 	}
 	return lucide.MessageSquareText
 }
@@ -88,7 +94,7 @@ func eventRow(cx *core.Scope, app *state.AppState, sessionID func() string, item
 		}
 	}
 	tint := func() core.Color {
-		if event().Name == "session_errored" {
+		if name := event().Name; name == "session_errored" || name == "checks_given_up" {
 			return theme.StatusDanger(cx.Dark())
 		}
 		return colors.Muted()

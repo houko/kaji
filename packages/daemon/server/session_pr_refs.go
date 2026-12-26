@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
+	"github.com/yldm-ai/kaji/packages/daemon/session/prwatch"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -20,8 +22,22 @@ func prRefPollKey(url string) string { return "ref:" + url }
 
 // linkSessionPRRefs records the change requests mentioned in the session's latest turn.
 func (rt *changeRequestRuntime) linkSessionPRRefs(sessionID string) {
-	mentions, err := rt.d.sessions.LastTurnChangeRequestMentions(sessionID)
-	if err != nil || len(mentions) == 0 {
+	if mentions, err := rt.d.sessions.LastTurnChangeRequestMentions(sessionID); err == nil {
+		rt.linkChangeRequests(sessionID, mentions)
+	}
+}
+
+// followOpenedChangeRequest links the change request a user opened from a workspace to the session that was open in it, as if the session had opened it.
+func (rt *changeRequestRuntime) followOpenedChangeRequest(sessionID, url string) {
+	ref, ok := protocol.ParseChangeRequestURL(url)
+	if _, found := rt.d.sessions.Get(sessionID); !ok || !found {
+		return
+	}
+	rt.linkChangeRequests(sessionID, []session.ChangeRequestMention{{Ref: ref, Created: true}})
+}
+
+func (rt *changeRequestRuntime) linkChangeRequests(sessionID string, mentions []session.ChangeRequestMention) {
+	if len(mentions) == 0 {
 		return
 	}
 	rt.refsMu.Lock()
@@ -75,7 +91,7 @@ func (rt *changeRequestRuntime) linkSessionPRRefs(sessionID string) {
 func (rt *changeRequestRuntime) autoSubscribe(sessionID, url string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
-	if _, err := rt.watches.Subscribe(ctx, sessionID, url); err != nil {
+	if err := rt.watches.SubscribeOwn(ctx, sessionID, url); err != nil {
 		log.Printf("auto-subscribe %s to %s: %v", sessionID, url, err)
 	}
 }
@@ -199,5 +215,9 @@ func (rt *changeRequestRuntime) onSessionStream(ev protocol.SessionStreamEvent) 
 	switch ev.Type {
 	case protocol.StreamTurnCompleted, protocol.StreamTurnFailed, protocol.StreamTurnCanceled:
 		go rt.linkSessionPRRefs(ev.SessionID)
+	case protocol.StreamTimeline:
+		if ev.Row != nil && ev.Row.Item.Type == protocol.TimelineUserMessage && !prwatch.IsDigest(ev.Row.Item.Text) {
+			go rt.watches.UserWrote(ev.SessionID)
+		}
 	}
 }

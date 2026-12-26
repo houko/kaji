@@ -601,6 +601,8 @@ type DaemonConfig struct {
 	SwarmMaxWorkers int `json:"swarmMaxWorkers,omitempty" yaml:"swarm_max_workers,omitempty"`
 	// UsageLimitAutoResume continues a session automatically when the account usage limit its turn hit resets; on by default, and each session's banner can cancel or re-arm it.
 	UsageLimitAutoResume bool `json:"usageLimitAutoResume" yaml:"usage_limit_auto_resume"`
+	// SendFailedChecks starts a session with the checks that failed on a change request it opened or watches; on by default.
+	SendFailedChecks bool `json:"sendFailedChecks" yaml:"send_failed_checks"`
 	// AutoCompact compacts a session's provider context once a finished turn used its threshold share of the context window; off by default, and each session can override it.
 	AutoCompact AutoCompactConfig `json:"autoCompact" yaml:"auto_compact,omitempty"`
 	// KeepAwake keeps the daemon's host from idle-sleeping: off, on, or session (only while sessions, schedule runs and workflow runs work; the default). Read it through KeepAwakeMode.

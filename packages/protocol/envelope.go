@@ -61,7 +61,9 @@ type ServerFeatures struct {
 	// ChildSessionModel means the daemon follows DaemonConfig.ChildSessionModel.
 	ChildSessionModel bool `json:"childSessionModel,omitempty"`
 	// BackupModels means the daemon follows DaemonConfig.BackupModels.
-	BackupModels        bool `json:"backupModels,omitempty"`
+	BackupModels bool `json:"backupModels,omitempty"`
+	// SendFailedChecks means the daemon follows DaemonConfig.SendFailedChecks.
+	SendFailedChecks    bool `json:"sendFailedChecks,omitempty"`
 	DispatchAttachments bool `json:"dispatchAttachments,omitempty"`
 	TaskRules           bool `json:"taskRules,omitempty"`
 	IdempotentArena     bool `json:"idempotentArena,omitempty"`

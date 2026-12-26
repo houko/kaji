@@ -102,6 +102,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		TurnStallMinutes:     protocol.DefaultTurnStallMinutes,
 		TurnRetries:          protocol.DefaultTurnRetries,
 		UsageLimitAutoResume: true,
+		SendFailedChecks:     true,
 		AutoCompact:          protocol.AutoCompactConfig{ThresholdPercent: protocol.DefaultAutoCompactThreshold},
 		KeepAwake:            protocol.KeepAwakeSession,
 		HostPressureWarnings: true,
