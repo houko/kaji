@@ -37,9 +37,9 @@ const (
 	// sessionMoveTimeout bounds a whole move; sessionImportTimeout bounds the destination's import, which may clone the repository.
 	sessionMoveTimeout   = 30 * time.Minute
 	sessionImportTimeout = 10 * time.Minute
-	// sessionImportRelink is how long an import whose link dropped waits for the link to come back; sessionImportRetry spaces the attempts.
-	sessionImportRelink = 2 * time.Minute
-	sessionImportRetry  = time.Second
+	// hostRelink is how long a request whose link dropped waits for the link to come back; hostResend spaces the attempts.
+	hostRelink = 2 * time.Minute
+	hostResend = time.Second
 	// sessionMoveGitTimeout bounds packing the checkout.
 	sessionMoveGitTimeout = 5 * time.Minute
 	// sessionMoveStagingTTL is how long an incoming package that was never imported (a canceled or failed move) stays in the staging area.
@@ -446,26 +446,28 @@ func (d *Daemon) runSessionMove(ctx context.Context, job *moveJob, ag protocol.S
 
 // importOnHost asks a connected host to import a package that is staged there. The host goes on with an import when the link drops, so the request is then sent again: it imports a copy id once and answers with the first result.
 func (d *Daemon) importOnHost(ctx context.Context, hostID string, req protocol.SessionImportRequest) (res protocol.SessionImportResult, err error) {
+	return res, d.callAcrossRelink(ctx, hostID, protocol.MsgSessionImportReq, req, &res)
+}
+
+// callAcrossRelink sends a connected host a request that the host answers with its first result when it gets it twice. While the link is down, as when the host's daemon is replaced, it waits and sends the request again.
+func (d *Daemon) callAcrossRelink(ctx context.Context, hostID, msgType string, req, out any) error {
 	var lost time.Time
 	for {
-		err = d.conn.links.Call(ctx, hostID, protocol.MsgSessionImportReq, req, &res)
+		err := d.conn.links.Call(ctx, hostID, msgType, req, out)
 		relink := errors.Is(err, hub.ErrHostNotConnected)
 		if !relink && !errors.Is(err, client.ErrConnectionLost) {
-			return res, err
+			return err
 		}
 		if !relink || lost.IsZero() {
 			lost = time.Now()
 		}
-		d.mu.RLock()
-		closed := d.closed
-		d.mu.RUnlock()
-		if closed || time.Since(lost) > sessionImportRelink {
-			return res, err
+		if d.stopping() || time.Since(lost) > hostRelink {
+			return err
 		}
 		select {
 		case <-ctx.Done():
-			return res, err
-		case <-time.After(sessionImportRetry):
+			return err
+		case <-time.After(hostResend):
 		}
 	}
 }
@@ -803,6 +805,7 @@ func (d *Daemon) runSessionImport(ctx context.Context, req protocol.SessionImpor
 		SourceServerID: req.SourceServerID,
 		SourceHostName: req.SourceHostName,
 		Items:          items,
+		Copy:           req.Mode == protocol.SessionMoveModeCopy,
 	})
 	if err != nil {
 		if _, ok := d.sessions.Get(sessionID); ok {

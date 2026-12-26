@@ -133,7 +133,7 @@ func BenchmarkEventHooks_RecordFullLog(b *testing.B) {
 	d := newBenchDaemon(b)
 	h := &eventHooks{
 		d:        d,
-		sender:   eventhooks.New("srv-1", func() protocol.EventWebhookConfig { return protocol.EventWebhookConfig{} }, d.logger()),
+		sender:   eventhooks.New("srv-1", "", func() protocol.EventWebhookConfig { return protocol.EventWebhookConfig{} }, d.logger()),
 		sessions: map[string]protocol.ControlSession{},
 		idle:     map[string]*time.Timer{},
 		epoch:    "ep-1",

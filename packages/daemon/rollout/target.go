@@ -35,6 +35,8 @@ type Target interface {
 
 // Promoter is a Target for everybody else. The nodes receive the build from this computer over SSH, and it is only uploaded and offered after it worked on them.
 type Promoter interface {
+	// Complete adds to b what everybody else needs and no node does. It leaves b as it is.
+	Complete(ctx context.Context, b Build) (Build, error)
 	Promote(ctx context.Context, b Build) error
 }
 

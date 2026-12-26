@@ -59,7 +59,7 @@ func TestCLIAnswersSessionOnConnectedHost(t *testing.T) {
 		}
 		runCLICapture(t, addr, answer[1:]...)
 		wait = cliJSON[sessioncmd.WaitResult](t, addr, onBuildServer("wait", run.SessionID, "--timeout", "30s")...)
-		if wait.Status != "idle" || !strings.Contains(wait.Message, c.want) {
+		if wait.Status != "done" || !strings.Contains(wait.Message, c.want) {
 			t.Fatalf("%s: after the answer: %+v", c.prompt, wait)
 		}
 	}

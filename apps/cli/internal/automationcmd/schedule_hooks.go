@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -125,6 +126,11 @@ func printNewWebhook(ctx context.Context, cl *client.Client, sc protocol.Schedul
 		if ep.ID != sc.Webhook.EndpointID {
 			continue
 		}
+		if protocol.WebhookSenderSecret(ep.Preset) {
+			fmt.Printf("Webhook URL:    %s\n", ep.URL())
+			fmt.Printf("%s makes the secret: `kaji schedule hooks --set-secret %s` reads it from the standard input.\n", protocol.WebhookPresetLabel(ep.Preset), ep.ID)
+			continue
+		}
 		secret, err := cl.WebhookSecret(ctx, ep.ID, false)
 		if err != nil {
 			return err
@@ -136,23 +142,142 @@ func printNewWebhook(ctx context.Context, cl *client.Client, sc protocol.Schedul
 	return nil
 }
 
+// requireWebhookLog refuses what an older daemon does not know.
+func requireWebhookLog(cl *client.Client) error {
+	if !cl.ServerInfo().Features.WebhookLog {
+		return errors.New("this daemon is too old for that; update it first")
+	}
+	return nil
+}
+
+// webhookRefusalText says why a delivery was refused.
+func webhookRefusalText(reason string) string {
+	switch reason {
+	case protocol.WebhookRefusedNoSecret:
+		return "the sender's secret is not stored yet"
+	case protocol.WebhookRefusedUnsigned:
+		return "no signature"
+	case protocol.WebhookRefusedSignature:
+		return "the signature does not match"
+	case protocol.WebhookRefusedStale:
+		return "signed more than 5 minutes ago"
+	case protocol.WebhookRefusedTooLarge:
+		return "larger than 1 MiB"
+	case protocol.WebhookRefusedRate:
+		return "too many deliveries"
+	case protocol.WebhookRefusedFull:
+		return "too many events are waiting"
+	case protocol.WebhookRefusedFailed:
+		return "the run could not start"
+	}
+	return reason
+}
+
+func printWebhookLog(list []protocol.HookDelivery) {
+	if len(list) == 0 {
+		fmt.Println("No deliveries in the last week.")
+		return
+	}
+	for _, d := range list {
+		result := d.Result
+		if d.Test {
+			result = "test " + result
+		}
+		detail := d.Label()
+		if d.Reason != "" {
+			detail = strings.TrimPrefix(detail+": ", ": ") + webhookRefusalText(d.Reason)
+		}
+		if d.Count > 1 {
+			detail += fmt.Sprintf(" (%d times)", d.Count)
+		}
+		fmt.Printf("%s  %-15s %d  %s\n", d.ReceivedAt.Local().Format("2006-01-02 15:04:05"), result, d.Status, detail)
+	}
+}
+
+func printWebhookTest(t protocol.WebhookTest) {
+	fmt.Printf("%s to %s\n", t.Event, t.URL)
+	switch {
+	case t.Reason != "":
+		fmt.Println("refused: " + webhookRefusalText(t.Reason))
+	case t.Arrived:
+		fmt.Println(map[string]string{
+			protocol.WebhookResultQueued:   "It arrived; a real delivery starts a run.",
+			protocol.WebhookResultFiltered: "It arrived; the trigger does not accept this event.",
+			protocol.WebhookResultIgnored:  "It arrived; the target is paused or has no webhook trigger.",
+		}[t.Result])
+	case t.Error != "":
+		fmt.Println("It did not arrive: " + t.Error)
+	default:
+		fmt.Printf("It did not arrive: the address answered with status %d.\n", t.Status)
+	}
+}
+
 func newScheduleHooksCmd() *cobra.Command {
-	var reveal, rotate string
+	var reveal, rotate, setSecret, log, test, event string
 	c := &cobra.Command{
 		Use:   "hooks",
 		Short: "List the webhook endpoints of schedules and workflows",
-		Long: `List the webhook endpoints of schedules and workflows, or show or rotate an endpoint's signing secret.
+		Long: `List the webhook endpoints of schedules and workflows, show, rotate or store an endpoint's signing secret, read its latest deliveries, or send it a test delivery.
 
 Senders POST to the endpoint URL and sign each delivery according to the endpoint's preset:
   github        X-Hub-Signature-256: sha256=<hex HMAC-SHA256 of the body>; event in X-GitHub-Event, delivery id in X-GitHub-Delivery
   gitlab-token  X-Gitlab-Token: <secret>; event from the body's object_kind, delivery id in X-Gitlab-Event-UUID
+  stripe        Stripe-Signature, with the endpoint secret of the Stripe dashboard; event in the body's type, delivery id in its id
+  slack         X-Slack-Signature, with the signing secret of the Slack app; event in the body's event.type, delivery id in event_id
+  standard-webhooks  webhook-id, webhook-timestamp and webhook-signature as in the Standard Webhooks specification, also under Svix's header names, with the sender's whsec_ secret; event in the body's type
   generic-hmac  X-Webhook-Timestamp: <unix seconds, within 5 minutes> and X-Webhook-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<body>">; event in X-Webhook-Event (or the body's event/type), delivery id in X-Webhook-Id (or the body's id)`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if reveal != "" && rotate != "" {
-				return errors.New("specify at most one of --reveal or --rotate")
+			given := 0
+			for _, id := range []string{reveal, rotate, setSecret, log, test} {
+				if id != "" {
+					given++
+				}
+			}
+			if given > 1 {
+				return errors.New("specify at most one of --reveal, --rotate, --set-secret, --log or --test")
+			}
+			if event != "" && test == "" {
+				return errors.New("--event needs --test")
+			}
+			var secret string
+			if setSecret != "" {
+				b, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), 4096))
+				if err != nil {
+					return err
+				}
+				if secret = strings.TrimSpace(string(b)); secret == "" {
+					return errors.New("the standard input holds no secret")
+				}
 			}
 			return withScheduleClient(func(ctx context.Context, cl *client.Client) error {
+				if setSecret != "" || log != "" || test != "" {
+					if err := requireWebhookLog(cl); err != nil {
+						return err
+					}
+				}
+				switch {
+				case setSecret != "":
+					if err := cl.SetWebhookSecret(ctx, setSecret, secret); err != nil {
+						return err
+					}
+					cmdutil.PrintOutput(map[string]string{"endpointId": setSecret}, func() { fmt.Println("Stored.") })
+					return nil
+				case log != "":
+					list, err := cl.WebhookLog(ctx, log)
+					if err != nil {
+						return err
+					}
+					cmdutil.PrintOutput(list, func() { printWebhookLog(list) })
+					return nil
+				case test != "":
+					res, err := cl.TestWebhook(ctx, test, event)
+					if err != nil {
+						return err
+					}
+					cmdutil.PrintOutput(res, func() { printWebhookTest(res) })
+					return nil
+				}
 				if id := reveal + rotate; id != "" {
 					secret, err := cl.WebhookSecret(ctx, id, rotate != "")
 					if err != nil {
@@ -170,17 +295,22 @@ Senders POST to the endpoint URL and sign each delivery according to the endpoin
 						fmt.Println("No webhook endpoints.")
 						return
 					}
-					fmt.Printf("%-28s %-26s %-13s %-8s %s\n", "ENDPOINT", "TARGET", "SENDER", "SECRET", "URL")
+					fmt.Printf("%-28s %-26s %-18s %-8s %s\n", "ENDPOINT", "TARGET", "SENDER", "SECRET", "URL")
 					for _, ep := range hooks {
 						target := ep.TargetKind + ":" + ep.TargetID
 						if ep.TargetName != "" {
 							target = ep.TargetName
 						}
 						secret := "new"
-						if ep.SecretRevealed {
+						switch {
+						case protocol.WebhookSenderSecret(ep.Preset) && ep.SecretRevealed:
+							secret = "stored"
+						case protocol.WebhookSenderSecret(ep.Preset):
+							secret = "missing"
+						case ep.SecretRevealed:
 							secret = "shown"
 						}
-						fmt.Printf("%-28s %-26s %-13s %-8s %s\n", ep.ID, target, ep.Preset, secret, ep.URL())
+						fmt.Printf("%-28s %-26s %-18s %-8s %s\n", ep.ID, target, ep.Preset, secret, ep.URL())
 					}
 				})
 				return nil
@@ -189,5 +319,9 @@ Senders POST to the endpoint URL and sign each delivery according to the endpoin
 	}
 	c.Flags().StringVar(&reveal, "reveal", "", "Print an endpoint's signing secret (works once)")
 	c.Flags().StringVar(&rotate, "rotate", "", "Replace an endpoint's signing secret and print the new one")
+	c.Flags().StringVar(&setSecret, "set-secret", "", "Store the signing secret that an endpoint's sender made, read from the standard input")
+	c.Flags().StringVar(&log, "log", "", "List an endpoint's deliveries of the last week with what became of each")
+	c.Flags().StringVar(&test, "test", "", "Send an endpoint a signed test delivery, which starts nothing, and say what a real one would do")
+	c.Flags().StringVar(&event, "event", "", "Event of the --test delivery (default: the first one the trigger accepts)")
 	return c
 }

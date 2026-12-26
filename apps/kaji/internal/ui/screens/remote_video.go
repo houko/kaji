@@ -32,6 +32,7 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 		// A phone's clipboard is not the computer's to replace.
 		NoClipboard:      cx.Env().OS() == core.OSIOS,
 		OneFingerScrolls: func() bool { return touch && !rd.Drag.Get() },
+		Muted:            rd.Muted.Get,
 		PreferSharp:      rd.Sharp.Get,
 		PrivacyScreen:    rd.Private.Get,
 		Labels:           remote.SessionLabels{Connecting: locales.RemoteDesktopConnecting(cx)},
@@ -46,6 +47,7 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 			switch s {
 			case remote.SessionConnected:
 				rd.CancelTransfer = session.CancelTransfer
+				rd.HasSound.Set(session.HasAudio())
 				rd.CanSharp.Set(session.CanPreferSharp())
 				rd.CanPrivate.Set(session.CanPrivacyScreen())
 				rd.VideoConnected(func(id string) {

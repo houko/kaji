@@ -28,9 +28,10 @@ type providerSummary struct {
 
 type createScheduleInput struct {
 	Name            string `json:"name,omitempty" jsonschema:"Schedule name; defaults to the start of the prompt"`
-	Cron            string `json:"cron,omitempty" jsonschema:"Five-field cron expression (minute hour day month weekday); set exactly one of cron or every"`
-	Every           string `json:"every,omitempty" jsonschema:"Fixed interval such as 30m, 2h or 1d; set exactly one of cron or every"`
-	Timezone        string `json:"timezone,omitempty" jsonschema:"IANA time zone for the cron expression (default: daemon local time)"`
+	Cron            string `json:"cron,omitempty" jsonschema:"Five-field cron expression (minute hour day month weekday); set exactly one of cron, every or at"`
+	Every           string `json:"every,omitempty" jsonschema:"Fixed interval such as 30m, 2h or 1d; set exactly one of cron, every or at"`
+	At              string `json:"at,omitempty" jsonschema:"Run once at this time: 09:00 (the next one), 2026-12-27 09:00, or 2h from now; set exactly one of cron, every or at"`
+	Timezone        string `json:"timezone,omitempty" jsonschema:"IANA time zone for cron or at (default: daemon local time)"`
 	Prompt          string `json:"prompt" jsonschema:"Prompt for the session each run starts"`
 	Provider        string `json:"provider,omitempty" jsonschema:"Provider ID or provider/model; defaults to your own provider"`
 	Model           string `json:"model,omitempty" jsonschema:"Optional model ID"`
@@ -42,6 +43,7 @@ type createScheduleInput struct {
 	ArchiveOnFinish bool   `json:"archiveOnFinish,omitempty" jsonschema:"Archive each run's session and workspace when it ends"`
 	MaxRuns         int    `json:"maxRuns,omitempty" jsonschema:"Complete the schedule after this many runs"`
 	ExpiresIn       string `json:"expiresIn,omitempty" jsonschema:"Complete the schedule after this duration (e.g. 7d)"`
+	TimeLimit       string `json:"timeLimit,omitempty" jsonschema:"Stop a run that takes longer than this (e.g. 45m); no limit by default"`
 	Paused          bool   `json:"paused,omitempty" jsonschema:"Create the schedule paused"`
 	RunNow          bool   `json:"runNow,omitempty" jsonschema:"Fire one run immediately"`
 	PreRun          string `json:"preRun,omitempty" jsonschema:"Shell command run in the working directory before each run, with the run context as JSON on stdin: exit 0 starts the session, exit 2 skips the run, anything else fails it"`
@@ -50,9 +52,10 @@ type createScheduleInput struct {
 }
 
 type createHeartbeatInput struct {
-	Cron          string `json:"cron,omitempty" jsonschema:"Five-field cron expression (e.g. '0 9 * * 1-5'); set exactly one of cron or every"`
-	Every         string `json:"every,omitempty" jsonschema:"Fixed interval such as 30m, 2h or 1d; set exactly one of cron or every"`
-	Timezone      string `json:"timezone,omitempty" jsonschema:"IANA time zone for the cron expression (default: daemon local time)"`
+	Cron          string `json:"cron,omitempty" jsonschema:"Five-field cron expression (e.g. '0 9 * * 1-5'); set exactly one of cron, every or at"`
+	Every         string `json:"every,omitempty" jsonschema:"Fixed interval such as 30m, 2h or 1d; set exactly one of cron, every or at"`
+	At            string `json:"at,omitempty" jsonschema:"Send the prompt once at this time: 09:00 (the next one), 2026-12-27 09:00, or 2h from now; set exactly one of cron, every or at"`
+	Timezone      string `json:"timezone,omitempty" jsonschema:"IANA time zone for cron or at (default: daemon local time)"`
 	SessionID     string `json:"sessionId,omitempty" jsonschema:"Session that receives the recurring prompt; defaults to your own session"`
 	Prompt        string `json:"prompt" jsonschema:"Prompt sent to the session on each heartbeat"`
 	Name          string `json:"name,omitempty" jsonschema:"Optional heartbeat name"`
@@ -71,6 +74,7 @@ type deleteHeartbeatInput struct {
 type scheduleCadenceInput struct {
 	Cron     string
 	Every    string
+	At       string
 	Timezone string
 }
 
@@ -81,9 +85,10 @@ type scheduleIDInput struct {
 type updateScheduleInput struct {
 	ID            string  `json:"id" jsonschema:"Schedule ID"`
 	Name          *string `json:"name,omitempty" jsonschema:"New name"`
-	Cron          *string `json:"cron,omitempty" jsonschema:"New five-field cron expression; replaces an interval cadence"`
-	Every         *string `json:"every,omitempty" jsonschema:"New fixed interval such as 30m, 2h or 1d; replaces a cron cadence"`
-	Timezone      *string `json:"timezone,omitempty" jsonschema:"IANA time zone for a new cron expression"`
+	Cron          *string `json:"cron,omitempty" jsonschema:"New five-field cron expression; replaces the cadence"`
+	Every         *string `json:"every,omitempty" jsonschema:"New fixed interval such as 30m, 2h or 1d; replaces the cadence"`
+	At            *string `json:"at,omitempty" jsonschema:"New single time such as 09:00, 2026-12-27 09:00 or 2h from now; replaces the cadence"`
+	Timezone      *string `json:"timezone,omitempty" jsonschema:"IANA time zone for a new cron expression or time"`
 	Prompt        *string `json:"prompt,omitempty" jsonschema:"New prompt"`
 	Provider      *string `json:"provider,omitempty" jsonschema:"New provider ID or provider/model"`
 	Model         *string `json:"model,omitempty" jsonschema:"New model ID"`
@@ -91,6 +96,7 @@ type updateScheduleInput struct {
 	Cwd           *string `json:"cwd,omitempty" jsonschema:"New working directory"`
 	MaxRuns       *int    `json:"maxRuns,omitempty" jsonschema:"New run limit (0 clears it)"`
 	ExpiresIn     *string `json:"expiresIn,omitempty" jsonschema:"New time to live from now; 'none' clears it"`
+	TimeLimit     *string `json:"timeLimit,omitempty" jsonschema:"New time limit of each run (e.g. 45m); 'none' clears it"`
 	PreRun        *string `json:"preRun,omitempty" jsonschema:"New pre-run gate command; empty removes the gate"`
 	PreRunTimeout *string `json:"preRunTimeout,omitempty" jsonschema:"New pre-run timeout (e.g. 2m); 'none' clears it"`
 	Silent        *bool   `json:"silent,omitempty" jsonschema:"Whether successful runs stay silent"`
@@ -100,29 +106,59 @@ type scheduleNotifyInput struct {
 	Message string `json:"message" jsonschema:"What the user should look at and why"`
 }
 
-// applyCadence sets EveryMs/Cron/Timezone from tool input; exactly one of cron or every is required unless allowEmpty.
+// applyCadence sets EveryMs/Cron/At/Timezone from tool input; exactly one of cron, every or at is required unless allowEmpty.
 func applyCadence(sc *protocol.Schedule, in scheduleCadenceInput, allowEmpty bool) error {
-	cronExpr, every := strings.TrimSpace(in.Cron), strings.TrimSpace(in.Every)
+	cronExpr, every, at := strings.TrimSpace(in.Cron), strings.TrimSpace(in.Every), strings.TrimSpace(in.At)
 	switch {
-	case cronExpr != "" && every != "":
-		return errors.New("set only one of cron or every")
+	case cronExpr != "" && every != "" || at != "" && cronExpr+every != "":
+		return errors.New("set only one of cron, every or at")
+	case at != "":
+		loc := time.Local
+		if tz := strings.TrimSpace(in.Timezone); tz != "" {
+			l, err := time.LoadLocation(tz)
+			if err != nil {
+				return fmt.Errorf("invalid timezone %q: %w", tz, err)
+			}
+			loc = l
+		}
+		t, err := protocol.ParseRunTime(at, time.Now(), loc)
+		if err != nil {
+			return err
+		}
+		sc.At, sc.EveryMs, sc.Cron, sc.Timezone = &t, 0, "", ""
 	case every != "":
 		d, err := protocol.ParseEveryDuration(every)
 		if err != nil {
 			return err
 		}
 		if strings.TrimSpace(in.Timezone) != "" {
-			return errors.New("timezone can only be used with cron")
+			return errors.New("timezone can only be used with cron or at")
 		}
-		sc.EveryMs, sc.Cron, sc.Timezone = d.Milliseconds(), "", ""
+		sc.EveryMs, sc.Cron, sc.Timezone, sc.At = d.Milliseconds(), "", "", nil
 	case cronExpr != "":
-		sc.EveryMs, sc.Cron, sc.Timezone = 0, cronExpr, strings.TrimSpace(in.Timezone)
+		sc.EveryMs, sc.Cron, sc.Timezone, sc.At = 0, cronExpr, strings.TrimSpace(in.Timezone), nil
 	case !allowEmpty:
-		return errors.New("cron or every is required")
+		return errors.New("cron, every or at is required")
 	case strings.TrimSpace(in.Timezone) != "":
-		return errors.New("timezone can only be used with cron")
+		return errors.New("timezone can only be used with cron or at")
 	}
 	return nil
+}
+
+// applyTimeLimit sets how long a run may take from tool input; "none" clears it.
+func applyTimeLimit(sc *protocol.Schedule, raw string) error {
+	switch raw = strings.TrimSpace(raw); raw {
+	case "":
+		return nil
+	case "none":
+		sc.TimeLimitMinutes = 0
+		return nil
+	}
+	minutes, err := protocol.ParseTimeLimit(raw)
+	if err == nil {
+		sc.TimeLimitMinutes = minutes
+	}
+	return err
 }
 
 func expiresFromNow(raw string) (*time.Time, error) {
@@ -259,7 +295,7 @@ func (s *Server) registerScheduleTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "create_schedule",
-		Description: "Create a recurring schedule that starts a new session with a prompt on a cron or interval cadence; an optional pre-run command decides whether each run starts",
+		Description: "Create a schedule that starts a new session with a prompt on a cron or interval cadence, or once at a time; an optional pre-run command decides whether each run starts",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in createScheduleInput) (*sdkmcp.CallToolResult, any, error) {
 		if strings.TrimSpace(in.Prompt) == "" {
 			return nil, nil, errors.New("prompt is required")
@@ -283,7 +319,10 @@ func (s *Server) registerScheduleTools(c *catalog) {
 			MaxRuns:         in.MaxRuns,
 			Paused:          in.Paused,
 		}
-		if err := applyCadence(&sc, scheduleCadenceInput{Cron: in.Cron, Every: in.Every, Timezone: in.Timezone}, false); err != nil {
+		if err := applyCadence(&sc, scheduleCadenceInput{Cron: in.Cron, Every: in.Every, At: in.At, Timezone: in.Timezone}, false); err != nil {
+			return nil, nil, err
+		}
+		if err := applyTimeLimit(&sc, in.TimeLimit); err != nil {
 			return nil, nil, err
 		}
 		if err := applyPreRun(&sc, &in.PreRun, &in.PreRunTimeout); err != nil {
@@ -350,7 +389,7 @@ func (s *Server) registerScheduleTools(c *catalog) {
 
 	addTool(c, g, &sdkmcp.Tool{
 		Name:        "create_heartbeat",
-		Description: "Create a recurring heartbeat that sends an existing session (by default yourself) a prompt on a cron or interval cadence",
+		Description: "Create a recurring heartbeat that sends an existing session (by default yourself) a prompt on a cron or interval cadence, or once at a time",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in createHeartbeatInput) (*sdkmcp.CallToolResult, any, error) {
 		target, err := callerOr(in.SessionID)
 		if err != nil {
@@ -360,7 +399,7 @@ func (s *Server) registerScheduleTools(c *catalog) {
 		if sc.Name == "" {
 			sc.Name = "Heartbeat"
 		}
-		if err := applyCadence(&sc, scheduleCadenceInput{Cron: in.Cron, Every: in.Every, Timezone: in.Timezone}, false); err != nil {
+		if err := applyCadence(&sc, scheduleCadenceInput{Cron: in.Cron, Every: in.Every, At: in.At, Timezone: in.Timezone}, false); err != nil {
 			return nil, nil, err
 		}
 		if err := applyPreRun(&sc, &in.PreRun, &in.PreRunTimeout); err != nil {
@@ -452,7 +491,10 @@ func (s *Server) registerScheduleTools(c *catalog) {
 		if in.Name != nil {
 			sc.Name = strings.TrimSpace(*in.Name)
 		}
-		if err := applyCadence(&sc, scheduleCadenceInput{Cron: derefString(in.Cron), Every: derefString(in.Every), Timezone: derefString(in.Timezone)}, true); err != nil {
+		if err := applyCadence(&sc, scheduleCadenceInput{Cron: derefString(in.Cron), Every: derefString(in.Every), At: derefString(in.At), Timezone: derefString(in.Timezone)}, true); err != nil {
+			return nil, nil, err
+		}
+		if err := applyTimeLimit(&sc, derefString(in.TimeLimit)); err != nil {
 			return nil, nil, err
 		}
 		if in.Prompt != nil {

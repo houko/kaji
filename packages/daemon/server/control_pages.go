@@ -129,7 +129,7 @@ func (d *Daemon) pageData(exposed bool, read func(context.Context) (any, error))
 	})
 }
 
-// admitPageReader lets in a link or a paired device that may read the daemon's state. On the daemon's own port the rules of a client's hello apply as well, except that a daemon without a password takes only this computer for its owner.
+// admitPageReader lets in a link or a paired device that may read the daemon's state. On the daemon's own port the rules of a client's hello apply as well.
 func (d *Daemon) admitPageReader(r *http.Request, exposed bool, now time.Time) error {
 	token := bearerToken(r)
 	if strings.HasPrefix(token, webTokenPrefix) || strings.HasPrefix(token, deviceTokenPrefix) {
@@ -146,7 +146,7 @@ func (d *Daemon) admitPageReader(r *http.Request, exposed bool, now time.Time) e
 	if !d.cfgMgr.PasswordConfigured() && !isLocalRequest(r) {
 		return errPageToken
 	}
-	_, err := d.admit(token, protocol.ClientBrowser)
+	_, err := d.admit(token, protocol.ClientBrowser, isLocalRequest(r))
 	return err
 }
 
@@ -164,7 +164,7 @@ type controlPagesServer struct {
 	err           error
 
 	dataMu sync.Mutex
-	data   protocol.ControlStatus
+	data   controlPageData
 	dataAt time.Time
 }
 
@@ -246,16 +246,48 @@ func (s *controlPagesServer) tailnetHandler() http.Handler {
 	})
 }
 
+// controlPageTasks is how many records of the task ledger the page shows.
+const controlPageTasks = 100
+
+// controlPageData is what the control page shows.
+type controlPageData struct {
+	protocol.ControlStatus
+	Ledger []protocol.TaskRecord `json:"ledger"`
+}
+
+// pageTasks are the last changed records of the task ledger, without what a session was told and where it works: that stays off the network.
+func (l *taskLedger) pageTasks() ([]protocol.TaskRecord, error) {
+	res, err := l.list(protocol.TaskListRequest{Limit: controlPageTasks})
+	for i := range res.Tasks {
+		r := &res.Tasks[i]
+		r.Prompt, r.Worktree, r.Failure, r.Checkpoint = "", "", "", ""
+		if r.Progress != nil {
+			r.Progress.Step = ""
+		}
+		if r.Acceptance != nil {
+			r.Acceptance.Note = ""
+		}
+		for n := range r.Needs {
+			r.Needs[n].Text = ""
+		}
+	}
+	return res.Tasks, err
+}
+
 // controlStatus is the state of the control center for the page.
-func (s *controlPagesServer) controlStatus(ctx context.Context) (protocol.ControlStatus, error) {
+func (s *controlPagesServer) controlStatus(ctx context.Context) (controlPageData, error) {
 	if !s.d.control.config().Enabled {
-		return protocol.ControlStatus{}, errNoControlCenter
+		return controlPageData{}, errNoControlCenter
 	}
 	s.dataMu.Lock()
 	defer s.dataMu.Unlock()
 	if time.Since(s.dataAt) >= controlDataMaxAge {
 		// The answer is for everyone who waits, so it does not end with the request that asked first.
-		s.data = s.d.control.status(context.WithoutCancel(ctx))
+		ledger, err := s.d.tasks.pageTasks()
+		if err != nil {
+			return controlPageData{}, err
+		}
+		s.data = controlPageData{s.d.control.status(context.WithoutCancel(ctx)), ledger}
 		for i, h := range s.data.Hosts {
 			// The page needs to know what is short and how much; the processes and disks behind it stay off the network.
 			if h.Load != nil {

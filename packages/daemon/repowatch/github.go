@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 
@@ -166,22 +165,54 @@ type failedCheck struct {
 	At time.Time `json:"at"`
 }
 
+// checkSummary is what a commit's checks of one kind say together.
+type checkSummary struct {
+	Count   int  `json:"count,omitempty"`
+	Running bool `json:"running,omitempty"`
+	// Canceled says that one ended without a result, which is no failure and no success.
+	Canceled bool `json:"canceled,omitempty"`
+	// Last is when the last one ended.
+	Last time.Time `json:"last,omitzero"`
+}
+
+// good reports whether no check stands in the way of a success, failures aside.
+func (s checkSummary) good() bool { return !s.Running && !s.Canceled }
+
+func (s *checkSummary) ended(at time.Time) {
+	if at.After(s.Last) {
+		s.Last = at
+	}
+}
+
+type checks struct {
+	checkSummary
+	failed []failedCheck
+}
+
 // checkRuns reads the check runs of a commit, which GitHub Actions and most other services report. It returns no ETag for a commit with more than one page.
-func (w *Watcher) checkRuns(ctx context.Context, cl *github.Client, repo, sha, etag string) (failed []failedCheck, pending bool, newTag string, unchanged bool, err error) {
+func (w *Watcher) checkRuns(ctx context.Context, cl *github.Client, repo, sha, etag string) (out checks, newTag string, unchanged bool, err error) {
 	seen := 0
 	for page := 1; page <= maxPages; page++ {
 		var list github.ListCheckRunsResults
 		resp, same, err := w.get(ctx, cl, fmt.Sprintf("repos/%s/commits/%s/check-runs?filter=latest&per_page=100&page=%d", repo, url.PathEscape(sha), page), etag, &list)
 		if err != nil || same {
-			return nil, false, etag, same, err
+			return checks{}, etag, same, err
 		}
 		seen += len(list.CheckRuns)
-		pending = pending || list.GetTotal() == 0
 		for _, c := range list.CheckRuns {
-			pending = pending || c.GetStatus() != "completed"
-			// A canceled run is not a failure: a newer push cancels the runs of the one before.
-			if slices.Contains([]string{"failure", "timed_out", "action_required", "startup_failure"}, c.GetConclusion()) {
-				failed = append(failed, failedCheck{protocol.HookCheck{Name: c.GetName(), URL: webURL(c.GetHTMLURL())}, c.GetCompletedAt().Time})
+			out.Count++
+			if c.GetStatus() != "completed" {
+				out.Running = true
+				continue
+			}
+			out.ended(c.GetCompletedAt().Time)
+			switch c.GetConclusion() {
+			case "failure", "timed_out", "action_required", "startup_failure":
+				out.failed = append(out.failed, failedCheck{protocol.HookCheck{Name: c.GetName(), URL: webURL(c.GetHTMLURL())}, c.GetCompletedAt().Time})
+			case "success", "neutral", "skipped":
+			default:
+				// A canceled run is not a failure: a newer push cancels the runs of the one before.
+				out.Canceled = true
 			}
 		}
 		if seen >= list.GetTotal() || len(list.CheckRuns) == 0 {
@@ -192,22 +223,104 @@ func (w *Watcher) checkRuns(ctx context.Context, cl *github.Client, repo, sha, e
 		}
 		etag = ""
 	}
-	return failed, pending, newTag, false, nil
+	return out, newTag, false, nil
 }
 
 // statuses reads the commit statuses, which older services report instead of check runs.
-func (w *Watcher) statuses(ctx context.Context, cl *github.Client, repo, sha, etag string) (failed []failedCheck, newTag string, unchanged bool, err error) {
+func (w *Watcher) statuses(ctx context.Context, cl *github.Client, repo, sha, etag string) (out checks, newTag string, unchanged bool, err error) {
 	var st github.CombinedStatus
 	resp, same, err := w.get(ctx, cl, fmt.Sprintf("repos/%s/commits/%s/status?per_page=100", repo, url.PathEscape(sha)), etag, &st)
 	if err != nil || same {
-		return nil, etag, same, err
+		return checks{}, etag, same, err
 	}
 	for _, s := range st.Statuses {
-		if s.GetState() == "failure" || s.GetState() == "error" {
-			failed = append(failed, failedCheck{protocol.HookCheck{Name: s.GetContext(), URL: webURL(s.GetTargetURL())}, s.GetUpdatedAt().Time})
+		out.Count++
+		switch s.GetState() {
+		case "pending":
+			out.Running = true
+			continue
+		case "failure", "error":
+			out.failed = append(out.failed, failedCheck{protocol.HookCheck{Name: s.GetContext(), URL: webURL(s.GetTargetURL())}, s.GetUpdatedAt().Time})
 		}
+		out.ended(s.GetUpdatedAt().Time)
 	}
-	return failed, resp.Header.Get("ETag"), false, nil
+	return out, resp.Header.Get("ETag"), false, nil
+}
+
+const mergeStatesQuery = `query($owner: String!, $name: String!, $base: String, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: OPEN, baseRefName: $base, first: 100, after: $after, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
+      nodes { number headRefOid mergeable }
+    }
+  }
+}`
+
+// mergeState is whether GitHub can merge an open pull request: MERGEABLE, CONFLICTING, or UNKNOWN while it works that out, which it only does when asked.
+type mergeState struct {
+	Number     int    `json:"number"`
+	HeadRefOid string `json:"headRefOid"`
+	Mergeable  string `json:"mergeable"`
+}
+
+// mergeStates asks for all open pull requests into the branch base at once, or into any branch when it is empty. REST has no such list.
+func (w *Watcher) mergeStates(ctx context.Context, cl *github.Client, repo, base string) ([]mergeState, error) {
+	owner, name, _ := strings.Cut(repo, "/")
+	vars := map[string]any{"owner": owner, "name": name}
+	if base != "" {
+		vars["base"] = base
+	}
+	var out []mergeState
+	for range maxPages {
+		req, err := cl.NewRequest(ctx, http.MethodPost, "graphql", map[string]any{"query": mergeStatesQuery, "variables": vars})
+		if err != nil {
+			return nil, err
+		}
+		var answer struct {
+			Data struct {
+				Repository struct {
+					PullRequests struct {
+						PageInfo struct {
+							HasNextPage bool   `json:"hasNextPage"`
+							EndCursor   string `json:"endCursor"`
+						} `json:"pageInfo"`
+						Nodes []mergeState `json:"nodes"`
+					} `json:"pullRequests"`
+				} `json:"repository"`
+			} `json:"data"`
+			Errors []struct {
+				Type    string `json:"type"`
+				Message string `json:"message"`
+			} `json:"errors"`
+		}
+		resp, err := cl.Do(req, &answer)
+		if err != nil {
+			return nil, w.explain(err)
+		}
+		if len(answer.Errors) > 0 {
+			if e := answer.Errors[0]; e.Type != "RATE_LIMITED" {
+				return nil, fmt.Errorf("GitHub: %s", e.Message)
+			}
+			return nil, &git.RateLimitError{Host: gitHubHost, ResetAt: resp.Rate.Reset.Time}
+		}
+		list := answer.Data.Repository.PullRequests
+		out = append(out, list.Nodes...)
+		if !list.PageInfo.HasNextPage {
+			break
+		}
+		vars["after"] = list.PageInfo.EndCursor
+	}
+	return out, nil
+}
+
+// mergeable reads whether a pull request can be merged without conflicts; nil when GitHub does not know yet, or says the same as with etag.
+func (w *Watcher) mergeable(ctx context.Context, cl *github.Client, repo string, number int, etag string) (*bool, string, error) {
+	var pr github.PullRequest
+	resp, same, err := w.get(ctx, cl, fmt.Sprintf("repos/%s/pulls/%d", repo, number), etag, &pr)
+	if err != nil || same {
+		return nil, etag, err
+	}
+	return pr.Mergeable, resp.Header.Get("ETag"), nil
 }
 
 // webURL drops the address of a check that a browser should not open, since whoever reports a status chooses it.

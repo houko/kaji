@@ -133,7 +133,7 @@ func (d *Daemon) collectFleetStatus() protocol.FleetStatus {
 func (d *Daemon) ownFleetStatus() fleetHostStatus {
 	s := fleetHostStatus{DaemonStatus: protocol.DaemonStatus{
 		ServerID: d.cfgMgr.ServerID(), Version: Version, UptimeSec: int64(time.Since(d.startedAt).Seconds()), StartedAt: d.startedAt,
-		Sessions: len(d.sessions.List("", false)), RunningSessions: d.runningSessionCount(), Terminals: len(d.terminals.List("")), Draining: d.restartHeld(),
+		Sessions: d.activeSessionCount(), RunningSessions: d.runningSessionCount(), Terminals: len(d.terminals.List("")), Draining: d.restartHeld(),
 	}}
 	if d.agentWorkers != nil {
 		workers := d.agentWorkers.Count()

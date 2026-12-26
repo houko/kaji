@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -195,7 +196,7 @@ func TestCLIPermitFlow(t *testing.T) {
 	}
 	var wr sessioncmd.WaitResult
 	_ = json.Unmarshal([]byte(out), &wr)
-	if wr.Status != "idle" || !strings.Contains(wr.Message, "denied") {
+	if wr.Status != "done" || !strings.Contains(wr.Message, "denied") {
 		t.Fatalf("wait after deny = %+v", wr)
 	}
 	out, err = runCLI(t, "--host", host, "logs", res.SessionID, "--filter", "tools")
@@ -232,7 +233,7 @@ func TestCLISendToBusySessionWaitsForItsOwnTurn(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &wr); err != nil {
 		t.Fatalf("send output %q: %v", out, err)
 	}
-	if wr.Status != "idle" || !strings.Contains(wr.Message, "second task") {
+	if wr.Status != "done" || !strings.Contains(wr.Message, "second task") {
 		t.Fatalf("send result = %+v", wr)
 	}
 }
@@ -286,5 +287,51 @@ func TestCLIAllowsOneCommandForTheSession(t *testing.T) {
 	}
 	if left := cliJSON[[]protocol.PermissionRule](t, d.Addr(), "permit", "revoke", run.SessionID, rules[0].ID); len(left) != 0 {
 		t.Errorf("rules after revoke = %+v", left)
+	}
+}
+
+// The list says the state in the same words with every output format, and refuses one that no session can have.
+func TestListSaysTheState(t *testing.T) {
+	d := startCLIDaemon(t)
+	made, err := d.cl.CreateWorkspace(t.Context(), protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), InitialSession: &protocol.SessionConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := d.Addr()
+	out, err := runCLI(t, "--host", host, "-o", "json", "ls")
+	var rows []struct{ ID, State, Status string }
+	if err != nil || json.Unmarshal([]byte(out), &rows) != nil || len(rows) != 1 || rows[0].ID != made.Session.ID || rows[0].State != protocol.HookStateWaitingInput || rows[0].Status != string(protocol.SessionStatusIdle) {
+		t.Fatalf("ls -o json = %s, %v", out, err)
+	}
+	if out, err = runCLI(t, "--host", host, "-o", "yaml", "ls"); err != nil || !strings.Contains(out, "state: waiting_input") || !strings.Contains(out, "id: "+made.Session.ID) {
+		t.Fatalf("ls -o yaml = %s, %v", out, err)
+	}
+	if out, err = runCLI(t, "--host", host, "-q", "ls"); err != nil || strings.TrimSpace(out) != made.Session.ID {
+		t.Fatalf("ls -q = %q, %v", out, err)
+	}
+	if out, err = runCLI(t, "--host", host, "ls"); err != nil || !strings.Contains(out, protocol.HookStateWaitingInput) || strings.Contains(out, "idle") {
+		t.Fatalf("ls = %s, %v", out, err)
+	}
+	if _, err = runCLI(t, "--host", host, "ls", "--status", "idle"); err == nil || !strings.Contains(err.Error(), "waiting_input") {
+		t.Fatalf("--status idle: %v", err)
+	}
+}
+
+func TestConfigSetArchiveFinishedAfter(t *testing.T) {
+	home := t.TempDir()
+	set := func(value string) error {
+		_, err := runCLI(t, "--home", home, "daemon", "config", "set", "archive_finished_after", value)
+		return err
+	}
+	for _, value := range []string{"off", "0", "3d"} {
+		if err := set(value); err != nil {
+			t.Errorf("%s: %v", value, err)
+		}
+	}
+	if err := set("soon"); err == nil || !strings.Contains(err.Error(), "archive_finished_after") {
+		t.Errorf("soon: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(home, "config.yaml")); err != nil || !strings.Contains(string(b), "archive_finished_after: 3d") {
+		t.Errorf("config.yaml = %s, %v", b, err)
 	}
 }

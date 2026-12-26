@@ -488,6 +488,10 @@ func (d *Daemon) handleLinkEvent(hostID string, sm protocol.SessionMessage) {
 		d.control.linkEvent(hostID, sm.Data)
 		return
 	}
+	if sm.Type == protocol.MsgTasksChangedEvent {
+		d.tasks.hostTasksChanged(hostID)
+		return
+	}
 	if sm.Type != protocol.MsgWorkspaceMirrorChanged {
 		return
 	}

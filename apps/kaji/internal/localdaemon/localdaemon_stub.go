@@ -20,6 +20,8 @@ type LaunchOptions struct {
 	Home          string
 	Listen        string
 	PreferManaged bool
+	OwnHome       bool
+	ConnectOnly   bool
 	AppVersion    string
 	StartTimeout  time.Duration
 }
@@ -38,6 +40,8 @@ func ActiveCLI(home string) string                { return "" }
 func ActiveVersion(home string) string            { return "" }
 func BundledCLI() string                          { return "" }
 func (h *Handle) Mode() Mode                      { return "" }
+func (h *Handle) Home() string                    { return "" }
+func (h *Handle) Foreign() bool                   { return false }
 func (h *Handle) PID() int                        { return 0 }
 func (h *Handle) WSURL() string                   { return "" }
 func (h *Handle) Addr() string                    { return "" }
@@ -56,3 +60,7 @@ func ManagedSupported() bool { return false }
 
 func Running(homeDir string) string                 { return "" }
 func LocalCredential(homeDir, target string) string { return "" }
+func HasOwnHome() bool                              { return false }
+func PublishShown(h *Handle)                        {}
+func Elsewhere(attached string) string              { return "" }
+func ServiceElsewhere(home string) bool             { return false }

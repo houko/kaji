@@ -118,7 +118,7 @@ func TestEventWebhookReportsSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	rest := until(t, events, ag.ID, isIdle)
-	want := []string{"session.finished:completed", "session.started", "session.finished:completed", "session.state:idle", "session.idle"}
+	want := []string{"session.finished:completed", "session.started", "session.finished:completed", "session.state:done", "session.idle"}
 	got := slices.DeleteFunc(describe(rest), func(s string) bool { return s == "session.state:running" || s == "session.state:needs_input" })
 	if !slices.Equal(got, want) {
 		t.Fatalf("events after the answer = %v, want %v", got, want)
