@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
 // SettingsLaunchAtLogin: Kaji does not start at login until the user turns it on, the switch follows the system's own settings once the user comes back from them, it says so when the system keeps it off, and whether it then opens its window can be chosen only while it is on.
@@ -16,6 +17,11 @@ func SettingsLaunchAtLogin(t *testing.T) {
 	app.WaitFor("id:home-surface", 5*time.Second)
 	app.Post(func() { st.OpenSetting("general.launch-at-login") })
 	app.WaitFor("id:settings-page-general >> "+toggle, 3*time.Second)
+	if !fixture.Headless() {
+		// The system of a test's computer is not to start Kaji at login.
+		app.Screenshot("settings/launch-at-login")
+		return
+	}
 	expect := func(want bool) {
 		t.Helper()
 		app.WaitUntil(3*time.Second, func() bool { return app.Find(toggle).Props.Checked == want })
