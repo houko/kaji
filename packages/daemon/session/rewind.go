@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -194,13 +195,43 @@ func (m *Manager) rewindTarget(req protocol.RewindSessionRequest, mode string) (
 					start = r.Sequence
 				}
 			}
-			return nil, nil, "", fmt.Errorf("files can only go back to the start of a turn, and this message was sent into a running one: rewind to the prompt that started it, at position %d, or rewind only the conversation", start)
+			return nil, nil, "", &filesUnavailableError{protocol.RewindInsideTurn, fmt.Sprintf("files can only go back to the start of a turn, and this message was sent into a running one: rewind to the prompt that started it, at position %d, or rewind only the conversation", start)}
 		}
 		if checkpoint = checkpointForRewind(rows, req.ToSequence); checkpoint == "" {
-			return nil, nil, "", errors.New("there is no file checkpoint to restore: Kaji takes one when a turn starts in a Git repository, and has none for this point")
+			return nil, nil, "", &filesUnavailableError{protocol.RewindNoCheckpoint, "there is no file checkpoint to restore: Kaji takes one when a turn starts in a Git repository, and has none for this point"}
 		}
 	}
 	return rows, target, checkpoint, nil
+}
+
+// filesUnavailableError refuses to rewind files, with the reason a RewindPreview gives for it.
+type filesUnavailableError struct{ reason, message string }
+
+func (e *filesUnavailableError) Error() string { return e.message }
+
+// RewindPreview says what rewinding the files of a session would do to them, or why they cannot go back.
+func (m *Manager) RewindPreview(req protocol.RewindPreviewRequest) (protocol.RewindPreview, error) {
+	snap, ok := m.Get(req.SessionID)
+	if !ok {
+		return protocol.RewindPreview{}, fmt.Errorf("session %q not found", req.SessionID)
+	}
+	_, _, checkpoint, err := m.rewindTarget(protocol.RewindSessionRequest{SessionID: req.SessionID, ToSequence: req.ToSequence}, "files")
+	if e, ok := errors.AsType[*filesUnavailableError](err); ok {
+		return protocol.RewindPreview{Unavailable: e.reason}, nil
+	}
+	if err != nil {
+		return protocol.RewindPreview{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	preview, ok, err := git.RestorePreview(ctx, snap.Cwd, checkpoint)
+	if err != nil {
+		return protocol.RewindPreview{}, err
+	}
+	if !ok {
+		return protocol.RewindPreview{Unavailable: protocol.RewindNoCheckpoint}, nil
+	}
+	return preview, nil
 }
 
 // Fork clones a session's active timeline up to AtSequence into a new independent session. Its first turn starts a new provider session seeded with the copied chat history, so the fork continues the conversation it shows.

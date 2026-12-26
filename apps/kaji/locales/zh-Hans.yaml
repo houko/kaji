@@ -1492,6 +1492,20 @@ rewindModeBoth:
   message: 同时回退对话与文件
 rewindConfirmBtn:
   message: 立即回退
+rewindFilesChange:
+  message: "{count, plural, other {# 个文件会还原}}"
+rewindFilesNone:
+  message: "没有文件会变化"
+rewindFilesKept:
+  message: "{count, plural, other {之后新建的 # 个文件保留}}"
+rewindFilesMore:
+  message: "还有 {count} 个"
+rewindFileRestored:
+  message: "恢复"
+rewindFilesNoCheckpoint:
+  message: "文件无法还原：这条消息没有检查点"
+rewindFilesInsideTurn:
+  message: "文件无法还原：这条消息是在运行中的轮次里发送的"
 rewindDoneConversation:
   message: "已回退对话"
 rewindDoneFiles:

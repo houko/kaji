@@ -415,6 +415,9 @@ func TestRewindingFilesToASteeredMessageIsRefused(t *testing.T) {
 			t.Fatalf("rewinding %s to a steered message: %v", mode, err)
 		}
 	}
+	if p, err := mgr.RewindPreview(protocol.RewindPreviewRequest{SessionID: id, ToSequence: steer.Sequence}); err != nil || p.Unavailable != protocol.RewindInsideTurn {
+		t.Fatalf("preview of a steered message: %+v, %v", p, err)
+	}
 	if snap, _ := mgr.Get(id); snap.Status != protocol.SessionStatusRunning {
 		t.Fatalf("a refused rewind left the turn %s", snap.Status)
 	}
