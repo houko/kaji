@@ -69,7 +69,7 @@ func SnoozeItems(cx *core.Scope, app *state.AppState, item func() protocol.Works
 			preset := p
 			nodes = append(nodes, motion.MenuItem{
 				TestID:   "ws-snooze-" + preset.ID + "-" + ws.ID,
-				TextFunc: func() string { return snoozePresetName(cx, preset.ID) },
+				TextFunc: func() string { return SnoozePresetName(cx, preset.ID) },
 				Trailing: core.Text{Content: WakeLabel(cx, preset.Until, now), MaxLines: 1, Style: core.Style{FontSize: 11.5, Margin: core.Edges{Left: 16}}, StyleFunc: theme.Colored(colors.Muted)},
 				OnSelect: choose(func() {
 					if !preset.Until.After(time.Now()) {
@@ -98,8 +98,8 @@ func SnoozeItems(cx *core.Scope, app *state.AppState, item func() protocol.Works
 	})
 }
 
-// snoozePresetName names a quick snooze choice.
-func snoozePresetName(cx *core.Scope, id string) string {
+// SnoozePresetName names a quick snooze choice.
+func SnoozePresetName(cx *core.Scope, id string) string {
 	switch id {
 	case state.SnoozeOneHour:
 		return locales.InboxSnoozeOneHour(cx)

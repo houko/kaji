@@ -1,0 +1,168 @@
+package protocol
+
+import "time"
+
+const (
+	// MsgCloudStatusReq lists the cloud providers the daemon knows and the nodes it runs.
+	MsgCloudStatusReq  = "cloud.status.get.request"
+	MsgCloudStatusResp = "cloud.status.get.response"
+	// MsgCloudLoginReq stores a provider's credentials on the daemon. No message returns them.
+	MsgCloudLoginReq   = "cloud.credentials.set.request"
+	MsgCloudLoginResp  = "cloud.credentials.set.response"
+	MsgCloudLogoutReq  = "cloud.credentials.delete.request"
+	MsgCloudLogoutResp = "cloud.credentials.delete.response"
+	// MsgCloudQuoteReq prices a node without creating anything.
+	MsgCloudQuoteReq  = "cloud.node.quote.request"
+	MsgCloudQuoteResp = "cloud.node.quote.response"
+	// MsgCloudApproveReq accepts the price of a quote. It is the only message that makes the daemon spend money.
+	MsgCloudApproveReq  = "cloud.node.approve.request"
+	MsgCloudApproveResp = "cloud.node.approve.response"
+	MsgCloudDestroyReq  = "cloud.node.destroy.request"
+	MsgCloudDestroyResp = "cloud.node.destroy.response"
+	// MsgCloudActivityReq asks the daemon on a node whether it still works on something or holds work that exists nowhere else.
+	MsgCloudActivityReq  = "cloud.activity.get.request"
+	MsgCloudActivityResp = "cloud.activity.get.response"
+	// MsgCloudNodesChanged tells clients to read the status again.
+	MsgCloudNodesChanged = "cloud.nodes.changed"
+)
+
+// CloudNodePhase is where a node is in its life.
+type CloudNodePhase string
+
+const (
+	CloudNodeCreating   CloudNodePhase = "creating"
+	CloudNodeBooting    CloudNodePhase = "booting"
+	CloudNodeInstalling CloudNodePhase = "installing"
+	CloudNodeReady      CloudNodePhase = "ready"
+	CloudNodeDestroying CloudNodePhase = "destroying"
+	// CloudNodeFailed is a node that did not come up. Its machine is already destroyed; the record keeps the reason until it is dismissed with a destroy request.
+	CloudNodeFailed CloudNodePhase = "failed"
+)
+
+// CloudIdleNever as IdleMinutes keeps a node until someone destroys it.
+const CloudIdleNever = -1
+
+// CloudProvider describes one cloud and whether the daemon has credentials for it.
+type CloudProvider struct {
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Configured   bool   `json:"configured"`
+	Region       string `json:"region"`
+	InstanceType string `json:"instanceType"`
+	// Fields are the credential fields the provider needs.
+	Fields []CloudCredentialField `json:"fields"`
+	// Requires names the parts of CloudNodeSpec that have no default there: "subnet" and "securityGroup".
+	Requires []string `json:"requires,omitempty"`
+}
+
+// CloudCredentialField is one part of a provider's credentials.
+type CloudCredentialField struct {
+	Name  string `json:"name"`
+	Label string `json:"label"`
+	Env   string `json:"env"`
+}
+
+// CloudNodeSpec is what a node is made of. Empty fields take the provider's defaults.
+type CloudNodeSpec struct {
+	Provider      string `json:"provider"`
+	Name          string `json:"name,omitempty"`
+	Region        string `json:"region,omitempty"`
+	Zone          string `json:"zone,omitempty"`
+	InstanceType  string `json:"instanceType,omitempty"`
+	DiskGB        int    `json:"diskGb,omitempty"`
+	Subnet        string `json:"subnet,omitempty"`
+	SecurityGroup string `json:"securityGroup,omitempty"`
+	// IdleMinutes destroys the node after that long without work; 0 takes the default, CloudIdleNever turns it off.
+	IdleMinutes int `json:"idleMinutes,omitempty"`
+	// Repo is cloned on the node once it is ready, so that placement can put work for it there.
+	Repo string `json:"repo,omitempty"`
+}
+
+// CloudPrice is what a machine costs per hour, in the currency the provider bills.
+type CloudPrice struct {
+	Known    bool    `json:"known"`
+	Hourly   float64 `json:"hourly,omitempty"`
+	Currency string  `json:"currency,omitempty"`
+	// Note says what the price leaves out, or why it is unknown.
+	Note string `json:"note,omitempty"`
+}
+
+// CloudQuoteRequest prices a node.
+type CloudQuoteRequest struct {
+	Spec CloudNodeSpec `json:"spec"`
+	// Setup is a shell script that runs on the node before kaji starts there, for example to install and sign in agent CLIs.
+	Setup string `json:"setup,omitempty"`
+}
+
+// CloudQuote is an offer that the user may approve until it expires.
+type CloudQuote struct {
+	ID        string        `json:"id"`
+	Spec      CloudNodeSpec `json:"spec"`
+	Arch      string        `json:"arch"`
+	Price     CloudPrice    `json:"price"`
+	ExpiresAt time.Time     `json:"expiresAt"`
+}
+
+// CloudApproveRequest repeats the price the user saw, so that an approval cannot stand for another one.
+type CloudApproveRequest struct {
+	QuoteID  string  `json:"quoteId"`
+	Hourly   float64 `json:"hourly,omitempty"`
+	Currency string  `json:"currency,omitempty"`
+	// AcceptUnknownPrice approves a quote whose price the provider did not tell.
+	AcceptUnknownPrice bool `json:"acceptUnknownPrice,omitempty"`
+}
+
+// CloudDestroyRequest destroys a node, or dismisses a failed one.
+type CloudDestroyRequest struct {
+	NodeID string `json:"nodeId"`
+	// Force destroys a node that works, holds unsaved work or cannot be asked.
+	Force bool `json:"force,omitempty"`
+	// Forget drops a node that the provider does not let the daemon destroy. If its machine still exists, it goes on costing money.
+	Forget bool `json:"forget,omitempty"`
+}
+
+// CloudLoginRequest carries a provider's credentials to the daemon.
+type CloudLoginRequest struct {
+	Provider    string            `json:"provider"`
+	Credentials map[string]string `json:"credentials"`
+}
+
+// CloudLogoutRequest forgets a provider's credentials.
+type CloudLogoutRequest struct {
+	Provider string `json:"provider"`
+}
+
+// CloudNode is a machine the daemon created.
+type CloudNode struct {
+	ID    string         `json:"id"`
+	Spec  CloudNodeSpec  `json:"spec"`
+	Arch  string         `json:"arch"`
+	Price CloudPrice     `json:"price"`
+	Phase CloudNodePhase `json:"phase"`
+	// Detail says what the node is doing or waiting for, Error why it failed or could not be destroyed.
+	Detail  string `json:"detail,omitempty"`
+	Error   string `json:"error,omitempty"`
+	Address string `json:"address,omitempty"`
+	// HostID is the connected host that placement sees.
+	HostID    string     `json:"hostId,omitempty"`
+	CreatedAt time.Time  `json:"createdAt"`
+	ReadyAt   *time.Time `json:"readyAt,omitempty"`
+	// IdleSince is when the node was last seen working; nil while it works.
+	IdleSince *time.Time `json:"idleSince,omitempty"`
+}
+
+// CloudStatus is everything the daemon knows about cloud nodes.
+type CloudStatus struct {
+	Providers []CloudProvider `json:"providers"`
+	Nodes     []CloudNode     `json:"nodes"`
+}
+
+// CloudActivity is a node's answer to MsgCloudActivityReq.
+type CloudActivity struct {
+	// Working lists what runs or is scheduled to run; empty means nothing does.
+	Working []string `json:"working,omitempty"`
+	// Unsaved lists work that would be lost with the machine: changed files, commits on no remote and stashes.
+	Unsaved []string `json:"unsaved,omitempty"`
+	// QuietSeconds is how long ago a session last changed, by the node's own clock.
+	QuietSeconds int64 `json:"quietSeconds"`
+}

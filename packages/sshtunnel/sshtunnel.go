@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode"
@@ -18,6 +19,23 @@ type Target struct {
 	Host       string // [user@]host as passed to ssh
 	SSHPort    int    // 0 uses ssh's default or config
 	DaemonPort int    // 0 uses DefaultDaemonPort
+	// IdentityFile and KnownHostsFile are absolute paths on the machine that runs ssh. A host with both, such as a cloud node, is reached with exactly that key and must present a host key listed there; the user's own keys and known hosts play no part.
+	IdentityFile   string
+	KnownHostsFile string
+}
+
+// validateKeyPath accepts a path that ssh reads back unchanged from a quoted option: ssh expands % and $ in it, and a quote ends it.
+func validateKeyPath(path, label string) error {
+	if path == "" {
+		return nil
+	}
+	if !filepath.IsAbs(path) {
+		return fmt.Errorf("%s must be an absolute path", label)
+	}
+	if strings.ContainsAny(path, "\"%$") || strings.IndexFunc(path, unicode.IsControl) >= 0 {
+		return fmt.Errorf("%s contains a character that ssh would interpret", label)
+	}
+	return nil
 }
 
 // ValidateHost rejects empty hosts, whitespace and leading dashes (which ssh would read as options).
@@ -52,6 +70,15 @@ func (t Target) Normalize() (Target, error) {
 			return t, err
 		}
 	}
+	if (t.IdentityFile == "") != (t.KnownHostsFile == "") {
+		return t, errors.New("identityFile and knownHostsFile must be given together")
+	}
+	if err := validateKeyPath(t.IdentityFile, "identityFile"); err != nil {
+		return t, err
+	}
+	if err := validateKeyPath(t.KnownHostsFile, "knownHostsFile"); err != nil {
+		return t, err
+	}
 	if t.DaemonPort == 0 {
 		t.DaemonPort = DefaultDaemonPort
 	}
@@ -61,16 +88,35 @@ func (t Target) Normalize() (Target, error) {
 	return t, nil
 }
 
-// connectOptions are the ssh options every connection to a host shares: non-interactive, trust-on-first-use host keys (a changed key still fails hard), no forwardings of the user's own. As nobody can answer ssh's question about an unknown key, ssh would refuse a new host without accept-new.
-func connectOptions(timeoutSeconds string) []string {
-	return []string{
+// connectOptions are the ssh options every connection to a host shares: non-interactive, trust-on-first-use host keys (a changed key still fails hard), no forwardings of the user's own. As nobody can answer ssh's question about an unknown key, ssh would refuse a new host without accept-new. A target with its own known hosts file is never trusted on first use.
+func (t Target) connectOptions(timeoutSeconds string) []string {
+	hostKeys := "accept-new"
+	if t.KnownHostsFile != "" {
+		hostKeys = "yes"
+	}
+	opts := []string{
 		"-T",
 		"-o", "BatchMode=yes",
 		"-o", "ConnectTimeout=" + timeoutSeconds,
-		"-o", "StrictHostKeyChecking=accept-new",
+		"-o", "StrictHostKeyChecking=" + hostKeys,
 		"-o", "ClearAllForwardings=yes",
 	}
+	if t.KnownHostsFile != "" {
+		opts = append(opts,
+			"-o", "UserKnownHostsFile="+quoteKeyPath(t.KnownHostsFile),
+			"-o", "GlobalKnownHostsFile=/dev/null",
+			"-o", "UpdateHostKeys=no",
+			"-o", "IdentityFile="+quoteKeyPath(t.IdentityFile),
+			"-o", "IdentitiesOnly=yes",
+			"-o", "IdentityAgent=none",
+			"-o", "ForwardAgent=no",
+		)
+	}
+	return opts
 }
+
+// quoteKeyPath quotes a validated path for ssh's option parser, which splits at spaces and treats a backslash as an escape.
+func quoteKeyPath(path string) string { return `"` + filepath.ToSlash(path) + `"` }
 
 // Args builds the ssh arguments for one stdio-forwarded connection to the daemon.
 func (t Target) Args() ([]string, error) {
@@ -78,14 +124,14 @@ func (t Target) Args() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	args := append(connectOptions("10"), "-o", "ExitOnForwardFailure=yes")
+	args := append(t.connectOptions("10"), "-o", "ExitOnForwardFailure=yes")
 	if t.SSHPort != 0 {
 		args = append(args, "-p", strconv.Itoa(t.SSHPort))
 	}
 	return append(args, "-W", "127.0.0.1:"+strconv.Itoa(t.DaemonPort), t.Host), nil
 }
 
-// ParseURI reads an `ssh://[user@]host[:port][?daemonPort=N]` target; a bare `[user@]host` is accepted too.
+// ParseURI reads an `ssh://[user@]host[:port][?daemonPort=N&identityFile=P&knownHostsFile=P]` target; a bare `[user@]host` is accepted too.
 func ParseURI(raw string) (Target, error) {
 	raw = strings.TrimSpace(raw)
 	if !strings.HasPrefix(raw, "ssh://") {
@@ -102,9 +148,15 @@ func ParseURI(raw string) (Target, error) {
 	if _, hasPass := u.User.Password(); hasPass || (u.Path != "" && u.Path != "/") || u.Fragment != "" {
 		return Target{}, errors.New("invalid SSH host URI")
 	}
-	for k := range u.Query() {
-		if k != "daemonPort" {
+	query := u.Query()
+	for k, v := range query {
+		switch k {
+		case "daemonPort", "identityFile", "knownHostsFile":
+		default:
 			return Target{}, fmt.Errorf("unsupported SSH host option: %s", k)
+		}
+		if len(v) > 1 {
+			return Target{}, fmt.Errorf("%s may only be specified once", k)
 		}
 	}
 	host, err := ValidateHost(u.Hostname())
@@ -114,7 +166,7 @@ func ParseURI(raw string) (Target, error) {
 	if name := u.User.Username(); name != "" {
 		host = name + "@" + host
 	}
-	t := Target{Host: host, DaemonPort: DefaultDaemonPort}
+	t := Target{Host: host, DaemonPort: DefaultDaemonPort, IdentityFile: query.Get("identityFile"), KnownHostsFile: query.Get("knownHostsFile")}
 	if p := u.Port(); p != "" {
 		n, err := strconv.Atoi(p)
 		if err != nil || ValidatePort(n, "SSH port") != nil {
@@ -122,15 +174,15 @@ func ParseURI(raw string) (Target, error) {
 		}
 		t.SSHPort = n
 	}
-	if dp := u.Query()["daemonPort"]; len(dp) > 0 {
-		if len(dp) > 1 {
-			return Target{}, errors.New("daemonPort may only be specified once")
-		}
+	if dp := query["daemonPort"]; len(dp) > 0 {
 		n, err := strconv.Atoi(dp[0])
 		if err != nil || ValidatePort(n, "Daemon port") != nil {
 			return Target{}, errors.New("Daemon port must be between 1 and 65535")
 		}
 		t.DaemonPort = n
+	}
+	if _, err := t.Normalize(); err != nil {
+		return Target{}, err
 	}
 	return t, nil
 }
@@ -165,9 +217,15 @@ func (t Target) URI() string {
 		b.WriteByte(':')
 		b.Write(strconv.AppendInt(numBuf[:0], int64(t.SSHPort), 10))
 	}
+	sep := byte('?')
 	if t.DaemonPort != 0 && t.DaemonPort != DefaultDaemonPort {
 		b.WriteString("?daemonPort=")
 		b.Write(strconv.AppendInt(numBuf[:0], int64(t.DaemonPort), 10))
+		sep = '&'
+	}
+	if t.IdentityFile != "" {
+		b.WriteByte(sep)
+		b.WriteString("identityFile=" + url.QueryEscape(t.IdentityFile) + "&knownHostsFile=" + url.QueryEscape(t.KnownHostsFile))
 	}
 	return b.String()
 }
