@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/schedule"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -183,7 +184,21 @@ func (s *Service) handleSlackDelivery(ctx context.Context, conn protocol.BotConn
 		return ConnectorDeliveryResult{}, err
 	}
 	if !allowed {
-		return ConnectorDeliveryResult{}, fmt.Errorf("%w: slack user %q is not in Who Can Ask allowlist", ErrCallerNotAllowed, caller)
+		// Slack repeats a delivery that is not acknowledged and turns an app's events off when most of them fail, so a colleague without access must not look like an error.
+		return ConnectorDeliveryResult{Ignored: true, Reason: fmt.Sprintf("slack user %q is not in Who Can Ask allowlist", caller)}, nil
+	}
+
+	// Slack reports a mention in a channel that the app reads as an app_mention and as a message, and repeats either when the answer takes more than three seconds.
+	delivery := ""
+	if env.Event.TS != "" {
+		delivery = "slack:" + env.Event.Channel + ":" + env.Event.TS
+		fresh, err := s.deps.Store.ClaimWebhookDelivery(conn.ID, delivery, time.Now(), schedule.WebhookReceiptTTL)
+		if err != nil {
+			return ConnectorDeliveryResult{}, err
+		}
+		if !fresh {
+			return ConnectorDeliveryResult{Ignored: true, Reason: "slack message was already delivered"}, nil
+		}
 	}
 
 	threadRef := firstNonEmpty(env.Event.ThreadTS, env.Event.TS)
@@ -202,6 +217,10 @@ func (s *Service) handleSlackDelivery(ctx context.Context, conn protocol.BotConn
 		UntrustedInput: true,
 	})
 	if err != nil {
+		if delivery != "" {
+			// Slack's retry must not be taken for a duplicate of a message the bot never got.
+			_ = s.deps.Store.ReleaseWebhookDelivery(conn.ID, delivery)
+		}
 		return ConnectorDeliveryResult{}, err
 	}
 	return ConnectorDeliveryResult{Chat: &res}, nil

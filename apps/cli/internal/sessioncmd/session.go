@@ -755,6 +755,9 @@ func NewSendCmd() *cobra.Command {
 				return err
 			}
 			caller := cmdutil.ResolveCallerSessionID(dctx, cl)
+			if noWait && !cmd.Flags().Changed("notify") {
+				notify = ag.ParentSessionID == caller
+			}
 			sent, queuedID, err := sendMessage(dctx, cl, protocol.SendSessionMessageRequest{
 				SessionID:          ag.ID,
 				Text:               text,
@@ -791,7 +794,7 @@ func NewSendCmd() *cobra.Command {
 	cmd.Flags().StringVar(&timeoutFlag, "timeout", "10m", "Maximum time to wait (e.g. 30s, 5m)")
 	cmd.Flags().StringVar(&messageID, "message-id", "", "Client message ID; resending with the same ID delivers the message only once")
 	cmd.Flags().StringVar(&behavior, "behavior", "", "For a running session: queue (default) waits for the turn to end, steer joins it, interrupt replaces it")
-	cmd.Flags().BoolVar(&notify, "notify", false, "From a session ($KAJI_SESSION_ID set): get a message when the recipient finishes this work")
+	cmd.Flags().BoolVar(&notify, "notify", false, "From a session ($KAJI_SESSION_ID set): get a message when the recipient finishes this work (default with --no-wait to a session you started)")
 	return cmd
 }
 

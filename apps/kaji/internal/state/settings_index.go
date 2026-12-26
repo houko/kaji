@@ -212,6 +212,7 @@ var SettingsIndex = []SettingEntry{
 	{"studio.practice-hour", SettingsStudio, locales.Messages.SettingsStudioPracticeHour, []string{"practice", "hour", "schedule"}},
 	{"studio.leads", SettingsStudio, locales.Messages.SettingsStudioLeads, []string{"heads", "leads", "names", "cycle"}},
 
+	{"worktrees.folder", SettingsWorktrees, locales.Messages.SettingsWorktreeFolder, []string{"worktree", "folder", "directory", "disk", "path", "location"}},
 	{"cleanup.merged", SettingsWorktrees, locales.Messages.SettingsCleanupMerged, []string{"cleanup", "worktree", "merged"}},
 	{"cleanup.inactive-days", SettingsWorktrees, locales.Messages.SettingsCleanupInactive, []string{"cleanup", "worktree", "archive"}},
 	{"cleanup.inactive-action", SettingsWorktrees, locales.Messages.SettingsCleanupInactiveAction, []string{"cleanup", "archive", "delete"}},
@@ -223,6 +224,7 @@ var SettingsIndex = []SettingEntry{
 	{"integrations.github-issues", SettingsIntegrations, literalTitle("GitHub Issues"), []string{"github", "issues", "gh", "tasks"}},
 	{"integrations.linear", SettingsIntegrations, literalTitle("Linear"), []string{"linear", "issues", "tasks", "token"}},
 	{"integrations.jira", SettingsIntegrations, literalTitle("Jira"), []string{"jira", "atlassian", "issues", "tasks"}},
+	{"integrations.cloudflare", SettingsIntegrations, literalTitle("Cloudflare"), []string{"cloudflare", "dns", "domains", "workers", "pages", "r2", "d1"}},
 
 	{"hosts.nodes", SettingsHosts, locales.Messages.NodesTitle, []string{"node", "daemon", "status", "health", "load", "uptime", "version", "workers", "cluster", "load balancer", "drain", "roll back", "limits"}},
 	{"hosts.add", SettingsHosts, locales.Messages.HostAdd, []string{"host", "ssh", "remote"}},
@@ -285,6 +287,8 @@ func (s *AppState) HasSetting(id string) bool {
 	switch id {
 	case "about.local-update":
 		return s.LocalUpdate != nil
+	case "integrations.cloudflare":
+		return s.Cloudflare != nil
 	case "general.crash-reports":
 		return errtrack.Supported
 	case "notifications.live-activity", "notifications.live-approvals":

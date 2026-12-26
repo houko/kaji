@@ -3755,6 +3755,14 @@ diffOrderImportance:
   message: "Order: importance"
 diffApplyFileOrder:
   message: Apply updated file order
+diffKindCode:
+  message: "Code"
+diffKindTests:
+  message: "Tests"
+diffKindGenerated:
+  message: "Generated"
+diffKindDocuments:
+  message: "Documents"
 diffGeneratedFiles:
   message: "{count, plural, one {# generated file} other {# generated files}}"
 diffGeneratedDeferred:
@@ -4038,6 +4046,8 @@ explorerRenamed:
   message: "Renamed to {path}"
 explorerFilterFiles:
   message: Filter files...
+explorerReadFailed:
+  message: "Couldn't read this folder"
 explorerNoMatches:
   message: No matching files
 explorerGitAdded:
@@ -4086,6 +4096,10 @@ settingsTerminalHooks:
   message: Terminal agent hooks
 settingsTerminalHooksDetail:
   message: Status and notifications from Claude Code, Codex and OpenCode running in terminals. Installs hooks in their config files.
+settingsWorktreeFolder:
+  message: Folder for new worktrees
+settingsWorktreeFolderDefault:
+  message: Beside the repository
 settingsCleanupTitle:
   message: Workspace cleanup
 settingsCleanupMerged:
@@ -5001,6 +5015,20 @@ composerPasteAsText:
   message: Paste as text
 composerPasteAttached:
   message: "Large paste attached as {name}"
+quickReplies:
+  message: "Quick replies"
+quickReplyContinue:
+  message: "Continue"
+quickReplyGoAhead:
+  message: "OK, go ahead"
+quickReplyCommit:
+  message: "Commit and push"
+quickReplySimpler:
+  message: "Explain that again, simpler"
+quickReplyStop:
+  message: "Stop, don't change anything yet"
+quickReplyThanks:
+  message: "Thanks!"
 composerQuote:
   message: Quote
 composerQuoteAdded:
@@ -8382,6 +8410,76 @@ phoneWaitingElsewhere:
   message: "{count, plural, one {# other conversation waits for you} other {# other conversations wait for you}}"
 phoneTeam:
   message: "Team"
+phHostsOnline:
+  message: "{online} of {total} online"
+phHostsEmpty:
+  message: "No hosts yet"
+phHostsEmptyDetail:
+  message: "Add a computer that runs Kaji to see its load and give it work."
+phHostCurrent:
+  message: "Current host"
+phHostSwitch:
+  message: "Switch to this host"
+phHostStart:
+  message: "Start a session here"
+phHostLastMinute:
+  message: "Last minute"
+phHostTasks:
+  message: "Automatic tasks"
+phHostLimits:
+  message: "Limits in use"
+phHostQueued:
+  message: "Queued"
+phHostRunning:
+  message: "Running"
+phHostDisk:
+  message: "Disk free"
+phHostSettings:
+  message: "Connection settings"
+phHostLinked:
+  message: "Linked by {host}"
+phHostNoLoad:
+  message: "No load while it is offline"
+phNotifyOn:
+  message: "Notifications are on"
+phNotifyOnDetail:
+  message: "This device tells you when a session needs you, while Kaji runs."
+phNotifyOff:
+  message: "Notifications are paused"
+phNotifyOffDetail:
+  message: "Nothing on this device tells you that a session waits."
+phNotifyAsk:
+  message: "Know when a session needs you"
+phNotifyAskDetail:
+  message: "With notifications on, you can answer approval requests without opening Kaji."
+phNotifyResume:
+  message: "Turn on"
+phNotifyMore:
+  message: "Sound and more"
+phNotifyPush:
+  message: "Push from {host}"
+phNotifyPushDetail:
+  message: "The host also sends events to these addresses while Kaji is closed."
+phNotifyPushEmpty:
+  message: "No push address yet"
+phNotifyPushAdd:
+  message: "Add webhook"
+phNotifyPushName:
+  message: "Name"
+phNotifyPushBad:
+  message: "Enter an address that starts with https:// or http://"
+phNotifyPushRemove:
+  message: "Remove {name}"
+phNotifyPushRemoveDetail:
+  message: "The host stops sending events to it."
+phNotifyPushRemoveTitle:
+  message: "Remove push address"
+phNotifyOpenSettings:
+  message: "Open system settings"
+phHostGone:
+  message: "This host is no longer here"
+phHostGoneDetail:
+  message: "It was removed, or the current host no longer links to it."
 phoneNewConversation:
   message: "New conversation"
 # Phone, the Control list and its deck (phControl*)
@@ -9046,3 +9144,21 @@ modelFavoriteAdd:
   message: "Add to favorites"
 modelFavoriteRemove:
   message: "Remove from favorites"
+cloudflareToken:
+  message: "API token"
+  description: Label of the field for the Cloudflare API token.
+cloudflareCreateToken:
+  message: "Create a token"
+  description: Opens the token form at Cloudflare.
+cloudflareRefused:
+  message: "Cloudflare does not accept this token."
+cloudflareNoAccount:
+  message: "This token reaches no account or website."
+cloudflareUnreachable:
+  message: "Could not reach Cloudflare: {reason}"
+cloudflareNotKept:
+  message: "The keychain did not save the token, so you stay signed in only until Kaji quits: {reason}"
+cloudflareNotForgotten:
+  message: "The keychain did not delete the token: {reason}"
+cloudflareNotRead:
+  message: "The keychain could not be read: {reason}"

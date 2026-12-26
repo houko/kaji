@@ -663,10 +663,9 @@ func (s *AppState) DeleteLabel(labelID string) {
 // AnswerQuestion sends a structured question or plan approval response back to a paused session; a session of another host, which Home lists beside the active host's, hears it through that host.
 func (s *AppState) AnswerQuestion(req protocol.QuestionAnswerRequest) {
 	if h, ok := s.remoteHostOf(req.SessionID); ok {
-		s.clearQuestionDraft(req.QuestionID)
 		s.routeToRemote(h, protocol.MsgSessionQuestionAnswerReq, req, func(a *protocol.SessionSnapshot) {
 			a.PendingQuestions = slices.DeleteFunc(slices.Clone(a.PendingQuestions), func(q protocol.SessionQuestionRequest) bool { return q.ID == req.QuestionID })
-		}, req.SessionID)
+		}, req.SessionID, s.takeQuestionDraft(req.QuestionID))
 		return
 	}
 	cl := s.Client()

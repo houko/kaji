@@ -3,7 +3,6 @@
 package providers
 
 import (
-	"bufio"
 	"bytes"
 	"cmp"
 	"context"
@@ -17,9 +16,11 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/daemon/usage"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -229,6 +230,8 @@ func (c *ClaudeProvider) acquireSession(bin string, prefix []string, req TurnReq
 		delete(store.bySession, req.SessionID)
 		store.mu.Unlock()
 		existing.close()
+		// The next process resumes the same conversation, so this one must be gone first.
+		<-existing.exited
 		store.mu.Lock()
 		existing = store.bySession[req.SessionID]
 	}
@@ -278,6 +281,14 @@ func (c *ClaudeProvider) startSession(bin string, prefix []string, key string, r
 	}
 	pctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(pctx, bin, args...)
+	// Claude Code ends its background shells when it is terminated; they run in process groups of their own, so killing it would leave them behind.
+	cmd.Cancel = func() error {
+		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			return cmd.Process.Kill()
+		}
+		return nil
+	}
+	cmd.WaitDelay = harnessExitGrace
 	cmd.Dir = req.Cwd
 	req.Launch.apply(cmd)
 	applyTurnEnv(cmd, req.Env)
@@ -364,6 +375,9 @@ func (c *ClaudeProvider) stopHelpers(force bool) {
 	for _, s := range sessions {
 		s.close()
 	}
+	for _, s := range sessions {
+		<-s.exited
+	}
 }
 
 // StopBackgroundWork asks Claude to stop one background task (stop_task) and waits until it leaves the inventory.
@@ -414,6 +428,7 @@ func (s *claudeSession) canStop(itemID string) bool {
 	return false
 }
 
+// close asks the process to end and does not wait for it: the read loop, which sees it exit, can be what closes the session.
 func (s *claudeSession) close() {
 	s.mu.Lock()
 	s.closing = true
@@ -422,10 +437,9 @@ func (s *claudeSession) close() {
 		s.idleTimer = nil
 	}
 	s.mu.Unlock()
-	s.writeMu.Lock()
-	_ = s.stdin.Close()
-	s.writeMu.Unlock()
+	// Not under writeMu: a write to a process that no longer reads holds it until the process is gone.
 	s.cancel()
+	_ = s.stdin.Close()
 }
 
 func (s *claudeSession) writeLine(v any) {
@@ -509,20 +523,29 @@ func (s *claudeSession) run(turn *claudeTurn) (TurnResult, error) {
 	}
 	s.mu.Unlock()
 
-	s.writeLine(map[string]any{
-		"type": "user",
-		"message": map[string]any{
-			"role":    "user",
-			"content": claudeContent(req),
-		},
-	})
+	// Written on the side, as a process that does not read yet would keep a stopped turn waiting here.
+	written := make(chan struct{})
+	go func() {
+		defer close(written)
+		s.writeLine(map[string]any{
+			"type": "user",
+			"message": map[string]any{
+				"role":    "user",
+				"content": claudeContent(req),
+			},
+		})
+	}()
 
 	select {
 	case <-turn.done:
 		return turn.result, turn.err
 	case <-ctx.Done():
 	}
-	s.interrupt()
+	go func() {
+		// An interrupt that overtook its prompt would stop nothing.
+		<-written
+		s.interrupt()
+	}()
 	grace := time.NewTimer(claudeInterruptGrace)
 	defer grace.Stop()
 	select {
@@ -542,10 +565,8 @@ func (s *claudeSession) setTurnLocked(t *claudeTurn) {
 }
 
 func (s *claudeSession) readLoop(stdout io.Reader) {
-	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
-	for scanner.Scan() {
-		line := bytes.TrimSpace(scanner.Bytes())
+	for raw := range stdiorpc.NewLineReader(stdout).Lines() {
+		line := bytes.TrimSpace(raw)
 		if len(line) == 0 {
 			continue
 		}

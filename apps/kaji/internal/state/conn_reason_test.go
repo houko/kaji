@@ -124,6 +124,7 @@ func TestRefusedHostIsDialedAgainOnlyForTheUser(t *testing.T) {
 		return phone.reconnectSeq
 	}
 	was := seq()
+	app.SimulateSystemWake()
 	// Another try would come within two seconds.
 	time.Sleep(2500 * time.Millisecond)
 	if got := seq(); got != was {

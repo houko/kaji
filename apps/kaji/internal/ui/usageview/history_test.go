@@ -28,3 +28,11 @@ func TestCompactTokens(t *testing.T) {
 		}
 	}
 }
+
+func TestSpend(t *testing.T) {
+	for usd, want := range map[float64]string{0: "–", .0001: "<$0.01", .005: "$0.01", .02: "$0.02", 12.345: "$12.35", 1234.5: "$1234.50"} {
+		if got := Spend(usd); got != want {
+			t.Errorf("%v = %q, want %q", usd, got, want)
+		}
+	}
+}

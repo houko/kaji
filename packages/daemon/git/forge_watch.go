@@ -167,8 +167,8 @@ func (gitlabForge) WatchSnapshot(ctx context.Context, ref protocol.ChangeRequest
 	if err := forgeCLIJSON(ctx, "", "glab", &mr, append(base, endpoint)...); err != nil {
 		return protocol.ChangeRequestSnapshot{}, err
 	}
-	var discussions []gitlabDiscussion
-	if err := forgeCLIJSON(ctx, "", "glab", &discussions, append(base, endpoint+"/discussions?per_page=100")...); err != nil {
+	discussions, err := gitlabDiscussions[gitlabDiscussion](ctx, "", append(base, endpoint+"/discussions")...)
+	if err != nil {
 		return protocol.ChangeRequestSnapshot{}, err
 	}
 	return gitlabWatchSnapshot(mr, discussions), nil

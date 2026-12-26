@@ -4,6 +4,7 @@ package providers
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
 	"github.com/yldm-ai/kaji/packages/daemon/usage"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -138,7 +140,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 	if err != nil {
 		return TurnResult{}, err
 	}
-	var stderrBuf strings.Builder
+	var stderrBuf lockedBuffer
 	cmd.Stderr = &stderrBuf
 
 	if err := cmd.Start(); err != nil {
@@ -150,16 +152,14 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 	var result TurnResult
 	var lastText strings.Builder
 	// failure is what an error result says; Claude Code then exits without a word on stderr.
-	failure := ""
-	scanner := bufio.NewScanner(stdout)
-	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if line == "" {
+	failure, failed := "", false
+	for raw := range stdiorpc.NewLineReader(stdout).Lines() {
+		line := bytes.TrimSpace(raw)
+		if len(line) == 0 {
 			continue
 		}
 		var ev map[string]any
-		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+		if err := json.Unmarshal(line, &ev); err != nil {
 			continue
 		}
 		if sid, _ := ev["session_id"].(string); sid != "" {
@@ -213,7 +213,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 				}
 			}
 		case "result":
-			if isErr, _ := ev["is_error"].(bool); isErr {
+			if failed, _ = ev["is_error"].(bool); failed {
 				failure, _ = ev["result"].(string)
 			}
 			if cost, ok := ev["total_cost_usd"].(float64); ok {
@@ -229,6 +229,9 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 	if err := cmd.Wait(); err != nil {
 		msg := cmp.Or(strings.TrimSpace(stderrBuf.String()), strings.TrimSpace(failure), err.Error())
 		return result, claudeExitError(msg)
+	}
+	if failed {
+		return result, errors.New(cmp.Or(strings.TrimSpace(failure), "Claude Code did not finish the turn"))
 	}
 	return result, nil
 }
@@ -443,6 +446,14 @@ func (c *ClaudeProvider) ListProviderSessions(ctx context.Context, cwd string) (
 	return out, nil
 }
 
+// sessionTitle shortens the first prompt of a session to a title.
+func sessionTitle(prompt string) string {
+	if r := []rune(prompt); len(r) > 72 {
+		return string(r[:72]) + "…"
+	}
+	return prompt
+}
+
 func readClaudeSessionMeta(path string) (cwd string, title string) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -466,10 +477,7 @@ func readClaudeSessionMeta(path string) (cwd string, title string) {
 				if msg, ok := row["message"].(map[string]any); ok {
 					txt := strings.TrimSpace(stringifyToolContent(msg["content"]))
 					if txt != "" {
-						if len(txt) > 72 {
-							txt = txt[:72] + "…"
-						}
-						title = txt
+						title = sessionTitle(txt)
 					}
 				}
 			}
@@ -542,6 +550,13 @@ func stringifyToolContent(v any) string {
 			}
 		}
 		return strings.Join(parts, "\n")
+	case map[string]any:
+		// Pi wraps the blocks in a result with details of its own.
+		if content, ok := x["content"].([]any); ok {
+			return stringifyToolContent(content)
+		}
+		b, _ := json.Marshal(v)
+		return string(b)
 	default:
 		b, _ := json.Marshal(v)
 		return string(b)
