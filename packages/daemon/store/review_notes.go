@@ -52,7 +52,7 @@ func (s *Store) SaveReviewNote(n protocol.ReviewNote) (protocol.ReviewNote, erro
 // GetReviewNote returns one note by ID.
 func (s *Store) GetReviewNote(id string) (protocol.ReviewNote, bool, error) {
 	var raw string
-	err := s.db.QueryRow(`SELECT data FROM review_notes WHERE id = ?`, id).Scan(&raw)
+	err := s.roDB().QueryRow(`SELECT data FROM review_notes WHERE id = ?`, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.ReviewNote{}, false, nil
 	}
@@ -65,7 +65,7 @@ func (s *Store) GetReviewNote(id string) (protocol.ReviewNote, bool, error) {
 
 // ListReviewNotes returns a workspace's notes in the order they were written.
 func (s *Store) ListReviewNotes(workspaceID string) ([]protocol.ReviewNote, error) {
-	rows, err := s.db.Query(`SELECT data FROM review_notes WHERE workspace_id = ? ORDER BY created_at ASC, rowid ASC`, workspaceID)
+	rows, err := s.roDB().Query(`SELECT data FROM review_notes WHERE workspace_id = ? ORDER BY created_at ASC, rowid ASC`, workspaceID)
 	if err != nil {
 		return nil, err
 	}

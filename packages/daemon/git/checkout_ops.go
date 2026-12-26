@@ -638,7 +638,7 @@ func (s *Service) ValidateBranch(ctx context.Context, cwd, name string) protocol
 // CommitDiff returns the changes one commit introduced relative to its first parent (the root commit against the empty tree), optionally narrowed to one path, with a combined patch for rendering.
 func (s *Service) CommitDiff(ctx context.Context, cwd, sha, path, oldPath string) (protocol.CommitDiffResponse, error) {
 	resp := protocol.CommitDiffResponse{Cwd: cwd, Sha: sha}
-	layout, ok := s.repoLayout(ctx, cwd)
+	layout, headID, ok := s.repoLayoutWithHeadID(ctx, cwd)
 	if !ok {
 		return resp, NewCheckoutError(protocol.CheckoutErrNotGitRepo, "Not a git repository: "+cwd)
 	}
@@ -650,14 +650,14 @@ func (s *Service) CommitDiff(ctx context.Context, cwd, sha, path, oldPath string
 
 	// Fast path: resolve full hex OID, HEAD, or local branch directly without spawning git
 	// and return the cached immutable commit diff when .gitattributes are unchanged.
-	if directOID, ok := readDirectCommitOID(layout, sha); ok {
+	if directOID, ok := readDirectCommitOIDWithHeadID(layout, sha, headID); ok {
 		key := commitDiffKey{
 			commonDir: layout.commonDir,
 			sha:       directOID,
 			path:      normPath,
 			oldPath:   normOldPath,
 		}
-		if cached, hit := s.commitDiffs.get(key, layout.topLevel, cwd); hit {
+		if cached, hit := s.commitDiffs.get(key, layout, cwd); hit {
 			return cached, nil
 		}
 	}
@@ -682,7 +682,7 @@ func (s *Service) CommitDiff(ctx context.Context, cwd, sha, path, oldPath string
 
 func (s *Service) commitDiffUncached(ctx context.Context, cwd string, layout repoLayout, sha, path, oldPath string) (protocol.CommitDiffResponse, error) {
 	resp := protocol.CommitDiffResponse{Cwd: cwd, Sha: sha}
-	attrStamp := readGitAttrStamp(layout.topLevel, layout.commonDir)
+	attrStamp := readGitAttrStampLayout(layout)
 	out, err := runGit(ctx, cwd, "--no-optional-locks", "log", "-1", "--format=%H%x00%P%x00%s", sha+"^{commit}")
 	if err != nil {
 		return resp, NewCheckoutError(protocol.CheckoutErrUnknown, "Unknown commit: "+sha)
@@ -699,7 +699,7 @@ func (s *Service) commitDiffUncached(ctx context.Context, cwd string, layout rep
 		oldPath:   oldPath,
 	}
 	// Short SHAs, HEAD~N, or tags may resolve to a commit OID already in the cache.
-	if cached, hit := s.commitDiffs.get(cacheKey, layout.topLevel, cwd); hit {
+	if cached, hit := s.commitDiffs.get(cacheKey, layout, cwd); hit {
 		return cached, nil
 	}
 

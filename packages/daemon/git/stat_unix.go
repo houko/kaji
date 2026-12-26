@@ -11,16 +11,29 @@ type fastFileMeta struct {
 }
 
 type fastFileIdentity struct {
-	exists  bool
-	isDir   bool
-	dev     uint64
-	ino     uint64
-	size    int64
-	modNano int64
+	exists   bool
+	isDir    bool
+	dev      uint64
+	ino      uint64
+	size     int64
+	modNano  int64
+	ctimNano int64
 }
 
 func (a fastFileIdentity) sameFile(b fastFileIdentity) bool {
 	return a.exists && b.exists && a.dev == b.dev && a.ino == b.ino
+}
+
+func (a fastFileIdentity) sameVersion(b fastFileIdentity) bool {
+	return a.exists && b.exists && !a.isDir && !b.isDir &&
+		a.dev == b.dev && a.ino == b.ino && a.size == b.size &&
+		a.modNano == b.modNano && a.ctimNano == b.ctimNano
+}
+
+func (a fastFileIdentity) sameDirVersion(b fastFileIdentity) bool {
+	return a.exists && b.exists && a.isDir && b.isDir &&
+		a.dev == b.dev && a.ino == b.ino && a.size == b.size &&
+		a.modNano == b.modNano && a.ctimNano == b.ctimNano
 }
 
 func fastStat(path string) fastFileMeta {
@@ -41,12 +54,13 @@ func fastStatIdentity(path string) fastFileIdentity {
 		return fastFileIdentity{}
 	}
 	return fastFileIdentity{
-		exists:  true,
-		isDir:   (st.Mode & unix.S_IFMT) == unix.S_IFDIR,
-		dev:     uint64(st.Dev),
-		ino:     uint64(st.Ino),
-		size:    st.Size,
-		modNano: st.Mtim.Nano(),
+		exists:   true,
+		isDir:    (st.Mode & unix.S_IFMT) == unix.S_IFDIR,
+		dev:      uint64(st.Dev),
+		ino:      uint64(st.Ino),
+		size:     st.Size,
+		modNano:  st.Mtim.Nano(),
+		ctimNano: st.Ctim.Nano(),
 	}
 }
 
@@ -59,12 +73,13 @@ func fastLstatIdentity(path string) (fastFileIdentity, bool) {
 		return fastFileIdentity{}, false
 	}
 	return fastFileIdentity{
-		exists:  true,
-		isDir:   (st.Mode & unix.S_IFMT) == unix.S_IFDIR,
-		dev:     uint64(st.Dev),
-		ino:     uint64(st.Ino),
-		size:    st.Size,
-		modNano: st.Mtim.Nano(),
+		exists:   true,
+		isDir:    (st.Mode & unix.S_IFMT) == unix.S_IFDIR,
+		dev:      uint64(st.Dev),
+		ino:      uint64(st.Ino),
+		size:     st.Size,
+		modNano:  st.Mtim.Nano(),
+		ctimNano: st.Ctim.Nano(),
 	}, false
 }
 
