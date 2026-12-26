@@ -63,6 +63,19 @@ func DaemonLifecycleVisualAcceptance(t *testing.T) {
 	app.Press("id:daemon-logs-close")
 	app.WaitForGone("id:daemon-logs-dialog", 3*time.Second)
 
+	// Storage lists what the daemon keeps on the disk; a new database has nothing to give back.
+	app.Press("id:settings-daemon-storage")
+	app.WaitFor("id:daemon-storage-dialog", 3*time.Second)
+	app.WaitFor("id:storage-database", 10*time.Second)
+	app.WaitFor("id:storage-total", 3*time.Second)
+	if app.Exists("id:storage-tidy") {
+		t.Fatal("a new database offers to be tidied")
+	}
+	app.Settle()
+	app.Screenshot("daemon-lifecycle-storage")
+	app.Press("id:daemon-storage-close")
+	app.WaitForGone("id:daemon-storage-dialog", 3*time.Second)
+
 	// Diagnostics opens from Settings and can copy the daemon's own report.
 	app.Press("id:settings-open-diagnostics")
 	app.WaitFor("id:diagnostics-dialog", 3*time.Second)
