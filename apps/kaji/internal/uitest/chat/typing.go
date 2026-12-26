@@ -6,12 +6,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
 // TypingGoesToTheComposer types without choosing a field first: on Home the text is the task, beside a conversation the message, and beside Review or in a terminal nothing goes there.
 func TypingGoesToTheComposer(t *testing.T) {
-	app, _ := fixture.StartTestApp(t, 1280, 820)
+	// Typing without a focus goes by the platform, which the tests otherwise leave open.
+	app, _ := fixture.StartTestApp(t, 1280, 820, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
