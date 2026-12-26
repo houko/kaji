@@ -4831,6 +4831,14 @@ shortcutScopeReview:
   message: Review
 shortcutScopeDispatch:
   message: Dispatch bar
+quickTask:
+  message: "Quick task"
+shortcutScopeSystem:
+  message: "In every app"
+shortcutSystemTaken:
+  message: "{key} is taken by another app"
+shortcutSystemUnsupported:
+  message: "This computer cannot use {key} in every app"
 shortcutListDown:
   message: "Next row"
 shortcutListUp:
