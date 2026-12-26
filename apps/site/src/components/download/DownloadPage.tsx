@@ -2,11 +2,14 @@ import {
   CLI_FILES,
   findFile,
   INSTALL_COMMANDS,
+  installerVersion,
   LATEST_RELEASE_URL,
   PACKAGES,
   RELEASES_URL,
   useLatestRelease,
   type Platform,
+  type Release,
+  type ReleaseFile,
 } from "../../data/releases";
 import { PlatformMark } from "../brand/PlatformMarks";
 import { PageHeader } from "../layout/PageHeader";
@@ -27,6 +30,13 @@ function megabytes(bytes: number, language: string): string {
     megabyteFormatters.set(language, formatter);
   }
   return formatter.format(bytes / 1_000_000);
+}
+
+/** The size of a file, after its version when that is not the version of the release. */
+function fileDetails(file: ReleaseFile, release: Release | undefined, language: string): string {
+  const version = installerVersion(file);
+  const size = megabytes(file.size, language);
+  return version && version !== release?.tag_name.replace(/^v/, "") ? `${version} · ${size}` : size;
 }
 
 function formatReleaseDate(iso: string, language: string): string {
@@ -95,7 +105,7 @@ export function DownloadPage() {
                       >
                         {t.download.formats[format]}
                         <span className="text-[0.9375rem] font-normal tabular-nums opacity-80">
-                          {file ? megabytes(file.size, locale.code) : ""}
+                          {file ? fileDetails(file, release, locale.code) : ""}
                         </span>
                       </a>
                     );
@@ -127,7 +137,7 @@ export function DownloadPage() {
             <p className="mt-4 leading-relaxed text-ink-soft">{t.download.cliText}</p>
             <ul className="mt-5 flex flex-wrap gap-2.5">
               {CLI_FILES.map((file) => (
-                <li key={file.platform}>
+                <li key={file.url}>
                   <a href={file.url} className={pill("ghost-day", "md")}>
                     <PlatformMark id={file.platform} className="size-4" />
                     {file.name}

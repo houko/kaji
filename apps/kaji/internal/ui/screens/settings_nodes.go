@@ -235,6 +235,10 @@ func placementWords(cx *core.Scope, p protocol.PlacementHost) string {
 		return locales.PlacementMemory(cx, nodePercent(float64(caps.MaxMemoryPercent)))
 	case protocol.PlacementDisk:
 		return locales.PlacementDisk(cx, state.FormatBytes(uint64(caps.MinFreeDiskGB)<<30))
+	case protocol.PlacementTaint:
+		return locales.PlacementTainted(cx, strings.Join(caps.Taints, ", "))
+	case protocol.PlacementLabels:
+		return locales.PlacementNoLabel(cx)
 	}
 	return locales.PlacementSilent(cx)
 }

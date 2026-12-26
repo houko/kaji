@@ -10,13 +10,15 @@ Kaji lets you run AI coding agents on your computer or a remote host. Follow the
 
 The desktop app includes the CLI and manages a local daemon for you. Choose the standalone CLI only if you want to run Kaji from a terminal without installing the app.
 
-| Platform | Desktop app ([v0.1.0](https://github.com/yldm-ai/kaji/releases/tag/v0.1.0)) | Standalone CLI (v0.1.0) |
+| Platform | Desktop app | Standalone CLI ([latest release](https://github.com/yldm-ai/kaji/releases/latest)) |
 | --- | --- | --- |
-| macOS · Apple silicon | [DMG](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-0.1.0-macos-arm64.dmg) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-cli-darwin-arm64) |
-| Windows · x64 | [Setup EXE](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-0.1.0-windows-x64-setup.exe) | [kaji-cli.exe](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-cli-windows-amd64.exe) |
-| Linux · x64 | None, [run the daemon](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-cli-linux-amd64) |
+| macOS · Apple silicon | [DMG](https://kaji.yldm.ai/download) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-darwin-arm64) |
+| Windows · x64 | [Setup EXE](https://kaji.yldm.ai/download) | [kaji-cli.exe](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-windows-amd64.exe) |
+| macOS · Intel | None | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-darwin-amd64) |
+| Linux · x64 | None, [run the daemon](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-linux-amd64) |
+| Linux · arm64 | None, [run the daemon](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-linux-arm64) |
 
-On macOS, open the signed and notarized DMG and drag Kaji to Applications. On Windows, run the installer. The v0.1.0 installer has no Authenticode signature, so Windows may show an unknown publisher.
+On macOS, open the signed and notarized DMG and drag Kaji to Applications. On Windows, run the installer. The installer has no Authenticode signature, so Windows may show an unknown publisher.
 
 To check a standalone CLI download, run `chmod +x kaji-cli && ./kaji-cli version --json` on macOS or Linux, or `.\kaji-cli.exe version --json` in PowerShell on Windows.
 
@@ -95,6 +97,22 @@ kaji cloud destroy <node>
 - SSH on the node is open to the internet and accepts only the daemon's key. Alibaba Cloud, Tencent Cloud and Volcengine use a security group of yours (`--security-group`), which has to allow port 22 from the daemon. Alibaba Cloud and Volcengine also need a `--subnet`.
 - Use credentials that may only manage virtual machines. Temporary AWS credentials are not supported.
 
+### Automatic placement
+
+`kaji run --on auto` starts a session in a new worktree on the least loaded of this host and its connected ones. Labels say what a host is, and taints keep work off it that was not meant for it:
+
+```bash
+kaji daemon config set placement.labels gpu=yes,zone=home   # on the host; os and arch are always there
+kaji daemon config set placement.taints ci,team=web         # an empty value removes them
+kaji run --on auto --node-selector gpu=yes "Train the model"
+kaji run --on auto --toleration ci "Run the slow tests"
+kaji cluster load                                           # load, labels and taints of every host
+```
+
+- A host gets work only if it has every label the work selects, with the same value, and if the work tolerates each of its taints. `--toleration team` accepts the taint `team` with any value, and `--toleration '*'` accepts every taint.
+- Work that no host can match fails at once and says which label or taint is in the way. When a host that matches is only busy, the work waits for it for up to 30 seconds.
+- Taints do not limit what you start on a host by choosing it yourself.
+
 ### Event webhook
 
 Instead of polling `kaji ls`, a script or service that manages sessions can have the daemon tell it what happens. Set a URL, and the daemon posts each event there as JSON:
@@ -152,6 +170,22 @@ kaji-cli control digest --send                                                  
 
 The key is free again once its session is archived. A task follows its session when that moves to another host.
 
+#### Control page on a phone
+
+`/control` is a page for a phone with the sessions that need you, the tasks and the sessions of each host. It only shows them; nothing can be changed there. It and `/status` are on the daemon's own port, and can be opened to a network on a port of their own:
+
+```bash
+kaji-cli daemon config set control_center.listen 0.0.0.0:6768   # every address; or one, such as the Tailscale one
+kaji-cli control link --name "My phone" --days 30               # a link with a QR code; 90 days without --days
+kaji-cli control status                                         # the addresses, also in daemon status
+kaji-cli daemon devices revoke <id>                             # takes a link back
+```
+
+- That port serves these two pages and nothing else of the daemon, so leave the daemon's own `listen` address on loopback. Unless the address is a loopback one, every reader needs a link or the token of a paired device that may read the daemon, even on a daemon without a password. The password is not accepted there.
+- A link can read the pages and nothing more. Whoever has it can do so until it expires or is revoked.
+- Tailscale encrypts the connection. A LAN address is plain HTTP, so others on that network could read the token and the pages; use it only on a network you trust, or put an HTTPS proxy in front and give its address with `--url`.
+- For a proxy on the same computer, such as `tailscale serve`, a loopback address is enough. Add the proxy's name to `hostnames` in `config.yaml`.
+
 ### Updates
 
 In the desktop app, open **Settings → General → Software Updates** and choose **Check for updates**. With **Automatic** enabled, Kaji can also download a compatible CLI from the same release, verify its signed manifest and restart the local daemon once nothing would be interrupted. On macOS and Linux, running session turns and terminals live in processes of their own: they go on during the restart, and the next turn runs on the new version. On Windows, the restart waits until they end. The desktop window stays open during a backend update. Remote hosts update themselves, as described below. CLI binaries selected through `KAJI_CLI_PATH` are managed separately.
@@ -177,7 +211,9 @@ Nothing has to stop for that:
 - A new daemon that does not come up, or that crashes within ten minutes, is replaced by the previous version, which the load balancer starts again. That release is then skipped.
 - A daemon that crashes later is started again by the load balancer, and running session turns and terminals go on. After five crashes in ten minutes it gives up and leaves the restart to the service manager.
 
-Every daemon also serves a web page with the live state of itself and all hosts it is connected to: version, state, CPU, memory, sessions, workers, uptime and the daemons behind each load balancer. Open `http://127.0.0.1:6767/status` on its computer, or from elsewhere after `ssh -L 6767:127.0.0.1:6767 <host>`. It asks for the daemon's password if there is one. The same data is at `/status.json`. In the app, **Settings → Hosts** shows it.
+The `kaji` command follows the daemon. An update does not replace the file you installed. When that file is an older release than the build the daemon updated itself to, it hands every command to that build, so both have one version and `kaji daemon status` shows one. After a rollback it goes back with the daemon. To run the installed file itself, set `KAJI_NO_FORWARD=1`. A build of your own always runs itself. Command lines from before this existed cannot do it: install a current release over them once.
+
+Every daemon also serves a web page with the live state of itself and all hosts it is connected to: version, state, CPU, memory, sessions, workers, uptime and the daemons behind each load balancer. Open `http://127.0.0.1:6767/status` on its computer, or from elsewhere after `ssh -L 6767:127.0.0.1:6767 <host>`. It asks for the daemon's password if there is one. The same data is at `/status.json`. To open it on a phone, see [the control page](#control-page-on-a-phone). In the app, **Settings → Hosts** shows it.
 
 **Settings → Daemon → Running daemons** in the app shows the daemons of the connected computer: version, state, uptime, workers, running sessions and terminals, and which one the load balancer sends all work to. It also updates, drains and rolls back. On a server without the app, or for another host with `--host`, use the CLI:
 

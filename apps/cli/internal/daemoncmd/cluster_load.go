@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -22,7 +23,7 @@ func newClusterLoadCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "load",
 		Short: "Show the live load of this host and the connected ones, and which gets new work",
-		Long:  "Show the live load of this host and the connected ones against their caps, and which of them gets the next work that is placed automatically (kaji run --on auto). Each host keeps its own caps: set placement.max_sessions, placement.max_cpu_percent, placement.max_memory_percent or placement.min_free_disk_gb there with kaji daemon config set, or placement.disabled to keep automatic work off it.",
+		Long:  "Show the live load of this host and the connected ones against their caps, and which of them gets the next work that is placed automatically (kaji run --on auto). Each host keeps its own caps: set placement.max_sessions, placement.max_cpu_percent, placement.max_memory_percent or placement.min_free_disk_gb there with kaji daemon config set, or placement.disabled to keep automatic work off it. placement.labels describe the host to work that asks for a label (--node-selector), and placement.taints keep off work that does not tolerate them (--toleration). The table shows labels and taints once a host has some; every host also has the labels os and arch, which --json lists.",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			ctx, stop := cmdutil.SignalContext()
@@ -65,6 +66,20 @@ func newClusterLoadCmd() *cobra.Command {
 }
 
 func printHostLoads(st protocol.PlacementStatus) {
+	labeled, tainted := false, false
+	for _, h := range st.Hosts {
+		if h.Load != nil {
+			labeled = labeled || ownLabels(h.Load.Caps.Labels) != ""
+			tainted = tainted || len(h.Load.Caps.Taints) > 0
+		}
+	}
+	head := []string{"HOST", "ID", "NEW WORK", "LOAD", "CPU / CAP", "MEMORY / CAP", "SESSIONS / CAP", "WORKERS", "QUEUED", "DISK FREE / MIN"}
+	if labeled {
+		head = append(head, "LABELS")
+	}
+	if tainted {
+		head = append(head, "TAINTS")
+	}
 	rows := make([][]string, 0, len(st.Hosts))
 	for _, h := range st.Hosts {
 		state := "ready"
@@ -85,9 +100,27 @@ func printHostLoads(st protocol.PlacementStatus) {
 				row[9] = fmt.Sprintf("%d GB / %d GB", *l.DiskFree>>30, l.Caps.MinFreeDiskGB)
 			}
 		}
+		var caps protocol.PlacementConfig
+		if h.Load != nil {
+			caps = h.Load.Caps
+		}
+		if labeled {
+			row = append(row, cmdutil.OrDash(ownLabels(caps.Labels)))
+		}
+		if tainted {
+			row = append(row, cmdutil.OrDash(strings.Join(caps.Taints, ",")))
+		}
 		rows = append(rows, row)
 	}
-	cmdutil.PrintTable([]string{"HOST", "ID", "NEW WORK", "LOAD", "CPU / CAP", "MEMORY / CAP", "SESSIONS / CAP", "WORKERS", "QUEUED", "DISK FREE / MIN"}, rows)
+	cmdutil.PrintTable(head, rows)
+}
+
+// ownLabels writes the labels a host has besides the two that every host has.
+func ownLabels(labels map[string]string) string {
+	own := maps.Clone(labels)
+	delete(own, protocol.HostLabelOS)
+	delete(own, protocol.HostLabelArch)
+	return protocol.FormatHostLabels(own)
 }
 
 func percent(v float64) string { return strconv.Itoa(int(v+.5)) + "%" }
