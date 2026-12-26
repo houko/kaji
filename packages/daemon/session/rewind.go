@@ -425,8 +425,7 @@ func (m *Manager) endRewind(la *liveSession) {
 		la.mu.Unlock()
 		return
 	}
-	next := la.snap.QueuedMessages[0]
-	la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
+	next := la.takeQueuedLocked()
 	saved, err := m.store.SaveSession(la.snap)
 	if err == nil {
 		la.snap = saved

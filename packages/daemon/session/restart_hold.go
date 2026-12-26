@@ -81,8 +81,7 @@ func (m *Manager) resumeHeld(sessionID string) {
 		m.continueGoal(sessionID)
 		return
 	}
-	next := la.snap.QueuedMessages[0]
-	la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
+	next := la.takeQueuedLocked()
 	if saved, err := m.store.SaveSession(la.snap); err == nil {
 		la.snap = saved
 	}

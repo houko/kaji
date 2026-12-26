@@ -188,13 +188,8 @@ func (m *Manager) sendGathered(groupID string, wait bool) {
 		reports = append(reports, fmt.Sprintf("All %d sessions you gathered are done.", len(group)))
 	}
 	titles := make([]string, len(group))
-	// The reports of a large group share the space of a dozen full ones.
-	limit := max(600, 12*finishNotificationMessageLimit/len(group))
 	for i, sub := range group {
-		if r := []rune(sub.Report); len(group) > 12 && len(r) > limit {
-			sub.Report = string(r[:limit]) + "\n[shortened; use get_session_activity for the full response]"
-		}
-		reports = append(reports, sub.Report)
+		reports = append(reports, shareOfReports(sub.Report, len(group)))
 		child, _ := m.Get(sub.ChildSessionID)
 		titles[i] = child.Title
 		if sub.Remote != nil {
@@ -219,4 +214,16 @@ func (m *Manager) sendGathered(groupID string, wait bool) {
 		_ = m.store.DeleteFinishSubscription(sub.ID)
 	}
 	m.forgetSwarm(groupID)
+}
+
+// shareOfReports shortens one of n reports that go out in one message, as the reports of more than a dozen sessions share the space of a dozen full ones.
+func shareOfReports(report string, n int) string {
+	if n <= 12 {
+		return report
+	}
+	limit := max(600, 12*finishNotificationMessageLimit/n)
+	if r := []rune(report); len(r) > limit {
+		return string(r[:limit]) + "\n[shortened; use get_session_activity for the full response]"
+	}
+	return report
 }
