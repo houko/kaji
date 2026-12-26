@@ -1403,6 +1403,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		}
 	}
 	m.settleHandoffLocked(la, res, turnErr)
+	m.leaveLostSessionLocked(la, turnErr)
 	var undelivered []string
 	if res != nil {
 		undelivered = res.Undelivered
@@ -2148,7 +2149,7 @@ func (s *managerSink) notice(item protocol.TimelineItem) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.passOnTextLocked(true)
-	item.Type, item.TurnID = protocol.TimelineNotification, s.turnID
+	item.Type, item.TurnID = cmp.Or(item.Type, protocol.TimelineNotification), s.turnID
 	row, err := s.addRowLocked(item)
 	if err != nil {
 		return

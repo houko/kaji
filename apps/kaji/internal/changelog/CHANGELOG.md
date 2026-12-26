@@ -39,6 +39,7 @@ Agents you manage are now called sessions.
 - The daemon copies its database once a day while it changes, and `kaji daemon backup` lists, makes and restores copies.
 - `kaji session export` prints a whole conversation as Markdown or JSON.
 - A session whose model service is overloaded or whose connection drops waits a moment and goes on by itself instead of stopping with an error.
+- A session whose agent has deleted or lost its copy of the conversation goes on in a new one that starts with the chat history, instead of failing or forgetting everything.
 - A name, label or archive that you change while Kaji sets a base branch, adopts an arena winner or restores a worktree is kept.
 - A picture you attach reaches Kaji Agent, Gemini CLI, Pi and other agents as a picture instead of a file name, and a photo taken upright reaches every agent upright.
 - Select text in an open file or a rendered Markdown document and press Quote to add it to your message, with the path and lines it came from.

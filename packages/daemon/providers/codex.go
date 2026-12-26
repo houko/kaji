@@ -607,7 +607,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		if instructions != "" {
 			resumeParams["developerInstructions"] = instructions
 		}
-		threadRaw, err = callRPC(ctx, "thread/resume", resumeParams)
+		if threadRaw, err = callRPC(ctx, "thread/resume", resumeParams); codexLostThread(err) {
+			err = &SessionLostError{Message: err.Error()}
+		}
 	} else {
 		params := map[string]any{
 			"cwd":            req.Cwd,

@@ -110,6 +110,10 @@ func (h *harness) codex(msg obj) {
 	case "thread/start", "thread/read":
 		thread()
 	case "thread/resume":
+		if _, err := os.Stat("go-forget"); err == nil {
+			h.emit(obj{"jsonrpc": "2.0", "id": msg["id"], "error": obj{"code": -32600, "message": "no rollout found for thread id sess-1"}})
+			return
+		}
 		h.session = fmt.Sprint(at(params, "threadId"))
 		thread()
 	case "thread/fork", "thread/rollback":
@@ -412,5 +416,22 @@ func TestSessionWaitingToRetryContinuesAfterARestart(t *testing.T) {
 	a := f.await(id, "the session to continue", func(a protocol.SessionSnapshot) bool { return idle(a) && len(f.lines(id)) > 3 })
 	if a.Persistence == nil || a.Persistence.ProviderSessionID != "sess-1" {
 		t.Fatalf("the session to resume: %+v", a.Persistence)
+	}
+}
+
+// An agent that lost its conversation says so through the worker, and the same turn runs again in it with the history.
+func TestLostSessionGoesOnInTheWorker(t *testing.T) {
+	f := newFixture(t)
+	id := f.sessionOf("codex", "hello")
+	f.await(id, "the first turn", idle)
+	before := f.workers()
+	f.release("go-forget")
+	f.send(id, "go on")
+	f.await(id, "the second turn", func(a protocol.SessionSnapshot) bool { return idle(a) && len(f.lines(id)) == 5 })
+	if got := f.lines(id); got[3] != "compaction: " || !strings.Contains(got[4], "hello in sess-1") || !strings.HasSuffix(got[4], "go on in sess-1") {
+		t.Fatalf("timeline = %q", got)
+	}
+	if after := f.workers(); len(before) != 1 || !slices.Equal(before, after) {
+		t.Fatalf("the turn must stay in the session's worker: %v then %v", before, after)
 	}
 }

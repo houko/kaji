@@ -834,6 +834,8 @@ func (s *claudeSession) handle(ev map[string]any) {
 		if turn.autonomousDone != nil && turn.ctx.Err() != nil {
 			// An aborted autonomous turn settles as canceled; user turns report their own cancellation from runTurn.
 			err = turn.ctx.Err()
+		} else if lostErr := claudeLostSession(ev); lostErr != nil && turn.ctx.Err() == nil {
+			err = lostErr
 		} else if limitErr := s.usageLimitResult(turn, ev); limitErr != nil {
 			err = limitErr
 		} else if apiErr := passingResult(turn, ev); apiErr != nil {

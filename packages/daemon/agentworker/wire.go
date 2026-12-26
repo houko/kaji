@@ -1107,6 +1107,7 @@ func errorToWire(err error) *wireError {
 	w := &wireError{Message: err.Error()}
 	var limit *providers.UsageLimitError
 	var full *providers.ContextWindowExceededError
+	var lost *providers.SessionLostError
 	switch {
 	case errors.Is(err, context.Canceled):
 		w.Kind = "canceled"
@@ -1114,6 +1115,8 @@ func errorToWire(err error) *wireError {
 		w.Kind, w.Message, w.ResetAt = "usageLimit", limit.Message, limit.ResetAt
 	case errors.As(err, &full):
 		w.Kind, w.Message = "contextWindow", full.Message
+	case errors.As(err, &lost):
+		w.Kind, w.Message = "sessionLost", lost.Message
 	case errors.Is(err, providers.ErrCompactionUnsupported):
 		w.Kind = "compactionUnsupported"
 	}
@@ -1131,6 +1134,8 @@ func (w *wireError) error() error {
 		return &providers.UsageLimitError{Message: w.Message, ResetAt: w.ResetAt}
 	case "contextWindow":
 		return &providers.ContextWindowExceededError{Message: w.Message}
+	case "sessionLost":
+		return &providers.SessionLostError{Message: w.Message}
 	case "compactionUnsupported":
 		return providers.ErrCompactionUnsupported
 	}

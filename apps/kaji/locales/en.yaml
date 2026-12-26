@@ -1645,6 +1645,8 @@ compactionCanceled:
   message: Compaction canceled
 compactionHandoff:
   message: Started a fresh session with the chat history
+compactionSessionLost:
+  message: The agent no longer had its copy of this conversation.
 compactUnsupportedTitle:
   message: This provider cannot compact natively
 compactUnsupportedMessage:
