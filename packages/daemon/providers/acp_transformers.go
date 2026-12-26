@@ -83,6 +83,105 @@ func mergeACPToolCall(u map[string]any, prev *ACPToolCall) ACPToolCall {
 	return c
 }
 
+// merge takes over the fields an update sends.
+func (c *ACPToolCall) merge(u *acpNotificationUpdate, title string, input any, hasInput bool, output any, hasOutput bool) {
+	if u.ToolCallID != "" {
+		c.ID = u.ToolCallID
+	}
+	if u.Name != "" {
+		c.Name = u.Name
+	}
+	if title != "" {
+		c.Title = title
+	}
+	if u.Kind != "" {
+		c.Kind = u.Kind
+	}
+	if u.Status != "" {
+		c.Status = u.Status
+	}
+	if hasInput {
+		c.Input = input
+	}
+	if hasOutput {
+		c.Output = output
+	}
+	if len(u.Content) > 0 {
+		c.Content = decodeACPJSONValue(u.Content)
+	}
+	if len(u.Locations) > 0 {
+		c.Locations = make([]string, 0, len(u.Locations))
+		for _, l := range u.Locations {
+			if l.Path != "" {
+				c.Locations = append(c.Locations, l.Path)
+			}
+		}
+	}
+}
+
+// acpToolDetail is what a call shows for an agent without a vendor translation. The title is free text, often the command or the path itself, so the tool's name and kind come first where the call has something to show for them.
+func acpToolDetail(call ACPToolCall) *protocol.ToolCallDetail {
+	input, _ := call.Input.(map[string]any)
+	names := []string{call.Name, call.Kind, call.Title}
+	if call.Kind == "edit" {
+		// The title may still tell writing a whole file from editing one.
+		names = []string{call.Name, call.Title, call.Kind}
+	}
+	var detail *protocol.ToolCallDetail
+	for _, name := range names {
+		d := normalizeToolDetail(name, input)
+		switch d.Type {
+		case protocol.ToolDetailUnknown:
+			continue
+		case protocol.ToolDetailShell:
+			if d.Command == "" {
+				continue
+			}
+		case protocol.ToolDetailRead, protocol.ToolDetailEdit, protocol.ToolDetailWrite:
+			if d.FilePath == "" && len(call.Locations) > 0 {
+				d.FilePath = call.Locations[0]
+			}
+			if d.FilePath == "" {
+				continue
+			}
+		default:
+			if len(input) == 0 {
+				continue
+			}
+		}
+		detail = d
+		break
+	}
+	if detail == nil {
+		detail = normalizeToolDetail(call.Title, input)
+	}
+	switch out := call.Output.(type) {
+	case string:
+		detail.Output = out
+	case map[string]any:
+		detail.Output = firstString(out, "output")
+	}
+	if detail.Output == "" {
+		detail.Output = acpContentOutput(call.Content)
+	}
+	return detail
+}
+
+// acpContentOutput joins the text blocks of a call's content.
+func acpContentOutput(content any) string {
+	var parts []string
+	blocks, _ := content.([]any)
+	for _, b := range blocks {
+		m, _ := b.(map[string]any)
+		if c, _ := m["content"].(map[string]any); c != nil {
+			if text := firstString(c, "text"); text != "" {
+				parts = append(parts, text)
+			}
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
 func sortedKeys[V any](m map[string]V) []string {
 	out := make([]string, 0, len(m))
 	for k := range m {

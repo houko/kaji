@@ -24,7 +24,8 @@ func TestLocalSpeechOutlivesTheRequest(t *testing.T) {
 	}
 	dir := t.TempDir()
 	spoken := filepath.Join(dir, "spoken")
-	script := "#!/bin/sh\n/bin/sleep 0.3\necho \"$1\" > '" + spoken + "'\n"
+	// Like the real programs, the stand-in takes a text that begins with a dash for an option unless "--" comes first.
+	script := "#!/bin/sh\n/bin/sleep 0.3\ncase \"$1\" in --) ;; -*) exit 1;; esac\n[ \"$1\" = -- ] && shift\necho \"$1\" > '" + spoken + "'\n"
 	if err := os.WriteFile(filepath.Join(dir, name), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -35,17 +36,17 @@ func TestLocalSpeechOutlivesTheRequest(t *testing.T) {
 	}
 	svc := NewService(func() protocol.SpeechConfig { return protocol.SpeechConfig{Enabled: true} })
 	ctx, cancel := context.WithCancel(t.Context())
-	res, err := svc.Synthesize(ctx, protocol.SpeechSynthesizeRequest{Text: "hello"})
+	res, err := svc.Synthesize(ctx, protocol.SpeechSynthesizeRequest{Text: "- hello"})
 	cancel()
 	if err != nil || !res.SpokenLocal {
 		t.Fatalf("synthesize = %+v, %v", res, err)
 	}
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		if b, _ := os.ReadFile(spoken); string(b) == "hello\n" {
+		if b, _ := os.ReadFile(spoken); string(b) == "- hello\n" {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the speech program was stopped with the request")
+			t.Fatal("the speech program was stopped with the request or did not get the text")
 		}
 	}
 }

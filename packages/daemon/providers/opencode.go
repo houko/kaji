@@ -295,6 +295,8 @@ type acpHistory struct {
 	lastBuf   strings.Builder
 	scratch   []byte
 	tools     map[string]int
+	// calls holds what the updates of each tool call said so far.
+	calls map[string]*ACPToolCall
 }
 
 var sysInstructionsPrefixBytes = []byte("<system-instructions>")
@@ -506,23 +508,17 @@ func (h *acpHistory) add(raw json.RawMessage) {
 	}
 	var p struct {
 		Update struct {
-			Kind      string          `json:"sessionUpdate"`
-			MessageID string          `json:"messageId"`
-			CallID    string          `json:"toolCallId"`
-			Title     string          `json:"title"`
-			Status    string          `json:"status"`
-			Content   json.RawMessage `json:"content"`
-			RawInput  map[string]any  `json:"rawInput"`
-			RawOutput json.RawMessage `json:"rawOutput"`
+			acpNotificationUpdate
+			MessageID string `json:"messageId"`
 		} `json:"update"`
 	}
 	if json.Unmarshal(raw, &p) != nil {
 		return
 	}
-	u := p.Update
+	u := &p.Update
 	var typ protocol.TimelineItemType
 	isChunk := true
-	switch u.Kind {
+	switch u.SessionUpdate {
 	case "user_message_chunk":
 		typ = protocol.TimelineUserMessage
 	case "agent_message_chunk":
@@ -540,44 +536,34 @@ func (h *acpHistory) add(raw json.RawMessage) {
 		h.appendChunk(typ, u.MessageID, content.Text)
 		return
 	}
-	if u.Kind != "tool_call" && u.Kind != "tool_call_update" || u.CallID == "" {
+	if u.SessionUpdate != "tool_call" && u.SessionUpdate != "tool_call_update" || u.ToolCallID == "" {
 		return
 	}
-	i, seen := h.tools[u.CallID]
+	title := ""
+	if u.Title != nil {
+		title = *u.Title
+	}
+	i, seen := h.tools[u.ToolCallID]
 	if !seen {
 		h.flush()
 		i = len(h.items)
-		h.tools[u.CallID] = i
+		h.tools[u.ToolCallID] = i
 		h.lastType = ""
 		h.lastMsgID = ""
-		h.items = append(h.items, protocol.TimelineItem{Type: protocol.TimelineToolCall, CallID: u.CallID, ToolName: u.Title, ToolStatus: protocol.ToolCallCompleted})
+		h.items = append(h.items, protocol.TimelineItem{Type: protocol.TimelineToolCall, CallID: u.ToolCallID, ToolName: title, ToolStatus: protocol.ToolCallCompleted})
 	}
+	if h.calls == nil {
+		h.calls = map[string]*ACPToolCall{}
+	}
+	call := h.calls[u.ToolCallID]
+	if call == nil {
+		call = &ACPToolCall{}
+		h.calls[u.ToolCallID] = call
+	}
+	call.merge(&u.acpNotificationUpdate, title, decodeACPJSONValue(u.RawInput), len(u.RawInput) > 0, decodeACPJSONValue(u.RawOutput), len(u.RawOutput) > 0)
 	it := &h.items[i]
-	if u.RawInput != nil || it.Detail == nil {
-		output := ""
-		if it.Detail != nil {
-			output = it.Detail.Output
-		}
-		it.Detail = normalizeToolDetail(it.ToolName, u.RawInput)
-		it.Detail.Output = output
-	}
-	if out := acpOutputText(u.RawOutput); out != "" {
-		it.Detail.Output = out
-	}
+	it.Detail = acpToolDetail(*call)
 	if u.Status == "failed" {
 		it.ToolStatus = protocol.ToolCallFailed
 	}
-}
-
-// acpOutputText reads a tool's raw output, which is either text or an object with an output field.
-func acpOutputText(raw json.RawMessage) string {
-	var text string
-	if json.Unmarshal(raw, &text) == nil {
-		return text
-	}
-	var obj struct {
-		Output string `json:"output"`
-	}
-	_ = json.Unmarshal(raw, &obj)
-	return obj.Output
 }

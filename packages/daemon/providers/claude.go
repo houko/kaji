@@ -547,6 +547,13 @@ func stringifyToolContent(v any) string {
 			}
 		}
 		return strings.Join(parts, "\n")
+	case map[string]any:
+		// Pi wraps the blocks in a result with details of its own.
+		if content, ok := x["content"].([]any); ok {
+			return stringifyToolContent(content)
+		}
+		b, _ := json.Marshal(v)
+		return string(b)
 	default:
 		b, _ := json.Marshal(v)
 		return string(b)
