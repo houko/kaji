@@ -109,7 +109,7 @@ func browserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks brows
 func browserFailure(cx *core.Scope, app *state.AppState, tab func() state.BrowserTab) core.Node {
 	colors := ui.ColorsOf(cx)
 	line := func(text func() string, size core.Points, weight core.FontWeight, color func() core.Color, lines int) core.Node {
-		return core.Text{ContentFunc: text, MaxLines: lines, Style: core.Style{FontSize: size, FontWeight: weight, TextAlign: core.TextCenter, MaxWidth: core.Pct(100)}, StyleFunc: theme.Colored(color)}
+		return core.Text{ContentFunc: text, MaxLines: lines, Style: core.Style{FontSize: size, FontWeight: weight, TextAlign: core.TextAlignCenter, MaxWidth: core.Pct(100)}, StyleFunc: theme.Colored(color)}
 	}
 	return core.View{
 		TestID:     "browser-failure",
