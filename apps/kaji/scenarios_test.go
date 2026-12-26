@@ -442,7 +442,7 @@ func TestKajiTurnEnds(t *testing.T) { chat.TurnEnds(t) }
 
 func TestKajiAttentionInboxSnooze(t *testing.T) { navigation.AttentionInboxSnooze(t) }
 
-func TestKajiTypingGoesToTheComposer(t *testing.T) { chat.TypingGoesToTheComposer(t) }
+func TestKajiTypingGoesToTheComposer(t *testing.T)    { chat.TypingGoesToTheComposer(t) }
 func TestKajiComposerSaysWhatReturnDoes(t *testing.T) { chat.ComposerSaysWhatReturnDoes(t) }
 
 func TestKajiBrandMark(t *testing.T)                   { settings.BrandMark(t) }
@@ -503,6 +503,7 @@ func TestKajiStudioProject(t *testing.T)      { navigation.StudioProject(t) }
 func TestKajiMobileControlRoom(t *testing.T)  { mobile.MobileControlRoom(t) }
 func TestKajiStudioMobile(t *testing.T)       { mobile.StudioMobile(t) }
 func TestKajiMobileWork(t *testing.T)         { mobile.MobileWork(t) }
+func TestKajiMobileComesBack(t *testing.T)    { mobile.MobileComesBack(t) }
 func TestKajiMobileNotify(t *testing.T)       { mobile.MobileNotificationsPage(t) }
 func TestKajiCity(t *testing.T)               { navigation.City(t) }
 func TestKajiBeach(t *testing.T)              { navigation.Beach(t) }

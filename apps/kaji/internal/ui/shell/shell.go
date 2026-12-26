@@ -266,6 +266,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		desktop.OnOpenLinks(cx, handleLinks)
 		// Text, links and files shared from other apps wait in the share sheet (modals/share_target.go) until the user sends or discards them.
 		app.Shares.Listen(cx)
+		app.WatchReturn(cx)
 	}
 
 	if !r.Secondary {
