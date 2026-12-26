@@ -145,7 +145,10 @@ func TestUnmergedCommits(t *testing.T) {
 			squashFeat(t, repo)
 			commitFile(t, repo, "app.txt", "two\n", "later work")
 		}},
-		{name: "only the first commit was taken", want: 2, setup: func(t *testing.T, repo string) { mustGit(t, repo, "cherry-pick", "feat~1") }},
+		{name: "only the first commit was taken", want: 2, setup: func(t *testing.T, repo string) {
+			commitFile(t, repo, "app.txt", "two\n", "meanwhile")
+			mustGit(t, repo, "cherry-pick", "feat~1")
+		}},
 		{name: "part of it is on another base", base: "develop", want: 1, setup: func(t *testing.T, repo string) { mustGit(t, repo, "branch", "develop", "feat~1") }},
 		{name: "the base it was stacked on is behind, the default branch has all", base: "develop", setup: func(t *testing.T, repo string) {
 			mustGit(t, repo, "branch", "develop", "feat~1")
