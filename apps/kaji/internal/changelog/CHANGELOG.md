@@ -165,6 +165,7 @@ Agents you manage are now called sessions.
 - The message field and its buttons in a chat, on Home and in the quick task panel now follow the app's language as soon as it is changed.
 - The lists of code and terminal fonts no longer offer fonts without letters, such as emoji fonts.
 - Terminals show the pictures of programs that print them as Sixel or for iTerm2, such as `chafa`, `img2sixel` and `imgcat`.
+- On Android a web page that gives one file after another has to ask first, as on other devices.
 
 ### Connected computers
 

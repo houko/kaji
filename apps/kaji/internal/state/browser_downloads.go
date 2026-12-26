@@ -38,16 +38,13 @@ func (b *BrowserState) downloadsFolder() string {
 	return dir
 }
 
-// ownDownloads is where a web view saves what the app does not choose a place for, a folder for each file (core.WebView.OnDownload).
+// ownDownloads is where files go on a device whose downloads folder apps cannot reach, a folder for each file.
 func (b *BrowserState) ownDownloads() string {
 	return filepath.Join(b.app.Scope.DataDir(), "downloads")
 }
 
 // KeepsDownloads reports whether downloads go to the user's own folder. Elsewhere they stay with the app until the user saves them.
 func (b *BrowserState) KeepsDownloads() bool { return b.downloadsFolder() != "" }
-
-// PlacesDownloads reports whether the web view asks DownloadPath before it takes a file. Android's asks nobody and saves into ownDownloads.
-func (b *BrowserState) PlacesDownloads() bool { return b.KeepsDownloads() || runtime.GOOS == "ios" }
 
 // downloadsUnasked is how many files the pages of a tab may give before the user is asked, as nothing says whether the user caused a download.
 const downloadsUnasked = 5
