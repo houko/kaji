@@ -607,3 +607,32 @@ func TestMessageThatInterruptsAnOverflowCompactionReplacesThePrompt(t *testing.T
 		t.Fatalf("prompts = %q", prompts)
 	}
 }
+
+// Whoever waits for the end of a session's work must hear of it also when the last thing it did was to compact.
+func TestTurnBeforeACompactionIsReportedAsSettled(t *testing.T) {
+	mgr := newCompactionManager(t)
+	mgr.SetAutoCompactDefault(func() protocol.AutoCompactConfig {
+		return protocol.AutoCompactConfig{Enabled: true, ThresholdPercent: 85}
+	})
+	events := make(chan TurnSettled, 8)
+	mgr.Subscribe("watch", Listener{OnTurnSettled: func(ev TurnSettled) { events <- ev }})
+	createSession(t, mgr, "demo", "fill context with the whole repository")
+	next := func(what string) TurnSettled {
+		t.Helper()
+		select {
+		case ev := <-events:
+			return ev
+		case <-time.After(15 * time.Second):
+			t.Fatalf("nobody was told of %s", what)
+			return TurnSettled{}
+		}
+	}
+	turn := next("the turn")
+	if !turn.Continues || turn.Failed {
+		t.Fatalf("the turn ended as %+v, want a compaction to follow", turn)
+	}
+	end := next("the end of the work")
+	if end.TurnID != turn.TurnID || end.Continues || end.Failed || end.Canceled || end.Session.Status != protocol.SessionStatusIdle || end.Session.CompactionCount != 1 {
+		t.Fatalf("after the compaction: %+v", end)
+	}
+}

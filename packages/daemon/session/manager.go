@@ -164,6 +164,8 @@ type Manager struct {
 	checkpoints *checkpointWork
 	// unreadable maps each session whose record could not be read when the manager was made to its workspace. Such a session exists although nothing here lists it.
 	unreadable map[string]string
+	// cutTurns are the sessions whose turn ended with the previous daemon and is not continued (see TakeCutTurns).
+	cutTurns []protocol.SessionSnapshot
 	// activityLinger is how long a turn still shows what its last tool call did (see live_activity.go).
 	activityLinger time.Duration
 	// retryWait is the pause before the attempt-th try of a failed turn; tests shorten turnRetryWait.
@@ -210,6 +212,9 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		} else if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
 			m.settleCutTurn(&a)
 			a, _ = st.SaveSession(a)
+			if a.Labels[resumeOnStartupLabel] != "true" && a.Labels["kaji.bot_role"] != "studio" {
+				m.cutTurns = append(m.cutTurns, a)
+			}
 		}
 		if settleRecoveredRuntime(&a, live) {
 			a, _ = st.SaveSession(a)
@@ -699,6 +704,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		la.compact.retryTurnID = turnID
 		la.compact.resendPending = false
 	}
+	la.compact.settles = nil
 	if src == nil || src.Kind != protocol.SessionMessageKindModelBackup {
 		la.backup = backupState{}
 	}
@@ -1565,6 +1571,14 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	waiters := la.finishChans
 	la.finishChans = nil
 	followers := m.subsForChild(saved.ID)
+	settled := TurnSettled{Session: saved, TurnID: turnID, Failed: failed, Canceled: errors.Is(turnErr, context.Canceled), Continues: continues}
+	if res != nil && res.Usage != nil {
+		usage := *res.Usage
+		settled.Usage = &usage
+	}
+	if nextQueued != nil && isCompactionSource(nextQueued.Source) {
+		la.compact.settles = &settled
+	}
 	delivered := func() {}
 	if nextQueued != nil {
 		delivered = la.beginHandoverLocked()
@@ -1641,12 +1655,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		close(ch)
 	}
 	m.notifyFinishSettled(saved, followers, turnID, turnErr, continues)
-	var turnUsage *protocol.SessionUsage
-	if res != nil && res.Usage != nil {
-		copy := *res.Usage
-		turnUsage = &copy
-	}
-	m.broadcastTurnSettled(TurnSettled{Usage: turnUsage, Session: saved, TurnID: turnID, Failed: failed, Canceled: errors.Is(turnErr, context.Canceled), Continues: continues})
+	m.broadcastTurnSettled(settled)
 	if turnErr == nil {
 		m.scheduleAutoTitle(saved)
 	}

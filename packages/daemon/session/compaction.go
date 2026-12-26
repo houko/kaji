@@ -32,6 +32,8 @@ type compactionState struct {
 	resendPending bool
 	// finishedLast marks that a manual compaction succeeded after the last turn, so the session's latest work is the compaction.
 	finishedLast bool
+	// settles is the turn that ended with this compaction to follow, nil once another turn starts. If the compaction is the last of it, its end reports the turn once more, as settled.
+	settles *TurnSettled
 }
 
 // SetAutoCompactDefault registers where the manager reads the daemon's auto-compact setting.
@@ -421,6 +423,8 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 	waiters := la.finishChans
 	la.finishChans = nil
 	followers := m.subsForChild(saved.ID)
+	settles := la.compact.settles
+	la.compact.settles = nil
 	handedOver := func() {}
 	if next != nil {
 		handedOver = la.beginHandoverLocked()
@@ -442,6 +446,15 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 		close(ch)
 	}
 	m.notifyFinishSettled(saved, followers, turnID, compactErr, next != nil || goalNext)
+	if settles != nil && next == nil && !goalNext {
+		ev := *settles
+		ev.Session, ev.Continues = saved, false
+		if detail.Trigger == protocol.CompactionOverflow {
+			// The prompt of the turn was to run again after the compaction, so nothing answered it.
+			ev.Failed, ev.Canceled = failed, canceled
+		}
+		m.broadcastTurnSettled(ev)
+	}
 
 	switch {
 	case next != nil:
