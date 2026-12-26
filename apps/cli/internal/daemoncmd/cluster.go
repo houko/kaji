@@ -25,6 +25,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/rollout"
+	"github.com/yldm-ai/kaji/packages/daemon/rolloutlog"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -392,6 +393,13 @@ func newUpdater(home string, balancer *cluster.Client) *cluster.Updater {
 		// Not the updater's context, which ends when this daemon hands over.
 		Replace: func(_ context.Context, target devrelease.DaemonTarget) error {
 			return balancer.Replace(context.Background(), protocol.ClusterUpdate, target)
+		},
+		Failed: func(version, reason string, rolledBack bool) {
+			name, _ := os.Hostname()
+			host := protocol.RolloutHost{Name: name, State: protocol.RolloutHostFailed, Version: server.Version, RolledBack: rolledBack}
+			if err := rolloutlog.Append(home, protocol.HookRolloutHostFailed, protocol.HookRollout{Repository: backendrelease.Repository, Version: version, Host: &host, Error: reason}); err != nil {
+				slog.Warn("record the failed update", "err", err)
+			}
 		},
 		Log: slog.Default(),
 	})

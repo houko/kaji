@@ -18,6 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/rollout"
+	"github.com/yldm-ai/kaji/packages/daemon/rolloutlog"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -196,18 +197,31 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 			fmt.Fprintf(os.Stderr, "Warning: the releases are not signed, so other daemons see a new version that they cannot install. Set %s to the key that signs releases.\n", backendrelease.KeyVariable)
 		}
 	}
+	home, err := config.ResolveHomeDir(cmdutil.FlagHome)
+	if err != nil {
+		return err
+	}
+	hostname, _ := os.Hostname()
 	return fn(ctx, &rollout.Runner{
-		Dir:    dir,
-		Head:   src.Head,
-		Fetch:  src.Fetch,
-		Build:  src.Build,
-		Target: target,
+		Dir:        dir,
+		Head:       src.Head,
+		Fetch:      src.Fetch,
+		Build:      src.Build,
+		Target:     target,
+		Changes:    src.Changes,
+		Repository: src.Repository(),
+		Tell: func(eventType string, r protocol.HookRollout) {
+			// The daemon reads them from there and passes them on.
+			if err := rolloutlog.Append(home, eventType, r); err != nil {
+				log("the event %s could not be recorded: %v", eventType, err)
+			}
+		},
 		Nodes: func(context.Context) (nodes []rollout.Node, err error) {
 			// The hosts are read again each time, so that new ones take part.
 			err = cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
 				var hosts []protocol.ConnectedHost
 				if hosts, err = cl.ListHubHosts(ctx); err == nil {
-					nodes = rollout.Nodes(hosts, rollout.NodeOptions{Home: cmdutil.FlagHome, Soak: f.soak, ReplacePinned: f.replacePinned, Target: target})
+					nodes = rollout.Nodes(hosts, rollout.NodeOptions{Home: cmdutil.FlagHome, ServerID: cl.ServerInfo().ServerID, Hostname: hostname, Soak: f.soak, ReplacePinned: f.replacePinned, Target: target})
 				}
 				return err
 			})
