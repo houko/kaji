@@ -300,6 +300,7 @@ func appendTimelineItemJSON(dst []byte, item *protocol.TimelineItem, stripCheckp
 		dst = append(dst, `,"visualHeight":`...)
 		dst = strconv.AppendInt(dst, int64(item.VisualHeight), 10)
 	}
+	dst = appendJSONStrField(dst, `"interrupted":`, item.Interrupted)
 	return append(dst, '}'), true
 }
 
