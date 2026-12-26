@@ -11,8 +11,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// turnRetryText says in the app's language when a turn that failed for a passing reason is tried again.
-func turnRetryText(cx *core.Scope, r protocol.TurnRetry) string {
+// TurnRetryText says in the app's language when a turn that failed for a passing reason is tried again.
+func TurnRetryText(cx *core.Scope, r protocol.TurnRetry) string {
 	attempt, limit := strconv.Itoa(r.Attempt), strconv.Itoa(r.Max)
 	if r.WaitSeconds < 60 {
 		return locales.TurnRetrySeconds(cx, strconv.Itoa(r.WaitSeconds), attempt, limit)
@@ -27,7 +27,7 @@ func turnRetryNotice(cx *core.Scope, r protocol.TurnRetry) core.Node {
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 		Children: []core.Node{
 			theme.Icon(lucide.RefreshCw, 13, warning),
-			theme.Textf(func() string { return turnRetryText(cx, r) }, 11.5, ui.Regular, warning),
+			theme.Textf(func() string { return TurnRetryText(cx, r) }, 11.5, ui.Regular, warning),
 		},
 	}}
 	if r.Error != "" {

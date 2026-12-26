@@ -18,7 +18,7 @@ func (a *addressBar) pages() []state.RecentPage {
 	if !a.edited.Get() {
 		return a.recent("")
 	}
-	return a.recent(a.text.Get())
+	return a.recent(a.Text.Get())
 }
 
 // shut takes the recent pages away until the person comes back to the field or types on.
@@ -55,7 +55,7 @@ func (a *addressBar) list(cx *core.Scope, bar *core.Ref) core.Node {
 		}
 	})
 	height := core.Points(30)
-	if a.touch {
+	if a.Touch {
 		height = 48
 	}
 	return core.Overlay{
@@ -89,7 +89,7 @@ func (a *addressBar) list(cx *core.Scope, bar *core.Ref) core.Node {
 								url := core.Untracked(cx, page).URL
 								a.shut()
 								a.open(url)
-								if a.touch {
+								if a.Touch {
 									cx.DismissKeyboard()
 								}
 							},
@@ -105,7 +105,7 @@ func (a *addressBar) list(cx *core.Scope, bar *core.Ref) core.Node {
 							OnPress:   func(core.PressEvent) { forget(core.Untracked(cx, page)) },
 							Style:     core.Style{Width: core.Pt(height), Height: core.Pt(height), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
 							StyleFunc: func() core.Style {
-								if a.touch || on() || over.Get() {
+								if a.Touch || on() || over.Get() {
 									return core.Style{Opacity: core.Alpha(1)}
 								}
 								return core.Style{Opacity: core.Alpha(0)}

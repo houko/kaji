@@ -116,6 +116,12 @@ func (d *Daemon) handleOrcaSessionRPC(ctx context.Context, client *wsClient, sm 
 			d.sendSessionReply(client, protocol.MsgArenaLaunchResp, sm.RequestID, nil, err)
 			return true
 		}
+		check, err := normalizeArenaCheck(client, req.Check)
+		if err != nil {
+			d.sendSessionReply(client, protocol.MsgArenaLaunchResp, sm.RequestID, nil, err)
+			return true
+		}
+		req.Check = check
 		resp, err := d.handleArenaLaunch(ctx, req)
 		d.sendSessionReply(client, protocol.MsgArenaLaunchResp, sm.RequestID, resp, err)
 		return true
@@ -465,6 +471,9 @@ func (d *Daemon) handleArenaLaunch(ctx context.Context, req protocol.ArenaLaunch
 				laneResp.Session = &live
 			}
 		}
+		if ws, err = d.setArenaCheck(ws, req.Check, laneResp.Session); err != nil {
+			return protocol.ArenaLaunchResponse{}, err
+		}
 		lanes = append(lanes, protocol.ArenaLane{
 			Workspace: ws,
 			Session:   laneResp.Session,
@@ -542,6 +551,9 @@ func (d *Daemon) handleArenaAdopt(ctx context.Context, req protocol.ArenaAdoptRe
 	}
 
 	_, statusErr := d.changeWorkspace(winner.ID, func(ws *protocol.Workspace) { ws.BoardStatus = protocol.BoardDone })
+	if err := d.recordArena(winner); err != nil {
+		d.logger().Warn("arena result not recorded", "arena", winner.ArenaGroupID, "err", err)
+	}
 
 	// Optionally archive competing workspaces in the same Arena group.
 	if req.ArchiveLosers && winner.ArenaGroupID != "" {

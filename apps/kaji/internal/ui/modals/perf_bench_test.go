@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
@@ -129,38 +130,38 @@ func TestFoldHelpersMatchToLower(t *testing.T) {
 	}
 	for _, tc := range cases {
 		low := strings.ToLower(tc.s)
-		if got, want := containsFoldLower(tc.s, tc.sub), strings.Contains(low, tc.sub); got != want {
+		if got, want := formdata.ContainsFoldLower(tc.s, tc.sub), strings.Contains(low, tc.sub); got != want {
 			t.Errorf("containsFoldLower(%q, %q) = %v, want %v", tc.s, tc.sub, got, want)
 		}
-		if isASCII(tc.sub) {
+		if formdata.IsASCII(tc.sub) {
 			if got, want := containsFoldASCII(tc.s, tc.sub), strings.Contains(low, tc.sub); got != want {
 				t.Errorf("containsFoldASCII(%q, %q) = %v, want %v", tc.s, tc.sub, got, want)
 			}
 		}
-		if got, want := hasPrefixFoldLower(tc.s, tc.sub), strings.HasPrefix(low, tc.sub); got != want {
+		if got, want := formdata.HasPrefixFoldLower(tc.s, tc.sub), strings.HasPrefix(low, tc.sub); got != want {
 			t.Errorf("hasPrefixFoldLower(%q, %q) = %v, want %v", tc.s, tc.sub, got, want)
 		}
-		if got, want := equalFoldLower(tc.s, tc.sub), low == tc.sub; got != want {
+		if got, want := formdata.EqualFoldLower(tc.s, tc.sub), low == tc.sub; got != want {
 			t.Errorf("equalFoldLower(%q, %q) = %v, want %v", tc.s, tc.sub, got, want)
 		}
 	}
 	// Verify SWAR isASCII across all 8-byte alignment offsets.
 	for n := 0; n <= 24; n++ {
 		pure := strings.Repeat("a", n)
-		if !isASCII(pure) {
+		if !formdata.IsASCII(pure) {
 			t.Fatalf("isASCII(%q) = false, want true", pure)
 		}
 		for pos := 0; pos < n; pos++ {
 			b := []byte(pure)
 			b[pos] = 0x80
-			if isASCII(string(b)) {
+			if formdata.IsASCII(string(b)) {
 				t.Fatalf("isASCII with non-ASCII at %d/%d = true, want false", pos, n)
 			}
 		}
 	}
 	// Verify toLowerFast parity.
 	for _, s := range []string{"", "abc 123", "Abc", "ABC", "über", "auth fix"} {
-		if got, want := toLowerFast(s), strings.ToLower(s); got != want {
+		if got, want := formdata.ToLowerFast(s), strings.ToLower(s); got != want {
 			t.Errorf("toLowerFast(%q) = %q, want %q", s, got, want)
 		}
 	}
@@ -481,10 +482,10 @@ func BenchmarkModelBrowserEntries500(b *testing.B) {
 
 	b.ReportAllocs()
 	b.ResetTimer()
-	var sink []modelBrowserEntry
+	var sink []formdata.ModelBrowserEntry
 	for range b.N {
-		sink = core.Untracked(cx2, func() []modelBrowserEntry {
-			return modelBrowserEntries(app2, "sonnet 12")
+		sink = core.Untracked(cx2, func() []formdata.ModelBrowserEntry {
+			return formdata.ModelBrowserEntries(app2, "sonnet 12")
 		})
 	}
 	if len(sink) == 0 {
@@ -539,9 +540,9 @@ func BenchmarkChatSearchSuggestions(b *testing.B) {
 	}
 	b.ReportAllocs()
 	b.ResetTimer()
-	var sink []chatSearchSuggestion
+	var sink []formdata.ChatSearchSuggestion
 	for range b.N {
-		sink = chatSearchSuggestions("fix bug label:team-label-1", providers, labels)
+		sink = formdata.ChatSearchSuggestions("fix bug label:team-label-1", providers, labels)
 	}
 	if len(sink) == 0 {
 		b.Fatal("unexpected empty")
@@ -560,7 +561,7 @@ func BenchmarkHighlightedLine(b *testing.B) {
 	b.ResetTimer()
 	var sink []core.Span
 	for range b.N {
-		sink = highlightedLine(cx, m)
+		sink = formdata.HighlightedLine(cx, m)
 	}
 	if len(sink) == 0 {
 		b.Fatal("unexpected empty")

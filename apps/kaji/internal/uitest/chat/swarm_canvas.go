@@ -62,7 +62,7 @@ func SwarmCanvas(t *testing.T) {
 	app.WaitForGone("id:canvas-painters", 60*time.Second)
 	app.Settle()
 	app.Screenshot("swarm-canvas/finished")
-	app.WaitFor("label:Canvas, 0 painters at work", 5*time.Second)
+	app.WaitFor("label:Canvas, 0 workers at work", 5*time.Second)
 
 	fixture.ShowTools(app)
 	sessions, err := cl.ListSessions(ctx, res.Workspace.ID, false)

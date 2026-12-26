@@ -415,6 +415,8 @@ func (s *AppState) handleHostExtEvent(sm protocol.SessionMessage) {
 		}
 	case protocol.MsgPromptsChangedEvent:
 		s.Scope.Post(s.Prompts.Refresh)
+	case protocol.MsgRulesChangedEvent:
+		s.Scope.Post(s.LoadRules)
 	case protocol.MsgRemoteDesktopSessionsEvent:
 		var st protocol.RemoteDesktopStatus
 		if json.Unmarshal(sm.Data, &st) == nil {

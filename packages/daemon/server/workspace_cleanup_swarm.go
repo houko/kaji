@@ -42,8 +42,8 @@ func (d *Daemon) finishedSwarmLeads(ws protocol.Workspace) map[string]bool {
 	leads := map[string]bool{}
 	for _, a := range sessions {
 		lead := a.Labels[session.LabelSwarm]
-		// A painter carries the label as well but works in its lead's own workspace.
-		if lead == "" || a.Labels[protocol.LabelCanvas] != "" {
+		// Outside of a repository painters carry the label as well but work in their lead's own workspace.
+		if lead == "" || (a.Labels[protocol.LabelCanvas] != "" && ws.CreatorSessionID != lead) {
 			return nil
 		}
 		if protocol.SessionWorking(a) || protocol.SessionNeedsInput(a) || len(a.QueuedMessages) > 0 || len(a.LaterMessages) > 0 || len(a.BackgroundWork) > 0 {

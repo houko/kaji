@@ -3,18 +3,21 @@ package screens
 import (
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/reading"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
+// settingsTaskRules lists the rules that new sessions of the active host are told, and the suggestions that wait for a review.
 func settingsTaskRules(cx *core.Scope, app *state.AppState) core.Node {
+	edit := core.NewSignalFunc(cx, (*state.ScopedRule)(nil), nil)
+	ask := core.NewSignalFunc(cx, (*settingsQuestion)(nil), nil)
 	suggestions := func() []state.RuleSuggestion {
 		var list []state.RuleSuggestion
 		for _, p := range app.Instructions.Get().Suggestions {
@@ -25,17 +28,19 @@ func settingsTaskRules(cx *core.Scope, app *state.AppState) core.Node {
 		sort.Slice(list, func(i, j int) bool { return list[i].Source < list[j].Source })
 		return list
 	}
-	rules := func() []state.ScopedRule {
-		var result []state.ScopedRule
-		for _, r := range app.Instructions.Get().Rules {
-			if r.Scope == "global" || r.Host == app.ActiveHostID.Get() {
-				result = append(result, r)
-			}
-		}
-		return result
-	}
-	return core.Show{When: func() bool { return len(suggestions())+len(rules()) > 0 }, Then: func(cx *core.Scope) core.Node {
-		return motion.FormSection{TitleFunc: func() string { return locales.TaskRuleManage(cx) }, Children: []core.Node{
+	return core.Group{
+		motion.FormSection{TestID: "settings-rules", TitleFunc: func() string { return locales.TaskRuleManage(cx) }, Children: []core.Node{
+			settingItem(cx, app, "rules", core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Padding: core.Symmetric(10, 12)},
+				Children: []core.Node{motion.Action{
+					TestID:   "settings-rule-new",
+					TextFunc: func() string { return locales.TaskRuleNew(cx) },
+					Icon:     lucide.Plus,
+					Variant:  ui.ButtonOutline,
+					Size:     ui.SizeSmall,
+					OnPress:  func() { edit.Set(&state.ScopedRule{}) },
+				}},
+			}),
 			core.Each(suggestions, func(p state.RuleSuggestion) string { return p.Source }, func(cx *core.Scope, get func() state.RuleSuggestion, _ func() int) core.Node {
 				open := core.NewSignal(cx, false)
 				return core.Group([]core.Node{
@@ -45,21 +50,45 @@ func settingsTaskRules(cx *core.Scope, app *state.AppState) core.Node {
 					}},
 				})
 			}),
-			core.Each(rules, func(r state.ScopedRule) string { return r.ID }, func(cx *core.Scope, get func() state.ScopedRule, _ func() int) core.Node {
-				return core.View{Style: core.Style{Gap: 5, Padding: core.All(8), AlignItems: core.AlignStart}, Children: []core.Node{
-					theme.Textf(func() string {
+			core.Each(app.Rules, func(r state.ScopedRule) string { return r.ID }, func(cx *core.Scope, get func() state.ScopedRule, _ func() int) core.Node {
+				id := core.Untracked(cx, get).ID
+				locked := func() bool { return !app.CanChangeRule(get()) }
+				return motion.FormRow{
+					TestID:    "settings-rule-" + id,
+					TitleFunc: func() string { return get().Body },
+					DetailFunc: func() string {
 						r := get()
-						return fmt.Sprintf("%s %s · v%d · %s", r.Scope, r.Project, r.Version, r.Source)
-					}, 12, ui.Medium, ui.ColorsOf(cx).Muted),
-					reading.Text(cx, app, ui.TextView{MarkdownFunc: func() string { return get().Body }, Selectable: true}),
-					motion.Action{Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string {
-						if get().Disabled {
-							return locales.TaskRuleEnable(cx)
+						parts := []string{workspace.RuleScopeText(cx, app, r)}
+						if author := app.RuleAuthor(r.AppliedRule, locales.TaskRuleOwner(cx)); author != "" {
+							parts = append(parts, locales.TaskRuleAuthor(cx, author))
 						}
-						return locales.TaskRuleDisable(cx)
-					}, OnPress: func() { app.ToggleRule(get()) }},
-				}}
+						if r.Reason != "" {
+							parts = append(parts, r.Reason)
+						}
+						if app.KeepsRules() && !app.RuleKept(id) {
+							parts = append(parts, locales.TaskRuleAppOnly(cx))
+						}
+						return strings.Join(parts, " · ")
+					},
+					Control: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
+						core.Show{When: func() bool { return !locked() }, Then: func(cx *core.Scope) core.Node {
+							return core.Group{
+								motion.IconButton{TestID: "settings-rule-edit-" + id, Icon: lucide.Pencil, Size: 28, LabelFunc: func() string { return locales.TaskRuleEdit(cx) }, OnPress: func() {
+									r := get()
+									edit.Set(&r)
+								}},
+								motion.IconButton{TestID: "settings-rule-delete-" + id, Icon: lucide.Trash, Size: 28, LabelFunc: func() string { return locales.ActionDelete(cx) }, OnPress: func() {
+									r := get()
+									ask.Set(&settingsQuestion{Title: locales.TaskRuleDeleteTitle(cx), Text: r.Body, Action: locales.ActionDelete(cx), Go: func() { app.DeleteRule(r) }})
+								}},
+							}
+						}},
+						motion.Switch{TestID: "settings-rule-on-" + id, Checked: func() bool { return !get().Disabled }, Disabled: locked, LabelFunc: func() string { return locales.TaskRuleEnable(cx) }, OnChange: func(bool) { app.ToggleRule(get()) }},
+					}},
+				}
 			}),
-		}}
-	}}
+		}},
+		workspace.RuleEditor(cx, app, edit),
+		settingsAsk(cx, "settings-rule-delete", ask),
+	}
 }

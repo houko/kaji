@@ -106,7 +106,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 		}()
 	}
 
-	globalOn, globalPressed, globalFailed := pressedSwitch(cx, func() bool { return app.DaemonConfig.Get().PluginsEnabled })
+	globalOn, globalPressed, globalFailed := PressedSwitch(cx, func() bool { return app.DaemonConfig.Get().PluginsEnabled })
 	setGlobal := func(on bool) {
 		cl := app.Client()
 		if cl == nil {
@@ -146,7 +146,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	toggleSwitch := func(cx *core.Scope, item func() protocol.PluginManifest) core.Node {
-		checked, pressed, failed := pressedSwitch(cx, func() bool { return item().Enabled })
+		checked, pressed, failed := PressedSwitch(cx, func() bool { return item().Enabled })
 		return motion.Switch{
 			TestID:  "plugin-toggle-" + item().ID,
 			Checked: checked,
@@ -374,8 +374,8 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// pressedSwitch is the value of a switch the daemon owns: after a press it shows the pressed value until actual agrees, so a second press before the daemon's answer flips the switch back instead of repeating the first. failed hands the switch back to actual when the request did not go through.
-func pressedSwitch(cx *core.Scope, actual func() bool) (checked func() bool, pressed func(bool), failed func()) {
+// PressedSwitch is the value of a switch the daemon owns: after a press it shows the pressed value until actual agrees, so a second press before the daemon's answer flips the switch back instead of repeating the first. failed hands the switch back to actual when the request did not go through.
+func PressedSwitch(cx *core.Scope, actual func() bool) (checked func() bool, pressed func(bool), failed func()) {
 	want := core.NewSignal[*bool](cx, nil)
 	cx.Effect(func() {
 		if w := want.Get(); w != nil && *w == actual() {

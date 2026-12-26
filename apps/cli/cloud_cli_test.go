@@ -28,7 +28,11 @@ func (c *bootingCloud) Offer(_ context.Context, s protocol.CloudNodeSpec) (cloud
 	return cloud.Offer{Spec: s, Arch: "amd64", Image: "ubuntu", Price: protocol.CloudPrice{Known: true, Hourly: 0.0832, Currency: "USD"}}, nil
 }
 
-func (c *bootingCloud) Create(context.Context, cloud.Request) error { c.created.Add(1); return nil }
+func (c *bootingCloud) Create(context.Context, cloud.Request) error {
+	c.created.Add(1)
+	c.destroyed.Store(0)
+	return nil
+}
 
 func (c *bootingCloud) Destroy(context.Context, cloud.Request) error { c.destroyed.Add(1); return nil }
 
@@ -145,6 +149,32 @@ func TestCLICloudCreatesNothingWithoutAnAcceptedPrice(t *testing.T) {
 	if c, d := provider.created.Load(), provider.destroyed.Load(); c != 1 || d == 0 {
 		t.Fatalf("%d machines created, %d destroy requests", c, d)
 	}
+
+	// Once the user approved the pool, a session may create what it covers and nobody is asked.
+	t.Setenv("KAJI_SESSION_ID", "agent")
+	fails("ask the user", "cloud", "pool", "enable")
+	t.Setenv("KAJI_SESSION_ID", "")
+	if out, err := runCLI(t, "--home", home, "-o", "json", "cloud", "pool", "enable"); err != nil || !strings.Contains(out, `"applied": true`) && !strings.Contains(out, `"applied":true`) {
+		t.Fatalf("enable: %v %s", err, out)
+	}
+	t.Setenv("KAJI_SESSION_ID", "agent")
+	fails("ask the user", "cloud", "create", "--type", "m7i.large", "--max-hourly", "1 USD")
+	if out, err := run("cloud", "create", "--name", "pooled", "--image", "go"); err != nil || !strings.Contains(out, `"image": "go"`) && !strings.Contains(out, `"image":"go"`) {
+		t.Fatalf("create within the budget: %v %s", err, out)
+	}
+	t.Setenv("KAJI_SESSION_ID", "")
+	out, err = run("cloud", "pool")
+	var pool struct {
+		protocol.CloudPoolStatus
+		Budget protocol.CloudBudget
+	}
+	if err != nil || json.Unmarshal([]byte(out), &pool) != nil || !pool.Enabled || pool.Budget.HourlyUSD < 0.0832 || len(pool.Settings) == 0 {
+		t.Fatalf("pool: %v %s", err, out)
+	}
+	if out, err := run("cloud", "destroy", "pooled"); err != nil {
+		t.Fatalf("destroy: %v %s", err, out)
+	}
+	wait("the node stays", func(st protocol.CloudStatus) bool { return len(st.Nodes) == 0 })
 	if out, err := run("cloud", "logout", "aws"); err != nil {
 		t.Fatalf("logout: %v %s", err, out)
 	}

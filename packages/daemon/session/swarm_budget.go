@@ -190,6 +190,9 @@ func (m *Manager) CheckSwarmBudget(swarmID string) bool {
 			return false
 		}
 		sw = cur
+		if first {
+			m.broadcastSwarm(protocol.SwarmEvent{At: *cur.StoppedAt, SwarmID: swarmID, CallerSessionID: cur.CallerSessionID}, &stop)
+		}
 		if lead, ok := m.lookup(sw.CallerSessionID); ok && first {
 			m.recordLimitRow(lead, limitStopItem(stop))
 		}

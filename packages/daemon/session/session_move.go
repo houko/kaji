@@ -168,7 +168,7 @@ func (m *Manager) ImportMoved(in MovedSession) (protocol.SessionSnapshot, error)
 			TitleSource:    src.TitleSource,
 			Labels:         labels,
 		},
-	}, "")
+	}, "", true)
 	if err != nil {
 		return protocol.SessionSnapshot{}, err
 	}

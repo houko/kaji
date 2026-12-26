@@ -17,6 +17,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/reading"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -50,8 +51,8 @@ func (a replyAction) whenShown(node core.Node) core.Node {
 // replyNode is one reply of session sessionID. first shows who speaks and last the actions; a turn's other replies keep their actions in the menu.
 func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, itemFn func() protocol.TimelineRow, first, last func() bool) core.Node {
 	row := core.Untracked(cx, itemFn)
-	translation := translationOf(app, sessionID, itemFn, nil)
-	replyText := core.NewMemo(cx, translation.text)
+	translation := TranslationOf(app, sessionID, itemFn, nil)
+	replyText := core.NewMemo(cx, translation.Text)
 	selection := core.NewSignalFunc(cx, core.TextSelection{}, nil)
 	reviewing := core.NewSignal(cx, false)
 	spokenKey := func() string { return state.SpokenKey(sessionID(), itemFn().Item.ID) }
@@ -62,7 +63,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 			cx.SetClipboard(replyText.GetUntracked())
 			app.NotifyInfo(locales.ChatCopiedResponse(cx))
 		}},
-		{id: "translate", icon: lucide.Languages, label: translation.label, shown: translation.offered, run: func() { translation.toggle(cx) }},
+		{id: "translate", icon: lucide.Languages, label: translation.Label, shown: translation.Offered, run: func() { translation.Toggle(cx) }},
 		{id: "rule", icon: lucide.BookOpen, label: locales.TaskRuleReview, run: func() { reviewing.Set(true) }},
 		{id: "read", icon: lucide.Volume2, label: locales.ChatReadAloud, shown: func() bool { return !beingRead() }, run: read},
 		{id: "read-stop", icon: lucide.Square, label: locales.ChatReadAloudStop, shown: beingRead, run: read},
@@ -83,7 +84,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 	}
 	firstMemo := core.NewMemo(cx, first).Get
 	lastMemo := core.NewMemo(cx, last).Get
-	fileLinks := core.NewMemoFunc(cx, func() []string { return extractFileLinkTokens(itemFn().Item.Text) }, slices.Equal)
+	fileLinks := core.NewMemoFunc(cx, func() []string { return ExtractFileLinkTokens(itemFn().Item.Text) }, slices.Equal)
 	metrics := core.NewMemo(cx, func() string { return turnMetrics(itemFn().Item) })
 	hasDuration := core.NewMemo(cx, func() bool { return itemFn().Item.TurnDurationMs > 0 }).Get
 	return core.Group{
@@ -99,12 +100,12 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 						FadeIn:          140 * time.Millisecond,
 						Selectable:      true,
 						OnTextSelection: selection.Set,
-						OnLinkPress:     func(e textview.LinkPressEvent) { openReplyLink(app, e.URL) },
-						LinkMenu:        referenceLinkMenu(cx, app, func(url string) chatview.Link { return chatview.ClassifyLink(url, workspaceRoot(app)) }),
-						RenderImage:     func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
-						OnImagePress:    func(img textview.Image) { openReplyImage(app, core.Untracked(cx, sessionID), img) },
-						Extensions:      []textview.Extension{redactedExtension},
-						RenderCustom:    redactedChip,
+						OnLinkPress:     func(e textview.LinkPressEvent) { reviewdata.OpenReplyLink(app, e.URL) },
+						LinkMenu:        referenceLinkMenu(cx, app, func(url string) chatview.Link { return chatview.ClassifyLink(url, reviewdata.WorkspaceRoot(app)) }),
+						RenderImage:     func(cx *core.Scope, img textview.Image) core.Node { return reviewdata.ReplyImage(cx, app, img) },
+						OnImagePress:    func(img textview.Image) { reviewdata.OpenReplyImage(app, core.Untracked(cx, sessionID), img) },
+						Extensions:      []textview.Extension{reviewdata.RedactedExtension},
+						RenderCustom:    reviewdata.RedactedChip,
 					}),
 					quoteSelectionButton(cx, selection, func(text string) {
 						app.AttachResponseQuote(core.Untracked(cx, sessionID), itemFn().Item.ID, text)
@@ -122,7 +123,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 							core.Each(fileLinks.Get, func(p string) string { return p },
 								func(cx *core.Scope, item func() string, _ func() int) core.Node {
 									path := item()
-									reference := func() chatview.Link { return chatview.FileReference(path, workspaceRoot(app)) }
+									reference := func() chatview.Link { return chatview.FileReference(path, reviewdata.WorkspaceRoot(app)) }
 									return referenceMenu(cx, app, reference, core.View{
 										Desktop: app.DragOut(func() string { return reference().Path }),
 										Children: []core.Node{motion.Action{
@@ -161,7 +162,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 func replySpeaker(cx *core.Scope, app *state.AppState, sessionID func() string) core.Node {
 	speaker := func() string {
 		if a := app.Session(sessionID()); a != nil {
-			return nonEmpty(a.Title, a.Provider)
+			return reviewdata.NonEmpty(a.Title, a.Provider)
 		}
 		return sessionID()
 	}
@@ -209,7 +210,7 @@ func turnMetrics(it protocol.TimelineItem) string {
 		n++
 	}
 	if u := it.TurnUsage; u != nil && (u.InputTokens > 0 || u.OutputTokens > 0) {
-		parts[n] = compactCount(int(u.InputTokens)) + " / " + compactCount(int(u.OutputTokens))
+		parts[n] = CompactCount(int(u.InputTokens)) + " / " + CompactCount(int(u.OutputTokens))
 		n++
 	}
 	switch n {
@@ -226,7 +227,7 @@ func turnMetrics(it protocol.TimelineItem) string {
 
 // turnTime rounds a turn of less than a second up to one.
 func turnTime(it protocol.TimelineItem) string {
-	return formatElapsed(max(time.Duration(it.TurnDurationMs)*time.Millisecond, time.Second))
+	return FormatElapsed(max(time.Duration(it.TurnDurationMs)*time.Millisecond, time.Second))
 }
 
 // turnMetricsDetail names turnMetrics' numbers and gives them in full, with the cost.

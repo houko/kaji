@@ -78,6 +78,30 @@ func TestCLIControlCenter(t *testing.T) {
 		t.Fatalf("bound: %+v", moved)
 	}
 
+	eventually(t, "the first turn to end", func() bool {
+		s, err := d.cl.GetSession(d.ctx, local.ID)
+		return err == nil && s.Status == protocol.SessionStatusIdle
+	})
+	// A session reports with the CLI, and the same facts come back for whoever manages the work.
+	if out, err := runCLI(t, "--host", addr, "session", "progress", "blocked", "--session", local.ID, "--step", "2/5", "--need", "decision: A or B", "--tests-passed", "7"); err != nil || !strings.Contains(out, "blocked, step 2 of 5") {
+		t.Errorf("progress says %q, %v", out, err)
+	}
+	cliFails(t, addr, "KIND: TEXT", "session", "progress", "--session", local.ID, "--need", "help")
+	cliFails(t, addr, "such as 2/5", "session", "progress", "--session", local.ID, "--step", "2")
+	reports := cliJSON[protocol.ControlSessionsResponse](t, addr, "control", "sessions")
+	if len(reports.Sessions) != 2 || reports.Sessions[0].SessionID != local.ID || reports.Sessions[0].TaskKey != "PROJ-1" || reports.Sessions[0].Tests.Passed != 7 || reports.Sessions[1].HostName != buildServer {
+		t.Errorf("sessions = %+v", reports)
+	}
+	if only := cliJSON[protocol.ControlSessionsResponse](t, addr, "control", "sessions", "--from", buildServer); len(only.Sessions) != 1 || only.Sessions[0].SessionID != first.Task.SessionID || !only.Sessions[0].Worktree {
+		t.Errorf("sessions of the host = %+v", only)
+	}
+	if out, err := runCLI(t, "--host", addr, "control", "sessions"); err != nil || !strings.Contains(out, "Needs attention") || !strings.Contains(out, "Needs a decision for under 1m: A or B.") {
+		t.Errorf("the table says\n%s%v", out, err)
+	}
+	if out, err := runCLI(t, "--host", addr, "control", "sessions", local.ID); err != nil || !strings.Contains(out, "7 passed") || !strings.Contains(out, "step 2 of 5") {
+		t.Errorf("the details say\n%s%v", out, err)
+	}
+
 	out, err = runCLI(t, "--host", addr, "control", "status")
 	if err != nil || !strings.Contains(out, buildServer) || !strings.Contains(out, "PROJ-1") || !strings.Contains(out, local.ID) || strings.Contains(out, "No webhook") || strings.Contains(out, "unknown") {
 		t.Errorf("status is\n%s%v", out, err)
