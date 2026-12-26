@@ -103,6 +103,11 @@ export const CLI_GROUPS: { id: CliGroup; commands: CliCommand[] }[] = [
         command: "kaji heartbeat",
         example: 'kaji heartbeat create --session se-9f2a41c8 --every 30m "Check the pull request for new comments"',
       },
+      {
+        id: "loop",
+        command: "kaji loop",
+        example: 'kaji loop start "Check the deploy" --session se-9f2a41c8 --every 5m --until "the deploy is live"',
+      },
       { id: "workflow", command: "kaji workflow", example: "kaji workflow apply release.yaml" },
       { id: "bot", command: "kaji bot", example: "kaji bot create reviewer --template pr-review --permission ask" },
       {

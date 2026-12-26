@@ -386,6 +386,7 @@ func (r *Runner) validate(sc *protocol.Schedule, kept protocol.Schedule) error {
 	sc.Cron = strings.TrimSpace(sc.Cron)
 	sc.Timezone = strings.TrimSpace(sc.Timezone)
 	sc.TargetSessionID = strings.TrimSpace(sc.TargetSessionID)
+	sc.Until = strings.TrimSpace(sc.Until)
 	if sc.Prompt == "" {
 		return errors.New("schedule prompt is required")
 	}
@@ -1009,7 +1010,7 @@ func runPrompt(sc protocol.Schedule, run protocol.ScheduleRun) string {
 	if run.Trigger != nil {
 		prompt += "\n\n" + FrameTrigger(*run.Trigger)
 	}
-	return withSilentInstruction(sc, prompt)
+	return withSilentInstruction(sc, prompt+untilInstruction(sc))
 }
 
 // silentRunInstruction is the per-run suffix of a silent schedule's prompt (Cindy's buildSilentRunInstruction): the session learns that a successful run stays quiet and how to ask for the user.
@@ -1373,6 +1374,7 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 	case waitRes.Canceled:
 		status, summary, errText = protocol.ScheduleRunFailed, "", "the session was stopped before the run finished"
 	}
+	run.Met = status == protocol.ScheduleRunCompleted && conditionMet(sc.Until, summary)
 	switch {
 	case sc.Silent:
 		// A quiet round of a new-session schedule is archived with its workspace unless someone engaged with it meanwhile; an alerted or failed round stays visible whatever ArchiveOnFinish says.
@@ -1442,7 +1444,7 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 	if status != protocol.ScheduleRunSkipped {
 		sc.RunCount++
 	}
-	if !sc.Completed && (targetGone || r.ranOnce(sc, run) || (!run.Manual && r.shouldComplete(sc))) {
+	if !sc.Completed && (targetGone || run.Met || r.ranOnce(sc, run) || (!run.Manual && r.shouldComplete(sc))) {
 		sc.Completed = true
 		sc.Deferred = nil
 		r.unregisterLocked(sc.ID)

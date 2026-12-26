@@ -155,6 +155,8 @@ type ServerFeatures struct {
 	BoardPause bool `json:"boardPause,omitempty"`
 	// BoardIssues advertises the board.issues.* requests and board.issue.open.request.
 	BoardIssues bool `json:"boardIssues,omitempty"`
+	// Loops advertises the schedule.loop.* requests and schedules that end on a condition (Schedule.Until).
+	Loops bool `json:"loops,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// StoredRules advertises the rule.* requests: the daemon keeps the rules and gives them to every session it starts.

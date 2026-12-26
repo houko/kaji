@@ -435,7 +435,9 @@ type Schedule struct {
 	MaxRuns         int        `json:"maxRuns,omitempty"`
 	ExpiresAt       *time.Time `json:"expiresAt,omitempty"`
 	RunCount        int        `json:"runCount,omitempty"`
-	// Completed is terminal: set when MaxRuns or ExpiresAt is reached or the target session is gone.
+	// Until is a condition in the user's words: every run's session checks it, and the schedule completes after the run that reports it holds. It needs a daemon with ServerFeatures.Loops.
+	Until string `json:"until,omitempty"`
+	// Completed is terminal: set when MaxRuns or ExpiresAt is reached, Until holds or the target session is gone.
 	Completed bool `json:"completed,omitempty"`
 	// PreRun is a gate command run before each run's session starts: exit 0 runs the round, exit 2 skips it, and any other outcome fails it closed.
 	PreRun *ScheduleHook `json:"preRun,omitempty"`
@@ -471,6 +473,8 @@ type ScheduleRun struct {
 	Notified bool `json:"notified,omitempty"`
 	// Trigger is the event that started the run, when a webhook or PR trigger did.
 	Trigger *ScheduleRunTrigger `json:"trigger,omitempty"`
+	// Met reports that the run's session found the schedule's Until condition to hold.
+	Met bool `json:"met,omitempty"`
 }
 
 // PluginManifest describes an installed Kaji/Paseo plugin.

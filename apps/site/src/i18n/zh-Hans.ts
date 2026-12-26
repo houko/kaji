@@ -232,6 +232,7 @@ export const zhHans: Messages = {
       mcp: "设置所有会话共用的 MCP 服务器。",
       schedule: "在指定时间、收到 Webhook 或拉取请求有变化时启动会话。",
       heartbeat: "定时给同一个会话发送提示词。",
+      loop: "在会话里重复同一个提示词，直到达到次数、时间或条件。",
       workflow: "按 YAML 文件里的步骤执行，可以中途停下等你批准。",
       bot: "创建和管理机器人，它们会记住做过的工作。",
       studio: "给工作室团队派任务，验收成果。",

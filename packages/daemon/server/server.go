@@ -1437,6 +1437,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			BoardProjects:            true,
 			BoardPause:               true,
 			BoardIssues:              true,
+			Loops:                    true,
 			SessionBrief:             true,
 			StoredRules:              true,
 			SaveFileData:             true,
@@ -2429,6 +2430,7 @@ var builtinSlashCommands = []protocol.SlashCommand{
 	{Name: "mode", Description: "Switch execution mode (default, plan, full-access)", Source: "builtin", ArgsHint: "<mode>"},
 	{Name: "review", Description: "Review current workspace git diff", Source: "builtin"},
 	{Name: "goal", Description: "Keep the session working toward an objective until it is verifiably done; pause, resume or clear it", Source: "builtin", ArgsHint: "<objective> | pause | resume | clear"},
+	{Name: "loop", Description: "Send the session the same prompt again and again until a number of runs, a time or a condition; stop ends it", Source: "builtin", ArgsHint: "[interval] <prompt> | stop"},
 	{Name: "compact", Description: "Compact the conversation's context, keeping what the instructions name", Source: "builtin", ArgsHint: "[instructions]"},
 	{Name: "btw", Description: "Ask a quick question in a side chat while the session keeps working", Source: "builtin", ArgsHint: "<question>"},
 	{Name: "export", Description: "Copy the conversation as Markdown", Source: "builtin"},
@@ -3263,6 +3265,18 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		_ = json.Unmarshal(sm.Data, &req)
 		run, err := d.schedules.RunOnce(req.ScheduleID)
 		d.sendSessionReply(client, protocol.MsgScheduleRunOnceResp, sm.RequestID, run, err)
+
+	case protocol.MsgScheduleLoopStartReq:
+		var req protocol.LoopStartRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		sc, err := d.schedules.StartLoop(req)
+		d.sendSessionReply(client, protocol.MsgScheduleLoopStartResp, sm.RequestID, sc, err)
+
+	case protocol.MsgScheduleLoopStopReq:
+		var req protocol.LoopStopRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		sc, err := d.schedules.StopLoop(req.ScheduleID)
+		d.sendSessionReply(client, protocol.MsgScheduleLoopStopResp, sm.RequestID, sc, err)
 
 	case protocol.MsgScheduleLogsReq:
 		var req struct {

@@ -293,6 +293,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgScheduleUpdateReq:      reqAutomation,
 	protocol.MsgScheduleDeleteReq:      reqAutomation,
 	protocol.MsgScheduleRunOnceReq:     reqAutomation,
+	protocol.MsgScheduleLoopStartReq:   reqAutomation,
+	protocol.MsgScheduleLoopStopReq:    reqAutomation,
 	protocol.MsgScheduleLogsReq:        reqAutomation,
 	protocol.MsgScheduleRuntimeReq:     reqAutomation,
 	protocol.MsgScheduleHooksReq:       reqAutomation,

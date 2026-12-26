@@ -362,6 +362,9 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	if isGoal {
 		summary += goal.verdict()
 	}
+	if demoConditionMet(req.Prompt) {
+		summary += "\nCONDITION MET: the demo check passed."
+	}
 	chunks := strings.SplitAfter(summary, "\n")
 	for _, ch := range chunks {
 		sink.OnAssistantDelta(ch)

@@ -35,8 +35,8 @@ func TestSessionCommandsHaveNoAgentNames(t *testing.T) {
 		}
 	}
 	walk(root)
-	if found != 19 {
-		t.Errorf("%d commands take a session flag, want 19", found)
+	if found != 22 {
+		t.Errorf("%d commands take a session flag, want 22", found)
 	}
 }
 
@@ -68,6 +68,18 @@ func TestCLISessionNamesAgainstADaemon(t *testing.T) {
 	run("-o", "json", "heartbeat", "create", "--session", res.SessionID, "--every", "1h", "check CI")
 	if out := run("-o", "json", "heartbeat", "ls", "--session", res.SessionID); !strings.Contains(out, "check CI") {
 		t.Fatalf("heartbeats = %s", out)
+	}
+	if out := run("-o", "table", "loop", "start", "--session", res.SessionID, "--every", "1h", "--max-runs", "3", "--until", "CI is green", "check CI"); !strings.Contains(out, "every 1h") || !strings.Contains(out, "of 3") || !strings.Contains(out, "until CI is green") {
+		t.Fatalf("loop start = %s", out)
+	}
+	if out := run("-o", "json", "loop", "ls", "--session", res.SessionID); strings.Count(out, `"targetSessionId"`) != 2 {
+		t.Fatalf("a session's loop and heartbeat both repeat a prompt: %s", out)
+	}
+	if out := run("-o", "json", "loop", "stop", "--session", res.SessionID); strings.Count(out, `"completed": true`) != 2 {
+		t.Fatalf("loop stop = %s", out)
+	}
+	if out := run("-o", "table", "loop", "ls", "--session", res.SessionID); !strings.Contains(out, "No loops.") {
+		t.Fatalf("loops after stop = %s", out)
 	}
 	if out := run("-o", "json", "daemon", "awake", "session"); !strings.Contains(out, `"session"`) {
 		t.Fatalf("awake session = %s", out)

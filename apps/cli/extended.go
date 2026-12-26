@@ -16,6 +16,7 @@ func registerExtendedCommands(root *cobra.Command) {
 	root.AddCommand(
 		gitcmd.NewCloneCmd(),
 		automationcmd.NewHeartbeatCmd(),
+		automationcmd.NewLoopCmd(),
 		automationcmd.NewHooksCmd(),
 		daemoncmd.NewHostCmd(),
 		daemoncmd.NewHubCmd(),

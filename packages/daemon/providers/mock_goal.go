@@ -11,6 +11,19 @@ import (
 // demoGoalDirective reads the turn number and objective from the directive of a goal turn (see session.goalDirective).
 var demoGoalDirective = regexp.MustCompile(`^\[Goal\] Turn (\d+)[^\n]*\n\n([^\n]+)`)
 
+// demoCondition reads the run number from the instruction of a schedule that ends on a condition (see schedule.untilInstruction).
+var demoCondition = regexp.MustCompile(`(?m)^This is run (\d+) of a prompt that is sent again and again until this condition holds:$`)
+
+// demoConditionMet reports whether the demo agent finds the condition of a repeated prompt to hold: from its second run on, so that a loop can be explored to its end.
+func demoConditionMet(prompt string) bool {
+	m := demoCondition.FindStringSubmatch(prompt)
+	if m == nil {
+		return false
+	}
+	run, _ := strconv.Atoi(m[1])
+	return run >= 2
+}
+
 // demoGoal is a goal turn the demo agent received.
 type demoGoal struct {
 	turn      int

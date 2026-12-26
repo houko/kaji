@@ -43,6 +43,7 @@ type createScheduleInput struct {
 	ArchiveOnFinish bool   `json:"archiveOnFinish,omitempty" jsonschema:"Archive each run's session and workspace when it ends"`
 	MaxRuns         int    `json:"maxRuns,omitempty" jsonschema:"Complete the schedule after this many runs"`
 	ExpiresIn       string `json:"expiresIn,omitempty" jsonschema:"Complete the schedule after this duration (e.g. 7d)"`
+	Until           string `json:"until,omitempty" jsonschema:"Complete the schedule once a run's session finds this condition to hold (e.g. 'the release is live')"`
 	TimeLimit       string `json:"timeLimit,omitempty" jsonschema:"Stop a run that takes longer than this (e.g. 45m); no limit by default"`
 	Paused          bool   `json:"paused,omitempty" jsonschema:"Create the schedule paused"`
 	RunNow          bool   `json:"runNow,omitempty" jsonschema:"Fire one run immediately"`
@@ -61,6 +62,7 @@ type createHeartbeatInput struct {
 	Name          string `json:"name,omitempty" jsonschema:"Optional heartbeat name"`
 	MaxRuns       int    `json:"maxRuns,omitempty" jsonschema:"Complete the heartbeat after this many runs"`
 	ExpiresIn     string `json:"expiresIn,omitempty" jsonschema:"Complete the heartbeat after this duration (e.g. 2h)"`
+	Until         string `json:"until,omitempty" jsonschema:"Complete the heartbeat once the session finds this condition to hold (e.g. 'the release is live')"`
 	PreRun        string `json:"preRun,omitempty" jsonschema:"Shell command run in the session's working directory before each heartbeat, with the run context as JSON on stdin: exit 0 sends the prompt, exit 2 skips the run, anything else fails it"`
 	PreRunTimeout string `json:"preRunTimeout,omitempty" jsonschema:"Kill the pre-run command and fail the run after this long (e.g. 2m); no timeout by default"`
 	Silent        *bool  `json:"silent,omitempty" jsonschema:"Successful heartbeats do not notify; the session calls schedule_notify when the user must look. Defaults to true when preRun is set"`
@@ -96,6 +98,7 @@ type updateScheduleInput struct {
 	Cwd           *string `json:"cwd,omitempty" jsonschema:"New working directory"`
 	MaxRuns       *int    `json:"maxRuns,omitempty" jsonschema:"New run limit (0 clears it)"`
 	ExpiresIn     *string `json:"expiresIn,omitempty" jsonschema:"New time to live from now; 'none' clears it"`
+	Until         *string `json:"until,omitempty" jsonschema:"New condition the schedule ends on; empty clears it"`
 	TimeLimit     *string `json:"timeLimit,omitempty" jsonschema:"New time limit of each run (e.g. 45m); 'none' clears it"`
 	PreRun        *string `json:"preRun,omitempty" jsonschema:"New pre-run gate command; empty removes the gate"`
 	PreRunTimeout *string `json:"preRunTimeout,omitempty" jsonschema:"New pre-run timeout (e.g. 2m); 'none' clears it"`
@@ -317,6 +320,7 @@ func (s *Server) registerScheduleTools(c *catalog) {
 			Isolation:       in.Isolation,
 			ArchiveOnFinish: in.ArchiveOnFinish,
 			MaxRuns:         in.MaxRuns,
+			Until:           in.Until,
 			Paused:          in.Paused,
 		}
 		if err := applyCadence(&sc, scheduleCadenceInput{Cron: in.Cron, Every: in.Every, At: in.At, Timezone: in.Timezone}, false); err != nil {
@@ -395,7 +399,7 @@ func (s *Server) registerScheduleTools(c *catalog) {
 		if err != nil {
 			return nil, nil, err
 		}
-		sc := protocol.Schedule{Name: strings.TrimSpace(in.Name), Prompt: in.Prompt, TargetSessionID: target, MaxRuns: in.MaxRuns}
+		sc := protocol.Schedule{Name: strings.TrimSpace(in.Name), Prompt: in.Prompt, TargetSessionID: target, MaxRuns: in.MaxRuns, Until: in.Until}
 		if sc.Name == "" {
 			sc.Name = "Heartbeat"
 		}
@@ -536,6 +540,9 @@ func (s *Server) registerScheduleTools(c *catalog) {
 				return nil, nil, err
 			}
 			sc.ExpiresAt = exp
+		}
+		if in.Until != nil {
+			sc.Until = *in.Until
 		}
 		if err := applyPreRun(&sc, in.PreRun, in.PreRunTimeout); err != nil {
 			return nil, nil, err

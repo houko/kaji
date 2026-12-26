@@ -245,6 +245,7 @@ export const en = {
       mcp: "Set up MCP servers that all sessions get.",
       schedule: "Start a session at set times, on a webhook or when a pull request changes.",
       heartbeat: "Send the same session a prompt at regular times.",
+      loop: "Repeat a prompt in a session until a number of runs, a time or a condition.",
       workflow: "Run steps from a YAML file, with stops for your approval.",
       bot: "Create and manage bots that remember their work.",
       studio: "Give assignments to a Studio team and accept the results.",
