@@ -38,7 +38,7 @@ func CLILink() (string, error) {
 	return filepath.Join(home, ".local", "bin", "kaji"), err
 }
 
-// PruneVersions removes the installed backend versions of home that nothing needs any more and returns them; with dryRun it only returns them. It keeps the selected version and the one before it, the one that the user's kaji command is a link to, version (the running daemon's, whose downloads serve SSH host setup), whatever a process still runs from, such as a worker that finishes a turn or hosts a terminal, the newest version for a day, which may be the next one, and everything installed within the last hour.
+// PruneVersions removes the installed backend versions of home that nothing needs any more and returns them; with dryRun it only returns them. It keeps the selected version and the one before it, or the newest two when none is selected, the one that the user's kaji command is a link to, version (the running daemon's, whose downloads serve SSH host setup), whatever a process still runs from, such as a worker that finishes a turn or hosts a terminal, the newest version for a day, which may be the next one, and everything installed within the last hour.
 func PruneVersions(ctx context.Context, home, version string, dryRun bool) ([]PrunedVersion, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -89,6 +89,9 @@ func PruneVersions(ctx context.Context, home, version string, dryRun bool) ([]Pr
 			keep = append(keep, t.Binary)
 		}
 	}
+	if sel.Current.ID == "" && sel.Current.Binary == "" {
+		keep = append(keep, newestVersions(store.Root, 2)...)
+	}
 	for _, path := range keep {
 		if info, err := os.Stat(path); err == nil {
 			running = append(running, info)
@@ -106,6 +109,32 @@ func PruneVersions(ctx context.Context, home, version string, dryRun bool) ([]Pr
 		}
 	}
 	return removed, errors.Join(errs...)
+}
+
+// newestVersions returns the programs of the n versions of the store that were installed last. Without a selection they stand for the current one and the one before it.
+func newestVersions(storeRoot string, n int) []string {
+	type version struct {
+		path string
+		at   time.Time
+	}
+	var versions []version
+	dirs, _ := filepath.Glob(filepath.Join(storeRoot, "versions", "*"))
+	for _, dir := range dirs {
+		// The directory may hold either name.
+		for _, name := range []string{"kaji-cli", "kaji"} {
+			path := Binary(dir, name)
+			if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+				versions = append(versions, version{path, info.ModTime()})
+				break
+			}
+		}
+	}
+	slices.SortStableFunc(versions, func(a, b version) int { return b.at.Compare(a.at) })
+	var out []string
+	for _, v := range versions[:min(n, len(versions))] {
+		out = append(out, v.path)
+	}
+	return out
 }
 
 type pruneEntry struct {

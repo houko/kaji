@@ -132,6 +132,7 @@ func TestGarbageCollection(t *testing.T) {
 
 	builds := filepath.Join(d.cfgMgr.HomeDir(), "daemon-builds")
 	b.file(t, filepath.Join(builds, "versions", "newest", "kaji-cli"), 3000, 5)
+	b.file(t, filepath.Join(builds, "versions", "previous", "kaji-cli"), 3000, 7)
 	oldBuild := filepath.Dir(b.file(t, filepath.Join(builds, "versions", "old", "kaji-cli"), 3000, 10))
 	oldDownload := filepath.Dir(b.file(t, filepath.Join(builds, "downloads", "v0.0.0.1", "kaji-cli"), 3000, 10))
 	oldTemp := filepath.Dir(b.file(t, filepath.Join(b.tmp, "go-build123", "x"), 3000, 48))

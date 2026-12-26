@@ -42,7 +42,7 @@ func TestCLIGC(t *testing.T) {
 		}
 		return dir
 	}
-	newest, old := install("newest", 48), install("old", 72)
+	newest, previous, old := install("newest", 48), install("previous", 60), install("old", 72)
 	gc := func(args ...string) string {
 		t.Helper()
 		out, err := runCLI(t, append([]string{"--host", d.Addr()}, args...)...)
@@ -51,10 +51,10 @@ func TestCLIGC(t *testing.T) {
 		}
 		return out
 	}
-	if out := gc("gc", "--dry-run"); !strings.Contains(out, old) || !strings.Contains(out, "Would free 4.0 KB") || !strings.Contains(out, "Nothing was removed") {
+	if out := gc("gc", "--dry-run"); !strings.Contains(out, old) || !strings.Contains(out, "Would free 2.0 KB") || !strings.Contains(out, "Nothing was removed") {
 		t.Fatalf("dry run:\n%s", out)
 	}
-	for _, dir := range []string{newest, old} {
+	for _, dir := range []string{newest, previous, old} {
 		if _, err := os.Stat(dir); err != nil {
 			t.Fatalf("a dry run removed something: %v", err)
 		}
@@ -63,13 +63,18 @@ func TestCLIGC(t *testing.T) {
 		t.Fatalf("status before:\n%s", out)
 	}
 	var rep protocol.GCReport
-	if err := json.Unmarshal([]byte(gc("-o", "json", "gc")), &rep); err != nil || rep.DryRun || rep.FreedBytes != 4096 || len(rep.Items) != 2 {
+	if err := json.Unmarshal([]byte(gc("-o", "json", "gc")), &rep); err != nil || rep.DryRun || rep.FreedBytes != 2048 || len(rep.Items) != 1 {
 		t.Fatalf("report = %+v, %v", rep, err)
 	}
 	if _, err := os.Stat(old); !os.IsNotExist(err) {
 		t.Fatalf("the old build is still there: %v", err)
 	}
-	if out := gc("daemon", "status"); !strings.Contains(out, "Cleanup:  freed 4.0 KB") {
+	for _, dir := range []string{newest, previous} {
+		if _, err := os.Stat(dir); err != nil {
+			t.Fatalf("one of the two newest builds is gone: %v", err)
+		}
+	}
+	if out := gc("daemon", "status"); !strings.Contains(out, "Cleanup:  freed 2.0 KB") {
 		t.Fatalf("status after:\n%s", out)
 	}
 }

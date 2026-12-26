@@ -196,3 +196,32 @@ func TestPruneVersionsOfABusyDay(t *testing.T) {
 		t.Fatalf("removed %+v, %v; want previous and next", removed, err)
 	}
 }
+
+// A daemon that was not started from its store has no selection, which must not cost it every version.
+func TestPruneVersionsWithoutASelection(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	store := Store{Root: filepath.Join(home, "daemon-builds")}
+	for i, id := range []string{"c-newest", "a-second", "d-third", "b-oldest"} {
+		bin := Binary(store.Release(id), "kaji-cli")
+		if err := os.MkdirAll(filepath.Dir(bin), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(bin, []byte("cli"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(-time.Duration(i+2) * 24 * time.Hour)
+		for _, path := range []string{bin, filepath.Dir(bin)} {
+			if err := os.Chtimes(path, at, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := PruneVersions(context.Background(), home, "0.1.0.8", false); err != nil {
+		t.Fatal(err)
+	}
+	left, err := os.ReadDir(filepath.Join(store.Root, "versions"))
+	if err != nil || len(left) != 2 || left[0].Name() != "a-second" || left[1].Name() != "c-newest" {
+		t.Fatalf("left %v, %v; want the newest two", left, err)
+	}
+}
