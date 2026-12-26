@@ -632,7 +632,8 @@ func Start(opts Options) (*Daemon, error) {
 	d.wireWorkflowHooks()
 	d.arenaChecks = startArenaChecks(d)
 	d.gc = newCollector(cfgMgr.HomeDir())
-	d.startEventHooks()
+	cut := d.sessions.TakeCutTurns()
+	d.startEventHooks(cut)
 	// It reports merged pull requests as events.
 	d.cr.start()
 	d.startResources()
@@ -650,7 +651,6 @@ func Start(opts Options) (*Daemon, error) {
 	})
 	d.schedules.ResumeQueuedTriggers()
 	d.boards.Start()
-	cut := d.sessions.TakeCutTurns()
 	for _, ev := range cut {
 		d.boards.TurnSettled(ev)
 	}

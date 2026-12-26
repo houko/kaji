@@ -13,6 +13,7 @@ const (
 	HookSessionCreated    = "session.created"              // a session is new on its host
 	HookSessionPhase      = "session.phase"                // the session says that its work is in another phase
 	HookSessionPermission = "session.permission_requested" // the session asks for a permission
+	HookSessionPromptCut  = "session.prompt_cut"           // a restart of the daemon cut the prompt off that the session worked on, and nothing goes on by itself
 	HookSessionArchived   = "session.archived"             // the session was archived or deleted
 
 	HookSwarmWorkerSpawned  = "swarm.worker_spawned"  // a task of a swarm got a worker
@@ -262,14 +263,17 @@ func (h *HookHost) describe() string {
 	if h == nil || h.Level == PressureNone {
 		return "is no longer short of anything."
 	}
-	short := "resources"
+	short, free := "resources", ""
 	if h.Pressure != nil {
 		short = h.Pressure.Kind
 	}
-	if h.Level == PressureSevere {
-		return "is very short of " + short + "."
+	if d, ok := h.Machine.LowestDiskFree(); ok && short == PressureDisk {
+		free = fmt.Sprintf(": %.1f of %.0f GB are free", float64(d.Free)/1e9, float64(d.Total)/1e9)
 	}
-	return "is getting short of " + short + "."
+	if h.Level == PressureSevere {
+		return "is very short of " + short + free + "."
+	}
+	return "is getting short of " + short + free + "."
 }
 
 func (ev *HookEvent) describeSession() string {
@@ -311,6 +315,12 @@ func (ev *HookEvent) describeSession() string {
 		return out
 	case HookSessionIdle:
 		return who + " is done and has nothing left to do."
+	case HookSessionPromptCut:
+		out := who + ": a restart of the daemon cut its prompt off."
+		if ev.Cut != nil && ev.Cut.Queued > 0 {
+			out += " Behind it wait " + plural(ev.Cut.Queued, "prompt") + "."
+		}
+		return out + " It goes on when somebody writes to it."
 	case HookSessionArchived:
 		return who + " was archived."
 	case HookSessionPhase:
@@ -391,6 +401,14 @@ func (ev *HookEvent) describePull() string {
 		what += " passed all checks."
 	case HookPRConflict:
 		what += " conflicts with " + cmp.Or(p.BaseBranch, "its base branch") + "."
+	case HookPRConflictSolved:
+		what += " no longer conflicts with " + cmp.Or(p.BaseBranch, "its base branch") + "."
+	case HookPRReady:
+		what += " is no longer a draft and is ready for review."
+	case HookPRReviewComment:
+		what += describeComments(p.Comments)
+	case HookPRBehind:
+		what += fmt.Sprintf(" is behind %s by %s.", cmp.Or(p.BaseBranch, "its base branch"), plural(p.BehindBy, "commit"))
 	}
 	if ev.Session != nil {
 		what += fmt.Sprintf(" It belongs to %q", cmp.Or(oneLine(ev.Session.Title, 80), ev.Session.ID))
@@ -400,6 +418,47 @@ func (ev *HookEvent) describePull() string {
 		what += "."
 	}
 	return what
+}
+
+func describeComments(list []HookReviewComment) string {
+	if len(list) == 0 {
+		return " has a new review comment."
+	}
+	// A review says more than the comments that came with it.
+	c := list[0]
+	for _, o := range list {
+		if o.Verdict != "" && (c.Verdict == "" || o.Verdict != "commented") {
+			c = o
+		}
+	}
+	out := " has a comment by "
+	switch c.Verdict {
+	case "approved":
+		out = " was approved by "
+	case "changes_requested":
+		out = " needs changes, says "
+	case "commented":
+		out = " was reviewed by "
+	}
+	out += c.Author
+	if c.Path != "" {
+		out += " on " + c.Path
+	}
+	if c.Text != "" {
+		out += fmt.Sprintf(": %q", c.Text)
+	}
+	out += "."
+	if n := len(list) - 1; n > 0 {
+		out += fmt.Sprintf(" There %s more.", map[bool]string{true: "is 1", false: fmt.Sprintf("are %d", n)}[n == 1])
+	}
+	return out
+}
+
+func plural(n int, one string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %ss", n, one)
 }
 
 func (s *HookSwarm) describe(eventType string) string {

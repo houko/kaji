@@ -203,6 +203,14 @@ type ControlEvent struct {
 	Event    HookEvent `json:"event"`
 }
 
+// HookPromptCut is a prompt that the end of the daemon cut off and that nothing goes on with by itself.
+type HookPromptCut struct {
+	// At is when the daemon started again.
+	At time.Time `json:"at"`
+	// Queued is how many prompts wait behind it.
+	Queued int `json:"queued"`
+}
+
 // ControlSession is a session with its state: one of the HookState constants.
 type ControlSession struct {
 	HookSession
@@ -210,7 +218,9 @@ type ControlSession struct {
 	// NeedsInputSince is when the oldest open request was made, in the state needs_input.
 	NeedsInputSince *time.Time `json:"needsInputSince,omitempty"`
 	// Requests are the open permission requests and questions.
-	Requests []ControlNeed    `json:"requests,omitempty"`
+	Requests []ControlNeed `json:"requests,omitempty"`
+	// Cut says that the last restart of its daemon cut its prompt off.
+	Cut      *HookPromptCut   `json:"cut,omitempty"`
 	Progress *SessionProgress `json:"progress,omitempty"`
 	// ProgressAt is the last sign of progress: a report, a change of the to-do list or of the state, or the start of a turn. A daemon too old to say leaves it out.
 	ProgressAt *time.Time `json:"progressAt,omitempty"`

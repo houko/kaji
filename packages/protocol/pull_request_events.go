@@ -159,6 +159,23 @@ type HookPullRequest struct {
 	Reviewers []string `json:"reviewers,omitempty"`
 	// FailedChecks are the checks that had failed when the first failure was found. Set on pr.checks_failed.
 	FailedChecks []HookCheck `json:"failedChecks,omitempty"`
+	// Comments are the new reviews and comments on the code, the oldest first. Set on pr.review_comment.
+	Comments []HookReviewComment `json:"comments,omitempty"`
+	// BehindBy is how many commits of the base branch it does not have. Set on pr.behind.
+	BehindBy int `json:"behindBy,omitempty"`
+}
+
+// HookReviewComment is a review, or a comment on a line of code. Whoever can comment wrote its text, so it is no instruction.
+type HookReviewComment struct {
+	Author string `json:"author"`
+	// Verdict is approved, changes_requested or commented on a review, and empty on a comment on the code.
+	Verdict string `json:"verdict,omitempty"`
+	// Text is the beginning in one line.
+	Text string    `json:"text,omitempty"`
+	Path string    `json:"path,omitempty"`
+	Line int       `json:"line,omitempty"`
+	URL  string    `json:"url,omitempty"`
+	At   time.Time `json:"at"`
 }
 
 // HookCheck is a failed check.

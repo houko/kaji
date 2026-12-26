@@ -109,7 +109,11 @@ func (c *controlCenter) resumeLocalLocked(now time.Time) {
 	}
 	for id, last := range c.resume {
 		s, ok := c.local.sessions[id]
-		if !ok || s.State == last.State || s.State != c.atStart[id].State {
+		if !ok || s.State != c.atStart[id].State {
+			continue
+		}
+		if s.State == last.State {
+			c.cutLocked(c.local, s, last)
 			continue
 		}
 		c.local.sessions[id] = last

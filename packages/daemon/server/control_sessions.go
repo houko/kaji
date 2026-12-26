@@ -466,7 +466,10 @@ func (k knownPulls) fill(r *protocol.ControlSessionReport) {
 		if p.CheckedAt != nil && !known.ReadAt.After(*p.CheckedAt) {
 			continue
 		}
-		p.State, p.CheckedAt = cmp.Or(known.State, p.State), &known.ReadAt
+		p.State, p.CheckedAt, p.BehindBase = cmp.Or(known.State, p.State), &known.ReadAt, known.Behind
+		if known.Mergeable != nil {
+			p.Conflict = !*known.Mergeable
+		}
 		switch {
 		case !known.ChecksKnown:
 		case len(known.Failed) > 0:
@@ -512,7 +515,7 @@ func sessionsNews(list []protocol.ControlSessionReport) []protocol.ControlSessio
 			n.Needs = append(n.Needs, protocol.ControlNeed{SessionNeed: protocol.SessionNeed{Kind: need.Kind, Text: need.Text}})
 		}
 		for _, p := range r.PullRequests {
-			n.PullRequests = append(n.PullRequests, protocol.ControlSessionPullRequest{Number: p.Number, State: p.State, Checks: p.Checks})
+			n.PullRequests = append(n.PullRequests, protocol.ControlSessionPullRequest{Number: p.Number, State: p.State, Checks: p.Checks, Conflict: p.Conflict})
 		}
 		if r.Stuck != nil {
 			n.Stuck = &protocol.ControlStuck{Reason: r.Stuck.Reason}

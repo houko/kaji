@@ -1,6 +1,6 @@
 //go:build !js
 
-// Package repowatch follows the pull requests of GitHub repositories over REST and tells of the ones that are opened, merged, closed without a merge, waiting for a review, failing their checks or in conflict with their base. Unlike prwatch, which reads single pull requests that a session watches, it finds the pull requests itself. Requests are conditional, so a repository in which nothing happens costs none of the hour's quota. With a webhook GitHub delivers the changes instead, and a repository is read only to catch up on what was not delivered.
+// Package repowatch follows the pull requests of GitHub repositories over REST and tells of the ones that are opened, merged, closed without a merge, ready for or waiting for a review, reviewed, failing their checks, behind their base or in conflict with it. Unlike prwatch, which reads single pull requests that a session watches, it finds the pull requests itself. Requests are conditional, so a repository in which nothing happens costs none of the hour's quota. With a webhook GitHub delivers the changes instead, and a repository is read only to catch up on what was not delivered.
 package repowatch
 
 import (
@@ -76,6 +76,8 @@ type Deps struct {
 	// Owners lists the sessions that are not archived.
 	Owners func() []Owner
 	Emit   func(Event)
+	// Redact takes the secrets out of what people wrote.
+	Redact func(string) string
 	Logf   func(format string, args ...any)
 	// Interval replaces the configured one (tests).
 	Interval time.Duration
@@ -127,12 +129,26 @@ type repo struct {
 	DeliveredAt time.Time `json:"deliveredAt,omitzero"`
 	HeardAt     time.Time `json:"heardAt,omitzero"`
 
+	// Tips are the newest commits of the base branches of open pull requests.
+	Tips map[string]branchTip `json:"tips,omitempty"`
+	// CommentsSince is when the watch of the comments began, and LastComment the newest one on the code.
+	CommentsSince time.Time `json:"commentsSince,omitzero"`
+	LastComment   int64     `json:"lastComment,omitempty"`
+	CommentsETag  string    `json:"commentsEtag,omitempty"`
+
 	reading sync.Mutex
 	err     string
 	// caughtUp says that the repository was read since deliveries can arrive.
 	caughtUp bool
 	// checksAfter belongs to the read.
 	checksAfter time.Time
+	// moreAfter does the same for the comments and the base branches.
+	moreAfter time.Time
+}
+
+type branchTip struct {
+	SHA  string `json:"sha"`
+	ETag string `json:"etag,omitempty"`
 }
 
 type pull struct {
@@ -159,6 +175,19 @@ type pull struct {
 	// Mergeable is what GitHub last said of the merge into the base branch, nil before the first answer.
 	Mergeable *bool  `json:"mergeable,omitempty"`
 	MergeETag string `json:"mergeEtag,omitempty"`
+
+	// Behind says whether the base branch had commits that the head did not have, by the two commits that were compared last; nil before the first comparison.
+	Behind       *bool  `json:"behind,omitempty"`
+	ComparedHead string `json:"comparedHead,omitempty"`
+	ComparedTip  string `json:"comparedTip,omitempty"`
+
+	// LastReview is the newest review. The reviews were read at ReviewsAt, by GitHub's clock, when the last update was ReviewsOf.
+	LastReview  int64     `json:"lastReview,omitempty"`
+	ReviewsAt   time.Time `json:"reviewsAt,omitzero"`
+	ReviewsOf   time.Time `json:"reviewsOf,omitzero"`
+	ReviewsETag string    `json:"reviewsEtag,omitempty"`
+	// reviewed says that GitHub delivered a review.
+	reviewed bool
 }
 
 // New reads what an earlier run saw. Nothing is watched before Sync, and nothing is read before Start.
@@ -315,7 +344,10 @@ type Known struct {
 	Failed      []string
 	ChecksKnown bool
 	Settled     bool
-	ReadAt      time.Time
+	// Mergeable is nil while GitHub has not said whether it merges without conflicts.
+	Mergeable *bool
+	Behind    bool
+	ReadAt    time.Time
 }
 
 // Pulls lists the pull requests that the watcher remembers: the open ones, and those that were closed lately.
@@ -325,7 +357,7 @@ func (w *Watcher) Pulls() []Known {
 	var out []Known
 	for _, r := range w.repos {
 		for _, p := range r.Pulls {
-			k := Known{HookPullRequest: p.HookPullRequest, Owner: p.Owner, ChecksKnown: p.RunsETag != "", Settled: p.Settled, ReadAt: r.ReadAt}
+			k := Known{HookPullRequest: p.HookPullRequest, Owner: p.Owner, ChecksKnown: p.RunsETag != "", Settled: p.Settled, Mergeable: p.Mergeable, Behind: p.Behind != nil && *p.Behind, ReadAt: r.ReadAt}
 			for _, c := range slices.Concat(p.FailedRuns, p.FailedStatuses) {
 				k.Failed = append(k.Failed, c.Name)
 			}
@@ -444,6 +476,9 @@ func (w *Watcher) readRepo(ctx context.Context, r *repo) error {
 		if err := w.readChecks(ctx, cl, r, owners); err != nil {
 			return err
 		}
+		if err := w.readMore(ctx, cl, r, owners); err != nil {
+			return err
+		}
 	}
 	w.mu.Lock()
 	if w.cfg.Webhook.On() && w.repos[strings.ToLower(r.Name)] == r {
@@ -482,6 +517,8 @@ func (w *Watcher) begin(ctx context.Context, cl *github.Client, r *repo, owners 
 				r.Pulls[n] = p
 			}
 		}
+		// The comments begin with it.
+		r.CommentsSince = time.Time{}
 		w.savedAt = time.Time{}
 		return nil
 	})
@@ -546,16 +583,20 @@ func (r *repo) apply(pr *github.PullRequest) []Event {
 		opened = !pr.GetCreatedAt().Before(floor)
 		if opened {
 			// So that one that is in conflict from the start is reported.
-			p.Mergeable = new(true)
+			p.Mergeable, p.Behind = new(true), new(false)
 		}
 		// A merge closes it at the same time.
 		ended = next.State != stateOpen && !pr.GetClosedAt().Before(floor)
 		asked = opened
 	}
+	if next.BaseBranch != p.BaseBranch {
+		p.ComparedHead = ""
+	}
 	if next.HeadSHA != p.HeadSHA {
 		p.RunsETag, p.StatusesETag, p.FailedRuns, p.FailedStatuses, p.Runs, p.Statuses = "", "", nil, nil, checkSummary{}, checkSummary{}
 		p.Settled, p.Reported, p.Passed, p.checkedAt = false, false, false, time.Time{}
 	}
+	ready := known && p.State == stateOpen && next.State == stateOpen && p.Draft && !next.Draft
 	var fresh []string
 	if asked && next.State == stateOpen {
 		for _, name := range requested {
@@ -573,6 +614,9 @@ func (r *repo) apply(pr *github.PullRequest) []Event {
 	var events []Event
 	if opened {
 		events = append(events, Event{Type: protocol.HookPROpened, PullRequest: next})
+	}
+	if ready {
+		events = append(events, Event{Type: protocol.HookPRReady, PullRequest: next})
 	}
 	if len(fresh) > 0 {
 		ev := Event{Type: protocol.HookPRReviewRequested, PullRequest: next}
@@ -597,7 +641,7 @@ func (w *Watcher) readChecks(ctx context.Context, cl *github.Client, r *repo, ow
 	var due []*pull
 	w.mu.Lock()
 	// With a webhook all merge states are asked for at once (conflictsLaterLocked).
-	checks, conflicts := w.wantsChecksLocked(r), !w.cfg.Webhook.On() && slices.Contains(w.cfg.Events(r.Name), protocol.HookPRConflict)
+	checks, conflicts := w.wantsChecksLocked(r), !w.cfg.Webhook.On() && w.wantsConflictsLocked(r)
 	if checks || conflicts {
 		for _, p := range r.Pulls {
 			if p.State == stateOpen && p.HeadSHA != "" && time.Since(p.UpdatedAt) < checkedFor {
@@ -657,14 +701,23 @@ func (w *Watcher) readMergeable(ctx context.Context, cl *github.Client, r *repo,
 	})
 }
 
-// merges takes over whether GitHub can merge p, and reports a conflict that was not there before.
+// merges takes over whether GitHub can merge p, and reports a conflict that was not there before, or one that is gone.
 func (p *pull) merges(can bool) []Event {
 	before := p.Mergeable
 	p.Mergeable = &can
-	if can || before == nil || !*before || p.State != stateOpen {
+	if before == nil || *before == can || p.State != stateOpen {
 		return nil
 	}
-	return []Event{{Type: protocol.HookPRConflict, PullRequest: p.HookPullRequest}}
+	typ := protocol.HookPRConflict
+	if can {
+		typ = protocol.HookPRConflictSolved
+	}
+	return []Event{{Type: typ, PullRequest: p.HookPullRequest}}
+}
+
+func (w *Watcher) wantsConflictsLocked(r *repo) bool {
+	wanted := w.cfg.Events(r.Name)
+	return slices.Contains(wanted, protocol.HookPRConflict) || slices.Contains(wanted, protocol.HookPRConflictSolved)
 }
 
 func (w *Watcher) wantsChecksLocked(r *repo) bool {

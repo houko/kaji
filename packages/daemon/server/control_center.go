@@ -510,6 +510,9 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 			delete(h.sessions, ev.Session.ID)
 		} else {
 			next := protocol.ControlSession{HookSession: *ev.Session, State: ev.State, NeedsInputSince: ev.NeedsInputSince, Progress: ev.Progress}
+			if ev.State != protocol.HookStateRunning {
+				next.Cut = last.Cut
+			}
 			for _, n := range ev.Needs {
 				if n.RequestID != "" {
 					next.Requests = append(next.Requests, n)
@@ -858,6 +861,7 @@ func (c *controlCenter) reconcileLocked(h *controlHost, res protocol.ControlWatc
 			}
 			c.requestsLocked(h, s, last)
 			h.put(s, last, time.Now())
+			c.cutLocked(h, s, last)
 			continue
 		}
 		c.changedLocked(h, s, last, known)
@@ -875,6 +879,11 @@ func (c *controlCenter) changedLocked(h *controlHost, s, last protocol.ControlSe
 	}
 	c.emitLocked(h, ev)
 	c.requestsLocked(h, s, last)
+	if c.cutLocked(h, s, last) {
+		// That says why it stopped, so it is not reported as done or as a question as well.
+		delete(h.stopped, s.ID)
+		return
+	}
 	if s.State == protocol.HookStateFailed {
 		ev.Type = protocol.HookSessionFailed
 		c.emitLocked(h, ev)
@@ -890,6 +899,19 @@ func (c *controlCenter) requestsLocked(h *controlHost, s, last protocol.ControlS
 	for _, n := range newRequests(last.Requests, s.Requests) {
 		c.sendLocked(h, protocol.HookEvent{ID: uuid.NewString(), Time: time.Now().UTC(), Type: protocol.HookSessionPermission, Session: &s.HookSession, State: s.State, NeedsInputSince: &n.Since, Needs: []protocol.ControlNeed{n}})
 	}
+}
+
+// cutLocked reports that a restart of the daemon of h cut the prompt of a session off, and whether it did.
+func (c *controlCenter) cutLocked(h *controlHost, s, last protocol.ControlSession) bool {
+	if s.Cut == nil || last.Cut != nil && last.Cut.At.Equal(s.Cut.At) || !c.sender.Wants(protocol.HookSessionPromptCut) {
+		return false
+	}
+	if now, ok := h.sessions[s.ID]; ok {
+		now.Cut = s.Cut
+		h.sessions[s.ID] = now
+	}
+	c.sendLocked(h, protocol.HookEvent{ID: uuid.NewString(), Time: time.Now().UTC(), Type: protocol.HookSessionPromptCut, Session: &s.HookSession, State: s.State, Cut: s.Cut})
+	return true
 }
 
 // linkEvent takes one event a connected host sent over its link.
@@ -934,7 +956,7 @@ func (c *controlCenter) applyLocked(h *controlHost, ce protocol.ControlEvent) {
 		if !ev.HasPayload() {
 			return
 		}
-	case ev.Type == protocol.HookSessionCreated, ev.Type == protocol.HookSessionPhase, ev.Type == protocol.HookSessionArchived:
+	case ev.Type == protocol.HookSessionCreated, ev.Type == protocol.HookSessionPhase, ev.Type == protocol.HookSessionPromptCut, ev.Type == protocol.HookSessionArchived:
 		// The center derives these from the state.
 		return
 	case slices.Contains(protocol.RolloutEventTypes, ev.Type):

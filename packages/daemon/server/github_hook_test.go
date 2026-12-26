@@ -123,11 +123,14 @@ func TestGitHubDeliveriesReachTheControlCenter(t *testing.T) {
 	if _, err := d.cfgMgr.SetConfigValue("pull_request_events.webhook.listen", ""); err != nil {
 		t.Fatal(err)
 	}
-	d.pulls.sync(t.Context())
-	if conn, err := net.Dial("tcp", addr); err == nil {
-		conn.Close()
-		t.Error("the port is open without a configured address")
-	}
+	// A sync that read the settings before this change can open the port once more.
+	waitFor(t, 30*time.Second, "the port to close without a configured address", func() bool {
+		conn, err := net.Dial("tcp", addr)
+		if err == nil {
+			conn.Close()
+		}
+		return err != nil && d.pulls.hook.status() == nil
+	})
 }
 
 func signature(payload []byte) string {
