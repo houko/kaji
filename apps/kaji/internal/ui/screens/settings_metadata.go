@@ -21,18 +21,27 @@ const (
 
 // settingsMetadataGeneration edits sessions' metadata generation config the way Paseo's Settings → Host → Workspaces page does: Automatic clears the provider list, choosing a model in Manual replaces only the first entry and keeps the rest of a hand-written fallback list.
 func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
-	initial := app.DaemonConfig.GetUntracked().MetadataGeneration
-	mode := core.NewSignal(cx, metadataModeAutomatic)
-	if len(initial.Providers) > 0 {
-		mode.Set(metadataModeManual)
+	// The user chose Manual and may not have picked a model yet, so the host still has none.
+	manual := core.NewSignal(cx, false)
+	onHostChange(cx, app, func() { manual.Set(false) })
+	mode := func() string {
+		if manual.Get() || len(app.DaemonConfig.Get().MetadataGeneration.Providers) > 0 {
+			return metadataModeManual
+		}
+		return metadataModeAutomatic
 	}
-	instructions := core.NewSignal(cx, initial.Instructions)
+	instructions := newHostField(cx, app, func() string { return app.DaemonConfig.Get().MetadataGeneration.Instructions })
 
-	save := func(edit func(*protocol.MetadataGenerationConfig)) {
+	save := func(edit func(*protocol.MetadataGenerationConfig), after func()) {
 		if app.Client() == nil {
 			return
 		}
-		app.UpdateDaemonConfigLabeled(locales.MetadataSaveError(cx), func(cfg *protocol.DaemonConfig) { edit(&cfg.MetadataGeneration) }, func(protocol.DaemonConfig) { app.RefreshAll() })
+		app.UpdateDaemonConfigLabeled(locales.MetadataSaveError(cx), func(cfg *protocol.DaemonConfig) { edit(&cfg.MetadataGeneration) }, func(protocol.DaemonConfig) {
+			if after != nil {
+				after()
+			}
+			app.RefreshAll()
+		})
 	}
 
 	selectedModel := func() string {
@@ -51,7 +60,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 			settingItem(cx, app, "metadata.selection", motion.FormRow{
 				TitleFunc: func() string { return locales.MetadataSelection(cx) },
 				DetailFunc: func() string {
-					if mode.Get() == metadataModeManual {
+					if mode() == metadataModeManual {
 						return locales.MetadataManualHint(cx)
 					}
 					return locales.MetadataAutomaticHint(cx)
@@ -59,11 +68,11 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 				Control: motion.Select[string]{
 					TestID:    "settings-metadata-mode",
 					LabelFunc: func() string { return locales.MetadataSelection(cx) },
-					Value:     mode.Get,
+					Value:     mode,
 					OnChange: func(v string) {
-						mode.Set(v)
+						manual.Set(v == metadataModeManual)
 						if v == metadataModeAutomatic && len(app.DaemonConfig.GetUntracked().MetadataGeneration.Providers) > 0 {
-							save(func(c *protocol.MetadataGenerationConfig) { c.Providers = nil })
+							save(func(c *protocol.MetadataGenerationConfig) { c.Providers = nil }, nil)
 						}
 					},
 					OptionsFunc: func() []ui.Option[string] {
@@ -75,7 +84,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			}),
 			motion.Reveal{
-				When: func() bool { return mode.Get() == metadataModeManual },
+				When: func() bool { return mode() == metadataModeManual },
 				Then: func(cx *core.Scope) core.Node {
 					return settingItem(cx, app, "metadata.model", motion.FormRow{
 						TitleFunc:  func() string { return locales.MetadataModel(cx) },
@@ -100,7 +109,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 									next := append([]protocol.MetadataGenerationProvider(nil), c.Providers...)
 									next[0] = first
 									c.Providers = next
-								})
+								}, func() { manual.Set(false) })
 							},
 						},
 					})
@@ -114,7 +123,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 					LabelFunc: func() string { return locales.MetadataRecaps(cx) },
 					Checked:   func() bool { return !app.DaemonConfig.Get().MetadataGeneration.SkipRecaps },
 					OnChange: func(on bool) {
-						save(func(c *protocol.MetadataGenerationConfig) { c.SkipRecaps = !on })
+						save(func(c *protocol.MetadataGenerationConfig) { c.SkipRecaps = !on }, nil)
 					},
 				},
 			}),
@@ -126,7 +135,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 					LabelFunc: func() string { return locales.MetadataTitlesFollow(cx) },
 					Checked:   func() bool { return app.DaemonConfig.Get().MetadataGeneration.TitlesFollow },
 					OnChange: func(on bool) {
-						save(func(c *protocol.MetadataGenerationConfig) { c.TitlesFollow = on })
+						save(func(c *protocol.MetadataGenerationConfig) { c.TitlesFollow = on }, nil)
 					},
 				},
 			}),
@@ -151,12 +160,10 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 								TextFunc: func() string { return locales.ActionSave(cx) },
 								Variant:  ui.ButtonSecondary,
 								Size:     ui.SizeSmall,
-								Disabled: func() bool {
-									return strings.TrimSpace(instructions.Get()) == strings.TrimSpace(app.DaemonConfig.Get().MetadataGeneration.Instructions)
-								},
+								Disabled: func() bool { _, changed := instructions.Edit(); return !changed },
 								OnPress: func() {
-									text := strings.TrimSpace(instructions.GetUntracked())
-									save(func(c *protocol.MetadataGenerationConfig) { c.Instructions = text })
+									text, _ := instructions.Edit()
+									save(func(c *protocol.MetadataGenerationConfig) { c.Instructions = text }, func() { instructions.Saved(text) })
 								},
 							},
 						},

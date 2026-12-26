@@ -139,6 +139,7 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 		optionsIn.Set(nil)
 		formErr.Set("")
 	}
+	onHostChange(cx, app, resetForm)
 	editProfile := func(p protocol.SessionProfile) {
 		editingID.Set(p.ID)
 		nameIn.Set(p.Name)
@@ -546,40 +547,57 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 	if state.LocalVoiceSupported {
 		engines = append(engines, ui.Option[string]{TestID: "dictation-x-asr", Value: state.DictationLocal, LabelFunc: func() string { return locales.VoiceLocal(cx) }})
 	}
-	sttEndpoint := core.NewSignal(cx, app.DaemonConfig.GetUntracked().Speech.STTEndpoint)
-	ttsEndpoint := core.NewSignal(cx, app.DaemonConfig.GetUntracked().Speech.TTSEndpoint)
-	voiceName := core.NewSignal(cx, app.DaemonConfig.GetUntracked().Speech.Voice)
-	language := core.NewSignal(cx, app.DaemonConfig.GetUntracked().Speech.Language)
-	assistantProvider := core.NewSignal(cx, "")
-	if vm := app.DaemonConfig.GetUntracked().Speech.VoiceMode; vm != nil && vm.LLM != nil {
-		assistantProvider.Set(vm.LLM.Provider)
+	speech := func() protocol.SpeechConfig { return app.DaemonConfig.Get().Speech }
+	sttEndpoint := newHostField(cx, app, func() string { return speech().STTEndpoint })
+	ttsEndpoint := newHostField(cx, app, func() string { return speech().TTSEndpoint })
+	voiceName := newHostField(cx, app, func() string { return speech().Voice })
+	language := newHostField(cx, app, func() string { return speech().Language })
+	assistantProvider := newHostField(cx, app, func() string {
+		if vm := speech().VoiceMode; vm != nil && vm.LLM != nil {
+			return vm.LLM.Provider
+		}
+		return ""
+	})
+	fields := []struct {
+		hostField
+		put func(*protocol.SpeechConfig, string)
+	}{
+		{sttEndpoint, func(c *protocol.SpeechConfig, v string) { c.STTEndpoint = v }},
+		{ttsEndpoint, func(c *protocol.SpeechConfig, v string) { c.TTSEndpoint = v }},
+		{voiceName, func(c *protocol.SpeechConfig, v string) { c.Voice = v }},
+		{language, func(c *protocol.SpeechConfig, v string) { c.Language = v }},
+		{assistantProvider, func(c *protocol.SpeechConfig, v string) {
+			vm := protocol.SpeechFeatureConfig{}
+			if c.VoiceMode != nil {
+				vm = *c.VoiceMode
+			}
+			llm := protocol.VoiceLLMConfig{}
+			if vm.LLM != nil {
+				llm = *vm.LLM
+			}
+			llm.Provider = v
+			vm.LLM = &llm
+			c.VoiceMode = &vm
+		}},
 	}
 	app.RefreshLocalSpeechModels()
 
 	saveSpeechCfg := func() {
-		if app.Client() == nil {
-			return
+		edits := map[int]string{}
+		for i, f := range fields {
+			if text, changed := f.Edit(); changed {
+				edits[i] = text
+			}
 		}
 		app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) {
 			cfg.Speech.Enabled = true
-			cfg.Speech.STTEndpoint = strings.TrimSpace(sttEndpoint.GetUntracked())
-			cfg.Speech.TTSEndpoint = strings.TrimSpace(ttsEndpoint.GetUntracked())
-			cfg.Speech.Voice = strings.TrimSpace(voiceName.GetUntracked())
-			cfg.Speech.Language = strings.TrimSpace(language.GetUntracked())
-			if p := strings.TrimSpace(assistantProvider.GetUntracked()); p != "" || cfg.Speech.VoiceMode != nil {
-				vm := protocol.SpeechFeatureConfig{}
-				if cfg.Speech.VoiceMode != nil {
-					vm = *cfg.Speech.VoiceMode
-				}
-				llm := protocol.VoiceLLMConfig{}
-				if vm.LLM != nil {
-					llm = *vm.LLM
-				}
-				llm.Provider = p
-				vm.LLM = &llm
-				cfg.Speech.VoiceMode = &vm
+			for i, text := range edits {
+				fields[i].put(&cfg.Speech, text)
 			}
 		}, func(protocol.DaemonConfig) {
+			for i, text := range edits {
+				fields[i].Saved(text)
+			}
 			app.NotifyInfo(locales.VoiceSettingsSaved(cx))
 			app.RefreshTunnelsAndHub()
 		})
@@ -665,7 +683,7 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 		},
-		motion.FormSection{
+		hostSettings(cx, app, motion.FormSection{
 			Title: "OpenAI / Whisper",
 			Children: []core.Node{
 				settingItem(cx, app, "voice.stt-endpoint", motion.FormRow{
@@ -686,7 +704,7 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 					TitleFunc: func() string { return locales.SettingsVoice(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{motion.Input{Value: voiceName.Get, OnChange: voiceName.Set, Placeholder: "alloy / nova / shimmer", Label: locales.SettingsVoice(cx)}},
+						Children:  []core.Node{motion.Input{TestID: "settings-voice-name", Value: voiceName.Get, OnChange: voiceName.Set, Placeholder: "alloy / nova / shimmer", Label: locales.SettingsVoice(cx)}},
 					},
 				}),
 				settingItem(cx, app, "voice.language", motion.FormRow{
@@ -700,17 +718,24 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 					TitleFunc: func() string { return locales.VoiceAssistantProvider(cx) },
 					Control: core.View{
 						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{motion.Input{TestID: "settings-voice-session-provider", Value: assistantProvider.Get, OnChange: assistantProvider.Set, Placeholder: app.DaemonConfig.GetUntracked().DefaultProvider, Label: locales.VoiceAssistantProvider(cx)}},
+						Children:  []core.Node{motion.Input{TestID: "settings-voice-session-provider", Value: assistantProvider.Get, OnChange: assistantProvider.Set, PlaceholderFunc: func() string { return app.DaemonConfig.Get().DefaultProvider }, Label: locales.VoiceAssistantProvider(cx)}},
 					},
 				}),
 				core.View{
 					Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Padding: core.All(12)},
 					Children: []core.Node{
-						motion.Action{TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveSpeechCfg},
+						motion.Action{TestID: "settings-voice-save", TextFunc: func() string { return locales.ActionSave(cx) }, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, OnPress: saveSpeechCfg, Disabled: func() bool {
+							for _, f := range fields {
+								if _, changed := f.Edit(); changed {
+									return false
+								}
+							}
+							return true
+						}},
 					},
 				},
 			},
-		},
+		}),
 		localSpeechModelsSection(cx, app),
 	}
 }

@@ -483,6 +483,9 @@ func settingsOptions(cx *core.Scope, app *state.AppState, id string, icon func()
 		}
 	})
 	summary := func() string {
+		if !app.ConfigKnown() {
+			return "—"
+		}
 		count := 0
 		for _, enabled := range flags(app.DaemonConfig.Get()) {
 			if enabled {
@@ -543,7 +546,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 				})),
 			},
 		},
-		motion.FormSection{
+		hostSettings(cx, app, motion.FormSection{
 			// These belong to the active host's daemon, the rest of the page to this app.
 			TitleFunc: func() string {
 				if app.MultiHost() {
@@ -648,7 +651,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						}
 					}),
 			},
-		},
+		}),
 		motion.FormSection{
 			TitleFunc: func() string { return locales.SettingsUpdatesTitle(cx) },
 			Children: []core.Node{
@@ -1156,6 +1159,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 		},
 	}
 
+	onHostChange(cx, app, func() { editingProv.Set("") })
 	saveBinaryOverride := func() {
 		pid := editingProv.GetUntracked()
 		if app.Client() == nil || pid == "" {
@@ -1483,13 +1487,13 @@ func providerPhoneRow(cx *core.Scope, item func() protocol.ProviderSnapshotEntry
 
 // settingsModels is Settings → Sessions → Models & permissions: the reviewer of tool requests in auto permission mode, the backup models, the turn and cost limits, auto-compact and the model of one-shot metadata generations.
 func settingsModels(cx *core.Scope, app *state.AppState) core.Node {
-	return core.Group{
+	return hostSettings(cx, app,
 		settingsAutoReview(cx, app),
 		settingsBackupModels(cx, app),
 		settingsLimits(cx, app),
 		settingsAutoCompact(cx, app),
 		settingsMetadataGeneration(cx, app),
-	}
+	)
 }
 
 // settingsShortcuts lists every keyboard action with its key under where the key works, and lets the user record a new key, unassign it or reset it (Paseo keyboard/shortcut-override-store.ts).

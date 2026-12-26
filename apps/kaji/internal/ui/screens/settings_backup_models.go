@@ -16,7 +16,12 @@ import (
 
 // settingsBackupModels edits the models that go on, in order, with a turn whose own model fails for good.
 func settingsBackupModels(cx *core.Scope, app *state.AppState) core.Node {
-	list := func() []protocol.BackupModel { return app.DaemonConfig.Get().BackupModels }
+	list := func() []protocol.BackupModel {
+		if !app.ConfigKnown() {
+			return nil
+		}
+		return app.DaemonConfig.Get().BackupModels
+	}
 	return core.Show{When: func() bool { return app.ServerInfo.Get().Features.BackupModels }, Then: func(cx *core.Scope) core.Node {
 		return motion.FormSection{
 			TestID:     "settings-backup-models",
