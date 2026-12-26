@@ -100,6 +100,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		ServeWebUI:           true,
 		InjectKajiTools:      true,
 		TurnStallMinutes:     protocol.DefaultTurnStallMinutes,
+		TurnRepeatCalls:      protocol.DefaultTurnRepeatCalls,
 		TurnRetries:          protocol.DefaultTurnRetries,
 		UsageLimitAutoResume: true,
 		AutoCompact:          protocol.AutoCompactConfig{ThresholdPercent: protocol.DefaultAutoCompactThreshold},
@@ -407,6 +408,9 @@ func refuseAgentKeys(raw []byte) error {
 // validateConfig rejects setting values the daemon cannot run with.
 func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := protocol.ValidateTurnStallMinutes(cfg.TurnStallMinutes); err != nil {
+		return err
+	}
+	if err := protocol.ValidateTurnRepeatCalls(cfg.TurnRepeatCalls); err != nil {
 		return err
 	}
 	if err := protocol.ValidateTurnRetries(cfg.TurnRetries); err != nil {

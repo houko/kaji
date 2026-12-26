@@ -394,7 +394,10 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateControlTasks(); err != nil {
 		return err
 	}
-	return s.migrateMirrors()
+	if err := s.migrateMirrors(); err != nil {
+		return err
+	}
+	return s.migrateCloudNodes()
 }
 
 func (s *Store) migrateTimelineColumns() error {
