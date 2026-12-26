@@ -238,7 +238,7 @@ func (g *phoneGit) activity(cx *core.Scope) core.Node {
 
 // attach adds something of the pull request to the next message.
 func (g *phoneGit) attach(cx *core.Scope, name, key, text string) {
-	g.app.AttachPRContext(name, fmt.Sprintf("pr:%d:%s", core.Untracked(cx, g.request).Number, key), text)
+	g.app.AttachPRContext(name, fmt.Sprintf("pr:%d:%s", core.Untracked(cx, g.request).Number, key), g.app.InRepository(text))
 	g.app.NotifyInfo(locales.GitPRAddToChat(cx) + ": " + name)
 }
 

@@ -67,6 +67,11 @@ func TestChooseRepository(t *testing.T) {
 	if got := s.CheckoutPath("cmd/main.go"); got != "cmd/main.go" {
 		t.Errorf("git gets a file of its diff as %q", got)
 	}
+	// Text about the pull request names the repository. A quote from the browser's console, which is attached the same way, is not about one.
+	s.AttachPRContext("Console", "browser-console:1", "TypeError")
+	if got := s.PendingAttachments.GetUntracked(); len(got) != 1 || got[0].Data != "TypeError" {
+		t.Errorf("the quote is attached as %+v", got)
+	}
 
 	// The choice is still there after another workspace was open, and the list is one step away.
 	s.SelectWorkspace("a")

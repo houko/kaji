@@ -105,6 +105,10 @@ type chosenRepository struct {
 }
 
 func (s *AppState) chosenRepositoryOf(wsID string) string {
+	if s.chosenRepositories == nil {
+		// A state that a test builds in part has no choices.
+		return ""
+	}
 	return s.chosenRepositories.Get()[wsID].Path
 }
 

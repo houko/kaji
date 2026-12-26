@@ -102,7 +102,7 @@ func (s *AppState) AttachPRContext(name, key, text string) {
 		Name:     name,
 		Path:     key,
 		MimeType: "text/plain",
-		Data:     s.InRepository(text),
+		Data:     text,
 	})
 	s.PendingAttachments.Set(next)
 }
