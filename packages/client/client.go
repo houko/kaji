@@ -2001,9 +2001,10 @@ func (c *Client) PullRebase(ctx context.Context, cwd string) error {
 	return c.Call(ctx, protocol.MsgCheckoutPullReq, map[string]any{"cwd": cwd, "rebase": true}, nil)
 }
 
-func (c *Client) CreatePR(ctx context.Context, cwd, title, body, base string, draft bool) (*protocol.PullRequestInfo, error) {
+// CreatePR opens a change request for the checkout at cwd. sessionID names the session that follows it, as one it opened itself, or is empty.
+func (c *Client) CreatePR(ctx context.Context, cwd, title, body, base string, draft bool, sessionID string) (*protocol.PullRequestInfo, error) {
 	var out protocol.PullRequestInfo
-	if err := c.Call(ctx, protocol.MsgCheckoutPRCreateReq, map[string]any{"cwd": cwd, "title": title, "body": body, "base": base, "draft": draft}, &out); err != nil {
+	if err := c.Call(ctx, protocol.MsgCheckoutPRCreateReq, map[string]any{"cwd": cwd, "title": title, "body": body, "base": base, "draft": draft, "sessionId": sessionID}, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

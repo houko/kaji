@@ -57,3 +57,24 @@ func TestBoardHelpers(t *testing.T) {
 		t.Errorf("default provider: %+v", cfg)
 	}
 }
+
+func TestBoardCardIssueSame(t *testing.T) {
+	shop := BoardCardIssue{Provider: "github", Number: 12, URL: "https://github.com/acme/shop/issues/12"}
+	for _, c := range []struct {
+		name string
+		a, b BoardCardIssue
+		want bool
+	}{
+		{"address", shop, BoardCardIssue{Provider: "github", Identifier: "#12", Number: 12, URL: "https://github.com/Acme/shop/issues/12/"}, true},
+		{"number of another repository", shop, BoardCardIssue{Provider: "github", Number: 12, URL: "https://github.com/acme/docs/issues/12"}, false},
+		{"key without an address", BoardCardIssue{Provider: "linear", Identifier: "ENG-42"}, BoardCardIssue{Provider: "linear", Identifier: "eng-42"}, true},
+		{"key of another tracker", BoardCardIssue{Provider: "linear", Identifier: "ENG-42"}, BoardCardIssue{Provider: "jira", Identifier: "ENG-42"}, false},
+	} {
+		if got := c.a.Same(c.b); got != c.want {
+			t.Errorf("%s: Same = %v, want %v", c.name, got, c.want)
+		}
+	}
+	if got := shop.Ref(); got != "#12" {
+		t.Errorf("Ref = %q", got)
+	}
+}
