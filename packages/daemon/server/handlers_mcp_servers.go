@@ -77,7 +77,7 @@ func (d *Daemon) handleMcpServersRPC(ctx context.Context, client *wsClient, sm p
 		}
 		ok, err := d.store.DeleteMcpServer(req.Scope, req.ScopeID, req.Name)
 		if ok {
-			err = d.forgetMcpGrant(protocol.SharedMcpServer{Name: req.Name, Scope: req.Scope, ScopeID: req.ScopeID})
+			err = d.endMcpSignIn(ctx, protocol.SharedMcpServer{Name: req.Name, Scope: req.Scope, ScopeID: req.ScopeID})
 			d.logger().Info("mcp server deleted", "scope", req.Scope, "scopeId", req.ScopeID, "name", req.Name)
 		}
 		d.sendSessionReply(client, protocol.MsgMcpServerDeleteResp, sm.RequestID, protocol.McpServerDeleteResponse{Deleted: ok}, err)
@@ -133,7 +133,7 @@ func (d *Daemon) handleMcpServersRPC(ctx context.Context, client *wsClient, sm p
 			err = d.authorizeMcpScope(client, req.Scope, req.ScopeID, true)
 		}
 		if err == nil {
-			err = d.forgetMcpGrant(protocol.SharedMcpServer{Name: req.Name, Scope: req.Scope, ScopeID: req.ScopeID})
+			err = d.endMcpSignIn(ctx, protocol.SharedMcpServer{Name: req.Name, Scope: req.Scope, ScopeID: req.ScopeID})
 		}
 		d.sendSessionReply(client, protocol.MsgMcpSignOutResp, sm.RequestID, struct{}{}, err)
 		return true
@@ -271,57 +271,67 @@ func (a *mcpTestAuth) Authorize(_ context.Context, _ *http.Request, resp *http.R
 	return errors.New("the server asks for a sign-in")
 }
 
-// sharedMcpServerOf is the server of that scope and name which sessions of a workspace get, with its secrets filled in.
-func (d *Daemon) sharedMcpServerOf(workspaceID string, scope protocol.SecretScope, name string) (srv protocol.SharedMcpServer, cfg protocol.McpServerConfig, ok bool) {
-	scopeID := ""
-	if scope == protocol.SecretScopeProject {
-		w, found, err := d.store.GetWorkspace(workspaceID)
-		if err != nil || !found || w.ProjectID == "" {
-			return srv, cfg, false
+// mcpServersInUse are the servers that are on for a workspace, by name: the daemon's, and its project's over those of the same name. A project turns off a server of the daemon by a disabled one of that name. After an error the list may be incomplete, or hold servers the project turned off.
+func (d *Daemon) mcpServersInUse(workspaceID string) (map[string]protocol.SharedMcpServer, error) {
+	out := map[string]protocol.SharedMcpServer{}
+	add := func(scope protocol.SecretScope, scopeID string) error {
+		list, err := d.store.ListMcpServers(scope, scopeID)
+		if err != nil {
+			return fmt.Errorf("list the MCP servers of the %s: %w", scope, err)
 		}
-		scopeID = w.ProjectID
+		for _, srv := range list {
+			if srv.Disabled {
+				delete(out, srv.Name)
+			} else {
+				out[srv.Name] = srv
+			}
+		}
+		return nil
 	}
-	srv, err := d.savedMcpServer(scope, scopeID, name)
-	if err != nil || srv.Disabled {
+	err := add(protocol.SecretScopeDaemon, "")
+	w, ok, wsErr := d.store.GetWorkspace(workspaceID)
+	if wsErr == nil && ok && w.ProjectID != "" {
+		wsErr = add(protocol.SecretScopeProject, w.ProjectID)
+	}
+	return out, errors.Join(err, wsErr)
+}
+
+// sharedMcpServerOf is the server of that scope and name if sessions of a workspace get it, with its secrets filled in.
+func (d *Daemon) sharedMcpServerOf(workspaceID string, scope protocol.SecretScope, name string) (srv protocol.SharedMcpServer, cfg protocol.McpServerConfig, ok bool) {
+	servers, err := d.mcpServersInUse(workspaceID)
+	if err != nil {
+		d.logger().Warn("shared mcp servers unavailable", "workspaceId", workspaceID, "err", err)
+		return srv, cfg, false
+	}
+	if srv, ok = servers[name]; !ok || srv.Scope != scope {
 		return srv, cfg, false
 	}
 	cfg, _ = protocol.ExpandMcpSecrets(srv.Config, d.workspaceSecretEnv(workspaceID))
 	return srv, cfg, true
 }
 
-// sharedMcpServers are the servers a session of a workspace gets besides its own: the daemon's, and its project's over those of the same name. A project turns off a server of the daemon by a disabled one of that name.
+// sharedMcpServers are the servers a session of a workspace gets besides its own.
 func (d *Daemon) sharedMcpServers(workspaceID, sessionID string) map[string]protocol.McpServerConfig {
-	scopes := [][2]string{{string(protocol.SecretScopeDaemon), ""}}
-	if w, ok, err := d.store.GetWorkspace(workspaceID); err == nil && ok && w.ProjectID != "" {
-		scopes = append(scopes, [2]string{string(protocol.SecretScopeProject), w.ProjectID})
+	servers, err := d.mcpServersInUse(workspaceID)
+	if err != nil {
+		d.logger().Warn("shared mcp servers unavailable", "workspaceId", workspaceID, "err", err)
 	}
-	var env map[string]string
-	out := map[string]protocol.McpServerConfig{}
-	for _, s := range scopes {
-		list, err := d.store.ListMcpServers(protocol.SecretScope(s[0]), s[1])
-		if err != nil {
-			d.logger().Warn("shared mcp servers unavailable", "scope", s[0], "scopeId", s[1], "err", err)
-			continue
+	out := make(map[string]protocol.McpServerConfig, len(servers))
+	if len(servers) == 0 {
+		return out
+	}
+	env := d.workspaceSecretEnv(workspaceID)
+	for _, srv := range servers {
+		cfg, missing := protocol.ExpandMcpSecrets(srv.Config, env)
+		if len(missing) > 0 {
+			d.logger().Warn("mcp server names a secret that does not exist", "server", srv.Name, "secrets", missing)
 		}
-		for _, srv := range list {
-			if srv.Disabled {
-				delete(out, srv.Name)
-				continue
-			}
-			if env == nil {
-				env = d.workspaceSecretEnv(workspaceID)
-			}
-			cfg, missing := protocol.ExpandMcpSecrets(srv.Config, env)
-			if len(missing) > 0 {
-				d.logger().Warn("mcp server names a secret that does not exist", "server", srv.Name, "secrets", missing)
-			}
-			if g, err := d.mcpGrantOf(srv, cfg.URL); err != nil {
-				d.logger().Warn("mcp sign-in unavailable", "server", srv.Name, "err", err)
-			} else if g != nil {
-				cfg = d.signedInMcpServer(srv, sessionID)
-			}
-			out[srv.Name] = cfg
+		if g, err := d.mcpGrantOf(srv, cfg.URL); err != nil {
+			d.logger().Warn("mcp sign-in unavailable", "server", srv.Name, "err", err)
+		} else if g != nil {
+			cfg = d.signedInMcpServer(srv, sessionID)
 		}
+		out[srv.Name] = cfg
 	}
 	return out
 }

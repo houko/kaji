@@ -35,6 +35,11 @@ type Server struct {
 	renewed   int
 	calls     int
 	refuse    bool
+	hang      *hang
+}
+
+type hang struct {
+	asked, over chan struct{}
 }
 
 func Start(t testing.TB) *Server {
@@ -105,6 +110,13 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) {
 func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	s.mu.Lock()
+	h := s.hang
+	s.mu.Unlock()
+	if h != nil {
+		h.asked <- struct{}{}
+		<-h.over
+	}
+	s.mu.Lock()
 	defer s.mu.Unlock()
 	ok := false
 	switch r.Form.Get("grant_type") {
@@ -144,6 +156,20 @@ func (s *Server) Refuse(refuse bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.refuse = refuse
+}
+
+// Hang has the service answer no request for a token until resume is called. Each request that waits is told on asked.
+func (s *Server) Hang() (asked <-chan struct{}, resume func()) {
+	h := &hang{asked: make(chan struct{}, 16), over: make(chan struct{})}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.hang = h
+	return h.asked, sync.OnceFunc(func() {
+		s.mu.Lock()
+		s.hang = nil
+		s.mu.Unlock()
+		close(h.over)
+	})
 }
 
 // Expire makes the access token given last useless before its time, and with it the refresh token when revoke is set.

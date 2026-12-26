@@ -22,11 +22,14 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/oauth2"
+	"golang.org/x/sync/semaphore"
 )
 
 const (
 	// mcpSignInTimeout is how long the browser may take.
 	mcpSignInTimeout = 10 * time.Minute
+	// mcpRenewTimeout is how long a service may take to renew a token.
+	mcpRenewTimeout = 30 * time.Second
 	// mcpServersPath serves sessions the shared MCP servers somebody signed in to, as mcpServersPath/<scope>/<name>.
 	mcpServersPath = "/mcp/servers/"
 )
@@ -48,8 +51,26 @@ type mcpGrant struct {
 type mcpSignIns struct {
 	mu    sync.Mutex
 	flows map[string]*mcpSignIn
-	// use serializes the use of the kept grants: a refresh token may work only once.
-	use sync.Mutex
+	// use serializes, by mcpGrantKey, the use of a kept grant: a refresh token may work only once. A service that hangs holds up its own server alone.
+	use map[string]*semaphore.Weighted
+}
+
+// lock waits until nobody else uses the grant of key. The caller calls unlock when it is done.
+func (s *mcpSignIns) lock(ctx context.Context, key string) (unlock func(), err error) {
+	s.mu.Lock()
+	use := s.use[key]
+	if use == nil {
+		if s.use == nil {
+			s.use = make(map[string]*semaphore.Weighted)
+		}
+		use = semaphore.NewWeighted(1)
+		s.use[key] = use
+	}
+	s.mu.Unlock()
+	if err := use.Acquire(ctx, 1); err != nil {
+		return nil, fmt.Errorf("the sign-in to this MCP server is being renewed: %w", err)
+	}
+	return func() { use.Release(1) }, nil
 }
 
 type mcpSignIn struct {
@@ -94,14 +115,30 @@ func (d *Daemon) keepMcpGrant(srv protocol.SharedMcpServer, g *mcpGrant) error {
 	return d.secrets.SetInternal(mcpGrantKey(srv), string(raw))
 }
 
+// endMcpSignIn forgets the sign-in of srv once nobody uses it, so that a renewal under way does not bring it back.
+func (d *Daemon) endMcpSignIn(ctx context.Context, srv protocol.SharedMcpServer) error {
+	unlock, err := d.mcpSignIns.lock(ctx, mcpGrantKey(srv))
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return d.forgetMcpGrant(srv)
+}
+
+// forgetMcpGrant is for callers that hold the lock of the grant.
 func (d *Daemon) forgetMcpGrant(srv protocol.SharedMcpServer) error {
 	return d.secrets.DeleteInternal(mcpGrantKey(srv))
 }
 
 // mcpToken is a token for srv at address that works now, renewed if need be, or nil when nobody signed in to it.
 func (d *Daemon) mcpToken(ctx context.Context, srv protocol.SharedMcpServer, address string) (*oauth2.Token, error) {
-	d.mcpSignIns.use.Lock()
-	defer d.mcpSignIns.use.Unlock()
+	waiting, stop := context.WithTimeout(ctx, mcpRenewTimeout)
+	defer stop()
+	unlock, err := d.mcpSignIns.lock(waiting, mcpGrantKey(srv))
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	g, err := d.mcpGrantOf(srv, address)
 	if err != nil || g == nil {
 		return nil, err
@@ -113,7 +150,8 @@ func (d *Daemon) mcpToken(ctx context.Context, srv protocol.SharedMcpServer, add
 		return nil, errors.Join(errMcpSignInOver, d.forgetMcpGrant(srv))
 	}
 	cfg := oauth2.Config{ClientID: g.ClientID, ClientSecret: g.ClientSecret, Endpoint: oauth2.Endpoint{TokenURL: g.TokenURL, AuthStyle: g.AuthStyle}}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	// A caller that gives up must not lose the answer: the service may have taken the old refresh token already.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mcpRenewTimeout)
 	defer cancel()
 	next, err := cfg.TokenSource(ctx, g.Token).Token()
 	if err != nil {
@@ -129,9 +167,12 @@ func (d *Daemon) mcpToken(ctx context.Context, srv protocol.SharedMcpServer, add
 }
 
 // mcpTokenRefused takes note that srv did not accept token although it had not run out: the next use renews it, or the sign-in ends when that is not possible. It returns what to tell the session.
-func (d *Daemon) mcpTokenRefused(srv protocol.SharedMcpServer, address string, token *oauth2.Token) error {
-	d.mcpSignIns.use.Lock()
-	defer d.mcpSignIns.use.Unlock()
+func (d *Daemon) mcpTokenRefused(ctx context.Context, srv protocol.SharedMcpServer, address string, token *oauth2.Token) error {
+	unlock, err := d.mcpSignIns.lock(ctx, mcpGrantKey(srv))
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	g, err := d.mcpGrantOf(srv, address)
 	if err != nil || g == nil {
 		return errors.Join(errMcpSignInOver, err)
@@ -257,8 +298,11 @@ func (d *Daemon) finishMcpSignIn(ctx context.Context, flow *mcpSignIn, req proto
 	if flow.grant == nil {
 		return out, errors.New("the server gave no token")
 	}
-	d.mcpSignIns.use.Lock()
-	defer d.mcpSignIns.use.Unlock()
+	unlock, err := d.mcpSignIns.lock(ctx, mcpGrantKey(flow.srv))
+	if err != nil {
+		return out, err
+	}
+	defer unlock()
 	if err := d.keepMcpGrant(flow.srv, flow.grant); err != nil {
 		return out, fmt.Errorf("keep the sign-in: %w", err)
 	}
@@ -325,7 +369,7 @@ func (d *Daemon) signedInMcpHandler() http.Handler {
 					return nil
 				}
 				// Passed on, it would have the agent start a sign-in of its own.
-				return d.mcpTokenRefused(srv, cfg.URL, token)
+				return d.mcpTokenRefused(resp.Request.Context(), srv, cfg.URL, token)
 			},
 			ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 				http.Error(w, err.Error(), http.StatusBadGateway)
