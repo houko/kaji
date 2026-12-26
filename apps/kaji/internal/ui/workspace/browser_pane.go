@@ -30,7 +30,7 @@ const (
 // browserModel is the browser of the selected workspace without its look: its tabs, their address, design mode and the console.
 type browserModel struct {
 	app       *state.AppState
-	urlInput  *core.Signal[string]
+	bar       *addressBar
 	console   *browserConsole
 	wsID      func() string
 	activeID  func() string
@@ -73,7 +73,13 @@ func newBrowserModel(cx *core.Scope, app *state.AppState) *browserModel {
 		}
 		done("", errors.New("no browser tab is shown"))
 	}
-	urlInput := core.NewSignal(cx, app.BrowserURL.GetUntracked())
+	pageURL := func() string {
+		if t, ok := activeTab(); ok && t.URL != "about:blank" {
+			return t.URL
+		}
+		return ""
+	}
+	bar := newAddressBar(cx, app.BrowserURL.GetUntracked(), func() string { return core.Untracked(cx, pageURL) })
 	console := newBrowserConsole(cx, app, activeID)
 
 	const designModeEnableJS = `(function(){
@@ -259,7 +265,7 @@ return 'design-mode-disabled';
 		if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
 			u = "http://" + u
 		}
-		urlInput.Set(u)
+		bar.sent(u)
 		lastURL = u
 		app.BrowserURL.Set(u)
 		if id := core.Untracked(cx, activeID); id != "" {
@@ -290,11 +296,8 @@ return 'design-mode-disabled';
 	// The address bar follows the shown tab.
 	cx.Effect(func() {
 		if t, ok := activeTab(); ok {
-			u := t.URL
-			if u == "about:blank" {
-				u = ""
-			}
-			cx.Untrack(func() { urlInput.Set(u) })
+			u := pageURL()
+			cx.Untrack(func() { bar.follow(t.ID, u) })
 		}
 	})
 
@@ -374,7 +377,7 @@ return 'design-mode-disabled';
 	})
 
 	return &browserModel{
-		app: app, urlInput: urlInput, console: console, wsID: wsID, activeID: activeID, activeTab: activeTab, activeRef: activeRef,
+		app: app, bar: bar, console: console, wsID: wsID, activeID: activeID, activeTab: activeTab, activeRef: activeRef,
 		navigate: navigate, addTab: addTab, evalJS: evalJS, toggleDesignMode: toggleDesignMode, captureActiveElement: captureActiveElement, handleWebMessage: handleWebMessage,
 		empty: func() bool {
 			t, ok := activeTab()
@@ -414,7 +417,7 @@ func (b *browserModel) stack(cx *core.Scope) core.Node {
 func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	br, b := app.Browser, newBrowserModel(cx, app)
-	urlInput, console := b.urlInput, b.console
+	bar, console := b.bar, b.console
 	wsID, activeID, activeTab, activeRef, empty := b.wsID, b.activeID, b.activeTab, b.activeRef, b.empty
 	navigate, addTab, evalJS, toggleDesignMode, captureActiveElement := b.navigate, b.addTab, b.evalJS, b.toggleDesignMode, b.captureActiveElement
 	devToolsOpen := console.open
@@ -426,10 +429,10 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 		return empty() && !app.BrowserDesignMode.Get() && !devToolsOpen.Get() && len(br.WorkspaceTabs(wsID())) == 1
 	}
 	address := func() core.Node {
-		return motion.Input{TestID: "browser-url-input", Value: urlInput.Get, OnChange: urlInput.Set, OnSubmit: navigate, PlaceholderFunc: func() string { return locales.BrowserUrlPlaceholder(cx) }, LabelFunc: func() string { return locales.PaneBrowser(cx) }}
+		return motion.Input{TestID: "browser-url-input", Value: bar.text.Get, OnChange: bar.typed, OnSubmit: navigate, PlaceholderFunc: func() string { return locales.BrowserUrlPlaceholder(cx) }, LabelFunc: func() string { return locales.PaneBrowser(cx) }}
 	}
 	goButton := func(variant ui.ButtonVariant) core.Node {
-		return motion.Action{TestID: "browser-go-btn", TextFunc: func() string { return locales.BrowserGo(cx) }, Variant: variant, Size: ui.SizeSmall, OnPress: func() { navigate(urlInput.GetUntracked()) }}
+		return motion.Action{TestID: "browser-go-btn", TextFunc: func() string { return locales.BrowserGo(cx) }, Variant: variant, Size: ui.SizeSmall, OnPress: func() { navigate(bar.text.GetUntracked()) }}
 	}
 
 	return core.View{
@@ -580,13 +583,10 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 									}
 								},
 							},
-							core.View{
-								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(140)},
-								Children: []core.Node{
-									address(),
-								},
-							},
-							goButton(ui.ButtonSecondary),
+							bar.around(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(190)},
+								core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{address()}},
+								goButton(ui.ButtonSecondary),
+							),
 							motion.Action{
 								TestID:   "btn-browser-design-mode",
 								TextFunc: func() string { return locales.BrowserDesignMode(cx) },
@@ -827,7 +827,11 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 							t, _ := activeTab()
 							return core.View{Style: core.Style{Gap: 18, Width: core.Pct(100), MaxWidth: core.Pt(540)}, Children: []core.Node{
 								core.View{TestID: fmt.Sprintf("browser-tab-%d", t.Seq), Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(10, 16), Gap: 12, CornerRadius: 28, BorderWidth: 1, BorderColor: motion.Gilt()}, StyleFunc: theme.Filled(colors.Inset), Children: []core.Node{
-									motion.Crest(lucide.Compass, 32, nil), core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{address()}}, goButton(ui.ButtonPrimary),
+									motion.Crest(lucide.Compass, 32, nil),
+									bar.around(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, FlexGrow: 1, MinWidth: core.Pt(0)},
+										core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{address()}},
+										goButton(ui.ButtonPrimary),
+									),
 								}},
 								core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyCenter, Wrap: core.Wrap, Gap: 10}, Children: []core.Node{
 									motion.Action{TestID: "browser-new-tab-btn", Icon: lucide.Plus, Variant: ui.ButtonOutline, TextFunc: func() string { return locales.BrowserNewTab(cx) }, OnPress: func() { addTab("") }},
@@ -866,6 +870,8 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			},
+
+			browserDownloads(cx, app),
 
 			// Built-in DevTools Console & DOM Inspector drawer
 			motion.Reveal{

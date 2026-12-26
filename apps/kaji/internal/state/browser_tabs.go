@@ -72,6 +72,8 @@ type BrowserState struct {
 	Tabs *core.Signal[[]BrowserTab]
 	// Active maps a workspace ID to its shown tab.
 	Active *core.Signal[map[string]string]
+	// Downloads are what pages gave to keep since the app started, the newest first.
+	Downloads *core.Signal[[]BrowserDownload]
 	// closed are the pages of the tabs the user closed, the last one at the end, for ReopenTab.
 	closed *core.Signal[[]closedTab]
 	// Console maps a tab ID to what its page says about its console.
@@ -87,6 +89,8 @@ type BrowserState struct {
 	// forwards maps a tab ID to what its web view reaches another computer's servers through.
 	forwards map[string][]shownForward
 	host     string // the computer of the last hostChanged
+	// given counts the files each tab's pages gave since the user was last asked.
+	given map[string]int
 
 	refStore browserauto.RefStore
 	tabLocks sync.Map // tab ID -> *sync.Mutex
@@ -108,18 +112,25 @@ func newBrowserState(s *AppState) *BrowserState {
 	}
 	host = strings.TrimSuffix(host, ".local")
 	instance := uuid.NewString()
-	return &BrowserState{
+	b := &BrowserState{
 		app:        s,
 		Tabs:       core.NewSignalFunc(s.Scope, []BrowserTab{}, nil),
 		closed:     core.NewSignalFunc(s.Scope, []closedTab(nil), nil),
 		Active:     core.NewSignalFunc(s.Scope, map[string]string{}, nil),
+		Downloads:  core.NewSignalFunc(s.Scope, []BrowserDownload{}, nil),
 		Console:    core.NewSignalFunc(s.Scope, map[string]BrowserConsole{}, nil),
 		HostLabel:  fmt.Sprintf("%s · Kaji (%s)", host, instance[:4]),
 		instanceID: instance,
 		refs:       map[string]*core.Ref{},
 		waiters:    map[string][]chan core.WebNavigation{},
 		forwards:   map[string][]shownForward{},
+		given:      map[string]int{},
 	}
+	if !b.KeepsDownloads() {
+		// Nothing leads to the files of the last run any more.
+		_ = os.RemoveAll(b.ownDownloads())
+	}
+	return b
 }
 
 // browserTabCommands run without a web view; the rest need the browser pane mounted.
@@ -265,6 +276,7 @@ func (b *BrowserState) removeTab(id string) {
 	b.dropConsole(id)
 	b.refStore.Clear(id)
 	b.tabLocks.Delete(id)
+	delete(b.given, id)
 	if b.Active.GetUntracked()[tab.WorkspaceID] == id {
 		next := ""
 		for _, t := range b.Tabs.GetUntracked() {
