@@ -1699,7 +1699,9 @@ workspaceRestoredPartial:
 chatFindPlaceholder:
   message: 在当前对话中查找…
 chatExportMarkdown:
-  message: 导出对话为 Markdown
+  message: 复制对话为 Markdown
+chatSaveFile:
+  message: 保存对话为文件…
 chatExportedToast:
   message: 已复制对话 Markdown 到剪贴板
 visualExpand:

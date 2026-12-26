@@ -720,7 +720,8 @@ func (c workContact) menu(cx *core.Scope) core.Node {
 					core.Show{When: app.SessionFiles.Available, Then: func(*core.Scope) core.Node {
 						return item("files", lucide.Files, say(locales.SessionFilesTitle), talk(func() { app.SessionFiles.Open(core.Untracked(cx, c.own).ID) }))
 					}},
-					item("export", lucide.Download, say(locales.ChatExportMarkdown), talk(app.CopyActiveConversation)),
+					item("export", lucide.Copy, say(locales.ChatExportMarkdown), talk(app.CopyActiveConversation)),
+					item("save", lucide.Download, say(locales.ChatSaveFile), talk(app.SaveActiveConversation)),
 					item("copy-link", lucide.Link, say(locales.ComposerCopySessionLink), func(protocol.Workspace) { app.CopySessionLink(core.Untracked(cx, c.own).ID) }),
 				}
 			}},

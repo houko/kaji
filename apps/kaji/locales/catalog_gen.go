@@ -2242,6 +2242,7 @@ const (
 	textWorktreeRemovalPartial
 	textChatFindPlaceholder
 	textChatExportMarkdown
+	textChatSaveFile
 	textChatExportedToast
 	textVisualExpand
 	textVisualCopyHtml
@@ -6311,6 +6312,7 @@ var keyOfText = [numTexts]string{
 	"worktreeRemovalPartial",
 	"chatFindPlaceholder",
 	"chatExportMarkdown",
+	"chatSaveFile",
 	"chatExportedToast",
 	"visualExpand",
 	"visualCopyHtml",
@@ -10377,7 +10379,8 @@ This workspace is archived. Restore it to resume active work.
 Restore workspace
 Some of its files may already be gone.
 Find in conversation…
-Export conversation as Markdown
+Copy conversation as Markdown
+Save conversation as a file…
 Conversation Markdown copied to clipboard
 Expand
 Copy HTML
@@ -14444,7 +14447,8 @@ DOM を検査
 ワークスペースを復元
 一部のファイルはすでに削除されている可能性があります。
 会話内を検索…
-会話を Markdown でエクスポート
+会話を Markdown でコピー
+会話をファイルに保存…
 会話の Markdown をクリップボードにコピーしました
 拡大
 HTML をコピー
@@ -18511,7 +18515,8 @@ Arena…
 恢复工作区
 部分文件可能已被删除。
 在当前对话中查找…
-导出对话为 Markdown
+复制对话为 Markdown
+保存对话为文件…
 已复制对话 Markdown 到剪贴板
 展开
 复制 HTML
@@ -37556,12 +37561,19 @@ func ChatFindPlaceholder(cx *core.Scope) string { return textFor(cx, textChatFin
 // ChatFindPlaceholder is the package's ChatFindPlaceholder in the language of msgs.
 func (msgs Messages) ChatFindPlaceholder() string { return msgs.text(textChatFindPlaceholder) }
 
-// ChatExportMarkdown says "Export conversation as Markdown"
+// ChatExportMarkdown says "Copy conversation as Markdown"
 // in the language the app shows under cx.
 func ChatExportMarkdown(cx *core.Scope) string { return textFor(cx, textChatExportMarkdown) }
 
 // ChatExportMarkdown is the package's ChatExportMarkdown in the language of msgs.
 func (msgs Messages) ChatExportMarkdown() string { return msgs.text(textChatExportMarkdown) }
+
+// ChatSaveFile says "Save conversation as a file…"
+// in the language the app shows under cx.
+func ChatSaveFile(cx *core.Scope) string { return textFor(cx, textChatSaveFile) }
+
+// ChatSaveFile is the package's ChatSaveFile in the language of msgs.
+func (msgs Messages) ChatSaveFile() string { return msgs.text(textChatSaveFile) }
 
 // ChatExportedToast says "Conversation Markdown copied to clipboard"
 // in the language the app shows under cx.
