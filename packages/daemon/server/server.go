@@ -296,6 +296,7 @@ type wsClient struct {
 	sendClosed    bool
 	sendCh        chan outboundFrame
 	bufBytes      atomic.Int64
+	pageMu        sync.Mutex // held while a history page waits for its turn
 	closedFlag    atomic.Bool
 	mu            sync.Mutex
 	closed        bool
@@ -1237,6 +1238,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ScriptOutput:             true,
 			ChildSessionModel:        true,
 			BackupModels:             true,
+			SendFailedChecks:         true,
 			DispatchAttachments:      true,
 			TaskRules:                true,
 			IdempotentArena:          true,
@@ -1542,6 +1544,16 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 	}
 	envBytes, _ := marshalSessionReply(respType, reqID, "", "", false, nil)
 	client.enqueue(websocket.MessageText, envBytes)
+}
+
+// sendHistoryPage replies with a page of a history once the socket has room for it. Several chats that read at once, as after a reconnect, would together pass the outbound limit and close the connection, which makes them all read again.
+func (d *Daemon) sendHistoryPage(client *wsClient, respType, reqID string, page any, err error) {
+	client.pageMu.Lock()
+	defer client.pageMu.Unlock()
+	if !client.waitOutboundBelow(protocol.MaxOutboundBufferBytes / 2) {
+		page, err = nil, errors.New("the connection stopped taking data")
+	}
+	d.sendSessionReply(client, respType, reqID, page, err)
 }
 
 func (d *Daemon) sendEnvelopeMessage(client *wsClient, sm protocol.SessionMessage) {
@@ -2328,7 +2340,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req protocol.FetchTimelineRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		res, err := d.sessions.FetchTimeline(req)
-		d.sendSessionReply(client, protocol.MsgFetchTimelineResp, sm.RequestID, res, err)
+		d.sendHistoryPage(client, protocol.MsgFetchTimelineResp, sm.RequestID, res, err)
 
 	case protocol.MsgPermissionRespReq:
 		var req protocol.PermissionResponseRequest
@@ -2516,6 +2528,8 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Body  string `json:"body"`
 			Base  string `json:"base"`
 			Draft bool   `json:"draft"`
+			// SessionID is the session that is to follow the change request, if any.
+			SessionID string `json:"sessionId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		if strings.TrimSpace(req.Title) == "" || strings.TrimSpace(req.Body) == "" {
@@ -2533,6 +2547,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		pr, err := d.git.CreateChangeRequest(ctx, req.Cwd, req.Title, req.Body, req.Base, req.Draft)
 		d.sendSessionReply(client, protocol.MsgCheckoutPRCreateResp, sm.RequestID, pr, err)
+		if err == nil && pr != nil && req.SessionID != "" {
+			d.cr.followOpenedChangeRequest(req.SessionID, pr.URL)
+		}
 
 	case protocol.MsgCheckoutPRMergeReq:
 		var req struct {

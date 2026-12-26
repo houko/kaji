@@ -36,7 +36,9 @@ type Deps struct {
 	// Deliver sends a digest to a session; it is queued behind the session's current turn.
 	Deliver      func(sessionID, text string) error
 	DigestWindow time.Duration
-	Logf         func(format string, args ...any)
+	// Checks reports failed checks, which Deliver does not.
+	Checks Checks
+	Logf   func(format string, args ...any)
 	// OnChange is told, on its own goroutine, that the watch list or a watched PR's state changed and was saved.
 	OnChange func()
 }
@@ -44,6 +46,9 @@ type Deps struct {
 type watcher struct {
 	SessionID string    `json:"sessionId"`
 	StartedAt time.Time `json:"startedAt"`
+	// Own marks a change request that the session or its user opened, which the session is asked to repair.
+	Own    bool          `json:"own,omitempty"`
+	Checks *checkReports `json:"checks,omitempty"`
 }
 
 type group struct {
@@ -53,6 +58,9 @@ type group struct {
 	SeenActivity []string                     `json:"seenActivity"`
 	Watchers     []watcher                    `json:"watchers"`
 	seenSet      map[string]struct{}          `json:"-"`
+	// failingHead is the commit whose checks failed, failingSince when the first failure showed.
+	failingHead  string
+	failingSince time.Time
 }
 
 type digest struct {
@@ -123,6 +131,10 @@ func (w *Watches) Start() error {
 		var active []watcher
 		for _, wt := range g.Watchers {
 			if w.deps.IsActive(wt.SessionID) {
+				if wt.Checks == nil {
+					// An earlier version told it of every failure up to here.
+					wt.Checks = knownChecks(g.Snapshot)
+				}
 				active = append(active, wt)
 			}
 		}
@@ -185,6 +197,16 @@ func (w *Watches) observeLocked(url string) {
 
 // Subscribe registers sessionID as a watcher of the PR at input and returns its current status. Closed and merged PRs are reported but not watched.
 func (w *Watches) Subscribe(ctx context.Context, sessionID, input string) (protocol.ChangeRequestSubscription, error) {
+	return w.subscribe(ctx, sessionID, input, false)
+}
+
+// SubscribeOwn makes a session watch the change request it opened, or its user in its workspace. Nobody told the session of checks that failed before, so it hears of them too.
+func (w *Watches) SubscribeOwn(ctx context.Context, sessionID, input string) error {
+	_, err := w.subscribe(ctx, sessionID, input, true)
+	return err
+}
+
+func (w *Watches) subscribe(ctx context.Context, sessionID, input string, own bool) (protocol.ChangeRequestSubscription, error) {
 	if strings.TrimSpace(sessionID) == "" {
 		return protocol.ChangeRequestSubscription{}, errors.New("subscribing to a change request requires a session")
 	}
@@ -203,7 +225,7 @@ func (w *Watches) Subscribe(ctx context.Context, sessionID, input string) (proto
 	}
 	if g, ok := w.groups[url]; ok {
 		defer w.mu.Unlock()
-		return w.addWatcherLocked(g, sessionID, w.stale[url])
+		return w.addWatcherLocked(g, sessionID, w.stale[url], own)
 	}
 	w.mu.Unlock()
 
@@ -229,21 +251,30 @@ func (w *Watches) Subscribe(ctx context.Context, sessionID, input string) (proto
 		}
 		g = &group{Forge: ref.Forge, URL: url, Snapshot: snap.ChangeRequestStatus, SeenActivity: seen}
 	}
-	return w.addWatcherLocked(g, sessionID, false)
+	return w.addWatcherLocked(g, sessionID, false, own)
 }
 
-func (w *Watches) addWatcherLocked(g *group, sessionID string, stale bool) (protocol.ChangeRequestSubscription, error) {
+func (w *Watches) addWatcherLocked(g *group, sessionID string, stale, own bool) (protocol.ChangeRequestSubscription, error) {
 	res := protocol.ChangeRequestSubscription{URL: g.URL, Subscribed: g.Snapshot.State == "open", Stale: stale, ChangeRequestStatus: g.Snapshot}
 	if !res.Subscribed {
 		return res, nil
 	}
-	for _, wt := range g.Watchers {
-		if wt.SessionID == sessionID {
-			return res, nil
+	for i := range g.Watchers {
+		if wt := &g.Watchers[i]; wt.SessionID == sessionID {
+			if !own || wt.Own {
+				return res, nil
+			}
+			wt.Own = true
+			return res, w.persistLocked()
 		}
 	}
 	prev := w.groups[g.URL]
-	g.Watchers = append(g.Watchers, watcher{SessionID: sessionID, StartedAt: time.Now().UTC()})
+	added := watcher{SessionID: sessionID, StartedAt: time.Now().UTC(), Own: own, Checks: &checkReports{}}
+	if !own {
+		// The session gets the current status in the answer.
+		added.Checks = knownChecks(g.Snapshot)
+	}
+	g.Watchers = append(g.Watchers, added)
 	w.groups[g.URL] = g
 	if err := w.persistLocked(); err != nil {
 		g.Watchers = g.Watchers[:len(g.Watchers)-1]
@@ -389,7 +420,7 @@ func (w *Watches) withdrawLocked(sessionID string, matches func(string) bool) bo
 	return removed
 }
 
-// describeUpdate lists what changed between the stored status and next: newly failed checks (all failures again on a new head), checks turning green, a merge conflict appearing or clearing, the branch falling behind its base, unseen activity, and closure.
+// describeUpdate lists what changed between the stored status and next, except for failed checks, which followChecksLocked reports: checks turning green, a merge conflict appearing or clearing, the branch falling behind its base, unseen activity, and closure.
 func describeUpdate(g *group, next protocol.ChangeRequestSnapshot) ([]string, []string) {
 	if g.seenSet == nil && len(g.SeenActivity) > 0 {
 		g.seenSet = make(map[string]struct{}, len(g.SeenActivity))
@@ -398,12 +429,11 @@ func describeUpdate(g *group, next protocol.ChangeRequestSnapshot) ([]string, []
 		}
 	}
 	changes, seen := diffStatusWithSet(g.Snapshot, g.SeenActivity, g.seenSet, next)
-	if len(changes) == 0 {
-		return nil, seen
-	}
-	texts := make([]string, len(changes))
-	for i, c := range changes {
-		texts[i] = c.text
+	var texts []string
+	for _, c := range changes {
+		if !c.failure {
+			texts = append(texts, c.text)
+		}
 	}
 	return texts, seen
 }
@@ -412,6 +442,8 @@ func describeUpdate(g *group, next protocol.ChangeRequestSnapshot) ([]string, []
 type statusChange struct {
 	kind string
 	text string
+	// failure marks a check that failed.
+	failure bool
 }
 
 // diffStatus is the status diff shared by session watches and schedule PR triggers: it compares the previous status and seen activity with next and returns the changes plus the updated seen activity.
@@ -448,7 +480,7 @@ func diffStatusWithSet(prev protocol.ChangeRequestStatus, seenActivity []string,
 		if c.URL != "" {
 			line += " (" + c.URL + ")"
 		}
-		add(protocol.PRChangeCI, line)
+		changes = append(changes, statusChange{kind: protocol.PRChangeCI, text: line, failure: true})
 	}
 	if next.ChecksState == "passed" && (prev.ChecksState != "passed" || prev.HeadSha != next.HeadSha) {
 		add(protocol.PRChangeCI, fmt.Sprintf("Checks passed on %s.", next.HeadSha))
@@ -545,6 +577,7 @@ func (w *Watches) apply(url string, snap protocol.ChangeRequestSnapshot) {
 		return
 	}
 	w.stale[url] = false
+	defer func() { w.followChecksLocked(g, time.Now()) }()
 	snap.ChangeRequestStatus = carryMergeState(g.Snapshot, snap.ChangeRequestStatus)
 	changes, seen := describeUpdate(g, snap)
 	if len(changes) == 0 {
@@ -610,7 +643,7 @@ func (w *Watches) handOffLocked(url string, d *digest) {
 		if !ok {
 			continue
 		}
-		text := strings.Join(append([]string{"Kaji change request update for " + url}, events...), "\n")
+		text := strings.Join(append([]string{digestTitle + url}, events...), "\n")
 		go func(id, msg string) {
 			if err := w.deps.Deliver(id, msg); err != nil {
 				w.deps.Logf("prwatch: deliver update for %s to %s: %v", url, id, err)
@@ -618,6 +651,12 @@ func (w *Watches) handOffLocked(url string, d *digest) {
 		}(sessionID, text)
 	}
 }
+
+// digestTitle opens every digest.
+const digestTitle = "Kaji change request update for "
+
+// IsDigest reports whether a prompt is a digest of this package and not something the user wrote.
+func IsDigest(text string) bool { return strings.HasPrefix(text, digestTitle) }
 
 func (w *Watches) persistLocked() error {
 	list := make([]group, 0, len(w.groups))

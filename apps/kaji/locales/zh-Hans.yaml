@@ -1470,6 +1470,8 @@ paletteSnooze:
   message: "稍后…"
 paletteNothingToRewind:
   message: "没有可回退到的提示"
+chatMessageGone:
+  message: "这条消息已不在对话中"
 chatNothingToExport:
   message: "没有可导出的对话"
 composerFreshConversation:
@@ -4629,6 +4631,10 @@ settingsUsageLimitAutoResume:
   message: 用量上限重置后自动继续
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续
+settingsFailedChecks:
+  message: 把失败的检查交给会话
+settingsFailedChecksDetail:
+  message: "会话创建的拉取请求检查失败时，会话自动开始修复，最多连续三次"
 settingsReviewAutoSend:
   message: 自动发送审查结果
 settingsReviewAutoSendDetail:
@@ -6004,6 +6010,10 @@ eventLockGranted:
   message: "已获得锁 {name}"
 eventLockLost:
   message: "已失去锁 {name}"
+eventChecksFailed:
+  message: "{name} 的检查失败了"
+eventChecksGivenUp:
+  message: "{name} 的检查试了三次仍然失败。要继续，请给会话发一条消息。"
 eventShowMessage:
   message: "显示消息"
 chatTurnTook:
