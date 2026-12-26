@@ -194,6 +194,7 @@ Agents you manage are now called sessions.
 - The large message box keeps Send and its other buttons in view when the window is small.
 - In a short window the Review tab keeps its room for the diff: the comments fold to one line under it, which opens them.
 - The daemon's process number shows as a whole number, and a folder with several repositories no longer offers a Push that does nothing.
+- When a page cannot be loaded, Kaji's browser says why and offers to try again, and the session that opened it is told at once instead of going on with the page before.
 
 ### Connected computers
 
