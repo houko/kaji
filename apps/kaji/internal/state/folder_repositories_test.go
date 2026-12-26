@@ -100,6 +100,7 @@ func TestRepositoriesAreReadWithPauses(t *testing.T) {
 
 	// Refresh does not wait, and looks for them anew.
 	report(1)
+	app.WaitUntil(5*time.Second, func() bool { return lists() == first+2 })
 	before := lists()
 	s.SearchRepositories()
 	app.WaitUntil(5*time.Second, func() bool { return lists() == before+1 && d.searches() == 1 })
