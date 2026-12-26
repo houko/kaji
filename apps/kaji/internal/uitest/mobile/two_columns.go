@@ -32,6 +32,15 @@ func MobileTwoColumns(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// The first one gets longer than any of the windows below.
+	for _, ask := range []string{"Which step fails", "What does the token hold", "How long does it live", "Where is it kept", "Who may renew it"} {
+		if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: first.Session.ID, Text: ask}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cl.WaitForFinish(ctx, first.Session.ID, 20000); err != nil {
+			t.Fatal(err)
+		}
+	}
 	app.WaitFor("id:phone-no-page", 5*time.Second)
 	beside := func(what string) {
 		t.Helper()
@@ -76,12 +85,17 @@ func MobileTwoColumns(t *testing.T) {
 	app.WaitForGone("id:btn-mobile-back", 3*time.Second)
 	app.WaitFor("id:session-conversation", 3*time.Second)
 
-	// 4. Turned, folded and unfolded again, the conversation keeps its draft, and folded it has the window to itself.
+	// 4. Turned, folded and unfolded again, the conversation keeps its draft and the place it was scrolled back to, and folded it has the window to itself.
+	app.ScrollTo("id:session-conversation", core.Point{Y: 120})
+	app.WaitFor("id:thread-latest", 3*time.Second)
 	kept := func(what string) {
 		t.Helper()
 		app.Settle()
 		if got := app.Find("id:session-composer-input").Props.Value; got != "Keep this draft" {
 			t.Fatalf("%s: the draft is %q", what, got)
+		}
+		if at := app.Find("id:session-conversation").Offset.Y; at < 60 || !app.Exists("id:thread-latest") {
+			t.Fatalf("%s: the conversation went from where it was read to %v", what, at)
 		}
 	}
 	app.Resize(744, 1133)
@@ -104,4 +118,12 @@ func MobileTwoColumns(t *testing.T) {
 	if app.Exists("id:phone-tabs-column") {
 		t.Fatal("a phone on its side shows two columns")
 	}
+
+	// 6. A tablet's keyboard sends with Command and Return.
+	app.Resize(1024, 768)
+	app.Settle()
+	app.Focus("id:session-composer-input")
+	app.Key("mod+enter")
+	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:session-composer-input").Props.Value == "" })
+	app.WaitFor("id:session-conversation >> text:Keep this draft", 5*time.Second)
 }
