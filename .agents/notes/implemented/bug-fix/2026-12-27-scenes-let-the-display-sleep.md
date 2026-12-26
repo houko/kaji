@@ -21,4 +21,4 @@ The display follows the system's setting in every scene. A person who watches th
 
 ## Verification
 
-`TestKajiDisplaySleep` opens the campus, the city, the beach, the office and the canvas of a swarm at work, the last on a desktop and on a phone, and reads every hold the app took from the headless platform. Without the change every one of these scenes fails.
+`TestKajiDisplaySleep` opens the campus, the city, the beach, the office and the canvas of a swarm at work, the last on a desktop and on a phone, and reads every hold the app took from the headless platform.
