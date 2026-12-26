@@ -39,11 +39,18 @@ type SharedMcpServer struct {
 	SignedIn bool `json:"signedIn,omitempty"`
 }
 
-var mcpServerNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
-
 // ValidMcpServerName reports whether every agent takes name for an MCP server. "kaji" is the daemon's own.
 func ValidMcpServerName(name string) bool {
-	return mcpServerNamePattern.MatchString(name) && !strings.EqualFold(name, "kaji")
+	if len(name) == 0 || len(name) > 64 {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return !strings.EqualFold(name, "kaji")
 }
 
 // NormalizeMcpServer fills in the type of a server from its command or URL and checks that it can be started or reached.
@@ -78,6 +85,9 @@ var mcpSecretPattern = regexp.MustCompile(`\$\{([A-Z_][A-Z0-9_]*)\}`)
 func ExpandMcpSecrets(c McpServerConfig, secrets map[string]string) (McpServerConfig, []string) {
 	var missing []string
 	expand := func(s string) string {
+		if !strings.Contains(s, "${") {
+			return s
+		}
 		return mcpSecretPattern.ReplaceAllStringFunc(s, func(ref string) string {
 			name := ref[2 : len(ref)-1]
 			if v, ok := secrets[name]; ok {

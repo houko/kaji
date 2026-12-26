@@ -383,10 +383,17 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 
 	handleNotification := func(msg *stdiorpc.Request) {
 		// The threads of sub-agents report here too. They are not this turn, which goes on when they end; only their tokens and the files they ask to change count.
-		thread := codexNoteThread(msg.Params)
-		resMu.Lock()
-		own := thread == "" || threadID == "" || thread == threadID
-		resMu.Unlock()
+		var own bool
+		if tb, ok := codexNoteThreadBytes(msg.Params); ok {
+			resMu.Lock()
+			own = len(tb) == 0 || threadID == "" || string(tb) == threadID
+			resMu.Unlock()
+		} else {
+			thread := codexNoteThread(msg.Params)
+			resMu.Lock()
+			own = thread == "" || threadID == "" || thread == threadID
+			resMu.Unlock()
+		}
 		if !own && msg.Method != "thread/tokenUsage/updated" && msg.Method != "item/started" {
 			return
 		}

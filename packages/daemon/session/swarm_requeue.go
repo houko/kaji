@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
@@ -43,14 +45,95 @@ func (m *Manager) SetSwarmRetryDelay(d time.Duration) {
 
 // sentence makes one line of s that ends like a sentence.
 func sentence(s string) string {
-	s = strings.Join(strings.Fields(s), " ")
-	if r := []rune(s); len(r) > swarmDetailLimit {
-		s = string(r[:swarmDetailLimit]) + "…"
+	// Fast path for short, already-collapsed ASCII ending in sentence punctuation.
+	if len(s) <= swarmDetailLimit {
+		ascii := true
+		prevSpace := true
+		clean := true
+		for i := 0; i < len(s); i++ {
+			c := s[i]
+			if c >= utf8.RuneSelf {
+				ascii = false
+				break
+			}
+			if c == ' ' {
+				if prevSpace {
+					clean = false
+				}
+				prevSpace = true
+			} else if c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f' {
+				clean = false
+				prevSpace = true
+			} else {
+				prevSpace = false
+			}
+		}
+		if ascii && clean && !prevSpace {
+			last := s[len(s)-1]
+			if last == '.' || last == '!' || last == '?' {
+				return s
+			}
+			return s + "."
+		}
 	}
-	if s == "" || strings.ContainsAny(s[len(s)-1:], ".!?") || strings.HasSuffix(s, "…") {
-		return s
+
+	var b strings.Builder
+	b.Grow(min(len(s)+1, swarmDetailLimit*2+4))
+	runes := 0
+	inSpace := true
+	started := false
+	truncated := false
+	var lastRune rune
+	for i := 0; i < len(s); {
+		var r rune
+		var sz int
+		if s[i] < utf8.RuneSelf {
+			c := s[i]
+			if c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\v' || c == '\f' {
+				inSpace = true
+				i++
+				continue
+			}
+			r, sz = rune(c), 1
+		} else {
+			r, sz = utf8.DecodeRuneInString(s[i:])
+			if unicode.IsSpace(r) {
+				inSpace = true
+				i += sz
+				continue
+			}
+		}
+		if started && inSpace {
+			if runes == swarmDetailLimit {
+				truncated = true
+				break
+			}
+			b.WriteByte(' ')
+			runes++
+		}
+		if runes == swarmDetailLimit {
+			truncated = true
+			break
+		}
+		started = true
+		inSpace = false
+		b.WriteString(s[i : i+sz])
+		lastRune = r
+		runes++
+		i += sz
 	}
-	return s + "."
+	if b.Len() == 0 {
+		return ""
+	}
+	if truncated {
+		b.WriteString("…")
+		return b.String()
+	}
+	if lastRune == '.' || lastRune == '!' || lastRune == '?' || lastRune == '…' {
+		return b.String()
+	}
+	b.WriteByte('.')
+	return b.String()
 }
 
 // takeUpSwarmTask makes a queued task that ok accepts count as at work.

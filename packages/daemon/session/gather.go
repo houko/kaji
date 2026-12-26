@@ -222,8 +222,15 @@ func shareOfReports(report string, n int) string {
 		return report
 	}
 	limit := max(600, 12*finishNotificationMessageLimit/n)
-	if r := []rune(report); len(r) > limit {
-		return string(r[:limit]) + "\n[shortened; use get_session_activity for the full response]"
+	if len(report) <= limit {
+		return report
+	}
+	count := 0
+	for i := range report {
+		if count == limit {
+			return report[:i] + "\n[shortened; use get_session_activity for the full response]"
+		}
+		count++
 	}
 	return report
 }
