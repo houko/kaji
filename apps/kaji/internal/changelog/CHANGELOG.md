@@ -145,6 +145,8 @@ Agents you manage are now called sessions.
 - A bot can no longer give a bot it creates more permissions than it has itself.
 - Updating a plugin works for annotated Git tags, leaves a switched-off plugin off without starting it, and no longer waits for programs its build left running.
 - A plugin whose server ended is shown as failed even while a program it started still runs.
+- One damaged record no longer hides all your schedules, boards or plugins: the others are listed, and the daemon log names the damaged one.
+- Deleting a workflow also removes its run history, and a run that was still queued ends as canceled.
 
 ## 0.1.1 - 2026-12-25
 
