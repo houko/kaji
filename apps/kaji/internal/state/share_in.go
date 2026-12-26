@@ -235,7 +235,6 @@ func (sh *ShareInState) Send(id string, target ShareTarget, text string, keep []
 	_ = sh.LastHost.Set(target.HostID)
 
 	// Open the chat the share went to, where it shows as waiting until the host takes it.
-	app.Cloudflare.Close()
 	app.ActiveNav.Set(NavWorkspace)
 	app.ActivePane.Set(PaneChat)
 	if target.SessionID != "" {
@@ -253,6 +252,8 @@ func (sh *ShareInState) Send(id string, target ShareTarget, text string, keep []
 		app.SelectedSessionID.Set("")
 	}
 	app.Outbox.Enqueue(target.HostID, entry)
+	// The share is sent whether or not the user stays on the page over its chat.
+	app.Cloudflare.Leave(func() {})
 }
 
 // SelectHost makes hostID the active host, connecting to it, so the share sheet lists its sessions and workspaces.

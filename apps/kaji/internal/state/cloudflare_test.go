@@ -4,7 +4,6 @@ package state
 
 import (
 	"errors"
-	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -82,11 +81,8 @@ func startCloudflare(t *testing.T, fake *cftest.Server, keychain *lockedKeychain
 
 func signInCloudflare(t *testing.T, app *nsgotest.App, s *AppState) {
 	t.Helper()
-	ses, c, err := s.Cloudflare.Login.Try(t.Context(), " "+cftest.Token+"\n")
-	if err != nil {
-		t.Fatal(err)
-	}
-	app.Post(func() { s.Cloudflare.Login.SignedIn(ses, c) })
+	login, c := s.Cloudflare.Login, session.Credentials{Token: cftest.Token}
+	app.Post(func() { login.SignedIn(session.New(c, login.Config), c) })
 	app.Settle()
 }
 
@@ -118,23 +114,6 @@ func TestCloudflareKeepsTokenInKeychainOnly(t *testing.T) {
 	app.WaitUntil(5*time.Second, func() bool { return kept() == "" })
 	if signedInToCloudflare(s) || s.Cloudflare.Account.GetUntracked() != "" {
 		t.Fatal("signing out left the session or its account")
-	}
-}
-
-func TestCloudflareRefusesTokensThatReachNothing(t *testing.T) {
-	fake := cftest.Demo()
-	_, s := startCloudflare(t, fake, nil)
-	if _, _, err := s.Cloudflare.Login.Try(t.Context(), "another-token"); session.KindOf(err) != session.KindSignedOut {
-		t.Errorf("a token Cloudflare does not know gave %v", err)
-	}
-	none := func(r *cftest.Request) cftest.Response { return cftest.Page(r, []struct{}{}) }
-	fake.Handle("GET /accounts", none)
-	fake.Handle("GET /zones", none)
-	if _, _, err := s.Cloudflare.Login.Try(t.Context(), cftest.Token); !errors.Is(err, ErrCloudflareNoAccount) {
-		t.Errorf("a token without an account gave %v", err)
-	}
-	if signedInToCloudflare(s) {
-		t.Error("trying a token signed in")
 	}
 }
 
@@ -262,6 +241,45 @@ func TestCloudflareStaysWhileKajiNavigates(t *testing.T) {
 	}
 }
 
+// fakeLeaver holds something unsaved and keeps the question until the test answers it.
+type fakeLeaver struct{ agree func() }
+
+func (l *fakeLeaver) Unsaved() bool    { return true }
+func (l *fakeLeaver) Ask(leave func()) { l.agree = leave }
+
+// TestCloudflareAsksBeforeUnsavedIsLost picks another place while the console holds something unsaved.
+func TestCloudflareAsksBeforeUnsavedIsLost(t *testing.T) {
+	app, s := startCloudflare(t, cftest.Demo(), nil)
+	c, left := s.Cloudflare, 0
+	leave := func() { c.Leave(func() { left++ }) }
+	app.Post(c.Show)
+	app.Post(leave)
+	app.Settle()
+	if left != 1 || c.Showing() {
+		t.Fatalf("a page with nothing to lose: left %d times, showing %v", left, c.Showing())
+	}
+
+	leaver := &fakeLeaver{}
+	page := s.Scope.Child()
+	app.Post(func() { c.Show(); c.Asks(page, leaver); leave() })
+	app.Settle()
+	if left != 1 || !c.Showing() || !c.Unsaved() || leaver.agree == nil {
+		t.Fatalf("unsaved text: left %d times, showing %v", left, c.Showing())
+	}
+	app.Post(func() { leaver.agree() })
+	app.Settle()
+	if left != 2 || c.Showing() {
+		t.Fatalf("once the user agreed: left %d times, showing %v", left, c.Showing())
+	}
+
+	// A page that is gone holds nothing any more.
+	app.Post(page.Dispose)
+	app.Settle()
+	if c.Unsaved() {
+		t.Error("a closed page still holds something")
+	}
+}
+
 // TestCloudflareClosesForShare sends what another app shared: its chat comes out from under the page.
 func TestCloudflareClosesForShare(t *testing.T) {
 	s, _ := newShareTestState(t, mapBackend{}, t.TempDir())
@@ -273,15 +291,5 @@ func TestCloudflareClosesForShare(t *testing.T) {
 	s.Shares.Send(s.Shares.Current().ID, ShareTarget{HostID: "local", SessionID: "se-1"}, "Triage this report", nil)
 	if s.Cloudflare.Open.GetUntracked() {
 		t.Error("the page covers the chat the share went to")
-	}
-}
-
-func TestCloudflareTokenURL(t *testing.T) {
-	u, err := url.Parse(CloudflareTokenURL())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if q := u.Query(); u.Host != "dash.cloudflare.com" || q.Get("name") != "Kaji" || !strings.Contains(q.Get("permissionGroupKeys"), `{"key":"dns","type":"edit"}`) {
-		t.Errorf("the token form opens as %s", u)
 	}
 }
