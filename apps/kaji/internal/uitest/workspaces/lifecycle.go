@@ -205,13 +205,7 @@ func FileObservationVisualAcceptance(t *testing.T) {
 }
 
 func TerminalDepthVisualAcceptance(t *testing.T) {
-	// A zsh of its own: no user config, history or machine name in the terminal, and Kaji's shell integration restores this ZDOTDIR.
-	zdotdir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(zdotdir, ".zshrc"), []byte("PROMPT='%1~ %# '\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("ZDOTDIR", zdotdir)
-	t.Setenv("SHELL", "/bin/zsh")
+	fixture.QuietShell(t)
 	app, d := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
@@ -244,6 +238,8 @@ func TerminalDepthVisualAcceptance(t *testing.T) {
 			return err == nil && strings.Contains(res.Output, text)
 		}
 	}
+	// Keys sent before the prompt can be lost while the shell starts.
+	app.WaitUntil(10*time.Second, captureHas(" %"))
 	report := func(state string) {
 		t.Helper()
 		// Ctrl-U first drops what waits at the prompt, such as a dropped path.

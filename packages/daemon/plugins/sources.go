@@ -25,6 +25,7 @@ import (
 const (
 	sourceCommandTimeout = 5 * time.Minute
 	maxBuildOutputBytes  = 16 * 1024
+	toolExitGrace        = 2 * time.Second
 )
 
 // ParsedSource is a classified install source.
@@ -84,10 +85,21 @@ func runTool(ctx context.Context, dir string, name string, args ...string) (stri
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	setProcessGroup(cmd)
+	cmd.Cancel = func() error {
+		killProcessGroup(cmd)
+		return nil
+	}
+	// A process that outlives the command and holds its output must not keep the installation waiting.
+	cmd.WaitDelay = toolExitGrace
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 	err := cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) {
+		// The command itself succeeded.
+		err = nil
+	}
 	text := strings.TrimSpace(out.String())
 	if err != nil {
 		if len(text) > maxBuildOutputBytes {
@@ -321,14 +333,7 @@ func (m *Manager) activate(st stagedSource, id string, inst *protocol.PluginInst
 	inst.Root = finalRoot
 	inst.Revision = st.revision
 	inst.InstalledAt = time.Now().UTC()
-	p, err := m.installDirectory(filepath.Join(finalRoot, rel), id, inst)
-	if err != nil {
-		return p, err
-	}
-	if !enabled {
-		return m.SetEnabled(p.ID, false)
-	}
-	return p, nil
+	return m.installDirectory(filepath.Join(finalRoot, rel), id, inst, enabled)
 }
 
 // InstallSource installs a plugin from a directory, Git, or npm source. idOverride replaces the manifest id; ref selects the initial Git branch, tag, or commit.
@@ -339,7 +344,7 @@ func (m *Manager) InstallSource(ctx context.Context, req protocol.PluginSourceIn
 	}
 	switch src.Kind {
 	case "directory":
-		return m.installDirectory(src.Path, req.ID, &protocol.PluginInstallation{Kind: "directory", Spec: src.Spec})
+		return m.installDirectory(src.Path, req.ID, &protocol.PluginInstallation{Kind: "directory", Spec: src.Spec}, true)
 	case "git":
 		st, err := m.stageGit(ctx, src.Remote, req.Ref, src.Subdir, req.ID)
 		if err != nil {
@@ -474,7 +479,8 @@ func gitRemoteRevision(ctx context.Context, root, remote, ref string) (string, e
 	if _, err := runTool(ctx, root, "git", "fetch", "--quiet", remote, target); err != nil {
 		return "", err
 	}
-	return runTool(ctx, root, "git", "rev-parse", "FETCH_HEAD")
+	// An annotated tag is an object of its own; the checkout is compared by the commit it names.
+	return runTool(ctx, root, "git", "rev-parse", "FETCH_HEAD^{commit}")
 }
 
 // ApplyUpdates applies reviewed proposals. Each is checked against the installed revision first; a mismatch is reported as stale and nothing changes. A failed build keeps the running version.
@@ -525,12 +531,13 @@ func (m *Manager) applyOne(ctx context.Context, pr protocol.PluginUpdateProposal
 		return res
 	}
 	// Recheck after the slow acquisition so a concurrent update is not overwritten.
-	if cur, ok := m.get(pr.PluginID); !ok || cur.Installation == nil || cur.Installation.Revision != pr.ExpectedRevision {
+	cur, ok := m.get(pr.PluginID)
+	if !ok || cur.Installation == nil || cur.Installation.Revision != pr.ExpectedRevision {
 		_ = os.RemoveAll(st.root)
 		res.Outcome, res.Error = "stale", "installed revision changed during the update"
 		return res
 	}
-	updated, err := m.activate(st, p.ID, &inst, p.Enabled)
+	updated, err := m.activate(st, p.ID, &inst, cur.Enabled)
 	if err != nil {
 		res.Outcome, res.Error = "failed", err.Error()
 		return res

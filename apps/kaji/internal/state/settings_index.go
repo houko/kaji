@@ -108,6 +108,7 @@ func literalTitle(title string) func(locales.Messages) string {
 // SettingsIndex lists every setting, section by section in the order the rows show.
 var SettingsIndex = []SettingEntry{
 	{"general.language", SettingsGeneral, locales.Messages.Language, []string{"locale", "english", "chinese", "japanese"}},
+	{"general.translate-replies", SettingsGeneral, locales.Messages.SettingsTranslateReplies, []string{"language", "translation", "translate", "automatic"}},
 	{"general.enter-to-send", SettingsGeneral, locales.Messages.SettingsEnterToSend, []string{"return", "newline", "composer"}},
 	{"general.terminal-hooks", SettingsGeneral, locales.Messages.SettingsTerminalHooks, []string{"claude code", "codex", "opencode", "terminal"}},
 	{"general.browser-tools", SettingsGeneral, locales.Messages.SettingsBrowserTools, []string{"browser", "mcp"}},
@@ -180,9 +181,11 @@ var SettingsIndex = []SettingEntry{
 	{"metadata.selection", SettingsModels, locales.Messages.MetadataSelection, []string{"metadata", "titles", "branch names", "commit messages"}},
 	{"metadata.model", SettingsModels, locales.Messages.MetadataModel, []string{"metadata", "model"}},
 	{"metadata.recaps", SettingsModels, locales.Messages.MetadataRecaps, []string{"recap", "summary", "idle"}},
+	{"metadata.titles-follow", SettingsModels, locales.Messages.MetadataTitlesFollow, []string{"title", "name", "rename", "session"}},
 	{"metadata.instructions", SettingsModels, locales.Messages.MetadataInstructions, []string{"metadata", "commit messages", "conventions"}},
 
 	{"skills.bundle", SettingsProfiles, locales.Messages.SkillsBundleTitle, []string{"skills", "install"}},
+	{"skills.repository", SettingsProfiles, locales.Messages.SkillsRepoTitle, []string{"skills", "install", "github"}},
 
 	{"session-tools.enabled", SettingsSessionTools, locales.Messages.SettingsKajiTools, []string{"mcp", "tools", "orchestration"}},
 	{"session-tools.group-" + protocol.KajiToolGroupOrchestration, SettingsSessionTools, locales.Messages.SettingsToolGroupOrchestration, []string{"mcp", "subagents", "queues"}},
@@ -212,6 +215,7 @@ var SettingsIndex = []SettingEntry{
 	{"studio.practice-hour", SettingsStudio, locales.Messages.SettingsStudioPracticeHour, []string{"practice", "hour", "schedule"}},
 	{"studio.leads", SettingsStudio, locales.Messages.SettingsStudioLeads, []string{"heads", "leads", "names", "cycle"}},
 
+	{"worktrees.folder", SettingsWorktrees, locales.Messages.SettingsWorktreeFolder, []string{"worktree", "folder", "directory", "disk", "path", "location"}},
 	{"cleanup.merged", SettingsWorktrees, locales.Messages.SettingsCleanupMerged, []string{"cleanup", "worktree", "merged"}},
 	{"cleanup.inactive-days", SettingsWorktrees, locales.Messages.SettingsCleanupInactive, []string{"cleanup", "worktree", "archive"}},
 	{"cleanup.inactive-action", SettingsWorktrees, locales.Messages.SettingsCleanupInactiveAction, []string{"cleanup", "archive", "delete"}},
@@ -223,6 +227,7 @@ var SettingsIndex = []SettingEntry{
 	{"integrations.github-issues", SettingsIntegrations, literalTitle("GitHub Issues"), []string{"github", "issues", "gh", "tasks"}},
 	{"integrations.linear", SettingsIntegrations, literalTitle("Linear"), []string{"linear", "issues", "tasks", "token"}},
 	{"integrations.jira", SettingsIntegrations, literalTitle("Jira"), []string{"jira", "atlassian", "issues", "tasks"}},
+	{"integrations.cloudflare", SettingsIntegrations, literalTitle("Cloudflare"), []string{"cloudflare", "dns", "domains", "workers", "pages", "r2", "d1"}},
 
 	{"hosts.nodes", SettingsHosts, locales.Messages.NodesTitle, []string{"node", "daemon", "status", "health", "load", "uptime", "version", "workers", "cluster", "load balancer", "drain", "roll back", "limits"}},
 	{"hosts.add", SettingsHosts, locales.Messages.HostAdd, []string{"host", "ssh", "remote"}},
@@ -251,6 +256,7 @@ var SettingsIndex = []SettingEntry{
 	{"daemon.keep-awake", SettingsDaemon, locales.Messages.DaemonKeepAwake, []string{"sleep", "caffeinate", "awake"}},
 	{"daemon.running-work", SettingsDaemon, locales.Messages.DaemonRunningWork, []string{"daemon", "update", "busy"}},
 	{"daemon.update-restarts", SettingsDaemon, locales.Messages.DaemonUpdateRestartsPerDay, []string{"daemon", "update", "restart"}},
+	{"daemon.proxy", SettingsDaemon, locales.Messages.SettingsProxy, []string{"proxy", "network", "http", "https", "socks", "vpn", "firewall"}},
 	{"daemon.resource-warnings", SettingsDaemon, locales.Messages.SettingsHostPressure, []string{"memory", "disk", "cpu"}},
 	{"daemon.placement", SettingsDaemon, locales.Messages.SettingsPlacementAccept, []string{"automatic", "load", "balance", "tasks"}},
 	{"daemon.placement-sessions", SettingsDaemon, locales.Messages.SettingsPlacementSessions, []string{"limit", "cap", "concurrent"}},
@@ -285,6 +291,8 @@ func (s *AppState) HasSetting(id string) bool {
 	switch id {
 	case "about.local-update":
 		return s.LocalUpdate != nil
+	case "integrations.cloudflare":
+		return s.Cloudflare != nil
 	case "general.crash-reports":
 		return errtrack.Supported
 	case "notifications.live-activity", "notifications.live-approvals":

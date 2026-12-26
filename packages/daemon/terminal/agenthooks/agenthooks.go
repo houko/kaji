@@ -308,6 +308,10 @@ func writeIfChanged(path string, data []byte) (bool, error) {
 	if cur, err := os.ReadFile(path); err == nil && bytes.Equal(cur, data) {
 		return false, nil
 	}
+	// The settings may be a link to where the user keeps their dotfiles, which is where they belong then.
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return false, err
 	}

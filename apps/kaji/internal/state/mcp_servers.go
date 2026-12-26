@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -39,6 +40,9 @@ func McpDraftOf(c protocol.McpServerConfig) McpDraft {
 	return McpDraft{Target: McpTarget(c), Values: strings.Join(lines, "\n")}
 }
 
+// plainMcpWord matches a word that the shell rules leave as it is. "${NAME}" names a secret, "{NAME}" an input of a server of the directory, and both stay readable.
+var plainMcpWord = regexp.MustCompile(`^([A-Za-z0-9_./:=@,+%-]|\$?\{[A-Za-z0-9_-]+\})+$`)
+
 // McpTarget is the command line or URL of a server.
 func McpTarget(c protocol.McpServerConfig) string {
 	if c.URL != "" {
@@ -49,8 +53,7 @@ func McpTarget(c protocol.McpServerConfig) string {
 	}
 	words := make([]string, 0, len(c.Args)+1)
 	for _, w := range append([]string{c.Command}, c.Args...) {
-		// "${NAME}" names a secret and stays readable; the shell rules below leave it as it is.
-		if strings.Trim(w, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-./:=@,+%${}") == "" && w != "" {
+		if plainMcpWord.MatchString(w) {
 			words = append(words, w)
 			continue
 		}
@@ -68,6 +71,14 @@ var ErrMcpValues = errors.New("invalid value line")
 
 // Config parses the draft over prev, the server it edits, whose remaining settings it keeps.
 func (d McpDraft) Config(prev protocol.McpServerConfig) (protocol.McpServerConfig, error) {
+	c, err := d.parse(prev)
+	if err != nil {
+		return c, err
+	}
+	return protocol.NormalizeMcpServer(c)
+}
+
+func (d McpDraft) parse(prev protocol.McpServerConfig) (protocol.McpServerConfig, error) {
 	out := protocol.McpServerConfig{AlwaysLoad: prev.AlwaysLoad}
 	sep := "="
 	if d.IsURL() {
@@ -109,7 +120,7 @@ func (d McpDraft) Config(prev protocol.McpServerConfig) (protocol.McpServerConfi
 			out.Env = values
 		}
 	}
-	return protocol.NormalizeMcpServer(out)
+	return out, nil
 }
 
 // ListMcpServers hands the shared MCP servers of one scope to done on the UI thread.
@@ -172,8 +183,73 @@ func (s *AppState) DeleteMcpServer(srv protocol.SharedMcpServer, done func()) {
 	}()
 }
 
-// TestMcpServer lets the host start or reach a server and hands done the outcome in the app's language.
-func (s *AppState) TestMcpServer(srv protocol.SharedMcpServer, done func(ok bool, text string)) {
+// McpOutcome is what a test of a server or a sign-in to it came to, in the app's language.
+type McpOutcome struct {
+	OK   bool
+	Text string
+	// NeedsSignIn means the server works once somebody signed in to it.
+	NeedsSignIn bool
+}
+
+func (s *AppState) mcpOutcome(res protocol.McpServerTestResponse, err error) McpOutcome {
+	switch {
+	case err != nil:
+		return McpOutcome{Text: err.Error()}
+	case res.NeedsSignIn:
+		return McpOutcome{Text: locales.McpNeedsSignIn(s.Scope), NeedsSignIn: true}
+	case res.Error != "":
+		return McpOutcome{Text: res.Error}
+	}
+	return McpOutcome{OK: true, Text: locales.McpWorks(s.Scope, len(res.Tools))}
+}
+
+// SignInMcpServer opens the sign-in page of a server in the browser and hands done the outcome. The returned function gives up the wait for the user, after which done is not called.
+func (s *AppState) SignInMcpServer(srv protocol.SharedMcpServer, done func(McpOutcome)) (giveUp func()) {
+	cl := s.Client()
+	if cl == nil {
+		return func() {}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	go func() {
+		defer cancel()
+		res, err := cl.SignInMcpServer(ctx, srv, func(page string) {
+			s.Scope.Post(func() { s.Scope.OpenURL(page, nil) })
+		})
+		if errors.Is(err, context.Canceled) {
+			return
+		}
+		s.Scope.Post(func() {
+			out := s.mcpOutcome(res, err)
+			// A sign-in that failed can be tried again.
+			out.NeedsSignIn = !out.OK
+			done(out)
+		})
+	}()
+	return cancel
+}
+
+// SignOutMcpServer drops the host's sign-in to a server and calls done on success.
+func (s *AppState) SignOutMcpServer(srv protocol.SharedMcpServer, done func()) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		err := cl.SignOutMcpServer(ctx, srv)
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			done()
+		})
+	}()
+}
+
+// TestMcpServer lets the host start or reach a server and hands done the outcome.
+func (s *AppState) TestMcpServer(srv protocol.SharedMcpServer, done func(McpOutcome)) {
 	cl := s.Client()
 	if cl == nil {
 		return
@@ -183,15 +259,6 @@ func (s *AppState) TestMcpServer(srv protocol.SharedMcpServer, done func(ok bool
 		ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
 		defer cancel()
 		res, err := cl.TestMcpServer(ctx, srv)
-		s.Scope.Post(func() {
-			switch {
-			case err != nil:
-				done(false, err.Error())
-			case res.Error != "":
-				done(false, res.Error)
-			default:
-				done(true, locales.McpWorks(s.Scope, len(res.Tools)))
-			}
-		})
+		s.Scope.Post(func() { done(s.mcpOutcome(res, err)) })
 	}()
 }

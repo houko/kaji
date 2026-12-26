@@ -3,8 +3,8 @@ package modelview
 import (
 	"context"
 	"errors"
-	"fmt"
 	"math"
+	"strconv"
 	"time"
 
 	"github.com/nsgo-dev/nsgo-game/pkg/math3d"
@@ -154,12 +154,32 @@ func viewport(cx *core.Scope, m *model, fail func()) core.Node {
 	bar := core.View{TestID: "model-zoom", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Padding: core.All(4)},
 		Children: []core.Node{
 			motion.IconButton{TestID: "model-minus", Icon: lucide.Minus, LabelFunc: func() string { return locales.ModelZoomOut(cx) }, OnPress: func() { o.scale(.8); update() }},
-			theme.Textf(func() string { return fmt.Sprintf("%.0f%%", zoom.Get()*100) }, 13, ui.Semibold, colors.Text),
+			theme.Textf(func() string { return formatZoom(zoom.Get()) }, 13, ui.Semibold, colors.Text),
 			motion.IconButton{TestID: "model-plus", Icon: lucide.Plus, LabelFunc: func() string { return locales.ModelZoomIn(cx) }, OnPress: func() { o.scale(1.25); update() }},
 			motion.IconButton{TestID: "model-reset", Icon: lucide.RotateCcw, LabelFunc: func() string { return locales.ModelReset(cx) }, OnPress: func() { o = home(); update() }},
 		},
 	}
 	return core.View{Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{canvas, bar}}
+}
+
+var zoomPercentCache [801]string
+
+func init() {
+	for i := range zoomPercentCache {
+		zoomPercentCache[i] = strconv.Itoa(i) + "%"
+	}
+}
+
+// formatZoom formats a zoom factor as "%.0f%%" without fmt.Sprintf overhead.
+func formatZoom(z float32) string {
+	pct := math.RoundToEven(float64(z * 100))
+	if pct >= 0 && pct <= 800 && !math.Signbit(pct) {
+		return zoomPercentCache[int(pct)]
+	}
+	var buf [32]byte
+	b := strconv.AppendFloat(buf[:0], float64(z*100), 'f', 0, 64)
+	b = append(b, '%')
+	return string(b)
 }
 
 var lights = render3d.LightRig{

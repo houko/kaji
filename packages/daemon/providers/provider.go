@@ -3,7 +3,6 @@
 package providers
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"fmt"
@@ -785,6 +784,7 @@ func validatePathCache(pathEnv string) uint64 {
 
 // beginPathLookupBatch validates PATH directory timestamps once for a batch of provider lookups (such as Registry.Snapshots).
 func beginPathLookupBatch() (uint64, func()) {
+	refreshPath()
 	gen := validatePathCache(os.Getenv("PATH"))
 	if pathBatchDepth.Add(1) == 1 && batchStampDirty.Swap(false) {
 		batchStampMu.Lock()
@@ -807,6 +807,9 @@ func lookPathCached(name string) (string, bool) {
 	if strings.ContainsRune(name, '/') || strings.ContainsRune(name, filepath.Separator) {
 		p, err := exec.LookPath(name)
 		return p, err == nil
+	}
+	if pathBatchDepth.Load() == 0 {
+		refreshPath()
 	}
 	pathEnv := os.Getenv("PATH")
 	if pathBatchDepth.Load() > 0 {
@@ -957,13 +960,9 @@ func probeBinaryVersion(_ context.Context, bin string) string {
 			go func(path string) {
 				tctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 				defer cancel()
-				cmd := exec.CommandContext(tctx, path, "--version")
-				var buf bytes.Buffer
-				cmd.Stdout = &buf
-				cmd.Stderr = &buf
 				ver := ""
-				if err := cmd.Run(); err == nil {
-					line := strings.TrimSpace(strings.Split(buf.String(), "\n")[0])
+				if out, err := versionOutput(exec.CommandContext(tctx, path, "--version")); err == nil {
+					line := firstLine(out)
 					if len(line) > 48 {
 						line = line[:48]
 					}

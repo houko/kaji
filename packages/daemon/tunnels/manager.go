@@ -25,6 +25,8 @@ import (
 var (
 	cloudflareURLRe = regexp.MustCompile(`https://[a-zA-Z0-9-]+\.trycloudflare\.com`)
 	httpsURLRe      = regexp.MustCompile(`https://[a-zA-Z0-9.-]+(?::\d+)?(?:/[^\s]*)?`)
+	funnelURLRe     = regexp.MustCompile(`https://[a-zA-Z0-9.-]+\.ts\.net(?::\d+)?(?:/[^\s]*)?`)
+	funnelSetupRe   = regexp.MustCompile(`https://login\.tailscale\.com/\S+`)
 )
 
 // readyTimeout bounds how long Expose waits for a provider to print its public URL before returning a connecting exposure.
@@ -39,7 +41,9 @@ type Provider struct {
 	Binary      string // executable looked up on PATH unless overridden by SetBinaryPath
 	Stability   string // "ephemeral" | "stable"
 	URLPattern  *regexp.Regexp
-	Args        func(localURL string, target protocol.TunnelExposureTarget) []string
+	// SetupPattern, unless nil, finds the page on which the user has to allow the tunnel first, which the CLI then waits for.
+	SetupPattern *regexp.Regexp
+	Args         func(localURL string, target protocol.TunnelExposureTarget) []string
 }
 
 func builtinProviders() []Provider {
@@ -57,13 +61,14 @@ func builtinProviders() []Provider {
 			},
 		},
 		{
-			ID:          "tailscale",
-			Label:       "Tailscale Funnel",
-			Description: "Public HTTPS on this machine's tailnet name",
-			DocsURL:     "https://tailscale.com/kb/1223/funnel",
-			Binary:      "tailscale",
-			Stability:   "stable",
-			URLPattern:  httpsURLRe,
+			ID:           "tailscale",
+			Label:        "Tailscale Funnel",
+			Description:  "Public HTTPS on this machine's tailnet name",
+			DocsURL:      "https://tailscale.com/kb/1223/funnel",
+			Binary:       "tailscale",
+			Stability:    "stable",
+			URLPattern:   funnelURLRe,
+			SetupPattern: funnelSetupRe,
 			Args: func(localURL string, _ protocol.TunnelExposureTarget) []string {
 				return []string{"funnel", "--https=443", localURL}
 			},
@@ -77,6 +82,8 @@ type exposure struct {
 	startedAt *time.Time
 	cancel    context.CancelFunc
 	cmd       *exec.Cmd
+	// ready is closed once the URL is known, and ended once the CLI has exited.
+	ready, ended chan struct{}
 }
 
 type cachedBin struct {
@@ -98,6 +105,8 @@ type providerSlot struct {
 
 // Manager runs tunnel exposures keyed by exposure id, so several ports (daemon, workspace scripts, previews) can be public at once through any registered provider.
 type Manager struct {
+	// startMu is held from the look for a running exposure until a new one is listed, so that two requests for one do not both start it. It is taken before mu.
+	startMu         sync.Mutex
 	mu              sync.RWMutex
 	providers       map[string]Provider
 	sortedProviders []Provider
@@ -451,50 +460,71 @@ func (m *Manager) Expose(req protocol.TunnelExposureOpenRequest) (protocol.Tunne
 	}
 	target := protocol.TunnelExposureTarget{Host: host, Port: req.Port, Label: req.Label, Slug: req.Slug}
 
-	m.mu.Lock()
-	if cur, ok := m.exposures[id]; ok {
-		same := cur.snap.ProviderID == provider && cur.snap.Target.Host == host && cur.snap.Target.Port == req.Port
-		live := cur.snap.State == protocol.TunnelStateReady || cur.snap.State == protocol.TunnelStateConnecting
-		if same && live {
-			snap := cur.snap
-			m.mu.Unlock()
-			return snap, nil
-		}
+	m.startMu.Lock()
+	if cur, ok := m.Get(id); ok && cur.ProviderID == provider && cur.Target.Host == host && cur.Target.Port == req.Port &&
+		(cur.State == protocol.TunnelStateReady || cur.State == protocol.TunnelStateConnecting) {
+		m.startMu.Unlock()
+		return cur, nil
 	}
-	m.mu.Unlock()
 	m.Close(id)
-
-	bin, ok := m.resolveBinFresh(provider, true)
-	if !ok {
-		return protocol.TunnelExposure{}, fmt.Errorf("%s CLI not found on PATH", p.Binary)
+	e, err := m.start(id, p, target)
+	m.startMu.Unlock()
+	if err != nil {
+		return protocol.TunnelExposure{}, err
 	}
-	urlHost := host
-	if a, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil && a.Is6() {
+
+	timer := time.NewTimer(readyTimeout)
+	defer timer.Stop()
+	select {
+	case <-e.ready:
+	case <-e.ended:
+	case <-timer.C:
+	}
+	m.mu.Lock()
+	snap := e.snap
+	m.mu.Unlock()
+	switch snap.State {
+	case protocol.TunnelStateError:
+		return protocol.TunnelExposure{}, fmt.Errorf("%s: %s", p.Label, snap.Error)
+	case protocol.TunnelStateClosed:
+		return protocol.TunnelExposure{}, fmt.Errorf("%s: its command ended without an address", p.Label)
+	}
+	return snap, nil
+}
+
+// start runs p's CLI for target and lists it as the exposure id. The caller holds startMu.
+func (m *Manager) start(id string, p Provider, target protocol.TunnelExposureTarget) (*exposure, error) {
+	bin, ok := m.resolveBinFresh(p.ID, true)
+	if !ok {
+		return nil, fmt.Errorf("%s CLI not found on PATH", p.Binary)
+	}
+	urlHost := target.Host
+	if a, err := netip.ParseAddr(strings.Trim(target.Host, "[]")); err == nil && a.Is6() {
 		urlHost = "[" + a.String() + "]"
 	}
-	localURL := "http://" + urlHost + ":" + strconv.Itoa(req.Port)
+	localURL := "http://" + urlHost + ":" + strconv.Itoa(target.Port)
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, bin, p.Args(localURL, target)...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		cancel()
-		return protocol.TunnelExposure{}, err
+		return nil, err
 	}
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		cancel()
-		return protocol.TunnelExposure{}, err
+		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
 		cancel()
-		return protocol.TunnelExposure{}, err
+		return nil, err
 	}
 	now := time.Now().UTC()
 	startedAt := now
 	e := &exposure{
 		snap: protocol.TunnelExposure{
 			ID:         id,
-			ProviderID: provider,
+			ProviderID: p.ID,
 			Target:     target,
 			State:      protocol.TunnelStateConnecting,
 			Stability:  p.Stability,
@@ -505,18 +535,28 @@ func (m *Manager) Expose(req protocol.TunnelExposureOpenRequest) (protocol.Tunne
 		startedAt: &startedAt,
 		cancel:    cancel,
 		cmd:       cmd,
+		ready:     make(chan struct{}),
+		ended:     make(chan struct{}),
 	}
 	m.mu.Lock()
 	m.exposures[id] = e
 	m.mu.Unlock()
 	m.emit(e.snap)
 
-	readyCh := make(chan struct{})
 	var readyOnce sync.Once
 	requireHTTPS := p.URLPattern == cloudflareURLRe || p.URLPattern == httpsURLRe
 	scan := func(s *bufio.Scanner) {
 		for s.Scan() {
 			line := s.Text()
+			if p.SetupPattern != nil {
+				if page := p.SetupPattern.FindString(line); page != "" {
+					m.mu.Lock()
+					e.snap.Error = "it has to be allowed first; open " + page + " and start the tunnel again"
+					m.mu.Unlock()
+					cancel()
+					continue
+				}
+			}
 			if requireHTTPS && !strings.Contains(line, "https://") {
 				continue
 			}
@@ -536,18 +576,21 @@ func (m *Manager) Expose(req protocol.TunnelExposureOpenRequest) (protocol.Tunne
 			if changed {
 				m.emit(snap)
 			}
-			readyOnce.Do(func() { close(readyCh) })
+			readyOnce.Do(func() { close(e.ready) })
 		}
 	}
 	go scan(bufio.NewScanner(stdout))
 	go scan(bufio.NewScanner(stderr))
 	go func() {
 		err := cmd.Wait()
+		defer close(e.ended)
 		m.mu.Lock()
 		owned := m.exposures[id] == e
 		if owned {
 			e.snap.State = protocol.TunnelStateClosed
-			if err != nil && ctx.Err() == nil {
+			if e.snap.Error != "" {
+				e.snap.State = protocol.TunnelStateError
+			} else if err != nil && ctx.Err() == nil {
 				e.snap.State = protocol.TunnelStateError
 				e.snap.Error = err.Error()
 			}
@@ -559,17 +602,7 @@ func (m *Manager) Expose(req protocol.TunnelExposureOpenRequest) (protocol.Tunne
 			m.emit(snap)
 		}
 	}()
-
-	timer := time.NewTimer(readyTimeout)
-	defer timer.Stop()
-	select {
-	case <-readyCh:
-	case <-timer.C:
-	}
-	m.mu.Lock()
-	snap := e.snap
-	m.mu.Unlock()
-	return snap, nil
+	return e, nil
 }
 
 // Close stops an exposure and reports whether one existed.

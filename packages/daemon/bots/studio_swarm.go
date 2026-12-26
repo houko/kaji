@@ -374,9 +374,10 @@ type asciiLessonMatcher struct {
 	maxLen  int
 	lenMask uint64
 	allMask uint64
-	// bucketStart/bucketEnd index into terms sorted by first byte.
+	// bucketStart/bucketEnd index into terms sorted by first byte; bucketMask is the OR of term bits in each bucket.
 	bucketStart [128]uint8
 	bucketEnd   [128]uint8
+	bucketMask  [128]uint64
 	terms       [64]asciiLessonTerm
 	nTerms      int
 	wordBuf     [512]byte
@@ -468,7 +469,9 @@ func buildASCIILessonMatcherFromQueries(q1, q2, q3 string) (asciiLessonMatcher, 
 		fb := m.wordBuf[raw[i].off]
 		p := pos[fb]
 		pos[fb] = p + 1
-		m.terms[p] = asciiLessonTerm{off: raw[i].off, size: raw[i].size, bit: 1 << uint(i)}
+		bit := uint64(1) << uint(i)
+		m.terms[p] = asciiLessonTerm{off: raw[i].off, size: raw[i].size, bit: bit}
+		m.bucketMask[fb] |= bit
 	}
 	m.nTerms = nTerms
 	if m.nTerms == 64 {
@@ -494,9 +497,8 @@ func scanLessonASCII(text string, m *asciiLessonMatcher, mask uint64) uint64 {
 			return scanLessonASCIIFallback(text, i, m, mask)
 		}
 		start := i
-		bs, be := m.bucketStart[lb], m.bucketEnd[lb]
 		i++
-		if bs == be {
+		if m.bucketMask[lb]&^mask == 0 {
 			for i < n {
 				lc := asciiWordLower[text[i]]
 				if lc == 0 {
@@ -509,6 +511,7 @@ func scanLessonASCII(text string, m *asciiLessonMatcher, mask uint64) uint64 {
 			}
 			continue
 		}
+		bs, be := m.bucketStart[lb], m.bucketEnd[lb]
 		hasUpper := lb != text[start]
 		for i < n {
 			c := text[i]

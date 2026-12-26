@@ -14,7 +14,7 @@ func keepAwakeRow(cx *core.Scope, app *state.AppState) core.Node {
 	lc := app.Lifecycle
 	unavailable := func() bool {
 		st := lc.KeepAwake.Get()
-		return app.ConnStatus.Get() != "connected" || st.Mode == "" || !st.Supported
+		return st.Mode == "" || !st.Supported
 	}
 	return settingItem(cx, app, "daemon.keep-awake", motion.FormRow{
 		TitleFunc: func() string { return locales.DaemonKeepAwake(cx) },
@@ -26,6 +26,8 @@ func keepAwakeRow(cx *core.Scope, app *state.AppState) core.Node {
 			switch {
 			case st.Error != "":
 				return locales.DaemonKeepAwakeFailed(cx, st.Error)
+			case st.Partial:
+				return locales.DaemonKeepAwakePartial(cx)
 			case st.Active:
 				return locales.DaemonKeepAwakeActive(cx)
 			}

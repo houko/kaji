@@ -112,15 +112,23 @@ func forkClaudeTranscript(transcriptPath string, dropTurns int, targetText strin
 	return newID, nil
 }
 
+// claudeAside reports a transcript entry that is not part of the conversation: a note to the model, a compaction summary or what a subagent said.
+func claudeAside(e map[string]any) bool {
+	for _, flag := range []string{"isMeta", "isSidechain", "isCompactSummary"} {
+		if v, _ := e[flag].(bool); v {
+			return true
+		}
+	}
+	return false
+}
+
 // claudePromptText returns the text of a transcript entry that is a prompt the user (or Kaji on their behalf) sent, as opposed to tool results, meta entries, compaction summaries and subagent sidechains.
 func claudePromptText(e map[string]any) (string, bool) {
 	if e == nil || firstString(e, "type") != "user" {
 		return "", false
 	}
-	for _, flag := range []string{"isMeta", "isSidechain", "isCompactSummary"} {
-		if v, _ := e[flag].(bool); v {
-			return "", false
-		}
+	if claudeAside(e) {
+		return "", false
 	}
 	msg, _ := e["message"].(map[string]any)
 	if msg == nil {

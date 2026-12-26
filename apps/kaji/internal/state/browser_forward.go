@@ -231,6 +231,7 @@ func (b *BrowserState) watch(cx *core.Scope) {
 			b.dropForwards(id)
 		}
 	})
+	b.followUses(cx)
 	cx.Effect(func() {
 		host := b.app.ActiveHostID.Get()
 		cx.Untrack(func() { b.hostChanged(host) })

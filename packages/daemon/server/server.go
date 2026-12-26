@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -40,6 +41,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/githost"
 	"github.com/yldm-ai/kaji/packages/daemon/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/mcp"
+	"github.com/yldm-ai/kaji/packages/daemon/mcpdirectory"
 	"github.com/yldm-ai/kaji/packages/daemon/metadata"
 	"github.com/yldm-ai/kaji/packages/daemon/nettunnel"
 	"github.com/yldm-ai/kaji/packages/daemon/placement"
@@ -48,6 +50,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/profiles"
 	"github.com/yldm-ai/kaji/packages/daemon/prompts"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/proxyenv"
 	"github.com/yldm-ai/kaji/packages/daemon/remotedesktop"
 	"github.com/yldm-ai/kaji/packages/daemon/resources"
 	"github.com/yldm-ai/kaji/packages/daemon/review"
@@ -102,6 +105,8 @@ type Options struct {
 	ResourceThresholds     *resources.Thresholds
 	// MachineLoad overrides the machine status that placement measures (tests).
 	MachineLoad func() protocol.MachineStatus
+	// SleepAssertion replaces the OS lock that keeps the computer awake (tests).
+	SleepAssertion power.AcquireFunc
 	// Cloud replaces the clouds and machines of cloud nodes (tests).
 	Cloud *CloudOptions
 	// RemoteDesktopBackend replaces the OS screen capture and input backend (tests).
@@ -120,6 +125,8 @@ type Options struct {
 	DeployTarget func(workspaceID, target string) deployer.Target
 	// GitHub replaces the GitHub that the daemon signs in to (tests).
 	GitHub *GitHubOptions
+	// McpDirectory replaces the registry that the daemon searches for MCP servers (tests).
+	McpDirectory mcpdirectory.Client
 }
 
 // Daemon is the full Paseo-compatible local/remote session orchestration server.
@@ -184,7 +191,10 @@ type Daemon struct {
 	acpPathCached  map[string]bool
 
 	// awake holds the host sleep assertion per DaemonConfig.KeepAwake.
-	awake      *power.Holder
+	awake *power.Holder
+	// screenOn keeps the display on while someone watches it (see screenWatchedChanged).
+	screenOn   *power.Holder
+	screenOnMu sync.Mutex
 	unsubAwake func()
 	// gate tracks the work that blocks a restart and the prepare_restart hold (see update_gate.go).
 	gate updateGate
@@ -234,6 +244,7 @@ type Daemon struct {
 	gitHost    *githost.Service
 	deploys    *deploy.Service
 	googlework googleWorkState
+	mcpSignIns mcpSignIns
 	imports    *projectImports
 
 	dirSyncOnce sync.Once
@@ -302,7 +313,8 @@ type wsClient struct {
 	sendClosed    bool
 	sendCh        chan outboundFrame
 	bufBytes      atomic.Int64
-	pageMu        sync.Mutex // held while a history page waits for its turn
+	termBytes     atomic.Int64 // the part of bufBytes that is terminal output
+	pageMu        sync.Mutex   // held while a history page waits for its turn
 	closedFlag    atomic.Bool
 	mu            sync.Mutex
 	closed        bool
@@ -326,8 +338,9 @@ type wsClient struct {
 }
 
 type outboundFrame struct {
-	msgType websocket.MessageType
-	data    []byte
+	msgType  websocket.MessageType
+	data     []byte
+	terminal bool // output of a terminal, which termBytes counts
 }
 
 // Start bootstraps storage, providers, sessions, PTY worker, MCP server, scheduler, and HTTP/WS listeners.
@@ -419,11 +432,17 @@ func Start(opts Options) (*Daemon, error) {
 		Target:  opts.DeployTarget,
 	})
 	d.openLog()
+	if err := d.useProxy(nil); err != nil {
+		d.logger().Warn("the proxy is not in use", "err", err)
+	}
 	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
+	d.git.WorktreeRoot = d.worktreeRoot
 	d.imports = d.newProjectImports()
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
-	d.awake = d.newKeepAwake()
+	d.awake = d.newKeepAwake(opts.SleepAssertion)
+	d.screenOn = power.NewDisplayHolder()
 	d.skills = skills.NewManager(cfgMgr.HomeDir())
+	d.skills.Snapshot = d.git.RemoteSnapshot
 	// Refresh installed orchestration skills to this daemon's bundle; never installs fresh or deletes.
 	go func() { _, _ = d.skills.AutoUpdate() }()
 	d.plugins.SeedBuiltins()
@@ -601,6 +620,9 @@ func Start(opts Options) (*Daemon, error) {
 	})
 	d.schedules.ResumeQueuedTriggers()
 	d.boards.Start()
+	for _, ev := range d.sessions.TakeCutTurns() {
+		d.boards.TurnSettled(ev)
+	}
 	d.bots.Start()
 	d.reviews.Start()
 	d.recoverShipState()
@@ -649,6 +671,7 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc(terminalActivityPath, d.handleTerminalActivity)
 	d.setupTerminalActivity()
 	mux.Handle("/mcp/sessions", d.sessionMCPHandler())
+	mux.Handle(mcpServersPath+"{scope}/{name}", d.signedInMcpHandler())
 	mux.Handle(plugins.ToolsPathPrefix, d.plugins.ToolsHandler())
 	if opts.WebUIHandler != nil {
 		mux.Handle("/", opts.WebUIHandler)
@@ -669,6 +692,12 @@ func Start(opts Options) (*Daemon, error) {
 	d.httpServer = &http.Server{
 		Handler:           d.securityMiddleware(mux),
 		ReadHeaderTimeout: 15 * time.Second,
+		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
+			if c, ok := conn.(interface{ SetWriteBuffer(bytes int) error }); ok {
+				_ = c.SetWriteBuffer(socketSendBytes)
+			}
+			return ctx
+		},
 	}
 
 	buildSHA, _ := ExecutableSHA256()
@@ -800,6 +829,10 @@ func (d *Daemon) Close() {
 	}
 	d.stopConnectedHosts()
 	d.kiln.cancelAll()
+	if d.remoteDesktop != nil {
+		// Gives a fitted window its place back.
+		d.remoteDesktop.StopStreams("")
+	}
 	d.gitHost.Close()
 	d.deploys.Close()
 	d.googlework.closeAll()
@@ -862,6 +895,10 @@ func (d *Daemon) Close() {
 	d.lifecycle.stopAll()
 	if d.awake != nil {
 		d.awake.Close()
+	}
+	proxyenv.Set(nil, nil)
+	if d.screenOn != nil {
+		d.screenOn.Close()
 	}
 	if d.scripts != nil && !d.draining {
 		d.scripts.Close()
@@ -989,6 +1026,9 @@ func (d *Daemon) handleNoiseWS(w http.ResponseWriter, r *http.Request, meta conn
 	d.serveTransport(r.Context(), st, meta)
 }
 
+// socketSendBytes bounds what the system holds of a connection's output. By itself it takes several megabytes and lets the next write go on only once a good part of them is gone, which on a slow connection takes longer than writeTimeout although the client reads all the time.
+const socketSendBytes = 512 << 10
+
 // writeTimeout is how long a client may take to receive a message of size bytes. It grows with the message, so a slow connection gets a large one as well, such as the files of a pull.
 func writeTimeout(size int) time.Duration {
 	const slowestBytesPerSecond = 32 << 10
@@ -1042,6 +1082,9 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		for frame := range client.sendCh {
 			if client.bufBytes.Add(-int64(len(frame.data))) < 0 {
 				client.bufBytes.Store(0)
+			}
+			if frame.terminal {
+				client.termBytes.Add(-int64(len(frame.data)))
 			}
 			watchdog.arm(writeTimeout(len(frame.data)))
 			err := transport.Write(ctx, frame.msgType, frame.data)
@@ -1163,10 +1206,14 @@ func (c *wsClient) closeSend() {
 }
 
 func (c *wsClient) enqueue(msgType websocket.MessageType, data []byte) {
+	c.enqueueFrame(outboundFrame{msgType: msgType, data: data})
+}
+
+func (c *wsClient) enqueueFrame(frame outboundFrame) {
 	if c.closedFlag.Load() {
 		return
 	}
-	n := int64(len(data))
+	n := int64(len(frame.data))
 	c.sendMu.Lock()
 	if c.sendClosed {
 		c.sendMu.Unlock()
@@ -1183,8 +1230,11 @@ func (c *wsClient) enqueue(msgType websocket.MessageType, data []byte) {
 		return
 	}
 	c.bufBytes.Add(n)
+	if frame.terminal {
+		c.termBytes.Add(n)
+	}
 	select {
-	case c.sendCh <- outboundFrame{msgType: msgType, data: data}:
+	case c.sendCh <- frame:
 	default:
 		c.sendClosed = true
 		c.closedFlag.Store(true)
@@ -1274,6 +1324,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ScriptRunTarget:          true,
 			RunningScripts:           true,
 			ScriptOutput:             true,
+			SessionFiles:             true,
 			ChildSessionModel:        true,
 			BackupModels:             true,
 			SendFailedChecks:         true,
@@ -1301,28 +1352,35 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			AgentWorker:              d.agentWorkers != nil,
 			Placement:                true,
 			HostRules:                true,
+			Proxy:                    true,
+			WorktreeFolder:           true,
 			CloudNodes:               true,
 			ControlCenter:            true,
 			ControlPages:             true,
 			RemoteDesktop:            true,
 			RemoteDesktopVideo:       d.remoteVideo != nil,
+			RemoteDesktopFit:         d.remoteDesktop.CanFit(),
 			ProjectIcons:             true,
 			Kiln:                     true,
 			GoogleWork:               true,
 			ProjectImport:            true,
+			RepositorySkills:         true,
 			DemoWorkspace:            true,
 			GitHost:                  true,
 			IssueCards:               true,
+			BoardProjects:            true,
 			SessionBrief:             true,
 			SaveFileData:             true,
 			Deploy:                   true,
 			AddFiles:                 true,
 			FileRanges:               true,
+			RunningTerminals:         true,
 			IdempotentSteer:          true,
 			FileQuotes:               true,
 			ImprovePrompts:           true,
 			TranslateReplies:         true,
 			SwarmStatus:              true,
+			McpDirectory:             true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),
@@ -1467,6 +1525,22 @@ func (pe *pooledSessionEncoder) writeValue(v any) error {
 			return nil
 		}
 		if out, ok := appendFetchTimelineResponseJSONFast(pe.scratch[:0], x); ok {
+			pe.scratch = out
+			pe.buf.Write(out)
+			return nil
+		}
+	case protocol.UsageHistory:
+		if out, ok := appendUsageHistoryJSONFast(pe.scratch[:0], &x); ok {
+			pe.scratch = out
+			pe.buf.Write(out)
+			return nil
+		}
+	case *protocol.UsageHistory:
+		if x == nil {
+			pe.buf.WriteString("null")
+			return nil
+		}
+		if out, ok := appendUsageHistoryJSONFast(pe.scratch[:0], x); ok {
 			pe.scratch = out
 			pe.buf.Write(out)
 			return nil
@@ -2173,7 +2247,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			ProjectID string `json:"projectId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
+		servers, _ := d.store.ListMcpServers(protocol.SecretScopeProject, req.ProjectID)
 		err := d.store.DeleteProject(req.ProjectID)
+		if err == nil {
+			for _, srv := range servers {
+				err = errors.Join(err, d.endMcpSignIn(ctx, srv))
+			}
+		}
 		d.sendSessionReply(client, protocol.MsgProjectRemoveResp, sm.RequestID, rawJSONRemovedTrue, err)
 
 	case protocol.MsgDirSuggestReq:
@@ -2751,39 +2831,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			TerminalID string `json:"terminalId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		// Output that arrives before the snapshot is on its way waits for it: the snapshot does not have it, and would put the screen back to before it.
-		var feedMu sync.Mutex
-		var early [][]byte
-		started := false
-		info, snap, detach, err := d.terminals.Attach(req.TerminalID, client.id, terminal.Subscriber{
-			OnOutput: func(slot uint8, data []byte) {
-				frame := protocol.EncodeTerminalFrame(protocol.TerminalOpOutput, slot, data)
-				feedMu.Lock()
-				defer feedMu.Unlock()
-				if !started {
-					early = append(early, frame)
-					return
-				}
-				client.enqueue(websocket.MessageBinary, frame)
-			},
-		})
-		if err != nil {
-			d.sendSessionReply(client, protocol.MsgTerminalAttachResp, sm.RequestID, info, err)
-			return
+		st, info, err := d.attachTerminal(client, req.TerminalID)
+		d.sendSessionReply(client, protocol.MsgTerminalAttachResp, sm.RequestID, info, err)
+		if err == nil {
+			go st.send()
 		}
-		if !client.onClose(req.TerminalID, detach) {
-			return
-		}
-		d.sendSessionReply(client, protocol.MsgTerminalAttachResp, sm.RequestID, info, nil)
-		if len(snap) > 0 {
-			client.enqueue(websocket.MessageBinary, protocol.EncodeTerminalFrame(protocol.TerminalOpOutput, info.Slot, snap))
-		}
-		feedMu.Lock()
-		defer feedMu.Unlock()
-		for _, frame := range early {
-			client.enqueue(websocket.MessageBinary, frame)
-		}
-		early, started = nil, true
 
 	case protocol.MsgTerminalKillReq:
 		var req struct {
@@ -2976,15 +3028,22 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonStatusResp, sm.RequestID, status, nil)
 
 	case protocol.MsgDaemonConfigGetReq:
-		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, publicDaemonConfig(d.cfgMgr.Config()), nil)
+		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, d.clientConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		// A client that predates auto_update, placement, projects, turn_repeat_calls, turn_retries or backup_models sends the config without it, which must not change it.
+		// A client that predates auto_update, placement, projects, proxy, worktrees, turn_repeat_calls, turn_retries or backup_models sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels)}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels)}
 		err := json.Unmarshal(sm.Data, &next)
 		if err == nil {
 			next.Placement, err = placementFromClient(sm.Data, current.Placement)
+		}
+		var proxy *url.URL
+		if err == nil {
+			proxy, err = takeProxyPassword(&next.Proxy)
+		}
+		if err == nil && next.Worktrees != current.Worktrees {
+			err = checkWorktreeFolder(next.Worktrees)
 		}
 		if err != nil {
 			d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, nil, err)
@@ -3001,6 +3060,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
 		}
 		if err == nil {
+			err = d.useProxy(proxy)
 			d.replaceProviders()
 			d.plugins.SetGlobalEnabled(saved.PluginsEnabled)
 			d.awake.SetMode(saved.KeepAwakeMode())
@@ -3008,7 +3068,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.remoteDesktopConfigChanged(saved)
 			go d.schedules.LimitsChanged()
 		}
-		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, publicDaemonConfig(saved), err)
+		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, d.clientConfig(saved), err)
 
 	case protocol.MsgTailnetReq:
 		var req protocol.TailnetRequest
@@ -3029,6 +3089,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgDaemonReloadReq:
 		cfg, err := d.cfgMgr.Reload()
 		if err == nil {
+			err = d.useProxy(nil)
 			d.replaceProviders()
 			d.plugins.SetGlobalEnabled(cfg.PluginsEnabled)
 			d.awake.SetMode(cfg.KeepAwakeMode())
@@ -3036,7 +3097,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.remoteDesktopConfigChanged(cfg)
 			go d.schedules.LimitsChanged()
 		}
-		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, publicDaemonConfig(cfg), err)
+		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, d.clientConfig(cfg), err)
 
 	case protocol.MsgImportProviderSessionReq:
 		var req protocol.CreateSessionRequest
@@ -3172,8 +3233,11 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 		return protocol.Workspace{}, creationRejectedError{err}
 	}
 	// Asked now, because a project may have become a repository after it was added. Whoever asked for a worktree must not get a session that edits the directory itself.
+	var repositories []string
 	if req.CreateWorktree && !d.git.IsGitRepo(ctx, source) {
-		return protocol.Workspace{}, creationRejectedError{notARepository(source)}
+		if repositories, err = d.folderWorktreeSources(ctx, source, req, groupID); err != nil {
+			return protocol.Workspace{}, creationRejectedError{err}
+		}
 	}
 	if proj == nil {
 		p, err := d.createProject(ctx, protocol.CreateProjectRequest{Path: absCwd})
@@ -3204,7 +3268,14 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 		}
 	}
 	var untrusted *protocol.UntrustedWorkspaceSource
-	if req.CreateWorktree {
+	if len(repositories) > 0 {
+		wctx, release := d.creationService().untilStopped(ctx)
+		absCwd, branch, err = d.createFolderWorktrees(wctx, proj.Path, repositories, req)
+		release()
+		if err != nil {
+			return protocol.Workspace{}, err
+		}
+	} else if req.CreateWorktree {
 		wctx, release := d.creationService().untilStopped(ctx)
 		wt, err := d.createWorkspaceWorktree(wctx, proj.Path, req, baseBranch)
 		release()
@@ -3268,6 +3339,9 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	if kind == protocol.WorkspaceKindWorktree {
 		ws.OriginalWorkDir = proj.Path
 		d.prepareWorktreeLifecycle(&ws, proj)
+	}
+	if len(repositories) > 0 {
+		ws.OriginalWorkDir, ws.RepositoryWorktrees = proj.Path, repositories
 	}
 	savedWS, err := d.store.SaveWorkspace(ws)
 	if err != nil {

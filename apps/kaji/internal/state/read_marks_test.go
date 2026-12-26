@@ -3,8 +3,8 @@ package state
 import "testing"
 
 func TestReadMarksOutliveTheApp(t *testing.T) {
-	backend := mapBackend{}
-	s := newComposerTestState(backend)
+	backend, q := mapBackend{}, &postQueue{}
+	s := newComposerTestStateOn(backend, q.post)
 	s.Chat.Read.Set("se-1", 40)
 	s.Chat.Read.Set("se-2", 7)
 	s.ActiveHostID.Set("studio")
@@ -12,10 +12,8 @@ func TestReadMarksOutliveTheApp(t *testing.T) {
 		t.Fatalf("another host's session was read as far as %d", got)
 	}
 	s.ActiveHostID.Set("local")
-	s.Chat.Read.forget("se-2")
-	if err := s.Chat.Read.store.Set(s.Chat.Read.marks); err != nil {
-		t.Fatal(err)
-	}
+	s.Chat.Read.forget(s.Chat.Read.key("se-2"))
+	q.drainUntil(t, "the marks are stored", func() bool { return len(s.Chat.Read.store.GetUntracked()) > 0 })
 
 	next := newComposerTestState(backend)
 	if got := next.Chat.Read.At("se-1"); got != 40 {

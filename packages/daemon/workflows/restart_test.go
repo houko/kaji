@@ -3,11 +3,13 @@
 package workflows
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -128,6 +130,105 @@ func TestStepCutShortByTheDaemonFailsTheRun(t *testing.T) {
 		t.Fatalf("runs = %+v, %v", runs, err)
 	}
 	if got := runs[0]; got.Status != "failed" || got.Error == "" || got.Steps[0].Status != "failed" || got.Steps[1].Status != "pending" {
+		t.Fatalf("the run = %+v", got)
+	}
+}
+
+// saveNewerRuns fills the history of a workflow with runs that started and ended after every other run.
+func saveNewerRuns(t *testing.T, st *store.Store, workflowID string) {
+	t.Helper()
+	now := time.Now().UTC()
+	for i := range 220 {
+		started := now.Add(time.Duration(i) * time.Millisecond)
+		if err := st.SaveWorkflowRun(protocol.WorkflowRun{ID: fmt.Sprintf("wfrun-newer-%d", i), WorkflowID: workflowID, Status: "completed", StartedAt: started, FinishedAt: &started}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func atGate(r protocol.WorkflowRun) bool { return r.Status == "waiting_gate" }
+
+func TestRestartTakesUpRunsOlderThanTheRecentHistory(t *testing.T) {
+	for name, src := range map[string]string{
+		"steps":  "id: old\nsteps:\n  - id: ask\n    kind: gate\n",
+		"states": "id: old\ninitial: ask\nstates:\n  ask:\n    kind: gate\n    on:\n      approve: done\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := openStore(t)
+			eng, w := newTestEngine(t, st, nil)
+			wf, err := eng.Save(protocol.WorkflowSpec{YAMLSource: src})
+			if err != nil {
+				t.Fatal(err)
+			}
+			run, err := eng.Run(wf.ID, t.TempDir(), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w.waitFor(t, run.ID, atGate)
+			eng.Close()
+			saveNewerRuns(t, st, wf.ID)
+
+			next, w := newTestEngine(t, st, nil)
+			w.waitFor(t, run.ID, atGate)
+			if err := next.ResolveGate(run.ID, "approve"); err != nil {
+				t.Fatal(err)
+			}
+			if got := w.waitFor(t, run.ID, finished); got.Status != "completed" {
+				t.Fatalf("the run = %+v", got)
+			}
+		})
+	}
+}
+
+func TestQueuedRunOlderThanTheRecentHistoryStarts(t *testing.T) {
+	st := openStore(t)
+	eng, w := newTestEngine(t, st, nil)
+	wf, err := eng.Save(protocol.WorkflowSpec{YAMLSource: "id: old\ninitial: ask\nsubject:\n  key: one\n  on_conflict: queue\nstates:\n  ask:\n    kind: gate\n    on:\n      approve: done\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := eng.Run(wf.ID, t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.waitFor(t, first.ID, atGate)
+	queued, err := eng.Run(wf.ID, t.TempDir(), nil)
+	if err != nil || queued.Status != "queued" {
+		t.Fatalf("second run = %+v, %v", queued, err)
+	}
+	canceled, err := eng.Run(wf.ID, t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saveNewerRuns(t, st, wf.ID)
+	if err := eng.Cancel(canceled.ID); err != nil {
+		t.Errorf("cancel a queued run: %v", err)
+	}
+	if err := eng.ResolveGate(first.ID, "approve"); err != nil {
+		t.Fatal(err)
+	}
+	w.waitFor(t, queued.ID, atGate)
+}
+
+func TestRestartFailsAWaitingRunWhoseWorkflowChanged(t *testing.T) {
+	st := openStore(t)
+	eng, w := newTestEngine(t, st, nil)
+	wf, err := eng.Save(protocol.WorkflowSpec{YAMLSource: "id: grown\nsteps:\n  - id: ask\n    kind: gate\n"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := eng.Run(wf.ID, t.TempDir(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.waitFor(t, run.ID, atGate)
+	if _, err := eng.Save(protocol.WorkflowSpec{YAMLSource: "id: grown\nsteps:\n  - id: first\n    kind: shell\n    command: echo hi\n  - id: ask\n    kind: gate\n"}); err != nil {
+		t.Fatal(err)
+	}
+	eng.Close()
+
+	_, w = newTestEngine(t, st, nil)
+	if got := w.waitFor(t, run.ID, finished); got.Status != "failed" || got.Error == "" || got.PendingGate != nil || got.Steps[0].Status != "failed" {
 		t.Fatalf("the run = %+v", got)
 	}
 }

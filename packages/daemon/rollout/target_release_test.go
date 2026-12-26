@@ -58,7 +58,52 @@ func TestReleaseTargetNeedsTheKeyOfInstalledDaemons(t *testing.T) {
 	}
 }
 
-// releaseTarget returns a Release for s whose latest release holds the desktop files, with a stand-in for gh that downloads them.
+// `github` publishes releases of Kaji, and nothing but Kaji's own repository gets them.
+func TestGitHubTargetPublishesReleasesOfKaji(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GH_TOKEN", "gh-token")
+	t.Setenv("GH_CONFIG_DIR", t.TempDir())
+	t.Setenv(backendrelease.KeyVariable, "")
+	const kaji = "git@github.com:yldm-ai/kaji.git"
+	for _, c := range []struct {
+		source, repo string
+		release      bool
+	}{
+		{kaji, "", true},
+		{kaji, "YLDM-ai/kaji", true},
+		{kaji, "me/builds", false},
+		{"https://github.com/me/kaji", "", false},
+		{"https://github.com/me/kaji", "yldm-ai/kaji", false},
+	} {
+		target, err := NewTarget(t.Context(), protocol.RolloutConfig{Target: "github", GitHub: protocol.RolloutGitHubConfig{Repo: c.repo}}, c.source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release, ok := target.(*Release)
+		if ok != c.release {
+			t.Errorf("%+v: got %T", c, target)
+		}
+		if !ok {
+			continue
+		}
+		var source Source
+		if release.Bind(&source); release.Signed() || !source.Release || source.Key != nil {
+			t.Errorf("%+v: signed without a key, source %+v", c, source)
+		}
+	}
+	// A wrong key is a mistake and not a wish for an unsigned release.
+	other, _ := testKey(t)
+	t.Setenv(backendrelease.KeyVariable, other)
+	if _, err := NewTarget(t.Context(), protocol.RolloutConfig{Target: "github"}, kaji); err == nil || !strings.Contains(err.Error(), "installed daemons trust") {
+		t.Fatalf("error %v", err)
+	}
+}
+
+// releaseTarget returns a Release for s whose latest release holds the desktop files, with a stand-in for gh that lists them.
 func releaseTarget(t *testing.T, s *releases) (*Release, string) {
 	t.Helper()
 	srv := httptest.NewServer(s)
@@ -77,9 +122,8 @@ func releaseTarget(t *testing.T, s *releases) (*Release, string) {
 	scripts, bin := filepath.Join(origin, ".github", "scripts"), t.TempDir()
 	gh := `#!/bin/sh
 [ "$GITHUB_REPOSITORY" = o/r ] || exit 1
-while [ "$1" != --dir ]; do shift; done
-cd "$2" && touch kaji-0.2.0.7-macos-arm64.dmg appcast-macos_arm64.xml install.sh kaji-0.2.0.8-windows-x64-setup.exe appcast-windows_x64.xml install.ps1 kaji-cli-windows-amd64.exe nsgo-update.yaml
-for f in *; do echo desktop > "$f"; done
+cd "$(dirname "$0")" && echo desktop > desktop
+for f in kaji-0.2.0.7-macos-arm64.dmg appcast-macos_arm64.xml install.sh kaji-0.2.0.8-windows-x64-setup.exe appcast-windows_x64.xml install.ps1 kaji-cli-windows-amd64.exe nsgo-update.yaml; do echo "$f file://$PWD/desktop e1eb72e080d8498fb7988921455ab4e66cc25cefd4b1a802446ed9e798e18b8b"; done
 `
 	if err := errors.Join(os.MkdirAll(scripts, 0o755), os.WriteFile(filepath.Join(scripts, "carry-desktop.sh"), carry, 0o644), os.WriteFile(filepath.Join(bin, "gh"), []byte(gh), 0o700)); err != nil {
 		t.Fatal(err)
@@ -96,9 +140,10 @@ for f in *; do echo desktop > "$f"; done
 		t.Fatal(err)
 	}
 	target := &Release{gitHub: &gitHub{client: client, owner: "o", repo: "r", tagCommit: true}}
-	_, target.key = testKey(t)
+	_, key := testKey(t)
+	target.key = &key
 	target.Bind(&source)
-	if source.Key == nil {
+	if source.Key == nil || !source.Release {
 		t.Fatal("the source builds no releases")
 	}
 	return target, head
@@ -184,6 +229,27 @@ func TestRelease(t *testing.T) {
 	}
 }
 
+func TestUnsignedReleaseBecomesTheLatest(t *testing.T) {
+	s := &releases{files: map[int64][]byte{}, next: 100, latest: "v0.2.0.170", list: []*github.RepositoryRelease{{ID: 1, TagName: "v0.2.0.170"}}}
+	target, head := releaseTarget(t, s)
+	target.key = nil
+	b := releaseBuild(t, head, "0.2.0.171")
+	b.Index = ""
+	if err := errors.Join(target.Upload(t.Context(), b), target.Promote(t.Context(), b)); err != nil {
+		t.Fatal(err)
+	}
+	rel := s.list[1]
+	if rel.TagName != "v0.2.0.171" || rel.Draft || rel.Prerelease || s.latest != rel.TagName {
+		t.Fatalf("%+v, latest %s", rel, s.latest)
+	}
+	if !strings.Contains(rel.GetBody(), "not signed for automatic updates") {
+		t.Fatalf("notes %q", rel.GetBody())
+	}
+	if len(rel.Assets) != len(releasePlatforms)+8 || slices.ContainsFunc(rel.Assets, func(a *github.ReleaseAsset) bool { return a.GetName() == backendrelease.Index }) {
+		t.Fatalf("files %v", rel.Assets)
+	}
+}
+
 // TestSignedIndexIsAccepted signs with the NSGo command that a release build uses.
 func TestSignedIndexIsAccepted(t *testing.T) {
 	tool := filepath.Join(t.TempDir(), "nsgo")
@@ -264,11 +330,137 @@ func TestOnlyABuildThatWorksIsReleased(t *testing.T) {
 				if err := <-done; err != nil {
 					t.Fatal(err)
 				}
-				if ro := state(t, dir).Rollout; target.calls != c.want || (ro.Released != nil) != c.released {
-					t.Fatalf("%d promotions, want %d; rollout %+v", target.calls, c.want, ro)
+				if pub := publication(t, dir); target.calls != c.want || (pub != nil && pub.Released != nil) != c.released {
+					t.Fatalf("%d promotions, want %d; publication %+v", target.calls, c.want, pub)
+				}
+				// Nothing is uploaded that did not work on the nodes.
+				if target.uploads != c.want {
+					t.Fatalf("%d uploads, want %d", target.uploads, c.want)
 				}
 			})
 		})
+	}
+}
+
+func publication(t *testing.T, dir string) *Publication {
+	t.Helper()
+	pub, err := LoadPublication(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pub
+}
+
+// slowTarget is a target whose uploads take until gate is closed, or fail while it is offline.
+type slowTarget struct {
+	fakeTarget
+	gate     chan struct{}
+	started  []string
+	promoted []string
+}
+
+func (s *slowTarget) Upload(ctx context.Context, b Build) error {
+	s.started = append(s.started, b.Commit)
+	select {
+	case <-s.gate:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *slowTarget) Promote(_ context.Context, b Build) error {
+	s.promoted = append(s.promoted, b.Commit)
+	return nil
+}
+
+// TestASlowUploadHoldsNothingBack covers that the nodes get every merge while an upload hangs, that the newest build is the next one published, and that a restart goes on with the upload.
+func TestASlowUploadHoldsNothingBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		f := &fixture{head: "c0"}
+		node := &recorder{}
+		f.nodes = []Node{node}
+		target := &slowTarget{gate: make(chan struct{})}
+		watch := func(fn func()) {
+			ctx, cancel := context.WithCancel(t.Context())
+			r := f.runner(t, dir)
+			r.Target = target
+			done := make(chan error, 1)
+			go func() { done <- r.Watch(ctx) }()
+			fn()
+			cancel()
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		}
+		watch(func() {
+			pause(time.Second)
+			for _, commit := range []string{"c1", "c2", "c3"} {
+				f.head = commit
+				pause(3 * time.Minute)
+				if ro := state(t, dir).Rollout; ro.Commit != commit || ro.Phase != PhaseDone || node.has != "v-"+commit {
+					t.Fatalf("%s waits for an upload: %+v, the node has %s", commit, ro, node.has)
+				}
+			}
+			if pub := publication(t, dir); fmt.Sprint(target.started) != "[c1]" || pub.Build.Commit != "c1" || pub.Released != nil {
+				t.Fatalf("uploads %v, publication %+v", target.started, pub)
+			}
+		})
+		// The restart asks for c3 again and leaves c2 out, which is not wanted any more.
+		watch(func() {
+			pause(10 * time.Second)
+			close(target.gate)
+			pause(10 * time.Second)
+		})
+		if pub := publication(t, dir); fmt.Sprint(target.promoted) != "[c1 c3]" || pub.Build.Commit != "c3" || pub.Released == nil || pub.Error != "" {
+			t.Fatalf("published %v, publication %+v", target.promoted, pub)
+		}
+	})
+}
+
+// recorder is a node that takes every build.
+type recorder struct{ has string }
+
+func (*recorder) ID() string   { return "n" }
+func (*recorder) Name() string { return "n" }
+func (n *recorder) Roll(_ context.Context, b Build, _ bool) Result {
+	if n.has == b.Version {
+		return Result{Outcome: Current, Version: n.has}
+	}
+	from := n.has
+	n.has = b.Version
+	return Result{Outcome: Rolled, From: from, Version: n.has}
+}
+
+func TestNowPublishesBeforeItEnds(t *testing.T) {
+	for _, failures := range []int{0, 1} {
+		dir, target := t.TempDir(), &promoter{failures: failures}
+		f := &fixture{head: "c1", nodes: []Node{&recorder{}}}
+		r := f.runner(t, dir)
+		r.Target = target
+		ro, err := r.Now(t.Context())
+		pub := publication(t, dir)
+		if err != nil || ro.Phase != PhaseDone || target.calls != 1 || (pub.Released != nil) != (failures == 0) || (pub.Error != "") != (failures == 1) {
+			t.Fatalf("%d failures: %v, rollout %+v, publication %+v", failures, err, ro, pub)
+		}
+	}
+}
+
+func TestAnOfferedNumberIsUsedUp(t *testing.T) {
+	dir := t.TempDir()
+	f := &fixture{head: "c1", nodes: []Node{&fakeNode{id: "0", results: []Result{{Outcome: Failed, Detail: "crashed"}}}}}
+	for _, step := range []struct{ version, newest string }{{"0.2.0.171-dev.3", ""}, {"0.2.0.171", "0.2.0.171"}, {"0.2.0.99", "0.2.0.171"}, {"0.3.0.100", "0.3.0.100"}} {
+		r := f.runner(t, dir)
+		r.Build = func(_ context.Context, commit string) (Build, error) {
+			return Build{Commit: commit, Version: step.version}, nil
+		}
+		if _, err := r.Now(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := state(t, dir).Newest; got != step.newest {
+			t.Fatalf("after %s: %q, want %q", step.version, got, step.newest)
+		}
 	}
 }
 

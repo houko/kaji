@@ -363,7 +363,7 @@ func (s *AppState) offerPermissionActions(ev protocol.SessionAttentionEvent, n *
 	decide := func(dec protocol.PermissionDecision) func() {
 		return func() {
 			s.Toasts.Dismiss(id)
-			s.AnswerNotificationAction(core.NotificationResponse{NotificationID: id, ActionID: string(dec)})
+			s.AnswerNotificationAction(core.NotificationResponse{NotificationID: id, ActionID: string(dec)}, false)
 		}
 	}
 	s.Toasts.Show(ui.ToastContent{
@@ -396,8 +396,11 @@ func (s *AppState) offerPermissionActions(ev protocol.SessionAttentionEvent, n *
 	})
 }
 
-// AnswerNotificationAction answers the permission request a notification's Allow once or Deny names, when this window showed the notification.
-func (s *AppState) AnswerNotificationAction(r core.NotificationResponse) {
+// AnswerNotificationAction does what the user chose on a notification: it answers the permission request that Allow once or Deny names, when this window showed the notification, or replies to the session. main is set for the main window, which also takes the replies of windows that are gone.
+func (s *AppState) AnswerNotificationAction(r core.NotificationResponse, main bool) {
+	if s.answerNotificationReply(r, main) {
+		return
+	}
 	dec := protocol.PermissionDecision(r.ActionID)
 	pa, ok := s.permissionActions[r.NotificationID]
 	if !ok || dec != protocol.PermissionAllowOnce && dec != protocol.PermissionDeny {

@@ -3,6 +3,7 @@
 package metadata
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -153,6 +156,214 @@ func BenchmarkSessionTitlePrompt(b *testing.B) {
 	}
 }
 
+type benchMetadataProvider struct {
+	id    string
+	snap  protocol.ProviderSnapshotEntry
+	reply string
+}
+
+func (p *benchMetadataProvider) ID() string { return p.id }
+func (p *benchMetadataProvider) Snapshot(context.Context) protocol.ProviderSnapshotEntry {
+	return p.snap
+}
+func (p *benchMetadataProvider) Capabilities() protocol.AgentCapabilityFlags {
+	return protocol.AgentCapabilityFlags{}
+}
+func (p *benchMetadataProvider) ListProviderSessions(context.Context, string) ([]protocol.ProviderSessionSummary, error) {
+	return nil, nil
+}
+func (p *benchMetadataProvider) RunTurn(_ context.Context, _ providers.TurnRequest, _ providers.EventSink) (providers.TurnResult, error) {
+	return providers.TurnResult{LastText: p.reply}, nil
+}
+
+type benchMetadataSource struct {
+	p     *benchMetadataProvider
+	snaps []protocol.ProviderSnapshotEntry
+}
+
+func (s benchMetadataSource) Get(id string) (providers.Provider, bool) {
+	if id == s.p.id {
+		return s.p, true
+	}
+	return nil, false
+}
+
+func (s benchMetadataSource) Snapshots(context.Context) []protocol.ProviderSnapshotEntry {
+	return s.snaps
+}
+
+func makeBenchMarkdownReply() string {
+	var sb strings.Builder
+	sb.WriteString("## Summary of Changes\n\n")
+	for i := range 6 {
+		fmt.Fprintf(&sb, "Updated `packages/daemon/metadata/service_%d.go` and verified retry behavior in [the design doc](https://example.com/docs/retry?step=%d&mode=fast).\n\n", i, i)
+		sb.WriteString("```go\nfunc retry(n int) int {\n\treturn n * 2\n}\n```\n\n")
+		fmt.Fprintf(&sb, "1. Run `go test ./packages/daemon/metadata` and check internal/queue/worker_%d.go.\n2. Inspect ~/notes/release_%d.md and /var/log/kaji/daemon.log for anomalies.\n\n", i, i)
+	}
+	sb.WriteString("---\n\n<details>raw output</details>\n\n`v0.2.159`\n")
+	return sb.String()
+}
+
+func BenchmarkSplitReply(b *testing.B) {
+	reply := makeBenchMarkdownReply()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		blocks := splitReply(reply)
+		if len(blocks) == 0 {
+			b.Fatal("empty blocks")
+		}
+	}
+}
+
+func BenchmarkTranslateReplyPrep(b *testing.B) {
+	reply := makeBenchMarkdownReply()
+	all := splitReply(reply)
+	var prose []string
+	for _, blk := range all {
+		if blk.prose {
+			prose = append(prose, blk.text)
+		}
+	}
+	payload, err := json.Marshal(translationReply{Translations: prose})
+	if err != nil {
+		b.Fatal(err)
+	}
+	bp := &benchMetadataProvider{
+		id: "small",
+		snap: protocol.ProviderSnapshotEntry{
+			Provider: "small",
+			Status:   protocol.ProviderStatusReady,
+			Enabled:  true,
+			Models:   []protocol.AgentModelDefinition{{ID: "small-1", IsDefault: true, IsSelectable: true}},
+		},
+		reply: string(payload),
+	}
+	src := benchMetadataSource{p: bp, snaps: []protocol.ProviderSnapshotEntry{bp.snap}}
+	cfg := protocol.MetadataGenerationConfig{Providers: []protocol.MetadataGenerationProvider{{Provider: bp.id}}}
+	svc := NewService(nil, func() ProviderSource { return src }, func() protocol.MetadataGenerationConfig { return cfg })
+	ctx := context.Background()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		got, err := svc.TranslateReply(ctx, "/repo", reply, "zh-Hans", nil)
+		if err != nil || len(got) == 0 {
+			b.Fatalf("TranslateReply err=%v len=%d", err, len(got))
+		}
+	}
+}
+
+func BenchmarkPromptKeeps(b *testing.B) {
+	noFence := "/review please inspect @packages/daemon/metadata/translate.go and @packages/daemon/usage/service.go, check https://github.com/yldm-ai/kaji/pull/617?tab=files, run `go test -race ./packages/daemon/...`, and compare with ~/docs/perf.md and /tmp/pprof.txt using $perf-audit."
+	withFence := noFence + "\n\n```go\nfunc benchmarkLoop() {\n\tfor i := 0; i < 100; i++ {\n\t\tfmt.Println(i)\n\t}\n}\n```\n\nAlso check src/app/main.ts and ~~~\nSELECT * FROM usage_records;\n~~~\n"
+
+	b.Run("no_fences", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			keeps := promptKeeps(noFence)
+			if len(keeps) < 5 {
+				b.Fatalf("unexpected keeps=%d", len(keeps))
+			}
+		}
+	})
+	b.Run("with_fences", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			keeps := promptKeeps(withFence)
+			if len(keeps) < 7 {
+				b.Fatalf("unexpected keeps=%d", len(keeps))
+			}
+		}
+	})
+}
+
+func BenchmarkImprovePromptPrep(b *testing.B) {
+	draft := "/review please inspect @packages/daemon/metadata/translate.go and check https://github.com/yldm-ai/kaji/pull/617, then run `go test -race ./packages/daemon/metadata` and update src/app/main.ts"
+	payload, err := json.Marshal(improvedPrompt{Prompt: draft})
+	if err != nil {
+		b.Fatal(err)
+	}
+	bp := &benchMetadataProvider{
+		id: "small",
+		snap: protocol.ProviderSnapshotEntry{
+			Provider: "small",
+			Status:   protocol.ProviderStatusReady,
+			Enabled:  true,
+			Models:   []protocol.AgentModelDefinition{{ID: "small-1", IsDefault: true, IsSelectable: true}},
+		},
+		reply: string(payload),
+	}
+	src := benchMetadataSource{p: bp, snaps: []protocol.ProviderSnapshotEntry{bp.snap}}
+	cfg := protocol.MetadataGenerationConfig{Providers: []protocol.MetadataGenerationProvider{{Provider: bp.id}}}
+	svc := NewService(nil, func() ProviderSource { return src }, func() protocol.MetadataGenerationConfig { return cfg })
+	ctx := context.Background()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		got, err := svc.ImprovePrompt(ctx, "/repo", draft, nil)
+		if err != nil || len(got) == 0 {
+			b.Fatalf("ImprovePrompt err=%v", err)
+		}
+	}
+}
+
+func BenchmarkCommitMessagePrompt(b *testing.B) {
+	files := make([]git.DiffStat, 40)
+	for i := range files {
+		files[i] = git.DiffStat{
+			Change:    "M",
+			Path:      fmt.Sprintf("packages/daemon/module_%02d/handler.go", i),
+			Additions: 15 + i,
+			Deletions: 4 + i%7,
+		}
+	}
+	diff := git.MetadataDiff{
+		Files: files,
+		Patch: strings.Repeat("@@ -10,6 +10,9 @@\n-oldLine()\n+newLine()\n", 1500),
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		out := CommitMessagePrompt(diff, "Use conventional commits.", ProjectInstructions{StyleCommitMessage: "Keep under 60 chars."})
+		if len(out) == 0 {
+			b.Fatal("empty")
+		}
+	}
+}
+
+func BenchmarkSessionRecapPrep(b *testing.B) {
+	history := strings.Repeat("User: Check why the webhook queue stalled.\nAssistant: Found the lock contention in sender.go and added a regression test.\n", 25)
+	payload, err := json.Marshal(sessionRecapReply{Recap: "I isolated the lock contention in sender.go and added a regression test. Ready to open the PR when you confirm."})
+	if err != nil {
+		b.Fatal(err)
+	}
+	bp := &benchMetadataProvider{
+		id: "small",
+		snap: protocol.ProviderSnapshotEntry{
+			Provider: "small",
+			Status:   protocol.ProviderStatusReady,
+			Enabled:  true,
+			Models:   []protocol.AgentModelDefinition{{ID: "small-1", IsDefault: true, IsSelectable: true}},
+		},
+		reply: string(payload),
+	}
+	src := benchMetadataSource{p: bp, snaps: []protocol.ProviderSnapshotEntry{bp.snap}}
+	cfg := protocol.MetadataGenerationConfig{Providers: []protocol.MetadataGenerationProvider{{Provider: bp.id}}}
+	svc := NewService(nil, func() ProviderSource { return src }, func() protocol.MetadataGenerationConfig { return cfg })
+	ctx := context.Background()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		got, err := svc.GenerateSessionRecap(ctx, "/repo", history, nil)
+		if err != nil || len(got) == 0 {
+			b.Fatalf("GenerateSessionRecap err=%v", err)
+		}
+	}
+}
+
 func TestReadProjectInstructionsCacheInvalidation(t *testing.T) {
 	dir := t.TempDir()
 	if ins := ReadProjectInstructions(dir); len(ins) != 0 {
@@ -227,6 +438,130 @@ func TestIsValidJSONStringParity(t *testing.T) {
 		want := json.Valid([]byte(s))
 		if got != want {
 			t.Fatalf("isValidJSONString(%q) = %v, want %v", s, got, want)
+		}
+	}
+}
+
+func TestScanReplyPathsParity(t *testing.T) {
+	samples := []string{
+		"",
+		"no slashes here",
+		"and/or 50/50 a/b",
+		"~/notes/todo.md ./sender ../parent/file.go /var/log/a.log",
+		"a~b/c a/~b a/~b/c a/b~c a/b~c/d a/b~",
+		"a/b. a/b.c a/b./c a/b.c/d~e a/b/c.",
+		"Look at internal/queue/worker.go and https://example.com/retry?a=1&b=2!",
+		"中文/tmp/build.log和src/app.ts结束",
+		"/// /a /a/ a/ ~/~ ~/a~b/c~d",
+	}
+	for _, s := range samples {
+		want := replyPath.FindAllString(s, -1)
+		var got []string
+		scanReplyPaths(s, func(p string) { got = append(got, p) })
+		if len(got) != len(want) {
+			t.Fatalf("scanReplyPaths(%q) = %q, want %q", s, got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("scanReplyPaths(%q)[%d] = %q, want %q", s, i, got[i], want[i])
+			}
+		}
+	}
+}
+
+func TestTranslationSchemaParity(t *testing.T) {
+	for _, n := range []int{1, 3, 32, 50} {
+		got := translationSchema(n).marshaled
+		raw := map[string]any{
+			"type":                 "object",
+			"additionalProperties": false,
+			"required":             []string{"translations"},
+			"properties": map[string]any{
+				"translations": map[string]any{
+					"type":     "array",
+					"minItems": n,
+					"maxItems": n,
+					"items":    map[string]any{"type": "string", "minLength": 1},
+				},
+			},
+		}
+		wantBytes, err := json.MarshalIndent(raw, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != string(wantBytes) {
+			t.Fatalf("translationSchema(%d) mismatch:\ngot:\n%s\nwant:\n%s", n, got, string(wantBytes))
+		}
+	}
+}
+
+func TestHasProseAndCollapseSpacesParity(t *testing.T) {
+	refHasProse := func(whole string, keep []string) bool {
+		for _, k := range keep {
+			whole = strings.ReplaceAll(whole, k, "")
+		}
+		for _, r := range whole {
+			if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || r >= 0x80 && strings.ContainsAny(string(r), "中文") {
+				return true
+			}
+		}
+		return false
+	}
+	proseCases := []struct {
+		whole string
+		keep  []string
+	}{
+		{"`v1.4.2`", []string{"v1.4.2"}},
+		{"See `sender.go`.", []string{"sender.go"}},
+		{"a/b.go + c/d.go", []string{"a/b.go", "c/d.go"}},
+		{"中文 `code`", []string{"code"}},
+		{"ab", []string{"", "ab"}},
+		{"axby", []string{"x", "y", "ab"}},
+		{"12345 --- !!!", nil},
+		{strings.Repeat("x", 600) + " word", []string{strings.Repeat("x", 600)}},
+	}
+	for _, tc := range proseCases {
+		got := hasProse(tc.whole, tc.keep)
+		want := refHasProse(tc.whole, tc.keep)
+		if got != want {
+			t.Fatalf("hasProse(%q, %q) = %v, want %v", tc.whole, tc.keep, got, want)
+		}
+	}
+
+	for _, s := range []string{"", "already clean.", "  leading", "trailing ", "two  spaces", "line1\nline2\tline3", "中文  测试"} {
+		want := strings.Join(strings.Fields(s), " ")
+		if got := collapseSpaces(s); got != want {
+			t.Fatalf("collapseSpaces(%q) = %q, want %q", s, got, want)
+		}
+	}
+}
+
+func TestScanPromptReferencesParity(t *testing.T) {
+	samples := []string{
+		"",
+		"plain words without references",
+		"make the sender retry and/or give up, 50/50 w/o a limit",
+		"fix @internal/queue/worker.go, see (https://example.com/a?b=1&c=2). then `go test ./...`",
+		"看一下/tmp/build.log和src/app.ts，用$review检查~/notes/todo.md。",
+		"/goal ship it",
+		"foo-http://example.com/a foo-https://example.com/a?x=1&y=2#frag",
+		"foo.bar/baz foo-/bar foo-./bar foo-../bar foo-.../bar foo~/bar",
+		"foo@bar/baz foo@bar/baz.go @a@b/c.d @/a.b $skill-1 $ @",
+		"http:// https:// http:///a.b http/a.b a/b.c-d a/b..c a/b.c/d.e a/b.c/d a/.hidden a/b.",
+		"`unclosed backtick\n`next line` `` `a` `a\nb`",
+		"prefix`code`suffix @user:tag#123 ~/a/b ./a/b ../a/b /a/b",
+	}
+	for _, s := range samples {
+		want := promptReference.FindAllString(s, -1)
+		var got []string
+		scanPromptReferences(s, func(m string) { got = append(got, m) })
+		if len(got) != len(want) {
+			t.Fatalf("scanPromptReferences(%q) = %q, want %q", s, got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("scanPromptReferences(%q)[%d] = %q, want %q", s, i, got[i], want[i])
+			}
 		}
 	}
 }

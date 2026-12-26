@@ -5,10 +5,13 @@ package session
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -85,6 +88,67 @@ func TestSessionTitleGeneratedAfterFirstTurn(t *testing.T) {
 	if n := len(gen.calls()); n != 1 {
 		t.Fatalf("generated %d titles, want 1", n)
 	}
+}
+
+func TestTitleFollowsTheConversation(t *testing.T) {
+	gen := &fakeTitles{titles: []string{"Fix flaky retry test", "Fix flaky retry test", "Write the release notes"}}
+	mgr := newTitleTestManager(t, gen)
+	var follow atomic.Bool
+	mgr.SetTitlesFollow(follow.Load)
+	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "plain"}, Prompt: "the retry test fails sometimes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitTurnFinished(t, mgr, ag.ID)
+	waitFor(t, "the generated title", func() bool { title, _ := sessionTitle(mgr, ag.ID); return title == "Fix flaky retry test" })
+	turns := func(texts ...string) {
+		t.Helper()
+		for _, text := range texts {
+			if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: text}); err != nil {
+				t.Fatal(err)
+			}
+			waitTurnFinished(t, mgr, ag.ID)
+		}
+	}
+	asked := func(want int) {
+		t.Helper()
+		time.Sleep(50 * time.Millisecond)
+		if n := len(gen.calls()); n != want {
+			t.Fatalf("asked for a title %d times, want %d", n, want)
+		}
+	}
+
+	turns("one", "two", "three")
+	asked(1)
+	follow.Store(true)
+	turns("run it ten times")
+	waitFor(t, "the first look at the title", func() bool { return len(gen.calls()) == 2 })
+	if r := gen.calls()[1]; r.Title != "Fix flaky retry test" || !strings.Contains(r.History, "run it ten times") || r.Prompt != "" || r.Provider != "plain" {
+		t.Fatalf("the request to look at a title = %+v", r)
+	}
+	turns("now the release", "list the changes", "write the notes")
+	asked(2)
+	turns("shorter please")
+	waitFor(t, "the title of the new work", func() bool { title, _ := sessionTitle(mgr, ag.ID); return title == "Write the release notes" })
+	if _, src := sessionTitle(mgr, ag.ID); src != protocol.TitleSourceAuto {
+		t.Fatalf("title source = %q", src)
+	}
+
+	// A title the provider reports is the provider's to change.
+	la, _ := mgr.lookup(ag.ID)
+	(&managerSink{mgr: mgr, la: la}).OnSessionInfo(providers.SessionInfo{Title: "Named by the provider"})
+	turns("five", "six", "seven", "eight", "nine")
+	asked(3)
+
+	// One the user gave stays.
+	la.mu.Lock()
+	la.titleReported = false
+	la.mu.Unlock()
+	if _, err := mgr.Update(protocol.UpdateSessionRequest{SessionID: ag.ID, Title: "Mine"}); err != nil {
+		t.Fatal(err)
+	}
+	turns("ten", "eleven", "twelve", "thirteen", "fourteen")
+	asked(3)
 }
 
 func TestSessionTitleRenameDuringGenerationWins(t *testing.T) {

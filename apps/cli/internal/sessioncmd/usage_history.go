@@ -8,9 +8,12 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
-	"text/tabwriter"
+	"sync"
+	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
@@ -18,9 +21,50 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+type dayKeyEntry struct {
+	code uint32
+	str  string
+}
+
+var (
+	dayKeyCache       [64]atomic.Pointer[dayKeyEntry]
+	usageTableBufPool = sync.Pool{
+		New: func() any {
+			b := make([]byte, 0, 2048)
+			return &b
+		},
+	}
+)
+
+func formatLocalDateOnly(t time.Time) string {
+	y, m, d := t.Local().Date()
+	if y < 0 || y > 9999 {
+		return t.Local().Format(time.DateOnly)
+	}
+	code := uint32(y*372 + int(m)*31 + d)
+	slot := &dayKeyCache[code&63]
+	if e := slot.Load(); e != nil && e.code == code {
+		return e.str
+	}
+	var buf [10]byte
+	buf[0] = byte('0' + y/1000)
+	buf[1] = byte('0' + (y/100)%10)
+	buf[2] = byte('0' + (y/10)%10)
+	buf[3] = byte('0' + y%10)
+	buf[4] = '-'
+	buf[5] = byte('0' + int(m)/10)
+	buf[6] = byte('0' + int(m)%10)
+	buf[7] = '-'
+	buf[8] = byte('0' + d/10)
+	buf[9] = byte('0' + d%10)
+	s := string(buf[:])
+	slot.Store(&dayKeyEntry{code: code, str: s})
+	return s
+}
+
 // usageHistoryKeys name the groups of kaji usage history --by.
 var usageHistoryKeys = map[string]func(protocol.UsageHistoryRow) string{
-	"day":      func(r protocol.UsageHistoryRow) string { return r.Start.Local().Format(time.DateOnly) },
+	"day":      func(r protocol.UsageHistoryRow) string { return formatLocalDateOnly(r.Start) },
 	"provider": func(r protocol.UsageHistoryRow) string { return r.Provider },
 	"model":    func(r protocol.UsageHistoryRow) string { return r.Provider + "/" + cmp.Or(r.Model, "default") },
 	"project":  func(r protocol.UsageHistoryRow) string { return cmp.Or(r.Project, r.ProjectID, "-") },
@@ -71,34 +115,168 @@ func newUsageHistoryCmd() *cobra.Command {
 	return cmd
 }
 
+const usageSpaces = "                                                                "
+
+func appendUsageSpaces(dst []byte, n int) []byte {
+	for n > len(usageSpaces) {
+		dst = append(dst, usageSpaces...)
+		n -= len(usageSpaces)
+	}
+	if n > 0 {
+		dst = append(dst, usageSpaces[:n]...)
+	}
+	return dst
+}
+
+func usageRuneLen(s string) int {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return utf8.RuneCountInString(s)
+		}
+	}
+	return len(s)
+}
+
+func int64Digits(v int64) int {
+	n := 1
+	if v < 0 {
+		n++
+		if v == -1<<63 {
+			return 20
+		}
+		v = -v
+	}
+	for v >= 10 {
+		v /= 10
+		n++
+	}
+	return n
+}
+
+func appendCost(dst []byte, costUSD float64) []byte {
+	if costUSD <= 0 {
+		return append(dst, '-')
+	}
+	dst = append(dst, '$')
+	return strconv.AppendFloat(dst, costUSD, 'f', 2, 64)
+}
+
 func writeUsageHistory(w io.Writer, groups []protocol.UsageTotal, by string, since *time.Time) {
 	if since == nil {
-		fmt.Fprintln(w, "No turn has been recorded yet.")
+		_, _ = io.WriteString(w, "No turn has been recorded yet.\n")
 		return
 	}
 	if len(groups) == 0 {
-		fmt.Fprintln(w, "No turn ended in these days.")
+		_, _ = io.WriteString(w, "No turn ended in these days.\n")
 		return
 	}
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', tabwriter.AlignRight)
-	fmt.Fprintf(tw, "%s\tTURNS\tINPUT\tCACHED\tOUTPUT\tCOST\t\n", strings.ToUpper(by))
+	header0 := strings.ToUpper(by)
+	var widths [6]int
+	widths[0] = max(usageRuneLen(header0), len("total"))
+	widths[1] = len("TURNS")
+	widths[2] = len("INPUT")
+	widths[3] = len("CACHED")
+	widths[4] = len("OUTPUT")
+	widths[5] = len("COST")
+
 	total := protocol.UsageTotal{Key: "total"}
-	line := func(g protocol.UsageTotal) {
-		cost := "-"
-		if g.CostUSD > 0 {
-			cost = fmt.Sprintf("$%.2f", g.CostUSD)
-		}
-		fmt.Fprintf(tw, "%s\t%d\t%d\t%d\t%d\t%s\t\n", g.Key, g.Turns, g.InputTokens, g.CachedInputTokens, g.OutputTokens, cost)
-	}
-	for _, g := range groups {
-		line(g)
+	var costScratch [32]byte
+	for i := range groups {
+		g := &groups[i]
 		total.Turns += g.Turns
 		total.InputTokens += g.InputTokens
 		total.CachedInputTokens += g.CachedInputTokens
 		total.OutputTokens += g.OutputTokens
 		total.CostUSD += g.CostUSD
+		if l := usageRuneLen(g.Key); l > widths[0] {
+			widths[0] = l
+		}
+		if l := int64Digits(int64(g.Turns)); l > widths[1] {
+			widths[1] = l
+		}
+		if l := int64Digits(g.InputTokens); l > widths[2] {
+			widths[2] = l
+		}
+		if l := int64Digits(g.CachedInputTokens); l > widths[3] {
+			widths[3] = l
+		}
+		if l := int64Digits(g.OutputTokens); l > widths[4] {
+			widths[4] = l
+		}
+		if g.CostUSD > 0 {
+			if l := len(appendCost(costScratch[:0], g.CostUSD)); l > widths[5] {
+				widths[5] = l
+			}
+		}
 	}
-	line(total)
-	_ = tw.Flush()
-	fmt.Fprintf(w, "Recorded since %s.\n", since.Local().Format(time.DateOnly))
+	if l := int64Digits(int64(total.Turns)); l > widths[1] {
+		widths[1] = l
+	}
+	if l := int64Digits(total.InputTokens); l > widths[2] {
+		widths[2] = l
+	}
+	if l := int64Digits(total.CachedInputTokens); l > widths[3] {
+		widths[3] = l
+	}
+	if l := int64Digits(total.OutputTokens); l > widths[4] {
+		widths[4] = l
+	}
+	if total.CostUSD > 0 {
+		if l := len(appendCost(costScratch[:0], total.CostUSD)); l > widths[5] {
+			widths[5] = l
+		}
+	}
+	for i := range widths {
+		widths[i] += 2 // tabwriter padding = 2
+	}
+
+	bp := usageTableBufPool.Get().(*[]byte)
+	buf := (*bp)[:0]
+	rowWidth := widths[0] + widths[1] + widths[2] + widths[3] + widths[4] + widths[5] + 1
+	est := (len(groups)+2)*rowWidth + 40
+	if cap(buf) < est {
+		buf = make([]byte, 0, est)
+	}
+	writeCellStr := func(col int, s string, runeLen int) {
+		buf = appendUsageSpaces(buf, widths[col]-runeLen)
+		buf = append(buf, s...)
+	}
+	writeCellInt := func(col int, v int64) {
+		var tmp [24]byte
+		d := strconv.AppendInt(tmp[:0], v, 10)
+		buf = appendUsageSpaces(buf, widths[col]-len(d))
+		buf = append(buf, d...)
+	}
+	// Header row
+	writeCellStr(0, header0, usageRuneLen(header0))
+	writeCellStr(1, "TURNS", 5)
+	writeCellStr(2, "INPUT", 5)
+	writeCellStr(3, "CACHED", 6)
+	writeCellStr(4, "OUTPUT", 6)
+	writeCellStr(5, "COST", 4)
+	buf = append(buf, '\n')
+
+	writeRow := func(g *protocol.UsageTotal) {
+		writeCellStr(0, g.Key, usageRuneLen(g.Key))
+		writeCellInt(1, int64(g.Turns))
+		writeCellInt(2, g.InputTokens)
+		writeCellInt(3, g.CachedInputTokens)
+		writeCellInt(4, g.OutputTokens)
+		c := appendCost(costScratch[:0], g.CostUSD)
+		buf = appendUsageSpaces(buf, widths[5]-len(c))
+		buf = append(buf, c...)
+		buf = append(buf, '\n')
+	}
+	for i := range groups {
+		writeRow(&groups[i])
+	}
+	writeRow(&total)
+	buf = append(buf, "Recorded since "...)
+	buf = append(buf, formatLocalDateOnly(*since)...)
+	buf = append(buf, ".\n"...)
+	_, _ = w.Write(buf)
+	if cap(buf) <= 64*1024 {
+		*bp = buf[:0]
+		usageTableBufPool.Put(bp)
+	}
 }

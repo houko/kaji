@@ -243,15 +243,19 @@ func (w *world) chart(d *core.Drawing, width, height float32, f Floor) {
 		d.DrawImageIn(motion.Artwork(id), -r, -r, 2*r, 2*r).Restore()
 	}
 	actors := f.actors()
-	portraits := map[string]string{"hire1": "scout", "hire2": "pilot", "hire3": "maker"}
 	for i := range positions {
 		if f.Names[i] == "" || w.closeup > .76 && i != w.focus {
 			continue
 		}
 		p := w.spot(i)
 		id := actors[i+1]
-		if name := portraits[id]; name != "" {
-			id = name
+		switch id {
+		case "hire1":
+			id = "scout"
+		case "hire2":
+			id = "pilot"
+		case "hire3":
+			id = "maker"
 		}
 		pt, _, ok := sp.project(p.Add(vec{Y: 1.23 + .29*w.closeup}))
 		if ok {

@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/rollout"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -36,13 +37,13 @@ func NewRolloutCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "rollout",
 		Short: "Build every merge here and roll it in on this computer and all SSH hosts",
-		Long:  "Follow a branch of the Kaji repository without CI. Once merges pause, the kaji CLI is built on this computer for all platforms. With rollout.target in config.yaml, or --target, it is then uploaded to a Cloudflare R2 bucket or a GitHub release, from which the hosts download it; otherwise they receive it over SSH. The target release makes it the next official release of Kaji: a prerelease until the hosts run it, and then the latest release, to which every other daemon updates itself. The build goes to this computer's daemon and, one after the other, to each host added over SSH, where the load balancer checks it, lets it take over, and goes back when it does not work. The first host that fails stops the rollout. It needs git, Go and access to the repository. The desktop apps are not built.",
+		Long:  "Follow a branch of the Kaji repository without CI. Once merges pause, the kaji CLI is built on this computer for all platforms. With rollout.target in config.yaml, or --target, it is then uploaded to a Cloudflare R2 bucket, from which the hosts download it; otherwise they receive it over SSH. The targets github and release make it the next release of Kaji, such as v0.2.0.171, when the tests of the backend and the CLI pass: the hosts receive it over SSH, and once a host runs it and none failed, it is uploaded as the latest release in the background, which holds back neither the hosts nor the next build. Every other daemon updates itself to a signed one. release needs the key for that in NSGO_UPDATES_KEY; github also publishes without it. A repository set as rollout.github.repo gets development builds as prereleases instead, from which the hosts download them. The build goes to this computer's daemon and, one after the other, to each host added over SSH, where the load balancer checks it, lets it take over, and goes back when it does not work. The first host that fails stops the rollout. It needs git, Go and access to the repository. The desktop apps are not built.",
 	}
 	cmd.PersistentFlags().StringVar(&f.dir, "dir", "", "Where the source, the builds and the state are kept (default: rollouts in the Kaji home)")
 	build := func(c *cobra.Command) *cobra.Command {
 		c.Flags().StringVar(&f.repo, "repo", ".", "A Kaji checkout, whose remote \"origin\" is followed, or the URL of a repository")
 		c.Flags().StringVar(&f.branch, "branch", "main", "The branch to follow")
-		c.Flags().StringVar(&f.target, "target", "", "How the build gets to the hosts: ssh, r2, github, or release to publish it as the next official release (default: rollout.target in config.yaml, or ssh)")
+		c.Flags().StringVar(&f.target, "target", "", "How the build gets to the hosts: ssh, r2, github to publish it as the next release of Kaji, or release to require that it is signed (default: rollout.target in config.yaml, or ssh)")
 		c.Flags().DurationVar(&f.soak, "soak", 30*time.Second, "How long a new daemon has to stay healthy before the next host gets it")
 		c.Flags().BoolVar(&f.replacePinned, "replace-pinned", false, "Also replace a build that was selected with `kaji daemon swap`")
 		return c
@@ -63,7 +64,11 @@ func NewRolloutCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cmdutil.PrintOutput(ro, func() { printRollout(ro) })
+			pub, err := rollout.LoadPublication(r.Dir)
+			if err != nil {
+				return err
+			}
+			cmdutil.PrintOutput(ro, func() { printRollout(ro, pub) })
 			if ro.Phase == rollout.PhaseFailed {
 				return errors.New(ro.Error)
 			}
@@ -95,7 +100,14 @@ func NewRolloutCmd() *cobra.Command {
 		if err != nil {
 			return err
 		}
-		cmdutil.PrintOutput(st, func() {
+		pub, err := rollout.LoadPublication(dir)
+		if err != nil {
+			return err
+		}
+		cmdutil.PrintOutput(struct {
+			rollout.State
+			Publication *rollout.Publication `json:"publication,omitempty"`
+		}{st, pub}, func() {
 			if st.Head == "" {
 				fmt.Println("Nothing was rolled out yet; `kaji rollout watch` starts it.")
 				return
@@ -104,7 +116,7 @@ func NewRolloutCmd() *cobra.Command {
 				fmt.Printf("Next:     %.8s, merged %s ago\n", p.Commit, time.Since(p.Changed).Round(time.Second))
 			}
 			if st.Rollout != nil {
-				printRollout(*st.Rollout)
+				printRollout(*st.Rollout, pub)
 			} else {
 				fmt.Printf("Watching from %.8s on.\n", st.Head)
 			}
@@ -177,6 +189,9 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 	src := rollout.Source{URL: url, Branch: f.branch, Dir: dir}
 	if release, ok := target.(*rollout.Release); ok {
 		release.Bind(&src)
+		if !release.Signed() {
+			fmt.Fprintf(os.Stderr, "Warning: the releases are not signed, so other daemons see a new version that they cannot install. Set %s to the key that signs releases.\n", backendrelease.KeyVariable)
+		}
 	}
 	return fn(ctx, &rollout.Runner{
 		Dir:    dir,
@@ -202,10 +217,16 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 	})
 }
 
-func printRollout(ro rollout.Rollout) {
+func printRollout(ro rollout.Rollout, pub *rollout.Publication) {
 	fmt.Printf("Rollout:  %s (%.8s), %s\n", ro.Version, ro.Commit, ro.Phase)
-	if ro.Released != nil {
-		fmt.Println("Released: " + ro.Released.Local().Format(time.DateTime))
+	switch {
+	case pub == nil:
+	case pub.Released != nil:
+		fmt.Printf("Released: %s, %s\n", pub.Build.Version, pub.Released.Local().Format(time.DateTime))
+	case pub.Error != "":
+		fmt.Printf("Upload:   %s failed and is tried again: %s\n", pub.Build.Version, pub.Error)
+	default:
+		fmt.Printf("Upload:   %s is under way\n", pub.Build.Version)
 	}
 	if ro.Error != "" {
 		fmt.Println("Error:    " + ro.Error)

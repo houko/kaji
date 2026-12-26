@@ -6,17 +6,13 @@ trap 'rm -rf "$dir"' EXIT
 mkdir "$dir/bin" "$dir/latest"
 export GITHUB_REPOSITORY=yldm-ai/kaji LATEST="$dir/latest" PATH="$dir/bin:$PATH"
 
-# Stands in for "gh release download", with the latest release in $LATEST.
+# Stands in for "gh api", with the latest release in $LATEST.
 cat > "$dir/bin/gh" <<'GH'
 #!/usr/bin/env bash
 set -euo pipefail
-while (( $# )); do
-  case "$1" in
-    --dir) folder=$2; shift ;;
-    --pattern) for file in "$LATEST"/$2; do [[ ! -e "$file" || -e "$folder/${file##*/}" ]] || cp "$file" "$folder"; done; shift ;;
-  esac
-  shift
-done
+[[ "$1 $2" == 'api repos/yldm-ai/kaji/releases/latest' ]]
+sha256() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+for file in "$LATEST"/*; do echo "${file##*/} file://${SOURCE:-$LATEST}/${file##*/} $(sha256 "$file")"; done
 GH
 chmod +x "$dir/bin/gh"
 
@@ -40,12 +36,28 @@ expect 'macOS built' macos_arm64 'Windows 0.1.1.20' "${windows[@]}"
 expect 'Windows built' windows_x64 'macOS 0.1.1.20' "${mac[@]}"
 expect 'both built' windows_x64,macos_arm64 ''
 
-# Files built now win, and the installer built now is not reported as carried over.
+# The build for macOS also writes a script that installs its version on Windows, which has no installer: the script of the carried installer replaces it. What was built stays, and is not reported as carried over.
 mkdir -p "$dir/new"
 echo new > "$dir/new/install.ps1"
 echo new > "$dir/new/kaji-0.1.1.40-macos-arm64.dmg"
 [[ "$("$script" macos_arm64 "$dir/new")" == 'Windows 0.1.1.20' ]]
-[[ "$(cat "$dir/new/install.ps1")" == new ]]
+[[ "$(cat "$dir/new/install.ps1")" == old ]]
+[[ "$(cat "$dir/new/kaji-0.1.1.40-macos-arm64.dmg")" == new ]]
+
+# With a cache, files that did not change are not downloaded again, those that did are, and old ones go.
+export CARRY_CACHE="$dir/cache"
+for file in "$LATEST"/kaji-*; do echo "$file" > "$file"; done
+"$script" '' "$dir/first" >/dev/null
+count=$(ls "$CARRY_CACHE" | wc -l)
+SOURCE=/nowhere "$script" '' "$dir/second" >/dev/null
+diff -r "$dir/first" "$dir/second"
+echo changed > "$LATEST/kaji-cli-windows-amd64.exe"
+"$script" '' "$dir/third" >/dev/null
+[[ "$(cat "$dir/third/kaji-cli-windows-amd64.exe")" == changed && "$(ls "$CARRY_CACHE" | wc -l)" == "$count" ]]
+for file in "$CARRY_CACHE"/*; do echo damaged > "$file"; done
+"$script" '' "$dir/fourth" >/dev/null
+diff -r "$dir/third" "$dir/fourth"
+unset CARRY_CACHE
 
 rm "$LATEST/install.sh"
 if "$script" '' "$dir/incomplete" >/dev/null 2>&1; then

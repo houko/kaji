@@ -28,11 +28,11 @@ type Sheet struct {
 	// Err says why a sheet has no rows, such as a sheet that is a chart.
 	Err error
 
-	book       *workbook
-	prefix     string // Name + "!"
-	merges     []mergeRange
-	widths     map[int]float64
-	cellLooks  map[cellPos]Look
+	book         *workbook
+	prefix       string // Name + "!"
+	merges       []mergeRange
+	widths       map[int]float64
+	cellLooks    map[cellPos]Look
 	keyCache     [][]string
 	hasCells     bool
 	cells        [][]sheetCell // indexed by 0-based row, sorted by 1-based col
@@ -66,7 +66,7 @@ const (
 )
 
 const (
-	cellFlagFormula       uint8 = 1 << iota
+	cellFlagFormula uint8 = 1 << iota
 	cellFlagSharedFormula
 )
 
@@ -1923,6 +1923,9 @@ func (s *Sheet) findCell(r0, col int) *sheetCell {
 		return nil
 	}
 	row := s.cells[r0]
+	if col > 0 && col <= len(row) && int(row[col-1].col) == col {
+		return &row[col-1]
+	}
 	idx, ok := slices.BinarySearchFunc(row, col, func(c sheetCell, target int) int { return int(c.col) - target })
 	if !ok {
 		return nil

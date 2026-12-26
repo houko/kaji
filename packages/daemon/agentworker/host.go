@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -50,6 +51,8 @@ type HostOptions struct {
 type Host struct {
 	opts  HostOptions
 	build string
+	// generation counts how often the environment of new workers changed (see Outdate).
+	generation atomic.Int64
 
 	mu       sync.Mutex
 	clients  map[string]*client
@@ -221,7 +224,7 @@ func (h *Host) acquire(ctx context.Context, sessionID string) (*client, error) {
 	defer lock.Unlock()
 
 	if c := h.client(sessionID); c != nil {
-		if c.state.Build == h.build || c.busy() {
+		if c.state.Build == h.build && c.generation == h.generation.Load() || c.busy() {
 			return c, nil
 		}
 		c.exit()
@@ -232,10 +235,12 @@ func (h *Host) acquire(ctx context.Context, sessionID string) (*client, error) {
 	if detached {
 		return nil, errors.New("the daemon is closing")
 	}
+	generation := h.generation.Load()
 	c, err := h.spawn(ctx, sessionID)
 	if err != nil {
 		return nil, err
 	}
+	c.generation = generation
 	h.mu.Lock()
 	h.clients[sessionID] = c
 	detached = h.detached
@@ -246,6 +251,9 @@ func (h *Host) acquire(ctx context.Context, sessionID string) (*client, error) {
 	h.changed(sessionID)
 	return c, nil
 }
+
+// Outdate has every worker replaced before its next work, once it is idle: a worker, and the agent it holds, keep the environment they started with.
+func (h *Host) Outdate() { h.generation.Add(1) }
 
 func (h *Host) spawn(ctx context.Context, sessionID string) (*client, error) {
 	name := strings.Map(func(r rune) rune {
@@ -474,7 +482,8 @@ func (p *hosted) run(ctx context.Context, params startParams, req providers.Turn
 		keeper, _ := p.Provider.(providers.CommandsKeeper)
 		c.keepCommands(keeper)
 		turn := c.register(ctx, req, sink)
-		if err := c.call(ctx, methodStart, params); err != nil {
+		// A stop waits until the worker took the turn, and then stops it there: a start given up on would run on without anyone.
+		if err := c.call(context.WithoutCancel(ctx), methodStart, params); err != nil {
 			c.unregister(turn)
 			if c.isDetached() || p.host.opts.Link.Down() {
 				// The worker may have taken the turn, so it must not run a second time.

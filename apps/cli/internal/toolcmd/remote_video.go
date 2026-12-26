@@ -10,7 +10,9 @@ import (
 	"strings"
 
 	"github.com/nsgo-dev/nsgo-remote/host"
+	"github.com/nsgo-dev/nsgo-remote/server"
 	"github.com/spf13/cobra"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // stdioStream is the session's byte stream: the daemon's end of this process's stdin and stdout.
@@ -40,10 +42,17 @@ func NewRemoteVideoCmd() *cobra.Command {
 			h := &host.Host{KeepDisplay: true}
 			defer h.Stop()
 			if err := h.Serve(context.Background(), stream, "kaji"); err != nil {
-				// The daemon reports the last line, and Linux gives a line for each kind of desktop it tried.
-				return errors.New(strings.ReplaceAll(err.Error(), "\n", "; "))
+				return errors.New(remoteVideoReason(err))
 			}
 			return nil
 		},
 	}
+}
+
+// remoteVideoReason says in one line why a session ended: the daemon reports the last line, and Linux gives a line for each kind of desktop it tried.
+func remoteVideoReason(err error) string {
+	if errors.Is(err, server.ErrScreenSharingUnavailable) {
+		return protocol.RemoteDesktopNoScreenSharing
+	}
+	return strings.ReplaceAll(err.Error(), "\n", "; ")
 }

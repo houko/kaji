@@ -192,9 +192,11 @@ type Field struct {
 	OnChange    func(string)
 	OnSubmit    func()
 	Placeholder func() string
-	Disabled    func() bool
-	Mono        bool
-	Multiline   bool
+	// Label is the field's name for a screen reader, for one whose placeholder is an example. By default it is the placeholder.
+	Label     func() string
+	Disabled  func() bool
+	Mono      bool
+	Multiline bool
 	// Exact takes the text as typed, as an address or the name of a branch or a variable needs: nothing is corrected or capitalized. Mono text is exact as well.
 	Exact    bool
 	Keyboard core.KeyboardType
@@ -209,7 +211,11 @@ func (f Field) Render(cx *core.Scope) core.Node {
 		// One line sits in the middle of the target.
 		style.MaxHeight, style.LineHeight, style.Padding = core.Pt(132), 22, core.Symmetric(10, 12)
 	}
-	in := ui.Input{TestID: f.TestID, Value: f.Value, OnChange: f.OnChange, PlaceholderFunc: f.Placeholder, LabelFunc: f.Placeholder, Disabled: f.Disabled, Multiline: f.Multiline, KeyboardType: f.Keyboard, Style: style}
+	label := f.Label
+	if label == nil {
+		label = f.Placeholder
+	}
+	in := ui.Input{TestID: f.TestID, Value: f.Value, OnChange: f.OnChange, PlaceholderFunc: f.Placeholder, LabelFunc: label, Disabled: f.Disabled, Multiline: f.Multiline, KeyboardType: f.Keyboard, Style: style}
 	if f.Mono || f.Exact {
 		in.NoAutoCorrect, in.AutoCapitalize = true, core.AutoCapitalizeNone
 	}

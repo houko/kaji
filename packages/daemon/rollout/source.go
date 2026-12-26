@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -35,7 +36,7 @@ type Build struct {
 	Commit   string                               `json:"commit"`
 	Version  string                               `json:"version"`
 	Binaries map[string]devrelease.PlatformBinary `json:"binaries"`
-	// Index is the signed list of the binaries, by which daemons update themselves. Only the build of a release has one.
+	// Index is the signed list of the binaries, by which daemons update themselves. Only the build of a signed release has one.
 	Index string `json:"index,omitempty"`
 }
 
@@ -47,7 +48,9 @@ func (b Build) name(platform string) string {
 // Source is a branch of a git remote, and the directory where its commits are fetched and built. It never touches a checkout.
 type Source struct {
 	URL, Branch, Dir string
-	// Key makes the builds releases, with the next version number and signed. Without it they are development builds.
+	// Release makes the builds releases, with the next version number. Without it they are development builds.
+	Release bool
+	// Key signs the releases, so that daemons update themselves to them. It may be nil.
 	Key *backendrelease.SigningKey
 }
 
@@ -113,7 +116,7 @@ func (s Source) buildDir(name string) string { return filepath.Join(s.Dir, "buil
 
 // buildName names the directory of a build. The build of a release has other bytes than the development build of the same commit.
 func (s Source) buildName(commit string) string {
-	if s.Key != nil {
+	if s.Release {
 		return commit + "-release"
 	}
 	return commit
@@ -129,28 +132,48 @@ func (s Source) Load(commit string) (Build, error) {
 	return b, json.Unmarshal(data, &b)
 }
 
-// usable reports whether a finished build can still be rolled out. Another commit may have been released under its version since.
+// usable reports whether a finished build can still be rolled out. Another commit may have been released under its version since, or a key to sign it may be there now.
 func (s Source) usable(ctx context.Context, b Build) bool {
-	if s.Key == nil {
+	if !s.Release {
 		return true
 	}
 	tagged, err := git(ctx, s.repo(), "for-each-ref", "--format=%(objectname) %(*objectname)", "refs/tags/v"+b.Version)
-	return err == nil && (tagged == "" || strings.Contains(tagged, b.Commit))
+	if err != nil || tagged != "" {
+		return err == nil && strings.Contains(tagged, b.Commit)
+	}
+	return s.Key == nil || b.Index != ""
 }
 
-// releaseVersion returns the version to release commit as, by the rules of the release workflow.
+// newerRelease reports whether version is that of a release and above newest, which is empty when there is none.
+func newerRelease(version, newest string) bool {
+	return backendrelease.Version("v"+version) != "" && (newest == "" || backendrelease.Newer(version, newest))
+}
+
+// releaseVersion returns the version to release commit as, by the rules of the release workflow. That one counts from the tags at GitHub, which come after the nodes and leave versions out, so a number that a node was offered here is used up as well.
 func (s Source) releaseVersion(ctx context.Context, commit string) (string, error) {
 	out, err := script(ctx, s.repo(), commit, "next-version.sh", nil, commit)
 	if err != nil {
 		return "", err
 	}
 	if out == "" {
-		return "", errors.New("a release has this commit already, and the daemons update themselves to it")
+		return "", errors.New("a release has this commit already")
 	}
 	if backendrelease.Version("v"+out) == "" {
 		return "", fmt.Errorf("%q is not the version of a release", out)
 	}
-	return out, nil
+	st, err := LoadState(s.Dir)
+	if err != nil {
+		return "", err
+	}
+	if st.Newest == "" || newerRelease(out, st.Newest) {
+		return out, nil
+	}
+	dot := strings.LastIndexByte(st.Newest, '.')
+	number, err := strconv.Atoi(st.Newest[dot+1:])
+	if err != nil {
+		return "", err
+	}
+	return st.Newest[:dot+1] + strconv.Itoa(number+1), nil
 }
 
 // script runs a script of the release workflow as it is in commit, in the bare repository repo, and returns its standard output.
@@ -171,7 +194,7 @@ func script(ctx context.Context, repo, commit, name string, env []string, args .
 	return strings.TrimSpace(string(out)), nil
 }
 
-// Build builds a fetched commit for all platforms and starts the build for this computer in an empty home, so that nothing reaches a node that does not compile everywhere or does not start.
+// Build builds a fetched commit for all platforms and starts the build for this computer in an empty home, so that nothing reaches a node that does not compile everywhere or does not start. The commit of a release also has to pass Check, because its build goes to every user.
 func (s Source) Build(ctx context.Context, commit string) (Build, error) {
 	if b, err := s.Load(commit); err == nil && s.usable(ctx, b) {
 		return b, nil
@@ -194,7 +217,7 @@ func (s Source) Build(ctx context.Context, commit string) (Build, error) {
 
 func (s Source) build(ctx context.Context, commit, dir string) (Build, error) {
 	platforms, release := Platforms, ""
-	if s.Key != nil {
+	if s.Release {
 		var err error
 		if release, err = s.releaseVersion(ctx, commit); err != nil {
 			return Build{}, err
@@ -214,6 +237,11 @@ func (s Source) build(ctx context.Context, commit, dir string) (Build, error) {
 		}
 		if err != nil {
 			return Build{}, fmt.Errorf("try out the build: %w", err)
+		}
+	}
+	if s.Release {
+		if err := s.Check(ctx, commit); err != nil {
+			return Build{}, fmt.Errorf("check the commit: %w", err)
 		}
 	}
 	if s.Key != nil {

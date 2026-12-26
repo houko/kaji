@@ -101,7 +101,9 @@ func (m *Manager) reattached(la *liveSession) {
 			return
 		}
 		go m.resumeHeld(id)
+		return
 	}
+	go m.reportCutChild(id)
 }
 
 // resumeTurn takes up a turn the daemon had started before it went away.

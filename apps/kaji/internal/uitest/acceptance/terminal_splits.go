@@ -18,7 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// TerminalSplits splits a workspace's terminal right and down, closes the middle pane, leaves for another workspace and comes back to the same panes, and follows terminals that another client starts, renames and ends.
+// TerminalSplits splits a workspace's terminal right and down, closes the middle pane, is asked before a pane with a running program closes, leaves for another workspace and comes back to the same panes, and follows terminals that another client starts, renames and ends.
 func TerminalSplits(t *testing.T) {
 	t.Setenv("PS1", "$ ")
 	app, d, get := startShellNavApp(t, 1280, 820)
@@ -266,10 +266,28 @@ func TerminalSplits(t *testing.T) {
 		app.WaitUntil(5*time.Second, func() bool { return len(terms(first)) == 2 })
 	}
 
-	// Closing the last panes leaves the pane empty, with a button to start again.
+	// A terminal that still runs something closes only after the user agrees to end it.
+	onUI(func() { st.ActiveTerminalID.Set(left) })
+	app.WaitFor("id:terminal-tab-"+left+" >> text:storefront dev", 5*time.Second)
 	app.Press("id:btn-kill-terminal")
-	app.Advance(time.Second)
-	waitPanes(1)
+	app.WaitFor("id:terminal-close-dialog >> text:Still running: cat. Closing the terminal ends it.", 5*time.Second)
+	app.Settle()
+	app.Screenshot("terminal-splits-06-still-running")
+	app.Press("id:terminal-close-cancel")
+	app.WaitForGone("id:terminal-close-dialog", 3*time.Second)
+	if ids := waitPanes(2); !slices.Contains(ids, left) || len(terms(first)) != 2 {
+		t.Fatalf("the terminal closed although the user kept it: %v", ids)
+	}
+	app.Press("id:btn-kill-terminal")
+	app.WaitFor("id:terminal-close-confirm", 5*time.Second)
+	app.Press("id:terminal-close-confirm")
+	if ids := waitPanes(1); ids[0] != bottom {
+		t.Fatalf("terminal %s is left, want %s", ids[0], bottom)
+	}
+	app.WaitUntil(5*time.Second, func() bool { return len(terms(first)) == 1 })
+	app.WaitForGone("id:terminal-close-dialog", 3*time.Second)
+
+	// Closing the last pane leaves the workspace's terminal empty, with a button to start again.
 	app.Press("id:btn-kill-terminal")
 	app.Advance(time.Second)
 	app.WaitFor("id:btn-start-terminal", 5*time.Second)

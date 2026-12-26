@@ -17,13 +17,7 @@ import (
 
 // AcceptPanes walks the workspace's non-chat surfaces end to end against a real daemon: the header and its menus, the Explorer, the editor with its viewers, the terminal, the browser, the scripts pane, the split layout and the status bar.
 func AcceptPanes(t *testing.T) {
-	// A zsh of its own: no user config, history or machine name in the terminal.
-	zdotdir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(zdotdir, ".zshrc"), []byte("PROMPT='%1~ %# '\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("ZDOTDIR", zdotdir)
-	t.Setenv("SHELL", "/bin/zsh")
+	fixture.QuietShell(t)
 
 	app, d := fixture.StartTestApp(t, 1280, 820)
 	headless := nsgotest.Target() == ""
@@ -180,12 +174,12 @@ func AcceptPanes(t *testing.T) {
 	app.WaitFor("id:editor-find-bar", 3*time.Second)
 	app.Type("id:editor-find-input", "kaji")
 	app.Type("id:editor-replace-input", "Kiln")
-	app.WaitFor("id:editor-find-bar >> text:1", 3*time.Second)
+	app.WaitFor("id:editor-find-bar >> text:1/1", 3*time.Second)
 	app.Settle()
 	app.Screenshot("accept-panes-08-editor-find-replace")
 	app.Press("id:editor-replace-all")
 	app.WaitFor("id:editor-tab-README.md >> text:README.md •", 3*time.Second)
-	app.WaitFor("id:editor-find-bar >> text:0", 3*time.Second)
+	app.WaitFor("id:editor-find-bar >> text:0/0", 3*time.Second)
 	app.Press("id:editor-save")
 	app.WaitUntil(5*time.Second, func() bool {
 		b, _ := os.ReadFile(filepath.Join(cwd, "README.md"))

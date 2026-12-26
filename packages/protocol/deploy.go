@@ -29,6 +29,11 @@ const (
 	MsgDeployReadResp   = "deploy.read.response"
 	MsgDeployCancelReq  = "deploy.cancel.request"
 	MsgDeployCancelResp = "deploy.cancel.response"
+	// MsgDeployAppliesReq lists the applies under way in a workspace, whoever started them (DeployProjectRequest), and MsgDeployFollowReq reads one from its beginning (DeployFollowRequest) in a run of its own, with the same answers as MsgDeployLogsReq. Cancelling that run only ends the reading; the apply ends when its own RunID is cancelled.
+	MsgDeployAppliesReq  = "deploy.applies.request"
+	MsgDeployAppliesResp = "deploy.applies.response"
+	MsgDeployFollowReq   = "deploy.follow.request"
+	MsgDeployFollowResp  = "deploy.follow.response"
 )
 
 const (
@@ -158,6 +163,28 @@ type DeployApplyRequest struct {
 	WorkspaceID string `json:"workspaceId"`
 	Target      string `json:"target"`
 	PlanID      string `json:"planId"`
+	RunID       string `json:"runId"`
+}
+
+// DeployApplies are the applies under way in a workspace.
+type DeployApplies struct {
+	Applies []DeployApply `json:"applies"`
+}
+
+// DeployApply is an apply under way.
+type DeployApply struct {
+	RunID string `json:"runId"`
+	// Target is the target as it was when the plan was made.
+	Target DeployTarget `json:"target"`
+	// Release is the one a DeployPlanRollback brings back.
+	Release string     `json:"release,omitempty"`
+	Plan    DeployPlan `json:"plan"`
+}
+
+// DeployFollowRequest reads the apply that runs as ApplyID in a run of its own.
+type DeployFollowRequest struct {
+	WorkspaceID string `json:"workspaceId"`
+	ApplyID     string `json:"applyId"`
 	RunID       string `json:"runId"`
 }
 

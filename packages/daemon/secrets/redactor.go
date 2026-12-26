@@ -278,6 +278,10 @@ func newRedactor(values []namedValue) *Redactor {
 		if pe := url.PathEscape(v); pe != v {
 			addForm(pe, name)
 		}
+		// The password of an address escapes other characters than a query or a path does.
+		if up := strings.TrimPrefix(url.UserPassword("", v).String(), ":"); up != v {
+			addForm(up, name)
+		}
 	}
 	if len(owner) == 0 {
 		return nil

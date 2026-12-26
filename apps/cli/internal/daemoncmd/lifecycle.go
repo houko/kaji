@@ -32,7 +32,7 @@ import (
 
 // RunDaemonForeground runs a daemon that listens itself until SIGINT/SIGTERM or a shutdown RPC, and replaces the process on a restart RPC. The desktop app's daemon runs like this, because the app replaces it; see RunDaemon for the others.
 func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, webHandler http.Handler, practice bool) error {
-	leaveCallerSession()
+	prepareDaemonEnv()
 	intents := make(chan server.LifecycleIntent, 1)
 	exe, _ := os.Executable()
 	d, err := server.Start(server.Options{
@@ -561,6 +561,12 @@ func newDaemonLogsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			switch {
+			case follow && host != "":
+				return fmt.Errorf("--follow reads the log file of this computer and cannot follow the daemon at %s; run it there", host)
+			case follow && cmdutil.StructuredOutput():
+				return errors.New("--follow prints the log as plain text and has no structured output")
+			}
 			if host == "" {
 				mgr, err := config.Open(cmdutil.FlagHome)
 				if err != nil {
@@ -720,6 +726,8 @@ func newDaemonConfigCmd() *cobra.Command {
 		Short: "Set a config value and apply it to a running daemon",
 		Long:  "Set a config value and apply it to a running daemon. The value is read as YAML. The labels and taints of this host for automatic placement are comma lists, and an empty value removes them.",
 		Example: "  kaji daemon config set swarm_max_workers 4\n" +
+			"  kaji daemon config set proxy.url http://127.0.0.1:7890\n" +
+			"  kaji daemon config set worktrees.root ~/worktrees\n" +
 			"  kaji daemon config set placement.labels gpu=yes,zone=home\n" +
 			"  kaji daemon config set placement.taints ci,team=web",
 		Args: cobra.ExactArgs(2),
