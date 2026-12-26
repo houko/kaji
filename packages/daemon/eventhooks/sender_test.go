@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -61,7 +63,7 @@ func next(t *testing.T, got <-chan received) received {
 
 func testSender(t *testing.T, cfg protocol.EventWebhookConfig, log io.Writer, size int) *Sender {
 	t.Helper()
-	s := newSender("srv", func() protocol.EventWebhookConfig { return cfg }, slog.New(slog.NewTextHandler(log, nil)), size, time.Millisecond)
+	s := newSender("srv", "", func() protocol.EventWebhookConfig { return cfg }, slog.New(slog.NewTextHandler(log, nil)), size, time.Millisecond)
 	t.Cleanup(func() { s.Close(0) })
 	return s
 }
@@ -134,6 +136,69 @@ func TestSenderUnreachableLogsNoURL(t *testing.T) {
 	s.Close(10 * time.Second)
 	if !strings.Contains(log.String(), "not delivered") || strings.Contains(log.String(), "hunter2") {
 		t.Fatalf("log = %q", log.String())
+	}
+	if d := s.Delivery(); d.Waiting != 1 || d.Error == "" || strings.Contains(d.Error, "hunter2") || d.DeliveredAt != nil {
+		t.Fatalf("delivery = %+v", d)
+	}
+}
+
+// An event waits for a receiver that is away, however often it was tried, and over a restart of the daemon. It arrives with the ID it had.
+func TestSenderWaitsForAnAbsentReceiver(t *testing.T) {
+	url, got := receiver(t, func(int) int { return 200 })
+	var mu sync.Mutex
+	cfg := protocol.EventWebhookConfig{URL: "http://127.0.0.1:1/"}
+	read := func() protocol.EventWebhookConfig { mu.Lock(); defer mu.Unlock(); return cfg }
+	file := filepath.Join(t.TempDir(), "queue.json")
+	start := func() *Sender {
+		return newSender("srv", file, read, slog.New(slog.DiscardHandler), 10, time.Millisecond)
+	}
+	s := start()
+	s.Emit(protocol.HookEvent{Type: protocol.HookSessionFinished})
+	s.Emit(protocol.HookEvent{ID: "second", Type: protocol.HookSessionIdle, Time: time.Now()})
+	time.Sleep(200 * time.Millisecond) // many more attempts than maxTries
+	if d := s.Delivery(); d.Waiting != 2 || d.Error == "" {
+		t.Fatalf("delivery = %+v, want both events waiting", d)
+	}
+	begin := time.Now()
+	s.Close(10 * time.Second)
+	if took := time.Since(begin); took > 5*time.Second {
+		t.Errorf("closing waited %s for a receiver that is away", took)
+	}
+	mu.Lock()
+	cfg.URL = url
+	mu.Unlock()
+	s = start()
+	defer s.Close(0)
+	if r := next(t, got); r.ev.Type != protocol.HookSessionFinished || r.ev.Sequence != 1 || r.ev.ID == "" {
+		t.Fatalf("first event = %+v", r.ev)
+	}
+	if r := next(t, got); r.ev.ID != "second" || r.header.Get("X-Webhook-Id") != "second" || r.header.Get("X-Webhook-Event") != protocol.HookSessionIdle {
+		t.Fatalf("second event = %+v, headers %v", r.ev, r.header)
+	}
+	for end := time.Now().Add(5 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		_, err := os.Stat(file)
+		if d := s.Delivery(); os.IsNotExist(err) && d.Waiting == 0 && d.DeliveredAt != nil && d.Error == "" {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("after the delivery: %+v, file %v", s.Delivery(), err)
+		}
+	}
+}
+
+func TestSenderTest(t *testing.T) {
+	url, got := receiver(t, func(int) int { return 418 })
+	s := testSender(t, protocol.EventWebhookConfig{URL: url, Secret: "s3cret", Events: []string{protocol.HookSessionIdle}}, io.Discard, 10)
+	ev, code, err := s.Test(t.Context(), protocol.HookEvent{Type: protocol.HookPRMerged})
+	if code != 418 || err == nil || s.Sequence() != 0 {
+		t.Fatalf("test = %d, %v", code, err)
+	}
+	r := next(t, got)
+	if !r.ev.Test || r.ev.ID != ev.ID || r.ev.Type != protocol.HookPRMerged {
+		t.Fatalf("event = %+v", r.ev)
+	}
+	if err := schedule.VerifyWebhook(protocol.WebhookPresetGenericHMAC, "s3cret", r.header, r.body, time.Now()); err != nil {
+		t.Fatal(err)
 	}
 }
 
