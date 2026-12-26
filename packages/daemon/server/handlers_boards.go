@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	"github.com/yldm-ai/kaji/packages/daemon/boards"
+	"github.com/yldm-ai/kaji/packages/daemon/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -52,7 +53,11 @@ func (d *Daemon) handleBoardsRPC(ctx context.Context, client *wsClient, sm proto
 		respType = protocol.MsgBoardCardUpsertResp
 		var req protocol.BoardCardUpsertRequest
 		if err = json.Unmarshal(sm.Data, &req); err == nil {
-			out, err = d.boards.UpsertCard(req.Card)
+			if req.Issue != nil {
+				out, err = d.boards.AddIssueCard(ctx, req.Card, *req.Issue)
+			} else {
+				out, err = d.boards.UpsertCard(req.Card)
+			}
 		}
 	case protocol.MsgBoardCardDeleteReq:
 		respType = protocol.MsgBoardCardDeleteResp
@@ -155,6 +160,11 @@ func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protoc
 		return err
 	}
 	return nil
+}
+
+// IssuePrompt fills the issue prompt of the board's project, as a workspace started from the issue would be asked.
+func (o boardOps) IssuePrompt(ctx context.Context, b protocol.Board, issue protocol.ForgeIssue) string {
+	return worktree.RenderIssuePrompt(o.d.issuePromptTemplate(ctx, o.d.workspaceRequestDir(protocol.CreateWorkspaceRequest{ProjectID: b.ProjectID})), issue)
 }
 
 func (o boardOps) Session(sessionID string) (protocol.SessionSnapshot, bool) {

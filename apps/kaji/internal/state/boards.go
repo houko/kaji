@@ -297,6 +297,70 @@ func (b *BoardsState) AddCard(card protocol.BoardCard) {
 	})
 }
 
+// TakesIssues reports whether the selected workspace belongs to a project whose boards can hold issues (tracked).
+func (b *BoardsState) TakesIssues() bool {
+	ws := b.app.SelectedWorkspace()
+	return ws != nil && ws.ProjectID != "" && b.app.ServerInfo.Get().Features.IssueCards
+}
+
+// IssueCard returns the card that the selected workspace's project has for issue (tracked).
+func (b *BoardsState) IssueCard(issue protocol.ForgeIssue) (protocol.BoardCard, bool) {
+	ws := b.app.SelectedWorkspace()
+	if ws == nil || ws.ProjectID == "" {
+		return protocol.BoardCard{}, false
+	}
+	ref := protocol.BoardCardIssueOf(issue)
+	for _, bd := range b.Boards(ws.ProjectID) {
+		for _, c := range b.Cards(bd.ID) {
+			if c.Issue != nil && c.Issue.Same(ref) {
+				return c, true
+			}
+		}
+	}
+	return protocol.BoardCard{}, false
+}
+
+// AddIssue puts issue in To do of the selected workspace's project: on the board the Fleet screen shows when that is one of the project's, else on its first.
+func (b *BoardsState) AddIssue(issue protocol.ForgeIssue) {
+	var projectID string
+	b.app.Scope.Untrack(func() {
+		if b.TakesIssues() {
+			projectID = b.app.SelectedWorkspace().ProjectID
+		}
+	})
+	if projectID == "" {
+		return
+	}
+	shown, _ := b.currentUntracked()
+	b.do(20*time.Second, func(ctx context.Context, cl *client.Client) error {
+		boardID := shown.ID
+		if shown.ProjectID != projectID {
+			list, err := cl.ListBoards(ctx, projectID)
+			if err != nil {
+				return err
+			}
+			boardID = list[0].ID
+		}
+		_, err := cl.AddIssueCard(ctx, protocol.BoardCard{BoardID: boardID}, issue)
+		return err
+	})
+}
+
+// Show opens the board that card is on.
+func (b *BoardsState) Show(card protocol.BoardCard) {
+	b.app.Scope.Batch(func() {
+		for projectID, list := range b.byProject.GetUntracked() {
+			if slices.ContainsFunc(list, func(bd protocol.Board) bool { return bd.ID == card.BoardID }) {
+				b.ProjectID.Set(projectID)
+			}
+		}
+		b.BoardID.Set(card.BoardID)
+		b.Column.Set(card.Status)
+		b.app.FleetViewMode.Set("kanban")
+		b.app.ActiveNav.Set(NavFleet)
+	})
+}
+
 // EditCard saves a card's title, prompt, attachments and session overrides.
 func (b *BoardsState) EditCard(card protocol.BoardCard) {
 	b.do(10*time.Second, func(ctx context.Context, cl *client.Client) error {

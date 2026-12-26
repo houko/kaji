@@ -245,6 +245,11 @@ type ForgeItem struct {
 	Labels      []string `json:"labels,omitempty"`
 }
 
+// Issue is the item as the lists of issues give it.
+func (it ForgeItem) Issue() ForgeIssue {
+	return ForgeIssue{Provider: it.Forge, Number: it.Number, Title: it.Title, Body: it.Body, State: it.State, URL: it.URL, Labels: it.Labels}
+}
+
 // Attachment converts the item into a prompt attachment.
 func (it ForgeItem) Attachment() SessionAttachment {
 	t := AttachmentForgeIssue
