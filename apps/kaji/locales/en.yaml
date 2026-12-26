@@ -2811,6 +2811,8 @@ mcpSigningIn:
   message: "Sign in on the page that opened in your browser"
 mcpTesting:
   message: "Testing…"
+mcpTools:
+  message: "Tools"
 mcpWorks:
   message: "{count, plural, one {Works, # tool} other {Works, # tools}}"
 mcpFind:

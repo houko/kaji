@@ -2769,6 +2769,8 @@ mcpSigningIn:
   message: "ブラウザーで開いたページでサインインしてください"
 mcpTesting:
   message: "テスト中…"
+mcpTools:
+  message: "ツール"
 mcpWorks:
   message: "動作しています。ツール {count} 個"
 mcpFind:

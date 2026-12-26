@@ -2769,6 +2769,8 @@ mcpSigningIn:
   message: "请在浏览器打开的页面上登录"
 mcpTesting:
   message: "正在测试…"
+mcpTools:
+  message: "工具"
 mcpWorks:
   message: "可用，{count} 个工具"
 mcpFind:
