@@ -146,7 +146,7 @@ func (rt *changeRequestRuntime) applyPRRefStatus(url string, st protocol.ChangeR
 	}
 	if ref, ok := protocol.ParseChangeRequestURL(url); ok && mergedFor != "" {
 		if snap, found := rt.d.sessions.Get(mergedFor); found {
-			rt.d.eventHooks.publish(protocol.HookEvent{Type: protocol.HookPRMerged, Session: webhookSession(snap), PullRequest: &ref})
+			rt.d.pulls.sessionMerged(snap, ref)
 		}
 	}
 	if st.State != "" && st.State != "open" {

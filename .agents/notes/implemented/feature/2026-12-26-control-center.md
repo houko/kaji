@@ -19,7 +19,7 @@ A daemon with `control_center.enabled` follows its connected hosts, keeps a regi
 - **Tasks name a host by `serverId`**, so they survive a host that is removed and added again. They follow `LabelMovedTo` when a session moves.
 - **Placement stays flat.** A task that asks for `--on auto` goes through `placeWorkspace` like every other request. The center never chooses a host and changes nothing on one.
 
-The page that shows this state on a phone, and who may open it, is in [the control pages](2026-12-26-control-pages-on-the-network.md).
+What happens to pull requests is in [pull request events](2026-12-26-pull-request-events.md). The page that shows this state on a phone, and who may open it, is in [the control pages](2026-12-26-control-pages-on-the-network.md).
 
 A client needs `daemon.read` for the status and the digest, `workspace.manage` to register, and `daemon.manage` to send the digest or to bind a session of another host.
 

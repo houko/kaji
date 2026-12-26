@@ -44,6 +44,7 @@ func (b *filterBench) set(name string, value any) {
 
 func (b *filterBench) host(ev protocol.HookEvent) {
 	b.seq++
+	defer b.c.takeMerges()
 	b.c.mu.Lock()
 	defer b.c.mu.Unlock()
 	b.c.applyLocked(b.h, protocol.ControlEvent{Epoch: "one", Sequence: b.seq, Event: ev})
@@ -160,7 +161,7 @@ func TestControlCenterLeavesOutWhatIsNoTransition(t *testing.T) {
 
 	b.host(protocol.HookEvent{Type: protocol.HookPRMerged, Session: &protocol.HookSession{ID: "a"}})
 	b.want("a merge without its pull request")
-	b.host(protocol.HookEvent{Type: protocol.HookPRMerged, Session: &protocol.HookSession{ID: "a"}, PullRequest: &protocol.ChangeRequestRef{URL: "https://github.com/acme/widgets/pull/2", Number: 2}})
+	b.host(protocol.HookEvent{Type: protocol.HookPRMerged, Session: &protocol.HookSession{ID: "a"}, PullRequest: &protocol.HookPullRequest{ChangeRequestRef: protocol.ChangeRequestRef{URL: "https://github.com/acme/widgets/pull/2", Number: 2}}})
 	if ev := b.want("a merge", "pr.merged a")[0]; ev.PullRequest == nil || ev.PullRequest.Number != 2 || ev.HostName != "alpha" {
 		t.Errorf("event = %+v", ev)
 	}

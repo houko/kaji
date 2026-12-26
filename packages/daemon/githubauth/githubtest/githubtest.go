@@ -43,6 +43,7 @@ type Server struct {
 	revoked  bool
 	listed   int
 	gitAuths []string
+	pulls    pulls
 }
 
 // New starts a GitHub on which nobody entered the code yet.
@@ -54,6 +55,7 @@ func New(t testing.TB) *Server {
 	mux.HandleFunc("POST /login/oauth/access_token", s.accessToken)
 	mux.HandleFunc("GET /api/user", s.authorized(func(w http.ResponseWriter, _ *http.Request) { reply(w, map[string]any{"login": Login}) }))
 	mux.HandleFunc("GET /api/user/repos", s.authorized(s.listRepos))
+	s.handlePulls(mux)
 	mux.HandleFunc("/", s.git)
 	s.Server = httptest.NewServer(mux)
 	t.Cleanup(s.Close)
