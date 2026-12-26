@@ -225,7 +225,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
 			reattaching:     live,
 		}
-		if live && a.Usage != nil {
+		if a.Usage != nil && (live || (a.Persistence != nil && m.keepsSessionCost(a.Provider))) {
 			// The session's cost counter goes on where it was.
 			la.limits.lastCost = a.Usage.TotalCostUSD
 		}

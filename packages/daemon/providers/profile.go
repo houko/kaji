@@ -473,6 +473,12 @@ func (p *profileProvider) SupportsSteering() bool {
 	return ok && sp.SupportsSteering()
 }
 
+// KeepsSessionCost forwards how the base provider counts cost.
+func (p *profileProvider) KeepsSessionCost() bool {
+	k, ok := p.base.(SessionCostKeeper)
+	return ok && k.KeepsSessionCost()
+}
+
 // StopBackgroundWork forwards a background work stop to the base provider; the session manager checks for it on the registered (wrapped) provider.
 func (p *profileProvider) StopBackgroundWork(ctx context.Context, sessionID, itemID string) error {
 	st, ok := p.turns.(BackgroundWorkStopper)

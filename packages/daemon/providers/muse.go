@@ -71,6 +71,9 @@ func (p *MuseProvider) Capabilities() protocol.AgentCapabilityFlags {
 	}
 }
 
+// KeepsSessionCost implements SessionCostKeeper: Muse reports the cumulative cost of the session.
+func (p *MuseProvider) KeepsSessionCost() bool { return true }
+
 func museEffortOptions(variants []string, def string) []protocol.AgentSelectOption {
 	if len(variants) == 0 {
 		variants = msp.Efforts
