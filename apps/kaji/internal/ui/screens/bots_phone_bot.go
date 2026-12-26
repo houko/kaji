@@ -53,6 +53,7 @@ func botPhoneHome(cx *core.Scope, app *state.AppState, selected func() protocol.
 	workers := core.NewMemoFunc(cx, func() []protocol.SessionSnapshot { return app.Bots.BotWorkers(selected().ID) }, nil)
 	needsYou := core.NewMemoFunc(cx, func() []protocol.BotItem { return botItemsIn(app.Bots.Items.Get(), protocol.BotItemNeedsYou) }, nil)
 	sheet := newBotItemSheet(cx)
+	app.ReturnUnsent(cx, func() string { return state.UnsentToBot(selected().ID) }, draft, func(u state.Unsent) { confirms.newChat.Set(u.NewChat) })
 
 	// The conversation follows its newest message, as a chat does.
 	end := &core.Ref{}
@@ -502,8 +503,10 @@ func botItemDetail(cx *core.Scope, app *state.AppState, item func() protocol.Bot
 			return
 		}
 		app.Bots.ReplyItem(id, strings.TrimSpace(reply.GetUntracked()))
+		reply.Set("")
 		shut()
 	}
+	app.ReturnUnsent(cx, func() string { return state.UnsentToItem(id) }, reply, nil)
 	text := func(of func() string, tint func() core.Color) core.Node {
 		return core.Show{When: func() bool { return of() != "" }, Then: func(*core.Scope) core.Node { return phone.Label(of, phone.TypeBody, tint, 0) }}
 	}

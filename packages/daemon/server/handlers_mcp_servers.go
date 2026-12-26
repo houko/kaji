@@ -289,6 +289,9 @@ func (d *Daemon) mcpServersInUse(workspaceID string) (map[string]protocol.Shared
 		return nil
 	}
 	err := add(protocol.SecretScopeDaemon, "")
+	if workspaceID == "" {
+		return out, err
+	}
 	w, ok, wsErr := d.store.GetWorkspace(workspaceID)
 	if wsErr == nil && ok && w.ProjectID != "" {
 		wsErr = add(protocol.SecretScopeProject, w.ProjectID)
@@ -316,10 +319,10 @@ func (d *Daemon) sharedMcpServers(workspaceID, sessionID string) map[string]prot
 	if err != nil {
 		d.logger().Warn("shared mcp servers unavailable", "workspaceId", workspaceID, "err", err)
 	}
-	out := make(map[string]protocol.McpServerConfig, len(servers))
 	if len(servers) == 0 {
-		return out
+		return nil
 	}
+	out := make(map[string]protocol.McpServerConfig, len(servers))
 	env := d.workspaceSecretEnv(workspaceID)
 	for _, srv := range servers {
 		cfg, missing := protocol.ExpandMcpSecrets(srv.Config, env)

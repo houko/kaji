@@ -115,19 +115,19 @@ func (s *Store) ListBoards(projectID string) ([]protocol.Board, error) {
 		if s.stmts != nil && s.stmts.listBoardsByProject != nil {
 			rows, err = s.stmts.listBoardsByProject.Query(projectID)
 		} else {
-			rows, err = s.roDB().Query(`SELECT data FROM boards WHERE project_id = ? ORDER BY created_at ASC, rowid ASC`, projectID)
+			rows, err = s.roDB().Query(`SELECT id, data FROM boards WHERE project_id = ? ORDER BY created_at ASC, rowid ASC`, projectID)
 		}
 	} else {
 		if s.stmts != nil && s.stmts.listBoardsAll != nil {
 			rows, err = s.stmts.listBoardsAll.Query()
 		} else {
-			rows, err = s.roDB().Query(`SELECT data FROM boards ORDER BY created_at ASC, rowid ASC`)
+			rows, err = s.roDB().Query(`SELECT id, data FROM boards ORDER BY created_at ASC, rowid ASC`)
 		}
 	}
 	if err != nil {
 		return nil, err
 	}
-	list, err := scanJSONRows[protocol.Board](rows)
+	list, err := scanJSONRows[protocol.Board](s, "boards", rows)
 	if err == nil && s.cache != nil {
 		s.cache.setBoardList(projectID, gen, list)
 	}
@@ -240,12 +240,12 @@ func (s *Store) ListBoardCards(boardID string) ([]protocol.BoardCard, error) {
 	if s.stmts != nil && s.stmts.listBoardCards != nil {
 		rows, err = s.stmts.listBoardCards.Query(boardID)
 	} else {
-		rows, err = s.roDB().Query(`SELECT data FROM board_cards WHERE board_id = ? ORDER BY created_at ASC, rowid ASC`, boardID)
+		rows, err = s.roDB().Query(`SELECT id, data FROM board_cards WHERE board_id = ? ORDER BY created_at ASC, rowid ASC`, boardID)
 	}
 	if err != nil {
 		return nil, err
 	}
-	cards, err := scanJSONRows[protocol.BoardCard](rows)
+	cards, err := scanJSONRows[protocol.BoardCard](s, "board_cards", rows)
 	if err == nil && s.cache != nil {
 		s.cache.setBoardCardsByBoard(boardID, gen, cards)
 	}
@@ -272,12 +272,12 @@ func (s *Store) BoardCardsForSession(sessionID string) ([]protocol.BoardCard, er
 	if s.stmts != nil && s.stmts.boardCardsForSession != nil {
 		rows, err = s.stmts.boardCardsForSession.Query(sessionID)
 	} else {
-		rows, err = s.roDB().Query(`SELECT data FROM board_cards WHERE session_id = ? ORDER BY created_at ASC, rowid ASC`, sessionID)
+		rows, err = s.roDB().Query(`SELECT id, data FROM board_cards WHERE session_id = ? ORDER BY created_at ASC, rowid ASC`, sessionID)
 	}
 	if err != nil {
 		return nil, err
 	}
-	cards, err := scanJSONRows[protocol.BoardCard](rows)
+	cards, err := scanJSONRows[protocol.BoardCard](s, "board_cards", rows)
 	if err == nil && s.cache != nil {
 		s.cache.setBoardCardsBySession(sessionID, gen, cards)
 	}
@@ -295,29 +295,31 @@ func (s *Store) DeleteBoardCard(id string) error {
 	return err
 }
 
-// scanJSONRows decodes the JSON data column of every row in rows and closes rows.
-func scanJSONRows[T any](rows *sql.Rows) ([]T, error) {
+// scanJSONRows decodes the JSON records of rows of id and data from table, without those that do not parse, and closes rows.
+func scanJSONRows[T any](s *Store, table string, rows *sql.Rows) ([]T, error) {
 	defer rows.Close()
 	var out []T
+	var id string
 	var raw sql.RawBytes
 	for rows.Next() {
-		if err := rows.Scan(&raw); err != nil {
+		if err := rows.Scan(&id, &raw); err != nil {
 			return nil, err
 		}
 		var v T
 		if err := json.Unmarshal(raw, &v); err != nil {
-			return nil, err
+			s.tellUnreadable(table, id, err)
+			continue
 		}
 		out = append(out, v)
 	}
 	return out, rows.Err()
 }
 
-// queryJSON decodes the JSON data column of every row q returns.
-func queryJSON[T any](s *Store, q string, args ...any) ([]T, error) {
+// queryJSON decodes the JSON records of the rows of id and data that q returns from table, like scanJSONRows.
+func queryJSON[T any](s *Store, table, q string, args ...any) ([]T, error) {
 	rows, err := s.roDB().Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
-	return scanJSONRows[T](rows)
+	return scanJSONRows[T](s, table, rows)
 }

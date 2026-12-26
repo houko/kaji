@@ -18,6 +18,9 @@ import (
 
 const acpTerminalSlabSize = 32 * 1024
 
+// acpTerminalMaxOutput is how much of a command's output is kept, its end, when the agent asks for more or sets no limit.
+const acpTerminalMaxOutput = 4 << 20
+
 // acpTerminal is one command an ACP agent runs through the client's terminal capability (terminal/create).
 type acpTerminal struct {
 	cmd       *exec.Cmd
@@ -286,6 +289,9 @@ func (ts *acpTerminals) create(command string, args []string, cwd string, limit 
 	// The command runs in its own process group so kill also stops what a shell line starts (pipelines, background jobs); WaitDelay keeps Wait from blocking on a descendant that escaped the group but still holds the output pipe.
 	isolateProcessGroup(cmd)
 	cmd.WaitDelay = 2 * time.Second
+	if limit <= 0 || limit > acpTerminalMaxOutput {
+		limit = acpTerminalMaxOutput
+	}
 	term := &acpTerminal{cmd: cmd, limit: limit, running: true, done: make(chan struct{})}
 	cmd.Stdout = term
 	cmd.Stderr = term

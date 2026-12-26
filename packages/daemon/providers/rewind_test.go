@@ -122,14 +122,14 @@ func TestRewindCodexThreadForksThenRollsBackLegacyThreads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if id != "t-fork" || strings.Join(f.calls, ",") != "thread/read,thread/fork,thread/rollback" {
+	if id != "t-fork" || strings.Join(f.calls, ",") != "thread/read,thread/read,thread/fork,thread/rollback" {
 		t.Fatalf("got id=%s calls=%v", id, f.calls)
 	}
-	if f.params[1]["threadId"] != "t-old" || f.params[1]["model"] != "gpt" || f.params[1]["cwd"] != "/w" {
-		t.Fatalf("fork must carry the thread config: %v", f.params[1])
+	if f.params[2]["threadId"] != "t-old" || f.params[2]["model"] != "gpt" || f.params[2]["cwd"] != "/w" {
+		t.Fatalf("fork must carry the thread config: %v", f.params[2])
 	}
-	if f.params[2]["threadId"] != "t-fork" || f.params[2]["numTurns"] != float64(2) {
-		t.Fatalf("rollback must act on the fork: %v", f.params[2])
+	if f.params[3]["threadId"] != "t-fork" || f.params[3]["numTurns"] != float64(2) {
+		t.Fatalf("rollback must act on the fork: %v", f.params[3])
 	}
 }
 
@@ -149,7 +149,7 @@ func TestRewindCodexThreadForksBeforeTurnWithoutRollback(t *testing.T) {
 
 	f = &fakeCodex{results: map[string]string{
 		"thread/read":       `{"thread":{"id":"t-old","historyMode":"paginated"}}`,
-		"thread/turns/list": `{"data":[{"id":"turn-9"},{"id":"turn-8"}]}`,
+		"thread/turns/list": `{"data":[{"id":"turn-9"},{"id":"turn-8"},{"id":"turn-7"}]}`,
 		"thread/fork":       `{"thread":{"id":"t-new"}}`,
 	}}
 	if _, err := rewindCodexThread(context.Background(), f, codexRewindInput{ThreadID: "t-old", DropTurns: 2, RollbackAvailable: true}); err != nil {
@@ -165,6 +165,88 @@ func TestRewindCodexThreadForksBeforeTurnWithoutRollback(t *testing.T) {
 	}}
 	if _, err := rewindCodexThread(context.Background(), f, codexRewindInput{ThreadID: "t-old", DropTurns: 2}); err == nil {
 		t.Fatal("expected dropping more turns than the thread has to fail before forking")
+	}
+}
+
+// A server that answers without the turns has not said that there are none: it still rolls back if it can, and only one without rollback needs them.
+func TestRewindCodexThreadWithoutReportedTurns(t *testing.T) {
+	results := map[string]string{
+		"thread/read":       `{"thread":{"id":"t-old"}}`,
+		"thread/read+turns": `{"thread":{"id":"t-old"}}`,
+		"thread/fork":       `{"thread":{"id":"t-fork"}}`,
+		"thread/rollback":   `{"thread":{"id":"t-fork"}}`,
+	}
+	in := codexRewindInput{ThreadID: "t-old", DropTurns: 1, TargetText: "two", RollbackAvailable: true}
+	f := &fakeCodex{results: results}
+	if id, err := rewindCodexThread(context.Background(), f, in); err != nil || id != "t-fork" || strings.Join(f.calls, ",") != "thread/read,thread/read,thread/fork,thread/rollback" {
+		t.Errorf("with rollback: got %q, %v, calls %v", id, err, f.calls)
+	}
+	in.RollbackAvailable = false
+	f = &fakeCodex{results: results}
+	if id, err := rewindCodexThread(context.Background(), f, in); err == nil || !strings.Contains(err.Error(), "did not report the turns") || strings.Contains(strings.Join(f.calls, ","), "fork") {
+		t.Errorf("without rollback: got %q, %v, calls %v, want a refusal before the fork", id, err, f.calls)
+	}
+}
+
+// The first turn of a thread may have brought the earlier conversation with it, so a thread without any turn is not the same as the conversation before it.
+func TestRewindCodexThreadRefusesToDropEveryTurn(t *testing.T) {
+	for name, f := range map[string]*fakeCodex{
+		"rollback": {results: map[string]string{
+			"thread/read":     `{"thread":{"id":"t-old"}}`,
+			"thread/fork":     `{"thread":{"id":"t-fork"}}`,
+			"thread/rollback": `{"thread":{"id":"t-fork","turns":[]}}`,
+		}},
+		"legacy": {results: map[string]string{
+			"thread/read":       `{"thread":{"id":"t-old"}}`,
+			"thread/read+turns": `{"thread":{"id":"t-old","turns":[{"id":"turn-1"},{"id":"turn-2"}]}}`,
+			"thread/fork":       `{"thread":{"id":"t-new"}}`,
+		}},
+		"paginated": {results: map[string]string{
+			"thread/read":       `{"thread":{"id":"t-old","historyMode":"paginated"}}`,
+			"thread/turns/list": `{"data":[{"id":"turn-2"},{"id":"turn-1"}]}`,
+			"thread/fork":       `{"thread":{"id":"t-new"}}`,
+		}},
+	} {
+		if id, err := rewindCodexThread(context.Background(), f, codexRewindInput{ThreadID: "t-old", DropTurns: 2, RollbackAvailable: name == "rollback"}); err == nil {
+			t.Errorf("%s: got thread %s, want a refusal", name, id)
+		}
+	}
+}
+
+// A prompt that never reached Codex has a row in the timeline but no turn in the thread, so counting turns alone would drop one too many.
+func TestRewindCodexThreadChecksThePromptItCutsAt(t *testing.T) {
+	const reasoning = `{"id":"r","type":"reasoning","content":["two"],"summary":[]}`
+	turn := func(id, text string) string {
+		return `{"id":"` + id + `","items":[` + reasoning + `,{"id":"u","type":"userMessage","content":[{"type":"localImage","path":"/a.png"},{"type":"text","text":"` + text + `"}]}]}`
+	}
+	turns := turn("turn-1", "one") + "," + turn("turn-2", "two, please") + "," + turn("turn-3", "three")
+	for name, results := range map[string]map[string]string{
+		"rollback": {
+			"thread/read":       `{"thread":{"id":"t-old"}}`,
+			"thread/read+turns": `{"thread":{"id":"t-old","turns":[` + turns + `]}}`,
+			"thread/fork":       `{"thread":{"id":"t-new"}}`,
+			"thread/rollback":   `{"thread":{"id":"t-new"}}`,
+		},
+		"legacy": {
+			"thread/read":       `{"thread":{"id":"t-old"}}`,
+			"thread/read+turns": `{"thread":{"id":"t-old","turns":[` + turns + `]}}`,
+			"thread/fork":       `{"thread":{"id":"t-new"}}`,
+		},
+		"paginated": {
+			"thread/read":       `{"thread":{"id":"t-old","historyMode":"paginated"}}`,
+			"thread/turns/list": `{"data":[` + turn("turn-3", "three") + "," + turn("turn-2", "two, please") + "," + turn("turn-1", "one") + `]}`,
+			"thread/fork":       `{"thread":{"id":"t-new"}}`,
+		},
+	} {
+		in := codexRewindInput{ThreadID: "t-old", DropTurns: 2, TargetText: "two, please", RollbackAvailable: name == "rollback"}
+		if id, err := rewindCodexThread(context.Background(), &fakeCodex{results: results}, in); err != nil || id != "t-new" {
+			t.Errorf("%s: rewind at the prompt = %q, %v", name, id, err)
+		}
+		in.TargetText = "two and a half"
+		f := &fakeCodex{results: results}
+		if id, err := rewindCodexThread(context.Background(), f, in); err == nil || strings.Contains(strings.Join(f.calls, ","), "fork") {
+			t.Errorf("%s: rewind at another prompt = %q, calls %v, want a refusal before the fork", name, id, f.calls)
+		}
 	}
 }
 

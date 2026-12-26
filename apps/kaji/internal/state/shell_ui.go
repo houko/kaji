@@ -226,6 +226,8 @@ type ShellUIState struct {
 	DirtyClose       *core.Signal[*DirtyCloseRequest]
 	ShortcutCapture  *core.Signal[string]
 	OpenWindowWithWS func(workspaceID string)
+	// EditorPlaces are where the files of the source editor were left, while the app runs.
+	EditorPlaces map[EditorFile]EditorPlace
 
 	sessions       map[string]*workspaceLayoutState
 	pendingRestore map[string]bool
@@ -312,6 +314,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		FocusMode:                 core.NewSignal(cx, false),
 		DirtyClose:                core.NewSignal[*DirtyCloseRequest](cx, nil),
 		ShortcutCapture:           core.NewSignal(cx, ""),
+		EditorPlaces:              map[EditorFile]EditorPlace{},
 		sessions:                  map[string]*workspaceLayoutState{},
 		pendingRestore:            map[string]bool{},
 		preferSession:             map[string]string{},

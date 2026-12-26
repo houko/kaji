@@ -33,7 +33,7 @@ func buildNotificationAction(a protocol.SessionSnapshot, reason string) *protoco
 	if q.Kind != "question" || len(q.Questions) != 1 || q.Questions[0].MultiSelect {
 		return nil
 	}
-	act := &protocol.NotificationAction{Kind: protocol.NotificationActionQuestion, RequestID: q.ID}
+	act := &protocol.NotificationAction{Kind: protocol.NotificationActionQuestion, RequestID: q.ID, OptionsOnly: q.Questions[0].OptionsOnly}
 	opts := q.Questions[0].Options
 	if len(opts) == 0 || len(opts) > protocol.NotificationActionMaxOptions {
 		return act

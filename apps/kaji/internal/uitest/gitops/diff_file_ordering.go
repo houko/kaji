@@ -10,13 +10,15 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// DiffFileOrdering covers generated files and the importance order in the diff pane: a turn's lockfile and generated code fold under one "N generated files" row at the end, greyed in the tree, a large generated change loads only on request, the importance order applies at once to a scope nobody has read yet, and after a new turn the updated order waits behind "Apply updated file order" instead of moving files under the reader.
+// DiffFileOrdering covers generated files and the importance order in the diff pane: a turn's lockfile and generated code fold under one "N generated files" row at the end, greyed in the tree, a large generated change loads only on request, a line says how much of the turn is code, tests, generated files and documents, the importance order applies at once to a scope nobody has read yet, and after a new turn the updated order waits behind "Apply updated file order" instead of moving files under the reader.
 func DiffFileOrdering(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 860)
 	const scopeWorkingTree, orderImportance = "diff-scope-working_tree", "diff-order-importance"
@@ -98,6 +100,11 @@ func DiffFileOrdering(t *testing.T) {
 	app.WaitFor(`id:diff-file-tree >> label:"go.sum"`, 3*time.Second)
 	below(t, app, "id:diff-generated-group", "id:diff-file-docs/guide.md")
 	below(t, app, `id:diff-file-tree >> label:"api/service.pb.go"`, `id:diff-file-tree >> label:"api/service_test.go"`)
+	// The line above says what the turn's 329 lines are.
+	kinds := map[string]string{"code": "+13", "tests": "+6", "generated": "+305", "documents": "+5"}
+	for kind, added := range kinds {
+		app.WaitFor("id:diff-kinds >> id:diff-kind-"+kind+" >> text:"+added, 3*time.Second)
+	}
 	app.Settle()
 	app.Screenshot("diff-file-ordering/01-generated-group")
 
@@ -161,6 +168,28 @@ func DiffFileOrdering(t *testing.T) {
 	below(t, app, "id:diff-file-internal/engine/engine.go", "id:diff-file-cmd/demo/main.go")
 	app.Settle()
 	app.Screenshot("diff-file-ordering/04-applied-order")
+
+	// A phone says it above its list of the files.
+	cl := fixture.DialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	workspaces, err := cl.ListWorkspaces(ctx, false)
+	if err != nil || len(workspaces) != 1 {
+		t.Fatalf("workspaces = %v, %v", workspaces, err)
+	}
+	phone := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
+	fixture.PressMobileTab(phone, "tab-spaces")
+	fixture.RevealRow(phone, workspaces[0].ID)
+	phone.Press("id:ws-row-" + workspaces[0].ID)
+	phone.WaitFor("id:thread-diff", 10*time.Second)
+	phone.Press("id:thread-diff")
+	phone.WaitFor("id:diff-files", 5*time.Second)
+	phone.Press("id:diff-files")
+	for kind := range kinds {
+		phone.WaitFor("id:diff-file-list >> id:diff-kind-"+kind, 5*time.Second)
+	}
+	phone.Settle()
+	phone.Screenshot("diff-file-ordering/05-phone")
 }
 
 // newTurn runs one more turn of the only session, making edits while it waits on its permission prompt, and waits for it to finish. The diff pane covers the chat, so the turn is driven through the daemon.
