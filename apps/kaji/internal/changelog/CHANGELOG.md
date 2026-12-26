@@ -147,6 +147,10 @@ Agents you manage are now called sessions.
 - A plugin whose server ended is shown as failed even while a program it started still runs.
 - One damaged record no longer hides all your schedules, boards or plugins: the others are listed, and the daemon log names the damaged one.
 - Deleting a workflow also removes its run history, and a run that was still queued ends as canceled.
+- Bots in a group answer every message, also when several arrive while a bot is still writing or the daemon restarts meanwhile, and no longer post an earlier reply again.
+- The studio reads the whole report of an employee who worked for a long time, instead of stopping the assignment because no report came back.
+- A bot in Slack answers a message once, and people who may not ask it no longer make Slack stop its events.
+- Notes that several bots write to a memory at the same moment are all kept, and importing a bot keeps notes of the same name and notes with names in any script.
 
 ## 0.1.1 - 2026-12-25
 
