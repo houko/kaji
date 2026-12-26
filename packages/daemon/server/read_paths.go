@@ -71,7 +71,7 @@ var readPathScopes = scopesByRequest(map[readPathScope][]string{
 		// Projects, workspaces, reviews and boards
 		protocol.MsgProjectListReq, protocol.MsgProjectIconReq, protocol.MsgProjectSuggestReq, protocol.MsgFetchWorkspacesReq, protocol.MsgWorkspaceEnvGetReq, protocol.MsgSecretListReq, protocol.MsgMcpServerListReq, protocol.MsgLabelListReq, protocol.MsgDirectoryChangesReq,
 		protocol.MsgWorkspaceSetupStatusReq, protocol.MsgWorkspaceRecoveryInspectReq, protocol.MsgWorkspaceArchiveInspectReq, protocol.MsgWorkspaceCleanupPreviewReq, protocol.MsgWorkspaceCleanupReportReq, protocol.MsgWorkspaceSpaceScanReq,
-		protocol.MsgReviewNoteListReq, protocol.MsgReviewListReq, protocol.MsgReviewChecksReq, protocol.MsgPromptListReq, protocol.MsgPromptRenderReq, protocol.MsgBoardListReq, protocol.MsgBoardCardListReq, protocol.MsgBoardProjectListReq,
+		protocol.MsgReviewNoteListReq, protocol.MsgReviewListReq, protocol.MsgReviewChecksReq, protocol.MsgPromptListReq, protocol.MsgPromptRenderReq, protocol.MsgRuleListReq, protocol.MsgBoardListReq, protocol.MsgBoardCardListReq, protocol.MsgBoardProjectListReq,
 		protocol.MsgCheckoutDiffUnsubscribeReq, protocol.MsgFileUnsubscribeReq, protocol.MsgScriptRunningReq, protocol.MsgTerminalListReq, protocol.MsgTerminalAttachReq, protocol.MsgTerminalCaptureReq, protocol.MsgTerminalFocusReq, protocol.MsgTerminalRunningReq,
 		// Forges and issue trackers by account
 		protocol.MsgForgeRepoSearchReq, protocol.MsgForgeAccountsReq, protocol.MsgGitHubStatusReq, protocol.MsgGitHubRepoListReq, protocol.MsgSessionPRRefListReq, protocol.MsgChangeRequestWatchListReq, protocol.MsgLinearIssueListReq, protocol.MsgJiraIssueListReq,

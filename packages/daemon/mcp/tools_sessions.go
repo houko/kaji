@@ -35,6 +35,7 @@ type createSessionInput struct {
 	ModeID           string            `json:"modeId,omitempty" jsonschema:"Session mode from inspect_provider (default, plan, full-access ...)"`
 	ThinkingOptionID string            `json:"thinkingOptionId,omitempty" jsonschema:"Thinking option ID from list_models"`
 	SystemPrompt     string            `json:"systemPrompt,omitempty" jsonschema:"Extra system instructions for the session"`
+	NoRules          bool              `json:"noRules,omitempty" jsonschema:"Start it without the user's rules for this project and host. For a blind review or a second opinion that is to judge on its own"`
 	NotifyOnFinish   *bool             `json:"notifyOnFinish,omitempty" jsonschema:"From a session: get a message when the new session finishes, errors, needs permission or is closed (default true)"`
 	Labels           map[string]string `json:"labels,omitempty" jsonschema:"Optional string labels"`
 	ServerID         string            `json:"server_id,omitempty" jsonschema:"Optional connected host serverId (from list_hosts); remote creation needs workspaceId and provider. auto starts the session in a new worktree of your (or the cwd or workspaceId) project on the least loaded host that has room; a host without the project clones it first"`
@@ -327,6 +328,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 				Title:          in.Title,
 				SystemPrompt:   in.SystemPrompt,
 				Labels:         in.Labels,
+				NoRules:        in.NoRules,
 			},
 			Prompt: prompt,
 			Budget: in.Budget.budget(),

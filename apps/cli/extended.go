@@ -55,5 +55,6 @@ func registerExtendedCommands(root *cobra.Command) {
 		projectcmd.NewMirrorCmd(),
 		toolcmd.NewSecretCmd(),
 		toolcmd.NewMcpCmd(),
+		toolcmd.NewRuleCmd(),
 	)
 }

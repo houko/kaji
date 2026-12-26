@@ -25,6 +25,40 @@ func ruleBlock(r protocol.AppliedRule) string {
 	return fmt.Sprintf("<kaji-rule id=\"%s\" version=\"%d\">\n%s\n</kaji-rule>", html.EscapeString(r.ID), r.Version, ruleEnd.ReplaceAllString(r.Body, "&lt;/$1"))
 }
 
+// addStoredRules puts the rules this host keeps for req's project before those the request carries. The request may carry rules the host does not have, as from an app that keeps them itself or from the caller; of a rule that both have, the newer version counts, also when it is switched off or deleted.
+func (m *Manager) addStoredRules(req *protocol.CreateSessionRequest) error {
+	stored, err := m.store.ListRules()
+	if err != nil || len(stored) == 0 {
+		return err
+	}
+	project := ""
+	if req.WorkspaceID != "" {
+		ws, _, err := m.store.GetWorkspace(req.WorkspaceID)
+		if err != nil {
+			return err
+		}
+		project = ws.ProjectID
+	}
+	var rules []protocol.AppliedRule
+	kept := map[string]protocol.StoredRule{}
+	for _, r := range stored {
+		kept[r.ID] = r
+		if r.Applies(project) && !slices.ContainsFunc(req.Config.Rules, func(o protocol.AppliedRule) bool { return o.ID == r.ID && o.Version > r.Version }) {
+			rules = append(rules, r.Applied())
+		}
+	}
+	for _, r := range req.Config.Rules {
+		if own, ok := kept[r.ID]; ok && own.Version >= r.Version {
+			continue
+		}
+		if !slices.ContainsFunc(rules, func(o protocol.AppliedRule) bool { return ruleKey(o.Body) == ruleKey(r.Body) }) {
+			rules = append(rules, r)
+		}
+	}
+	req.Config.Rules = rules
+	return nil
+}
+
 // Brief is what sessionID was told at its start besides the task rules its snapshot lists: the rest of its system prompt, with the workspace's secrets masked, and the names of the MCP servers its turns get.
 func (m *Manager) Brief(sessionID string) (protocol.SessionBrief, error) {
 	snap, ok := m.Get(sessionID)
@@ -72,6 +106,15 @@ func (m *Manager) ProposeRule(sessionID, text, reason string) (protocol.RuleProp
 		if slices.ContainsFunc(a.RuleProposals, func(o protocol.RuleProposal) bool { return ruleKey(o.Text) == key }) && m.ruleScope(a) == scope {
 			return protocol.RuleProposal{}, errors.New("this rule waits for the user already; go on with your task")
 		}
+	}
+	stored, err := m.store.ListRules()
+	if err != nil {
+		return protocol.RuleProposal{}, err
+	}
+	if slices.ContainsFunc(stored, func(r protocol.StoredRule) bool {
+		return !r.Deleted && ruleKey(r.Body) == key && (r.Scope != protocol.RuleScopeProject || r.ProjectID == scope)
+	}) {
+		return protocol.RuleProposal{}, errors.New("the user has this rule already; go on with your task")
 	}
 	la.mu.Lock()
 	switch {

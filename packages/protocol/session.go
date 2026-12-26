@@ -173,6 +173,8 @@ type SessionConfig struct {
 	Env map[string]string `json:"env,omitempty"`
 	// ProfileID names, by ID or name, the session profile a new session starts from. The daemon fills in the provider, model, mode, thinking level and options the request leaves out, puts the profile's prompt ahead of SystemPrompt and adds its MCP servers.
 	ProfileID string `json:"profileId,omitempty"`
+	// NoRules starts the session without the user's rules, so that it judges on its own.
+	NoRules bool `json:"noRules,omitempty"`
 }
 
 // SessionAttachment represents a file, image, or review context attached to a prompt.
@@ -448,4 +450,6 @@ type ProviderSessionSummary struct {
 type AppliedRule struct {
 	ID, Scope, Source, Body string
 	Version                 int
+	// Author names who wrote the rule, empty for the owner of the host.
+	Author string `json:",omitempty"`
 }
