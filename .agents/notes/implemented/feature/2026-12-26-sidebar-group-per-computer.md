@@ -21,7 +21,7 @@ The sidebar listed the workspaces of all other computers in one list under "Othe
 ## Consequences
 
 - `kaji.sidebarCollapsed` holds `host:<id>` for a computer the user folded and `host-open:<id>` for one they opened, as the default depends on how many there are.
-- Drafts, open files and the New workspace dialog are kept per computer or start empty, as with every switch: text typed for the computer the user leaves is there again on the way back.
+- Drafts and open files are kept per computer, as with every switch: text typed for the computer the user leaves is there again on the way back.
 - Computers linked only through the active daemon are not listed, as before: the app has no saved entry to switch to.
 
 ## Verification
