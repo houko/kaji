@@ -138,7 +138,8 @@ async function proxyModels(request: Request, url: URL, ctx?: ExecutionContextLik
     }
   }
 
-  const upstreamUrl = new URL(subpath, MODELS_UPSTREAM);
+  // Joined as text, so every path stays below the upstream viewer.
+  const upstreamUrl = new URL(MODELS_UPSTREAM + subpath);
   upstreamUrl.search = url.search;
 
   const forwardHeaders = new Headers();
