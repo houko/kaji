@@ -290,6 +290,7 @@ Agents you manage are now called sessions.
 - Lists of sessions say whether one is done, waits for an answer or waits for you to go on, and finished sessions no longer count as active.
 - Sessions that have been done for a day are archived by themselves and stay searchable; one with changes that are not committed, pushed or merged stays and says why, and `kaji daemon config set archive_finished_after off` switches this off.
 - Settings > Appearance > Interface size takes effect, on phones and tablets too: 13 to 16 points scale the text of every window at once, on top of the text size of your system, while the file editor, terminals and a computer's diffs keep the Code size.
+- Text selected in a page of the browser can be quoted in your message with the Quote button; the session learns which page it is from.
 
 ## 0.1.1 - 2026-12-25
 
