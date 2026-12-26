@@ -14,6 +14,7 @@ Agents you manage are now called sessions.
 - A cloud machine takes work only once an agent works on it, gets GitHub keys of its own that end with it, and `kaji cloud list` says what it lacks; `--exclusive` keeps one for the work you give it yourself.
 - `kaji rollout` brings a merge to your computers minutes sooner: it builds only for the platforms your computers have, or those in `rollout.platforms`, runs the tests at the same time, skips them when a merge changes nothing they reach, and logs how long each took.
 - On Linux, a connection to Kaji on the same computer no longer slows to a crawl now and then while a long chat loads.
+- On a phone, no conversation moves while your finger is on the list or right after you scrolled it, so a tap opens the one you aimed at.
 - On a phone, pull a reply to the left to quote it in your next message.
 - Scroll up in a long conversation on a phone and a new button lists your own messages, each of which leads back to its turn.
 - A phone lets you feel when the turn you are watching ends, and differently when it failed.
