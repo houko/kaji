@@ -2513,6 +2513,8 @@ boardCardMoveLeft:
   message: 左移
 boardCardMoveRight:
   message: 右移
+boardCardOpenIssue:
+  message: "打开 Issue {ref}"
 boardProject:
   message: 项目
 boardSelect:
@@ -2721,6 +2723,10 @@ gitIssuesEmpty:
   message: 暂无已加载的 Issue（需要已登录该仓库所在平台的 gh、glab 或 tea）
 gitIssueStartWorktree:
   message: 创建 Worktree
+gitIssueToBoard:
+  message: 加入看板
+gitIssueOnBoard:
+  message: 已在看板
 gitChecksSendSession:
   message: 将失败检查交给会话修复
 settingsAccess:

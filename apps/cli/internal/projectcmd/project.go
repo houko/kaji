@@ -231,7 +231,7 @@ func NewWorkspaceCmd() *cobra.Command {
 				}
 				cwd = abs
 			}
-			if isolation == "" && (mode != "" || slug != "" || newBranch != "" || base != "" || branch != "" || prNumber > 0 || issue.ref != "") {
+			if isolation == "" && (mode != "" || slug != "" || newBranch != "" || base != "" || branch != "" || prNumber > 0 || issue.issue.Ref != "") {
 				isolation = "worktree"
 			}
 			req, err := cmdutil.WorkspaceRequest("--isolation", "--mode", cwd, title, isolation, mode, slug, newBranch, base, branch, prNumber)
@@ -242,7 +242,7 @@ func NewWorkspaceCmd() *cobra.Command {
 			req.ParentWorkspaceID = strings.TrimSpace(parent)
 			return cmdutil.WithClient(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
 				req.CallerSessionID = cmdutil.ResolveCallerSessionID(ctx, cl)
-				if issue.ref != "" {
+				if issue.issue.Ref != "" {
 					if err := issue.apply(ctx, cl, &req); err != nil {
 						return err
 					}

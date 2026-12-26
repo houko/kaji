@@ -393,6 +393,10 @@ func (s *AppState) OpenTaskDrawer(source string) {
 			s.RefreshForgeIssues(ws.Cwd)
 		}
 	}
+	if ws := core.Untracked(s.Scope, s.SelectedWorkspace); ws != nil && core.Untracked(s.Scope, s.Boards.TakesIssues) {
+		// The list says which of the issues are on a board already.
+		s.Boards.Load(ws.ProjectID)
+	}
 	s.TaskDrawer.Set(source)
 	s.ActiveNav.Set(NavWorkspace)
 	s.ActivePane.Set(PaneGit)

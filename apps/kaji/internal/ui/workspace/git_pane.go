@@ -806,6 +806,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																		Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 																		StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
 																	},
+																	issueBoardAction(cx, app, is),
 																	motion.Action{
 																		TestID:   "btn-issue-start-" + nonEmptyIssueID(is),
 																		TextFunc: func() string { return locales.GitIssueStartWorktree(cx) },

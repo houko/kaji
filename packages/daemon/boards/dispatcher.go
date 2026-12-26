@@ -4,6 +4,7 @@
 package boards
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -30,6 +31,8 @@ type Ops interface {
 	ProjectExists(projectID string) bool
 	// StartWorkspace creates the card's worktree workspace in the board's project, with card.WorkspaceID as its ID and card.Title as its title, and its session with card.SessionID as its ID, which runs the card's prompt and attachments with the card's (else the board's) provider settings.
 	StartWorkspace(ctx context.Context, board protocol.Board, card protocol.BoardCard) error
+	// IssuePrompt is what a session is asked about an issue in the board's project.
+	IssuePrompt(ctx context.Context, board protocol.Board, issue protocol.ForgeIssue) string
 	// Session returns a session's snapshot.
 	Session(sessionID string) (protocol.SessionSnapshot, bool)
 	// SendMessage sends a session a prompt, queued behind a running turn.
@@ -286,8 +289,72 @@ func (d *Dispatcher) Card(cardID string) (protocol.BoardCard, error) {
 	return d.withNeedsYou(c), nil
 }
 
+// AddIssueCard adds a card for issue last in To do of c.BoardID, with what c leaves empty taken from the issue. When a board of the project already has one, in whatever column, that one is returned.
+func (d *Dispatcher) AddIssueCard(ctx context.Context, c protocol.BoardCard, issue protocol.ForgeIssue) (protocol.BoardCard, error) {
+	if c.ID != "" {
+		return protocol.BoardCard{}, errors.New("a card that exists cannot be made from an issue")
+	}
+	if issue.Number <= 0 && issue.Identifier == "" {
+		return protocol.BoardCard{}, errors.New("the issue needs a number or a key")
+	}
+	b, err := d.board(c.BoardID)
+	if err != nil {
+		return protocol.BoardCard{}, err
+	}
+	ref := protocol.BoardCardIssueOf(issue)
+	if have, ok, err := d.issueCard(b.ProjectID, ref); err != nil || ok {
+		return d.withNeedsYou(have), err
+	}
+	if strings.TrimSpace(c.Title) == "" {
+		c.Title = issue.Title
+	}
+	if strings.TrimSpace(c.Prompt) == "" {
+		c.Prompt = shortIssuePrompt(d.ops.IssuePrompt(ctx, b, issue), issue)
+	}
+	c.Issue = &ref
+	return d.saveCard(c, b.ProjectID)
+}
+
+// shortIssuePrompt cuts a prompt to what a card holds, and says where the rest is.
+func shortIssuePrompt(prompt string, issue protocol.ForgeIssue) string {
+	r := []rune(prompt)
+	if len(r) <= protocol.MaxBoardCardPromptRunes {
+		return prompt
+	}
+	note := "\n\n[Shortened. Read the whole issue: " + cmp.Or(issue.URL, protocol.BoardCardIssueOf(issue).Ref()) + "]"
+	return strings.TrimSpace(string(r[:max(0, protocol.MaxBoardCardPromptRunes-len([]rune(note)))])) + note
+}
+
+// issueCard finds the card a project has for an issue.
+func (d *Dispatcher) issueCard(projectID string, issue protocol.BoardCardIssue) (protocol.BoardCard, bool, error) {
+	list, err := d.store.ListBoards(projectID)
+	if err != nil {
+		return protocol.BoardCard{}, false, err
+	}
+	for _, b := range list {
+		cards, err := d.store.ListBoardCards(b.ID)
+		if err != nil {
+			return protocol.BoardCard{}, false, err
+		}
+		for _, c := range cards {
+			if c.Issue != nil && c.Issue.Same(issue) {
+				return c, true, nil
+			}
+		}
+	}
+	return protocol.BoardCard{}, false, nil
+}
+
 // UpsertCard adds a card last in To do (no ID) or edits a card's title, prompt, attachments and session overrides.
 func (d *Dispatcher) UpsertCard(c protocol.BoardCard) (protocol.BoardCard, error) {
+	if c.ID == "" {
+		c.Issue = nil
+	}
+	return d.saveCard(c, "")
+}
+
+// saveCard is UpsertCard. A new card with an issue is not added when projectID has one for it by now, which is then returned.
+func (d *Dispatcher) saveCard(c protocol.BoardCard, projectID string) (protocol.BoardCard, error) {
 	c, err := protocol.NormalizeBoardCard(c)
 	if err != nil {
 		return protocol.BoardCard{}, err
@@ -299,6 +366,12 @@ func (d *Dispatcher) UpsertCard(c protocol.BoardCard) (protocol.BoardCard, error
 			d.mu.Unlock()
 			return protocol.BoardCard{}, err
 		}
+		if c.Issue != nil {
+			if have, ok, err := d.issueCard(projectID, *c.Issue); err != nil || ok {
+				d.mu.Unlock()
+				return d.withNeedsYou(have), err
+			}
+		}
 		order, err := d.lastOrder(c.BoardID, protocol.BoardTodo, "")
 		if err != nil {
 			d.mu.Unlock()
@@ -306,7 +379,7 @@ func (d *Dispatcher) UpsertCard(c protocol.BoardCard) (protocol.BoardCard, error
 		}
 		saved, err = d.store.SaveBoardCard(protocol.BoardCard{
 			ID: newCardID(), BoardID: c.BoardID, Title: c.Title, Prompt: c.Prompt, Attachments: c.Attachments,
-			Status: protocol.BoardTodo, Order: order, Provider: c.Provider, Model: c.Model, ModeID: c.ModeID,
+			Status: protocol.BoardTodo, Order: order, Provider: c.Provider, Model: c.Model, ModeID: c.ModeID, Issue: c.Issue,
 		})
 		if err != nil {
 			d.mu.Unlock()

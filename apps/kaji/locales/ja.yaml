@@ -2513,6 +2513,8 @@ boardCardMoveLeft:
   message: 左へ移動
 boardCardMoveRight:
   message: 右へ移動
+boardCardOpenIssue:
+  message: "Issue {ref} を開く"
 boardProject:
   message: プロジェクト
 boardSelect:
@@ -2721,6 +2723,10 @@ gitIssuesEmpty:
   message: Issue が読み込まれていません（リポジトリのホストにログイン済みの gh、glab、tea のいずれかが必要です）
 gitIssueStartWorktree:
   message: Worktree 作成
+gitIssueToBoard:
+  message: ボードに追加
+gitIssueOnBoard:
+  message: ボードにあり
 gitChecksSendSession:
   message: 失敗チェックをセッションに送信
 settingsAccess:
