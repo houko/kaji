@@ -467,7 +467,9 @@ func (m *Manager) restoreWorker(sub store.FinishSubscription) {
 	if !m.retryWorker(sub, child, "", errors.New(child.LastError)) {
 		// Told once the daemon has started, as every message that a restart held up.
 		time.AfterFunc(0, func() {
-			m.endSubscription(sub, child, finishNotice{reason: "errored", event: protocol.SessionNotificationErrored}, "")
+			// A caller that was cut off as well goes on only when the user says so.
+			callerCut, _ := m.cutByExit(sub.CallerSessionID)
+			m.endSubscription(sub, child, finishNotice{reason: "errored", event: protocol.SessionNotificationErrored, wait: callerCut}, "")
 		})
 	}
 }

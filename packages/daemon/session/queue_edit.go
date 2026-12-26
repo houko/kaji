@@ -187,13 +187,13 @@ func (m *Manager) UpdateQueuedMessage(sessionID, callerID, messageID, text strin
 	})
 }
 
-// editedSource is the source of a waiting message whose text was edited: it says more than which turn ended, so the end of a wait for that turn must not withdraw it.
+// editedSource is the source of a waiting message whose text was edited: it says more than which turn ended or which permission is asked for, so neither the end of a wait for that turn nor the answer to that request may withdraw it.
 func editedSource(src *protocol.SessionMessageSource) *protocol.SessionMessageSource {
-	if src == nil || src.TurnID == "" {
+	if src == nil || src.TurnID == "" && src.RequestID == "" {
 		return src
 	}
 	edited := *src
-	edited.TurnID = ""
+	edited.TurnID, edited.RequestID = "", ""
 	return &edited
 }
 
