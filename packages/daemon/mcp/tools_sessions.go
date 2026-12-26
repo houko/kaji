@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -35,6 +36,7 @@ type createSessionInput struct {
 	ModeID           string            `json:"modeId,omitempty" jsonschema:"Session mode from inspect_provider (default, plan, full-access ...)"`
 	ThinkingOptionID string            `json:"thinkingOptionId,omitempty" jsonschema:"Thinking option ID from list_models"`
 	SystemPrompt     string            `json:"systemPrompt,omitempty" jsonschema:"Extra system instructions for the session"`
+	NoRules          bool              `json:"noRules,omitempty" jsonschema:"Start it without the user's rules for this project and host. For a blind review or a second opinion that is to judge on its own"`
 	NotifyOnFinish   *bool             `json:"notifyOnFinish,omitempty" jsonschema:"From a session: get a message when the new session finishes, errors, needs permission or is closed (default true)"`
 	Labels           map[string]string `json:"labels,omitempty" jsonschema:"Optional string labels"`
 	ServerID         string            `json:"server_id,omitempty" jsonschema:"Optional connected host serverId (from list_hosts); remote creation needs workspaceId and provider. auto starts the session in a new worktree of your (or the cwd or workspaceId) project on the least loaded host that has room; a host without the project clones it first"`
@@ -164,6 +166,7 @@ type sessionSummary struct {
 	PendingPermissions []protocol.SessionPermissionRequest `json:"pendingPermissions,omitempty"`
 	UsageLimit         *protocol.SessionUsageLimit         `json:"usageLimit,omitempty"`
 	Goal               *protocol.SessionGoal               `json:"goal,omitempty"`
+	Progress           *protocol.SessionProgress           `json:"progress,omitempty"`
 	Limits             *protocol.SessionLimits             `json:"limits,omitempty"`
 	// AwaitingQuestionID is the ask_parent question the session waits on.
 	AwaitingQuestionID string `json:"awaitingQuestionId,omitempty"`
@@ -190,6 +193,7 @@ func summarize(a protocol.SessionSnapshot) sessionSummary {
 		PendingPermissions: a.PendingPermissions,
 		UsageLimit:         a.UsageLimit,
 		Goal:               a.Goal,
+		Progress:           a.Progress,
 		Limits:             a.Limits,
 		UpdatedAt:          a.UpdatedAt,
 	}
@@ -327,6 +331,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 				Title:          in.Title,
 				SystemPrompt:   in.SystemPrompt,
 				Labels:         in.Labels,
+				NoRules:        in.NoRules,
 			},
 			Prompt: prompt,
 			Budget: in.Budget.budget(),
@@ -339,6 +344,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 			if workspaceID == "" || provider == "" {
 				return nil, nil, errors.New("remote session creation needs workspaceId and provider on the destination host")
 			}
+			createReq.Config.Labels = withDispatcher(in.Labels, c.caller)
 			res, _, err := s.remote.forward(ctx, in.ServerID, protocol.MsgCreateSessionReq, createReq)
 			return res, nil, err
 		}
@@ -738,6 +744,9 @@ func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.Crea
 		}
 		ws.ProjectID, ws.Cwd = w.ProjectID, w.Cwd
 	}
+	if c.caller != "" {
+		req.Config.Labels = withDispatcher(req.Config.Labels, c.caller)
+	}
 	resp, err := place(ctx, ws)
 	if err != nil {
 		return nil, nil, err
@@ -753,4 +762,19 @@ func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.Crea
 		out["host"], out["server_id"] = resp.Host.Name, resp.Host.ServerID
 	}
 	return jsonTextResult(out), nil, nil
+}
+
+// withDispatcher adds to the labels of a session on another host which session of this one gave it its task: that is no parent it knows.
+func withDispatcher(labels map[string]string, caller string) map[string]string {
+	out := maps.Clone(labels)
+	if out == nil {
+		out = map[string]string{}
+	}
+	host, _ := os.Hostname()
+	by := protocol.TaskDispatcher{Kind: string(protocol.ProvenanceMCPSession), HostName: host}
+	if caller != "" {
+		by.Kind, by.SessionID = protocol.TaskBySession, caller
+	}
+	out[protocol.LabelDispatchedBy] = by.Label()
+	return out
 }

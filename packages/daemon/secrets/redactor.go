@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -15,11 +16,12 @@ type trieEdge struct {
 	next int32
 }
 
+// trieNode is pointer-free (12 bytes, noscan) for dense L1 cache packing and zero GC scanning.
+// markerIdx == 0 means no marker; non-zero indexes into Redactor.markers.
 type trieNode struct {
 	edgeStart uint32
 	edgeCount uint32
-	marker    string
-	hasChild  bool
+	markerIdx uint32
 }
 
 type flatTrie struct {
@@ -71,30 +73,40 @@ func (t *flatTrie) step(node int32, c byte) int32 {
 }
 
 type triePattern struct {
-	pattern string
-	marker  string
+	pattern   string
+	markerIdx uint32
+}
+
+type trieBuildEdge struct {
+	b        byte
+	next     int32
+	nextEdge int32
+}
+
+type trieBuildNode struct {
+	firstEdge int32
+	edgeCount uint32
+	markerIdx uint32
+}
+
+type trieBuildScratch struct {
+	nodes []trieBuildNode
+	edges []trieBuildEdge
+}
+
+var trieBuildScratchPool = sync.Pool{
+	New: func() any {
+		return &trieBuildScratch{
+			nodes: make([]trieBuildNode, 0, 2048),
+			edges: make([]trieBuildEdge, 0, 2048),
+		}
+	},
 }
 
 func buildFlatTrie(pats []triePattern, reverse bool) flatTrie {
-	type buildEdge struct {
-		b        byte
-		next     int32
-		nextEdge int32
-	}
-	type buildNode struct {
-		firstEdge int32
-		edgeCount uint32
-		marker    string
-	}
-
-	totalChars := 0
-	for _, tp := range pats {
-		totalChars += len(tp.pattern)
-	}
-	initCap := max(64, totalChars/2)
-	bnodes := make([]buildNode, 1, initCap)
-	bnodes[0].firstEdge = -1
-	bedges := make([]buildEdge, 0, initCap)
+	sc := trieBuildScratchPool.Get().(*trieBuildScratch)
+	bnodes := append(sc.nodes[:0], trieBuildNode{firstEdge: -1})
+	bedges := sc.edges[:0]
 
 	for _, tp := range pats {
 		p := tp.pattern
@@ -114,9 +126,9 @@ func buildFlatTrie(pats []triePattern, reverse bool) flatTrie {
 				}
 				if next == 0 {
 					next = int32(len(bnodes))
-					bnodes = append(bnodes, buildNode{firstEdge: -1})
+					bnodes = append(bnodes, trieBuildNode{firstEdge: -1})
 					ei := int32(len(bedges))
-					bedges = append(bedges, buildEdge{b: c, next: next, nextEdge: bnodes[cur].firstEdge})
+					bedges = append(bedges, trieBuildEdge{b: c, next: next, nextEdge: bnodes[cur].firstEdge})
 					bnodes[cur].firstEdge = ei
 					bnodes[cur].edgeCount++
 				}
@@ -134,17 +146,17 @@ func buildFlatTrie(pats []triePattern, reverse bool) flatTrie {
 				}
 				if next == 0 {
 					next = int32(len(bnodes))
-					bnodes = append(bnodes, buildNode{firstEdge: -1})
+					bnodes = append(bnodes, trieBuildNode{firstEdge: -1})
 					ei := int32(len(bedges))
-					bedges = append(bedges, buildEdge{b: c, next: next, nextEdge: bnodes[cur].firstEdge})
+					bedges = append(bedges, trieBuildEdge{b: c, next: next, nextEdge: bnodes[cur].firstEdge})
 					bnodes[cur].firstEdge = ei
 					bnodes[cur].edgeCount++
 				}
 				cur = next
 			}
 		}
-		if bnodes[cur].marker == "" {
-			bnodes[cur].marker = tp.marker
+		if bnodes[cur].markerIdx == 0 {
+			bnodes[cur].markerIdx = tp.markerIdx
 		}
 	}
 
@@ -178,8 +190,7 @@ func buildFlatTrie(pats []triePattern, reverse bool) flatTrie {
 		ft.nodes[i] = trieNode{
 			edgeStart: start,
 			edgeCount: cnt,
-			marker:    bnodes[i].marker,
-			hasChild:  cnt > 0,
+			markerIdx: bnodes[i].markerIdx,
 		}
 		if i == 0 {
 			for j := start; j < start+cnt; j++ {
@@ -189,15 +200,34 @@ func buildFlatTrie(pats []triePattern, reverse bool) flatTrie {
 			}
 		}
 	}
+	if cap(bnodes) <= 32768 && cap(bedges) <= 32768 {
+		sc.nodes = bnodes[:0]
+		sc.edges = bedges[:0]
+		trieBuildScratchPool.Put(sc)
+	}
 	return ft
+}
+
+// isURLUnreserved reports whether every byte in s is RFC 3986 unreserved ([A-Za-z0-9._~-]),
+// for which url.QueryEscape, url.PathEscape, and url.UserPassword escaping are all identity no-ops.
+func isURLUnreserved(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~' {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 // Redactor replaces every registered secret value, and its common encodings, with protocol.RedactedMarker of the secret's name. A nil Redactor redacts nothing.
 type Redactor struct {
-	fwd    flatTrie
-	rev    flatTrie
-	minLen int
-	maxLen int
+	fwd     flatTrie
+	rev     flatTrie
+	markers []string
+	minLen  int
+	maxLen  int
 
 	// Fast prefilters:
 	// - rootCount <= 2 enables SIMD strings.IndexByte screening.
@@ -272,22 +302,25 @@ func newRedactor(values []namedValue) *Redactor {
 				addForm(rawURL, name)
 			}
 		}
-		if qe := url.QueryEscape(v); qe != v {
-			addForm(qe, name)
-		}
-		if pe := url.PathEscape(v); pe != v {
-			addForm(pe, name)
-		}
-		// The password of an address escapes other characters than a query or a path does.
-		if up := strings.TrimPrefix(url.UserPassword("", v).String(), ":"); up != v {
-			addForm(up, name)
+		if !isURLUnreserved(v) {
+			if qe := url.QueryEscape(v); qe != v {
+				addForm(qe, name)
+			}
+			if pe := url.PathEscape(v); pe != v {
+				addForm(pe, name)
+			}
+			// The password of an address escapes other characters than a query or a path does.
+			if up := strings.TrimPrefix(url.UserPassword("", v).String(), ":"); up != v {
+				addForm(up, name)
+			}
 		}
 	}
 	if len(owner) == 0 {
 		return nil
 	}
 	pats := make([]triePattern, 0, len(owner))
-	markers := make(map[string]string, len(values))
+	markers := make([]string, 1, len(values)+1) // index 0 is ""
+	markerIdxByName := make(map[string]uint32, len(values))
 	minLen := int(^uint(0) >> 1)
 	maxLen := 0
 	for f, name := range owner {
@@ -297,21 +330,23 @@ func newRedactor(values []namedValue) *Redactor {
 		if len(f) > maxLen {
 			maxLen = len(f)
 		}
-		mk, ok := markers[name]
+		idx, ok := markerIdxByName[name]
 		if !ok {
-			mk = protocol.RedactedMarker(name)
-			markers[name] = mk
+			idx = uint32(len(markers))
+			markers = append(markers, protocol.RedactedMarker(name))
+			markerIdxByName[name] = idx
 		}
 		pats = append(pats, triePattern{
-			pattern: f,
-			marker:  mk,
+			pattern:   f,
+			markerIdx: idx,
 		})
 	}
 	r := &Redactor{
-		fwd:    buildFlatTrie(pats, false),
-		rev:    buildFlatTrie(pats, true),
-		minLen: minLen,
-		maxLen: maxLen,
+		fwd:     buildFlatTrie(pats, false),
+		rev:     buildFlatTrie(pats, true),
+		markers: markers,
+		minLen:  minLen,
+		maxLen:  maxLen,
 	}
 	for b := 0; b < 256; b++ {
 		if r.fwd.rootFast[b] != 0 {
@@ -335,8 +370,9 @@ func newRedactor(values []namedValue) *Redactor {
 		if maxShift > 255 {
 			maxShift = 255
 		}
-		for i := range r.wmShift {
-			r.wmShift[i] = uint8(maxShift)
+		r.wmShift[0] = uint8(maxShift)
+		for filled := 1; filled < len(r.wmShift); filled *= 2 {
+			copy(r.wmShift[filled:], r.wmShift[:filled])
 		}
 		for _, tp := range pats {
 			p := tp.pattern
@@ -360,8 +396,9 @@ func newRedactor(values []namedValue) *Redactor {
 		if maxShift > 255 {
 			maxShift = 255
 		}
-		for i := range r.wmShift {
-			r.wmShift[i] = uint8(maxShift)
+		r.wmShift[0] = uint8(maxShift)
+		for filled := 1; filled < len(r.wmShift); filled *= 2 {
+			copy(r.wmShift[filled:], r.wmShift[:filled])
 		}
 		for _, tp := range pats {
 			p := tp.pattern
@@ -386,9 +423,10 @@ func newRedactor(values []namedValue) *Redactor {
 
 func (r *Redactor) matchAt(s string, i int) (bestEnd int, bestMarker string) {
 	node := r.fwd.rootNext[s[i]]
-	if m := r.fwd.nodes[node].marker; m != "" {
+	var bestIdx uint32
+	if idx := r.fwd.nodes[node].markerIdx; idx != 0 {
 		bestEnd = i + 1
-		bestMarker = m
+		bestIdx = idx
 	}
 	n := len(s)
 	for j := i + 1; j < n; j++ {
@@ -396,10 +434,13 @@ func (r *Redactor) matchAt(s string, i int) (bestEnd int, bestMarker string) {
 		if node == 0 {
 			break
 		}
-		if m := r.fwd.nodes[node].marker; m != "" {
+		if idx := r.fwd.nodes[node].markerIdx; idx != 0 {
 			bestEnd = j + 1
-			bestMarker = m
+			bestIdx = idx
 		}
+	}
+	if bestIdx != 0 {
+		bestMarker = r.markers[bestIdx]
 	}
 	return bestEnd, bestMarker
 }
@@ -542,7 +583,7 @@ func (r *Redactor) isCleanPiece(s string) bool {
 		// Check 1-byte trailing prefix at s[n-1] first (O(1)).
 		if r.fwd.rootFast[s[n-1]] != 0 {
 			node := r.fwd.rootNext[s[n-1]]
-			if r.fwd.nodes[node].hasChild || r.fwd.nodes[node].marker != "" {
+			if r.fwd.nodes[node].edgeCount > 0 || r.fwd.nodes[node].markerIdx != 0 {
 				return false
 			}
 		}
@@ -565,12 +606,12 @@ func (r *Redactor) isCleanPiece(s string) bool {
 				if node == 0 {
 					break
 				}
-				if r.fwd.nodes[node].marker != "" {
+				if r.fwd.nodes[node].markerIdx != 0 {
 					return false
 				}
 				j++
 			}
-			if node != 0 && r.fwd.nodes[node].hasChild {
+			if node != 0 && r.fwd.nodes[node].edgeCount > 0 {
 				return false
 			}
 		}
@@ -587,7 +628,7 @@ func (r *Redactor) isCleanPiece(s string) bool {
 	// Check 1-byte trailing prefix at s[n-1] first (O(1)).
 	if lastInPat && r.fwd.rootFast[s[n-1]] != 0 {
 		node := r.fwd.rootNext[s[n-1]]
-		if r.fwd.nodes[node].hasChild || r.fwd.nodes[node].marker != "" {
+		if r.fwd.nodes[node].edgeCount > 0 || r.fwd.nodes[node].markerIdx != 0 {
 			return false
 		}
 	}
@@ -649,12 +690,12 @@ func (r *Redactor) isCleanPiece(s string) bool {
 			if node == 0 {
 				break
 			}
-			if r.fwd.nodes[node].marker != "" {
+			if r.fwd.nodes[node].markerIdx != 0 {
 				return false
 			}
 			j++
 		}
-		if node != 0 && r.fwd.nodes[node].hasChild {
+		if node != 0 && r.fwd.nodes[node].edgeCount > 0 {
 			return false
 		}
 	}
@@ -668,7 +709,7 @@ func (r *Redactor) isCleanSimple(s string) bool {
 			continue
 		}
 		node := r.fwd.rootNext[s[i]]
-		if r.fwd.nodes[node].marker != "" {
+		if r.fwd.nodes[node].markerIdx != 0 {
 			return false
 		}
 		j := i + 1
@@ -677,12 +718,12 @@ func (r *Redactor) isCleanSimple(s string) bool {
 			if node == 0 {
 				break
 			}
-			if r.fwd.nodes[node].marker != "" {
+			if r.fwd.nodes[node].markerIdx != 0 {
 				return false
 			}
 			j++
 		}
-		if node != 0 && r.fwd.nodes[node].hasChild {
+		if node != 0 && r.fwd.nodes[node].edgeCount > 0 {
 			return false
 		}
 	}
@@ -860,7 +901,7 @@ func (r *Redactor) SafeCut(s string) int {
 			}
 			j++
 		}
-		if node != 0 && r.fwd.nodes[node].hasChild {
+		if node != 0 && r.fwd.nodes[node].edgeCount > 0 {
 			cut = i
 			break
 		}
@@ -907,7 +948,7 @@ func (r *Redactor) ValueStart(s string, i int) int {
 				if node == 0 {
 					break
 				}
-				if j+1 > i && r.fwd.nodes[node].marker != "" {
+				if j+1 > i && r.fwd.nodes[node].markerIdx != 0 {
 					i = pos
 					moved = true
 					break
@@ -955,7 +996,7 @@ func (r *Redactor) CutTail(s string) int {
 				break
 			}
 		}
-		if ok && r.rev.nodes[node].hasChild {
+		if ok && r.rev.nodes[node].edgeCount > 0 {
 			return n
 		}
 	}

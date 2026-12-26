@@ -9,16 +9,23 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// inForeground reports whether child is the job that has the terminal. A helper that shares the shell's process group is in front only as long as the shell itself is.
-func inForeground(ctx context.Context, shell, child *process.Process) bool {
+// findForegroundChild returns the first child job that owns the terminal. A helper that shares the shell's process group is in front only as long as the shell itself is.
+func findForegroundChild(ctx context.Context, shell *process.Process, children []*process.Process) *process.Process {
+	if len(children) == 0 {
+		return nil
+	}
 	own, err := unix.Getpgid(int(shell.Pid))
 	if err != nil {
-		return false
+		return nil
 	}
-	job, err := unix.Getpgid(int(child.Pid))
-	if err != nil || job == own {
-		return false
+	for _, child := range children {
+		job, err := unix.Getpgid(int(child.Pid))
+		if err != nil || job == own {
+			continue
+		}
+		if front, err := child.ForegroundWithContext(ctx); err == nil && front {
+			return child
+		}
 	}
-	front, err := child.ForegroundWithContext(ctx)
-	return err == nil && front
+	return nil
 }

@@ -4,9 +4,9 @@ package daemoncmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -57,9 +57,7 @@ func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, web
 	if webHandler != nil {
 		fmt.Printf("Web UI: http://%s/\n", d.Addr())
 	}
-	pruneCtx, stopPrune := context.WithCancel(context.Background())
-	defer stopPrune()
-	go pruneVersions(pruneCtx, cmdutil.FlagHome)
+	d.StartGC(context.Background())
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sigCh)
@@ -76,34 +74,6 @@ func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, web
 		}
 		fmt.Println("Kaji daemon shut down by request.")
 		return nil
-	}
-}
-
-const (
-	// versionPruneDelay lets a daemon that just replaced another one settle first.
-	versionPruneDelay = 5 * time.Minute
-	// versionPruneInterval bounds how long a version stays after the last worker that runs from it ended.
-	versionPruneInterval = time.Hour
-)
-
-// pruneVersions removes the backend versions nothing runs from any more, now and then until ctx ends.
-func pruneVersions(ctx context.Context, home string) {
-	timer := time.NewTimer(versionPruneDelay)
-	defer timer.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-timer.C:
-		}
-		removed, err := devrelease.PruneVersions(ctx, home, server.Version)
-		if err != nil && ctx.Err() == nil {
-			slog.Warn("remove unused daemon versions", "err", err)
-		}
-		for _, dir := range removed {
-			slog.Info("removed an unused daemon version", "dir", dir)
-		}
-		timer.Reset(versionPruneInterval)
 	}
 }
 
@@ -274,6 +244,9 @@ func NewDaemonStatusCmd() *cobra.Command {
 				} else {
 					fmt.Printf("RPC:      unreachable (%v)\n", rpcErr)
 				}
+				if line := gcLine(st["gc"]); line != "" {
+					fmt.Println("Cleanup:  " + line)
+				}
 				if pages, ok := out["pages"].(*protocol.ControlPages); ok {
 					if pages.Error != "" {
 						fmt.Printf("Pages:    not open on %s (%s)\n", pages.Listen, pages.Error)
@@ -296,6 +269,32 @@ func NewDaemonStatusCmd() *cobra.Command {
 			return nil
 		},
 	}
+}
+
+// gcLine sums up the garbage collection of a daemon status reply; "" from a daemon without it.
+func gcLine(raw any) string {
+	data, err := json.Marshal(raw)
+	var st *protocol.GCStatus
+	if err != nil || json.Unmarshal(data, &st) != nil || st == nil {
+		return ""
+	}
+	at := func(t time.Time) string { return t.Local().Format("2006-01-02 15:04") }
+	parts := []string{"nothing freed yet"}
+	if last := st.LastFreed; last != nil {
+		parts = []string{fmt.Sprintf("freed %s on %s, %s in total", protocol.FormatBytes(uint64(last.FreedBytes)), at(last.At), protocol.FormatBytes(uint64(st.TotalFreedBytes)))}
+	}
+	switch {
+	case st.Running:
+		parts = append(parts, "running now")
+	case !st.Auto:
+		parts = append(parts, "automatic collection is off (gc.auto)")
+	case st.NextRunAt != nil:
+		parts = append(parts, "next "+at(*st.NextRunAt))
+	}
+	if n := len(st.Errors); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d problem(s) in the last run: %s", n, st.Errors[0]))
+	}
+	return strings.Join(parts, " · ")
 }
 
 func newDaemonStopCmd() *cobra.Command {

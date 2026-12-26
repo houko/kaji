@@ -299,4 +299,8 @@ func TestSwarmGoesOnAfterADaemonRestart(t *testing.T) {
 	if len(heard) != 1 || !strings.Contains(heard[0], "All 3 sessions") {
 		t.Fatalf("heard %q", heard)
 	}
+	// Those that started after the restart had pointers on the same canvas.
+	if board, err := d.canvases.Get(lead.ID); err != nil || len(board.Whole().Workers) != 3 {
+		t.Errorf("the canvas after the restart: %+v, %v", board, err)
+	}
 }

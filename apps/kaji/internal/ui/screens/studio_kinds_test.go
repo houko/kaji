@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/i18n"
+	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -18,14 +19,14 @@ func studioKindTexts(cx *core.Scope, kind string) map[string]string {
 	}
 	for level := range protocol.StudioFloors {
 		texts[fmt.Sprintf("%dF", level+1)] = studioFloorLabel(cx, kind, level)
-		for _, r := range rooms {
-			room := studioFloorRoom(kind, r, level)
-			if room.title == nil || room.pitch == nil {
-				texts[fmt.Sprintf("%dF/%s", level+1, r.id)] = ""
+		for _, r := range companydata.Rooms {
+			room := companydata.StudioFloorRoom(kind, r, level)
+			if room.Title == nil || room.Pitch == nil {
+				texts[fmt.Sprintf("%dF/%s", level+1, r.ID)] = ""
 				continue
 			}
-			texts[fmt.Sprintf("%dF/%s/title", level+1, r.id)] = room.title(cx)
-			texts[fmt.Sprintf("%dF/%s/pitch", level+1, r.id)] = room.pitch(cx)
+			texts[fmt.Sprintf("%dF/%s/title", level+1, r.ID)] = room.Title(cx)
+			texts[fmt.Sprintf("%dF/%s/pitch", level+1, r.ID)] = room.Pitch(cx)
 		}
 	}
 	return texts
@@ -59,16 +60,16 @@ func TestStudioKindLabels(t *testing.T) {
 
 func TestStudioKindFallsBackToGame(t *testing.T) {
 	for _, kind := range []string{protocol.StudioKindGame, "", "unknown"} {
-		if studioLevelLabels(kind) != &levelLabels || studioDepartmentPitches(kind) != &departmentPitches {
+		if companydata.StudioLevelLabels(kind) != &companydata.LevelLabels || companydata.StudioDepartmentPitches(kind) != &companydata.DepartmentPitches {
 			t.Fatalf("kind %q does not read as a game studio", kind)
 		}
 	}
 	cx := core.NewRoot(core.RootOptions{})
 	for level := range protocol.StudioFloors {
-		for _, r := range rooms {
-			got, want := studioFloorRoom(protocol.StudioKindGame, r, level), floorRoom(r, level)
-			if got.title(cx) != want.title(cx) || got.pitch(cx) != want.pitch(cx) {
-				t.Fatalf("game %s on %dF differs from floorRoom", r.id, level+1)
+		for _, r := range companydata.Rooms {
+			got, want := companydata.StudioFloorRoom(protocol.StudioKindGame, r, level), companydata.FloorRoom(r, level)
+			if got.Title(cx) != want.Title(cx) || got.Pitch(cx) != want.Pitch(cx) {
+				t.Fatalf("game %s on %dF differs from floorRoom", r.ID, level+1)
 			}
 		}
 	}
@@ -80,10 +81,10 @@ func TestStudioKindRoomsMatchDisciplines(t *testing.T) {
 	cx.SetLocale("en")
 	for _, kind := range protocol.StudioKinds[1:] {
 		for level := 1; level < protocol.StudioFloors; level++ {
-			for _, r := range rooms {
-				got := strings.ReplaceAll(studioFloorRoom(kind, r, level).title(cx), "’", "'")
-				if want := protocol.StudioDiscipline(kind, r.id, level); got != want {
-					t.Errorf("%s %s on %dF shows %q, prompts say %q", kind, r.id, level+1, got, want)
+			for _, r := range companydata.Rooms {
+				got := strings.ReplaceAll(companydata.StudioFloorRoom(kind, r, level).Title(cx), "’", "'")
+				if want := protocol.StudioDiscipline(kind, r.ID, level); got != want {
+					t.Errorf("%s %s on %dF shows %q, prompts say %q", kind, r.ID, level+1, got, want)
 				}
 			}
 		}
@@ -104,15 +105,15 @@ func TestStudioKindsRelabelEveryRoom(t *testing.T) {
 		}
 		same := 0
 		for level := 1; level < protocol.StudioFloors; level++ {
-			for _, r := range rooms {
-				key := fmt.Sprintf("%dF/%s/pitch", level+1, r.id)
+			for _, r := range companydata.Rooms {
+				key := fmt.Sprintf("%dF/%s/pitch", level+1, r.ID)
 				if texts[key] == game[key] {
 					same++
 				}
 			}
 		}
 		// Work every company shares, such as sprint planning or test automation, may keep the game wording, but a company type must rewrite most of its rooms.
-		if same > (protocol.StudioFloors-1)*len(rooms)/2 {
+		if same > (protocol.StudioFloors-1)*len(companydata.Rooms)/2 {
 			t.Errorf("%s reuses %d game pitches", kind, same)
 		}
 	}
@@ -122,9 +123,9 @@ func TestKilnRoomFollowsCompanyKind(t *testing.T) {
 	modelled := func(kind string) []string {
 		var out []string
 		for level := range protocol.StudioFloors {
-			for _, r := range rooms {
-				if kilnRoom(kind, r.id, level) {
-					out = append(out, fmt.Sprintf("%dF %s", level+1, r.id))
+			for _, r := range companydata.Rooms {
+				if kilnRoom(kind, r.ID, level) {
+					out = append(out, fmt.Sprintf("%dF %s", level+1, r.ID))
 				}
 			}
 		}

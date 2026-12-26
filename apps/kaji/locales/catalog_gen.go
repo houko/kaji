@@ -354,6 +354,7 @@ var Parameters = map[string][]string{
 	"BoardCardOpenIssue":                {"ref"},
 	"BoardGithubProjectOpen":            {"project"},
 	"BoardGithubProjectFailed":          {"error_"},
+	"ArenaKept":                         {"kept", "entered"},
 	"ArenaLaunched":                     {"count"},
 	"McpWorks":                          {"count"},
 	"McpFindShort":                      {"count"},
@@ -696,6 +697,7 @@ var Parameters = map[string][]string{
 	"LogoUnsupported":                   {"part"},
 	"LogoExternal":                      {"part"},
 	"LogoBroken":                        {"reason"},
+	"TaskRuleAuthor":                    {"name"},
 	"StudioDeskDailyPractice":           {"time_"},
 	"StudioRepairsHint":                 {"max_", "repairs"},
 	"StudioTurnMinutesHint":             {"minutes"},
@@ -820,6 +822,7 @@ var Parameters = map[string][]string{
 	"TrayLaterCount":                    {"count"},
 	"LaterNotSent":                      {"error_"},
 	"ExplorerDropHint":                  {"folder"},
+	"ExplorerMoveTo":                    {"folder"},
 	"ExplorerAddProgress":               {"name", "number", "count"},
 	"ExplorerAddFailed":                 {"count"},
 	"ExplorerAddFailedMore":             {"count"},
@@ -1022,6 +1025,7 @@ type Translation struct {
 	BoardCardOpenIssue                func(ref string) string
 	BoardGithubProjectOpen            func(project string) string
 	BoardGithubProjectFailed          func(error_ string) string
+	ArenaKept                         func(kept string, entered string) string
 	ArenaLaunched                     func(count int) string
 	McpWorks                          func(count int) string
 	McpFindShort                      func(count string) string
@@ -1364,6 +1368,7 @@ type Translation struct {
 	LogoUnsupported                   func(part string) string
 	LogoExternal                      func(part string) string
 	LogoBroken                        func(reason string) string
+	TaskRuleAuthor                    func(name string) string
 	StudioDeskDailyPractice           func(time_ string) string
 	StudioRepairsHint                 func(max_ string, repairs string) string
 	StudioTurnMinutesHint             func(minutes string) string
@@ -1488,6 +1493,7 @@ type Translation struct {
 	TrayLaterCount                    func(count int) string
 	LaterNotSent                      func(error_ string) string
 	ExplorerDropHint                  func(folder string) string
+	ExplorerMoveTo                    func(folder string) string
 	ExplorerAddProgress               func(name string, number string, count string) string
 	ExplorerAddFailed                 func(count int) string
 	ExplorerAddFailedMore             func(count int) string
@@ -2584,6 +2590,7 @@ const (
 	textCleanupReasonScheduleRun
 	textCleanupReasonArenaLane
 	textCleanupReasonSwarmWorker
+	textCleanupReasonArchived
 	textCleanupReasonManual
 	textCleanupKeepNotRemovable
 	textCleanupKeepProjectOff
@@ -2672,6 +2679,12 @@ const (
 	textArenaPromptPlaceholder
 	textArenaAddSlot
 	textArenaLaunchBtn
+	textArenaCheck
+	textArenaCheckPlaceholder
+	textArenaCheckRunning
+	textArenaCheckPassed
+	textArenaCheckFailed
+	textArenaCheckAgain
 	textWorkspaceEnvSaved
 	textBrowserDesignMode
 	textBrowserDesignHint
@@ -3586,6 +3599,9 @@ const (
 	textLinkOpenInKaji
 	textLinkOpenInSystem
 	textBrowserDownloadPageClosed
+	textBrowserLoadFailed
+	textBrowserRecentPages
+	textBrowserForgetPage
 	textBrowserDownloadsAllow
 	textBrowserDownloading
 	textBrowserDownloadEnded
@@ -3705,6 +3721,8 @@ const (
 	textComposerRestorePrompt
 	textComposerPasteAsText
 	textQuickReplies
+	textQuickRepliesEdit
+	textQuickRepliesHint
 	textQuickReplyContinue
 	textQuickReplyGoAhead
 	textQuickReplyCommit
@@ -4380,7 +4398,11 @@ const (
 	textTaskRuleLater
 	textTaskRuleChanged
 	textTaskRuleManage
-	textTaskRuleDisable
+	textTaskRuleText
+	textTaskRuleEdit
+	textTaskRuleOwner
+	textTaskRuleAppOnly
+	textTaskRuleDeleteTitle
 	textTaskRuleEnable
 	textTaskRepair
 	textDeliveryTask
@@ -4742,7 +4764,6 @@ const (
 	textDockIconSunset
 	textDockIconIris
 	textDockIconMidnight
-	textDockIconClassic
 	textStudioTurnCeiling
 	textStudioTurnCeilingHint
 	textStudioDesignCheck
@@ -5357,6 +5378,7 @@ const (
 	textPhThreadDuration
 	textPhThreadTokens
 	textPhThreadCost
+	textPhThreadYourMessages
 	textPhThreadDetails
 	textPhThreadSendNow
 	textPhThreadWithdraw
@@ -5500,6 +5522,8 @@ const (
 	textOfficeSheets
 	textOfficeCellPlaceholder
 	textOfficeEditText
+	textBrowserEditAddress
+	textBrowserReloadPage
 	textBrowserReopenTab
 	textShortcutPromptPrevious
 	textShortcutPromptNext
@@ -5510,6 +5534,7 @@ const (
 	textLaterWithdraw
 	textReferenceCopy
 	textExplorerAddFiles
+	textExplorerMoveToTop
 	textExplorerAddPreparing
 	textExplorerAddStop
 	textExplorerAddRetry
@@ -6600,6 +6625,7 @@ var keyOfText = [numTexts]string{
 	"cleanupReasonScheduleRun",
 	"cleanupReasonArenaLane",
 	"cleanupReasonSwarmWorker",
+	"cleanupReasonArchived",
 	"cleanupReasonManual",
 	"cleanupKeepNotRemovable",
 	"cleanupKeepProjectOff",
@@ -6688,6 +6714,12 @@ var keyOfText = [numTexts]string{
 	"arenaPromptPlaceholder",
 	"arenaAddSlot",
 	"arenaLaunchBtn",
+	"arenaCheck",
+	"arenaCheckPlaceholder",
+	"arenaCheckRunning",
+	"arenaCheckPassed",
+	"arenaCheckFailed",
+	"arenaCheckAgain",
 	"workspaceEnvSaved",
 	"browserDesignMode",
 	"browserDesignHint",
@@ -7602,6 +7634,9 @@ var keyOfText = [numTexts]string{
 	"linkOpenInKaji",
 	"linkOpenInSystem",
 	"browserDownloadPageClosed",
+	"browserLoadFailed",
+	"browserRecentPages",
+	"browserForgetPage",
 	"browserDownloadsAllow",
 	"browserDownloading",
 	"browserDownloadEnded",
@@ -7721,6 +7756,8 @@ var keyOfText = [numTexts]string{
 	"composerRestorePrompt",
 	"composerPasteAsText",
 	"quickReplies",
+	"quickRepliesEdit",
+	"quickRepliesHint",
 	"quickReplyContinue",
 	"quickReplyGoAhead",
 	"quickReplyCommit",
@@ -8396,7 +8433,11 @@ var keyOfText = [numTexts]string{
 	"taskRuleLater",
 	"taskRuleChanged",
 	"taskRuleManage",
-	"taskRuleDisable",
+	"taskRuleText",
+	"taskRuleEdit",
+	"taskRuleOwner",
+	"taskRuleAppOnly",
+	"taskRuleDeleteTitle",
 	"taskRuleEnable",
 	"taskRepair",
 	"deliveryTask",
@@ -8758,7 +8799,6 @@ var keyOfText = [numTexts]string{
 	"dockIconSunset",
 	"dockIconIris",
 	"dockIconMidnight",
-	"dockIconClassic",
 	"studioTurnCeiling",
 	"studioTurnCeilingHint",
 	"studioDesignCheck",
@@ -9373,6 +9413,7 @@ var keyOfText = [numTexts]string{
 	"phThreadDuration",
 	"phThreadTokens",
 	"phThreadCost",
+	"phThreadYourMessages",
 	"phThreadDetails",
 	"phThreadSendNow",
 	"phThreadWithdraw",
@@ -9516,6 +9557,8 @@ var keyOfText = [numTexts]string{
 	"officeSheets",
 	"officeCellPlaceholder",
 	"officeEditText",
+	"browserEditAddress",
+	"browserReloadPage",
 	"browserReopenTab",
 	"shortcutPromptPrevious",
 	"shortcutPromptNext",
@@ -9526,6 +9569,7 @@ var keyOfText = [numTexts]string{
 	"laterWithdraw",
 	"referenceCopy",
 	"explorerAddFiles",
+	"explorerMoveToTop",
 	"explorerAddPreparing",
 	"explorerAddStop",
 	"explorerAddRetry",
@@ -10614,6 +10658,7 @@ Inactive
 Finished schedule run
 Finished arena lane
 Finished swarm worker
+Archived a while ago
 Picked by hand
 Main checkout
 Cleanup is off for this project
@@ -10702,6 +10747,12 @@ Base workspace / repository
 Describe the feature or fix to race across parallel worktree sessions…
 Add lane
 Launch Parallel Lanes
+Check
+A command that must pass, such as make test
+Checking
+Check passed
+Check failed
+Check again
 Saved workspace environment
 Design Mode
 Click any element in the page to capture its selector, HTML, and computed CSS for your session.
@@ -11616,6 +11667,9 @@ Reset viewport
 Open in Kaji's browser
 Open in the system browser
 its page was closed
+This page could not be loaded
+Recent pages
+Forget this page
 Allow
 Downloading…
 Not downloaded
@@ -11735,6 +11789,8 @@ Attachments cannot join a running turn, so the message was queued
 Restore prompt
 Paste as text
 Quick replies
+Edit quick replies…
+One reply per line. Leave it empty for the built-in ones.
 Continue
 OK, go ahead
 Commit and push
@@ -12410,7 +12466,11 @@ Reject
 Review later
 This rule changed. Select it again to compare.
 Task rules
-Disable
+Rule
+Edit rule
+the owner of this host
+Only for sessions started in this app
+Delete this rule?
 Enable
 Open related settings
 Main task
@@ -12772,7 +12832,6 @@ Mint
 Sunset
 Iris
 Midnight
-Classic
 Turn ceiling
 Turns per round, failed turns included (optional)
 Design check
@@ -13387,6 +13446,7 @@ Model
 Duration
 Tokens
 Cost
+Your messages
 Details
 Send now
 Withdraw
@@ -13480,7 +13540,7 @@ Not signed in
 Sign-in could not be checked
 Canvas
 Show names
-No swarm is painting in this workspace.
+No swarm has a canvas in this workspace.
 The canvas could not be loaded.
 Nodes
 Active
@@ -13530,6 +13590,8 @@ This sheet can’t be shown.
 Sheets
 Value or =formula
 Edit text
+Edit Address
+Reload Page
 Reopen Closed Browser Tab
 Previous Message You Sent
 Next Message You Sent
@@ -13540,6 +13602,7 @@ Message withdrawn
 Withdraw message
 Copy as reference
 Add files…
+Move to top level
 Getting the files ready…
 Stop
 Try again
@@ -14628,6 +14691,7 @@ PR がマージ済み
 完了したスケジュール実行
 完了したアリーナのレーン
 完了したスウォームのワーカー
+アーカイブから日数が経過
 手動で選択
 メインのチェックアウト
 このプロジェクトはクリーンアップがオフです
@@ -14716,6 +14780,12 @@ CLI で作成されたものを隠す
 複数のセッションで並列検証したいタスクを入力…
 レーンを追加
 並列レーンを起動
+チェック
+成功すべきコマンド（例：make test）
+チェック中
+チェック成功
+チェック失敗
+もう一度チェック
 ワークスペースの環境変数を保存しました
 デザインモード
 ページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してセッションに送れます。
@@ -15630,6 +15700,9 @@ Kaji のセットアップに失敗しました
 Kaji のブラウザーで開く
 システムのブラウザーで開く
 ページが閉じられました
+このページを読み込めませんでした
+最近のページ
+このページを履歴から削除
 許可
 ダウンロード中…
 ダウンロードできませんでした
@@ -15749,6 +15822,8 @@ Kaji に共有
 プロンプトを戻す
 テキストとして貼り付け
 クイック返信
+クイック返信を編集…
+1 行に 1 つずつ入力します。空にすると標準の返信に戻ります。
 続けて
 はい、進めてください
 コミットしてプッシュして
@@ -16424,7 +16499,11 @@ CLAUDE.md などプロバイダーが自分で読むファイルは、ここに�
 後で確認
 ルールが変更されました。選び直して比較してください。
 タスクルール
-無効にする
+ルール
+ルールを編集
+このホストの所有者
+このアプリで開始したセッションのみ
+このルールを削除しますか？
 有効にする
 関連設定を開く
 主なタスク
@@ -16786,7 +16865,6 @@ Dock アイコン
 夕焼け
 藤色
 夜空
-従来
 ターン上限
 1ラウンドのターン数、失敗を含む（任意）
 デザイン検証
@@ -17401,6 +17479,7 @@ https:// または http:// で始まるアドレスを入力してください
 所要時間
 トークン
 費用
+自分のメッセージ
 詳細
 今すぐ送信
 取り消す
@@ -17494,7 +17573,7 @@ API キー
 サインインの状態を確認できません
 キャンバス
 名前を表示
-このワークスペースで描いているスウォームはありません。
+このワークスペースにはスウォームのキャンバスがありません。
 キャンバスを読み込めませんでした。
 ノード
 稼働中
@@ -17544,6 +17623,8 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 シート
 値または =数式
 テキストを編集
+アドレスを編集
+ページを再読み込み
 閉じたブラウザタブを開き直す
 前の自分のメッセージへ
 次の自分のメッセージへ
@@ -17554,6 +17635,7 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 予約した送信を取り消す
 参照としてコピー
 ファイルを追加…
+最上位へ移動
 ファイルを準備しています…
 停止
 再試行
@@ -18642,6 +18724,7 @@ PR 已合并
 已结束的定时任务
 已结束的竞技场分支
 已结束的蜂群工作者
+归档已久
 手动选择
 主检出目录
 此项目已关闭清理
@@ -18730,6 +18813,12 @@ GitHub 项目
 输入要让多个并行会话同时攻关的需求或修复任务…
 添加赛道
 并发启动所有赛道
+检查
+必须通过的命令，例如 make test
+检查中
+检查通过
+检查未通过
+重新检查
 已保存工作区环境变量
 设计模式
 点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给会话。
@@ -19644,6 +19733,9 @@ SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置
 在 Kaji 浏览器中打开
 在系统浏览器中打开
 网页已关闭
+无法打开此网页
+最近访问的网页
+从记录中移除此网页
 允许
 正在下载…
 未下载
@@ -19763,6 +19855,8 @@ Kaji 自带同名技能
 恢复提示词
 以文本粘贴
 快捷回复
+编辑快捷回复…
+每行一条。留空则使用内置的回复。
 继续
 好的，开始吧
 提交并推送
@@ -20438,7 +20532,11 @@ MCP 服务器
 稍后审阅
 原规则已变化，请重新选择后对比。
 任务规则
-停用
+规则
+编辑规则
+此主机的所有者
+仅用于在此应用中启动的会话
+删除这条规则？
 启用
 前往相关设置
 主要任务
@@ -20800,7 +20898,6 @@ Dock 图标
 日落
 紫藤
 午夜
-原版
 轮次上限
 每轮可用轮次，含失败轮次（可选）
 设计验收
@@ -21415,6 +21512,7 @@ Kaji 运行时，会话需要你就会在此设备上通知。
 用时
 Token
 费用
+我的消息
 详情
 立即发送
 撤回
@@ -21508,7 +21606,7 @@ API key
 无法确认登录状态
 画布
 显示名称
-此工作区中没有正在绘画的蜂群。
+此工作区中没有蜂群的画布。
 无法加载画布。
 节点
 运行中
@@ -21558,6 +21656,8 @@ CPU 上限
 工作表
 值或 =公式
 编辑文本
+编辑地址
+重新加载页面
 重新打开关闭的浏览器标签页
 上一条自己发送的消息
 下一条自己发送的消息
@@ -21568,6 +21668,7 @@ CPU 上限
 撤回定时消息
 复制为引用
 添加文件…
+移到最上层
 正在准备文件…
 停止
 重试
@@ -21832,6 +21933,7 @@ func init() {
 		i18n.MessageSpec{Key: "boardCardOpenIssue", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "boardGithubProjectOpen", Params: []i18n.Param{{Name: "project", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "boardGithubProjectFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "arenaKept", Params: []i18n.Param{{Name: "kept", Kind: i18n.ParamString}, {Name: "entered", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "arenaLaunched", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "mcpWorks", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "mcpFindShort", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
@@ -22174,6 +22276,7 @@ func init() {
 		i18n.MessageSpec{Key: "logoUnsupported", Params: []i18n.Param{{Name: "part", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "logoExternal", Params: []i18n.Param{{Name: "part", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "logoBroken", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "taskRuleAuthor", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "studioDeskDailyPractice", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "studioRepairsHint", Params: []i18n.Param{{Name: "max", Kind: i18n.ParamString}, {Name: "repairs", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "studioTurnMinutesHint", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
@@ -22298,6 +22401,7 @@ func init() {
 		i18n.MessageSpec{Key: "trayLaterCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "laterNotSent", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerDropHint", Params: []i18n.Param{{Name: "folder", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "explorerMoveTo", Params: []i18n.Param{{Name: "folder", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerAddProgress", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "number", Kind: i18n.ParamString}, {Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerAddFailed", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "explorerAddFailedMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -22884,6 +22988,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BoardGithubProjectFailed != nil {
 		s.BoardGithubProjectFailed = t.BoardGithubProjectFailed
+	}
+	if t.ArenaKept != nil {
+		s.ArenaKept = t.ArenaKept
 	}
 	if t.ArenaLaunched != nil {
 		s.ArenaLaunched = t.ArenaLaunched
@@ -23911,6 +24018,9 @@ func Supply(lang string, t Translation) {
 	if t.LogoBroken != nil {
 		s.LogoBroken = t.LogoBroken
 	}
+	if t.TaskRuleAuthor != nil {
+		s.TaskRuleAuthor = t.TaskRuleAuthor
+	}
 	if t.StudioDeskDailyPractice != nil {
 		s.StudioDeskDailyPractice = t.StudioDeskDailyPractice
 	}
@@ -24282,6 +24392,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ExplorerDropHint != nil {
 		s.ExplorerDropHint = t.ExplorerDropHint
+	}
+	if t.ExplorerMoveTo != nil {
+		s.ExplorerMoveTo = t.ExplorerMoveTo
 	}
 	if t.ExplorerAddProgress != nil {
 		s.ExplorerAddProgress = t.ExplorerAddProgress
@@ -40692,6 +40805,13 @@ func (msgs Messages) CleanupReasonSwarmWorker() string {
 	return msgs.text(textCleanupReasonSwarmWorker)
 }
 
+// CleanupReasonArchived says "Archived a while ago"
+// in the language the app shows under cx.
+func CleanupReasonArchived(cx *core.Scope) string { return textFor(cx, textCleanupReasonArchived) }
+
+// CleanupReasonArchived is the package's CleanupReasonArchived in the language of msgs.
+func (msgs Messages) CleanupReasonArchived() string { return msgs.text(textCleanupReasonArchived) }
+
 // CleanupReasonManual says "Picked by hand"
 // in the language the app shows under cx.
 func CleanupReasonManual(cx *core.Scope) string { return textFor(cx, textCleanupReasonManual) }
@@ -42067,6 +42187,95 @@ func ArenaLaunchBtn(cx *core.Scope) string { return textFor(cx, textArenaLaunchB
 
 // ArenaLaunchBtn is the package's ArenaLaunchBtn in the language of msgs.
 func (msgs Messages) ArenaLaunchBtn() string { return msgs.text(textArenaLaunchBtn) }
+
+// ArenaCheck says "Check"
+// in the language the app shows under cx.
+func ArenaCheck(cx *core.Scope) string { return textFor(cx, textArenaCheck) }
+
+// ArenaCheck is the package's ArenaCheck in the language of msgs.
+func (msgs Messages) ArenaCheck() string { return msgs.text(textArenaCheck) }
+
+// ArenaCheckPlaceholder says "A command that must pass, such as make test"
+// in the language the app shows under cx.
+func ArenaCheckPlaceholder(cx *core.Scope) string { return textFor(cx, textArenaCheckPlaceholder) }
+
+// ArenaCheckPlaceholder is the package's ArenaCheckPlaceholder in the language of msgs.
+func (msgs Messages) ArenaCheckPlaceholder() string { return msgs.text(textArenaCheckPlaceholder) }
+
+// ArenaCheckRunning says "Checking"
+// in the language the app shows under cx.
+func ArenaCheckRunning(cx *core.Scope) string { return textFor(cx, textArenaCheckRunning) }
+
+// ArenaCheckRunning is the package's ArenaCheckRunning in the language of msgs.
+func (msgs Messages) ArenaCheckRunning() string { return msgs.text(textArenaCheckRunning) }
+
+// ArenaCheckPassed says "Check passed"
+// in the language the app shows under cx.
+func ArenaCheckPassed(cx *core.Scope) string { return textFor(cx, textArenaCheckPassed) }
+
+// ArenaCheckPassed is the package's ArenaCheckPassed in the language of msgs.
+func (msgs Messages) ArenaCheckPassed() string { return msgs.text(textArenaCheckPassed) }
+
+// ArenaCheckFailed says "Check failed"
+// in the language the app shows under cx.
+func ArenaCheckFailed(cx *core.Scope) string { return textFor(cx, textArenaCheckFailed) }
+
+// ArenaCheckFailed is the package's ArenaCheckFailed in the language of msgs.
+func (msgs Messages) ArenaCheckFailed() string { return msgs.text(textArenaCheckFailed) }
+
+// ArenaCheckAgain says "Check again"
+// in the language the app shows under cx.
+func ArenaCheckAgain(cx *core.Scope) string { return textFor(cx, textArenaCheckAgain) }
+
+// ArenaCheckAgain is the package's ArenaCheckAgain in the language of msgs.
+func (msgs Messages) ArenaCheckAgain() string { return msgs.text(textArenaCheckAgain) }
+
+// ArenaKept says "kept {kept} of {entered}"
+// in the language the app shows under cx.
+func ArenaKept(cx *core.Scope, kept string, entered string) string {
+	return For(cx).ArenaKept(kept, entered)
+}
+
+// ArenaKept is the package's ArenaKept in the language of msgs.
+func (msgs Messages) ArenaKept(kept string, entered string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ArenaKept(kept, entered))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "arenaKept", kept, entered); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ArenaKept; f != nil {
+					return f(kept, entered)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "arenaKept", kept, entered); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ArenaKept; f != nil {
+					return f(kept, entered)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "kept " + msgs.arg(kept) + " of " + msgs.arg(entered)
+		case "ja":
+			return entered + " 回中 " + kept + " 回採用"
+		case "zh-Hans":
+			return "参加 " + entered + " 次，采用 " + kept + " 次"
+		}
+	}
+}
 
 // ArenaLaunched says "{count, plural, one {Launched # parallel worktree lane} other {Launched # parallel worktree lanes}}"
 // in the language the app shows under cx.
@@ -58043,6 +58252,33 @@ func (msgs Messages) BrowserDownloadPageClosed() string {
 	return msgs.text(textBrowserDownloadPageClosed)
 }
 
+// BrowserLoadFailed says "This page could not be loaded"
+// in the language the app shows under cx.
+//
+// Title in place of a page; its address and the system's reason follow.
+func BrowserLoadFailed(cx *core.Scope) string { return textFor(cx, textBrowserLoadFailed) }
+
+// BrowserLoadFailed is the package's BrowserLoadFailed in the language of msgs.
+func (msgs Messages) BrowserLoadFailed() string { return msgs.text(textBrowserLoadFailed) }
+
+// BrowserRecentPages says "Recent pages"
+// in the language the app shows under cx.
+//
+// Names the list under the address of the browser.
+func BrowserRecentPages(cx *core.Scope) string { return textFor(cx, textBrowserRecentPages) }
+
+// BrowserRecentPages is the package's BrowserRecentPages in the language of msgs.
+func (msgs Messages) BrowserRecentPages() string { return msgs.text(textBrowserRecentPages) }
+
+// BrowserForgetPage says "Forget this page"
+// in the language the app shows under cx.
+//
+// Takes a page off the list of recent ones.
+func BrowserForgetPage(cx *core.Scope) string { return textFor(cx, textBrowserForgetPage) }
+
+// BrowserForgetPage is the package's BrowserForgetPage in the language of msgs.
+func (msgs Messages) BrowserForgetPage() string { return msgs.text(textBrowserForgetPage) }
+
 // BrowserDownloadsHeld says "{address} wants to download more files"
 // in the language the app shows under cx.
 //
@@ -60503,6 +60739,20 @@ func QuickReplies(cx *core.Scope) string { return textFor(cx, textQuickReplies) 
 
 // QuickReplies is the package's QuickReplies in the language of msgs.
 func (msgs Messages) QuickReplies() string { return msgs.text(textQuickReplies) }
+
+// QuickRepliesEdit says "Edit quick replies…"
+// in the language the app shows under cx.
+func QuickRepliesEdit(cx *core.Scope) string { return textFor(cx, textQuickRepliesEdit) }
+
+// QuickRepliesEdit is the package's QuickRepliesEdit in the language of msgs.
+func (msgs Messages) QuickRepliesEdit() string { return msgs.text(textQuickRepliesEdit) }
+
+// QuickRepliesHint says "One reply per line. Leave it empty for the built-in ones."
+// in the language the app shows under cx.
+func QuickRepliesHint(cx *core.Scope) string { return textFor(cx, textQuickRepliesHint) }
+
+// QuickRepliesHint is the package's QuickRepliesHint in the language of msgs.
+func (msgs Messages) QuickRepliesHint() string { return msgs.text(textQuickRepliesHint) }
 
 // QuickReplyContinue says "Continue"
 // in the language the app shows under cx.
@@ -72024,12 +72274,85 @@ func TaskRuleManage(cx *core.Scope) string { return textFor(cx, textTaskRuleMana
 // TaskRuleManage is the package's TaskRuleManage in the language of msgs.
 func (msgs Messages) TaskRuleManage() string { return msgs.text(textTaskRuleManage) }
 
-// TaskRuleDisable says "Disable"
+// TaskRuleText says "Rule"
 // in the language the app shows under cx.
-func TaskRuleDisable(cx *core.Scope) string { return textFor(cx, textTaskRuleDisable) }
+func TaskRuleText(cx *core.Scope) string { return textFor(cx, textTaskRuleText) }
 
-// TaskRuleDisable is the package's TaskRuleDisable in the language of msgs.
-func (msgs Messages) TaskRuleDisable() string { return msgs.text(textTaskRuleDisable) }
+// TaskRuleText is the package's TaskRuleText in the language of msgs.
+func (msgs Messages) TaskRuleText() string { return msgs.text(textTaskRuleText) }
+
+// TaskRuleEdit says "Edit rule"
+// in the language the app shows under cx.
+func TaskRuleEdit(cx *core.Scope) string { return textFor(cx, textTaskRuleEdit) }
+
+// TaskRuleEdit is the package's TaskRuleEdit in the language of msgs.
+func (msgs Messages) TaskRuleEdit() string { return msgs.text(textTaskRuleEdit) }
+
+// TaskRuleOwner says "the owner of this host"
+// in the language the app shows under cx.
+func TaskRuleOwner(cx *core.Scope) string { return textFor(cx, textTaskRuleOwner) }
+
+// TaskRuleOwner is the package's TaskRuleOwner in the language of msgs.
+func (msgs Messages) TaskRuleOwner() string { return msgs.text(textTaskRuleOwner) }
+
+// TaskRuleAuthor says "By {name}"
+// in the language the app shows under cx.
+func TaskRuleAuthor(cx *core.Scope, name string) string { return For(cx).TaskRuleAuthor(name) }
+
+// TaskRuleAuthor is the package's TaskRuleAuthor in the language of msgs.
+func (msgs Messages) TaskRuleAuthor(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TaskRuleAuthor(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "taskRuleAuthor", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TaskRuleAuthor; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "taskRuleAuthor", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TaskRuleAuthor; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "By " + msgs.arg(name)
+		case "ja":
+			return "作成者: " + name
+		case "zh-Hans":
+			return "作者：" + name
+		}
+	}
+}
+
+// TaskRuleAppOnly says "Only for sessions started in this app"
+// in the language the app shows under cx.
+func TaskRuleAppOnly(cx *core.Scope) string { return textFor(cx, textTaskRuleAppOnly) }
+
+// TaskRuleAppOnly is the package's TaskRuleAppOnly in the language of msgs.
+func (msgs Messages) TaskRuleAppOnly() string { return msgs.text(textTaskRuleAppOnly) }
+
+// TaskRuleDeleteTitle says "Delete this rule?"
+// in the language the app shows under cx.
+func TaskRuleDeleteTitle(cx *core.Scope) string { return textFor(cx, textTaskRuleDeleteTitle) }
+
+// TaskRuleDeleteTitle is the package's TaskRuleDeleteTitle in the language of msgs.
+func (msgs Messages) TaskRuleDeleteTitle() string { return msgs.text(textTaskRuleDeleteTitle) }
 
 // TaskRuleEnable says "Enable"
 // in the language the app shows under cx.
@@ -74726,13 +75049,6 @@ func DockIconMidnight(cx *core.Scope) string { return textFor(cx, textDockIconMi
 
 // DockIconMidnight is the package's DockIconMidnight in the language of msgs.
 func (msgs Messages) DockIconMidnight() string { return msgs.text(textDockIconMidnight) }
-
-// DockIconClassic says "Classic"
-// in the language the app shows under cx.
-func DockIconClassic(cx *core.Scope) string { return textFor(cx, textDockIconClassic) }
-
-// DockIconClassic is the package's DockIconClassic in the language of msgs.
-func (msgs Messages) DockIconClassic() string { return msgs.text(textDockIconClassic) }
 
 // StudioTurnCeiling says "Turn ceiling"
 // in the language the app shows under cx.
@@ -83479,6 +83795,13 @@ func PhThreadCost(cx *core.Scope) string { return textFor(cx, textPhThreadCost) 
 // PhThreadCost is the package's PhThreadCost in the language of msgs.
 func (msgs Messages) PhThreadCost() string { return msgs.text(textPhThreadCost) }
 
+// PhThreadYourMessages says "Your messages"
+// in the language the app shows under cx.
+func PhThreadYourMessages(cx *core.Scope) string { return textFor(cx, textPhThreadYourMessages) }
+
+// PhThreadYourMessages is the package's PhThreadYourMessages in the language of msgs.
+func (msgs Messages) PhThreadYourMessages() string { return msgs.text(textPhThreadYourMessages) }
+
 // PhThreadDetails says "Details"
 // in the language the app shows under cx.
 func PhThreadDetails(cx *core.Scope) string { return textFor(cx, textPhThreadDetails) }
@@ -85467,7 +85790,7 @@ func PaneCanvas(cx *core.Scope) string { return textFor(cx, textPaneCanvas) }
 // PaneCanvas is the package's PaneCanvas in the language of msgs.
 func (msgs Messages) PaneCanvas() string { return msgs.text(textPaneCanvas) }
 
-// CanvasPainting says "{count, plural, one {# painter at work} other {# painters at work}}"
+// CanvasPainting says "{count, plural, one {# worker at work} other {# workers at work}}"
 // in the language the app shows under cx.
 func CanvasPainting(cx *core.Scope, count int) string { return For(cx).CanvasPainting(count) }
 
@@ -85507,10 +85830,10 @@ func (msgs Messages) CanvasPainting(count int) string {
 			switch i18n.Cardinal("en", float64(count)) {
 			case i18n.One:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" painter at work")
+				b.WriteString(" worker at work")
 			default:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" painters at work")
+				b.WriteString(" workers at work")
 			}
 			return b.String()
 		case "ja":
@@ -85518,7 +85841,7 @@ func (msgs Messages) CanvasPainting(count int) string {
 			switch i18n.Cardinal("ja", float64(count)) {
 			default:
 				b.WriteString(i18n.FormatNumber("ja", float64(count)))
-				b.WriteString("人が描画中")
+				b.WriteString("人が作業中")
 			}
 			return b.String()
 		case "zh-Hans":
@@ -85526,7 +85849,7 @@ func (msgs Messages) CanvasPainting(count int) string {
 			switch i18n.Cardinal("zh-Hans", float64(count)) {
 			default:
 				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
-				b.WriteString(" 位画师正在绘制")
+				b.WriteString(" 个成员正在工作")
 			}
 			return b.String()
 		}
@@ -85592,7 +85915,7 @@ func (msgs Messages) CanvasLeft(count int) string {
 			switch i18n.Cardinal("zh-Hans", float64(count)) {
 			default:
 				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
-				b.WriteString(" 位已完成")
+				b.WriteString(" 个已完成")
 			}
 			return b.String()
 		}
@@ -85606,7 +85929,7 @@ func CanvasNames(cx *core.Scope) string { return textFor(cx, textCanvasNames) }
 // CanvasNames is the package's CanvasNames in the language of msgs.
 func (msgs Messages) CanvasNames() string { return msgs.text(textCanvasNames) }
 
-// CanvasNone says "No swarm is painting in this workspace."
+// CanvasNone says "No swarm has a canvas in this workspace."
 // in the language the app shows under cx.
 func CanvasNone(cx *core.Scope) string { return textFor(cx, textCanvasNone) }
 
@@ -87194,6 +87517,20 @@ func OfficeEditText(cx *core.Scope) string { return textFor(cx, textOfficeEditTe
 // OfficeEditText is the package's OfficeEditText in the language of msgs.
 func (msgs Messages) OfficeEditText() string { return msgs.text(textOfficeEditText) }
 
+// BrowserEditAddress says "Edit Address"
+// in the language the app shows under cx.
+func BrowserEditAddress(cx *core.Scope) string { return textFor(cx, textBrowserEditAddress) }
+
+// BrowserEditAddress is the package's BrowserEditAddress in the language of msgs.
+func (msgs Messages) BrowserEditAddress() string { return msgs.text(textBrowserEditAddress) }
+
+// BrowserReloadPage says "Reload Page"
+// in the language the app shows under cx.
+func BrowserReloadPage(cx *core.Scope) string { return textFor(cx, textBrowserReloadPage) }
+
+// BrowserReloadPage is the package's BrowserReloadPage in the language of msgs.
+func (msgs Messages) BrowserReloadPage() string { return msgs.text(textBrowserReloadPage) }
+
 // BrowserReopenTab says "Reopen Closed Browser Tab"
 // in the language the app shows under cx.
 func BrowserReopenTab(cx *core.Scope) string { return textFor(cx, textBrowserReopenTab) }
@@ -87407,6 +87744,58 @@ func (msgs Messages) ExplorerDropHint(folder string) string {
 		}
 	}
 }
+
+// ExplorerMoveTo says "Move to {folder}"
+// in the language the app shows under cx.
+func ExplorerMoveTo(cx *core.Scope, folder string) string { return For(cx).ExplorerMoveTo(folder) }
+
+// ExplorerMoveTo is the package's ExplorerMoveTo in the language of msgs.
+func (msgs Messages) ExplorerMoveTo(folder string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerMoveTo(folder))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "explorerMoveTo", folder); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ExplorerMoveTo; f != nil {
+					return f(folder)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "explorerMoveTo", folder); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ExplorerMoveTo; f != nil {
+					return f(folder)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Move to " + msgs.arg(folder)
+		case "ja":
+			return folder + " へ移動"
+		case "zh-Hans":
+			return "移到 " + folder
+		}
+	}
+}
+
+// ExplorerMoveToTop says "Move to top level"
+// in the language the app shows under cx.
+func ExplorerMoveToTop(cx *core.Scope) string { return textFor(cx, textExplorerMoveToTop) }
+
+// ExplorerMoveToTop is the package's ExplorerMoveToTop in the language of msgs.
+func (msgs Messages) ExplorerMoveToTop() string { return msgs.text(textExplorerMoveToTop) }
 
 // ExplorerAddPreparing says "Getting the files ready…"
 // in the language the app shows under cx.

@@ -18,7 +18,7 @@ import (
 // canvasDrawWait bounds one canvas_draw call, as some clients give up on a tool after a minute. The pointer goes on drawing.
 const canvasDrawWait = 40 * time.Second
 
-const painterPrompt = "You are one of several painters that paint one picture together, each on its own part. You hold a pointer on the shared canvas, and the user watches it move. Paint only with canvas_draw: several strokes per call, many calls, big shapes first and details after. Look at the canvas with canvas_look before you start and between calls, and fit your part to what the others painted. Stay in your part and on the layers you were given. Do not change files. End with one sentence about what you painted."
+const painterPrompt = "You are one of several painters that paint one picture together, each on its own part. You hold a pointer on the shared canvas, and the user watches it move. Paint only with canvas_draw: several strokes per call, many calls, big shapes first and details after. Look at the canvas with canvas_look before you start and between calls, and fit your part to what the others painted. Stay in your part and on the layers you were given. Do not change files or commit. End with one sentence about what you painted."
 
 type canvasInput struct {
 	Width  int  `json:"width,omitempty" jsonschema:"Pixels, 200 to 4000; default 1280 or the canvas you have"`
@@ -38,7 +38,7 @@ type canvasDrawInput struct {
 }
 
 // openCanvas gives the caller a canvas and this session the tool to look at it.
-func (s *Server) openCanvas(c *catalog, in canvasInput) error {
+func (s *Server) openCanvas(c *catalog, in *canvasInput) error {
 	if s.deps.Canvases == nil {
 		return errors.New("this daemon has no canvas")
 	}
@@ -141,9 +141,26 @@ func (s *Server) registerCanvasLook(c *catalog, lead string) {
 	})
 }
 
-// painterDone takes the pointer of a painter that is done off its canvas.
-func (s *Server) painterDone(sessionID string) {
-	if snap, ok := s.sessions.Get(sessionID); ok && s.deps.Canvases != nil && snap.Labels[protocol.LabelCanvas] != "" {
-		s.deps.Canvases.Leave(snap.Labels[protocol.LabelCanvas], sessionID)
+// followPointer makes the pointer of a swarm worker follow its task. A worker of this daemon gets its pointer from the state of its session, so here it only leaves; one on another host has no session here, and its task is all that tells.
+func (s *Server) followPointer(childID string) {
+	if s.deps.Canvases == nil {
+		return
 	}
+	if snap, ok := s.sessions.Get(childID); ok {
+		if lead := snap.Labels[protocol.LabelCanvas]; lead != "" && !protocol.SessionWorking(snap) {
+			s.deps.Canvases.Leave(lead, childID)
+		}
+		return
+	}
+	// Held from the look at the task to the change of the pointer, so that the last one to look sees the last state.
+	s.pointerMu.Lock()
+	defer s.pointerMu.Unlock()
+	for _, w := range s.sessions.SwarmWorkers() {
+		if w.ChildSessionID == childID && w.Remote != nil {
+			// Without a pointer the work goes on all the same.
+			_, _ = s.deps.Canvases.Painter(w.CallerSessionID, childID, w.Remote.Title)
+			return
+		}
+	}
+	s.deps.Canvases.Drop(childID)
 }

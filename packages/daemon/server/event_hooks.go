@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -24,13 +25,14 @@ const (
 	eventLogSize = 1024
 )
 
-// eventHooks turns what sessions and the host do into events. They go to the outbound webhook (protocol.EventWebhookConfig) and, through a log, to the control centers: this daemon's own, and those of the daemons that watch it over their link.
+// eventHooks turns what sessions and the host do into events. They go to the outbound webhook (protocol.EventWebhookConfig) and, through a log, to the control centers: this daemon's own, and those of the daemons that watch it over their link. The task ledger records them too.
 type eventHooks struct {
 	d      *Daemon
 	sender *eventhooks.Sender
 	unsub  func()
-	// rollouts stops the watch of `kaji rollout`.
-	rollouts func()
+	// stopLog ends the goroutine that reads the rollout log, and logDone waits for it.
+	stopLog context.CancelFunc
+	logDone sync.WaitGroup
 
 	// mu is taken before logMu.
 	mu       sync.Mutex
@@ -68,13 +70,18 @@ func (d *Daemon) startEventHooks() {
 		}
 		h.sessions[snap.ID] = d.controlSession(snap)
 	}
+	d.eventHooks, d.tasks = h, newTaskLedger(d)
+	d.hostEvents = newHostEvents(d)
 	d.control = newControlCenter(d, h.activeSessionsLocked())
-	d.eventHooks = h
 	// Before the first event, which can ask for a repository to be read.
 	d.startPullRequestEvents()
 	h.unsub = d.sessions.Subscribe("event-hooks", session.Listener{
-		OnSessionUpdate: func(snap protocol.SessionSnapshot) { h.sessionChanged(snap.ID, false) },
+		OnSessionUpdate: func(snap protocol.SessionSnapshot) {
+			h.sessionChanged(snap.ID, false)
+			d.tasks.touch(snap.ID)
+		},
 		OnStreamEvent: func(ev protocol.SessionStreamEvent) {
+			d.tasks.streamed(ev)
 			if ev.Type != protocol.StreamTurnStarted {
 				return
 			}
@@ -83,25 +90,30 @@ func (d *Daemon) startEventHooks() {
 			}
 		},
 		OnTurnSettled: h.turnSettled,
+		OnSwarm:       d.hostEvents.swarmEvent,
 		OnDeleted: func(sessionID string) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			h.stopIdleLocked(sessionID)
 			s, ok := h.sessions[sessionID]
 			delete(h.sessions, sessionID)
-			// To a control center a deleted session is as gone as an archived one. The event webhook does not report deletions.
+			// A deleted session is as gone as an archived one.
 			if ok && s.State != protocol.HookStateArchived {
+				h.sender.Emit(protocol.HookEvent{Type: protocol.HookSessionArchived, Session: &s.HookSession, State: protocol.HookStateArchived, PreviousState: s.State})
 				h.record(protocol.HookEvent{Type: protocol.HookSessionState, Session: &s.HookSession, State: protocol.HookStateArchived, PreviousState: s.State}, false)
 			}
 		},
 	})
-	h.rollouts = watchRollouts(d.logger(), d.cfgMgr.HomeDir(), rolloutCheck, h.publish)
+	ctx, cancel := context.WithCancel(context.Background())
+	h.stopLog = cancel
+	h.logDone.Go(func() { h.followRolloutLog(ctx) })
 }
 
 // close stops the events. The daemon calls it before it stops anything else, so the turns that a restart interrupts are not reported as ended.
 func (h *eventHooks) close() {
+	h.stopLog()
+	h.logDone.Wait()
 	h.d.pulls.close()
-	h.rollouts()
 	h.unsub()
 	h.mu.Lock()
 	for id := range h.idle {
@@ -111,6 +123,7 @@ func (h *eventHooks) close() {
 	h.logMu.Lock()
 	h.closed = true
 	h.logMu.Unlock()
+	h.d.tasks.close()
 	// Both webhooks get the same time.
 	var wg sync.WaitGroup
 	wg.Go(h.d.control.close)
@@ -129,7 +142,9 @@ func (h *eventHooks) record(ev protocol.HookEvent, webhook bool) {
 		return
 	}
 	h.seq++
-	ev.ID, ev.Time = uuid.NewString(), time.Now().UTC()
+	if ev.ID == "" {
+		ev.ID, ev.Time = uuid.NewString(), time.Now().UTC()
+	}
 	if webhook {
 		h.sender.Emit(ev)
 	}
@@ -145,6 +160,7 @@ func (h *eventHooks) record(ev protocol.HookEvent, webhook bool) {
 		// This daemon's center hears of a merge from the watcher of the repositories, which sends it once.
 		h.d.control.localEvent(ev)
 	}
+	h.d.tasks.event(ev)
 	if len(h.watchers) == 0 {
 		return
 	}
@@ -175,7 +191,7 @@ func (h *eventHooks) watch(client *wsClient, req protocol.ControlWatchRequest) p
 	h.logMu.Lock()
 	defer h.logMu.Unlock()
 	h.watchers[client] = struct{}{}
-	res := protocol.ControlWatchResponse{Epoch: h.epoch, Sequence: h.seq, Sessions: h.activeSessionsLocked(), Load: h.load}
+	res := protocol.ControlWatchResponse{Epoch: h.epoch, Sequence: h.seq, Sessions: h.activeSessionsLocked(), Load: h.load, GC: h.d.gc.lastFreed(), Progress: true}
 	missed := h.seq - req.After
 	if req.Epoch == h.epoch && missed >= 0 && missed <= int64(h.logLen) {
 		res.Resumed = true
@@ -204,6 +220,13 @@ func (h *eventHooks) activeSessionsLocked() []protocol.ControlSession {
 	return out
 }
 
+// stateOf is the last reported state of a session, empty for one that is not known.
+func (h *eventHooks) stateOf(sessionID string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.sessions[sessionID].State
+}
+
 func (h *eventHooks) stopIdleLocked(sessionID string) {
 	if t := h.idle[sessionID]; t != nil {
 		t.Stop()
@@ -227,7 +250,33 @@ func sameKept(a, b *protocol.SessionKept) bool {
 }
 
 func (d *Daemon) controlSession(a protocol.SessionSnapshot) protocol.ControlSession {
-	return protocol.ControlSession{HookSession: d.hookSession(a), State: protocol.SessionHookState(a), NeedsInputSince: protocol.SessionNeedsInputSince(a)}
+	return protocol.ControlSession{HookSession: d.hookSession(a), State: protocol.SessionHookState(a), NeedsInputSince: protocol.SessionHookNeedsInputSince(a), Requests: d.askedNeeds(a), Progress: a.Progress, ProgressAt: sessionProgressAt(a)}
+}
+
+// newRequests are the permission requests of next that last did not have yet.
+func newRequests(last, next []protocol.ControlNeed) (out []protocol.ControlNeed) {
+	for _, n := range next {
+		if n.Kind == protocol.NeedApproval && !slices.ContainsFunc(last, func(l protocol.ControlNeed) bool { return l.RequestID == n.RequestID }) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func sameRequests(a, b []protocol.ControlNeed) bool {
+	return slices.EqualFunc(a, b, func(x, y protocol.ControlNeed) bool { return x.RequestID == y.RequestID })
+}
+
+// sessionProgressAt is the last sign of progress that a session's record tells of.
+func sessionProgressAt(a protocol.SessionSnapshot) *time.Time {
+	at := a.Progress.UpdatedAt()
+	if at.Before(a.CreatedAt) {
+		at = a.CreatedAt
+	}
+	if a.TurnStartedAt != nil && a.TurnStartedAt.After(at) {
+		at = *a.TurnStartedAt
+	}
+	return &at
 }
 
 func (h *eventHooks) turnSettled(ev session.TurnSettled) {
@@ -241,7 +290,7 @@ func (h *eventHooks) turnSettled(ev session.TurnSettled) {
 	h.publish(protocol.HookEvent{Type: typ, Session: new(h.d.hookSession(ev.Session)), Turn: turn})
 }
 
-// sessionChanged reports the session's state when it is another than the last reported one. A session that came to rest is reported once it stayed so for eventHookIdleDelay (settled).
+// sessionChanged reports the session's state when it is another than the last reported one, and its progress when that changed. A session that came to rest is reported once it stayed so for eventHookIdleDelay (settled).
 func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -262,14 +311,42 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 	h.stopIdleLocked(sessionID)
 	next := h.d.controlSession(snap)
 	next.State = state
-	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &next.HookSession, State: state, PreviousState: prev, NeedsInputSince: next.NeedsInputSince}
+	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &next.HookSession, State: state, PreviousState: prev, NeedsInputSince: next.NeedsInputSince, Progress: next.Progress}
+	if state == protocol.HookStateNeedsInput {
+		ev.Needs = protocol.WithAges(next.AllNeeds(), time.Now())
+	}
+	// A control center finds these two out by itself, also about what happened while it did not hear of the host.
+	switch {
+	case !known && state != protocol.HookStateArchived:
+		h.sender.Emit(protocol.HookEvent{Type: protocol.HookSessionCreated, Session: &next.HookSession, State: state})
+	case known && state == protocol.HookStateArchived && prev != state:
+		h.sender.Emit(protocol.HookEvent{Type: protocol.HookSessionArchived, Session: &next.HookSession, State: state, PreviousState: prev})
+	}
+	for _, n := range newRequests(last.Requests, next.Requests) {
+		// After the state, which the session is in because of it.
+		defer h.publish(protocol.HookEvent{Type: protocol.HookSessionPermission, Session: &next.HookSession, State: state, NeedsInputSince: &n.Since, Needs: protocol.WithAges([]protocol.ControlNeed{n}, time.Now())})
+	}
+	if last.ProgressAt != nil && last.ProgressAt.After(*next.ProgressAt) {
+		next.ProgressAt = last.ProgressAt
+	}
+	progressed := known && !next.Progress.Equal(last.Progress)
+	if progressed {
+		defer h.publishProgress(ev, last.Progress)
+	}
 	if state == prev {
+		if progressed {
+			h.sessions[sessionID] = next
+		}
 		// Only control centers show why a finished session is kept, and count how long the oldest open request waits.
-		if !sameKept(next.Kept, last.Kept) || state == protocol.HookStateNeedsInput && !sameTime(next.NeedsInputSince, last.NeedsInputSince) {
+		if !sameKept(next.Kept, last.Kept) || state == protocol.HookStateNeedsInput && (!sameTime(next.NeedsInputSince, last.NeedsInputSince) || !sameRequests(next.Requests, last.Requests)) {
 			h.sessions[sessionID] = next
 			h.record(ev, false)
 		}
 		return
+	}
+	if known {
+		// What ended or began is a sign of progress too.
+		next.ProgressAt = new(time.Now().UTC())
 	}
 	h.sessions[sessionID] = next
 	h.publish(ev)
@@ -277,6 +354,21 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 		ev.Type = protocol.HookSessionIdle
 		h.publish(ev)
 	}
+}
+
+// publishProgress sends session.progress for the session of ev, a session.state event. A pull request that the session names for the first time is linked to it as if the daemon had seen it being opened.
+func (h *eventHooks) publishProgress(ev protocol.HookEvent, last *protocol.SessionProgress) {
+	if p := ev.Progress; p != nil && p.PullRequest != "" && (last == nil || last.PullRequest != p.PullRequest) && h.d.cr != nil {
+		go h.d.cr.followOpenedChangeRequest(ev.Session.ID, p.PullRequest)
+	}
+	ev.Type, ev.PreviousState = protocol.HookSessionProgress, ""
+	if before, now := phaseOf(last), phaseOf(ev.Progress); now != "" && now != before {
+		// The control centers compare the phases themselves.
+		phase := ev
+		phase.Type, phase.PreviousPhase = protocol.HookSessionPhase, before
+		h.sender.Emit(phase)
+	}
+	h.publish(ev)
 }
 
 // hostPressure reports a sample of the resource monitor when the kind or the severity of the pressure changed. The monitor calls it one sample at a time.

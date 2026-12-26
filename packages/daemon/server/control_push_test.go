@@ -4,7 +4,6 @@ package server
 
 import (
 	"encoding/json"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,9 +11,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
-	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/githubauth/githubtest"
-	"github.com/yldm-ai/kaji/packages/daemon/rollout"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -48,10 +45,12 @@ func TestControlCenterReportsALowDiskAtOnce(t *testing.T) {
 }
 
 func TestControlCenterPassesOnRollouts(t *testing.T) {
-	b := newFilterBench(t, "")
+	b := newRolloutBench(t)
 	b.host(protocol.HookEvent{Type: protocol.HookRolloutDone})
+	b.run("", "", 0)
 	b.want("without a rollout")
-	b.host(protocol.HookEvent{Type: protocol.HookRolloutFailed, Rollout: &protocol.HookRollout{Commit: "abc"}})
+	b.host(protocol.HookEvent{Type: protocol.HookRolloutFailed, Time: b.now, Rollout: &protocol.HookRollout{Commit: "abc"}})
+	b.run("", "", 0)
 	if ev := b.want("a rollout of a host", "rollout.failed")[0]; ev.Rollout.Commit != "abc" || ev.HostName != "alpha" {
 		t.Errorf("event = %+v", ev)
 	}
@@ -107,78 +106,6 @@ func TestControlCenterComparesItsOwnSessions(t *testing.T) {
 	b.want("the one that ended", "session.idle ended")
 }
 
-// The end of a rollout is published once, also when it replaced the daemon, and one from before the first watch is not.
-func TestRolloutEvents(t *testing.T) {
-	home := t.TempDir()
-	dir := filepath.Join(home, "rollouts")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	begin := time.Now().UTC()
-	tick := begin
-	write := func(commit, phase, why string, started time.Time) {
-		t.Helper()
-		ro := &rollout.Rollout{Commit: commit, Version: "1.2.3.4", Phase: phase, Error: why, StartedAt: started, Nodes: []rollout.NodeState{{ID: "local", Name: "this computer", Result: rollout.Result{Outcome: rollout.Rolled, Version: "1.2.3.4"}}}}
-		if phase == rollout.PhaseDone || phase == rollout.PhaseFailed {
-			ro.FinishedAt = &tick
-		}
-		file := filepath.Join(dir, "state.json")
-		if err := devrelease.WriteJSON(file, rollout.State{Rollout: ro}); err != nil {
-			t.Fatal(err)
-		}
-		tick = tick.Add(time.Second)
-		if err := os.Chtimes(file, tick, tick); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got := make(chan protocol.HookEvent, 10)
-	var stop func()
-	start := func() {
-		stop = watchRollouts(slog.New(slog.DiscardHandler), home, 5*time.Millisecond, func(ev protocol.HookEvent) { got <- ev })
-	}
-	quiet := func(what string) {
-		t.Helper()
-		time.Sleep(60 * time.Millisecond)
-		if len(got) != 0 {
-			t.Fatalf("%s: event %+v", what, <-got)
-		}
-	}
-	want := func(typ, commit string) protocol.HookEvent {
-		t.Helper()
-		select {
-		case ev := <-got:
-			if ev.Type != typ || ev.Rollout.Commit != commit || ev.Rollout.Version != "1.2.3.4" || len(ev.Rollout.Nodes) != 1 || ev.Rollout.Nodes[0].Name != "this computer" || ev.Rollout.Nodes[0].Outcome != "rolled" {
-				t.Fatalf("event = %+v, want %s of %s", ev, typ, commit)
-			}
-			return ev
-		case <-time.After(10 * time.Second):
-			t.Fatalf("no %s of %s", typ, commit)
-			return protocol.HookEvent{}
-		}
-	}
-	write("a", rollout.PhaseDone, "", begin)
-	start()
-	quiet("a rollout from before")
-	write("b", rollout.PhaseRolling, "", begin.Add(time.Minute))
-	quiet("a rollout that runs")
-	// The rollout replaces the daemon and ends while it is down.
-	stop()
-	write("b", rollout.PhaseDone, "", begin.Add(time.Minute))
-	start()
-	want(protocol.HookRolloutDone, "b")
-	write("b", rollout.PhaseWaiting, "", begin.Add(time.Minute))
-	write("b", rollout.PhaseDone, "", begin.Add(time.Minute))
-	quiet("done again after a check of the nodes")
-	stop()
-	start()
-	quiet("a restart")
-	write("c", rollout.PhaseFailed, strings.Repeat("x", 5000)+"the cause", begin.Add(2*time.Minute))
-	if ev := want(protocol.HookRolloutFailed, "c"); !strings.HasSuffix(ev.Rollout.Error, "the cause") || len(ev.Rollout.Error) > maxRolloutError+10 {
-		t.Errorf("error of %d bytes", len(ev.Rollout.Error))
-	}
-	stop()
-}
-
 // A turn that ends has the repository read at once, long before the interval is over.
 func TestPullRequestIsPushedWhenTheTurnEnds(t *testing.T) {
 	isolateGit(t)
@@ -217,10 +144,13 @@ func TestControlWebhookTest(t *testing.T) {
 		if ev.Type != typ || ev.ID != res.Event.ID || ev.ServerID != d.ServerID() || ev.HostName == "" {
 			t.Errorf("%s: received %+v", typ, ev)
 		}
-		payload := map[string]bool{"session": ev.Session != nil, "pr": ev.PullRequest != nil && ev.PullRequest.Number == 1, "rollout": ev.Rollout != nil, "host": true, "control": true}
+		payload := map[string]bool{"session": ev.Session != nil, "pr": ev.PullRequest != nil && ev.PullRequest.Number == 1, "rollout": ev.Rollout != nil, "release": ev.Rollout != nil, "host": true, "control": true, "swarm": ev.Swarm != nil, "placement": ev.Placement != nil, "cloud": ev.Cloud != nil, "daemon": ev.Daemon != nil, "auth": ev.Auth != nil}
 		if kind, _, _ := strings.Cut(typ, "."); !payload[kind] {
 			b, _ := json.Marshal(ev)
 			t.Errorf("%s has no payload: %s", typ, b)
+		}
+		if ev.Summary == "" || ev.Summary == typ || strings.ContainsAny(ev.Summary, "\n") || !strings.HasSuffix(ev.Summary, ".") {
+			t.Errorf("%s says %q", typ, ev.Summary)
 		}
 	}
 	if _, err := cl.TestControlWebhook(t.Context(), "pr.exploded"); err == nil {

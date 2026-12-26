@@ -9,29 +9,32 @@ import (
 )
 
 const (
-	oscSwarOnes = 0x0101010101010101
-	oscSwarHigh = 0x8080808080808080
-	oscSwarBEL  = 0x0707070707070707
-	oscSwarESC  = 0x1b1b1b1b1b1b1b1b
+	oscSwarHigh  = 0x8080808080808080
+	oscSwarSpace = 0x2020202020202020
 )
 
 // scanOSCTerminator returns the index >= i of the first BEL (0x07) or ESC (0x1b) in p, or len(p).
 func scanOSCTerminator(p []byte, i int) int {
 	n := len(p)
-	for i+8 <= n {
-		w := binary.LittleEndian.Uint64(p[i : i+8])
-		x1 := w ^ oscSwarBEL
-		x2 := w ^ oscSwarESC
-		mask := (((x1 - oscSwarOnes) &^ x1) | ((x2 - oscSwarOnes) &^ x2)) & oscSwarHigh
-		if mask != 0 {
-			return i + (bits.TrailingZeros64(mask) >> 3)
+	for {
+		for i+8 <= n {
+			w := binary.LittleEndian.Uint64(p[i : i+8])
+			if m := ((w - oscSwarSpace) | w) & oscSwarHigh; m != 0 {
+				i += bits.TrailingZeros64(m) >> 3
+				c := p[i]
+				if c == 0x07 || c == 0x1b {
+					return i
+				}
+				i++
+				continue
+			}
+			i += 8
 		}
-		i += 8
+		for i < n && p[i] != 0x07 && p[i] != 0x1b {
+			i++
+		}
+		return i
 	}
-	for i < n && p[i] != 0x07 && p[i] != 0x1b {
-		i++
-	}
-	return i
 }
 
 // maxOSCPayload bounds the OSC payload the scanner collects; longer ones (clipboard writes, images) are skipped.
