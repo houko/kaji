@@ -40,7 +40,10 @@ func TestFavoriteModels(t *testing.T) {
 	// A model of another provider comes with a mode and a thinking level that exist there, in one change of the session.
 	s.SelectModel("codex", "gpt")
 	var req protocol.UpdateSessionRequest
-	d.next(t, &req)
+	// The choice is remembered with a request of its own, which may come first.
+	for d.next(t, &req).Type != protocol.MsgUpdateSessionReq {
+		req = protocol.UpdateSessionRequest{}
+	}
 	if req.SessionID != "se-1" || req.Provider != "codex" || req.Model != "gpt" || req.Mode != "auto" || req.ThinkingOption != "high" {
 		t.Fatalf("the session was asked for %+v", req)
 	}

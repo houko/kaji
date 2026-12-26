@@ -32,8 +32,9 @@ func FavoriteModels(t *testing.T) {
 	for _, m := range []string{"gpt-6-luna", "kaji-fast"} {
 		app.Clear("id:model-browser-search")
 		app.Type("id:model-browser-search", m)
-		app.WaitFor("id:model-opt-star-"+m, 3*time.Second)
-		app.Press("id:model-opt-star-" + m)
+		// A profile of the same agent offers the model too, after the agent itself.
+		app.WaitFor("id:model-opt-star-"+m+" >> nth=0", 3*time.Second)
+		app.Press("id:model-opt-star-" + m + " >> nth=0")
 		app.WaitFor("id:model-favorite-"+m, 3*time.Second)
 	}
 	app.Clear("id:model-browser-search")
