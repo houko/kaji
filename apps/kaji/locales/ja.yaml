@@ -1470,6 +1470,8 @@ paletteSnooze:
   message: "スヌーズ…"
 paletteNothingToRewind:
   message: "巻き戻せるプロンプトがありません"
+chatMessageGone:
+  message: "このメッセージはもう会話にありません"
 chatNothingToExport:
   message: "書き出せる会話がありません"
 composerFreshConversation:

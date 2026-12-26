@@ -159,12 +159,13 @@ func (s *Service) save(v stored) error {
 }
 
 func (s *Service) Status() (protocol.GitHubStatus, error) {
+	// Read under the lock that a sign-in ends under: with the token read before it, one that ends in between would look cancelled.
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	v, err := s.load()
 	if err != nil {
 		return protocol.GitHubStatus{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	st := protocol.GitHubStatus{ClientID: s.clientID(), Error: s.lastErr}
 	if v != nil {
 		st.Connected, st.Login = true, v.Login
