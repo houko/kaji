@@ -820,10 +820,10 @@ func phoneOtherHosts(cx *core.Scope, app *state.AppState, onDismiss func()) core
 	return core.Show{When: func() bool { return len(hosts()) > 0 && !app.ShowArchived.Get() }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "sidebar-other-hosts", Children: []core.Node{
 			core.EachFunc(hosts, func(h state.HostGroup) string { return h.ID }, equalHostGroup, func(cx *core.Scope, item func() state.HostGroup, _ func() int) core.Node {
-				key := state.HostSectionKey(item().ID)
-				return core.View{TestID: "sidebar-group-" + key, Children: []core.Node{
+				id := item().ID
+				return core.View{TestID: "sidebar-host-" + id, Children: []core.Node{
 					phoneHostHead(cx, app, item),
-					core.Show{When: func() bool { return !app.Shell.SectionCollapsed(key) }, Then: func(cx *core.Scope) core.Node { return phoneHostRows(cx, app, item, onDismiss) }},
+					core.Show{When: func() bool { return !app.Shell.HostFolded(id) }, Then: func(cx *core.Scope) core.Node { return phoneHostRows(cx, app, item, onDismiss) }},
 				}}
 			}),
 		}}
@@ -834,12 +834,12 @@ func phoneOtherHosts(cx *core.Scope, app *state.AppState, onDismiss func()) core
 func phoneHostHead(cx *core.Scope, app *state.AppState, item func() state.HostGroup) core.Node {
 	colors := phone.ColorsOf(cx)
 	id := item().ID
-	key := state.HostSectionKey(id)
-	collapsed := func() bool { return app.Shell.SectionCollapsed(key) }
+	folded := func() bool { return app.Shell.HostFolded(id) }
+	empty := func() bool { return len(item().Workspaces) == 0 }
 	name := func() string { return item().Name }
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Margin: core.Edges{Top: 6}, Padding: core.Edges{Right: 4}}, Children: []core.Node{
 		base.Button{
-			TestID: "sidebar-section-" + key, LabelFunc: func() string { return hostGroupLabel(cx, item()) }, Expanded: func() bool { return !collapsed() }, OnPress: func(core.PressEvent) { app.Shell.ToggleSection(key) },
+			TestID: "sidebar-host-toggle-" + id, LabelFunc: func() string { return hostGroupLabel(cx, item()) }, Expanded: func() bool { return !folded() }, Disabled: empty, OnPress: func(core.PressEvent) { app.Shell.ToggleHost(id) },
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(phoneHeadHeight), FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Padding: core.Edges{Left: phone.Inset}},
 			StyleFunc: func() core.Style {
 				style := core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}
@@ -861,8 +861,14 @@ func phoneHostHead(cx *core.Scope, app *state.AppState, item func() state.HostGr
 					Children: []core.Node{theme.Icon(lucide.Server, 16, func() core.Color { return core.RGB(0xFFFFFF) })},
 				},
 				phone.Label(name, phone.TypeName.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), colors.Text, 1),
-				phone.Label(func() string { return strconv.Itoa(len(item().Workspaces)) }, phone.TypeBody.Merge(core.Style{FontVariant: core.FontTabularNums}), colors.Faint, 1),
-				core.Show{When: collapsed, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.ChevronRight, 16, colors.Faint) }},
+				core.Show{When: func() bool { return !empty() }, Then: func(cx *core.Scope) core.Node {
+					return core.Group{
+						phone.Label(func() string { return strconv.Itoa(len(item().Workspaces)) }, phone.TypeBody.Merge(core.Style{FontVariant: core.FontTabularNums}), colors.Faint, 1),
+						core.Show{When: folded, Then: func(cx *core.Scope) core.Node {
+							return core.Group{theme.Icon(lucide.ChevronRight, 16, colors.Faint), statusGlyph(cx, "sidebar-host-status-"+id, func() state.AttentionKind { return hostGroupKind(app, item()) }, colors.Faint)}
+						}},
+					}
+				}},
 			},
 		},
 		phone.IconButton{TestID: "sidebar-host-new-" + id, Icon: lucide.Plus, Label: func() string { return locales.PhWorkNewSession(cx) + ", " + name() }, Tint: colors.Muted, Disabled: func() bool { return item().Offline }, OnPress: func() { app.NewWorkspaceOnHost(id) }},

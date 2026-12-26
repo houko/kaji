@@ -53,8 +53,41 @@ type HostGroup struct {
 	Workspaces []HostWorkspace
 }
 
-// HostSectionKey keys host id's group of the sidebar in ShellUIState.CollapsedSections.
-func HostSectionKey(id string) string { return "host:" + id }
+// hostGroupsOpen is how many other hosts the sidebar opens the groups of by itself. With more, they would push each other and the active host's workspaces out of view.
+const hostGroupsOpen = 2
+
+// HostFolded reports whether the sidebar shows only the name of host id's group (tracked): as the user left it, else when there are more than hostGroupsOpen, unless the list is filtered, which leaves only what matches.
+func (sh *ShellUIState) HostFolded(id string) bool {
+	for _, k := range sh.CollapsedSections.Get() {
+		switch k {
+		case "host:" + id:
+			return true
+		case "host-open:" + id:
+			return false
+		}
+	}
+	others := 0
+	for _, h := range sh.app.Hosts.Get() {
+		if h.ID != sh.app.ActiveHostID.Get() {
+			others++
+		}
+	}
+	return others > hostGroupsOpen && sh.app.SidebarFilter.Get() == ""
+}
+
+// ToggleHost folds or opens host id's group and remembers it across launches.
+func (sh *ShellUIState) ToggleHost(id string) {
+	next := "host:" + id
+	sh.app.Scope.Untrack(func() {
+		if sh.HostFolded(id) {
+			next = "host-open:" + id
+		}
+	})
+	_ = sh.CollapsedSections.Update(func(list []string) []string {
+		list = slices.DeleteFunc(slices.Clone(list), func(k string) bool { return k == "host:"+id || k == "host-open:"+id })
+		return append(list, next)
+	})
+}
 
 // OtherHosts are the saved hosts besides the active one, by name, with the workspaces query leaves of each (tracked). A host in reach is there without workspaces too, so that one can start on it, but not while query narrows the list.
 func (s *AppState) OtherHosts(query string) []HostGroup {

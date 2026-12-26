@@ -37,20 +37,21 @@ func otherHostWorkspaces(cx *core.Scope, app *state.AppState, onDismiss func()) 
 func otherHost(cx *core.Scope, app *state.AppState, item func() state.HostGroup, onDismiss func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	id := item().ID
-	key := state.HostSectionKey(id)
-	collapsed := func() bool { return app.Shell.SectionCollapsed(key) }
+	folded := func() bool { return app.Shell.HostFolded(id) }
+	empty := func() bool { return len(item().Workspaces) == 0 }
 	return core.View{
-		TestID: "sidebar-group-" + key,
+		TestID: "sidebar-host-" + id,
 		Style:  core.Style{Gap: 2},
 		Children: []core.Node{
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Edges{Top: 4, Right: 6}},
 				Children: []core.Node{
 					motion.Button{
-						TestID:    "sidebar-section-" + key,
+						TestID:    "sidebar-host-toggle-" + id,
 						LabelFunc: func() string { return hostGroupLabel(cx, item()) },
-						Expanded:  func() bool { return !collapsed() },
-						OnPress:   func(core.PressEvent) { app.Shell.ToggleSection(key) },
+						Expanded:  func() bool { return !folded() },
+						Disabled:  empty,
+						OnPress:   func(core.PressEvent) { app.Shell.ToggleHost(id) },
 						Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(3, 6), FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
 						StyleFunc: func() core.Style {
 							if item().Offline {
@@ -60,19 +61,26 @@ func otherHost(cx *core.Scope, app *state.AppState, item func() state.HostGroup,
 						},
 						Children: []core.Node{
 							core.Dynamic(func(cx *core.Scope) core.Node {
-								icon := lucide.ChevronDown
-								if collapsed() {
-									icon = lucide.ChevronRight
+								switch {
+								case empty():
+									return core.View{Style: core.Style{Width: core.Pt(12)}}
+								case folded():
+									return theme.Icon(lucide.ChevronRight, 12, colors.Faint)
 								}
-								return theme.Icon(icon, 12, colors.Faint)
+								return theme.Icon(lucide.ChevronDown, 12, colors.Faint)
 							}),
 							shellkit.HostBadge(cx, "", func() string { return item().Name }, func() string { return item().Color }),
 							core.View{Style: core.Style{FlexGrow: 1}},
-							core.Text{
-								ContentFunc: func() string { return strconv.Itoa(len(item().Workspaces)) },
-								Style:       core.Style{FontSize: 11, FontFamily: ui.Mono},
-								StyleFunc:   theme.Colored(colors.Faint),
-							},
+							core.Show{When: func() bool { return folded() && !empty() }, Then: func(cx *core.Scope) core.Node {
+								return statusGlyph(cx, "sidebar-host-status-"+id, func() state.AttentionKind { return hostGroupKind(app, item()) }, colors.Faint)
+							}},
+							core.Show{When: func() bool { return !empty() }, Then: func(*core.Scope) core.Node {
+								return core.Text{
+									ContentFunc: func() string { return strconv.Itoa(len(item().Workspaces)) },
+									Style:       core.Style{FontSize: 11, FontFamily: ui.Mono},
+									StyleFunc:   theme.Colored(colors.Faint),
+								}
+							}},
 						},
 					},
 					motion.IconButton{
@@ -89,7 +97,7 @@ func otherHost(cx *core.Scope, app *state.AppState, item func() state.HostGroup,
 					},
 				},
 			},
-			core.Show{When: func() bool { return !collapsed() }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool { return !folded() }, Then: func(cx *core.Scope) core.Node {
 				return core.EachFunc(func() []state.HostWorkspace { return item().Workspaces }, func(hw state.HostWorkspace) string { return hw.Workspace.ID }, equalHostWorkspace,
 					func(cx *core.Scope, hw func() state.HostWorkspace, _ func() int) core.Node {
 						return otherHostRow(cx, app, hw, onDismiss)
@@ -99,9 +107,22 @@ func otherHost(cx *core.Scope, app *state.AppState, item func() state.HostGroup,
 	}
 }
 
+// hostGroupKind is the most urgent of what a host's workspaces wait on, which its name shows while they are folded (tracked).
+func hostGroupKind(app *state.AppState, h state.HostGroup) state.AttentionKind {
+	kind := state.AttentionIdle
+	for _, hw := range h.Workspaces {
+		k, _ := app.HostWorkspaceAttention(hw)
+		kind = min(kind, k)
+	}
+	return kind
+}
+
 // hostGroupLabel is what assistive technology reads for a host's group.
 func hostGroupLabel(cx *core.Scope, h state.HostGroup) string {
-	label := h.Name + ", " + strconv.Itoa(len(h.Workspaces))
+	label := h.Name
+	if n := len(h.Workspaces); n > 0 {
+		label += ", " + strconv.Itoa(n)
+	}
 	if h.Offline {
 		label += ", " + locales.HostDisconnected(cx)
 	}

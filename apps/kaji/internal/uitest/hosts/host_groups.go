@@ -4,6 +4,7 @@ package hosts
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -44,10 +45,10 @@ func startHostGroups(t *testing.T, opts ...nsgotest.Option) (*nsgotest.App, *sta
 	return app, st, ids
 }
 
-// HostGroups has each other computer as a group of the sidebar with its workspaces, which folds, and starts a workspace on one from the button beside its name, also on one that has none yet.
+// HostGroups has each other computer as a group of the sidebar with its workspaces, which folds, and starts a workspace on one from the button beside its name, also on one that has none yet. What was typed for the computer it leaves is there again on the way back.
 func HostGroups(t *testing.T) {
 	app, st, ids := startHostGroups(t, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop))
-	const build, attic = "id:sidebar-group-host:build", "id:sidebar-group-host:attic"
+	const build, attic = "id:sidebar-host-build", "id:sidebar-host-attic"
 	app.WaitFor(build+" >> id:host-ws-row-build-"+ids[0], 15*time.Second)
 	app.WaitFor(build+" >> id:host-ws-row-build-"+ids[1], 3*time.Second)
 	app.WaitFor(attic, 15*time.Second)
@@ -57,33 +58,60 @@ func HostGroups(t *testing.T) {
 	app.Settle()
 	app.Screenshot("host-groups/sidebar")
 
-	app.Press("id:sidebar-section-host:build")
+	app.Press("id:sidebar-host-toggle-build")
 	app.WaitForGone("id:host-ws-row-build-"+ids[0], 3*time.Second)
-	app.Press("id:sidebar-section-host:build")
+	app.Press("id:sidebar-host-toggle-build")
 	app.WaitFor("id:host-ws-row-build-"+ids[0], 3*time.Second)
 
+	// With many computers those the user has not folded or opened show only their name.
+	app.Post(func() {
+		st.Hosts.Set(append(slices.Clone(st.Hosts.GetUntracked()), state.HostEntry{ID: "lab", Name: "Lab", URL: "ws://127.0.0.1:1/ws"}))
+	})
+	app.Settle()
+	app.WaitFor("id:host-ws-row-build-"+ids[0], 3*time.Second)
+	app.Post(func() { _ = st.Shell.CollapsedSections.Set(nil) })
+	app.WaitForGone("id:host-ws-row-build-"+ids[0], 3*time.Second)
+	app.WaitFor("id:sidebar-host-status-build", 3*time.Second)
+	app.Settle()
+	app.Screenshot("host-groups/folded")
+	app.Press("id:sidebar-host-toggle-build")
+	app.WaitFor("id:host-ws-row-build-"+ids[0], 3*time.Second)
+
+	const typed = "Look into the failed invoices"
+	app.Post(func() { st.Home.SetDraft(typed) })
 	app.Press("id:sidebar-host-new-attic")
 	app.WaitFor("id:new-workspace-dialog", 15*time.Second)
+	if draft := fixture.ReadState(app, st.Home.Draft); draft != "" {
+		t.Fatalf("the task for the other computer came along: %q", draft)
+	}
 	if host := fixture.ReadState(app, st.ActiveHostID.GetUntracked); host != "attic" {
 		t.Fatalf("the dialog starts a workspace on %q", host)
 	}
 	// The computer that was active is a group of its own now.
-	app.WaitFor("id:sidebar-group-host:local", 15*time.Second)
+	app.WaitFor("id:sidebar-host-local", 15*time.Second)
 	app.WaitForGone(attic, 3*time.Second)
 	app.Settle()
 	app.Screenshot("host-groups/new-workspace")
+
+	app.Key("escape")
+	app.WaitForGone("id:new-workspace-dialog", 3*time.Second)
+	app.Press("id:sidebar-host-new-local")
+	app.WaitFor("id:new-workspace-dialog", 15*time.Second)
+	if draft := fixture.ReadState(app, st.Home.Draft); draft != typed {
+		t.Fatalf("back on the first computer its task is %q", draft)
+	}
 }
 
 // HostGroupsPhone is HostGroups on a phone's Spaces page, where the button starts a session.
 func HostGroupsPhone(t *testing.T) {
 	app, st, ids := startHostGroups(t, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
 	fixture.PressMobileTab(app, "tab-spaces")
-	app.WaitFor("id:sidebar-group-host:build >> id:host-ws-row-build-"+ids[0], 15*time.Second)
-	app.WaitFor("id:sidebar-group-host:attic", 15*time.Second)
+	app.WaitFor("id:sidebar-host-build >> id:host-ws-row-build-"+ids[0], 15*time.Second)
+	app.WaitFor("id:sidebar-host-attic", 15*time.Second)
 	app.Settle()
 	app.Screenshot("host-groups/phone")
 
-	app.Press("id:sidebar-section-host:build")
+	app.Press("id:sidebar-host-toggle-build")
 	app.WaitForGone("id:host-ws-row-build-"+ids[0], 3*time.Second)
 	app.Press("id:sidebar-host-new-build")
 	app.WaitFor("id:compose", 15*time.Second)
