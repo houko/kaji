@@ -692,6 +692,7 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 		_ = app.Bots.SelectedBotID.Get()
 		cx.Untrack(func() { pendingNewChat.Set(false) })
 	})
+	app.ReturnUnsent(cx, func() string { return state.UnsentToBot(app.Bots.SelectedBotID.Get()) }, chatPrompt, func(u state.Unsent) { pendingNewChat.Set(u.NewChat) })
 
 	needsYou := core.NewMemoFunc(cx, func() []protocol.BotItem {
 		var out []protocol.BotItem
@@ -1542,6 +1543,7 @@ func botItemCard(cx *core.Scope, app *state.AppState, item func() protocol.BotIt
 						app.Bots.ReplyItem(it0.ID, txt)
 						replyVal.Set("")
 					}
+					app.ReturnUnsent(cx, func() string { return state.UnsentToItem(it0.ID) }, replyVal, nil)
 					return core.View{
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{
