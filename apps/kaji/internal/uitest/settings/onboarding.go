@@ -122,7 +122,6 @@ func FirstRunAgent(t *testing.T) {
 	bin := t.TempDir()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
-	t.Setenv("PATH", bin)
 	if err := os.Symlink("/bin/sh", filepath.Join(bin, "sh")); err != nil {
 		t.Fatal(err)
 	}
@@ -131,6 +130,8 @@ func FirstRunAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := fixture.StartTestDaemon(t)
+	// A daemon that starts adds the usual folders of command line tools to PATH. An npm in one of them would really install Codex on this computer.
+	t.Setenv("PATH", bin)
 	fixture.SetUpCompany(t, d)
 	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{})
 	for _, page := range []string{"onboarding-languages", "theme-picker"} {

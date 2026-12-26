@@ -198,9 +198,7 @@ type Field struct {
 	Mono      bool
 	Multiline bool
 	// Exact takes the text as typed, as an address or the name of a branch or a variable needs: nothing is corrected or capitalized. Mono text is exact as well.
-	Exact bool
-	// Masked hides what is typed, as a secret needs.
-	Masked   bool
+	Exact    bool
 	Keyboard core.KeyboardType
 }
 
@@ -217,7 +215,7 @@ func (f Field) Render(cx *core.Scope) core.Node {
 	if label == nil {
 		label = f.Placeholder
 	}
-	in := ui.Input{TestID: f.TestID, Value: f.Value, OnChange: f.OnChange, PlaceholderFunc: f.Placeholder, LabelFunc: label, Disabled: f.Disabled, Multiline: f.Multiline, Masked: f.Masked, KeyboardType: f.Keyboard, Style: style}
+	in := ui.Input{TestID: f.TestID, Value: f.Value, OnChange: f.OnChange, PlaceholderFunc: f.Placeholder, LabelFunc: label, Disabled: f.Disabled, Multiline: f.Multiline, KeyboardType: f.Keyboard, Style: style}
 	if f.Mono || f.Exact {
 		in.NoAutoCorrect, in.AutoCapitalize = true, core.AutoCapitalizeNone
 	}
