@@ -122,6 +122,7 @@ func TestKajiToolRowStatus(t *testing.T) {
 }
 func TestKajiChatUXVisualAcceptance(t *testing.T) { chat.ChatUXVisualAcceptance(t) }
 func TestKajiComposerSlim(t *testing.T)           { chat.ComposerSlim(t) }
+func TestKajiFavoriteModels(t *testing.T)         { chat.FavoriteModels(t) }
 func TestKajiStepGroupStaysOpen(t *testing.T)     { chat.StepGroupStaysOpen(t) }
 func TestKajiTurnElapsed(t *testing.T)            { chat.TurnElapsed(t) }
 func TestKajiUnreadLine(t *testing.T)             { chat.UnreadLine(t) }

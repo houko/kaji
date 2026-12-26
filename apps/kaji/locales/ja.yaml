@@ -8573,3 +8573,11 @@ shortcutPromptNext:
   message: 次の自分のメッセージへ
 referenceCopy:
   message: "参照としてコピー"
+modelFavorites:
+  message: "お気に入り"
+modelAll:
+  message: "すべてのモデル"
+modelFavoriteAdd:
+  message: "お気に入りに追加"
+modelFavoriteRemove:
+  message: "お気に入りから削除"

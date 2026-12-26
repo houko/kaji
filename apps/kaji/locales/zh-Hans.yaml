@@ -8573,3 +8573,11 @@ shortcutPromptNext:
   message: 下一条自己发送的消息
 referenceCopy:
   message: "复制为引用"
+modelFavorites:
+  message: "收藏"
+modelAll:
+  message: "全部模型"
+modelFavoriteAdd:
+  message: "添加到收藏"
+modelFavoriteRemove:
+  message: "从收藏中移除"

@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -19,7 +20,11 @@ func modelBrowserSheet(cx *core.Scope, app *state.AppState) core.Node {
 		query := core.NewSignal(cx, "")
 		groups := core.NewMemoFunc(cx, func() []group {
 			var out []group
-			for _, e := range modelBrowserEntries(app, query.Get()) {
+			entries := modelBrowserEntries(app, query.Get())
+			if marked := favoriteEntries(app, entries); len(marked) > 0 {
+				out = append(out, group{models: marked})
+			}
+			for _, e := range entries {
 				if n := len(out); n == 0 || out[n-1].provider != e.ProviderID {
 					out = append(out, group{provider: e.ProviderID, name: e.ProviderName})
 				}
@@ -34,9 +39,20 @@ func modelBrowserSheet(cx *core.Scope, app *state.AppState) core.Node {
 			}},
 			core.Each(groups, func(g group) string { return g.provider }, func(cx *core.Scope, g func() group, _ func() int) core.Node {
 				return core.View{Children: []core.Node{
-					phone.SectionHeader(cx, func() string { return g().name }, nil),
+					phone.SectionHeader(cx, func() string {
+						if g().provider == "" {
+							return locales.ModelFavorites(cx)
+						}
+						return g().name
+					}, nil),
 					core.Each(func() []modelBrowserEntry { return g().models }, func(e modelBrowserEntry) string { return e.Key }, func(cx *core.Scope, item func() modelBrowserEntry, _ func() int) core.Node {
-						return core.Group{phone.ActionRow{TestID: "model-opt-" + item().Model.ID, Text: func() string { return item().Model.Label },
+						// The favorites show the same models a second time.
+						prefix := "model-opt-"
+						if core.Untracked(cx, g).provider == "" {
+							prefix = "model-favorite-"
+						}
+						e := core.Untracked(cx, item)
+						choice := phone.ActionRow{TestID: prefix + e.Model.ID, Text: func() string { return item().Model.Label },
 							Value: func() string {
 								if n := item().Model.ContextWindowMaxTokens; n > 0 {
 									return fmt.Sprintf("%dK", n/1000)
@@ -49,7 +65,22 @@ func modelBrowserSheet(cx *core.Scope, app *state.AppState) core.Node {
 							OnPress: func() {
 								cx.PlayHaptic(core.HapticSelection)
 								cx.Untrack(func() { chooseBrowsedModel(app, item()) })
-							}}, phone.Hairline(cx, phone.Inset)}
+							}}
+						star := phone.IconButton{TestID: prefix + "star-" + e.Model.ID, Icon: lucide.Star, Size: 19,
+							Tint: func() core.Color {
+								if app.IsFavoriteModel(e.ProviderID, e.Model.ID) {
+									return phone.ColorsOf(cx).AccentText()
+								}
+								return phone.ColorsOf(cx).Faint()
+							},
+							Label: func() string { return favoriteLabel(cx, app, e) + ", " + e.Model.Label },
+							OnPress: func() {
+								cx.PlayHaptic(core.HapticSelection)
+								app.ToggleFavoriteModel(e.ProviderID, e.Model.ID)
+							}}
+						return core.Group{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter}, Children: []core.Node{
+							core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0)}, Children: []core.Node{choice}}, star,
+						}}, phone.Hairline(cx, phone.Inset)}
 					}),
 				}}
 			}),
