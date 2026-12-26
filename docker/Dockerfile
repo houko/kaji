@@ -10,7 +10,7 @@
 ARG GO_IMAGE=golang:1.27-bookworm
 ARG BASE_IMAGE=debian:bookworm-slim
 
-# The NSGo web build (WebAssembly) is the same for every image platform. An empty package stands in for nsgo-voice, a private module that only desktop builds compile, so that the image builds without access to it.
+# The NSGo web build (WebAssembly) is the same for every image platform. Empty packages stand in for nsgo-voice and nsgo-office, private modules that the web build does not compile, so that the image builds without access to them.
 FROM --platform=$BUILDPLATFORM ${GO_IMAGE} AS web
 WORKDIR /src
 COPY --parents go.work go.work.sum **/go.mod **/go.sum ./
@@ -18,11 +18,14 @@ RUN set -eux; \
     mkdir -p /nsgo-voice/voice; \
     echo 'module github.com/nsgo-dev/nsgo-voice' > /nsgo-voice/go.mod; \
     echo 'package voice' > /nsgo-voice/voice/voice.go; \
-    go work edit -replace=github.com/nsgo-dev/nsgo-voice=/nsgo-voice; \
+    mkdir -p /nsgo-office; \
+    echo 'module github.com/oneo-dev/nsgo-office' > /nsgo-office/go.mod; \
+    echo 'package office' > /nsgo-office/office.go; \
+    go work edit -replace=github.com/nsgo-dev/nsgo-voice=/nsgo-voice -replace=github.com/oneo-dev/nsgo-office=/nsgo-office; \
     go mod download
 COPY . .
 RUN set -eux; \
-    go work edit -replace=github.com/nsgo-dev/nsgo-voice=/nsgo-voice; \
+    go work edit -replace=github.com/nsgo-dev/nsgo-voice=/nsgo-voice -replace=github.com/oneo-dev/nsgo-office=/nsgo-office; \
     go tool nsgo build -target web -installers=false -output /tmp/web-out apps/kaji; \
     mkdir -p /webui; \
     cp -R /tmp/web-out/Kaji-*-web/. /webui/; \

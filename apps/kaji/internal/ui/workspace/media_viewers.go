@@ -7,7 +7,6 @@ import (
 	"io"
 	"mime"
 	"path"
-	"runtime"
 	"strconv"
 	"time"
 
@@ -31,15 +30,6 @@ func init() {
 	} {
 		_ = mime.AddExtensionType(ext, typ)
 	}
-}
-
-// showsPDF reports whether the platform's web view shows a PDF by itself. Android's does not, and a browser's cannot reach the file.
-func showsPDF(cx *core.Scope) bool {
-	switch runtime.GOOS {
-	case "darwin", "ios", "windows", "linux":
-		return cx.Env().HasWebView()
-	}
-	return false
 }
 
 func mediaNotice(cx *core.Scope, icon func() *core.SVG, text func() string, more ...core.Node) core.Node {
@@ -67,8 +57,8 @@ func mediaIcon(kind string) func() *core.SVG {
 	return lucide.FileText
 }
 
-// editorMedia shows the active PDF, video, sound or archive. What it needs of the file comes from the host as it is needed, so a large file is never held whole.
-func editorMedia(cx *core.Scope, app *state.AppState) core.Node {
+// editorMedia shows the active PDF, video, sound or archive. What it needs of the file comes from the host as it is needed, so a large one is never held whole, except for a PDF, whose viewer needs all of it.
+func editorMedia(cx *core.Scope, app *state.AppState, onPhone bool) core.Node {
 	type source struct {
 		client              *client.Client
 		cwd, path, revision string
@@ -95,7 +85,7 @@ func editorMedia(cx *core.Scope, app *state.AppState) core.Node {
 		if src.client == nil || src.offline {
 			return mediaNotice(cx, icon, func() string { return locales.MediaUnavailable(cx) })
 		}
-		if kind == state.MediaPDF && !showsPDF(cx) || kind == state.MediaAudio && !cx.Env().CanPlayAudio() {
+		if kind == state.MediaPDF && !documentViews || kind == state.MediaAudio && !cx.Env().CanPlayAudio() {
 			return mediaNotice(cx, icon, func() string { return locales.MediaFailed(cx) })
 		}
 		f, err := state.OpenHostFile(src.client, src.cwd, src.path, src.size)
@@ -105,6 +95,17 @@ func editorMedia(cx *core.Scope, app *state.AppState) core.Node {
 		cx.Cleanup(f.Close)
 		if kind == state.MediaArchive {
 			return archiveList(cx, f)
+		}
+		retry := motion.Action{
+			TestID:   "media-retry",
+			Icon:     lucide.RotateCw,
+			TextFunc: func() string { return locales.MediaRetry(cx) },
+			Variant:  ui.ButtonOutline,
+			Size:     ui.SizeSmall,
+			OnPress:  func() { attempt.Update(func(n int) int { return n + 1 }) },
+		}
+		if kind == state.MediaPDF {
+			return documentView(cx, app, src.path, func(ctx context.Context) (io.ReadCloser, error) { return f.Reader(ctx), nil }, onPhone, retry)
 		}
 		in, err := stream.Open(context.Background(), stream.Source{Name: path.Base(src.path), OpenReader: func(ctx context.Context) (io.ReadSeekCloser, error) { return f.Reader(ctx), nil }})
 		if err != nil {
@@ -116,46 +117,22 @@ func editorMedia(cx *core.Scope, app *state.AppState) core.Node {
 		return core.Show{
 			When: failed.Get,
 			Then: func(cx *core.Scope) core.Node {
-				return mediaNotice(cx, icon, func() string { return locales.MediaFailed(cx) }, motion.Action{
-					TestID:   "media-retry",
-					Icon:     lucide.RotateCw,
-					TextFunc: func() string { return locales.MediaRetry(cx) },
-					Variant:  ui.ButtonOutline,
-					Size:     ui.SizeSmall,
-					OnPress:  func() { attempt.Update(func(n int) int { return n + 1 }) },
-				})
+				return mediaNotice(cx, icon, func() string { return locales.MediaFailed(cx) }, retry)
 			},
 			Else: func(cx *core.Scope) core.Node {
-				switch kind {
-				case state.MediaVideo:
-					return core.Video{
-						TestID:       "media-video",
-						Source:       in.Source.URI,
-						Controls:     true,
-						Paused:       true,
-						ResizeMode:   core.Contain,
-						AudioSession: core.AudioSessionPlayback,
-						Label:        path.Base(src.path),
-						OnError:      fail,
-						Style:        core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-					}
-				case state.MediaAudio:
+				if kind == state.MediaAudio {
 					return soundPlayer(cx, path.Base(src.path), in.Source, fail)
 				}
-				return core.WebView{
-					TestID:          "media-pdf",
-					Source:          core.WebSrc(in.Source.URI),
-					Incognito:       true,
-					PinchZoom:       true,
-					AllowNavigation: []string{"127.0.0.1"},
-					Label:           path.Base(src.path),
-					OnError:         fail,
-					OnOpenWindow: func(req core.WebWindowRequest) {
-						if req.UserInitiated {
-							cx.OpenURL(req.URL, nil)
-						}
-					},
-					Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+				return core.Video{
+					TestID:       "media-video",
+					Source:       in.Source.URI,
+					Controls:     true,
+					Paused:       true,
+					ResizeMode:   core.Contain,
+					AudioSession: core.AudioSessionPlayback,
+					Label:        path.Base(src.path),
+					OnError:      fail,
+					Style:        core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				}
 			},
 		}

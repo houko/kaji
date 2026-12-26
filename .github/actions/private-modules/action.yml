@@ -1,0 +1,29 @@
+name: Download private modules
+description: Fetch the pinned private voice and document modules for trusted desktop builds
+inputs:
+  voice-token:
+    description: Read-only access to nsgo-dev/nsgo-voice
+    required: true
+  office-token:
+    description: Read-only access to nsgo-dev/nsgo-office
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: apps/kaji
+      env:
+        VOICE_TOKEN: ${{ inputs.voice-token }}
+        OFFICE_TOKEN: ${{ inputs.office-token }}
+        GOWORK: 'off'
+        GOPRIVATE: github.com/nsgo-dev/nsgo-voice,github.com/oneo-dev/nsgo-office
+      run: |
+        : "${VOICE_TOKEN:?Set NSGO_VOICE_READ_TOKEN with read access to nsgo-dev/nsgo-voice}"
+        : "${OFFICE_TOKEN:?Set NSGO_OFFICE_READ_TOKEN with read access to nsgo-dev/nsgo-office}"
+        export GIT_CONFIG_COUNT=2
+        export GIT_CONFIG_KEY_0="url.https://x-access-token:$VOICE_TOKEN@github.com/nsgo-dev/nsgo-voice.insteadOf"
+        export GIT_CONFIG_VALUE_0=https://github.com/nsgo-dev/nsgo-voice
+        # The module's path names the organization it moved from.
+        export GIT_CONFIG_KEY_1="url.https://x-access-token:$OFFICE_TOKEN@github.com/nsgo-dev/nsgo-office.insteadOf"
+        export GIT_CONFIG_VALUE_1=https://github.com/oneo-dev/nsgo-office
+        go mod download github.com/nsgo-dev/nsgo-voice github.com/oneo-dev/nsgo-office

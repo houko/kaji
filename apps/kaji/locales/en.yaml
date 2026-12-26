@@ -9426,6 +9426,20 @@ settingsPlacementTaintsDetail:
   message: "Only automatic tasks that tolerate all of these come here. Separate them with commas."
 settingsPlacementDefault:
   message: "Default"
+editorViewEdit:
+  message: "Edit"
+documentFitWidth:
+  message: "Fit width"
+documentPageFailed:
+  message: "This page can’t be shown."
+documentNeedsPassword:
+  message: "This document needs a password."
+documentWrongPassword:
+  message: "Wrong password. Try again."
+documentDamaged:
+  message: "This document is damaged."
+documentTooLarge:
+  message: "This document is too large to show."
 officeLoading:
   message: "Opening document…"
 officeProtected:

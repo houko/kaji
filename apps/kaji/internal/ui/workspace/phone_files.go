@@ -497,7 +497,7 @@ func (f *phoneFiles) file(cx *core.Scope) core.Node {
 			}), phone.IconButton{TestID: "editor-tab-close", Icon: lucide.X, Size: 19, Label: saying(cx, locales.ShellCloseTab), OnPress: func() { app.Shell.RequestCloseFiles([]string{app.OpenFilePath.GetUntracked()}) }})
 		}},
 		f.notices(cx),
-		core.Show{When: func() bool { return app.PaneFindOpen.Get() && !officeOpen(app) }, Then: f.find},
+		core.Show{When: func() bool { return app.PaneFindOpen.Get() && !officeOpen(app) && !documentOpen(app) }, Then: f.find},
 		editorSurface(cx, app, f.outline, false, nil),
 	}}
 }
@@ -584,11 +584,10 @@ func (f *phoneFiles) fileRows(cx *core.Scope) core.Node {
 	revert := row("editor-revert", lucide.Undo2, locales.EditorRevert, func() { app.UpdateOpenFileContent(app.OpenFileOriginal.GetUntracked()) })
 	revert.Disabled = clean
 	find := row("editor-find-toggle", lucide.Search, locales.EditorFindPlaceholder, func() { app.PaneFindOpen.Set(true) })
-	find.Disabled = func() bool { return officeOpen(app) }
+	find.Disabled = func() bool { return officeOpen(app) && !documentOpen(app) }
 	return core.Group{
 		core.Show{When: func() bool {
-			t := tab()
-			return !t.Binary && !rasterImage(t) && state.PreviewKind(t.Path, t.Kind) != ""
+			return twoViewers(tab())
 		}, Then: func(cx *core.Scope) core.Node {
 			return switchRow(cx, "editor-view-preview", saying(cx, locales.EditorViewPreview), func() bool { return app.FileViewer(tab().Path, tab().Kind) == state.FileViewerPreview }, func(on bool) {
 				view := state.FileViewerSource

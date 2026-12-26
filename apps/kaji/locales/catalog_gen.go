@@ -5509,6 +5509,13 @@ const (
 	textSettingsPlacementTaints
 	textSettingsPlacementTaintsDetail
 	textSettingsPlacementDefault
+	textEditorViewEdit
+	textDocumentFitWidth
+	textDocumentPageFailed
+	textDocumentNeedsPassword
+	textDocumentWrongPassword
+	textDocumentDamaged
+	textDocumentTooLarge
 	textOfficeLoading
 	textOfficeProtected
 	textOfficeOffline
@@ -9544,6 +9551,13 @@ var keyOfText = [numTexts]string{
 	"settingsPlacementTaints",
 	"settingsPlacementTaintsDetail",
 	"settingsPlacementDefault",
+	"editorViewEdit",
+	"documentFitWidth",
+	"documentPageFailed",
+	"documentNeedsPassword",
+	"documentWrongPassword",
+	"documentDamaged",
+	"documentTooLarge",
 	"officeLoading",
 	"officeProtected",
 	"officeOffline",
@@ -13577,6 +13591,13 @@ Tasks that need a certain computer look for these, such as gpu=yes. Separate the
 Taints
 Only automatic tasks that tolerate all of these come here. Separate them with commas.
 Default
+Edit
+Fit width
+This page can’t be shown.
+This document needs a password.
+Wrong password. Try again.
+This document is damaged.
+This document is too large to show.
 Opening document…
 This document is password-protected or in an older Office format, so it can’t be shown.
 This document has no offline copy.
@@ -17610,6 +17631,13 @@ CPU の上限
 テイント
 これらをすべて許容する自動タスクだけがここで開始されます。カンマで区切ります。
 既定
+編集
+幅に合わせる
+このページは表示できません。
+この文書を開くにはパスワードが必要です。
+パスワードが違います。もう一度お試しください。
+この文書は破損しています。
+この文書は大きすぎて表示できません。
 文書を開いています…
 この文書はパスワードで保護されているか、古い Office 形式のため表示できません。
 この文書のオフラインコピーはありません。
@@ -21643,6 +21671,13 @@ CPU 上限
 污点
 只有容忍全部这些污点的自动任务才会在这里开始。用逗号分隔。
 默认
+编辑
+适合宽度
+无法显示此页面。
+打开此文档需要密码。
+密码错误，请重试。
+此文档已损坏。
+此文档过大，无法显示。
 正在打开文档…
 此文档受密码保护或为旧版 Office 格式，无法显示。
 此文档没有离线副本。
@@ -87245,6 +87280,55 @@ func SettingsPlacementDefault(cx *core.Scope) string {
 func (msgs Messages) SettingsPlacementDefault() string {
 	return msgs.text(textSettingsPlacementDefault)
 }
+
+// EditorViewEdit says "Edit"
+// in the language the app shows under cx.
+func EditorViewEdit(cx *core.Scope) string { return textFor(cx, textEditorViewEdit) }
+
+// EditorViewEdit is the package's EditorViewEdit in the language of msgs.
+func (msgs Messages) EditorViewEdit() string { return msgs.text(textEditorViewEdit) }
+
+// DocumentFitWidth says "Fit width"
+// in the language the app shows under cx.
+func DocumentFitWidth(cx *core.Scope) string { return textFor(cx, textDocumentFitWidth) }
+
+// DocumentFitWidth is the package's DocumentFitWidth in the language of msgs.
+func (msgs Messages) DocumentFitWidth() string { return msgs.text(textDocumentFitWidth) }
+
+// DocumentPageFailed says "This page can’t be shown."
+// in the language the app shows under cx.
+func DocumentPageFailed(cx *core.Scope) string { return textFor(cx, textDocumentPageFailed) }
+
+// DocumentPageFailed is the package's DocumentPageFailed in the language of msgs.
+func (msgs Messages) DocumentPageFailed() string { return msgs.text(textDocumentPageFailed) }
+
+// DocumentNeedsPassword says "This document needs a password."
+// in the language the app shows under cx.
+func DocumentNeedsPassword(cx *core.Scope) string { return textFor(cx, textDocumentNeedsPassword) }
+
+// DocumentNeedsPassword is the package's DocumentNeedsPassword in the language of msgs.
+func (msgs Messages) DocumentNeedsPassword() string { return msgs.text(textDocumentNeedsPassword) }
+
+// DocumentWrongPassword says "Wrong password. Try again."
+// in the language the app shows under cx.
+func DocumentWrongPassword(cx *core.Scope) string { return textFor(cx, textDocumentWrongPassword) }
+
+// DocumentWrongPassword is the package's DocumentWrongPassword in the language of msgs.
+func (msgs Messages) DocumentWrongPassword() string { return msgs.text(textDocumentWrongPassword) }
+
+// DocumentDamaged says "This document is damaged."
+// in the language the app shows under cx.
+func DocumentDamaged(cx *core.Scope) string { return textFor(cx, textDocumentDamaged) }
+
+// DocumentDamaged is the package's DocumentDamaged in the language of msgs.
+func (msgs Messages) DocumentDamaged() string { return msgs.text(textDocumentDamaged) }
+
+// DocumentTooLarge says "This document is too large to show."
+// in the language the app shows under cx.
+func DocumentTooLarge(cx *core.Scope) string { return textFor(cx, textDocumentTooLarge) }
+
+// DocumentTooLarge is the package's DocumentTooLarge in the language of msgs.
+func (msgs Messages) DocumentTooLarge() string { return msgs.text(textDocumentTooLarge) }
 
 // OfficeLoading says "Opening document…"
 // in the language the app shows under cx.

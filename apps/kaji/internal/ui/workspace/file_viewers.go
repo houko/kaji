@@ -32,7 +32,8 @@ const (
 	viewTable    = "table"
 	viewModel    = "model"
 	viewBinary   = "binary"
-	viewOffice   = "office"
+	viewOffice   = "office"   // the editor of an Office document
+	viewDocument = "document" // its pages
 	viewMedia    = "media"
 )
 
@@ -54,6 +55,9 @@ func activeView(app *state.AppState) string {
 		return viewImage
 	}
 	if t.Office() {
+		if documentViews && app.FileViewer(t.Path, t.Kind) == state.FileViewerPreview {
+			return viewDocument
+		}
 		return viewOffice
 	}
 	if state.MediaKind(t.Path) != "" {
@@ -69,11 +73,28 @@ func activeView(app *state.AppState) string {
 	return viewSource
 }
 
-// editorViewerToggle switches between the rendered preview and the source of files that have both; the choice is remembered per extension.
+// documentOpen reports whether the pages of a PDF or an Office document show, which have a search of their own (tracked).
+func documentOpen(app *state.AppState) bool {
+	if !documentViews {
+		return false
+	}
+	view := activeView(app)
+	return view == viewDocument || view == viewMedia && state.MediaKind(app.OpenFilePath.Get()) == state.MediaPDF
+}
+
+// twoViewers reports whether t can be shown rendered and as its source, or for an Office document as pages and in its editor.
+func twoViewers(t state.OpenFileTab) bool {
+	if t.Office() {
+		return documentViews
+	}
+	return !t.Binary && !rasterImage(t) && state.PreviewKind(t.Path, t.Kind) != ""
+}
+
+// editorViewerToggle switches between the rendered preview and the source of files that have both, or the pages and the editor of an Office document; the choice is remembered per extension.
 func editorViewerToggle(cx *core.Scope, app *state.AppState) core.Node {
 	hasBoth := func() bool {
 		t, ok := app.ActiveOpenFileTab()
-		return ok && !t.Binary && !rasterImage(t) && state.PreviewKind(t.Path, t.Kind) != ""
+		return ok && twoViewers(t)
 	}
 	return core.Show{
 		When: hasBoth,
@@ -100,12 +121,22 @@ func editorViewerToggle(cx *core.Scope, app *state.AppState) core.Node {
 						OnPress:   func() { set(state.FileViewerPreview) },
 					},
 					motion.IconButton{
-						TestID:    "editor-view-source",
-						Icon:      lucide.CodeXml,
-						Size:      26,
-						Selected:  func() bool { return viewer() == state.FileViewerSource },
-						LabelFunc: func() string { return locales.EditorViewSource(cx) },
-						OnPress:   func() { set(state.FileViewerSource) },
+						TestID: "editor-view-source",
+						Icon: func() *core.SVG {
+							if officeOpen(app) {
+								return lucide.Pencil()
+							}
+							return lucide.CodeXml()
+						},
+						Size:     26,
+						Selected: func() bool { return viewer() == state.FileViewerSource },
+						LabelFunc: func() string {
+							if officeOpen(app) {
+								return locales.EditorViewEdit(cx)
+							}
+							return locales.EditorViewSource(cx)
+						},
+						OnPress: func() { set(state.FileViewerSource) },
 					},
 				},
 			}
@@ -265,7 +296,7 @@ func editorModel(cx *core.Scope, app *state.AppState) core.Node {
 	})
 }
 
-// editorSurface renders the active tab with its viewer. With quotes, text selected in a source or a Markdown document can go to the composer. outline is that of a Markdown document, which stands beside it unless the page is a phone's. With find, the source shows its matches.
+// editorSurface renders the active tab with its viewer. With quotes, text selected in a source or a Markdown document can go to the composer; only the phone's page is without. outline is that of a Markdown document, which stands beside it unless the page is a phone's. With find, the source shows its matches.
 func editorSurface(cx *core.Scope, app *state.AppState, outline *documentOutline, quotes bool, find *editorFind) core.Node {
 	colors := ui.ColorsOf(cx)
 	fill := core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
@@ -297,11 +328,13 @@ func editorSurface(cx *core.Scope, app *state.AppState, outline *documentOutline
 		case viewModel:
 			return editorModel(cx, app)
 		case viewOffice:
-			return editorOffice(cx, app)
+			return editorOffice(cx, app, false, !quotes)
+		case viewDocument:
+			return editorOffice(cx, app, true, !quotes)
 		case viewTable:
 			return editorTable(cx, app)
 		case viewMedia:
-			return editorMedia(cx, app)
+			return editorMedia(cx, app, !quotes)
 		case viewMarkdown:
 			var selected func(core.TextSelection)
 			var quote core.Node = core.Group{}

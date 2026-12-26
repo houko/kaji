@@ -36,10 +36,11 @@ jobs:
         with:
           go-version-file: go.work
           cache: false
-      # The NSGo command signs the standalone commands as well, and the workspace does not build it without this module.
-      - uses: ./.github/actions/voice
+      # The NSGo command signs the standalone commands as well, and the workspace does not build it without these modules.
+      - uses: ./.github/actions/private-modules
         with:
-          token: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
+          voice-token: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
+          office-token: ${{ secrets.NSGO_OFFICE_READ_TOKEN }}
       - name: Verify tag and build NSGo
         run: |
           set -euo pipefail

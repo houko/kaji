@@ -124,9 +124,10 @@ jobs:
         with:
           go-version-file: go.work
           cache: false
-      - uses: ./.github/actions/voice
+      - uses: ./.github/actions/private-modules
         with:
-          token: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
+          voice-token: ${{ secrets.NSGO_VOICE_READ_TOKEN }}
+          office-token: ${{ secrets.NSGO_OFFICE_READ_TOKEN }}
       - name: Verify the full desktop app
         run: |
           go vet ./apps/kaji/...

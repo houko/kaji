@@ -9281,6 +9281,20 @@ settingsPlacementTaintsDetail:
   message: "これらをすべて許容する自動タスクだけがここで開始されます。カンマで区切ります。"
 settingsPlacementDefault:
   message: "既定"
+editorViewEdit:
+  message: "編集"
+documentFitWidth:
+  message: "幅に合わせる"
+documentPageFailed:
+  message: "このページは表示できません。"
+documentNeedsPassword:
+  message: "この文書を開くにはパスワードが必要です。"
+documentWrongPassword:
+  message: "パスワードが違います。もう一度お試しください。"
+documentDamaged:
+  message: "この文書は破損しています。"
+documentTooLarge:
+  message: "この文書は大きすぎて表示できません。"
 officeLoading:
   message: "文書を開いています…"
 officeProtected:
