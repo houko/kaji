@@ -5,12 +5,18 @@
 Agents you manage are now called sessions.
 
 - The control center and the event webhook also push when a pull request gets a conflict and when a `kaji rollout` is done or failed, report a low disk at once and a pull request within seconds of the end of the turn that changed it, keep events for a receiver that is away and over a restart of the daemon, and `kaji control test` sends a sample to check the receiver.
+- Kaji shows its current winged K everywhere in the phone and desktop apps, also as the app icon on Windows and Linux and in the tray; the old "Classic" Dock icon is gone.
 - On a Mac, `kaji ui screenshot` needs no Screen Recording permission any more, also over SSH and after updates, and the other `kaji ui` commands ask once for Kaji itself instead of for the command.
+- Every task you give out on any of your computers has a lasting record that `kaji tasks list` and `kaji tasks show` read and the control page lists: who gave it out, where it runs, its pull request, whether it was checked and why it failed, also after its session was archived or a computer went away.
 - Cloud nodes at AWS and Google Cloud come with Claude Code, Codex, Antigravity and the tools of the project's language, signed in through EveryAPI with a token that belongs to the node alone and ends with it.
 - Phones, browsers and other computers connect to Kaji over the network once they are paired or with its password, so pair a device again if it is refused; `kaji host add` now takes the sign-in from a pairing link.
 - The desktop app, Kaji Studio included, shows the daemon that runs on the computer by itself, so sessions and swarms started from the terminal or another computer appear in it at once; Settings > Daemon turns an app with a Kaji home of its own back to that.
 - A cloud machine takes work only once an agent works on it, gets GitHub keys of its own that end with it, and `kaji cloud list` says what it lacks; `--exclusive` keeps one for the work you give it yourself.
+- `kaji rollout` brings a merge to your computers minutes sooner: it builds only for the platforms your computers have, or those in `rollout.platforms`, runs the tests at the same time, skips them when a merge changes nothing they reach, and logs how long each took.
 - On Linux, a connection to Kaji on the same computer no longer slows to a crawl now and then while a long chat loads.
+- On a phone, no conversation moves while your finger is on the list or right after you scrolled it, so a tap opens the one you aimed at.
+- On a phone, pull a reply to the left to quote it in your next message.
+- Scroll up in a long conversation on a phone and a new button lists your own messages, each of which leads back to its turn.
 - A phone lets you feel when the turn you are watching ends, and differently when it failed.
 - In the remote desktop on a phone, two fingers that slide side by side scroll what is under them, also while the picture is zoomed in.
 - Long lines can wrap: one switch, in the bar of the file editor and of the Review pane, wraps them in files and diffs alike, keeps your place and what you can undo, and is remembered.
@@ -33,6 +39,7 @@ Agents you manage are now called sessions.
 - Adding a skill also takes the address of its page on skills.sh, or the install command copied from there, and shows that skill only.
 - Sessions now report what they are doing, how far they are and what they need from you; `kaji control sessions` shows it for every session on every computer together with its branch, pull request and tests, and the control center says when one makes no progress for 30 minutes.
 - The control center follows a new version of Kaji from the merge to every computer: it reports when the build starts or fails, when the release is out, each computer that runs it or goes back, and when its pull requests are live everywhere.
+- GitHub can now deliver pull request events to the control center itself through a signed webhook, set with `pull_request_events.webhook`, so they arrive at once and without polling; a new event tells when all checks of a pull request passed.
 - The control center reports a session that has waited 10 minutes for an answer, shows how long each one waits, tells when a pull request is merged, and no longer reports short changes of a computer's load or a digest without news.
 - A computer you connect on one of your computers is now known to all of them, and removing it removes it from all of them; computers that need a password stay where you added them.
 - A swarm now has a budget, $10 and 120 minutes unless you change it in Settings > Models & permissions > Limits: when it is used up its workers stop and the conversation says why, and `kaji swarm status` shows what was used.
@@ -285,6 +292,8 @@ Agents you manage are now called sessions.
 - Lists of sessions say whether one is done, waits for an answer or waits for you to go on, and finished sessions no longer count as active.
 - Sessions that have been done for a day are archived by themselves and stay searchable; one with changes that are not committed, pushed or merged stays and says why, and `kaji daemon config set archive_finished_after off` switches this off.
 - Settings > Appearance > Interface size takes effect, on phones and tablets too: 13 to 16 points scale the text of every window at once, on top of the text size of your system, while the file editor, terminals and a computer's diffs keep the Code size.
+- Text selected in a page of the browser can be quoted in your message with the Quote button; the session learns which page it is from.
+- Files and folders move within the file tree: drag one onto a folder, or use Cut and Paste in its menu; open files stay open with what you typed, and Undo brings them back.
 
 ## 0.1.1 - 2026-12-25
 

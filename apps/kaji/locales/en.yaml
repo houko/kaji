@@ -7657,8 +7657,6 @@ dockIconIris:
   message: "Iris"
 dockIconMidnight:
   message: "Midnight"
-dockIconClassic:
-  message: "Classic"
 studioTurnCeiling:
   message: "Turn ceiling"
 studioTurnCeilingHint:
@@ -9030,6 +9028,8 @@ phThreadTokensOf:
   message: "{input} in, {output} out"
 phThreadCost:
   message: "Cost"
+phThreadYourMessages:
+  message: "Your messages"
 phThreadDetails:
   message: "Details"
 phThreadSendNow:
@@ -9460,6 +9460,10 @@ explorerAddFiles:
   message: "Add files…"
 explorerDropHint:
   message: "Add to {folder}"
+explorerMoveTo:
+  message: "Move to {folder}"
+explorerMoveToTop:
+  message: "Move to top level"
 explorerAddPreparing:
   message: "Getting the files ready…"
 explorerAddProgress:

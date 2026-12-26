@@ -416,6 +416,9 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if _, err := s.db.Exec(cloudChargesSchema); err != nil {
 		return err
 	}
+	if err := s.migrateTaskRecords(); err != nil {
+		return err
+	}
 	return s.migrateFleetMembers()
 }
 

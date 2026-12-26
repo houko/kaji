@@ -25,6 +25,7 @@ import (
 type rolloutFlags struct {
 	dir, repo, branch       string
 	target                  string
+	platforms               []string
 	quiet, limit, poll      time.Duration
 	soak                    time.Duration
 	replacePinned           bool
@@ -38,13 +39,14 @@ func NewRolloutCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "rollout",
 		Short: "Build every merge here and roll it in on this computer and all SSH hosts",
-		Long:  "Follow a branch of the Kaji repository without CI. Once merges pause, the kaji CLI is built on this computer for all platforms. With rollout.target in config.yaml, or --target, it is then uploaded to a Cloudflare R2 bucket, from which the hosts download it; otherwise they receive it over SSH. The targets github and release make it the next release of Kaji, such as v0.2.0.171, when the tests of the backend and the CLI pass: the hosts receive it over SSH, and once a host runs it and none failed, it is uploaded as the latest release in the background, which holds back neither the hosts nor the next build. Every other daemon updates itself to a signed one. release needs the key for that in NSGO_UPDATES_KEY; github also publishes without it. A repository set as rollout.github.repo gets development builds as prereleases instead, from which the hosts download them. The build goes to this computer's daemon and, one after the other, to each host added over SSH, where the load balancer checks it, lets it take over, and goes back when it does not work. The first host that fails stops the rollout. It needs git, Go and access to the repository. The desktop apps are not built.",
+		Long:  "Follow a branch of the Kaji repository without CI. Once merges pause, the kaji CLI is built on this computer for the platforms that this computer and the hosts have, or those of rollout.platforms or --platforms; none is built for Windows. With rollout.target in config.yaml, or --target, it is then uploaded to a Cloudflare R2 bucket, from which the hosts download it; otherwise they receive it over SSH. The targets github and release make it the next release of Kaji, such as v0.2.0.171, when the tests of the backend and the CLI pass: the hosts receive it over SSH, and once a host runs it and none failed, it is uploaded as the latest release in the background, together with the platforms no host has, which holds back neither the hosts nor the next build. Every other daemon updates itself to a signed one. release needs the key for that in NSGO_UPDATES_KEY; github also publishes without it. A repository set as rollout.github.repo gets development builds as prereleases instead, from which the hosts download them. The build goes to this computer's daemon and, one after the other, to each host added over SSH, where the load balancer checks it, lets it take over, and goes back when it does not work. The first host that fails stops the rollout. It needs git, Go and access to the repository. The desktop apps are not built.",
 	}
 	cmd.PersistentFlags().StringVar(&f.dir, "dir", "", "Where the source, the builds and the state are kept (default: rollouts in the Kaji home)")
 	build := func(c *cobra.Command) *cobra.Command {
 		c.Flags().StringVar(&f.repo, "repo", ".", "A Kaji checkout, whose remote \"origin\" is followed, or the URL of a repository")
 		c.Flags().StringVar(&f.branch, "branch", "main", "The branch to follow")
 		c.Flags().StringVar(&f.target, "target", "", "How the build gets to the hosts: ssh, r2, github to publish it as the next release of Kaji, or release to require that it is signed (default: rollout.target in config.yaml, or ssh)")
+		c.Flags().StringSliceVar(&f.platforms, "platforms", nil, "What to build for the hosts, such as linux/amd64,darwin/arm64 (default: rollout.platforms in config.yaml, or the platforms this computer and the hosts have)")
 		c.Flags().DurationVar(&f.soak, "soak", 30*time.Second, "How long a new daemon has to stay healthy before the next host gets it")
 		c.Flags().BoolVar(&f.replacePinned, "replace-pinned", false, "Also replace a build that was selected with `kaji daemon swap`")
 		return c
@@ -178,6 +180,9 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 	if f.target != "" {
 		cfg.Target = f.target
 	}
+	if len(f.platforms) > 0 {
+		cfg.Platforms = f.platforms
+	}
 	target, err := rollout.NewTarget(ctx, cfg, url)
 	if err != nil {
 		return err
@@ -191,6 +196,24 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 		fmt.Fprintf(os.Stderr, "%s  %s\n", time.Now().Format(time.DateTime), fmt.Sprintf(format, args...))
 	}
 	src := rollout.Source{URL: url, Branch: f.branch, Dir: dir, Log: log}
+	listHosts := func() (hosts []protocol.ConnectedHost, err error) {
+		err = cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			hosts, err = cl.ListHubHosts(ctx)
+			return err
+		})
+		return hosts, err
+	}
+	src.Platforms = func(ctx context.Context) []string {
+		if len(cfg.Platforms) > 0 {
+			return cfg.Platforms
+		}
+		hosts, err := listHosts()
+		if err != nil {
+			log("building for all platforms, because the hosts could not be listed: %v", err)
+			return protocol.RolloutPlatforms
+		}
+		return rollout.Fleet{Dir: dir, Log: log}.Platforms(ctx, hosts)
+	}
 	if release, ok := target.(*rollout.Release); ok {
 		release.Bind(&src)
 		if !release.Signed() {

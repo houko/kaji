@@ -45,6 +45,9 @@ type browserModel struct {
 	toggleDesignMode     func()
 	captureActiveElement func()
 	handleWebMessage     func(id, raw string)
+	// selected reports that text is selected in the shown page, and quote adds it to the message.
+	selected func() bool
+	quote    func()
 	// loaded turns design mode on in the page tab id has loaded.
 	loaded func(id string)
 }
@@ -388,13 +391,16 @@ return 'design-mode-disabled';
 		})
 	})
 
+	empty := func() bool {
+		t, ok := activeTab()
+		return ok && t.SourceURL == "" && (t.URL == "" || t.URL == "about:blank") && !t.BySession
+	}
 	return &browserModel{
 		app: app, bar: bar, console: console, wsID: wsID, activeID: activeID, activeTab: activeTab, activeRef: activeRef,
 		navigate: navigate, addTab: addTab, evalJS: evalJS, toggleDesignMode: toggleDesignMode, captureActiveElement: captureActiveElement, handleWebMessage: handleWebMessage,
-		empty: func() bool {
-			t, ok := activeTab()
-			return ok && t.SourceURL == "" && (t.URL == "" || t.URL == "about:blank") && !t.BySession
-		},
+		empty:    empty,
+		selected: func() bool { return !empty() && br.Console.Get()[activeID()].Selected },
+		quote:    func() { br.QuoteSelection(core.Untracked(cx, activeID)) },
 		loaded: func(id string) {
 			if app.BrowserDesignMode.GetUntracked() && core.Untracked(cx, activeID) == id {
 				evalActive(designModeEnableJS, func(_ string, _ error) {})
@@ -610,6 +616,9 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 								core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{address()}},
 								goButton(ui.ButtonSecondary),
 							),
+							core.Show{When: b.selected, Then: func(cx *core.Scope) core.Node {
+								return motion.Action{TestID: "btn-browser-quote", TextFunc: func() string { return locales.ComposerQuote(cx) }, Icon: lucide.TextQuote, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: b.quote}
+							}},
 							motion.Action{
 								TestID:   "btn-browser-design-mode",
 								TextFunc: func() string { return locales.BrowserDesignMode(cx) },

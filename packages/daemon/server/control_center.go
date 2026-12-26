@@ -840,11 +840,11 @@ func (c *controlCenter) placements(ctx context.Context) func(*controlHost) *prot
 
 func (c *controlCenter) status(ctx context.Context) protocol.ControlStatus {
 	c.refreshTasks(ctx)
-	repos := c.d.pulls.watcher.Repositories()
+	repos, hook := c.d.pulls.watcher.Repositories(), c.d.pulls.hook.status()
 	placement := c.placements(ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	st := protocol.ControlStatus{Sequence: c.sender.Sequence(), Webhook: c.config().Webhook().URL != "", Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now()), Repositories: repos, Rollout: c.rollouts.current()}
+	st := protocol.ControlStatus{Sequence: c.sender.Sequence(), Webhook: c.config().Webhook().URL != "", Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now()), Repositories: repos, Rollout: c.rollouts.current(), GitHubHook: hook}
 	if st.Webhook {
 		st.Delivery = new(c.sender.Delivery())
 	}

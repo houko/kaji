@@ -79,7 +79,7 @@ func newControlStatusCmd() *cobra.Command {
 						fmt.Println("\nFinished sessions that are kept:")
 						cmdutil.PrintTable([]string{"SESSION", "TITLE", "HOST", "KEPT FOR"}, kept)
 					}
-					printRepositories(st.Repositories)
+					printRepositories(st.Repositories, st.GitHubHook)
 					printRollout(st.Rollout)
 					printDelivery(st.Delivery)
 					switch {
@@ -419,8 +419,15 @@ func controlState(t protocol.ControlTask) string {
 	return state
 }
 
-// printRepositories lists the repositories whose pull requests are watched.
-func printRepositories(repos []protocol.WatchedRepository) {
+// printRepositories lists the repositories whose pull requests are watched, and whether GitHub's webhooks can arrive.
+func printRepositories(repos []protocol.WatchedRepository, hook *protocol.GitHubHookStatus) {
+	if hook != nil {
+		state := "open"
+		if hook.Error != "" {
+			state = "not open (" + hook.Error + ")"
+		}
+		fmt.Printf("\nGitHub webhook: %s%s, %s\n", hook.Listen, protocol.GitHubHookPath, state)
+	}
 	if len(repos) == 0 {
 		return
 	}
@@ -430,10 +437,14 @@ func printRepositories(repos []protocol.WatchedRepository) {
 		if r.ReadAt != nil {
 			read = r.ReadAt.Local().Format("2006-01-02 15:04:05")
 		}
-		rows = append(rows, []string{r.Repository, read, cmdutil.OrDash(cmdutil.OneLine(r.Error, 100))})
+		delivered := "-"
+		if r.DeliveredAt != nil {
+			delivered = r.DeliveredAt.Local().Format("2006-01-02 15:04:05")
+		}
+		rows = append(rows, []string{r.Repository, read, delivered, cmdutil.OrDash(cmdutil.OneLine(r.Error, 100))})
 	}
 	fmt.Println()
-	cmdutil.PrintTable([]string{"REPOSITORY", "LAST READ", "ERROR"}, rows)
+	cmdutil.PrintTable([]string{"REPOSITORY", "LAST READ", "LAST DELIVERY", "ERROR"}, rows)
 }
 
 // printDelivery says how the deliveries to the webhook go.

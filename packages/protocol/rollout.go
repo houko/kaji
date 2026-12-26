@@ -20,12 +20,17 @@ const (
 // RolloutTargets lists every rollout target.
 var RolloutTargets = []string{RolloutSSH, RolloutR2, RolloutGitHub, RolloutRelease}
 
-// RolloutConfig says where `kaji rollout` puts its builds. It holds no credentials.
+// RolloutPlatforms are the platforms `kaji rollout` can build the CLI for. Windows is none of them: no host with Windows takes a build, and the Windows CLI of a release belongs to the Windows app, which only CI builds.
+var RolloutPlatforms = []string{"darwin/arm64", "darwin/amd64", "linux/amd64", "linux/arm64"}
+
+// RolloutConfig says what `kaji rollout` builds and where it puts it. It holds no credentials.
 type RolloutConfig struct {
 	// Target is one of RolloutTargets; empty means RolloutSSH.
-	Target string              `yaml:"target,omitempty"`
-	R2     RolloutR2Config     `yaml:"r2,omitempty"`
-	GitHub RolloutGitHubConfig `yaml:"github,omitempty"`
+	Target string `yaml:"target,omitempty"`
+	// Platforms are those of RolloutPlatforms that are built for the nodes; empty means those the nodes have.
+	Platforms []string            `yaml:"platforms,omitempty"`
+	R2        RolloutR2Config     `yaml:"r2,omitempty"`
+	GitHub    RolloutGitHubConfig `yaml:"github,omitempty"`
 }
 
 // RolloutR2Config names a bucket. It can stay private: the nodes get links that expire.
@@ -47,6 +52,11 @@ type RolloutGitHubConfig struct {
 func (c RolloutConfig) Validate() error {
 	if c.Target != "" && !slices.Contains(RolloutTargets, c.Target) {
 		return fmt.Errorf("unknown rollout.target %q (expected %s)", c.Target, strings.Join(RolloutTargets, ", "))
+	}
+	for _, p := range c.Platforms {
+		if !slices.Contains(RolloutPlatforms, p) {
+			return fmt.Errorf("unknown platform %q in rollout.platforms (expected some of %s)", p, strings.Join(RolloutPlatforms, ", "))
+		}
 	}
 	if c.R2.Endpoint != "" {
 		u, err := url.Parse(c.R2.Endpoint)

@@ -634,6 +634,14 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgControlPagesReq,
 		protocol.MsgControlLinkCreateReq,
 	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleTaskRPC(ctx, c, sm)
+	},
+		protocol.MsgTaskListReq,
+		protocol.MsgTaskGetReq,
+		protocol.MsgTaskAcceptReq,
+		protocol.MsgTaskSyncReq,
+	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleRemoteDesktopSessionRPC(c, sm)
 	},

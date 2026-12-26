@@ -24,7 +24,7 @@ const (
 	eventLogSize = 1024
 )
 
-// eventHooks turns what sessions and the host do into events. They go to the outbound webhook (protocol.EventWebhookConfig) and, through a log, to the control centers: this daemon's own, and those of the daemons that watch it over their link.
+// eventHooks turns what sessions and the host do into events. They go to the outbound webhook (protocol.EventWebhookConfig) and, through a log, to the control centers: this daemon's own, and those of the daemons that watch it over their link. The task ledger records them too.
 type eventHooks struct {
 	d      *Daemon
 	sender *eventhooks.Sender
@@ -69,13 +69,17 @@ func (d *Daemon) startEventHooks() {
 		}
 		h.sessions[snap.ID] = d.controlSession(snap)
 	}
+	d.eventHooks, d.tasks = h, newTaskLedger(d)
 	d.control = newControlCenter(d, h.activeSessionsLocked())
-	d.eventHooks = h
 	// Before the first event, which can ask for a repository to be read.
 	d.startPullRequestEvents()
 	h.unsub = d.sessions.Subscribe("event-hooks", session.Listener{
-		OnSessionUpdate: func(snap protocol.SessionSnapshot) { h.sessionChanged(snap.ID, false) },
+		OnSessionUpdate: func(snap protocol.SessionSnapshot) {
+			h.sessionChanged(snap.ID, false)
+			d.tasks.touch(snap.ID)
+		},
 		OnStreamEvent: func(ev protocol.SessionStreamEvent) {
+			d.tasks.streamed(ev)
 			if ev.Type != protocol.StreamTurnStarted {
 				return
 			}
@@ -115,6 +119,7 @@ func (h *eventHooks) close() {
 	h.logMu.Lock()
 	h.closed = true
 	h.logMu.Unlock()
+	h.d.tasks.close()
 	// Both webhooks get the same time.
 	var wg sync.WaitGroup
 	wg.Go(h.d.control.close)
@@ -151,6 +156,7 @@ func (h *eventHooks) record(ev protocol.HookEvent, webhook bool) {
 		// This daemon's center hears of a merge from the watcher of the repositories, which sends it once.
 		h.d.control.localEvent(ev)
 	}
+	h.d.tasks.event(ev)
 	if len(h.watchers) == 0 {
 		return
 	}
@@ -208,6 +214,13 @@ func (h *eventHooks) activeSessionsLocked() []protocol.ControlSession {
 		}
 	}
 	return out
+}
+
+// stateOf is the last reported state of a session, empty for one that is not known.
+func (h *eventHooks) stateOf(sessionID string) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.sessions[sessionID].State
 }
 
 func (h *eventHooks) stopIdleLocked(sessionID string) {

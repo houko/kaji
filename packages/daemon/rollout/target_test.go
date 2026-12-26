@@ -32,7 +32,7 @@ func testBuild(t *testing.T, commit string) Build {
 	t.Helper()
 	b := Build{Commit: commit, Version: "0.2.0.1-dev.1", Binaries: map[string]devrelease.PlatformBinary{}}
 	dir := t.TempDir()
-	for _, platform := range Platforms {
+	for _, platform := range protocol.RolloutPlatforms {
 		path := filepath.Join(dir, fileName(platform))
 		content := "#!/bin/sh\necho \"" + commit[:12] + " " + platform + " $3\"\n"
 		if err := os.WriteFile(path, []byte(content), 0o700); err != nil {
@@ -160,7 +160,7 @@ func TestR2(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if s.puts != len(Platforms) {
+	if s.puts != len(protocol.RolloutPlatforms) {
 		t.Fatalf("%d uploads, want one for each platform", s.puts)
 	}
 	link, err := target.Link(t.Context(), first, "linux/amd64")

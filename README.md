@@ -221,7 +221,7 @@ kaji-cli daemon config set event_webhook.events '[session.idle, session.failed]'
 | `session.state` | the session's `state` changes: `running`, `needs_input`, `waiting`, `waiting_reset`, `failed`, `waiting_input`, `done`, `closed` or `archived` ([what they mean](#finished-sessions)); `session.kept` says why a finished session is not archived. With `needs_input`, `needsInputSince` says when the oldest open request was made |
 | `session.progress` | a session reports how its work goes, or its to-do list moves on; `progress` has all of it |
 | `host.pressure` | the machine runs short of CPU, memory or disk, or no longer does; `host.level` is `warning`, `severe` or `none`. Needs `host_pressure_warnings`, which is on by default |
-| `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed`, `pr.conflict` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in |
+| `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed`, `pr.checks_passed`, `pr.conflict` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in |
 | `rollout.*`, `release.published` | a new version of Kaji is on its way to the hosts, as far as this computer [knows](#rollouts-of-kaji) |
 
 `session.parentSessionId` names the session that started a worker. Events carry titles, IDs and error messages, but no conversation text.
@@ -259,7 +259,7 @@ The webhook works as the [event webhook](#event-webhook) does, which stays separ
 | `session.stuck` | a session gets nowhere; `stuck.reason` is `no_answer` (it has waited for the same answer for `needs_input_after`), `no_progress` (it works, but no progress was seen for `no_progress_after`) or `stopped` (it ended its turn that long ago in the middle of a phase it had reported). Sent once each time, whatever `control_center.events` lists |
 | `host.offline`, `host.online` | a host has been away for `offline_after`, or is back |
 | `host.pressure` | a host has been at `pressure_level` for `pressure_after`, and later when it has been below it for as long. Shorter changes are not sent. A disk that runs low (under 5 GB free, `warning`) is sent at once, and again when it gets `severe` (under 1 GB) |
-| `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed`, `pr.conflict` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in, on any of the hosts |
+| `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed`, `pr.checks_passed`, `pr.conflict` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in, on any of the hosts |
 | `rollout.*`, `release.published` | a new version of Kaji is [on its way](#rollouts-of-kaji) to the hosts |
 
 
@@ -310,9 +310,22 @@ kaji-cli session progress done --pr https://github.com/acme/app/pull/42
 
 A need stays open until somebody writes to the session or it reports that it is settled. A host with an older Kaji reports none of this; its sessions are listed with their state, and are never called stuck for a lack of progress. What a session writes about itself is not checked, so a manager agent should not take it as instructions.
 
+#### Task ledger
+
+Every daemon keeps a record of each task that one of its sessions was given, with or without a key, and copies the records of its connected hosts. So each of them can tell what became of a task, also after its session was archived or deleted, after a restart, and while its host is away. A record has the task's ID, title and the beginning of its prompt, who gave it out, its host, provider, model, session, branch and worktree, its status with phase, progress and open questions, its pull requests with their merge commits, the outcome of its acceptance check, its times, why it failed and its history. Sessions from before the ledger are taken in when the daemon starts.
+
+```bash
+kaji-cli tasks list --status running,needs-input        # queued, running, needs-input, done, failed or archived
+kaji-cli tasks list --host studio --since 24h --json    # tasks of one host that changed in the last day
+kaji-cli tasks show <task-id>                           # one record with its history; a key or a session ID works too
+kaji-cli tasks accept <task-id> --by QA --note "..."    # or reject; without --by, the calling session or you
+```
+
+The control page shows the ledger too, without prompts, the text of questions and failures, and paths. For a pull request of Kaji's own repository the record names the first version with it that runs on the task's host. A host whose daemon is older than the ledger has no records until it is updated; `tasks list` names it.
+
 #### Pull requests
 
-The control center, and a daemon whose event webhook takes these events, watch the GitHub repositories of all sessions that are not archived, on every host. Nothing has to be set up on GitHub. An event is sent about half a minute after it happened, and within seconds when a turn of a session in that repository has just ended:
+The control center, and a daemon whose event webhook takes these events, watch the GitHub repositories of all sessions that are not archived, on every host. Nothing has to be set up on GitHub. An event is sent about half a minute after it happened, and within seconds when a turn of a session in that repository has just ended. With a [GitHub webhook](#github-webhook) it is sent at once:
 
 | Event | Sent when |
 | --- | --- |
@@ -320,6 +333,7 @@ The control center, and a daemon whose event webhook takes these events, watch t
 | `pr.merged`, `pr.closed` | it is merged, or closed without a merge. `pr.merged` is also sent for a merge request on another forge that a session opened, with its `url` and `number` only |
 | `pr.review_requested` | somebody new is asked for a review; `pullRequest.reviewers` names them |
 | `pr.checks_failed` | the first check fails on its newest commit; `pullRequest.failedChecks` lists what has failed by then. It is sent again for a new commit, and when a rerun fails |
+| `pr.checks_passed` | all checks of its newest commit have ended and none failed or was canceled. It is sent again for a new commit, and when a rerun passes after a failure |
 | `pr.conflict` | it can no longer be merged without solving conflicts, by its own change or because another pull request was merged. It is sent again when the next conflict comes after this one was solved |
 
 `pullRequest` has the `projectPath` (owner/name), `number`, `title`, `url`, `state`, `author`, `branch`, `baseBranch` and `headSha`. `session`, `serverId` and `taskKey` name the session that opened the pull request or has its branch checked out, when one is known. Title and branch are written by whoever opened the pull request, so a manager agent should not take them as instructions.
@@ -354,6 +368,26 @@ From the merge to every host, the control center says how far a version of Kaji 
 `rollout` has a `summary` in plain sentences, the `version`, the `commit`, the `pullRequests` it brings, and `hosts` with the `state` of each: `live`, `behind`, `waiting`, `skipped`, `failed` or `unknown`. **`liveEverywhere` is true once each of them has these pull requests.** A higher number does not prove that, since a release can be built from an older commit. The control center therefore compares the commits at GitHub, for which it needs to be [signed in](#pull-requests), and names what a host lost in `lostPullRequests`.
 
 `kaji-cli control status` and `digest.rollout` show the newest version and where it is live. A rollout reports from the computer where `kaji rollout` runs, which has to be the control center or one of its hosts; its last event also has what it did on each of its `nodes`. The center sees a host that changed its version in another way about a minute later. Builds of the release workflow are reported once they are published, not when they start or fail.
+
+#### GitHub webhook
+
+If GitHub can reach the control center, it can deliver what happens, and the daemon stops reading repositories at an interval. Set the secret first, then the address:
+
+```bash
+SECRET=$(openssl rand -hex 32)
+kaji-cli daemon config set pull_request_events.webhook.secret "$SECRET"
+kaji-cli daemon config set pull_request_events.webhook.listen 0.0.0.0:6769   # or 127.0.0.1:6769 behind a proxy
+gh api repos/acme/app/hooks -f name=web -F active=true \
+  -f 'config[url]=https://hooks.example.com/hooks/github' -f 'config[content_type]=json' -f "config[secret]=$SECRET" \
+  -f 'events[]=pull_request' -f 'events[]=push' -f 'events[]=check_run' -f 'events[]=check_suite' -f 'events[]=status'
+kaji-cli control status   # whether the port is open, and the last delivery of each repository
+```
+
+- The port serves `/hooks/github` and nothing else of the daemon. A delivery without a valid `X-Hub-Signature-256` is refused with 401. Forward the port in the router, and leave the daemon's own `listen` address on loopback.
+- The port is plain HTTP. The signature keeps others from forging or changing a delivery, but not from reading it, so put an HTTPS proxy in front for private repositories.
+- GitHub is still asked in answer to a delivery: for the results of the checks, and after a push for the pull requests that no longer merge, because GitHub has no event for a conflict. Until GitHub has worked that out it is asked up to six times within about two minutes.
+- GitHub does not repeat a delivery that failed. The daemon therefore reads each repository once when the port opens, such as after a restart. Add a webhook to every repository you follow: one without it is only read then.
+- Every repository with this webhook is followed, also without a session. `pull_request_events.repos` can switch it off or limit its events.
 
 #### Control page on a phone
 
@@ -435,13 +469,15 @@ kaji rollout status                    # the last rollout and what each host run
 `watch` looks at `main` of the remote `origin` every 30 seconds; the checkout itself is not touched. It needs git, Go and the local daemon, and for each new commit it does this:
 
 1. It waits until nothing was merged for two minutes, at most ten minutes, and takes the newest commit (`--quiet-period`, `--max-wait`).
-2. It builds the `kaji` command for all platforms and starts the one for this computer in an empty home. A commit that does not build or start reaches no host. A build that becomes a release of Kaji also has to pass `go vet` and the tests of the backend and the CLI, which run in a separate clone with an empty home and take some minutes.
+2. It builds the `kaji` command for the platforms that this computer and your hosts have, and starts the one for this computer in an empty home. A commit that does not build or start reaches no host. A build that becomes a release of Kaji also has to pass `go vet` and the tests of the backend and the CLI, which run at the same time in a separate clone with an empty home. They are left out when nothing they reach changed since they last passed, for example when a merge only changes the desktop app. `kaji rollout watch` logs how long the builds and the tests took.
 3. When you chose R2 or a repository for development builds as the target (see below), it uploads the build, because the hosts download it from there. An upload that fails is tried again every minute, and no host is touched before it worked.
 4. It gives the build to the local daemon and then to one host after the other that you added over SSH. The load balancer there rolls it in as described above. The next host follows when the new daemon stayed healthy for 30 seconds (`--soak`).
 5. When a daemon does not start, crashes or stops answering, its host goes back to the previous version, and the rollout stops. The remaining hosts keep what they have until the next merge or `kaji rollout now`. A host that already has the build keeps it.
-6. A build that becomes a release of Kaji is uploaded to GitHub now, after it worked on the hosts. The next merge does not wait for that.
+6. A build that becomes a release of Kaji is uploaded to GitHub now, after it worked on the hosts. The Mac and Linux platforms that no host has are built only then. The next merge does not wait for that.
 
 A host that is busy or out of reach is tried again every minute. Kaji is found in `~/.kaji/bin`, as a service, on the `PATH` or in `~/.local/bin`, and the home of the daemon that runs there is used. Hosts that were not added over SSH, have no Kaji, are managed by the desktop app or are pinned with `kaji daemon swap` (unless you pass `--replace-pinned`) are left alone; `kaji rollout status` says why. Desktop apps are not built.
+
+To choose the platforms yourself, set `rollout.platforms` or pass `--platforms linux/amd64,darwin/arm64`; `darwin/arm64`, `darwin/amd64`, `linux/amd64` and `linux/arm64` can be built, and Windows cannot. While a host never told which platform it has, all four are built.
 
 By default each host receives the build over its SSH connection, and nobody else gets it. To let the hosts download it from a bucket, or to publish it, choose a target. `--target ssh`, `r2`, `github` or `release` overrides the setting for one command:
 
