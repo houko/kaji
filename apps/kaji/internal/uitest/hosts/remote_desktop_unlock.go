@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nsgo-dev/nsgo-media/codec"
 	remote "github.com/nsgo-dev/nsgo-remote/server"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -118,12 +117,7 @@ func (h *lockedHost) Next(ctx context.Context) (remote.Frame, error) {
 
 // RemoteDesktopUnlock unlocks a computer through its video session, and gives up on one.
 func RemoteDesktopUnlock(t *testing.T) {
-	if caps, err := codec.Encoders(); err != nil || len(caps) == 0 {
-		t.Skipf("no H.264 encoder here: %v", err)
-	}
-	if caps, err := codec.Decoders(); err != nil || len(caps) == 0 {
-		t.Skipf("no H.264 decoder here: %v", err)
-	}
+	needVideo(t)
 	screen := &fakeHostScreen{}
 	d := startVideoHost(t, screen, func(ctx context.Context, stream io.ReadWriteCloser, cfg remote.Config) error {
 		cfg.Capturer = &lockedHost{videoHost: videoHost{screen}}

@@ -153,7 +153,7 @@ func (r *RemoteDesktopState) VideoConnected(s VideoSession) {
 // fallbackWait is how long a video session that never connected waits for word of why, before frames replace it.
 const fallbackWait = time.Second
 
-// VideoEnded takes the end of a video session. A live one that broke off is resumed. One that never connected gives way to JPEG frames, which need no encoder on either end and say what else is wrong, unless the computer cannot be unlocked, which they do not change, or the host just had video and is only out of reach.
+// VideoEnded takes the end of a video session. A live one that broke off is resumed. One that never connected gives way to JPEG frames, which need no encoder on either end and say what else is wrong, unless the computer cannot be unlocked, which they do not change, or the host just had video and is only out of reach. So does a live one whose encoder failed.
 func (r *RemoteDesktopState) VideoEnded() {
 	cl, stream := r.videoClient, r.videoStream
 	live := r.Phase.GetUntracked() == RemoteDesktopLive
@@ -196,6 +196,8 @@ func (r *RemoteDesktopState) VideoEnded() {
 			case !waiting && !ended:
 			case reason == protocol.RemoteDesktopNoScreenSharing:
 				r.streamEnded(locales.RemoteDesktopNoScreenSharing(r.app.Scope, r.app.ActiveHostName()), false)
+			case waiting && reason == protocol.RemoteDesktopNoEncoder:
+				fallBack()
 			case res != nil:
 				r.streamEnded(reason, false)
 			case waiting:
