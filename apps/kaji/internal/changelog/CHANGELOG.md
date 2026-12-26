@@ -13,6 +13,7 @@ Agents you manage are now called sessions.
 - When you open a session that was quiet for five minutes, one or two sentences say where it stands; Settings > Models switches this off, and `kaji session inspect` shows it too.
 - "Always allow" for a shell command can cover just what it does, such as `go test`, instead of everything the tool runs; it now survives a restart, and the session's settings menu and `kaji permit rules` list what is allowed and take it back.
 - The models you or your organization list for Claude Code's own model menu (`modelPicker`) are offered in Kaji too, after the built-in ones or instead of them.
+- Kaji's own agent gives a model of Ollama a context that holds a whole turn, instead of the 4,096 tokens in which it soon forgot what it was asked.
 - A session that found out something lasting about a project can offer it as a rule for later sessions; it applies only after you review and adopt it.
 - `kaji plugin update`, `kaji workspace cleanup run`, `kaji hub status` and `kaji ssh-tunnel` end with an error when their work failed, instead of reporting success.
 - Press a picture waiting in the message box to draw boxes, arrows and numbered notes on it before you send it.
