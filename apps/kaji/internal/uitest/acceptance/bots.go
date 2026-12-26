@@ -388,6 +388,18 @@ func AcceptBots(t *testing.T) {
 	}
 	app.Screenshot("accept-bots/11-bot-telegram")
 	app.Press("id:bot-connector-kind")
+	app.Press("role:option >> text:Feishu")
+	app.WaitFor("id:bot-connector-app-needs", 5*time.Second)
+	app.Type("id:bot-connector-token", "secret")
+	if !app.Find("id:bot-connector-add-btn").Props.Disabled {
+		t.Fatal("a Feishu connector can be added without the ID of its app")
+	}
+	app.Type("id:bot-connector-app", "cli_1")
+	app.WaitUntil(5*time.Second, func() bool { return !app.Find("id:bot-connector-add-btn").Props.Disabled })
+	app.Screenshot("accept-bots/11b-bot-feishu")
+	app.Clear("id:bot-connector-app")
+	app.Clear("id:bot-connector-token")
+	app.Press("id:bot-connector-kind")
 	app.Press("role:option >> text:Webhook")
 	app.WaitForGone("id:bot-connector-token", 5*time.Second)
 	app.Press("id:bot-connector-add-btn")

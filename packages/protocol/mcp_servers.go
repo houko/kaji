@@ -154,9 +154,38 @@ type McpServerTestRequest struct {
 // McpServerTestResponse holds the names of the server's tools, or why it could not be used.
 type McpServerTestResponse struct {
 	Tools []string `json:"tools"`
-	Error string   `json:"error,omitempty"`
+	// Details are the same tools with what the server says about each. Older daemons send only the names.
+	Details []McpTool `json:"details,omitempty"`
+	Error   string    `json:"error,omitempty"`
 	// NeedsSignIn means the server works once somebody signed in to it (McpSignInStartRequest).
 	NeedsSignIn bool `json:"needsSignIn,omitempty"`
+}
+
+// McpTool is a tool of an MCP server. The description is the server's own text, cut to a readable length.
+type McpTool struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+}
+
+// WithTools are the tools a server turned out to have.
+func (r McpServerTestResponse) WithTools(tools []McpTool) McpServerTestResponse {
+	r.Tools, r.Details = make([]string, len(tools)), tools
+	for i, t := range tools {
+		r.Tools[i] = t.Name
+	}
+	return r
+}
+
+// ToolList are the tools with their descriptions, or with their names only from an older daemon.
+func (r McpServerTestResponse) ToolList() []McpTool {
+	if len(r.Details) > 0 {
+		return r.Details
+	}
+	list := make([]McpTool, len(r.Tools))
+	for i, name := range r.Tools {
+		list[i].Name = name
+	}
+	return list
 }
 
 // McpSignInStartRequest begins to sign in to a saved server with OAuth. RedirectURL is where the user's browser returns to: an address the client serves on the computer the browser runs on, which need not be the daemon's.

@@ -1930,6 +1930,12 @@ func (c *Client) RewindSession(ctx context.Context, req protocol.RewindSessionRe
 	return out, c.Call(ctx, protocol.MsgRewindSessionReq, req, &out)
 }
 
+// RewindPreview says what rewinding the files of a session to toSequence would change.
+func (c *Client) RewindPreview(ctx context.Context, sessionID string, toSequence int64) (protocol.RewindPreview, error) {
+	var out protocol.RewindPreview
+	return out, c.Call(ctx, protocol.MsgRewindPreviewReq, protocol.RewindPreviewRequest{SessionID: sessionID, ToSequence: toSequence}, &out)
+}
+
 func (c *Client) ForkSession(ctx context.Context, req protocol.ForkSessionRequest) (protocol.SessionSnapshot, error) {
 	var out protocol.SessionSnapshot
 	return out, c.Call(ctx, protocol.MsgForkSessionReq, req, &out)
