@@ -31,7 +31,9 @@ var errRestartHold = errors.New("the daemon is preparing to restart; try again o
 
 // updateGate tracks the work that blocks a restart and the prepare_restart hold.
 type updateGate struct {
-	mu sync.Mutex
+	// pushMu spans reading the state and sending it, so that of two changes at once the older state is never sent last.
+	pushMu sync.Mutex
+	mu     sync.Mutex
 	// turns holds the sessions working on a turn or left with subagents that outlived one, by ID.
 	turns map[string]busySession
 	// workflows holds the running workflow runs, by run ID.
@@ -257,8 +259,10 @@ func busyReasons(b protocol.DaemonBusy) []string {
 
 // busyChanged wakes waiting prepares and pushes daemon.busy.changed when the blocking work changed.
 func (d *Daemon) busyChanged() {
-	b := d.daemonBusy()
 	g := &d.gate
+	g.pushMu.Lock()
+	defer g.pushMu.Unlock()
+	b := d.daemonBusy()
 	g.mu.Lock()
 	if g.changed == nil {
 		// The gate is not wired yet (startup) or the daemon is closing.

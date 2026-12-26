@@ -5,6 +5,7 @@ package providers
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -63,6 +64,8 @@ type claudeTurn struct {
 	autonomousDone func(TurnResult, error)
 	// limitText is the text of a rate_limit API error envelope; the turn's error result then reports a usage limit instead of streaming it as a reply.
 	limitText string
+	// failure is the assistant message that reports any other API error, held back until the result says whether the turn failed with it.
+	failure map[string]any
 	// compacting marks a /compact turn (see claude_compact.go); compacted records that Claude Code reported the compact boundary.
 	compacting bool
 	compacted  bool
@@ -92,6 +95,7 @@ type claudeSubagentState struct {
 	status       protocol.ProviderSubagentStatus
 	calls        map[string]claudeChildCall
 	textSeq      int
+	model        string // the model that wrote its last message
 }
 
 type claudeSession struct {
@@ -509,7 +513,7 @@ func (s *claudeSession) run(turn *claudeTurn) (TurnResult, error) {
 		"type": "user",
 		"message": map[string]any{
 			"role":    "user",
-			"content": appendAttachmentsToPrompt(req.Prompt, req.Attachments),
+			"content": claudeContent(req),
 		},
 	})
 
@@ -799,6 +803,9 @@ func (s *claudeSession) handle(ev map[string]any) {
 				// Claude Code reports a refused request as an assistant message carrying the error; the turn's error result settles it as a usage limit.
 				turn.limitText = assistantText(ev)
 				return
+			} else if typ == "assistant" && apiErr != "" && apiErr != "max_output_tokens" {
+				turn.failure = ev
+				return
 			}
 			if typ == "assistant" {
 				if n := claudeContextTokens(ev); n > 0 {
@@ -814,14 +821,7 @@ func (s *claudeSession) handle(ev map[string]any) {
 		}
 		if cost, ok := ev["total_cost_usd"].(float64); ok {
 			u := protocol.SessionUsage{TotalCostUSD: cost}
-			if usageMap, ok := ev["usage"].(map[string]any); ok {
-				if v, ok := usageMap["input_tokens"].(float64); ok {
-					u.InputTokens = int(v)
-				}
-				if v, ok := usageMap["output_tokens"].(float64); ok {
-					u.OutputTokens = int(v)
-				}
-			}
+			claudeResultUsage(ev, &u)
 			// A /compact turn's own request says nothing about the compacted context, which the compaction row reports instead.
 			if window := claudeContextWindow(ev); window > 0 && turn.contextTokens > 0 && !turn.compacting {
 				u.ContextWindowMaxTokens = window
@@ -831,12 +831,20 @@ func (s *claudeSession) handle(ev map[string]any) {
 			turn.sink.OnUsage(u)
 		}
 		s.emit(s.settleUndeclaredSubagents())
+		if isErr, _ := ev["is_error"].(bool); turn.failure != nil && !isErr {
+			// The turn went well after all, so the message was one of its replies.
+			s.dispatch(turn, "assistant", turn.failure)
+		}
 		var err error
 		if turn.autonomousDone != nil && turn.ctx.Err() != nil {
 			// An aborted autonomous turn settles as canceled; user turns report their own cancellation from runTurn.
 			err = turn.ctx.Err()
+		} else if lostErr := claudeLostSession(ev); lostErr != nil && turn.ctx.Err() == nil {
+			err = lostErr
 		} else if limitErr := s.usageLimitResult(turn, ev); limitErr != nil {
 			err = limitErr
+		} else if apiErr := failedResult(turn, ev); apiErr != nil {
+			err = apiErr
 		} else if turn.compacting && !turn.compacted && turn.ctx.Err() == nil {
 			err = compactNotDone(ev)
 		}
@@ -1182,6 +1190,11 @@ func (s *claudeSession) handleSidechain(parentID, typ string, ev map[string]any)
 			Cwd:         s.lastReq.Cwd,
 		})
 	}
+	// The answer names the model that wrote it, which can be another one than the prompt asked for. Claude Code puts its own error messages under "<synthetic>".
+	if model := firstString(msg, "model"); typ == "assistant" && model != "" && model != st.model && !strings.HasPrefix(model, "<") {
+		st.model = model
+		events = append(events, SubagentEvent{Type: SubagentUpsert, ID: parentID, Subtitle: claudeModelName(model)})
+	}
 	timeline := func(item protocol.TimelineItem) {
 		it := item
 		events = append(events, SubagentEvent{Type: SubagentTimeline, ID: parentID, Item: &it})
@@ -1396,6 +1409,19 @@ func (s *claudeSession) usageLimitResult(turn *claudeTurn, ev map[string]any) er
 		msg = "Claude usage limit reached"
 	}
 	return &UsageLimitError{Message: msg, ResetAt: resetAt}
+}
+
+// failedResult turns an error result into the turn's error when a request to the API failed for good: the service is down, the login or the model is refused, the credit is used up. Claude Code reports these like a reply, so the turn would otherwise look finished.
+func failedResult(turn *claudeTurn, ev map[string]any) error {
+	if isErr, _ := ev["is_error"].(bool); !isErr || turn.ctx.Err() != nil {
+		return nil
+	}
+	msg, _ := ev["result"].(string)
+	msg = strings.TrimSpace(msg)
+	if turn.failure == nil && !(strings.Contains(msg, "API Error") && IsPassingError(msg)) {
+		return nil
+	}
+	return errors.New(cmp.Or(msg, assistantText(turn.failure), "Claude Code could not reach the model"))
 }
 
 // assistantText joins the text blocks of an assistant frame.

@@ -205,6 +205,10 @@ func (r *RemoteDesktopState) SetSessionsEnabled(on bool) {
 // Show opens the view and starts streaming the chosen display.
 func (r *RemoteDesktopState) Show() {
 	r.Open.Set(true)
+	// The device shown last may be gone or attached to another computer.
+	if r.ShowsDevice() {
+		r.DisplayID.Set(0)
+	}
 	r.videoFailed = nil
 	r.Start()
 }
@@ -213,6 +217,36 @@ func (r *RemoteDesktopState) Show() {
 func (r *RemoteDesktopState) Close() {
 	r.Stop()
 	r.Open.Set(false)
+}
+
+// Devices are the phones, tablets and emulators attached to the active host.
+func (r *RemoteDesktopState) Devices() []protocol.RemoteDisplay {
+	st := r.Status.Get()
+	if st == nil {
+		return nil
+	}
+	var out []protocol.RemoteDisplay
+	for _, d := range st.Displays {
+		if d.IsDevice() {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// ShowsDevice reports whether the view shows a device rather than a display of the host.
+func (r *RemoteDesktopState) ShowsDevice() bool {
+	return protocol.RemoteDisplay{ID: r.DisplayID.GetUntracked()}.IsDevice()
+}
+
+// ShowDisplay streams another display or device. A finger drags on a device, as it does on the device itself.
+func (r *RemoteDesktopState) ShowDisplay(id int) {
+	was := r.ShowsDevice()
+	r.DisplayID.Set(id)
+	if is := r.ShowsDevice(); is != was {
+		r.Drag.Set(is)
+	}
+	r.Start()
 }
 
 // Start starts streaming DisplayID of the active host, replacing a running stream.
@@ -226,7 +260,8 @@ func (r *RemoteDesktopState) Start() {
 	r.Phase.Set(RemoteDesktopStarting)
 	r.EndReason.Set("")
 	r.InputError.Set("")
-	if r.canVideo(cl) {
+	// A video session shows the host's own displays only.
+	if r.canVideo(cl) && !r.ShowsDevice() {
 		r.startVideo(cl)
 		return
 	}

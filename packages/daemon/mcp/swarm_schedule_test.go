@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
@@ -98,6 +99,7 @@ func TestSwarmGrowsAndShrinksWithWorkAndLoad(t *testing.T) {
 	// The machine has 10 cores; others use some of them and every worker one.
 	var mu sync.Mutex
 	others, idle := 0.0, false // idle is a CPU reading that does not show the workers yet
+	cfg := protocol.DaemonConfig{SwarmMaxLoad: 80}
 	setOthers := func(v float64) { mu.Lock(); others = v; mu.Unlock() }
 	status := func(context.Context) protocol.MachineStatus {
 		mu.Lock()
@@ -108,7 +110,7 @@ func TestSwarmGrowsAndShrinksWithWorkAndLoad(t *testing.T) {
 		}
 		return machine(10, busy*10, 0, g.at(), 64)
 	}
-	srv := NewServer(st, am, git.NewService(), ExtendedDeps{Ops: worktreeOps{&fakeOps{}, st, dir}, MachineStatus: status, Config: func() protocol.DaemonConfig { return protocol.DaemonConfig{SwarmMaxLoad: 80} }})
+	srv := NewServer(st, am, git.NewService(), ExtendedDeps{Ops: worktreeOps{&fakeOps{}, st, dir}, MachineStatus: status, Config: func() protocol.DaemonConfig { mu.Lock(); defer mu.Unlock(); return cfg }})
 	t.Cleanup(srv.Close)
 	srv.swarms.recheck, srv.swarms.warmUp = 10*time.Millisecond, 50*time.Millisecond
 	srv.ResumeSwarms()
@@ -228,4 +230,38 @@ func TestSwarmGrowsAndShrinksWithWorkAndLoad(t *testing.T) {
 	settle("the last short tasks", 2)
 	g.finish(2)
 	settle("the short tasks are done", 0)
+
+	// On a computer with room for all, the user's limits hold, and the lead cannot raise them.
+	configure := func(edit func()) { mu.Lock(); edit(); mu.Unlock() }
+	configure(func() { cfg.SwarmMaxLoad = 1000 })
+	refused := func(name string, args map[string]any, want string) {
+		t.Helper()
+		res, err := cs.CallTool(context.Background(), &sdkmcp.CallToolParams{Name: name, Arguments: args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if text := res.Content[0].(*sdkmcp.TextContent).Text; !res.IsError || !strings.Contains(text, want) {
+			t.Fatalf("%s: error %v, %q does not say %q", name, res.IsError, text, want)
+		}
+	}
+	refused("swarm", map[string]any{"tasks": tasks(100, 133)}, "kaji daemon config set swarm_max_tasks 33")
+	refused("swarm", map[string]any{"tasks": tasks(100, 301)}, "200 is the most")
+	refused("swarm", map[string]any{"tasks": tasks(100, 120), "maxWorkers": 9}, "kaji daemon config set swarm_max_workers 9")
+	var limits struct{ MaxTasks, MaxWorkers int }
+	call(t, cs, "swarm", map[string]any{"tasks": tasks(100, 132)}, &limits)
+	if limits.MaxTasks != 32 || limits.MaxWorkers != 8 {
+		t.Fatalf("%+v", limits)
+	}
+	settle("the default limit", 8)
+	refused("update_swarm", map[string]any{"add": tasks(132, 133)}, "swarm_max_tasks 33")
+	refused("update_swarm", map[string]any{"maxWorkers": 9}, "swarm_max_workers 9")
+	configure(func() { cfg.SwarmMaxTasks, cfg.SwarmMaxWorkers = 40, 12 })
+	settle("the user raised it", 12)
+	call(t, cs, "update_swarm", map[string]any{"add": tasks(132, 133), "maxWorkers": 11}, &limits)
+	if limits.MaxTasks != 40 || limits.MaxWorkers != 11 {
+		t.Fatalf("%+v", limits)
+	}
+	configure(func() { cfg.SwarmMaxWorkers = 3 })
+	g.finish(11)
+	settle("the user lowered it", 3)
 }

@@ -17,7 +17,7 @@ func TestPhoneSubagentTranscript(t *testing.T) {
 	s := startPhone(t, core.Environment{Locale: "en", FontScale: 1.3}, core.Size{Width: 320, Height: 640}, loginTurn(), PhoneView)
 	s.state.Sessions.Update(func(all []protocol.SessionSnapshot) []protocol.SessionSnapshot {
 		a := all[0]
-		a.ProviderSubagents = []protocol.ProviderSubagent{{ID: "sub", ParentSessionID: "a", Description: "Read the session package", Title: "Explore", Status: protocol.ProviderSubagentCompleted}}
+		a.ProviderSubagents = []protocol.ProviderSubagent{{ID: "sub", ParentSessionID: "a", Description: "Read the session package", Title: "Explore", Subtitle: "Haiku 4.5", Status: protocol.ProviderSubagentCompleted}}
 		return []protocol.SessionSnapshot{a}
 	})
 	s.state.SubagentViewer().Set(state.SubagentRef{ParentSessionID: "a", SubagentID: "sub"})
@@ -31,7 +31,7 @@ func TestPhoneSubagentTranscript(t *testing.T) {
 	})
 	s.Settle()
 	const sheet = "id:subagent-transcript-dialog >> "
-	for _, want := range []string{"text:Read the session package", "text:Completed · Explore", "text:/so look there first/", "text:Run the tests", "text:go test ./session", "text:The store keeps one token."} {
+	for _, want := range []string{"text:Read the session package", "text:Completed · Explore · Haiku 4.5", "text:/so look there first/", "text:Run the tests", "text:go test ./session", "text:The store keeps one token."} {
 		s.WaitFor(sheet+want, 3*time.Second)
 	}
 	// The page of a step's output reads the conversation's own timeline, where these steps are not.

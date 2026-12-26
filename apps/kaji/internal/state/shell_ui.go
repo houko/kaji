@@ -119,7 +119,10 @@ type ShellUIState struct {
 	CollapsedSections  *core.Persisted[[]string]
 	ThemeVariant       *core.Persisted[string]
 	// ShortcutsRebind counts the requests to bind the app's shortcuts again, ahead of the keys a view that was just shown bound for itself.
-	ShortcutsRebind     *core.Signal[int]
+	ShortcutsRebind *core.Signal[int]
+	// QuickTask shows or hides the quick task panel, nil where the app opens none. SystemKeys are the registrations of the ScopeSystem actions that have a key, by action ID.
+	QuickTask           *core.Signal[func()]
+	SystemKeys          *core.Signal[map[string]*core.HotKey]
 	ShortcutOverrides   *core.Persisted[map[string]string]
 	OnboardingCompleted *core.Persisted[bool]
 	LastSeenRelease     *core.Persisted[string]
@@ -160,6 +163,8 @@ type ShellUIState struct {
 	FocusAttentionSlot *core.Signal[bool]
 	// FocusComposer is raised when the attention slot hands the keyboard back to the composer (attention.composer); the composer takes focus and lowers it.
 	FocusComposer *core.Signal[bool]
+	// StepPrompt is raised to go to another prompt of a conversation (chat.prompt.previous and .next); the conversation goes there and clears it.
+	StepPrompt *core.Signal[PromptStep]
 
 	// MoreOpen shows the compact layout's settings list (OpenSettings).
 	MoreOpen *core.Signal[bool]
@@ -247,6 +252,8 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		HiddenProvenance:          core.NewPersisted(cx, "kaji.sidebarHiddenProvenance", []string(nil), core.PersistOptions{}),
 		ThemeVariant:              core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
 		ShortcutsRebind:           core.NewSignal(cx, 0),
+		QuickTask:                 core.NewSignalFunc[func()](cx, nil, nil),
+		SystemKeys:                core.NewSignalFunc[map[string]*core.HotKey](cx, nil, nil),
 		ShortcutOverrides:         core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),
 		OnboardingCompleted:       core.NewPersisted(cx, "kaji.onboardingCompleted", false, core.PersistOptions{}),
 		LastSeenRelease:           core.NewPersisted(cx, "kaji.lastSeenRelease", "", core.PersistOptions{}),
@@ -264,6 +271,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		SendLaterSession:          core.NewSignal(cx, ""),
 		FocusAttentionSlot:        core.NewSignal(cx, false),
 		FocusComposer:             core.NewSignal(cx, false),
+		StepPrompt:                core.NewSignal(cx, PromptStep{}),
 		MoreOpen:                  core.NewSignal(cx, false),
 		MoreDetailOpen:            core.NewSignal(cx, false),
 		StudioOrder:               core.NewSignal(cx, ""),

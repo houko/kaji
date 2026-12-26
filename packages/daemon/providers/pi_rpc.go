@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,7 +20,6 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/stdiorpc"
-	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -141,6 +139,9 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	args = append(args, piModelRoleArgs(req.Options)...)
 	rpcTimeout := time.Duration(optionInt(req.Options, "rpcTimeoutMs")) * time.Millisecond
 	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
+		if err := piLostSession(req); err != nil {
+			return TurnResult{}, err
+		}
 		args = append(args, "--session", req.Resume.ProviderSessionID)
 	}
 	if req.SystemPrompt != "" {
@@ -462,7 +463,10 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	}()
 
 	exitError := func(err error) error {
-		return harnessExitError(ctx, p.spec.Label, err, cmd, readDone, &stderrBuf)
+		if err = harnessExitError(ctx, p.spec.Label, err, cmd, readDone, &stderrBuf); err != nil && strings.Contains(err.Error(), piSessionMissing) {
+			return &SessionLostError{Message: err.Error()}
+		}
+		return err
 	}
 
 	// 1. Query session state so we record sessionId / sessionFile immediately.
@@ -488,6 +492,9 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		}
 	}
 
+	if resp, err := call("get_session_stats", nil); err == nil {
+		extSession.base, _ = piSessionStats(resp.Data)
+	}
 	if ext != nil {
 		ext.start(extSession)
 	}
@@ -523,7 +530,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		resMu.Unlock()
 	} else {
 		// 3. Build prompt message and optional base64 images.
-		promptText, images := buildPiPromptAndImages(req.Prompt, req.Attachments)
+		promptText, images := buildPiPromptAndImages(req.Cwd, req.Prompt, req.Attachments)
 		promptFields := map[string]any{"message": promptText}
 		if len(images) > 0 {
 			promptFields["images"] = images
@@ -549,27 +556,11 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 
 	// 5. Fetch session stats (tokens & cost) if still healthy.
 	if runErr == nil && ctx.Err() == nil {
-		if statsResp, err := call("get_session_stats", nil); err == nil && len(statsResp.Data) > 0 {
-			var st struct {
-				Tokens struct {
-					Input  int `json:"input"`
-					Output int `json:"output"`
-				} `json:"tokens"`
-				Cost         float64         `json:"cost"`
-				ContextUsage *piContextUsage `json:"contextUsage"`
-			}
-			if json.Unmarshal(statsResp.Data, &st) == nil && (st.Tokens.Input > 0 || st.Tokens.Output > 0 || st.Cost > 0 || st.ContextUsage != nil) {
-				u := protocol.SessionUsage{
-					InputTokens:  st.Tokens.Input,
-					OutputTokens: st.Tokens.Output,
-					TotalCostUSD: st.Cost,
-				}
-				st.ContextUsage.apply(&u)
-				resMu.Lock()
-				result.Usage = &u
-				resMu.Unlock()
-				sink.OnUsage(u)
-			}
+		if u, ok := extSession.usage(); ok {
+			resMu.Lock()
+			result.Usage = &u
+			resMu.Unlock()
+			sink.OnUsage(u)
 		}
 	}
 
@@ -637,19 +628,13 @@ func (p *PiRPCProvider) handleExtensionUIRequest(ctx context.Context, raw map[st
 	_ = sendJSON(resp)
 }
 
-func buildPiPromptAndImages(prompt string, attachments []protocol.SessionAttachment) (string, []map[string]any) {
+func buildPiPromptAndImages(cwd, prompt string, attachments []protocol.SessionAttachment) (string, []map[string]any) {
 	var images []map[string]any
 	var textAttachments []protocol.SessionAttachment
 	for _, a := range attachments {
-		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
-			if b, err := store.ReadFile(a.Path); err == nil && len(b) <= 10*1024*1024 {
-				images = append(images, map[string]any{
-					"type":     "image",
-					"mimeType": a.MimeType,
-					"data":     base64.StdEncoding.EncodeToString(b),
-				})
-				continue
-			}
+		if pic, ok := openPicture(cwd, a); ok {
+			images = append(images, map[string]any{"type": "image", "mimeType": pic.MimeType, "data": pic.base64()})
+			continue
 		}
 		textAttachments = append(textAttachments, a)
 	}
