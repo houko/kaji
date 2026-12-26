@@ -9128,13 +9128,13 @@ forgeAccountUnknown:
 paneCanvas:
   message: "画布"
 canvasPainting:
-  message: "{count, plural, other {# 位画师正在绘制}}"
+  message: "{count, plural, other {# 个成员正在工作}}"
 canvasLeft:
-  message: "{count, plural, other {# 位已完成}}"
+  message: "{count, plural, other {# 个已完成}}"
 canvasNames:
   message: "显示名称"
 canvasNone:
-  message: "此工作区中没有正在绘画的蜂群。"
+  message: "此工作区中没有蜂群的画布。"
 canvasFailed:
   message: "无法加载画布。"
 nodesTitle:
