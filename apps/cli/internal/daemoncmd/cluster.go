@@ -24,6 +24,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/cluster"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/rollout"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -148,10 +149,23 @@ func withdrawAddress(mgr *config.Manager) {
 	}
 }
 
-// newerRelease returns the binary of a release that auto-update installed for home, when it is newer than this one.
+// newerRelease returns the binary that auto-update or a rollout installed for home, when this one is an older release.
 func newerRelease(home string) string {
 	sel, err := devrelease.LoadDaemonSelection(home)
-	if err != nil || server.BuildChannel() != server.ChannelRelease || sel.Current.Repo != backendrelease.Repository || !backendrelease.Newer(sel.Current.Version, server.Version) {
+	if err != nil || server.BuildChannel() != server.ChannelRelease {
+		return ""
+	}
+	next := sel.Current
+	switch next.Repo {
+	case backendrelease.Repository:
+		if !backendrelease.Newer(next.Version, server.Version) {
+			return ""
+		}
+	case rollout.Repo:
+		if next.Version == server.Version || backendrelease.Downgrade(server.Version, next.Version) {
+			return ""
+		}
+	default:
 		return ""
 	}
 	return devrelease.ActiveDaemonBinary(home)

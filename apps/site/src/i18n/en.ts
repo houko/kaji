@@ -242,6 +242,7 @@ export const en = {
       script: "Start and stop a project's dev servers and scripts.",
       secret: "Store keys that sessions receive as environment variables.",
       deploy: "Deploy a project after you confirm the plan, read its logs and roll it back.",
+      mcp: "Set up MCP servers that all sessions get.",
       schedule: "Start a session at set times, on a webhook or when a pull request changes.",
       heartbeat: "Send the same session a prompt at regular times.",
       workflow: "Run steps from a YAML file, with stops for your approval.",

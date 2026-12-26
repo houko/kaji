@@ -227,6 +227,20 @@ func (s *Service) Effective(workspaceID string) ([]protocol.SecretInfo, error) {
 
 // Env is the layered secret values for a workspace's processes by name. A secret that does not open under this host's key is left out and reported in the error alongside what did open.
 func (s *Service) Env(workspaceID string) (map[string]string, error) {
+	return s.layerEnv(s.layers(workspaceID))
+}
+
+// ScopeEnv is the values every workspace of the daemon, or of the project scopeID, gets, with a redactor for them. Values that do not open are left out.
+func (s *Service) ScopeEnv(scope protocol.SecretScope, scopeID string) (map[string]string, *Redactor) {
+	layers := []layer{{scope: protocol.SecretScopeDaemon}}
+	if scope == protocol.SecretScopeProject {
+		layers = append(layers, layer{scope: scope, id: scopeID})
+	}
+	env, _ := s.layerEnv(layers)
+	return env, NewRedactor(env)
+}
+
+func (s *Service) layerEnv(layers []layer) (map[string]string, error) {
 	sl, err := s.getSealer()
 	if err != nil {
 		return nil, err
@@ -234,7 +248,7 @@ func (s *Service) Env(workspaceID string) (map[string]string, error) {
 	env := make(map[string]string)
 	var errs []error
 	var adBuf [128]byte
-	for _, l := range s.layers(workspaceID) {
+	for _, l := range layers {
 		rows, err := s.st.ListSecrets(string(l.scope), l.id)
 		if err != nil {
 			return nil, err

@@ -89,6 +89,9 @@ func chatPane(cx *core.Scope, app *state.AppState, conversation *sessionConversa
 			// Conversation viewport
 			conversation.Viewport(cx, "session-conversation", 760, func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }, func() bool { return true }),
 
+			// Where the session stands, for a user who comes back to it
+			sessionRecap(cx, app),
+
 			// Review findings of a session under review
 			reviewRunBar(cx, app),
 		},

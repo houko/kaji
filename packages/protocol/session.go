@@ -396,6 +396,8 @@ type SessionSnapshot struct {
 	// LastUserText and LastAssistantText preview the latest prompt and the latest finished reply (PreviewText), for inbox rows and cards.
 	LastUserText      string `json:"lastUserText,omitempty"`
 	LastAssistantText string `json:"lastAssistantText,omitempty"`
+	// Recap is the latest one the session got; read it through CurrentRecap, as the session may have gone on since.
+	Recap *SessionRecap `json:"recap,omitempty"`
 	// SideChatOf is set on a side chat: a quick conversation beside session SideChatOf (also its ParentSessionID), seeded with that session's context, kept out of session lists and archived or deleted with it.
 	SideChatOf string `json:"sideChatOf,omitempty"`
 	// MoveProposal is a move to another host the session asked for, waiting on the user's confirmation.

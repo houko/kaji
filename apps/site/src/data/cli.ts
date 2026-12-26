@@ -87,6 +87,7 @@ export const CLI_GROUPS: { id: CliGroup; commands: CliCommand[] }[] = [
       { id: "script", command: "kaji script", example: "kaji script ls" },
       { id: "secret", command: "kaji secret", example: "kaji secret set NPM_TOKEN --project <project-id>" },
       { id: "deploy", command: "kaji deploy", example: "kaji deploy apply production" },
+      { id: "mcp", command: "kaji mcp", example: "kaji mcp add docs https://example.com/mcp" },
     ],
   },
   {
