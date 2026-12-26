@@ -95,6 +95,22 @@ kaji cloud destroy <node>
 - SSH on the node is open to the internet and accepts only the daemon's key. Alibaba Cloud, Tencent Cloud and Volcengine use a security group of yours (`--security-group`), which has to allow port 22 from the daemon. Alibaba Cloud and Volcengine also need a `--subnet`.
 - Use credentials that may only manage virtual machines. Temporary AWS credentials are not supported.
 
+### Automatic placement
+
+`kaji run --on auto` starts a session in a new worktree on the least loaded of this host and its connected ones. Labels say what a host is, and taints keep work off it that was not meant for it:
+
+```bash
+kaji daemon config set placement.labels gpu=yes,zone=home   # on the host; os and arch are always there
+kaji daemon config set placement.taints ci,team=web         # an empty value removes them
+kaji run --on auto --node-selector gpu=yes "Train the model"
+kaji run --on auto --toleration ci "Run the slow tests"
+kaji cluster load                                           # load, labels and taints of every host
+```
+
+- A host gets work only if it has every label the work selects, with the same value, and if the work tolerates each of its taints. `--toleration team` accepts the taint `team` with any value, and `--toleration '*'` accepts every taint.
+- Work that no host can match fails at once and says which label or taint is in the way. When a host that matches is only busy, the work waits for it for up to 30 seconds.
+- Taints do not limit what you start on a host by choosing it yourself.
+
 ### Event webhook
 
 Instead of polling `kaji ls`, a script or service that manages sessions can have the daemon tell it what happens. Set a URL, and the daemon posts each event there as JSON:

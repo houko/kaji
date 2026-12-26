@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -107,6 +109,32 @@ func (d *Daemon) loadReading(ctx context.Context) placement.Reading {
 	return r
 }
 
+// placementFromClient reads the placement config out of a daemon config that a client sent. A client that predates it, or its labels and taints, leaves those out, which must not change them, while a cap the client leaves out is at its default.
+func placementFromClient(data json.RawMessage, current protocol.PlacementConfig) (protocol.PlacementConfig, error) {
+	var sent struct {
+		Placement json.RawMessage `json:"placement"`
+	}
+	if err := json.Unmarshal(data, &sent); err != nil || len(sent.Placement) == 0 {
+		return current, err
+	}
+	// The current config shares its memory with everyone who reads it, so nothing is decoded into it.
+	next := protocol.PlacementConfig{Labels: maps.Clone(current.Labels), Taints: slices.Clone(current.Taints)}
+	var lists struct {
+		Labels json.RawMessage `json:"labels"`
+		Taints json.RawMessage `json:"taints"`
+	}
+	if err := json.Unmarshal(sent.Placement, &lists); err != nil {
+		return current, err
+	}
+	if lists.Labels != nil {
+		next.Labels = nil
+	}
+	if lists.Taints != nil {
+		next.Taints = nil
+	}
+	return next, json.Unmarshal(sent.Placement, &next)
+}
+
 // handlePlacementRPC serves host.load.* and placement.*.
 func (d *Daemon) handlePlacementRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
@@ -120,6 +148,9 @@ func (d *Daemon) handlePlacementRPC(ctx context.Context, client *wsClient, sm pr
 		err := json.Unmarshal(sm.Data, &req)
 		if err == nil && req.RemoteURL == "" {
 			err = errors.New("remoteUrl is required")
+		}
+		if err == nil {
+			err = req.HostRules.Validate()
 		}
 		if err == nil {
 			res, err = d.reserve(ctx, req)
@@ -136,8 +167,12 @@ func (d *Daemon) reserve(ctx context.Context, req protocol.HostReserveRequest) (
 	refuse := func(reason string) (protocol.HostReserveResponse, error) {
 		return protocol.HostReserveResponse{Reason: reason, Load: d.hostLoad(ctx)}, nil
 	}
-	// A full host answers before it looks at repositories.
-	if load := d.hostLoad(ctx); !load.Accepting {
+	// A host that may not take the work, or is full, answers before it looks at repositories. The asking daemon knows the labels and taints from its last reading only.
+	load := d.hostLoad(ctx)
+	if reason, _ := req.HostRules.Mismatch(load.Caps.Labels, load.Caps.Taints); reason != "" {
+		return protocol.HostReserveResponse{Reason: reason, Load: load}, nil
+	}
+	if !load.Accepting {
 		return protocol.HostReserveResponse{Reason: load.Reason, Load: load}, nil
 	}
 	if req.Provider != "" {
@@ -187,18 +222,37 @@ func (d *Daemon) placeWorkspace(ctx context.Context, client *wsClient, req proto
 	if err != nil {
 		return protocol.CreateWorkspaceResponse{}, err
 	}
+	rules := req.Placement.HostRules
+	if err := rules.Validate(); err != nil {
+		return protocol.CreateWorkspaceResponse{}, err
+	}
 	// A client that may not manage this daemon may not use its links either. The tools of this daemon have no client.
 	links := client == nil || client.permissions().has(protocol.PermDaemonManage)
 	if key == "" {
 		return d.placeKeyed(ctx, client, req, "", links)
 	}
 	// Two requests with one key must not choose two hosts.
-	resp, err, _ := d.placing.Do(key, func() (any, error) { return d.placeKeyed(ctx, client, req, key, links) })
-	return resp.(protocol.CreateWorkspaceResponse), err
+	type placed struct {
+		resp  protocol.CreateWorkspaceResponse
+		rules protocol.HostRules
+	}
+	v, err, _ := d.placing.Do(key, func() (any, error) {
+		resp, err := d.placeKeyed(ctx, client, req, key, links)
+		return placed{resp, rules}, err
+	})
+	p := v.(placed)
+	if !sameRules(p.rules, rules) {
+		return protocol.CreateWorkspaceResponse{}, creationKeyConflictError{protocol.CreationKindWorkspace}
+	}
+	return p.resp, err
+}
+
+func sameRules(a, b protocol.HostRules) bool {
+	return maps.Equal(a.NodeSelector, b.NodeSelector) && slices.Equal(a.Tolerations, b.Tolerations)
 }
 
 func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest, key string, links bool) (resp protocol.CreateWorkspaceResponse, err error) {
-	want := protocol.HostReserveRequest{Provider: req.Placement.Provider}
+	want := protocol.HostReserveRequest{Provider: req.Placement.Provider, HostRules: req.Placement.HostRules}
 	if req.InitialSession != nil {
 		want.Provider = cmp.Or(want.Provider, req.InitialSession.Provider)
 	}
@@ -207,6 +261,9 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 		r, ok, err := d.store.GetPlacementReceipt(key)
 		if err != nil {
 			return resp, err
+		}
+		if ok && !sameRules(r.HostRules, want.HostRules) {
+			return resp, creationKeyConflictError{protocol.CreationKindWorkspace}
 		}
 		if ok && r.HostID == "" {
 			return d.createWorkspaceHere(ctx, client, req)
@@ -221,8 +278,9 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 	movable := links && d.describeMove(ctx, &req, &want)
 	refused := map[string]string{}
 	deadline := time.Now().Add(placementWait)
+	asked := false
 	for {
-		for _, h := range d.conn.placer.Order(ctx) {
+		for _, h := range d.conn.placer.Order(ctx, want.HostRules) {
 			if h.ID != "" && !movable || lasting(refused[h.ID]) {
 				continue
 			}
@@ -237,7 +295,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 				refused[h.ID] = res.Reason
 				continue
 			}
-			receipt := store.PlacementReceipt{HostID: h.ID, HostName: h.Name, ProjectID: res.ProjectID, BaseBranch: want.BaseBranch}
+			receipt := store.PlacementReceipt{HostID: h.ID, HostName: h.Name, ProjectID: res.ProjectID, BaseBranch: want.BaseBranch, HostRules: want.HostRules}
 			if key != "" {
 				if err := d.store.SavePlacementReceipt(key, receipt); err != nil {
 					return resp, err
@@ -250,16 +308,24 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 			}
 			return d.forwardWorkspace(ctx, req, receipt, res.ID)
 		}
-		st := d.conn.placer.Status(ctx)
-		waits := false
+		st := d.conn.placer.StatusFor(ctx, want.HostRules)
+		waits, barred := false, false
 		for _, h := range st.Hosts {
 			if h.ID == "" || movable {
-				r := cmp.Or(refused[h.ID], h.Reason)
+				r := hostReason(h, refused)
+				barred = barred || r == protocol.PlacementLabels || r == protocol.PlacementTaint
 				waits = waits || !lasting(r) && r != protocol.PlacementOff && r != protocol.PlacementOutdated
 			}
 		}
+		// Labels and taints may have been changed since the last reading, so the hosts are asked again before the work is given up at once.
+		if !waits && barred && !asked {
+			asked = true
+			maps.DeleteFunc(refused, func(_, r string) bool { return r == protocol.PlacementLabels || r == protocol.PlacementTaint })
+			d.conn.placer.Refresh(ctx)
+			continue
+		}
 		if !waits || time.Now().After(deadline) {
-			return resp, noHostError(st, refused, movable)
+			return resp, noHostError(st, refused, movable, want.HostRules)
 		}
 		select {
 		case <-ctx.Done():
@@ -298,7 +364,7 @@ func (d *Daemon) reserveOn(ctx context.Context, h placement.Host, want protocol.
 	ctx, cancel := context.WithTimeout(ctx, reserveTimeout)
 	defer cancel()
 	if h.ID == "" {
-		return d.reserve(ctx, protocol.HostReserveRequest{Provider: want.Provider})
+		return d.reserve(ctx, protocol.HostReserveRequest{Provider: want.Provider, HostRules: want.HostRules})
 	}
 	return res, d.conn.links.Call(ctx, h.ID, protocol.MsgHostReserveReq, want, &res)
 }
@@ -323,30 +389,49 @@ func (d *Daemon) forwardWorkspace(ctx context.Context, req protocol.CreateWorksp
 // lasting reports whether a refusal is about the work itself, which waiting does not change.
 func lasting(reason string) bool {
 	switch reason {
-	case protocol.PlacementNoProject, protocol.PlacementNoProvider, protocol.PlacementOtherBase:
+	case protocol.PlacementNoProject, protocol.PlacementNoProvider, protocol.PlacementOtherBase, protocol.PlacementLabels, protocol.PlacementTaint:
 		return true
 	}
 	return false
 }
 
-func noHostError(st protocol.PlacementStatus, refused map[string]string, movable bool) error {
+// hostReason is why a host did not get the work. What the host itself answered counts more than its last reading, unless that says that the host may never take the work.
+func hostReason(h protocol.PlacementHost, refused map[string]string) string {
+	if lasting(h.Reason) {
+		return h.Reason
+	}
+	return cmp.Or(refused[h.ID], h.Reason)
+}
+
+func noHostError(st protocol.PlacementStatus, refused map[string]string, movable bool, rules protocol.HostRules) error {
 	var why []string
+	matches := false
 	for _, h := range st.Hosts {
-		reason := "the work can only run on this host"
+		words := "the work can only run on this host"
 		if h.ID == "" || movable {
-			reason = placementReason(cmp.Or(refused[h.ID], h.Reason), h.Load)
+			reason := hostReason(h, refused)
+			words = placementReason(reason, h.Load, rules)
+			matches = matches || reason != protocol.PlacementLabels && reason != protocol.PlacementTaint
 		}
-		why = append(why, h.Name+": "+reason)
+		why = append(why, h.Name+": "+words)
+	}
+	if !matches {
+		return fmt.Errorf("no host matches the labels and taints of new work (%s); change the node selector, the tolerations or the host's labels and taints, or choose a host yourself to start it anyway", strings.Join(why, "; "))
 	}
 	return fmt.Errorf("no host has room for new work (%s); choose a host yourself to start it anyway", strings.Join(why, "; "))
 }
 
-func placementReason(reason string, load *protocol.HostLoad) string {
+func placementReason(reason string, load *protocol.HostLoad, rules protocol.HostRules) string {
 	var caps protocol.PlacementConfig
 	if load != nil {
 		caps = load.Caps
 	}
+	_, detail := rules.Mismatch(caps.Labels, caps.Taints)
 	switch reason {
+	case protocol.PlacementLabels:
+		return "lacks the label " + detail
+	case protocol.PlacementTaint:
+		return "has the taint " + detail + ", which the work does not tolerate"
 	case protocol.PlacementOff:
 		return "takes no automatic work"
 	case protocol.PlacementDraining:
