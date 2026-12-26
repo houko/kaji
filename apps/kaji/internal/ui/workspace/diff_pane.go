@@ -27,19 +27,16 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 		app.DiffIgnoreWhitespace.Get()
 	})
 	colors := ui.ColorsOf(cx)
-	draftNote := core.NewSignal[*diffNoteDraft](cx, nil)
-	draftCommentText := core.NewSignal(cx, "")
+	draft := app.DiffReview.Draft
+	// focusNote puts the keyboard in the note the user starts, but not in one that comes back with its checkout.
+	focusNote := false
 	// selectedLines are the lines last selected on a file's numbers, which the 'c' key writes a note on.
 	selectedLines := core.NewSignal[*diffNoteDraft](cx, nil)
 	revealNoteFile := core.NewSignal(cx, "")
-	// The pane stays mounted across workspaces, so a draft or line selection made in one must not write a note into the next.
+	// The pane stays mounted across workspaces, so a line selection made in one checkout must not write a note into the next.
 	cx.Effect(func() {
-		app.SelectedWorkspaceID.Get()
-		cx.Untrack(func() {
-			draftNote.Set(nil)
-			draftCommentText.Set("")
-			selectedLines.Set(nil)
-		})
+		app.CheckoutID()
+		cx.Untrack(func() { selectedLines.Set(nil) })
 	})
 
 	generatedLoads := newGeneratedLoads(cx)
@@ -82,9 +79,17 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	refreshDiff := func() { refreshCheckout(app) }
 	subscribeLiveDiff(cx, app)
 
+	// writeNote opens the note composer on d's lines. What was typed for other lines moves along.
+	writeNote := func(d diffNoteDraft) {
+		app.SelectedDiffPath.Set(d.Path)
+		cx.Untrack(func() {
+			typed, _ := draft()
+			focusNote = true
+			app.DiffReview.SetDraft(newReviewNote(visibleFiles.Get(), d, typed.Body))
+		})
+	}
 	startNote := func(path string, lines basediff.LineRange) {
-		app.SelectedDiffPath.Set(path)
-		draftNote.Set(&diffNoteDraft{Path: path, Side: noteSide(lines.Side), Start: min(lines.Start, lines.End), End: max(lines.Start, lines.End)})
+		writeNote(diffNoteDraft{Path: path, Side: noteSide(lines.Side), Start: min(lines.Start, lines.End), End: max(lines.Start, lines.End)})
 	}
 	noteHooks := diffNoteHooks{
 		start: startNote,
@@ -102,9 +107,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	// addNoteHere opens the note composer on the selected lines, else on the first line of the selected file (Orca's 'c' on the focused line).
 	addNoteHere := func() {
 		if sel := selectedLines.GetUntracked(); sel != nil && slices.ContainsFunc(visibleFiles.GetUntracked(), func(f protocol.CheckoutDiffFile) bool { return f.Path == sel.Path }) {
-			app.SelectedDiffPath.Set(sel.Path)
-			d := *sel
-			draftNote.Set(&d)
+			writeNote(*sel)
 			return
 		}
 		if sf := selectedFile.GetUntracked(); sf != nil {
@@ -112,12 +115,16 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 	saveNote := func() {
-		body := strings.TrimSpace(draftCommentText.GetUntracked())
-		if d := draftNote.GetUntracked(); body != "" && d != nil {
-			app.ReviewNotes.Add(newReviewNote(visibleFiles.GetUntracked(), *d, body))
-		}
-		draftCommentText.Set("")
-		draftNote.Set(nil)
+		cx.Untrack(func() {
+			n, ok := draft()
+			if n.Body = strings.TrimSpace(n.Body); ok && n.Body != "" {
+				if n.AnchorText == "" {
+					n = newReviewNote(visibleFiles.Get(), diffNoteDraft{Path: n.File, Side: n.Side, Start: n.StartLine, End: n.EndLine}, n.Body)
+				}
+				app.ReviewNotes.Add(n)
+			}
+		})
+		app.DiffReview.DropDraft()
 	}
 	// The Review keys: j/k step through the files, n/p through the changes, whose first line c then writes a note on.
 	runKey := func(id string) bool {
@@ -147,9 +154,11 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 			}
 			return ok
 		case "review.comment":
-			if draftNote.GetUntracked() == nil {
-				addNoteHere()
-			}
+			cx.Untrack(func() {
+				if _, writing := draft(); !writing {
+					addNoteHere()
+				}
+			})
 			return true
 		}
 		return false
@@ -267,6 +276,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			}),
 			diffSharedWorktreeHint(cx, app),
+			diffKindsBar(cx, app.DiffFiles.Get),
 
 			// Changed file tree + stacked diffs, with the comment column beside them, or under them in a narrow pane
 			core.View{
@@ -288,10 +298,12 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 								Children: []core.Node{
 									// Inline comment composer bar when user clicked "+" on a diff line
 									motion.Reveal{
-										When: func() bool { return draftNote.Get() != nil },
+										When: func() bool { _, writing := draft(); return writing },
 										Then: func(cx *core.Scope) core.Node {
 											// Return breaks a line in the note; mod+enter saves it from inside the field.
 											cx.OnKeyWith("mod+enter", core.KeyOptions{When: core.KeyAlways}, saveNote)
+											focus := focusNote
+											focusNote = false
 											return core.View{
 												Style: core.Style{
 													Direction:  core.Row,
@@ -306,8 +318,8 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 												},
 												Children: []core.Node{
 													theme.Textf(func() string {
-														if d := draftNote.Get(); d != nil {
-															return d.Path + " " + noteLines(d.Start, d.End)
+														if n, ok := draft(); ok {
+															return n.File + " " + noteLines(n.StartLine, n.EndLine)
 														}
 														return ""
 													}, 12, ui.Medium, colors.Muted),
@@ -315,13 +327,20 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 														Style: core.Style{FlexGrow: 1},
 														Children: []core.Node{
 															motion.Input{
-																TestID:          "diff-comment-input",
-																Value:           draftCommentText.Get,
-																OnChange:        draftCommentText.Set,
+																TestID: "diff-comment-input",
+																Value:  func() string { n, _ := draft(); return n.Body },
+																OnChange: func(text string) {
+																	cx.Untrack(func() {
+																		if n, ok := draft(); ok {
+																			n.Body = text
+																			app.DiffReview.SetDraft(n)
+																		}
+																	})
+																},
 																PlaceholderFunc: func() string { return locales.DiffReviewComment(cx) },
 																LabelFunc:       func() string { return locales.DiffReviewComment(cx) },
 																Multiline:       true,
-																AutoFocus:       true,
+																AutoFocus:       focus,
 																Style:           core.Style{MinHeight: core.Pt(44), MaxHeight: core.Pt(140)},
 															},
 														},
@@ -335,14 +354,12 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 														OnPress:  saveNote,
 													},
 													motion.Action{
+														TestID:   "diff-comment-cancel",
 														TextFunc: func() string { return locales.ActionCancel(cx) },
 														Variant:  ui.ButtonGhost,
 														Size:     ui.SizeSmall,
 														// A cancelled note is dropped, so the next one starts empty.
-														OnPress: func() {
-															draftCommentText.Set("")
-															draftNote.Set(nil)
-														},
+														OnPress: app.DiffReview.DropDraft,
 													},
 												},
 											}

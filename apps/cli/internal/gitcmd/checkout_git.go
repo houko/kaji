@@ -25,6 +25,7 @@ func addCheckoutGitCommands(cmd *cobra.Command, cwd *string) {
 		newCheckoutStatusCmd(cwd),
 		newCheckoutLogCmd(cwd),
 		newCheckoutBranchesCmd(cwd),
+		newCheckoutRepositoriesCmd(cwd),
 		newCheckoutCheckBranchCmd(cwd),
 		newCheckoutSwitchCmd(cwd),
 		newCheckoutPathsCmd(cwd, "stage", "staged", "Stage", "every change", (*client.Client).StageFiles),

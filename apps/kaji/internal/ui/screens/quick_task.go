@@ -72,14 +72,7 @@ func QuickTask(cx *core.Scope, app *state.AppState) {
 	sh.QuickTask.Set(toggle)
 	cx.Cleanup(func() { sh.QuickTask.Set(nil) })
 
-	cx.Effect(func() {
-		combo := sh.ShortcutCombo(state.ActionQuickTask)
-		if combo == "" {
-			sh.SystemKeys.Set(nil)
-			return
-		}
-		sh.SystemKeys.Set(map[string]*core.HotKey{state.ActionQuickTask: desktop.RegisterHotKey(cx, combo, func() { cx.Untrack(toggle) })})
-	})
+	systemKey(cx, app, state.ActionQuickTask, toggle)
 
 	// A task the panel sent is off its mind once its record is gone, and back in view when it failed.
 	cx.Effect(func() {

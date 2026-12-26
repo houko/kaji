@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -99,7 +100,7 @@ func parseCritique(role, text string) (protocol.StudioCritique, error) {
 		Observation string `json:"observation"`
 		Fix         string `json:"fix"`
 	}
-	if json.Unmarshal([]byte(text), &raw) != nil || raw.Score == nil || *raw.Score < 0 || *raw.Score > 10 || strings.TrimSpace(raw.Observation) == "" || len([]rune(raw.Observation)) > 300 || len([]rune(raw.Fix)) > 200 {
+	if json.Unmarshal([]byte(text), &raw) != nil || raw.Score == nil || *raw.Score < 0 || *raw.Score > 10 || strings.TrimSpace(raw.Observation) == "" || utf8.RuneCountInString(raw.Observation) > 300 || utf8.RuneCountInString(raw.Fix) > 200 {
 		return v, fmt.Errorf("invalid review from %s", role)
 	}
 	v = protocol.StudioCritique{Role: role, Score: *raw.Score, Action: raw.Action, Observation: strings.TrimSpace(raw.Observation), Fix: strings.TrimSpace(raw.Fix)}

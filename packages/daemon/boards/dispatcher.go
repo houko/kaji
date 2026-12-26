@@ -4,6 +4,7 @@
 package boards
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -11,8 +12,10 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -30,6 +33,8 @@ type Ops interface {
 	ProjectExists(projectID string) bool
 	// StartWorkspace creates the card's worktree workspace in the board's project, with card.WorkspaceID as its ID and card.Title as its title, and its session with card.SessionID as its ID, which runs the card's prompt and attachments with the card's (else the board's) provider settings.
 	StartWorkspace(ctx context.Context, board protocol.Board, card protocol.BoardCard) error
+	// IssuePrompt is what a session is asked about an issue in the board's project.
+	IssuePrompt(ctx context.Context, board protocol.Board, issue protocol.ForgeIssue) string
 	// Session returns a session's snapshot.
 	Session(sessionID string) (protocol.SessionSnapshot, bool)
 	// SendMessage sends a session a prompt, queued behind a running turn.
@@ -46,6 +51,14 @@ type Ops interface {
 	ProviderModes(providerID string) []protocol.SessionMode
 	// ScheduleCapReached reports that the schedule runner holds every global run slot, which pauses auto-run.
 	ScheduleCapReached() bool
+	// ParseProject reads what names a GitHub project: its page, owner/number, or the number of one of the owner of the board's repository.
+	ParseProject(ctx context.Context, board protocol.Board, ref string) (protocol.BoardProject, error)
+	// ReadProject reads a GitHub project with its items.
+	ReadProject(ctx context.Context, board protocol.Board, project protocol.BoardProject) (git.GitHubProject, error)
+	// SetItemStatus gives an item of the board's project an option of its Status field.
+	SetItemStatus(ctx context.Context, board protocol.Board, project git.GitHubProject, itemID, optionID string) error
+	// AddItem adds the card's issue to the board's project, or a draft of the card, and returns the ID of the item.
+	AddItem(ctx context.Context, board protocol.Board, project git.GitHubProject, card protocol.BoardCard) (string, error)
 	// Changed broadcasts a board change to clients.
 	Changed(protocol.BoardChanged)
 }
@@ -58,11 +71,15 @@ type Dispatcher struct {
 	mu sync.Mutex
 	// mirrorMu orders the writes of cards' columns to their workspaces.
 	mirrorMu sync.Mutex
-	kick     chan struct{}
-	stop     chan struct{}
-	done     chan struct{}
-	once     sync.Once
-	now      func() time.Time
+	// projectMu lets one sync with a GitHub project run at a time. It is taken before mu, which is not held while GitHub answers.
+	projectMu    sync.Mutex
+	projectKick  chan string
+	projectsDone chan struct{}
+	kick         chan struct{}
+	stop         chan struct{}
+	done         chan struct{}
+	once         sync.Once
+	now          func() time.Time
 }
 
 // New returns a dispatcher; Start runs auto-run.
@@ -74,11 +91,15 @@ func New(st *store.Store, ops Ops) *Dispatcher {
 		stop:  make(chan struct{}),
 		done:  make(chan struct{}),
 		now:   func() time.Time { return time.Now().UTC() },
+
+		projectKick:  make(chan string, 64),
+		projectsDone: make(chan struct{}),
 	}
 }
 
-// Start runs the auto-run loop: on every card or session change and once a minute it starts the top To do cards of each auto-run board while it has room.
+// Start runs the auto-run loop: on every card or session change and once a minute it starts the top To do cards of each auto-run board while it has room. Boards that are in step with a GitHub project are synced beside it.
 func (d *Dispatcher) Start() {
+	go d.projectLoop()
 	go func() {
 		defer close(d.done)
 		t := time.NewTicker(autoRunTick)
@@ -96,12 +117,16 @@ func (d *Dispatcher) Start() {
 	}()
 }
 
-// Close stops auto-run and waits for a card it is starting.
+// Close stops auto-run and the syncs with projects, and waits for a card auto-run is starting.
 func (d *Dispatcher) Close() {
 	d.once.Do(func() { close(d.stop) })
-	select {
-	case <-d.done:
-	case <-time.After(closeTimeout):
+	limit := time.After(closeTimeout)
+	for _, done := range []chan struct{}{d.done, d.projectsDone} {
+		select {
+		case <-done:
+		case <-limit:
+			return
+		}
 	}
 }
 
@@ -136,7 +161,7 @@ func (d *Dispatcher) ListBoards(projectID string) ([]protocol.Board, error) {
 	return []protocol.Board{b}, nil
 }
 
-// UpsertBoard creates a board (no ID) or replaces a board's settings; the project and creation time stay. Another provider also takes the model, and a mode it does not have, from the cards that have yet to start on it. Auto-run only changes through SetAutoRun, which needs more permission: a new board starts with it off, and an edit keeps it.
+// UpsertBoard creates a board (no ID) or replaces a board's settings; the project, the creation time and the GitHub project stay. Another provider also takes the model, and a mode it does not have, from the cards that have yet to start on it. Auto-run only changes through SetAutoRun, which needs more permission: a new board starts with it off, and an edit keeps it.
 func (d *Dispatcher) UpsertBoard(b protocol.Board) (protocol.Board, error) {
 	b.Name = strings.TrimSpace(b.Name)
 	if b.Name == "" {
@@ -151,14 +176,14 @@ func (d *Dispatcher) UpsertBoard(b protocol.Board) (protocol.Board, error) {
 			d.mu.Unlock()
 			return protocol.Board{}, fmt.Errorf("project %q not found", b.ProjectID)
 		}
-		b.ID, b.CreatedAt = newBoardID(), time.Time{}
+		b.ID, b.CreatedAt, b.Project = newBoardID(), time.Time{}, nil
 	} else {
 		cur, err := d.board(b.ID)
 		if err != nil {
 			d.mu.Unlock()
 			return protocol.Board{}, err
 		}
-		b.ProjectID, b.CreatedAt, b.AutoRun = cur.ProjectID, cur.CreatedAt, cur.AutoRun
+		b.ProjectID, b.CreatedAt, b.AutoRun, b.Project = cur.ProjectID, cur.CreatedAt, cur.AutoRun, cur.Project
 		if cards, err = d.fitCards(cur, b); err != nil {
 			d.mu.Unlock()
 			return protocol.Board{}, err
@@ -286,8 +311,112 @@ func (d *Dispatcher) Card(cardID string) (protocol.BoardCard, error) {
 	return d.withNeedsYou(c), nil
 }
 
+// AddIssueCard adds a card for issue last in To do of c.BoardID, with what c leaves empty taken from the issue. When a board of the project already has one, in whatever column, that one is returned.
+func (d *Dispatcher) AddIssueCard(ctx context.Context, c protocol.BoardCard, issue protocol.ForgeIssue) (protocol.BoardCard, error) {
+	if c.ID != "" {
+		return protocol.BoardCard{}, errors.New("a card that exists cannot be made from an issue")
+	}
+	if issue.Number <= 0 && issue.Identifier == "" {
+		return protocol.BoardCard{}, errors.New("the issue needs a number or a key")
+	}
+	b, err := d.board(c.BoardID)
+	if err != nil {
+		return protocol.BoardCard{}, err
+	}
+	ref := protocol.BoardCardIssueOf(issue)
+	if have, ok, err := d.issueCard(b.ProjectID, ref); err != nil || ok {
+		return d.withNeedsYou(have), err
+	}
+	if strings.TrimSpace(c.Title) == "" {
+		c.Title = issue.Title
+	}
+	if strings.TrimSpace(c.Prompt) == "" {
+		c.Prompt = shortIssuePrompt(d.ops.IssuePrompt(ctx, b, issue), issue)
+	}
+	c.Issue = &ref
+	return d.saveCard(c, b.ProjectID)
+}
+
+// shortIssuePrompt cuts a prompt to what a card holds, and says where the rest is.
+func shortIssuePrompt(prompt string, issue protocol.ForgeIssue) string {
+	if len(prompt) <= protocol.MaxBoardCardPromptRunes {
+		return prompt
+	}
+	// Fast ASCII check on the first MaxBoardCardPromptRunes+1 bytes.
+	exceeds := false
+	ascii := true
+	checkN := protocol.MaxBoardCardPromptRunes + 1
+	for i := 0; i < checkN; i++ {
+		if prompt[i] >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		exceeds = true
+	} else {
+		n := 0
+		for range prompt {
+			n++
+			if n > protocol.MaxBoardCardPromptRunes {
+				exceeds = true
+				break
+			}
+		}
+	}
+	if !exceeds {
+		return prompt
+	}
+	note := "\n\n[Shortened. Read the whole issue: " + cmp.Or(issue.URL, protocol.BoardCardIssueOf(issue).Ref()) + "]"
+	keep := max(0, protocol.MaxBoardCardPromptRunes-utf8.RuneCountInString(note))
+	cut := 0
+	if keep > 0 {
+		if ascii {
+			cut = keep
+		} else {
+			n := 0
+			for idx := range prompt {
+				if n == keep {
+					cut = idx
+					break
+				}
+				n++
+			}
+		}
+	}
+	return strings.TrimSpace(prompt[:cut]) + note
+}
+
+// issueCard finds the card a project has for an issue.
+func (d *Dispatcher) issueCard(projectID string, issue protocol.BoardCardIssue) (protocol.BoardCard, bool, error) {
+	list, err := d.store.ListBoards(projectID)
+	if err != nil {
+		return protocol.BoardCard{}, false, err
+	}
+	for _, b := range list {
+		cards, err := d.store.ListBoardCards(b.ID)
+		if err != nil {
+			return protocol.BoardCard{}, false, err
+		}
+		for _, c := range cards {
+			if c.Issue != nil && c.Issue.Same(issue) {
+				return c, true, nil
+			}
+		}
+	}
+	return protocol.BoardCard{}, false, nil
+}
+
 // UpsertCard adds a card last in To do (no ID) or edits a card's title, prompt, attachments and session overrides.
 func (d *Dispatcher) UpsertCard(c protocol.BoardCard) (protocol.BoardCard, error) {
+	if c.ID == "" {
+		c.Issue = nil
+	}
+	return d.saveCard(c, "")
+}
+
+// saveCard is UpsertCard. A new card with an issue is not added when projectID has one for it by now, which is then returned.
+func (d *Dispatcher) saveCard(c protocol.BoardCard, projectID string) (protocol.BoardCard, error) {
 	c, err := protocol.NormalizeBoardCard(c)
 	if err != nil {
 		return protocol.BoardCard{}, err
@@ -299,6 +428,12 @@ func (d *Dispatcher) UpsertCard(c protocol.BoardCard) (protocol.BoardCard, error
 			d.mu.Unlock()
 			return protocol.BoardCard{}, err
 		}
+		if c.Issue != nil {
+			if have, ok, err := d.issueCard(projectID, *c.Issue); err != nil || ok {
+				d.mu.Unlock()
+				return d.withNeedsYou(have), err
+			}
+		}
 		order, err := d.lastOrder(c.BoardID, protocol.BoardTodo, "")
 		if err != nil {
 			d.mu.Unlock()
@@ -306,7 +441,7 @@ func (d *Dispatcher) UpsertCard(c protocol.BoardCard) (protocol.BoardCard, error
 		}
 		saved, err = d.store.SaveBoardCard(protocol.BoardCard{
 			ID: newCardID(), BoardID: c.BoardID, Title: c.Title, Prompt: c.Prompt, Attachments: c.Attachments,
-			Status: protocol.BoardTodo, Order: order, Provider: c.Provider, Model: c.Model, ModeID: c.ModeID,
+			Status: protocol.BoardTodo, Order: order, Provider: c.Provider, Model: c.Model, ModeID: c.ModeID, Issue: c.Issue,
 		})
 		if err != nil {
 			d.mu.Unlock()
@@ -334,6 +469,10 @@ func (d *Dispatcher) UpsertCard(c protocol.BoardCard) (protocol.BoardCard, error
 func (d *Dispatcher) DeleteCard(cardID string) error {
 	d.mu.Lock()
 	c, err := d.card(cardID)
+	var b *protocol.Board
+	if err == nil {
+		b, err = d.skipItem(c)
+	}
 	if err == nil {
 		err = d.store.DeleteBoardCard(cardID)
 	}
@@ -341,7 +480,7 @@ func (d *Dispatcher) DeleteCard(cardID string) error {
 	if err != nil {
 		return err
 	}
-	d.ops.Changed(protocol.BoardChanged{BoardID: c.BoardID, DeletedCardIDs: []string{cardID}})
+	d.ops.Changed(protocol.BoardChanged{BoardID: c.BoardID, Board: b, DeletedCardIDs: []string{cardID}})
 	d.Kick()
 	return nil
 }
@@ -361,20 +500,10 @@ func (d *Dispatcher) MoveCard(req protocol.BoardCardMoveRequest) (protocol.Board
 		d.mu.Unlock()
 		return protocol.BoardCard{}, errors.New("the card has not started: start it instead of moving it to in progress")
 	}
-	order := 0.0
-	if req.Order != nil {
-		order = *req.Order
-	} else if order, err = d.lastOrder(c.BoardID, req.Status, c.ID); err != nil {
+	if err := d.place(&c, req.Status, req.Order); err != nil {
 		d.mu.Unlock()
 		return protocol.BoardCard{}, err
 	}
-	if req.Status != protocol.BoardDone {
-		c.FinishedAt = nil
-	} else if c.Status != protocol.BoardDone {
-		now := d.now()
-		c.FinishedAt = &now
-	}
-	c.Status, c.Order = req.Status, order
 	saved, err := d.store.SaveBoardCard(c)
 	d.mu.Unlock()
 	if err != nil {
@@ -383,6 +512,25 @@ func (d *Dispatcher) MoveCard(req protocol.BoardCardMoveRequest) (protocol.Board
 	d.mirror(saved)
 	d.cardsChanged(saved)
 	return d.withNeedsYou(saved), nil
+}
+
+// place puts c into a column at an order (nil: last). The caller holds d.mu and saves c.
+func (d *Dispatcher) place(c *protocol.BoardCard, status protocol.WorkspaceBoardStatus, order *float64) error {
+	if order == nil {
+		last, err := d.lastOrder(c.BoardID, status, c.ID)
+		if err != nil {
+			return err
+		}
+		order = &last
+	}
+	if status != protocol.BoardDone {
+		c.FinishedAt = nil
+	} else if c.Status != protocol.BoardDone {
+		now := d.now()
+		c.FinishedAt = &now
+	}
+	c.Status, c.Order = status, *order
+	return nil
 }
 
 // StartCard starts a To do card: in its own worktree workspace and session, or with req.SessionID in that session's chat. The card enters in progress at once; a failed start returns it to To do with the error.
@@ -646,7 +794,7 @@ func (d *Dispatcher) nextAutoRunCard(boardID string) (protocol.BoardCard, bool) 
 	return PickAutoRun(cards, b.AutoRun.EffectiveConcurrency())
 }
 
-// PickAutoRun picks the top To do card that auto-run may start among a board's cards, while fewer than concurrency are in progress (cards waiting on the user count). Cards whose last start failed are left for the user.
+// PickAutoRun picks the top To do card that auto-run may start among a board's cards, while fewer than concurrency are in progress (cards waiting on the user count, those that somebody works on without a session do not). Cards whose last start failed and those with ByHand are left for the user.
 func PickAutoRun(cards []protocol.BoardCard, concurrency int) (protocol.BoardCard, bool) {
 	if concurrency <= 0 {
 		return protocol.BoardCard{}, false
@@ -658,12 +806,15 @@ func PickAutoRun(cards []protocol.BoardCard, concurrency int) (protocol.BoardCar
 		c := &cards[i]
 		switch c.Status {
 		case protocol.BoardInProgress:
+			if !c.Started() {
+				continue
+			}
 			running++
 			if running >= concurrency {
 				return protocol.BoardCard{}, false
 			}
 		case protocol.BoardTodo:
-			if c.StartedAt != nil || c.Error != "" {
+			if c.StartedAt != nil || c.Error != "" || c.ByHand {
 				continue
 			}
 			if bestIdx < 0 {
@@ -1101,6 +1252,7 @@ func (d *Dispatcher) cardsChanged(cards ...protocol.BoardCard) {
 	}
 	d.ops.Changed(protocol.BoardChanged{BoardID: cards[0].BoardID, Cards: out})
 	d.Kick()
+	d.kickProject(cards[0].BoardID)
 }
 
 func newBoardID() string { return "brd-" + uuid.NewString()[:8] }

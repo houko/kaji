@@ -5,6 +5,8 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -78,6 +80,36 @@ func (p *plainProvider) RunTurn(ctx context.Context, req providers.TurnRequest, 
 	p.prompts = append(p.prompts, req.Prompt)
 	p.mu.Unlock()
 	return p.Provider.RunTurn(ctx, req, sink)
+}
+
+// longTurnProvider is the demo agent with a turn that makes more tool calls than one page of the timeline holds and then ends with err. Later turns, and the same prompt sent again, just answer.
+type longTurnProvider struct {
+	*providers.MockProvider
+	err  error
+	once sync.Once
+}
+
+func (p *longTurnProvider) ID() string { return "long-test" }
+
+func (p *longTurnProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
+	s := p.MockProvider.Snapshot(ctx)
+	s.Provider = "long-test"
+	return s
+}
+
+func (p *longTurnProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (res providers.TurnResult, err error) {
+	if strings.Contains(req.Prompt, "long") {
+		p.once.Do(func() { err = p.err })
+	}
+	if err == nil {
+		return p.MockProvider.RunTurn(ctx, req, sink)
+	}
+	for i := range 600 {
+		id := fmt.Sprintf("call-%d", i)
+		sink.OnToolCallStart(id, "Read", &protocol.ToolCallDetail{Command: id})
+		sink.OnToolCallUpdate(id, protocol.ToolCallCompleted, &protocol.ToolCallDetail{Command: id, Output: "ok"})
+	}
+	return providers.TurnResult{}, err
 }
 
 func newCompactionManager(t *testing.T, extra ...providers.Provider) *Manager {
@@ -263,6 +295,23 @@ func TestOverflowCompactsAndSendsThePromptAgain(t *testing.T) {
 	compactions := compactionRows(rows)
 	if len(compactions) != 1 || compactions[0].Compaction.Trigger != protocol.CompactionOverflow {
 		t.Fatalf("compactions = %+v", compactions)
+	}
+}
+
+// An overflow after hours of work is the usual one, so the prompt is found however many rows the turn has.
+func TestOverflowOfALongTurnCompactsAndSendsThePromptAgain(t *testing.T) {
+	p := &longTurnProvider{MockProvider: fastMock(), err: &providers.ContextWindowExceededError{Message: "ran out of room"}}
+	mgr := newCompactionManager(t, p)
+	ag := createSession(t, mgr, "long-test", "hello")
+	waitSession(t, mgr, ag.ID, idleAfter(0))
+	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "a long migration"}); err != nil {
+		t.Fatal(err)
+	}
+	snap := waitSession(t, mgr, ag.ID, func(s protocol.SessionSnapshot) bool {
+		return s.Status == protocol.SessionStatusError || idleAfter(1)(s) && strings.Contains(s.LastAssistantText, "a long migration")
+	})
+	if snap.Status == protocol.SessionStatusError {
+		t.Fatalf("the session stopped with %q after %d compactions", snap.LastError, snap.CompactionCount)
 	}
 }
 
@@ -490,4 +539,100 @@ func TestWaitAfterCompactingAStoppedSession(t *testing.T) {
 	}
 	// The next stopped turn is reported again.
 	stop()
+}
+
+// gatedCompactor holds each compaction until release is closed or the compaction is stopped.
+type gatedCompactor struct {
+	overflowProvider
+	release chan struct{}
+}
+
+func (p *gatedCompactor) Compact(ctx context.Context, req providers.CompactRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	select {
+	case <-p.release:
+		return p.overflowProvider.Compact(ctx, req, sink)
+	case <-ctx.Done():
+		return providers.TurnResult{}, ctx.Err()
+	}
+}
+
+// A message taken from the queue that cannot start yet goes back to its place, ahead of what was sent after it.
+func TestQueueKeepsItsOrderWhenACompactionEndsUnderARestartHold(t *testing.T) {
+	p := &gatedCompactor{overflowProvider: overflowProvider{MockProvider: fastMock()}, release: make(chan struct{})}
+	mgr := newCompactionManager(t, p)
+	ag := createSession(t, mgr, "overflow-test", "hello")
+	waitSession(t, mgr, ag.ID, idleAfter(0))
+	if _, err := mgr.Compact(protocol.SessionCompactRequest{SessionID: ag.ID}); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"first", "second"} {
+		if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mgr.HoldTurns(true)
+	close(p.release)
+	snap := waitSession(t, mgr, ag.ID, func(s protocol.SessionSnapshot) bool {
+		return s.Status == protocol.SessionStatusIdle && s.CompactionCount == 1 && len(s.QueuedMessages) == 2
+	})
+	if got := queuedTexts(snap); !slices.Equal(got, []string{"first", "second"}) {
+		t.Fatalf("queue = %q", got)
+	}
+	mgr.HoldTurns(false)
+	waitFor(t, "both messages to run", func() bool { prompts, _ := p.received(); return len(prompts) == 3 })
+	if prompts, _ := p.received(); !slices.Equal(prompts, []string{"hello", "first", "second"}) {
+		t.Fatalf("prompts = %q", prompts)
+	}
+}
+
+// Stopping the compaction of an overflowed turn stops that turn's prompt too, also when a message interrupts it.
+func TestMessageThatInterruptsAnOverflowCompactionReplacesThePrompt(t *testing.T) {
+	p := &gatedCompactor{overflowProvider: overflowProvider{MockProvider: fastMock()}, release: make(chan struct{})}
+	mgr := newCompactionManager(t, p)
+	ag := createSession(t, mgr, "overflow-test", "hello")
+	waitSession(t, mgr, ag.ID, idleAfter(0))
+	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "a big refactor"}); err != nil {
+		t.Fatal(err)
+	}
+	waitSession(t, mgr, ag.ID, func(s protocol.SessionSnapshot) bool {
+		return strings.HasPrefix(s.ActiveTurnID, compactTurnPrefix)
+	})
+	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "do this instead", ActiveTurnBehavior: protocol.ActiveTurnInterrupt}); err != nil {
+		t.Fatal(err)
+	}
+	waitSession(t, mgr, ag.ID, func(s protocol.SessionSnapshot) bool {
+		return s.Status == protocol.SessionStatusIdle && len(s.QueuedMessages) == 0 && strings.Contains(s.LastAssistantText, "do this instead")
+	})
+	if prompts, _ := p.received(); !slices.Equal(prompts, []string{"hello", "a big refactor", "do this instead"}) {
+		t.Fatalf("prompts = %q", prompts)
+	}
+}
+
+// Whoever waits for the end of a session's work must hear of it also when the last thing it did was to compact.
+func TestTurnBeforeACompactionIsReportedAsSettled(t *testing.T) {
+	mgr := newCompactionManager(t)
+	mgr.SetAutoCompactDefault(func() protocol.AutoCompactConfig {
+		return protocol.AutoCompactConfig{Enabled: true, ThresholdPercent: 85}
+	})
+	events := make(chan TurnSettled, 8)
+	mgr.Subscribe("watch", Listener{OnTurnSettled: func(ev TurnSettled) { events <- ev }})
+	createSession(t, mgr, "demo", "fill context with the whole repository")
+	next := func(what string) TurnSettled {
+		t.Helper()
+		select {
+		case ev := <-events:
+			return ev
+		case <-time.After(15 * time.Second):
+			t.Fatalf("nobody was told of %s", what)
+			return TurnSettled{}
+		}
+	}
+	turn := next("the turn")
+	if !turn.Continues || turn.Failed {
+		t.Fatalf("the turn ended as %+v, want a compaction to follow", turn)
+	}
+	end := next("the end of the work")
+	if end.TurnID != turn.TurnID || end.Continues || end.Failed || end.Canceled || end.Session.Status != protocol.SessionStatusIdle || end.Session.CompactionCount != 1 {
+		t.Fatalf("after the compaction: %+v", end)
+	}
 }

@@ -39,6 +39,8 @@ type Service struct {
 	GitHubToken func(ctx context.Context) string
 	// GitHubURL replaces https://github.com (tests).
 	GitHubURL string
+	// WorktreeRoot returns the folder new worktrees go to, "" for beside their repository (see WorktreeDir).
+	WorktreeRoot func() string
 
 	fetches singleflight.Group
 	// fetchedAt is when FetchUpstream last brought each remote-tracking branch up to date.
@@ -61,6 +63,8 @@ type Service struct {
 
 	// foundPRs is the pull request each checkout's branch had when the forge last answered, as a foundPR by cwd.
 	foundPRs sync.Map
+
+	folderSearches folderSearches
 }
 
 type foundPR struct {
@@ -281,7 +285,9 @@ func (s *Service) ReadStatus(ctx context.Context, cwd string, baseBranch string)
 		return st, err
 	}
 	// Best-effort change request detection through the forge that hosts origin (gh, glab, or tea). When origin is not on a recognized forge, gh still gets a chance to resolve the PR, as it did before forges were resolved per remote.
-	st.Forge = s.ForgeInfo(ctx, cwd)
+	origin := s.RemoteURL(ctx, cwd)
+	st.HasOrigin = origin != ""
+	st.Forge = s.forgeOf(ctx, origin)
 	if ctx.Err() != nil {
 		return st, ctx.Err()
 	}
@@ -384,7 +390,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 		pwg.Add(2)
 		go func() {
 			defer pwg.Done()
-			out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z")
+			out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z")
 		}()
 		go func() {
 			defer pwg.Done()
@@ -395,7 +401,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 		}()
 		pwg.Wait()
 	} else {
-		out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z")
+		out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z")
 	}
 	if err == nil {
 		lines := strings.Split(out, "\x00")
@@ -417,6 +423,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 					st.Behind, _ = strconv.Atoi(strings.TrimPrefix(parts[1], "-"))
 				}
 			case strings.HasPrefix(line, "1 ") || strings.HasPrefix(line, "2 "):
+				st.ChangedFiles++
 				fields := strings.Fields(line)
 				if len(fields) >= 2 && len(fields[1]) == 2 {
 					xy := fields[1]
@@ -432,6 +439,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 					i++
 				}
 			case strings.HasPrefix(line, "? "):
+				st.ChangedFiles++
 				st.Untracked++
 				p := line[2:]
 				if strings.HasSuffix(p, "/") {
@@ -440,6 +448,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 					untrackedPaths = append(untrackedPaths, p)
 				}
 			case strings.HasPrefix(line, "u "):
+				st.ChangedFiles++
 				// u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>
 				if fields := strings.SplitN(line, " ", 11); len(fields) == 11 {
 					st.ConflictFiles = append(st.ConflictFiles, fields[10])
@@ -1102,9 +1111,7 @@ func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targ
 		branch = AutoBranchName("workspace")
 	}
 	if targetDir == "" {
-		parent := filepath.Dir(repoRoot)
-		slug := sanitizeSlug(branch)
-		targetDir = filepath.Join(parent, filepath.Base(repoRoot)+"-wt-"+slug)
+		targetDir = s.WorktreeDir(repoRoot, branch)
 	}
 	if err := os.MkdirAll(filepath.Dir(targetDir), 0o755); err != nil {
 		return "", err
@@ -1151,7 +1158,8 @@ func (s *Service) RemoveWorktree(ctx context.Context, repoRoot, worktreeDir stri
 	if err != nil {
 		return err
 	}
-	args := []string{"worktree", "remove"}
+	// git looks for new files the way git status does, so a user who has it leave them out would lose them.
+	args := []string{"-c", "status.showUntrackedFiles=normal", "worktree", "remove"}
 	if force {
 		args = append(args, "--force")
 	}
@@ -1270,7 +1278,7 @@ func (s *Service) refuseLosingWork(ctx context.Context, worktreeDir string) erro
 	if err != nil {
 		return err
 	}
-	out, err := runGit(ctx, worktreeDir, "status", "--porcelain")
+	out, err := runGit(ctx, worktreeDir, "status", "--porcelain", "--untracked-files=normal")
 	var begun, changed, untracked bool
 	for line := range strings.Lines(out) {
 		switch {
@@ -1338,12 +1346,7 @@ func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) (*protocol.Pul
 		Author           struct {
 			Login string `json:"login"`
 		} `json:"author"`
-		StatusCheckRollup []struct {
-			Name       string `json:"name"`
-			Status     string `json:"status"`
-			Conclusion string `json:"conclusion"`
-			DetailsURL string `json:"detailsUrl"`
-		} `json:"statusCheckRollup"`
+		StatusCheckRollup ghStatusRollup `json:"statusCheckRollup"`
 	}
 	if err := json.Unmarshal(out, &raw); err != nil {
 		return nil, err
@@ -1365,14 +1368,7 @@ func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) (*protocol.Pul
 		Draft:      raw.IsDraft,
 		UpdatedAt:  time.Now().UTC(),
 	}
-	for _, c := range raw.StatusCheckRollup {
-		pr.Checks = append(pr.Checks, protocol.CICheck{
-			Name:       c.Name,
-			Status:     strings.ToLower(c.Status),
-			Conclusion: strings.ToLower(c.Conclusion),
-			URL:        c.DetailsURL,
-		})
-	}
+	pr.Checks = raw.StatusCheckRollup.checks()
 	return pr, nil
 }
 

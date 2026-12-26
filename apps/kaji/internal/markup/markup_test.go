@@ -135,3 +135,27 @@ func TestDraw(t *testing.T) {
 		t.Fatalf("%d numbers drawn for 3 notes", texts)
 	}
 }
+
+func TestPenImmutabilityOnFork(t *testing.T) {
+	base := Begin(Pen, core.Point{X: 0, Y: 0}).To(core.Point{X: 10, Y: 0}, 2)
+	branchA := base.To(core.Point{X: 20, Y: 10}, 2).To(core.Point{X: 30, Y: 10}, 2)
+	branchB := base.To(core.Point{X: 20, Y: -10}, 2).To(core.Point{X: 30, Y: -10}, 2)
+	if len(base.Points) != 2 {
+		t.Fatalf("base mutated: %v", base.Points)
+	}
+	if branchA.Points[2] != (core.Point{X: 20, Y: 10}) || branchB.Points[2] != (core.Point{X: 20, Y: -10}) {
+		t.Fatalf("branches interfered: A=%v B=%v", branchA.Points, branchB.Points)
+	}
+}
+
+func TestSheetImmutabilityOnBranch(t *testing.T) {
+	var s Sheet
+	for i := range 20 {
+		s, _ = s.Add(Begin(Box, core.Point{X: core.Points(i), Y: 0}))
+	}
+	a, idA := s.Add(Begin(Arrow, core.Point{X: 1, Y: 1}))
+	b, idB := s.Add(Begin(Note, core.Point{X: 2, Y: 2}))
+	if len(s.Marks()) != 20 || a.Marks()[20].ID != idA || b.Marks()[20].ID != idB || a.Marks()[20].Tool != Arrow || b.Marks()[20].Tool != Note {
+		t.Fatalf("sheet branch interfered: A=%+v B=%+v", a.Marks()[20], b.Marks()[20])
+	}
+}

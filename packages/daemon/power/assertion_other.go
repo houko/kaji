@@ -9,3 +9,5 @@ const assertionSupported = false
 func acquireAssertion(func(error)) (Assertion, error) {
 	return nil, errors.New("keeping the computer awake is not supported on this platform")
 }
+
+func acquireDisplayAssertion(lost func(error)) (Assertion, error) { return acquireAssertion(lost) }

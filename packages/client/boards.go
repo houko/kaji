@@ -39,6 +39,13 @@ func (c *Client) UpsertBoardCard(ctx context.Context, card protocol.BoardCard) (
 	return out, err
 }
 
+// AddIssueCard adds a card for issue to card.BoardID, or returns the one a board of its project already has. What card leaves empty comes from the issue and the project's issue prompt.
+func (c *Client) AddIssueCard(ctx context.Context, card protocol.BoardCard, issue protocol.ForgeIssue) (protocol.BoardCard, error) {
+	var out protocol.BoardCard
+	err := c.Call(ctx, protocol.MsgBoardCardUpsertReq, protocol.BoardCardUpsertRequest{Card: card, Issue: &issue}, &out)
+	return out, err
+}
+
 // DeleteBoardCard deletes a card.
 func (c *Client) DeleteBoardCard(ctx context.Context, cardID string) error {
 	return c.Call(ctx, protocol.MsgBoardCardDeleteReq, protocol.BoardCardDeleteRequest{CardID: cardID}, nil)
@@ -76,5 +83,33 @@ func (c *Client) AcceptBoardCard(ctx context.Context, cardID string) (protocol.B
 func (c *Client) SetBoardAutoRun(ctx context.Context, boardID string, enabled bool, concurrency int) (protocol.Board, error) {
 	var out protocol.Board
 	err := c.Call(ctx, protocol.MsgBoardAutoRunSetReq, protocol.BoardAutoRunSetRequest{BoardID: boardID, Enabled: enabled, Concurrency: concurrency}, &out)
+	return out, err
+}
+
+// BoardProjects lists the open GitHub projects of owner, or of the owner of the board's repository when that is empty.
+func (c *Client) BoardProjects(ctx context.Context, boardID, owner string) ([]protocol.BoardProject, error) {
+	var out protocol.BoardProjectListResponse
+	err := c.Call(ctx, protocol.MsgBoardProjectListReq, protocol.BoardProjectListRequest{BoardID: boardID, Owner: owner}, &out)
+	return out.Projects, err
+}
+
+// SetBoardProject puts a board in step with a GitHub project, or ends that when req names none.
+func (c *Client) SetBoardProject(ctx context.Context, req protocol.BoardProjectSetRequest) (protocol.Board, error) {
+	var out protocol.Board
+	err := c.Call(ctx, protocol.MsgBoardProjectSetReq, req, &out)
+	return out, err
+}
+
+// SyncBoardProject syncs a board with its GitHub project now.
+func (c *Client) SyncBoardProject(ctx context.Context, boardID string) (protocol.Board, error) {
+	var out protocol.Board
+	err := c.Call(ctx, protocol.MsgBoardProjectSyncReq, protocol.BoardProjectSyncRequest{BoardID: boardID}, &out)
+	return out, err
+}
+
+// AddBoardCardToProject adds a card to the GitHub project of its board.
+func (c *Client) AddBoardCardToProject(ctx context.Context, cardID string) (protocol.BoardCard, error) {
+	var out protocol.BoardCard
+	err := c.Call(ctx, protocol.MsgBoardProjectAddReq, protocol.BoardProjectAddRequest{CardID: cardID}, &out)
 	return out, err
 }

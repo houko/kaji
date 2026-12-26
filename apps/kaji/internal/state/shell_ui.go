@@ -122,7 +122,9 @@ type ShellUIState struct {
 	// ShortcutsRebind counts the requests to bind the app's shortcuts again, ahead of the keys a view that was just shown bound for itself.
 	ShortcutsRebind *core.Signal[int]
 	// QuickTask shows or hides the quick task panel, nil where the app opens none. SystemKeys are the registrations of the ScopeSystem actions that have a key, by action ID.
-	QuickTask           *core.Signal[func()]
+	QuickTask *core.Signal[func()]
+	// WindowPicture takes a picture of the window in front into the message being written, nil where the app cannot.
+	WindowPicture       *core.Signal[func()]
 	SystemKeys          *core.Signal[map[string]*core.HotKey]
 	ShortcutOverrides   *core.Persisted[map[string]string]
 	OnboardingCompleted *core.Persisted[bool]
@@ -224,9 +226,13 @@ type ShellUIState struct {
 	DirtyClose       *core.Signal[*DirtyCloseRequest]
 	ShortcutCapture  *core.Signal[string]
 	OpenWindowWithWS func(workspaceID string)
+	// EditorPlaces are where the files of the source editor were left, while the app runs.
+	EditorPlaces map[EditorFile]EditorPlace
 
 	sessions       map[string]*workspaceLayoutState
 	pendingRestore map[string]bool
+	// unreadFiles are the stored editor tabs whose files a workspace's host was not reached for. The layout keeps them until they are read (resumeRestore).
+	unreadFiles map[string][]string
 	// paneBefore is the pane TogglePane leaves when it shows another.
 	paneBefore    PaneKind
 	switching     bool
@@ -254,6 +260,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		ThemeVariant:              core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
 		ShortcutsRebind:           core.NewSignal(cx, 0),
 		QuickTask:                 core.NewSignalFunc[func()](cx, nil, nil),
+		WindowPicture:             core.NewSignalFunc[func()](cx, nil, nil),
 		SystemKeys:                core.NewSignalFunc[map[string]*core.HotKey](cx, nil, nil),
 		ShortcutOverrides:         core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),
 		OnboardingCompleted:       core.NewPersisted(cx, "kaji.onboardingCompleted", false, core.PersistOptions{}),
@@ -309,8 +316,10 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		FocusMode:                 core.NewSignal(cx, false),
 		DirtyClose:                core.NewSignal[*DirtyCloseRequest](cx, nil),
 		ShortcutCapture:           core.NewSignal(cx, ""),
+		EditorPlaces:              map[EditorFile]EditorPlace{},
 		sessions:                  map[string]*workspaceLayoutState{},
 		pendingRestore:            map[string]bool{},
+		unreadFiles:               map[string][]string{},
 		preferSession:             map[string]string{},
 		pendingWorktreeRemoval:    map[string]bool{},
 	}
@@ -576,7 +585,7 @@ func (sh *ShellUIState) inspectArchiveRisks(targets []protocol.Workspace, done f
 		var wg sync.WaitGroup
 		sem := make(chan struct{}, archiveInspectConcurrency)
 		for i, w := range targets {
-			if cl == nil || w.Kind != protocol.WorkspaceKindWorktree {
+			if cl == nil || !w.OwnsWorktree() {
 				continue
 			}
 			wg.Add(1)
@@ -645,7 +654,7 @@ func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, remov
 			}
 			var worktrees []protocol.Workspace
 			for _, ws := range archived {
-				if removeWorktrees && ws.Kind == protocol.WorkspaceKindWorktree {
+				if removeWorktrees && ws.OwnsWorktree() {
 					worktrees = append(worktrees, ws)
 					sh.pendingWorktreeRemoval[ws.ID] = true
 				}

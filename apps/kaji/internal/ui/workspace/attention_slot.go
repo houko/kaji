@@ -61,7 +61,7 @@ func AttentionSlot(cx *core.Scope, app *state.AppState) core.Node {
 				OnBlur:    func() { focused.Set(false) },
 				Style: core.Style{
 					Width:        core.Pct(100),
-					MaxWidth:     core.Pt(760),
+					MaxWidth:     app.Chat.MaxWidth(760),
 					Padding:      core.All(12),
 					CornerRadius: 10,
 					BorderWidth:  1,

@@ -126,14 +126,16 @@ func referenceItems(cx *core.Scope, actions []referenceAction) []core.Node {
 	return out
 }
 
-// referenceLinkMenu is the menu of a link in a text (textview.View.LinkMenu): referenceActions for a file, as classify tells, and the built-in items for the rest. The menu is made as the text renders, which must not depend on what it reads.
+// referenceLinkMenu is the menu of a link in a text (textview.View.LinkMenu): referenceActions for a file, as classify tells, and webLinkMenu for the rest. The menu is made as the text renders, which must not depend on what it reads.
 func referenceLinkMenu(cx *core.Scope, app *state.AppState, classify func(url string) chatview.Link) func(string, []core.MenuItem) []core.MenuItem {
+	web := webLinkMenu(cx, app)
 	return func(url string, items []core.MenuItem) []core.MenuItem {
 		return core.Untracked(cx, func() []core.MenuItem {
-			if classify(url).Kind != chatview.LinkFile {
-				return items
+			l := classify(url)
+			if l.Kind != chatview.LinkFile {
+				return web(url, items)
 			}
-			return referencePopup(cx, referenceActions(cx, app, func() chatview.Link { return classify(url) }))
+			return referencePopup(cx, referenceActions(cx, app, func() chatview.Link { return l }))
 		})
 	}
 }

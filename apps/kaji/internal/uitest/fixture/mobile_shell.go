@@ -28,7 +28,7 @@ func TabSelected(t *testing.T, app *nsgotest.App, tab string) {
 	})
 }
 
-// MobileTabSelector names a tab of the phone's tab bar: tab-control, tab-spaces or tab-team.
+// MobileTabSelector names a tab of the phone's tab bar: tab-control, tab-spaces, tab-team or tab-hosts.
 func MobileTabSelector(tab string) string { return "id:tab-bar >> id:" + tab }
 
 // PressCompose presses the phone's compose key, which takes input once the host has answered.

@@ -7,15 +7,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/daemon/mcp/signintest"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// SharedMcpServers adds an MCP server in Settings whose header names a secret, sees the test that follows saving list its tools and a session get it, adds a command that does not exist, and turns the first server off.
+// SharedMcpServers adds an MCP server in Settings whose header names a secret, sees the test that follows saving list its tools and a session get it, adds a command that does not exist, signs in to one that asks for it, and turns the first server off.
 func SharedMcpServers(t *testing.T) {
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "docs", Version: "1"}, nil)
 	for _, name := range []string{"search_docs", "read_page"} {
@@ -65,6 +67,34 @@ func SharedMcpServers(t *testing.T) {
 	app.WaitFor("id:settings-mcp-row-notes >> text:/not found/", 15*time.Second)
 	app.Settle()
 	app.Screenshot("shared-mcp/list")
+
+	// A server that asks for a sign-in gets one in the browser, and the row offers to end it again.
+	wiki := signintest.Start(t)
+	app.Press("id:settings-mcp-add")
+	app.Type("id:settings-mcp-name", "wiki")
+	app.Type("id:settings-mcp-target", wiki.MCPURL())
+	app.Press("id:settings-mcp-save")
+	app.WaitFor("id:settings-mcp-row-wiki >> text:Asks for a sign-in", 15*time.Second)
+	app.Settle()
+	app.Screenshot("shared-mcp/asks-for-sign-in")
+	app.Press("id:settings-mcp-sign-in-wiki")
+	page := func() (page string) {
+		for _, u := range app.OpenedURLs {
+			if strings.HasPrefix(u, wiki.URL) {
+				page = u
+			}
+		}
+		return page
+	}
+	app.WaitUntil(10*time.Second, func() bool { return page() != "" })
+	signintest.Open(t, page())
+	app.WaitFor("id:settings-mcp-row-wiki >> text:Works, 1 tool", 15*time.Second)
+	app.WaitFor("id:settings-mcp-sign-out-wiki", 5*time.Second)
+	app.WaitForGone("id:settings-mcp-sign-in-wiki", 5*time.Second)
+	app.Settle()
+	app.Screenshot("shared-mcp/signed-in")
+	app.Press("id:settings-mcp-sign-out-wiki")
+	app.WaitFor("id:settings-mcp-row-wiki >> text:Asks for a sign-in", 15*time.Second)
 
 	// A session of any workspace gets the server without naming it.
 	dir, err := os.MkdirTemp("/tmp", "shared-mcp-")

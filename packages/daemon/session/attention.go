@@ -23,13 +23,20 @@ type AttentionSignal struct {
 	Message string
 }
 
-// raisesAttention reports whether the session's attention is announced; sub-agents report to their parent instead of the user, as Paseo's delegated sessions do.
-func raisesAttention(s protocol.SessionSnapshot) bool {
-	return s.ParentSessionID == "" && !s.Archived
+// raisesAttention reports whether the session's attention is announced; sub-agents report to their parent instead of the user, as Paseo's delegated sessions do, unless that parent is gone, archived or closed and hears nothing. The caller holds no session's lock.
+func (m *Manager) raisesAttention(s protocol.SessionSnapshot) bool {
+	if s.Archived {
+		return false
+	}
+	if s.ParentSessionID == "" {
+		return true
+	}
+	parent, ok := m.Get(s.ParentSessionID)
+	return !ok || parent.Archived || parent.Status == protocol.SessionStatusClosed
 }
 
 func (m *Manager) broadcastAttention(sig AttentionSignal) {
-	if !raisesAttention(sig.Session) {
+	if !m.raisesAttention(sig.Session) {
 		return
 	}
 	ls := m.listenerSnap.Load()

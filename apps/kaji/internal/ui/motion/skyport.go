@@ -15,8 +15,14 @@ import (
 func Gilt() core.Color { return core.RGB(0xffda90) }
 func Deep() core.Color { return core.RGB(0x102039) }
 
+// Flat supplies a shared compact/flat layout memo from the root shell so mounted ornaments and dialogs do not each subscribe independently to window resize events.
+var Flat = core.NewKey[func() bool]("kaji.motion.flat", nil)
+
 // flat reports a phone, tablet or window as narrow as a phone. The compact layout is a plain console: it draws none of the world's engraving, star field or rendered models.
 func flat(cx *core.Scope) bool {
+	if fn := Flat.Use(cx); fn != nil {
+		return fn()
+	}
 	env := cx.Env()
 	w := env.Window().Width
 	return env.Idiom() == core.IdiomPhone || env.Idiom() == core.IdiomTablet || w > 0 && w < theme.CompactBreakpoint
@@ -71,7 +77,12 @@ func diamond(d *core.Drawing, x, y, r float32, c core.Color) {
 }
 
 // Sky paints the distant star field under transparent controls. Positions are deterministic so scrolling, edits and native repaints never cause flicker.
-func Sky(tint func() core.Color) core.Node {
+func Sky(tint func() core.Color) core.Node { return sky(tint, false) }
+
+// QuietSky is Sky behind text one reads: its glow and small stars, without the diamonds and rings that cross the lines.
+func QuietSky(tint func() core.Color) core.Node { return sky(tint, true) }
+
+func sky(tint func() core.Color, quiet bool) core.Node {
 	return ornament{art: core.Canvas{Style: fillCanvas(), StyleFunc: func() core.Style {
 		return core.Style{Gradients: []core.Gradient{core.LinearGradient(214, ui.Alpha(tint(), .12), core.Transparent, core.RGBA(0x5ca6b9, .08))}}
 	}, Draw: func(d *core.Drawing, s core.Size) {
@@ -88,7 +99,7 @@ func Sky(tint func() core.Color) core.Node {
 		d.Ops = slices.Grow(d.Ops, n+(n/9)*5+210)
 		wx, hy := w/997, h/983
 		// Batch all star-field diamonds into one path, then all stars into one path, avoiding per-star FillRect Path allocations.
-		if n >= 9 {
+		if n >= 9 && !quiet {
 			d.SetFillColor(diamondColor).BeginPath()
 			for i := 9; i <= n; i += 9 {
 				x, y := float32((i*631)%997)*wx, float32((i*271+i*i)%983)*hy
@@ -102,6 +113,9 @@ func Sky(tint func() core.Color) core.Node {
 			d.Rect(x, y, 1.4, 1.4)
 		}
 		d.Fill()
+		if quiet {
+			return
+		}
 
 		cx, cy := .78*w, .1*h
 		minDim := min(w, h)

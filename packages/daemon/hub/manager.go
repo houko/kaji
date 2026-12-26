@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -1909,6 +1910,33 @@ func marshalPushToken(dst []byte, token string) ([]byte, error) {
 	return append(dst, b...), nil
 }
 
+// expoTicket is the part of Expo's answer to a push that says whether it took the message; the status code is 200 either way.
+type expoTicket struct {
+	Data struct {
+		Status  string `json:"status"`
+		Details struct {
+			Error string `json:"error"`
+		} `json:"details"`
+	} `json:"data"`
+}
+
+// maxExpoAnswer bounds what is read of the answer to one push.
+const maxExpoAnswer = 64 << 10
+
+// tookExpoPush reads Expo's answer to a push to token. A token it no longer knows, as after the app was removed, never works again and is forgotten.
+func (m *Manager) tookExpoPush(answer io.Reader, token string) bool {
+	var ticket expoTicket
+	if err := json.NewDecoder(io.LimitReader(answer, maxExpoAnswer)).Decode(&ticket); err != nil || ticket.Data.Status != "error" {
+		return true
+	}
+	if ticket.Data.Details.Error == "DeviceNotRegistered" {
+		if err := m.UnregisterPushDevice(token); err != nil {
+			log.Printf("push: forget a device that is no longer registered: %v", err)
+		}
+	}
+	return false
+}
+
 func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.NotificationKind) (int, error) {
 	devices, err := m.listPushDevicesCached()
 	if err != nil {
@@ -2022,9 +2050,13 @@ func (m *Manager) sendPush(ctx context.Context, msg pushMessage, kind *protocol.
 		if err != nil {
 			return body, false
 		}
+		sent := resp.StatusCode >= 200 && resp.StatusCode < 300
+		if sent && d.isExpo {
+			sent = m.tookExpoPush(resp.Body, d.token)
+		}
 		_, _ = io.Copy(io.Discard, resp.Body)
 		_ = resp.Body.Close()
-		return body, resp.StatusCode >= 200 && resp.StatusCode < 300
+		return body, sent
 	}
 	if len(deliveries) == 1 {
 		var rdr bytes.Reader

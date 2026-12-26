@@ -66,11 +66,12 @@ type storeCache struct {
 	timelineHeadSeq map[string]int64 // MAX(seq) where retired = 0
 
 	// Bounded per-agent decoded timeline page & prompt caches (invalidated on any timeline mutation for agentID).
-	timelineGen       map[string]uint64
-	timelinePages     map[timelinePageKey]cachedTimelinePage
-	timelineCachedRow int
-	timelinePrompts   map[string][]protocol.TimelineRow
-	timelineRowMeta   map[timelineRowKey]timelineRowMeta
+	timelineGen         map[string]uint64
+	timelinePages       map[timelinePageKey]cachedTimelinePage
+	timelineCachedRow   int
+	timelinePrompts     map[string][]protocol.TimelineRow
+	timelineRetiredSeqs map[retiredSeqsKey][]int64
+	timelineRowMeta     map[timelineRowKey]timelineRowMeta
 
 	// Bounded SearchText query cache (invalidated on any session_search_text mutation).
 	searchGen   uint64
@@ -130,6 +131,59 @@ type storeCache struct {
 	pluginsByID     map[string][]byte
 	pluginListValid bool
 	pluginListRaw   [][]byte
+
+	// Usage records caches (invalidated on SaveUsageRecord).
+	usageGen          uint64
+	usageMinValid     bool
+	usageMinHasRow    bool
+	usageMinEnded     int64
+	usageTokensValid  bool
+	usageTokens       map[string]protocol.SessionUsage
+	usageHistoryCache map[uint64]cachedUsageHistory
+
+	// Shared MCP servers cache keyed by (scope, scopeID); invalidated on Save/Delete and DeleteProject.
+	mcpServersGen     uint64
+	mcpServersByScope map[mcpScopeKey][]protocol.SharedMcpServer
+
+	// Settled rules cache keyed by (scopeID, rule); invalidated by scope on project/workspace/session delete.
+	settledRulesGen uint64
+	settledRules    map[settledRuleKey]bool
+
+	// Cloud nodes parsed cache (invalidated on SaveCloudNode/DeleteCloudNode).
+	cloudNodesGen   uint64
+	cloudNodesValid bool
+	cloudNodes      []CloudNodeRecord
+
+	// Control tasks cache (invalidated on SaveControlTask/DeleteControlTask).
+	controlTasksGen   uint64
+	controlTasksValid bool
+	controlTasks      []cachedControlTask
+}
+
+type retiredSeqsKey struct {
+	sessionID string
+	epoch     int
+}
+
+type cachedUsageHistory struct {
+	queryKey string
+	history  protocol.UsageHistory
+}
+
+type mcpScopeKey struct {
+	scope   protocol.SecretScope
+	scopeID string
+}
+
+type settledRuleKey struct {
+	scopeID string
+	rule    string
+}
+
+type cachedControlTask struct {
+	task   ControlTask
+	raw    []byte
+	hasRaw bool
 }
 
 type workspaceBaseEntry struct {
@@ -174,6 +228,7 @@ func newStoreCache() *storeCache {
 		timelineGen:         make(map[string]uint64),
 		timelinePages:       make(map[timelinePageKey]cachedTimelinePage),
 		timelinePrompts:     make(map[string][]protocol.TimelineRow),
+		timelineRetiredSeqs: make(map[retiredSeqsKey][]int64),
 		timelineRowMeta:     make(map[timelineRowKey]timelineRowMeta),
 		searchCache:         make(map[uint64]cachedSearchResult),
 		sessionFilesCache:   make(map[uint64]cachedSessionFilesResult),
@@ -195,6 +250,9 @@ func newStoreCache() *storeCache {
 		botSugByID:          make(map[string]protocol.BotSuggestion),
 		botSugLists:         make(map[botSugListKey][]protocol.BotSuggestion),
 		pluginsByID:         make(map[string][]byte),
+		usageHistoryCache:   make(map[uint64]cachedUsageHistory),
+		mcpServersByScope:   make(map[mcpScopeKey][]protocol.SharedMcpServer),
+		settledRules:        make(map[settledRuleKey]bool),
 	}
 }
 
@@ -426,6 +484,36 @@ func (c *storeCache) invalidateTimeline(agentID string) {
 		}
 	}
 	delete(c.timelinePrompts, agentID)
+	for k := range c.timelineRetiredSeqs {
+		if k.sessionID == agentID {
+			delete(c.timelineRetiredSeqs, k)
+		}
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getTimelineRetiredSeqs(sessionID string, epoch int) ([]int64, bool, uint64) {
+	c.mu.RLock()
+	gen := c.timelineGen[sessionID]
+	seqs, ok := c.timelineRetiredSeqs[retiredSeqsKey{sessionID: sessionID, epoch: epoch}]
+	if ok {
+		cloned := slices.Clone(seqs)
+		c.mu.RUnlock()
+		return cloned, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setTimelineRetiredSeqs(sessionID string, epoch int, gen uint64, seqs []int64) {
+	cloned := slices.Clone(seqs)
+	c.mu.Lock()
+	if c.timelineGen[sessionID] == gen {
+		if len(c.timelineRetiredSeqs) >= maxTimelineCachedPages {
+			clear(c.timelineRetiredSeqs)
+		}
+		c.timelineRetiredSeqs[retiredSeqsKey{sessionID: sessionID, epoch: epoch}] = cloned
+	}
 	c.mu.Unlock()
 }
 
@@ -655,16 +743,12 @@ func sessionCacheable(a *protocol.SessionSnapshot) bool {
 	return len(a.PendingPermissions) == 0 &&
 		len(a.PendingQuestions) == 0 &&
 		len(a.QueuedMessages) == 0 &&
-		len(a.LaterMessages) == 0 &&
 		len(a.ProviderOptions) == 0 &&
 		len(a.BackgroundWork) == 0 &&
 		len(a.ProviderSubagents) == 0 &&
-		a.WaitingOn == nil &&
 		a.UsageLimit == nil &&
 		a.Goal == nil &&
-		a.Limits == nil &&
-		a.MoveProposal == nil &&
-		len(a.RuleProposals) == 0
+		a.Limits == nil
 }
 
 func cloneSessionSnapshot(a protocol.SessionSnapshot) protocol.SessionSnapshot {
@@ -694,12 +778,40 @@ func cloneSessionSnapshot(a protocol.SessionSnapshot) protocol.SessionSnapshot {
 	if a.TurnStartedAt != nil {
 		a.TurnStartedAt = cloneTimePtr(a.TurnStartedAt)
 	}
+	if a.WaitingOn != nil {
+		cp := *a.WaitingOn
+		if cp.SessionIDs != nil {
+			cp.SessionIDs = slices.Clone(cp.SessionIDs)
+		}
+		a.WaitingOn = &cp
+	}
+	if a.Recap != nil {
+		cp := *a.Recap
+		a.Recap = &cp
+	}
+	if a.MoveProposal != nil {
+		cp := *a.MoveProposal
+		a.MoveProposal = &cp
+	}
+	if a.RuleProposals != nil {
+		a.RuleProposals = slices.Clone(a.RuleProposals)
+	}
 	if a.AutoCompact != nil {
 		cp := *a.AutoCompact
 		a.AutoCompact = &cp
 	}
 	if a.PermissionRules != nil {
 		a.PermissionRules = slices.Clone(a.PermissionRules)
+	}
+	if a.LaterMessages != nil {
+		lms := make([]protocol.LaterMessage, len(a.LaterMessages))
+		copy(lms, a.LaterMessages)
+		for i := range lms {
+			if lms[i].Attachments != nil {
+				lms[i].Attachments = slices.Clone(lms[i].Attachments)
+			}
+		}
+		a.LaterMessages = lms
 	}
 	if a.MutedUntil != nil {
 		a.MutedUntil = cloneTimePtr(a.MutedUntil)
@@ -739,6 +851,9 @@ func cloneWorkspace(w protocol.Workspace) protocol.Workspace {
 	}
 	if w.ActiveSessionIDs != nil {
 		w.ActiveSessionIDs = slices.Clone(w.ActiveSessionIDs)
+	}
+	if w.RepositoryWorktrees != nil {
+		w.RepositoryWorktrees = slices.Clone(w.RepositoryWorktrees)
 	}
 	if w.ArchivedSessionIDs != nil {
 		w.ArchivedSessionIDs = slices.Clone(w.ArchivedSessionIDs)
@@ -905,6 +1020,9 @@ func (c *storeCache) deleteProject(id string) {
 	c.mu.Lock()
 	delete(c.projectsByID, id)
 	clear(c.projectsByPath)
+	c.mcpServersGen++
+	delete(c.mcpServersByScope, mcpScopeKey{scope: protocol.SecretScopeProject, scopeID: id})
+	c.invalidateSettledRulesScopeLocked(id)
 	c.mu.Unlock()
 }
 
@@ -1079,6 +1197,7 @@ func (c *storeCache) deleteWorkspace(id string) {
 			c.agentMeta[aid] = am
 		}
 	}
+	c.invalidateSettledRulesScopeLocked(id)
 	c.mu.Unlock()
 }
 
@@ -1225,11 +1344,17 @@ func (c *storeCache) deleteAgent(id string) {
 		}
 	}
 	delete(c.timelinePrompts, id)
+	for k := range c.timelineRetiredSeqs {
+		if k.sessionID == id {
+			delete(c.timelineRetiredSeqs, k)
+		}
+	}
 	for k := range c.timelineRowMeta {
 		if k.sessionID == id {
 			delete(c.timelineRowMeta, k)
 		}
 	}
+	c.invalidateSettledRulesScopeLocked(id)
 	c.searchGen++
 	clear(c.searchCache)
 	c.sessionFilesGen++
@@ -1660,6 +1785,9 @@ func cloneBoardCard(c protocol.BoardCard) protocol.BoardCard {
 	}
 	if c.FinishedAt != nil {
 		c.FinishedAt = cloneTimePtr(c.FinishedAt)
+	}
+	if c.Issue != nil {
+		c.Issue = new(*c.Issue)
 	}
 	return c
 }
@@ -2247,6 +2375,14 @@ type preparedStmts struct {
 	upsertBotItem               *sql.Stmt
 	upsertBotSuggestion         *sql.Stmt
 	upsertPlugin                *sql.Stmt
+	insertUsageRecord           *sql.Stmt
+	upsertMcpServer             *sql.Stmt
+	deleteMcpServer             *sql.Stmt
+	upsertCloudNode             *sql.Stmt
+	deleteCloudNode             *sql.Stmt
+	insertSettledRule           *sql.Stmt
+	upsertControlTask           *sql.Stmt
+	deleteControlTask           *sql.Stmt
 	maxBotItemNum               *sql.Stmt
 	selectSearchText            *sql.Stmt
 	updateSearchText            *sql.Stmt
@@ -2319,6 +2455,14 @@ type preparedStmts struct {
 	listBotSugsOpen         *sql.Stmt
 	getPlugin               *sql.Stmt
 	listPlugins             *sql.Stmt
+	usageMinEnded           *sql.Stmt
+	usageRecordsSince       *sql.Stmt
+	usageTokens             *sql.Stmt
+	listMcpServers          *sql.Stmt
+	listCloudNodes          *sql.Stmt
+	isRuleSettled           *sql.Stmt
+	listControlTasks        *sql.Stmt
+	retiredTimelineSeqs     *sql.Stmt
 }
 
 func (s *Store) prepareHotStmts() error {
@@ -2356,6 +2500,14 @@ func (s *Store) prepareHotStmts() error {
 	prep(w, &ps.upsertBotItem, `INSERT INTO bot_items(id, bot_id, group_id, number, status, data, updated_at) VALUES(?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET bot_id=excluded.bot_id, group_id=excluded.group_id, number=excluded.number, status=excluded.status, data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertBotSuggestion, `INSERT INTO bot_suggestions(id, bot_id, status, data, updated_at) VALUES(?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status, data=excluded.data, updated_at=excluded.updated_at`)
 	prep(w, &ps.upsertPlugin, `INSERT INTO plugins(id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
+	prep(w, &ps.insertUsageRecord, `INSERT INTO usage_records(turn_id, session_id, project_id, project, provider, model, ended_at, input_tokens, cached_input_tokens, output_tokens, cost_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(turn_id) DO NOTHING`)
+	prep(w, &ps.upsertMcpServer, `INSERT INTO mcp_servers(scope, scope_id, name, disabled, config, updated_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(scope, scope_id, name) DO UPDATE SET disabled=excluded.disabled, config=excluded.config, updated_at=excluded.updated_at`)
+	prep(w, &ps.deleteMcpServer, `DELETE FROM mcp_servers WHERE scope = ? AND scope_id = ? AND name = ?`)
+	prep(w, &ps.upsertCloudNode, `INSERT INTO cloud_nodes(id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
+	prep(w, &ps.deleteCloudNode, `DELETE FROM cloud_nodes WHERE id = ?`)
+	prep(w, &ps.insertSettledRule, `INSERT INTO settled_rules(scope_id, rule, settled_at) VALUES (?, ?, ?) ON CONFLICT(scope_id, rule) DO NOTHING`)
+	prep(w, &ps.upsertControlTask, `INSERT INTO control_tasks(key, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at`)
+	prep(w, &ps.deleteControlTask, `DELETE FROM control_tasks WHERE key = ?`)
 	prep(w, &ps.maxBotItemNum, `SELECT COALESCE(MAX(number), 0) FROM bot_items WHERE bot_id = ?`)
 	prep(w, &ps.selectSearchText, `SELECT kind, text FROM session_search_text WHERE session_id = ? AND seq = ? AND kind != ?`)
 	prep(w, &ps.updateSearchText, `UPDATE session_search_text SET text = ?, ts = ? WHERE session_id = ? AND seq = ? AND kind = ?`)
@@ -2407,15 +2559,15 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.sessionFilesByPrefix, `SELECT session_id, workspace_id, path, turn_seq, ts, source FROM session_files WHERE path >= ? AND path < ? ORDER BY ts DESC, turn_seq DESC`)
 	prep(r, &ps.sessionFilesBySession, `SELECT session_id, workspace_id, path, turn_seq, ts, source FROM session_files WHERE session_id = ? ORDER BY ts DESC, turn_seq DESC`)
 	prep(r, &ps.getSchedule, `SELECT data FROM schedules WHERE id = ?`)
-	prep(r, &ps.listSchedules, `SELECT data FROM schedules ORDER BY updated_at DESC`)
+	prep(r, &ps.listSchedules, `SELECT id, data FROM schedules ORDER BY updated_at DESC`)
 	prep(r, &ps.getWorkflow, `SELECT data FROM workflows WHERE id = ?`)
 	prep(r, &ps.listWorkflows, `SELECT id, data FROM workflows ORDER BY updated_at DESC`)
 	prep(r, &ps.getBoard, `SELECT data FROM boards WHERE id = ?`)
-	prep(r, &ps.listBoardsAll, `SELECT data FROM boards ORDER BY created_at ASC, rowid ASC`)
-	prep(r, &ps.listBoardsByProject, `SELECT data FROM boards WHERE project_id = ? ORDER BY created_at ASC, rowid ASC`)
+	prep(r, &ps.listBoardsAll, `SELECT id, data FROM boards ORDER BY created_at ASC, rowid ASC`)
+	prep(r, &ps.listBoardsByProject, `SELECT id, data FROM boards WHERE project_id = ? ORDER BY created_at ASC, rowid ASC`)
 	prep(r, &ps.getBoardCard, `SELECT data FROM board_cards WHERE id = ?`)
-	prep(r, &ps.listBoardCards, `SELECT data FROM board_cards WHERE board_id = ? ORDER BY created_at ASC, rowid ASC`)
-	prep(r, &ps.boardCardsForSession, `SELECT data FROM board_cards WHERE session_id = ? ORDER BY created_at ASC, rowid ASC`)
+	prep(r, &ps.listBoardCards, `SELECT id, data FROM board_cards WHERE board_id = ? ORDER BY created_at ASC, rowid ASC`)
+	prep(r, &ps.boardCardsForSession, `SELECT id, data FROM board_cards WHERE session_id = ? ORDER BY created_at ASC, rowid ASC`)
 	prep(r, &ps.getBot, `SELECT data FROM bots WHERE id = ? OR handle = ? LIMIT 1`)
 	prep(r, &ps.listBots, `SELECT data FROM bots ORDER BY updated_at DESC`)
 	prep(r, &ps.botItemCountsByBot, `SELECT COALESCE(SUM(CASE WHEN status = 'needs_you' THEN 1 ELSE 0 END), 0), COUNT(*) FROM bot_items WHERE bot_id = ? AND status != 'closed'`)
@@ -2427,6 +2579,14 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.listBotSugsOpen, `SELECT data FROM bot_suggestions WHERE bot_id = ? AND status = 'open' ORDER BY updated_at DESC`)
 	prep(r, &ps.getPlugin, `SELECT data FROM plugins WHERE id = ?`)
 	prep(r, &ps.listPlugins, `SELECT id, data FROM plugins ORDER BY id ASC`)
+	prep(r, &ps.usageMinEnded, `SELECT MIN(ended_at) FROM usage_records`)
+	prep(r, &ps.usageRecordsSince, `SELECT ended_at, provider, model, project_id, project, input_tokens, cached_input_tokens, output_tokens, cost_usd FROM usage_records WHERE ended_at >= ? AND ended_at < ? ORDER BY ended_at ASC`)
+	prep(r, &ps.usageTokens, `SELECT provider, SUM(input_tokens), SUM(cached_input_tokens), SUM(output_tokens) FROM usage_records GROUP BY provider`)
+	prep(r, &ps.listMcpServers, `SELECT name, disabled, config, updated_at FROM mcp_servers WHERE scope = ? AND scope_id = ? ORDER BY name ASC`)
+	prep(r, &ps.listCloudNodes, `SELECT data FROM cloud_nodes ORDER BY rowid`)
+	prep(r, &ps.isRuleSettled, `SELECT EXISTS(SELECT 1 FROM settled_rules WHERE scope_id = ? AND rule = ?)`)
+	prep(r, &ps.listControlTasks, `SELECT data FROM control_tasks`)
+	prep(r, &ps.retiredTimelineSeqs, `SELECT seq FROM timeline_rows WHERE session_id = ? AND retired = 1 AND epoch = ? ORDER BY seq ASC`)
 	if s.searchFTS {
 		prep(r, &ps.searchTextFTSSingleTerm, `
 			SELECT s.session_id, s.seq, s.kind, s.ts
@@ -2463,6 +2623,8 @@ func (ps *preparedStmts) closeReadStmts() {
 		ps.getBot, ps.listBots, ps.botItemCountsByBot, ps.botSugCountByBot,
 		ps.getBotItem, ps.listBotItemsByBotOpen, ps.getBotSuggestion, ps.listBotSugsAll, ps.listBotSugsOpen,
 		ps.getPlugin, ps.listPlugins,
+		ps.usageMinEnded, ps.usageRecordsSince, ps.usageTokens,
+		ps.listMcpServers, ps.listCloudNodes, ps.isRuleSettled, ps.listControlTasks, ps.retiredTimelineSeqs,
 	} {
 		if st != nil {
 			_ = st.Close()
@@ -2479,7 +2641,10 @@ func (ps *preparedStmts) closeWriteStmts() {
 		ps.insertTimeline, ps.insertTimelineBatch64, ps.updateTimelineStreaming, ps.updateTimelineFull, ps.selectTimelineMeta, ps.selectTimelineMetaAndSearch,
 		ps.upsertAgent, ps.upsertWorkspace, ps.upsertProject,
 		ps.upsertSchedule, ps.upsertWorkflow, ps.upsertBoard, ps.upsertBoardCard,
-		ps.upsertBot, ps.upsertBotItem, ps.upsertBotSuggestion, ps.upsertPlugin, ps.maxBotItemNum,
+		ps.upsertBot, ps.upsertBotItem, ps.upsertBotSuggestion, ps.upsertPlugin,
+		ps.insertUsageRecord, ps.upsertMcpServer, ps.deleteMcpServer,
+		ps.upsertCloudNode, ps.deleteCloudNode, ps.insertSettledRule,
+		ps.upsertControlTask, ps.deleteControlTask, ps.maxBotItemNum,
 		ps.selectSearchText, ps.updateSearchText, ps.deleteSearchText, ps.insertSearchText, ps.insertSearchTextBatch64,
 		ps.deleteAgentFileTool, ps.insertAgentFile, ps.insertAgentFileBatch64,
 		ps.cloneSrcMeta, ps.cloneSrcMetaMax, ps.cloneTimelineFull, ps.cloneTimelineMax,
@@ -2494,6 +2659,289 @@ func (ps *preparedStmts) closeWriteStmts() {
 func (ps *preparedStmts) closeAll() {
 	ps.closeReadStmts()
 	ps.closeWriteStmts()
+}
+
+// --- Pass 6 read/write cache helpers (usage, mcp_servers, settled_rules, cloud_nodes, control_tasks) ---
+
+const (
+	maxUsageHistoryCacheEntries = 16
+	maxSettledRulesCacheEntries = 2048
+)
+
+func appendUsageHistoryCacheKey(dst []byte, starts []time.Time) (uint64, []byte) {
+	b := dst[:0]
+	for _, t := range starts {
+		b = strconv.AppendInt(b, t.Unix(), 10)
+		b = append(b, ',')
+	}
+	return fnv64aBytes(b), b
+}
+
+func cloneUsageHistory(h protocol.UsageHistory) protocol.UsageHistory {
+	if h.Rows == nil {
+		h.Rows = []protocol.UsageHistoryRow{}
+	} else {
+		h.Rows = slices.Clone(h.Rows)
+	}
+	h.Since = cloneTimePtr(h.Since)
+	return h
+}
+
+func (c *storeCache) getUsageMin() (minEnded int64, hasRow, hit bool, gen uint64) {
+	c.mu.RLock()
+	gen = c.usageGen
+	if c.usageMinValid {
+		minEnded, hasRow, hit = c.usageMinEnded, c.usageMinHasRow, true
+	}
+	c.mu.RUnlock()
+	return minEnded, hasRow, hit, gen
+}
+
+func (c *storeCache) setUsageMin(gen uint64, minEnded int64, hasRow bool) {
+	c.mu.Lock()
+	if c.usageGen == gen {
+		c.usageMinValid = true
+		c.usageMinHasRow = hasRow
+		c.usageMinEnded = minEnded
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getUsageHistory(hash uint64, keyBytes []byte) (protocol.UsageHistory, bool, uint64) {
+	c.mu.RLock()
+	gen := c.usageGen
+	entry, ok := c.usageHistoryCache[hash]
+	if ok && entry.queryKey == string(keyBytes) {
+		out := cloneUsageHistory(entry.history)
+		c.mu.RUnlock()
+		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return protocol.UsageHistory{}, false, gen
+}
+
+func (c *storeCache) setUsageHistory(hash uint64, keyBytes []byte, gen uint64, h protocol.UsageHistory) {
+	cloned := cloneUsageHistory(h)
+	keyStr := string(keyBytes)
+	c.mu.Lock()
+	if c.usageGen == gen {
+		if len(c.usageHistoryCache) >= maxUsageHistoryCacheEntries {
+			clear(c.usageHistoryCache)
+		}
+		c.usageHistoryCache[hash] = cachedUsageHistory{queryKey: keyStr, history: cloned}
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getUsageTokens() (map[string]protocol.SessionUsage, bool, uint64) {
+	c.mu.RLock()
+	gen := c.usageGen
+	if c.usageTokensValid {
+		out := maps.Clone(c.usageTokens)
+		if out == nil {
+			out = map[string]protocol.SessionUsage{}
+		}
+		c.mu.RUnlock()
+		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setUsageTokens(gen uint64, tokens map[string]protocol.SessionUsage) {
+	cloned := maps.Clone(tokens)
+	c.mu.Lock()
+	if c.usageGen == gen {
+		c.usageTokens = cloned
+		c.usageTokensValid = true
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) noteUsageRecordSaved(endedAt int64, inserted bool) {
+	c.mu.Lock()
+	c.usageGen++
+	c.usageTokensValid = false
+	c.usageTokens = nil
+	clear(c.usageHistoryCache)
+	if inserted {
+		if c.usageMinValid {
+			if !c.usageMinHasRow || endedAt < c.usageMinEnded {
+				c.usageMinHasRow = true
+				c.usageMinEnded = endedAt
+			}
+		}
+	}
+	c.mu.Unlock()
+}
+
+func cloneSharedMcpServer(s protocol.SharedMcpServer) protocol.SharedMcpServer {
+	if s.Config.Args != nil {
+		s.Config.Args = slices.Clone(s.Config.Args)
+	}
+	if s.Config.Env != nil {
+		s.Config.Env = maps.Clone(s.Config.Env)
+	}
+	if s.Config.Headers != nil {
+		s.Config.Headers = maps.Clone(s.Config.Headers)
+	}
+	return s
+}
+
+func cloneSharedMcpServers(src []protocol.SharedMcpServer) []protocol.SharedMcpServer {
+	out := make([]protocol.SharedMcpServer, len(src))
+	for i := range src {
+		out[i] = cloneSharedMcpServer(src[i])
+	}
+	return out
+}
+
+func (c *storeCache) getMcpServers(scope protocol.SecretScope, scopeID string) ([]protocol.SharedMcpServer, bool, uint64) {
+	c.mu.RLock()
+	gen := c.mcpServersGen
+	list, ok := c.mcpServersByScope[mcpScopeKey{scope: scope, scopeID: scopeID}]
+	if ok {
+		cloned := cloneSharedMcpServers(list)
+		c.mu.RUnlock()
+		return cloned, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setMcpServers(scope protocol.SecretScope, scopeID string, gen uint64, list []protocol.SharedMcpServer) {
+	cloned := cloneSharedMcpServers(list)
+	c.mu.Lock()
+	if c.mcpServersGen == gen {
+		c.mcpServersByScope[mcpScopeKey{scope: scope, scopeID: scopeID}] = cloned
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) invalidateMcpServersScope(scope protocol.SecretScope, scopeID string) {
+	c.mu.Lock()
+	c.mcpServersGen++
+	delete(c.mcpServersByScope, mcpScopeKey{scope: scope, scopeID: scopeID})
+	c.mu.Unlock()
+}
+
+func (c *storeCache) getSettledRule(scopeID, rule string) (bool, bool, uint64) {
+	c.mu.RLock()
+	gen := c.settledRulesGen
+	v, ok := c.settledRules[settledRuleKey{scopeID: scopeID, rule: rule}]
+	c.mu.RUnlock()
+	return v, ok, gen
+}
+
+func (c *storeCache) setSettledRule(scopeID, rule string, gen uint64, settled bool) {
+	c.mu.Lock()
+	if c.settledRulesGen == gen {
+		if len(c.settledRules) >= maxSettledRulesCacheEntries {
+			clear(c.settledRules)
+		}
+		c.settledRules[settledRuleKey{scopeID: scopeID, rule: rule}] = settled
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) putSettledRule(scopeID, rule string) {
+	c.mu.Lock()
+	c.settledRulesGen++
+	if len(c.settledRules) >= maxSettledRulesCacheEntries {
+		clear(c.settledRules)
+	}
+	c.settledRules[settledRuleKey{scopeID: scopeID, rule: rule}] = true
+	c.mu.Unlock()
+}
+
+func (c *storeCache) invalidateSettledRulesScopeLocked(scopeID string) {
+	c.settledRulesGen++
+	for k := range c.settledRules {
+		if k.scopeID == scopeID {
+			delete(c.settledRules, k)
+		}
+	}
+}
+
+func cloneCloudNodeRecord(rec CloudNodeRecord) CloudNodeRecord {
+	rec.Node.ReadyAt = cloneTimePtr(rec.Node.ReadyAt)
+	rec.Node.IdleSince = cloneTimePtr(rec.Node.IdleSince)
+	return rec
+}
+
+func cloneCloudNodeRecords(src []CloudNodeRecord) []CloudNodeRecord {
+	if src == nil {
+		return nil
+	}
+	out := make([]CloudNodeRecord, len(src))
+	for i := range src {
+		out[i] = cloneCloudNodeRecord(src[i])
+	}
+	return out
+}
+
+func (c *storeCache) getCloudNodes() ([]CloudNodeRecord, bool, uint64) {
+	c.mu.RLock()
+	gen := c.cloudNodesGen
+	if c.cloudNodesValid {
+		out := cloneCloudNodeRecords(c.cloudNodes)
+		c.mu.RUnlock()
+		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setCloudNodes(gen uint64, list []CloudNodeRecord) {
+	cloned := cloneCloudNodeRecords(list)
+	c.mu.Lock()
+	if c.cloudNodesGen == gen {
+		c.cloudNodes = cloned
+		c.cloudNodesValid = true
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) invalidateCloudNodes() {
+	c.mu.Lock()
+	c.cloudNodesGen++
+	c.cloudNodesValid = false
+	c.cloudNodes = nil
+	c.mu.Unlock()
+}
+
+func cloneFlatControlTask(t ControlTask) ControlTask {
+	t.ETA = cloneTimePtr(t.ETA)
+	return t
+}
+
+func (c *storeCache) getControlTasks() ([]cachedControlTask, bool, uint64) {
+	c.mu.RLock()
+	gen := c.controlTasksGen
+	if c.controlTasksValid {
+		out := slices.Clone(c.controlTasks)
+		c.mu.RUnlock()
+		return out, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setControlTasks(gen uint64, list []cachedControlTask) {
+	c.mu.Lock()
+	if c.controlTasksGen == gen {
+		c.controlTasks = list
+		c.controlTasksValid = true
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) invalidateControlTasks() {
+	c.mu.Lock()
+	c.controlTasksGen++
+	c.controlTasksValid = false
+	c.controlTasks = nil
+	c.mu.Unlock()
 }
 
 // Keep time import used by cloneAccessPrincipal.

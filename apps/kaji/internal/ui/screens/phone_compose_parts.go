@@ -51,7 +51,7 @@ func workText(cx *core.Scope, w *workCompose) core.Node {
 					h.Paste(p)
 				}
 			},
-			SubmitBehavior: submit, OnSubmit: func(string) { w.send(cx) }, Suggest: suggest, Role: core.RoleCombobox, Expanded: listed.Get,
+			SubmitBehavior: submit, OnSubmit: func(string) { w.deliver(cx) }, OnCompositionChange: w.whole.Composition, Suggest: suggest, Role: core.RoleCombobox, Expanded: listed.Get,
 			OnFocus: func() { focused.Set(true) }, OnBlur: func() { focused.Set(false) },
 			Style: phone.TypeCompose.Merge(phone.Fill).Merge(core.Style{Padding: core.Symmetric(14, 18), MinHeight: core.Pt(56), TextAlignVertical: core.TextAlignVerticalTop}),
 			StyleFunc: func() core.Style {

@@ -3,6 +3,7 @@
 package rollout
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 )
 
@@ -63,7 +65,7 @@ func TestSourceFollowsAndBuildsABranch(t *testing.T) {
 	if err := s.Fetch(ctx); err != nil {
 		t.Fatal(err)
 	}
-	version, built, err := devrelease.BuildPlatforms(ctx, s.repo(), head, t.TempDir(), Platforms)
+	version, built, err := devrelease.BuildPlatforms(ctx, s.repo(), head, t.TempDir(), "", Platforms)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,6 +99,112 @@ func TestSourceFollowsAndBuildsABranch(t *testing.T) {
 	}
 	if _, err := (Source{URL: origin, Branch: "nope", Dir: s.Dir}).Head(ctx); err == nil {
 		t.Fatal("found a branch that does not exist")
+	}
+}
+
+func TestCheckRunsTheTestsOfACommit(t *testing.T) {
+	origin, run := newOrigin(t)
+	t.Setenv("KAJI_HOME", "/the/real/home")
+	commit := func(name, content string) string {
+		t.Helper()
+		path := filepath.Join(origin, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(content), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+		run("add", ".")
+		run("commit", "--quiet", "-m", name)
+		return run("rev-parse", "HEAD")
+	}
+	commit("go.work", "go 1.27\n\nuse (\n\t./apps/cli\n\t./apps/kaji\n\t./packages/daemon\n)\n")
+	commit("packages/daemon/go.mod", "module github.com/yldm-ai/kaji/packages/daemon\n\ngo 1.27\n")
+	good := commit("packages/daemon/daemon_test.go", `package daemon
+
+import (
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+func TestAlone(t *testing.T) {
+	if home, _ := os.UserHomeDir(); !strings.Contains(home, ".check-") || os.Getenv("KAJI_HOME") != "" {
+		t.Fatalf("home %s, KAJI_HOME=%s", home, os.Getenv("KAJI_HOME"))
+	}
+	if out, err := exec.Command("git", "commit", "--quiet", "--allow-empty", "-m", "a test may commit").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+}
+`)
+	broken := commit("apps/cli/main_test.go", "package main\n\nimport \"testing\"\n\nfunc TestBroken(t *testing.T) { t.Fatal(\"it is broken\") }\n")
+	suspicious := commit("apps/cli/main_test.go", "package main\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n)\n\nfunc TestVet(t *testing.T) { fmt.Printf(\"%d\", \"text\") }\n")
+
+	s := Source{URL: origin, Branch: "main", Dir: filepath.Join(t.TempDir(), "rollouts")}
+	if _, err := s.Head(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Fetch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Check(t.Context(), good); err != nil {
+		t.Errorf("a good commit: %v", err)
+	}
+	if err := s.Check(t.Context(), broken); err == nil || !strings.Contains(err.Error(), "it is broken") || strings.Contains(err.Error(), "ok  \t") {
+		t.Errorf("a failing test: %v", err)
+	}
+	if err := s.Check(t.Context(), suspicious); err == nil || !strings.Contains(err.Error(), "go vet") {
+		t.Errorf("a finding of vet: %v", err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(s.Dir, ".check-*")); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
+func TestReleaseBuildsAreNumberedLikeTheWorkflow(t *testing.T) {
+	origin, run := newOrigin(t)
+	next, err := os.ReadFile("../../../.github/scripts/next-version.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	scripts := filepath.Join(origin, ".github", "scripts")
+	if err := errors.Join(os.MkdirAll(scripts, 0o755), os.WriteFile(filepath.Join(scripts, "next-version.sh"), next, 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	run("add", ".")
+	run("commit", "--quiet", "-m", "three")
+	head := run("rev-parse", "HEAD")
+	s := Source{URL: origin, Branch: "main", Dir: filepath.Join(t.TempDir(), "rollouts"), Release: true}
+	fetch := func() {
+		t.Helper()
+		if _, err := s.Head(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Fetch(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fetch()
+	b := Build{Commit: head, Version: "0.2.0.101"}
+	if version, err := s.releaseVersion(t.Context(), head); err != nil || version != b.Version || !s.usable(t.Context(), b) {
+		t.Fatalf("version %q, %v", version, err)
+	}
+	// With a key, a build that is not published yet has to be signed.
+	signed := s
+	signed.Key = &backendrelease.SigningKey{}
+	if signed.usable(t.Context(), b) {
+		t.Fatal("an unsigned build would be released although there is a key")
+	}
+	// The release workflow took the number for an earlier commit, so the build is of no use any more.
+	run("tag", "v0.2.0.101", "HEAD~1")
+	fetch()
+	if version, err := s.releaseVersion(t.Context(), head); err != nil || version != "0.2.0.102" || s.usable(t.Context(), b) {
+		t.Fatalf("version %q, %v", version, err)
+	}
+	// Its own release has the tag too.
+	run("tag", "-a", "-m", "release", "v0.2.0.102")
+	fetch()
+	b.Version = "0.2.0.102"
+	if version, err := s.releaseVersion(t.Context(), head); err == nil || !strings.Contains(err.Error(), "already") || !s.usable(t.Context(), b) {
+		t.Fatalf("version %q, %v", version, err)
 	}
 }
 

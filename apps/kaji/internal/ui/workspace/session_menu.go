@@ -13,7 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// sessionMenuItems are the items a session's menus share, the session pill's context menu and the chat header's ⋯: regenerate its title, move it to another host, copy its link and archive it. testID names an item by its action.
+// sessionMenuItems are the items a session's menus share, the session pill's context menu and the chat header's ⋯: regenerate its title, move it to another host, list its files, copy its link and archive it. testID names an item by its action.
 func sessionMenuItems(cx *core.Scope, app *state.AppState, sessionID func() string, testID func(action string) string) core.Node {
 	id := func() string { return core.Untracked(cx, sessionID) }
 	return core.Group{
@@ -30,6 +30,14 @@ func sessionMenuItems(cx *core.Scope, app *state.AppState, sessionID func() stri
 			TextFunc: func() string { return locales.SessionMoveAction(cx) },
 			OnSelect: func() { app.SessionMove.Open(id(), "", "") },
 		},
+		core.Show{When: app.SessionFiles.Available, Then: func(cx *core.Scope) core.Node {
+			return motion.MenuItem{
+				TestID:   testID("files"),
+				Icon:     lucide.Files,
+				TextFunc: func() string { return locales.SessionFilesTitle(cx) },
+				OnSelect: func() { app.SessionFiles.Open(id()) },
+			}
+		}},
 		motion.MenuItem{
 			TestID:   testID("copy-link"),
 			Icon:     lucide.Link,

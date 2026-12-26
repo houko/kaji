@@ -85,16 +85,21 @@ func (l logos) missing() bool {
 	return l.concepts != nil && l.read.Get() && len(l.concepts.Get()) == 0
 }
 
+func findDrawnLogo(all []drawnLogo, chosen string) drawnLogo {
+	for i := range all {
+		if all[i].Name == chosen {
+			return all[i]
+		}
+	}
+	return all[0]
+}
+
 func (l logos) current() (drawnLogo, bool) {
 	all := l.concepts.Get()
 	if len(all) == 0 {
 		return drawnLogo{}, false
 	}
-	names := make([]logo.Concept, len(all))
-	for i, c := range all {
-		names[i] = c.Concept
-	}
-	return all[logo.Find(names, l.chosen.Get())], true
+	return findDrawnLogo(all, l.chosen.Get()), true
 }
 
 func (l logos) exportButton(cx *core.Scope, app *state.AppState, room func() bool) core.Node {

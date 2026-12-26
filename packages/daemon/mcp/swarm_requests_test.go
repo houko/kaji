@@ -183,6 +183,10 @@ func (f *farMachines) Call(_ context.Context, serverID, msg string, req, out any
 	return json.Unmarshal(b, out)
 }
 
+func (f *farMachines) ImportProject(context.Context, string, string) (string, error) {
+	return "", errors.New("the fake hosts have the project")
+}
+
 func (f *farMachines) working() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()

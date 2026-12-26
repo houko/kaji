@@ -110,6 +110,7 @@ func equalCheckoutStatusPtr(a, b *protocol.CheckoutStatus) bool {
 		a.Behind == b.Behind &&
 		a.Dirty == b.Dirty &&
 		a.StagedCount == b.StagedCount &&
+		a.ChangedFiles == b.ChangedFiles &&
 		a.ModifiedCount == b.ModifiedCount &&
 		a.Untracked == b.Untracked &&
 		a.Additions == b.Additions &&
@@ -117,6 +118,7 @@ func equalCheckoutStatusPtr(a, b *protocol.CheckoutStatus) bool {
 		equalPullRequestPtr(a.PullRequest, b.PullRequest) &&
 		equalTime(a.UpdatedAt, b.UpdatedAt) &&
 		a.HeadSHA == b.HeadSHA &&
+		a.HasOrigin == b.HasOrigin &&
 		equalForgeInfoPtr(a.Forge, b.Forge) &&
 		slices.Equal(a.ConflictFiles, b.ConflictFiles) &&
 		a.Operation == b.Operation
@@ -160,6 +162,7 @@ func equalWorkspace(a, b protocol.Workspace) bool {
 		a.OriginalWorkDir == b.OriginalWorkDir &&
 		a.ArenaStart == b.ArenaStart &&
 		slices.Equal(a.ArchivedSessionIDs, b.ArchivedSessionIDs) &&
+		slices.Equal(a.RepositoryWorktrees, b.RepositoryWorktrees) &&
 		equalWorktreeRemovalErrorPtr(a.WorktreeRemovalError, b.WorktreeRemovalError) &&
 		a.WorktreePort == b.WorktreePort &&
 		a.SetupBlocked == b.SetupBlocked &&
@@ -183,6 +186,23 @@ func equalArenaGroupView(a, b arenaGroupView) bool {
 		slices.EqualFunc(a.Lanes, b.Lanes, equalWorkspace)
 }
 
+func equalUsageSnapshot(a, b protocol.UsageSnapshot) bool {
+	return a.Provider == b.Provider &&
+		a.Label == b.Label &&
+		a.Status == b.Status &&
+		a.Plan == b.Plan &&
+		a.UsedPercent == b.UsedPercent &&
+		a.CostUSD == b.CostUSD &&
+		a.InputTokens == b.InputTokens &&
+		a.OutputToken == b.OutputToken &&
+		a.Sessions == b.Sessions &&
+		a.ResetAt == b.ResetAt &&
+		a.Error == b.Error &&
+		a.ErrorCode == b.ErrorCode &&
+		equalTime(a.FetchedAt, b.FetchedAt) &&
+		slices.Equal(a.Metrics, b.Metrics)
+}
+
 func equalBoardCard(a, b protocol.BoardCard) bool {
 	return a.ID == b.ID &&
 		a.BoardID == b.BoardID &&
@@ -202,7 +222,8 @@ func equalBoardCard(a, b protocol.BoardCard) bool {
 		equalTime(a.CreatedAt, b.CreatedAt) &&
 		equalTime(a.UpdatedAt, b.UpdatedAt) &&
 		equalTimePtr(a.StartedAt, b.StartedAt) &&
-		equalTimePtr(a.FinishedAt, b.FinishedAt)
+		equalTimePtr(a.FinishedAt, b.FinishedAt) &&
+		equalPtr(a.Issue, b.Issue)
 }
 
 func equalQueuedMessage(a, b protocol.QueuedMessage) bool {

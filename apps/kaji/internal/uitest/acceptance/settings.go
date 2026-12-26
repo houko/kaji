@@ -5,6 +5,7 @@ package acceptance
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -78,6 +79,7 @@ func AcceptSettings(t *testing.T) {
 	}{
 		{"settings-terminal-hooks-switch", func(c protocol.DaemonConfig) bool { return c.EnableTerminalAgentHooks }},
 		{"settings-browser-tools-switch", func(c protocol.DaemonConfig) bool { return c.BrowserTools }},
+		{"settings-failed-checks-switch", func(c protocol.DaemonConfig) bool { return c.SendFailedChecks }},
 		{"settings-usage-limit-auto-resume-switch", func(c protocol.DaemonConfig) bool { return c.UsageLimitAutoResume }},
 		{"settings-review-auto-send-switch", func(c protocol.DaemonConfig) bool { return c.Review.AutoSend }},
 	} {
@@ -143,7 +145,7 @@ func AcceptSettings(t *testing.T) {
 	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.NotificationPreferences().Sound == protocol.NotificationSoundChime })
 	app.WaitFor("id:settings-notify-sound-preview", 3*time.Second)
 	app.Press("id:settings-notify-test")
-	app.WaitFor("id:settings-item-notifications.test >> text:/Sent|not shown/", 5*time.Second)
+	app.WaitFor("id:settings-item-notifications.test >> text:/Sent|Not shown/", 5*time.Second)
 	shot("07-notifications-chime")
 
 	// Shortcuts: record, conflict, unassign, reset, reset all.
@@ -303,6 +305,19 @@ func AcceptSettings(t *testing.T) {
 
 	// Worktree cleanup.
 	section(state.SettingsWorktrees)
+	trees := filepath.Join(t.TempDir(), "worktrees")
+	app.Type("id:settings-worktree-folder", trees)
+	app.Submit("id:settings-worktree-folder")
+	waitCfg("worktree folder", func(c protocol.DaemonConfig) bool { return c.Worktrees.Root == trees })
+	// A folder the daemon cannot use is refused with the reason, and the saved one comes back.
+	app.Clear("id:settings-worktree-folder")
+	app.Type("id:settings-worktree-folder", "worktrees")
+	app.Submit("id:settings-worktree-folder")
+	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:settings-worktree-folder").Text == trees })
+	shot("24-worktree-folder")
+	app.Clear("id:settings-worktree-folder")
+	app.Submit("id:settings-worktree-folder")
+	waitCfg("worktrees beside the repository", func(c protocol.DaemonConfig) bool { return c.Worktrees.Root == "" })
 	merged := cfg().WorkspaceCleanupRules().Merged
 	app.Press("id:settings-cleanup-merged")
 	waitCfg("cleanup merged", func(c protocol.DaemonConfig) bool { return c.WorkspaceCleanupRules().Merged != merged })
@@ -384,6 +399,21 @@ func AcceptSettings(t *testing.T) {
 		app.Press("id:settings-daemon-update-restarts-4")
 		waitCfg("update restarts", func(c protocol.DaemonConfig) bool { return c.UpdateRestartWindow.EffectiveMaxPerDay() == 6 })
 	}
+	// The password of the proxy goes to the host and does not come back.
+	app.ScrollIntoView("id:settings-proxy")
+	app.Type("id:settings-proxy", "http://me:let-me-out-9@127.0.0.1:7890")
+	app.Submit("id:settings-proxy")
+	waitCfg("proxy", func(c protocol.DaemonConfig) bool {
+		return c.Proxy.URL == "http://me@127.0.0.1:7890" && c.Proxy.PasswordSet
+	})
+	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:settings-proxy").Text == "http://me@127.0.0.1:7890" })
+	app.Type("id:settings-proxy-bypass", "example.com")
+	app.Submit("id:settings-proxy-bypass")
+	waitCfg("hosts reached directly", func(c protocol.DaemonConfig) bool { return c.Proxy.Bypass == "example.com" })
+	shot("33b-proxy")
+	app.Clear("id:settings-proxy")
+	app.Submit("id:settings-proxy")
+	waitCfg("no proxy", func(c protocol.DaemonConfig) bool { return c.Proxy.URL == "" && !c.Proxy.PasswordSet })
 	app.ScrollIntoView("id:settings-daemon-logs")
 	app.Press("id:settings-daemon-logs")
 	app.WaitFor("id:daemon-logs-dialog", 3*time.Second)

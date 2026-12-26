@@ -12,8 +12,32 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
+
+var copyFileBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 256*1024)
+		return &b
+	},
+}
+
+func parseCopyName(name string) (at time.Time, reason string, ok bool) {
+	if !strings.HasPrefix(name, "kaji-") || !strings.HasSuffix(name, copySuffix) {
+		return time.Time{}, "", false
+	}
+	rest := name[len("kaji-"):]
+	if len(rest) < len(copyTime)+len(copySuffix) {
+		return time.Time{}, "", false
+	}
+	at, err := time.Parse(copyTime, rest[:len(copyTime)])
+	if err != nil {
+		return time.Time{}, "", false
+	}
+	rawReason := strings.Trim(rest[len(copyTime):len(rest)-len(copySuffix)], "-")
+	return at, strings.Replace(rawReason, "before-", "before ", 1), true
+}
 
 // Copy is a copy of the database in the home directory's backups folder.
 type Copy struct {
@@ -27,20 +51,23 @@ type Copy struct {
 
 // Copies lists the copies of the database, oldest first.
 func Copies(homeDir string) []Copy {
-	var out []Copy
-	for _, path := range databaseCopies(homeDir) {
-		info, err := os.Stat(path)
-		name := filepath.Base(path)
-		rest := strings.TrimPrefix(name, "kaji-")
-		if err != nil || len(rest) < len(copyTime) {
+	dir := copyDir(homeDir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	out := make([]Copy, 0, len(entries))
+	for _, e := range entries {
+		name := e.Name()
+		at, reason, ok := parseCopyName(name)
+		if !ok {
 			continue
 		}
-		at, err := time.Parse(copyTime, rest[:len(copyTime)])
+		info, err := e.Info()
 		if err != nil {
 			continue
 		}
-		reason := strings.Trim(strings.TrimSuffix(rest[len(copyTime):], copySuffix), "-")
-		out = append(out, Copy{Name: name, Path: path, At: at, Size: info.Size(), Reason: strings.Replace(reason, "before-", "before ", 1)})
+		out = append(out, Copy{Name: name, Path: filepath.Join(dir, name), At: at, Size: info.Size(), Reason: reason})
 	}
 	return out
 }
@@ -63,9 +90,12 @@ func databaseUse(homeDir string) (size int64, written time.Time) {
 // CopyDaily makes a copy when the last daily one is a day old and the database was written to since, and keeps the newest few. room reports whether the disk has space for that many bytes. It uses a connection of its own, so the daemon goes on reading and writing meanwhile.
 func CopyDaily(homeDir string, room func(bytes int64) bool) (made bool, err error) {
 	size, written := databaseUse(homeDir)
-	for _, c := range Copies(homeDir) {
-		if c.Reason == "daily" && (time.Since(c.At) < dailyCopyEvery || !written.After(c.At)) {
-			return false, nil
+	if entries, err := os.ReadDir(copyDir(homeDir)); err == nil {
+		for _, e := range entries {
+			at, reason, ok := parseCopyName(e.Name())
+			if ok && reason == "daily" && (time.Since(at) < dailyCopyEvery || !written.After(at)) {
+				return false, nil
+			}
 		}
 	}
 	if size == 0 {
@@ -84,10 +114,17 @@ func CopyDaily(homeDir string, room func(bytes int64) bool) (made bool, err erro
 
 // removeUnfinishedCopies removes what a process that was killed left behind.
 func removeUnfinishedCopies(homeDir string) {
-	list, _ := filepath.Glob(filepath.Join(copyDir(homeDir), "*.tmp"))
-	for _, path := range list {
-		if info, err := os.Stat(path); err == nil && time.Since(info.ModTime()) > dailyCopyEvery {
-			_ = os.Remove(path)
+	dir := copyDir(homeDir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".tmp") {
+			continue
+		}
+		if info, err := e.Info(); err == nil && time.Since(info.ModTime()) > dailyCopyEvery {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
 		}
 	}
 }
@@ -109,9 +146,12 @@ func newCopy(homeDir, suffix string) (Copy, error) {
 }
 
 func findCopy(homeDir, name string) (Copy, error) {
-	for _, c := range Copies(homeDir) {
-		if c.Name == name {
-			return c, nil
+	if name != "" && filepath.Base(name) == name && !strings.ContainsAny(name, `/\`) {
+		if at, reason, ok := parseCopyName(name); ok {
+			path := filepath.Join(copyDir(homeDir), name)
+			if info, err := os.Stat(path); err == nil {
+				return Copy{Name: name, Path: path, At: at, Size: info.Size(), Reason: reason}, nil
+			}
 		}
 	}
 	return Copy{}, fmt.Errorf("there is no copy named %q", name)
@@ -222,6 +262,8 @@ func copyFile(from, to string) error {
 	if err != nil {
 		return err
 	}
-	_, err = io.Copy(dst, src)
+	bp := copyFileBufPool.Get().(*[]byte)
+	_, err = io.CopyBuffer(dst, src, *bp)
+	copyFileBufPool.Put(bp)
 	return errors.Join(err, dst.Sync(), dst.Close())
 }

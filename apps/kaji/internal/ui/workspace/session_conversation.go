@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf16"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -109,19 +108,16 @@ func newSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		searching := conv.SearchOpen() && conv.Search().Query() != ""
 		var turnOpen func(int64) bool
 		var groupClosed func(string) bool
-		if searching || len(open) == 0 {
-			turnOpen = func(int64) bool { return searching }
-			groupClosed = func(string) bool { return false }
-		} else {
+		if searching {
+			turnOpen = func(int64) bool { return true }
+		} else if len(open) > 0 {
 			draftKey := app.Chat.SessionDraftKey(id)
 			prefix := host + "/" + id + "/"
 			turnOpen = func(seq int64) bool { return open[turnKey(draftKey, seq)] }
 			groupClosed = func(k string) bool { return open[prefix+k] }
 		}
 		var holdsFn func(int64, int64) bool
-		if held.session == "" || held.session != id {
-			holdsFn = func(int64, int64) bool { return false }
-		} else {
+		if held.session != "" && held.session == id {
 			holdsFn = func(hostSeq, last int64) bool { return held.holds(id, hostSeq, last) }
 		}
 		return chatview.ProjectReading(c.Timeline.Get(), chatview.ParseDisplay(app.Chat.Display.Get()), c.Running(), turnOpen, groupClosed, holdsFn)
@@ -368,13 +364,22 @@ func (c *sessionConversation) Viewport(cx *core.Scope, testID string, contentWid
 									core.Show{
 										When: c.working,
 										Then: func(cx *core.Scope) core.Node {
+											step := core.NewMemo(cx, func() string { return chatview.CurrentStep(c.Timeline.Get()) }).Get
+											// The title of the group the session is at names the step and spins. A call that still runs in an earlier group is not in that title.
+											named := core.NewMemo(cx, func() bool {
+												entries := c.projected.Get()
+												if len(entries) == 0 || !entries[len(entries)-1].Live {
+													return false
+												}
+												return step() == "" || step() == chatview.LatestStep(entries[len(entries)-1].Calls)
+											}).Get
 											return core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(4, 2)},
 												Children: []core.Node{
-													ui.Spinner{Size: 14},
+													core.Show{When: func() bool { return !named() }, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 14} }},
 													core.Text{ContentFunc: func() string {
-														if target := chatview.CurrentStep(c.Timeline.Get()); target != "" {
-															return target
+														if !named() && step() != "" {
+															return step()
 														}
 														return locales.SessionStatusRunning(cx)
 													}, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 12.5}, StyleFunc: theme.Colored(colors.Muted)},
@@ -390,6 +395,7 @@ func (c *sessionConversation) Viewport(cx *core.Scope, testID string, contentWid
 				},
 			},
 			timelineSyncStatus(cx, app, c.sessionID, c.View.Get),
+			browserMini(cx, app, c.sessionID),
 			// Prompt outline rail (wide layouts only, as Paseo's web rail)
 			core.Show{
 				When: func() bool { return app.Chat.OutlineEnabled.Get() && outline() && len(c.Prompts.Get()) >= 2 },
@@ -471,7 +477,7 @@ func (c *sessionConversation) entryNode(cx *core.Scope, item func() chatview.Ent
 	var node core.Node
 	switch item().Kind {
 	case chatview.EntryToolGroup:
-		node = toolGroupNode(cx, c.app, c.sessionID, item, c.conv, c.promptRefs, func(first, last int64) bool { return c.held.Get().holds(c.sessionID(), first, last) })
+		node = toolGroupNode(cx, c.app, c.sessionID, item, c.conv, c.promptRefs, func(first, last int64) bool { return c.held.Get().holds(c.sessionID(), first, last) }, c.working)
 	case chatview.EntryTurnSummary:
 		node = turnSummaryNode(cx, item, c.toggleTurn)
 	default:
@@ -488,7 +494,8 @@ func (c *sessionConversation) entryNode(cx *core.Scope, item func() chatview.Ent
 			Else: func(cx *core.Scope) core.Node { return row },
 		}
 	}
-	return core.View{Ref: ref, Children: []core.Node{c.reading.lineAbove(cx, func() string { return item().Key }), node}}
+	entryKey := core.Untracked(cx, item).Key
+	return core.View{Ref: ref, Children: []core.Node{c.reading.lineAbove(cx, func() string { return entryKey }), node}}
 }
 
 // sessionQueueDrawer shows pending messages and lets the user reorder them without interrupting the active turn.
@@ -662,7 +669,7 @@ func focusJoinedDraft(cx *core.Scope, app *state.AppState, pane string, editor *
 		cx.Untrack(func() {
 			app.Chat.QueueJoined.Set("")
 			editor.Focus()
-			end := len(utf16.Encode([]rune(draft())))
+			end := utf16Len(draft())
 			editor.SetSelection(end, end)
 		})
 	})

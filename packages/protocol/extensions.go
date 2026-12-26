@@ -14,6 +14,8 @@ const (
 	MsgSessionSearchResp         = "session.search.response"
 	MsgSessionFindByFileReq      = "session.find_by_file.request"
 	MsgSessionFindByFileResp     = "session.find_by_file.response"
+	MsgSessionFilesReq           = "session.files.request"
+	MsgSessionFilesResp          = "session.files.response"
 	MsgSessionQueueRemoveReq     = "session.queue.remove.request"
 	MsgSessionQueueRemoveResp    = "session.queue.remove.response"
 	MsgSessionQueueReorderReq    = "session.queue.reorder.request"
@@ -227,6 +229,25 @@ type SessionFileTouch struct {
 type FindSessionsResponse struct {
 	Path string             `json:"path"`
 	Rows []SessionFileTouch `json:"rows"`
+}
+
+// SessionFilesRequest asks for the files a session wrote or edited.
+type SessionFilesRequest struct {
+	SessionID string `json:"sessionId"`
+}
+
+// SessionFile is a file a session wrote or edited. Path is relative to the session's folder for a file in it, and TurnSeq the timeline row its last change is recorded on. Deleted is only told of a file in the session's folder.
+type SessionFile struct {
+	Path      string    `json:"path"`
+	Timestamp time.Time `json:"timestamp"`
+	TurnSeq   int64     `json:"turnSeq"`
+	Deleted   bool      `json:"deleted,omitempty"`
+}
+
+// SessionFilesResponse lists a session's files, the last changed first. Truncated means that there are older ones.
+type SessionFilesResponse struct {
+	Files     []SessionFile `json:"files"`
+	Truncated bool          `json:"truncated,omitempty"`
 }
 
 type QueueRemoveRequest struct {

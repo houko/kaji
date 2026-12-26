@@ -35,6 +35,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	// Sessions
 	protocol.MsgSessionSearchReq:               reqWorkspaceRead,
 	protocol.MsgSessionFindByFileReq:           reqWorkspaceRead,
+	protocol.MsgSessionFilesReq:                reqWorkspaceRead,
 	protocol.MsgSessionQueueRemoveReq:          reqWriteOrHub,
 	protocol.MsgSessionQueueReorderReq:         reqWorkspaceWrite,
 	protocol.MsgSessionQueueSendNowReq:         reqWriteOrHub,
@@ -115,6 +116,10 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgAgentSkillsSaveReq:          reqDaemonManage,
 	protocol.MsgAgentSkillsReconcileReq:     reqDaemonManage,
 	protocol.MsgAgentSkillsUninstallReq:     reqDaemonManage,
+	protocol.MsgRepositorySkillListReq:      reqDaemonRead,
+	protocol.MsgRepositorySkillReviewReq:    reqDaemonManage,
+	protocol.MsgRepositorySkillAddReq:       reqDaemonManage,
+	protocol.MsgRepositorySkillRemoveReq:    reqDaemonManage,
 	protocol.MsgProviderCheckUpdatesReq:     reqDaemonRead,
 	protocol.MsgProviderInstallReq:          reqDaemonManage,
 	protocol.MsgProviderVerifyReq:           reqDaemonManage,
@@ -166,6 +171,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgCheckoutDiffRankReq:       reqWorkspaceRead, // reads paths and stats; the metadata model it may ask runs read-only
 	protocol.MsgCheckoutCommitsReq:        reqWorkspaceRead,
 	protocol.MsgCheckoutBranchesReq:       reqWorkspaceRead,
+	protocol.MsgFolderRepositoriesReq:     reqWorkspaceRead,
 	protocol.MsgCheckoutSwitchReq:         reqWorkspaceWrite,
 	protocol.MsgCheckoutStageReq:          reqWorkspaceWrite,
 	protocol.MsgCheckoutUnstageReq:        reqWorkspaceWrite,
@@ -180,6 +186,10 @@ var inboundPermissions = map[string]permissionRequirement{
 	// Drafting commit and PR text runs a provider model over the checkout, so it needs the same permission as committing and opening the PR.
 	protocol.MsgMetadataCommitMessageReq: reqWorkspaceWrite,
 	protocol.MsgMetadataPullRequestReq:   reqWorkspaceWrite,
+	// Improving a prompt costs what a short message to a session does.
+	protocol.MsgMetadataImprovePromptReq: reqWorkspaceWrite,
+	// A translation runs the metadata model too, and costs what a short message to the session does.
+	protocol.MsgMetadataTranslateReq: reqWorkspaceWrite,
 	// Regenerating a title runs the metadata model over the first prompt and renames the session (as update_session does) or the workspace (as workspace rename does, so it needs the same workspace.manage).
 	protocol.MsgSessionTitleRegenerateReq:   reqWorkspaceWrite,
 	protocol.MsgWorkspaceTitleRegenerateReq: reqWorkspaceManage,
@@ -216,6 +226,10 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgBoardCardAcceptReq:   reqWorkspaceWrite,
 	protocol.MsgBoardCardStartReq:    reqWorkspaceManage,
 	protocol.MsgBoardAutoRunSetReq:   reqAutomation,
+	protocol.MsgBoardProjectListReq:  reqWorkspaceRead,
+	protocol.MsgBoardProjectSetReq:   reqWorkspaceWrite,
+	protocol.MsgBoardProjectSyncReq:  reqWorkspaceWrite,
+	protocol.MsgBoardProjectAddReq:   reqWorkspaceWrite,
 	// Review session runs: starting one, sending its findings and dismissing it (which archives the reviewer) act on sessions.
 	protocol.MsgReviewRunReq:    reqWriteOrHub,
 	protocol.MsgReviewListReq:   reqWorkspaceRead,
@@ -351,6 +365,10 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgMcpServerSetReq:             reqSecretManage,
 	protocol.MsgMcpServerDeleteReq:          reqSecretManage,
 	protocol.MsgMcpServerTestReq:            reqSecretManage,
+	protocol.MsgMcpSignInStartReq:           reqSecretManage,
+	protocol.MsgMcpSignInFinishReq:          reqSecretManage,
+	protocol.MsgMcpSignOutReq:               reqSecretManage,
+	protocol.MsgMcpDirectorySearchReq:       reqSecretManage,
 	protocol.MsgWorkspaceSetupRunReq:        reqWorkspaceManage,
 	protocol.MsgWorkspaceSetupStatusReq:     reqWorkspaceRead,
 	protocol.MsgWorkspaceRecoveryInspectReq: reqWorkspaceRead,
@@ -395,6 +413,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgTerminalRenameReq:     reqWorkspaceWrite,
 	protocol.MsgTerminalInputReq:      reqWorkspaceWrite,
 	protocol.MsgTerminalFocusReq:      reqWorkspaceRead,
+	protocol.MsgTerminalRunningReq:    reqWorkspaceRead,
 	protocol.MsgScriptListReq:         reqWorkspaceRead,
 	protocol.MsgScriptRunningReq:      reqWorkspaceRead,
 	protocol.MsgScriptOutputReq:       reqWorkspaceRead,
@@ -412,6 +431,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgDeployLogsReq:         reqWorkspaceWrite,
 	protocol.MsgDeployReadReq:         reqWorkspaceWrite,
 	protocol.MsgDeployCancelReq:       reqWorkspaceWrite,
+	protocol.MsgDeployAppliesReq:      reqWorkspaceWrite,
+	protocol.MsgDeployFollowReq:       reqWorkspaceWrite,
 
 	// Daemon and access
 	protocol.MsgDaemonStatusReq:                 reqDaemonRead,

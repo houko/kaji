@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"maps"
 	"strconv"
 	"strings"
 	"time"
@@ -547,6 +548,19 @@ func homeConfigPicker(cx *core.Scope, app *state.AppState, face func(icon func()
 					return core.Group{}
 				}
 				var models, modes []core.Node
+				for _, f := range app.FavoriteModels() {
+					provider, id := f.Provider.Provider, f.Model.ID
+					models = append(models, motion.MenuItem{
+						TestID:   "home-favorite-" + id,
+						Icon:     theme.ProviderIcon(cx, provider, f.Provider.Extends),
+						Text:     nonEmptyStr(f.Model.Label, id),
+						Checked:  func() bool { return h.Config.Get().Provider == provider && h.Config.Get().Model == id },
+						OnSelect: func() { h.SetProviderModel(provider, id) },
+					})
+				}
+				if len(models) > 0 {
+					models = append([]core.Node{ui.MenuLabel{Text: locales.ModelFavorites(cx)}}, append(models, ui.MenuSeparator{})...)
+				}
 				for _, m := range p.Models {
 					id := m.ID
 					models = append(models, motion.MenuItem{
@@ -566,7 +580,7 @@ func homeConfigPicker(cx *core.Scope, app *state.AppState, face func(icon func()
 					})
 				}
 				var out core.Group
-				if len(models) > 0 {
+				if len(p.Models) > 0 {
 					out = append(out, motion.Submenu{TestID: "home-model", Text: locales.BoardModel(cx), Icon: lucide.Sparkles, Back: locales.ShellBack(cx), Children: models})
 				}
 				if len(modes) > 0 {
@@ -649,7 +663,7 @@ func homeList(cx *core.Scope, app *state.AppState) core.Node {
 			m[p.ID] = p.Name
 		}
 		return m
-	}, nil)
+	}, maps.Equal)
 	isSelected := core.NewSelector(cx, func() string {
 		if r, ok := h.Selected(); ok {
 			return r.Key
@@ -946,6 +960,7 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 		}
 		return nonEmptyStr(r.Workspace.Title, r.Workspace.ID)
 	}
+	summaryText := core.NewMemo(cx, func() string { return row().Summary(cx) }).Get
 	compact := app.CompactLayout.Get
 	// A phone has no hover and no keys to move a selection with, and a tap opens the row however wide the screen is, so its rows show neither.
 	touch := cx.Env().Idiom() == core.IdiomPhone
@@ -1016,12 +1031,15 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 									core.Show{
 										When: func() bool { return !row().Sub && homeMultiHost(app) },
 										Then: func(cx *core.Scope) core.Node {
+											type rowHostMeta struct{ name, color string }
+											hostMeta := core.NewMemo(cx, func() rowHostMeta {
+												name, color := homeRowHost(app, row())
+												return rowHostMeta{name: name, color: color}
+											})
 											return shellkit.HostBadge(cx, "host-badge-"+key, func() string {
-												name, _ := homeRowHost(app, row())
-												return name
+												return hostMeta.Get().name
 											}, func() string {
-												_, color := homeRowHost(app, row())
-												return color
+												return hostMeta.Get().color
 											})
 										},
 									},
@@ -1034,11 +1052,11 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 								},
 							},
 							core.Show{
-								When: func() bool { return row().Summary(cx) != "" },
+								When: func() bool { return summaryText() != "" },
 								Then: func(cx *core.Scope) core.Node {
 									return core.Text{
 										TestID:      "home-summary-" + key,
-										ContentFunc: func() string { return row().Summary(cx) },
+										ContentFunc: summaryText,
 										MaxLines:    1,
 										Style:       core.Style{FontSize: 12.5},
 										StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
@@ -1086,7 +1104,13 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 			},
 		},
 	}
-	return ui.ContextMenu{TestID: "home-row-menu-" + key, Trigger: rowView, Children: homeRowMenu(cx, app, row)}
+	return ui.ContextMenu{
+		TestID:  "home-row-menu-" + key,
+		Trigger: rowView,
+		Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+			return core.Group(homeRowMenu(cx, app, row))
+		})},
+	}
 }
 
 // homeRowMenu is a row's long-press menu: Open, and for a workspace row Done and Snooze. Answers stay on the row's buttons.
@@ -1226,7 +1250,9 @@ func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow
 				Style:    core.Style{Width: core.Pt(size), Height: core.Pt(size), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 6},
 				Children: []core.Node{theme.Icon(lucide.AlarmClock, 14, colors.Muted)},
 			},
-			Children: []core.Node{shellkit.SnoozeItems(cx, app, func() protocol.Workspace { return row().Workspace }, func() []string { return h.SnoozeTargets(wsID) }, func() { h.SnoozeMenu.Set("") })},
+			Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+				return shellkit.SnoozeItems(cx, app, func() protocol.Workspace { return row().Workspace }, func() []string { return h.SnoozeTargets(wsID) }, func() { h.SnoozeMenu.Set("") })
+			})},
 		}
 	}
 	return core.View{
@@ -1408,7 +1434,20 @@ func homeReply(cx *core.Scope, app *state.AppState, row func() state.HomeRow) co
 	h := app.Home
 	colors := ui.ColorsOf(cx)
 	ref := &core.Ref{}
-	text := core.NewSignal(cx, "")
+	session := core.NewMemo(cx, func() string { return row().Session.ID })
+	// shown is the session whose reply text holds.
+	shown := core.NewSignal(cx, session.GetUntracked())
+	text := core.NewSignal(cx, h.ReplyDrafts[shown.GetUntracked()])
+	// The box stays while another row is selected, and holds what was written for that row's session.
+	cx.Effect(func() {
+		id, written := session.Get(), text.Get()
+		if id != shown.GetUntracked() {
+			text.Set(h.ReplyDrafts[id])
+			shown.Set(id)
+			return
+		}
+		h.ReplyDrafts[id] = written
+	})
 	cx.Effect(func() {
 		if !h.FocusReply.Get() {
 			return
@@ -1428,6 +1467,7 @@ func homeReply(cx *core.Scope, app *state.AppState, row func() state.HomeRow) co
 			h.FocusList.Set(true)
 		}
 	}
+	app.ReturnUnsent(cx, func() string { return state.UnsentFromHome(shown.Get()) }, text, nil)
 	return core.View{
 		Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.All(12), Borders: core.Edges{Top: 1}, FlexShrink: core.NoShrink},
 		StyleFunc: func() core.Style { return core.Style{BorderColors: core.EdgeColors{Top: colors.Line()}} },

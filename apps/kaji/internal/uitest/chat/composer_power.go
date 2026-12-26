@@ -59,8 +59,19 @@ func ComposerPowerTools(t *testing.T) {
 	if app.Exists("id:composer-stash-entry-0") {
 		t.Fatal("the restored prompt stays in the stash")
 	}
+	// A quick reply asks too before it takes the place of what was typed.
+	app.ScrollIntoView("id:composer-quick-reply-Continue")
+	app.Press("id:composer-quick-reply-Continue")
+	app.WaitFor("id:replace-draft-dialog", 3*time.Second)
 	app.Key("escape")
-	app.WaitForGone("id:composer-stash-prompt", 3*time.Second)
+	app.WaitForGone("id:replace-draft-dialog", 3*time.Second)
+	waitComposer("Draft the release notes for 2.0")
+	app.Clear("id:session-composer")
+	app.Press("id:composer-send-options")
+	app.WaitFor("id:composer-quick-reply-Continue", 3*time.Second)
+	app.ScrollIntoView("id:composer-quick-reply-Continue")
+	app.Press("id:composer-quick-reply-Continue")
+	waitComposer("Continue")
 	app.Clear("id:session-composer")
 
 	// 3. Start in background: the session is created and started while the composer stays on a fresh new-session draft.

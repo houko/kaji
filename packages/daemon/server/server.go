@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -40,6 +41,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/githost"
 	"github.com/yldm-ai/kaji/packages/daemon/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/mcp"
+	"github.com/yldm-ai/kaji/packages/daemon/mcpdirectory"
 	"github.com/yldm-ai/kaji/packages/daemon/metadata"
 	"github.com/yldm-ai/kaji/packages/daemon/nettunnel"
 	"github.com/yldm-ai/kaji/packages/daemon/placement"
@@ -48,6 +50,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/profiles"
 	"github.com/yldm-ai/kaji/packages/daemon/prompts"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/proxyenv"
 	"github.com/yldm-ai/kaji/packages/daemon/remotedesktop"
 	"github.com/yldm-ai/kaji/packages/daemon/resources"
 	"github.com/yldm-ai/kaji/packages/daemon/review"
@@ -120,6 +123,8 @@ type Options struct {
 	DeployTarget func(workspaceID, target string) deployer.Target
 	// GitHub replaces the GitHub that the daemon signs in to (tests).
 	GitHub *GitHubOptions
+	// McpDirectory replaces the registry that the daemon searches for MCP servers (tests).
+	McpDirectory mcpdirectory.Client
 }
 
 // Daemon is the full Paseo-compatible local/remote session orchestration server.
@@ -184,7 +189,10 @@ type Daemon struct {
 	acpPathCached  map[string]bool
 
 	// awake holds the host sleep assertion per DaemonConfig.KeepAwake.
-	awake      *power.Holder
+	awake *power.Holder
+	// screenOn keeps the display on while someone watches it (see screenWatchedChanged).
+	screenOn   *power.Holder
+	screenOnMu sync.Mutex
 	unsubAwake func()
 	// gate tracks the work that blocks a restart and the prepare_restart hold (see update_gate.go).
 	gate updateGate
@@ -211,6 +219,10 @@ type Daemon struct {
 	attnDispatch sync.WaitGroup
 
 	lifecycle worktreeLifecycle
+	// replaceProvidersMu orders the replacements of the provider registry (replaceProviders).
+	replaceProvidersMu sync.Mutex
+	// worktreeOwnersMu guards the record of worktree manager plugins (recordWorktreeOwner).
+	worktreeOwnersMu sync.Mutex
 	// cleanup runs the workspace cleanup rules daily and remembers measured worktree sizes.
 	cleanup workspaceCleanup
 	moves   sessionMoves
@@ -230,6 +242,7 @@ type Daemon struct {
 	gitHost    *githost.Service
 	deploys    *deploy.Service
 	googlework googleWorkState
+	mcpSignIns mcpSignIns
 	imports    *projectImports
 
 	dirSyncOnce sync.Once
@@ -282,6 +295,8 @@ type pendingFileUpload struct {
 	buf  []byte
 	// move streams a part of a session move package to the staging area instead of buf (see handlers_move.go).
 	move *moveUpload
+	// add streams a new file of the workspace to its place instead of buf.
+	add *files.NewFile
 }
 
 type wsClient struct {
@@ -296,10 +311,12 @@ type wsClient struct {
 	sendClosed    bool
 	sendCh        chan outboundFrame
 	bufBytes      atomic.Int64
+	termBytes     atomic.Int64 // the part of bufBytes that is terminal output
+	pageMu        sync.Mutex   // held while a history page waits for its turn
 	closedFlag    atomic.Bool
 	mu            sync.Mutex
 	closed        bool
-	termDetach    map[string]func()
+	termDetach    map[string]func() // what to end when the connection closes, by key (onClose)
 	fileUploads   map[uint32]*pendingFileUpload
 	labelSub      bool
 
@@ -319,8 +336,9 @@ type wsClient struct {
 }
 
 type outboundFrame struct {
-	msgType websocket.MessageType
-	data    []byte
+	msgType  websocket.MessageType
+	data     []byte
+	terminal bool // output of a terminal, which termBytes counts
 }
 
 // Start bootstraps storage, providers, sessions, PTY worker, MCP server, scheduler, and HTTP/WS listeners.
@@ -412,11 +430,17 @@ func Start(opts Options) (*Daemon, error) {
 		Target:  opts.DeployTarget,
 	})
 	d.openLog()
+	if err := d.useProxy(nil); err != nil {
+		d.logger().Warn("the proxy is not in use", "err", err)
+	}
 	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
+	d.git.WorktreeRoot = d.worktreeRoot
 	d.imports = d.newProjectImports()
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
 	d.awake = d.newKeepAwake()
+	d.screenOn = power.NewDisplayHolder()
 	d.skills = skills.NewManager(cfgMgr.HomeDir())
+	d.skills.Snapshot = d.git.RemoteSnapshot
 	// Refresh installed orchestration skills to this daemon's bundle; never installs fresh or deletes.
 	go func() { _, _ = d.skills.AutoUpdate() }()
 	d.plugins.SeedBuiltins()
@@ -594,6 +618,9 @@ func Start(opts Options) (*Daemon, error) {
 	})
 	d.schedules.ResumeQueuedTriggers()
 	d.boards.Start()
+	for _, ev := range d.sessions.TakeCutTurns() {
+		d.boards.TurnSettled(ev)
+	}
 	d.bots.Start()
 	d.reviews.Start()
 	d.recoverShipState()
@@ -642,6 +669,7 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc(terminalActivityPath, d.handleTerminalActivity)
 	d.setupTerminalActivity()
 	mux.Handle("/mcp/sessions", d.sessionMCPHandler())
+	mux.Handle(mcpServersPath+"{scope}/{name}", d.signedInMcpHandler())
 	mux.Handle(plugins.ToolsPathPrefix, d.plugins.ToolsHandler())
 	if opts.WebUIHandler != nil {
 		mux.Handle("/", opts.WebUIHandler)
@@ -662,6 +690,12 @@ func Start(opts Options) (*Daemon, error) {
 	d.httpServer = &http.Server{
 		Handler:           d.securityMiddleware(mux),
 		ReadHeaderTimeout: 15 * time.Second,
+		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
+			if c, ok := conn.(interface{ SetWriteBuffer(bytes int) error }); ok {
+				_ = c.SetWriteBuffer(socketSendBytes)
+			}
+			return ctx
+		},
 	}
 
 	buildSHA, _ := ExecutableSHA256()
@@ -721,15 +755,22 @@ func (d *Daemon) rebuildClientSnapLocked() {
 	d.clientSnap.Store(&snap)
 }
 
-func (d *Daemon) addClient(c *wsClient) {
+// addClient registers a connection, unless the daemon is closing.
+func (d *Daemon) addClient(c *wsClient) bool {
 	c.subs.attach(&d.subHub, c)
 	d.mu.Lock()
+	if d.closed {
+		d.mu.Unlock()
+		c.subs.detach()
+		return false
+	}
 	if d.clients == nil {
 		d.clients = make(map[string]*wsClient)
 	}
 	d.clients[c.id] = c
 	d.rebuildClientSnapLocked()
 	d.mu.Unlock()
+	return true
 }
 
 func (d *Daemon) removeClient(c *wsClient) {
@@ -786,6 +827,10 @@ func (d *Daemon) Close() {
 	}
 	d.stopConnectedHosts()
 	d.kiln.cancelAll()
+	if d.remoteDesktop != nil {
+		// Gives a fitted window its place back.
+		d.remoteDesktop.StopStreams("")
+	}
 	d.gitHost.Close()
 	d.deploys.Close()
 	d.googlework.closeAll()
@@ -848,6 +893,10 @@ func (d *Daemon) Close() {
 	d.lifecycle.stopAll()
 	if d.awake != nil {
 		d.awake.Close()
+	}
+	proxyenv.Set(nil, nil)
+	if d.screenOn != nil {
+		d.screenOn.Close()
 	}
 	if d.scripts != nil && !d.draining {
 		d.scripts.Close()
@@ -975,6 +1024,9 @@ func (d *Daemon) handleNoiseWS(w http.ResponseWriter, r *http.Request, meta conn
 	d.serveTransport(r.Context(), st, meta)
 }
 
+// socketSendBytes bounds what the system holds of a connection's output. By itself it takes several megabytes and lets the next write go on only once a good part of them is gone, which on a slow connection takes longer than writeTimeout although the client reads all the time.
+const socketSendBytes = 512 << 10
+
 // writeTimeout is how long a client may take to receive a message of size bytes. It grows with the message, so a slow connection gets a large one as well, such as the files of a pull.
 func writeTimeout(size int) time.Duration {
 	const slowestBytesPerSecond = 32 << 10
@@ -998,7 +1050,11 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		client.setAuthLocked(true, newSessionPermissions(owner.permissions))
 	}
 
-	d.addClient(client)
+	if !d.addClient(client) {
+		// The listener stays open almost until the end of Close. A client served now would talk to a daemon without sessions and store, and stay connected to it.
+		_ = transport.Close(websocket.StatusGoingAway, "the daemon is closing")
+		return
+	}
 
 	defer func() {
 		d.removeClient(client)
@@ -1024,6 +1080,9 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		for frame := range client.sendCh {
 			if client.bufBytes.Add(-int64(len(frame.data))) < 0 {
 				client.bufBytes.Store(0)
+			}
+			if frame.terminal {
+				client.termBytes.Add(-int64(len(frame.data)))
 			}
 			watchdog.arm(writeTimeout(len(frame.data)))
 			err := transport.Write(ctx, frame.msgType, frame.data)
@@ -1145,10 +1204,14 @@ func (c *wsClient) closeSend() {
 }
 
 func (c *wsClient) enqueue(msgType websocket.MessageType, data []byte) {
+	c.enqueueFrame(outboundFrame{msgType: msgType, data: data})
+}
+
+func (c *wsClient) enqueueFrame(frame outboundFrame) {
 	if c.closedFlag.Load() {
 		return
 	}
-	n := int64(len(data))
+	n := int64(len(frame.data))
 	c.sendMu.Lock()
 	if c.sendClosed {
 		c.sendMu.Unlock()
@@ -1165,8 +1228,11 @@ func (c *wsClient) enqueue(msgType websocket.MessageType, data []byte) {
 		return
 	}
 	c.bufBytes.Add(n)
+	if frame.terminal {
+		c.termBytes.Add(n)
+	}
 	select {
-	case c.sendCh <- outboundFrame{msgType: msgType, data: data}:
+	case c.sendCh <- frame:
 	default:
 		c.sendClosed = true
 		c.closedFlag.Store(true)
@@ -1178,6 +1244,24 @@ func (c *wsClient) enqueue(msgType websocket.MessageType, data []byte) {
 		return
 	}
 	c.sendMu.Unlock()
+}
+
+// onClose has fn end something this client started, at the latest when its connection closes, and takes the place of what key named before. Requests are served beside the connection, so one can finish after it closed; then fn runs at once and onClose returns false.
+func (c *wsClient) onClose(key string, fn func()) bool {
+	c.mu.Lock()
+	open := !c.closed
+	var old func()
+	if open {
+		old = c.termDetach[key]
+		c.termDetach[key] = fn
+	}
+	c.mu.Unlock()
+	if !open {
+		fn()
+	} else if old != nil {
+		old()
+	}
+	return open
 }
 
 func (c *wsClient) close() {
@@ -1194,6 +1278,9 @@ func (c *wsClient) close() {
 	for _, up := range c.fileUploads {
 		if up.move != nil {
 			up.move.abort()
+		}
+		if up.add != nil {
+			up.add.Abort()
 		}
 	}
 	c.fileUploads = nil
@@ -1235,8 +1322,10 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ScriptRunTarget:          true,
 			RunningScripts:           true,
 			ScriptOutput:             true,
+			SessionFiles:             true,
 			ChildSessionModel:        true,
 			BackupModels:             true,
+			SendFailedChecks:         true,
 			DispatchAttachments:      true,
 			TaskRules:                true,
 			IdempotentArena:          true,
@@ -1261,23 +1350,35 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			AgentWorker:              d.agentWorkers != nil,
 			Placement:                true,
 			HostRules:                true,
+			Proxy:                    true,
+			WorktreeFolder:           true,
 			CloudNodes:               true,
 			ControlCenter:            true,
 			ControlPages:             true,
 			RemoteDesktop:            true,
 			RemoteDesktopVideo:       d.remoteVideo != nil,
+			RemoteDesktopFit:         d.remoteDesktop.CanFit(),
 			ProjectIcons:             true,
 			Kiln:                     true,
 			GoogleWork:               true,
 			ProjectImport:            true,
+			RepositorySkills:         true,
 			DemoWorkspace:            true,
 			GitHost:                  true,
+			IssueCards:               true,
+			BoardProjects:            true,
 			SessionBrief:             true,
 			SaveFileData:             true,
 			Deploy:                   true,
+			AddFiles:                 true,
+			FileRanges:               true,
+			RunningTerminals:         true,
 			IdempotentSteer:          true,
 			FileQuotes:               true,
+			ImprovePrompts:           true,
+			TranslateReplies:         true,
 			SwarmStatus:              true,
+			McpDirectory:             true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),
@@ -1426,6 +1527,22 @@ func (pe *pooledSessionEncoder) writeValue(v any) error {
 			pe.buf.Write(out)
 			return nil
 		}
+	case protocol.UsageHistory:
+		if out, ok := appendUsageHistoryJSONFast(pe.scratch[:0], &x); ok {
+			pe.scratch = out
+			pe.buf.Write(out)
+			return nil
+		}
+	case *protocol.UsageHistory:
+		if x == nil {
+			pe.buf.WriteString("null")
+			return nil
+		}
+		if out, ok := appendUsageHistoryJSONFast(pe.scratch[:0], x); ok {
+			pe.scratch = out
+			pe.buf.Write(out)
+			return nil
+		}
 	}
 	if err := pe.enc.Encode(v); err != nil {
 		return err
@@ -1540,6 +1657,16 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 	}
 	envBytes, _ := marshalSessionReply(respType, reqID, "", "", false, nil)
 	client.enqueue(websocket.MessageText, envBytes)
+}
+
+// sendHistoryPage replies with a page of a history once the socket has room for it. Several chats that read at once, as after a reconnect, would together pass the outbound limit and close the connection, which makes them all read again.
+func (d *Daemon) sendHistoryPage(client *wsClient, respType, reqID string, page any, err error) {
+	client.pageMu.Lock()
+	defer client.pageMu.Unlock()
+	if !client.waitOutboundBelow(protocol.MaxOutboundBufferBytes / 2) {
+		page, err = nil, errors.New("the connection stopped taking data")
+	}
+	d.sendSessionReply(client, respType, reqID, page, err)
 }
 
 func (d *Daemon) sendEnvelopeMessage(client *wsClient, sm protocol.SessionMessage) {
@@ -1778,12 +1905,17 @@ func (d *Daemon) handleBinaryFrame(client *wsClient, raw []byte) {
 	}
 }
 
-// readTransfer reads the workspace file a client downloads, or the version of it that meta.Blob names.
-func (d *Daemon) readTransfer(ctx context.Context, meta protocol.FileBeginMeta) ([]byte, error) {
-	if meta.Blob != "" {
-		return d.git.FileVersion(ctx, meta.Cwd, meta.Path, meta.Blob, protocol.MaxFileDownloadBytes)
+// readTransfer reads the workspace file a client downloads, the version of it that meta.Blob names or the part that meta.Length asks for, and tells the size of the whole.
+func (d *Daemon) readTransfer(ctx context.Context, meta protocol.FileBeginMeta) (data []byte, size int64, err error) {
+	switch {
+	case meta.Blob != "":
+		data, err = d.git.FileVersion(ctx, meta.Cwd, meta.Path, meta.Blob, protocol.MaxFileDownloadBytes)
+	case meta.Length != 0:
+		return d.files.ReadRange(meta.Cwd, meta.Path, meta.Offset, meta.Length)
+	default:
+		data, err = d.files.ReadBytes(meta.Cwd, meta.Path)
 	}
-	return d.files.ReadBytes(meta.Cwd, meta.Path)
+	return data, int64(len(data)), err
 }
 
 func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
@@ -1793,6 +1925,17 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 	}
 	sendErr := func(msg string) {
 		client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpError, frame.StreamID, []byte(msg)))
+	}
+	sendAdded := func(path string, err error) {
+		var result []byte
+		if err == nil {
+			result, err = json.Marshal(protocol.FileAddResult{Path: path})
+		}
+		if err != nil {
+			sendErr(err.Error())
+			return
+		}
+		client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, frame.StreamID, result))
 	}
 	switch frame.Opcode {
 	case protocol.FileOpBegin:
@@ -1848,7 +1991,19 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 			go d.sendFile(client, frame.StreamID, meta)
 			return
 		}
-		if meta.Size > 16*1024*1024 {
+		if meta.Add && meta.Folder {
+			path, err := d.files.AddFolder(meta.Cwd, meta.Path)
+			sendAdded(path, err)
+			return
+		}
+		var add *files.NewFile
+		if meta.Add {
+			var err error
+			if add, err = d.files.AddFile(meta.Cwd, meta.Path, meta.Size, meta.Executable); err != nil {
+				sendErr(err.Error())
+				return
+			}
+		} else if meta.Size > 16*1024*1024 {
 			sendErr("upload exceeds 16 MiB limit")
 			return
 		}
@@ -1856,11 +2011,20 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 		if client.fileUploads == nil {
 			client.fileUploads = make(map[uint32]*pendingFileUpload)
 		}
-		client.fileUploads[frame.StreamID] = &pendingFileUpload{
-			meta: meta,
-			buf:  make([]byte, 0, min(int(meta.Size), 1024*1024)),
+		prev, closed := client.fileUploads[frame.StreamID], client.closed
+		up := &pendingFileUpload{meta: meta, add: add}
+		if add == nil {
+			up.buf = make([]byte, 0, min(int(meta.Size), 1024*1024))
 		}
+		client.fileUploads[frame.StreamID] = up
 		client.mu.Unlock()
+		if prev != nil && prev.add != nil {
+			prev.add.Abort()
+		}
+		if closed && add != nil {
+			// The connection ended meanwhile, and what it had begun is cleared already.
+			add.Abort()
+		}
 
 	case protocol.FileOpChunk:
 		client.mu.Lock()
@@ -1870,6 +2034,14 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 				delete(client.fileUploads, frame.StreamID)
 				client.mu.Unlock()
 				up.move.abort()
+				sendErr(err.Error())
+				return
+			}
+		} else if up != nil && up.add != nil {
+			if _, err := up.add.Write(frame.Payload); err != nil {
+				delete(client.fileUploads, frame.StreamID)
+				client.mu.Unlock()
+				up.add.Abort()
 				sendErr(err.Error())
 				return
 			}
@@ -1901,6 +2073,10 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 			client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, frame.StreamID, nil))
 			return
 		}
+		if up.add != nil {
+			sendAdded(up.add.Finish())
+			return
+		}
 		if up.meta.Save {
 			result, err := json.Marshal(d.files.SaveBytes(up.meta.Cwd, up.meta.Path, up.buf, up.meta.ExpectedRevision))
 			if err != nil {
@@ -1918,17 +2094,17 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 	}
 }
 
-// sendFile streams one workspace file, or the version of it that meta.Blob names, to the session that asked for it, waiting for its socket to drain between chunks: queueing a large file at once would pass the outbound limit and close the session.
+// sendFile streams what readTransfer reads to the session that asked for it, waiting for its socket to drain between chunks: queueing a large file at once would pass the outbound limit and close the session.
 func (d *Daemon) sendFile(client *wsClient, streamID uint32, meta protocol.FileBeginMeta) {
 	send := func(op protocol.FileTransferOpcode, payload []byte) {
 		client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(op, streamID, payload))
 	}
-	data, err := d.readTransfer(context.Background(), meta)
+	data, size, err := d.readTransfer(context.Background(), meta)
 	if err != nil {
 		send(protocol.FileOpError, []byte(err.Error()))
 		return
 	}
-	begin, _ := json.Marshal(protocol.FileBeginMeta{Cwd: meta.Cwd, Path: meta.Path, Size: int64(len(data)), Direction: "download"})
+	begin, _ := json.Marshal(protocol.FileBeginMeta{Cwd: meta.Cwd, Path: meta.Path, Size: size, Offset: meta.Offset, Length: meta.Length, Direction: "download"})
 	send(protocol.FileOpBegin, begin)
 	for off := 0; off < len(data); off += protocol.FileTransferChunkSize {
 		if !client.waitOutboundBelow(protocol.MaxOutboundBufferBytes / 2) {
@@ -2069,7 +2245,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			ProjectID string `json:"projectId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
+		servers, _ := d.store.ListMcpServers(protocol.SecretScopeProject, req.ProjectID)
 		err := d.store.DeleteProject(req.ProjectID)
+		if err == nil {
+			for _, srv := range servers {
+				err = errors.Join(err, d.endMcpSignIn(ctx, srv))
+			}
+		}
 		d.sendSessionReply(client, protocol.MsgProjectRemoveResp, sm.RequestID, rawJSONRemovedTrue, err)
 
 	case protocol.MsgDirSuggestReq:
@@ -2321,7 +2503,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req protocol.FetchTimelineRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		res, err := d.sessions.FetchTimeline(req)
-		d.sendSessionReply(client, protocol.MsgFetchTimelineResp, sm.RequestID, res, err)
+		d.sendHistoryPage(client, protocol.MsgFetchTimelineResp, sm.RequestID, res, err)
 
 	case protocol.MsgPermissionRespReq:
 		var req protocol.PermissionResponseRequest
@@ -2387,6 +2569,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		_ = json.Unmarshal(sm.Data, &req)
 		branches, err := d.git.Branches(ctx, req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutBranchesResp, sm.RequestID, branches, err)
+
+	case protocol.MsgFolderRepositoriesReq:
+		var req protocol.FolderRepositoriesRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		repositories, err := d.git.FolderRepositories(ctx, req.Cwd, req.Fresh)
+		d.sendSessionReply(client, protocol.MsgFolderRepositoriesResp, sm.RequestID, repositories, err)
 
 	case protocol.MsgCheckoutSwitchReq:
 		var req struct {
@@ -2503,6 +2691,8 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Body  string `json:"body"`
 			Base  string `json:"base"`
 			Draft bool   `json:"draft"`
+			// SessionID is the session that is to follow the change request, if any.
+			SessionID string `json:"sessionId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		if strings.TrimSpace(req.Title) == "" || strings.TrimSpace(req.Body) == "" {
@@ -2520,6 +2710,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		pr, err := d.git.CreateChangeRequest(ctx, req.Cwd, req.Title, req.Body, req.Base, req.Draft)
 		d.sendSessionReply(client, protocol.MsgCheckoutPRCreateResp, sm.RequestID, pr, err)
+		if err == nil && pr != nil && req.SessionID != "" {
+			d.cr.followOpenedChangeRequest(req.SessionID, pr.URL)
+		}
 
 	case protocol.MsgCheckoutPRMergeReq:
 		var req struct {
@@ -2636,22 +2829,10 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			TerminalID string `json:"terminalId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		info, snap, detach, err := d.terminals.Attach(req.TerminalID, client.id, terminal.Subscriber{
-			OnOutput: func(slot uint8, data []byte) {
-				client.enqueue(websocket.MessageBinary, protocol.EncodeTerminalFrame(protocol.TerminalOpOutput, slot, data))
-			},
-		})
-		if err == nil {
-			client.mu.Lock()
-			if old, ok := client.termDetach[req.TerminalID]; ok {
-				old()
-			}
-			client.termDetach[req.TerminalID] = detach
-			client.mu.Unlock()
-		}
+		st, info, err := d.attachTerminal(client, req.TerminalID)
 		d.sendSessionReply(client, protocol.MsgTerminalAttachResp, sm.RequestID, info, err)
-		if err == nil && len(snap) > 0 {
-			client.enqueue(websocket.MessageBinary, protocol.EncodeTerminalFrame(protocol.TerminalOpOutput, info.Slot, snap))
+		if err == nil {
+			go st.send()
 		}
 
 	case protocol.MsgTerminalKillReq:
@@ -2845,15 +3026,22 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonStatusResp, sm.RequestID, status, nil)
 
 	case protocol.MsgDaemonConfigGetReq:
-		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, publicDaemonConfig(d.cfgMgr.Config()), nil)
+		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, d.clientConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		// A client that predates auto_update, placement, projects, turn_repeat_calls, turn_retries or backup_models sends the config without it, which must not change it.
+		// A client that predates auto_update, placement, projects, proxy, worktrees, turn_repeat_calls, turn_retries or backup_models sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels)}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels)}
 		err := json.Unmarshal(sm.Data, &next)
 		if err == nil {
 			next.Placement, err = placementFromClient(sm.Data, current.Placement)
+		}
+		var proxy *url.URL
+		if err == nil {
+			proxy, err = takeProxyPassword(&next.Proxy)
+		}
+		if err == nil && next.Worktrees != current.Worktrees {
+			err = checkWorktreeFolder(next.Worktrees)
 		}
 		if err != nil {
 			d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, nil, err)
@@ -2870,14 +3058,15 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
 		}
 		if err == nil {
-			d.replaceProviders(saved)
+			err = d.useProxy(proxy)
+			d.replaceProviders()
 			d.plugins.SetGlobalEnabled(saved.PluginsEnabled)
 			d.awake.SetMode(saved.KeepAwakeMode())
 			d.resources.SetEnabled(saved.HostPressureWarnings)
 			d.remoteDesktopConfigChanged(saved)
 			go d.schedules.LimitsChanged()
 		}
-		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, publicDaemonConfig(saved), err)
+		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, d.clientConfig(saved), err)
 
 	case protocol.MsgTailnetReq:
 		var req protocol.TailnetRequest
@@ -2898,14 +3087,15 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgDaemonReloadReq:
 		cfg, err := d.cfgMgr.Reload()
 		if err == nil {
-			d.replaceProviders(cfg)
+			err = d.useProxy(nil)
+			d.replaceProviders()
 			d.plugins.SetGlobalEnabled(cfg.PluginsEnabled)
 			d.awake.SetMode(cfg.KeepAwakeMode())
 			d.resources.SetEnabled(cfg.HostPressureWarnings)
 			d.remoteDesktopConfigChanged(cfg)
 			go d.schedules.LimitsChanged()
 		}
-		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, publicDaemonConfig(cfg), err)
+		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, d.clientConfig(cfg), err)
 
 	case protocol.MsgImportProviderSessionReq:
 		var req protocol.CreateSessionRequest
@@ -3041,8 +3231,11 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 		return protocol.Workspace{}, creationRejectedError{err}
 	}
 	// Asked now, because a project may have become a repository after it was added. Whoever asked for a worktree must not get a session that edits the directory itself.
+	var repositories []string
 	if req.CreateWorktree && !d.git.IsGitRepo(ctx, source) {
-		return protocol.Workspace{}, creationRejectedError{notARepository(source)}
+		if repositories, err = d.folderWorktreeSources(ctx, source, req, groupID); err != nil {
+			return protocol.Workspace{}, creationRejectedError{err}
+		}
 	}
 	if proj == nil {
 		p, err := d.createProject(ctx, protocol.CreateProjectRequest{Path: absCwd})
@@ -3073,7 +3266,14 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 		}
 	}
 	var untrusted *protocol.UntrustedWorkspaceSource
-	if req.CreateWorktree {
+	if len(repositories) > 0 {
+		wctx, release := d.creationService().untilStopped(ctx)
+		absCwd, branch, err = d.createFolderWorktrees(wctx, proj.Path, repositories, req)
+		release()
+		if err != nil {
+			return protocol.Workspace{}, err
+		}
+	} else if req.CreateWorktree {
 		wctx, release := d.creationService().untilStopped(ctx)
 		wt, err := d.createWorkspaceWorktree(wctx, proj.Path, req, baseBranch)
 		release()
@@ -3137,6 +3337,9 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	if kind == protocol.WorkspaceKindWorktree {
 		ws.OriginalWorkDir = proj.Path
 		d.prepareWorktreeLifecycle(&ws, proj)
+	}
+	if len(repositories) > 0 {
+		ws.OriginalWorkDir, ws.RepositoryWorktrees = proj.Path, repositories
 	}
 	savedWS, err := d.store.SaveWorkspace(ws)
 	if err != nil {

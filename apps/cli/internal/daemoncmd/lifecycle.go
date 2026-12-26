@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -31,7 +32,7 @@ import (
 
 // RunDaemonForeground runs a daemon that listens itself until SIGINT/SIGTERM or a shutdown RPC, and replaces the process on a restart RPC. The desktop app's daemon runs like this, because the app replaces it; see RunDaemon for the others.
 func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, webHandler http.Handler, practice bool) error {
-	leaveCallerSession()
+	prepareDaemonEnv()
 	intents := make(chan server.LifecycleIntent, 1)
 	exe, _ := os.Executable()
 	d, err := server.Start(server.Options{
@@ -155,15 +156,18 @@ func newDaemonStartCmd() *cobra.Command {
 			if listen != "" {
 				extra = append(extra, "--listen", listen)
 			}
+			timeout := time.Duration(timeoutSec) * time.Second
+			moved := startInDesktopSession(exe, extra, timeout)
 			res, err := control.Start(control.StartOptions{
 				Home:    cmdutil.FlagHome,
 				Binary:  exe,
 				Args:    extra,
-				Timeout: time.Duration(timeoutSec) * time.Second,
+				Timeout: timeout,
 			})
 			if err != nil {
 				return err
 			}
+			res.Spawned = res.Spawned || moved
 			action := "already_running"
 			if res.Spawned {
 				action = "started"
@@ -181,6 +185,18 @@ func newDaemonStartCmd() *cobra.Command {
 	cmd.Flags().StringVar(&listen, "listen", "", "Listen address (default from config.yaml, 127.0.0.1:6767)")
 	cmd.Flags().IntVar(&timeoutSec, "timeout", int(control.DefaultStartTimeout/time.Second), "Readiness deadline in seconds")
 	return cmd
+}
+
+// startInDesktopSession runs this very command in the desktop session of a Mac that it was called on over SSH, so the daemon's agents reach the login keychain. It is false when the daemon runs already or has to be started from here.
+func startInDesktopSession(exe string, extra []string, timeout time.Duration) bool {
+	if inst, ok, err := control.Find(cmdutil.FlagHome); err != nil || ok && inst.Healthy {
+		return false
+	}
+	argv := []string{exe, "daemon", "start", "--timeout", strconv.Itoa(int(timeout / time.Second))}
+	if cmdutil.FlagHome != "" {
+		argv = append(argv, "--home", cmdutil.FlagHome)
+	}
+	return service.StartInDesktopSession(append(argv, extra...), timeout+5*time.Second)
 }
 
 func NewDaemonStatusCmd() *cobra.Command {
@@ -545,6 +561,12 @@ func newDaemonLogsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			switch {
+			case follow && host != "":
+				return fmt.Errorf("--follow reads the log file of this computer and cannot follow the daemon at %s; run it there", host)
+			case follow && cmdutil.StructuredOutput():
+				return errors.New("--follow prints the log as plain text and has no structured output")
+			}
 			if host == "" {
 				mgr, err := config.Open(cmdutil.FlagHome)
 				if err != nil {
@@ -704,6 +726,8 @@ func newDaemonConfigCmd() *cobra.Command {
 		Short: "Set a config value and apply it to a running daemon",
 		Long:  "Set a config value and apply it to a running daemon. The value is read as YAML. The labels and taints of this host for automatic placement are comma lists, and an empty value removes them.",
 		Example: "  kaji daemon config set swarm_max_workers 4\n" +
+			"  kaji daemon config set proxy.url http://127.0.0.1:7890\n" +
+			"  kaji daemon config set worktrees.root ~/worktrees\n" +
 			"  kaji daemon config set placement.labels gpu=yes,zone=home\n" +
 			"  kaji daemon config set placement.taints ci,team=web",
 		Args: cobra.ExactArgs(2),

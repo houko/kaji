@@ -101,6 +101,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		return app.ActiveNav.Get() == state.NavWorkspace && (app.ActivePane.Get() == state.PaneChat || app.SplitPane.Get() == state.PaneChat)
 	})
 	conversation.followPromptKeys(cx, state.ChatPaneMain)
+	translateArrivals(cx, conversation, nil)
 
 	repository := newRepositoryPane(cx, app)
 
@@ -255,7 +256,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 											Style:   core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 											Children: []core.Node{
 												core.Show{When: details, Then: func(cx *core.Scope) core.Node { return documentTabs(cx, app, conversation) }},
-												splitDropTarget(cx, app, app.ActivePane.Get, paneSwitch(app.ActivePane.Get, renderPane)),
+												splitDropTarget(cx, app, app.ActivePane.Get, paneSwitch(app, app.ActivePane.Get, true, renderPane)),
 												// The attention slot, the tray and the composer stay under whichever pane shows.
 												ComposerDock(cx, app, conv, func() bool {
 													return app.ActivePane.Get() == state.PaneChat || details() || v.Message == nil || v.Message()
@@ -282,7 +283,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												app.SideChatID.Get()
 											})},
 											Children: []core.Node{
-												paneSwitch(app.SplitPane.Get, renderPane),
+												paneSwitch(app, app.SplitPane.Get, false, renderPane),
 											},
 										},
 										{
@@ -337,9 +338,9 @@ func toolPane(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.Nod
 	case state.PaneEditor:
 		return editorPane(cx, app)
 	case state.PaneDiff:
-		return diffPane(cx, app)
+		return repositoriesOr(cx, app, "pane-diff", diffPane)
 	case state.PaneGit:
-		return gitPane(cx, app)
+		return repositoriesOr(cx, app, "pane-git", gitPane)
 	case state.PaneBrowser:
 		return browserPane(cx, app)
 	case state.PaneScripts:
@@ -353,7 +354,8 @@ func toolPane(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.Nod
 }
 
 // paneTab uses an underline for the fixed text tabs and a selection fill for closable tool tabs.
-func paneSwitch(active func() state.PaneKind, build func(state.PaneKind) core.Node) core.Node {
+// paneSwitch shows the active pane. main is the one beside which the split opens.
+func paneSwitch(app *state.AppState, active func() state.PaneKind, main bool, build func(state.PaneKind) core.Node) core.Node {
 	kinds := []state.PaneKind{
 		state.PaneChat,
 		state.PaneTerminal,
@@ -372,12 +374,48 @@ func paneSwitch(active func() state.PaneKind, build func(state.PaneKind) core.No
 	nodes := make([]core.Node, 0, len(kinds))
 	for _, k := range kinds {
 		kind := k
+		if kind == state.PaneBrowser {
+			nodes = append(nodes, browserSwitch(app, active, main, build))
+			continue
+		}
 		nodes = append(nodes, core.Show{
 			When: func() bool { return active() == kind },
 			Then: func(*core.Scope) core.Node { return build(kind) },
 		})
 	}
 	return core.Group(nodes)
+}
+
+// browserSwitch shows the browser like every other pane, but keeps it hidden under another one while a page still delivers a file, which would end with the page. The main one also keeps it while a session works in it.
+func browserSwitch(app *state.AppState, active func() state.PaneKind, main bool, build func(state.PaneKind) core.Node) core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
+		shown := func() bool { return active() == state.PaneBrowser }
+		if main {
+			cx.Cleanup(app.Browser.KeepPages())
+		}
+		was := false
+		held := core.NewMemo(cx, func() bool {
+			elsewhere := app.ActivePane.Get() == state.PaneBrowser || app.SplitPane.Get() == state.PaneBrowser
+			downloading := app.Browser.Downloading()
+			// The split keeps its own pages until their files have arrived.
+			inUse := main && app.Browser.InUse() && (was || !downloading)
+			was = shown() || !elsewhere && (was && downloading || inUse)
+			return was
+		})
+		return core.Show{When: held.Get, Then: func(*core.Scope) core.Node {
+			return core.View{
+				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+				StyleFunc: func() core.Style {
+					if !shown() {
+						// The pages keep their size: a session can click only what has one.
+						return core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Visibility: core.VisibilityHidden}
+					}
+					return core.Style{}
+				},
+				Children: []core.Node{build(state.PaneBrowser)},
+			}
+		}}
+	})
 }
 
 func welcomeHero(cx *core.Scope, app *state.AppState) core.Node {

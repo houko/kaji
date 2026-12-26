@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"net/http"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -150,10 +151,13 @@ type BootOptions struct {
 	LocalHomeDir      string
 	LocalListenAddr   string
 	SeedDemo          bool
-	InitialAppearance string        // optional override: "light" | "dark"
-	SkipFirstRun      bool          // never open onboarding or the what's-new sheet (tests and secondary windows)
-	Tailnet           *tailnet.Node // a secondary window shares the first window's node: two nodes cannot run on one saved identity
-	CacheViewedFiles  bool          // keep viewed files for offline reading on a desktop build too; phones always do
+	InitialAppearance string           // optional override: "light" | "dark"
+	SkipFirstRun      bool             // never open onboarding or the what's-new sheet (tests and secondary windows)
+	Tailnet           *tailnet.Node    // a secondary window shares the first window's node: two nodes cannot run on one saved identity
+	CacheViewedFiles  bool             // keep viewed files for offline reading on a desktop build too; phones always do
+	Cloudflare        *CloudflareLogin // a secondary window shares the first window's, so signing out in one signs out in all
+	CloudflareHTTP    *http.Client     // sends the requests to Cloudflare, for tests that answer them in the process
+	Host              *HostEntry       // the host to connect to first, when that is not this computer: a secondary window opens on the first window's
 }
 
 // AppState is the central reactive state graph for the entire Kaji NSGo app.
@@ -180,8 +184,12 @@ type AppState struct {
 	AppearancePref *core.Persisted[string] // "system" | "light" | "dark"
 	PluginTheme    *core.Persisted[string] // "" | "<pluginId>/<themeId>"
 	LanguagePref   *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
-	InterfaceSize  *core.Persisted[int]
-	CodeSize       *core.Persisted[int]
+	// TranslateReplies translates the reply that ends a turn of an open conversation into the language of the app without a press.
+	TranslateReplies *core.Persisted[bool]
+	InterfaceSize    *core.Persisted[int]
+	CodeSize         *core.Persisted[int]
+	// CodeFont is the name of the font code is shown in, "" for the system's monospaced one; CodeFamily is what a style takes.
+	CodeFont *core.Persisted[string]
 	// TerminalLook is how terminals look on this device.
 	TerminalLook *core.Persisted[TerminalLook]
 	// ShowWorkspaceTabs shows the row of open workspace tabs under the workspace header; the sidebar and the workspace tab keys reach them without it.
@@ -327,9 +335,25 @@ type AppState struct {
 	OpenFileContent  *core.Signal[string]
 	OpenFileOriginal *core.Signal[string]
 	FileViewerPrefs  *core.Persisted[map[string]string] // file extension -> FileViewerPreview | FileViewerSource
+	// FolderRepositories are the git repositories below the open workspace while its folder is none itself.
+	FolderRepositories *core.Signal[protocol.FolderRepositories]
+	// chosenRepositories maps a workspace ID to the repository the app works with in its folder (see folder_repositories.go).
+	chosenRepositories *core.Persisted[map[string]chosenRepository]
+	// repositoriesAt is when that list was last read, repositoriesDue whether a read waits for its pause to pass, and repositoriesRead numbers the reads, of which only the last shows.
+	repositoriesAt   time.Time
+	repositoriesDue  bool
+	repositoriesRead int
 	// MergeMethod is the change request merge method Ship's Merge last used: protocol.MergeMethodSquash, MergeMethodMerge or MergeMethodRebase.
-	MergeMethod       *core.Persisted[string]
-	RevealFilePath    *core.Signal[string] // explorer reveal request, cleared once handled
+	MergeMethod    *core.Persisted[string]
+	RevealFilePath *core.Signal[string] // explorer reveal request, cleared once handled
+	// FavoriteModelKeys are the ModelKeys of the models the user marked, in that order.
+	FavoriteModelKeys *core.Persisted[[]string]
+	// FileCopies is what is on its way from this device into workspaces, or did not get there (see file_copies.go). stopFileCopy ends the ones on their way, and fileCopyTurn lets one at a time through.
+	FileCopies   *core.Signal[[]FileCopy]
+	nextFileCopy uint64
+	stopFileCopy map[uint64]context.CancelFunc
+	fileCopyTurn semaphore
+
 	CheckoutStatus    *core.Signal[*protocol.CheckoutStatus]
 	DiffMode          *core.Signal[protocol.CheckoutDiffMode]
 	DiffUnified       *core.Signal[bool]
@@ -352,7 +376,9 @@ type AppState struct {
 	scriptRevision   uint64
 	ActiveTerminalID *core.Signal[string]
 	// TerminalDesk shows the selected workspace's terminals on every layout but the compact one, nil until they are to be shown and the daemon answered. TerminalTab is its active tab and TerminalLayout how it arranges the panes.
-	TerminalDesk   *core.Signal[*TerminalDesk]
+	TerminalDesk *core.Signal[*TerminalDesk]
+	// TerminalClose asks to confirm closing a terminal that still runs something, nil when nothing is asked.
+	TerminalClose  *core.Signal[*TerminalCloseRequest]
 	TerminalTab    *core.Signal[string]
 	TerminalLayout *core.Signal[*workspace.Layout]
 	deskWanted     *core.Signal[string]
@@ -381,6 +407,8 @@ type AppState struct {
 	Reviews *ReviewsState
 	// Prompts holds the saved prompts the selected workspace can use, their field form and the prompt editor.
 	Prompts *PromptsState
+	// Improver has a draft written anew by the metadata model (see prompt_improve.go).
+	Improver *PromptImprover
 
 	// Extended Phase A-D State
 	Profiles *core.Signal[[]protocol.SessionProfile]
@@ -401,6 +429,7 @@ type AppState struct {
 	VoiceModeEnabled          *core.Signal[bool]
 	DictationEngine           *core.Persisted[string]
 	VoiceLiveTranscript       *core.Signal[string]
+	unsent                    *core.Signal[map[string]Unsent] // messages the daemon did not take, by the field they go back to (see ReturnUnsent)
 	ChatSearchOpen            *core.Signal[bool]
 	ChatSearchQuery           *core.Signal[string]
 	ChatSearchResults         *core.Signal[[]protocol.ChatSearchMatch]
@@ -459,6 +488,8 @@ type AppState struct {
 	notifySound           *notificationSound
 	// permissionActions is the permission request each shown notification's Allow once and Deny answer, by notification ID.
 	permissionActions map[string]permissionAction
+	// replyWindow names this window in the reply actions of the notifications it shows, empty before the first (see notification_reply.go).
+	replyWindow string
 	// QuestionDrafts holds each pending question's attachment draft (see question_drafts.go).
 	QuestionDrafts *core.Signal[questionDraftMap]
 	// QuestionAnswers holds each pending question's answer as the user builds it (see question_drafts.go).
@@ -496,14 +527,21 @@ type AppState struct {
 
 	// Search in files across the selected workspace's checkout.
 	ContentSearch *ContentSearchState
+	// SessionFiles is the list of files a session wrote or edited.
+	SessionFiles *SessionFilesState
 
 	// Host status and resource pressure (sidebar notice, Usage > Resources, hosts' machine status)
 	Resources *ResourcesState
-	// Nodes is the status of every daemon the app knows, for the Hosts settings.
+	// Nodes is the status of every daemon the app knows.
 	Nodes *NodesState
+	// Push changes where the active host sends notifications.
+	Push *PushState
 
 	// Remote desktop: this device's view of the active host's screen, and who controls the active host
 	RemoteDesktop *RemoteDesktopState
+
+	// Cloudflare is the page with the Cloudflare console, nil where the build has none: every entry asks
+	Cloudflare *CloudflareState
 
 	// Workspace cleanup (Fleet > Cleanup)
 	Cleanup *WorkspaceCleanupState
@@ -532,6 +570,8 @@ type AppState struct {
 	Mirror *MirrorState
 	// Deploys holds what the Deploy tabs show and the applies under way (deploy.go).
 	Deploys *DeployState
+	// Translations shows replies in the language of the app (see translations.go).
+	Translations *TranslationsState
 
 	// hostAhead is how far the active host's clock is ahead of this device's (see host_clock.go).
 	hostAhead *core.Signal[time.Duration]
@@ -554,6 +594,9 @@ type AppState struct {
 	clientHostID         string
 	localDaemon          *localdaemon.Handle
 	reconnectSeq         uint64
+	retrySeq             uint64        // the dial whose next try waits for its time, while it equals reconnectSeq
+	directoryLimit       time.Duration // how long the directory and the workspaces may each take to arrive in a refresh
+	refreshRetry         refreshRetry
 	launchMu             sync.Mutex // held while this computer's daemon starts
 	launchedURL          string     // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
 	shownDial            uint64     // the dial the connection's status is about (UI goroutine)
@@ -596,7 +639,7 @@ type AppState struct {
 	providerReads  uint64
 	providerReadAt map[string]uint64
 	// cfgReadHost is the host whose config DaemonConfig holds from a read; edits made while it is not the active host wait in cfgWaiting for one, as a save sends the whole config.
-	cfgReadHost string
+	cfgReadHost *core.Signal[string]
 	cfgWaiting  []waitingConfigEdit
 
 	studioSubsMu      sync.Mutex
@@ -618,8 +661,10 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		PetHidden:            core.NewSignal(cx, false),
 		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
 		LanguagePref:         core.NewPersisted(cx, "kaji.language", defaultLanguage(cx), core.PersistOptions{}),
+		TranslateReplies:     core.NewPersisted(cx, "kaji.translateReplies", false, core.PersistOptions{}),
 		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", 14, core.PersistOptions{}),
 		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
+		CodeFont:             core.NewPersisted(cx, "kaji.codeFont", "", core.PersistOptions{}),
 		TerminalLook:         core.NewPersisted(cx, "kaji.terminalLook", TerminalLook{}, core.PersistOptions{}),
 		ShowWorkspaceTabs:    core.NewPersisted(cx, "kaji.showWorkspaceTabs", false, core.PersistOptions{}),
 		EnterToSend:          core.NewPersisted(cx, "kaji.enterToSend", true, core.PersistOptions{}),
@@ -657,6 +702,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		dialed:               core.NewSignal(cx, HostEntry{}),
 		ServerInfo:           core.NewSignal(cx, protocol.ServerInfoPayload{}),
 		DaemonConfig:         core.NewSignalFunc(cx, protocol.DaemonConfig{}, nil),
+		cfgReadHost:          core.NewSignal(cx, ""),
 		PairingOffer:         core.NewSignal[*protocol.PairingOffer](cx, nil),
 		PairingLink:          core.NewSignal(cx, ""),
 		Projects:             core.NewSignalFunc(cx, []protocol.Project(nil), nil),
@@ -697,6 +743,8 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		OpenFileContent:      core.NewSignal(cx, ""),
 		OpenFileOriginal:     core.NewSignal(cx, ""),
 		CheckoutStatus:       core.NewSignal[*protocol.CheckoutStatus](cx, nil),
+		FolderRepositories:   core.NewSignalFunc(cx, protocol.FolderRepositories{}, nil),
+		chosenRepositories:   core.NewPersisted(cx, "kaji.folderRepository", map[string]chosenRepository{}, core.PersistOptions{}),
 		DiffMode:             core.NewSignal(cx, protocol.DiffModeAll),
 		DiffUnified:          core.NewSignal(cx, false),
 		DiffFiles:            core.NewSignalFunc(cx, []protocol.CheckoutDiffFile(nil), nil),
@@ -726,6 +774,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		VoiceModeEnabled:     core.NewSignal(cx, false),
 		DictationEngine:      core.NewPersisted(cx, "kaji.dictation-engine", DictationSystem, core.PersistOptions{}),
 		VoiceLiveTranscript:  core.NewSignal(cx, ""),
+		unsent:               core.NewSignalFunc(cx, map[string]Unsent(nil), nil),
 		ChatSearchOpen:       core.NewSignal(cx, false),
 		ChatSearchQuery:      core.NewSignal(cx, ""),
 		ChatSearchResults:    core.NewSignalFunc(cx, []protocol.ChatSearchMatch(nil), nil),
@@ -772,6 +821,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		LinearIssues:         core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
 		JiraIssues:           core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
 		TerminalDesk:         core.NewSignal(cx, (*TerminalDesk)(nil)),
+		TerminalClose:        core.NewSignal(cx, (*TerminalCloseRequest)(nil)),
 		TerminalTab:          core.NewSignal(cx, ""),
 		TerminalLayout:       core.NewSignalFunc(cx, (*workspace.Layout)(nil), sameTerminalLayout),
 		deskWanted:           core.NewSignal(cx, ""),
@@ -786,6 +836,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		Speech:               newSpeechState(cx),
 		timelines:            make(map[string]*core.Signal[[]protocol.TimelineRow]),
 		tsync:                newTimelineSync(),
+		directoryLimit:       30 * time.Second,
 		liveTerms:            make(map[string]*LiveTerminal),
 		attachingTerms:       make(map[string]bool),
 		pendingReattachTerms: make(map[string]struct{}),
@@ -798,6 +849,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.FileViewerPrefs = core.NewPersisted(cx, "kaji.fileViewers", map[string]string{}, core.PersistOptions{})
 	s.MergeMethod = core.NewPersisted(cx, "kaji.mergeMethod", protocol.MergeMethodSquash, core.PersistOptions{})
 	s.RevealFilePath = core.NewSignal(cx, "")
+	s.FileCopies = core.NewSignalFunc(cx, []FileCopy(nil), nil)
+	s.fileCopyTurn, s.stopFileCopy = make(semaphore, 1), map[uint64]context.CancelFunc{}
+	s.FavoriteModelKeys = core.NewPersisted(cx, "kaji.favoriteModels", []string(nil), core.PersistOptions{})
 	landing, open := opts.landing(s.NavPref.GetUntracked())
 	s.ActiveNav = core.NewSignal(cx, landing)
 	if open != nil {
@@ -853,6 +907,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Titles = newTitlesState(cx, s)
 	s.Reviews = newReviewsState(cx, s)
 	s.Prompts = newPromptsState(cx, s)
+	s.Improver = newPromptImprover(cx, s)
 	s.GitRecovery = newGitRecoveryState(cx, s)
 	s.Ship = newShipState(cx, s)
 	s.GitHistory = newGitHistoryState(cx, s)
@@ -907,20 +962,25 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.initAttention(cx)
 	s.watchLost(cx)
 	s.retryStopped(cx)
+	s.checkAfterWake(cx)
 
 	s.Shell = newShellUIState(cx, s)
 	s.watchTerminalDesk(cx)
 	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
+	s.SessionFiles = newSessionFilesState(cx, s)
 	s.Resources = newResourcesState(cx, s)
 	s.Nodes = newNodesState(cx, s)
+	s.Push = &PushState{app: s}
 	s.RemoteDesktop = newRemoteDesktopState(cx, s)
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
 	s.SessionMove = newSessionMoveState(cx, s)
 	s.Mirror = newMirrorState(cx, s)
 	s.Deploys = newDeployState(cx, s)
+	s.Translations = newTranslationsState(cx, s)
 	s.initSessionSplit(cx)
 	s.initLocalUpdate(cx)
+	s.initCloudflare(cx)
 	s.initLocalVoice(cx)
 	if opts.Tailnet == nil {
 		s.Live = newLiveState(cx, s)
@@ -1011,6 +1071,10 @@ func (s *AppState) shutdown() {
 }
 
 func (s *AppState) bootstrap() {
+	if s.opts.Host != nil {
+		s.ConnectHost(*s.opts.Host)
+		return
+	}
 	s.ConnectHost(HostEntry{ID: "local", Name: "Local", IsLocal: true})
 }
 
@@ -1316,9 +1380,19 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		OnCheckoutStatus: func(cwd string, status protocol.CheckoutStatus) {
 			s.Scope.Post(func() {
 				s.noteCheckoutStatus(cwd, status)
-				ws := s.SelectedWorkspace()
-				if ws != nil && filepath.Clean(ws.Cwd) == filepath.Clean(cwd) {
-					s.setCheckoutStatus(status)
+				s.noteFolderRepository(cwd, status)
+				ws, folder := s.GitWorkspace(), s.SelectedWorkspace()
+				if ws == nil {
+					return
+				}
+				if filepath.Clean(ws.Cwd) == filepath.Clean(cwd) {
+					// A chosen repository that stopped being one is not shown as a folder without git: the refresh finds out and goes back to the list.
+					if s.ActiveRepository() == "" || isRepositoryRoot(status) {
+						s.setCheckoutStatus(status)
+					}
+					s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+				} else if filepath.Clean(folder.Cwd) == filepath.Clean(cwd) {
+					// The files, the scripts and the list of repositories are the folder's.
 					s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 				}
 			})
@@ -1509,6 +1583,9 @@ func (s *AppState) scheduleReconnect(host HostEntry, seq uint64, attempt int) {
 	}
 	// Equal jitter in [base/2, base] matching Paseo's reconnect backoff.
 	delay := base/2 + time.Duration(rand.Int64N(int64(base/2)+1))
+	s.mu.Lock()
+	s.retrySeq = max(s.retrySeq, seq)
+	s.mu.Unlock()
 	time.AfterFunc(delay, func() {
 		s.mu.Lock()
 		ok := !s.closed && s.reconnectSeq == seq
@@ -1544,12 +1621,16 @@ func (s *AppState) refreshAll(done func()) {
 	s.LoadSessionPRRefs()
 	s.loadRunningScripts(cl)
 	go func() {
+		// What the app cannot do without has its own time each, so that one slow answer does not take it from the others.
+		dirCtx, dirCancel := context.WithTimeout(context.Background(), s.directoryLimit)
+		projects, sessions, projErr := s.syncDirectory(dirCtx, cl)
+		dirCancel()
+		agErr := projErr
+		wsCtx, wsCancel := context.WithTimeout(context.Background(), s.directoryLimit)
+		workspaces, wsErr := cl.ListWorkspaces(wsCtx, true)
+		wsCancel()
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-
-		projects, sessions, projErr := s.syncDirectory(ctx, cl)
-		agErr := projErr
-		workspaces, wsErr := cl.ListWorkspaces(ctx, true)
 		labels, lblErr := cl.ListLabels(ctx)
 		provs, provErr := cl.ListProviders(ctx)
 		cmds, cmdErr := cl.ListCommandsFor(ctx, cmdProvider, cmdCwd)
@@ -1632,6 +1713,12 @@ func (s *AppState) refreshAll(done func()) {
 				}
 				// No workspace is selected for the user: without one Home shows (HomeShown), which is where the app lands and where a task dispatched with dispatch.send.stay leaves the user.
 			})
+			switch {
+			case errors.Is(projErr, context.DeadlineExceeded) || errors.Is(wsErr, context.DeadlineExceeded):
+				s.retryRefresh(cl)
+			case projErr == nil && wsErr == nil:
+				s.refreshRetry = refreshRetry{}
+			}
 			// Messages written while the host was away go out now that the sessions and workspaces their files upload into are known.
 			if agErr == nil && wsErr == nil {
 				s.Outbox.Flush(s.ActiveHostID.GetUntracked())
@@ -1671,6 +1758,39 @@ func (s *AppState) refreshAll(done func()) {
 		s.Scope.Post(s.Prompts.Refresh)
 		s.Scope.Post(s.Bots.Refresh)
 	}()
+}
+
+// refreshRetry is the repeat of a refresh that failed for want of time (UI goroutine).
+type refreshRetry struct {
+	cl      *client.Client // the connection it is for
+	waiting bool
+	delay   time.Duration // the wait before the next one
+}
+
+// retryRefresh repeats a refresh whose directory or workspaces did not arrive in time, doubling the wait from 1s to 30s while the same connection holds. However many refreshes fail, one repeat waits. A refusal is not repeated, as the daemon would give it again.
+func (s *AppState) retryRefresh(cl *client.Client) {
+	r := &s.refreshRetry
+	if r.cl != cl {
+		*r = refreshRetry{cl: cl, delay: time.Second}
+	}
+	if r.waiting || !cl.Connected() {
+		return
+	}
+	r.waiting = true
+	delay := r.delay
+	r.delay = min(delay*2, 30*time.Second)
+	time.AfterFunc(delay, func() {
+		s.Scope.Post(func() {
+			// Another refresh may have read everything meanwhile, or the connection was replaced.
+			if r.cl != cl || !r.waiting {
+				return
+			}
+			r.waiting = false
+			if s.Client() == cl && cl.Connected() {
+				s.refreshAll(func() {})
+			}
+		})
+	})
 }
 
 // TimelineSignal returns (creating if needed) the reactive timeline slice for a session.
@@ -1857,6 +1977,9 @@ func (s *AppState) swapWorkspaceSession(prev, next string) {
 	if s.CheckoutStatus.GetUntracked() != nil {
 		s.CheckoutStatus.Set(nil)
 	}
+	if s.FolderRepositories.GetUntracked().Cwd != "" {
+		s.FolderRepositories.Set(protocol.FolderRepositories{})
+	}
 	if len(s.GitBranches.GetUntracked()) > 0 {
 		s.GitBranches.Set(nil)
 	}
@@ -1924,7 +2047,7 @@ func (s *AppState) LoadTimeline(sessionID string) {
 	s.openTimeline(sessionID)
 }
 
-// RefreshWorkspaceSurface reloads files, git status, diff, commits, branches, scripts, and terminals for cwd. It may be called from any goroutine: building the diff request reads signals and memos, so that part runs on the graph goroutine through Scope.Post.
+// RefreshWorkspaceSurface reloads files, git status, diff, commits, branches, scripts, and terminals for cwd. While a repository of the workspace's folder is chosen, git is read there and the rest in the folder, whichever of its folders cwd names. It may be called from any goroutine: building the diff request reads signals and memos, so that part runs on the graph goroutine through Scope.Post.
 func (s *AppState) RefreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 	s.Scope.Post(func() { s.refreshWorkspaceSurface(wsID, cwd, baseBranch) })
 }
@@ -1934,8 +2057,18 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 	if cl == nil || cwd == "" {
 		return
 	}
-	diffReq, diffOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()})
-	history := s.GitHistory.scope(cwd)
+	gitCwd, repository := cwd, ""
+	if ws := s.SelectedWorkspace(); ws != nil && ws.ID == wsID {
+		if repository = s.ActiveRepository(); repository != "" {
+			cwd, baseBranch = ws.Cwd, ""
+			gitCwd = s.GitWorkspace().Cwd
+		} else if s.checkoutIDOf(protocol.Workspace{ID: wsID, Cwd: cwd}) != wsID {
+			// Work in a repository ended after the user went back to the list.
+			cwd, gitCwd, baseBranch = ws.Cwd, ws.Cwd, ws.BaseBranch
+		}
+	}
+	diffReq, diffOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: gitCwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()})
+	history := s.GitHistory.scope(gitCwd)
 	scriptsAtStart := s.scriptRevision
 	termsAtStart := s.terminalRevision
 	// Each part is asked for and shown on its own, so that a slow one holds up no other. A part that fails leaves what showed before.
@@ -1951,6 +2084,17 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			})
 		}()
 	}
+	// readGit is read for what belongs to the checkout: an answer that comes after another repository of the folder was chosen is not about the one on screen.
+	readGit := func(ask func(ctx context.Context) (show func())) {
+		read(func(ctx context.Context) func() {
+			show := ask(ctx)
+			return func() {
+				if s.chosenRepositoryOf(wsID) == repository {
+					show()
+				}
+			}
+		})
+	}
 	read(func(ctx context.Context) func() {
 		files, err := cl.ListFiles(ctx, cwd, "")
 		return func() {
@@ -1959,15 +2103,45 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			}
 		}
 	})
-	read(func(ctx context.Context) func() {
-		st, err := cl.CheckoutStatus(ctx, cwd, baseBranch)
+	repositoriesKnown := s.FolderRepositories.GetUntracked().Cwd == cwd
+	readGit(func(ctx context.Context) func() {
+		var st protocol.CheckoutStatus
+		var repositories protocol.FolderRepositories
+		var listed, gone bool
+		var err error
+		if repository == "" {
+			st, repositories, listed, err = readCheckout(ctx, cl, cwd, baseBranch, repositoriesKnown)
+		} else {
+			st, repositories, listed, gone, err = readRepository(ctx, cl, cwd, repository, repositoriesKnown)
+		}
 		return func() {
-			if err == nil {
-				s.setCheckoutStatus(st)
+			if err != nil {
+				return
+			}
+			if gone {
+				if listed {
+					s.showRepositories(repositories)
+				}
+				if ws := s.SelectedWorkspace(); ws != nil {
+					s.repositoryGone(*ws, repository)
+				}
+				return
+			}
+			s.setCheckoutStatus(st)
+			if repository != "" {
+				s.noteFolderRepository(gitCwd, st)
+			}
+			switch {
+			case listed:
+				s.showRepositories(repositories)
+			case repository == "" && st.IsGitRepo && repositoriesKnown:
+				s.FolderRepositories.Set(protocol.FolderRepositories{})
+			case repositoriesKnown:
+				s.refreshRepositories()
 			}
 		}
 	})
-	read(func(ctx context.Context) func() {
+	readGit(func(ctx context.Context) func() {
 		var resp protocol.CheckoutDiffResponse
 		var err error
 		if diffOK {
@@ -1975,7 +2149,7 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 		}
 		return func() {
 			// A diff fetched for a scope the pane has since left (a turn chip pressed while it ran) must not replace the live subscription's diff of the new scope.
-			cur, curOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: cwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()})
+			cur, curOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: gitCwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()})
 			if !reflect.DeepEqual(cur, diffReq) || curOK != diffOK {
 				return
 			}
@@ -1989,12 +2163,12 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			}
 		}
 	})
-	read(func(ctx context.Context) func() {
+	readGit(func(ctx context.Context) func() {
 		commits, err := cl.CheckoutCommits(ctx, history.request(0, historyPage))
 		return func() { s.GitHistory.applyFirst(history, commits, err) }
 	})
-	read(func(ctx context.Context) func() {
-		branches, err := cl.CheckoutBranches(ctx, cwd)
+	readGit(func(ctx context.Context) func() {
+		branches, err := cl.CheckoutBranches(ctx, gitCwd)
 		return func() {
 			if err == nil {
 				s.GitBranches.Set(branches)
@@ -2333,7 +2507,7 @@ const (
 // SwitchWorkspaceBranch checks out or creates a branch in the active workspace and refreshes Git state.
 func (s *AppState) SwitchWorkspaceBranch(branch string, create bool) {
 	cl := s.Client()
-	ws := s.SelectedWorkspace()
+	ws := s.GitWorkspace()
 	branch = strings.TrimSpace(branch)
 	if cl == nil || ws == nil || branch == "" {
 		return
@@ -2454,7 +2628,7 @@ func (s *AppState) resolvePermission(sessionID, permID string, dec protocol.Perm
 		scoped(h.Sessions)
 		s.routeToRemote(h, protocol.MsgPermissionRespReq, req, func(a *protocol.SessionSnapshot) {
 			a.PendingPermissions = slices.DeleteFunc(slices.Clone(a.PendingPermissions), func(p protocol.SessionPermissionRequest) bool { return p.ID == permID })
-		}, sessionID)
+		}, sessionID, nil)
 		return
 	}
 	scoped(s.Sessions.GetUntracked())
@@ -2824,9 +2998,12 @@ func (s *AppState) CreateWorkspaceInBackground(req protocol.CreateWorkspaceReque
 	}()
 }
 
-// WorkspacePath is where the selected workspace has a file of a diff, which names it from the repository root: the workspace can be a folder below that.
-func (s *AppState) WorkspacePath(file string) string {
-	st, ws := s.CheckoutStatus.GetUntracked(), s.SelectedWorkspace()
+// WorkspacePath is where the selected workspace has a file of a diff, for opening it.
+func (s *AppState) WorkspacePath(file string) string { return s.inWorkspace(s.CheckoutPath(file)) }
+
+// CheckoutPath is where GitWorkspace has a file of a diff, for handing it to git there. The diff names the file from the repository root, and the workspace can be a folder below that.
+func (s *AppState) CheckoutPath(file string) string {
+	st, ws := s.CheckoutStatus.GetUntracked(), s.GitWorkspace()
 	if st == nil || ws == nil || st.Cwd != ws.Cwd || st.Dir == "" {
 		return file
 	}
@@ -3537,7 +3714,7 @@ func (s *AppState) removeSession(id string) {
 	}
 	s.releaseSideChatPane(id)
 	s.forgetTimeline(id)
-	s.Chat.Read.forget(id)
+	s.Chat.Read.forget(s.Chat.Read.key(id))
 }
 
 func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
@@ -3611,6 +3788,8 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 	if ev.Type == protocol.StreamTurnCompleted {
 		if ws := s.SelectedWorkspace(); ws != nil {
 			s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+			// The turn may have cloned one.
+			s.SearchRepositories()
 		}
 		if s.VoiceModeEnabled.GetUntracked() && (ev.SessionID == s.SelectedSessionID.GetUntracked() || ev.SessionID == s.Speech.VoiceSessionID()) {
 			rows := s.TimelineSignal(ev.SessionID).GetUntracked()

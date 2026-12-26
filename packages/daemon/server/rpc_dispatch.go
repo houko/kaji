@@ -167,6 +167,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgSessionSearchReq,
 		protocol.MsgSessionFindByFileReq,
+		protocol.MsgSessionFilesReq,
 		protocol.MsgSessionQueueRemoveReq,
 		protocol.MsgSessionQueueReorderReq,
 		protocol.MsgSessionQueueSendNowReq,
@@ -278,6 +279,10 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgBoardCardSendBackReq,
 		protocol.MsgBoardCardAcceptReq,
 		protocol.MsgBoardAutoRunSetReq,
+		protocol.MsgBoardProjectListReq,
+		protocol.MsgBoardProjectSetReq,
+		protocol.MsgBoardProjectSyncReq,
+		protocol.MsgBoardProjectAddReq,
 	)
 
 	// Bots
@@ -381,13 +386,17 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgFileContentSearchReq,
 		protocol.MsgDirectoryChangesReq,
 	)
-	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
-		return d.handleSkillsSessionRPC(c, sm)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleSkillsSessionRPC(ctx, c, sm)
 	},
 		protocol.MsgAgentSkillsStatusReq,
 		protocol.MsgAgentSkillsSaveReq,
 		protocol.MsgAgentSkillsReconcileReq,
 		protocol.MsgAgentSkillsUninstallReq,
+		protocol.MsgRepositorySkillListReq,
+		protocol.MsgRepositorySkillReviewReq,
+		protocol.MsgRepositorySkillAddReq,
+		protocol.MsgRepositorySkillRemoveReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleSecretsRPC(c, sm)
@@ -403,6 +412,10 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgMcpServerSetReq,
 		protocol.MsgMcpServerDeleteReq,
 		protocol.MsgMcpServerTestReq,
+		protocol.MsgMcpSignInStartReq,
+		protocol.MsgMcpSignInFinishReq,
+		protocol.MsgMcpSignOutReq,
+		protocol.MsgMcpDirectorySearchReq,
 	)
 
 	// Orca & its nested sub-handlers directly routed in 1 hop
@@ -507,6 +520,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgTerminalRenameReq,
 		protocol.MsgTerminalInputReq,
 		protocol.MsgTerminalFocusReq,
+		protocol.MsgTerminalRunningReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handlePluginRuntimeRPC(ctx, c, sm)
@@ -535,6 +549,8 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgMetadataCommitMessageReq,
 		protocol.MsgMetadataPullRequestReq,
+		protocol.MsgMetadataImprovePromptReq,
+		protocol.MsgMetadataTranslateReq,
 		protocol.MsgCheckoutDiffRankReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
@@ -706,6 +722,8 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgDeployLogsReq,
 		protocol.MsgDeployReadReq,
 		protocol.MsgDeployCancelReq,
+		protocol.MsgDeployAppliesReq,
+		protocol.MsgDeployFollowReq,
 	)
 
 	return m

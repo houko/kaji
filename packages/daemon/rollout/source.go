@@ -16,7 +16,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Platforms are the platforms a rollout builds the CLI for, the same as a release.
@@ -25,11 +27,16 @@ var Platforms = []string{"darwin/arm64", "darwin/amd64", "linux/amd64", "linux/a
 // keepBuilds is how many builds stay on disk.
 const keepBuilds = 3
 
+// releasePlatforms are those a release gets a new CLI for. The Windows CLI belongs to the Windows app, which only CI builds, so a release from this computer carries over both.
+var releasePlatforms = slices.DeleteFunc(slices.Clone(Platforms), func(p string) bool { return strings.HasPrefix(p, "windows/") })
+
 // Build is the CLI of one commit for every platform.
 type Build struct {
 	Commit   string                               `json:"commit"`
 	Version  string                               `json:"version"`
 	Binaries map[string]devrelease.PlatformBinary `json:"binaries"`
+	// Index is the signed list of the binaries, by which daemons update themselves. Only the build of a signed release has one.
+	Index string `json:"index,omitempty"`
 }
 
 // name identifies the build for a platform on a node.
@@ -40,6 +47,10 @@ func (b Build) name(platform string) string {
 // Source is a branch of a git remote, and the directory where its commits are fetched and built. It never touches a checkout.
 type Source struct {
 	URL, Branch, Dir string
+	// Release makes the builds releases, with the next version number. Without it they are development builds.
+	Release bool
+	// Key signs the releases, so that daemons update themselves to them. It may be nil.
+	Key *backendrelease.SigningKey
 }
 
 // OriginOf returns the URL of the remote "origin" when repo is a checkout, and repo itself otherwise.
@@ -100,48 +111,142 @@ func (s Source) Fetch(ctx context.Context) error {
 	return err
 }
 
-func (s Source) buildDir(commit string) string { return filepath.Join(s.Dir, "builds", commit) }
+func (s Source) buildDir(name string) string { return filepath.Join(s.Dir, "builds", name) }
+
+// buildName names the directory of a build. The build of a release has other bytes than the development build of the same commit.
+func (s Source) buildName(commit string) string {
+	if s.Release {
+		return commit + "-release"
+	}
+	return commit
+}
 
 // Load returns the finished build of commit, if it is still on disk.
 func (s Source) Load(commit string) (Build, error) {
 	var b Build
-	data, err := os.ReadFile(filepath.Join(s.buildDir(commit), "build.json"))
+	data, err := os.ReadFile(filepath.Join(s.buildDir(s.buildName(commit)), "build.json"))
 	if err != nil {
 		return b, err
 	}
 	return b, json.Unmarshal(data, &b)
 }
 
-// Build builds a fetched commit for all platforms and starts the build for this computer in an empty home, so that nothing reaches a node that does not compile everywhere or does not start.
+// usable reports whether a finished build can still be rolled out. Another commit may have been released under its version since, or a key to sign it may be there now.
+func (s Source) usable(ctx context.Context, b Build) bool {
+	if !s.Release {
+		return true
+	}
+	tagged, err := git(ctx, s.repo(), "for-each-ref", "--format=%(objectname) %(*objectname)", "refs/tags/v"+b.Version)
+	if err != nil || tagged != "" {
+		return err == nil && strings.Contains(tagged, b.Commit)
+	}
+	return s.Key == nil || b.Index != ""
+}
+
+// releaseVersion returns the version to release commit as, by the rules of the release workflow.
+func (s Source) releaseVersion(ctx context.Context, commit string) (string, error) {
+	out, err := script(ctx, s.repo(), commit, "next-version.sh", nil, commit)
+	if err != nil {
+		return "", err
+	}
+	if out == "" {
+		return "", errors.New("a release has this commit already")
+	}
+	if backendrelease.Version("v"+out) == "" {
+		return "", fmt.Errorf("%q is not the version of a release", out)
+	}
+	return out, nil
+}
+
+// script runs a script of the release workflow as it is in commit, in the bare repository repo, and returns its standard output.
+func script(ctx context.Context, repo, commit, name string, env []string, args ...string) (string, error) {
+	text, err := git(ctx, repo, "show", commit+":.github/scripts/"+name)
+	if err != nil {
+		return "", err
+	}
+	cmd := exec.CommandContext(ctx, "bash", append([]string{"-c", text, name}, args...)...)
+	cmd.Dir = repo
+	cmd.Env = append(os.Environ(), env...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("%s: %w: %s", name, err, strings.TrimSpace(stderr.String()+string(out)))
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// Build builds a fetched commit for all platforms and starts the build for this computer in an empty home, so that nothing reaches a node that does not compile everywhere or does not start. The commit of a release also has to pass Check, because its build goes to every user.
 func (s Source) Build(ctx context.Context, commit string) (Build, error) {
-	if b, err := s.Load(commit); err == nil {
+	if b, err := s.Load(commit); err == nil && s.usable(ctx, b) {
 		return b, nil
 	}
-	dir := s.buildDir(commit)
+	dir := s.buildDir(s.buildName(commit))
 	if err := os.RemoveAll(dir); err != nil {
 		return Build{}, err
 	}
-	version, binaries, err := devrelease.BuildPlatforms(ctx, s.repo(), commit, dir, Platforms)
+	b, err := s.build(ctx, commit, dir)
+	if err == nil {
+		err = devrelease.WriteJSON(filepath.Join(dir, "build.json"), b)
+	}
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		return Build{}, err
 	}
+	s.prune(s.buildName(commit))
+	return b, nil
+}
+
+func (s Source) build(ctx context.Context, commit, dir string) (Build, error) {
+	platforms, release := Platforms, ""
+	if s.Release {
+		var err error
+		if release, err = s.releaseVersion(ctx, commit); err != nil {
+			return Build{}, err
+		}
+		platforms = releasePlatforms
+	}
+	version, binaries, err := devrelease.BuildPlatforms(ctx, s.repo(), commit, dir, release, platforms)
+	if err != nil {
+		return Build{}, err
+	}
 	b := Build{Commit: commit, Version: version, Binaries: binaries}
+	var info protocol.ServerInfoPayload
 	if bin, ok := binaries[hostPlatform]; ok {
-		info, err := devrelease.ProbeBinary(ctx, bin.Path)
+		info, err = devrelease.ProbeBinary(ctx, bin.Path)
 		if err == nil && info.Version != version {
 			err = fmt.Errorf("it is version %s, not %s", info.Version, version)
 		}
 		if err != nil {
-			_ = os.RemoveAll(dir)
 			return Build{}, fmt.Errorf("try out the build: %w", err)
 		}
 	}
-	if err := devrelease.WriteJSON(filepath.Join(dir, "build.json"), b); err != nil {
-		return Build{}, err
+	if s.Release {
+		if err := s.Check(ctx, commit); err != nil {
+			return Build{}, fmt.Errorf("check the commit: %w", err)
+		}
 	}
-	s.prune(commit)
+	if s.Key != nil {
+		b.Index = filepath.Join(dir, backendrelease.Index)
+		if err := b.sign(ctx, devrelease.Binary(dir, devrelease.SignTool), *s.Key, info.ProtocolVersion); err != nil {
+			return Build{}, err
+		}
+	}
 	return b, nil
+}
+
+// sign writes the index of the build. The index names the binaries as the files of the release and expects them beside it, so it moves them there.
+func (b Build) sign(ctx context.Context, tool string, key backendrelease.SigningKey, protocolVersion int) error {
+	paths := map[string]string{}
+	for platform, bin := range b.Binaries {
+		path := filepath.Join(filepath.Dir(b.Index), fileName(platform))
+		if err := os.Rename(bin.Path, path); err != nil {
+			return err
+		}
+		bin.Path = path
+		b.Binaries[platform], paths[platform] = bin, path
+	}
+	return backendrelease.Sign(ctx, tool, key, b.Version, protocolVersion, paths, b.Index)
 }
 
 // prune removes all but the newest builds. What is on the nodes does not depend on them.

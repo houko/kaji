@@ -297,6 +297,17 @@ func (nt *NetTunnel) lookupStreamLocked(streamID uint32) *TunnelConn {
 	return s
 }
 
+// dropLocked gives n received bytes that no stream takes back to the connection's window, which all streams share; callers hold nt.mu. The update is sent apart, so that the read loop never waits for a write.
+func (nt *NetTunnel) dropLocked(n int) {
+	nt.pendingConnWin += uint32(n)
+	if nt.pendingConnWin < clientConnWindowUpdateThreshold {
+		return
+	}
+	window := nt.pendingConnWin
+	nt.pendingConnWin = 0
+	go func() { _ = nt.sendWindowUpdate(0, window) }()
+}
+
 func (nt *NetTunnel) readLoop() {
 	for {
 		mt, data, err := nt.transport.Read(nt.ctx)
@@ -316,7 +327,9 @@ func (nt *NetTunnel) readLoop() {
 				streamID := binary.BigEndian.Uint32(data[4:8])
 				if ft == protocol.NetTunnelData && streamID != 0 && payloadLen <= protocol.NetTunnelMaxDataPayload {
 					nt.mu.Lock()
-					if s := nt.lookupStreamLocked(streamID); s != nil && payloadLen > 0 {
+					if s := nt.lookupStreamLocked(streamID); s == nil {
+						nt.dropLocked(int(payloadLen))
+					} else if payloadLen > 0 {
 						s.pushChunkLocked(data[protocol.NetTunnelHeaderBytes:])
 					}
 					if nt.waiters > 0 {
@@ -357,7 +370,9 @@ func (nt *NetTunnel) readLoop() {
 				s.opened = true
 			}
 		case protocol.NetTunnelData:
-			if s != nil && len(f.Data) > 0 {
+			if s == nil {
+				nt.dropLocked(len(f.Data))
+			} else if len(f.Data) > 0 {
 				s.pushChunkLocked(f.Data)
 			}
 		case protocol.NetTunnelWindowUpdate:
@@ -592,12 +607,15 @@ func (s *TunnelConn) Read(p []byte) (int, error) {
 	}
 	s.unread -= n
 	var sendStream, sendConn uint32
-	if !s.closed && n > 0 {
-		s.pendingStreamWin += uint32(n)
-		if s.pendingStreamWin >= clientStreamWindowUpdateThreshold {
-			sendStream = s.pendingStreamWin
-			s.pendingStreamWin = 0
+	if n > 0 {
+		if !s.closed {
+			s.pendingStreamWin += uint32(n)
+			if s.pendingStreamWin >= clientStreamWindowUpdateThreshold {
+				sendStream = s.pendingStreamWin
+				s.pendingStreamWin = 0
+			}
 		}
+		// Also for what is read after the daemon closed the stream, since the connection's window outlives it.
 		nt.pendingConnWin += uint32(n)
 		if nt.pendingConnWin >= clientConnWindowUpdateThreshold {
 			sendConn = nt.pendingConnWin

@@ -59,6 +59,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 	slotFocus := false
 	openAttention := func(key string) {
 		app.CommandOpen.Set(false)
+		app.Cloudflare.Close()
 		if hostID, wsID := state.SplitRemoteHostKey(key); hostID != "" {
 			app.OpenRemoteAttention(hostID, wsID)
 			return
@@ -67,7 +68,12 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 	}
 	fileHits := core.NewSignalFunc(cx, []protocol.DirectorySuggestion(nil), slices.Equal)
 	searching := core.NewSignal(cx, false)
-	var timer *time.Timer
+	var (
+		timerMu      sync.Mutex
+		timer        *time.Timer
+		pendingQuery string
+		pendingSeq   int
+	)
 	seq := 0
 
 	cx.Effect(func() {
@@ -76,9 +82,12 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		}
 		cx.Untrack(func() {
 			seq++
+			timerMu.Lock()
+			pendingSeq = seq
 			if timer != nil {
 				timer.Stop()
 			}
+			timerMu.Unlock()
 			selected.Set(scopeAll)
 			query.Set("")
 			searching.Set(false)
@@ -98,9 +107,6 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		query.Set(q)
 		seq++
 		mine := seq
-		if timer != nil {
-			timer.Stop()
-		}
 		// Files are searched by a query's words, unless a prefix or a filter narrows it to other rows.
 		if !sh.CommandFilesOnly.GetUntracked() {
 			pq := core.Untracked(cx, func() paletteQuery { return parse(q) })
@@ -109,31 +115,52 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			}
 		}
 		if strings.TrimSpace(q) == "" || app.SelectedWorkspaceID.GetUntracked() == "" || sh.CommandWorkspacesOnly.GetUntracked() {
+			timerMu.Lock()
+			pendingSeq = mine
+			if timer != nil {
+				timer.Stop()
+			}
+			timerMu.Unlock()
 			fileHits.Set(nil)
 			searching.Set(false)
 			return
 		}
 		fileHits.Set(nil)
 		searching.Set(true)
-		timer = time.AfterFunc(150*time.Millisecond, func() {
-			app.Scope.Post(func() {
-				if mine != seq {
-					return
-				}
-				sh.SearchWorkspaceFiles(q, func(hits []protocol.DirectorySuggestion) {
-					if mine != seq {
+		timerMu.Lock()
+		pendingSeq = mine
+		pendingQuery = q
+		if timer == nil {
+			timer = time.AfterFunc(150*time.Millisecond, func() {
+				timerMu.Lock()
+				fireSeq := pendingSeq
+				fireQ := pendingQuery
+				timerMu.Unlock()
+				app.Scope.Post(func() {
+					if fireSeq != seq {
 						return
 					}
-					searching.Set(false)
-					fileHits.Set(hits)
+					sh.SearchWorkspaceFiles(fireQ, func(hits []protocol.DirectorySuggestion) {
+						if fireSeq != seq {
+							return
+						}
+						searching.Set(false)
+						fileHits.Set(hits)
+					})
 				})
 			})
-		})
+		} else {
+			timer.Reset(150 * time.Millisecond)
+		}
+		timerMu.Unlock()
 	}
 	cx.Cleanup(func() {
+		timerMu.Lock()
+		pendingSeq++
 		if timer != nil {
 			timer.Stop()
 		}
+		timerMu.Unlock()
 	})
 
 	fileItems := func() []base.CommandItem {
@@ -157,11 +184,15 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		return out
 	}
 
+	var lastAllItems []base.CommandItem
 	allItemsMemo := core.NewMemoFunc(cx, func() []base.CommandItem {
 		if !app.CommandOpen.Get() {
+			lastAllItems = nil
 			return nil
 		}
-		return commandItems(cx, app, fileItems())
+		out := commandItems(cx, app, fileItems())
+		lastAllItems = out
+		return out
 	}, nil)
 
 	items := func() []base.CommandItem {
@@ -190,8 +221,14 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		return paletteItems(cx, app, q, fileItems)
 	}
 	// filter matches the rows by the query's words, without the prefix and the filters that chose the rows.
-	pf := &paletteFilter{}
+	// Keep a dedicated filter cache for allItemsMemo so clearing the query (triageItems) and typing again does not evict and rebuild the full-list lowercase index.
+	pfAll := &paletteFilter{}
+	pfOther := &paletteFilter{}
 	filter := func(items []base.CommandItem, q string) []base.CommandItem {
+		pf := pfOther
+		if len(items) > 0 && len(lastAllItems) == len(items) && &lastAllItems[0] == &items[0] {
+			pf = pfAll
+		}
 		if sh.CommandFilesOnly.Get() || sh.CommandComposerOnly.Get() {
 			return pf.Filter(items, q)
 		}
@@ -232,6 +269,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		Then: func(cx *core.Scope) core.Node {
 			return paletteSlotKeys(app, func(id string) {
 				app.CommandOpen.Set(false)
+				app.Cloudflare.Close()
 				run(id)
 			})
 		},
@@ -247,6 +285,10 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 
 	onSelect := func(id string) {
 		app.CommandOpen.Set(false)
+		if id != "nav:cloudflare" {
+			// What the palette does shows under the page.
+			app.Cloudflare.Close()
+		}
 		wsID := app.SelectedWorkspaceID.GetUntracked()
 		switch {
 		case id == "action:new-workspace":
@@ -370,6 +412,8 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.UsageOpen.Set(true)
 		case id == "nav:remote-desktop":
 			app.RemoteDesktop.Show()
+		case id == "nav:cloudflare":
+			app.Cloudflare.Show()
 		case id == "nav:plugins":
 			app.OpenSetting(state.SettingsPlugins)
 		case id == "nav:settings":
@@ -436,6 +480,8 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			}
 		case id == "session-regenerate-title":
 			app.Titles.RegenerateSession(app.SelectedSessionID.GetUntracked())
+		case id == "session-files":
+			app.SessionFiles.Open(app.SelectedSessionID.GetUntracked())
 		case id == "session-export":
 			app.CopyActiveConversation()
 		case id == "session-copy-link":
@@ -458,6 +504,9 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			}
 		case id == "composer:stash":
 			app.Chat.StashComposer()
+		case id == "composer:improve":
+			app.Improver.Improve()
+			app.Shell.FocusComposer.Set(true)
 		case id == "composer:copy-prompt-link":
 			if link := app.ComposerPromptLink(); link != "" {
 				cx.SetClipboard(link)
@@ -829,6 +878,7 @@ var (
 	kwDeployPane      = []string{"release", "rollback", "kubernetes", "docker", "fly", "railway"}
 	kwSessionMove     = []string{"move", "copy", "host", "another machine"}
 	kwSessionFork     = []string{"fork session", "fork session"}
+	kwSessionFiles    = []string{"changed files", "written files", "output"}
 	kwSessionRewind   = []string{"rewind", "undo turn"}
 	kwSessionArchive  = []string{"archive session", "archive session"}
 
@@ -1079,6 +1129,9 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 		base.CommandItem{ID: "nav:plugins", Label: locales.NavPlugins(cx), Group: navGroup, Icon: lucide.Puzzle()},
 		base.CommandItem{ID: "nav:settings", Label: locales.NavSettings(cx), Group: navGroup, Icon: lucide.Settings()},
 	)
+	if app.Cloudflare != nil {
+		out = append(out, base.CommandItem{ID: "nav:cloudflare", Label: "Cloudflare", Group: navGroup, Icon: lucide.Cloud()})
+	}
 
 	// Panes
 	panes := locales.ShellGroupPanes(cx)
@@ -1523,7 +1576,7 @@ func recentItems(cx *core.Scope, app *state.AppState, waiting map[string]bool) [
 	return out
 }
 
-// verbItems are the empty query's actions: the verbs that apply now, approve and deny on the attention slot's card, the next workspace that needs the user, Ship with the step its button shows, sending review comments, stopping the session, Done, Snooze, opening Review and a new task.
+// verbItems are the empty query's actions: the verbs that apply now, approve and deny on the attention slot's card, the next workspace that needs the user, Ship with the delivery step its button shows, sending review comments, stopping the session, Done, Snooze, opening Review and a new task.
 func verbItems(cx *core.Scope, app *state.AppState, needsUser bool) []base.CommandItem {
 	sh := app.Shell
 	inWorkspace := app.ActiveNav.Get() == state.NavWorkspace && app.SelectedWorkspace() != nil
@@ -1534,7 +1587,7 @@ func verbItems(cx *core.Scope, app *state.AppState, needsUser bool) []base.Comma
 	ship := false
 	if inWorkspace && !app.CompactLayout.Get() {
 		primary, _ := app.Ship.Action()
-		ship = primary.Kind != state.ShipNone && !primary.Disabled()
+		ship = primary.Kind != state.ShipNone && !primary.Disabled() && !primary.AboutSession()
 	}
 	verbs := []struct {
 		id    string
@@ -1991,6 +2044,9 @@ func appendSessionControlItems(cx *core.Scope, app *state.AppState, out []base.C
 	group := locales.ShellGroupSession(cx)
 	if !app.SelectedSessionMoved() {
 		out = append(out, base.CommandItem{ID: "session-move", Label: locales.SessionMoveAction(cx), Keywords: kwSessionMove, Group: group, Icon: lucide.ArrowRightLeft()})
+	}
+	if app.SessionFiles.Available() {
+		out = append(out, base.CommandItem{ID: "session-files", Label: locales.SessionFilesTitle(cx), Keywords: kwSessionFiles, Group: group, Icon: lucide.Files()})
 	}
 	// The chat header's ⋯ (session_menu.go)
 	out = append(out,

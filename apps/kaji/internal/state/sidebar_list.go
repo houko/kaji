@@ -152,7 +152,9 @@ func (sh *ShellUIState) TogglePin(wsID string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		_, _ = cl.PinWorkspace(ctx, wsID, !w.Pinned)
+		if _, err := cl.PinWorkspace(ctx, wsID, !w.Pinned); err != nil {
+			app.Scope.Post(func() { app.NotifyError(err.Error()) })
+		}
 	}()
 }
 

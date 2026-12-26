@@ -5,6 +5,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ type backupProvider struct {
 	modes []string
 	fail  map[string]error
 	say   map[string]string
+	calls int
 
 	mu   sync.Mutex
 	reqs []providers.TurnRequest
@@ -44,6 +46,11 @@ func (p *backupProvider) RunTurn(_ context.Context, req providers.TurnRequest, s
 	p.mu.Lock()
 	p.reqs = append(p.reqs, req)
 	p.mu.Unlock()
+	for i := range p.calls {
+		id := fmt.Sprintf("%s-%s-%d", p.id, req.Model, i)
+		sink.OnToolCallStart(id, "Read", &protocol.ToolCallDetail{Command: id})
+		sink.OnToolCallUpdate(id, protocol.ToolCallCompleted, &protocol.ToolCallDetail{Command: id, Output: "ok"})
+	}
 	if say := p.say[req.Model]; say != "" {
 		sink.OnAssistantDelta(say)
 	} else if p.fail[req.Model] == nil {
@@ -134,6 +141,18 @@ func TestBackupModelGoesOn(t *testing.T) {
 	sendAndWait(t, mgr, ag.ID, "thanks")
 	if last := other.requests(); len(last) != 2 || last[1].Prompt != "thanks" {
 		t.Errorf("next request = %+v", last)
+	}
+}
+
+// A model that fails late in a long turn is replaced like one that fails at once.
+func TestBackupModelGoesOnWithALongTurn(t *testing.T) {
+	own := &backupProvider{id: "own", calls: 600, fail: map[string]error{"big": errUsedUp}}
+	other := &backupProvider{id: "other", modes: []string{"default"}}
+	mgr := newBackupManager(t, []protocol.BackupModel{{Provider: "other", Model: "big"}}, own, other)
+	ag := createBackupSession(t, mgr, "")
+	if got := handovers(t, mgr, ag.ID); !slices.Equal(got, []string{"own big > other big: " + errUsedUp.Error()}) {
+		snap, _ := mgr.Get(ag.ID)
+		t.Fatalf("handovers = %q, session = %s, error %q", got, snap.Status, snap.LastError)
 	}
 }
 
@@ -270,5 +289,62 @@ func TestBackupModelFinishesAGoalTurn(t *testing.T) {
 	}
 	if got := handovers(t, mgr, ag.ID); len(got) != 1 {
 		t.Fatalf("handovers = %q", got)
+	}
+}
+
+// A turn the agent starts by itself has no prompt; when it fails, the prompt an earlier handover kept must not go out again.
+func TestBackupModelForgetsTheWorkThatWentOn(t *testing.T) {
+	own := &backupProvider{id: "own", fail: map[string]error{"big": errRefused}}
+	other := &backupProvider{id: "other", modes: []string{"default"}}
+	mgr := newBackupManager(t, []protocol.BackupModel{{Provider: "own", Model: "small"}, {Provider: "other", Model: "big"}}, own, other)
+	ag := createBackupSession(t, mgr, "")
+	if snap, _ := mgr.Get(ag.ID); snap.Status != protocol.SessionStatusIdle || snap.Model != "small" {
+		t.Fatalf("session = %s on %s", snap.Status, snap.Model)
+	}
+	_, _, done, ok := mgr.startAutonomousTurn(ag.ID, "turn-own")
+	if !ok {
+		t.Fatal("an idle session must accept an autonomous turn")
+	}
+	done(providers.TurnResult{}, errRefused)
+	waitTurnFinished(t, mgr, ag.ID)
+	if reqs := other.requests(); len(reqs) != 0 {
+		t.Fatalf("the finished work was sent again: %q", reqs[0].Prompt)
+	}
+	if snap, _ := mgr.Get(ag.ID); snap.Status != protocol.SessionStatusError || snap.Model != "small" {
+		t.Fatalf("session = %s on %s", snap.Status, snap.Model)
+	}
+}
+
+// fullBackupProvider fails with a full context window and cannot compact.
+type fullBackupProvider struct{ *backupProvider }
+
+func (p fullBackupProvider) Capabilities() protocol.AgentCapabilityFlags {
+	return protocol.AgentCapabilityFlags{SupportsCompaction: true}
+}
+
+func (p fullBackupProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	res, err := p.backupProvider.RunTurn(ctx, req, sink)
+	res.Usage = &protocol.SessionUsage{ContextWindowMaxTokens: 100, ContextWindowUsed: 10}
+	if err != nil {
+		res.Usage.ContextWindowUsed = 95
+	}
+	return res, err
+}
+
+func (p fullBackupProvider) Compact(context.Context, providers.CompactRequest, providers.EventSink) (providers.TurnResult, error) {
+	return providers.TurnResult{}, errRefused
+}
+
+// A turn another model goes on with is not over, so nothing is compacted in between.
+func TestBackupModelGoesOnBeforeACompaction(t *testing.T) {
+	own := fullBackupProvider{&backupProvider{id: "own", fail: map[string]error{"big": errRefused}}}
+	mgr := newBackupManager(t, []protocol.BackupModel{{Provider: "own", Model: "small"}}, own)
+	mgr.SetAutoCompactDefault(func() protocol.AutoCompactConfig {
+		return protocol.AutoCompactConfig{Enabled: true, ThresholdPercent: 85}
+	})
+	ag := createBackupSession(t, mgr, "")
+	snap, _ := mgr.Get(ag.ID)
+	if reqs := own.requests(); len(reqs) != 2 || reqs[1].Model != "small" || snap.Status != protocol.SessionStatusIdle || len(snap.QueuedMessages) != 0 {
+		t.Fatalf("session = %s %q, queue %q, %d requests", snap.Status, snap.LastError, queuedTexts(snap), len(reqs))
 	}
 }
