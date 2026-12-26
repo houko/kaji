@@ -4,6 +4,7 @@ package providers
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -148,6 +149,8 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 
 	var result TurnResult
 	var lastText strings.Builder
+	// failure is what an error result says; Claude Code then exits without a word on stderr.
+	failure := ""
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for scanner.Scan() {
@@ -210,6 +213,9 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 				}
 			}
 		case "result":
+			if isErr, _ := ev["is_error"].(bool); isErr {
+				failure, _ = ev["result"].(string)
+			}
 			if cost, ok := ev["total_cost_usd"].(float64); ok {
 				u := protocol.SessionUsage{TotalCostUSD: cost}
 				claudeResultUsage(ev, &u)
@@ -221,10 +227,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 
 	result.LastText = lastText.String()
 	if err := cmd.Wait(); err != nil {
-		msg := strings.TrimSpace(stderrBuf.String())
-		if msg == "" {
-			msg = err.Error()
-		}
+		msg := cmp.Or(strings.TrimSpace(stderrBuf.String()), strings.TrimSpace(failure), err.Error())
 		return result, claudeExitError(msg)
 	}
 	return result, nil
