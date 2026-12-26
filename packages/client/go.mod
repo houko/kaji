@@ -104,6 +104,7 @@ require (
 	github.com/go-telegram/bot v1.32.0 // indirect
 	github.com/go-vgo/robotgo v1.3.9 // indirect
 	github.com/godbus/dbus/v5 v5.2.4 // indirect
+	github.com/gogo/protobuf v1.3.2 // indirect
 	github.com/golang-jwt/jwt/v5 v5.3.1 // indirect
 	github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
 	github.com/google/btree v1.1.3 // indirect
@@ -133,6 +134,7 @@ require (
 	github.com/kovidgoyal/imaging v1.11.0 // indirect
 	github.com/kovidgoyal/jxl v0.0.0-20261221082836-493582abae12 // indirect
 	github.com/kylelemons/godebug v1.1.0 // indirect
+	github.com/larksuite/oapi-sdk-go/v3 v3.15.0 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
 	github.com/lufia/plan9stats v0.0.0-20261101121723-be84dd9509a0 // indirect
 	github.com/mailru/easyjson v0.7.7 // indirect
@@ -152,6 +154,7 @@ require (
 	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226172736-dc562d39eb3f // indirect
 	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924 // indirect
 	github.com/ollama/ollama v0.40.26 // indirect
+	github.com/open-dingtalk/dingtalk-stream-sdk-go v0.9.2-beta.1 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/pandatix/go-abnf v0.5.5 // indirect

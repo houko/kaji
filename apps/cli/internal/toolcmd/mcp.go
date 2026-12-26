@@ -291,8 +291,11 @@ func newMcpTestCmd() *cobra.Command {
 				}
 				cmdutil.PrintOutputIDs(res, res.Tools, func() {
 					fmt.Printf("%s works and has %d tools\n", srv.Name, len(res.Tools))
-					for _, t := range res.Tools {
-						fmt.Println("  " + t)
+					for _, t := range res.ToolList() {
+						fmt.Println("  " + t.Name)
+						if t.Description != "" {
+							fmt.Println("    " + t.Description)
+						}
 					}
 				})
 				return nil

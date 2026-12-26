@@ -19,18 +19,12 @@ var connectorKinds = []ui.Option[string]{
 
 // ConnectorKindsOf adds the services only newer daemons connect to.
 func ConnectorKindsOf(cx *core.Scope, app *state.AppState) []ui.Option[string] {
-	if core.Untracked(cx, app.Bots.HasChatServices) {
-		return append(chatKinds[:len(chatKinds):len(chatKinds)], connectorKinds...)
-	}
-	return connectorKinds
+	return append(chatKindsOf(cx, app), connectorKinds...)
 }
 
 // AccessSourcesOf are the services in which people have a name that Who can ask can hold.
 func AccessSourcesOf(cx *core.Scope, app *state.AppState) []ui.Option[string] {
-	if core.Untracked(cx, app.Bots.HasChatServices) {
-		return append(chatKinds[:len(chatKinds):len(chatKinds)], connectorKinds[:3]...)
-	}
-	return connectorKinds[:3]
+	return append(chatKindsOf(cx, app), connectorKinds[:3]...)
 }
 
 func ConnectorName(kind protocol.BotConnectorKind) string {

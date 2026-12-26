@@ -189,6 +189,7 @@ type McpOutcome struct {
 	Text string
 	// NeedsSignIn means the server works once somebody signed in to it.
 	NeedsSignIn bool
+	Tools       []protocol.McpTool
 }
 
 func (s *AppState) mcpOutcome(res protocol.McpServerTestResponse, err error) McpOutcome {
@@ -200,7 +201,7 @@ func (s *AppState) mcpOutcome(res protocol.McpServerTestResponse, err error) Mcp
 	case res.Error != "":
 		return McpOutcome{Text: res.Error}
 	}
-	return McpOutcome{OK: true, Text: locales.McpWorks(s.Scope, len(res.Tools))}
+	return McpOutcome{OK: true, Text: locales.McpWorks(s.Scope, len(res.Tools)), Tools: res.ToolList()}
 }
 
 // SignInMcpServer opens the sign-in page of a server in the browser and hands done the outcome. The returned function gives up the wait for the user, after which done is not called.

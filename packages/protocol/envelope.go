@@ -58,6 +58,8 @@ type ServerFeatures struct {
 	Storage bool `json:"storage,omitempty"`
 	// ChatBots means a bot can have a connector whose kind is a ChatService.
 	ChatBots bool `json:"chatBots,omitempty"`
+	// ChatApps means that these are also the kinds whose NeedsApp is true.
+	ChatApps bool `json:"chatApps,omitempty"`
 	// RunningScripts means script.running.request lists the scripts that run in every workspace.
 	RunningScripts bool `json:"runningScripts,omitempty"`
 	// SessionFiles means session.files.request lists the files a session wrote or edited.
@@ -113,6 +115,8 @@ type ServerFeatures struct {
 	HostRules bool `json:"hostRules,omitempty"`
 	// Proxy means the daemon follows DaemonConfig.Proxy.
 	Proxy bool `json:"proxy,omitempty"`
+	// ProxyTest advertises proxy.test.request.
+	ProxyTest bool `json:"proxyTest,omitempty"`
 	// WorktreeFolder means the daemon keeps and follows DaemonConfig.Worktrees.
 	WorktreeFolder bool `json:"worktreeFolder,omitempty"`
 	// CloudNodes advertises the cloud.* requests.

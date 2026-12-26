@@ -1492,6 +1492,20 @@ rewindModeBoth:
   message: 同时回退对话与文件
 rewindConfirmBtn:
   message: 立即回退
+rewindFilesChange:
+  message: "{count, plural, other {# 个文件会还原}}"
+rewindFilesNone:
+  message: "没有文件会变化"
+rewindFilesKept:
+  message: "{count, plural, other {之后新建的 # 个文件保留}}"
+rewindFilesMore:
+  message: "还有 {count} 个"
+rewindFileRestored:
+  message: "恢复"
+rewindFilesNoCheckpoint:
+  message: "文件无法还原：这条消息没有检查点"
+rewindFilesInsideTurn:
+  message: "文件无法还原：这条消息是在运行中的轮次里发送的"
 rewindDoneConversation:
   message: "已回退对话"
 rewindDoneFiles:
@@ -2769,6 +2783,8 @@ mcpSigningIn:
   message: "请在浏览器打开的页面上登录"
 mcpTesting:
   message: "正在测试…"
+mcpTools:
+  message: "工具"
 mcpWorks:
   message: "可用，{count} 个工具"
 mcpFind:
@@ -4447,6 +4463,12 @@ settingsProxyPasswordSaved:
   message: "密码已保存在主机上。"
 settingsProxyBypass:
   message: "直接访问的主机"
+settingsProxyConnection:
+  message: "连接"
+settingsProxyWorks:
+  message: "{host} 在 {ms} 毫秒内应答"
+settingsProxyWorksFrom:
+  message: "{host} 在 {ms} 毫秒内应答，出口地址 {exit}"
 settingsHostPressure:
   message: "资源警告"
 settingsHostPressureDetail:
@@ -6150,6 +6172,12 @@ botsConnectorAllow:
   message: "允许"
 botsChatTokenRefused:
   message: "{service} 拒绝了此令牌。"
+botsChatAppRefused:
+  message: "{service} 拒绝了 App ID 或密钥。"
+botsFeishuNeeds:
+  message: "在开发者后台，应用需要：启用机器人，发布版本，开通权限 im:message.p2p_msg:readonly、im:message.group_at_msg:readonly、im:message:send_as_bot，并用长连接订阅事件 im.message.receive_v1。"
+botsDingtalkNeeds:
+  message: "在开发者后台，应用需要：Stream 模式的机器人，并发布版本。"
 botsChatTaken:
   message: "另一个程序已在接收此机器人的消息。"
 botsAccessPrincipalPlaceholder:
@@ -6494,6 +6522,10 @@ chatJumpToLatest:
   message: 跳到最新
 chatUnreadLine:
   message: 以下为新内容
+chatDayToday:
+  message: 今天
+chatDayYesterday:
+  message: 昨天
 messageCopied:
   message: "已复制消息"
 messageEdit:

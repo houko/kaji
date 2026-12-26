@@ -62,7 +62,7 @@ func (d *discordApp) Listen(ctx context.Context, ready func(Account), got func(M
 		switch e := event.(type) {
 		case gateway.EventReady:
 			me = e.User.ID
-			ready(Account{Name: e.User.Username, URL: discordInvite(me)})
+			ready(Account{Name: "@" + e.User.Username, URL: discordInvite(me)})
 		case gateway.EventMessageCreate:
 			if m, ok := discordMessage(e.Message, me); ok {
 				got(m)

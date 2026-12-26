@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -16,21 +17,49 @@ import (
 var chatKinds = []ui.Option[string]{
 	{Value: string(protocol.BotConnectorTelegram), Label: "Telegram"},
 	{Value: string(protocol.BotConnectorDiscord), Label: "Discord"},
+	{Value: string(protocol.BotConnectorFeishu), Label: "Feishu"},
+	{Value: string(protocol.BotConnectorLark), Label: "Lark"},
+	{Value: string(protocol.BotConnectorDingTalk), Label: "DingTalk"},
 }
+
+// chatKindsOf leaves out the services that the daemon does not know yet.
+func chatKindsOf(cx *core.Scope, app *state.AppState) []ui.Option[string] {
+	return core.Untracked(cx, func() []ui.Option[string] {
+		return slices.DeleteFunc(slices.Clone(chatKinds), func(k ui.Option[string]) bool { return !app.Bots.HasChatService(protocol.BotConnectorKind(k.Value)) })
+	})
+}
+
+// ChatLogin is what one types to connect a chat service: the ID of an app where the service has apps, and the token or the app's secret.
+type ChatLogin struct{ app, token *core.Signal[string] }
+
+func NewChatLogin(cx *core.Scope) ChatLogin {
+	return ChatLogin{core.NewSignal(cx, ""), core.NewSignal(cx, "")}
+}
+
+// Missing reports whether a connector of this kind needs more than was typed.
+func (l ChatLogin) Missing(kind string) bool {
+	return isChatKind(kind) && strings.TrimSpace(l.token.Get()) == "" || needsApp(kind) && strings.TrimSpace(l.app.Get()) == ""
+}
+
+// Fill gives a new connector what it needs of it.
+func (l ChatLogin) Fill(c protocol.BotConnector) protocol.BotConnector {
+	if c.Kind.ChatService() {
+		c.SigningSecret = strings.TrimSpace(l.token.GetUntracked())
+	}
+	if c.Kind.NeedsApp() {
+		c.AppID = strings.TrimSpace(l.app.GetUntracked())
+	}
+	return c
+}
+
+func (l ChatLogin) Clear() {
+	l.app.Set("")
+	l.token.Set("")
+}
+
+func needsApp(kind string) bool { return protocol.BotConnectorKind(kind).NeedsApp() }
 
 func isChatKind(kind string) bool { return protocol.BotConnectorKind(kind).ChatService() }
-
-// ConnectorToken is what is sent with a new connector: only a chat service needs a token.
-func ConnectorToken(kind, token string) string {
-	if !isChatKind(kind) {
-		return ""
-	}
-	return strings.TrimSpace(token)
-}
-
-func TokenMissing(kind, token string) bool {
-	return isChatKind(kind) && strings.TrimSpace(token) == ""
-}
 
 func ConnectorTargetHint(cx *core.Scope, kind string) string {
 	if isChatKind(kind) {
@@ -39,19 +68,59 @@ func ConnectorTargetHint(cx *core.Scope, kind string) string {
 	return locales.BotsConnectorTargetPlaceholder(cx)
 }
 
-func ChatToken(kind, token *core.Signal[string], style core.Style) core.Node {
-	return core.Show{
-		When: func() bool { return isChatKind(kind.Get()) },
-		Then: func(cx *core.Scope) core.Node {
-			label := func() string {
-				if kind.Get() == string(protocol.BotConnectorDiscord) {
-					return locales.BotsDiscordToken(cx)
+func ChatLoginFields(kind *core.Signal[string], login ChatLogin, style core.Style) core.Node {
+	return core.Group{
+		core.Show{
+			When: func() bool { return needsApp(kind.Get()) },
+			Then: func(cx *core.Scope) core.Node {
+				label := func() string {
+					if kind.Get() == string(protocol.BotConnectorDingTalk) {
+						return "Client ID"
+					}
+					return "App ID"
 				}
-				return locales.BotsTelegramToken(cx)
+				return core.View{Style: style, Children: []core.Node{
+					motion.Input{TestID: "bot-connector-app", Value: login.app.Get, OnChange: login.app.Set, NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, PlaceholderFunc: label, LabelFunc: label},
+				}}
+			},
+		},
+		core.Show{
+			When: func() bool { return isChatKind(kind.Get()) },
+			Then: func(cx *core.Scope) core.Node {
+				label := func() string {
+					switch protocol.BotConnectorKind(kind.Get()) {
+					case protocol.BotConnectorDiscord:
+						return locales.BotsDiscordToken(cx)
+					case protocol.BotConnectorFeishu, protocol.BotConnectorLark:
+						return "App Secret"
+					case protocol.BotConnectorDingTalk:
+						return "Client Secret"
+					}
+					return locales.BotsTelegramToken(cx)
+				}
+				return core.View{Style: style, Children: []core.Node{
+					motion.Input{TestID: "bot-connector-token", Value: login.token.Get, OnChange: login.token.Set, Masked: true, NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, PlaceholderFunc: label, LabelFunc: label},
+				}}
+			},
+		},
+	}
+}
+
+// ChatAppNeeds says what must be switched on in the app, without which it connects and then receives nothing.
+func ChatAppNeeds(cx *core.Scope, kind *core.Signal[string], style func() core.Style) core.Node {
+	return core.Show{
+		When: func() bool { return needsApp(kind.Get()) },
+		Then: func(cx *core.Scope) core.Node {
+			return core.Text{
+				TestID: "bot-connector-app-needs",
+				ContentFunc: func() string {
+					if kind.Get() == string(protocol.BotConnectorDingTalk) {
+						return locales.BotsDingtalkNeeds(cx)
+					}
+					return locales.BotsFeishuNeeds(cx)
+				},
+				Style: core.Style{FontSize: 12.5}, StyleFunc: style,
 			}
-			return core.View{Style: style, Children: []core.Node{
-				motion.Input{TestID: "bot-connector-token", Value: token.Get, OnChange: token.Set, Masked: true, NoAutoCorrect: true, AutoCapitalize: core.AutoCapitalizeNone, PlaceholderFunc: label, LabelFunc: label},
-			}}
 		},
 	}
 }
@@ -75,6 +144,9 @@ func ChatConnectorState(cx *core.Scope, app *state.AppState, item func() protoco
 					TestID: "bot-connector-problem-" + item().ID,
 					ContentFunc: func() string {
 						if item().Problem == protocol.BotConnectorProblemToken {
+							if item().Kind.NeedsApp() {
+								return locales.BotsChatAppRefused(cx, ConnectorName(item().Kind))
+							}
 							return locales.BotsChatTokenRefused(cx, ConnectorName(item().Kind))
 						}
 						return locales.BotsChatTaken(cx)

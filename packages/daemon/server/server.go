@@ -1379,6 +1379,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:          true,
 			ChatBots:                 true,
+			ChatApps:                 true,
 			Storage:                  true,
 			RunningScripts:           true,
 			ScriptOutput:             true,
@@ -1415,6 +1416,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Placement:                true,
 			HostRules:                true,
 			Proxy:                    true,
+			ProxyTest:                true,
 			WorktreeFolder:           true,
 			CloudNodes:               true,
 			ControlCenter:            true,
@@ -2782,6 +2784,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		_ = json.Unmarshal(sm.Data, &req)
 		ag, err := d.sessions.Rewind(req)
 		d.sendSessionReply(client, protocol.MsgRewindSessionResp, sm.RequestID, ag, err)
+
+	case protocol.MsgRewindPreviewReq:
+		var req protocol.RewindPreviewRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		preview, err := d.sessions.RewindPreview(req)
+		d.sendSessionReply(client, protocol.MsgRewindPreviewResp, sm.RequestID, preview, err)
 
 	case protocol.MsgForkSessionReq:
 		var req protocol.ForkSessionRequest
