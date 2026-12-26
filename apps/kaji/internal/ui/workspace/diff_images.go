@@ -74,7 +74,7 @@ func diffImages(cx *core.Scope, app *state.AppState, file func() protocol.Checko
 			err           error
 		}
 		loaded := core.NewSignalFunc(cx, (*result)(nil), nil)
-		cl, ws := app.Client(), core.Untracked(cx, app.SelectedWorkspace)
+		cl, ws := app.Client(), core.Untracked(cx, app.GitWorkspace)
 		if cl == nil || ws == nil {
 			return nil
 		}

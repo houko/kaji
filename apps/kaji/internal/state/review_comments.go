@@ -175,16 +175,16 @@ func PRThreads(tl *protocol.PRTimeline) []protocol.PRThread {
 	return out
 }
 
-// prTimelineLoad is the pull request activity the comment column and the PR pane show: the timeline of change request number on workspace wsID, as last loaded.
+// prTimelineLoad is the pull request activity the comment column and the PR pane show: the timeline of change request number of the checkout (CheckoutID), as last loaded.
 type prTimelineLoad struct {
-	wsID     string
+	checkout string
 	number   int
 	timeline *protocol.PRTimeline
 }
 
 // PR is the change request of the selected workspace's checkout, open or not, nil when it has none (tracked).
 func (r *ReviewNotesState) PR() *protocol.PullRequestInfo {
-	ws := r.app.SelectedWorkspace()
+	ws := r.app.GitWorkspace()
 	st := r.app.CheckoutStatus.Get()
 	if ws == nil || st == nil || st.Cwd != ws.Cwd || st.PullRequest == nil {
 		return nil
@@ -196,7 +196,7 @@ func (r *ReviewNotesState) PR() *protocol.PullRequestInfo {
 func (r *ReviewNotesState) PRTimeline() *protocol.PRTimeline {
 	pr := r.PR()
 	cur := r.pr.Get()
-	if pr == nil || cur.wsID != r.app.SelectedWorkspaceID.Get() || cur.number != pr.Number {
+	if pr == nil || cur.checkout != r.app.CheckoutID() || cur.number != pr.Number {
 		return nil
 	}
 	return cur.timeline
@@ -248,18 +248,18 @@ func (r *ReviewNotesState) Sendable() []ReviewComment {
 // ReloadPR fetches the checkout's change request's activity again; the current one stays shown meanwhile.
 func (r *ReviewNotesState) ReloadPR() {
 	pr := core.Untracked(r.app.Scope, r.PR)
-	ws := r.app.SelectedWorkspace()
+	ws := r.app.GitWorkspace()
 	if pr == nil || ws == nil {
 		return
 	}
 	// A load that went out while a reply or resolution was still on its way to the forge, or before one was shown, may not have it, and would undo it on screen; the reload after that change settles the state.
-	wsID, number, edits, settled := ws.ID, pr.Number, r.edits, len(r.pending.GetUntracked()) == 0
+	checkout, number, edits, settled := r.app.checkoutIDOf(*ws), pr.Number, r.edits, len(r.pending.GetUntracked()) == 0
 	r.app.LoadPRTimeline(ws.Cwd, number, func(tl *protocol.PRTimeline, err error) {
 		if !settled || r.edits != edits {
 			return
 		}
-		// An answer for a workspace or request no longer shown is dropped, so its error does not show on another; the load for the one shown settles the state.
-		if pr := core.Untracked(r.app.Scope, r.PR); r.app.SelectedWorkspaceID.GetUntracked() != wsID || pr == nil || pr.Number != number {
+		// An answer for a checkout or request no longer shown is dropped, so its error does not show on another; the load for the one shown settles the state.
+		if pr := core.Untracked(r.app.Scope, r.PR); core.Untracked(r.app.Scope, r.app.CheckoutID) != checkout || pr == nil || pr.Number != number {
 			return
 		}
 		r.PRLoading.Set(false)
@@ -268,7 +268,7 @@ func (r *ReviewNotesState) ReloadPR() {
 			return
 		}
 		r.PRError.Set("")
-		r.pr.Set(prTimelineLoad{wsID: wsID, number: number, timeline: tl})
+		r.pr.Set(prTimelineLoad{checkout: checkout, number: number, timeline: tl})
 	})
 }
 
@@ -286,13 +286,13 @@ func (r *ReviewNotesState) watchPR(cx *core.Scope) {
 			loaded = ""
 			return
 		}
-		key := fmt.Sprintf("%s|%d|%s|%s", s.SelectedWorkspaceID.Get(), pr.Number, pr.HeadSHA, pr.UpdatedAt.Format(time.RFC3339Nano))
+		key := fmt.Sprintf("%s|%d|%s|%s", s.CheckoutID(), pr.Number, pr.HeadSHA, pr.UpdatedAt.Format(time.RFC3339Nano))
 		if key == loaded {
 			return
 		}
 		loaded = key
 		cx.Untrack(func() {
-			if r.pr.Get().number != pr.Number || r.pr.Get().wsID != s.SelectedWorkspaceID.Get() {
+			if r.pr.Get().number != pr.Number || r.pr.Get().checkout != s.CheckoutID() {
 				r.PRLoading.Set(true)
 			}
 			r.ReloadPR()
@@ -384,7 +384,7 @@ func (r *ReviewNotesState) SendThread(id string) {
 
 // QuoteToComposer adds a comment to the composer on screen as a chip, to send with the user's next message.
 func (r *ReviewNotesState) QuoteToComposer(c ReviewComment) {
-	r.app.attachOnce(c.Attachment())
+	r.app.attachOnce(r.forSession(c).Attachment())
 }
 
 // ShowThreads opens the Review pane's comment column on the pull request threads.

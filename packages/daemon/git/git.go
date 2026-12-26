@@ -274,7 +274,9 @@ func (s *Service) ReadStatus(ctx context.Context, cwd string, baseBranch string)
 		return st, err
 	}
 	// Best-effort change request detection through the forge that hosts origin (gh, glab, or tea). When origin is not on a recognized forge, gh still gets a chance to resolve the PR, as it did before forges were resolved per remote.
-	st.Forge = s.ForgeInfo(ctx, cwd)
+	origin := s.RemoteURL(ctx, cwd)
+	st.HasOrigin = origin != ""
+	st.Forge = s.forgeOf(ctx, origin)
 	if ctx.Err() != nil {
 		return st, ctx.Err()
 	}

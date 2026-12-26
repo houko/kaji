@@ -143,6 +143,144 @@ func FolderRepositories(t *testing.T) {
 	phone.Screenshot("folder-repositories/phone")
 }
 
+// SwitchRepository works with one repository of a plain folder after the other, on the desktop and on a phone: Changes, Git and the header are about the chosen one, a dialog does not outlive the switch, and a commit stays where it was started.
+func SwitchRepository(t *testing.T) {
+	d := fixture.StartTestDaemon(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	cl := fixture.DialTestDaemon(t, d)
+	folder := shopFolder(t)
+	api, web := filepath.Join(folder, "api"), filepath.Join(folder, "web")
+	for _, repo := range []string{api, web} {
+		fixture.RunGitT(t, repo, "config", "user.name", "Mira Chen")
+		fixture.RunGitT(t, repo, "config", "user.email", "mira@example.com")
+		fixture.RunGitT(t, repo, "config", "commit.gpgsign", "false")
+	}
+	if err := os.WriteFile(filepath.Join(web, "menu.txt"), []byte("Tea\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	made, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+		Cwd: folder, Title: "Round the totals",
+		InitialSession: &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Round the totals"},
+		InitialPrompt:  "Summarize this workspace",
+	})
+	if err != nil || made.Session == nil {
+		t.Fatalf("create workspace: %v", err)
+	}
+	if _, err := cl.WaitForFinish(ctx, made.Session.ID, 20000); err != nil {
+		t.Fatal(err)
+	}
+	shop := made.Workspace.ID
+	head := func(repo string) string { return fixture.ShipGitOutput(t, repo, "log", "-1", "--format=%s") }
+
+	var st *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return shell.Root{App: st}
+	}, fixture.EnglishStorage(nil), nsgotest.Size(1280, 860), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(core.IdiomDesktop))
+	app.WaitFor("id:ws-row-"+shop, 20*time.Second)
+	app.Press("id:ws-row-" + shop)
+	app.WaitFor("id:btn-folder-repositories", 10*time.Second)
+	app.Press("id:btn-folder-repositories")
+	app.WaitFor("id:folder-repository-api", 5*time.Second)
+	app.Press("id:folder-repository-api")
+	app.WaitFor("id:btn-repository-switcher >> text:api", 10*time.Second)
+	app.WaitFor("id:btn-branch-switcher >> text:fix/order-totals", 5*time.Second)
+	app.WaitFor("id:diff-file-orders.go", 10*time.Second)
+	if app.Exists("id:folder-repositories") {
+		t.Error("the list stays beside the chosen repository")
+	}
+	app.Settle()
+	app.Screenshot("switch-repository/changes")
+
+	fixture.ShowDocument(app, "git")
+	app.WaitFor("id:pane-git >> id:git-commit-graph >> text:Change main.go", 10*time.Second)
+	app.WaitFor("id:git-repository-limits", 3*time.Second)
+	if app.Exists("id:git-base-branch-select") {
+		t.Error("the base branch belongs to the workspace, but the repository offers to change it")
+	}
+	app.Settle()
+	app.Screenshot("switch-repository/git")
+
+	// The dialog is about api, so it goes with it, and nothing is committed in either.
+	openCommit := func() {
+		t.Helper()
+		app.WaitFor("id:ship-menu", 10*time.Second)
+		app.Press("id:ship-menu")
+		app.WaitFor("id:ship-menu-commit", 3*time.Second)
+		app.Press("id:ship-menu-commit")
+		app.WaitFor("id:ship-commit-dialog >> id:ship-commit-file-orders.go", 5*time.Second)
+	}
+	openCommit()
+	app.Type("id:ship-commit-msg", "Round the totals")
+	app.Post(func() { st.ChooseRepository("web") })
+	app.WaitForGone("id:ship-commit-dialog", 5*time.Second)
+	app.WaitFor("id:btn-branch-switcher >> text:main", 10*time.Second)
+	app.WaitFor("id:pane-git >> id:git-commit-graph >> text:Change prices.go", 10*time.Second)
+	if got := head(api) + ", " + head(web); got != "Change main.go, Change prices.go" {
+		t.Fatalf("the last commits are %s", got)
+	}
+
+	// The switcher of the header goes back, and a commit that is under way stays in api.
+	app.Press("id:btn-repository-switcher")
+	app.WaitFor("id:repository-choose-api", 3*time.Second)
+	app.WaitFor("id:repository-choose-all", 3*time.Second)
+	app.Settle()
+	app.Screenshot("switch-repository/switcher")
+	app.Press("id:repository-choose-api")
+	app.WaitFor("id:btn-branch-switcher >> text:fix/order-totals", 10*time.Second)
+	openCommit()
+	app.Type("id:ship-commit-msg", "Round the totals")
+	app.WaitFor("id:ship-commit-submit >> text:Commit · 3 files", 3*time.Second)
+	app.Press("id:ship-commit-submit")
+	app.Post(func() { st.ChooseRepository("web") })
+	app.WaitUntil(15*time.Second, func() bool { return head(api) == "Round the totals" })
+	app.WaitFor("id:btn-branch-switcher >> text:main", 10*time.Second)
+	app.Settle()
+	if app.Exists("id:ship-result >> text:Committed") {
+		t.Error("web says that it was committed")
+	}
+	if got := fixture.ShipGitOutput(t, web, "status", "--porcelain"); got != "?? menu.txt" || head(web) != "Change prices.go" {
+		t.Fatalf("web was changed too: %q, %q", got, head(web))
+	}
+
+	phone := startOn(t, d, core.Size{Width: 390, Height: 844}, core.IdiomPhone)
+	phone.WaitFor("id:tab-bar", 8*time.Second)
+	fixture.PressMobileTab(phone, "tab-spaces")
+	fixture.RevealRow(phone, shop)
+	phone.Press("id:ws-row-" + shop)
+	phone.WaitFor("id:thread-contact", 5*time.Second)
+	phone.Press("id:thread-contact")
+	phone.WaitFor("id:contact-pane-diff", 5*time.Second)
+	phone.ScrollIntoView("id:contact-pane-diff")
+	phone.Press("id:contact-pane-diff")
+	phone.WaitFor("id:folder-repository-web", 10*time.Second)
+	phone.Press("id:folder-repository-web")
+	phone.WaitFor("id:folder-repository-chosen >> text:web", 10*time.Second)
+	phone.WaitFor("text:menu.txt >> nth=0", 10*time.Second)
+	phone.Settle()
+	phone.Screenshot("switch-repository/phone-changes")
+	phone.Back()
+	phone.WaitFor("id:contact-pane-git", 5*time.Second)
+	phone.ScrollIntoView("id:contact-pane-git")
+	phone.Press("id:contact-pane-git")
+	phone.WaitFor("id:phone-pane-git >> id:git-repository-limits", 5*time.Second)
+	phone.WaitFor("text:Change prices.go >> nth=0", 10*time.Second)
+	phone.Settle()
+	phone.Screenshot("switch-repository/phone-git")
+	phone.Press("id:folder-repositories-all")
+	phone.WaitFor("id:folder-repository-api >> text:fix/order-totals", 5*time.Second)
+
+	// A repository that is deleted while it is chosen gives way to the list.
+	if err := os.RemoveAll(web); err != nil {
+		t.Fatal(err)
+	}
+	app.Post(func() { st.RefreshWorkspaceSurface(shop, folder, "") })
+	app.WaitFor("text:/no longer has the repository web/", 10*time.Second)
+	app.WaitFor("id:btn-folder-repositories >> text:2 repositories", 10*time.Second)
+	app.WaitFor("id:pane-git >> id:folder-repository-api", 5*time.Second)
+}
+
 func startOn(t *testing.T, d *server.Daemon, size core.Size, idiom core.Idiom) *nsgotest.App {
 	t.Helper()
 	return nsgotest.Start(t, func(cx *core.Scope) core.Node {

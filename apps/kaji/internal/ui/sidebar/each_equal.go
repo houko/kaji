@@ -107,6 +107,7 @@ func equalCheckoutStatusPtr(a, b *protocol.CheckoutStatus) bool {
 		equalPullRequestPtr(a.PullRequest, b.PullRequest) &&
 		equalTime(a.UpdatedAt, b.UpdatedAt) &&
 		a.HeadSHA == b.HeadSHA &&
+		a.HasOrigin == b.HasOrigin &&
 		equalForgeInfoPtr(a.Forge, b.Forge) &&
 		slices.Equal(a.ConflictFiles, b.ConflictFiles) &&
 		a.Operation == b.Operation

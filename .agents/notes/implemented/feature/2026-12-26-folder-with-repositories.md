@@ -26,7 +26,7 @@ The daemon answers `checkout.folder_repositories.request` with the repositories 
 
 ## Consequences
 
-- The list only shows. Diffs, commits and shipping still need a workspace on the repository itself.
+- The list itself changes nothing in a repository. Choosing one for diffs, commits and pushes is described in "One active repository in a plain folder".
 - An untracked folder counts as one changed file, as in `git status`.
 
 ## Verification

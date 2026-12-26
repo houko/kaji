@@ -658,6 +658,8 @@ diffReviewSessionChecksSkipped:
   message: 部分仓库检查项无法读取
 reviewNeedsSession:
   message: 请选择要审查其改动的会话
+reviewNeedsWorkspace:
+  message: "由会话进行审查需要单独的工作区。"
 reviewAttached:
   message: 已并入正在进行的审查
 reviewRunning:
@@ -1026,6 +1028,16 @@ folderRepositoryAhead:
   message: "{count, plural, other {# 个提交待推送}}"
 folderRepositoryBehind:
   message: "{count, plural, other {# 个提交待拉取}}"
+folderRepositoryGone:
+  message: "仓库 {name} 已不在此文件夹中。"
+folderRepositoriesAll:
+  message: "所有仓库"
+folderRepositoryLimits:
+  message: "交付、重整提交、更换基准分支和仓库视图需要单独的工作区。"
+folderRepositoryLimitsPhone:
+  message: "此处不能交付、重整提交或更换基准。"
+folderRepositoryOpen:
+  message: "作为工作区打开"
 gitNewBranch:
   message: 新建分支
 actionDelete:
