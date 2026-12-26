@@ -473,7 +473,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			}
 		},
 		Children: []core.Node{
-			motion.Sky(colors.Accent),
+			motion.QuietSky(colors.Accent),
 			// A single title identifies the active desktop tool. Only the phone sheet needs inline tabs.
 			core.View{
 				Style: core.Style{

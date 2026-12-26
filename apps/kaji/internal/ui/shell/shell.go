@@ -509,7 +509,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), Overflow: core.Hidden}, StyleFunc: func() core.Style {
 				return core.Style{Margin: core.Edges{Left: j.guideWidth()}, Background: colors.Background()}
 			}, Children: []core.Node{
-				motion.Sky(colors.Accent), core.Show{When: func() bool { return !isCompact.Get() && (j.details.Get() || sidebarShown.Get()) }, Then: func(cx *core.Scope) core.Node { return sidebar.ToolStripe(cx, app) }},
+				motion.QuietSky(colors.Accent), core.Show{When: func() bool { return !isCompact.Get() && (j.details.Get() || sidebarShown.Get()) }, Then: func(cx *core.Scope) core.Node { return sidebar.ToolStripe(cx, app) }},
 				// Task history is optional. The signal house has its own navigation.
 				core.Show{
 					When: sidebarShown.Get,
