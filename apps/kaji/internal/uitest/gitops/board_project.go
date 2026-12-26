@@ -121,7 +121,7 @@ func BoardProject(t *testing.T) {
 	// 6. A sync that fails says why until one works again.
 	project.SetReachable(t, false)
 	app.Press("id:board-project-sync")
-	app.WaitFor("id:board-project-error >> text:/error connecting to api.github.com/", 15*time.Second)
+	app.WaitFor("text:/^The GitHub project was not synced: .*error connecting to api.github.com/", 15*time.Second)
 	app.Settle()
 	app.Screenshot("board-project/failed")
 	project.SetReachable(t, true)

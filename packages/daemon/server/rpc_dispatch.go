@@ -385,13 +385,17 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgFileContentSearchReq,
 		protocol.MsgDirectoryChangesReq,
 	)
-	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
-		return d.handleSkillsSessionRPC(c, sm)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleSkillsSessionRPC(ctx, c, sm)
 	},
 		protocol.MsgAgentSkillsStatusReq,
 		protocol.MsgAgentSkillsSaveReq,
 		protocol.MsgAgentSkillsReconcileReq,
 		protocol.MsgAgentSkillsUninstallReq,
+		protocol.MsgRepositorySkillListReq,
+		protocol.MsgRepositorySkillReviewReq,
+		protocol.MsgRepositorySkillAddReq,
+		protocol.MsgRepositorySkillRemoveReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleSecretsRPC(c, sm)

@@ -4943,6 +4943,44 @@ skillsBundleKeep:
   message: Keep
 skillsBundleFolders:
   message: "Installed into {folders}"
+skillsRepoTitle:
+  message: "Skills from Repositories"
+skillsRepoPlaceholder:
+  message: "owner/repo, or its address"
+skillsRepoLook:
+  message: "Show skills"
+skillsRepoUpdate:
+  message: "Check for changes"
+skillsRepoEdited:
+  message: "changed on this host"
+skillsRepoAt:
+  message: "Commit {commit}, {date}"
+skillsRepoInstall:
+  message: "{count, plural, =0 {Install} one {Install # skill} other {Install # skills}}"
+skillsRepoCurrent:
+  message: "Installed, no changes since"
+skillsRepoChanges:
+  message: "Installed; changed since: {files}"
+skillsRepoExecutable:
+  message: "Can be run"
+skillsRepoOmitted:
+  message: "Not shown: not a text, or too long ({size})"
+skillsRepoRemoveTitle:
+  message: "Remove {name}?"
+skillsRepoRemoveText:
+  message: "Its folders on the host are deleted, with any changes made in them."
+skillsRepoProblemName:
+  message: "Its name, or that of a file in it, cannot be used"
+skillsRepoProblemBundled:
+  message: "Kaji comes with a skill of that name"
+skillsRepoProblemTaken:
+  message: "Another skill of that name is installed"
+skillsRepoProblemEdited:
+  message: "Changed on this host; remove it first to install it again"
+skillsRepoProblemTwice:
+  message: "Another skill of the repository has the same name"
+skillsRepoProblemTooLarge:
+  message: "It has too many or too large files"
 sessionArchivedToast:
   message: "Archived {title}"
 sessionNothingToArchive:

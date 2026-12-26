@@ -78,7 +78,7 @@ func TestGitHubProjectErrorsSayWhatToDo(t *testing.T) {
 
 func TestParseGitHubProject(t *testing.T) {
 	installFakeForgeCLI(t, nil, nil)
-	repo, _ := newForgeRepo(t, "https://github.com/acme/widgets.git", "main")
+	repo, _ := newForgeRepo(t, "https://github.com/acme/widgets.git", "feat/x")
 	svc := NewService()
 	for ref, want := range map[string]protocol.BoardProject{
 		"7":       {Host: "github.com", Owner: "acme", Number: 7},
@@ -100,7 +100,7 @@ func TestParseGitHubProject(t *testing.T) {
 
 func TestListAndChangeGitHubProjects(t *testing.T) {
 	installFakeForgeCLI(t, nil, nil)
-	repo, _ := newForgeRepo(t, "https://github.com/acme/widgets.git", "main")
+	repo, _ := newForgeRepo(t, "https://github.com/acme/widgets.git", "feat/x")
 	f := installFakeForgeInput(t, func(r recordedRequest) (string, error) {
 		q := graphQLQuery(r)
 		switch {
