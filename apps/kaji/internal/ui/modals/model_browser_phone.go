@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -66,7 +65,7 @@ func modelBrowserSheet(cx *core.Scope, app *state.AppState) core.Node {
 								cx.PlayHaptic(core.HapticSelection)
 								cx.Untrack(func() { chooseBrowsedModel(app, item()) })
 							}}
-						star := phone.IconButton{TestID: prefix + "star-" + e.Model.ID, Icon: lucide.Star, Size: 19,
+						star := phone.IconButton{TestID: prefix + "star-" + e.Model.ID, Icon: func() *core.SVG { return favoriteStar(app, e) }, Size: 19,
 							Tint: func() core.Color {
 								if app.IsFavoriteModel(e.ProviderID, e.Model.ID) {
 									return phone.ColorsOf(cx).AccentText()
