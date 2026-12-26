@@ -91,6 +91,32 @@ func (d *Daemon) handleSessionOpsRPC(ctx context.Context, client *wsClient, sm p
 		}
 		d.sendSessionReply(client, protocol.MsgSessionPermissionRuleRemoveResp, sm.RequestID, protocol.PermissionRuleRemoveResponse{Session: snap}, nil)
 		return true
+	case protocol.MsgSessionLaterAddReq:
+		var req protocol.LaterAddRequest
+		err := json.Unmarshal(sm.Data, &req)
+		var snap protocol.SessionSnapshot
+		if err == nil {
+			snap, err = d.sessions.AddLater(req)
+		}
+		if err != nil {
+			d.sendSessionReply(client, protocol.MsgSessionLaterAddResp, sm.RequestID, nil, err)
+			return true
+		}
+		d.sendSessionReply(client, protocol.MsgSessionLaterAddResp, sm.RequestID, protocol.LaterResponse{Session: snap}, nil)
+		return true
+	case protocol.MsgSessionLaterChangeReq:
+		var req protocol.LaterChangeRequest
+		err := json.Unmarshal(sm.Data, &req)
+		var snap protocol.SessionSnapshot
+		if err == nil {
+			snap, err = d.sessions.ChangeLater(req)
+		}
+		if err != nil {
+			d.sendSessionReply(client, protocol.MsgSessionLaterChangeResp, sm.RequestID, nil, err)
+			return true
+		}
+		d.sendSessionReply(client, protocol.MsgSessionLaterChangeResp, sm.RequestID, protocol.LaterResponse{Session: snap}, nil)
+		return true
 	case protocol.MsgSessionSideChatCreateReq:
 		var req protocol.SideChatCreateRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {

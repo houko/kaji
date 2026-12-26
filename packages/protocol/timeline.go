@@ -18,7 +18,9 @@ const (
 	TimelineProviderSwitch   TimelineItemType = "provider_switch"
 	// TimelineUsageResumed records the prompt the daemon sent to continue a turn after its account usage limit reset.
 	TimelineUsageResumed TimelineItemType = "usage_resumed"
-	TimelineVisual       TimelineItemType = "visual"
+	// TimelineModelBackup opens the turn a backup model runs in place of the model that failed (Handover).
+	TimelineModelBackup TimelineItemType = "model_backup"
+	TimelineVisual      TimelineItemType = "visual"
 	// TimelineGoalTurn records the directive the daemon sent to start a goal turn; TimelineGoalAchieved is the divider recorded when the session completes its goal.
 	TimelineGoalTurn     TimelineItemType = "goal_turn"
 	TimelineGoalAchieved TimelineItemType = "goal_achieved"
@@ -112,13 +114,17 @@ type TimelineItem struct {
 	ErrorCode string `json:"errorCode,omitempty"`
 	// Stall details an ErrorCodeTurnStalled row.
 	Stall *TurnStall `json:"stall,omitempty"`
+	// Repeat details an ErrorCodeTurnRepeated row.
+	Repeat *TurnRepeat `json:"repeat,omitempty"`
 	// Limit details an ErrorCodeTurnLimit row, or a warning notification row of a turn nearing its limit.
 	Limit *TurnLimit `json:"limit,omitempty"`
 	// Retry details a warning notification row of a turn that is tried again after a passing failure.
-	Retry        *TurnRetry `json:"retry,omitempty"`
-	Severity     string     `json:"severity,omitempty"` // "info" | "warning" | "error"
-	FromProvider string     `json:"fromProvider,omitempty"`
-	ToProvider   string     `json:"toProvider,omitempty"`
+	Retry    *TurnRetry `json:"retry,omitempty"`
+	Severity string     `json:"severity,omitempty"` // "info" | "warning" | "error"
+	// Handover details a TimelineModelBackup row.
+	Handover     *ModelHandover `json:"handover,omitempty"`
+	FromProvider string         `json:"fromProvider,omitempty"`
+	ToProvider   string         `json:"toProvider,omitempty"`
 	// Checkpoint & per-turn metrics. CheckpointRef is the working tree when the turn started; the same row gets EndCheckpointRef and TurnDiff once the turn ends, so the turn's start and end snapshots stay together on the row that opened it.
 	CheckpointRef    string        `json:"checkpointRef,omitempty"`
 	EndCheckpointRef string        `json:"endCheckpointRef,omitempty"`

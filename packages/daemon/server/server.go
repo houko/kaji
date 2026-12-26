@@ -25,12 +25,15 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
+	"github.com/nsgo-dev/nsgo-deployer"
 	"github.com/yldm-ai/kaji/packages/daemon/agentworker"
 	"github.com/yldm-ai/kaji/packages/daemon/boards"
 	"github.com/yldm-ai/kaji/packages/daemon/bots"
 	"github.com/yldm-ai/kaji/packages/daemon/browsertools"
 	"github.com/yldm-ai/kaji/packages/daemon/canvas"
+	"github.com/yldm-ai/kaji/packages/daemon/cloud"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/deploy"
 	"github.com/yldm-ai/kaji/packages/daemon/files"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/githost"
@@ -98,6 +101,8 @@ type Options struct {
 	ResourceThresholds     *resources.Thresholds
 	// MachineLoad overrides the machine status that placement measures (tests).
 	MachineLoad func() protocol.MachineStatus
+	// Cloud replaces the clouds and machines of cloud nodes (tests).
+	Cloud *CloudOptions
 	// RemoteDesktopBackend replaces the OS screen capture and input backend (tests).
 	RemoteDesktopBackend remotedesktop.Backend
 	// RemoteDesktopDevices replaces the attached phones and emulators (tests); with a RemoteDesktopBackend and without this there are none.
@@ -110,6 +115,8 @@ type Options struct {
 	WorkerBinary string
 	// Providers are registered beside the configured providers and kept across provider reloads (tests and embedders that bring their own session).
 	Providers []providers.Provider
+	// DeployTarget replaces the platforms that the targets of a workspace's project file name (tests). The file is still read, and no credential for a platform is needed.
+	DeployTarget func(workspaceID, target string) deployer.Target
 }
 
 // Daemon is the full Paseo-compatible local/remote session orchestration server.
@@ -137,9 +144,11 @@ type Daemon struct {
 	skills    *skills.Manager
 	tunnels   *tunnels.Manager
 	hub       *hub.Manager
-	speech    *speech.Service
-	mcp       *mcp.Server
-	prompts   *prompts.Library
+	// cloud owns the machines that this daemon created in public clouds (see cloud.go).
+	cloud   *cloud.Manager
+	speech  *speech.Service
+	mcp     *mcp.Server
+	prompts *prompts.Library
 	// reviews runs the review session (see handlers_review.go).
 	reviews   *review.Runner
 	watcher   *workspaceWatcher
@@ -216,6 +225,7 @@ type Daemon struct {
 
 	kiln       kilnState
 	gitHost    *githost.Service
+	deploys    *deploy.Service
 	googlework googleWorkState
 
 	dirSyncOnce sync.Once
@@ -381,6 +391,21 @@ func Start(opts Options) (*Daemon, error) {
 		},
 		Changed: d.busyChanged,
 	})
+	d.deploys = deploy.New(deploy.Options{
+		Workspace: d.gitHostWorkspace,
+		Secrets:   d.secrets.Env,
+		Redactor: func(workspaceID string) *secrets.Redactor {
+			return d.secrets.Redactor(workspaceID, deploy.ServerNames...)
+		},
+		Refuse: func() error {
+			if d.restartHeld() {
+				return errRestartHold
+			}
+			return nil
+		},
+		Changed: d.busyChanged,
+		Target:  opts.DeployTarget,
+	})
 	d.openLog()
 	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
@@ -410,6 +435,7 @@ func Start(opts Options) (*Daemon, error) {
 	am.SetSecretSource(sessionSecrets{d: d})
 	am.SetWorktreeEnv(d.sessionWorktreeEnv)
 	am.SetSharedMcpServers(d.sharedMcpServers)
+	am.SetWorktreeLister(d.git.ListWorktrees)
 	am.SetHandoffTokenBudget(func() int { return d.cfgMgr.Config().EffectiveHandoffTokenBudget() })
 	am.SetTurnStallMinutes(func() int { return cfgMgr.Config().TurnStallMinutes })
 	am.SetLimitConfig(cfgMgr.Config)
@@ -597,6 +623,9 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc("/ws", d.handleWS)
 	d.startConnectedHosts()
 	d.startPlacement()
+	if err := d.startCloud(); err != nil {
+		d.logger().Error("read cloud nodes; their machines are not watched", "error", err)
+	}
 	mux.HandleFunc("/health", d.handleHealth)
 	mux.HandleFunc("GET "+protocol.FleetPath, d.handleFleetPage)
 	mux.HandleFunc("GET "+protocol.FleetDataPath, d.handleFleetData)
@@ -741,9 +770,13 @@ func (d *Daemon) Close() {
 		d.providers.Close()
 	}
 	d.stopMirrors()
+	if d.cloud != nil {
+		d.cloud.Close()
+	}
 	d.stopConnectedHosts()
 	d.kiln.cancelAll()
 	d.gitHost.Close()
+	d.deploys.Close()
 	d.googlework.closeAll()
 	if d.tunnels != nil {
 		d.tunnels.CloseAll()
@@ -1191,6 +1224,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			RunningScripts:           true,
 			ScriptOutput:             true,
 			ChildSessionModel:        true,
+			BackupModels:             true,
 			DispatchAttachments:      true,
 			TaskRules:                true,
 			IdempotentArena:          true,
@@ -1214,6 +1248,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Cluster:                  true,
 			AgentWorker:              d.agentWorkers != nil,
 			Placement:                true,
+			CloudNodes:               true,
 			ControlCenter:            true,
 			RemoteDesktop:            true,
 			RemoteDesktopVideo:       d.remoteVideo != nil,
@@ -1224,6 +1259,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			GitHost:                  true,
 			SessionBrief:             true,
 			SaveFileData:             true,
+			Deploy:                   true,
 			IdempotentSteer:          true,
 			FileQuotes:               true,
 		},
@@ -1459,6 +1495,7 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 		var ce *protocol.CheckoutError
 		var ke *protocol.KilnError
 		var ge *protocol.GoogleWorkError
+		var de *protocol.DeployError
 		switch {
 		case errors.As(err, &ce):
 			errData = ce
@@ -1468,6 +1505,9 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 		case errors.As(err, &ge):
 			code = ge.Code
 			errData = ge
+		case errors.As(err, &de):
+			code = de.Code
+			errData = de
 		}
 		d.logger().Warn("rpc failed", "response", respType, "err", err)
 		envBytes, _ := marshalSessionReply(protocol.MsgRPCError, reqID, err.Error(), code, errData != nil, errData)
@@ -2792,9 +2832,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, publicDaemonConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		// A client that predates auto_update, placement or turn_retries sends the config without it, which must not change it.
+		// A client that predates auto_update, placement, turn_repeat_calls, turn_retries or backup_models sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Placement: current.Placement, TurnRetries: current.TurnRetries}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Placement: current.Placement, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: current.BackupModels}
 		if err := json.Unmarshal(sm.Data, &next); err != nil {
 			d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, nil, err)
 			return

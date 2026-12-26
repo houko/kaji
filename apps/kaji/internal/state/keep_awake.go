@@ -94,16 +94,15 @@ func (s *AppState) applyKeepAwake(st protocol.KeepAwakeStatus) {
 	}
 }
 
-// SessionsStoppedByQuit counts the sessions at work, themselves or through their provider's subagents, that quitting the app would stop: those of the local daemon while it is managed by the app without keep-running. Sessions are known only while the local host is the active one.
+// quitStopsDaemon reports whether quitting the app stops the local daemon: the app manages it, without keep-running.
+func (s *AppState) quitStopsDaemon() bool {
+	keep, _ := s.Lifecycle.prefs()
+	return !keep && s.Lifecycle.Mode.GetUntracked() == string(localdaemon.ModeManaged)
+}
+
+// SessionsStoppedByQuit counts the sessions at work, themselves or through their provider's subagents, that quitting the app would stop with the local daemon. Sessions are known only while the local host is the active one.
 func (s *AppState) SessionsStoppedByQuit() int {
-	lc := s.Lifecycle
-	if lc.Mode.GetUntracked() != string(localdaemon.ModeManaged) {
-		return 0
-	}
-	if keep, _ := lc.prefs(); keep {
-		return 0
-	}
-	if s.ActiveHostID.GetUntracked() != "local" {
+	if !s.quitStopsDaemon() || s.ActiveHostID.GetUntracked() != "local" {
 		return 0
 	}
 	n := 0
@@ -111,6 +110,19 @@ func (s *AppState) SessionsStoppedByQuit() int {
 		if !a.Archived && protocol.SessionHasOwnWork(a) {
 			n++
 		}
+	}
+	return n
+}
+
+// DeploysStoppedByQuit counts the deploys that quitting the app would stop half way with the local daemon. Those that others started are known only while the local host is the active one.
+func (s *AppState) DeploysStoppedByQuit() int {
+	if !s.quitStopsDaemon() {
+		return 0
+	}
+	n := s.Deploys.applying("local")
+	if s.ActiveHostID.GetUntracked() == "local" {
+		// The daemon counts this app's as well, once it has said so.
+		n = max(n, s.Lifecycle.Updates.Busy.GetUntracked().Deploys)
 	}
 	return n
 }

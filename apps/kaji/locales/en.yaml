@@ -129,6 +129,35 @@ paneScripts:
   message: Scripts
 paneRepository:
   message: "Repository"
+paneDeploy:
+  message: "Deploy"
+deployUnavailable:
+  message: "No deploys for this workspace"
+deployLoading:
+  message: "Reading the deploy targets"
+deployFileFailed:
+  message: "The deploy targets could not be read"
+deployChooseTarget:
+  message: "Where should {app} go?"
+  description: "A heading over the list of deploy targets. {app} is the app's name."
+deployChangeTarget:
+  message: "Choose another target"
+deployEmptyTitle:
+  message: "{file} says where this project goes"
+deployEmptyDetail:
+  message: "It names the container image to run and the servers it goes to: Kubernetes, Fly.io, Railway or your own with Docker. Passwords stay in Secrets."
+deployConfigure:
+  message: "Let a session write it"
+deployCopyExample:
+  message: "Copy the example"
+deployApplied:
+  message: "Changes applied"
+deployNotApplied:
+  message: "Could not finish the changes"
+deployNotStopped:
+  message: "The deploy may still be running"
+deployNotStoppedDetail:
+  message: "Kaji's daemon did not confirm that it stopped. Check what runs before you deploy again."
 repositoryUnavailable:
   message: "No repository view for this workspace"
 repositorySessionTitle:
@@ -393,6 +422,12 @@ sessionTurnStalled:
 sessionTurnStalledTools:
   message: "Still running: {tools}"
   description: Lists the tools that were in flight when a stalled turn was stopped.
+sessionTurnRepeated:
+  message: "Stuck repeating the same call — turn stopped"
+  description: Error shown when a running turn was stopped because it made one tool call over and over.
+sessionTurnRepeatedCall:
+  message: "{tool} ran {calls} times in a row with the same input and result"
+  description: Names the tool call a stopped turn kept repeating.
 turnRetrySeconds:
   message: "The model could not be reached. Trying again in {seconds} s ({attempt} of {limit})"
   description: Timeline notice of a turn that failed because the model service was overloaded or the connection dropped, and is tried again after a wait.
@@ -3272,6 +3307,12 @@ subagentDetachTitle:
   message: "Detach subagent?"
 subagentDetachMessage:
   message: "{title} will leave this track and continue as a standalone session."
+sessionFolder:
+  message: "This session works in {folder}"
+sessionFolderGo:
+  message: "Go to workspace"
+sessionFolderOpen:
+  message: "Open as workspace"
 subagentParent:
   message: "Parent session"
 subagentStatusRunning:
@@ -3822,6 +3863,16 @@ autoReviewModelInherit:
   message: "Automatic"
 autoReviewSaveError:
   message: "Unable to update auto review"
+backupModelsTitle:
+  message: "Backup models"
+  description: Settings section with the models that go on with a turn whose own model failed.
+backupModelsHint:
+  message: "When a model stops for good, such as with a used-up quota, a refused login or a service that stays down, the turn goes on with the first model here that works. A model of another agent gets the chat history."
+backupModelsAdd:
+  message: "Add a model"
+modelHandover:
+  message: "{from} stopped. {to} goes on."
+  description: Conversation notice of a turn that a backup model goes on with. Both placeholders name an agent and its model, such as "Codex · GPT-5.5".
 settingsLimitsTitle:
   message: Limits
 settingsLimitsFooter:
@@ -4191,7 +4242,7 @@ daemonManageBuiltInDetail:
 daemonQuitGuard:
   message: "Confirm quit while sessions run"
 daemonQuitGuardDetail:
-  message: "Quitting asks twice when it would stop running sessions"
+  message: "Quitting asks twice when it would stop running sessions or deploys"
 daemonKeepAwake:
   message: "Keep computer awake"
 daemonKeepAwakeOff:
@@ -4224,6 +4275,8 @@ daemonBusyOAuthFlows:
   message: "{count, plural, one {# OAuth flow} other {# OAuth flows}}"
 daemonBusyGitCommands:
   message: "{count, plural, one {# Git command} other {# Git commands}}"
+daemonBusyDeploys:
+  message: "{count, plural, one {# deploy} other {# deploys}}"
 daemonBusySeparator:
   message: ", "
 daemonBusyScheduleItem:
@@ -4274,6 +4327,8 @@ daemonUpdateConfirmStops:
   message: "Restarting now stops this work:"
 quitGuardSessionsRunning:
   message: "{count, plural, one {# session running} other {# sessions running}}"
+quitGuardDeploysRunning:
+  message: "{count, plural, one {# deploy running} other {# deploys running}}"
 quitGuardPressAgain:
   message: "Press {key} again to quit"
 quitGuardKeepDaemon:
@@ -8086,6 +8141,12 @@ phoneAlwaysAllowAsk:
   message: "Always allow {tool}?"
 phoneAlwaysAllowScope:
   message: "This session will not ask again before it uses {tool}, whatever it runs with it."
+phoneAlwaysAllowCommandScope:
+  message: "This session will not ask again before it runs {command}, also with other arguments."
+phoneAlwaysAllowExactAsk:
+  message: "Always allow this command?"
+phoneAlwaysAllowExactScope:
+  message: "This session will not ask again before it runs exactly this command. It still asks before every other one."
 phoneAlwaysAllowed:
   message: "Always allowed"
 phoneApproved:
@@ -8688,6 +8749,20 @@ shortcutPromptPrevious:
   message: Previous Message You Sent
 shortcutPromptNext:
   message: Next Message You Sent
+composerSendLater:
+  message: "Send later"
+trayLaterCount:
+  message: "{count, plural, one {# to send later} other {# to send later}}"
+laterCustomTitle:
+  message: "Send at"
+laterSchedule:
+  message: "Schedule"
+laterWithdrawn:
+  message: "Message withdrawn"
+laterWithdraw:
+  message: "Withdraw message"
+laterNotSent:
+  message: "Not sent: {error}"
 referenceCopy:
   message: "Copy as reference"
 modelFavorites:

@@ -33,7 +33,7 @@ func TimelineItemBudgetFor(t TimelineItemType) int {
 
 func fitsTimelineBudgetFast(item *TimelineItem, budget int) bool {
 	if len(item.Attachments) != 0 || len(item.Todos) != 0 || len(item.PluginData) != 0 ||
-		item.Stall != nil || item.Limit != nil || item.Retry != nil || item.Goal != nil ||
+		item.Stall != nil || item.Repeat != nil || item.Limit != nil || item.Retry != nil || item.Handover != nil || item.Goal != nil ||
 		item.AutoReview != nil || item.Compaction != nil || item.Cancel != nil || item.Restack != nil {
 		return false
 	}
@@ -335,6 +335,12 @@ func (m *directMeasure) measureItem(item *TimelineItem) {
 			}
 		}
 	}
+	if r := item.Repeat; r != nil {
+		m.hasComplex = true
+		m.nodeCost += 6 + boundNodeCost // "repeat": {...}
+		m.addStr(4, r.Tool, true)
+		m.addScalar(5, true) // "calls"
+	}
 	if l := item.Limit; l != nil {
 		m.hasComplex = true
 		m.nodeCost += 5 + boundNodeCost // "limit": {...}
@@ -352,6 +358,13 @@ func (m *directMeasure) measureItem(item *TimelineItem) {
 		m.addScalar(3, true)            // "max"
 		m.addScalar(11, true)           // "waitSeconds"
 		m.addStr(5, r.Error, false)
+	}
+	if h := item.Handover; h != nil {
+		m.hasComplex = true
+		m.nodeCost += 8 + boundNodeCost // "handover": {...}
+		m.addStr(9, h.FromModel, false)
+		m.addStr(7, h.ToModel, false)
+		m.addStr(5, h.Error, false)
 	}
 	m.addStr(8, item.Severity, false)
 	m.addStr(12, item.FromProvider, false)

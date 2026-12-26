@@ -36,9 +36,15 @@ func startCLIDaemon(t *testing.T) cliDaemon { return startLoadedCLIDaemon(t, nil
 // startLoadedCLIDaemon starts a daemon whose machine is as busy as load says.
 func startLoadedCLIDaemon(t *testing.T, load func() protocol.MachineStatus) cliDaemon {
 	t.Helper()
+	return startCLIDaemonWith(t, server.Options{MachineLoad: load})
+}
+
+func startCLIDaemonWith(t *testing.T, opts server.Options) cliDaemon {
+	t.Helper()
 	t.Setenv("KAJI_HOST", "")
 	t.Setenv("KAJI_HOME", "")
-	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", MachineLoad: load})
+	opts.HomeDir, opts.ListenAddr = t.TempDir(), "127.0.0.1:0"
+	d, err := server.Start(opts)
 	if err != nil {
 		t.Fatal(err)
 	}

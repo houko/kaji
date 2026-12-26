@@ -65,6 +65,13 @@ var defaultMockModels = []protocol.AgentModelDefinition{
 		},
 		DefaultThinkingOptionID: "medium",
 	},
+	{
+		Provider:               "demo",
+		ID:                     "kaji-careful",
+		Label:                  "Kaji Demo Careful",
+		IsSelectable:           true,
+		ContextWindowMaxTokens: demoContextWindow,
+	},
 }
 
 func (m *MockProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
@@ -134,6 +141,10 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	} else if text != "" {
 		sink.OnAssistantDelta(text)
 		return TurnResult{LastText: text}, nil
+	}
+
+	if err := m.runDemoRepeat(ctx, req, sink); err != nil {
+		return TurnResult{}, err
 	}
 
 	// 1. Stream reasoning.
