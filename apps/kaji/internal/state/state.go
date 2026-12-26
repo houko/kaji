@@ -578,6 +578,8 @@ type AppState struct {
 	Deploys *DeployState
 	// Translations shows replies in the language of the app (see translations.go).
 	Translations *TranslationsState
+	// SuggestedReplies are what the user may want to say next (see suggested_replies.go).
+	SuggestedReplies *SuggestedRepliesState
 
 	// hostAhead is how far the active host's clock is ahead of this device's (see host_clock.go).
 	hostAhead *core.Signal[time.Duration]
@@ -1011,6 +1013,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Mirror = newMirrorState(cx, s)
 	s.Deploys = newDeployState(cx, s)
 	s.Translations = newTranslationsState(cx, s)
+	s.SuggestedReplies = newSuggestedRepliesState(cx, s)
 	s.initSessionSplit(cx)
 	s.initLocalUpdate(cx)
 	s.initCloudflare(cx)

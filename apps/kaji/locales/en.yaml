@@ -4045,6 +4045,10 @@ metadataRecaps:
   message: "Recap when you come back"
 metadataRecapsHint:
   message: "One or two sentences on where a session stands when you open it after it was quiet for five minutes"
+metadataSuggestReplies:
+  message: "Suggest replies"
+metadataSuggestRepliesHint:
+  message: "After each turn of the session on screen, up to three replies you may want to send. Each costs a small request; you pick and send them."
 metadataTitlesFollow:
   message: "Titles follow the conversation"
 metadataTitlesFollowHint:
@@ -5359,6 +5363,8 @@ quickRepliesEdit:
   message: "Edit quick replies…"
 quickRepliesHint:
   message: "One reply per line. Leave it empty for the built-in ones."
+suggestedReplies:
+  message: "Suggested replies"
 quickReplyContinue:
   message: "Continue"
 quickReplyGoAhead:

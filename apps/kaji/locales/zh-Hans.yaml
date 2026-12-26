@@ -3963,6 +3963,10 @@ metadataRecaps:
   message: "返回时显示概要"
 metadataRecapsHint:
   message: "打开已安静五分钟以上的会话时，用一两句话说明进展到哪里"
+metadataSuggestReplies:
+  message: "建议回复"
+metadataSuggestRepliesHint:
+  message: "屏幕上的会话每轮结束后，给出最多三条你可能想发的回复。每次消耗一个小请求；由你选择并发送。"
 metadataTitlesFollow:
   message: "标题跟随对话"
 metadataTitlesFollowHint:
@@ -5257,6 +5261,8 @@ quickRepliesEdit:
   message: "编辑快捷回复…"
 quickRepliesHint:
   message: "每行一条。留空则使用内置的回复。"
+suggestedReplies:
+  message: "建议的回复"
 quickReplyContinue:
   message: "继续"
 quickReplyGoAhead:

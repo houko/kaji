@@ -49,3 +49,10 @@ func (c *Client) TranslateReply(ctx context.Context, req protocol.MetadataTransl
 	err := c.Call(ctx, protocol.MsgMetadataTranslateReq, req, &out)
 	return out.Text, err
 }
+
+// SuggestReplies asks the daemon's metadata model what the user may want to say after the last turn of a session.
+func (c *Client) SuggestReplies(ctx context.Context, sessionID string) ([]string, error) {
+	var out protocol.MetadataSuggestRepliesResponse
+	err := c.Call(ctx, protocol.MsgMetadataSuggestRepliesReq, protocol.MetadataSuggestRepliesRequest{SessionID: sessionID}, &out)
+	return out.Replies, err
+}

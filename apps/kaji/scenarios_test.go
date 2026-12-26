@@ -55,6 +55,7 @@ func TestKajiSessionBrief(t *testing.T)                   { sessions.SessionBrie
 func TestKajiImprovePrompt(t *testing.T)                  { sessions.ImprovePrompt(t) }
 func TestKajiSessionRecap(t *testing.T)                   { sessions.SessionRecap(t) }
 func TestKajiReplyTranslation(t *testing.T)               { sessions.ReplyTranslation(t) }
+func TestKajiSuggestedReplies(t *testing.T)               { sessions.SuggestedReplies(t) }
 func TestKajiSessionProfile(t *testing.T)                 { sessions.SessionProfile(t) }
 func TestKajiGoalModeChip(t *testing.T)                   { sessions.GoalModeChip(t) }
 func TestKajiKanbanDispatchVisualAcceptance(t *testing.T) { sessions.KanbanDispatchVisualAcceptance(t) }
