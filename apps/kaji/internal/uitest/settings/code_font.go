@@ -108,6 +108,7 @@ func CodeFont(t *testing.T) {
 	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.CodeFont.GetUntracked() == "Courier New" })
 	app.Settle()
 	app.Screenshot("code-font/settings")
+	app.Press("id:btn-settings-back")
 
 	width, families = session("code-font/session-after")
 	if width <= 760 || !slices.Contains(families, `"Courier New", monospace`) {
