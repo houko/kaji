@@ -141,6 +141,9 @@ func (r *run) line(l protocol.DeployLogLine) bool {
 	for {
 		r.mu.Lock()
 		if r.size < partBytes {
+			if r.lines == nil {
+				r.lines = make([]protocol.DeployLogLine, 0, 256)
+			}
 			r.lines = append(r.lines, l)
 			r.size += lineSize(l)
 			r.signal()

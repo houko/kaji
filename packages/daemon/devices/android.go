@@ -179,6 +179,9 @@ func parseDevices(out string) []attachedDevice {
 				}
 			}
 		}
+		if list == nil {
+			list = make([]attachedDevice, 0, 4)
+		}
 		list = append(list, at)
 	}
 	// Two of one model are told apart by their serial numbers.

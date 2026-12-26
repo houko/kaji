@@ -167,8 +167,297 @@ func compareConcat(a1, a2, b1, b2 string) int {
 	return 0
 }
 
+func skipSimJSONSpace(b []byte, i int) int {
+	for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\r' || b[i] == '\n') {
+		i++
+	}
+	return i
+}
+
+func scanSimPlainString(b []byte, i int) ([]byte, int, bool) {
+	if i >= len(b) || b[i] != '"' {
+		return nil, i, false
+	}
+	i++
+	start := i
+	for i < len(b) {
+		c := b[i]
+		if c == '"' {
+			return b[start:i], i + 1, true
+		}
+		if c == '\\' || c < 0x20 {
+			return nil, i, false
+		}
+		i++
+	}
+	return nil, i, false
+}
+
+func skipSimJSONValue(b []byte, i int) (int, bool) {
+	i = skipSimJSONSpace(b, i)
+	if i >= len(b) {
+		return i, false
+	}
+	switch b[i] {
+	case '"':
+		i++
+		for i < len(b) {
+			c := b[i]
+			if c == '"' {
+				return i + 1, true
+			}
+			if c == '\\' {
+				i += 2
+				continue
+			}
+			if c < 0x20 {
+				return i, false
+			}
+			i++
+		}
+		return i, false
+	case '{', '[':
+		depth := 0
+		inStr := false
+		for i < len(b) {
+			c := b[i]
+			if inStr {
+				if c == '\\' {
+					i += 2
+					continue
+				}
+				if c == '"' {
+					inStr = false
+				}
+				i++
+				continue
+			}
+			switch c {
+			case '"':
+				inStr = true
+			case '{', '[':
+				depth++
+			case '}', ']':
+				depth--
+				if depth == 0 {
+					return i + 1, true
+				}
+			}
+			i++
+		}
+		return i, false
+	case 't':
+		if i+4 <= len(b) && string(b[i:i+4]) == "true" {
+			return i + 4, true
+		}
+		return i, false
+	case 'f':
+		if i+5 <= len(b) && string(b[i:i+5]) == "false" {
+			return i + 5, true
+		}
+		return i, false
+	case 'n':
+		if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+			return i + 4, true
+		}
+		return i, false
+	default:
+		start := i
+		for i < len(b) {
+			c := b[i]
+			if (c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E' {
+				i++
+				continue
+			}
+			break
+		}
+		return i, i > start
+	}
+}
+
+var simIOSMarker = []byte(".iOS-")
+
+// parseSimulatorsFast parses `simctl list -j devices booted` without reflection, skipping non-iOS runtimes and non-Booted devices.
+func parseSimulatorsFast(out []byte) ([]bootedSim, bool) {
+	i := skipSimJSONSpace(out, 0)
+	if i >= len(out) || out[i] != '{' {
+		return nil, false
+	}
+	i = skipSimJSONSpace(out, i+1)
+	if i < len(out) && out[i] == '}' {
+		return nil, skipSimJSONSpace(out, i+1) == len(out)
+	}
+	var sims []bootedSim
+	for {
+		key, next, ok := scanSimPlainString(out, i)
+		if !ok {
+			return nil, false
+		}
+		i = skipSimJSONSpace(out, next)
+		if i >= len(out) || out[i] != ':' {
+			return nil, false
+		}
+		i = skipSimJSONSpace(out, i+1)
+		if string(key) != "devices" {
+			i, ok = skipSimJSONValue(out, i)
+			if !ok {
+				return nil, false
+			}
+		} else if i+4 <= len(out) && string(out[i:i+4]) == "null" {
+			i += 4
+		} else {
+			if i >= len(out) || out[i] != '{' {
+				return nil, false
+			}
+			i = skipSimJSONSpace(out, i+1)
+			if i < len(out) && out[i] == '}' {
+				i++
+			} else {
+				for {
+					rtKey, rnext, rok := scanSimPlainString(out, i)
+					if !rok {
+						return nil, false
+					}
+					i = skipSimJSONSpace(out, rnext)
+					if i >= len(out) || out[i] != ':' {
+						return nil, false
+					}
+					i = skipSimJSONSpace(out, i+1)
+					if !bytes.Contains(rtKey, simIOSMarker) {
+						i, rok = skipSimJSONValue(out, i)
+						if !rok {
+							return nil, false
+						}
+					} else if i+4 <= len(out) && string(out[i:i+4]) == "null" {
+						i += 4
+					} else {
+						if i >= len(out) || out[i] != '[' {
+							return nil, false
+						}
+						i = skipSimJSONSpace(out, i+1)
+						if i < len(out) && out[i] == ']' {
+							i++
+						} else {
+							for {
+								if i >= len(out) || out[i] != '{' {
+									return nil, false
+								}
+								i = skipSimJSONSpace(out, i+1)
+								var udid, name, state, devType []byte
+								if i < len(out) && out[i] == '}' {
+									i++
+								} else {
+									for {
+										fk, fnext, fok := scanSimPlainString(out, i)
+										if !fok {
+											return nil, false
+										}
+										i = skipSimJSONSpace(out, fnext)
+										if i >= len(out) || out[i] != ':' {
+											return nil, false
+										}
+										i = skipSimJSONSpace(out, i+1)
+										switch string(fk) {
+										case "udid":
+											udid, i, fok = scanSimPlainString(out, i)
+										case "name":
+											name, i, fok = scanSimPlainString(out, i)
+										case "state":
+											state, i, fok = scanSimPlainString(out, i)
+										case "deviceTypeIdentifier":
+											devType, i, fok = scanSimPlainString(out, i)
+										default:
+											i, fok = skipSimJSONValue(out, i)
+										}
+										if !fok {
+											return nil, false
+										}
+										i = skipSimJSONSpace(out, i)
+										if i >= len(out) {
+											return nil, false
+										}
+										if out[i] == ',' {
+											i = skipSimJSONSpace(out, i+1)
+											continue
+										}
+										if out[i] == '}' {
+											i++
+											break
+										}
+										return nil, false
+									}
+								}
+								if string(state) == "Booted" {
+									if sims == nil {
+										sims = make([]bootedSim, 0, 4)
+									}
+									sims = append(sims, bootedSim{
+										UDID:  string(udid),
+										Name:  string(name),
+										State: "Booted",
+										Type:  string(devType),
+									})
+								}
+								i = skipSimJSONSpace(out, i)
+								if i >= len(out) {
+									return nil, false
+								}
+								if out[i] == ',' {
+									i = skipSimJSONSpace(out, i+1)
+									continue
+								}
+								if out[i] == ']' {
+									i++
+									break
+								}
+								return nil, false
+							}
+						}
+					}
+					i = skipSimJSONSpace(out, i)
+					if i >= len(out) {
+						return nil, false
+					}
+					if out[i] == ',' {
+						i = skipSimJSONSpace(out, i+1)
+						continue
+					}
+					if out[i] == '}' {
+						i++
+						break
+					}
+					return nil, false
+				}
+			}
+		}
+		i = skipSimJSONSpace(out, i)
+		if i >= len(out) {
+			return nil, false
+		}
+		if out[i] == ',' {
+			i = skipSimJSONSpace(out, i+1)
+			continue
+		}
+		if out[i] == '}' {
+			if skipSimJSONSpace(out, i+1) != len(out) {
+				return nil, false
+			}
+			if len(sims) > 1 {
+				slices.SortFunc(sims, func(a, b bootedSim) int {
+					return compareConcat(a.Name, a.UDID, b.Name, b.UDID)
+				})
+			}
+			return sims, true
+		}
+		return nil, false
+	}
+}
+
 // parseSimulators reads `simctl list -j devices booted`, leaving out watches and TVs, which take other input.
 func parseSimulators(out []byte) ([]bootedSim, error) {
+	if sims, ok := parseSimulatorsFast(out); ok {
+		return sims, nil
+	}
 	var listed struct {
 		Devices map[string][]bootedSim `json:"devices"`
 	}
