@@ -591,6 +591,7 @@ func OrcaBotsJapaneseAndMobileVisual(t *testing.T) {
 // visually audited), every remaining core modal (Pair Device, Add Host, Import Session, Parallel
 // Arena, New Schedule), and live Bot Chat -> Open Full Chat workspace jump.
 func CompleteCoverageVisualAudit(t *testing.T) {
+	fixture.SeedSessionHistory(t)
 	d, err := server.Start(server.Options{
 		HomeDir:    t.TempDir(),
 		ListenAddr: "127.0.0.1:0",
