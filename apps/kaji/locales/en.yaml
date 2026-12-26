@@ -1066,7 +1066,7 @@ folderRepositoriesAll:
 folderRepositoryLimits:
   message: "Ship, Restack, another base branch and the repository view need a workspace of its own."
 folderRepositoryLimitsPhone:
-  message: "Ship, Restack and another base branch need a workspace of its own."
+  message: "Ship, Restack and other bases are off here."
 folderRepositoryOpen:
   message: "Open as a workspace"
 gitNewBranch:

@@ -1035,7 +1035,7 @@ folderRepositoriesAll:
 folderRepositoryLimits:
   message: "シップ、コミットの整理、ベースブランチの変更、リポジトリビューは、専用のワークスペースで使えます。"
 folderRepositoryLimitsPhone:
-  message: "シップ、コミットの整理、ベースブランチの変更は、専用のワークスペースで使えます。"
+  message: "シップ、整理、ベース変更はここでは使えません。"
 folderRepositoryOpen:
   message: "ワークスペースとして開く"
 gitNewBranch:
