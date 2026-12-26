@@ -320,3 +320,25 @@ func TestIsPrivateFile(t *testing.T) {
 		t.Fatal("a tracked file is never private, even when ignored")
 	}
 }
+
+// TestGitLabReadsEveryDiscussion follows a merge request with more discussions than one page of GitLab's answer holds, the notes GitLab writes itself included.
+func TestGitLabReadsEveryDiscussion(t *testing.T) {
+	system := `{"id":"s","notes":[{"id":1,"system":true}]}`
+	page := "[" + strings.TrimSuffix(strings.Repeat(system+",", 100), ",") + "]"
+	last := `[{"id":"d1","notes":[{"id":7,"body":"Please rename","resolvable":true,"author":{"username":"ana"}}]}]`
+	installFakeForgeCLI(t, map[string]string{
+		"glab api projects/:fullpath/merge_requests/7/discussions?per_page=100":         page,
+		"glab api projects/:fullpath/merge_requests/7/discussions?per_page=100&page=2":  last,
+		"glab api projects/team%2Fapp/merge_requests/7":                                 `{"iid":7,"state":"opened"}`,
+		"glab api projects/team%2Fapp/merge_requests/7/discussions?per_page=100":        page,
+		"glab api projects/team%2Fapp/merge_requests/7/discussions?per_page=100&page=2": last,
+	}, nil)
+	threads, err := gitlabForge{}.ReviewThreads(context.Background(), t.TempDir(), 7)
+	if err != nil || len(threads) != 1 || threads[0].ID != "d1" {
+		t.Errorf("threads = %+v, %v", threads, err)
+	}
+	snap, err := gitlabForge{}.WatchSnapshot(context.Background(), protocol.ChangeRequestRef{Host: "gitlab.com", ProjectPath: "team/app", Number: 7})
+	if err != nil || len(snap.Activity) != 1 {
+		t.Errorf("activity = %+v, %v", snap.Activity, err)
+	}
+}

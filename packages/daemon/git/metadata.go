@@ -37,7 +37,7 @@ func (s *Service) PendingCommitDiff(ctx context.Context, cwd string) (MetadataDi
 		return MetadataDiff{}, err
 	}
 	if len(staged) > 0 {
-		patch, err := runGit(ctx, cwd, "diff", "--cached")
+		patch, err := runGit(ctx, cwd, append([]string{"diff", "--cached"}, patchFlags...)...)
 		if err != nil {
 			return MetadataDiff{}, err
 		}
@@ -47,7 +47,7 @@ func (s *Service) PendingCommitDiff(ctx context.Context, cwd string) (MetadataDi
 	if err != nil {
 		return MetadataDiff{}, err
 	}
-	patch, err := runGit(ctx, cwd, "diff")
+	patch, err := runGit(ctx, cwd, append([]string{"diff"}, patchFlags...)...)
 	if err != nil {
 		return MetadataDiff{}, err
 	}
@@ -61,7 +61,7 @@ func (s *Service) PendingCommitDiff(ctx context.Context, cwd string) (MetadataDi
 			continue
 		}
 		// git diff --no-index exits 1 when the files differ, which is always the case here; its stdout is still the patch.
-		filePatch, _ := runGit(ctx, cwd, "diff", "--no-index", "--", os.DevNull, rel)
+		filePatch, _ := runGit(ctx, cwd, append(append([]string{"diff", "--no-index"}, patchFlags...), "--", os.DevNull, rel)...)
 		b.WriteString(filePatch)
 		files = append(files, DiffStat{Path: rel, Change: "A", Additions: countAddedLines(filePatch)})
 	}
@@ -88,7 +88,7 @@ func (s *Service) BranchDiff(ctx context.Context, cwd, baseRef string) (Metadata
 	if err != nil {
 		return MetadataDiff{}, err
 	}
-	patch, err := runGit(ctx, cwd, append([]string{"diff"}, rangeArgs...)...)
+	patch, err := runGit(ctx, cwd, append(append([]string{"diff"}, patchFlags...), rangeArgs...)...)
 	if err != nil {
 		return MetadataDiff{}, err
 	}
