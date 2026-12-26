@@ -780,6 +780,7 @@ func sessionCacheable(a *protocol.SessionSnapshot) bool {
 		len(a.ProviderSubagents) == 0 &&
 		a.UsageLimit == nil &&
 		a.Goal == nil &&
+		a.Progress == nil &&
 		a.Limits == nil
 }
 

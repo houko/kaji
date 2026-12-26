@@ -41,8 +41,9 @@ func (d *Daemon) startCloud() error {
 		Open: cloud.Open, Installable: d.cloudInstallable, Install: d.cloudInstall, Run: sshtunnel.Run,
 		Config:   func() map[string]protocol.CloudProviderConfig { return d.cfgMgr.Config().Cloud },
 		OnChange: func() { d.broadcastSessionEvent(protocol.MsgCloudNodesChanged, struct{}{}) },
+		OnEvent:  d.hostEvents.cloudEvent,
 		OnAlert: func(b protocol.CloudBudget) {
-			d.eventHooks.publish(protocol.HookEvent{Type: protocol.HookCloudBudget, Budget: &protocol.HookBudget{SpentUSD: b.SpentUSD, HourlyUSD: b.HourlyUSD, DailyUSD: b.DailyUSD}})
+			d.hostEvents.budgetEvent(protocol.HookCloud{Provider: d.cloudPool().Provider, Budget: &b})
 		},
 	}
 	if t := d.opts.Cloud; t != nil {
