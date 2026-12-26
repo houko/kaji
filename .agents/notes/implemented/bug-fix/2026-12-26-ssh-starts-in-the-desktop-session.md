@@ -24,7 +24,8 @@ The script of the SSH setup calls `kaji daemon start` and needs no change. It al
 ## Consequences
 
 - With nobody logged in at the Mac, agents still cannot read the keychain.
-- A daemon that already runs stays in its session until it is stopped and started again. `kaji daemon restart` over SSH starts it from where the command runs.
+- A daemon that already runs keeps its session, also through `kaji daemon restart`, until it is stopped and started again.
+- `kaji daemon swap`, typed over SSH, still starts the other build in the session of the shell.
 
 ## Verification
 
