@@ -4913,6 +4913,20 @@ composerPasteAsText:
   message: テキストとして貼り付け
 composerPasteAttached:
   message: "大きな貼り付けを {name} として添付しました"
+quickReplies:
+  message: "クイック返信"
+quickReplyContinue:
+  message: "続けて"
+quickReplyGoAhead:
+  message: "はい、進めてください"
+quickReplyCommit:
+  message: "コミットしてプッシュして"
+quickReplySimpler:
+  message: "もう一度、もっと簡単に説明して"
+quickReplyStop:
+  message: "止めて、まだ何も変更しないで"
+quickReplyThanks:
+  message: "ありがとう！"
 composerQuote:
   message: 引用
 composerQuoteAdded:

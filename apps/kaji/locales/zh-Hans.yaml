@@ -4913,6 +4913,20 @@ composerPasteAsText:
   message: 以文本粘贴
 composerPasteAttached:
   message: "大段粘贴已作为 {name} 附加"
+quickReplies:
+  message: "快捷回复"
+quickReplyContinue:
+  message: "继续"
+quickReplyGoAhead:
+  message: "好的，开始吧"
+quickReplyCommit:
+  message: "提交并推送"
+quickReplySimpler:
+  message: "再解释一遍，简单一点"
+quickReplyStop:
+  message: "先停下，暂时什么都不要改"
+quickReplyThanks:
+  message: "谢谢！"
 composerQuote:
   message: 引用
 composerQuoteAdded:
