@@ -2519,6 +2519,8 @@ cleanupReasonArenaLane:
   message: Finished arena lane
 cleanupReasonSwarmWorker:
   message: Finished swarm worker
+cleanupReasonArchived:
+  message: Archived a while ago
 cleanupReasonManual:
   message: Picked by hand
 cleanupKeepNotRemovable:
@@ -5283,6 +5285,10 @@ composerPasteAttached:
   message: "Large paste attached as {name}"
 quickReplies:
   message: "Quick replies"
+quickRepliesEdit:
+  message: "Edit quick replies…"
+quickRepliesHint:
+  message: "One reply per line. Leave it empty for the built-in ones."
 quickReplyContinue:
   message: "Continue"
 quickReplyGoAhead:
@@ -7667,8 +7673,6 @@ dockIconIris:
   message: "Iris"
 dockIconMidnight:
   message: "Midnight"
-dockIconClassic:
-  message: "Classic"
 studioTurnCeiling:
   message: "Turn ceiling"
 studioTurnCeilingHint:
@@ -9040,6 +9044,8 @@ phThreadTokensOf:
   message: "{input} in, {output} out"
 phThreadCost:
   message: "Cost"
+phThreadYourMessages:
+  message: "Your messages"
 phThreadDetails:
   message: "Details"
 phThreadSendNow:
@@ -9283,13 +9289,13 @@ forgeAccountUnknown:
 paneCanvas:
   message: "Canvas"
 canvasPainting:
-  message: "{count, plural, one {# painter at work} other {# painters at work}}"
+  message: "{count, plural, one {# worker at work} other {# workers at work}}"
 canvasLeft:
   message: "{count, plural, one {# done} other {# done}}"
 canvasNames:
   message: "Show names"
 canvasNone:
-  message: "No swarm is painting in this workspace."
+  message: "No swarm has a canvas in this workspace."
 canvasFailed:
   message: "The canvas could not be loaded."
 nodesTitle:
@@ -9470,6 +9476,10 @@ explorerAddFiles:
   message: "Add files…"
 explorerDropHint:
   message: "Add to {folder}"
+explorerMoveTo:
+  message: "Move to {folder}"
+explorerMoveToTop:
+  message: "Move to top level"
 explorerAddPreparing:
   message: "Getting the files ready…"
 explorerAddProgress:

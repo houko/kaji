@@ -232,12 +232,12 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 		}}
 }
 
-// quickReplies exposes Alma's high-frequency follow-ups while the mobile composer is empty. A choice fills the editable draft and leaves sending to the user.
+// quickReplies offers the user's quick replies while the message box is empty. A choice fills the editable draft and leaves sending to the user.
 func (c *phoneComposer) quickReplies(cx *core.Scope) core.Node {
 	app, colors := c.t.app, c.t.colors
 	return core.Scroll{Behavior: phone.Typing, TestID: "composer-quick-replies", Horizontal: true, HideIndicator: true, Style: core.Style{Height: core.Pt(44), FlexShrink: core.NoShrink}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Left: 8, Right: 8}}, Children: []core.Node{
-			core.Each(func() []string { return state.QuickReplies(locales.For(cx)) }, func(phrase string) string { return phrase }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
+			core.Each(func() []string { return app.QuickReplies(locales.For(cx)) }, func(phrase string) string { return phrase }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
 				return base.Button{TestID: "composer-quick-reply-" + item(), LabelFunc: item, OnPress: func(core.PressEvent) {
 					app.UpdateComposerDraft(item())
 					c.editor.Focus()

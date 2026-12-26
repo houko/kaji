@@ -86,7 +86,7 @@ func TestNodeWithoutAProviderIsDestroyed(t *testing.T) {
 
 // TestProvidersThatANodeCannotHaveAreNotAskedFor: plain Ubuntu was chosen without agents, and without a token none works through EveryAPI.
 func TestProvidersThatANodeCannotHaveAreNotAskedFor(t *testing.T) {
-	pool, _ := protocol.CloudPoolConfig{Providers: &[]string{protocol.EveryAPIClaudeProviderID, "claude"}}.Resolve()
+	pool, _, _ := protocol.CloudPoolConfig{Providers: &[]string{protocol.EveryAPIClaudeProviderID, "claude"}}.Resolve(nil)
 	for _, c := range []struct {
 		image string
 		quota float64

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/cloud"
 	"github.com/yldm-ai/kaji/packages/daemon/placement"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -26,6 +27,10 @@ var (
 	placementWait = 30 * time.Second
 	// placementBusyWait takes its place while a host that can do the work only has a busy CPU, which passes by itself.
 	placementBusyWait = 5 * time.Minute
+	// placementCloudWait takes its place while a cloud node is on its way, which takes minutes to start.
+	placementCloudWait = 30 * time.Minute
+	// placementGrowAfter is how long work waits for the existing hosts before it asks for a cloud node.
+	placementGrowAfter = 10 * time.Second
 )
 
 const (
@@ -231,6 +236,14 @@ func (d *Daemon) createWorkspaceHere(ctx context.Context, client *wsClient, req 
 	return d.createWorkspace(ctx, req)
 }
 
+// createWorkspaceTask is createWorkspaceHere with a record of the task that req is labeled with, also when no session comes of it.
+func (d *Daemon) createWorkspaceTask(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
+	id := d.tasks.dispatch(req)
+	resp, err := d.createWorkspaceHere(ctx, client, req)
+	d.tasks.settle(id, resp, err)
+	return resp, err
+}
+
 // placeWorkspace creates a workspace on the least loaded host that can do the work. The response, the log and placement.get_status say why it was that one.
 func (d *Daemon) placeWorkspace(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
 	key, err := protocol.NormalizeIdempotencyKey(req.IdempotencyKey)
@@ -279,10 +292,17 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 		want.Provider = cmp.Or(want.Provider, req.InitialSession.Provider)
 	}
 	req.Placement, req.Reservation = nil, ""
+	var task string
+	defer func() { d.tasks.settle(task, resp, err) }()
 	if key != "" {
 		r, ok, err := d.store.GetPlacementReceipt(key)
 		if err != nil {
 			return resp, err
+		}
+		if ok {
+			// The same labels as the first time, as a creation under a key has to stay the same.
+			labelTask(&req, r.TaskLabels)
+			task = d.tasks.dispatch(req)
 		}
 		if ok && !sameRules(r.HostRules, want.HostRules) {
 			return resp, creationKeyConflictError{protocol.CreationKindWorkspace}
@@ -311,6 +331,12 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 			d.sendClientEvent(client, protocol.MsgPlacementUpdate, protocol.PlacementUpdate{IdempotencyKey: key, Message: msg})
 		}
 	}
+	var labels map[string]string
+	if s := req.InitialSession; s != nil && s.Labels[protocol.LabelTaskID] == "" {
+		labels = d.tasks.taskLabels(req)
+		labelTask(&req, labels)
+	}
+	task = d.tasks.dispatch(req)
 	movable := links && d.describeMove(ctx, &req, &want)
 	refused := map[string]string{}
 	// noClone holds why a host could not clone the project.
@@ -322,6 +348,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 	cloned := ""
 	hasClone := false
 	var skipped []string
+	waitKey := cmp.Or(key, uuid.NewString())
 	for {
 		for _, id := range skipped {
 			delete(refused, id)
@@ -388,7 +415,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 				refused[h.ID] = res.Reason
 				continue
 			}
-			receipt := store.PlacementReceipt{HostID: h.ID, HostName: h.Name, ProjectID: res.ProjectID, BaseBranch: want.BaseBranch, Why: "the work can only run on this host", HostRules: want.HostRules}
+			receipt := store.PlacementReceipt{HostID: h.ID, HostName: h.Name, ProjectID: res.ProjectID, BaseBranch: want.BaseBranch, Why: "the work can only run on this host", TaskLabels: labels, HostRules: want.HostRules}
 			if movable {
 				st := d.conn.placer.StatusFor(want.HostRules)
 				receipt.Why = whyPlaced(c, order, st, passedOver(st, refused, noClone, want.HostRules), want.HostRules)
@@ -433,16 +460,44 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 		if busy {
 			limit = max(limit, placementBusyWait)
 		}
-		if !waits || time.Since(start) > limit {
-			return resp, noHostError(st, refused, noClone, movable, want.HostRules)
+		coming, noNode := false, ""
+		if movable && (!waits || time.Since(start) > placementGrowAfter) {
+			coming, noNode = d.growCloud(waitKey, want, st, refused)
 		}
-		say("Queued for up to %s, until a host has room (%s)", limit, strings.Join(hostReasons(st, refused, noClone, movable, want.HostRules), "; "))
+		if coming {
+			limit = max(limit, placementCloudWait)
+		}
+		if !coming && !waits || time.Since(start) > limit {
+			err := noHostError(st, refused, noClone, movable, want.HostRules)
+			if noNode != "" {
+				err = fmt.Errorf("%w; no cloud node was created either: %s", err, noNode)
+			}
+			return resp, err
+		}
+		if coming {
+			say("Queued until a new cloud node is ready (%s)", cmp.Or(d.cloud.Coming(), "asking for its price"))
+		} else {
+			say("Queued for up to %s, until a host has room (%s)", limit, strings.Join(hostReasons(st, refused, noClone, movable, want.HostRules), "; "))
+		}
 		select {
 		case <-ctx.Done():
 			return resp, ctx.Err()
 		case <-time.After(placementRetry):
 		}
 	}
+}
+
+// growCloud asks the pool for a node, if a new one could take the work.
+func (d *Daemon) growCloud(key string, want protocol.HostReserveRequest, st protocol.PlacementStatus, refused map[string]string) (coming bool, why string) {
+	if reason, _ := want.HostRules.Mismatch(map[string]string{protocol.HostLabelOS: "linux", protocol.HostLabelArch: "amd64"}, nil); reason != "" {
+		return false, ""
+	}
+	for _, h := range st.Hosts {
+		if r := hostReason(h, refused); d.cloud.OwnsHost(h.ID) && lasting(r) {
+			return false, h.Name + " could not take it, and another node would be the same"
+		}
+	}
+	return d.cloud.Grow(cloud.Want{Key: key, Repo: want.RemoteURL, Provider: want.Provider})
 }
 
 // describeMove fills in what another host needs to start the same work, and reports whether another host can: the work has to begin in a new worktree of a project with an origin and to need nothing else from this host.

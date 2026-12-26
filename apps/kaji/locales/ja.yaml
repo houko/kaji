@@ -2483,6 +2483,8 @@ cleanupReasonArenaLane:
   message: 完了したアリーナのレーン
 cleanupReasonSwarmWorker:
   message: 完了したスウォームのワーカー
+cleanupReasonArchived:
+  message: アーカイブから日数が経過
 cleanupReasonManual:
   message: 手動で選択
 cleanupKeepNotRemovable:
@@ -5181,6 +5183,10 @@ composerPasteAttached:
   message: "大きな貼り付けを {name} として添付しました"
 quickReplies:
   message: "クイック返信"
+quickRepliesEdit:
+  message: "クイック返信を編集…"
+quickRepliesHint:
+  message: "1 行に 1 つずつ入力します。空にすると標準の返信に戻ります。"
 quickReplyContinue:
   message: "続けて"
 quickReplyGoAhead:
@@ -7534,8 +7540,6 @@ dockIconIris:
   message: "藤色"
 dockIconMidnight:
   message: "夜空"
-dockIconClassic:
-  message: "従来"
 studioTurnCeiling:
   message: "ターン上限"
 studioTurnCeilingHint:
@@ -8895,6 +8899,8 @@ phThreadTokensOf:
   message: "入力 {input}、出力 {output}"
 phThreadCost:
   message: "費用"
+phThreadYourMessages:
+  message: "自分のメッセージ"
 phThreadDetails:
   message: "詳細"
 phThreadSendNow:
@@ -9138,13 +9144,13 @@ forgeAccountUnknown:
 paneCanvas:
   message: "キャンバス"
 canvasPainting:
-  message: "{count, plural, other {#人が描画中}}"
+  message: "{count, plural, other {#人が作業中}}"
 canvasLeft:
   message: "{count, plural, other {#人が完了}}"
 canvasNames:
   message: "名前を表示"
 canvasNone:
-  message: "このワークスペースで描いているスウォームはありません。"
+  message: "このワークスペースにはスウォームのキャンバスがありません。"
 canvasFailed:
   message: "キャンバスを読み込めませんでした。"
 nodesTitle:
@@ -9410,6 +9416,10 @@ explorerAddFiles:
   message: "ファイルを追加…"
 explorerDropHint:
   message: "{folder} に追加"
+explorerMoveTo:
+  message: "{folder} へ移動"
+explorerMoveToTop:
+  message: "最上位へ移動"
 explorerAddPreparing:
   message: "ファイルを準備しています…"
 explorerAddProgress:

@@ -63,6 +63,8 @@ type phoneThread struct {
 	offset, height *core.Signal[core.Points]
 	// answered is the answer the user gave last in this turn.
 	answered *core.Signal[state.HeldAnswer]
+	// owned opens the list of what the user wrote.
+	owned    *core.Signal[bool]
 	composer *phoneComposer
 	files    *turnFiles
 }
@@ -73,7 +75,7 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 		colors:              phone.ColorsOf(cx),
 		held:                core.NewSignal(cx, int64(0)),
 		menu:                newThreadSheet(cx), selecting: newThreadSheet(cx), rewinding: newThreadSheet(cx), forking: newThreadSheet(cx), ruling: newThreadSheet(cx), details: newThreadSheet(cx),
-		steps: core.NewSignal(cx, int64(0)), stepsOpen: core.NewSignal(cx, false), asides: core.NewSignal(cx, false),
+		steps: core.NewSignal(cx, int64(0)), stepsOpen: core.NewSignal(cx, false), asides: core.NewSignal(cx, false), owned: core.NewSignal(cx, false),
 		request: &core.Ref{}, requestBox: core.NewSignal(cx, core.Bounds{}), offset: core.NewSignal(cx, core.Points(0)), height: core.NewSignal(cx, core.Points(0)),
 		answered: core.NewSignalFunc(cx, state.HeldAnswer{}, nil),
 	}
@@ -130,6 +132,7 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 			}
 			t.stepsOpen.Set(false)
 			t.asides.Set(false)
+			t.owned.Set(false)
 			t.composer.steer.Set(false)
 			t.answered.Set(state.HeldAnswer{})
 			t.conv.CloseSearch()
