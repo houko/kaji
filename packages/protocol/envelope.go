@@ -131,6 +131,8 @@ type ServerFeatures struct {
 	GitHost bool `json:"gitHost,omitempty"`
 	// IssueCards means a board card can be made from an issue (BoardCardUpsertRequest.Issue).
 	IssueCards bool `json:"issueCards,omitempty"`
+	// BoardProjects advertises the board.project.* requests.
+	BoardProjects bool `json:"boardProjects,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// SaveFileData advertises versioned uploads (FileBeginMeta.Save).
