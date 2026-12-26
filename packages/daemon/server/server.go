@@ -588,10 +588,7 @@ func Start(opts Options) (*Daemon, error) {
 		OnSessionUpdate: func(snap protocol.SessionSnapshot) {
 			d.broadcastSessionUpdate(&snap)
 			d.retireSessionPush(snap)
-			// A painter's pointer is on the canvas while it is at work, whether or not its swarm still waits for it.
-			if lead := snap.Labels[protocol.LabelCanvas]; lead != "" && lead != snap.ID && !protocol.SessionWorking(snap) {
-				d.canvases.Leave(lead, snap.ID)
-			}
+			d.followPointer(snap)
 		},
 		OnAttention: func(sig session.AttentionSignal) {
 			d.goAttention(func() { d.dispatchSessionAttention(sig) })

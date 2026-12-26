@@ -9080,13 +9080,13 @@ forgeAccountUnknown:
 paneCanvas:
   message: "キャンバス"
 canvasPainting:
-  message: "{count, plural, other {#人が描画中}}"
+  message: "{count, plural, other {#人が作業中}}"
 canvasLeft:
   message: "{count, plural, other {#人が完了}}"
 canvasNames:
   message: "名前を表示"
 canvasNone:
-  message: "このワークスペースで描いているスウォームはありません。"
+  message: "このワークスペースにはスウォームのキャンバスがありません。"
 canvasFailed:
   message: "キャンバスを読み込めませんでした。"
 nodesTitle:

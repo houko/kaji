@@ -541,9 +541,12 @@ func (r *swarmRound) localLabels(ctx context.Context, h *swarmHost) {
 	}
 }
 
+// worktrees reports whether the workers get worktrees. Only painters go without: those of a lead outside of a repository, and of a swarm that a version before worktrees for painters queued.
+func (r *swarmRound) worktrees() bool { return !r.sw.Canvas || r.sw.BaseSHA != "" }
+
 // canvasHost offers this computer only, since the canvas is here.
 func (r *swarmRound) canvasHost(ctx context.Context) {
-	h := &swarmHost{name: "local"}
+	h := &swarmHost{name: "local", projectID: r.ws.ProjectID}
 	r.localLabels(ctx, h)
 	// Painters have nowhere else to go, so they need not tolerate anything.
 	h.taints = nil
@@ -551,7 +554,7 @@ func (r *swarmRound) canvasHost(ctx context.Context) {
 		h.status = r.s.deps.MachineStatus(ctx)
 	}
 	for _, a := range r.s.sessions.List("", false) {
-		if lead := a.Labels[protocol.LabelCanvas]; lead != "" && lead != a.ID && protocol.SessionWorking(a) {
+		if a.Labels[protocol.LabelPainter] != "" && protocol.SessionWorking(a) {
 			h.painters++
 		}
 	}
@@ -689,7 +692,7 @@ func (r *swarmRound) start(ctx context.Context, sub store.FinishSubscription, ho
 		return swarmWorkerResult{}
 	}
 	out := swarmWorkerResult{Title: t.Title, Host: host.name}
-	for !r.sw.Canvas {
+	for r.worktrees() {
 		w, err := r.makeWorkspace(ctx, t, host)
 		if err == nil {
 			out = w
@@ -707,11 +710,15 @@ func (r *swarmRound) start(ctx context.Context, sub store.FinishSubscription, ho
 		out.Error = "its worktree could not be created: " + err.Error()
 		return out
 	}
-	if r.sw.Canvas {
+	if !r.worktrees() {
 		out.WorkspaceID = r.caller.WorkspaceID
 	}
 	out.SessionID = sub.ChildSessionID
 	w := session.SwarmWorker{Branch: out.Branch}
+	if r.sw.Canvas {
+		// The lead would be told to look for a painter's work there, but it is on the canvas.
+		w.Branch = ""
+	}
 	if out.ServerID != "" {
 		w.Remote = &store.RemoteChild{ServerID: out.ServerID, HostName: out.Host, SessionID: out.SessionID, WorkspaceID: out.WorkspaceID, Title: out.Title, RepoDir: r.sw.RepoDir, BaseSHA: r.sw.BaseSHA}
 	}
@@ -724,6 +731,9 @@ func (r *swarmRound) start(ctx context.Context, sub store.FinishSubscription, ho
 		return swarmWorkerResult{Title: out.Title, Host: out.Host, Error: err.Error()}
 	}
 	r.s.sessions.SwarmTaskStarted(sub.ID)
+	if w.Remote != nil {
+		r.s.followPointer(protocol.SessionRef(out.ServerID, out.SessionID))
+	}
 	return out
 }
 
@@ -752,6 +762,9 @@ func (r *swarmRound) resume(ctx context.Context, sub store.FinishSubscription) {
 	}
 	r.p.mu.Unlock()
 	if err == nil {
+		if sub.Remote != nil {
+			r.s.followPointer(sub.ChildSessionID)
+		}
 		return
 	}
 	r.p.ended(sub.ChildSessionID)
@@ -802,8 +815,12 @@ func (r *swarmRound) startWorker(ctx context.Context, t store.SwarmTask, w swarm
 	cfg.Labels = map[string]string{session.LabelSwarm: r.caller.ID}
 	cfg.SystemPrompt = fmt.Sprintf("You are one of several sessions that work on this repository in parallel, each on its own part. You have a git worktree of your own on branch %s. Do only your part. Commit all of your work on that branch: only commits reach the session that started you. Do not push, merge or switch branches. End with a short report of what you changed, how you checked it and what is left.", w.Branch)
 	if r.sw.Canvas {
-		cfg.Labels[protocol.LabelCanvas] = r.caller.ID
+		cfg.Labels[protocol.LabelPainter] = "true"
 		cfg.SystemPrompt = painterPrompt
+	}
+	if w.ServerID == "" && r.hasCanvas() {
+		// From the first turn on the pointer of a session with this label is on the canvas while it works. Another host has no such canvas.
+		cfg.Labels[protocol.LabelCanvas] = r.caller.ID
 	}
 	req := protocol.CreateSessionRequest{SessionID: w.SessionID, WorkspaceID: w.WorkspaceID, Config: cfg, Prompt: t.Prompt, Budget: r.sw.Budget}
 	if w.ServerID == "" {
@@ -814,10 +831,19 @@ func (r *swarmRound) startWorker(ctx context.Context, t store.SwarmTask, w swarm
 	return r.s.remote.get().Call(ctx, w.ServerID, protocol.MsgCreateSessionReq, req, nil)
 }
 
+// hasCanvas reports whether the lead has the canvas for the pointers. A swarm queued by a version that gave one only to painters may lack it.
+func (r *swarmRound) hasCanvas() bool {
+	if r.s.deps.Canvases == nil {
+		return false
+	}
+	_, err := r.s.deps.Canvases.Get(r.caller.ID)
+	return err == nil
+}
+
 // dropWorkspace archives the workspace of a worker that never started, with its untouched worktree.
 func (r *swarmRound) dropWorkspace(ctx context.Context, w swarmWorkerResult) {
-	if r.sw.Canvas {
-		return
+	if !r.worktrees() {
+		return // it is the lead's own
 	}
 	if w.ServerID == "" {
 		_, _ = r.s.deps.Ops.ArchiveWorkspace(ctx, w.WorkspaceID, true)

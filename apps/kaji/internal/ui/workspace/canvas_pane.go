@@ -14,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// canvasButton opens the canvas of a painting swarm from the document strip.
+// canvasButton opens the canvas of a swarm from the document strip.
 func canvasButton(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{
 		When: func() bool { return app.CanvasSession() != "" && app.ActivePane.Get() != state.PaneCanvas },
@@ -31,7 +31,7 @@ func canvasButton(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// canvasPane shows the picture a swarm paints with every painter's pointer, live, and who is at it.
+// canvasPane shows the canvas of a swarm with every worker's pointer, live, and who is at work.
 func canvasPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	v := app.NewCanvasView(cx)
@@ -95,7 +95,7 @@ func canvasPane(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// painterList names the painters at work. A press opens a painter's chat.
+// painterList names the workers at work. A press opens a worker's chat, unless it is on another host.
 func painterList(cx *core.Scope, app *state.AppState, v *state.CanvasView) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Scroll{TestID: "canvas-painters", Style: core.Style{Width: core.Pt(170), FlexShrink: core.NoShrink, Margin: core.Edges{Top: 6, Right: 6}}, Children: []core.Node{
@@ -103,6 +103,7 @@ func painterList(cx *core.Scope, app *state.AppState, v *state.CanvasView) core.
 			return motion.Button{
 				TestID:    "canvas-painter-" + item().SessionID,
 				LabelFunc: func() string { return item().Name },
+				Disabled:  func() bool { return app.Session(item().SessionID) == nil },
 				OnPress:   func(core.PressEvent) { app.SelectSession(item().SessionID); app.OpenPane(state.PaneChat) },
 				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Padding: core.Symmetric(4, 8)},
 				Children: []core.Node{
