@@ -181,7 +181,7 @@ func rulesPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 		return nil
 	}
 	parts, note := workspace.BriefParts(cx, app, id)
-	all := func() []workspace.BriefPart { return slices.Concat(workspace.RuleParts(cx, rules()), parts()) }
+	all := func() []workspace.BriefPart { return slices.Concat(workspace.RuleParts(cx, app, rules()), parts()) }
 	return core.View{TestID: "thread-rules", Style: phone.Fill, Children: []core.Node{
 		phone.PageHeader(cx, func() string { return locales.TaskRuleBasis(cx) }, phone.Back(cx, app), nil),
 		phone.Column("thread-rules-list", phone.Pad(20, core.Each(all, func(p workspace.BriefPart) string { return p.Key }, func(cx *core.Scope, part func() workspace.BriefPart, _ func() int) core.Node {

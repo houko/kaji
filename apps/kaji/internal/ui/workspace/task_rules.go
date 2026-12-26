@@ -37,7 +37,7 @@ func ruleBasis(cx *core.Scope, app *state.AppState, id func() string) core.Node 
 			}, OnPress: func() { open.Set(!open.GetUntracked()) }},
 			core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
 				parts, note := BriefParts(cx, app, id())
-				all := func() []BriefPart { return slices.Concat(RuleParts(cx, rules()), parts()) }
+				all := func() []BriefPart { return slices.Concat(RuleParts(cx, app, rules()), parts()) }
 				return core.View{TestID: "task-basis-content", Style: core.Style{Gap: 10}, Children: []core.Node{
 					core.Each(all, func(p BriefPart) string { return p.Key }, func(cx *core.Scope, get func() BriefPart, _ func() int) core.Node {
 						return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
@@ -57,10 +57,17 @@ func ruleBasis(cx *core.Scope, app *state.AppState, id func() string) core.Node 
 // BriefPart is one titled text of what a session was told at its start.
 type BriefPart struct{ Key, Title, Body string }
 
-func RuleParts(cx *core.Scope, rules []protocol.AppliedRule) []BriefPart {
+func RuleParts(cx *core.Scope, app *state.AppState, rules []protocol.AppliedRule) []BriefPart {
 	var parts []BriefPart
 	for _, r := range rules {
-		parts = append(parts, BriefPart{Key: "rule:" + r.ID, Title: fmt.Sprintf("%s · v%d · %s", reviewdata.ScopeName(cx, r.Scope), r.Version, r.Source), Body: r.Body})
+		title := []string{reviewdata.ScopeName(cx, r.Scope), fmt.Sprintf("v%d", r.Version)}
+		if r.Source != "" {
+			title = append(title, r.Source)
+		}
+		if author := app.RuleAuthor(r, locales.TaskRuleOwner(cx)); author != "" {
+			title = append(title, locales.TaskRuleAuthor(cx, author))
+		}
+		parts = append(parts, BriefPart{Key: "rule:" + r.ID, Title: strings.Join(title, " · "), Body: r.Body})
 	}
 	return parts
 }

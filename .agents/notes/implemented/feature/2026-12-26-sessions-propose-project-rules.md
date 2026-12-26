@@ -23,7 +23,7 @@ A session often finds out something about a project that no file says: a command
 
 ## Consequences
 
-- Rules live with the client, as before, so a rule adopted on one computer applies to sessions started from there.
+- Rules lived with the client at first, so a rule adopted on one computer applied to sessions started from there only. Since `2026-12-26-the-host-keeps-rules.md` the host keeps them.
 - The tool's description is part of what each session with the Kaji tools reads.
 - A declined rule in other words is a new one. Telling sessions what was declined would prevent that, but it would carry text nobody adopted into their instructions.
 - The phone app does not show proposals yet; they wait for the desktop app.

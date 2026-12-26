@@ -26,6 +26,7 @@ Agents you manage are now called sessions.
 - The last line of a conversation stays in view when the message box grows, as with pictures or a long draft.
 - Replace All in the file editor replaces every match, also past the first 10,000, and long lines of very large files scroll to their end.
 - The remote desktop can stay sharp on a slow connection: with the new switch at the top right, the other computer sends fewer pictures instead of blurry ones.
+- Rules you adopt are now kept by the computer and reach every session it starts, also those of boards, schedules, workflows and the `kaji` command, and Settings > Profiles & Skills lets you write, change and delete them; `kaji rule` does the same on the command line.
 - A schedule can now run once at a set time, such as tomorrow at 9:00, and every schedule can stop runs that take longer than a time limit; `kaji schedule create --at 09:00 --time-limit 45m` does the same on the command line.
 - While you control a Mac from another device, the new switch at the top right darkens the Mac's own screens so nobody in front of it can watch; holding Esc there brings them back.
 - A schedule with a webhook lists its latest deliveries and why one was refused or started nothing, sends itself a test, and takes deliveries of Stripe, Slack and every sender of Standard Webhooks; `kaji schedule hooks` does the same with `--log`, `--test` and `--set-secret`.

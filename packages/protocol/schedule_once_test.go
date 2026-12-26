@@ -41,7 +41,10 @@ func TestParseTimeLimit(t *testing.T) {
 	if n, err := ParseTimeLimit("1h30m"); err != nil || n != 90 {
 		t.Fatalf("1h30m = %d, %v", n, err)
 	}
-	for _, bad := range []string{"", "30s", "8d", "x"} {
+	if n, err := ParseTimeLimit(" 45 "); err != nil || n != 45 {
+		t.Fatalf("a number alone = %d, %v", n, err)
+	}
+	for _, bad := range []string{"", "0", "-5", "30s", "8d", "x"} {
 		if n, err := ParseTimeLimit(bad); err == nil {
 			t.Errorf("ParseTimeLimit(%q) = %d", bad, n)
 		}

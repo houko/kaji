@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func ScopeName(cx *core.Scope, scope string) string {
@@ -66,7 +67,7 @@ func (f *RuleForm) Incomplete() bool {
 
 // current is the rule to change, zero for a new one (tracked).
 func (f *RuleForm) Current() state.ScopedRule {
-	for _, r := range f.App.Instructions.Get().Rules {
+	for _, r := range f.App.Rules() {
 		if r.ID == f.RuleID.Get() {
 			return r
 		}
@@ -85,8 +86,8 @@ func (f *RuleForm) Scopes() []string {
 // rules are the rules of the chosen scope, which this one can change (tracked).
 func (f *RuleForm) Rules() []state.ScopedRule {
 	var out []state.ScopedRule
-	for _, r := range f.App.Instructions.Get().Rules {
-		if !r.Disabled && r.Scope == f.Scope.Get() && (r.Scope == "global" || r.Host == f.Suggestion.Host && (r.Scope == "host" || r.Project == f.Suggestion.Project)) {
+	for _, r := range f.App.Rules() {
+		if !r.Disabled && r.Scope == f.Scope.Get() && (r.Scope != protocol.RuleScopeProject || r.Project == f.Suggestion.Project) && f.App.CanChangeRule(r) {
 			out = append(out, r)
 		}
 	}
