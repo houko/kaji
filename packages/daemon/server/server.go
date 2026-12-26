@@ -25,12 +25,14 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
+	"github.com/nsgo-dev/nsgo-deployer"
 	"github.com/yldm-ai/kaji/packages/daemon/agentworker"
 	"github.com/yldm-ai/kaji/packages/daemon/boards"
 	"github.com/yldm-ai/kaji/packages/daemon/bots"
 	"github.com/yldm-ai/kaji/packages/daemon/browsertools"
 	"github.com/yldm-ai/kaji/packages/daemon/canvas"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/deploy"
 	"github.com/yldm-ai/kaji/packages/daemon/files"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/githost"
@@ -110,6 +112,8 @@ type Options struct {
 	WorkerBinary string
 	// Providers are registered beside the configured providers and kept across provider reloads (tests and embedders that bring their own session).
 	Providers []providers.Provider
+	// DeployTarget replaces the platforms that the targets of a workspace's project file name (tests). The file is still read, and no credential for a platform is needed.
+	DeployTarget func(workspaceID, target string) deployer.Target
 }
 
 // Daemon is the full Paseo-compatible local/remote session orchestration server.
@@ -216,6 +220,7 @@ type Daemon struct {
 
 	kiln       kilnState
 	gitHost    *githost.Service
+	deploys    *deploy.Service
 	googlework googleWorkState
 
 	dirSyncOnce sync.Once
@@ -380,6 +385,21 @@ func Start(opts Options) (*Daemon, error) {
 			return nil
 		},
 		Changed: d.busyChanged,
+	})
+	d.deploys = deploy.New(deploy.Options{
+		Workspace: d.gitHostWorkspace,
+		Secrets:   d.secrets.Env,
+		Redactor: func(workspaceID string) *secrets.Redactor {
+			return d.secrets.Redactor(workspaceID, deploy.ServerNames...)
+		},
+		Refuse: func() error {
+			if d.restartHeld() {
+				return errRestartHold
+			}
+			return nil
+		},
+		Changed: d.busyChanged,
+		Target:  opts.DeployTarget,
 	})
 	d.openLog()
 	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
@@ -744,6 +764,7 @@ func (d *Daemon) Close() {
 	d.stopConnectedHosts()
 	d.kiln.cancelAll()
 	d.gitHost.Close()
+	d.deploys.Close()
 	d.googlework.closeAll()
 	if d.tunnels != nil {
 		d.tunnels.CloseAll()
@@ -1224,6 +1245,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			GitHost:                  true,
 			SessionBrief:             true,
 			SaveFileData:             true,
+			Deploy:                   true,
 			IdempotentSteer:          true,
 			FileQuotes:               true,
 		},
@@ -1459,6 +1481,7 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 		var ce *protocol.CheckoutError
 		var ke *protocol.KilnError
 		var ge *protocol.GoogleWorkError
+		var de *protocol.DeployError
 		switch {
 		case errors.As(err, &ce):
 			errData = ce
@@ -1468,6 +1491,9 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 		case errors.As(err, &ge):
 			code = ge.Code
 			errData = ge
+		case errors.As(err, &de):
+			code = de.Code
+			errData = de
 		}
 		d.logger().Warn("rpc failed", "response", respType, "err", err)
 		envBytes, _ := marshalSessionReply(protocol.MsgRPCError, reqID, err.Error(), code, errData != nil, errData)

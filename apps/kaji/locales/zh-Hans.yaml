@@ -122,6 +122,34 @@ paneScripts:
   message: 脚本
 paneRepository:
   message: "仓库"
+paneDeploy:
+  message: "部署"
+deployUnavailable:
+  message: "此工作区不能部署"
+deployLoading:
+  message: "正在读取部署目标"
+deployFileFailed:
+  message: "无法读取部署目标"
+deployChooseTarget:
+  message: "把 {app} 部署到哪里？"
+deployChangeTarget:
+  message: "选择其他目标"
+deployEmptyTitle:
+  message: "{file} 说明这个项目部署到哪里"
+deployEmptyDetail:
+  message: "它写明要运行的容器镜像和目标：Kubernetes、Fly.io、Railway，或装有 Docker 的自有服务器。密码放在“密钥”里。"
+deployConfigure:
+  message: "让会话来写"
+deployCopyExample:
+  message: "复制示例"
+deployApplied:
+  message: "变更已应用"
+deployNotApplied:
+  message: "未能完成变更"
+deployNotStopped:
+  message: "部署可能仍在进行"
+deployNotStoppedDetail:
+  message: "Kaji 的守护进程没有确认已停止。再次部署前请先查看运行状态。"
 repositoryUnavailable:
   message: "此工作区没有仓库视图"
 repositorySessionTitle:
@@ -4118,7 +4146,7 @@ daemonManageBuiltInDetail:
 daemonQuitGuard:
   message: "会话运行时确认退出"
 daemonQuitGuardDetail:
-  message: "退出会停止运行中的会话时需再按一次"
+  message: "退出会停止运行中的会话或部署时需再按一次"
 daemonKeepAwake:
   message: "保持电脑唤醒"
 daemonKeepAwakeOff:
@@ -4151,6 +4179,8 @@ daemonBusyOAuthFlows:
   message: "{count} 个 OAuth 授权流程"
 daemonBusyGitCommands:
   message: "{count} 个 Git 命令"
+daemonBusyDeploys:
+  message: "{count} 个部署"
 daemonBusySeparator:
   message: "、"
 daemonBusyScheduleItem:
@@ -4201,6 +4231,8 @@ daemonUpdateConfirmStops:
   message: "立即重启会停止以下工作："
 quitGuardSessionsRunning:
   message: "{count} 个会话正在运行"
+quitGuardDeploysRunning:
+  message: "{count} 个部署正在进行"
 quitGuardPressAgain:
   message: "再按一次 {key} 退出"
 quitGuardKeepDaemon:

@@ -9,7 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func TestDaemonBusySummaryIncludesKilnAndOAuth(t *testing.T) {
+func TestDaemonBusySummaryIncludesKilnOAuthAndDeploys(t *testing.T) {
 	cx := core.NewRoot(core.RootOptions{})
 	cx.SetLocale("en")
 	app := state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
@@ -20,19 +20,21 @@ func TestDaemonBusySummaryIncludesKilnAndOAuth(t *testing.T) {
 		Busy:       true,
 		KilnJobs:   2,
 		OAuthFlows: 1,
+		Deploys:    1,
 		Work: []protocol.DaemonBusyWork{
 			{Kind: protocol.BusyWorkKiln, ID: "kiln-1", Title: "Kiln arcade"},
 			{Kind: protocol.BusyWorkOAuth, ID: "gw-1", Title: "Google Workspace OAuth"},
+			{Kind: protocol.BusyWorkDeploy, ID: "run-1", Title: "deploy web → prod"},
 		},
 	})
 
 	summary := DaemonBusySummary(cx, app)
-	if summary != "2 Kiln jobs, 1 OAuth flow" {
-		t.Fatalf("DaemonBusySummary = %q, want %q", summary, "2 Kiln jobs, 1 OAuth flow")
+	if summary != "2 Kiln jobs, 1 OAuth flow, 1 deploy" {
+		t.Fatalf("DaemonBusySummary = %q, want %q", summary, "2 Kiln jobs, 1 OAuth flow, 1 deploy")
 	}
 
 	workList := DaemonBusyWorkList(cx, app)
-	if !strings.Contains(workList, "Kiln arcade (Kiln)") || !strings.Contains(workList, "Google Workspace OAuth (OAuth)") {
+	if !strings.Contains(workList, "Kiln arcade (Kiln)") || !strings.Contains(workList, "Google Workspace OAuth (OAuth)") || !strings.Contains(workList, "• deploy web → prod") {
 		t.Fatalf("DaemonBusyWorkList = %q", workList)
 	}
 }

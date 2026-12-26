@@ -51,6 +51,8 @@ func phoneTool(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.No
 		return phoneBrowserPage(cx, app)
 	case state.PaneScripts:
 		return phoneScriptsPage(cx, app)
+	case state.PaneDeploy:
+		return core.View{TestID: "pane-deploy-phone", Style: phone.Fill, Children: []core.Node{toolHeader(cx, app, kind), phone.OfflineBar(cx, app), deployPane(cx, app)}}
 	case state.PaneCanvas:
 		return core.View{TestID: "pane-canvas-phone", Style: phone.Fill, Children: []core.Node{toolHeader(cx, app, kind), phone.OfflineBar(cx, app), canvasPane(cx, app)}}
 	}

@@ -29,6 +29,11 @@ func TestKajiAcceptMobileI18nPhone(t *testing.T)        { acceptance.AcceptMobil
 func TestKajiAcceptMobileI18nDesktop(t *testing.T)      { acceptance.AcceptMobileI18nDesktop(t) }
 func TestKajiAcceptPhoneThread(t *testing.T)            { acceptance.AcceptPhoneThread(t) }
 func TestKajiAcceptPhoneTools(t *testing.T)             { acceptance.AcceptPhoneTools(t) }
+func TestKajiAcceptDeploy(t *testing.T)                 { acceptance.AcceptDeploy(t) }
+func TestKajiAcceptDeployGoesOn(t *testing.T)           { acceptance.AcceptDeployGoesOn(t) }
+func TestKajiAcceptDeployStops(t *testing.T)            { acceptance.AcceptDeployStops(t) }
+func TestKajiAcceptDeployFile(t *testing.T)             { acceptance.AcceptDeployFile(t) }
+func TestKajiAcceptDeployPhone(t *testing.T)            { acceptance.AcceptDeployPhone(t) }
 func TestKajiAcceptModals(t *testing.T)                 { acceptance.AcceptModals(t) }
 func TestKajiAcceptPanes(t *testing.T)                  { acceptance.AcceptPanes(t) }
 func TestKajiAcceptSettings(t *testing.T)               { acceptance.AcceptSettings(t) }

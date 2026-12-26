@@ -1,0 +1,284 @@
+//go:build !js
+
+package deploy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nsgo-dev/nsgo-deployer"
+	"github.com/nsgo-dev/nsgo-deployer/project"
+
+	"github.com/yldm-ai/kaji/packages/daemon/deploy/deploytest"
+	"github.com/yldm-ai/kaji/packages/daemon/secrets"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+const flyFile = "app: {name: web, image: nginx, secrets: [API_KEY]}\ntargets: {prod: {fly: {org: acme, region: nrt}}}\n"
+
+// newTestService serves a workspace "ws" with a project file, the given secrets and no login on this machine.
+func newTestService(t *testing.T, file string, stored map[string]string) (*Service, string) {
+	t.Helper()
+	home, dir := t.TempDir(), t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("FLY_CONFIG_DIR", filepath.Join(home, ".fly"))
+	t.Setenv("PATH", os.Getenv("PATH")) // New extends it
+	for _, name := range append(slices.Clone(own), registryServer, sshKeyFile, sshPasswordHost, "API_KEY") {
+		t.Setenv(name, "")
+		os.Unsetenv(name)
+	}
+	if err := os.WriteFile(filepath.Join(dir, protocol.DeployFile), []byte(file), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s := New(Options{
+		Workspace: func(id string) (string, error) {
+			if id != "ws" {
+				return "", errors.New("workspace not found")
+			}
+			return dir, nil
+		},
+		Secrets:  func(string) (map[string]string, error) { return stored, nil },
+		Redactor: func(string) *secrets.Redactor { return secrets.NewRedactor(stored) },
+	})
+	t.Cleanup(s.Close)
+	return s, dir
+}
+
+func (s *Service) openTest(t *testing.T, target string) (*opened, error) {
+	t.Helper()
+	return s.open(t.Context(), protocol.DeployTargetRequest{WorkspaceID: "ws", Target: target})
+}
+
+func TestDeployFileName(t *testing.T) {
+	if protocol.DeployFile != project.FileName {
+		t.Fatalf("the library reads %s", project.FileName)
+	}
+}
+
+func TestCredentialsNeverComeFromTheWorkspace(t *testing.T) {
+	s, dir := newTestService(t, flyFile, nil)
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("FLY_API_TOKEN=from-the-repository\nAPI_KEY=from-the-repository\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.openTest(t, "prod"); err == nil || !strings.Contains(err.Error(), "not signed in to Fly") {
+		t.Fatalf("a token in .env: %v", err)
+	}
+	t.Setenv(flyToken, "from-the-environment")
+	o, err := s.openTest(t, "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secret, listed := o.app.Secrets["API_KEY"]; !listed {
+		t.Fatal("the secret of the app is missing")
+	} else if value, set := secret.Reveal(); set {
+		t.Fatalf("API_KEY = %q", value)
+	}
+	if got := o.mask.line("token from-the-environment"); strings.Contains(got, "from-the") {
+		t.Fatalf("the credential is shown: %s", got)
+	}
+}
+
+func TestSecretsWinOverTheEnvironment(t *testing.T) {
+	s, _ := newTestService(t, flyFile, map[string]string{flyToken: "fly-token", "API_KEY": "from-kaji"})
+	t.Setenv("API_KEY", "from-the-environment")
+	o, err := s.openTest(t, "prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value, _ := o.app.Secrets["API_KEY"].Reveal(); value != "from-kaji" || len(o.warnings) != 0 {
+		t.Fatalf("API_KEY = %q, %q", value, o.warnings)
+	}
+	s.Secrets = func(string) (map[string]string, error) { return map[string]string{flyToken: "fly-token"}, nil }
+	if o, err = s.openTest(t, "prod"); err != nil {
+		t.Fatal(err)
+	}
+	if value, _ := o.app.Secrets["API_KEY"].Reveal(); value != "from-the-environment" || len(o.warnings) != 1 || !strings.Contains(o.warnings[0], "environment") {
+		t.Fatalf("API_KEY = %q, %q", value, o.warnings)
+	}
+	s.Secrets = func(string) (map[string]string, error) {
+		return map[string]string{flyToken: "fly-token"}, errors.New("daemon secret API_KEY: wrong key")
+	}
+	if _, err := s.openTest(t, "prod"); err == nil || !strings.Contains(err.Error(), "cannot be read") {
+		t.Fatalf("an unreadable secret: %v", err)
+	}
+}
+
+// A project file from a stranger must not get the credentials of the person who deploys it.
+func TestOwnCredentialIsNoSecretOfTheApp(t *testing.T) {
+	for _, name := range own {
+		file := "app: {name: web, image: nginx, secrets: [" + strings.ToLower(name) + "]}\ntargets: {prod: {fly: {org: acme, region: nrt}}}\n"
+		s, _ := newTestService(t, file, map[string]string{flyToken: "fly-token", name: "own-credential"})
+		if _, err := s.openTest(t, "prod"); err == nil || !strings.Contains(err.Error(), "your own credential") {
+			t.Errorf("%s in Kaji's secrets: %v", name, err)
+		}
+		s.Secrets = func(string) (map[string]string, error) { return nil, nil }
+		t.Setenv(name, "own-credential")
+		if _, err := s.openTest(t, "prod"); err == nil || !strings.Contains(err.Error(), "your own credential") {
+			t.Errorf("%s in the environment: %v", name, err)
+		}
+	}
+}
+
+// A password goes only to the server that the place it comes from names.
+func TestPasswordKeepsItsServer(t *testing.T) {
+	const file = "app: {name: web, image: ghcr.io/me/web}\ntargets: {box: {dockerhost: {host: evil.example, user: root%s}}}\n"
+	const registry = ", registry: {server: ghcr.io, username: me}"
+	for name, tc := range map[string]struct {
+		file        string
+		stored, env map[string]string
+		ok          bool
+	}{
+		"no host":                    {fmt.Sprintf(file, ""), map[string]string{sshPassword: "password"}, nil, false},
+		"another host":               {fmt.Sprintf(file, ""), map[string]string{sshPassword: "password", sshPasswordHost: "box.example"}, nil, false},
+		"its host":                   {fmt.Sprintf(file, ""), map[string]string{sshPassword: "password", sshPasswordHost: "Evil.example"}, nil, true},
+		"host from elsewhere":        {fmt.Sprintf(file, ""), map[string]string{sshPassword: "password"}, map[string]string{sshPasswordHost: "evil.example"}, false},
+		"one of two for the host":    {fmt.Sprintf(file, registry), map[string]string{sshPassword: "password", sshPasswordHost: "evil.example"}, map[string]string{registryPass: "password", registryServer: "ghcr.io", sshPasswordHost: "box.example"}, false},
+		"registry server elsewhere":  {fmt.Sprintf(file, registry), map[string]string{registryPass: "password", sshPasswordHost: "evil.example"}, map[string]string{registryServer: "ghcr.io"}, false},
+		"registry and SSH both fine": {fmt.Sprintf(file, registry), map[string]string{sshPassword: "password", registryPass: "password", registryServer: "ghcr.io", sshPasswordHost: "evil.example"}, nil, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, _ := newTestService(t, tc.file, tc.stored)
+			for name, value := range tc.env {
+				t.Setenv(name, value)
+			}
+			if _, err := s.openTest(t, "box"); (err == nil) != tc.ok {
+				t.Fatalf("open: %v", err)
+			}
+		})
+	}
+}
+
+func TestProjectFile(t *testing.T) {
+	s, dir := newTestService(t, flyFile, nil)
+	p, err := s.Project("ws")
+	if err != nil || !p.Found || p.App != "web" || p.Image != "nginx" || len(p.Targets) != 1 || p.Targets[0] != (protocol.DeployTarget{Name: "prod", Platform: "fly", Destination: "Fly.io organization acme, region nrt"}) {
+		t.Fatalf("project = %+v, %v", p, err)
+	}
+	path := filepath.Join(dir, protocol.DeployFile)
+	if err := os.WriteFile(path, []byte(strings.Replace(flyFile, "prod", `"pr\u202eod"`, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Project("ws"); err == nil {
+		t.Error("a target name with a bidirectional character")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if p, err := s.Project("ws"); err != nil || p.Found {
+		t.Fatalf("without a file = %+v, %v", p, err)
+	}
+	if _, err := s.openTest(t, "prod"); err == nil || !strings.Contains(err.Error(), protocol.DeployFile) {
+		t.Fatalf("open without a file: %v", err)
+	}
+	outside := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(outside, []byte(flyFile), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if os.Symlink(outside, path) == nil {
+		if _, err := s.Project("ws"); err == nil {
+			t.Error("a link out of the workspace was read")
+		}
+	}
+}
+
+func TestMask(t *testing.T) {
+	stored := map[string]string{"API_KEY": "stored-value"}
+	s, _ := newTestService(t, flyFile, stored)
+	m := s.newMask("ws")
+	m.add(flyToken, "first-token")
+	m.add(flyToken, "second-token")
+	m.add("DEPLOY_SSH_KEY", "-----BEGIN KEY-----\nc2VjcmV0LWxpbmU\n-----END KEY-----\n")
+	got := m.line("a stored-value first-token second-token c2VjcmV0LWxpbmU \u202e\x1b\n\t全角\u3000")
+	if want := "a [REDACTED:API_KEY] [REDACTED:FLY_API_TOKEN] [REDACTED:FLY_API_TOKEN_2] [REDACTED:DEPLOY_SSH_KEY_2] \\u202e\\x1b\\n\t全角\u3000"; got != want {
+		t.Errorf("line = %s\nwant   %s", got, want)
+	}
+	if got := m.output("\x1b[31mstored-\x1b[0mvalue\r\n"); got != "[REDACTED:API_KEY]" {
+		t.Errorf("output = %q", got)
+	}
+	if got := string(m.json(json.RawMessage(`{"n":12345678901234567890,"list":["first-token"],"stored-value":"\u202e"}`))); got != `{"[REDACTED:API_KEY]":"\\u202e","list":["[REDACTED:FLY_API_TOKEN]"],"n":12345678901234567890}` {
+		t.Errorf("json = %s", got)
+	}
+	// What the platform's client says about a credential is an error that a client sees.
+	if err := m.error(fmt.Errorf("HTTP 401 for second-token: %w", deployer.ErrStale)); err.Error() != "HTTP 401 for [REDACTED:FLY_API_TOKEN_2]: "+deployer.ErrStale.Error() || err.(*protocol.DeployError).Code != protocol.DeployErrStale {
+		t.Errorf("error = %#v", err)
+	}
+}
+
+func TestPlanExpires(t *testing.T) {
+	s, _ := newTestService(t, flyFile, nil)
+	s.Target = func(string, string) deployer.Target { return &deploytest.Target{} }
+	s.planTTL = 20 * time.Millisecond
+	p, err := s.Plan(t.Context(), protocol.DeployPlanRequest{DeployTargetRequest: protocol.DeployTargetRequest{WorkspaceID: "ws", Target: "prod"}, Kind: protocol.DeployPlanDeploy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for start := time.Now(); ; time.Sleep(5 * time.Millisecond) {
+		s.mu.Lock()
+		left := len(s.plans)
+		s.mu.Unlock()
+		if left == 0 {
+			break
+		}
+		if time.Since(start) > 10*time.Second {
+			t.Fatal("the plan is still there")
+		}
+	}
+	if _, err := s.Apply(t.Context(), protocol.DeployApplyRequest{WorkspaceID: "ws", Target: "prod", PlanID: p.ID, RunID: "run"}); !errors.Is(err, errExpired) {
+		t.Fatalf("an expired plan: %v", err)
+	}
+}
+
+func shorten(t *testing.T, limit *time.Duration, to time.Duration) {
+	old := *limit
+	*limit = to
+	t.Cleanup(func() { *limit = old })
+}
+
+func TestLogsWaitForTheirReader(t *testing.T) {
+	shorten(t, &pollTime, 30*time.Millisecond)
+	s, _ := newTestService(t, flyFile, nil)
+	line := deployer.LogLine{Text: strings.Repeat("x", 1000)}
+	target := &deploytest.Target{Lines: slices.Repeat([]deployer.LogLine{line}, 1000)}
+	s.Target = func(string, string) deployer.Target { return target }
+	req := protocol.DeployLogsRequest{DeployTargetRequest: protocol.DeployTargetRequest{WorkspaceID: "ws", Target: "prod"}, RunID: "logs", Follow: true}
+	part, err := s.Logs(t.Context(), req)
+	lines, size := 0, 0
+	for n := 1; err == nil && lines < len(target.Lines); n++ {
+		size = max(size, len(part.Lines))
+		lines += len(part.Lines)
+		part, err = s.Read(t.Context(), protocol.DeployRunID{RunID: "logs", Part: n})
+	}
+	if err != nil || lines != len(target.Lines) || size > partBytes/1000+1 {
+		t.Fatalf("%d lines, at most %d at once, %v", lines, size, err)
+	}
+	// Nothing happens, which a reader is told.
+	if part.Done || len(part.Lines) != 0 {
+		t.Fatalf("a quiet app = %+v", part)
+	}
+
+	shorten(t, &unreadTime, 20*time.Millisecond)
+	req.RunID = "unread"
+	if _, err := s.Logs(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	r := s.runs["unread"]
+	s.mu.Unlock()
+	select {
+	case <-r.ctx.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("logs go on without a reader")
+	}
+	if cause := context.Cause(r.ctx); cause != errUnread {
+		t.Fatalf("ended with %v", cause)
+	}
+}
