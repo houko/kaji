@@ -3,7 +3,9 @@
 package daemoncmd
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -107,14 +109,13 @@ func NewSSHTunnelCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			target := strings.TrimSpace(args[0])
-			if localPort == 0 {
-				ln, err := net.Listen("tcp", "127.0.0.1:0")
-				if err != nil {
-					return fmt.Errorf("allocate local port: %w", err)
-				}
-				localPort = ln.Addr().(*net.TCPAddr).Port
-				_ = ln.Close()
+			// Another program on a chosen port would answer the readiness check below in place of the tunnel.
+			ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", localPort))
+			if err != nil {
+				return fmt.Errorf("allocate local port: %w", err)
 			}
+			localPort = ln.Addr().(*net.TCPAddr).Port
+			_ = ln.Close()
 			sshBin, err := exec.LookPath("ssh")
 			if err != nil {
 				return fmt.Errorf("ssh binary not found on PATH: %w", err)
@@ -141,15 +142,21 @@ func NewSSHTunnelCmd() *cobra.Command {
 				return fmt.Errorf("start ssh tunnel: %w", err)
 			}
 
+			exited := make(chan error, 1)
+			go func() { exited <- proc.Wait() }()
+			ended := func(err error) error {
+				if ctx.Err() != nil {
+					return nil
+				}
+				return cmp.Or(err, errors.New("ssh closed the tunnel"))
+			}
+
 			wsURL := fmt.Sprintf("ws://127.0.0.1:%d/ws", localPort)
 			healthURL := fmt.Sprintf("http://127.0.0.1:%d/health", localPort)
 			httpCli := &http.Client{Timeout: 1500 * time.Millisecond}
 
 			ready := false
 			for i := 0; i < 30; i++ {
-				if ctx.Err() != nil {
-					break
-				}
 				if resp, err := httpCli.Get(healthURL); err == nil {
 					_ = resp.Body.Close()
 					if resp.StatusCode == http.StatusOK {
@@ -157,7 +164,11 @@ func NewSSHTunnelCmd() *cobra.Command {
 						break
 					}
 				}
-				time.Sleep(300 * time.Millisecond)
+				select {
+				case err := <-exited:
+					return ended(err)
+				case <-time.After(300 * time.Millisecond):
+				}
 			}
 			if !ready {
 				fmt.Fprintf(os.Stderr, "SSH tunnel started (%s -> %s), remote /health not responding yet.\n", target, wsURL)
@@ -173,20 +184,20 @@ func NewSSHTunnelCmd() *cobra.Command {
 				rctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 				cl, err := cmdutil.DialClient(rctx, client.EventHandlers{})
 				if err == nil {
-					if saved, err := cl.AddHubHost(rctx, protocol.ConnectedHost{Name: name, URL: wsURL}); err == nil {
+					var saved protocol.ConnectedHost
+					if saved, err = cl.AddHubHost(rctx, protocol.ConnectedHost{Name: name, URL: wsURL}); err == nil {
 						fmt.Printf("Registered in Hub Hosts as %q (%s)\n", saved.Name, saved.ID)
 					}
 					cl.Close()
 				}
 				cancel()
+				if err != nil {
+					fmt.Fprintf(os.Stderr, "Not registered in Hub Hosts: %v\n", err)
+				}
 			}
 
 			fmt.Println("Press Ctrl+C to close the SSH tunnel.")
-			err = proc.Wait()
-			if ctx.Err() != nil {
-				return nil
-			}
-			return err
+			return ended(<-exited)
 		},
 	}
 	cmd.Flags().IntVar(&remotePort, "remote-port", 6767, "Remote Kaji daemon port")

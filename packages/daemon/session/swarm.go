@@ -458,6 +458,12 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 		reached = time.Now()
 		child = res.Session
 		child.ID, child.Title = sub.ChildSessionID, cmp.Or(child.Title, r.Title)
+		for id := range told {
+			if !slices.ContainsFunc(child.PendingPermissions, func(p protocol.SessionPermissionRequest) bool { return p.ID == id }) {
+				delete(told, id)
+				m.withdrawPermissionNotice(child.ID, id)
+			}
+		}
 		for _, p := range child.PendingPermissions {
 			if !told[p.ID] {
 				told[p.ID] = true

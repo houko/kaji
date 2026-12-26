@@ -474,7 +474,8 @@ func (p *hosted) run(ctx context.Context, params startParams, req providers.Turn
 		keeper, _ := p.Provider.(providers.CommandsKeeper)
 		c.keepCommands(keeper)
 		turn := c.register(ctx, req, sink)
-		if err := c.call(ctx, methodStart, params); err != nil {
+		// A stop waits until the worker took the turn, and then stops it there: a start given up on would run on without anyone.
+		if err := c.call(context.WithoutCancel(ctx), methodStart, params); err != nil {
 			c.unregister(turn)
 			if c.isDetached() || p.host.opts.Link.Down() {
 				// The worker may have taken the turn, so it must not run a second time.

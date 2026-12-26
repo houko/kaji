@@ -184,7 +184,7 @@ func SettingsRegroupOpenTunnelsAndIntegrations(t *testing.T) {
 	app, st := startSettingsApp(t, 1280, 560, nil)
 	app.WaitFor("id:home-surface", 5*time.Second)
 	fixture.OpenSettingsSection(app, "general")
-	for _, id := range []string{"tunnels.cloudflared", "tunnels.tailscale", "hub.add-host", "hub.directory-sync", "push.register-device", "integrations.github-issues", "integrations.linear", "integrations.jira"} {
+	for _, id := range []string{"tunnels.cloudflared", "tunnels.tailscale", "hub.add-host", "hub.directory-sync", "push.register-device", "integrations.github-issues", "integrations.linear", "integrations.jira", "integrations.cloudflare"} {
 		e, ok := state.SettingByID(id)
 		if !ok {
 			t.Fatalf("SettingsIndex lacks %q", id)

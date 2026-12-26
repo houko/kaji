@@ -44,7 +44,7 @@ func TestExplorerRowOpenAndHasDir(t *testing.T) {
 
 func TestBuildTreeRowsStructure(t *testing.T) {
 	all, open, _ := buildBenchTree()
-	rows := buildTreeRows(all, open)
+	rows := buildTreeRows(all, open, nil)
 	const wantTotal = 20 + 20*50
 	if len(rows) != wantTotal {
 		t.Fatalf("len(rows) = %d, want %d", len(rows), wantTotal)
@@ -104,7 +104,7 @@ func BenchmarkExplorerTreeWalk1000(b *testing.B) {
 	b.ResetTimer()
 	var sink []treeRow
 	for range b.N {
-		sink = buildTreeRows(all, open)
+		sink = buildTreeRows(all, open, nil)
 	}
 	if len(sink) == 0 {
 		b.Fatal("unexpected empty")

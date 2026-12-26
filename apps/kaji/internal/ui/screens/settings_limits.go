@@ -3,12 +3,12 @@ package screens
 import (
 	"fmt"
 	"slices"
-	"strconv"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -112,7 +112,7 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 							if v == 0 {
 								return off()
 							}
-							return locales.SettingsLimitsTokens(cx, strconv.Itoa(v))
+							return locales.SettingsLimitsTokens(cx, usageview.CompactTokens(int64(v)))
 						})
 					},
 					OnChange: func(v int) { set(func(c *protocol.DaemonConfig) { c.ChildSessionDefaultBudget.Tokens = v }) },

@@ -164,6 +164,9 @@ func moreMenu(cx *core.Scope, app *state.AppState, narrow func() bool, dismiss f
 			item("nav-more-remote-desktop", lucide.Monitor, func() string { return locales.NavRemoteDesktop(cx) }, app.RemoteDesktop.Show),
 		},
 	}
+	if app.Cloudflare != nil {
+		menu.Children = append(menu.Children, item("nav-more-cloudflare", lucide.Cloud, func() string { return "Cloudflare" }, app.Cloudflare.Show))
+	}
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		if narrow() {
 			return shellkit.IconTip(cx, "nav-more-tip", label, open.Get, menu)

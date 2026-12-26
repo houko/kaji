@@ -79,7 +79,8 @@ func (s *Service) handleWorkerTurnSettled(ev session.TurnSettled) {
 	switch {
 	case ev.Canceled:
 		reason = "Worker canceled"
-	case ev.Failed || a.Status == protocol.SessionStatusError:
+	case ev.Failed || ev.TurnID == "" && a.Status == protocol.SessionStatusError:
+		// The status of a session may also tell of a compaction that failed after a turn that did not.
 		reason, detail = "Worker failed", s.workerText(a.WorkspaceID, a.LastError)
 	case a.Archived || a.Status == protocol.SessionStatusClosed:
 		reason = "Worker closed"
@@ -95,7 +96,13 @@ func (s *Service) handleWorkerTurnSettled(ev session.TurnSettled) {
 // Only take the last contiguous assistant reply from the settling turn. A previous turn's answer is not evidence for a retry.
 func (s *Service) workerReply(a protocol.SessionSnapshot, turnID string) string {
 	rows, _, err := s.deps.Store.FetchTimelineTail(a.ID, 64, false)
-	if err != nil || len(rows) == 0 {
+	if err != nil {
+		return ""
+	}
+	for len(rows) > 0 && rows[len(rows)-1].Item.Type == protocol.TimelineCompaction {
+		rows = rows[:len(rows)-1]
+	}
+	if len(rows) == 0 {
 		return ""
 	}
 	if turnID == "" {

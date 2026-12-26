@@ -272,6 +272,16 @@ func (m *Manager) runTurnTimeLimit(la *liveSession, r *turnLimitRun, slice, grac
 	}
 }
 
+// keepsSessionCost reports whether the cost counter of a provider's sessions goes on in a new process. One that starts again must not be compared with its value from before the restart, or the first turns would seem cheaper than they were.
+func (m *Manager) keepsSessionCost(provider string) bool {
+	prov, ok := m.getRegistry().Get(provider)
+	if !ok {
+		return false
+	}
+	k, ok := prov.(providers.SessionCostKeeper)
+	return ok && k.KeepsSessionCost()
+}
+
 // noteTurnUsage counts the cost a provider reported mid-turn toward the running turn, warns once at LimitWarnPercent of its cost limit and stops it at the limit. Usage without cost (a provider that reports only tokens) never counts, so cost limits do not apply to such providers.
 func (m *Manager) noteTurnUsage(la *liveSession, turnID string, u protocol.SessionUsage) {
 	if u.TotalCostUSD <= 0 {
