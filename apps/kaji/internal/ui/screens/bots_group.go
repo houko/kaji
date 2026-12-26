@@ -1070,17 +1070,12 @@ func botGroupChatTab(
 																						Children: []core.Node{
 																							theme.Icon(lucide.Wrench, 11, colors.Faint),
 																							core.Text{
-																								ContentFunc: func() string {
-																									t := ti()
-																									if t.ToolStatus != "" {
-																										return t.ToolName + " · " + string(t.ToolStatus)
-																									}
-																									return t.ToolName
-																								},
-																								MaxLines:  1,
-																								Style:     core.Style{FontSize: 11.5, FontFamily: ui.Mono},
-																								StyleFunc: theme.Colored(colors.Muted),
+																								ContentFunc: func() string { return ti().ToolName },
+																								MaxLines:    1,
+																								Style:       core.Style{FontSize: 11.5, FontFamily: ui.Mono, FlexShrink: core.Shrink(1)},
+																								StyleFunc:   theme.Colored(colors.Muted),
 																							},
+																							theme.ToolStatusMark(cx, ti),
 																						},
 																					}
 																				}),

@@ -10,7 +10,30 @@ import (
 
 type slide struct {
 	*prose
-	links map[string]link
+	links    map[string]link
+	relSlice []relEntry
+}
+
+func (s *slide) findLink(id string) (link, bool) {
+	if s.links != nil {
+		l, ok := s.links[id]
+		return l, ok
+	}
+	for i := range s.relSlice {
+		if s.relSlice[i].id == id {
+			return link{kind: s.relSlice[i].kind, target: s.relSlice[i].target}, true
+		}
+	}
+	return link{}, false
+}
+
+func findRelKindSlice(rels []relEntry, kind string) string {
+	for i := range rels {
+		if rels[i].kind == kind {
+			return rels[i].target
+		}
+	}
+	return ""
 }
 
 func (d *Document) loadSlides(edits Edits) error {
@@ -31,16 +54,16 @@ func (d *Document) loadSlides(edits Edits) error {
 	for i, target := range targets {
 		d.Blocks = append(d.Blocks, Block{Slide: i + 1})
 		if len(edits) == 0 {
-			sLinks := d.pkg.readLinks(target)
-			blocks, err := d.scanSlideWithLinks(target, sLinks, shared)
+			sLinks := d.pkg.readLinksSlice(target)
+			blocks, err := d.scanSlideWithRelSlice(target, sLinks, shared)
 			if err != nil {
 				d.Blocks = append(d.Blocks, Block{Other: "slide"})
 				continue
 			}
 			d.Blocks = append(d.Blocks, blocks...)
-			if notesPart := findLinkKind(sLinks, "notesSlide"); notesPart != "" {
-				nLinks := d.pkg.readLinks(notesPart)
-				if notes, err := d.scanSlideWithLinks(notesPart, nLinks, shared); err == nil && len(notes) > 0 {
+			if notesPart := findRelKindSlice(sLinks, "notesSlide"); notesPart != "" {
+				nLinks := d.pkg.readLinksSlice(notesPart)
+				if notes, err := d.scanSlideWithRelSlice(notesPart, nLinks, shared); err == nil && len(notes) > 0 {
 					d.Blocks = append(d.Blocks, Block{Notes: true})
 					d.Blocks = append(d.Blocks, notes...)
 				}
@@ -97,19 +120,30 @@ func (d *Document) loadSlidesParallel(targets []string) {
 		wg.Add(1)
 		go func(lo, hi int) {
 			defer wg.Done()
-			shared := &proseShared{useArena: true}
+			count := hi - lo
+			estParas := count * 16
+			shared := &proseShared{
+				useArena:    true,
+				paraSlab:    make([]Paragraph, estParas),
+				runSlab:     make([]Run, estParas*2),
+				blockSlab:   make([]Block, estParas),
+				keyArena:    make([]byte, 0, estParas*28),
+				keyPatches:  make([]keyPatch, 0, estParas),
+				textArena:   make([]byte, 0, estParas*48),
+				textPatches: make([]runTextPatch, 0, estParas*2),
+			}
 			for i := lo; i < hi; i++ {
 				target := targets[i]
-				sLinks := d.pkg.readLinks(target)
-				blocks, err := d.scanSlideWithLinks(target, sLinks, shared)
+				sLinks := d.pkg.readLinksSlice(target)
+				blocks, err := d.scanSlideWithRelSlice(target, sLinks, shared)
 				if err != nil {
 					results[i].failed = true
 					continue
 				}
 				results[i].blocks = blocks
-				if notesPart := findLinkKind(sLinks, "notesSlide"); notesPart != "" {
-					nLinks := d.pkg.readLinks(notesPart)
-					if notes, err := d.scanSlideWithLinks(notesPart, nLinks, shared); err == nil && len(notes) > 0 {
+				if notesPart := findRelKindSlice(sLinks, "notesSlide"); notesPart != "" {
+					nLinks := d.pkg.readLinksSlice(notesPart)
+					if notes, err := d.scanSlideWithRelSlice(notesPart, nLinks, shared); err == nil && len(notes) > 0 {
 						results[i].notes = notes
 					}
 				}
@@ -146,11 +180,11 @@ func (d *Document) loadSlidesParallel(targets []string) {
 }
 
 func (d *Document) scanPresentation(part string, links map[string]link) ([]string, error) {
-	data, release, err := d.pkg.readPooled(part)
+	data, bp, err := d.pkg.readPooled(part)
 	if err != nil {
 		return nil, err
 	}
-	defer release()
+	defer releaseZipBuf(bp)
 	sc := newXMLScanner(data)
 	var targets []string
 	depth := 0
@@ -357,14 +391,23 @@ func (d *Document) scanSlide(part string, shared *proseShared) ([]Block, error) 
 }
 
 func (d *Document) scanSlideWithLinks(part string, links map[string]link, shared *proseShared) ([]Block, error) {
-	data, release, err := d.pkg.readPooled(part)
+	return d.scanSlideInner(part, links, nil, shared)
+}
+
+func (d *Document) scanSlideWithRelSlice(part string, rels []relEntry, shared *proseShared) ([]Block, error) {
+	return d.scanSlideInner(part, nil, rels, shared)
+}
+
+func (d *Document) scanSlideInner(part string, links map[string]link, rels []relEntry, shared *proseShared) ([]Block, error) {
+	data, bp, err := d.pkg.readPooled(part)
 	if err != nil {
 		return nil, err
 	}
-	defer release()
+	defer releaseZipBuf(bp)
 	sc := newXMLScanner(data)
-	s := &slide{prose: &prose{doc: d, part: part, shared: shared}, links: links}
-	var out []Block
+	s := &slide{prose: &prose{doc: d, part: part, shared: shared}, links: links, relSlice: rels}
+	var blkBuf [24]Block
+	out := blkBuf[:0]
 	sawTree := false
 	for {
 		kind, _, _, _ := sc.next()
@@ -417,7 +460,7 @@ func (d *Document) scanSlideWithLinks(part string, links map[string]link, shared
 	if !sawTree {
 		return nil, ErrNotDocument
 	}
-	return out, nil
+	return s.pool().copyBlocks(out), nil
 }
 
 func (s *slide) scanShapes(sc *xmlScanner, out *[]Block) {
@@ -491,7 +534,30 @@ func (s *slide) scanShape(sc *xmlScanner, out *[]Block) {
 						}
 						if string(pname) == "ph" {
 							hasHolder = true
-							phKind = xmlAttr(pattrs, "type")
+							if raw, ok := xmlAttrRaw(pattrs, "type", false); ok {
+								switch string(raw) {
+								case "sldNum":
+									phKind = "sldNum"
+								case "dt":
+									phKind = "dt"
+								case "ftr":
+									phKind = "ftr"
+								case "hdr":
+									phKind = "hdr"
+								case "title":
+									phKind = "title"
+								case "ctrTitle":
+									phKind = "ctrTitle"
+								case "body":
+									phKind = "body"
+								case "obj":
+									phKind = "obj"
+								default:
+									phKind = xmlUnescapeString(raw)
+								}
+							} else {
+								phKind = ""
+							}
 						}
 						sc.skipElement()
 					}
@@ -752,7 +818,9 @@ func (s *slide) scanSlideRPr(sc *xmlScanner, attrs []byte) Run {
 					continue
 				}
 				if string(cname) == "srgbClr" {
-					r.Color = rgb(xmlAttr(cattrs, "val"))
+					if raw, ok := xmlAttrRaw(cattrs, "val", false); ok {
+						r.Color = s.pool().internRGB(raw)
+					}
 				}
 				sc.skipElement()
 			}
@@ -820,7 +888,7 @@ func (s *slide) scanPic(sc *xmlScanner, out *[]Block) {
 		}
 	}
 	if embed != "" {
-		if l, ok := s.links[embed]; ok {
+		if l, ok := s.findLink(embed); ok {
 			*out = append(*out, picture(l.target, width, height))
 		}
 	}

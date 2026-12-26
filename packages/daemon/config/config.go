@@ -101,10 +101,13 @@ func DefaultConfig() protocol.DaemonConfig {
 		InjectKajiTools:      true,
 		TurnStallMinutes:     protocol.DefaultTurnStallMinutes,
 		TurnRepeatCalls:      protocol.DefaultTurnRepeatCalls,
+		TurnRetries:          protocol.DefaultTurnRetries,
 		UsageLimitAutoResume: true,
 		AutoCompact:          protocol.AutoCompactConfig{ThresholdPercent: protocol.DefaultAutoCompactThreshold},
 		KeepAwake:            protocol.KeepAwakeSession,
 		HostPressureWarnings: true,
+		SwarmMaxTasks:        protocol.DefaultSwarmMaxTasks,
+		SwarmMaxWorkers:      protocol.DefaultSwarmMaxWorkers,
 		AutoUpdate:           protocol.AutoUpdateConfig{Enabled: true},
 		Schedules: protocol.SchedulesConfig{
 			MaxConcurrentRuns: protocol.DefaultScheduleMaxConcurrentRuns,
@@ -410,6 +413,12 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := protocol.ValidateTurnRepeatCalls(cfg.TurnRepeatCalls); err != nil {
 		return err
 	}
+	if err := protocol.ValidateTurnRetries(cfg.TurnRetries); err != nil {
+		return err
+	}
+	if err := protocol.ValidateBackupModels(cfg.BackupModels); err != nil {
+		return err
+	}
 	if err := protocol.ValidateLimitSettings(cfg); err != nil {
 		return err
 	}
@@ -419,13 +428,19 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := cfg.WorkspaceCleanup.Validate(); err != nil {
 		return err
 	}
-	if cfg.SwarmMaxLoad < 0 {
-		return fmt.Errorf("swarm_max_load must be a percentage above 0, or 0 for the default of %d", protocol.DefaultSwarmMaxLoad)
+	if err := protocol.ValidateSwarmSettings(cfg); err != nil {
+		return err
 	}
 	if err := cfg.AutoCompact.Validate(); err != nil {
 		return err
 	}
 	if err := cfg.EventWebhook.Validate(); err != nil {
+		return err
+	}
+	if err := cfg.ControlCenter.Validate(); err != nil {
+		return err
+	}
+	if err := cfg.Rollout.Validate(); err != nil {
 		return err
 	}
 	return protocol.ValidateKajiToolsModes(cfg)

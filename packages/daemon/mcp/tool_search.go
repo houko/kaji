@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"unsafe"
 
 	"github.com/google/jsonschema-go/jsonschema"
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -22,7 +23,51 @@ import (
 
 const toolSearchLimit = 10
 
-var deferredSchemaCache sync.Map // reflect.Type -> json.RawMessage (pre-marshaled JSON, or struct{} sentinel)
+var (
+	deferredSchemaCache    sync.Map // reflect.Type -> json.RawMessage (pre-marshaled JSON, or struct{} sentinel)
+	deferredMatchJSONCache sync.Map // deferredMatchKey -> []byte (pre-marshaled toolMatch JSON)
+
+	toolSearchSchemaOnce sync.Once
+	toolSearchSchema     *jsonschema.Schema
+	toolCallSchemaOnce   sync.Once
+	toolCallSchema       *jsonschema.Schema
+
+	toolSearchBufPool = sync.Pool{
+		New: func() any {
+			b := make([]byte, 0, 8192)
+			return &b
+		},
+	}
+)
+
+type deferredMatchKey struct {
+	name        string
+	description string
+	group       string
+	inType      reflect.Type
+}
+
+func getToolSearchSchema() *jsonschema.Schema {
+	toolSearchSchemaOnce.Do(func() {
+		s, err := jsonschema.For[toolSearchInput](nil)
+		if err != nil {
+			panic(err)
+		}
+		toolSearchSchema = s
+	})
+	return toolSearchSchema
+}
+
+func getToolCallSchema() *jsonschema.Schema {
+	toolCallSchemaOnce.Do(func() {
+		s, err := jsonschema.For[toolCallInput](nil)
+		if err != nil {
+			panic(err)
+		}
+		toolCallSchema = s
+	})
+	return toolCallSchema
+}
 
 func cachedInputSchema[In any]() json.RawMessage {
 	t := reflect.TypeFor[In]()
@@ -47,6 +92,26 @@ func cachedInputSchema[In any]() json.RawMessage {
 	return rm
 }
 
+func cachedMatchJSON[In any](group string, t *sdkmcp.Tool) []byte {
+	key := deferredMatchKey{
+		name:        t.Name,
+		description: t.Description,
+		group:       group,
+		inType:      reflect.TypeFor[In](),
+	}
+	if v, ok := deferredMatchJSONCache.Load(key); ok {
+		return v.([]byte)
+	}
+	b, _ := json.Marshal(toolMatch{
+		Name:        t.Name,
+		Description: t.Description,
+		Group:       group,
+		InputSchema: cachedInputSchema[In](),
+	})
+	deferredMatchJSONCache.Store(key, b)
+	return b
+}
+
 // deferredTool is a tool withheld from a deferred-mode session until tool_search loads its group.
 type deferredTool struct {
 	group     string
@@ -56,6 +121,7 @@ type deferredTool struct {
 	add       func(*sdkmcp.Server)
 	call      func(ctx context.Context, req *sdkmcp.CallToolRequest, args json.RawMessage) *sdkmcp.CallToolResult
 	schema    func() json.RawMessage
+	matchJSON func() []byte
 }
 
 func deferTool[In any](group string, t *sdkmcp.Tool, h sdkmcp.ToolHandlerFor[In, any]) deferredTool {
@@ -81,7 +147,8 @@ func deferTool[In any](group string, t *sdkmcp.Tool, h sdkmcp.ToolHandlerFor[In,
 			}
 			return res
 		},
-		schema: cachedInputSchema[In],
+		schema:    cachedInputSchema[In],
+		matchJSON: func() []byte { return cachedMatchJSON[In](group, t) },
 	}
 }
 
@@ -227,6 +294,78 @@ type toolSearchResponse struct {
 	DeferredGroups []string    `json:"deferredGroups"`
 }
 
+func skipJSONSpaceBytes(b []byte, i int) int {
+	for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\r' || b[i] == '\n') {
+		i++
+	}
+	return i
+}
+
+// parseFastToolSearchQuery extracts {"query":"..."} with zero allocations on plain ASCII strings.
+// Returns (query, fastOK). On any escape sequence, extra field, or syntax anomaly, returns ("", false) for json.Unmarshal fallback.
+func parseFastToolSearchQuery(raw []byte) (string, bool) {
+	i := skipJSONSpaceBytes(raw, 0)
+	if i >= len(raw) || raw[i] != '{' {
+		return "", false
+	}
+	i = skipJSONSpaceBytes(raw, i+1)
+	if i < len(raw) && raw[i] == '}' {
+		return "", skipJSONSpaceBytes(raw, i+1) == len(raw)
+	}
+	// Expect "query"
+	if i+7 > len(raw) || string(raw[i:i+7]) != `"query"` {
+		return "", false
+	}
+	i = skipJSONSpaceBytes(raw, i+7)
+	if i >= len(raw) || raw[i] != ':' {
+		return "", false
+	}
+	i = skipJSONSpaceBytes(raw, i+1)
+	if i >= len(raw) || raw[i] != '"' {
+		return "", false
+	}
+	i++
+	start := i
+	for i < len(raw) {
+		c := raw[i]
+		if c == '"' {
+			end := i
+			i = skipJSONSpaceBytes(raw, i+1)
+			if i >= len(raw) || raw[i] != '}' {
+				return "", false
+			}
+			if skipJSONSpaceBytes(raw, i+1) != len(raw) {
+				return "", false
+			}
+			if end == start {
+				return "", true
+			}
+			return unsafe.String(unsafe.SliceData(raw[start:end]), end-start), true
+		}
+		if c == '\\' || c < 0x20 {
+			return "", false
+		}
+		i++
+	}
+	return "", false
+}
+
+func appendJSONStringSlice(dst []byte, items []string) []byte {
+	if items == nil {
+		return append(dst, "null"...)
+	}
+	dst = append(dst, '[')
+	for i, s := range items {
+		if i > 0 {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, '"')
+		dst = append(dst, s...)
+		dst = append(dst, '"')
+	}
+	return append(dst, ']')
+}
+
 // registerToolSearch adds tool_search and tool_call when the session deferred any group.
 func registerToolSearch(c *catalog) {
 	if !c.hasDeferred {
@@ -244,14 +383,29 @@ func registerToolSearch(c *catalog) {
 	}
 	c.totalGroups = len(c.deferredByGrp)
 	groups := strings.Join(c.deferredGroups(), ", ")
-	sdkmcp.AddTool(c.srv, &sdkmcp.Tool{
+	c.srv.AddTool(&sdkmcp.Tool{
 		Name:        "tool_search",
 		Description: "Find and load more Kaji tools by name or purpose. Not loaded yet: " + groups + ". Matching tools are added to your tool list; if your client does not refresh it, call them through tool_call.",
-	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in toolSearchInput) (*sdkmcp.CallToolResult, any, error) {
+		InputSchema: getToolSearchSchema(),
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+		var rawArgs []byte
+		if req != nil && req.Params != nil {
+			rawArgs = req.Params.Arguments
+		}
+		var query string
+		if q, ok := parseFastToolSearchQuery(rawArgs); ok {
+			query = q
+		} else if len(rawArgs) > 0 {
+			var in toolSearchInput
+			if err := json.Unmarshal(rawArgs, &in); err != nil {
+				return errorResult(fmt.Errorf("arguments for tool_search: %w", err)), nil
+			}
+			query = in.Query
+		}
 		var termBuf [8]string
-		terms := searchTermsInto(termBuf[:0], in.Query)
+		terms := searchTermsInto(termBuf[:0], query)
 		if len(terms) == 0 {
-			return nil, nil, errors.New("query is required")
+			return errorResult(errors.New("query is required")), nil
 		}
 		type scored struct {
 			idx   int
@@ -264,9 +418,11 @@ func registerToolSearch(c *catalog) {
 				found = append(found, scored{i, s})
 			}
 		}
-		slices.SortStableFunc(found, func(a, b scored) int {
-			return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(c.deferred[a.idx].tool.Name, c.deferred[b.idx].tool.Name))
-		})
+		if len(found) > 1 {
+			slices.SortStableFunc(found, func(a, b scored) int {
+				return cmp.Or(cmp.Compare(b.score, a.score), cmp.Compare(c.deferred[a.idx].tool.Name, c.deferred[b.idx].tool.Name))
+			})
+		}
 		// Whole groups load, so only matches close to the best one count; a stray description hit must not load an unrelated group.
 		if len(found) > 0 {
 			floor := (found[0].score + 1) / 2
@@ -282,46 +438,73 @@ func registerToolSearch(c *catalog) {
 		if len(found) > toolSearchLimit {
 			found = found[:toolSearchLimit]
 		}
-		var matchBuf [toolSearchLimit]toolMatch
-		matches := matchBuf[:0]
 		var groupBuf [8]string
 		groups := groupBuf[:0]
 		for _, f := range found {
-			d := &c.deferred[f.idx]
-			matches = append(matches, toolMatch{Name: d.tool.Name, Description: d.tool.Description, Group: d.group, InputSchema: d.schema()})
-			if !slices.Contains(groups, d.group) {
-				groups = append(groups, d.group)
+			g := c.deferred[f.idx].group
+			if !slices.Contains(groups, g) {
+				groups = append(groups, g)
 			}
 		}
 		loaded := c.loadGroups(groups)
 		c.mu.Lock()
 		remaining := c.deferredGroups()
 		c.mu.Unlock()
-		return compactJSONTextResult(toolSearchResponse{
-			Tools:          matches,
-			LoadedGroups:   loaded,
-			DeferredGroups: remaining,
-		}), nil, nil
+
+		bp := toolSearchBufPool.Get().(*[]byte)
+		buf := (*bp)[:0]
+		buf = append(buf, `{"tools":[`...)
+		for i, f := range found {
+			if i > 0 {
+				buf = append(buf, ',')
+			}
+			buf = append(buf, c.deferred[f.idx].matchJSON()...)
+		}
+		buf = append(buf, `],"loadedGroups":`...)
+		buf = appendJSONStringSlice(buf, loaded)
+		buf = append(buf, `,"deferredGroups":`...)
+		buf = appendJSONStringSlice(buf, remaining)
+		buf = append(buf, '}')
+		text := string(buf)
+		if cap(buf) <= 64*1024 {
+			*bp = buf[:0]
+			toolSearchBufPool.Put(bp)
+		}
+		return &sdkmcp.CallToolResult{
+			Content: []sdkmcp.Content{
+				&sdkmcp.TextContent{Text: text},
+			},
+		}, nil
 	})
 	c.names = append(c.names, "tool_search")
 
-	sdkmcp.AddTool(c.srv, &sdkmcp.Tool{
+	c.srv.AddTool(&sdkmcp.Tool{
 		Name:        "tool_call",
 		Description: "Call a tool found with tool_search when it does not appear in your tool list.",
-	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in toolCallInput) (*sdkmcp.CallToolResult, any, error) {
+		InputSchema: getToolCallSchema(),
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+		var rawArgs []byte
+		if req != nil && req.Params != nil {
+			rawArgs = req.Params.Arguments
+		}
+		var in struct {
+			Name      string          `json:"name"`
+			Arguments json.RawMessage `json:"arguments,omitempty"`
+		}
+		if len(rawArgs) > 0 {
+			if err := json.Unmarshal(rawArgs, &in); err != nil {
+				return errorResult(fmt.Errorf("arguments for tool_call: %w", err)), nil
+			}
+		}
 		i, ok := c.deferredByName[in.Name]
 		if !ok {
-			return nil, nil, fmt.Errorf("%q is not a deferred Kaji tool; call listed tools directly and find others with tool_search", in.Name)
+			return errorResult(fmt.Errorf("%q is not a deferred Kaji tool; call listed tools directly and find others with tool_search", in.Name)), nil
 		}
-		var args json.RawMessage
-		if in.Arguments != nil {
-			b, err := json.Marshal(in.Arguments)
-			if err != nil {
-				return nil, nil, err
-			}
-			args = b
+		args := in.Arguments
+		if len(args) == 4 && string(args) == "null" {
+			args = nil
 		}
-		return c.deferred[i].call(ctx, req, args), nil, nil
+		return c.deferred[i].call(ctx, req, args), nil
 	})
 	c.names = append(c.names, "tool_call")
 }

@@ -129,6 +129,35 @@ paneScripts:
   message: Scripts
 paneRepository:
   message: "Repository"
+paneDeploy:
+  message: "Deploy"
+deployUnavailable:
+  message: "No deploys for this workspace"
+deployLoading:
+  message: "Reading the deploy targets"
+deployFileFailed:
+  message: "The deploy targets could not be read"
+deployChooseTarget:
+  message: "Where should {app} go?"
+  description: "A heading over the list of deploy targets. {app} is the app's name."
+deployChangeTarget:
+  message: "Choose another target"
+deployEmptyTitle:
+  message: "{file} says where this project goes"
+deployEmptyDetail:
+  message: "It names the container image to run and the servers it goes to: Kubernetes, Fly.io, Railway or your own with Docker. Passwords stay in Secrets."
+deployConfigure:
+  message: "Let a session write it"
+deployCopyExample:
+  message: "Copy the example"
+deployApplied:
+  message: "Changes applied"
+deployNotApplied:
+  message: "Could not finish the changes"
+deployNotStopped:
+  message: "The deploy may still be running"
+deployNotStoppedDetail:
+  message: "Kaji's daemon did not confirm that it stopped. Check what runs before you deploy again."
 repositoryUnavailable:
   message: "No repository view for this workspace"
 repositorySessionTitle:
@@ -399,6 +428,12 @@ sessionTurnRepeated:
 sessionTurnRepeatedCall:
   message: "{tool} ran {calls} times in a row with the same input and result"
   description: Names the tool call a stopped turn kept repeating.
+turnRetrySeconds:
+  message: "The model could not be reached. Trying again in {seconds} s ({attempt} of {limit})"
+  description: Timeline notice of a turn that failed because the model service was overloaded or the connection dropped, and is tried again after a wait.
+turnRetryMinutes:
+  message: "The model could not be reached. Trying again in {minutes} min ({attempt} of {limit})"
+  description: The same notice as turnRetrySeconds for a wait of a minute or more.
 turnLimitTimeNotice:
   message: "Turn time limit: {left} of {limit} minutes left"
   description: Timeline warning when a turn used most of its wall-time limit.
@@ -441,6 +476,12 @@ sessionNoMessagesHint:
   message: Describe a task, reference files with @, or run a slash command.
 composerPlaceholder:
   message: Ask a session to work on this workspace...
+composerQueues:
+  message: "{enter} queues a message for after this turn"
+composerQueuesOrSteers:
+  message: "{enter} queues a message, {steer} steers the running turn"
+composerSteers:
+  message: "{steer} steers the running turn"
 composerProvider:
   message: Provider
 composerModel:
@@ -471,6 +512,23 @@ permissionAllowOnce:
   message: Allow once
 permissionAllowAlways:
   message: Allow always
+permissionAllowAlwaysCommand:
+  message: "Always allow {command}"
+  description: "command is what the command does, such as 'go test'; other arguments are covered too."
+permissionAllowAlwaysExact:
+  message: "Always allow this command"
+permissionAllowAlwaysAny:
+  message: "Always allow any {tool}"
+  description: "tool is the name of an agent tool, such as 'Bash'; whatever it runs is covered."
+permissionRuleAny:
+  message: "any {tool}"
+  description: "One entry of composerAllowed: every use of the tool."
+composerAllowed:
+  message: "Always allowed: {what}"
+  description: "What the session may do without asking; what is commands such as 'go test' and permissionRuleAny."
+composerAllowedRevoke:
+  message: "Ask again"
+  description: "Beside an entry of composerAllowed: pressing takes the permission back."
 permissionDeny:
   message: Deny
 attentionFocus:
@@ -881,6 +939,8 @@ settingsEnterToSend:
   message: Press Enter to send
 settingsEnterToSendDetail:
   message: Send messages on Return; use Shift+Return for a newline
+settingsEnterToSendOffDetail:
+  message: "Return starts a new line; {key} sends"
 settingsPrivacy:
   message: "Privacy"
 settingsCrashReports:
@@ -1089,6 +1149,34 @@ usageNoSources:
   message: No usage sources enabled. Enable usage plugins in Plugins.
 usageTabQuotas:
   message: "Quotas"
+usageTabHistory:
+  message: "History"
+usageHistoryTokens:
+  message: "Tokens"
+usageHistoryCached:
+  message: "Cached input"
+usageHistoryOutput:
+  message: "Output"
+usageHistoryTurns:
+  message: "Turns"
+usageHistorySpend:
+  message: "Spend"
+usageHistoryModels:
+  message: "Models"
+usageHistoryProjects:
+  message: "Projects"
+usageHistoryDays:
+  message: "{count, plural, one {# day} other {# days}}"
+usageHistoryEmpty:
+  message: "No turn ended in these days."
+usageHistoryNoProject:
+  message: "No project"
+usageHistoryDefaultModel:
+  message: "Default model"
+usageHistoryNeedsUpdate:
+  message: "Update this host to see its usage history."
+usageHistorySince:
+  message: "Recorded since {date}"
 usageTabResources:
   message: "Resources"
 resourcesEmpty:
@@ -1473,6 +1561,28 @@ providerInstallOutput:
   message: Installation Output
 lightboxTitle:
   message: Attachment Preview
+markupTitle:
+  message: Mark up picture
+markupBox:
+  message: Box
+markupArrow:
+  message: Arrow
+markupPen:
+  message: Pen
+markupNote:
+  message: Numbered note
+markupUndo:
+  message: Undo
+markupRedo:
+  message: Redo
+markupNoteText:
+  message: "Note {number}"
+markupNoteRemove:
+  message: "Remove note {number}"
+markupSave:
+  message: Add to message
+markupUnreadable:
+  message: The picture could not be opened.
 browserDevtoolsTitle:
   message: DevTools Console
 browserInspectDom:
@@ -1483,6 +1593,16 @@ browserClearLogs:
   message: Clear
 browserEvalBtn:
   message: Eval
+browserConsoleOf:
+  message: "Console of {page}"
+browserConsoleAdded:
+  message: "Added to your message"
+browserConsoleErrors:
+  message: "{count, plural, one {Console, # error on the page} other {Console, # errors on the page}}"
+browserConsoleQuote:
+  message: "Add to message"
+browserConsoleSendErrors:
+  message: "Add errors to message"
 browserDevtoolsHint:
   message: Run JavaScript expressions against the active WebView or click Inspect DOM.
 dirSyncTitle:
@@ -1598,6 +1718,8 @@ compactionCanceled:
   message: Compaction canceled
 compactionHandoff:
   message: Started a fresh session with the chat history
+compactionSessionLost:
+  message: The agent no longer had its copy of this conversation.
 compactUnsupportedTitle:
   message: This provider cannot compact natively
 compactUnsupportedMessage:
@@ -2349,6 +2471,14 @@ cleanupKeepUnpushed:
   message: Unpushed commits
 cleanupKeepLocalFiles:
   message: Local files not in the main checkout
+cleanupKeepNestedRepository:
+  message: "Unsaved work in another repository inside it"
+cleanupKeepNestedRepositoryAt:
+  message: "Unsaved work in another repository: {paths}"
+cleanupKeepNestedUnreadable:
+  message: "Another repository that git cannot read: {paths}"
+cleanupKeepNestedUnknown:
+  message: "Could not be searched for other repositories"
 cleanupKeepGitUnknown:
   message: Git state unknown
 cleanupKeepAlreadyArchived:
@@ -2527,6 +2657,38 @@ wsEnvValPlaceholder:
   message: value
 wsEnvSyncDisk:
   message: Sync .env file
+mcpTitle:
+  message: "MCP servers"
+mcpSubtitle:
+  message: "Every session gets the tools of these servers, whatever its agent, from its next turn on. $'{NAME}' stands for the secret of that name."
+mcpProjectSubtitle:
+  message: "For the sessions of this project. A server replaces the one of the same name in Settings, and one that is off turns that one off."
+mcpEmpty:
+  message: "No MCP servers"
+mcpAdd:
+  message: "Add MCP server"
+mcpEdit:
+  message: "Edit MCP server"
+mcpName:
+  message: "Name"
+mcpTarget:
+  message: "Command or URL"
+mcpVariables:
+  message: "Environment variables, one per line"
+mcpHeaders:
+  message: "Headers, one per line"
+mcpNameHint:
+  message: "Letters, digits, - and _ only; the name kaji is taken"
+mcpTargetHint:
+  message: "Enter a command, or a URL that starts with http:// or https://"
+mcpValuesHint:
+  message: "Each line needs a name and a value"
+mcpTest:
+  message: "Test"
+mcpTesting:
+  message: "Testing…"
+mcpWorks:
+  message: "{count, plural, one {Works, # tool} other {Works, # tools}}"
 secretsTitle:
   message: Secrets
 secretsSubtitle:
@@ -3163,6 +3325,10 @@ subagentStatusAwaitingApproval:
   message: "Awaiting approval"
 subagentTranscriptEmpty:
   message: "No activity yet"
+toolStatusWaiting:
+  message: Waiting
+toolStatusFailedExit:
+  message: "Failed, exit code {code}"
 toolOpenSubagent:
   message: "Open subagent transcript"
 sideChatTitle:
@@ -3648,7 +3814,7 @@ metadataPRBodyPlaceholder:
 metadataTitle:
   message: "Metadata generation"
 metadataDescription:
-  message: "The model and instructions used for workspace titles, branch names, commit messages, and pull request drafts"
+  message: "The model and instructions used for workspace titles, branch names, commit messages, pull request drafts, and recaps"
 metadataSelection:
   message: "Model selection"
 metadataAutomatic:
@@ -3665,6 +3831,12 @@ metadataModelHint:
   message: "Only this model is used. If it fails, Kaji does not try another model"
 metadataModelPlaceholder:
   message: "Choose a model"
+metadataRecaps:
+  message: "Recap when you come back"
+metadataRecapsHint:
+  message: "One or two sentences on where a session stands when you open it after it was quiet for five minutes"
+sessionRecap:
+  message: "Recap"
 metadataInstructions:
   message: "Instructions"
 metadataInstructionsHint:
@@ -3685,6 +3857,16 @@ autoReviewModelInherit:
   message: "Automatic"
 autoReviewSaveError:
   message: "Unable to update auto review"
+backupModelsTitle:
+  message: "Backup models"
+  description: Settings section with the models that go on with a turn whose own model failed.
+backupModelsHint:
+  message: "When a model stops for good, such as with a used-up quota, a refused login or a service that stays down, the turn goes on with the first model here that works. A model of another agent gets the chat history."
+backupModelsAdd:
+  message: "Add a model"
+modelHandover:
+  message: "{from} stopped. {to} goes on."
+  description: Conversation notice of a turn that a backup model goes on with. Both placeholders name an agent and its model, such as "Codex · GPT-5.5".
 settingsLimitsTitle:
   message: Limits
 settingsLimitsFooter:
@@ -3709,6 +3891,18 @@ settingsLimitsChildTokens:
   message: Subagent token budget
 settingsLimitsChildCost:
   message: Subagent cost budget
+settingsLimitsSwarmTasks:
+  message: "Swarm tasks"
+settingsLimitsSwarmTasksDetail:
+  message: "The most parts an agent may split work into with a swarm. An agent cannot raise this."
+settingsLimitsSwarmWorkers:
+  message: "Swarm workers at once"
+settingsLimitsSwarmWorkersDetail:
+  message: "The most workers of one swarm that run at the same time, on all computers together. They share one provider account."
+settingsLimitsSwarmTaskCount:
+  message: "{count, plural, one {# task} other {# tasks}}"
+settingsLimitsSwarmWorkerCount:
+  message: "{count, plural, one {# worker} other {# workers}}"
 settingsLimitsOff:
   message: Off
 settingsLimitsMinutes:
@@ -3743,6 +3937,8 @@ editorRevealInFiles:
   message: Reveal in files
 editorBinaryFile:
   message: This file is binary and cannot be shown.
+editorTableEmpty:
+  message: This file is empty.
 editorWebPreviewUnavailable:
   message: Web preview is not available on this device.
 editorOfflineCopy:
@@ -4040,7 +4236,7 @@ daemonManageBuiltInDetail:
 daemonQuitGuard:
   message: "Confirm quit while sessions run"
 daemonQuitGuardDetail:
-  message: "Quitting asks twice when it would stop running sessions"
+  message: "Quitting asks twice when it would stop running sessions or deploys"
 daemonKeepAwake:
   message: "Keep computer awake"
 daemonKeepAwakeOff:
@@ -4073,6 +4269,8 @@ daemonBusyOAuthFlows:
   message: "{count, plural, one {# OAuth flow} other {# OAuth flows}}"
 daemonBusyGitCommands:
   message: "{count, plural, one {# Git command} other {# Git commands}}"
+daemonBusyDeploys:
+  message: "{count, plural, one {# deploy} other {# deploys}}"
 daemonBusySeparator:
   message: ", "
 daemonBusyScheduleItem:
@@ -4123,6 +4321,8 @@ daemonUpdateConfirmStops:
   message: "Restarting now stops this work:"
 quitGuardSessionsRunning:
   message: "{count, plural, one {# session running} other {# sessions running}}"
+quitGuardDeploysRunning:
+  message: "{count, plural, one {# deploy running} other {# deploys running}}"
 quitGuardPressAgain:
   message: "Press {key} again to quit"
 quitGuardKeepDaemon:
@@ -4295,6 +4495,14 @@ hostHidePassword:
   message: "Hide password"
 hostSSHConfigHost:
   message: "SSH config host"
+hostSSHAdvanced:
+  message: "Advanced"
+hostSSHPasswordRefused:
+  message: "The daemon password is missing or wrong"
+hostSSHInstallKey:
+  message: "Or install your public key on the host:"
+hostSSHNoPublicKey:
+  message: "There is no public key in ~/.ssh on this computer. Create one first:"
 hostSetupInstall:
   message: "Install / start Kaji"
 hostSetupRunning:
@@ -4577,6 +4785,10 @@ composerAttachmentTooLarge:
   message: "{name} is larger than {limit}"
 composerAttachmentUploading:
   message: An attachment is still uploading. Send again once it is there.
+composerAttachmentMissing:
+  message: "{name} was not attached. Try again or remove it first."
+composerAttachmentRetry:
+  message: "Try again"
 composerAttachmentFailed:
   message: "{name} was not attached: {error}"
 composerStash:
@@ -4622,6 +4834,8 @@ composerPasteAttached:
   message: "Large paste attached as {name}"
 composerQuote:
   message: Quote
+composerQuoteAdded:
+  message: "{location} added to your message"
 composerQuoteClipped:
   message: "Quote shortened to {limit} characters"
 composerReferenceSession:
@@ -4746,6 +4960,14 @@ shortcutScopeReview:
   message: Review
 shortcutScopeDispatch:
   message: Dispatch bar
+quickTask:
+  message: "Quick task"
+shortcutScopeSystem:
+  message: "In every app"
+shortcutSystemTaken:
+  message: "{key} is taken by another app"
+shortcutSystemUnsupported:
+  message: "This computer cannot use {key} in every app"
 shortcutListDown:
   message: "Next row"
 shortcutListUp:
@@ -4796,8 +5018,14 @@ toolGroupSearches:
   message: "{count, plural, one {searched # time} other {searched # times}}"
 toolGroupOtherTools:
   message: "{count, plural, one {used # other tool} other {used # other tools}}"
+toolGroupFailed:
+  message: "{count, plural, one {# failed} other {# failed}}"
 toolGroupAnd:
   message: and
+turnStoppedAfter:
+  message: "Stopped after {time}"
+turnCutByExit:
+  message: "Kaji quit unexpectedly before this turn was done"
 turnSummaryDetails:
   message: View turn details
 usageResetsIn:
@@ -5791,6 +6019,27 @@ chatTurnCost:
   message: "Cost: {cost}"
 chatJumpToLatest:
   message: Jump to latest
+chatUnreadLine:
+  message: New
+  description: The label of the line in a conversation above what arrived while the user was away.
+messageCopied:
+  message: "Message copied"
+messageEdit:
+  message: "Edit and send again"
+messageResend:
+  message: "Send again"
+messageEditing:
+  message: "You are changing a message you sent. Sending it takes everything after it out of the conversation, and files stay as they are."
+messageResendTitle:
+  message: "Send this message again?"
+messageResendDescription:
+  message: "Everything after it leaves the conversation. Files stay as they are."
+messageResendRunning:
+  message: "The session is working and stops. Everything after the message leaves the conversation. Files stay as they are."
+messageGone:
+  message: "That message is no longer in the conversation. Send yours again to send it as a new one."
+messageBehindQueue:
+  message: "Other messages are waiting for this session. Send or remove them first."
 composerViewDiff:
   message: View diff
 workspaceResizePanes:
@@ -6044,6 +6293,10 @@ searchScopeAll:
   message: "All"
 searchEverywhere:
   message: "Search everywhere"
+ruleProposalTitle:
+  message: "Rule for later sessions in this project?"
+ruleProposalDecline:
+  message: "Not needed"
 taskRuleReview:
   message: "Review as rule"
 taskRuleBasis:
@@ -8478,3 +8731,11 @@ officeCellPlaceholder:
   message: "Value or =formula"
 officeEditText:
   message: "Edit text"
+browserReopenTab:
+  message: Reopen Closed Browser Tab
+shortcutPromptPrevious:
+  message: Previous Message You Sent
+shortcutPromptNext:
+  message: Next Message You Sent
+referenceCopy:
+  message: "Copy as reference"

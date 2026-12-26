@@ -89,6 +89,9 @@ func chatPane(cx *core.Scope, app *state.AppState, conversation *sessionConversa
 			// Conversation viewport
 			conversation.Viewport(cx, "session-conversation", 760, func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }, func() bool { return true }),
 
+			// Where the session stands, for a user who comes back to it
+			sessionRecap(cx, app),
+
 			// Review findings of a session under review
 			reviewRunBar(cx, app),
 		},
@@ -118,6 +121,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 			})
 		}
 	})
+	focusJoinedDraft(cx, app, state.ChatPaneMain, editor, app.ComposerDraft.Get)
 	// The composer stays under every pane; another pane taking the main view takes the keyboard from it, so that pane's keys (Review's j, k and mod+enter) work at once.
 	cx.Effect(func() {
 		if app.ActivePane.Get() != state.PaneChat {
@@ -151,6 +155,9 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		if app.Slot.DeniesOnSend() {
 			return locales.AttentionDenyPlaceholder(cx)
 		}
+		if isRunning() {
+			return runningPlaceholder(cx, app, app.SelectedSession().Provider)
+		}
 		return locales.ComposerPlaceholder(cx)
 	}
 	return core.View{
@@ -175,6 +182,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 				OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
 				Children: []core.Node{
 					queueRecovery(cx, app, app.SelectedSessionID.Get),
+					messageEditing(cx, app, app.SelectedSessionID.Get),
 					chatRecipient(cx, app, app.SelectedSessionID.Get, "main"),
 					promptRecall(cx, app, timeline.GetUntracked, composerFocused.Get),
 					core.Show{
@@ -184,20 +192,21 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 						},
 					},
 					chat.Composer{
-						TestID:          "session-composer",
-						Ref:             editor,
-						OnFocus:         func() { composerFocused.Set(true) },
-						OnBlur:          func() { composerFocused.Set(false) },
-						OnPaste:         app.AttachPasted,
-						State:           conv,
-						Draft:           app.ComposerDraft.Get,
-						OnDraftChange:   app.UpdateComposerDraft,
-						Label:           locales.ComposerPlaceholder(cx),
-						PlaceholderFunc: placeholder,
-						SendLabel:       locales.SessionSend(cx),
-						StopLabel:       locales.SessionStop(cx),
-						Running:         isRunning,
-						SendDisabled:    func() bool { return app.SelectedSessionMoved() || len(app.Chat.Uploads()) > 0 },
+						TestID:             "session-composer",
+						Ref:                editor,
+						OnFocus:            func() { composerFocused.Set(true) },
+						OnBlur:             func() { composerFocused.Set(false) },
+						OnPaste:            app.AttachPasted,
+						State:              conv,
+						Draft:              app.ComposerDraft.Get,
+						OnDraftChange:      app.UpdateComposerDraft,
+						SubmitBehaviorFunc: ReturnKey(cx, app),
+						Label:              locales.ComposerPlaceholder(cx),
+						PlaceholderFunc:    placeholder,
+						SendLabel:          locales.SessionSend(cx),
+						StopLabel:          locales.SessionStop(cx),
+						Running:            isRunning,
+						SendDisabled:       func() bool { return app.SelectedSessionMoved() || len(app.Chat.Uploads()) > 0 },
 						OnSend: func() {
 							if draft := app.ComposerDraft.GetUntracked(); !app.Slot.DenyWithReason(draft) {
 								app.SendPrompt(draft)
@@ -211,7 +220,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 								Children: []core.Node{
 									core.Each(app.PendingAttachments.Get, state.AttachmentKey,
 										func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
-											return ComposerAttachmentChip(cx, item(), func() { app.RemovePendingAttachment(item()) })
+											return ComposerAttachmentChip(cx, item(), func() { app.MarkUpComposerPicture(item()) }, func() { app.RemovePendingAttachment(item()) })
 										}),
 									uploadChips(app, app.Chat.Uploads),
 								},
@@ -337,7 +346,7 @@ func emptyChatState(cx *core.Scope, app *state.AppState) core.Node {
 func sentPicture(cx *core.Scope, app *state.AppState, att protocol.SessionAttachment) core.Node {
 	return motion.Button{
 		TestID:    "sent-picture",
-		LabelFunc: func() string { return nonEmpty(att.Name, filepath.Base(att.Path)) },
+		LabelFunc: func() string { return pictureName(cx, att) },
 		OnPress:   func(core.PressEvent) { app.LightboxAttachment.Set(&att) },
 		Style:     core.Style{CornerRadius: 8, Overflow: core.Hidden, FlexShrink: core.NoShrink},
 		Children:  []core.Node{HostImage(cx, app, att, core.Style{Width: core.Pt(120), Height: core.Pt(80)}, core.Cover)},
@@ -349,6 +358,12 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 	row := itemFn()
 	if row.Item.Limit != nil {
 		return turnLimitRow(cx, itemFn)
+	}
+	if r := row.Item.Retry; r != nil {
+		return turnRetryNotice(cx, *r)
+	}
+	if row.Item.Handover != nil {
+		return modelHandoverRow(cx, app, row.Item)
 	}
 	switch row.Item.Type {
 	case protocol.TimelineUserMessage:
@@ -362,10 +377,11 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 		})
 		promptText := core.NewMemo(cx, func() string { return itemFn().Item.Text })
 		hasAttachments := core.NewMemo(cx, func() bool { return len(itemFn().Item.Attachments) > 0 }).Get
+		actions, hovered := sentActions(cx, app, sessionID, itemFn), core.NewSignal(cx, false)
 		message := chat.Message{
 			Outgoing: true,
 			Children: []core.Node{
-				motion.Portrait("ceo", 32),
+				sentHead(cx, itemFn, actions, hovered.Get),
 				core.View{
 					Style: core.Style{MinWidth: core.Pt(0), MaxWidth: core.Pt(540), Margin: core.Edges{Top: 5}, Padding: core.Symmetric(10, 14), Gap: 7, CornerRadius: 14, Borders: core.Edges{Right: 3}},
 					StyleFunc: func() core.Style {
@@ -447,21 +463,11 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 				},
 			},
 		}
-		// The message's menu copies a link that opens its prompt as a new draft (T3 Code "Copy prompt link" on sent messages).
-		return core.View{Ref: ref, TestID: "user-message", Children: []core.Node{ui.ContextMenu{
-			Trigger: message,
-			Children: []core.Node{
-				motion.MenuItem{
-					TestID:   "message-copy-prompt-link",
-					Icon:     lucide.Link,
-					TextFunc: func() string { return locales.ComposerCopyPromptLink(cx) },
-					OnSelect: func() {
-						cx.SetClipboard(app.MessagePromptLink(core.Untracked(cx, sessionID), itemFn().Item.Text))
-						app.NotifyInfo(locales.ComposerPromptLinkCopied(cx))
-					},
-				},
-			},
-		}}}
+		menu := make([]core.Node, 0, len(actions))
+		for _, a := range actions {
+			menu = append(menu, a.menuItem(cx, "message-"))
+		}
+		return core.View{Ref: ref, TestID: "user-message", OnMouseEnter: func(core.MouseEvent) { hovered.Set(true) }, OnMouseLeave: func(core.MouseEvent) { hovered.Set(false) }, Children: []core.Node{ui.ContextMenu{Trigger: message, Children: menu}}}
 
 	case protocol.TimelineReasoning:
 		return chat.Reasoning{
@@ -493,7 +499,6 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 		expanded := core.NewMemo(cx, func() bool { return app.Chat.Disclosure.Get()[key()] && hasOut() }).Get
 		toolName := core.NewMemo(cx, func() string { return itemFn().Item.ToolName }).Get
 		toolSum := core.NewMemo(cx, func() string { return toolSummary(itemFn().Item.Detail) }).Get
-		toolStatus := core.NewMemo(cx, func() string { return string(itemFn().Item.ToolStatus) }).Get
 		subagentID := core.NewMemo(cx, func() string { return providerSubagentFor(app, itemFn()) }).Get
 		toggle := func(core.PressEvent) {
 			if !core.Untracked(cx, hasOut) {
@@ -517,8 +522,13 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 			},
 			Children: []core.Node{
 				motion.Button{
-					LabelFunc: toolName,
-					OnPress:   toggle,
+					LabelFunc: func() string {
+						if status := theme.ToolStatusLabel(cx, itemFn().Item); status != "" {
+							return toolName() + ", " + status
+						}
+						return toolName()
+					},
+					OnPress: toggle,
 					Style: core.Style{
 						Direction:      core.Row,
 						AlignItems:     core.AlignCenter,
@@ -547,9 +557,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 						core.View{
 							Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: core.NoShrink},
 							Children: []core.Node{
-								motion.Badge{
-									TextFunc: toolStatus,
-								},
+								theme.ToolStatusMark(cx, func() protocol.TimelineItem { return itemFn().Item }),
 								core.Show{
 									When: func() bool { return subagentID() != "" },
 									Then: func(cx *core.Scope) core.Node {
@@ -593,7 +601,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 								return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
 							},
 							Children: []core.Node{
-								selectableToolLog(cx, output, conv),
+								selectableToolLog(cx, output, func() bool { return itemFn().Item.ToolStatus == protocol.ToolCallRunning }, conv),
 							},
 						}
 					},
@@ -694,6 +702,9 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 
 	case protocol.TimelineRestack:
 		return restackTimelineCard(cx, app, itemFn)
+
+	case protocol.TimelineTurnInterrupted:
+		return TurnInterruptedRow(cx, itemFn)
 
 	default:
 		return core.View{
@@ -891,7 +902,8 @@ func isFileLinkPathByte(b byte) bool { return fileLinkPathByteTable[b] }
 
 func isFileLinkExt(ext string) bool {
 	switch ext {
-	case "go", "ts", "tsx", "js", "jsx", "py", "rs", "md", "yaml", "yml", "json", "toml", "sh", "css", "html", "sql":
+	case "go", "ts", "tsx", "js", "jsx", "py", "rs", "md", "yaml", "yml", "json", "toml", "sh", "css", "html", "sql",
+		"c", "h", "cc", "cpp", "hpp", "cs", "m", "mm", "swift", "kt", "kts", "java", "rb", "php", "lua", "dart", "vue", "svelte", "scss", "proto", "xml", "txt":
 		return true
 	}
 	return false
@@ -901,29 +913,17 @@ func isValidFileLinkToken(tok string) bool {
 	if len(tok) < 4 {
 		return false
 	}
-	end := len(tok)
-	// Strip up to two optional :<digits> suffixes.
-	for range 2 {
-		colon := strings.LastIndexByte(tok[:end], ':')
-		if colon < 0 {
-			break
-		}
-		if colon == end-1 {
-			return false
-		}
-		for i := colon + 1; i < end; i++ {
-			if tok[i] < '0' || tok[i] > '9' {
-				return false
-			}
-		}
-		end = colon
+	file := tok
+	// Skip scanning for a line/range suffix if the trailing byte is not a digit.
+	if last := tok[len(tok)-1]; last >= '0' && last <= '9' {
+		file, _ = chatview.SplitPlace(tok)
 	}
-	dot := strings.LastIndexByte(tok[:end], '.')
-	if dot <= 0 || !isFileLinkExt(tok[dot+1:end]) {
+	dot := strings.LastIndexByte(file, '.')
+	if dot <= 0 || !isFileLinkExt(file[dot+1:]) {
 		return false
 	}
 	for i := 0; i < dot; i++ {
-		if !isFileLinkPathByte(tok[i]) {
+		if !isFileLinkPathByte(file[i]) {
 			return false
 		}
 	}
@@ -931,6 +931,9 @@ func isValidFileLinkToken(tok string) bool {
 }
 
 func extractFileLinkTokens(text string) []string {
+	if len(text) < 6 {
+		return nil
+	}
 	pos := strings.IndexByte(text, '`')
 	if pos < 0 {
 		return nil

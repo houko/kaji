@@ -1,6 +1,8 @@
 package protocol
 
 import (
+	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -502,6 +504,34 @@ type SlashCommand struct {
 // DefaultSwarmMaxLoad is the DaemonConfig.SwarmMaxLoad of a daemon that sets none.
 const DefaultSwarmMaxLoad = 85
 
+// How large a swarm may be. The defaults hold until the user raises them, up to the ceilings; the session that leads a swarm cannot.
+const (
+	DefaultSwarmMaxTasks   = 32
+	MaxSwarmTasks          = 200
+	DefaultSwarmMaxWorkers = 8
+	MaxSwarmWorkers        = 64
+)
+
+// SwarmTaskCap is the most tasks a swarm this daemon leads may have.
+func (c DaemonConfig) SwarmTaskCap() int { return cmp.Or(c.SwarmMaxTasks, DefaultSwarmMaxTasks) }
+
+// SwarmWorkerCap is the most workers of a swarm this daemon leads that may run at once.
+func (c DaemonConfig) SwarmWorkerCap() int { return cmp.Or(c.SwarmMaxWorkers, DefaultSwarmMaxWorkers) }
+
+// ValidateSwarmSettings checks the limits of swarms.
+func ValidateSwarmSettings(c DaemonConfig) error {
+	if c.SwarmMaxLoad < 0 {
+		return fmt.Errorf("swarm_max_load must be a percentage above 0, or 0 for the default of %d", DefaultSwarmMaxLoad)
+	}
+	if n := c.SwarmMaxTasks; n != 0 && (n < 2 || n > MaxSwarmTasks) {
+		return fmt.Errorf("swarm_max_tasks must be 2 to %d, or 0 for the default of %d", MaxSwarmTasks, DefaultSwarmMaxTasks)
+	}
+	if n := c.SwarmMaxWorkers; n < 0 || n > MaxSwarmWorkers {
+		return fmt.Errorf("swarm_max_workers must be 1 to %d, or 0 for the default of %d", MaxSwarmWorkers, DefaultSwarmMaxWorkers)
+	}
+	return nil
+}
+
 // DaemonConfig holds mutable daemon settings persisted at $KAJI_HOME/config.yaml.
 type DaemonConfig struct {
 	ListenAddr       string                      `json:"listenAddr" yaml:"listen_addr"`
@@ -551,6 +581,10 @@ type DaemonConfig struct {
 	TurnStallMinutes int `json:"turnStallMinutes" yaml:"turn_stall_minutes"`
 	// TurnRepeatCalls stops a running turn that made one tool call this many times in a row with the same input and the same result (0 disables, else MinTurnRepeatCalls to MaxTurnRepeatCalls). Tools that wait, look for a change or act on a page, a screen or a terminal do not count.
 	TurnRepeatCalls int `json:"turnRepeatCalls" yaml:"turn_repeat_calls"`
+	// TurnRetries is how often in a row a running turn is tried again after its agent gave up on an overloaded service or a lost connection (0 disables, at most MaxTurnRetries).
+	TurnRetries int `json:"turnRetries" yaml:"turn_retries"`
+	// BackupModels go on, in this order, with a turn whose own model fails for good, such as with a used-up quota, a refused login or a service that stays down. None by default: a model of another provider gets the conversation's history.
+	BackupModels []BackupModel `json:"backupModels" yaml:"backup_models,omitempty"`
 	// TurnMaxMinutes stops a running turn after this many minutes (0 disables, at most MaxTurnMaxMinutes); time spent waiting for the user or with the machine asleep does not count. Sessions can override it (SessionLimits).
 	TurnMaxMinutes int `json:"turnMaxMinutes,omitempty" yaml:"turn_max_minutes,omitempty"`
 	// TurnMaxCostUSD stops a running turn once its reported cost reaches this many USD (0 disables); providers that report no cost are not limited.
@@ -563,6 +597,10 @@ type DaemonConfig struct {
 	ChildSessionModel ChildSessionModel `json:"childSessionModel" yaml:"child_session_model,omitempty"`
 	// SwarmMaxLoad is the share of a host's cores, in percent, up to which a swarm this daemon leads starts further workers there; 0 means DefaultSwarmMaxLoad.
 	SwarmMaxLoad int `json:"swarmMaxLoad,omitempty" yaml:"swarm_max_load,omitempty"`
+	// SwarmMaxTasks is the most tasks of a swarm this daemon leads; 0 means DefaultSwarmMaxTasks. Read it through SwarmTaskCap.
+	SwarmMaxTasks int `json:"swarmMaxTasks,omitempty" yaml:"swarm_max_tasks,omitempty"`
+	// SwarmMaxWorkers is the most workers of such a swarm that run at once, on all hosts together; 0 means DefaultSwarmMaxWorkers. Read it through SwarmWorkerCap.
+	SwarmMaxWorkers int `json:"swarmMaxWorkers,omitempty" yaml:"swarm_max_workers,omitempty"`
 	// UsageLimitAutoResume continues a session automatically when the account usage limit its turn hit resets; on by default, and each session's banner can cancel or re-arm it.
 	UsageLimitAutoResume bool `json:"usageLimitAutoResume" yaml:"usage_limit_auto_resume"`
 	// AutoCompact compacts a session's provider context once a finished turn used its threshold share of the context window; off by default, and each session can override it.
@@ -585,6 +623,10 @@ type DaemonConfig struct {
 	Bots BotsConfig `json:"bots" yaml:"bots,omitempty"`
 	// EventWebhook is where the daemon posts what its sessions and its machine do. It is only set in config.yaml: its URL and secret are credentials, so clients neither see nor replace it.
 	EventWebhook EventWebhookConfig `json:"-" yaml:"event_webhook,omitempty"`
+	// ControlCenter makes the daemon report on its connected hosts too. It is only set in config.yaml, for the same reason.
+	ControlCenter ControlCenterConfig `json:"-" yaml:"control_center,omitempty"`
+	// Rollout is where `kaji rollout` puts its builds. It is only set in config.yaml: only the command on this computer reads it.
+	Rollout RolloutConfig `json:"-" yaml:"rollout,omitempty"`
 }
 
 // ChildSessionModel is a provider with one of its models and thinking levels, each its own default when empty.

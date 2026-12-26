@@ -146,11 +146,11 @@ func TestClassifyLinkAndDirectSearchFastPathParity(t *testing.T) {
 		root string
 		want Link
 	}{
-		{"file:///repo/kaji/README.md#L10", "/repo/kaji", Link{Kind: LinkFile, Path: "README.md", Line: 10}},
-		{"file:///other/a//b/../c.go#L42-L50", "/repo/kaji", Link{Kind: LinkFile, Path: "/other/a/c.go", Line: 42}},
-		{"file:///repo/kaji/with%20space.md#L3", "/repo/kaji", Link{Kind: LinkFile, Path: "with space.md", Line: 3}},
-		{"./apps/kaji/main.go:12:4", "/repo/kaji", Link{Kind: LinkFile, Path: "apps/kaji/main.go", Line: 12}},
-		{"apps/kaji/main.go:12-20", "/repo/kaji", Link{Kind: LinkFile, Path: "apps/kaji/main.go", Line: 12}},
+		{"file:///repo/kaji/README.md#L10", "/repo/kaji", Link{Kind: LinkFile, Path: "README.md", Place: Place{Line: 10}}},
+		{"file:///other/a//b/../c.go#L42-L50", "/repo/kaji", Link{Kind: LinkFile, Path: "/other/a/c.go", Place: Place{Line: 42, EndLine: 50}}},
+		{"file:///repo/kaji/with%20space.md#L3", "/repo/kaji", Link{Kind: LinkFile, Path: "with space.md", Place: Place{Line: 3}}},
+		{"./apps/kaji/main.go:12:4", "/repo/kaji", Link{Kind: LinkFile, Path: "apps/kaji/main.go", Place: Place{Line: 12, Column: 4}}},
+		{"apps/kaji/main.go:12-20", "/repo/kaji", Link{Kind: LinkFile, Path: "apps/kaji/main.go", Place: Place{Line: 12, EndLine: 20}}},
 		{"https://example.com/a:10", "/repo/kaji", Link{Kind: LinkExternal, URL: "https://example.com/a:10"}},
 	}
 	for _, tc := range cases {

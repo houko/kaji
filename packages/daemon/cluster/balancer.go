@@ -705,8 +705,8 @@ func (b *Balancer) roll(ctx context.Context, action string, target devrelease.Da
 	switch {
 	case err == nil:
 		b.finishRollout(protocol.RolloutDone, "")
-	case errors.As(err, &busy) && action == protocol.ClusterUpdate:
-		// The updater tries again.
+	case errors.As(err, &busy) && (action == protocol.ClusterUpdate || action == protocol.ClusterDeploy):
+		// The updater or the rollout tries again.
 		b.finishRollout(protocol.RolloutWaiting, err.Error())
 	default:
 		b.finishRollout(protocol.RolloutFailed, err.Error())

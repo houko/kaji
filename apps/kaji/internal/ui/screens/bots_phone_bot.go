@@ -239,7 +239,7 @@ func botLines(rows []protocol.TimelineRow) []botLine {
 	return out
 }
 
-// botPhoneMessage is something said in a bot's conversation: the owner's at the right, the bot's across the page, and what it failed at in one line.
+// botPhoneMessage is something said in a bot's conversation: the owner's at the right, the bot's across the page, and what it failed at or that its turn was cut short in one line.
 func botPhoneMessage(cx *core.Scope, item func() protocol.TimelineItem) core.Node {
 	colors := phone.ColorsOf(cx)
 	switch item().Type {
@@ -250,6 +250,8 @@ func botPhoneMessage(cx *core.Scope, item func() protocol.TimelineItem) core.Nod
 			core.View{Style: core.Style{Padding: core.Edges{Top: 2}}, Children: []core.Node{theme.Icon(lucide.CircleAlert, 16, colors.Danger)}},
 			phone.Label(func() string { return strings.TrimSpace(item().Text) }, phone.TypeBody.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Danger, 0),
 		}}
+	case protocol.TimelineTurnInterrupted:
+		return workspace.PhoneTurnInterrupted(cx, item)
 	}
 	return phoneMarkdown(func() string { return strings.TrimSpace(item().Text) })
 }

@@ -9,8 +9,11 @@ import (
 	"image"
 	"image/color"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -200,6 +203,144 @@ type memory map[string][]byte
 
 func (m memory) SaveCanvas(id string, data []byte) error { m[id] = data; return nil }
 func (m memory) LoadCanvas(id string) ([]byte, error)    { return m[id], nil }
+
+// counting is a store that counts the saves and fails while broken.
+type counting struct {
+	mu     sync.Mutex
+	saves  int
+	broken bool
+}
+
+func (c *counting) SaveCanvas(string, []byte) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.saves++
+	if c.broken {
+		return errors.New("disk full")
+	}
+	return nil
+}
+func (c *counting) LoadCanvas(string) ([]byte, error) { return nil, nil }
+
+// at waits until the clock of a board stands still and returns what it shows and how often the picture was saved.
+func (c *counting) at(t *testing.T, b *Board) (clock int64, saves int) {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); ; {
+		before := b.Whole().T
+		time.Sleep(6 * Tick)
+		if now := b.Whole().T; now == before {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			return now, c.saves
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the clock never stands still")
+		}
+	}
+}
+
+func TestClockStandsStillWhilePaintersThink(t *testing.T) {
+	st := &counting{}
+	boards := NewBoards(st)
+	if err := boards.Open("lead", 0, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := boards.Get("lead")
+	line := Stroke{Color: "#aabbcc", Width: 9, Points: []Point{{640, 700}, {700, 650}}}
+	w, err := boards.Painter("lead", "se-1", "Sky")
+	if err != nil {
+		t.Fatal(err)
+	}
+	queue(t, w, line)
+	clock, saves := st.at(t, b)
+	if clock == 0 || saves != 2 {
+		t.Fatalf("%d ms, %d saves, want one for opening and one for the stroke", clock, saves)
+	}
+	if again, n := st.at(t, b); again != clock || n != saves {
+		t.Fatalf("an idle board went from %d to %d ms and from %d to %d saves", clock, again, saves, n)
+	}
+
+	// New strokes, a new pointer and one that leaves each wake it.
+	queue(t, w, line)
+	drawn, saves := st.at(t, b)
+	if drawn <= clock || saves != 3 || len(b.Whole().Lines) != 2 {
+		t.Fatalf("a stroke after the pause: %d ms, %d saves, %d lines", drawn, saves, len(b.Whole().Lines))
+	}
+	frames, stop := b.Watch()
+	defer stop()
+	<-frames
+	if _, err := boards.Painter("lead", "se-2", "Sea"); err != nil {
+		t.Fatal(err)
+	}
+	if f := <-frames; len(f.Workers) != 1 || f.Workers[0].Name != "Sea" {
+		t.Fatalf("a pointer joined, but %+v", f)
+	}
+	st.at(t, b)
+	boards.Drop("se-2")
+	if f := <-frames; len(f.Workers) != 1 || !f.Workers[0].Gone {
+		t.Fatalf("a painter was deleted, but %+v", f)
+	}
+	boards.Leave("lead", "se-1")
+	if f := <-frames; len(f.Workers) != 1 || !f.Workers[0].Gone {
+		t.Fatalf("the last pointer left, but %+v", f)
+	}
+}
+
+func TestStoppedPointerIsSeenLeaving(t *testing.T) {
+	boards := NewBoards(memory{})
+	if err := boards.Open("lead", 0, 0, false); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := boards.Get("lead")
+	frames, stop := b.Watch()
+	defer stop()
+	for i := range 20 {
+		w, err := boards.Painter("lead", fmt.Sprint("se-", i), "Sky")
+		if err != nil {
+			t.Fatal(err)
+		}
+		queue(t, w, Stroke{Color: "#aabbcc", Width: 9, Points: []Point{{0, 0}, {1000, 700}}})
+		time.Sleep(Tick + time.Duration(i)*time.Millisecond)
+		boards.Leave("lead", fmt.Sprint("se-", i))
+		w.Stop()
+		for deadline := time.After(5 * time.Second); ; {
+			select {
+			case f := <-frames:
+				if !slices.ContainsFunc(f.Workers, func(w WorkerInfo) bool { return w.ID == i && w.Gone }) {
+					continue
+				}
+			case <-deadline:
+				t.Fatalf("viewers never saw pointer %d leave", i)
+			}
+			break
+		}
+	}
+}
+
+func TestPictureIsSavedOnceTheStoreWorksAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		st := &counting{}
+		boards := NewBoards(st)
+		if err := boards.Open("lead", 0, 0, false); err != nil {
+			t.Fatal(err)
+		}
+		w, err := boards.Painter("lead", "se-1", "Sky")
+		if err != nil {
+			t.Fatal(err)
+		}
+		breaks := func(v bool) (saves int) { st.mu.Lock(); defer st.mu.Unlock(); st.broken = v; return st.saves }
+		breaks(true)
+		queue(t, w, Stroke{Color: "#aabbcc", Width: 9, Points: []Point{{640, 700}, {700, 650}}})
+		time.Sleep(2 * time.Second)
+		failed := breaks(false)
+		time.Sleep(time.Minute)
+		if saves := breaks(false); failed != 2 || saves != 3 {
+			t.Errorf("%d saves, then %d", failed, saves)
+		}
+		boards.Forget("lead")
+		time.Sleep(time.Second) // the clock ends
+	})
+}
 
 func TestBoardsKeepTheirPictures(t *testing.T) {
 	st := memory{}

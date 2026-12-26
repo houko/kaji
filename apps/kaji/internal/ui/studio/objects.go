@@ -270,7 +270,7 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 					continue
 				}
 			}
-			if _, _, ok := local.IntersectAABB(pp.meshBounds); !ok {
+			if near, _, ok := local.IntersectAABB(pp.meshBounds); !ok || near >= limit {
 				continue
 			}
 			mesh := &pp.mesh
@@ -317,12 +317,35 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 			}
 		}
 	}
+	// Test hit room groups front-to-back so closer hits tighten limit and skip occluded rooms.
+	type groupHit struct {
+		idx  int
+		near float32
+	}
+	var hitBuf [16]groupHit
+	hits := hitBuf[:0]
 	for gi := range s.pickableGroups {
 		g := &s.pickableGroups[gi]
 		near, _, hit := ray.IntersectAABB(g.box)
 		if !hit || near >= limit {
 			continue
 		}
+		hits = append(hits, groupHit{idx: gi, near: near})
+	}
+	for i := 1; i < len(hits); i++ {
+		cur := hits[i]
+		j := i - 1
+		for j >= 0 && hits[j].near > cur.near {
+			hits[j+1] = hits[j]
+			j--
+		}
+		hits[j+1] = cur
+	}
+	for _, gh := range hits {
+		if gh.near >= limit {
+			break
+		}
+		g := &s.pickableGroups[gh.idx]
 		for idx := g.start; idx < g.end; idx++ {
 			testEntry(&entries[idx])
 		}

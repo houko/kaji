@@ -284,6 +284,7 @@ func (m *Manager) noteTurnUsage(la *liveSession, turnID string, u protocol.Sessi
 		delta = u.TotalCostUSD
 	}
 	la.limits.lastCost = u.TotalCostUSD
+	la.usage.spend.cost += delta
 	la.mu.Unlock()
 
 	m.limits.mu.Lock()
@@ -573,6 +574,7 @@ func createLimits(req protocol.CreateSessionRequest, cfg protocol.DaemonConfig) 
 func (s *managerSink) OnUsage(usage protocol.SessionUsage) {
 	s.la.mu.Lock()
 	s.la.snap.Usage = &usage
+	s.la.usage.spend.tokens = usage
 	s.la.mu.Unlock()
 	s.mgr.noteTurnUsage(s.la, s.turnID, usage)
 }

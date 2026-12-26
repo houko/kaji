@@ -694,3 +694,79 @@ func TestMergeBaseCacheAndGitAttributesCoherence(t *testing.T) {
 		t.Fatalf("missing a.go in diff: %+v", d2.Files)
 	}
 }
+
+func TestBranchDiffCacheCoherenceAndImmutability(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	testGit := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Test",
+			"GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=Test",
+			"GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	testGit("init", "-b", "main")
+	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte("package a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	testGit("add", "-A")
+	testGit("commit", "-m", "c1")
+
+	testGit("checkout", "-b", "feat/cache")
+	if err := os.WriteFile(filepath.Join(dir, "a.go"), []byte("package a\n// feat 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	testGit("add", "-A")
+	testGit("commit", "-m", "feat 1")
+
+	svc := NewService()
+	opts := DiffOptions{Mode: protocol.DiffModeBranchBase, BaseRef: "main"}
+	r1, err := svc.DiffWithOptions(ctx, dir, opts)
+	if err != nil || len(r1.Files) != 1 || r1.Files[0].Path != "a.go" || r1.Files[0].Generated {
+		t.Fatalf("first branch diff: %+v err=%v", r1, err)
+	}
+	// Mutating caller's slice must not affect cached entry.
+	r1.Files[0].Path = "MUTATED"
+	r2, err := svc.DiffWithOptions(ctx, dir, opts)
+	if err != nil || len(r2.Files) != 1 || r2.Files[0].Path != "a.go" {
+		t.Fatalf("cached branch diff mutated: %+v err=%v", r2, err)
+	}
+
+	// Adding a new commit must immediately invalidate cached branch diff.
+	if err := os.WriteFile(filepath.Join(dir, "b.go"), []byte("package b\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	testGit("add", "-A")
+	testGit("commit", "-m", "feat 2")
+	r3, err := svc.DiffWithOptions(ctx, dir, opts)
+	if err != nil || len(r3.Files) != 2 {
+		t.Fatalf("after second commit: got %d files, err=%v", len(r3.Files), err)
+	}
+
+	// Editing .gitattributes must immediately reflect in cached branch diff.
+	if err := os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte("b.go linguist-generated\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	r4, err := svc.DiffWithOptions(ctx, dir, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bGen bool
+	for _, f := range r4.Files {
+		if f.Path == "b.go" {
+			bGen = f.Generated
+		}
+	}
+	if !bGen {
+		t.Fatalf("expected b.go marked generated after .gitattributes edit: %+v", r4.Files)
+	}
+}

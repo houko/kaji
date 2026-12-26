@@ -340,11 +340,8 @@ func TestKajiAgentResumesItsConversation(t *testing.T) {
 	}
 
 	sink := newRecordingSink()
-	if _, err := p.RunTurn(kajiTestContext(t), TurnRequest{Cwd: cwd, Prompt: "hello", Resume: &protocol.SessionPersistenceHandle{ProviderSessionID: "gone"}, Background: noBackground{}}, sink); err != nil {
-		t.Fatal(err)
-	}
-	if len(sink.notices) != 1 {
-		t.Fatalf("notices = %v, want one about the missing conversation", sink.notices)
+	if _, err := p.RunTurn(kajiTestContext(t), TurnRequest{Cwd: cwd, Prompt: "hello", Resume: &protocol.SessionPersistenceHandle{ProviderSessionID: "gone"}, Background: noBackground{}}, sink); !errors.As(err, new(*SessionLostError)) {
+		t.Fatalf("err = %v, want the missing conversation told", err)
 	}
 	if _, err := p.RunTurn(kajiTestContext(t), TurnRequest{Cwd: cwd, Prompt: "hello", Resume: &protocol.SessionPersistenceHandle{ProviderSessionID: "../escape"}}, sink); err == nil {
 		t.Fatal("a session outside the folder was accepted")

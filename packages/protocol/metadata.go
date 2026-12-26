@@ -12,6 +12,8 @@ const (
 type MetadataGenerationConfig struct {
 	Providers    []MetadataGenerationProvider `json:"providers,omitempty" yaml:"providers,omitempty"`
 	Instructions string                       `json:"instructions,omitempty" yaml:"instructions,omitempty"`
+	// SkipRecaps switches off the recaps of sessions the user comes back to (see SessionRecap).
+	SkipRecaps bool `json:"skipRecaps,omitempty" yaml:"skip_recaps,omitempty"`
 }
 
 // MetadataGenerationProvider is one candidate in a Manual metadata generation list. Model and ThinkingOptionID are optional; an empty Model uses the provider's default model.

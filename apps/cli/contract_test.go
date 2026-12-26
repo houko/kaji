@@ -153,7 +153,14 @@ func TestLocalCommandsHeedKajiHost(t *testing.T) {
 		{"daemon", "service", "install"},
 		{"daemon", "service", "uninstall"},
 		{"daemon", "service", "status"},
+		{"daemon", "backup", "list"},
+		{"daemon", "backup", "create"},
+		{"daemon", "backup", "restore", "x", "--yes"},
 		{"onboard", "--start=false"},
+		{"rollout", "watch"},
+		{"rollout", "now"},
+		{"rollout", "status"},
+		{"rollout", "apply"},
 	} {
 		if out, err := runCLI(t, args...); err == nil || !strings.Contains(err.Error(), "--home instead of --host or $KAJI_HOST") {
 			t.Errorf("kaji %v with $KAJI_HOST: %v\n%s", args, err, out)

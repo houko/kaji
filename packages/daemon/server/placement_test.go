@@ -219,6 +219,7 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.Placement = protocol.PlacementConfig{MaxSessions: 3, MaxCPUPercent: 50}
+	cfg.BackupModels = []protocol.BackupModel{{Provider: "demo", Model: "kaji-careful"}}
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -227,6 +228,8 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	_ = json.Unmarshal(raw, &old)
 	delete(old, "placement")
 	delete(old, "turnRepeatCalls")
+	delete(old, "turnRetries")
+	delete(old, "backupModels")
 	if err := cl.Call(ctx, protocol.MsgDaemonConfigSetReq, old, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -235,5 +238,19 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	}
 	if got := d.cfgMgr.Config().TurnRepeatCalls; got != protocol.DefaultTurnRepeatCalls {
 		t.Errorf("turn_repeat_calls is now %d", got)
+	}
+	if got := d.cfgMgr.Config().TurnRetries; got != protocol.DefaultTurnRetries {
+		t.Errorf("turn_retries is now %d", got)
+	}
+	if got := d.cfgMgr.Config().BackupModels; len(got) != 1 {
+		t.Errorf("backup_models are now %+v", got)
+	}
+	cfg.BackupModels = append(cfg.BackupModels, cfg.BackupModels[0])
+	if _, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
+		t.Error("a list with the same model twice was accepted")
+	}
+	cfg.BackupModels = nil
+	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil || len(d.cfgMgr.Config().BackupModels) != 0 {
+		t.Errorf("the list was not cleared: %+v, %v", d.cfgMgr.Config().BackupModels, err)
 	}
 }

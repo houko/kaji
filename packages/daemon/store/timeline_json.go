@@ -180,6 +180,8 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 		it.Stall != nil ||
 		it.Repeat != nil ||
 		it.Limit != nil ||
+		it.Retry != nil ||
+		it.Handover != nil ||
 		it.TurnDiff != nil ||
 		it.TurnUsage != nil ||
 		len(it.PluginData) > 0 ||
@@ -325,6 +327,10 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 		dst = append(dst, `,"visualHeight":`...)
 		dst = strconv.AppendInt(dst, int64(it.VisualHeight), 10)
 	}
+	if it.Interrupted != "" {
+		dst = append(dst, `,"interrupted":`...)
+		dst = appendJSONString(dst, it.Interrupted)
+	}
 	dst = append(dst, '}')
 	return dst, true
 }
@@ -369,6 +375,8 @@ func internTimelineItemType(s string) protocol.TimelineItemType {
 		return protocol.TimelineProviderSwitch
 	case string(protocol.TimelineUsageResumed):
 		return protocol.TimelineUsageResumed
+	case string(protocol.TimelineModelBackup):
+		return protocol.TimelineModelBackup
 	case string(protocol.TimelineVisual):
 		return protocol.TimelineVisual
 	case string(protocol.TimelineGoalTurn):
@@ -381,6 +389,8 @@ func internTimelineItemType(s string) protocol.TimelineItemType {
 		return protocol.TimelinePromptCanceled
 	case string(protocol.TimelineRestack):
 		return protocol.TimelineRestack
+	case string(protocol.TimelineTurnInterrupted):
+		return protocol.TimelineTurnInterrupted
 	default:
 		return protocol.TimelineItemType(s)
 	}
@@ -488,6 +498,10 @@ func parseHex4(s string, i int) (rune, bool) {
 // parseJSONStringValue parses a JSON string or null starting at s[i].
 // Unescaped strings return a zero-allocation substring of s.
 func parseJSONStringValue(s string, i int) (val string, isNull bool, next int, ok bool) {
+	return parseJSONStringValueSlab(s, i, nil)
+}
+
+func parseJSONStringValueSlab(s string, i int, slab *detailSlab) (val string, isNull bool, next int, ok bool) {
 	if i >= len(s) {
 		return "", false, i, false
 	}
@@ -508,7 +522,7 @@ func parseJSONStringValue(s string, i int) (val string, isNull bool, next int, o
 			return s[start:i], false, i + 1, true
 		}
 		if c == '\\' {
-			return unescapeJSONStringValue(s, start, i)
+			return unescapeJSONStringValueSlab(s, start, i, slab)
 		}
 		if c < 0x20 || c >= utf8.RuneSelf {
 			if c < 0x20 {
@@ -527,15 +541,19 @@ func parseJSONStringValue(s string, i int) (val string, isNull bool, next int, o
 	return "", false, i, false
 }
 
-func unescapeJSONStringValue(s string, start, firstEsc int) (val string, isNull bool, next int, ok bool) {
-	// Find closing quote while estimating output length, or build directly into a buffer.
+func unescapeJSONStringValueSlab(s string, start, firstEsc int, slab *detailSlab) (val string, isNull bool, next int, ok bool) {
 	bp := getTimelineJSONBuf()
 	buf := append((*bp)[:0], s[start:firstEsc]...)
 	i := firstEsc
 	for i < len(s) {
 		c := s[i]
 		if c == '"' {
-			out := string(buf)
+			var out string
+			if slab != nil && len(buf) <= 4096 {
+				out = slab.allocString(buf)
+			} else {
+				out = string(buf)
+			}
 			*bp = buf
 			putTimelineJSONBuf(bp)
 			return out, false, i + 1, true
@@ -676,7 +694,7 @@ func parseJSONBoolValue(s string, i int) (val bool, isNull bool, next int, ok bo
 	return false, false, i, false
 }
 
-func parseToolCallDetailFast(s string, i int, d *protocol.ToolCallDetail) (int, bool) {
+func parseToolCallDetailFast(s string, i int, d *protocol.ToolCallDetail, slab *detailSlab) (int, bool) {
 	if i >= len(s) || s[i] != '{' {
 		return i, false
 	}
@@ -696,7 +714,7 @@ func parseToolCallDetailFast(s string, i int, d *protocol.ToolCallDetail) (int, 
 		i = skipJSONWS(s, i+1)
 		switch key {
 		case "type":
-			v, isNull, n, ok := parseJSONStringValue(s, i)
+			v, isNull, n, ok := parseJSONStringValueSlab(s, i, slab)
 			if !ok {
 				return i, false
 			}
@@ -705,7 +723,7 @@ func parseToolCallDetailFast(s string, i int, d *protocol.ToolCallDetail) (int, 
 			}
 			i = n
 		case "command":
-			v, isNull, n, ok := parseJSONStringValue(s, i)
+			v, isNull, n, ok := parseJSONStringValueSlab(s, i, slab)
 			if !ok {
 				return i, false
 			}
@@ -714,7 +732,7 @@ func parseToolCallDetailFast(s string, i int, d *protocol.ToolCallDetail) (int, 
 			}
 			i = n
 		case "cwd":
-			v, isNull, n, ok := parseJSONStringValue(s, i)
+			v, isNull, n, ok := parseJSONStringValueSlab(s, i, slab)
 			if !ok {
 				return i, false
 			}
@@ -734,11 +752,15 @@ func parseToolCallDetailFast(s string, i int, d *protocol.ToolCallDetail) (int, 
 				if int64(iv) != v {
 					return i, false
 				}
-				d.ExitCode = &iv
+				if slab != nil {
+					d.ExitCode = slab.allocInt(iv)
+				} else {
+					d.ExitCode = &iv
+				}
 			}
 			i = n
 		case "output":
-			v, isNull, n, ok := parseJSONStringValue(s, i)
+			v, isNull, n, ok := parseJSONStringValueSlab(s, i, slab)
 			if !ok {
 				return i, false
 			}
@@ -747,7 +769,7 @@ func parseToolCallDetailFast(s string, i int, d *protocol.ToolCallDetail) (int, 
 			}
 			i = n
 		case "filePath":
-			v, isNull, n, ok := parseJSONStringValue(s, i)
+			v, isNull, n, ok := parseJSONStringValueSlab(s, i, slab)
 			if !ok {
 				return i, false
 			}
@@ -756,7 +778,7 @@ func parseToolCallDetailFast(s string, i int, d *protocol.ToolCallDetail) (int, 
 			}
 			i = n
 		case "oldString":
-			v, isNull, n, ok := parseJSONStringValue(s, i)
+			v, isNull, n, ok := parseJSONStringValueSlab(s, i, slab)
 			if !ok {
 				return i, false
 			}
@@ -765,7 +787,7 @@ func parseToolCallDetailFast(s string, i int, d *protocol.ToolCallDetail) (int, 
 			}
 			i = n
 		case "newString":
-			v, isNull, n, ok := parseJSONStringValue(s, i)
+			v, isNull, n, ok := parseJSONStringValueSlab(s, i, slab)
 			if !ok {
 				return i, false
 			}
@@ -774,7 +796,7 @@ func parseToolCallDetailFast(s string, i int, d *protocol.ToolCallDetail) (int, 
 			}
 			i = n
 		case "content":
-			v, isNull, n, ok := parseJSONStringValue(s, i)
+			v, isNull, n, ok := parseJSONStringValueSlab(s, i, slab)
 			if !ok {
 				return i, false
 			}
@@ -783,7 +805,7 @@ func parseToolCallDetailFast(s string, i int, d *protocol.ToolCallDetail) (int, 
 			}
 			i = n
 		case "query":
-			v, isNull, n, ok := parseJSONStringValue(s, i)
+			v, isNull, n, ok := parseJSONStringValueSlab(s, i, slab)
 			if !ok {
 				return i, false
 			}
@@ -792,7 +814,7 @@ func parseToolCallDetailFast(s string, i int, d *protocol.ToolCallDetail) (int, 
 			}
 			i = n
 		case "url":
-			v, isNull, n, ok := parseJSONStringValue(s, i)
+			v, isNull, n, ok := parseJSONStringValueSlab(s, i, slab)
 			if !ok {
 				return i, false
 			}
@@ -801,7 +823,7 @@ func parseToolCallDetailFast(s string, i int, d *protocol.ToolCallDetail) (int, 
 			}
 			i = n
 		case "subAgentId":
-			v, isNull, n, ok := parseJSONStringValue(s, i)
+			v, isNull, n, ok := parseJSONStringValueSlab(s, i, slab)
 			if !ok {
 				return i, false
 			}
@@ -810,7 +832,7 @@ func parseToolCallDetailFast(s string, i int, d *protocol.ToolCallDetail) (int, 
 			}
 			i = n
 		case "description":
-			v, isNull, n, ok := parseJSONStringValue(s, i)
+			v, isNull, n, ok := parseJSONStringValueSlab(s, i, slab)
 			if !ok {
 				return i, false
 			}
@@ -843,10 +865,16 @@ func parseToolCallDetailFast(s string, i int, d *protocol.ToolCallDetail) (int, 
 	}
 }
 
-// detailSlab amortizes *protocol.ToolCallDetail allocations across rows scanned in a page.
+// detailSlab amortizes *protocol.ToolCallDetail, *int (ExitCode), and unescaped string
+// allocations across rows scanned in a page. Byte chunks are append-only and never pooled
+// or mutated once sliced into strings.
 type detailSlab struct {
-	chunk []protocol.ToolCallDetail
-	idx   int
+	chunk    []protocol.ToolCallDetail
+	idx      int
+	intChunk []int
+	intIdx   int
+	strChunk []byte
+	strOff   int
 }
 
 func (sl *detailSlab) alloc() *protocol.ToolCallDetail {
@@ -857,6 +885,65 @@ func (sl *detailSlab) alloc() *protocol.ToolCallDetail {
 	d := &sl.chunk[sl.idx]
 	sl.idx++
 	return d
+}
+
+func (sl *detailSlab) allocInt(v int) *int {
+	if sl.intIdx >= len(sl.intChunk) {
+		sl.intChunk = make([]int, 32)
+		sl.intIdx = 0
+	}
+	p := &sl.intChunk[sl.intIdx]
+	*p = v
+	sl.intIdx++
+	return p
+}
+
+func (sl *detailSlab) allocString(b []byte) string {
+	n := len(b)
+	if n == 0 {
+		return ""
+	}
+	if len(sl.strChunk)-sl.strOff < n {
+		chunkSize := 8 * 1024
+		if n > chunkSize {
+			chunkSize = n
+		}
+		sl.strChunk = make([]byte, chunkSize)
+		sl.strOff = 0
+	}
+	off := sl.strOff
+	copy(sl.strChunk[off:off+n], b)
+	sl.strOff = off + n
+	return unsafe.String(&sl.strChunk[off], n)
+}
+
+func internToolName(s string) string {
+	switch s {
+	case "Read":
+		return "Read"
+	case "Edit":
+		return "Edit"
+	case "Write":
+		return "Write"
+	case "Bash":
+		return "Bash"
+	case "Glob":
+		return "Glob"
+	case "Grep":
+		return "Grep"
+	case "Search":
+		return "Search"
+	case "WebFetch":
+		return "WebFetch"
+	case "WebSearch":
+		return "WebSearch"
+	case "Task":
+		return "Task"
+	case "TodoWrite":
+		return "TodoWrite"
+	default:
+		return s
+	}
 }
 
 func unmarshalTimelineItemFast(data string, dst *protocol.TimelineItem, slab *detailSlab) error {
@@ -924,7 +1011,7 @@ func parseTimelineItemFast(s string, dst *protocol.TimelineItem, slab *detailSla
 			}
 			i = n
 		case "text":
-			v, isNull, n, ok := parseJSONStringValue(s, i)
+			v, isNull, n, ok := parseJSONStringValueSlab(s, i, slab)
 			if !ok {
 				return false
 			}
@@ -933,7 +1020,7 @@ func parseTimelineItemFast(s string, dst *protocol.TimelineItem, slab *detailSla
 			}
 			i = n
 		case "callId":
-			v, isNull, n, ok := parseJSONStringValue(s, i)
+			v, isNull, n, ok := parseJSONStringValueSlab(s, i, slab)
 			if !ok {
 				return false
 			}
@@ -942,12 +1029,12 @@ func parseTimelineItemFast(s string, dst *protocol.TimelineItem, slab *detailSla
 			}
 			i = n
 		case "toolName":
-			v, isNull, n, ok := parseJSONStringValue(s, i)
+			v, isNull, n, ok := parseJSONStringValueSlab(s, i, slab)
 			if !ok {
 				return false
 			}
 			if !isNull {
-				dst.ToolName = v
+				dst.ToolName = internToolName(v)
 			}
 			i = n
 		case "toolStatus":
@@ -972,7 +1059,7 @@ func parseTimelineItemFast(s string, dst *protocol.TimelineItem, slab *detailSla
 				} else {
 					d = new(protocol.ToolCallDetail)
 				}
-				n, ok := parseToolCallDetailFast(s, i, d)
+				n, ok := parseToolCallDetailFast(s, i, d, slab)
 				if !ok {
 					return false
 				}
@@ -1098,6 +1185,15 @@ func parseTimelineItemFast(s string, dst *protocol.TimelineItem, slab *detailSla
 					return false
 				}
 				dst.VisualHeight = iv
+			}
+			i = n
+		case "interrupted":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return false
+			}
+			if !isNull {
+				dst.Interrupted = v
 			}
 			i = n
 		default:

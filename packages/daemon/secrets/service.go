@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -225,6 +227,20 @@ func (s *Service) Effective(workspaceID string) ([]protocol.SecretInfo, error) {
 
 // Env is the layered secret values for a workspace's processes by name. A secret that does not open under this host's key is left out and reported in the error alongside what did open.
 func (s *Service) Env(workspaceID string) (map[string]string, error) {
+	return s.layerEnv(s.layers(workspaceID))
+}
+
+// ScopeEnv is the values every workspace of the daemon, or of the project scopeID, gets, with a redactor for them. Values that do not open are left out.
+func (s *Service) ScopeEnv(scope protocol.SecretScope, scopeID string) (map[string]string, *Redactor) {
+	layers := []layer{{scope: protocol.SecretScopeDaemon}}
+	if scope == protocol.SecretScopeProject {
+		layers = append(layers, layer{scope: scope, id: scopeID})
+	}
+	env, _ := s.layerEnv(layers)
+	return env, NewRedactor(env)
+}
+
+func (s *Service) layerEnv(layers []layer) (map[string]string, error) {
 	sl, err := s.getSealer()
 	if err != nil {
 		return nil, err
@@ -232,7 +248,7 @@ func (s *Service) Env(workspaceID string) (map[string]string, error) {
 	env := make(map[string]string)
 	var errs []error
 	var adBuf [128]byte
-	for _, l := range s.layers(workspaceID) {
+	for _, l := range layers {
 		rows, err := s.st.ListSecrets(string(l.scope), l.id)
 		if err != nil {
 			return nil, err
@@ -250,8 +266,8 @@ func (s *Service) Env(workspaceID string) (map[string]string, error) {
 	return env, errors.Join(errs...)
 }
 
-// Redactor is the redactor for a workspace's secrets, nil while it has none. It masks every value in scope, a weaker scope's value hidden by a stronger one of the same name included, since that value may still be printed from elsewhere.
-func (s *Service) Redactor(workspaceID string) *Redactor {
+// Redactor is the redactor for a workspace's secrets, nil while it has none. It masks every value in scope, a weaker scope's value hidden by a stronger one of the same name included, since that value may still be printed from elsewhere. It leaves the values of the names in except as they are.
+func (s *Service) Redactor(workspaceID string, except ...string) *Redactor {
 	key := workspaceID
 	var projectID string
 	if workspaceID != "" {
@@ -259,6 +275,9 @@ func (s *Service) Redactor(workspaceID string) *Redactor {
 			projectID = ws.ProjectID
 			key = projectID + "/" + workspaceID
 		}
+	}
+	if len(except) > 0 {
+		key += "\x00" + strings.Join(except, "\x00")
 	}
 	s.mu.RLock()
 	r, ok := s.redactors[key]
@@ -279,6 +298,9 @@ func (s *Service) Redactor(workspaceID string) *Redactor {
 			continue
 		}
 		for _, row := range rows {
+			if slices.Contains(except, row.Name) {
+				continue
+			}
 			ad := appendAdditionalData(adBuf[:0], row.Scope, row.ScopeID, row.Name)
 			if v, err := sl.open(row.Nonce, row.Ciphertext, ad); err == nil {
 				values = append(values, namedValue{name: row.Name, value: v})

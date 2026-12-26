@@ -113,10 +113,7 @@ func (p *swarmScheduler) round(ctx context.Context, s *Server, swarmID string, f
 		s.sessions.CancelSwarmTasks(queued)
 		return
 	}
-	limit := maxSwarmWorkers
-	if sw.MaxWorkers > 0 {
-		limit = sw.MaxWorkers
-	}
+	limit := s.swarmWorkers(sw)
 	if len(running) >= limit {
 		return
 	}

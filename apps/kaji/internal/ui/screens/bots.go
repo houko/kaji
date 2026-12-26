@@ -14,6 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -666,7 +667,7 @@ func botRows(app *state.AppState, b protocol.Bot) []protocol.TimelineRow {
 			continue
 		}
 		switch r.Item.Type {
-		case protocol.TimelineUserMessage, protocol.TimelineAssistantMessage, protocol.TimelineError:
+		case protocol.TimelineUserMessage, protocol.TimelineAssistantMessage, protocol.TimelineError, protocol.TimelineTurnInterrupted:
 			if strings.TrimSpace(r.Item.Text) != "" {
 				msgs = append(msgs, r)
 			}
@@ -956,17 +957,12 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																					Children: []core.Node{
 																						theme.Icon(lucide.Wrench, 12, colors.Muted),
 																						core.Text{
-																							ContentFunc: func() string {
-																								it := item().Item
-																								if it.ToolStatus != "" {
-																									return fmt.Sprintf("%s · %s", it.ToolName, it.ToolStatus)
-																								}
-																								return it.ToolName
-																							},
-																							MaxLines:  1,
-																							Style:     core.Style{FontSize: 11.5, FontFamily: ui.Mono},
-																							StyleFunc: theme.Colored(colors.Muted),
+																							ContentFunc: func() string { return item().Item.ToolName },
+																							MaxLines:    1,
+																							Style:       core.Style{FontSize: 11.5, FontFamily: ui.Mono, FlexShrink: core.Shrink(1)},
+																							StyleFunc:   theme.Colored(colors.Muted),
 																						},
+																						theme.ToolStatusMark(cx, func() protocol.TimelineItem { return item().Item }),
 																					},
 																				}
 																			case protocol.TimelineError:
@@ -981,6 +977,8 @@ func botHomeTab(cx *core.Scope, app *state.AppState) core.Node {
 																						},
 																					},
 																				}
+																			case protocol.TimelineTurnInterrupted:
+																				return workspace.TurnInterruptedRow(cx, item)
 																			default:
 																				return ui.TextView{
 																					MarkdownFunc: func() string { return strings.TrimSpace(item().Item.Text) },
