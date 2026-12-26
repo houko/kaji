@@ -50,6 +50,7 @@ Agents you manage are now called sessions.
 - Point at a message you sent to see when you sent it, copy it, send it again, or change it and send the new version in its place.
 - CSV and TSV files open as a table, with their text one press away under Source.
 - Shortcuts take you to your previous or next message in a conversation and reopen the browser tab you closed last.
+- The list of subagents names the model that really answers for each of Claude's subagents, next to its type.
 
 ### Connected computers
 
