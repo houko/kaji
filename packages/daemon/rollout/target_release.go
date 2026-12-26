@@ -20,7 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Release publishes each build as the next official release of Kaji, with the files that backend-release.yml gives one. Until the build worked on the nodes it is a prerelease, which no updater, installer or website takes for the latest release.
+// Release publishes each build as the next official release of Kaji, with the files that backend-release.yml gives one. It is uploaded after the build worked on the nodes, and until all of it is there it is a prerelease, which no updater, installer or website takes for the latest release.
 type Release struct {
 	*gitHub
 	// key is nil when the releases are not signed. Daemons then do not update themselves to them.
