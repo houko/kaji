@@ -4363,6 +4363,10 @@ daemonKeepAwakeSession:
   message: "セッション実行中のみ"
 daemonKeepAwakeActive:
   message: "スリープを防止しています"
+daemonKeepAwakePartial:
+  message: "スリープを防止していますが、デスクトップ環境がスリープさせることがあります"
+daemonKeepAwakePartialNotice:
+  message: "スリープを一部防止しています"
 daemonKeepAwakeFailed:
   message: "スリープを防止できません: {reason}"
 daemonRunningWork:

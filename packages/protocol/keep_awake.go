@@ -46,6 +46,8 @@ func (c DaemonConfig) KeepAwakeMode() KeepAwakeMode {
 type KeepAwakeStatus struct {
 	Mode   KeepAwakeMode `json:"mode"`
 	Active bool          `json:"active"`
+	// Partial is true while Active holds back only what suspends the computer without a desktop: one that runs on it can still put it to sleep.
+	Partial bool `json:"partial,omitempty"`
 	// Supported is false on platforms without a sleep assertion.
 	Supported bool `json:"supported"`
 	// Error is why the last attempt to hold the assertion failed, empty while it holds or is not wanted.

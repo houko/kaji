@@ -20,9 +20,9 @@ const (
 )
 
 // newKeepAwake creates the host sleep assertion holder, whose changes go to every client. It starts off, so a daemon that fails to start before Close holds nothing; wireKeepAwake applies the configured mode.
-func (d *Daemon) newKeepAwake() *power.Holder {
-	return power.NewHolder(protocol.KeepAwakeOff, func(st protocol.KeepAwakeStatus) {
-		d.logger().Info("keep awake changed", "mode", string(st.Mode), "active", st.Active, "error", st.Error)
+func (d *Daemon) newKeepAwake(acquire power.AcquireFunc) *power.Holder {
+	return power.NewHolder(protocol.KeepAwakeOff, acquire, func(st protocol.KeepAwakeStatus) {
+		d.logger().Info("keep awake changed", "mode", string(st.Mode), "active", st.Active, "partial", st.Partial, "error", st.Error)
 		d.broadcastSessionEvent(protocol.MsgKeepAwakeChanged, st)
 	})
 }
@@ -85,6 +85,7 @@ func (d *Daemon) diagKeepAwakeSection() string {
 	rows := [][2]string{
 		{"Mode", string(st.Mode)},
 		{"Active", fmt.Sprint(st.Active)},
+		{"Partial", fmt.Sprint(st.Partial)},
 		{"Supported", fmt.Sprint(st.Supported)},
 		{"Leases", fmt.Sprint(d.awake.Leases())},
 		{"On battery or low power", fmt.Sprint(power.Constrained())},
