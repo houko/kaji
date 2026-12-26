@@ -107,12 +107,13 @@ func browserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks brows
 func browserFailure(cx *core.Scope, app *state.AppState, tab func() state.BrowserTab) core.Node {
 	colors := ui.ColorsOf(cx)
 	line := func(text func() string, size core.Points, weight core.FontWeight, color func() core.Color, lines int) core.Node {
-		return core.Text{ContentFunc: text, Selectable: true, MaxLines: lines, Style: core.Style{FontSize: size, FontWeight: weight, TextAlign: core.TextCenter, MaxWidth: core.Pct(100)}, StyleFunc: theme.Colored(color)}
+		return core.Text{ContentFunc: text, MaxLines: lines, Style: core.Style{FontSize: size, FontWeight: weight, TextAlign: core.TextCenter, MaxWidth: core.Pct(100)}, StyleFunc: theme.Colored(color)}
 	}
 	return core.View{
-		TestID:    "browser-failure",
-		Style:     core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 10, Padding: core.All(24)},
-		StyleFunc: theme.Filled(colors.Surface),
+		TestID:     "browser-failure",
+		Selectable: true,
+		Style:      core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 10, Padding: core.All(24)},
+		StyleFunc:  theme.Filled(colors.Surface),
 		Children: []core.Node{
 			theme.Icon(lucide.Unplug, 26, colors.Muted),
 			line(func() string { return locales.BrowserLoadFailed(cx) }, 15, ui.Semibold, colors.Text, 0),
