@@ -416,6 +416,7 @@ func TestKajiBrowserProfilesPhone(t *testing.T)          { workspaces.BrowserPro
 func TestKajiProjectContentSearch(t *testing.T)          { workspaces.ProjectContentSearch(t) }
 func TestKajiNewWorkspaceCreationProgress(t *testing.T)  { workspaces.NewWorkspaceCreationProgress(t) }
 func TestKajiWorktreeCreationFailed(t *testing.T)        { workspaces.WorktreeCreationFailed(t) }
+func TestKajiStartWithoutWorktree(t *testing.T)          { navigation.StartWithoutWorktree(t) }
 func TestKajiFileObservationVisualAcceptance(t *testing.T) {
 	workspaces.FileObservationVisualAcceptance(t)
 }

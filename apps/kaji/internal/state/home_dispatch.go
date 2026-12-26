@@ -27,8 +27,10 @@ type HomeDispatch struct {
 	BaseWorkspaceID, BaseBranch, BaseTitle                    string
 	Revision                                                  int
 	Stage                                                     protocol.CreationStage
-	Error                                                     string
-	Failures                                                  []protocol.ArenaLaneFailure
+	// Failed is set once the daemon says that the creation failed in Stage and left nothing behind. A dispatch whose answer was lost has an Error without it: it may have started.
+	Failed   bool
+	Error    string
+	Failures []protocol.ArenaLaneFailure
 }
 
 type dispatchBook struct {
@@ -154,7 +156,7 @@ func (h *HomeState) takeDispatch() (HomeDispatch, bool) {
 	// Sending an unedited recovery must replay its receipt, including after a lost response.
 	if prev, ok := b.Restored[key]; ok && prev.matchesDraft(r, b.Branches[key]) {
 		r = prev
-		r.Text = text
+		r.Text, r.Failed = text, false
 	}
 	delete(b.Restored, key)
 	delete(b.Attachments, key)
@@ -275,7 +277,31 @@ func (h *HomeState) RetryDispatch(key string) bool {
 	if i < 0 || !h.CanDispatch(b.Records[i]) {
 		return false
 	}
+	b.Records[i].Failed = false
+	h.save(b)
 	h.launch(b.Records[i], true)
+	return true
+}
+
+// NoWorktree reports whether the task failed for certain while its own worktree was made, so that it can start in the project's folder instead.
+func (r HomeDispatch) NoWorktree() bool {
+	return r.Failed && r.Worktree && r.Count <= 1 && r.Stage == protocol.CreationStageWorkspace
+}
+
+// DispatchInPlace starts a task whose worktree could not be made in the project's folder, on this host. It is a new creation: the key of the failed one stands for the worktree.
+func (h *HomeState) DispatchInPlace(key string) bool {
+	b, i := h.lookup(key)
+	if i < 0 || !h.CanDispatch(b.Records[i]) || !b.Records[i].NoWorktree() {
+		return false
+	}
+	r := &b.Records[i]
+	r.Key = newIdempotencyKey(protocol.CreationKindWorkspace)
+	r.Worktree, r.Automatic, r.Failed = false, false, false
+	r.BaseBranch, r.Error, r.Revision = "", "", 0
+	if !h.save(b) {
+		return false
+	}
+	h.launch(*r, true)
 	return true
 }
 
@@ -306,6 +332,7 @@ func (h *HomeState) progress(snap protocol.CreationSnapshot) {
 	case protocol.CreationFailed:
 		r.Stage = snap.FailedStage
 	}
+	r.Failed = snap.Phase == protocol.CreationFailed && !snap.OutcomeUnknown
 	h.save(b)
 }
 

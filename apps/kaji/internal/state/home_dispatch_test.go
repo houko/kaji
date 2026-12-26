@@ -150,6 +150,50 @@ func TestHomeDispatchRecoveryNeverOverwrites(t *testing.T) {
 	}
 }
 
+func TestDispatchInPlaceOnlyAfterACertainFailure(t *testing.T) {
+	failed := protocol.CreationSnapshot{Phase: protocol.CreationFailed, FailedStage: protocol.CreationStageWorkspace, Revision: 1, Error: "hook failed"}
+	unknown, session := failed, failed
+	unknown.OutcomeUnknown = true
+	session.FailedStage = protocol.CreationStageSession
+	for name, tc := range map[string]struct {
+		snap     protocol.CreationSnapshot
+		worktree bool
+		want     bool
+	}{
+		"worktree failed":     {failed, true, true},
+		"outcome unknown":     {unknown, true, false},
+		"session failed":      {session, true, false},
+		"no worktree wanted":  {failed, false, false},
+		"no answer came back": {protocol.CreationSnapshot{}, true, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := dispatchHome(t, mapBackend{})
+			h.SetWorktree(tc.worktree)
+			h.SetDraft("first")
+			r, ok := h.takeDispatch()
+			if !ok {
+				t.Fatal("missing record")
+			}
+			h.running.Set(map[string]bool{r.Key: true})
+			tc.snap.IdempotencyKey = r.Key
+			h.progress(tc.snap)
+			h.running.Set(map[string]bool{})
+			b, i := h.lookup(r.Key)
+			if i < 0 || b.Records[i].NoWorktree() != tc.want {
+				t.Fatalf("NoWorktree = %v, want %v", !tc.want, tc.want)
+			}
+			h.app.ActiveHostID.Set("elsewhere")
+			if h.DispatchInPlace(r.Key) {
+				t.Fatal("started on another host")
+			}
+			h.app.ActiveHostID.Set("local")
+			if !tc.want && h.DispatchInPlace(r.Key) {
+				t.Fatal("started a second time beside a task that may run")
+			}
+		})
+	}
+}
+
 func TestDispatchChangedHostDoesNotRebind(t *testing.T) {
 	h := dispatchHome(t, mapBackend{})
 	h.SetDraft("first")

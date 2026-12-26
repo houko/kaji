@@ -5723,6 +5723,9 @@ loopNoAttachments:
 schedulesUntil:
   message: "Until"
   description: "Field with the condition, in the user's words, that ends a schedule or a loop."
+homeStartInPlace:
+  message: "Start without a worktree"
+  description: "Beside Try again when the worktree of a new task could not be made: the task then works in the folder of the project itself."
 goalCommandUsage:
   message: "/goal <objective> sets a goal; /goal pause, resume or clear controls it"
 usageDurationDaysHours:

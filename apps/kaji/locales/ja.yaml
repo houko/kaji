@@ -5597,6 +5597,8 @@ loopNoAttachments:
   message: "/loop には添付ファイルを付けられません"
 schedulesUntil:
   message: "終了条件"
+homeStartInPlace:
+  message: "ワークツリーなしで開始"
 goalCommandUsage:
   message: "/goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します"
 usageDurationDaysHours:

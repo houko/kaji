@@ -60,6 +60,9 @@ func phoneDispatchRecords(cx *core.Scope, h *state.HomeState) core.Node {
 								return button("home-dispatch-project-", func(*core.Scope) string { return item().ProjectName }, nil, func() { h.SetProject(item().ProjectID) })
 							}},
 							button("home-retry-", locales.SessionMoveRetry, unavailable, func() { h.RetryDispatch(key) }),
+							core.Show{When: func() bool { return item().NoWorktree() }, Then: func(cx *core.Scope) core.Node {
+								return button("home-in-place-", locales.HomeStartInPlace, unavailable, func() { h.DispatchInPlace(key) })
+							}},
 							button("home-restore-", locales.ComposerRestorePrompt, func() bool {
 								return unavailable() || h.Draft() != "" || h.Uploading() || len(h.Attachments()) > 0
 							}, func() { h.RestoreDispatch(key) }),

@@ -157,3 +157,48 @@ func ProjectLauncher(t *testing.T) {
 	}
 	t.Fatal("missing original checkout workspace")
 }
+
+// StartWithoutWorktree gives out a task from the new task page while the repository's post-checkout hook fails: the task offers to start in the project's folder, and does so once.
+func StartWithoutWorktree(t *testing.T) {
+	app, cl, repo := startHomeTestApp(t, 1200, 800, nil)
+	ctx := t.Context()
+	hooks := filepath.Join(repo, ".git", "demo-hooks")
+	fixture.RunGitT(t, repo, "config", "core.hooksPath", hooks)
+	if err := os.Mkdir(hooks, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(hooks, "post-checkout"), []byte("#!/bin/sh\necho 'large files could not be downloaded' >&2\nexit 2\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	app.WaitFor("id:home-config", 5*time.Second)
+	app.Press("id:home-config")
+	app.Press("id:home-provider-demo")
+	if !app.Find("id:home-worktree").Props.Checked {
+		app.Press("id:home-worktree")
+	}
+	app.Type("id:home-dispatch", "Tidy the readme")
+	app.Focus("id:home-dispatch-input")
+	app.Key("mod+shift+enter")
+	app.WaitFor("text:/large files could not be downloaded/", 20*time.Second)
+	app.WaitFor("text:Start without a worktree", 5*time.Second)
+	app.Settle()
+	app.Screenshot("start-without-worktree-01-failed")
+	app.Press("text:Start without a worktree")
+	var list []protocol.Workspace
+	app.WaitUntil(20*time.Second, func() bool {
+		var err error
+		if list, err = cl.ListWorkspaces(ctx, true); err != nil {
+			t.Fatal(err)
+		}
+		return len(list) > 0
+	})
+	app.WaitForGone("id:home-dispatch-records", 20*time.Second)
+	if w := list[0]; w.Kind == protocol.WorkspaceKindWorktree {
+		t.Fatalf("the task started in %+v, not in the project's folder", w)
+	}
+	sessions, err := cl.ListSessions(ctx, "", false)
+	if err != nil || len(sessions) != 1 || sessions[0].WorkspaceID != list[0].ID {
+		t.Fatalf("the task started as %+v (%v)", sessions, err)
+	}
+}

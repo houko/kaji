@@ -5597,6 +5597,8 @@ loopNoAttachments:
   message: "/loop 不能带附件"
 schedulesUntil:
   message: "结束条件"
+homeStartInPlace:
+  message: "不用 worktree 启动"
 goalCommandUsage:
   message: "/goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标"
 usageDurationDaysHours:

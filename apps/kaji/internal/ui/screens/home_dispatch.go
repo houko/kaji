@@ -34,6 +34,9 @@ func homeDispatchRecords(cx *core.Scope, h *state.HomeState) core.Node {
 								return motion.Action{Size: ui.SizeSmall, Variant: ui.ButtonOutline, TextFunc: func() string { return item().ProjectName }, OnPress: func() { h.SetProject(item().ProjectID) }}
 							}},
 							motion.Action{TestID: "home-retry-" + key, TextFunc: func() string { return locales.SessionMoveRetry(cx) }, Disabled: unavailable, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: func() { h.RetryDispatch(key) }},
+							core.Show{When: func() bool { return item().NoWorktree() }, Then: func(cx *core.Scope) core.Node {
+								return motion.Action{TestID: "home-in-place-" + key, TextFunc: func() string { return locales.HomeStartInPlace(cx) }, Disabled: unavailable, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { h.DispatchInPlace(key) }}
+							}},
 							core.Show{When: func() bool { return item().RepairTarget() != "" }, Then: func(cx *core.Scope) core.Node {
 								return motion.Action{TestID: "home-repair-" + key, TextFunc: func() string { return locales.TaskRepair(cx) }, Size: ui.SizeSmall, Variant: ui.ButtonGhost, OnPress: func() { h.Repair(key) }}
 							}},
