@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,6 +22,17 @@ import (
 
 // AcceptSettings walks every Settings page (except Bots) against a real daemon: each control changes the state it shows, what the daemon keeps reaches the daemon, validation shows and dialogs open and close.
 func AcceptSettings(t *testing.T) {
+	// One agent is installed, under the home directory, whatever this computer has.
+	home := t.TempDir()
+	bin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\necho '2.1.0 (Claude Code)'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", strings.Join([]string{bin, "/usr/bin", "/bin", "/usr/sbin", "/sbin"}, string(os.PathListSeparator)))
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
@@ -179,10 +191,8 @@ func AcceptSettings(t *testing.T) {
 	section(state.SettingsProviders)
 	app.WaitFor("id:provider-row-demo", 5*time.Second)
 	// Binary paths under the home directory show as ~/..., keeping the account name off the screen as the Daemon page does.
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		if found := app.Query("id:settings-page-providers >> text:" + home + string(os.PathSeparator)); len(found) > 0 {
-			t.Fatalf("a provider row shows the home directory: %d views", len(found))
-		}
+	if found := app.Query("id:settings-page-providers >> text:" + home + string(os.PathSeparator)); len(found) > 0 {
+		t.Fatalf("a provider row shows the home directory: %d views", len(found))
 	}
 	shot("11-providers")
 	app.Press("id:provider-detail-demo")

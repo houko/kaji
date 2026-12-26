@@ -450,7 +450,7 @@ KAJI_CLI_PATH="$PWD/bin/kaji" make test
 KAJI_CLI_PATH="$PWD/bin/kaji" make test-app
 
 # Run tests in a real native macOS window
-go tool nsgo test -target macos apps/kaji
+go tool nsgo test -target macos -timeout 60m apps/kaji
 
 # Check all configured targets
 make check
