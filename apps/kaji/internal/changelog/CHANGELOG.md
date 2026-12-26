@@ -15,6 +15,7 @@ Agents you manage are now called sessions.
 - Press a picture waiting in the message box to draw boxes, arrows and numbered notes on it before you send it.
 - Phone message copy now matches the readable assistant reply shown on screen while keeping user prompts verbatim.
 - Sidebar and inbox search now accepts multiple words, accents and agent identity fields consistently across desktop, phone and remote-host workspaces.
+- A workflow run goes on after a restart however many runs came after it, delay and parallel steps finish as they should, and canceling a run also stops what its shell commands started.
 - What you open and manage is now called a session instead of an agent, in the app and on the command line, where `kaji session` replaces `kaji agent`.
 - This version cannot open the data of earlier versions: start with a new Kaji folder and pair your devices again.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.

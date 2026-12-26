@@ -273,6 +273,35 @@ func (s *Store) ListWorkflowRuns(workflowID string, limit int) ([]protocol.Workf
 	if err != nil {
 		return nil, err
 	}
+	return scanWorkflowRuns(rows)
+}
+
+// ListUnfinishedWorkflowRuns returns the runs of workflowID, or of every workflow when it is "", that are queued, running or waiting, newest first. Such a run may be older than any number of finished ones.
+func (s *Store) ListUnfinishedWorkflowRuns(workflowID string) ([]protocol.WorkflowRun, error) {
+	rows, err := s.roDB().Query(`SELECT data FROM workflow_runs WHERE (? = '' OR workflow_id = ?) AND json_extract(data, '$.status') IN ('queued', 'running', 'waiting_gate') ORDER BY started_at DESC`, workflowID, workflowID)
+	if err != nil {
+		return nil, err
+	}
+	return scanWorkflowRuns(rows)
+}
+
+func (s *Store) GetWorkflowRun(id string) (protocol.WorkflowRun, bool, error) {
+	var raw string
+	var run protocol.WorkflowRun
+	err := s.roDB().QueryRow(`SELECT data FROM workflow_runs WHERE id = ?`, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return run, false, nil
+	}
+	if err != nil {
+		return run, false, err
+	}
+	if err := json.Unmarshal([]byte(raw), &run); err != nil {
+		return run, false, err
+	}
+	return run, true, nil
+}
+
+func scanWorkflowRuns(rows *sql.Rows) ([]protocol.WorkflowRun, error) {
 	defer rows.Close()
 	var out []protocol.WorkflowRun
 	for rows.Next() {
