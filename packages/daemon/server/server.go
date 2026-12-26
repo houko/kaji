@@ -109,6 +109,8 @@ type Options struct {
 	SleepAssertion power.AcquireFunc
 	// Cloud replaces the clouds and machines of cloud nodes (tests).
 	Cloud *CloudOptions
+	// Fleet replaces the addresses that daemons tell each other (tests).
+	Fleet *FleetOptions
 	// RemoteDesktopBackend replaces the OS screen capture and input backend (tests).
 	RemoteDesktopBackend remotedesktop.Backend
 	// RemoteDesktopDevices replaces the attached phones and emulators (tests); with a RemoteDesktopBackend and without this there are none.
@@ -1386,6 +1388,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			TranslateReplies:         true,
 			SwarmStatus:              true,
 			McpDirectory:             true,
+			FleetSync:                d.sharesHosts(),
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),
@@ -3270,9 +3273,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash, webhook, center, rollout, clouds := c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout, c.Cloud
+			passHash, webhook, center, rollout, clouds, private := c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout, c.Cloud, c.PrivateHosts
 			*c = next
-			c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout, c.Cloud = passHash, webhook, center, rollout, clouds
+			c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout, c.Cloud, c.PrivateHosts = passHash, webhook, center, rollout, clouds, private
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)

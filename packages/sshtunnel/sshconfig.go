@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -192,6 +193,36 @@ func resolveConfigHost(ctx context.Context, bin, configFile, alias, localUser st
 	}
 	return h, nil
 }
+
+// Resolve replaces an alias of this computer's ssh config in t by the user, host name and port it stands for, so that another computer can use the target.
+func Resolve(ctx context.Context, t Target) (Target, error) {
+	host, err := ValidateHost(t.Host)
+	if err != nil {
+		return t, err
+	}
+	args := []string{"-G"}
+	if t.SSHPort != 0 {
+		args = append(args, "-p", strconv.Itoa(t.SSHPort))
+	}
+	ctx, cancel := context.WithTimeout(ctx, sshResolveTimeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "ssh", append(args, "--", host)...).Output()
+	if err != nil {
+		return t, err
+	}
+	h := parseSSHG(out)
+	if h.HostName == "" || h.User == "" {
+		return t, fmt.Errorf("ssh -G did not resolve %s", host)
+	}
+	t.Host, t.SSHPort = h.User+"@"+h.HostName, h.Port
+	if t.SSHPort == 22 {
+		t.SSHPort = 0
+	}
+	return t, nil
+}
+
+// LocalUser is the account that another computer signs in to over SSH to reach this process's user.
+func LocalUser() string { return localUserName() }
 
 func trimASCIISpace(b []byte) []byte {
 	start := 0

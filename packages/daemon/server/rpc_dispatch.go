@@ -503,6 +503,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgHubRouteFrame,
 		protocol.MsgHubRouteCloseReq,
 		protocol.MsgHubRouteCallReq,
+		protocol.MsgHubFleetSyncReq,
 		protocol.MsgNetTunnelTicketReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
