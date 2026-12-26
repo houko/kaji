@@ -1064,7 +1064,7 @@ func newBotGroupCmd() *cobra.Command {
 				}
 				cmdutil.PrintOutput(list, func() {
 					for _, m := range list {
-						fmt.Printf("[%s] %s: %s\n", m.CreatedAt.Format(time.Kitchen), m.SenderName, m.Content)
+						fmt.Printf("[%s] %s: %s\n", m.CreatedAt.Local().Format(time.Kitchen), m.SenderName, m.Content)
 					}
 				})
 				return nil
