@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -129,24 +128,84 @@ func (a *adb) devices() []device {
 
 type attachedDevice struct{ serial, model string }
 
+// nextField returns the next ASCII whitespace-delimited token in s and the remainder.
+func nextField(s string) (field, rest string, ok bool) {
+	i := 0
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\r' || s[i] == '\n') {
+		i++
+	}
+	if i >= len(s) {
+		return "", "", false
+	}
+	start := i
+	for i < len(s) && s[i] != ' ' && s[i] != '\t' && s[i] != '\r' && s[i] != '\n' {
+		i++
+	}
+	return s[start:i], s[i:], true
+}
+
 // parseDevices reads `adb devices -l`. A device that is offline or has not allowed this computer yet cannot be shown.
 func parseDevices(out string) []attachedDevice {
 	var list []attachedDevice
-	for line := range strings.Lines(out) {
-		f := strings.Fields(line)
-		if len(f) < 2 || f[1] != "device" {
+	for len(out) > 0 {
+		var line string
+		if nl := strings.IndexByte(out, '\n'); nl >= 0 {
+			line = out[:nl]
+			out = out[nl+1:]
+		} else {
+			line = out
+			out = ""
+		}
+		serial, rest, ok := nextField(line)
+		if !ok {
 			continue
 		}
-		at := attachedDevice{serial: f[0], model: f[0]}
-		for _, kv := range f[2:] {
-			if m, ok := strings.CutPrefix(kv, "model:"); ok && m != "" {
-				at.model = strings.ReplaceAll(m, "_", " ")
+		state, rest, ok := nextField(rest)
+		if !ok || state != "device" {
+			continue
+		}
+		at := attachedDevice{serial: serial, model: serial}
+		for {
+			var kv string
+			kv, rest, ok = nextField(rest)
+			if !ok {
+				break
+			}
+			if m, found := strings.CutPrefix(kv, "model:"); found && m != "" {
+				if strings.IndexByte(m, '_') >= 0 {
+					at.model = strings.ReplaceAll(m, "_", " ")
+				} else {
+					at.model = m
+				}
 			}
 		}
 		list = append(list, at)
 	}
 	// Two of one model are told apart by their serial numbers.
-	counts := map[string]int{}
+	if len(list) <= 1 {
+		return list
+	}
+	if len(list) <= 8 {
+		var dup [8]bool
+		for i := range list {
+			if dup[i] {
+				continue
+			}
+			for j := i + 1; j < len(list); j++ {
+				if list[j].model == list[i].model {
+					dup[i] = true
+					dup[j] = true
+				}
+			}
+		}
+		for i := range list {
+			if dup[i] {
+				list[i].model = list[i].model + " (" + list[i].serial + ")"
+			}
+		}
+		return list
+	}
+	counts := make(map[string]int, len(list))
 	for _, at := range list {
 		counts[at.model]++
 	}
@@ -181,17 +240,56 @@ func (d *android) size() (int, int) {
 }
 
 func (d *android) command(ctx context.Context, args ...string) ([]byte, error) {
-	return d.adb.run(ctx, d.path, append([]string{"-s", d.serial}, args...)...)
+	var buf [12]string
+	full := buf[:0]
+	full = append(full, "-s", d.serial)
+	full = append(full, args...)
+	return d.adb.run(ctx, d.path, full...)
 }
 
 func (d *android) shell(args ...string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), adbTimeout)
 	defer cancel()
-	_, err := d.command(ctx, append([]string{"shell"}, args...)...)
+	var buf [12]string
+	full := buf[:0]
+	full = append(full, "-s", d.serial, "shell")
+	full = append(full, args...)
+	_, err := d.adb.run(ctx, d.path, full...)
 	return err
 }
 
-var wmSize = regexp.MustCompile(`size: (\d+)x(\d+)`)
+var sizePrefix = []byte("size: ")
+
+// parseWMSize finds the last "size: <W>x<H>" in out without regex or allocations.
+func parseWMSize(out []byte) (w, h int, ok bool) {
+	end := len(out)
+	for {
+		idx := bytes.LastIndex(out[:end], sizePrefix)
+		if idx < 0 {
+			return 0, 0, false
+		}
+		i := idx + len(sizePrefix)
+		wStart := i
+		wv := 0
+		for i < len(out) && out[i] >= '0' && out[i] <= '9' {
+			wv = wv*10 + int(out[i]-'0')
+			i++
+		}
+		if i > wStart && i < len(out) && out[i] == 'x' {
+			i++
+			hStart := i
+			hv := 0
+			for i < len(out) && out[i] >= '0' && out[i] <= '9' {
+				hv = hv*10 + int(out[i]-'0')
+				i++
+			}
+			if i > hStart {
+				return wv, hv, true
+			}
+		}
+		end = idx
+	}
+}
 
 // screenSize asks for the size; an override follows the physical size and is the one in use.
 func (d *android) screenSize(ctx context.Context) (int, int, error) {
@@ -199,13 +297,10 @@ func (d *android) screenSize(ctx context.Context) (int, int, error) {
 	if err != nil {
 		return 0, 0, err
 	}
-	all := wmSize.FindAllSubmatch(out, -1)
-	if len(all) == 0 {
+	w, h, ok := parseWMSize(out)
+	if !ok {
 		return 0, 0, fmt.Errorf("no screen size in %q", clip(out))
 	}
-	last := all[len(all)-1]
-	w, _ := strconv.Atoi(string(last[1]))
-	h, _ := strconv.Atoi(string(last[2]))
 	return w, h, nil
 }
 
@@ -300,8 +395,8 @@ func (d *android) Input(in protocol.RemoteDesktopInput) error {
 // point is where in is on the screen, in pixels.
 func (d *android) point(in protocol.RemoteDesktopInput) (int, int) {
 	w, h := d.size()
-	at := func(v float64, n int) int { return int(min(max(v, 0), 1)*float64(max(n-1, 0)) + 0.5) }
-	return at(in.X, w), at(in.Y, h)
+	return int(min(max(in.X, 0), 1)*float64(max(w-1, 0)) + 0.5),
+		int(min(max(in.Y, 0), 1)*float64(max(h-1, 0)) + 0.5)
 }
 
 func (d *android) lift(from, to protocol.RemoteDesktopInput, took time.Duration) error {
@@ -359,28 +454,28 @@ func (d *android) scroll(in protocol.RemoteDesktopInput) error {
 
 // keyCodes name the keys as Android does. Escape goes back and home opens the home screen, for which a keyboard has no keys of its own.
 var keyCodes = map[string]string{
-	protocol.RemoteKeyEnter:     "ENTER",
-	protocol.RemoteKeyEscape:    "BACK",
-	protocol.RemoteKeyTab:       "TAB",
-	protocol.RemoteKeyBackspace: "DEL",
-	protocol.RemoteKeyDelete:    "FORWARD_DEL",
-	protocol.RemoteKeySpace:     "SPACE",
-	protocol.RemoteKeyUp:        "DPAD_UP",
-	protocol.RemoteKeyDown:      "DPAD_DOWN",
-	protocol.RemoteKeyLeft:      "DPAD_LEFT",
-	protocol.RemoteKeyRight:     "DPAD_RIGHT",
-	protocol.RemoteKeyHome:      "HOME",
-	protocol.RemoteKeyEnd:       "MOVE_END",
-	protocol.RemoteKeyPageUp:    "PAGE_UP",
-	protocol.RemoteKeyPageDown:  "PAGE_DOWN",
+	protocol.RemoteKeyEnter:     "KEYCODE_ENTER",
+	protocol.RemoteKeyEscape:    "KEYCODE_BACK",
+	protocol.RemoteKeyTab:       "KEYCODE_TAB",
+	protocol.RemoteKeyBackspace: "KEYCODE_DEL",
+	protocol.RemoteKeyDelete:    "KEYCODE_FORWARD_DEL",
+	protocol.RemoteKeySpace:     "KEYCODE_SPACE",
+	protocol.RemoteKeyUp:        "KEYCODE_DPAD_UP",
+	protocol.RemoteKeyDown:      "KEYCODE_DPAD_DOWN",
+	protocol.RemoteKeyLeft:      "KEYCODE_DPAD_LEFT",
+	protocol.RemoteKeyRight:     "KEYCODE_DPAD_RIGHT",
+	protocol.RemoteKeyHome:      "KEYCODE_HOME",
+	protocol.RemoteKeyEnd:       "KEYCODE_MOVE_END",
+	protocol.RemoteKeyPageUp:    "KEYCODE_PAGE_UP",
+	protocol.RemoteKeyPageDown:  "KEYCODE_PAGE_DOWN",
 }
 
 var modifierCodes = map[string]string{
-	protocol.RemoteModShift: "SHIFT_LEFT",
-	protocol.RemoteModCtrl:  "CTRL_LEFT",
-	protocol.RemoteModAlt:   "ALT_LEFT",
+	protocol.RemoteModShift: "KEYCODE_SHIFT_LEFT",
+	protocol.RemoteModCtrl:  "KEYCODE_CTRL_LEFT",
+	protocol.RemoteModAlt:   "KEYCODE_ALT_LEFT",
 	// Apps on Android take ctrl for what cmd does on a Mac.
-	protocol.RemoteModMeta: "CTRL_LEFT",
+	protocol.RemoteModMeta: "KEYCODE_CTRL_LEFT",
 }
 
 func (d *android) pressKey(key string, modifiers []string) error {
@@ -395,18 +490,28 @@ func (d *android) pressKey(key string, modifiers []string) error {
 		if len(modifiers) == 0 {
 			return d.typeText(key)
 		}
-		code = strings.ToUpper(key)
+		c := key[0]
+		if c >= 'a' && c <= 'z' {
+			c -= 'a' - 'A'
+		}
+		code = "KEYCODE_" + string(c)
 	}
-	var held []string
+	var heldBuf [4]string
+	held := heldBuf[:0]
 	for _, m := range modifiers {
-		if c := modifierCodes[m]; c != "" && !slices.Contains(held, "KEYCODE_"+c) {
-			held = append(held, "KEYCODE_"+c)
+		if c := modifierCodes[m]; c != "" && !slices.Contains(held, c) {
+			held = append(held, c)
 		}
 	}
 	if len(held) > 0 {
-		return d.shell(append(append([]string{"input", "keycombination"}, held...), "KEYCODE_"+code)...)
+		var argsBuf [8]string
+		args := argsBuf[:0]
+		args = append(args, "input", "keycombination")
+		args = append(args, held...)
+		args = append(args, code)
+		return d.shell(args...)
 	}
-	return d.shell("input", "keyevent", "KEYCODE_"+code)
+	return d.shell("input", "keyevent", code)
 }
 
 func isKeyChar(c byte) bool {
@@ -441,14 +546,30 @@ func (d *android) typeText(text string) error {
 
 // textParts splits line where it has "%s", which the input command types as a space, and writes its spaces that way.
 func textParts(line string) []string {
-	var parts []string
+	if line == "" {
+		return nil
+	}
+	i := strings.Index(line, "%s")
+	if i < 0 {
+		if strings.IndexByte(line, ' ') >= 0 {
+			return []string{strings.ReplaceAll(line, " ", "%s")}
+		}
+		return []string{line}
+	}
+	parts := make([]string, 0, strings.Count(line, "%s")+1)
 	for line != "" {
 		part := line
-		if i := strings.Index(line, "%s"); i >= 0 {
+		if i >= 0 {
 			part = line[:i+1]
 		}
 		line = line[len(part):]
-		parts = append(parts, strings.ReplaceAll(part, " ", "%s"))
+		if strings.IndexByte(part, ' ') >= 0 {
+			part = strings.ReplaceAll(part, " ", "%s")
+		}
+		parts = append(parts, part)
+		if line != "" {
+			i = strings.Index(line, "%s")
+		}
 	}
 	return parts
 }

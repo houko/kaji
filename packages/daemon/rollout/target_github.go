@@ -59,8 +59,8 @@ func (t *gitHub) String() string { return "the GitHub releases of " + t.owner + 
 func tagOf(b Build) string { return targetName + "-" + b.uploadID() }
 
 // find returns the release of b, or nil when it is not there with all its files.
-func (t *gitHub) find(ctx context.Context, b Build) (*github.RepositoryRelease, error) {
-	rel, resp, err := t.client.Repositories.GetReleaseByTag(ctx, t.owner, t.repo, tagOf(b))
+func (t *gitHub) find(ctx context.Context, b Build, tag string) (*github.RepositoryRelease, error) {
+	rel, resp, err := t.client.Repositories.GetReleaseByTag(ctx, t.owner, t.repo, tag)
 	if resp != nil && resp.StatusCode == http.StatusNotFound {
 		return nil, nil
 	}
@@ -76,8 +76,9 @@ func (t *gitHub) find(ctx context.Context, b Build) (*github.RepositoryRelease, 
 }
 
 func asset(rel *github.RepositoryRelease, platform string) *github.ReleaseAsset {
+	want := fileName(platform)
 	for _, a := range rel.Assets {
-		if a.GetName() == fileName(platform) && a.GetState() == "uploaded" {
+		if a.GetName() == want && a.GetState() == "uploaded" {
 			return a
 		}
 	}
@@ -91,7 +92,8 @@ func (t *gitHub) Upload(ctx context.Context, b Build) error {
 
 // publish returns the release of b and creates it when it is not there. It stays a draft until it has all files, so nobody sees a part of it.
 func (t *gitHub) publish(ctx context.Context, b Build) (*github.RepositoryRelease, error) {
-	rel, err := t.find(ctx, b)
+	tag := tagOf(b)
+	rel, err := t.find(ctx, b, tag)
 	if rel != nil || err != nil {
 		return rel, err
 	}
@@ -101,7 +103,7 @@ func (t *gitHub) publish(ctx context.Context, b Build) (*github.RepositoryReleas
 		return nil, err
 	}
 	for _, old := range left {
-		if old.TagName == tagOf(b) {
+		if old.TagName == tag {
 			if err := t.remove(ctx, old); err != nil {
 				return nil, err
 			}
@@ -115,7 +117,7 @@ func (t *gitHub) publish(ctx context.Context, b Build) (*github.RepositoryReleas
 		fmt.Fprintf(notes, "%s  %s\n", b.Binaries[platform].SHA256, fileName(platform))
 	}
 	notes.WriteString("```\n")
-	req := github.CreateReleaseRequest{TagName: tagOf(b), Name: new("Rollout " + b.Version), Body: new(notes.String()), Draft: new(true), Prerelease: new(true), MakeLatest: new("false")}
+	req := github.CreateReleaseRequest{TagName: tag, Name: new("Rollout " + b.Version), Body: new(notes.String()), Draft: new(true), Prerelease: new(true), MakeLatest: new("false")}
 	if t.tagCommit {
 		req.TargetCommitish = &b.Commit
 	}
@@ -131,7 +133,7 @@ func (t *gitHub) publish(ctx context.Context, b Build) (*github.RepositoryReleas
 	if _, _, err := t.client.Repositories.UpdateRelease(ctx, t.owner, t.repo, draft.ID, github.UpdateReleaseRequest{Draft: new(false), Prerelease: new(true), MakeLatest: new("false")}); err != nil {
 		return nil, err
 	}
-	if rel, err = t.find(ctx, b); err == nil && rel == nil {
+	if rel, err = t.find(ctx, b, tag); err == nil && rel == nil {
 		err = errors.New("the release is not complete after the upload")
 	}
 	return rel, err
@@ -175,7 +177,7 @@ func (t *gitHub) releases(ctx context.Context) ([]*github.RepositoryRelease, err
 		if err != nil {
 			return nil, err
 		}
-		if id, ok := strings.CutPrefix(rel.TagName, targetName+"-"); ok && rel.Prerelease && uploadIDPattern.MatchString(id) {
+		if id, ok := strings.CutPrefix(rel.TagName, targetName+"-"); ok && rel.Prerelease && isUploadID(id) {
 			ours = append(ours, rel)
 		}
 	}
@@ -199,7 +201,7 @@ func (t *gitHub) Prune(ctx context.Context, b Build) error {
 	if err != nil {
 		return err
 	}
-	var all []upload
+	all := make([]upload, 0, len(ours))
 	for _, rel := range ours {
 		at := rel.CreatedAt.Time
 		if rel.PublishedAt != nil {
@@ -208,8 +210,16 @@ func (t *gitHub) Prune(ctx context.Context, b Build) error {
 		all = append(all, upload{id: strings.TrimPrefix(rel.TagName, targetName+"-"), at: at})
 	}
 	old := outdated(all, b.uploadID())
+	if len(old) == 0 {
+		return nil
+	}
+	stale := make(map[string]struct{}, len(old))
+	for _, u := range old {
+		stale[u.id] = struct{}{}
+	}
 	for _, rel := range ours {
-		if slices.ContainsFunc(old, func(u upload) bool { return targetName+"-"+u.id == rel.TagName }) {
+		id := strings.TrimPrefix(rel.TagName, targetName+"-")
+		if _, ok := stale[id]; ok {
 			if err := t.remove(ctx, rel); err != nil {
 				return err
 			}

@@ -83,6 +83,8 @@ var targets = map[string]string{
 	"windows/amd64": "windows_x64",
 }
 
+var componentApp = fmt.Sprintf("dev.yldm.kaji.cli.p%d", protocol.ProtocolVersion)
+
 // Include the protocol in the component identity so an incompatible release is rejected before downloading or executing the CLI.
 func verify(data []byte, tag, platform string, key updatekey.PublicKey) (Release, error) {
 	target := targets[platform]
@@ -90,7 +92,7 @@ func verify(data []byte, tag, platform string, key updatekey.PublicKey) (Release
 		return Release{}, errors.New("unsupported backend release")
 	}
 	req := component.Request{
-		App:         fmt.Sprintf("dev.yldm.kaji.cli.p%d", protocol.ProtocolVersion),
+		App:         componentApp,
 		Version:     strings.TrimPrefix(tag, "v"),
 		Target:      target,
 		ManifestURL: download + tag + "/" + Index,
