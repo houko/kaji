@@ -65,3 +65,26 @@ func BenchmarkValidPath(b *testing.B) {
 		_ = ValidPath(paths[i%len(paths)])
 	}
 }
+
+func TestPreviewEscapingSWARParity(t *testing.T) {
+	// Include adjacent byte patterns that would trigger borrow false-positives in naive SWAR:
+	// '"' (0x22) followed by '#' (0x23), '&' (0x26) followed by '\'' (0x27), '<' (0x3c) followed by '=' (0x3d), '>' (0x3e) followed by '?' (0x3f).
+	samples := []string{
+		`<a href="#details" data-x="&'<=?>" title="a#b&'c<=d>?e">text</a>`,
+		`"#&'<=>?"#&'<=>?` + makeSampleDesignHTML(),
+		"plain ascii without specials 0123456789",
+		"",
+	}
+	for i, s := range samples {
+		wantLen := len(strings.NewReplacer("&", "&amp;", "'", "&#39;", "<", "&lt;", ">", "&gt;", `"`, "&#34;").Replace(s))
+		if gotLen := escapedHTMLLen(s); gotLen != wantLen {
+			t.Fatalf("case %d: escapedHTMLLen=%d want %d", i, gotLen, wantLen)
+		}
+		buf := make([]byte, wantLen)
+		pos := copyEscapedHTML(buf, 0, s)
+		want := strings.NewReplacer("&", "&amp;", "'", "&#39;", "<", "&lt;", ">", "&gt;", `"`, "&#34;").Replace(s)
+		if pos != wantLen || string(buf[:pos]) != want {
+			t.Fatalf("case %d: copyEscapedHTML mismatch", i)
+		}
+	}
+}

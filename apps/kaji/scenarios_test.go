@@ -356,6 +356,7 @@ func TestKajiSettingsRegroupOpenTunnelsAndIntegrations(t *testing.T) {
 func TestKajiSettingsPhoneGroups(t *testing.T)       { settings.SettingsPhoneGroups(t) }
 func TestKajiSettingsDisclosure(t *testing.T)        { settings.SettingsDisclosure(t) }
 func TestKajiSettingsCrashReports(t *testing.T)      { settings.SettingsCrashReports(t) }
+func TestKajiSettingsLaunchAtLogin(t *testing.T)     { settings.SettingsLaunchAtLogin(t) }
 func TestKajiAgentUpdates(t *testing.T)              { settings.AgentUpdates(t) }
 func TestKajiSettingsStudio(t *testing.T)            { settings.SettingsStudio(t) }
 func TestKajiSettingsStudioFollowsHost(t *testing.T) { settings.SettingsStudioFollowsHost(t) }

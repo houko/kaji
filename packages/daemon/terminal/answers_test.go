@@ -96,9 +96,9 @@ func TestTerminalQueryGetsOneAnswer(t *testing.T) {
 			for i := range apps {
 				showInApp(t, m, info, "app"+strconv.Itoa(i))
 			}
-			got := ask(t, m, info, `\033[6n\033[?2026$p\033[>q\033[c`)
-			if !regexp.MustCompile(`^\x1b\[\d+;\d+R\x1b\[\?2026;2\$y\x1bP>\|libghostty\x1b\\\x1b\[\?[\d;]+c$`).MatchString(got) {
-				t.Errorf("the program got %q, want one answer to each of its four questions", got)
+			got := ask(t, m, info, `\033[6n\033[?2026$p\033[>q\033[?1;1;0S\033[c`)
+			if !regexp.MustCompile(`^\x1b\[\d+;\d+R\x1b\[\?2026;2\$y\x1bP>\|libghostty\x1b\\\x1b\[\?1;0;256S\x1b\[\?[\d;]+c$`).MatchString(got) {
+				t.Errorf("the program got %q, want one answer to each of its five questions", got)
 			}
 		})
 	}

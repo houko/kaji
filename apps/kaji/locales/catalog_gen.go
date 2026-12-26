@@ -432,6 +432,7 @@ var Parameters = map[string][]string{
 	"GitPRReviewPosted":                 {"count"},
 	"WorkspaceUntrustedBanner":          {"number", "repository"},
 	"GitForgeIssuesTitle":               {"forge"},
+	"SessionRecapAsk":                   {"ask"},
 	"ModelHandover":                     {"from", "to"},
 	"SettingsLimitsSwarmTaskCount":      {"count"},
 	"SettingsLimitsSwarmWorkerCount":    {"count"},
@@ -1081,6 +1082,7 @@ type Translation struct {
 	GitPRReviewPosted                 func(count int) string
 	WorkspaceUntrustedBanner          func(number string, repository string) string
 	GitForgeIssuesTitle               func(forge string) string
+	SessionRecapAsk                   func(ask string) string
 	ModelHandover                     func(from string, to string) string
 	SettingsLimitsSwarmTaskCount      func(count int) string
 	SettingsLimitsSwarmWorkerCount    func(count int) string
@@ -1832,6 +1834,8 @@ const (
 	textSettingsTranslateRepliesDetail
 	textSettingsEnterToSend
 	textSettingsEnterToSendDetail
+	textSettingsLaunchAtLogin
+	textSettingsLaunchAtLoginRefused
 	textSettingsPrivacy
 	textSettingsCrashReports
 	textSettingsCrashReportsDetail
@@ -5786,6 +5790,8 @@ var keyOfText = [numTexts]string{
 	"settingsTranslateRepliesDetail",
 	"settingsEnterToSend",
 	"settingsEnterToSendDetail",
+	"settingsLaunchAtLogin",
+	"settingsLaunchAtLoginRefused",
 	"settingsPrivacy",
 	"settingsCrashReports",
 	"settingsCrashReportsDetail",
@@ -9738,6 +9744,8 @@ Translate replies
 The reply that ends a turn shows in the language of the app, the original one press away. Each translation uses the metadata model.
 Press Enter to send
 Send messages on Return; use Shift+Return for a newline
+Start Kaji when you log in
+Your system keeps this off. Turn Kaji on in the system's login items.
 Privacy
 Send crash reports
 Reports go to Sentry with the app version, the system and the part of Kaji that failed. Never your code, prompts, terminal output, file paths, or project and host names.
@@ -13690,6 +13698,8 @@ Kaji
 ターンを締めくくる返信をアプリの言語で表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
 Enter で送信
 Return で送信、Shift+Return で改行します
+ログイン時に Kaji を起動
+システムがオフのままにしています。システムのログイン項目で Kaji をオンにしてください。
 プライバシー
 クラッシュレポートを送信
 アプリのバージョン、システム、Kaji で問題が起きた箇所を Sentry に送信します。コード、プロンプト、ターミナルの出力、ファイルパス、プロジェクト名、ホスト名は含まれません。
@@ -17642,6 +17652,8 @@ Kaji
 每轮结束时的回复以应用的语言显示，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
 按 Enter 发送
 按回车发送消息，Shift+回车换行
+登录时启动 Kaji
+系统没有允许。请在系统的登录项中打开 Kaji。
 隐私
 发送崩溃报告
 报告发送到 Sentry，只包含应用版本、系统和 Kaji 出错的位置，不包含代码、提示词、终端输出、文件路径、项目名和主机名。
@@ -21562,6 +21574,7 @@ func init() {
 		i18n.MessageSpec{Key: "gitPRReviewPosted", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "workspaceUntrustedBanner", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamString}, {Name: "repository", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "gitForgeIssuesTitle", Params: []i18n.Param{{Name: "forge", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionRecapAsk", Params: []i18n.Param{{Name: "ask", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "modelHandover", Params: []i18n.Param{{Name: "from", Kind: i18n.ParamString}, {Name: "to", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsLimitsSwarmTaskCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "settingsLimitsSwarmWorkerCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -22765,6 +22778,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.GitForgeIssuesTitle != nil {
 		s.GitForgeIssuesTitle = t.GitForgeIssuesTitle
+	}
+	if t.SessionRecapAsk != nil {
+		s.SessionRecapAsk = t.SessionRecapAsk
 	}
 	if t.ModelHandover != nil {
 		s.ModelHandover = t.ModelHandover
@@ -31721,6 +31737,24 @@ func (msgs Messages) SettingsEnterToSendOffDetail(key string) string {
 			return "回车换行，" + key + " 发送"
 		}
 	}
+}
+
+// SettingsLaunchAtLogin says "Start Kaji when you log in"
+// in the language the app shows under cx.
+func SettingsLaunchAtLogin(cx *core.Scope) string { return textFor(cx, textSettingsLaunchAtLogin) }
+
+// SettingsLaunchAtLogin is the package's SettingsLaunchAtLogin in the language of msgs.
+func (msgs Messages) SettingsLaunchAtLogin() string { return msgs.text(textSettingsLaunchAtLogin) }
+
+// SettingsLaunchAtLoginRefused says "Your system keeps this off. Turn Kaji on in the system's login items."
+// in the language the app shows under cx.
+func SettingsLaunchAtLoginRefused(cx *core.Scope) string {
+	return textFor(cx, textSettingsLaunchAtLoginRefused)
+}
+
+// SettingsLaunchAtLoginRefused is the package's SettingsLaunchAtLoginRefused in the language of msgs.
+func (msgs Messages) SettingsLaunchAtLoginRefused() string {
+	return msgs.text(textSettingsLaunchAtLoginRefused)
 }
 
 // SettingsPrivacy says "Privacy"
@@ -49804,6 +49838,51 @@ func SessionRecap(cx *core.Scope) string { return textFor(cx, textSessionRecap) 
 
 // SessionRecap is the package's SessionRecap in the language of msgs.
 func (msgs Messages) SessionRecap() string { return msgs.text(textSessionRecap) }
+
+// SessionRecapAsk says "You asked for: {ask}"
+// in the language the app shows under cx.
+func SessionRecapAsk(cx *core.Scope, ask string) string { return For(cx).SessionRecapAsk(ask) }
+
+// SessionRecapAsk is the package's SessionRecapAsk in the language of msgs.
+func (msgs Messages) SessionRecapAsk(ask string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionRecapAsk(ask))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionRecapAsk", ask); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SessionRecapAsk; f != nil {
+					return f(ask)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionRecapAsk", ask); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SessionRecapAsk; f != nil {
+					return f(ask)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "You asked for: " + msgs.arg(ask)
+		case "ja":
+			return "最初の依頼：" + ask
+		case "zh-Hans":
+			return "最初的要求：" + ask
+		}
+	}
+}
 
 // MetadataInstructions says "Instructions"
 // in the language the app shows under cx.

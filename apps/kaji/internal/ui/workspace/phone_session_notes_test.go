@@ -35,11 +35,11 @@ func TestPhoneSessionNotes(t *testing.T) {
 			s.state.Sessions.Update(func(all []protocol.SessionSnapshot) []protocol.SessionSnapshot {
 				a := all[0]
 				a.Sequence++
-				a.Recap = &protocol.SessionRecap{Text: "The login is fixed, the release is next."}
+				a.Recap = &protocol.SessionRecap{Ask: "Signing in after the update", Text: "The login is fixed, the release is next."}
 				a.RuleProposals = []protocol.RuleProposal{{ID: "p", Text: "Run the race detector before a push.", Reason: "It found the login bug."}}
 				return []protocol.SessionSnapshot{a}
 			})
-			s.WaitFor("id:session-recap >> text:The login is fixed, the release is next.", 3*time.Second)
+			s.WaitFor("id:session-recap >> text:/(?s)Signing in after the update.The login is fixed, the release is next\\./", 3*time.Second)
 			s.WaitFor("id:rule-proposal >> text:/race detector/", 3*time.Second)
 			for _, id := range []string{"rule-proposal-decline", "rule-proposal-review"} {
 				if f := s.FindMounted("id:" + id).WindowFrame(); f.Size.Height < 44 || f.Origin.X < 0 || f.Origin.X+f.Size.Width > 320 {

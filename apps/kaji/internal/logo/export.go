@@ -66,7 +66,7 @@ var (
 	}
 	pngRowPool = sync.Pool{
 		New: func() any {
-			b := make([]byte, 0, Canvas*4+1)
+			b := make([]byte, 0, (Canvas*4+1)*16)
 			return &b
 		},
 	}
@@ -123,25 +123,59 @@ var (
 
 // FileName is the name of the archive Export writes.
 func (c Concept) FileName() string {
-	var b strings.Builder
-	b.Grow(len(c.Name) + len("-icons.zip"))
+	const suffix = "-icons.zip"
+	var stackBuf [96]byte
+	out := stackBuf[:0]
+	if len(c.Name)+len(suffix) > len(stackBuf) {
+		out = make([]byte, 0, len(c.Name)+len(suffix))
+	}
 	needDash := false
-	for _, r := range c.Name {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			if needDash && b.Len() > 0 {
-				b.WriteByte('-')
+	ascii := true
+	for i := 0; i < len(c.Name); i++ {
+		ch := c.Name[i]
+		if ch >= 0x80 {
+			ascii = false
+			break
+		}
+		if ch >= 'A' && ch <= 'Z' {
+			ch += 'a' - 'A'
+		}
+		if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') {
+			if needDash && len(out) > 0 {
+				out = append(out, '-')
 			}
-			b.WriteRune(unicode.ToLower(r))
+			out = append(out, ch)
 			needDash = false
 		} else {
 			needDash = true
 		}
 	}
-	if b.Len() == 0 {
+	if !ascii {
+		var b strings.Builder
+		b.Grow(len(c.Name) + len(suffix))
+		needDash = false
+		for _, r := range c.Name {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) {
+				if needDash && b.Len() > 0 {
+					b.WriteByte('-')
+				}
+				b.WriteRune(unicode.ToLower(r))
+				needDash = false
+			} else {
+				needDash = true
+			}
+		}
+		if b.Len() == 0 {
+			return "logo-icons.zip"
+		}
+		b.WriteString(suffix)
+		return b.String()
+	}
+	if len(out) == 0 {
 		return "logo-icons.zip"
 	}
-	b.WriteString("-icons.zip")
-	return b.String()
+	out = append(out, suffix...)
+	return string(out)
 }
 
 type rasterVariant uint8
@@ -659,59 +693,83 @@ func deriveMacFromMasterInto(dst, master *image.RGBA, mask []uint8) {
 	sStride := master.Stride
 	dStride := dst.Stride
 
-	for dy := range macContent {
-		ys := spans[dy]
-		dRow := (dy+margin)*dStride + margin*4
-		mRow := dy * macContent
-		for dx := range macContent {
-			mv := mask[mRow+dx]
-			if mv == 0 {
-				continue
-			}
-			xs := spans[dx]
-			var sr, sg, sb, sa uint32
-			for sy := ys.start; sy <= ys.end; sy++ {
-				wy := fullW
-				if sy == ys.start {
-					wy = ys.wFirst
-				} else if sy == ys.end {
-					wy = ys.wLast
+	stripes := min(8, max(runtime.GOMAXPROCS(0), 1))
+	rowsPerStripe := (macContent + stripes - 1) / stripes
+	runParallel(stripes, func(st int) {
+		yStart := st * rowsPerStripe
+		yEnd := min(yStart+rowsPerStripe, macContent)
+		for dy := yStart; dy < yEnd; dy++ {
+			ys := spans[dy]
+			dRow := (dy+margin)*dStride + margin*4
+			mRow := dy * macContent
+			yTwoTap := ys.end == ys.start+1
+			r0 := ys.start * sStride
+			r1 := r0 + sStride
+			wy0, wy1 := ys.wFirst, ys.wLast
+			for dx := range macContent {
+				mv := mask[mRow+dx]
+				if mv == 0 {
+					continue
 				}
-				rowOff := sy * sStride
-				for sx := xs.start; sx <= xs.end; sx++ {
-					wx := fullW
-					if sx == xs.start {
-						wx = xs.wFirst
-					} else if sx == xs.end {
-						wx = xs.wLast
+				xs := spans[dx]
+				var sr, sg, sb, sa uint32
+				if yTwoTap && xs.end == xs.start+1 {
+					w00, w01 := xs.wFirst*wy0, xs.wLast*wy0
+					w10, w11 := xs.wFirst*wy1, xs.wLast*wy1
+					x0 := xs.start * 4
+					o00 := r0 + x0
+					o01 := o00 + 4
+					o10 := r1 + x0
+					o11 := o10 + 4
+					sr = uint32(sp[o00])*w00 + uint32(sp[o01])*w01 + uint32(sp[o10])*w10 + uint32(sp[o11])*w11
+					sg = uint32(sp[o00+1])*w00 + uint32(sp[o01+1])*w01 + uint32(sp[o10+1])*w10 + uint32(sp[o11+1])*w11
+					sb = uint32(sp[o00+2])*w00 + uint32(sp[o01+2])*w01 + uint32(sp[o10+2])*w10 + uint32(sp[o11+2])*w11
+					sa = uint32(sp[o00+3])*w00 + uint32(sp[o01+3])*w01 + uint32(sp[o10+3])*w10 + uint32(sp[o11+3])*w11
+				} else {
+					for sy := ys.start; sy <= ys.end; sy++ {
+						wy := fullW
+						if sy == ys.start {
+							wy = ys.wFirst
+						} else if sy == ys.end {
+							wy = ys.wLast
+						}
+						rowOff := sy * sStride
+						for sx := xs.start; sx <= xs.end; sx++ {
+							wx := fullW
+							if sx == xs.start {
+								wx = xs.wFirst
+							} else if sx == xs.end {
+								wx = xs.wLast
+							}
+							w := wx * wy
+							off := rowOff + sx*4
+							sr += uint32(sp[off]) * w
+							sg += uint32(sp[off+1]) * w
+							sb += uint32(sp[off+2]) * w
+							sa += uint32(sp[off+3]) * w
+						}
 					}
-					w := wx * wy
-					off := rowOff + sx*4
-					sr += uint32(sp[off]) * w
-					sg += uint32(sp[off+1]) * w
-					sb += uint32(sp[off+2]) * w
-					sa += uint32(sp[off+3]) * w
 				}
-			}
-			r := uint32((uint64(sr)*invArea + halfShift) >> 36)
-			g := uint32((uint64(sg)*invArea + halfShift) >> 36)
-			b := uint32((uint64(sb)*invArea + halfShift) >> 36)
-			a := uint32((uint64(sa)*invArea + halfShift) >> 36)
-			di := dRow + dx*4
-			if mv == 0xff {
-				dp[di] = uint8(r)
-				dp[di+1] = uint8(g)
-				dp[di+2] = uint8(b)
-				dp[di+3] = uint8(a)
-			} else {
-				m32 := uint32(mv)
-				dp[di] = uint8((r*m32 + 127) / 255)
-				dp[di+1] = uint8((g*m32 + 127) / 255)
-				dp[di+2] = uint8((b*m32 + 127) / 255)
-				dp[di+3] = uint8((a*m32 + 127) / 255)
+				r := uint32((uint64(sr)*invArea + halfShift) >> 36)
+				g := uint32((uint64(sg)*invArea + halfShift) >> 36)
+				b := uint32((uint64(sb)*invArea + halfShift) >> 36)
+				a := uint32((uint64(sa)*invArea + halfShift) >> 36)
+				di := dRow + dx*4
+				if mv == 0xff {
+					dp[di] = uint8(r)
+					dp[di+1] = uint8(g)
+					dp[di+2] = uint8(b)
+					dp[di+3] = uint8(a)
+				} else {
+					m32 := uint32(mv)
+					dp[di] = uint8((r*m32 + 127) / 255)
+					dp[di+1] = uint8((g*m32 + 127) / 255)
+					dp[di+2] = uint8((b*m32 + 127) / 255)
+					dp[di+3] = uint8((a*m32 + 127) / 255)
+				}
 			}
 		}
-	}
+	})
 }
 
 // deriveRounded256FromMasterInto downsamples master to 256x256 into dst and applies the cached rounded-corner alpha mask.
@@ -951,15 +1009,17 @@ func encodeFastPNG(pix []uint8, stride, w, h int, opaque bool) ([]byte, error) {
 	}
 
 	rowLen := 1 + w*bpp
+	batchRows := min(16, max(h, 1))
+	batchCap := rowLen * batchRows
 	rowPtr := pngRowPool.Get().(*[]byte)
-	row := *rowPtr
-	if cap(row) < rowLen {
-		row = make([]byte, rowLen)
+	buf := *rowPtr
+	if cap(buf) < batchCap {
+		buf = make([]byte, batchCap)
 	} else {
-		row = row[:rowLen]
+		buf = buf[:batchCap]
 	}
 	defer func() {
-		*rowPtr = row
+		*rowPtr = buf
 		pngRowPool.Put(rowPtr)
 	}()
 
@@ -974,39 +1034,54 @@ func encodeFastPNG(pix []uint8, stride, w, h int, opaque bool) ([]byte, error) {
 	zw.Reset(idat)
 	defer zlibPool.Put(zw)
 
-	row[0] = 1 // Sub filter
 	if opaque {
-		for y := range h {
-			s := pix[y*stride : y*stride+w*4]
-			var pr, pg, pb byte
-			di := 1
-			for si := 0; si < len(s); si += 4 {
-				r, g, b := s[si], s[si+1], s[si+2]
-				row[di] = r - pr
-				row[di+1] = g - pg
-				row[di+2] = b - pb
-				pr, pg, pb = r, g, b
-				di += 3
+		for y0 := 0; y0 < h; y0 += batchRows {
+			yEnd := min(y0+batchRows, h)
+			off := 0
+			for y := y0; y < yEnd; y++ {
+				s := pix[y*stride : y*stride+w*4]
+				row := buf[off : off+rowLen]
+				_ = row[rowLen-1]
+				row[0] = 1 // Sub filter
+				var pr, pg, pb byte
+				di := 1
+				for si := 0; si < len(s); si += 4 {
+					r, g, b := s[si], s[si+1], s[si+2]
+					row[di] = r - pr
+					row[di+1] = g - pg
+					row[di+2] = b - pb
+					pr, pg, pb = r, g, b
+					di += 3
+				}
+				off += rowLen
 			}
-			if _, err := zw.Write(row); err != nil {
+			if _, err := zw.Write(buf[:off]); err != nil {
 				return nil, err
 			}
 		}
 	} else {
-		for y := range h {
-			s := pix[y*stride : y*stride+w*4]
-			var pr, pg, pb, pa byte
-			di := 1
-			for si := 0; si < len(s); si += 4 {
-				r, g, b, a := s[si], s[si+1], s[si+2], s[si+3]
-				row[di] = r - pr
-				row[di+1] = g - pg
-				row[di+2] = b - pb
-				row[di+3] = a - pa
-				pr, pg, pb, pa = r, g, b, a
-				di += 4
+		for y0 := 0; y0 < h; y0 += batchRows {
+			yEnd := min(y0+batchRows, h)
+			off := 0
+			for y := y0; y < yEnd; y++ {
+				s := pix[y*stride : y*stride+w*4]
+				row := buf[off : off+rowLen]
+				_ = row[rowLen-1]
+				row[0] = 1 // Sub filter
+				var pr, pg, pb, pa byte
+				di := 1
+				for si := 0; si < len(s); si += 4 {
+					r, g, b, a := s[si], s[si+1], s[si+2], s[si+3]
+					row[di] = r - pr
+					row[di+1] = g - pg
+					row[di+2] = b - pb
+					row[di+3] = a - pa
+					pr, pg, pb, pa = r, g, b, a
+					di += 4
+				}
+				off += rowLen
 			}
-			if _, err := zw.Write(row); err != nil {
+			if _, err := zw.Write(buf[:off]); err != nil {
 				return nil, err
 			}
 		}

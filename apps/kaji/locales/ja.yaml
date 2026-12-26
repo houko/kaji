@@ -932,6 +932,10 @@ settingsEnterToSendDetail:
   message: Return で送信、Shift+Return で改行します
 settingsEnterToSendOffDetail:
   message: "Return で改行、{key} で送信します"
+settingsLaunchAtLogin:
+  message: "ログイン時に Kaji を起動"
+settingsLaunchAtLoginRefused:
+  message: "システムがオフのままにしています。システムのログイン項目で Kaji をオンにしてください。"
 settingsPrivacy:
   message: "プライバシー"
 settingsCrashReports:
@@ -3915,6 +3919,8 @@ metadataTitlesFollowHint:
   message: "4ターンごとに、別の作業へ移ったセッションのタイトルを付け直します。自分で付けたタイトルは変わりません"
 sessionRecap:
   message: "要約"
+sessionRecapAsk:
+  message: "最初の依頼：{ask}"
 metadataInstructions:
   message: "指示"
 metadataInstructionsHint:
