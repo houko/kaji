@@ -62,7 +62,7 @@ func newControlStatusCmd() *cobra.Command {
 				cmdutil.PrintOutput(controlStatus{st, pages}, func() {
 					hosts := make([]protocol.ControlDigestHost, 0, len(st.Hosts))
 					for _, h := range st.Hosts {
-						sum := protocol.ControlDigestHost{Name: h.Name, Online: h.Online, Error: h.Error, Load: h.Load, Sessions: map[string]int{}}
+						sum := protocol.ControlDigestHost{Name: h.Name, Online: h.Online, Error: h.Error, Load: h.Load, Placement: h.Placement, Sessions: map[string]int{}}
 						for _, s := range h.Sessions {
 							sum.Sessions[s.State]++
 						}
@@ -283,16 +283,28 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 		if h.Error != "" {
 			state += ": " + cmdutil.OneLine(h.Error, 60)
 		}
-		if h.Load != nil {
-			load = h.Load.Level
+		room := "-"
+		if h.Online {
+			load = protocol.PressureNone
+			if h.Load != nil {
+				load = h.Load.Level
+			}
+			switch p := h.Placement; {
+			case p == nil:
+				room = "unknown"
+			case p.Reason != "":
+				room = "0: " + protocol.PlacementReasonText(p.Reason, p.Load, protocol.HostRules{})
+			case p.Load != nil && p.Load.Slots != nil:
+				room = fmt.Sprintf("%d (cap %d)", *p.Load.Slots, p.Load.Caps.MaxSessions)
+			}
 		}
 		var counts []string
 		for _, s := range slices.Sorted(maps.Keys(h.Sessions)) {
 			counts = append(counts, fmt.Sprintf("%d %s", h.Sessions[s], s))
 		}
-		rows = append(rows, []string{h.Name, state, cmdutil.OrDash(strings.Join(counts, ", ")), load})
+		rows = append(rows, []string{h.Name, state, cmdutil.OrDash(strings.Join(counts, ", ")), room, load})
 	}
-	cmdutil.PrintTable([]string{"HOST", "STATUS", "SESSIONS", "PRESSURE"}, rows)
+	cmdutil.PrintTable([]string{"HOST", "STATUS", "SESSIONS", "CAN START NOW", "PRESSURE"}, rows)
 	fmt.Println()
 	if len(waiting) > 0 {
 		rows = rows[:0]

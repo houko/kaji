@@ -138,6 +138,9 @@ func TestControlCenterMergesDaemons(t *testing.T) {
 		if !h.Online || h.Error != "" || len(h.Sessions) != 1 || h.Sessions[0].State != protocol.ControlStateDone {
 			t.Fatalf("host = %+v, want one idle session", h)
 		}
+		if h.Load == nil || h.Placement == nil || h.Placement.Load == nil {
+			t.Fatalf("%s is online with an empty load: %+v", h.Name, h)
+		}
 	}
 
 	// What happens while the link is down is caught up on, and too short an outage is not reported.

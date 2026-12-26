@@ -9070,11 +9070,11 @@ placementRestarting:
 placementFull:
   message: "自動タスクなし：すでに {max} 件のセッションが実行中"
 placementCPU:
-  message: "自動タスクなし：CPU が {limit} 超"
+  message: "自動タスクなし：CPU に上限 {limit} までの余裕なし"
 placementMemory:
-  message: "自動タスクなし：メモリが {limit} 超"
+  message: "自動タスクなし：メモリに上限 {limit} までの余裕なし"
 placementDisk:
-  message: "自動タスクなし：ディスクの空きが {size} 未満"
+  message: "自動タスクなし：ディスクの空き不足（{size} を確保）"
 placementTainted:
   message: "テイント {taints} を許容するタスクのみ"
 placementNoLabel:
@@ -9087,6 +9087,10 @@ placementSessions:
   message: "セッション {running} / {max}"
 placementSlots:
   message: "あと {count} 件実行可能"
+placementNoAgents:
+  message: "自動タスクなし：使えるエージェントなし。インストールかログインが必要"
+placementNoGit:
+  message: "自動タスクなし：git が未インストール"
 placementQueued:
   message: "{count} 件待機中"
 placementOutdated:
