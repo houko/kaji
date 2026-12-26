@@ -53,6 +53,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	selectedWSID := core.NewSignal(cx, "")
 	prompt := core.NewSignal(cx, "")
+	check := core.NewSignal(cx, "")
 	slots := core.NewSignalFunc(cx, []arenaSlotDraft{
 		{ID: "slot-1", Provider: "demo", Model: "kaji-fast", Label: "Lane A · Fast"},
 		{ID: "slot-2", Provider: "demo", Model: "kaji-pro", Label: "Lane B · Pro"},
@@ -69,6 +70,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 			host = current
 			selectedWSID.Set("")
 			prompt.Set("")
+			check.Set("")
 		}
 		if app.ArenaLauncherOpen.Get() {
 			cx.Untrack(func() {
@@ -84,8 +86,13 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 						}
 					}
 				}
+				app.LoadArenaStandings()
+				if check.GetUntracked() == "" {
+					check.Set(app.LastArenaCheck(selectedWSID.GetUntracked()))
+				}
 				if req, ok := app.PendingArena(selectedWSID.GetUntracked()); ok && prompt.GetUntracked() == "" {
 					prompt.Set(req.Prompt)
+					check.Set(req.Check)
 					var restore []arenaSlotDraft
 					for _, slot := range req.Slots {
 						slotSeq++
@@ -186,6 +193,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 
+	checks := func() bool { return app.ServerInfo.Get().Features.ArenaChecks }
 	launch := func() {
 		txt := strings.TrimSpace(prompt.GetUntracked())
 		if txt == "" {
@@ -208,12 +216,17 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 				Label:    s.Label,
 			})
 		}
+		checkCommand := ""
+		if checks() {
+			checkCommand = strings.TrimSpace(check.GetUntracked())
+		}
 		generation := session
 		sentSlots := slices.Clone(slots.GetUntracked())
 		app.LaunchArena(protocol.ArenaLaunchRequest{
 			BaseWorkspaceID: wsID,
 			Prompt:          txt,
 			Slots:           reqSlots,
+			Check:           checkCommand,
 		}, func() bool {
 			if generation != session || !app.ArenaLauncherOpen.GetUntracked() || selectedWSID.GetUntracked() != wsID || strings.TrimSpace(prompt.GetUntracked()) != txt || !slices.Equal(slots.GetUntracked(), sentSlots) {
 				return false
@@ -243,7 +256,7 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 	if cx.Env().Idiom() == core.IdiomPhone {
 		return arenaSheet(cx, app, arenaForm{
-			base: selectedWSID, prompt: prompt, slots: slots.Get, workspaces: activeWorkspaces, providers: availableProviders,
+			base: selectedWSID, prompt: prompt, check: check, checks: checks, slots: slots.Get, workspaces: activeWorkspaces, providers: availableProviders,
 			setProvider: func(slotID string, p protocol.ProviderSnapshotEntry) {
 				switchSlotProvider(slotID, func(string) protocol.ProviderSnapshotEntry { return p })
 			},
@@ -316,6 +329,23 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 						Style:           core.Style{MinHeight: core.Pt(78)},
 					},
 
+					core.Show{When: checks, Then: func(cx *core.Scope) core.Node {
+						return core.View{
+							Style: core.Style{Gap: 6},
+							Children: []core.Node{
+								theme.Textf(func() string { return locales.ArenaCheck(cx) }, 12, ui.Medium, colors.Text),
+								motion.Input{
+									TestID:          "arena-check-input",
+									Value:           check.Get,
+									OnChange:        check.Set,
+									NoAutoCorrect:   true,
+									PlaceholderFunc: func() string { return locales.ArenaCheckPlaceholder(cx) },
+									LabelFunc:       func() string { return locales.ArenaCheck(cx) },
+								},
+							},
+						}
+					}},
+
 					// Competing worktree lane slots
 					core.View{
 						Style: core.Style{Gap: 6},
@@ -360,6 +390,15 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 													theme.Textf(func() string { return item().Label }, 12.5, ui.Medium, colors.Text),
 													theme.ProviderMark{Provider: item().Provider, Extends: app.ProviderExtends(item().Provider), Size: 14},
 													motion.Badge{Text: item().Provider + " · " + item().Model},
+													core.Show{
+														When: func() bool { _, ok := app.ArenaStanding(item().Provider, item().Model); return ok },
+														Then: func(cx *core.Scope) core.Node {
+															return theme.Textf(func() string {
+																st, _ := app.ArenaStanding(item().Provider, item().Model)
+																return locales.ArenaKept(cx, fmt.Sprint(st.Kept), fmt.Sprint(st.Entered))
+															}, 11.5, ui.Regular, colors.Muted)
+														},
+													},
 												},
 											},
 											core.View{
