@@ -38,7 +38,7 @@ func openDiffNotesWorkspace(app *nsgotest.App, wsID string) {
 	app.WaitFor("id:diff-file-app.go >> id:diff-viewer", 5*time.Second)
 }
 
-// DurableDiffNotesVisualAcceptance covers the daemon-kept review notes: 'c' writes one, a note from another client shows up live in the diff and the comment column, both come back in an app started again, Resolve collapses one and keeps it out of the next send, the "Send to…" menu sends the rest to the chosen session and marks them sent, and Clear all asks first.
+// DurableDiffNotesVisualAcceptance covers the daemon-kept review notes: 'c' writes one, which waits unsaved while another pane or workspace is on screen, a note from another client shows up live in the diff and the comment column, both come back in an app started again, Resolve collapses one and keeps it out of the next send, the "Send to…" menu sends the rest to the chosen session and marks them sent, and Clear all asks first.
 func DurableDiffNotesVisualAcceptance(t *testing.T) {
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -83,6 +83,10 @@ func DurableDiffNotesVisualAcceptance(t *testing.T) {
 	if _, err := cl.WaitForFinish(ctx, sessionID, 20000); err != nil {
 		t.Fatal(err)
 	}
+	other, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "Notes"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	notes := func() []protocol.ReviewNote {
 		t.Helper()
 		u, err := cl.ListReviewNotes(ctx, wsID)
@@ -98,8 +102,30 @@ func DurableDiffNotesVisualAcceptance(t *testing.T) {
 	// 'c' opens the note composer on the selected file's first line.
 	app.Key("c")
 	app.WaitFor("id:diff-comment-input", 3*time.Second)
-	app.Type("id:diff-comment-input", "Keep the package doc next to the type.")
+	const written = "Keep the package doc next to the type."
+	app.Type("id:diff-comment-input", written)
+	// What is not saved yet waits while the chat or another workspace is on screen, which has none of its own.
+	kept := func() {
+		t.Helper()
+		app.WaitFor("id:diff-comment-input", 5*time.Second)
+		if got := app.Find("id:diff-comment-input").Text; got != written {
+			t.Fatalf("the unfinished note is %q", got)
+		}
+		app.WaitFor("id:pane-diff >> text:app.go L1", 3*time.Second)
+	}
+	fixture.ShowDocument(app, "chat")
+	app.WaitForGone("id:pane-diff", 3*time.Second)
+	fixture.ShowDocument(app, "diff")
+	app.WaitFor("id:diff-file-app.go >> id:diff-viewer", 5*time.Second)
+	app.Settle()
+	app.Screenshot("durable-diff-notes/draft-kept")
+	kept()
+	app.Press("id:ws-row-" + other.Workspace.ID)
+	app.WaitForGone("id:diff-comment-input", 5*time.Second)
+	openDiffNotesWorkspace(app, wsID)
+	kept()
 	app.Press("id:diff-comment-save")
+	app.WaitForGone("id:diff-comment-input", 3*time.Second)
 	app.WaitUntil(5*time.Second, func() bool { return len(notes()) == 1 })
 	first := notes()[0]
 	if first.File != "app.go" || first.StartLine != 0 || first.AnchorText != "package app" {

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -513,7 +514,7 @@ func connectOMPMCPBridge(ctx context.Context, cwd string, servers map[string]pro
 			defer wg.Done()
 			cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			defer cancel()
-			session, err := connectMCPServer(cctx, cwd, servers[name])
+			session, err := connectMCPServer(cctx, cwd, servers[name], nil)
 			if err != nil {
 				results[i] = connected{name: name, err: err}
 				return
@@ -560,7 +561,7 @@ func connectOMPMCPBridge(ctx context.Context, cwd string, servers map[string]pro
 	return b
 }
 
-func connectMCPServer(ctx context.Context, cwd string, cfg protocol.McpServerConfig) (*mcp.ClientSession, error) {
+func connectMCPServer(ctx context.Context, cwd string, cfg protocol.McpServerConfig, signIn auth.OAuthHandler) (*mcp.ClientSession, error) {
 	client := mcp.NewClient(&mcp.Implementation{Name: "kaji-omp-mcp", Version: "1"}, nil)
 	var transport mcp.Transport
 	switch {
@@ -575,7 +576,7 @@ func connectMCPServer(ctx context.Context, cwd string, cfg protocol.McpServerCon
 	case cfg.Type == "sse":
 		transport = &mcp.SSEClientTransport{Endpoint: cfg.URL, HTTPClient: headerClient(cfg.Headers)}
 	default:
-		transport = &mcp.StreamableClientTransport{Endpoint: cfg.URL, HTTPClient: headerClient(cfg.Headers)}
+		transport = &mcp.StreamableClientTransport{Endpoint: cfg.URL, HTTPClient: headerClient(cfg.Headers), OAuthHandler: signIn}
 	}
 	return client.Connect(ctx, transport, nil)
 }

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,6 +32,8 @@ type compactionState struct {
 	resendPending bool
 	// finishedLast marks that a manual compaction succeeded after the last turn, so the session's latest work is the compaction.
 	finishedLast bool
+	// settles is the turn that ended with this compaction to follow, nil once another turn starts. If the compaction is the last of it, its end reports the turn once more, as settled.
+	settles *TurnSettled
 }
 
 // SetAutoCompactDefault registers where the manager reads the daemon's auto-compact setting.
@@ -375,9 +378,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 		}
 		dropCompactRetryLocked(la)
 		if la.dispatchAfterCancel && !la.rewinding && len(la.snap.QueuedMessages) > 0 {
-			q := la.snap.QueuedMessages[0]
-			la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
-			next = &q
+			next = new(la.takeQueuedLocked())
 		}
 	case compactErr != nil:
 		la.snap.Status = protocol.SessionStatusError
@@ -402,9 +403,7 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 		case la.reattaching:
 			la.reattachHeld = true
 		default:
-			q := la.snap.QueuedMessages[0]
-			la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
-			next = &q
+			next = new(la.takeQueuedLocked())
 		}
 	}
 	la.dispatchAfterCancel = false
@@ -420,6 +419,8 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 	waiters := la.finishChans
 	la.finishChans = nil
 	followers := m.subsForChild(saved.ID)
+	settles := la.compact.settles
+	la.compact.settles = nil
 	handedOver := func() {}
 	if next != nil {
 		handedOver = la.beginHandoverLocked()
@@ -441,15 +442,24 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 		close(ch)
 	}
 	m.notifyFinishSettled(saved, followers, turnID, compactErr, next != nil || goalNext)
+	if settles != nil && next == nil && !goalNext {
+		ev := *settles
+		ev.Session, ev.Continues = saved, false
+		if detail.Trigger == protocol.CompactionOverflow {
+			// The prompt of the turn was to run again after the compaction, so nothing answered it.
+			ev.Failed, ev.Canceled = failed, canceled
+		}
+		m.broadcastTurnSettled(ev)
+	}
 
 	switch {
 	case next != nil:
-		_, _ = m.deliverMessage(protocol.SendSessionMessageRequest{
+		_, _ = m.deliverPrompt(protocol.SendSessionMessageRequest{
 			SessionID:        saved.ID,
 			Text:             next.Text,
 			Attachments:      next.Attachments,
 			TurnStallMinutes: next.TurnStallMinutes,
-		}, next.ClientMessageID, next.Source)
+		}, next.ClientMessageID, next.Source, true)
 		handedOver()
 	case goalNext:
 		m.continueGoal(saved.ID)
@@ -478,10 +488,10 @@ func compactedUsage(prev, reported *protocol.SessionUsage, after int) *protocol.
 // dropCompactRetryLocked removes the prompt queued to run again after a compaction that did not happen; the overflow it answers stays the turn's outcome. Caller holds la.mu.
 func dropCompactRetryLocked(la *liveSession) {
 	la.compact.resendPending = false
-	q := la.snap.QueuedMessages
-	if len(q) > 0 && q[0].Source != nil && q[0].Source.Kind == protocol.SessionMessageKindCompactRetry {
-		la.snap.QueuedMessages = q[1:]
-	}
+	// A message sent to interrupt the compaction waits ahead of it.
+	la.snap.QueuedMessages = slices.DeleteFunc(slices.Clone(la.snap.QueuedMessages), func(q protocol.QueuedMessage) bool {
+		return q.Source != nil && q.Source.Kind == protocol.SessionMessageKindCompactRetry
+	})
 }
 
 // compactionQueued is a compaction the daemon queues by itself, for trigger CompactionAuto or CompactionOverflow.

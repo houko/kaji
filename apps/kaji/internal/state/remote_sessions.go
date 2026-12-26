@@ -371,8 +371,8 @@ func (s *AppState) callRemoteHost(ctx context.Context, h RemoteHost, msgType str
 	return cl.Call(ctx, msgType, req, out)
 }
 
-// routeToRemote sends a session's permission decision or question answer to the remote host h that runs it, clearing what it answers at once with clear, and lists a polled host again once it is through, as its link streams nothing; a saved host's sessions are listed again only when the answer failed.
-func (s *AppState) routeToRemote(h RemoteHost, msgType string, req any, clear func(a *protocol.SessionSnapshot), sessionID string) {
+// routeToRemote sends a session's permission decision or question answer to the remote host h that runs it, clearing what it answers at once with clear, and lists a polled host again once it is through, as its link streams nothing; a saved host's sessions are listed again only when the answer failed. failed, if set, runs when it did.
+func (s *AppState) routeToRemote(h RemoteHost, msgType string, req any, clear func(a *protocol.SessionSnapshot), sessionID string, failed func()) {
 	s.updateRemoteHost(h.ID, func(rh *RemoteHost) {
 		list := slices.Clone(rh.Sessions)
 		for i := range list {
@@ -392,6 +392,9 @@ func (s *AppState) routeToRemote(h RemoteHost, msgType string, req any, clear fu
 		s.Scope.Post(func() {
 			if err != nil {
 				s.NotifyError(err.Error())
+				if failed != nil {
+					failed()
+				}
 			}
 			if relisted {
 				s.updateRemoteHost(h.ID, func(rh *RemoteHost) { rh.Sessions = sessions })

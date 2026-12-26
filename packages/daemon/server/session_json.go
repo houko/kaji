@@ -3,6 +3,7 @@
 package server
 
 import (
+	"math"
 	"reflect"
 	"slices"
 	"strconv"
@@ -108,6 +109,39 @@ func appendJSONTime(dst []byte, t time.Time) ([]byte, bool) {
 	return append(dst, '"'), true
 }
 
+// appendJSONFloat64 formats f matching Go's encoding/json floatEncoder rules.
+func appendJSONFloat64(dst []byte, f float64) ([]byte, bool) {
+	if math.IsInf(f, 0) || math.IsNaN(f) {
+		return dst, false
+	}
+	abs := math.Abs(f)
+	fmtByte := byte('f')
+	if abs != 0 && (abs < 1e-6 || abs >= 1e21) {
+		fmtByte = 'e'
+	}
+	start := len(dst)
+	dst = strconv.AppendFloat(dst, f, fmtByte, -1, 64)
+	if fmtByte == 'e' {
+		n := len(dst)
+		if n >= start+4 && dst[n-4] == 'e' && dst[n-3] == '-' && dst[n-2] == '0' {
+			dst[n-2] = dst[n-1]
+			dst = dst[:n-1]
+		}
+	}
+	return dst, true
+}
+
+func appendJSONStringSlice(dst []byte, ss []string) []byte {
+	dst = append(dst, '[')
+	for i, s := range ss {
+		if i > 0 {
+			dst = append(dst, ',')
+		}
+		dst = appendJSONString(dst, s)
+	}
+	return append(dst, ']')
+}
+
 func appendJSONStringMap(dst []byte, m map[string]string) []byte {
 	dst = append(dst, '{')
 	n := len(m)
@@ -143,13 +177,143 @@ func appendJSONStringMap(dst []byte, m map[string]string) []byte {
 
 // Field-count guards ensure that adding fields to protocol structs safely falls back to encoding/json.
 var (
-	timelineItemFastEncode    = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 38
+	timelineItemFastEncode = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 38 &&
+		reflect.TypeOf(protocol.ToolCallDetail{}).NumField() == 14 &&
+		reflect.TypeOf(protocol.TurnRepeat{}).NumField() == 2 &&
+		reflect.TypeOf(protocol.TurnRetry{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.ModelHandover{}).NumField() == 3 &&
+		reflect.TypeOf(protocol.TurnDiffStat{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6
 	timelineRowFastEncode     = reflect.TypeOf(protocol.TimelineRow{}).NumField() == 6
-	streamEventFastEncode     = reflect.TypeOf(protocol.SessionStreamEvent{}).NumField() == 12
+	streamEventFastEncode     = reflect.TypeOf(protocol.SessionStreamEvent{}).NumField() == 12 && reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6
 	fetchTimelineFastEncode   = reflect.TypeOf(protocol.FetchTimelineResponse{}).NumField() == 13
-	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 55
-	connectedClientFastEncode = reflect.TypeOf(protocol.ConnectedClient{}).NumField() == 14
+	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 55 &&
+		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
+		reflect.TypeOf(protocol.SessionRecap{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.RuleProposal{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.AutoCompactSetting{}).NumField() == 2 &&
+		reflect.TypeOf(protocol.PermissionRule{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.LaterMessage{}).NumField() == 6
+	connectedClientFastEncode    = reflect.TypeOf(protocol.ConnectedClient{}).NumField() == 14
+	usageHistoryFastEncode       = reflect.TypeOf(protocol.UsageHistory{}).NumField() == 2 && reflect.TypeOf(protocol.UsageHistoryRow{}).NumField() == 10
+	remoteDesktopInputFastDecode = reflect.TypeOf(protocol.RemoteDesktopInput{}).NumField() == 13
 )
+
+func appendSessionUsageJSONFast(dst []byte, u *protocol.SessionUsage) ([]byte, bool) {
+	dst = append(dst, '{')
+	wrote := false
+	if u.InputTokens != 0 {
+		dst = append(dst, `"inputTokens":`...)
+		dst = strconv.AppendInt(dst, int64(u.InputTokens), 10)
+		wrote = true
+	}
+	if u.CachedInputTokens != 0 {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"cachedInputTokens":`...)
+		dst = strconv.AppendInt(dst, int64(u.CachedInputTokens), 10)
+		wrote = true
+	}
+	if u.OutputTokens != 0 {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"outputTokens":`...)
+		dst = strconv.AppendInt(dst, int64(u.OutputTokens), 10)
+		wrote = true
+	}
+	if u.TotalCostUSD != 0 {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"totalCostUsd":`...)
+		var ok bool
+		if dst, ok = appendJSONFloat64(dst, u.TotalCostUSD); !ok {
+			return dst, false
+		}
+		wrote = true
+	}
+	if u.ContextWindowMaxTokens != 0 {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"contextWindowMaxTokens":`...)
+		dst = strconv.AppendInt(dst, int64(u.ContextWindowMaxTokens), 10)
+		wrote = true
+	}
+	if u.ContextWindowUsed != 0 {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"contextWindowUsedTokens":`...)
+		dst = strconv.AppendInt(dst, int64(u.ContextWindowUsed), 10)
+	}
+	return append(dst, '}'), true
+}
+
+func appendTurnRepeatJSONFast(dst []byte, r *protocol.TurnRepeat) []byte {
+	dst = append(dst, `{"tool":`...)
+	dst = appendJSONString(dst, r.Tool)
+	dst = append(dst, `,"calls":`...)
+	dst = strconv.AppendInt(dst, int64(r.Calls), 10)
+	return append(dst, '}')
+}
+
+func appendTurnRetryJSONFast(dst []byte, r *protocol.TurnRetry) []byte {
+	dst = append(dst, `{"attempt":`...)
+	dst = strconv.AppendInt(dst, int64(r.Attempt), 10)
+	dst = append(dst, `,"max":`...)
+	dst = strconv.AppendInt(dst, int64(r.Max), 10)
+	dst = append(dst, `,"waitSeconds":`...)
+	dst = strconv.AppendInt(dst, int64(r.WaitSeconds), 10)
+	if r.Error != "" {
+		dst = append(dst, `,"error":`...)
+		dst = appendJSONString(dst, r.Error)
+	}
+	return append(dst, '}')
+}
+
+func appendModelHandoverJSONFast(dst []byte, h *protocol.ModelHandover) []byte {
+	dst = append(dst, '{')
+	wrote := false
+	if h.FromModel != "" {
+		dst = append(dst, `"fromModel":`...)
+		dst = appendJSONString(dst, h.FromModel)
+		wrote = true
+	}
+	if h.ToModel != "" {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"toModel":`...)
+		dst = appendJSONString(dst, h.ToModel)
+		wrote = true
+	}
+	if h.Error != "" {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"error":`...)
+		dst = appendJSONString(dst, h.Error)
+	}
+	return append(dst, '}')
+}
+
+func appendTurnDiffStatJSONFast(dst []byte, d *protocol.TurnDiffStat) []byte {
+	dst = append(dst, `{"additions":`...)
+	dst = strconv.AppendInt(dst, int64(d.Additions), 10)
+	dst = append(dst, `,"deletions":`...)
+	dst = strconv.AppendInt(dst, int64(d.Deletions), 10)
+	dst = append(dst, `,"files":`...)
+	dst = strconv.AppendInt(dst, int64(d.Files), 10)
+	if d.SharedWorktree {
+		dst = append(dst, `,"sharedWorktree":true`...)
+	}
+	return append(dst, '}')
+}
 
 func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, bool) {
 	if !timelineItemFastEncode ||
@@ -157,12 +321,7 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 		(it.Detail != nil && len(it.Detail.RawInput) > 0) ||
 		len(it.Todos) > 0 ||
 		it.Stall != nil ||
-		it.Repeat != nil ||
 		it.Limit != nil ||
-		it.Retry != nil ||
-		it.Handover != nil ||
-		it.TurnDiff != nil ||
-		it.TurnUsage != nil ||
 		len(it.PluginData) > 0 ||
 		it.Goal != nil ||
 		it.AutoReview != nil ||
@@ -258,9 +417,21 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 		dst = append(dst, `,"errorCode":`...)
 		dst = appendJSONString(dst, it.ErrorCode)
 	}
+	if it.Repeat != nil {
+		dst = append(dst, `,"repeat":`...)
+		dst = appendTurnRepeatJSONFast(dst, it.Repeat)
+	}
+	if it.Retry != nil {
+		dst = append(dst, `,"retry":`...)
+		dst = appendTurnRetryJSONFast(dst, it.Retry)
+	}
 	if it.Severity != "" {
 		dst = append(dst, `,"severity":`...)
 		dst = appendJSONString(dst, it.Severity)
+	}
+	if it.Handover != nil {
+		dst = append(dst, `,"handover":`...)
+		dst = appendModelHandoverJSONFast(dst, it.Handover)
 	}
 	if it.FromProvider != "" {
 		dst = append(dst, `,"fromProvider":`...)
@@ -278,6 +449,10 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 		dst = append(dst, `,"endCheckpointRef":`...)
 		dst = appendJSONString(dst, it.EndCheckpointRef)
 	}
+	if it.TurnDiff != nil {
+		dst = append(dst, `,"turnDiff":`...)
+		dst = appendTurnDiffStatJSONFast(dst, it.TurnDiff)
+	}
 	if it.TurnDurationMs != 0 {
 		dst = append(dst, `,"turnDurationMs":`...)
 		dst = strconv.AppendInt(dst, it.TurnDurationMs, 10)
@@ -285,6 +460,13 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 	if it.TurnModel != "" {
 		dst = append(dst, `,"turnModel":`...)
 		dst = appendJSONString(dst, it.TurnModel)
+	}
+	if it.TurnUsage != nil {
+		dst = append(dst, `,"turnUsage":`...)
+		var ok bool
+		if dst, ok = appendSessionUsageJSONFast(dst, it.TurnUsage); !ok {
+			return dst, false
+		}
 	}
 	if it.Streaming {
 		dst = append(dst, `,"streaming":true`...)
@@ -338,7 +520,7 @@ func appendTimelineRowJSONFast(dst []byte, r *protocol.TimelineRow) ([]byte, boo
 }
 
 func appendSessionStreamEventJSONFast(dst []byte, ev *protocol.SessionStreamEvent) ([]byte, bool) {
-	if !streamEventFastEncode || ev.Permission != nil || ev.Question != nil || ev.Usage != nil {
+	if !streamEventFastEncode || ev.Permission != nil || ev.Question != nil {
 		return dst, false
 	}
 	var ok bool
@@ -359,6 +541,12 @@ func appendSessionStreamEventJSONFast(dst []byte, ev *protocol.SessionStreamEven
 	if ev.Delta != "" {
 		dst = append(dst, `,"delta":`...)
 		dst = appendJSONString(dst, ev.Delta)
+	}
+	if ev.Usage != nil {
+		dst = append(dst, `,"usage":`...)
+		if dst, ok = appendSessionUsageJSONFast(dst, ev.Usage); !ok {
+			return dst, false
+		}
 	}
 	if ev.Error != "" {
 		dst = append(dst, `,"error":`...)
@@ -388,7 +576,7 @@ func appendTimelineCursorJSON(dst []byte, cur *protocol.TimelineCursor) []byte {
 }
 
 func appendFetchTimelineResponseJSONFast(dst []byte, resp *protocol.FetchTimelineResponse) ([]byte, bool) {
-	if !fetchTimelineFastEncode || len(resp.RetiredSequences) > 0 {
+	if !fetchTimelineFastEncode {
 		return dst, false
 	}
 	dst = append(dst, `{"sessionId":`...)
@@ -456,11 +644,178 @@ func appendFetchTimelineResponseJSONFast(dst []byte, resp *protocol.FetchTimelin
 	return append(dst, '}'), true
 }
 
+func appendPersistenceHandleJSONFast(dst []byte, p *protocol.SessionPersistenceHandle) []byte {
+	dst = append(dst, `{"provider":`...)
+	dst = appendJSONString(dst, p.Provider)
+	dst = append(dst, `,"providerSessionId":`...)
+	dst = appendJSONString(dst, p.ProviderSessionID)
+	if p.NativeHandle != "" {
+		dst = append(dst, `,"nativeHandle":`...)
+		dst = appendJSONString(dst, p.NativeHandle)
+	}
+	return append(dst, '}')
+}
+
+func appendWaitingOnJSONFast(dst []byte, w *protocol.SessionWaitingOn) []byte {
+	dst = append(dst, '{')
+	wrote := false
+	if len(w.SessionIDs) > 0 {
+		dst = append(dst, `"sessionIds":`...)
+		dst = appendJSONStringSlice(dst, w.SessionIDs)
+		wrote = true
+	}
+	if w.Subagents != 0 {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"subagents":`...)
+		dst = strconv.AppendInt(dst, int64(w.Subagents), 10)
+		wrote = true
+	}
+	if w.Lock != "" {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"lock":`...)
+		dst = appendJSONString(dst, w.Lock)
+	}
+	return append(dst, '}')
+}
+
+func appendSessionRecapJSONFast(dst []byte, r *protocol.SessionRecap) ([]byte, bool) {
+	var ok bool
+	dst = append(dst, `{"text":`...)
+	dst = appendJSONString(dst, r.Text)
+	dst = append(dst, `,"epoch":`...)
+	dst = strconv.AppendInt(dst, int64(r.Epoch), 10)
+	dst = append(dst, `,"sequence":`...)
+	dst = strconv.AppendInt(dst, r.Sequence, 10)
+	dst = append(dst, `,"createdAt":`...)
+	if dst, ok = appendJSONTime(dst, r.CreatedAt); !ok {
+		return dst, false
+	}
+	return append(dst, '}'), true
+}
+
+func appendRuleProposalsJSONFast(dst []byte, ps []protocol.RuleProposal) ([]byte, bool) {
+	var ok bool
+	dst = append(dst, '[')
+	for i := range ps {
+		if i > 0 {
+			dst = append(dst, ',')
+		}
+		p := &ps[i]
+		dst = append(dst, `{"id":`...)
+		dst = appendJSONString(dst, p.ID)
+		dst = append(dst, `,"text":`...)
+		dst = appendJSONString(dst, p.Text)
+		dst = append(dst, `,"reason":`...)
+		dst = appendJSONString(dst, p.Reason)
+		dst = append(dst, `,"createdAt":`...)
+		if dst, ok = appendJSONTime(dst, p.CreatedAt); !ok {
+			return dst, false
+		}
+		dst = append(dst, '}')
+	}
+	return append(dst, ']'), true
+}
+
+func appendAutoCompactJSONFast(dst []byte, ac *protocol.AutoCompactSetting) []byte {
+	if ac.Enabled {
+		dst = append(dst, `{"enabled":true`...)
+	} else {
+		dst = append(dst, `{"enabled":false`...)
+	}
+	if ac.ThresholdPercent != 0 {
+		dst = append(dst, `,"thresholdPercent":`...)
+		dst = strconv.AppendInt(dst, int64(ac.ThresholdPercent), 10)
+	}
+	return append(dst, '}')
+}
+
+func appendPermissionRulesJSONFast(dst []byte, rules []protocol.PermissionRule) []byte {
+	dst = append(dst, '[')
+	for i := range rules {
+		if i > 0 {
+			dst = append(dst, ',')
+		}
+		r := &rules[i]
+		dst = append(dst, '{')
+		wrote := false
+		if r.ID != "" {
+			dst = append(dst, `"id":`...)
+			dst = appendJSONString(dst, r.ID)
+			wrote = true
+		}
+		if r.Tool != "" {
+			if wrote {
+				dst = append(dst, ',')
+			}
+			dst = append(dst, `"tool":`...)
+			dst = appendJSONString(dst, r.Tool)
+			wrote = true
+		}
+		if r.Command != "" {
+			if wrote {
+				dst = append(dst, ',')
+			}
+			dst = append(dst, `"command":`...)
+			dst = appendJSONString(dst, r.Command)
+			wrote = true
+		}
+		if r.Exact {
+			if wrote {
+				dst = append(dst, ',')
+			}
+			dst = append(dst, `"exact":true`...)
+		}
+		dst = append(dst, '}')
+	}
+	return append(dst, ']')
+}
+
+func appendLaterMessagesJSONFast(dst []byte, msgs []protocol.LaterMessage) ([]byte, bool) {
+	var ok bool
+	dst = append(dst, '[')
+	for i := range msgs {
+		if i > 0 {
+			dst = append(dst, ',')
+		}
+		m := &msgs[i]
+		dst = append(dst, `{"id":`...)
+		dst = appendJSONString(dst, m.ID)
+		dst = append(dst, `,"text":`...)
+		dst = appendJSONString(dst, m.Text)
+		dst = append(dst, `,"sendAt":`...)
+		if dst, ok = appendJSONTime(dst, m.SendAt); !ok {
+			return dst, false
+		}
+		dst = append(dst, `,"createdAt":`...)
+		if dst, ok = appendJSONTime(dst, m.CreatedAt); !ok {
+			return dst, false
+		}
+		if m.Error != "" {
+			dst = append(dst, `,"error":`...)
+			dst = appendJSONString(dst, m.Error)
+		}
+		dst = append(dst, '}')
+	}
+	return append(dst, ']'), true
+}
+
+func laterMessagesHaveAttachments(msgs []protocol.LaterMessage) bool {
+	for i := range msgs {
+		if len(msgs[i].Attachments) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]byte, bool) {
 	if !sessionSnapshotFastEncode ||
 		len(a.Rules) > 0 ||
-		a.Persistence != nil ||
-		a.Usage != nil ||
+		(a.Persistence != nil && len(a.Persistence.Metadata) > 0) ||
 		len(a.Metrics) > 0 ||
 		len(a.PendingPermissions) > 0 ||
 		len(a.PendingQuestions) > 0 ||
@@ -468,16 +823,11 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		len(a.ProviderOptions) > 0 ||
 		len(a.BackgroundWork) > 0 ||
 		len(a.ProviderSubagents) > 0 ||
-		a.WaitingOn != nil ||
 		a.UsageLimit != nil ||
 		a.Goal != nil ||
 		a.Limits != nil ||
-		a.Recap != nil ||
 		a.MoveProposal != nil ||
-		len(a.RuleProposals) > 0 ||
-		a.AutoCompact != nil ||
-		len(a.PermissionRules) > 0 ||
-		len(a.LaterMessages) > 0 {
+		laterMessagesHaveAttachments(a.LaterMessages) {
 		return dst, false
 	}
 	var ok bool
@@ -541,6 +891,16 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		dst = append(dst, `,"lastError":`...)
 		dst = appendJSONString(dst, a.LastError)
 	}
+	if a.Persistence != nil {
+		dst = append(dst, `,"persistence":`...)
+		dst = appendPersistenceHandleJSONFast(dst, a.Persistence)
+	}
+	if a.Usage != nil {
+		dst = append(dst, `,"usage":`...)
+		if dst, ok = appendSessionUsageJSONFast(dst, a.Usage); !ok {
+			return dst, false
+		}
+	}
 	if len(a.Labels) > 0 {
 		dst = append(dst, `,"labels":`...)
 		dst = appendJSONStringMap(dst, a.Labels)
@@ -569,6 +929,10 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		dst = append(dst, `,"activity":`...)
 		dst = appendJSONString(dst, string(a.Activity))
 	}
+	if a.WaitingOn != nil {
+		dst = append(dst, `,"waitingOn":`...)
+		dst = appendWaitingOnJSONFast(dst, a.WaitingOn)
+	}
 	if a.LastUserText != "" {
 		dst = append(dst, `,"lastUserText":`...)
 		dst = appendJSONString(dst, a.LastUserText)
@@ -577,9 +941,35 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		dst = append(dst, `,"lastAssistantText":`...)
 		dst = appendJSONString(dst, a.LastAssistantText)
 	}
+	if a.Recap != nil {
+		dst = append(dst, `,"recap":`...)
+		if dst, ok = appendSessionRecapJSONFast(dst, a.Recap); !ok {
+			return dst, false
+		}
+	}
 	if a.SideChatOf != "" {
 		dst = append(dst, `,"sideChatOf":`...)
 		dst = appendJSONString(dst, a.SideChatOf)
+	}
+	if len(a.RuleProposals) > 0 {
+		dst = append(dst, `,"ruleProposals":`...)
+		if dst, ok = appendRuleProposalsJSONFast(dst, a.RuleProposals); !ok {
+			return dst, false
+		}
+	}
+	if a.AutoCompact != nil {
+		dst = append(dst, `,"autoCompact":`...)
+		dst = appendAutoCompactJSONFast(dst, a.AutoCompact)
+	}
+	if len(a.PermissionRules) > 0 {
+		dst = append(dst, `,"permissionRules":`...)
+		dst = appendPermissionRulesJSONFast(dst, a.PermissionRules)
+	}
+	if len(a.LaterMessages) > 0 {
+		dst = append(dst, `,"laterMessages":`...)
+		if dst, ok = appendLaterMessagesJSONFast(dst, a.LaterMessages); !ok {
+			return dst, false
+		}
 	}
 	if a.CompactionCount != 0 {
 		dst = append(dst, `,"compactionCount":`...)
@@ -605,6 +995,72 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 	if a.WorkFolder != "" {
 		dst = append(dst, `,"workFolder":`...)
 		dst = appendJSONString(dst, a.WorkFolder)
+	}
+	return append(dst, '}'), true
+}
+
+func appendUsageHistoryJSONFast(dst []byte, h *protocol.UsageHistory) ([]byte, bool) {
+	if !usageHistoryFastEncode {
+		return dst, false
+	}
+	var ok bool
+	dst = append(dst, `{"rows":`...)
+	if h.Rows == nil {
+		dst = append(dst, "null"...)
+	} else {
+		dst = append(dst, '[')
+		for i := range h.Rows {
+			if i > 0 {
+				dst = append(dst, ',')
+			}
+			r := &h.Rows[i]
+			dst = append(dst, `{"start":`...)
+			if dst, ok = appendJSONTime(dst, r.Start); !ok {
+				return dst, false
+			}
+			dst = append(dst, `,"provider":`...)
+			dst = appendJSONString(dst, r.Provider)
+			if r.Model != "" {
+				dst = append(dst, `,"model":`...)
+				dst = appendJSONString(dst, r.Model)
+			}
+			if r.ProjectID != "" {
+				dst = append(dst, `,"projectId":`...)
+				dst = appendJSONString(dst, r.ProjectID)
+			}
+			if r.Project != "" {
+				dst = append(dst, `,"project":`...)
+				dst = appendJSONString(dst, r.Project)
+			}
+			dst = append(dst, `,"turns":`...)
+			dst = strconv.AppendInt(dst, int64(r.Turns), 10)
+			if r.InputTokens != 0 {
+				dst = append(dst, `,"inputTokens":`...)
+				dst = strconv.AppendInt(dst, r.InputTokens, 10)
+			}
+			if r.CachedInputTokens != 0 {
+				dst = append(dst, `,"cachedInputTokens":`...)
+				dst = strconv.AppendInt(dst, r.CachedInputTokens, 10)
+			}
+			if r.OutputTokens != 0 {
+				dst = append(dst, `,"outputTokens":`...)
+				dst = strconv.AppendInt(dst, r.OutputTokens, 10)
+			}
+			if r.CostUSD != 0 {
+				dst = append(dst, `,"costUsd":`...)
+				if dst, ok = appendJSONFloat64(dst, r.CostUSD); !ok {
+					return dst, false
+				}
+			}
+			dst = append(dst, '}')
+		}
+		dst = append(dst, ']')
+	}
+	if h.Since != nil {
+		dst = append(dst, `,"since":`...)
+		if dst, ok = appendJSONTime(dst, *h.Since); !ok {
+			return dst, false
+		}
 	}
 	return append(dst, '}'), true
 }
@@ -1009,4 +1465,306 @@ func (w *writeWatchdog) disarm() {
 		w.timer = nil
 	}
 	w.mu.Unlock()
+}
+
+// --- Zero-reflection RemoteDesktopInput JSON decoder ---
+
+func parseJSONInt64Bytes(b []byte, i int) (val int64, isNull bool, next int, ok bool) {
+	if i >= len(b) {
+		return 0, false, i, false
+	}
+	if b[i] == 'n' {
+		if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+			return 0, true, i + 4, true
+		}
+		return 0, false, i, false
+	}
+	start := i
+	if b[i] == '-' {
+		i++
+		if i >= len(b) {
+			return 0, false, start, false
+		}
+	}
+	if b[i] == '0' {
+		i++
+		if i < len(b) && b[i] >= '0' && b[i] <= '9' {
+			return 0, false, start, false
+		}
+	} else if b[i] >= '1' && b[i] <= '9' {
+		for i < len(b) && b[i] >= '0' && b[i] <= '9' {
+			i++
+		}
+	} else {
+		return 0, false, start, false
+	}
+	if i < len(b) && (b[i] == '.' || b[i] == 'e' || b[i] == 'E') {
+		return 0, false, start, false
+	}
+	v, err := strconv.ParseInt(string(b[start:i]), 10, 64)
+	if err != nil {
+		return 0, false, start, false
+	}
+	return v, false, i, true
+}
+
+func parseJSONFloat64Bytes(b []byte, i int) (val float64, isNull bool, next int, ok bool) {
+	if i >= len(b) {
+		return 0, false, i, false
+	}
+	if b[i] == 'n' {
+		if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+			return 0, true, i + 4, true
+		}
+		return 0, false, i, false
+	}
+	start := i
+	if b[i] == '-' {
+		i++
+		if i >= len(b) {
+			return 0, false, start, false
+		}
+	}
+	if b[i] == '0' {
+		i++
+		if i < len(b) && b[i] >= '0' && b[i] <= '9' {
+			return 0, false, start, false
+		}
+	} else if b[i] >= '1' && b[i] <= '9' {
+		for i < len(b) && b[i] >= '0' && b[i] <= '9' {
+			i++
+		}
+	} else {
+		return 0, false, start, false
+	}
+	if i < len(b) && b[i] == '.' {
+		i++
+		fracStart := i
+		for i < len(b) && b[i] >= '0' && b[i] <= '9' {
+			i++
+		}
+		if i == fracStart {
+			return 0, false, start, false
+		}
+	}
+	if i < len(b) && (b[i] == 'e' || b[i] == 'E') {
+		i++
+		if i < len(b) && (b[i] == '+' || b[i] == '-') {
+			i++
+		}
+		expStart := i
+		for i < len(b) && b[i] >= '0' && b[i] <= '9' {
+			i++
+		}
+		if i == expStart {
+			return 0, false, start, false
+		}
+	}
+	v, err := strconv.ParseFloat(string(b[start:i]), 64)
+	if err != nil {
+		return 0, false, start, false
+	}
+	return v, false, i, true
+}
+
+func internRemoteInputKind(b []byte) string {
+	switch string(b) {
+	case protocol.RemoteInputMove:
+		return protocol.RemoteInputMove
+	case protocol.RemoteInputDown:
+		return protocol.RemoteInputDown
+	case protocol.RemoteInputUp:
+		return protocol.RemoteInputUp
+	case protocol.RemoteInputClick:
+		return protocol.RemoteInputClick
+	case protocol.RemoteInputScroll:
+		return protocol.RemoteInputScroll
+	case protocol.RemoteInputKey:
+		return protocol.RemoteInputKey
+	case protocol.RemoteInputText:
+		return protocol.RemoteInputText
+	default:
+		return string(b)
+	}
+}
+
+func internRemoteButton(b []byte) string {
+	switch string(b) {
+	case protocol.RemoteButtonLeft:
+		return protocol.RemoteButtonLeft
+	case protocol.RemoteButtonRight:
+		return protocol.RemoteButtonRight
+	case protocol.RemoteButtonMiddle:
+		return protocol.RemoteButtonMiddle
+	default:
+		return string(b)
+	}
+}
+
+func decodeRemoteDesktopInputFast(b []byte, dst *protocol.RemoteDesktopInput) bool {
+	if !remoteDesktopInputFastDecode {
+		return false
+	}
+	*dst = protocol.RemoteDesktopInput{}
+	i := skipJSONWS(b, 0)
+	if i >= len(b) || b[i] != '{' {
+		return false
+	}
+	i = skipJSONWS(b, i+1)
+	if i < len(b) && b[i] == '}' {
+		return skipJSONWS(b, i+1) == len(b)
+	}
+	for {
+		ks, ke, knext, sok := scanPlainJSONString(b, i)
+		if !sok {
+			return false
+		}
+		key := b[ks:ke]
+		i = skipJSONWS(b, knext)
+		if i >= len(b) || b[i] != ':' {
+			return false
+		}
+		i = skipJSONWS(b, i+1)
+
+		switch string(key) {
+		case "streamId":
+			v, isNull, n, vok := parseJSONInt64Bytes(b, i)
+			if !vok || v < 0 || v > math.MaxUint32 {
+				return false
+			}
+			if !isNull {
+				dst.StreamID = uint32(v)
+			}
+			i = n
+		case "kind":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				vs, ve, n, vok := scanPlainJSONString(b, i)
+				if !vok {
+					return false
+				}
+				dst.Kind = internRemoteInputKind(b[vs:ve])
+				i = n
+			}
+		case "x":
+			v, isNull, n, vok := parseJSONFloat64Bytes(b, i)
+			if !vok {
+				return false
+			}
+			if !isNull {
+				dst.X = v
+			}
+			i = n
+		case "y":
+			v, isNull, n, vok := parseJSONFloat64Bytes(b, i)
+			if !vok {
+				return false
+			}
+			if !isNull {
+				dst.Y = v
+			}
+			i = n
+		case "button":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				vs, ve, n, vok := scanPlainJSONString(b, i)
+				if !vok {
+					return false
+				}
+				dst.Button = internRemoteButton(b[vs:ve])
+				i = n
+			}
+		case "clicks":
+			v, isNull, n, vok := parseJSONInt64Bytes(b, i)
+			if !vok || int64(int(v)) != v {
+				return false
+			}
+			if !isNull {
+				dst.Clicks = int(v)
+			}
+			i = n
+		case "dx":
+			v, isNull, n, vok := parseJSONInt64Bytes(b, i)
+			if !vok || int64(int(v)) != v {
+				return false
+			}
+			if !isNull {
+				dst.DX = int(v)
+			}
+			i = n
+		case "dy":
+			v, isNull, n, vok := parseJSONInt64Bytes(b, i)
+			if !vok || int64(int(v)) != v {
+				return false
+			}
+			if !isNull {
+				dst.DY = int(v)
+			}
+			i = n
+		case "key":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				vs, ve, n, vok := scanPlainJSONString(b, i)
+				if !vok {
+					return false
+				}
+				dst.Key = string(b[vs:ve])
+				i = n
+			}
+		case "down":
+			v, isNull, n, vok := parseJSONBoolBytes(b, i)
+			if !vok {
+				return false
+			}
+			if !isNull {
+				dst.Down = v
+			}
+			i = n
+		case "up":
+			v, isNull, n, vok := parseJSONBoolBytes(b, i)
+			if !vok {
+				return false
+			}
+			if !isNull {
+				dst.Up = v
+			}
+			i = n
+		case "text":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				i += 4
+			} else {
+				vs, ve, n, vok := scanPlainJSONString(b, i)
+				if !vok {
+					return false
+				}
+				dst.Text = string(b[vs:ve])
+				i = n
+			}
+		case "modifiers":
+			if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+				dst.Modifiers = nil
+				i += 4
+			} else {
+				return false
+			}
+		default:
+			return false
+		}
+
+		i = skipJSONWS(b, i)
+		if i >= len(b) {
+			return false
+		}
+		if b[i] == ',' {
+			i = skipJSONWS(b, i+1)
+			continue
+		}
+		if b[i] == '}' {
+			return skipJSONWS(b, i+1) == len(b)
+		}
+		return false
+	}
 }

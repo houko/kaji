@@ -2723,6 +2723,14 @@ mcpValuesHint:
   message: "Each line needs a name and a value"
 mcpTest:
   message: "Test"
+mcpSignIn:
+  message: "Sign in"
+mcpSignOut:
+  message: "Sign out"
+mcpNeedsSignIn:
+  message: "Asks for a sign-in"
+mcpSigningIn:
+  message: "Sign in on the page that opened in your browser"
 mcpTesting:
   message: "Testing…"
 mcpWorks:
@@ -2765,6 +2773,12 @@ terminalSplitRight:
   message: Split right
 terminalSplitDown:
   message: Split down
+terminalCloseTitle:
+  message: "Close terminal?"
+terminalCloseRunning:
+  message: "A program is still running. Closing the terminal ends it."
+terminalCloseRunningNamed:
+  message: "Still running: {names}. Closing the terminal ends it."
 terminalClosePane:
   message: Close pane
 terminalSwapNext:
@@ -3263,6 +3277,16 @@ providerEnabled:
   message: "Enabled"
 providerDisabledBadge:
   message: "Disabled"
+agentUpdateRunning:
+  message: "Updating {name}"
+agentUpdatesAvailable:
+  message: "{count, plural, one {# agent has a newer version} other {# agents have a newer version}}"
+agentUpdateAll:
+  message: "Update all"
+agentUpdatesDone:
+  message: "Updated: {names}"
+agentUpdatesBusy:
+  message: "Left alone while a session works with it: {names}"
 providerUpdateBadge:
   message: "Update"
 providerUpdateAvailable:
@@ -3749,6 +3773,14 @@ diffOrderImportance:
   message: "Order: importance"
 diffApplyFileOrder:
   message: Apply updated file order
+diffKindCode:
+  message: "Code"
+diffKindTests:
+  message: "Tests"
+diffKindGenerated:
+  message: "Generated"
+diffKindDocuments:
+  message: "Documents"
 diffGeneratedFiles:
   message: "{count, plural, one {# generated file} other {# generated files}}"
 diffGeneratedDeferred:
@@ -4032,6 +4064,8 @@ explorerRenamed:
   message: "Renamed to {path}"
 explorerFilterFiles:
   message: Filter files...
+explorerReadFailed:
+  message: "Couldn't read this folder"
 explorerNoMatches:
   message: No matching files
 explorerGitAdded:
@@ -4080,6 +4114,10 @@ settingsTerminalHooks:
   message: Terminal agent hooks
 settingsTerminalHooksDetail:
   message: Status and notifications from Claude Code, Codex and OpenCode running in terminals. Installs hooks in their config files.
+settingsWorktreeFolder:
+  message: Folder for new worktrees
+settingsWorktreeFolderDefault:
+  message: Beside the repository
 settingsCleanupTitle:
   message: Workspace cleanup
 settingsCleanupMerged:
@@ -4302,6 +4340,14 @@ daemonKeepRunning:
   message: "Keep running after quit"
 daemonKeepRunningDetail:
   message: "Sessions keep working when Kaji is closed"
+settingsProxy:
+  message: "Proxy"
+settingsProxyDetail:
+  message: "Sessions, terminals and Kaji on this host reach the internet through it."
+settingsProxyPasswordSaved:
+  message: "The host keeps the password."
+settingsProxyBypass:
+  message: "Hosts reached directly"
 settingsHostPressure:
   message: "Resource warnings"
 settingsHostPressureDetail:
@@ -4710,6 +4756,9 @@ pluginsActions:
   message: "Actions"
 browserSessionTab:
   message: Opened by session
+browserMiniOpen:
+  message: "{page}: open in the Browser pane"
+  description: "Label of the small view of the page a session works in, over its conversation. {page} is the title of the page."
 browserViewportReset:
   message: Reset viewport
 linkOpenInKaji:
@@ -4995,6 +5044,20 @@ composerPasteAsText:
   message: Paste as text
 composerPasteAttached:
   message: "Large paste attached as {name}"
+quickReplies:
+  message: "Quick replies"
+quickReplyContinue:
+  message: "Continue"
+quickReplyGoAhead:
+  message: "OK, go ahead"
+quickReplyCommit:
+  message: "Commit and push"
+quickReplySimpler:
+  message: "Explain that again, simpler"
+quickReplyStop:
+  message: "Stop, don't change anything yet"
+quickReplyThanks:
+  message: "Thanks!"
 composerQuote:
   message: Quote
 composerQuoteAdded:
@@ -8376,6 +8439,76 @@ phoneWaitingElsewhere:
   message: "{count, plural, one {# other conversation waits for you} other {# other conversations wait for you}}"
 phoneTeam:
   message: "Team"
+phHostsOnline:
+  message: "{online} of {total} online"
+phHostsEmpty:
+  message: "No hosts yet"
+phHostsEmptyDetail:
+  message: "Add a computer that runs Kaji to see its load and give it work."
+phHostCurrent:
+  message: "Current host"
+phHostSwitch:
+  message: "Switch to this host"
+phHostStart:
+  message: "Start a session here"
+phHostLastMinute:
+  message: "Last minute"
+phHostTasks:
+  message: "Automatic tasks"
+phHostLimits:
+  message: "Limits in use"
+phHostQueued:
+  message: "Queued"
+phHostRunning:
+  message: "Running"
+phHostDisk:
+  message: "Disk free"
+phHostSettings:
+  message: "Connection settings"
+phHostLinked:
+  message: "Linked by {host}"
+phHostNoLoad:
+  message: "No load while it is offline"
+phNotifyOn:
+  message: "Notifications are on"
+phNotifyOnDetail:
+  message: "This device tells you when a session needs you, while Kaji runs."
+phNotifyOff:
+  message: "Notifications are paused"
+phNotifyOffDetail:
+  message: "Nothing on this device tells you that a session waits."
+phNotifyAsk:
+  message: "Know when a session needs you"
+phNotifyAskDetail:
+  message: "With notifications on, you can answer approval requests without opening Kaji."
+phNotifyResume:
+  message: "Turn on"
+phNotifyMore:
+  message: "Sound and more"
+phNotifyPush:
+  message: "Push from {host}"
+phNotifyPushDetail:
+  message: "The host also sends events to these addresses while Kaji is closed."
+phNotifyPushEmpty:
+  message: "No push address yet"
+phNotifyPushAdd:
+  message: "Add webhook"
+phNotifyPushName:
+  message: "Name"
+phNotifyPushBad:
+  message: "Enter an address that starts with https:// or http://"
+phNotifyPushRemove:
+  message: "Remove {name}"
+phNotifyPushRemoveDetail:
+  message: "The host stops sending events to it."
+phNotifyPushRemoveTitle:
+  message: "Remove push address"
+phNotifyOpenSettings:
+  message: "Open system settings"
+phHostGone:
+  message: "This host is no longer here"
+phHostGoneDetail:
+  message: "It was removed, or the current host no longer links to it."
 phoneNewConversation:
   message: "New conversation"
 # Phone, the Control list and its deck (phControl*)

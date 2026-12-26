@@ -356,6 +356,9 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgMcpServerSetReq:             reqSecretManage,
 	protocol.MsgMcpServerDeleteReq:          reqSecretManage,
 	protocol.MsgMcpServerTestReq:            reqSecretManage,
+	protocol.MsgMcpSignInStartReq:           reqSecretManage,
+	protocol.MsgMcpSignInFinishReq:          reqSecretManage,
+	protocol.MsgMcpSignOutReq:               reqSecretManage,
 	protocol.MsgWorkspaceSetupRunReq:        reqWorkspaceManage,
 	protocol.MsgWorkspaceSetupStatusReq:     reqWorkspaceRead,
 	protocol.MsgWorkspaceRecoveryInspectReq: reqWorkspaceRead,
@@ -400,6 +403,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgTerminalRenameReq:     reqWorkspaceWrite,
 	protocol.MsgTerminalInputReq:      reqWorkspaceWrite,
 	protocol.MsgTerminalFocusReq:      reqWorkspaceRead,
+	protocol.MsgTerminalRunningReq:    reqWorkspaceRead,
 	protocol.MsgScriptListReq:         reqWorkspaceRead,
 	protocol.MsgScriptRunningReq:      reqWorkspaceRead,
 	protocol.MsgScriptOutputReq:       reqWorkspaceRead,
@@ -417,6 +421,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgDeployLogsReq:         reqWorkspaceWrite,
 	protocol.MsgDeployReadReq:         reqWorkspaceWrite,
 	protocol.MsgDeployCancelReq:       reqWorkspaceWrite,
+	protocol.MsgDeployAppliesReq:      reqWorkspaceWrite,
+	protocol.MsgDeployFollowReq:       reqWorkspaceWrite,
 
 	// Daemon and access
 	protocol.MsgDaemonStatusReq:                 reqDaemonRead,

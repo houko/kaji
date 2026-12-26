@@ -30,7 +30,7 @@ func CaptureGitCheckpoint(ctx context.Context, cwd, ref string) string {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	sha, err := git.PinSnapshot(ctx, cwd, ref)
+	sha, err := git.PinCheckpoint(ctx, cwd, ref)
 	if err != nil {
 		return ""
 	}

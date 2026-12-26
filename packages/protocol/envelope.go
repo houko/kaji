@@ -97,6 +97,10 @@ type ServerFeatures struct {
 	Placement bool `json:"placement,omitempty"`
 	// HostRules means the daemon keeps labels and taints in its placement config and follows the HostRules of a PlacementRequest, which an older daemon would ignore.
 	HostRules bool `json:"hostRules,omitempty"`
+	// Proxy means the daemon follows DaemonConfig.Proxy.
+	Proxy bool `json:"proxy,omitempty"`
+	// WorktreeFolder means the daemon keeps and follows DaemonConfig.Worktrees.
+	WorktreeFolder bool `json:"worktreeFolder,omitempty"`
 	// CloudNodes advertises the cloud.* requests.
 	CloudNodes bool `json:"cloudNodes,omitempty"`
 	// ControlCenter advertises the control.* requests.
@@ -131,6 +135,8 @@ type ServerFeatures struct {
 	AddFiles bool `json:"addFiles,omitempty"`
 	// FileRanges advertises downloads of a part of a file (FileBeginMeta.Length).
 	FileRanges bool `json:"fileRanges,omitempty"`
+	// RunningTerminals advertises terminal.running.request.
+	RunningTerminals bool `json:"runningTerminals,omitempty"`
 	// IdempotentSteer means a repeated SteerSessionRequest.ClientMessageID is not delivered again.
 	IdempotentSteer bool `json:"idempotentSteer,omitempty"`
 	// FileQuotes means the daemon gives the session the text of an AttachmentFileQuote.
