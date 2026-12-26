@@ -17,6 +17,11 @@ The lists after `@`, `/`, `$` and `#` in the message box took the first rows tha
 
 - Fuzzy matching of letters that are apart: it finds more with less typing, but it fills the list with rows the user cannot explain, and the query is usually part of a name.
 
+## Consequences
+
+- The first row changes as the query grows, so Return takes the best match and not the one that stood first in the project.
+- A list of short names, such as the skills, keeps its order until something is typed.
+
 ## Verification
 
 - `TestCompletionsPutTheBestMatchFirst` and `TestCompletions` in `internal/ui/workspace`, and `BenchmarkComposerCompletions5000Files`.

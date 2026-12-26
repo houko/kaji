@@ -216,6 +216,7 @@ func patchDiffView(cx *core.Scope, app *state.AppState, file func() *protocol.Ch
 				return ""
 			},
 			UnifiedFunc:        app.DiffUnified.Get,
+			SoftWrapFunc:       app.DiffReview.WrapLines.Get,
 			Selectable:         true,
 			FontFamily:         app.CodeFamily(),
 			FontSize:           size,

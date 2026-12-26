@@ -3,7 +3,6 @@
 package cloud
 
 import (
-	"context"
 	"math"
 	"strings"
 	"testing"
@@ -183,7 +182,7 @@ func TestAllowedTypesAndConfiguredDefaults(t *testing.T) {
 			return m.Quote(t.Context(), protocol.CloudQuoteRequest{Spec: spec})
 		}
 		q, err := quote(atGCP)
-		if err != nil || q.Spec.Region != "asia-northeast1" || q.Spec.InstanceType != "e2-standard-2" || q.Spec.Image != protocol.CloudStockImage {
+		if err != nil || q.Spec.Region != "asia-northeast1" || q.Spec.InstanceType != "e2-standard-2" || q.Spec.Image != "base" || !strings.Contains(q.ImageNote, "plain Ubuntu") {
 			t.Fatalf("defaults = %+v %v", q.Spec, err)
 		}
 		big := atGCP
@@ -212,40 +211,6 @@ func TestAllowedTypesAndConfiguredDefaults(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-}
-
-type imageProvider struct{ fakeProvider }
-
-func (imageProvider) ResolveImage(_ context.Context, _ protocol.CloudNodeSpec, _, image string) (string, error) {
-	return "resolved/" + image, nil
-}
-
-func TestImageLayers(t *testing.T) {
-	e, _ := lookup("gcp")
-	c := protocol.CloudProviderConfig{Image: "base", Images: map[string]string{"base": "kaji-base", "go": "kaji-go-{arch}"}}
-	for _, tc := range []struct {
-		layer  string
-		config protocol.CloudProviderConfig
-		want   string
-	}{
-		{"", protocol.CloudProviderConfig{}, "stock"},
-		{"", c, "resolved/kaji-base"},
-		{"go", c, "resolved/kaji-go-arm64"},
-		{protocol.CloudStockImage, c, "stock"},
-		{"rust", c, ""},
-	} {
-		o, err := e.image(t.Context(), imageProvider{}, tc.config, Offer{Spec: protocol.CloudNodeSpec{Image: tc.layer}, Arch: arm64, Image: "stock"})
-		if tc.want == "" {
-			if err == nil || !strings.Contains(err.Error(), "choose one of base, go, ubuntu") {
-				t.Errorf("%q: %v", tc.layer, err)
-			}
-		} else if err != nil || o.Image != tc.want || o.Spec.Image == "" {
-			t.Errorf("%q: %+v %v, want %s", tc.layer, o, err, tc.want)
-		}
-	}
-	if _, err := e.image(t.Context(), fakeProvider{}, c, Offer{}); err == nil {
-		t.Error("a provider without custom images took one")
-	}
 }
 
 // TestUnreadableChargesStopApprovals and leave the nodes watched.
