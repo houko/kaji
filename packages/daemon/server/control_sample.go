@@ -51,6 +51,17 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 			ev.Turn = &protocol.HookTurn{ID: "turn-sample", Outcome: protocol.HookTurnFailed, Error: "a sample error"}
 		case protocol.HookSessionQuestion, protocol.HookSessionStuck:
 			ev.State, ev.PreviousState, ev.NeedsInputSince = protocol.HookStateNeedsInput, protocol.HookStateRunning, &now
+			ev.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedInput, Text: "A sample question?", Since: now}}}
+		case protocol.HookSessionPermission:
+			ev.State, ev.NeedsInputSince = protocol.HookStateNeedsInput, &now
+			ev.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedApproval, Text: "a sample command", Since: now}, RequestID: "request-sample"}}
+		case protocol.HookSessionCreated:
+			ev.State = protocol.HookStateRunning
+		case protocol.HookSessionArchived:
+			ev.State, ev.PreviousState = protocol.HookStateArchived, protocol.HookStateDone
+		case protocol.HookSessionPhase:
+			ev.State, ev.PreviousPhase = protocol.HookStateRunning, protocol.PhaseImplementing
+			ev.Progress = &protocol.SessionProgress{Phase: protocol.PhaseTesting, ReportedAt: &now}
 		case protocol.HookSessionProgress:
 			ev.State, ev.Progress = protocol.HookStateRunning, &protocol.SessionProgress{Phase: protocol.PhaseTesting, Activity: "A sample activity", Step: 1, Steps: 2, ReportedAt: &now}
 		default:
@@ -58,6 +69,10 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 		}
 	case "host":
 		switch eventType {
+		case protocol.HookProviderLost:
+			ev.Provider = &protocol.HookProvider{ID: "demo", Name: "Sample agent", Error: "a sample error"}
+		case protocol.HookProviderReady:
+			ev.Provider = &protocol.HookProvider{ID: "demo", Name: "Sample agent", Ready: true}
 		case protocol.HookHostOffline:
 			ev.Error = "a sample error"
 		case protocol.HookHostPressure:
@@ -75,6 +90,57 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 			ev.PullRequest.Reviewers = []string{"octocat"}
 		case protocol.HookPRChecksFailed:
 			ev.PullRequest.FailedChecks = []protocol.HookCheck{{Name: "test", URL: url + "/checks"}}
+		}
+	case "swarm":
+		ev.Swarm = &protocol.HookSwarm{SwarmID: "sw-sample", LeadSessionID: session.ID}
+		switch eventType {
+		case protocol.HookSwarmBudgetHit:
+			ev.Swarm.Budget = &protocol.TurnLimit{StopID: "stop-sample", Kind: protocol.LimitSwarmCost, Measure: protocol.LimitMeasureUSD, Limit: 10, Used: 10}
+			ev.Swarm.Detail = ev.Swarm.Budget.Text()
+		default:
+			ev.Swarm.TaskID, ev.Swarm.Title, ev.Swarm.WorkerSessionID = "task-sample", "Sample task", "se-worker"
+			if eventType == protocol.HookSwarmWorkerFinished {
+				ev.Swarm.Outcome = protocol.SwarmTaskFinished
+			}
+		}
+	case "placement":
+		ev.Placement = &protocol.HookPlacement{Key: "SAMPLE-1", Title: "Sample task", Provider: "demo", QueuedAt: &now}
+		switch eventType {
+		case protocol.HookPlacementQueued:
+			ev.Placement.Reasons = []string{"this computer: a sample reason"}
+		case protocol.HookPlacementDispatched:
+			ev.Placement.ChosenHost, ev.Placement.Why, ev.Placement.SessionID = "this computer", "a sample reason", session.ID
+		default:
+			ev.Placement.Error = "a sample error"
+		}
+	case "cloud":
+		ev.Cloud = &protocol.HookCloud{Provider: "demo"}
+		if eventType == protocol.HookCloudBudget {
+			ev.Cloud.Percent, ev.Cloud.Budget = 80, &protocol.CloudBudget{DailyUSD: 10, SpentUSD: 8, ReservedUSD: 9}
+			break
+		}
+		ev.Cloud.NodeID, ev.Cloud.Name, ev.Cloud.Region, ev.Cloud.InstanceType = "node-sample", "sample", "sample-region", "sample-type"
+		ev.Cloud.Price = &protocol.CloudPrice{Known: true, Hourly: 0.1, Currency: "USD"}
+		if eventType == protocol.HookCloudStepFailed {
+			ev.Cloud.Step = "run the setup script"
+		}
+		if eventType == protocol.HookCloudStepFailed || eventType == protocol.HookCloudDestroyFailed {
+			ev.Cloud.Error = "a sample error"
+		}
+	case "daemon":
+		ev.Daemon = &protocol.HookDaemon{Version: "0.0.0.1"}
+		switch eventType {
+		case protocol.HookDaemonUpdateStarted:
+			ev.Daemon.NextVersion = "0.0.0.2"
+		case protocol.HookDaemonUpdateFailed:
+			ev.Daemon.NextVersion, ev.Daemon.Error = "0.0.0.2", "a sample error"
+		case protocol.HookDaemonConfigError:
+			ev.Daemon.Error = "a sample error"
+		}
+	case "auth":
+		ev.Auth = &protocol.HookAuth{Kind: protocol.AuthDevice, ID: "sample", Name: "the access of a sample device", ExpiresAt: &now}
+		if eventType == protocol.HookAuthExpiring {
+			ev.Auth.ExpiresAt = new(now.Add(72 * time.Hour))
 		}
 	case "rollout":
 		ev.Rollout = sampleRollout(eventType, now)

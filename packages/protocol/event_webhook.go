@@ -35,7 +35,7 @@ const (
 var PullRequestEventTypes = []string{HookPROpened, HookPRMerged, HookPRClosed, HookPRReviewRequested, HookPRChecksFailed, HookPRChecksPassed, HookPRConflict}
 
 // EventWebhookTypes lists every event type of the outbound webhook.
-var EventWebhookTypes = slices.Concat([]string{HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookSessionProgress, HookHostPressure, HookHostGC}, PullRequestEventTypes, RolloutEventTypes)
+var EventWebhookTypes = slices.Concat([]string{HookSessionCreated, HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookSessionPhase, HookSessionProgress, HookSessionPermission, HookSessionArchived, HookHostPressure, HookHostGC}, PullRequestEventTypes, RolloutEventTypes, FleetEventTypes)
 
 // Session states of session.state events. Unlike the state buckets of the sidebar they do not depend on what the user has read.
 const (
@@ -214,6 +214,8 @@ type HookEvent struct {
 	HostName string `json:"hostName,omitempty"`
 	// Sequence counts the events the sending daemon sent since it started; a gap means that events were lost, and a lower number that the daemon restarted.
 	Sequence int64 `json:"sequence"`
+	// Summary says the event in one plain line.
+	Summary string `json:"summary"`
 	// Session is set on every session event, and on the event of a pull request when the session it belongs to is known.
 	Session *HookSession `json:"session,omitempty"`
 	// Turn is set on session.started, session.finished and session.failed. A failure that the control center only learned from the state of a restarted host has none.
@@ -225,6 +227,10 @@ type HookEvent struct {
 	PreviousState string `json:"previousState,omitempty"`
 	// NeedsInputSince is when the oldest open request was made. It is set with the state needs_input.
 	NeedsInputSince *time.Time `json:"needsInputSince,omitempty"`
+	// Needs is what the session waits for, with the age of each. It is set with the state needs_input, on session.question and session.stuck, and on session.permission_requested, which has that request alone.
+	Needs []ControlNeed `json:"needs,omitempty"`
+	// PreviousPhase is the phase before the one in Progress, on session.phase.
+	PreviousPhase string `json:"previousPhase,omitempty"`
 	// Progress is what the session last said about its work. It is set with State when the session said anything.
 	Progress *SessionProgress `json:"progress,omitempty"`
 	// Stuck says why a session is stuck. It is set on session.stuck.
@@ -237,6 +243,13 @@ type HookEvent struct {
 	PullRequest *HookPullRequest `json:"pullRequest,omitempty"`
 	// Rollout is set on the rollout events and on release.published.
 	Rollout *HookRollout `json:"rollout,omitempty"`
+	// Each of these is set on the events that start with its name; Provider is on host.provider_lost and host.provider_ready.
+	Swarm     *HookSwarm     `json:"swarm,omitempty"`
+	Placement *HookPlacement `json:"placement,omitempty"`
+	Provider  *HookProvider  `json:"provider,omitempty"`
+	Cloud     *HookCloud     `json:"cloud,omitempty"`
+	Daemon    *HookDaemon    `json:"daemon,omitempty"`
+	Auth      *HookAuth      `json:"auth,omitempty"`
 	// Test says that nothing happened: somebody asked for a sample with `kaji control test`.
 	Test bool `json:"test,omitempty"`
 	// Error says why a host is offline, when known.

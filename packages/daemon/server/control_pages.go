@@ -290,6 +290,9 @@ func (s *controlPagesServer) controlStatus(ctx context.Context) (controlPageData
 		s.data = controlPageData{s.d.control.status(context.WithoutCancel(ctx)), ledger}
 		for i, h := range s.data.Hosts {
 			// The page needs to know what is short and how much; the processes and disks behind it stay off the network.
+			for n := range h.Sessions {
+				h.Sessions[n].Requests = nil
+			}
 			if h.Load != nil {
 				load := &protocol.HookHost{Level: h.Load.Level}
 				if p := h.Load.Pressure; p != nil {
@@ -297,6 +300,10 @@ func (s *controlPagesServer) controlStatus(ctx context.Context) (controlPageData
 				}
 				s.data.Hosts[i].Load = load
 			}
+		}
+		for i, n := range s.data.NeedsInput {
+			// Nor what a session wants to run.
+			s.data.NeedsInput[i].Needs = slices.DeleteFunc(n.Needs, func(n protocol.ControlNeed) bool { return n.RequestID != "" })
 		}
 		s.dataAt = time.Now()
 	}

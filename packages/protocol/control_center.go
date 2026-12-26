@@ -48,8 +48,8 @@ const (
 // ControlEventTypes lists every event type of control_center.events.
 var ControlEventTypes = append(slices.Clone(EventWebhookTypes), HookSessionQuestion, HookHostOffline, HookHostOnline)
 
-// DefaultControlEvents are the events sent at once unless control_center.events names others: a session is done, failed or needs an answer, a host is lost, back, short of resources or freed disk space, or something happened to a pull request or on its way to the hosts.
-var DefaultControlEvents = slices.Concat([]string{HookSessionIdle, HookSessionFailed, HookSessionQuestion, HookHostOffline, HookHostOnline, HookHostPressure, HookHostGC}, PullRequestEventTypes, RolloutEventTypes)
+// DefaultControlEvents are the events sent at once unless control_center.events names others: all but session.state and session.finished, which repeat what the more precise events say.
+var DefaultControlEvents = slices.DeleteFunc(slices.Clone(ControlEventTypes), func(e string) bool { return e == HookSessionState || e == HookSessionFinished })
 
 const (
 	// DefaultControlDigestInterval applies while control_center.digest_interval is empty.
@@ -208,8 +208,10 @@ type ControlSession struct {
 	HookSession
 	State string `json:"state"`
 	// NeedsInputSince is when the oldest open request was made, in the state needs_input.
-	NeedsInputSince *time.Time       `json:"needsInputSince,omitempty"`
-	Progress        *SessionProgress `json:"progress,omitempty"`
+	NeedsInputSince *time.Time `json:"needsInputSince,omitempty"`
+	// Requests are the open permission requests and questions.
+	Requests []ControlNeed    `json:"requests,omitempty"`
+	Progress *SessionProgress `json:"progress,omitempty"`
 	// ProgressAt is the last sign of progress: a report, a change of the to-do list or of the state, or the start of a turn. A daemon too old to say leaves it out.
 	ProgressAt *time.Time `json:"progressAt,omitempty"`
 }
@@ -236,8 +238,8 @@ type ControlNeedsInput struct {
 	TaskKey     string    `json:"taskKey,omitempty"`
 	Since       time.Time `json:"since"`
 	AgeSeconds  int64     `json:"ageSeconds"`
-	// Needs is what the session said that it needs; empty for a permission or a question, which kaji control sessions shows.
-	Needs []SessionNeed `json:"needs,omitempty"`
+	// Needs is what it waits for, the oldest first. A host of an older version does not tell permission requests and questions.
+	Needs []ControlNeed `json:"needs,omitempty"`
 	// Stuck says that the session has waited for control_center.needs_input_after.
 	Stuck bool `json:"stuck,omitempty"`
 }
@@ -285,6 +287,8 @@ type ControlHost struct {
 	Placement *PlacementHost `json:"placement,omitempty"`
 	// GC is the last garbage collection there that freed space.
 	GC *GCSummary `json:"gc,omitempty"`
+	// Details are the last known ones while the host is offline; nil for a host that has not told any or runs an older version.
+	Details *HostDetails `json:"details,omitempty"`
 }
 
 // ControlTask is a registered task and what its session does.
@@ -357,11 +361,12 @@ type ControlDigestHost struct {
 	Error    string `json:"error,omitempty"`
 	// Sessions counts the host's sessions by state, registered as a task or not. Finished ones are left out.
 	Sessions map[string]int `json:"sessions"`
-	// Load and Placement are those of ControlHost.
+	// Load, Placement and Details are those of ControlHost.
 	Load      *HookHost      `json:"load,omitempty"`
 	Placement *PlacementHost `json:"placement,omitempty"`
 	// GC is the last garbage collection there that freed space.
-	GC *GCSummary `json:"gc,omitempty"`
+	GC      *GCSummary   `json:"gc,omitempty"`
+	Details *HostDetails `json:"details,omitempty"`
 }
 
 // ControlDigestRequest reads the digest.

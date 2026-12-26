@@ -41,6 +41,7 @@ func (d *Daemon) startCloud() error {
 		Open: cloud.Open, Installable: d.cloudInstallable, Install: d.cloudInstall, Run: sshtunnel.Run,
 		Config:   func() map[string]protocol.CloudProviderConfig { return d.cfgMgr.Config().Cloud },
 		OnChange: func() { d.broadcastSessionEvent(protocol.MsgCloudNodesChanged, struct{}{}) },
+		OnEvent:  d.hostEvents.cloudEvent,
 	}
 	if t := d.opts.Cloud; t != nil {
 		// Without tokens and keys of its own a test gets none: the real ones would be created in the account of whoever runs it.

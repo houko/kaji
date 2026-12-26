@@ -5,6 +5,7 @@ package server
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -70,6 +71,7 @@ func (d *Daemon) startEventHooks() {
 		h.sessions[snap.ID] = d.controlSession(snap)
 	}
 	d.eventHooks, d.tasks = h, newTaskLedger(d)
+	d.hostEvents = newHostEvents(d)
 	d.control = newControlCenter(d, h.activeSessionsLocked())
 	// Before the first event, which can ask for a repository to be read.
 	d.startPullRequestEvents()
@@ -88,14 +90,16 @@ func (d *Daemon) startEventHooks() {
 			}
 		},
 		OnTurnSettled: h.turnSettled,
+		OnSwarm:       d.hostEvents.swarmEvent,
 		OnDeleted: func(sessionID string) {
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			h.stopIdleLocked(sessionID)
 			s, ok := h.sessions[sessionID]
 			delete(h.sessions, sessionID)
-			// To a control center a deleted session is as gone as an archived one. The event webhook does not report deletions.
+			// A deleted session is as gone as an archived one.
 			if ok && s.State != protocol.HookStateArchived {
+				h.sender.Emit(protocol.HookEvent{Type: protocol.HookSessionArchived, Session: &s.HookSession, State: protocol.HookStateArchived, PreviousState: s.State})
 				h.record(protocol.HookEvent{Type: protocol.HookSessionState, Session: &s.HookSession, State: protocol.HookStateArchived, PreviousState: s.State}, false)
 			}
 		},
@@ -246,7 +250,21 @@ func sameKept(a, b *protocol.SessionKept) bool {
 }
 
 func (d *Daemon) controlSession(a protocol.SessionSnapshot) protocol.ControlSession {
-	return protocol.ControlSession{HookSession: d.hookSession(a), State: protocol.SessionHookState(a), NeedsInputSince: protocol.SessionHookNeedsInputSince(a), Progress: a.Progress, ProgressAt: sessionProgressAt(a)}
+	return protocol.ControlSession{HookSession: d.hookSession(a), State: protocol.SessionHookState(a), NeedsInputSince: protocol.SessionHookNeedsInputSince(a), Requests: d.askedNeeds(a), Progress: a.Progress, ProgressAt: sessionProgressAt(a)}
+}
+
+// newRequests are the permission requests of next that last did not have yet.
+func newRequests(last, next []protocol.ControlNeed) (out []protocol.ControlNeed) {
+	for _, n := range next {
+		if n.Kind == protocol.NeedApproval && !slices.ContainsFunc(last, func(l protocol.ControlNeed) bool { return l.RequestID == n.RequestID }) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+func sameRequests(a, b []protocol.ControlNeed) bool {
+	return slices.EqualFunc(a, b, func(x, y protocol.ControlNeed) bool { return x.RequestID == y.RequestID })
 }
 
 // sessionProgressAt is the last sign of progress that a session's record tells of.
@@ -294,6 +312,20 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 	next := h.d.controlSession(snap)
 	next.State = state
 	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &next.HookSession, State: state, PreviousState: prev, NeedsInputSince: next.NeedsInputSince, Progress: next.Progress}
+	if state == protocol.HookStateNeedsInput {
+		ev.Needs = protocol.WithAges(next.AllNeeds(), time.Now())
+	}
+	// A control center finds these two out by itself, also about what happened while it did not hear of the host.
+	switch {
+	case !known && state != protocol.HookStateArchived:
+		h.sender.Emit(protocol.HookEvent{Type: protocol.HookSessionCreated, Session: &next.HookSession, State: state})
+	case known && state == protocol.HookStateArchived && prev != state:
+		h.sender.Emit(protocol.HookEvent{Type: protocol.HookSessionArchived, Session: &next.HookSession, State: state, PreviousState: prev})
+	}
+	for _, n := range newRequests(last.Requests, next.Requests) {
+		// After the state, which the session is in because of it.
+		defer h.publish(protocol.HookEvent{Type: protocol.HookSessionPermission, Session: &next.HookSession, State: state, NeedsInputSince: &n.Since, Needs: protocol.WithAges([]protocol.ControlNeed{n}, time.Now())})
+	}
 	if last.ProgressAt != nil && last.ProgressAt.After(*next.ProgressAt) {
 		next.ProgressAt = last.ProgressAt
 	}
@@ -306,7 +338,7 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 			h.sessions[sessionID] = next
 		}
 		// Only control centers show why a finished session is kept, and count how long the oldest open request waits.
-		if !sameKept(next.Kept, last.Kept) || state == protocol.HookStateNeedsInput && !sameTime(next.NeedsInputSince, last.NeedsInputSince) {
+		if !sameKept(next.Kept, last.Kept) || state == protocol.HookStateNeedsInput && (!sameTime(next.NeedsInputSince, last.NeedsInputSince) || !sameRequests(next.Requests, last.Requests)) {
 			h.sessions[sessionID] = next
 			h.record(ev, false)
 		}
@@ -330,6 +362,12 @@ func (h *eventHooks) publishProgress(ev protocol.HookEvent, last *protocol.Sessi
 		go h.d.cr.followOpenedChangeRequest(ev.Session.ID, p.PullRequest)
 	}
 	ev.Type, ev.PreviousState = protocol.HookSessionProgress, ""
+	if before, now := phaseOf(last), phaseOf(ev.Progress); now != "" && now != before {
+		// The control centers compare the phases themselves.
+		phase := ev
+		phase.Type, phase.PreviousPhase = protocol.HookSessionPhase, before
+		h.sender.Emit(phase)
+	}
 	h.publish(ev)
 }
 

@@ -298,7 +298,7 @@ func RunDaemonMember(flags MemberFlags, publicAddr string, serviceManaged bool, 
 		followDaemon(home, exe, serviceManaged)
 		d.StartGC(work)
 		if server.BuildChannel() == server.ChannelRelease {
-			updater = newUpdater(home, balancer)
+			updater = newUpdater(home, balancer, d.AutoUpdateChanged)
 			go updater.Run(work)
 		}
 		close(ready)
@@ -374,7 +374,7 @@ func (d drainingDaemon) Drain(wait time.Duration) protocol.DaemonPrepareRestartR
 	return resp
 }
 
-func newUpdater(home string, balancer *cluster.Client) *cluster.Updater {
+func newUpdater(home string, balancer *cluster.Client, changed func(protocol.AutoUpdateStatus)) *cluster.Updater {
 	return cluster.NewUpdater(&cluster.Updater{
 		Home:    home,
 		Version: server.Version,
@@ -401,7 +401,8 @@ func newUpdater(home string, balancer *cluster.Client) *cluster.Updater {
 				slog.Warn("record the failed update", "err", err)
 			}
 		},
-		Log: slog.Default(),
+		Changed: changed,
+		Log:     slog.Default(),
 	})
 }
 

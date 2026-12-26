@@ -173,6 +173,7 @@ type Daemon struct {
 	eventHooks *eventHooks
 	// control follows the connected hosts while this daemon is the control center (see control_center.go).
 	control       *controlCenter
+	hostEvents    *hostEvents
 	tasks         *taskLedger
 	remoteDesktop *remotedesktop.Service
 	// remoteVideo serves a video session on a stream until ctx ends, nil where this daemon cannot; its tickets are apart from the tunnels'.
@@ -694,6 +695,7 @@ func Start(opts Options) (*Daemon, error) {
 		d.logger().Error("read cloud nodes; their machines are not watched", "error", err)
 	}
 	d.startPlacement()
+	d.hostEvents.start()
 	mux.HandleFunc("/health", d.handleHealth)
 	d.handlePages(mux, false)
 	mux.Handle("/hooks/activity", d.authMiddleware(http.HandlerFunc(d.handleHookActivity)))
@@ -840,6 +842,9 @@ func (d *Daemon) Close() {
 	d.subHub.clear()
 	if d.pages != nil {
 		d.pages.close()
+	}
+	if d.hostEvents != nil {
+		d.hostEvents.close()
 	}
 	if d.eventHooks != nil {
 		d.eventHooks.close()

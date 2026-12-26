@@ -477,6 +477,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgHostReserveReq:                  reqWorkspaceManage,
 	protocol.MsgControlWatchReq:                 reqWorkspaceRead,
 	protocol.MsgControlSessionsReq:              reqWorkspaceRead,
+	protocol.MsgControlHostReq:                  reqDaemonRead,
 	protocol.MsgControlStatusReq:                reqDaemonRead,
 	protocol.MsgControlTaskRegisterReq:          reqWorkspaceManage,
 	protocol.MsgControlDigestReq:                reqDaemonRead,

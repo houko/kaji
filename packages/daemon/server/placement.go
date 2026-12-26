@@ -332,6 +332,8 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 		labelTask(&req, labels)
 	}
 	task = d.tasks.dispatch(req)
+	work := d.hostEvents.place(req, want.Provider)
+	defer func() { work.done(resp, err, ctx.Err() != nil) }()
 	movable := links && d.describeMove(ctx, &req, &want)
 	refused := map[string]string{}
 	// noClone holds why a host could not clone the project.
@@ -420,6 +422,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 				}
 			}
 			say("Starting on %s", h.Name)
+			work.chosen(h.Name, receipt.Why)
 			d.conn.lastPlaced.Store(&protocol.PlacementDecision{At: time.Now().UTC(), Host: h.Name, Why: receipt.Why})
 			d.logger().Info("placed new work", "host", h.Name, "why", receipt.Why)
 			if h.ID == "" {
@@ -457,7 +460,9 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 		if !waits || time.Since(start) > limit {
 			return resp, noHostError(st, refused, noClone, movable, want.HostRules)
 		}
-		say("Queued for up to %s, until a host has room (%s)", limit, strings.Join(hostReasons(st, refused, noClone, movable, want.HostRules), "; "))
+		reasons := hostReasons(st, refused, noClone, movable, want.HostRules)
+		say("Queued for up to %s, until a host has room (%s)", limit, strings.Join(reasons, "; "))
+		work.queued(reasons)
 		select {
 		case <-ctx.Done():
 			return resp, ctx.Err()

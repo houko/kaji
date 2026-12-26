@@ -38,7 +38,9 @@ type Updater struct {
 	Replace func(ctx context.Context, target devrelease.DaemonTarget) error
 	// Failed reports a release that does not run here, once. rolledBack says that it did and is gone again. It may be nil.
 	Failed func(version, reason string, rolledBack bool)
-	Log    *slog.Logger
+	// Changed hears of every new state, one at a time. It may be nil.
+	Changed func(protocol.AutoUpdateStatus)
+	Log     *slog.Logger
 	// now wakes Run after Check.
 	now chan struct{}
 
@@ -83,11 +85,15 @@ func (u *Updater) set(state, latest, detail string) {
 	if latest == "" {
 		latest = u.status.Latest
 	}
-	if state != u.status.State || detail != u.status.Detail {
+	changed := state != u.status.State || detail != u.status.Detail
+	if changed {
 		u.Log.Info("auto-update", "state", state, "latest", latest, "detail", detail)
 	}
 	now := time.Now().UTC()
 	u.status = protocol.AutoUpdateStatus{State: state, Latest: latest, Detail: detail, CheckedAt: &now}
+	if changed && u.Changed != nil {
+		u.Changed(u.status)
+	}
 }
 
 // NewUpdater prepares u to run.

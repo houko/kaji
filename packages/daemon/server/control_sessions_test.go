@@ -174,8 +174,8 @@ func TestControlSessions(t *testing.T) {
 
 func TestAskedNeeds(t *testing.T) {
 	now := time.Now()
-	got := askedNeeds(protocol.SessionSnapshot{
-		PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p", ToolName: "Bash", Command: "make  ship", CreatedAt: now}},
+	got := startMockDaemon(t, t.TempDir(), "127.0.0.1:0").askedNeeds(protocol.SessionSnapshot{
+		PendingPermissions: []protocol.SessionPermissionRequest{{ID: "p", ToolName: "Bash", Command: "make  ship TOKEN=hunter2", CreatedAt: now}},
 		PendingQuestions: []protocol.SessionQuestionRequest{
 			{ID: "q", Questions: []protocol.SessionQuestionItem{{Question: "Which one?", Options: []protocol.SessionQuestionOption{{Label: "A"}}}}, CreatedAt: now},
 			{ID: "r", Kind: "plan", CreatedAt: now},
@@ -185,7 +185,7 @@ func TestAskedNeeds(t *testing.T) {
 	for _, n := range got {
 		texts = append(texts, n.RequestID+" "+n.Kind+" "+n.Text)
 	}
-	if want := []string{"p approval Bash: make ship", "q decision Which one?", "r approval a plan"}; !slices.Equal(texts, want) {
+	if want := []string{"p approval Bash: make ship TOKEN=[redacted]", "q decision Which one?", "r approval a plan"}; !slices.Equal(texts, want) {
 		t.Errorf("needs = %q, want %q", texts, want)
 	}
 }

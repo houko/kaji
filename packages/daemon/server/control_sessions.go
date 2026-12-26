@@ -179,6 +179,9 @@ func baseReport(s protocol.ControlSession) protocol.ControlSessionReport {
 			urls = append(slices.Clone(urls), p.PullRequest)
 		}
 	}
+	if len(s.Requests) > 0 {
+		r.Needs = s.AllNeeds()
+	}
 	if len(r.Needs) == 0 && s.State == protocol.HookStateNeedsInput && s.NeedsInputSince != nil {
 		r.Needs = []protocol.ControlNeed{{SessionNeed: protocol.SessionNeed{Kind: protocol.NeedInput, Text: "It asked for a permission or an answer.", Since: *s.NeedsInputSince}}}
 	}
@@ -232,15 +235,6 @@ func (d *Daemon) sessionReport(snap protocol.SessionSnapshot) (protocol.ControlS
 	r.LastActivityAt = &last
 	if !r.PhaseReported {
 		r.Phase = observedPhase(snap)
-	}
-	if asked := askedNeeds(snap); len(asked) > 0 {
-		reported := r.Needs
-		if snap.Progress.NeedsSince() == nil {
-			// baseReport only knows that there is a request.
-			reported = nil
-		}
-		r.Needs = append(asked, reported...)
-		slices.SortStableFunc(r.Needs, func(a, b protocol.ControlNeed) int { return a.Since.Compare(b.Since) })
 	}
 
 	ws, ok, err := d.store.GetWorkspace(snap.WorkspaceID)
@@ -364,10 +358,10 @@ func observedPhase(snap protocol.SessionSnapshot) string {
 }
 
 // askedNeeds are the open permission requests and questions of a session.
-func askedNeeds(snap protocol.SessionSnapshot) []protocol.ControlNeed {
+func (d *Daemon) askedNeeds(snap protocol.SessionSnapshot) []protocol.ControlNeed {
 	var out []protocol.ControlNeed
 	add := func(id, kind string, since time.Time, text ...string) {
-		out = append(out, protocol.ControlNeed{RequestID: id, SessionNeed: protocol.SessionNeed{Kind: kind, Text: protocol.PreviewText(cmp.Or(text...)), Since: since.UTC()}})
+		out = append(out, protocol.ControlNeed{RequestID: id, SessionNeed: protocol.SessionNeed{Kind: kind, Text: protocol.PreviewText(redactDiagnostic(d.secretRedactor(snap.WorkspaceID).Redact(cmp.Or(text...)))), Since: since.UTC()}})
 	}
 	for _, p := range snap.PendingPermissions {
 		what := cmp.Or(p.Command, p.FilePath, p.Description, p.Title)

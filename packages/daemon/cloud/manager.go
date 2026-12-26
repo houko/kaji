@@ -50,6 +50,8 @@ const (
 
 	destroyRetry    = 5 * time.Second
 	destroyRetryMax = 5 * time.Minute
+	// destroyFailures is after how many failed attempts the failure is an event. One attempt can fail for a moment; the next ones go on.
+	destroyFailures = 3
 )
 
 // Store keeps the nodes.
@@ -100,7 +102,9 @@ type Options struct {
 	// Project returns the folder of the daemon's project that a node is for: the one that project names, or else the one of a repository. It is "" when there is none for the repository.
 	Project  func(project, repo string) (string, error)
 	OnChange func()
-	Logger   *slog.Logger
+	// OnEvent hears of each step in the life of a node (the cloud events of package protocol). It can be called with the lock of the manager held and must not call it back; it may be nil.
+	OnEvent func(eventType string, c protocol.HookCloud)
+	Logger  *slog.Logger
 }
 
 // Manager owns the cloud nodes of a daemon. One goroutine drives each node from its request to the destruction of its machine, and takes up where it was after a restart.
@@ -451,6 +455,7 @@ func (m *Manager) Approve(req protocol.CloudApproveRequest) (protocol.CloudNode,
 		m.charges[q.ID] = cost
 	}
 	delete(m.quotes, q.ID)
+	m.event(protocol.HookCloudApproved, rec.Node, protocol.HookCloud{})
 	m.launch(rec)
 	m.o.OnChange()
 	return rec.Node, nil
@@ -518,7 +523,11 @@ func (m *Manager) Destroy(ctx context.Context, req protocol.CloudDestroyRequest)
 		if err := m.endCharge(rec.Node.ID); err != nil {
 			return err
 		}
-		return m.drop(n)
+		if err := m.drop(n); err != nil {
+			return err
+		}
+		m.event(protocol.HookCloudDestroyFailed, rec.Node, protocol.HookCloud{Error: "It was forgotten before the provider said that its machine is gone: " + rec.Node.Error})
+		return nil
 	case protocol.CloudNodeReady:
 		if req.Forget {
 			return errors.New("destroy the node first; only a node that cannot be destroyed can be forgotten")
@@ -671,6 +680,11 @@ func (m *Manager) drive(n *node) {
 	case protocol.CloudNodeCreating, protocol.CloudNodeBooting, protocol.CloudNodeInstalling:
 		if err := m.bringUp(n); err != nil && n.step.Err() == nil {
 			m.o.Logger.Warn("cloud node did not come up", "node", id, "error", err)
+			failed := protocol.HookCloud{Step: "setup", Fatal: true, Error: err.Error()}
+			if step := new(stepError); errors.As(err, &step) {
+				failed.Step = step.step
+			}
+			m.event(protocol.HookCloudStepFailed, rec.Node, failed)
 			m.mustCondemn(n, err.Error())
 		}
 	}
@@ -711,12 +725,13 @@ func (m *Manager) bringUp(n *node) error {
 	}
 	if rec.Node.Phase == protocol.CloudNodeCreating {
 		if err := m.create(ctx, n, p); err != nil {
-			return fmt.Errorf("the machine could not be created: %w", err)
+			return failedStep("create the machine", fmt.Errorf("the machine could not be created: %w", err))
 		}
+		m.event(protocol.HookCloudCreated, rec.Node, protocol.HookCloud{})
 	}
 	if m.record(n).Node.Phase == protocol.CloudNodeBooting {
 		if err := m.boot(ctx, n, p); err != nil {
-			return err
+			return failedStep("start the machine", err)
 		}
 	}
 	rec = m.record(n)
@@ -726,57 +741,92 @@ func (m *Manager) bringUp(n *node) error {
 	}
 	if rec.Provision != "" && !rec.ProvisionDone {
 		if err := m.provision(ctx, n, target); err != nil {
-			return fmt.Errorf("the tools of the image %s could not be installed: %w", rec.Provision, err)
+			return failedStep("install the tools", fmt.Errorf("the tools of the image %s could not be installed: %w", rec.Provision, err))
 		}
 	}
 	// A node without the token still runs what needs no EveryAPI, so this does not end it.
 	var notes []string
+	lacks := func(step string, more ...string) {
+		if len(more) > 0 {
+			notes = append(notes, more...)
+		}
+		if len(more) > 0 && ctx.Err() == nil {
+			m.event(protocol.HookCloudStepFailed, rec.Node, protocol.HookCloud{Step: step, Error: strings.Join(more, " ")})
+		}
+	}
 	if rec.TokenQuotaUSD > 0 && !rec.TokenDone {
 		if err := m.signIn(ctx, n, target); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
 			m.o.Logger.Warn("cloud node without EveryAPI", "node", id, "error", err)
-			notes = append(notes, "The node is not signed in to EveryAPI: "+err.Error()+".")
+			lacks("sign in to EveryAPI", "The node is not signed in to EveryAPI: "+err.Error()+".")
 		}
 	}
 	pool := m.o.Pool()
 	repos := nodeRepos(rec.Node.Spec, pool)
-	notes = append(notes, m.openRepos(ctx, n, target, pool, repos)...)
+	lacks("open the repositories", m.openRepos(ctx, n, target, pool, repos)...)
 	if !rec.SetupDone {
 		if err := m.setup(ctx, n, target); err != nil {
-			return fmt.Errorf("the setup script failed: %w", err)
+			return failedStep("run the setup script", fmt.Errorf("the setup script failed: %w", err))
 		}
 	}
 	installCtx, cancel := context.WithTimeout(ctx, installTimeout)
 	defer cancel()
 	if err := m.o.Install(installCtx, target, func(line string) { m.detail(n, line) }); err != nil {
-		return fmt.Errorf("kaji could not be installed: %w", err)
+		return failedStep("install Kaji", fmt.Errorf("kaji could not be installed: %w", err))
 	}
 	m.detail(n, "Connecting to the node's daemon")
 	if err := m.o.Hosts.Add(hostID(id), displayName(rec.Node), target.URI()); err != nil {
 		return err
 	}
 	if err := m.link(ctx, id); err != nil {
-		return fmt.Errorf("the node's daemon does not answer: %w", err)
+		return failedStep("connect to the node", fmt.Errorf("the node's daemon does not answer: %w", err))
 	}
-	notes = append(notes, m.cloneRepos(ctx, n, repos)...)
+	lacks("clone the repositories", m.cloneRepos(ctx, n, repos)...)
 	missing, err := m.checkProviders(ctx, n, wantedProviders(rec, pool))
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if err != nil {
 		// Why there is no sign-in explains why no provider works.
-		return errors.New(strings.Join(append([]string{err.Error() + "."}, notes...), " "))
+		return failedStep("check the agents", errors.New(strings.Join(append([]string{err.Error() + "."}, notes...), " ")))
 	}
 	if len(missing) > 0 {
-		notes = append(notes, "Not ready: "+strings.Join(missing, "; ")+".")
+		lacks("check the agents", "Not ready: "+strings.Join(missing, "; ")+".")
 	}
-	return m.change(n, func(rec *store.CloudNodeRecord) {
+	err = m.change(n, func(rec *store.CloudNodeRecord) {
 		now := time.Now().UTC()
 		rec.Node.Missing = strings.Join(notes, " ")
 		rec.Node.Phase, rec.Node.Detail, rec.Node.ReadyAt, rec.Node.IdleSince, rec.CheckedAt = protocol.CloudNodeReady, "", &now, &now, now
 	})
+	if err == nil {
+		m.event(protocol.HookCloudReady, m.record(n).Node, protocol.HookCloud{})
+	}
+	return err
+}
+
+// stepError is a failure that ends the setup of a node, with the step it happened in.
+type stepError struct {
+	step string
+	error
+}
+
+func (e *stepError) Unwrap() error { return e.error }
+
+func failedStep(step string, err error) error { return &stepError{step, err} }
+
+// event tells OnEvent about a node; more has what the event adds.
+func (m *Manager) event(eventType string, n protocol.CloudNode, more protocol.HookCloud) {
+	if m.o.OnEvent == nil {
+		return
+	}
+	more.Provider, more.NodeID, more.Name, more.Region, more.InstanceType, more.Missing = n.Spec.Provider, n.ID, displayName(n), n.Spec.Region, n.Spec.InstanceType, n.Missing
+	more.Price = &n.Price
+	if n.Phase == protocol.CloudNodeReady {
+		more.HostID = n.HostID
+	}
+	m.o.OnEvent(eventType, more)
 }
 
 // detail shows progress; it is not worth failing for.
@@ -1125,6 +1175,7 @@ func (m *Manager) destroy(n *node) {
 	if err := m.o.Hosts.Remove(hostID(id)); err != nil {
 		m.o.Logger.Warn("remove cloud node host", "node", id, "error", err)
 	}
+	tries := 0
 	for delay := destroyRetry; ; delay = min(delay*2, destroyRetryMax) {
 		// Before the machine, but a token or key that cannot be revoked does not keep the machine and its cost.
 		tokenErr := errors.Join(m.revokeToken(n), m.removeDeployKeys(n))
@@ -1137,6 +1188,7 @@ func (m *Manager) destroy(n *node) {
 			if waiting = "The machine is gone"; tokenErr != nil {
 				err = m.endCharge(id)
 			} else if err = m.finish(n); err == nil {
+				m.event(protocol.HookCloudDestroyed, rec.Node, protocol.HookCloud{Error: rec.Failure})
 				return
 			}
 		}
@@ -1145,6 +1197,9 @@ func (m *Manager) destroy(n *node) {
 		if err != nil {
 			message = err.Error()
 			m.o.Logger.Warn("destroy cloud node", "node", id, "error", err)
+			if tries++; tries == destroyFailures {
+				m.event(protocol.HookCloudDestroyFailed, rec.Node, protocol.HookCloud{Error: message})
+			}
 		}
 		if err := m.save(n, func(rec *store.CloudNodeRecord) error {
 			rec.Node.Error, rec.Node.Detail = message, waiting
