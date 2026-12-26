@@ -1008,11 +1008,11 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 								},
 							},
 							core.Show{
-								When: func() bool { return row().Summary() != "" },
+								When: func() bool { return row().Summary(cx) != "" },
 								Then: func(cx *core.Scope) core.Node {
 									return core.Text{
 										TestID:      "home-summary-" + key,
-										ContentFunc: func() string { return row().Summary() },
+										ContentFunc: func() string { return row().Summary(cx) },
 										MaxLines:    1,
 										Style:       core.Style{FontSize: 12.5},
 										StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
@@ -1347,7 +1347,7 @@ func homeLastTurn(cx *core.Scope, row func() state.HomeRow) core.Node {
 	reply := func() string {
 		a := row().Session
 		if row().Kind == state.AttentionFailed && a.LastError != "" {
-			return a.LastError
+			return state.ErrorText(cx, a.LastError)
 		}
 		return a.LastAssistantText
 	}

@@ -4807,6 +4807,10 @@ toolGroupFailed:
   message: "{count}件失敗"
 toolGroupAnd:
   message: および
+turnStoppedAfter:
+  message: "{time}で停止しました"
+turnCutByExit:
+  message: "Kaji が予期せず終了したため、このターンは完了していません"
 turnSummaryDetails:
   message: ターンの詳細を表示
 usageResetsIn:

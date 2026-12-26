@@ -363,6 +363,8 @@ func TestKajiCommandOutputEnd(t *testing.T) { chat.CommandOutputEnd(t) }
 func TestKajiVisualRepliesVisualAcceptance(t *testing.T) { chat.VisualRepliesVisualAcceptance(t) }
 func TestKajiSwarmCanvas(t *testing.T)                   { chat.SwarmCanvas(t) }
 
+func TestKajiTurnEnds(t *testing.T) { chat.TurnEnds(t) }
+
 func TestKajiAttentionInboxSnooze(t *testing.T) { navigation.AttentionInboxSnooze(t) }
 
 func TestKajiComposerSaysWhatReturnDoes(t *testing.T) { chat.ComposerSaysWhatReturnDoes(t) }

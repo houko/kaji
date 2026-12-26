@@ -4885,6 +4885,10 @@ toolGroupFailed:
   message: "{count, plural, one {# failed} other {# failed}}"
 toolGroupAnd:
   message: and
+turnStoppedAfter:
+  message: "Stopped after {time}"
+turnCutByExit:
+  message: "Kaji quit unexpectedly before this turn was done"
 turnSummaryDetails:
   message: View turn details
 usageResetsIn:

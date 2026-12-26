@@ -1373,7 +1373,7 @@ func triageItems(cx *core.Scope, app *state.AppState, needs []state.RankedWorksp
 		out = append(out, base.CommandItem{
 			ID:          "needs:" + rankedKey(r),
 			Label:       cmp.Or(r.Workspace.Title, r.Workspace.ID),
-			Description: state.WaitSummary(r, app.HostSessions(r.HostID)),
+			Description: state.WaitSummary(cx, r, app.HostSessions(r.HostID)),
 			Group:       group,
 			Leading:     attentionGlyph(cx, r.Kind),
 			Trailing:    core.Text{Content: where + host, MaxLines: 1, Style: ui.TypeCaption.Merge(core.Style{FlexShrink: core.Shrink(1)}), StyleFunc: theme.Colored(ui.ColorsOf(cx).Faint)},

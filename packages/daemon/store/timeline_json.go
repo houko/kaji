@@ -325,6 +325,10 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 		dst = append(dst, `,"visualHeight":`...)
 		dst = strconv.AppendInt(dst, int64(it.VisualHeight), 10)
 	}
+	if it.Interrupted != "" {
+		dst = append(dst, `,"interrupted":`...)
+		dst = appendJSONString(dst, it.Interrupted)
+	}
 	dst = append(dst, '}')
 	return dst, true
 }
@@ -381,6 +385,8 @@ func internTimelineItemType(s string) protocol.TimelineItemType {
 		return protocol.TimelinePromptCanceled
 	case string(protocol.TimelineRestack):
 		return protocol.TimelineRestack
+	case string(protocol.TimelineTurnInterrupted):
+		return protocol.TimelineTurnInterrupted
 	default:
 		return protocol.TimelineItemType(s)
 	}
@@ -1175,6 +1181,15 @@ func parseTimelineItemFast(s string, dst *protocol.TimelineItem, slab *detailSla
 					return false
 				}
 				dst.VisualHeight = iv
+			}
+			i = n
+		case "interrupted":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return false
+			}
+			if !isNull {
+				dst.Interrupted = v
 			}
 			i = n
 		default:

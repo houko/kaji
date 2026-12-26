@@ -697,6 +697,9 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 	case protocol.TimelineRestack:
 		return restackTimelineCard(cx, app, itemFn)
 
+	case protocol.TimelineTurnInterrupted:
+		return TurnInterruptedRow(cx, itemFn)
+
 	default:
 		return core.View{
 			Style: core.Style{Padding: core.Symmetric(4, 8), AlignItems: core.AlignCenter},

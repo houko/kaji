@@ -135,6 +135,7 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 				Title:            "Card <Title>",
 				VisualID:         "vis-1",
 				VisualHeight:     320,
+				Interrupted:      protocol.TurnInterruptedStopped,
 			},
 			expectFast: true,
 		},
@@ -289,6 +290,7 @@ func TestTimelineJSONParityRandomized(t *testing.T) {
 			Title:             randStr(16),
 			VisualID:          randStr(8),
 			VisualHeight:      rng.Intn(600),
+			Interrupted:       randStr(8),
 		}
 		if rng.Intn(2) == 1 {
 			d := &protocol.ToolCallDetail{
