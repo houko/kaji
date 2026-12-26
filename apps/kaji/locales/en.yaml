@@ -3851,6 +3851,16 @@ autoReviewModelInherit:
   message: "Automatic"
 autoReviewSaveError:
   message: "Unable to update auto review"
+backupModelsTitle:
+  message: "Backup models"
+  description: Settings section with the models that go on with a turn whose own model failed.
+backupModelsHint:
+  message: "When a model stops for good, such as with a used-up quota, a refused login or a service that stays down, the turn goes on with the first model here that works. A model of another agent gets the chat history."
+backupModelsAdd:
+  message: "Add a model"
+modelHandover:
+  message: "{from} stopped. {to} goes on."
+  description: Conversation notice of a turn that a backup model goes on with. Both placeholders name an agent and its model, such as "Codex · GPT-5.5".
 settingsLimitsTitle:
   message: Limits
 settingsLimitsFooter:

@@ -362,6 +362,9 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 	if r := row.Item.Retry; r != nil {
 		return turnRetryNotice(cx, *r)
 	}
+	if row.Item.Handover != nil {
+		return modelHandoverRow(cx, app, row.Item)
+	}
 	switch row.Item.Type {
 	case protocol.TimelineUserMessage:
 		ref := &core.Ref{}

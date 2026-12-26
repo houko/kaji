@@ -3777,6 +3777,14 @@ autoReviewModelInherit:
   message: "自动"
 autoReviewSaveError:
   message: "无法更新自动审查设置"
+backupModelsTitle:
+  message: "备用模型"
+backupModelsHint:
+  message: "模型因额度用完、登录被拒或服务持续中断而停下时，由这里第一个可用的模型接着完成这一轮。换到其他代理的模型时，会把聊天记录交给它。"
+backupModelsAdd:
+  message: "添加模型"
+modelHandover:
+  message: "{from} 已停止，由 {to} 继续。"
 settingsLimitsTitle:
   message: 上限
 settingsLimitsFooter:

@@ -65,6 +65,13 @@ var defaultMockModels = []protocol.AgentModelDefinition{
 		},
 		DefaultThinkingOptionID: "medium",
 	},
+	{
+		Provider:               "demo",
+		ID:                     "kaji-careful",
+		Label:                  "Kaji Demo Careful",
+		IsSelectable:           true,
+		ContextWindowMaxTokens: demoContextWindow,
+	},
 }
 
 func (m *MockProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
