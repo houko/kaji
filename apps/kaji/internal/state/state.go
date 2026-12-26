@@ -336,16 +336,16 @@ type AppState struct {
 	repositoriesDue  bool
 	repositoriesRead int
 	// MergeMethod is the change request merge method Ship's Merge last used: protocol.MergeMethodSquash, MergeMethodMerge or MergeMethodRebase.
+	MergeMethod    *core.Persisted[string]
+	RevealFilePath *core.Signal[string] // explorer reveal request, cleared once handled
+	// FavoriteModelKeys are the ModelKeys of the models the user marked, in that order.
+	FavoriteModelKeys *core.Persisted[[]string]
 	// FileCopies is what is on its way from this device into workspaces, or did not get there (see file_copies.go). stopFileCopy ends the ones on their way, and fileCopyTurn lets one at a time through.
 	FileCopies   *core.Signal[[]FileCopy]
 	nextFileCopy uint64
 	stopFileCopy map[uint64]context.CancelFunc
 	fileCopyTurn semaphore
 
-	MergeMethod    *core.Persisted[string]
-	RevealFilePath *core.Signal[string] // explorer reveal request, cleared once handled
-	// FavoriteModelKeys are the ModelKeys of the models the user marked, in that order.
-	FavoriteModelKeys *core.Persisted[[]string]
 	CheckoutStatus    *core.Signal[*protocol.CheckoutStatus]
 	DiffMode          *core.Signal[protocol.CheckoutDiffMode]
 	DiffUnified       *core.Signal[bool]
