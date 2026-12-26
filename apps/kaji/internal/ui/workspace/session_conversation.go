@@ -301,8 +301,8 @@ func (c *SessionConversation) FollowPromptKeys(cx *core.Scope, pane string) {
 	})
 }
 
-// promptMargin is the room left above a prompt that was gone to.
-const promptMargin core.Points = 12
+// PromptMargin is the room left above a prompt that was gone to.
+const PromptMargin core.Points = 12
 
 // stepPrompt puts the next prompt in direction by at the top of the view: before the first one that is loaded it goes to the start, which loads older turns, and after the last one to the end, which it follows again.
 func (c *SessionConversation) stepPrompt(by int) {
@@ -320,17 +320,17 @@ func (c *SessionConversation) stepPrompt(by int) {
 			}
 		}
 	}
-	top := view.Origin.Y + promptMargin
+	top := view.Origin.Y + PromptMargin
 	switch i := promptStep(tops, top, by); {
 	case i < 0:
 		c.Conv.StopFollowing()
 		c.Conv.Scroll().ScrollTo(core.Point{}, false)
-	case i == len(tops) || by > 0 && content.Origin.Y+content.Size.Height-tops[i]+promptMargin <= view.Size.Height:
+	case i == len(tops) || by > 0 && content.Origin.Y+content.Size.Height-tops[i]+PromptMargin <= view.Size.Height:
 		// All that follows fits on the screen, so the prompt cannot get to the top.
 		c.Conv.JumpToLatest()
 	default:
 		c.Conv.StopFollowing()
-		refs[i].Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart, Margin: core.Edges{Top: promptMargin}})
+		refs[i].Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart, Margin: core.Edges{Top: PromptMargin}})
 	}
 }
 

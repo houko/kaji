@@ -1072,7 +1072,8 @@ func RetryAfter(headers http.Header, now time.Time, force bool) (time.Time, bool
 const changeRequestSnapshotQuery = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      state headRefOid reviewDecision mergeable mergeStateStatus
+      title state headRefOid reviewDecision mergeable mergeStateStatus
+      mergeCommit { oid }
       statusCheckRollup {
         state
         contexts(first: 100) {
@@ -1147,11 +1148,15 @@ func ParseGitHubChangeRequestSnapshot(body []byte) (protocol.ChangeRequestSnapsh
 		Data struct {
 			Repository struct {
 				PullRequest *struct {
-					State             string `json:"state"`
-					HeadRefOid        string `json:"headRefOid"`
-					ReviewDecision    string `json:"reviewDecision"`
-					Mergeable         string `json:"mergeable"`
-					MergeStateStatus  string `json:"mergeStateStatus"`
+					Title            string `json:"title"`
+					State            string `json:"state"`
+					HeadRefOid       string `json:"headRefOid"`
+					ReviewDecision   string `json:"reviewDecision"`
+					Mergeable        string `json:"mergeable"`
+					MergeStateStatus string `json:"mergeStateStatus"`
+					MergeCommit      struct {
+						OID string `json:"oid"`
+					} `json:"mergeCommit"`
 					StatusCheckRollup *struct {
 						State    string `json:"state"`
 						Contexts struct {
@@ -1220,6 +1225,8 @@ func ParseGitHubChangeRequestSnapshot(body []byte) (protocol.ChangeRequestSnapsh
 			ReviewDecision:   pr.ReviewDecision,
 			Mergeable:        githubMergeable(pr.Mergeable),
 			MergeStateStatus: pr.MergeStateStatus,
+			Title:            pr.Title,
+			MergeCommit:      pr.MergeCommit.OID,
 		},
 		Activity: []protocol.ChangeRequestActivity{},
 	}

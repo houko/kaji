@@ -41,10 +41,13 @@ type pulls struct {
 	// limitUntil refuses every request as over the limit until then.
 	limitUntil time.Time
 	remaining  int
+	// merges counts the questions for what merges.
+	merges int
 }
 
 func (s *Server) handlePulls(mux *http.ServeMux) {
 	s.pulls = pulls{checks: map[string][]Check{}, answers: map[int]int{}, remaining: 5000}
+	mux.HandleFunc("POST /api/graphql", s.authorized(s.mergeStates))
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/pulls", s.authorized(s.listPulls))
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/pulls/{number}", s.authorized(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
@@ -88,15 +91,7 @@ func (s *Server) handlePulls(mux *http.ServeMux) {
 
 // SetPull adds a pull request, or replaces the one of its number. It is updated now unless it says otherwise.
 func (s *Server) SetPull(p Pull) {
-	now := time.Now().UTC().Truncate(time.Second)
-	for _, t := range []*time.Time{&p.Created, &p.Updated} {
-		if t.IsZero() {
-			*t = now
-		}
-	}
-	if p.State != "open" && p.Closed.IsZero() {
-		p.Closed = p.Updated
-	}
+	p = stamped(p)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pulls.list = slices.DeleteFunc(s.pulls.list, func(o Pull) bool { return o.Repository == p.Repository && o.Number == p.Number })
@@ -131,6 +126,91 @@ func (s *Server) Answers(code int) int {
 	return s.pulls.answers[code]
 }
 
+// Merges is how often it was asked which pull requests merge.
+func (s *Server) Merges() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.pulls.merges
+}
+
+// mergeStates answers the one GraphQL query of the repository watch, in pages of one.
+func (s *Server) mergeStates(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Variables struct{ Owner, Name, Base, After string }
+	}
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	v := req.Variables
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if v.After == "" {
+		s.pulls.merges++
+	}
+	nodes := []map[string]any{}
+	for _, p := range s.pulls.list {
+		if strings.EqualFold(p.Repository, v.Owner+"/"+v.Name) && p.State == "open" && (v.Base == "" || v.Base == "main") {
+			mergeable := "MERGEABLE"
+			switch {
+			case p.Unknown:
+				mergeable = "UNKNOWN"
+			case p.Conflict:
+				mergeable = "CONFLICTING"
+			}
+			nodes = append(nodes, map[string]any{"number": p.Number, "headRefOid": p.SHA, "mergeable": mergeable})
+		}
+	}
+	at, _ := strconv.Atoi(v.After)
+	next := min(at+1, len(nodes))
+	reply(w, map[string]any{"data": map[string]any{"repository": map[string]any{"pullRequests": map[string]any{
+		"nodes": nodes[min(at, len(nodes)):next], "pageInfo": map[string]any{"hasNextPage": next < len(nodes), "endCursor": strconv.Itoa(next)},
+	}}}})
+}
+
+// Delivery is the payload of a pull_request webhook about p, which is updated now unless it says otherwise.
+func Delivery(action string, p Pull) []byte {
+	b, _ := json.Marshal(map[string]any{"action": action, "number": p.Number, "pull_request": pullJSON(stamped(p)), "repository": map[string]any{"full_name": p.Repository}})
+	return b
+}
+
+// stamped fills in the times that p leaves out.
+func stamped(p Pull) Pull {
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, t := range []*time.Time{&p.Created, &p.Updated} {
+		if t.IsZero() {
+			*t = now
+		}
+	}
+	if p.State != "open" && p.Closed.IsZero() {
+		p.Closed = p.Updated
+	}
+	return p
+}
+
+func pullJSON(p Pull) map[string]any {
+	headRepo, branch := p.Repository, p.Head
+	if owner, name, ok := strings.Cut(p.Head, ":"); ok {
+		_, repo, _ := strings.Cut(p.Repository, "/")
+		headRepo, branch = owner+"/"+repo, name
+	}
+	reviewers := []map[string]any{}
+	for _, name := range p.Reviewers {
+		reviewers = append(reviewers, map[string]any{"login": name})
+	}
+	pr := map[string]any{
+		"number": p.Number, "title": p.Title, "state": "open", "html_url": fmt.Sprintf("https://github.com/%s/pull/%d", p.Repository, p.Number),
+		"user": map[string]any{"login": Login}, "requested_reviewers": reviewers,
+		"created_at": p.Created.Format(time.RFC3339), "updated_at": p.Updated.Format(time.RFC3339),
+		"head": map[string]any{"ref": branch, "sha": p.SHA, "repo": map[string]any{"full_name": headRepo}},
+		"base": map[string]any{"ref": "main", "repo": map[string]any{"full_name": p.Repository}},
+	}
+	if p.State != "open" {
+		pr["state"], pr["closed_at"] = "closed", p.Closed.Format(time.RFC3339)
+		if p.State == "merged" {
+			pr["merged_at"] = p.Closed.Format(time.RFC3339)
+		}
+	}
+	return pr
+}
+
 func (s *Server) checksOf(sha string, status bool) []Check {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -150,28 +230,7 @@ func (s *Server) listPulls(w http.ResponseWriter, r *http.Request) {
 	list = list[min(len(list), (page-1)*size):min(len(list), page*size)]
 	out := make([]map[string]any, 0, len(list))
 	for _, p := range list {
-		headRepo, branch := p.Repository, p.Head
-		if owner, name, ok := strings.Cut(p.Head, ":"); ok {
-			headRepo, branch = owner+"/"+r.PathValue("repo"), name
-		}
-		reviewers := []map[string]any{}
-		for _, name := range p.Reviewers {
-			reviewers = append(reviewers, map[string]any{"login": name})
-		}
-		pr := map[string]any{
-			"number": p.Number, "title": p.Title, "state": "open", "html_url": fmt.Sprintf("https://github.com/%s/pull/%d", p.Repository, p.Number),
-			"user": map[string]any{"login": Login}, "requested_reviewers": reviewers,
-			"created_at": p.Created.Format(time.RFC3339), "updated_at": p.Updated.Format(time.RFC3339),
-			"head": map[string]any{"ref": branch, "sha": p.SHA, "repo": map[string]any{"full_name": headRepo}},
-			"base": map[string]any{"ref": "main", "repo": map[string]any{"full_name": p.Repository}},
-		}
-		if p.State != "open" {
-			pr["state"], pr["closed_at"] = "closed", p.Closed.Format(time.RFC3339)
-			if p.State == "merged" {
-				pr["merged_at"] = p.Closed.Format(time.RFC3339)
-			}
-		}
-		out = append(out, pr)
+		out = append(out, pullJSON(p))
 	}
 	s.conditional(w, r, out)
 }
