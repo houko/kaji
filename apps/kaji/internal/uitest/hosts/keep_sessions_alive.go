@@ -254,18 +254,17 @@ func QuitAsksAboutSubagents(t *testing.T) {
 
 // NoticesPopoverClosesWithBell hides the sidebar's notices bell while its list is open, as a host that disconnects and reconnects does: the bell comes back closed, not with the list open by itself.
 func NoticesPopoverClosesWithBell(t *testing.T) {
-	ui, d, app := startKeepAwakeApp(t, 1280, 900)
+	ui, _, app := startKeepAwakeApp(t, 1280, 900)
 	ui.WaitFor("id:home-surface", 3*time.Second)
-	cl := fixture.DialTestDaemon(t, d)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-	st, err := cl.SetKeepAwake(ctx, protocol.KeepAwakeOn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !st.Active {
-		t.Skipf("this host cannot hold a sleep assertion: %+v", st)
-	}
+	// The status is set here rather than by the daemon: a computer that refuses the sleep assertion, as a CI machine without a login session does, takes the bell away again a moment later. The daemon's own answer to the new connection comes first, so that it does not replace this one.
+	var answered atomic.Bool
+	ui.WaitUntil(10*time.Second, func() bool {
+		ui.Post(func() { answered.Store(app.Lifecycle.KeepAwake.GetUntracked().Mode != "") })
+		return answered.Load()
+	})
+	ui.Post(func() {
+		app.Lifecycle.KeepAwake.Set(protocol.KeepAwakeStatus{Mode: protocol.KeepAwakeOn, Active: true, Supported: true})
+	})
 	ui.WaitFor("id:sidebar-notices", 5*time.Second)
 	ui.Press("id:sidebar-notices")
 	ui.WaitFor("id:sidebar-keep-awake", 3*time.Second)

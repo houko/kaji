@@ -3,6 +3,7 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
 	"time"
 
@@ -40,16 +41,24 @@ func (s *Store) migrateCloudNodes() error {
 
 // SaveCloudNode inserts or replaces one node.
 func (s *Store) SaveCloudNode(rec CloudNodeRecord) error {
-	b, err := json.Marshal(rec)
+	pb, b, err := encodePooledJSON(&rec)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err = s.db.Exec(`
-		INSERT INTO cloud_nodes(id, data, updated_at) VALUES (?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
-	`, rec.Node.ID, string(b), time.Now().UTC().UnixNano())
+	if s.stmts != nil && s.stmts.upsertCloudNode != nil {
+		_, err = s.stmts.upsertCloudNode.Exec(rec.Node.ID, bytesToString(b), time.Now().UTC().UnixNano())
+	} else {
+		_, err = s.db.Exec(`
+			INSERT INTO cloud_nodes(id, data, updated_at) VALUES (?, ?, ?)
+			ON CONFLICT(id) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
+		`, rec.Node.ID, bytesToString(b), time.Now().UTC().UnixNano())
+	}
+	if err == nil && s.cache != nil {
+		s.cache.invalidateCloudNodes()
+	}
 	return err
 }
 
@@ -57,13 +66,37 @@ func (s *Store) SaveCloudNode(rec CloudNodeRecord) error {
 func (s *Store) DeleteCloudNode(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM cloud_nodes WHERE id = ?`, id)
+	var err error
+	if s.stmts != nil && s.stmts.deleteCloudNode != nil {
+		_, err = s.stmts.deleteCloudNode.Exec(id)
+	} else {
+		_, err = s.db.Exec(`DELETE FROM cloud_nodes WHERE id = ?`, id)
+	}
+	if err == nil && s.cache != nil {
+		s.cache.invalidateCloudNodes()
+	}
 	return err
 }
 
 // ListCloudNodes returns every node, oldest first.
 func (s *Store) ListCloudNodes() ([]CloudNodeRecord, error) {
-	rows, err := s.db.Query(`SELECT data FROM cloud_nodes ORDER BY rowid`)
+	var cacheGen uint64
+	if s.cache != nil {
+		if cached, hit, gen := s.cache.getCloudNodes(); hit {
+			return cached, nil
+		} else {
+			cacheGen = gen
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listCloudNodes != nil {
+		rows, err = s.stmts.listCloudNodes.Query()
+	} else {
+		rows, err = s.roDB().Query(`SELECT data FROM cloud_nodes ORDER BY rowid`)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -75,10 +108,16 @@ func (s *Store) ListCloudNodes() ([]CloudNodeRecord, error) {
 			return nil, err
 		}
 		var rec CloudNodeRecord
-		if err := json.Unmarshal([]byte(data), &rec); err != nil {
+		if err := json.Unmarshal(stringBytes(data), &rec); err != nil {
 			return nil, err
 		}
 		out = append(out, rec)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if s.cache != nil {
+		s.cache.setCloudNodes(cacheGen, out)
+	}
+	return out, nil
 }

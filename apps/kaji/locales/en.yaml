@@ -87,6 +87,12 @@ hostAdd:
   message: Add host
 hostPair:
   message: Pair device
+hostRemoveTitle:
+  message: "Remove {name}?"
+hostRemoveText:
+  message: "Kaji keeps running there. You can add it again."
+hostRemovePairedText:
+  message: "Kaji keeps running there. To connect again, pair with it again."
 hostRemove:
   message: Remove host
 machineLoad:
@@ -947,6 +953,10 @@ terminalImportFailed:
   message: "Could not import from {app}: {error}"
 settingsShowWorkspaceTabs:
   message: "Workspace tabs"
+settingsTranslateReplies:
+  message: "Translate replies"
+settingsTranslateRepliesDetail:
+  message: "The reply that ends a turn shows in the language of the app, the original one press away. Each translation uses the metadata model."
 settingsEnterToSend:
   message: Press Enter to send
 settingsEnterToSendDetail:
@@ -1101,6 +1111,8 @@ settingsAllOff:
   message: "All off"
 settingsEnabledCount:
   message: "{count} enabled"
+settingsHostReading:
+  message: "Reading this host's settings"
 settingsGroupSessions:
   message: Sessions
 settingsGroupCode:
@@ -1327,8 +1339,12 @@ voiceModeToggle:
   message: Two-way voice mode (auto-send dictation & speak replies)
 voiceServerSTTToggle:
   message: Prefer microphone + server Whisper STT
+voiceSpeechToText:
+  message: "Speech to text"
+voiceTextToSpeech:
+  message: "Text to speech"
 voiceTestTTS:
-  message: Test TTS
+  message: Test speech
 voiceStopAudio:
   message: Stop Audio
 tunnelsTitle:
@@ -2723,6 +2739,14 @@ mcpValuesHint:
   message: "Each line needs a name and a value"
 mcpTest:
   message: "Test"
+mcpSignIn:
+  message: "Sign in"
+mcpSignOut:
+  message: "Sign out"
+mcpNeedsSignIn:
+  message: "Asks for a sign-in"
+mcpSigningIn:
+  message: "Sign in on the page that opened in your browser"
 mcpTesting:
   message: "Testing…"
 mcpWorks:
@@ -2765,6 +2789,12 @@ terminalSplitRight:
   message: Split right
 terminalSplitDown:
   message: Split down
+terminalCloseTitle:
+  message: "Close terminal?"
+terminalCloseRunning:
+  message: "A program is still running. Closing the terminal ends it."
+terminalCloseRunningNamed:
+  message: "Still running: {names}. Closing the terminal ends it."
 terminalClosePane:
   message: Close pane
 terminalSwapNext:
@@ -2815,6 +2845,12 @@ accessOnline:
   message: Online
 accessOffline:
   message: Offline
+accessRevokeTitle:
+  message: "Revoke access for {name}?"
+accessRevokeDeviceText:
+  message: "It is disconnected and has to pair again."
+accessRevokeMCPText:
+  message: "Its key stops working."
 accessRevoke:
   message: Revoke access
 accessInviteTitle:
@@ -3263,10 +3299,22 @@ providerEnabled:
   message: "Enabled"
 providerDisabledBadge:
   message: "Disabled"
+agentUpdateRunning:
+  message: "Updating {name}"
+agentUpdatesAvailable:
+  message: "{count, plural, one {# agent has a newer version} other {# agents have a newer version}}"
+agentUpdateAll:
+  message: "Update all"
+agentUpdatesDone:
+  message: "Updated: {names}"
+agentUpdatesBusy:
+  message: "Left alone while a session works with it: {names}"
 providerUpdateBadge:
   message: "Update"
 providerUpdateAvailable:
   message: "Update available: {version}"
+providerBasedOn:
+  message: "Based on {name}"
 providerUpToDate:
   message: "Up to date"
 providerUpdateUnknown:
@@ -3749,6 +3797,14 @@ diffOrderImportance:
   message: "Order: importance"
 diffApplyFileOrder:
   message: Apply updated file order
+diffKindCode:
+  message: "Code"
+diffKindTests:
+  message: "Tests"
+diffKindGenerated:
+  message: "Generated"
+diffKindDocuments:
+  message: "Documents"
 diffGeneratedFiles:
   message: "{count, plural, one {# generated file} other {# generated files}}"
 diffGeneratedDeferred:
@@ -3883,6 +3939,10 @@ metadataRecaps:
   message: "Recap when you come back"
 metadataRecapsHint:
   message: "One or two sentences on where a session stands when you open it after it was quiet for five minutes"
+metadataTitlesFollow:
+  message: "Titles follow the conversation"
+metadataTitlesFollowHint:
+  message: "Every four turns, a session gets a new title if it moved on to other work. Titles you gave stay."
 sessionRecap:
   message: "Recap"
 metadataInstructions:
@@ -4032,6 +4092,8 @@ explorerRenamed:
   message: "Renamed to {path}"
 explorerFilterFiles:
   message: Filter files...
+explorerReadFailed:
+  message: "Couldn't read this folder"
 explorerNoMatches:
   message: No matching files
 explorerGitAdded:
@@ -4080,6 +4142,10 @@ settingsTerminalHooks:
   message: Terminal agent hooks
 settingsTerminalHooksDetail:
   message: Status and notifications from Claude Code, Codex and OpenCode running in terminals. Installs hooks in their config files.
+settingsWorktreeFolder:
+  message: Folder for new worktrees
+settingsWorktreeFolderDefault:
+  message: Beside the repository
 settingsCleanupTitle:
   message: Workspace cleanup
 settingsCleanupMerged:
@@ -4302,6 +4368,14 @@ daemonKeepRunning:
   message: "Keep running after quit"
 daemonKeepRunningDetail:
   message: "Sessions keep working when Kaji is closed"
+settingsProxy:
+  message: "Proxy"
+settingsProxyDetail:
+  message: "Sessions, terminals and Kaji on this host reach the internet through it."
+settingsProxyPasswordSaved:
+  message: "The host keeps the password."
+settingsProxyBypass:
+  message: "Hosts reached directly"
 settingsHostPressure:
   message: "Resource warnings"
 settingsHostPressureDetail:
@@ -4710,6 +4784,9 @@ pluginsActions:
   message: "Actions"
 browserSessionTab:
   message: Opened by session
+browserMiniOpen:
+  message: "{page}: open in the Browser pane"
+  description: "Label of the small view of the page a session works in, over its conversation. {page} is the title of the page."
 browserViewportReset:
   message: Reset viewport
 linkOpenInKaji:
@@ -4866,6 +4943,44 @@ skillsBundleKeep:
   message: Keep
 skillsBundleFolders:
   message: "Installed into {folders}"
+skillsRepoTitle:
+  message: "Skills from Repositories"
+skillsRepoPlaceholder:
+  message: "owner/repo, or its address"
+skillsRepoLook:
+  message: "Show skills"
+skillsRepoUpdate:
+  message: "Check for changes"
+skillsRepoEdited:
+  message: "changed on this host"
+skillsRepoAt:
+  message: "Commit {commit}, {date}"
+skillsRepoInstall:
+  message: "{count, plural, =0 {Install} one {Install # skill} other {Install # skills}}"
+skillsRepoCurrent:
+  message: "Installed, no changes since"
+skillsRepoChanges:
+  message: "Installed; changed since: {files}"
+skillsRepoExecutable:
+  message: "Can be run"
+skillsRepoOmitted:
+  message: "Not shown: not a text, or too long ({size})"
+skillsRepoRemoveTitle:
+  message: "Remove {name}?"
+skillsRepoRemoveText:
+  message: "Its folders on the host are deleted, with any changes made in them."
+skillsRepoProblemName:
+  message: "Its name, or that of a file in it, cannot be used"
+skillsRepoProblemBundled:
+  message: "Kaji comes with a skill of that name"
+skillsRepoProblemTaken:
+  message: "Another skill of that name is installed"
+skillsRepoProblemEdited:
+  message: "Changed on this host; remove it first to install it again"
+skillsRepoProblemTwice:
+  message: "Another skill of the repository has the same name"
+skillsRepoProblemTooLarge:
+  message: "It has too many or too large files"
 sessionArchivedToast:
   message: "Archived {title}"
 sessionNothingToArchive:
@@ -4995,6 +5110,20 @@ composerPasteAsText:
   message: Paste as text
 composerPasteAttached:
   message: "Large paste attached as {name}"
+quickReplies:
+  message: "Quick replies"
+quickReplyContinue:
+  message: "Continue"
+quickReplyGoAhead:
+  message: "OK, go ahead"
+quickReplyCommit:
+  message: "Commit and push"
+quickReplySimpler:
+  message: "Explain that again, simpler"
+quickReplyStop:
+  message: "Stop, don't change anything yet"
+quickReplyThanks:
+  message: "Thanks!"
 composerQuote:
   message: Quote
 composerQuoteAdded:
@@ -6083,9 +6212,9 @@ browserForwardDenied:
 browserForwardFailed:
   message: "Port {port} of {host} did not open: {error}"
 voiceSTTEndpoint:
-  message: STT Endpoint
+  message: Speech to text address
 voiceTTSEndpoint:
-  message: TTS Endpoint
+  message: Text to speech address
 pushTokenLabel:
   message: Token
 pushWebhookURLLabel:
@@ -6324,12 +6453,28 @@ remoteDesktopScroll:
   message: "Scroll"
 remoteDesktopDrag:
   message: "Drag"
+remoteDesktopFit:
+  message: "Fit the window in front to this screen"
 remoteDesktopKeyboard:
   message: "Keyboard"
 remoteDesktopDismiss:
   message: "Dismiss"
 remoteDesktopConnecting:
   message: "Connecting…"
+remoteDesktopLocked:
+  message: "{host} is locked"
+remoteDesktopUnlockHint:
+  message: "Unlock it with an account of that computer. The password goes only there and is not saved."
+remoteDesktopUnlockRefused:
+  message: "The user name or the password is wrong."
+remoteDesktopUnlockUser:
+  message: "User name"
+remoteDesktopUnlockPassword:
+  message: "Password"
+remoteDesktopUnlock:
+  message: "Unlock"
+remoteDesktopUnlockCanceled:
+  message: "The computer is still locked."
 remoteDesktopTransferProgress:
   message: "{done} of {total}"
 remoteDesktopTransferCancel:
@@ -8376,6 +8521,76 @@ phoneWaitingElsewhere:
   message: "{count, plural, one {# other conversation waits for you} other {# other conversations wait for you}}"
 phoneTeam:
   message: "Team"
+phHostsOnline:
+  message: "{online} of {total} online"
+phHostsEmpty:
+  message: "No hosts yet"
+phHostsEmptyDetail:
+  message: "Add a computer that runs Kaji to see its load and give it work."
+phHostCurrent:
+  message: "Current host"
+phHostSwitch:
+  message: "Switch to this host"
+phHostStart:
+  message: "Start a session here"
+phHostLastMinute:
+  message: "Last minute"
+phHostTasks:
+  message: "Automatic tasks"
+phHostLimits:
+  message: "Limits in use"
+phHostQueued:
+  message: "Queued"
+phHostRunning:
+  message: "Running"
+phHostDisk:
+  message: "Disk free"
+phHostSettings:
+  message: "Connection settings"
+phHostLinked:
+  message: "Linked by {host}"
+phHostNoLoad:
+  message: "No load while it is offline"
+phNotifyOn:
+  message: "Notifications are on"
+phNotifyOnDetail:
+  message: "This device tells you when a session needs you, while Kaji runs."
+phNotifyOff:
+  message: "Notifications are paused"
+phNotifyOffDetail:
+  message: "Nothing on this device tells you that a session waits."
+phNotifyAsk:
+  message: "Know when a session needs you"
+phNotifyAskDetail:
+  message: "With notifications on, you can answer approval requests without opening Kaji."
+phNotifyResume:
+  message: "Turn on"
+phNotifyMore:
+  message: "Sound and more"
+phNotifyPush:
+  message: "Push from {host}"
+phNotifyPushDetail:
+  message: "The host also sends events to these addresses while Kaji is closed."
+phNotifyPushEmpty:
+  message: "No push address yet"
+phNotifyPushAdd:
+  message: "Add webhook"
+phNotifyPushName:
+  message: "Name"
+phNotifyPushBad:
+  message: "Enter an address that starts with https:// or http://"
+phNotifyPushRemove:
+  message: "Remove {name}"
+phNotifyPushRemoveDetail:
+  message: "The host stops sending events to it."
+phNotifyPushRemoveTitle:
+  message: "Remove push address"
+phNotifyOpenSettings:
+  message: "Open system settings"
+phHostGone:
+  message: "This host is no longer here"
+phHostGoneDetail:
+  message: "It was removed, or the current host no longer links to it."
 phoneNewConversation:
   message: "New conversation"
 # Phone, the Control list and its deck (phControl*)

@@ -9,12 +9,17 @@ import (
 
 type packedTimelineRow struct {
 	row protocol.TimelineRow
-	buf [256]byte
+	buf [512]byte
 }
 
 type strArena struct {
 	buf []byte
 	off int
+}
+
+type rawJSONStr struct {
+	raw     []byte
+	escaped bool
 }
 
 func (a *strArena) copy(src []byte) string {
@@ -28,6 +33,101 @@ func (a *strArena) copy(src []byte) string {
 		return unsafe.String(&dst[0], len(src))
 	}
 	return string(src)
+}
+
+func (a *strArena) copyJSON(s rawJSONStr) string {
+	if len(s.raw) == 0 {
+		return ""
+	}
+	if !s.escaped {
+		return a.copy(s.raw)
+	}
+	var dst []byte
+	inArena := a.off+len(s.raw) <= len(a.buf)
+	if inArena {
+		dst = a.buf[a.off : a.off+len(s.raw)]
+	} else {
+		dst = make([]byte, len(s.raw))
+	}
+	w := 0
+	src := s.raw
+	for i := 0; i < len(src); i++ {
+		c := src[i]
+		if c != '\\' {
+			dst[w] = c
+			w++
+			continue
+		}
+		i++
+		switch src[i] {
+		case '"', '\\', '/':
+			dst[w] = src[i]
+		case 'b':
+			dst[w] = '\b'
+		case 'f':
+			dst[w] = '\f'
+		case 'n':
+			dst[w] = '\n'
+		case 'r':
+			dst[w] = '\r'
+		case 't':
+			dst[w] = '\t'
+		}
+		w++
+	}
+	if inArena {
+		a.off += w
+	}
+	if w == 0 {
+		return ""
+	}
+	return unsafe.String(&dst[0], w)
+}
+
+// scanFastJSONString scans a JSON string starting at b[i] == '"', handling both plain strings
+// and strings containing basic single-character escapes (\", \\, \/, \b, \f, \n, \r, \t).
+// Falls back (ok=false) on \uXXXX escapes, control bytes, or syntax errors.
+func scanFastJSONString(b []byte, i int) (rawJSONStr, int, bool) {
+	if i >= len(b) || b[i] != '"' {
+		return rawJSONStr{}, i, false
+	}
+	i++
+	start := i
+	escaped := false
+	for i < len(b) {
+		c := b[i]
+		if c == '"' {
+			return rawJSONStr{raw: b[start:i], escaped: escaped}, i + 1, true
+		}
+		if c == '\\' {
+			if i+1 >= len(b) {
+				return rawJSONStr{}, i, false
+			}
+			switch b[i+1] {
+			case '"', '\\', '/', 'b', 'f', 'n', 'r', 't':
+				escaped = true
+				i += 2
+				continue
+			default:
+				return rawJSONStr{}, i, false
+			}
+		}
+		if c < 0x20 {
+			return rawJSONStr{}, i, false
+		}
+		i++
+	}
+	return rawJSONStr{}, i, false
+}
+
+func scanFastBool(b []byte, i int) (bool, int, bool) {
+	if i+4 <= len(b) && string(b[i:i+4]) == "true" {
+		return true, i + 4, true
+	}
+	if i+5 <= len(b) && string(b[i:i+5]) == "false" {
+		return false, i + 5, true
+	}
+	return false, i, false
 }
 
 func parseFastInt64(b []byte, i int) (int64, int, bool) {
@@ -157,21 +257,75 @@ func internTimelineItemType(b []byte) protocol.TimelineItemType {
 	}
 }
 
+func internToolCallStatus(b []byte) (protocol.ToolCallStatus, bool) {
+	switch string(b) {
+	case string(protocol.ToolCallRunning):
+		return protocol.ToolCallRunning, true
+	case string(protocol.ToolCallWaiting):
+		return protocol.ToolCallWaiting, true
+	case string(protocol.ToolCallCompleted):
+		return protocol.ToolCallCompleted, true
+	case string(protocol.ToolCallFailed):
+		return protocol.ToolCallFailed, true
+	case string(protocol.ToolCallCanceled):
+		return protocol.ToolCallCanceled, true
+	default:
+		return "", false
+	}
+}
+
+func internSeverity(b []byte) (string, bool) {
+	switch string(b) {
+	case "info":
+		return "info", true
+	case "warning":
+		return "warning", true
+	case "error":
+		return "error", true
+	default:
+		return "", false
+	}
+}
+
+func internInterrupted(b []byte) (string, bool) {
+	switch string(b) {
+	case protocol.TurnInterruptedStopped:
+		return protocol.TurnInterruptedStopped, true
+	case protocol.TurnInterruptedDaemonExit:
+		return protocol.TurnInterruptedDaemonExit, true
+	default:
+		return "", false
+	}
+}
+
 type rawTimelineItem struct {
 	typ               []byte
-	id                []byte
-	turnID            []byte
-	providerMessageID []byte
-	text              []byte
-	callID            []byte
-	toolName          []byte
-	toolStatus        []byte
-	errorCode         []byte
+	id                rawJSONStr
+	turnID            rawJSONStr
+	providerMessageID rawJSONStr
+	text              rawJSONStr
+	callID            rawJSONStr
+	toolName          rawJSONStr
+	toolStatus        rawJSONStr
+	errorCode         rawJSONStr
+	severity          rawJSONStr
+	fromProvider      rawJSONStr
+	toProvider        rawJSONStr
+	checkpointRef     rawJSONStr
+	endCheckpointRef  rawJSONStr
+	turnDurationMs    int64
+	turnModel         rawJSONStr
+	streaming         bool
+	pluginID          rawJSONStr
+	title             rawJSONStr
+	visualID          rawJSONStr
+	visualHeight      int
+	interrupted       rawJSONStr
 }
 
 type rawTimelineRow struct {
 	present   bool
-	sessionID []byte
+	sessionID rawJSONStr
 	epoch     int
 	sequence  int64
 	retired   bool
@@ -206,60 +360,151 @@ func scanFastTimelineItem(data []byte, i int, item *rawTimelineItem) (int, bool)
 			item.typ = val
 			i = vnext
 		case "id":
-			val, vnext, vok := scanPlainJSONString(data, i)
+			val, vnext, vok := scanFastJSONString(data, i)
 			if !vok {
 				return i, false
 			}
 			item.id = val
 			i = vnext
 		case "turnId":
-			val, vnext, vok := scanPlainJSONString(data, i)
+			val, vnext, vok := scanFastJSONString(data, i)
 			if !vok {
 				return i, false
 			}
 			item.turnID = val
 			i = vnext
 		case "providerMessageId":
-			val, vnext, vok := scanPlainJSONString(data, i)
+			val, vnext, vok := scanFastJSONString(data, i)
 			if !vok {
 				return i, false
 			}
 			item.providerMessageID = val
 			i = vnext
 		case "text":
-			val, vnext, vok := scanPlainJSONString(data, i)
+			val, vnext, vok := scanFastJSONString(data, i)
 			if !vok {
 				return i, false
 			}
 			item.text = val
 			i = vnext
 		case "callId":
-			val, vnext, vok := scanPlainJSONString(data, i)
+			val, vnext, vok := scanFastJSONString(data, i)
 			if !vok {
 				return i, false
 			}
 			item.callID = val
 			i = vnext
 		case "toolName":
-			val, vnext, vok := scanPlainJSONString(data, i)
+			val, vnext, vok := scanFastJSONString(data, i)
 			if !vok {
 				return i, false
 			}
 			item.toolName = val
 			i = vnext
 		case "toolStatus":
-			val, vnext, vok := scanPlainJSONString(data, i)
+			val, vnext, vok := scanFastJSONString(data, i)
 			if !vok {
 				return i, false
 			}
 			item.toolStatus = val
 			i = vnext
 		case "errorCode":
-			val, vnext, vok := scanPlainJSONString(data, i)
+			val, vnext, vok := scanFastJSONString(data, i)
 			if !vok {
 				return i, false
 			}
 			item.errorCode = val
+			i = vnext
+		case "severity":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			item.severity = val
+			i = vnext
+		case "fromProvider":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			item.fromProvider = val
+			i = vnext
+		case "toProvider":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			item.toProvider = val
+			i = vnext
+		case "checkpointRef":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			item.checkpointRef = val
+			i = vnext
+		case "endCheckpointRef":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			item.endCheckpointRef = val
+			i = vnext
+		case "turnDurationMs":
+			v, vnext, vok := parseFastInt64(data, i)
+			if !vok {
+				return i, false
+			}
+			item.turnDurationMs = v
+			i = vnext
+		case "turnModel":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			item.turnModel = val
+			i = vnext
+		case "streaming":
+			v, vnext, vok := scanFastBool(data, i)
+			if !vok {
+				return i, false
+			}
+			item.streaming = v
+			i = vnext
+		case "pluginId":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			item.pluginID = val
+			i = vnext
+		case "title":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			item.title = val
+			i = vnext
+		case "visualId":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			item.visualID = val
+			i = vnext
+		case "visualHeight":
+			v, vnext, vok := parseFastInt64(data, i)
+			if !vok {
+				return i, false
+			}
+			item.visualHeight = int(v)
+			i = vnext
+		case "interrupted":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return i, false
+			}
+			item.interrupted = val
 			i = vnext
 		default:
 			// Complex nested fields (detail, attachments, todos, stall, limit, etc.) fall back to encoding/json.
@@ -305,7 +550,7 @@ func scanFastTimelineRow(data []byte, i int, row *rawTimelineRow) (int, bool) {
 		i = skipJSONSpaces(data, i+1)
 		switch string(key) {
 		case "sessionId":
-			val, vnext, vok := scanPlainJSONString(data, i)
+			val, vnext, vok := scanFastJSONString(data, i)
 			if !vok {
 				return i, false
 			}
@@ -326,15 +571,12 @@ func scanFastTimelineRow(data []byte, i int, row *rawTimelineRow) (int, bool) {
 			row.sequence = v
 			i = vnext
 		case "retired":
-			if i+4 <= len(data) && string(data[i:i+4]) == "true" {
-				row.retired = true
-				i += 4
-			} else if i+5 <= len(data) && string(data[i:i+5]) == "false" {
-				row.retired = false
-				i += 5
-			} else {
+			v, vnext, vok := scanFastBool(data, i)
+			if !vok {
 				return i, false
 			}
+			row.retired = v
+			i = vnext
 		case "timestamp":
 			val, vnext, vok := scanPlainJSONString(data, i)
 			if !vok {
@@ -372,7 +614,7 @@ func scanFastTimelineRow(data []byte, i int, row *rawTimelineRow) (int, bool) {
 
 // parseFastStreamEvent decodes common SessionStreamEvent JSON payloads without reflection,
 // packing all string copies together with TimelineRow into a single heap allocation on the common path.
-// Returns false (resetting *ev) on escaped strings or nested optional objects so the caller falls back to json.Unmarshal.
+// Returns false (resetting *ev) on \uXXXX escapes or nested optional objects so the caller falls back to json.Unmarshal.
 func parseFastStreamEvent(data []byte, ev *protocol.SessionStreamEvent) bool {
 	*ev = protocol.SessionStreamEvent{}
 	i := skipJSONSpaces(data, 0)
@@ -385,12 +627,12 @@ func parseFastStreamEvent(data []byte, ev *protocol.SessionStreamEvent) bool {
 	}
 	var (
 		typRaw        []byte
-		sessionIDRaw  []byte
-		turnIDRaw     []byte
-		deltaRaw      []byte
-		errRaw        []byte
-		reasonRaw     []byte
-		subagentIDRaw []byte
+		sessionIDRaw  rawJSONStr
+		turnIDRaw     rawJSONStr
+		deltaRaw      rawJSONStr
+		errRaw        rawJSONStr
+		reasonRaw     rawJSONStr
+		subagentIDRaw rawJSONStr
 		ts            time.Time
 		row           rawTimelineRow
 	)
@@ -413,42 +655,42 @@ func parseFastStreamEvent(data []byte, ev *protocol.SessionStreamEvent) bool {
 			typRaw = val
 			i = vnext
 		case "sessionId":
-			val, vnext, vok := scanPlainJSONString(data, i)
+			val, vnext, vok := scanFastJSONString(data, i)
 			if !vok {
 				return false
 			}
 			sessionIDRaw = val
 			i = vnext
 		case "turnId":
-			val, vnext, vok := scanPlainJSONString(data, i)
+			val, vnext, vok := scanFastJSONString(data, i)
 			if !vok {
 				return false
 			}
 			turnIDRaw = val
 			i = vnext
 		case "delta":
-			val, vnext, vok := scanPlainJSONString(data, i)
+			val, vnext, vok := scanFastJSONString(data, i)
 			if !vok {
 				return false
 			}
 			deltaRaw = val
 			i = vnext
 		case "error":
-			val, vnext, vok := scanPlainJSONString(data, i)
+			val, vnext, vok := scanFastJSONString(data, i)
 			if !vok {
 				return false
 			}
 			errRaw = val
 			i = vnext
 		case "reason":
-			val, vnext, vok := scanPlainJSONString(data, i)
+			val, vnext, vok := scanFastJSONString(data, i)
 			if !vok {
 				return false
 			}
 			reasonRaw = val
 			i = vnext
 		case "subagentId":
-			val, vnext, vok := scanPlainJSONString(data, i)
+			val, vnext, vok := scanFastJSONString(data, i)
 			if !vok {
 				return false
 			}
@@ -491,11 +733,47 @@ func parseFastStreamEvent(data []byte, ev *protocol.SessionStreamEvent) bool {
 		return false
 	}
 
-	totalStr := len(sessionIDRaw) + len(turnIDRaw) + len(deltaRaw) + len(errRaw) + len(reasonRaw) + len(subagentIDRaw)
+	var (
+		toolStatusInterned  protocol.ToolCallStatus
+		hasToolStatusIntern bool
+		severityInterned    string
+		hasSeverityIntern   bool
+		interruptInterned   string
+		hasInterruptIntern  bool
+	)
+	totalStr := len(sessionIDRaw.raw) + len(turnIDRaw.raw) + len(deltaRaw.raw) + len(errRaw.raw) + len(reasonRaw.raw) + len(subagentIDRaw.raw)
 	if row.present {
-		totalStr += len(row.sessionID) + len(row.item.id) + len(row.item.turnID) +
-			len(row.item.providerMessageID) + len(row.item.text) + len(row.item.callID) +
-			len(row.item.toolName) + len(row.item.toolStatus) + len(row.item.errorCode)
+		totalStr += len(row.sessionID.raw) + len(row.item.id.raw) + len(row.item.turnID.raw) +
+			len(row.item.providerMessageID.raw) + len(row.item.text.raw) + len(row.item.callID.raw) +
+			len(row.item.toolName.raw) + len(row.item.errorCode.raw) +
+			len(row.item.fromProvider.raw) + len(row.item.toProvider.raw) +
+			len(row.item.checkpointRef.raw) + len(row.item.endCheckpointRef.raw) +
+			len(row.item.turnModel.raw) + len(row.item.pluginID.raw) +
+			len(row.item.title.raw) + len(row.item.visualID.raw)
+		if len(row.item.toolStatus.raw) > 0 {
+			if !row.item.toolStatus.escaped {
+				toolStatusInterned, hasToolStatusIntern = internToolCallStatus(row.item.toolStatus.raw)
+			}
+			if !hasToolStatusIntern {
+				totalStr += len(row.item.toolStatus.raw)
+			}
+		}
+		if len(row.item.severity.raw) > 0 {
+			if !row.item.severity.escaped {
+				severityInterned, hasSeverityIntern = internSeverity(row.item.severity.raw)
+			}
+			if !hasSeverityIntern {
+				totalStr += len(row.item.severity.raw)
+			}
+		}
+		if len(row.item.interrupted.raw) > 0 {
+			if !row.item.interrupted.escaped {
+				interruptInterned, hasInterruptIntern = internInterrupted(row.item.interrupted.raw)
+			}
+			if !hasInterruptIntern {
+				totalStr += len(row.item.interrupted.raw)
+			}
+		}
 	}
 
 	var arena strArena
@@ -513,28 +791,53 @@ func parseFastStreamEvent(data []byte, ev *protocol.SessionStreamEvent) bool {
 	}
 
 	ev.Type = internStreamEventType(typRaw)
-	ev.SessionID = arena.copy(sessionIDRaw)
-	ev.TurnID = arena.copy(turnIDRaw)
-	ev.Delta = arena.copy(deltaRaw)
-	ev.Error = arena.copy(errRaw)
-	ev.Reason = arena.copy(reasonRaw)
-	ev.SubagentID = arena.copy(subagentIDRaw)
+	ev.SessionID = arena.copyJSON(sessionIDRaw)
+	ev.TurnID = arena.copyJSON(turnIDRaw)
+	ev.Delta = arena.copyJSON(deltaRaw)
+	ev.Error = arena.copyJSON(errRaw)
+	ev.Reason = arena.copyJSON(reasonRaw)
+	ev.SubagentID = arena.copyJSON(subagentIDRaw)
 	ev.Timestamp = ts
 	if row.present {
-		ev.Row.SessionID = arena.copy(row.sessionID)
+		ev.Row.SessionID = arena.copyJSON(row.sessionID)
 		ev.Row.Epoch = row.epoch
 		ev.Row.Sequence = row.sequence
 		ev.Row.Retired = row.retired
 		ev.Row.Timestamp = row.timestamp
 		ev.Row.Item.Type = internTimelineItemType(row.item.typ)
-		ev.Row.Item.ID = arena.copy(row.item.id)
-		ev.Row.Item.TurnID = arena.copy(row.item.turnID)
-		ev.Row.Item.ProviderMessageID = arena.copy(row.item.providerMessageID)
-		ev.Row.Item.Text = arena.copy(row.item.text)
-		ev.Row.Item.CallID = arena.copy(row.item.callID)
-		ev.Row.Item.ToolName = arena.copy(row.item.toolName)
-		ev.Row.Item.ToolStatus = protocol.ToolCallStatus(arena.copy(row.item.toolStatus))
-		ev.Row.Item.ErrorCode = arena.copy(row.item.errorCode)
+		ev.Row.Item.ID = arena.copyJSON(row.item.id)
+		ev.Row.Item.TurnID = arena.copyJSON(row.item.turnID)
+		ev.Row.Item.ProviderMessageID = arena.copyJSON(row.item.providerMessageID)
+		ev.Row.Item.Text = arena.copyJSON(row.item.text)
+		ev.Row.Item.CallID = arena.copyJSON(row.item.callID)
+		ev.Row.Item.ToolName = arena.copyJSON(row.item.toolName)
+		if hasToolStatusIntern {
+			ev.Row.Item.ToolStatus = toolStatusInterned
+		} else {
+			ev.Row.Item.ToolStatus = protocol.ToolCallStatus(arena.copyJSON(row.item.toolStatus))
+		}
+		ev.Row.Item.ErrorCode = arena.copyJSON(row.item.errorCode)
+		if hasSeverityIntern {
+			ev.Row.Item.Severity = severityInterned
+		} else {
+			ev.Row.Item.Severity = arena.copyJSON(row.item.severity)
+		}
+		ev.Row.Item.FromProvider = arena.copyJSON(row.item.fromProvider)
+		ev.Row.Item.ToProvider = arena.copyJSON(row.item.toProvider)
+		ev.Row.Item.CheckpointRef = arena.copyJSON(row.item.checkpointRef)
+		ev.Row.Item.EndCheckpointRef = arena.copyJSON(row.item.endCheckpointRef)
+		ev.Row.Item.TurnDurationMs = row.item.turnDurationMs
+		ev.Row.Item.TurnModel = arena.copyJSON(row.item.turnModel)
+		ev.Row.Item.Streaming = row.item.streaming
+		ev.Row.Item.PluginID = arena.copyJSON(row.item.pluginID)
+		ev.Row.Item.Title = arena.copyJSON(row.item.title)
+		ev.Row.Item.VisualID = arena.copyJSON(row.item.visualID)
+		ev.Row.Item.VisualHeight = row.item.visualHeight
+		if hasInterruptIntern {
+			ev.Row.Item.Interrupted = interruptInterned
+		} else {
+			ev.Row.Item.Interrupted = arena.copyJSON(row.item.interrupted)
+		}
 	}
 	return true
 }

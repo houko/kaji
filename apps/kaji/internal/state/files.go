@@ -103,9 +103,10 @@ func (s *AppState) SetFileViewer(path, viewer string) {
 // ActiveOpenFileTab returns the active editor tab (tracked).
 func (s *AppState) ActiveOpenFileTab() (OpenFileTab, bool) {
 	cur := s.OpenFilePath.Get()
-	for _, t := range s.OpenFiles.Get() {
-		if t.Path == cur {
-			return t, true
+	tabs := s.OpenFiles.Get()
+	for i := range tabs {
+		if tabs[i].Path == cur {
+			return tabs[i], true
 		}
 	}
 	return OpenFileTab{}, false
@@ -561,6 +562,20 @@ func (s *AppState) applyConflict(path string, v protocol.FileVersion) {
 	s.updateOpenTab(path, func(t *OpenFileTab) { t.DiskState, t.DiskRevision = DiskChanged, v.Revision })
 }
 
+// EditorFile is the file the editor shows: the same path in another workspace is another file.
+type EditorFile struct{ Host, Workspace, Path string }
+
+// EditorPlace is where a file open in the source editor was left: how far it was scrolled and what was selected, from AnchorLine and AnchorColumn to the caret, lines from 0 and columns in UTF-16 units.
+type EditorPlace struct {
+	Scroll                                           core.Point
+	AnchorLine, AnchorColumn, CaretLine, CaretColumn int
+}
+
+// EditorFile is the file the editor shows, with an empty path for none (tracked).
+func (s *AppState) EditorFile() EditorFile {
+	return EditorFile{Host: s.ActiveHostID.Get(), Workspace: s.SelectedWorkspaceID.Get(), Path: s.OpenFilePath.Get()}
+}
+
 // EditorReveal is a place in a file to select once that file shows in the source editor: Line from 1, Column and Length in UTF-16 units. With EndLine it ends on that line instead of after Length, at EndColumn or, when that is 0, with the line.
 type EditorReveal struct {
 	Path                 string
@@ -624,6 +639,20 @@ func (s *AppState) RevealInExplorer(path string) {
 // FilesOnThisDevice reports whether the active host's files are on the device the app runs on, where its file manager can show them. A browser has no file manager to open.
 func (s *AppState) FilesOnThisDevice() bool {
 	return s.LocalProviderHost() && s.Scope.Env().OS() != core.OSWeb
+}
+
+// DragOut lets a view hand the file or folder rel names to another app: a path in the workspace on screen, or a full one. Files of another computer are not on this device, so there is nothing to drag; "Save to this device" fetches them.
+func (s *AppState) DragOut(rel func() string) core.DesktopViewProps {
+	return core.DesktopViewProps{DragFiles: func() []string {
+		ws, file := s.SelectedWorkspace(), filepath.FromSlash(rel())
+		if ws == nil || file == "" || !s.FilesOnThisDevice() {
+			return nil
+		}
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(ws.Cwd, file)
+		}
+		return []string{file}
+	}}
 }
 
 // RevealInFileManager shows a workspace file or folder in this device's file manager.

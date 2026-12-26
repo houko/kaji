@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"sync"
 	"time"
 
@@ -69,6 +70,10 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 	case protocol.MsgProviderUpdateReq:
 		var req protocol.ProviderTargetRequest
 		_ = json.Unmarshal(sm.Data, &req)
+		if req.WhenIdle && d.providerAtWork(req.Provider) {
+			d.sendSessionReply(client, protocol.MsgProviderUpdateResp, sm.RequestID, protocol.ProviderUpdateResult{Provider: req.Provider, Busy: true}, nil)
+			return true
+		}
 		res, err := d.providers.UpdateProvider(ctx, req.Provider)
 		d.sendSessionReply(client, protocol.MsgProviderUpdateResp, sm.RequestID, res, err)
 		return true
@@ -88,7 +93,7 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 		var req protocol.ACPCatalogAddRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		cfg, err := d.addACPCatalogEntry(req.ID)
-		d.sendSessionReply(client, protocol.MsgACPCatalogAddResp, sm.RequestID, publicDaemonConfig(cfg), err)
+		d.sendSessionReply(client, protocol.MsgACPCatalogAddResp, sm.RequestID, d.clientConfig(cfg), err)
 		return true
 	}
 	return false
@@ -262,4 +267,12 @@ func (d *Daemon) replaceProviders() {
 		old.Retire()
 	}
 	d.broadcastSessionEvent(protocol.MsgProviderSettingsChanged, struct{}{})
+}
+
+// providerAtWork reports whether a session is working with the provider's program, which an update would replace under it.
+func (d *Daemon) providerAtWork(id string) bool {
+	shared := d.providers.SharedProgram(id)
+	return slices.ContainsFunc(d.sessions.List("", false), func(s protocol.SessionSnapshot) bool {
+		return slices.Contains(shared, s.Provider) && protocol.SessionHasOwnWork(s)
+	})
 }

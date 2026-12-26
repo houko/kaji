@@ -135,7 +135,7 @@ func NewWorkflowCmd() *cobra.Command {
 }
 
 func NewSkillCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "skill", Short: "Discover agent skills and install Kaji's bundled orchestration skills"}
+	cmd := &cobra.Command{Use: "skill", Short: "Discover agent skills and install Kaji's own or those of a repository"}
 	var cwd string
 	lsCmd := &cobra.Command{
 		Use:   "ls",
@@ -167,5 +167,6 @@ func NewSkillCmd() *cobra.Command {
 	lsCmd.Flags().StringVar(&cwd, "cwd", "", "Workspace directory")
 	cmd.AddCommand(lsCmd)
 	cmd.AddCommand(skillInstallCommands()...)
+	cmd.AddCommand(repositorySkillCommands()...)
 	return cmd
 }

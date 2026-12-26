@@ -224,11 +224,11 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 			// The row is the button.
 			wrap, row.TestID, row.Title, row.Icon, row.OnPress = r.TestID, c.TestID, text, c.Icon, c.OnPress
 			row.Accent, row.Push = true, false
-			row.Disabled = func() bool { return c.Disabled != nil && c.Disabled() || c.Busy != nil && c.Busy() }
+			row.Disabled = motion.Disabled(cx, func() bool { return c.Disabled != nil && c.Disabled() || c.Busy != nil && c.Busy() })
 			break
 		}
 		if settingsOpens[c.TestID] && r.OnPress == nil {
-			wrap, row.TestID, row.OnPress, row.Disabled, row.Push = r.TestID, c.TestID, c.OnPress, c.Disabled, true
+			wrap, row.TestID, row.OnPress, row.Disabled, row.Push = r.TestID, c.TestID, c.OnPress, motion.Disabled(cx, c.Disabled), true
 			break
 		}
 		if text == nil {
@@ -263,7 +263,7 @@ func settingsFormRow(cx *core.Scope, app *state.AppState, r motion.FormRow) core
 		if choice.TestID == "" {
 			choice.TestID = r.TestID + "-choice"
 		}
-		choice.Label = title
+		choice.Label, choice.Disabled = title, motion.Disabled(cx, choice.Disabled)
 		wrap, row.TestID, row.Value, row.Disabled, row.Push = r.TestID, choice.TestID, choice.Text, choice.Disabled, true
 		row.OnPress = settingsOpenChoice(cx, app, choice)
 	}
@@ -311,6 +311,7 @@ func settingsPlain(cx *core.Scope, text core.Node) core.Node {
 // settingsTextAction is a row's button as its text alone, in the accent's color or in red.
 func settingsTextAction(cx *core.Scope, b motion.Action, text func() string) core.Node {
 	colors := phone.ColorsOf(cx)
+	b.Disabled = motion.Disabled(cx, b.Disabled)
 	off := func() bool { return b.Disabled != nil && b.Disabled() }
 	busy := func() bool { return b.Busy != nil && b.Busy() }
 	tint := func() core.Color {
@@ -602,7 +603,7 @@ func settingsChoiceScreen(cx *core.Scope, app *state.AppState, id string) core.N
 		}
 		return append(kids, settingsCard(cx, core.Each(func() []motion.ChoiceOption { return item().options }, func(o motion.ChoiceOption) string { return o.TestID + "\x00" + o.Label }, func(cx *core.Scope, option func() motion.ChoiceOption, index func() int) core.Node {
 			o := option()
-			return settingsLine{TestID: o.TestID, Icon: o.Icon, Leading: o.Leading, Title: func() string { return option().Label }, Checked: func() bool { return option().Chosen }, Disabled: func() bool { return option().Disabled }, OnPress: func() {
+			return settingsLine{TestID: o.TestID, Icon: o.Icon, Leading: o.Leading, Title: func() string { return option().Label }, Checked: func() bool { return option().Chosen }, Disabled: func() bool { return option().Disabled || c.Disabled != nil && c.Disabled() }, OnPress: func() {
 				cx.PlayHaptic(core.HapticSelection)
 				option().Pick()
 				if !c.Multiple {

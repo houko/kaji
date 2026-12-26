@@ -117,14 +117,14 @@ func addWorkspaceLifecycleCommands(cmd *cobra.Command) {
 				if err != nil {
 					return err
 				}
-				if ws.Kind != protocol.WorkspaceKindWorktree {
+				if !ws.OwnsWorktree() {
 					note = fmt.Sprintf("The folder %s stays, because Kaji did not create it for this workspace. If it is a worktree, kaji worktree archive removes it.", ws.Cwd)
 				}
 				for _, w := range list {
 					if w.ID == ws.ID {
 						return fmt.Errorf("workspace %s was restored while its worktree was being removed, so it is not archived", ws.ID)
 					}
-					if w.Cwd == ws.Cwd && ws.Kind == protocol.WorkspaceKindWorktree {
+					if w.Cwd == ws.Cwd && ws.OwnsWorktree() {
 						note = fmt.Sprintf("The worktree %s stays, because workspace %s uses it too.", ws.Cwd, w.ID)
 					}
 				}

@@ -15,11 +15,6 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// WorktreeDirForSlug returns the managed worktree directory for a caller-chosen slug, using the same sibling layout as CreateWorktree's default.
-func WorktreeDirForSlug(repoRoot, slug string) string {
-	return filepath.Join(filepath.Dir(repoRoot), filepath.Base(repoRoot)+"-wt-"+sanitizeSlug(slug))
-}
-
 // FetchPullRequestHead fetches the head of pull request (GitHub) or merge request (GitLab) number from origin into a new local branch and returns that branch's name and the forge whose refs have the head. An empty branch defaults to pr-<number>, and a name that is taken gets a number, so no existing branch is moved.
 func (s *Service) FetchPullRequestHead(ctx context.Context, repoRoot string, number int, branch string) (name, forge string, err error) {
 	if number <= 0 {

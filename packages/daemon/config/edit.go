@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -99,7 +100,7 @@ func IsSensitiveKey(path string) bool {
 	return false
 }
 
-// RedactConfigValue replaces every credential-looking key's value in a decoded config tree with "[redacted]".
+// RedactConfigValue replaces every credential-looking key's value in a decoded config tree with "[redacted]", and hides the password in an address.
 func RedactConfigValue(v any) any {
 	switch t := v.(type) {
 	case map[string]any:
@@ -118,6 +119,15 @@ func RedactConfigValue(v any) any {
 			out[i] = RedactConfigValue(item)
 		}
 		return out
+	case string:
+		if strings.Contains(t, "://") && strings.Contains(t, "@") {
+			if u, err := url.Parse(t); err == nil {
+				if _, has := u.User.Password(); has {
+					return u.Redacted()
+				}
+			}
+		}
+		return v
 	default:
 		return v
 	}

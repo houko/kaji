@@ -282,7 +282,7 @@ func (m *Manager) saveLaunchConfig(sessionID string, cfg protocol.SessionConfig)
 }
 
 // SetSharedMcpServers installs the MCP servers a workspace's sessions get besides those of their own configuration.
-func (m *Manager) SetSharedMcpServers(fn func(workspaceID string) map[string]protocol.McpServerConfig) {
+func (m *Manager) SetSharedMcpServers(fn func(workspaceID, sessionID string) map[string]protocol.McpServerConfig) {
 	m.sharedMcp.Store(&fn)
 }
 
@@ -296,7 +296,7 @@ func (m *Manager) turnMcpServers(snap protocol.SessionSnapshot) map[string]proto
 	out := make(map[string]protocol.McpServerConfig, len(launch.McpServers)+1)
 	// Nobody chose the shared servers for this session, so an agent that takes none simply goes without.
 	if shared := m.sharedMcp.Load(); shared != nil && m.providerTakesMcp(snap.Provider) {
-		maps.Copy(out, (*shared)(snap.WorkspaceID))
+		maps.Copy(out, (*shared)(snap.WorkspaceID, snap.ID))
 	}
 	for name, cfg := range launch.McpServers {
 		out[name] = cfg

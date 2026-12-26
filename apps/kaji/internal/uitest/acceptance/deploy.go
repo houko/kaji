@@ -36,6 +36,7 @@ targets:
 type deployApp struct {
 	*nsgotest.App
 	st     *state.AppState
+	daemon *server.Daemon
 	target *deploytest.Target
 	// opened counts what the daemon asked of a target.
 	opened atomic.Int64
@@ -74,6 +75,7 @@ func startDeployApp(t *testing.T, target *deploytest.Target, files []string, opt
 		t.Fatal(err)
 	}
 	t.Cleanup(d.Close)
+	a.daemon = d
 	cl := fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -231,6 +233,60 @@ func AcceptDeployGoesOn(t *testing.T) {
 		t.Fatalf("the toast leads to workspace %s, want %s", got, a.ids[0])
 	}
 	a.WaitFor("text:traffic goes to the new container", 3*time.Second)
+}
+
+// AcceptDeployFound opens the Deploy tab while a deploy runs that this app did not start, as after a restart of the app. The tab shows how far it is, to its end or to a stop.
+func AcceptDeployFound(t *testing.T) {
+	found := func(t *testing.T) (*deployApp, *heldApply) {
+		t.Helper()
+		target := newDeployTarget()
+		held := holdApply(target)
+		a := startDeployApp(t, target, []string{deployFile})
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		cl := fixture.DialTestDaemon(t, a.daemon)
+		p, err := cl.DeployPlan(ctx, protocol.DeployPlanRequest{DeployTargetRequest: protocol.DeployTargetRequest{WorkspaceID: a.ids[0], Target: "production"}, Kind: protocol.DeployPlanDeploy})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := cl.Call(ctx, protocol.MsgDeployApplyReq, protocol.DeployApplyRequest{WorkspaceID: a.ids[0], Target: "production", PlanID: p.ID, RunID: "elsewhere"}, nil); err != nil {
+			t.Fatal(err)
+		}
+		arrives(t, "the apply", held.started)
+		fixture.ShowDocument(a.App, "deploy")
+		a.WaitFor("id:deployview >> id:stop", 15*time.Second)
+		a.WaitFor("text:started the new container", 5*time.Second)
+		a.WaitFor("id:deploy-change-target >> text:/^production$/", 3*time.Second)
+		return a, held
+	}
+	t.Run("end", func(t *testing.T) {
+		a, held := found(t)
+		a.Settle()
+		a.Screenshot("deploy/08-found")
+		// The list of targets stays reachable during it.
+		a.Press("id:deploy-change-target")
+		a.WaitFor("id:deploy-targets", 3*time.Second)
+		// Reading the project file again asks for running deploys again.
+		if err := os.WriteFile(filepath.Join(a.dirs[0], protocol.DeployFile), []byte(deployFile+"  preview: {k8s: {context: preview, namespace: storefront}}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		a.WaitFor("id:deploy-target-preview", 20*time.Second)
+		a.Settle()
+		if a.Exists("id:deployview") {
+			t.Fatal("the running deploy took the list of targets away")
+		}
+		a.Press("id:deploy-target-production")
+		a.WaitFor("id:deployview >> id:stop", 5*time.Second)
+		close(held.finish)
+		a.WaitFor("text:Deployed and healthy", 10*time.Second)
+		a.WaitFor("text:traffic goes to the new container", 3*time.Second)
+	})
+	t.Run("stop", func(t *testing.T) {
+		a, held := found(t)
+		a.Press("id:stop")
+		arrives(t, "the stop", held.stopped)
+		a.WaitFor("id:plan-again", 10*time.Second)
+	})
 }
 
 // AcceptDeployStops stops an apply, which ends it on the daemon as well. The app quitting does not, and it asks first if the daemon would end with it.

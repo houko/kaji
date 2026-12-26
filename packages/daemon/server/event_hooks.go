@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/eventhooks"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
@@ -41,7 +42,9 @@ type eventHooks struct {
 	closed   bool
 	epoch    string
 	seq      int64
-	log      []protocol.ControlEvent
+	log      [eventLogSize]protocol.ControlEvent
+	logHead  int
+	logLen   int
 	watchers map[*wsClient]struct{}
 }
 
@@ -119,11 +122,18 @@ func (h *eventHooks) record(ev protocol.HookEvent, webhook bool) {
 		h.sender.Emit(ev)
 	}
 	ce := protocol.ControlEvent{Epoch: h.epoch, Sequence: h.seq, Event: ev}
-	if len(h.log) == eventLogSize {
-		h.log = h.log[1:]
+	if h.logLen < eventLogSize {
+		h.log[(h.logHead+h.logLen)%eventLogSize] = ce
+		h.logLen++
+	} else {
+		h.log[h.logHead] = ce
+		h.logHead = (h.logHead + 1) % eventLogSize
 	}
-	h.log = append(h.log, ce)
 	h.d.control.localEvent(ev)
+	if len(h.watchers) == 0 {
+		return
+	}
+	var envBytes []byte
 	for c := range h.watchers {
 		c.mu.Lock()
 		gone := c.closed
@@ -132,7 +142,14 @@ func (h *eventHooks) record(ev protocol.HookEvent, webhook bool) {
 			delete(h.watchers, c)
 			continue
 		}
-		h.d.sendEvent(c, protocol.MsgControlEvent, ce)
+		if envBytes == nil {
+			var err error
+			envBytes, err = marshalSessionEvent(protocol.MsgControlEvent, ce)
+			if err != nil {
+				return
+			}
+		}
+		c.enqueue(websocket.MessageText, envBytes)
 	}
 }
 
@@ -145,9 +162,19 @@ func (h *eventHooks) watch(client *wsClient, req protocol.ControlWatchRequest) p
 	h.watchers[client] = struct{}{}
 	res := protocol.ControlWatchResponse{Epoch: h.epoch, Sequence: h.seq, Sessions: h.activeSessionsLocked(), Load: h.load}
 	missed := h.seq - req.After
-	if req.Epoch == h.epoch && missed >= 0 && missed <= int64(len(h.log)) {
+	if req.Epoch == h.epoch && missed >= 0 && missed <= int64(h.logLen) {
 		res.Resumed = true
-		res.Missed = append(res.Missed, h.log[int64(len(h.log))-missed:]...)
+		if missed > 0 {
+			n := int(missed)
+			res.Missed = make([]protocol.ControlEvent, 0, n)
+			start := (h.logHead + h.logLen - n) % eventLogSize
+			if start+n <= eventLogSize {
+				res.Missed = append(res.Missed, h.log[start:start+n]...)
+			} else {
+				res.Missed = append(res.Missed, h.log[start:]...)
+				res.Missed = append(res.Missed, h.log[:n-(eventLogSize-start)]...)
+			}
+		}
 	}
 	return res
 }
@@ -169,12 +196,17 @@ func (h *eventHooks) stopIdleLocked(sessionID string) {
 	}
 }
 
+func hookSessionValue(a protocol.SessionSnapshot) protocol.HookSession {
+	return protocol.HookSession{ID: a.ID, Title: a.Title, WorkspaceID: a.WorkspaceID, ParentSessionID: a.ParentSessionID, Provider: a.Provider, Model: a.Model}
+}
+
 func controlSession(a protocol.SessionSnapshot) protocol.ControlSession {
-	return protocol.ControlSession{HookSession: *webhookSession(a), State: protocol.SessionHookState(a)}
+	return protocol.ControlSession{HookSession: hookSessionValue(a), State: protocol.SessionHookState(a)}
 }
 
 func webhookSession(a protocol.SessionSnapshot) *protocol.HookSession {
-	return &protocol.HookSession{ID: a.ID, Title: a.Title, WorkspaceID: a.WorkspaceID, ParentSessionID: a.ParentSessionID, Provider: a.Provider, Model: a.Model}
+	s := hookSessionValue(a)
+	return &s
 }
 
 func (h *eventHooks) turnSettled(ev session.TurnSettled) {
@@ -198,8 +230,7 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 		return
 	}
 	last, known := h.sessions[sessionID]
-	next := controlSession(snap)
-	prev, state := last.State, next.State
+	prev, state := last.State, protocol.SessionHookState(snap)
 	if known && state == protocol.HookStateIdle && state != prev && !settled {
 		if h.idle[sessionID] == nil {
 			h.idle[sessionID] = time.AfterFunc(eventHookIdleDelay, func() { h.sessionChanged(sessionID, true) })
@@ -210,6 +241,7 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 	if state == prev {
 		return
 	}
+	next := protocol.ControlSession{HookSession: hookSessionValue(snap), State: state}
 	h.sessions[sessionID] = next
 	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &next.HookSession, State: state, PreviousState: prev}
 	h.publish(ev)

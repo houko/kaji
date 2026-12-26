@@ -131,10 +131,11 @@ func referenceLinkMenu(cx *core.Scope, app *state.AppState, classify func(url st
 	web := webLinkMenu(cx, app)
 	return func(url string, items []core.MenuItem) []core.MenuItem {
 		return core.Untracked(cx, func() []core.MenuItem {
-			if classify(url).Kind != chatview.LinkFile {
+			l := classify(url)
+			if l.Kind != chatview.LinkFile {
 				return web(url, items)
 			}
-			return referencePopup(cx, referenceActions(cx, app, func() chatview.Link { return classify(url) }))
+			return referencePopup(cx, referenceActions(cx, app, func() chatview.Link { return l }))
 		})
 	}
 }

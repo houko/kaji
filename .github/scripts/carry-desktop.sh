@@ -18,7 +18,8 @@ patterns=()
 mkdir -p "$folder"
 args=()
 for pattern in "${patterns[@]}"; do args+=(--pattern "$pattern"); done
-gh release download --repo "$GITHUB_REPOSITORY" --dir "$folder" --skip-existing "${args[@]}"
+# NSGo writes the install scripts of all platforms on every build, for the version it builds. The one of a platform that is not built would ask for an installer nobody uploads, so the carried one takes its place.
+gh release download --repo "$GITHUB_REPOSITORY" --dir "$folder" --clobber "${args[@]}"
 
 # A missing file would break downloads and updates for everybody, so the release stops here.
 for pattern in "${patterns[@]}"; do

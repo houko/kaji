@@ -183,8 +183,10 @@ type AppState struct {
 	AppearancePref *core.Persisted[string] // "system" | "light" | "dark"
 	PluginTheme    *core.Persisted[string] // "" | "<pluginId>/<themeId>"
 	LanguagePref   *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
-	InterfaceSize  *core.Persisted[int]
-	CodeSize       *core.Persisted[int]
+	// TranslateReplies translates the reply that ends a turn of an open conversation into the language of the app without a press.
+	TranslateReplies *core.Persisted[bool]
+	InterfaceSize    *core.Persisted[int]
+	CodeSize         *core.Persisted[int]
 	// CodeFont is the name of the font code is shown in, "" for the system's monospaced one; CodeFamily is what a style takes.
 	CodeFont *core.Persisted[string]
 	// TerminalLook is how terminals look on this device.
@@ -373,7 +375,9 @@ type AppState struct {
 	scriptRevision   uint64
 	ActiveTerminalID *core.Signal[string]
 	// TerminalDesk shows the selected workspace's terminals on every layout but the compact one, nil until they are to be shown and the daemon answered. TerminalTab is its active tab and TerminalLayout how it arranges the panes.
-	TerminalDesk   *core.Signal[*TerminalDesk]
+	TerminalDesk *core.Signal[*TerminalDesk]
+	// TerminalClose asks to confirm closing a terminal that still runs something, nil when nothing is asked.
+	TerminalClose  *core.Signal[*TerminalCloseRequest]
 	TerminalTab    *core.Signal[string]
 	TerminalLayout *core.Signal[*workspace.Layout]
 	deskWanted     *core.Signal[string]
@@ -424,6 +428,7 @@ type AppState struct {
 	VoiceModeEnabled          *core.Signal[bool]
 	DictationEngine           *core.Persisted[string]
 	VoiceLiveTranscript       *core.Signal[string]
+	unsent                    *core.Signal[map[string]Unsent] // messages the daemon did not take, by the field they go back to (see ReturnUnsent)
 	ChatSearchOpen            *core.Signal[bool]
 	ChatSearchQuery           *core.Signal[string]
 	ChatSearchResults         *core.Signal[[]protocol.ChatSearchMatch]
@@ -524,8 +529,10 @@ type AppState struct {
 
 	// Host status and resource pressure (sidebar notice, Usage > Resources, hosts' machine status)
 	Resources *ResourcesState
-	// Nodes is the status of every daemon the app knows, for the Hosts settings.
+	// Nodes is the status of every daemon the app knows.
 	Nodes *NodesState
+	// Push changes where the active host sends notifications.
+	Push *PushState
 
 	// Remote desktop: this device's view of the active host's screen, and who controls the active host
 	RemoteDesktop *RemoteDesktopState
@@ -629,7 +636,7 @@ type AppState struct {
 	providerReads  uint64
 	providerReadAt map[string]uint64
 	// cfgReadHost is the host whose config DaemonConfig holds from a read; edits made while it is not the active host wait in cfgWaiting for one, as a save sends the whole config.
-	cfgReadHost string
+	cfgReadHost *core.Signal[string]
 	cfgWaiting  []waitingConfigEdit
 
 	studioSubsMu      sync.Mutex
@@ -651,6 +658,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		PetHidden:            core.NewSignal(cx, false),
 		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
 		LanguagePref:         core.NewPersisted(cx, "kaji.language", defaultLanguage(cx), core.PersistOptions{}),
+		TranslateReplies:     core.NewPersisted(cx, "kaji.translateReplies", false, core.PersistOptions{}),
 		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", 14, core.PersistOptions{}),
 		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
 		CodeFont:             core.NewPersisted(cx, "kaji.codeFont", "", core.PersistOptions{}),
@@ -691,6 +699,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		dialed:               core.NewSignal(cx, HostEntry{}),
 		ServerInfo:           core.NewSignal(cx, protocol.ServerInfoPayload{}),
 		DaemonConfig:         core.NewSignalFunc(cx, protocol.DaemonConfig{}, nil),
+		cfgReadHost:          core.NewSignal(cx, ""),
 		PairingOffer:         core.NewSignal[*protocol.PairingOffer](cx, nil),
 		PairingLink:          core.NewSignal(cx, ""),
 		Projects:             core.NewSignalFunc(cx, []protocol.Project(nil), nil),
@@ -762,6 +771,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		VoiceModeEnabled:     core.NewSignal(cx, false),
 		DictationEngine:      core.NewPersisted(cx, "kaji.dictation-engine", DictationSystem, core.PersistOptions{}),
 		VoiceLiveTranscript:  core.NewSignal(cx, ""),
+		unsent:               core.NewSignalFunc(cx, map[string]Unsent(nil), nil),
 		ChatSearchOpen:       core.NewSignal(cx, false),
 		ChatSearchQuery:      core.NewSignal(cx, ""),
 		ChatSearchResults:    core.NewSignalFunc(cx, []protocol.ChatSearchMatch(nil), nil),
@@ -808,6 +818,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		LinearIssues:         core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
 		JiraIssues:           core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
 		TerminalDesk:         core.NewSignal(cx, (*TerminalDesk)(nil)),
+		TerminalClose:        core.NewSignal(cx, (*TerminalCloseRequest)(nil)),
 		TerminalTab:          core.NewSignal(cx, ""),
 		TerminalLayout:       core.NewSignalFunc(cx, (*workspace.Layout)(nil), sameTerminalLayout),
 		deskWanted:           core.NewSignal(cx, ""),
@@ -956,6 +967,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.ContentSearch = newContentSearchState(cx, s)
 	s.Resources = newResourcesState(cx, s)
 	s.Nodes = newNodesState(cx, s)
+	s.Push = &PushState{app: s}
 	s.RemoteDesktop = newRemoteDesktopState(cx, s)
 	s.Cleanup = newWorkspaceCleanupState(cx, s)
 	s.SessionMove = newSessionMoveState(cx, s)
@@ -2608,7 +2620,7 @@ func (s *AppState) resolvePermission(sessionID, permID string, dec protocol.Perm
 		scoped(h.Sessions)
 		s.routeToRemote(h, protocol.MsgPermissionRespReq, req, func(a *protocol.SessionSnapshot) {
 			a.PendingPermissions = slices.DeleteFunc(slices.Clone(a.PendingPermissions), func(p protocol.SessionPermissionRequest) bool { return p.ID == permID })
-		}, sessionID)
+		}, sessionID, nil)
 		return
 	}
 	scoped(s.Sessions.GetUntracked())
@@ -3694,7 +3706,7 @@ func (s *AppState) removeSession(id string) {
 	}
 	s.releaseSideChatPane(id)
 	s.forgetTimeline(id)
-	s.Chat.Read.forget(id)
+	s.Chat.Read.forget(s.Chat.Read.key(id))
 }
 
 func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {

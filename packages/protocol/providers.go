@@ -94,6 +94,19 @@ type ProviderUpdateResult struct {
 	Provider string `json:"provider"`
 	Output   string `json:"output"`
 	Version  string `json:"version,omitempty"`
+	// Busy means nothing was done, as a session is working with the program (ProviderTargetRequest.WhenIdle).
+	Busy bool `json:"busy,omitempty"`
+}
+
+// OutdatedProviders are the providers in use that have a newer release, one for each program, as several profiles can run the same one.
+func OutdatedProviders(list []ProviderSnapshotEntry) []ProviderSnapshotEntry {
+	var out []ProviderSnapshotEntry
+	for _, p := range list {
+		if p.Enabled && p.UpdateAvailable && !slices.ContainsFunc(out, func(o ProviderSnapshotEntry) bool { return o.BinaryPath == p.BinaryPath }) {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // ProviderCommandsRequest lists slash commands for a provider in a working directory.
@@ -127,6 +140,8 @@ type ProviderTargetRequest struct {
 	Provider string `json:"provider"`
 	Force    bool   `json:"force,omitempty"`
 	Cwd      string `json:"cwd,omitempty"`
+	// WhenIdle leaves an agent alone, in an update request, whose program a session is working with.
+	WhenIdle bool `json:"whenIdle,omitempty"`
 }
 
 // ACPCatalogAddRequest adds an ACP preset as a provider profile (or enables its bundled plugin).

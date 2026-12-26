@@ -97,4 +97,21 @@ func TestTitleProvenanceAndRegenerate(t *testing.T) {
 	if err != nil || ag.Title != "Greeting helper for the demo app" || ag.TitleSource != protocol.TitleSourceAuto {
 		t.Fatalf("forced session regenerate = %+v, %v", ag, err)
 	}
+
+	// With titles that follow, a few turns about other work give the session a new one.
+	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.MetadataGeneration.TitlesFollow = true }); err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"now a farewell", "in French too", "and its test", "run it"} {
+		if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := cl.WaitForFinish(ctx, sessionID, 20000); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitUntil("the title of the new work", func() bool {
+		ag, _ := d.sessions.Get(sessionID)
+		return ag.Title == "Farewell helper for the demo app" && ag.TitleSource == protocol.TitleSourceAuto
+	})
 }

@@ -137,10 +137,21 @@ func PromptStashSnippet(e PromptStashEntry) string {
 }
 
 func clipRunes(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
+	if len(s) <= n {
 		return s
 	}
-	return string([]rune(s)[:n-1]) + "…"
+	count := 0
+	cut := 0
+	for i := range s {
+		if count == n-1 {
+			cut = i
+		}
+		if count == n {
+			return s[:cut] + "…"
+		}
+		count++
+	}
+	return s
 }
 
 // OfferDraft puts e into the composer key, asking first through PendingReplacement when that composer holds a different draft; stashID names the stash entry e came from, taken out of the stash once applied.

@@ -306,14 +306,24 @@ func (p *KajiProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	}
 	maps.Copy(given, req.Env)
 	maps.Copy(given, req.LaunchEnv)
+	config := svc.model(model)
+	ollama, window, err := ollamaFor(ctx, svc, model)
+	if err != nil {
+		return TurnResult{}, err
+	}
+	// Known, the agent sums the conversation up before it is full.
+	config.ContextWindow = window
 	driver := &builtin.Driver{
-		Models:         func() []builtin.ModelConfig { return []builtin.ModelConfig{svc.model(model)} },
+		Models:         func() []builtin.ModelConfig { return []builtin.ModelConfig{config} },
 		SessionsDir:    dir,
 		Env:            os.Environ(),
 		ShellEnvPolicy: &builtin.ShellEnvPolicy{Set: given},
 		// Kaji alone offers dozens of tools, whose descriptions would fill a small model's context.
 		MCPDiscovery: "lazy",
 		ApproveTool:  turn.approve,
+	}
+	if ollama != nil {
+		driver.Client = &http.Client{Transport: ollama}
 	}
 	sess, info, err := driver.Start(agent.StartOptions{
 		Dir:          req.Cwd,
