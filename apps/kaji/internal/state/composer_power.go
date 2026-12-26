@@ -105,6 +105,7 @@ func (u *ChatUXState) stash(key string, draft *core.Signal[string], attachments 
 	}
 	draft.Set("")
 	attachments.Set(nil)
+	u.endEdit(key)
 	return true
 }
 
@@ -403,12 +404,12 @@ func (s *AppState) attachOnceTo(draftKey string, att protocol.SessionAttachment)
 	s.Chat.appendAttachment(draftKey, att)
 }
 
-// ContextAttachmentLabel is the chip text of a quoted response, a side chat's answer, a session reference or a review comment, which names the comment's file and line.
+// ContextAttachmentLabel is the chip text of a quoted response, a side chat's answer, a session reference, or a review comment or quoted file, which names the file and line.
 func ContextAttachmentLabel(a protocol.SessionAttachment) string {
 	switch a.Type {
 	case protocol.AttachmentResponseQuote, protocol.AttachmentSideChatResult:
 		return ResponseQuoteLabel(a)
-	case protocol.AttachmentReviewComment:
+	case protocol.AttachmentReviewComment, protocol.AttachmentFileQuote:
 		return path.Base(a.Name)
 	}
 	return "@" + clipRunes(a.Name, 48)

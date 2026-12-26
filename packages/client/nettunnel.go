@@ -25,12 +25,20 @@ const (
 	clientTunnelWriteTimeout          = 30 * time.Second
 )
 
-var clientTunnelFramePool = sync.Pool{
-	New: func() any {
-		b := make([]byte, protocol.NetTunnelHeaderBytes+protocol.NetTunnelMaxDataPayload)
-		return &b
-	},
-}
+var (
+	clientTunnelFramePool = sync.Pool{
+		New: func() any {
+			b := make([]byte, protocol.NetTunnelHeaderBytes+protocol.NetTunnelMaxDataPayload)
+			return &b
+		},
+	}
+	clientChunkRingPool = sync.Pool{
+		New: func() any {
+			q := make([][]byte, 64)
+			return &q
+		},
+	}
+)
 
 // NetTunnel is the client side of the daemon's network tunnel: one socket that multiplexes TCP streams to hosts reachable from the daemon (for example a dev server on a remote host's localhost).
 type NetTunnel struct {
@@ -38,12 +46,20 @@ type NetTunnel struct {
 	ctx       context.Context
 	cancel    context.CancelFunc
 
-	writeMu           sync.Mutex
-	writeCancelMu     sync.Mutex
-	writeCtx          context.Context
-	writeCancel       context.CancelFunc
-	writeDeadlineNano atomic.Int64
-	watchdogOnce      sync.Once
+	writeMu         sync.Mutex
+	winBuf          [protocol.NetTunnelHeaderBytes + 4]byte
+	writeCancelMu   sync.Mutex
+	writeCtx        context.Context
+	writeCancel     context.CancelFunc
+	writeTimer      *time.Timer
+	writeTimerArmed atomic.Bool
+	writeGen        atomic.Uint64 // odd while transport.Write is in flight
+	writeWatchGen   uint64
+	writeStuckTicks int
+
+	// Single-goroutine reader cache in readLoop().
+	lastStreamID uint32
+	lastStream   *TunnelConn
 
 	mu             sync.Mutex
 	cond           *sync.Cond
@@ -98,34 +114,61 @@ func newNetTunnel(transport relay.Transport) *NetTunnel {
 	return nt
 }
 
-func (nt *NetTunnel) startWatchdog() {
-	nt.watchdogOnce.Do(func() {
-		go func() {
-			ticker := time.NewTicker(time.Second)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-nt.ctx.Done():
-					return
-				case now := <-ticker.C:
-					if dl := nt.writeDeadlineNano.Load(); dl != 0 && now.UnixNano() >= dl {
-						nt.writeCancelMu.Lock()
-						if nt.writeDeadlineNano.Load() == dl && nt.writeCancel != nil {
-							nt.writeCancel()
-						}
-						nt.writeCancelMu.Unlock()
-					}
-				}
-			}
-		}()
-	})
+func (nt *NetTunnel) armWriteWatchdog(d time.Duration) {
+	nt.writeCancelMu.Lock()
+	if nt.ctx.Err() == nil && nt.writeTimer == nil {
+		nt.writeWatchGen = nt.writeGen.Load()
+		nt.writeStuckTicks = 0
+		nt.writeTimer = time.AfterFunc(d, nt.onWriteWatchdog)
+		nt.writeTimerArmed.Store(true)
+	}
+	nt.writeCancelMu.Unlock()
+}
+
+func (nt *NetTunnel) onWriteWatchdog() {
+	gen := nt.writeGen.Load()
+	if gen&1 == 0 {
+		nt.writeCancelMu.Lock()
+		nt.writeTimer = nil
+		nt.writeStuckTicks = 0
+		nt.writeTimerArmed.Store(false)
+		nt.writeCancelMu.Unlock()
+		return
+	}
+	nt.writeCancelMu.Lock()
+	if gen != nt.writeWatchGen {
+		nt.writeWatchGen = gen
+		nt.writeStuckTicks = 1
+		if nt.ctx.Err() == nil && nt.writeTimer != nil {
+			nt.writeTimer.Reset(clientTunnelWriteTimeout / 2)
+		}
+		nt.writeCancelMu.Unlock()
+		return
+	}
+	nt.writeStuckTicks++
+	if nt.writeStuckTicks < 2 {
+		if nt.ctx.Err() == nil && nt.writeTimer != nil {
+			nt.writeTimer.Reset(clientTunnelWriteTimeout / 2)
+		}
+		nt.writeCancelMu.Unlock()
+		return
+	}
+	if nt.writeGen.Load() == gen && nt.writeCancel != nil {
+		nt.writeCancel()
+	}
+	nt.writeTimer = nil
+	nt.writeStuckTicks = 0
+	nt.writeTimerArmed.Store(false)
+	nt.writeCancelMu.Unlock()
 }
 
 func (nt *NetTunnel) writeRaw(b []byte) error {
-	nt.startWatchdog()
 	nt.writeMu.Lock()
 	defer nt.writeMu.Unlock()
+	return nt.writeRawLocked(b)
+}
 
+func (nt *NetTunnel) writeRawLocked(b []byte) error {
 	wctx := nt.writeCtx
 	if wctx == nil || wctx.Err() != nil {
 		if nt.ctx.Err() != nil {
@@ -137,10 +180,13 @@ func (nt *NetTunnel) writeRaw(b []byte) error {
 		nt.writeCancelMu.Unlock()
 	}
 
-	nt.writeDeadlineNano.Store(time.Now().Add(clientTunnelWriteTimeout).UnixNano())
+	nt.writeGen.Add(1) // odd: write in flight
+	if !nt.writeTimerArmed.Load() {
+		nt.armWriteWatchdog(clientTunnelWriteTimeout / 2)
+	}
 	err := nt.transport.Write(wctx, websocket.MessageBinary, b)
-	nt.writeDeadlineNano.Store(0)
-	if err != nil && wctx.Err() != nil {
+	nt.writeGen.Add(1) // even: write finished
+	if err != nil && wctx.Err() != nil && nt.ctx.Err() == nil {
 		nt.writeCancelMu.Lock()
 		if nt.writeCtx == wctx {
 			nt.writeCtx = nil
@@ -182,13 +228,21 @@ func (nt *NetTunnel) sendData(streamID uint32, payload []byte) error {
 }
 
 func (nt *NetTunnel) sendWindowUpdate(streamID, window uint32) error {
-	var raw [protocol.NetTunnelHeaderBytes + 4]byte
+	nt.writeMu.Lock()
+	defer nt.writeMu.Unlock()
+	raw := &nt.winBuf
 	raw[0] = protocol.NetTunnelVersion
 	raw[1] = byte(protocol.NetTunnelWindowUpdate)
+	raw[2] = 0
+	raw[3] = 0
 	binary.BigEndian.PutUint32(raw[4:8], streamID)
 	binary.BigEndian.PutUint32(raw[8:12], 4)
+	raw[12] = 0
+	raw[13] = 0
+	raw[14] = 0
+	raw[15] = 0
 	binary.BigEndian.PutUint32(raw[16:20], window)
-	return nt.writeRaw(raw[:])
+	return nt.writeRawLocked(raw[:])
 }
 
 // Close closes the tunnel socket and every stream.
@@ -219,7 +273,28 @@ func (nt *NetTunnel) fail(err error) {
 	nt.cond.Broadcast()
 	nt.mu.Unlock()
 	nt.cancel()
+	nt.writeCancelMu.Lock()
+	if nt.writeTimer != nil {
+		nt.writeTimer.Stop()
+		nt.writeTimer = nil
+		nt.writeTimerArmed.Store(false)
+	}
+	nt.writeCancelMu.Unlock()
 	_ = nt.transport.Close(websocket.StatusNormalClosure, "tunnel closed")
+}
+
+func (nt *NetTunnel) lookupStreamLocked(streamID uint32) *TunnelConn {
+	if s := nt.lastStream; s != nil && nt.lastStreamID == streamID && !s.closed {
+		return s
+	}
+	s := nt.streams[streamID]
+	if s != nil {
+		nt.lastStreamID = streamID
+		nt.lastStream = s
+	} else if nt.lastStreamID == streamID {
+		nt.lastStream = nil
+	}
+	return s
 }
 
 func (nt *NetTunnel) readLoop() {
@@ -241,7 +316,7 @@ func (nt *NetTunnel) readLoop() {
 				streamID := binary.BigEndian.Uint32(data[4:8])
 				if ft == protocol.NetTunnelData && streamID != 0 && payloadLen <= protocol.NetTunnelMaxDataPayload {
 					nt.mu.Lock()
-					if s := nt.streams[streamID]; s != nil && payloadLen > 0 {
+					if s := nt.lookupStreamLocked(streamID); s != nil && payloadLen > 0 {
 						s.pushChunkLocked(data[protocol.NetTunnelHeaderBytes:])
 					}
 					if nt.waiters > 0 {
@@ -256,7 +331,7 @@ func (nt *NetTunnel) readLoop() {
 						nt.mu.Lock()
 						if streamID == 0 {
 							nt.connCredit += int64(win)
-						} else if s := nt.streams[streamID]; s != nil {
+						} else if s := nt.lookupStreamLocked(streamID); s != nil {
 							s.credit += int64(win)
 						}
 						if nt.waiters > 0 {
@@ -372,6 +447,7 @@ type TunnelConn struct {
 	opened           bool
 	credit           int64
 	chunks           [][]byte
+	chunksPoolSlot   *[][]byte
 	head             int
 	tail             int
 	chunkLen         int
@@ -389,15 +465,23 @@ type TunnelConn struct {
 // pushChunkLocked enqueues a received payload slice without copying or reallocating a linear buffer; callers hold nt.mu.
 func (s *TunnelConn) pushChunkLocked(data []byte) {
 	if s.chunkLen == len(s.chunks) {
-		newCap := len(s.chunks) * 2
-		if newCap < 32 {
-			newCap = 32
-		}
-		nb := make([][]byte, newCap)
-		if s.chunkLen > 0 {
-			first := copy(nb, s.chunks[s.head:])
-			if first < s.chunkLen {
-				copy(nb[first:], s.chunks[:s.tail])
+		var nb [][]byte
+		if len(s.chunks) == 0 {
+			qp := clientChunkRingPool.Get().(*[][]byte)
+			nb = *qp
+			s.chunksPoolSlot = qp
+		} else {
+			nb = make([][]byte, len(s.chunks)*2)
+			if s.chunkLen > 0 {
+				first := copy(nb, s.chunks[s.head:])
+				if first < s.chunkLen {
+					copy(nb[first:], s.chunks[:s.tail])
+				}
+			}
+			if s.chunksPoolSlot != nil {
+				clear(*s.chunksPoolSlot)
+				clientChunkRingPool.Put(s.chunksPoolSlot)
+				s.chunksPoolSlot = nil
 			}
 		}
 		s.chunks = nb
@@ -591,9 +675,16 @@ func (s *TunnelConn) Close() error {
 		}
 	}
 	clear(s.chunks)
+	if s.chunksPoolSlot != nil {
+		clientChunkRingPool.Put(s.chunksPoolSlot)
+		s.chunksPoolSlot = nil
+	}
 	s.chunks = nil
 	s.head, s.tail, s.chunkLen, s.headOff, s.unread = 0, 0, 0, 0, 0
 	delete(nt.streams, s.id)
+	if nt.lastStream == s {
+		nt.lastStream = nil
+	}
 	nt.cond.Broadcast()
 	nt.mu.Unlock()
 	if sendConn > 0 {

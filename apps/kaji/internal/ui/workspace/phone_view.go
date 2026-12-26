@@ -216,10 +216,19 @@ func (t *phoneThread) diffButton(cx *core.Scope) core.Node {
 	}
 	added := func() int { n, _ := stat(); return n }
 	removed := func() int { _, n := stat(); return n }
-	return core.Show{When: func() bool { return added()+removed() > 0 }, Then: func(cx *core.Scope) core.Node {
-		return base.Button{TestID: "thread-diff", LabelFunc: func() string { return locales.PhThreadViewChanges(cx) + ", " + countsLabel(added(), removed()) }, OnPress: func(core.PressEvent) { app.OpenPane(state.PaneDiff) },
+	counted := func() bool { return added()+removed() > 0 }
+	// Binary files, new empty ones and changes of a file's mode have no lines to count, so an icon stands for them.
+	return core.Show{When: func() bool { st := app.CheckoutStatus.Get(); return st != nil && (st.Dirty || counted()) }, Then: func(cx *core.Scope) core.Node {
+		return base.Button{TestID: "thread-diff", LabelFunc: func() string {
+			if !counted() {
+				return locales.PhThreadViewChanges(cx)
+			}
+			return locales.PhThreadViewChanges(cx) + ", " + countsLabel(added(), removed())
+		}, OnPress: func(core.PressEvent) { app.OpenPane(state.PaneDiff) },
 			Style: core.Style{MinWidth: core.Pt(phone.Target), Height: core.Pt(phone.Target), Padding: core.Symmetric(0, 10), JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: phone.Pressed(cx),
-			Children: []core.Node{phoneCounts(cx, "", phone.TypeMonoName.Merge(core.Style{FontVariant: core.FontTabularNums}), added, removed)}}
+			Children: []core.Node{core.Show{When: counted, Then: func(cx *core.Scope) core.Node {
+				return phoneCounts(cx, "", phone.TypeMonoName.Merge(core.Style{FontVariant: core.FontTabularNums}), added, removed)
+			}, Else: func(*core.Scope) core.Node { return theme.Icon(lucide.FileDiff, 22, t.colors.Muted) }}}}
 	}}
 }
 

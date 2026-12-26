@@ -102,6 +102,8 @@ type CompactionDetail struct {
 	// Error is why the compaction failed and Canceled that it was stopped; both are empty on success.
 	Error    string `json:"error,omitempty"`
 	Canceled bool   `json:"canceled,omitempty"`
+	// SessionLost says that a CompactionHandoff happened because the agent no longer had the conversation.
+	SessionLost bool `json:"sessionLost,omitempty"`
 }
 
 // SessionCompactRequest compacts a session's provider context with optional instructions. A running session compacts once its turn ends. Handoff instead starts a fresh provider session seeded with the conversation's chat history, for providers that cannot compact natively.
@@ -131,6 +133,8 @@ type SessionAutoCompactSetResponse struct {
 // Summary describes a compaction row in one line for text views such as the CLI log and session activity, e.g. "Compacted · 182k → 31k tokens · 12s".
 func (d CompactionDetail) Summary(streaming bool) string {
 	switch {
+	case d.SessionLost:
+		return "The agent no longer had this conversation, so it started a fresh session with the chat history"
 	case d.Trigger == CompactionHandoff:
 		return "Started a fresh session with the chat history"
 	case streaming:

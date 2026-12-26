@@ -35,6 +35,21 @@ func readGitAttrStamp(topLevel, commonDir string) gitAttrStamp {
 	}
 }
 
+func readGitAttrStampLayout(layout repoLayout) gitAttrStamp {
+	rootP := layout.rootAttrsPath
+	if rootP == "" {
+		rootP = filepath.Join(layout.topLevel, ".gitattributes")
+	}
+	infoP := layout.infoAttrsPath
+	if infoP == "" {
+		infoP = filepath.Join(layout.commonDir, "info", "attributes")
+	}
+	return gitAttrStamp{
+		rootAttrs: fastStat(rootP),
+		infoAttrs: fastStat(infoP),
+	}
+}
+
 type cachedCommitDiff struct {
 	key   commitDiffKey
 	stamp gitAttrStamp
@@ -49,7 +64,7 @@ type commitDiffCache struct {
 	lru     *list.List
 }
 
-func (c *commitDiffCache) get(key commitDiffKey, topLevel, cwd string) (protocol.CommitDiffResponse, bool) {
+func (c *commitDiffCache) get(key commitDiffKey, layout repoLayout, cwd string) (protocol.CommitDiffResponse, bool) {
 	c.mu.Lock()
 	if c.entries == nil {
 		c.mu.Unlock()
@@ -66,7 +81,7 @@ func (c *commitDiffCache) get(key commitDiffKey, topLevel, cwd string) (protocol
 	c.lru.MoveToFront(elem)
 	c.mu.Unlock()
 
-	if readGitAttrStamp(topLevel, key.commonDir) != expectedStamp {
+	if readGitAttrStampLayout(layout) != expectedStamp {
 		c.mu.Lock()
 		if cur := c.entries[key]; cur == elem {
 			c.lru.Remove(elem)
@@ -111,6 +126,117 @@ func (c *commitDiffCache) set(key commitDiffKey, stamp gitAttrStamp, resp protoc
 		c.lru.Remove(oldest)
 		delete(c.entries, oldest.Value.(*cachedCommitDiff).key)
 	}
+}
+
+const (
+	maxCachedBranchDiffs     = 128
+	maxCachedBranchDiffBytes = 4 << 20
+)
+
+type branchDiffKey struct {
+	commonDir        string
+	baseOID          string
+	headOID          string
+	pathsKey         string
+	ignoreWhitespace bool
+	loadGenerated    bool
+	statOnly         bool
+}
+
+type cachedBranchDiff struct {
+	key       branchDiffKey
+	stamp     gitAttrStamp
+	files     []protocol.CheckoutDiffFile
+	truncated bool
+}
+
+// branchDiffCache is a bounded LRU cache of immutable DiffModeBranchBase comparisons
+// keyed by (commonDir, baseOID, headOID, options), validated against .gitattributes stamps.
+type branchDiffCache struct {
+	mu      sync.Mutex
+	entries map[branchDiffKey]*list.Element
+	lru     *list.List
+}
+
+func (c *branchDiffCache) get(key branchDiffKey, layout repoLayout) ([]protocol.CheckoutDiffFile, bool, bool) {
+	c.mu.Lock()
+	if c.entries == nil {
+		c.mu.Unlock()
+		return nil, false, false
+	}
+	elem := c.entries[key]
+	if elem == nil {
+		c.mu.Unlock()
+		return nil, false, false
+	}
+	entry := elem.Value.(*cachedBranchDiff)
+	expectedStamp := entry.stamp
+	files := entry.files
+	truncated := entry.truncated
+	c.lru.MoveToFront(elem)
+	c.mu.Unlock()
+
+	if !key.statOnly && readGitAttrStampLayout(layout) != expectedStamp {
+		c.mu.Lock()
+		if cur := c.entries[key]; cur == elem {
+			c.lru.Remove(elem)
+			delete(c.entries, key)
+		}
+		c.mu.Unlock()
+		return nil, false, false
+	}
+	if files != nil {
+		return slices.Clone(files), truncated, true
+	}
+	return nil, truncated, true
+}
+
+func (c *branchDiffCache) set(key branchDiffKey, stamp gitAttrStamp, files []protocol.CheckoutDiffFile, truncated bool) {
+	if diffFilesSizeBytes(files) > maxCachedBranchDiffBytes {
+		return
+	}
+	var stored []protocol.CheckoutDiffFile
+	if files != nil {
+		stored = slices.Clone(files)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.entries == nil {
+		c.entries = make(map[branchDiffKey]*list.Element, 16)
+		c.lru = list.New()
+	}
+	if elem, ok := c.entries[key]; ok {
+		entry := elem.Value.(*cachedBranchDiff)
+		entry.stamp = stamp
+		entry.files = stored
+		entry.truncated = truncated
+		c.lru.MoveToFront(elem)
+		return
+	}
+	elem := c.lru.PushFront(&cachedBranchDiff{
+		key:       key,
+		stamp:     stamp,
+		files:     stored,
+		truncated: truncated,
+	})
+	c.entries[key] = elem
+	for len(c.entries) > maxCachedBranchDiffs {
+		oldest := c.lru.Back()
+		if oldest == nil {
+			break
+		}
+		c.lru.Remove(oldest)
+		delete(c.entries, oldest.Value.(*cachedBranchDiff).key)
+	}
+}
+
+func diffFilesSizeBytes(files []protocol.CheckoutDiffFile) int {
+	n := 0
+	for i := range files {
+		f := &files[i]
+		n += len(f.Patch) + len(f.OldContent) + len(f.NewContent) + len(f.Path) + len(f.OldPath)
+	}
+	return n
 }
 
 func cloneCommitDiffResponse(resp protocol.CommitDiffResponse, cwd string) protocol.CommitDiffResponse {

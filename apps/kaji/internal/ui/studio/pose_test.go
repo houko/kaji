@@ -24,7 +24,7 @@ func buildStudio(t *testing.T) *scenemodel.Built {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scene, err := scenemodel.Build(doc, scene3d.NewScene().Root(), scenemodel.NewAssets(assets))
+	scene, err := scenemodel.Build(doc, scene3d.NewScene().Root(), embeddedOfficeAssets())
 	if err != nil {
 		t.Fatal(err)
 	}
