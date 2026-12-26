@@ -36,6 +36,7 @@ jobs:
           node-version: 24
           package-manager-cache: false
       - run: make verify-notes
+      - run: make test-status-page
 
   backend:
     name: Backend and CLI
