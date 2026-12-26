@@ -658,6 +658,8 @@ diffReviewSessionChecksSkipped:
   message: 部分仓库检查项无法读取
 reviewNeedsSession:
   message: 请选择要审查其改动的会话
+reviewNeedsWorkspace:
+  message: "由会话进行审查需要单独的工作区。"
 reviewAttached:
   message: 已并入正在进行的审查
 reviewRunning:
@@ -1026,6 +1028,26 @@ hostConnect:
   message: 连接
 hostPairSubtitle:
   message: 显示二维码与端到端加密配对链接，供移动端扫码连接
+folderRepositories:
+  message: "{count, plural, other {# 个仓库}}"
+folderRepositoriesIncomplete:
+  message: 此文件夹较大，可能还有其他仓库。
+folderRepositoryChanged:
+  message: "{count, plural, other {# 个文件有改动}}"
+folderRepositoryAhead:
+  message: "{count, plural, other {# 个提交待推送}}"
+folderRepositoryBehind:
+  message: "{count, plural, other {# 个提交待拉取}}"
+folderRepositoryGone:
+  message: "仓库 {name} 已不在此文件夹中。"
+folderRepositoriesAll:
+  message: "所有仓库"
+folderRepositoryLimits:
+  message: "交付、重整提交、更换基准分支和仓库视图需要单独的工作区。"
+folderRepositoryLimitsPhone:
+  message: "此处不能交付、重整提交或更换基准。"
+folderRepositoryOpen:
+  message: "作为工作区打开"
 gitNewBranch:
   message: 新建分支
 actionDelete:
@@ -1458,6 +1480,8 @@ paletteSnooze:
   message: "稍后…"
 paletteNothingToRewind:
   message: "没有可回退到的提示"
+chatMessageGone:
+  message: "这条消息已不在对话中"
 chatNothingToExport:
   message: "没有可导出的对话"
 composerFreshConversation:
@@ -3879,6 +3903,28 @@ editorBinaryFile:
   message: 这是二进制文件，无法显示。
 editorTableEmpty:
   message: 这个文件是空的。
+mediaUnavailable:
+  message: "文件所在的电脑当前无法连接，暂时不能显示。"
+mediaHostOutdated:
+  message: "那台电脑上的 Kaji 版本过旧，无法显示这么大的文件，请先在那边更新。"
+mediaFailed:
+  message: "无法在此设备上打开这个文件。"
+mediaRetry:
+  message: "重试"
+mediaPlay:
+  message: "播放"
+mediaPause:
+  message: "暂停"
+mediaPosition:
+  message: "播放位置"
+archiveSummary:
+  message: "{count, plural, other {# 个文件}}，解压后 {size}"
+archiveTooLong:
+  message: "这个压缩包里的文件太多，无法列出。"
+archiveUnreadable:
+  message: "无法读取这个压缩包。"
+archiveEmpty:
+  message: "这个压缩包是空的。"
 editorWebPreviewUnavailable:
   message: 此设备不支持网页预览。
 editorOfflineCopy:
@@ -5367,6 +5413,40 @@ shellTabFolder:
   message: "文件夹"
 shellTabNewFolder:
   message: "新建文件夹"
+shellGithubPick:
+  message: "请选择仓库"
+shellImport:
+  message: "导入"
+shellImportExisting:
+  message: "{path} 已在此主机上"
+shellGithubIntro:
+  message: "登录后即可从你的仓库中选择。登录信息保存在主机上，克隆位置由主机决定，令牌绝不会交给会话。"
+shellGithubClientId:
+  message: "GitHub OAuth 应用的客户端 ID"
+shellGithubClientIdHint:
+  message: "此版本没有自带的 GitHub 应用。请在 GitHub 上创建 OAuth 应用，启用设备流程，然后输入其客户端 ID。"
+shellGithubSignIn:
+  message: "使用 GitHub 登录"
+shellGithubCode:
+  message: "在 GitHub 上输入此代码："
+shellGithubCopyOpen:
+  message: "复制代码并打开 GitHub"
+shellGithubCancel:
+  message: "取消登录"
+shellGithubWaiting:
+  message: "正在等待 GitHub…"
+shellGithubSignedIn:
+  message: "已登录为 {login}"
+shellGithubSignOut:
+  message: "退出登录"
+shellGithubSearch:
+  message: "搜索你的仓库，或输入 owner/repo"
+shellGithubNone:
+  message: "没有匹配的仓库"
+shellGithubMore:
+  message: "显示 {total} 个仓库中的 {shown} 个；可搜索其余仓库"
+shellGithubPrivate:
+  message: "私有"
 shellThemeClaude:
   message: "Claude"
 shellThemeGhostty:

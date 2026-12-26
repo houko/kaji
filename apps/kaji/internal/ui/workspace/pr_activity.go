@@ -63,7 +63,7 @@ func prActivityPanel(cx *core.Scope, app *state.AppState, pr func() protocol.Pul
 			Size:      22,
 			LabelFunc: func() string { return locales.GitPRAddToChat(cx) },
 			OnPress: func() {
-				app.AttachPRContext(name, key, text())
+				app.AttachPRContext(name, key, app.InRepository(text()))
 				app.NotifyInfo(locales.GitPRAddToChat(cx) + ": " + name)
 			},
 		}
