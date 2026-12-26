@@ -28,6 +28,7 @@ func TestResolveContextAttachments(t *testing.T) {
 		{Type: protocol.AttachmentResponseQuote, Path: "msg-1", Data: long},
 		{Type: protocol.AttachmentResponseQuote, Path: "msg-2", Data: "  \n "},
 		{Type: protocol.AttachmentFileQuote, Path: "a.md", Name: "a.md:1", Data: " \n"},
+		{Type: protocol.AttachmentTerminalQuote, Name: "zsh", Data: " \n"},
 		{Type: "uploaded_file", Name: "notes.txt", Path: ".kaji/uploads/notes.txt"},
 	})
 	if len(got) != 3 {

@@ -3,7 +3,6 @@
 package plugins
 
 import (
-	"strings"
 	"sync"
 	"time"
 
@@ -23,7 +22,11 @@ type logRing struct {
 }
 
 func (r *logRing) add(stream, text string) {
-	text = strings.TrimRight(text, "\r\n")
+	end := len(text)
+	for end > 0 && (text[end-1] == '\n' || text[end-1] == '\r') {
+		end--
+	}
+	text = text[:end]
 	if len(text) > maxLogLineBytes {
 		text = text[:maxLogLineBytes] + "…"
 	}
@@ -31,6 +34,9 @@ func (r *logRing) add(stream, text string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if len(r.entries) < maxLogEntries {
+		if r.entries == nil {
+			r.entries = make([]protocol.PluginLogEntry, 0, 16)
+		}
 		r.entries = append(r.entries, e)
 		return
 	}

@@ -202,6 +202,7 @@ func TestProcessCarriageReturnsMixedASCIIAndUTF8Lines(t *testing.T) {
 		"prefix-0123456789-αβγ\rshort\n",
 		"ascii-only-line-with-many-frames\rframe1\rframe2\rframe3\rfinal",
 		"a\rb\rc\rd\re\rf\rg\rh\ri\rj\rk\n",
+		"0123456789abcdef\r\fnext-after-ff\n",
 	}
 	for _, tc := range cases {
 		got := ProcessCarriageReturns(tc)

@@ -78,3 +78,27 @@ func TestQuoteOpenFileIgnoresBlankText(t *testing.T) {
 		t.Fatalf("blank text was quoted: %+v", atts)
 	}
 }
+
+func TestQuoteTerminal(t *testing.T) {
+	npm := protocol.TerminalInfo{ID: "t-1", Title: "npm test"}
+	s := newFileQuoteState(t, OpenFileTab{}, protocol.ServerFeatures{TerminalQuotes: true})
+	s.QuoteTerminal(npm, " \n")
+	s.QuoteTerminal(npm, "\n  1 failed\n41 passed  \n")
+	s.QuoteTerminal(npm, "\n  1 failed\n41 passed  \n")
+	atts := s.PendingAttachments.GetUntracked()
+	if len(atts) != 1 {
+		t.Fatalf("attachments = %+v, want one", atts)
+	}
+	if a := atts[0]; a.Type != protocol.AttachmentTerminalQuote || a.Name != "npm test" || a.Data != "  1 failed\n41 passed" || ContextAttachmentLabel(a) != "npm test" {
+		t.Fatalf("attachment = %+v", a)
+	}
+
+	old := newFileQuoteState(t, OpenFileTab{}, protocol.ServerFeatures{})
+	old.QuoteTerminal(npm, "1 failed")
+	old.QuoteTerminal(npm, "1 failed")
+	old.QuoteTerminal(npm, "2 failed")
+	atts = old.PendingAttachments.GetUntracked()
+	if len(atts) != 2 || atts[0].Type != protocol.AttachmentPRContext || atts[0].Data != "1 failed" {
+		t.Fatalf("attachments for an older daemon = %+v", atts)
+	}
+}

@@ -5,6 +5,7 @@
 Agents you manage are now called sessions.
 
 - The recap of a session you come back to begins with what you asked for in the first place.
+- Text selected in a terminal can be quoted in your message, from the terminal's menu or with the Quote button.
 - On Linux, Kaji now also keeps a server without a desktop from going to sleep by itself when you reach it over SSH, and it no longer claims to keep the computer awake when the system refused or a desktop can still put it to sleep.
 - Automatic placement and swarms also use connected computers that do not have the project yet: the computer clones it first, with its own access to the repository.
 - A daemon that runs as a service finds agents installed in `~/.local/bin`, `~/.opencode/bin`, Homebrew and similar folders instead of showing them as not installed.
@@ -153,6 +154,8 @@ Agents you manage are now called sessions.
 - Drag a file or folder from the file list, an editor tab or a reply to the desktop, a mail or another app, or onto the message box to attach it, when its workspace is on this computer.
 - Settings > MCP servers and a project's settings find servers in the official MCP registry: a result shows who published it and the whole command or address, and fills in the form, where keys go to the secrets; `kaji mcp search` lists them.
 - Automatic placement no longer takes idle computers for busy after a burst of work, and a task waits up to five minutes for a computer whose CPU is busy instead of failing after 30 seconds.
+- The message field and its buttons in a chat, on Home and in the quick task panel now follow the app's language as soon as it is changed.
+- The lists of code and terminal fonts no longer offer fonts without letters, such as emoji fonts.
 - Terminals show the pictures of programs that print them as Sixel or for iTerm2, such as `chafa`, `img2sixel` and `imgcat`.
 
 ### Connected computers

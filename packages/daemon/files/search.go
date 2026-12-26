@@ -120,9 +120,9 @@ func (c *cachedWorkspaceWalk) valid(gitEnvKey string) bool {
 			return false
 		}
 	}
-	if len(c.dirStamps) >= 64 {
+	if len(c.dirStamps) >= 32 {
 		workers := 4
-		if len(c.dirStamps) >= 256 {
+		if len(c.dirStamps) >= 64 {
 			workers = min(max(runtime.GOMAXPROCS(0), 2), 8)
 		}
 		var invalid atomic.Bool
@@ -417,14 +417,41 @@ func (s *Service) Search(root, query string, limit int) ([]protocol.FileEntry, e
 		return 0
 	})
 	out := make([]protocol.FileEntry, len(ranked))
-	for i := range ranked {
-		r := &ranked[i]
-		e := protocol.FileEntry{Name: r.name, Path: r.rel, IsDir: r.isDir}
-		if meta := fastLstat(r.absPath); meta.exists {
-			e.Size = meta.size
-			e.ModTime = time.Unix(0, meta.modNano).UTC()
+	if len(ranked) >= 16 && runtime.GOMAXPROCS(0) > 1 {
+		workers := min(4, runtime.GOMAXPROCS(0))
+		chunk := (len(ranked) + workers - 1) / workers
+		var wg sync.WaitGroup
+		for w := range workers {
+			start := w * chunk
+			if start >= len(ranked) {
+				break
+			}
+			end := min(start+chunk, len(ranked))
+			wg.Add(1)
+			go func(from, to int) {
+				defer wg.Done()
+				for i := from; i < to; i++ {
+					r := &ranked[i]
+					e := protocol.FileEntry{Name: r.name, Path: r.rel, IsDir: r.isDir}
+					if meta := fastLstat(r.absPath); meta.exists {
+						e.Size = meta.size
+						e.ModTime = time.Unix(0, meta.modNano).UTC()
+					}
+					out[i] = e
+				}
+			}(start, end)
 		}
-		out[i] = e
+		wg.Wait()
+	} else {
+		for i := range ranked {
+			r := &ranked[i]
+			e := protocol.FileEntry{Name: r.name, Path: r.rel, IsDir: r.isDir}
+			if meta := fastLstat(r.absPath); meta.exists {
+				e.Size = meta.size
+				e.ModTime = time.Unix(0, meta.modNano).UTC()
+			}
+			out[i] = e
+		}
 	}
 	return out, nil
 }
@@ -680,7 +707,12 @@ const noMatch = 1 << 30
 func rankCachedEntry(q string, qHasSlash bool, item *cachedWalkEntry, hasBound bool, bound rankedEntry) (rankedEntry, bool) {
 	lower := item.lowerRel
 	r := rankedEntry{segmentIndex: noMatch, offset: noMatch, fuzzy: noMatch, depth: item.depth}
-	offset := strings.Index(lower, q)
+	var offset int
+	if len(q) == 1 {
+		offset = strings.IndexByte(lower, q[0])
+	} else {
+		offset = strings.Index(lower, q)
+	}
 	if offset < 0 {
 		// Cannot match tiers 0..3; only tier 4 (fuzzy basename subsequence) is possible.
 		if hasBound && bound.tier < 4 {
@@ -737,7 +769,12 @@ func rankCachedEntry(q string, qHasSlash bool, item *cachedWalkEntry, hasBound b
 		if segEnd >= len(lower) {
 			break
 		}
-		next := strings.Index(lower[segEnd+1:], q)
+		var next int
+		if len(q) == 1 {
+			next = strings.IndexByte(lower[segEnd+1:], q[0])
+		} else {
+			next = strings.Index(lower[segEnd+1:], q)
+		}
 		if next < 0 {
 			break
 		}

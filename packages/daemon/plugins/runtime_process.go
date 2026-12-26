@@ -161,6 +161,7 @@ func (m *Manager) startPlugin(p protocol.PluginManifest) error {
 // failedProcess records a start failure so status reports it until the next start.
 func failedProcess(id string, err error) *pluginProcess {
 	p := &pluginProcess{pluginID: id, status: protocol.PluginStatusFailed, lastErr: err.Error(), done: make(chan struct{}), ready: make(chan struct{})}
+	p.dead.Store(true)
 	close(p.done)
 	return p
 }
