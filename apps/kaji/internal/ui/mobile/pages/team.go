@@ -65,7 +65,7 @@ func (t workTeam) page(cx *core.Scope) core.Node {
 			return a.Key == b.Key && a.Name == b.Name && slices.Equal(a.People, b.People)
 		})
 	}).Get
-	list := phone.Column("team-list",
+	list := phone.KeepOffset(cx, phone.Column("team-list",
 		core.Show{When: func() bool { return !searching.Get() }, Then: t.tiles},
 		core.EachFunc(rooms, func(r teamRoom) string { return r.Key }, equalTeamRoom, func(cx *core.Scope, room func() teamRoom, _ func() int) core.Node {
 			return core.View{Children: []core.Node{
@@ -80,7 +80,7 @@ func (t workTeam) page(cx *core.Scope) core.Node {
 				return phone.Pad(0, phone.Label(func() string { return locales.CommandNoResults(cx) }, phone.TypeBody.Merge(core.Style{Padding: core.Symmetric(28, 0), TextAlign: core.TextAlignCenter}), phone.ColorsOf(cx).Muted, 2))
 			}, Else: func(cx *core.Scope) core.Node { return t.nobody(cx) }}
 		}},
-	)
+	))
 	list.OnRefresh = func() {
 		app.Bots.Refresh()
 		t.desk.Deps.Game.Refresh()
