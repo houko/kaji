@@ -704,8 +704,13 @@ func TestParseFastStreamEventParity(t *testing.T) {
 			expect: true,
 		},
 		{
-			name:   "escaped string falls back",
+			name:   "escaped string fast path",
 			raw:    `{"type":"timeline","sessionId":"se-1","delta":"line1\nline2"}`,
+			expect: true,
+		},
+		{
+			name:   "unicode escape falls back",
+			raw:    `{"type":"timeline","sessionId":"se-1","delta":"line1\u003cline2"}`,
 			expect: false,
 		},
 		{

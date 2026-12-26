@@ -8,10 +8,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -21,6 +23,29 @@ import (
 func matchesTimelineFilter(item protocol.TimelineItem, filter string) bool {
 	if filter == "" {
 		return true
+	}
+	if len(filter) > 0 && filter[0] > ' ' && filter[len(filter)-1] > ' ' {
+		switch filter {
+		case "tools":
+			return item.Type == protocol.TimelineToolCall
+		case "text":
+			return item.Type == protocol.TimelineUserMessage || item.Type == protocol.TimelineAssistantMessage || item.Type == protocol.TimelineReasoning
+		case "errors":
+			return item.Type == protocol.TimelineError || (item.Type == protocol.TimelineNotification && item.Severity == "error")
+		case "permissions":
+			return item.ToolStatus == protocol.ToolCallWaiting || strings.Contains(strings.ToLower(string(item.Type)), "permission")
+		}
+		lowerASCII := true
+		for i := 0; i < len(filter); i++ {
+			c := filter[i]
+			if (c >= 'A' && c <= 'Z') || c >= 0x80 {
+				lowerASCII = false
+				break
+			}
+		}
+		if lowerASCII {
+			return matchesNormalizedTimelineFilter(&item, filter)
+		}
 	}
 	return matchesNormalizedTimelineFilter(&item, strings.ToLower(strings.TrimSpace(filter)))
 }
@@ -168,15 +193,76 @@ func appendToolCall(dst []byte, item *protocol.TimelineItem) []byte {
 
 const hexDigits = "0123456789abcdef"
 
+const (
+	jsonSwarOnes  = 0x0101010101010101
+	jsonSwarHigh  = 0x8080808080808080
+	jsonSwarSpace = 0x2020202020202020
+	jsonSwarQuote = 0x2222222222222222
+	jsonSwarSlash = 0x5c5c5c5c5c5c5c5c
+	jsonSwarLT    = 0x3c3c3c3c3c3c3c3c
+	jsonSwarGT    = 0x3e3e3e3e3e3e3e3e
+	jsonSwarAmp   = 0x2626262626262626
+)
+
+var jsonSafeByte = func() [256]bool {
+	var t [256]bool
+	for c := 0x20; c < utf8.RuneSelf; c++ {
+		t[c] = true
+	}
+	t['"'] = false
+	t['\\'] = false
+	t['<'] = false
+	t['>'] = false
+	t['&'] = false
+	return t
+}()
+
+// scanJSONSafeASCII advances i past ASCII bytes that require no JSON or HTML escaping using 8-byte SWAR checks.
+func scanJSONSafeASCII(s string, i int) int {
+	n := len(s)
+	if n-i >= 8 {
+		b := unsafe.Slice(unsafe.StringData(s), n)
+		for i+8 <= n {
+			w := binary.LittleEndian.Uint64(b[i : i+8])
+			if (w|(w-jsonSwarSpace))&jsonSwarHigh != 0 {
+				break
+			}
+			xq := w ^ jsonSwarQuote
+			xs := w ^ jsonSwarSlash
+			xl := w ^ jsonSwarLT
+			xg := w ^ jsonSwarGT
+			xa := w ^ jsonSwarAmp
+			m := ((xq - jsonSwarOnes) &^ xq) |
+				((xs - jsonSwarOnes) &^ xs) |
+				((xl - jsonSwarOnes) &^ xl) |
+				((xg - jsonSwarOnes) &^ xg) |
+				((xa - jsonSwarOnes) &^ xa)
+			if m&jsonSwarHigh != 0 {
+				break
+			}
+			i += 8
+		}
+	}
+	for i < n && jsonSafeByte[s[i]] {
+		i++
+	}
+	return i
+}
+
 // appendJSONString appends s as an encoding/json-compatible JSON string (including HTML escaping).
 func appendJSONString(dst []byte, s string) []byte {
 	dst = append(dst, '"')
+	i := scanJSONSafeASCII(s, 0)
+	if i == len(s) {
+		dst = append(dst, s...)
+		return append(dst, '"')
+	}
 	start := 0
-	for i := 0; i < len(s); {
+	for i < len(s) {
 		b := s[i]
 		if b < utf8.RuneSelf {
-			if b >= 0x20 && b != '"' && b != '\\' && b != '<' && b != '>' && b != '&' {
-				i++
+			if jsonSafeByte[b] {
+				i = scanJSONSafeASCII(s, i)
 				continue
 			}
 			if start < i {
@@ -255,15 +341,124 @@ func appendToolCallDetailJSON(dst []byte, d *protocol.ToolCallDetail) []byte {
 	return append(dst, '}')
 }
 
+func appendJSONFloat64(dst []byte, f float64) ([]byte, bool) {
+	if math.IsInf(f, 0) || math.IsNaN(f) {
+		return dst, false
+	}
+	abs := math.Abs(f)
+	fmtByte := byte('f')
+	if abs != 0 && (abs < 1e-6 || abs >= 1e21) {
+		fmtByte = 'e'
+	}
+	start := len(dst)
+	dst = strconv.AppendFloat(dst, f, fmtByte, -1, 64)
+	if fmtByte == 'e' {
+		// Match encoding/json's exponent trimming: e-07 -> e-7.
+		n := len(dst)
+		if n-start >= 4 && dst[n-4] == 'e' && (dst[n-3] == '+' || dst[n-3] == '-') && dst[n-2] == '0' {
+			dst[n-2] = dst[n-1]
+			dst = dst[:n-1]
+		}
+	}
+	return dst, true
+}
+
+func appendTurnRepeatJSON(dst []byte, r *protocol.TurnRepeat) []byte {
+	dst = append(dst, `{"tool":`...)
+	dst = appendJSONString(dst, r.Tool)
+	dst = append(dst, `,"calls":`...)
+	dst = strconv.AppendInt(dst, int64(r.Calls), 10)
+	return append(dst, '}')
+}
+
+func appendTurnRetryJSON(dst []byte, r *protocol.TurnRetry) []byte {
+	dst = append(dst, `{"attempt":`...)
+	dst = strconv.AppendInt(dst, int64(r.Attempt), 10)
+	dst = append(dst, `,"max":`...)
+	dst = strconv.AppendInt(dst, int64(r.Max), 10)
+	dst = append(dst, `,"waitSeconds":`...)
+	dst = strconv.AppendInt(dst, int64(r.WaitSeconds), 10)
+	dst = appendJSONStrField(dst, `"error":`, r.Error)
+	return append(dst, '}')
+}
+
+func appendModelHandoverJSON(dst []byte, h *protocol.ModelHandover) []byte {
+	dst = append(dst, '{')
+	first := true
+	addStr := func(key, val string) {
+		if val == "" {
+			return
+		}
+		if !first {
+			dst = append(dst, ',')
+		}
+		first = false
+		dst = append(dst, key...)
+		dst = appendJSONString(dst, val)
+	}
+	addStr(`"fromModel":`, h.FromModel)
+	addStr(`"toModel":`, h.ToModel)
+	addStr(`"error":`, h.Error)
+	return append(dst, '}')
+}
+
+func appendTurnDiffJSON(dst []byte, d *protocol.TurnDiffStat) []byte {
+	dst = append(dst, `{"additions":`...)
+	dst = strconv.AppendInt(dst, int64(d.Additions), 10)
+	dst = append(dst, `,"deletions":`...)
+	dst = strconv.AppendInt(dst, int64(d.Deletions), 10)
+	dst = append(dst, `,"files":`...)
+	dst = strconv.AppendInt(dst, int64(d.Files), 10)
+	if d.SharedWorktree {
+		dst = append(dst, `,"sharedWorktree":true`...)
+	}
+	return append(dst, '}')
+}
+
+func appendSessionUsageJSON(dst []byte, u *protocol.SessionUsage) ([]byte, bool) {
+	dst = append(dst, '{')
+	first := true
+	addInt := func(key string, v int) {
+		if v == 0 {
+			return
+		}
+		if !first {
+			dst = append(dst, ',')
+		}
+		first = false
+		dst = append(dst, key...)
+		dst = strconv.AppendInt(dst, int64(v), 10)
+	}
+	addInt(`"inputTokens":`, u.InputTokens)
+	addInt(`"cachedInputTokens":`, u.CachedInputTokens)
+	addInt(`"outputTokens":`, u.OutputTokens)
+	if u.TotalCostUSD != 0 {
+		if !first {
+			dst = append(dst, ',')
+		}
+		first = false
+		dst = append(dst, `"totalCostUsd":`...)
+		var ok bool
+		dst, ok = appendJSONFloat64(dst, u.TotalCostUSD)
+		if !ok {
+			return dst, false
+		}
+	}
+	addInt(`"contextWindowMaxTokens":`, u.ContextWindowMaxTokens)
+	addInt(`"contextWindowUsedTokens":`, u.ContextWindowUsed)
+	return append(dst, '}'), true
+}
+
 // appendTimelineItemJSON encodes common TimelineItem values directly into dst matching json.Marshal byte-for-byte.
 // Returns (dst, false) when exotic nested fields are present so the caller falls back to encoding/json.
 func appendTimelineItemJSON(dst []byte, item *protocol.TimelineItem, stripCheckpoints bool) ([]byte, bool) {
-	if len(item.Attachments) > 0 || len(item.Todos) > 0 || item.Stall != nil || item.Repeat != nil || item.Limit != nil || item.Retry != nil || item.Handover != nil ||
-		(!stripCheckpoints && item.TurnDiff != nil) || item.TurnUsage != nil || len(item.PluginData) > 0 ||
+	if len(item.Attachments) > 0 || len(item.Todos) > 0 || item.Stall != nil || item.Limit != nil ||
+		len(item.PluginData) > 0 ||
 		item.Goal != nil || item.AutoReview != nil || item.Compaction != nil || item.Cancel != nil || item.Restack != nil ||
 		(item.Detail != nil && len(item.Detail.RawInput) > 0) {
 		return dst, false
 	}
+	startLen := len(dst)
 	dst = append(dst, `{"type":`...)
 	dst = appendJSONString(dst, string(item.Type))
 	dst = appendJSONStrField(dst, `"id":`, item.ID)
@@ -278,18 +473,42 @@ func appendTimelineItemJSON(dst []byte, item *protocol.TimelineItem, stripCheckp
 		dst = appendToolCallDetailJSON(dst, item.Detail)
 	}
 	dst = appendJSONStrField(dst, `"errorCode":`, item.ErrorCode)
+	if item.Repeat != nil {
+		dst = append(dst, `,"repeat":`...)
+		dst = appendTurnRepeatJSON(dst, item.Repeat)
+	}
+	if item.Retry != nil {
+		dst = append(dst, `,"retry":`...)
+		dst = appendTurnRetryJSON(dst, item.Retry)
+	}
 	dst = appendJSONStrField(dst, `"severity":`, item.Severity)
+	if item.Handover != nil {
+		dst = append(dst, `,"handover":`...)
+		dst = appendModelHandoverJSON(dst, item.Handover)
+	}
 	dst = appendJSONStrField(dst, `"fromProvider":`, item.FromProvider)
 	dst = appendJSONStrField(dst, `"toProvider":`, item.ToProvider)
 	if !stripCheckpoints {
 		dst = appendJSONStrField(dst, `"checkpointRef":`, item.CheckpointRef)
 		dst = appendJSONStrField(dst, `"endCheckpointRef":`, item.EndCheckpointRef)
+		if item.TurnDiff != nil {
+			dst = append(dst, `,"turnDiff":`...)
+			dst = appendTurnDiffJSON(dst, item.TurnDiff)
+		}
 	}
 	if item.TurnDurationMs != 0 {
 		dst = append(dst, `,"turnDurationMs":`...)
 		dst = strconv.AppendInt(dst, item.TurnDurationMs, 10)
 	}
 	dst = appendJSONStrField(dst, `"turnModel":`, item.TurnModel)
+	if item.TurnUsage != nil {
+		dst = append(dst, `,"turnUsage":`...)
+		var ok bool
+		dst, ok = appendSessionUsageJSON(dst, item.TurnUsage)
+		if !ok {
+			return dst[:startLen], false
+		}
+	}
 	if item.Streaming {
 		dst = append(dst, `,"streaming":true`...)
 	}
@@ -327,6 +546,34 @@ func digestBytes(b []byte) renderedDigest {
 	return renderedDigest{h1: h1, h2: h2, n: len(b)}
 }
 
+const (
+	denseRowUnseen uint8 = iota
+	denseRowStreamed
+	denseRowToolRunning
+	denseRowToolWaiting
+	denseRowToolCompleted
+	denseRowToolFailed
+	denseRowToolCanceled
+	denseRowToolOther
+)
+
+func encodeToolStatusByte(s protocol.ToolCallStatus) uint8 {
+	switch s {
+	case protocol.ToolCallRunning:
+		return denseRowToolRunning
+	case protocol.ToolCallWaiting:
+		return denseRowToolWaiting
+	case protocol.ToolCallCompleted:
+		return denseRowToolCompleted
+	case protocol.ToolCallFailed:
+		return denseRowToolFailed
+	case protocol.ToolCallCanceled:
+		return denseRowToolCanceled
+	default:
+		return denseRowToolOther
+	}
+}
+
 // timelineWriter streams live session events as a transcript (or NDJSON) without duplicating streamed text. Assistant and reasoning deltas are written as they arrive; the final update of an already streamed row is skipped, tool calls print once per status change, and another row that arrives again, as a prompt does with its checkpoint when its turn ends, prints only when its text changed.
 type timelineWriter struct {
 	w             io.Writer
@@ -335,6 +582,8 @@ type timelineWriter struct {
 	includeEvents bool
 
 	openSeq    int64 // sequence of the text row currently streaming, 0 when none
+	denseBase  int64 // base sequence for denseState (valid when len(denseState) > 0)
+	denseState []uint8
 	streamed   map[int64]bool
 	toolStatus map[int64]protocol.ToolCallStatus
 	printed    map[int64]renderedDigest
@@ -353,21 +602,97 @@ func newTimelineWriter(w io.Writer, filter string, jsonLines, includeEvents bool
 	}
 }
 
-func (t *timelineWriter) ensureMaps(hint int) {
+func (t *timelineWriter) initForBatch(rows []protocol.TimelineRow) {
+	if t.buf == nil {
+		t.buf = make([]byte, 0, 1024)
+	}
+	if len(t.denseState) == 0 && len(rows) > 0 {
+		minSeq, maxSeq := rows[0].Sequence, rows[0].Sequence
+		for i := 1; i < len(rows); i++ {
+			s := rows[i].Sequence
+			if s < minSeq {
+				minSeq = s
+			}
+			if s > maxSeq {
+				maxSeq = s
+			}
+		}
+		span := maxSeq - minSeq + 1
+		if span > 0 && span <= int64(len(rows))*2+64 && span <= 1<<20 {
+			t.denseBase = minSeq
+			t.denseState = make([]uint8, int(span))
+		}
+	}
+}
+
+func (t *timelineWriter) isStreamed(seq int64) bool {
+	if len(t.denseState) > 0 {
+		if idx := seq - t.denseBase; idx >= 0 && idx < int64(len(t.denseState)) {
+			return t.denseState[idx] == denseRowStreamed
+		}
+	}
+	return t.streamed[seq]
+}
+
+func (t *timelineWriter) markStreamed(seq int64) {
+	if len(t.denseState) > 0 {
+		if idx := seq - t.denseBase; idx >= 0 && idx < int64(len(t.denseState)) {
+			t.denseState[idx] = denseRowStreamed
+			return
+		}
+	}
 	if t.streamed == nil {
-		capStream := max(8, hint/2)
-		t.streamed = make(map[int64]bool, capStream)
+		t.streamed = make(map[int64]bool, 8)
+	}
+	t.streamed[seq] = true
+}
+
+func (t *timelineWriter) checkAndSetToolStatus(seq int64, st protocol.ToolCallStatus) bool {
+	code := encodeToolStatusByte(st)
+	if code != denseRowToolOther && len(t.denseState) > 0 {
+		if idx := seq - t.denseBase; idx >= 0 && idx < int64(len(t.denseState)) {
+			if t.denseState[idx] == code {
+				return true
+			}
+			t.denseState[idx] = code
+			return false
+		}
+	}
+	if t.toolStatus != nil {
+		if prev, seen := t.toolStatus[seq]; seen && prev == st {
+			return true
+		}
+	} else {
+		t.toolStatus = make(map[int64]protocol.ToolCallStatus, 8)
+	}
+	t.toolStatus[seq] = st
+	return false
+}
+
+func (t *timelineWriter) setToolStatus(seq int64, st protocol.ToolCallStatus) {
+	code := encodeToolStatusByte(st)
+	if code != denseRowToolOther && len(t.denseState) > 0 {
+		if idx := seq - t.denseBase; idx >= 0 && idx < int64(len(t.denseState)) {
+			t.denseState[idx] = code
+			return
+		}
 	}
 	if t.toolStatus == nil {
-		capTools := max(8, hint/4)
-		t.toolStatus = make(map[int64]protocol.ToolCallStatus, capTools)
+		t.toolStatus = make(map[int64]protocol.ToolCallStatus, 8)
 	}
+	t.toolStatus[seq] = st
+}
+
+func (t *timelineWriter) setPrinted(seq int64, dig renderedDigest, hint int) {
 	if t.printed == nil {
-		capPrinted := max(8, hint/4)
-		t.printed = make(map[int64]renderedDigest, capPrinted)
+		t.printed = make(map[int64]renderedDigest, max(8, hint))
 	}
+	t.printed[seq] = dig
+}
+
+func (t *timelineWriter) ensureBuf() {
 	if t.buf == nil {
-		t.buf = make([]byte, 0, 512)
+		t.buf = make([]byte, 0, 1024)
 	}
 }
 
@@ -453,41 +778,43 @@ func (t *timelineWriter) emitRendered(item *protocol.TimelineItem, rendered []by
 
 // rememberRows records persisted rows as already seen without printing them, so later stream updates of older rows are not reprinted.
 func (t *timelineWriter) rememberRows(rows []protocol.TimelineRow) {
-	t.ensureMaps(len(rows))
+	t.initForBatch(rows)
+	printedHint := max(8, len(rows)/4)
 	for i := range rows {
 		r := &rows[i]
 		if r.Item.Type == protocol.TimelineAssistantMessage || r.Item.Type == protocol.TimelineReasoning {
-			t.streamed[r.Sequence] = true
+			t.markStreamed(r.Sequence)
 		}
 		if r.Item.Type == protocol.TimelineToolCall {
-			t.toolStatus[r.Sequence] = r.Item.ToolStatus
+			t.setToolStatus(r.Sequence, r.Item.ToolStatus)
 		}
-		t.printed[r.Sequence] = digestBytes(t.renderIntoBuf(&r.Item))
+		t.setPrinted(r.Sequence, digestBytes(t.renderIntoBuf(&r.Item)), printedHint)
 	}
 }
 
 // writeHistory prints already persisted rows, remembering which ones were complete so later stream updates do not repeat them.
 func (t *timelineWriter) writeHistory(rows []protocol.TimelineRow) {
-	t.ensureMaps(len(rows))
+	t.initForBatch(rows)
+	printedHint := max(8, len(rows)/4)
 	for i := range rows {
 		r := &rows[i]
 		isText := r.Item.Type == protocol.TimelineAssistantMessage || r.Item.Type == protocol.TimelineReasoning
 		if isText {
-			t.streamed[r.Sequence] = true
+			t.markStreamed(r.Sequence)
 			if matchesNormalizedTimelineFilter(&r.Item, t.filter) {
 				t.emitItem(&r.Item)
 			}
 			continue
 		}
 		if r.Item.Type == protocol.TimelineToolCall {
-			t.toolStatus[r.Sequence] = r.Item.ToolStatus
+			t.setToolStatus(r.Sequence, r.Item.ToolStatus)
 			if matchesNormalizedTimelineFilter(&r.Item, t.filter) {
 				t.emitItem(&r.Item)
 			}
 			continue
 		}
 		rendered := t.renderIntoBuf(&r.Item)
-		t.printed[r.Sequence] = digestBytes(rendered)
+		t.setPrinted(r.Sequence, digestBytes(rendered), printedHint)
 		if matchesNormalizedTimelineFilter(&r.Item, t.filter) {
 			t.emitRendered(&r.Item, rendered)
 		}
@@ -530,7 +857,7 @@ func (t *timelineWriter) handle(ev protocol.SessionStreamEvent) {
 }
 
 func (t *timelineWriter) handleRow(row *protocol.TimelineRow, delta string) {
-	t.ensureMaps(8)
+	t.ensureBuf()
 	item := &row.Item
 	if !matchesNormalizedTimelineFilter(item, t.filter) {
 		t.closeChain()
@@ -541,11 +868,11 @@ func (t *timelineWriter) handleRow(row *protocol.TimelineRow, delta string) {
 		if t.openSeq != row.Sequence {
 			t.closeChain()
 			t.openSeq = row.Sequence
-			if !t.jsonLines && item.Type == protocol.TimelineReasoning && !t.streamed[row.Sequence] {
+			if !t.jsonLines && item.Type == protocol.TimelineReasoning && !t.isStreamed(row.Sequence) {
 				_, _ = io.WriteString(t.w, "[Thought] ")
 			}
 		}
-		t.streamed[row.Sequence] = true
+		t.markStreamed(row.Sequence)
 		if t.jsonLines {
 			frag := *item
 			frag.Text = delta
@@ -555,7 +882,7 @@ func (t *timelineWriter) handleRow(row *protocol.TimelineRow, delta string) {
 		_, _ = io.WriteString(t.w, delta)
 		return
 	}
-	if isText && t.streamed[row.Sequence] {
+	if isText && t.isStreamed(row.Sequence) {
 		// Final snapshot of a row whose text was already streamed.
 		if t.openSeq == row.Sequence {
 			t.closeChain()
@@ -564,21 +891,22 @@ func (t *timelineWriter) handleRow(row *protocol.TimelineRow, delta string) {
 	}
 	t.closeChain()
 	if item.Type == protocol.TimelineToolCall {
-		if prev, seen := t.toolStatus[row.Sequence]; seen && prev == item.ToolStatus {
+		if t.checkAndSetToolStatus(row.Sequence, item.ToolStatus) {
 			return
 		}
-		t.toolStatus[row.Sequence] = item.ToolStatus
 		t.emitItem(item)
 		return
 	}
 	rendered := t.renderIntoBuf(item)
 	dig := digestBytes(rendered)
-	if prev, seen := t.printed[row.Sequence]; seen && prev == dig {
-		return
+	if t.printed != nil {
+		if prev, seen := t.printed[row.Sequence]; seen && prev == dig {
+			return
+		}
 	}
-	t.printed[row.Sequence] = dig
+	t.setPrinted(row.Sequence, dig, 8)
 	if isText {
-		t.streamed[row.Sequence] = true
+		t.markStreamed(row.Sequence)
 	}
 	t.emitRendered(item, rendered)
 }
