@@ -163,7 +163,7 @@ func (d *Daemon) folderFilesAtRisk(ctx context.Context, ws protocol.Workspace) p
 	return out
 }
 
-// removeFolderWorktrees deletes the folder of the archived workspace ws with the worktrees in it; their branches stay. Without force nothing goes while any of them has changes, because git would refuse only that one.
+// removeFolderWorktrees deletes the folder of the archived workspace ws with the worktrees in it; their branches stay. Without force nothing goes while any of them has changes, because git would refuse only that one. It keeps the folder, with force too, when another workspace has come to use it since the archive.
 func (d *Daemon) removeFolderWorktrees(ctx context.Context, ws protocol.Workspace, force bool) error {
 	if ws.OriginalWorkDir == "" || usesFolder(ws.OriginalWorkDir, ws) {
 		return fmt.Errorf("%s is not a folder that Kaji made for this workspace", ws.Cwd)
@@ -183,6 +183,10 @@ func (d *Daemon) removeFolderWorktrees(ctx context.Context, ws protocol.Workspac
 		if files := d.folderFilesAtRisk(ctx, ws); files.Risky() {
 			return fail(&protocol.AtRiskLocalFilesError{Path: ws.Cwd, Files: files})
 		}
+	}
+	// The checks above find nothing at risk in a folder that is in use, so this one has the last word.
+	if d.worktreeUsedByOtherWorkspace(ws) {
+		return nil
 	}
 	for _, rel := range ws.RepositoryWorktrees {
 		repo, wt := filepath.Join(ws.OriginalWorkDir, filepath.FromSlash(rel)), filepath.Join(ws.Cwd, filepath.FromSlash(rel))
