@@ -98,6 +98,9 @@ type liveSession struct {
 	sendingLater bool
 	// titleTried is set once this daemon run tried to generate the session's title after a turn (see titles.go).
 	titleTried bool
+	// turnsSinceTitle counts the turns since the title was last written or looked at, and titleReported is set once the provider named the session itself.
+	turnsSinceTitle int
+	titleReported   bool
 	// recapTried is the end of the timeline this daemon run last tried to write a recap for (see recap.go).
 	recapTried timelineEnd
 	// reattaching is set after a daemon restart until everything the agent's worker did meanwhile is applied; prompts wait in the queue until then, and reattachHeld records that one did (see reattach.go).
@@ -142,6 +145,8 @@ type Manager struct {
 	autoReviewer atomic.Pointer[autoreview.Generator]
 	// titleGen writes session titles after the first turn and on regenerate (see titles.go).
 	titleGen atomic.Pointer[TitleGenerator]
+	// titlesFollow says whether the titles of long sessions are looked at again as the conversation goes on.
+	titlesFollow atomic.Pointer[func() bool]
 	// recaps writes the recaps of sessions the user comes back to (see recap.go).
 	recaps atomic.Pointer[recapWriter]
 	// secrets supplies workspace secrets for provider env and output redaction (see secrets.go).
