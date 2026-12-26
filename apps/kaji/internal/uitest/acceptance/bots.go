@@ -381,7 +381,15 @@ func AcceptBots(t *testing.T) {
 	})
 	app.WaitFor("id:bot-header >> text:PR Gatekeeper", 5*time.Second)
 	app.Press("id:bot-connector-kind")
+	app.Press("role:option >> text:Telegram")
+	app.WaitFor("id:bot-connector-token", 5*time.Second)
+	if !app.Find("id:bot-connector-add-btn").Props.Disabled {
+		t.Fatal("a Telegram connector can be added without a token")
+	}
+	app.Screenshot("accept-bots/11-bot-telegram")
+	app.Press("id:bot-connector-kind")
 	app.Press("role:option >> text:Webhook")
+	app.WaitForGone("id:bot-connector-token", 5*time.Second)
 	app.Press("id:bot-connector-add-btn")
 	var hook protocol.BotConnector
 	// The pr-review template already brings a GitHub connector, so find the webhook one by kind.

@@ -157,7 +157,9 @@ func (f *Fleet) round(heard map[string]told, all bool) map[string]told {
 		}
 		now := told{cli: o.cli, what: what}
 		if !all && heard[o.host.ID] == now {
+			mu.Lock()
 			next[o.host.ID] = now
+			mu.Unlock()
 			continue
 		}
 		wg.Go(func() {

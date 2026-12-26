@@ -306,11 +306,11 @@ func TestPass6EventHooksRingBufferWrapAround(t *testing.T) {
 		hostByServerID: map[string]*controlHost{},
 		tasks:          map[string]store.ControlTask{},
 		taskBySession:  map[[2]string]string{},
-		sender:         eventhooks.New("srv-1", func() protocol.EventWebhookConfig { return protocol.EventWebhookConfig{} }, nil),
+		sender:         eventhooks.New("srv-1", "", func() protocol.EventWebhookConfig { return protocol.EventWebhookConfig{} }, nil),
 	}
 	h := &eventHooks{
 		d:        d,
-		sender:   eventhooks.New("srv-1", func() protocol.EventWebhookConfig { return protocol.EventWebhookConfig{} }, nil),
+		sender:   eventhooks.New("srv-1", "", func() protocol.EventWebhookConfig { return protocol.EventWebhookConfig{} }, nil),
 		sessions: map[string]protocol.ControlSession{},
 		idle:     map[string]*time.Timer{},
 		epoch:    "ep-wrap",

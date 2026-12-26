@@ -406,3 +406,25 @@ func TestApplyHistoryIsBounded(t *testing.T) {
 		t.Fatalf("counted %d bytes, there are %d", apply.size, size)
 	}
 }
+
+func TestMaskJSONFastParity(t *testing.T) {
+	s, _ := newTestService(t, flyFile, map[string]string{"API_KEY": "sk-live-secret-12345"})
+	m := s.newMask("ws")
+	m.add(flyToken, "fly-tok-xyz987")
+	ws, added := m.workspace(), m.addedRedactor()
+	cases := []string{
+		`{"kind":"Deployment","metadata":{"name":"web","labels":{"z":"1","a":"<tag>&\"quote\""}},"spec":{"replicas":3,"arr":[{"b":true,"a":false,"n":null,"env":[{"name":"API_KEY","value":"sk-live-secret-12345"},{"name":"FLY","value":"fly-tok-xyz987"}]}]}}`,
+		`{"b":1,"a":2,"b":3,"sk-live-secret-12345":"val\nwith\tescapes\\and\"quotes\""}`,
+		`[1, -2.5e+10, true, false, null, {}, []]`,
+		`{"nested":{"arr":[[1,{"z":"sk-live-secret-12345","a":"ok"}]]}}`,
+		`not json`,
+		`{"trailing":1} extra`,
+	}
+	for i, raw := range cases {
+		want := maskJSONFallback(ws, added, json.RawMessage(raw))
+		got := m.json(json.RawMessage(raw))
+		if string(got) != string(want) {
+			t.Errorf("case %d mismatch:\n got: %s\nwant: %s", i, got, want)
+		}
+	}
+}

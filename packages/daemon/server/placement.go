@@ -60,7 +60,7 @@ func (s placementSource) Hosts() []placement.Host {
 	}
 	for _, h := range hosts {
 		// The same daemon may be saved under several addresses; the one that is connected counts.
-		if h.Disabled || h.ServerID != "" && (seen[h.ServerID] || online[h.ServerID] && h.Status != "online") {
+		if !s.d.cloud.Placeable(h.ID) || h.Disabled || h.ServerID != "" && (seen[h.ServerID] || online[h.ServerID] && h.Status != "online") {
 			continue
 		}
 		seen[h.ServerID] = true
@@ -334,6 +334,18 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 			h := c.Host
 			if h.ID != "" && !movable || lasting(refused[h.ID]) {
 				continue
+			}
+			if h.ID != "" {
+				began := time.Now()
+				if err := d.cloud.Prepare(ctx, h.ID, want.RemoteURL, func(text string) { say("%s: %s", h.Name, text) }); err != nil {
+					if ctx.Err() != nil {
+						return resp, ctx.Err()
+					}
+					refused[h.ID], noClone[h.ID] = protocol.PlacementNoProject, err
+					d.logger().Warn("cloud node could not be prepared for new work", "host", h.Name, "err", err)
+					continue
+				}
+				start = start.Add(time.Since(began))
 			}
 			res, err := d.reserveOn(ctx, h, want)
 			if err != nil {

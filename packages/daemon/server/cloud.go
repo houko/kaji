@@ -28,6 +28,7 @@ type CloudOptions struct {
 	Install     func(ctx context.Context, t sshtunnel.Target, progress func(string)) error
 	Run         func(ctx context.Context, t sshtunnel.Target, script string) (string, error)
 	Tokens      cloud.Tokens
+	DeployKeys  cloud.DeployKeys
 	// HostURL replaces the address under which a node is registered.
 	HostURL func(url string) string
 }
@@ -36,17 +37,24 @@ type CloudOptions struct {
 func (d *Daemon) startCloud() error {
 	o := cloud.Options{
 		Store: d.store, Secrets: d.secrets, Hosts: cloudHosts{d}, Dir: filepath.Join(d.cfgMgr.HomeDir(), "cloud"), Logger: d.logger(),
-		Tokens: cloud.NewEveryAPI(), Project: d.cloudProject,
+		Tokens: cloud.NewEveryAPI(), DeployKeys: cloud.NewGitHub(), Project: d.cloudProject, Pool: d.cloudPool,
 		Open: cloud.Open, Installable: d.cloudInstallable, Install: d.cloudInstall, Run: sshtunnel.Run,
 		Config:   func() map[string]protocol.CloudProviderConfig { return d.cfgMgr.Config().Cloud },
 		OnChange: func() { d.broadcastSessionEvent(protocol.MsgCloudNodesChanged, struct{}{}) },
 	}
 	if t := d.opts.Cloud; t != nil {
-		// Without tokens of its own a test gets none: the real ones would be created in the account of whoever runs it.
-		o.Open, o.Installable, o.Install, o.Run, o.Tokens = t.Open, t.Installable, t.Install, t.Run, t.Tokens
+		// Without tokens and keys of its own a test gets none: the real ones would be created in the account of whoever runs it.
+		o.Open, o.Installable, o.Install, o.Run, o.Tokens, o.DeployKeys = t.Open, t.Installable, t.Install, t.Run, t.Tokens, t.DeployKeys
 	}
 	d.cloud = cloud.NewManager(o)
 	return d.cloud.Start()
+}
+
+// cloudPool returns what every node gets.
+func (d *Daemon) cloudPool() protocol.CloudPool {
+	// Loading the config checked it already.
+	pool, _ := d.cfgMgr.Config().CloudPool.Resolve()
+	return pool
 }
 
 // cloudProject returns the folder of the project that a cloud node is for, which chooses the node's image.

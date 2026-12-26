@@ -4083,6 +4083,16 @@ explorerAttached:
   message: "已添加附件 {name}"
 explorerDeleted:
   message: "已删除 {path}"
+explorerTrashed:
+  message: "已将 {path} 移到废纸篓"
+explorerRestored:
+  message: "已恢复 {path}"
+explorerToTrash:
+  message: "会移到废纸篓。"
+explorerToTrashOf:
+  message: "会移到 {host} 的废纸篓。"
+explorerNoTrash:
+  message: "无法移到废纸篓：{reason}"
 explorerRenamed:
   message: "已重命名为 {path}"
 explorerFilterFiles:
@@ -6014,6 +6024,26 @@ botsSkillContentPlaceholder:
   message: 技能说明 (SKILL.md)...
 botsConnectorTargetPlaceholder:
   message: "#频道名 或 org/repo"
+botsTelegramToken:
+  message: "来自 @BotFather 的令牌"
+botsDiscordToken:
+  message: "Discord Developer Portal 中的机器人令牌"
+botsChatOpen:
+  message: "在 {service} 中打开"
+botsChatTarget:
+  message: "聊天 ID（只在一个聊天中回答时填写）"
+botsChatHint:
+  message: "在 {service} 中给 {name} 发消息，或在群组中提及它"
+botsChatConnecting:
+  message: "正在连接 {service}"
+botsConnectorRefused:
+  message: "{name} 想要提问"
+botsConnectorAllow:
+  message: "允许"
+botsChatTokenRefused:
+  message: "{service} 拒绝了此令牌。"
+botsChatTaken:
+  message: "另一个程序已在接收此机器人的消息。"
 botsAccessPrincipalPlaceholder:
   message: "U12345 或 @用户名"
 botsAccessNamePlaceholder:
@@ -6434,6 +6464,8 @@ remoteDesktopDrag:
   message: "拖拽"
 remoteDesktopOptions:
   message: "画面选项"
+remoteDesktopSound:
+  message: "声音"
 remoteDesktopSharp:
   message: "网络慢时保持清晰"
 remoteDesktopPrivate:
@@ -6448,6 +6480,22 @@ remoteDesktopFit:
   message: "让最前面的窗口适应这块屏幕"
 remoteDesktopKeyboard:
   message: "键盘"
+remoteDesktopUndo:
+  message: "撤销"
+remoteDesktopRedo:
+  message: "重做"
+remoteDesktopCut:
+  message: "剪切"
+remoteDesktopCopy:
+  message: "拷贝"
+remoteDesktopPaste:
+  message: "粘贴"
+remoteDesktopSelectAll:
+  message: "全选"
+remoteDesktopSwitchApp:
+  message: "切换应用"
+remoteDesktopSearch:
+  message: "搜索"
 remoteDesktopDismiss:
   message: "关闭提示"
 remoteDesktopConnecting:

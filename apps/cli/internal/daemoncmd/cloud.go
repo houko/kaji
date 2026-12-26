@@ -92,7 +92,7 @@ func printCloudStatus(st protocol.CloudStatus, now time.Time) {
 		if n.IdleSince != nil && n.Phase == protocol.CloudNodeReady {
 			idle = now.Sub(*n.IdleSince).Round(time.Minute).String()
 		}
-		rows[i] = []string{n.ID, cmdutil.OrDash(n.Spec.Name), n.Spec.Provider, n.Spec.Region, n.Spec.InstanceType, string(n.Phase), formatCloudPrice(n.Price), idle, cmdutil.OrDash(cmp.Or(n.Error, n.Detail))}
+		rows[i] = []string{n.ID, cmdutil.OrDash(n.Spec.Name), n.Spec.Provider, n.Spec.Region, n.Spec.InstanceType, string(n.Phase), formatCloudPrice(n.Price), idle, cmdutil.OrDash(strings.TrimSpace(cmp.Or(n.Error, n.Detail) + " " + n.Missing))}
 	}
 	cmdutil.PrintTable([]string{"ID", "NAME", "PROVIDER", "REGION", "TYPE", "PHASE", "PRICE", "IDLE", "DETAIL"}, rows)
 }
@@ -236,7 +236,8 @@ func (f *cloudSpecFlags) bind(cmd *cobra.Command) {
 	fs.StringVar(&f.spec.Project, "project", "", "Project that the node is for, by ID, name or folder; its kaji.yaml and language choose the image (default: the project of --repo)")
 	fs.StringVar(&f.idle, "idle", "", "Destroy the node after this long without work, such as 45m, or never (default 30m)")
 	fs.StringVar(&f.spec.Repo, "repo", "", "Repository to clone on the node, so that work for it can be placed there")
-	fs.StringVar(&f.setupFile, "setup", "", "Shell script to run on the node first, for example to install and sign in agent CLIs")
+	fs.StringVar(&f.setupFile, "setup", "", "Shell script to run on the node before it takes work (default: cloud_pool.setup_file)")
+	fs.BoolVar(&f.spec.Exclusive, "exclusive", false, "Keep automatic placement off the node, so that only work that names it runs there")
 }
 
 func (f *cloudSpecFlags) request(provider string) (protocol.CloudQuoteRequest, error) {
