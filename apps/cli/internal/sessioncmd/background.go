@@ -92,6 +92,24 @@ func newSessionBackgroundCmd() *cobra.Command {
 	return cmd
 }
 
+// subagentTranscript reads a provider subagent's transcript to its end. A page ends after a number of rows or bytes, whichever comes first.
+func subagentTranscript(ctx context.Context, cl *client.Client, sessionID, subagentID string) (protocol.ProviderSubagentTimelineResponse, error) {
+	var out protocol.ProviderSubagentTimelineResponse
+	var after int64
+	for {
+		page, err := cl.FetchProviderSubagentTimeline(ctx, protocol.ProviderSubagentTimelineRequest{ParentSessionID: sessionID, SubagentID: subagentID, AfterSequence: after, Limit: 500})
+		if err != nil {
+			return page, err
+		}
+		page.Rows = append(out.Rows, page.Rows...)
+		out = page
+		if !page.HasMore || len(page.Rows) == 0 || page.Rows[len(page.Rows)-1].Sequence <= after {
+			return out, nil
+		}
+		after = page.Rows[len(page.Rows)-1].Sequence
+	}
+}
+
 func newSessionSubagentsCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "subagents", Short: "Manage a session's subagents"}
 	var includeDismissed bool
@@ -149,8 +167,8 @@ func newSessionSubagentsCmd() *cobra.Command {
 		Short: "Print a provider subagent's transcript",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withDaemonClient(15*time.Second, func(ctx context.Context, cl *client.Client) error {
-				tl, err := cl.FetchProviderSubagentTimeline(ctx, protocol.ProviderSubagentTimelineRequest{ParentSessionID: args[0], SubagentID: args[1], Limit: 500})
+			return withDaemonClient(time.Minute, func(ctx context.Context, cl *client.Client) error {
+				tl, err := subagentTranscript(ctx, cl, args[0], args[1])
 				if err != nil {
 					return err
 				}
