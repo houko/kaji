@@ -194,8 +194,8 @@ func pictureFile(name string) bool {
 	return false
 }
 
-// ReadPicture reads the bytes of p.
-func (s *AppState) ReadPicture(ctx context.Context, p Picture) ([]byte, error) {
+// LoadPicture reads the bytes of p.
+func (s *AppState) LoadPicture(ctx context.Context, p Picture) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	switch {
@@ -206,9 +206,9 @@ func (s *AppState) ReadPicture(ctx context.Context, p Picture) ([]byte, error) {
 	case p.Path == "":
 		return nil, errors.New("the picture has no source")
 	}
-	cl := s.Client()
+	cl := s.WaitClient(5 * time.Second)
 	if cl == nil {
-		return nil, errors.New("no host is connected")
+		return nil, errNotConnected
 	}
 	// A task started from Home names its files by their full path.
 	return cl.DownloadFile(ctx, p.Cwd, strings.TrimPrefix(p.Path, p.Cwd))

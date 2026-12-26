@@ -64,6 +64,7 @@ func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, st
 			app.UpdateOpenFileContent(withLineEndings(text, app.OpenFileContent.GetUntracked()))
 		},
 		LanguageFunc: app.OpenFileLang.Get,
+		SoftWrapFunc: app.DiffReview.WrapLines.Get,
 		Label:        file.Path,
 		FontFamily:   app.CodeFamily(),
 		FontSize:     app.CodeFontSize(),
