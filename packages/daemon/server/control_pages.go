@@ -35,10 +35,7 @@ var pageJS []byte
 //go:embed control.html
 var controlHTML []byte
 
-//go:embed fleet.html
-var fleetHTML []byte
-
-var controlPage, fleetPage = newWebPage(controlHTML), newWebPage(fleetHTML)
+var controlPage = newWebPage(controlHTML)
 
 const (
 	// controlDataMaxAge is how long an answer serves everyone who asks, as fleetMaxAge does.
@@ -85,9 +82,10 @@ func (p webPage) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 
 // handlePages adds the pages to mux. exposed says that a network reaches them, so every reader needs a token.
 func (d *Daemon) handlePages(mux *http.ServeMux, exposed bool) {
-	mux.Handle("GET "+protocol.FleetPath, fleetPage)
+	mux.HandleFunc("GET "+protocol.FleetPath, d.handleFleetPage)
+	mux.HandleFunc("GET "+protocol.FleetPath+"/{file}", d.handleFleetFile)
 	mux.Handle("GET "+protocol.ControlPath, controlPage)
-	mux.Handle("GET "+protocol.FleetDataPath, d.pageData(exposed, func(context.Context) (any, error) { return d.fleetStatus(), nil }))
+	mux.Handle("GET "+protocol.FleetDataPath, d.pageData(exposed, func(ctx context.Context) (any, error) { return d.fleetStatus(ctx) }))
 	mux.Handle("GET "+protocol.ControlDataPath, d.pageData(exposed, func(ctx context.Context) (any, error) { return d.pages.controlStatus(ctx) }))
 }
 

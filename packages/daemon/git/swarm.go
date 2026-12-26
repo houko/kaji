@@ -51,7 +51,7 @@ func (s *Service) fetchMissingCommit(ctx context.Context, repoRoot, base string)
 	if !objectIDPattern.MatchString(base) || s.hasCommit(ctx, repoRoot, base) {
 		return
 	}
-	if _, err := runGit(ctx, repoRoot, "fetch", "--quiet", "--no-tags", "origin"); err != nil {
+	if err := s.runFetch(ctx, repoRoot, "origin"); err != nil {
 		s.Log.Info("fetching origin for the start commit of a worktree failed", "repo", repoRoot, "commit", base, "err", err)
 	}
 }

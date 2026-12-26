@@ -110,13 +110,12 @@ func DiffRankFiles(files []protocol.CheckoutDiffFile) []protocol.CheckoutDiffRan
 	return out
 }
 
-// RankScope names the diff the pane shows for remembering its file order: the workspace and ScopeKey, and for a diff that is not a turn's, the HEAD it was read at. It tracks the selection.
+// RankScope names the diff the pane shows for remembering its file order: the checkout and ScopeKey, and for a diff that is not a turn's, the HEAD it was read at. It tracks the selection.
 func (d *DiffReviewState) RankScope() string {
-	ws := d.app.SelectedWorkspace()
-	if ws == nil {
+	if d.app.SelectedWorkspace() == nil {
 		return ""
 	}
-	scope := ws.ID + "\x00" + d.ScopeKey()
+	scope := d.app.CheckoutID() + "\x00" + d.ScopeKey()
 	if d.app.DiffMode.Get() != protocol.DiffModeTurn {
 		if st := d.app.CheckoutStatus.Get(); st != nil {
 			scope += "@" + st.HeadSHA

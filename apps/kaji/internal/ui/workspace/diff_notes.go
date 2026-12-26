@@ -327,9 +327,9 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 	postingPRReview := core.NewSignal(cx, false)
 	replyThread := core.NewSignal(cx, "")
 	replyText := core.NewSignal(cx, "")
-	// A reply being written belongs to the workspace it was started in.
+	// A reply being written belongs to the checkout it was started in.
 	cx.Effect(func() {
-		app.SelectedWorkspaceID.Get()
+		app.CheckoutID()
 		cx.Untrack(func() { replyThread.Set(""); replyText.Set("") })
 	})
 	filterButton := func(f state.ReviewCommentFilter, text string) core.Node {

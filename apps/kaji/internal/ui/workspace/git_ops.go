@@ -70,7 +70,7 @@ func newGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *u
 	})
 	// Opening the page asks how far the branch is behind its remote.
 	checkout := core.NewMemo(cx, func() string {
-		if ws := app.SelectedWorkspace(); ws != nil {
+		if ws := app.GitWorkspace(); ws != nil {
 			return ws.Cwd
 		}
 		return ""
@@ -98,9 +98,9 @@ func (g *gitOps) status() *protocol.CheckoutStatus { return g.app.CheckoutStatus
 
 func (g *gitOps) baseBranch() string { return baseBranch(g.app) }
 
-// baseBranch is the branch the selected workspace compares and merges against (tracked).
+// baseBranch is the branch the selected workspace's checkout compares and merges against (tracked).
 func baseBranch(app *state.AppState) string {
-	if ws := app.SelectedWorkspace(); ws != nil && ws.BaseBranch != "" {
+	if ws := app.GitWorkspace(); ws != nil && ws.BaseBranch != "" {
 		return ws.BaseBranch
 	}
 	if st := app.CheckoutStatus.Get(); st != nil && st.BaseBranch != "" {
@@ -142,16 +142,16 @@ func describeErr(cx *core.Scope, err error) string {
 	return err.Error()
 }
 
-// run executes op against the selected workspace off the UI thread, then reports success or failure and refreshes the pane. A merge that stops on conflicts goes to the recovery card.
+// run executes op in the selected workspace's checkout off the UI thread, then reports success or failure and refreshes the pane. A merge that stops on conflicts goes to the recovery card.
 func (g *gitOps) run(cx *core.Scope, timeout time.Duration, op func(ctx context.Context, cl *client.Client, ws protocol.Workspace) error, okMsg func() string) {
 	cl := g.app.Client()
-	ws := g.app.SelectedWorkspace()
+	ws := g.app.GitWorkspace()
 	if cl == nil || ws == nil {
 		return
 	}
 	w := *ws
 	base := g.baseBranch()
-	done := g.app.GitRecovery.BeginCheckoutOp(w.ID)
+	done := g.app.GitRecovery.BeginCheckoutOp(w)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
@@ -344,7 +344,7 @@ func (g *gitOps) setBaseBranch(cx *core.Scope, branch string) {
 
 func (g *gitOps) loadCommitDiff(sha string) {
 	cl := g.app.Client()
-	ws := g.app.SelectedWorkspace()
+	ws := g.app.GitWorkspace()
 	if cl == nil || ws == nil {
 		return
 	}
@@ -368,7 +368,7 @@ func (g *gitOps) loadCommitDiff(sha string) {
 
 func (g *gitOps) openCheckDetails(check protocol.CICheck) {
 	cl := g.app.Client()
-	ws := g.app.SelectedWorkspace()
+	ws := g.app.GitWorkspace()
 	if cl == nil || ws == nil {
 		return
 	}
@@ -399,7 +399,7 @@ func (g *gitOps) toggleTimeline() {
 		return
 	}
 	cl := g.app.Client()
-	ws := g.app.SelectedWorkspace()
+	ws := g.app.GitWorkspace()
 	st := g.app.CheckoutStatus.GetUntracked()
 	if cl == nil || ws == nil || st == nil || st.PullRequest == nil {
 		return
@@ -480,7 +480,7 @@ func (g *gitOps) mergeMenu(cx *core.Scope) core.Node {
 				Disabled: func() bool { st := g.status(); return st == nil || st.Branch == "" || st.Branch == "(detached)" },
 				OnSelect: func() { g.showRename.Set(true) }},
 			motion.MenuItem{TestID: "git-archive-workspace", Icon: lucide.Archive, TextFunc: func() string { return locales.GitArchiveWorkspace(cx) },
-				Disabled: func() bool { return !g.mergedPR() },
+				Disabled: func() bool { return !g.mergedPR() || g.app.ActiveRepository() != "" },
 				OnSelect: func() {
 					if ws := g.app.SelectedWorkspace(); ws != nil {
 						g.app.Shell.ConfirmArchiveWorkspace(*ws, true)
@@ -690,7 +690,7 @@ func (g *gitOps) checkDetailsDialog(cx *core.Scope) core.Node {
 					}
 					g.checkOpen.Set(false)
 					g.app.ActivePane.Set(state.PaneChat)
-					g.app.SendRawPrompt(checkLogsPrompt(*d))
+					g.app.SendRawPrompt(g.app.InRepository(checkLogsPrompt(*d)))
 				},
 			},
 			motion.Action{
