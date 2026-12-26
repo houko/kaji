@@ -208,8 +208,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		// The studio's orders open where the player is, also on the map.
 		app.OpenNotificationTarget(id, reveal)
 	})
-	// Allow once and Deny on a permission notification answer the request without bringing the app to the front; every window hears the choice and the one that showed the notification answers it.
-	cx.OnNotificationAction(app.AnswerNotificationAction)
+	// A notification's buttons and its reply answer the session without bringing the app to the front; every window hears the choice and the one that showed the notification answers it.
+	cx.OnNotificationAction(func(r core.NotificationResponse) { app.AnswerNotificationAction(r, notificationsOwner) })
 
 	// The app badge is state's (AppState.initBadge). OS notifications come from the daemon's session_attention_required events, which pick one device (see state.handleSessionAttention).
 

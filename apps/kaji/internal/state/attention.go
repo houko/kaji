@@ -442,6 +442,7 @@ func (s *AppState) handleSessionAttention(ev protocol.SessionAttentionEvent) {
 		Body:  ev.Notification.Body,
 	}
 	s.offerPermissionActions(ev, &n)
+	s.offerReply(ev, &n)
 	s.showNotification(n, nil)
 }
 
