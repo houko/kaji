@@ -4446,6 +4446,10 @@ daemonKeepAwakeSession:
   message: "While sessions run"
 daemonKeepAwakeActive:
   message: "Keeping the computer awake"
+daemonKeepAwakePartial:
+  message: "Keeping the computer awake, unless a desktop on it puts it to sleep"
+daemonKeepAwakePartialNotice:
+  message: "Partly keeping the computer awake"
 daemonKeepAwakeFailed:
   message: "Could not keep awake: {reason}"
 daemonRunningWork:
@@ -4522,6 +4526,8 @@ quitGuardSessionsRunning:
   message: "{count, plural, one {# session running} other {# sessions running}}"
 quitGuardDeploysRunning:
   message: "{count, plural, one {# deploy running} other {# deploys running}}"
+quitGuardCloudflareUnsaved:
+  message: "Unsaved changes in Cloudflare"
 quitGuardPressAgain:
   message: "Press {key} again to quit"
 quitGuardKeepDaemon:
@@ -9317,18 +9323,6 @@ modelFavoriteAdd:
   message: "Add to favorites"
 modelFavoriteRemove:
   message: "Remove from favorites"
-cloudflareToken:
-  message: "API token"
-  description: Label of the field for the Cloudflare API token.
-cloudflareCreateToken:
-  message: "Create a token"
-  description: Opens the token form at Cloudflare.
-cloudflareRefused:
-  message: "Cloudflare does not accept this token."
-cloudflareNoAccount:
-  message: "This token reaches no account or website."
-cloudflareUnreachable:
-  message: "Could not reach Cloudflare: {reason}"
 cloudflareNotKept:
   message: "The keychain did not save the token, so you stay signed in only until Kaji quits: {reason}"
 cloudflareNotForgotten:

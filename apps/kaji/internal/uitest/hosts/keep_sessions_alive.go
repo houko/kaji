@@ -4,6 +4,7 @@ package hosts
 
 import (
 	"context"
+	"errors"
 	"os"
 	"sync/atomic"
 	"testing"
@@ -15,15 +16,31 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/daemon/power"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// heldAwake stands in for the lock of the system that keeps the computer awake, which Linux may refuse to whoever runs the tests.
+type heldAwake struct{ partial bool }
+
+func (heldAwake) Release() {}
+
+func (l heldAwake) Partial() bool { return l.partial }
+
+func holdAwake(func(error)) (power.Assertion, error) { return heldAwake{}, nil }
+
 // startKeepAwakeApp is startTestApp in English that also hands back the app state, so the test can stand in for an app-managed local daemon; its daemon runs provs, or the built-in providers. It runs as macOS, where desktop.IsAvailable holds and the quit guard's desktop.RequestQuit acts.
 func startKeepAwakeApp(t *testing.T, w, h core.Points, provs ...providers.Provider) (*nsgotest.App, *server.Daemon, *state.AppState) {
 	t.Helper()
-	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: provs})
+	return startSleepLockApp(t, w, h, holdAwake, provs...)
+}
+
+// startSleepLockApp is startKeepAwakeApp on a computer whose system answers a request for the lock as lock does.
+func startSleepLockApp(t *testing.T, w, h core.Points, lock power.AcquireFunc, provs ...providers.Provider) (*nsgotest.App, *server.Daemon, *state.AppState) {
+	t.Helper()
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: provs, SleepAssertion: lock})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,36 +115,32 @@ func KeepSessionsAliveVisualAcceptance(t *testing.T) {
 	var st protocol.KeepAwakeStatus
 	ui.WaitUntil(10*time.Second, func() bool {
 		st, err = cl.KeepAwake(ctx)
-		return err == nil && (st.Active || st.Error != "" || !st.Supported)
+		return err == nil && st.Active
 	})
 	if st.Mode != protocol.KeepAwakeSession {
 		t.Fatalf("keep awake status = %+v", st)
 	}
-	if st.Active {
-		// The hold shows in the setting's detail and among the sidebar's notices, which Settings, showing no sidebar, leaves for.
-		ui.WaitFor("text:Keeping the computer awake", 5*time.Second)
-		ui.Press("id:settings-nav-general")
-		ui.WaitFor("id:settings-page-general", 3*time.Second)
-		fixture.LeaveSettings(ui)
-		ui.WaitFor("id:sidebar-notices", 5*time.Second)
-		ui.Press("id:sidebar-notices")
-		ui.WaitFor("id:sidebar-keep-awake", 5*time.Second)
+	// The hold shows in the setting's detail and among the sidebar's notices, which Settings, showing no sidebar, leaves for.
+	ui.WaitFor("text:Keeping the computer awake", 5*time.Second)
+	ui.Press("id:settings-nav-general")
+	ui.WaitFor("id:settings-page-general", 3*time.Second)
+	fixture.LeaveSettings(ui)
+	ui.WaitFor("id:sidebar-notices", 5*time.Second)
+	ui.Press("id:sidebar-notices")
+	ui.WaitFor("id:sidebar-keep-awake", 5*time.Second)
+	ui.Key("escape")
+	if ui.Exists("id:sidebar-keep-awake") {
+		// Escape closes a toast first, and the session's can come just before it.
+		fixture.ExpireToasts(ui)
 		ui.Key("escape")
-		if ui.Exists("id:sidebar-keep-awake") {
-			// Escape closes a toast first, and the session's can come just before it.
-			fixture.ExpireToasts(ui)
-			ui.Key("escape")
-		}
-		ui.WaitForGone("id:sidebar-keep-awake", 3*time.Second)
-		// The keep-awake notice opens the keep-awake setting in Settings → Daemon, though Settings last showed another section.
-		ui.Press("id:sidebar-notices")
-		ui.WaitFor("id:sidebar-keep-awake", 5*time.Second)
-		ui.Press("id:sidebar-keep-awake")
-		ui.WaitForGone("id:sidebar-keep-awake", 3*time.Second)
-		ui.WaitFor("id:settings-page-daemon >> id:settings-item-daemon.keep-awake", 3*time.Second)
-	} else {
-		t.Logf("this host cannot hold a sleep assertion: %+v", st)
 	}
+	ui.WaitForGone("id:sidebar-keep-awake", 3*time.Second)
+	// The keep-awake notice opens the keep-awake setting in Settings → Daemon, though Settings last showed another section.
+	ui.Press("id:sidebar-notices")
+	ui.WaitFor("id:sidebar-keep-awake", 5*time.Second)
+	ui.Press("id:sidebar-keep-awake")
+	ui.WaitForGone("id:sidebar-keep-awake", 3*time.Second)
+	ui.WaitFor("id:settings-page-daemon >> id:settings-item-daemon.keep-awake", 3*time.Second)
 	ui.Settle()
 	ui.Screenshot("keep-awake-settings")
 
@@ -178,10 +191,8 @@ func KeepSessionsAliveVisualAcceptance(t *testing.T) {
 	}
 
 	// A daemon that stops takes its sleep assertion with it, so the indicator does not outlive the connection.
-	if st.Active {
-		d.Close()
-		ui.WaitForGone("id:sidebar-notices", 10*time.Second)
-	}
+	d.Close()
+	ui.WaitForGone("id:sidebar-notices", 10*time.Second)
 }
 
 // delegatingProvider ends its turn at once and leaves a subagent running until the test ends it through the reporter.
@@ -254,17 +265,18 @@ func QuitAsksAboutSubagents(t *testing.T) {
 
 // NoticesPopoverClosesWithBell hides the sidebar's notices bell while its list is open, as a host that disconnects and reconnects does: the bell comes back closed, not with the list open by itself.
 func NoticesPopoverClosesWithBell(t *testing.T) {
-	ui, _, app := startKeepAwakeApp(t, 1280, 900)
+	ui, d, app := startKeepAwakeApp(t, 1280, 900)
 	ui.WaitFor("id:home-surface", 3*time.Second)
-	// The status is set here rather than by the daemon: a computer that refuses the sleep assertion, as a CI machine without a login session does, takes the bell away again a moment later. The daemon's own answer to the new connection comes first, so that it does not replace this one.
-	var answered atomic.Bool
-	ui.WaitUntil(10*time.Second, func() bool {
-		ui.Post(func() { answered.Store(app.Lifecycle.KeepAwake.GetUntracked().Mode != "") })
-		return answered.Load()
-	})
-	ui.Post(func() {
-		app.Lifecycle.KeepAwake.Set(protocol.KeepAwakeStatus{Mode: protocol.KeepAwakeOn, Active: true, Supported: true})
-	})
+	cl := fixture.DialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	st, err := cl.SetKeepAwake(ctx, protocol.KeepAwakeOn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Active {
+		t.Fatalf("keep awake status = %+v", st)
+	}
 	ui.WaitFor("id:sidebar-notices", 5*time.Second)
 	ui.Press("id:sidebar-notices")
 	ui.WaitFor("id:sidebar-keep-awake", 3*time.Second)
@@ -281,4 +293,55 @@ func NoticesPopoverClosesWithBell(t *testing.T) {
 	if ui.Exists("id:sidebar-keep-awake") {
 		t.Fatal("the notices list opened by itself when the bell came back")
 	}
+}
+
+// KeepAwakeRefused keeps the computer awake on a system that does not allow it, as Linux may for a user who does not sit at it: the setting says so, and the sidebar claims nothing.
+func KeepAwakeRefused(t *testing.T) {
+	refused := errors.New("the system does not let this user keep the computer awake: Access denied")
+	ui, d, app := startSleepLockApp(t, 1280, 900, func(func(error)) (power.Assertion, error) { return nil, refused })
+	ui.WaitFor("id:home-surface", 3*time.Second)
+	showDemoHostname(ui, app)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	st, err := fixture.DialTestDaemon(t, d).SetKeepAwake(ctx, protocol.KeepAwakeOn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Active || st.Error != refused.Error() {
+		t.Fatalf("keep awake status = %+v", st)
+	}
+	fixture.WaitState(t, ui, 5*time.Second, func() bool { return app.Lifecycle.KeepAwake.GetUntracked() == st })
+	ui.Settle()
+	if ui.Exists("id:sidebar-notices") {
+		t.Fatal("the sidebar shows the notices bell while the computer may sleep")
+	}
+	ui.Post(func() { app.OpenSetting("daemon.keep-awake") })
+	ui.WaitFor("id:settings-daemon-keep-awake-row >> text:Could not keep awake: "+refused.Error(), 5*time.Second)
+	ui.Settle()
+	ui.Screenshot("keep-awake-refused")
+}
+
+// KeepAwakePartial keeps the computer awake on a system that grants only part of it, as Linux does for a daemon started over SSH: the sidebar and the setting say that a desktop can still put it to sleep.
+func KeepAwakePartial(t *testing.T) {
+	ui, d, app := startSleepLockApp(t, 1280, 900, func(func(error)) (power.Assertion, error) { return heldAwake{partial: true}, nil })
+	ui.WaitFor("id:home-surface", 3*time.Second)
+	showDemoHostname(ui, app)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	st, err := fixture.DialTestDaemon(t, d).SetKeepAwake(ctx, protocol.KeepAwakeOn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Active || !st.Partial {
+		t.Fatalf("keep awake status = %+v", st)
+	}
+	ui.WaitFor("id:sidebar-notices", 5*time.Second)
+	ui.Press("id:sidebar-notices")
+	ui.WaitFor("text:Partly keeping the computer awake", 3*time.Second)
+	ui.Settle()
+	ui.Screenshot("keep-awake-partial-sidebar")
+	ui.Press("id:sidebar-keep-awake")
+	ui.WaitFor("id:settings-daemon-keep-awake-row >> text:Keeping the computer awake, unless a desktop on it puts it to sleep", 5*time.Second)
+	ui.Settle()
+	ui.Screenshot("keep-awake-partial")
 }

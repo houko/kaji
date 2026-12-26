@@ -38,3 +38,12 @@ func TestDisplayAssertionKeepsTheDisplayOn(t *testing.T) {
 		t.Fatal("the released assertion still keeps the display on")
 	}
 }
+
+// TestAcquireAssertion takes a real sleep assertion, which macOS grants every user.
+func TestAcquireAssertion(t *testing.T) {
+	a, err := acquireAssertion(func(err error) { t.Errorf("lost the assertion: %v", err) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.Release()
+}

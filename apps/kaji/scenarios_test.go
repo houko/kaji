@@ -204,6 +204,8 @@ func TestKajiKeepSessionsAliveVisualAcceptance(t *testing.T) {
 }
 func TestKajiQuitAsksAboutSubagents(t *testing.T)       { hosts.QuitAsksAboutSubagents(t) }
 func TestKajiNoticesPopoverClosesWithBell(t *testing.T) { hosts.NoticesPopoverClosesWithBell(t) }
+func TestKajiKeepAwakeRefused(t *testing.T)             { hosts.KeepAwakeRefused(t) }
+func TestKajiKeepAwakePartial(t *testing.T)             { hosts.KeepAwakePartial(t) }
 func TestKajiLiveWorkspaceMirrorVisualAcceptance(t *testing.T) {
 	hosts.LiveWorkspaceMirrorVisualAcceptance(t)
 }
@@ -340,6 +342,7 @@ func TestKajiKeymapMigrationNewUser(t *testing.T)         { settings.KeymapMigra
 func TestKajiKeymapMigrationNotOnPhones(t *testing.T)     { settings.KeymapMigrationNotOnPhones(t) }
 func TestKajiCloudflare(t *testing.T)                     { settings.Cloudflare(t) }
 func TestKajiCloudflareLeaving(t *testing.T)              { settings.CloudflareLeaving(t) }
+func TestKajiCloudflareUnsaved(t *testing.T)              { settings.CloudflareUnsaved(t) }
 func TestKajiCloudflarePhone(t *testing.T)                { settings.CloudflarePhone(t) }
 func TestKajiLocalUpdate(t *testing.T)                    { settings.LocalUpdate(t) }
 func TestKajiSettingsRegroup(t *testing.T)                { settings.SettingsRegroup(t) }

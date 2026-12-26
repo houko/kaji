@@ -22,6 +22,15 @@ type CloudflareState struct {
 	Open *core.Signal[bool]
 	// Service and Account are the IDs of the service and the account the console shows, kept for the next time.
 	Service, Account *core.Signal[string]
+
+	leaver CloudflareLeaver
+}
+
+// CloudflareLeaver knows what the page would lose by closing, such as text not saved or a file on its way, and asks about it. The library's console.Leaver is one.
+type CloudflareLeaver interface {
+	Unsaved() bool
+	// Ask runs leave, at once when nothing would be lost, and otherwise once the user agrees.
+	Ask(leave func())
 }
 
 func (s *AppState) initCloudflare(cx *core.Scope) {
@@ -44,7 +53,33 @@ func (c *CloudflareState) Show() {
 	c.Open.Set(true)
 }
 
-// Close closes the page, which would cover what the user picked in a menu, the tray, the command center, a link, a notification or another app. Only such a choice closes it: Kaji also changes the destination and the workspace by itself, as for an agent's browser or a workspace that is ready, and the console may hold unsaved text or a running upload.
+// Asks has leaver asked before the page closes, while cx, the page's scope, lives.
+func (c *CloudflareState) Asks(cx *core.Scope, leaver CloudflareLeaver) {
+	c.leaver = leaver
+	cx.Cleanup(func() {
+		if c.leaver == leaver {
+			c.leaver = nil
+		}
+	})
+}
+
+// Unsaved reports whether closing the page would lose something.
+func (c *CloudflareState) Unsaved() bool { return c != nil && c.leaver != nil && c.leaver.Unsaved() }
+
+// Leave closes the page and runs then, which shows what the user picked in a menu, the tray, the command center, a link, a notification or another app: the page would cover it. When the page would lose something the user is asked first, and neither happens if they stay. Only such a choice closes the page: Kaji also changes the destination and the workspace by itself, as for an agent's browser or a workspace that is ready.
+func (c *CloudflareState) Leave(then func()) {
+	if !c.Unsaved() {
+		c.Close()
+		then()
+		return
+	}
+	c.leaver.Ask(func() {
+		c.Close()
+		then()
+	})
+}
+
+// Close closes the page without asking, for one that was asked about already.
 func (c *CloudflareState) Close() {
 	if c != nil {
 		c.Open.Set(false)
@@ -72,8 +107,10 @@ type CloudflareLogin struct {
 	// Notice says what the keychain did not do.
 	Notice *core.Signal[string]
 
+	// Config is every session's, also that of a token on trial.
+	Config session.Config
+
 	scope    *core.Scope
-	config   session.Config
 	keychain keychain
 	// read says that the keychain was asked for the token, and asked closes once the last thing asked of it is done.
 	read  bool
@@ -88,7 +125,7 @@ type keychain interface {
 }
 
 func newCloudflareLogin(cx *core.Scope, client *http.Client, secrets keychain) *CloudflareLogin {
-	return &CloudflareLogin{Session: core.NewSignal[*session.Session](cx, nil), Loading: core.NewSignal(cx, false), Notice: core.NewSignal(cx, ""), scope: cx, config: session.Config{HTTPClient: client}, keychain: secrets}
+	return &CloudflareLogin{Session: core.NewSignal[*session.Session](cx, nil), Loading: core.NewSignal(cx, false), Notice: core.NewSignal(cx, ""), Config: session.Config{HTTPClient: client}, scope: cx, keychain: secrets}
 }
 
 // SignedIn shows the console as ses and keeps its token for the next launch.
@@ -128,7 +165,7 @@ func (l *CloudflareLogin) restore() {
 	}, func(err error) {
 		l.Loading.Set(false)
 		if err == nil && c.Valid() {
-			l.Session.Set(session.New(c, l.config))
+			l.Session.Set(session.New(c, l.Config))
 		}
 		if err != nil && !errors.Is(err, core.ErrSecretsUnavailable) {
 			l.read = false

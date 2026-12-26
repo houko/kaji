@@ -61,3 +61,5 @@ func (a *threadAssertion) Release() {
 		<-a.done
 	})
 }
+
+func (a *threadAssertion) Partial() bool { return false }
