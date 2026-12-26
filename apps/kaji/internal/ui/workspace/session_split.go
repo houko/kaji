@@ -25,6 +25,8 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 	conversation := newSessionConversation(cx, app, sessionID, convState)
 	conversation.followPromptKeys(cx, state.ChatPaneSplit)
 	composerFocused := core.NewSignal(cx, false)
+	editor := &core.Ref{}
+	focusJoinedDraft(cx, app, state.ChatPaneSplit, editor, app.SplitDraft.Get)
 
 	title := func() string {
 		if a := conversation.Session(); a != nil {
@@ -159,6 +161,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 							},
 							chat.Composer{
 								TestID:             "session-split-composer",
+								Ref:                editor,
 								OnFocus:            func() { composerFocused.Set(true) },
 								OnBlur:             func() { composerFocused.Set(false) },
 								OnPaste:            app.AttachSplitPasted,

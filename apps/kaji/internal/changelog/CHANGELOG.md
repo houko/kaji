@@ -17,6 +17,7 @@ Agents you manage are now called sessions.
 - Turning off "Press Enter to send" in Settings takes effect: Return starts a new line in every composer of the desktop app, and Command+Return or Ctrl+Return sends.
 - Command+Return and Ctrl+Return deny an open permission request with the text as the reason, like Return, instead of sending the text as a message.
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
+- Editing a queued message puts it ahead of what you have already typed.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
 - While an agent works, the composer says that Return queues your message and which key steers the turn instead, and the thinking level shows beside the model.
 - Opening a workspace from the sidebar shows the model its agent runs in the composer, not the one used last.

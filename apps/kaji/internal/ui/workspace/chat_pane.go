@@ -118,6 +118,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 			})
 		}
 	})
+	focusJoinedDraft(cx, app, state.ChatPaneMain, editor, app.ComposerDraft.Get)
 	// The composer stays under every pane; another pane taking the main view takes the keyboard from it, so that pane's keys (Review's j, k and mod+enter) work at once.
 	cx.Effect(func() {
 		if app.ActivePane.Get() != state.PaneChat {

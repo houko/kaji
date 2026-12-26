@@ -141,6 +141,7 @@ func (c *phoneComposer) follow(cx *core.Scope) {
 			})
 		}
 	})
+	focusJoinedDraft(cx, app, state.ChatPaneMain, c.editor, app.ComposerDraft.Get)
 	// A page over the conversation takes the keyboard from it.
 	cx.Effect(func() {
 		if !c.t.onTop() || app.ActivePane.Get() != state.PaneChat {

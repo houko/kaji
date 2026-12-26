@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -592,6 +593,21 @@ func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onMa
 			OnPress:   onRemove,
 		}),
 	}
+}
+
+// focusJoinedDraft gives editor the keyboard, with the caret behind draft, once a queued message was taken into pane's draft for editing.
+func focusJoinedDraft(cx *core.Scope, app *state.AppState, pane string, editor *core.Ref, draft func() string) {
+	cx.Effect(func() {
+		if app.Chat.QueueJoined.Get() != pane {
+			return
+		}
+		cx.Untrack(func() {
+			app.Chat.QueueJoined.Set("")
+			editor.Focus()
+			end := len(utf16.Encode([]rune(draft())))
+			editor.SetSelection(end, end)
+		})
+	})
 }
 
 // uploadChips are the files still on their way into a draft.
