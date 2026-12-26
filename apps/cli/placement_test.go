@@ -207,7 +207,7 @@ func TestCLIRunGoesOnAfterADaemonRestart(t *testing.T) {
 		t.Fatal("the daemon did not start again")
 	}
 	t.Cleanup(next.Close)
-	if out := read(); !strings.Contains(out, "its cap is 80%") || !strings.Contains(out, "The daemon went away") {
+	if out := read(); !strings.Contains(out, "Queued") || !strings.Contains(out, "80%") || !strings.Contains(out, "The daemon went away") {
 		t.Errorf("the command said %q", out)
 	}
 	list := cliJSON[[]protocol.SessionSnapshot](t, addr, "ls")

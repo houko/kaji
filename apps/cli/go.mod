@@ -10,7 +10,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/nsgo-dev/nsgo-deployer v0.2.0
-	github.com/nsgo-dev/nsgo-remote v0.0.0-20261226140028-ac0a8aae8a7e
+	github.com/nsgo-dev/nsgo-remote v0.0.0-20261226151031-97fdfaba1c66
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/spf13/cobra v1.10.2

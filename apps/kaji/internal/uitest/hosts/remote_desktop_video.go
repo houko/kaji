@@ -90,16 +90,14 @@ type fakeCover struct {
 	ended  atomic.Pointer[func(error)]
 }
 
-func (c *fakeCover) Show(_ context.Context, ended func(error)) error {
+func (c *fakeCover) Show(_ context.Context, ended func(error)) (func(), error) {
 	if c.broken.Load() {
-		return errors.New("captures show it")
+		return nil, errors.New("captures show it")
 	}
 	c.ended.Store(&ended)
 	c.up.Store(true)
-	return nil
+	return func() { c.up.Store(false) }, nil
 }
-
-func (c *fakeCover) Hide() { c.up.Store(false) }
 
 // startVideoHost starts a daemon that allows remote desktop and hands each video session of screen to serve.
 func startVideoHost(t *testing.T, screen *fakeHostScreen, serve func(ctx context.Context, stream io.ReadWriteCloser, cfg remote.Config) error) *server.Daemon {

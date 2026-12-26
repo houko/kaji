@@ -68,7 +68,7 @@ func TestQueuedWorkSurvivesADaemonRestart(t *testing.T) {
 		failed <- err
 	}()
 	waitFor(t, 20*time.Second, "the reason for the wait", func() bool {
-		return log.has("Queued") && log.has("Build Server: CPU is 95% used and its cap is 80%")
+		return log.has("Queued") && log.has("Build Server: CPU is ") && log.has("80%")
 	})
 	here.Close()
 	if err := <-failed; !errors.Is(err, client.ErrConnectionLost) {

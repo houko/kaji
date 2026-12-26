@@ -368,7 +368,7 @@ func Start(opts Options) (*Daemon, error) {
 		}
 	}
 	if opts.PracticeLAN && !cfgMgr.PasswordConfigured() {
-		// Without a password every client that reaches the port would be the owner. Nobody learns this one: devices pair with an invitation.
+		// Without a password every client on this computer would be the owner. Nobody learns this one: devices pair with an invitation.
 		if err := cfgMgr.SetPassword(rand.Text()); err != nil {
 			return nil, err
 		}
@@ -999,20 +999,21 @@ func (d *Daemon) handleIndex(w http.ResponseWriter, r *http.Request) {
 	_, _ = fmt.Fprintf(w, `<!doctype html><html><head><title>Kaji Daemon</title></head><body style="font-family:system-ui;padding:32px"><h1>Kaji Daemon v%s</h1><p>Server ID: <code>%s</code></p><p>WebSocket endpoint: <code>%s</code></p><p>MCP endpoint: <code>/mcp/sessions</code></p><p><a href="%s">Status of all daemons</a></p></body></html>`, Version, d.cfgMgr.ServerID(), d.WSURL(), protocol.FleetPath)
 }
 
+// authMiddleware lets the owner in: with the local credential, with the password, or on a daemon without one from this computer.
 func (d *Daemon) authMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if d.cfgMgr.PasswordConfigured() {
-			token := strings.TrimSpace(r.Header.Get("X-Kaji-Token"))
-			if token == "" {
-				auth := strings.TrimSpace(r.Header.Get("Authorization"))
-				if strings.HasPrefix(strings.ToLower(auth), "bearer ") {
-					token = strings.TrimSpace(auth[7:])
-				}
+		token := bearerToken(r)
+		allowed := config.MatchesLocalCredential(d.localCredential, token)
+		if !allowed {
+			if d.cfgMgr.PasswordConfigured() {
+				allowed = d.cfgMgr.VerifyPassword(token)
+			} else {
+				allowed = isLocalRequest(r)
 			}
-			if !config.MatchesLocalCredential(d.localCredential, token) && !d.cfgMgr.VerifyPassword(token) {
-				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
+		}
+		if !allowed {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -1027,7 +1028,9 @@ func (d *Daemon) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn.SetReadLimit(16 * 1024 * 1024)
-	d.serveTransport(r.Context(), relay.RawTransport{Conn: conn}, connMetaFor(r.RemoteAddr))
+	meta := connMetaFor(r.RemoteAddr)
+	meta.forwarded = meta.transport == protocol.SessionTransportLocal && !isLocalRequest(r)
+	d.serveTransport(r.Context(), relay.RawTransport{Conn: conn}, meta)
 }
 
 func (d *Daemon) handleNoiseWS(w http.ResponseWriter, r *http.Request, meta connMeta) {
@@ -1067,8 +1070,8 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		meta:        meta,
 		connectedAt: time.Now().UTC(),
 	}
-	// Only ordinary direct sockets can inherit passwordless owner access before hello.
-	if !meta.needsPairing() && !d.cfgMgr.PasswordConfigured() {
+	// Only a client on this computer can inherit passwordless owner access before hello.
+	if meta.onThisComputer() && !d.cfgMgr.PasswordConfigured() {
 		owner := ownerAdmission()
 		client.principalID = owner.principalID
 		client.setAuthLocked(true, newSessionPermissions(owner.permissions))
@@ -3322,7 +3325,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req protocol.TailnetRequest
 		var status protocol.TailnetStatus
 		err := json.Unmarshal(sm.Data, &req)
-		if client.meta.transport != protocol.SessionTransportLocal || d.conn.tailnet == nil {
+		if !client.meta.onThisComputer() || d.conn.tailnet == nil {
 			err = fmt.Errorf("manage Tailscale from the host computer")
 		}
 		if err == nil {
