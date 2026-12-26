@@ -181,6 +181,10 @@ func (a awsCloud) Create(ctx context.Context, r Request) error {
 			{ResourceType: ec2types.ResourceTypeVolume, Tags: tags},
 		},
 	}
+	// Burstable types would otherwise bill extra for a CPU that is busy for long, which no quote or budget knows about.
+	if family, _, _ := strings.Cut(r.Spec.InstanceType, "."); slices.Contains([]string{"t2", "t3", "t3a", "t4g"}, family) {
+		in.CreditSpecification = &ec2types.CreditSpecificationRequest{CpuCredits: aws.String("standard")}
+	}
 	if r.Spec.Zone != "" {
 		in.Placement = &ec2types.Placement{AvailabilityZone: aws.String(r.Spec.Zone)}
 	}
@@ -289,10 +293,15 @@ func (a awsCloud) Find(ctx context.Context, r Request) (*Machine, error) {
 	if err != nil || len(found) == 0 {
 		return nil, err
 	}
-	return &Machine{Address: aws.ToString(found[0].PublicIpAddress)}, nil
+	m := &Machine{Address: aws.ToString(found[0].PublicIpAddress)}
+	if s := found[0].State; s != nil {
+		m.Stopped = s.Name == ec2types.InstanceStateNameStopping || s.Name == ec2types.InstanceStateNameStopped
+	}
+	return m, nil
 }
 
-func (a awsCloud) Destroy(ctx context.Context, r Request) error {
+// each calls fn with the machines of a node, if there are any.
+func (a awsCloud) each(ctx context.Context, r Request, fn func(c *ec2.Client, ids []string) error) error {
 	found, err := a.instances(ctx, r)
 	if err != nil || len(found) == 0 {
 		return err
@@ -301,6 +310,26 @@ func (a awsCloud) Destroy(ctx context.Context, r Request) error {
 	for i, instance := range found {
 		ids[i] = aws.ToString(instance.InstanceId)
 	}
-	_, err = a.ec2(r.Spec.Region).TerminateInstances(ctx, &ec2.TerminateInstancesInput{InstanceIds: ids})
-	return err
+	return fn(a.ec2(r.Spec.Region), ids)
+}
+
+func (a awsCloud) Destroy(ctx context.Context, r Request) error {
+	return a.each(ctx, r, func(c *ec2.Client, ids []string) error {
+		_, err := c.TerminateInstances(ctx, &ec2.TerminateInstancesInput{InstanceIds: ids})
+		return err
+	})
+}
+
+func (a awsCloud) Stop(ctx context.Context, r Request) error {
+	return a.each(ctx, r, func(c *ec2.Client, ids []string) error {
+		_, err := c.StopInstances(ctx, &ec2.StopInstancesInput{InstanceIds: ids})
+		return err
+	})
+}
+
+func (a awsCloud) Start(ctx context.Context, r Request) error {
+	return a.each(ctx, r, func(c *ec2.Client, ids []string) error {
+		_, err := c.StartInstances(ctx, &ec2.StartInstancesInput{InstanceIds: ids})
+		return err
+	})
 }

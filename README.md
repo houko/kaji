@@ -99,19 +99,20 @@ Kaji can create virtual machines in your own account at AWS, Google Cloud, Azure
 
 ```sh
 kaji cloud login aws                       # the daemon stores the credentials encrypted and never returns them
-kaji cloud create aws --repo git@github.com:acme/app.git --setup setup.sh --idle 45m
-kaji cloud list                            # providers, nodes, prices and what each node is doing
+kaji cloud pool enable                     # approve the machine types and the budget, once
+kaji run --on auto "Fix the login"         # creates a node when no host has room
+kaji cloud list                            # the budget, and what each node is doing and lacks
 kaji cloud destroy <node>
 ```
 
-- Nothing is created before you accept its hourly price. `create` shows it and asks. In a script, pass `--max-hourly "0.20 USD"`, or use `kaji cloud quote` and `kaji cloud approve`. Disk and traffic can cost extra, and Volcengine does not tell its price.
-- Every provider has its own daily budget of 30 USD by default, and `kaji cloud list` shows each one. A node is refused if the provider's nodes could then cost more, today or on a full day. The budget counts the list price of machines by UTC day; disks, addresses, traffic and nodes without a price in USD are not in it.
+- Every provider has its own daily budget, 30 USD per UTC day by default (`cloud.<provider>.daily_budget_usd`), and `kaji cloud list` shows each one. A node you approve yourself has to fit into it for whole days. The budget counts list prices; traffic, what agents use at EveryAPI, and nodes without a price in USD are not in it. Disks and addresses count at AWS only.
+- With the pool enabled, the daemon creates nodes by itself from what the budget has left, up to `cloud_pool.hourly_cap_usd` (3) per hour, and shares them between sessions. When the budget is used up it destroys idle nodes, and stops the others until the next day. `kaji cloud pool` shows every setting with its source, and `kaji daemon config set cloud.aws.daily_budget_usd 10` changes one. The pool works with AWS.
+- `kaji cloud create --repo owner/repo` creates a node now, `--exclusive` one that automatic placement keeps off, for heavy or untrusted work. If the pool does not cover it, the command shows its hourly price and asks. In a script, pass `--max-hourly "0.20 USD"`, or use `kaji cloud quote` and `kaji cloud approve`. Volcengine does not tell its price.
 - Google Cloud needs the Compute Engine and Cloud Billing APIs enabled in the project. Without the second one, prices are unknown.
 - At AWS and Google Cloud a node comes with EveryAPI, Claude Code, Codex, Antigravity, gh, git and the tools of the project's language; see [images](#cloud-node-images). `--repo` clones a repository there, and `--setup`, or `cloud_pool.setup_file` for every node, runs your shell script on the node before it takes work.
 - Each node with these tools gets an EveryAPI token of its own, made with the `everyapi` CLI that is signed in on the daemon's computer. The token works only from the node's address, spends at most 50 USD (`cloud.<provider>.everyapi_quota_usd`, 0 for none), ends after 90 days and is revoked with the node. Your account's sign-in never goes to a node.
 - A node takes work once at least one agent works on it (`cloud_pool.providers`, the three of EveryAPI by default), and is destroyed with the reason when none does. `kaji cloud list` shows what a ready node lacks.
 - For its GitHub repositories each node gets deploy keys of its own, which are removed with it. This needs `gh`, signed in on the daemon's computer with the right to administer them. List private dependencies in `cloud_pool.projects`, which every node clones. Nodes can push but not open pull requests.
-- `--exclusive` keeps automatic placement off a node, for heavy or untrusted work.
 - A node stays while it runs a session, script or terminal, has an active schedule, or holds changes, commits or stashes that exist nowhere else. Its session history is destroyed with it.
 - **Only a running daemon destroys its idle nodes.** While it is off, or cannot reach a node, the machine goes on costing money. `--idle never` turns the automatic destruction off.
 - SSH on the node is open to the internet and accepts only the daemon's key. Alibaba Cloud, Tencent Cloud and Volcengine use a security group of yours (`--security-group`), which has to allow port 22 from the daemon. Alibaba Cloud and Volcengine also need a `--subnet`.
@@ -176,7 +177,7 @@ kaji cluster load                                           # load and free slot
 ```
 
 - A host gets work only if it has every label the work selects, with the same value, and if the work tolerates each of its taints. `--toleration team` accepts the taint `team` with any value, and `--toleration '*'` accepts every taint.
-- Work that no host can match fails at once and says which label or taint is in the way. When a host that matches is only busy, the work waits for it for up to 30 seconds, or up to 5 minutes while a host is held back by its CPU only.
+- Work that no host can match fails at once and says which label or taint is in the way. When a host that matches is only busy, the work waits for it for up to 30 seconds, up to 5 minutes while a host is held back by its CPU only, or up to 30 minutes while a new [cloud node](#cloud-nodes) starts.
 - While work waits, the command says for what. If the daemon is replaced by an update meanwhile, the command goes on with the new one.
 - Taints do not limit what you start on a host by choosing it yourself.
 - How many sessions a host can start is worked out from what is free now, whatever uses the rest, and what one session is expected to take: `placement.session_cores`, `placement.session_memory_gb` and `placement.session_disk_gb`.
@@ -220,6 +221,7 @@ kaji-cli daemon config set event_webhook.events '[session.idle, session.failed]'
 | `session.idle` | the session has nothing left to do, with no queued message and nothing it waits for |
 | `session.state` | the session's `state` changes: `running`, `needs_input`, `waiting`, `waiting_reset`, `failed`, `waiting_input`, `done`, `closed` or `archived` ([what they mean](#finished-sessions)); `session.kept` says why a finished session is not archived. With `needs_input`, `needsInputSince` says when the oldest open request was made |
 | `host.pressure` | the machine runs short of CPU, memory or disk, or no longer does; `host.level` is `warning`, `severe` or `none`. Needs `host_pressure_warnings`, which is on by default |
+| `cloud.budget` | cloud nodes cost more today than `cloud_pool.daily_alert_usd` (20); `budget` has the numbers |
 | `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed`, `pr.conflict` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in |
 | `rollout.done`, `rollout.failed` | a `kaji rollout` that runs on this computer reached every node, or was given up; `rollout` has the `commit`, the `version`, the `error` and what happened on each of the `nodes` |
 

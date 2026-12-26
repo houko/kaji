@@ -74,6 +74,8 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 		case protocol.HookPRChecksFailed:
 			ev.PullRequest.FailedChecks = []protocol.HookCheck{{Name: "test", URL: url + "/checks"}}
 		}
+	case "cloud":
+		ev.Budget = &protocol.HookBudget{SpentUSD: 21.5, HourlyUSD: 1.25, DailyUSD: 30}
 	case "rollout":
 		node := protocol.HookRolloutNode{Name: "this computer", Outcome: "rolled", Version: "0.0.0.1"}
 		ev.Rollout = &protocol.HookRollout{Commit: strings.Repeat("0", 40), Version: node.Version, StartedAt: now.Add(-time.Minute), FinishedAt: now}

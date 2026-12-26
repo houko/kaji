@@ -132,6 +132,7 @@ Agents you manage are now called sessions.
 - A session you come back to marks where the messages begin that arrived while you were away.
 - On phones, the message field of a conversation shows again while you are not writing in it.
 - A workspace on a plain folder with several git repositories below it lists them with their branches and changes instead of saying that it is not a git repository, and `kaji checkout repositories` does the same.
+- After you approve machine types and a daily budget once with `kaji cloud pool enable`, Kaji creates cloud machines by itself when no computer has room, shares them between sessions, stops at the budget and destroys them when they are idle.
 - `kaji cloud` creates machines at AWS, Google Cloud, Azure, Alibaba Cloud, Tencent Cloud or Volcengine once you accept the price, lets placement put work on them, and destroys them when they are idle.
 - When a session works in another worktree than its own, its conversation says so and opens that worktree as a workspace.
 - `kaji rollout` builds every merge to Kaji's main branch on your computer and brings it to all your computers, directly or through a Cloudflare R2 bucket or a GitHub release, one after the other, going back where it does not work.

@@ -25,7 +25,8 @@ kaji plugin ls              # installed plugins and whether they are enabled
 kaji skill status           # bundled orchestration skills and their install state
 kaji skill added            # skills installed from repositories, with their commits
 kaji host ls                # connected remote hosts
-kaji cloud list             # machines Kaji created in the user's cloud account
+kaji cloud list             # machines Kaji created in the user's cloud account, and their budget
+kaji cloud pool             # settings of the machines Kaji creates by itself; only the user may enable it
 kaji control status         # hosts, sessions that wait for an answer and registered tasks, on a daemon that is a control center
 kaji control link           # makes a sign-in link for the control and status pages on a phone; needs control_center.listen
 kaji usage                  # provider usage snapshots
