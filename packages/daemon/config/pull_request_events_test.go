@@ -52,3 +52,35 @@ func TestPullRequestEventsSetByDottedPath(t *testing.T) {
 		t.Errorf("events of a repository that is switched off = %v", ev)
 	}
 }
+
+func TestGitHubHookNeedsASecret(t *testing.T) {
+	mgr, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(name, raw string) error {
+		_, err := mgr.SetConfigValue("pull_request_events.webhook."+name, ParseConfigScalar(raw))
+		return err
+	}
+	if set("listen", "0.0.0.0:6769") == nil {
+		t.Error("a port that takes unsigned deliveries was accepted")
+	}
+	if set("secret", "short") == nil {
+		t.Error("a short secret was accepted")
+	}
+	if err := set("secret", "0123456789abcdef"); err != nil {
+		t.Fatal(err)
+	}
+	if set("listen", "hooks.example.com:6769") == nil {
+		t.Error("a name was accepted as the address")
+	}
+	if err := set("listen", "0.0.0.0:6769"); err != nil {
+		t.Fatal(err)
+	}
+	if set("secret", "") == nil {
+		t.Error("the secret was removed while the port is open")
+	}
+	if got := mgr.Config().PullRequestEvents.Webhook; !got.On() || got.Secret != "0123456789abcdef" {
+		t.Errorf("webhook = %+v", got)
+	}
+}

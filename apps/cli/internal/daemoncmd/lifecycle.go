@@ -239,7 +239,7 @@ func NewDaemonStatusCmd() *cobra.Command {
 				printCluster(out["rpc"])
 				fmt.Printf("Endpoint: %s%s\n", out["endpoint"], endpointNote)
 				if online {
-					fmt.Printf("RPC:      online · serverId=%v · sessions=%v · terminals=%v · uptime=%vs\n", st["serverId"], st["sessions"], st["terminals"], st["uptimeSec"])
+					fmt.Printf("RPC:      online · serverId=%v · sessions=%v · terminals=%v · uptime=%.0fs\n", st["serverId"], st["sessions"], st["terminals"], st["uptimeSec"])
 				} else {
 					fmt.Printf("RPC:      unreachable (%v)\n", rpcErr)
 				}

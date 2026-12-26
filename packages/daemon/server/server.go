@@ -63,6 +63,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/speech"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/daemon/terminal"
+	"github.com/yldm-ai/kaji/packages/daemon/trash"
 	"github.com/yldm-ai/kaji/packages/daemon/tunnels"
 	"github.com/yldm-ai/kaji/packages/daemon/usage"
 	"github.com/yldm-ai/kaji/packages/daemon/workerlink"
@@ -172,6 +173,7 @@ type Daemon struct {
 	eventHooks *eventHooks
 	// control follows the connected hosts while this daemon is the control center (see control_center.go).
 	control       *controlCenter
+	tasks         *taskLedger
 	remoteDesktop *remotedesktop.Service
 	// remoteVideo serves a video session on a stream until ctx ends, nil where this daemon cannot; its tickets are apart from the tunnels'.
 	remoteVideo        func(ctx context.Context, stream io.ReadWriteCloser) error
@@ -275,6 +277,10 @@ type Daemon struct {
 	mcpAuthFailures authFailureLimiter
 	// webhookAdmission rate-limits deliveries to schedule and workflow webhook endpoints.
 	webhookAdmission *schedule.WebhookAdmission
+	// webhookRefusals bounds how many refused deliveries are written to the delivery log.
+	webhookRefusals *schedule.WebhookAdmission
+	// webhookTests are the test deliveries that are on their way, by delivery id.
+	webhookTests sync.Map // string -> chan protocol.HookDelivery
 
 	mu         sync.RWMutex
 	clients    map[string]*wsClient
@@ -417,6 +423,7 @@ func Start(opts Options) (*Daemon, error) {
 		openPRLatch:      make(map[string]string),
 		opts:             opts,
 		webhookAdmission: schedule.NewWebhookAdmission(),
+		webhookRefusals:  schedule.NewWebhookAdmission(),
 		clients:          make(map[string]*wsClient),
 		startedAt:        time.Now().UTC(),
 		instanceLock:     lock,
@@ -641,10 +648,14 @@ func Start(opts Options) (*Daemon, error) {
 	})
 	d.schedules.ResumeQueuedTriggers()
 	d.boards.Start()
-	for _, ev := range d.sessions.TakeCutTurns() {
+	cut := d.sessions.TakeCutTurns()
+	for _, ev := range cut {
 		d.boards.TurnSettled(ev)
 	}
 	d.bots.Start()
+	for _, ev := range cut {
+		d.bots.TurnCut(ev)
+	}
 	d.reviews.Start()
 	d.recoverShipState()
 	d.scheduleWorkspaceCleanup()
@@ -681,10 +692,11 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc("/ws", d.handleWS)
 	d.pages = newControlPagesServer(d)
 	d.startConnectedHosts()
-	d.startPlacement()
+	// Placement asks it which hosts take work.
 	if err := d.startCloud(); err != nil {
 		d.logger().Error("read cloud nodes; their machines are not watched", "error", err)
 	}
+	d.startPlacement()
 	mux.HandleFunc("/health", d.handleHealth)
 	d.handlePages(mux, false)
 	mux.Handle("/hooks/activity", d.authMiddleware(http.HandlerFunc(d.handleHookActivity)))
@@ -1355,6 +1367,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Generation:         d.store.Generation(),
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:          true,
+			ChatBots:                 true,
 			RunningScripts:           true,
 			ScriptOutput:             true,
 			SessionFiles:             true,
@@ -1377,8 +1390,10 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			SelectiveSessionTimeline: true,
 			TimelineFreshnessCheck:   true,
 			WholeTurnTimeline:        true,
+			ScheduleOnce:             true,
 			DaemonLifecycle:          true,
 			StudioProfile:            true,
+			WebhookLog:               true,
 			TerminalsSurviveRestart:  d.terminals.SurvivesRestart(),
 			UpdateGate:               true,
 			Cluster:                  true,
@@ -1389,6 +1404,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			WorktreeFolder:           true,
 			CloudNodes:               true,
 			ControlCenter:            true,
+			TaskLedger:               true,
 			ControlPages:             true,
 			RemoteDesktop:            true,
 			RemoteDesktopVideo:       d.remoteVideo != nil,
@@ -1406,6 +1422,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			SaveFileData:             true,
 			Deploy:                   true,
 			AddFiles:                 true,
+			Trash:                    trash.Supported,
 			FileRanges:               true,
 			RunningTerminals:         true,
 			IdempotentSteer:          true,
@@ -1852,7 +1869,24 @@ func marshalSessionReply(respType, reqID, errText, code string, hasData bool, da
 	return out, nil
 }
 
+// stopping reports whether the daemon is being closed.
+func (d *Daemon) stopping() bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.closed
+}
+
+// resendable are the requests a client sends again, under the same key, once it is connected to the next daemon.
+func resendable(respType string) bool {
+	return respType == protocol.MsgCreateWorkspaceResp || respType == protocol.MsgCreateSessionResp || respType == protocol.MsgSendSessionMsgResp
+}
+
 func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data any, err error) {
+	if err != nil && resendable(respType) && d.stopping() {
+		// What fails now fails because the daemon stops. The connection closes next, which tells the client to send the request again.
+		d.logger().Info("left a request to the next daemon", "response", respType, "err", err)
+		return
+	}
 	if err != nil {
 		var code string
 		var errData any
@@ -2672,11 +2706,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if strings.TrimSpace(req.IdempotencyKey) != "" {
 			ag, err := d.createSessionKeyed(ctx, client, req)
 			d.sendSessionReply(client, protocol.MsgCreateSessionResp, sm.RequestID, ag, err)
+			d.tasks.createdBy(ag.ID, protocol.TaskDispatcher{Kind: string(workspaceCreator(client))})
 			d.wakeOnUserInput(ag, err, req.Prompt)
 			return
 		}
 		ag, err := d.sessions.Create(req)
 		d.sendSessionReply(client, protocol.MsgCreateSessionResp, sm.RequestID, ag, err)
+		d.tasks.createdBy(ag.ID, protocol.TaskDispatcher{Kind: string(workspaceCreator(client))})
 		d.wakeOnUserInput(ag, err, req.Prompt)
 
 	case protocol.MsgSendSessionMsgReq:
@@ -3006,13 +3042,21 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgFileWriteResp, sm.RequestID, rawJSONSavedTrue, err)
 
 	case protocol.MsgFileDeleteReq:
-		var req struct {
-			Cwd  string `json:"cwd"`
-			Path string `json:"path"`
-		}
+		var req protocol.FileDeleteRequest
 		_ = json.Unmarshal(sm.Data, &req)
+		if req.Trash {
+			res, err := d.files.Trash(req.Cwd, req.Path)
+			d.sendSessionReply(client, protocol.MsgFileDeleteResp, sm.RequestID, res, err)
+			return
+		}
 		err := d.files.Delete(req.Cwd, req.Path)
 		d.sendSessionReply(client, protocol.MsgFileDeleteResp, sm.RequestID, rawJSONDeletedTrue, err)
+
+	case protocol.MsgFileRestoreReq:
+		var req protocol.FileRestoreRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.files.RestoreTrashed(req.Cwd, req.UndoID)
+		d.sendSessionReply(client, protocol.MsgFileRestoreResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgFileRenameReq:
 		var req struct {
@@ -3295,9 +3339,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash, gc, webhook, center, pulls, rollout, clouds, private := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.PrivateHosts
+			passHash, gc, webhook, center, pulls, rollout, clouds, pool, private := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.PrivateHosts
 			*c = next
-			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.PrivateHosts = passHash, gc, webhook, center, pulls, rollout, clouds, private
+			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.PrivateHosts = passHash, gc, webhook, center, pulls, rollout, clouds, pool, private
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
@@ -3355,7 +3399,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleGCRPC(client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleSessionOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handlePlacementRPC(ctx, client, sm) && !d.handleControlRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleSessionMoveRPC(ctx, client, sm) && !d.handleSessionReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) && !d.handleProjectImportRPC(ctx, client, sm) && !d.handleCanvasRPC(client, sm) && !d.handleSwarmRPC(client, sm) && !d.handleGitHostRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleGCRPC(client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleSessionOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handlePlacementRPC(ctx, client, sm) && !d.handleControlRPC(ctx, client, sm) && !d.handleTaskRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleSessionMoveRPC(ctx, client, sm) && !d.handleSessionReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) && !d.handleProjectImportRPC(ctx, client, sm) && !d.handleCanvasRPC(client, sm) && !d.handleSwarmRPC(client, sm) && !d.handleGitHostRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}

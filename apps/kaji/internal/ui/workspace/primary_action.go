@@ -152,6 +152,13 @@ func shipControls(cx *core.Scope, app *state.AppState, placement shipPlacement) 
 	return core.View{
 		TestID: "ship-action",
 		Style:  outer,
+		// A folder with repositories has nothing to push itself; the header shows their number instead, and the actions return with a chosen repository.
+		StyleFunc: func() core.Style {
+			if app.HoldsRepositories() {
+				return core.Style{Display: core.DisplayNone}
+			}
+			return core.Style{}
+		},
 		Children: []core.Node{
 			core.View{
 				Style: buttons,

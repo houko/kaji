@@ -148,6 +148,10 @@ const (
 	MsgDirSuggestReq  = "directory_suggestions_request"
 	MsgDirSuggestResp = "directory_suggestions_response"
 
+	// file.restore takes an entry back out of the trash; ServerFeatures.Trash advertises it.
+	MsgFileRestoreReq  = "file.restore.request"
+	MsgFileRestoreResp = "file.restore.response"
+
 	// Terminals
 	MsgTerminalListReq     = "terminal.list.request"
 	MsgTerminalListResp    = "terminal.list.response"

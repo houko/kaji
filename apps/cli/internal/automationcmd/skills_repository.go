@@ -47,8 +47,8 @@ func repositorySkillCommands() []*cobra.Command {
 	addCmd := &cobra.Command{
 		Use:     "add <repository> [skill...]",
 		Short:   "Show the skills of a repository and install some of them",
-		Long:    "Show what is in the skills of a repository and, after a question, install them for every agent. A repository is owner/repo on GitHub, with a folder after it or not, the page of a folder there, or any address git understands. Exactly the commit that was shown is installed; nothing in it runs. Adding a skill again updates it.",
-		Example: "  kaji skill add anthropics/skills\n  kaji skill add anthropics/skills pdf docx\n  kaji skill add acme/office/skills/tables --ref v2",
+		Long:    "Show what is in the skills of a repository and, after a question, install them for every agent. A repository is owner/repo on GitHub, with a folder after it or not, the page of a folder there, the page or the command of a skill on skills.sh, or any address git understands. Exactly the commit that was shown is installed; nothing in it runs. Adding a skill again updates it.",
+		Example: "  kaji skill add anthropics/skills\n  kaji skill add anthropics/skills pdf docx\n  kaji skill add anthropics/skills@pdf\n  kaji skill add acme/office/skills/tables --ref v2",
 		Args:    cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(2*protocol.RepositorySkillTimeout, func(ctx context.Context, cl *client.Client) error {

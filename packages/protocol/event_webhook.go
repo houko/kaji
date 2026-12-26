@@ -26,13 +26,21 @@ const (
 	HookPRClosed          = "pr.closed"           // a pull request was closed without being merged
 	HookPRReviewRequested = "pr.review_requested" // somebody was asked for a review
 	HookPRChecksFailed    = "pr.checks_failed"    // checks failed on the newest commit of an open pull request
+	HookPRChecksPassed    = "pr.checks_passed"    // all checks of the newest commit of an open pull request ended, and none failed
+	HookPRConflict        = "pr.conflict"         // an open pull request can no longer be merged without solving conflicts
+
+	HookRolloutDone   = "rollout.done"   // a `kaji rollout` of this computer reached every node
+	HookRolloutFailed = "rollout.failed" // a `kaji rollout` of this computer was given up
 )
 
 // PullRequestEventTypes lists the events of the watched GitHub repositories (PullRequestEventsConfig).
-var PullRequestEventTypes = []string{HookPROpened, HookPRMerged, HookPRClosed, HookPRReviewRequested, HookPRChecksFailed}
+var PullRequestEventTypes = []string{HookPROpened, HookPRMerged, HookPRClosed, HookPRReviewRequested, HookPRChecksFailed, HookPRChecksPassed, HookPRConflict}
+
+// RolloutEventTypes lists the events of `kaji rollout`.
+var RolloutEventTypes = []string{HookRolloutDone, HookRolloutFailed}
 
 // EventWebhookTypes lists every event type of the outbound webhook.
-var EventWebhookTypes = append([]string{HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookHostPressure, HookHostGC}, PullRequestEventTypes...)
+var EventWebhookTypes = slices.Concat([]string{HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookHostPressure, HookHostGC}, PullRequestEventTypes, RolloutEventTypes)
 
 // Session states of session.state events. Unlike the state buckets of the sidebar they do not depend on what the user has read.
 const (
@@ -215,6 +223,10 @@ type HookEvent struct {
 	GC *GCSummary `json:"gc,omitempty"`
 	// PullRequest is set on the pr events.
 	PullRequest *HookPullRequest `json:"pullRequest,omitempty"`
+	// Rollout is set on the rollout events.
+	Rollout *HookRollout `json:"rollout,omitempty"`
+	// Test says that nothing happened: somebody asked for a sample with `kaji control test`.
+	Test bool `json:"test,omitempty"`
 	// Error says why a host is offline, when known.
 	Error string `json:"error,omitempty"`
 	// Digest is set on control.digest.
@@ -265,4 +277,34 @@ type HookHost struct {
 	// Pressure says what the machine is short of; nil at level none.
 	Pressure *HostPressure `json:"pressure,omitempty"`
 	Machine  MachineStatus `json:"machine"`
+}
+
+// HookRollout is a finished rollout of a build to the nodes of this computer.
+type HookRollout struct {
+	Commit     string    `json:"commit"`
+	Version    string    `json:"version,omitempty"`
+	Error      string    `json:"error,omitempty"`
+	StartedAt  time.Time `json:"startedAt"`
+	FinishedAt time.Time `json:"finishedAt"`
+	// Nodes are the nodes that were asked, in that order.
+	Nodes []HookRolloutNode `json:"nodes,omitempty"`
+}
+
+// HookRolloutNode says how a rollout went on one node.
+type HookRolloutNode struct {
+	Name string `json:"name"`
+	// Outcome is rolled, current, skipped, waiting or failed.
+	Outcome string `json:"outcome"`
+	Version string `json:"version,omitempty"`
+	Detail  string `json:"detail,omitempty"`
+}
+
+// WebhookDelivery tells how the deliveries to a webhook go.
+type WebhookDelivery struct {
+	// Waiting counts the events that are not delivered yet.
+	Waiting int `json:"waiting"`
+	// DeliveredAt is when the receiver last accepted an event, nil before the first one since the daemon started.
+	DeliveredAt *time.Time `json:"deliveredAt,omitempty"`
+	// Error says why the last attempt failed; empty once one succeeded. It leaves the URL out.
+	Error string `json:"error,omitempty"`
 }

@@ -9,7 +9,7 @@ import (
 
 const consoleGlobal = "__KAJI_BROWSER_RUNTIME__"
 
-// ConsoleMessage is the type of the message a page sends the app when its console or its color scheme changed: page tells one load of a page from the next, errors is how many errors it has had, and dark whether it draws in the dark scheme.
+// ConsoleMessage is the type of the message a page sends the app when its console, its color scheme or whether text is selected in it changed: page tells one load of a page from the next, errors is how many errors it has had, dark whether it draws in the dark scheme, and selected whether text is selected. The text itself stays in the page until the user asks for it.
 const ConsoleMessage = "kaji-console"
 
 // RuntimeScript runs before each page's own scripts. It keeps the last console messages and page errors for browser_logs and the console, tells the app about new ones a few times a second at most, and while an automation command runs it answers JavaScript dialogs as Paseo's host does (alerts accepted; confirm and prompt dismissed) and records them for the command's result. Outside commands the page's dialogs behave as usual.
@@ -18,7 +18,7 @@ const RuntimeScript = `(() => {
   const logs = [];
   const dialogs = [];
   let active = 0;
-  let seq = 0, errors = 0, waiting = false;
+  let seq = 0, errors = 0, waiting = false, selected = false;
   const page = Date.now().toString(36) + Math.random().toString(36).slice(2);
   const later = window.setTimeout.bind(window);
   const styleOf = window.getComputedStyle.bind(window);
@@ -39,7 +39,7 @@ const RuntimeScript = `(() => {
     waiting = true;
     later(() => {
       waiting = false;
-      if (window.nsgo && window.nsgo.postMessage) window.nsgo.postMessage(JSON.stringify({ type: '` + ConsoleMessage + `', page, errors, dark: dark() }));
+      if (window.nsgo && window.nsgo.postMessage) window.nsgo.postMessage(JSON.stringify({ type: '` + ConsoleMessage + `', page, errors, dark: dark(), selected }));
     }, 300);
   };
   const describe = (v) => {
@@ -84,11 +84,21 @@ const RuntimeScript = `(() => {
       end() { active = Math.max(0, active - 1); return dialogs.splice(0); }
     }
   });
+  document.addEventListener('selectionchange', () => {
+    const s = document.getSelection();
+    const now = !!s && !s.isCollapsed;
+    if (now === selected) return;
+    selected = now;
+    notify();
+  });
   // The styles of the page are there once it has loaded.
   for (const event of ['DOMContentLoaded', 'load']) window.addEventListener(event, notify);
   prefersDark.addEventListener('change', notify);
   notify();
 })()`
+
+// SelectionScript returns the text that is selected in the page, no more than the app takes of it.
+var SelectionScript = fmt.Sprintf(`(() => { const s = document.getSelection(); return s ? s.toString().slice(0, %d) : ''; })()`, 4*protocol.ResponseQuoteMaxChars)
 
 // BeginCommandScript marks the start of an automation command so the page's dialogs are answered and recorded.
 const BeginCommandScript = `(() => { const rt = window.` + consoleGlobal + `; return rt ? rt.begin() : false; })()`

@@ -417,6 +417,10 @@ type Schedule struct {
 	UpdatedAt   time.Time  `json:"updatedAt"`
 	// EveryMs runs the schedule at a fixed interval instead of Cron when > 0.
 	EveryMs int64 `json:"everyMs,omitempty"`
+	// At runs the schedule once at this time instead of on a cadence. The schedule is completed after that run; giving it another time arms it again.
+	At *time.Time `json:"at,omitempty"`
+	// TimeLimitMinutes stops a run that takes longer, also one that waits for an answer; 0 is no limit.
+	TimeLimitMinutes int `json:"timeLimitMinutes,omitempty"`
 	// Timezone is the IANA zone Cron is evaluated in (empty means the daemon's local zone).
 	Timezone string `json:"timezone,omitempty"`
 	// TargetSessionID makes each run prompt this existing session instead of creating a new one (heartbeat).
@@ -671,6 +675,8 @@ type DaemonConfig struct {
 	ControlCenter ControlCenterConfig `json:"-" yaml:"control_center,omitempty"`
 	// PullRequestEvents says which GitHub repositories are watched for the events that EventWebhook and ControlCenter send about pull requests. Like them it is only set in config.yaml.
 	PullRequestEvents PullRequestEventsConfig `json:"-" yaml:"pull_request_events,omitempty"`
+	// CloudPool is what every cloud node gets. It is only set in config.yaml: it names repositories that nodes get access to and a script that runs on them.
+	CloudPool CloudPoolConfig `json:"-" yaml:"cloud_pool,omitempty"`
 	// Rollout is where `kaji rollout` puts its builds. It is only set in config.yaml: only the command on this computer reads it.
 	Rollout RolloutConfig `json:"-" yaml:"rollout,omitempty"`
 	// Cloud holds the defaults, limits and images of the cloud providers, by their ID. It is only set in config.yaml, so that no client can raise a budget; clients see what applies in CloudStatus.

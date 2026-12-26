@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -19,6 +20,7 @@ import (
 	"github.com/shirou/gopsutil/v4/process"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
+	"github.com/yldm-ai/kaji/packages/daemon/service"
 )
 
 type id = objc.ID
@@ -171,6 +173,11 @@ func appInfo(app id, pid int) App {
 		// An app variant such as Kaji Studio names its home in Info.plist.
 		v.Home = text(field(env, "KAJI_HOME"))
 	}
+	if own, err := v.home(); err == nil && v.Daemon == "" {
+		if shown := service.ShownHome(own, pid); shown != own {
+			v.Home = shown
+		}
+	}
 	return v
 }
 
@@ -217,6 +224,10 @@ const panelLayer = 25
 // Use the app's bundle identifier, never a user-supplied process name or arbitrary PID.
 func (a *api) windows(o options) ([]window, error) {
 	owners := a.apps()
+	known := map[int][]int{}
+	if !a.trusted() {
+		known = appWindows(slices.Collect(maps.Keys(owners)))
+	}
 	list := a.list(0, 0)
 	if list == 0 {
 		return nil, errors.New("cannot enumerate desktop windows")
@@ -240,6 +251,13 @@ func (a *api) windows(o options) ([]window, error) {
 		}
 		w := window{App: appName(owners[pid]), PID: pid, Window: number(d, "kCGWindowNumber"), Title: text(field(d, "kCGWindowName")), Bounds: b, app: owners[pid], Panel: layer == panelLayer}
 		if o.window != 0 && o.window != w.Window {
+			continue
+		}
+		// Without Accessibility the app itself says which windows are real, also those that are not on the screen.
+		if numbers, ok := known[pid]; ok {
+			if slices.Contains(numbers, w.Window) {
+				out = append(out, w)
+			}
 			continue
 		}
 		// The menu bar icon is at the panels' level too, and only the accessibility tree tells them apart.
@@ -384,6 +402,9 @@ func run(op string, args []string, o options) (err error) {
 	if err != nil {
 		return err
 	}
+	if op != "screenshot" && !a.trusted() {
+		return handOver(w, op, args, o)
+	}
 	// Never broadcast arguments, selectors, file paths or error text. Only the fixed command name and state leave the CLI.
 	if op != "tree" && op != "wait" {
 		if op != "screenshot" {
@@ -399,9 +420,6 @@ func run(op string, args []string, o options) (err error) {
 	}
 	if op == "screenshot" {
 		return a.screenshot(w, args[0])
-	}
-	if !a.trusted() {
-		return errors.New("grant Accessibility access to the terminal running kaji in System Settings > Privacy & Security")
 	}
 	app := a.application(int32(w.PID))
 	if app == 0 {

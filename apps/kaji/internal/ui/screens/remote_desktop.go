@@ -49,18 +49,13 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 	rd := app.RemoteDesktop
 	touch := ui.Touch(cx)
 	keyboard := core.NewSignal(cx, false)
-	// Sticky modifiers for the phone's key bar: they apply to the next key or typed character.
-	mods := core.NewSignalFunc(cx, []string(nil), nil)
+	mods := newStickyModifiers(cx)
 	cx.Effect(func() {
 		if rd.Open.Get() {
 			cx.Untrack(rd.RefreshStatus)
 		}
 	})
 	cx.Cleanup(rd.StopWatchingGrants)
-	sendKey := func(key string) {
-		rd.Send(protocol.RemoteDesktopInput{Kind: protocol.RemoteInputKey, Key: key, Modifiers: mods.GetUntracked()})
-		mods.Set(nil)
-	}
 	insets := core.Insets(cx)
 	side := core.Points(8)
 	if !touch {
@@ -144,7 +139,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					core.Show{
-						When: func() bool { return rd.CanSharp.Get() || rd.CanPrivate.Get() },
+						When: func() bool { return rd.CanSharp.Get() || rd.CanPrivate.Get() || rd.HasSound.Get() },
 						Then: func(cx *core.Scope) core.Node { return remoteOptions(cx, rd) },
 					},
 				},
@@ -205,7 +200,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 			},
 			motion.Reveal{
 				When: func() bool { return touch && keyboard.Get() },
-				Then: func(cx *core.Scope) core.Node { return remoteKeyBar(cx, app, mods, sendKey, insets) },
+				Then: func(cx *core.Scope) core.Node { return remoteKeyBar(cx, app, mods, insets) },
 				Else: func(cx *core.Scope) core.Node { return core.View{Style: core.Style{Height: core.Pt(insets.Bottom)}} },
 			},
 		},
@@ -291,6 +286,15 @@ func remoteOptions(cx *core.Scope, rd *state.RemoteDesktopState) core.Node {
 			return remoteRoundFace(cx, lucide.SlidersHorizontal)
 		}),
 		Children: []core.Node{
+			core.Show{When: rd.HasSound.Get, Then: func(cx *core.Scope) core.Node {
+				return motion.MenuItem{
+					TestID:          "remote-desktop-sound",
+					TextFunc:        func() string { return locales.RemoteDesktopSound(cx) },
+					Checked:         func() bool { return !rd.Muted.Get() },
+					NoCloseOnSelect: true,
+					OnSelect:        func() { _ = rd.Muted.Set(!rd.Muted.GetUntracked()) },
+				}
+			}},
 			core.Show{When: rd.CanSharp.Get, Then: func(cx *core.Scope) core.Node {
 				return motion.MenuItem{
 					TestID:          "remote-desktop-sharp",
@@ -828,130 +832,6 @@ func remoteModifiers(m core.Modifiers) []string {
 		out = append(out, protocol.RemoteModMeta)
 	}
 	return out
-}
-
-// remoteKeyBar is the phone's keyboard: a field whose text is typed on the host, the keys a phone keyboard lacks, and modifiers that hold for the next key.
-func remoteKeyBar(cx *core.Scope, app *state.AppState, mods *core.Signal[[]string], sendKey func(string), insets core.Edges) core.Node {
-	rd := app.RemoteDesktop
-	draft := core.NewSignal(cx, "")
-	modButton := func(mod, label string) core.Node {
-		on := func() bool {
-			for _, m := range mods.Get() {
-				if m == mod {
-					return true
-				}
-			}
-			return false
-		}
-		toggle := func() {
-			cur := mods.GetUntracked()
-			next := make([]string, 0, len(cur)+1)
-			had := false
-			for _, m := range cur {
-				if m == mod {
-					had = true
-					continue
-				}
-				next = append(next, m)
-			}
-			if !had {
-				next = append(next, mod)
-			}
-			mods.Set(next)
-		}
-		return remoteKeyCap(cx, "remote-desktop-mod-"+mod, label, on, toggle)
-	}
-	key := func(id, label, k string) core.Node {
-		return remoteKeyCap(cx, "remote-desktop-key-"+id, label, nil, func() { sendKey(k) })
-	}
-	row := func(keys ...core.Node) core.Node {
-		return core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: keys}
-	}
-	return core.View{
-		TestID: "remote-desktop-keybar",
-		StyleFunc: func() core.Style {
-			return core.Style{Gap: 6, Padding: core.Edges{Top: 10, Bottom: insets.Bottom + 8, Left: insets.Left + 8, Right: insets.Right + 8},
-				Background: remoteTheme(cx).KeyBar, CornerRadii: core.Corners{TopLeft: 16, TopRight: 16}}
-		},
-		Children: []core.Node{
-			row(
-				modButton(protocol.RemoteModMeta, "⌘"),
-				modButton(protocol.RemoteModCtrl, "⌃"),
-				modButton(protocol.RemoteModAlt, "⌥"),
-				modButton(protocol.RemoteModShift, "⇧"),
-				key("esc", "esc", protocol.RemoteKeyEscape),
-				key("tab", "⇥", protocol.RemoteKeyTab),
-			),
-			row(
-				key("left", "←", protocol.RemoteKeyLeft),
-				key("up", "↑", protocol.RemoteKeyUp),
-				key("down", "↓", protocol.RemoteKeyDown),
-				key("right", "→", protocol.RemoteKeyRight),
-				key("backspace", "⌫", protocol.RemoteKeyBackspace),
-				key("enter", "⏎", protocol.RemoteKeyEnter),
-			),
-			motion.Input{
-				TestID:          "remote-desktop-type",
-				Value:           draft.Get,
-				OnChange:        draft.Set,
-				PlaceholderFunc: func() string { return locales.RemoteDesktopTypePlaceholder(cx) },
-				AutoFocus:       true,
-				NoAutoCorrect:   true,
-				Style:           core.Style{Height: core.Pt(40), Margin: core.Edges{Top: 4}, Padding: core.Symmetric(0, 14), FontSize: 15, CornerRadius: 10},
-				StyleFunc: func() core.Style {
-					c := remoteTheme(cx)
-					return core.Style{Color: c.Text, PlaceholderColor: c.Dim, CaretColor: c.Accent, Background: c.Field, BorderColor: c.Field}
-				},
-				AutoCapitalize: core.AutoCapitalizeNone,
-				ReturnKeyType:  core.ReturnKeySend,
-				SubmitBehavior: core.SubmitBehaviorSubmit,
-				OnSubmit: func(text string) {
-					if text == "" {
-						sendKey(protocol.RemoteKeyEnter)
-						return
-					}
-					if m := mods.GetUntracked(); len(m) > 0 {
-						// With a modifier held, each character is a shortcut (⌘C), not text.
-						for _, r := range text {
-							rd.Send(protocol.RemoteDesktopInput{Kind: protocol.RemoteInputKey, Key: string(r), Modifiers: m})
-						}
-						mods.Set(nil)
-					} else {
-						rd.Send(protocol.RemoteDesktopInput{Kind: protocol.RemoteInputText, Text: text})
-					}
-					draft.Set("")
-				},
-			},
-		},
-	}
-}
-
-// remoteKeyCap is a key of the key bar; held, when set, fills it while it holds for the next key.
-func remoteKeyCap(cx *core.Scope, testID, label string, held func() bool, press func()) core.Node {
-	on := func() bool { return held != nil && held() }
-	return core.View{
-		TestID:  testID,
-		Role:    core.RoleButton,
-		Label:   label,
-		Style:   core.Style{Transition: motion.Feedback, Active: &core.Style{Opacity: core.Alpha(0.78)}},
-		OnPress: func(core.PressEvent) { press() },
-		StyleFunc: func() core.Style {
-			c := remoteTheme(cx)
-			bg := c.Key
-			if on() {
-				bg = c.Accent
-			}
-			return core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), Height: core.Pt(40), CornerRadius: 8, Background: bg, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-				Shadows: []core.BoxShadow{{Offset: core.Point{Y: 1}, Color: c.KeyShadow}}, Pressed: &core.Style{Background: c.KeyPressed}}
-		},
-		Children: []core.Node{theme.Text(label, 16, ui.Medium, func() core.Color {
-			c := remoteTheme(cx)
-			if on() {
-				return c.OnAccent
-			}
-			return c.Text
-		})},
-	}
 }
 
 // RemoteControlNotice tells the host's user, in the app's window, that their computer is being controlled, by whom, and ends it, where RemoteControlDot cannot float over the screen.

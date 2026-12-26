@@ -14,8 +14,17 @@ import (
 	"image"
 	"io"
 	"math"
+	"math/bits"
+	"runtime"
 	"strconv"
+	"sync"
+	"unsafe"
 )
+
+var hostLittleEndian = func() bool {
+	var v uint16 = 1
+	return *(*byte)(unsafe.Pointer(&v)) == 1
+}()
 
 // Kinds of Op.
 const (
@@ -447,6 +456,42 @@ func unturn(turns int, x, y float64) (float64, float64) {
 	return x, y
 }
 
+const (
+	bgraParallelMinPixels = 256 * 256
+	bgraTransposeTile     = 16
+)
+
+func bgraToRGBA32(p uint32) uint32 {
+	return ((p & 0x000000ff) << 16) | (p & 0x0000ff00) | ((p >> 16) & 0x000000ff) | 0xff000000
+}
+
+func bgraToRGBA64(v uint64) uint64 {
+	return ((v & 0x000000ff000000ff) << 16) | (v & 0x0000ff000000ff00) | ((v >> 16) & 0x000000ff000000ff) | 0xff000000ff000000
+}
+
+func runBGRAStripes(n, minPerWorker, totalPixels int, fn func(start, end int)) {
+	workers := 1
+	if totalPixels >= bgraParallelMinPixels {
+		workers = min(runtime.GOMAXPROCS(0), 8, n/minPerWorker)
+	}
+	if workers <= 1 {
+		fn(0, n)
+		return
+	}
+	var wg sync.WaitGroup
+	wg.Add(workers - 1)
+	for wk := 1; wk < workers; wk++ {
+		s := wk * n / workers
+		e := (wk + 1) * n / workers
+		go func(start, end int) {
+			defer wg.Done()
+			fn(start, end)
+		}(s, e)
+	}
+	fn(0, n/workers)
+	wg.Wait()
+}
+
 // turnBGRA copies a framebuffer of w by h pixels in BGRA into an upright picture.
 func turnBGRA(src []byte, stride, w, h, turns int) *image.RGBA {
 	outW, outH := w, h
@@ -454,6 +499,105 @@ func turnBGRA(src []byte, stride, w, h, turns int) *image.RGBA {
 		outW, outH = h, w
 	}
 	pic := image.NewRGBA(image.Rect(0, 0, outW, outH))
+	if w <= 0 || h <= 0 {
+		return pic
+	}
+	if hostLittleEndian && turns >= 0 && turns <= 3 && stride >= w*4 && len(src) >= (h-1)*stride+w*4 {
+		sBase := unsafe.Pointer(unsafe.SliceData(src))
+		dBase := unsafe.Pointer(unsafe.SliceData(pic.Pix))
+		dStride := pic.Stride
+		totalPixels := w * h
+		switch turns {
+		case 0:
+			runBGRAStripes(h, 16, totalPixels, func(yStart, yEnd int) {
+				for y := yStart; y < yEnd; y++ {
+					sRow := unsafe.Add(sBase, y*stride)
+					dRow := unsafe.Add(dBase, y*dStride)
+					x := 0
+					for ; x+7 < w; x += 8 {
+						off := uintptr(x * 4)
+						*(*uint64)(unsafe.Add(dRow, off)) = bgraToRGBA64(*(*uint64)(unsafe.Add(sRow, off)))
+						*(*uint64)(unsafe.Add(dRow, off+8)) = bgraToRGBA64(*(*uint64)(unsafe.Add(sRow, off+8)))
+						*(*uint64)(unsafe.Add(dRow, off+16)) = bgraToRGBA64(*(*uint64)(unsafe.Add(sRow, off+16)))
+						*(*uint64)(unsafe.Add(dRow, off+24)) = bgraToRGBA64(*(*uint64)(unsafe.Add(sRow, off+24)))
+					}
+					for ; x+1 < w; x += 2 {
+						off := uintptr(x * 4)
+						*(*uint64)(unsafe.Add(dRow, off)) = bgraToRGBA64(*(*uint64)(unsafe.Add(sRow, off)))
+					}
+					if x < w {
+						off := uintptr(x * 4)
+						*(*uint32)(unsafe.Add(dRow, off)) = bgraToRGBA32(*(*uint32)(unsafe.Add(sRow, off)))
+					}
+				}
+			})
+			return pic
+		case 2:
+			runBGRAStripes(h, 16, totalPixels, func(yStart, yEnd int) {
+				for y := yStart; y < yEnd; y++ {
+					sRow := unsafe.Add(sBase, (h-1-y)*stride)
+					dRow := unsafe.Add(dBase, y*dStride)
+					x := 0
+					for ; x+7 < w; x += 8 {
+						doff := uintptr(x * 4)
+						*(*uint64)(unsafe.Add(dRow, doff)) = bits.RotateLeft64(bgraToRGBA64(*(*uint64)(unsafe.Add(sRow, uintptr((w-2-x)*4)))), 32)
+						*(*uint64)(unsafe.Add(dRow, doff+8)) = bits.RotateLeft64(bgraToRGBA64(*(*uint64)(unsafe.Add(sRow, uintptr((w-4-x)*4)))), 32)
+						*(*uint64)(unsafe.Add(dRow, doff+16)) = bits.RotateLeft64(bgraToRGBA64(*(*uint64)(unsafe.Add(sRow, uintptr((w-6-x)*4)))), 32)
+						*(*uint64)(unsafe.Add(dRow, doff+24)) = bits.RotateLeft64(bgraToRGBA64(*(*uint64)(unsafe.Add(sRow, uintptr((w-8-x)*4)))), 32)
+					}
+					for ; x+1 < w; x += 2 {
+						*(*uint64)(unsafe.Add(dRow, uintptr(x*4))) = bits.RotateLeft64(bgraToRGBA64(*(*uint64)(unsafe.Add(sRow, uintptr((w-2-x)*4)))), 32)
+					}
+					if x < w {
+						*(*uint32)(unsafe.Add(dRow, uintptr(x*4))) = bgraToRGBA32(*(*uint32)(unsafe.Add(sRow, uintptr((w-1-x)*4))))
+					}
+				}
+			})
+			return pic
+		case 1:
+			// dst[dy, dx] = bgraToRGBA(src[sy=dx, sx=w-1-dy]), blocked in 16x16 tiles for L1 locality.
+			tileRows := (outH + bgraTransposeTile - 1) / bgraTransposeTile
+			runBGRAStripes(tileRows, 4, totalPixels, func(trStart, trEnd int) {
+				for tr := trStart; tr < trEnd; tr++ {
+					by := tr * bgraTransposeTile
+					yEnd := min(by+bgraTransposeTile, outH)
+					for bx := 0; bx < outW; bx += bgraTransposeTile {
+						xEnd := min(bx+bgraTransposeTile, outW)
+						for dy := by; dy < yEnd; dy++ {
+							dRow := unsafe.Add(dBase, dy*dStride)
+							sColOff := uintptr((w - 1 - dy) * 4)
+							for dx := bx; dx < xEnd; dx++ {
+								p := *(*uint32)(unsafe.Add(sBase, uintptr(dx*stride)+sColOff))
+								*(*uint32)(unsafe.Add(dRow, uintptr(dx*4))) = bgraToRGBA32(p)
+							}
+						}
+					}
+				}
+			})
+			return pic
+		case 3:
+			// dst[dy, dx] = bgraToRGBA(src[sy=h-1-dx, sx=dy]), blocked in 16x16 tiles for L1 locality.
+			tileRows := (outH + bgraTransposeTile - 1) / bgraTransposeTile
+			runBGRAStripes(tileRows, 4, totalPixels, func(trStart, trEnd int) {
+				for tr := trStart; tr < trEnd; tr++ {
+					by := tr * bgraTransposeTile
+					yEnd := min(by+bgraTransposeTile, outH)
+					for bx := 0; bx < outW; bx += bgraTransposeTile {
+						xEnd := min(bx+bgraTransposeTile, outW)
+						for dy := by; dy < yEnd; dy++ {
+							dRow := unsafe.Add(dBase, dy*dStride)
+							sColOff := uintptr(dy * 4)
+							for dx := bx; dx < xEnd; dx++ {
+								p := *(*uint32)(unsafe.Add(sBase, uintptr((h-1-dx)*stride)+sColOff))
+								*(*uint32)(unsafe.Add(dRow, uintptr(dx*4))) = bgraToRGBA32(p)
+							}
+						}
+					}
+				}
+			})
+			return pic
+		}
+	}
 	// Where the picture's first pixel is in src, and the way to the next one in a row and to the next row.
 	start, right, down := 0, 4, stride
 	switch turns {

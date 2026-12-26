@@ -457,8 +457,15 @@ var Parameters = map[string][]string{
 	"ExplorerDuplicated":                {"path"},
 	"ExplorerAttached":                  {"name"},
 	"ExplorerDeleted":                   {"path"},
+	"ExplorerTrashed":                   {"path"},
+	"ExplorerRestored":                  {"path"},
+	"ExplorerToTrashOf":                 {"host"},
+	"ExplorerNoTrash":                   {"reason"},
 	"ExplorerRenamed":                   {"path"},
 	"SettingsCleanupInactiveDays":       {"days"},
+	"SchedulesOnceAt":                   {"time_"},
+	"SchedulesWebhookSenderSecret":      {"sender"},
+	"SchedulesWebhookTestLost":          {"reason"},
 	"SchedulesTriggerWebhook":           {"sender"},
 	"SchedulesTriggerPR":                {"pr"},
 	"SchedulesRunsProgress":             {"progress"},
@@ -496,6 +503,9 @@ var Parameters = map[string][]string{
 	"QuitGuardSessionsRunning":          {"count"},
 	"QuitGuardDeploysRunning":           {"count"},
 	"QuitGuardPressAgain":               {"key"},
+	"DaemonHomeElsewhere":               {"home"},
+	"DaemonHomeOwnDetail":               {"home"},
+	"DaemonElsewhereDetail":             {"home", "current"},
 	"ClusterUptime":                     {"time_"},
 	"ClusterWorkers":                    {"count"},
 	"ClusterTerminals":                  {"count"},
@@ -634,6 +644,11 @@ var Parameters = map[string][]string{
 	"ShellLocalFilesAtRisk":             {"count", "paths"},
 	"ShellUseProfile":                   {"name"},
 	"BotsLookAroundDone":                {"new_", "open"},
+	"BotsChatOpen":                      {"service"},
+	"BotsChatHint":                      {"name", "service"},
+	"BotsChatConnecting":                {"service"},
+	"BotsConnectorRefused":              {"name"},
+	"BotsChatTokenRefused":              {"service"},
 	"BotsDeleteTitle":                   {"name"},
 	"BotsGroupClearDetail":              {"name"},
 	"DirSyncDone":                       {"copied", "updated"},
@@ -1110,8 +1125,15 @@ type Translation struct {
 	ExplorerDuplicated                func(path string) string
 	ExplorerAttached                  func(name string) string
 	ExplorerDeleted                   func(path string) string
+	ExplorerTrashed                   func(path string) string
+	ExplorerRestored                  func(path string) string
+	ExplorerToTrashOf                 func(host string) string
+	ExplorerNoTrash                   func(reason string) string
 	ExplorerRenamed                   func(path string) string
 	SettingsCleanupInactiveDays       func(days int) string
+	SchedulesOnceAt                   func(time_ string) string
+	SchedulesWebhookSenderSecret      func(sender string) string
+	SchedulesWebhookTestLost          func(reason string) string
 	SchedulesTriggerWebhook           func(sender string) string
 	SchedulesTriggerPR                func(pr string) string
 	SchedulesRunsProgress             func(progress string) string
@@ -1149,6 +1171,9 @@ type Translation struct {
 	QuitGuardSessionsRunning          func(count int) string
 	QuitGuardDeploysRunning           func(count int) string
 	QuitGuardPressAgain               func(key string) string
+	DaemonHomeElsewhere               func(home string) string
+	DaemonHomeOwnDetail               func(home string) string
+	DaemonElsewhereDetail             func(home string, current string) string
 	ClusterUptime                     func(time_ string) string
 	ClusterWorkers                    func(count int) string
 	ClusterTerminals                  func(count int) string
@@ -1287,6 +1312,11 @@ type Translation struct {
 	ShellLocalFilesAtRisk             func(count int, paths string) string
 	ShellUseProfile                   func(name string) string
 	BotsLookAroundDone                func(new_ string, open string) string
+	BotsChatOpen                      func(service string) string
+	BotsChatHint                      func(name string, service string) string
+	BotsChatConnecting                func(service string) string
+	BotsConnectorRefused              func(name string) string
+	BotsChatTokenRefused              func(service string) string
 	BotsDeleteTitle                   func(name string) string
 	BotsGroupClearDetail              func(name string) string
 	DirSyncDone                       func(copied string, updated string) string
@@ -3240,6 +3270,7 @@ const (
 	textEditorWebPreviewUnavailable
 	textExplorerNewFolder
 	textExplorerDuplicate
+	textExplorerToTrash
 	textExplorerFilterFiles
 	textExplorerReadFailed
 	textExplorerNoMatches
@@ -3297,6 +3328,9 @@ const (
 	textSchedulesPresetCustomCron
 	textSchedulesPresetInterval
 	textSchedulesPresetEventOnly
+	textSchedulesPresetOnce
+	textSchedulesAt
+	textSchedulesTimeLimit
 	textSchedulesInterval
 	textSchedulesTimezone
 	textSchedulesTarget
@@ -3333,6 +3367,25 @@ const (
 	textSchedulesWebhookSecretOnce
 	textSchedulesWebhookSecretShown
 	textSchedulesWebhookCopied
+	textSchedulesWebhookSecretStored
+	textSchedulesDeliveries
+	textSchedulesDeliveriesNone
+	textSchedulesDeliveryTest
+	textSchedulesDeliveryTestPassed
+	textSchedulesDeliveryStarted
+	textSchedulesDeliveryDuplicate
+	textSchedulesDeliveryFiltered
+	textSchedulesDeliveryPaused
+	textSchedulesDeliveryPing
+	textSchedulesDeliveryRefused
+	textSchedulesRefusedNoSecret
+	textSchedulesRefusedUnsigned
+	textSchedulesRefusedSignature
+	textSchedulesRefusedStale
+	textSchedulesRefusedTooLarge
+	textSchedulesRefusedRate
+	textSchedulesRefusedFull
+	textSchedulesRefusedFailed
 	textSchedulesPRTrigger
 	textSchedulesPRChange
 	textSchedulesPRChangeAny
@@ -3399,6 +3452,10 @@ const (
 	textDaemonUpdateConfirmStops
 	textQuitGuardCloudflareUnsaved
 	textQuitGuardKeepDaemon
+	textDaemonHome
+	textDaemonHomeOwn
+	textDaemonElsewhereTitle
+	textDaemonElsewhereSwitch
 	textDaemonRunAsService
 	textDaemonRunAsServiceDetail
 	textClusterTitle
@@ -3530,6 +3587,9 @@ const (
 	textLinkOpenInKaji
 	textLinkOpenInSystem
 	textBrowserDownloadPageClosed
+	textBrowserLoadFailed
+	textBrowserRecentPages
+	textBrowserForgetPage
 	textBrowserDownloadsAllow
 	textBrowserDownloading
 	textBrowserDownloadEnded
@@ -4017,6 +4077,11 @@ const (
 	textBotsSkillSlugPlaceholder
 	textBotsSkillContentPlaceholder
 	textBotsConnectorTargetPlaceholder
+	textBotsTelegramToken
+	textBotsDiscordToken
+	textBotsChatTarget
+	textBotsConnectorAllow
+	textBotsChatTaken
 	textBotsAccessPrincipalPlaceholder
 	textBotsAccessNamePlaceholder
 	textBotsHomeSessionTitle
@@ -4195,6 +4260,7 @@ const (
 	textRemoteDesktopScroll
 	textRemoteDesktopDrag
 	textRemoteDesktopOptions
+	textRemoteDesktopSound
 	textRemoteDesktopSharp
 	textRemoteDesktopPrivate
 	textRemoteDesktopPrivateFailed
@@ -4202,6 +4268,14 @@ const (
 	textRemoteDesktopVisibleAgain
 	textRemoteDesktopFit
 	textRemoteDesktopKeyboard
+	textRemoteDesktopUndo
+	textRemoteDesktopRedo
+	textRemoteDesktopCut
+	textRemoteDesktopCopy
+	textRemoteDesktopPaste
+	textRemoteDesktopSelectAll
+	textRemoteDesktopSwitchApp
+	textRemoteDesktopSearch
 	textRemoteDesktopDismiss
 	textRemoteDesktopConnecting
 	textRemoteDesktopUnlockHint
@@ -4672,7 +4746,6 @@ const (
 	textDockIconSunset
 	textDockIconIris
 	textDockIconMidnight
-	textDockIconClassic
 	textStudioTurnCeiling
 	textStudioTurnCeilingHint
 	textStudioDesignCheck
@@ -5287,6 +5360,7 @@ const (
 	textPhThreadDuration
 	textPhThreadTokens
 	textPhThreadCost
+	textPhThreadYourMessages
 	textPhThreadDetails
 	textPhThreadSendNow
 	textPhThreadWithdraw
@@ -5430,6 +5504,8 @@ const (
 	textOfficeSheets
 	textOfficeCellPlaceholder
 	textOfficeEditText
+	textBrowserEditAddress
+	textBrowserReloadPage
 	textBrowserReopenTab
 	textShortcutPromptPrevious
 	textShortcutPromptNext
@@ -7216,6 +7292,7 @@ var keyOfText = [numTexts]string{
 	"editorWebPreviewUnavailable",
 	"explorerNewFolder",
 	"explorerDuplicate",
+	"explorerToTrash",
 	"explorerFilterFiles",
 	"explorerReadFailed",
 	"explorerNoMatches",
@@ -7273,6 +7350,9 @@ var keyOfText = [numTexts]string{
 	"schedulesPresetCustomCron",
 	"schedulesPresetInterval",
 	"schedulesPresetEventOnly",
+	"schedulesPresetOnce",
+	"schedulesAt",
+	"schedulesTimeLimit",
 	"schedulesInterval",
 	"schedulesTimezone",
 	"schedulesTarget",
@@ -7309,6 +7389,25 @@ var keyOfText = [numTexts]string{
 	"schedulesWebhookSecretOnce",
 	"schedulesWebhookSecretShown",
 	"schedulesWebhookCopied",
+	"schedulesWebhookSecretStored",
+	"schedulesDeliveries",
+	"schedulesDeliveriesNone",
+	"schedulesDeliveryTest",
+	"schedulesDeliveryTestPassed",
+	"schedulesDeliveryStarted",
+	"schedulesDeliveryDuplicate",
+	"schedulesDeliveryFiltered",
+	"schedulesDeliveryPaused",
+	"schedulesDeliveryPing",
+	"schedulesDeliveryRefused",
+	"schedulesRefusedNoSecret",
+	"schedulesRefusedUnsigned",
+	"schedulesRefusedSignature",
+	"schedulesRefusedStale",
+	"schedulesRefusedTooLarge",
+	"schedulesRefusedRate",
+	"schedulesRefusedFull",
+	"schedulesRefusedFailed",
 	"schedulesPRTrigger",
 	"schedulesPRChange",
 	"schedulesPRChangeAny",
@@ -7375,6 +7474,10 @@ var keyOfText = [numTexts]string{
 	"daemonUpdateConfirmStops",
 	"quitGuardCloudflareUnsaved",
 	"quitGuardKeepDaemon",
+	"daemonHome",
+	"daemonHomeOwn",
+	"daemonElsewhereTitle",
+	"daemonElsewhereSwitch",
 	"daemonRunAsService",
 	"daemonRunAsServiceDetail",
 	"clusterTitle",
@@ -7506,6 +7609,9 @@ var keyOfText = [numTexts]string{
 	"linkOpenInKaji",
 	"linkOpenInSystem",
 	"browserDownloadPageClosed",
+	"browserLoadFailed",
+	"browserRecentPages",
+	"browserForgetPage",
 	"browserDownloadsAllow",
 	"browserDownloading",
 	"browserDownloadEnded",
@@ -7993,6 +8099,11 @@ var keyOfText = [numTexts]string{
 	"botsSkillSlugPlaceholder",
 	"botsSkillContentPlaceholder",
 	"botsConnectorTargetPlaceholder",
+	"botsTelegramToken",
+	"botsDiscordToken",
+	"botsChatTarget",
+	"botsConnectorAllow",
+	"botsChatTaken",
 	"botsAccessPrincipalPlaceholder",
 	"botsAccessNamePlaceholder",
 	"botsHomeSessionTitle",
@@ -8171,6 +8282,7 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopScroll",
 	"remoteDesktopDrag",
 	"remoteDesktopOptions",
+	"remoteDesktopSound",
 	"remoteDesktopSharp",
 	"remoteDesktopPrivate",
 	"remoteDesktopPrivateFailed",
@@ -8178,6 +8290,14 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopVisibleAgain",
 	"remoteDesktopFit",
 	"remoteDesktopKeyboard",
+	"remoteDesktopUndo",
+	"remoteDesktopRedo",
+	"remoteDesktopCut",
+	"remoteDesktopCopy",
+	"remoteDesktopPaste",
+	"remoteDesktopSelectAll",
+	"remoteDesktopSwitchApp",
+	"remoteDesktopSearch",
 	"remoteDesktopDismiss",
 	"remoteDesktopConnecting",
 	"remoteDesktopUnlockHint",
@@ -8648,7 +8768,6 @@ var keyOfText = [numTexts]string{
 	"dockIconSunset",
 	"dockIconIris",
 	"dockIconMidnight",
-	"dockIconClassic",
 	"studioTurnCeiling",
 	"studioTurnCeilingHint",
 	"studioDesignCheck",
@@ -9263,6 +9382,7 @@ var keyOfText = [numTexts]string{
 	"phThreadDuration",
 	"phThreadTokens",
 	"phThreadCost",
+	"phThreadYourMessages",
 	"phThreadDetails",
 	"phThreadSendNow",
 	"phThreadWithdraw",
@@ -9406,6 +9526,8 @@ var keyOfText = [numTexts]string{
 	"officeSheets",
 	"officeCellPlaceholder",
 	"officeEditText",
+	"browserEditAddress",
+	"browserReloadPage",
 	"browserReopenTab",
 	"shortcutPromptPrevious",
 	"shortcutPromptNext",
@@ -11190,6 +11312,7 @@ This archive is empty.
 Web preview is not available on this device.
 New folder
 Duplicate
+It goes to the trash.
 Filter files...
 Couldn't read this folder
 No matching files
@@ -11247,6 +11370,9 @@ Last day of each month 9:00
 Custom cron
 Fixed interval
 Only on events
+Once, at a set time
+Run at
+Time limit per run
 Interval
 Time zone
 Target
@@ -11283,6 +11409,25 @@ Rotate
 Copy it now; it is not shown again
 Already shown; rotating replaces it
 Copied
+Stored
+Deliveries
+None in the last week
+Send a test
+Test passed
+Started
+Repeated
+Other event
+Paused
+Checked
+Refused
+The secret is missing
+No signature
+Signed with another secret
+Signed more than 5 minutes ago
+Larger than 1 MB
+Too many deliveries
+Too many events are waiting
+The run could not start
 Pull request
 Run when it
 Changes
@@ -11349,6 +11494,10 @@ Restart the daemon now?
 Restarting now stops this work:
 Unsaved changes in Cloudflare
 Keep daemon & quit
+Kaji home
+Use own home
+This app shows another daemon
+Switch
 Run as a login service
 Starts the daemon at login with launchd or systemd and restarts it after a crash, without the app
 Running daemons
@@ -11480,6 +11629,9 @@ Reset viewport
 Open in Kaji's browser
 Open in the system browser
 its page was closed
+This page could not be loaded
+Recent pages
+Forget this page
 Allow
 Downloading…
 Not downloaded
@@ -11967,6 +12119,11 @@ Markdown note...
 skill-slug
 Skill instructions (SKILL.md)...
 #channel or org/repo
+Token from @BotFather
+Bot token from the Discord Developer Portal
+Chat ID, to answer in one chat only
+Allow
+Another program already receives the messages of this bot.
 U12345 or @username
 Display name
 Live bot session
@@ -12145,6 +12302,7 @@ Scroll mode: dragging scrolls
 Scroll
 Drag
 Picture options
+Sound
 Stay sharp on a slow connection
 Hide the screen at the computer
 That computer can't hide its screen.
@@ -12152,6 +12310,14 @@ Someone at the computer made its screen visible again.
 The computer's screen is visible again.
 Fit the window in front to this screen
 Keyboard
+Undo
+Redo
+Cut
+Copy
+Paste
+Select all
+Switch app
+Search
 Dismiss
 Connecting…
 Unlock it with an account of that computer. The password goes only there and is not saved.
@@ -12622,7 +12788,6 @@ Mint
 Sunset
 Iris
 Midnight
-Classic
 Turn ceiling
 Turns per round, failed turns included (optional)
 Design check
@@ -13237,6 +13402,7 @@ Model
 Duration
 Tokens
 Cost
+Your messages
 Details
 Send now
 Withdraw
@@ -13380,6 +13546,8 @@ This sheet can’t be shown.
 Sheets
 Value or =formula
 Edit text
+Edit Address
+Reload Page
 Reopen Closed Browser Tab
 Previous Message You Sent
 Next Message You Sent
@@ -15164,6 +15332,7 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 このデバイスでは Web プレビューを利用できません。
 新規フォルダ
 複製
+ゴミ箱に移動します。
 ファイルを絞り込み...
 このフォルダを読み込めませんでした
 一致するファイルはありません
@@ -15221,6 +15390,9 @@ worktree を削除
 カスタム cron
 一定間隔
 イベント時のみ
+指定した時刻に1回だけ
+実行時刻
+1回あたりの制限時間
 間隔
 タイムゾーン
 対象
@@ -15257,6 +15429,25 @@ URL
 今すぐコピーしてください。再表示されません
 表示済み。再生成すると置き換わります
 コピーしました
+保存済み
+受信履歴
+過去1週間はありません
+テスト送信
+テスト成功
+開始
+重複
+対象外
+一時停止中
+確認
+拒否
+シークレットがありません
+署名がありません
+別のシークレットで署名されています
+署名から5分以上経過しています
+1 MB を超えています
+受信が多すぎます
+待機中のイベントが多すぎます
+実行を開始できませんでした
 プルリクエスト
 実行する条件
 変更があったとき
@@ -15323,6 +15514,10 @@ Kaji を閉じてもセッションが動き続けます
 今すぐ再起動すると次の作業が止まります:
 Cloudflare に未保存の内容があります
 デーモンを残して終了
+Kaji ホーム
+独自のホームを使う
+このアプリは別のデーモンを表示しています
+切り替える
 ログインサービスとして実行
 launchd または systemd がログイン時にデーモンを起動し、クラッシュ後に再起動します。アプリは不要です
 稼働中のデーモン
@@ -15454,6 +15649,9 @@ Kaji のセットアップに失敗しました
 Kaji のブラウザーで開く
 システムのブラウザーで開く
 ページが閉じられました
+このページを読み込めませんでした
+最近のページ
+このページを履歴から削除
 許可
 ダウンロード中…
 ダウンロードできませんでした
@@ -15941,6 +16139,11 @@ Markdown メモ...
 スキル名
 スキル手順 (SKILL.md)...
 #チャンネル または org/repo
+@BotFather のトークン
+Discord Developer Portal の Bot トークン
+チャット ID（1 つのチャットだけで答える場合）
+許可
+別のプログラムがこのボットのメッセージを受信しています。
 U12345 または @ユーザー名
 表示名
 ボット実行セッション
@@ -16119,6 +16322,7 @@ URL をコピー
 スクロール
 ドラッグ
 画面のオプション
+サウンド
 回線が遅くても鮮明さを保つ
 相手のコンピュータの画面を隠す
 相手のコンピュータは画面を隠せません。
@@ -16126,6 +16330,14 @@ URL をコピー
 相手のコンピュータの画面が再び見えるようになりました。
 手前のウインドウをこの画面に合わせる
 キーボード
+取り消す
+やり直す
+カット
+コピー
+ペースト
+すべて選択
+アプリを切り替える
+検索
 閉じる
 接続中…
 そのコンピュータのアカウントでロックを解除します。パスワードはそのコンピュータにだけ送られ、保存されません。
@@ -16596,7 +16808,6 @@ Dock アイコン
 夕焼け
 藤色
 夜空
-従来
 ターン上限
 1ラウンドのターン数、失敗を含む（任意）
 デザイン検証
@@ -17211,6 +17422,7 @@ https:// または http:// で始まるアドレスを入力してください
 所要時間
 トークン
 費用
+自分のメッセージ
 詳細
 今すぐ送信
 取り消す
@@ -17354,6 +17566,8 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 シート
 値または =数式
 テキストを編集
+アドレスを編集
+ページを再読み込み
 閉じたブラウザタブを開き直す
 前の自分のメッセージへ
 次の自分のメッセージへ
@@ -19138,6 +19352,7 @@ Kaji 会选择一个可用的快速模型
 此设备不支持网页预览。
 新建文件夹
 创建副本
+会移到废纸篓。
 筛选文件...
 无法读取此文件夹
 没有匹配的文件
@@ -19195,6 +19410,9 @@ PR 合并后立即删除对应的 worktree
 自定义 Cron
 固定间隔
 仅由事件触发
+在指定时间运行一次
+运行时间
+每次运行的时限
 间隔
 时区
 目标
@@ -19231,6 +19449,25 @@ Webhook 运行上限
 请立即复制，之后不会再显示
 已显示过；重新生成会替换它
 已复制
+已保存
+接收记录
+最近一周没有
+发送测试
+测试通过
+已启动
+重复
+其他事件
+已暂停
+已验证
+已拒绝
+缺少密钥
+没有签名
+用其他密钥签名
+签名已超过 5 分钟
+超过 1 MB
+接收过于频繁
+等待处理的事件过多
+无法启动运行
 Pull Request
 触发条件
 有任何变化
@@ -19297,6 +19534,10 @@ Pull Request
 立即重启会停止以下工作：
 Cloudflare 有未保存的内容
 保留守护进程并退出
+Kaji 主目录
+使用应用自己的主目录
+此应用显示的是另一个守护进程
+切换
 作为登录服务运行
 由 launchd 或 systemd 在登录时启动守护进程，崩溃后自动重启，无需打开应用
 运行中的守护进程
@@ -19428,6 +19669,9 @@ SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置
 在 Kaji 浏览器中打开
 在系统浏览器中打开
 网页已关闭
+无法打开此网页
+最近访问的网页
+从记录中移除此网页
 允许
 正在下载…
 未下载
@@ -19915,6 +20159,11 @@ Markdown 笔记内容...
 技能标识
 技能说明 (SKILL.md)...
 #频道名 或 org/repo
+来自 @BotFather 的令牌
+Discord Developer Portal 中的机器人令牌
+聊天 ID（只在一个聊天中回答时填写）
+允许
+另一个程序已在接收此机器人的消息。
 U12345 或 @用户名
 显示名称
 机器人实时对话
@@ -20093,6 +20342,7 @@ Webhook 地址
 滚动
 拖拽
 画面选项
+声音
 网络慢时保持清晰
 遮住那台电脑的屏幕
 那台电脑无法遮住自己的屏幕。
@@ -20100,6 +20350,14 @@ Webhook 地址
 那台电脑的屏幕已恢复显示。
 让最前面的窗口适应这块屏幕
 键盘
+撤销
+重做
+剪切
+拷贝
+粘贴
+全选
+切换应用
+搜索
 关闭提示
 正在连接…
 用那台电脑上的账户解锁。密码只发给那台电脑，不会保存。
@@ -20570,7 +20828,6 @@ Dock 图标
 日落
 紫藤
 午夜
-原版
 轮次上限
 每轮可用轮次，含失败轮次（可选）
 设计验收
@@ -21185,6 +21442,7 @@ Kaji 运行时，会话需要你就会在此设备上通知。
 用时
 Token
 费用
+我的消息
 详情
 立即发送
 撤回
@@ -21328,6 +21586,8 @@ CPU 上限
 工作表
 值或 =公式
 编辑文本
+编辑地址
+重新加载页面
 重新打开关闭的浏览器标签页
 上一条自己发送的消息
 下一条自己发送的消息
@@ -21705,8 +21965,15 @@ func init() {
 		i18n.MessageSpec{Key: "explorerDuplicated", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerAttached", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerDeleted", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "explorerTrashed", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "explorerRestored", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "explorerToTrashOf", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "explorerNoTrash", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerRenamed", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsCleanupInactiveDays", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "schedulesOnceAt", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "schedulesWebhookSenderSecret", Params: []i18n.Param{{Name: "sender", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "schedulesWebhookTestLost", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesTriggerWebhook", Params: []i18n.Param{{Name: "sender", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesTriggerPR", Params: []i18n.Param{{Name: "pr", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesRunsProgress", Params: []i18n.Param{{Name: "progress", Kind: i18n.ParamString}}},
@@ -21744,6 +22011,9 @@ func init() {
 		i18n.MessageSpec{Key: "quitGuardSessionsRunning", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "quitGuardDeploysRunning", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "quitGuardPressAgain", Params: []i18n.Param{{Name: "key", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "daemonHomeElsewhere", Params: []i18n.Param{{Name: "home", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "daemonHomeOwnDetail", Params: []i18n.Param{{Name: "home", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "daemonElsewhereDetail", Params: []i18n.Param{{Name: "home", Kind: i18n.ParamString}, {Name: "current", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "clusterUptime", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "clusterWorkers", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "clusterTerminals", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -21882,6 +22152,11 @@ func init() {
 		i18n.MessageSpec{Key: "shellLocalFilesAtRisk", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "paths", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellUseProfile", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsLookAroundDone", Params: []i18n.Param{{Name: "new", Kind: i18n.ParamString}, {Name: "open", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsChatOpen", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsChatHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "service", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsChatConnecting", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsConnectorRefused", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsChatTokenRefused", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsDeleteTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsGroupClearDetail", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "dirSyncDone", Params: []i18n.Param{{Name: "copied", Kind: i18n.ParamString}, {Name: "updated", Kind: i18n.ParamString}}},
@@ -22949,11 +23224,32 @@ func Supply(lang string, t Translation) {
 	if t.ExplorerDeleted != nil {
 		s.ExplorerDeleted = t.ExplorerDeleted
 	}
+	if t.ExplorerTrashed != nil {
+		s.ExplorerTrashed = t.ExplorerTrashed
+	}
+	if t.ExplorerRestored != nil {
+		s.ExplorerRestored = t.ExplorerRestored
+	}
+	if t.ExplorerToTrashOf != nil {
+		s.ExplorerToTrashOf = t.ExplorerToTrashOf
+	}
+	if t.ExplorerNoTrash != nil {
+		s.ExplorerNoTrash = t.ExplorerNoTrash
+	}
 	if t.ExplorerRenamed != nil {
 		s.ExplorerRenamed = t.ExplorerRenamed
 	}
 	if t.SettingsCleanupInactiveDays != nil {
 		s.SettingsCleanupInactiveDays = t.SettingsCleanupInactiveDays
+	}
+	if t.SchedulesOnceAt != nil {
+		s.SchedulesOnceAt = t.SchedulesOnceAt
+	}
+	if t.SchedulesWebhookSenderSecret != nil {
+		s.SchedulesWebhookSenderSecret = t.SchedulesWebhookSenderSecret
+	}
+	if t.SchedulesWebhookTestLost != nil {
+		s.SchedulesWebhookTestLost = t.SchedulesWebhookTestLost
 	}
 	if t.SchedulesTriggerWebhook != nil {
 		s.SchedulesTriggerWebhook = t.SchedulesTriggerWebhook
@@ -23065,6 +23361,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.QuitGuardPressAgain != nil {
 		s.QuitGuardPressAgain = t.QuitGuardPressAgain
+	}
+	if t.DaemonHomeElsewhere != nil {
+		s.DaemonHomeElsewhere = t.DaemonHomeElsewhere
+	}
+	if t.DaemonHomeOwnDetail != nil {
+		s.DaemonHomeOwnDetail = t.DaemonHomeOwnDetail
+	}
+	if t.DaemonElsewhereDetail != nil {
+		s.DaemonElsewhereDetail = t.DaemonElsewhereDetail
 	}
 	if t.ClusterUptime != nil {
 		s.ClusterUptime = t.ClusterUptime
@@ -23479,6 +23784,21 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BotsLookAroundDone != nil {
 		s.BotsLookAroundDone = t.BotsLookAroundDone
+	}
+	if t.BotsChatOpen != nil {
+		s.BotsChatOpen = t.BotsChatOpen
+	}
+	if t.BotsChatHint != nil {
+		s.BotsChatHint = t.BotsChatHint
+	}
+	if t.BotsChatConnecting != nil {
+		s.BotsChatConnecting = t.BotsChatConnecting
+	}
+	if t.BotsConnectorRefused != nil {
+		s.BotsConnectorRefused = t.BotsConnectorRefused
+	}
+	if t.BotsChatTokenRefused != nil {
+		s.BotsChatTokenRefused = t.BotsChatTokenRefused
 	}
 	if t.BotsDeleteTitle != nil {
 		s.BotsDeleteTitle = t.BotsDeleteTitle
@@ -51473,6 +51793,193 @@ func (msgs Messages) ExplorerDeleted(path string) string {
 	}
 }
 
+// ExplorerTrashed says "Moved {path} to the trash"
+// in the language the app shows under cx.
+func ExplorerTrashed(cx *core.Scope, path string) string { return For(cx).ExplorerTrashed(path) }
+
+// ExplorerTrashed is the package's ExplorerTrashed in the language of msgs.
+func (msgs Messages) ExplorerTrashed(path string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerTrashed(path))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "explorerTrashed", path); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ExplorerTrashed; f != nil {
+					return f(path)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "explorerTrashed", path); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ExplorerTrashed; f != nil {
+					return f(path)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Moved " + msgs.arg(path) + " to the trash"
+		case "ja":
+			return path + " をゴミ箱に移動しました"
+		case "zh-Hans":
+			return "已将 " + path + " 移到废纸篓"
+		}
+	}
+}
+
+// ExplorerRestored says "Restored {path}"
+// in the language the app shows under cx.
+func ExplorerRestored(cx *core.Scope, path string) string { return For(cx).ExplorerRestored(path) }
+
+// ExplorerRestored is the package's ExplorerRestored in the language of msgs.
+func (msgs Messages) ExplorerRestored(path string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerRestored(path))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "explorerRestored", path); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ExplorerRestored; f != nil {
+					return f(path)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "explorerRestored", path); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ExplorerRestored; f != nil {
+					return f(path)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Restored " + msgs.arg(path)
+		case "ja":
+			return path + " を元に戻しました"
+		case "zh-Hans":
+			return "已恢复 " + path
+		}
+	}
+}
+
+// ExplorerToTrash says "It goes to the trash."
+// in the language the app shows under cx.
+func ExplorerToTrash(cx *core.Scope) string { return textFor(cx, textExplorerToTrash) }
+
+// ExplorerToTrash is the package's ExplorerToTrash in the language of msgs.
+func (msgs Messages) ExplorerToTrash() string { return msgs.text(textExplorerToTrash) }
+
+// ExplorerToTrashOf says "It goes to the trash of {host}."
+// in the language the app shows under cx.
+func ExplorerToTrashOf(cx *core.Scope, host string) string { return For(cx).ExplorerToTrashOf(host) }
+
+// ExplorerToTrashOf is the package's ExplorerToTrashOf in the language of msgs.
+func (msgs Messages) ExplorerToTrashOf(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerToTrashOf(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "explorerToTrashOf", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ExplorerToTrashOf; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "explorerToTrashOf", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ExplorerToTrashOf; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "It goes to the trash of " + msgs.arg(host) + "."
+		case "ja":
+			return host + " のゴミ箱に移動します。"
+		case "zh-Hans":
+			return "会移到 " + host + " 的废纸篓。"
+		}
+	}
+}
+
+// ExplorerNoTrash says "It cannot go to the trash: {reason}"
+// in the language the app shows under cx.
+func ExplorerNoTrash(cx *core.Scope, reason string) string { return For(cx).ExplorerNoTrash(reason) }
+
+// ExplorerNoTrash is the package's ExplorerNoTrash in the language of msgs.
+func (msgs Messages) ExplorerNoTrash(reason string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerNoTrash(reason))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "explorerNoTrash", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ExplorerNoTrash; f != nil {
+					return f(reason)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "explorerNoTrash", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ExplorerNoTrash; f != nil {
+					return f(reason)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "It cannot go to the trash: " + msgs.arg(reason)
+		case "ja":
+			return "ゴミ箱に移動できません：" + reason
+		case "zh-Hans":
+			return "无法移到废纸篓：" + reason
+		}
+	}
+}
+
 // ExplorerRenamed says "Renamed to {path}"
 // in the language the app shows under cx.
 func ExplorerRenamed(cx *core.Scope, path string) string { return For(cx).ExplorerRenamed(path) }
@@ -52075,6 +52582,72 @@ func (msgs Messages) SchedulesPresetEventOnly() string {
 	return msgs.text(textSchedulesPresetEventOnly)
 }
 
+// SchedulesPresetOnce says "Once, at a set time"
+// in the language the app shows under cx.
+func SchedulesPresetOnce(cx *core.Scope) string { return textFor(cx, textSchedulesPresetOnce) }
+
+// SchedulesPresetOnce is the package's SchedulesPresetOnce in the language of msgs.
+func (msgs Messages) SchedulesPresetOnce() string { return msgs.text(textSchedulesPresetOnce) }
+
+// SchedulesAt says "Run at"
+// in the language the app shows under cx.
+func SchedulesAt(cx *core.Scope) string { return textFor(cx, textSchedulesAt) }
+
+// SchedulesAt is the package's SchedulesAt in the language of msgs.
+func (msgs Messages) SchedulesAt() string { return msgs.text(textSchedulesAt) }
+
+// SchedulesOnceAt says "Once · {time}"
+// in the language the app shows under cx.
+func SchedulesOnceAt(cx *core.Scope, time_ string) string { return For(cx).SchedulesOnceAt(time_) }
+
+// SchedulesOnceAt is the package's SchedulesOnceAt in the language of msgs.
+func (msgs Messages) SchedulesOnceAt(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesOnceAt(time_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "schedulesOnceAt", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SchedulesOnceAt; f != nil {
+					return f(time_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "schedulesOnceAt", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SchedulesOnceAt; f != nil {
+					return f(time_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Once · " + msgs.arg(time_)
+		case "ja":
+			return "1回 · " + time_
+		case "zh-Hans":
+			return "一次 · " + time_
+		}
+	}
+}
+
+// SchedulesTimeLimit says "Time limit per run"
+// in the language the app shows under cx.
+func SchedulesTimeLimit(cx *core.Scope) string { return textFor(cx, textSchedulesTimeLimit) }
+
+// SchedulesTimeLimit is the package's SchedulesTimeLimit in the language of msgs.
+func (msgs Messages) SchedulesTimeLimit() string { return msgs.text(textSchedulesTimeLimit) }
+
 // SchedulesInterval says "Interval"
 // in the language the app shows under cx.
 func SchedulesInterval(cx *core.Scope) string { return textFor(cx, textSchedulesInterval) }
@@ -52366,6 +52939,273 @@ func SchedulesWebhookCopied(cx *core.Scope) string { return textFor(cx, textSche
 
 // SchedulesWebhookCopied is the package's SchedulesWebhookCopied in the language of msgs.
 func (msgs Messages) SchedulesWebhookCopied() string { return msgs.text(textSchedulesWebhookCopied) }
+
+// SchedulesWebhookSenderSecret says "From {sender}'s settings"
+// in the language the app shows under cx.
+func SchedulesWebhookSenderSecret(cx *core.Scope, sender string) string {
+	return For(cx).SchedulesWebhookSenderSecret(sender)
+}
+
+// SchedulesWebhookSenderSecret is the package's SchedulesWebhookSenderSecret in the language of msgs.
+func (msgs Messages) SchedulesWebhookSenderSecret(sender string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesWebhookSenderSecret(sender))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "schedulesWebhookSenderSecret", sender); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SchedulesWebhookSenderSecret; f != nil {
+					return f(sender)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "schedulesWebhookSenderSecret", sender); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SchedulesWebhookSenderSecret; f != nil {
+					return f(sender)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "From " + msgs.arg(sender) + "'s settings"
+		case "ja":
+			return sender + " の設定からコピー"
+		case "zh-Hans":
+			return "从 " + sender + " 的设置中复制"
+		}
+	}
+}
+
+// SchedulesWebhookSecretStored says "Stored"
+// in the language the app shows under cx.
+func SchedulesWebhookSecretStored(cx *core.Scope) string {
+	return textFor(cx, textSchedulesWebhookSecretStored)
+}
+
+// SchedulesWebhookSecretStored is the package's SchedulesWebhookSecretStored in the language of msgs.
+func (msgs Messages) SchedulesWebhookSecretStored() string {
+	return msgs.text(textSchedulesWebhookSecretStored)
+}
+
+// SchedulesDeliveries says "Deliveries"
+// in the language the app shows under cx.
+func SchedulesDeliveries(cx *core.Scope) string { return textFor(cx, textSchedulesDeliveries) }
+
+// SchedulesDeliveries is the package's SchedulesDeliveries in the language of msgs.
+func (msgs Messages) SchedulesDeliveries() string { return msgs.text(textSchedulesDeliveries) }
+
+// SchedulesDeliveriesNone says "None in the last week"
+// in the language the app shows under cx.
+func SchedulesDeliveriesNone(cx *core.Scope) string { return textFor(cx, textSchedulesDeliveriesNone) }
+
+// SchedulesDeliveriesNone is the package's SchedulesDeliveriesNone in the language of msgs.
+func (msgs Messages) SchedulesDeliveriesNone() string { return msgs.text(textSchedulesDeliveriesNone) }
+
+// SchedulesDeliveryTest says "Send a test"
+// in the language the app shows under cx.
+func SchedulesDeliveryTest(cx *core.Scope) string { return textFor(cx, textSchedulesDeliveryTest) }
+
+// SchedulesDeliveryTest is the package's SchedulesDeliveryTest in the language of msgs.
+func (msgs Messages) SchedulesDeliveryTest() string { return msgs.text(textSchedulesDeliveryTest) }
+
+// SchedulesWebhookTestLost says "The test did not arrive: {reason}"
+// in the language the app shows under cx.
+func SchedulesWebhookTestLost(cx *core.Scope, reason string) string {
+	return For(cx).SchedulesWebhookTestLost(reason)
+}
+
+// SchedulesWebhookTestLost is the package's SchedulesWebhookTestLost in the language of msgs.
+func (msgs Messages) SchedulesWebhookTestLost(reason string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SchedulesWebhookTestLost(reason))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "schedulesWebhookTestLost", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SchedulesWebhookTestLost; f != nil {
+					return f(reason)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "schedulesWebhookTestLost", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SchedulesWebhookTestLost; f != nil {
+					return f(reason)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The test did not arrive: " + msgs.arg(reason)
+		case "ja":
+			return "テストが届きませんでした：" + reason
+		case "zh-Hans":
+			return "测试没有送达：" + reason
+		}
+	}
+}
+
+// SchedulesDeliveryTestPassed says "Test passed"
+// in the language the app shows under cx.
+func SchedulesDeliveryTestPassed(cx *core.Scope) string {
+	return textFor(cx, textSchedulesDeliveryTestPassed)
+}
+
+// SchedulesDeliveryTestPassed is the package's SchedulesDeliveryTestPassed in the language of msgs.
+func (msgs Messages) SchedulesDeliveryTestPassed() string {
+	return msgs.text(textSchedulesDeliveryTestPassed)
+}
+
+// SchedulesDeliveryStarted says "Started"
+// in the language the app shows under cx.
+func SchedulesDeliveryStarted(cx *core.Scope) string {
+	return textFor(cx, textSchedulesDeliveryStarted)
+}
+
+// SchedulesDeliveryStarted is the package's SchedulesDeliveryStarted in the language of msgs.
+func (msgs Messages) SchedulesDeliveryStarted() string {
+	return msgs.text(textSchedulesDeliveryStarted)
+}
+
+// SchedulesDeliveryDuplicate says "Repeated"
+// in the language the app shows under cx.
+func SchedulesDeliveryDuplicate(cx *core.Scope) string {
+	return textFor(cx, textSchedulesDeliveryDuplicate)
+}
+
+// SchedulesDeliveryDuplicate is the package's SchedulesDeliveryDuplicate in the language of msgs.
+func (msgs Messages) SchedulesDeliveryDuplicate() string {
+	return msgs.text(textSchedulesDeliveryDuplicate)
+}
+
+// SchedulesDeliveryFiltered says "Other event"
+// in the language the app shows under cx.
+func SchedulesDeliveryFiltered(cx *core.Scope) string {
+	return textFor(cx, textSchedulesDeliveryFiltered)
+}
+
+// SchedulesDeliveryFiltered is the package's SchedulesDeliveryFiltered in the language of msgs.
+func (msgs Messages) SchedulesDeliveryFiltered() string {
+	return msgs.text(textSchedulesDeliveryFiltered)
+}
+
+// SchedulesDeliveryPaused says "Paused"
+// in the language the app shows under cx.
+func SchedulesDeliveryPaused(cx *core.Scope) string { return textFor(cx, textSchedulesDeliveryPaused) }
+
+// SchedulesDeliveryPaused is the package's SchedulesDeliveryPaused in the language of msgs.
+func (msgs Messages) SchedulesDeliveryPaused() string { return msgs.text(textSchedulesDeliveryPaused) }
+
+// SchedulesDeliveryPing says "Checked"
+// in the language the app shows under cx.
+func SchedulesDeliveryPing(cx *core.Scope) string { return textFor(cx, textSchedulesDeliveryPing) }
+
+// SchedulesDeliveryPing is the package's SchedulesDeliveryPing in the language of msgs.
+func (msgs Messages) SchedulesDeliveryPing() string { return msgs.text(textSchedulesDeliveryPing) }
+
+// SchedulesDeliveryRefused says "Refused"
+// in the language the app shows under cx.
+func SchedulesDeliveryRefused(cx *core.Scope) string {
+	return textFor(cx, textSchedulesDeliveryRefused)
+}
+
+// SchedulesDeliveryRefused is the package's SchedulesDeliveryRefused in the language of msgs.
+func (msgs Messages) SchedulesDeliveryRefused() string {
+	return msgs.text(textSchedulesDeliveryRefused)
+}
+
+// SchedulesRefusedNoSecret says "The secret is missing"
+// in the language the app shows under cx.
+func SchedulesRefusedNoSecret(cx *core.Scope) string {
+	return textFor(cx, textSchedulesRefusedNoSecret)
+}
+
+// SchedulesRefusedNoSecret is the package's SchedulesRefusedNoSecret in the language of msgs.
+func (msgs Messages) SchedulesRefusedNoSecret() string {
+	return msgs.text(textSchedulesRefusedNoSecret)
+}
+
+// SchedulesRefusedUnsigned says "No signature"
+// in the language the app shows under cx.
+func SchedulesRefusedUnsigned(cx *core.Scope) string {
+	return textFor(cx, textSchedulesRefusedUnsigned)
+}
+
+// SchedulesRefusedUnsigned is the package's SchedulesRefusedUnsigned in the language of msgs.
+func (msgs Messages) SchedulesRefusedUnsigned() string {
+	return msgs.text(textSchedulesRefusedUnsigned)
+}
+
+// SchedulesRefusedSignature says "Signed with another secret"
+// in the language the app shows under cx.
+func SchedulesRefusedSignature(cx *core.Scope) string {
+	return textFor(cx, textSchedulesRefusedSignature)
+}
+
+// SchedulesRefusedSignature is the package's SchedulesRefusedSignature in the language of msgs.
+func (msgs Messages) SchedulesRefusedSignature() string {
+	return msgs.text(textSchedulesRefusedSignature)
+}
+
+// SchedulesRefusedStale says "Signed more than 5 minutes ago"
+// in the language the app shows under cx.
+func SchedulesRefusedStale(cx *core.Scope) string { return textFor(cx, textSchedulesRefusedStale) }
+
+// SchedulesRefusedStale is the package's SchedulesRefusedStale in the language of msgs.
+func (msgs Messages) SchedulesRefusedStale() string { return msgs.text(textSchedulesRefusedStale) }
+
+// SchedulesRefusedTooLarge says "Larger than 1 MB"
+// in the language the app shows under cx.
+func SchedulesRefusedTooLarge(cx *core.Scope) string {
+	return textFor(cx, textSchedulesRefusedTooLarge)
+}
+
+// SchedulesRefusedTooLarge is the package's SchedulesRefusedTooLarge in the language of msgs.
+func (msgs Messages) SchedulesRefusedTooLarge() string {
+	return msgs.text(textSchedulesRefusedTooLarge)
+}
+
+// SchedulesRefusedRate says "Too many deliveries"
+// in the language the app shows under cx.
+func SchedulesRefusedRate(cx *core.Scope) string { return textFor(cx, textSchedulesRefusedRate) }
+
+// SchedulesRefusedRate is the package's SchedulesRefusedRate in the language of msgs.
+func (msgs Messages) SchedulesRefusedRate() string { return msgs.text(textSchedulesRefusedRate) }
+
+// SchedulesRefusedFull says "Too many events are waiting"
+// in the language the app shows under cx.
+func SchedulesRefusedFull(cx *core.Scope) string { return textFor(cx, textSchedulesRefusedFull) }
+
+// SchedulesRefusedFull is the package's SchedulesRefusedFull in the language of msgs.
+func (msgs Messages) SchedulesRefusedFull() string { return msgs.text(textSchedulesRefusedFull) }
+
+// SchedulesRefusedFailed says "The run could not start"
+// in the language the app shows under cx.
+func SchedulesRefusedFailed(cx *core.Scope) string { return textFor(cx, textSchedulesRefusedFailed) }
+
+// SchedulesRefusedFailed is the package's SchedulesRefusedFailed in the language of msgs.
+func (msgs Messages) SchedulesRefusedFailed() string { return msgs.text(textSchedulesRefusedFailed) }
 
 // SchedulesPRTrigger says "Pull request"
 // in the language the app shows under cx.
@@ -54691,6 +55531,175 @@ func QuitGuardKeepDaemon(cx *core.Scope) string { return textFor(cx, textQuitGua
 
 // QuitGuardKeepDaemon is the package's QuitGuardKeepDaemon in the language of msgs.
 func (msgs Messages) QuitGuardKeepDaemon() string { return msgs.text(textQuitGuardKeepDaemon) }
+
+// DaemonHome says "Kaji home"
+// in the language the app shows under cx.
+func DaemonHome(cx *core.Scope) string { return textFor(cx, textDaemonHome) }
+
+// DaemonHome is the package's DaemonHome in the language of msgs.
+func (msgs Messages) DaemonHome() string { return msgs.text(textDaemonHome) }
+
+// DaemonHomeElsewhere says "This computer's daemon keeps its sessions in {home}"
+// in the language the app shows under cx.
+func DaemonHomeElsewhere(cx *core.Scope, home string) string {
+	return For(cx).DaemonHomeElsewhere(home)
+}
+
+// DaemonHomeElsewhere is the package's DaemonHomeElsewhere in the language of msgs.
+func (msgs Messages) DaemonHomeElsewhere(home string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonHomeElsewhere(home))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "daemonHomeElsewhere", home); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DaemonHomeElsewhere; f != nil {
+					return f(home)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "daemonHomeElsewhere", home); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DaemonHomeElsewhere; f != nil {
+					return f(home)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This computer's daemon keeps its sessions in " + msgs.arg(home)
+		case "ja":
+			return "このコンピューターのデーモンはセッションを " + home + " に保存しています"
+		case "zh-Hans":
+			return "这台电脑的守护进程把会话保存在 " + home
+		}
+	}
+}
+
+// DaemonHomeOwn says "Use own home"
+// in the language the app shows under cx.
+func DaemonHomeOwn(cx *core.Scope) string { return textFor(cx, textDaemonHomeOwn) }
+
+// DaemonHomeOwn is the package's DaemonHomeOwn in the language of msgs.
+func (msgs Messages) DaemonHomeOwn() string { return msgs.text(textDaemonHomeOwn) }
+
+// DaemonHomeOwnDetail says "This app also has a home of its own, {home}"
+// in the language the app shows under cx.
+func DaemonHomeOwnDetail(cx *core.Scope, home string) string {
+	return For(cx).DaemonHomeOwnDetail(home)
+}
+
+// DaemonHomeOwnDetail is the package's DaemonHomeOwnDetail in the language of msgs.
+func (msgs Messages) DaemonHomeOwnDetail(home string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonHomeOwnDetail(home))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "daemonHomeOwnDetail", home); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DaemonHomeOwnDetail; f != nil {
+					return f(home)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "daemonHomeOwnDetail", home); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DaemonHomeOwnDetail; f != nil {
+					return f(home)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This app also has a home of its own, " + msgs.arg(home)
+		case "ja":
+			return "このアプリには独自のホーム " + home + " もあります"
+		case "zh-Hans":
+			return "此应用还有自己的主目录 " + home
+		}
+	}
+}
+
+// DaemonElsewhereTitle says "This app shows another daemon"
+// in the language the app shows under cx.
+func DaemonElsewhereTitle(cx *core.Scope) string { return textFor(cx, textDaemonElsewhereTitle) }
+
+// DaemonElsewhereTitle is the package's DaemonElsewhereTitle in the language of msgs.
+func (msgs Messages) DaemonElsewhereTitle() string { return msgs.text(textDaemonElsewhereTitle) }
+
+// DaemonElsewhereDetail says "This computer's daemon, which also runs the sessions started from the terminal and other computers, uses {home}. This app uses {current}."
+// in the language the app shows under cx.
+func DaemonElsewhereDetail(cx *core.Scope, home string, current string) string {
+	return For(cx).DaemonElsewhereDetail(home, current)
+}
+
+// DaemonElsewhereDetail is the package's DaemonElsewhereDetail in the language of msgs.
+func (msgs Messages) DaemonElsewhereDetail(home string, current string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonElsewhereDetail(home, current))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "daemonElsewhereDetail", home, current); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DaemonElsewhereDetail; f != nil {
+					return f(home, current)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "daemonElsewhereDetail", home, current); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DaemonElsewhereDetail; f != nil {
+					return f(home, current)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This computer's daemon, which also runs the sessions started from the terminal and other computers, uses " + msgs.arg(home) + ". This app uses " + msgs.arg(current) + "."
+		case "ja":
+			return "ターミナルや他のコンピューターから開始したセッションは、" + home + " を使うこのコンピューターのデーモンで実行されています。このアプリは " + current + " を使っています。"
+		case "zh-Hans":
+			return "从终端和其他电脑启动的会话运行在这台电脑的守护进程里，它使用 " + home + "；此应用使用的是 " + current + "。"
+		}
+	}
+}
+
+// DaemonElsewhereSwitch says "Switch"
+// in the language the app shows under cx.
+func DaemonElsewhereSwitch(cx *core.Scope) string { return textFor(cx, textDaemonElsewhereSwitch) }
+
+// DaemonElsewhereSwitch is the package's DaemonElsewhereSwitch in the language of msgs.
+func (msgs Messages) DaemonElsewhereSwitch() string { return msgs.text(textDaemonElsewhereSwitch) }
 
 // DaemonRunAsService says "Run as a login service"
 // in the language the app shows under cx.
@@ -57070,6 +58079,33 @@ func BrowserDownloadPageClosed(cx *core.Scope) string {
 func (msgs Messages) BrowserDownloadPageClosed() string {
 	return msgs.text(textBrowserDownloadPageClosed)
 }
+
+// BrowserLoadFailed says "This page could not be loaded"
+// in the language the app shows under cx.
+//
+// Title in place of a page; its address and the system's reason follow.
+func BrowserLoadFailed(cx *core.Scope) string { return textFor(cx, textBrowserLoadFailed) }
+
+// BrowserLoadFailed is the package's BrowserLoadFailed in the language of msgs.
+func (msgs Messages) BrowserLoadFailed() string { return msgs.text(textBrowserLoadFailed) }
+
+// BrowserRecentPages says "Recent pages"
+// in the language the app shows under cx.
+//
+// Names the list under the address of the browser.
+func BrowserRecentPages(cx *core.Scope) string { return textFor(cx, textBrowserRecentPages) }
+
+// BrowserRecentPages is the package's BrowserRecentPages in the language of msgs.
+func (msgs Messages) BrowserRecentPages() string { return msgs.text(textBrowserRecentPages) }
+
+// BrowserForgetPage says "Forget this page"
+// in the language the app shows under cx.
+//
+// Takes a page off the list of recent ones.
+func BrowserForgetPage(cx *core.Scope) string { return textFor(cx, textBrowserForgetPage) }
+
+// BrowserForgetPage is the package's BrowserForgetPage in the language of msgs.
+func (msgs Messages) BrowserForgetPage() string { return msgs.text(textBrowserForgetPage) }
 
 // BrowserDownloadsHeld says "{address} wants to download more files"
 // in the language the app shows under cx.
@@ -66271,6 +67307,274 @@ func (msgs Messages) BotsConnectorTargetPlaceholder() string {
 	return msgs.text(textBotsConnectorTargetPlaceholder)
 }
 
+// BotsTelegramToken says "Token from @BotFather"
+// in the language the app shows under cx.
+func BotsTelegramToken(cx *core.Scope) string { return textFor(cx, textBotsTelegramToken) }
+
+// BotsTelegramToken is the package's BotsTelegramToken in the language of msgs.
+func (msgs Messages) BotsTelegramToken() string { return msgs.text(textBotsTelegramToken) }
+
+// BotsDiscordToken says "Bot token from the Discord Developer Portal"
+// in the language the app shows under cx.
+func BotsDiscordToken(cx *core.Scope) string { return textFor(cx, textBotsDiscordToken) }
+
+// BotsDiscordToken is the package's BotsDiscordToken in the language of msgs.
+func (msgs Messages) BotsDiscordToken() string { return msgs.text(textBotsDiscordToken) }
+
+// BotsChatOpen says "Open in {service}"
+// in the language the app shows under cx.
+func BotsChatOpen(cx *core.Scope, service string) string { return For(cx).BotsChatOpen(service) }
+
+// BotsChatOpen is the package's BotsChatOpen in the language of msgs.
+func (msgs Messages) BotsChatOpen(service string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsChatOpen(service))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsChatOpen", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsChatOpen; f != nil {
+					return f(service)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsChatOpen", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsChatOpen; f != nil {
+					return f(service)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Open in " + msgs.arg(service)
+		case "ja":
+			return service + " で開く"
+		case "zh-Hans":
+			return "在 " + service + " 中打开"
+		}
+	}
+}
+
+// BotsChatTarget says "Chat ID, to answer in one chat only"
+// in the language the app shows under cx.
+func BotsChatTarget(cx *core.Scope) string { return textFor(cx, textBotsChatTarget) }
+
+// BotsChatTarget is the package's BotsChatTarget in the language of msgs.
+func (msgs Messages) BotsChatTarget() string { return msgs.text(textBotsChatTarget) }
+
+// BotsChatHint says "Write to {name} in {service}, or mention it in a group"
+// in the language the app shows under cx.
+func BotsChatHint(cx *core.Scope, name string, service string) string {
+	return For(cx).BotsChatHint(name, service)
+}
+
+// BotsChatHint is the package's BotsChatHint in the language of msgs.
+func (msgs Messages) BotsChatHint(name string, service string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsChatHint(name, service))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsChatHint", name, service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsChatHint; f != nil {
+					return f(name, service)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsChatHint", name, service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsChatHint; f != nil {
+					return f(name, service)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Write to " + msgs.arg(name) + " in " + msgs.arg(service) + ", or mention it in a group"
+		case "ja":
+			return service + " で " + name + " にメッセージを送るか、グループでメンション"
+		case "zh-Hans":
+			return "在 " + service + " 中给 " + name + " 发消息，或在群组中提及它"
+		}
+	}
+}
+
+// BotsChatConnecting says "Connecting to {service}"
+// in the language the app shows under cx.
+func BotsChatConnecting(cx *core.Scope, service string) string {
+	return For(cx).BotsChatConnecting(service)
+}
+
+// BotsChatConnecting is the package's BotsChatConnecting in the language of msgs.
+func (msgs Messages) BotsChatConnecting(service string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsChatConnecting(service))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsChatConnecting", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsChatConnecting; f != nil {
+					return f(service)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsChatConnecting", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsChatConnecting; f != nil {
+					return f(service)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Connecting to " + msgs.arg(service)
+		case "ja":
+			return service + " に接続中"
+		case "zh-Hans":
+			return "正在连接 " + service
+		}
+	}
+}
+
+// BotsConnectorRefused says "{name} wants to ask"
+// in the language the app shows under cx.
+func BotsConnectorRefused(cx *core.Scope, name string) string {
+	return For(cx).BotsConnectorRefused(name)
+}
+
+// BotsConnectorRefused is the package's BotsConnectorRefused in the language of msgs.
+func (msgs Messages) BotsConnectorRefused(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsConnectorRefused(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsConnectorRefused", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsConnectorRefused; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsConnectorRefused", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsConnectorRefused; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " wants to ask"
+		case "ja":
+			return name + " が質問しようとしています"
+		case "zh-Hans":
+			return name + " 想要提问"
+		}
+	}
+}
+
+// BotsConnectorAllow says "Allow"
+// in the language the app shows under cx.
+func BotsConnectorAllow(cx *core.Scope) string { return textFor(cx, textBotsConnectorAllow) }
+
+// BotsConnectorAllow is the package's BotsConnectorAllow in the language of msgs.
+func (msgs Messages) BotsConnectorAllow() string { return msgs.text(textBotsConnectorAllow) }
+
+// BotsChatTokenRefused says "{service} refused the token."
+// in the language the app shows under cx.
+func BotsChatTokenRefused(cx *core.Scope, service string) string {
+	return For(cx).BotsChatTokenRefused(service)
+}
+
+// BotsChatTokenRefused is the package's BotsChatTokenRefused in the language of msgs.
+func (msgs Messages) BotsChatTokenRefused(service string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsChatTokenRefused(service))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsChatTokenRefused", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsChatTokenRefused; f != nil {
+					return f(service)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsChatTokenRefused", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsChatTokenRefused; f != nil {
+					return f(service)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(service) + " refused the token."
+		case "ja":
+			return service + " がトークンを拒否しました。"
+		case "zh-Hans":
+			return service + " 拒绝了此令牌。"
+		}
+	}
+}
+
+// BotsChatTaken says "Another program already receives the messages of this bot."
+// in the language the app shows under cx.
+func BotsChatTaken(cx *core.Scope) string { return textFor(cx, textBotsChatTaken) }
+
+// BotsChatTaken is the package's BotsChatTaken in the language of msgs.
+func (msgs Messages) BotsChatTaken() string { return msgs.text(textBotsChatTaken) }
+
 // BotsAccessPrincipalPlaceholder says "U12345 or @username"
 // in the language the app shows under cx.
 func BotsAccessPrincipalPlaceholder(cx *core.Scope) string {
@@ -69133,6 +70437,13 @@ func RemoteDesktopOptions(cx *core.Scope) string { return textFor(cx, textRemote
 // RemoteDesktopOptions is the package's RemoteDesktopOptions in the language of msgs.
 func (msgs Messages) RemoteDesktopOptions() string { return msgs.text(textRemoteDesktopOptions) }
 
+// RemoteDesktopSound says "Sound"
+// in the language the app shows under cx.
+func RemoteDesktopSound(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSound) }
+
+// RemoteDesktopSound is the package's RemoteDesktopSound in the language of msgs.
+func (msgs Messages) RemoteDesktopSound() string { return msgs.text(textRemoteDesktopSound) }
+
 // RemoteDesktopSharp says "Stay sharp on a slow connection"
 // in the language the app shows under cx.
 func RemoteDesktopSharp(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSharp) }
@@ -69193,6 +70504,62 @@ func RemoteDesktopKeyboard(cx *core.Scope) string { return textFor(cx, textRemot
 
 // RemoteDesktopKeyboard is the package's RemoteDesktopKeyboard in the language of msgs.
 func (msgs Messages) RemoteDesktopKeyboard() string { return msgs.text(textRemoteDesktopKeyboard) }
+
+// RemoteDesktopUndo says "Undo"
+// in the language the app shows under cx.
+func RemoteDesktopUndo(cx *core.Scope) string { return textFor(cx, textRemoteDesktopUndo) }
+
+// RemoteDesktopUndo is the package's RemoteDesktopUndo in the language of msgs.
+func (msgs Messages) RemoteDesktopUndo() string { return msgs.text(textRemoteDesktopUndo) }
+
+// RemoteDesktopRedo says "Redo"
+// in the language the app shows under cx.
+func RemoteDesktopRedo(cx *core.Scope) string { return textFor(cx, textRemoteDesktopRedo) }
+
+// RemoteDesktopRedo is the package's RemoteDesktopRedo in the language of msgs.
+func (msgs Messages) RemoteDesktopRedo() string { return msgs.text(textRemoteDesktopRedo) }
+
+// RemoteDesktopCut says "Cut"
+// in the language the app shows under cx.
+func RemoteDesktopCut(cx *core.Scope) string { return textFor(cx, textRemoteDesktopCut) }
+
+// RemoteDesktopCut is the package's RemoteDesktopCut in the language of msgs.
+func (msgs Messages) RemoteDesktopCut() string { return msgs.text(textRemoteDesktopCut) }
+
+// RemoteDesktopCopy says "Copy"
+// in the language the app shows under cx.
+func RemoteDesktopCopy(cx *core.Scope) string { return textFor(cx, textRemoteDesktopCopy) }
+
+// RemoteDesktopCopy is the package's RemoteDesktopCopy in the language of msgs.
+func (msgs Messages) RemoteDesktopCopy() string { return msgs.text(textRemoteDesktopCopy) }
+
+// RemoteDesktopPaste says "Paste"
+// in the language the app shows under cx.
+func RemoteDesktopPaste(cx *core.Scope) string { return textFor(cx, textRemoteDesktopPaste) }
+
+// RemoteDesktopPaste is the package's RemoteDesktopPaste in the language of msgs.
+func (msgs Messages) RemoteDesktopPaste() string { return msgs.text(textRemoteDesktopPaste) }
+
+// RemoteDesktopSelectAll says "Select all"
+// in the language the app shows under cx.
+func RemoteDesktopSelectAll(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSelectAll) }
+
+// RemoteDesktopSelectAll is the package's RemoteDesktopSelectAll in the language of msgs.
+func (msgs Messages) RemoteDesktopSelectAll() string { return msgs.text(textRemoteDesktopSelectAll) }
+
+// RemoteDesktopSwitchApp says "Switch app"
+// in the language the app shows under cx.
+func RemoteDesktopSwitchApp(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSwitchApp) }
+
+// RemoteDesktopSwitchApp is the package's RemoteDesktopSwitchApp in the language of msgs.
+func (msgs Messages) RemoteDesktopSwitchApp() string { return msgs.text(textRemoteDesktopSwitchApp) }
+
+// RemoteDesktopSearch says "Search"
+// in the language the app shows under cx.
+func RemoteDesktopSearch(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSearch) }
+
+// RemoteDesktopSearch is the package's RemoteDesktopSearch in the language of msgs.
+func (msgs Messages) RemoteDesktopSearch() string { return msgs.text(textRemoteDesktopSearch) }
 
 // RemoteDesktopDismiss says "Dismiss"
 // in the language the app shows under cx.
@@ -73423,13 +74790,6 @@ func DockIconMidnight(cx *core.Scope) string { return textFor(cx, textDockIconMi
 
 // DockIconMidnight is the package's DockIconMidnight in the language of msgs.
 func (msgs Messages) DockIconMidnight() string { return msgs.text(textDockIconMidnight) }
-
-// DockIconClassic says "Classic"
-// in the language the app shows under cx.
-func DockIconClassic(cx *core.Scope) string { return textFor(cx, textDockIconClassic) }
-
-// DockIconClassic is the package's DockIconClassic in the language of msgs.
-func (msgs Messages) DockIconClassic() string { return msgs.text(textDockIconClassic) }
 
 // StudioTurnCeiling says "Turn ceiling"
 // in the language the app shows under cx.
@@ -82176,6 +83536,13 @@ func PhThreadCost(cx *core.Scope) string { return textFor(cx, textPhThreadCost) 
 // PhThreadCost is the package's PhThreadCost in the language of msgs.
 func (msgs Messages) PhThreadCost() string { return msgs.text(textPhThreadCost) }
 
+// PhThreadYourMessages says "Your messages"
+// in the language the app shows under cx.
+func PhThreadYourMessages(cx *core.Scope) string { return textFor(cx, textPhThreadYourMessages) }
+
+// PhThreadYourMessages is the package's PhThreadYourMessages in the language of msgs.
+func (msgs Messages) PhThreadYourMessages() string { return msgs.text(textPhThreadYourMessages) }
+
 // PhThreadDetails says "Details"
 // in the language the app shows under cx.
 func PhThreadDetails(cx *core.Scope) string { return textFor(cx, textPhThreadDetails) }
@@ -85890,6 +87257,20 @@ func OfficeEditText(cx *core.Scope) string { return textFor(cx, textOfficeEditTe
 
 // OfficeEditText is the package's OfficeEditText in the language of msgs.
 func (msgs Messages) OfficeEditText() string { return msgs.text(textOfficeEditText) }
+
+// BrowserEditAddress says "Edit Address"
+// in the language the app shows under cx.
+func BrowserEditAddress(cx *core.Scope) string { return textFor(cx, textBrowserEditAddress) }
+
+// BrowserEditAddress is the package's BrowserEditAddress in the language of msgs.
+func (msgs Messages) BrowserEditAddress() string { return msgs.text(textBrowserEditAddress) }
+
+// BrowserReloadPage says "Reload Page"
+// in the language the app shows under cx.
+func BrowserReloadPage(cx *core.Scope) string { return textFor(cx, textBrowserReloadPage) }
+
+// BrowserReloadPage is the package's BrowserReloadPage in the language of msgs.
+func (msgs Messages) BrowserReloadPage() string { return msgs.text(textBrowserReloadPage) }
 
 // BrowserReopenTab says "Reopen Closed Browser Tab"
 // in the language the app shows under cx.

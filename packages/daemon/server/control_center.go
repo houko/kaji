@@ -9,6 +9,7 @@ import (
 	"errors"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -63,6 +64,14 @@ type controlCenter struct {
 	lastDigest string
 	// merges are the merged pull requests that hosts reported and takeMerges has to pass on.
 	merges []repowatch.Event
+	// saved is what the last run knew of the hosts, until they are watched again (control_state.go).
+	saved map[string]savedControlHost
+	// resumeAt is when this daemon's own sessions are compared with resume, their states at the end of the last run, and atStart has those they had when this one began.
+	resumeAt        time.Time
+	resume, atStart map[string]protocol.ControlSession
+	saveMu          sync.Mutex
+	// written is the content of the state file.
+	written []byte
 }
 
 // controlHost is the last known state of one daemon.
@@ -84,8 +93,12 @@ type controlHost struct {
 	offline         *time.Timer
 	reportedOffline bool
 
+	// stopped holds since when a session is waiting_input that was in another state before, until that is reported.
+	stopped map[string]time.Time
 	// escalated holds, by session, the request that session.stuck was sent for.
 	escalated map[string]time.Time
+	// diskLow is the worst level that was sent for the disk during the shortage.
+	diskLow string
 	// underPressure is what host.pressure said last, and pressureChanged since when load says otherwise; zero while they agree.
 	underPressure   bool
 	pressureChanged time.Time
@@ -129,7 +142,7 @@ func newControlCenter(d *Daemon, sessions []protocol.ControlSession) *controlCen
 	serverID := d.cfgMgr.ServerID()
 	c := &controlCenter{
 		d:              d,
-		sender:         eventhooks.New(serverID, func() protocol.EventWebhookConfig { return d.cfgMgr.Config().ControlCenter.Webhook() }, d.logger()),
+		sender:         eventhooks.New(serverID, filepath.Join(d.cfgMgr.HomeDir(), "control-webhook-queue.json"), func() protocol.EventWebhookConfig { return d.cfgMgr.Config().ControlCenter.Webhook() }, d.logger()),
 		local:          &controlHost{serverID: serverID, name: cmp.Or(name, "this daemon"), online: true, load: &protocol.HookHost{Level: protocol.PressureNone}, gc: d.gc.lastFreed()},
 		hosts:          map[string]*controlHost{},
 		hostByServerID: map[string]*controlHost{},
@@ -147,6 +160,7 @@ func newControlCenter(d *Daemon, sessions []protocol.ControlSession) *controlCen
 	}
 	c.local.setSessions(sessions)
 	c.syncTasksLocked(c.local)
+	c.loadState(time.Now())
 	return c
 }
 
@@ -163,6 +177,7 @@ func (c *controlCenter) start() {
 			case now := <-t.C:
 				c.d.pages.sync()
 				c.tick(now)
+				c.saveState()
 			}
 		}
 	}()
@@ -176,6 +191,7 @@ func (c *controlCenter) close() {
 		h.stopTimer()
 	}
 	c.mu.Unlock()
+	c.saveState()
 	c.sender.Close(eventHookCloseGrace)
 }
 
@@ -195,7 +211,9 @@ func (c *controlCenter) tick(now time.Time) {
 	// The config was validated when it was read.
 	interval, _ := cfg.Digest()
 	c.mu.Lock()
+	c.resumeLocalLocked(now)
 	for _, h := range c.hostsLocked() {
+		c.stoppedLocked(h, now)
 		c.escalateLocked(h, cfg, now)
 		c.pressureLocked(h, cfg, now)
 	}
@@ -220,6 +238,22 @@ func (c *controlCenter) tick(now time.Time) {
 		if n := len(digest.PullRequests); n > 0 {
 			// The next periodic digest has only newer ones.
 			c.d.pulls.watcher.Forget(digest.PullRequests[n-1].ID)
+		}
+	}
+}
+
+// stoppedLocked sends session.question for the sessions of h that came to a stop and go on only when somebody says so. It waits for a moment, as a session looks like that too until its daemon has taken it up again after a restart.
+func (c *controlCenter) stoppedLocked(h *controlHost, now time.Time) {
+	if !c.current(h) {
+		return
+	}
+	for id, since := range h.stopped {
+		if now.Sub(since) < controlResumeAfter {
+			continue
+		}
+		delete(h.stopped, id)
+		if s, ok := h.sessions[id]; ok {
+			c.sendLocked(h, protocol.HookEvent{ID: uuid.NewString(), Time: now.UTC(), Type: protocol.HookSessionQuestion, Session: &s.HookSession, State: s.State})
 		}
 	}
 }
@@ -261,7 +295,15 @@ func waitingSessions(h *controlHost) []protocol.ControlSession {
 	return out
 }
 
-// pressureLocked sends host.pressure once h has been at a level to report for long enough, and again once it has been below it for as long. What happens in between is noise.
+// diskLevel is the level of load when the machine is short of disk, else empty.
+func diskLevel(load *protocol.HookHost) string {
+	if load.Pressure == nil || load.Pressure.Kind != protocol.PressureDisk {
+		return ""
+	}
+	return load.Level
+}
+
+// pressureLocked sends host.pressure once h has been at a level to report for long enough, and again once it has been below it for as long. What happens in between is noise. A full disk is not: it does not pass by itself, so a low one is sent at once, and once more when it gets severe.
 func (c *controlCenter) pressureLocked(h *controlHost, cfg protocol.ControlCenterConfig, now time.Time) {
 	if !c.current(h) || !c.sender.Wants(protocol.HookHostPressure) {
 		return
@@ -270,7 +312,13 @@ func (c *controlCenter) pressureLocked(h *controlHost, cfg protocol.ControlCente
 	if load == nil {
 		load = &protocol.HookHost{Level: protocol.PressureNone}
 	}
-	under := cfg.ReportsPressure(load.Level)
+	disk := diskLevel(load)
+	if disk != "" && disk != h.diskLow && h.diskLow != protocol.PressureSevere {
+		h.diskLow, h.underPressure, h.pressureChanged = disk, true, time.Time{}
+		c.sendLocked(h, protocol.HookEvent{Type: protocol.HookHostPressure, Host: load})
+		return
+	}
+	under := disk != "" || cfg.ReportsPressure(load.Level)
 	if under == h.underPressure {
 		h.pressureChanged = time.Time{}
 		return
@@ -280,6 +328,9 @@ func (c *controlCenter) pressureLocked(h *controlHost, cfg protocol.ControlCente
 	}
 	if after, _ := cfg.PressureSustain(); now.Sub(h.pressureChanged) >= after {
 		h.underPressure, h.pressureChanged = under, time.Time{}
+		if !under {
+			h.diskLow = ""
+		}
 		c.sendLocked(h, protocol.HookEvent{Type: protocol.HookHostPressure, Host: load})
 	}
 }
@@ -336,7 +387,17 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 		if known && last.State == ev.State {
 			return
 		}
+		delete(h.stopped, ev.Session.ID)
+		if known && ev.State == protocol.HookStateWaitingInput {
+			if h.stopped == nil {
+				h.stopped = map[string]time.Time{}
+			}
+			h.stopped[ev.Session.ID] = time.Now()
+		}
+	case protocol.HookSessionFinished, protocol.HookSessionIdle:
+		c.readSoon(ev)
 	case protocol.HookSessionFailed:
+		c.readSoon(ev)
 		// The session goes on by itself, and how that ends is reported.
 		if ev.Turn != nil && ev.Turn.Continues {
 			return
@@ -352,6 +413,13 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 	if ev.Type == protocol.HookSessionState && ev.State == protocol.HookStateNeedsInput {
 		ev.Type, ev.ID = protocol.HookSessionQuestion, uuid.NewString()
 		c.sendLocked(h, ev)
+	}
+}
+
+// readSoon has the pull requests of the session's repository read now. The end of a turn is when a session has most likely opened or merged one.
+func (c *controlCenter) readSoon(ev protocol.HookEvent) {
+	if ev.Session != nil && ev.Session.Repository != "" {
+		c.d.pulls.watcher.Soon(ev.Session.Repository)
 	}
 }
 
@@ -403,6 +471,7 @@ func (c *controlCenter) hostsChanged() {
 		h := c.hosts[ch.ID]
 		if h == nil {
 			h = &controlHost{id: ch.ID, sessions: map[string]protocol.ControlSession{}}
+			c.restoreLocked(h, ch.ServerID)
 			c.hosts[ch.ID] = h
 		}
 		h.name, h.serverID = cmp.Or(ch.Name, ch.ID), ch.ServerID
@@ -433,6 +502,10 @@ func (c *controlCenter) hostsChanged() {
 			h.cli = nil
 			delete(c.hosts, id)
 		}
+	}
+	if c.enabled {
+		// What is left is of hosts that were removed.
+		c.saved = nil
 	}
 	c.rebuildHostServerIndexLocked()
 }
@@ -534,19 +607,24 @@ func (c *controlCenter) reconcileLocked(h *controlHost, res protocol.ControlWatc
 			h.put(s, last, time.Now())
 			continue
 		}
-		ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &s.HookSession, State: s.State, PreviousState: last.State, NeedsInputSince: s.NeedsInputSince}
-		c.emitLocked(h, ev)
-		if s.State == protocol.HookStateFailed {
-			ev.Type = protocol.HookSessionFailed
-			c.emitLocked(h, ev)
-		}
-		if known && s.State == protocol.HookStateDone {
-			ev.Type = protocol.HookSessionIdle
-			c.emitLocked(h, ev)
-		}
+		c.changedLocked(h, s, last, known)
 	}
 	for _, s := range gone {
 		c.emitLocked(h, protocol.HookEvent{Type: protocol.HookSessionState, Session: &s.HookSession, State: protocol.HookStateArchived, PreviousState: s.State})
+	}
+}
+
+// changedLocked reports that a session is in another state than the last known one, whose events are lost.
+func (c *controlCenter) changedLocked(h *controlHost, s, last protocol.ControlSession, known bool) {
+	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &s.HookSession, State: s.State, PreviousState: last.State, NeedsInputSince: s.NeedsInputSince}
+	c.emitLocked(h, ev)
+	if s.State == protocol.HookStateFailed {
+		ev.Type = protocol.HookSessionFailed
+		c.emitLocked(h, ev)
+	}
+	if known && s.State == protocol.HookStateDone {
+		ev.Type = protocol.HookSessionIdle
+		c.emitLocked(h, ev)
 	}
 }
 
@@ -580,9 +658,19 @@ func (c *controlCenter) applyLocked(h *controlHost, ce protocol.ControlEvent) {
 		return
 	}
 	switch {
-	case ev.Type == protocol.HookHostPressure && ev.Host == nil,
-		ev.Type == protocol.HookHostGC && ev.GC == nil,
-		ev.Type != protocol.HookHostPressure && ev.Type != protocol.HookHostGC && ev.Session == nil:
+	case ev.Type == protocol.HookHostPressure:
+		if ev.Host == nil {
+			return
+		}
+	case ev.Type == protocol.HookHostGC:
+		if ev.GC == nil {
+			return
+		}
+	case slices.Contains(protocol.RolloutEventTypes, ev.Type):
+		if ev.Rollout == nil {
+			return
+		}
+	case ev.Session == nil:
 		return
 	case slices.Contains(protocol.PullRequestEventTypes, ev.Type):
 		// The center watches the repositories itself. A merge may be known to the host first, or be on another forge.
@@ -627,11 +715,14 @@ func (c *controlCenter) placements(ctx context.Context) func(*controlHost) *prot
 
 func (c *controlCenter) status(ctx context.Context) protocol.ControlStatus {
 	c.refreshTasks(ctx)
-	repos := c.d.pulls.watcher.Repositories()
+	repos, hook := c.d.pulls.watcher.Repositories(), c.d.pulls.hook.status()
 	placement := c.placements(ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	st := protocol.ControlStatus{Sequence: c.sender.Sequence(), Webhook: c.config().Webhook().URL != "", Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now()), Repositories: repos}
+	st := protocol.ControlStatus{Sequence: c.sender.Sequence(), Webhook: c.config().Webhook().URL != "", Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now()), Repositories: repos, GitHubHook: hook}
+	if st.Webhook {
+		st.Delivery = new(c.sender.Delivery())
+	}
 	if next := c.nextDigest; !next.IsZero() {
 		next = next.UTC()
 		st.NextDigest = &next
@@ -739,6 +830,14 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 			res = d.control.sendDigest(ctx)
 		}
 		d.sendSessionReply(client, protocol.MsgControlDigestResp, sm.RequestID, res, err)
+	case protocol.MsgControlTestReq:
+		var req protocol.ControlTestRequest
+		var res protocol.ControlTestResponse
+		err := cmp.Or(center(), json.Unmarshal(sm.Data, &req))
+		if err == nil {
+			res, err = d.control.test(ctx, req.Type)
+		}
+		d.sendSessionReply(client, protocol.MsgControlTestResp, sm.RequestID, res, err)
 	case protocol.MsgControlPagesReq:
 		d.sendSessionReply(client, protocol.MsgControlPagesResp, sm.RequestID, d.controlPages(ctx), nil)
 	case protocol.MsgControlLinkCreateReq:
