@@ -24,6 +24,8 @@ func TestTerminalQueryOfTwoAppsGetsOneAnswer(t *testing.T) {
 	if err := nsterm.Load(); err != nil {
 		t.Skipf("libghostty-vt unavailable here: %v", err)
 	}
+	// The setup of a login shell can take longer than the test waits.
+	t.Setenv("SHELL", "/bin/sh")
 	dir := t.TempDir()
 	// Reads end once nothing came for two seconds.
 	script := "stty raw -echo min 0 time 20\nprintf '\\033[6n'\ncat > answer.part\nstty sane\nmv answer.part answer\n"
