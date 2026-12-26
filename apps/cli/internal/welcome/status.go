@@ -5,6 +5,7 @@ package welcome
 import (
 	"cmp"
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -37,6 +38,8 @@ type Status struct {
 	Problem       string `json:"problem,omitempty"`
 	// Hosts is nil when the daemon did not tell about its hosts, or not in time.
 	Hosts *Hosts `json:"hosts,omitempty"`
+	// Providers is nil when the daemon did not tell about them, or not in time.
+	Providers *Providers `json:"providers,omitempty"`
 }
 
 // Hosts sums up the daemon's computer and the ones connected to it.
@@ -48,6 +51,29 @@ type Hosts struct {
 	Next    string   `json:"next,omitempty"`
 	NextOwn bool     `json:"nextIsDaemonHost,omitempty"`
 	NextCPU *float64 `json:"nextCpuPercent,omitempty"`
+	// List has the daemon's computer first, then the host that gets the next work.
+	List []Host `json:"list"`
+}
+
+// Host is one computer.
+type Host struct {
+	Name    string   `json:"name"`
+	Own     bool     `json:"daemonHost,omitempty"`
+	Online  bool     `json:"online"`
+	CPU     *float64 `json:"cpuPercent,omitempty"`
+	Running int      `json:"runningSessions"`
+	Next    bool     `json:"next,omitempty"`
+	// Reason is one of the protocol's reasons why the host gets no work now.
+	Reason string `json:"reason,omitempty"`
+}
+
+// Providers has the names of the enabled agents that are installed. The demo agent is left out, because it does no work.
+type Providers struct {
+	Ready []string `json:"ready"`
+	// Use is the ID of the first ready one, for --provider.
+	Use string `json:"use,omitempty"`
+	// Failing ones are installed but reported a problem when they were asked for their models.
+	Failing []string `json:"failing,omitempty"`
 }
 
 // collect returns what fn reported last before it ended or the time was up. fn may be stuck in a call that cannot be canceled, so nothing waits for it.
@@ -118,30 +144,79 @@ func ask(ctx context.Context, report func(Status)) {
 	info := cl.ServerInfo()
 	st.Daemon, st.DaemonVersion = daemonRunning, info.Version
 	report(st)
-	if !info.Features.Placement {
-		return
-	}
-	if placed, err := cl.PlacementStatus(ctx); err == nil {
-		st.Hosts = sumUp(placed)
+	// Both at once, so that one that is slow does not hold back the other.
+	hosts, providers := make(chan *Hosts, 1), make(chan *Providers, 1)
+	go func() {
+		var sum *Hosts
+		if info.Features.Placement {
+			if placed, err := cl.PlacementStatus(ctx); err == nil {
+				sum = sumUp(placed)
+			}
+		}
+		hosts <- sum
+	}()
+	go func() {
+		var sum *Providers
+		if list, err := cl.ListProviders(ctx); err == nil {
+			sum = sortProviders(list)
+		}
+		providers <- sum
+	}()
+	for range 2 {
+		select {
+		case st.Hosts = <-hosts:
+		case st.Providers = <-providers:
+		}
 		report(st)
 	}
+}
+
+func sortProviders(list []protocol.ProviderSnapshotEntry) *Providers {
+	sum := &Providers{Ready: []string{}}
+	for _, p := range list {
+		if !p.Enabled || p.Provider == "demo" {
+			continue
+		}
+		name := cmp.Or(p.Label, p.Provider)
+		switch {
+		case p.Status == protocol.ProviderStatusError, p.Status == protocol.ProviderStatusReady && p.CatalogError != "":
+			sum.Failing = append(sum.Failing, name)
+		case p.Status == protocol.ProviderStatusReady:
+			sum.Ready = append(sum.Ready, name)
+			sum.Use = cmp.Or(sum.Use, p.Provider)
+		}
+	}
+	return sum
 }
 
 func sumUp(placed protocol.PlacementStatus) *Hosts {
 	sum := &Hosts{Total: len(placed.Hosts)}
 	for _, h := range placed.Hosts {
-		if h.Reason != protocol.PlacementOffline && h.Reason != protocol.PlacementNoAnswer {
+		host := Host{Name: cmp.Or(h.Name, h.ID, h.ServerID), Own: h.ID == "", Next: h.Next, Reason: h.Reason}
+		host.Online = h.Reason != protocol.PlacementOffline && h.Reason != protocol.PlacementNoAnswer
+		if host.Online {
 			sum.Online++
 			if h.Load != nil {
-				sum.Running += h.Load.Running
+				host.Running, host.CPU = h.Load.Running, h.Load.CPUPercent
+				sum.Running += host.Running
 			}
 		}
-		if h.Next {
-			sum.Next, sum.NextOwn = cmp.Or(h.Name, h.ID, h.ServerID), h.ID == ""
-			if h.Load != nil {
-				sum.NextCPU = h.Load.CPUPercent
-			}
+		if host.Next {
+			sum.Next, sum.NextOwn, sum.NextCPU = host.Name, host.Own, host.CPU
 		}
+		sum.List = append(sum.List, host)
 	}
+	rank := func(h Host) int {
+		switch {
+		case h.Own:
+			return 0
+		case h.Next:
+			return 1
+		case h.Online:
+			return 2
+		}
+		return 3
+	}
+	slices.SortStableFunc(sum.List, func(a, b Host) int { return rank(a) - rank(b) })
 	return sum
 }
