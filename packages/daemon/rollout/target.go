@@ -49,9 +49,16 @@ func NewTarget(ctx context.Context, c protocol.RolloutConfig, source string) (Ta
 	case protocol.RolloutR2:
 		return newR2(ctx, c.R2)
 	case protocol.RolloutGitHub:
-		return newGitHub(c.GitHub, source)
+		gh, err := newGitHub(c.GitHub, source)
+		if err != nil {
+			return nil, err
+		}
+		if gh.tagCommit && isOfficial(source) {
+			return newRelease(source, false)
+		}
+		return gh, nil
 	case protocol.RolloutRelease:
-		return newRelease(source)
+		return newRelease(source, true)
 	}
 	return nil, nil
 }
