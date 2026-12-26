@@ -2586,6 +2586,7 @@ const (
 	textCleanupReasonScheduleRun
 	textCleanupReasonArenaLane
 	textCleanupReasonSwarmWorker
+	textCleanupReasonArchived
 	textCleanupReasonManual
 	textCleanupKeepNotRemovable
 	textCleanupKeepProjectOff
@@ -6608,6 +6609,7 @@ var keyOfText = [numTexts]string{
 	"cleanupReasonScheduleRun",
 	"cleanupReasonArenaLane",
 	"cleanupReasonSwarmWorker",
+	"cleanupReasonArchived",
 	"cleanupReasonManual",
 	"cleanupKeepNotRemovable",
 	"cleanupKeepProjectOff",
@@ -10628,6 +10630,7 @@ Inactive
 Finished schedule run
 Finished arena lane
 Finished swarm worker
+Archived a while ago
 Picked by hand
 Main checkout
 Cleanup is off for this project
@@ -13497,7 +13500,7 @@ Not signed in
 Sign-in could not be checked
 Canvas
 Show names
-No swarm is painting in this workspace.
+No swarm has a canvas in this workspace.
 The canvas could not be loaded.
 Nodes
 Active
@@ -14648,6 +14651,7 @@ PR がマージ済み
 完了したスケジュール実行
 完了したアリーナのレーン
 完了したスウォームのワーカー
+アーカイブから日数が経過
 手動で選択
 メインのチェックアウト
 このプロジェクトはクリーンアップがオフです
@@ -17517,7 +17521,7 @@ API キー
 サインインの状態を確認できません
 キャンバス
 名前を表示
-このワークスペースで描いているスウォームはありません。
+このワークスペースにはスウォームのキャンバスがありません。
 キャンバスを読み込めませんでした。
 ノード
 稼働中
@@ -18668,6 +18672,7 @@ PR 已合并
 已结束的定时任务
 已结束的竞技场分支
 已结束的蜂群工作者
+归档已久
 手动选择
 主检出目录
 此项目已关闭清理
@@ -21537,7 +21542,7 @@ API key
 无法确认登录状态
 画布
 显示名称
-此工作区中没有正在绘画的蜂群。
+此工作区中没有蜂群的画布。
 无法加载画布。
 节点
 运行中
@@ -40727,6 +40732,13 @@ func CleanupReasonSwarmWorker(cx *core.Scope) string {
 func (msgs Messages) CleanupReasonSwarmWorker() string {
 	return msgs.text(textCleanupReasonSwarmWorker)
 }
+
+// CleanupReasonArchived says "Archived a while ago"
+// in the language the app shows under cx.
+func CleanupReasonArchived(cx *core.Scope) string { return textFor(cx, textCleanupReasonArchived) }
+
+// CleanupReasonArchived is the package's CleanupReasonArchived in the language of msgs.
+func (msgs Messages) CleanupReasonArchived() string { return msgs.text(textCleanupReasonArchived) }
 
 // CleanupReasonManual says "Picked by hand"
 // in the language the app shows under cx.
@@ -85530,7 +85542,7 @@ func PaneCanvas(cx *core.Scope) string { return textFor(cx, textPaneCanvas) }
 // PaneCanvas is the package's PaneCanvas in the language of msgs.
 func (msgs Messages) PaneCanvas() string { return msgs.text(textPaneCanvas) }
 
-// CanvasPainting says "{count, plural, one {# painter at work} other {# painters at work}}"
+// CanvasPainting says "{count, plural, one {# worker at work} other {# workers at work}}"
 // in the language the app shows under cx.
 func CanvasPainting(cx *core.Scope, count int) string { return For(cx).CanvasPainting(count) }
 
@@ -85570,10 +85582,10 @@ func (msgs Messages) CanvasPainting(count int) string {
 			switch i18n.Cardinal("en", float64(count)) {
 			case i18n.One:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" painter at work")
+				b.WriteString(" worker at work")
 			default:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" painters at work")
+				b.WriteString(" workers at work")
 			}
 			return b.String()
 		case "ja":
@@ -85581,7 +85593,7 @@ func (msgs Messages) CanvasPainting(count int) string {
 			switch i18n.Cardinal("ja", float64(count)) {
 			default:
 				b.WriteString(i18n.FormatNumber("ja", float64(count)))
-				b.WriteString("人が描画中")
+				b.WriteString("人が作業中")
 			}
 			return b.String()
 		case "zh-Hans":
@@ -85589,7 +85601,7 @@ func (msgs Messages) CanvasPainting(count int) string {
 			switch i18n.Cardinal("zh-Hans", float64(count)) {
 			default:
 				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
-				b.WriteString(" 位画师正在绘制")
+				b.WriteString(" 个成员正在工作")
 			}
 			return b.String()
 		}
@@ -85655,7 +85667,7 @@ func (msgs Messages) CanvasLeft(count int) string {
 			switch i18n.Cardinal("zh-Hans", float64(count)) {
 			default:
 				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
-				b.WriteString(" 位已完成")
+				b.WriteString(" 个已完成")
 			}
 			return b.String()
 		}
@@ -85669,7 +85681,7 @@ func CanvasNames(cx *core.Scope) string { return textFor(cx, textCanvasNames) }
 // CanvasNames is the package's CanvasNames in the language of msgs.
 func (msgs Messages) CanvasNames() string { return msgs.text(textCanvasNames) }
 
-// CanvasNone says "No swarm is painting in this workspace."
+// CanvasNone says "No swarm has a canvas in this workspace."
 // in the language the app shows under cx.
 func CanvasNone(cx *core.Scope) string { return textFor(cx, textCanvasNone) }
 

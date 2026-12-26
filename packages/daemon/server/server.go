@@ -106,6 +106,9 @@ type Options struct {
 	ResourceThresholds     *resources.Thresholds
 	// MachineLoad overrides the machine status that placement measures (tests).
 	MachineLoad func() protocol.MachineStatus
+	// GCBuildCaches and GCDiskFree replace the build caches of the computer and the free space of its disks for garbage collection (tests).
+	GCBuildCaches []string
+	GCDiskFree    func(dir string) uint64
 	// SleepAssertion replaces the OS lock that keeps the computer awake (tests).
 	SleepAssertion power.AcquireFunc
 	// Cloud replaces the clouds and machines of cloud nodes (tests).
@@ -232,6 +235,7 @@ type Daemon struct {
 	worktreeOwnersMu sync.Mutex
 	// cleanup runs the workspace cleanup rules daily and remembers measured worktree sizes.
 	cleanup workspaceCleanup
+	gc      *collector
 	// stopSessionArchive ends the job that archives finished sessions.
 	stopSessionArchive func()
 	moves              sessionMoves
@@ -594,10 +598,7 @@ func Start(opts Options) (*Daemon, error) {
 		OnSessionUpdate: func(snap protocol.SessionSnapshot) {
 			d.broadcastSessionUpdate(&snap)
 			d.retireSessionPush(snap)
-			// A painter's pointer is on the canvas while it is at work, whether or not its swarm still waits for it.
-			if lead := snap.Labels[protocol.LabelCanvas]; lead != "" && lead != snap.ID && !protocol.SessionWorking(snap) {
-				d.canvases.Leave(lead, snap.ID)
-			}
+			d.followPointer(snap)
 		},
 		OnAttention: func(sig session.AttentionSignal) {
 			d.goAttention(func() { d.dispatchSessionAttention(sig) })
@@ -625,6 +626,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.startLocks()
 	d.scheduleSnoozeWake()
 	d.wireWorkflowHooks()
+	d.gc = newCollector(cfgMgr.HomeDir())
 	d.startEventHooks()
 	// It reports merged pull requests as events.
 	d.cr.start()
@@ -917,6 +919,9 @@ func (d *Daemon) Close() {
 		d.bots.Close()
 	}
 	d.stopWorkspaceCleanup()
+	if d.gc != nil {
+		d.gc.stop()
+	}
 	if d.stopSessionArchive != nil {
 		d.stopSessionArchive()
 	}
@@ -2430,6 +2435,7 @@ type daemonStatusResponse struct {
 	Draining        bool                     `json:"draining"`
 	Workers         *int                     `json:"workers,omitempty"`
 	Cluster         *protocol.ClusterStatus  `json:"cluster,omitempty"`
+	GC              protocol.GCStatus        `json:"gc"`
 }
 
 func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) {
@@ -3293,6 +3299,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			LogPath:         d.cfgMgr.LogPath(),
 			KeepAwake:       d.awake.Status(),
 			Draining:        d.restartHeld(),
+			GC:              d.gcStatus(),
 		}
 		if d.agentWorkers != nil {
 			wc := d.agentWorkers.Count()
@@ -3329,9 +3336,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash, webhook, center, pulls, rollout, clouds, pool, private := c.PasswordHash, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.PrivateHosts
+			passHash, gc, webhook, center, pulls, rollout, clouds, pool, private := c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.PrivateHosts
 			*c = next
-			c.PasswordHash, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.PrivateHosts = passHash, webhook, center, pulls, rollout, clouds, pool, private
+			c.PasswordHash, c.GC, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.PrivateHosts = passHash, gc, webhook, center, pulls, rollout, clouds, pool, private
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
@@ -3389,7 +3396,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleSessionOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handlePlacementRPC(ctx, client, sm) && !d.handleControlRPC(ctx, client, sm) && !d.handleTaskRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleSessionMoveRPC(ctx, client, sm) && !d.handleSessionReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) && !d.handleProjectImportRPC(ctx, client, sm) && !d.handleCanvasRPC(client, sm) && !d.handleSwarmRPC(client, sm) && !d.handleGitHostRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleGCRPC(client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleSessionOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handlePlacementRPC(ctx, client, sm) && !d.handleControlRPC(ctx, client, sm) && !d.handleTaskRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleSessionMoveRPC(ctx, client, sm) && !d.handleSessionReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) && !d.handleProjectImportRPC(ctx, client, sm) && !d.handleCanvasRPC(client, sm) && !d.handleSwarmRPC(client, sm) && !d.handleGitHostRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}

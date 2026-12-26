@@ -14,7 +14,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -45,8 +44,32 @@ const (
 	maxShownReview = 4 << 20
 )
 
-// skillNameRe leaves out a dot at the end, which Windows drops from the name of a folder.
-var skillNameRe = regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9_-])?$`)
+// validSkillName matches ^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,62}[A-Za-z0-9_-])?$,
+// leaving out a trailing dot which Windows drops from folder names.
+func validSkillName(name string) bool {
+	n := len(name)
+	if n == 0 || n > 64 {
+		return false
+	}
+	c0 := name[0]
+	if !((c0 >= 'A' && c0 <= 'Z') || (c0 >= 'a' && c0 <= 'z') || (c0 >= '0' && c0 <= '9')) {
+		return false
+	}
+	if n == 1 {
+		return true
+	}
+	last := name[n-1]
+	if !((last >= 'A' && last <= 'Z') || (last >= 'a' && last <= 'z') || (last >= '0' && last <= '9') || last == '_' || last == '-') {
+		return false
+	}
+	for i := 1; i < n-1; i++ {
+		c := name[i]
+		if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
 
 type repositorySkillsFile struct {
 	Skills []protocol.RepositorySkill `json:"skills"`
@@ -288,9 +311,27 @@ type regularFiles struct{ fs.FS }
 
 func (f regularFiles) ReadDir(name string) ([]fs.DirEntry, error) {
 	entries, err := fs.ReadDir(f.FS, name)
-	return slices.DeleteFunc(slices.Clone(entries), func(e fs.DirEntry) bool {
-		return !e.IsDir() && !e.Type().IsRegular() || e.Name() == managedManifestName
-	}), err
+	if len(entries) == 0 {
+		return entries, err
+	}
+	needsFilter := false
+	for _, e := range entries {
+		if !e.IsDir() && !e.Type().IsRegular() || e.Name() == managedManifestName {
+			needsFilter = true
+			break
+		}
+	}
+	if !needsFilter {
+		return entries, err
+	}
+	out := make([]fs.DirEntry, 0, len(entries))
+	for _, e := range entries {
+		if !e.IsDir() && !e.Type().IsRegular() || e.Name() == managedManifestName {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out, err
 }
 
 // ReadFile refuses a file that is larger than a whole skill may be. A few packed bytes can stand for gigabytes, so the size is looked at first and no more than that is read.
@@ -310,19 +351,104 @@ func readBounded(files fs.FS, name string, limit int64) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if info.Size() > limit {
+	size := info.Size()
+	if size > limit {
 		return nil, errTooLarge
 	}
-	b, err := io.ReadAll(io.LimitReader(file, limit+1))
-	if err == nil && int64(len(b)) > limit {
-		return nil, errTooLarge
+	// Pre-size buffer from Stat when positive (capping at limit+1) while still enforcing limit
+	// against files whose reported Size is smaller than their actual stream.
+	initCap := 512
+	if size > 0 {
+		initCap = int(size) + 1
 	}
-	return b, err
+	buf := make([]byte, 0, initCap)
+	for {
+		if len(buf) == cap(buf) {
+			if int64(len(buf)) > limit {
+				return nil, errTooLarge
+			}
+			nextCap := min(max(cap(buf)*2, 512), int(limit)+1)
+			nb := make([]byte, len(buf), nextCap)
+			copy(nb, buf)
+			buf = nb
+		}
+		maxRead := int(limit) + 1 - len(buf)
+		end := min(len(buf)+maxRead, cap(buf))
+		n, rerr := file.Read(buf[len(buf):end])
+		buf = buf[:len(buf)+n]
+		if int64(len(buf)) > limit {
+			return nil, errTooLarge
+		}
+		if rerr != nil {
+			if errors.Is(rerr, io.EOF) {
+				return buf, nil
+			}
+			return nil, rerr
+		}
+	}
 }
 
 // foldPath is what two paths have in common that are one on a disk that ignores case, as those of macOS and Windows usually do.
 func foldPath(p string) string {
-	return norm.NFC.String(cases.Fold().String(norm.NFC.String(p)))
+	hasUpper := false
+	for i := 0; i < len(p); i++ {
+		c := p[i]
+		if c >= utf8.RuneSelf {
+			return norm.NFC.String(cases.Fold().String(norm.NFC.String(p)))
+		}
+		if c >= 'A' && c <= 'Z' {
+			hasUpper = true
+		}
+	}
+	if !hasUpper {
+		return p
+	}
+	var stackBuf [128]byte
+	var b []byte
+	if len(p) <= len(stackBuf) {
+		b = stackBuf[:len(p)]
+	} else {
+		b = make([]byte, len(p))
+	}
+	for i := 0; i < len(p); i++ {
+		c := p[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		b[i] = c
+	}
+	return string(b)
+}
+
+func asciiLower(s string) string {
+	hasUpper := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= utf8.RuneSelf {
+			return strings.ToLower(s)
+		}
+		if c >= 'A' && c <= 'Z' {
+			hasUpper = true
+		}
+	}
+	if !hasUpper {
+		return s
+	}
+	var stackBuf [64]byte
+	var b []byte
+	if len(s) <= len(stackBuf) {
+		b = stackBuf[:len(s)]
+	} else {
+		b = make([]byte, len(s))
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		b[i] = c
+	}
+	return string(b)
 }
 
 // review lists the skills of snap below folder. The caller holds m.mu.
@@ -356,11 +482,18 @@ func (m *Manager) review(roots []string, repo, folder string, snap git.Snapshot)
 		return nil, err
 	}
 	bundled := listBundled(m.bundle)
-	seen := map[string]bool{}
-	// The folders of two names that differ in case only are one on most disks.
-	same := func(name string) func(string) bool {
-		return func(other string) bool { return strings.EqualFold(name, other) }
+	bundledLower := make(map[string]struct{}, len(bundled))
+	for _, b := range bundled {
+		bundledLower[asciiLower(b)] = struct{}{}
 	}
+	installedByLower := make(map[string]int, len(installed))
+	for i, r := range installed {
+		lower := asciiLower(r.Name)
+		if _, exists := installedByLower[lower]; !exists {
+			installedByLower[lower] = i
+		}
+	}
+	seen := make(map[string]bool, len(paths))
 	out := make([]protocol.SkillUnderReview, 0, len(paths))
 	room := int64(maxShownReview)
 	for _, p := range paths {
@@ -368,12 +501,17 @@ func (m *Manager) review(roots []string, repo, folder string, snap git.Snapshot)
 		if err != nil {
 			return nil, err
 		}
+		lowerName := asciiLower(s.Name)
 		if s.Problem == "" {
-			i := slices.IndexFunc(installed, func(r protocol.RepositorySkill) bool { return strings.EqualFold(r.Name, s.Name) })
+			i, hasInstalled := installedByLower[lowerName]
+			if !hasInstalled {
+				i = -1
+			}
+			_, isBundled := bundledLower[lowerName]
 			switch {
-			case seen[strings.ToLower(s.Name)]:
+			case seen[lowerName]:
 				s.Problem = protocol.SkillProblemTwice
-			case slices.ContainsFunc(bundled, same(s.Name)):
+			case isBundled:
 				s.Problem = protocol.SkillProblemBundled
 			case i >= 0 && installed[i].Name == s.Name && installed[i].Repository == repo && installed[i].Path == p:
 				s.InstalledCommit = installed[i].Commit
@@ -381,16 +519,17 @@ func (m *Manager) review(roots []string, repo, folder string, snap git.Snapshot)
 				if err != nil {
 					return nil, err
 				}
-				if skillEdited(roots, s.Name) || replacesAddedFile(roots, s.Name, want) {
+				edited, firstManifest, firstDir := inspectInstalledUpdate(roots, s.Name, want)
+				if edited {
 					s.Problem = protocol.SkillProblemEdited
 				} else {
-					s.Changes = skillChanges(want, s.Files, roots, s.Name)
+					s.Changes = skillChangesWithManifest(want, s.Files, firstManifest, firstDir)
 				}
 			case i >= 0 || skillPresent(roots, s.Name):
 				s.Problem = protocol.SkillProblemTaken
 			}
 		}
-		seen[strings.ToLower(s.Name)] = true
+		seen[lowerName] = true
 		out = append(out, s)
 	}
 	return out, nil
@@ -403,6 +542,7 @@ func readRepositorySkill(files fs.FS, repo, p string, room *int64) (protocol.Ski
 	head, err := readBounded(files, path.Join(p, skillFileName), maxInstructions)
 	if errors.Is(err, errTooLarge) {
 		s.Problem = protocol.SkillProblemTooLarge
+		head = nil
 	} else if err != nil {
 		return s, err
 	}
@@ -415,7 +555,7 @@ func readRepositorySkill(files fs.FS, repo, p string, room *int64) (protocol.Ski
 			s.Name = strings.TrimSuffix(path.Base(repo), ".git")
 		}
 	}
-	if !skillNameRe.MatchString(s.Name) || !filepath.IsLocal(s.Name) || s.Path != p {
+	if !validSkillName(s.Name) || !filepath.IsLocal(s.Name) || s.Path != p {
 		s.Problem = protocol.SkillProblemName
 	}
 	s.Name, s.Description = visibleLine(s.Name), visibleLine(s.Description)
@@ -424,10 +564,11 @@ func readRepositorySkill(files fs.FS, repo, p string, room *int64) (protocol.Ski
 	written := map[string]string{}
 	clash := func(rel string) bool {
 		for ; rel != "."; rel = path.Dir(rel) {
-			if other, ok := written[foldPath(rel)]; ok && other != rel {
-				return true
+			folded := foldPath(rel)
+			if other, ok := written[folded]; ok {
+				return other != rel
 			}
-			written[foldPath(rel)] = rel
+			written[folded] = rel
 		}
 		return false
 	}
@@ -452,9 +593,14 @@ func readRepositorySkill(files fs.FS, repo, p string, room *int64) (protocol.Ski
 			s.Problem = protocol.SkillProblemName
 		}
 		if f.Omitted = f.Size > 0; f.Omitted && f.Size <= min(maxShownFile, *room) {
-			b, err := readBounded(files, name, f.Size)
-			if err != nil {
-				return err
+			var b []byte
+			if rel == skillFileName && head != nil && int64(len(head)) == f.Size {
+				b = head
+			} else {
+				b, err = readBounded(files, name, f.Size)
+				if err != nil {
+					return err
+				}
 			}
 			if utf8.Valid(b) && !slices.Contains(b, 0) {
 				f.Text, f.Omitted = visible(string(b)), false
@@ -473,86 +619,206 @@ func visible(text string) string { return writeOut(text, false) }
 // visibleLine is visible for a text that is one line, such as a name, where line breaks and tabs have no place.
 func visibleLine(text string) string { return writeOut(text, true) }
 
+const upperHex = "0123456789ABCDEF"
+
+func writeHiddenRune(b *strings.Builder, r rune) {
+	var buf [12]byte
+	buf[0], buf[1], buf[2] = '<', 'U', '+'
+	v := uint32(r)
+	if v <= 0xFFFF {
+		buf[3] = upperHex[(v>>12)&0xf]
+		buf[4] = upperHex[(v>>8)&0xf]
+		buf[5] = upperHex[(v>>4)&0xf]
+		buf[6] = upperHex[v&0xf]
+		buf[7] = '>'
+		b.Write(buf[:8])
+		return
+	}
+	var digits [8]byte
+	n := 0
+	for v > 0 {
+		digits[n] = upperHex[v&0xf]
+		v >>= 4
+		n++
+	}
+	for i := 0; i < n; i++ {
+		buf[3+i] = digits[n-1-i]
+	}
+	buf[3+n] = '>'
+	b.Write(buf[:4+n])
+}
+
 func writeOut(text string, oneLine bool) string {
+	// Fast scan: return text with zero allocations when all bytes are visible ASCII.
+	n := len(text)
+	i := 0
+	for i < n {
+		c := text[i]
+		if c >= 0x20 && c < 0x7f {
+			i++
+			continue
+		}
+		if !oneLine {
+			if c == '\n' || c == '\t' {
+				i++
+				continue
+			}
+			if c == '\r' && i+1 < n && text[i+1] == '\n' {
+				i += 2
+				continue
+			}
+		}
+		break
+	}
+	if i == n {
+		return text
+	}
+
 	var b strings.Builder
-	for i, r := range text {
-		hidden := unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) || r >= 0xE0000 && r <= 0xE0FFF
-		switch r {
-		case '\u200d', '\ufe0e', '\ufe0f':
-			hidden = false
-		case '\n', '\t':
-			hidden = oneLine
-		case '\r':
-			hidden = oneLine || !strings.HasPrefix(text[i+1:], "\n")
+	last := 0
+	for i < n {
+		c := text[i]
+		if c >= 0x20 && c < 0x7f {
+			i++
+			continue
+		}
+		if c < utf8.RuneSelf {
+			hidden := true
+			if !oneLine {
+				if c == '\n' || c == '\t' {
+					hidden = false
+				} else if c == '\r' && i+1 < n && text[i+1] == '\n' {
+					hidden = false
+				}
+			}
+			if hidden {
+				if b.Cap() == 0 {
+					b.Grow(n + 16)
+				}
+				if i > last {
+					b.WriteString(text[last:i])
+				}
+				writeHiddenRune(&b, rune(c))
+				last = i + 1
+			}
+			i++
+			continue
+		}
+		r, sz := utf8.DecodeRuneInString(text[i:])
+		if r == utf8.RuneError && sz == 1 {
+			if b.Cap() == 0 {
+				b.Grow(n + 16)
+			}
+			if i > last {
+				b.WriteString(text[last:i])
+			}
+			b.WriteRune(utf8.RuneError)
+			last = i + 1
+			i++
+			continue
+		}
+		hidden := false
+		if r != '\u200d' && r != '\ufe0e' && r != '\ufe0f' {
+			hidden = unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp, unicode.Other_Default_Ignorable_Code_Point, unicode.Variation_Selector) || (r >= 0xE0000 && r <= 0xE0FFF)
 		}
 		if hidden {
-			fmt.Fprintf(&b, "<U+%04X>", r)
-		} else {
-			b.WriteRune(r)
+			if b.Cap() == 0 {
+				b.Grow(n + 16)
+			}
+			if i > last {
+				b.WriteString(text[last:i])
+			}
+			writeHiddenRune(&b, r)
+			last = i + sz
 		}
+		i += sz
+	}
+	if b.Cap() == 0 {
+		return text
+	}
+	if last < n {
+		b.WriteString(text[last:])
 	}
 	return b.String()
 }
 
 // skillPresent reports whether something has the name of a skill in any root.
 func skillPresent(roots []string, name string) bool {
-	return slices.ContainsFunc(roots, func(root string) bool {
-		_, err := os.Lstat(filepath.Join(root, name))
-		return err == nil
-	})
+	for _, root := range roots {
+		if lstatFast(filepath.Join(root, name)).exists {
+			return true
+		}
+	}
+	return false
 }
 
 // skillEdited reports whether a file that Kaji installed for the skill was changed or deleted since. Files somebody added do not count.
 func skillEdited(roots []string, name string) bool {
-	return slices.ContainsFunc(roots, func(root string) bool {
+	for _, root := range roots {
 		dir := filepath.Join(root, name)
 		disk, err := hashInstalledSkill(dir)
 		if err != nil {
 			return true
 		}
 		if disk == nil {
-			return false
+			continue
 		}
 		record := readManagedManifest(dir)
-		return record == nil || !bundleMatches(record.Files, disk)
-	})
+		if record == nil || !bundleMatches(record.Files, disk) {
+			return true
+		}
+	}
+	return false
 }
 
-// replacesAddedFile reports whether installing want would write over a file that somebody added to the skill and that has other content.
-func replacesAddedFile(roots []string, name string, want skillFiles) bool {
-	coming := make(map[string]bool, len(want))
-	for rel := range want {
-		coming[foldPath(rel)] = true
-	}
-	return slices.ContainsFunc(roots, func(root string) bool {
+// inspectInstalledUpdate checks in one pass over roots whether the installed skill was edited or
+// whether installing want would overwrite a user-added file, returning the first managed manifest found.
+func inspectInstalledUpdate(roots []string, name string, want skillFiles) (edited bool, firstManifest *managedManifest, firstDir string) {
+	var coming map[string]bool
+	for _, root := range roots {
 		dir := filepath.Join(root, name)
 		disk, err := hashInstalledSkill(dir)
 		if err != nil {
-			return true
+			return true, nil, ""
 		}
 		record := readManagedManifest(dir)
+		if firstManifest == nil && record != nil {
+			firstManifest, firstDir = record, dir
+		}
+		if disk == nil {
+			continue
+		}
+		if record == nil || !bundleMatches(record.Files, disk) {
+			return true, nil, ""
+		}
 		for rel, sum := range disk {
-			if record != nil {
-				if _, ours := record.Files[rel]; ours {
-					continue
+			if _, ours := record.Files[rel]; ours {
+				continue
+			}
+			if want[rel] == sum {
+				continue
+			}
+			if coming == nil {
+				coming = make(map[string]bool, len(want))
+				for wrel := range want {
+					coming[foldPath(wrel)] = true
 				}
 			}
-			if want[rel] != sum && coming[foldPath(rel)] {
-				return true
+			if coming[foldPath(rel)] {
+				return true, nil, ""
 			}
 		}
-		return false
-	})
+	}
+	return false, firstManifest, firstDir
 }
 
-// skillChanges compares files, whose hashes are want, with the installed skill.
-func skillChanges(want skillFiles, files []protocol.SkillFile, roots []string, name string) []string {
-	have, dir := skillFiles{}, ""
-	for _, root := range roots {
-		if record := readManagedManifest(filepath.Join(root, name)); record != nil {
-			have, dir = record.Files, filepath.Join(root, name)
-			break
-		}
+// skillChangesWithManifest compares files, whose hashes are want, with the installed skill manifest.
+func skillChangesWithManifest(want skillFiles, files []protocol.SkillFile, record *managedManifest, dir string) []string {
+	var have skillFiles
+	if record != nil {
+		have = record.Files
+	} else {
+		have = skillFiles{}
 	}
 	var out []string
 	for _, f := range files {
@@ -606,7 +872,24 @@ func (m *Manager) repositorySkills(roots []string) ([]protocol.RepositorySkill, 
 }
 
 func (m *Manager) loadRepositorySkills() ([]protocol.RepositorySkill, error) {
-	b, err := os.ReadFile(filepath.Join(m.stateDir, repositorySkillsFileName))
+	p := m.repoSkillsPath
+	if p == "" {
+		p = filepath.Join(m.stateDir, repositorySkillsFileName)
+	}
+	st := statFast(p)
+	if !st.exists {
+		m.repoSkillsCached = true
+		m.repoSkillsExists = false
+		m.repoSkillsValue = nil
+		return []protocol.RepositorySkill{}, nil
+	}
+	if m.repoSkillsCached && m.repoSkillsExists && m.repoSkillsSize == st.size && m.repoSkillsModNano == st.modNano {
+		if len(m.repoSkillsValue) == 0 {
+			return []protocol.RepositorySkill{}, nil
+		}
+		return slices.Clone(m.repoSkillsValue), nil
+	}
+	b, err := os.ReadFile(p)
 	if errors.Is(err, fs.ErrNotExist) {
 		return []protocol.RepositorySkill{}, nil
 	}
@@ -617,6 +900,11 @@ func (m *Manager) loadRepositorySkills() ([]protocol.RepositorySkill, error) {
 	if err := json.Unmarshal(b, &f); err != nil {
 		return nil, fmt.Errorf("read the list of skills from repositories: %w", err)
 	}
+	m.repoSkillsCached = true
+	m.repoSkillsExists = true
+	m.repoSkillsSize = st.size
+	m.repoSkillsModNano = st.modNano
+	m.repoSkillsValue = slices.Clone(f.Skills)
 	return f.Skills, nil
 }
 
@@ -632,5 +920,13 @@ func (m *Manager) storeRepositorySkills(list []protocol.RepositorySkill) error {
 	if err := os.MkdirAll(m.stateDir, 0o700); err != nil {
 		return err
 	}
-	return config.WriteFileAtomic(filepath.Join(m.stateDir, repositorySkillsFileName), append(b, '\n'), 0o600)
+	p := m.repoSkillsPath
+	if p == "" {
+		p = filepath.Join(m.stateDir, repositorySkillsFileName)
+	}
+	if err := config.WriteFileAtomic(p, append(b, '\n'), 0o600); err != nil {
+		return err
+	}
+	m.repoSkillsCached = false
+	return nil
 }

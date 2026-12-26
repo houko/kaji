@@ -10,7 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// canvasButton opens the canvas of a painting swarm from the document strip.
+// canvasButton opens the canvas of a swarm from the document strip.
 func canvasButton(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{
 		When: func() bool { return app.CanvasSession() != "" && app.ActivePane.Get() != state.PaneCanvas },

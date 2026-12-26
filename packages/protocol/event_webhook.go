@@ -19,6 +19,7 @@ const (
 	HookSessionIdle     = "session.idle"     // the session has nothing left to do: no turn, no queued message and nothing it waits for
 	HookSessionState    = "session.state"    // the session's state changed, to done too
 	HookHostPressure    = "host.pressure"    // the machine ran short of CPU, memory or disk, the shortage changed, or it ended
+	HookHostGC          = "host.gc"          // garbage collection freed disk space
 
 	HookPROpened          = "pr.opened"           // a pull request was opened, or opened again
 	HookPRMerged          = "pr.merged"           // a pull request was merged, or a merge request of another forge that a session opened
@@ -39,7 +40,7 @@ var PullRequestEventTypes = []string{HookPROpened, HookPRMerged, HookPRClosed, H
 var RolloutEventTypes = []string{HookRolloutDone, HookRolloutFailed}
 
 // EventWebhookTypes lists every event type of the outbound webhook.
-var EventWebhookTypes = slices.Concat([]string{HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookHostPressure}, PullRequestEventTypes, RolloutEventTypes)
+var EventWebhookTypes = slices.Concat([]string{HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookHostPressure, HookHostGC}, PullRequestEventTypes, RolloutEventTypes)
 
 // Session states of session.state events. Unlike the state buckets of the sidebar they do not depend on what the user has read.
 const (
@@ -218,6 +219,8 @@ type HookEvent struct {
 	NeedsInputSince *time.Time `json:"needsInputSince,omitempty"`
 	// Host is set on host.pressure.
 	Host *HookHost `json:"host,omitempty"`
+	// GC is set on host.gc.
+	GC *GCSummary `json:"gc,omitempty"`
 	// PullRequest is set on the pr events.
 	PullRequest *HookPullRequest `json:"pullRequest,omitempty"`
 	// Rollout is set on the rollout events.

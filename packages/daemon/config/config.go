@@ -115,6 +115,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		SwarmMaxCostUSD:      protocol.DefaultSwarmMaxCostUSD,
 		SwarmMaxMinutes:      protocol.DefaultSwarmMaxMinutes,
 		AutoUpdate:           protocol.AutoUpdateConfig{Enabled: true},
+		GC:                   protocol.DefaultGCConfig(),
 		Schedules: protocol.SchedulesConfig{
 			MaxConcurrentRuns: protocol.DefaultScheduleMaxConcurrentRuns,
 			StallMinutes:      protocol.DefaultScheduleStallMinutes,
@@ -538,6 +539,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 		return err
 	}
 	if err := cfg.AutoCompact.Validate(); err != nil {
+		return err
+	}
+	if err := cfg.GC.Validate(); err != nil {
 		return err
 	}
 	if err := cfg.EventWebhook.Validate(); err != nil {
