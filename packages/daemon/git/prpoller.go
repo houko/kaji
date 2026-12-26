@@ -41,7 +41,13 @@ type pollEntry struct {
 	nextDue  time.Time
 	errs     int
 	inFlight bool
+	// started is when the last read began, and soon asks for another one after the one in flight.
+	started time.Time
+	soon    bool
 }
+
+// soonGap is the least time between two reads of a key that Soon causes.
+const soonGap = 5 * time.Second
 
 // NewChangeRequestPoller returns a poller with Paseo's defaults: 20s interval, 5 minute max backoff, 2 reads per host.
 func NewChangeRequestPoller() *ChangeRequestPoller {
@@ -114,6 +120,22 @@ func (p *ChangeRequestPoller) Observe(key, host string, interval time.Duration, 
 	return func() { p.Unobserve(key, e) }
 }
 
+// Soon has key read at the next tick instead of after its interval, for when something is known to have changed. A key that fails or whose host is paused keeps its time.
+func (p *ChangeRequestPoller) Soon(key string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	e := p.entries[key]
+	switch {
+	case e == nil || e.errs > 0:
+	case e.inFlight:
+		e.soon = true
+	default:
+		if at := e.started.Add(soonGap); at.Before(e.nextDue) {
+			e.nextDue = at
+		}
+	}
+}
+
 // Unobserve stops polling key if it is still the registration e (nil matches any).
 func (p *ChangeRequestPoller) Unobserve(key string, e *pollEntry) {
 	p.mu.Lock()
@@ -176,7 +198,7 @@ func (p *ChangeRequestPoller) drain(ctx context.Context) {
 		if e.nextDue.After(now) {
 			continue
 		}
-		e.inFlight = true
+		e.inFlight, e.started, e.soon = true, now, false
 		p.inFlight[e.host]++
 		due = append(due, e)
 	}
@@ -225,6 +247,9 @@ func (p *ChangeRequestPoller) run(ctx context.Context, e *pollEntry) {
 			delete(p.pauses, e.host)
 		}
 		e.nextDue = now.Add(interval)
+		if at := e.started.Add(soonGap); e.soon && at.Before(e.nextDue) {
+			e.nextDue = at
+		}
 	}
 	// Rotate to the back so a key that keeps failing cannot take every turn after a quota reset.
 	for i, k := range p.order {

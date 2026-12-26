@@ -12,7 +12,7 @@ A daemon with `control_center.enabled` follows its connected hosts, keeps a regi
 
 - **The center watches its hosts.** It sends `control.watch.request` over the links that `hub.LinkManager` holds already, and a daemon answers with its state and then pushes `control.event`. Every daemon answers, so the role is set in one place only.
 - **Events are numbered per run of a daemon** (`epoch`, `sequence`). After a lost link the host sends what was missed from a bounded log in memory. After a restart, or when the log no longer reaches back, the center compares the states and reports the difference.
-- **The link says who a host is.** The center overwrites `serverId` and `hostName`, and accepts only types in `EventWebhookTypes` from a host. `session.question`, `session.stuck`, `host.offline`, `host.online` and `control.digest` are its own.
+- **The link says who a host is.** The center overwrites `serverId` and `hostName`, and accepts only types in `EventWebhookTypes` from a host. `session.question`, `session.stuck`, `host.offline`, `host.online`, `control.digest` and `control.test` are its own.
 - **`event_webhook` is separate.** It reports on its own daemon, with all events by default. The center has its own sender and sends only `DefaultControlEvents` by default. The digest is switched by `digest_interval` alone. What the center holds back, and how it reports a session nobody answers, is in [its filter](2026-12-26-control-center-reports-what-matters.md).
 - **A task key has at most one session that nobody archived.** Registering it again answers with that session whatever its state, also while its host cannot be asked. Only `override` starts another, and it leaves the first one alone. A session that the daemon archived because it was finished keeps its key, see [finished sessions leave the list](2026-12-26-finished-sessions-leave-the-list.md).
 - **The creation is stored before it runs**, with its idempotency key. One that failed halfway, or whose outcome is unknown, stays pending, and registering the key again replays the stored request, not the new one. A creation known to have left nothing frees the key.
@@ -34,7 +34,7 @@ A client needs `daemon.read` for the status and the digest, `workspace.manage` t
 ## Consequences
 
 - The manager needs one webhook and one command, and hosts need only a current version. An older host is shown with an error that says so.
-- The center has to be able to reach its hosts. Events are not kept while it is down, and the first digest goes out one interval after it starts.
+- The center has to be able to reach its hosts. What it knows of them outlives a restart ([delivery](../bug-fix/2026-12-26-webhook-events-survive-restarts.md)).
 - The first event of a new session can be sent before the task is bound to it and then has no `taskKey`.
 - A changed `control_center.enabled` is taken up within 5 seconds of the config reload.
 - A start that failed halfway, for example for a provider that is not installed, has to be overridden to change what it asks for.

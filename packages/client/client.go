@@ -89,6 +89,12 @@ type pendingRPC struct {
 	onReply func(protocol.SessionMessage)
 }
 
+var pendingRPCPool = sync.Pool{
+	New: func() any {
+		return &pendingRPC{ch: make(chan protocol.SessionMessage, 1)}
+	},
+}
+
 func (p *pendingRPC) deliver(sm protocol.SessionMessage) {
 	if p.onReply != nil {
 		p.onReply(sm)
@@ -1671,7 +1677,8 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 		return protocol.SessionMessage{}, err
 	}
 
-	p := &pendingRPC{ch: make(chan protocol.SessionMessage, 1), onReply: onReply}
+	p := pendingRPCPool.Get().(*pendingRPC)
+	p.onReply = onReply
 	var timer *time.Timer
 	c.pendingMu.Lock()
 	c.pending[reqID] = p
@@ -1696,8 +1703,13 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 
 	if err := c.writeRaw(ctx, websocket.MessageText, envBytes); err != nil {
 		c.pendingMu.Lock()
+		_, stillPending := c.pending[reqID]
 		delete(c.pending, reqID)
 		c.pendingMu.Unlock()
+		if stillPending {
+			p.onReply = nil
+			pendingRPCPool.Put(p)
+		}
 		putTimer(timer)
 		if ctx.Err() != nil {
 			return protocol.SessionMessage{}, err
@@ -1711,14 +1723,21 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 			if !ok {
 				return protocol.SessionMessage{}, ErrConnectionLost
 			}
+			p.onReply = nil
+			pendingRPCPool.Put(p)
 			if resp.Type == protocol.MsgRPCError {
 				return protocol.SessionMessage{}, rpcError(resp)
 			}
 			return resp, nil
 		case <-ctx.Done():
 			c.pendingMu.Lock()
+			_, stillPending := c.pending[reqID]
 			delete(c.pending, reqID)
 			c.pendingMu.Unlock()
+			if stillPending {
+				p.onReply = nil
+				pendingRPCPool.Put(p)
+			}
 			return protocol.SessionMessage{}, ctx.Err()
 		}
 	}
@@ -1735,21 +1754,33 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 		if !ok {
 			return protocol.SessionMessage{}, ErrConnectionLost
 		}
+		p.onReply = nil
+		pendingRPCPool.Put(p)
 		if resp.Type == protocol.MsgRPCError {
 			return protocol.SessionMessage{}, rpcError(resp)
 		}
 		return resp, nil
 	case <-timer.C:
 		c.pendingMu.Lock()
+		_, stillPending := c.pending[reqID]
 		delete(c.pending, reqID)
 		c.pendingMu.Unlock()
+		if stillPending {
+			p.onReply = nil
+			pendingRPCPool.Put(p)
+		}
 		putTimer(timer)
 		return protocol.SessionMessage{}, context.DeadlineExceeded
 	case <-ctx.Done():
 		timer.Stop()
 		c.pendingMu.Lock()
+		_, stillPending := c.pending[reqID]
 		delete(c.pending, reqID)
 		c.pendingMu.Unlock()
+		if stillPending {
+			p.onReply = nil
+			pendingRPCPool.Put(p)
+		}
 		putTimer(timer)
 		return protocol.SessionMessage{}, ctx.Err()
 	}
@@ -2039,8 +2070,26 @@ func (c *Client) WriteFile(ctx context.Context, cwd, relPath, content string) er
 	return c.Call(ctx, protocol.MsgFileWriteReq, map[string]string{"cwd": cwd, "path": relPath, "content": content}, nil)
 }
 
+// DeleteFile deletes a file or a folder for good.
 func (c *Client) DeleteFile(ctx context.Context, cwd, relPath string) error {
-	return c.Call(ctx, protocol.MsgFileDeleteReq, map[string]string{"cwd": cwd, "path": relPath}, nil)
+	return c.Call(ctx, protocol.MsgFileDeleteReq, protocol.FileDeleteRequest{Cwd: cwd, Path: relPath}, nil)
+}
+
+// ErrTrashUnsupported is TrashFile's error for a host that would delete the file for good instead.
+var ErrTrashUnsupported = errors.New("this host cannot move files to a trash")
+
+// TrashFile moves a file or a folder to the trash of the host.
+func (c *Client) TrashFile(ctx context.Context, cwd, relPath string) (protocol.FileDeleteResult, error) {
+	var out protocol.FileDeleteResult
+	if !c.ServerInfo().Features.Trash {
+		return out, ErrTrashUnsupported
+	}
+	return out, c.Call(ctx, protocol.MsgFileDeleteReq, protocol.FileDeleteRequest{Cwd: cwd, Path: relPath, Trash: true}, &out)
+}
+
+// RestoreFile puts back what TrashFile moved to the trash.
+func (c *Client) RestoreFile(ctx context.Context, cwd, undoID string) error {
+	return c.Call(ctx, protocol.MsgFileRestoreReq, protocol.FileRestoreRequest{Cwd: cwd, UndoID: undoID}, nil)
 }
 
 func (c *Client) RenameFile(ctx context.Context, cwd, oldPath, newPath string) error {

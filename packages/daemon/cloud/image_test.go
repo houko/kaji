@@ -190,8 +190,8 @@ func TestTokenProblems(t *testing.T) {
 			}
 			pass(time.Second)
 			n := onlyNode(t, m, protocol.CloudNodeReady)
-			if !strings.Contains(n.Detail, "not signed in to EveryAPI: claude: rejected [key]") {
-				t.Fatalf("detail = %q", n.Detail)
+			if !strings.Contains(n.Missing, "not signed in to EveryAPI: claude: rejected [key]") {
+				t.Fatalf("detail = %q", n.Missing)
 			}
 		})
 	})
@@ -204,8 +204,8 @@ func TestTokenProblems(t *testing.T) {
 				t.Fatal(err)
 			}
 			pass(time.Second)
-			if n := onlyNode(t, m, protocol.CloudNodeReady); !strings.Contains(n.Detail, "not installed") {
-				t.Fatalf("detail = %q", n.Detail)
+			if n := onlyNode(t, m, protocol.CloudNodeReady); !strings.Contains(n.Missing, "not installed") {
+				t.Fatalf("detail = %q", n.Missing)
 			}
 			if err := m.Destroy(t.Context(), protocol.CloudDestroyRequest{NodeID: n.ID}); err != nil {
 				t.Fatal(err)

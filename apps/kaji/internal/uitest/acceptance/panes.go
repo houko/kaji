@@ -133,7 +133,7 @@ func AcceptPanes(t *testing.T) {
 	dups, _ := filepath.Glob(filepath.Join(cwd, "notes*copy*.md"))
 	dupName := filepath.Base(dups[0])
 	app.WaitFor("id:explorer-file-"+dupName, 5*time.Second)
-	// Delete removes the entry for good, a folder with all it holds, so it asks first: Cancel keeps it.
+	// Delete takes the entry away, a folder with all it holds, so it asks first: Cancel keeps it.
 	app.Press("id:explorer-menu-" + dupName)
 	app.Press("label:Delete")
 	app.WaitFor("id:explorer-delete-confirm", 3*time.Second)
@@ -151,6 +151,12 @@ func AcceptPanes(t *testing.T) {
 	app.WaitForGone("id:explorer-file-"+dupName, 5*time.Second)
 	if _, err := os.Stat(dups[0]); !os.IsNotExist(err) {
 		t.Fatalf("deleted file still on disk: %v", err)
+	}
+	// It went to the trash, from which Undo takes it back.
+	app.Press("label:Undo")
+	app.WaitFor("id:explorer-file-"+dupName, 5*time.Second)
+	if _, err := os.Stat(dups[0]); err != nil {
+		t.Fatalf("Undo did not bring the file back: %v", err)
 	}
 
 	// Ports tab and its empty state.

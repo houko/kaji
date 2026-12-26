@@ -63,6 +63,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/speech"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/daemon/terminal"
+	"github.com/yldm-ai/kaji/packages/daemon/trash"
 	"github.com/yldm-ai/kaji/packages/daemon/tunnels"
 	"github.com/yldm-ai/kaji/packages/daemon/usage"
 	"github.com/yldm-ai/kaji/packages/daemon/workerlink"
@@ -636,10 +637,14 @@ func Start(opts Options) (*Daemon, error) {
 	})
 	d.schedules.ResumeQueuedTriggers()
 	d.boards.Start()
-	for _, ev := range d.sessions.TakeCutTurns() {
+	cut := d.sessions.TakeCutTurns()
+	for _, ev := range cut {
 		d.boards.TurnSettled(ev)
 	}
 	d.bots.Start()
+	for _, ev := range cut {
+		d.bots.TurnCut(ev)
+	}
 	d.reviews.Start()
 	d.recoverShipState()
 	d.scheduleWorkspaceCleanup()
@@ -676,10 +681,11 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc("/ws", d.handleWS)
 	d.pages = newControlPagesServer(d)
 	d.startConnectedHosts()
-	d.startPlacement()
+	// Placement asks it which hosts take work.
 	if err := d.startCloud(); err != nil {
 		d.logger().Error("read cloud nodes; their machines are not watched", "error", err)
 	}
+	d.startPlacement()
 	mux.HandleFunc("/health", d.handleHealth)
 	d.handlePages(mux, false)
 	mux.Handle("/hooks/activity", d.authMiddleware(http.HandlerFunc(d.handleHookActivity)))
@@ -1347,6 +1353,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Generation:         d.store.Generation(),
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:          true,
+			ChatBots:                 true,
 			RunningScripts:           true,
 			ScriptOutput:             true,
 			SessionFiles:             true,
@@ -1398,6 +1405,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			SaveFileData:             true,
 			Deploy:                   true,
 			AddFiles:                 true,
+			Trash:                    trash.Supported,
 			FileRanges:               true,
 			RunningTerminals:         true,
 			IdempotentSteer:          true,
@@ -3014,13 +3022,21 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgFileWriteResp, sm.RequestID, rawJSONSavedTrue, err)
 
 	case protocol.MsgFileDeleteReq:
-		var req struct {
-			Cwd  string `json:"cwd"`
-			Path string `json:"path"`
-		}
+		var req protocol.FileDeleteRequest
 		_ = json.Unmarshal(sm.Data, &req)
+		if req.Trash {
+			res, err := d.files.Trash(req.Cwd, req.Path)
+			d.sendSessionReply(client, protocol.MsgFileDeleteResp, sm.RequestID, res, err)
+			return
+		}
 		err := d.files.Delete(req.Cwd, req.Path)
 		d.sendSessionReply(client, protocol.MsgFileDeleteResp, sm.RequestID, rawJSONDeletedTrue, err)
+
+	case protocol.MsgFileRestoreReq:
+		var req protocol.FileRestoreRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.files.RestoreTrashed(req.Cwd, req.UndoID)
+		d.sendSessionReply(client, protocol.MsgFileRestoreResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgFileRenameReq:
 		var req struct {
@@ -3302,9 +3318,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash, webhook, center, pulls, rollout, clouds, private := c.PasswordHash, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.PrivateHosts
+			passHash, webhook, center, pulls, rollout, clouds, pool, private := c.PasswordHash, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.PrivateHosts
 			*c = next
-			c.PasswordHash, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.PrivateHosts = passHash, webhook, center, pulls, rollout, clouds, private
+			c.PasswordHash, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.CloudPool, c.PrivateHosts = passHash, webhook, center, pulls, rollout, clouds, pool, private
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
