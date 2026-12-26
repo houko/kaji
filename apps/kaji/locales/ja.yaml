@@ -8873,3 +8873,11 @@ explorerAddTooLarge:
   message: "{size} を超えています"
 explorerAddNotAFile:
   message: "ファイルではありません"
+modelFavorites:
+  message: "お気に入り"
+modelAll:
+  message: "すべてのモデル"
+modelFavoriteAdd:
+  message: "お気に入りに追加"
+modelFavoriteRemove:
+  message: "お気に入りから削除"

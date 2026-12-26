@@ -8918,3 +8918,11 @@ explorerAddTooLarge:
   message: "larger than {size}"
 explorerAddNotAFile:
   message: "not a file"
+modelFavorites:
+  message: "Favorites"
+modelAll:
+  message: "All models"
+modelFavoriteAdd:
+  message: "Add to favorites"
+modelFavoriteRemove:
+  message: "Remove from favorites"

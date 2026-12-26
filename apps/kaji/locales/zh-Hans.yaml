@@ -8793,3 +8793,11 @@ explorerAddTooLarge:
   message: "超过 {size}"
 explorerAddNotAFile:
   message: "不是文件"
+modelFavorites:
+  message: "收藏"
+modelAll:
+  message: "全部模型"
+modelFavoriteAdd:
+  message: "添加到收藏"
+modelFavoriteRemove:
+  message: "从收藏中移除"
