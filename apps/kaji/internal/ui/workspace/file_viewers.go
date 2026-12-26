@@ -288,6 +288,7 @@ func editorSurface(cx *core.Scope, app *state.AppState, quotes bool, find *edito
 		t, _ := app.ActiveOpenFileTab()
 		return t.Path
 	}
+	file := core.NewMemo(cx, app.EditorFile)
 	documentLink := func(url string) chatview.Link {
 		return chatview.ClassifyDocumentLink(url, activePath(), workspaceRoot(app))
 	}
@@ -376,7 +377,8 @@ func editorSurface(cx *core.Scope, app *state.AppState, quotes bool, find *edito
 		case viewBinary:
 			return notice(cx, "editor-binary-notice", lucide.FileX, func() string { return locales.EditorBinaryFile(cx) })
 		default:
-			return sourceEditor(cx, app, fill, quotes, find)
+			// Each file has an editor of its own: undo in one would take back what was typed in another.
+			return sourceEditor(cx, app, file.Get(), fill, quotes, find)
 		}
 	})
 }
