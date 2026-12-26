@@ -41,8 +41,8 @@ const (
 // ControlEventTypes lists every event type of control_center.events.
 var ControlEventTypes = append(slices.Clone(EventWebhookTypes), HookSessionQuestion, HookHostOffline, HookHostOnline)
 
-// DefaultControlEvents are the events sent at once unless control_center.events names others: a session is done, failed or needs an answer, a host is lost, back or short of resources for long, or something happened to a pull request.
-var DefaultControlEvents = append([]string{HookSessionIdle, HookSessionFailed, HookSessionQuestion, HookHostOffline, HookHostOnline, HookHostPressure}, PullRequestEventTypes...)
+// DefaultControlEvents are the events sent at once unless control_center.events names others: a session is done, failed or needs an answer, a host is lost, back, short of resources for long or freed disk space, or something happened to a pull request.
+var DefaultControlEvents = append([]string{HookSessionIdle, HookSessionFailed, HookSessionQuestion, HookHostOffline, HookHostOnline, HookHostPressure, HookHostGC}, PullRequestEventTypes...)
 
 // ControlStateDone is what the control center calls HookStateIdle: whoever manages the work asks whether a session is done, not whether it is quiet.
 const ControlStateDone = "done"
@@ -233,6 +233,8 @@ type ControlWatchResponse struct {
 	Sessions []ControlSession `json:"sessions"`
 	// Load is the last reported pressure; nil when there was none.
 	Load *HookHost `json:"load,omitempty"`
+	// GC is the last garbage collection that freed space; nil when there was none.
+	GC *GCSummary `json:"gc,omitempty"`
 	// Resumed says that Missed holds every event after the one the caller has. Otherwise the daemon restarted or no longer has them all, and the caller compares the state instead.
 	Resumed bool           `json:"resumed,omitempty"`
 	Missed  []ControlEvent `json:"missed,omitempty"`
@@ -249,6 +251,8 @@ type ControlHost struct {
 	Error    string           `json:"error,omitempty"`
 	Sessions []ControlSession `json:"sessions"`
 	Load     *HookHost        `json:"load,omitempty"`
+	// GC is the last garbage collection there that freed space.
+	GC *GCSummary `json:"gc,omitempty"`
 }
 
 // ControlTask is a registered task and what its session does.
@@ -310,6 +314,8 @@ type ControlDigestHost struct {
 	// Sessions counts the host's sessions by state, registered as a task or not.
 	Sessions map[string]int `json:"sessions"`
 	Load     *HookHost      `json:"load,omitempty"`
+	// GC is the last garbage collection there that freed space.
+	GC *GCSummary `json:"gc,omitempty"`
 }
 
 // ControlDigestRequest reads the digest.

@@ -141,6 +141,29 @@ kaji cluster load                                           # load and free slot
 - Taints do not limit what you start on a host by choosing it yourself.
 - A host without the project clones it first, with its own access to the repository. If it cannot, the work goes to the next host.
 
+### Disk space
+
+The daemon removes what Kaji leaves on the disk and nothing needs any more: every 6 hours, and within a minute when a disk it uses has less than 15 GB free.
+
+| What goes | Setting | Default |
+| --- | --- | --- |
+| daemon builds and downloads other than the current and the previous one | | always |
+| worktrees of workspaces archived this many days ago | `gc.archived_worktree_days` | 7 |
+| the least recently used part of the Go build and test cache and of the golangci-lint cache, when one is larger than this | `gc.build_cache_max_gb` | 20 |
+| temporary files that Kaji and Go builds left behind this many hours ago | `gc.temp_hours` | 24 |
+
+```bash
+kaji-cli gc --dry-run                                  # what would go, and which archived worktrees stay and why
+kaji-cli gc                                            # now
+kaji-cli daemon status                                 # what was freed last and in total, and when it runs next
+kaji-cli daemon config set gc.build_cache_max_gb 10    # 0 leaves the caches alone; 0 also switches off the days and the hours
+kaji-cli daemon config set gc.low_disk_gb 30           # 0 for no collection on a low disk
+kaji-cli daemon config set gc.interval_hours 12
+kaji-cli daemon config set gc.auto false               # only on request
+```
+
+A worktree stays when it has uncommitted changes, commits that are nowhere else, ignored files that only exist there, an open pull request, or a session, terminal or setup at work, when its workspace is pinned, and when workspace cleanup is off for its project. Its branch stays unless its work is in the base branch. A build that a process still runs from stays too, and so does a newer one that the daemon may be about to switch to. On a low disk the caches shrink below their limit until half as much again as `gc.low_disk_gb` is free, but they never lose what was used in the last 2 hours.
+
 ### Event webhook
 
 Instead of polling `kaji ls`, a script or service that manages sessions can have the daemon tell it what happens. Set a URL, and the daemon posts each event there as JSON:
@@ -158,6 +181,7 @@ kaji-cli daemon config set event_webhook.events '[session.idle, session.failed]'
 | `session.idle` | the session has nothing left to do, with no queued message and nothing it waits for |
 | `session.state` | the session's `state` changes: `running`, `needs_input`, `waiting`, `waiting_reset`, `failed`, `idle`, `closed` or `archived`. With `needs_input`, `needsInputSince` says when the oldest open request was made |
 | `host.pressure` | the machine runs short of CPU, memory or disk, or no longer does; `host.level` is `warning`, `severe` or `none`. Needs `host_pressure_warnings`, which is on by default |
+| `host.gc` | [garbage collection](#disk-space) freed disk space; `gc.freedBytes` is how much, `gc.freed` splits it by kind, and `gc.trigger` is `scheduled`, `low_disk` or `manual` |
 | `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in |
 
 `session.parentSessionId` names the session that started a worker. Events carry titles, IDs and error messages, but no conversation text.
@@ -190,6 +214,7 @@ The webhook works as the [event webhook](#event-webhook) does, which stays separ
 | `session.stuck` | a session has waited for the same answer for `needs_input_after`; sent once for each request, whatever `control_center.events` lists |
 | `host.offline`, `host.online` | a host has been away for `offline_after`, or is back |
 | `host.pressure` | a host has been at `pressure_level` for `pressure_after`, and later when it has been below it for as long. Shorter changes are not sent |
+| `host.gc` | [garbage collection](#disk-space) freed disk space on a host |
 | `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in, on any of the hosts |
 
 The control center calls a session `done` where the event webhook of a daemon says `idle`. `control_center.events` can also name every event of the event webhook. `control.digest` is sent at each interval: `digest.tasks` has every registered task with its state, host and ETA, and `overdue` when the ETA has passed, `digest.needsInput` has every session that waits for an answer with its `ageSeconds` and whether it is `stuck`, the longest wait first, `digest.pullRequests` has the pull request events since the last periodic digest, and `digest.hosts` counts the sessions of each host by state. A digest that says nothing new is left out unless a session waits for an answer; `digest_unchanged: true` sends it anyway, as a sign of life. What happens on a host during a short loss of the link is sent when it is back. Events are not kept while the control center itself is down; the next digest shows the current state.

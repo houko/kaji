@@ -62,7 +62,7 @@ func newControlStatusCmd() *cobra.Command {
 				cmdutil.PrintOutput(controlStatus{st, pages}, func() {
 					hosts := make([]protocol.ControlDigestHost, 0, len(st.Hosts))
 					for _, h := range st.Hosts {
-						sum := protocol.ControlDigestHost{Name: h.Name, Online: h.Online, Error: h.Error, Load: h.Load, Sessions: map[string]int{}}
+						sum := protocol.ControlDigestHost{Name: h.Name, Online: h.Online, Error: h.Error, Load: h.Load, GC: h.GC, Sessions: map[string]int{}}
 						for _, s := range h.Sessions {
 							sum.Sessions[s.State]++
 						}
@@ -290,9 +290,9 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 		for _, s := range slices.Sorted(maps.Keys(h.Sessions)) {
 			counts = append(counts, fmt.Sprintf("%d %s", h.Sessions[s], s))
 		}
-		rows = append(rows, []string{h.Name, state, cmdutil.OrDash(strings.Join(counts, ", ")), load})
+		rows = append(rows, []string{h.Name, state, cmdutil.OrDash(strings.Join(counts, ", ")), load, freedSpace(h.GC)})
 	}
-	cmdutil.PrintTable([]string{"HOST", "STATUS", "SESSIONS", "PRESSURE"}, rows)
+	cmdutil.PrintTable([]string{"HOST", "STATUS", "SESSIONS", "PRESSURE", "LAST FREED"}, rows)
 	fmt.Println()
 	if len(waiting) > 0 {
 		rows = rows[:0]
@@ -380,4 +380,12 @@ func printPullRequestEvents(events []protocol.ControlPullRequestEvent) {
 	}
 	fmt.Println()
 	cmdutil.PrintTable([]string{"TIME", "PULL REQUEST", "NUMBER", "TITLE", "SESSION", "URL"}, rows)
+}
+
+// freedSpace says how much the last garbage collection of a host freed, and when.
+func freedSpace(gc *protocol.GCSummary) string {
+	if gc == nil {
+		return "-"
+	}
+	return protocol.FormatBytes(uint64(gc.FreedBytes)) + " on " + gc.At.Local().Format("2006-01-02 15:04")
 }

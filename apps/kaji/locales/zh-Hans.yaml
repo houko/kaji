@@ -2483,6 +2483,8 @@ cleanupReasonArenaLane:
   message: 已结束的竞技场分支
 cleanupReasonSwarmWorker:
   message: 已结束的蜂群工作者
+cleanupReasonArchived:
+  message: 归档已久
 cleanupReasonManual:
   message: 手动选择
 cleanupKeepNotRemovable:

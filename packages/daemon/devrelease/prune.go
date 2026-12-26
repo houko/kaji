@@ -7,12 +7,30 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
 
-// pruneGrace keeps a version that was just installed: it may be waiting for the daemon to switch to it.
-const pruneGrace = 24 * time.Hour
+const (
+	// pruneGrace keeps every version that was just installed, as several can be on their way at once.
+	pruneGrace = time.Hour
+	// pendingGrace keeps the newest version for longer: a busy daemon may wait to switch to it.
+	pendingGrace = 24 * time.Hour
+)
+
+// PrunedVersion is an installed or downloaded backend version that went, or would go.
+type PrunedVersion struct {
+	Dir   string
+	Bytes int64
+	// Download tells a downloaded version from one that was built or sent here.
+	Download bool
+}
+
+// RunningIn returns the executables under dir that processes of this user run.
+func RunningIn(ctx context.Context, dir string) ([]os.FileInfo, error) {
+	return runningExecutables(ctx, dir)
+}
 
 // CLILink returns the path of the kaji command that the user's daemon keeps at its own build.
 func CLILink() (string, error) {
@@ -20,8 +38,8 @@ func CLILink() (string, error) {
 	return filepath.Join(home, ".local", "bin", "kaji"), err
 }
 
-// PruneVersions removes the installed backend versions of home that nothing needs any more and returns their directories. It keeps the selected version and the one before it, the one that the user's kaji command is a link to, version (the running daemon's, whose downloads serve SSH host setup), whatever a process still runs from, such as a worker that finishes a turn or hosts a terminal, and everything installed within the last day.
-func PruneVersions(ctx context.Context, home, version string) ([]string, error) {
+// PruneVersions removes the installed backend versions of home that nothing needs any more and returns them; with dryRun it only returns them. It keeps the selected version and the one before it, the one that the user's kaji command is a link to, version (the running daemon's, whose downloads serve SSH host setup), whatever a process still runs from, such as a worker that finishes a turn or hosts a terminal, the newest version for a day, which may be the next one, and everything installed within the last hour.
+func PruneVersions(ctx context.Context, home, version string, dryRun bool) ([]PrunedVersion, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -38,6 +56,7 @@ func PruneVersions(ctx context.Context, home, version string) ([]string, error) 
 	if err != nil {
 		return nil, err
 	}
+	candidates = withoutPending(candidates, store.Root, now)
 	if len(candidates) == 0 {
 		return nil, nil
 	}
@@ -75,14 +94,15 @@ func PruneVersions(ctx context.Context, home, version string) ([]string, error) 
 			running = append(running, info)
 		}
 	}
-	var removed []string
+	var removed []PrunedVersion
+	downloads := filepath.Join(store.Root, "downloads")
 	var errs []error
 	for _, cand := range candidates {
-		gone, err := removeVersionCandidate(cand, running, now)
+		gone, err := removeVersionCandidate(cand, running, now, dryRun)
 		if err != nil {
 			errs = append(errs, err)
 		} else if gone {
-			removed = append(removed, cand.dir)
+			removed = append(removed, PrunedVersion{Dir: cand.dir, Bytes: cand.size(), Download: hasPathPrefix(cand.dir, downloads)})
 		}
 	}
 	return removed, errors.Join(errs...)
@@ -97,6 +117,34 @@ type pruneCandidate struct {
 	dir     string
 	modTime time.Time
 	entries []pruneEntry
+}
+
+func (c pruneCandidate) size() int64 {
+	var n int64
+	for _, e := range c.entries {
+		n += e.info.Size()
+	}
+	return n
+}
+
+// withoutPending leaves out the newest version of the store while the daemon may still switch to it.
+func withoutPending(candidates []pruneCandidate, storeRoot string, now time.Time) []pruneCandidate {
+	since := now.Add(-pendingGrace)
+	var newest time.Time
+	for _, pattern := range []string{"versions/*", "downloads/*"} {
+		dirs, _ := filepath.Glob(filepath.Join(storeRoot, filepath.FromSlash(pattern)))
+		for _, dir := range dirs {
+			if info, err := os.Stat(filepath.Join(dir, Binary("", "kaji-cli"))); err == nil && info.ModTime().After(since) && info.ModTime().After(newest) {
+				newest = info.ModTime()
+			}
+		}
+	}
+	if newest.IsZero() {
+		return candidates
+	}
+	return slices.DeleteFunc(candidates, func(c pruneCandidate) bool {
+		return slices.ContainsFunc(c.entries, func(e pruneEntry) bool { return !e.info.ModTime().Before(newest) })
+	})
 }
 
 func collectPruneCandidates(storeRoot, home, tag string, now time.Time) ([]pruneCandidate, error) {
@@ -187,14 +235,14 @@ func inspectPruneCandidate(dir string, now time.Time) (pruneCandidate, bool) {
 	return pruneCandidate{dir: dir, modTime: info.ModTime(), entries: entries}, true
 }
 
-func removeVersionCandidate(cand pruneCandidate, inUse []os.FileInfo, now time.Time) (bool, error) {
+func removeVersionCandidate(cand pruneCandidate, inUse []os.FileInfo, now time.Time, dryRun bool) (bool, error) {
 	info, err := os.Lstat(cand.dir)
 	if err != nil || !info.IsDir() || now.Sub(info.ModTime()) < pruneGrace {
 		return false, err
 	}
 	// If the directory changed after pre-scan (before PublicationLock was acquired), fall back to full re-read.
 	if !info.ModTime().Equal(cand.modTime) {
-		return removeVersion(cand.dir, inUse, now)
+		return removeVersion(cand.dir, inUse, now, dryRun)
 	}
 	for _, e := range cand.entries {
 		for _, used := range inUse {
@@ -202,6 +250,9 @@ func removeVersionCandidate(cand pruneCandidate, inUse []os.FileInfo, now time.T
 				return false, nil
 			}
 		}
+	}
+	if dryRun {
+		return true, nil
 	}
 	for _, e := range cand.entries {
 		if err := os.Remove(filepath.Join(cand.dir, e.name)); err != nil {
@@ -212,7 +263,7 @@ func removeVersionCandidate(cand pruneCandidate, inUse []os.FileInfo, now time.T
 }
 
 // removeVersion removes the version in dir unless it is recent or one of inUse. It only removes the files an installation consists of, so a directory with anything else in it stays.
-func removeVersion(dir string, inUse []os.FileInfo, now time.Time) (bool, error) {
+func removeVersion(dir string, inUse []os.FileInfo, now time.Time, dryRun bool) (bool, error) {
 	info, err := os.Lstat(dir)
 	if err != nil || !info.IsDir() || now.Sub(info.ModTime()) < pruneGrace {
 		return false, err
@@ -237,6 +288,9 @@ func removeVersion(dir string, inUse []os.FileInfo, now time.Time) (bool, error)
 				return false, nil
 			}
 		}
+	}
+	if dryRun {
+		return true, nil
 	}
 	for _, e := range entries {
 		if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {

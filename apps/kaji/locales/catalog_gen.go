@@ -2554,6 +2554,7 @@ const (
 	textCleanupReasonScheduleRun
 	textCleanupReasonArenaLane
 	textCleanupReasonSwarmWorker
+	textCleanupReasonArchived
 	textCleanupReasonManual
 	textCleanupKeepNotRemovable
 	textCleanupKeepProjectOff
@@ -6522,6 +6523,7 @@ var keyOfText = [numTexts]string{
 	"cleanupReasonScheduleRun",
 	"cleanupReasonArenaLane",
 	"cleanupReasonSwarmWorker",
+	"cleanupReasonArchived",
 	"cleanupReasonManual",
 	"cleanupKeepNotRemovable",
 	"cleanupKeepProjectOff",
@@ -10488,6 +10490,7 @@ Inactive
 Finished schedule run
 Finished arena lane
 Finished swarm worker
+Archived a while ago
 Picked by hand
 Main checkout
 Cleanup is off for this project
@@ -14454,6 +14457,7 @@ PR がマージ済み
 完了したスケジュール実行
 完了したアリーナのレーン
 完了したスウォームのワーカー
+アーカイブから日数が経過
 手動で選択
 メインのチェックアウト
 このプロジェクトはクリーンアップがオフです
@@ -18420,6 +18424,7 @@ PR 已合并
 已结束的定时任务
 已结束的竞技场分支
 已结束的蜂群工作者
+归档已久
 手动选择
 主检出目录
 此项目已关闭清理
@@ -40361,6 +40366,13 @@ func CleanupReasonSwarmWorker(cx *core.Scope) string {
 func (msgs Messages) CleanupReasonSwarmWorker() string {
 	return msgs.text(textCleanupReasonSwarmWorker)
 }
+
+// CleanupReasonArchived says "Archived a while ago"
+// in the language the app shows under cx.
+func CleanupReasonArchived(cx *core.Scope) string { return textFor(cx, textCleanupReasonArchived) }
+
+// CleanupReasonArchived is the package's CleanupReasonArchived in the language of msgs.
+func (msgs Messages) CleanupReasonArchived() string { return msgs.text(textCleanupReasonArchived) }
 
 // CleanupReasonManual says "Picked by hand"
 // in the language the app shows under cx.

@@ -295,7 +295,7 @@ func RunDaemonMember(flags MemberFlags, publicAddr string, serviceManaged bool, 
 			fmt.Printf("Web UI: http://%s/\n", d.Addr())
 		}
 		followDaemon(home, exe, serviceManaged)
-		go pruneVersions(work, home)
+		d.StartGC(work)
 		if server.BuildChannel() == server.ChannelRelease {
 			updater = newUpdater(home, balancer)
 			go updater.Run(work)
@@ -359,7 +359,7 @@ func rehearse(home string) error {
 	return store.Rehearse(home)
 }
 
-// drainingDaemon stops the updater and the pruning when the daemon hands over.
+// drainingDaemon stops the updater and the garbage collection when the daemon hands over.
 type drainingDaemon struct {
 	*server.Daemon
 	stopWork func()

@@ -29,6 +29,7 @@ kaji cloud list             # machines Kaji created in the user's cloud account
 kaji control status         # hosts, sessions that wait for an answer and registered tasks, on a daemon that is a control center
 kaji control link           # makes a sign-in link for the control and status pages on a phone; needs control_center.listen
 kaji usage                  # provider usage snapshots
+kaji gc --dry-run           # what garbage collection would remove from the disk, and which archived worktrees stay and why
 ```
 
 ## Files
