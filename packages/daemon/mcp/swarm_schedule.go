@@ -828,6 +828,7 @@ func (r *swarmRound) startWorker(ctx context.Context, t store.SwarmTask, w swarm
 		_, err := r.s.sessions.Create(req)
 		return err
 	}
+	req.Config.Labels = withDispatcher(cfg.Labels, r.caller.ID)
 	return r.s.remote.get().Call(ctx, w.ServerID, protocol.MsgCreateSessionReq, req, nil)
 }
 

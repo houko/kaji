@@ -790,6 +790,22 @@ func (r *Runner) TriggerWebhook(scheduleID string, ev protocol.ScheduleRunTrigge
 	return protocol.WebhookResultQueued, nil
 }
 
+// PreviewWebhook returns what TriggerWebhook would do with a delivery, without doing it.
+func (r *Runner) PreviewWebhook(scheduleID string, ev protocol.ScheduleRunTrigger) (string, error) {
+	sc, ok, err := r.load(scheduleID)
+	switch {
+	case err != nil:
+		return "", err
+	case !ok || sc.Webhook == nil:
+		return protocol.WebhookResultIgnored, nil
+	case !protocol.WebhookEventMatches(sc.Webhook.Events, ev.Event, ev.Action):
+		return protocol.WebhookResultFiltered, nil
+	case sc.Paused || sc.Completed:
+		return protocol.WebhookResultIgnored, nil
+	}
+	return protocol.WebhookResultQueued, nil
+}
+
 // Trigger queues an event-started run. Events wait in a durable per-schedule queue while a run is in flight, while every run slot is taken or while a heartbeat target is busy, and start one run each, in order; a queued event survives a daemon restart until its run starts, and a started run is never replayed, because the daemon cannot prove it had no side effects. It reports false for a schedule that is gone, paused or completed.
 func (r *Runner) Trigger(scheduleID string, ev protocol.ScheduleRunTrigger) (bool, error) {
 	r.mu.Lock()

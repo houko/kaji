@@ -4291,6 +4291,48 @@ schedulesWebhookSecretShown:
   message: "表示済み。再生成すると置き換わります"
 schedulesWebhookCopied:
   message: "コピーしました"
+schedulesWebhookSenderSecret:
+  message: "{sender} の設定からコピー"
+schedulesWebhookSecretStored:
+  message: "保存済み"
+schedulesDeliveries:
+  message: "受信履歴"
+schedulesDeliveriesNone:
+  message: "過去1週間はありません"
+schedulesDeliveryTest:
+  message: "テスト送信"
+schedulesWebhookTestLost:
+  message: "テストが届きませんでした：{reason}"
+schedulesDeliveryTestPassed:
+  message: "テスト成功"
+schedulesDeliveryStarted:
+  message: "開始"
+schedulesDeliveryDuplicate:
+  message: "重複"
+schedulesDeliveryFiltered:
+  message: "対象外"
+schedulesDeliveryPaused:
+  message: "一時停止中"
+schedulesDeliveryPing:
+  message: "確認"
+schedulesDeliveryRefused:
+  message: "拒否"
+schedulesRefusedNoSecret:
+  message: "シークレットがありません"
+schedulesRefusedUnsigned:
+  message: "署名がありません"
+schedulesRefusedSignature:
+  message: "別のシークレットで署名されています"
+schedulesRefusedStale:
+  message: "署名から5分以上経過しています"
+schedulesRefusedTooLarge:
+  message: "1 MB を超えています"
+schedulesRefusedRate:
+  message: "受信が多すぎます"
+schedulesRefusedFull:
+  message: "待機中のイベントが多すぎます"
+schedulesRefusedFailed:
+  message: "実行を開始できませんでした"
 schedulesPRTrigger:
   message: "プルリクエスト"
 schedulesPRChange:
@@ -4833,6 +4875,12 @@ browserDownloadFailed:
   message: "{name} をダウンロードできませんでした: {error}"
 browserDownloadPageClosed:
   message: "ページが閉じられました"
+browserLoadFailed:
+  message: "このページを読み込めませんでした"
+browserRecentPages:
+  message: "最近のページ"
+browserForgetPage:
+  message: "このページを履歴から削除"
 browserDownloadsHeld:
   message: "{address} がさらにファイルをダウンロードしようとしています"
 browserDownloadsAllow:
@@ -7476,8 +7524,6 @@ dockIconIris:
   message: "藤色"
 dockIconMidnight:
   message: "夜空"
-dockIconClassic:
-  message: "従来"
 studioTurnCeiling:
   message: "ターン上限"
 studioTurnCeilingHint:
@@ -8837,6 +8883,8 @@ phThreadTokensOf:
   message: "入力 {input}、出力 {output}"
 phThreadCost:
   message: "費用"
+phThreadYourMessages:
+  message: "自分のメッセージ"
 phThreadDetails:
   message: "詳細"
 phThreadSendNow:
@@ -9237,6 +9285,10 @@ officeCellPlaceholder:
   message: "値または =数式"
 officeEditText:
   message: "テキストを編集"
+browserEditAddress:
+  message: アドレスを編集
+browserReloadPage:
+  message: ページを再読み込み
 browserReopenTab:
   message: 閉じたブラウザタブを開き直す
 shortcutPromptPrevious:

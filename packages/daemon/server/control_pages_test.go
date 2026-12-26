@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -281,10 +283,12 @@ func TestControlPagesListener(t *testing.T) {
 }
 
 func TestControlPageData(t *testing.T) {
-	d := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
-	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.ControlCenter.Enabled = true }); err != nil {
+	// The computer that runs the test may be short of memory itself, which must not replace the load below.
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("host_pressure_warnings: false\ncontrol_center:\n  enabled: true\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	d := startMockDaemon(t, home, "127.0.0.1:0")
 	d.control.mu.Lock()
 	d.control.local.load = &protocol.HookHost{Level: "severe", Pressure: &protocol.HostPressure{Kind: protocol.PressureMemory, Severity: protocol.PressureSevere, Heaviest: []protocol.ResourceUsage{{}}}, Machine: protocol.MachineStatus{Cores: 8, Disks: []protocol.DiskStatus{{Path: "/home/someone"}}}}
 	d.control.mu.Unlock()

@@ -101,6 +101,12 @@ func (c *controlCenter) taskOfLocked(serverID, sessionID string) string {
 	return ""
 }
 
+func (c *controlCenter) taskKeyOf(serverID, sessionID string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.taskOfLocked(serverID, sessionID)
+}
+
 func (c *controlCenter) hostOfLocked(serverID string) *controlHost {
 	if serverID == c.local.serverID {
 		return c.local
@@ -133,6 +139,9 @@ func (c *controlCenter) saveTask(t store.ControlTask) (protocol.ControlTask, err
 		return protocol.ControlTask{}, err
 	}
 	c.setTaskLocked(t)
+	if t.ServerID == c.local.serverID {
+		c.d.tasks.touch(t.SessionID)
+	}
 	return c.taskViewLocked(t, time.Now()), nil
 }
 
@@ -393,7 +402,11 @@ func (c *controlCenter) register(ctx context.Context, client *wsClient, req prot
 		ws.Subscribe, ws.Reservation = false, ""
 		ws = c.d.applyIssuePrompt(ctx, ws)
 		ws.IdempotencyKey = "control-" + uuid.NewString()
-		t.Pending = &store.ControlTaskCreation{Request: ws, CreatedBy: workspaceCreator(client), Title: req.Title, ETA: req.ETA}
+		ws.CreatedBy = workspaceCreator(client)
+		labels := c.d.tasks.taskLabels(ws)
+		labels[protocol.LabelTaskKey] = key
+		labelTask(&ws, labels)
+		t.Pending = &store.ControlTaskCreation{Request: ws, CreatedBy: ws.CreatedBy, Title: req.Title, ETA: req.ETA}
 		res.Task, err = c.startTask(ctx, client, t)
 	default:
 		err = fmt.Errorf("task %q has no session yet; name one or the workspace to create", key)
@@ -442,7 +455,7 @@ func (c *controlCenter) startTask(ctx context.Context, client *wsClient, t store
 	p := *t.Pending
 	req := p.Request
 	req.CreatedBy = p.CreatedBy
-	create := c.d.createWorkspaceHere
+	create := c.d.createWorkspaceTask
 	if req.Placement != nil {
 		create = c.d.placeWorkspace
 	}

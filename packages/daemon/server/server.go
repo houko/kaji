@@ -170,6 +170,7 @@ type Daemon struct {
 	eventHooks *eventHooks
 	// control follows the connected hosts while this daemon is the control center (see control_center.go).
 	control       *controlCenter
+	tasks         *taskLedger
 	remoteDesktop *remotedesktop.Service
 	// remoteVideo serves a video session on a stream until ctx ends, nil where this daemon cannot; its tickets are apart from the tunnels'.
 	remoteVideo        func(ctx context.Context, stream io.ReadWriteCloser) error
@@ -272,6 +273,10 @@ type Daemon struct {
 	mcpAuthFailures authFailureLimiter
 	// webhookAdmission rate-limits deliveries to schedule and workflow webhook endpoints.
 	webhookAdmission *schedule.WebhookAdmission
+	// webhookRefusals bounds how many refused deliveries are written to the delivery log.
+	webhookRefusals *schedule.WebhookAdmission
+	// webhookTests are the test deliveries that are on their way, by delivery id.
+	webhookTests sync.Map // string -> chan protocol.HookDelivery
 
 	mu         sync.RWMutex
 	clients    map[string]*wsClient
@@ -414,6 +419,7 @@ func Start(opts Options) (*Daemon, error) {
 		openPRLatch:      make(map[string]string),
 		opts:             opts,
 		webhookAdmission: schedule.NewWebhookAdmission(),
+		webhookRefusals:  schedule.NewWebhookAdmission(),
 		clients:          make(map[string]*wsClient),
 		startedAt:        time.Now().UTC(),
 		instanceLock:     lock,
@@ -1376,6 +1382,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ScheduleOnce:             true,
 			DaemonLifecycle:          true,
 			StudioProfile:            true,
+			WebhookLog:               true,
 			TerminalsSurviveRestart:  d.terminals.SurvivesRestart(),
 			UpdateGate:               true,
 			Cluster:                  true,
@@ -1386,6 +1393,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			WorktreeFolder:           true,
 			CloudNodes:               true,
 			ControlCenter:            true,
+			TaskLedger:               true,
 			ControlPages:             true,
 			RemoteDesktop:            true,
 			RemoteDesktopVideo:       d.remoteVideo != nil,
@@ -2686,11 +2694,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if strings.TrimSpace(req.IdempotencyKey) != "" {
 			ag, err := d.createSessionKeyed(ctx, client, req)
 			d.sendSessionReply(client, protocol.MsgCreateSessionResp, sm.RequestID, ag, err)
+			d.tasks.createdBy(ag.ID, protocol.TaskDispatcher{Kind: string(workspaceCreator(client))})
 			d.wakeOnUserInput(ag, err, req.Prompt)
 			return
 		}
 		ag, err := d.sessions.Create(req)
 		d.sendSessionReply(client, protocol.MsgCreateSessionResp, sm.RequestID, ag, err)
+		d.tasks.createdBy(ag.ID, protocol.TaskDispatcher{Kind: string(workspaceCreator(client))})
 		d.wakeOnUserInput(ag, err, req.Prompt)
 
 	case protocol.MsgSendSessionMsgReq:
@@ -3376,7 +3386,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		if d.handleLifecycleSessionRPC(ctx, client, sm) {
 			return
 		}
-		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleSessionOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handlePlacementRPC(ctx, client, sm) && !d.handleControlRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleSessionMoveRPC(ctx, client, sm) && !d.handleSessionReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) && !d.handleProjectImportRPC(ctx, client, sm) && !d.handleCanvasRPC(client, sm) && !d.handleSwarmRPC(client, sm) && !d.handleGitHostRPC(ctx, client, sm) {
+		if !d.handleWorktreeLifecycleRPC(ctx, client, sm) && !d.handleWorkspaceCleanupRPC(ctx, client, sm) && !d.handleExtendedSessionRPC(ctx, client, sm) && !d.handleMetadataSessionRPC(ctx, client, sm) && !d.handleSessionOpsRPC(ctx, client, sm) && !d.handleBrowserHostRPC(ctx, client, sm) && !d.handleResourcesSessionRPC(ctx, client, sm) && !d.handlePlacementRPC(ctx, client, sm) && !d.handleControlRPC(ctx, client, sm) && !d.handleTaskRPC(ctx, client, sm) && !d.handleRemoteDesktopSessionRPC(client, sm) && !d.handleSessionMoveRPC(ctx, client, sm) && !d.handleSessionReadRPC(ctx, client, sm) && !d.handleMirrorRPC(ctx, client, sm) && !d.handleKilnRPC(ctx, client, sm) && !d.handleGoogleWorkRPC(ctx, client, sm) && !d.handleProjectImportRPC(ctx, client, sm) && !d.handleCanvasRPC(client, sm) && !d.handleSwarmRPC(client, sm) && !d.handleGitHostRPC(ctx, client, sm) {
 			d.sendSessionReply(client, protocol.MsgRPCError, sm.RequestID, nil, fmt.Errorf("unsupported RPC %q", sm.Type))
 		}
 	}

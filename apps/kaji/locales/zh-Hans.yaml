@@ -4291,6 +4291,48 @@ schedulesWebhookSecretShown:
   message: "已显示过；重新生成会替换它"
 schedulesWebhookCopied:
   message: "已复制"
+schedulesWebhookSenderSecret:
+  message: "从 {sender} 的设置中复制"
+schedulesWebhookSecretStored:
+  message: "已保存"
+schedulesDeliveries:
+  message: "接收记录"
+schedulesDeliveriesNone:
+  message: "最近一周没有"
+schedulesDeliveryTest:
+  message: "发送测试"
+schedulesWebhookTestLost:
+  message: "测试没有送达：{reason}"
+schedulesDeliveryTestPassed:
+  message: "测试通过"
+schedulesDeliveryStarted:
+  message: "已启动"
+schedulesDeliveryDuplicate:
+  message: "重复"
+schedulesDeliveryFiltered:
+  message: "其他事件"
+schedulesDeliveryPaused:
+  message: "已暂停"
+schedulesDeliveryPing:
+  message: "已验证"
+schedulesDeliveryRefused:
+  message: "已拒绝"
+schedulesRefusedNoSecret:
+  message: "缺少密钥"
+schedulesRefusedUnsigned:
+  message: "没有签名"
+schedulesRefusedSignature:
+  message: "用其他密钥签名"
+schedulesRefusedStale:
+  message: "签名已超过 5 分钟"
+schedulesRefusedTooLarge:
+  message: "超过 1 MB"
+schedulesRefusedRate:
+  message: "接收过于频繁"
+schedulesRefusedFull:
+  message: "等待处理的事件过多"
+schedulesRefusedFailed:
+  message: "无法启动运行"
 schedulesPRTrigger:
   message: "Pull Request"
 schedulesPRChange:
@@ -4833,6 +4875,12 @@ browserDownloadFailed:
   message: "无法下载 {name}：{error}"
 browserDownloadPageClosed:
   message: "网页已关闭"
+browserLoadFailed:
+  message: "无法打开此网页"
+browserRecentPages:
+  message: "最近访问的网页"
+browserForgetPage:
+  message: "从记录中移除此网页"
 browserDownloadsHeld:
   message: "{address} 想要下载更多文件"
 browserDownloadsAllow:
@@ -7476,8 +7524,6 @@ dockIconIris:
   message: "紫藤"
 dockIconMidnight:
   message: "午夜"
-dockIconClassic:
-  message: "原版"
 studioTurnCeiling:
   message: "轮次上限"
 studioTurnCeilingHint:
@@ -8837,6 +8883,8 @@ phThreadTokensOf:
   message: "输入 {input}，输出 {output}"
 phThreadCost:
   message: "费用"
+phThreadYourMessages:
+  message: "我的消息"
 phThreadDetails:
   message: "详情"
 phThreadSendNow:
@@ -9237,6 +9285,10 @@ officeCellPlaceholder:
   message: "值或 =公式"
 officeEditText:
   message: "编辑文本"
+browserEditAddress:
+  message: 编辑地址
+browserReloadPage:
+  message: 重新加载页面
 browserReopenTab:
   message: 重新打开关闭的浏览器标签页
 shortcutPromptPrevious:
