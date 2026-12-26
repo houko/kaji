@@ -6482,6 +6482,8 @@ remoteDesktopFull:
   message: "全屏"
 remoteDesktopFullLeave:
   message: "退出全屏"
+remoteDesktopSaving:
+  message: "节省流量"
 remoteDesktopSound:
   message: "声音"
 remoteDesktopSharp:

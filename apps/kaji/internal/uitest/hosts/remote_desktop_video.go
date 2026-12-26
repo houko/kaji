@@ -196,6 +196,15 @@ func RemoteDesktopVideoFromPhone(t *testing.T) {
 		t.Fatal("the switch does nothing")
 	}
 
+	// Saving data is another wish for the same session: the pictures come at 20 a second at most.
+	ui.Press("id:remote-desktop-saving")
+	ui.WaitUntil(10*time.Second, func() bool {
+		ui.Advance(100 * time.Millisecond)
+		fps := app.RemoteDesktop.VideoStats.GetUntracked().FPS
+		return fps > 0 && fps <= 21
+	})
+	ui.Press("id:remote-desktop-saving")
+
 	// The host keeps its own displays dark while the user asks for it, until somebody there wants them back.
 	privacy := func(want state.RemotePrivacy) {
 		t.Helper()

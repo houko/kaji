@@ -85,6 +85,9 @@ type RemoteDesktopState struct {
 	// Sharp has the host send fewer pictures rather than blurrier ones when the connection is slow; CanSharp says that the video session's host can.
 	Sharp    *core.Persisted[bool]
 	CanSharp *core.Signal[bool]
+	// Saving has the host send fewer and smaller pictures, for a connection paid by volume; CanSave says that the video session's host can.
+	Saving  *core.Persisted[bool]
+	CanSave *core.Signal[bool]
 	// Muted leaves the host's sound unplayed here; HasSound says that the video session has any.
 	Muted    *core.Persisted[bool]
 	HasSound *core.Signal[bool]
@@ -159,6 +162,8 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 		Unlock:        core.NewSignal(cx, (*RemoteUnlock)(nil)),
 		Sharp:         core.NewPersisted(cx, "kaji.remoteDesktopSharp", false, core.PersistOptions{}),
 		CanSharp:      core.NewSignal(cx, false),
+		Saving:        core.NewPersisted(cx, "kaji.remoteDesktopSaving", false, core.PersistOptions{}),
+		CanSave:       core.NewSignal(cx, false),
 		Muted:         core.NewPersisted(cx, "kaji.remoteDesktopMuted", false, core.PersistOptions{}),
 		HasSound:      core.NewSignal(cx, false),
 		CanClip:       core.NewSignal(cx, false),
