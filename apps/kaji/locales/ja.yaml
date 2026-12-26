@@ -3915,6 +3915,8 @@ metadataTitlesFollowHint:
   message: "4ターンごとに、別の作業へ移ったセッションのタイトルを付け直します。自分で付けたタイトルは変わりません"
 sessionRecap:
   message: "要約"
+sessionRecapAsk:
+  message: "最初の依頼：{ask}"
 metadataInstructions:
   message: "指示"
 metadataInstructionsHint:

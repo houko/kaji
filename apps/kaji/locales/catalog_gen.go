@@ -432,6 +432,7 @@ var Parameters = map[string][]string{
 	"GitPRReviewPosted":                 {"count"},
 	"WorkspaceUntrustedBanner":          {"number", "repository"},
 	"GitForgeIssuesTitle":               {"forge"},
+	"SessionRecapAsk":                   {"ask"},
 	"ModelHandover":                     {"from", "to"},
 	"SettingsLimitsSwarmTaskCount":      {"count"},
 	"SettingsLimitsSwarmWorkerCount":    {"count"},
@@ -1081,6 +1082,7 @@ type Translation struct {
 	GitPRReviewPosted                 func(count int) string
 	WorkspaceUntrustedBanner          func(number string, repository string) string
 	GitForgeIssuesTitle               func(forge string) string
+	SessionRecapAsk                   func(ask string) string
 	ModelHandover                     func(from string, to string) string
 	SettingsLimitsSwarmTaskCount      func(count int) string
 	SettingsLimitsSwarmWorkerCount    func(count int) string
@@ -21562,6 +21564,7 @@ func init() {
 		i18n.MessageSpec{Key: "gitPRReviewPosted", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "workspaceUntrustedBanner", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamString}, {Name: "repository", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "gitForgeIssuesTitle", Params: []i18n.Param{{Name: "forge", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "sessionRecapAsk", Params: []i18n.Param{{Name: "ask", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "modelHandover", Params: []i18n.Param{{Name: "from", Kind: i18n.ParamString}, {Name: "to", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsLimitsSwarmTaskCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "settingsLimitsSwarmWorkerCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -22765,6 +22768,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.GitForgeIssuesTitle != nil {
 		s.GitForgeIssuesTitle = t.GitForgeIssuesTitle
+	}
+	if t.SessionRecapAsk != nil {
+		s.SessionRecapAsk = t.SessionRecapAsk
 	}
 	if t.ModelHandover != nil {
 		s.ModelHandover = t.ModelHandover
@@ -49804,6 +49810,51 @@ func SessionRecap(cx *core.Scope) string { return textFor(cx, textSessionRecap) 
 
 // SessionRecap is the package's SessionRecap in the language of msgs.
 func (msgs Messages) SessionRecap() string { return msgs.text(textSessionRecap) }
+
+// SessionRecapAsk says "You asked for: {ask}"
+// in the language the app shows under cx.
+func SessionRecapAsk(cx *core.Scope, ask string) string { return For(cx).SessionRecapAsk(ask) }
+
+// SessionRecapAsk is the package's SessionRecapAsk in the language of msgs.
+func (msgs Messages) SessionRecapAsk(ask string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SessionRecapAsk(ask))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "sessionRecapAsk", ask); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SessionRecapAsk; f != nil {
+					return f(ask)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "sessionRecapAsk", ask); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SessionRecapAsk; f != nil {
+					return f(ask)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "You asked for: " + msgs.arg(ask)
+		case "ja":
+			return "最初の依頼：" + ask
+		case "zh-Hans":
+			return "最初的要求：" + ask
+		}
+	}
+}
 
 // MetadataInstructions says "Instructions"
 // in the language the app shows under cx.

@@ -3993,6 +3993,8 @@ metadataTitlesFollowHint:
   message: "Every four turns, a session gets a new title if it moved on to other work. Titles you gave stay."
 sessionRecap:
   message: "Recap"
+sessionRecapAsk:
+  message: "You asked for: {ask}"
 metadataInstructions:
   message: "Instructions"
 metadataInstructionsHint:
