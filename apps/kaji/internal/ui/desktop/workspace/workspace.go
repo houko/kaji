@@ -392,7 +392,7 @@ func paneSwitch(app *state.AppState, active func() state.PaneKind, main bool, bu
 	return core.Group(nodes)
 }
 
-// browserSwitch shows the browser like every other pane, but keeps it hidden under another one while a page still delivers a file, which would end with the page. The main one also keeps it while a session works in it.
+// browserSwitch shows the browser like every other pane, but keeps it hidden under another one while a page still delivers a file, which would end with the page. The main one also keeps it while a session works in it, and until the pages seen last have been out of sight for long (BrowserState.Awake).
 func browserSwitch(app *state.AppState, active func() state.PaneKind, main bool, build func(state.PaneKind) core.Node) core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
 		shown := func() bool { return active() == state.PaneBrowser }
@@ -405,7 +405,8 @@ func browserSwitch(app *state.AppState, active func() state.PaneKind, main bool,
 			downloading := app.Browser.Downloading()
 			// The split keeps its own pages until their files have arrived.
 			inUse := main && app.Browser.InUse() && (was || !downloading)
-			was = shown() || !elsewhere && (was && downloading || inUse)
+			seen := main && was && app.Browser.PagesRun()
+			was = shown() || !elsewhere && (was && downloading || inUse || seen)
 			return was
 		})
 		return core.Show{When: held.Get, Then: func(*core.Scope) core.Node {

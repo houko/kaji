@@ -286,10 +286,10 @@ return 'design-mode-disabled';
 		}
 	}
 
-	// Every workspace shows at least one tab.
+	// Every workspace shows at least one tab, once its browser is looked at: the pages of others may only be waiting under another pane.
 	cx.Effect(func() {
 		ws := wsID()
-		if ws == "" {
+		if ws == "" || app.ActivePane.Get() != state.PaneBrowser && app.SplitPane.Get() != state.PaneBrowser {
 			return
 		}
 		cx.Untrack(func() {
@@ -405,7 +405,7 @@ return 'design-mode-disabled';
 func (b *BrowserModel) Stack(cx *core.Scope) core.Node {
 	app, br := b.App, b.App.Browser
 	empty, wsID, activeID := b.Empty, b.WorkspaceID, b.ActiveID
-	// Every tab keeps a live web view so sessions can drive background tabs; only the workspace's shown tab is visible.
+	// The tabs that are awake keep a live web view, so that sessions can drive background tabs; only the workspace's shown tab is visible.
 	return core.View{
 		TestID: "browser-tab-stack",
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Overflow: core.Hidden},

@@ -23,12 +23,11 @@ type BrowserTabLayerHooks struct {
 	OnLoad    func()
 }
 
-// BrowserTabLayer is one tab's web view, stacked over the pane's area and hidden unless it is the shown tab. It registers its web view with the app's browser host so session commands reach the tab while it is in the background.
+// BrowserTabLayer is one tab's web view, stacked over the pane's area and hidden unless it is the shown tab. While the tab is awake, it registers its web view with the app's browser host, so session commands reach it in the background.
 func BrowserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks BrowserTabLayerHooks) core.Node {
 	colors := ui.ColorsOf(cx)
 	br := app.Browser
 	ref := &core.Ref{}
-	cx.Cleanup(br.AttachWebView(id, ref))
 	tab := func() state.BrowserTab {
 		for _, t := range br.Tabs.Get() {
 			if t.ID == id {
@@ -88,15 +87,18 @@ func BrowserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks Brows
 			return core.Style{Visibility: core.VisibilityHidden}
 		},
 		Children: []core.Node{
-			core.Show{When: func() bool { return !tab().Away }, Then: func(*core.Scope) core.Node {
-				// A web view takes its profile only when it is made.
-				return core.Each(func() []string { return []string{tab().Profile} }, func(profile string) string { return profile }, func(*core.Scope, func() string, func() int) core.Node {
-					return core.Show{
-						When: app.BrowserMobileMode.Get,
-						Then: func(cx *core.Scope) core.Node { return webView(cx, true) },
-						Else: func(cx *core.Scope) core.Node { return webView(cx, false) },
-					}
-				})
+			core.Show{When: func() bool { return br.Awake(id) }, Then: func(cx *core.Scope) core.Node {
+				cx.Cleanup(br.AttachWebView(id, ref))
+				return core.Show{When: func() bool { return !tab().Away }, Then: func(*core.Scope) core.Node {
+					// A web view takes its profile only when it is made.
+					return core.Each(func() []string { return []string{tab().Profile} }, func(profile string) string { return profile }, func(*core.Scope, func() string, func() int) core.Node {
+						return core.Show{
+							When: app.BrowserMobileMode.Get,
+							Then: func(cx *core.Scope) core.Node { return webView(cx, true) },
+							Else: func(cx *core.Scope) core.Node { return webView(cx, false) },
+						}
+					})
+				}}
 			}},
 			core.Show{When: func() bool { return tab().Failed != "" }, Then: func(cx *core.Scope) core.Node { return browserFailure(cx, app, tab) }},
 		},
