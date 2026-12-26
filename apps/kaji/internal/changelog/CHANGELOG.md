@@ -19,6 +19,7 @@ Agents you manage are now called sessions.
 - Workspaces at work keep their places in the sidebar and on Home: the one that started last is on top.
 - Turning off "Press Enter to send" in Settings takes effect: Return starts a new line in every composer of the desktop app, and Command+Return or Ctrl+Return sends.
 - Command+Return and Ctrl+Return deny an open permission request with the text as the reason, like Return, instead of sending the text as a message.
+- After the daemon updates itself, the installed `kaji` command runs as the same version, and `kaji daemon status` shows one version instead of two.
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
 - Editing a queued message puts it ahead of what you have already typed.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
