@@ -2195,7 +2195,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		err := d.store.DeleteProject(req.ProjectID)
 		if err == nil {
 			for _, srv := range servers {
-				err = errors.Join(err, d.forgetMcpGrant(srv))
+				err = errors.Join(err, d.endMcpSignIn(ctx, srv))
 			}
 		}
 		d.sendSessionReply(client, protocol.MsgProjectRemoveResp, sm.RequestID, rawJSONRemovedTrue, err)
