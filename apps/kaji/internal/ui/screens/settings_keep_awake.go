@@ -26,6 +26,8 @@ func keepAwakeRow(cx *core.Scope, app *state.AppState) core.Node {
 			switch {
 			case st.Error != "":
 				return locales.DaemonKeepAwakeFailed(cx, st.Error)
+			case st.Partial:
+				return locales.DaemonKeepAwakePartial(cx)
 			case st.Active:
 				return locales.DaemonKeepAwakeActive(cx)
 			}

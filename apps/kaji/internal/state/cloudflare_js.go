@@ -12,6 +12,7 @@ type CloudflareLogin struct{}
 
 func (s *AppState) initCloudflare(*core.Scope)      {}
 func (c *CloudflareState) Show()                    {}
-func (c *CloudflareState) Close()                   {}
+func (c *CloudflareState) Unsaved() bool            { return false }
+func (c *CloudflareState) Leave(then func())        { then() }
 func (c *CloudflareState) Showing() bool            { return false }
 func (c *CloudflareState) Shared() *CloudflareLogin { return nil }

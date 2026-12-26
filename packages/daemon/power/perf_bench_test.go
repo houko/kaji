@@ -57,7 +57,8 @@ func BenchmarkPower_Constrained_Cached(b *testing.B) {
 
 type noopAssertion struct{}
 
-func (noopAssertion) Release() {}
+func (noopAssertion) Release()      {}
+func (noopAssertion) Partial() bool { return false }
 
 func BenchmarkPower_Holder_Set(b *testing.B) {
 	h := newHolder(
