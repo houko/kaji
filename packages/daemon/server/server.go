@@ -1320,6 +1320,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			FileRanges:               true,
 			IdempotentSteer:          true,
 			FileQuotes:               true,
+			ImprovePrompts:           true,
 			TranslateReplies:         true,
 			SwarmStatus:              true,
 		},

@@ -31,7 +31,7 @@ func (d *Daemon) metadataService() *metadata.Service {
 	return d.metadataSvc
 }
 
-// handleMetadataSessionRPC serves the explicit "generate" requests behind the commit and pull request drafting buttons and the Regenerate title actions, the translation of a reply, and the diff pane's file ordering. Unlike committing with a blank message, the drafting requests return the model error so the user sees why nothing was drafted; the file ordering falls back to its heuristic instead.
+// handleMetadataSessionRPC serves the explicit "generate" requests behind the commit and pull request drafting buttons and the Regenerate title actions, the translation of a reply, the improvement of a prompt, and the diff pane's file ordering. Unlike committing with a blank message, the drafting requests return the model error so the user sees why nothing was drafted; the file ordering falls back to its heuristic instead.
 func (d *Daemon) handleMetadataSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgMetadataCommitMessageReq:
@@ -62,6 +62,21 @@ func (d *Daemon) handleMetadataSessionRPC(ctx context.Context, client *wsClient,
 			return true
 		}
 		d.sendSessionReply(client, protocol.MsgMetadataPullRequestResp, sm.RequestID, protocol.MetadataPullRequestResponse{Title: pr.Title, Body: pr.Body}, nil)
+		return true
+
+	case protocol.MsgMetadataImprovePromptReq:
+		var req protocol.MetadataImprovePromptRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgMetadataImprovePromptResp, sm.RequestID, nil, err)
+			return true
+		}
+		prompt, err := d.metadataService().ImprovePrompt(ctx, req.Cwd, req.Prompt, d.metadataSelectionForCwd(req.Cwd))
+		if err != nil {
+			log.Printf("metadata: improving a prompt in %s failed: %v", req.Cwd, err)
+			d.sendSessionReply(client, protocol.MsgMetadataImprovePromptResp, sm.RequestID, nil, err)
+			return true
+		}
+		d.sendSessionReply(client, protocol.MsgMetadataImprovePromptResp, sm.RequestID, protocol.MetadataImprovePromptResponse{Prompt: prompt}, nil)
 		return true
 
 	case protocol.MsgMetadataTranslateReq:

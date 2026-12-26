@@ -80,6 +80,10 @@ func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data [
 	name := req.Cwd[min(1, len(req.Cwd)):]
 	reply := protocol.SessionMessage{Type: sm.Type, RequestID: sm.RequestID}
 	switch sm.Type {
+	case protocol.MsgMetadataImprovePromptReq:
+		var ask protocol.MetadataImprovePromptRequest
+		_ = json.Unmarshal(sm.Data, &ask)
+		reply.Data, _ = json.Marshal(protocol.MetadataImprovePromptResponse{Prompt: strings.TrimPrefix(ask.Prompt, "pls ")})
 	case protocol.MsgFileListReq:
 		reply.Data, _ = json.Marshal([]protocol.FileEntry{{Name: name + ".txt", Path: name + ".txt"}})
 	case protocol.MsgCheckoutStatusReq:

@@ -397,6 +397,8 @@ type AppState struct {
 	Reviews *ReviewsState
 	// Prompts holds the saved prompts the selected workspace can use, their field form and the prompt editor.
 	Prompts *PromptsState
+	// Improver has a draft written anew by the metadata model (see prompt_improve.go).
+	Improver *PromptImprover
 
 	// Extended Phase A-D State
 	Profiles *core.Signal[[]protocol.SessionProfile]
@@ -876,6 +878,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Titles = newTitlesState(cx, s)
 	s.Reviews = newReviewsState(cx, s)
 	s.Prompts = newPromptsState(cx, s)
+	s.Improver = newPromptImprover(cx, s)
 	s.GitRecovery = newGitRecoveryState(cx, s)
 	s.Ship = newShipState(cx, s)
 	s.GitHistory = newGitHistoryState(cx, s)

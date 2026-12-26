@@ -46,6 +46,8 @@ func (metadataFakeProvider) RunTurn(_ context.Context, req providers.TurnRequest
 		reply = `{"title":"Add greeting helper","branch":"feat/greeting-helper"}`
 	case strings.Contains(req.Prompt, "Return JSON only with a single field 'title'."):
 		reply = `{"title":"Greeting helper for the demo app."}`
+	case strings.Contains(req.Prompt, "Return JSON only with a single field 'prompt'."):
+		reply = `{"prompt":"Expand the usage notes in @README.md."}`
 	case strings.Contains(req.Prompt, "Return JSON only with a single field 'translations'."):
 		reply = `{"translations":["挨拶を追加しました。"]}`
 	case strings.Contains(req.Prompt, "Return JSON only with a single field 'recap'."):
@@ -184,6 +186,11 @@ func TestMetadataGenerationDaemonFlows(t *testing.T) {
 	msg, err := cl.GenerateCommitMessage(ctx, wt)
 	if err != nil || msg != "Expand readme usage notes" {
 		t.Fatalf("GenerateCommitMessage = %q, %v", msg, err)
+	}
+
+	improved, err := cl.ImprovePrompt(ctx, wt, "readme needs more usage, @README.md")
+	if err != nil || improved != "Expand the usage notes in @README.md." {
+		t.Fatalf("ImprovePrompt = %q, %v", improved, err)
 	}
 
 	// The translation of a reply is for the client that asked: the conversation keeps what the session said.
