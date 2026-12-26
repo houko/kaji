@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -143,7 +144,12 @@ func (s Source) usable(ctx context.Context, b Build) bool {
 	return s.Key == nil || b.Index != ""
 }
 
-// releaseVersion returns the version to release commit as, by the rules of the release workflow.
+// newerRelease reports whether version is that of a release and above newest, which is empty when there is none.
+func newerRelease(version, newest string) bool {
+	return backendrelease.Version("v"+version) != "" && (newest == "" || backendrelease.Newer(version, newest))
+}
+
+// releaseVersion returns the version to release commit as, by the rules of the release workflow. That one counts from the tags at GitHub, which come after the nodes and leave versions out, so a number that a node was offered here is used up as well.
 func (s Source) releaseVersion(ctx context.Context, commit string) (string, error) {
 	out, err := script(ctx, s.repo(), commit, "next-version.sh", nil, commit)
 	if err != nil {
@@ -155,7 +161,19 @@ func (s Source) releaseVersion(ctx context.Context, commit string) (string, erro
 	if backendrelease.Version("v"+out) == "" {
 		return "", fmt.Errorf("%q is not the version of a release", out)
 	}
-	return out, nil
+	st, err := LoadState(s.Dir)
+	if err != nil {
+		return "", err
+	}
+	if st.Newest == "" || newerRelease(out, st.Newest) {
+		return out, nil
+	}
+	dot := strings.LastIndexByte(st.Newest, '.')
+	number, err := strconv.Atoi(st.Newest[dot+1:])
+	if err != nil {
+		return "", err
+	}
+	return st.Newest[:dot+1] + strconv.Itoa(number+1), nil
 }
 
 // script runs a script of the release workflow as it is in commit, in the bare repository repo, and returns its standard output.

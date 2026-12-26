@@ -78,6 +78,8 @@ func newDaemonAwakeCmd() *cobra.Command {
 				switch {
 				case !st.Supported:
 					state = "not supported on this platform"
+				case st.Partial:
+					state = "holding the computer awake, unless a desktop on it puts it to sleep"
 				case st.Active:
 					state = "holding the computer awake"
 				}
