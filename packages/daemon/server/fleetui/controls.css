@@ -63,6 +63,9 @@
 .ui-primary { height: 46px; border: 0; border-radius: 12px; background: var(--ink); color: var(--on-ink); font-size: 16px; font-weight: 600; }
 .ui-error { margin: 0; color: var(--failed); overflow-wrap: anywhere; }
 .ui-error:empty { display: none; }
+.ui-foot { margin-top: 12px; }
+.ui-foot a { display: inline-flex; align-items: center; min-height: 44px; color: var(--muted); text-decoration: none; }
+.ui-foot a:hover { color: var(--text); text-decoration: underline; }
 
 @media (max-width: 640px), (pointer: coarse) {
   #app { --control: 44px; }

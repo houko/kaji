@@ -1,16 +1,11 @@
 // The interactive half of the page: reads the data, keeps the choices of the reader and hands the model to the view.
 import { createHeader, createNotice, createSignIn, createToolbar } from "./controls.js";
 import { fleetModel } from "./model.js";
+import { credentials, isPageToken, stored, tokenIn } from "./storage.js";
 import { createCard, createOverview, el } from "./view.js";
 import { pickLanguage, words } from "./words.js";
 
 const every = 5000, slowest = 30000, patience = 20000;
-
-// Storage can be blocked, full or hold anything. The page then works with what it has in memory.
-const stored = {
-  get(area, key) { try { return window[area].getItem(key); } catch { return null; } },
-  set(area, key, value) { try { value ? window[area].setItem(key, value) : window[area].removeItem(key); } catch { /* kept in memory only */ } },
-};
 
 const running = h => h.metrics.some(m => m.key === "sessions" && m.value > 0);
 const filters = { all: () => true, attention: h => h.attention, running };
@@ -34,17 +29,10 @@ function choose(key, value) {
   stored.set("localStorage", prefsKey, JSON.stringify({ ...readPrefs(), [key]: value }));
 }
 
-const passwordKey = "kaji-status-password";
-let password = stored.get("sessionStorage", passwordKey) || "";
-function keepPassword(value) {
-  password = value;
-  stored.set("sessionStorage", passwordKey, value);
-}
-
 let language, t, clock;
 let status = null, fleet = null, readAt = null; // the last reading
 let request = null, timer = 0, failures = 0, paused = false;
-let signedOut = false, denied = false, submitted = false;
+let signedOut = false, denied = false, submitted = false, linkOnly = false;
 let query = "", shown = [], pointerInside = false, phase = "", empty = false;
 
 const cards = new Map();
@@ -74,13 +62,33 @@ const toolbar = createToolbar({
 });
 const lost = createNotice("ui-lost", retry), noMatch = createNotice("ui-empty", showAll);
 const signIn = createSignIn(value => {
-  keepPassword(value);
+  const token = tokenIn(value);
+  // A password that is not accepted here must not cross the network.
+  if (!token || (linkOnly && !isPageToken(token))) {
+    denied = token !== "";
+    drawShell();
+    signIn.focus();
+    return;
+  }
+  enter(token);
+});
+function enter(token) {
+  credentials.keep(token);
   failures = 0;
   denied = false;
   submitted = true;
   retry();
-});
-const loading = el("p", "ui-loading"), grid = el("section", "grid"), announcer = el("p", "ui-unseen");
+}
+
+// takeFragment signs in with the token of a link. It must not stay in the address bar, the history or a shared address.
+function takeFragment() {
+  const token = location.hash.startsWith("#token=") && tokenIn(location.hash);
+  if (token === false) return;
+  history.replaceState(null, "", location.pathname + location.search);
+  if (token) enter(token);
+}
+const loading = el("p", "ui-loading"), grid = el("section", "grid"), announcer = el("p", "ui-unseen"), control = el("a");
+control.href = "control";
 let overview = createOverview();
 const main = el("main", "ui-main", lost.el, signIn.el, loading, overview.el, toolbar.el, grid, noMatch.el);
 main.tabIndex = -1;
@@ -95,6 +103,7 @@ function speak() {
   clock = new Intl.DateTimeFormat(navigator.languages.find(l => l.slice(0, 2).toLowerCase() === language) || language, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
   document.documentElement.lang = language;
   document.title = t.title;
+  control.textContent = t.control;
 }
 
 function applyTheme() {
@@ -122,36 +131,40 @@ function retry() {
   refresh();
 }
 
-// read returns the status, or null when the daemon wants a password or another one.
+// read returns the status, or how the reader has to sign in. What the daemon refuses is forgotten; without it the page may still be open to this computer.
 async function read(signal) {
-  const headers = {};
-  // A header takes bytes only: this sends a password outside Latin-1 as the UTF-8 that the daemon compares.
-  if (password) headers.Authorization = "Bearer " + String.fromCharCode(...new TextEncoder().encode(password));
-  const resp = await fetch("status.json", { headers, signal });
-  if (resp.status === 401) return null;
-  if (!resp.ok) throw new Error(`${resp.status} ${resp.statusText}`);
-  return resp.json();
+  for (let refused = false; ; refused = true) {
+    const token = credentials.current(), headers = {};
+    // A header takes bytes only: this sends a password outside Latin-1 as the UTF-8 that the daemon compares.
+    if (token) headers.Authorization = "Bearer " + String.fromCharCode(...new TextEncoder().encode(token));
+    const resp = await fetch("status.json", { headers, signal });
+    if (resp.ok) return { status: await resp.json() };
+    if (resp.status !== 401) throw new Error(`${resp.status} ${resp.statusText}`);
+    if (!token) return { refused, linkOnly: resp.headers.get("Kaji-Sign-In") === "link" };
+    // An answer to a reading that was ended says nothing about the token kept since.
+    signal.throwIfAborted();
+    credentials.drop(token);
+  }
 }
 
 async function refresh() {
   clearTimeout(timer);
-  if (request || paused || document.hidden || (signedOut && !password)) return;
+  if (request || paused || document.hidden || (signedOut && !credentials.current())) return;
   const mine = request = new AbortController(), limit = setTimeout(() => mine.abort(new Error("no answer in time")), patience);
   if (failures || signedOut) drawShell();
   let wait = every, focusPassword = false;
   try {
     const next = await read(mine.signal);
     if (request !== mine) return;
-    if (next) {
-      fleet = fleetModel(next, t);
-      status = next;
+    if (next.status) {
+      fleet = fleetModel(next.status, t);
+      status = next.status;
       readAt = new Date();
       signedOut = false;
     } else {
       focusPassword = !signedOut || submitted;
-      denied = password !== "";
+      ({ refused: denied, linkOnly } = next);
       signedOut = true;
-      keepPassword("");
       forget();
       wait = 0;
     }
@@ -188,7 +201,7 @@ function drawShell() {
   phase = signedOut ? "signin" : paused ? "paused" : failures ? "lost" : fleet ? "live" : "loading";
   header.update({ phase, time, language, theme: prefs.theme }, t);
   lost.update(t.lost, t.retry, request !== null);
-  signIn.update({ error: denied ? t.denied : failures ? t.lost : "", denied, busy: request !== null }, t);
+  signIn.update({ error: denied ? t.denied : failures ? t.lost : "", denied, linkOnly, busy: request !== null }, t);
   loading.textContent = t.loading;
   const focusLeaves = (phase !== "lost" && lost.el.contains(focused)) || (phase !== "signin" && signIn.el.contains(focused));
   lost.el.hidden = phase !== "lost";
@@ -246,6 +259,7 @@ function place(wanted) {
 
 document.addEventListener("visibilitychange", refresh);
 window.addEventListener("online", refresh);
+window.addEventListener("hashchange", takeFragment);
 document.addEventListener("keydown", e => {
   if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.("input, select, textarea, [contenteditable]")) return;
   if (toolbar.focusSearch()) e.preventDefault();
@@ -253,6 +267,7 @@ document.addEventListener("keydown", e => {
 
 speak();
 applyTheme();
-document.getElementById("app").append(header.el, main, announcer);
+document.getElementById("app").append(header.el, main, el("nav", "ui-foot", control), announcer);
 draw();
-refresh();
+takeFragment();
+if (!request) refresh();

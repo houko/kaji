@@ -239,6 +239,7 @@ type Daemon struct {
 	instanceLock    *config.InstanceLock
 	localCredential string
 	fleet           fleetState
+	pages           *controlPagesServer
 	// accessMu serializes principal-bound admission with grant updates and revocation.
 	accessMu sync.Mutex
 	// mcpAuthFailures throttles failed bearer attempts on /mcp/sessions per remote address.
@@ -621,15 +622,14 @@ func Start(opts Options) (*Daemon, error) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", d.handleWS)
+	d.pages = newControlPagesServer(d)
 	d.startConnectedHosts()
 	d.startPlacement()
 	if err := d.startCloud(); err != nil {
 		d.logger().Error("read cloud nodes; their machines are not watched", "error", err)
 	}
 	mux.HandleFunc("/health", d.handleHealth)
-	mux.HandleFunc("GET "+protocol.FleetPath, d.handleFleetPage)
-	mux.HandleFunc("GET "+protocol.FleetPath+"/{file}", d.handleFleetFile)
-	mux.HandleFunc("GET "+protocol.FleetDataPath, d.handleFleetData)
+	d.handlePages(mux, false)
 	mux.Handle("/hooks/activity", d.authMiddleware(http.HandlerFunc(d.handleHookActivity)))
 	mux.HandleFunc(protocol.WebhookPathPrefix, d.handleScheduleWebhook)
 	mux.HandleFunc(botWebhookPathPrefix, d.handleBotWebhook)
@@ -676,6 +676,7 @@ func Start(opts Options) (*Daemon, error) {
 	go func() {
 		_ = d.httpServer.Serve(ln)
 	}()
+	d.pages.start()
 	d.startPluginRuntime()
 	d.schedules.ResumeRuns()
 	// Prompts the previous daemon held for its restart start now.
@@ -756,6 +757,9 @@ func (d *Daemon) Close() {
 	d.clientSnap.Store(nil)
 	d.mu.Unlock()
 	d.subHub.clear()
+	if d.pages != nil {
+		d.pages.close()
+	}
 	if d.eventHooks != nil {
 		d.eventHooks.close()
 	}
@@ -1251,6 +1255,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Placement:                true,
 			CloudNodes:               true,
 			ControlCenter:            true,
+			ControlPages:             true,
 			RemoteDesktop:            true,
 			RemoteDesktopVideo:       d.remoteVideo != nil,
 			ProjectIcons:             true,

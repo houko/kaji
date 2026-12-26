@@ -12,6 +12,7 @@ The page is a live dashboard of the daemon and its connected hosts: totals, one 
 
 - **Files**: `packages/daemon/server/fleetui` holds ES modules that the daemon embeds and serves at `/status/{file}`. The page needs no build step and no dependency. The policy allows styles and scripts from the daemon only, never inline ones.
 - **Contract**: `model.js` turns `/status.json` into what is shown and is pure, so Node tests it without a browser. `view.js` and `charts.js` draw it and update the page in place, which keeps focus, hover and open lists. `app.js` and `controls.js` ask for data and handle filters, order, search, pause, sign-in, language and appearance. Text from a host must reach the page as text, never as markup.
+- **Sign-in**: the page is also on the [port for the network](2026-12-26-control-pages-on-the-network.md) and follows its rules. `storage.js` keeps the token under the same keys as `page.js` of the control page, so one link opens both. A change to one must be made in the other.
 - **History**: the placer keeps 180 samples per host, one for each 10 seconds, as `FleetNode.history`. It keeps the first successful reading of each step. A host that does not answer leaves a gap, and one that leaves the list loses its history. The history is in memory only and starts empty with the daemon.
 - **Reasons**: `blockedBy` in `model.js` repeats the reopening rule of `placement/gauge.go`, so a host below its cap can say at which reading it takes tasks again. A change to one must be made in the other.
 - **Attention**: a host counts as needing attention when it is out of reach, is held back by a limit or an outdated daemon, or failed to replace its daemon. One that is turned off or restarting does not: somebody chose that, or it ends by itself.
@@ -34,4 +35,4 @@ The page is a live dashboard of the daemon and its connected hosts: totals, one 
 
 ## Verification
 
-`make test-status-page` runs the Node tests of the model and the texts, also in CI. `packages/daemon/placement` tests the history and the reopening of low caps, and `TestFleetPage*` in `packages/daemon/server` the files, the headers and the sign-in. The layout has no automated test: it was checked in Chromium in light and dark, in three languages, at widths of 1440, 390 and 320.
+`make test-status-page` runs the Node tests of the model, the texts and the kept token, also in CI. `packages/daemon/placement` tests the history and the reopening of low caps, and `TestFleetPage*` in `packages/daemon/server` the files, the headers and the sign-in. `TestControlPagesListener` checks that the port for the network serves the files too. The layout has no automated test: it was checked in Chromium in light and dark, in three languages, at widths of 1440, 390 and 320.

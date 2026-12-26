@@ -141,7 +141,7 @@ export function createNotice(cls, onAct) {
 
 export function createSignIn(onSubmit) {
   const label = el("label"), input = el("input"), go = el("button", "ui-primary"), error = el("p", "ui-error"), root = el("form", "ui-signin", label, input, error, go);
-  Object.assign(input, { id: "password", type: "password", autocomplete: "current-password", required: true });
+  Object.assign(input, { id: "password", type: "password", autocomplete: "current-password", autocapitalize: "off", spellcheck: false, required: true });
   label.htmlFor = input.id;
   error.id = "password-error";
   error.setAttribute("role", "alert");
@@ -155,9 +155,9 @@ export function createSignIn(onSubmit) {
   return {
     el: root,
     focus: () => input.focus(),
-    /** @param {{error: string, denied: boolean, busy: boolean}} s */
+    /** @param {{error: string, denied: boolean, linkOnly: boolean, busy: boolean}} s */
     update(s, t) {
-      say(label, t.password);
+      say(label, s.linkOnly ? t.link : t.password);
       say(go, t.signIn);
       say(error, s.error);
       put(input, "aria-invalid", String(s.denied));

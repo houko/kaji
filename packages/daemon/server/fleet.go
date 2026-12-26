@@ -8,11 +8,8 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
-	"encoding/json"
 	"net/http"
 	"path"
-	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -181,37 +178,4 @@ func serveFleetFile(w http.ResponseWriter, r *http.Request, name, contentType st
 	h.Set("X-Content-Type-Options", "nosniff")
 	// It answers If-None-Match, also with a list or a tag that a proxy made weak.
 	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(body))
-}
-
-func (d *Daemon) handleFleetData(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	if err := d.admitFleetReader(r); err != nil {
-		http.Error(w, err.Error(), http.StatusUnauthorized)
-		return
-	}
-	st, err := d.fleetStatus(r.Context())
-	if err != nil {
-		return // the reader is gone
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(st)
-}
-
-// admitFleetReader applies the rules of a client's hello: being on the tailnet is no credential, and a device sees what its grants allow.
-func (d *Daemon) admitFleetReader(r *http.Request) error {
-	token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	token = strings.TrimSpace(token)
-	device := strings.HasPrefix(token, deviceTokenPrefix)
-	// Reading a page must not use up an invitation.
-	if strings.HasPrefix(token, invitationTokenPrefix) || connMetaFor(r.RemoteAddr).needsPairing() && !device {
-		return errUnknownDevice
-	}
-	adm, err := d.admit(token, protocol.ClientBrowser)
-	if err != nil {
-		return err
-	}
-	if !slices.Contains(adm.permissions, protocol.PermDaemonRead) {
-		return errUnknownDevice
-	}
-	return nil
 }

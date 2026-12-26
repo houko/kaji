@@ -152,6 +152,22 @@ kaji-cli control digest --send                                                  
 
 The key is free again once its session is archived. A task follows its session when that moves to another host.
 
+#### Control page on a phone
+
+`/control` is a page for a phone with the sessions that need you, the tasks and the sessions of each host. It only shows them; nothing can be changed there. It and `/status` are on the daemon's own port, and can be opened to a network on a port of their own:
+
+```bash
+kaji-cli daemon config set control_center.listen 0.0.0.0:6768   # every address; or one, such as the Tailscale one
+kaji-cli control link --name "My phone" --days 30               # a link with a QR code; 90 days without --days
+kaji-cli control status                                         # the addresses, also in daemon status
+kaji-cli daemon devices revoke <id>                             # takes a link back
+```
+
+- That port serves these two pages and nothing else of the daemon, so leave the daemon's own `listen` address on loopback. Unless the address is a loopback one, every reader needs a link or the token of a paired device that may read the daemon, even on a daemon without a password. The password is not accepted there.
+- A link can read the pages and nothing more. Whoever has it can do so until it expires or is revoked.
+- Tailscale encrypts the connection. A LAN address is plain HTTP, so others on that network could read the token and the pages; use it only on a network you trust, or put an HTTPS proxy in front and give its address with `--url`.
+- For a proxy on the same computer, such as `tailscale serve`, a loopback address is enough. Add the proxy's name to `hostnames` in `config.yaml`.
+
 ### Updates
 
 In the desktop app, open **Settings → General → Software Updates** and choose **Check for updates**. With **Automatic** enabled, Kaji can also download a compatible CLI from the same release, verify its signed manifest and restart the local daemon once nothing would be interrupted. On macOS and Linux, running session turns and terminals live in processes of their own: they go on during the restart, and the next turn runs on the new version. On Windows, the restart waits until they end. The desktop window stays open during a backend update. Remote hosts update themselves, as described below. CLI binaries selected through `KAJI_CLI_PATH` are managed separately.
@@ -179,7 +195,7 @@ Nothing has to stop for that:
 
 The `kaji` command follows the daemon. An update does not replace the file you installed. When that file is an older release than the build the daemon updated itself to, it hands every command to that build, so both have one version and `kaji daemon status` shows one. After a rollback it goes back with the daemon. To run the installed file itself, set `KAJI_NO_FORWARD=1`. A build of your own always runs itself. Command lines from before this existed cannot do it: install a current release over them once.
 
-Every daemon also serves a web page with the live state of itself and all hosts it is connected to: version, state, sessions, workers, uptime, charts of CPU, memory and running sessions over the last half hour, whether it gets automatic tasks or what holds it back, and the daemons behind each load balancer. Open `http://127.0.0.1:6767/status` on its computer, or from elsewhere after `ssh -L 6767:127.0.0.1:6767 <host>`. It asks for the daemon's password if there is one. The same data is at `/status.json`. In the app, **Settings → Hosts** shows it.
+Every daemon also serves a web page with the live state of itself and all hosts it is connected to: version, state, sessions, workers, uptime, charts of CPU, memory and running sessions over the last half hour, whether it gets automatic tasks or what holds it back, and the daemons behind each load balancer. Open `http://127.0.0.1:6767/status` on its computer, or from elsewhere after `ssh -L 6767:127.0.0.1:6767 <host>`. It asks for the daemon's password if there is one. The same data is at `/status.json`. To open it on a phone, see [the control page](#control-page-on-a-phone). In the app, **Settings → Hosts** shows it.
 
 **Settings → Daemon → Running daemons** in the app shows the daemons of the connected computer: version, state, uptime, workers, running sessions and terminals, and which one the load balancer sends all work to. It also updates, drains and rolls back. On a server without the app, or for another host with `--host`, use the CLI:
 

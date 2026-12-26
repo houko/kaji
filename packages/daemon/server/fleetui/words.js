@@ -2,7 +2,8 @@
 export const words = {
   en: {
     title: "Kaji daemons", summary: (a, n) => `${a} of ${n} active`, updated: t => `Updated ${t}`, lost: "This daemon does not answer. Trying again…",
-    password: "Password of this daemon", signIn: "Show", denied: "Not accepted. From another computer on the tailnet, open this page through SSH instead.",
+    control: "Control center ›", link: "Link or token from “kaji control link”", password: "Link or token from “kaji control link”, or this daemon’s password", signIn: "Show",
+    denied: "Not accepted. The link may have expired or been revoked, and over a network the password alone may not be enough. Run “kaji control link” on the daemon’s computer for a new link.",
     active: "Active", draining: "Draining", updating: "Updating", failed: "Not answering", offline: "Offline", standby: "Starting", self: "this daemon",
     up: d => d && `up ${d}`, cpu: "CPU", memory: "Memory", limit: (v, l) => `${v} / ${l}`, load: v => `${v} of its limits`,
     runningSessions: "Running", sessions: "Sessions", workers: "Workers", terminals: "Terminals", scripts: "Scripts", queued: "Queued", disk: "Disk free", cores: "Cores",
@@ -19,7 +20,8 @@ export const words = {
   },
   zh: {
     title: "Kaji 守护进程", summary: (a, n) => `${a}/${n} 运行中`, updated: t => `更新于 ${t}`, lost: "此守护进程没有响应，正在重试…",
-    password: "此守护进程的密码", signIn: "显示", denied: "访问未被接受。从 tailnet 上的其他电脑访问时，请通过 SSH 打开此页面。",
+    control: "控制中心 ›", link: "“kaji control link” 给出的链接或令牌", password: "“kaji control link” 给出的链接或令牌，或此守护进程的密码", signIn: "显示",
+    denied: "未被接受。链接可能已过期或被撤销；通过网络访问时，仅有密码可能不够。请在守护进程所在的电脑上运行 “kaji control link” 获取新链接。",
     active: "运行中", draining: "排空中", updating: "更新中", failed: "没有响应", offline: "离线", standby: "启动中", self: "此守护进程",
     up: d => d && `已运行 ${d}`, cpu: "CPU", memory: "内存", limit: (v, l) => `${v} / ${l}`, load: v => `已用上限的 ${v}`,
     runningSessions: "运行中会话", sessions: "会话", workers: "工作进程", terminals: "终端", scripts: "脚本", queued: "排队中", disk: "磁盘可用", cores: "核心",
@@ -36,7 +38,8 @@ export const words = {
   },
   ja: {
     title: "Kaji デーモン", summary: (a, n) => `${n} 台中 ${a} 台が稼働中`, updated: t => `${t} に更新`, lost: "このデーモンが応答しません。再試行しています…",
-    password: "このデーモンのパスワード", signIn: "表示", denied: "受け付けられませんでした。tailnet の別のコンピュータからは、SSH 経由でこのページを開いてください。",
+    control: "コントロールセンター ›", link: "「kaji control link」のリンクかトークン", password: "「kaji control link」のリンクかトークン、またはこのデーモンのパスワード", signIn: "表示",
+    denied: "受け付けられませんでした。リンクが期限切れか取り消された可能性があります。ネットワーク経由ではパスワードだけでは開けない場合があります。デーモンのコンピュータで「kaji control link」を実行し、新しいリンクを取得してください。",
     active: "稼働中", draining: "停止準備中", updating: "アップデート中", failed: "応答なし", offline: "オフライン", standby: "起動中", self: "このデーモン",
     up: d => d && `稼働 ${d}`, cpu: "CPU", memory: "メモリ", limit: (v, l) => `${v} / ${l}`, load: v => `上限の ${v}`,
     runningSessions: "実行中", sessions: "セッション", workers: "ワーカー", terminals: "ターミナル", scripts: "スクリプト", queued: "待機中", disk: "空き容量", cores: "コア",
