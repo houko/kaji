@@ -203,7 +203,6 @@ func TestBoardStartInSessionCLI(t *testing.T) {
 func TestScheduleRuntimeCLI(t *testing.T) {
 	release := make(chan struct{})
 	c, cl := startAreaDaemon(t, "schedules:\n  max_concurrent_runs: 1\n", blockingProvider{release: release})
-	defer close(release)
 	dir := t.TempDir()
 	var ids []string
 	for _, name := range []string{"first", "second"} {
@@ -218,7 +217,16 @@ func TestScheduleRuntimeCLI(t *testing.T) {
 	if snap.SlotsInUse != 0 || snap.MaxConcurrentRuns != 1 {
 		t.Fatalf("idle runtime = %+v", snap)
 	}
-	go func() { _, _ = cl.RunScheduleOnce(context.Background(), ids[0]) }()
+	ran := make(chan struct{})
+	go func() {
+		defer close(ran)
+		_, _ = cl.RunScheduleOnce(context.Background(), ids[0])
+	}()
+	// A closing daemon does not wait for a turn, which would go on writing to the home that the test removes.
+	defer func() {
+		close(release)
+		<-ran
+	}()
 	deadline := time.Now().Add(20 * time.Second)
 	for {
 		c.run(&snap, "schedule", "runtime")
