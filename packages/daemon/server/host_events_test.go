@@ -226,6 +226,8 @@ func TestCloudBudgetIsReportedOncePerStepAndDay(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := startMockDaemon(t, home, "127.0.0.1:0")
+	// Its own check could otherwise see the first rate without its end.
+	first.hostEvents.close()
 	today := time.Now().UTC().Truncate(24 * time.Hour)
 	if err := first.store.SetCloudRate("n", "aws", today, 8.5); err != nil {
 		t.Fatal(err)
