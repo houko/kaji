@@ -1699,7 +1699,9 @@ workspaceRestoredPartial:
 chatFindPlaceholder:
   message: 会話内を検索…
 chatExportMarkdown:
-  message: 会話を Markdown でエクスポート
+  message: 会話を Markdown でコピー
+chatSaveFile:
+  message: 会話をファイルに保存…
 chatExportedToast:
   message: 会話の Markdown をクリップボードにコピーしました
 visualExpand:

@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- The menu of a chat saves the whole conversation as a Markdown file where you choose, on the phone too, next to copying it.
 - With the new switch in Settings > Models, up to three replies you may want to send stand over the message box after a turn; Tab takes the first one, and nothing is sent until you send it.
 - A conversation that goes on for days shows where each day begins, and every turn when its answer came.
 - An opened step shows an edit as a colored diff, also for Codex and agents that speak ACP, whose edits showed nothing before, and a tool without output shows what it was asked.

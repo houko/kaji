@@ -482,6 +482,8 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.SessionFiles.Open(app.SelectedSessionID.GetUntracked())
 		case id == "session-export":
 			app.CopyActiveConversation()
+		case id == "session-save":
+			app.SaveActiveConversation()
 		case id == "session-copy-link":
 			app.CopySessionLink(app.SelectedSessionID.GetUntracked())
 		case id == "session-archive":
@@ -2061,7 +2063,8 @@ func appendSessionControlItems(cx *core.Scope, app *state.AppState, out []base.C
 		base.CommandItem{ID: "session-fork", Label: locales.SessionFork(cx), Keywords: kwSessionFork, Group: group, Icon: lucide.GitFork()},
 		base.CommandItem{ID: "session-rewind", Label: locales.SessionRewind(cx), Keywords: kwSessionRewind, Group: group, Icon: lucide.RotateCcw()},
 		base.CommandItem{ID: "session-regenerate-title", Label: locales.TitleRegenerate(cx), Group: group, Icon: lucide.Sparkles()},
-		base.CommandItem{ID: "session-export", Label: locales.ChatExportMarkdown(cx), Group: group, Icon: lucide.Download()},
+		base.CommandItem{ID: "session-export", Label: locales.ChatExportMarkdown(cx), Group: group, Icon: lucide.Copy()},
+		base.CommandItem{ID: "session-save", Label: locales.ChatSaveFile(cx), Group: group, Icon: lucide.Download()},
 		base.CommandItem{ID: "session-copy-link", Label: locales.ComposerCopySessionLink(cx), Group: group, Icon: lucide.Link()},
 		base.CommandItem{ID: "session-archive", Label: locales.SessionArchive(cx), Keywords: kwSessionArchive, Group: group, Icon: lucide.Archive()},
 	)

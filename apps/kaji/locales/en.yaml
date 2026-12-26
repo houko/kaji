@@ -1734,7 +1734,9 @@ workspaceRestoredPartial:
 chatFindPlaceholder:
   message: Find in conversation…
 chatExportMarkdown:
-  message: Export conversation as Markdown
+  message: Copy conversation as Markdown
+chatSaveFile:
+  message: Save conversation as a file…
 chatExportedToast:
   message: Conversation Markdown copied to clipboard
 visualExpand:

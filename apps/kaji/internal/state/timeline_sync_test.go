@@ -1,6 +1,7 @@
 package state
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/client"
@@ -155,5 +156,20 @@ func TestReconnectClearsAFailedCatchUp(t *testing.T) {
 	s.scheduleTimelineRetry(lost, "se-1")
 	if got := status(); got != TimelineSynced {
 		t.Fatalf("the connection that was replaced shows %q", got)
+	}
+}
+
+func TestConversationFileName(t *testing.T) {
+	for title, want := range map[string]string{
+		"Fix the login":              "Fix the login.md",
+		" a/b: \\c?\n\t<d>|\"e\" * ": "a b c d e.md",
+		"..":                         "conversation.md",
+		"":                           "conversation.md",
+		".env is read twice...":      "env is read twice.md",
+		strings.Repeat("会話", 60):     strings.Repeat("会話", 40) + ".md",
+	} {
+		if got := conversationFileName(title); got != want {
+			t.Errorf("conversationFileName(%q) = %q, want %q", title, got, want)
+		}
 	}
 }

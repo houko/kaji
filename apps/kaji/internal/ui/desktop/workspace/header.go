@@ -305,9 +305,16 @@ func workspaceMenuItems(cx *core.Scope, app *state.AppState, closeThen func(func
 		motion.MenuItem{
 			TestID:   "ws-more-export",
 			TextFunc: func() string { return locales.ChatExportMarkdown(cx) },
-			Icon:     lucide.Download,
+			Icon:     lucide.Copy,
 			Disabled: noSession,
 			OnSelect: closeThen(app.CopyActiveConversation),
+		},
+		motion.MenuItem{
+			TestID:   "ws-more-save",
+			TextFunc: func() string { return locales.ChatSaveFile(cx) },
+			Icon:     lucide.Download,
+			Disabled: noSession,
+			OnSelect: closeThen(app.SaveActiveConversation),
 		},
 		motion.MenuItem{
 			TestID:   "ws-more-copy-link",

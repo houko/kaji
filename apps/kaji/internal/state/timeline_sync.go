@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -620,6 +622,41 @@ func (s *AppState) CopyActiveConversation() {
 		s.Scope.SetClipboard(md)
 		s.NotifyInfo(locales.ChatExportedToast(s.Scope))
 	})
+}
+
+// SaveActiveConversation saves the selected session's whole conversation as a Markdown file at a place the user chooses.
+func (s *AppState) SaveActiveConversation() {
+	ag := s.SelectedSession()
+	if ag == nil {
+		s.NotifyError(locales.ChatNothingToExport(s.Scope))
+		return
+	}
+	name := conversationFileName(ag.Title)
+	s.ExportActiveConversation(func(md string) {
+		if md == "" {
+			s.NotifyError(locales.ChatNothingToExport(s.Scope))
+			return
+		}
+		s.SaveHere(name, []byte(strings.TrimSpace(md)+"\n"))
+	})
+}
+
+// conversationFileName is title as the name of a Markdown file, without what a file system or a shell takes for something else.
+func conversationFileName(title string) string {
+	name := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || strings.ContainsRune(`\/:*?"<>|`, r) {
+			return ' '
+		}
+		return r
+	}, title)
+	name = strings.Join(strings.Fields(name), " ")
+	if r := []rune(name); len(r) > 80 {
+		name = string(r[:80])
+	}
+	if name = strings.Trim(name, ". "); name == "" {
+		name = "conversation"
+	}
+	return name + ".md"
 }
 
 // ExportActiveConversation formats the selected session's whole conversation into Markdown and passes it to then on the UI thread. A chat holding only its latest turns reads the older history first, without mounting it in the chat.
