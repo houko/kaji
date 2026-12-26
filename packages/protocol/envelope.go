@@ -123,6 +123,8 @@ type ServerFeatures struct {
 	IdempotentSteer bool `json:"idempotentSteer,omitempty"`
 	// FileQuotes means the daemon gives the session the text of an AttachmentFileQuote.
 	FileQuotes bool `json:"fileQuotes,omitempty"`
+	// SwarmStatus advertises swarm.status.request and swarm.events.request.
+	SwarmStatus bool `json:"swarmStatus,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.
