@@ -119,6 +119,8 @@ type Options struct {
 	RemoteDesktopBackend remotedesktop.Backend
 	// RemoteDesktopDevices replaces the attached phones and emulators (tests); with a RemoteDesktopBackend and without this there are none.
 	RemoteDesktopDevices remotedesktop.Devices
+	// RemoteSimulators replaces the installed simulators in the same way.
+	RemoteSimulators RemoteSimulators
 	// RemoteDesktopVideo replaces the video session's worker process (tests).
 	RemoteDesktopVideo func(ctx context.Context, stream io.ReadWriteCloser) error
 	// OnLifecycle receives restart/shutdown requests after the daemon has closed itself; nil means restart RPCs are refused and shutdown only closes the daemon.
@@ -176,6 +178,8 @@ type Daemon struct {
 	hostEvents    *hostEvents
 	tasks         *taskLedger
 	remoteDesktop *remotedesktop.Service
+	// simulators are the installed simulators and emulators, nil where there is no remote desktop to show them.
+	simulators RemoteSimulators
 	// remoteVideo serves a video session on a stream until ctx ends, nil where this daemon cannot; its tickets are apart from the tunnels'.
 	remoteVideo        func(ctx context.Context, stream io.ReadWriteCloser) error
 	remoteVideoTickets *nettunnel.Service
@@ -1420,6 +1424,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			RemoteDesktop:            true,
 			RemoteDesktopVideo:       d.remoteVideo != nil,
 			RemoteDesktopFit:         d.remoteDesktop.CanFit(),
+			RemoteSimulators:         d.simulators != nil,
 			ProjectIcons:             true,
 			Kiln:                     true,
 			GoogleWork:               true,

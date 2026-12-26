@@ -113,6 +113,7 @@ func newRootCmd() *cobra.Command {
 		toolcmd.NewKilnCmd(),
 		toolcmd.NewGoogleCmd(),
 		toolcmd.NewPluginCmd(),
+		toolcmd.NewSimulatorCmd(),
 		sessioncmd.NewCreationCmd(),
 		gitcmd.NewForgeCmd(),
 		gitcmd.NewFileCmd(),

@@ -16,10 +16,15 @@ import (
 // startRemoteDesktop creates the remote desktop service over the OS backend; d.opts.RemoteDesktopBackend replaces it in tests.
 func (d *Daemon) startRemoteDesktop(workerBin string) {
 	backend, attached := d.opts.RemoteDesktopBackend, d.opts.RemoteDesktopDevices
+	d.simulators = d.opts.RemoteSimulators
 	if backend == nil {
 		backend = remotedesktop.NewBackend()
 		if attached == nil {
-			attached = devices.New(workerBin)
+			all := devices.New(workerBin)
+			attached = all
+			if d.simulators == nil {
+				d.simulators = all.Simulators
+			}
 		}
 	}
 	d.remoteDesktop = remotedesktop.New(remotedesktop.Options{
