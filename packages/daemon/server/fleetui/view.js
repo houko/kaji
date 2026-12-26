@@ -118,11 +118,15 @@ function createCluster() {
   const error = el("p", "error"), balancer = el("p", "balancer"), list = el("ul"), parts = new Map();
   const details = el("details", "", el("summary", "", createIcon("more").el, el("span", "title", name, count), rollout), balancer, list);
   const root = el("section", "cluster", details, error);
+  let first = true;
   return {
     el: root,
     update(c, t) {
       root.hidden = !c;
       if (!c) return;
+      // More than one daemon behind the balancer is worth seeing at once. After that only the reader opens and closes the list, so a rollout never moves the page.
+      if (first) details.open = c.members.length > 1;
+      first = false;
       text(name, t.daemons); text(count, String(c.members.length)); text(balancer, c.title);
       rollout.hidden = !c.rollout;
       error.hidden = !c.rollout?.error;
@@ -131,9 +135,6 @@ function createCluster() {
     },
   };
 }
-
-// A computer that is about to restart or was turned off on purpose takes no tasks, but nothing is wrong with it.
-const calmReasons = new Set(["off", "draining"]);
 
 function createPlacement() {
   const icon = createIcon(), title = el("b"), detail = el("span"), used = el("span", "used"), meter = createMeter();
@@ -145,7 +146,7 @@ function createPlacement() {
       if (!p) return;
       const share = p.used === null ? "" : t.load(`${Math.round(p.used * 100)}%`);
       icon.set(p.kind);
-      root.className = `placement ${p.kind}${p.kind === "blocked" && !calmReasons.has(p.reason) ? " wrong" : ""}`;
+      root.className = `placement ${p.kind}${p.wrong ? " wrong" : ""}`;
       text(title, p.title); text(detail, p.detail); text(used, share === p.detail ? "" : share);
       meter.el.hidden = p.used === null;
       meter.set(p.used, `${t.limitsUsed} ${p.used === null ? "" : Math.round(p.used * 100) + "%"}`);

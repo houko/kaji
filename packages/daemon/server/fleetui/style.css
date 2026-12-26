@@ -52,7 +52,7 @@ b { font-weight: 600; }
 .stat.next.nowhere b { color: var(--muted); }
 
 /* Every card takes the same five rows of the grid (name, readings, tasks, facts, daemons), so the parts of neighbours stand on one line whatever they hold. */
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); column-gap: 14px; container: fleet / inline-size; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr)); gap: 0 14px; container: fleet / inline-size; }
 .card { display: flex; flex-direction: column; min-width: 0; margin-bottom: 14px; padding: 16px 18px 6px; border-radius: 16px; background: var(--surface); }
 @supports (grid-template-rows: subgrid) {
   .card:not(.down) { display: grid; grid-row: span 5; grid-template-rows: subgrid; grid-template-columns: minmax(0, 1fr); row-gap: 0; }
@@ -156,7 +156,6 @@ b { font-weight: 600; }
   .stat dt { font-size: 13px; line-height: 18px; }
   .figure b { font-size: 28px; line-height: 34px; }
   .stat.next b { font-size: 17px; line-height: 23px; padding-top: 6px; }
-  .grid { row-gap: 0; }
   .card { margin-bottom: 12px; padding: 14px 14px 4px; }
   .used { display: block; }
   .placement p span:has(+ .used:not(:empty))::after { content: none; }

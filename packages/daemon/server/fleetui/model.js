@@ -8,7 +8,7 @@ import { words } from "./words.js";
  * @typedef {{at: number, value: number|null}} Point  at is in ms; a null value is a gap
  * @typedef {{key: "cpu"|"memory"|"sessions", label: string, value: number|null, text: string, limit: number, limitText: string, max: number, over: boolean, series: Point[]}} Metric
  * @typedef {{key: string, label: string, value: string}} Fact
- * @typedef {{kind: "next"|"ready"|"blocked", reason: string, title: string, detail: string, used: number|null}} Placement  used is the share of its limits, 1 is full
+ * @typedef {{kind: "next"|"ready"|"blocked", wrong: boolean, reason: string, title: string, detail: string, used: number|null}} Placement  used is the share of its limits, 1 is full
  * @typedef {{key: string, pid: number, version: string, state: string, stateLabel: string, uptime: string, receives: boolean, facts: Fact[]}} Member
  * @typedef {{state: string, title: string, error: string}} Rollout
  * @typedef {{balancerPid: number, title: string, members: Member[], rollout: Rollout|null}} Cluster
@@ -106,11 +106,14 @@ function blockedBy(reason, l, t) {
 
 const isDown = n => n.state === "offline" || n.state === "failed";
 
+// A host that is about to restart or was turned off on purpose takes no tasks, but nothing is wrong with it.
+const calmReasons = new Set(["off", "draining"]);
+
 function placement(n, t) {
   if (isDown(n)) return null;
   const used = number(n.load?.score);
-  if (n.reason) return { kind: "blocked", reason: n.reason, title: t.blocked, detail: blockedBy(n.reason, n.load, t), used };
-  return { kind: n.next ? "next" : "ready", reason: "", title: n.next ? t.next : t.ready, detail: used === null ? "" : t.load(percent(used * 100)), used };
+  if (n.reason) return { kind: "blocked", wrong: !calmReasons.has(n.reason), reason: n.reason, title: t.blocked, detail: blockedBy(n.reason, n.load, t), used };
+  return { kind: n.next ? "next" : "ready", wrong: false, reason: "", title: n.next ? t.next : t.ready, detail: used === null ? "" : t.load(percent(used * 100)), used };
 }
 
 function rolloutTitle(r, t) {
@@ -151,8 +154,7 @@ function host(n, now, t) {
   const p = placement(n, t), name = n.name || n.id || n.serverId || UNKNOWN, label = stateLabel(n.state, t);
   return {
     key: n.id || "self", name, self: !n.id, state: n.state || "", stateLabel: label,
-    // Turned off is what somebody chose for the host, not something to look into.
-    attention: isDown(n) || (p?.kind === "blocked" && p.reason !== "off") || n.cluster?.rollout?.state === "failed",
+    attention: isDown(n) || Boolean(p?.wrong) || n.cluster?.rollout?.state === "failed",
     version: version(n.version), uptime: s ? duration(s.uptimeSec, t) : "", error: n.error || "",
     metrics: metrics(n, now, t), facts, placement: p, cluster: cluster(n.cluster, now, t),
     search: [name, n.serverId, n.version, label].filter(Boolean).join(" ").toLowerCase(),

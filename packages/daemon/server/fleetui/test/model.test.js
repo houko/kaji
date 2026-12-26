@@ -44,14 +44,14 @@ function wellFormed(fleet) {
 test("the fixture in every language", () => {
   for (const t of Object.values(words)) wellFormed(fleetModel(fixture, t));
   const { summary, hosts } = fleetModel(fixture, words.en);
-  assert.deepEqual(summary, { hosts: 8, active: 4, attention: 6, running: 22, capacity: 66, sessions: 84, queued: 4, next: "oracle" });
+  assert.deepEqual(summary, { hosts: 8, active: 4, attention: 4, running: 22, capacity: 66, sessions: 84, queued: 4, next: "oracle" });
   assert.deepEqual(hosts.map(h => [h.name.slice(0, 10), h.state, h.attention, h.placement && `${h.placement.kind}: ${h.placement.detail}`]), [
     ["build-serv", "active", false, "ready: 62% of its limits"],
     ["oracle", "active", false, "next: 26% of its limits"],
     ["macbook-pr", "active", true, "blocked: CPU 146%, limit 80%"],
-    ["mac-studio", "updating", true, "blocked: restarting"],
+    ["mac-studio", "updating", false, "blocked: restarting"],
     ["macbook-ai", "active", true, "blocked: memory 89%, limit 85%"],
-    ["ci-runner", "draining", true, "blocked: restarting"],
+    ["ci-runner", "draining", false, "blocked: restarting"],
     ["gpu-box", "failed", true, null],
     ["blackmac", "offline", true, null],
   ]);
@@ -108,7 +108,8 @@ test("a refusal without numbers that explain it", () => {
   assert.equal(blocked("constructor", {}), "constructor");
 });
 
-test("a host that is turned off is no reason to look", () => {
+test("a host that is turned off or restarts is no reason to look", () => {
+  assert.equal(one(node({ reason: "draining" })).attention, false);
   assert.equal(one(node({ reason: "off" })).attention, false);
   assert.equal(one(node({ reason: "outdated" })).attention, true);
 });
