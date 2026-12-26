@@ -293,8 +293,9 @@ func FirstRunTask(t *testing.T, sample bool) {
 		app.WaitFor("id:onboarding-task", 3*time.Second)
 		app.Press("id:onboarding-run-task")
 	}
-	app.WaitForGone("id:onboarding-dialog", 10*time.Second)
+	// The wizard glides away on the app's clock. A wait has only so much of it, which the scene behind the wizard can use up on a fast computer before the daemon has made the workspace, so that gets a wait of its own.
 	app.WaitFor("id:workspace-surface", 10*time.Second)
+	app.WaitForGone("id:onboarding-dialog", 10*time.Second)
 	app.WaitFor("text:Analysis for", 10*time.Second)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

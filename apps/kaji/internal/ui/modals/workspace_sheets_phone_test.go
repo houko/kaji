@@ -171,23 +171,22 @@ func TestWorkspaceSheetsFitSmallPhone(t *testing.T) {
 			st.Mirror.Plan.Set(&protocol.MirrorSnapshot{MirrorBranch: "mirror/refresh"})
 		}, st.Mirror.Close, []string{"workspace-mirror-target", "workspace-mirror-mode-once", "workspace-mirror-start"}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			app.Post(tc.open)
-			app.WaitFor("id:"+tc.dialog, 3*time.Second)
-			app.Settle()
-			app.Screenshot("workspace-sheet-" + tc.name)
-			for _, id := range tc.pressed {
-				f := app.Find("id:" + id).WindowFrame()
-				if f.Size.Width < 43.5 || f.Size.Height < 43.5 || f.Origin.X < -.5 || f.Origin.X+f.Size.Width > width+.5 {
-					t.Errorf("%s is at %+v", id, f)
-				}
+		// Not a subtest: it would run on another goroutine than the one the app's state belongs to.
+		app.Post(tc.open)
+		app.WaitFor("id:"+tc.dialog, 3*time.Second)
+		app.Settle()
+		app.Screenshot("workspace-sheet-" + tc.name)
+		for _, id := range tc.pressed {
+			f := app.Find("id:" + id).WindowFrame()
+			if f.Size.Width < 43.5 || f.Size.Height < 43.5 || f.Origin.X < -.5 || f.Origin.X+f.Size.Width > width+.5 {
+				t.Errorf("%s: %s is at %+v", tc.name, id, f)
 			}
-			if app.Exists("text:/^(Cancel|Close)$/") {
-				t.Error("the sheet has a button that only closes it")
-			}
-			app.Post(tc.shut)
-			app.WaitForGone("id:"+tc.dialog, 3*time.Second)
-		})
+		}
+		if app.Exists("text:/^(Cancel|Close)$/") {
+			t.Errorf("%s: the sheet has a button that only closes it", tc.name)
+		}
+		app.Post(tc.shut)
+		app.WaitForGone("id:"+tc.dialog, 3*time.Second)
 	}
 	app.Post(func() {
 		mv.Move.Set(nil)
