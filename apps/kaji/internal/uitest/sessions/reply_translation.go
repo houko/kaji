@@ -21,6 +21,7 @@ import (
 )
 
 const (
+	checkoutPrompt  = "Do the same in the checkout."
 	foreignReply    = "## 変更点\n\n送信処理は `sender.go` で**5回まで**再試行します。待ち時間は毎回2倍になります。\n\n```go\nwait *= 2 // 待ち時間を2倍にする\n```\n\n- `go test ./sender` はすべて通りました。\n- 決済側も同じように変えますか？"
 	translatedReply = "## What changed\n\nThe sender in `sender.go` now retries **up to five times**, and each wait is twice as long as the one before.\n\n```go\nwait *= 2 // 待ち時間を2倍にする\n```\n\n- `go test ./sender` passes.\n- Should I change the checkout in the same way?"
 )
@@ -47,6 +48,9 @@ func (interpreter) ListProviderSessions(context.Context, string) ([]protocol.Pro
 
 func (p interpreter) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
 	reply := "Done."
+	if strings.Contains(req.Prompt, checkoutPrompt) {
+		reply = foreignReply
+	}
 	if strings.Contains(req.Prompt, "Return JSON only with a single field 'translations'.") {
 		select {
 		case err := <-p.answers:
@@ -97,14 +101,14 @@ func ReplyTranslation(t *testing.T) {
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
-	start := func(size core.Size, idiom core.Idiom) *nsgotest.App {
+	start := func(size core.Size, idiom core.Idiom, stored map[string]string) *nsgotest.App {
 		return nsgotest.Start(t, func(cx *core.Scope) core.Node {
 			return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-		}, nsgotest.Size(size.Width, size.Height), nsgotest.Idiom(idiom), fixture.EnglishStorage(nil))
+		}, nsgotest.Size(size.Width, size.Height), nsgotest.Idiom(idiom), fixture.EnglishStorage(stored))
 	}
 	const original, translated = "text:/送信処理は/", "text:/now retries/"
 
-	app := start(core.Size{Width: 1280, Height: 820}, core.IdiomDesktop)
+	app := start(core.Size{Width: 1280, Height: 820}, core.IdiomDesktop, nil)
 	app.WaitFor("id:ws-row-ws-payments", 5*time.Second)
 	app.Press("id:ws-row-ws-payments")
 	app.WaitFor(original, 5*time.Second)
@@ -152,7 +156,7 @@ func ReplyTranslation(t *testing.T) {
 		}
 	}
 
-	phone := start(core.Size{Width: 390, Height: 844}, core.IdiomPhone)
+	phone := start(core.Size{Width: 390, Height: 844}, core.IdiomPhone, nil)
 	phone.WaitFor("id:tab-bar", 8*time.Second)
 	fixture.PressMobileTab(phone, "tab-spaces")
 	fixture.RevealRow(phone, "ws-payments")
@@ -179,4 +183,25 @@ func ReplyTranslation(t *testing.T) {
 	phone.Screenshot("reply-translation/phone")
 	phone.Press("id:reply-translation-toggle")
 	phone.WaitFor(original, 3*time.Second)
+
+	// With the switch in Settings the reply that ends a turn is translated without a press: the one a conversation opens with, and each new one.
+	following := start(core.Size{Width: 1280, Height: 820}, core.IdiomDesktop, map[string]string{"kaji.translateReplies": `{"version":0,"value":true}`})
+	following.WaitFor("id:ws-row-ws-payments", 5*time.Second)
+	following.Press("id:ws-row-ws-payments")
+	following.WaitFor("text:Translating…", 5*time.Second)
+	answers <- nil
+	following.WaitFor(translated, 10*time.Second)
+	following.Press("id:reply-translation-toggle")
+	following.WaitFor(original, 3*time.Second)
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: "se-webhooks", Text: checkoutPrompt}); err != nil {
+		t.Fatal(err)
+	}
+	following.WaitFor("text:Translating…", 10*time.Second)
+	answers <- nil
+	following.WaitFor(translated, 10*time.Second)
+	if !following.Exists(original) {
+		t.Error("the reply whose original the reader wanted is translated again")
+	}
+	following.Settle()
+	following.Screenshot("reply-translation/as-it-arrives")
 }

@@ -853,6 +853,20 @@ func Prompts(rows []protocol.TimelineRow) []protocol.TimelineRow {
 	return out
 }
 
+// ClosingReply is the reply that closes the latest turn, false while that has none or when the turn ended without one, such as with an error.
+func ClosingReply(rows []protocol.TimelineRow) (protocol.TimelineRow, bool) {
+	for i := len(rows) - 1; i >= 0; i-- {
+		r := rows[i]
+		if IsTurnTrigger(r) {
+			break
+		}
+		if isRowReply(&r) && r.Item.Limit == nil && !r.Item.Streaming && strings.TrimSpace(r.Item.Text) != "" {
+			return r, true
+		}
+	}
+	return protocol.TimelineRow{}, false
+}
+
 // CurrentStep reports only a live operation in the latest turn, never an earlier turn's last command.
 func CurrentStep(rows []protocol.TimelineRow) string {
 	for i := len(rows) - 1; i >= 0; i-- {

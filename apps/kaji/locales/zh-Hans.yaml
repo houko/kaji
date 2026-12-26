@@ -916,6 +916,10 @@ terminalImportFailed:
   message: "无法从 {app} 导入：{error}"
 settingsShowWorkspaceTabs:
   message: "工作区标签行"
+settingsTranslateReplies:
+  message: "翻译回复"
+settingsTranslateRepliesDetail:
+  message: "每轮结束时的回复以应用的语言显示，点一下即可查看原文。每次翻译都会使用元数据生成的模型。"
 settingsEnterToSend:
   message: 按 Enter 发送
 settingsEnterToSendDetail:
@@ -1070,6 +1074,8 @@ settingsAllOff:
   message: "均未开启"
 settingsEnabledCount:
   message: "已开启 {count} 项"
+settingsHostReading:
+  message: "正在读取这台主机的设置"
 settingsGroupSessions:
   message: 会话
 settingsGroupCode:
@@ -3839,6 +3845,10 @@ metadataRecaps:
   message: "返回时显示概要"
 metadataRecapsHint:
   message: "打开已安静五分钟以上的会话时，用一两句话说明进展到哪里"
+metadataTitlesFollow:
+  message: "标题跟随对话"
+metadataTitlesFollowHint:
+  message: "每四轮检查一次，会话转去做别的事时换新标题。你自己取的标题不变"
 sessionRecap:
   message: "概要"
 metadataInstructions:

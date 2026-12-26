@@ -113,6 +113,9 @@ func (d *Daemon) translateReply(ctx context.Context, req protocol.MetadataTransl
 	if !ok {
 		return "", fmt.Errorf("session %s not found", req.SessionID)
 	}
+	if req.Automatic && metadata.WrittenIn(req.Text, req.Language) {
+		return req.Text, nil
+	}
 	return d.metadataService().TranslateReply(ctx, snap.Cwd, req.Text, req.Language, &metadata.Candidate{Provider: snap.Provider, Model: snap.Model, ThinkingOptionID: snap.ThinkingOption})
 }
 

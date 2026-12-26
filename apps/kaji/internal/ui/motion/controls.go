@@ -67,6 +67,7 @@ func hover(cx *core.Scope, style core.Style, own func() core.Style) func() core.
 type IconButton ui.IconButton
 
 func (b IconButton) Render(cx *core.Scope) core.Node {
+	b.Disabled = Disabled(cx, b.Disabled)
 	if look := Look.Use(cx); look != nil && look.IconButton != nil {
 		return look.IconButton(cx, b)
 	}
@@ -80,6 +81,20 @@ const plainRowIcon core.Points = 22
 type FormRow ui.FormRow
 
 func (r FormRow) Render(cx *core.Scope) core.Node {
+	remote := RemoteForm.Use(cx)
+	if remote == nil || r.Control == nil && r.Value == nil {
+		return r.row(cx)
+	}
+	return core.Show{When: remote.Unknown, Then: func(cx *core.Scope) core.Node {
+		bare := r
+		// A row's Value gives way to a long detail, down to an ellipsis.
+		bare.Control = core.Text{Content: "—", Style: core.Style{FontSize: 13, FlexShrink: core.NoShrink}, StyleFunc: theme.Colored(ui.ColorsOf(cx).Muted)}
+		bare.Below, bare.Value = nil, nil
+		return bare.row(cx)
+	}, Else: r.row}
+}
+
+func (r FormRow) row(cx *core.Scope) core.Node {
 	if look := Look.Use(cx); look != nil && look.Row != nil {
 		return look.Row(cx, r)
 	}
@@ -189,6 +204,7 @@ func withFeedback(node core.Node) core.Node {
 type Input ui.Input
 
 func (in Input) Render(cx *core.Scope) core.Node {
+	in.Disabled = Disabled(cx, in.Disabled)
 	if look := Look.Use(cx); look != nil && look.Input != nil {
 		return look.Input(cx, in)
 	}
@@ -205,6 +221,7 @@ func (in Input) Render(cx *core.Scope) core.Node {
 type Action ui.Button
 
 func (b Action) face(cx *core.Scope) ui.Button {
+	b.Disabled = Disabled(cx, b.Disabled)
 	if look := Look.Use(cx); look != nil && look.Action != nil {
 		return look.Action(cx, b)
 	}
@@ -239,6 +256,7 @@ func (m Menu) Render(cx *core.Scope) core.Node {
 type Switch ui.Switch
 
 func (s Switch) Render(cx *core.Scope) core.Node {
+	s.Disabled = Disabled(cx, s.Disabled)
 	if look := Look.Use(cx); look != nil && look.Switch != nil {
 		return look.Switch(cx, s)
 	}
@@ -285,6 +303,7 @@ func (t Tabs[T]) Render(cx *core.Scope) core.Node {
 type Select[T comparable] ui.Select[T]
 
 func (s Select[T]) Render(cx *core.Scope) core.Node {
+	s.Disabled = Disabled(cx, s.Disabled)
 	if look := Look.Use(cx); look != nil && look.Choice != nil {
 		return look.Choice(cx, s.choice())
 	}
