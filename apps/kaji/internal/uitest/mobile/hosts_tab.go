@@ -109,7 +109,7 @@ func MobileHostsTab(t *testing.T) {
 			hostSays(t, app, card(current), "2 sessions")
 			hostSays(t, app, card(links.build), "Linked by")
 			hostSays(t, app, card(links.gone), "Offline")
-			hostSays(t, app, card(links.build), "No automatic tasks: memory")
+			hostSays(t, app, card(links.build), "No automatic tasks: no memory left below")
 			if app.Exists(card(links.gone) + "-cpu") {
 				t.Error("a computer out of reach shows a load")
 			}
