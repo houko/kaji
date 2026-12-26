@@ -1391,15 +1391,15 @@ func (c *Client) dispatchBinary(raw []byte) {
 		if err != nil {
 			return
 		}
+		// Close closes the channel under this lock, so the frame is handed over under it too; that never waits.
 		c.mu.RLock()
-		fs := c.fileStreams[frame.StreamID]
-		c.mu.RUnlock()
-		if fs != nil {
+		if fs := c.fileStreams[frame.StreamID]; fs != nil {
 			select {
 			case fs.ch <- frame:
 			default:
 			}
 		}
+		c.mu.RUnlock()
 		return
 	}
 	if protocol.IsRemoteDesktopOpcode(raw[0]) {
