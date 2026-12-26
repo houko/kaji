@@ -7,31 +7,18 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func equalTime(a, b time.Time) bool {
-	return a == b || a.Equal(b)
-}
-
-func equalTimePtr(a, b *time.Time) bool {
+func EqualTimePtr(a, b *time.Time) bool {
 	if a == b {
 		return true
 	}
 	if a == nil || b == nil {
 		return false
 	}
-	return equalTime(*a, *b)
-}
-
-func equalPtr[T comparable](a, b *T) bool {
-	if a == b {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return *a == *b
+	return companydata.EqualTime(*a, *b)
 }
 
 func equalAnyMap(a, b map[string]any) bool {
@@ -44,86 +31,6 @@ func equalAnyMap(a, b map[string]any) bool {
 	return reflect.DeepEqual(a, b)
 }
 
-func equalCICheck(a, b protocol.CICheck) bool {
-	return a.Name == b.Name &&
-		a.Status == b.Status &&
-		a.Conclusion == b.Conclusion &&
-		a.URL == b.URL &&
-		slices.Equal(a.Traits, b.Traits)
-}
-
-func equalPullRequestPtr(a, b *protocol.PullRequestInfo) bool {
-	if a == b {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return a.Number == b.Number &&
-		a.Title == b.Title &&
-		a.Body == b.Body &&
-		a.State == b.State &&
-		a.URL == b.URL &&
-		a.Author == b.Author &&
-		a.HeadBranch == b.HeadBranch &&
-		a.BaseBranch == b.BaseBranch &&
-		a.Draft == b.Draft &&
-		equalPtr(a.Mergeable, b.Mergeable) &&
-		a.MergeStateStatus == b.MergeStateStatus &&
-		a.AutoMerge == b.AutoMerge &&
-		slices.EqualFunc(a.Checks, b.Checks, equalCICheck) &&
-		equalTime(a.UpdatedAt, b.UpdatedAt) &&
-		a.HeadSHA == b.HeadSHA &&
-		a.Forge == b.Forge &&
-		a.ProjectPath == b.ProjectPath
-}
-
-func equalForgeInfoPtr(a, b *protocol.ForgeInfo) bool {
-	if a == b {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return a.ID == b.ID &&
-		a.Host == b.Host &&
-		a.RepoPath == b.RepoPath &&
-		a.WebURL == b.WebURL &&
-		a.CLIInstalled == b.CLIInstalled &&
-		equalPtr(a.SignedIn, b.SignedIn)
-}
-
-func equalCheckoutStatusPtr(a, b *protocol.CheckoutStatus) bool {
-	if a == b {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return a.Cwd == b.Cwd &&
-		a.IsGitRepo == b.IsGitRepo &&
-		a.Dir == b.Dir &&
-		a.Branch == b.Branch &&
-		a.BaseBranch == b.BaseBranch &&
-		a.Upstream == b.Upstream &&
-		a.Ahead == b.Ahead &&
-		a.Behind == b.Behind &&
-		a.Dirty == b.Dirty &&
-		a.StagedCount == b.StagedCount &&
-		a.ChangedFiles == b.ChangedFiles &&
-		a.ModifiedCount == b.ModifiedCount &&
-		a.Untracked == b.Untracked &&
-		a.Additions == b.Additions &&
-		a.Deletions == b.Deletions &&
-		equalPullRequestPtr(a.PullRequest, b.PullRequest) &&
-		equalTime(a.UpdatedAt, b.UpdatedAt) &&
-		a.HeadSHA == b.HeadSHA &&
-		a.HasOrigin == b.HasOrigin &&
-		equalForgeInfoPtr(a.Forge, b.Forge) &&
-		slices.Equal(a.ConflictFiles, b.ConflictFiles) &&
-		a.Operation == b.Operation
-}
-
 func equalWorktreeRemovalErrorPtr(a, b *protocol.WorktreeRemovalError) bool {
 	if a == b {
 		return true
@@ -134,10 +41,10 @@ func equalWorktreeRemovalErrorPtr(a, b *protocol.WorktreeRemovalError) bool {
 	return a.Message == b.Message &&
 		a.Partial == b.Partial &&
 		a.Force == b.Force &&
-		equalTime(a.At, b.At)
+		companydata.EqualTime(a.At, b.At)
 }
 
-func equalWorkspace(a, b protocol.Workspace) bool {
+func EqualWorkspace(a, b protocol.Workspace) bool {
 	return a.ID == b.ID &&
 		a.ProjectID == b.ProjectID &&
 		a.Title == b.Title &&
@@ -153,37 +60,38 @@ func equalWorkspace(a, b protocol.Workspace) bool {
 		maps.Equal(a.Env, b.Env) &&
 		a.ArenaGroupID == b.ArenaGroupID &&
 		a.ArenaPrompt == b.ArenaPrompt &&
-		equalCheckoutStatusPtr(a.CheckoutStatus, b.CheckoutStatus) &&
+		companydata.EqualCheckoutStatusPtr(a.CheckoutStatus, b.CheckoutStatus) &&
 		slices.Equal(a.ActiveSessionIDs, b.ActiveSessionIDs) &&
 		a.Sequence == b.Sequence &&
-		equalTime(a.CreatedAt, b.CreatedAt) &&
-		equalTime(a.UpdatedAt, b.UpdatedAt) &&
-		equalTimePtr(a.ArchivedAt, b.ArchivedAt) &&
+		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
+		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt) &&
+		EqualTimePtr(a.ArchivedAt, b.ArchivedAt) &&
 		a.OriginalWorkDir == b.OriginalWorkDir &&
 		a.ArenaStart == b.ArenaStart &&
+		a.ArenaCheck.Equal(b.ArenaCheck) &&
 		slices.Equal(a.ArchivedSessionIDs, b.ArchivedSessionIDs) &&
 		slices.Equal(a.RepositoryWorktrees, b.RepositoryWorktrees) &&
 		equalWorktreeRemovalErrorPtr(a.WorktreeRemovalError, b.WorktreeRemovalError) &&
 		a.WorktreePort == b.WorktreePort &&
 		a.SetupBlocked == b.SetupBlocked &&
 		a.AutoArchivedPRURL == b.AutoArchivedPRURL &&
-		equalPtr(a.UntrustedSource, b.UntrustedSource) &&
-		equalTimePtr(a.SnoozedUntil, b.SnoozedUntil) &&
+		companydata.EqualPtr(a.UntrustedSource, b.UntrustedSource) &&
+		EqualTimePtr(a.SnoozedUntil, b.SnoozedUntil) &&
 		a.Comment == b.Comment &&
-		equalTimePtr(a.CommentUpdatedAt, b.CommentUpdatedAt) &&
+		EqualTimePtr(a.CommentUpdatedAt, b.CommentUpdatedAt) &&
 		a.ParentWorkspaceID == b.ParentWorkspaceID &&
 		a.CreatedBy == b.CreatedBy &&
 		a.CreatorSessionID == b.CreatorSessionID &&
 		a.BoardCardID == b.BoardCardID &&
 		a.Muted == b.Muted &&
-		equalTimePtr(a.MutedUntil, b.MutedUntil) &&
+		EqualTimePtr(a.MutedUntil, b.MutedUntil) &&
 		a.Color == b.Color
 }
 
-func equalArenaGroupView(a, b arenaGroupView) bool {
+func EqualArenaGroupView(a, b ArenaGroupView) bool {
 	return a.GroupID == b.GroupID &&
 		a.Prompt == b.Prompt &&
-		slices.EqualFunc(a.Lanes, b.Lanes, equalWorkspace)
+		slices.EqualFunc(a.Lanes, b.Lanes, EqualWorkspace)
 }
 
 func equalUsageSnapshot(a, b protocol.UsageSnapshot) bool {
@@ -199,11 +107,11 @@ func equalUsageSnapshot(a, b protocol.UsageSnapshot) bool {
 		a.ResetAt == b.ResetAt &&
 		a.Error == b.Error &&
 		a.ErrorCode == b.ErrorCode &&
-		equalTime(a.FetchedAt, b.FetchedAt) &&
+		companydata.EqualTime(a.FetchedAt, b.FetchedAt) &&
 		slices.Equal(a.Metrics, b.Metrics)
 }
 
-func equalBoardCard(a, b protocol.BoardCard) bool {
+func EqualBoardCard(a, b protocol.BoardCard) bool {
 	return a.ID == b.ID &&
 		a.BoardID == b.BoardID &&
 		a.Title == b.Title &&
@@ -219,28 +127,28 @@ func equalBoardCard(a, b protocol.BoardCard) bool {
 		a.LastMessage == b.LastMessage &&
 		a.Error == b.Error &&
 		a.NeedsYou == b.NeedsYou &&
-		equalTime(a.CreatedAt, b.CreatedAt) &&
-		equalTime(a.UpdatedAt, b.UpdatedAt) &&
-		equalTimePtr(a.StartedAt, b.StartedAt) &&
-		equalTimePtr(a.FinishedAt, b.FinishedAt) &&
-		equalPtr(a.Issue, b.Issue)
+		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
+		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt) &&
+		EqualTimePtr(a.StartedAt, b.StartedAt) &&
+		EqualTimePtr(a.FinishedAt, b.FinishedAt) &&
+		companydata.EqualPtr(a.Issue, b.Issue)
 }
 
 func equalQueuedMessage(a, b protocol.QueuedMessage) bool {
 	return a.ID == b.ID &&
 		a.Text == b.Text &&
 		slices.Equal(a.Attachments, b.Attachments) &&
-		equalTime(a.CreatedAt, b.CreatedAt) &&
+		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
 		a.ClientMessageID == b.ClientMessageID &&
-		equalPtr(a.Source, b.Source) &&
-		equalPtr(a.TurnStallMinutes, b.TurnStallMinutes)
+		companydata.EqualPtr(a.Source, b.Source) &&
+		companydata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes)
 }
 
 func equalLaterMessage(a, b protocol.LaterMessage) bool {
 	return a.ID == b.ID && a.Text == b.Text && slices.Equal(a.Attachments, b.Attachments) && a.SendAt.Equal(b.SendAt) && a.CreatedAt.Equal(b.CreatedAt) && a.Error == b.Error
 }
 
-func equalPermissionRequest(a, b protocol.SessionPermissionRequest) bool {
+func EqualPermissionRequest(a, b protocol.SessionPermissionRequest) bool {
 	return a.ID == b.ID &&
 		a.SessionID == b.SessionID &&
 		a.ToolName == b.ToolName &&
@@ -249,11 +157,11 @@ func equalPermissionRequest(a, b protocol.SessionPermissionRequest) bool {
 		a.Command == b.Command &&
 		a.FilePath == b.FilePath &&
 		equalAnyMap(a.Input, b.Input) &&
-		equalTime(a.CreatedAt, b.CreatedAt) &&
+		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
 		a.Resolved == b.Resolved &&
 		a.Decision == b.Decision &&
 		slices.Equal(a.AlwaysRules, b.AlwaysRules) &&
-		equalPtr(a.AutoReview, b.AutoReview)
+		companydata.EqualPtr(a.AutoReview, b.AutoReview)
 }
 
 func equalQuestionItem(a, b protocol.SessionQuestionItem) bool {
@@ -271,7 +179,7 @@ func equalQuestionRequest(a, b protocol.SessionQuestionRequest) bool {
 		a.Title == b.Title &&
 		a.PlanText == b.PlanText &&
 		slices.EqualFunc(a.Questions, b.Questions, equalQuestionItem) &&
-		equalTime(a.CreatedAt, b.CreatedAt) &&
+		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
 		a.Resolved == b.Resolved
 }
 
@@ -293,7 +201,7 @@ func equalBackgroundWorkItem(a, b protocol.BackgroundWorkItem) bool {
 		a.Kind == b.Kind &&
 		a.Description == b.Description &&
 		a.Command == b.Command &&
-		equalTime(a.StartedAt, b.StartedAt) &&
+		companydata.EqualTime(a.StartedAt, b.StartedAt) &&
 		a.CanStop == b.CanStop &&
 		a.StopToken == b.StopToken &&
 		a.Idle == b.Idle
@@ -312,8 +220,8 @@ func equalProviderSubagent(a, b protocol.ProviderSubagent) bool {
 		a.Subtitle == b.Subtitle &&
 		a.Dismissed == b.Dismissed &&
 		a.Background == b.Background &&
-		equalTime(a.CreatedAt, b.CreatedAt) &&
-		equalTime(a.UpdatedAt, b.UpdatedAt)
+		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
+		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt)
 }
 
 func equalWaitingOnPtr(a, b *protocol.SessionWaitingOn) bool {
@@ -334,7 +242,7 @@ func equalUsageLimitPtr(a, b *protocol.SessionUsageLimit) bool {
 		return false
 	}
 	return a.RunID == b.RunID &&
-		equalTimePtr(a.ResetAt, b.ResetAt) &&
+		EqualTimePtr(a.ResetAt, b.ResetAt) &&
 		a.AutoResume == b.AutoResume &&
 		a.Mode == b.Mode
 }
@@ -348,7 +256,7 @@ func equalSessionGoalPtr(a, b *protocol.SessionGoal) bool {
 	}
 	return a.Objective == b.Objective &&
 		a.Status == b.Status &&
-		equalTime(a.StartedAt, b.StartedAt) &&
+		companydata.EqualTime(a.StartedAt, b.StartedAt) &&
 		a.Turns == b.Turns &&
 		a.TokensUsed == b.TokensUsed &&
 		a.NoProgressStreak == b.NoProgressStreak &&
@@ -356,7 +264,7 @@ func equalSessionGoalPtr(a, b *protocol.SessionGoal) bool {
 		a.BudgetTokens == b.BudgetTokens &&
 		a.NoProgressLimit == b.NoProgressLimit &&
 		a.LastReason == b.LastReason &&
-		equalTimePtr(a.ResetAt, b.ResetAt) &&
+		EqualTimePtr(a.ResetAt, b.ResetAt) &&
 		a.RunID == b.RunID
 }
 
@@ -367,12 +275,12 @@ func equalSessionLimitsPtr(a, b *protocol.SessionLimits) bool {
 	if a == nil || b == nil {
 		return false
 	}
-	return equalPtr(a.TurnMaxMinutes, b.TurnMaxMinutes) &&
-		equalPtr(a.TurnMaxCostUSD, b.TurnMaxCostUSD) &&
-		equalPtr(a.MaxCostUSD, b.MaxCostUSD) &&
-		equalPtr(a.Budget, b.Budget) &&
+	return companydata.EqualPtr(a.TurnMaxMinutes, b.TurnMaxMinutes) &&
+		companydata.EqualPtr(a.TurnMaxCostUSD, b.TurnMaxCostUSD) &&
+		companydata.EqualPtr(a.MaxCostUSD, b.MaxCostUSD) &&
+		companydata.EqualPtr(a.Budget, b.Budget) &&
 		a.CostUsedUSD == b.CostUsedUSD &&
-		equalPtr(a.Stop, b.Stop)
+		companydata.EqualPtr(a.Stop, b.Stop)
 }
 
 func equalMoveProposalPtr(a, b *protocol.SessionMoveProposal) bool {
@@ -386,10 +294,10 @@ func equalMoveProposalPtr(a, b *protocol.SessionMoveProposal) bool {
 		a.HostName == b.HostName &&
 		a.Mode == b.Mode &&
 		a.Reason == b.Reason &&
-		equalTime(a.RequestedAt, b.RequestedAt)
+		companydata.EqualTime(a.RequestedAt, b.RequestedAt)
 }
 
-func equalSessionSnapshot(a, b protocol.SessionSnapshot) bool {
+func EqualSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 	return a.ID == b.ID &&
 		a.WorkspaceID == b.WorkspaceID &&
 		a.ProjectID == b.ProjectID &&
@@ -406,12 +314,12 @@ func equalSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		a.Archived == b.Archived &&
 		a.AttentionRequired == b.AttentionRequired &&
 		a.AttentionReason == b.AttentionReason &&
-		equalTimePtr(a.AttentionTimestamp, b.AttentionTimestamp) &&
+		EqualTimePtr(a.AttentionTimestamp, b.AttentionTimestamp) &&
 		a.LastError == b.LastError &&
 		equalPersistencePtr(a.Persistence, b.Persistence) &&
-		equalPtr(a.Usage, b.Usage) &&
+		companydata.EqualPtr(a.Usage, b.Usage) &&
 		slices.Equal(a.Metrics, b.Metrics) &&
-		slices.EqualFunc(a.PendingPermissions, b.PendingPermissions, equalPermissionRequest) &&
+		slices.EqualFunc(a.PendingPermissions, b.PendingPermissions, EqualPermissionRequest) &&
 		slices.EqualFunc(a.PendingQuestions, b.PendingQuestions, equalQuestionRequest) &&
 		slices.EqualFunc(a.QueuedMessages, b.QueuedMessages, equalQueuedMessage) &&
 		slices.EqualFunc(a.LaterMessages, b.LaterMessages, equalLaterMessage) &&
@@ -420,9 +328,9 @@ func equalSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		a.Epoch == b.Epoch &&
 		a.LastSequence == b.LastSequence &&
 		a.Sequence == b.Sequence &&
-		equalTime(a.CreatedAt, b.CreatedAt) &&
-		equalTime(a.UpdatedAt, b.UpdatedAt) &&
-		equalTimePtr(a.TurnStartedAt, b.TurnStartedAt) &&
+		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
+		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt) &&
+		EqualTimePtr(a.TurnStartedAt, b.TurnStartedAt) &&
 		a.Activity == b.Activity &&
 		slices.EqualFunc(a.BackgroundWork, b.BackgroundWork, equalBackgroundWorkItem) &&
 		slices.EqualFunc(a.ProviderSubagents, b.ProviderSubagents, equalProviderSubagent) &&
@@ -432,132 +340,33 @@ func equalSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		equalSessionLimitsPtr(a.Limits, b.Limits) &&
 		a.LastUserText == b.LastUserText &&
 		a.LastAssistantText == b.LastAssistantText &&
-		equalPtr(a.Recap, b.Recap) &&
+		companydata.EqualPtr(a.Recap, b.Recap) &&
 		a.SideChatOf == b.SideChatOf &&
 		equalMoveProposalPtr(a.MoveProposal, b.MoveProposal) &&
 		slices.Equal(a.RuleProposals, b.RuleProposals) &&
-		equalPtr(a.AutoCompact, b.AutoCompact) &&
+		companydata.EqualPtr(a.AutoCompact, b.AutoCompact) &&
 		slices.Equal(a.PermissionRules, b.PermissionRules) &&
 		a.CompactionCount == b.CompactionCount &&
 		a.Muted == b.Muted &&
-		equalTimePtr(a.MutedUntil, b.MutedUntil) &&
+		EqualTimePtr(a.MutedUntil, b.MutedUntil) &&
 		a.ProfileID == b.ProfileID &&
 		a.ProfileName == b.ProfileName &&
 		slices.Equal(a.Rules, b.Rules)
 }
 
-func equalSlotCard(a, b state.SlotCard) bool {
+func EqualSlotCard(a, b state.SlotCard) bool {
 	return a.Origin == b.Origin &&
 		a.HostID == b.HostID &&
 		a.ServerID == b.ServerID &&
 		a.Key == b.Key &&
 		a.Kind == b.Kind &&
-		equalSessionSnapshot(a.Session, b.Session) &&
-		equalPermissionRequest(a.Permission, b.Permission) &&
+		EqualSessionSnapshot(a.Session, b.Session) &&
+		EqualPermissionRequest(a.Permission, b.Permission) &&
 		equalQuestionRequest(a.Question, b.Question) &&
-		equalTime(a.Since, b.Since)
+		companydata.EqualTime(a.Since, b.Since)
 }
 
-func equalHomeRow(a, b state.HomeRow) bool {
-	return a.Key == b.Key &&
-		a.Section == b.Section &&
-		a.HostID == b.HostID &&
-		a.Offline == b.Offline &&
-		equalWorkspace(a.Workspace, b.Workspace) &&
-		a.Kind == b.Kind &&
-		equalSessionSnapshot(a.Session, b.Session) &&
-		equalSlotCard(a.Card, b.Card) &&
-		a.HasCard == b.HasCard &&
-		slices.EqualFunc(a.Subs, b.Subs, equalSlotCard) &&
-		a.Sub == b.Sub &&
-		equalTime(a.Since, b.Since)
-}
-
-func equalHomeSectionView(a, b state.HomeSectionView) bool {
-	return a.Key == b.Key &&
-		a.Count == b.Count &&
-		a.More == b.More &&
-		a.Collapsed == b.Collapsed &&
-		equalTimePtr(a.NextWake, b.NextWake) &&
-		slices.EqualFunc(a.Rows, b.Rows, equalHomeRow)
-}
-
-func equalHomeDispatch(a, b state.HomeDispatch) bool {
-	return slices.Equal(a.Rules, b.Rules) &&
-		slices.Equal(a.Attachments, b.Attachments) &&
-		a.Key == b.Key &&
-		a.HostID == b.HostID &&
-		a.HostName == b.HostName &&
-		a.ProjectID == b.ProjectID &&
-		a.ProjectName == b.ProjectName &&
-		a.Path == b.Path &&
-		a.Text == b.Text &&
-		a.Provider == b.Provider &&
-		a.Model == b.Model &&
-		a.Mode == b.Mode &&
-		a.Thinking == b.Thinking &&
-		a.Worktree == b.Worktree &&
-		a.Automatic == b.Automatic &&
-		a.Count == b.Count &&
-		a.BaseWorkspaceID == b.BaseWorkspaceID &&
-		a.BaseBranch == b.BaseBranch &&
-		a.BaseTitle == b.BaseTitle &&
-		a.Revision == b.Revision &&
-		a.Stage == b.Stage &&
-		a.Error == b.Error &&
-		slices.Equal(a.Failures, b.Failures)
-}
-
-func equalProject(a, b protocol.Project) bool {
-	if a.ID != b.ID ||
-		a.Name != b.Name ||
-		a.Path != b.Path ||
-		a.IsGitRepo != b.IsGitRepo ||
-		a.DefaultBranch != b.DefaultBranch ||
-		a.RemoteURL != b.RemoteURL ||
-		a.IconColor != b.IconColor ||
-		a.CustomIcon != b.CustomIcon ||
-		a.WorktreeSetup != b.WorktreeSetup ||
-		a.Sequence != b.Sequence ||
-		!equalTime(a.CreatedAt, b.CreatedAt) ||
-		!equalTime(a.UpdatedAt, b.UpdatedAt) ||
-		!slices.Equal(a.AllowedSetupHashes, b.AllowedSetupHashes) ||
-		!slices.Equal(a.SharedPaths, b.SharedPaths) ||
-		a.ShipMode != b.ShipMode ||
-		a.ShipPrompt != b.ShipPrompt {
-		return false
-	}
-	if len(a.Scripts) != len(b.Scripts) {
-		return false
-	}
-	if len(a.Scripts) > 0 && !reflect.DeepEqual(a.Scripts, b.Scripts) {
-		return false
-	}
-	if a.Cleanup != b.Cleanup {
-		if a.Cleanup == nil || b.Cleanup == nil || !reflect.DeepEqual(a.Cleanup, b.Cleanup) {
-			return false
-		}
-	}
-	return true
-}
-
-func equalHomeProject(a, b state.HomeProject) bool {
-	return equalProject(a.Project, b.Project) &&
-		a.Pinned == b.Pinned &&
-		a.Draft == b.Draft &&
-		a.Branch == b.Branch &&
-		a.Owner == b.Owner &&
-		equalTime(a.Latest, b.Latest) &&
-		equalCheckoutStatusPtr(a.Checkout, b.Checkout)
-}
-
-func equalHomeProjectGroup(a, b state.HomeProjectGroup) bool {
-	return a.Key == b.Key &&
-		a.Owner == b.Owner &&
-		slices.EqualFunc(a.Items, b.Items, equalHomeProject)
-}
-
-func equalBot(a, b protocol.Bot) bool {
+func EqualBot(a, b protocol.Bot) bool {
 	return a.ID == b.ID &&
 		a.Handle == b.Handle &&
 		a.Name == b.Name &&
@@ -575,17 +384,17 @@ func equalBot(a, b protocol.Bot) bool {
 		a.LookAroundEnabled == b.LookAroundEnabled &&
 		a.LookAroundHours == b.LookAroundHours &&
 		a.MemoryUpkeep == b.MemoryUpkeep &&
-		equalTimePtr(a.LastLookAroundAt, b.LastLookAroundAt) &&
-		equalTimePtr(a.LastMemoryUpkeepAt, b.LastMemoryUpkeepAt) &&
+		EqualTimePtr(a.LastLookAroundAt, b.LastLookAroundAt) &&
+		EqualTimePtr(a.LastMemoryUpkeepAt, b.LastMemoryUpkeepAt) &&
 		a.NeedsYouCount == b.NeedsYouCount &&
 		a.OpenItemsCount == b.OpenItemsCount &&
 		a.OpenSuggestions == b.OpenSuggestions &&
 		a.ActiveWorkers == b.ActiveWorkers &&
-		equalTime(a.CreatedAt, b.CreatedAt) &&
-		equalTime(a.UpdatedAt, b.UpdatedAt)
+		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
+		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt)
 }
 
-func equalBotGroup(a, b protocol.BotGroup) bool {
+func EqualBotGroup(a, b protocol.BotGroup) bool {
 	return a.ID == b.ID &&
 		a.Name == b.Name &&
 		a.Description == b.Description &&
@@ -597,19 +406,19 @@ func equalBotGroup(a, b protocol.BotGroup) bool {
 		a.ReadOnly == b.ReadOnly &&
 		a.Dir == b.Dir &&
 		maps.Equal(a.MemberSessions, b.MemberSessions) &&
-		equalTime(a.CreatedAt, b.CreatedAt) &&
-		equalTime(a.UpdatedAt, b.UpdatedAt)
+		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
+		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt)
 }
 
-func equalBotItemComment(a, b protocol.BotItemComment) bool {
+func EqualBotItemComment(a, b protocol.BotItemComment) bool {
 	return a.ID == b.ID &&
 		a.AuthorType == b.AuthorType &&
 		a.AuthorName == b.AuthorName &&
 		a.Body == b.Body &&
-		equalTime(a.CreatedAt, b.CreatedAt)
+		companydata.EqualTime(a.CreatedAt, b.CreatedAt)
 }
 
-func equalBotItem(a, b protocol.BotItem) bool {
+func EqualBotItem(a, b protocol.BotItem) bool {
 	if a.ID != b.ID ||
 		a.Number != b.Number ||
 		a.BotID != b.BotID ||
@@ -624,11 +433,11 @@ func equalBotItem(a, b protocol.BotItem) bool {
 		a.WorkspaceID != b.WorkspaceID ||
 		!slices.Equal(a.SuggestedReplies, b.SuggestedReplies) ||
 		!slices.Equal(a.Links, b.Links) ||
-		!slices.EqualFunc(a.Comments, b.Comments, equalBotItemComment) ||
+		!slices.EqualFunc(a.Comments, b.Comments, EqualBotItemComment) ||
 		a.Source != b.Source ||
 		a.AskedBy != b.AskedBy ||
-		!equalTime(a.CreatedAt, b.CreatedAt) ||
-		!equalTime(a.UpdatedAt, b.UpdatedAt) {
+		!companydata.EqualTime(a.CreatedAt, b.CreatedAt) ||
+		!companydata.EqualTime(a.UpdatedAt, b.UpdatedAt) {
 		return false
 	}
 	if a.Studio == b.Studio {
@@ -640,7 +449,7 @@ func equalBotItem(a, b protocol.BotItem) bool {
 	return reflect.DeepEqual(a.Studio, b.Studio)
 }
 
-func equalBotGroupMessage(a, b protocol.BotGroupMessage) bool {
+func EqualBotGroupMessage(a, b protocol.BotGroupMessage) bool {
 	return a.ID == b.ID &&
 		a.GroupID == b.GroupID &&
 		a.SenderType == b.SenderType &&
@@ -658,10 +467,10 @@ func equalBotGroupMessage(a, b protocol.BotGroupMessage) bool {
 		a.ReplyToSnippet == b.ReplyToSnippet &&
 		a.Hop == b.Hop &&
 		a.IsError == b.IsError &&
-		equalTime(a.CreatedAt, b.CreatedAt)
+		companydata.EqualTime(a.CreatedAt, b.CreatedAt)
 }
 
-func equalBotSuggestion(a, b protocol.BotSuggestion) bool {
+func EqualBotSuggestion(a, b protocol.BotSuggestion) bool {
 	return a.ID == b.ID &&
 		a.BotID == b.BotID &&
 		a.Title == b.Title &&
@@ -669,11 +478,11 @@ func equalBotSuggestion(a, b protocol.BotSuggestion) bool {
 		a.ActionPrompt == b.ActionPrompt &&
 		a.Status == b.Status &&
 		a.ItemID == b.ItemID &&
-		equalTime(a.CreatedAt, b.CreatedAt) &&
-		equalTime(a.UpdatedAt, b.UpdatedAt)
+		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
+		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt)
 }
 
-func equalBotConnector(a, b protocol.BotConnector) bool {
+func EqualBotConnector(a, b protocol.BotConnector) bool {
 	return a.ID == b.ID &&
 		a.BotID == b.BotID &&
 		a.Kind == b.Kind &&
@@ -689,16 +498,16 @@ func equalBotConnector(a, b protocol.BotConnector) bool {
 		a.Problem == b.Problem &&
 		slices.Equal(a.Refused, b.Refused) &&
 		a.OpenURL == b.OpenURL &&
-		equalTime(a.UpdatedAt, b.UpdatedAt)
+		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt)
 }
 
-func equalBotAccessRule(a, b protocol.BotAccessRule) bool {
+func EqualBotAccessRule(a, b protocol.BotAccessRule) bool {
 	return a.ID == b.ID &&
 		a.BotID == b.BotID &&
 		a.Source == b.Source &&
 		a.Principal == b.Principal &&
 		a.DisplayName == b.DisplayName &&
-		equalTime(a.AddedAt, b.AddedAt)
+		companydata.EqualTime(a.AddedAt, b.AddedAt)
 }
 
 func equalStudioEmployee(a, b protocol.StudioEmployee) bool {
@@ -713,32 +522,32 @@ func equalStudioEmployee(a, b protocol.StudioEmployee) bool {
 		a.Seat == b.Seat &&
 		a.Look == b.Look &&
 		a.OffDuty == b.OffDuty &&
-		equalTime(a.HiredAt, b.HiredAt) &&
-		equalTime(a.UpdatedAt, b.UpdatedAt)
+		companydata.EqualTime(a.HiredAt, b.HiredAt) &&
+		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt)
 }
 
-func equalControlRequest(a, b state.ControlRequest) bool {
+func EqualControlRequest(a, b state.ControlRequest) bool {
 	return a.Key == b.Key &&
 		a.Row == b.Row &&
 		a.Kind == b.Kind &&
-		equalSlotCard(a.Card, b.Card) &&
-		equalBotItem(a.Mission, b.Mission) &&
-		equalTime(a.Since, b.Since)
+		EqualSlotCard(a.Card, b.Card) &&
+		EqualBotItem(a.Mission, b.Mission) &&
+		companydata.EqualTime(a.Since, b.Since)
 }
 
-func equalControlRow(a, b state.ControlRow) bool {
+func EqualControlRow(a, b state.ControlRow) bool {
 	return a.Key == b.Key &&
 		a.Owner == b.Owner &&
 		a.HostID == b.HostID &&
 		a.Offline == b.Offline &&
-		equalWorkspace(a.Workspace, b.Workspace) &&
-		equalSessionSnapshot(a.Session, b.Session) &&
-		equalBotItem(a.Mission, b.Mission) &&
-		equalBot(a.Bot, b.Bot) &&
+		EqualWorkspace(a.Workspace, b.Workspace) &&
+		EqualSessionSnapshot(a.Session, b.Session) &&
+		EqualBotItem(a.Mission, b.Mission) &&
+		EqualBot(a.Bot, b.Bot) &&
 		equalStudioEmployee(a.Staff, b.Staff) &&
 		a.Kind == b.Kind &&
-		slices.EqualFunc(a.Requests, b.Requests, equalControlRequest) &&
-		equalTime(a.At, b.At) &&
+		slices.EqualFunc(a.Requests, b.Requests, EqualControlRequest) &&
+		companydata.EqualTime(a.At, b.At) &&
 		a.Queued == b.Queued
 }
 
@@ -752,7 +561,7 @@ func equalToolCallDetailPtr(a, b *protocol.ToolCallDetail) bool {
 	return a.Type == b.Type &&
 		a.Command == b.Command &&
 		a.Cwd == b.Cwd &&
-		equalPtr(a.ExitCode, b.ExitCode) &&
+		companydata.EqualPtr(a.ExitCode, b.ExitCode) &&
 		a.Output == b.Output &&
 		a.FilePath == b.FilePath &&
 		a.OldString == b.OldString &&
@@ -801,11 +610,11 @@ func equalRestackPtr(a, b *protocol.Restack) bool {
 		slices.Equal(a.Files, b.Files) &&
 		a.TurnID == b.TurnID &&
 		a.RowSequence == b.RowSequence &&
-		equalTime(a.CreatedAt, b.CreatedAt) &&
-		equalTime(a.UpdatedAt, b.UpdatedAt)
+		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
+		companydata.EqualTime(a.UpdatedAt, b.UpdatedAt)
 }
 
-func equalTimelineItem(a, b protocol.TimelineItem) bool {
+func EqualTimelineItem(a, b protocol.TimelineItem) bool {
 	return a.Type == b.Type &&
 		a.ID == b.ID &&
 		a.TurnID == b.TurnID &&
@@ -819,44 +628,36 @@ func equalTimelineItem(a, b protocol.TimelineItem) bool {
 		slices.Equal(a.Todos, b.Todos) &&
 		a.ErrorCode == b.ErrorCode &&
 		equalTurnStallPtr(a.Stall, b.Stall) &&
-		equalPtr(a.Repeat, b.Repeat) &&
-		equalPtr(a.Limit, b.Limit) &&
-		equalPtr(a.Retry, b.Retry) &&
+		companydata.EqualPtr(a.Repeat, b.Repeat) &&
+		companydata.EqualPtr(a.Limit, b.Limit) &&
+		companydata.EqualPtr(a.Retry, b.Retry) &&
 		a.Severity == b.Severity &&
 		a.FromProvider == b.FromProvider &&
 		a.ToProvider == b.ToProvider &&
 		a.CheckpointRef == b.CheckpointRef &&
 		a.EndCheckpointRef == b.EndCheckpointRef &&
-		equalPtr(a.TurnDiff, b.TurnDiff) &&
+		companydata.EqualPtr(a.TurnDiff, b.TurnDiff) &&
 		a.TurnDurationMs == b.TurnDurationMs &&
 		a.TurnModel == b.TurnModel &&
-		equalPtr(a.TurnUsage, b.TurnUsage) &&
+		companydata.EqualPtr(a.TurnUsage, b.TurnUsage) &&
 		a.Streaming == b.Streaming &&
 		a.PluginID == b.PluginID &&
 		a.Title == b.Title &&
 		equalAnyMap(a.PluginData, b.PluginData) &&
 		a.VisualID == b.VisualID &&
 		a.VisualHeight == b.VisualHeight &&
-		equalPtr(a.Goal, b.Goal) &&
-		equalPtr(a.AutoReview, b.AutoReview) &&
-		equalPtr(a.Compaction, b.Compaction) &&
-		equalPtr(a.Cancel, b.Cancel) &&
+		companydata.EqualPtr(a.Goal, b.Goal) &&
+		companydata.EqualPtr(a.AutoReview, b.AutoReview) &&
+		companydata.EqualPtr(a.Compaction, b.Compaction) &&
+		companydata.EqualPtr(a.Cancel, b.Cancel) &&
 		equalRestackPtr(a.Restack, b.Restack)
 }
 
-func equalTimelineRow(a, b protocol.TimelineRow) bool {
+func EqualTimelineRow(a, b protocol.TimelineRow) bool {
 	return a.SessionID == b.SessionID &&
 		a.Epoch == b.Epoch &&
 		a.Sequence == b.Sequence &&
 		a.Retired == b.Retired &&
-		equalTime(a.Timestamp, b.Timestamp) &&
-		equalTimelineItem(a.Item, b.Item)
-}
-
-func equalBotLine(a, b botLine) bool {
-	return equalTimelineRow(a.Row, b.Row) && slices.EqualFunc(a.Work, b.Work, equalTimelineRow)
-}
-
-func equalTeamRoom(a, b teamRoom) bool {
-	return a.Key == b.Key && a.Name == b.Name && slices.Equal(a.People, b.People)
+		companydata.EqualTime(a.Timestamp, b.Timestamp) &&
+		EqualTimelineItem(a.Item, b.Item)
 }

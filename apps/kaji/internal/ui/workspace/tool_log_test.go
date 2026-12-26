@@ -29,7 +29,7 @@ func TestToolLogFollowsARunningCommand(t *testing.T) {
 			cx.SetTheme(theme.PhoneTheme(""))
 			output, running = core.NewSignal(cx, text), core.NewSignal(cx, runs)
 			app := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
-			return selectableToolLog(cx, app, output.Get, running.Get, nil)
+			return SelectableToolLog(cx, app, output.Get, running.Get, nil)
 		})
 		app.Settle()
 		return app

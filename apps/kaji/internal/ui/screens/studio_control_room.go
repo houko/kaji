@@ -2,9 +2,6 @@ package screens
 
 import (
 	"fmt"
-	"slices"
-	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -12,52 +9,12 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
-
-type controlStatus string
-
-const (
-	ctrlWorking     controlStatus = "working"
-	ctrlThinking    controlStatus = "thinking"
-	ctrlAttention   controlStatus = "attention"
-	ctrlError       controlStatus = "error"
-	ctrlCelebrating controlStatus = "celebrating"
-	ctrlIdle        controlStatus = "idle"
-)
-
-const celebrationWindow = 3 * time.Minute
-
-// controlEmployee unifies Studio permanent staff, active Studio missions, resting bots, and standalone running sessions.
-type controlEmployee struct {
-	ID            string
-	EmployeeID    string
-	BotID         string
-	SessionID     string
-	MissionID     string
-	Name          string
-	Role          string
-	Level         int
-	Room          string
-	Seat          int
-	Status        controlStatus
-	TaskLabel     string
-	WaitReason    string
-	Standalone    bool
-	OffDuty       bool
-	HasMission    bool
-	MissionPhase  string
-	MissionStatus protocol.BotItemStatus
-	MissionCheck  string
-	Permissions   []protocol.SessionPermissionRequest
-	Questions     []protocol.SessionQuestionRequest
-	StaffRecord   *protocol.StudioEmployee
-	// SpokenFor marks one whose order waits on the row of a teammate (speakForOrders).
-	SpokenFor bool
-}
 
 type controlSummary struct {
 	Total        int
@@ -69,42 +26,42 @@ type controlSummary struct {
 	AlertByFloor [protocol.StudioFloors]int
 }
 
-func controlStatusColor(st controlStatus) core.Color {
+func controlStatusColor(st companydata.ControlStatus) core.Color {
 	switch st {
-	case ctrlWorking:
+	case companydata.CtrlWorking:
 		return core.RGB(0x46f0c8)
-	case ctrlThinking:
+	case companydata.CtrlThinking:
 		return core.RGB(0xb995ff)
-	case ctrlAttention:
+	case companydata.CtrlAttention:
 		return core.RGB(0xffb648)
-	case ctrlError:
+	case companydata.CtrlError:
 		return core.RGB(0xff6b60)
-	case ctrlCelebrating:
+	case companydata.CtrlCelebrating:
 		return core.RGB(0xffe066)
 	default:
 		return core.RGB(0x8a94aa)
 	}
 }
 
-func controlStatusLabel(cx *core.Scope, st controlStatus) string {
+func controlStatusLabel(cx *core.Scope, st companydata.ControlStatus) string {
 	switch st {
-	case ctrlWorking:
+	case companydata.CtrlWorking:
 		return locales.StudioWorking(cx)
-	case ctrlThinking:
+	case companydata.CtrlThinking:
 		return locales.StudioControlThinking(cx)
-	case ctrlAttention:
+	case companydata.CtrlAttention:
 		return locales.StudioControlAttention(cx)
-	case ctrlError:
+	case companydata.CtrlError:
 		return locales.StudioControlError(cx)
-	case ctrlCelebrating:
+	case companydata.CtrlCelebrating:
 		return locales.StudioControlCelebrating(cx)
 	default:
 		return locales.StudioIdle(cx)
 	}
 }
 
-// controlWaitText is why the employee waits. A session's snapshot carries a code such as "finished" rather than a sentence, which is named in the app's language.
-func controlWaitText(cx *core.Scope, reason string) string {
+// ControlWaitText is why the employee waits. A session's snapshot carries a code such as "finished" rather than a sentence, which is named in the app's language.
+func ControlWaitText(cx *core.Scope, reason string) string {
 	switch protocol.AttentionKind(reason) {
 	case protocol.AttentionFinished:
 		return locales.AttentionReady(cx)
@@ -116,124 +73,21 @@ func controlWaitText(cx *core.Scope, reason string) string {
 	return state.ErrorText(cx, reason)
 }
 
-func controlStatusSeat(st controlStatus) string {
+func controlStatusSeat(st companydata.ControlStatus) string {
 	switch st {
-	case ctrlWorking:
+	case companydata.CtrlWorking:
 		return studio.SeatWorking
-	case ctrlThinking:
+	case companydata.CtrlThinking:
 		return studio.SeatThinking
-	case ctrlAttention:
+	case companydata.CtrlAttention:
 		return studio.SeatAttention
-	case ctrlError:
+	case companydata.CtrlError:
 		return studio.SeatError
-	case ctrlCelebrating:
+	case companydata.CtrlCelebrating:
 		return studio.SeatCelebrating
 	default:
 		return studio.SeatIdle
 	}
-}
-
-func controlStatusRank(st controlStatus) int {
-	switch st {
-	case ctrlError:
-		return 0
-	case ctrlAttention:
-		return 1
-	case ctrlWorking:
-		return 2
-	case ctrlThinking:
-		return 3
-	case ctrlCelebrating:
-		return 4
-	default:
-		return 5
-	}
-}
-
-func classifySessionStatus(ag *protocol.SessionSnapshot) (controlStatus, string) {
-	if ag == nil {
-		return ctrlIdle, ""
-	}
-	if len(ag.PendingPermissions) > 0 {
-		p := ag.PendingPermissions[0]
-		detail := nonEmptyStr(p.Title, p.Command, p.ToolName)
-		return ctrlAttention, detail
-	}
-	if len(ag.PendingQuestions) > 0 {
-		q := ag.PendingQuestions[0]
-		detail := q.Title
-		if detail == "" && len(q.Questions) > 0 {
-			detail = q.Questions[0].Question
-		}
-		return ctrlAttention, detail
-	}
-	if ag.Status == protocol.SessionStatusError || ag.LastError != "" {
-		return ctrlError, ag.LastError
-	}
-	if ag.AttentionRequired {
-		return ctrlAttention, ag.AttentionReason
-	}
-	switch ag.Status {
-	case protocol.SessionStatusRunning:
-		return ctrlWorking, ""
-	case protocol.SessionStatusInitializing:
-		return ctrlThinking, ""
-	default:
-		return ctrlIdle, ""
-	}
-}
-
-func classifyMissionSeatStatus(it *protocol.BotItem, seat int, empID string, ag *protocol.SessionSnapshot, now time.Time) (controlStatus, string) {
-	if ag != nil {
-		st, reason := classifySessionStatus(ag)
-		if st == ctrlAttention || st == ctrlError || st == ctrlWorking || st == ctrlThinking {
-			return st, reason
-		}
-	}
-	if it == nil || it.Studio == nil {
-		return ctrlIdle, ""
-	}
-	m := it.Studio
-	if it.Status == protocol.BotItemClosed {
-		if m.Phase == "review" && !it.UpdatedAt.IsZero() && now.Sub(it.UpdatedAt) <= celebrationWindow {
-			return ctrlCelebrating, ""
-		}
-		return ctrlIdle, ""
-	}
-	// Check task-level status for this employee first.
-	for _, task := range m.Tasks {
-		if (empID != "" && task.EmployeeID == empID) || (ag != nil && task.SessionID == ag.ID) {
-			switch task.Status {
-			case "blocked":
-				return ctrlError, nonEmptyStr(task.Title, it.WaitReason)
-			case "running":
-				return ctrlWorking, ""
-			case "integrated":
-				if !it.UpdatedAt.IsZero() && now.Sub(it.UpdatedAt) <= celebrationWindow {
-					return ctrlCelebrating, ""
-				}
-			}
-		}
-	}
-	if m.Phase == "stopped" || m.Phase == "queue-error" {
-		return ctrlError, it.WaitReason
-	}
-	if it.Status == protocol.BotItemNeedsYou || m.Phase == "review" {
-		if seat == 0 || (ag != nil && ag.ID == m.ActiveID) {
-			return ctrlAttention, it.WaitReason
-		}
-	}
-	switch m.Phase {
-	case "planning", "reviewing", "checking":
-		if seat == 0 || (ag != nil && ag.ID == m.ActiveID) {
-			return ctrlThinking, ""
-		}
-	case "building", "meeting":
-		if seat == 0 || (ag != nil && ag.ID == m.ActiveID) {
-			return ctrlWorking, ""
-		}
-	}
-	return ctrlIdle, ""
 }
 
 // enrichFloorStatuses populates Crew.SeatStatuses and Crew.Working for every occupied seat across all 12 rooms.
@@ -278,350 +132,26 @@ func enrichFloorStatuses(floor *[12]studio.Crew, items []protocol.BotItem, sessi
 					}
 				}
 			}
-			st, _ := classifyMissionSeatStatus(it, n, c.Employees[n], ag, now)
-			if st == ctrlIdle {
+			st, _ := companydata.ClassifyMissionSeatStatus(it, n, c.Employees[n], ag, now)
+			if st == companydata.CtrlIdle {
 				switch {
 				case c.Phase == "stopped":
-					st = ctrlError
+					st = companydata.CtrlError
 				case c.NeedsYou && n == 0:
-					st = ctrlAttention
+					st = companydata.CtrlAttention
 				case (c.Phase == "planning" || c.Phase == "reviewing" || c.Phase == "checking") && (c.Active == n || n == 0):
-					st = ctrlThinking
+					st = companydata.CtrlThinking
 				case c.Working[n] || (c.Phase == "building" && c.Active == n):
-					st = ctrlWorking
+					st = companydata.CtrlWorking
 				}
 			}
 			c.SeatStatuses[n] = controlStatusSeat(st)
-			c.Working[n] = st == ctrlWorking
+			c.Working[n] = st == companydata.CtrlWorking
 		}
 	}
 }
 
-// buildControlRoster unifies Studio permanent staff, active Studio missions, resting bots, and standalone sessions across all floors.
-func buildControlRoster(
-	staff []protocol.StudioEmployee,
-	items []protocol.BotItem,
-	bots []protocol.Bot,
-	sessions []protocol.SessionSnapshot,
-	prefs officeFloors,
-	activeFloors int,
-	now time.Time,
-) []controlEmployee {
-	if activeFloors < 1 {
-		activeFloors = 1
-	}
-	if activeFloors > protocol.StudioFloors {
-		activeFloors = protocol.StudioFloors
-	}
-
-	sessionByID := make(map[string]protocol.SessionSnapshot, len(sessions))
-	for _, a := range sessions {
-		sessionByID[a.ID] = a
-	}
-	botByID := make(map[string]protocol.Bot, len(bots))
-	for _, b := range bots {
-		botByID[b.ID] = b
-	}
-
-	// Map each employee ID to their highest-priority Studio mission.
-	type missionLink struct {
-		item protocol.BotItem
-		seat int
-		prio int
-	}
-	studioList := officeItems(items, "")
-	activePrio := make(map[string]int, len(studioList))
-	for _, it := range officeQueue(studioList) {
-		activePrio[it.ID] = officePriority(it)
-	}
-	bestMission := map[string]missionLink{}
-	for _, it := range studioList {
-		if it.Studio == nil {
-			continue
-		}
-		prio := activePrio[it.ID]
-		for seat := 0; seat <= len(it.Studio.Hires); seat++ {
-			if seat > 0 && it.Studio.Hires[seat-1].SessionID == "" && len(it.Studio.Tasks) == 0 {
-				continue
-			}
-			empID := it.StudioEmployeeID(seat)
-			if empID == "" {
-				continue
-			}
-			prev, exists := bestMission[empID]
-			if !exists || prio > prev.prio || (prio == prev.prio && it.UpdatedAt.After(prev.item.UpdatedAt)) {
-				bestMission[empID] = missionLink{item: it, seat: seat, prio: prio}
-			}
-		}
-	}
-
-	claimedEmp := map[string]bool{}
-	claimedBot := map[string]bool{}
-	claimedSession := map[string]bool{}
-
-	resolveSession := func(empID, botID string, link *missionLink) *protocol.SessionSnapshot {
-		if link != nil && link.item.Studio != nil {
-			m := link.item.Studio
-			// Prefer live task session for this employee.
-			for _, task := range m.Tasks {
-				if task.EmployeeID == empID && task.SessionID != "" {
-					if ag, ok := sessionByID[task.SessionID]; ok {
-						return &ag
-					}
-				}
-			}
-			if link.seat == 0 && link.item.SessionID != "" {
-				if ag, ok := sessionByID[link.item.SessionID]; ok {
-					return &ag
-				}
-			}
-			if link.seat > 0 && link.seat <= len(m.Hires) && m.Hires[link.seat-1].SessionID != "" {
-				if ag, ok := sessionByID[m.Hires[link.seat-1].SessionID]; ok {
-					return &ag
-				}
-			}
-			if m.ActiveID != "" && (link.seat == 0 || m.ActiveID == link.item.SessionID) {
-				if ag, ok := sessionByID[m.ActiveID]; ok {
-					return &ag
-				}
-			}
-		}
-		if botID != "" {
-			if b, ok := botByID[botID]; ok && b.HomeSessionID != "" {
-				if ag, ok := sessionByID[b.HomeSessionID]; ok {
-					return &ag
-				}
-			}
-		}
-		return nil
-	}
-
-	var out []controlEmployee
-
-	// 1. Permanent Studio staff across all active floors.
-	for i := range staff {
-		p := staff[i]
-		if p.ID == "" || p.Level >= activeFloors {
-			continue
-		}
-		rec := p
-		claimedEmp[p.ID] = true
-		botID := ""
-		if _, isBot := botByID[p.ID]; isBot {
-			botID = p.ID
-			claimedBot[p.ID] = true
-		}
-		var linkPtr *missionLink
-		if link, ok := bestMission[p.ID]; ok {
-			linkPtr = &link
-		}
-		ag := resolveSession(p.ID, botID, linkPtr)
-		if ag != nil {
-			claimedSession[ag.ID] = true
-		}
-		var itPtr *protocol.BotItem
-		seat := p.Seat
-		room := p.Room
-		level := max(0, min(p.Level, activeFloors-1))
-		taskLabel := ""
-		missionID := ""
-		missionPhase := ""
-		var missionStatus protocol.BotItemStatus
-		missionCheck := ""
-		if linkPtr != nil && linkPtr.item.Studio != nil {
-			itPtr = &linkPtr.item
-			missionID = linkPtr.item.ID
-			missionPhase = linkPtr.item.Studio.Phase
-			missionStatus = linkPtr.item.Status
-			missionCheck = linkPtr.item.Studio.Check
-			taskLabel = linkPtr.item.Title
-			if linkPtr.item.Status != protocol.BotItemClosed {
-				if linkPtr.item.Studio.Room != "" {
-					room = linkPtr.item.Studio.Room
-				}
-				level = max(0, min(prefs.levelFor(linkPtr.item), activeFloors-1))
-			}
-		}
-		st, waitReason := classifyMissionSeatStatus(itPtr, seat, p.ID, ag, now)
-		if p.OffDuty && st == ctrlIdle {
-			taskLabel = ""
-		}
-		if taskLabel == "" && ag != nil {
-			taskLabel = ag.Title
-		}
-		entry := controlEmployee{
-			ID:            p.ID,
-			EmployeeID:    p.ID,
-			BotID:         botID,
-			MissionID:     missionID,
-			Name:          nonEmptyStr(p.Name, p.ID),
-			Role:          nonEmptyStr(p.Skill, p.Provider),
-			Level:         level,
-			Room:          nonEmptyStr(room, "product"),
-			Seat:          seat,
-			Status:        st,
-			TaskLabel:     taskLabel,
-			WaitReason:    waitReason,
-			OffDuty:       p.OffDuty,
-			HasMission:    itPtr != nil,
-			MissionPhase:  missionPhase,
-			MissionStatus: missionStatus,
-			MissionCheck:  missionCheck,
-			StaffRecord:   &rec,
-		}
-		if ag != nil {
-			entry.SessionID = ag.ID
-			entry.Permissions = ag.PendingPermissions
-			entry.Questions = ag.PendingQuestions
-		}
-		out = append(out, entry)
-	}
-
-	// 2. Mission participants not yet in permanent staff (temporary hires or unrecorded leads).
-	for empID, link := range bestMission {
-		if claimedEmp[empID] || link.item.Studio == nil {
-			continue
-		}
-		it := link.item
-		m := it.Studio
-		// Skip closed-mission temporary hires unless recently celebrating.
-		if it.Status == protocol.BotItemClosed && (now.Sub(it.UpdatedAt) > celebrationWindow || m.Phase != "review") {
-			continue
-		}
-		level := max(0, min(prefs.levelFor(it), activeFloors-1))
-		name := m.Lead
-		role := m.Room
-		botID := ""
-		if link.seat == 0 {
-			botID = it.BotID
-			if botID != "" {
-				claimedBot[botID] = true
-			}
-		} else if link.seat <= len(m.Hires) {
-			h := m.Hires[link.seat-1]
-			name = nonEmptyStr(h.Name, h.Role)
-			role = nonEmptyStr(h.Role, h.Group)
-		}
-		ag := resolveSession(empID, botID, &link)
-		if ag != nil {
-			claimedSession[ag.ID] = true
-		}
-		st, waitReason := classifyMissionSeatStatus(&it, link.seat, empID, ag, now)
-		claimedEmp[empID] = true
-		entry := controlEmployee{
-			ID:            empID,
-			EmployeeID:    empID,
-			BotID:         botID,
-			MissionID:     it.ID,
-			Name:          nonEmptyStr(name, empID),
-			Role:          role,
-			Level:         level,
-			Room:          nonEmptyStr(m.Room, "product"),
-			Seat:          min(link.seat, 3),
-			Status:        st,
-			TaskLabel:     it.Title,
-			WaitReason:    waitReason,
-			HasMission:    true,
-			MissionPhase:  m.Phase,
-			MissionStatus: it.Status,
-			MissionCheck:  m.Check,
-		}
-		if ag != nil {
-			entry.SessionID = ag.ID
-			entry.Permissions = ag.PendingPermissions
-			entry.Questions = ag.PendingQuestions
-		}
-		out = append(out, entry)
-	}
-
-	// 3. Resting bots not yet claimed by staff or missions.
-	for _, b := range bots {
-		if b.ID == "" || claimedBot[b.ID] || claimedEmp[b.ID] {
-			continue
-		}
-		claimedBot[b.ID] = true
-		var ag *protocol.SessionSnapshot
-		if b.HomeSessionID != "" {
-			if found, ok := sessionByID[b.HomeSessionID]; ok {
-				ag = &found
-				claimedSession[found.ID] = true
-			}
-		}
-		st, waitReason := classifySessionStatus(ag)
-		entry := controlEmployee{
-			ID:         b.ID,
-			BotID:      b.ID,
-			Name:       nonEmptyStr(b.Name, b.ID),
-			Role:       nonEmptyStr(b.Purpose, b.Provider),
-			Level:      0,
-			Room:       "lounge",
-			Seat:       -1,
-			Status:     st,
-			WaitReason: waitReason,
-		}
-		if ag != nil {
-			entry.SessionID = ag.ID
-			entry.TaskLabel = ag.Title
-			entry.Permissions = ag.PendingPermissions
-			entry.Questions = ag.PendingQuestions
-		}
-		out = append(out, entry)
-	}
-
-	// 4. Standalone live sessions from app.Sessions not claimed by Studio staff/missions/bots.
-	for _, a := range sessions {
-		if a.ID == "" || claimedSession[a.ID] || a.Archived || a.SideChatOf != "" {
-			continue
-		}
-		ag := a
-		st, waitReason := classifySessionStatus(&ag)
-		if a.Status == protocol.SessionStatusClosed && st == ctrlIdle {
-			continue
-		}
-		// Keep active, errored, attention-needing, or recently active idle standalone sessions visible.
-		if st == ctrlIdle && !a.UpdatedAt.IsZero() && now.Sub(a.UpdatedAt) > 24*time.Hour {
-			continue
-		}
-		role := a.Provider
-		if a.Model != "" {
-			role = a.Provider + " · " + a.Model
-		}
-		out = append(out, controlEmployee{
-			ID:          "session:" + a.ID,
-			SessionID:   a.ID,
-			Name:        nonEmptyStr(a.Title, a.Provider, a.ID),
-			Role:        role,
-			Level:       0,
-			Room:        "engineering",
-			Seat:        -1,
-			Status:      st,
-			TaskLabel:   nonEmptyStr(a.LastUserText, a.Cwd),
-			WaitReason:  waitReason,
-			Standalone:  true,
-			Permissions: a.PendingPermissions,
-			Questions:   a.PendingQuestions,
-		})
-	}
-
-	slices.SortStableFunc(out, func(a, b controlEmployee) int {
-		if ra, rb := controlStatusRank(a.Status), controlStatusRank(b.Status); ra != rb {
-			return ra - rb
-		}
-		if a.Level != b.Level {
-			return a.Level - b.Level
-		}
-		if a.Room != b.Room {
-			return strings.Compare(a.Room, b.Room)
-		}
-		if a.Seat != b.Seat {
-			return a.Seat - b.Seat
-		}
-		return strings.Compare(a.Name, b.Name)
-	})
-	return out
-}
-
-func summarizeControlRoster(list []controlEmployee) controlSummary {
+func summarizeControlRoster(list []companydata.ControlEmployee) controlSummary {
 	var s controlSummary
 	s.Total = len(list)
 	for _, e := range list {
@@ -629,14 +159,14 @@ func summarizeControlRoster(list []controlEmployee) controlSummary {
 			s.ByFloor[e.Level]++
 		}
 		switch e.Status {
-		case ctrlWorking, ctrlThinking:
+		case companydata.CtrlWorking, companydata.CtrlThinking:
 			s.Working++
-		case ctrlAttention:
+		case companydata.CtrlAttention:
 			s.Attention++
 			if e.Level >= 0 && e.Level < len(s.AlertByFloor) {
 				s.AlertByFloor[e.Level]++
 			}
-		case ctrlError:
+		case companydata.CtrlError:
 			s.Error++
 			if e.Level >= 0 && e.Level < len(s.AlertByFloor) {
 				s.AlertByFloor[e.Level]++
@@ -648,23 +178,23 @@ func summarizeControlRoster(list []controlEmployee) controlSummary {
 	return s
 }
 
-func filterControlRoster(list []controlEmployee, floorFilter int, statusFilter string) []controlEmployee {
-	out := make([]controlEmployee, 0, len(list))
+func filterControlRoster(list []companydata.ControlEmployee, floorFilter int, statusFilter string) []companydata.ControlEmployee {
+	out := make([]companydata.ControlEmployee, 0, len(list))
 	for _, e := range list {
 		if floorFilter >= 0 && e.Level != floorFilter {
 			continue
 		}
 		switch statusFilter {
 		case "working":
-			if e.Status != ctrlWorking && e.Status != ctrlThinking {
+			if e.Status != companydata.CtrlWorking && e.Status != companydata.CtrlThinking {
 				continue
 			}
 		case "attention":
-			if e.Status != ctrlAttention && e.Status != ctrlError {
+			if e.Status != companydata.CtrlAttention && e.Status != companydata.CtrlError {
 				continue
 			}
 		case "idle":
-			if e.Status != ctrlIdle && e.Status != ctrlCelebrating {
+			if e.Status != companydata.CtrlIdle && e.Status != companydata.CtrlCelebrating {
 				continue
 			}
 		}
@@ -673,133 +203,13 @@ func filterControlRoster(list []controlEmployee, floorFilter int, statusFilter s
 	return out
 }
 
-type controlCommandRoute string
-
-const (
-	routeSteer       controlCommandRoute = "steer"
-	routeSession     controlCommandRoute = "session"
-	routeMissionNote controlCommandRoute = "mission_note"
-	routeDispatch    controlCommandRoute = "dispatch"
-)
-
-type controlCommandPlan struct {
-	Route     controlCommandRoute
-	SessionID string
-	MissionID string
-	BotID     string
-	Room      string
-	Level     int
-	Text      string
-	BeamKind  string
-}
-
-// planControlCommand chooses the right dispatch mechanism for an inline command directed at an employee.
-func planControlCommand(emp controlEmployee, text string) controlCommandPlan {
-	text = strings.TrimSpace(text)
-	room := emp.Room
-	if room == "" || room == "lobby" || room == "lounge" {
-		room = "product"
-	}
-	if emp.SessionID != "" {
-		if emp.Status == ctrlWorking || emp.Status == ctrlThinking {
-			return controlCommandPlan{Route: routeSteer, SessionID: emp.SessionID, Room: emp.Room, Level: emp.Level, Text: text, BeamKind: "command"}
-		}
-		return controlCommandPlan{Route: routeSession, SessionID: emp.SessionID, Room: emp.Room, Level: emp.Level, Text: text, BeamKind: "command"}
-	}
-	if emp.HasMission && emp.MissionID != "" && emp.MissionStatus != protocol.BotItemClosed {
-		return controlCommandPlan{Route: routeMissionNote, MissionID: emp.MissionID, Room: emp.Room, Level: emp.Level, Text: text, BeamKind: "command"}
-	}
-	return controlCommandPlan{Route: routeDispatch, BotID: emp.BotID, Room: room, Level: emp.Level, Text: text, BeamKind: "dispatch"}
-}
-
-// reassignEmployeePayload prepares the StudioEmployee mutation and 3D transfer beam for moving an employee to another room or floor.
-func reassignEmployeePayload(emp controlEmployee, targetLevel int, targetRoom string, beamID uint64) (protocol.StudioEmployee, studio.CommandBeam, bool) {
-	if emp.StaffRecord == nil || targetRoom == "" {
-		return protocol.StudioEmployee{}, studio.CommandBeam{}, false
-	}
-	updated := *emp.StaffRecord
-	if updated.Level == targetLevel && updated.Room == targetRoom {
-		return protocol.StudioEmployee{}, studio.CommandBeam{}, false
-	}
-	fromRoom := updated.Room
-	updated.Level = targetLevel
-	updated.Upper = targetLevel > 0
-	updated.Room = targetRoom
-	updated.Seat = 0
-	beam := studio.CommandBeam{
-		ID:       beamID,
-		FromRoom: fromRoom,
-		ToRoom:   targetRoom,
-		ToSeat:   -1,
-		Kind:     "reassign",
-		Duration: 3.0,
-	}
-	return updated, beam, true
-}
-
-// pickAutoDispatchRoom picks the least-busy assignable room on the given floor. The host refuses project work in engineering and launch without a check command, which this deck does not ask for, so a project order goes to another room.
-func pickAutoDispatchRoom(list []controlEmployee, level int, project bool) string {
-	busy := map[string]int{}
-	staffed := map[string]int{}
-	for _, e := range list {
-		if e.Level != level {
-			continue
-		}
-		staffed[e.Room]++
-		if e.Status == ctrlWorking || e.Status == ctrlThinking || e.Status == ctrlAttention {
-			busy[e.Room]++
-		}
-	}
-	bestRoom := "product"
-	bestScore := 1 << 30
-	for _, r := range rooms {
-		if !r.assignable() || project && (r.id == "engineering" || r.id == "launch") {
-			continue
-		}
-		score := busy[r.id]*10 - min(staffed[r.id], 3)
-		if score < bestScore {
-			bestScore = score
-			bestRoom = r.id
-		}
-	}
-	return bestRoom
-}
-
-// controlRoomDeps collects the reactive handles needed by the Central Control Room HUD.
-type controlRoomDeps struct {
-	app            *state.AppState
-	game           *state.StudioState
-	kind           func() string
-	floors         func() int
-	floorIndex     *core.Signal[int]
-	house          *core.Persisted[officeFloors]
-	items          func() []protocol.BotItem
-	find           func(string) protocol.BotItem
-	bots           func() []protocol.Bot
-	roomName       func(string, int) string
-	projectID      func() string
-	seatCount      func() int
-	selectedID     *core.Signal[string]
-	focusRoom      *core.Signal[string]
-	focusSeat      *core.Signal[int]
-	emitBeam       func(fromRoom, toRoom string, toSeat int, kind string)
-	exitControl    func()
-	defaultStarter func(room string, level int) protocol.BotCreateRequest
-}
-
-var nextBeamSeq atomic.Uint64
-
-func newBeamID() uint64 {
-	return nextBeamSeq.Add(1)
-}
-
-func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
-	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, deps.exitControl)
-	d := newControlDesk(cx, deps)
-	statusFilter, allFloors, bottomTab := d.statusFilter, d.allFloors, d.bottomTab
-	roster, selectEmployee, clearSelection, sendBroadcast := d.roster, d.selectEmployee, d.clearSelection, d.sendBroadcast
-	dispatchText, broadcastText, sendGlobalDispatch := d.dispatchText, d.broadcastText, d.sendGlobalDispatch
-	gold, teal, white, muted := ctrlGold, ctrlTeal, ctrlWhite, ctrlMuted
+func studioControlRoomOverlay(cx *core.Scope, deps companydata.ControlRoomDeps) core.Node {
+	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways}, deps.ExitControl)
+	d := companydata.NewControlDesk(cx, deps)
+	statusFilter, allFloors, bottomTab := d.StatusFilter, d.AllFloors, d.BottomTab
+	roster, selectEmployee, clearSelection, sendBroadcast := d.Roster, d.SelectEmployee, d.ClearSelection, d.SendBroadcast
+	dispatchText, broadcastText, sendGlobalDispatch := d.DispatchText, d.BroadcastText, d.SendGlobalDispatch
+	gold, teal, white, muted := companydata.CtrlGold, companydata.CtrlTeal, companydata.CtrlWhite, companydata.CtrlMuted
 	glass := core.RGBA(0x09162a, .91)
 	cardBg := core.RGBA(0x132642, .88)
 
@@ -809,14 +219,14 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 		top := max(14, cx.Env().TitleBar().Top+4)
 		list := roster()
 		sum := summarizeControlRoster(list)
-		curFloor := deps.floorIndex.Get()
-		numFloors := deps.floors()
+		curFloor := deps.FloorIndex.Get()
+		numFloors := deps.Floors()
 
 		// Find currently selected employee (if any).
-		var selectedEmp *controlEmployee
-		selID := deps.selectedID.Get()
-		focusRm := deps.focusRoom.Get()
-		focusSt := deps.focusSeat.Get()
+		var selectedEmp *companydata.ControlEmployee
+		selID := deps.SelectedID.Get()
+		focusRm := deps.FocusRoom.Get()
+		focusSt := deps.FocusSeat.Get()
 		for i := range list {
 			if selID != "" && list[i].ID == selID {
 				selectedEmp = &list[i]
@@ -867,14 +277,14 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 				theme.Icon(lucide.Radio, 16, teal),
 				theme.Textf(func() string { return locales.StudioControlRoom(cx) }, 14, ui.Semibold, gold),
 			}},
-			pill("studio-ctrl-stat-working", controlStatusColor(ctrlWorking), fmt.Sprintf("%s %d", locales.StudioWorking(cx), sum.Working), statusFilter.Get() == "working", func() {
+			pill("studio-ctrl-stat-working", controlStatusColor(companydata.CtrlWorking), fmt.Sprintf("%s %d", locales.StudioWorking(cx), sum.Working), statusFilter.Get() == "working", func() {
 				if statusFilter.Get() == "working" {
 					statusFilter.Set("all")
 				} else {
 					statusFilter.Set("working")
 				}
 			}),
-			pill("studio-ctrl-stat-attention", controlStatusColor(ctrlAttention), fmt.Sprintf("%s %d", locales.StudioControlAttention(cx), sum.Attention), statusFilter.Get() == "attention", func() {
+			pill("studio-ctrl-stat-attention", controlStatusColor(companydata.CtrlAttention), fmt.Sprintf("%s %d", locales.StudioControlAttention(cx), sum.Attention), statusFilter.Get() == "attention", func() {
 				if statusFilter.Get() == "attention" {
 					statusFilter.Set("all")
 				} else {
@@ -883,12 +293,12 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 			}),
 		}
 		if sum.Error > 0 || !compact {
-			topChildren = append(topChildren, pill("studio-ctrl-stat-error", controlStatusColor(ctrlError), fmt.Sprintf("%s %d", locales.StudioControlError(cx), sum.Error), statusFilter.Get() == "attention", func() {
+			topChildren = append(topChildren, pill("studio-ctrl-stat-error", controlStatusColor(companydata.CtrlError), fmt.Sprintf("%s %d", locales.StudioControlError(cx), sum.Error), statusFilter.Get() == "attention", func() {
 				statusFilter.Set("attention")
 			}))
 		}
 		if !compact {
-			topChildren = append(topChildren, pill("studio-ctrl-stat-idle", controlStatusColor(ctrlIdle), fmt.Sprintf("%s %d", locales.StudioIdle(cx), sum.Idle), statusFilter.Get() == "idle", func() {
+			topChildren = append(topChildren, pill("studio-ctrl-stat-idle", controlStatusColor(companydata.CtrlIdle), fmt.Sprintf("%s %d", locales.StudioIdle(cx), sum.Idle), statusFilter.Get() == "idle", func() {
 				if statusFilter.Get() == "idle" {
 					statusFilter.Set("all")
 				} else {
@@ -916,7 +326,7 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 				TestID:    fmt.Sprintf("studio-ctrl-floor-%d", l+1),
 				LabelFunc: func() string { return fmt.Sprintf("%dF", l+1) },
 				OnPress: func(core.PressEvent) {
-					deps.floorIndex.Set(l)
+					deps.FloorIndex.Set(l)
 					clearSelection()
 				},
 				Style: core.Style{
@@ -940,7 +350,7 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(28), Padding: core.Symmetric(0, 9), CornerRadius: 12, Background: core.RGBA(0x182c4a, .85)},
 				Children:  []core.Node{theme.Icon(lucide.Maximize2, 13, teal), theme.Textf(func() string { return locales.StudioControlOverview(cx) }, 12, ui.Medium, white)},
 			},
-			motion.IconButton{TestID: "studio-ctrl-exit", Icon: lucide.X, LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: deps.exitControl},
+			motion.IconButton{TestID: "studio-ctrl-exit", Icon: lucide.X, LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: deps.ExitControl},
 		)
 
 		topBar := core.View{
@@ -998,16 +408,16 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 			if isSel {
 				rowBg = core.RGBA(0x18385c, .96)
 				rowBorder = core.RGB(0x5ef2d6)
-			} else if e.Status == ctrlError {
+			} else if e.Status == companydata.CtrlError {
 				rowBorder = core.RGBA(0xff6b60, .48)
-			} else if e.Status == ctrlAttention {
+			} else if e.Status == companydata.CtrlAttention {
 				rowBorder = core.RGBA(0xffb648, .48)
 			}
-			loc := fmt.Sprintf("%dF · %s", e.Level+1, deps.roomName(e.Room, e.Level))
+			loc := fmt.Sprintf("%dF · %s", e.Level+1, deps.RoomName(e.Room, e.Level))
 			if e.Standalone {
 				loc = locales.StudioControlStandalone(cx)
 			}
-			sub := controlWaitText(cx, e.WaitReason)
+			sub := ControlWaitText(cx, e.WaitReason)
 			if sub == "" {
 				sub = e.TaskLabel
 			}
@@ -1111,7 +521,7 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 					core.View{Style: core.Style{Width: core.Pt(9), Height: core.Pt(9), CornerRadius: 5, Background: dot}},
 					core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
 						core.Text{Content: emp.Name, MaxLines: 1, Style: core.Style{FontSize: 15, FontWeight: core.FontWeightSemibold}, StyleFunc: theme.Colored(white)},
-						theme.Text(fmt.Sprintf("%dF · %s  ·  %s", emp.Level+1, deps.roomName(emp.Room, emp.Level), controlStatusLabel(cx, emp.Status)), 11.5, ui.Medium, func() core.Color { return dot }),
+						theme.Text(fmt.Sprintf("%dF · %s  ·  %s", emp.Level+1, deps.RoomName(emp.Room, emp.Level), controlStatusLabel(cx, emp.Status)), 11.5, ui.Medium, func() core.Color { return dot }),
 					}},
 					motion.IconButton{TestID: "studio-ctrl-card-close", Icon: lucide.X, LabelFunc: func() string { return locales.ActionClose(cx) }, OnPress: clearSelection},
 				}},
@@ -1122,7 +532,7 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 				}})
 			}
 
-			for _, part := range []core.Node{d.permission(cx, emp), d.question(cx, emp), d.command(cx, emp), d.actions(cx, emp), d.reassign(cx, emp)} {
+			for _, part := range []core.Node{d.Permission(cx, emp), d.Question(cx, emp), d.Command(cx, emp), d.Actions(cx, emp), d.Reassign(cx, emp)} {
 				if part != nil {
 					cardKids = append(cardKids, part)
 				}
@@ -1202,7 +612,7 @@ func studioControlRoomOverlay(cx *core.Scope, deps controlRoomDeps) core.Node {
 			}
 		} else {
 			deckBody = []core.Node{
-				d.dispatchTarget(cx),
+				d.DispatchTarget(cx),
 				motion.Input{
 					TestID:          "studio-ctrl-dispatch-input",
 					Value:           dispatchText.Get,

@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
@@ -17,7 +18,7 @@ import (
 func replaceDraftDialog(cx *core.Scope, app *state.AppState) core.Node {
 	pending := app.Chat.PendingReplacement
 	if cx.Env().Idiom() == core.IdiomPhone {
-		return replaceDraftSheet(cx, app)
+		return sheetui.ReplaceDraftSheet(cx, app)
 	}
 	return motion.AlertDialog{
 		TestID:          "replace-draft-dialog",

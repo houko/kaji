@@ -41,7 +41,6 @@ type world struct {
 	unlisted   bool // the provider does not list its machines yet
 
 	config  map[string]protocol.CloudProviderConfig
-	charges map[string]store.CloudCharge
 	records map[string]store.CloudNodeRecord
 	saveErr error
 	secrets map[string]string
@@ -54,6 +53,11 @@ type world struct {
 	released int
 	callErr  error
 	cloned   []string
+
+	rates     []store.CloudSpend
+	ledgerErr error
+	stopped   map[string]bool
+	alerts    int
 
 	scripts    []string
 	runErr     error
@@ -71,10 +75,15 @@ type world struct {
 }
 
 func newWorld() *world {
-	return &world{machines: map[string]string{}, records: map[string]store.CloudNodeRecord{}, charges: map[string]store.CloudCharge{}, secrets: map[string]string{}, hosts: map[string]string{}, tokens: map[string]string{}, unready: map[string]string{}, deployKeys: map[string]string{}, quiet: 1 << 30}
+	return &world{machines: map[string]string{}, records: map[string]store.CloudNodeRecord{}, secrets: map[string]string{}, hosts: map[string]string{}, tokens: map[string]string{}, unready: map[string]string{}, deployKeys: map[string]string{}, quiet: 1 << 30, stopped: map[string]bool{}}
 }
 
 func (w *world) lock() func() { w.mu.Lock(); return w.mu.Unlock }
+
+// limit sets the daily budget of a provider.
+func (w *world) limit(provider string, usd float64) {
+	w.set(func() { w.config = map[string]protocol.CloudProviderConfig{provider: {DailyBudgetUSD: &usd}} })
+}
 
 // set changes the world while a manager uses it.
 func (w *world) set(fn func()) {
@@ -113,7 +122,19 @@ func (p fakeProvider) Find(_ context.Context, r Request) (*Machine, error) {
 	if p.w.machines[r.NodeID] != p.account || p.w.unlisted {
 		return nil, nil
 	}
-	return &Machine{Address: testAddress, Failure: p.w.failure}, nil
+	return &Machine{Address: testAddress, Failure: p.w.failure, Stopped: p.w.stopped[r.NodeID]}, nil
+}
+
+func (p fakeProvider) Stop(_ context.Context, r Request) error {
+	defer p.w.lock()()
+	p.w.stopped[r.NodeID] = true
+	return nil
+}
+
+func (p fakeProvider) Start(_ context.Context, r Request) error {
+	defer p.w.lock()()
+	delete(p.w.stopped, r.NodeID)
+	return nil
 }
 
 func (p fakeProvider) Destroy(_ context.Context, r Request) error {
@@ -124,6 +145,39 @@ func (p fakeProvider) Destroy(_ context.Context, r Request) error {
 	}
 	delete(p.w.machines, r.NodeID)
 	return nil
+}
+
+func (w *world) SetCloudRate(node, provider string, at time.Time, hourly float64) error {
+	defer w.lock()()
+	if w.ledgerErr != nil {
+		return w.ledgerErr
+	}
+	for i := range w.rates {
+		if s := &w.rates[i]; s.NodeID == node && s.End.IsZero() {
+			if s.HourlyUSD == hourly {
+				return nil
+			}
+			s.End = at
+		}
+	}
+	if hourly > 0 {
+		w.rates = append(w.rates, store.CloudSpend{NodeID: node, Provider: provider, Start: at, HourlyUSD: hourly})
+	}
+	return nil
+}
+
+func (w *world) ListCloudSpend(since time.Time) ([]store.CloudSpend, error) {
+	defer w.lock()()
+	if w.ledgerErr != nil {
+		return nil, w.ledgerErr
+	}
+	var out []store.CloudSpend
+	for _, s := range w.rates {
+		if s.End.IsZero() || s.End.After(since) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
 }
 
 func (w *world) SaveCloudNode(rec store.CloudNodeRecord) error {
@@ -144,17 +198,6 @@ func (w *world) DeleteCloudNode(id string) error {
 func (w *world) ListCloudNodes() ([]store.CloudNodeRecord, error) {
 	defer w.lock()()
 	return slices.Collect(maps.Values(w.records)), nil
-}
-
-func (w *world) SaveCloudCharge(c store.CloudCharge) error {
-	defer w.lock()()
-	w.charges[c.NodeID] = c
-	return nil
-}
-
-func (w *world) ListCloudCharges(time.Time) ([]store.CloudCharge, error) {
-	defer w.lock()()
-	return slices.Collect(maps.Values(w.charges)), nil
 }
 
 func (w *world) GetInternal(key string) (string, bool, error) {
@@ -280,7 +323,7 @@ func (w *world) manager(t *testing.T, dir string) *Manager {
 		DeployKeys: w,
 		Pool: func() protocol.CloudPool {
 			defer w.lock()()
-			p, err := w.pool.Resolve()
+			p, _, err := w.pool.Resolve(w.config)
 			if err != nil {
 				panic(err)
 			}
@@ -302,6 +345,10 @@ func (w *world) manager(t *testing.T, dir string) *Manager {
 				return "ssh-ed25519 AAAA node\n", w.runErr
 			}
 			return "", w.runErr
+		},
+		OnAlert: func(protocol.CloudBudget) {
+			defer w.lock()()
+			w.alerts++
 		},
 	})
 	if err := m.Start(); err != nil {
@@ -516,6 +563,85 @@ func TestNothingIsCreatedWithoutTheRightApproval(t *testing.T) {
 			t.Fatalf("%d machines", w.creates)
 		}
 	})
+}
+
+// eventsOf collects what a manager says about its nodes.
+func eventsOf(m *Manager) func() string {
+	var mu sync.Mutex
+	var got []string
+	m.o.OnEvent = func(typ string, c protocol.HookCloud) {
+		mu.Lock()
+		defer mu.Unlock()
+		s := strings.TrimPrefix(typ, "cloud.")
+		if c.Error != "" {
+			s += "(" + c.Error + ")"
+		}
+		if c.NodeID == "" || c.Provider != "aws" {
+			s += " of no node"
+		}
+		got = append(got, s)
+	}
+	return func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		defer func() { got = nil }()
+		return strings.Join(got, ", ")
+	}
+}
+
+func TestNodeEvents(t *testing.T) {
+	check := func(t *testing.T, got, want string) {
+		t.Helper()
+		if got != want {
+			t.Errorf("events = %s; want %s", got, want)
+		}
+	}
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		events := eventsOf(m)
+		order(t, m, protocol.CloudNodeSpec{}, "")
+		pass(time.Second)
+		check(t, events(), "approved, created, ready")
+		pass(2 * time.Hour)
+		check(t, events(), "destroyed")
+	})
+	t.Run("stuck", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world, m *Manager) {
+			events := eventsOf(m)
+			n := order(t, m, protocol.CloudNodeSpec{}, "")
+			pass(time.Second)
+			events()
+			w.set(func() { w.destroyErr = errors.New("denied") })
+			if err := m.Destroy(t.Context(), protocol.CloudDestroyRequest{NodeID: n.ID, Force: true}); err != nil {
+				t.Fatal(err)
+			}
+			pass(5 * time.Hour)
+			check(t, events(), "destroy_failed(denied)")
+			if err := m.Destroy(t.Context(), protocol.CloudDestroyRequest{NodeID: n.ID, Forget: true}); err != nil {
+				t.Fatal(err)
+			}
+			check(t, events(), "destroy_failed(It was forgotten before the provider said that its machine is gone: denied)")
+		})
+	})
+	for name, c := range map[string]struct {
+		set  func(*world)
+		want string
+	}{
+		"create":  {func(w *world) { w.createErr = errors.New("no capacity") }, "no capacity"},
+		"install": {func(w *world) { w.installErr = errors.New("no space left") }, "no space left"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bubble(t, func(t *testing.T, w *world, m *Manager) {
+				events := eventsOf(m)
+				w.set(func() { c.set(w) })
+				order(t, m, protocol.CloudNodeSpec{}, "")
+				pass(time.Hour)
+				got := events()
+				if strings.Count(got, "step_failed(") != 1 || !strings.Contains(got, c.want) || strings.Contains(got, "ready") {
+					t.Errorf("events = %s", got)
+				}
+			})
+		})
+	}
 }
 
 func TestFailedNodeCostsNothing(t *testing.T) {

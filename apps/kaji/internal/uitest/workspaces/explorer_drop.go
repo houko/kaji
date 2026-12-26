@@ -19,7 +19,15 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ExplorerDropFiles covers files from this computer in the file tree: a drop on a folder and on a file goes where it was let go, one on the panel to the workspace, nothing there is replaced, a folder arrives with what is in it, what is dragged out carries its path, and what does not arrive stays on screen with its reason until it is tried again.
+func fileURL(dir, rel string) string {
+	p := filepath.ToSlash(filepath.Join(dir, filepath.FromSlash(rel)))
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return (&url.URL{Scheme: "file", Path: p}).String()
+}
+
+// ExplorerDropFiles covers files from this computer in the file tree: a drop on a folder and on a file goes where it was let go, one on the panel to the workspace, nothing there is replaced, a folder arrives with what is in it, what is dragged out carries its path and is no copy where it was, and what does not arrive stays on screen with its reason until it is tried again.
 func ExplorerDropFiles(t *testing.T) {
 	d := fixture.StartTestDaemon(t)
 	folder := func(name string) string {
@@ -53,13 +61,6 @@ func ExplorerDropFiles(t *testing.T) {
 	app.WaitFor("id:ws-row-"+ws.Workspace.ID, 8*time.Second)
 	app.Press("id:ws-row-" + ws.Workspace.ID)
 	app.WaitFor("id:explorer-file-docs", 8*time.Second)
-	fileURL := func(dir, rel string) string {
-		p := filepath.ToSlash(filepath.Join(dir, filepath.FromSlash(rel)))
-		if !strings.HasPrefix(p, "/") {
-			p = "/" + p
-		}
-		return (&url.URL{Scheme: "file", Path: p}).String()
-	}
 	uri := func(rel string) string { return fileURL(desk, rel) }
 	holds := func(rel, want string) {
 		t.Helper()
@@ -145,9 +146,9 @@ func ExplorerDropFiles(t *testing.T) {
 		app.DropFiles("id:explorer-file-README.md", fileURL(root, "README.md"))
 		app.DropFiles("id:explorer-file-docs", fileURL(root, "docs"))
 		// A drop that does copy ends after those two, which are done one after another.
-		app.DropFiles("id:explorer-file-src", fileURL(root, "package.json"))
-		app.WaitFor("text:Added package.json to src", 10*time.Second)
-		holds("src/package.json", "theirs\n")
+		app.DropFiles("id:explorer-file-src", uri("sales.csv"))
+		app.WaitFor("text:Added sales.csv to src", 10*time.Second)
+		holds("src/sales.csv", "mine\n")
 		for _, rel := range []string{"README (2).md", "docs/docs"} {
 			if _, err := os.Stat(filepath.Join(root, rel)); err == nil {
 				t.Fatalf("a drop where it was made %s", rel)

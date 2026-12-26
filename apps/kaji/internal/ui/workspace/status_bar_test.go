@@ -18,19 +18,19 @@ func TestWorkspaceNoticesMostPressingFirst(t *testing.T) {
 		rec    *protocol.WorkspaceRecoveryState
 		setup  *protocol.WorkspaceSetupSnapshot
 		mirror *protocol.MirrorSnapshot
-		want   []workspaceNotice
+		want   []WorkspaceNotice
 	}{
 		{"no workspace", nil, removed, running, mirror, nil},
 		{"nothing to say", &protocol.Workspace{}, nil, &protocol.WorkspaceSetupSnapshot{Status: protocol.SetupCompleted}, nil, nil},
-		{"every notice", &protocol.Workspace{UntrustedSource: untrusted}, nil, running, mirror, []workspaceNotice{noticeUntrusted, noticeSetup, noticeMirror}},
-		{"setup over mirror", &protocol.Workspace{}, nil, &protocol.WorkspaceSetupSnapshot{Status: protocol.SetupBlocked}, mirror, []workspaceNotice{noticeSetup, noticeMirror}},
+		{"every notice", &protocol.Workspace{UntrustedSource: untrusted}, nil, running, mirror, []WorkspaceNotice{NoticeUntrusted, NoticeSetup, NoticeMirror}},
+		{"setup over mirror", &protocol.Workspace{}, nil, &protocol.WorkspaceSetupSnapshot{Status: protocol.SetupBlocked}, mirror, []WorkspaceNotice{NoticeSetup, NoticeMirror}},
 		// An archived workspace runs no setup; one whose worktree went says so rather than that it is archived.
-		{"archived", &protocol.Workspace{Archived: true}, nil, running, mirror, []workspaceNotice{noticeMirror, noticeArchived}},
-		{"archived and removed", &protocol.Workspace{Archived: true, UntrustedSource: untrusted}, removed, running, nil, []workspaceNotice{noticeUntrusted, noticeRecovery}},
-		{"a missing workspace is no recovery", &protocol.Workspace{Archived: true}, &protocol.WorkspaceRecoveryState{Reason: "workspace_not_found"}, nil, nil, []workspaceNotice{noticeArchived}},
+		{"archived", &protocol.Workspace{Archived: true}, nil, running, mirror, []WorkspaceNotice{NoticeMirror, NoticeArchived}},
+		{"archived and removed", &protocol.Workspace{Archived: true, UntrustedSource: untrusted}, removed, running, nil, []WorkspaceNotice{NoticeUntrusted, NoticeRecovery}},
+		{"a missing workspace is no recovery", &protocol.Workspace{Archived: true}, &protocol.WorkspaceRecoveryState{Reason: "workspace_not_found"}, nil, nil, []WorkspaceNotice{NoticeArchived}},
 	}
 	for _, c := range cases {
-		if got := workspaceNotices(c.ws, c.rec, c.setup, c.mirror); !slices.Equal(got, c.want) {
+		if got := WorkspaceNotices(c.ws, c.rec, c.setup, c.mirror); !slices.Equal(got, c.want) {
 			t.Errorf("%s: notices = %v, want %v", c.name, got, c.want)
 		}
 	}

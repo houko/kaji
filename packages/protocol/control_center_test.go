@@ -39,7 +39,7 @@ func TestControlCenterConfig(t *testing.T) {
 			t.Errorf("%s is not sent by default", e)
 		}
 	}
-	if hook.Wants(HookSessionStarted) || hook.Wants(HookSessionState) || hook.Secret != "s" {
+	if hook.Wants(HookSessionFinished) || hook.Wants(HookSessionState) || hook.Secret != "s" {
 		t.Errorf("webhook = %+v", hook)
 	}
 	on.Events = []string{HookHostOffline}

@@ -1,6 +1,6 @@
 package protocol
 
-// A canvas is a picture the workers of a swarm paint together, each with a pointer of its own. The daemon of the session that started the swarm moves the pointers and streams what changes to the clients that watch.
+// A canvas is a picture the workers of a swarm share, each with a pointer of its own. The daemon of the session that started the swarm moves the pointers and streams what changes to the clients that watch.
 
 const (
 	MsgCanvasWatchReq    = "canvas.watch.request"
@@ -11,8 +11,11 @@ const (
 	MsgCanvasFrameEvent = "canvas.frame"
 )
 
-// LabelCanvas names the session whose canvas a session works on: itself for the lead, the lead for a painter.
+// LabelCanvas names the session whose canvas a session works on: itself for the lead, the lead for a worker of its swarm.
 const LabelCanvas = "kaji.canvas"
+
+// LabelPainter marks a swarm worker that only paints. Other workers have a pointer on the canvas as well, but change code.
+const LabelPainter = "kaji.painter"
 
 // CanvasRequest names a canvas by the session it belongs to.
 type CanvasRequest struct {

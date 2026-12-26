@@ -58,8 +58,38 @@ type cachedWalkEntry struct {
 	name      string
 	baseStart int
 	depth     int
+	baseMask  uint64
 	isDir     bool
 	isRegular bool
+}
+
+var searchCharMaskBit = func() [256]uint64 {
+	var t [256]uint64
+	for i := range 256 {
+		switch {
+		case i >= 'a' && i <= 'z':
+			t[i] = uint64(1) << uint(i-'a')
+		case i >= '0' && i <= '9':
+			t[i] = uint64(1) << uint(26+i-'0')
+		case i == '_':
+			t[i] = uint64(1) << 36
+		case i == '-':
+			t[i] = uint64(1) << 37
+		case i == '.':
+			t[i] = uint64(1) << 38
+		default:
+			t[i] = uint64(1) << uint(39+(i%25))
+		}
+	}
+	return t
+}()
+
+func stringCharMask(s string) uint64 {
+	var m uint64
+	for i := 0; i < len(s); i++ {
+		m |= searchCharMaskBit[s[i]]
+	}
+	return m
 }
 
 type cachedRegularFile struct {
@@ -106,9 +136,60 @@ func currentGitEnvKey() string {
 	return g1 + "\x00" + g2 + "\x00" + g3
 }
 
+func validateStampsRange(c *cachedWorkspaceWalk, invalid *atomic.Bool, from, to int) {
+	nFiles := len(c.fileStamps)
+	for idx := from; idx < to; idx++ {
+		if invalid.Load() {
+			return
+		}
+		if idx < nFiles {
+			fs := &c.fileStamps[idx]
+			meta := fastStat(fs.path)
+			if meta.exists != fs.exists || (fs.exists && (meta.modNano != fs.modNano || meta.size != fs.size)) {
+				invalid.Store(true)
+				return
+			}
+		} else {
+			ds := &c.dirStamps[idx-nFiles]
+			meta := fastStat(ds.path)
+			if !meta.exists || !meta.isDir || meta.modNano != ds.modNano || meta.size != ds.size {
+				invalid.Store(true)
+				return
+			}
+		}
+	}
+}
+
+func validateStampsWorker(wg *sync.WaitGroup, c *cachedWorkspaceWalk, invalid *atomic.Bool, from, to int) {
+	defer wg.Done()
+	validateStampsRange(c, invalid, from, to)
+}
+
 func (c *cachedWorkspaceWalk) valid(gitEnvKey string) bool {
 	if c.gitEnvKey != gitEnvKey {
 		return false
+	}
+	total := len(c.fileStamps) + len(c.dirStamps)
+	if total >= 32 && runtime.GOMAXPROCS(0) > 1 {
+		workers := 4
+		if total >= 64 {
+			workers = min(max(runtime.GOMAXPROCS(0), 2), 8)
+		}
+		var invalid atomic.Bool
+		var wg sync.WaitGroup
+		chunk := (total + workers - 1) / workers
+		for w := 1; w < workers; w++ {
+			start := w * chunk
+			if start >= total {
+				break
+			}
+			end := min(start+chunk, total)
+			wg.Add(1)
+			go validateStampsWorker(&wg, c, &invalid, start, end)
+		}
+		validateStampsRange(c, &invalid, 0, min(chunk, total))
+		wg.Wait()
+		return !invalid.Load()
 	}
 	for i := range c.fileStamps {
 		fs := &c.fileStamps[i]
@@ -119,39 +200,6 @@ func (c *cachedWorkspaceWalk) valid(gitEnvKey string) bool {
 		if fs.exists && (meta.modNano != fs.modNano || meta.size != fs.size) {
 			return false
 		}
-	}
-	if len(c.dirStamps) >= 32 {
-		workers := 4
-		if len(c.dirStamps) >= 64 {
-			workers = min(max(runtime.GOMAXPROCS(0), 2), 8)
-		}
-		var invalid atomic.Bool
-		var wg sync.WaitGroup
-		chunk := (len(c.dirStamps) + workers - 1) / workers
-		for w := range workers {
-			start := w * chunk
-			if start >= len(c.dirStamps) {
-				break
-			}
-			end := min(start+chunk, len(c.dirStamps))
-			wg.Add(1)
-			go func(slice []walkDirStamp) {
-				defer wg.Done()
-				for i := range slice {
-					if invalid.Load() {
-						return
-					}
-					ds := &slice[i]
-					meta := fastStat(ds.path)
-					if !meta.exists || !meta.isDir || meta.modNano != ds.modNano || meta.size != ds.size {
-						invalid.Store(true)
-						return
-					}
-				}
-			}(c.dirStamps[start:end])
-		}
-		wg.Wait()
-		return !invalid.Load()
 	}
 	for i := range c.dirStamps {
 		ds := &c.dirStamps[i]
@@ -302,6 +350,7 @@ func (s *Service) cachedWorkspaceEntries(ctx context.Context, absRoot string) (*
 				name:      item.name,
 				baseStart: baseStart,
 				depth:     depth,
+				baseMask:  stringCharMask(lower[baseStart:]),
 				isDir:     item.isDir,
 				isRegular: item.isRegular,
 			})
@@ -378,13 +427,14 @@ func (s *Service) Search(root, query string, limit int) ([]protocol.FileEntry, e
 		}
 	}
 	qHasSlash := strings.IndexByte(q, '/') >= 0
+	qMask := stringCharMask(q)
 	for i := range walk.entries {
 		item := &walk.entries[i]
 		var bound rankedEntry
 		if heapBuilt {
 			bound = ranked[0]
 		}
-		r, ok := rankCachedEntry(q, qHasSlash, item, heapBuilt, bound)
+		r, ok := rankCachedEntry(q, qHasSlash, qMask, item, heapBuilt, bound)
 		if !ok {
 			continue
 		}
@@ -421,39 +471,38 @@ func (s *Service) Search(root, query string, limit int) ([]protocol.FileEntry, e
 		workers := min(4, runtime.GOMAXPROCS(0))
 		chunk := (len(ranked) + workers - 1) / workers
 		var wg sync.WaitGroup
-		for w := range workers {
+		for w := 1; w < workers; w++ {
 			start := w * chunk
 			if start >= len(ranked) {
 				break
 			}
 			end := min(start+chunk, len(ranked))
 			wg.Add(1)
-			go func(from, to int) {
-				defer wg.Done()
-				for i := from; i < to; i++ {
-					r := &ranked[i]
-					e := protocol.FileEntry{Name: r.name, Path: r.rel, IsDir: r.isDir}
-					if meta := fastLstat(r.absPath); meta.exists {
-						e.Size = meta.size
-						e.ModTime = time.Unix(0, meta.modNano).UTC()
-					}
-					out[i] = e
-				}
-			}(start, end)
+			go statRankedWorker(&wg, ranked, out, start, end)
 		}
+		statRankedRange(ranked, out, 0, min(chunk, len(ranked)))
 		wg.Wait()
 	} else {
-		for i := range ranked {
-			r := &ranked[i]
-			e := protocol.FileEntry{Name: r.name, Path: r.rel, IsDir: r.isDir}
-			if meta := fastLstat(r.absPath); meta.exists {
-				e.Size = meta.size
-				e.ModTime = time.Unix(0, meta.modNano).UTC()
-			}
-			out[i] = e
-		}
+		statRankedRange(ranked, out, 0, len(ranked))
 	}
 	return out, nil
+}
+
+func statRankedWorker(wg *sync.WaitGroup, ranked []rankedEntry, out []protocol.FileEntry, from, to int) {
+	defer wg.Done()
+	statRankedRange(ranked, out, from, to)
+}
+
+func statRankedRange(ranked []rankedEntry, out []protocol.FileEntry, from, to int) {
+	for i := from; i < to; i++ {
+		r := &ranked[i]
+		e := protocol.FileEntry{Name: r.name, Path: r.rel, IsDir: r.isDir}
+		if meta := fastLstat(r.absPath); meta.exists {
+			e.Size = meta.size
+			e.ModTime = time.Unix(0, meta.modNano).UTC()
+		}
+		out[i] = e
+	}
 }
 
 // collectWorkspaceEntriesStamped walks absRoot in parallel across top-level directories while preserving exact
@@ -704,7 +753,7 @@ func walkWorkspace(ctx context.Context, absRoot string, fn func(rel string, d os
 
 const noMatch = 1 << 30
 
-func rankCachedEntry(q string, qHasSlash bool, item *cachedWalkEntry, hasBound bool, bound rankedEntry) (rankedEntry, bool) {
+func rankCachedEntry(q string, qHasSlash bool, qMask uint64, item *cachedWalkEntry, hasBound bool, bound rankedEntry) (rankedEntry, bool) {
 	lower := item.lowerRel
 	r := rankedEntry{segmentIndex: noMatch, offset: noMatch, fuzzy: noMatch, depth: item.depth}
 	var offset int
@@ -718,8 +767,11 @@ func rankCachedEntry(q string, qHasSlash bool, item *cachedWalkEntry, hasBound b
 		if hasBound && bound.tier < 4 {
 			return r, false
 		}
+		if item.baseMask&qMask != qMask {
+			return r, false
+		}
 		base := lower[item.baseStart:]
-		if strings.IndexByte(base, q[0]) < 0 {
+		if len(base) < len(q) || strings.IndexByte(base, q[0]) < 0 {
 			return r, false
 		}
 		f, ok := fuzzySubsequence(q, base)
@@ -737,8 +789,10 @@ func rankCachedEntry(q string, qHasSlash bool, item *cachedWalkEntry, hasBound b
 		if hasBound && (3 > bound.tier || (3 == bound.tier && (noMatch > bound.segmentIndex || (noMatch == bound.segmentIndex && offset > bound.offset)))) {
 			return r, false
 		}
-		if f, ok := fuzzySubsequence(q, lower[item.baseStart:]); ok {
-			r.fuzzy = f
+		if item.baseMask&qMask == qMask {
+			if f, ok := fuzzySubsequence(q, lower[item.baseStart:]); ok {
+				r.fuzzy = f
+			}
 		}
 		return r, true
 	}
@@ -815,8 +869,10 @@ func rankCachedEntry(q string, qHasSlash bool, item *cachedWalkEntry, hasBound b
 			}
 		}
 	}
-	if f, ok := fuzzySubsequence(q, lower[item.baseStart:]); ok {
-		r.fuzzy = f
+	if item.baseMask&qMask == qMask {
+		if f, ok := fuzzySubsequence(q, lower[item.baseStart:]); ok {
+			r.fuzzy = f
+		}
 	}
 	return r, true
 }

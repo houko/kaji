@@ -50,16 +50,20 @@ func inside(p vec) venue {
 	return street
 }
 
+var curbX = [7]float32{3, 6, 6.5, 10, 16, 19.4, 20}
+
 // The doorway narrows the navigable floor before the front wall. The counter, display windows and back wall stay outside the walkable area.
 func accessible(p vec) bool {
-	if abs(p.X) > StreetLimit {
+	ax := abs(p.X)
+	if ax > StreetLimit {
 		return false
 	}
-	z := abs(p.Z) - facade
+	az := abs(p.Z)
+	z := az - facade
 	// Keep the curb furniture in a single strip with gaps at each crossing.
-	if abs(p.Z) >= 3.66 && abs(p.Z) <= 4.78 {
-		for _, x := range [...]float32{3, 6, 6.5, 10, 16, 19.4, 20} {
-			if abs(abs(p.X)-x) < .36 {
+	if az >= 3.66 && az <= 4.78 {
+		for _, x := range curbX {
+			if abs(ax-x) < .36 {
 				return false
 			}
 		}
@@ -67,7 +71,13 @@ func accessible(p vec) bool {
 	if z < -1.62 {
 		return true
 	}
-	dx := abs(p.X - nearest(p).local(0, 0, 0).X)
+	var cx float32
+	if p.X <= -6.5 {
+		cx = -pitch
+	} else if p.X >= 6.5 {
+		cx = pitch
+	}
+	dx := abs(p.X - cx)
 	if z <= 2.12 {
 		return dx < 1.12
 	}
@@ -181,7 +191,10 @@ func (w *walker) step(dt, dx, dz float32, reduced bool) {
 	}
 	if w.goal != street {
 		target := arrival(w.goal).yaw
-		diff := float32(math.Remainder(float64(target-w.yaw), 2*math.Pi))
+		diff := target - w.yaw
+		if diff > math.Pi || diff < -math.Pi {
+			diff = float32(math.Remainder(float64(diff), 2*math.Pi))
+		}
 		mix := min(1, dt*8)
 		if reduced {
 			mix = 1

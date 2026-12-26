@@ -2538,6 +2538,8 @@ cleanupReasonArenaLane:
   message: Finished arena lane
 cleanupReasonSwarmWorker:
   message: Finished swarm worker
+cleanupReasonArchived:
+  message: Archived a while ago
 cleanupReasonManual:
   message: Picked by hand
 cleanupKeepNotRemovable:
@@ -2744,6 +2746,20 @@ arenaAddSlot:
   message: Add lane
 arenaLaunchBtn:
   message: Launch Parallel Lanes
+arenaCheck:
+  message: "Check"
+arenaCheckPlaceholder:
+  message: "A command that must pass, such as make test"
+arenaCheckRunning:
+  message: "Checking"
+arenaCheckPassed:
+  message: "Check passed"
+arenaCheckFailed:
+  message: "Check failed"
+arenaCheckAgain:
+  message: "Check again"
+arenaKept:
+  message: "kept {kept} of {entered}"
 arenaLaunched:
   message: "{count, plural, one {Launched # parallel worktree lane} other {Launched # parallel worktree lanes}}"
 workspaceEnvSaved:
@@ -5302,6 +5318,10 @@ composerPasteAttached:
   message: "Large paste attached as {name}"
 quickReplies:
   message: "Quick replies"
+quickRepliesEdit:
+  message: "Edit quick replies…"
+quickRepliesHint:
+  message: "One reply per line. Leave it empty for the built-in ones."
 quickReplyContinue:
   message: "Continue"
 quickReplyGoAhead:
@@ -6945,8 +6965,18 @@ taskRuleChanged:
   message: "This rule changed. Select it again to compare."
 taskRuleManage:
   message: "Task rules"
-taskRuleDisable:
-  message: "Disable"
+taskRuleText:
+  message: "Rule"
+taskRuleEdit:
+  message: "Edit rule"
+taskRuleOwner:
+  message: "the owner of this host"
+taskRuleAuthor:
+  message: "By {name}"
+taskRuleAppOnly:
+  message: "Only for sessions started in this app"
+taskRuleDeleteTitle:
+  message: "Delete this rule?"
 taskRuleEnable:
   message: "Enable"
 taskRepair:
@@ -9292,13 +9322,13 @@ forgeAccountUnknown:
 paneCanvas:
   message: "Canvas"
 canvasPainting:
-  message: "{count, plural, one {# painter at work} other {# painters at work}}"
+  message: "{count, plural, one {# worker at work} other {# workers at work}}"
 canvasLeft:
   message: "{count, plural, one {# done} other {# done}}"
 canvasNames:
   message: "Show names"
 canvasNone:
-  message: "No swarm is painting in this workspace."
+  message: "No swarm has a canvas in this workspace."
 canvasFailed:
   message: "The canvas could not be loaded."
 nodesTitle:
@@ -9479,6 +9509,10 @@ explorerAddFiles:
   message: "Add files…"
 explorerDropHint:
   message: "Add to {folder}"
+explorerMoveTo:
+  message: "Move to {folder}"
+explorerMoveToTop:
+  message: "Move to top level"
 explorerAddPreparing:
   message: "Getting the files ready…"
 explorerAddProgress:

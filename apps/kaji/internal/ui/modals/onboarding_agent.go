@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -140,7 +141,7 @@ func onboardingAgentSetup(cx *core.Scope, app *state.AppState, id string, busy *
 	row := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8}
 	return core.View{TestID: "onboarding-agent-setup", Style: core.Style{Gap: 14}, Children: []core.Node{
 		core.View{Style: row, Children: []core.Node{
-			motion.Badge{TextFunc: func() string { return providerStatusText(cx, current()) }},
+			motion.Badge{TextFunc: func() string { return formdata.ProviderStatusText(cx, current()) }},
 			motion.Action{TestID: "onboarding-agent-recheck", Icon: lucide.RefreshCw, Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string { return locales.ExplorerRefresh(cx) }, Disabled: disabled, OnPress: func() { reload(false) }},
 			motion.Action{TestID: "onboarding-agent-settings", Icon: lucide.Settings, Size: ui.SizeSmall, Variant: ui.ButtonGhost, TextFunc: func() string { return locales.ShellProviderSettings(cx) }, Disabled: disabled, OnPress: manage},
 		}},

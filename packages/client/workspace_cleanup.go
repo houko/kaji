@@ -22,6 +22,13 @@ func (c *Client) RunWorkspaceCleanup(ctx context.Context, req protocol.Workspace
 	return out, err
 }
 
+// CollectGarbage removes what Kaji left on the daemon's disk and nothing needs any more, or with dryRun only says what would go.
+func (c *Client) CollectGarbage(ctx context.Context, dryRun bool) (protocol.GCReport, error) {
+	var out protocol.GCReport
+	err := c.Call(ctx, protocol.MsgGCRunReq, protocol.GCRunRequest{DryRun: dryRun}, &out)
+	return out, err
+}
+
 // WorkspaceCleanupReport returns the latest cleanup runs and when the next daily run is due.
 func (c *Client) WorkspaceCleanupReport(ctx context.Context) (protocol.WorkspaceCleanupReport, error) {
 	var out protocol.WorkspaceCleanupReport

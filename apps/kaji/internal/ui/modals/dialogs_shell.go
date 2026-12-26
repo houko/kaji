@@ -13,7 +13,9 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/changelog"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
@@ -22,75 +24,10 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// archiveRiskReasons lists why archiving may lose work (Paseo buildWorktreeArchiveRiskReasons).
-func archiveRiskReasons(cx *core.Scope, r state.ArchiveRisk) []string {
-	var out []string
-	if r.Uncommitted {
-		var stat []string
-		if r.Additions > 0 {
-			stat = append(stat, locales.ShellLinesAdded(cx, r.Additions))
-		}
-		if r.Deletions > 0 {
-			stat = append(stat, locales.ShellLinesDeleted(cx, r.Deletions))
-		}
-		if len(stat) > 0 {
-			out = append(out, locales.ShellUncommittedWithDiff(cx, strings.Join(stat, ", ")))
-		} else {
-			out = append(out, locales.ShellUncommitted(cx))
-		}
-	}
-	if r.Unpushed > 0 {
-		out = append(out, locales.ShellUnpushedCommits(cx, r.Unpushed))
-	}
-	if r.LocalFiles.Total > 0 {
-		out = append(out, locales.ShellLocalFilesAtRisk(cx, r.LocalFiles.Total, strings.Join(r.LocalFiles.Sample(3), ", ")))
-	}
-	if r.LocalFiles.Unknown {
-		out = append(out, locales.ShellLocalFilesUnchecked(cx))
-	}
-	return out
-}
-
-// archiveConfirmRisk is the risk shown by the single-workspace archive confirmation: the checkout status plus the local files the daemon found when the confirmation was requested.
-func archiveConfirmRisk(app *state.AppState) (state.ArchiveRisk, bool) {
-	w := app.ArchiveConfirmWS.Get()
-	if w == nil {
-		return state.ArchiveRisk{}, false
-	}
-	r := state.WorkspaceArchiveRisk(*w)
-	if inspected := app.Shell.ArchiveConfirmRisk.Get(); inspected.Workspace.ID == w.ID {
-		r.LocalFiles = inspected.LocalFiles
-	}
-	return r, true
-}
-
-// archiveConfirmDescription explains the single-workspace archive confirmation.
-func archiveConfirmDescription(cx *core.Scope, app *state.AppState) string {
-	r, ok := archiveConfirmRisk(app)
-	if !ok {
-		return ""
-	}
-	if reasons := archiveRiskReasons(cx, r); len(reasons) > 0 {
-		return strings.Join(reasons, "\n")
-	}
-	if !r.Workspace.OwnsWorktree() {
-		return locales.ConfirmArchiveDirtyFolder(cx)
-	}
-	return locales.ConfirmArchiveDirty(cx)
-}
-
-// archiveDeleteLabel names the destructive archive action, which reads "Archive anyway" when it would delete local files only the worktree holds.
-func archiveDeleteLabel(cx *core.Scope, localFilesAtRisk bool, fallback func(*core.Scope) string) string {
-	if localFilesAtRisk {
-		return locales.ArchiveAnyway(cx)
-	}
-	return fallback(cx)
-}
-
 // bulkArchiveDialog confirms archiving several workspaces when some could lose work (Paseo confirmRiskyBulkWorktreeArchive).
 func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
 	if cx.Env().Idiom() == core.IdiomPhone {
-		return bulkArchiveSheet(cx, app)
+		return sheetui.BulkArchiveSheet(cx, app)
 	}
 	sh := app.Shell
 	return motion.AlertDialog{
@@ -100,7 +37,7 @@ func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
 		DescriptionFunc: func() string {
 			var lines []string
 			for _, r := range sh.BulkArchiveRisks.Get() {
-				if reasons := archiveRiskReasons(cx, r); len(reasons) > 0 {
+				if reasons := formdata.ArchiveRiskReasons(cx, r); len(reasons) > 0 {
 					lines = append(lines, r.Workspace.Title+": "+strings.Join(reasons, ", "))
 				}
 			}
@@ -121,7 +58,7 @@ func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
 			{
 				TestID: "bulk-archive-confirm",
 				TextFunc: func() string {
-					return archiveDeleteLabel(cx, slices.ContainsFunc(sh.BulkArchiveRisks.Get(), func(r state.ArchiveRisk) bool { return r.LocalFiles.Risky() }), locales.SessionArchive)
+					return formdata.ArchiveDeleteLabel(cx, slices.ContainsFunc(sh.BulkArchiveRisks.Get(), func(r state.ArchiveRisk) bool { return r.LocalFiles.Risky() }), locales.SessionArchive)
 				},
 				Role:    core.AlertDestructive,
 				Variant: ui.ButtonDanger,
@@ -134,7 +71,7 @@ func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
 // dirtyCloseDialog confirms closing editor tabs with unsaved edits.
 func dirtyCloseDialog(cx *core.Scope, app *state.AppState) core.Node {
 	if cx.Env().Idiom() == core.IdiomPhone {
-		return dirtyCloseSheet(cx, app)
+		return sheetui.DirtyCloseSheet(cx, app)
 	}
 	sh := app.Shell
 	return motion.AlertDialog{
@@ -298,7 +235,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		repo.Set("")
 		cloneDir.Set("")
 		name.Set("")
-		github.clear()
+		github.Clear()
 		sh.AddProjectOpen.Set(false)
 		if waiting && !sh.OnboardingOpen.GetUntracked() {
 			land()
@@ -326,20 +263,20 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 			sh.CloneProject(r, strings.TrimSpace(cloneDir.GetUntracked()), waiting, made)
 		case state.AddProjectGitHub:
 			// Return in the field for the OAuth app signs in.
-			if !github.status.GetUntracked().Connected {
-				if github.canSignIn() {
-					github.signIn()
+			if !github.Status.GetUntracked().Connected {
+				if github.CanSignIn() {
+					github.SignIn()
 				}
 				return
 			}
-			r := github.repo()
+			r := github.Repo()
 			if r == "" {
 				errText.Set(locales.ShellGithubPick(cx))
 				return
 			}
 			busy.Set(true)
 			app.NotifyInfo(locales.ShellCloning(cx, r))
-			sh.ImportProject(github.address(), waiting, made)
+			sh.ImportProject(github.Address(), waiting, made)
 		case state.AddProjectNewFolder:
 			busy.Set(true)
 			sh.CreateProjectFolder(strings.TrimSpace(parent.GetUntracked()), name.GetUntracked(), waiting, made)
@@ -395,10 +332,10 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	if cx.Env().Idiom() == core.IdiomPhone {
-		return addProjectSheet(cx, app, addProjectForm{
-			folder: folder, repo: repo, cloneDir: cloneDir, parent: parent, name: name, github: github,
-			err: errText.Get, busy: busy.Get, tabs: tabs, setTab: setTab, tab: tab,
-			submit: submit, submitLabel: submitLabel, close: func() { setOpen(false) }, added: added,
+		return sheetui.AddProjectSheet(cx, app, sheetui.AddProjectForm{
+			Folder: folder, Repo: repo, CloneDir: cloneDir, Parent: parent, Name: name, Github: github,
+			Err: errText.Get, Busy: busy.Get, Tabs: tabs, SetTab: setTab, Tab: tab,
+			Submit: submit, SubmitLabel: submitLabel, Close: func() { setOpen(false) }, Added: added,
 		})
 	}
 	return motion.Dialog{
@@ -421,7 +358,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 						return core.View{
 							Style: core.Style{Gap: 12},
 							Children: []core.Node{
-								modalField(cx, func() string { return locales.ProjectsPath(cx) }, "",
+								formdata.ModalField(cx, func() string { return locales.ProjectsPath(cx) }, "",
 									hostFolderField(cx, app, folder, "add-project-path", locales.ShellFolderPlaceholder)),
 								theme.Textf(func() string { return locales.ShellSuggested(cx) }, 12.5, ui.Medium, colors.Text),
 								core.Scroll{TestID: "add-project-suggestions", StyleFunc: func() core.Style {
@@ -431,13 +368,13 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						}
 					}),
-					tab(state.AddProjectGitHub, github.view),
+					tab(state.AddProjectGitHub, github.View),
 					tab(state.AddProjectClone, func(cx *core.Scope) core.Node {
 						return core.View{
 							Style: core.Style{Gap: 12},
 							Children: []core.Node{
-								modalField(cx, func() string { return locales.ShellRepository(cx) }, "", shellkit.RepoField(cx, app, repo, "add-project-repo")),
-								modalField(cx, func() string { return locales.ShellCloneInto(cx) }, "",
+								formdata.ModalField(cx, func() string { return locales.ShellRepository(cx) }, "", shellkit.RepoField(cx, app, repo, "add-project-repo")),
+								formdata.ModalField(cx, func() string { return locales.ShellCloneInto(cx) }, "",
 									hostFolderField(cx, app, cloneDir, "add-project-clone-dir", locales.ShellCloneIntoPlaceholder)),
 							},
 						}
@@ -446,9 +383,9 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 						return core.View{
 							Style: core.Style{Gap: 12},
 							Children: []core.Node{
-								modalField(cx, func() string { return locales.ShellParentFolder(cx) }, "",
+								formdata.ModalField(cx, func() string { return locales.ShellParentFolder(cx) }, "",
 									hostFolderField(cx, app, parent, "add-project-parent", locales.ShellFolderPlaceholder)),
-								modalField(cx, func() string { return locales.ProjectsName(cx) }, "",
+								formdata.ModalField(cx, func() string { return locales.ProjectsName(cx) }, "",
 									motion.Input{
 										TestID:    "add-project-name",
 										Value:     name.Get,
@@ -478,7 +415,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 				TextFunc: submitLabel,
 				Variant:  ui.ButtonPrimary,
 				Disabled: func() bool {
-					return busy.Get() || sh.AddProjectTab.Get() == state.AddProjectGitHub && github.repo() == ""
+					return busy.Get() || sh.AddProjectTab.Get() == state.AddProjectGitHub && github.Repo() == ""
 				},
 				OnPress: submit,
 			},
@@ -517,7 +454,7 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 			return locales.ShellOnboardCompany(cx)
 		case state.OnboardingProviders:
 			if p := app.ProviderByID(setup.Get()); p != nil {
-				return providerTitle(*p)
+				return formdata.ProviderTitle(*p)
 			}
 			if manageProviders() {
 				return locales.ShellProviderSettings(cx)
@@ -682,9 +619,9 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 	}
 
 	if cx.Env().Idiom() == core.IdiomPhone {
-		return onboardingSheet(cx, app, onboardingForm{
-			title: stepTitle, busy: busy.Get, failure: failure.Get, nextLabel: nextLabel, next: next, runDemo: runDemo, close: closeWizard,
-			back: func() { failure.Set(""); sh.MoveOnboarding(-1) },
+		return sheetui.OnboardingSheet(cx, app, sheetui.OnboardingForm{
+			Title: stepTitle, Busy: busy.Get, Failure: failure.Get, NextLabel: nextLabel, Next: next, RunDemo: runDemo, Close: closeWizard,
+			Back: func() { failure.Set(""); sh.MoveOnboarding(-1) },
 		})
 	}
 	return motion.Dialog{
@@ -989,7 +926,7 @@ func onboardingCompany(cx *core.Scope, d *companyDraft, failure func() string) c
 	}
 	limit := func(id string, label func(*core.Scope) string, value *core.Signal[string], keys core.KeyboardType) core.Node {
 		return core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(180), MinWidth: core.Pt(0)}, Children: []core.Node{
-			modalField(cx, func() string { return label(cx) }, "", motion.Input{
+			formdata.ModalField(cx, func() string { return label(cx) }, "", motion.Input{
 				TestID:          "onboarding-" + id,
 				Value:           value.Get,
 				OnChange:        value.Set,
@@ -1003,18 +940,18 @@ func onboardingCompany(cx *core.Scope, d *companyDraft, failure func() string) c
 		TestID: "onboarding-company",
 		Style:  core.Style{Gap: 14, MinWidth: core.Pt(0)},
 		Children: []core.Node{
-			modalField(cx, func() string { return locales.ShellOnboardCompanyType(cx) }, "",
+			formdata.ModalField(cx, func() string { return locales.ShellOnboardCompanyType(cx) }, "",
 				core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: cards}),
-			modalField(cx, func() string { return locales.ShellOnboardFloors(cx) }, "",
+			formdata.ModalField(cx, func() string { return locales.ShellOnboardFloors(cx) }, "",
 				motion.Tabs[int]{TestID: "onboarding-floors", Variant: ui.TabsSegmented, Equal: true, Options: counts("onboarding-floors-", protocol.StudioFloors), Value: d.floors.Get, OnChange: d.floors.Set, LabelFunc: func() string { return locales.ShellOnboardFloors(cx) }}),
-			modalField(cx, func() string { return locales.ShellOnboardSpecialists(cx) }, "",
+			formdata.ModalField(cx, func() string { return locales.ShellOnboardSpecialists(cx) }, "",
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinWidth: core.Pt(0)}, Children: []core.Node{
 					core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
 						motion.Tabs[int]{TestID: "onboarding-hires", Variant: ui.TabsSegmented, Equal: true, Options: counts("onboarding-hires-", protocol.MaxStudioHires), Value: d.hires.Get, OnChange: d.hires.Set, LabelFunc: func() string { return locales.ShellOnboardSpecialists(cx) }},
 					}},
 					motion.Badge{TestID: "onboarding-headcount", TextFunc: func() string { return locales.ShellOnboardHeadcount(cx, d.headcount()) }},
 				}}),
-			modalField(cx, func() string { return locales.ShellOnboardWorkLanguage(cx) }, "",
+			formdata.ModalField(cx, func() string { return locales.ShellOnboardWorkLanguage(cx) }, "",
 				motion.Select[string]{
 					TestID:    "onboarding-work-language",
 					Value:     d.language,
@@ -1048,7 +985,7 @@ func onboardingProviders(cx *core.Scope, app *state.AppState, manage func(), con
 				id := item().Provider
 				ready := func() bool { return item().Enabled && item().Status == protocol.ProviderStatusReady }
 				chosen := func() bool { return ready() && app.Home.Config.Get().Provider == id }
-				label := func() string { return providerTitle(item()) }
+				label := func() string { return formdata.ProviderTitle(item()) }
 				return motion.Button{
 					TestID: "onboarding-provider-" + id, LabelFunc: label, Selected: chosen, Disabled: func() bool { return !ready() && !canManage() },
 					OnPress: func(core.PressEvent) {
@@ -1070,7 +1007,7 @@ func onboardingProviders(cx *core.Scope, app *state.AppState, manage func(), con
 						theme.ProviderMark{Provider: id, Extends: item().Extends, Size: 16, TestID: "provider-icon-" + id},
 						core.Text{ContentFunc: label, MaxLines: 1, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), FontSize: 13}, StyleFunc: theme.Colored(colors.Text)},
 						core.Show{When: chosen, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 16, colors.Accent) }},
-						motion.Badge{TextFunc: func() string { return providerStatusText(cx, item()) }},
+						motion.Badge{TextFunc: func() string { return formdata.ProviderStatusText(cx, item()) }},
 						core.Show{When: func() bool { return id != "demo" && canManage() }, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.ChevronRight, 14, colors.Muted) }},
 					},
 				}
@@ -1082,34 +1019,6 @@ func onboardingProviders(cx *core.Scope, app *state.AppState, manage func(), con
 			}},
 		}},
 	}}
-}
-
-func providerTitle(p protocol.ProviderSnapshotEntry) string {
-	if p.Label != "" {
-		return p.Label
-	}
-	return p.Provider
-}
-
-func providerStatusText(cx *core.Scope, p protocol.ProviderSnapshotEntry) string {
-	if !p.Enabled {
-		return locales.ShellProviderDisabled(cx)
-	}
-	switch p.Status {
-	case protocol.ProviderStatusReady:
-		if p.BinaryPath != "" {
-			return locales.ShellAgentInstalled(cx)
-		}
-		return locales.ShellProviderReady(cx)
-	case protocol.ProviderStatusLoading:
-		return locales.LocalChecking(cx)
-	case protocol.ProviderStatusError:
-		return locales.UsageStatusError(cx)
-	}
-	if p.NeedsNoProgram() {
-		return locales.SettingsProviderNotSetUp(cx)
-	}
-	return locales.ShellProviderMissing(cx)
 }
 
 func onboardingProjects(cx *core.Scope, app *state.AppState) core.Node {
@@ -1174,7 +1083,7 @@ func onboardingSummary(cx *core.Scope, app *state.AppState, busy func() bool, fa
 		core.View{Style: core.Style{Gap: 12, Padding: core.All(12), CornerRadius: 10, BorderWidth: 1}, StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} }, Children: []core.Node{
 			row(lucide.Bot, locales.ShellOnboardDefaultAgent, func() string {
 				if p := app.ProviderByID(app.Home.Config.Get().Provider); p != nil && p.Enabled && p.Status == protocol.ProviderStatusReady {
-					return providerTitle(*p)
+					return formdata.ProviderTitle(*p)
 				}
 				return locales.ShellOnboardNoAgents(cx)
 			}),
@@ -1219,7 +1128,7 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	more := func() { shown.Update(func(v int) int { return v + 10 }) }
 	if cx.Env().Idiom() == core.IdiomPhone {
-		return changelogSheet(cx, app, visible, func() bool { return shown.Get() < len(releases) }, more)
+		return sheetui.ChangelogSheet(cx, app, visible, func() bool { return shown.Get() < len(releases) }, more)
 	}
 	return motion.Dialog{
 		TestID:    "changelog-dialog",
