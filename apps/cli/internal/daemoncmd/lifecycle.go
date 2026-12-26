@@ -32,7 +32,7 @@ import (
 
 // RunDaemonForeground runs a daemon that listens itself until SIGINT/SIGTERM or a shutdown RPC, and replaces the process on a restart RPC. The desktop app's daemon runs like this, because the app replaces it; see RunDaemon for the others.
 func RunDaemonForeground(listen string, desktopManaged, serviceManaged bool, webHandler http.Handler, practice bool) error {
-	leaveCallerSession()
+	prepareDaemonEnv()
 	intents := make(chan server.LifecycleIntent, 1)
 	exe, _ := os.Executable()
 	d, err := server.Start(server.Options{

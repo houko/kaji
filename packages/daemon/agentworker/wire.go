@@ -43,7 +43,7 @@ type entryKind uint8
 const (
 	kindInvalid entryKind = iota
 	// Turn events; they stay in the log until the turn is settled.
-	kindBegin     // the harness started a turn on its own; waits for an answer
+	kindBegin // the harness started a turn on its own; waits for an answer
 	kindReasoning
 	kindAssistant
 	kindToolStart
@@ -659,8 +659,12 @@ func readHotJSONStringIntoSlab(data []byte, i int, slab *[]byte, intern *string)
 	}
 	end := i
 	off := len(*slab)
+	chunk := start
 	for j := start; j < end; {
 		if data[j] == '\\' {
+			if chunk < j {
+				*slab = append(*slab, data[chunk:j]...)
+			}
 			switch data[j+1] {
 			case '"', '\\', '/':
 				*slab = append(*slab, data[j+1])
@@ -676,10 +680,13 @@ func readHotJSONStringIntoSlab(data []byte, i int, slab *[]byte, intern *string)
 				*slab = append(*slab, '\t')
 			}
 			j += 2
+			chunk = j
 			continue
 		}
-		*slab = append(*slab, data[j])
 		j++
+	}
+	if chunk < end {
+		*slab = append(*slab, data[chunk:end]...)
 	}
 	n := len(*slab) - off
 	if n == 0 {
@@ -820,9 +827,11 @@ func (b *entryBatch) unmarshalFast(data []byte) bool {
 		return false
 	}
 	// Estimate slice capacity and pre-size the string slab so decoded texts never reallocate.
-	estCap := min(max(len(data)/64, 8), 256)
+	// Each hot entry is at least ~45 bytes of JSON framing, and text payloads are well below half the wire bytes.
+	estCap := min(max(len(data)/96, 8), 256)
 	out := make([]entry, 0, estCap)
-	slab := make([]byte, 0, len(data))
+	slabCap := max(len(data)*3/5, 64)
+	slab := make([]byte, 0, slabCap)
 	var lastTurnID string
 	for {
 		e, next, ok := unmarshalHotEntryAt(data, i, &slab, &lastTurnID)

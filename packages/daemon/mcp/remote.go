@@ -20,6 +20,8 @@ type RemoteHosts interface {
 	IsLocal(serverID string) bool
 	// Call forwards one session RPC to the host and decodes its response.
 	Call(ctx context.Context, serverID, msgType string, req, out any) error
+	// ImportProject returns the host's project of the repository at remoteURL, which the host clones when it has none.
+	ImportProject(ctx context.Context, serverID, remoteURL string) (projectID string, err error)
 }
 
 // Placer creates a workspace with its session on the least loaded host.

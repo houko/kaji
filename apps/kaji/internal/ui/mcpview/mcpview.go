@@ -26,6 +26,10 @@ type Options struct {
 	Footer  func() string
 }
 
+type resultEntry struct {
+	state.McpOutcome
+	tested bool
+}
 // Section lists the servers of a scope and lets a client that may manage the scope change, test and remove them.
 func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -96,21 +100,25 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 			core.Each(listed.Get, func(s protocol.SharedMcpServer) string { return s.Name },
 				func(cx *core.Scope, item func() protocol.SharedMcpServer, _ func() int) core.Node {
 					name := item().Name
-					outcome := func() (state.McpOutcome, bool) { r, ok := results.Get()[name]; return r, ok }
+					// Memoize per-row outcome so testing one server does not re-render unrelated rows.
+					outcome := core.NewMemo(cx, func() resultEntry {
+						r, ok := results.Get()[name]
+						return resultEntry{McpOutcome: r, tested: ok}
+					}).Get
 					return motion.FormRow{
 						TestID:     opts.TestID + "-row-" + name,
 						Icon:       lucide.Cable,
 						Title:      name,
 						TitleStyle: core.Style{FontFamily: ui.Mono},
 						DetailFunc: func() string {
-							r, tested := outcome()
+							e := outcome()
 							switch {
-							case !tested:
+							case !e.tested:
 								return state.McpTarget(item().Config)
-							case r.Text == "":
+							case e.Text == "":
 								return locales.McpTesting(cx)
 							}
-							return r.Text
+							return e.Text
 						},
 						Control: core.Show{
 							When: canManage,
@@ -119,18 +127,23 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 									Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 									Children: []core.Node{
 										core.Show{
-											When: func() bool { r, tested := outcome(); return tested && r.Text != "" },
+											When: func() bool { e := outcome(); return e.tested && e.Text != "" },
 											Then: func(cx *core.Scope) core.Node {
-												return core.Dynamic(func(cx *core.Scope) core.Node {
-													if r, _ := outcome(); !r.OK {
-														return theme.Icon(lucide.CircleAlert, 15, colors.Danger)
+												return theme.Icon(func() *core.SVG {
+													if !outcome().OK {
+														return lucide.CircleAlert()
 													}
-													return theme.Icon(lucide.CircleCheck, 15, func() core.Color { return theme.StatusSuccess(cx.Dark()) })
+													return lucide.CircleCheck()
+												}, 15, func() core.Color {
+													if !outcome().OK {
+														return colors.Danger()
+													}
+													return theme.StatusSuccess(cx.Dark())
 												})
 											},
 										},
 										core.Show{
-											When: func() bool { r, _ := outcome(); return r.NeedsSignIn && !phone() },
+											When: func() bool { return outcome().NeedsSignIn && !phone() },
 											Then: func(cx *core.Scope) core.Node {
 												return motion.Action{
 													TestID:   opts.TestID + "-sign-in-" + name,
@@ -146,7 +159,7 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 											TextFunc: func() string { return locales.McpTest(cx) },
 											Variant:  ui.ButtonOutline,
 											Size:     ui.SizeSmall,
-											Disabled: func() bool { r, tested := outcome(); return tested && r.Text == "" },
+											Disabled: func() bool { e := outcome(); return e.tested && e.Text == "" },
 											OnPress:  func() { test(item()) },
 										},
 										core.Show{
@@ -237,7 +250,7 @@ func form(cx *core.Scope, testID string, srv protocol.SharedMcpServer, cancel fu
 	changed := func(s *core.Signal[string]) func(string) {
 		return func(v string) { s.Set(v); problem.Set("") }
 	}
-	isURL := func() bool { return state.McpDraft{Target: target.Get()}.IsURL() }
+	isURL := core.NewMemo(cx, func() bool { return state.McpDraft{Target: target.Get()}.IsURL() }).Get
 	submit := func() {
 		n := name.GetUntracked()
 		if !protocol.ValidMcpServerName(n) {

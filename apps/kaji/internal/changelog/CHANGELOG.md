@@ -4,6 +4,8 @@
 
 Agents you manage are now called sessions.
 
+- Automatic placement and swarms also use connected computers that do not have the project yet: the computer clones it first, with its own access to the repository.
+- A daemon that runs as a service finds agents installed in `~/.local/bin`, `~/.opencode/bin`, Homebrew and similar folders instead of showing them as not installed.
 - In the remote desktop on a phone, a button gives the window in front on your Mac the shape of the phone's screen and shows it alone, large enough to read; it gets its place back afterwards.
 - Computers can carry labels and taints that decide which automatic work they get, swarm tasks can ask for CPU, memory and priority, failed swarm workers try again by themselves, `kaji swarm status` and `kaji swarm events` show what happens, and workspace cleanup can remove the worktrees of finished workers.
 - Add project > GitHub signs a computer in to GitHub, lists and searches your repositories and imports one into a folder that Kaji chooses; `kaji project import`, `repos` and `github login` do the same on the command line, and `kaji project sync` brings a project to another connected computer.
@@ -19,9 +21,12 @@ Agents you manage are now called sessions.
 - Skills can be installed from a repository, in Settings > Profiles & Skills or with `kaji skill add`: you see every file first, and exactly the commit you saw is installed.
 - `kaji plugin update`, `kaji workspace cleanup run`, `kaji hub status` and `kaji ssh-tunnel` end with an error when their work failed, instead of reporting success.
 - Settings > General > Translate replies shows the reply that ends a turn in the language of the app without a press, when it is written in another one.
+- Settings > Profiles & Skills and Settings > Access show the skills and the devices of the host you switch to, instead of those of the one before.
+- A board can be kept in step with a GitHub project, in its settings or with `kaji board project set`: planned items become cards, and a move on either side moves the other; what somebody outside the repository wrote waits for you even with auto-run on.
 - Press a picture waiting in the message box to draw boxes, arrows and numbered notes on it before you send it.
 - Phone message copy now matches the readable assistant reply shown on screen while keeping user prompts verbatim.
 - Sidebar and inbox search now accepts multiple words, accents and agent identity fields consistently across desktop, phone and remote-host workspaces.
+- A workflow run goes on after a restart however many runs came after it, delay and parallel steps finish as they should, and canceling a run also stops what its shell commands started.
 - What you open and manage is now called a session instead of an agent, in the app and on the command line, where `kaji session` replaces `kaji agent`.
 - A HEIC or AVIF photo you attach reaches every agent as a picture when the session runs on a Mac, or on Linux with the tools of libheif.
 - This version cannot open the data of earlier versions: start with a new Kaji folder and pair your devices again.
@@ -59,6 +64,10 @@ Agents you manage are now called sessions.
 - A command's long output keeps its end, where the failures are, and the output of a running command shows its last line.
 - The file list, and a conversation on a phone, open the changes of the workspace even when only pictures or other files without lines changed.
 - When a new workspace is ready while you already fill in the next one, your text stays, and a notice opens the finished one.
+- A new window opens on the computer you are looking at also when that needs a token or SSH.
+- An open file that could not be read when you came back to a workspace keeps its tab and is read again later.
+- Files you attach to a question of another computer are sent with the answer.
+- A permission you answered on another computer no longer shows up again right after.
 - The open workspace keeps its state in the sidebar, selected workspaces carry a check, and a project is titled as you named it.
 - A step that worked says nothing more, a failed one stands out with its reason, and folded steps say how many failed.
 - A long turn that fills the context or loses its model goes on by itself like a short one, and a large picture of an earlier message can be marked up again.
@@ -125,11 +134,13 @@ Agents you manage are now called sessions.
 - An open file comes back at the lines where you left it, and undo no longer takes back in one file what you typed in another.
 - While a session works, its current step is named once, in the title of its steps, and that title no longer spins while the session waits for your answer.
 - Files shows PDFs, plays videos and sounds, and lists what a zip archive holds, also for large files on another computer.
+- "Files of this session" in a session's menu, and `kaji session files`, list what the session wrote or edited, also in a folder without git; press a file to open it.
 - Closing a terminal that still runs something asks first and names the program.
 - Above the files of a change, a line says how many of its lines are code, tests, generated files and documents.
 - The notification of a finished session takes your next message, and that of a question its options or an answer in your own words, without opening Kaji.
 - The Cloudflare console opens from More, the command center or Settings > Integrations with an API token, which stays in the keychain of this device.
 - On Linux text after a tab stands in its column and words that are too long for their box break, and holding Escape closes only the dialog on top.
+- Rest the pointer on a workspace in the sidebar to see its whole title, its state, model and branch, and the last reply.
 - While a session uses the browser, its conversation stays on screen and a small view in the corner shows the page; press it to open the browser there.
 - Drag a file or folder from the file list, an editor tab or a reply to the desktop, a mail or another app, or onto the message box to attach it, when its workspace is on this computer.
 - Automatic placement no longer takes idle computers for busy after a burst of work, and a task waits up to five minutes for a computer whose CPU is busy instead of failing after 30 seconds.
@@ -194,6 +205,7 @@ Agents you manage are now called sessions.
 - A folder in the file list that cannot be read stays open and offers to try again, instead of closing without a word.
 - The 3D office needs about 0.7 GB less graphics memory, and its models are 11 MB smaller.
 - `kaji rollout --target github` publishes builds of Kaji's repository as numbered releases, such as v0.2.0.171, and marks them as the latest once they work on your computers, instead of adding development prereleases.
+- `kaji rollout` runs the tests of the backend and the CLI before it publishes a release, and publishes nothing when one fails.
 - `kaji rollout --target release` publishes the local build as the next official release once it works on your computers, and a rollout finds Kaji on a host wherever it is installed, not only in `~/.kaji/bin`.
 - A locked Mac that you control from Kaji now asks for its password in the language of the app, with the user name filled in.
 - Moving a session to another computer goes on when the connection between the two drops for a moment during the import, instead of ending as failed although the session arrived.

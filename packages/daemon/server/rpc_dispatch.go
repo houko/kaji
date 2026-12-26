@@ -167,6 +167,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgSessionSearchReq,
 		protocol.MsgSessionFindByFileReq,
+		protocol.MsgSessionFilesReq,
 		protocol.MsgSessionQueueRemoveReq,
 		protocol.MsgSessionQueueReorderReq,
 		protocol.MsgSessionQueueSendNowReq,
@@ -278,6 +279,10 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgBoardCardSendBackReq,
 		protocol.MsgBoardCardAcceptReq,
 		protocol.MsgBoardAutoRunSetReq,
+		protocol.MsgBoardProjectListReq,
+		protocol.MsgBoardProjectSetReq,
+		protocol.MsgBoardProjectSyncReq,
+		protocol.MsgBoardProjectAddReq,
 	)
 
 	// Bots

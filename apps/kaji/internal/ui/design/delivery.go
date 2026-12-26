@@ -1,7 +1,6 @@
 package design
 
 import (
-	"fmt"
 	"sort"
 	"strings"
 
@@ -65,11 +64,21 @@ func deliveryPanel(cx *core.Scope, app *state.AppState, review *core.Signal[*sta
 		var history []string
 		for _, r := range app.Deliveries.GetUntracked() {
 			if r.Workspace == d.Workspace && r.Host == d.Host && r.Source == d.Source && r.Digest != d.Digest && r.Submitted {
-				line := r.Digest[:12] + " · " + r.Task
+				var b strings.Builder
+				b.WriteString(r.Digest[:12])
+				b.WriteString(" · ")
+				b.WriteString(r.Task)
 				for _, c := range r.Checks {
-					line += "\n" + labels[c.State](cx) + " · " + c.Step + " · " + status(c.Result) + " " + c.Evidence
+					b.WriteByte('\n')
+					b.WriteString(labels[c.State](cx))
+					b.WriteString(" · ")
+					b.WriteString(c.Step)
+					b.WriteString(" · ")
+					b.WriteString(status(c.Result))
+					b.WriteByte(' ')
+					b.WriteString(c.Evidence)
 				}
-				history = append(history, line)
+				history = append(history, b.String())
 			}
 		}
 		if len(history) > 0 {
@@ -157,7 +166,7 @@ func deliveryPanel(cx *core.Scope, app *state.AppState, review *core.Signal[*sta
 					}})
 				}
 			} else {
-				fields = append(fields, theme.Textf(func() string { c := check(); return fmt.Sprintf("%s → %s\n%s", c.Change, c.Target, c.Step) }, 14, ui.Regular, colors.Text),
+				fields = append(fields, theme.Textf(func() string { c := check(); return c.Change + " → " + c.Target + "\n" + c.Step }, 14, ui.Regular, colors.Text),
 					checkField("evidence", locales.DeliveryEvidence, func(c *state.DesignCheck) *string { return &c.Evidence }))
 				var actions []core.Node
 				for _, outcome := range []string{"pass", "fail", ""} {

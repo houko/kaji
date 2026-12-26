@@ -1380,6 +1380,12 @@ searchChatsWarnInvalid:
   message: "{token} は有効な絞り込み条件ではないため無視します"
 searchChatsWarnCommit:
   message: "commit: にはコミットトレーラーが必要なため、まだ何も絞り込みません"
+sessionFilesTitle:
+  message: "このセッションのファイル"
+sessionFilesNone:
+  message: "このセッションはまだファイルを変更していません。"
+sessionFilesOlder:
+  message: "最後に変更された {count} 件のファイルだけを表示しています。"
 contentSearchTitle:
   message: ファイル内を検索
 contentSearchPlaceholder:
@@ -2589,6 +2595,22 @@ boardBaseBranch:
   message: ベースブランチ
 boardArchiveOnAccept:
   message: カードの承認時にワークスペースをアーカイブ
+boardGithubProject:
+  message: "GitHub プロジェクト"
+boardGithubProjectOther:
+  message: "別のプロジェクト…"
+boardGithubProjectRef:
+  message: "番号、所有者/番号、または URL"
+boardGithubProjectOpen:
+  message: "GitHub で {project} を開く"
+boardGithubProjectSync:
+  message: "GitHub プロジェクトと同期"
+boardGithubProjectFailed:
+  message: "GitHub プロジェクトを同期できませんでした: {error}"
+boardCardAddToProject:
+  message: "GitHub プロジェクトに追加"
+boardCardByHand:
+  message: "手動で開始"
 sidebarActiveFirst:
   message: アクティブ優先
 sidebarHideAutomation:

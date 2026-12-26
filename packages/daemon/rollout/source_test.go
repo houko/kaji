@@ -102,6 +102,63 @@ func TestSourceFollowsAndBuildsABranch(t *testing.T) {
 	}
 }
 
+func TestCheckRunsTheTestsOfACommit(t *testing.T) {
+	origin, run := newOrigin(t)
+	t.Setenv("KAJI_HOME", "/the/real/home")
+	commit := func(name, content string) string {
+		t.Helper()
+		path := filepath.Join(origin, name)
+		if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o755), os.WriteFile(path, []byte(content), 0o644)); err != nil {
+			t.Fatal(err)
+		}
+		run("add", ".")
+		run("commit", "--quiet", "-m", name)
+		return run("rev-parse", "HEAD")
+	}
+	commit("go.work", "go 1.27\n\nuse (\n\t./apps/cli\n\t./apps/kaji\n\t./packages/daemon\n)\n")
+	commit("packages/daemon/go.mod", "module github.com/yldm-ai/kaji/packages/daemon\n\ngo 1.27\n")
+	good := commit("packages/daemon/daemon_test.go", `package daemon
+
+import (
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+)
+
+func TestAlone(t *testing.T) {
+	if home, _ := os.UserHomeDir(); !strings.Contains(home, ".check-") || os.Getenv("KAJI_HOME") != "" {
+		t.Fatalf("home %s, KAJI_HOME=%s", home, os.Getenv("KAJI_HOME"))
+	}
+	if out, err := exec.Command("git", "commit", "--quiet", "--allow-empty", "-m", "a test may commit").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+}
+`)
+	broken := commit("apps/cli/main_test.go", "package main\n\nimport \"testing\"\n\nfunc TestBroken(t *testing.T) { t.Fatal(\"it is broken\") }\n")
+	suspicious := commit("apps/cli/main_test.go", "package main\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n)\n\nfunc TestVet(t *testing.T) { fmt.Printf(\"%d\", \"text\") }\n")
+
+	s := Source{URL: origin, Branch: "main", Dir: filepath.Join(t.TempDir(), "rollouts")}
+	if _, err := s.Head(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Fetch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Check(t.Context(), good); err != nil {
+		t.Errorf("a good commit: %v", err)
+	}
+	if err := s.Check(t.Context(), broken); err == nil || !strings.Contains(err.Error(), "it is broken") || strings.Contains(err.Error(), "ok  \t") {
+		t.Errorf("a failing test: %v", err)
+	}
+	if err := s.Check(t.Context(), suspicious); err == nil || !strings.Contains(err.Error(), "go vet") {
+		t.Errorf("a finding of vet: %v", err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(s.Dir, ".check-*")); len(left) != 0 {
+		t.Errorf("left behind: %v", left)
+	}
+}
+
 func TestReleaseBuildsAreNumberedLikeTheWorkflow(t *testing.T) {
 	origin, run := newOrigin(t)
 	next, err := os.ReadFile("../../../.github/scripts/next-version.sh")

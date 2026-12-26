@@ -180,7 +180,7 @@ type HostReserveResponse struct {
 	Load      HostLoad `json:"load"`
 }
 
-// PlacementRequest asks the daemon to choose the host of a new workspace. Only a new worktree of a project with an origin can leave the daemon's own host.
+// PlacementRequest asks the daemon to choose the host of a new workspace. Only a new worktree of a project with an origin can leave the daemon's own host. A chosen host without the project clones it first, see PlacedWorktreeTimeout.
 type PlacementRequest struct {
 	// Provider is the provider the workspace is for, when the request has no InitialSession that names it.
 	Provider string `json:"provider,omitempty"`

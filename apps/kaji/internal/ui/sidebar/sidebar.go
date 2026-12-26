@@ -2,12 +2,12 @@ package sidebar
 
 import (
 	"cmp"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -16,7 +16,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -371,14 +370,14 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	sh := app.Shell
 	wsID := core.Untracked(cx, item).ID
 	isSelected := func() bool { return lv.idx.isSelected(wsID) }
-	isPicked := core.NewMemo(cx, func() bool { return sh.IsWorkspaceSelected(wsID) }).Get
+	isPicked := core.NewMemo(cx, func() bool { return lv.idx.isPicked(wsID) }).Get
 	isCursor := func() bool { return lv.idx.isCursor(wsID) }
 
 	// The status glyph shows the workspace's place in the attention ranking, by shape and color: an unread finish shows a green check until read, a read workspace an empty circle.
 	summary := core.NewMemo(cx, func() wsSessionSummary { return lv.idx.summaryFor(wsID) }).Get
 	bucket := core.NewMemo(cx, func() string { return summary().bucket }).Get
 	kind := core.NewMemo(cx, func() state.AttentionKind {
-		return kindFromSummary(item(), summary(), time.Now())
+		return kindFromSummaryNow(item(), summary())
 	}).Get
 	// quiet is the color of a row's least important texts, which the faint one is too close to the highlight for.
 	quiet := func() core.Color {
@@ -392,7 +391,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		if lv.modHeld() {
 			if n := lv.idx.jumpHint(wsID); n > 0 {
 				return core.Text{
-					TestID:  fmt.Sprintf("ws-row-hint-%d", n),
+					TestID:  "ws-row-hint-" + strconv.Itoa(n),
 					Content: strconv.Itoa(n),
 					Style:   core.Style{Width: core.Pt(14), FontSize: 11.5, FontFamily: ui.Mono, FontWeight: core.FontWeightSemibold, TextAlign: core.TextAlignCenter},
 					StyleFunc: func() core.Style {
@@ -484,7 +483,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			rowLineCounts(cx, item),
 		},
 	}
-	status := rowStatus(cx, app, item, kind, summary, isSelected, quiet)
+	status := rowStatus(cx, app, item, kind, summary, isSelected, quiet, lv.idx.now.Get)
 
 	var trigger core.Node
 	if item().Archived {
@@ -507,13 +506,20 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	}
 	trigger = withLabelChips(cx, app, item, nest, trigger)
 	// The row's session can be dragged onto the composer to mention it, and the row onto the chat's right edge to open the workspace's most recent session in the split (its menu's Add to split does the same); on compact screens the sidebar is a sheet over the composer and there is no split, so the row only scrolls.
+	menu := ui.ContextMenu{Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+		return core.Group(rowMenu(cx, app, item, bucket, summary, lv.idx))
+	})}}
 	if lv.onDismiss == nil {
-		trigger = sessionDragSource(cx, app, item, summary, trigger)
+		card := newDetailsCard(cx, app, item, kind, summary, isSelected)
+		trigger = sessionDragSource(cx, app, item, summary, card.hold, trigger)
+		// Without a pointer to rest, a press on the row would open the card.
+		if core.Untracked(cx, cx.Env().Desktop) {
+			trigger = card.around("ws-details-"+wsID, trigger)
+			menu.OnOpenChange = func(open bool, _ base.Reason) { card.hold(open) }
+		}
 	}
-	return ui.ContextMenu{
-		Trigger:  trigger,
-		Children: rowMenu(cx, app, item, bucket, summary, lv.idx),
-	}
+	menu.Trigger = trigger
+	return menu
 }
 
 // rowRunningGlyph marks a workspace whose scripts run, such as a server left on, and names them.
@@ -641,12 +647,12 @@ func rowLineCounts(cx *core.Scope, item func() protocol.Workspace) core.Node {
 				Style: core.Style{Direction: core.Row, Gap: 3, FlexShrink: core.NoShrink},
 				Children: []core.Node{
 					core.Text{
-						ContentFunc: count(func(st *protocol.CheckoutStatus) string { return fmt.Sprintf("+%d", st.Additions) }),
+						ContentFunc: count(func(st *protocol.CheckoutStatus) string { return "+" + strconv.Itoa(st.Additions) }),
 						Style:       core.Style{FontSize: 10.5, FontFamily: ui.Mono},
 						StyleFunc:   func() core.Style { return core.Style{Color: theme.StatusSuccess(cx.Dark())} },
 					},
 					core.Text{
-						ContentFunc: count(func(st *protocol.CheckoutStatus) string { return fmt.Sprintf("-%d", st.Deletions) }),
+						ContentFunc: count(func(st *protocol.CheckoutStatus) string { return "-" + strconv.Itoa(st.Deletions) }),
 						Style:       core.Style{FontSize: 10.5, FontFamily: ui.Mono},
 						StyleFunc:   func() core.Style { return core.Style{Color: theme.StatusDanger(cx.Dark())} },
 					},
@@ -657,12 +663,11 @@ func rowLineCounts(cx *core.Scope, item func() protocol.Workspace) core.Node {
 }
 
 // rowStatus is a row's last place: what the workspace waits on while it waits on the user, on other sessions or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active.
-func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() wsSessionSummary, isSelected func() bool, quiet func() core.Color) core.Node {
+func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() wsSessionSummary, isSelected func() bool, quiet func() core.Color, now func() time.Time) core.Node {
 	colors := ui.ColorsOf(cx)
-	now := usageview.MinuteClock(cx)
 	wsID := core.Untracked(cx, item).ID
 	text := core.NewMemo(cx, func() string {
-		return rowStatusTextFromSummary(cx, app, item(), summary(), kind(), now.Get(), shellkit.ShortDuration)
+		return rowStatusTextFromSummary(cx, app, item(), summary(), kind(), now(), shellkit.ShortDuration)
 	})
 	return core.Text{
 		TestID:      "ws-state-" + wsID,
@@ -828,10 +833,10 @@ func rowMenu(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 				}
 			},
 		},
-		sessionRefMenuItems(cx, app, item, summary),
+		sessionRefMenuItems(cx, app, item, summary, idx),
 		core.Show{
 			When: func() bool {
-				return app.ActiveNav.Get() == state.NavWorkspace && app.CanOpenWorkspaceInSplit(item().ID)
+				return app.ActiveNav.Get() == state.NavWorkspace && summary().canOpenInSplit(app.SelectedSessionID.Get)
 			},
 			Then: func(cx *core.Scope) core.Node {
 				return motion.MenuItem{

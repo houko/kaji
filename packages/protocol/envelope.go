@@ -56,6 +56,8 @@ type ServerFeatures struct {
 	ScriptRunTarget bool `json:"scriptRunTarget,omitempty"`
 	// RunningScripts means script.running.request lists the scripts that run in every workspace.
 	RunningScripts bool `json:"runningScripts,omitempty"`
+	// SessionFiles means session.files.request lists the files a session wrote or edited.
+	SessionFiles bool `json:"sessionFiles,omitempty"`
 	// ScriptOutput means script.output.request reads a script's output from an offset on.
 	ScriptOutput bool `json:"scriptOutput,omitempty"`
 	// ChildSessionModel means the daemon follows DaemonConfig.ChildSessionModel.
@@ -129,6 +131,8 @@ type ServerFeatures struct {
 	GitHost bool `json:"gitHost,omitempty"`
 	// IssueCards means a board card can be made from an issue (BoardCardUpsertRequest.Issue).
 	IssueCards bool `json:"issueCards,omitempty"`
+	// BoardProjects advertises the board.project.* requests.
+	BoardProjects bool `json:"boardProjects,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// SaveFileData advertises versioned uploads (FileBeginMeta.Save).

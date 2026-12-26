@@ -1411,6 +1411,12 @@ searchChatsWarnInvalid:
   message: "{token} is not a valid filter and is ignored"
 searchChatsWarnCommit:
   message: "commit: needs commit trailers, so it filters nothing yet"
+sessionFilesTitle:
+  message: "Files of this session"
+sessionFilesNone:
+  message: "This session has not changed any files yet."
+sessionFilesOlder:
+  message: "Only the {count} files changed last are listed."
 contentSearchTitle:
   message: Search in Files
 contentSearchPlaceholder:
@@ -2621,6 +2627,24 @@ boardBaseBranch:
   message: Base branch
 boardArchiveOnAccept:
   message: Archive the workspace when a card is accepted
+boardGithubProject:
+  message: "GitHub project"
+boardGithubProjectOther:
+  message: "Another project…"
+boardGithubProjectRef:
+  message: "Number, owner/number or address"
+  description: "Hint of the field that names a GitHub project of another owner."
+boardGithubProjectOpen:
+  message: "Open {project} on GitHub"
+boardGithubProjectSync:
+  message: "Sync with the GitHub project"
+boardGithubProjectFailed:
+  message: "The GitHub project was not synced: {error}"
+boardCardAddToProject:
+  message: "Add to the GitHub project"
+boardCardByHand:
+  message: "Start by hand"
+  description: "Badge of a planned card that auto-run leaves to the user."
 sidebarActiveFirst:
   message: Active-first sort
 sidebarHideAutomation:

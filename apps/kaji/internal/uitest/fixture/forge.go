@@ -22,13 +22,19 @@ esac
 // UseDemoGitLabForge puts a fake glab on PATH and gives every repository created by `git init` an origin on a demo gitlab.com project, through a git template directory whose config git copies into the new repository.
 func UseDemoGitLabForge(t *testing.T) {
 	t.Helper()
+	useDemoForge(t, "glab", fakeGlab, "https://gitlab.com/acme/rocket.git")
+}
+
+// useDemoForge puts script on PATH as the forge program name and origin into every new repository.
+func useDemoForge(t *testing.T, name, script, origin string) {
+	t.Helper()
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "glab"), []byte(fakeGlab), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	tpl := t.TempDir()
-	if err := os.WriteFile(filepath.Join(tpl, "config"), []byte("[remote \"origin\"]\n\turl = https://gitlab.com/acme/rocket.git\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(tpl, "config"), []byte("[remote \"origin\"]\n\turl = "+origin+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("GIT_TEMPLATE_DIR", tpl)

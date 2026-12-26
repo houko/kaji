@@ -156,7 +156,11 @@ func newControlRegisterCmd() *cobra.Command {
 			if err := cmdutil.CheckPRNumber(cmd.Flags(), prNumber); err != nil {
 				return err
 			}
-			return withControlCenter(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
+			timeout := cmdutil.WorktreeTimeout
+			if on == onAuto {
+				timeout = protocol.PlacedWorktreeTimeout
+			}
+			return withControlCenter(timeout, func(ctx context.Context, cl *client.Client) error {
 				switch {
 				case session != "":
 					// A session of another host is known by its whole ID only.
