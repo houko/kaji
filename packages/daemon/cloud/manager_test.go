@@ -518,6 +518,85 @@ func TestNothingIsCreatedWithoutTheRightApproval(t *testing.T) {
 	})
 }
 
+// eventsOf collects what a manager says about its nodes.
+func eventsOf(m *Manager) func() string {
+	var mu sync.Mutex
+	var got []string
+	m.o.OnEvent = func(typ string, c protocol.HookCloud) {
+		mu.Lock()
+		defer mu.Unlock()
+		s := strings.TrimPrefix(typ, "cloud.")
+		if c.Error != "" {
+			s += "(" + c.Error + ")"
+		}
+		if c.NodeID == "" || c.Provider != "aws" {
+			s += " of no node"
+		}
+		got = append(got, s)
+	}
+	return func() string {
+		mu.Lock()
+		defer mu.Unlock()
+		defer func() { got = nil }()
+		return strings.Join(got, ", ")
+	}
+}
+
+func TestNodeEvents(t *testing.T) {
+	check := func(t *testing.T, got, want string) {
+		t.Helper()
+		if got != want {
+			t.Errorf("events = %s; want %s", got, want)
+		}
+	}
+	bubble(t, func(t *testing.T, w *world, m *Manager) {
+		events := eventsOf(m)
+		order(t, m, protocol.CloudNodeSpec{}, "")
+		pass(time.Second)
+		check(t, events(), "approved, created, ready")
+		pass(2 * time.Hour)
+		check(t, events(), "destroyed")
+	})
+	t.Run("stuck", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world, m *Manager) {
+			events := eventsOf(m)
+			n := order(t, m, protocol.CloudNodeSpec{}, "")
+			pass(time.Second)
+			events()
+			w.set(func() { w.destroyErr = errors.New("denied") })
+			if err := m.Destroy(t.Context(), protocol.CloudDestroyRequest{NodeID: n.ID, Force: true}); err != nil {
+				t.Fatal(err)
+			}
+			pass(5 * time.Hour)
+			check(t, events(), "destroy_failed(denied)")
+			if err := m.Destroy(t.Context(), protocol.CloudDestroyRequest{NodeID: n.ID, Forget: true}); err != nil {
+				t.Fatal(err)
+			}
+			check(t, events(), "destroy_failed(It was forgotten before the provider said that its machine is gone: denied)")
+		})
+	})
+	for name, c := range map[string]struct {
+		set  func(*world)
+		want string
+	}{
+		"create":  {func(w *world) { w.createErr = errors.New("no capacity") }, "no capacity"},
+		"install": {func(w *world) { w.installErr = errors.New("no space left") }, "no space left"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			bubble(t, func(t *testing.T, w *world, m *Manager) {
+				events := eventsOf(m)
+				w.set(func() { c.set(w) })
+				order(t, m, protocol.CloudNodeSpec{}, "")
+				pass(time.Hour)
+				got := events()
+				if strings.Count(got, "step_failed(") != 1 || !strings.Contains(got, c.want) || strings.Contains(got, "ready") {
+					t.Errorf("events = %s", got)
+				}
+			})
+		})
+	}
+}
+
 func TestFailedNodeCostsNothing(t *testing.T) {
 	for name, c := range map[string]struct {
 		set  func(*world)

@@ -123,6 +123,12 @@ func TestSwarmEndsWhenItsMoneyIsSpent(t *testing.T) {
 func TestSwarmEndsWhenItsTimeIsOver(t *testing.T) {
 	m, st, _ := budgetManager(t, protocol.DaemonConfig{})
 	m.SetSwarmBudgetClock(5*time.Millisecond, 100*time.Millisecond)
+	stops := make(chan *protocol.TurnLimit, 10)
+	m.Subscribe("budget-test", Listener{OnSwarm: func(_ protocol.SwarmEvent, stop *protocol.TurnLimit) {
+		if stop != nil {
+			stops <- stop
+		}
+	}})
 	lead := budgetSession(t, m, "", "Lead")
 	w := budgetSession(t, m, lead.ID, "a")
 	sw, err := m.OpenSwarm(store.Swarm{CallerSessionID: lead.ID, MaxMinutes: 5}, []store.SwarmTask{{Title: "a", Prompt: "p"}, {Title: "b", Prompt: "p"}})
@@ -157,6 +163,12 @@ func TestSwarmEndsWhenItsTimeIsOver(t *testing.T) {
 	})
 	if got := eventKinds(t, st, "a"); got != "queued started stopped" {
 		t.Errorf("log: %s", got)
+	}
+	if len(stops) != 1 {
+		t.Fatalf("the budget was reported %d times", len(stops))
+	}
+	if stop := <-stops; stop.Limit != 5 {
+		t.Errorf("stop = %+v", stop)
 	}
 }
 

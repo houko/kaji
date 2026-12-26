@@ -157,6 +157,17 @@ func TestUpdaterCheckErrorIsNoFailure(t *testing.T) {
 	}
 }
 
+func TestUpdaterSaysWhatItDoes(t *testing.T) {
+	f := &fakeReleases{latest: "0.1.0.6", replaceErr: errors.New("bad signature")}
+	u := f.updater(t.TempDir(), "0.1.0.5")
+	var got []string
+	u.Changed = func(st protocol.AutoUpdateStatus) { got = append(got, st.State+" "+st.Latest) }
+	u.Step(t.Context())
+	if !slices.Equal(got, []string{protocol.AutoUpdateInstalling + " 0.1.0.6", protocol.AutoUpdateFailed + " 0.1.0.6"}) {
+		t.Fatalf("changes = %q", got)
+	}
+}
+
 func TestUpdaterConfirmsOnlyTheRunningVersion(t *testing.T) {
 	home := t.TempDir()
 	f := &fakeReleases{latest: "0.1.0.6"}

@@ -42,7 +42,9 @@ func (b *hostBench) after(d time.Duration) {
 	b.d.hostEvents.check(b.t.Context(), b.now)
 }
 
-func session(id string) *protocol.HookSession { return &protocol.HookSession{ID: id, Provider: "demo"} }
+func sessionRef(id string) *protocol.HookSession {
+	return &protocol.HookSession{ID: id, Provider: "demo"}
+}
 
 func TestProvidersAreReportedOnceTheyStayChanged(t *testing.T) {
 	b := newHostBench(t, "[host.provider_lost, host.provider_ready]")
@@ -249,7 +251,7 @@ func TestPlacementIsReported(t *testing.T) {
 	defer cancel()
 	here, there, _ := newPlacedHosts(t, ctx, 4)
 	url, events := hookReceiver(t)
-	for key, value := range map[string]any{"control_center.webhook_url": url, "control_center.events": "[placement.queued, placement.dispatched, placement.failed]", "control_center.enabled": true} {
+	for key, value := range map[string]any{"control_center.webhook_url": url, "control_center.events": []string{"placement.queued", "placement.dispatched", "placement.failed"}, "control_center.enabled": true} {
 		if _, err := here.cfgMgr.SetConfigValue(key, value); err != nil {
 			t.Fatal(err)
 		}
@@ -291,7 +293,7 @@ func TestControlCenterReportsTheLifeOfASession(t *testing.T) {
 	now := time.Now().UTC()
 	report := func(typ, state, phase, activity string) {
 		p := &protocol.SessionProgress{Phase: phase, Activity: activity, ReportedAt: &now}
-		b.host(protocol.HookEvent{Type: typ, Time: time.Now(), Session: session("a"), State: state, Progress: p})
+		b.host(protocol.HookEvent{Type: typ, Time: time.Now(), Session: sessionRef("a"), State: state, Progress: p})
 	}
 	b.state("a", protocol.HookStateRunning, nil)
 	b.want("new", "session.created a")
@@ -322,7 +324,7 @@ func TestControlCenterReportsTheLifeOfASession(t *testing.T) {
 		return protocol.ControlNeed{RequestID: id, SessionNeed: protocol.SessionNeed{Kind: kind, Text: "Bash: make ship", Since: now.Add(-time.Hour)}}
 	}
 	asks := func(typ string, needs ...protocol.ControlNeed) {
-		b.host(protocol.HookEvent{Type: typ, Session: session("a"), State: protocol.HookStateNeedsInput, NeedsInputSince: &needs[0].Since, Needs: needs})
+		b.host(protocol.HookEvent{Type: typ, Session: sessionRef("a"), State: protocol.HookStateNeedsInput, NeedsInputSince: &needs[0].Since, Needs: needs})
 	}
 	asks(protocol.HookSessionState, need("p", protocol.NeedApproval))
 	asks(protocol.HookSessionPermission, need("p", protocol.NeedApproval))
@@ -338,8 +340,48 @@ func TestControlCenterReportsTheLifeOfASession(t *testing.T) {
 	b.state("a", protocol.HookStateArchived, nil)
 	b.state("a", protocol.HookStateArchived, nil)
 	b.want("gone", "session.archived a")
-	b.host(protocol.HookEvent{Type: protocol.HookSessionCreated, Session: session("b")})
+	b.host(protocol.HookEvent{Type: protocol.HookSessionCreated, Session: sessionRef("b")})
 	b.want("what the center derives itself")
+}
+
+// What changed while a host was away is told as if it had been heard.
+func TestControlCenterReportsTheLifeOfASessionMeanwhile(t *testing.T) {
+	b := newFilterBench(t, "[session.created, session.phase, session.progress, session.permission_requested, session.question, session.idle, session.archived]")
+	in := func(id, state, phase string, requests ...protocol.ControlNeed) protocol.ControlSession {
+		s := protocol.ControlSession{HookSession: *sessionRef(id), State: state, Requests: requests}
+		if phase != "" {
+			s.Progress = &protocol.SessionProgress{Phase: phase}
+		}
+		if len(requests) > 0 {
+			s.NeedsInputSince = &requests[0].Since
+		}
+		return s
+	}
+	back := func(sessions ...protocol.ControlSession) {
+		b.c.mu.Lock()
+		defer b.c.mu.Unlock()
+		b.c.reconcileLocked(b.h, protocol.ControlWatchResponse{Sessions: sessions})
+	}
+	ask := func(id string) protocol.ControlNeed {
+		return protocol.ControlNeed{RequestID: id, SessionNeed: protocol.SessionNeed{Kind: protocol.NeedApproval, Text: "Bash: make ship", Since: time.Now().UTC()}}
+	}
+	back(in("a", protocol.HookStateRunning, "implementing"))
+	b.want("new", "session.created a")
+	back(in("a", protocol.HookStateRunning, "implementing"))
+	b.want("nothing new")
+	back(in("a", protocol.HookStateRunning, "testing"))
+	b.want("another phase", "session.phase a")
+	first := ask("p")
+	back(in("a", protocol.HookStateNeedsInput, "testing", first))
+	b.want("a permission", "session.permission_requested a")
+	back(in("a", protocol.HookStateNeedsInput, "testing", first))
+	b.want("the same permission")
+	back(in("a", protocol.HookStateNeedsInput, "testing", ask("q")))
+	b.want("another permission", "session.permission_requested a")
+	back(in("a", protocol.HookStateDone, "testing"))
+	b.want("done", "session.idle a")
+	back()
+	b.want("gone", "session.archived a")
 }
 
 func TestControlCenterPassesOnHostEvents(t *testing.T) {

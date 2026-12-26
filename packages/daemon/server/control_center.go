@@ -477,7 +477,7 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 	if ev.ID == "" {
 		ev.ID, ev.Time = uuid.NewString(), time.Now().UTC()
 	}
-	asked := false
+	asked, archived := false, false
 	switch ev.Type {
 	case protocol.HookSessionStarted:
 		if s, ok := h.sessions[ev.Session.ID]; ok && h.reportsProgress {
@@ -506,6 +506,7 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 		last, known := h.sessions[ev.Session.ID]
 		asked = ev.NeedsInputSince != nil && sameTime(last.WaitingSince(), ev.NeedsInputSince) && !newNeed(last.Progress, ev.Progress)
 		if ev.State == protocol.HookStateArchived {
+			archived = known
 			delete(h.sessions, ev.Session.ID)
 		} else {
 			next := protocol.ControlSession{HookSession: *ev.Session, State: ev.State, NeedsInputSince: ev.NeedsInputSince, Progress: ev.Progress}
@@ -559,7 +560,7 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 		h.gc = ev.GC
 	}
 	c.sendLocked(h, ev)
-	if ev.Type == protocol.HookSessionState && ev.State == protocol.HookStateArchived {
+	if archived {
 		delete(h.progressSent, ev.Session.ID)
 		ev.Type, ev.ID = protocol.HookSessionArchived, uuid.NewString()
 		c.sendLocked(h, ev)
@@ -847,12 +848,15 @@ func (c *controlCenter) watching(h *controlHost, cli *client.Client, res protoco
 }
 
 func (c *controlCenter) reconcileLocked(h *controlHost, res protocol.ControlWatchResponse) {
-	gone := h.sessions
-	h.sessions = map[string]protocol.ControlSession{}
+	gone := maps.Clone(h.sessions)
 	for _, s := range res.Sessions {
 		last, known := gone[s.ID]
 		delete(gone, s.ID)
-		if s.State == last.State {
+		if known && s.State == last.State {
+			if s.Progress != nil && !s.Progress.Equal(last.Progress) {
+				c.emitLocked(h, protocol.HookEvent{Type: protocol.HookSessionProgress, Session: &s.HookSession, State: s.State, Progress: s.Progress})
+			}
+			c.requestsLocked(h, s, last)
 			h.put(s, last, time.Now())
 			continue
 		}
@@ -870,9 +874,7 @@ func (c *controlCenter) changedLocked(h *controlHost, s, last protocol.ControlSe
 		ev.Needs = s.AllNeeds()
 	}
 	c.emitLocked(h, ev)
-	for _, n := range newRequests(last.Requests, s.Requests) {
-		c.sendLocked(h, protocol.HookEvent{ID: uuid.NewString(), Time: time.Now().UTC(), Type: protocol.HookSessionPermission, Session: &s.HookSession, State: s.State, NeedsInputSince: &n.Since, Needs: []protocol.ControlNeed{n}})
-	}
+	c.requestsLocked(h, s, last)
 	if s.State == protocol.HookStateFailed {
 		ev.Type = protocol.HookSessionFailed
 		c.emitLocked(h, ev)
@@ -880,6 +882,13 @@ func (c *controlCenter) changedLocked(h *controlHost, s, last protocol.ControlSe
 	if known && s.State == protocol.HookStateDone {
 		ev.Type = protocol.HookSessionIdle
 		c.emitLocked(h, ev)
+	}
+}
+
+// requestsLocked reports the permissions that a session asked for since last, whose events are lost.
+func (c *controlCenter) requestsLocked(h *controlHost, s, last protocol.ControlSession) {
+	for _, n := range newRequests(last.Requests, s.Requests) {
+		c.sendLocked(h, protocol.HookEvent{ID: uuid.NewString(), Time: time.Now().UTC(), Type: protocol.HookSessionPermission, Session: &s.HookSession, State: s.State, NeedsInputSince: &n.Since, Needs: []protocol.ControlNeed{n}})
 	}
 }
 
