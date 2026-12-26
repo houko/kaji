@@ -17,7 +17,7 @@ import (
 )
 
 func addProjectSettingsCommands(project *cobra.Command) {
-	project.AddCommand(newProjectShowCmd(), newProjectUpdateCmd(), newProjectDirsCmd())
+	project.AddCommand(newProjectShowCmd(), newProjectUpdateCmd(), newProjectSetupCmd(), newProjectDirsCmd())
 }
 
 func printProjectSettings(p protocol.Project) {
@@ -59,6 +59,47 @@ func newProjectShowCmd() *cobra.Command {
 			})
 		},
 	}
+}
+
+func newProjectSetupCmd() *cobra.Command {
+	var use bool
+	cmd := &cobra.Command{
+		Use:   "suggest-setup <project-id>",
+		Short: "Show the command that installs a project's dependencies in its new worktrees",
+		Long:  "Show the command that installs a project's dependencies in its new worktrees, judged by its lockfiles. Nothing runs; --use saves it as the project's setup command, which then runs in every new worktree.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				p, err := findProject(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				if !cl.ServerInfo().Features.ProjectSetupSuggest {
+					return errors.New("this daemon is too old to suggest a setup command")
+				}
+				command, err := cl.SuggestProjectSetup(ctx, p.ID)
+				if err != nil {
+					return err
+				}
+				if use {
+					if command == "" {
+						return errors.New("there is no setup command to suggest for this project")
+					}
+					p.WorktreeSetup = command
+					saved, err := cl.UpdateProject(ctx, p)
+					if err != nil {
+						return err
+					}
+					printProjectSettings(saved.Project)
+					return nil
+				}
+				cmdutil.PrintOutput(protocol.ProjectSetupSuggestResponse{Command: command}, func() { fmt.Println(cmdutil.OrDash(command)) })
+				return nil
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&use, "use", false, "Save it as the project's setup command")
+	return cmd
 }
 
 func newProjectUpdateCmd() *cobra.Command {
