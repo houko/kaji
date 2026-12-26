@@ -127,8 +127,16 @@ func TestWorkspaceCleanupFinishedSwarmWorkers(t *testing.T) {
 	newSession("", shared, nil)
 	expect(shared, false)
 	painter := workspace("swarm/painter", base, lead.ID)
-	newSession("", painter, map[string]string{session.LabelSwarm: lead.ID, protocol.LabelCanvas: lead.ID})
-	expect(painter, false)
+	newSession("", painter, map[string]string{session.LabelSwarm: lead.ID, protocol.LabelCanvas: lead.ID, protocol.LabelPainter: "true"})
+	expect(painter, true)
+	pointed := workspace("swarm/pointed", base, lead.ID)
+	newSession("", pointed, map[string]string{session.LabelSwarm: lead.ID, protocol.LabelCanvas: lead.ID})
+	commit(pointed)
+	expect(pointed, false)
+	// The lead of these painters shared its own workspace with them and is deleted.
+	sharedCanvas := workspace("swarm/shared-canvas", base, "")
+	newSession("", sharedCanvas, map[string]string{session.LabelSwarm: elsewhere, protocol.LabelCanvas: elsewhere})
+	expect(sharedCanvas, false)
 	none := workspace("feat/no-session", base, lead.ID)
 	expect(none, false)
 

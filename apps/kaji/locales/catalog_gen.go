@@ -820,6 +820,7 @@ var Parameters = map[string][]string{
 	"TrayLaterCount":                    {"count"},
 	"LaterNotSent":                      {"error_"},
 	"ExplorerDropHint":                  {"folder"},
+	"ExplorerMoveTo":                    {"folder"},
 	"ExplorerAddProgress":               {"name", "number", "count"},
 	"ExplorerAddFailed":                 {"count"},
 	"ExplorerAddFailedMore":             {"count"},
@@ -1488,6 +1489,7 @@ type Translation struct {
 	TrayLaterCount                    func(count int) string
 	LaterNotSent                      func(error_ string) string
 	ExplorerDropHint                  func(folder string) string
+	ExplorerMoveTo                    func(folder string) string
 	ExplorerAddProgress               func(name string, number string, count string) string
 	ExplorerAddFailed                 func(count int) string
 	ExplorerAddFailedMore             func(count int) string
@@ -2584,6 +2586,7 @@ const (
 	textCleanupReasonScheduleRun
 	textCleanupReasonArenaLane
 	textCleanupReasonSwarmWorker
+	textCleanupReasonArchived
 	textCleanupReasonManual
 	textCleanupKeepNotRemovable
 	textCleanupKeepProjectOff
@@ -5515,6 +5518,7 @@ const (
 	textLaterWithdraw
 	textReferenceCopy
 	textExplorerAddFiles
+	textExplorerMoveToTop
 	textExplorerAddPreparing
 	textExplorerAddStop
 	textExplorerAddRetry
@@ -6605,6 +6609,7 @@ var keyOfText = [numTexts]string{
 	"cleanupReasonScheduleRun",
 	"cleanupReasonArenaLane",
 	"cleanupReasonSwarmWorker",
+	"cleanupReasonArchived",
 	"cleanupReasonManual",
 	"cleanupKeepNotRemovable",
 	"cleanupKeepProjectOff",
@@ -9536,6 +9541,7 @@ var keyOfText = [numTexts]string{
 	"laterWithdraw",
 	"referenceCopy",
 	"explorerAddFiles",
+	"explorerMoveToTop",
 	"explorerAddPreparing",
 	"explorerAddStop",
 	"explorerAddRetry",
@@ -10624,6 +10630,7 @@ Inactive
 Finished schedule run
 Finished arena lane
 Finished swarm worker
+Archived a while ago
 Picked by hand
 Main checkout
 Cleanup is off for this project
@@ -13493,7 +13500,7 @@ Not signed in
 Sign-in could not be checked
 Canvas
 Show names
-No swarm is painting in this workspace.
+No swarm has a canvas in this workspace.
 The canvas could not be loaded.
 Nodes
 Active
@@ -13555,6 +13562,7 @@ Message withdrawn
 Withdraw message
 Copy as reference
 Add files…
+Move to top level
 Getting the files ready…
 Stop
 Try again
@@ -14643,6 +14651,7 @@ PR がマージ済み
 完了したスケジュール実行
 完了したアリーナのレーン
 完了したスウォームのワーカー
+アーカイブから日数が経過
 手動で選択
 メインのチェックアウト
 このプロジェクトはクリーンアップがオフです
@@ -17512,7 +17521,7 @@ API キー
 サインインの状態を確認できません
 キャンバス
 名前を表示
-このワークスペースで描いているスウォームはありません。
+このワークスペースにはスウォームのキャンバスがありません。
 キャンバスを読み込めませんでした。
 ノード
 稼働中
@@ -17574,6 +17583,7 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 予約した送信を取り消す
 参照としてコピー
 ファイルを追加…
+最上位へ移動
 ファイルを準備しています…
 停止
 再試行
@@ -18662,6 +18672,7 @@ PR 已合并
 已结束的定时任务
 已结束的竞技场分支
 已结束的蜂群工作者
+归档已久
 手动选择
 主检出目录
 此项目已关闭清理
@@ -21531,7 +21542,7 @@ API key
 无法确认登录状态
 画布
 显示名称
-此工作区中没有正在绘画的蜂群。
+此工作区中没有蜂群的画布。
 无法加载画布。
 节点
 运行中
@@ -21593,6 +21604,7 @@ CPU 上限
 撤回定时消息
 复制为引用
 添加文件…
+移到最上层
 正在准备文件…
 停止
 重试
@@ -22323,6 +22335,7 @@ func init() {
 		i18n.MessageSpec{Key: "trayLaterCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "laterNotSent", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerDropHint", Params: []i18n.Param{{Name: "folder", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "explorerMoveTo", Params: []i18n.Param{{Name: "folder", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerAddProgress", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "number", Kind: i18n.ParamString}, {Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerAddFailed", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "explorerAddFailedMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -24307,6 +24320,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ExplorerDropHint != nil {
 		s.ExplorerDropHint = t.ExplorerDropHint
+	}
+	if t.ExplorerMoveTo != nil {
+		s.ExplorerMoveTo = t.ExplorerMoveTo
 	}
 	if t.ExplorerAddProgress != nil {
 		s.ExplorerAddProgress = t.ExplorerAddProgress
@@ -40716,6 +40732,13 @@ func CleanupReasonSwarmWorker(cx *core.Scope) string {
 func (msgs Messages) CleanupReasonSwarmWorker() string {
 	return msgs.text(textCleanupReasonSwarmWorker)
 }
+
+// CleanupReasonArchived says "Archived a while ago"
+// in the language the app shows under cx.
+func CleanupReasonArchived(cx *core.Scope) string { return textFor(cx, textCleanupReasonArchived) }
+
+// CleanupReasonArchived is the package's CleanupReasonArchived in the language of msgs.
+func (msgs Messages) CleanupReasonArchived() string { return msgs.text(textCleanupReasonArchived) }
 
 // CleanupReasonManual says "Picked by hand"
 // in the language the app shows under cx.
@@ -85519,7 +85542,7 @@ func PaneCanvas(cx *core.Scope) string { return textFor(cx, textPaneCanvas) }
 // PaneCanvas is the package's PaneCanvas in the language of msgs.
 func (msgs Messages) PaneCanvas() string { return msgs.text(textPaneCanvas) }
 
-// CanvasPainting says "{count, plural, one {# painter at work} other {# painters at work}}"
+// CanvasPainting says "{count, plural, one {# worker at work} other {# workers at work}}"
 // in the language the app shows under cx.
 func CanvasPainting(cx *core.Scope, count int) string { return For(cx).CanvasPainting(count) }
 
@@ -85559,10 +85582,10 @@ func (msgs Messages) CanvasPainting(count int) string {
 			switch i18n.Cardinal("en", float64(count)) {
 			case i18n.One:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" painter at work")
+				b.WriteString(" worker at work")
 			default:
 				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
-				b.WriteString(" painters at work")
+				b.WriteString(" workers at work")
 			}
 			return b.String()
 		case "ja":
@@ -85570,7 +85593,7 @@ func (msgs Messages) CanvasPainting(count int) string {
 			switch i18n.Cardinal("ja", float64(count)) {
 			default:
 				b.WriteString(i18n.FormatNumber("ja", float64(count)))
-				b.WriteString("人が描画中")
+				b.WriteString("人が作業中")
 			}
 			return b.String()
 		case "zh-Hans":
@@ -85578,7 +85601,7 @@ func (msgs Messages) CanvasPainting(count int) string {
 			switch i18n.Cardinal("zh-Hans", float64(count)) {
 			default:
 				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
-				b.WriteString(" 位画师正在绘制")
+				b.WriteString(" 个成员正在工作")
 			}
 			return b.String()
 		}
@@ -85644,7 +85667,7 @@ func (msgs Messages) CanvasLeft(count int) string {
 			switch i18n.Cardinal("zh-Hans", float64(count)) {
 			default:
 				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
-				b.WriteString(" 位已完成")
+				b.WriteString(" 个已完成")
 			}
 			return b.String()
 		}
@@ -85658,7 +85681,7 @@ func CanvasNames(cx *core.Scope) string { return textFor(cx, textCanvasNames) }
 // CanvasNames is the package's CanvasNames in the language of msgs.
 func (msgs Messages) CanvasNames() string { return msgs.text(textCanvasNames) }
 
-// CanvasNone says "No swarm is painting in this workspace."
+// CanvasNone says "No swarm has a canvas in this workspace."
 // in the language the app shows under cx.
 func CanvasNone(cx *core.Scope) string { return textFor(cx, textCanvasNone) }
 
@@ -87473,6 +87496,58 @@ func (msgs Messages) ExplorerDropHint(folder string) string {
 		}
 	}
 }
+
+// ExplorerMoveTo says "Move to {folder}"
+// in the language the app shows under cx.
+func ExplorerMoveTo(cx *core.Scope, folder string) string { return For(cx).ExplorerMoveTo(folder) }
+
+// ExplorerMoveTo is the package's ExplorerMoveTo in the language of msgs.
+func (msgs Messages) ExplorerMoveTo(folder string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerMoveTo(folder))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "explorerMoveTo", folder); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ExplorerMoveTo; f != nil {
+					return f(folder)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "explorerMoveTo", folder); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ExplorerMoveTo; f != nil {
+					return f(folder)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Move to " + msgs.arg(folder)
+		case "ja":
+			return folder + " へ移動"
+		case "zh-Hans":
+			return "移到 " + folder
+		}
+	}
+}
+
+// ExplorerMoveToTop says "Move to top level"
+// in the language the app shows under cx.
+func ExplorerMoveToTop(cx *core.Scope) string { return textFor(cx, textExplorerMoveToTop) }
+
+// ExplorerMoveToTop is the package's ExplorerMoveToTop in the language of msgs.
+func (msgs Messages) ExplorerMoveToTop() string { return msgs.text(textExplorerMoveToTop) }
 
 // ExplorerAddPreparing says "Getting the files ready…"
 // in the language the app shows under cx.
