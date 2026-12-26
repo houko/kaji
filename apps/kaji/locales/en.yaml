@@ -2571,6 +2571,8 @@ boardCardMoveLeft:
   message: Move left
 boardCardMoveRight:
   message: Move right
+boardCardOpenIssue:
+  message: "Open issue {ref}"
 boardProject:
   message: Project
 boardSelect:
@@ -2783,6 +2785,10 @@ gitIssuesEmpty:
   message: No open issues loaded (requires gh, glab, or tea signed in to this repository's forge)
 gitIssueStartWorktree:
   message: Start Worktree
+gitIssueToBoard:
+  message: Add to Board
+gitIssueOnBoard:
+  message: On the Board
 gitChecksSendSession:
   message: Send Failing Checks to Session
 settingsAccess:
@@ -4706,6 +4712,10 @@ settingsUsageLimitAutoResume:
   message: Continue after usage limits reset
 settingsUsageLimitAutoResumeDetail:
   message: When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets
+settingsFailedChecks:
+  message: Send failed checks to the session
+settingsFailedChecksDetail:
+  message: "When checks fail on a pull request that a session opened, the session starts on them, at most three times in a row"
 settingsReviewAutoSend:
   message: Send review findings automatically
 settingsReviewAutoSendDetail:
@@ -6118,6 +6128,10 @@ eventLockGranted:
   message: "Got the lock {name}"
 eventLockLost:
   message: "Lost the lock {name}"
+eventChecksFailed:
+  message: "Checks failed on {name}"
+eventChecksGivenUp:
+  message: "The checks of {name} still fail after three tries. Write to the session to go on."
 eventShowMessage:
   message: "Show message"
 chatTurnTook:

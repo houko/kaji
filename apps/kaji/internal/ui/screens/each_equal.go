@@ -204,7 +204,8 @@ func equalBoardCard(a, b protocol.BoardCard) bool {
 		equalTime(a.CreatedAt, b.CreatedAt) &&
 		equalTime(a.UpdatedAt, b.UpdatedAt) &&
 		equalTimePtr(a.StartedAt, b.StartedAt) &&
-		equalTimePtr(a.FinishedAt, b.FinishedAt)
+		equalTimePtr(a.FinishedAt, b.FinishedAt) &&
+		equalPtr(a.Issue, b.Issue)
 }
 
 func equalQueuedMessage(a, b protocol.QueuedMessage) bool {

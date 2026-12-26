@@ -3,6 +3,7 @@ package protocol
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -100,6 +101,37 @@ type BoardCard struct {
 	UpdatedAt   time.Time            `json:"updatedAt,omitzero"`
 	StartedAt   *time.Time           `json:"startedAt,omitempty"`
 	FinishedAt  *time.Time           `json:"finishedAt,omitempty"`
+	// Issue is the issue the card was made from.
+	Issue *BoardCardIssue `json:"issue,omitempty"`
+}
+
+// BoardCardIssue names the issue of a forge or tracker that a card stands for.
+type BoardCardIssue struct {
+	Provider   string `json:"provider,omitempty"`
+	Identifier string `json:"identifier,omitempty"` // a tracker's key, such as ENG-42
+	Number     int    `json:"number,omitempty"`
+	URL        string `json:"url,omitempty"`
+}
+
+// BoardCardIssueOf names issue.
+func BoardCardIssueOf(issue ForgeIssue) BoardCardIssue {
+	return BoardCardIssue{Provider: issue.Provider, Identifier: issue.Identifier, Number: issue.Number, URL: issue.URL}
+}
+
+// Ref is how the issue is referred to: its key, or #number.
+func (i BoardCardIssue) Ref() string {
+	if i.Identifier != "" {
+		return i.Identifier
+	}
+	return "#" + strconv.Itoa(i.Number)
+}
+
+// Same reports whether both name one issue. The address tells, since numbers repeat from repository to repository; an issue without one is told by its tracker and reference.
+func (i BoardCardIssue) Same(o BoardCardIssue) bool {
+	if i.URL != "" && o.URL != "" {
+		return strings.EqualFold(strings.TrimRight(i.URL, "/"), strings.TrimRight(o.URL, "/"))
+	}
+	return i.Provider == o.Provider && strings.EqualFold(i.Ref(), o.Ref())
 }
 
 // Started reports whether the card has its session, or is getting one.
@@ -144,6 +176,8 @@ type BoardCardListResponse struct {
 // BoardCardUpsertRequest adds a card to To do (no ID) or edits a card's title, prompt, attachments and session overrides; status, order and run state change only through their own requests.
 type BoardCardUpsertRequest struct {
 	Card BoardCard `json:"card"`
+	// Issue makes the new card from an issue: an empty title is the issue's, and an empty prompt the project's issue prompt filled with it. When a board of the project already has a card for the issue, that card is the answer and none is added.
+	Issue *ForgeIssue `json:"issue,omitempty"`
 }
 
 type BoardCardDeleteRequest struct {

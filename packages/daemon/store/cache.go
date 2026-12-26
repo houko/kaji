@@ -1661,6 +1661,9 @@ func cloneBoardCard(c protocol.BoardCard) protocol.BoardCard {
 	if c.FinishedAt != nil {
 		c.FinishedAt = cloneTimePtr(c.FinishedAt)
 	}
+	if c.Issue != nil {
+		c.Issue = new(*c.Issue)
+	}
 	return c
 }
 

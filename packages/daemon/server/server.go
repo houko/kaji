@@ -1238,6 +1238,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ScriptOutput:             true,
 			ChildSessionModel:        true,
 			BackupModels:             true,
+			SendFailedChecks:         true,
 			DispatchAttachments:      true,
 			TaskRules:                true,
 			IdempotentArena:          true,
@@ -1273,6 +1274,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ProjectImport:            true,
 			DemoWorkspace:            true,
 			GitHost:                  true,
+			IssueCards:               true,
 			SessionBrief:             true,
 			SaveFileData:             true,
 			Deploy:                   true,
@@ -2527,6 +2529,8 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			Body  string `json:"body"`
 			Base  string `json:"base"`
 			Draft bool   `json:"draft"`
+			// SessionID is the session that is to follow the change request, if any.
+			SessionID string `json:"sessionId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
 		if strings.TrimSpace(req.Title) == "" || strings.TrimSpace(req.Body) == "" {
@@ -2544,6 +2548,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		}
 		pr, err := d.git.CreateChangeRequest(ctx, req.Cwd, req.Title, req.Body, req.Base, req.Draft)
 		d.sendSessionReply(client, protocol.MsgCheckoutPRCreateResp, sm.RequestID, pr, err)
+		if err == nil && pr != nil && req.SessionID != "" {
+			d.cr.followOpenedChangeRequest(req.SessionID, pr.URL)
+		}
 
 	case protocol.MsgCheckoutPRMergeReq:
 		var req struct {

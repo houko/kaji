@@ -72,6 +72,12 @@ func (d *Daemon) newChangeRequestRuntime(interval time.Duration) *changeRequestR
 			_, err := d.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text})
 			return err
 		},
+		Checks: prwatch.Checks{
+			Enabled: func() bool { return d.cfgMgr.Config().SendFailedChecks },
+			Ready:   d.sessions.ReadyForChecks,
+			Send:    d.sessions.SendFailedChecks,
+			GiveUp:  d.sessions.NoteChecksGivenUp,
+		},
 		OnStatus: func(url string, st protocol.ChangeRequestStatus, err error) { rt.applyPRRefStatus(url, st, err) },
 		Logf:     log.Printf,
 		OnChange: rt.broadcastWatches,

@@ -114,7 +114,7 @@ func newPRCreateCmd() *cobra.Command {
 						text = gen.Body
 					}
 				}
-				pr, err := cl.CreatePR(ctx, cwd, title, text, base, draft)
+				pr, err := cl.CreatePR(ctx, cwd, title, text, base, draft, "")
 				if err != nil {
 					return err
 				}
