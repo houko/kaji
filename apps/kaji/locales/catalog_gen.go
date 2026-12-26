@@ -3709,6 +3709,7 @@ const (
 	textChatDisplayFull
 	textChatDisplayCollapseToolCalls
 	textChatDisplayCollapseTurns
+	textDocumentOutline
 	textChatOutlineTitle
 	textChatOutlineDescription
 	textToolGroupThought
@@ -7667,6 +7668,7 @@ var keyOfText = [numTexts]string{
 	"chatDisplayFull",
 	"chatDisplayCollapseToolCalls",
 	"chatDisplayCollapseTurns",
+	"documentOutline",
 	"chatOutlineTitle",
 	"chatOutlineDescription",
 	"toolGroupThought",
@@ -11623,6 +11625,7 @@ How much of a session's work the chat shows
 Full
 Collapse tool calls
 Collapse turns
+Outline
 Chat outline
 Show an outline for jumping between prompts
 Thought
@@ -15579,6 +15582,7 @@ Kaji はまだほかのアプリのウインドウを見られません。シス
 すべて
 ツール呼び出しを折りたたむ
 ターンを折りたたむ
+アウトライン
 チャットのアウトライン
 プロンプト間を移動するためのアウトラインを表示します
 思考
@@ -19535,6 +19539,7 @@ Kaji 还不能看到其他应用的窗口。请在系统设置中允许，然后
 完整
 折叠工具调用
 折叠轮次
+大纲
 聊天大纲
 显示用于在提示词之间跳转的大纲
 已思考
@@ -60690,6 +60695,13 @@ func ChatDisplayCollapseTurns(cx *core.Scope) string {
 func (msgs Messages) ChatDisplayCollapseTurns() string {
 	return msgs.text(textChatDisplayCollapseTurns)
 }
+
+// DocumentOutline says "Outline"
+// in the language the app shows under cx.
+func DocumentOutline(cx *core.Scope) string { return textFor(cx, textDocumentOutline) }
+
+// DocumentOutline is the package's DocumentOutline in the language of msgs.
+func (msgs Messages) DocumentOutline() string { return msgs.text(textDocumentOutline) }
 
 // ChatOutlineTitle says "Chat outline"
 // in the language the app shows under cx.

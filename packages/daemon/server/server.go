@@ -3053,9 +3053,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash, webhook, center, rollout := c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout
+			passHash, webhook, center, rollout, clouds := c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout, c.Cloud
 			*c = next
-			c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout = passHash, webhook, center, rollout
+			c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout, c.Cloud = passHash, webhook, center, rollout, clouds
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)

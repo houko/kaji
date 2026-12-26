@@ -5267,6 +5267,8 @@ chatDisplayCollapseToolCalls:
   message: ツール呼び出しを折りたたむ
 chatDisplayCollapseTurns:
   message: ターンを折りたたむ
+documentOutline:
+  message: "アウトライン"
 chatOutlineTitle:
   message: チャットのアウトライン
 chatOutlineDescription:

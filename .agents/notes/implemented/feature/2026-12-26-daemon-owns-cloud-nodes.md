@@ -15,6 +15,9 @@ A daemon creates virtual machines at AWS, Google Cloud, Azure, Alibaba Cloud, Te
 - **Money needs an approval.** `cloud.node.quote.request` resolves every default and prices the machine. `cloud.node.approve.request` names the quote and must repeat its price and currency, or accept explicitly that the price is unknown. A quote is good for one node and 15 minutes. The approval is the only message that spends money, needs `PermDaemonManage`, and is refused by a practice daemon.
 - **An agent does not approve.** The CLI refuses `approve` and `create` when `KAJI_SESSION_ID` is set, and no MCP tool exists for cloud nodes. This guards against eagerness; it is no security boundary, because a program with the user's rights can clear the variable.
 - **Credentials stay in the daemon's sealed secrets.** No message returns them, and none reach a node. The setup script can hold sign-ins, so it is sealed as well, goes over SSH and is deleted once it ran. The host key pair is made before the machine and pinned, so the first connection is verified already. Its private half is in the user data, which programs on the node can read.
+- **Every provider has a daily budget of its own**, 30 USD by default. Spending at one provider never uses up another's. An approval is refused when the provider's machines, the new one included, could cost more than the budget today or on any full day, so the limit also holds when nothing is destroyed. A charge is saved before the node and outlives it, because a destroyed machine still counts on its day. If the charges cannot be read, nothing is approved.
+- **Defaults and limits live in `cloud.<provider>` of `config.yaml`**: region, machine type, allowed types, budget and images. No message changes them, so a client with the right to manage the daemon still cannot raise a budget; it only reads what applies. An approval checks types and budget again, since both can change after the quote. Google Cloud has a built-in list of allowed types; the other providers allow every type until a list is configured.
+- **Image layers are names for the user's own images**, one of them the default. A missing layer refuses the quote instead of falling back to plain Ubuntu, where the node would fail later. A family is resolved with the quote, so a repeated create request is identical. A provider supports this by implementing `imageResolver`; only Google Cloud does.
 - **New credentials must show the machines that exist.** Those of another account would find nothing, and the daemon would take that for a destroyed machine.
 
 ### Life of a node
@@ -36,7 +39,7 @@ Before a destruction the manager holds new work with the request that also prepa
 | Provider | Price from | Needs from the user |
 | --- | --- | --- |
 | AWS | price list API | nothing; the security group `kaji-nodes` is created once and kept |
-| Google Cloud | billing catalog, cores plus memory | a network that allows SSH, as the default one does |
+| Google Cloud | billing catalog, cores plus memory, kept for a day; shared-core E2 types by the fraction of a core that is billed | the Cloud Billing API enabled in the project; a network that allows SSH, as the default one does |
 | Azure | public retail prices | nothing; each node has a resource group of its own |
 | Alibaba Cloud | `DescribePrice` | subnet and security group |
 | Tencent Cloud | `InquiryPriceRunInstances` | security group |
@@ -48,7 +51,11 @@ Before a destruction the manager holds new work with the request that also prepa
 - **Hand-written REST clients instead of the SDKs**: the binary would grow far less. Six request signatures and their retries would be ours to maintain, against the rule on dependencies.
 - **A node that shuts itself down when idle**: it would work without the daemon that created it. A stopped machine still costs its disk at most providers, and deleting itself takes provider credentials on a machine that runs agents.
 - **Pairing through a relay instead of SSH**: no open port. It needs a relay or tailnet account on each node, while the SSH path installs and connects with one key.
-- **A spending limit instead of an approval per node**: a limit lets agents scale by themselves. It needs billing data that providers deliver hours late, so it could not hold what it promises.
+- **A spending limit instead of an approval per node**: a limit lets agents scale by themselves. The budget counts list prices, without disks, addresses and traffic, and billing data arrives hours late. It therefore limits what approvals add up to and does not replace them.
+- **One budget for all providers**: a single number to set. A burst at one provider would then block work at another.
+- **Checking only what today can still cost**: it would admit many machines late in the evening, which then exceed the budget for the whole next day.
+- **Destroying nodes once a budget is used up**: approvals already keep the total within it, and after someone lowers it, destroying machines could lose work.
+- **A price table in the source for Google Cloud**: it would work without the Cloud Billing API, and it would be wrong without anyone noticing after a price change.
 
 ## Consequences
 
@@ -60,12 +67,14 @@ Before a destruction the manager holds new work with the request that also prepa
 - A setup script can run twice, when the daemon stops between its end and the saved record.
 - SSH of a node is open to every address, by key only, since a daemon's own address changes.
 - Known prices are list prices of the machine. Disk, address and traffic can come on top.
+- Budgets are in USD and no exchange rate is known, so nodes with an unknown price or one in another currency are outside of them; `kaji cloud list` counts these nodes. A budget of 0 refuses them too.
 - AWS keys are long-lived ones, since temporary ones would expire before the node is destroyed.
 - Six SDKs come into the daemon and CLI. The stripped CLI for Linux on amd64 grows from 81 to 102 MB, and its compressed download from 30 to 35 MB.
 
 ## Verification
 
 - `packages/daemon/cloud/clouds_test.go` runs all six adapters against one fake HTTP transport; `manager_test.go` covers approvals, lost answers, restarts, idle time and destruction with a fake clock.
+- `budget_test.go` covers separate budgets, a restart, the change of day and allowed types; `gcp_price_test.go` covers the catalog, its cache, a disabled API and images.
 - `TestCloudNodeJoinsPlacement` in `packages/daemon/server` places a workspace on a node whose machine is a second daemon.
 - `TestCLICloudCreatesNothingWithoutAnAcceptedPrice` in `apps/cli` runs the commands against a daemon with a fake provider.
 - No test and no manual run has used a real cloud account. The first use of each provider has to confirm its permissions, image names and price lookup.

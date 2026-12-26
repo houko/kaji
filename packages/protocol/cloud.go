@@ -53,6 +53,23 @@ type CloudProvider struct {
 	Fields []CloudCredentialField `json:"fields"`
 	// Requires names the parts of CloudNodeSpec that have no default there: "subnet" and "securityGroup".
 	Requires []string `json:"requires,omitempty"`
+	// AllowedTypes are the machine types that may be created; empty or CloudAnyType allows all.
+	AllowedTypes []string `json:"allowedTypes,omitempty"`
+	// Images are the image layers a node can start from, and Image the one it gets when it names none.
+	Images []string `json:"images,omitempty"`
+	Image  string   `json:"image,omitempty"`
+	// Budget is the provider's own; what other providers cost does not count against it.
+	Budget *CloudBudget `json:"budget,omitempty"`
+}
+
+// CloudBudget is what the machines of one provider may cost per UTC day and what they cost today, by the list price of the machines.
+type CloudBudget struct {
+	DailyUSD float64 `json:"dailyUsd"`
+	SpentUSD float64 `json:"spentUsd"`
+	// ReservedUSD is what today costs if every machine that exists runs until its end.
+	ReservedUSD float64 `json:"reservedUsd"`
+	// Uncounted is how many nodes have no price in USD and are in none of the sums.
+	Uncounted int `json:"uncounted,omitempty"`
 }
 
 // CloudCredentialField is one part of a provider's credentials.
@@ -72,6 +89,8 @@ type CloudNodeSpec struct {
 	DiskGB        int    `json:"diskGb,omitempty"`
 	Subnet        string `json:"subnet,omitempty"`
 	SecurityGroup string `json:"securityGroup,omitempty"`
+	// Image is an image layer of CloudProvider.Images.
+	Image string `json:"image,omitempty"`
 	// IdleMinutes destroys the node after that long without work; 0 takes the default, CloudIdleNever turns it off.
 	IdleMinutes int `json:"idleMinutes,omitempty"`
 	// Repo is cloned on the node once it is ready, so that placement can put work for it there.
