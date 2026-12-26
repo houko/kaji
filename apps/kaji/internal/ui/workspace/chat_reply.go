@@ -146,7 +146,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 							core.Show{When: lastMemo, Then: func(*core.Scope) core.Node {
 								return core.View{TestID: "reply-actions", Style: core.Style{Direction: core.Row, Gap: 4}, Children: buttons}
 							}},
-							turnFooter(cx, app, itemFn, hasDuration, metrics.Get),
+							turnFooter(cx, app, itemFn, hasDuration, metrics.Get, lastMemo),
 						},
 					}
 				},
@@ -169,8 +169,8 @@ func replySpeaker(cx *core.Scope, app *state.AppState, sessionID func() string) 
 	}}
 }
 
-// turnFooter is what the turn changed and what it took, once its final reply carries them.
-func turnFooter(cx *core.Scope, app *state.AppState, itemFn func() protocol.TimelineRow, hasDuration func() bool, metrics func() string) core.Node {
+// turnFooter is what the turn changed and what it took, once its final reply carries them, and when that reply came if last says that it is one.
+func turnFooter(cx *core.Scope, app *state.AppState, itemFn func() protocol.TimelineRow, hasDuration func() bool, metrics func() string, last func() bool) core.Node {
 	return core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Wrap: core.Wrap},
 		Children: []core.Node{
@@ -190,6 +190,7 @@ func turnFooter(cx *core.Scope, app *state.AppState, itemFn func() protocol.Time
 					}
 				},
 			},
+			core.Show{When: last, Then: func(cx *core.Scope) core.Node { return replyTime(cx, itemFn) }},
 		},
 	}
 }

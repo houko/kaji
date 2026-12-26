@@ -6615,6 +6615,11 @@ chatJumpToLatest:
 chatUnreadLine:
   message: New
   description: The label of the line in a conversation above what arrived while the user was away.
+chatDayToday:
+  message: Today
+  description: The label of the line in a conversation above what was said today, after what was said on an earlier day.
+chatDayYesterday:
+  message: Yesterday
 messageCopied:
   message: "Message copied"
 messageEdit:
