@@ -43,6 +43,7 @@ type Manager struct {
 
 	// pluginsLoaded caches store.ListPlugins() in memory; invalidated on every Manager mutation.
 	pluginsLoaded   bool
+	pluginsGen      uint64 // counts invalidations, so a list read before one is not kept after it
 	pluginsCache    []protocol.PluginManifest
 	pluginsHooksDir []string
 	pluginsByID     map[string]protocol.PluginManifest
@@ -112,6 +113,7 @@ func (m *Manager) SetGlobalEnabled(enabled bool) {
 func (m *Manager) invalidatePluginCache() {
 	m.mu.Lock()
 	m.pluginsLoaded = false
+	m.pluginsGen++
 	m.pluginsCache = nil
 	m.pluginsHooksDir = nil
 	m.pluginsByID = nil
@@ -122,19 +124,27 @@ func (m *Manager) invalidatePluginCache() {
 
 // listPluginsCached returns read-only cached slices of manifests and precomputed hooks/ paths.
 func (m *Manager) listPluginsCached() ([]protocol.PluginManifest, []string, error) {
-	m.mu.Lock()
-	if m.pluginsLoaded {
-		cached := m.pluginsCache
-		hooksDirs := m.pluginsHooksDir
+	for {
+		m.mu.Lock()
+		if m.pluginsLoaded {
+			cached := m.pluginsCache
+			hooksDirs := m.pluginsHooksDir
+			m.mu.Unlock()
+			return cached, hooksDirs, nil
+		}
+		gen := m.pluginsGen
 		m.mu.Unlock()
-		return cached, hooksDirs, nil
-	}
-	m.mu.Unlock()
 
-	list, err := m.store.ListPlugins()
-	if err != nil {
-		return nil, nil, err
+		list, err := m.store.ListPlugins()
+		if err != nil {
+			return nil, nil, err
+		}
+		m.cachePlugins(list, gen)
 	}
+}
+
+// cachePlugins keeps list, read from the store at generation gen, unless the plugins changed since.
+func (m *Manager) cachePlugins(list []protocol.PluginManifest, gen uint64) {
 	byID := make(map[string]protocol.PluginManifest, len(list))
 	hooksDirs := make([]string, len(list))
 	var slashGlobal, slashLocal []protocol.SlashCommand
@@ -154,14 +164,16 @@ func (m *Manager) listPluginsCached() ([]protocol.PluginManifest, []string, erro
 		}
 	}
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.pluginsGen != gen {
+		return
+	}
 	m.pluginsCache = list
 	m.pluginsHooksDir = hooksDirs
 	m.pluginsByID = byID
 	m.slashCmdsGlobal = slashGlobal
 	m.slashCmdsLocal = slashLocal
 	m.pluginsLoaded = true
-	m.mu.Unlock()
-	return list, hooksDirs, nil
 }
 
 // listPlugins returns a read-only snapshot of installed plugin manifests from the in-memory cache, loading from store on first access or after any mutation.
@@ -325,10 +337,10 @@ func validateBuildSteps(steps [][]string) error {
 
 // InstallFromDirectory inspects a local plugin directory for kaji-plugin.yaml or paseo-plugin.json and registers it.
 func (m *Manager) InstallFromDirectory(dir string) (protocol.PluginManifest, error) {
-	return m.installDirectory(dir, "", &protocol.PluginInstallation{Kind: "directory"})
+	return m.installDirectory(dir, "", &protocol.PluginInstallation{Kind: "directory"}, true)
 }
 
-func (m *Manager) installDirectory(dir, idOverride string, inst *protocol.PluginInstallation) (protocol.PluginManifest, error) {
+func (m *Manager) installDirectory(dir, idOverride string, inst *protocol.PluginInstallation, enabled bool) (protocol.PluginManifest, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return protocol.PluginManifest{}, err
@@ -370,7 +382,7 @@ func (m *Manager) installDirectory(dir, idOverride string, inst *protocol.Plugin
 		}
 		manifest.Installation = inst
 	}
-	manifest.Enabled = true
+	manifest.Enabled = enabled
 	manifest.Status, manifest.StatusError = "", ""
 	// Reinstalling an existing id replaces its running process.
 	m.stopPlugin(manifest.ID)

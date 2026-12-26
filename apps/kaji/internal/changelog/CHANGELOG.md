@@ -6,6 +6,7 @@ Agents you manage are now called sessions.
 
 - Computers can carry labels and taints that decide which automatic work they get, swarm tasks can ask for CPU, memory and priority, failed swarm workers try again by themselves, `kaji swarm status` and `kaji swarm events` show what happens, and workspace cleanup can remove the worktrees of finished workers.
 - Add project > GitHub signs a computer in to GitHub, lists and searches your repositories and imports one into a folder that Kaji chooses; `kaji project import`, `repos` and `github login` do the same on the command line, and `kaji project sync` brings a project to another connected computer.
+- The button at the top right of a workspace offers only what delivers the work: a waiting request is answered in its card, which Command+G or Ctrl+G goes to, and a running session is stopped from the message box.
 - Settings > Models & permissions > Backup models lists models that go on with a turn when its own model stops, such as with a used-up quota or a refused login, and the conversation says which one took over and why.
 - MCP servers can be set once for all sessions, or for those of one project, whatever their agent: Settings > MCP servers, a project's settings and `kaji mcp` add, test and switch them.
 - When you open a session that was quiet for five minutes, one or two sentences say where it stands; Settings > Models switches this off, and `kaji session inspect` shows it too.
@@ -20,6 +21,7 @@ Agents you manage are now called sessions.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
 - `kaji open` on a folder that is already open goes back to its workspace instead of adding another one.
 - Pictures you attach show as thumbnails in the composer as well, and open in full.
+- Finished steps of OpenCode, Gemini and other ACP agents keep their command, file and output, and a Pi turn whose model request failed says so instead of ending as if it had worked.
 - Workspaces at work keep their places in the sidebar and on Home: the one that started last is on top.
 - Turning off "Press Enter to send" in Settings takes effect: Return starts a new line in every composer of the desktop app, and Command+Return or Ctrl+Return sends.
 - Command+Return and Ctrl+Return deny an open permission request with the text as the reason, like Return, instead of sending the text as a message.
@@ -27,6 +29,7 @@ Agents you manage are now called sessions.
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
 - The `/status` page charts the last half hour of each computer, says with numbers why one gets no automatic tasks, and can be filtered, sorted and searched in light and dark, on a phone too.
 - A computer with a CPU or memory limit of 10% or less takes automatic tasks again after it once reached that limit.
+- Codex sessions with sub-agents no longer end their turn early or mix the sub-agents' text into the reply, and imported Codex sessions show their messages and commands and can be continued.
 - Editing a queued message puts it ahead of what you have already typed.
 - A reply in another language can be translated into the language of the app: Translate stands with its other actions, code and file paths stay as they are, and the original is one press away.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
@@ -92,7 +95,11 @@ Agents you manage are now called sessions.
 - On a Mac, a key that works in any app can put a picture of the window in front into your message; record it under Settings › Shortcuts, at "Attach a picture of the front window". Nothing is sent until you send it.
 - Files and folders dropped on the file list are copied into the folder under the pointer, also on another computer; nothing there is replaced, and what did not arrive can be tried again.
 - Models you mark with the star in the model browser stand above all others there, in the model menu of the message box and on Home, and choosing one switches to its agent too.
+- The find bar of an open file marks the matches and goes from one to the next with Return and Shift+Return, Replace changes the one you are at, and undo takes it back.
+- An open file comes back at the lines where you left it, and undo no longer takes back in one file what you typed in another.
+- While a session works, its current step is named once, in the title of its steps, and that title no longer spins while the session waits for your answer.
 - Files shows PDFs, plays videos and sounds, and lists what a zip archive holds, also for large files on another computer.
+- The notification of a finished session takes your next message, and that of a question its options or an answer in your own words, without opening Kaji.
 - The Cloudflare console opens from More, the command center or Settings > Integrations with an API token, which stays in the keychain of this device.
 - Drag a file or folder from the file list, an editor tab or a reply to the desktop, a mail or another app, or onto the message box to attach it, when its workspace is on this computer.
 
@@ -107,11 +114,14 @@ Agents you manage are now called sessions.
 - The browser opens the web servers that run on a paired computer, on a phone too, if the device was paired with owner access.
 - A port opened from Scripts or a workspace's list of ports loads in the browser tab that is already there.
 - A cloud computer whose order took minutes to go through is found and used, or destroyed if it failed, instead of being left running.
+- When remote desktop ends while you drag or hold a key, the computer lets go of the button and the key.
+- Starting a Tailscale tunnel before Funnel is allowed says so and names the page that allows it, instead of showing that page as the public address.
 
 ### Messages
 
 - A photo or a file shows in the composer while it uploads, the message waits for it, and one that cannot be uploaded says so.
 - A new session or a fork that takes a while to start no longer replaces the conversation you have opened meanwhile.
+- Two windows no longer bring back or remove each other's unsent messages, and sessions you read in one stay read in the other.
 - "Send to a new session" on a phone starts a new session with the message, set up like the one on screen, instead of giving it to that one.
 - A message sent into a running turn reaches the session once when the connection drops before the answer comes back.
 - A stop that does not reach the computer says so, and the phone's stop button is off while the computer is away.
@@ -134,11 +144,34 @@ Agents you manage are now called sessions.
 - Icon buttons ease into their hover and pressed colors like the other buttons again.
 - Remote desktop also shows and operates the Android phones, tablets and emulators attached to the computer, and so can sessions that may use it.
 - On a Mac with Xcode, remote desktop and the sessions that may use it also show and operate the iOS simulators that run.
+- A session that started others is told when Kaji quitting unexpectedly cut one of them off, no longer takes a turn for a permission request you already answered, and once it is archived the others ask you themselves.
+- Sessions that end while the one that started them is busy are reported to it in one message, which costs one turn instead of one for each.
+- A session that gives another round of work to a session it started is told when that round is done, too.
+- A terminal that prints faster than the connection can carry no longer cuts off the computer: it catches up with its current screen, while chat and Git go on.
+- After the computer wakes up, changes its network, or the app comes back on a phone, dead connections are noticed and dialed again within seconds.
+- On a slow connection, the lists of a computer are read again until they arrive, and messages that wait for it are sent then.
+- Files open in a workspace are up to date when you return to it, and one with unsaved edits says that it changed on disk.
+- The sidebar, the file list and a conversation keep only the glow and small stars of the chart behind their text, and the row the keyboard is on no longer has a cut-off ring around the whole list.
+- The switches of an open workspace's panels no longer look like the button to press: an open one is teal with a gold rim, like the open tool in the row below.
+- The usage page and the breakdown of the context window write token counts and costs short, such as 12.4k and $0.02, and the Chinese interface uses one word for each thing.
 - Kaji gives back the memory that opening the 3D office takes, about 4 GB on a Mac, as soon as the office is on the screen.
+- The panel under the commit graph is always about the commit you picked: it no longer shows the files of the one before, and offers to try again when a commit cannot be read.
+- A review comment you have not saved yet is still there when you come back from the chat or another workspace.
+- A folder in the file list that cannot be read stays open and offers to try again, instead of closing without a word.
 - The 3D office needs about 0.7 GB less graphics memory, and its models are 11 MB smaller.
 - `kaji rollout --target release` publishes the local build as the next official release once it works on your computers, and a rollout finds Kaji on a host wherever it is installed, not only in `~/.kaji/bin`.
 - Moving a session to another computer goes on when the connection between the two drops for a moment during the import, instead of ending as failed although the session arrived.
 - When an app closes or loses its connection, a dictation it was just starting ends too, and sessions are no longer offered the browser of an app that is gone.
+- A bot can no longer give a bot it creates more permissions than it has itself.
+- Updating a plugin works for annotated Git tags, leaves a switched-off plugin off without starting it, and no longer waits for programs its build left running.
+- A plugin whose server ended is shown as failed even while a program it started still runs.
+- One damaged record no longer hides all your schedules, boards or plugins: the others are listed, and the daemon log names the damaged one.
+- Deleting a workflow also removes its run history, and a run that was still queued ends as canceled.
+- Bots in a group answer every message, also when several arrive while a bot is still writing or the daemon restarts meanwhile, and no longer post an earlier reply again.
+- The studio reads the whole report of an employee who worked for a long time, instead of stopping the assignment because no report came back.
+- A bot in Slack answers a message once, and people who may not ask it no longer make Slack stop its events.
+- Notes that several bots write to a memory at the same moment are all kept, and importing a bot keeps notes of the same name and notes with names in any script.
+- The version of an agent is no longer replaced by a warning that its program prints, and its updates are found again.
 
 ## 0.1.1 - 2026-12-25
 

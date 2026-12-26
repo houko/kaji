@@ -66,6 +66,8 @@ type backgroundHost struct {
 	cancel context.CancelFunc
 	// cli is the live session while connected; hostExtState.mu guards it.
 	cli *client.Client
+	// wake ends the wait for the next dial.
+	wake chan struct{}
 }
 
 // hostExtState holds connection resources that live outside the active-host client: SSH proxies and background sessions of the other saved hosts.
@@ -436,9 +438,10 @@ func (s *AppState) SyncBackgroundHosts() {
 			continue
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		s.hostExt.bg[id] = &backgroundHost{host: h, cancel: cancel}
+		b := &backgroundHost{host: h, cancel: cancel, wake: make(chan struct{}, 1)}
+		s.hostExt.bg[id] = b
 		started = append(started, id)
-		go s.runBackgroundHost(ctx, h)
+		go s.runBackgroundHost(ctx, h, b.wake)
 	}
 	s.hostExt.mu.Unlock()
 	for _, id := range stopped {
@@ -478,7 +481,7 @@ func (s *AppState) hostUnreached(id string) {
 }
 
 // runBackgroundHost keeps a session with host open until SyncBackgroundHosts, which also drops the host's rows, ends it.
-func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry) {
+func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry, wake <-chan struct{}) {
 	// The host can be the active one, or have another session, by the time a post of an ended session runs.
 	post := func(fn func()) {
 		s.Scope.Post(func() {
@@ -563,6 +566,8 @@ func (s *AppState) runBackgroundHost(ctx context.Context, host HostEntry) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-wake:
+			attempt = 0
 		case <-time.After(delay):
 		}
 	}

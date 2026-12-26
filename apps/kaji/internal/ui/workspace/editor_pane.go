@@ -4,7 +4,6 @@ import (
 	"hash/maphash"
 	"path/filepath"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/elastic/go-freelru"
@@ -33,6 +32,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 		return false
 	}
 
+	find := newEditorFind(cx, app)
 	instrumentOpen, toggleInstrument := instrumentState(cx)
 	return core.View{
 		TestID: "pane-editor",
@@ -165,8 +165,8 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 										TestID:    "editor-find-toggle",
 										Icon:      lucide.Search,
 										Size:      26,
-										Selected:  app.PaneFindOpen.Get,
-										Disabled:  func() bool { return officeOpen(app) },
+										Selected:  func() bool { return app.PaneFindOpen.Get() && find.available() },
+										Disabled:  func() bool { return !find.available() },
 										LabelFunc: func() string { return shortcuts.Label(cx, "pane.find") },
 										Tooltip:   shortcuts.Tooltip(cx, app, "pane.find"),
 										OnPress:   func() { app.PaneFindOpen.Update(func(v bool) bool { return !v }) },
@@ -205,74 +205,8 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 
 			// In-pane Find & Replace bar (Cmd+F)
 			core.Show{
-				When: func() bool { return app.PaneFindOpen.Get() && app.OpenFilePath.Get() != "" && !officeOpen(app) },
-				Then: func(cx *core.Scope) core.Node {
-					replaceQuery := core.NewSignal(cx, "")
-					matchSummary := core.NewMemo(cx, func() string {
-						q := strings.TrimSpace(app.PaneFindQuery.Get())
-						if q == "" {
-							return ""
-						}
-						return strconv.Itoa(countCaseInsensitiveMatches(app.OpenFileContent.Get(), q))
-					}).Get
-					replaceOne := func() { replaceInFile(app, replaceQuery.GetUntracked(), false) }
-					replaceAll := func() { replaceInFile(app, replaceQuery.GetUntracked(), true) }
-					return core.View{
-						TestID: "editor-find-bar",
-						Style: core.Style{
-							Direction:  core.Row,
-							AlignItems: core.AlignCenter,
-							Wrap:       core.Wrap,
-							Gap:        6,
-							Padding:    core.Symmetric(5, 10),
-							Borders:    core.Edges{Bottom: 1},
-							FlexShrink: core.NoShrink,
-						},
-						StyleFunc: func() core.Style {
-							return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Bottom: colors.Line()}}
-						},
-						Children: []core.Node{
-							theme.Icon(lucide.Search, 13, colors.Muted),
-							motion.Input{
-								TestID:          "editor-find-input",
-								Value:           app.PaneFindQuery.Get,
-								OnChange:        app.PaneFindQuery.Set,
-								PlaceholderFunc: func() string { return locales.EditorFindPlaceholder(cx) },
-								LabelFunc:       func() string { return locales.EditorFindPlaceholder(cx) },
-								Style:           core.Style{FlexGrow: 1, MinWidth: core.Pt(120), Height: core.Pt(26)},
-							},
-							motion.Input{
-								TestID:          "editor-replace-input",
-								Value:           replaceQuery.Get,
-								OnChange:        replaceQuery.Set,
-								PlaceholderFunc: func() string { return locales.EditorReplacePlaceholder(cx) },
-								LabelFunc:       func() string { return locales.EditorReplacePlaceholder(cx) },
-								Style:           core.Style{FlexGrow: 1, MinWidth: core.Pt(120), Height: core.Pt(26)},
-							},
-							theme.Textf(matchSummary, 11.5, ui.Medium, colors.Muted),
-							motion.Action{
-								TestID:   "editor-replace-one",
-								TextFunc: func() string { return locales.EditorReplace(cx) },
-								Variant:  ui.ButtonOutline,
-								Size:     ui.SizeSmall,
-								OnPress:  replaceOne,
-							},
-							motion.Action{
-								TestID:   "editor-replace-all",
-								TextFunc: func() string { return locales.EditorReplaceAll(cx) },
-								Variant:  ui.ButtonOutline,
-								Size:     ui.SizeSmall,
-								OnPress:  replaceAll,
-							},
-							motion.IconButton{
-								Icon:      lucide.X,
-								Size:      22,
-								LabelFunc: func() string { return locales.ActionClose(cx) },
-								OnPress:   func() { app.PaneFindOpen.Set(false) },
-							},
-						},
-					}
-				},
+				When: func() bool { return app.PaneFindOpen.Get() && find.available() },
+				Then: find.bar,
 			},
 
 			// Editor surface
@@ -282,7 +216,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: func() bool { return app.OpenFilePath.Get() != "" },
 						Then: func(cx *core.Scope) core.Node {
-							return editorSurface(cx, app, true)
+							return editorSurface(cx, app, true, find)
 						},
 						Else: func(cx *core.Scope) core.Node {
 							return core.View{
