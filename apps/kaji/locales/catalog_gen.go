@@ -496,6 +496,9 @@ var Parameters = map[string][]string{
 	"QuitGuardSessionsRunning":          {"count"},
 	"QuitGuardDeploysRunning":           {"count"},
 	"QuitGuardPressAgain":               {"key"},
+	"DaemonHomeElsewhere":               {"home"},
+	"DaemonHomeOwnDetail":               {"home"},
+	"DaemonElsewhereDetail":             {"home", "current"},
 	"ClusterUptime":                     {"time_"},
 	"ClusterWorkers":                    {"count"},
 	"ClusterTerminals":                  {"count"},
@@ -1154,6 +1157,9 @@ type Translation struct {
 	QuitGuardSessionsRunning          func(count int) string
 	QuitGuardDeploysRunning           func(count int) string
 	QuitGuardPressAgain               func(key string) string
+	DaemonHomeElsewhere               func(home string) string
+	DaemonHomeOwnDetail               func(home string) string
+	DaemonElsewhereDetail             func(home string, current string) string
 	ClusterUptime                     func(time_ string) string
 	ClusterWorkers                    func(count int) string
 	ClusterTerminals                  func(count int) string
@@ -3408,6 +3414,10 @@ const (
 	textDaemonUpdateConfirmStops
 	textQuitGuardCloudflareUnsaved
 	textQuitGuardKeepDaemon
+	textDaemonHome
+	textDaemonHomeOwn
+	textDaemonElsewhereTitle
+	textDaemonElsewhereSwitch
 	textDaemonRunAsService
 	textDaemonRunAsServiceDetail
 	textClusterTitle
@@ -5414,6 +5424,8 @@ const (
 	textPlacementRestarting
 	textPlacementNoLabel
 	textPlacementSilent
+	textPlacementNoAgents
+	textPlacementNoGit
 	textPlacementOutdated
 	textPlacementNotLinked
 	textNodeUpdateText
@@ -7386,6 +7398,10 @@ var keyOfText = [numTexts]string{
 	"daemonUpdateConfirmStops",
 	"quitGuardCloudflareUnsaved",
 	"quitGuardKeepDaemon",
+	"daemonHome",
+	"daemonHomeOwn",
+	"daemonElsewhereTitle",
+	"daemonElsewhereSwitch",
 	"daemonRunAsService",
 	"daemonRunAsServiceDetail",
 	"clusterTitle",
@@ -9392,6 +9408,8 @@ var keyOfText = [numTexts]string{
 	"placementRestarting",
 	"placementNoLabel",
 	"placementSilent",
+	"placementNoAgents",
+	"placementNoGit",
 	"placementOutdated",
 	"placementNotLinked",
 	"nodeUpdateText",
@@ -11362,6 +11380,10 @@ Restart the daemon now?
 Restarting now stops this work:
 Unsaved changes in Cloudflare
 Keep daemon & quit
+Kaji home
+Use own home
+This app shows another daemon
+Switch
 Run as a login service
 Starts the daemon at login with launchd or systemd and restarts it after a crash, without the app
 Running daemons
@@ -13368,6 +13390,8 @@ No automatic tasks: turned off
 No automatic tasks: restarting
 No automatic tasks: lacks a label the task needs
 No automatic tasks: no answer
+No automatic tasks: no agent is ready; install one or sign in
+No automatic tasks: git is not installed
 No automatic tasks: its daemon needs an update
 No automatic tasks: not linked to the current computer
 Kaji looks for the newest release, and the load balancer moves all work to it. Sessions, terminals and scripts go on, and open connections reconnect.
@@ -15338,6 +15362,10 @@ Kaji を閉じてもセッションが動き続けます
 今すぐ再起動すると次の作業が止まります:
 Cloudflare に未保存の内容があります
 デーモンを残して終了
+Kaji ホーム
+独自のホームを使う
+このアプリは別のデーモンを表示しています
+切り替える
 ログインサービスとして実行
 launchd または systemd がログイン時にデーモンを起動し、クラッシュ後に再起動します。アプリは不要です
 稼働中のデーモン
@@ -17344,6 +17372,8 @@ CPU
 自動タスクなし：再起動中
 自動タスクなし：タスクに必要なラベルがありません
 自動タスクなし：応答なし
+自動タスクなし：使えるエージェントなし。インストールかログインが必要
+自動タスクなし：git が未インストール
 自動タスクなし：デーモンの更新が必要
 自動タスクなし：現在のコンピュータと未接続
 Kaji が最新のリリースを確認し、ロードバランサーがすべての作業をそこへ移します。セッション、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。
@@ -19314,6 +19344,10 @@ Pull Request
 立即重启会停止以下工作：
 Cloudflare 有未保存的内容
 保留守护进程并退出
+Kaji 主目录
+使用应用自己的主目录
+此应用显示的是另一个守护进程
+切换
 作为登录服务运行
 由 launchd 或 systemd 在登录时启动守护进程，崩溃后自动重启，无需打开应用
 运行中的守护进程
@@ -21320,6 +21354,8 @@ CPU
 不接收自动任务：正在重启
 不接收自动任务：缺少任务需要的标签
 不接收自动任务：没有响应
+不接收自动任务：没有可用的智能体，请安装或登录
+不接收自动任务：未安装 git
 不接收自动任务：守护进程需要更新
 不接收自动任务：未与当前电脑连接
 Kaji 会查找最新版本，负载均衡器会把所有工作转到该版本。会话、终端和脚本继续运行，已有连接会重新连接。
@@ -21764,6 +21800,9 @@ func init() {
 		i18n.MessageSpec{Key: "quitGuardSessionsRunning", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "quitGuardDeploysRunning", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "quitGuardPressAgain", Params: []i18n.Param{{Name: "key", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "daemonHomeElsewhere", Params: []i18n.Param{{Name: "home", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "daemonHomeOwnDetail", Params: []i18n.Param{{Name: "home", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "daemonElsewhereDetail", Params: []i18n.Param{{Name: "home", Kind: i18n.ParamString}, {Name: "current", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "clusterUptime", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "clusterWorkers", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "clusterTerminals", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -23090,6 +23129,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.QuitGuardPressAgain != nil {
 		s.QuitGuardPressAgain = t.QuitGuardPressAgain
+	}
+	if t.DaemonHomeElsewhere != nil {
+		s.DaemonHomeElsewhere = t.DaemonHomeElsewhere
+	}
+	if t.DaemonHomeOwnDetail != nil {
+		s.DaemonHomeOwnDetail = t.DaemonHomeOwnDetail
+	}
+	if t.DaemonElsewhereDetail != nil {
+		s.DaemonElsewhereDetail = t.DaemonElsewhereDetail
 	}
 	if t.ClusterUptime != nil {
 		s.ClusterUptime = t.ClusterUptime
@@ -54725,6 +54773,175 @@ func QuitGuardKeepDaemon(cx *core.Scope) string { return textFor(cx, textQuitGua
 // QuitGuardKeepDaemon is the package's QuitGuardKeepDaemon in the language of msgs.
 func (msgs Messages) QuitGuardKeepDaemon() string { return msgs.text(textQuitGuardKeepDaemon) }
 
+// DaemonHome says "Kaji home"
+// in the language the app shows under cx.
+func DaemonHome(cx *core.Scope) string { return textFor(cx, textDaemonHome) }
+
+// DaemonHome is the package's DaemonHome in the language of msgs.
+func (msgs Messages) DaemonHome() string { return msgs.text(textDaemonHome) }
+
+// DaemonHomeElsewhere says "This computer's daemon keeps its sessions in {home}"
+// in the language the app shows under cx.
+func DaemonHomeElsewhere(cx *core.Scope, home string) string {
+	return For(cx).DaemonHomeElsewhere(home)
+}
+
+// DaemonHomeElsewhere is the package's DaemonHomeElsewhere in the language of msgs.
+func (msgs Messages) DaemonHomeElsewhere(home string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonHomeElsewhere(home))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "daemonHomeElsewhere", home); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DaemonHomeElsewhere; f != nil {
+					return f(home)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "daemonHomeElsewhere", home); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DaemonHomeElsewhere; f != nil {
+					return f(home)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This computer's daemon keeps its sessions in " + msgs.arg(home)
+		case "ja":
+			return "このコンピューターのデーモンはセッションを " + home + " に保存しています"
+		case "zh-Hans":
+			return "这台电脑的守护进程把会话保存在 " + home
+		}
+	}
+}
+
+// DaemonHomeOwn says "Use own home"
+// in the language the app shows under cx.
+func DaemonHomeOwn(cx *core.Scope) string { return textFor(cx, textDaemonHomeOwn) }
+
+// DaemonHomeOwn is the package's DaemonHomeOwn in the language of msgs.
+func (msgs Messages) DaemonHomeOwn() string { return msgs.text(textDaemonHomeOwn) }
+
+// DaemonHomeOwnDetail says "This app also has a home of its own, {home}"
+// in the language the app shows under cx.
+func DaemonHomeOwnDetail(cx *core.Scope, home string) string {
+	return For(cx).DaemonHomeOwnDetail(home)
+}
+
+// DaemonHomeOwnDetail is the package's DaemonHomeOwnDetail in the language of msgs.
+func (msgs Messages) DaemonHomeOwnDetail(home string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonHomeOwnDetail(home))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "daemonHomeOwnDetail", home); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DaemonHomeOwnDetail; f != nil {
+					return f(home)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "daemonHomeOwnDetail", home); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DaemonHomeOwnDetail; f != nil {
+					return f(home)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This app also has a home of its own, " + msgs.arg(home)
+		case "ja":
+			return "このアプリには独自のホーム " + home + " もあります"
+		case "zh-Hans":
+			return "此应用还有自己的主目录 " + home
+		}
+	}
+}
+
+// DaemonElsewhereTitle says "This app shows another daemon"
+// in the language the app shows under cx.
+func DaemonElsewhereTitle(cx *core.Scope) string { return textFor(cx, textDaemonElsewhereTitle) }
+
+// DaemonElsewhereTitle is the package's DaemonElsewhereTitle in the language of msgs.
+func (msgs Messages) DaemonElsewhereTitle() string { return msgs.text(textDaemonElsewhereTitle) }
+
+// DaemonElsewhereDetail says "This computer's daemon, which also runs the sessions started from the terminal and other computers, uses {home}. This app uses {current}."
+// in the language the app shows under cx.
+func DaemonElsewhereDetail(cx *core.Scope, home string, current string) string {
+	return For(cx).DaemonElsewhereDetail(home, current)
+}
+
+// DaemonElsewhereDetail is the package's DaemonElsewhereDetail in the language of msgs.
+func (msgs Messages) DaemonElsewhereDetail(home string, current string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonElsewhereDetail(home, current))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "daemonElsewhereDetail", home, current); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DaemonElsewhereDetail; f != nil {
+					return f(home, current)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "daemonElsewhereDetail", home, current); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DaemonElsewhereDetail; f != nil {
+					return f(home, current)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "This computer's daemon, which also runs the sessions started from the terminal and other computers, uses " + msgs.arg(home) + ". This app uses " + msgs.arg(current) + "."
+		case "ja":
+			return "ターミナルや他のコンピューターから開始したセッションは、" + home + " を使うこのコンピューターのデーモンで実行されています。このアプリは " + current + " を使っています。"
+		case "zh-Hans":
+			return "从终端和其他电脑启动的会话运行在这台电脑的守护进程里，它使用 " + home + "；此应用使用的是 " + current + "。"
+		}
+	}
+}
+
+// DaemonElsewhereSwitch says "Switch"
+// in the language the app shows under cx.
+func DaemonElsewhereSwitch(cx *core.Scope) string { return textFor(cx, textDaemonElsewhereSwitch) }
+
+// DaemonElsewhereSwitch is the package's DaemonElsewhereSwitch in the language of msgs.
+func (msgs Messages) DaemonElsewhereSwitch() string { return msgs.text(textDaemonElsewhereSwitch) }
+
 // DaemonRunAsService says "Run as a login service"
 // in the language the app shows under cx.
 func DaemonRunAsService(cx *core.Scope) string { return textFor(cx, textDaemonRunAsService) }
@@ -85220,7 +85437,7 @@ func (msgs Messages) PlacementFull(max_ string) string {
 	}
 }
 
-// PlacementCPU says "No automatic tasks: CPU is over {limit}"
+// PlacementCPU says "No automatic tasks: no CPU left below {limit}"
 // in the language the app shows under cx.
 func PlacementCPU(cx *core.Scope, limit string) string { return For(cx).PlacementCPU(limit) }
 
@@ -85256,16 +85473,16 @@ func (msgs Messages) PlacementCPU(limit string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "No automatic tasks: CPU is over " + msgs.arg(limit)
+			return "No automatic tasks: no CPU left below " + msgs.arg(limit)
 		case "ja":
-			return "自動タスクなし：CPU が " + limit + " 超"
+			return "自動タスクなし：CPU に上限 " + limit + " までの余裕なし"
 		case "zh-Hans":
-			return "不接收自动任务：CPU 超过 " + limit
+			return "不接收自动任务：CPU 在上限 " + limit + " 内已无余量"
 		}
 	}
 }
 
-// PlacementMemory says "No automatic tasks: memory is over {limit}"
+// PlacementMemory says "No automatic tasks: no memory left below {limit}"
 // in the language the app shows under cx.
 func PlacementMemory(cx *core.Scope, limit string) string { return For(cx).PlacementMemory(limit) }
 
@@ -85301,16 +85518,16 @@ func (msgs Messages) PlacementMemory(limit string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "No automatic tasks: memory is over " + msgs.arg(limit)
+			return "No automatic tasks: no memory left below " + msgs.arg(limit)
 		case "ja":
-			return "自動タスクなし：メモリが " + limit + " 超"
+			return "自動タスクなし：メモリに上限 " + limit + " までの余裕なし"
 		case "zh-Hans":
-			return "不接收自动任务：内存超过 " + limit
+			return "不接收自动任务：内存在上限 " + limit + " 内已无余量"
 		}
 	}
 }
 
-// PlacementDisk says "No automatic tasks: less than {size} of disk free"
+// PlacementDisk says "No automatic tasks: too little disk space, {size} must stay free"
 // in the language the app shows under cx.
 func PlacementDisk(cx *core.Scope, size string) string { return For(cx).PlacementDisk(size) }
 
@@ -85346,11 +85563,11 @@ func (msgs Messages) PlacementDisk(size string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "No automatic tasks: less than " + msgs.arg(size) + " of disk free"
+			return "No automatic tasks: too little disk space, " + msgs.arg(size) + " must stay free"
 		case "ja":
-			return "自動タスクなし：ディスクの空きが " + size + " 未満"
+			return "自動タスクなし：ディスクの空き不足（" + size + " を確保）"
 		case "zh-Hans":
-			return "不接收自动任务：磁盘可用空间不足 " + size
+			return "不接收自动任务：磁盘空间不足，需保留 " + size
 		}
 	}
 }
@@ -85550,6 +85767,20 @@ func (msgs Messages) PlacementSlots(count string) string {
 		}
 	}
 }
+
+// PlacementNoAgents says "No automatic tasks: no agent is ready; install one or sign in"
+// in the language the app shows under cx.
+func PlacementNoAgents(cx *core.Scope) string { return textFor(cx, textPlacementNoAgents) }
+
+// PlacementNoAgents is the package's PlacementNoAgents in the language of msgs.
+func (msgs Messages) PlacementNoAgents() string { return msgs.text(textPlacementNoAgents) }
+
+// PlacementNoGit says "No automatic tasks: git is not installed"
+// in the language the app shows under cx.
+func PlacementNoGit(cx *core.Scope) string { return textFor(cx, textPlacementNoGit) }
+
+// PlacementNoGit is the package's PlacementNoGit in the language of msgs.
+func (msgs Messages) PlacementNoGit() string { return msgs.text(textPlacementNoGit) }
 
 // PlacementQueued says "{count} queued"
 // in the language the app shows under cx.

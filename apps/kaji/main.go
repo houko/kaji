@@ -15,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localbuild"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uiserver"
 	_ "github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -70,6 +71,7 @@ func main() {
 func appMain(view func(cx *core.Scope) core.Node) func(app *core.Scope) {
 	return func(app *core.Scope) {
 		errtrack.Start(app)
+		uiserver.Start(app)
 		desktop.SetMainWindowFrame(app, state.SavedWindowFrame(app))
 		nsgo.SetMainView(app, view)
 	}

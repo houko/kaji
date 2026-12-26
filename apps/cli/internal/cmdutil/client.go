@@ -19,16 +19,19 @@ import (
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
-// LocalAuthToken returns the explicit --token, or the local credential published by the daemon that owns the target address in this KAJI_HOME.
+// LocalAuthToken returns the explicit --token, or the local credential published by the daemon that owns the target address in the chosen home, or in that of this computer's daemon.
 func LocalAuthToken(wsURL string) string {
 	if FlagToken != "" {
 		return FlagToken
 	}
-	home, err := config.ResolveHomeDir(FlagHome)
-	if err != nil {
-		return ""
+	for _, dir := range []string{FlagHome, daemonHome()} {
+		if home, err := config.ResolveHomeDir(dir); err == nil {
+			if token := config.ReadLocalCredentialForTarget(home, wsURL); token != "" {
+				return token
+			}
+		}
 	}
-	return config.ReadLocalCredentialForTarget(home, wsURL)
+	return ""
 }
 
 // RequestTimeout bounds short request/response commands.

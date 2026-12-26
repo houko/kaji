@@ -295,6 +295,8 @@ func TestFreeSlotsComeFromTheLoadNow(t *testing.T) {
 		{"over a cap", machine(20, 128, 99, 40, 47, 1), protocol.PlacementConfig{}, 0},
 		{"the cap of sessions is only a limit", machine(20, 128, 5, 10, 1, 1), protocol.PlacementConfig{MaxSessions: 4}, 3},
 		{"turned off", machine(20, 128, 5, 10, 1, 0), protocol.PlacementConfig{Disabled: true}, 0},
+		{"heavier sessions by the config", machine(8, 32, 5, 20, .2, 0), protocol.PlacementConfig{SessionMemoryGB: 10}, 2},
+		{"lighter sessions by the config", machine(4, 24, 0, 17, .2, 0), protocol.PlacementConfig{SessionCores: .5, MaxSessions: 9}, 6},
 		{"unknown readings leave the cap", Reading{Cores: 4, Running: 1}, protocol.PlacementConfig{}, 3},
 	} {
 		if l := NewGauge().Load(tc.r, tc.cfg); l.Slots == nil || *l.Slots != tc.slots {
@@ -606,5 +608,16 @@ func TestPlacerFollowsHostRules(t *testing.T) {
 	}
 	if got := reasons(p.StatusFor(protocol.HostRules{Tolerations: []string{"ci"}})); got["ci"] != protocol.PlacementOffline {
 		t.Errorf("a host that may come back says %q", got["ci"])
+	}
+}
+
+// TestGaugeNeedsGitAndAnAgent: a host on which no session can start takes no work, however idle it is.
+func TestGaugeNeedsGitAndAnAgent(t *testing.T) {
+	noAgents, noGit := idle(), idle()
+	noAgents.NoAgents, noGit.NoGit = true, true
+	for want, r := range map[string]Reading{protocol.PlacementNoAgents: noAgents, protocol.PlacementNoGit: noGit} {
+		if l := NewGauge().Load(r, protocol.PlacementConfig{}); l.Accepting || l.Reason != want || *l.Slots != 0 {
+			t.Errorf("reason %q, accepting %v, %d slots; want %q", l.Reason, l.Accepting, *l.Slots, want)
+		}
 	}
 }

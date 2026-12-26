@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -92,12 +93,18 @@ func TestWelcomeFitsTheTerminal(t *testing.T) {
 			if colors == noColor && strings.Contains(out.String(), "\x1b") {
 				t.Error("control sequences without colors")
 			}
-			if logo := strings.Contains(out.String(), "█"); logo != (width >= logoWidth) {
-				t.Errorf("%d columns, colors %d: logo shown = %v", width, colors, logo)
+			lines := strings.Split(ansi.Strip(out.String()), "\n")
+			want := ""
+			switch {
+			case width >= 80:
+				want = margin + strings.TrimRight(largeBanner[0], " ")
+			case width >= 44:
+				want = margin + strings.TrimRight(smallBanner[0], " ")
 			}
-			// Only the mark has quarters of a character.
-			if mark := strings.Contains(out.String(), "▟"); mark != (colors >= color256 && width >= markWidth) {
-				t.Errorf("%d columns, colors %d: mark shown = %v", width, colors, mark)
+			// Without the shadow, the first line is that of the shape.
+			got := strings.TrimRight(strings.NewReplacer("█", "#", "╗", " ").Replace(lines[1]), " ")
+			if want == "" && strings.Contains(out.String(), "█") || want != "" && got != want {
+				t.Errorf("%d columns, colors %d: first line %q, want %q", width, colors, got, want)
 			}
 		}
 	}
@@ -119,7 +126,7 @@ func TestColorsComeFromTheEnvironment(t *testing.T) {
 	}
 }
 
-// The usual new window has 24 lines. The logo must not scroll out of it, whatever the size of the fleet.
+// The usual new window has 24 lines. The banner must not scroll out of it, whatever the size of the fleet.
 func TestWelcomeFitsTheUsualWindow(t *testing.T) {
 	st := fleet()
 	st.DaemonVersion = "1.3"
@@ -144,10 +151,27 @@ func TestWelcomeFitsTheUsualWindow(t *testing.T) {
 	}
 }
 
-func TestWordmarkRowsAreEqual(t *testing.T) {
-	for _, row := range wordmark {
-		if len(row) != len(wordmark[0]) {
-			t.Errorf("%q is %d wide, want %d", row, len(row), len(wordmark[0]))
+func TestBannerRowsAreEqual(t *testing.T) {
+	for _, shape := range [][]string{largeBanner, smallBanner} {
+		for _, row := range shape {
+			if len(row) != len(shape[0]) {
+				t.Errorf("%q is %d wide, want %d", row, len(row), len(shape[0]))
+			}
 		}
+		// Every letter has a color of its own in a terminal with 16.
+		if got := letterAt(shape, len(shape[0])); got != len(rainbow16)-1 {
+			t.Errorf("the last column is in letter %d", got)
+		}
+	}
+}
+
+func TestShadowed(t *testing.T) {
+	var got []string
+	for _, row := range shadowed([]string{"## ##", "#### ", "## ##"}) {
+		got = append(got, string(row))
+	}
+	want := []string{"██╗██╗", "████╔╝", "██╔██╗", "╚═╝╚═╝"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

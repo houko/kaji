@@ -3,6 +3,7 @@
 package localdaemon
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -36,6 +37,10 @@ const defaultListen = "127.0.0.1:6767"
 type LaunchOptions struct {
 	Home   string
 	Listen string // empty: adopt this home's daemon, else 127.0.0.1:6767 with an ephemeral-port fallback
+	// OwnHome keeps an app whose environment names a home on the daemon of that home. Otherwise Launch prefers this computer's daemon (service.HostHome) whenever one runs. Home always keeps the app.
+	OwnHome bool
+	// ConnectOnly never starts a daemon and takes a running one as someone else's.
+	ConnectOnly bool
 	// PreferManaged is retained for callers; local daemons always run out of process via kaji-cli.
 	PreferManaged bool
 	// AppVersion is this app's version: an app-managed daemon of another version is adopted with a PendingUpdate, and Replace swaps it once it is idle. A newer daemon is kept.
@@ -44,11 +49,16 @@ type LaunchOptions struct {
 	StartTimeout time.Duration
 }
 
-// Launch connects the app to its local daemon: it adopts one already serving the home, else starts the active kaji-cli detached. An app-managed daemon of another version is adopted too, not stopped, since it may be running sessions: the handle reports a PendingUpdate and Replace swaps it once it is idle. A daemon known to be newer stays without one, so that two versions of the app on one home do not keep swapping it and old code does not open new data, unless the user picked the older build. Returns ErrNoDaemonBinary if no kaji-cli executable exists.
+// Launch connects the app to its local daemon. It attaches to this computer's daemon when one runs, wherever the service that runs it keeps its home, so that the app shows the sessions the CLI and other computers see; an app variant with a home of its own, such as Kaji Studio, does too unless the user chose otherwise. Without one it adopts one already serving the home, else starts the active kaji-cli detached. An app-managed daemon of another version is adopted too, not stopped, since it may be running sessions: the handle reports a PendingUpdate and Replace swaps it once it is idle. A daemon known to be newer stays without one, so that two versions of the app on one home do not keep swapping it and old code does not open new data, unless the user picked the older build. Returns ErrNoDaemonBinary if no kaji-cli executable exists.
 func Launch(opts LaunchOptions) (*Handle, error) {
 	if opts.Listen == "" {
-		if inst, ok, err := control.Find(opts.Home); err == nil && ok && inst.Healthy {
-			if !inst.DesktopManaged {
+		if opts.Home == "" && !(opts.OwnHome && HasOwnHome()) {
+			if h := attachHost(opts.Home); h != nil {
+				return h, nil
+			}
+		}
+		if inst, ok, err := control.Find(opts.Home); err == nil && ok && answers(inst) {
+			if !inst.DesktopManaged || opts.ConnectOnly {
 				return &Handle{mode: ModeExternal, home: opts.Home, addr: inst.ListenAddr, pid: inst.PID}, nil
 			}
 			h := &Handle{mode: ModeManaged, home: opts.Home, addr: inst.ListenAddr, pid: inst.PID, startTimeout: opts.StartTimeout}
@@ -85,8 +95,11 @@ func Launch(opts LaunchOptions) (*Handle, error) {
 			return h, nil
 		} else if control.Healthy(defaultListen) {
 			// A daemon without a PID record for this home (another home, an older build) already serves the default port.
-			return &Handle{mode: ModeExternal, home: opts.Home, addr: defaultListen}, nil
+			return external(opts.Home, defaultListen), nil
 		}
+	}
+	if opts.ConnectOnly {
+		return external(opts.Home, cmp.Or(opts.Listen, defaultListen)), nil
 	}
 	if bin := ActiveCLI(opts.Home); bin == "" {
 		return nil, ErrNoDaemonBinary
@@ -134,9 +147,11 @@ func isAddrInUseErr(err error) bool {
 
 // Handle wraps the desktop app's local Kaji daemon running as a kaji-cli process.
 type Handle struct {
-	mu          sync.Mutex
-	mode        Mode
-	home        string
+	mu   sync.Mutex
+	mode Mode
+	home string
+	// foreign marks this computer's daemon in a home that is not the app's: the app never stops, updates or replaces it.
+	foreign     bool
 	addr        string
 	pid         int
 	keepRunning bool
@@ -279,6 +294,26 @@ func (h *Handle) Mode() Mode {
 	return h.mode
 }
 
+// Home is the home directory of the daemon, "" for the one the environment names.
+func (h *Handle) Home() string {
+	if h == nil {
+		return ""
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.home
+}
+
+// Foreign reports whether the daemon is this computer's, in another home than the app's own.
+func (h *Handle) Foreign() bool {
+	if h == nil {
+		return false
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.foreign
+}
+
 // PID is the process the daemon runs in.
 func (h *Handle) PID() int {
 	if h == nil {
@@ -323,7 +358,7 @@ func (h *Handle) Refresh() error {
 	h.mu.Lock()
 	h.addr = inst.ListenAddr
 	h.pid = inst.PID
-	if inst.DesktopManaged {
+	if inst.DesktopManaged && !h.foreign {
 		h.mode = ModeManaged
 	} else {
 		h.mode = ModeExternal
