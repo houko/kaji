@@ -1411,6 +1411,12 @@ searchChatsWarnInvalid:
   message: "{token} is not a valid filter and is ignored"
 searchChatsWarnCommit:
   message: "commit: needs commit trailers, so it filters nothing yet"
+sessionFilesTitle:
+  message: "Files of this session"
+sessionFilesNone:
+  message: "This session has not changed any files yet."
+sessionFilesOlder:
+  message: "Only the {count} files changed last are listed."
 contentSearchTitle:
   message: Search in Files
 contentSearchPlaceholder:

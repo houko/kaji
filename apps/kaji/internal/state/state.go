@@ -526,6 +526,8 @@ type AppState struct {
 
 	// Search in files across the selected workspace's checkout.
 	ContentSearch *ContentSearchState
+	// SessionFiles is the list of files a session wrote or edited.
+	SessionFiles *SessionFilesState
 
 	// Host status and resource pressure (sidebar notice, Usage > Resources, hosts' machine status)
 	Resources *ResourcesState
@@ -965,6 +967,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.watchTerminalDesk(cx)
 	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
+	s.SessionFiles = newSessionFilesState(cx, s)
 	s.Resources = newResourcesState(cx, s)
 	s.Nodes = newNodesState(cx, s)
 	s.Push = &PushState{app: s}

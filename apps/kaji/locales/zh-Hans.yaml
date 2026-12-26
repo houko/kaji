@@ -1380,6 +1380,12 @@ searchChatsWarnInvalid:
   message: "{token} 不是有效的筛选条件，已忽略"
 searchChatsWarnCommit:
   message: "commit: 需要提交尾注（commit trailers），目前不会筛选任何内容"
+sessionFilesTitle:
+  message: "此会话的文件"
+sessionFilesNone:
+  message: "此会话还没有更改任何文件。"
+sessionFilesOlder:
+  message: "仅列出最近更改的 {count} 个文件。"
 contentSearchTitle:
   message: 在文件中搜索
 contentSearchPlaceholder:
