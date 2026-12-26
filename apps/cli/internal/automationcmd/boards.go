@@ -326,29 +326,48 @@ func newBoardAcceptCmd() *cobra.Command {
 func newBoardAutoRunCmd() *cobra.Command {
 	var target boardTarget
 	var concurrency int
+	var pause string
 	cmd := &cobra.Command{
-		Use:       "autorun on|off",
+		Use:       "autorun [on|off]",
 		Short:     "Keep up to --concurrency cards in progress, starting the top To do cards as others finish",
-		Args:      cobra.ExactArgs(1),
+		Long:      "Keep up to --concurrency cards in progress, starting the top To do cards as others finish. In the --pause hours it starts nothing: the cards that run go on, and you can still start one yourself. Without on or off only what the flags name changes.",
+		Args:      cobra.MaximumNArgs(1),
 		ValidArgs: []string{"on", "off"},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var enabled bool
-			switch strings.ToLower(args[0]) {
-			case "on":
-				enabled = true
-			case "off":
-			default:
-				return fmt.Errorf("want on or off, not %q", args[0])
+			var enabled *bool
+			if len(args) > 0 {
+				on := strings.EqualFold(args[0], "on")
+				if !on && !strings.EqualFold(args[0], "off") {
+					return fmt.Errorf("want on or off, not %q", args[0])
+				}
+				enabled = &on
+			} else if !cmd.Flags().Changed("concurrency") && !cmd.Flags().Changed("pause") {
+				return errors.New("nothing to change; pass on or off, --concurrency or --pause")
+			}
+			req := protocol.BoardAutoRunSetRequest{Concurrency: concurrency}
+			if cmd.Flags().Changed("pause") {
+				hours, err := protocol.NormalizePauseHours(pause)
+				if err != nil {
+					return fmt.Errorf("--pause: %w", err)
+				}
+				req.Pause = &hours
 			}
 			if cmd.Flags().Changed("concurrency") && (concurrency < protocol.MinBoardAutoRunConcurrency || concurrency > protocol.MaxBoardAutoRunConcurrency) {
 				return fmt.Errorf("--concurrency must be %d to %d", protocol.MinBoardAutoRunConcurrency, protocol.MaxBoardAutoRunConcurrency)
 			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				if req.Pause != nil && !cl.ServerInfo().Features.BoardPause {
+					return errors.New("this daemon is too old for pause hours; update it first")
+				}
 				b, err := target.board(ctx, cl)
 				if err != nil {
 					return err
 				}
-				saved, err := cl.SetBoardAutoRun(ctx, b.ID, enabled, concurrency)
+				req.BoardID, req.Enabled = b.ID, b.AutoRun.Enabled
+				if enabled != nil {
+					req.Enabled = *enabled
+				}
+				saved, err := cl.UpdateBoardAutoRun(ctx, req)
 				if err != nil {
 					return err
 				}
@@ -359,6 +378,7 @@ func newBoardAutoRunCmd() *cobra.Command {
 	}
 	target.bind(cmd)
 	cmd.Flags().IntVar(&concurrency, "concurrency", 0, "Cards to keep in progress, 1 to 20 (default: keep the board's, 5 for a new board)")
+	cmd.Flags().StringVar(&pause, "pause", "", "Hours in which auto-run starts nothing, on the clock of the daemon's computer, such as \"14:00-18:00, 22-6\"; empty for none")
 	return cmd
 }
 
@@ -366,7 +386,14 @@ func boardAutoRunLabel(b protocol.Board) string {
 	if !b.AutoRun.Enabled {
 		return "off"
 	}
-	return fmt.Sprintf("on (%d)", b.AutoRun.EffectiveConcurrency())
+	label := fmt.Sprintf("on (%d)", b.AutoRun.EffectiveConcurrency())
+	if until := b.AutoRun.PausedUntil; until != nil {
+		return label + ", paused until " + until.Local().Format("15:04")
+	}
+	if b.AutoRun.Pause != "" {
+		return label + ", paused " + b.AutoRun.Pause
+	}
+	return label
 }
 
 func printBoardCards(cards []protocol.BoardCard) {

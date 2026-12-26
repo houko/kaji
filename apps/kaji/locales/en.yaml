@@ -2663,6 +2663,12 @@ boardModel:
   message: Model
 boardBaseBranch:
   message: Base branch
+boardPause:
+  message: "No automatic starts between"
+  description: "Field of the hours of the day in which the board's auto-run starts no card."
+boardPausedUntil:
+  message: "paused until {time}"
+  description: "Beside the auto-run switch while the board is in such hours; time is when they end."
 boardArchiveOnAccept:
   message: Archive the workspace when a card is accepted
 boardGithubProject:

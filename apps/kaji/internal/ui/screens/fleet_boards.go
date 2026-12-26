@@ -359,6 +359,14 @@ func FleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 												Size:      ui.SizeSmall,
 											},
 											theme.Textf(func() string { return locales.BoardAutoRun(cx) }, 12.5, ui.Medium, colors.Text),
+											core.Show{When: func() bool { return autoRun() && current().AutoRun.PausedUntil != nil }, Then: func(cx *core.Scope) core.Node {
+												return core.Text{TestID: "board-paused", ContentFunc: func() string {
+													if until := current().AutoRun.PausedUntil; until != nil {
+														return locales.BoardPausedUntil(cx, until.Local().Format("15:04"))
+													}
+													return ""
+												}, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Muted)}
+											}},
 										},
 									},
 									// How many run at once says nothing until some do, and a narrow row has no room to say what the number is.
@@ -502,7 +510,7 @@ func boardProjectPicker(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 	}
 }
 
-// boardSettingsPanel edits the board's name, the session its cards start, the GitHub project it is in step with and what accepting a card does.
+// boardSettingsPanel edits the board's name, the session its cards start, the hours in which it starts none, the GitHub project it is in step with and what accepting a card does.
 func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, done func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	name := core.NewSignal(cx, bd.Name)
@@ -510,6 +518,11 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 	model := core.NewSignal(cx, bd.Model)
 	baseBranch := core.NewSignal(cx, bd.BaseBranch)
 	archive := core.NewSignal(cx, bd.ArchiveOnAccept)
+	pause := core.NewSignal(cx, bd.AutoRun.Pause)
+	pauseWrong := core.NewMemo(cx, func() bool {
+		_, err := protocol.NormalizePauseHours(pause.Get())
+		return err != nil
+	})
 	projectBefore := ""
 	if bd.Project != nil {
 		projectBefore = bd.Project.Ref()
@@ -531,6 +544,18 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 			},
 			boardSessionPickers(cx, app, "board", provider, model),
 			core.Show{
+				When: app.Boards.HasPause,
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8},
+						Children: []core.Node{
+							theme.Textf(func() string { return locales.BoardPause(cx) }, 12.5, ui.Regular, colors.Text),
+							motion.Input{TestID: "board-pause", Value: pause.Get, OnChange: pause.Set, Invalid: pauseWrong.Get, LabelFunc: func() string { return locales.BoardPause(cx) }, Placeholder: "14:00-18:00, 22-6", Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)}},
+						},
+					}
+				},
+			},
+			core.Show{
 				When: app.Boards.HasProjects,
 				Then: func(cx *core.Scope) core.Node { return boardProjectPicker(cx, app, bd, project, otherRef) },
 			},
@@ -550,11 +575,15 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 						TextFunc: func() string { return locales.ActionSave(cx) },
 						Variant:  ui.ButtonPrimary,
 						Size:     ui.SizeSmall,
+						Disabled: pauseWrong.Get,
 						OnPress: func() {
 							next := bd
 							next.Name, next.BaseBranch, next.ArchiveOnAccept = name.GetUntracked(), baseBranch.GetUntracked(), archive.GetUntracked()
 							next.Provider, next.Model = provider.GetUntracked(), model.GetUntracked()
 							app.Boards.SaveBoard(next)
+							if hours := pause.GetUntracked(); hours != bd.AutoRun.Pause {
+								app.Boards.SetPause(bd.ID, hours)
+							}
 							ref := project.GetUntracked()
 							if ref == otherProject {
 								ref = companydata.NonEmptyStr(strings.TrimSpace(otherRef.GetUntracked()), projectBefore)
