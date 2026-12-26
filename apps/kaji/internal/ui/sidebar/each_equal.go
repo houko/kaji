@@ -150,6 +150,7 @@ func EqualWorkspace(a, b protocol.Workspace) bool {
 		EqualTimePtr(a.ArchivedAt, b.ArchivedAt) &&
 		a.OriginalWorkDir == b.OriginalWorkDir &&
 		a.ArenaStart == b.ArenaStart &&
+		a.ArenaCheck.Equal(b.ArenaCheck) &&
 		slices.Equal(a.ArchivedSessionIDs, b.ArchivedSessionIDs) &&
 		slices.Equal(a.RepositoryWorktrees, b.RepositoryWorktrees) &&
 		equalWorktreeRemovalErrorPtr(a.WorktreeRemovalError, b.WorktreeRemovalError) &&
