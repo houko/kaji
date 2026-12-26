@@ -110,6 +110,7 @@ var SettingsIndex = []SettingEntry{
 	{"general.language", SettingsGeneral, locales.Messages.Language, []string{"locale", "english", "chinese", "japanese"}},
 	{"general.translate-replies", SettingsGeneral, locales.Messages.SettingsTranslateReplies, []string{"language", "translation", "translate", "automatic"}},
 	{"general.enter-to-send", SettingsGeneral, locales.Messages.SettingsEnterToSend, []string{"return", "newline", "composer"}},
+	{"general.launch-at-login", SettingsGeneral, locales.Messages.SettingsLaunchAtLogin, []string{"login item", "startup", "autostart", "boot"}},
 	{"general.terminal-hooks", SettingsGeneral, locales.Messages.SettingsTerminalHooks, []string{"claude code", "codex", "opencode", "terminal"}},
 	{"general.browser-tools", SettingsGeneral, locales.Messages.SettingsBrowserTools, []string{"browser", "mcp"}},
 	{"general.remote-desktop", SettingsGeneral, locales.Messages.SettingsRemoteDesktop, []string{"remote desktop", "screen", "control", "vnc"}},

@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- The recap of a session you come back to begins with what you asked for in the first place.
 - On Linux, Kaji now also keeps a server without a desktop from going to sleep by itself when you reach it over SSH, and it no longer claims to keep the computer awake when the system refused or a desktop can still put it to sleep.
 - Automatic placement and swarms also use connected computers that do not have the project yet: the computer clones it first, with its own access to the repository.
 - A daemon that runs as a service finds agents installed in `~/.local/bin`, `~/.opencode/bin`, Homebrew and similar folders instead of showing them as not installed.
@@ -129,6 +130,7 @@ Agents you manage are now called sessions.
 - Sending from a phone includes the word the keyboard is still composing, and quick replies speak the app's language and ask before they replace a draft.
 - A turn that makes the same call 20 times in a row with the same result is stopped instead of running on; `turn_repeat_calls` in the daemon's settings changes the number, and 0 turns it off.
 - "Send later" in the Send menu keeps a message and sends it to the session at the time you choose, even with the app closed; `kaji session later` does the same on the command line.
+- Settings > General can start Kaji when you log in to your computer.
 - Appearance has a code font for files, diffs, code in replies and terminals, and a wide or full width for conversations; the file editor now also follows the code size.
 - A `localhost` link in a reply, a document or a terminal of another computer opens the page of that computer in Kaji's browser, the menu of a web link offers both browsers, and in Kaji's browser links for a new window get a tab and downloads go to your downloads folder.
 - The browser can keep several accounts of one site apart: its new profile button gives a tab sign-ins of its own, signs out of all sites in one profile, or deletes a profile with its cookies.
@@ -151,6 +153,7 @@ Agents you manage are now called sessions.
 - Settings > MCP servers and a project's settings find servers in the official MCP registry: a result shows who published it and the whole command or address, and fills in the form, where keys go to the secrets; `kaji mcp search` lists them.
 - Automatic placement no longer takes idle computers for busy after a burst of work, and a task waits up to five minutes for a computer whose CPU is busy instead of failing after 30 seconds.
 - The lists of code and terminal fonts no longer offer fonts without letters, such as emoji fonts.
+- Terminals show the pictures of programs that print them as Sixel or for iTerm2, such as `chafa`, `img2sixel` and `imgcat`.
 
 ### Connected computers
 

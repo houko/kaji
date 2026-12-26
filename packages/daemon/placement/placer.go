@@ -7,6 +7,7 @@ import (
 	"context"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -49,8 +50,8 @@ type reading struct {
 	history *history
 }
 
-type scoredHost struct {
-	host  Host
+type scoredIdx struct {
+	idx   int
 	score float64
 }
 
@@ -100,16 +101,41 @@ func (p *Placer) Refresh(ctx context.Context) {
 	p.refresh(ctx)
 }
 
-func (p *Placer) refresh(ctx context.Context) {
-	type askItem struct {
-		id string
-		r  *reading
+type refreshAskItem struct {
+	id string
+	r  *reading
+}
+
+func (p *Placer) askHosts(actx context.Context, cancel context.CancelFunc, toAsk []refreshAskItem, done chan struct{}) {
+	var rem atomic.Int32
+	rem.Store(int32(len(toAsk)))
+	for _, item := range toAsk {
+		go func(id string, r *reading) {
+			load, err := p.src.Load(actx, id)
+			p.mu.Lock()
+			r.asking, r.outdated = false, protocol.IsUnsupportedRPCError(err)
+			if err == nil {
+				r.load, r.at, r.known = load, p.now(), true
+				if r.history == nil {
+					r.history = &history{}
+				}
+				r.history.add(&r.load, r.at)
+			}
+			p.mu.Unlock()
+			if rem.Add(-1) == 0 {
+				cancel()
+				close(done)
+			}
+		}(item.id, item.r)
 	}
+}
+
+func (p *Placer) refresh(ctx context.Context) {
 	hosts := p.src.Hosts()
-	var askBuf [32]askItem
+	var askBuf [32]refreshAskItem
 	toAsk := askBuf[:0]
 	if len(hosts) > len(askBuf) {
-		toAsk = make([]askItem, 0, len(hosts))
+		toAsk = make([]refreshAskItem, 0, len(hosts))
 	}
 
 	p.mu.Lock()
@@ -138,7 +164,7 @@ func (p *Placer) refresh(ctx context.Context) {
 			continue
 		}
 		r.asking = true
-		toAsk = append(toAsk, askItem{id: h.ID, r: r})
+		toAsk = append(toAsk, refreshAskItem{id: h.ID, r: r})
 	}
 	if len(p.readings) > len(hosts) {
 		for id, r := range p.readings {
@@ -151,30 +177,8 @@ func (p *Placer) refresh(ctx context.Context) {
 
 	if len(toAsk) > 0 {
 		actx, cancel := context.WithTimeout(context.WithoutCancel(ctx), askTimeout)
-		var wg sync.WaitGroup
-		wg.Add(len(toAsk))
-		for _, item := range toAsk {
-			go func(id string, r *reading) {
-				defer wg.Done()
-				load, err := p.src.Load(actx, id)
-				p.mu.Lock()
-				defer p.mu.Unlock()
-				r.asking, r.outdated = false, protocol.IsUnsupportedRPCError(err)
-				if err == nil {
-					r.load, r.at, r.known = load, p.now(), true
-					if r.history == nil {
-						r.history = &history{}
-					}
-					r.history.add(&r.load, r.at)
-				}
-			}(item.id, item.r)
-		}
 		done := make(chan struct{})
-		go func() {
-			wg.Wait()
-			cancel()
-			close(done)
-		}()
+		p.askHosts(actx, cancel, toAsk, done)
 		select {
 		case <-done:
 		case <-ctx.Done():
@@ -281,19 +285,19 @@ func (p *Placer) Order(ctx context.Context, rules protocol.HostRules) []Host {
 	now := p.lockFresh(ctx)
 	defer p.mu.Unlock()
 
-	var stackBuf [32]scoredHost
-	var scored []scoredHost
+	var stackBuf [32]scoredIdx
+	var scored []scoredIdx
 	if len(p.hosts) <= len(stackBuf) {
 		scored = stackBuf[:0]
 	} else {
-		scored = make([]scoredHost, 0, len(p.hosts))
+		scored = make([]scoredIdx, 0, len(p.hosts))
 	}
 
 	var (
-		bestID    string
-		bestScore float64
-		nextValid bool
-		nextScore float64
+		bestHostIdx = -1
+		bestScore   float64
+		nextHostIdx = -1
+		nextScore   float64
 	)
 	for i, h := range p.hosts {
 		r := p.hostReadings[i]
@@ -302,12 +306,12 @@ func (p *Placer) Order(ctx context.Context, rules protocol.HostRules) []Host {
 		}
 		score := r.load.Score
 		if len(scored) == 0 || score < bestScore {
-			bestID, bestScore = h.ID, score
+			bestHostIdx, bestScore = i, score
 		}
 		if p.chosen && h.ID == p.next {
-			nextValid, nextScore = true, score
+			nextHostIdx, nextScore = i, score
 		}
-		scored = append(scored, scoredHost{host: h, score: score})
+		scored = append(scored, scoredIdx{idx: i, score: score})
 	}
 	// Work with rules sees only some of the hosts, so what it finds best says nothing about the next work without rules.
 	plain := len(rules.NodeSelector) == 0 && len(rules.Tolerations) == 0
@@ -317,12 +321,12 @@ func (p *Placer) Order(ctx context.Context, rules protocol.HostRules) []Host {
 		}
 		return nil
 	}
-	first := p.next
-	if !nextValid || nextScore-bestScore > switchMargin {
-		first = bestID
+	firstHostIdx := nextHostIdx
+	if nextHostIdx < 0 || nextScore-bestScore > switchMargin {
+		firstHostIdx = bestHostIdx
 	}
 	if plain {
-		p.next, p.chosen = first, true
+		p.next, p.chosen = p.hosts[firstHostIdx].ID, true
 	}
 	if len(scored) <= 32 {
 		for i := 1; i < len(scored); i++ {
@@ -335,30 +339,30 @@ func (p *Placer) Order(ctx context.Context, rules protocol.HostRules) []Host {
 			scored[j+1] = cur
 		}
 	} else {
-		slices.SortStableFunc(scored, func(a, b scoredHost) int {
+		slices.SortStableFunc(scored, func(a, b scoredIdx) int {
 			return cmp.Compare(a.score, b.score)
 		})
 	}
 
 	out := make([]Host, len(scored))
-	nextIdx := -1
+	nextPos := -1
 	for i, s := range scored {
-		if s.host.ID == first {
-			nextIdx = i
+		if s.idx == firstHostIdx {
+			nextPos = i
 			break
 		}
 	}
-	if nextIdx > 0 {
-		out[0] = scored[nextIdx].host
-		for i := 0; i < nextIdx; i++ {
-			out[i+1] = scored[i].host
+	if nextPos > 0 {
+		out[0] = p.hosts[scored[nextPos].idx]
+		for i := 0; i < nextPos; i++ {
+			out[i+1] = p.hosts[scored[i].idx]
 		}
-		for i := nextIdx + 1; i < len(scored); i++ {
-			out[i] = scored[i].host
+		for i := nextPos + 1; i < len(scored); i++ {
+			out[i] = p.hosts[scored[i].idx]
 		}
 	} else {
 		for i, s := range scored {
-			out[i] = s.host
+			out[i] = p.hosts[s.idx]
 		}
 	}
 	return out
@@ -388,22 +392,55 @@ func (p *Placer) StatusFor(ctx context.Context, rules protocol.HostRules) protoc
 func (p *Placer) status(ctx context.Context, rules *protocol.HostRules) protocol.PlacementStatus {
 	now := p.lockFresh(ctx)
 	defer p.mu.Unlock()
-	p.chooseLocked(now)
 	n := len(p.hosts)
 	st := protocol.PlacementStatus{Hosts: make([]protocol.PlacementHost, n)}
 	loads := make([]protocol.HostLoad, 0, n)
+	if rules == nil {
+		// Fuse chooseLocked into the status pass so reasonFor runs once per host instead of twice.
+		var (
+			bestIdx   = -1
+			bestScore float64
+			nextIdx   = -1
+			nextScore float64
+		)
+		for i, h := range p.hosts {
+			r := p.hostReadings[i]
+			reason := reasonFor(h, r, now, anyWork)
+			if reason == "" {
+				score := r.load.Score
+				if bestIdx < 0 || score < bestScore {
+					bestIdx, bestScore = i, score
+				}
+				if p.chosen && h.ID == p.next {
+					nextIdx, nextScore = i, score
+				}
+			}
+			out := protocol.PlacementHost{ID: h.ID, ServerID: h.ServerID, Name: h.Name, Reason: reason}
+			if r != nil && !r.at.IsZero() {
+				loads = append(loads, r.load)
+				out.Load = &loads[len(loads)-1]
+			}
+			st.Hosts[i] = out
+		}
+		if bestIdx < 0 {
+			p.chosen = false
+		} else if nextIdx < 0 || nextScore-bestScore > switchMargin {
+			p.next, p.chosen = p.hosts[bestIdx].ID, true
+			st.Hosts[bestIdx].Next = true
+		} else {
+			st.Hosts[nextIdx].Next = true
+		}
+		return st
+	}
+	p.chooseLocked(now)
 	for i, h := range p.hosts {
 		r := p.hostReadings[i]
 		out := protocol.PlacementHost{ID: h.ID, ServerID: h.ServerID, Name: h.Name, Next: p.chosen && p.next == h.ID}
 		never := ""
-		if rules == nil {
-			out.Reason = reasonFor(h, r, now, anyWork)
-		} else {
-			if r != nil && r.known {
-				never = mismatch(r, *rules)
-			}
-			out.Reason = cmp.Or(never, reasonFor(h, r, now, *rules))
+		if r != nil && r.known {
+			never = mismatch(r, *rules)
 		}
+		out.Reason = cmp.Or(never, reasonFor(h, r, now, *rules))
 		if r != nil && (!r.at.IsZero() || never != "") {
 			loads = append(loads, r.load)
 			out.Load = &loads[len(loads)-1]

@@ -28,7 +28,10 @@ const DefaultTimeout = 30 * time.Second
 const timeoutEnvKey = "KAJI_SHELL_ENV_TIMEOUT_MS"
 
 // skippedVars describe the probe shell itself rather than the user's environment.
-var skippedVars = map[string]bool{"PWD": true, "OLDPWD": true, "SHLVL": true, "_": true}
+var (
+	skippedVars = map[string]bool{"PWD": true, "OLDPWD": true, "SHLVL": true, "_": true}
+	nulSep      = []byte{0}
+)
 
 type attempt struct {
 	kind  string // "interactive" | "non-interactive"
@@ -279,13 +282,8 @@ func parse(out []byte, mark string) (map[string]string, error) {
 	bodyBytes = bodyBytes[:end]
 
 	// Convert the captured marker body to a single string once so every KEY and VALUE is a zero-alloc substring slice.
+	count := bytes.Count(bodyBytes, nulSep) + 1
 	body := string(bodyBytes)
-	count := 1
-	for i := 0; i < len(body); i++ {
-		if body[i] == 0 {
-			count++
-		}
-	}
 	env := make(map[string]string, count)
 	for len(body) > 0 {
 		var entry string

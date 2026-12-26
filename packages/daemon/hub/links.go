@@ -35,31 +35,40 @@ const (
 var ErrHostNotConnected = errors.New("connected host is not online")
 
 // hostIndex holds immutable O(1) lookup maps for saved connected hosts.
+// byExact combines ID, ServerID, and exact-case Name in precedence order (ID > ServerID > Name)
+// so common lookups finish in a single map probe; byName handles case-insensitive name fallback.
 type hostIndex struct {
-	byID       map[string]protocol.ConnectedHost
-	byServerID map[string]protocol.ConnectedHost
-	byName     map[string]protocol.ConnectedHost // lowercased host name
+	byExact map[string]protocol.ConnectedHost
+	byName  map[string]protocol.ConnectedHost // lowercased host name
 }
 
 func buildHostIndex(hosts []protocol.ConnectedHost) *hostIndex {
 	idx := &hostIndex{
-		byID:       make(map[string]protocol.ConnectedHost, len(hosts)),
-		byServerID: make(map[string]protocol.ConnectedHost, len(hosts)),
-		byName:     make(map[string]protocol.ConnectedHost, len(hosts)),
+		byExact: make(map[string]protocol.ConnectedHost, len(hosts)*3),
+		byName:  make(map[string]protocol.ConnectedHost, len(hosts)),
 	}
+	// Populate in reverse precedence order so higher-priority keys overwrite lower-priority ones,
+	// while preserving first-host-wins within each tier.
 	for _, h := range hosts {
-		idx.byID[h.ID] = h
-		if h.ServerID != "" {
-			if _, exists := idx.byServerID[h.ServerID]; !exists {
-				idx.byServerID[h.ServerID] = h
-			}
-		}
 		if h.Name != "" {
 			lower := strings.ToLower(h.Name)
 			if _, exists := idx.byName[lower]; !exists {
 				idx.byName[lower] = h
+				idx.byExact[h.Name] = h
 			}
 		}
+	}
+	seenServer := make(map[string]struct{}, len(hosts))
+	for _, h := range hosts {
+		if h.ServerID != "" {
+			if _, exists := seenServer[h.ServerID]; !exists {
+				seenServer[h.ServerID] = struct{}{}
+				idx.byExact[h.ServerID] = h
+			}
+		}
+	}
+	for _, h := range hosts {
+		idx.byExact[h.ID] = h
 	}
 	return idx
 }
@@ -452,10 +461,7 @@ func (m *LinkManager) Resolve(ref string) (protocol.ConnectedHost, bool) {
 		idx = buildHostIndex(hosts)
 		m.index.Store(idx)
 	}
-	if h, ok := idx.byID[ref]; ok {
-		return h, true
-	}
-	if h, ok := idx.byServerID[ref]; ok {
+	if h, ok := idx.byExact[ref]; ok {
 		return h, true
 	}
 	nameKey := ref

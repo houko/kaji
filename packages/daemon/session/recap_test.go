@@ -17,19 +17,20 @@ import (
 type fakeRecaps struct {
 	mu     sync.Mutex
 	reqs   []RecapRequest
+	ask    string
 	text   string
 	err    error
 	during func()
 }
 
-func (f *fakeRecaps) generate(_ context.Context, req RecapRequest) (string, error) {
+func (f *fakeRecaps) generate(_ context.Context, req RecapRequest) (string, string, error) {
 	f.mu.Lock()
 	f.reqs = append(f.reqs, req)
 	f.mu.Unlock()
 	if f.during != nil {
 		f.during()
 	}
-	return f.text, f.err
+	return f.ask, f.text, f.err
 }
 
 func recapText(mgr *Manager, id string) string {
@@ -42,7 +43,7 @@ func recapText(mgr *Manager, id string) string {
 
 func TestRecapOfAQuietSession(t *testing.T) {
 	ctx := context.Background()
-	gen := &fakeRecaps{text: " I fixed the retry test; next I need your answer on the timeout. "}
+	gen := &fakeRecaps{ask: " A retry test that passes ", text: " I fixed the retry test; next I need your answer on the timeout. "}
 	mgr, st := newRewindTestManager(t, &recordingProvider{id: "plain"})
 	mgr.SetRecapGenerator(gen.generate, time.Hour)
 	ag := runTurns(t, mgr, "plain", "fix the retry test", "and the timeout?")
@@ -59,7 +60,10 @@ func TestRecapOfAQuietSession(t *testing.T) {
 	if h := gen.reqs[0].History; !strings.Contains(h, "[User] fix the retry test") || !strings.Contains(h, "[User] and the timeout?") || gen.reqs[0].Provider != "plain" {
 		t.Fatalf("request = %+v", gen.reqs[0])
 	}
-	if saved, _, _ := st.GetSession(ag.ID); saved.Recap == nil {
+	if o := gen.reqs[0].Opening; !strings.HasPrefix(o, "[User] fix the retry test\n\n[Assistant] ") {
+		t.Fatalf("beginning = %q", o)
+	}
+	if saved, _, _ := st.GetSession(ag.ID); saved.Recap == nil || saved.Recap.Ask != "A retry test that passes" {
 		t.Fatal("the recap is lost with a restart")
 	}
 	if rows := activeRows(t, mgr, ag.ID); strings.Contains(rows[len(rows)-1].Item.Text, "retry test;") {
@@ -82,6 +86,24 @@ func TestRecapOfAQuietSession(t *testing.T) {
 	mgr.WriteRecap(ctx, ag.ID)
 	if got := recapText(mgr, ag.ID); got != "I set the timeout." {
 		t.Fatalf("recap = %q", got)
+	}
+}
+
+func TestConversationOpening(t *testing.T) {
+	row := func(kind protocol.TimelineItemType, text string) protocol.TimelineRow {
+		return protocol.TimelineRow{Item: protocol.TimelineItem{Type: kind, Text: text}}
+	}
+	user, reply := protocol.TimelineUserMessage, protocol.TimelineAssistantMessage
+	got := conversationOpening([]protocol.TimelineRow{
+		row(reply, "Welcome."), row(user, "look at this"), row(protocol.TimelineReasoning, "hm"), row(reply, "The button is cut off."),
+		row(user, "yes, fix it"), row(user, "and on phones"), row(user, "now the release"), row(reply, "Released."),
+	})
+	if want := "[User] look at this\n\n[Assistant] The button is cut off.\n\n[User] yes, fix it\n\n[User] and on phones"; got != want {
+		t.Fatalf("beginning = %q", got)
+	}
+	long := conversationOpening([]protocol.TimelineRow{row(user, strings.Repeat("a", 9000)), row(reply, strings.Repeat("b", 9000)), row(user, "last")})
+	if len(long) > openingChars || !strings.Contains(long, "[User] a") || !strings.Contains(long, "[Assistant] b") || !strings.HasSuffix(long, "last") {
+		t.Fatalf("the beginning of long messages has %d bytes", len(long))
 	}
 }
 
