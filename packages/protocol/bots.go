@@ -168,7 +168,16 @@ const (
 	BotConnectorGoogle  BotConnectorKind = "google"
 	BotConnectorWebhook BotConnectorKind = "webhook"
 	BotConnectorMCP     BotConnectorKind = "mcp"
+	// BotConnectorTelegram reads and answers messages as a Telegram bot. The daemon fetches them, so it needs no public address. SigningSecret holds the bot's token, ChannelOrRepo the ID of the only chat it listens to, when set.
+	BotConnectorTelegram BotConnectorKind = "telegram"
+	// BotConnectorDiscord is the same for a Discord bot.
+	BotConnectorDiscord BotConnectorKind = "discord"
 )
+
+// ChatService reports whether k connects a bot to people who write to it in another app.
+func (k BotConnectorKind) ChatService() bool {
+	return k == BotConnectorTelegram || k == BotConnectorDiscord
+}
 
 // BotsConfig holds daemon-wide Orca Bots settings under DaemonConfig.
 type BotsConfig struct {
@@ -682,6 +691,26 @@ type BotConnector struct {
 	SigningSecret string            `json:"signingSecret,omitempty"`
 	Config        map[string]string `json:"config,omitempty"`
 	UpdatedAt     time.Time         `json:"updatedAt"`
+	// Problem says why a chat connector receives no messages now: one of the BotConnectorProblem values.
+	Problem string `json:"problem,omitempty"`
+	// Refused are the last people a chat connector did not answer because Who Can Ask does not name them, newest first.
+	Refused []BotConnectorCaller `json:"refused,omitempty"`
+	// OpenURL is the page of a chat service from which one writes to the bot or adds it to a server.
+	OpenURL string `json:"openUrl,omitempty"`
+}
+
+const (
+	// BotConnectorProblemToken means that the service refused the token.
+	BotConnectorProblemToken = "token"
+	// BotConnectorProblemTaken means that another program receives the bot's messages.
+	BotConnectorProblemTaken = "taken"
+)
+
+// BotConnectorCaller is a person in a chat service. ID never changes there, Username may.
+type BotConnectorCaller struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Username string `json:"username,omitempty"`
 }
 
 // BotConnectorRotateKeyResponse returns the updated connector and newly minted webhook secret once.
@@ -989,6 +1018,10 @@ func FormatBotHowToAsk(kind BotConnectorKind, handle, target string) string {
 		return "POST JSON to the webhook URL with X-Kaji-Signature-256"
 	case BotConnectorMCP:
 		return "Available as a bot-scoped MCP tool server"
+	case BotConnectorTelegram:
+		return "Write to the bot in Telegram, or mention it in a group"
+	case BotConnectorDiscord:
+		return "Write to the bot in Discord, or mention it in a channel"
 	default:
 		return fmt.Sprintf("Ask @%s in chat", h)
 	}

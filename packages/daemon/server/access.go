@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -37,13 +39,22 @@ var (
 	errPasswordRequired  = errors.New("password required")
 	errIncorrectPassword = errors.New("invalid authentication token")
 	errUnknownDevice     = errors.New("device credential is unknown or revoked")
+	// Apps recognize a refusal that pairing solves by the words "device credential".
+	errDeviceNotPaired = errors.New("a device credential is required: pair this device with the computer first")
 )
 
 // connMeta describes how a socket reached the daemon and the app or device it reported in its hello.
 type connMeta struct {
 	transport  string // protocol.SessionTransport*: "local", "direct", or "tailscale"
 	remoteAddr string
+	// forwarded says that a proxy or tunnel on this computer passed the connection on, so its loopback peer is not the client.
+	forwarded  bool
 	clientInfo *protocol.HelloClientInfo
+}
+
+// onThisComputer reports whether the client itself runs on the daemon's computer.
+func (m connMeta) onThisComputer() bool {
+	return m.transport == protocol.SessionTransportLocal && !m.forwarded
 }
 
 func (m connMeta) needsPairing() bool {
@@ -70,8 +81,8 @@ func randomToken(prefix string) (string, error) {
 	return prefix + base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
-// admit resolves the authority for a hello token. Order: local credential (owner), pairing invitation (redeemed into a new principal), device credential (that principal's grants), then the daemon password. Without a configured password any other token, or none, is admitted as owner, as in Paseo.
-func (d *Daemon) admit(token string, clientType protocol.ClientType) (admission, error) {
+// admit resolves the authority for a hello token. Order: local credential (owner), pairing invitation (redeemed into a new principal), device credential (that principal's grants), then the daemon password. Without a configured password, a client on this computer (local) is admitted as owner with any other token or none; every other client has to be paired.
+func (d *Daemon) admit(token string, clientType protocol.ClientType, local bool) (admission, error) {
 	token = strings.TrimSpace(token)
 	if token != "" && config.MatchesLocalCredential(d.localCredential, token) {
 		return ownerAdmission(), nil
@@ -93,11 +104,14 @@ func (d *Daemon) admit(token string, clientType protocol.ClientType) (admission,
 		// A device credential that no longer resolves was revoked or expired: never fall back to the passwordless owner admission, or an auto-reconnecting revoked device would come back with full authority.
 		return admission{}, errUnknownDevice
 	}
-	// A link to the control pages opens no socket, not even as the owner that a passwordless daemon takes everyone for.
+	// A link to the control pages opens no socket, not even as the owner that a passwordless daemon takes this computer for.
 	if strings.HasPrefix(token, webTokenPrefix) {
 		return admission{}, errUnknownDevice
 	}
 	if !d.cfgMgr.PasswordConfigured() {
+		if !local {
+			return admission{}, errDeviceNotPaired
+		}
 		return ownerAdmission(), nil
 	}
 	if token == "" {
@@ -121,7 +135,7 @@ func (d *Daemon) admitHello(client *wsClient, env protocol.Envelope) error {
 		d.accessMu.Lock()
 		defer d.accessMu.Unlock()
 	}
-	adm, err := d.admit(token, env.ClientType)
+	adm, err := d.admit(token, env.ClientType, client.meta.onThisComputer())
 	if err != nil {
 		return err
 	}
@@ -364,9 +378,23 @@ func (d *Daemon) issueInvitation(issuerPerms sessionPermissions, issuer string, 
 	return protocol.CreateInvitationResponse{Invitation: inv, Offer: offer, Link: link}, nil
 }
 
+// reachableAddr is addr with an address of this computer that other devices can dial in place of a wildcard, one on the local network if there is any.
+func reachableAddr(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil || !isWildcardAddr(addr) {
+		return addr
+	}
+	ips := deviceAddrs(host == "0.0.0.0")
+	if len(ips) == 0 {
+		return addr
+	}
+	i := max(0, slices.IndexFunc(ips, func(ip netip.Addr) bool { return networkOf(ip) == protocol.PageNetworkLAN }))
+	return net.JoinHostPort(ips[i].String(), port)
+}
+
 // Do not send a tailnet invitation token to any alternate address.
 func (d *Daemon) pairingOffer() protocol.PairingOffer {
-	offer := d.cfgMgr.PairingOffer(d.listenAddr)
+	offer := d.cfgMgr.PairingOffer(reachableAddr(d.listenAddr))
 	if d.conn != nil && d.conn.tailnet != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
@@ -417,6 +445,9 @@ func (d *Daemon) updatePrincipal(client *wsClient, req protocol.UpdatePrincipalR
 		c.setAuthLocked(c.authenticated, newSessionPermissions(perms))
 		c.principalName = p.Name
 		c.mu.Unlock()
+		if !slices.Contains(perms, protocol.PermTunnelManage) {
+			d.conn.net.RevokeOwner(c.id)
+		}
 	}
 	p.Online = len(d.sessionsForPrincipal(p.ID)) > 0
 	return p, nil
@@ -458,12 +489,13 @@ func (d *Daemon) sessionsForPrincipal(id string) []*wsClient {
 	return out
 }
 
-// closePrincipalSessions disconnects every live socket of a revoked principal.
+// closePrincipalSessions disconnects every live socket of a revoked principal, with the network tunnels opened from it.
 func (d *Daemon) closePrincipalSessions(id, reason string) {
 	for _, c := range d.sessionsForPrincipal(id) {
 		c.mu.Lock()
 		c.setAuthLocked(false, 0)
 		c.mu.Unlock()
+		d.conn.net.RevokeOwner(c.id)
 		_ = c.transport.Close(websocket.StatusPolicyViolation, reason)
 	}
 }

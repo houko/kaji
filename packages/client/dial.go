@@ -34,7 +34,7 @@ func DialTransport(ctx context.Context, rawURL string) (relay.Transport, error) 
 func dialWebSocket(ctx context.Context, dialURL, daemonKey string, opts *websocket.DialOptions) (relay.Transport, error) {
 	conn, _, err := websocket.Dial(ctx, dialURL, opts)
 	if err != nil {
-		return nil, fmt.Errorf("dial %s: %w", dialURL, err)
+		return nil, fmt.Errorf("dial %s: %w", protocol.URLWithoutPassword(dialURL), err)
 	}
 	conn.SetReadLimit(16 * 1024 * 1024)
 	if daemonKey == "" {

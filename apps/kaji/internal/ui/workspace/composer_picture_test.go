@@ -81,7 +81,7 @@ func TestComposerPictureFollowsItsSession(t *testing.T) {
 		atts  func(*state.AppState) *core.Signal[[]protocol.SessionAttachment]
 	}{
 		{"main", func(cx *core.Scope, s *state.AppState) core.Node {
-			return ComposerDock(cx, s, nil, func() bool { return true }, func() bool { return true })
+			return ComposerDock(cx, s, nil, func() bool { return true }, func() bool { return true }, nil)
 		}, func(s *state.AppState, session string) { s.SelectedSessionID.Set(session) }, func(s *state.AppState) *core.Signal[[]protocol.SessionAttachment] { return s.PendingAttachments }},
 		{"split", sessionSplitPane, func(s *state.AppState, session string) {
 			s.SplitSessionID.Set(session)
