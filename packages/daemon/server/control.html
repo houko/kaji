@@ -38,31 +38,37 @@ summary { min-height: 44px; padding: 10px 14px; cursor: pointer; color: var(--mu
 /*page.js*/
 const words = {
   en: {
-    title: "Kaji control center", other: "All daemons ›", summary: (n, r) => `${n ? `${n} need${n === 1 ? "s" : ""} you · ` : ""}${r} running`,
+    title: "Kaji control center", other: "All daemons ›", summary: (n, r, c) => `${n ? `${n} need${n === 1 ? "s" : ""} you · ` : ""}${r} running · ${c} can start now`,
     attention: "Needs you", tasks: "Tasks", quiet: n => `${n} done`, waited: v => `waiting for ${v}`, stuck: v => `stuck: no answer for ${v}`, none: "No sessions", untitled: "Untitled session", eta: v => `due ${v}`, overdue: "overdue", pending: "Start unfinished", stale: "last known",
     off: "This daemon is not a control center. To make it one, run “kaji daemon config set control_center.enabled true” on its computer.",
     states: { running: "Running", needs_input: "Needs an answer", waiting: "Waiting", waiting_reset: "Waiting for its limit", failed: "Failed", done: "Done", closed: "Closed", archived: "Archived", unknown: "Unknown" },
     online: "Online", offline: "Offline", last: "last known", fine: "No shortage reported", unreachable: "Kaji cannot reach this computer. Check that it is switched on and has a network, and that its daemon runs.",
     pressure: { warning: v => `Short of ${v}`, severe: v => `Very short of ${v}` }, resource: { cpu: "CPU", memory: "memory", disk: "disk space", other: "resources" },
     relief: { cpu: "Stop a session there, or wait until it drops.", memory: "Stop a session there, or close other programs.", disk: "Free disk space there. “kaji workspace cleanup preview” lists what can go." },
+    room: (r, c) => `${r} running · ${c} can start now`, noRoom: "0 can start now: ", of: (v, l) => `${v}% of ${l}%`,
+    reasons: { off: "turned off", draining: "restarting", sessions: "session limit reached", cpu: "CPU", memory: "memory", disk: "too little disk space", taint: "only for tasks that tolerate its taints", outdated: "its daemon needs an update", no_answer: "no answer", offline: "offline", no_agents: "no agent is ready: install one or sign in", no_git: "git is not installed" },
   },
   zh: {
-    title: "Kaji 控制中心", other: "所有守护进程 ›", summary: (n, r) => `${n ? `${n} 个需要你 · ` : ""}${r} 个运行中`,
+    title: "Kaji 控制中心", other: "所有守护进程 ›", summary: (n, r, c) => `${n ? `${n} 个需要你 · ` : ""}${r} 个运行中 · 现在可再启动 ${c} 个`,
     attention: "需要你处理", tasks: "任务", quiet: n => `${n} 个已完成`, waited: v => `已等待 ${v}`, stuck: v => `卡住：${v}无人答复`, none: "没有会话", untitled: "未命名会话", eta: v => `预计 ${v} 完成`, overdue: "已逾期", pending: "启动未完成", stale: "最后已知状态",
     off: "此守护进程不是控制中心。要启用，请在其电脑上运行 “kaji daemon config set control_center.enabled true”。",
     states: { running: "运行中", needs_input: "等待答复", waiting: "等待中", waiting_reset: "等待额度重置", failed: "失败", done: "已完成", closed: "已关闭", archived: "已归档", unknown: "未知" },
     online: "在线", offline: "离线", last: "最后已知", fine: "未报告资源不足", unreachable: "Kaji 无法连接这台电脑。请检查它是否已开机并联网，以及守护进程是否正在运行。",
     pressure: { warning: v => `${v}紧张`, severe: v => `${v}严重不足` }, resource: { cpu: "CPU ", memory: "内存", disk: "磁盘空间", other: "资源" },
     relief: { cpu: "停止其上的一个会话，或等待负载下降。", memory: "停止其上的一个会话，或关闭其他程序。", disk: "请在其上清理磁盘空间。“kaji workspace cleanup preview” 会列出可清理的内容。" },
+    room: (r, c) => `${r} 个运行中 · 现在可再启动 ${c} 个`, noRoom: "现在无法启动新会话：", of: (v, l) => `${v}%，上限 ${l}%`,
+    reasons: { off: "已关闭", draining: "正在重启", sessions: "会话数已达上限", cpu: "CPU", memory: "内存", disk: "磁盘空间不足", taint: "仅接收容忍其污点的任务", outdated: "守护进程需要更新", no_answer: "没有响应", offline: "离线", no_agents: "没有可用的智能体：请安装或登录", no_git: "未安装 git" },
   },
   ja: {
-    title: "Kaji コントロールセンター", other: "すべてのデーモン ›", summary: (n, r) => `${n ? `要対応 ${n} · ` : ""}実行中 ${r}`,
+    title: "Kaji コントロールセンター", other: "すべてのデーモン ›", summary: (n, r, c) => `${n ? `要対応 ${n} · ` : ""}実行中 ${r} · いま ${c} 件開始可能`,
     attention: "対応が必要", tasks: "タスク", quiet: n => `完了 ${n}`, waited: v => `${v}待機中`, stuck: v => `停滞: ${v}回答なし`, none: "セッションなし", untitled: "無題のセッション", eta: v => `期限 ${v}`, overdue: "期限超過", pending: "開始が未完了", stale: "最後に確認した状態",
     off: "このデーモンはコントロールセンターではありません。有効にするには、そのコンピュータで「kaji daemon config set control_center.enabled true」を実行してください。",
     states: { running: "実行中", needs_input: "回答待ち", waiting: "待機中", waiting_reset: "上限のリセット待ち", failed: "失敗", done: "完了", closed: "終了", archived: "アーカイブ済み", unknown: "不明" },
     online: "オンライン", offline: "オフライン", last: "最後の状態", fine: "リソース不足の報告なし", unreachable: "Kaji はこのコンピュータに接続できません。電源とネットワーク、デーモンが動いているかを確認してください。",
     pressure: { warning: v => `${v}不足`, severe: v => `深刻な${v}不足` }, resource: { cpu: " CPU ", memory: "メモリ", disk: "ディスク", other: "リソース" },
     relief: { cpu: "そこのセッションを停止するか、負荷が下がるのを待ってください。", memory: "そこのセッションを停止するか、ほかのアプリを終了してください。", disk: "ディスクの空きを増やしてください。「kaji workspace cleanup preview」で削除できるものを確認できます。" },
+    room: (r, c) => `実行中 ${r} · いま ${c} 件開始可能`, noRoom: "いまは開始できません：", of: (v, l) => `${v}%（上限 ${l}%）`,
+    reasons: { off: "オフ", draining: "再起動中", sessions: "セッション数が上限に到達", cpu: "CPU", memory: "メモリ", disk: "ディスクの空き不足", taint: "テイントを許容するタスクのみ", outdated: "デーモンの更新が必要", no_answer: "応答なし", offline: "オフライン", no_agents: "使えるエージェントがありません：インストールかログインが必要", no_git: "git が未インストール" },
   },
 };
 const t = start(words);
@@ -98,6 +104,13 @@ function taskRow(k) {
 }
 // The hosts whose quiet sessions are unfolded, so that an update does not fold them again.
 const unfolded = new Set();
+// roomOf says how many sessions can start on a host now, or why none can.
+function roomOf(p) {
+  const l = p?.load, caps = l?.caps || {}, running = (l?.running || 0) + (l?.reserved || 0);
+  if (!p?.reason && l) return t.room(running, l.slots ?? "?");
+  const reason = p?.reason || "no_answer", used = { cpu: [l?.cpuPercent, caps.maxCpuPercent], memory: [l?.memoryPercent, caps.maxMemoryPercent] }[reason];
+  return t.noRoom + (t.reasons[reason] || reason) + (used && Number.isFinite(used[0]) ? " " + t.of(Math.round(used[0]), used[1]) : "");
+}
 function hostSection(h) {
   const id = h.hostId || "", busy = h.sessions.filter(s => !quiet(s)), rest = h.sessions.filter(quiet);
   const card = el("article", "", ...busy.map(s => sessionRow(s, "")));
@@ -108,6 +121,7 @@ function hostSection(h) {
     card.append(more);
   }
   if (!h.sessions.length) card.append(el("div", "empty", t.none));
+  if (h.online) card.prepend(el("div", "row sub", roomOf(h.placement)));
   if (h.error) card.prepend(el("div", "row sub", h.online ? "" : el("div", "problem", t.unreachable), h.error));
   // Which resource is short is unknown for a daemon that reports only how short it is.
   const level = h.online && h.load && t.pressure[h.load.level], kind = h.load?.pressure?.kind;
@@ -130,7 +144,7 @@ poll("control.json", data => {
   if (waiting.length) parts.push(section(t.attention, "", el("article", "urgent", ...waiting.map(([s, host]) => sessionRow(s, host)))));
   if (tasks.length) parts.push(section(t.tasks, "", el("article", "", ...tasks.map(taskRow))));
   $("content").replaceChildren(...parts, ...hosts.map(hostSection));
-  $("summary").textContent = t.summary(waiting.length, hosts.flatMap(h => h.sessions).filter(s => !s.old && s.state === "running").length);
+  $("summary").textContent = t.summary(waiting.length, hosts.flatMap(h => h.sessions).filter(s => !s.old && s.state === "running").length, hosts.reduce((n, h) => n + (h.online && !h.placement?.reason && h.placement?.load?.slots || 0), 0));
 }, () => $("content").replaceChildren());
 </script>
 </body>

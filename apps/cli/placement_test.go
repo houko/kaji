@@ -35,7 +35,7 @@ func TestCLIRunOnTheLeastLoadedHost(t *testing.T) {
 		t.Fatalf("cluster load: %+v", st)
 	}
 	out, err := runCLI(t, "--host", d.Addr(), "cluster", "load")
-	if err != nil || !strings.Contains(out, "no: cpu") || !strings.Contains(out, "95% / 80%") || !strings.Contains(out, "0 / 4") || !strings.Contains(out, "FREE SLOTS") || !strings.Contains(out, "Next: Build Server at ") {
+	if err != nil || !strings.Contains(out, "no: CPU is 95% used") || !strings.Contains(out, "0 running, ") || !strings.Contains(out, "95% / 80%") || !strings.Contains(out, "0 / 4") || !strings.Contains(out, "FREE SLOTS") || !strings.Contains(out, "Next: Build Server at ") {
 		t.Errorf("the table is\n%s%v", out, err)
 	}
 
@@ -97,7 +97,7 @@ func TestCLIPlacementByLabelsAndTaints(t *testing.T) {
 		t.Errorf("cluster load: %+v", st.Hosts[1])
 	}
 	out, err := runCLI(t, "--host", d.Addr(), "cluster", "load")
-	if err != nil || !strings.Contains(out, "LABELS") || !strings.Contains(out, "TAINTS") || !strings.Contains(out, "gpu=yes") || !strings.Contains(out, "no: taint") || strings.Contains(out, "arch=") {
+	if err != nil || !strings.Contains(out, "LABELS") || !strings.Contains(out, "TAINTS") || !strings.Contains(out, "gpu=yes") || !strings.Contains(out, "no: has the taint ci") || strings.Contains(out, "arch=") {
 		t.Errorf("the table is\n%s%v", out, err)
 	}
 

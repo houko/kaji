@@ -9072,11 +9072,11 @@ placementRestarting:
 placementFull:
   message: "不接收自动任务：已有 {max} 个会话在运行"
 placementCPU:
-  message: "不接收自动任务：CPU 超过 {limit}"
+  message: "不接收自动任务：CPU 在上限 {limit} 内已无余量"
 placementMemory:
-  message: "不接收自动任务：内存超过 {limit}"
+  message: "不接收自动任务：内存在上限 {limit} 内已无余量"
 placementDisk:
-  message: "不接收自动任务：磁盘可用空间不足 {size}"
+  message: "不接收自动任务：磁盘空间不足，需保留 {size}"
 placementTainted:
   message: "仅接收容忍污点 {taints} 的任务"
 placementNoLabel:
@@ -9089,6 +9089,10 @@ placementSessions:
   message: "会话 {running}/{max}"
 placementSlots:
   message: "还可运行 {count} 个"
+placementNoAgents:
+  message: "不接收自动任务：没有可用的智能体，请安装或登录"
+placementNoGit:
+  message: "不接收自动任务：未安装 git"
 placementQueued:
   message: "{count} 个排队中"
 placementOutdated:

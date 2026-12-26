@@ -248,7 +248,10 @@ type ControlHost struct {
 	// Error says why the host is offline or reports no events.
 	Error    string           `json:"error,omitempty"`
 	Sessions []ControlSession `json:"sessions"`
-	Load     *HookHost        `json:"load,omitempty"`
+	// Load is set for every host that was online once.
+	Load *HookHost `json:"load,omitempty"`
+	// Placement says how many sessions run and can start on the host now, or why none can.
+	Placement *PlacementHost `json:"placement,omitempty"`
 }
 
 // ControlTask is a registered task and what its session does.
@@ -309,7 +312,9 @@ type ControlDigestHost struct {
 	Error    string `json:"error,omitempty"`
 	// Sessions counts the host's sessions by state, registered as a task or not.
 	Sessions map[string]int `json:"sessions"`
-	Load     *HookHost      `json:"load,omitempty"`
+	// Load and Placement are those of ControlHost.
+	Load      *HookHost      `json:"load,omitempty"`
+	Placement *PlacementHost `json:"placement,omitempty"`
 }
 
 // ControlDigestRequest reads the digest.
