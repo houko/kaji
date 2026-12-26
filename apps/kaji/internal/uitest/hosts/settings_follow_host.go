@@ -75,9 +75,12 @@ func SettingsFollowHost(t *testing.T) {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: local.WSURL(), SkipFirstRun: true, InitialAppearance: "light"})
 		return shell.Root{App: st}
 	}, fixture.FocusingViews(), nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
+	// Until the host's config is read, a dash stands where a field goes.
 	connected := func(host string) {
 		t.Helper()
-		fixture.WaitState(t, app, 10*time.Second, func() bool { return st.ActiveHostID.Get() == host && st.ConnStatus.Get() == "connected" })
+		fixture.WaitState(t, app, 10*time.Second, func() bool {
+			return st.ActiveHostID.Get() == host && st.ConnStatus.Get() == "connected" && st.ConfigKnown()
+		})
 	}
 	connected("local")
 	app.Post(func() {
@@ -87,6 +90,7 @@ func SettingsFollowHost(t *testing.T) {
 	})
 	fixture.WaitState(t, app, 10*time.Second, func() bool { return st.ActiveHostID.Get() != "local" && st.ConnStatus.Get() == "connected" })
 	other := fixture.ReadState(app, st.ActiveHostID.Get)
+	connected(other)
 	switchTo := func(host string) {
 		t.Helper()
 		app.Press("id:settings-host")
