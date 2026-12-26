@@ -80,11 +80,17 @@ func (r skillRepository) commit(message string) string {
 // index records a file whose name the disk of the test need not be able to have.
 func (r skillRepository) index(name, text string) {
 	r.t.Helper()
+	r.indexAs("100644", name, text)
+}
+
+// indexAs is index for a file with the mode git records.
+func (r skillRepository) indexAs(mode, name, text string) {
+	r.t.Helper()
 	file := filepath.Join(r.t.TempDir(), "blob")
 	if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
 		r.t.Fatal(err)
 	}
-	r.git("update-index", "--add", "--cacheinfo", "100644,"+r.git("hash-object", "-w", "--no-filters", file)+","+name)
+	r.git("update-index", "--add", "--cacheinfo", mode+","+r.git("hash-object", "-w", "--no-filters", file)+","+name)
 }
 
 // emptySkillRepository has no commit yet. Its files are added with index and recorded with commitIndex.
@@ -448,8 +454,7 @@ func TestUpdateKeepsAFileSomebodyAdded(t *testing.T) {
 	r := emptySkillRepository(t)
 	r.index("tables/SKILL.md", "Fill in tables\n")
 	r.index("tables/Readme.md", "Read me\n")
-	r.index("tables/fill.sh", "#!/bin/sh\n")
-	r.git("update-index", "--chmod=+x", "tables/fill.sh")
+	r.indexAs("100755", "tables/fill.sh", "#!/bin/sh\n")
 	first := r.commitIndex()
 	m, root := r.manager()
 	add := func(commit string) error {
@@ -482,7 +487,7 @@ func TestUpdateKeepsAFileSomebodyAdded(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A script that is none any more, and a name with other capitals, are changes as well.
-	r.git("update-index", "--chmod=-x", "tables/fill.sh")
+	r.index("tables/fill.sh", "#!/bin/sh\n")
 	r.git("rm", "-q", "--cached", "tables/Readme.md")
 	r.index("tables/README.md", "Read me\n")
 	third := r.commitIndex()
