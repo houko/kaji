@@ -31,7 +31,6 @@ Agents you manage are now called sessions.
 - Adding a skill also takes the address of its page on skills.sh, or the install command copied from there, and shows that skill only.
 - The control center reports a session that has waited 10 minutes for an answer, shows how long each one waits, tells when a pull request is merged, and no longer reports short changes of a computer's load or a digest without news.
 - A computer you connect on one of your computers is now known to all of them, and removing it removes it from all of them; computers that need a password stay where you added them.
-- Settings > Daemon > Storage and `kaji daemon storage` show how much room Kaji takes on a computer and for what, and give back what deleted sessions left unused in the database.
 - A swarm now has a budget, $10 and 120 minutes unless you change it in Settings > Models & permissions > Limits: when it is used up its workers stop and the conversation says why, and `kaji swarm status` shows what was used.
 - The pointer of a painter that was stopped leaves the shared canvas at once instead of finishing its strokes.
 - The recap of a session you come back to begins with what you asked for in the first place.
@@ -278,6 +277,7 @@ Agents you manage are now called sessions.
 - The version of an agent is no longer replaced by a warning that its program prints, and its updates are found again.
 - Lists of sessions say whether one is done, waits for an answer or waits for you to go on, and finished sessions no longer count as active.
 - Sessions that have been done for a day are archived by themselves and stay searchable; one with changes that are not committed, pushed or merged stays and says why, and `kaji daemon config set archive_finished_after off` switches this off.
+- Settings > Daemon > Storage and `kaji daemon storage` show how much room Kaji takes on a computer and for what, and give back what deleted sessions left unused in the database.
 - Settings > Appearance > Interface size takes effect, on phones and tablets too: 13 to 16 points scale the text of every window at once, on top of the text size of your system, while the file editor, terminals and a computer's diffs keep the Code size.
 
 ## 0.1.1 - 2026-12-25
