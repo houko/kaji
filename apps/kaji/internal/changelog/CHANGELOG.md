@@ -204,6 +204,7 @@ Agents you manage are now called sessions.
 - A folder in the file list that cannot be read stays open and offers to try again, instead of closing without a word.
 - The 3D office needs about 0.7 GB less graphics memory, and its models are 11 MB smaller.
 - `kaji rollout --target github` publishes builds of Kaji's repository as numbered releases, such as v0.2.0.171, and marks them as the latest once they work on your computers, instead of adding development prereleases.
+- `kaji rollout` runs the tests of the backend and the CLI before it publishes a release, and publishes nothing when one fails.
 - `kaji rollout --target release` publishes the local build as the next official release once it works on your computers, and a rollout finds Kaji on a host wherever it is installed, not only in `~/.kaji/bin`.
 - A locked Mac that you control from Kaji now asks for its password in the language of the app, with the user name filled in.
 - Moving a session to another computer goes on when the connection between the two drops for a moment during the import, instead of ending as failed although the session arrived.

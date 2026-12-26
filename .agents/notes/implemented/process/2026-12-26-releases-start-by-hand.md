@@ -18,7 +18,7 @@ No push starts a release. `.github/workflows/release-on-main.yml` and `.github/w
 
 A pushed `v*` tag starts nothing either. A GitHub release made by hand creates such a tag, and the workflow would build for it and then fail, because the release exists.
 
-No test decides whether a release is published: `backend-release.yml` must not run `go test` or wait for another workflow's result. `.github/workflows/ci.yml` holds the tests and starts only by hand: `gh workflow run ci.yml --ref <branch>`. Authors run the tests of what they change before they merge.
+No test decides whether the workflow publishes a release: `backend-release.yml` must not run `go test` or wait for another workflow's result. `.github/workflows/ci.yml` holds the tests and starts only by hand: `gh workflow run ci.yml --ref <branch>`. Authors run the tests of what they change before they merge. `kaji rollout` does run tests before it publishes a release, because `rollout watch` releases without anybody choosing the commit.
 
 What still stops a release are checks of the release itself: the secrets are set, the version is new and is raised when `MinProtocolVersion` is, the macOS signature and notarization are valid, the command reports its version, and the update manifest is signed. An installed app or daemon could not update to a release that fails one of these, or older ones would be cut off by it.
 

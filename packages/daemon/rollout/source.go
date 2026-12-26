@@ -176,7 +176,7 @@ func script(ctx context.Context, repo, commit, name string, env []string, args .
 	return strings.TrimSpace(string(out)), nil
 }
 
-// Build builds a fetched commit for all platforms and starts the build for this computer in an empty home, so that nothing reaches a node that does not compile everywhere or does not start.
+// Build builds a fetched commit for all platforms and starts the build for this computer in an empty home, so that nothing reaches a node that does not compile everywhere or does not start. The commit of a release also has to pass Check, because its build goes to every user.
 func (s Source) Build(ctx context.Context, commit string) (Build, error) {
 	if b, err := s.Load(commit); err == nil && s.usable(ctx, b) {
 		return b, nil
@@ -219,6 +219,11 @@ func (s Source) build(ctx context.Context, commit, dir string) (Build, error) {
 		}
 		if err != nil {
 			return Build{}, fmt.Errorf("try out the build: %w", err)
+		}
+	}
+	if s.Release {
+		if err := s.Check(ctx, commit); err != nil {
+			return Build{}, fmt.Errorf("check the commit: %w", err)
 		}
 	}
 	if s.Key != nil {
