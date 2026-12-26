@@ -123,13 +123,20 @@ func TestDaemonAnswersNoColors(t *testing.T) {
 	}
 }
 
-// bookOf returns a book of a terminal that the clients show, and what the daemon answered itself.
-func bookOf(clients ...string) (b *answerBook, subs map[string]*Subscriber, own *strings.Builder) {
-	subs, own = map[string]*Subscriber{}, &strings.Builder{}
+// bookOf returns a book of a terminal that the clients show, and own, which returns what the daemon answered itself since the last call.
+func bookOf(clients ...string) (b *answerBook, subs map[string]*Subscriber, own func() string) {
+	subs = map[string]*Subscriber{}
 	for _, client := range clients {
 		subs[client] = &Subscriber{OnOutput: func(uint8, []byte) {}}
 	}
-	return &answerBook{write: func(p []byte) { own.Write(p) }}, subs, own
+	var written []byte
+	b = &answerBook{write: func(p []byte) { written = append(written, p...) }}
+	return b, subs, func() string {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		defer func() { written = nil }()
+		return string(written)
+	}
 }
 
 func wantInput(t *testing.T, b *answerBook, client, input, want string) {
@@ -218,26 +225,25 @@ func TestDaemonAnswersWhenNoAppDoes(t *testing.T) {
 		b.scan([]byte("\x1b[6n"), subs)
 		b.fromEmulator([]byte(report))
 		time.Sleep(answerWait - time.Millisecond)
-		if own.Len() != 0 {
-			t.Error("the daemon answered while the app still had time")
+		if got := own(); got != "" {
+			t.Errorf("the daemon answered %q while the app still had time", got)
 		}
 		time.Sleep(2 * time.Millisecond)
-		if own.String() != report {
-			t.Errorf("the daemon answered %q, want %q", own, report)
+		if got := own(); got != report {
+			t.Errorf("the daemon answered %q, want %q", got, report)
 		}
 		wantInput(t, b, "mac", report, "")
 
 		// The app closes while the program waits for it.
-		own.Reset()
 		b.scan([]byte("\x1b[6n"), subs)
 		b.fromEmulator([]byte(report))
 		b.forget("mac")
-		if own.String() != report {
-			t.Errorf("the daemon answered %q once the app was gone, want %q", own, report)
+		if got := own(); got != report {
+			t.Errorf("the daemon answered %q once the app was gone, want %q", got, report)
 		}
 		time.Sleep(questionLife)
-		if own.String() != report {
-			t.Errorf("the daemon answered again: %q", own)
+		if got := own(); got != "" {
+			t.Errorf("the daemon answered again: %q", got)
 		}
 
 		// A question is over after a while.
@@ -256,8 +262,8 @@ func TestOpenQuestionsAreBounded(t *testing.T) {
 		}
 		b.fromEmulator([]byte("\x1b[5;9R"))
 		time.Sleep(2 * answerWait)
-		if own.String() != "\x1b[5;9R" {
-			t.Errorf("the daemon answered %q, want the newest question answered", own)
+		if got := own(); got != "\x1b[5;9R" {
+			t.Errorf("the daemon answered %q, want the newest question answered", got)
 		}
 	})
 }
