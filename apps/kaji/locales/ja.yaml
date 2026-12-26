@@ -926,6 +926,10 @@ terminalCursorUnderline:
   message: "下線"
 terminalCursorBlink:
   message: "カーソルを点滅"
+terminalContrast:
+  message: "最小コントラスト"
+terminalContrastOff:
+  message: "プログラムのまま"
 terminalImport:
   message: "ほかのターミナルから読み込む"
 terminalImportDetail:

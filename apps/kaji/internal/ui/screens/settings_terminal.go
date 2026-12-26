@@ -67,6 +67,15 @@ func settingsTerminal(cx *core.Scope, app *state.AppState) core.Node {
 		}),
 		themeRow("terminal.dark-theme", "settings-terminal-dark-theme", locales.TerminalDarkTheme, func() string { return look().DarkTheme }, func(l *state.TerminalLook, v string) { l.DarkTheme = v }),
 		themeRow("terminal.light-theme", "settings-terminal-light-theme", locales.TerminalLightTheme, func() string { return look().LightTheme }, func(l *state.TerminalLook, v string) { l.LightTheme = v }),
+		settingItem(cx, app, "terminal.contrast", motion.FormRow{
+			TitleFunc: func() string { return locales.TerminalContrast(cx) },
+			Control: motion.Select[float64]{
+				TestID:      "settings-terminal-contrast",
+				Value:       func() float64 { return look().Contrast },
+				OnChange:    func(v float64) { app.UpdateTerminalLook(func(l *state.TerminalLook) { l.Contrast = v }) },
+				OptionsFunc: func() []ui.Option[float64] { return terminalContrasts(cx, look().Contrast) },
+			},
+		}),
 		settingItem(cx, app, "terminal.cursor", motion.FormRow{
 			TitleFunc: func() string { return locales.TerminalCursor(cx) },
 			Control: motion.Select[string]{
@@ -131,6 +140,19 @@ func terminalFontSizes(cx *core.Scope, current float64) []ui.Option[float64] {
 	opts := []ui.Option[float64]{{Label: locales.TerminalFontSizeCode(cx)}}
 	for _, n := range sizes {
 		opts = append(opts, ui.Option[float64]{Value: n, Label: strconv.FormatFloat(n, 'g', -1, 64) + " pt"})
+	}
+	return opts
+}
+
+// terminalContrasts are the ratios that the accessibility guidelines ask of large text, of text and of text for low vision, with current among them, which an imported config may set to any.
+func terminalContrasts(cx *core.Scope, current float64) []ui.Option[float64] {
+	ratios := []float64{3, 4.5, 7}
+	if i, ok := slices.BinarySearch(ratios, current); !ok && current > 0 {
+		ratios = slices.Insert(ratios, i, current)
+	}
+	opts := []ui.Option[float64]{{Label: locales.TerminalContrastOff(cx)}}
+	for _, n := range ratios {
+		opts = append(opts, ui.Option[float64]{Value: n, Label: strconv.FormatFloat(n, 'g', -1, 64) + ":1"})
 	}
 	return opts
 }

@@ -137,6 +137,7 @@ var SettingsIndex = []SettingEntry{
 	{"terminal.dark-theme", SettingsAppearance, locales.Messages.TerminalDarkTheme, []string{"terminal", "color", "ghostty", "theme"}},
 	{"terminal.light-theme", SettingsAppearance, locales.Messages.TerminalLightTheme, []string{"terminal", "color", "ghostty", "theme"}},
 	{"terminal.cursor", SettingsAppearance, locales.Messages.TerminalCursor, []string{"terminal", "caret", "cursor"}},
+	{"terminal.contrast", SettingsAppearance, locales.Messages.TerminalContrast, []string{"terminal", "readable", "color"}},
 	{"terminal.cursor-blink", SettingsAppearance, locales.Messages.TerminalCursorBlink, []string{"terminal", "caret", "cursor"}},
 	{"terminal.import", SettingsAppearance, locales.Messages.TerminalImport, []string{"terminal", "ghostty", "kitty", "alacritty"}},
 	{"chat.display", SettingsAppearance, locales.Messages.ChatDisplayLabel, []string{"chat", "tool calls", "collapse"}},

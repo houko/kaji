@@ -21,6 +21,8 @@ type TerminalLook struct {
 	Cursor string `json:"cursor,omitempty"`
 	// SteadyCursor stops the cursor from blinking.
 	SteadyCursor bool `json:"steadyCursor,omitempty"`
+	// Contrast is the least contrast ratio of text to what is behind it, up to 21. Zero keeps the colors that programs choose.
+	Contrast float64 `json:"contrast,omitempty"`
 }
 
 // The cursor shapes, named as the configs of other terminals import them.
@@ -55,6 +57,7 @@ func (l TerminalLook) apply(st *workspace.Settings) {
 		st.Cursor = workspace.CursorBlock
 	}
 	st.SteadyCursor = l.SteadyCursor
+	st.MinimumContrast = l.Contrast
 }
 
 // terminalColors are those of the Ghostty theme name, or fallback's when it is empty or gone.
@@ -114,5 +117,11 @@ func (l *TerminalLook) take(settings map[string]any) {
 	}
 	if v, ok := settings["cursor_blink"].(bool); ok {
 		l.SteadyCursor = !v
+	}
+	// A ratio of 1 is that of a color with itself, which every text has.
+	if v, ok := settings["minimum_contrast"].(float64); ok {
+		if l.Contrast = v; v <= 1 {
+			l.Contrast = 0
+		}
 	}
 }

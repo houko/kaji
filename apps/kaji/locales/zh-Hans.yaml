@@ -926,6 +926,10 @@ terminalCursorUnderline:
   message: "下划线"
 terminalCursorBlink:
   message: "光标闪烁"
+terminalContrast:
+  message: "最小对比度"
+terminalContrastOff:
+  message: "保持程序的颜色"
 terminalImport:
   message: "从其他终端导入"
 terminalImportDetail:

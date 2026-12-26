@@ -15,15 +15,15 @@ import (
 func TestTerminalLookApply(t *testing.T) {
 	st := workspace.Settings{FontSize: 13}
 	TerminalLook{}.apply(&st)
-	if st.FontSize != 13 || st.FontFamily != "" || st.Cursor != workspace.CursorBlock || st.SteadyCursor || *st.DarkColors != *terminal.DarkTheme() || *st.LightColors != *terminal.LightTheme() {
+	if st.FontSize != 13 || st.FontFamily != "" || st.Cursor != workspace.CursorBlock || st.SteadyCursor || st.MinimumContrast != 0 || *st.DarkColors != *terminal.DarkTheme() || *st.LightColors != *terminal.LightTheme() {
 		t.Fatalf("Kaji's own look: %+v", st)
 	}
 	dracula, err := terminal.BundledTheme("Dracula")
 	if err != nil {
 		t.Fatal(err)
 	}
-	TerminalLook{Font: "Menlo", Size: 15, DarkTheme: "Dracula", LightTheme: "no such theme", Cursor: TerminalCursorBar, SteadyCursor: true}.apply(&st)
-	if st.FontSize != 15 || st.FontFamily != "Menlo" || st.Cursor != workspace.CursorBar || !st.SteadyCursor || *st.DarkColors != *dracula || *st.LightColors != *terminal.LightTheme() {
+	TerminalLook{Font: "Menlo", Size: 15, DarkTheme: "Dracula", LightTheme: "no such theme", Cursor: TerminalCursorBar, SteadyCursor: true, Contrast: 4.5}.apply(&st)
+	if st.FontSize != 15 || st.FontFamily != "Menlo" || st.Cursor != workspace.CursorBar || !st.SteadyCursor || st.MinimumContrast != 4.5 || *st.DarkColors != *dracula || *st.LightColors != *terminal.LightTheme() {
 		t.Fatalf("a chosen look: %+v", st)
 	}
 }
@@ -39,7 +39,7 @@ func TestTerminalLookTakesConfig(t *testing.T) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "config"), []byte("font-family = Menlo\nfont-size = 14.5\ntheme = dark:Dracula,light:gone\ncursor-style-blink = false\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "config"), []byte("font-family = Menlo\nfont-size = 14.5\ntheme = dark:Dracula,light:gone\ncursor-style-blink = false\nminimum-contrast = 3\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if apps := TerminalApps(); len(apps) != 1 || apps[0].ID != "ghostty" {
@@ -51,7 +51,7 @@ func TestTerminalLookTakesConfig(t *testing.T) {
 	if err := s.ImportTerminalLook("ghostty"); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := s.TerminalLook.GetUntracked(), (TerminalLook{Font: "Menlo", Size: 14.5, DarkTheme: "Dracula", LightTheme: "GitHub Light Default", Cursor: TerminalCursorUnderline, SteadyCursor: true}); got != want {
+	if got, want := s.TerminalLook.GetUntracked(), (TerminalLook{Font: "Menlo", Size: 14.5, DarkTheme: "Dracula", LightTheme: "GitHub Light Default", Cursor: TerminalCursorUnderline, SteadyCursor: true, Contrast: 3}); got != want {
 		t.Fatalf("imported %+v, want %+v", got, want)
 	}
 	if err := s.ImportTerminalLook("kitty"); err == nil {

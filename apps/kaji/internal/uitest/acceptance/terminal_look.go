@@ -22,7 +22,7 @@ func TerminalLook(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(config, "ghostty"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(config, "ghostty", "config"), []byte("font-family = Courier New\nfont-size = 17\ntheme = dark:Dracula,light:GitHub Light Default\ncursor-style = underline\ncursor-style-blink = false\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(config, "ghostty", "config"), []byte("font-family = Courier New\nfont-size = 17\ntheme = dark:Dracula,light:GitHub Light Default\ncursor-style = underline\ncursor-style-blink = false\nminimum-contrast = 3\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	app, d, get := startShellNavApp(t, 1280, 820)
@@ -60,9 +60,12 @@ func TerminalLook(t *testing.T) {
 	app.Press("id:settings-terminal-cursor")
 	app.Press("id:settings-terminal-cursor-1")
 	look(state.TerminalLook{Cursor: state.TerminalCursorBar})
+	app.Press("id:settings-terminal-contrast")
+	app.Press("id:settings-terminal-contrast-2")
+	look(state.TerminalLook{Cursor: state.TerminalCursorBar, Contrast: 4.5})
 	app.Screenshot("terminal-look/settings")
 	app.Press("id:settings-terminal-import-ghostty")
-	look(state.TerminalLook{Font: "Courier New", Size: 17, DarkTheme: "Dracula", LightTheme: "GitHub Light Default", Cursor: state.TerminalCursorUnderline, SteadyCursor: true})
+	look(state.TerminalLook{Font: "Courier New", Size: 17, DarkTheme: "Dracula", LightTheme: "GitHub Light Default", Cursor: state.TerminalCursorUnderline, SteadyCursor: true, Contrast: 3})
 	app.Settle()
 	app.Screenshot("terminal-look/settings-imported")
 	showTerminal("terminal-look/after")

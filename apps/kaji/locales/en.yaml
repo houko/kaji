@@ -961,6 +961,10 @@ terminalCursorUnderline:
   message: "Underline"
 terminalCursorBlink:
   message: "Blinking cursor"
+terminalContrast:
+  message: "Minimum contrast"
+terminalContrastOff:
+  message: "As programs choose"
 terminalImport:
   message: "Import from another terminal"
 terminalImportDetail:
