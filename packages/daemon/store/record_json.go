@@ -16,7 +16,7 @@ import (
 // Field-count guards ensure that if a field is ever added to protocol.Workspace or
 // protocol.SessionSnapshot, the fast codec automatically falls back to encoding/json.
 var (
-	workspaceCodecFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 40
+	workspaceCodecFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 41
 	sessionCodecFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 56 &&
 		reflect.TypeOf(protocol.SessionFinish{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
