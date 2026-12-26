@@ -137,6 +137,16 @@ func (c computerService) Screenshot(a remotedesktop.Controller, id int) (remoted
 func (c computerService) Input(a remotedesktop.Controller, id int, in protocol.RemoteDesktopInput) error {
 	return c.s.SessionInput(a, id, in)
 }
+func (c computerService) CanReadControls() bool { return c.s.CanReadControls() }
+func (c computerService) Controls(a remotedesktop.Controller, app, search string, menus bool) (remotedesktop.ControlList, error) {
+	return c.s.SessionControls(a, app, search, menus)
+}
+func (c computerService) ControlDo(a remotedesktop.Controller, n int, action string) error {
+	return c.s.SessionControlDo(a, n, action)
+}
+func (c computerService) ControlText(a remotedesktop.Controller, n int, text string) error {
+	return c.s.SessionControlText(a, n, text)
+}
 
 func callTool(t *testing.T, cs *sdkmcp.ClientSession, name string, args map[string]any) *sdkmcp.CallToolResult {
 	t.Helper()
