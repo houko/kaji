@@ -52,7 +52,7 @@ func (d *Daemon) handleBackgroundWorkRPC(ctx context.Context, client *wsClient, 
 			return true
 		}
 		resp, err := d.sessions.FetchProviderSubagentTimeline(req)
-		d.sendSessionReply(client, protocol.MsgProviderSubagentTimelineResp, sm.RequestID, resp, err)
+		d.sendHistoryPage(client, protocol.MsgProviderSubagentTimelineResp, sm.RequestID, resp, err)
 		return true
 
 	case protocol.MsgProviderSubagentsDismissReq:

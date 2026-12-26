@@ -30,7 +30,7 @@ func TestRunDeliveredSendsABuildOnce(t *testing.T) {
 	bin := LocalBinary{Path: path, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(content))}
 	target := Target{Host: "box"}
 	want := "host=none\n[--home]\n[" + home + "/.kaji]\n[rollout]\n[a b'c]\n"
-	out, err := RunDelivered(t.Context(), target, bin, "1.0-abc", nil, "rollout", "a b'c")
+	out, err := RunDelivered(t.Context(), target, bin, "", "1.0-abc", nil, "rollout", "a b'c")
 	if err != nil || out != want {
 		t.Fatalf("%q, %v", out, err)
 	}
@@ -42,14 +42,14 @@ func TestRunDeliveredSendsABuildOnce(t *testing.T) {
 	// The second time nothing is sent.
 	gone := bin
 	gone.Path = filepath.Join(t.TempDir(), "gone")
-	if out, err := RunDelivered(t.Context(), target, gone, "1.0-abc", nil, "rollout", "a b'c"); err != nil || out != want {
+	if out, err := RunDelivered(t.Context(), target, gone, "", "1.0-abc", nil, "rollout", "a b'c"); err != nil || out != want {
 		t.Fatalf("%q, %v", out, err)
 	}
 	// A damaged copy is replaced.
 	if err := os.WriteFile(installed, []byte("#!/bin/sh\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := RunDelivered(t.Context(), target, bin, "1.0-abc", nil, "rollout", "a b'c"); err != nil || out != want {
+	if out, err := RunDelivered(t.Context(), target, bin, "", "1.0-abc", nil, "rollout", "a b'c"); err != nil || out != want {
 		t.Fatalf("%q, %v", out, err)
 	}
 }
@@ -61,7 +61,7 @@ func TestRunDeliveredRefusesADamagedTransfer(t *testing.T) {
 		t.Fatal(err)
 	}
 	var be *BootstrapError
-	_, err = RunDelivered(t.Context(), Target{Host: "box"}, LocalBinary{Path: kaji, SHA256: strings.Repeat("0", 64), Size: info.Size()}, "bad", nil, "rollout")
+	_, err = RunDelivered(t.Context(), Target{Host: "box"}, LocalBinary{Path: kaji, SHA256: strings.Repeat("0", 64), Size: info.Size()}, "", "bad", nil, "rollout")
 	if !errors.As(err, &be) || be.Code != "checksum_mismatch" {
 		t.Fatalf("error %v", err)
 	}
@@ -72,7 +72,7 @@ func TestRunDeliveredRefusesADamagedTransfer(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(builds, ".receiving*")); len(left) != 0 {
 		t.Fatalf("left behind: %v", left)
 	}
-	if _, err := RunDelivered(t.Context(), Target{Host: "locked-box"}, LocalBinary{Path: kaji}, "x", nil); err == nil {
+	if _, err := RunDelivered(t.Context(), Target{Host: "locked-box"}, LocalBinary{Path: kaji}, "", "x", nil); err == nil {
 		t.Fatal("delivered to a host that refuses the login")
 	}
 }
@@ -104,7 +104,7 @@ func TestRunDeliveredLetsTheHostDownload(t *testing.T) {
 			builds := filepath.Join(home, ".kaji", "daemon-builds")
 			served, fail, links = content, false, 0
 			for range 2 {
-				out, err := RunDelivered(t.Context(), Target{Host: "box"}, bin, "good", link, "apply")
+				out, err := RunDelivered(t.Context(), Target{Host: "box"}, bin, "", "good", link, "apply")
 				if err != nil || !strings.HasSuffix(out, " apply\n") {
 					t.Fatalf("%q, %v", out, err)
 				}
@@ -116,7 +116,7 @@ func TestRunDeliveredLetsTheHostDownload(t *testing.T) {
 			refused := func(name string, code BootstrapErrorCode) {
 				t.Helper()
 				var be *BootstrapError
-				_, err := RunDelivered(t.Context(), Target{Host: "box"}, bin, name, link, "apply")
+				_, err := RunDelivered(t.Context(), Target{Host: "box"}, bin, "", name, link, "apply")
 				if !errors.As(err, &be) || be.Code != code || strings.Contains(err.Error(), "sig=") {
 					t.Fatalf("error %v, want %s", err, code)
 				}
@@ -139,11 +139,11 @@ func TestRunDeliveredLetsTheHostDownload(t *testing.T) {
 		setupFakeSSH(t)
 		onlyTools(t)
 		var be *BootstrapError
-		if _, err := RunDelivered(t.Context(), Target{Host: "box"}, bin, "x", link); !errors.As(err, &be) || be.Code != ErrNoDownloader {
+		if _, err := RunDelivered(t.Context(), Target{Host: "box"}, bin, "", "x", link); !errors.As(err, &be) || be.Code != ErrNoDownloader {
 			t.Fatalf("error %v", err)
 		}
 		evil := func(context.Context) (string, error) { return "http://x/\"\noutput = /etc/passwd", nil }
-		if _, err := RunDelivered(t.Context(), Target{Host: "box"}, bin, "x", evil); err == nil || !strings.Contains(err.Error(), "not a valid URL") {
+		if _, err := RunDelivered(t.Context(), Target{Host: "box"}, bin, "", "x", evil); err == nil || !strings.Contains(err.Error(), "not a valid URL") {
 			t.Fatalf("error %v", err)
 		}
 	})

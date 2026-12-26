@@ -1,5 +1,5 @@
 "use strict";
-// What the control page and the status page share: words, sign-in and polling.
+// The part of the control page that knows no session: words, sign-in and polling. The status page signs in with the same tokens (fleetui/storage.js).
 const common = {
   en: {
     updated: t => `Updated ${t}`, lost: "This daemon does not answer. Trying again…",

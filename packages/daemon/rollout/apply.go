@@ -19,8 +19,16 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Repo marks the selection of a build that a rollout installed (see devrelease.DaemonTarget.Repo).
+// Repo marks the selection of a development build that a rollout installed (see devrelease.DaemonTarget.Repo). It does not update itself to releases.
 const Repo = "kaji-rollout"
+
+// repoOf returns the mark for a build of version. A release is marked like one that the daemon downloaded, so the node goes on updating itself.
+func repoOf(version string) string {
+	if backendrelease.Version("v"+version) != "" {
+		return backendrelease.Repository
+	}
+	return Repo
+}
 
 // Outcome says what a rollout did to a node.
 type Outcome string
@@ -106,7 +114,7 @@ func Apply(ctx context.Context, o ApplyOptions) Result {
 		return Result{Outcome: Skipped, Version: from, Detail: "the daemon is pinned to a build selected by hand (--replace-pinned replaces it)"}
 	}
 
-	err = balancer.Replace(ctx, protocol.ClusterDeploy, devrelease.DaemonTarget{Binary: o.Binary, SHA256: o.SHA256, Revision: o.Commit, Version: o.Version, Repo: Repo})
+	err = balancer.Replace(ctx, protocol.ClusterDeploy, devrelease.DaemonTarget{Binary: o.Binary, SHA256: o.SHA256, Revision: o.Commit, Version: o.Version, Repo: repoOf(o.Version)})
 	var busy *cluster.BusyError
 	if errors.As(err, &busy) {
 		return Result{Outcome: Waiting, Version: from, Detail: err.Error()}
