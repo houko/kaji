@@ -4479,6 +4479,20 @@ quitGuardPressAgain:
   message: "もう一度 {key} を押すと終了します"
 quitGuardKeepDaemon:
   message: "デーモンを残して終了"
+daemonHome:
+  message: "Kaji ホーム"
+daemonHomeElsewhere:
+  message: "このコンピューターのデーモンはセッションを {home} に保存しています"
+daemonHomeOwn:
+  message: "独自のホームを使う"
+daemonHomeOwnDetail:
+  message: "このアプリには独自のホーム {home} もあります"
+daemonElsewhereTitle:
+  message: "このアプリは別のデーモンを表示しています"
+daemonElsewhereDetail:
+  message: "ターミナルや他のコンピューターから開始したセッションは、{home} を使うこのコンピューターのデーモンで実行されています。このアプリは {current} を使っています。"
+daemonElsewhereSwitch:
+  message: "切り替える"
 daemonRunAsService:
   message: "ログインサービスとして実行"
 daemonRunAsServiceDetail:

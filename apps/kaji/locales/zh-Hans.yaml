@@ -4479,6 +4479,20 @@ quitGuardPressAgain:
   message: "再按一次 {key} 退出"
 quitGuardKeepDaemon:
   message: "保留守护进程并退出"
+daemonHome:
+  message: "Kaji 主目录"
+daemonHomeElsewhere:
+  message: "这台电脑的守护进程把会话保存在 {home}"
+daemonHomeOwn:
+  message: "使用应用自己的主目录"
+daemonHomeOwnDetail:
+  message: "此应用还有自己的主目录 {home}"
+daemonElsewhereTitle:
+  message: "此应用显示的是另一个守护进程"
+daemonElsewhereDetail:
+  message: "从终端和其他电脑启动的会话运行在这台电脑的守护进程里，它使用 {home}；此应用使用的是 {current}。"
+daemonElsewhereSwitch:
+  message: "切换"
 daemonRunAsService:
   message: "作为登录服务运行"
 daemonRunAsServiceDetail:
