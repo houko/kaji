@@ -64,7 +64,9 @@ func TestTrashKeepsWhatCannotGoThere(t *testing.T) {
 
 func TestTrashRefusesOwnDatabase(t *testing.T) {
 	root := t.TempDir()
-	st, err := store.Open(filepath.Join(root, ".kaji"))
+	home := filepath.Join(root, ".kaji")
+	writeFile(t, filepath.Join(home, "config.yaml"), "")
+	st, err := store.Open(home)
 	if err != nil {
 		t.Fatal(err)
 	}
