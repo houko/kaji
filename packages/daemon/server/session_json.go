@@ -143,10 +143,10 @@ func appendJSONStringMap(dst []byte, m map[string]string) []byte {
 
 // Field-count guards ensure that adding fields to protocol structs safely falls back to encoding/json.
 var (
-	timelineItemFastEncode    = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 34
+	timelineItemFastEncode    = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 37
 	timelineRowFastEncode     = reflect.TypeOf(protocol.TimelineRow{}).NumField() == 6
 	streamEventFastEncode     = reflect.TypeOf(protocol.SessionStreamEvent{}).NumField() == 12
-	fetchTimelineFastEncode   = reflect.TypeOf(protocol.FetchTimelineResponse{}).NumField() == 12
+	fetchTimelineFastEncode   = reflect.TypeOf(protocol.FetchTimelineResponse{}).NumField() == 13
 	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 53
 	connectedClientFastEncode = reflect.TypeOf(protocol.ConnectedClient{}).NumField() == 14
 )
@@ -158,6 +158,8 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 		len(it.Todos) > 0 ||
 		it.Stall != nil ||
 		it.Limit != nil ||
+		it.Retry != nil ||
+		it.Handover != nil ||
 		it.TurnDiff != nil ||
 		it.TurnUsage != nil ||
 		len(it.PluginData) > 0 ||
@@ -302,6 +304,10 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 		dst = append(dst, `,"visualHeight":`...)
 		dst = strconv.AppendInt(dst, int64(it.VisualHeight), 10)
 	}
+	if it.Interrupted != "" {
+		dst = append(dst, `,"interrupted":`...)
+		dst = appendJSONString(dst, it.Interrupted)
+	}
 	return append(dst, '}'), true
 }
 
@@ -435,6 +441,17 @@ func appendFetchTimelineResponseJSONFast(dst []byte, resp *protocol.FetchTimelin
 	}
 	if resp.HasNewer {
 		dst = append(dst, `,"hasNewer":true`...)
+	}
+	for i, seq := range resp.RetiredSequences {
+		if i == 0 {
+			dst = append(dst, `,"retiredSequences":[`...)
+		} else {
+			dst = append(dst, ',')
+		}
+		dst = strconv.AppendInt(dst, seq, 10)
+		if i == len(resp.RetiredSequences)-1 {
+			dst = append(dst, ']')
+		}
 	}
 	return append(dst, '}'), true
 }
