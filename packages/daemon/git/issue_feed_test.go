@@ -70,7 +70,7 @@ func TestReadIssueFeedOfGitHub(t *testing.T) {
 		fmt.Sscan(q.Get("page"), &p)
 		return page((p-1)*100, min(100, max(0, total-(p-1)*100))), nil
 	})
-	svc := New()
+	svc := NewService()
 	feed, err := svc.ReadIssueFeed(t.Context(), repo, "good first issue", time.Time{})
 	if err != nil || !feed.Complete || len(feed.Issues) != 87 || !feed.Next.Equal(start.Add(129*time.Minute)) {
 		t.Fatalf("%d issues up to %v, complete %v, %v", len(feed.Issues), feed.Next, feed.Complete, err)
@@ -115,7 +115,7 @@ func TestReadIssueFeedOfOtherForges(t *testing.T) {
 				}
 				return c.public, nil
 			})
-			feed, err := New().ReadIssueFeed(t.Context(), repo, "", time.Time{})
+			feed, err := NewService().ReadIssueFeed(t.Context(), repo, "", time.Time{})
 			if err != nil || len(feed.Issues) != 1 || !feed.Complete || feed.Next.IsZero() {
 				t.Fatalf("%s: %+v, %v", c.forge, feed, err)
 			}
@@ -136,10 +136,12 @@ func TestOpenIssueOnEveryForge(t *testing.T) {
 		{"https://codeberg.org/acme/rocket.git", `{"number":9,"html_url":"https://codeberg.org/acme/rocket/issues/9","state":"open"}`, "repos/acme/rocket/issues", "https://codeberg.org/acme/rocket/issues/9", []any{float64(12)}},
 	} {
 		repo, _ := newForgeRepo(t, c.origin, "work")
-		answerForgeCLI(t, func(string, url.Values) (string, error) { return `[{"id":11,"name":"docs"},{"id":12,"name":"bug"}]`, nil })
+		answerForgeCLI(t, func(string, url.Values) (string, error) {
+			return `[{"id":11,"name":"docs"},{"id":12,"name":"bug"}]`, nil
+		})
 		answer := c.answer
 		sent := installFakeForgeInput(t, func(recordedRequest) (string, error) { return answer, nil })
-		issue, err := New().OpenIssue(t.Context(), repo, "Leak", "Fuel", "bug")
+		issue, err := NewService().OpenIssue(t.Context(), repo, "Leak", "Fuel", "bug")
 		if err != nil || issue.Number != 9 || issue.URL != c.url || issue.State != "open" {
 			t.Fatalf("%s: %+v, %v", c.origin, issue, err)
 		}
@@ -149,7 +151,7 @@ func TestOpenIssueOnEveryForge(t *testing.T) {
 		}
 		// tea reports a refusal as an answer.
 		answer = `{"message":"you may not"}`
-		if _, err := New().OpenIssue(t.Context(), repo, "Leak", "Fuel", ""); err == nil {
+		if _, err := NewService().OpenIssue(t.Context(), repo, "Leak", "Fuel", ""); err == nil {
 			t.Errorf("%s: a refusal opened an issue", c.origin)
 		}
 	}
