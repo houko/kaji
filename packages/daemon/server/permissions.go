@@ -284,6 +284,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgScheduleRuntimeReq:     reqAutomation,
 	protocol.MsgScheduleHooksReq:       reqAutomation,
 	protocol.MsgScheduleHookSecretReq:  reqAutomation,
+	protocol.MsgScheduleHookLogReq:     reqAutomation,
+	protocol.MsgScheduleHookTestReq:    reqAutomation,
 
 	// Tunnels, hub, connected hosts
 	protocol.MsgTunnelStatusReq: reqTunnelRead,

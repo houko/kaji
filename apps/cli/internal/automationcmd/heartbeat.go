@@ -71,6 +71,9 @@ func NewHeartbeatCmd() *cobra.Command {
 				sc.ExpiresAt = exp
 			}
 			return withScheduleClient(func(ctx context.Context, cl *client.Client) error {
+				if err := requireScheduleOnce(cl, sc); err != nil {
+					return err
+				}
 				saved, err := cl.CreateSchedule(ctx, sc)
 				if err != nil {
 					return err
@@ -103,6 +106,9 @@ func NewHeartbeatCmd() *cobra.Command {
 					return err
 				}
 				if err := updCadence.apply(&sc, true); err != nil {
+					return err
+				}
+				if err := requireScheduleOnce(cl, sc); err != nil {
 					return err
 				}
 				saved, err := cl.UpdateSchedule(ctx, sc)

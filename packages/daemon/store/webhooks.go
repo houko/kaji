@@ -35,6 +35,15 @@ CREATE TABLE IF NOT EXISTS webhook_deliveries (
 );
 CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_received ON webhook_deliveries(received_at);
 
+CREATE TABLE IF NOT EXISTS webhook_log (
+	seq INTEGER PRIMARY KEY AUTOINCREMENT,
+	endpoint_id TEXT NOT NULL,
+	at INTEGER NOT NULL,
+	data TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_webhook_log_endpoint ON webhook_log(endpoint_id, seq);
+CREATE INDEX IF NOT EXISTS idx_webhook_log_at ON webhook_log(at);
+
 CREATE TABLE IF NOT EXISTS schedule_trigger_queue (
 	seq INTEGER PRIMARY KEY AUTOINCREMENT,
 	schedule_id TEXT NOT NULL,
@@ -51,6 +60,9 @@ CREATE TABLE IF NOT EXISTS schedule_pr_triggers (
 // ErrWebhookSecretRevealed is returned when an endpoint's secret was already shown; rotating it shows a new one.
 var ErrWebhookSecretRevealed = errors.New("the webhook secret was already shown; rotate it to get a new one")
 
+// ErrWebhookSenderSecret is returned when a secret is asked of an endpoint whose sender makes it.
+var ErrWebhookSenderSecret = errors.New("the sender makes this webhook's secret; copy it from the sender's settings")
+
 // WebhookEndpoint is a stored inbound endpoint, secret included.
 type WebhookEndpoint struct {
 	ID             string
@@ -64,7 +76,10 @@ type WebhookEndpoint struct {
 }
 
 func (s *Store) migrateWebhooks() error {
-	_, err := s.db.Exec(webhooksSchema)
+	if _, err := s.db.Exec(webhooksSchema); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`DELETE FROM webhook_log WHERE at < ?`, time.Now().Add(-webhookLogAge).UnixNano())
 	return err
 }
 
@@ -111,7 +126,7 @@ func (s *Store) WebhookEndpointFor(targetKind, targetID string) (WebhookEndpoint
 	return s.queryEndpoint(`target_kind = ? AND target_id = ?`, targetKind, targetID)
 }
 
-// EnsureWebhookEndpoint returns the target's endpoint, creating it with a fresh id and secret the first time, and records preset on it. The id and secret stay the same across later calls.
+// EnsureWebhookEndpoint returns the target's endpoint, creating it with a fresh id and secret the first time, and records preset on it. The id and secret stay the same across later calls, except that a secret made by a sender does not outlive the change to another sender, nor the endpoint's own secret the change to one that makes its own.
 func (s *Store) EnsureWebhookEndpoint(targetKind, targetID, preset string) (WebhookEndpoint, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -121,7 +136,10 @@ func (s *Store) EnsureWebhookEndpoint(targetKind, targetID, preset string) (Webh
 	}
 	if ok {
 		if e.Preset != preset {
-			if _, err := s.db.Exec(`UPDATE webhook_endpoints SET preset = ? WHERE id = ?`, preset, e.ID); err != nil {
+			if protocol.WebhookSenderSecret(e.Preset) || protocol.WebhookSenderSecret(preset) {
+				e.Secret, e.Revealed = randomHex(32), false
+			}
+			if _, err := s.db.Exec(`UPDATE webhook_endpoints SET preset = ?, secret = ?, revealed = ? WHERE id = ?`, preset, e.Secret, e.Revealed, e.ID); err != nil {
 				return e, err
 			}
 			e.Preset = preset
@@ -159,7 +177,7 @@ func (s *Store) ListWebhookEndpoints() ([]WebhookEndpoint, error) {
 	return out, rows.Err()
 }
 
-// DeleteWebhookEndpoint removes a target's endpoint and its delivery receipts.
+// DeleteWebhookEndpoint removes a target's endpoint with its delivery receipts and log.
 func (s *Store) DeleteWebhookEndpoint(targetKind, targetID string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -169,6 +187,9 @@ func (s *Store) DeleteWebhookEndpoint(targetKind, targetID string) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.Exec(`DELETE FROM webhook_deliveries WHERE endpoint_id IN (SELECT id FROM webhook_endpoints WHERE target_kind = ? AND target_id = ?)`, targetKind, targetID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM webhook_log WHERE endpoint_id IN (SELECT id FROM webhook_endpoints WHERE target_kind = ? AND target_id = ?)`, targetKind, targetID); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM webhook_endpoints WHERE target_kind = ? AND target_id = ?`, targetKind, targetID); err != nil {
@@ -188,6 +209,9 @@ func (s *Store) RevealWebhookSecret(id string, rotate bool) (string, error) {
 	if !ok {
 		return "", errors.New("webhook endpoint not found")
 	}
+	if protocol.WebhookSenderSecret(e.Preset) {
+		return "", ErrWebhookSenderSecret
+	}
 	if rotate {
 		e.Secret = randomHex(32)
 	} else if e.Revealed {
@@ -197,6 +221,95 @@ func (s *Store) RevealWebhookSecret(id string, rotate bool) (string, error) {
 		return "", err
 	}
 	return e.Secret, nil
+}
+
+// SetWebhookSecret stores the signing secret the endpoint's sender made.
+func (s *Store) SetWebhookSecret(id, secret string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	res, err := s.db.Exec(`UPDATE webhook_endpoints SET secret = ?, revealed = 1 WHERE id = ?`, secret, id)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n == 0 {
+		return errors.Join(errors.New("webhook endpoint not found"), err)
+	}
+	return nil
+}
+
+// The delivery log of an endpoint keeps its latest lines, and none longer than a week.
+const (
+	webhookLogKeep = 50
+	webhookLogAge  = 7 * 24 * time.Hour
+)
+
+// AddWebhookLog appends a delivery to its endpoint's log. A refusal for the same reason as the line before it only counts that line up, so a sender with a wrong secret does not push the others out.
+func (s *Store) AddWebhookLog(endpointID string, d protocol.HookDelivery) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`DELETE FROM webhook_log WHERE at < ?`, d.ReceivedAt.Add(-webhookLogAge).UnixNano()); err != nil {
+		return err
+	}
+	if d.Result == protocol.WebhookResultRefused && !d.Test {
+		var seq int64
+		var raw string
+		var last protocol.HookDelivery
+		err := tx.QueryRow(`SELECT seq, data FROM webhook_log WHERE endpoint_id = ? ORDER BY seq DESC LIMIT 1`, endpointID).Scan(&seq, &raw)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		if err == nil && json.Unmarshal([]byte(raw), &last) == nil && last.Result == d.Result && last.Reason == d.Reason && !last.Test {
+			d.Count = max(last.Count, 1) + 1
+			b, err := json.Marshal(d)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`UPDATE webhook_log SET at = ?, data = ? WHERE seq = ?`, d.ReceivedAt.UnixNano(), string(b), seq); err != nil {
+				return err
+			}
+			return tx.Commit()
+		}
+	}
+	b, err := json.Marshal(d)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT INTO webhook_log(endpoint_id, at, data) VALUES (?, ?, ?)`, endpointID, d.ReceivedAt.UnixNano(), string(b)); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM webhook_log WHERE endpoint_id = ? AND seq NOT IN (SELECT seq FROM webhook_log WHERE endpoint_id = ? ORDER BY seq DESC LIMIT ?)`, endpointID, endpointID, webhookLogKeep); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// WebhookLog returns an endpoint's logged deliveries, newest first.
+func (s *Store) WebhookLog(endpointID string, now time.Time) ([]protocol.HookDelivery, error) {
+	rows, err := s.roDB().Query(`SELECT seq, data FROM webhook_log WHERE endpoint_id = ? AND at >= ? ORDER BY seq DESC`, endpointID, now.Add(-webhookLogAge).UnixNano())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []protocol.HookDelivery{}
+	for rows.Next() {
+		var seq int64
+		var raw string
+		if err := rows.Scan(&seq, &raw); err != nil {
+			return nil, err
+		}
+		var d protocol.HookDelivery
+		if err := json.Unmarshal([]byte(raw), &d); err != nil {
+			return nil, err
+		}
+		d.ID = seq
+		out = append(out, d)
+	}
+	return out, rows.Err()
 }
 
 // ClaimWebhookDelivery records a delivery id for an endpoint and reports whether it is new; receipts older than ttl are dropped first, so a sender's retries within ttl are recognized.

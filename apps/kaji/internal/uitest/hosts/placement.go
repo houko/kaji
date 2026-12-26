@@ -108,7 +108,7 @@ func AutomaticPlacement(t *testing.T) {
 		})
 	}
 	says("settings-node-"+link.ID+"-placement-state", "Next task goes here")
-	app.WaitFor("text:No automatic tasks: CPU is over 80%", 10*time.Second)
+	app.WaitFor("text:No automatic tasks: no CPU left below 80%", 10*time.Second)
 	app.WaitFor("id:settings-node-"+link.ID+"-placement >> text:0 of 8 sessions", 5*time.Second)
 	app.WaitFor("id:settings-node-"+link.ID+"-placement >> text:Room for ", 5*time.Second)
 	app.Settle()
