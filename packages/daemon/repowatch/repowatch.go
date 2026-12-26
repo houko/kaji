@@ -40,6 +40,11 @@ const (
 	checksPerRead = 20
 	// checksRetry is how long the checks of a repository are left alone after they could not be read.
 	checksRetry = 5 * time.Minute
+	// glanceEvery is how often the list of pull requests is looked at, so that one that was opened or merged is told of within seconds. While nothing changes GitHub does not count these requests. What takes requests for each pull request is read at the configured interval.
+	glanceEvery = 5 * time.Second
+	// After a merge or a push the merge states are read hurriedReads times more, hurryGap apart, because GitHub works them out only after it was asked.
+	hurryGap     = 10 * time.Second
+	hurriedReads = 3
 	// maxRecent bounds the events kept for the digest.
 	maxRecent = 200
 	// saveEvery is how often the time of the last read is written down when nothing else changes.
@@ -144,6 +149,11 @@ type repo struct {
 	checksAfter time.Time
 	// moreAfter does the same for the comments and the base branches.
 	moreAfter time.Time
+	// fullAt is when everything was read last, and mergesAt when the merge states were.
+	fullAt, mergesAt time.Time
+	// changed says that the last list had something new, and hurried how many reads of the merge states it is still to cause.
+	changed bool
+	hurried int
 }
 
 type branchTip struct {
@@ -238,9 +248,10 @@ func (w *Watcher) Close() {
 
 // Sync watches the repositories in used and those that cfg lists, and for a while those that were in use. A repository that cfg switches off is forgotten.
 func (w *Watcher) Sync(used []string, cfg protocol.PullRequestEventsConfig) {
-	// The config was validated when it was read.
-	every, _ := cfg.Every()
-	every = cmp.Or(w.deps.Interval, every)
+	every := min(w.every(cfg), glanceEvery)
+	if w.deps.Interval > 0 {
+		every = w.deps.Interval
+	}
 	if cfg.Webhook.On() {
 		every = 0
 	}
@@ -276,6 +287,13 @@ func (w *Watcher) Sync(used []string, cfg protocol.PullRequestEventsConfig) {
 			w.observeLocked(key, every)
 		}
 	}
+}
+
+// every is the time between two reads of everything.
+func (w *Watcher) every(cfg protocol.PullRequestEventsConfig) time.Duration {
+	// The config was validated when it was read.
+	every, _ := cfg.Every()
+	return cmp.Or(w.deps.Interval, every)
 }
 
 // SetInterval replaces the configured interval (tests).
@@ -472,14 +490,34 @@ func (w *Watcher) readRepo(ctx context.Context, r *repo) error {
 	if err != nil {
 		return err
 	}
+	now := time.Now()
+	w.mu.Lock()
+	// Half a glance of tolerance keeps the interval from growing by a whole one.
+	full := fresh || w.cfg.Webhook.On() || now.Sub(r.fullAt) >= w.every(w.cfg)-glanceEvery/2
+	merges := full || r.hurried > 0 && now.Sub(r.mergesAt) >= hurryGap
+	more := full || r.changed
+	w.mu.Unlock()
 	if !w.low(5) {
-		if err := w.readChecks(ctx, cl, r, owners); err != nil {
-			return err
+		if merges {
+			if err := w.readChecks(ctx, cl, r, owners, full); err != nil {
+				return err
+			}
 		}
-		if err := w.readMore(ctx, cl, r, owners); err != nil {
-			return err
+		if more {
+			if err := w.readMore(ctx, cl, r, owners); err != nil {
+				return err
+			}
 		}
 	}
+	w.mu.Lock()
+	r.changed = false
+	if merges {
+		r.mergesAt, r.hurried = now, max(0, r.hurried-1)
+	}
+	if full {
+		r.fullAt = now
+	}
+	w.mu.Unlock()
 	w.mu.Lock()
 	if w.cfg.Webhook.On() && w.repos[strings.ToLower(r.Name)] == r {
 		r.caughtUp = true
@@ -541,7 +579,12 @@ func (w *Watcher) follow(ctx context.Context, cl *github.Client, r *repo, owners
 		r.ETag = list.etag
 		slices.SortStableFunc(list.pulls, func(a, b *github.PullRequest) int { return a.GetUpdatedAt().Compare(b.GetUpdatedAt().Time) })
 		var events []Event
+		r.changed = true
 		for _, pr := range list.pulls {
+			// A new commit can end or cause a conflict of its own pull request, and a merge those of all others.
+			if p := r.Pulls[pr.GetNumber()]; p == nil || p.HeadSHA != pr.GetHead().GetSHA() || p.State != stateMerged && pr.MergedAt != nil {
+				r.hurried = hurriedReads
+			}
 			events = append(events, r.apply(pr)...)
 		}
 		floor := r.floor()
@@ -633,15 +676,15 @@ func (r *repo) apply(pr *github.PullRequest) []Event {
 	return events
 }
 
-// readChecks looks at the checks of the open pull requests, those with running checks first, and at whether they can be merged.
-func (w *Watcher) readChecks(ctx context.Context, cl *github.Client, r *repo, owners []Owner) error {
+// readChecks looks at whether the open pull requests can be merged, and with full at their checks, those with running checks first.
+func (w *Watcher) readChecks(ctx context.Context, cl *github.Client, r *repo, owners []Owner, full bool) error {
 	if time.Now().Before(r.checksAfter) {
 		return nil
 	}
 	var due []*pull
 	w.mu.Lock()
 	// With a webhook all merge states are asked for at once (conflictsLaterLocked).
-	checks, conflicts := w.wantsChecksLocked(r), !w.cfg.Webhook.On() && w.wantsConflictsLocked(r)
+	checks, conflicts := full && w.wantsChecksLocked(r), !w.cfg.Webhook.On() && w.wantsConflictsLocked(r)
 	if checks || conflicts {
 		for _, p := range r.Pulls {
 			if p.State == stateOpen && p.HeadSHA != "" && time.Since(p.UpdatedAt) < checkedFor {

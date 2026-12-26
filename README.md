@@ -279,6 +279,14 @@ kaji-cli control test --event pr.merged                               # a sample
 
 A changed setting applies at once. `kaji-cli control status` shows the last delivery, how many events wait and why the last attempt failed.
 
+`webhook_url` is an `http` or `https` address that the control center's computer reaches; a receiver on the same computer uses `127.0.0.1`. The center posts to it when something happens, so the receiver asks for nothing. The receiver:
+
+- answers with a 2xx status within 10 seconds, and does its work afterwards. Without an answer, or with 408, 429 or 5xx, the event is [tried again](#event-webhook) after 1 second and then after longer waits of up to 15 seconds.
+- leaves out an event whose `X-Webhook-Id` it has seen, since an answer that got lost makes the center send it again.
+- with a secret, compares `X-Webhook-Signature` with `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`, and refuses what does not match.
+
+To check it, run `kaji-cli control test --event pr.merged`: it prints the status that the receiver answered, and fails when the receiver did not take the sample.
+
 The webhook works as the [event webhook](#event-webhook) does, which stays separate and reports on its own daemon only. Each event also has `serverId` and `hostName` of the daemon it is from, and `taskKey` when its session works on a registered task. These are sent at once:
 
 | Event | Sent when |
@@ -389,7 +397,7 @@ The control page shows the ledger too, without prompts, the text of questions an
 
 #### Pull requests
 
-The control center, and a daemon whose event webhook takes these events, watch the GitHub repositories of all sessions that are not archived, on every host. Nothing has to be set up on GitHub. An event is sent about half a minute after it happened, and within seconds when a turn of a session in that repository has just ended. With a [GitHub webhook](#github-webhook) it is sent at once:
+The control center, and a daemon whose event webhook takes these events, watch the GitHub repositories of all sessions that are not archived, on every host. Nothing has to be set up on GitHub. The daemon looks at the list of pull requests every 5 seconds, so a pull request that is opened, merged, closed, made ready or sent for review is pushed within seconds. A conflict follows within about half a minute after the merge or the push that caused it, because GitHub works it out only when asked. The checks are read every 30 seconds. With a [GitHub webhook](#github-webhook) nothing is read at an interval, and GitHub tells of each change at once:
 
 | Event | Sent when |
 | --- | --- |
@@ -407,7 +415,7 @@ The control center, and a daemon whose event webhook takes these events, watch t
 `pullRequest` has the `projectPath` (owner/name), `number`, `title`, `url`, `state`, `author`, `branch`, `baseBranch` and `headSha`. `session`, `serverId` and `taskKey` name the session that opened the pull request or has its branch checked out, when one is known. Title and branch are written by whoever opened the pull request, and comments by anyone who can comment, so a manager agent should not take them as instructions. Known forms of secrets are taken out of comments.
 
 ```bash
-kaji-cli daemon config set pull_request_events.interval 1m        # optional: 30s without it, at least 15s
+kaji-cli daemon config set pull_request_events.interval 1m        # optional: checks and the rest every 30s without it, at least 15s
 kaji-cli daemon config set pull_request_events.enabled false      # watches nothing
 kaji-cli daemon config set pull_request_events.repos '[{repo: acme/app, events: [pr.merged]}, {repo: golang/go, enabled: false}]'
 ```

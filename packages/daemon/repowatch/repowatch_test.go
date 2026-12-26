@@ -53,7 +53,9 @@ func (f *fixture) restart(cfg protocol.PullRequestEventsConfig) {
 		Owners:  func() []Owner { return f.owners },
 		Emit:    func(ev Event) { f.events = append(f.events, ev) },
 		Redact:  redactTest,
-		Logf:    f.t.Logf,
+		// Every read by hand reads everything.
+		Interval: time.Nanosecond,
+		Logf:     f.t.Logf,
 	})
 	f.Sync([]string{app}, cfg)
 }

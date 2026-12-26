@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	// DefaultPullRequestEventsInterval applies while pull_request_events.interval is empty. With it an event is sent well within a minute.
+	// DefaultPullRequestEventsInterval applies while pull_request_events.interval is empty. The list of pull requests is looked at more often, so one that is opened or merged is told of within seconds.
 	DefaultPullRequestEventsInterval = 30 * time.Second
 	// MinPullRequestEventsInterval keeps the reads far from GitHub's limits.
 	MinPullRequestEventsInterval = 15 * time.Second
@@ -23,7 +23,7 @@ const (
 type PullRequestEventsConfig struct {
 	// Enabled false watches nothing; without it the repositories are watched.
 	Enabled *bool `yaml:"enabled,omitempty"`
-	// Interval is the time between two reads of a repository, such as 1m; empty means DefaultPullRequestEventsInterval.
+	// Interval is the time between two reads of the checks, reviews and base branches of a repository, such as 1m; empty means DefaultPullRequestEventsInterval.
 	Interval string `yaml:"interval,omitempty"`
 	// Repos are settings of single repositories. One that is listed is watched without a session too.
 	Repos []PullRequestEventsRepo `yaml:"repos,omitempty"`
