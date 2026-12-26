@@ -169,6 +169,7 @@ Agents you manage are now called sessions.
 - Icon buttons ease into their hover and pressed colors like the other buttons again.
 - Remote desktop also shows and operates the Android phones, tablets and emulators attached to the computer, and so can sessions that may use it.
 - On a Mac with Xcode, remote desktop and the sessions that may use it also show and operate the iOS simulators that run.
+- Settings show the values of the selected host and keep edits for one host from being saved on another; until a host has answered they show a dash and say why.
 - A session that started others is told when Kaji quitting unexpectedly cut one of them off, no longer takes a turn for a permission request you already answered, and once it is archived the others ask you themselves.
 - Sessions that end while the one that started them is busy are reported to it in one message, which costs one turn instead of one for each.
 - A session that gives another round of work to a session it started is told when that round is done, too.

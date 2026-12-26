@@ -1074,6 +1074,8 @@ settingsAllOff:
   message: "すべてオフ"
 settingsEnabledCount:
   message: "{count} 件有効"
+settingsHostReading:
+  message: "このホストの設定を読み込んでいます"
 settingsGroupSessions:
   message: セッション
 settingsGroupCode:

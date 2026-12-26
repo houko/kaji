@@ -1074,6 +1074,8 @@ settingsAllOff:
   message: "均未开启"
 settingsEnabledCount:
   message: "已开启 {count} 项"
+settingsHostReading:
+  message: "正在读取这台主机的设置"
 settingsGroupSessions:
   message: 会话
 settingsGroupCode:
