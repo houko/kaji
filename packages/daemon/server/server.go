@@ -1401,6 +1401,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			RemoteDesktopFit:         d.remoteDesktop.CanFit(),
 			RemoteSimulators:         d.simulators != nil,
 			ProjectIcons:             true,
+			ProjectSetupSuggest:      true,
 			Kiln:                     true,
 			GoogleWork:               true,
 			ProjectImport:            true,

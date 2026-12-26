@@ -281,7 +281,8 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 																					Control: core.View{
 																						StyleFunc: fieldWidth(cx, 260),
 																						Children: []core.Node{
-																							motion.Input{Value: setupDraft.Get, OnChange: setupDraft.Set, PlaceholderFunc: func() string { return locales.ProjectsWorktreeSetupPlaceholder(cx) }, LabelFunc: func() string { return locales.ProjectsWorktreeSetup(cx) }},
+																							motion.Input{TestID: "projects-setup", Value: setupDraft.Get, OnChange: setupDraft.Set, PlaceholderFunc: func() string { return locales.ProjectsWorktreeSetupPlaceholder(cx) }, LabelFunc: func() string { return locales.ProjectsWorktreeSetup(cx) }},
+																							setupSuggestion(cx, app, selectedProj.Get, setupDraft),
 																						},
 																					},
 																				},

@@ -121,6 +121,8 @@ type ServerFeatures struct {
 	RemoteSimulators bool `json:"remoteSimulators,omitempty"`
 	// ProjectIcons advertises project.icon.request.
 	ProjectIcons bool `json:"projectIcons,omitempty"`
+	// ProjectSetupSuggest advertises project.setup.suggest.request.
+	ProjectSetupSuggest bool `json:"projectSetupSuggest,omitempty"`
 	// Kiln advertises the kiln.* 3D build, stage movie export, and GLB read RPCs.
 	Kiln bool `json:"kiln,omitempty"`
 	// GoogleWork advertises the googlework.* OAuth and Google Workspace RPCs.

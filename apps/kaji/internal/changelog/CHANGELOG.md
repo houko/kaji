@@ -280,6 +280,7 @@ Agents you manage are now called sessions.
 - The header switches Changes and Git to the repository of a further folder of the workspace, and back.
 - The remote desktop starts the iOS simulators and Android emulators of the other computer from a menu at the top right, shows them and shuts them down again; `kaji simulator` does the same in a terminal.
 - Sessions that may control a Mac can press buttons, choose menu items and fill in fields by name instead of guessing from a picture, without moving your pointer; password apps, System Settings and Kaji itself stay off limits.
+- A project without a worktree setup command is offered the one that installs its dependencies, read from its lockfiles; one press fills it in.
 
 ## 0.1.1 - 2026-12-25
 

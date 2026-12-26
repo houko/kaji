@@ -549,6 +549,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgProjectSuggestReq,
 		protocol.MsgProjectCreateDirReq,
 		protocol.MsgProjectIconReq,
+		protocol.MsgProjectSetupSuggestReq,
 	)
 
 	// Remaining server.go fallback chain
