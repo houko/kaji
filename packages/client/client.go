@@ -1266,7 +1266,7 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *
 				close(fs.ch)
 				delete(c.fileStreams, id)
 			}
-			c.endAllRemoteDesktopLocked("the connection to the computer was lost")
+			c.endAllRemoteDesktopLocked(RemoteDesktopConnectionLost)
 			routes := c.takeRoutesLocked()
 			c.mu.Unlock()
 			for _, tc := range terms {

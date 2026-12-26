@@ -571,8 +571,8 @@ github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261224213006-ed1ffe2e1735 h1:LSPF0OaO
 github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261224213006-ed1ffe2e1735/go.mod h1:VYuyAMsyWZmdylmjAw976JGFd30TiRraaqOr9ivX2k4=
 github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261225175745-74ad2cdd66b0 h1:1yQWpQmljVaMJGpTAWIqvXj82/+IYhVX0D1pxZ6ZmT8=
 github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261225175745-74ad2cdd66b0/go.mod h1:+7qaQ98AaklQJK64NqaBJPiqqMUkAx6rWC233HI3aQA=
-github.com/nsgo-dev/nsgo-remote v0.0.0-20261226151031-97fdfaba1c66 h1:YX/B9plgVwP2cTEUxExX8axCFANcnOl4I81v93Pq5VI=
-github.com/nsgo-dev/nsgo-remote v0.0.0-20261226151031-97fdfaba1c66/go.mod h1:RDmn92YL4W198CnYaBS+rNVzHqv3FQrfnN0tPvxjp9k=
+github.com/nsgo-dev/nsgo-remote v0.0.0-20261226172922-b05b6e1579b3 h1:yWaHZCP23TpYQmtCyESyQUqLO4ijroXe6CP5dHLBsXY=
+github.com/nsgo-dev/nsgo-remote v0.0.0-20261226172922-b05b6e1579b3/go.mod h1:RDmn92YL4W198CnYaBS+rNVzHqv3FQrfnN0tPvxjp9k=
 github.com/nsgo-dev/nsgo-rich v0.0.0-20261223043626-e039798f9d03 h1:3CzpGyjYQiMEswkNNrCvTdn4HXecNKGXHQr92Bx5Pmc=
 github.com/nsgo-dev/nsgo-rich v0.0.0-20261223043626-e039798f9d03/go.mod h1:obZMZ66WvPAT3d1qExV6BBmgmR98uNyLP1/4oADsOjQ=
 github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261226113725-685b32768229 h1:XgFnEJy/46ixRH+5Lht29EuYw0igRuUEyZCNNJvpPlY=

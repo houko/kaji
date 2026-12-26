@@ -37,6 +37,7 @@ type fakeHostScreen struct {
 	// fitted is where the light window is while it has the shape of a client's screen; noWindow leaves none in front.
 	fitted   image.Rectangle
 	noWindow bool
+	drains   int
 }
 
 // FitWindow gives the light window a shape of w by h, 440 points tall at most.
@@ -171,6 +172,26 @@ func (f *fakeHostScreen) all() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.input...)
+}
+
+// drain waits until every input sent so far is in: they come in order, so once one more is there, none is on its way.
+func (f *fakeHostScreen) drain(t *testing.T, ui *nsgotest.App, app *state.AppState) {
+	t.Helper()
+	f.mu.Lock()
+	f.drains++
+	last := fmt.Sprintf("drained %d", f.drains)
+	f.mu.Unlock()
+	ui.Post(func() {
+		app.RemoteDesktop.Send(protocol.RemoteDesktopInput{Kind: protocol.RemoteInputText, Text: last})
+	})
+	f.waitInput(t, ui, "type "+last)
+}
+
+// clear forgets the inputs so far, also those still on their way.
+func (f *fakeHostScreen) clear(t *testing.T, ui *nsgotest.App, app *state.AppState) {
+	t.Helper()
+	f.drain(t, ui, app)
+	f.reset()
 }
 
 func (f *fakeHostScreen) reset() {
@@ -516,7 +537,7 @@ func RemoteDesktopFromPhone(t *testing.T) {
 	wide := func() core.Points { return ui.Find("id:remote-desktop-frame").Frame.Size.Width }
 	left := func() core.Points { return ui.Find("id:remote-desktop-frame").Frame.Origin.X }
 	fits := wide()
-	screen.reset()
+	screen.clear(t, ui, app)
 	slide(mid, 80, core.Point{X: -80, Y: -30}, core.Point{X: 80, Y: -30})
 	zoomed := wide()
 	if zoomed < fits*2 {

@@ -108,6 +108,7 @@ func (r *RemoteDesktopState) stopVideo() {
 	r.Transfers.Set(nil)
 	r.Unlock.Set(nil)
 	r.videoInput = nil
+	r.videoPicture = nil
 }
 
 // VideoDialer returns the function that opens the video session's stream. Call it on the UI goroutine; what it returns runs on another.
@@ -132,20 +133,30 @@ func (r *RemoteDesktopState) VideoDialer() func(context.Context) (io.ReadWriteCl
 	}
 }
 
-// VideoConnected marks the video session live; sel shows another of the host's displays, and input presses the key bar's keys and types its text.
-func (r *RemoteDesktopState) VideoConnected(sel func(id string), input func(protocol.RemoteDesktopInput)) {
-	r.SelectVideoDisplay = sel
-	r.videoInput = input
+// VideoConnected marks the video session live.
+func (r *RemoteDesktopState) VideoConnected(s VideoSession) {
+	r.SelectVideoDisplay = s.Select
+	r.videoInput = s.Input
+	r.videoPicture = s.Picture
 	r.Phase.Set(RemoteDesktopLive)
+	r.resumeDisplay()
+	r.awaitPicture()
 }
 
 // fallbackWait is how long a video session that never connected waits for word of why, before frames replace it.
 const fallbackWait = time.Second
 
-// VideoEnded takes the end of a video session. One that never connected gives way to JPEG frames, which need no encoder on either end and say what else is wrong, unless the computer cannot be unlocked, which they do not change.
+// VideoEnded takes the end of a video session. A live one that broke off is resumed. One that never connected gives way to JPEG frames, which need no encoder on either end and say what else is wrong, unless the computer cannot be unlocked, which they do not change, or the host just had video and is only out of reach.
 func (r *RemoteDesktopState) VideoEnded() {
 	cl, stream := r.videoClient, r.videoStream
 	live := r.Phase.GetUntracked() == RemoteDesktopLive
+	switch {
+	case live && r.EndReason.GetUntracked() == "":
+		r.beginResume()
+	case live: // the user ended it and knows why
+		r.endResume()
+	}
+	res := r.resume
 	r.stopVideo()
 	r.videoStream = nil
 	fallBack := func() {
@@ -154,11 +165,16 @@ func (r *RemoteDesktopState) VideoEnded() {
 	}
 	wait := fallbackWait
 	if live {
-		r.Phase.Set(RemoteDesktopEnded)
+		if res == nil {
+			r.Phase.Set(RemoteDesktopEnded)
+		}
 		wait = 3 * time.Second
 	}
 	if stream == nil {
-		if !live {
+		switch {
+		case res != nil:
+			r.streamEnded("", true)
+		case !live:
 			fallBack()
 		}
 		return
@@ -167,12 +183,14 @@ func (r *RemoteDesktopState) VideoEnded() {
 		reason := stream.Reason(wait)
 		r.app.Scope.Post(func() {
 			// Meanwhile the view may have been closed or started again.
-			waiting := !live && r.Phase.GetUntracked() == RemoteDesktopStarting && r.videoClient == nil && r.cancel == nil
+			waiting := r.resume == res && (res != nil || !live) && r.Phase.GetUntracked() == RemoteDesktopStarting && r.videoClient == nil && r.cancel == nil
 			ended := live && r.Phase.GetUntracked() == RemoteDesktopEnded && r.EndReason.GetUntracked() == ""
 			switch {
 			case !waiting && !ended:
 			case reason == protocol.RemoteDesktopNoScreenSharing:
-				r.fail(errors.New(locales.RemoteDesktopNoScreenSharing(r.app.Scope, r.app.ActiveHostName())))
+				r.streamEnded(locales.RemoteDesktopNoScreenSharing(r.app.Scope, r.app.ActiveHostName()), false)
+			case res != nil:
+				r.streamEnded(reason, false)
 			case waiting:
 				fallBack()
 			default:

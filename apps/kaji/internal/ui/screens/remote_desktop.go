@@ -186,10 +186,15 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 							return core.Show{
 								When: func() bool { return rd.Phase.Get() == state.RemoteDesktopLive && rd.FrameSize.Get().Width > 0 },
 								Then: func(cx *core.Scope) core.Node { return remoteScreen(cx, app, touch) },
-								Else: func(cx *core.Scope) core.Node { return remoteNotice(cx, app) },
+								Else: func(cx *core.Scope) core.Node {
+									return core.Show{When: func() bool { return !rd.Resuming.Get() }, Then: func(cx *core.Scope) core.Node { return remoteNotice(cx, app) }}
+								},
 							}
 						},
 					},
+					core.Show{When: rd.Resuming.Get, Then: func(cx *core.Scope) core.Node {
+						return remoteStill(cx, rd, core.Edges{Left: insets.Left + side, Right: insets.Right + side, Bottom: remoteAreaBottom(touch, side)})
+					}},
 					core.Show{
 						When: func() bool { return touch },
 						Then: func(cx *core.Scope) core.Node { return remoteDock(cx, rd, keyboard) },
@@ -431,6 +436,9 @@ func remoteDockToggle(cx *core.Scope, testID string, icon func() *core.SVG, labe
 func remotePhaseText(cx *core.Scope, rd *state.RemoteDesktopState) string {
 	switch rd.Phase.Get() {
 	case state.RemoteDesktopStarting:
+		if rd.Resuming.Get() {
+			return locales.RemoteDesktopReconnecting(cx)
+		}
 		return locales.RemoteDesktopConnecting(cx)
 	case state.RemoteDesktopLive:
 		live := locales.RemoteDesktopLive(cx)
@@ -446,6 +454,34 @@ func remotePhaseText(cx *core.Scope, rd *state.RemoteDesktopState) string {
 		return locales.RemoteDesktopEnded(cx)
 	}
 	return ""
+}
+
+// remoteStill is the last picture of a stream that broke off, faded since it is old, while the view connects again. It covers what is under it, so nothing is clicked on a picture that is not there any more.
+func remoteStill(cx *core.Scope, rd *state.RemoteDesktopState, inset core.Edges) core.Node {
+	return core.View{
+		TestID: "remote-desktop-still",
+		StyleFunc: func() core.Style {
+			return core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(inset.Left), Right: core.Pt(inset.Right), Bottom: core.Pt(inset.Bottom),
+				CornerRadius: 10, Overflow: core.Hidden, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: remoteTheme(cx).Background}
+		},
+		Children: []core.Node{
+			core.Image{
+				SourceFunc: rd.Still.Get,
+				ResizeMode: core.Contain,
+				Style:      core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0), Opacity: core.Alpha(0.4)},
+			},
+			core.View{
+				StyleFunc: func() core.Style {
+					c := remoteTheme(cx)
+					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(10, 16), CornerRadius: 20, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline}
+				},
+				Children: []core.Node{
+					ui.Spinner{Size: 16},
+					theme.Textf(func() string { return locales.RemoteDesktopReconnecting(cx) }, 13, ui.Medium, func() core.Color { return remoteTheme(cx).Text }),
+				},
+			},
+		},
+	}
 }
 
 // remoteNotice is what shows while there is no picture: connecting, why it cannot start, or why it ended, with what fixes it.

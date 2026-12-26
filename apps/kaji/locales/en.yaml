@@ -6775,6 +6775,9 @@ remoteDesktopDismiss:
   message: "Dismiss"
 remoteDesktopConnecting:
   message: "Connecting…"
+remoteDesktopReconnecting:
+  message: "Reconnecting…"
+  description: "Shown over the last picture of another computer's screen while the app connects to it again by itself."
 remoteDesktopLocked:
   message: "{host} is locked"
 remoteDesktopUnlockHint:

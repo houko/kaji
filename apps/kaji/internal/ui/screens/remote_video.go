@@ -50,11 +50,15 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 				rd.HasSound.Set(session.HasAudio())
 				rd.CanSharp.Set(session.CanPreferSharp())
 				rd.CanPrivate.Set(session.CanPrivacyScreen())
-				rd.VideoConnected(func(id string) {
-					if err := session.SelectDisplay(id); err != nil {
-						app.NotifyError(err.Error())
-					}
-				}, func(in protocol.RemoteDesktopInput) { sendRemoteVideoKeys(session, in) })
+				rd.VideoConnected(state.VideoSession{
+					Select: func(id string) {
+						if err := session.SelectDisplay(id); err != nil {
+							app.NotifyError(err.Error())
+						}
+					},
+					Input:   func(in protocol.RemoteDesktopInput) { sendRemoteVideoKeys(session, in) },
+					Picture: session.Picture,
+				})
 			case remote.SessionEnded:
 				rd.VideoEnded()
 			}
@@ -68,7 +72,7 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 			for _, d := range list.Displays {
 				next.IDs = append(next.IDs, d.ID)
 			}
-			rd.VideoDisplays.Set(next)
+			rd.VideoDisplaysListed(next)
 		},
 		OnPrivacy: func(p remote.Privacy) {
 			next := state.RemoteVisible

@@ -6646,6 +6646,8 @@ remoteDesktopDismiss:
   message: "关闭提示"
 remoteDesktopConnecting:
   message: "正在连接…"
+remoteDesktopReconnecting:
+  message: "正在重新连接…"
 remoteDesktopLocked:
   message: "{host} 已锁定"
 remoteDesktopUnlockHint:
