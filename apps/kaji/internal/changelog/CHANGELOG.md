@@ -66,6 +66,7 @@ Agents you manage are now called sessions.
 - A command's long output keeps its end, where the failures are, and the output of a running command shows its last line.
 - The file list, and a conversation on a phone, open the changes of the workspace even when only pictures or other files without lines changed.
 - When a new workspace is ready while you already fill in the next one, your text stays, and a notice opens the finished one.
+- On Windows, an agent you just installed is found without restarting Kaji.
 - A new window opens on the computer you are looking at also when that needs a token or SSH.
 - An open file that could not be read when you came back to a workspace keeps its tab and is read again later.
 - Files you attach to a question of another computer are sent with the answer.
