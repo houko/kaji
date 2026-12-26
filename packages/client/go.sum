@@ -495,8 +495,8 @@ github.com/ncruces/go-strftime v1.1.0/go.mod h1:yVaq7iwCN09vHRrKBrrflXT0M9tTMG2K
 github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646 h1:zYyBkD/k9seD2A7fsi6Oo2LfFZAehjjQMERAvZLEDnQ=
 github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646/go.mod h1:jpp1/29i3P1S/RLdc7JQKbRpFeM1dOBd8T9ki5s+AY8=
 github.com/niemeyer/pretty v0.0.0-20200227124842-a10e7caefd8e/go.mod h1:zD1mROLANZcx1PVRCS0qkT7pwLkGfwJo4zjcN/Tysno=
-github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226133935-2eba4c02792f h1:5NTQlFQSNXAdcPjAPzUCoGsLLN0XZKeRRiATo422Zy4=
-github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226133935-2eba4c02792f/go.mod h1:fO9Hctbnex4V7bXeKrV0r/VJHnMIovZFUjVlINpok6c=
+github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226172736-dc562d39eb3f h1:0+OxAC6Y6Vy2D7LZX2INrVJ+kU3T9nEZeSVt25YhkiE=
+github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226172736-dc562d39eb3f/go.mod h1:fO9Hctbnex4V7bXeKrV0r/VJHnMIovZFUjVlINpok6c=
 github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924 h1:3xG1okppmMEwa9bis8aXF+6De6VIUZwxdO7tpzCvJqw=
 github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924/go.mod h1:EY5WvQQSubuvKayf2dCzUo38emcab79PpwJLntd5bPI=
 github.com/nsgo-dev/nsgo-deployer v0.2.0 h1:yG4rXwHcMp9b/Gjdoo4MNCF5iW2R+lXMVtxf8aK38/Y=
