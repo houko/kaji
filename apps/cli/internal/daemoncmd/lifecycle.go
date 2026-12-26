@@ -96,7 +96,6 @@ func NewDaemonLifecycleCmds(bundledCLI func(home string) (string, error)) []*cob
 		newDaemonLinkCLICmd(),
 		newDaemonBackupCmd(),
 		newDaemonExportCmd(), newDaemonImportCmd(),
-||||||| 767e02abc
 		newDaemonStorageCmd(),
 	}
 }
