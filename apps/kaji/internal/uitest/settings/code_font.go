@@ -5,6 +5,7 @@ package settings
 import (
 	"os"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -55,6 +56,9 @@ func seedRounding(t *testing.T) string {
 	return home
 }
 
+// codeFonts are the fonts that CodeFont looks for, best first.
+var codeFonts = []string{"Courier New", "Noto Sans Mono", "Noto Sans Mono CJK JP", "DejaVu Sans Mono"}
+
 // CodeFont chooses a font for code and a wider conversation in the settings and finds both in the session.
 func CodeFont(t *testing.T) {
 	if fixture.Headless() {
@@ -64,6 +68,14 @@ func CodeFont(t *testing.T) {
 		}
 		t.Cleanup(func() { state.SystemFonts = listed })
 	}
+	// macOS and Windows come with Courier New; a Linux machine has the first of the others that its packages brought.
+	installed := state.MonospacedFonts()
+	at := slices.IndexFunc(codeFonts, func(name string) bool { return slices.Contains(installed, name) })
+	if at < 0 {
+		t.Fatalf("none of %q is among the fonts for code here: %q", codeFonts, installed)
+	}
+	font := codeFonts[at]
+	family := strconv.Quote(font) + ", monospace"
 	d, err := server.Start(server.Options{HomeDir: seedRounding(t), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
@@ -85,7 +97,7 @@ func CodeFont(t *testing.T) {
 		return app.Find("id:assistant-message").Frame.Size.Width, familiesIn(app.Find("id:assistant-message"))
 	}
 	width, families := session("code-font/session-before")
-	if width > 760 || slices.Contains(families, `"Courier New", monospace`) {
+	if width > 760 || slices.Contains(families, family) {
 		t.Fatalf("the reply is %v wide and shown in %q", width, families)
 	}
 
@@ -98,20 +110,20 @@ func CodeFont(t *testing.T) {
 	app.Press("id:settings-chat-width-1")
 	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.Chat.Width.GetUntracked() == state.ChatWidthWide })
 	app.Press("id:settings-code-font")
-	app.WaitFor("text:Courier New", 5*time.Second)
+	app.WaitFor("text:"+font, 5*time.Second)
 	app.Settle()
 	app.Screenshot("code-font/fonts")
 	if app.Exists("text:Helvetica") {
 		t.Error("a font that is not monospaced is offered for code")
 	}
-	app.Press("text:Courier New")
-	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.CodeFont.GetUntracked() == "Courier New" })
+	app.Press("text:" + font)
+	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.CodeFont.GetUntracked() == font })
 	app.Settle()
 	app.Screenshot("code-font/settings")
 	app.Press("id:btn-settings-back")
 
 	width, families = session("code-font/session-after")
-	if width <= 760 || !slices.Contains(families, `"Courier New", monospace`) {
+	if width <= 760 || !slices.Contains(families, family) {
 		t.Fatalf("the reply is %v wide and shown in %q", width, families)
 	}
 }
