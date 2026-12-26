@@ -20,8 +20,12 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// placementWait is how long new work waits for a host with room.
-var placementWait = 30 * time.Second
+var (
+	// placementWait is how long new work waits for a host with room.
+	placementWait = 30 * time.Second
+	// placementBusyWait takes its place while a host that can do the work only has a busy CPU, which passes by itself.
+	placementBusyWait = 5 * time.Minute
+)
 
 const (
 	// placementRetry is how often it looks again meanwhile.
@@ -80,12 +84,10 @@ func (d *Daemon) loadReading(ctx context.Context) placement.Reading {
 		m = d.resources.Load(ctx)
 	}
 	r := placement.Reading{Cores: m.Cores, CPUPercent: m.CPUBusyPercent, Draining: d.restartHeld()}
-	// Work that waits for a core does not make the cores busier than 100 percent, but it does raise the load average.
-	if m.Load1 != nil && m.Cores > 0 {
+	// The load average only stands in for an unknown CPU reading: it stays high for minutes after a burst, and on Linux it counts processes that wait for a disk, so it would close an idle host.
+	if r.CPUPercent == nil && m.Load1 != nil && m.Cores > 0 {
 		perCore := 100 * *m.Load1 / float64(m.Cores)
-		if r.CPUPercent == nil || perCore > *r.CPUPercent {
-			r.CPUPercent = &perCore
-		}
+		r.CPUPercent = &perCore
 	}
 	if m.MemoryTotal != nil && m.MemoryAvailable != nil && *m.MemoryTotal > 0 {
 		used := 100 * (1 - float64(*m.MemoryAvailable)/float64(*m.MemoryTotal))
@@ -277,9 +279,11 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 	}
 	movable := links && d.describeMove(ctx, &req, &want)
 	refused := map[string]string{}
-	deadline := time.Now().Add(placementWait)
-	asked := false
+	start := time.Now()
+	asked, queued := false, false
 	for {
+		// What passes is asked again, so that the reason given is not one from the start of a long wait.
+		maps.DeleteFunc(refused, func(_, r string) bool { return !lasting(r) })
 		for _, h := range d.conn.placer.Order(ctx, want.HostRules) {
 			if h.ID != "" && !movable || lasting(refused[h.ID]) {
 				continue
@@ -309,12 +313,13 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 			return d.forwardWorkspace(ctx, req, receipt, res.ID)
 		}
 		st := d.conn.placer.StatusFor(ctx, want.HostRules)
-		waits, barred := false, false
+		waits, barred, busy := false, false, false
 		for _, h := range st.Hosts {
 			if h.ID == "" || movable {
 				r := hostReason(h, refused)
 				barred = barred || r == protocol.PlacementLabels || r == protocol.PlacementTaint
 				waits = waits || !lasting(r) && r != protocol.PlacementOff && r != protocol.PlacementOutdated
+				busy = busy || r == protocol.PlacementCPU
 			}
 		}
 		// Labels and taints may have been changed since the last reading, so the hosts are asked again before the work is given up at once.
@@ -324,8 +329,16 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 			d.conn.placer.Refresh(ctx)
 			continue
 		}
-		if !waits || time.Now().After(deadline) {
+		limit := placementWait
+		if busy {
+			limit = max(limit, placementBusyWait)
+		}
+		if !waits || time.Since(start) > limit {
 			return resp, noHostError(st, refused, movable, want.HostRules)
+		}
+		if busy && !queued {
+			queued = true
+			d.logger().Info("new work waits for a host whose CPU is busy", "limit", limit)
 		}
 		select {
 		case <-ctx.Done():

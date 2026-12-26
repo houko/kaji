@@ -123,7 +123,7 @@ kaji cluster load                                           # load, labels and t
 ```
 
 - A host gets work only if it has every label the work selects, with the same value, and if the work tolerates each of its taints. `--toleration team` accepts the taint `team` with any value, and `--toleration '*'` accepts every taint.
-- Work that no host can match fails at once and says which label or taint is in the way. When a host that matches is only busy, the work waits for it for up to 30 seconds.
+- Work that no host can match fails at once and says which label or taint is in the way. When a host that matches is only busy, the work waits for it for up to 30 seconds, or up to 5 minutes while a host is held back by its CPU only.
 - Taints do not limit what you start on a host by choosing it yourself.
 
 ### Event webhook
@@ -280,21 +280,21 @@ kaji daemon config set rollout.r2.bucket kaji-builds
 export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...   # an R2 API token with "Object Read & Write"
 kaji rollout watch --repo ~/src/kaji
 
-# A GitHub release, here for one rollout by hand
+# The next GitHub release of Kaji, here for one rollout by hand
 kaji rollout now --repo ~/src/kaji --target github
 
-# The next official release of Kaji, for all users
+# The same, and refuse to publish without the key that lets all users' daemons update
 export NSGO_UPDATES_KEY=...   # the key that signs releases
 kaji rollout now --repo ~/src/kaji --target release
 ```
 
 - **R2**: the credentials are read from the environment or from the profile `AWS_PROFILE` names, never from Kaji's configuration. The builds are in the folder `kaji-rollout`, or `rollout.r2.prefix`.
-- **GitHub**: it uses the sign-in of `gh`, or `GH_TOKEN`. Each build is a prerelease with a tag that starts with `kaji-rollout-`, which no Kaji updater takes for a release. It goes to the repository you follow, where everyone who can see the repository sees it; `rollout.github.repo` names another one.
-- **Release**: the build gets the next version number and is signed like a release of the workflow. It is uploaded as a prerelease `vX.Y.Z.BUILD`, which no updater sees, and becomes the latest release once at least one host runs it and none failed. From then on **every daemon with automatic updates installs it**, also those of other users and the hosts that were busy or out of reach. A build that fails on a host stays a prerelease, and its number is used up. It needs a Mac or Linux computer, `gh`, write access to `yldm-ai/kaji` and the signing key. The desktop installers and the Windows command are those of the release before, and the commands for macOS are not signed with a Developer ID, so macOS may ask for permissions again.
+- **GitHub**: it uses the sign-in of `gh`, or `GH_TOKEN`. When you follow `yldm-ai/kaji`, each build is its next release, as described under Release, but the signing key is optional. **Without `NSGO_UPDATES_KEY` the release is the latest one and yet not signed**: your hosts get it from the rollout, other daemons report an update that they cannot install, and a computer that runs it cannot install Kaji over SSH on a host of another platform. When you follow a fork, or `rollout.github.repo` names another repository, each build is a development build there, in a prerelease with a tag that starts with `kaji-rollout-`.
+- **Release**: the build gets the next version number, such as `v0.2.0.171`, and is signed like a release of the workflow. It is uploaded as a prerelease `vX.Y.Z.BUILD`, which no updater sees, and becomes the latest release once at least one host runs it and none failed. From then on **every daemon with automatic updates installs it**, also those of other users and the hosts that were busy or out of reach. A build that fails on a host stays a prerelease, and its number is used up. It needs a Mac or Linux computer, `gh`, write access to `yldm-ai/kaji` and the signing key. The desktop installers and the Windows command are those of the release before, and the commands for macOS are not signed with a Developer ID, so macOS may ask for permissions again.
 - The hosts need `curl` or `wget` and no credentials: `kaji rollout` tells each host over SSH to download the build, with a link that expires. The host runs only a file with the SHA-256 it was told over SSH, so write access to the bucket or the release is not enough to change what it runs.
 - The local daemon takes the build from the disk. The newest three builds stay at the target, and nothing else there is removed. Official releases all stay.
 
-The source, the last three builds and the state are in `rollouts` in the Kaji home; `--dir` puts them on another disk. Pass the same `--dir` to all three commands. A rolled-out build does not update itself to releases, unless the target is `release`: to return to them, install a release that is as new or newer.
+The source, the last three builds and the state are in `rollouts` in the Kaji home; `--dir` puts them on another disk. Pass the same `--dir` to all three commands. A rolled-out build does not update itself to releases, unless it is a release: to return to them, install a release that is as new or newer.
 
 ### Crash reports
 

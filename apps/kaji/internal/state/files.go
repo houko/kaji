@@ -103,9 +103,10 @@ func (s *AppState) SetFileViewer(path, viewer string) {
 // ActiveOpenFileTab returns the active editor tab (tracked).
 func (s *AppState) ActiveOpenFileTab() (OpenFileTab, bool) {
 	cur := s.OpenFilePath.Get()
-	for _, t := range s.OpenFiles.Get() {
-		if t.Path == cur {
-			return t, true
+	tabs := s.OpenFiles.Get()
+	for i := range tabs {
+		if tabs[i].Path == cur {
+			return tabs[i], true
 		}
 	}
 	return OpenFileTab{}, false

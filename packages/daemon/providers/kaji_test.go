@@ -48,6 +48,10 @@ func newKajiModelServer(t *testing.T, answer func(n int, req kajiModelRequest) [
 			fmt.Fprint(w, `{"data":[{"id":"first"},{"id":"second","display_name":"Second"}]}`)
 			return
 		}
+		if !strings.HasPrefix(r.URL.Path, "/v1/") {
+			http.NotFound(w, r)
+			return
+		}
 		var req kajiModelRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		s.mu.Lock()

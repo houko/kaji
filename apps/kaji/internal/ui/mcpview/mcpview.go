@@ -26,22 +26,16 @@ type Options struct {
 	Footer  func() string
 }
 
-// result is what the last test of a server said; running while it has no text.
-type result struct {
-	ok   bool
-	text string
-}
-
 type resultEntry struct {
-	result
+	state.McpOutcome
 	tested bool
 }
-
 // Section lists the servers of a scope and lets a client that may manage the scope change, test and remove them.
 func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 	colors := ui.ColorsOf(cx)
 	listed := core.NewSignalFunc(cx, []protocol.SharedMcpServer(nil), nil)
-	results := core.NewSignalFunc(cx, map[string]result{}, nil)
+	// results hold what the last test of a server, or sign-in to it, said; it runs while it has no text.
+	results := core.NewSignalFunc(cx, map[string]state.McpOutcome{}, nil)
 	// editing is the server the form changes, one without a name while it adds one.
 	editing := core.NewSignalFunc(cx, (*protocol.SharedMcpServer)(nil), nil)
 
@@ -57,7 +51,7 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 		_ = app.ServerInfo.Get()
 		cx.Untrack(func() {
 			listed.Set(nil)
-			results.Set(map[string]result{})
+			results.Set(map[string]state.McpOutcome{})
 			editing.Set(nil)
 			if opts.Scope == protocol.SecretScopeDaemon || id != "" {
 				app.ListMcpServers(opts.Scope, id, listed.Set)
@@ -65,16 +59,31 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 		})
 	})
 	canManage := func() bool { return app.CanManageSecrets(opts.Scope) }
-	note := func(name string, r result) {
-		results.Update(func(m map[string]result) map[string]result {
+	note := func(name string, r state.McpOutcome) {
+		results.Update(func(m map[string]state.McpOutcome) map[string]state.McpOutcome {
 			m = maps.Clone(m)
 			m[name] = r
 			return m
 		})
 	}
 	test := func(srv protocol.SharedMcpServer) {
-		note(srv.Name, result{})
-		app.TestMcpServer(srv, func(ok bool, text string) { note(srv.Name, result{ok: ok, text: text}) })
+		note(srv.Name, state.McpOutcome{})
+		app.TestMcpServer(srv, func(o state.McpOutcome) { note(srv.Name, o) })
+	}
+	// The browser of a phone cannot return to an address of the app.
+	phone := func() bool {
+		idiom := cx.Env().Idiom()
+		return idiom == core.IdiomPhone || idiom == core.IdiomTablet
+	}
+	giveUp := func() {}
+	signIn := func(srv protocol.SharedMcpServer) {
+		// The browser may have been closed, so another press starts again.
+		giveUp()
+		giveUp = app.SignInMcpServer(srv, func(o state.McpOutcome) {
+			note(srv.Name, o)
+			reload()
+		})
+		note(srv.Name, state.McpOutcome{Text: locales.McpSigningIn(app.Scope), NeedsSignIn: true})
 	}
 
 	return motion.FormSection{
@@ -94,7 +103,7 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 					// Memoize per-row outcome so testing one server does not re-render unrelated rows.
 					outcome := core.NewMemo(cx, func() resultEntry {
 						r, ok := results.Get()[name]
-						return resultEntry{result: r, tested: ok}
+						return resultEntry{McpOutcome: r, tested: ok}
 					}).Get
 					return motion.FormRow{
 						TestID:     opts.TestID + "-row-" + name,
@@ -106,10 +115,10 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 							switch {
 							case !e.tested:
 								return state.McpTarget(item().Config)
-							case e.text == "":
+							case e.Text == "":
 								return locales.McpTesting(cx)
 							}
-							return e.text
+							return e.Text
 						},
 						Control: core.Show{
 							When: canManage,
@@ -118,19 +127,31 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 									Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 									Children: []core.Node{
 										core.Show{
-											When: func() bool { e := outcome(); return e.tested && e.text != "" },
+											When: func() bool { e := outcome(); return e.tested && e.Text != "" },
 											Then: func(cx *core.Scope) core.Node {
 												return theme.Icon(func() *core.SVG {
-													if !outcome().ok {
+													if !outcome().OK {
 														return lucide.CircleAlert()
 													}
 													return lucide.CircleCheck()
 												}, 15, func() core.Color {
-													if !outcome().ok {
+													if !outcome().OK {
 														return colors.Danger()
 													}
 													return theme.StatusSuccess(cx.Dark())
 												})
+											},
+										},
+										core.Show{
+											When: func() bool { return outcome().NeedsSignIn && !phone() },
+											Then: func(cx *core.Scope) core.Node {
+												return motion.Action{
+													TestID:   opts.TestID + "-sign-in-" + name,
+													TextFunc: func() string { return locales.McpSignIn(cx) },
+													Variant:  ui.ButtonPrimary,
+													Size:     ui.SizeSmall,
+													OnPress:  func() { signIn(item()) },
+												}
 											},
 										},
 										motion.Action{
@@ -138,8 +159,26 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 											TextFunc: func() string { return locales.McpTest(cx) },
 											Variant:  ui.ButtonOutline,
 											Size:     ui.SizeSmall,
-											Disabled: func() bool { e := outcome(); return e.tested && e.text == "" },
+											Disabled: func() bool { e := outcome(); return e.tested && e.Text == "" },
 											OnPress:  func() { test(item()) },
+										},
+										core.Show{
+											When: func() bool { return item().SignedIn },
+											Then: func(cx *core.Scope) core.Node {
+												return motion.IconButton{
+													TestID:    opts.TestID + "-sign-out-" + name,
+													Icon:      lucide.LogOut,
+													Size:      24,
+													LabelFunc: func() string { return locales.McpSignOut(cx) },
+													OnPress: func() {
+														srv := item()
+														app.SignOutMcpServer(srv, func() {
+															reload()
+															test(srv)
+														})
+													},
+												}
+											},
 										},
 										motion.IconButton{
 											TestID:    opts.TestID + "-edit-" + name,

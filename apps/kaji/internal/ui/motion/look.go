@@ -21,6 +21,21 @@ type FormLook struct {
 // Look is the FormLook of the page a control is on.
 var Look = core.NewKey[*FormLook]("kaji.formLook", nil)
 
+// Remote says how things stand with where the values of a form are kept, for the forms of a host the app may not reach. Its controls are off while Off, and while Unknown a row shows a dash where its value or control stands.
+type Remote struct{ Off, Unknown func() bool }
+
+// RemoteForm is the Remote of the form a control is on, nil where the app keeps the values itself.
+var RemoteForm = core.NewKey[*Remote]("kaji.remoteForm", nil)
+
+// Disabled is when a control is off: when own says so, or its RemoteForm.
+func Disabled(cx *core.Scope, own func() bool) func() bool {
+	remote := RemoteForm.Use(cx)
+	if remote == nil {
+		return own
+	}
+	return func() bool { return remote.Off() || own != nil && own() }
+}
+
 // Choice is a Select without the type of its values, for a look that lists its options somewhere else.
 type Choice struct {
 	TestID string

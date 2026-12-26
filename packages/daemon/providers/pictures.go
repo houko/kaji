@@ -41,7 +41,7 @@ type picture struct {
 
 func (p picture) base64() string { return base64.StdEncoding.EncodeToString(p.Data) }
 
-// openPicture reads an attached picture for a model, from its file below cwd or else from the bytes it carries. A model is shown the pixels as they are stored, so a photo that only its EXIF data turns upright is turned here, and one too large for a request is scaled down. ok is false for an attachment that is no picture a model takes, such as an SVG or a HEIC file, which an agent can still open by its path.
+// openPicture reads an attached picture for a model, from its file below cwd or else from the bytes it carries. A model is shown the pixels as they are stored, so a photo that only its EXIF data turns upright is turned here, and one too large for a request is scaled down. ok is false for an attachment that is no picture a model takes, such as an SVG, or a HEIC photo on a computer that cannot read one, which an agent can still open by its path.
 func openPicture(cwd string, a protocol.SessionAttachment) (p picture, ok bool) {
 	if !isPicture(a) {
 		return picture{}, false
@@ -67,7 +67,8 @@ func openPicture(cwd string, a protocol.SessionAttachment) (p picture, ok bool) 
 }
 
 func isPicture(a protocol.SessionAttachment) bool {
-	return strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && !protocol.IsContextAttachment(a)
+	// Not every system knows the type of a HEIC file.
+	return (strings.HasPrefix(strings.ToLower(a.MimeType), "image/") || namesHEIF(a.Path)) && !protocol.IsContextAttachment(a)
 }
 
 // attachedFile is where the file of an attachment is. An uploaded one is named relative to the session's working directory.
@@ -90,6 +91,17 @@ func fileURI(path string) string {
 
 // readyPicture gives the type of a picture, and its bytes only when it has to be written again.
 func readyPicture(data []byte) (picture, error) {
+	if isHEIF(data) {
+		photo, err := heifJPEG(data)
+		if err != nil {
+			return picture{}, err
+		}
+		p, err := readyPicture(photo)
+		if err == nil && p.Data == nil {
+			p.Data = photo
+		}
+		return p, err
+	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		return picture{}, err
@@ -168,15 +180,18 @@ func pictureFiles(cwd string, attachments []protocol.SessionAttachment) (files [
 	}
 }
 
-// claudeContent is the content of a prompt to Claude, which opens the files the prompt names by itself, pictures included. A picture that only comes with its bytes goes into the content.
+// claudeContent is the content of a prompt to Claude, which opens the files the prompt names by itself, pictures included. A picture that only comes with its bytes goes into the content, and so does a photo that Claude cannot open.
 func claudeContent(req TurnRequest) any {
 	var blocks []map[string]any
 	var rest []protocol.SessionAttachment
 	for _, a := range req.Attachments {
-		if a.Data != "" && isPicture(a) && !fileExists(req.Cwd, a.Path) {
+		onDisk := fileExists(req.Cwd, a.Path)
+		if isPicture(a) && (a.Data != "" && !onDisk || namesHEIF(a.Path)) {
 			if p, ok := openPicture(req.Cwd, a); ok {
 				blocks = append(blocks, map[string]any{"type": "image", "source": map[string]any{"type": "base64", "media_type": p.MimeType, "data": p.base64()}})
-				continue
+				if !onDisk {
+					continue
+				}
 			}
 		}
 		rest = append(rest, a)

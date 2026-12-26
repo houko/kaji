@@ -80,6 +80,12 @@ hostAdd:
   message: ホストを追加
 hostPair:
   message: デバイスをペアリング
+hostRemoveTitle:
+  message: "{name} を削除しますか？"
+hostRemoveText:
+  message: "Kaji は引き続きそこで動作します。あとで追加し直せます。"
+hostRemovePairedText:
+  message: "Kaji は引き続きそこで動作します。再び接続するには、もう一度ペアリングが必要です。"
 hostRemove:
   message: ホストを削除
 machineLoad:
@@ -916,6 +922,10 @@ terminalImportFailed:
   message: "{app} から読み込めませんでした: {error}"
 settingsShowWorkspaceTabs:
   message: "ワークスペースのタブ"
+settingsTranslateReplies:
+  message: "返信を翻訳"
+settingsTranslateRepliesDetail:
+  message: "ターンを締めくくる返信をアプリの言語で表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。"
 settingsEnterToSend:
   message: Enter で送信
 settingsEnterToSendDetail:
@@ -1070,6 +1080,8 @@ settingsAllOff:
   message: "すべてオフ"
 settingsEnabledCount:
   message: "{count} 件有効"
+settingsHostReading:
+  message: "このホストの設定を読み込んでいます"
 settingsGroupSessions:
   message: セッション
 settingsGroupCode:
@@ -1296,6 +1308,10 @@ voiceModeToggle:
   message: 双方向音声モード（自動送信と応答の読み上げ）
 voiceServerSTTToggle:
   message: マイク＋サーバー Whisper STT を優先
+voiceSpeechToText:
+  message: "文字起こし"
+voiceTextToSpeech:
+  message: "読み上げ"
 voiceTestTTS:
   message: 読み上げテスト
 voiceStopAudio:
@@ -2687,6 +2703,14 @@ mcpValuesHint:
   message: "各行に名前と値が必要です"
 mcpTest:
   message: "テスト"
+mcpSignIn:
+  message: "サインイン"
+mcpSignOut:
+  message: "サインアウト"
+mcpNeedsSignIn:
+  message: "サインインが必要です"
+mcpSigningIn:
+  message: "ブラウザーで開いたページでサインインしてください"
 mcpTesting:
   message: "テスト中…"
 mcpWorks:
@@ -2729,6 +2753,12 @@ terminalSplitRight:
   message: 右に分割
 terminalSplitDown:
   message: 下に分割
+terminalCloseTitle:
+  message: "ターミナルを閉じますか？"
+terminalCloseRunning:
+  message: "プログラムがまだ実行中です。閉じると終了します。"
+terminalCloseRunningNamed:
+  message: "実行中：{names}。閉じると終了します。"
 terminalClosePane:
   message: ペインを閉じる
 terminalSwapNext:
@@ -2779,6 +2809,12 @@ accessOnline:
   message: オンライン
 accessOffline:
   message: オフライン
+accessRevokeTitle:
+  message: "{name} のアクセスを取り消しますか？"
+accessRevokeDeviceText:
+  message: "接続が切れ、もう一度ペアリングが必要になります。"
+accessRevokeMCPText:
+  message: "キーが使えなくなります。"
 accessRevoke:
   message: アクセスを取り消す
 accessInviteTitle:
@@ -3187,10 +3223,22 @@ providerEnabled:
   message: "有効"
 providerDisabledBadge:
   message: "無効"
+agentUpdateRunning:
+  message: "{name} を更新中"
+agentUpdatesAvailable:
+  message: "{count, plural, other {# 件のエージェントに新しいバージョンがあります}}"
+agentUpdateAll:
+  message: "すべて更新"
+agentUpdatesDone:
+  message: "更新しました: {names}"
+agentUpdatesBusy:
+  message: "セッションが使用中のため更新していません: {names}"
 providerUpdateBadge:
   message: "更新あり"
 providerUpdateAvailable:
   message: "アップデートがあります: {version}"
+providerBasedOn:
+  message: "{name} がベース"
 providerUpToDate:
   message: "最新です"
 providerUpdateUnknown:
@@ -3815,6 +3863,10 @@ metadataRecaps:
   message: "戻ったときの要約"
 metadataRecapsHint:
   message: "5分以上動きのなかったセッションを開くと、現在の状況を1〜2文で示します"
+metadataTitlesFollow:
+  message: "タイトルを会話に合わせる"
+metadataTitlesFollowHint:
+  message: "4ターンごとに、別の作業へ移ったセッションのタイトルを付け直します。自分で付けたタイトルは変わりません"
 sessionRecap:
   message: "要約"
 metadataInstructions:
@@ -4235,6 +4287,14 @@ daemonKeepRunning:
   message: "終了後も実行を続ける"
 daemonKeepRunningDetail:
   message: "Kaji を閉じてもセッションが動き続けます"
+settingsProxy:
+  message: "プロキシ"
+settingsProxyDetail:
+  message: "このホストのセッション、ターミナル、Kaji はこのプロキシを通してインターネットに接続します。"
+settingsProxyPasswordSaved:
+  message: "パスワードはホストに保存されています。"
+settingsProxyBypass:
+  message: "直接接続するホスト"
 settingsHostPressure:
   message: "リソース警告"
 settingsHostPressureDetail:
@@ -4643,6 +4703,8 @@ pluginsActions:
   message: "アクション"
 browserSessionTab:
   message: セッションが開いたタブ
+browserMiniOpen:
+  message: "{page}：ブラウザーで開く"
 browserViewportReset:
   message: ビューポートをリセット
 linkOpenInKaji:
@@ -4789,6 +4851,44 @@ skillsBundleKeep:
   message: 残す
 skillsBundleFolders:
   message: "インストール先：{folders}"
+skillsRepoTitle:
+  message: "リポジトリのスキル"
+skillsRepoPlaceholder:
+  message: "owner/repo またはアドレス"
+skillsRepoLook:
+  message: "スキルを表示"
+skillsRepoUpdate:
+  message: "変更を確認"
+skillsRepoEdited:
+  message: "このホストで変更あり"
+skillsRepoAt:
+  message: "コミット {commit}、{date}"
+skillsRepoInstall:
+  message: "{count, plural, =0 {インストール} other {#件のスキルをインストール}}"
+skillsRepoCurrent:
+  message: "インストール済み、変更なし"
+skillsRepoChanges:
+  message: "インストール済み。以後の変更：{files}"
+skillsRepoExecutable:
+  message: "実行可能"
+skillsRepoOmitted:
+  message: "表示できません：テキストでないか、長すぎます（{size}）"
+skillsRepoRemoveTitle:
+  message: "{name} を削除しますか？"
+skillsRepoRemoveText:
+  message: "ホスト上のフォルダーが、そこで加えた変更ごと削除されます。"
+skillsRepoProblemName:
+  message: "この名前、または中のファイル名は使えません"
+skillsRepoProblemBundled:
+  message: "同じ名前のスキルが Kaji に付属しています"
+skillsRepoProblemTaken:
+  message: "同じ名前の別のスキルがインストールされています"
+skillsRepoProblemEdited:
+  message: "このホストで変更されています。再インストールするには先に削除してください"
+skillsRepoProblemTwice:
+  message: "リポジトリ内に同じ名前のスキルがもう一つあります"
+skillsRepoProblemTooLarge:
+  message: "ファイルが多すぎるか、大きすぎます"
 sessionArchivedToast:
   message: "{title} をアーカイブしました"
 sessionNothingToArchive:
@@ -5997,9 +6097,9 @@ browserForwardDenied:
 browserForwardFailed:
   message: "{host} のポート {port} を開けませんでした: {error}"
 voiceSTTEndpoint:
-  message: STT エンドポイント
+  message: 文字起こしの接続先
 voiceTTSEndpoint:
-  message: TTS エンドポイント
+  message: 読み上げの接続先
 pushTokenLabel:
   message: トークン
 pushWebhookURLLabel:
@@ -6234,6 +6334,8 @@ remoteDesktopScroll:
   message: "スクロール"
 remoteDesktopDrag:
   message: "ドラッグ"
+remoteDesktopFit:
+  message: "手前のウインドウをこの画面に合わせる"
 remoteDesktopKeyboard:
   message: "キーボード"
 remoteDesktopDismiss:

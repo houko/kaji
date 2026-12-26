@@ -112,6 +112,7 @@ func (s *AppState) watchTerminalDesk(cx *core.Scope) {
 		cx.Untrack(func() { s.TerminalDesk.Set(s.newTerminalDesk(cx, p)) })
 		cx.Cleanup(func() {
 			s.TerminalDesk.Set(nil)
+			s.TerminalClose.Set(nil)
 			s.TerminalTab.Set("")
 			s.FocusedTerminalID.Set("")
 		})
@@ -183,8 +184,9 @@ func (s *AppState) newTerminalDesk(cx *core.Scope, p *deskPlan) *TerminalDesk {
 			}
 			s.FocusedTerminalID.Set(id)
 		},
-		OnClose:  d.closed,
-		OnOrphan: d.orphaned,
+		BeforeClose: d.beforeClose,
+		OnClose:     d.closed,
+		OnOrphan:    d.orphaned,
 		// The pane offers to start a terminal instead.
 		OnEmpty: func() {},
 		OnOpenLink: func(l terminal.Link) bool {

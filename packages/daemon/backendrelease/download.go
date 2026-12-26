@@ -83,12 +83,19 @@ var targets = map[string]string{
 	"windows/amd64": "windows_x64",
 }
 
+var componentApp = fmt.Sprintf("dev.yldm.kaji.cli.p%d", protocol.ProtocolVersion)
+
 // Include the protocol in the component identity so an incompatible release is rejected before downloading or executing the CLI.
 func verify(data []byte, tag, platform string, key updatekey.PublicKey) (Release, error) {
 	return verifyProtocol(data, tag, platform, protocol.ProtocolVersion, key)
 }
 
-func app(protocolVersion int) string { return fmt.Sprintf("dev.yldm.kaji.cli.p%d", protocolVersion) }
+func app(protocolVersion int) string {
+	if protocolVersion == protocol.ProtocolVersion {
+		return componentApp
+	}
+	return fmt.Sprintf("dev.yldm.kaji.cli.p%d", protocolVersion)
+}
 
 func verifyProtocol(data []byte, tag, platform string, protocolVersion int, key updatekey.PublicKey) (Release, error) {
 	target := targets[platform]
