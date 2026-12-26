@@ -17,6 +17,7 @@
 .ui-live { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--faint); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums; }
 .ui-title h1, .ui-note { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ui-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+.ui-live.ui-old .ui-dot { background: var(--muted); }
 .ui-live[data-phase="paused"] { color: var(--text); }
 .ui-live[data-phase="paused"] .ui-dot { background: none; border: 2px solid var(--muted); }
 .ui-live[data-phase="lost"] { color: var(--failed); }
