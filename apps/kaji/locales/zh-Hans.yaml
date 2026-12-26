@@ -2579,6 +2579,38 @@ wsEnvValPlaceholder:
   message: 变量值
 wsEnvSyncDisk:
   message: 同步写入 .env 文件
+mcpTitle:
+  message: "MCP 服务器"
+mcpSubtitle:
+  message: "无论使用哪个智能体，所有会话从下一轮起都能使用这些服务器的工具。$'{NAME}' 会替换为同名密钥。"
+mcpProjectSubtitle:
+  message: "供本项目的会话使用。它会替换设置中的同名服务器；关闭后，同名服务器也会关闭。"
+mcpEmpty:
+  message: "没有 MCP 服务器"
+mcpAdd:
+  message: "添加 MCP 服务器"
+mcpEdit:
+  message: "编辑 MCP 服务器"
+mcpName:
+  message: "名称"
+mcpTarget:
+  message: "命令或 URL"
+mcpVariables:
+  message: "环境变量，每行一个"
+mcpHeaders:
+  message: "请求头，每行一个"
+mcpNameHint:
+  message: "仅限字母、数字、- 和 _，kaji 已被占用"
+mcpTargetHint:
+  message: "请输入命令，或以 http://、https:// 开头的 URL"
+mcpValuesHint:
+  message: "每行都需要名称和值"
+mcpTest:
+  message: "测试"
+mcpTesting:
+  message: "正在测试…"
+mcpWorks:
+  message: "可用，{count} 个工具"
 secretsTitle:
   message: 密钥
 secretsSubtitle:
@@ -4785,6 +4817,14 @@ shortcutScopeReview:
   message: 审阅
 shortcutScopeDispatch:
   message: 派发栏
+quickTask:
+  message: "快速任务"
+shortcutScopeSystem:
+  message: "在任何应用中"
+shortcutSystemTaken:
+  message: "{key} 已被其他应用占用"
+shortcutSystemUnsupported:
+  message: "这台电脑无法在任何应用中使用 {key}"
 shortcutListDown:
   message: "下一行"
 shortcutListUp:
