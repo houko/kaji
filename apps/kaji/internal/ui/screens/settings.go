@@ -949,6 +949,10 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 		}()
 	}
 
+	var hostIdx *hostListIndex
+	if motion.Look.Use(cx) != nil {
+		hostIdx = newHostListIndex(cx, app)
+	}
 	return core.Group{
 		settingItem(cx, app, "hosts.nodes", settingsNodes(cx, app)),
 		motion.FormSection{
@@ -957,9 +961,9 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 				core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID },
 					func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
 						h := item()
-						if motion.Look.Use(cx) != nil {
+						if hostIdx != nil {
 							// A phone's row opens the computer's own page, which has room for what the row's buttons do.
-							return settingItem(cx, app, state.HostSettingID(state.SettingsHosts, h.ID), settingsHostRow(cx, app, "settings-hosts-"+h.ID, item, true, func() { settingsOpenDetail(app, settingsHostPage+h.ID) }))
+							return settingItem(cx, app, state.HostSettingID(state.SettingsHosts, h.ID), settingsHostRow(cx, app, hostIdx, "settings-hosts-"+h.ID, item, true, func() { settingsOpenDetail(app, settingsHostPage+h.ID) }))
 						}
 						return settingItem(cx, app, state.HostSettingID(state.SettingsHosts, h.ID), motion.FormRow{
 							Title:  h.Name,

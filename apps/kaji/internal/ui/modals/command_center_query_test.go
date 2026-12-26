@@ -29,6 +29,11 @@ func TestParsePaletteQuery(t *testing.T) {
 		{"filters combine", "label:ui label:p1 host:studio is:archived x", paletteQuery{Scope: scopeWorkspaces, Text: "x", Labels: []string{"ui", "p1"}, Hosts: []string{"studio"}, Archived: true}},
 		{"other is: values are words", "is:open", paletteQuery{Text: "is:open"}},
 		{"a filter after a prefix is the prefix's word", ",label:x", paletteQuery{Scope: scopeSettings, Text: "label:x"}},
+		{"single word fast path", "auth", paletteQuery{Text: "auth"}},
+		{"two words single space fast path", "auth fix", paletteQuery{Text: "auth fix"}},
+		{"tabs normalized", "auth\tfix", paletteQuery{Text: "auth fix"}},
+		{"prefixed double space", ">  ship   it ", paletteQuery{Scope: scopeActions, Text: "ship it"}},
+		{"non-ascii whitespace", "auth\u00a0fix", paletteQuery{Text: "auth fix"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := parsePaletteQuery(tc.query)

@@ -4,6 +4,8 @@ package daemoncmd
 
 import (
 	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/daemon/session"
@@ -27,5 +29,19 @@ func TestDaemonLeavesTheSessionItWasStartedFrom(t *testing.T) {
 		if os.Getenv(name) != "kept" {
 			t.Errorf("%s was dropped", name)
 		}
+	}
+}
+
+// The service files keep the PATH of whatever installed them, which may be no more than this.
+func TestDaemonCompletesTheShortPathOfAService(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	system := filepath.FromSlash("/usr/bin")
+	t.Setenv("PATH", system)
+	prepareDaemonEnv()
+	got := filepath.SplitList(os.Getenv("PATH"))
+	if got[0] != system || !slices.Contains(got, filepath.Join(home, ".local", "bin")) {
+		t.Errorf("PATH is %q", got)
 	}
 }

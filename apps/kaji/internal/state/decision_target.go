@@ -115,6 +115,7 @@ func (s *AppState) answerCard(c SlotCard, approved bool) bool {
 		if notes := strings.TrimSpace(a.Notes); notes != "" {
 			req.Answers[protocol.QuestionNotes] = notes
 		}
+		req.Attachments = s.remoteQuestionAttachments(q.ID)
 	}
 	s.routeToRemote(h, protocol.MsgSessionQuestionAnswerReq, req, func(a *protocol.SessionSnapshot) {
 		a.PendingQuestions = slices.DeleteFunc(slices.Clone(a.PendingQuestions), func(q protocol.SessionQuestionRequest) bool { return q.ID == req.QuestionID })

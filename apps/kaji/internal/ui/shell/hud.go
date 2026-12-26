@@ -135,6 +135,7 @@ func (j *journey) walkLinks(cx *core.Scope, room func() location) core.Node {
 
 func (j *journey) hud(cx *core.Scope, room func() location, cast func() []visitor, talk func(int)) core.Node {
 	p := j.party
+	wideHUD := core.NewMemo(cx, func() bool { return cx.Env().Window().Width > 900 })
 	return core.View{TestID: "campus", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), PointerEvents: core.PointerEventsBoxNone, Overflow: core.Hidden}, StyleFunc: func() core.Style {
 		return core.Style{Margin: core.Edges{Top: max(0, cx.Env().TitleBar().Top-12)}}
 	}, Children: []core.Node{
@@ -207,7 +208,7 @@ func (j *journey) hud(cx *core.Scope, room func() location, cast func() []visito
 								return core.Style{Width: core.Pct(float32(j.xp()%300) / 3), Height: core.Pt(5), CornerRadius: 4, Background: mint()}
 							}},
 						}},
-						core.Show{When: func() bool { return cx.Env().Window().Width > 900 }, Then: func(*core.Scope) core.Node {
+						core.Show{When: wideHUD.Get, Then: func(*core.Scope) core.Node {
 							return theme.Textf(func() string { return locales.SkyWalk(cx) }, 12, ui.Regular, ivory)
 						}},
 					}},

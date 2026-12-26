@@ -125,6 +125,7 @@ kaji cluster load                                           # load, labels and t
 - A host gets work only if it has every label the work selects, with the same value, and if the work tolerates each of its taints. `--toleration team` accepts the taint `team` with any value, and `--toleration '*'` accepts every taint.
 - Work that no host can match fails at once and says which label or taint is in the way. When a host that matches is only busy, the work waits for it for up to 30 seconds, or up to 5 minutes while a host is held back by its CPU only.
 - Taints do not limit what you start on a host by choosing it yourself.
+- A host without the project clones it first, with its own access to the repository. If it cannot, the work goes to the next host.
 
 ### Event webhook
 

@@ -15,6 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
 func TestPaletteFilterMatchesBaseFilterCommands(t *testing.T) {
@@ -563,5 +564,35 @@ func BenchmarkHighlightedLine(b *testing.B) {
 	}
 	if len(sink) == 0 {
 		b.Fatal("unexpected empty")
+	}
+}
+
+// BenchmarkAddSSHHostPicker200 measures reactive updates of the SSH alias picker with 200 ~/.ssh/config hosts as the target field changes.
+func BenchmarkAddSSHHostPicker200(b *testing.B) {
+	hosts := make([]sshtunnel.ConfigHost, 200)
+	for i := range hosts {
+		hosts[i] = sshtunnel.ConfigHost{
+			Alias:    fmt.Sprintf("dev-box-%03d", i),
+			HostName: fmt.Sprintf("10.0.%d.%d", i/50, i%50+1),
+			User:     "ops",
+			Port:     2222,
+		}
+	}
+	var target *core.Signal[string]
+	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
+		s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.SSHSetup.ConfigHosts.Set(sshtunnel.ConfigHosts{Hosts: hosts})
+		target = core.NewSignal(cx, "")
+		sshPort := core.NewSignal(cx, "")
+		return sshAliasPicker(cx, s, target, sshPort)
+	}, nsgotest.Size(520, 480), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		v := fmt.Sprintf("dev-box-%03d", i%len(hosts))
+		app.Post(func() { target.Set(v) })
+		app.Settle()
 	}
 }

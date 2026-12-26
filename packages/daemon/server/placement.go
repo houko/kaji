@@ -279,6 +279,9 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 	}
 	movable := links && d.describeMove(ctx, &req, &want)
 	refused := map[string]string{}
+	// noClone holds why a host could not clone the project.
+	noClone := map[string]error{}
+	dir := d.workspaceRequestDir(req)
 	start := time.Now()
 	asked, queued := false, false
 	for {
@@ -295,6 +298,30 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 				continue
 			}
 			d.conn.placer.Note(h.ID, res.Load)
+			if res.Reason == protocol.PlacementNoProject && !d.git.IsPushed(ctx, dir, want.BaseCommit) {
+				// A clone would lack the commit too.
+				res.Reason = protocol.PlacementOtherBase
+			}
+			if res.Reason == protocol.PlacementNoProject {
+				began := time.Now()
+				d.logger().Info("cloning the project for new work", "host", h.Name)
+				if _, err := d.importProjectOn(ctx, h.ID, want.RemoteURL); err != nil {
+					if ctx.Err() != nil {
+						return resp, ctx.Err()
+					}
+					refused[h.ID], noClone[h.ID] = protocol.PlacementNoProject, err
+					d.logger().Warn("host could not clone the project for new work", "host", h.Name, "err", err)
+					continue
+				}
+				// placementWait is for hosts without room.
+				deadline = deadline.Add(time.Since(began))
+				if res, err = d.reserveOn(ctx, h, want); err != nil {
+					refused[h.ID] = protocol.PlacementNoAnswer
+					d.logger().Warn("host did not answer a reservation", "host", h.Name, "err", err)
+					continue
+				}
+				d.conn.placer.Note(h.ID, res.Load)
+			}
 			if res.ID == "" {
 				refused[h.ID] = res.Reason
 				continue
@@ -334,7 +361,7 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 			limit = max(limit, placementBusyWait)
 		}
 		if !waits || time.Since(start) > limit {
-			return resp, noHostError(st, refused, movable, want.HostRules)
+			return resp, noHostError(st, refused, noClone, movable, want.HostRules)
 		}
 		if busy && !queued {
 			queued = true
@@ -416,7 +443,7 @@ func hostReason(h protocol.PlacementHost, refused map[string]string) string {
 	return cmp.Or(refused[h.ID], h.Reason)
 }
 
-func noHostError(st protocol.PlacementStatus, refused map[string]string, movable bool, rules protocol.HostRules) error {
+func noHostError(st protocol.PlacementStatus, refused map[string]string, noClone map[string]error, movable bool, rules protocol.HostRules) error {
 	var why []string
 	matches := false
 	for _, h := range st.Hosts {
@@ -424,6 +451,9 @@ func noHostError(st protocol.PlacementStatus, refused map[string]string, movable
 		if h.ID == "" || movable {
 			reason := hostReason(h, refused)
 			words = placementReason(reason, h.Load, rules)
+			if err := noClone[h.ID]; err != nil && reason == protocol.PlacementNoProject {
+				words = "could not clone the project: " + err.Error()
+			}
 			matches = matches || reason != protocol.PlacementLabels && reason != protocol.PlacementTaint
 		}
 		why = append(why, h.Name+": "+words)

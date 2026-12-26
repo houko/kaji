@@ -75,6 +75,7 @@ func newComposerTestWindow(store *core.Store, post func(func())) *AppState {
 		ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{}),
 		RemoteSessions:      core.NewSignalFunc(cx, map[string]RemoteHost(nil), nil),
 	}
+	s.remoteSessions = remoteSessionsState{inFlight: map[string]bool{}, tried: map[string]time.Time{}, answers: map[string][]*remoteAnswer{}}
 	s.ForgeComposer = newForgeComposerState(cx)
 	s.Chat = newChatUXState(cx, s)
 	addDictationTestState(s)

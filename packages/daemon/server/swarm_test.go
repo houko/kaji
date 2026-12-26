@@ -192,6 +192,37 @@ func TestSwarmAcrossTwoDaemons(t *testing.T) {
 	}
 }
 
+func TestSwarmClonesTheRepositoryWhereItIsMissing(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	f := newMoveFixture(t, ctx, false)
+	f.src.providers.Register(committer{})
+	f.dst.providers.Register(committer{})
+	liftLoadCap(t, f.src)
+	gitT(t, f.srcRepo, "push", "--quiet", "origin", "feature/retry-invoices")
+	lead, err := f.srcCli.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: f.session.WorkspaceID, Cwd: f.srcRepo, Config: protocol.SessionConfig{Provider: "committer", Mode: "full-access", Title: "Lead"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tasks []map[string]any
+	for _, file := range []string{"far1.txt", "far2.txt"} {
+		tasks = append(tasks, map[string]any{"title": "Add " + file, "prompt": "write " + file, "host": "Build Server"})
+	}
+	res, msg := callSwarm(t, f.src, lead.ID, tasks...)
+	if msg != "" {
+		t.Fatal(msg)
+	}
+	for i, w := range res.Workers {
+		if w.Error != "" || w.ServerID != f.dst.cfgMgr.ServerID() {
+			t.Errorf("worker %d: %+v", i, w)
+		}
+	}
+	if list, err := f.dst.store.ListProjects(); err != nil || len(list) != 1 {
+		t.Errorf("projects of the build server: %+v, %v", list, err)
+	}
+	waitFor(t, 60*time.Second, "the results", func() bool { return len(leadHeard(t, f.src, lead.ID)) > 0 })
+}
+
 func TestSwarmFallsBackWhenAHostCannotStartAWorker(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

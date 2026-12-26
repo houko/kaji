@@ -1319,6 +1319,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ScriptRunTarget:          true,
 			RunningScripts:           true,
 			ScriptOutput:             true,
+			SessionFiles:             true,
 			ChildSessionModel:        true,
 			BackupModels:             true,
 			SendFailedChecks:         true,
