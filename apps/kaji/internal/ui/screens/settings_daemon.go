@@ -177,21 +177,20 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			}),
 			quitGuardRow(cx, app),
-			keepAwakeRow(cx, app),
+			hostValues{app, []core.Node{keepAwakeRow(cx, app)}},
 		)
 		rows = append(rows, daemonUpdateRows(cx, app)...)
 	}
 	rows = append(rows,
-		settingItem(cx, app, "daemon.resource-warnings", motion.FormRow{
+		hostValues{app, []core.Node{settingItem(cx, app, "daemon.resource-warnings", motion.FormRow{
 			TitleFunc:  func() string { return locales.SettingsHostPressure(cx) },
 			DetailFunc: func() string { return locales.SettingsHostPressureDetail(cx) },
 			Control: motion.Switch{
 				TestID:   "settings-host-pressure",
 				Checked:  func() bool { return app.DaemonConfig.Get().HostPressureWarnings },
 				OnChange: app.SetHostPressureWarnings,
-				Disabled: func() bool { return app.ConnStatus.Get() != "connected" },
 			},
-		}),
+		})}},
 		settingItem(cx, app, "daemon.logs", motion.FormRow{
 			TitleFunc: func() string { return locales.DaemonLogs(cx) },
 			Control: motion.Action{
@@ -221,6 +220,7 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 	)
 	return core.Group{
 		motion.FormSection{TitleFunc: sectionTitle(cx, locales.SettingsDaemon), Children: rows},
+		proxySection(cx, app),
 		daemonPlacementSection(cx, app),
 		daemonClusterSection(cx, app),
 	}

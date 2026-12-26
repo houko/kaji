@@ -54,8 +54,9 @@ type run struct {
 	// sent counts the parts answered, and last is the newest of them.
 	sent int
 	last protocol.DeployPart
-	// changed is closed and replaced whenever a reader or the writer may go on.
-	changed chan struct{}
+	// changed is closed and replaced whenever a waiting reader or writer may go on.
+	changed   chan struct{}
+	hasWaiter bool
 	// readers wait for a part. Without one, unread ends logs.
 	readers int
 	unread  *time.Timer
@@ -85,8 +86,12 @@ func (s *Service) newRun(id, title string, request any) *run {
 
 // signal wakes everyone waiting; the caller holds mu.
 func (r *run) signal() {
+	if !r.hasWaiter {
+		return
+	}
 	close(r.changed)
 	r.changed = make(chan struct{})
+	r.hasWaiter = false
 }
 
 func (r *run) event(e protocol.DeployEvent) {
@@ -142,6 +147,7 @@ func (r *run) line(l protocol.DeployLogLine) bool {
 			r.mu.Unlock()
 			return true
 		}
+		r.hasWaiter = true
 		changed := r.changed
 		r.mu.Unlock()
 		select {
@@ -212,6 +218,12 @@ func (r *run) next(ctx context.Context, number int) (protocol.DeployPart, error)
 	}()
 	poll := time.NewTimer(pollTime)
 	defer poll.Stop()
+	var flushTimer *time.Timer
+	defer func() {
+		if flushTimer != nil {
+			flushTimer.Stop()
+		}
+	}()
 	var flush <-chan time.Time
 	due := false // to answer with whatever there is
 	for {
@@ -232,10 +244,13 @@ func (r *run) next(ctx context.Context, number int) (protocol.DeployPart, error)
 			r.mu.Unlock()
 			return part, nil
 		}
-		pending, changed := r.size > 0, r.changed
+		pending := r.size > 0
+		r.hasWaiter = true
+		changed := r.changed
 		r.mu.Unlock()
 		if pending && flush == nil {
-			flush = time.After(flushTime)
+			flushTimer = time.NewTimer(flushTime)
+			flush = flushTimer.C
 		}
 		select {
 		case <-changed:

@@ -71,6 +71,22 @@ func TestKeepAwakeChoiceTheDaemonRejectsIsUndone(t *testing.T) {
 	}
 }
 
+func TestKeepAwakeChoiceLeavesTheNextHostAlone(t *testing.T) {
+	h := newConfigSaveHarness(t, protocol.DaemonConfig{})
+	h.s.Lifecycle.KeepAwake.Set(protocol.KeepAwakeStatus{Mode: protocol.KeepAwakeSession, Supported: true})
+
+	h.s.SetKeepAwakeMode(protocol.KeepAwakeOn)
+	set := h.daemon.nextKeepAwakeSet(t)
+	h.s.client = nil
+	h.s.ActiveHostID.Set("remote")
+	h.s.Lifecycle.KeepAwake.Set(protocol.KeepAwakeStatus{Mode: protocol.KeepAwakeOff, Supported: true})
+	h.daemon.replyKeepAwake(set, protocol.KeepAwakeStatus{}, "no sleep assertion")
+	h.runPost(t)
+	if got := h.s.Lifecycle.KeepAwake.GetUntracked().Mode; got != protocol.KeepAwakeOff {
+		t.Fatalf("mode shown for the new host = %q, want its own", got)
+	}
+}
+
 func TestQuitCountsSessionsWithSubagentsAtWork(t *testing.T) {
 	h := newConfigSaveHarness(t, protocol.DaemonConfig{})
 	h.s.Lifecycle.Mode = core.NewSignal(h.s.Scope, string(localdaemon.ModeManaged))

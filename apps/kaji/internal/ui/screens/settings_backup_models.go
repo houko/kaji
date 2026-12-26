@@ -18,6 +18,9 @@ import (
 // settingsBackupModels edits the models that go on, in order, with a turn whose own model fails for good.
 func settingsBackupModels(cx *core.Scope, app *state.AppState) core.Node {
 	list := core.NewMemoFunc(cx, func() []protocol.BackupModel {
+		if !app.ConfigKnown() {
+			return nil
+		}
 		return app.DaemonConfig.Get().BackupModels
 	}, slices.Equal).Get
 	return core.Show{When: func() bool { return app.ServerInfo.Get().Features.BackupModels }, Then: func(cx *core.Scope) core.Node {
