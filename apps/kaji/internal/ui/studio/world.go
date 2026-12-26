@@ -174,7 +174,7 @@ type world struct {
 	// uncovered reports whether a click at a point of the canvas reaches it rather than a panel above it; nil when nothing covers the canvas.
 	uncovered func(x, y float32) bool
 	// recheck names the people again shortly after a change of floor or size: panels are laid out only after the drawing, and a covered or minimized window pauses the clock that would do it.
-	recheck       func()
+	recheck          func()
 	personScratch    []personHit
 	nodes            []core.CanvasNode
 	named            nameUpdate
@@ -332,10 +332,24 @@ const (
 
 func starPosition(room string) vec {
 	// Each district places its beacon on a different part of the walkable plaza.
-	return map[string]vec{
-		"plaza": {X: 1.94, Z: 1.48}, "archive": {X: -2.55, Z: 1.24}, "guild": {X: 2.78, Z: 2.08},
-		"atelier": {X: -2.26, Z: 2.34}, "observatory": {X: 1.18, Z: .64}, "mill": {X: -1.7, Z: .5}, "relay": {X: 2.16, Z: 1.96},
-	}[room]
+	switch room {
+	case "plaza":
+		return vec{X: 1.94, Z: 1.48}
+	case "archive":
+		return vec{X: -2.55, Z: 1.24}
+	case "guild":
+		return vec{X: 2.78, Z: 2.08}
+	case "atelier":
+		return vec{X: -2.26, Z: 2.34}
+	case "observatory":
+		return vec{X: 1.18, Z: .64}
+	case "mill":
+		return vec{X: -1.7, Z: .5}
+	case "relay":
+		return vec{X: 2.16, Z: 1.96}
+	default:
+		return vec{}
+	}
 }
 func (w *world) enter(room string) {
 	w.leaveObject()

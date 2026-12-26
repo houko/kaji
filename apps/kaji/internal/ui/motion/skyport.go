@@ -15,8 +15,14 @@ import (
 func Gilt() core.Color { return core.RGB(0xffda90) }
 func Deep() core.Color { return core.RGB(0x102039) }
 
+// Flat supplies a shared compact/flat layout memo from the root shell so mounted ornaments and dialogs do not each subscribe independently to window resize events.
+var Flat = core.NewKey[func() bool]("kaji.motion.flat", nil)
+
 // flat reports a phone, tablet or window as narrow as a phone. The compact layout is a plain console: it draws none of the world's engraving, star field or rendered models.
 func flat(cx *core.Scope) bool {
+	if fn := Flat.Use(cx); fn != nil {
+		return fn()
+	}
 	env := cx.Env()
 	w := env.Window().Width
 	return env.Idiom() == core.IdiomPhone || env.Idiom() == core.IdiomTablet || w > 0 && w < theme.CompactBreakpoint

@@ -10,8 +10,20 @@ import (
 )
 
 type xy = math3d.Vec2
+
+// beachFrameGradients packs all 4 frame gradients and their 11 stops into a single allocation
+// while remaining isolated per frame so multi-frame canvas pools never alias gradient pointers.
+type beachFrameGradients struct {
+	sky   core.CanvasGradient
+	sun   core.CanvasGradient
+	sea   core.CanvasGradient
+	sand  core.CanvasGradient
+	stops [11]core.GradientStop
+}
+
 type shore struct {
 	*core.Drawing
+	grads            *beachFrameGradients
 	matrix           math3d.Mat4
 	pos              point
 	yaw              float32
@@ -36,8 +48,15 @@ var (
 	sparkleCos16F   [74]float32
 	cloudYFactor    [8]float32
 	cloudSizeFactor [8]float32
+	cloudSinU       [8]float32
+	cloudCosU       [8]float32
 	birdSin3        [5]float32
 	birdCos2        [5]float32
+	birdSinF        [5]float32
+	birdCosF        [5]float32
+	birdSin2F       [5]float32
+	birdCos2F       [5]float32
+	tidelineZ       [16]float32
 	palmLeafSinPi   [13]float32
 	palmLeafSin268  [13]float32
 	palmNotchSinPi  [13]float32
@@ -78,11 +97,20 @@ func init() {
 		u := float32(i)
 		cloudYFactor[i] = .067 + .132*(.5+.5*sin(u*2.88))
 		cloudSizeFactor[i] = .038 + .024*cos(u*2.7)
+		su, cu := math.Sincos(float64(u))
+		cloudSinU[i], cloudCosU[i] = float32(su), float32(cu)
 	}
 	for i := range 5 {
 		f := float32(i)
 		birdSin3[i] = sin(3 * f)
 		birdCos2[i] = cos(2 * f)
+		sf, cf := math.Sincos(float64(f))
+		birdSinF[i], birdCosF[i] = float32(sf), float32(cf)
+		s2f, c2f := math.Sincos(float64(2 * f))
+		birdSin2F[i], birdCos2F[i] = float32(s2f), float32(c2f)
+	}
+	for i := range 16 {
+		tidelineZ[i] = float32(1.36) + .97*sin(float32(i)*2.1)
 	}
 	for j := 0; j <= 12; j++ {
 		u := float32(j) / 12
@@ -184,8 +212,12 @@ func (s shore) line(c core.Color, width float32, a, b xy) {
 	s.SetStrokeColor(c).SetLineWidth(width).BeginPath().MoveTo(a.X, a.Y).LineTo(b.X, b.Y).Stroke()
 }
 
-func gradient(top, bottom float32, a, b, c core.Color) *core.CanvasGradient {
-	return core.CanvasLinear(0, top, 0, bottom, core.GradientStop{Color: a}, core.GradientStop{Offset: .58, Color: b}, core.GradientStop{Offset: 1, Color: c})
+func setLinear3(dst *core.CanvasGradient, stops []core.GradientStop, top, bottom float32, a, b, c core.Color) *core.CanvasGradient {
+	stops[0] = core.GradientStop{Color: a}
+	stops[1] = core.GradientStop{Offset: .58, Color: b}
+	stops[2] = core.GradientStop{Offset: 1, Color: c}
+	*dst = core.CanvasGradient{Y1: top, Y2: bottom, Stops: stops[:3:3]}
+	return dst
 }
 
 // estimatedBeachOps is the steady-state DrawOp count for a full frame; pre-growing avoids slice doubling on cold frames and is a no-op on pooled drawings.
@@ -195,7 +227,7 @@ func draw(d *core.Drawing, w, h float32, visitor walk, t float32, dusk bool) {
 	d.Ops = slices.Grow(d.Ops, estimatedBeachOps)
 	sy, cy := sin(visitor.yaw), cos(visitor.yaw)
 	vp, pos := visitor.viewProj(w, h, sy, cy)
-	s := shore{Drawing: d, matrix: vp, pos: pos, yaw: visitor.yaw, sinYaw: sy, cosYaw: cy, w: w, h: h, t: t, dusk: dusk}
+	s := shore{Drawing: d, grads: new(beachFrameGradients), matrix: vp, pos: pos, yaw: visitor.yaw, sinYaw: sy, cosYaw: cy, w: w, h: h, t: t, dusk: dusk}
 	s.horizon = s.project(s.pos.X+sy*100, s.pos.Y, s.pos.Z-cy*100).Y
 	sun := s.sky()
 	s.sea(sun)
@@ -213,7 +245,7 @@ func draw(d *core.Drawing, w, h float32, visitor walk, t float32, dusk bool) {
 // All distant features follow the camera, with slower parallax than the foreground.
 func (s shore) sky() float32 {
 	h, w, sea := s.h, s.w, s.horizon
-	s.SetFillGradient(gradient(0, sea, s.color(0x4bb3d8, 0x62568f), s.color(0x94e0ed, 0xf08479), s.color(0xfff4cf, 0xffd78d)))
+	s.SetFillGradient(setLinear3(&s.grads.sky, s.grads.stops[0:3], 0, sea, s.color(0x4bb3d8, 0x62568f), s.color(0x94e0ed, 0xf08479), s.color(0xfff4cf, 0xffd78d)))
 	s.fillRect(0, 0, w, sea+1)
 	x := w*.64 - s.pos.X*h*.006 - h*s.sinYaw
 	y := sea - h*.158
@@ -221,15 +253,20 @@ func (s shore) sky() float32 {
 		y = sea - h*.043
 	}
 	radius := min(h, w*1.5) * .056
-	s.SetFillGradient(core.CanvasRadial(x, y, 0, x, y, h*.28, core.GradientStop{Color: core.RGBA(0xfff9ae, .78)}, core.GradientStop{Offset: 1, Color: core.RGBA(0xffe78c, 0)}))
+	s.grads.stops[3] = core.GradientStop{Color: core.RGBA(0xfff9ae, .78)}
+	s.grads.stops[4] = core.GradientStop{Offset: 1, Color: core.RGBA(0xffe78c, 0)}
+	s.grads.sun = core.CanvasGradient{Radial: true, X1: x, Y1: y, X2: x, Y2: y, R2: h * .28, Stops: s.grads.stops[3:5:5]}
+	s.SetFillGradient(&s.grads.sun)
 	s.fillRect(0, 0, w, sea)
 	s.oval(core.RGB(0xfffbd9), x, y, radius, radius)
 	cloudLight := s.color(0xfffef0, 0xffcba3)
 	cloudShade := s.color(0xe1f5ea, 0xf7a88f)
 	minHW := min(h, w*.86)
+	scT, ccT := math.Sincos(float64(.048 * s.t))
+	sinCT, cosCT := float32(scT), float32(ccT)
 	for i := range 8 {
 		u := float32(i)
-		cx := w*(u*.193-.13) + h*(.03*sin(.048*s.t+u)-s.pos.X*.008-s.sinYaw)
+		cx := w*(u*.193-.13) + h*(.03*(sinCT*cloudCosU[i]+cosCT*cloudSinU[i])-s.pos.X*.008-s.sinYaw)
 		sz := minHW * cloudSizeFactor[i]
 		if cx+2.15*sz < 0 || cx-2.05*sz > w {
 			continue
@@ -253,12 +290,16 @@ func (s shore) sky() float32 {
 	// Batch all 5 birds into a single same-color path without Save/Restore transforms.
 	s.SetFillColor(s.color(0x275464, 0x473353)).BeginPath()
 	drift := .11*sin(s.t*.08) - s.pos.X*.009 - s.sinYaw
+	sb6, cb6 := math.Sincos(float64(.6 * s.t))
+	sinB6, cosB6 := float32(sb6), float32(cb6)
+	sb3, cb3 := math.Sincos(float64(s.t * 3))
+	sinB3, cosB3 := float32(sb3), float32(cb3)
 	for i := range 5 {
 		f := float32(i)
 		bx := w*.4 + h*(.061*f-.1+drift)
-		by := h * (.16 + .027*birdSin3[i] + .013*sin(.6*s.t+f))
+		by := h * (.16 + .027*birdSin3[i] + .013*(sinB6*birdCosF[i]+cosB6*birdSinF[i]))
 		k := h * (.009 + .005*birdCos2[i])
-		flap := (.42 + .26*sin(s.t*3+2*f)) * k
+		flap := (.42 + .26*(sinB3*birdCos2F[i]+cosB3*birdSin2F[i])) * k
 		s.MoveTo(bx-k, by-flap).
 			QuadTo(bx-.34*k, by-flap, bx, by-.1*k).
 			QuadTo(bx+.38*k, by-flap, bx+k, by-flap).
@@ -271,7 +312,7 @@ func (s shore) sky() float32 {
 
 func (s shore) sea(sun float32) {
 	h, w, y := s.h, s.w, s.horizon
-	s.SetFillGradient(gradient(y, h*.72, s.color(0x1685ad, 0x64588e), s.color(0x1dc8c1, 0xc07b94), s.color(0xacedd4, 0xffc6a1)))
+	s.SetFillGradient(setLinear3(&s.grads.sea, s.grads.stops[5:8], y, h*.72, s.color(0x1685ad, 0x64588e), s.color(0x1dc8c1, 0xc07b94), s.color(0xacedd4, 0xffc6a1)))
 	s.fillRect(0, y, w, h-y)
 	// Headlands on opposite sides of the mouth of the bay.
 	bushCol := s.color(0x306d72, 0x453b63)
@@ -420,16 +461,22 @@ func (s shore) sea(sun float32) {
 func (s shore) sand() {
 	h, w := s.h, s.w
 	beach := s.projectGroundY(s.pos.X, -1)
-	// Precompute the 129 strand samples once on the stack and reuse across all 4 nested crests.
-	var xs, baseZ, waveZ [129]float32
+	// Precompute the 129 strand samples and X-dependent projection terms once on the stack for all 4 crests.
+	var pyBase, pwBase, baseZ, waveZ [129]float32
 	aspect := w / h
 	zPlus1 := s.pos.Z + 1
 	sy, cy := s.sinYaw, s.cosYaw
+	m := &s.matrix
+	m1, m9, m13 := m[1], m[9], m[13]
+	m3, m11, m15 := m[3], m[11], m[15]
+	halfH := h * .5
+	stepX := w * (1.0 / 128)
 	for k := 0; k <= 128; k++ {
-		u := float32(k) / 128
+		u := float32(k) * (1.0 / 128)
 		slope := (u - .5) * aspect
 		x := s.pos.X + zPlus1*(slope*cy+sy)/max(.18, cy-slope*sy)
-		xs[k] = x
+		pyBase[k] = m1*x + m13
+		pwBase[k] = m3*x + m15
 		baseZ[k] = -1 + .31*sin(.91*x) + .14*sin(2.42*x) + .044*sin(x*11)
 		waveZ[k] = .25*sin(s.t*1.1+x*.61) + .035*sin(x*18+s.t)
 	}
@@ -438,9 +485,10 @@ func (s shore) sand() {
 	// Nested, phase-shifted crests advance and retreat along the same gently scalloped strand.
 	for i, col := range colors {
 		start := starts[i]
-		s.SetFillColor(col)
 		if i == 3 {
-			s.SetFillGradient(gradient(beach, h, col, s.color(0xffe8b7, 0xf5b284), s.color(0xf7c98b, 0xcf7770)))
+			s.SetFillGradient(setLinear3(&s.grads.sand, s.grads.stops[8:11], beach, h, col, s.color(0xffe8b7, 0xf5b284), s.color(0xf7c98b, 0xcf7770)))
+		} else {
+			s.SetFillColor(col)
 		}
 		s.BeginPath()
 		for k := 0; k <= 128; k++ {
@@ -448,11 +496,11 @@ func (s shore) sand() {
 			if i < 3 {
 				z += waveZ[k]
 			}
-			y := s.projectGroundY(xs[k], z)
+			y := (1 - (pyBase[k]+m9*z)/max(.1, pwBase[k]+m11*z)) * halfH
 			if k == 0 {
 				s.MoveTo(0, y)
 			} else {
-				s.LineTo(w*(float32(k)/128), y)
+				s.LineTo(stepX*float32(k), y)
 			}
 		}
 		s.LineTo(w, h).LineTo(0, h).ClosePath().Fill()
@@ -485,7 +533,7 @@ func (s shore) tideline() {
 	ribCol := core.RGB(0xf6ae82)
 	for i := range 16 {
 		x := float32(i)*1.77 - 13.75
-		z := float32(1.36) + .97*sin(float32(i)*2.1)
+		z := tidelineZ[i]
 		p := s.projectGround(x, z)
 		if p.X < -50 || p.X > s.w+50 || p.Y > s.h+50 {
 			continue

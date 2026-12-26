@@ -20,7 +20,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -548,12 +547,12 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	colors := phone.ColorsOf(cx)
 	id := item().ID
 	menuOpen := core.NewSignal(cx, false)
-	now := usageview.MinuteClock(cx)
+	now := l.idx.now
 	summary := core.NewMemo(cx, func() wsSessionSummary { return l.idx.summaryFor(id) }).Get
 	kind := core.NewMemo(cx, func() state.AttentionKind {
-		return kindFromSummary(item(), summary(), time.Now())
+		return kindFromSummaryNow(item(), summary())
 	}).Get
-	picked := core.NewMemo(cx, func() bool { return sh.IsWorkspaceSelected(id) }).Get
+	picked := core.NewMemo(cx, func() bool { return l.idx.isPicked(id) }).Get
 	choosing := func() bool { return l.selecting.Get() || sh.SelectionActive() }
 	open := func() {
 		if sh.PressWorkspaceRow(id, core.Modifiers{}, cx.Env().AppleKeys(), core.Untracked(cx, l.order)) {

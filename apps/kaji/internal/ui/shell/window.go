@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -96,25 +97,49 @@ func rememberWindowFrame(cx *core.Scope, app *state.AppState) {
 		return
 	}
 
-	var timer *time.Timer
+	var (
+		mu      sync.Mutex
+		timer   *time.Timer
+		pending state.WindowState
+		seq     uint64
+	)
 	cx.Effect(func() {
 		f := desktop.Frame(cx)
 		if desktop.Maximized(cx) || desktop.FullScreen(cx) || f.Width <= 0 || f.Height <= 0 {
 			return
 		}
 		next := state.WindowState{X: float64(f.X), Y: float64(f.Y), Width: float64(f.Width), Height: float64(f.Height), Saved: true}
-		if timer != nil {
-			timer.Stop()
+		mu.Lock()
+		pending = next
+		seq++
+		// A drag reports a frame per step; store the one it ends on, reusing one timer across resize steps.
+		if timer == nil {
+			timer = time.AfterFunc(400*time.Millisecond, func() {
+				mu.Lock()
+				ws := pending
+				mine := seq
+				mu.Unlock()
+				app.Scope.Post(func() {
+					mu.Lock()
+					current := seq
+					mu.Unlock()
+					if mine == current {
+						_ = app.Shell.WindowState.Set(ws)
+					}
+				})
+			})
+		} else {
+			timer.Reset(400 * time.Millisecond)
 		}
-		// A drag reports a frame per step; store the one it ends on.
-		timer = time.AfterFunc(400*time.Millisecond, func() {
-			app.Scope.Post(func() { _ = app.Shell.WindowState.Set(next) })
-		})
+		mu.Unlock()
 	})
 	cx.Cleanup(func() {
+		mu.Lock()
+		seq++
 		if timer != nil {
 			timer.Stop()
 		}
+		mu.Unlock()
 	})
 }
 
