@@ -4585,6 +4585,42 @@ browserDownloadEnded:
   message: "未下载"
 browserDownloadRemove:
   message: "从列表中移除"
+browserProfile:
+  message: "配置方案"
+browserProfileOf:
+  message: "浏览器配置方案：{name}"
+browserProfileDefault:
+  message: "默认"
+browserProfileNew:
+  message: "新建配置方案"
+browserProfileRename:
+  message: "重命名配置方案"
+browserProfileName:
+  message: "名称"
+browserProfileAbout:
+  message: "每个配置方案有自己的登录状态。它的 Cookie 和网站数据保存在这台设备上，与其他配置方案分开。"
+browserProfileSignOut:
+  message: "退出所有网站"
+browserProfileSignOutTitle:
+  message: "要退出“{name}”中的所有网站吗？"
+browserProfileSignOutText:
+  message: "这会从这台设备上删除此配置方案的 Cookie 和网站数据。其他配置方案保持登录。"
+browserProfileSignOutRun:
+  message: "退出"
+browserProfileSignedOut:
+  message: "已退出“{name}”中的所有网站"
+browserProfileSignOutFailed:
+  message: "无法退出“{name}”：{error}"
+browserProfileDelete:
+  message: "删除配置方案"
+browserProfileDeleteTitle:
+  message: "要删除“{name}”吗？"
+browserProfileDeleteText:
+  message: "它的标签页会关闭，Cookie 和网站数据会从这台设备上删除。其他配置方案不受影响。"
+browserProfileDeleted:
+  message: "已删除配置方案“{name}”"
+browserProfileDeleteFailed:
+  message: "无法删除配置方案“{name}”：{error}"
 browserCopyHostName:
   message: 复制浏览器主机名
 settingsBrowserTools:

@@ -4669,6 +4669,46 @@ browserDownloadEnded:
 browserDownloadRemove:
   message: "Remove from the list"
   description: "Takes an ended download off the list; the file stays."
+browserProfile:
+  message: "Profile"
+  description: "A profile of the built-in browser: a set of sign-ins kept apart from the others."
+browserProfileOf:
+  message: "Browser profile: {name}"
+browserProfileDefault:
+  message: "Default"
+  description: "Name of the browser profile every page uses unless another is chosen."
+browserProfileNew:
+  message: "New profile"
+browserProfileRename:
+  message: "Rename profile"
+browserProfileName:
+  message: "Name"
+browserProfileAbout:
+  message: "A profile has sign-ins of its own. Its cookies and site data stay on this device, apart from those of the other profiles."
+browserProfileSignOut:
+  message: "Sign out of all sites"
+browserProfileSignOutTitle:
+  message: "Sign out of all sites in {name}?"
+  description: "{name} is a browser profile."
+browserProfileSignOutText:
+  message: "This deletes the cookies and site data of this profile from this device. The other profiles stay signed in."
+browserProfileSignOutRun:
+  message: "Sign out"
+browserProfileSignedOut:
+  message: "Signed out of all sites in {name}"
+browserProfileSignOutFailed:
+  message: "Could not sign out in {name}: {error}"
+browserProfileDelete:
+  message: "Delete profile"
+browserProfileDeleteTitle:
+  message: "Delete {name}?"
+  description: "{name} is a browser profile."
+browserProfileDeleteText:
+  message: "Its tabs close, and its cookies and site data are deleted from this device. The other profiles stay as they are."
+browserProfileDeleted:
+  message: "Deleted the profile {name}"
+browserProfileDeleteFailed:
+  message: "Could not delete the profile {name}: {error}"
 browserCopyHostName:
   message: Copy browser host name
 settingsBrowserTools:

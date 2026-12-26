@@ -42,6 +42,7 @@ func browserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks brows
 		}
 		return core.WebView{
 			TestID:                          "browser-webview-" + id,
+			DataStore:                       core.Untracked(cx, tab).Profile,
 			Ref:                             ref,
 			Mobile:                          mobile,
 			MessageOrigins:                  []string{"*"},
@@ -88,11 +89,14 @@ func browserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks brows
 		},
 		Children: []core.Node{
 			core.Show{When: func() bool { return !tab().Away }, Then: func(*core.Scope) core.Node {
-				return core.Show{
-					When: app.BrowserMobileMode.Get,
-					Then: func(cx *core.Scope) core.Node { return webView(cx, true) },
-					Else: func(cx *core.Scope) core.Node { return webView(cx, false) },
-				}
+				// A web view takes its profile only when it is made.
+				return core.Each(func() []string { return []string{tab().Profile} }, func(profile string) string { return profile }, func(*core.Scope, func() string, func() int) core.Node {
+					return core.Show{
+						When: app.BrowserMobileMode.Get,
+						Then: func(cx *core.Scope) core.Node { return webView(cx, true) },
+						Else: func(cx *core.Scope) core.Node { return webView(cx, false) },
+					}
+				})
 			}},
 		},
 	}

@@ -65,7 +65,7 @@ func (b *BrowserState) OpenWindow(id string, req core.WebWindowRequest) {
 	}
 	address := b.PageURL(id, req.URL)
 	open := func() {
-		b.OpenTab(tab.WorkspaceID, address, b.Active.GetUntracked()[tab.WorkspaceID] == id, tab.BySession)
+		b.OpenTabIn(tab.Profile, tab.WorkspaceID, address, b.Active.GetUntracked()[tab.WorkspaceID] == id, tab.BySession)
 	}
 	if req.UserInitiated {
 		open()
