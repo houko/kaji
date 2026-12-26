@@ -47,12 +47,54 @@ func (c *controlCenter) task(key string) (store.ControlTask, bool) {
 	return t, ok
 }
 
+func (c *controlCenter) setTaskLocked(t store.ControlTask) {
+	if prev, ok := c.tasks[t.Key]; ok && prev.SessionID != "" {
+		k := [2]string{prev.ServerID, prev.SessionID}
+		if c.taskBySession[k] == t.Key {
+			delete(c.taskBySession, k)
+		}
+	}
+	c.tasks[t.Key] = t
+	if t.SessionID != "" {
+		c.taskBySession[[2]string{t.ServerID, t.SessionID}] = t.Key
+	}
+}
+
+func (c *controlCenter) deleteTaskLocked(key string) {
+	if prev, ok := c.tasks[key]; ok && prev.SessionID != "" {
+		k := [2]string{prev.ServerID, prev.SessionID}
+		if c.taskBySession[k] == key {
+			delete(c.taskBySession, k)
+		}
+	}
+	delete(c.tasks, key)
+}
+
+func (c *controlCenter) rebuildHostServerIndexLocked() {
+	clear(c.hostByServerID)
+	for _, h := range c.hosts {
+		if h.serverID != "" {
+			c.hostByServerID[h.serverID] = h
+		}
+	}
+}
+
 // taskOfLocked is the key of the task a session is bound to, or empty.
 func (c *controlCenter) taskOfLocked(serverID, sessionID string) string {
-	for key, t := range c.tasks {
-		if t.SessionID == sessionID && t.ServerID == serverID {
-			return key
+	if sessionID == "" {
+		return ""
+	}
+	if key, ok := c.taskBySession[[2]string{serverID, sessionID}]; ok {
+		return key
+	}
+	// Fallback if tasks were populated directly in tests without setTaskLocked.
+	if len(c.taskBySession) == 0 && len(c.tasks) > 0 {
+		for key, t := range c.tasks {
+			if t.SessionID != "" {
+				c.taskBySession[[2]string{t.ServerID, t.SessionID}] = key
+			}
 		}
+		return c.taskBySession[[2]string{serverID, sessionID}]
 	}
 	return ""
 }
@@ -61,10 +103,16 @@ func (c *controlCenter) hostOfLocked(serverID string) *controlHost {
 	if serverID == c.local.serverID {
 		return c.local
 	}
-	for _, h := range c.hosts {
-		if serverID != "" && h.serverID == serverID {
-			return h
-		}
+	if serverID == "" {
+		return nil
+	}
+	if h, ok := c.hostByServerID[serverID]; ok {
+		return h
+	}
+	// Fallback if hosts were populated directly in tests without hostsChanged.
+	if len(c.hostByServerID) == 0 && len(c.hosts) > 0 {
+		c.rebuildHostServerIndexLocked()
+		return c.hostByServerID[serverID]
 	}
 	return nil
 }
@@ -82,8 +130,8 @@ func (c *controlCenter) saveTask(t store.ControlTask) (protocol.ControlTask, err
 	if err := c.d.store.SaveControlTask(t); err != nil {
 		return protocol.ControlTask{}, err
 	}
-	c.tasks[t.Key] = t
-	return c.taskViewLocked(t), nil
+	c.setTaskLocked(t)
+	return c.taskViewLocked(t, time.Now()), nil
 }
 
 func (c *controlCenter) setTaskStateLocked(key, state string) {
@@ -92,7 +140,7 @@ func (c *controlCenter) setTaskStateLocked(key, state string) {
 		return
 	}
 	t.State = state
-	c.tasks[key] = t
+	c.setTaskLocked(t)
 	if err := c.d.store.SaveControlTask(t); err != nil {
 		c.d.logger().Warn("control center: save task", "task", key, "error", err)
 	}
@@ -113,10 +161,11 @@ func (c *controlCenter) syncTasksLocked(h *controlHost) {
 
 // taskListLocked lists the tasks that are not archived, oldest first.
 func (c *controlCenter) taskListLocked() []protocol.ControlTask {
-	out := []protocol.ControlTask{}
+	out := make([]protocol.ControlTask, 0, len(c.tasks))
+	now := time.Now()
 	for _, t := range c.tasks {
 		if t.Pending != nil || t.State != protocol.HookStateArchived {
-			out = append(out, c.taskViewLocked(t))
+			out = append(out, c.taskViewLocked(t, now))
 		}
 	}
 	slices.SortFunc(out, func(a, b protocol.ControlTask) int {
@@ -125,7 +174,7 @@ func (c *controlCenter) taskListLocked() []protocol.ControlTask {
 	return out
 }
 
-func (c *controlCenter) taskViewLocked(t store.ControlTask) protocol.ControlTask {
+func (c *controlCenter) taskViewLocked(t store.ControlTask, now time.Time) protocol.ControlTask {
 	out := protocol.ControlTask{
 		Key: t.Key, Title: t.Title, ServerID: t.ServerID, HostName: t.HostName, SessionID: t.SessionID,
 		State: t.State, RegisteredAt: t.RegisteredAt, ETA: t.ETA,
@@ -141,7 +190,7 @@ func (c *controlCenter) taskViewLocked(t store.ControlTask) protocol.ControlTask
 		}
 	}
 	done := t.State == protocol.HookStateIdle || t.State == protocol.HookStateClosed || t.State == protocol.HookStateArchived
-	out.Overdue = out.ETA != nil && time.Now().After(*out.ETA) && (out.Pending || !done)
+	out.Overdue = out.ETA != nil && now.After(*out.ETA) && (out.Pending || !done)
 	return out
 }
 
@@ -372,6 +421,6 @@ func (c *controlCenter) dropCreation(t store.ControlTask) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.tasks, t.Key)
+	c.deleteTaskLocked(t.Key)
 	return c.d.store.DeleteControlTask(t.Key)
 }

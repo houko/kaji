@@ -16,7 +16,15 @@ import (
 // protocol.SessionSnapshot, the fast codec automatically falls back to encoding/json.
 var (
 	workspaceCodecFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 39
-	sessionCodecFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 55
+	sessionCodecFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 55 &&
+		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
+		reflect.TypeOf(protocol.SessionRecap{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.RuleProposal{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.AutoCompactSetting{}).NumField() == 2 &&
+		reflect.TypeOf(protocol.PermissionRule{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.LaterMessage{}).NumField() == 6
 )
 
 func appendJSONTime(dst []byte, t time.Time) ([]byte, bool) {
@@ -828,11 +836,178 @@ func parseWorkspaceFast(s string, dst *protocol.Workspace) bool {
 
 // --- protocol.SessionSnapshot fast JSON codec ---
 
+func appendPersistenceHandleJSONFast(dst []byte, p *protocol.SessionPersistenceHandle) []byte {
+	dst = append(dst, `{"provider":`...)
+	dst = appendJSONString(dst, p.Provider)
+	dst = append(dst, `,"providerSessionId":`...)
+	dst = appendJSONString(dst, p.ProviderSessionID)
+	if p.NativeHandle != "" {
+		dst = append(dst, `,"nativeHandle":`...)
+		dst = appendJSONString(dst, p.NativeHandle)
+	}
+	return append(dst, '}')
+}
+
+func appendWaitingOnJSONFast(dst []byte, w *protocol.SessionWaitingOn) []byte {
+	dst = append(dst, '{')
+	wrote := false
+	if len(w.SessionIDs) > 0 {
+		dst = append(dst, `"sessionIds":`...)
+		dst = appendJSONStringSlice(dst, w.SessionIDs)
+		wrote = true
+	}
+	if w.Subagents != 0 {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"subagents":`...)
+		dst = strconv.AppendInt(dst, int64(w.Subagents), 10)
+		wrote = true
+	}
+	if w.Lock != "" {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"lock":`...)
+		dst = appendJSONString(dst, w.Lock)
+	}
+	return append(dst, '}')
+}
+
+func appendSessionRecapJSONFast(dst []byte, r *protocol.SessionRecap) ([]byte, bool) {
+	var ok bool
+	dst = append(dst, `{"text":`...)
+	dst = appendJSONString(dst, r.Text)
+	dst = append(dst, `,"epoch":`...)
+	dst = strconv.AppendInt(dst, int64(r.Epoch), 10)
+	dst = append(dst, `,"sequence":`...)
+	dst = strconv.AppendInt(dst, r.Sequence, 10)
+	dst = append(dst, `,"createdAt":`...)
+	if dst, ok = appendJSONTime(dst, r.CreatedAt); !ok {
+		return dst, false
+	}
+	return append(dst, '}'), true
+}
+
+func appendRuleProposalsJSONFast(dst []byte, ps []protocol.RuleProposal) ([]byte, bool) {
+	var ok bool
+	dst = append(dst, '[')
+	for i := range ps {
+		if i > 0 {
+			dst = append(dst, ',')
+		}
+		p := &ps[i]
+		dst = append(dst, `{"id":`...)
+		dst = appendJSONString(dst, p.ID)
+		dst = append(dst, `,"text":`...)
+		dst = appendJSONString(dst, p.Text)
+		dst = append(dst, `,"reason":`...)
+		dst = appendJSONString(dst, p.Reason)
+		dst = append(dst, `,"createdAt":`...)
+		if dst, ok = appendJSONTime(dst, p.CreatedAt); !ok {
+			return dst, false
+		}
+		dst = append(dst, '}')
+	}
+	return append(dst, ']'), true
+}
+
+func appendAutoCompactJSONFast(dst []byte, ac *protocol.AutoCompactSetting) []byte {
+	if ac.Enabled {
+		dst = append(dst, `{"enabled":true`...)
+	} else {
+		dst = append(dst, `{"enabled":false`...)
+	}
+	if ac.ThresholdPercent != 0 {
+		dst = append(dst, `,"thresholdPercent":`...)
+		dst = strconv.AppendInt(dst, int64(ac.ThresholdPercent), 10)
+	}
+	return append(dst, '}')
+}
+
+func appendPermissionRulesJSONFast(dst []byte, rules []protocol.PermissionRule) []byte {
+	dst = append(dst, '[')
+	for i := range rules {
+		if i > 0 {
+			dst = append(dst, ',')
+		}
+		r := &rules[i]
+		dst = append(dst, '{')
+		wrote := false
+		if r.ID != "" {
+			dst = append(dst, `"id":`...)
+			dst = appendJSONString(dst, r.ID)
+			wrote = true
+		}
+		if r.Tool != "" {
+			if wrote {
+				dst = append(dst, ',')
+			}
+			dst = append(dst, `"tool":`...)
+			dst = appendJSONString(dst, r.Tool)
+			wrote = true
+		}
+		if r.Command != "" {
+			if wrote {
+				dst = append(dst, ',')
+			}
+			dst = append(dst, `"command":`...)
+			dst = appendJSONString(dst, r.Command)
+			wrote = true
+		}
+		if r.Exact {
+			if wrote {
+				dst = append(dst, ',')
+			}
+			dst = append(dst, `"exact":true`...)
+		}
+		dst = append(dst, '}')
+	}
+	return append(dst, ']')
+}
+
+func appendLaterMessagesJSONFast(dst []byte, msgs []protocol.LaterMessage) ([]byte, bool) {
+	var ok bool
+	dst = append(dst, '[')
+	for i := range msgs {
+		if i > 0 {
+			dst = append(dst, ',')
+		}
+		m := &msgs[i]
+		dst = append(dst, `{"id":`...)
+		dst = appendJSONString(dst, m.ID)
+		dst = append(dst, `,"text":`...)
+		dst = appendJSONString(dst, m.Text)
+		dst = append(dst, `,"sendAt":`...)
+		if dst, ok = appendJSONTime(dst, m.SendAt); !ok {
+			return dst, false
+		}
+		dst = append(dst, `,"createdAt":`...)
+		if dst, ok = appendJSONTime(dst, m.CreatedAt); !ok {
+			return dst, false
+		}
+		if m.Error != "" {
+			dst = append(dst, `,"error":`...)
+			dst = appendJSONString(dst, m.Error)
+		}
+		dst = append(dst, '}')
+	}
+	return append(dst, ']'), true
+}
+
+func laterMessagesHaveAttachments(msgs []protocol.LaterMessage) bool {
+	for i := range msgs {
+		if len(msgs[i].Attachments) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]byte, bool) {
 	if !sessionCodecFast ||
 		len(a.Rules) > 0 ||
-		a.Persistence != nil ||
-		a.Usage != nil ||
+		(a.Persistence != nil && len(a.Persistence.Metadata) > 0) ||
 		len(a.Metrics) > 0 ||
 		len(a.PendingPermissions) > 0 ||
 		len(a.PendingQuestions) > 0 ||
@@ -840,16 +1015,11 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		len(a.ProviderOptions) > 0 ||
 		len(a.BackgroundWork) > 0 ||
 		len(a.ProviderSubagents) > 0 ||
-		a.WaitingOn != nil ||
 		a.UsageLimit != nil ||
 		a.Goal != nil ||
 		a.Limits != nil ||
-		a.Recap != nil ||
 		a.MoveProposal != nil ||
-		len(a.RuleProposals) > 0 ||
-		a.AutoCompact != nil ||
-		len(a.PermissionRules) > 0 ||
-		len(a.LaterMessages) > 0 {
+		laterMessagesHaveAttachments(a.LaterMessages) {
 		return dst, false
 	}
 	var ok bool
@@ -913,6 +1083,16 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		dst = append(dst, `,"lastError":`...)
 		dst = appendJSONString(dst, a.LastError)
 	}
+	if a.Persistence != nil {
+		dst = append(dst, `,"persistence":`...)
+		dst = appendPersistenceHandleJSONFast(dst, a.Persistence)
+	}
+	if a.Usage != nil {
+		dst = append(dst, `,"usage":`...)
+		if dst, ok = appendSessionUsageJSONFast(dst, a.Usage); !ok {
+			return dst, false
+		}
+	}
 	if len(a.Labels) > 0 {
 		dst = append(dst, `,"labels":`...)
 		dst = appendJSONStringMap(dst, a.Labels)
@@ -941,6 +1121,10 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		dst = append(dst, `,"activity":`...)
 		dst = appendJSONString(dst, string(a.Activity))
 	}
+	if a.WaitingOn != nil {
+		dst = append(dst, `,"waitingOn":`...)
+		dst = appendWaitingOnJSONFast(dst, a.WaitingOn)
+	}
 	if a.LastUserText != "" {
 		dst = append(dst, `,"lastUserText":`...)
 		dst = appendJSONString(dst, a.LastUserText)
@@ -949,9 +1133,35 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		dst = append(dst, `,"lastAssistantText":`...)
 		dst = appendJSONString(dst, a.LastAssistantText)
 	}
+	if a.Recap != nil {
+		dst = append(dst, `,"recap":`...)
+		if dst, ok = appendSessionRecapJSONFast(dst, a.Recap); !ok {
+			return dst, false
+		}
+	}
 	if a.SideChatOf != "" {
 		dst = append(dst, `,"sideChatOf":`...)
 		dst = appendJSONString(dst, a.SideChatOf)
+	}
+	if len(a.RuleProposals) > 0 {
+		dst = append(dst, `,"ruleProposals":`...)
+		if dst, ok = appendRuleProposalsJSONFast(dst, a.RuleProposals); !ok {
+			return dst, false
+		}
+	}
+	if a.AutoCompact != nil {
+		dst = append(dst, `,"autoCompact":`...)
+		dst = appendAutoCompactJSONFast(dst, a.AutoCompact)
+	}
+	if len(a.PermissionRules) > 0 {
+		dst = append(dst, `,"permissionRules":`...)
+		dst = appendPermissionRulesJSONFast(dst, a.PermissionRules)
+	}
+	if len(a.LaterMessages) > 0 {
+		dst = append(dst, `,"laterMessages":`...)
+		if dst, ok = appendLaterMessagesJSONFast(dst, a.LaterMessages); !ok {
+			return dst, false
+		}
 	}
 	if a.CompactionCount != 0 {
 		dst = append(dst, `,"compactionCount":`...)
@@ -979,6 +1189,641 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		dst = appendJSONString(dst, a.WorkFolder)
 	}
 	return append(dst, '}'), true
+}
+
+func parsePersistenceHandleFast(s string, i int, p *protocol.SessionPersistenceHandle) (int, bool) {
+	if i >= len(s) || s[i] != '{' {
+		return i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, next, ok := parseJSONKey(s, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONWS(s, next)
+		if i >= len(s) || s[i] != ':' {
+			return i, false
+		}
+		i = skipJSONWS(s, i+1)
+		switch key {
+		case "provider":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				p.Provider = v
+			}
+			i = n
+		case "providerSessionId":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				p.ProviderSessionID = v
+			}
+			i = n
+		case "nativeHandle":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				p.NativeHandle = v
+			}
+			i = n
+		case "metadata":
+			if i+4 <= len(s) && s[i:i+4] == "null" {
+				p.Metadata = nil
+				i += 4
+			} else {
+				return i, false
+			}
+		default:
+			return i, false
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			return i + 1, true
+		}
+		return i, false
+	}
+}
+
+func parseWaitingOnFast(s string, i int, w *protocol.SessionWaitingOn) (int, bool) {
+	if i >= len(s) || s[i] != '{' {
+		return i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, next, ok := parseJSONKey(s, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONWS(s, next)
+		if i >= len(s) || s[i] != ':' {
+			return i, false
+		}
+		i = skipJSONWS(s, i+1)
+		switch key {
+		case "sessionIds":
+			v, isNull, n, ok := parseJSONStringSliceValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if isNull {
+				w.SessionIDs = nil
+			} else {
+				w.SessionIDs = v
+			}
+			i = n
+		case "subagents":
+			v, isNull, n, ok := parseJSONIntValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				w.Subagents = v
+			}
+			i = n
+		case "lock":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				w.Lock = v
+			}
+			i = n
+		default:
+			return i, false
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			return i + 1, true
+		}
+		return i, false
+	}
+}
+
+func parseSessionRecapFast(s string, i int, r *protocol.SessionRecap) (int, bool) {
+	if i >= len(s) || s[i] != '{' {
+		return i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, next, ok := parseJSONKey(s, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONWS(s, next)
+		if i >= len(s) || s[i] != ':' {
+			return i, false
+		}
+		i = skipJSONWS(s, i+1)
+		switch key {
+		case "text":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				r.Text = v
+			}
+			i = n
+		case "epoch":
+			v, isNull, n, ok := parseJSONIntValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				r.Epoch = v
+			}
+			i = n
+		case "sequence":
+			v, isNull, n, ok := parseJSONInt64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				r.Sequence = v
+			}
+			i = n
+		case "createdAt":
+			v, isNull, n, ok := parseJSONTimeValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				r.CreatedAt = v
+			}
+			i = n
+		default:
+			return i, false
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			return i + 1, true
+		}
+		return i, false
+	}
+}
+
+func parseRuleProposalFast(s string, i int, p *protocol.RuleProposal) (int, bool) {
+	if i >= len(s) || s[i] != '{' {
+		return i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, next, ok := parseJSONKey(s, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONWS(s, next)
+		if i >= len(s) || s[i] != ':' {
+			return i, false
+		}
+		i = skipJSONWS(s, i+1)
+		switch key {
+		case "id":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				p.ID = v
+			}
+			i = n
+		case "text":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				p.Text = v
+			}
+			i = n
+		case "reason":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				p.Reason = v
+			}
+			i = n
+		case "createdAt":
+			v, isNull, n, ok := parseJSONTimeValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				p.CreatedAt = v
+			}
+			i = n
+		default:
+			return i, false
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			return i + 1, true
+		}
+		return i, false
+	}
+}
+
+func parseRuleProposalsFast(s string, i int) (out []protocol.RuleProposal, isNull bool, next int, ok bool) {
+	if i >= len(s) {
+		return nil, false, i, false
+	}
+	if s[i] == 'n' {
+		if i+4 <= len(s) && s[i:i+4] == "null" {
+			return nil, true, i + 4, true
+		}
+		return nil, false, i, false
+	}
+	if s[i] != '[' {
+		return nil, false, i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == ']' {
+		return []protocol.RuleProposal{}, false, i + 1, true
+	}
+	out = make([]protocol.RuleProposal, 0, 1)
+	for {
+		var p protocol.RuleProposal
+		if i+4 <= len(s) && s[i:i+4] == "null" {
+			i += 4
+		} else {
+			n, pok := parseRuleProposalFast(s, i, &p)
+			if !pok {
+				return nil, false, i, false
+			}
+			i = n
+		}
+		out = append(out, p)
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return nil, false, i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == ']' {
+			return out, false, i + 1, true
+		}
+		return nil, false, i, false
+	}
+}
+
+func parseAutoCompactFast(s string, i int, ac *protocol.AutoCompactSetting) (int, bool) {
+	if i >= len(s) || s[i] != '{' {
+		return i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, next, ok := parseJSONKey(s, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONWS(s, next)
+		if i >= len(s) || s[i] != ':' {
+			return i, false
+		}
+		i = skipJSONWS(s, i+1)
+		switch key {
+		case "enabled":
+			v, isNull, n, ok := parseJSONBoolValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				ac.Enabled = v
+			}
+			i = n
+		case "thresholdPercent":
+			v, isNull, n, ok := parseJSONIntValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				ac.ThresholdPercent = v
+			}
+			i = n
+		default:
+			return i, false
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			return i + 1, true
+		}
+		return i, false
+	}
+}
+
+func parsePermissionRuleFast(s string, i int, r *protocol.PermissionRule) (int, bool) {
+	if i >= len(s) || s[i] != '{' {
+		return i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, next, ok := parseJSONKey(s, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONWS(s, next)
+		if i >= len(s) || s[i] != ':' {
+			return i, false
+		}
+		i = skipJSONWS(s, i+1)
+		switch key {
+		case "id":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				r.ID = v
+			}
+			i = n
+		case "tool":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				r.Tool = v
+			}
+			i = n
+		case "command":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				r.Command = v
+			}
+			i = n
+		case "exact":
+			v, isNull, n, ok := parseJSONBoolValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				r.Exact = v
+			}
+			i = n
+		default:
+			return i, false
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			return i + 1, true
+		}
+		return i, false
+	}
+}
+
+func parsePermissionRulesFast(s string, i int) (out []protocol.PermissionRule, isNull bool, next int, ok bool) {
+	if i >= len(s) {
+		return nil, false, i, false
+	}
+	if s[i] == 'n' {
+		if i+4 <= len(s) && s[i:i+4] == "null" {
+			return nil, true, i + 4, true
+		}
+		return nil, false, i, false
+	}
+	if s[i] != '[' {
+		return nil, false, i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == ']' {
+		return []protocol.PermissionRule{}, false, i + 1, true
+	}
+	out = make([]protocol.PermissionRule, 0, 2)
+	for {
+		var r protocol.PermissionRule
+		if i+4 <= len(s) && s[i:i+4] == "null" {
+			i += 4
+		} else {
+			n, rok := parsePermissionRuleFast(s, i, &r)
+			if !rok {
+				return nil, false, i, false
+			}
+			i = n
+		}
+		out = append(out, r)
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return nil, false, i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == ']' {
+			return out, false, i + 1, true
+		}
+		return nil, false, i, false
+	}
+}
+
+func parseLaterMessageFast(s string, i int, m *protocol.LaterMessage) (int, bool) {
+	if i >= len(s) || s[i] != '{' {
+		return i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, next, ok := parseJSONKey(s, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONWS(s, next)
+		if i >= len(s) || s[i] != ':' {
+			return i, false
+		}
+		i = skipJSONWS(s, i+1)
+		switch key {
+		case "id":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				m.ID = v
+			}
+			i = n
+		case "text":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				m.Text = v
+			}
+			i = n
+		case "attachments":
+			if i+4 <= len(s) && s[i:i+4] == "null" {
+				m.Attachments = nil
+				i += 4
+			} else {
+				return i, false
+			}
+		case "sendAt":
+			v, isNull, n, ok := parseJSONTimeValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				m.SendAt = v
+			}
+			i = n
+		case "createdAt":
+			v, isNull, n, ok := parseJSONTimeValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				m.CreatedAt = v
+			}
+			i = n
+		case "error":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				m.Error = v
+			}
+			i = n
+		default:
+			return i, false
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			return i + 1, true
+		}
+		return i, false
+	}
+}
+
+func parseLaterMessagesFast(s string, i int) (out []protocol.LaterMessage, isNull bool, next int, ok bool) {
+	if i >= len(s) {
+		return nil, false, i, false
+	}
+	if s[i] == 'n' {
+		if i+4 <= len(s) && s[i:i+4] == "null" {
+			return nil, true, i + 4, true
+		}
+		return nil, false, i, false
+	}
+	if s[i] != '[' {
+		return nil, false, i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == ']' {
+		return []protocol.LaterMessage{}, false, i + 1, true
+	}
+	out = make([]protocol.LaterMessage, 0, 1)
+	for {
+		var m protocol.LaterMessage
+		if i+4 <= len(s) && s[i:i+4] == "null" {
+			i += 4
+		} else {
+			n, mok := parseLaterMessageFast(s, i, &m)
+			if !mok {
+				return nil, false, i, false
+			}
+			i = n
+		}
+		out = append(out, m)
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return nil, false, i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == ']' {
+			return out, false, i + 1, true
+		}
+		return nil, false, i, false
+	}
 }
 
 func marshalSessionSnapshotBuf(dst []byte, a *protocol.SessionSnapshot) ([]byte, error) {
@@ -1184,6 +2029,38 @@ func parseSessionSnapshotFast(s string, dst *protocol.SessionSnapshot) bool {
 				dst.LastError = v
 			}
 			i = n
+		case "persistence":
+			if i+4 <= len(s) && s[i:i+4] == "null" {
+				dst.Persistence = nil
+				i += 4
+			} else {
+				p := dst.Persistence
+				if p == nil {
+					p = new(protocol.SessionPersistenceHandle)
+				}
+				n, ok := parsePersistenceHandleFast(s, i, p)
+				if !ok {
+					return false
+				}
+				dst.Persistence = p
+				i = n
+			}
+		case "usage":
+			if i+4 <= len(s) && s[i:i+4] == "null" {
+				dst.Usage = nil
+				i += 4
+			} else {
+				u := dst.Usage
+				if u == nil {
+					u = new(protocol.SessionUsage)
+				}
+				n, ok := parseSessionUsageFast(s, i, u)
+				if !ok {
+					return false
+				}
+				dst.Usage = u
+				i = n
+			}
 		case "labels":
 			v, isNull, n, ok := parseJSONStringMapValue(s, i)
 			if !ok {
@@ -1264,6 +2141,22 @@ func parseSessionSnapshotFast(s string, dst *protocol.SessionSnapshot) bool {
 				dst.Activity = protocol.ActivityKind(v)
 			}
 			i = n
+		case "waitingOn":
+			if i+4 <= len(s) && s[i:i+4] == "null" {
+				dst.WaitingOn = nil
+				i += 4
+			} else {
+				w := dst.WaitingOn
+				if w == nil {
+					w = new(protocol.SessionWaitingOn)
+				}
+				n, ok := parseWaitingOnFast(s, i, w)
+				if !ok {
+					return false
+				}
+				dst.WaitingOn = w
+				i = n
+			}
 		case "lastUserText":
 			v, isNull, n, ok := parseJSONStringValue(s, i)
 			if !ok {
@@ -1282,6 +2175,22 @@ func parseSessionSnapshotFast(s string, dst *protocol.SessionSnapshot) bool {
 				dst.LastAssistantText = v
 			}
 			i = n
+		case "recap":
+			if i+4 <= len(s) && s[i:i+4] == "null" {
+				dst.Recap = nil
+				i += 4
+			} else {
+				r := dst.Recap
+				if r == nil {
+					r = new(protocol.SessionRecap)
+				}
+				n, ok := parseSessionRecapFast(s, i, r)
+				if !ok {
+					return false
+				}
+				dst.Recap = r
+				i = n
+			}
 		case "sideChatOf":
 			v, isNull, n, ok := parseJSONStringValue(s, i)
 			if !ok {
@@ -1289,6 +2198,55 @@ func parseSessionSnapshotFast(s string, dst *protocol.SessionSnapshot) bool {
 			}
 			if !isNull {
 				dst.SideChatOf = v
+			}
+			i = n
+		case "ruleProposals":
+			v, isNull, n, ok := parseRuleProposalsFast(s, i)
+			if !ok {
+				return false
+			}
+			if isNull {
+				dst.RuleProposals = nil
+			} else {
+				dst.RuleProposals = v
+			}
+			i = n
+		case "autoCompact":
+			if i+4 <= len(s) && s[i:i+4] == "null" {
+				dst.AutoCompact = nil
+				i += 4
+			} else {
+				ac := dst.AutoCompact
+				if ac == nil {
+					ac = new(protocol.AutoCompactSetting)
+				}
+				n, ok := parseAutoCompactFast(s, i, ac)
+				if !ok {
+					return false
+				}
+				dst.AutoCompact = ac
+				i = n
+			}
+		case "permissionRules":
+			v, isNull, n, ok := parsePermissionRulesFast(s, i)
+			if !ok {
+				return false
+			}
+			if isNull {
+				dst.PermissionRules = nil
+			} else {
+				dst.PermissionRules = v
+			}
+			i = n
+		case "laterMessages":
+			v, isNull, n, ok := parseLaterMessagesFast(s, i)
+			if !ok {
+				return false
+			}
+			if isNull {
+				dst.LaterMessages = nil
+			} else {
+				dst.LaterMessages = v
 			}
 			i = n
 		case "compactionCount":

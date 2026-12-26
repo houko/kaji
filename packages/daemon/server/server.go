@@ -1410,6 +1410,22 @@ func (pe *pooledSessionEncoder) writeValue(v any) error {
 			pe.buf.Write(out)
 			return nil
 		}
+	case protocol.UsageHistory:
+		if out, ok := appendUsageHistoryJSONFast(pe.scratch[:0], &x); ok {
+			pe.scratch = out
+			pe.buf.Write(out)
+			return nil
+		}
+	case *protocol.UsageHistory:
+		if x == nil {
+			pe.buf.WriteString("null")
+			return nil
+		}
+		if out, ok := appendUsageHistoryJSONFast(pe.scratch[:0], x); ok {
+			pe.scratch = out
+			pe.buf.Write(out)
+			return nil
+		}
 	}
 	if err := pe.enc.Encode(v); err != nil {
 		return err

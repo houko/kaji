@@ -101,22 +101,32 @@ func (d *Daemon) handleRemoteDesktopSessionRPC(client *wsClient, sm protocol.Ses
 		}
 		if req.All {
 			d.remoteDesktop.StopAll("remote control was ended on this computer")
-			d.sendSessionReply(client, protocol.MsgRemoteDesktopStopResp, sm.RequestID, map[string]bool{"stopped": true}, nil)
+			d.sendSessionReply(client, protocol.MsgRemoteDesktopStopResp, sm.RequestID, rawJSONStoppedTrue, nil)
 			return true
 		}
 		err := d.remoteDesktop.Stop(client.id, req.StreamID)
-		d.sendSessionReply(client, protocol.MsgRemoteDesktopStopResp, sm.RequestID, map[string]bool{"stopped": err == nil}, err)
+		d.sendSessionReply(client, protocol.MsgRemoteDesktopStopResp, sm.RequestID, rawJSONStoppedTrue, err)
 	default:
 		return false
 	}
 	return true
 }
 
+//go:noinline
+func unmarshalRemoteDesktopInputFallback(b []byte) (protocol.RemoteDesktopInput, error) {
+	var in protocol.RemoteDesktopInput
+	err := json.Unmarshal(b, &in)
+	return in, err
+}
+
 // handleRemoteDesktopInput queues an input from the read loop, so inputs keep the order the client sent them.
 func (d *Daemon) handleRemoteDesktopInput(client *wsClient, sm protocol.SessionMessage) {
 	var in protocol.RemoteDesktopInput
-	if json.Unmarshal(sm.Data, &in) != nil {
-		return
+	if !decodeRemoteDesktopInputFast(sm.Data, &in) {
+		var err error
+		if in, err = unmarshalRemoteDesktopInputFallback(sm.Data); err != nil {
+			return
+		}
 	}
 	// A stream that ended or a full queue drops the input; the client learns the stream ended from its end frame.
 	_ = d.remoteDesktop.Input(client.id, in)
