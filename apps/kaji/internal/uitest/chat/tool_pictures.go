@@ -27,6 +27,7 @@ func ToolPictures(t *testing.T) {
 			app.Press("id:session-conversation >> id:tool-group >> nth=0")
 		}
 		app.WaitFor("id:tool-picture >> nth=1 >> role:image", 5*time.Second)
+		app.ScrollIntoView("id:tool-picture >> nth=1")
 		app.Settle()
 		app.Screenshot("tool-pictures/desktop")
 		app.Press("id:tool-picture >> nth=0")
