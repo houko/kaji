@@ -88,7 +88,8 @@ func (u *ChatUXState) stash(key string, draft *core.Signal[string], attachments 
 	s := u.app
 	text := draft.GetUntracked()
 	atts := attachments.GetUntracked()
-	if strings.TrimSpace(text) == "" && len(atts) == 0 {
+	// A file on its way would come into the emptied composer instead of the stash.
+	if strings.TrimSpace(text) == "" && len(atts) == 0 || u.waitsForUpload(key) {
 		return false
 	}
 	entries := u.stashUntracked()

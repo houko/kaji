@@ -412,6 +412,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := protocol.ValidateTurnRetries(cfg.TurnRetries); err != nil {
 		return err
 	}
+	if err := protocol.ValidateBackupModels(cfg.BackupModels); err != nil {
+		return err
+	}
 	if err := protocol.ValidateLimitSettings(cfg); err != nil {
 		return err
 	}
@@ -431,6 +434,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 		return err
 	}
 	if err := cfg.ControlCenter.Validate(); err != nil {
+		return err
+	}
+	if err := cfg.Rollout.Validate(); err != nil {
 		return err
 	}
 	return protocol.ValidateKajiToolsModes(cfg)

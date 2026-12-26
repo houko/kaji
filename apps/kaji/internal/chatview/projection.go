@@ -109,7 +109,7 @@ func IsTurnTrigger(r protocol.TimelineRow) bool {
 
 func isTurnTriggerPtr(r *protocol.TimelineRow) bool {
 	switch r.Item.Type {
-	case protocol.TimelineUserMessage, protocol.TimelineProviderSwitch, protocol.TimelineUsageResumed, protocol.TimelineGoalTurn:
+	case protocol.TimelineUserMessage, protocol.TimelineProviderSwitch, protocol.TimelineUsageResumed, protocol.TimelineModelBackup, protocol.TimelineGoalTurn:
 		return true
 	case protocol.TimelineToolCall:
 		return isDeliveredPromptTool(r.Item.ToolName)
@@ -789,6 +789,28 @@ func LastSequence(entries []Entry) int64 {
 		return 0
 	}
 	return entries[len(entries)-1].rep().Sequence
+}
+
+// UnreadEntry is the key of the entry that opens the unread part of a conversation, "" without one: the first entry with only rows after read, the last row the user has read, and with one no later than opened, the last row as the conversation was opened. A summary that also stands for read rows is not unread, nor is a message of the user's own.
+func UnreadEntry(entries []Entry, read, opened int64) string {
+	for i := range entries {
+		e := &entries[i]
+		// The rows a turn summary stands for follow its prompt.
+		first := e.HostSeq + 1
+		switch e.Kind {
+		case EntryToolGroup:
+			first = e.Calls[0].Sequence
+		case EntryRow:
+			first = e.Row.Sequence
+		}
+		if first > opened {
+			return ""
+		}
+		if first > read && !(e.Kind == EntryRow && e.Row.Item.Type == protocol.TimelineUserMessage) {
+			return e.Key
+		}
+	}
+	return ""
 }
 
 // markReplies sets FirstReply and LastReply. The summary row a folded turn leaves has no row of its own and belongs to the turn it follows.

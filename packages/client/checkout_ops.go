@@ -57,6 +57,9 @@ func rpcError(resp protocol.SessionMessage) error {
 		}
 		return &protocol.GoogleWorkError{Code: resp.Code, Message: resp.Error}
 	}
+	if protocol.IsDeployErrorCode(resp.Code) {
+		return deployError(&protocol.DeployError{Code: resp.Code, Message: resp.Error})
+	}
 	var ce protocol.CheckoutError
 	if len(resp.Data) > 0 && json.Unmarshal(resp.Data, &ce) == nil && ce.Code != "" {
 		return &ce

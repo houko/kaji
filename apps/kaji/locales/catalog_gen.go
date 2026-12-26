@@ -3,12 +3,14 @@
 package locales
 
 import (
+	deployviewlocales "github.com/nsgo-dev/nsgo-deployer/deployview/locales"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/i18n"
 	"maps"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // Source is the language the messages are written in.
@@ -20,6 +22,111 @@ var Catalog = i18n.NewCatalog("en", "ja", "zh-Hans")
 // The catalog's languages are the app's: those it shows.
 func init() {
 	i18n.SetApp(Catalog)
+}
+
+// The messages this package supplies to others.
+func init() {
+	deployviewlocales.Supply("ja", deployviewlocales.Translation{
+		Texts: map[string]string{
+			"absent":         "未デプロイ",
+			"updating":       "更新中",
+			"running":        "稼働中",
+			"idle":           "停止中",
+			"failing":        "異常",
+			"image":          "イメージ",
+			"release":        "リリース",
+			"address":        "アドレス",
+			"problems":       "問題",
+			"loading":        "読み込み中…",
+			"refresh":        "更新",
+			"more":           "その他の操作",
+			"reviewChanges":  "変更を確認",
+			"rollBack":       "ロールバック",
+			"rollBackLast":   "最後に正常だったリリースへ戻す",
+			"destroy":        "削除",
+			"destroyMenu":    "削除…",
+			"tryAgain":       "再試行",
+			"cancel":         "キャンセル",
+			"close":          "閉じる",
+			"releases":       "リリース",
+			"logs":           "ログ",
+			"sections":       "リリースまたはログ",
+			"noReleases":     "リリースはまだありません",
+			"current":        "現在",
+			"healthy":        "正常",
+			"unverified":     "未確認",
+			"lastHealthy":    "最後に正常",
+			"planning":       "変更内容を調べています…",
+			"planFailed":     "計画を作成できませんでした",
+			"upToDate":       "最新の状態です",
+			"waitHealthy":    "正常になるまで待つ",
+			"neverHealthy":   "このリリースが正常に動いた記録はありません。",
+			"warnings":       "注意",
+			"create":         "作成",
+			"update":         "更新",
+			"delete":         "削除",
+			"removed":        "削除済み",
+			"drift":          "外部で変更",
+			"copy":           "コピー",
+			"stopWaiting":    "停止",
+			"stopping":       "停止中…",
+			"applying":       "適用中",
+			"waiting":        "正常になるのを待っています",
+			"done":           "完了",
+			"notDone":        "未完了",
+			"deployed":       "デプロイ済み、正常に稼働中",
+			"rolledBack":     "ロールバック済み、正常に稼働中",
+			"destroyed":      "削除しました",
+			"stopped":        "停止しました",
+			"stoppedDetail":  "適用済みの変更は残り、プラットフォーム側で展開が続くことがあります。もう一度計画すると続きを完了できます。",
+			"stale":          "計画の作成後に実際の状態が変わりました",
+			"staleDetail":    "これ以上の変更は行っていません。もう一度計画すると現在の差分を確認できます。",
+			"unhealthy":      "新しいリリースが正常になりませんでした",
+			"applyFailed":    "完了できませんでした",
+			"planAgain":      "もう一度計画",
+			"follow":         "追跡",
+			"since":          "期間",
+			"since15m":       "過去 15 分",
+			"since1h":        "過去 1 時間",
+			"since24h":       "過去 24 時間",
+			"sinceAll":       "すべて",
+			"noLogs":         "ログはありません",
+			"waitingForLogs": "ログを待っています",
+			"logsFailed":     "ログの受信が途切れました",
+			"reload":         "再読み込み",
+			"copyLogs":       "すべての行をコピー",
+			"statusFailed":   "稼働状況を読み取れませんでした",
+			"releasesFailed": "リリースを読み取れませんでした",
+		},
+		Ready: func(ready int, wanted int) string {
+			return i18n.FormatNumber("ja", float64(ready)) + "/" + i18n.FormatNumber("ja", float64(wanted)) + " 準備完了"
+		},
+		ReleaseTime: func(hc string, time_ time.Time) string {
+			msgs := Messages{hc: hc}
+			return i18n.FormatDate(msgs.dated("ja"), time_, i18n.DateOptions{Date: i18n.MediumStyle}) + " " + i18n.FormatDate(msgs.dated("ja"), time_, i18n.DateOptions{Time: i18n.ShortStyle})
+		},
+		PlanDeploy: func(app string) string {
+			return app + " をデプロイ"
+		},
+		PlanRollback: func(app string, release string) string {
+			return app + " を " + release + " に戻す"
+		},
+		PlanDestroy: func(app string) string {
+			return app + " を削除"
+		},
+		ChangeCount: func(count int) string {
+			return i18n.FormatNumber("ja", float64(count)) + " 件の変更"
+		},
+		ShowNative: func(resource string) string {
+			return resource + " の元のオブジェクトを表示"
+		},
+		Apply: func(count int) string {
+			return i18n.FormatNumber("ja", float64(count)) + " 件の変更を適用"
+		},
+		TypeName: func(app string) string {
+			return "確認のため " + app + " と入力"
+		},
+	})
 }
 
 // Messages say the messages in one language, their times in the hour
@@ -67,6 +174,8 @@ var Parameters = map[string][]string{
 	"MachineDisk":                       {"free"},
 	"MachineIdle":                       {"duration"},
 	"MachineSessionsRunning":            {"count"},
+	"DeployChooseTarget":                {"app"},
+	"DeployEmptyTitle":                  {"file"},
 	"RepositorySessionDesc":             {"sessions"},
 	"RepositoryOutsideWorkspace":        {"path"},
 	"RepositoryNoWorkspace":             {"path"},
@@ -162,6 +271,8 @@ var Parameters = map[string][]string{
 	"SettingsEnabledCount":              {"count"},
 	"SettingsVersionDevelopment":        {"version"},
 	"SettingsUpToDate":                  {"version"},
+	"UsageHistoryDays":                  {"count"},
+	"UsageHistorySince":                 {"date"},
 	"ResourcesProcesses":                {"count"},
 	"ResourcesEndTitle":                 {"name"},
 	"ProfileApplied":                    {"name"},
@@ -185,6 +296,8 @@ var Parameters = map[string][]string{
 	"ProviderInstalled":                 {"provider"},
 	"MarkupNoteText":                    {"number"},
 	"MarkupNoteRemove":                  {"number"},
+	"BrowserConsoleOf":                  {"page"},
+	"BrowserConsoleErrors":              {"count"},
 	"DirSyncFailed":                     {"reason"},
 	"DirSyncSummary":                    {"copied", "updated", "deleted", "skipped"},
 	"WorkspaceRestored":                 {"title"},
@@ -297,6 +410,7 @@ var Parameters = map[string][]string{
 	"GitPRReviewPosted":                 {"count"},
 	"WorkspaceUntrustedBanner":          {"number", "repository"},
 	"GitForgeIssuesTitle":               {"forge"},
+	"ModelHandover":                     {"from", "to"},
 	"SettingsLimitsSwarmTaskCount":      {"count"},
 	"SettingsLimitsSwarmWorkerCount":    {"count"},
 	"SettingsLimitsMinutes":             {"minutes"},
@@ -334,6 +448,7 @@ var Parameters = map[string][]string{
 	"DaemonBusyKilnJobs":                {"count"},
 	"DaemonBusyOAuthFlows":              {"count"},
 	"DaemonBusyGitCommands":             {"count"},
+	"DaemonBusyDeploys":                 {"count"},
 	"DaemonBusyScheduleItem":            {"title"},
 	"DaemonBusyWorkflowItem":            {"title"},
 	"DaemonBusyMoveItem":                {"title"},
@@ -346,6 +461,7 @@ var Parameters = map[string][]string{
 	"DaemonUpdateRolledBack":            {"version"},
 	"DaemonUpdateLog":                   {"path"},
 	"QuitGuardSessionsRunning":          {"count"},
+	"QuitGuardDeploysRunning":           {"count"},
 	"QuitGuardPressAgain":               {"key"},
 	"ClusterUptime":                     {"time_"},
 	"ClusterWorkers":                    {"count"},
@@ -384,6 +500,7 @@ var Parameters = map[string][]string{
 	"OutboxSendFailed":                  {"error_"},
 	"ShareTooManyItems":                 {"count"},
 	"ComposerAttachmentTooLarge":        {"name", "limit"},
+	"ComposerAttachmentMissing":         {"name"},
 	"ComposerAttachmentFailed":          {"name", "error_"},
 	"ComposerStashFull":                 {"limit"},
 	"ComposerStashAttachments":          {"count"},
@@ -634,6 +751,8 @@ type Translation struct {
 	MachineDisk                       func(free string) string
 	MachineIdle                       func(duration string) string
 	MachineSessionsRunning            func(count int) string
+	DeployChooseTarget                func(app string) string
+	DeployEmptyTitle                  func(file string) string
 	RepositorySessionDesc             func(sessions string) string
 	RepositoryOutsideWorkspace        func(path string) string
 	RepositoryNoWorkspace             func(path string) string
@@ -729,6 +848,8 @@ type Translation struct {
 	SettingsEnabledCount              func(count string) string
 	SettingsVersionDevelopment        func(version string) string
 	SettingsUpToDate                  func(version string) string
+	UsageHistoryDays                  func(count int) string
+	UsageHistorySince                 func(date string) string
 	ResourcesProcesses                func(count int) string
 	ResourcesEndTitle                 func(name string) string
 	ProfileApplied                    func(name string) string
@@ -752,6 +873,8 @@ type Translation struct {
 	ProviderInstalled                 func(provider string) string
 	MarkupNoteText                    func(number string) string
 	MarkupNoteRemove                  func(number string) string
+	BrowserConsoleOf                  func(page string) string
+	BrowserConsoleErrors              func(count int) string
 	DirSyncFailed                     func(reason string) string
 	DirSyncSummary                    func(copied string, updated string, deleted string, skipped string) string
 	WorkspaceRestored                 func(title string) string
@@ -864,6 +987,7 @@ type Translation struct {
 	GitPRReviewPosted                 func(count int) string
 	WorkspaceUntrustedBanner          func(number string, repository string) string
 	GitForgeIssuesTitle               func(forge string) string
+	ModelHandover                     func(from string, to string) string
 	SettingsLimitsSwarmTaskCount      func(count int) string
 	SettingsLimitsSwarmWorkerCount    func(count int) string
 	SettingsLimitsMinutes             func(minutes int) string
@@ -901,6 +1025,7 @@ type Translation struct {
 	DaemonBusyKilnJobs                func(count int) string
 	DaemonBusyOAuthFlows              func(count int) string
 	DaemonBusyGitCommands             func(count int) string
+	DaemonBusyDeploys                 func(count int) string
 	DaemonBusyScheduleItem            func(title string) string
 	DaemonBusyWorkflowItem            func(title string) string
 	DaemonBusyMoveItem                func(title string) string
@@ -913,6 +1038,7 @@ type Translation struct {
 	DaemonUpdateRolledBack            func(version string) string
 	DaemonUpdateLog                   func(path string) string
 	QuitGuardSessionsRunning          func(count int) string
+	QuitGuardDeploysRunning           func(count int) string
 	QuitGuardPressAgain               func(key string) string
 	ClusterUptime                     func(time_ string) string
 	ClusterWorkers                    func(count int) string
@@ -951,6 +1077,7 @@ type Translation struct {
 	OutboxSendFailed                  func(error_ string) string
 	ShareTooManyItems                 func(count int) string
 	ComposerAttachmentTooLarge        func(name string, limit string) string
+	ComposerAttachmentMissing         func(name string) string
 	ComposerAttachmentFailed          func(name string, error_ string) string
 	ComposerStashFull                 func(limit string) string
 	ComposerStashAttachments          func(count int) string
@@ -1249,6 +1376,18 @@ const (
 	textPaneBrowser
 	textPaneScripts
 	textPaneRepository
+	textPaneDeploy
+	textDeployUnavailable
+	textDeployLoading
+	textDeployFileFailed
+	textDeployChangeTarget
+	textDeployEmptyDetail
+	textDeployConfigure
+	textDeployCopyExample
+	textDeployApplied
+	textDeployNotApplied
+	textDeployNotStopped
+	textDeployNotStoppedDetail
 	textRepositoryUnavailable
 	textRepositorySessionTitle
 	textRepositorySessionContinue
@@ -1636,6 +1775,18 @@ const (
 	textUsageRecordedSpend
 	textUsageNoSources
 	textUsageTabQuotas
+	textUsageTabHistory
+	textUsageHistoryTokens
+	textUsageHistoryCached
+	textUsageHistoryOutput
+	textUsageHistoryTurns
+	textUsageHistorySpend
+	textUsageHistoryModels
+	textUsageHistoryProjects
+	textUsageHistoryEmpty
+	textUsageHistoryNoProject
+	textUsageHistoryDefaultModel
+	textUsageHistoryNeedsUpdate
 	textUsageTabResources
 	textResourcesEmpty
 	textResourcesSortMemory
@@ -1821,6 +1972,9 @@ const (
 	textBrowserListLinks
 	textBrowserClearLogs
 	textBrowserEvalBtn
+	textBrowserConsoleAdded
+	textBrowserConsoleQuote
+	textBrowserConsoleSendErrors
 	textBrowserDevtoolsHint
 	textDirSyncTitle
 	textDirSyncLocalPlaceholder
@@ -2803,6 +2957,9 @@ const (
 	textMetadataModel
 	textMetadataModelHint
 	textMetadataModelPlaceholder
+	textMetadataRecaps
+	textMetadataRecapsHint
+	textSessionRecap
 	textMetadataInstructions
 	textMetadataInstructionsHint
 	textMetadataInstructionsPlaceholder
@@ -2813,6 +2970,9 @@ const (
 	textAutoReviewModelHint
 	textAutoReviewModelInherit
 	textAutoReviewSaveError
+	textBackupModelsTitle
+	textBackupModelsHint
+	textBackupModelsAdd
 	textSettingsLimitsTitle
 	textSettingsLimitsFooter
 	textSettingsLimitsTurnTime
@@ -3183,6 +3343,7 @@ const (
 	textShareRemoveFile
 	textShareFilesUnsupported
 	textComposerAttachmentUploading
+	textComposerAttachmentRetry
 	textComposerStash
 	textComposerStashList
 	textComposerStashDelete
@@ -3676,6 +3837,7 @@ const (
 	textChatRewindToHere
 	textEventShowMessage
 	textChatJumpToLatest
+	textChatUnreadLine
 	textMessageCopied
 	textMessageEdit
 	textMessageResend
@@ -4892,6 +5054,7 @@ const (
 	textBrowserReopenTab
 	textShortcutPromptPrevious
 	textShortcutPromptNext
+	textReferenceCopy
 	numTexts
 )
 
@@ -4953,6 +5116,18 @@ var keyOfText = [numTexts]string{
 	"paneBrowser",
 	"paneScripts",
 	"paneRepository",
+	"paneDeploy",
+	"deployUnavailable",
+	"deployLoading",
+	"deployFileFailed",
+	"deployChangeTarget",
+	"deployEmptyDetail",
+	"deployConfigure",
+	"deployCopyExample",
+	"deployApplied",
+	"deployNotApplied",
+	"deployNotStopped",
+	"deployNotStoppedDetail",
 	"repositoryUnavailable",
 	"repositorySessionTitle",
 	"repositorySessionContinue",
@@ -5340,6 +5515,18 @@ var keyOfText = [numTexts]string{
 	"usageRecordedSpend",
 	"usageNoSources",
 	"usageTabQuotas",
+	"usageTabHistory",
+	"usageHistoryTokens",
+	"usageHistoryCached",
+	"usageHistoryOutput",
+	"usageHistoryTurns",
+	"usageHistorySpend",
+	"usageHistoryModels",
+	"usageHistoryProjects",
+	"usageHistoryEmpty",
+	"usageHistoryNoProject",
+	"usageHistoryDefaultModel",
+	"usageHistoryNeedsUpdate",
 	"usageTabResources",
 	"resourcesEmpty",
 	"resourcesSortMemory",
@@ -5525,6 +5712,9 @@ var keyOfText = [numTexts]string{
 	"browserListLinks",
 	"browserClearLogs",
 	"browserEvalBtn",
+	"browserConsoleAdded",
+	"browserConsoleQuote",
+	"browserConsoleSendErrors",
 	"browserDevtoolsHint",
 	"dirSyncTitle",
 	"dirSyncLocalPlaceholder",
@@ -6507,6 +6697,9 @@ var keyOfText = [numTexts]string{
 	"metadataModel",
 	"metadataModelHint",
 	"metadataModelPlaceholder",
+	"metadataRecaps",
+	"metadataRecapsHint",
+	"sessionRecap",
 	"metadataInstructions",
 	"metadataInstructionsHint",
 	"metadataInstructionsPlaceholder",
@@ -6517,6 +6710,9 @@ var keyOfText = [numTexts]string{
 	"autoReviewModelHint",
 	"autoReviewModelInherit",
 	"autoReviewSaveError",
+	"backupModelsTitle",
+	"backupModelsHint",
+	"backupModelsAdd",
 	"settingsLimitsTitle",
 	"settingsLimitsFooter",
 	"settingsLimitsTurnTime",
@@ -6887,6 +7083,7 @@ var keyOfText = [numTexts]string{
 	"shareRemoveFile",
 	"shareFilesUnsupported",
 	"composerAttachmentUploading",
+	"composerAttachmentRetry",
 	"composerStash",
 	"composerStashList",
 	"composerStashDelete",
@@ -7380,6 +7577,7 @@ var keyOfText = [numTexts]string{
 	"chatRewindToHere",
 	"eventShowMessage",
 	"chatJumpToLatest",
+	"chatUnreadLine",
 	"messageCopied",
 	"messageEdit",
 	"messageResend",
@@ -8596,717 +8794,724 @@ var keyOfText = [numTexts]string{
 	"browserReopenTab",
 	"shortcutPromptPrevious",
 	"shortcutPromptNext",
+	"referenceCopy",
 }
 
 // textsEn are the messages without arguments in en.
-var textsEn = i18n.NewTexts("KajiScan the code your computer shows to pair with it.Dictate messages and talk in your sessions.Turn what you say into text.Connect to your computer on the same network.EnglishLanguageFollow systemWorkspacesProjectsSessionsSchedulesAutomationsPluginsSettingsNew workspaceOpen projectCommand CenterSearch workspaces, sessions, projects, or actions...Search…  >actions  @sessions  #PRs  ,settings  label: host: is:archivedNo matching commandsFilter workspaces...No workspaces yetOpen a project or create a worktree to start working with coding agents.All labelsClear label filterPinnedActiveArchivedToggle sidebarToggle explorerLocalConnectedConnecting...DisconnectedNot connected to a daemonPaired a new host from the linkConnection errorAdd hostPair deviceRemove hostOn batteryNeeds updateRestart daemonStop daemonStart daemonSwitch hostChatTerminalEditorReviewPRBrowserScriptsRepositoryNo repository view for this workspaceA session is working hereContinue anywayHeld back while a session is workingThe file changed meanwhile, so it was left aloneThe connection was lost. If your changes are missing, look in the newest stash.FilesNew tabClose tabSplit downReview side by sideClose splitStartingIdleRunningErrorClosedNeeds attentionNew sessionStopSendQueueRewindForkArchiveRegenerate titleYou chose this title. Kaji will write a new one from the first prompt, and won't keep your title.Replace titleContinue on host…Continue on another hostHostNo connected hosts. Add one under Settings → Hosts.MoveCopyThis session becomes read-only here and links to the new one.This session stays here unchanged.Measuring changes…Packing changesMove failedMove canceledCancel moveTry againThe session must be idle with nothing queued or waiting for an answer.The session's folder is not a git repository with commits.The repository has no origin remote.Repositories with Git LFS files stay on this host.Repositories with git submodules cannot move.Resolve the merge conflicts first.ReviewMirror to local checkout…Mirror to local checkoutLocal checkoutFolder of a clean checkout of this repositoryChoose…Checking the checkout…LiveOnceFollows the session's commits and edits until you stop it. Editing the checkout pauses it.Copies the workspace as it is now.Start mirrorlivesyncingapplied onceMirror pausedLocal changes detectedToo large to mirror; push the branchSync failedPauseResumeStop mirrorMore workspace actionsSplit viewOpen in external editorLabelsTasksOpen in AutomationsDeclineChecks failedMerge conflictBehind the base branchOpened by this sessionNot found, or no access with the signed-in accountRate limited; retrying laterStatus could not be readDeleteCopyNew messages wait in the queue until the limit is raised.Raise limitContinue onceNew limitminturnstokensThinkingOutputStart a conversationDescribe a task, reference files with @, or run a slash command.Ask a session to work on this workspace...ProviderModelModeThinkingAttach fileDictateStop dictationDictate · hold for a voice conversationSession configurationSlash commandsPermission requestedAllow onceAllow alwaysAlways allow this commandAsk againDenyFocus the attention slotApprove, or open the next workspaceApproveNext cardPrevious cardBack to the composerOpenType a reason and send to denyAuto review could not run, so this action needs your confirmation.Auto review never approves access to credential or key files.Auto review never approves writes to system directories.Auto review never approves commands run with elevated privileges.Auto review is unavailable, so the actions it checks need your confirmation. Choose a reviewer model in Settings, or switch to Full access to avoid interruptions at higher risk.Ask before risky toolsRead-only exploration and planningApprove safe actions, review the rest, ask only when riskyApprove every edit and commandUnifiedSplitUncommittedStagedCommitsStage allUnstage allStageUnstageDiscardCommitCommit message...Working tree cleanAdd review commentPost as PR reviewResolveReopenResolvedOutdatedSentSend comments toNew sessionSend comments to sessionClear allClear all notes?Show commentsAllLocalPRNo commentsComposerQuote in the composerQuoted in the composerTo sessionSend to new sessionSend to…Next filePrevious fileNext changePrevious changeReviewChecksAll applicable checksRun reviewSome repository checks could not be readSelect a session whose changes to reviewAdded to the review already runningReviewing changes…passedchanges requestedReviewer stopped without a verdictSend to sessionOpen in diffOpen reviewerDismissSends when the session is idleReviewerInfoWarningErrorBranchPushPullFetchAll branchesCommitsPull requestNo open pull request for this branchCreate pull requestChecksCreated pull requestFilesChangesNew fileRefreshSaveRevertUnsavedSelect a file from the explorer to editNew terminalClearKill terminalProfileBackForwardReloadMobile viewEnter URL (e.g. http://localhost:3000)GoRunStopRestartNo scripts configured for this workspaceRun or stop the projectLet a session set them upThe scripts in kaji.yaml could not be loadedProjectsNo projects yetNo archived workspacesAdd projectSelect a projectDirectory pathNameWorktree setup commandShared directoriesWorkspace cleanupUse global rulesOffCustom rulesShipBranch and pull requestPush to trunkCustom promptShip promptRemove projectProject savedNo schedules yetNew scheduleCron expressionPromptPauseResumeRun nowDeleteNo sessions yetImportGeneralAppearanceHostsProvidersChat and panesTerminalVoicePluginsKeyboard shortcutsAppearanceSystemLightDarkInterface sizeCode sizeTerminal fontSystem monospacedTerminal font sizeSame as code sizeDark colorsLight colorsKajiCursorBlockBarUnderlineBlinking cursorImport from another terminalTakes its font, cursor and, from Ghostty, its themeWorkspace tabsPress Enter to sendSend messages on Return; use Shift+Return for a newlinePrivacySend crash reportsReports go to Sentry with the app version, the system and the part of Kaji that failed. Never your code, prompts, terminal output, file paths, or project and host names.Sign in to TailscaleSign outConnecting to Tailscale…Approve this device in the Tailscale admin consoleSign in to the same tailnet as your computer first.Use HeadscaleUse TailscaleHeadscale server URLContinue in browserSign in to connect your phone over Tailscale.Tailscale is offlineHost networkThis deviceThis pairing link has no address Kaji can reach. Create a new one on the host after signing in to Tailscale.This is not a Kaji pairing link.Scan a Kaji pairing QR code.Scan QR codePairing linkCopy linkReadyNot installedAdd custom ACP providerInstall pluginNo plugins installedSaveCancelCreateConfirmCloseRenamePinUnpinOpen in new windowUndoArchive workspace?This workspace has uncommitted changes or unpushed commits. Archiving removes its worktree.This workspace has uncommitted changes. Archiving keeps its folder and files as they are.Waiting for the daemon's pairing offer…Pairing link copiedDelete item?This action cannot be undone.Welcome to KajiOne native workspace for Claude Code, Codex, OpenCode, Cursor, Kimi, Pi, and ACP coding agents.Open a projectTry interactive demo workspaceConnectShow QR code and E2EE pairing link for mobile clientsNew branchDeleteWorkflowsUsageProfiles & SkillsPromptsTunnels & HubSession automationBrowser & computer accessAll offSessionsCodeConnectionsModels & permissionsWorktrees & cleanupIntegrationsDevicesDaemonAboutLocal updateChoose Kaji source…Build and verifyUpdate Backend (no restart)Update App (restart UI)Swap backend nowRoll back backendBuilding and verifying…Restart and useRoll backOriginal versionWaiting for tasks to finish…Checking…Only build source you trust.Requires the local daemon managed by Kaji.VerifiedCommitted versionVersionOpen-source licensesSoftware UpdatesCheck for updatesUsage & QuotasReal-time rate-limit windows, billing pools, and local daemon token/cost totals across enabled usage sources.RefreshTotal SessionsTotal TokensRecorded SpendNo usage sources enabled. Enable usage plugins in Plugins.QuotasResourcesNo sessions, terminals or scripts are running.MemoryCPUNameOtherSessionTerminalScriptEndStops the session's running turn and every process it started. The conversation stays.Closes the terminal and every process running in it.Stops the script and its process group.Memory is slowing sessions downAlmost out of disk spaceMachine overloadedStopHideUntil it clearsFor 1 hourUntil tomorrowAuthor and run YAML workflows, as step lists or state machines with transitions, loops, approval gates, cron and hook triggers.Saved WorkflowsNo workflows saved yet. Load a sample or write your own YAML.Sample YAMLGate SampleYAML Workflow EditorSave YAMLExecution HistoryNo workflow runs yet.RunCancelApproval RequiredSession ProfilesSave reusable provider, model, mode, reasoning effort, and system prompt presets.New ProfileProfile name (e.g. Go Reviewer)System prompt instructions…ApplyDiscovered SkillsSKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins.No skills discovered for this workspace.Voice, Dictation & Two-Way SpeechVoice settings savedDictate prompts and hear replies aloud.Speech recognitionSystem defaultServer (Whisper)On device (X-ASR)Chinese and English. First use downloads the model and runtime.Preparing X-ASR…X-ASR is ready. Press the microphone to dictate.On-device recognition is unavailable on this platform.Two-way voice mode (auto-send dictation & speak replies)Prefer microphone + server Whisper STTTest TTSStop AudioNetwork TunnelsExpose your local Kaji daemon over HTTPS with Cloudflare Tunnel or Tailscale Funnel.Start TunnelStop TunnelHub Connected Hosts & Directory SyncRegister remote Kaji daemons to monitor health/latency and sync directories.Add HostProbe AllHost name (e.g. Mac Studio)Daemon URL (e.g. http://100.64.0.2:6767)No connected hosts registered yet.Push NotificationsManage registered mobile Expo/webhook push devices and send test alerts.Send Test PushKaji testPush notifications are working.Push device registeredNo push devices registered yet.Plugin SettingsCustom binary path (optional)Global Chat SearchSearch chats, or narrow with provider:, file:, in:title, after:3d…Type to search conversation timelines.No matching chats.TitleMessageToolFilecommit: needs commit trailers, so it filters nothing yetSearch in FilesSearch file contents…Match caseMatch whole wordUse regular expressionType to search across the workspace.No results found.Open a workspace to search its files.Searching…Invalid regular expression, searching as textWorkspace LabelsNew label name…Assign to Current WorkspaceOpen Pull RequestsNo open pull requests found.Load PRsNew TabFind in file…Replace with…ReplaceReplace AllShow KajiQuit KajiProfileSubmit AnswerCustom answer (optional)…Attach filesApprove Plan & ExecuteRequest ChangesFeedback or requested changes…Tool Call DetailsCopy OutputInputOutputFile ChangesRewind SessionConversation onlyFiles only (Git checkpoint)Both conversation and filesRewind NowRewound the conversationRewound the filesRewound the conversation and filesSubagentsModel BrowserSearch models across all providers…Import Historical SessionResume sessionRecentPRs & issuesArena…Start demoSnooze…No prompt to rewind toNo conversation to exportStarted a fresh conversationFilter sessions by title, provider, or path…Realtime Voice SessionListening…Listening… speak into your microphoneVoice dictation is on, but native speech recognition isn't available hereThinking…Speaking…End VoiceMute / UnmuteSwitch HostWorkspace DetailsNameStatusWhat is happening in this workspaceCreated in the appCreated from the CLICreated by a sessionCreated from another deviceCreated by a scheduleCreated by an arena runEdit ProjectKeyboard ShortcutsArchive (keep files)Archive & delete worktreeArchive anywayBinary path overrideInstall / UpdateInstallation OutputAttachment PreviewMark up pictureBoxArrowPenNumbered noteUndoRedoAdd to messageThe picture could not be opened.DevTools ConsoleInspect DOMList LinksClearEvalRun JavaScript expressions against the active WebView or click Inspect DOM.Cross-Host Directory Sync/local/workspace/remote/workspaceRemote host ID or name (blank = local)Push →← PullSyncing…This workspace is archived. Restore it to resume active work.Restore workspaceSome of its files may already be gone.Find in conversation…Export conversation as MarkdownConversation Markdown copied to clipboardExpandCopy HTMLVisual HTML copied to clipboardSave as…This visual is no longer availableOpen link in your browser?OpenWorkerNoneWorkingBackground workIdleThe process that runs this session. Kaji starts and ends it by itself.No worker runs for this session. Its next turn starts one if it needs it.StateCurrent turnVersionProcessAttached to daemonThe daemon runs another build. Once this worker has no work left, the next turn starts a new one.Context Window BreakdownInput tokensCached input tokensOutput tokensEstimated costCompact contextCompacting context…CompactedAuto-compactedContext window full, compactedCompaction failedCompaction canceledStarted a fresh session with the chat historyThe agent no longer had its copy of this conversation.This provider cannot compact nativelyStart a fresh session seeded with this conversation's chat history instead? The conversation stays as it is.Start fresh with a handoffAuto-compact offAuto-compactDefault (off)OffSystem DiagnosticsCopy diagnostics JSONDiagnostics report copied to clipboardAttach to chatCopy relative pathRename…Reveal in file managerSave to this computer…Save to this device…Drop files to attachImages and source files will be uploaded to the active sessionCEO StudioEnd shiftReturn to deskOff dutyAcceptance criteriaWhat will you check at sign-off?Request changesReturnedRevision notesWhat should change, and how?Send to original teamPrevious deliveryOperationsAssign workAccepted todayTo reviewCurrent stageChoose a live lead for this projectAll workDemoDeliverablesFull reportCollapseIn progressCompanyMembers · 2–64Budget · USDTeam sizes · Dev=5,QA=3LeadInvalid budget or team sizesPauses on reported cost. In-flight turns may cost more.Raise budget and resumeManageAdd memberTransferReplaceWithdrawReworkGroupRoleAssignmentSet concurrencyConfirm changePrerequisite IDs · comma separatedRestore baselineRestore deliveryRestore in new workspaceOpen restored versionCompanyProjectsTeamsSystemsPreviousNextTurnsAvg timeFailure rateMilestonesProduct planningProject hubGame designPrototype designTechnical directionVersion planningUser researchNarrative designProduction supportSchedulingQuality planningReview roomPrototype loungeEngineeringEngineering hubEngineTechnical artGame clientServers and infrastructureProfiling labToolsPlatform supportBuild operationsNetworkingIntegration roomMultiplayer labArt productionGalleryStoryboardsCharacter artEnvironment modelsVisual effectsRender labMotion captureUI designAsset librarySound effectsRecording studioScreening roomQA & publishingLaunch controlAcceptance QAStore designTest automationReleaseAnalytics controlMarketingSupport and device labLive operationsComplianceLaunch reviewPlayer labMeet leads before dispatchMinutesProject experienceplus one turn per lead and one for minutesProject libraryContinuous checksRelease workflowsMeeting agendaParallel turnsEstimated session turnsEnter 2–64 members and a parallel limit from 1 to the team size.Swarm officeKaji swarmParallel work and peer reviewMultiple model calls · Higher quota useShared boardReviewDelegate to AGYParallel work and review · High quota useEnable the Antigravity plugin and install agyRun swarmLive boardAccepted · 7 daysLatest updatesWork by floorGo heapNo model usage reportedAssigned desksOffice overviewCurrent locationFrame rate · 30 sNo assignments yetFloor capacityLiveSyncingClosedFloor mapProject boardCEO officeHire a specialistEmployee nameExpertiseAppearanceEmployee fileSave employeeManagerHome seatDeliver across teamsMeeting → Design → Engineering → Testing → Review · Up to 3 parallel engineers on Git projectsHandoffsFloor finishOakSlateSea glassPlantersAtriumExhibitionLibraryCoffee barSave for laterBacklogOpen briefConfirm deletionSave the open brief in this department first.The original project or workspace is unavailable.Verification commandRunning checksNo checks runRun in the checkout after delivery, e.g. go test ./...Checks passedCheck failedRecheckfilesResume taskProvider · blank inherits leadModel · optionalImplementationWaitingIntegratingIntegratedBlockedAfterReview & commitPull request & CIHiredActivityNext open seatAll seats filledAll employeesStaffRunningDecisionsBlockedEmployeeDepartmentMilestones acceptedReported today (USD)AvailableInboxNo pending decisionsAll productsRevise briefDepartment historyTeamFurnishingsDaylightAfter hoursGame R&DHeadquartersProductEngineeringLaunchDesignMeeting roomLoungeReceptionDataMarketingSupportOperationsSecurityWelcome back. Here is what every department is working on.How will we know it works? I’ll define the metrics, check the tracking and read the numbers.Who should hear about it? I’ll write the positioning, launch copy and an announcement draft. Nothing gets published.What will users ask? I’ll write the FAQ, troubleshooting steps and reply templates.What keeps it running? I’ll tighten the build, CI, configuration and monitoring. Nothing gets deployed.What could go wrong? I’ll review the risks, fix what is safe to fix and rank the rest.No assignment yetGoWho is it for and how should it feel? I’ll sketch the flow, screens and visual details.What do we need to decide? I’ll gather the team, weigh the options and record decisions and owners.Take a break. Everyone off duty is here. Pick someone to chat with.RestingAt workNo one is hired yet. Hire a lead in any department.Who are we building for? Give me an idea and I’ll find the right team.What should we build? I’ll split the work and check the result.What must work before release? I’ll organize testing and prepare release notes.CEO ConsoleFirst person · VOverhead · VTap to walk or meet a teammate  ·  Drag to look around  ·  WASD move  ·  F talkHiring limitDescribe a product or request a revisionCommission teamPractice folderDemo team · simulated work onlyLive sessions use the lead’s permissions and may incur provider charges.Hire on dispatchContinue in this workspaceNew productRecruitingIn productionLead reviewCEO reviewStoppedAcceptedAccept milestoneTalk to employeeStop assignmentMilestonesProduct complete · All four departments acceptedTeam deskWorks in the selected folderNew isolated worktreeWaiting for handoffYour first commission starts the company timeline.Session FleetHomeMoreSpacesSession Fleet & KanbanSupervise parallel worktree lanes, review blocked approvals, and adopt winning implementations.Active LanesKanban BoardCleanupParallel ArenaRunningNeeds InputIn ReviewDoneActive PortsParallel Worktree ArenasAdopt WinnerOpen LaneMergedInactiveLocal workLargeVerdictSizeActivityNameMeasure disk usageRun rules nowSelect allWorkspaceVerdictLast activeSizeReclaimableGitReasonNo worktrees to clean upArchivedDeleteArchiveKeepTodayCleanPR mergedInactiveFinished schedule runFinished arena lanePicked by handMain checkoutCleanup is off for this projectNo cleanup rule is onPinnedNo rule matchesActive in the last hourSession runningTerminal running a commandSetup runningSchedule run in progressAnother workspace uses this folderPull request openUnpushed commitsLocal files not in the main checkoutUnsaved work in another repository inside itCould not be searched for other repositoriesGit state unknownAlready archivedWorkspace no longer existsRetryKept branchesGit kept these branches because they are not merged. Deleting one discards the commits only it holds.TodoIn ProgressIn ReviewDoneAdd cardTitlePromptAttach filesStartOpen chatSend backWhat should change?AcceptEditMore actionsNeeds youRunningIdleStartingMove leftMove rightProjectBoardNew boardAuto-runCards in progress at onceBoard settingsNameProviderModelBase branchArchive the workspace when a card is acceptedActive-first sortHide automation-createdHide CLI-createdHide other-device workspacesCollapse nested workspacesExpand nested workspacesGroup by projectSearchDisplayBranchSourceFilter by titleManage labels…Nest child workspacesGroup by project?ApprovalQuestionLimitNoticesParallel Worktree ArenaEnter a prompt to launch the arena lanesCreate or select a base workspace firstBroadcast one prompt to multiple isolated Git worktrees simultaneously, then compare diffs and adopt the best result.Base workspace / repositoryDescribe the feature or fix to race across parallel worktree sessions…Add laneLaunch Parallel LanesSaved workspace environmentDesign ModeClick any element in the page to capture its selector, HTML, and computed CSS for your session.Pick active elementDescribe the visual tweak you want…Send to SessionPortsNo listening TCP ports detectedPreviewWorkspace Environment (.env)Automatically injected into this workspace's terminals and scripts.Add variableKEY_NAMEvalueSync .env fileMCP serversEvery session gets the tools of these servers, whatever its agent, from its next turn on. ${NAME} stands for the secret of that name.For the sessions of this project. A server replaces the one of the same name in Settings, and one that is off turns that one off.No MCP serversAdd MCP serverEdit MCP serverNameCommand or URLEnvironment variables, one per lineHeaders, one per lineLetters, digits, - and _ only; the name kaji is takenEnter a command, or a URL that starts with http:// or https://Each line needs a name and a valueTestTesting…SecretsInjected into sessions, terminals and scripts as environment variables and masked as [REDACTED:NAME] in timelines, notifications and tool results. A saved value can't be read back.Masking happens in Kaji. A model still sees a value its session prints, because the provider receives the output first.No secretsAdd secretReplaceSECRET_NAMEValueShow value while typingUpper-case letters, digits and underscoresShort values are masked wherever they appear, including normal words.All workspacesProjectWorkspaceSplit rightSplit downClose paneSwap with next paneBalance splitsZoom paneZoomedReset terminalCopy all outputCopiedDrop to insert the pathExitedRestartConnection lostIssuesNo open issues loaded (requires gh, glab, or tea signed in to this repository's forge)Start WorktreeSend Failing Checks to SessionAccessConnected clientsThis sessionPaired devicesNo paired devicesOnlineOfflineRevoke accessInvite a deviceOwnerFull control, including access and daemon settingsOperatorRun sessions, edit files and terminals, manage workspaces and automationsViewerRead workspaces, sessions, and daemon statusCustomCreate invitationCopy linkInvitation link copiedPending invitationsCancel invitationThis session can't manage accessLocalDirectDesktop appMobile appBrowserCommand lineMCP clientExternal agents (MCP)No external agents connectedConnect an external agent (MCP)…NameClaude Code on laptopRead onlyInspect workspaces, sessions, schedules, and chatsSupervisedAlso start, message, and stop sessions that ask before risky toolsFull accessAlso manage workspaces, terminals, schedules, and approval-skipping sessionsSign-in lastsCreate sign-inListen addressTunnelPlain http on a network address sends the token unencrypted. Use a tunnel or a loopback address.Copy a command now: the token is shown only once.Claude CodeCodex CLIKeep KAJI_MCP_TOKEN exported in the shell that runs CodexOther MCP clientsCopyCommand copiedExpiredCreating workspace…Starting session…Sending prompt…Load earlier messagesLoading messagesUpdating messagesReconnectingCouldn't refresh session history.RetryJump to promptNo prompts yetMark as readMark as unreadNeeds youDraftsWorkingSnoozedDoneDoneAll clearNothing needs you right now.SnoozeIn 1 hourIn 3 hoursTonightTomorrowNext weekIndefinitelyCustom…Wake nowSnooze untilTimePick a time within the next year.Needs permissionHas a questionFailedWaiting for usage limit resetReady for reviewWorkingWriting codeRunning testsCompilingReadingRunning commandWaitingSnoozedIdleMute notificationsUnmute notificationsStays in the list, without notificationsFor 1 hourUntil tomorrowAlwaysNotifications mutedColorNoneVioletSkyEmeraldOrangePinkIndigoTealRedAmberBlueNotificationsEnable notificationsReceive notifications from sessions and terminals on this deviceAll notifications are paused on this devicePlay soundPlay a sound when a notification arrivesSoundSystem defaultChimeBellPopChoose file…Preview soundCould not play the soundVolumeTest notificationSendSentNot shownKaji notifications workSessions and terminals will notify you like this.EventsSession needs permissionApprovals, plans, and questionsSession erroredWhen a session stops with an errorSession needs attentionSession finishedWhen a session completes a turnTerminal needs inputWhen an agent in a terminal is waiting for inputTerminal finishedWhen an agent in a terminal finishesPrompts from muted workspacesPermission requests and questions still notify when a workspace or session is mutedSystem permissionAllowedDenied in system settingsTurn on notifications for Kaji in System Settings › Notifications.Unavailable on this platformAllowCould not reach the daemon. Open the session to answer.This request was already handled or has changed.SessionsSessions that are running or waiting for you.Live ActivityShows running sessions by title on the Lock ScreenApprove from the Lock ScreenShows short commands there, with Allow once and DenyShows short commands there, with Allow once and Deny. They work without unlocking the phone, but only while Kaji runsWaiting for approvalWaiting for an answerFinishedSending…Not confirmed. Open Kaji to answer.while Kaji runsNo sessions runningSession toolsKaji tools for sessionsSessions launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn.OrchestrationSessions, queues and providersWorkspacesWorkspaces, scripts and terminalsSchedulesPull requestsComputerBrowserVisual repliesCharts, tables and diagrams sessions show in the chatSame as the main sessionDefaultProvider detailsEnabledDisabledUpdateUp to dateUpdate status unknownUpdateRefresh modelsCheck for updatesDiagnosticsRemoveModels shown in pickersCopyACP agentsFilter agentsAddAddedEnter a profile nameMCP servers must be a JSON objectEdit profileEdit ProfileDescriptionModelModeThinkingMCP servers (JSON)TasksBackground workShellMonitorHeartbeatBackgroundStopStopping…Archive finishedOpenArchiveDismissDetachDetach subagent?Go to workspaceOpen as workspaceParent sessionRunningIdleWaiting for resetCompletedFailedCanceledAwaiting approvalNo activity yetWaitingOpen subagent transcriptSide chatSide chatsAsk in side chatAdd to chatOpen in main viewAsk about this conversationAsk a quick question while the session keeps working.The side chat has no answer yetOpen a session to start a side chatOpen a session to compact its conversationThe AnyTLS server hung up. Check the AnyTLS password.The side chat is waiting for your answerOpen in splitToggle session splitSwapOpen in main viewUngroupNo messages yet.Message this sessionNo other session to open beside this oneWorktree setupRunningCompletedFailedNeeds approvalSetting up this worktree…Worktree setup failed.This repository's setup commands run only after you approve them.DetailsRun setupLinkedSkipped: outside the repositorySkipped: not in the main checkoutSkipped: not a directorySkipped: not ignored by gitSkipped: already in the worktreeSkipped: could not linkRun againCommands to approveThe worktree folder for this workspace is missing.This workspace is archived and its worktree was removed.Restore worktreeThe workspace folder no longer exists.The project for this workspace no longer exists.The source repository is missing, so the worktree cannot be restored.MergeSquash and mergeRebase and mergeAuto-merge with squashAuto-merge with merge commitAuto-merge with rebaseDisable auto-mergeAuto-merge enabledAuto-merge disabledCommit hook failedPush rejectedMerge stopped on conflictsRebase stopped on conflictsCherry-pick stopped on conflictsUnresolved conflictsExtra instruction (optional)Send toFix with sessionRename branchArchive workspaceShipShip this work?Session: a new sessionShippingApproveAnswerStopResolve with sessionReview changesCommit & pushCommit…PublishSend failed checks to sessionMergeArchiveMerge methodSquashMerge commitRebaseStashForce pushMore delivery actionsNot a git repositoryDetached HEADRebase firstDraftNot mergeableUp to dateNo changesNo remoteNot pushed yetOn the default branchAlready openCommitting…Pushing…Merging…Pulling…Rebasing…Stashing…PushedCommittedPulledRebasedStashedRun the Ship actionShow outputOutputCommit changesRestack commitsView commitsRestack changed the codeReset to previous HEADKeepReset to the previous HEAD?Kept the rewritten commitsBase branchClose commit diffFailed jobsNo failed job logs are available for this checkOpen in browserSend logs to sessionReviewsNo reviews or comments yetBranch vs baseHide whitespaceBinary file not shownFile too large to displayDiff size limit reached; some files show stats onlyLatest turnTurnsIn progressNo session turn with a checkpoint yetThis turn's checkpoint is no longer in the repositoryShared worktree: other sessions ran here during this turn, so their edits are includedHide testsFile orderOrder: treeOrder: importanceApply updated file orderLarge generated change not loadedBeforeAfterToo many changes; this file was not loadedLoad diffOnly test files changedChanged filesCopy pathOpen in editorView this versionRead only, as it was after this changeViewedChangedCollapse fileExpand fileExpand or collapse folderView this turn's changesActivityNo reviews or comments yetLoading activity…ChecksAdd to chatCheck outOutdatedApprovedChanges requestedCommentedReplyWrite a reply (Markdown)Send replyResolveUnresolveReviewReview summary (Markdown)CommentApproveRequest changesSubmit reviewReview submittedAllow scriptsOpen Merge RequestsNo open merge requests found.Create merge requestRun a board card in this chatGenerateGenerating…Generate commit messageCommit message, or leave blank to generatePull request title, or leave blank to generateDescribe your changes, or leave blank to generateMetadata generationThe model and instructions used for workspace titles, branch names, commit messages, and pull request draftsModel selectionAutomaticManualKaji picks a fast available modelChoose the model Kaji usesModelOnly this model is used. If it fails, Kaji does not try another modelChoose a modelInstructionsApplied to all generated metadata on this hostExample: Write in Simplified Chinese. Keep phrasing consistent across titles and commits.Unable to update metadata generationAuto reviewThe model that reviews tool requests of sessions in Auto mode when Kaji's safety rules cannot approve them on their own. Automatic uses the metadata generation modelReviewer modelA small, fast model keeps reviews within their 10 second limitAutomaticUnable to update auto reviewLimitsTime spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost; Claude reports a turn's cost when the turn ends, so its turn cost limit warns rather than stops. Other providers are limited by time, turns and tokens. Override them for one session with kaji session limits.Turn time limitStops a turn that runs longerTurn cost limitStops a turn that costs moreCost cap per sessionHolds a session's next turn until you raise its capSubagent turn budgetFor sessions another session creates without a budget; they are warned at 80%Subagent token budgetSubagent cost budgetSwarm tasksThe most parts an agent may split work into with a swarm. An agent cannot raise this.Swarm workers at onceThe most workers of one swarm that run at the same time, on all computers together. They share one provider account.OffChanged on diskFile deleted on diskThe local buffer was preserved. Choose which version to keep.The open copy is preserved.OverwriteReloadPreviewSourceReveal in filesThis file is binary and cannot be shown.This file is empty.Web preview is not available on this device.New folderDuplicateFilter files...No matching filesAddedModifiedDeletedRenamedUntrackedTerminal finishedTerminal needs inputAgent workingAgent finishedAgent needs inputRename terminalTerminal nameFind in terminalFindNo matchesNext matchPrevious matchNew terminal from profileLaunchChat sessionBlank terminalTerminal agent hooksStatus and notifications from Claude Code, Codex and OpenCode running in terminals. Installs hooks in their config files.Workspace cleanupMerged pull requestsDelete a worktree as soon as its pull request mergesInactive workspacesOffWhen inactiveArchiveDelete worktreeFinished schedule runsFinished arena lanesKeep worktrees withAny local filesUncommitted or unpushed workUncommitted changesEdit scheduleName and prompt are requiredCadenceEvery minuteEvery hourDaily 9:00Weekdays 9:00Mondays 9:00Monthly on the 1st 9:00Last day of each month 9:00Custom cronFixed intervalOnly on eventsIntervalTime zoneTargetNew session each runExisting session (heartbeat)SessionChoose the session to send the prompt toProviderModelModeThinkingMax runsRun inCurrent workspaceNew workspace per runNew worktree per runArchive when finishedPre-run checkExit 0 runs the session, exit 2 skips the runCheck timeoutSilent runsNotify only when the session asks for youWebhookOffEventsWebhook run limitPauses the schedule once reachedURLAppears once the schedule is savedLocal only; open a daemon tunnel for outside sendersSecretShow onceRotateCopy it now; it is not shown againAlready shown; rotating replaces itCopiedPull requestRun when itChangesIs mergedGets reviews or commentsHas new CI resultsChoose a webhook or a pull request to run on eventsOn eventsCompletedPausedRunningFailedSkippedQuietAlertedInterruptedStartingHealthyUnreachableStatusStoppedManaged by the appStarted outside the appUser serviceRemote hostRestartRestarting…StopStartKeep running after quitSessions keep working when Kaji is closedResource warningsWarn in the sidebar when memory, disk or CPU runs short.Manage built-in daemonApplies at next launchConfirm quit while sessions runQuitting asks twice when it would stop running sessionsKeep computer awakeOffOnWhile sessions runKeeping the computer awakeRunning workAn update restarts the daemon only after this work ends. Terminals stay open across the restart.Idle, This feature requires a newer backend daemon. Update or restart the daemon to continue.Update restarts per dayUpdates past this many daemon restarts in a day wait until the next day.Restarts as soon as the daemon is idleThis app needs the daemon restart to work fullyLetting running work finish…Restarting the daemon…It did not start last time; Restart now tries againRestart nowDismissRestart the daemon now?Restarting now stops this work:Keep daemon & quitRun as a login serviceStarts the daemon at login with launchd or systemd and restarts it after a crash, without the appRunning daemonsLoad balancerClients and workers connect only to it, and it picks the daemon for each of themDoes all work, without a load balancerActiveDrainingUpdatingWaitingFailedThe load balancer sends all work hereThe load balancer sends no work here; leaves when its scripts endStarting; the load balancer sends work here once it is readyLast changeDaemon updatesThis daemon is updated by the app that started itThis is not an official release, so it does not update itselfLooking for a newer releaseThis is the newest releaseAutomatic updates are offA local build is selected and staysThe first check runs soonUpdate nowDrainRoll backStop scriptsDrain this daemon?The load balancer moves all work to a fresh daemon of the same version. Sessions, terminals and scripts go on, and open connections reconnect.The load balancer moves all work to the previous version, and automatic updates skip the current one. Sessions, terminals and scripts go on, but your database stays as the newer version left it.LogsView logsDaemon logsNo log lines yetRefreshCopyLogs copiedOpenCopy daemon reportDaemon report copiedCommand-line toolNot installedNot included in this buildInstallUninstallkaji command installedUpdate modeAutomaticNotify onlyOffRelease channelStableBetaPairing linkSSHAnyTLSAnyTLS server or linkAnyTLS passwordCertificate fingerprint (self-signed only)Computer's address on its networkPairing link or daemon passwordSSH hostSSH portDaemon portDaemon passwordShow passwordHide passwordSSH config hostAdvancedThe daemon password is missing or wrongOr install your public key on the host:There is no public key in ~/.ssh on this computer. Create one first:Install / start KajiSetting up…Run as a serviceDoneSet upThe host's OS or CPU is not supportedNo Kaji build for the host's platform: set remote_install.url_template in config.yamlCould not get the official Kaji release for this host. Check your connection, or set remote_install.url_template in config.yamlThe host could not download KajiThe host's sshd forbids TCP forwarding (AllowTcpForwarding)The host key changed: remove the old key from known_hosts if this is expectedSSH could not verify the host's key: connect once with ssh in a terminal to see whySSH authentication failed: add your key to ssh-agent or the SSH configThe host is unreachableThe host runs work that an update would interrupt, so its daemon was not updatedThe host has a newer Kaji. Update Kaji on this computer firstSetting up Kaji failedIts sessions and terminals keep runningThis editor cannot open folders over SSHWorkspaces on this host are not reachable over SSHOther hostsConnected devicesThis deviceDisconnectDirectory, git:owner/repo, Git URL, or npm:packagePlugin sourceRun installed pluginsInstalled plugins are trusted, unsandboxed code that runs on the daemon host.InstalledBuilt-inRunningStartingFailedStoppedOffDetailsReloadPlugin reloadedPlugin installedRecent outputNo output yetHooksCan rewrite or cancel each prompt before the session receives it.Can approve or deny tool requests before auto review or you see them. Sessions in Full access never ask.Can ask an idle session to continue, at most 3 turns in a row.Check for updatesUpdateUp to dateUpdate availablePlugin updatedOnly Git and npm sources can updateColor themeDefaultActionsOpened by sessionReset viewportCopy browser host nameSession browser toolsLet sessions open, read and control browser tabs through the browser_* MCP toolsContinue after usage limits resetWhen a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resetsSend review findings automaticallyWhen a review session finishes with findings, send them to the reviewed session once it is idle. A repository's kaji.yaml review.auto_send overrides thisAuto-compact contextOnce a finished turn fills a session's context window to the threshold, compact it with the provider's native /compact before the session continuesAuto-compact thresholdAuto-compact instructionsWhat the summary must keepMuteUnmuteMutedTranscribing…Send voice mode to a voice assistant sessionVoice assistant providerLanguageLocal speech modelsDownloadRetryDeleteInstalledIn useState Machine SampleNoteOrchestration SkillsNot installedUp to dateUpdate availableInstallUpdateUninstallRemoveKeepNo session to archiveReorder messageMove to frontMove upMove downMove to endThe queue changed. Check the order and try again.Removed from queueRestore to draftsShow full messageCollapse messageEditThe message is already being sentWaiting to sendShare to KajiHostExisting sessionNew sessionWorkspaceMessageSearch sessionsNo sessions matchThe host is offline. The message waits and sends when it connects.DiscardSendRemove filefiles cannot be shared into this version of KajiAn attachment is still uploading. Send again once it is there.Stash promptStashed promptsDelete stashed promptReplace your draft?The composer already holds a draft. Replacing it discards that text.ReplaceSend optionsMore…More chat actionsStart in backgroundSend and start new sessionSteer running turnMessage sentAttachments cannot join a running turn, so the message was queuedRestore promptPaste as textQuoteReference in promptCopy prompt linkPrompt link copiedSaved promptsNew promptEditReset to defaultBuilt-inThis hostRepositoryEditedNameLowercase letters, digits and dashesTitleDescriptionTemplateVariablesFieldsAdd fieldRemove fieldLabelTypeChoices, comma-separatedDefaultRequiredTextLong textChoiceYes or noNumberNew session settingsUsed when the prompt starts a session; empty ones keep the composer's choiceComposer's choiceInsertRunOpen a workspace to run a promptSave as prompt…The prompt is removed from this host for every client.Your edits to this built-in prompt are discarded.This link's prompt holds only hidden charactersThis link names a repository Kaji cannot readOpen a project to use this prompt linkComposerEverywhereOutside text fieldsListsAttention slotsReviewDispatch barQuick taskIn every appNext rowPrevious rowOpen rowSelect rowMute or unmute rowGo to the dispatch barDone and nextDetail levelChat displayHow much of a session's work the chat showsFullCollapse tool callsCollapse turnsChat outlineShow an outline for jumping between promptsThoughtandKaji quit unexpectedly before this turn was doneView turn detailsResetMay have run outLimit reachedAccount usage limit reachedCancelResume at resetResume nowDetailsUsage restored, continued automaticallyGoalGoal pausedGoal blockedGoal limit reachedGoal waiting for usage resetTurn limit reached. Raise it to resume.Token budget reached. Raise it to resume.PauseResumeClear goalSelect a session to give it a goal/goal does not take attachments/goal <objective> sets a goal; /goal pause, resume or clear controls itUndoAbout KajiAdd projectSessionArchive project workspacesArchive with nested workspacesArchive workspaceBackCloneClone into folderInto the host's home folder (~)Close tabs to the leftClose other tabsClose tabs to the rightClose tabCopy file pathCopy resume commandCustomizeCycle themeDiscardDiscard unsaved changes?Find in paneFinishFocus mode/path/to/folder or ~/projectsChoose a folderActionsSessionArchived workspacesGroup by projectGroup by statusGroup by timeFilesNavigateWorkspace panesSidebar groupingGroup and filterTabsInterrupt sessionInwhat should the session do?Describe a taskDispatchDispatch and staySearch projects, owners, paths or branchesGroup by repository ownerOther projectsNo matching projectsDraftSearch local branchesDefault branchNo matching local branchesProject toolsProjectHostHostsAll hostsOfflineAgentWorktreeOther location…Manage projects…ReadyMore actionsTry demoLast turnReplyReply to the sessionDeny with a reasonShow all sectionsNew terminalToggle ReviewToggle TerminalWorkspace tabNew windowNextNext tabNext workspace that needs youNext workspaceNo projectNo recent sessions outside your projectsChoose a themeReview your setupChoose a projectChoose a default agentNo agents availablePairing code unavailableAdd your project or try a sample on the next step.First taskRun sample taskKaji Demo Agent will summarize a temporary project on this host. No account or API key required.Run taskUse an exampleSummarize this project and explain how to run it. Do not edit any files.This task uses your provider account and may incur charges.Finish setup to review attachments or multiple sessions on Home before sending.Default agentWelcome to KajiOpenOpen in new windowPanesParent folderScan the pairing code with Kaji or Paseo on your phone to follow your sessions away from your desk.PinnedPin workspacePress keys…Previous tabPrevious workspaceDisabledNot installedReadyProvider settingsReading session history…Record shortcutReload sessionRenameSearch repositories or owner/repoEnter a repositoryGitHub repositoryReset allReset to defaultThis session has no resume commandReveal in filesSearch filesSearching files…Search shortcutsSelectSelect allShow moreSkipSuggested from session historyCloneFolderNew folderClaudeGhosttyMidnightPure blackThemesZincUnassignUnassignedUncommitted changesUndo Done, Snooze or ArchiveSome local files could not be checkedWhat's newKeyboard shortcutsHome (was Bots)Keep previous shortcutsSession link copiedCopy session linkArchivedMentionsCommands and promptsSkillsIssues and pull requestsBotsNew botNew bot groupPersistent AI teammatesCreate a bot with its own soul, memory, work items, Look Around suggestions, and connectors.HomeItemsMemory & SoulAccessMemoryConnectors & AccessPauseResumePausedLook aroundSuggestions from Look AroundNo open suggestions yet. Run Look Around to scan read-only for next steps.AcceptDismissNeeds youNothing waiting on you right now.In progressWaitingPlannedClosedReply to wake this bot...Send replyAssign to meHand offCloseAsk this bot anything...SendNew work itemWork item title...Add itemSoul (SOUL.md)Memory (MEMORY.md)Run memory upkeepMemory tidiedMemory is already tidyUndo last memory editMemory topicsAbilities (skills)Permission modeAsk before actingAccept editsAutoFull autonomyConnectorsAdd connectorRotate keyNew webhook signing secret (shown once)Who can askOnly you can ask this bot.Allow requesterKeep only meMembersMessage group, or type @ for bots / @all...Send a message to start collaborating, or type @ to route to a specific bot or @all.From scratch24 TemplatesImport folderAllCodingReleasesSupportPlanningOpsUse templateNameHandlePurposeSource folder pathScan folderImport bot (schedules paused)Comes overStays behind (never imported)Create bot groupBotsEnable botsShow Bots in the sidebar and run proactive Look Around and memory upkeep. Disabling keeps bot folders on disk.Default permission modeDefault Look Around intervalDefault memory upkeepDailyWeeklyOffauto-generated if emptyOptional pasted reply from another bot tool...topic-slugMarkdown note...skill-slugSkill instructions (SKILL.md)...#channel or org/repoU12345 or @usernameDisplay nameLive bot sessionNew chatDelegate workerStartLooking around…Its items, suggestions, connectors and access rules are deleted. Its folder stays on disk.The group's chat history is deleted. Its member bots are kept.Clear chat history?Task for isolated git worktree worker...Active workersBot folderHand off to bot...CopyDismissOpen full chatAll botsskipped secretsredacted linesSaved SOUL.mdSaved MEMORY.mdRestored previous MEMORY.mdCopy URLEdit membersCreate a bot first to add members.Bot settingsLook Around intervalMemory upkeepGroupsOptional workspace titleCreate isolated Git worktreeRun this session on a separate branch without touching your main checkoutfeat/my-task (auto-generated if blank)Initial prompt (optional)Describe the first task for this workspace's session...Provider IDCommandServer IDDaemon versionHost machineSourceTargetSyncSwitch ProviderRemove laneTask integrationsLoaded from the active repository through gh CLI.Set LINEAR_API_TOKEN on the Kaji daemon host to show Linear tasks beside GitHub Issues.Refresh Linear tasksSet JIRA_BASE_URL, JIRA_USER, and JIRA_API_TOKEN on the daemon host to show Jira tasks.Refresh Jira tasksClone GitHubDirectoryWorktreeInspect project structureReview git diffTest permission flowStop and sendNo longer queuedCopy as new draftRecovered draftNew outputSend nowRemove queued messageRemove attachmentPR titlePR bodyDraft PRLoading changesLoading commitsRetryno answer in timeNo Git commits in this workspaceReasoningBuilt-in WebView is unavailable on this targetSTT EndpointTTS EndpointTokenWebhook URLFileClose WindowEditRedoCutPasteViewToggle Full ScreenGroup settingsReply modeSmart leadAll bots@mention onlyLead botAutoBot handoff limitOff@allWake every active bot in this groupReplyReplying toContinue 1-on-1Clear chatReplying...LeadShared folderSmart autoChatWorkShared memorySettingsSettingsRead-only archiveKeep history, shared files, and 1-on-1 handoffs without posting new messages.This group is archived (read-only). Re-enable chat in Settings or continue 1-on-1 with any bot.Shared memory (SHARED_MEMORY.md)Shared filesNo shared files yet. Save specs, checklists, or notes here for all member bots.notes.mdShared note or Markdown content...HandoffNo group work items yet. Items created by bots during group runs appear here.MainMainPrimary botCoordinate all other bots, create specialist bots, and start group chats on your behalf.Primary botNoneCopied responseRead aloudFork from hereRewind to hereShow messageJump to latestMessage copiedEdit and send againSend againYou are changing a message you sent. Sending it takes everything after it out of the conversation, and files stay as they are.Send this message again?Everything after it leaves the conversation. Files stay as they are.The session is working and stops. Everything after the message leaves the conversation. Files stay as they are.That message is no longer in the conversation. Send yours again to send it as a new one.Other messages are waiting for this session. Send or remove them first.View diffResize workspace panesCopy URLInteractive TerminalClear captureShow or hide valuesDelete labelDaily security reviewRun tests and report regressions# Shared Group Memory\n\n- Record shared decisions, conventions, and context for all bots in this group.e.g. npm installOKUnavailableErrorLocal historyNot signed in on this computerNot installedNo quota reportedSign-in expired. Open the session or sign in again.The provider is limiting how often usage can be readCould not read usage from the providerRemote desktopClose remote desktopDrag mode: dragging holds the mouse buttonScroll mode: dragging scrollsScrollDragKeyboardDismissConnecting…Cancel transferThe files are on the other computer's desktopThe files are in your downloads folderControllingDisconnectedTurn on remote controlAsk for access on the computerReconnectKaji on this computer needs an update for remote controlThis computer cannot be controlled remotelyRemote control is off on this computerThe computer has not allowed screen recording or control yetType text to sendBeing controlled remotelyDisconnectThis computer is being controlled remotelyAllow remote controlPaired devices with manage access can see this computer's screen and use its mouse and keyboardLet sessions control this computerSessions and bots can see the screen and use the mouse and keyboard; a dot at the top of the screen shows while one doesScreen recordingAccessibility: mouse and keyboardAllowedNot allowedNot neededRequestStop remote controlDesignNew designWebpageApp prototypeSlidesProject styleKeep styleDescribe what to design, who it’s for, and what they should be able to do.Describe the changes to make in a new version…GenerateNew versionImplement in projectAsk the session to change project code?Phone widthFull widthSelect elementRun prototype scriptsRefresh designsEdit HTMLWaiting for the session’s fileCannot preview this HTML file.The session stopped without this fileTry againThis file is no longer in the workspace.Clear selectionStyleFormatDesign filesOpenDesign stylesWhat will you design?ToolsNo HTML designs yetLogoProduct name, purpose and style. Name reference pictures by their path in the workspace.Show pageShow iconsExport iconsThis page has no logo that icons can be made from.DockTaskbarThe drawing area must be 0 0 1024 1024.The background layer is missing or empty.The mark’s layer is missing or empty.The background does not fill the square.The mark reaches the edge or the rounded corners.The mark leaves the area that every Android phone shows.At 16 px the mark hardly stands out from the background.BackForwardTerminal tool windowHide terminalAllSearch everywhereRule for later sessions in this project?Not neededReview as ruleTask instructionsInstructionsMCP serversThe provider also reads files of its own, such as CLAUDE.md.Apply to new tasks in…All hostsThis projectThis hostNew ruleCurrent ruleProposed ruleReasonApply to future tasksRejectReview laterThis rule changed. Select it again to compare.Task rulesDisableEnableOpen related settingsMain taskStop conditionExpected changeDestinationVerification stepDefaultRunningErrorRead-onlyObserved result or test recordPassedFailedUnverifiedVerify deliveryOriginalAdd stateEarlier revisionsSave resultsThe design or recipient changed. Reopen to verify.SkyportMission journalExploreStar GateArchiveGuild gardenObservatoryClock towerSignal houseAtelierWelcome back, CEO. Pick a project or visit the studio to put a team to work.Choose a repository for your next mission. I can also bring a new project into the archive.Meet your employees, recruit a specialist or assemble a group.Find the teams waiting for your decision and inspect their work before signing off.Open a conversation, inspect a change or work directly in your project.Plan the next shift or build a workflow for recurring missions.Connect a computer, equip your team with models or customize the controls.Return to the mapPlaces visitedSkyport explorerOrdersChoose a destinationTalkHostClick a character or press F to talk. Move with WASD and turn with Q/E.TravelInspectProduct studioRecovered reportsResource ledgerEquipmentSquadRoutesRadioThe seven lost starsWalk to the gold star in each district to hatch a flying companion.Star recoveredPip joined your partyJumpHost toolsWASD · Move     Q/E · Look     Space · Jump     M · MapA commission for the guildI can put together a crew. Choose where we’ll work, then meet Luna at the guild.Choose a baseChoose a captainMeet Ken at the atelierPrepare a commissionRead the team’s reportSeal the commissionDemo · Practice only. A team and a workspace will be created. No files will change.Start in host toolsStart in SkyportNextPreviousMoonlit festivalMorning bellsAnother commissionMeet Mira at the Star GatePlan a moonlight festival for Skyport. Split the work and bring me the team’s plan.Use the festival demoBeachSunsetDaylightWest pierSaltwind CoveBeach hutsWalk westWalk eastOpen star chartFestival lights unlockedShowroomPlan a demo route, highlights and goals.IP GalleryCurate character art, worldbuilding and exhibits.Interactive demosBuild a playable demo and check the core experience.PublishingBusiness meetingsCaféReceptionProduction hubReview milestones and pending approvals.Level designDesign mechanics, level layouts and playtest criteria.Concept artDevelop silhouettes, colors and concept sheets.Game clientImplement and verify controls, gameplay and rendering.Game serverBuild server logic and verify contracts locally.QA labReproduce issues and run regression checks.3D & animationModel, rig and animate assets, then check exports.Device labCheck input, visuals and performance across devices.Build systemsPackage QAInspect local packages, versions and integrity.Recording studioPlan voice lines, sound effects and mixing.Playtest loungePlay the current build and share feedback with your team.Import desktop OAuth JSONChoose the desktop client JSON downloaded from Google Cloud.Authorize with GoogleDisconnect on this deviceManage Google permissionsDrive · Docs · Sheets · SlidesList file metadata and create new filesRead headers, manage drafts and send after confirmationRead and create events on calendars you ownComplete authorization in your browserSelect a valid Google desktop OAuth client JSON.Authorization incomplete or expired. Reconnect and grant the selected permissions.Cannot access the system secure store.Check the form, recipient and start time.Request failed. Check Google before retrying a write.Check API enablement and account permissions in Google Cloud.Draft changed or unavailable. Review it in Gmail.Working…No recent itemsTitleNew folderStart · YYYY-MM-DD HH:mmMinutesRecipient emailSubjectMessageSave to Gmail draftsReview before sendingConfirm and sendEmail sentSaved in Gmail draftsCreated · Open in GoogleOnly remove the local connection? Existing Google files and drafts will be kept.A Meet link may take a moment to appear in Calendar.Kiln + Stage · 3D workshopExport MP4 with StageShow MP4 in folderNSGo Stage · Video coverVideo coverInstall the desktop edition with kaji-stage to render videos.Start from a templateOrbit arcadeCharacterSceneOpen GLBView in 3DLoading model…Can’t display this GLB. Use a valid model with embedded resources.Couldn’t read the model file.Workspace previews are limited to 16 MiB. Open a local copy in the design department.GLB files must be 128 MiB or smaller.3D rendering is unavailable.Zoom inZoom outReset viewBuild or inspect a local fileKiln YAML · GLB · glTF · OBJ · STLInstall Kiln locally and reopen this panel.Choose a Kiln scene, CAD, sculpt, assembly or a supported model file.Model briefFill design assignmentUse Kiln for this asset. Read kiln spec scene, author editable source and materials in a new assets/kiln subfolder, check the source, export a GLB, then check and inspect the GLB and render kiln views. Report paths, triangles, materials and draw calls. Keep existing assets intact.Editable Kiln sources, validated GLB, six-view sheet and geometry reportReveal sourceReveal outputSave GLB as…RebuildTrianglesMaterialsDraw callsBuild exceeded five minutes.Build cancelledSix-view reviewGLB savedBuild on this Mac or PCPractice mode cannot run a real design assignment.Company project1F Kickoff → 2F Planning → 4F Art → 3F Development → 5F QA, release, operations, support, analytics → 1F FinanceConfirm and queueLong-term objectiveOptional goal · one planning turn at settlementUse up to 500 characters for the objective.One planning turn uses this budget. You approve release, settlement and each new round.Settle onlyManager recommendationRoundObjective metHoldNext projectTotal reported spendNext project approvedNew budget in USD (required)Queue on the same checkout with the current team and checks. Release and settlement still require your approval.Settle and approve next projectLoad open issuesDaily rehearsal pausedCompany operationsStand-upNeeds attentionKnowledgeLimitsCompany · USD / monthDepartment · USD / monthDaily turnsTurns todayUnpriced turnsBlank removes a limit. USD totals update after each turn.Save limitsLimits savedSearch recent decisionsExport source ZIPAdd to backlogAdded to backlogA project needs your decisionProject review completeNothing pendingNo matching recordsBudget stopLead busyBlockedIn progressApprovalProposalQueuedDelegate to managerInternal reviews and repairs per stage. You approve release and finance unless you pre-approve them. No publishing.Choose a Git project, set a check command and a USD budget or turn ceiling.Manager reviewTake back controlStop current work and keep existing files. You will review each remaining stage of this project.You review each remaining stageOwner approvalRepair requestedOperating reportsNo managed projects yetMorning planDaily reviewWeekly reviewCurrent workProject budget in USD (or set a turn ceiling)Select an individual lead before delegating.Checks passedUnpriced turnsCancel this and later stagesThe general manager opens the project. Matching department heads take priority. Approve each handoff. No automatic publishing.Queue taskQueuedHoldOn holdReleaseExpediteDeferCancel orderHandoff noteDispatch errorWorkflowFinanceUnpricedGeneral managerResume safe checkpoints on restartStaff vacant leads (up to 7)Project / FromDestinationOwnerStatus / CostProject budget in USD (optional)FinancialsAvg. deliveryRevisionsFinancePeopleAdministrationReconcile project costs, variance and missing receiptsReview staffing and plan hiring and trainingPlan facilities, purchasing and office servicesSet owners, budget and acceptance criteria at kickoffTrack milestones and review decisionsDefine mechanics, levels and acceptance criteriaPrototype interactions, states and feedbackEstimate technical risks and effortScope releases and milestonesAnalyze interviews and playtest evidenceWrite branching stories and dialogueTrack production requests and dependenciesPlan sprints and staffingDefine quality gates and test casesReview proposals and record actionsPlay prototypes and gather feedbackTrack builds and integrationOptimize engine memory and renderingValidate materials, shaders and art toolsImplement client features and regression testsBuild server APIs and verify capacityProfile frame time and memoryBuild editors and automation toolsCheck platform and input compatibilityVerify pipelines and buildsReproduce latency, disconnects and desyncIntegrate client and server APIsTest multiplayer sessionsBrowse artwork and production statusPlan shots and timingCreate character concepts and turnaroundsModel environments and verify topology and texturesCreate particle and ability effectsCheck render jobs, samples and outputCapture motion and refine keyframesDesign UI components and statesAudit asset versions and referencesProduce sound effects and balance the mixRecord dialogue and check noise and levelsReview animation timing and cutsTrack QA and release readinessTest requirements and document blockersPrepare store images and campaign assetsAutomate tests and investigate failuresPrepare release candidates, notes and rollback plansCompare usage metrics with targetsPlan campaigns and channel assetsReproduce device issues and draft support repliesReview service health and recovery plansCheck compliance and release risksReview launch gates and blockersCollect player feedback and usability issuesDesktop petHide for nowDesktop pet settings…ScoutMakerPilotFounderDock iconIceMintSunsetIrisMidnightClassicTurn ceilingTurns per round, failed turns included (optional)Design checkOptional command before engineering, e.g. kiln check assets/ship.glbArt directorGame producerIndependent QAApprovedReviseNeeds reviewPlaytest reviewOptional playtest command · all 3 scores must reach 8/10Project signalsRead-only command, e.g. gh issue list --limit 20Manager signs off checked releasesPre-approved roundsFollow-up rounds on the same budget, 0–10Repairs per stageHand off to projectProject branchCovered stageTurns usedHead modelse.g. engineering=codex/gpt-6.3-astra, design=claudeTurn timeoutMinutes, no limit by defaultCheck timeoutWatch signalsWatch signals every N hours, 0–168Open draft pull requestPush the branch and open the draft?Opening draft pull request…Retry draft pull requestView pull requestExternal actions for youProposedRunningDoneFailedDismissedRunRun exactly this command?DismissActionGame studioDesign, build, illustrate and publish games.Software companyPlan, build, design and ship software products.Design agencyTurn client briefs into brands, websites and campaigns.Content studioProduce and publish videos, articles and podcasts.Demo centerPlan a demo route, key features and goals.Case studiesCollect customer stories, screenshots and results.SandboxBuild a working demo and check the core experience.Product planningProduct hubTrack roadmap progress and review decisionsProduct managementWrite requirements, user stories and acceptance criteriaPrototypingPrototype flows, states and feedbackTechnical directionAssess technical risks, effort and system designRoadmap planningScope releases and milestonesUser researchAnalyze interviews, feedback and usage evidenceRequirements writingWrite specs, edge cases and acceptance notesProgram supportTrack requests and cross-team dependenciesSprint planningPlan sprints and staffingQuality planningDefine quality gates and test casesReview roomReview proposals and record actionsIdeas loungeShare rough ideas and gather feedbackEngineeringEngineering hubTrack builds and integrationPlatform architectureDesign shared modules, data models and APIsDesign systemsBuild shared components, tokens and themesFrontendImplement screens, features and regression testsBackend servicesBuild APIs and verify capacityPerformance labProfile latency, memory and queriesDeveloper toolsBuild internal tools and automationPlatform supportCheck OS, browser and device compatibilityBuild and CIVerify pipelines and buildsSecurity engineeringReview authentication, secrets and dependenciesIntegration roomIntegrate frontend and backend APIsPairing labPair on tricky changes and review codeDesignDesign galleryBrowse designs and production statusProduct designMap journeys, screens and flowsInterface designDesign layouts, color and typographyIllustration and iconsDraw illustrations, icons and empty statesMotion designDesign transitions and micro-interactionsDesign researchTest designs, contrast and accessibilityVideo productionProduce demos, tutorials and walkthroughsUX writingWrite interface copy, help text and error messagesAsset libraryAudit asset versions and referencesSound and hapticsDesign sounds and haptic feedbackRecording studioRecord voiceovers and check noise and levelsDemo roomReview demos and gather design feedbackQA & releaseRelease controlTrack QA and release readinessAcceptance testingTest requirements and document blockersApp store listingPrepare screenshots, descriptions and previewsTest automationAutomate tests and investigate failuresRelease managementPrepare release candidates, notes and rollback plansProduct analyticsCompare usage metrics with targetsProduct marketingPlan launch messaging and channel assetsCustomer support and device labReproduce customer and device issues and draft repliesSite reliabilityReview service health and recovery plansComplianceCheck privacy, licensing and release risksRelease reviewReview launch gates and blockersBeta labCollect beta feedback and usability issuesPitch theaterPlan the pitch flow, highlights and goals.Award galleryCurate past campaigns, case films and awards.Concept labBuild a quick mockup and test the core idea.StrategyClient hubTrack client projects and review decisionsClient strategyTurn briefs into goals, audiences and success criteriaConcept designSketch ideas and moodboardsCreative directionSet the creative direction, effort and risksAccount planningPlan phases, deliverables and milestonesAudience researchAnalyze audience, market and competitor evidenceBrand narrativeWrite the brand story, voice and taglinesProject supportTrack client requests and approvalsResourcingAssign people across projects and deadlinesQuality planningDefine quality gates and review checklistsPitch roomRehearse pitches and record feedbackWorkshop loungeRun workshops and gather client inputProductionBuild hubTrack builds and deliverablesWeb developmentBuild sites, landing pages and micrositesDesign technologyPrototype interactive and immersive piecesFront-end buildBuild pages and components and run regression checksCMS and integrationsSet up the CMS, forms and third-party toolsPerformance labMeasure load times and page performanceProduction toolsBuild templates and automationPlatform supportCheck browsers, devices and email clientsBuild operationsVerify pipelines and buildsHosting and accessibilityCheck hosting, privacy and accessibilityIntegration roomIntegrate content, code and trackingPrototype labTry interactive prototypesCreative studioStudio galleryBrowse work and production statusBrand identityDesign logos, color and brand guidelinesIllustrationDraw illustrations, key visuals and icons3D and packagingModel products and design packagingMotion graphicsAnimate logos, titles and social clipsProduction labCheck renders, proofs and print outputPhotographyPlan shoots and retouch photosLayout and typographySet grids, type and page layoutsAsset libraryAudit asset versions, licenses and referencesSound designProduce music beds, effects and mixesRecording studioRecord voiceovers and check noise and levelsScreening roomWatch cuts and review timingReview & deliveryDelivery deskTrack approvals and delivery readinessProofingCheck deliverables against the brief and log blockersPortfolio and case studiesWrite case studies and portfolio pagesAutomated QATest links, devices and tracking automaticallyDeliveryPackage final files, handover notes and rollback plansCampaign analyticsCompare campaign results with targetsAgency marketingPromote the agency’s work and win new businessClient support and device labReproduce client issues on devices and draft repliesAccount operationsMonitor live work, retainers and fixesBrand complianceCheck brand rules, rights and disclosuresClient reviewReview deliverables and record client sign-offFeedback labCollect user reactions and usability issuesPremiere roomPlan the premiere lineup, highlights and goals.Back catalogCurate past series, clips and top performers.Pilot studioMake a short pilot and check the core format.EditorialEditorial hubTrack the slate and review decisionsEditorial planningDefine the angle, audience and success criteriaFormat designShape formats, segments and series structureShowrunningSet the series direction, crews and risksRelease calendarSchedule episodes and release datesAudience researchAnalyze audience interests and past performanceScriptwritingWrite scripts, outlines and interview questionsProduction supportTrack requests, sources and referencesSchedulingPlan shoots, crews and deadlinesQuality planningDefine style, accuracy and review checksWriters’ roomBreak stories and record actionsIdeas loungePitch rough ideas and gather feedbackProductionProduction hubTrack drafts, shoots and deliverablesProduction pipelinePlan ingest, edit and delivery stepsGraphics templatesBuild title, chart and thumbnail templatesEditingEdit the main piece and check it against the briefStreaming and hostingSet up feeds, players and hostingEncoding labCheck bitrates, formats and playbackProduction toolsBuild templates and automationPlatform supportCheck each platform’s specs and limitsRender operationsVerify render queues, files and exportsRights managementClear music, footage and image rightsEdit review roomReview cuts and record changesLive labRehearse live streams and check the setupPost-productionGalleryBrowse cuts and post statusStoryboardsPlan shots and timingIllustrationDraw illustrations, covers and key artSet and scene designDesign sets, backdrops and scenesVisual effectsComposite effects, titles and transitionsColor gradingGrade footage and match shotsFilmingShoot footage, interviews and b-rollTitles and captionsWrite titles, captions and translationsMedia libraryAudit file versions and referencesSound designClean dialogue, add effects and balance the mixRecording studioRecord narration and check noise and levelsScreening roomWatch cuts and review timingReview & publishingPublishing deskTrack review and publishing readinessFact checkingVerify claims, quotes and figures and log blockersChannel designDesign thumbnails, banners and social cardsAutomated checksCheck loudness, captions and metadata automaticallyPublishingSchedule releases and plan correctionsAudience analyticsCompare views and engagement with targetsPromotionPlan channels, newsletters and promotionCommunity and device labCheck playback on devices and draft replies to viewersChannel operationsMonitor feeds, uploads and channel healthStandards and complianceCheck defamation, privacy and disclosure risksPremiere reviewReview release gates and blockersViewer labCollect viewer reactions and confusion pointsChoose your languageSet up your companyCompany typeFloorsSpecialists per roomSessions write inYour languageNo limitStudioCompanyNew commissionsOfficeDefault team sizeManaged turn timeoutUnmanaged turns have no limitSwarm membersSwarm parallel turnsPractice office opensStage headsNames a company cycle gives the heads it recruitsOnly a device allowed to manage this host can change its company.This host's daemon has no company settings. Update it to change them.BackStand upLive boardView sculptureView artworkProject boardSeatView departmentCompany overviewLook closerControl RoomControlOverviewAll floorsThis floorAllThinkingAttentionErrorDoneSend command or steer…Task brief to dispatch…Directive to all active teams…DispatchBroadcastAll-HandsMoveAuto-assignSessionType reply…ReplyApproveRecheckNo matching employeesClick any employee in 3D or rosterCommand sentBroadcast sentReassignedChatInstalledEnable agentInstallation failed. Check the package manager and permissions, or run the command on the host and refresh.CLI still not found. Check the host’s PATH or set the executable in provider settings.Sign inCheck sign-inSigned inSign-in could not be confirmed. Sign in again or test the connection.Sign-in command completed. Test the connection to check model access.Run on the agent hostUse the agent’s own sign-in flow on its host, then test the connection.Test connectionSends a short test prompt to the selected model. Charges may apply.Connected · Model repliedNo response. Check sign-in, model access and the network, then retry.Request timed out. Check the network and retry.Unexpected reply. Check sign-in and model access before retrying.Model unavailable. Refresh models and choose again.Could not refresh models. Check sign-in or choose an existing model.CityCloud CaféBloom ParkPixel ArcadeNight MarketVinyl ClubObservatoryTram stopsDayNightEnterBack to streetLayer the drink in the order shown.Water a bed to flip it and its neighbors. Bloom all nine.Flip two tiles at a time. Find all three pairs.Spend exactly the coins in your purse.Play back the melody from left to right.Turn each orbit to line up three stars at the top.Stamp collectedPlay againTry againStart overEspressoMilkIceCherriesBreadPizzaStampsCouldn’t save this stamp on the device.Sound unavailableOrdersOrderAcceptAnswer requestAllowed onceDeniedAnsweredEveryoneDepartmentsCall a meetingNew branchReconnectPairPaste a pairing linkComputersAdd computerNowJust disconnectedContinueView allAnswerWants to run a commandWants to change filesAsks you a questionPlan waits for youWaits for acceptanceFailedAlways allowedApprovedAcceptedNext requestTeamNew conversationAllNeeds youRunningNewFailedSnoozedDoneLaterWorkingPin to topNothing hereTo sendWas workingYesterdayMonTueWedThuFriSatSunDiscard this task?MessageDeny and say whyWaits for your approvalView changesCommit and pushMergeHave it fixedChecks runningInterrupt nowQueueSelect textSave as a ruleFork from hereFork from this message?Go back to hereGo back to this message?PhotoCameraFileProject fileCommandPermissionsStash draftSend to a new sessionThis turnUncommittedStagedHide testsIgnore whitespaceMark as viewedWrite the messageCommit onlyThoughtSearchedOpened a web pageRan a commandStarted a sessionAccepted todayAccepted yesterdayPrevious matchNext matchModelDurationTokensCostDetailsSend nowWithdrawEditWaiting to be sentSearch stepsAlso runningKeyboardCommentCommitSpent this monthInstructions for the sessionShow allChanges to showNo terminalsWhat needs doing?StartSend to allMeetSends once connectedPick a projectOptionsFind a person or a sessionNew taskFindLaterBranchContextMemoryDepartmentChangesCommits and PREarlierOrdersGroupsOperationsHireNew botNew groupFreeSessionsNew sessionImport a sessionClean upCopiesNot pushedNot committedModelPermissionsAllBoardCompareArchivedGroup and filterSelectNothing to compareKeepYesterdayCodeSessionsConnectionConnectingLANTry againScan againAddressRemove computerNot set upModel serviceAPI typeMatch the modelService URLAPI keyLeave empty to keep the saved keyEnter the key for this serviceSet up a model service in Provider settings, then refresh.ConnectionAddressAccess codeLeave empty to keep the saved codeSet up the connection to your NSGo Bot in Provider settings, then refresh.Sign in in a terminalSigned inNot signed inSign-in could not be checkedCanvasShow namesNo swarm is painting in this workspace.The canvas could not be loaded.NodesActiveDrainingUpdatingFailedChecking…CPUMemoryLoad1 min avgAutomaticChoose the computer automaticallyNext task goes hereHas room for tasksNo automatic tasks: turned offNo automatic tasks: restartingNo automatic tasks: no answerNo automatic tasks: its daemon needs an updateNo automatic tasks: not linked to the current computerKaji looks for the newest release, and the load balancer moves all work to it. Sessions, terminals and scripts go on, and open connections reconnect.Automatic tasksAccept automatic tasksKaji starts tasks on the least busy computer. These limits keep room for the other work on this one.Sessions at onceCPU limitMemory limitFree disk space to keepDefaultOpening document…This document is password-protected or in an older Office format, so it can’t be shown.This document has no offline copy.Update Kaji on this host to save Office documents.Speaker notesChart (not shown)Picture (not shown)Object (not shown)This slide can’t be shown.This sheet can’t be shown.SheetsValue or =formulaEdit textReopen Closed Browser TabPrevious Message You SentNext Message You Sent",
+var textsEn = i18n.NewTexts("KajiScan the code your computer shows to pair with it.Dictate messages and talk in your sessions.Turn what you say into text.Connect to your computer on the same network.EnglishLanguageFollow systemWorkspacesProjectsSessionsSchedulesAutomationsPluginsSettingsNew workspaceOpen projectCommand CenterSearch workspaces, sessions, projects, or actions...Search…  >actions  @sessions  #PRs  ,settings  label: host: is:archivedNo matching commandsFilter workspaces...No workspaces yetOpen a project or create a worktree to start working with coding agents.All labelsClear label filterPinnedActiveArchivedToggle sidebarToggle explorerLocalConnectedConnecting...DisconnectedNot connected to a daemonPaired a new host from the linkConnection errorAdd hostPair deviceRemove hostOn batteryNeeds updateRestart daemonStop daemonStart daemonSwitch hostChatTerminalEditorReviewPRBrowserScriptsRepositoryDeployNo deploys for this workspaceReading the deploy targetsThe deploy targets could not be readChoose another targetIt names the container image to run and the servers it goes to: Kubernetes, Fly.io, Railway or your own with Docker. Passwords stay in Secrets.Let a session write itCopy the exampleChanges appliedCould not finish the changesThe deploy may still be runningKaji's daemon did not confirm that it stopped. Check what runs before you deploy again.No repository view for this workspaceA session is working hereContinue anywayHeld back while a session is workingThe file changed meanwhile, so it was left aloneThe connection was lost. If your changes are missing, look in the newest stash.FilesNew tabClose tabSplit downReview side by sideClose splitStartingIdleRunningErrorClosedNeeds attentionNew sessionStopSendQueueRewindForkArchiveRegenerate titleYou chose this title. Kaji will write a new one from the first prompt, and won't keep your title.Replace titleContinue on host…Continue on another hostHostNo connected hosts. Add one under Settings → Hosts.MoveCopyThis session becomes read-only here and links to the new one.This session stays here unchanged.Measuring changes…Packing changesMove failedMove canceledCancel moveTry againThe session must be idle with nothing queued or waiting for an answer.The session's folder is not a git repository with commits.The repository has no origin remote.Repositories with Git LFS files stay on this host.Repositories with git submodules cannot move.Resolve the merge conflicts first.ReviewMirror to local checkout…Mirror to local checkoutLocal checkoutFolder of a clean checkout of this repositoryChoose…Checking the checkout…LiveOnceFollows the session's commits and edits until you stop it. Editing the checkout pauses it.Copies the workspace as it is now.Start mirrorlivesyncingapplied onceMirror pausedLocal changes detectedToo large to mirror; push the branchSync failedPauseResumeStop mirrorMore workspace actionsSplit viewOpen in external editorLabelsTasksOpen in AutomationsDeclineChecks failedMerge conflictBehind the base branchOpened by this sessionNot found, or no access with the signed-in accountRate limited; retrying laterStatus could not be readDeleteCopyNew messages wait in the queue until the limit is raised.Raise limitContinue onceNew limitminturnstokensThinkingOutputStart a conversationDescribe a task, reference files with @, or run a slash command.Ask a session to work on this workspace...ProviderModelModeThinkingAttach fileDictateStop dictationDictate · hold for a voice conversationSession configurationSlash commandsPermission requestedAllow onceAllow alwaysAlways allow this commandAsk againDenyFocus the attention slotApprove, or open the next workspaceApproveNext cardPrevious cardBack to the composerOpenType a reason and send to denyAuto review could not run, so this action needs your confirmation.Auto review never approves access to credential or key files.Auto review never approves writes to system directories.Auto review never approves commands run with elevated privileges.Auto review is unavailable, so the actions it checks need your confirmation. Choose a reviewer model in Settings, or switch to Full access to avoid interruptions at higher risk.Ask before risky toolsRead-only exploration and planningApprove safe actions, review the rest, ask only when riskyApprove every edit and commandUnifiedSplitUncommittedStagedCommitsStage allUnstage allStageUnstageDiscardCommitCommit message...Working tree cleanAdd review commentPost as PR reviewResolveReopenResolvedOutdatedSentSend comments toNew sessionSend comments to sessionClear allClear all notes?Show commentsAllLocalPRNo commentsComposerQuote in the composerQuoted in the composerTo sessionSend to new sessionSend to…Next filePrevious fileNext changePrevious changeReviewChecksAll applicable checksRun reviewSome repository checks could not be readSelect a session whose changes to reviewAdded to the review already runningReviewing changes…passedchanges requestedReviewer stopped without a verdictSend to sessionOpen in diffOpen reviewerDismissSends when the session is idleReviewerInfoWarningErrorBranchPushPullFetchAll branchesCommitsPull requestNo open pull request for this branchCreate pull requestChecksCreated pull requestFilesChangesNew fileRefreshSaveRevertUnsavedSelect a file from the explorer to editNew terminalClearKill terminalProfileBackForwardReloadMobile viewEnter URL (e.g. http://localhost:3000)GoRunStopRestartNo scripts configured for this workspaceRun or stop the projectLet a session set them upThe scripts in kaji.yaml could not be loadedProjectsNo projects yetNo archived workspacesAdd projectSelect a projectDirectory pathNameWorktree setup commandShared directoriesWorkspace cleanupUse global rulesOffCustom rulesShipBranch and pull requestPush to trunkCustom promptShip promptRemove projectProject savedNo schedules yetNew scheduleCron expressionPromptPauseResumeRun nowDeleteNo sessions yetImportGeneralAppearanceHostsProvidersChat and panesTerminalVoicePluginsKeyboard shortcutsAppearanceSystemLightDarkInterface sizeCode sizeTerminal fontSystem monospacedTerminal font sizeSame as code sizeDark colorsLight colorsKajiCursorBlockBarUnderlineBlinking cursorImport from another terminalTakes its font, cursor and, from Ghostty, its themeWorkspace tabsPress Enter to sendSend messages on Return; use Shift+Return for a newlinePrivacySend crash reportsReports go to Sentry with the app version, the system and the part of Kaji that failed. Never your code, prompts, terminal output, file paths, or project and host names.Sign in to TailscaleSign outConnecting to Tailscale…Approve this device in the Tailscale admin consoleSign in to the same tailnet as your computer first.Use HeadscaleUse TailscaleHeadscale server URLContinue in browserSign in to connect your phone over Tailscale.Tailscale is offlineHost networkThis deviceThis pairing link has no address Kaji can reach. Create a new one on the host after signing in to Tailscale.This is not a Kaji pairing link.Scan a Kaji pairing QR code.Scan QR codePairing linkCopy linkReadyNot installedAdd custom ACP providerInstall pluginNo plugins installedSaveCancelCreateConfirmCloseRenamePinUnpinOpen in new windowUndoArchive workspace?This workspace has uncommitted changes or unpushed commits. Archiving removes its worktree.This workspace has uncommitted changes. Archiving keeps its folder and files as they are.Waiting for the daemon's pairing offer…Pairing link copiedDelete item?This action cannot be undone.Welcome to KajiOne native workspace for Claude Code, Codex, OpenCode, Cursor, Kimi, Pi, and ACP coding agents.Open a projectTry interactive demo workspaceConnectShow QR code and E2EE pairing link for mobile clientsNew branchDeleteWorkflowsUsageProfiles & SkillsPromptsTunnels & HubSession automationBrowser & computer accessAll offSessionsCodeConnectionsModels & permissionsWorktrees & cleanupIntegrationsDevicesDaemonAboutLocal updateChoose Kaji source…Build and verifyUpdate Backend (no restart)Update App (restart UI)Swap backend nowRoll back backendBuilding and verifying…Restart and useRoll backOriginal versionWaiting for tasks to finish…Checking…Only build source you trust.Requires the local daemon managed by Kaji.VerifiedCommitted versionVersionOpen-source licensesSoftware UpdatesCheck for updatesUsage & QuotasReal-time rate-limit windows, billing pools, and local daemon token/cost totals across enabled usage sources.RefreshTotal SessionsTotal TokensRecorded SpendNo usage sources enabled. Enable usage plugins in Plugins.QuotasHistoryTokensCached inputOutputTurnsSpendModelsProjectsNo turn ended in these days.No projectDefault modelUpdate this host to see its usage history.ResourcesNo sessions, terminals or scripts are running.MemoryCPUNameOtherSessionTerminalScriptEndStops the session's running turn and every process it started. The conversation stays.Closes the terminal and every process running in it.Stops the script and its process group.Memory is slowing sessions downAlmost out of disk spaceMachine overloadedStopHideUntil it clearsFor 1 hourUntil tomorrowAuthor and run YAML workflows, as step lists or state machines with transitions, loops, approval gates, cron and hook triggers.Saved WorkflowsNo workflows saved yet. Load a sample or write your own YAML.Sample YAMLGate SampleYAML Workflow EditorSave YAMLExecution HistoryNo workflow runs yet.RunCancelApproval RequiredSession ProfilesSave reusable provider, model, mode, reasoning effort, and system prompt presets.New ProfileProfile name (e.g. Go Reviewer)System prompt instructions…ApplyDiscovered SkillsSKILL.md skills loaded from workspace, ~/.claude/skills, ~/.codex/skills, and built-ins.No skills discovered for this workspace.Voice, Dictation & Two-Way SpeechVoice settings savedDictate prompts and hear replies aloud.Speech recognitionSystem defaultServer (Whisper)On device (X-ASR)Chinese and English. First use downloads the model and runtime.Preparing X-ASR…X-ASR is ready. Press the microphone to dictate.On-device recognition is unavailable on this platform.Two-way voice mode (auto-send dictation & speak replies)Prefer microphone + server Whisper STTTest TTSStop AudioNetwork TunnelsExpose your local Kaji daemon over HTTPS with Cloudflare Tunnel or Tailscale Funnel.Start TunnelStop TunnelHub Connected Hosts & Directory SyncRegister remote Kaji daemons to monitor health/latency and sync directories.Add HostProbe AllHost name (e.g. Mac Studio)Daemon URL (e.g. http://100.64.0.2:6767)No connected hosts registered yet.Push NotificationsManage registered mobile Expo/webhook push devices and send test alerts.Send Test PushKaji testPush notifications are working.Push device registeredNo push devices registered yet.Plugin SettingsCustom binary path (optional)Global Chat SearchSearch chats, or narrow with provider:, file:, in:title, after:3d…Type to search conversation timelines.No matching chats.TitleMessageToolFilecommit: needs commit trailers, so it filters nothing yetSearch in FilesSearch file contents…Match caseMatch whole wordUse regular expressionType to search across the workspace.No results found.Open a workspace to search its files.Searching…Invalid regular expression, searching as textWorkspace LabelsNew label name…Assign to Current WorkspaceOpen Pull RequestsNo open pull requests found.Load PRsNew TabFind in file…Replace with…ReplaceReplace AllShow KajiQuit KajiProfileSubmit AnswerCustom answer (optional)…Attach filesApprove Plan & ExecuteRequest ChangesFeedback or requested changes…Tool Call DetailsCopy OutputInputOutputFile ChangesRewind SessionConversation onlyFiles only (Git checkpoint)Both conversation and filesRewind NowRewound the conversationRewound the filesRewound the conversation and filesSubagentsModel BrowserSearch models across all providers…Import Historical SessionResume sessionRecentPRs & issuesArena…Start demoSnooze…No prompt to rewind toNo conversation to exportStarted a fresh conversationFilter sessions by title, provider, or path…Realtime Voice SessionListening…Listening… speak into your microphoneVoice dictation is on, but native speech recognition isn't available hereThinking…Speaking…End VoiceMute / UnmuteSwitch HostWorkspace DetailsNameStatusWhat is happening in this workspaceCreated in the appCreated from the CLICreated by a sessionCreated from another deviceCreated by a scheduleCreated by an arena runEdit ProjectKeyboard ShortcutsArchive (keep files)Archive & delete worktreeArchive anywayBinary path overrideInstall / UpdateInstallation OutputAttachment PreviewMark up pictureBoxArrowPenNumbered noteUndoRedoAdd to messageThe picture could not be opened.DevTools ConsoleInspect DOMList LinksClearEvalAdded to your messageAdd to messageAdd errors to messageRun JavaScript expressions against the active WebView or click Inspect DOM.Cross-Host Directory Sync/local/workspace/remote/workspaceRemote host ID or name (blank = local)Push →← PullSyncing…This workspace is archived. Restore it to resume active work.Restore workspaceSome of its files may already be gone.Find in conversation…Export conversation as MarkdownConversation Markdown copied to clipboardExpandCopy HTMLVisual HTML copied to clipboardSave as…This visual is no longer availableOpen link in your browser?OpenWorkerNoneWorkingBackground workIdleThe process that runs this session. Kaji starts and ends it by itself.No worker runs for this session. Its next turn starts one if it needs it.StateCurrent turnVersionProcessAttached to daemonThe daemon runs another build. Once this worker has no work left, the next turn starts a new one.Context Window BreakdownInput tokensCached input tokensOutput tokensEstimated costCompact contextCompacting context…CompactedAuto-compactedContext window full, compactedCompaction failedCompaction canceledStarted a fresh session with the chat historyThe agent no longer had its copy of this conversation.This provider cannot compact nativelyStart a fresh session seeded with this conversation's chat history instead? The conversation stays as it is.Start fresh with a handoffAuto-compact offAuto-compactDefault (off)OffSystem DiagnosticsCopy diagnostics JSONDiagnostics report copied to clipboardAttach to chatCopy relative pathRename…Reveal in file managerSave to this computer…Save to this device…Drop files to attachImages and source files will be uploaded to the active sessionCEO StudioEnd shiftReturn to deskOff dutyAcceptance criteriaWhat will you check at sign-off?Request changesReturnedRevision notesWhat should change, and how?Send to original teamPrevious deliveryOperationsAssign workAccepted todayTo reviewCurrent stageChoose a live lead for this projectAll workDemoDeliverablesFull reportCollapseIn progressCompanyMembers · 2–64Budget · USDTeam sizes · Dev=5,QA=3LeadInvalid budget or team sizesPauses on reported cost. In-flight turns may cost more.Raise budget and resumeManageAdd memberTransferReplaceWithdrawReworkGroupRoleAssignmentSet concurrencyConfirm changePrerequisite IDs · comma separatedRestore baselineRestore deliveryRestore in new workspaceOpen restored versionCompanyProjectsTeamsSystemsPreviousNextTurnsAvg timeFailure rateMilestonesProduct planningProject hubGame designPrototype designTechnical directionVersion planningUser researchNarrative designProduction supportSchedulingQuality planningReview roomPrototype loungeEngineeringEngineering hubEngineTechnical artGame clientServers and infrastructureProfiling labToolsPlatform supportBuild operationsNetworkingIntegration roomMultiplayer labArt productionGalleryStoryboardsCharacter artEnvironment modelsVisual effectsRender labMotion captureUI designAsset librarySound effectsRecording studioScreening roomQA & publishingLaunch controlAcceptance QAStore designTest automationReleaseAnalytics controlMarketingSupport and device labLive operationsComplianceLaunch reviewPlayer labMeet leads before dispatchMinutesProject experienceplus one turn per lead and one for minutesProject libraryContinuous checksRelease workflowsMeeting agendaParallel turnsEstimated session turnsEnter 2–64 members and a parallel limit from 1 to the team size.Swarm officeKaji swarmParallel work and peer reviewMultiple model calls · Higher quota useShared boardReviewDelegate to AGYParallel work and review · High quota useEnable the Antigravity plugin and install agyRun swarmLive boardAccepted · 7 daysLatest updatesWork by floorGo heapNo model usage reportedAssigned desksOffice overviewCurrent locationFrame rate · 30 sNo assignments yetFloor capacityLiveSyncingClosedFloor mapProject boardCEO officeHire a specialistEmployee nameExpertiseAppearanceEmployee fileSave employeeManagerHome seatDeliver across teamsMeeting → Design → Engineering → Testing → Review · Up to 3 parallel engineers on Git projectsHandoffsFloor finishOakSlateSea glassPlantersAtriumExhibitionLibraryCoffee barSave for laterBacklogOpen briefConfirm deletionSave the open brief in this department first.The original project or workspace is unavailable.Verification commandRunning checksNo checks runRun in the checkout after delivery, e.g. go test ./...Checks passedCheck failedRecheckfilesResume taskProvider · blank inherits leadModel · optionalImplementationWaitingIntegratingIntegratedBlockedAfterReview & commitPull request & CIHiredActivityNext open seatAll seats filledAll employeesStaffRunningDecisionsBlockedEmployeeDepartmentMilestones acceptedReported today (USD)AvailableInboxNo pending decisionsAll productsRevise briefDepartment historyTeamFurnishingsDaylightAfter hoursGame R&DHeadquartersProductEngineeringLaunchDesignMeeting roomLoungeReceptionDataMarketingSupportOperationsSecurityWelcome back. Here is what every department is working on.How will we know it works? I’ll define the metrics, check the tracking and read the numbers.Who should hear about it? I’ll write the positioning, launch copy and an announcement draft. Nothing gets published.What will users ask? I’ll write the FAQ, troubleshooting steps and reply templates.What keeps it running? I’ll tighten the build, CI, configuration and monitoring. Nothing gets deployed.What could go wrong? I’ll review the risks, fix what is safe to fix and rank the rest.No assignment yetGoWho is it for and how should it feel? I’ll sketch the flow, screens and visual details.What do we need to decide? I’ll gather the team, weigh the options and record decisions and owners.Take a break. Everyone off duty is here. Pick someone to chat with.RestingAt workNo one is hired yet. Hire a lead in any department.Who are we building for? Give me an idea and I’ll find the right team.What should we build? I’ll split the work and check the result.What must work before release? I’ll organize testing and prepare release notes.CEO ConsoleFirst person · VOverhead · VTap to walk or meet a teammate  ·  Drag to look around  ·  WASD move  ·  F talkHiring limitDescribe a product or request a revisionCommission teamPractice folderDemo team · simulated work onlyLive sessions use the lead’s permissions and may incur provider charges.Hire on dispatchContinue in this workspaceNew productRecruitingIn productionLead reviewCEO reviewStoppedAcceptedAccept milestoneTalk to employeeStop assignmentMilestonesProduct complete · All four departments acceptedTeam deskWorks in the selected folderNew isolated worktreeWaiting for handoffYour first commission starts the company timeline.Session FleetHomeMoreSpacesSession Fleet & KanbanSupervise parallel worktree lanes, review blocked approvals, and adopt winning implementations.Active LanesKanban BoardCleanupParallel ArenaRunningNeeds InputIn ReviewDoneActive PortsParallel Worktree ArenasAdopt WinnerOpen LaneMergedInactiveLocal workLargeVerdictSizeActivityNameMeasure disk usageRun rules nowSelect allWorkspaceVerdictLast activeSizeReclaimableGitReasonNo worktrees to clean upArchivedDeleteArchiveKeepTodayCleanPR mergedInactiveFinished schedule runFinished arena lanePicked by handMain checkoutCleanup is off for this projectNo cleanup rule is onPinnedNo rule matchesActive in the last hourSession runningTerminal running a commandSetup runningSchedule run in progressAnother workspace uses this folderPull request openUnpushed commitsLocal files not in the main checkoutUnsaved work in another repository inside itCould not be searched for other repositoriesGit state unknownAlready archivedWorkspace no longer existsRetryKept branchesGit kept these branches because they are not merged. Deleting one discards the commits only it holds.TodoIn ProgressIn ReviewDoneAdd cardTitlePromptAttach filesStartOpen chatSend backWhat should change?AcceptEditMore actionsNeeds youRunningIdleStartingMove leftMove rightProjectBoardNew boardAuto-runCards in progress at onceBoard settingsNameProviderModelBase branchArchive the workspace when a card is acceptedActive-first sortHide automation-createdHide CLI-createdHide other-device workspacesCollapse nested workspacesExpand nested workspacesGroup by projectSearchDisplayBranchSourceFilter by titleManage labels…Nest child workspacesGroup by project?ApprovalQuestionLimitNoticesParallel Worktree ArenaEnter a prompt to launch the arena lanesCreate or select a base workspace firstBroadcast one prompt to multiple isolated Git worktrees simultaneously, then compare diffs and adopt the best result.Base workspace / repositoryDescribe the feature or fix to race across parallel worktree sessions…Add laneLaunch Parallel LanesSaved workspace environmentDesign ModeClick any element in the page to capture its selector, HTML, and computed CSS for your session.Pick active elementDescribe the visual tweak you want…Send to SessionPortsNo listening TCP ports detectedPreviewWorkspace Environment (.env)Automatically injected into this workspace's terminals and scripts.Add variableKEY_NAMEvalueSync .env fileMCP serversEvery session gets the tools of these servers, whatever its agent, from its next turn on. ${NAME} stands for the secret of that name.For the sessions of this project. A server replaces the one of the same name in Settings, and one that is off turns that one off.No MCP serversAdd MCP serverEdit MCP serverNameCommand or URLEnvironment variables, one per lineHeaders, one per lineLetters, digits, - and _ only; the name kaji is takenEnter a command, or a URL that starts with http:// or https://Each line needs a name and a valueTestTesting…SecretsInjected into sessions, terminals and scripts as environment variables and masked as [REDACTED:NAME] in timelines, notifications and tool results. A saved value can't be read back.Masking happens in Kaji. A model still sees a value its session prints, because the provider receives the output first.No secretsAdd secretReplaceSECRET_NAMEValueShow value while typingUpper-case letters, digits and underscoresShort values are masked wherever they appear, including normal words.All workspacesProjectWorkspaceSplit rightSplit downClose paneSwap with next paneBalance splitsZoom paneZoomedReset terminalCopy all outputCopiedDrop to insert the pathExitedRestartConnection lostIssuesNo open issues loaded (requires gh, glab, or tea signed in to this repository's forge)Start WorktreeSend Failing Checks to SessionAccessConnected clientsThis sessionPaired devicesNo paired devicesOnlineOfflineRevoke accessInvite a deviceOwnerFull control, including access and daemon settingsOperatorRun sessions, edit files and terminals, manage workspaces and automationsViewerRead workspaces, sessions, and daemon statusCustomCreate invitationCopy linkInvitation link copiedPending invitationsCancel invitationThis session can't manage accessLocalDirectDesktop appMobile appBrowserCommand lineMCP clientExternal agents (MCP)No external agents connectedConnect an external agent (MCP)…NameClaude Code on laptopRead onlyInspect workspaces, sessions, schedules, and chatsSupervisedAlso start, message, and stop sessions that ask before risky toolsFull accessAlso manage workspaces, terminals, schedules, and approval-skipping sessionsSign-in lastsCreate sign-inListen addressTunnelPlain http on a network address sends the token unencrypted. Use a tunnel or a loopback address.Copy a command now: the token is shown only once.Claude CodeCodex CLIKeep KAJI_MCP_TOKEN exported in the shell that runs CodexOther MCP clientsCopyCommand copiedExpiredCreating workspace…Starting session…Sending prompt…Load earlier messagesLoading messagesUpdating messagesReconnectingCouldn't refresh session history.RetryJump to promptNo prompts yetMark as readMark as unreadNeeds youDraftsWorkingSnoozedDoneDoneAll clearNothing needs you right now.SnoozeIn 1 hourIn 3 hoursTonightTomorrowNext weekIndefinitelyCustom…Wake nowSnooze untilTimePick a time within the next year.Needs permissionHas a questionFailedWaiting for usage limit resetReady for reviewWorkingWriting codeRunning testsCompilingReadingRunning commandWaitingSnoozedIdleMute notificationsUnmute notificationsStays in the list, without notificationsFor 1 hourUntil tomorrowAlwaysNotifications mutedColorNoneVioletSkyEmeraldOrangePinkIndigoTealRedAmberBlueNotificationsEnable notificationsReceive notifications from sessions and terminals on this deviceAll notifications are paused on this devicePlay soundPlay a sound when a notification arrivesSoundSystem defaultChimeBellPopChoose file…Preview soundCould not play the soundVolumeTest notificationSendSentNot shownKaji notifications workSessions and terminals will notify you like this.EventsSession needs permissionApprovals, plans, and questionsSession erroredWhen a session stops with an errorSession needs attentionSession finishedWhen a session completes a turnTerminal needs inputWhen an agent in a terminal is waiting for inputTerminal finishedWhen an agent in a terminal finishesPrompts from muted workspacesPermission requests and questions still notify when a workspace or session is mutedSystem permissionAllowedDenied in system settingsTurn on notifications for Kaji in System Settings › Notifications.Unavailable on this platformAllowCould not reach the daemon. Open the session to answer.This request was already handled or has changed.SessionsSessions that are running or waiting for you.Live ActivityShows running sessions by title on the Lock ScreenApprove from the Lock ScreenShows short commands there, with Allow once and DenyShows short commands there, with Allow once and Deny. They work without unlocking the phone, but only while Kaji runsWaiting for approvalWaiting for an answerFinishedSending…Not confirmed. Open Kaji to answer.while Kaji runsNo sessions runningSession toolsKaji tools for sessionsSessions launched by Kaji can create subagents and manage workspaces, terminals and schedules. Takes effect on the next turn.OrchestrationSessions, queues and providersWorkspacesWorkspaces, scripts and terminalsSchedulesPull requestsComputerBrowserVisual repliesCharts, tables and diagrams sessions show in the chatSame as the main sessionDefaultProvider detailsEnabledDisabledUpdateUp to dateUpdate status unknownUpdateRefresh modelsCheck for updatesDiagnosticsRemoveModels shown in pickersCopyACP agentsFilter agentsAddAddedEnter a profile nameMCP servers must be a JSON objectEdit profileEdit ProfileDescriptionModelModeThinkingMCP servers (JSON)TasksBackground workShellMonitorHeartbeatBackgroundStopStopping…Archive finishedOpenArchiveDismissDetachDetach subagent?Go to workspaceOpen as workspaceParent sessionRunningIdleWaiting for resetCompletedFailedCanceledAwaiting approvalNo activity yetWaitingOpen subagent transcriptSide chatSide chatsAsk in side chatAdd to chatOpen in main viewAsk about this conversationAsk a quick question while the session keeps working.The side chat has no answer yetOpen a session to start a side chatOpen a session to compact its conversationThe AnyTLS server hung up. Check the AnyTLS password.The side chat is waiting for your answerOpen in splitToggle session splitSwapOpen in main viewUngroupNo messages yet.Message this sessionNo other session to open beside this oneWorktree setupRunningCompletedFailedNeeds approvalSetting up this worktree…Worktree setup failed.This repository's setup commands run only after you approve them.DetailsRun setupLinkedSkipped: outside the repositorySkipped: not in the main checkoutSkipped: not a directorySkipped: not ignored by gitSkipped: already in the worktreeSkipped: could not linkRun againCommands to approveThe worktree folder for this workspace is missing.This workspace is archived and its worktree was removed.Restore worktreeThe workspace folder no longer exists.The project for this workspace no longer exists.The source repository is missing, so the worktree cannot be restored.MergeSquash and mergeRebase and mergeAuto-merge with squashAuto-merge with merge commitAuto-merge with rebaseDisable auto-mergeAuto-merge enabledAuto-merge disabledCommit hook failedPush rejectedMerge stopped on conflictsRebase stopped on conflictsCherry-pick stopped on conflictsUnresolved conflictsExtra instruction (optional)Send toFix with sessionRename branchArchive workspaceShipShip this work?Session: a new sessionShippingApproveAnswerStopResolve with sessionReview changesCommit & pushCommit…PublishSend failed checks to sessionMergeArchiveMerge methodSquashMerge commitRebaseStashForce pushMore delivery actionsNot a git repositoryDetached HEADRebase firstDraftNot mergeableUp to dateNo changesNo remoteNot pushed yetOn the default branchAlready openCommitting…Pushing…Merging…Pulling…Rebasing…Stashing…PushedCommittedPulledRebasedStashedRun the Ship actionShow outputOutputCommit changesRestack commitsView commitsRestack changed the codeReset to previous HEADKeepReset to the previous HEAD?Kept the rewritten commitsBase branchClose commit diffFailed jobsNo failed job logs are available for this checkOpen in browserSend logs to sessionReviewsNo reviews or comments yetBranch vs baseHide whitespaceBinary file not shownFile too large to displayDiff size limit reached; some files show stats onlyLatest turnTurnsIn progressNo session turn with a checkpoint yetThis turn's checkpoint is no longer in the repositoryShared worktree: other sessions ran here during this turn, so their edits are includedHide testsFile orderOrder: treeOrder: importanceApply updated file orderLarge generated change not loadedBeforeAfterToo many changes; this file was not loadedLoad diffOnly test files changedChanged filesCopy pathOpen in editorView this versionRead only, as it was after this changeViewedChangedCollapse fileExpand fileExpand or collapse folderView this turn's changesActivityNo reviews or comments yetLoading activity…ChecksAdd to chatCheck outOutdatedApprovedChanges requestedCommentedReplyWrite a reply (Markdown)Send replyResolveUnresolveReviewReview summary (Markdown)CommentApproveRequest changesSubmit reviewReview submittedAllow scriptsOpen Merge RequestsNo open merge requests found.Create merge requestRun a board card in this chatGenerateGenerating…Generate commit messageCommit message, or leave blank to generatePull request title, or leave blank to generateDescribe your changes, or leave blank to generateMetadata generationThe model and instructions used for workspace titles, branch names, commit messages, pull request drafts, and recapsModel selectionAutomaticManualKaji picks a fast available modelChoose the model Kaji usesModelOnly this model is used. If it fails, Kaji does not try another modelChoose a modelRecap when you come backOne or two sentences on where a session stands when you open it after it was quiet for five minutesRecapInstructionsApplied to all generated metadata on this hostExample: Write in Simplified Chinese. Keep phrasing consistent across titles and commits.Unable to update metadata generationAuto reviewThe model that reviews tool requests of sessions in Auto mode when Kaji's safety rules cannot approve them on their own. Automatic uses the metadata generation modelReviewer modelA small, fast model keeps reviews within their 10 second limitAutomaticUnable to update auto reviewBackup modelsWhen a model stops for good, such as with a used-up quota, a refused login or a service that stays down, the turn goes on with the first model here that works. A model of another agent gets the chat history.Add a modelLimitsTime spent waiting for your answer or with the computer asleep does not count. Cost limits apply only to providers that report cost; Claude reports a turn's cost when the turn ends, so its turn cost limit warns rather than stops. Other providers are limited by time, turns and tokens. Override them for one session with kaji session limits.Turn time limitStops a turn that runs longerTurn cost limitStops a turn that costs moreCost cap per sessionHolds a session's next turn until you raise its capSubagent turn budgetFor sessions another session creates without a budget; they are warned at 80%Subagent token budgetSubagent cost budgetSwarm tasksThe most parts an agent may split work into with a swarm. An agent cannot raise this.Swarm workers at onceThe most workers of one swarm that run at the same time, on all computers together. They share one provider account.OffChanged on diskFile deleted on diskThe local buffer was preserved. Choose which version to keep.The open copy is preserved.OverwriteReloadPreviewSourceReveal in filesThis file is binary and cannot be shown.This file is empty.Web preview is not available on this device.New folderDuplicateFilter files...No matching filesAddedModifiedDeletedRenamedUntrackedTerminal finishedTerminal needs inputAgent workingAgent finishedAgent needs inputRename terminalTerminal nameFind in terminalFindNo matchesNext matchPrevious matchNew terminal from profileLaunchChat sessionBlank terminalTerminal agent hooksStatus and notifications from Claude Code, Codex and OpenCode running in terminals. Installs hooks in their config files.Workspace cleanupMerged pull requestsDelete a worktree as soon as its pull request mergesInactive workspacesOffWhen inactiveArchiveDelete worktreeFinished schedule runsFinished arena lanesKeep worktrees withAny local filesUncommitted or unpushed workUncommitted changesEdit scheduleName and prompt are requiredCadenceEvery minuteEvery hourDaily 9:00Weekdays 9:00Mondays 9:00Monthly on the 1st 9:00Last day of each month 9:00Custom cronFixed intervalOnly on eventsIntervalTime zoneTargetNew session each runExisting session (heartbeat)SessionChoose the session to send the prompt toProviderModelModeThinkingMax runsRun inCurrent workspaceNew workspace per runNew worktree per runArchive when finishedPre-run checkExit 0 runs the session, exit 2 skips the runCheck timeoutSilent runsNotify only when the session asks for youWebhookOffEventsWebhook run limitPauses the schedule once reachedURLAppears once the schedule is savedLocal only; open a daemon tunnel for outside sendersSecretShow onceRotateCopy it now; it is not shown againAlready shown; rotating replaces itCopiedPull requestRun when itChangesIs mergedGets reviews or commentsHas new CI resultsChoose a webhook or a pull request to run on eventsOn eventsCompletedPausedRunningFailedSkippedQuietAlertedInterruptedStartingHealthyUnreachableStatusStoppedManaged by the appStarted outside the appUser serviceRemote hostRestartRestarting…StopStartKeep running after quitSessions keep working when Kaji is closedResource warningsWarn in the sidebar when memory, disk or CPU runs short.Manage built-in daemonApplies at next launchConfirm quit while sessions runQuitting asks twice when it would stop running sessions or deploysKeep computer awakeOffOnWhile sessions runKeeping the computer awakeRunning workAn update restarts the daemon only after this work ends. Terminals stay open across the restart.Idle, This feature requires a newer backend daemon. Update or restart the daemon to continue.Update restarts per dayUpdates past this many daemon restarts in a day wait until the next day.Restarts as soon as the daemon is idleThis app needs the daemon restart to work fullyLetting running work finish…Restarting the daemon…It did not start last time; Restart now tries againRestart nowDismissRestart the daemon now?Restarting now stops this work:Keep daemon & quitRun as a login serviceStarts the daemon at login with launchd or systemd and restarts it after a crash, without the appRunning daemonsLoad balancerClients and workers connect only to it, and it picks the daemon for each of themDoes all work, without a load balancerActiveDrainingUpdatingWaitingFailedThe load balancer sends all work hereThe load balancer sends no work here; leaves when its scripts endStarting; the load balancer sends work here once it is readyLast changeDaemon updatesThis daemon is updated by the app that started itThis is not an official release, so it does not update itselfLooking for a newer releaseThis is the newest releaseAutomatic updates are offA local build is selected and staysThe first check runs soonUpdate nowDrainRoll backStop scriptsDrain this daemon?The load balancer moves all work to a fresh daemon of the same version. Sessions, terminals and scripts go on, and open connections reconnect.The load balancer moves all work to the previous version, and automatic updates skip the current one. Sessions, terminals and scripts go on, but your database stays as the newer version left it.LogsView logsDaemon logsNo log lines yetRefreshCopyLogs copiedOpenCopy daemon reportDaemon report copiedCommand-line toolNot installedNot included in this buildInstallUninstallkaji command installedUpdate modeAutomaticNotify onlyOffRelease channelStableBetaPairing linkSSHAnyTLSAnyTLS server or linkAnyTLS passwordCertificate fingerprint (self-signed only)Computer's address on its networkPairing link or daemon passwordSSH hostSSH portDaemon portDaemon passwordShow passwordHide passwordSSH config hostAdvancedThe daemon password is missing or wrongOr install your public key on the host:There is no public key in ~/.ssh on this computer. Create one first:Install / start KajiSetting up…Run as a serviceDoneSet upThe host's OS or CPU is not supportedNo Kaji build for the host's platform: set remote_install.url_template in config.yamlCould not get the official Kaji release for this host. Check your connection, or set remote_install.url_template in config.yamlThe host could not download KajiThe host's sshd forbids TCP forwarding (AllowTcpForwarding)The host key changed: remove the old key from known_hosts if this is expectedSSH could not verify the host's key: connect once with ssh in a terminal to see whySSH authentication failed: add your key to ssh-agent or the SSH configThe host is unreachableThe host runs work that an update would interrupt, so its daemon was not updatedThe host has a newer Kaji. Update Kaji on this computer firstSetting up Kaji failedIts sessions and terminals keep runningThis editor cannot open folders over SSHWorkspaces on this host are not reachable over SSHOther hostsConnected devicesThis deviceDisconnectDirectory, git:owner/repo, Git URL, or npm:packagePlugin sourceRun installed pluginsInstalled plugins are trusted, unsandboxed code that runs on the daemon host.InstalledBuilt-inRunningStartingFailedStoppedOffDetailsReloadPlugin reloadedPlugin installedRecent outputNo output yetHooksCan rewrite or cancel each prompt before the session receives it.Can approve or deny tool requests before auto review or you see them. Sessions in Full access never ask.Can ask an idle session to continue, at most 3 turns in a row.Check for updatesUpdateUp to dateUpdate availablePlugin updatedOnly Git and npm sources can updateColor themeDefaultActionsOpened by sessionReset viewportCopy browser host nameSession browser toolsLet sessions open, read and control browser tabs through the browser_* MCP toolsContinue after usage limits resetWhen a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resetsSend review findings automaticallyWhen a review session finishes with findings, send them to the reviewed session once it is idle. A repository's kaji.yaml review.auto_send overrides thisAuto-compact contextOnce a finished turn fills a session's context window to the threshold, compact it with the provider's native /compact before the session continuesAuto-compact thresholdAuto-compact instructionsWhat the summary must keepMuteUnmuteMutedTranscribing…Send voice mode to a voice assistant sessionVoice assistant providerLanguageLocal speech modelsDownloadRetryDeleteInstalledIn useState Machine SampleNoteOrchestration SkillsNot installedUp to dateUpdate availableInstallUpdateUninstallRemoveKeepNo session to archiveReorder messageMove to frontMove upMove downMove to endThe queue changed. Check the order and try again.Removed from queueRestore to draftsShow full messageCollapse messageEditThe message is already being sentWaiting to sendShare to KajiHostExisting sessionNew sessionWorkspaceMessageSearch sessionsNo sessions matchThe host is offline. The message waits and sends when it connects.DiscardSendRemove filefiles cannot be shared into this version of KajiAn attachment is still uploading. Send again once it is there.Try againStash promptStashed promptsDelete stashed promptReplace your draft?The composer already holds a draft. Replacing it discards that text.ReplaceSend optionsMore…More chat actionsStart in backgroundSend and start new sessionSteer running turnMessage sentAttachments cannot join a running turn, so the message was queuedRestore promptPaste as textQuoteReference in promptCopy prompt linkPrompt link copiedSaved promptsNew promptEditReset to defaultBuilt-inThis hostRepositoryEditedNameLowercase letters, digits and dashesTitleDescriptionTemplateVariablesFieldsAdd fieldRemove fieldLabelTypeChoices, comma-separatedDefaultRequiredTextLong textChoiceYes or noNumberNew session settingsUsed when the prompt starts a session; empty ones keep the composer's choiceComposer's choiceInsertRunOpen a workspace to run a promptSave as prompt…The prompt is removed from this host for every client.Your edits to this built-in prompt are discarded.This link's prompt holds only hidden charactersThis link names a repository Kaji cannot readOpen a project to use this prompt linkComposerEverywhereOutside text fieldsListsAttention slotsReviewDispatch barQuick taskIn every appNext rowPrevious rowOpen rowSelect rowMute or unmute rowGo to the dispatch barDone and nextDetail levelChat displayHow much of a session's work the chat showsFullCollapse tool callsCollapse turnsChat outlineShow an outline for jumping between promptsThoughtandKaji quit unexpectedly before this turn was doneView turn detailsResetMay have run outLimit reachedAccount usage limit reachedCancelResume at resetResume nowDetailsUsage restored, continued automaticallyGoalGoal pausedGoal blockedGoal limit reachedGoal waiting for usage resetTurn limit reached. Raise it to resume.Token budget reached. Raise it to resume.PauseResumeClear goalSelect a session to give it a goal/goal does not take attachments/goal <objective> sets a goal; /goal pause, resume or clear controls itUndoAbout KajiAdd projectSessionArchive project workspacesArchive with nested workspacesArchive workspaceBackCloneClone into folderInto the host's home folder (~)Close tabs to the leftClose other tabsClose tabs to the rightClose tabCopy file pathCopy resume commandCustomizeCycle themeDiscardDiscard unsaved changes?Find in paneFinishFocus mode/path/to/folder or ~/projectsChoose a folderActionsSessionArchived workspacesGroup by projectGroup by statusGroup by timeFilesNavigateWorkspace panesSidebar groupingGroup and filterTabsInterrupt sessionInwhat should the session do?Describe a taskDispatchDispatch and staySearch projects, owners, paths or branchesGroup by repository ownerOther projectsNo matching projectsDraftSearch local branchesDefault branchNo matching local branchesProject toolsProjectHostHostsAll hostsOfflineAgentWorktreeOther location…Manage projects…ReadyMore actionsTry demoLast turnReplyReply to the sessionDeny with a reasonShow all sectionsNew terminalToggle ReviewToggle TerminalWorkspace tabNew windowNextNext tabNext workspace that needs youNext workspaceNo projectNo recent sessions outside your projectsChoose a themeReview your setupChoose a projectChoose a default agentNo agents availablePairing code unavailableAdd your project or try a sample on the next step.First taskRun sample taskKaji Demo Agent will summarize a temporary project on this host. No account or API key required.Run taskUse an exampleSummarize this project and explain how to run it. Do not edit any files.This task uses your provider account and may incur charges.Finish setup to review attachments or multiple sessions on Home before sending.Default agentWelcome to KajiOpenOpen in new windowPanesParent folderScan the pairing code with Kaji or Paseo on your phone to follow your sessions away from your desk.PinnedPin workspacePress keys…Previous tabPrevious workspaceDisabledNot installedReadyProvider settingsReading session history…Record shortcutReload sessionRenameSearch repositories or owner/repoEnter a repositoryGitHub repositoryReset allReset to defaultThis session has no resume commandReveal in filesSearch filesSearching files…Search shortcutsSelectSelect allShow moreSkipSuggested from session historyCloneFolderNew folderClaudeGhosttyMidnightPure blackThemesZincUnassignUnassignedUncommitted changesUndo Done, Snooze or ArchiveSome local files could not be checkedWhat's newKeyboard shortcutsHome (was Bots)Keep previous shortcutsSession link copiedCopy session linkArchivedMentionsCommands and promptsSkillsIssues and pull requestsBotsNew botNew bot groupPersistent AI teammatesCreate a bot with its own soul, memory, work items, Look Around suggestions, and connectors.HomeItemsMemory & SoulAccessMemoryConnectors & AccessPauseResumePausedLook aroundSuggestions from Look AroundNo open suggestions yet. Run Look Around to scan read-only for next steps.AcceptDismissNeeds youNothing waiting on you right now.In progressWaitingPlannedClosedReply to wake this bot...Send replyAssign to meHand offCloseAsk this bot anything...SendNew work itemWork item title...Add itemSoul (SOUL.md)Memory (MEMORY.md)Run memory upkeepMemory tidiedMemory is already tidyUndo last memory editMemory topicsAbilities (skills)Permission modeAsk before actingAccept editsAutoFull autonomyConnectorsAdd connectorRotate keyNew webhook signing secret (shown once)Who can askOnly you can ask this bot.Allow requesterKeep only meMembersMessage group, or type @ for bots / @all...Send a message to start collaborating, or type @ to route to a specific bot or @all.From scratch24 TemplatesImport folderAllCodingReleasesSupportPlanningOpsUse templateNameHandlePurposeSource folder pathScan folderImport bot (schedules paused)Comes overStays behind (never imported)Create bot groupBotsEnable botsShow Bots in the sidebar and run proactive Look Around and memory upkeep. Disabling keeps bot folders on disk.Default permission modeDefault Look Around intervalDefault memory upkeepDailyWeeklyOffauto-generated if emptyOptional pasted reply from another bot tool...topic-slugMarkdown note...skill-slugSkill instructions (SKILL.md)...#channel or org/repoU12345 or @usernameDisplay nameLive bot sessionNew chatDelegate workerStartLooking around…Its items, suggestions, connectors and access rules are deleted. Its folder stays on disk.The group's chat history is deleted. Its member bots are kept.Clear chat history?Task for isolated git worktree worker...Active workersBot folderHand off to bot...CopyDismissOpen full chatAll botsskipped secretsredacted linesSaved SOUL.mdSaved MEMORY.mdRestored previous MEMORY.mdCopy URLEdit membersCreate a bot first to add members.Bot settingsLook Around intervalMemory upkeepGroupsOptional workspace titleCreate isolated Git worktreeRun this session on a separate branch without touching your main checkoutfeat/my-task (auto-generated if blank)Initial prompt (optional)Describe the first task for this workspace's session...Provider IDCommandServer IDDaemon versionHost machineSourceTargetSyncSwitch ProviderRemove laneTask integrationsLoaded from the active repository through gh CLI.Set LINEAR_API_TOKEN on the Kaji daemon host to show Linear tasks beside GitHub Issues.Refresh Linear tasksSet JIRA_BASE_URL, JIRA_USER, and JIRA_API_TOKEN on the daemon host to show Jira tasks.Refresh Jira tasksClone GitHubDirectoryWorktreeInspect project structureReview git diffTest permission flowStop and sendNo longer queuedCopy as new draftRecovered draftNew outputSend nowRemove queued messageRemove attachmentPR titlePR bodyDraft PRLoading changesLoading commitsRetryno answer in timeNo Git commits in this workspaceReasoningBuilt-in WebView is unavailable on this targetSTT EndpointTTS EndpointTokenWebhook URLFileClose WindowEditRedoCutPasteViewToggle Full ScreenGroup settingsReply modeSmart leadAll bots@mention onlyLead botAutoBot handoff limitOff@allWake every active bot in this groupReplyReplying toContinue 1-on-1Clear chatReplying...LeadShared folderSmart autoChatWorkShared memorySettingsSettingsRead-only archiveKeep history, shared files, and 1-on-1 handoffs without posting new messages.This group is archived (read-only). Re-enable chat in Settings or continue 1-on-1 with any bot.Shared memory (SHARED_MEMORY.md)Shared filesNo shared files yet. Save specs, checklists, or notes here for all member bots.notes.mdShared note or Markdown content...HandoffNo group work items yet. Items created by bots during group runs appear here.MainMainPrimary botCoordinate all other bots, create specialist bots, and start group chats on your behalf.Primary botNoneCopied responseRead aloudFork from hereRewind to hereShow messageJump to latestNewMessage copiedEdit and send againSend againYou are changing a message you sent. Sending it takes everything after it out of the conversation, and files stay as they are.Send this message again?Everything after it leaves the conversation. Files stay as they are.The session is working and stops. Everything after the message leaves the conversation. Files stay as they are.That message is no longer in the conversation. Send yours again to send it as a new one.Other messages are waiting for this session. Send or remove them first.View diffResize workspace panesCopy URLInteractive TerminalClear captureShow or hide valuesDelete labelDaily security reviewRun tests and report regressions# Shared Group Memory\n\n- Record shared decisions, conventions, and context for all bots in this group.e.g. npm installOKUnavailableErrorLocal historyNot signed in on this computerNot installedNo quota reportedSign-in expired. Open the session or sign in again.The provider is limiting how often usage can be readCould not read usage from the providerRemote desktopClose remote desktopDrag mode: dragging holds the mouse buttonScroll mode: dragging scrollsScrollDragKeyboardDismissConnecting…Cancel transferThe files are on the other computer's desktopThe files are in your downloads folderControllingDisconnectedTurn on remote controlAsk for access on the computerReconnectKaji on this computer needs an update for remote controlThis computer cannot be controlled remotelyRemote control is off on this computerThe computer has not allowed screen recording or control yetType text to sendBeing controlled remotelyDisconnectThis computer is being controlled remotelyAllow remote controlPaired devices with manage access can see this computer's screen and use its mouse and keyboardLet sessions control this computerSessions and bots can see the screen and use the mouse and keyboard; a dot at the top of the screen shows while one doesScreen recordingAccessibility: mouse and keyboardAllowedNot allowedNot neededRequestStop remote controlDesignNew designWebpageApp prototypeSlidesProject styleKeep styleDescribe what to design, who it’s for, and what they should be able to do.Describe the changes to make in a new version…GenerateNew versionImplement in projectAsk the session to change project code?Phone widthFull widthSelect elementRun prototype scriptsRefresh designsEdit HTMLWaiting for the session’s fileCannot preview this HTML file.The session stopped without this fileTry againThis file is no longer in the workspace.Clear selectionStyleFormatDesign filesOpenDesign stylesWhat will you design?ToolsNo HTML designs yetLogoProduct name, purpose and style. Name reference pictures by their path in the workspace.Show pageShow iconsExport iconsThis page has no logo that icons can be made from.DockTaskbarThe drawing area must be 0 0 1024 1024.The background layer is missing or empty.The mark’s layer is missing or empty.The background does not fill the square.The mark reaches the edge or the rounded corners.The mark leaves the area that every Android phone shows.At 16 px the mark hardly stands out from the background.BackForwardTerminal tool windowHide terminalAllSearch everywhereRule for later sessions in this project?Not neededReview as ruleTask instructionsInstructionsMCP serversThe provider also reads files of its own, such as CLAUDE.md.Apply to new tasks in…All hostsThis projectThis hostNew ruleCurrent ruleProposed ruleReasonApply to future tasksRejectReview laterThis rule changed. Select it again to compare.Task rulesDisableEnableOpen related settingsMain taskStop conditionExpected changeDestinationVerification stepDefaultRunningErrorRead-onlyObserved result or test recordPassedFailedUnverifiedVerify deliveryOriginalAdd stateEarlier revisionsSave resultsThe design or recipient changed. Reopen to verify.SkyportMission journalExploreStar GateArchiveGuild gardenObservatoryClock towerSignal houseAtelierWelcome back, CEO. Pick a project or visit the studio to put a team to work.Choose a repository for your next mission. I can also bring a new project into the archive.Meet your employees, recruit a specialist or assemble a group.Find the teams waiting for your decision and inspect their work before signing off.Open a conversation, inspect a change or work directly in your project.Plan the next shift or build a workflow for recurring missions.Connect a computer, equip your team with models or customize the controls.Return to the mapPlaces visitedSkyport explorerOrdersChoose a destinationTalkHostClick a character or press F to talk. Move with WASD and turn with Q/E.TravelInspectProduct studioRecovered reportsResource ledgerEquipmentSquadRoutesRadioThe seven lost starsWalk to the gold star in each district to hatch a flying companion.Star recoveredPip joined your partyJumpHost toolsWASD · Move     Q/E · Look     Space · Jump     M · MapA commission for the guildI can put together a crew. Choose where we’ll work, then meet Luna at the guild.Choose a baseChoose a captainMeet Ken at the atelierPrepare a commissionRead the team’s reportSeal the commissionDemo · Practice only. A team and a workspace will be created. No files will change.Start in host toolsStart in SkyportNextPreviousMoonlit festivalMorning bellsAnother commissionMeet Mira at the Star GatePlan a moonlight festival for Skyport. Split the work and bring me the team’s plan.Use the festival demoBeachSunsetDaylightWest pierSaltwind CoveBeach hutsWalk westWalk eastOpen star chartFestival lights unlockedShowroomPlan a demo route, highlights and goals.IP GalleryCurate character art, worldbuilding and exhibits.Interactive demosBuild a playable demo and check the core experience.PublishingBusiness meetingsCaféReceptionProduction hubReview milestones and pending approvals.Level designDesign mechanics, level layouts and playtest criteria.Concept artDevelop silhouettes, colors and concept sheets.Game clientImplement and verify controls, gameplay and rendering.Game serverBuild server logic and verify contracts locally.QA labReproduce issues and run regression checks.3D & animationModel, rig and animate assets, then check exports.Device labCheck input, visuals and performance across devices.Build systemsPackage QAInspect local packages, versions and integrity.Recording studioPlan voice lines, sound effects and mixing.Playtest loungePlay the current build and share feedback with your team.Import desktop OAuth JSONChoose the desktop client JSON downloaded from Google Cloud.Authorize with GoogleDisconnect on this deviceManage Google permissionsDrive · Docs · Sheets · SlidesList file metadata and create new filesRead headers, manage drafts and send after confirmationRead and create events on calendars you ownComplete authorization in your browserSelect a valid Google desktop OAuth client JSON.Authorization incomplete or expired. Reconnect and grant the selected permissions.Cannot access the system secure store.Check the form, recipient and start time.Request failed. Check Google before retrying a write.Check API enablement and account permissions in Google Cloud.Draft changed or unavailable. Review it in Gmail.Working…No recent itemsTitleNew folderStart · YYYY-MM-DD HH:mmMinutesRecipient emailSubjectMessageSave to Gmail draftsReview before sendingConfirm and sendEmail sentSaved in Gmail draftsCreated · Open in GoogleOnly remove the local connection? Existing Google files and drafts will be kept.A Meet link may take a moment to appear in Calendar.Kiln + Stage · 3D workshopExport MP4 with StageShow MP4 in folderNSGo Stage · Video coverVideo coverInstall the desktop edition with kaji-stage to render videos.Start from a templateOrbit arcadeCharacterSceneOpen GLBView in 3DLoading model…Can’t display this GLB. Use a valid model with embedded resources.Couldn’t read the model file.Workspace previews are limited to 16 MiB. Open a local copy in the design department.GLB files must be 128 MiB or smaller.3D rendering is unavailable.Zoom inZoom outReset viewBuild or inspect a local fileKiln YAML · GLB · glTF · OBJ · STLInstall Kiln locally and reopen this panel.Choose a Kiln scene, CAD, sculpt, assembly or a supported model file.Model briefFill design assignmentUse Kiln for this asset. Read kiln spec scene, author editable source and materials in a new assets/kiln subfolder, check the source, export a GLB, then check and inspect the GLB and render kiln views. Report paths, triangles, materials and draw calls. Keep existing assets intact.Editable Kiln sources, validated GLB, six-view sheet and geometry reportReveal sourceReveal outputSave GLB as…RebuildTrianglesMaterialsDraw callsBuild exceeded five minutes.Build cancelledSix-view reviewGLB savedBuild on this Mac or PCPractice mode cannot run a real design assignment.Company project1F Kickoff → 2F Planning → 4F Art → 3F Development → 5F QA, release, operations, support, analytics → 1F FinanceConfirm and queueLong-term objectiveOptional goal · one planning turn at settlementUse up to 500 characters for the objective.One planning turn uses this budget. You approve release, settlement and each new round.Settle onlyManager recommendationRoundObjective metHoldNext projectTotal reported spendNext project approvedNew budget in USD (required)Queue on the same checkout with the current team and checks. Release and settlement still require your approval.Settle and approve next projectLoad open issuesDaily rehearsal pausedCompany operationsStand-upNeeds attentionKnowledgeLimitsCompany · USD / monthDepartment · USD / monthDaily turnsTurns todayUnpriced turnsBlank removes a limit. USD totals update after each turn.Save limitsLimits savedSearch recent decisionsExport source ZIPAdd to backlogAdded to backlogA project needs your decisionProject review completeNothing pendingNo matching recordsBudget stopLead busyBlockedIn progressApprovalProposalQueuedDelegate to managerInternal reviews and repairs per stage. You approve release and finance unless you pre-approve them. No publishing.Choose a Git project, set a check command and a USD budget or turn ceiling.Manager reviewTake back controlStop current work and keep existing files. You will review each remaining stage of this project.You review each remaining stageOwner approvalRepair requestedOperating reportsNo managed projects yetMorning planDaily reviewWeekly reviewCurrent workProject budget in USD (or set a turn ceiling)Select an individual lead before delegating.Checks passedUnpriced turnsCancel this and later stagesThe general manager opens the project. Matching department heads take priority. Approve each handoff. No automatic publishing.Queue taskQueuedHoldOn holdReleaseExpediteDeferCancel orderHandoff noteDispatch errorWorkflowFinanceUnpricedGeneral managerResume safe checkpoints on restartStaff vacant leads (up to 7)Project / FromDestinationOwnerStatus / CostProject budget in USD (optional)FinancialsAvg. deliveryRevisionsFinancePeopleAdministrationReconcile project costs, variance and missing receiptsReview staffing and plan hiring and trainingPlan facilities, purchasing and office servicesSet owners, budget and acceptance criteria at kickoffTrack milestones and review decisionsDefine mechanics, levels and acceptance criteriaPrototype interactions, states and feedbackEstimate technical risks and effortScope releases and milestonesAnalyze interviews and playtest evidenceWrite branching stories and dialogueTrack production requests and dependenciesPlan sprints and staffingDefine quality gates and test casesReview proposals and record actionsPlay prototypes and gather feedbackTrack builds and integrationOptimize engine memory and renderingValidate materials, shaders and art toolsImplement client features and regression testsBuild server APIs and verify capacityProfile frame time and memoryBuild editors and automation toolsCheck platform and input compatibilityVerify pipelines and buildsReproduce latency, disconnects and desyncIntegrate client and server APIsTest multiplayer sessionsBrowse artwork and production statusPlan shots and timingCreate character concepts and turnaroundsModel environments and verify topology and texturesCreate particle and ability effectsCheck render jobs, samples and outputCapture motion and refine keyframesDesign UI components and statesAudit asset versions and referencesProduce sound effects and balance the mixRecord dialogue and check noise and levelsReview animation timing and cutsTrack QA and release readinessTest requirements and document blockersPrepare store images and campaign assetsAutomate tests and investigate failuresPrepare release candidates, notes and rollback plansCompare usage metrics with targetsPlan campaigns and channel assetsReproduce device issues and draft support repliesReview service health and recovery plansCheck compliance and release risksReview launch gates and blockersCollect player feedback and usability issuesDesktop petHide for nowDesktop pet settings…ScoutMakerPilotFounderDock iconIceMintSunsetIrisMidnightClassicTurn ceilingTurns per round, failed turns included (optional)Design checkOptional command before engineering, e.g. kiln check assets/ship.glbArt directorGame producerIndependent QAApprovedReviseNeeds reviewPlaytest reviewOptional playtest command · all 3 scores must reach 8/10Project signalsRead-only command, e.g. gh issue list --limit 20Manager signs off checked releasesPre-approved roundsFollow-up rounds on the same budget, 0–10Repairs per stageHand off to projectProject branchCovered stageTurns usedHead modelse.g. engineering=codex/gpt-6.3-astra, design=claudeTurn timeoutMinutes, no limit by defaultCheck timeoutWatch signalsWatch signals every N hours, 0–168Open draft pull requestPush the branch and open the draft?Opening draft pull request…Retry draft pull requestView pull requestExternal actions for youProposedRunningDoneFailedDismissedRunRun exactly this command?DismissActionGame studioDesign, build, illustrate and publish games.Software companyPlan, build, design and ship software products.Design agencyTurn client briefs into brands, websites and campaigns.Content studioProduce and publish videos, articles and podcasts.Demo centerPlan a demo route, key features and goals.Case studiesCollect customer stories, screenshots and results.SandboxBuild a working demo and check the core experience.Product planningProduct hubTrack roadmap progress and review decisionsProduct managementWrite requirements, user stories and acceptance criteriaPrototypingPrototype flows, states and feedbackTechnical directionAssess technical risks, effort and system designRoadmap planningScope releases and milestonesUser researchAnalyze interviews, feedback and usage evidenceRequirements writingWrite specs, edge cases and acceptance notesProgram supportTrack requests and cross-team dependenciesSprint planningPlan sprints and staffingQuality planningDefine quality gates and test casesReview roomReview proposals and record actionsIdeas loungeShare rough ideas and gather feedbackEngineeringEngineering hubTrack builds and integrationPlatform architectureDesign shared modules, data models and APIsDesign systemsBuild shared components, tokens and themesFrontendImplement screens, features and regression testsBackend servicesBuild APIs and verify capacityPerformance labProfile latency, memory and queriesDeveloper toolsBuild internal tools and automationPlatform supportCheck OS, browser and device compatibilityBuild and CIVerify pipelines and buildsSecurity engineeringReview authentication, secrets and dependenciesIntegration roomIntegrate frontend and backend APIsPairing labPair on tricky changes and review codeDesignDesign galleryBrowse designs and production statusProduct designMap journeys, screens and flowsInterface designDesign layouts, color and typographyIllustration and iconsDraw illustrations, icons and empty statesMotion designDesign transitions and micro-interactionsDesign researchTest designs, contrast and accessibilityVideo productionProduce demos, tutorials and walkthroughsUX writingWrite interface copy, help text and error messagesAsset libraryAudit asset versions and referencesSound and hapticsDesign sounds and haptic feedbackRecording studioRecord voiceovers and check noise and levelsDemo roomReview demos and gather design feedbackQA & releaseRelease controlTrack QA and release readinessAcceptance testingTest requirements and document blockersApp store listingPrepare screenshots, descriptions and previewsTest automationAutomate tests and investigate failuresRelease managementPrepare release candidates, notes and rollback plansProduct analyticsCompare usage metrics with targetsProduct marketingPlan launch messaging and channel assetsCustomer support and device labReproduce customer and device issues and draft repliesSite reliabilityReview service health and recovery plansComplianceCheck privacy, licensing and release risksRelease reviewReview launch gates and blockersBeta labCollect beta feedback and usability issuesPitch theaterPlan the pitch flow, highlights and goals.Award galleryCurate past campaigns, case films and awards.Concept labBuild a quick mockup and test the core idea.StrategyClient hubTrack client projects and review decisionsClient strategyTurn briefs into goals, audiences and success criteriaConcept designSketch ideas and moodboardsCreative directionSet the creative direction, effort and risksAccount planningPlan phases, deliverables and milestonesAudience researchAnalyze audience, market and competitor evidenceBrand narrativeWrite the brand story, voice and taglinesProject supportTrack client requests and approvalsResourcingAssign people across projects and deadlinesQuality planningDefine quality gates and review checklistsPitch roomRehearse pitches and record feedbackWorkshop loungeRun workshops and gather client inputProductionBuild hubTrack builds and deliverablesWeb developmentBuild sites, landing pages and micrositesDesign technologyPrototype interactive and immersive piecesFront-end buildBuild pages and components and run regression checksCMS and integrationsSet up the CMS, forms and third-party toolsPerformance labMeasure load times and page performanceProduction toolsBuild templates and automationPlatform supportCheck browsers, devices and email clientsBuild operationsVerify pipelines and buildsHosting and accessibilityCheck hosting, privacy and accessibilityIntegration roomIntegrate content, code and trackingPrototype labTry interactive prototypesCreative studioStudio galleryBrowse work and production statusBrand identityDesign logos, color and brand guidelinesIllustrationDraw illustrations, key visuals and icons3D and packagingModel products and design packagingMotion graphicsAnimate logos, titles and social clipsProduction labCheck renders, proofs and print outputPhotographyPlan shoots and retouch photosLayout and typographySet grids, type and page layoutsAsset libraryAudit asset versions, licenses and referencesSound designProduce music beds, effects and mixesRecording studioRecord voiceovers and check noise and levelsScreening roomWatch cuts and review timingReview & deliveryDelivery deskTrack approvals and delivery readinessProofingCheck deliverables against the brief and log blockersPortfolio and case studiesWrite case studies and portfolio pagesAutomated QATest links, devices and tracking automaticallyDeliveryPackage final files, handover notes and rollback plansCampaign analyticsCompare campaign results with targetsAgency marketingPromote the agency’s work and win new businessClient support and device labReproduce client issues on devices and draft repliesAccount operationsMonitor live work, retainers and fixesBrand complianceCheck brand rules, rights and disclosuresClient reviewReview deliverables and record client sign-offFeedback labCollect user reactions and usability issuesPremiere roomPlan the premiere lineup, highlights and goals.Back catalogCurate past series, clips and top performers.Pilot studioMake a short pilot and check the core format.EditorialEditorial hubTrack the slate and review decisionsEditorial planningDefine the angle, audience and success criteriaFormat designShape formats, segments and series structureShowrunningSet the series direction, crews and risksRelease calendarSchedule episodes and release datesAudience researchAnalyze audience interests and past performanceScriptwritingWrite scripts, outlines and interview questionsProduction supportTrack requests, sources and referencesSchedulingPlan shoots, crews and deadlinesQuality planningDefine style, accuracy and review checksWriters’ roomBreak stories and record actionsIdeas loungePitch rough ideas and gather feedbackProductionProduction hubTrack drafts, shoots and deliverablesProduction pipelinePlan ingest, edit and delivery stepsGraphics templatesBuild title, chart and thumbnail templatesEditingEdit the main piece and check it against the briefStreaming and hostingSet up feeds, players and hostingEncoding labCheck bitrates, formats and playbackProduction toolsBuild templates and automationPlatform supportCheck each platform’s specs and limitsRender operationsVerify render queues, files and exportsRights managementClear music, footage and image rightsEdit review roomReview cuts and record changesLive labRehearse live streams and check the setupPost-productionGalleryBrowse cuts and post statusStoryboardsPlan shots and timingIllustrationDraw illustrations, covers and key artSet and scene designDesign sets, backdrops and scenesVisual effectsComposite effects, titles and transitionsColor gradingGrade footage and match shotsFilmingShoot footage, interviews and b-rollTitles and captionsWrite titles, captions and translationsMedia libraryAudit file versions and referencesSound designClean dialogue, add effects and balance the mixRecording studioRecord narration and check noise and levelsScreening roomWatch cuts and review timingReview & publishingPublishing deskTrack review and publishing readinessFact checkingVerify claims, quotes and figures and log blockersChannel designDesign thumbnails, banners and social cardsAutomated checksCheck loudness, captions and metadata automaticallyPublishingSchedule releases and plan correctionsAudience analyticsCompare views and engagement with targetsPromotionPlan channels, newsletters and promotionCommunity and device labCheck playback on devices and draft replies to viewersChannel operationsMonitor feeds, uploads and channel healthStandards and complianceCheck defamation, privacy and disclosure risksPremiere reviewReview release gates and blockersViewer labCollect viewer reactions and confusion pointsChoose your languageSet up your companyCompany typeFloorsSpecialists per roomSessions write inYour languageNo limitStudioCompanyNew commissionsOfficeDefault team sizeManaged turn timeoutUnmanaged turns have no limitSwarm membersSwarm parallel turnsPractice office opensStage headsNames a company cycle gives the heads it recruitsOnly a device allowed to manage this host can change its company.This host's daemon has no company settings. Update it to change them.BackStand upLive boardView sculptureView artworkProject boardSeatView departmentCompany overviewLook closerControl RoomControlOverviewAll floorsThis floorAllThinkingAttentionErrorDoneSend command or steer…Task brief to dispatch…Directive to all active teams…DispatchBroadcastAll-HandsMoveAuto-assignSessionType reply…ReplyApproveRecheckNo matching employeesClick any employee in 3D or rosterCommand sentBroadcast sentReassignedChatInstalledEnable agentInstallation failed. Check the package manager and permissions, or run the command on the host and refresh.CLI still not found. Check the host’s PATH or set the executable in provider settings.Sign inCheck sign-inSigned inSign-in could not be confirmed. Sign in again or test the connection.Sign-in command completed. Test the connection to check model access.Run on the agent hostUse the agent’s own sign-in flow on its host, then test the connection.Test connectionSends a short test prompt to the selected model. Charges may apply.Connected · Model repliedNo response. Check sign-in, model access and the network, then retry.Request timed out. Check the network and retry.Unexpected reply. Check sign-in and model access before retrying.Model unavailable. Refresh models and choose again.Could not refresh models. Check sign-in or choose an existing model.CityCloud CaféBloom ParkPixel ArcadeNight MarketVinyl ClubObservatoryTram stopsDayNightEnterBack to streetLayer the drink in the order shown.Water a bed to flip it and its neighbors. Bloom all nine.Flip two tiles at a time. Find all three pairs.Spend exactly the coins in your purse.Play back the melody from left to right.Turn each orbit to line up three stars at the top.Stamp collectedPlay againTry againStart overEspressoMilkIceCherriesBreadPizzaStampsCouldn’t save this stamp on the device.Sound unavailableOrdersOrderAcceptAnswer requestAllowed onceDeniedAnsweredEveryoneDepartmentsCall a meetingNew branchReconnectPairPaste a pairing linkComputersAdd computerNowJust disconnectedContinueView allAnswerWants to run a commandWants to change filesAsks you a questionPlan waits for youWaits for acceptanceFailedAlways allowedApprovedAcceptedNext requestTeamNew conversationAllNeeds youRunningNewFailedSnoozedDoneLaterWorkingPin to topNothing hereTo sendWas workingYesterdayMonTueWedThuFriSatSunDiscard this task?MessageDeny and say whyWaits for your approvalView changesCommit and pushMergeHave it fixedChecks runningInterrupt nowQueueSelect textSave as a ruleFork from hereFork from this message?Go back to hereGo back to this message?PhotoCameraFileProject fileCommandPermissionsStash draftSend to a new sessionThis turnUncommittedStagedHide testsIgnore whitespaceMark as viewedWrite the messageCommit onlyThoughtSearchedOpened a web pageRan a commandStarted a sessionAccepted todayAccepted yesterdayPrevious matchNext matchModelDurationTokensCostDetailsSend nowWithdrawEditWaiting to be sentSearch stepsAlso runningKeyboardCommentCommitSpent this monthInstructions for the sessionShow allChanges to showNo terminalsWhat needs doing?StartSend to allMeetSends once connectedPick a projectOptionsFind a person or a sessionNew taskFindLaterBranchContextMemoryDepartmentChangesCommits and PREarlierOrdersGroupsOperationsHireNew botNew groupFreeSessionsNew sessionImport a sessionClean upCopiesNot pushedNot committedModelPermissionsAllBoardCompareArchivedGroup and filterSelectNothing to compareKeepYesterdayCodeSessionsConnectionConnectingLANTry againScan againAddressRemove computerNot set upModel serviceAPI typeMatch the modelService URLAPI keyLeave empty to keep the saved keyEnter the key for this serviceSet up a model service in Provider settings, then refresh.ConnectionAddressAccess codeLeave empty to keep the saved codeSet up the connection to your NSGo Bot in Provider settings, then refresh.Sign in in a terminalSigned inNot signed inSign-in could not be checkedCanvasShow namesNo swarm is painting in this workspace.The canvas could not be loaded.NodesActiveDrainingUpdatingFailedChecking…CPUMemoryLoad1 min avgAutomaticChoose the computer automaticallyNext task goes hereHas room for tasksNo automatic tasks: turned offNo automatic tasks: restartingNo automatic tasks: no answerNo automatic tasks: its daemon needs an updateNo automatic tasks: not linked to the current computerKaji looks for the newest release, and the load balancer moves all work to it. Sessions, terminals and scripts go on, and open connections reconnect.Automatic tasksAccept automatic tasksKaji starts tasks on the least busy computer. These limits keep room for the other work on this one.Sessions at onceCPU limitMemory limitFree disk space to keepDefaultOpening document…This document is password-protected or in an older Office format, so it can’t be shown.This document has no offline copy.Update Kaji on this host to save Office documents.Speaker notesChart (not shown)Picture (not shown)Object (not shown)This slide can’t be shown.This sheet can’t be shown.SheetsValue or =formulaEdit textReopen Closed Browser TabPrevious Message You SentNext Message You SentCopy as reference",
 	[]uint16{
 		4, 50, 43, 28, 45, 7, 8, 13, 10, 8, 8, 9, 11, 7, 8, 13,
 		12, 14, 52, 73, 20, 20, 17, 72, 10, 18, 6, 6, 8, 14, 15, 5,
 		9, 13, 12, 25, 31, 16, 8, 11, 11, 10, 12, 14, 11, 12, 11, 4,
-		8, 6, 6, 2, 7, 7, 10, 37, 25, 15, 36, 48, 79, 5, 7, 9,
-		10, 19, 11, 8, 4, 7, 5, 6, 15, 11, 4, 4, 5, 6, 4, 7,
-		16, 97, 13, 19, 24, 4, 53, 4, 4, 61, 34, 20, 15, 11, 13, 11,
-		9, 70, 58, 36, 50, 45, 34, 6, 27, 24, 14, 45, 9, 24, 4, 4,
-		90, 34, 12, 4, 7, 12, 13, 22, 36, 11, 5, 6, 11, 22, 10, 23,
-		6, 5, 19, 7, 13, 14, 22, 22, 50, 28, 24, 6, 4, 57, 11, 13,
-		9, 3, 5, 6, 8, 6, 20, 64, 42, 8, 5, 4, 8, 11, 7, 14,
-		40, 21, 14, 20, 10, 12, 25, 9, 4, 24, 35, 7, 9, 13, 20, 4,
-		30, 66, 61, 56, 65, 177, 22, 34, 58, 30, 7, 5, 11, 6, 7, 9,
-		11, 5, 7, 7, 6, 17, 18, 18, 17, 7, 6, 8, 8, 4, 16, 11,
-		24, 9, 16, 13, 3, 5, 2, 11, 8, 21, 22, 10, 19, 10, 9, 13,
-		11, 15, 6, 6, 21, 10, 40, 40, 35, 20, 6, 17, 34, 15, 12, 13,
-		7, 30, 8, 4, 7, 5, 6, 4, 4, 5, 12, 7, 12, 36, 19, 6,
-		20, 5, 7, 8, 7, 4, 6, 7, 39, 12, 5, 13, 7, 4, 7, 6,
-		11, 38, 2, 3, 4, 7, 40, 23, 25, 44, 8, 15, 22, 11, 16, 14,
-		4, 22, 18, 17, 16, 3, 12, 4, 23, 13, 13, 11, 14, 13, 16, 12,
-		15, 6, 5, 6, 7, 6, 15, 6, 7, 10, 5, 9, 14, 8, 5, 7,
-		18, 10, 6, 5, 4, 14, 9, 13, 17, 18, 17, 11, 12, 4, 6, 5,
-		3, 9, 15, 28, 51, 14, 19, 55, 7, 18, 169, 20, 8, 26, 50, 51,
-		13, 13, 20, 19, 45, 20, 12, 11, 108, 32, 28, 12, 12, 9, 5, 13,
-		23, 14, 20, 4, 6, 6, 7, 5, 6, 3, 5, 18, 4, 18, 91, 89,
-		41, 19, 12, 29, 15, 95, 14, 30, 7, 53, 10, 6, 9, 5, 17, 7,
-		13, 18, 25, 7, 8, 4, 11, 20, 19, 12, 7, 6, 5, 12, 21, 16,
-		27, 23, 16, 17, 25, 15, 9, 16, 30, 11, 28, 42, 8, 17, 7, 20,
-		16, 17, 14, 109, 7, 14, 12, 14, 58, 6, 9, 46, 6, 3, 4, 5,
-		7, 8, 6, 3, 86, 52, 39, 31, 24, 18, 4, 4, 15, 10, 14, 127,
-		15, 61, 11, 11, 20, 9, 17, 21, 3, 6, 17, 16, 81, 11, 31, 29,
-		5, 17, 88, 40, 33, 20, 39, 18, 14, 16, 17, 63, 18, 48, 54, 56,
-		38, 8, 10, 15, 84, 12, 11, 36, 76, 8, 9, 27, 40, 34, 18, 72,
-		14, 9, 31, 22, 31, 15, 29, 18, 68, 38, 18, 5, 7, 4, 4, 56,
-		15, 23, 10, 16, 22, 36, 17, 37, 12, 45, 16, 17, 27, 18, 28, 8,
-		7, 15, 15, 7, 11, 9, 9, 7, 13, 27, 12, 22, 15, 32, 17, 11,
-		5, 6, 12, 14, 17, 27, 27, 10, 24, 17, 34, 9, 13, 37, 25, 14,
-		6, 12, 8, 10, 9, 22, 25, 28, 46, 22, 12, 39, 73, 11, 11, 9,
-		13, 11, 17, 4, 6, 35, 18, 20, 20, 27, 21, 23, 12, 18, 20, 25,
-		14, 20, 16, 19, 18, 15, 3, 5, 3, 13, 4, 4, 14, 32, 16, 11,
-		10, 5, 4, 75, 25, 16, 17, 38, 8, 8, 10, 61, 17, 38, 23, 31,
-		41, 6, 9, 31, 10, 34, 26, 4, 6, 4, 7, 15, 4, 70, 73, 5,
-		12, 7, 7, 18, 97, 24, 12, 19, 13, 14, 15, 21, 9, 14, 30, 17,
-		19, 45, 54, 37, 108, 26, 16, 12, 13, 3, 18, 21, 38, 14, 18, 9,
-		22, 24, 22, 20, 62, 10, 9, 14, 8, 19, 32, 15, 8, 14, 28, 21,
-		17, 10, 11, 14, 9, 13, 35, 8, 4, 12, 11, 8, 11, 7, 17, 13,
-		24, 4, 28, 55, 23, 6, 10, 8, 7, 8, 6, 5, 4, 10, 15, 14,
-		35, 16, 16, 24, 21, 7, 8, 5, 7, 8, 4, 5, 8, 12, 10, 16,
-		11, 11, 16, 19, 16, 13, 16, 18, 10, 16, 11, 16, 11, 15, 6, 13,
-		11, 26, 13, 5, 16, 16, 10, 16, 15, 14, 7, 11, 13, 18, 14, 10,
-		14, 9, 13, 13, 16, 14, 15, 14, 13, 12, 15, 7, 17, 9, 22, 15,
-		10, 13, 10, 26, 7, 18, 42, 15, 17, 17, 14, 14, 23, 66, 12, 10,
-		29, 40, 12, 6, 15, 42, 45, 9, 10, 18, 14, 13, 7, 23, 14, 15,
-		16, 18, 18, 14, 4, 7, 6, 9, 13, 10, 17, 13, 9, 10, 13, 13,
-		7, 9, 20, 103, 8, 12, 3, 5, 9, 8, 6, 10, 7, 10, 14, 7,
-		10, 16, 45, 49, 20, 14, 13, 54, 13, 12, 7, 5, 11, 31, 17, 14,
-		7, 11, 10, 7, 5, 15, 17, 5, 8, 14, 16, 13, 5, 7, 9, 7,
-		8, 10, 19, 20, 9, 5, 20, 12, 12, 18, 4, 11, 8, 11, 8, 12,
-		7, 11, 6, 6, 12, 6, 9, 4, 9, 7, 10, 8, 58, 94, 118, 85,
-		105, 88, 17, 2, 89, 101, 67, 7, 7, 51, 72, 65, 81, 11, 17, 13,
-		82, 12, 40, 15, 15, 32, 74, 16, 26, 11, 10, 13, 11, 10, 7, 8,
-		16, 16, 15, 10, 49, 9, 28, 21, 19, 50, 13, 4, 4, 6, 22, 95,
-		12, 12, 7, 14, 7, 11, 9, 4, 12, 24, 12, 9, 6, 8, 10, 5,
-		7, 4, 8, 4, 18, 13, 10, 9, 7, 11, 4, 11, 3, 6, 24, 8,
-		6, 7, 4, 5, 5, 9, 8, 21, 19, 14, 13, 31, 21, 6, 15, 23,
-		15, 26, 13, 24, 34, 17, 16, 36, 44, 44, 17, 16, 26, 5, 13, 101,
-		4, 11, 9, 4, 8, 5, 6, 12, 5, 9, 9, 19, 6, 4, 12, 9,
-		7, 4, 8, 9, 10, 7, 5, 9, 8, 25, 14, 4, 8, 5, 11, 45,
-		17, 23, 16, 28, 26, 24, 16, 6, 7, 6, 6, 15, 16, 21, 17, 8,
-		8, 5, 7, 23, 40, 39, 117, 27, 72, 8, 21, 27, 11, 95, 19, 37,
-		15, 5, 31, 7, 28, 67, 12, 8, 5, 14, 11, 133, 129, 14, 14, 15,
-		4, 14, 35, 21, 53, 62, 34, 4, 10, 7, 180, 119, 10, 10, 7, 11,
-		5, 23, 42, 69, 14, 7, 9, 11, 10, 10, 19, 14, 9, 6, 14, 15,
-		6, 23, 6, 7, 15, 6, 86, 14, 30, 6, 17, 12, 14, 17, 6, 7,
-		13, 15, 5, 50, 8, 73, 6, 44, 6, 17, 9, 22, 19, 17, 32, 5,
-		6, 11, 10, 7, 12, 10, 21, 28, 34, 4, 21, 9, 50, 10, 66, 11,
-		76, 13, 14, 14, 6, 96, 49, 11, 9, 57, 17, 4, 14, 7, 21, 19,
-		17, 21, 16, 17, 12, 33, 5, 14, 14, 12, 14, 9, 6, 7, 7, 4,
-		4, 9, 28, 6, 9, 10, 7, 8, 9, 12, 9, 8, 12, 4, 33, 16,
-		14, 6, 29, 16, 7, 12, 13, 9, 7, 15, 7, 7, 4, 18, 20, 40,
-		10, 14, 6, 19, 5, 4, 6, 3, 7, 6, 4, 6, 4, 3, 5, 4,
-		13, 20, 64, 43, 10, 40, 5, 14, 5, 4, 3, 14, 13, 24, 6, 17,
-		4, 4, 9, 23, 49, 6, 24, 31, 15, 34, 23, 16, 31, 20, 48, 17,
-		36, 29, 83, 17, 7, 25, 68, 28, 5, 55, 48, 8, 45, 13, 50, 28,
-		52, 117, 20, 21, 8, 10, 35, 15, 19, 13, 23, 125, 13, 30, 10, 33,
-		9, 13, 8, 7, 14, 53, 24, 7, 16, 7, 8, 6, 10, 21, 6, 14,
-		17, 11, 6, 23, 4, 10, 13, 3, 5, 20, 33, 12, 12, 11, 5, 4,
-		8, 18, 5, 15, 5, 7, 9, 10, 4, 11, 16, 4, 7, 7, 6, 16,
-		15, 17, 14, 7, 4, 17, 9, 6, 8, 17, 15, 7, 24, 9, 10, 16,
-		11, 17, 27, 53, 31, 35, 42, 53, 40, 13, 20, 4, 17, 7, 16, 20,
-		40, 14, 7, 9, 6, 14, 27, 22, 65, 7, 9, 6, 31, 33, 24, 27,
-		32, 23, 9, 19, 50, 56, 16, 38, 48, 69, 5, 16, 16, 22, 28, 22,
-		18, 18, 19, 18, 13, 26, 27, 32, 20, 28, 7, 16, 13, 17, 4, 15,
-		22, 8, 7, 6, 4, 20, 14, 13, 9, 7, 29, 5, 7, 12, 6, 12,
-		6, 5, 10, 21, 20, 13, 12, 5, 13, 10, 10, 9, 14, 21, 12, 13,
-		10, 10, 10, 11, 11, 6, 9, 6, 7, 7, 19, 11, 6, 14, 15, 12,
-		24, 22, 4, 27, 26, 11, 17, 11, 47, 15, 20, 7, 26, 14, 15, 21,
-		25, 51, 11, 5, 11, 37, 53, 86, 10, 10, 11, 17, 24, 33, 6, 5,
-		42, 9, 23, 13, 9, 14, 17, 38, 6, 7, 13, 11, 25, 24, 8, 26,
-		19, 6, 11, 9, 8, 8, 17, 9, 5, 24, 10, 7, 9, 6, 25, 7,
-		7, 15, 13, 16, 13, 19, 29, 20, 29, 8, 13, 23, 42, 46, 49, 19,
-		108, 15, 9, 6, 33, 26, 5, 69, 14, 12, 46, 89, 36, 11, 165, 14,
-		62, 9, 28, 6, 340, 15, 29, 15, 28, 20, 51, 20, 77, 21, 20, 11,
-		85, 21, 116, 3, 15, 20, 61, 27, 9, 6, 7, 6, 15, 40, 19, 44,
-		10, 9, 15, 17, 5, 8, 7, 7, 9, 17, 20, 13, 14, 17, 15, 13,
-		16, 4, 10, 10, 14, 25, 6, 12, 14, 20, 121, 17, 20, 52, 19, 3,
-		13, 7, 15, 22, 20, 19, 15, 28, 19, 13, 28, 7, 12, 10, 10, 13,
-		12, 23, 27, 11, 14, 14, 8, 9, 6, 20, 28, 7, 40, 8, 5, 4,
-		8, 8, 6, 17, 21, 20, 21, 13, 45, 13, 11, 41, 7, 3, 6, 17,
-		32, 3, 34, 52, 6, 9, 6, 34, 35, 6, 12, 11, 7, 9, 24, 18,
-		51, 9, 9, 6, 7, 6, 7, 5, 7, 11, 8, 7, 11, 6, 7, 18,
-		23, 12, 11, 7, 13, 4, 5, 23, 41, 17, 56, 22, 22, 31, 55, 19,
-		3, 2, 18, 26, 12, 96, 4, 2, 87, 23, 72, 38, 47, 30, 24, 51,
-		11, 7, 23, 31, 18, 22, 97, 15, 13, 80, 38, 6, 8, 8, 7, 6,
-		37, 65, 60, 11, 14, 49, 61, 27, 26, 25, 35, 25, 10, 5, 9, 12,
-		18, 142, 194, 4, 9, 11, 16, 7, 4, 11, 4, 18, 20, 17, 13, 26,
-		7, 9, 22, 11, 9, 11, 3, 15, 6, 4, 12, 3, 6, 21, 15, 42,
-		33, 31, 8, 8, 11, 15, 13, 13, 15, 8, 39, 39, 68, 20, 13, 16,
-		4, 6, 37, 85, 127, 32, 59, 77, 83, 70, 23, 80, 61, 22, 39, 40,
-		50, 11, 17, 11, 10, 50, 13, 21, 77, 9, 8, 7, 8, 6, 7, 3,
-		7, 6, 15, 16, 13, 13, 5, 65, 104, 62, 17, 6, 10, 16, 14, 35,
-		11, 7, 7, 17, 14, 22, 21, 80, 33, 114, 34, 153, 20, 147, 22, 25,
-		26, 4, 6, 5, 15, 44, 24, 8, 19, 8, 5, 6, 9, 6, 20, 4,
-		20, 13, 10, 16, 7, 6, 9, 6, 4, 21, 15, 13, 7, 9, 11, 49,
-		18, 17, 17, 16, 4, 33, 15, 13, 4, 16, 11, 9, 7, 15, 17, 66,
-		7, 4, 11, 48, 62, 12, 15, 21, 19, 68, 7, 12, 7, 17, 19, 26,
-		18, 12, 65, 14, 13, 5, 19, 16, 18, 13, 10, 4, 16, 8, 9, 10,
-		6, 4, 36, 5, 11, 8, 9, 6, 9, 12, 5, 4, 24, 7, 8, 4,
-		9, 6, 9, 6, 20, 76, 17, 6, 3, 32, 17, 54, 49, 47, 45, 38,
-		8, 10, 19, 5, 15, 6, 12, 10, 12, 8, 12, 8, 10, 18, 22, 13,
-		12, 12, 43, 4, 19, 14, 12, 43, 7, 3, 48, 17, 5, 16, 13, 27,
-		6, 15, 10, 7, 39, 4, 11, 12, 18, 28, 39, 41, 5, 6, 10, 34,
-		31, 71, 4, 10, 11, 7, 26, 30, 17, 4, 5, 17, 31, 22, 16, 23,
-		9, 14, 19, 9, 11, 7, 24, 12, 6, 10, 29, 15, 7, 7, 19, 16,
-		15, 13, 5, 8, 15, 16, 16, 4, 17, 2, 27, 15, 8, 17, 42, 25,
-		14, 20, 5, 21, 14, 26, 13, 7, 4, 5, 9, 7, 5, 8, 17, 18,
-		5, 12, 8, 9, 5, 20, 18, 17, 12, 13, 15, 13, 10, 4, 8, 29,
-		14, 10, 40, 14, 17, 16, 22, 19, 24, 50, 10, 15, 96, 8, 14, 72,
-		59, 79, 13, 15, 4, 18, 5, 13, 99, 6, 13, 13, 12, 18, 8, 13,
-		5, 17, 26, 15, 14, 6, 33, 18, 17, 9, 16, 34, 15, 12, 18, 16,
-		6, 10, 9, 4, 30, 5, 6, 10, 6, 7, 8, 10, 6, 4, 8, 10,
-		19, 28, 37, 10, 18, 15, 23, 19, 17, 8, 8, 20, 6, 24, 4, 7,
-		13, 23, 92, 4, 5, 13, 6, 6, 19, 5, 6, 6, 11, 28, 74, 6,
-		7, 9, 33, 11, 7, 7, 6, 25, 10, 12, 8, 5, 24, 4, 13, 18,
-		8, 14, 18, 17, 13, 22, 21, 13, 18, 15, 17, 12, 4, 13, 10, 13,
-		10, 39, 11, 26, 15, 12, 7, 43, 84, 12, 12, 13, 3, 6, 8, 7,
-		8, 3, 12, 4, 6, 7, 18, 11, 29, 10, 29, 16, 4, 11, 110, 23,
-		28, 21, 5, 6, 3, 23, 46, 10, 16, 10, 32, 20, 19, 12, 16, 8,
-		15, 5, 17, 90, 62, 19, 40, 14, 10, 18, 4, 7, 14, 8, 15, 14,
-		13, 15, 27, 8, 12, 34, 12, 20, 13, 6, 24, 28, 73, 38, 25, 55,
-		11, 7, 9, 14, 12, 6, 6, 4, 15, 11, 17, 49, 87, 20, 87, 18,
-		12, 9, 8, 25, 15, 20, 13, 16, 17, 15, 10, 8, 21, 17, 8, 7,
-		8, 15, 15, 5, 17, 32, 9, 46, 12, 12, 5, 11, 4, 12, 4, 4,
-		3, 5, 4, 18, 14, 10, 10, 8, 13, 8, 4, 17, 3, 4, 35, 5,
-		11, 15, 10, 11, 4, 13, 10, 4, 4, 13, 8, 8, 17, 77, 95, 32,
-		12, 79, 8, 34, 7, 77, 4, 4, 11, 88, 11, 4, 15, 10, 14, 14,
-		12, 14, 14, 19, 10, 126, 24, 68, 111, 88, 71, 9, 22, 8, 20, 13,
-		19, 12, 21, 32, 102, 16, 2, 11, 5, 13, 30, 13, 17, 51, 52, 38,
-		14, 20, 42, 29, 6, 4, 8, 7, 13, 15, 45, 38, 11, 12, 22, 30,
-		9, 56, 43, 38, 60, 17, 25, 10, 42, 20, 95, 34, 120, 16, 33, 7,
-		11, 10, 7, 19, 6, 10, 7, 13, 6, 13, 10, 76, 48, 8, 11, 20,
-		39, 11, 10, 14, 21, 15, 9, 32, 30, 37, 9, 40, 15, 5, 6, 12,
-		17, 21, 5, 19, 4, 88, 9, 10, 12, 50, 4, 7, 39, 41, 39, 40,
-		49, 56, 56, 4, 7, 20, 13, 3, 17, 40, 10, 14, 17, 12, 11, 60,
-		24, 9, 12, 9, 8, 12, 13, 6, 21, 6, 12, 46, 10, 7, 6, 21,
-		9, 14, 15, 11, 17, 7, 7, 5, 9, 30, 6, 6, 10, 15, 8, 9,
-		17, 12, 50, 7, 15, 7, 9, 7, 12, 11, 11, 12, 7, 76, 91, 62,
-		83, 71, 63, 74, 17, 14, 16, 6, 20, 4, 4, 71, 6, 7, 14, 17,
-		15, 9, 5, 6, 5, 20, 67, 14, 21, 4, 10, 59, 26, 82, 13, 16,
-		23, 20, 24, 19, 84, 19, 16, 4, 8, 16, 13, 18, 26, 85, 21, 5,
-		6, 8, 9, 13, 10, 9, 9, 15, 24, 8, 40, 10, 49, 17, 52, 10,
-		17, 5, 9, 14, 40, 12, 54, 11, 47, 11, 54, 11, 48, 6, 43, 14,
-		50, 10, 52, 13, 10, 47, 16, 43, 15, 57, 25, 60, 21, 25, 25, 33,
-		39, 55, 43, 38, 48, 82, 38, 41, 53, 61, 49, 10, 15, 5, 10, 25,
-		7, 15, 7, 7, 20, 21, 16, 10, 21, 25, 80, 52, 27, 21, 18, 25,
-		11, 61, 21, 12, 9, 5, 8, 10, 16, 68, 31, 85, 37, 28, 7, 8,
-		10, 29, 38, 43, 69, 11, 22, 281, 72, 13, 13, 14, 7, 9, 9, 10,
-		28, 15, 15, 9, 23, 50, 15, 122, 17, 19, 48, 43, 87, 11, 22, 5,
-		13, 4, 12, 20, 21, 28, 112, 31, 16, 22, 18, 8, 15, 9, 6, 22,
-		25, 11, 11, 14, 57, 11, 12, 23, 17, 14, 16, 29, 23, 15, 19, 11,
-		9, 7, 11, 8, 8, 6, 19, 115, 75, 14, 17, 96, 31, 14, 16, 17,
-		23, 12, 12, 13, 12, 45, 44, 13, 14, 28, 126, 10, 6, 4, 7, 7,
-		8, 5, 12, 12, 14, 8, 7, 8, 15, 34, 28, 14, 11, 5, 13, 32,
-		10, 13, 9, 7, 6, 14, 54, 44, 47, 53, 37, 48, 43, 35, 29, 40,
-		36, 42, 25, 35, 35, 35, 28, 36, 41, 46, 37, 29, 34, 38, 27, 41,
-		32, 25, 36, 21, 41, 51, 35, 37, 35, 31, 35, 41, 42, 32, 30, 39,
-		40, 39, 52, 34, 33, 49, 40, 34, 32, 44, 11, 12, 23, 5, 5, 5,
-		7, 9, 3, 4, 6, 4, 8, 7, 12, 49, 12, 68, 12, 13, 14, 8,
-		6, 12, 15, 57, 15, 48, 34, 19, 43, 17, 19, 14, 13, 10, 11, 51,
-		12, 28, 13, 13, 36, 23, 35, 29, 24, 17, 24, 8, 7, 4, 6, 9,
-		3, 25, 7, 6, 11, 44, 16, 47, 13, 55, 14, 50, 11, 42, 12, 50,
-		7, 51, 16, 11, 43, 18, 56, 11, 36, 19, 48, 16, 29, 13, 47, 20,
-		44, 15, 42, 15, 25, 16, 35, 11, 35, 12, 37, 11, 15, 28, 21, 43,
-		14, 42, 8, 48, 16, 30, 15, 35, 15, 35, 16, 42, 12, 27, 20, 47,
-		16, 35, 11, 38, 6, 14, 36, 14, 31, 16, 36, 22, 42, 13, 41, 15,
-		40, 16, 41, 10, 50, 13, 35, 17, 33, 16, 44, 9, 39, 12, 15, 30,
-		18, 39, 17, 46, 15, 39, 18, 52, 17, 34, 17, 40, 31, 54, 16, 40,
-		10, 42, 14, 32, 8, 42, 13, 42, 13, 45, 11, 44, 8, 10, 42, 15,
-		54, 14, 27, 18, 44, 16, 40, 17, 48, 15, 41, 15, 35, 10, 43, 16,
-		42, 10, 36, 15, 37, 10, 9, 29, 15, 41, 17, 42, 15, 52, 20, 43,
-		15, 39, 16, 30, 16, 41, 16, 27, 25, 40, 16, 36, 13, 26, 15, 14,
-		33, 14, 40, 12, 41, 16, 35, 15, 38, 14, 38, 11, 30, 21, 32, 13,
-		45, 12, 37, 16, 44, 14, 28, 17, 13, 38, 8, 53, 26, 38, 12, 46,
-		8, 54, 18, 37, 16, 48, 29, 52, 18, 38, 16, 41, 13, 46, 12, 43,
-		13, 47, 12, 45, 12, 45, 9, 13, 36, 18, 47, 13, 44, 11, 41, 16,
-		35, 17, 47, 13, 47, 18, 38, 10, 32, 16, 40, 15, 32, 12, 37, 10,
-		14, 37, 19, 36, 18, 42, 7, 50, 21, 33, 12, 36, 16, 30, 16, 40,
-		17, 39, 17, 37, 16, 30, 8, 41, 15, 7, 27, 11, 21, 12, 38, 20,
-		33, 14, 41, 13, 29, 7, 36, 19, 39, 13, 34, 12, 47, 16, 43, 14,
-		28, 19, 15, 37, 13, 50, 14, 43, 16, 51, 10, 38, 18, 41, 9, 40,
-		24, 54, 18, 41, 24, 46, 15, 33, 10, 45, 20, 19, 12, 6, 20, 17,
-		13, 8, 6, 7, 15, 6, 17, 20, 29, 13, 20, 21, 11, 49, 65, 69,
-		4, 8, 10, 14, 12, 13, 4, 15, 16, 11, 12, 7, 8, 10, 10, 3,
-		8, 9, 5, 4, 24, 25, 32, 8, 9, 9, 4, 11, 7, 13, 5, 7,
-		7, 21, 34, 12, 14, 10, 4, 9, 12, 107, 88, 7, 13, 9, 69, 69,
-		21, 73, 15, 67, 26, 69, 47, 65, 51, 68, 4, 11, 10, 12, 12, 10,
-		11, 10, 3, 5, 5, 14, 35, 57, 47, 38, 40, 50, 15, 10, 9, 10,
-		8, 4, 3, 8, 5, 5, 6, 41, 17, 6, 5, 6, 14, 12, 6, 8,
-		8, 11, 14, 10, 9, 4, 20, 9, 12, 3, 17, 8, 8, 6, 22, 21,
-		19, 18, 20, 6, 14, 8, 8, 12, 4, 16, 3, 9, 7, 3, 6, 7,
-		4, 5, 7, 10, 12, 7, 11, 9, 3, 3, 3, 3, 3, 3, 3, 18,
-		7, 16, 23, 12, 15, 5, 13, 14, 13, 5, 11, 14, 14, 23, 15, 24,
-		5, 6, 4, 12, 7, 11, 11, 21, 9, 11, 6, 10, 17, 14, 17, 11,
-		7, 8, 17, 13, 17, 14, 18, 14, 10, 5, 8, 6, 4, 7, 8, 8,
-		4, 18, 12, 12, 8, 7, 6, 16, 28, 8, 15, 12, 17, 5, 11, 4,
-		20, 14, 7, 26, 8, 4, 5, 6, 7, 6, 10, 7, 14, 7, 6, 6,
-		10, 4, 7, 9, 4, 8, 11, 16, 8, 6, 10, 13, 5, 11, 3, 5,
-		7, 8, 16, 6, 18, 4, 9, 4, 8, 10, 10, 3, 9, 10, 7, 15,
-		10, 13, 8, 15, 11, 7, 33, 30, 58, 10, 7, 11, 34, 74, 21, 9,
-		13, 28, 6, 10, 39, 31, 5, 6, 8, 8, 6, 11, 3, 6, 4, 9,
-		9, 33, 19, 18, 30, 30, 29, 46, 54, 149, 15, 22, 100, 16, 9, 12,
-		23, 7, 19, 89, 34, 50, 13, 17, 19, 18, 28, 28, 6, 17, 9, 25,
-		25, 21,
+		8, 6, 6, 2, 7, 7, 10, 6, 29, 26, 36, 21, 143, 22, 16, 15,
+		28, 31, 87, 37, 25, 15, 36, 48, 79, 5, 7, 9, 10, 19, 11, 8,
+		4, 7, 5, 6, 15, 11, 4, 4, 5, 6, 4, 7, 16, 97, 13, 19,
+		24, 4, 53, 4, 4, 61, 34, 20, 15, 11, 13, 11, 9, 70, 58, 36,
+		50, 45, 34, 6, 27, 24, 14, 45, 9, 24, 4, 4, 90, 34, 12, 4,
+		7, 12, 13, 22, 36, 11, 5, 6, 11, 22, 10, 23, 6, 5, 19, 7,
+		13, 14, 22, 22, 50, 28, 24, 6, 4, 57, 11, 13, 9, 3, 5, 6,
+		8, 6, 20, 64, 42, 8, 5, 4, 8, 11, 7, 14, 40, 21, 14, 20,
+		10, 12, 25, 9, 4, 24, 35, 7, 9, 13, 20, 4, 30, 66, 61, 56,
+		65, 177, 22, 34, 58, 30, 7, 5, 11, 6, 7, 9, 11, 5, 7, 7,
+		6, 17, 18, 18, 17, 7, 6, 8, 8, 4, 16, 11, 24, 9, 16, 13,
+		3, 5, 2, 11, 8, 21, 22, 10, 19, 10, 9, 13, 11, 15, 6, 6,
+		21, 10, 40, 40, 35, 20, 6, 17, 34, 15, 12, 13, 7, 30, 8, 4,
+		7, 5, 6, 4, 4, 5, 12, 7, 12, 36, 19, 6, 20, 5, 7, 8,
+		7, 4, 6, 7, 39, 12, 5, 13, 7, 4, 7, 6, 11, 38, 2, 3,
+		4, 7, 40, 23, 25, 44, 8, 15, 22, 11, 16, 14, 4, 22, 18, 17,
+		16, 3, 12, 4, 23, 13, 13, 11, 14, 13, 16, 12, 15, 6, 5, 6,
+		7, 6, 15, 6, 7, 10, 5, 9, 14, 8, 5, 7, 18, 10, 6, 5,
+		4, 14, 9, 13, 17, 18, 17, 11, 12, 4, 6, 5, 3, 9, 15, 28,
+		51, 14, 19, 55, 7, 18, 169, 20, 8, 26, 50, 51, 13, 13, 20, 19,
+		45, 20, 12, 11, 108, 32, 28, 12, 12, 9, 5, 13, 23, 14, 20, 4,
+		6, 6, 7, 5, 6, 3, 5, 18, 4, 18, 91, 89, 41, 19, 12, 29,
+		15, 95, 14, 30, 7, 53, 10, 6, 9, 5, 17, 7, 13, 18, 25, 7,
+		8, 4, 11, 20, 19, 12, 7, 6, 5, 12, 21, 16, 27, 23, 16, 17,
+		25, 15, 9, 16, 30, 11, 28, 42, 8, 17, 7, 20, 16, 17, 14, 109,
+		7, 14, 12, 14, 58, 6, 7, 6, 12, 6, 5, 5, 6, 8, 28, 10,
+		13, 42, 9, 46, 6, 3, 4, 5, 7, 8, 6, 3, 86, 52, 39, 31,
+		24, 18, 4, 4, 15, 10, 14, 127, 15, 61, 11, 11, 20, 9, 17, 21,
+		3, 6, 17, 16, 81, 11, 31, 29, 5, 17, 88, 40, 33, 20, 39, 18,
+		14, 16, 17, 63, 18, 48, 54, 56, 38, 8, 10, 15, 84, 12, 11, 36,
+		76, 8, 9, 27, 40, 34, 18, 72, 14, 9, 31, 22, 31, 15, 29, 18,
+		68, 38, 18, 5, 7, 4, 4, 56, 15, 23, 10, 16, 22, 36, 17, 37,
+		12, 45, 16, 17, 27, 18, 28, 8, 7, 15, 15, 7, 11, 9, 9, 7,
+		13, 27, 12, 22, 15, 32, 17, 11, 5, 6, 12, 14, 17, 27, 27, 10,
+		24, 17, 34, 9, 13, 37, 25, 14, 6, 12, 8, 10, 9, 22, 25, 28,
+		46, 22, 12, 39, 73, 11, 11, 9, 13, 11, 17, 4, 6, 35, 18, 20,
+		20, 27, 21, 23, 12, 18, 20, 25, 14, 20, 16, 19, 18, 15, 3, 5,
+		3, 13, 4, 4, 14, 32, 16, 11, 10, 5, 4, 21, 14, 21, 75, 25,
+		16, 17, 38, 8, 8, 10, 61, 17, 38, 23, 31, 41, 6, 9, 31, 10,
+		34, 26, 4, 6, 4, 7, 15, 4, 70, 73, 5, 12, 7, 7, 18, 97,
+		24, 12, 19, 13, 14, 15, 21, 9, 14, 30, 17, 19, 45, 54, 37, 108,
+		26, 16, 12, 13, 3, 18, 21, 38, 14, 18, 9, 22, 24, 22, 20, 62,
+		10, 9, 14, 8, 19, 32, 15, 8, 14, 28, 21, 17, 10, 11, 14, 9,
+		13, 35, 8, 4, 12, 11, 8, 11, 7, 17, 13, 24, 4, 28, 55, 23,
+		6, 10, 8, 7, 8, 6, 5, 4, 10, 15, 14, 35, 16, 16, 24, 21,
+		7, 8, 5, 7, 8, 4, 5, 8, 12, 10, 16, 11, 11, 16, 19, 16,
+		13, 16, 18, 10, 16, 11, 16, 11, 15, 6, 13, 11, 26, 13, 5, 16,
+		16, 10, 16, 15, 14, 7, 11, 13, 18, 14, 10, 14, 9, 13, 13, 16,
+		14, 15, 14, 13, 12, 15, 7, 17, 9, 22, 15, 10, 13, 10, 26, 7,
+		18, 42, 15, 17, 17, 14, 14, 23, 66, 12, 10, 29, 40, 12, 6, 15,
+		42, 45, 9, 10, 18, 14, 13, 7, 23, 14, 15, 16, 18, 18, 14, 4,
+		7, 6, 9, 13, 10, 17, 13, 9, 10, 13, 13, 7, 9, 20, 103, 8,
+		12, 3, 5, 9, 8, 6, 10, 7, 10, 14, 7, 10, 16, 45, 49, 20,
+		14, 13, 54, 13, 12, 7, 5, 11, 31, 17, 14, 7, 11, 10, 7, 5,
+		15, 17, 5, 8, 14, 16, 13, 5, 7, 9, 7, 8, 10, 19, 20, 9,
+		5, 20, 12, 12, 18, 4, 11, 8, 11, 8, 12, 7, 11, 6, 6, 12,
+		6, 9, 4, 9, 7, 10, 8, 58, 94, 118, 85, 105, 88, 17, 2, 89,
+		101, 67, 7, 7, 51, 72, 65, 81, 11, 17, 13, 82, 12, 40, 15, 15,
+		32, 74, 16, 26, 11, 10, 13, 11, 10, 7, 8, 16, 16, 15, 10, 49,
+		9, 28, 21, 19, 50, 13, 4, 4, 6, 22, 95, 12, 12, 7, 14, 7,
+		11, 9, 4, 12, 24, 12, 9, 6, 8, 10, 5, 7, 4, 8, 4, 18,
+		13, 10, 9, 7, 11, 4, 11, 3, 6, 24, 8, 6, 7, 4, 5, 5,
+		9, 8, 21, 19, 14, 13, 31, 21, 6, 15, 23, 15, 26, 13, 24, 34,
+		17, 16, 36, 44, 44, 17, 16, 26, 5, 13, 101, 4, 11, 9, 4, 8,
+		5, 6, 12, 5, 9, 9, 19, 6, 4, 12, 9, 7, 4, 8, 9, 10,
+		7, 5, 9, 8, 25, 14, 4, 8, 5, 11, 45, 17, 23, 16, 28, 26,
+		24, 16, 6, 7, 6, 6, 15, 16, 21, 17, 8, 8, 5, 7, 23, 40,
+		39, 117, 27, 72, 8, 21, 27, 11, 95, 19, 37, 15, 5, 31, 7, 28,
+		67, 12, 8, 5, 14, 11, 133, 129, 14, 14, 15, 4, 14, 35, 21, 53,
+		62, 34, 4, 10, 7, 180, 119, 10, 10, 7, 11, 5, 23, 42, 69, 14,
+		7, 9, 11, 10, 10, 19, 14, 9, 6, 14, 15, 6, 23, 6, 7, 15,
+		6, 86, 14, 30, 6, 17, 12, 14, 17, 6, 7, 13, 15, 5, 50, 8,
+		73, 6, 44, 6, 17, 9, 22, 19, 17, 32, 5, 6, 11, 10, 7, 12,
+		10, 21, 28, 34, 4, 21, 9, 50, 10, 66, 11, 76, 13, 14, 14, 6,
+		96, 49, 11, 9, 57, 17, 4, 14, 7, 21, 19, 17, 21, 16, 17, 12,
+		33, 5, 14, 14, 12, 14, 9, 6, 7, 7, 4, 4, 9, 28, 6, 9,
+		10, 7, 8, 9, 12, 9, 8, 12, 4, 33, 16, 14, 6, 29, 16, 7,
+		12, 13, 9, 7, 15, 7, 7, 4, 18, 20, 40, 10, 14, 6, 19, 5,
+		4, 6, 3, 7, 6, 4, 6, 4, 3, 5, 4, 13, 20, 64, 43, 10,
+		40, 5, 14, 5, 4, 3, 14, 13, 24, 6, 17, 4, 4, 9, 23, 49,
+		6, 24, 31, 15, 34, 23, 16, 31, 20, 48, 17, 36, 29, 83, 17, 7,
+		25, 68, 28, 5, 55, 48, 8, 45, 13, 50, 28, 52, 117, 20, 21, 8,
+		10, 35, 15, 19, 13, 23, 125, 13, 30, 10, 33, 9, 13, 8, 7, 14,
+		53, 24, 7, 16, 7, 8, 6, 10, 21, 6, 14, 17, 11, 6, 23, 4,
+		10, 13, 3, 5, 20, 33, 12, 12, 11, 5, 4, 8, 18, 5, 15, 5,
+		7, 9, 10, 4, 11, 16, 4, 7, 7, 6, 16, 15, 17, 14, 7, 4,
+		17, 9, 6, 8, 17, 15, 7, 24, 9, 10, 16, 11, 17, 27, 53, 31,
+		35, 42, 53, 40, 13, 20, 4, 17, 7, 16, 20, 40, 14, 7, 9, 6,
+		14, 27, 22, 65, 7, 9, 6, 31, 33, 24, 27, 32, 23, 9, 19, 50,
+		56, 16, 38, 48, 69, 5, 16, 16, 22, 28, 22, 18, 18, 19, 18, 13,
+		26, 27, 32, 20, 28, 7, 16, 13, 17, 4, 15, 22, 8, 7, 6, 4,
+		20, 14, 13, 9, 7, 29, 5, 7, 12, 6, 12, 6, 5, 10, 21, 20,
+		13, 12, 5, 13, 10, 10, 9, 14, 21, 12, 13, 10, 10, 10, 11, 11,
+		6, 9, 6, 7, 7, 19, 11, 6, 14, 15, 12, 24, 22, 4, 27, 26,
+		11, 17, 11, 47, 15, 20, 7, 26, 14, 15, 21, 25, 51, 11, 5, 11,
+		37, 53, 86, 10, 10, 11, 17, 24, 33, 6, 5, 42, 9, 23, 13, 9,
+		14, 17, 38, 6, 7, 13, 11, 25, 24, 8, 26, 19, 6, 11, 9, 8,
+		8, 17, 9, 5, 24, 10, 7, 9, 6, 25, 7, 7, 15, 13, 16, 13,
+		19, 29, 20, 29, 8, 13, 23, 42, 46, 49, 19, 116, 15, 9, 6, 33,
+		26, 5, 69, 14, 24, 99, 5, 12, 46, 89, 36, 11, 165, 14, 62, 9,
+		28, 13, 207, 11, 6, 340, 15, 29, 15, 28, 20, 51, 20, 77, 21, 20,
+		11, 85, 21, 116, 3, 15, 20, 61, 27, 9, 6, 7, 6, 15, 40, 19,
+		44, 10, 9, 15, 17, 5, 8, 7, 7, 9, 17, 20, 13, 14, 17, 15,
+		13, 16, 4, 10, 10, 14, 25, 6, 12, 14, 20, 121, 17, 20, 52, 19,
+		3, 13, 7, 15, 22, 20, 19, 15, 28, 19, 13, 28, 7, 12, 10, 10,
+		13, 12, 23, 27, 11, 14, 14, 8, 9, 6, 20, 28, 7, 40, 8, 5,
+		4, 8, 8, 6, 17, 21, 20, 21, 13, 45, 13, 11, 41, 7, 3, 6,
+		17, 32, 3, 34, 52, 6, 9, 6, 34, 35, 6, 12, 11, 7, 9, 24,
+		18, 51, 9, 9, 6, 7, 6, 7, 5, 7, 11, 8, 7, 11, 6, 7,
+		18, 23, 12, 11, 7, 13, 4, 5, 23, 41, 17, 56, 22, 22, 31, 66,
+		19, 3, 2, 18, 26, 12, 96, 4, 2, 87, 23, 72, 38, 47, 30, 24,
+		51, 11, 7, 23, 31, 18, 22, 97, 15, 13, 80, 38, 6, 8, 8, 7,
+		6, 37, 65, 60, 11, 14, 49, 61, 27, 26, 25, 35, 25, 10, 5, 9,
+		12, 18, 142, 194, 4, 9, 11, 16, 7, 4, 11, 4, 18, 20, 17, 13,
+		26, 7, 9, 22, 11, 9, 11, 3, 15, 6, 4, 12, 3, 6, 21, 15,
+		42, 33, 31, 8, 8, 11, 15, 13, 13, 15, 8, 39, 39, 68, 20, 13,
+		16, 4, 6, 37, 85, 127, 32, 59, 77, 83, 70, 23, 80, 61, 22, 39,
+		40, 50, 11, 17, 11, 10, 50, 13, 21, 77, 9, 8, 7, 8, 6, 7,
+		3, 7, 6, 15, 16, 13, 13, 5, 65, 104, 62, 17, 6, 10, 16, 14,
+		35, 11, 7, 7, 17, 14, 22, 21, 80, 33, 114, 34, 153, 20, 147, 22,
+		25, 26, 4, 6, 5, 15, 44, 24, 8, 19, 8, 5, 6, 9, 6, 20,
+		4, 20, 13, 10, 16, 7, 6, 9, 6, 4, 21, 15, 13, 7, 9, 11,
+		49, 18, 17, 17, 16, 4, 33, 15, 13, 4, 16, 11, 9, 7, 15, 17,
+		66, 7, 4, 11, 48, 62, 9, 12, 15, 21, 19, 68, 7, 12, 7, 17,
+		19, 26, 18, 12, 65, 14, 13, 5, 19, 16, 18, 13, 10, 4, 16, 8,
+		9, 10, 6, 4, 36, 5, 11, 8, 9, 6, 9, 12, 5, 4, 24, 7,
+		8, 4, 9, 6, 9, 6, 20, 76, 17, 6, 3, 32, 17, 54, 49, 47,
+		45, 38, 8, 10, 19, 5, 15, 6, 12, 10, 12, 8, 12, 8, 10, 18,
+		22, 13, 12, 12, 43, 4, 19, 14, 12, 43, 7, 3, 48, 17, 5, 16,
+		13, 27, 6, 15, 10, 7, 39, 4, 11, 12, 18, 28, 39, 41, 5, 6,
+		10, 34, 31, 71, 4, 10, 11, 7, 26, 30, 17, 4, 5, 17, 31, 22,
+		16, 23, 9, 14, 19, 9, 11, 7, 24, 12, 6, 10, 29, 15, 7, 7,
+		19, 16, 15, 13, 5, 8, 15, 16, 16, 4, 17, 2, 27, 15, 8, 17,
+		42, 25, 14, 20, 5, 21, 14, 26, 13, 7, 4, 5, 9, 7, 5, 8,
+		17, 18, 5, 12, 8, 9, 5, 20, 18, 17, 12, 13, 15, 13, 10, 4,
+		8, 29, 14, 10, 40, 14, 17, 16, 22, 19, 24, 50, 10, 15, 96, 8,
+		14, 72, 59, 79, 13, 15, 4, 18, 5, 13, 99, 6, 13, 13, 12, 18,
+		8, 13, 5, 17, 26, 15, 14, 6, 33, 18, 17, 9, 16, 34, 15, 12,
+		18, 16, 6, 10, 9, 4, 30, 5, 6, 10, 6, 7, 8, 10, 6, 4,
+		8, 10, 19, 28, 37, 10, 18, 15, 23, 19, 17, 8, 8, 20, 6, 24,
+		4, 7, 13, 23, 92, 4, 5, 13, 6, 6, 19, 5, 6, 6, 11, 28,
+		74, 6, 7, 9, 33, 11, 7, 7, 6, 25, 10, 12, 8, 5, 24, 4,
+		13, 18, 8, 14, 18, 17, 13, 22, 21, 13, 18, 15, 17, 12, 4, 13,
+		10, 13, 10, 39, 11, 26, 15, 12, 7, 43, 84, 12, 12, 13, 3, 6,
+		8, 7, 8, 3, 12, 4, 6, 7, 18, 11, 29, 10, 29, 16, 4, 11,
+		110, 23, 28, 21, 5, 6, 3, 23, 46, 10, 16, 10, 32, 20, 19, 12,
+		16, 8, 15, 5, 17, 90, 62, 19, 40, 14, 10, 18, 4, 7, 14, 8,
+		15, 14, 13, 15, 27, 8, 12, 34, 12, 20, 13, 6, 24, 28, 73, 38,
+		25, 55, 11, 7, 9, 14, 12, 6, 6, 4, 15, 11, 17, 49, 87, 20,
+		87, 18, 12, 9, 8, 25, 15, 20, 13, 16, 17, 15, 10, 8, 21, 17,
+		8, 7, 8, 15, 15, 5, 17, 32, 9, 46, 12, 12, 5, 11, 4, 12,
+		4, 4, 3, 5, 4, 18, 14, 10, 10, 8, 13, 8, 4, 17, 3, 4,
+		35, 5, 11, 15, 10, 11, 4, 13, 10, 4, 4, 13, 8, 8, 17, 77,
+		95, 32, 12, 79, 8, 34, 7, 77, 4, 4, 11, 88, 11, 4, 15, 10,
+		14, 14, 12, 14, 3, 14, 19, 10, 126, 24, 68, 111, 88, 71, 9, 22,
+		8, 20, 13, 19, 12, 21, 32, 102, 16, 2, 11, 5, 13, 30, 13, 17,
+		51, 52, 38, 14, 20, 42, 29, 6, 4, 8, 7, 13, 15, 45, 38, 11,
+		12, 22, 30, 9, 56, 43, 38, 60, 17, 25, 10, 42, 20, 95, 34, 120,
+		16, 33, 7, 11, 10, 7, 19, 6, 10, 7, 13, 6, 13, 10, 76, 48,
+		8, 11, 20, 39, 11, 10, 14, 21, 15, 9, 32, 30, 37, 9, 40, 15,
+		5, 6, 12, 17, 21, 5, 19, 4, 88, 9, 10, 12, 50, 4, 7, 39,
+		41, 39, 40, 49, 56, 56, 4, 7, 20, 13, 3, 17, 40, 10, 14, 17,
+		12, 11, 60, 24, 9, 12, 9, 8, 12, 13, 6, 21, 6, 12, 46, 10,
+		7, 6, 21, 9, 14, 15, 11, 17, 7, 7, 5, 9, 30, 6, 6, 10,
+		15, 8, 9, 17, 12, 50, 7, 15, 7, 9, 7, 12, 11, 11, 12, 7,
+		76, 91, 62, 83, 71, 63, 74, 17, 14, 16, 6, 20, 4, 4, 71, 6,
+		7, 14, 17, 15, 9, 5, 6, 5, 20, 67, 14, 21, 4, 10, 59, 26,
+		82, 13, 16, 23, 20, 24, 19, 84, 19, 16, 4, 8, 16, 13, 18, 26,
+		85, 21, 5, 6, 8, 9, 13, 10, 9, 9, 15, 24, 8, 40, 10, 49,
+		17, 52, 10, 17, 5, 9, 14, 40, 12, 54, 11, 47, 11, 54, 11, 48,
+		6, 43, 14, 50, 10, 52, 13, 10, 47, 16, 43, 15, 57, 25, 60, 21,
+		25, 25, 33, 39, 55, 43, 38, 48, 82, 38, 41, 53, 61, 49, 10, 15,
+		5, 10, 25, 7, 15, 7, 7, 20, 21, 16, 10, 21, 25, 80, 52, 27,
+		21, 18, 25, 11, 61, 21, 12, 9, 5, 8, 10, 16, 68, 31, 85, 37,
+		28, 7, 8, 10, 29, 38, 43, 69, 11, 22, 281, 72, 13, 13, 14, 7,
+		9, 9, 10, 28, 15, 15, 9, 23, 50, 15, 122, 17, 19, 48, 43, 87,
+		11, 22, 5, 13, 4, 12, 20, 21, 28, 112, 31, 16, 22, 18, 8, 15,
+		9, 6, 22, 25, 11, 11, 14, 57, 11, 12, 23, 17, 14, 16, 29, 23,
+		15, 19, 11, 9, 7, 11, 8, 8, 6, 19, 115, 75, 14, 17, 96, 31,
+		14, 16, 17, 23, 12, 12, 13, 12, 45, 44, 13, 14, 28, 126, 10, 6,
+		4, 7, 7, 8, 5, 12, 12, 14, 8, 7, 8, 15, 34, 28, 14, 11,
+		5, 13, 32, 10, 13, 9, 7, 6, 14, 54, 44, 47, 53, 37, 48, 43,
+		35, 29, 40, 36, 42, 25, 35, 35, 35, 28, 36, 41, 46, 37, 29, 34,
+		38, 27, 41, 32, 25, 36, 21, 41, 51, 35, 37, 35, 31, 35, 41, 42,
+		32, 30, 39, 40, 39, 52, 34, 33, 49, 40, 34, 32, 44, 11, 12, 23,
+		5, 5, 5, 7, 9, 3, 4, 6, 4, 8, 7, 12, 49, 12, 68, 12,
+		13, 14, 8, 6, 12, 15, 57, 15, 48, 34, 19, 43, 17, 19, 14, 13,
+		10, 11, 51, 12, 28, 13, 13, 36, 23, 35, 29, 24, 17, 24, 8, 7,
+		4, 6, 9, 3, 25, 7, 6, 11, 44, 16, 47, 13, 55, 14, 50, 11,
+		42, 12, 50, 7, 51, 16, 11, 43, 18, 56, 11, 36, 19, 48, 16, 29,
+		13, 47, 20, 44, 15, 42, 15, 25, 16, 35, 11, 35, 12, 37, 11, 15,
+		28, 21, 43, 14, 42, 8, 48, 16, 30, 15, 35, 15, 35, 16, 42, 12,
+		27, 20, 47, 16, 35, 11, 38, 6, 14, 36, 14, 31, 16, 36, 22, 42,
+		13, 41, 15, 40, 16, 41, 10, 50, 13, 35, 17, 33, 16, 44, 9, 39,
+		12, 15, 30, 18, 39, 17, 46, 15, 39, 18, 52, 17, 34, 17, 40, 31,
+		54, 16, 40, 10, 42, 14, 32, 8, 42, 13, 42, 13, 45, 11, 44, 8,
+		10, 42, 15, 54, 14, 27, 18, 44, 16, 40, 17, 48, 15, 41, 15, 35,
+		10, 43, 16, 42, 10, 36, 15, 37, 10, 9, 29, 15, 41, 17, 42, 15,
+		52, 20, 43, 15, 39, 16, 30, 16, 41, 16, 27, 25, 40, 16, 36, 13,
+		26, 15, 14, 33, 14, 40, 12, 41, 16, 35, 15, 38, 14, 38, 11, 30,
+		21, 32, 13, 45, 12, 37, 16, 44, 14, 28, 17, 13, 38, 8, 53, 26,
+		38, 12, 46, 8, 54, 18, 37, 16, 48, 29, 52, 18, 38, 16, 41, 13,
+		46, 12, 43, 13, 47, 12, 45, 12, 45, 9, 13, 36, 18, 47, 13, 44,
+		11, 41, 16, 35, 17, 47, 13, 47, 18, 38, 10, 32, 16, 40, 15, 32,
+		12, 37, 10, 14, 37, 19, 36, 18, 42, 7, 50, 21, 33, 12, 36, 16,
+		30, 16, 40, 17, 39, 17, 37, 16, 30, 8, 41, 15, 7, 27, 11, 21,
+		12, 38, 20, 33, 14, 41, 13, 29, 7, 36, 19, 39, 13, 34, 12, 47,
+		16, 43, 14, 28, 19, 15, 37, 13, 50, 14, 43, 16, 51, 10, 38, 18,
+		41, 9, 40, 24, 54, 18, 41, 24, 46, 15, 33, 10, 45, 20, 19, 12,
+		6, 20, 17, 13, 8, 6, 7, 15, 6, 17, 20, 29, 13, 20, 21, 11,
+		49, 65, 69, 4, 8, 10, 14, 12, 13, 4, 15, 16, 11, 12, 7, 8,
+		10, 10, 3, 8, 9, 5, 4, 24, 25, 32, 8, 9, 9, 4, 11, 7,
+		13, 5, 7, 7, 21, 34, 12, 14, 10, 4, 9, 12, 107, 88, 7, 13,
+		9, 69, 69, 21, 73, 15, 67, 26, 69, 47, 65, 51, 68, 4, 11, 10,
+		12, 12, 10, 11, 10, 3, 5, 5, 14, 35, 57, 47, 38, 40, 50, 15,
+		10, 9, 10, 8, 4, 3, 8, 5, 5, 6, 41, 17, 6, 5, 6, 14,
+		12, 6, 8, 8, 11, 14, 10, 9, 4, 20, 9, 12, 3, 17, 8, 8,
+		6, 22, 21, 19, 18, 20, 6, 14, 8, 8, 12, 4, 16, 3, 9, 7,
+		3, 6, 7, 4, 5, 7, 10, 12, 7, 11, 9, 3, 3, 3, 3, 3,
+		3, 3, 18, 7, 16, 23, 12, 15, 5, 13, 14, 13, 5, 11, 14, 14,
+		23, 15, 24, 5, 6, 4, 12, 7, 11, 11, 21, 9, 11, 6, 10, 17,
+		14, 17, 11, 7, 8, 17, 13, 17, 14, 18, 14, 10, 5, 8, 6, 4,
+		7, 8, 8, 4, 18, 12, 12, 8, 7, 6, 16, 28, 8, 15, 12, 17,
+		5, 11, 4, 20, 14, 7, 26, 8, 4, 5, 6, 7, 6, 10, 7, 14,
+		7, 6, 6, 10, 4, 7, 9, 4, 8, 11, 16, 8, 6, 10, 13, 5,
+		11, 3, 5, 7, 8, 16, 6, 18, 4, 9, 4, 8, 10, 10, 3, 9,
+		10, 7, 15, 10, 13, 8, 15, 11, 7, 33, 30, 58, 10, 7, 11, 34,
+		74, 21, 9, 13, 28, 6, 10, 39, 31, 5, 6, 8, 8, 6, 11, 3,
+		6, 4, 9, 9, 33, 19, 18, 30, 30, 29, 46, 54, 149, 15, 22, 100,
+		16, 9, 12, 23, 7, 19, 89, 34, 50, 13, 17, 19, 18, 28, 28, 6,
+		17, 9, 25, 25, 21, 17,
 	})
 
 // textsJa are the messages without arguments in ja.
-var textsJa = i18n.NewTexts("Kajiパソコンに表示されたコードを読み取ってペアリングします。メッセージの音声入力とセッションとの会話に使います。話した内容を文字にします。同じネットワーク上のパソコンに接続します。日本語言語システムに従うワークスペースプロジェクトセッションスケジュールオートメーションプラグイン設定新規ワークスペースプロジェクトを開くコマンドセンターワークスペース、セッション、プロジェクト、操作を検索...検索…  >操作  @セッション  #PR  ,設定  label: host: is:archived一致するコマンドがありませんワークスペースを絞り込み...ワークスペースがありませんプロジェクトを開くか worktree を作成してエージェントと作業を始めましょう。すべてのラベルラベルの絞り込みを解除ピン留めアクティブアーカイブ済みサイドバー切替エクスプローラー切替ローカル接続済み接続中...切断済みデーモンに接続されていませんリンクから新しいホストをペアリングしました接続エラーホストを追加デバイスをペアリングホストを削除バッテリー駆動要アップデートデーモンを再起動デーモンを停止デーモンを起動ホストを切替チャットターミナルエディターレビューPRブラウザスクリプトリポジトリこのワークスペースにはリポジトリビューがありませんセッションが作業中です続行するセッションが作業中のため実行しませんでしたその間にファイルが変更されたため、書き込みませんでした接続が切れました。未コミットの変更が見当たらない場合は、最新のスタッシュを確認してくださいファイル新しいタブタブを閉じる下に分割レビューを横に表示分割を閉じる起動中待機中実行中エラー終了確認待ち新規セッション停止送信キュー追加巻き戻しフォークアーカイブタイトルを再生成このタイトルはあなたが設定したものです。Kaji は最初のプロンプトから新しいタイトルを作成し、あなたのタイトルは残りません。タイトルを置き換える別のホストで続ける…別のホストで続けるホスト接続済みのホストがありません。「設定 → ホスト」で追加してください。移動コピーこのセッションはここで読み取り専用になり、新しいセッションへのリンクが付きます。このセッションはここにそのまま残ります。変更を計測中…変更をまとめています移動に失敗しました移動をキャンセルしました移動をキャンセル再試行セッションがアイドル状態で、キューや回答待ちがない必要があります。セッションのフォルダはコミットのある git リポジトリではありません。リポジトリに origin リモートがありません。Git LFS ファイルを含むリポジトリはこのホストに残ります。git サブモジュールを含むリポジトリは移動できません。先にマージの競合を解消してください。確認ローカルのチェックアウトにミラー…ローカルのチェックアウトにミラーローカルのチェックアウトこのリポジトリのクリーンなチェックアウトのフォルダ選択…チェックアウトを確認しています…ライブ1 回停止するまでセッションのコミットと編集に追従します。チェックアウトを編集すると一時停止します。現在のワークスペースをコピーします。ミラーを開始ライブ同期中1 回適用済みミラー一時停止中ローカルの変更を検出大きすぎるためミラーできません。ブランチをプッシュしてください同期に失敗しました一時停止再開ミラーを停止ワークスペースのその他の操作分割表示外部エディタで開くラベルタスクオートメーションで開く断るチェック失敗マージコンフリクトありベースブランチより遅れていますこのセッションが作成見つからないか、サインイン中のアカウントにアクセス権がありませんレート制限中です。後で再試行します状態を読み取れませんでした削除コピー上限が引き上げられるまで、新しいメッセージはキューで待機します。上限を引き上げる一度だけ続行新しい上限分ターントークン思考プロセス出力会話を始めるタスクを入力するか、@ でファイル参照、/ でスラッシュコマンドを実行できます。このワークスペースでセッションに依頼する...プロバイダーモデルモード思考レベルファイルを添付音声入力音声停止音声入力 · 長押しで音声会話セッション設定スラッシュコマンド権限のリクエスト今回のみ許可常に許可このコマンドを常に許可再び確認する拒否対応スロットにフォーカス承認、または次のワークスペースを開く承認次のカード前のカード入力欄に戻る開く理由を入力して送信すると拒否します自動レビューを実行できなかったため、この操作には確認が必要です。自動レビューは認証情報や鍵ファイルへのアクセスを承認しません。自動レビューはシステムディレクトリへの書き込みを承認しません。自動レビューは昇格した権限で実行するコマンドを承認しません。自動レビューを利用できないため、レビュー対象の操作には確認が必要です。設定でレビュー用モデルを選ぶか、中断を避けたい場合はフルアクセスに切り替えてください（リスクが高くなります）。リスクのあるツールの前に確認読み取り専用の調査と計画安全な操作は承認し、残りはレビューし、リスクがあるときだけ確認すべての編集とコマンドを承認統合分割未コミットステージ済みコミットすべてステージすべてアンステージステージアンステージ変更を破棄コミットコミットメッセージ...作業ツリーはクリーンですレビューコメントを追加PR レビューとして投稿解決再開解決済み古い送信済みコメントの送信先新しいセッションコメントをセッションに送信すべてクリアすべてのメモをクリアしますか？表示するコメントすべてローカルPRコメントはありませんコンポーザーコンポーザーに引用コンポーザーに引用しましたセッションへ新しいセッションに送信送信先…次のファイル前のファイル次の変更前の変更レビューチェック該当するすべてのチェックレビューを実行読み込めないリポジトリのチェックがあります変更をレビューするセッションを選択してください実行中のレビューに追加しました変更をレビュー中…合格修正が必要レビュアーが結論を出さずに停止しましたセッションに送信差分で開くレビュアーを開く閉じるセッションが待機中になったら送信レビュアー情報警告エラーブランチプッシュプルフェッチすべてのブランチコミット履歴プルリクエストこのブランチに開いているプルリクエストはありませんプルリクエストを作成チェックプルリクエストを作成しましたファイル変更新規ファイル更新保存元に戻す未保存エクスプローラーからファイルを選択してください新規ターミナルクリアターミナルを終了プロファイル戻る進む再読み込みモバイル表示URL を入力 (例 http://localhost:3000)移動実行停止再起動このワークスペースにスクリプトはありませんプロジェクトを実行または停止セッションに設定してもらうkaji.yaml のスクリプトを読み込めませんでしたプロジェクトプロジェクトがありませんアーカイブされたワークスペースはありませんプロジェクトを追加プロジェクトを選択ディレクトリパス名前Worktree セットアップコマンド共有ディレクトリワークスペースのクリーンアップ全体のルールを使用オフカスタムルールシップ方法ブランチとプルリクエストトランクへ直接プッシュカスタムプロンプトシッププロンプトプロジェクトを削除プロジェクトを保存しましたスケジュールがありません新規スケジュールCron 式プロンプト一時停止再開今すぐ実行削除セッションがありませんインポート一般外観ホストプロバイダーチャットとペインターミナル音声プラグインキーボードショートカット外観モードシステムライトダークインターフェースサイズコードサイズターミナルのフォントシステムの等幅フォントターミナルの文字サイズコードサイズと同じダーク時の配色ライト時の配色Kajiカーソルブロック縦棒下線カーソルを点滅ほかのターミナルから読み込むフォントとカーソル、Ghostty ではテーマも読み込みますワークスペースのタブEnter で送信Return で送信、Shift+Return で改行しますプライバシークラッシュレポートを送信アプリのバージョン、システム、Kaji で問題が起きた箇所を Sentry に送信します。コード、プロンプト、ターミナルの出力、ファイルパス、プロジェクト名、ホスト名は含まれません。Tailscale にログインログアウトTailscale に接続中…Tailscale 管理画面でこのデバイスを承認してください先にパソコンと同じ Tailscale ネットワークにログインしてください。Headscale を使用Tailscale を使用Headscale サーバーの URLブラウザで続行ログインすると Tailscale 経由でスマートフォンを接続できます。Tailscale はオフラインですホストのネットワークこのデバイスのネットワークこのペアリングリンクには Kaji が接続できるアドレスがありません。ホストで Tailscale にサインインしてから作り直してください。Kaji のペアリングリンクではありません。Kaji のペアリング用 QR コードを読み取ってください。QR コードをスキャンペアリングリンクリンクをコピー利用可能未インストールカスタム ACP プロバイダーを追加プラグインをインストールプラグインは未インストールです保存キャンセル作成確認閉じる名前変更ピン留めピン解除新しいウィンドウで開く元に戻すワークスペースをアーカイブしますか？未コミットの変更または未プッシュのコミットがあります。アーカイブすると worktree が削除されます。未コミットの変更があります。アーカイブしてもフォルダとファイルはそのまま残ります。デーモンのペアリング情報を待っています…ペアリングリンクをコピーしました削除しますか？この操作は取り消せません。Kaji へようこそClaude Code、Codex、OpenCode、Cursor、Kimi、Pi、ACP エージェントをひとつのネイティブ環境で。プロジェクトを開くインタラクティブデモを試す接続モバイル端末用の QR コードと E2EE ペアリングリンクを表示新しいブランチ削除ワークフロー使用量プロファイルとスキルプロンプトトンネルとハブセッションの自動化ブラウザとコンピュータの操作すべてオフセッションコード接続モデルと権限ワークツリーと整理連携デバイスデーモン情報ローカル更新Kaji のソースを選択…ビルドして検証バックエンドのみ更新（再起動なし）アプリを更新（UI を再起動）バックエンドを切り替えバックエンドを戻すビルドと検証中…再起動して適用前のバージョンに戻す元のバージョンタスクの完了を待機中…確認中…信頼できるソースのみビルドしてください。Kaji が管理するローカルサービスが必要です。検証済みコミット済みのバージョンバージョンオープンソースライセンスソフトウェアアップデートアップデートを確認使用量とクォータ有効なソースのレート制限ウィンドウ、課金プール、ローカルデーモンのトークン・費用合計を表示します。更新総セッション数総トークン数記録済み費用使用量ソースが有効になっていません。プラグイン画面で有効にしてください。クォータリソース実行中のセッション、ターミナル、スクリプトはありません。メモリCPU名前その他セッションターミナルスクリプト終了セッションの実行中のターンと、起動したすべてのプロセスを停止します。会話は残ります。ターミナルと、その中で実行中のすべてのプロセスを閉じます。スクリプトとそのプロセスグループを停止します。メモリ不足でセッションが遅くなっていますディスク容量がほぼありませんマシンが過負荷です停止非表示解消するまで1 時間明日までYAML ワークフローを作成・実行します。ステップ列のほか、遷移・ループ・承認ゲート・cron／フックトリガーを持つステートマシンにも対応します。保存済みワークフロー保存済みのワークフローがありません。サンプルを読み込むか YAML を入力してください。サンプル YAML承認ゲート例YAML ワークフローエディターYAML を保存実行履歴実行履歴はまだありません。実行キャンセル承認待ちセッションプロファイルプロバイダー・モデル・モード・推論強度・システムプロンプトのプリセットを保存します。新規プロファイルプロファイル名（例 Go レビュアー）システムプロンプト指示…適用検出済みスキルワークスペース・~/.claude/skills・~/.codex/skills・組み込みから読み込まれた SKILL.md。このワークスペースでスキルが見つかりませんでした。音声・ディクテーション・双方向会話音声設定を保存しました音声で入力し、返信を読み上げます。音声認識システム標準サーバー（Whisper）端末内（X-ASR）中国語と英語に対応。初回はモデルとランタイムをダウンロードします。X-ASR を準備中…X-ASR の準備ができました。マイクを押して音声入力を開始してください。この環境では端末内の音声認識は利用できません。双方向音声モード（自動送信と応答の読み上げ）マイク＋サーバー Whisper STT を優先読み上げテスト再生を停止ネットワークトンネルCloudflare Tunnel または Tailscale Funnel でローカル Kaji デーモンを HTTPS 公開します。トンネル開始トンネル停止ハブ接続ホストとディレクトリ同期リモート Kaji デーモンを登録して状態・レイテンシ監視とディレクトリ同期を行います。ホスト追加すべて確認ホスト名（例 Mac Studio）デーモン URL（例 http://100.64.0.2:6767）登録済みの接続ホストはありません。プッシュ通知登録済みのモバイル Expo/Webhook 通知デバイスを管理し、テスト通知を送信します。テスト通知を送信Kaji テストプッシュ通知は正常に動作しています。プッシュデバイスを登録しました登録済みのプッシュデバイスはありません。プラグイン設定カスタム実行ファイルパス（任意）グローバルチャット検索チャットを検索、provider:・file:・in:title・after:3d で絞り込み…キーワードを入力して検索します。一致するチャットはありません。タイトルメッセージツールファイルcommit: にはコミットトレーラーが必要なため、まだ何も絞り込みませんファイル内を検索ファイルの内容を検索…大文字と小文字を区別単語単位で検索正規表現を使用入力するとワークスペース全体を検索します。結果が見つかりません。ワークスペースを開くとファイルを検索できます。検索中…正規表現が無効なため、テキストとして検索していますワークスペースラベル新しいラベル名…現在のワークスペースに割り当てオープンなプルリクエストオープンなプルリクエストはありません。PR を更新新しいタブファイル内を検索…置換後の文字列…置換すべて置換Kaji を表示Kaji を終了プロファイル回答を送信カスタム回答（任意）…ファイルを添付計画を承認して実行修正を依頼フィードバックや修正内容…ツール呼び出し詳細出力をコピー入力パラメータ実行出力ファイル変更差分セッションを巻き戻す会話履歴のみファイルのみ（Git チェックポイント）会話とファイルの両方巻き戻しを実行会話を巻き戻しましたファイルを巻き戻しました会話とファイルを巻き戻しましたサブエージェントモデルブラウザー全プロバイダーからモデルを検索…過去のセッションをインポートセッションを再開最近PR と issueArena…デモを開始スヌーズ…巻き戻せるプロンプトがありません書き出せる会話がありません新しい会話を始めましたタイトル・プロバイダー・パスで絞り込み…リアルタイム音声セッション聞き取り中…聞き取り中…マイクに向かって話してください音声入力をオンにしましたが、この環境ではネイティブの音声認識を使えません思考中…読み上げ中…音声を終了ミュート切替ホストを切り替えワークスペースの詳細名前ステータスこのワークスペースで進めていることアプリで作成CLI で作成セッションが作成別のデバイスで作成スケジュールが作成アリーナ実行で作成プロジェクトを編集キーボードショートカットアーカイブ（ファイル保持）アーカイブして Worktree を削除それでもアーカイブバイナリパス上書きインストール / 更新インストールログ添付ファイルプレビュー画像に書き込む四角矢印ペン番号付きメモ元に戻すやり直すメッセージに追加画像を開けませんでした。DevTools コンソールDOM を検査リンク一覧クリア実行アクティブな WebView で JavaScript を実行するか「DOM を検査」をクリックしてください。ホスト間ディレクトリ同期/ローカルワークスペース/リモートワークスペースリモートホスト ID または名前（空欄=ローカル）プッシュ →← プル同期中…このワークスペースはアーカイブ済みです。復元すると作業を再開できます。ワークスペースを復元一部のファイルはすでに削除されている可能性があります。会話内を検索…会話を Markdown でエクスポート会話の Markdown をクリップボードにコピーしました拡大HTML をコピービジュアルの HTML をコピーしました名前を付けて保存…このビジュアルは利用できなくなりましたブラウザーでリンクを開きますか？開くワーカーなし作業中バックグラウンド作業待機中このセッションを実行するプロセスです。Kaji が自動で起動し、終了します。このセッションのワーカーは動いていません。必要なら次のターンで起動します。状態現在のターンバージョンプロセス接続先のデーモンデーモンは別のビルドです。このワーカーの作業が終わると、次のターンで新しいワーカーが起動します。コンテキストウィンドウ詳細入力トークンキャッシュ入力トークン出力トークン推定コストコンテキストを圧縮コンテキストを圧縮中…圧縮しました自動で圧縮しましたコンテキストウィンドウが満杯のため圧縮しました圧縮に失敗しました圧縮をキャンセルしました会話履歴で新しいセッションを開始しましたエージェント側にこの会話の記録が残っていませんでした。このプロバイダーはネイティブの圧縮に対応していません代わりに、この会話の履歴を引き継いだ新しいセッションを開始しますか？会話はそのまま残ります。引き継いで新しく開始自動圧縮はオフ自動圧縮デフォルト（オフ）オフシステム診断診断 JSON をコピー診断レポートをクリップボードにコピーしましたチャットに添付相対パスをコピー名前を変更…ファイルマネージャーで表示このコンピュータに保存…このデバイスに保存…ファイルをドロップして添付画像やソースファイルがアクティブなセッションに添付されますCEO スタジオ退勤席に戻る勤務外受け入れ条件完了と判断する条件を入力修正を依頼差し戻し済み修正内容変更点と期待する結果を入力元のチームに再依頼前回の納品業務状況業務を依頼本日検収済み検収待ち現在の工程このプロジェクトの担当者を選択すべての業務デモ成果物報告を展開折りたたむ進行中会社概要メンバー · 2–64予算 · USD人数 · 開発=5,テスト=3リーダー予算または人数が無効です報告済み料金で停止。実行中の料金は別途発生します。予算を増やして再開調整増員異動交代撤回再作業グループ職種担当内容並列数変更変更を確定先行タスク番号 · カンマ区切り開始前に戻す検収版を復元新しい作業領域に復元復元した版を開く会社案件部門技術前へ次へ実行回数平均時間失敗率マイルストーン企画制作本部ゲーム企画試作設計技術監修バージョン管理ユーザー調査シナリオ企画制作補助進行管理品質管理審査室試作体験技術開発開発本部エンジン技術美術クライアントサーバー室性能検証ツール機種対応ビルド運用通信結合試験室通信テストアート制作ギャラリー絵コンテキャラクター背景モデルエフェクトレンダリングモーション収録UI 設計素材管理効果音録音室上映室検証・配信配信本部受け入れ検査ストア素材自動テストリリースデータ指令室宣伝サポート・端末検証運用監視審査対応配信審査プレイテストリーダー会議後に自動配分議事録プロジェクト履歴各リーダーと議事録に各1回追加資料庫継続チェックリリース手順議題同時実行数予想ターン数メンバー数は 2～64、同時実行数は 1 以上で人数以内にしてください。スウォームオフィスKaji スウォーム並列作業と相互レビュー複数回の呼び出しで使用量が増えます共有ボード相互レビューAGY に委任並列作業と相互検証 · 使用量が増えますAntigravity プラグインを有効にし、agy をインストールしてくださいスウォームを開始ライブボード過去7日の承認最近の更新フロア別タスクGo ヒープモデル利用報告なし使用中の席フロア一覧現在地フレームレート · 30 秒未割り当て座席数同期中読み込み中完了フロアマッププロジェクトボード社長室専門職を採用氏名得意分野外見社員情報社員情報を保存責任者固定席部門をまたいで制作会議 → デザイン → 開発 → テスト → 確認 · Git プロジェクトでは最大3名が並行開発引き継ぎ床の仕上げオークスレートシーグラス観葉植物アトリウム展示図書室カフェ後で割り当てる未割り当て依頼を開く削除を確定この部署で編集中の依頼を先に保存してください。元のプロジェクトまたは作業場所を開けません。検証コマンド検証中検証未実行納品時に作業場所で実行（例 go test ./...）検証成功検証失敗再検証ファイル中断箇所から再開プロバイダー · 空欄でリーダーと同じモデル · 任意開発タスク待機中統合待ち統合済み停止中依存確認してコミットプルリクエストと CI入社日アクティビティ空席に配置満席社員一覧社員作業中要確認停止中社員情報部門管理承認済み工程本日の報告額（米ドル）待機中受信箱確認事項はありませんすべての製品依頼を修正部門履歴チーム内装昼光夜間ゲーム開発センター本社企画部開発部リリース部デザイン部会議室休憩室受付データ部マーケティング部サポート部運用部セキュリティ部おかえりなさい。各部門の取り組みをここで確認できます。うまくいったかをどう判断しますか？指標を決め、計測を確認し、数字を読み解きます。誰に届けますか？ポジショニング、ローンチ文案、告知の下書きを用意します。公開はしません。ユーザーは何を尋ねそうですか？FAQ、トラブルシューティング、返信テンプレートを書きます。安定して動かすには？ビルド、CI、設定、監視を整えます。デプロイはしません。何が起こりえますか？リスクを洗い出し、安全に直せるものは直し、残りを重大度順に並べます。まだ依頼はありません移動誰のための、どんな体験にしますか？フローと画面、ビジュアルの細部を描きます。何を決めますか？チームを集めて選択肢を比べ、決定事項と担当者を記録します。ひと休みしましょう。手が空いているメンバーはここにいます。話しかけてみてください。休憩中作業中まだ誰も採用していません。どの部門でもリーダーを採用できます。誰のどんな課題を解決しますか？アイデアに合うチームを集めます。何を作りますか？仕事を分け、仲間を集めて成果を確認します。リリース前に何を確認しますか？テストとリリースノートを担当します。CEO コンソール一人称 · V俯瞰 · Vタップで移動・会話  ·  ドラッグで視点  ·  WASD 移動  ·  F 会話採用枠プロダクトの目標や修正依頼を入力チームに依頼練習フォルダデモチーム・模擬作業のみ担当者の権限で実行します。モデルの料金が発生する場合があります。依頼時に採用このワークスペースで続行新規プロダクト採用中制作中担当者の確認中CEO の確認待ち停止承認済みマイルストーンを承認社員と話す依頼を停止マイルストーン製品完成 · 4 部門の成果を承認済みチームデスク選択したフォルダで作業独立した作業ツリーを作成引き継ぎ待ち最初の依頼で会社の歩みが始まります。フリートホームその他スペースセッションフリート・カンバン並列 Worktree レーンを監督し、承認待ちを解消して最良の実装を採用します。アクティブ一覧カンバンボードクリーンアップ並列アリーナ実行中確認待ちレビュー中完了稼働ポート並列 Worktree アリーナ勝者を採用・マージレーンを開くマージ済み非アクティブローカルの作業大きい判定サイズアクティビティ名前ディスク使用量を計測今すぐルールを実行すべて選択ワークスペース判定最終アクティビティサイズ回収可能Git理由クリーンアップできる worktree はありませんアーカイブ済み削除アーカイブ保持今日変更なしPR がマージ済み非アクティブ完了したスケジュール実行完了したアリーナのレーン手動で選択メインのチェックアウトこのプロジェクトはクリーンアップがオフですクリーンアップのルールがオフですピン留め済み一致するルールはありません直近 1 時間以内にアクティビティありセッションが実行中ターミナルでコマンドを実行中セットアップを実行中スケジュール実行中別のワークスペースがこのフォルダを使用中プルリクエストがオープン未プッシュのコミットありメインのチェックアウトにないローカルファイルあり中にある別のリポジトリに未保存の作業あり別のリポジトリの有無を確認できませんでしたGit の状態が不明アーカイブ済みワークスペースはもう存在しません再試行保持されたブランチこれらのブランチはマージされていないため Git が保持しました。削除すると、そのブランチにしかないコミットは失われます。未着手進行中レビュー中完了カードを追加タイトルプロンプトファイルを添付開始チャットを開く差し戻す何を直しますか？承認編集その他の操作対応が必要実行中待機中開始中左へ移動右へ移動プロジェクトボード新しいボード自動実行同時に進めるカード数ボード設定名前プロバイダーモデルベースブランチカードの承認時にワークスペースをアーカイブアクティブ優先自動化で作成されたものを隠すCLI で作成されたものを隠す他のデバイスで作成されたものを隠すネストしたワークスペースを折りたたむネストしたワークスペースを展開プロジェクト別表示検索表示ブランチ作成元タイトルで絞り込むラベルを管理…子ワークスペースを入れ子にするプロジェクト別に表示しますか？承認待ち質問上限お知らせ並列 Worktree アリーナアリーナを開始するにはプロンプトを入力してください先にベースとなるワークスペースを作成または選択してください1つのプロンプトを複数の独立した Git Worktree に同時配信し、差分を比較して最良の結果をマージします。ベースワークスペース / リポジトリ複数のセッションで並列検証したいタスクを入力…レーンを追加並列レーンを起動ワークスペースの環境変数を保存しましたデザインモードページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してセッションに送れます。要素を取得修正したいUIの詳細を入力…セッションに送信ポートリッスン中の TCP ポートはありませんプレビューワークスペース環境変数 (.env)このワークスペースのターミナルとスクリプトに自動注入されます。変数を追加KEY_NAME値.env ファイルに同期MCP サーバーエージェントの種類にかかわらず、すべてのセッションが次のターンからこれらのサーバーのツールを使えます。${NAME} は同じ名前のシークレットに置き換わります。このプロジェクトのセッション用です。設定にある同名のサーバーを置き換え、オフにすると同名のサーバーもオフになります。MCP サーバーはありませんMCP サーバーを追加MCP サーバーを編集名前コマンドまたは URL環境変数（1 行に 1 つ）ヘッダー（1 行に 1 つ）英数字、-、_ のみ。kaji という名前は使えませんコマンド、または http:// か https:// で始まる URL を入力してください各行に名前と値が必要ですテストテスト中…シークレット環境変数としてセッション、ターミナル、スクリプトに渡され、タイムライン、通知、ツール結果では [REDACTED:NAME] と表示されます。保存した値は読み出せません。マスクは Kaji 内で行われます。セッションが出力した値はプロバイダーが先に受け取るため、モデルには見えます。シークレットはありませんシークレットを追加置き換えSECRET_NAME値入力中に値を表示英大文字、数字、アンダースコアのみ短い値は、通常の単語を含め、現れるすべての場所でマスクされます。すべてのワークスペースプロジェクトワークスペース右に分割下に分割ペインを閉じる次のペインと入れ替え分割を均等にするペインを拡大拡大中ターミナルをリセットすべての出力をコピーコピーしましたドロップしてパスを挿入終了しました再起動接続が切れましたIssueIssue が読み込まれていません（リポジトリのホストにログイン済みの gh、glab、tea のいずれかが必要です）Worktree 作成失敗チェックをセッションに送信アクセス接続中のクライアントこのセッションペアリング済みデバイスペアリング済みデバイスはありませんオンラインオフラインアクセスを取り消すデバイスを招待オーナーアクセスとデーモン設定を含むすべての操作オペレーターセッションの実行、ファイルと端末の編集、ワークスペースと自動化の管理閲覧者ワークスペース、セッション、デーモン状態の閲覧カスタム招待を作成リンクをコピー招待リンクをコピーしました保留中の招待招待を取り消すこのセッションはアクセスを管理できませんローカル直接デスクトップアプリモバイルアプリブラウザコマンドラインMCP クライアント外部エージェント（MCP）接続中の外部エージェントはありません外部エージェントを接続（MCP）…名前ノート PC の Claude Code読み取り専用ワークスペース、セッション、スケジュール、チャットの閲覧監督付き危険なツールの前に承認を求めるセッションの起動・メッセージ送信・停止も可能フルアクセスワークスペース、ターミナル、スケジュール、承認を省略するセッションの管理も可能サインインの有効期間サインインを作成待ち受けアドレストンネルネットワークアドレス上の平文 http ではトークンが暗号化されずに送信されます。トンネルかループバックアドレスを使ってください。今すぐコマンドをコピーしてください。トークンは一度しか表示されません。Claude CodeCodex CLICodex を実行するシェルで KAJI_MCP_TOKEN をエクスポートしたままにしてくださいその他の MCP クライアントコピーコマンドをコピーしました期限切れワークスペースを作成中…セッションを起動中…プロンプトを送信中…以前のメッセージを読み込むメッセージを読み込み中メッセージを更新中再接続中セッションの履歴を更新できませんでした。再試行プロンプトへ移動プロンプトはまだありません既読にする未読にする対応待ち下書き作業中スヌーズ中完了済み完了すべて片付きました今対応が必要なものはありません。スヌーズ1 時間後3 時間後今夜明日来週無期限カスタム…今すぐ戻すスヌーズの終了時刻時刻1 年以内の未来の時刻を選んでください。許可が必要質問あり失敗使用量制限のリセット待ちレビュー待ち実行中コードを編集中テストを実行中コンパイル中読み取り中コマンドを実行中待機中スヌーズ中待機中通知をミュートミュートを解除一覧には残し、通知だけを止めます1 時間明日まで常に通知はミュート中カラーなしバイオレットスカイエメラルドオレンジピンクインディゴティールレッドアンバーブルー通知通知を有効にするこのデバイスでセッションとターミナルからの通知を受け取りますこのデバイスのすべての通知が一時停止されていますサウンドを再生通知が届いたときにサウンドを再生しますサウンドシステム標準チャイムベルポップファイルを選択…試聴サウンドを再生できません音量テスト通知送信送信しました表示されませんでしたKaji の通知は有効ですセッションとターミナルはこのように通知します。イベントセッションが権限を要求承認、プラン、質問セッションのエラーセッションがエラーで停止したときセッションの対応が必要セッションが完了セッションがターンを完了したときターミナルが入力を待機ターミナル内のエージェントが入力を待っているときターミナルが完了ターミナル内のエージェントが完了したときミュート中のワークスペースからの確認ワークスペースやセッションをミュートしても、権限の確認と質問は通知しますシステムの許可許可済みシステム設定で拒否されていますシステム設定 › 通知 で Kaji の通知をオンにしてください。このプラットフォームでは利用できません許可するデーモンに接続できません。セッションを開いて対応してください。このリクエストはすでに処理されたか、変更されています。エージェント実行中または対応待ちのセッションを表示します。ライブアクティビティ実行中のセッションのタイトルをロック画面に表示しますロック画面で承認短いコマンドを「今回のみ許可」と「拒否」付きで表示します短いコマンドを「今回のみ許可」と「拒否」付きで表示します。ロックを解除しなくても押せますが、Kaji の実行中に限ります承認待ち回答待ち完了送信中…確認できませんでした。Kaji を開いて対応してください。Kaji 実行中のみ実行中のセッションはありませんセッションツールセッションに Kaji ツールを提供Kaji が起動したセッションがサブエージェントを作成し、ワークスペース・ターミナル・スケジュールを管理できます。次のターンから反映されます。オーケストレーションセッション、キュー、プロバイダーワークスペースワークスペース、スクリプト、ターミナルスケジュールプルリクエストコンピュータ操作ブラウザービジュアル返信セッションがチャットに表示するグラフ・表・図メインセッションと同じデフォルトプロバイダーの詳細有効無効更新あり最新です更新状況を確認できませんアップデートモデルを再取得アップデートを確認診断削除ピッカーに表示するモデルコピーACP エージェントエージェントを絞り込む追加追加済みプロファイル名を入力してくださいMCP サーバーは JSON オブジェクトで指定してくださいプロファイルを編集プロファイルを編集説明モデルモード思考レベルMCP サーバー（JSON）タスクバックグラウンド処理シェルモニターハートビートバックグラウンド停止停止中…完了分をアーカイブ開くアーカイブ非表示切り離すサブエージェントを切り離しますか？ワークスペースへ移動ワークスペースとして開く親セッション実行中待機中リセット待ち完了失敗キャンセル承認待ちまだアクティビティはありません待機中サブエージェントの記録を開くサイドチャットサイドチャットサイドチャットで質問チャットに追加メインビューで開くこの会話について質問セッションの作業を止めずに、さっと質問できます。サイドチャットにはまだ回答がありませんサイドチャットを始めるにはセッションを開いてください会話を圧縮するにはセッションを開いてくださいAnyTLS サーバーが接続を切断しました。AnyTLS パスワードを確認してください。サイドチャットがあなたの回答を待っています分割ビューで開くセッション分割を切り替え入れ替えメインビューで開く分割を解除まだメッセージはありません。このセッションにメッセージ横に開ける他のセッションがありませんWorktree セットアップ実行中完了失敗承認待ちこの Worktree をセットアップしています…Worktree のセットアップに失敗しました。このリポジトリのセットアップコマンドは承認後にのみ実行されます。詳細セットアップを実行リンク済みスキップ：リポジトリの外ですスキップ：メインのチェックアウトにありませんスキップ：ディレクトリではありませんスキップ：git で無視されていませんスキップ：Worktree に既にありますスキップ：リンクできませんでした再実行承認するコマンドこのワークスペースの Worktree フォルダが見つかりません。このワークスペースはアーカイブ済みで、Worktree は削除されています。Worktree を復元ワークスペースのフォルダが存在しません。このワークスペースのプロジェクトは存在しません。元のリポジトリが見つからないため、Worktree を復元できません。マージスカッシュしてマージリベースしてマージ自動マージ（スカッシュ）自動マージ（マージコミット）自動マージ（リベース）自動マージを無効化自動マージを有効にしました自動マージを無効にしましたコミットフックが失敗しましたプッシュが拒否されましたマージがコンフリクトで停止しましたリベースがコンフリクトで停止しましたチェリーピックがコンフリクトで停止しました未解決のコンフリクトがあります追加の指示（任意）送信先セッションで修正ブランチ名を変更ワークスペースをアーカイブシップこの作業をシップしますか？セッション：新しいセッションシップ中承認回答停止セッションに解決させる変更をレビューコミットしてプッシュコミット…公開失敗したチェックをセッションに渡すマージアーカイブマージ方法スカッシュマージコミットリベーススタッシュ強制プッシュその他の配信操作Git リポジトリではありませんHEAD がデタッチされています先にリベースが必要です下書きマージできません最新です変更なしリモートなし未プッシュデフォルトブランチ上です作成済みコミット中…プッシュ中…マージ中…プル中…リベース中…スタッシュ中…プッシュ済みコミット済みプル済みリベース済みスタッシュ済みShip のメイン操作を実行出力を表示出力変更をコミットコミットを整理コミットを表示整理でコードが変わりました以前の HEAD にリセット維持以前の HEAD にリセットしますか？書き換えたコミットを維持しましたベースブランチコミット差分を閉じる失敗したジョブこのチェックで取得できる失敗ジョブのログはありませんブラウザで開くログをセッションに送信レビューレビューやコメントはまだありませんブランチ vs ベース空白の変更を隠すバイナリファイルは表示されませんファイルが大きすぎるため表示できません差分がサイズ上限に達したため、一部のファイルは統計のみ表示します最新のターンターン進行中チェックポイント付きのセッションのターンはまだありませんこのターンのチェックポイントはリポジトリにもうありません共有ワークツリー: このターン中に他のセッションもここで実行されたため、その変更も含まれますテストを隠すファイルの順序順序: ツリー順序: 重要度更新されたファイル順を適用大きな生成ファイルの変更は読み込まれていません変更前変更後変更が多すぎるため、このファイルは読み込まれていません差分を読み込む変更されたのはテストファイルのみです変更されたファイルパスをコピーエディタで開くこの版を表示読み取り専用。この変更の直後の内容閲覧済み変更ありファイルを折りたたむファイルを展開フォルダを展開または折りたたむこのターンの変更を表示アクティビティレビューやコメントはまだありませんアクティビティを読み込み中…チェックチャットに追加チェックアウト古い差分承認変更を要求コメント返信返信を入力（Markdown）返信を送信解決済みにする未解決に戻すレビューレビューの概要（Markdown）コメント承認変更を依頼レビューを送信レビューを送信しましたスクリプトを許可オープンなマージリクエストオープンなマージリクエストはありません。マージリクエストを作成このチャットでボードのカードを実行生成生成中…コミットメッセージを生成コミットメッセージ（空欄なら自動生成）プルリクエストのタイトル（空欄なら自動生成）変更内容（空欄なら自動生成）メタデータ生成ワークスペースのタイトル、ブランチ名、コミットメッセージ、プルリクエストの下書きに使うモデルと指示モデルの選択自動手動Kaji が利用可能な高速モデルを選びますKaji が使うモデルを選びますモデルこのモデルだけを使います。失敗しても Kaji は他のモデルを試しませんモデルを選択指示このホストで生成されるすべてのメタデータに適用されます例：日本語で書く。タイトルとコミットの表現をそろえる。メタデータ生成の設定を更新できません自動レビューKaji の安全ルールだけでは承認できないとき、自動モードのセッションのツール要求をレビューするモデル。自動ではメタデータ生成のモデルを使いますレビュー用モデル小さく高速なモデルなら 10 秒の制限内にレビューが終わります自動自動レビューの設定を更新できません上限返答待ちやスリープ中の時間は数えません。費用の上限は費用を報告するプロバイダーにだけ適用されます。Claude はターンの終了時に費用を報告するため、ターンの費用上限は警告のみで停止しません。その他のプロバイダーは時間、ターン数、トークン数で制限されます。個別のセッションは kaji session limits で上書きできます。ターンの時間上限超えたターンを停止しますターンの費用上限超えたターンを停止しますセッションごとの費用上限上限を引き上げるまで次のターンを保留しますサブエージェントのターン予算予算なしで他のセッションが作成したセッションに適用し、80% で警告しますサブエージェントのトークン予算サブエージェントの費用予算スウォームのタスク数エージェントがスウォームで作業を分割できる最大数です。エージェントはこの上限を引き上げられません。スウォームの同時ワーカー数1 つのスウォームで同時に動くワーカーの最大数で、すべてのコンピューターの合計です。ワーカーは同じプロバイダーアカウントを共有します。オフディスク上で変更されましたファイルはディスク上から削除されましたローカルの内容は保持されています。残すバージョンを選択してください。開いているコピーは保持されています。上書き再読み込みプレビューソースファイルで表示バイナリファイルのため表示できません。このファイルは空です。このデバイスでは Web プレビューを利用できません。新規フォルダ複製ファイルを絞り込み...一致するファイルはありません追加変更削除名前変更未追跡ターミナルが完了しましたターミナルが入力を待っていますエージェント実行中エージェント完了エージェントが入力待ちターミナル名を変更ターミナル名ターミナル内を検索検索一致なし次の一致前の一致プロファイルから新規ターミナル起動チャットセッション空のターミナルターミナルエージェントフックターミナルで動く Claude Code・Codex・OpenCode の状態と通知を表示します。各設定ファイルにフックをインストールします。ワークスペースのクリーンアップマージ済みのプルリクエストプルリクエストがマージされたらすぐに worktree を削除非アクティブなワークスペースオフ非アクティブになったらアーカイブworktree を削除完了したスケジュール実行完了したアリーナのレーン次を含む worktree を保持すべてのローカルファイル未コミットまたは未プッシュの作業未コミットの変更スケジュールを編集名前とプロンプトは必須です頻度毎分毎時毎日 9:00平日 9:00毎週月曜 9:00毎月1日 9:00毎月末日 9:00カスタム cron一定間隔イベント時のみ間隔タイムゾーン対象毎回新しいセッション既存のセッション（ハートビート）セッションプロンプトを送るセッションを選択してくださいプロバイダーモデルモード思考最大実行回数実行場所現在のワークスペース実行ごとに新しいワークスペース実行ごとに新しいワークツリー完了後にアーカイブ実行前チェック終了コード 0 でセッションを実行、2 で今回をスキップチェックのタイムアウトサイレント実行セッションが求めたときだけ通知WebhookオフイベントWebhook 実行上限達するとスケジュールを一時停止URLスケジュールの保存後に表示されますローカルのみ。外部から送るにはデーモンのトンネルを開いてくださいシークレット一度だけ表示再生成今すぐコピーしてください。再表示されません表示済み。再生成すると置き換わりますコピーしましたプルリクエスト実行する条件変更があったときマージされたときレビューやコメントがあったとき新しい CI 結果が出たときイベントで実行するには Webhook かプルリクエストを選んでくださいイベント完了一時停止中実行中失敗スキップサイレント通知済み中断起動中正常応答なし状態停止中アプリが管理アプリ外で起動ユーザーサービスリモートホスト再起動再起動中…停止起動終了後も実行を続けるKaji を閉じてもセッションが動き続けますリソース警告メモリ、ディスク、CPU が不足したときにサイドバーで警告します。内蔵デーモンを管理次回起動時に適用セッション実行中は終了を確認実行中のセッションが止まる場合は 2 回で終了コンピュータをスリープさせないオフオンセッション実行中のみスリープを防止しています実行中の作業更新によるデーモンの再起動は、この作業が終わるまで待ちます。ターミナルは再起動後も開いたままです。アイドル、この機能には新しいバックエンドデーモンが必要です。続行するにはデーモンを更新または再起動してください。1 日の更新再起動回数1 日にこの回数を超えるデーモンの再起動は翌日まで待ちます。デーモンがアイドルになり次第再起動しますこのアプリを完全に使うにはデーモンの再起動が必要です実行中の作業の完了を待っています…デーモンを再起動しています…前回は起動しませんでした。「今すぐ再起動」で再試行します今すぐ再起動閉じる今すぐデーモンを再起動しますか？今すぐ再起動すると次の作業が止まります:デーモンを残して終了ログインサービスとして実行launchd または systemd がログイン時にデーモンを起動し、クラッシュ後に再起動します。アプリは不要です稼働中のデーモンロードバランサークライアントとワーカーはロードバランサーだけに接続し、どのデーモンにつなぐかはロードバランサーが決めますロードバランサーなしで、すべての作業を行います稼働中終了待ち更新中待機中失敗ロードバランサーがすべての作業をここへ送りますロードバランサーは作業を送りません。スクリプトが終わると停止します起動中。準備ができるとロードバランサーが作業を送ります直近の切り替えデーモンの更新このデーモンは、起動したアプリが更新します公式リリースではないため、自動では更新されません新しいリリースを確認しています最新のリリースです自動更新はオフですローカルビルドが選択されているため、そのまま使いますまもなく最初の確認を行います今すぐ更新入れ替える元に戻すスクリプトを停止このデーモンを入れ替えますか？ロードバランサーがすべての作業を同じバージョンの新しいデーモンへ移します。セッション、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。ロードバランサーがすべての作業を前のバージョンへ移し、自動更新は現在のバージョンをスキップします。セッション、ターミナル、スクリプトは動き続けますが、データベースは新しいバージョンが変更した状態のままです。ログログを表示デーモンログログはまだありません更新コピーログをコピーしました開くデーモンレポートをコピーデーモンレポートをコピーしましたコマンドラインツール未インストールこのビルドには含まれていませんインストールアンインストールkaji コマンドをインストールしました更新モード自動通知のみオフリリースチャネル安定版ベータ版ペアリングリンクSSHAnyTLSAnyTLS サーバーまたはリンクAnyTLS パスワード証明書のフィンガープリント（自己署名のみ）パソコンの LAN 内アドレスペアリングリンクまたはデーモンパスワードSSH ホストSSH ポートデーモンポートデーモンパスワードパスワードを表示パスワードを隠すSSH 設定のホスト詳細設定デーモンのパスワードがないか、間違っていますまたは、公開鍵をホストに登録します:このコンピューターの ~/.ssh に公開鍵がありません。先に作成してください:Kaji をインストール / 起動セットアップ中…サービスとして実行完了セットアップホストの OS または CPU はサポートされていませんホストのプラットフォーム向けの Kaji がありません。config.yaml で remote_install.url_template を設定してくださいこのホスト向けの Kaji 正式版を取得できませんでした。接続を確認するか、config.yaml で remote_install.url_template を設定してくださいホストが Kaji をダウンロードできませんでしたホストの sshd が TCP 転送を禁止しています（AllowTcpForwarding）ホスト鍵が変わりました。想定どおりなら known_hosts から古い鍵を削除してくださいSSH がホスト鍵を確認できませんでした。ターミナルで一度 ssh 接続して原因を確認してくださいSSH 認証に失敗しました。鍵を ssh-agent または SSH 設定に追加してくださいホストに接続できません更新すると中断される作業がホストで動作中のため、デーモンを更新しませんでしたホストの Kaji のほうが新しいバージョンです。先にこのコンピュータの Kaji を更新してくださいKaji のセットアップに失敗しましたセッションとターミナルは動作を続けますこのエディタは SSH 経由でフォルダを開けませんこのホストのワークスペースには SSH でアクセスできませんほかのホスト接続中のデバイスこのデバイス切断ディレクトリ、git:owner/repo、Git URL、または npm:パッケージプラグインのソースインストール済みプラグインを実行インストール済みプラグインは信頼済みでサンドボックス化されていないコードとして、デーモンのホスト上で実行されます。インストール済み組み込み実行中起動中失敗停止オフ詳細再読み込みプラグインを再読み込みしましたプラグインをインストールしました最近の出力まだ出力はありませんフックセッションに届く前に各プロンプトを書き換えたりキャンセルしたりできます。自動レビューやあなたに届く前にツールの要求を承認または拒否できます。フルアクセスのセッションは確認を求めません。待機中のセッションに続行を依頼できます（連続 3 ターンまで）。アップデートを確認アップデート最新ですアップデートがありますプラグインを更新しましたアップデートできるのは Git と npm のソースのみですカラーテーマデフォルトアクションセッションが開いたタブビューポートをリセットブラウザーホスト名をコピーセッション用ブラウザーツールbrowser_* MCP ツールでセッションがブラウザーのタブを開き、読み取り、操作できるようにします使用量上限のリセット後に自動で再開Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開しますレビューの指摘を自動で送信レビュアーが指摘を残して終了したら、レビュー対象のセッションが待機中になった時点で送信します。リポジトリの kaji.yaml の review.auto_send が優先されますコンテキストを自動圧縮ターン終了時にセッションのコンテキストウィンドウがしきい値まで埋まったら、続行する前にプロバイダーのネイティブ /compact で圧縮します自動圧縮のしきい値自動圧縮の指示要約に必ず残す内容ミュートミュート解除ミュート中文字起こし中…音声モードを音声アシスタントセッションに送る音声アシスタントのプロバイダー言語ローカル音声モデルダウンロード再試行削除インストール済み使用中ステートマシンのサンプルメモオーケストレーションスキル未インストール最新更新ありインストール更新アンインストール削除残すアーカイブするセッションがありませんメッセージを並べ替える先頭に移動上に移動下に移動末尾に移動キューが更新されました。順番を確認して再試行してください。キューから削除しました下書きに戻す全文を表示メッセージを折りたたむ編集このメッセージはすでに送信中です送信待ちKaji に共有ホスト既存のセッション新しいセッションワークスペースメッセージセッションを検索一致するセッションはありませんホストはオフラインです。メッセージは接続時に送信されます。破棄送信ファイルを削除このバージョンの Kaji ではファイルを共有できません添付をアップロード中です。完了してからもう一度送信してくださいプロンプトを退避退避したプロンプト退避したプロンプトを削除下書きを置き換えますか？入力欄にはすでに下書きがあります。置き換えるとその内容は破棄されます。置き換える送信オプションその他…その他のチャット操作バックグラウンドで開始送信して新しいセッションを開始実行中のターンに指示メッセージを送信しました添付は実行中のターンに加えられないため、メッセージをキューに追加しましたプロンプトを戻すテキストとして貼り付け引用プロンプトで参照プロンプトリンクをコピープロンプトリンクをコピーしました保存済みプロンプト新しいプロンプト編集既定に戻す組み込みこのホストリポジトリ編集済み名前小文字・数字・ハイフンタイトル説明テンプレート変数フィールドフィールドを追加フィールドを削除ラベル種類選択肢（カンマ区切り）既定値必須テキスト複数行テキスト選択はい/いいえ数値新しいセッションの設定プロンプトがセッションを開始するときに使います。空欄はコンポーザーの選択に従いますコンポーザーの選択挿入実行プロンプトを実行するにはワークスペースを開いてくださいプロンプトとして保存…このプロンプトはこのホストから削除され、すべてのクライアントで使えなくなります。この組み込みプロンプトへの編集は破棄されます。このリンクのプロンプトには不可視文字しか含まれていませんこのリンクのリポジトリを読み取れませんこのプロンプトリンクを使うにはプロジェクトを開いてください入力欄どこでもテキスト入力以外リストアテンションスロットレビューディスパッチバークイックタスクすべてのアプリ次の行前の行行を開く行を選択ミュートを切り替えディスパッチバーへ移動完了して次へ詳細レベルチャットの表示チャットに表示するセッションの作業量すべてツール呼び出しを折りたたむターンを折りたたむチャットのアウトラインプロンプト間を移動するためのアウトラインを表示します思考およびKaji が予期せず終了したため、このターンは完了していませんターンの詳細を表示リセット済み上限に達した可能性があります上限に達しましたアカウントの使用量上限に達しましたキャンセルリセット後に再開今すぐ再開詳細使用量が回復したため自動で再開しましたゴールゴール一時停止中ゴールが停止していますゴールの上限に到達ゴールは使用量の回復待ちターン数の上限に達しました。上限を上げると再開できます。トークン予算に達しました。予算を上げると再開できます。一時停止再開ゴールを解除ゴールを設定するセッションを選択してください/goal には添付ファイルを付けられません/goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します元に戻すKaji についてプロジェクトを追加セッションプロジェクトのワークスペースをアーカイブネストしたワークスペースごとアーカイブワークスペースをアーカイブ戻るクローンクローン先のフォルダホストのホームフォルダ（~）にクローン左側のタブを閉じる他のタブを閉じる右側のタブを閉じるタブを閉じるファイルパスをコピー再開コマンドをコピーカスタマイズテーマを切り替え破棄保存していない変更を破棄しますか？ペイン内を検索完了フォーカスモード/path/to/folder または ~/projectsフォルダを選択してください操作セッションアーカイブ済みのワークスペースプロジェクトでグループ化状態でグループ化時間でグループ化ファイル移動ワークスペースのペインサイドバーのグループ化グループと絞り込みタブセッションを中断で何をしますか？タスクを入力ディスパッチディスパッチしてホームに留まるプロジェクト、所有者、パス、ブランチを検索リポジトリの所有者別にグループ化その他のプロジェクト該当するプロジェクトはありません下書きローカルブランチを検索デフォルトブランチ該当するローカルブランチはありませんプロジェクトツールプロジェクトホストホストすべてのホストオフラインエージェントワークツリー他の場所…プロジェクトを管理…確認待ちその他の操作デモを試す前回のターン返信セッションに返信理由を添えて拒否すべてのセクションを表示新しいターミナルレビューを切り替えターミナルを切り替えワークスペースのタブ新しいウインドウ次へ次のタブ次の対応待ちワークスペース次のワークスペースプロジェクトなしプロジェクト外に最近のセッションはありませんテーマを選ぶ設定を確認プロジェクトを選ぶ既定のエージェントを選ぶ利用できるエージェントがありませんペアリングコードを取得できませんプロジェクトを追加するか、次のステップでサンプルを試せます。最初のタスクサンプルを実行Kaji Demo Agent がこのホストに一時プロジェクトを作成し、内容を要約します。アカウントや API キーは不要です。タスクを実行例文を使うファイルを変更せずに、このプロジェクトの概要と実行方法を教えてください。プロバイダーのアカウントを使用します。料金が発生する場合があります。設定を完了し、ホームで添付ファイルやセッション数を確認してから送信してください。既定のエージェントKaji へようこそ開く新しいウインドウで開くペイン親フォルダスマートフォンの Kaji または Paseo でペアリングコードを読み取ると、席を離れてもセッションを確認できます。ピン留めワークスペースをピン留めキーを押してください…前のタブ前のワークスペース無効未インストール準備完了プロバイダ設定セッション履歴を読み込み中…ショートカットを記録セッションを再読み込み名前を変更リポジトリを検索、または owner/repoリポジトリを入力してくださいGitHub リポジトリすべてリセット既定に戻すこのセッションには再開コマンドがありませんファイルで表示ファイルを検索ファイルを検索中…ショートカットを検索選択すべて選択さらに表示スキップセッション履歴からの候補クローンフォルダ新しいフォルダClaudeGhosttyミッドナイトピュアブラックテーマジンク割り当て解除未割り当てコミットしていない変更があります完了・スヌーズ・アーカイブを元に戻す一部のローカルファイルを確認できませんでした新機能キーボードショートカットホーム（旧 Bots）以前のショートカットを使うセッションのリンクをコピーしましたセッションのリンクをコピーアーカイブ済みメンションコマンドとプロンプトスキルIssue とプルリクエストボット新規ボット新規ボットグループ常駐 AI チームメイト独自の Soul・Memory・作業アイテム・Look Around 提案・コネクターを持つボットを作成できます。ホームアイテムメモリと Soulアクセスメモリコネクターと権限一時停止再開停止中Look AroundLook Around の提案提案はまだありません。Look Around を実行して次のアクションをスキャンできます。採用却下確認待ち現在あなたの返信を待っている項目はありません。進行中待機中予定完了返信してボットを起動...返信を送信自分に割り当て別ボットへ引き継ぎ閉じるボットにメッセージを送る...送信新規作業アイテムアイテムのタイトル...追加Soul (SOUL.md)メモリ (MEMORY.md)メモリ整理を実行メモリを整理しましたメモリはすでに整理されています直前のメモリ変更を元に戻すメモリトピックスキル (skills)権限モード実行前に確認編集を許可自動完全自律コネクターコネクターを追加キーをローテーション新しい Webhook 署名シークレット（1回のみ表示）質問できるユーザーあなただけがこのボットに質問できます。許可を追加自分のみに制限メンバー送信、@ でボットや @all を指定...メッセージを送信して協働を開始するか、@ でボットまたは @all を指定してください。新規作成24 テンプレートフォルダからインポートすべてコーディングリリースサポートプランニング運用テンプレートを使う名前ハンドル役割インポート元フォルダフォルダをスキャンインポート（スケジュール一時停止）インポートされる内容除外される内容（認証情報は読み込みません）ボットグループを作成ボットボットを有効化サイドバーにボットを表示し、Look Around とメモリ整理を実行します。無効化してもボットフォルダは削除されません。デフォルト権限モードLook Around 間隔メモリ整理の頻度毎日毎週オフ空欄の場合は自動生成任意：他のボットツールの出力を貼り付け...トピック名Markdown メモ...スキル名スキル手順 (SKILL.md)...#チャンネル または org/repoU12345 または @ユーザー名表示名ボット実行セッション新しいチャットワーカーを起動開始Look Around 実行中…アイテム、提案、コネクタ、アクセスルールが削除されます。フォルダはディスクに残ります。グループのチャット履歴が削除されます。メンバーのボットは残ります。チャット履歴を消去しますか？独立 git worktree ワーカーへの作業内容...実行中のワーカーボットフォルダ別ボットへ引き継ぎ...コピー閉じるチャットを開くすべてのボット除外シークレットマスク済み行数SOUL.md を保存しましたMEMORY.md を保存しました前回の MEMORY.md に戻しましたURL をコピーメンバー編集メンバーを追加するには先にボットを作成してください。ボット設定巡回間隔メモリ整理グループワークスペース名（任意）独立した Git ワークツリーを作成メインチェックアウトに影響せず別ブランチでセッションを実行しますfeat/my-task（空欄で自動生成）最初のプロンプト（任意）このワークスペースで最初に実行するタスクを入力...プロバイダー IDコマンドサーバー IDデーモンバージョンホストマシン同期元同期先同期プロバイダー切替レーンを削除タスク連携gh CLI 経由で現在のリポジトリから自動読み込みされます。Kaji デーモンホストに LINEAR_API_TOKEN を設定すると、GitHub Issues と並べて Linear タスクを表示します。Linear タスクを更新デーモンホストに JIRA_BASE_URL・JIRA_USER・JIRA_API_TOKEN を設定すると Jira タスクを表示します。Jira タスクを更新GitHub からクローンディレクトリWorktreeプロジェクト構成を確認Git 差分をレビュー権限承認フローをテスト停止して送信キューから外れました新規下書きにコピー復元した下書き新しい出力今すぐ送信キューのメッセージを削除添付ファイルを削除PR タイトルPR 説明ドラフト PR変更を読み込み中コミットを読み込み中再試行時間内に応答がありませんでしたこのワークスペースに Git コミットはありません推論このターゲットでは内蔵 WebView を利用できませんSTT エンドポイントTTS エンドポイントトークンWebhook URLファイルウィンドウを閉じる編集やり直す切り取りペースト表示フルスクリーン切替グループ設定返信モードリード協調全員返信@メンションのみリードボット自動ボット間引き継ぎ上限オフ@allグループ内の稼働中ボット全員に送信返信返信先1対1で続ける会話をクリア応答中...リード共有フォルダスマート自動チャット作業共有メモリ設定とメンバー設定読み取り専用アーカイブ履歴・共有ファイル・1対1引き継ぎを残し、新規投稿を停止します。このグループは読み取り専用です。設定で再開するか、任意のボットと1対1で続けられます。グループ共有メモリ (SHARED_MEMORY.md)共有ファイル共有ファイルはまだありません。仕様書やメモをここに保存できます。notes.md共有メモや Markdown を入力...引き継ぎグループ作業はまだありません。グループ内でボットが作成したタスクが表示されます。メイン主メインボットに設定他のボットを統括し、専門ボットの作成やグループチャットの立ち上げを行えます。メインボット未設定応答をコピーしました読み上げここからフォークここまで巻き戻すメッセージを表示最新へ移動メッセージをコピーしました編集して再送信もう一度送信送信済みのメッセージを編集中です。送信すると、それより後の内容は会話から消えます。ファイルはそのまま残ります。このメッセージをもう一度送信しますか？それより後の内容は会話から消えます。ファイルはそのまま残ります。実行中の作業は停止します。メッセージより後の内容は会話から消えます。ファイルはそのまま残ります。そのメッセージはもう会話にありません。もう一度送信すると、新しいメッセージとして送られます。このセッションには待機中のメッセージがあります。先に送信するか削除してください。差分を表示ワークスペースのペインのサイズを変更URL をコピー対話型ターミナルキャプチャをクリア値の表示・非表示ラベルを削除毎日のセキュリティレビューテストを実行して回帰を報告する# グループ共有メモリ\n\n- このグループのすべてのボットが共有する決定事項、規約、コンテキストを記録します。例: npm install正常利用不可エラーローカル履歴このコンピューターでサインインしていません未インストール使用量の上限が報告されていませんサインインの期限が切れました。セッションを開くか、もう一度サインインしてください。プロバイダーが使用量の読み取り回数を制限していますプロバイダーから使用量を読み取れませんでしたリモートデスクトップリモートデスクトップを閉じるドラッグモード：ドラッグでボタンを押したまま動かしますスクロールモード：ドラッグでスクロールしますスクロールドラッグキーボード閉じる接続中…転送をキャンセルファイルを相手のコンピュータのデスクトップに送りましたファイルを「ダウンロード」フォルダに保存しました操作中切断されましたリモート操作をオンにするコンピュータでアクセスを求める再接続リモート操作にはこのコンピュータの Kaji の更新が必要ですこのコンピュータはリモート操作に対応していませんこのコンピュータのリモート操作はオフですこのコンピュータは画面収録または操作をまだ許可していません送信するテキストを入力リモート操作中切断このコンピュータはリモート操作されていますリモート操作を許可管理権限を持つペアリング済みのデバイスが、このコンピュータの画面を見てマウスとキーボードを操作できますセッションにこのコンピュータの操作を許可セッションとボットが画面を見てマウスとキーボードを操作できます。操作中は画面上部にドットが表示されます画面収録アクセシビリティ：マウスとキーボード許可済み未許可不要要求リモート操作を終了デザイン新規デザインウェブページアプリの試作スライドプロジェクトスタイルを維持作りたいもの、対象ユーザー、主な操作を入力してください。新しいバージョンで変更する点を入力…生成新版を生成プロジェクトに実装セッションにプロジェクトのコード変更を依頼しますか？スマホ幅全幅要素を選択スクリプトを実行再読み込みHTML を編集ファイルを待機中この HTML はプレビューできません。セッションはこのファイルを作らずに停止しましたやり直すこのファイルはワークスペースにありません。選択を解除スタイル形式デザインファイルOpenDesign スタイル何をデザインしますか？ツールHTML デザインはありませんロゴ製品名、用途、スタイル。参考画像はワークスペース内のパスで指定します。ページを表示アイコンを表示アイコンを書き出すこのページにはアイコンにできるロゴがありません。Dockタスクバー描画領域は 0 0 1024 1024 である必要があります。背景レイヤーがないか、空です。マークのレイヤーがないか、空です。背景が正方形全体を覆っていません。マークが端か角丸にかかっています。マークが、すべての Android 端末で表示される範囲からはみ出しています。16 px ではマークが背景とほとんど見分けられません。戻る進むターミナルツールウィンドウターミナルを隠すすべてどこでも検索このプロジェクトの今後のセッション用のルールにしますか？不要ルールとして確認適用した指示追加の指示MCP サーバーCLAUDE.md などプロバイダーが自分で読むファイルは、ここには含まれません。新しいタスクへの適用範囲すべてのホストこのプロジェクトこのホスト新規ルール現在のルールルール案理由今後のタスクに適用却下後で確認ルールが変更されました。選び直して比較してください。タスクルール無効にする有効にする関連設定を開く主なタスク中断条件期待する変更遷移先確認手順通常実行中エラー読み取り専用実測結果またはテスト記録合格不合格未確認納品を確認原稿状態を追加以前のバージョン結果を保存デザインまたは宛先が変わりました。開き直してください。星港マップ任務手帳探索星の広場資料館ギルド庭園観測所時計工房通信局アトリエおかえりなさい、CEO。プロジェクトを選ぶか、スタジオでチームを組みましょう。次の任務のリポジトリを選びましょう。新しいプロジェクトも登録できます。社員と話したり、専門家を雇ったり、チームを組んだりできます。判断を待つチームを探し、成果を確認しましょう。社員との対話、変更の確認、プロジェクトの編集ができます。次のシフトを計画するか、定期任務の流れを作りましょう。パソコンを接続し、モデルや操作方法を設定しましょう。マップに戻る訪問済み星港の探検家指令目的地を選ぶ話すホストキャラをクリックまたは F で会話、WASD で移動、Q/E で視点移動。移動詳細製品スタジオ会話記録資源台帳装備チームルート通信失われた七つの星各地の金色の星に近づこう。七つ集めると空の仲間が目を覚ます。星を手に入れたピピが仲間になったジャンプホストのツールWASD 移動    Q/E 視点    Space ジャンプ    M 地図ギルドへの依頼仕事場を選んで、ギルドのルナと仲間を集めよう。拠点を選ぶ隊長を選ぶアトリエのケンに会う依頼を準備チームの報告を聞く依頼を確定練習用のチームと作業場所を作成します。ファイルは変更しません。起動時にツールを開く起動時に星港を開く次へ前へ月夜の祭り朝の鐘次の依頼星の広場でミラに会う星港の月夜の祭りを企画し、分担とチームの案を報告してください。月夜の祭りを練習ビーチ夕暮れ昼間西の桟橋潮風の入り江ビーチハウス西へ歩く東へ歩く星図を開く祭りの灯りを獲得ゲーム展示展示内容と体験の流れを決めます。キャラクター展示キャラクターと世界観の展示を企画します。体験デモ操作できるデモで体験を確認します。パブリッシング商談室カフェ総合受付制作進捗制作の進捗と承認待ちの作業を確認します。ゲーム企画遊び方、レベル構成、検証基準を設計します。原画キャラクターの造形と配色を決めます。クライアント操作とゲーム表現を実装して検証します。サーバーサーバー機能を実装し、ローカルで検証します。テスト室問題を再現し、回帰テストの結果を記録します。3D・アニメモデル、リグ、動きを作成し、出力を確認します。実機検証各端末の入力、表示、性能を検証します。ビルド室パッケージ検証ローカルのパッケージと整合性を確認します。録音スタジオ台本、効果音、ミックスを準備します。試遊エリア現在のビルドを試遊して、チームに感想を共有します。デスクトップ OAuth JSON を読み込むGoogle Cloud から取得したデスクトップ用の JSON を選択してください。Google で認証この端末の接続を解除Google の権限を管理ドライブ・ドキュメント・スプレッドシート・スライドファイル情報の表示と新規作成ヘッダーの表示、下書きの管理、確認後に送信自分のカレンダーの予定を表示・作成ブラウザで認証を完了してくださいGoogle デスクトップ OAuth クライアントの JSON を選択してください。認証が未完了または期限切れです。再接続して選択した権限を許可してください。システムの安全なストレージを利用できません。入力内容、宛先、開始時刻を確認してください。リクエスト失敗。再実行の前に Google で結果を確認してください。Google Cloud の API 設定とアカウント権限を確認してください。下書きが変更されたか利用できません。Gmail で確認してください。処理中…履歴がありませんタイトルフォルダを作成開始 · YYYY-MM-DD HH:mm所要時間（分）宛先件名本文Gmail に下書き保存送信内容を確認確認して送信送信しましたGmail に下書きを保存しました作成済み・Google で開くこの端末の接続のみ解除しますか？ファイルと下書きは残ります。Meet リンクの反映には時間がかかる場合があります。Kiln + Stage · 3D 工房Stage で MP4 書き出しMP4 をフォルダで表示NSGo Stage · カバーカバーkaji-stage を含むデスクトップ版をインストールしてください。テンプレートから作成Orbit アーケードキャラクターシーンGLB を開く3D で表示モデルを読み込み中…GLB を表示できません。リソースを埋め込んだ有効なモデルを使用してください。モデルファイルを読み込めませんでした。ワークスペースのプレビュー上限は 16 MiB です。デザイン部でローカルのコピーを開いてください。GLB ファイルの上限は 128 MiB です。3D レンダリングを利用できません。拡大縮小視点をリセットローカルファイルを作成・検査Kiln YAML · GLB · glTF · OBJ · STLKiln をインストールしてから開き直してください。Kiln のシーン、CAD、スカルプト、アセンブリ、または対応モデルを選択してください。制作依頼デザイン依頼に反映Kiln で制作。kiln spec scene を読み、assets/kiln の新しいサブフォルダに編集可能なソースと材質を作成。検査後 GLB を出力し、check、inspect、views を実行。成果物のパス、三角形、材質、描画回数を報告し、既存資産を保護。編集可能な Kiln ソース、検査済み GLB、六面図、モデル統計ソースを表示出力先を表示GLB を別名で保存再作成三角形材質描画回数制限時間の 5 分を超えました。作成を中止しました六面図を確認GLB を保存しましたローカルで作成練習モードでは実際の制作依頼は実行されません。全社プロジェクト1F 立案 → 2F 企画 → 4F アート → 3F 開発 → 5F 検証・配信・運用・サポート・分析 → 1F 経理承認して登録長期目標長期目標（任意、決算時に分析を1回追加）長期目標は500文字以内で入力してください。決算時の分析1回分は今回の予算に含まれます。リリース、決算、次の計画には承認が必要です。今回のみ決算総支配人の提案ラウンド目標達成保留次の計画累計報告費用次の計画を登録済み次回の予算 USD（必須）同じプロジェクトとチーム、検証コマンドで開始します。リリースと決算には承認が必要です。決算して次の計画を承認未解決の課題を取得毎日のリハーサルを一時停止中会社運営朝会要対応ナレッジ上限会社 · USD / 月部門 · USD / 月1 日のターン数本日のターン料金不明空欄で上限を解除。料金は各ターンの終了後に更新。上限を保存上限を保存しました最近の決定を検索ソース ZIP を出力候補に追加候補に追加しました承認待ちの案件がありますプロジェクトの審査が完了しました保留中の項目はありません該当する記録なし予算停止担当者が作業中進行不可進行中承認提案待機中総責任者に委任内部承認と各工程での修正。事前承認しない限り、リリース候補と決算は手動承認。自動公開はしません。Git プロジェクト、検証コマンド、予算 USD またはターン上限が必要です。総責任者の審査委任を解除現在の作業を止めて成果を残します。以後は各段階であなたの承認が必要です。各段階であなたが承認オーナーの承認修正依頼済み業務報告委任されたプロジェクトはありません朝の計画日報週報現在の進捗予算 USD（またはターン上限を設定）委任するには責任者を一人選んでください。チェック合格費用未確定のターンこの工程以降を中止総責任者が起案し、同じ設定の部門長を優先。各段階で承認が必要です。自動公開なし。予約実行待ち保留保留中保留解除優先後回し取り消す引き継ぎメモ割当エラー連携図財務価格未定総責任者再起動時に安全な地点から再開空席の部門長を補充（最大7名）案件・引継元引継先担当者状態・費用案件予算 USD（任意）経営分析平均納期差戻し経理部人事部総務部プロジェクトの支出と予算差額、証憑の不足を確認人員構成を確認し採用と研修を計画設備調達と社内サービスを計画案件の責任者、予算と検収条件を決定進捗とレビュー結果を確認ゲームルールとステージ、検収条件を設計操作と状態遷移を試作技術リスクと工数を見積もるバージョンの範囲と節目を設定ヒアリングと試遊結果を分析分岐シナリオと台詞を作成制作依頼と依存関係を管理開発日程と人員を調整品質基準と検収項目を策定企画を審査し対応事項を記録試作品を遊んで意見を集めるビルドと結合状況を確認エンジンのメモリと描画を最適化マテリアルとシェーダーを検証クライアント機能を実装し回帰試験を実行サーバーAPIと処理能力を検証フレーム時間とメモリを測定エディターと自動化ツールを開発プラットフォームと入力互換性を検証パイプラインと成果物を確認遅延や切断、同期ずれを再現クライアントとサーバーを結合マルチプレイを検証作品と制作状況を確認カット割りと演出を設計キャラクター原画と三面図を制作背景モデルとテクスチャを制作パーティクルとスキル演出を制作レンダー待ち行列と出力を確認モーションとキーフレームを調整UI部品と状態を設計素材の版と参照を確認効果音を制作しミックスを調整台詞収録とノイズ・音量を確認アニメーションとカットを確認検収と配信準備を確認要件を検証し重大な不具合を記録ストア画像と広告素材を制作試験を自動化し失敗を調査配信候補と更新内容、復旧手順を準備利用指標と目標の差を分析施策とチャネル素材を企画端末の問題を再現し回答案を作成稼働状況と復旧手順を確認適合要件と配信リスクを確認配信条件と阻害要因を審査プレイヤーの意見と操作性の問題を収集デスクトップペットいまは隠すデスクトップペットの設定…スカウトメイカーパイロットファウンダーDock アイコンアイスミント夕焼け藤色夜空従来ターン上限1ラウンドのターン数、失敗を含む（任意）デザイン検証開発前に実行（任意） 例 kiln check assets/ship.glbアートディレクターゲームプロデューサー独立 QA合格修正要確認プレイテスト審査任意のテストコマンド・全員 8 点以上で合格プロジェクトのシグナル読み取り専用コマンド（例: gh issue list --limit 20）検証済みリリースはマネージャーが承認事前承認ラウンド同じ予算で続けるラウンド数、0〜10ステージごとの修正回数プロジェクトへ引き渡すプロジェクトのブランチ代行中のステージ使用ターン部門長のモデル例: engineering=codex/gpt-6.3-astra, design=claude1 ターンのタイムアウト分、既定は無制限チェックのタイムアウトシグナルを監視シグナルを読み直す間隔（時間）、0–168ドラフト PR を作成ブランチをプッシュしてドラフトを作成しますか？ドラフト PR を作成中…ドラフト PR を再試行PR を表示あなたが実行する外部操作提案実行中完了失敗却下実行このコマンドをそのまま実行しますか？却下外部操作ゲームスタジオゲームの企画から開発、アート、配信まで。ソフトウェア会社製品の企画から開発、デザイン、リリースまで。デザイン会社依頼をブランドやサイト、キャンペーンに仕上げます。コンテンツスタジオ動画や記事、ポッドキャストを制作して公開します。デモセンターデモの流れと見どころ、目標を決めます。導入事例導入事例と画面、成果をまとめます。体験環境動くデモで中心となる体験を確認します。プロダクト企画プロダクト本部ロードマップの進捗とレビュー結果を確認プロダクト管理要件とユーザーストーリー、検収条件を作成プロトタイプ画面遷移と状態、フィードバックを試作技術監修技術リスクと工数、システム構成を検討ロードマップリリース範囲と節目を設定ユーザー調査インタビューと利用状況を分析仕様書作成仕様と例外ケース、検収メモを作成進行支援依頼とチーム間の依存関係を管理スプリント計画スプリントと人員を調整品質計画品質基準とテストケースを策定レビュー室提案を審査し対応事項を記録アイデアラウンジアイデアを出し合い意見を集める開発開発本部ビルドと結合状況を確認基盤設計共通モジュールとデータモデル、API を設計デザインシステム共通部品とトークン、テーマを実装フロントエンド画面と機能を実装し回帰テストを実行バックエンドAPI を実装し処理能力を検証性能検証遅延とメモリ、クエリを測定開発ツール社内ツールと自動化を開発プラットフォーム対応OS とブラウザ、端末の互換性を検証ビルドと CIパイプラインと成果物を確認セキュリティ認証と秘密情報、依存関係を点検結合試験室フロントとバックエンドを結合ペアプロ室難しい変更をペアで進めコードを確認デザインデザインギャラリーデザインと制作状況を確認プロダクトデザイン利用の流れと画面、遷移を設計UI デザインレイアウトと配色、書体を設計イラスト・アイコンイラストとアイコン、空状態を制作モーションデザイン画面切替と細かな動きを設計デザインリサーチデザインとコントラスト、アクセシビリティを検証映像制作デモとチュートリアル動画を制作UX ライティング画面の文言とヘルプ、エラー文を作成素材管理素材の版と参照を確認サウンド・触覚効果音と触覚フィードバックを設計録音室ナレーションを収録しノイズと音量を確認デモ室デモを確認しデザインへの意見を集める検証・リリースリリース本部検収とリリース準備を確認受け入れテスト要件を検証し重大な不具合を記録ストア掲載スクリーンショットと説明文、プレビューを準備自動テスト試験を自動化し失敗を調査リリース管理リリース候補と更新内容、切り戻し手順を準備製品分析利用指標と目標の差を分析製品マーケティング告知内容とチャネル素材を企画サポート・端末検証顧客と端末の問題を再現し回答案を作成稼働管理稼働状況と復旧手順を確認コンプライアンス個人情報とライセンス、リリースリスクを確認リリース審査リリース条件と阻害要因を審査ベータ検証ベータ利用者の意見と問題を収集プレゼン室提案の流れと見どころ、目標を決めます。受賞作ギャラリー過去の施策と事例映像、受賞作を展示します。試作ラボ簡単な試作で中心となる案を確かめます。戦略クライアント本部案件の進捗とレビュー結果を確認戦略立案依頼を目標と対象、成功基準に整理コンセプト設計案とムードボードを作成クリエイティブディレクション表現の方針と工数、リスクを決めるアカウントプランニング期間と納品物、節目を計画生活者調査生活者と市場、競合を分析ブランドストーリーブランドの物語と語り口、コピーを作成進行支援クライアントの依頼と承認を管理人員配置案件と締め切りに合わせて人員を配置品質計画品質基準とチェック項目を策定提案室提案を練習し意見を記録ワークショップワークショップで意見を集める制作制作本部制作物と進捗を確認Web 開発サイトと LP、特設ページを開発デザインテクノロジーインタラクティブ作品を試作フロントエンド実装ページと部品を実装し回帰確認を実行CMS・外部連携CMS とフォーム、外部ツールを設定性能検証読み込み時間と表示性能を測定制作ツールテンプレートと自動化を整備プラットフォーム対応ブラウザと端末、メールソフトの表示を検証ビルド運用パイプラインと成果物を確認ホスティング・アクセシビリティホスティングとプライバシー、アクセシビリティを点検結合試験室コンテンツとコード、計測を結合試作ラボ試作品を触って確認クリエイティブスタジオギャラリー作品と制作状況を確認ブランドアイデンティティロゴと配色、ブランド規定を設計イラストイラストとキービジュアル、アイコンを制作3D・パッケージ製品の 3D モデルとパッケージを制作モーショングラフィックスロゴとタイトル、SNS 動画を動かす制作ラボレンダーと色校正、印刷出力を確認写真撮影を計画し写真を補正レイアウト・タイポグラフィグリッドと書体、ページ構成を設計素材管理素材の版と権利、参照を確認サウンドBGM と効果音、ミックスを制作録音室ナレーションを収録しノイズと音量を確認試写室映像を試写し間合いを確認検収・納品納品本部承認と納品準備を確認校正依頼内容と照合し阻害要因を記録作品集・事例事例紹介と作品ページを作成自動検証リンクと端末、計測を自動で検証納品最終データと引き継ぎ資料、切り戻し手順を準備効果測定施策結果と目標の差を分析自社マーケティング自社の実績を発信し新規案件を獲得顧客対応・端末検証顧客の問題を端末で再現し回答案を作成案件運用公開中の制作物と保守契約を管理ブランド審査ブランド規定と権利、表記を確認クライアント審査納品物を審査し承認を記録フィードバック室利用者の反応と操作性の問題を収集試写会場公開作品の見どころと目標を決めます。作品アーカイブ過去のシリーズと反響の大きい作品を展示します。パイロット制作短いパイロット版で形式を確かめます。編集編集本部企画一覧とレビュー結果を確認編集企画切り口と対象、成功基準を決める構成設計形式と構成、シリーズ設計を決める総合演出シリーズの方針と体制、リスクを決める公開計画配信回と公開日を計画視聴者調査視聴者の関心と過去の実績を分析脚本台本と構成案、質問案を作成制作補助依頼と資料、情報源を管理進行管理撮影と人員、締め切りを調整品質計画表記と正確性、確認項目を策定脚本会議室構成を練り対応事項を記録アイデアラウンジアイデアを出し合い意見を集める制作制作本部原稿と撮影、制作物を確認制作工程取り込みから編集、納品までの工程を設計図版テンプレートタイトルと図表、サムネイルの型を作成編集本編を編集し企画と照合配信・ホスティングフィードとプレーヤー、ホスティングを準備エンコード検証ビットレートと形式、再生を確認制作ツールテンプレートと自動化を整備プラットフォーム対応各プラットフォームの仕様と制限を確認レンダー運用レンダー待ち行列と書き出しを確認権利処理音楽と映像、画像の権利を確認編集審査室編集版を審査し修正点を記録ライブ検証生配信をリハーサルし機材を確認ポストプロダクションギャラリー編集版と仕上げ状況を確認絵コンテカット割りと演出を設計イラストイラストと表紙、キービジュアルを制作美術・セットセットと背景、場面を設計視覚効果エフェクトとタイトル、転換を合成カラーグレーディング映像の色を整えカットをそろえる撮影本編とインタビュー、インサートを撮影タイトル・字幕タイトルと字幕、翻訳を作成素材ライブラリファイルの版と参照を確認サウンドデザイン台詞を整え効果音とミックスを調整録音室ナレーションを収録しノイズと音量を確認試写室編集版を試写し間合いを確認検証・公開公開本部校閲と公開準備を確認ファクトチェック主張と引用、数字を検証し問題を記録チャンネルデザインサムネイルとバナー、SNS 画像を制作自動チェック音量と字幕、メタ情報を自動で確認配信公開を予約し訂正手順を準備視聴分析視聴数と反応を目標と比較宣伝チャネルとメルマガ、告知を計画コミュニティ・端末検証端末で再生を確認し視聴者への返信案を作成チャンネル運用配信フィードと投稿状況を監視基準・コンプライアンス名誉毀損とプライバシー、表記のリスクを確認公開前審査公開条件と阻害要因を審査視聴者モニター視聴者の反応と分かりにくい点を収集言語を選ぶ会社を設立会社の種類フロア数部屋ごとの専門スタッフセッションの使用言語あなたの言語上限なしスタジオ会社新しい依頼オフィス既定のチーム人数管理下の 1 ターンのタイムアウト管理されていないターンは無制限スウォームの人数スウォームの同時ターン練習オフィスの開始時刻各段階の責任者会社サイクルが採用する責任者の名前このホストを管理できるデバイスだけが会社の設定を変更できます。このホストのデーモンは会社の設定に対応していません。更新すると変更できます。戻る立ち上がるライブボード彫刻を見る立ち絵を見るプロジェクトボード座席部署を見る会社の概要近くで見る中央コントロールルーム管制室フロア全景全フロアこのフロアすべて思考中要対応エラー完了指示やステアを入力…割り当てるタスク概要…稼働中チームへ一斉指示…タスク配賦一斉送信全体会議異動自動割当単独セッション返信を入力…返信承認再検証該当するメンバーがいません3Dキャラまたは一覧から選択指示を送信しました一斉指示を送信しました異動しましたチャットインストール済みエージェントを有効化インストールに失敗しました。パッケージ管理ツールと権限を確認するか、ホストで上のコマンドを実行して更新してください。CLI が見つかりません。ホストの PATH を確認するか、プロバイダー設定で実行ファイルを指定してください。ログインログイン状態を確認ログイン済みログインを確認できません。再ログインするか接続をテストしてください。ログイン操作が終了しました。接続をテストしてモデルの利用権限を確認してください。エージェントのホストで実行ホスト上でエージェントにログインし、接続をテストしてください。接続テスト選択したモデルに短いテストを送信します。料金が発生する場合があります。接続成功・モデルから応答がありました応答がありません。ログイン、モデルの権限、ネットワークを確認して再試行してください。タイムアウトしました。ネットワークを確認して再試行してください。期待した応答ではありません。ログインとモデルの権限を確認して再試行してください。モデルを利用できません。リストを更新して選び直してください。モデルを更新できません。ログインを確認するか、既存のモデルを選択してください。街雲のカフェ花咲く公園ピクセル遊技場夜市レコードクラブ天文台トラムの駅昼夜入る通りに戻る注文の順にドリンクを作ろう水をやると上下左右も切り替わる。九つとも咲かせよう2 枚ずつめくって 3 組そろえよう手持ちのコインをぴったり使い切ろう左から順にメロディーを弾こう軌道を回して星を三つとも真上に合わせようスタンプ獲得もう一度やり直す最初からエスプレッソミルク氷さくらんぼパンピザスタンプスタンプを端末に保存できませんでしたサウンドを再生できませんタスクタスク承認リクエストに対応今回のみ許可しました拒否しました回答しました全員部門会議を招集新しいブランチ再接続再ペアリングペアリングリンクを貼り付けコンピューターコンピューターを追加今たった今切断続ける全文を見る回答するコマンドの実行許可待ちファイルの変更許可待ち質問があります計画の確認待ち検収待ち失敗しました常に許可しました承認しました検収しました次のリクエストチーム新しい会話すべてあなた待ち実行中新着失敗延期中完了あとで作業中一番上に固定該当なし送信待ち最後は作業中昨日月曜火曜水曜木曜金曜土曜日曜このタスクを破棄しますか？メッセージ理由を添えて拒否承認待ち変更を見るコミットしてプッシュマージ修正させるチェック中今すぐ割り込むキューに追加テキストを選択ルールとして保存ここから分岐このメッセージから分岐しますか？ここまで戻すこのメッセージまで戻しますか？写真カメラファイルプロジェクトのファイルコマンド権限下書きを退避新しいセッションに送信このターン未コミットステージ済みテストを隠す空白を無視確認済みにするメッセージを書くコミットのみ考えた検索ウェブページを開いたコマンドを実行サブエージェントを起動今日検収昨日検収前の一致次の一致モデル所要時間トークン費用詳細今すぐ送信取り消す編集送信待ちステップを検索ほかの作業キーボードコメントコミット今月の費用セッションへの指示すべて表示表示する変更ターミナルはありません何をしますか？開始全員に送信会議接続後に送信プロジェクトを選択オプション人やセッションを検索新しいタスク検索あとでブランチコンテキストメモリー部署変更コミットと PR以前タスクグループ運営採用新しいボット新しいグループ待機中セッション新しいセッションセッションを読み込むクリーンアップコピー数未プッシュ未コミットモデル権限すべてボード比較アーカイブグループと絞り込み選択比較中のものはありません採用昨日コードセッション接続接続中LAN再試行もう一度スキャンアドレスコンピューターを削除未設定モデルサービスAPI の種類モデルに合わせて選択サービス URLAPI キー空欄なら保存済みのキーを使いますこのサービスのキーを入力してくださいプロバイダー設定でモデルサービスを設定してから更新してください。接続アドレスアクセスコード空欄なら保存済みのコードを使いますプロバイダー設定で NSGo Bot への接続を設定してから更新してください。ターミナルでサインインサインイン済み未サインインサインインの状態を確認できませんキャンバス名前を表示このワークスペースで描いているスウォームはありません。キャンバスを読み込めませんでした。ノード稼働中停止準備中アップデート中失敗確認中…CPUメモリ負荷1 分平均自動コンピュータを自動で選ぶ次のタスクはここで実行タスクの空きあり自動タスクなし：オフ自動タスクなし：再起動中自動タスクなし：応答なし自動タスクなし：デーモンの更新が必要自動タスクなし：現在のコンピュータと未接続Kaji が最新のリリースを確認し、ロードバランサーがすべての作業をそこへ移します。セッション、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。自動タスク自動タスクを受け入れるKaji は最も空いているコンピュータでタスクを開始します。この上限で、このコンピュータのほかの作業の余裕を確保します。同時に実行するセッションCPU の上限メモリの上限残しておくディスクの空き既定文書を開いています…この文書はパスワードで保護されているか、古い Office 形式のため表示できません。この文書のオフラインコピーはありません。Office 文書を保存するには、このホストの Kaji を更新してください。発表者ノートグラフ（表示できません）画像（表示できません）オブジェクト（表示できません）このスライドは表示できません。このシートは表示できません。シート値または =数式テキストを編集閉じたブラウザタブを開き直す前の自分のメッセージへ次の自分のメッセージへ",
+var textsJa = i18n.NewTexts("Kajiパソコンに表示されたコードを読み取ってペアリングします。メッセージの音声入力とセッションとの会話に使います。話した内容を文字にします。同じネットワーク上のパソコンに接続します。日本語言語システムに従うワークスペースプロジェクトセッションスケジュールオートメーションプラグイン設定新規ワークスペースプロジェクトを開くコマンドセンターワークスペース、セッション、プロジェクト、操作を検索...検索…  >操作  @セッション  #PR  ,設定  label: host: is:archived一致するコマンドがありませんワークスペースを絞り込み...ワークスペースがありませんプロジェクトを開くか worktree を作成してエージェントと作業を始めましょう。すべてのラベルラベルの絞り込みを解除ピン留めアクティブアーカイブ済みサイドバー切替エクスプローラー切替ローカル接続済み接続中...切断済みデーモンに接続されていませんリンクから新しいホストをペアリングしました接続エラーホストを追加デバイスをペアリングホストを削除バッテリー駆動要アップデートデーモンを再起動デーモンを停止デーモンを起動ホストを切替チャットターミナルエディターレビューPRブラウザスクリプトリポジトリデプロイこのワークスペースではデプロイできませんデプロイ先を読み込み中デプロイ先を読み込めませんでした別のデプロイ先を選択実行するコンテナイメージと、Kubernetes、Fly.io、Railway、または Docker を入れた自分のサーバーを指定します。パスワードはシークレットに保存します。セッションに書いてもらう例をコピー変更を適用しました変更を完了できませんでしたデプロイがまだ続いている可能性がありますKaji のデーモンから停止の確認が取れませんでした。再度デプロイする前に稼働状況を確認してください。このワークスペースにはリポジトリビューがありませんセッションが作業中です続行するセッションが作業中のため実行しませんでしたその間にファイルが変更されたため、書き込みませんでした接続が切れました。未コミットの変更が見当たらない場合は、最新のスタッシュを確認してくださいファイル新しいタブタブを閉じる下に分割レビューを横に表示分割を閉じる起動中待機中実行中エラー終了確認待ち新規セッション停止送信キュー追加巻き戻しフォークアーカイブタイトルを再生成このタイトルはあなたが設定したものです。Kaji は最初のプロンプトから新しいタイトルを作成し、あなたのタイトルは残りません。タイトルを置き換える別のホストで続ける…別のホストで続けるホスト接続済みのホストがありません。「設定 → ホスト」で追加してください。移動コピーこのセッションはここで読み取り専用になり、新しいセッションへのリンクが付きます。このセッションはここにそのまま残ります。変更を計測中…変更をまとめています移動に失敗しました移動をキャンセルしました移動をキャンセル再試行セッションがアイドル状態で、キューや回答待ちがない必要があります。セッションのフォルダはコミットのある git リポジトリではありません。リポジトリに origin リモートがありません。Git LFS ファイルを含むリポジトリはこのホストに残ります。git サブモジュールを含むリポジトリは移動できません。先にマージの競合を解消してください。確認ローカルのチェックアウトにミラー…ローカルのチェックアウトにミラーローカルのチェックアウトこのリポジトリのクリーンなチェックアウトのフォルダ選択…チェックアウトを確認しています…ライブ1 回停止するまでセッションのコミットと編集に追従します。チェックアウトを編集すると一時停止します。現在のワークスペースをコピーします。ミラーを開始ライブ同期中1 回適用済みミラー一時停止中ローカルの変更を検出大きすぎるためミラーできません。ブランチをプッシュしてください同期に失敗しました一時停止再開ミラーを停止ワークスペースのその他の操作分割表示外部エディタで開くラベルタスクオートメーションで開く断るチェック失敗マージコンフリクトありベースブランチより遅れていますこのセッションが作成見つからないか、サインイン中のアカウントにアクセス権がありませんレート制限中です。後で再試行します状態を読み取れませんでした削除コピー上限が引き上げられるまで、新しいメッセージはキューで待機します。上限を引き上げる一度だけ続行新しい上限分ターントークン思考プロセス出力会話を始めるタスクを入力するか、@ でファイル参照、/ でスラッシュコマンドを実行できます。このワークスペースでセッションに依頼する...プロバイダーモデルモード思考レベルファイルを添付音声入力音声停止音声入力 · 長押しで音声会話セッション設定スラッシュコマンド権限のリクエスト今回のみ許可常に許可このコマンドを常に許可再び確認する拒否対応スロットにフォーカス承認、または次のワークスペースを開く承認次のカード前のカード入力欄に戻る開く理由を入力して送信すると拒否します自動レビューを実行できなかったため、この操作には確認が必要です。自動レビューは認証情報や鍵ファイルへのアクセスを承認しません。自動レビューはシステムディレクトリへの書き込みを承認しません。自動レビューは昇格した権限で実行するコマンドを承認しません。自動レビューを利用できないため、レビュー対象の操作には確認が必要です。設定でレビュー用モデルを選ぶか、中断を避けたい場合はフルアクセスに切り替えてください（リスクが高くなります）。リスクのあるツールの前に確認読み取り専用の調査と計画安全な操作は承認し、残りはレビューし、リスクがあるときだけ確認すべての編集とコマンドを承認統合分割未コミットステージ済みコミットすべてステージすべてアンステージステージアンステージ変更を破棄コミットコミットメッセージ...作業ツリーはクリーンですレビューコメントを追加PR レビューとして投稿解決再開解決済み古い送信済みコメントの送信先新しいセッションコメントをセッションに送信すべてクリアすべてのメモをクリアしますか？表示するコメントすべてローカルPRコメントはありませんコンポーザーコンポーザーに引用コンポーザーに引用しましたセッションへ新しいセッションに送信送信先…次のファイル前のファイル次の変更前の変更レビューチェック該当するすべてのチェックレビューを実行読み込めないリポジトリのチェックがあります変更をレビューするセッションを選択してください実行中のレビューに追加しました変更をレビュー中…合格修正が必要レビュアーが結論を出さずに停止しましたセッションに送信差分で開くレビュアーを開く閉じるセッションが待機中になったら送信レビュアー情報警告エラーブランチプッシュプルフェッチすべてのブランチコミット履歴プルリクエストこのブランチに開いているプルリクエストはありませんプルリクエストを作成チェックプルリクエストを作成しましたファイル変更新規ファイル更新保存元に戻す未保存エクスプローラーからファイルを選択してください新規ターミナルクリアターミナルを終了プロファイル戻る進む再読み込みモバイル表示URL を入力 (例 http://localhost:3000)移動実行停止再起動このワークスペースにスクリプトはありませんプロジェクトを実行または停止セッションに設定してもらうkaji.yaml のスクリプトを読み込めませんでしたプロジェクトプロジェクトがありませんアーカイブされたワークスペースはありませんプロジェクトを追加プロジェクトを選択ディレクトリパス名前Worktree セットアップコマンド共有ディレクトリワークスペースのクリーンアップ全体のルールを使用オフカスタムルールシップ方法ブランチとプルリクエストトランクへ直接プッシュカスタムプロンプトシッププロンプトプロジェクトを削除プロジェクトを保存しましたスケジュールがありません新規スケジュールCron 式プロンプト一時停止再開今すぐ実行削除セッションがありませんインポート一般外観ホストプロバイダーチャットとペインターミナル音声プラグインキーボードショートカット外観モードシステムライトダークインターフェースサイズコードサイズターミナルのフォントシステムの等幅フォントターミナルの文字サイズコードサイズと同じダーク時の配色ライト時の配色Kajiカーソルブロック縦棒下線カーソルを点滅ほかのターミナルから読み込むフォントとカーソル、Ghostty ではテーマも読み込みますワークスペースのタブEnter で送信Return で送信、Shift+Return で改行しますプライバシークラッシュレポートを送信アプリのバージョン、システム、Kaji で問題が起きた箇所を Sentry に送信します。コード、プロンプト、ターミナルの出力、ファイルパス、プロジェクト名、ホスト名は含まれません。Tailscale にログインログアウトTailscale に接続中…Tailscale 管理画面でこのデバイスを承認してください先にパソコンと同じ Tailscale ネットワークにログインしてください。Headscale を使用Tailscale を使用Headscale サーバーの URLブラウザで続行ログインすると Tailscale 経由でスマートフォンを接続できます。Tailscale はオフラインですホストのネットワークこのデバイスのネットワークこのペアリングリンクには Kaji が接続できるアドレスがありません。ホストで Tailscale にサインインしてから作り直してください。Kaji のペアリングリンクではありません。Kaji のペアリング用 QR コードを読み取ってください。QR コードをスキャンペアリングリンクリンクをコピー利用可能未インストールカスタム ACP プロバイダーを追加プラグインをインストールプラグインは未インストールです保存キャンセル作成確認閉じる名前変更ピン留めピン解除新しいウィンドウで開く元に戻すワークスペースをアーカイブしますか？未コミットの変更または未プッシュのコミットがあります。アーカイブすると worktree が削除されます。未コミットの変更があります。アーカイブしてもフォルダとファイルはそのまま残ります。デーモンのペアリング情報を待っています…ペアリングリンクをコピーしました削除しますか？この操作は取り消せません。Kaji へようこそClaude Code、Codex、OpenCode、Cursor、Kimi、Pi、ACP エージェントをひとつのネイティブ環境で。プロジェクトを開くインタラクティブデモを試す接続モバイル端末用の QR コードと E2EE ペアリングリンクを表示新しいブランチ削除ワークフロー使用量プロファイルとスキルプロンプトトンネルとハブセッションの自動化ブラウザとコンピュータの操作すべてオフセッションコード接続モデルと権限ワークツリーと整理連携デバイスデーモン情報ローカル更新Kaji のソースを選択…ビルドして検証バックエンドのみ更新（再起動なし）アプリを更新（UI を再起動）バックエンドを切り替えバックエンドを戻すビルドと検証中…再起動して適用前のバージョンに戻す元のバージョンタスクの完了を待機中…確認中…信頼できるソースのみビルドしてください。Kaji が管理するローカルサービスが必要です。検証済みコミット済みのバージョンバージョンオープンソースライセンスソフトウェアアップデートアップデートを確認使用量とクォータ有効なソースのレート制限ウィンドウ、課金プール、ローカルデーモンのトークン・費用合計を表示します。更新総セッション数総トークン数記録済み費用使用量ソースが有効になっていません。プラグイン画面で有効にしてください。クォータ履歴トークンキャッシュ入力出力ターン費用モデルプロジェクトこの期間に終わったターンはありません。プロジェクトなし既定のモデル使用履歴を見るには、このホストを更新してください。リソース実行中のセッション、ターミナル、スクリプトはありません。メモリCPU名前その他セッションターミナルスクリプト終了セッションの実行中のターンと、起動したすべてのプロセスを停止します。会話は残ります。ターミナルと、その中で実行中のすべてのプロセスを閉じます。スクリプトとそのプロセスグループを停止します。メモリ不足でセッションが遅くなっていますディスク容量がほぼありませんマシンが過負荷です停止非表示解消するまで1 時間明日までYAML ワークフローを作成・実行します。ステップ列のほか、遷移・ループ・承認ゲート・cron／フックトリガーを持つステートマシンにも対応します。保存済みワークフロー保存済みのワークフローがありません。サンプルを読み込むか YAML を入力してください。サンプル YAML承認ゲート例YAML ワークフローエディターYAML を保存実行履歴実行履歴はまだありません。実行キャンセル承認待ちセッションプロファイルプロバイダー・モデル・モード・推論強度・システムプロンプトのプリセットを保存します。新規プロファイルプロファイル名（例 Go レビュアー）システムプロンプト指示…適用検出済みスキルワークスペース・~/.claude/skills・~/.codex/skills・組み込みから読み込まれた SKILL.md。このワークスペースでスキルが見つかりませんでした。音声・ディクテーション・双方向会話音声設定を保存しました音声で入力し、返信を読み上げます。音声認識システム標準サーバー（Whisper）端末内（X-ASR）中国語と英語に対応。初回はモデルとランタイムをダウンロードします。X-ASR を準備中…X-ASR の準備ができました。マイクを押して音声入力を開始してください。この環境では端末内の音声認識は利用できません。双方向音声モード（自動送信と応答の読み上げ）マイク＋サーバー Whisper STT を優先読み上げテスト再生を停止ネットワークトンネルCloudflare Tunnel または Tailscale Funnel でローカル Kaji デーモンを HTTPS 公開します。トンネル開始トンネル停止ハブ接続ホストとディレクトリ同期リモート Kaji デーモンを登録して状態・レイテンシ監視とディレクトリ同期を行います。ホスト追加すべて確認ホスト名（例 Mac Studio）デーモン URL（例 http://100.64.0.2:6767）登録済みの接続ホストはありません。プッシュ通知登録済みのモバイル Expo/Webhook 通知デバイスを管理し、テスト通知を送信します。テスト通知を送信Kaji テストプッシュ通知は正常に動作しています。プッシュデバイスを登録しました登録済みのプッシュデバイスはありません。プラグイン設定カスタム実行ファイルパス（任意）グローバルチャット検索チャットを検索、provider:・file:・in:title・after:3d で絞り込み…キーワードを入力して検索します。一致するチャットはありません。タイトルメッセージツールファイルcommit: にはコミットトレーラーが必要なため、まだ何も絞り込みませんファイル内を検索ファイルの内容を検索…大文字と小文字を区別単語単位で検索正規表現を使用入力するとワークスペース全体を検索します。結果が見つかりません。ワークスペースを開くとファイルを検索できます。検索中…正規表現が無効なため、テキストとして検索していますワークスペースラベル新しいラベル名…現在のワークスペースに割り当てオープンなプルリクエストオープンなプルリクエストはありません。PR を更新新しいタブファイル内を検索…置換後の文字列…置換すべて置換Kaji を表示Kaji を終了プロファイル回答を送信カスタム回答（任意）…ファイルを添付計画を承認して実行修正を依頼フィードバックや修正内容…ツール呼び出し詳細出力をコピー入力パラメータ実行出力ファイル変更差分セッションを巻き戻す会話履歴のみファイルのみ（Git チェックポイント）会話とファイルの両方巻き戻しを実行会話を巻き戻しましたファイルを巻き戻しました会話とファイルを巻き戻しましたサブエージェントモデルブラウザー全プロバイダーからモデルを検索…過去のセッションをインポートセッションを再開最近PR と issueArena…デモを開始スヌーズ…巻き戻せるプロンプトがありません書き出せる会話がありません新しい会話を始めましたタイトル・プロバイダー・パスで絞り込み…リアルタイム音声セッション聞き取り中…聞き取り中…マイクに向かって話してください音声入力をオンにしましたが、この環境ではネイティブの音声認識を使えません思考中…読み上げ中…音声を終了ミュート切替ホストを切り替えワークスペースの詳細名前ステータスこのワークスペースで進めていることアプリで作成CLI で作成セッションが作成別のデバイスで作成スケジュールが作成アリーナ実行で作成プロジェクトを編集キーボードショートカットアーカイブ（ファイル保持）アーカイブして Worktree を削除それでもアーカイブバイナリパス上書きインストール / 更新インストールログ添付ファイルプレビュー画像に書き込む四角矢印ペン番号付きメモ元に戻すやり直すメッセージに追加画像を開けませんでした。DevTools コンソールDOM を検査リンク一覧クリア実行メッセージに追加しましたメッセージに追加エラーをメッセージに追加アクティブな WebView で JavaScript を実行するか「DOM を検査」をクリックしてください。ホスト間ディレクトリ同期/ローカルワークスペース/リモートワークスペースリモートホスト ID または名前（空欄=ローカル）プッシュ →← プル同期中…このワークスペースはアーカイブ済みです。復元すると作業を再開できます。ワークスペースを復元一部のファイルはすでに削除されている可能性があります。会話内を検索…会話を Markdown でエクスポート会話の Markdown をクリップボードにコピーしました拡大HTML をコピービジュアルの HTML をコピーしました名前を付けて保存…このビジュアルは利用できなくなりましたブラウザーでリンクを開きますか？開くワーカーなし作業中バックグラウンド作業待機中このセッションを実行するプロセスです。Kaji が自動で起動し、終了します。このセッションのワーカーは動いていません。必要なら次のターンで起動します。状態現在のターンバージョンプロセス接続先のデーモンデーモンは別のビルドです。このワーカーの作業が終わると、次のターンで新しいワーカーが起動します。コンテキストウィンドウ詳細入力トークンキャッシュ入力トークン出力トークン推定コストコンテキストを圧縮コンテキストを圧縮中…圧縮しました自動で圧縮しましたコンテキストウィンドウが満杯のため圧縮しました圧縮に失敗しました圧縮をキャンセルしました会話履歴で新しいセッションを開始しましたエージェント側にこの会話の記録が残っていませんでした。このプロバイダーはネイティブの圧縮に対応していません代わりに、この会話の履歴を引き継いだ新しいセッションを開始しますか？会話はそのまま残ります。引き継いで新しく開始自動圧縮はオフ自動圧縮デフォルト（オフ）オフシステム診断診断 JSON をコピー診断レポートをクリップボードにコピーしましたチャットに添付相対パスをコピー名前を変更…ファイルマネージャーで表示このコンピュータに保存…このデバイスに保存…ファイルをドロップして添付画像やソースファイルがアクティブなセッションに添付されますCEO スタジオ退勤席に戻る勤務外受け入れ条件完了と判断する条件を入力修正を依頼差し戻し済み修正内容変更点と期待する結果を入力元のチームに再依頼前回の納品業務状況業務を依頼本日検収済み検収待ち現在の工程このプロジェクトの担当者を選択すべての業務デモ成果物報告を展開折りたたむ進行中会社概要メンバー · 2–64予算 · USD人数 · 開発=5,テスト=3リーダー予算または人数が無効です報告済み料金で停止。実行中の料金は別途発生します。予算を増やして再開調整増員異動交代撤回再作業グループ職種担当内容並列数変更変更を確定先行タスク番号 · カンマ区切り開始前に戻す検収版を復元新しい作業領域に復元復元した版を開く会社案件部門技術前へ次へ実行回数平均時間失敗率マイルストーン企画制作本部ゲーム企画試作設計技術監修バージョン管理ユーザー調査シナリオ企画制作補助進行管理品質管理審査室試作体験技術開発開発本部エンジン技術美術クライアントサーバー室性能検証ツール機種対応ビルド運用通信結合試験室通信テストアート制作ギャラリー絵コンテキャラクター背景モデルエフェクトレンダリングモーション収録UI 設計素材管理効果音録音室上映室検証・配信配信本部受け入れ検査ストア素材自動テストリリースデータ指令室宣伝サポート・端末検証運用監視審査対応配信審査プレイテストリーダー会議後に自動配分議事録プロジェクト履歴各リーダーと議事録に各1回追加資料庫継続チェックリリース手順議題同時実行数予想ターン数メンバー数は 2～64、同時実行数は 1 以上で人数以内にしてください。スウォームオフィスKaji スウォーム並列作業と相互レビュー複数回の呼び出しで使用量が増えます共有ボード相互レビューAGY に委任並列作業と相互検証 · 使用量が増えますAntigravity プラグインを有効にし、agy をインストールしてくださいスウォームを開始ライブボード過去7日の承認最近の更新フロア別タスクGo ヒープモデル利用報告なし使用中の席フロア一覧現在地フレームレート · 30 秒未割り当て座席数同期中読み込み中完了フロアマッププロジェクトボード社長室専門職を採用氏名得意分野外見社員情報社員情報を保存責任者固定席部門をまたいで制作会議 → デザイン → 開発 → テスト → 確認 · Git プロジェクトでは最大3名が並行開発引き継ぎ床の仕上げオークスレートシーグラス観葉植物アトリウム展示図書室カフェ後で割り当てる未割り当て依頼を開く削除を確定この部署で編集中の依頼を先に保存してください。元のプロジェクトまたは作業場所を開けません。検証コマンド検証中検証未実行納品時に作業場所で実行（例 go test ./...）検証成功検証失敗再検証ファイル中断箇所から再開プロバイダー · 空欄でリーダーと同じモデル · 任意開発タスク待機中統合待ち統合済み停止中依存確認してコミットプルリクエストと CI入社日アクティビティ空席に配置満席社員一覧社員作業中要確認停止中社員情報部門管理承認済み工程本日の報告額（米ドル）待機中受信箱確認事項はありませんすべての製品依頼を修正部門履歴チーム内装昼光夜間ゲーム開発センター本社企画部開発部リリース部デザイン部会議室休憩室受付データ部マーケティング部サポート部運用部セキュリティ部おかえりなさい。各部門の取り組みをここで確認できます。うまくいったかをどう判断しますか？指標を決め、計測を確認し、数字を読み解きます。誰に届けますか？ポジショニング、ローンチ文案、告知の下書きを用意します。公開はしません。ユーザーは何を尋ねそうですか？FAQ、トラブルシューティング、返信テンプレートを書きます。安定して動かすには？ビルド、CI、設定、監視を整えます。デプロイはしません。何が起こりえますか？リスクを洗い出し、安全に直せるものは直し、残りを重大度順に並べます。まだ依頼はありません移動誰のための、どんな体験にしますか？フローと画面、ビジュアルの細部を描きます。何を決めますか？チームを集めて選択肢を比べ、決定事項と担当者を記録します。ひと休みしましょう。手が空いているメンバーはここにいます。話しかけてみてください。休憩中作業中まだ誰も採用していません。どの部門でもリーダーを採用できます。誰のどんな課題を解決しますか？アイデアに合うチームを集めます。何を作りますか？仕事を分け、仲間を集めて成果を確認します。リリース前に何を確認しますか？テストとリリースノートを担当します。CEO コンソール一人称 · V俯瞰 · Vタップで移動・会話  ·  ドラッグで視点  ·  WASD 移動  ·  F 会話採用枠プロダクトの目標や修正依頼を入力チームに依頼練習フォルダデモチーム・模擬作業のみ担当者の権限で実行します。モデルの料金が発生する場合があります。依頼時に採用このワークスペースで続行新規プロダクト採用中制作中担当者の確認中CEO の確認待ち停止承認済みマイルストーンを承認社員と話す依頼を停止マイルストーン製品完成 · 4 部門の成果を承認済みチームデスク選択したフォルダで作業独立した作業ツリーを作成引き継ぎ待ち最初の依頼で会社の歩みが始まります。フリートホームその他スペースセッションフリート・カンバン並列 Worktree レーンを監督し、承認待ちを解消して最良の実装を採用します。アクティブ一覧カンバンボードクリーンアップ並列アリーナ実行中確認待ちレビュー中完了稼働ポート並列 Worktree アリーナ勝者を採用・マージレーンを開くマージ済み非アクティブローカルの作業大きい判定サイズアクティビティ名前ディスク使用量を計測今すぐルールを実行すべて選択ワークスペース判定最終アクティビティサイズ回収可能Git理由クリーンアップできる worktree はありませんアーカイブ済み削除アーカイブ保持今日変更なしPR がマージ済み非アクティブ完了したスケジュール実行完了したアリーナのレーン手動で選択メインのチェックアウトこのプロジェクトはクリーンアップがオフですクリーンアップのルールがオフですピン留め済み一致するルールはありません直近 1 時間以内にアクティビティありセッションが実行中ターミナルでコマンドを実行中セットアップを実行中スケジュール実行中別のワークスペースがこのフォルダを使用中プルリクエストがオープン未プッシュのコミットありメインのチェックアウトにないローカルファイルあり中にある別のリポジトリに未保存の作業あり別のリポジトリの有無を確認できませんでしたGit の状態が不明アーカイブ済みワークスペースはもう存在しません再試行保持されたブランチこれらのブランチはマージされていないため Git が保持しました。削除すると、そのブランチにしかないコミットは失われます。未着手進行中レビュー中完了カードを追加タイトルプロンプトファイルを添付開始チャットを開く差し戻す何を直しますか？承認編集その他の操作対応が必要実行中待機中開始中左へ移動右へ移動プロジェクトボード新しいボード自動実行同時に進めるカード数ボード設定名前プロバイダーモデルベースブランチカードの承認時にワークスペースをアーカイブアクティブ優先自動化で作成されたものを隠すCLI で作成されたものを隠す他のデバイスで作成されたものを隠すネストしたワークスペースを折りたたむネストしたワークスペースを展開プロジェクト別表示検索表示ブランチ作成元タイトルで絞り込むラベルを管理…子ワークスペースを入れ子にするプロジェクト別に表示しますか？承認待ち質問上限お知らせ並列 Worktree アリーナアリーナを開始するにはプロンプトを入力してください先にベースとなるワークスペースを作成または選択してください1つのプロンプトを複数の独立した Git Worktree に同時配信し、差分を比較して最良の結果をマージします。ベースワークスペース / リポジトリ複数のセッションで並列検証したいタスクを入力…レーンを追加並列レーンを起動ワークスペースの環境変数を保存しましたデザインモードページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してセッションに送れます。要素を取得修正したいUIの詳細を入力…セッションに送信ポートリッスン中の TCP ポートはありませんプレビューワークスペース環境変数 (.env)このワークスペースのターミナルとスクリプトに自動注入されます。変数を追加KEY_NAME値.env ファイルに同期MCP サーバーエージェントの種類にかかわらず、すべてのセッションが次のターンからこれらのサーバーのツールを使えます。${NAME} は同じ名前のシークレットに置き換わります。このプロジェクトのセッション用です。設定にある同名のサーバーを置き換え、オフにすると同名のサーバーもオフになります。MCP サーバーはありませんMCP サーバーを追加MCP サーバーを編集名前コマンドまたは URL環境変数（1 行に 1 つ）ヘッダー（1 行に 1 つ）英数字、-、_ のみ。kaji という名前は使えませんコマンド、または http:// か https:// で始まる URL を入力してください各行に名前と値が必要ですテストテスト中…シークレット環境変数としてセッション、ターミナル、スクリプトに渡され、タイムライン、通知、ツール結果では [REDACTED:NAME] と表示されます。保存した値は読み出せません。マスクは Kaji 内で行われます。セッションが出力した値はプロバイダーが先に受け取るため、モデルには見えます。シークレットはありませんシークレットを追加置き換えSECRET_NAME値入力中に値を表示英大文字、数字、アンダースコアのみ短い値は、通常の単語を含め、現れるすべての場所でマスクされます。すべてのワークスペースプロジェクトワークスペース右に分割下に分割ペインを閉じる次のペインと入れ替え分割を均等にするペインを拡大拡大中ターミナルをリセットすべての出力をコピーコピーしましたドロップしてパスを挿入終了しました再起動接続が切れましたIssueIssue が読み込まれていません（リポジトリのホストにログイン済みの gh、glab、tea のいずれかが必要です）Worktree 作成失敗チェックをセッションに送信アクセス接続中のクライアントこのセッションペアリング済みデバイスペアリング済みデバイスはありませんオンラインオフラインアクセスを取り消すデバイスを招待オーナーアクセスとデーモン設定を含むすべての操作オペレーターセッションの実行、ファイルと端末の編集、ワークスペースと自動化の管理閲覧者ワークスペース、セッション、デーモン状態の閲覧カスタム招待を作成リンクをコピー招待リンクをコピーしました保留中の招待招待を取り消すこのセッションはアクセスを管理できませんローカル直接デスクトップアプリモバイルアプリブラウザコマンドラインMCP クライアント外部エージェント（MCP）接続中の外部エージェントはありません外部エージェントを接続（MCP）…名前ノート PC の Claude Code読み取り専用ワークスペース、セッション、スケジュール、チャットの閲覧監督付き危険なツールの前に承認を求めるセッションの起動・メッセージ送信・停止も可能フルアクセスワークスペース、ターミナル、スケジュール、承認を省略するセッションの管理も可能サインインの有効期間サインインを作成待ち受けアドレストンネルネットワークアドレス上の平文 http ではトークンが暗号化されずに送信されます。トンネルかループバックアドレスを使ってください。今すぐコマンドをコピーしてください。トークンは一度しか表示されません。Claude CodeCodex CLICodex を実行するシェルで KAJI_MCP_TOKEN をエクスポートしたままにしてくださいその他の MCP クライアントコピーコマンドをコピーしました期限切れワークスペースを作成中…セッションを起動中…プロンプトを送信中…以前のメッセージを読み込むメッセージを読み込み中メッセージを更新中再接続中セッションの履歴を更新できませんでした。再試行プロンプトへ移動プロンプトはまだありません既読にする未読にする対応待ち下書き作業中スヌーズ中完了済み完了すべて片付きました今対応が必要なものはありません。スヌーズ1 時間後3 時間後今夜明日来週無期限カスタム…今すぐ戻すスヌーズの終了時刻時刻1 年以内の未来の時刻を選んでください。許可が必要質問あり失敗使用量制限のリセット待ちレビュー待ち実行中コードを編集中テストを実行中コンパイル中読み取り中コマンドを実行中待機中スヌーズ中待機中通知をミュートミュートを解除一覧には残し、通知だけを止めます1 時間明日まで常に通知はミュート中カラーなしバイオレットスカイエメラルドオレンジピンクインディゴティールレッドアンバーブルー通知通知を有効にするこのデバイスでセッションとターミナルからの通知を受け取りますこのデバイスのすべての通知が一時停止されていますサウンドを再生通知が届いたときにサウンドを再生しますサウンドシステム標準チャイムベルポップファイルを選択…試聴サウンドを再生できません音量テスト通知送信送信しました表示されませんでしたKaji の通知は有効ですセッションとターミナルはこのように通知します。イベントセッションが権限を要求承認、プラン、質問セッションのエラーセッションがエラーで停止したときセッションの対応が必要セッションが完了セッションがターンを完了したときターミナルが入力を待機ターミナル内のエージェントが入力を待っているときターミナルが完了ターミナル内のエージェントが完了したときミュート中のワークスペースからの確認ワークスペースやセッションをミュートしても、権限の確認と質問は通知しますシステムの許可許可済みシステム設定で拒否されていますシステム設定 › 通知 で Kaji の通知をオンにしてください。このプラットフォームでは利用できません許可するデーモンに接続できません。セッションを開いて対応してください。このリクエストはすでに処理されたか、変更されています。エージェント実行中または対応待ちのセッションを表示します。ライブアクティビティ実行中のセッションのタイトルをロック画面に表示しますロック画面で承認短いコマンドを「今回のみ許可」と「拒否」付きで表示します短いコマンドを「今回のみ許可」と「拒否」付きで表示します。ロックを解除しなくても押せますが、Kaji の実行中に限ります承認待ち回答待ち完了送信中…確認できませんでした。Kaji を開いて対応してください。Kaji 実行中のみ実行中のセッションはありませんセッションツールセッションに Kaji ツールを提供Kaji が起動したセッションがサブエージェントを作成し、ワークスペース・ターミナル・スケジュールを管理できます。次のターンから反映されます。オーケストレーションセッション、キュー、プロバイダーワークスペースワークスペース、スクリプト、ターミナルスケジュールプルリクエストコンピュータ操作ブラウザービジュアル返信セッションがチャットに表示するグラフ・表・図メインセッションと同じデフォルトプロバイダーの詳細有効無効更新あり最新です更新状況を確認できませんアップデートモデルを再取得アップデートを確認診断削除ピッカーに表示するモデルコピーACP エージェントエージェントを絞り込む追加追加済みプロファイル名を入力してくださいMCP サーバーは JSON オブジェクトで指定してくださいプロファイルを編集プロファイルを編集説明モデルモード思考レベルMCP サーバー（JSON）タスクバックグラウンド処理シェルモニターハートビートバックグラウンド停止停止中…完了分をアーカイブ開くアーカイブ非表示切り離すサブエージェントを切り離しますか？ワークスペースへ移動ワークスペースとして開く親セッション実行中待機中リセット待ち完了失敗キャンセル承認待ちまだアクティビティはありません待機中サブエージェントの記録を開くサイドチャットサイドチャットサイドチャットで質問チャットに追加メインビューで開くこの会話について質問セッションの作業を止めずに、さっと質問できます。サイドチャットにはまだ回答がありませんサイドチャットを始めるにはセッションを開いてください会話を圧縮するにはセッションを開いてくださいAnyTLS サーバーが接続を切断しました。AnyTLS パスワードを確認してください。サイドチャットがあなたの回答を待っています分割ビューで開くセッション分割を切り替え入れ替えメインビューで開く分割を解除まだメッセージはありません。このセッションにメッセージ横に開ける他のセッションがありませんWorktree セットアップ実行中完了失敗承認待ちこの Worktree をセットアップしています…Worktree のセットアップに失敗しました。このリポジトリのセットアップコマンドは承認後にのみ実行されます。詳細セットアップを実行リンク済みスキップ：リポジトリの外ですスキップ：メインのチェックアウトにありませんスキップ：ディレクトリではありませんスキップ：git で無視されていませんスキップ：Worktree に既にありますスキップ：リンクできませんでした再実行承認するコマンドこのワークスペースの Worktree フォルダが見つかりません。このワークスペースはアーカイブ済みで、Worktree は削除されています。Worktree を復元ワークスペースのフォルダが存在しません。このワークスペースのプロジェクトは存在しません。元のリポジトリが見つからないため、Worktree を復元できません。マージスカッシュしてマージリベースしてマージ自動マージ（スカッシュ）自動マージ（マージコミット）自動マージ（リベース）自動マージを無効化自動マージを有効にしました自動マージを無効にしましたコミットフックが失敗しましたプッシュが拒否されましたマージがコンフリクトで停止しましたリベースがコンフリクトで停止しましたチェリーピックがコンフリクトで停止しました未解決のコンフリクトがあります追加の指示（任意）送信先セッションで修正ブランチ名を変更ワークスペースをアーカイブシップこの作業をシップしますか？セッション：新しいセッションシップ中承認回答停止セッションに解決させる変更をレビューコミットしてプッシュコミット…公開失敗したチェックをセッションに渡すマージアーカイブマージ方法スカッシュマージコミットリベーススタッシュ強制プッシュその他の配信操作Git リポジトリではありませんHEAD がデタッチされています先にリベースが必要です下書きマージできません最新です変更なしリモートなし未プッシュデフォルトブランチ上です作成済みコミット中…プッシュ中…マージ中…プル中…リベース中…スタッシュ中…プッシュ済みコミット済みプル済みリベース済みスタッシュ済みShip のメイン操作を実行出力を表示出力変更をコミットコミットを整理コミットを表示整理でコードが変わりました以前の HEAD にリセット維持以前の HEAD にリセットしますか？書き換えたコミットを維持しましたベースブランチコミット差分を閉じる失敗したジョブこのチェックで取得できる失敗ジョブのログはありませんブラウザで開くログをセッションに送信レビューレビューやコメントはまだありませんブランチ vs ベース空白の変更を隠すバイナリファイルは表示されませんファイルが大きすぎるため表示できません差分がサイズ上限に達したため、一部のファイルは統計のみ表示します最新のターンターン進行中チェックポイント付きのセッションのターンはまだありませんこのターンのチェックポイントはリポジトリにもうありません共有ワークツリー: このターン中に他のセッションもここで実行されたため、その変更も含まれますテストを隠すファイルの順序順序: ツリー順序: 重要度更新されたファイル順を適用大きな生成ファイルの変更は読み込まれていません変更前変更後変更が多すぎるため、このファイルは読み込まれていません差分を読み込む変更されたのはテストファイルのみです変更されたファイルパスをコピーエディタで開くこの版を表示読み取り専用。この変更の直後の内容閲覧済み変更ありファイルを折りたたむファイルを展開フォルダを展開または折りたたむこのターンの変更を表示アクティビティレビューやコメントはまだありませんアクティビティを読み込み中…チェックチャットに追加チェックアウト古い差分承認変更を要求コメント返信返信を入力（Markdown）返信を送信解決済みにする未解決に戻すレビューレビューの概要（Markdown）コメント承認変更を依頼レビューを送信レビューを送信しましたスクリプトを許可オープンなマージリクエストオープンなマージリクエストはありません。マージリクエストを作成このチャットでボードのカードを実行生成生成中…コミットメッセージを生成コミットメッセージ（空欄なら自動生成）プルリクエストのタイトル（空欄なら自動生成）変更内容（空欄なら自動生成）メタデータ生成ワークスペースのタイトル、ブランチ名、コミットメッセージ、プルリクエストの下書き、要約に使うモデルと指示モデルの選択自動手動Kaji が利用可能な高速モデルを選びますKaji が使うモデルを選びますモデルこのモデルだけを使います。失敗しても Kaji は他のモデルを試しませんモデルを選択戻ったときの要約5分以上動きのなかったセッションを開くと、現在の状況を1〜2文で示します要約指示このホストで生成されるすべてのメタデータに適用されます例：日本語で書く。タイトルとコミットの表現をそろえる。メタデータ生成の設定を更新できません自動レビューKaji の安全ルールだけでは承認できないとき、自動モードのセッションのツール要求をレビューするモデル。自動ではメタデータ生成のモデルを使いますレビュー用モデル小さく高速なモデルなら 10 秒の制限内にレビューが終わります自動自動レビューの設定を更新できません予備のモデル利用枠の使い切り、ログインの拒否、長引く障害などでモデルが止まると、ここで最初に使えるモデルがそのターンを続けます。別のエージェントのモデルにはチャット履歴が渡されます。モデルを追加上限返答待ちやスリープ中の時間は数えません。費用の上限は費用を報告するプロバイダーにだけ適用されます。Claude はターンの終了時に費用を報告するため、ターンの費用上限は警告のみで停止しません。その他のプロバイダーは時間、ターン数、トークン数で制限されます。個別のセッションは kaji session limits で上書きできます。ターンの時間上限超えたターンを停止しますターンの費用上限超えたターンを停止しますセッションごとの費用上限上限を引き上げるまで次のターンを保留しますサブエージェントのターン予算予算なしで他のセッションが作成したセッションに適用し、80% で警告しますサブエージェントのトークン予算サブエージェントの費用予算スウォームのタスク数エージェントがスウォームで作業を分割できる最大数です。エージェントはこの上限を引き上げられません。スウォームの同時ワーカー数1 つのスウォームで同時に動くワーカーの最大数で、すべてのコンピューターの合計です。ワーカーは同じプロバイダーアカウントを共有します。オフディスク上で変更されましたファイルはディスク上から削除されましたローカルの内容は保持されています。残すバージョンを選択してください。開いているコピーは保持されています。上書き再読み込みプレビューソースファイルで表示バイナリファイルのため表示できません。このファイルは空です。このデバイスでは Web プレビューを利用できません。新規フォルダ複製ファイルを絞り込み...一致するファイルはありません追加変更削除名前変更未追跡ターミナルが完了しましたターミナルが入力を待っていますエージェント実行中エージェント完了エージェントが入力待ちターミナル名を変更ターミナル名ターミナル内を検索検索一致なし次の一致前の一致プロファイルから新規ターミナル起動チャットセッション空のターミナルターミナルエージェントフックターミナルで動く Claude Code・Codex・OpenCode の状態と通知を表示します。各設定ファイルにフックをインストールします。ワークスペースのクリーンアップマージ済みのプルリクエストプルリクエストがマージされたらすぐに worktree を削除非アクティブなワークスペースオフ非アクティブになったらアーカイブworktree を削除完了したスケジュール実行完了したアリーナのレーン次を含む worktree を保持すべてのローカルファイル未コミットまたは未プッシュの作業未コミットの変更スケジュールを編集名前とプロンプトは必須です頻度毎分毎時毎日 9:00平日 9:00毎週月曜 9:00毎月1日 9:00毎月末日 9:00カスタム cron一定間隔イベント時のみ間隔タイムゾーン対象毎回新しいセッション既存のセッション（ハートビート）セッションプロンプトを送るセッションを選択してくださいプロバイダーモデルモード思考最大実行回数実行場所現在のワークスペース実行ごとに新しいワークスペース実行ごとに新しいワークツリー完了後にアーカイブ実行前チェック終了コード 0 でセッションを実行、2 で今回をスキップチェックのタイムアウトサイレント実行セッションが求めたときだけ通知WebhookオフイベントWebhook 実行上限達するとスケジュールを一時停止URLスケジュールの保存後に表示されますローカルのみ。外部から送るにはデーモンのトンネルを開いてくださいシークレット一度だけ表示再生成今すぐコピーしてください。再表示されません表示済み。再生成すると置き換わりますコピーしましたプルリクエスト実行する条件変更があったときマージされたときレビューやコメントがあったとき新しい CI 結果が出たときイベントで実行するには Webhook かプルリクエストを選んでくださいイベント完了一時停止中実行中失敗スキップサイレント通知済み中断起動中正常応答なし状態停止中アプリが管理アプリ外で起動ユーザーサービスリモートホスト再起動再起動中…停止起動終了後も実行を続けるKaji を閉じてもセッションが動き続けますリソース警告メモリ、ディスク、CPU が不足したときにサイドバーで警告します。内蔵デーモンを管理次回起動時に適用セッション実行中は終了を確認実行中のセッションやデプロイが止まる場合は 2 回で終了コンピュータをスリープさせないオフオンセッション実行中のみスリープを防止しています実行中の作業更新によるデーモンの再起動は、この作業が終わるまで待ちます。ターミナルは再起動後も開いたままです。アイドル、この機能には新しいバックエンドデーモンが必要です。続行するにはデーモンを更新または再起動してください。1 日の更新再起動回数1 日にこの回数を超えるデーモンの再起動は翌日まで待ちます。デーモンがアイドルになり次第再起動しますこのアプリを完全に使うにはデーモンの再起動が必要です実行中の作業の完了を待っています…デーモンを再起動しています…前回は起動しませんでした。「今すぐ再起動」で再試行します今すぐ再起動閉じる今すぐデーモンを再起動しますか？今すぐ再起動すると次の作業が止まります:デーモンを残して終了ログインサービスとして実行launchd または systemd がログイン時にデーモンを起動し、クラッシュ後に再起動します。アプリは不要です稼働中のデーモンロードバランサークライアントとワーカーはロードバランサーだけに接続し、どのデーモンにつなぐかはロードバランサーが決めますロードバランサーなしで、すべての作業を行います稼働中終了待ち更新中待機中失敗ロードバランサーがすべての作業をここへ送りますロードバランサーは作業を送りません。スクリプトが終わると停止します起動中。準備ができるとロードバランサーが作業を送ります直近の切り替えデーモンの更新このデーモンは、起動したアプリが更新します公式リリースではないため、自動では更新されません新しいリリースを確認しています最新のリリースです自動更新はオフですローカルビルドが選択されているため、そのまま使いますまもなく最初の確認を行います今すぐ更新入れ替える元に戻すスクリプトを停止このデーモンを入れ替えますか？ロードバランサーがすべての作業を同じバージョンの新しいデーモンへ移します。セッション、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。ロードバランサーがすべての作業を前のバージョンへ移し、自動更新は現在のバージョンをスキップします。セッション、ターミナル、スクリプトは動き続けますが、データベースは新しいバージョンが変更した状態のままです。ログログを表示デーモンログログはまだありません更新コピーログをコピーしました開くデーモンレポートをコピーデーモンレポートをコピーしましたコマンドラインツール未インストールこのビルドには含まれていませんインストールアンインストールkaji コマンドをインストールしました更新モード自動通知のみオフリリースチャネル安定版ベータ版ペアリングリンクSSHAnyTLSAnyTLS サーバーまたはリンクAnyTLS パスワード証明書のフィンガープリント（自己署名のみ）パソコンの LAN 内アドレスペアリングリンクまたはデーモンパスワードSSH ホストSSH ポートデーモンポートデーモンパスワードパスワードを表示パスワードを隠すSSH 設定のホスト詳細設定デーモンのパスワードがないか、間違っていますまたは、公開鍵をホストに登録します:このコンピューターの ~/.ssh に公開鍵がありません。先に作成してください:Kaji をインストール / 起動セットアップ中…サービスとして実行完了セットアップホストの OS または CPU はサポートされていませんホストのプラットフォーム向けの Kaji がありません。config.yaml で remote_install.url_template を設定してくださいこのホスト向けの Kaji 正式版を取得できませんでした。接続を確認するか、config.yaml で remote_install.url_template を設定してくださいホストが Kaji をダウンロードできませんでしたホストの sshd が TCP 転送を禁止しています（AllowTcpForwarding）ホスト鍵が変わりました。想定どおりなら known_hosts から古い鍵を削除してくださいSSH がホスト鍵を確認できませんでした。ターミナルで一度 ssh 接続して原因を確認してくださいSSH 認証に失敗しました。鍵を ssh-agent または SSH 設定に追加してくださいホストに接続できません更新すると中断される作業がホストで動作中のため、デーモンを更新しませんでしたホストの Kaji のほうが新しいバージョンです。先にこのコンピュータの Kaji を更新してくださいKaji のセットアップに失敗しましたセッションとターミナルは動作を続けますこのエディタは SSH 経由でフォルダを開けませんこのホストのワークスペースには SSH でアクセスできませんほかのホスト接続中のデバイスこのデバイス切断ディレクトリ、git:owner/repo、Git URL、または npm:パッケージプラグインのソースインストール済みプラグインを実行インストール済みプラグインは信頼済みでサンドボックス化されていないコードとして、デーモンのホスト上で実行されます。インストール済み組み込み実行中起動中失敗停止オフ詳細再読み込みプラグインを再読み込みしましたプラグインをインストールしました最近の出力まだ出力はありませんフックセッションに届く前に各プロンプトを書き換えたりキャンセルしたりできます。自動レビューやあなたに届く前にツールの要求を承認または拒否できます。フルアクセスのセッションは確認を求めません。待機中のセッションに続行を依頼できます（連続 3 ターンまで）。アップデートを確認アップデート最新ですアップデートがありますプラグインを更新しましたアップデートできるのは Git と npm のソースのみですカラーテーマデフォルトアクションセッションが開いたタブビューポートをリセットブラウザーホスト名をコピーセッション用ブラウザーツールbrowser_* MCP ツールでセッションがブラウザーのタブを開き、読み取り、操作できるようにします使用量上限のリセット後に自動で再開Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開しますレビューの指摘を自動で送信レビュアーが指摘を残して終了したら、レビュー対象のセッションが待機中になった時点で送信します。リポジトリの kaji.yaml の review.auto_send が優先されますコンテキストを自動圧縮ターン終了時にセッションのコンテキストウィンドウがしきい値まで埋まったら、続行する前にプロバイダーのネイティブ /compact で圧縮します自動圧縮のしきい値自動圧縮の指示要約に必ず残す内容ミュートミュート解除ミュート中文字起こし中…音声モードを音声アシスタントセッションに送る音声アシスタントのプロバイダー言語ローカル音声モデルダウンロード再試行削除インストール済み使用中ステートマシンのサンプルメモオーケストレーションスキル未インストール最新更新ありインストール更新アンインストール削除残すアーカイブするセッションがありませんメッセージを並べ替える先頭に移動上に移動下に移動末尾に移動キューが更新されました。順番を確認して再試行してください。キューから削除しました下書きに戻す全文を表示メッセージを折りたたむ編集このメッセージはすでに送信中です送信待ちKaji に共有ホスト既存のセッション新しいセッションワークスペースメッセージセッションを検索一致するセッションはありませんホストはオフラインです。メッセージは接続時に送信されます。破棄送信ファイルを削除このバージョンの Kaji ではファイルを共有できません添付をアップロード中です。完了してからもう一度送信してください再試行プロンプトを退避退避したプロンプト退避したプロンプトを削除下書きを置き換えますか？入力欄にはすでに下書きがあります。置き換えるとその内容は破棄されます。置き換える送信オプションその他…その他のチャット操作バックグラウンドで開始送信して新しいセッションを開始実行中のターンに指示メッセージを送信しました添付は実行中のターンに加えられないため、メッセージをキューに追加しましたプロンプトを戻すテキストとして貼り付け引用プロンプトで参照プロンプトリンクをコピープロンプトリンクをコピーしました保存済みプロンプト新しいプロンプト編集既定に戻す組み込みこのホストリポジトリ編集済み名前小文字・数字・ハイフンタイトル説明テンプレート変数フィールドフィールドを追加フィールドを削除ラベル種類選択肢（カンマ区切り）既定値必須テキスト複数行テキスト選択はい/いいえ数値新しいセッションの設定プロンプトがセッションを開始するときに使います。空欄はコンポーザーの選択に従いますコンポーザーの選択挿入実行プロンプトを実行するにはワークスペースを開いてくださいプロンプトとして保存…このプロンプトはこのホストから削除され、すべてのクライアントで使えなくなります。この組み込みプロンプトへの編集は破棄されます。このリンクのプロンプトには不可視文字しか含まれていませんこのリンクのリポジトリを読み取れませんこのプロンプトリンクを使うにはプロジェクトを開いてください入力欄どこでもテキスト入力以外リストアテンションスロットレビューディスパッチバークイックタスクすべてのアプリ次の行前の行行を開く行を選択ミュートを切り替えディスパッチバーへ移動完了して次へ詳細レベルチャットの表示チャットに表示するセッションの作業量すべてツール呼び出しを折りたたむターンを折りたたむチャットのアウトラインプロンプト間を移動するためのアウトラインを表示します思考およびKaji が予期せず終了したため、このターンは完了していませんターンの詳細を表示リセット済み上限に達した可能性があります上限に達しましたアカウントの使用量上限に達しましたキャンセルリセット後に再開今すぐ再開詳細使用量が回復したため自動で再開しましたゴールゴール一時停止中ゴールが停止していますゴールの上限に到達ゴールは使用量の回復待ちターン数の上限に達しました。上限を上げると再開できます。トークン予算に達しました。予算を上げると再開できます。一時停止再開ゴールを解除ゴールを設定するセッションを選択してください/goal には添付ファイルを付けられません/goal <目標> でゴールを設定し、/goal pause・resume・clear で操作します元に戻すKaji についてプロジェクトを追加セッションプロジェクトのワークスペースをアーカイブネストしたワークスペースごとアーカイブワークスペースをアーカイブ戻るクローンクローン先のフォルダホストのホームフォルダ（~）にクローン左側のタブを閉じる他のタブを閉じる右側のタブを閉じるタブを閉じるファイルパスをコピー再開コマンドをコピーカスタマイズテーマを切り替え破棄保存していない変更を破棄しますか？ペイン内を検索完了フォーカスモード/path/to/folder または ~/projectsフォルダを選択してください操作セッションアーカイブ済みのワークスペースプロジェクトでグループ化状態でグループ化時間でグループ化ファイル移動ワークスペースのペインサイドバーのグループ化グループと絞り込みタブセッションを中断で何をしますか？タスクを入力ディスパッチディスパッチしてホームに留まるプロジェクト、所有者、パス、ブランチを検索リポジトリの所有者別にグループ化その他のプロジェクト該当するプロジェクトはありません下書きローカルブランチを検索デフォルトブランチ該当するローカルブランチはありませんプロジェクトツールプロジェクトホストホストすべてのホストオフラインエージェントワークツリー他の場所…プロジェクトを管理…確認待ちその他の操作デモを試す前回のターン返信セッションに返信理由を添えて拒否すべてのセクションを表示新しいターミナルレビューを切り替えターミナルを切り替えワークスペースのタブ新しいウインドウ次へ次のタブ次の対応待ちワークスペース次のワークスペースプロジェクトなしプロジェクト外に最近のセッションはありませんテーマを選ぶ設定を確認プロジェクトを選ぶ既定のエージェントを選ぶ利用できるエージェントがありませんペアリングコードを取得できませんプロジェクトを追加するか、次のステップでサンプルを試せます。最初のタスクサンプルを実行Kaji Demo Agent がこのホストに一時プロジェクトを作成し、内容を要約します。アカウントや API キーは不要です。タスクを実行例文を使うファイルを変更せずに、このプロジェクトの概要と実行方法を教えてください。プロバイダーのアカウントを使用します。料金が発生する場合があります。設定を完了し、ホームで添付ファイルやセッション数を確認してから送信してください。既定のエージェントKaji へようこそ開く新しいウインドウで開くペイン親フォルダスマートフォンの Kaji または Paseo でペアリングコードを読み取ると、席を離れてもセッションを確認できます。ピン留めワークスペースをピン留めキーを押してください…前のタブ前のワークスペース無効未インストール準備完了プロバイダ設定セッション履歴を読み込み中…ショートカットを記録セッションを再読み込み名前を変更リポジトリを検索、または owner/repoリポジトリを入力してくださいGitHub リポジトリすべてリセット既定に戻すこのセッションには再開コマンドがありませんファイルで表示ファイルを検索ファイルを検索中…ショートカットを検索選択すべて選択さらに表示スキップセッション履歴からの候補クローンフォルダ新しいフォルダClaudeGhosttyミッドナイトピュアブラックテーマジンク割り当て解除未割り当てコミットしていない変更があります完了・スヌーズ・アーカイブを元に戻す一部のローカルファイルを確認できませんでした新機能キーボードショートカットホーム（旧 Bots）以前のショートカットを使うセッションのリンクをコピーしましたセッションのリンクをコピーアーカイブ済みメンションコマンドとプロンプトスキルIssue とプルリクエストボット新規ボット新規ボットグループ常駐 AI チームメイト独自の Soul・Memory・作業アイテム・Look Around 提案・コネクターを持つボットを作成できます。ホームアイテムメモリと Soulアクセスメモリコネクターと権限一時停止再開停止中Look AroundLook Around の提案提案はまだありません。Look Around を実行して次のアクションをスキャンできます。採用却下確認待ち現在あなたの返信を待っている項目はありません。進行中待機中予定完了返信してボットを起動...返信を送信自分に割り当て別ボットへ引き継ぎ閉じるボットにメッセージを送る...送信新規作業アイテムアイテムのタイトル...追加Soul (SOUL.md)メモリ (MEMORY.md)メモリ整理を実行メモリを整理しましたメモリはすでに整理されています直前のメモリ変更を元に戻すメモリトピックスキル (skills)権限モード実行前に確認編集を許可自動完全自律コネクターコネクターを追加キーをローテーション新しい Webhook 署名シークレット（1回のみ表示）質問できるユーザーあなただけがこのボットに質問できます。許可を追加自分のみに制限メンバー送信、@ でボットや @all を指定...メッセージを送信して協働を開始するか、@ でボットまたは @all を指定してください。新規作成24 テンプレートフォルダからインポートすべてコーディングリリースサポートプランニング運用テンプレートを使う名前ハンドル役割インポート元フォルダフォルダをスキャンインポート（スケジュール一時停止）インポートされる内容除外される内容（認証情報は読み込みません）ボットグループを作成ボットボットを有効化サイドバーにボットを表示し、Look Around とメモリ整理を実行します。無効化してもボットフォルダは削除されません。デフォルト権限モードLook Around 間隔メモリ整理の頻度毎日毎週オフ空欄の場合は自動生成任意：他のボットツールの出力を貼り付け...トピック名Markdown メモ...スキル名スキル手順 (SKILL.md)...#チャンネル または org/repoU12345 または @ユーザー名表示名ボット実行セッション新しいチャットワーカーを起動開始Look Around 実行中…アイテム、提案、コネクタ、アクセスルールが削除されます。フォルダはディスクに残ります。グループのチャット履歴が削除されます。メンバーのボットは残ります。チャット履歴を消去しますか？独立 git worktree ワーカーへの作業内容...実行中のワーカーボットフォルダ別ボットへ引き継ぎ...コピー閉じるチャットを開くすべてのボット除外シークレットマスク済み行数SOUL.md を保存しましたMEMORY.md を保存しました前回の MEMORY.md に戻しましたURL をコピーメンバー編集メンバーを追加するには先にボットを作成してください。ボット設定巡回間隔メモリ整理グループワークスペース名（任意）独立した Git ワークツリーを作成メインチェックアウトに影響せず別ブランチでセッションを実行しますfeat/my-task（空欄で自動生成）最初のプロンプト（任意）このワークスペースで最初に実行するタスクを入力...プロバイダー IDコマンドサーバー IDデーモンバージョンホストマシン同期元同期先同期プロバイダー切替レーンを削除タスク連携gh CLI 経由で現在のリポジトリから自動読み込みされます。Kaji デーモンホストに LINEAR_API_TOKEN を設定すると、GitHub Issues と並べて Linear タスクを表示します。Linear タスクを更新デーモンホストに JIRA_BASE_URL・JIRA_USER・JIRA_API_TOKEN を設定すると Jira タスクを表示します。Jira タスクを更新GitHub からクローンディレクトリWorktreeプロジェクト構成を確認Git 差分をレビュー権限承認フローをテスト停止して送信キューから外れました新規下書きにコピー復元した下書き新しい出力今すぐ送信キューのメッセージを削除添付ファイルを削除PR タイトルPR 説明ドラフト PR変更を読み込み中コミットを読み込み中再試行時間内に応答がありませんでしたこのワークスペースに Git コミットはありません推論このターゲットでは内蔵 WebView を利用できませんSTT エンドポイントTTS エンドポイントトークンWebhook URLファイルウィンドウを閉じる編集やり直す切り取りペースト表示フルスクリーン切替グループ設定返信モードリード協調全員返信@メンションのみリードボット自動ボット間引き継ぎ上限オフ@allグループ内の稼働中ボット全員に送信返信返信先1対1で続ける会話をクリア応答中...リード共有フォルダスマート自動チャット作業共有メモリ設定とメンバー設定読み取り専用アーカイブ履歴・共有ファイル・1対1引き継ぎを残し、新規投稿を停止します。このグループは読み取り専用です。設定で再開するか、任意のボットと1対1で続けられます。グループ共有メモリ (SHARED_MEMORY.md)共有ファイル共有ファイルはまだありません。仕様書やメモをここに保存できます。notes.md共有メモや Markdown を入力...引き継ぎグループ作業はまだありません。グループ内でボットが作成したタスクが表示されます。メイン主メインボットに設定他のボットを統括し、専門ボットの作成やグループチャットの立ち上げを行えます。メインボット未設定応答をコピーしました読み上げここからフォークここまで巻き戻すメッセージを表示最新へ移動ここから未読メッセージをコピーしました編集して再送信もう一度送信送信済みのメッセージを編集中です。送信すると、それより後の内容は会話から消えます。ファイルはそのまま残ります。このメッセージをもう一度送信しますか？それより後の内容は会話から消えます。ファイルはそのまま残ります。実行中の作業は停止します。メッセージより後の内容は会話から消えます。ファイルはそのまま残ります。そのメッセージはもう会話にありません。もう一度送信すると、新しいメッセージとして送られます。このセッションには待機中のメッセージがあります。先に送信するか削除してください。差分を表示ワークスペースのペインのサイズを変更URL をコピー対話型ターミナルキャプチャをクリア値の表示・非表示ラベルを削除毎日のセキュリティレビューテストを実行して回帰を報告する# グループ共有メモリ\n\n- このグループのすべてのボットが共有する決定事項、規約、コンテキストを記録します。例: npm install正常利用不可エラーローカル履歴このコンピューターでサインインしていません未インストール使用量の上限が報告されていませんサインインの期限が切れました。セッションを開くか、もう一度サインインしてください。プロバイダーが使用量の読み取り回数を制限していますプロバイダーから使用量を読み取れませんでしたリモートデスクトップリモートデスクトップを閉じるドラッグモード：ドラッグでボタンを押したまま動かしますスクロールモード：ドラッグでスクロールしますスクロールドラッグキーボード閉じる接続中…転送をキャンセルファイルを相手のコンピュータのデスクトップに送りましたファイルを「ダウンロード」フォルダに保存しました操作中切断されましたリモート操作をオンにするコンピュータでアクセスを求める再接続リモート操作にはこのコンピュータの Kaji の更新が必要ですこのコンピュータはリモート操作に対応していませんこのコンピュータのリモート操作はオフですこのコンピュータは画面収録または操作をまだ許可していません送信するテキストを入力リモート操作中切断このコンピュータはリモート操作されていますリモート操作を許可管理権限を持つペアリング済みのデバイスが、このコンピュータの画面を見てマウスとキーボードを操作できますセッションにこのコンピュータの操作を許可セッションとボットが画面を見てマウスとキーボードを操作できます。操作中は画面上部にドットが表示されます画面収録アクセシビリティ：マウスとキーボード許可済み未許可不要要求リモート操作を終了デザイン新規デザインウェブページアプリの試作スライドプロジェクトスタイルを維持作りたいもの、対象ユーザー、主な操作を入力してください。新しいバージョンで変更する点を入力…生成新版を生成プロジェクトに実装セッションにプロジェクトのコード変更を依頼しますか？スマホ幅全幅要素を選択スクリプトを実行再読み込みHTML を編集ファイルを待機中この HTML はプレビューできません。セッションはこのファイルを作らずに停止しましたやり直すこのファイルはワークスペースにありません。選択を解除スタイル形式デザインファイルOpenDesign スタイル何をデザインしますか？ツールHTML デザインはありませんロゴ製品名、用途、スタイル。参考画像はワークスペース内のパスで指定します。ページを表示アイコンを表示アイコンを書き出すこのページにはアイコンにできるロゴがありません。Dockタスクバー描画領域は 0 0 1024 1024 である必要があります。背景レイヤーがないか、空です。マークのレイヤーがないか、空です。背景が正方形全体を覆っていません。マークが端か角丸にかかっています。マークが、すべての Android 端末で表示される範囲からはみ出しています。16 px ではマークが背景とほとんど見分けられません。戻る進むターミナルツールウィンドウターミナルを隠すすべてどこでも検索このプロジェクトの今後のセッション用のルールにしますか？不要ルールとして確認適用した指示追加の指示MCP サーバーCLAUDE.md などプロバイダーが自分で読むファイルは、ここには含まれません。新しいタスクへの適用範囲すべてのホストこのプロジェクトこのホスト新規ルール現在のルールルール案理由今後のタスクに適用却下後で確認ルールが変更されました。選び直して比較してください。タスクルール無効にする有効にする関連設定を開く主なタスク中断条件期待する変更遷移先確認手順通常実行中エラー読み取り専用実測結果またはテスト記録合格不合格未確認納品を確認原稿状態を追加以前のバージョン結果を保存デザインまたは宛先が変わりました。開き直してください。星港マップ任務手帳探索星の広場資料館ギルド庭園観測所時計工房通信局アトリエおかえりなさい、CEO。プロジェクトを選ぶか、スタジオでチームを組みましょう。次の任務のリポジトリを選びましょう。新しいプロジェクトも登録できます。社員と話したり、専門家を雇ったり、チームを組んだりできます。判断を待つチームを探し、成果を確認しましょう。社員との対話、変更の確認、プロジェクトの編集ができます。次のシフトを計画するか、定期任務の流れを作りましょう。パソコンを接続し、モデルや操作方法を設定しましょう。マップに戻る訪問済み星港の探検家指令目的地を選ぶ話すホストキャラをクリックまたは F で会話、WASD で移動、Q/E で視点移動。移動詳細製品スタジオ会話記録資源台帳装備チームルート通信失われた七つの星各地の金色の星に近づこう。七つ集めると空の仲間が目を覚ます。星を手に入れたピピが仲間になったジャンプホストのツールWASD 移動    Q/E 視点    Space ジャンプ    M 地図ギルドへの依頼仕事場を選んで、ギルドのルナと仲間を集めよう。拠点を選ぶ隊長を選ぶアトリエのケンに会う依頼を準備チームの報告を聞く依頼を確定練習用のチームと作業場所を作成します。ファイルは変更しません。起動時にツールを開く起動時に星港を開く次へ前へ月夜の祭り朝の鐘次の依頼星の広場でミラに会う星港の月夜の祭りを企画し、分担とチームの案を報告してください。月夜の祭りを練習ビーチ夕暮れ昼間西の桟橋潮風の入り江ビーチハウス西へ歩く東へ歩く星図を開く祭りの灯りを獲得ゲーム展示展示内容と体験の流れを決めます。キャラクター展示キャラクターと世界観の展示を企画します。体験デモ操作できるデモで体験を確認します。パブリッシング商談室カフェ総合受付制作進捗制作の進捗と承認待ちの作業を確認します。ゲーム企画遊び方、レベル構成、検証基準を設計します。原画キャラクターの造形と配色を決めます。クライアント操作とゲーム表現を実装して検証します。サーバーサーバー機能を実装し、ローカルで検証します。テスト室問題を再現し、回帰テストの結果を記録します。3D・アニメモデル、リグ、動きを作成し、出力を確認します。実機検証各端末の入力、表示、性能を検証します。ビルド室パッケージ検証ローカルのパッケージと整合性を確認します。録音スタジオ台本、効果音、ミックスを準備します。試遊エリア現在のビルドを試遊して、チームに感想を共有します。デスクトップ OAuth JSON を読み込むGoogle Cloud から取得したデスクトップ用の JSON を選択してください。Google で認証この端末の接続を解除Google の権限を管理ドライブ・ドキュメント・スプレッドシート・スライドファイル情報の表示と新規作成ヘッダーの表示、下書きの管理、確認後に送信自分のカレンダーの予定を表示・作成ブラウザで認証を完了してくださいGoogle デスクトップ OAuth クライアントの JSON を選択してください。認証が未完了または期限切れです。再接続して選択した権限を許可してください。システムの安全なストレージを利用できません。入力内容、宛先、開始時刻を確認してください。リクエスト失敗。再実行の前に Google で結果を確認してください。Google Cloud の API 設定とアカウント権限を確認してください。下書きが変更されたか利用できません。Gmail で確認してください。処理中…履歴がありませんタイトルフォルダを作成開始 · YYYY-MM-DD HH:mm所要時間（分）宛先件名本文Gmail に下書き保存送信内容を確認確認して送信送信しましたGmail に下書きを保存しました作成済み・Google で開くこの端末の接続のみ解除しますか？ファイルと下書きは残ります。Meet リンクの反映には時間がかかる場合があります。Kiln + Stage · 3D 工房Stage で MP4 書き出しMP4 をフォルダで表示NSGo Stage · カバーカバーkaji-stage を含むデスクトップ版をインストールしてください。テンプレートから作成Orbit アーケードキャラクターシーンGLB を開く3D で表示モデルを読み込み中…GLB を表示できません。リソースを埋め込んだ有効なモデルを使用してください。モデルファイルを読み込めませんでした。ワークスペースのプレビュー上限は 16 MiB です。デザイン部でローカルのコピーを開いてください。GLB ファイルの上限は 128 MiB です。3D レンダリングを利用できません。拡大縮小視点をリセットローカルファイルを作成・検査Kiln YAML · GLB · glTF · OBJ · STLKiln をインストールしてから開き直してください。Kiln のシーン、CAD、スカルプト、アセンブリ、または対応モデルを選択してください。制作依頼デザイン依頼に反映Kiln で制作。kiln spec scene を読み、assets/kiln の新しいサブフォルダに編集可能なソースと材質を作成。検査後 GLB を出力し、check、inspect、views を実行。成果物のパス、三角形、材質、描画回数を報告し、既存資産を保護。編集可能な Kiln ソース、検査済み GLB、六面図、モデル統計ソースを表示出力先を表示GLB を別名で保存再作成三角形材質描画回数制限時間の 5 分を超えました。作成を中止しました六面図を確認GLB を保存しましたローカルで作成練習モードでは実際の制作依頼は実行されません。全社プロジェクト1F 立案 → 2F 企画 → 4F アート → 3F 開発 → 5F 検証・配信・運用・サポート・分析 → 1F 経理承認して登録長期目標長期目標（任意、決算時に分析を1回追加）長期目標は500文字以内で入力してください。決算時の分析1回分は今回の予算に含まれます。リリース、決算、次の計画には承認が必要です。今回のみ決算総支配人の提案ラウンド目標達成保留次の計画累計報告費用次の計画を登録済み次回の予算 USD（必須）同じプロジェクトとチーム、検証コマンドで開始します。リリースと決算には承認が必要です。決算して次の計画を承認未解決の課題を取得毎日のリハーサルを一時停止中会社運営朝会要対応ナレッジ上限会社 · USD / 月部門 · USD / 月1 日のターン数本日のターン料金不明空欄で上限を解除。料金は各ターンの終了後に更新。上限を保存上限を保存しました最近の決定を検索ソース ZIP を出力候補に追加候補に追加しました承認待ちの案件がありますプロジェクトの審査が完了しました保留中の項目はありません該当する記録なし予算停止担当者が作業中進行不可進行中承認提案待機中総責任者に委任内部承認と各工程での修正。事前承認しない限り、リリース候補と決算は手動承認。自動公開はしません。Git プロジェクト、検証コマンド、予算 USD またはターン上限が必要です。総責任者の審査委任を解除現在の作業を止めて成果を残します。以後は各段階であなたの承認が必要です。各段階であなたが承認オーナーの承認修正依頼済み業務報告委任されたプロジェクトはありません朝の計画日報週報現在の進捗予算 USD（またはターン上限を設定）委任するには責任者を一人選んでください。チェック合格費用未確定のターンこの工程以降を中止総責任者が起案し、同じ設定の部門長を優先。各段階で承認が必要です。自動公開なし。予約実行待ち保留保留中保留解除優先後回し取り消す引き継ぎメモ割当エラー連携図財務価格未定総責任者再起動時に安全な地点から再開空席の部門長を補充（最大7名）案件・引継元引継先担当者状態・費用案件予算 USD（任意）経営分析平均納期差戻し経理部人事部総務部プロジェクトの支出と予算差額、証憑の不足を確認人員構成を確認し採用と研修を計画設備調達と社内サービスを計画案件の責任者、予算と検収条件を決定進捗とレビュー結果を確認ゲームルールとステージ、検収条件を設計操作と状態遷移を試作技術リスクと工数を見積もるバージョンの範囲と節目を設定ヒアリングと試遊結果を分析分岐シナリオと台詞を作成制作依頼と依存関係を管理開発日程と人員を調整品質基準と検収項目を策定企画を審査し対応事項を記録試作品を遊んで意見を集めるビルドと結合状況を確認エンジンのメモリと描画を最適化マテリアルとシェーダーを検証クライアント機能を実装し回帰試験を実行サーバーAPIと処理能力を検証フレーム時間とメモリを測定エディターと自動化ツールを開発プラットフォームと入力互換性を検証パイプラインと成果物を確認遅延や切断、同期ずれを再現クライアントとサーバーを結合マルチプレイを検証作品と制作状況を確認カット割りと演出を設計キャラクター原画と三面図を制作背景モデルとテクスチャを制作パーティクルとスキル演出を制作レンダー待ち行列と出力を確認モーションとキーフレームを調整UI部品と状態を設計素材の版と参照を確認効果音を制作しミックスを調整台詞収録とノイズ・音量を確認アニメーションとカットを確認検収と配信準備を確認要件を検証し重大な不具合を記録ストア画像と広告素材を制作試験を自動化し失敗を調査配信候補と更新内容、復旧手順を準備利用指標と目標の差を分析施策とチャネル素材を企画端末の問題を再現し回答案を作成稼働状況と復旧手順を確認適合要件と配信リスクを確認配信条件と阻害要因を審査プレイヤーの意見と操作性の問題を収集デスクトップペットいまは隠すデスクトップペットの設定…スカウトメイカーパイロットファウンダーDock アイコンアイスミント夕焼け藤色夜空従来ターン上限1ラウンドのターン数、失敗を含む（任意）デザイン検証開発前に実行（任意） 例 kiln check assets/ship.glbアートディレクターゲームプロデューサー独立 QA合格修正要確認プレイテスト審査任意のテストコマンド・全員 8 点以上で合格プロジェクトのシグナル読み取り専用コマンド（例: gh issue list --limit 20）検証済みリリースはマネージャーが承認事前承認ラウンド同じ予算で続けるラウンド数、0〜10ステージごとの修正回数プロジェクトへ引き渡すプロジェクトのブランチ代行中のステージ使用ターン部門長のモデル例: engineering=codex/gpt-6.3-astra, design=claude1 ターンのタイムアウト分、既定は無制限チェックのタイムアウトシグナルを監視シグナルを読み直す間隔（時間）、0–168ドラフト PR を作成ブランチをプッシュしてドラフトを作成しますか？ドラフト PR を作成中…ドラフト PR を再試行PR を表示あなたが実行する外部操作提案実行中完了失敗却下実行このコマンドをそのまま実行しますか？却下外部操作ゲームスタジオゲームの企画から開発、アート、配信まで。ソフトウェア会社製品の企画から開発、デザイン、リリースまで。デザイン会社依頼をブランドやサイト、キャンペーンに仕上げます。コンテンツスタジオ動画や記事、ポッドキャストを制作して公開します。デモセンターデモの流れと見どころ、目標を決めます。導入事例導入事例と画面、成果をまとめます。体験環境動くデモで中心となる体験を確認します。プロダクト企画プロダクト本部ロードマップの進捗とレビュー結果を確認プロダクト管理要件とユーザーストーリー、検収条件を作成プロトタイプ画面遷移と状態、フィードバックを試作技術監修技術リスクと工数、システム構成を検討ロードマップリリース範囲と節目を設定ユーザー調査インタビューと利用状況を分析仕様書作成仕様と例外ケース、検収メモを作成進行支援依頼とチーム間の依存関係を管理スプリント計画スプリントと人員を調整品質計画品質基準とテストケースを策定レビュー室提案を審査し対応事項を記録アイデアラウンジアイデアを出し合い意見を集める開発開発本部ビルドと結合状況を確認基盤設計共通モジュールとデータモデル、API を設計デザインシステム共通部品とトークン、テーマを実装フロントエンド画面と機能を実装し回帰テストを実行バックエンドAPI を実装し処理能力を検証性能検証遅延とメモリ、クエリを測定開発ツール社内ツールと自動化を開発プラットフォーム対応OS とブラウザ、端末の互換性を検証ビルドと CIパイプラインと成果物を確認セキュリティ認証と秘密情報、依存関係を点検結合試験室フロントとバックエンドを結合ペアプロ室難しい変更をペアで進めコードを確認デザインデザインギャラリーデザインと制作状況を確認プロダクトデザイン利用の流れと画面、遷移を設計UI デザインレイアウトと配色、書体を設計イラスト・アイコンイラストとアイコン、空状態を制作モーションデザイン画面切替と細かな動きを設計デザインリサーチデザインとコントラスト、アクセシビリティを検証映像制作デモとチュートリアル動画を制作UX ライティング画面の文言とヘルプ、エラー文を作成素材管理素材の版と参照を確認サウンド・触覚効果音と触覚フィードバックを設計録音室ナレーションを収録しノイズと音量を確認デモ室デモを確認しデザインへの意見を集める検証・リリースリリース本部検収とリリース準備を確認受け入れテスト要件を検証し重大な不具合を記録ストア掲載スクリーンショットと説明文、プレビューを準備自動テスト試験を自動化し失敗を調査リリース管理リリース候補と更新内容、切り戻し手順を準備製品分析利用指標と目標の差を分析製品マーケティング告知内容とチャネル素材を企画サポート・端末検証顧客と端末の問題を再現し回答案を作成稼働管理稼働状況と復旧手順を確認コンプライアンス個人情報とライセンス、リリースリスクを確認リリース審査リリース条件と阻害要因を審査ベータ検証ベータ利用者の意見と問題を収集プレゼン室提案の流れと見どころ、目標を決めます。受賞作ギャラリー過去の施策と事例映像、受賞作を展示します。試作ラボ簡単な試作で中心となる案を確かめます。戦略クライアント本部案件の進捗とレビュー結果を確認戦略立案依頼を目標と対象、成功基準に整理コンセプト設計案とムードボードを作成クリエイティブディレクション表現の方針と工数、リスクを決めるアカウントプランニング期間と納品物、節目を計画生活者調査生活者と市場、競合を分析ブランドストーリーブランドの物語と語り口、コピーを作成進行支援クライアントの依頼と承認を管理人員配置案件と締め切りに合わせて人員を配置品質計画品質基準とチェック項目を策定提案室提案を練習し意見を記録ワークショップワークショップで意見を集める制作制作本部制作物と進捗を確認Web 開発サイトと LP、特設ページを開発デザインテクノロジーインタラクティブ作品を試作フロントエンド実装ページと部品を実装し回帰確認を実行CMS・外部連携CMS とフォーム、外部ツールを設定性能検証読み込み時間と表示性能を測定制作ツールテンプレートと自動化を整備プラットフォーム対応ブラウザと端末、メールソフトの表示を検証ビルド運用パイプラインと成果物を確認ホスティング・アクセシビリティホスティングとプライバシー、アクセシビリティを点検結合試験室コンテンツとコード、計測を結合試作ラボ試作品を触って確認クリエイティブスタジオギャラリー作品と制作状況を確認ブランドアイデンティティロゴと配色、ブランド規定を設計イラストイラストとキービジュアル、アイコンを制作3D・パッケージ製品の 3D モデルとパッケージを制作モーショングラフィックスロゴとタイトル、SNS 動画を動かす制作ラボレンダーと色校正、印刷出力を確認写真撮影を計画し写真を補正レイアウト・タイポグラフィグリッドと書体、ページ構成を設計素材管理素材の版と権利、参照を確認サウンドBGM と効果音、ミックスを制作録音室ナレーションを収録しノイズと音量を確認試写室映像を試写し間合いを確認検収・納品納品本部承認と納品準備を確認校正依頼内容と照合し阻害要因を記録作品集・事例事例紹介と作品ページを作成自動検証リンクと端末、計測を自動で検証納品最終データと引き継ぎ資料、切り戻し手順を準備効果測定施策結果と目標の差を分析自社マーケティング自社の実績を発信し新規案件を獲得顧客対応・端末検証顧客の問題を端末で再現し回答案を作成案件運用公開中の制作物と保守契約を管理ブランド審査ブランド規定と権利、表記を確認クライアント審査納品物を審査し承認を記録フィードバック室利用者の反応と操作性の問題を収集試写会場公開作品の見どころと目標を決めます。作品アーカイブ過去のシリーズと反響の大きい作品を展示します。パイロット制作短いパイロット版で形式を確かめます。編集編集本部企画一覧とレビュー結果を確認編集企画切り口と対象、成功基準を決める構成設計形式と構成、シリーズ設計を決める総合演出シリーズの方針と体制、リスクを決める公開計画配信回と公開日を計画視聴者調査視聴者の関心と過去の実績を分析脚本台本と構成案、質問案を作成制作補助依頼と資料、情報源を管理進行管理撮影と人員、締め切りを調整品質計画表記と正確性、確認項目を策定脚本会議室構成を練り対応事項を記録アイデアラウンジアイデアを出し合い意見を集める制作制作本部原稿と撮影、制作物を確認制作工程取り込みから編集、納品までの工程を設計図版テンプレートタイトルと図表、サムネイルの型を作成編集本編を編集し企画と照合配信・ホスティングフィードとプレーヤー、ホスティングを準備エンコード検証ビットレートと形式、再生を確認制作ツールテンプレートと自動化を整備プラットフォーム対応各プラットフォームの仕様と制限を確認レンダー運用レンダー待ち行列と書き出しを確認権利処理音楽と映像、画像の権利を確認編集審査室編集版を審査し修正点を記録ライブ検証生配信をリハーサルし機材を確認ポストプロダクションギャラリー編集版と仕上げ状況を確認絵コンテカット割りと演出を設計イラストイラストと表紙、キービジュアルを制作美術・セットセットと背景、場面を設計視覚効果エフェクトとタイトル、転換を合成カラーグレーディング映像の色を整えカットをそろえる撮影本編とインタビュー、インサートを撮影タイトル・字幕タイトルと字幕、翻訳を作成素材ライブラリファイルの版と参照を確認サウンドデザイン台詞を整え効果音とミックスを調整録音室ナレーションを収録しノイズと音量を確認試写室編集版を試写し間合いを確認検証・公開公開本部校閲と公開準備を確認ファクトチェック主張と引用、数字を検証し問題を記録チャンネルデザインサムネイルとバナー、SNS 画像を制作自動チェック音量と字幕、メタ情報を自動で確認配信公開を予約し訂正手順を準備視聴分析視聴数と反応を目標と比較宣伝チャネルとメルマガ、告知を計画コミュニティ・端末検証端末で再生を確認し視聴者への返信案を作成チャンネル運用配信フィードと投稿状況を監視基準・コンプライアンス名誉毀損とプライバシー、表記のリスクを確認公開前審査公開条件と阻害要因を審査視聴者モニター視聴者の反応と分かりにくい点を収集言語を選ぶ会社を設立会社の種類フロア数部屋ごとの専門スタッフセッションの使用言語あなたの言語上限なしスタジオ会社新しい依頼オフィス既定のチーム人数管理下の 1 ターンのタイムアウト管理されていないターンは無制限スウォームの人数スウォームの同時ターン練習オフィスの開始時刻各段階の責任者会社サイクルが採用する責任者の名前このホストを管理できるデバイスだけが会社の設定を変更できます。このホストのデーモンは会社の設定に対応していません。更新すると変更できます。戻る立ち上がるライブボード彫刻を見る立ち絵を見るプロジェクトボード座席部署を見る会社の概要近くで見る中央コントロールルーム管制室フロア全景全フロアこのフロアすべて思考中要対応エラー完了指示やステアを入力…割り当てるタスク概要…稼働中チームへ一斉指示…タスク配賦一斉送信全体会議異動自動割当単独セッション返信を入力…返信承認再検証該当するメンバーがいません3Dキャラまたは一覧から選択指示を送信しました一斉指示を送信しました異動しましたチャットインストール済みエージェントを有効化インストールに失敗しました。パッケージ管理ツールと権限を確認するか、ホストで上のコマンドを実行して更新してください。CLI が見つかりません。ホストの PATH を確認するか、プロバイダー設定で実行ファイルを指定してください。ログインログイン状態を確認ログイン済みログインを確認できません。再ログインするか接続をテストしてください。ログイン操作が終了しました。接続をテストしてモデルの利用権限を確認してください。エージェントのホストで実行ホスト上でエージェントにログインし、接続をテストしてください。接続テスト選択したモデルに短いテストを送信します。料金が発生する場合があります。接続成功・モデルから応答がありました応答がありません。ログイン、モデルの権限、ネットワークを確認して再試行してください。タイムアウトしました。ネットワークを確認して再試行してください。期待した応答ではありません。ログインとモデルの権限を確認して再試行してください。モデルを利用できません。リストを更新して選び直してください。モデルを更新できません。ログインを確認するか、既存のモデルを選択してください。街雲のカフェ花咲く公園ピクセル遊技場夜市レコードクラブ天文台トラムの駅昼夜入る通りに戻る注文の順にドリンクを作ろう水をやると上下左右も切り替わる。九つとも咲かせよう2 枚ずつめくって 3 組そろえよう手持ちのコインをぴったり使い切ろう左から順にメロディーを弾こう軌道を回して星を三つとも真上に合わせようスタンプ獲得もう一度やり直す最初からエスプレッソミルク氷さくらんぼパンピザスタンプスタンプを端末に保存できませんでしたサウンドを再生できませんタスクタスク承認リクエストに対応今回のみ許可しました拒否しました回答しました全員部門会議を招集新しいブランチ再接続再ペアリングペアリングリンクを貼り付けコンピューターコンピューターを追加今たった今切断続ける全文を見る回答するコマンドの実行許可待ちファイルの変更許可待ち質問があります計画の確認待ち検収待ち失敗しました常に許可しました承認しました検収しました次のリクエストチーム新しい会話すべてあなた待ち実行中新着失敗延期中完了あとで作業中一番上に固定該当なし送信待ち最後は作業中昨日月曜火曜水曜木曜金曜土曜日曜このタスクを破棄しますか？メッセージ理由を添えて拒否承認待ち変更を見るコミットしてプッシュマージ修正させるチェック中今すぐ割り込むキューに追加テキストを選択ルールとして保存ここから分岐このメッセージから分岐しますか？ここまで戻すこのメッセージまで戻しますか？写真カメラファイルプロジェクトのファイルコマンド権限下書きを退避新しいセッションに送信このターン未コミットステージ済みテストを隠す空白を無視確認済みにするメッセージを書くコミットのみ考えた検索ウェブページを開いたコマンドを実行サブエージェントを起動今日検収昨日検収前の一致次の一致モデル所要時間トークン費用詳細今すぐ送信取り消す編集送信待ちステップを検索ほかの作業キーボードコメントコミット今月の費用セッションへの指示すべて表示表示する変更ターミナルはありません何をしますか？開始全員に送信会議接続後に送信プロジェクトを選択オプション人やセッションを検索新しいタスク検索あとでブランチコンテキストメモリー部署変更コミットと PR以前タスクグループ運営採用新しいボット新しいグループ待機中セッション新しいセッションセッションを読み込むクリーンアップコピー数未プッシュ未コミットモデル権限すべてボード比較アーカイブグループと絞り込み選択比較中のものはありません採用昨日コードセッション接続接続中LAN再試行もう一度スキャンアドレスコンピューターを削除未設定モデルサービスAPI の種類モデルに合わせて選択サービス URLAPI キー空欄なら保存済みのキーを使いますこのサービスのキーを入力してくださいプロバイダー設定でモデルサービスを設定してから更新してください。接続アドレスアクセスコード空欄なら保存済みのコードを使いますプロバイダー設定で NSGo Bot への接続を設定してから更新してください。ターミナルでサインインサインイン済み未サインインサインインの状態を確認できませんキャンバス名前を表示このワークスペースで描いているスウォームはありません。キャンバスを読み込めませんでした。ノード稼働中停止準備中アップデート中失敗確認中…CPUメモリ負荷1 分平均自動コンピュータを自動で選ぶ次のタスクはここで実行タスクの空きあり自動タスクなし：オフ自動タスクなし：再起動中自動タスクなし：応答なし自動タスクなし：デーモンの更新が必要自動タスクなし：現在のコンピュータと未接続Kaji が最新のリリースを確認し、ロードバランサーがすべての作業をそこへ移します。セッション、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。自動タスク自動タスクを受け入れるKaji は最も空いているコンピュータでタスクを開始します。この上限で、このコンピュータのほかの作業の余裕を確保します。同時に実行するセッションCPU の上限メモリの上限残しておくディスクの空き既定文書を開いています…この文書はパスワードで保護されているか、古い Office 形式のため表示できません。この文書のオフラインコピーはありません。Office 文書を保存するには、このホストの Kaji を更新してください。発表者ノートグラフ（表示できません）画像（表示できません）オブジェクト（表示できません）このスライドは表示できません。このシートは表示できません。シート値または =数式テキストを編集閉じたブラウザタブを開き直す前の自分のメッセージへ次の自分のメッセージへ参照としてコピー",
 	[]uint16{
 		4, 84, 78, 39, 63, 9, 6, 21, 21, 18, 15, 18, 24, 15, 6, 27,
 		27, 24, 81, 76, 42, 39, 39, 106, 21, 33, 12, 15, 21, 21, 30, 12,
 		12, 12, 12, 42, 63, 15, 18, 30, 18, 21, 21, 24, 21, 21, 18, 12,
-		15, 15, 12, 2, 12, 15, 15, 75, 33, 12, 63, 81, 135, 12, 15, 18,
-		12, 27, 18, 9, 9, 9, 9, 6, 12, 21, 6, 6, 15, 12, 12, 15,
-		24, 179, 30, 30, 27, 9, 101, 6, 9, 120, 60, 21, 30, 27, 36, 24,
-		9, 99, 98, 59, 80, 76, 54, 6, 51, 48, 36, 75, 9, 48, 9, 5,
-		141, 54, 18, 9, 9, 17, 24, 30, 93, 27, 12, 6, 18, 42, 12, 27,
-		9, 9, 33, 6, 18, 33, 45, 30, 96, 51, 39, 6, 9, 96, 24, 18,
-		15, 3, 9, 12, 18, 6, 18, 112, 63, 18, 9, 9, 15, 21, 12, 12,
-		40, 21, 27, 24, 18, 12, 33, 18, 6, 36, 54, 6, 15, 15, 18, 6,
-		51, 96, 93, 93, 90, 270, 42, 36, 93, 42, 6, 6, 15, 18, 12, 21,
-		27, 12, 18, 15, 12, 30, 36, 33, 30, 6, 6, 12, 6, 12, 24, 24,
-		39, 18, 45, 24, 9, 12, 2, 30, 18, 27, 39, 18, 33, 12, 18, 18,
-		12, 12, 12, 12, 36, 21, 63, 69, 45, 27, 6, 15, 57, 24, 15, 24,
-		9, 48, 15, 6, 6, 9, 12, 12, 6, 12, 24, 18, 21, 75, 30, 12,
-		42, 12, 6, 18, 6, 6, 12, 9, 69, 21, 9, 24, 18, 6, 6, 15,
-		18, 41, 6, 6, 6, 9, 63, 42, 39, 61, 18, 36, 63, 27, 27, 24,
-		6, 39, 24, 45, 27, 6, 21, 15, 36, 33, 27, 24, 27, 39, 36, 24,
-		8, 15, 12, 6, 15, 6, 33, 15, 6, 6, 9, 18, 24, 15, 6, 15,
-		36, 15, 12, 9, 9, 33, 18, 30, 33, 33, 27, 21, 21, 4, 12, 12,
-		6, 6, 21, 42, 74, 30, 15, 50, 18, 36, 247, 25, 15, 25, 70, 92,
-		19, 19, 29, 21, 86, 34, 30, 39, 176, 56, 72, 27, 24, 21, 12, 21,
-		44, 36, 45, 6, 15, 6, 6, 9, 12, 12, 12, 33, 12, 54, 139, 123,
-		60, 48, 21, 39, 20, 118, 27, 39, 6, 79, 21, 6, 18, 9, 30, 15,
-		21, 27, 42, 15, 15, 9, 6, 18, 27, 6, 12, 12, 6, 18, 29, 21,
-		51, 39, 33, 27, 24, 21, 30, 21, 33, 12, 60, 62, 12, 36, 15, 36,
-		36, 27, 24, 147, 6, 21, 18, 18, 108, 12, 12, 84, 9, 3, 6, 9,
-		15, 15, 15, 6, 126, 87, 69, 60, 42, 27, 6, 9, 18, 8, 12, 201,
-		30, 120, 17, 18, 38, 14, 12, 39, 6, 15, 12, 33, 126, 24, 49, 36,
-		6, 21, 109, 75, 51, 33, 51, 12, 18, 25, 20, 99, 21, 99, 69, 66,
-		46, 21, 15, 30, 106, 18, 18, 48, 120, 15, 15, 32, 48, 51, 18, 110,
-		24, 14, 54, 45, 60, 21, 48, 33, 82, 48, 45, 12, 15, 9, 12, 95,
-		24, 33, 30, 21, 21, 63, 33, 69, 12, 75, 30, 24, 45, 36, 57, 12,
-		15, 27, 24, 6, 15, 14, 14, 18, 15, 33, 21, 27, 15, 39, 27, 18,
-		21, 12, 24, 30, 18, 52, 30, 21, 30, 36, 45, 24, 24, 48, 42, 24,
-		6, 12, 8, 15, 15, 48, 39, 33, 60, 39, 18, 63, 108, 12, 18, 15,
-		18, 24, 30, 6, 15, 51, 18, 13, 24, 27, 27, 27, 27, 36, 39, 40,
-		27, 27, 27, 24, 33, 21, 6, 6, 6, 18, 12, 12, 24, 36, 24, 13,
-		15, 9, 6, 115, 36, 34, 34, 65, 16, 10, 12, 105, 30, 81, 21, 40,
-		67, 6, 17, 48, 27, 57, 48, 6, 12, 6, 9, 30, 9, 104, 111, 6,
-		18, 15, 12, 24, 144, 39, 18, 33, 18, 15, 27, 33, 18, 27, 69, 27,
-		36, 60, 81, 78, 138, 30, 21, 12, 27, 6, 18, 24, 66, 21, 24, 18,
-		39, 36, 30, 39, 87, 16, 6, 12, 9, 18, 36, 15, 18, 12, 39, 27,
-		15, 12, 15, 18, 12, 15, 45, 18, 6, 9, 15, 15, 9, 12, 22, 13,
-		30, 12, 36, 75, 27, 6, 6, 6, 6, 6, 9, 12, 6, 12, 15, 15,
-		43, 18, 18, 30, 24, 6, 6, 6, 6, 6, 6, 12, 12, 9, 21, 6,
-		12, 15, 12, 12, 21, 18, 18, 12, 12, 12, 9, 12, 12, 12, 12, 12,
-		18, 15, 12, 9, 12, 15, 6, 15, 15, 15, 15, 12, 18, 15, 15, 18,
-		21, 9, 12, 9, 9, 9, 15, 12, 18, 15, 15, 12, 18, 6, 27, 12,
-		12, 12, 18, 36, 9, 24, 43, 9, 18, 18, 6, 15, 18, 94, 27, 20,
-		33, 51, 15, 18, 13, 55, 88, 24, 18, 19, 15, 21, 12, 27, 15, 15,
-		9, 31, 15, 9, 9, 15, 6, 18, 27, 9, 18, 6, 12, 6, 12, 21,
-		9, 9, 27, 116, 12, 15, 9, 12, 15, 12, 15, 6, 9, 9, 21, 15,
-		15, 15, 69, 66, 18, 9, 15, 56, 12, 12, 9, 12, 24, 52, 19, 15,
-		9, 12, 12, 9, 6, 24, 27, 9, 21, 15, 6, 12, 6, 9, 9, 9,
-		12, 12, 18, 33, 9, 9, 30, 18, 15, 12, 9, 6, 6, 6, 27, 6,
-		9, 9, 15, 15, 9, 9, 6, 12, 24, 15, 9, 21, 81, 120, 132, 129,
-		110, 132, 30, 6, 114, 111, 123, 9, 9, 93, 93, 87, 99, 19, 14, 11,
-		85, 9, 48, 18, 18, 36, 96, 18, 36, 21, 9, 9, 21, 19, 6, 12,
-		30, 15, 15, 21, 48, 18, 33, 36, 18, 54, 12, 9, 9, 12, 42, 103,
-		21, 21, 21, 18, 9, 12, 15, 6, 15, 28, 27, 18, 15, 18, 21, 9,
-		6, 9, 21, 6, 30, 27, 15, 21, 6, 27, 9, 12, 3, 6, 58, 21,
-		6, 15, 6, 6, 12, 21, 18, 36, 36, 15, 33, 63, 48, 18, 39, 51,
-		27, 42, 30, 27, 60, 36, 36, 72, 60, 63, 22, 21, 48, 9, 27, 173,
-		9, 9, 15, 6, 18, 12, 15, 21, 6, 21, 12, 24, 6, 6, 18, 15,
-		9, 9, 9, 12, 12, 18, 9, 18, 12, 30, 15, 6, 18, 9, 21, 63,
-		21, 42, 37, 51, 54, 45, 27, 6, 6, 12, 9, 27, 21, 45, 45, 12,
-		6, 6, 12, 28, 75, 87, 141, 48, 69, 18, 24, 57, 21, 127, 15, 38,
-		24, 9, 50, 15, 40, 93, 15, 8, 3, 26, 16, 224, 174, 34, 25, 25,
-		6, 25, 32, 32, 65, 90, 36, 9, 15, 18, 221, 156, 36, 27, 12, 11,
-		3, 24, 51, 96, 33, 18, 21, 12, 12, 21, 30, 24, 18, 9, 30, 30,
-		21, 33, 18, 9, 24, 5, 143, 15, 45, 12, 30, 21, 33, 51, 15, 15,
-		27, 21, 12, 60, 18, 102, 9, 69, 12, 15, 21, 39, 18, 21, 60, 12,
-		6, 27, 21, 12, 21, 22, 33, 54, 45, 6, 28, 18, 84, 12, 111, 18,
-		117, 30, 24, 24, 12, 183, 105, 11, 9, 103, 35, 9, 36, 12, 36, 30,
-		30, 39, 33, 27, 12, 60, 9, 24, 39, 15, 15, 12, 9, 9, 15, 12,
-		6, 27, 48, 12, 11, 11, 6, 6, 6, 9, 15, 15, 27, 6, 56, 15,
-		12, 6, 36, 18, 9, 21, 21, 18, 15, 24, 9, 15, 9, 21, 21, 48,
-		8, 12, 6, 24, 9, 6, 18, 9, 15, 12, 9, 15, 12, 9, 12, 9,
-		6, 24, 90, 72, 21, 57, 12, 18, 12, 6, 9, 24, 6, 36, 6, 15,
-		6, 18, 30, 29, 69, 12, 33, 27, 27, 48, 33, 24, 48, 33, 72, 24,
-		60, 54, 108, 21, 12, 45, 81, 57, 12, 93, 81, 18, 69, 30, 78, 24,
-		84, 170, 12, 12, 6, 12, 77, 20, 45, 24, 42, 203, 30, 48, 21, 57,
-		18, 21, 24, 15, 21, 66, 33, 15, 27, 6, 6, 12, 12, 36, 18, 21,
-		27, 6, 6, 36, 9, 22, 33, 6, 12, 48, 70, 27, 27, 6, 9, 9,
-		15, 26, 9, 30, 9, 12, 18, 24, 6, 12, 27, 6, 15, 9, 12, 51,
-		30, 36, 18, 9, 9, 18, 6, 6, 15, 12, 45, 9, 42, 21, 21, 30,
-		21, 27, 30, 72, 57, 78, 66, 104, 63, 24, 36, 12, 27, 15, 42, 39,
-		54, 27, 9, 6, 6, 12, 55, 54, 96, 6, 27, 15, 42, 66, 54, 49,
-		45, 48, 9, 24, 79, 96, 18, 60, 72, 87, 9, 30, 27, 36, 42, 33,
-		27, 39, 39, 42, 36, 51, 54, 63, 45, 27, 9, 24, 24, 39, 9, 39,
-		42, 12, 6, 6, 6, 33, 21, 30, 15, 6, 51, 9, 15, 15, 15, 21,
-		12, 15, 18, 24, 40, 38, 33, 9, 24, 12, 12, 18, 15, 36, 12, 18,
-		18, 15, 12, 18, 21, 18, 18, 12, 18, 21, 32, 15, 6, 21, 21, 21,
-		39, 30, 6, 45, 48, 21, 30, 21, 78, 21, 33, 12, 51, 25, 24, 48,
-		57, 96, 18, 9, 9, 84, 84, 134, 18, 21, 17, 17, 39, 69, 9, 9,
-		81, 21, 54, 27, 18, 21, 18, 51, 12, 12, 30, 21, 45, 33, 21, 51,
-		42, 12, 21, 21, 12, 6, 15, 12, 6, 29, 15, 21, 18, 12, 35, 12,
-		6, 15, 21, 33, 24, 39, 60, 33, 51, 6, 12, 36, 57, 66, 42, 21,
-		147, 18, 6, 6, 53, 38, 9, 96, 18, 6, 81, 81, 54, 18, 206, 24,
-		85, 6, 51, 6, 445, 24, 36, 24, 36, 36, 63, 42, 103, 45, 39, 30,
-		147, 39, 197, 6, 39, 57, 102, 54, 9, 15, 15, 9, 21, 57, 33, 71,
-		18, 6, 30, 42, 6, 6, 6, 12, 9, 36, 45, 27, 24, 33, 27, 18,
-		27, 6, 12, 12, 12, 45, 6, 27, 21, 42, 161, 45, 39, 73, 42, 6,
-		33, 15, 18, 36, 36, 31, 36, 48, 24, 27, 39, 6, 6, 6, 11, 11,
-		17, 15, 17, 17, 12, 21, 6, 18, 6, 30, 48, 15, 66, 18, 9, 9,
-		6, 18, 12, 30, 45, 42, 27, 21, 74, 33, 21, 45, 7, 6, 12, 20,
-		45, 3, 51, 96, 18, 18, 9, 63, 54, 21, 21, 18, 24, 24, 45, 34,
-		90, 12, 6, 15, 9, 6, 12, 15, 12, 6, 9, 6, 12, 6, 9, 18,
-		21, 24, 21, 9, 15, 6, 6, 30, 56, 18, 91, 27, 24, 42, 63, 45,
-		6, 6, 30, 36, 18, 147, 12, 3, 153, 29, 86, 60, 78, 51, 42, 84,
-		18, 9, 48, 58, 30, 39, 140, 24, 24, 156, 69, 9, 12, 9, 9, 6,
-		69, 99, 81, 21, 21, 63, 72, 45, 27, 27, 78, 42, 15, 15, 12, 24,
-		45, 216, 309, 6, 15, 18, 30, 6, 9, 30, 6, 36, 48, 30, 21, 45,
-		18, 24, 50, 15, 6, 12, 6, 24, 9, 12, 24, 3, 6, 37, 22, 63,
-		35, 60, 13, 13, 21, 27, 24, 24, 22, 12, 66, 52, 102, 35, 24, 27,
-		6, 18, 66, 143, 173, 63, 80, 112, 129, 98, 33, 114, 129, 47, 57, 65,
-		80, 18, 24, 18, 6, 77, 27, 48, 171, 24, 12, 9, 9, 6, 6, 6,
-		6, 15, 45, 48, 15, 30, 9, 108, 168, 90, 27, 18, 12, 33, 36, 70,
-		18, 15, 15, 33, 33, 39, 42, 128, 51, 151, 39, 212, 33, 193, 27, 21,
-		27, 12, 18, 15, 21, 66, 45, 6, 27, 18, 9, 6, 24, 9, 36, 6,
-		39, 21, 6, 12, 18, 6, 24, 6, 6, 54, 33, 15, 12, 12, 15, 87,
-		33, 18, 15, 33, 6, 48, 12, 14, 9, 24, 24, 21, 15, 24, 45, 87,
-		6, 6, 21, 72, 93, 24, 27, 36, 36, 105, 15, 21, 12, 30, 33, 45,
-		30, 36, 108, 24, 33, 6, 24, 36, 48, 27, 24, 6, 15, 12, 15, 15,
-		12, 6, 33, 12, 6, 18, 6, 15, 24, 24, 9, 6, 33, 9, 6, 12,
-		21, 6, 16, 6, 33, 123, 27, 6, 6, 81, 33, 120, 69, 84, 57, 87,
-		9, 12, 24, 9, 30, 12, 24, 21, 21, 9, 9, 12, 12, 27, 33, 18,
-		15, 21, 54, 9, 39, 27, 33, 78, 6, 9, 83, 27, 18, 42, 24, 51,
-		15, 24, 15, 6, 57, 9, 24, 33, 27, 36, 84, 81, 12, 6, 18, 66,
-		54, 89, 12, 17, 27, 15, 60, 57, 39, 6, 12, 30, 55, 27, 24, 27,
-		18, 30, 30, 18, 24, 6, 51, 21, 6, 24, 36, 39, 6, 15, 45, 36,
-		24, 24, 12, 6, 33, 33, 27, 6, 24, 0, 24, 18, 18, 45, 63, 48,
-		30, 48, 9, 33, 27, 54, 27, 18, 9, 9, 21, 15, 18, 18, 15, 30,
-		12, 18, 15, 18, 6, 24, 24, 36, 24, 27, 30, 30, 24, 6, 12, 39,
-		27, 24, 66, 18, 15, 27, 36, 51, 48, 90, 18, 21, 150, 18, 15, 108,
-		102, 120, 27, 20, 6, 33, 9, 15, 151, 12, 36, 33, 12, 27, 6, 21,
-		12, 21, 42, 30, 33, 15, 47, 42, 22, 21, 15, 63, 21, 21, 27, 30,
-		6, 15, 15, 12, 36, 12, 12, 21, 6, 7, 18, 21, 9, 9, 18, 15,
-		48, 54, 66, 9, 36, 23, 39, 51, 39, 21, 15, 30, 9, 30, 9, 15,
-		27, 28, 125, 9, 12, 17, 12, 9, 24, 12, 6, 9, 11, 21, 111, 6,
-		6, 12, 69, 9, 9, 6, 6, 33, 15, 21, 27, 9, 39, 6, 24, 30,
-		6, 14, 21, 24, 30, 45, 39, 21, 18, 15, 18, 15, 6, 12, 15, 24,
-		30, 64, 27, 57, 15, 21, 12, 44, 116, 12, 21, 33, 9, 18, 12, 12,
-		18, 6, 27, 6, 12, 6, 30, 27, 51, 30, 63, 30, 9, 21, 159, 30,
-		18, 24, 6, 6, 6, 30, 60, 15, 18, 12, 29, 35, 33, 9, 30, 21,
-		21, 6, 24, 129, 99, 42, 53, 24, 21, 30, 9, 9, 21, 21, 24, 21,
-		29, 31, 38, 16, 18, 78, 15, 12, 15, 12, 36, 44, 96, 39, 36, 72,
-		21, 12, 15, 27, 18, 9, 9, 6, 24, 18, 15, 79, 132, 25, 122, 23,
-		25, 18, 8, 33, 25, 33, 18, 30, 27, 21, 15, 15, 36, 27, 15, 9,
-		15, 24, 30, 9, 45, 65, 6, 66, 25, 25, 12, 11, 12, 27, 6, 12,
-		12, 12, 6, 27, 18, 15, 15, 12, 22, 18, 6, 30, 6, 4, 51, 6,
-		9, 17, 18, 12, 9, 18, 18, 12, 6, 15, 21, 6, 33, 92, 125, 46,
-		18, 96, 8, 37, 12, 120, 9, 3, 27, 114, 18, 9, 30, 12, 24, 24,
-		24, 15, 39, 21, 18, 165, 57, 96, 144, 138, 120, 15, 54, 16, 24, 27,
-		24, 18, 39, 45, 153, 16, 6, 12, 9, 18, 63, 21, 48, 123, 75, 66,
-		30, 42, 81, 66, 15, 12, 15, 9, 12, 24, 81, 72, 9, 21, 36, 45,
-		9, 81, 72, 60, 87, 33, 21, 6, 63, 27, 153, 60, 153, 12, 54, 12,
-		9, 6, 6, 27, 12, 18, 18, 18, 12, 18, 21, 84, 54, 6, 15, 27,
-		78, 12, 6, 15, 24, 15, 14, 24, 48, 69, 12, 63, 15, 12, 6, 24,
-		23, 33, 9, 35, 6, 105, 18, 21, 27, 72, 4, 15, 63, 45, 51, 51,
-		51, 99, 72, 6, 6, 39, 24, 9, 18, 84, 6, 24, 18, 15, 16, 103,
-		36, 21, 24, 15, 15, 18, 12, 6, 27, 6, 12, 78, 18, 15, 15, 21,
-		15, 12, 18, 9, 12, 6, 9, 9, 18, 36, 6, 9, 9, 15, 6, 15,
-		24, 15, 81, 15, 12, 6, 12, 9, 15, 9, 12, 9, 12, 111, 105, 90,
-		69, 84, 81, 78, 18, 12, 18, 6, 18, 6, 9, 87, 6, 6, 18, 12,
-		12, 6, 9, 9, 6, 24, 90, 21, 27, 12, 21, 59, 21, 69, 15, 15,
-		30, 15, 27, 15, 93, 30, 27, 6, 6, 15, 9, 12, 30, 93, 24, 9,
-		9, 6, 12, 18, 18, 12, 12, 15, 24, 15, 48, 24, 60, 12, 51, 21,
-		9, 9, 12, 12, 60, 15, 63, 6, 54, 18, 57, 12, 66, 12, 66, 14,
-		69, 12, 57, 12, 21, 63, 18, 54, 15, 75, 45, 91, 16, 30, 25, 75,
-		42, 63, 51, 48, 89, 111, 66, 66, 89, 81, 90, 12, 24, 12, 21, 26,
-		21, 6, 6, 6, 24, 21, 18, 18, 39, 31, 90, 71, 25, 26, 28, 23,
-		9, 83, 30, 21, 18, 9, 13, 12, 30, 109, 57, 134, 46, 48, 6, 6,
-		21, 42, 38, 68, 116, 12, 27, 293, 79, 18, 18, 22, 9, 9, 6, 12,
-		42, 27, 18, 25, 21, 69, 24, 124, 18, 12, 58, 60, 130, 18, 21, 12,
-		12, 6, 12, 18, 27, 31, 129, 33, 27, 42, 12, 6, 9, 12, 6, 19,
-		19, 20, 18, 12, 72, 15, 27, 24, 23, 15, 27, 36, 48, 36, 24, 12,
-		21, 12, 9, 6, 6, 9, 21, 144, 99, 21, 15, 108, 30, 21, 18, 12,
-		51, 12, 6, 6, 15, 49, 60, 18, 27, 27, 120, 6, 12, 6, 9, 12,
-		6, 9, 12, 18, 15, 9, 6, 12, 12, 42, 43, 18, 9, 9, 15, 28,
-		12, 12, 9, 9, 9, 9, 69, 48, 42, 51, 36, 57, 30, 39, 42, 39,
-		36, 36, 30, 36, 39, 39, 33, 45, 42, 57, 39, 39, 45, 51, 39, 39,
-		42, 27, 30, 33, 45, 42, 45, 42, 45, 26, 30, 42, 42, 42, 30, 45,
-		39, 36, 51, 36, 36, 45, 36, 39, 36, 54, 27, 15, 39, 12, 12, 15,
-		18, 17, 9, 9, 9, 6, 6, 6, 15, 58, 18, 61, 27, 30, 9, 6,
-		6, 9, 24, 60, 33, 65, 54, 24, 48, 33, 33, 33, 24, 15, 21, 51,
-		32, 24, 33, 21, 55, 25, 69, 31, 28, 12, 36, 6, 9, 6, 6, 6,
-		6, 54, 6, 12, 21, 60, 24, 66, 18, 75, 27, 72, 18, 57, 12, 51,
-		12, 57, 21, 21, 57, 21, 60, 18, 54, 12, 54, 18, 36, 18, 42, 15,
-		48, 12, 45, 21, 33, 12, 42, 15, 39, 24, 45, 6, 12, 33, 12, 58,
-		24, 48, 21, 51, 18, 37, 12, 39, 15, 36, 30, 48, 15, 39, 18, 45,
-		15, 42, 15, 51, 12, 27, 36, 27, 42, 15, 42, 27, 48, 27, 39, 24,
-		69, 12, 45, 21, 51, 12, 30, 21, 48, 9, 57, 9, 54, 21, 18, 36,
-		21, 45, 15, 66, 15, 36, 18, 63, 12, 36, 27, 42, 27, 54, 12, 36,
-		24, 63, 18, 42, 15, 45, 15, 57, 24, 63, 12, 57, 6, 24, 45, 12,
-		48, 21, 33, 42, 48, 33, 36, 15, 36, 27, 54, 12, 45, 12, 51, 12,
-		42, 9, 33, 21, 42, 6, 12, 27, 10, 42, 30, 39, 27, 51, 18, 46,
-		12, 42, 15, 39, 30, 60, 15, 39, 45, 75, 15, 45, 12, 27, 21, 27,
-		30, 36, 45, 12, 60, 20, 49, 36, 46, 12, 48, 6, 33, 39, 48, 12,
-		39, 12, 40, 9, 57, 9, 36, 15, 12, 30, 6, 45, 18, 39, 12, 45,
-		6, 66, 12, 36, 27, 48, 27, 54, 12, 45, 18, 45, 24, 36, 24, 48,
-		12, 54, 21, 69, 21, 54, 6, 12, 42, 12, 45, 12, 48, 12, 54, 12,
-		30, 15, 45, 6, 39, 12, 36, 12, 39, 12, 42, 15, 36, 24, 45, 6,
-		12, 36, 12, 57, 24, 54, 6, 33, 27, 60, 21, 45, 15, 39, 30, 54,
-		18, 48, 12, 42, 15, 39, 15, 45, 30, 15, 36, 12, 33, 12, 54, 18,
-		36, 12, 48, 30, 45, 6, 54, 21, 39, 21, 36, 24, 48, 9, 57, 9,
-		39, 15, 12, 30, 24, 51, 27, 49, 18, 48, 6, 39, 12, 36, 6, 45,
-		33, 60, 21, 42, 33, 63, 15, 36, 21, 51, 15, 15, 15, 12, 33, 30,
-		18, 12, 12, 6, 15, 12, 24, 45, 45, 24, 33, 33, 21, 51, 93, 114,
-		6, 15, 18, 15, 18, 27, 6, 15, 15, 15, 33, 9, 15, 12, 15, 9,
-		9, 9, 9, 6, 30, 33, 36, 15, 12, 12, 6, 12, 21, 18, 6, 6,
-		9, 39, 38, 27, 33, 18, 12, 24, 30, 174, 145, 12, 27, 18, 102, 120,
-		39, 93, 15, 105, 54, 126, 96, 120, 90, 117, 3, 15, 15, 21, 6, 21,
-		9, 15, 3, 3, 6, 15, 39, 75, 44, 51, 42, 60, 18, 12, 12, 12,
-		18, 9, 3, 15, 6, 6, 12, 54, 36, 9, 9, 6, 24, 30, 18, 18,
-		6, 6, 15, 21, 9, 18, 39, 21, 30, 3, 18, 9, 15, 12, 33, 33,
-		21, 21, 12, 18, 24, 18, 18, 21, 9, 15, 9, 15, 9, 6, 6, 9,
-		6, 9, 9, 18, 12, 12, 18, 6, 6, 6, 6, 6, 6, 6, 6, 39,
-		15, 24, 12, 15, 30, 9, 15, 15, 21, 18, 21, 24, 18, 48, 18, 45,
-		6, 9, 12, 33, 12, 6, 18, 33, 15, 15, 18, 18, 15, 21, 24, 18,
-		9, 6, 30, 21, 33, 12, 12, 12, 12, 9, 12, 12, 6, 6, 15, 12,
-		6, 12, 21, 15, 15, 12, 12, 15, 27, 15, 18, 33, 21, 6, 15, 6,
-		18, 27, 15, 30, 18, 6, 9, 12, 18, 12, 6, 6, 18, 6, 9, 12,
-		6, 6, 18, 21, 9, 15, 24, 30, 21, 12, 15, 15, 9, 6, 9, 9,
-		6, 15, 27, 6, 36, 6, 6, 9, 15, 6, 9, 3, 9, 24, 12, 30,
-		9, 21, 13, 30, 16, 10, 48, 54, 96, 6, 12, 21, 51, 97, 33, 21,
-		18, 48, 15, 15, 81, 51, 9, 9, 15, 21, 6, 12, 3, 9, 6, 11,
-		6, 36, 33, 24, 30, 36, 36, 54, 63, 221, 15, 33, 170, 36, 13, 18,
-		36, 6, 30, 113, 60, 91, 18, 36, 33, 45, 45, 42, 9, 20, 21, 42,
-		33, 33,
+		15, 15, 12, 2, 12, 15, 15, 12, 60, 33, 48, 30, 202, 36, 15, 27,
+		39, 60, 143, 75, 33, 12, 63, 81, 135, 12, 15, 18, 12, 27, 18, 9,
+		9, 9, 9, 6, 12, 21, 6, 6, 15, 12, 12, 15, 24, 179, 30, 30,
+		27, 9, 101, 6, 9, 120, 60, 21, 30, 27, 36, 24, 9, 99, 98, 59,
+		80, 76, 54, 6, 51, 48, 36, 75, 9, 48, 9, 5, 141, 54, 18, 9,
+		9, 17, 24, 30, 93, 27, 12, 6, 18, 42, 12, 27, 9, 9, 33, 6,
+		18, 33, 45, 30, 96, 51, 39, 6, 9, 96, 24, 18, 15, 3, 9, 12,
+		18, 6, 18, 112, 63, 18, 9, 9, 15, 21, 12, 12, 40, 21, 27, 24,
+		18, 12, 33, 18, 6, 36, 54, 6, 15, 15, 18, 6, 51, 96, 93, 93,
+		90, 270, 42, 36, 93, 42, 6, 6, 15, 18, 12, 21, 27, 12, 18, 15,
+		12, 30, 36, 33, 30, 6, 6, 12, 6, 12, 24, 24, 39, 18, 45, 24,
+		9, 12, 2, 30, 18, 27, 39, 18, 33, 12, 18, 18, 12, 12, 12, 12,
+		36, 21, 63, 69, 45, 27, 6, 15, 57, 24, 15, 24, 9, 48, 15, 6,
+		6, 9, 12, 12, 6, 12, 24, 18, 21, 75, 30, 12, 42, 12, 6, 18,
+		6, 6, 12, 9, 69, 21, 9, 24, 18, 6, 6, 15, 18, 41, 6, 6,
+		6, 9, 63, 42, 39, 61, 18, 36, 63, 27, 27, 24, 6, 39, 24, 45,
+		27, 6, 21, 15, 36, 33, 27, 24, 27, 39, 36, 24, 8, 15, 12, 6,
+		15, 6, 33, 15, 6, 6, 9, 18, 24, 15, 6, 15, 36, 15, 12, 9,
+		9, 33, 18, 30, 33, 33, 27, 21, 21, 4, 12, 12, 6, 6, 21, 42,
+		74, 30, 15, 50, 18, 36, 247, 25, 15, 25, 70, 92, 19, 19, 29, 21,
+		86, 34, 30, 39, 176, 56, 72, 27, 24, 21, 12, 21, 44, 36, 45, 6,
+		15, 6, 6, 9, 12, 12, 12, 33, 12, 54, 139, 123, 60, 48, 21, 39,
+		20, 118, 27, 39, 6, 79, 21, 6, 18, 9, 30, 15, 21, 27, 42, 15,
+		15, 9, 6, 18, 27, 6, 12, 12, 6, 18, 29, 21, 51, 39, 33, 27,
+		24, 21, 30, 21, 33, 12, 60, 62, 12, 36, 15, 36, 36, 27, 24, 147,
+		6, 21, 18, 18, 108, 12, 6, 12, 21, 6, 9, 6, 9, 18, 57, 24,
+		18, 75, 12, 84, 9, 3, 6, 9, 15, 15, 15, 6, 126, 87, 69, 60,
+		42, 27, 6, 9, 18, 8, 12, 201, 30, 120, 17, 18, 38, 14, 12, 39,
+		6, 15, 12, 33, 126, 24, 49, 36, 6, 21, 109, 75, 51, 33, 51, 12,
+		18, 25, 20, 99, 21, 99, 69, 66, 46, 21, 15, 30, 106, 18, 18, 48,
+		120, 15, 15, 32, 48, 51, 18, 110, 24, 14, 54, 45, 60, 21, 48, 33,
+		82, 48, 45, 12, 15, 9, 12, 95, 24, 33, 30, 21, 21, 63, 33, 69,
+		12, 75, 30, 24, 45, 36, 57, 12, 15, 27, 24, 6, 15, 14, 14, 18,
+		15, 33, 21, 27, 15, 39, 27, 18, 21, 12, 24, 30, 18, 52, 30, 21,
+		30, 36, 45, 24, 24, 48, 42, 24, 6, 12, 8, 15, 15, 48, 39, 33,
+		60, 39, 18, 63, 108, 12, 18, 15, 18, 24, 30, 6, 15, 51, 18, 13,
+		24, 27, 27, 27, 27, 36, 39, 40, 27, 27, 27, 24, 33, 21, 6, 6,
+		6, 18, 12, 12, 24, 36, 24, 13, 15, 9, 6, 36, 24, 36, 115, 36,
+		34, 34, 65, 16, 10, 12, 105, 30, 81, 21, 40, 67, 6, 17, 48, 27,
+		57, 48, 6, 12, 6, 9, 30, 9, 104, 111, 6, 18, 15, 12, 24, 144,
+		39, 18, 33, 18, 15, 27, 33, 18, 27, 69, 27, 36, 60, 81, 78, 138,
+		30, 21, 12, 27, 6, 18, 24, 66, 21, 24, 18, 39, 36, 30, 39, 87,
+		16, 6, 12, 9, 18, 36, 15, 18, 12, 39, 27, 15, 12, 15, 18, 12,
+		15, 45, 18, 6, 9, 15, 15, 9, 12, 22, 13, 30, 12, 36, 75, 27,
+		6, 6, 6, 6, 6, 9, 12, 6, 12, 15, 15, 43, 18, 18, 30, 24,
+		6, 6, 6, 6, 6, 6, 12, 12, 9, 21, 6, 12, 15, 12, 12, 21,
+		18, 18, 12, 12, 12, 9, 12, 12, 12, 12, 12, 18, 15, 12, 9, 12,
+		15, 6, 15, 15, 15, 15, 12, 18, 15, 15, 18, 21, 9, 12, 9, 9,
+		9, 15, 12, 18, 15, 15, 12, 18, 6, 27, 12, 12, 12, 18, 36, 9,
+		24, 43, 9, 18, 18, 6, 15, 18, 94, 27, 20, 33, 51, 15, 18, 13,
+		55, 88, 24, 18, 19, 15, 21, 12, 27, 15, 15, 9, 31, 15, 9, 9,
+		15, 6, 18, 27, 9, 18, 6, 12, 6, 12, 21, 9, 9, 27, 116, 12,
+		15, 9, 12, 15, 12, 15, 6, 9, 9, 21, 15, 15, 15, 69, 66, 18,
+		9, 15, 56, 12, 12, 9, 12, 24, 52, 19, 15, 9, 12, 12, 9, 6,
+		24, 27, 9, 21, 15, 6, 12, 6, 9, 9, 9, 12, 12, 18, 33, 9,
+		9, 30, 18, 15, 12, 9, 6, 6, 6, 27, 6, 9, 9, 15, 15, 9,
+		9, 6, 12, 24, 15, 9, 21, 81, 120, 132, 129, 110, 132, 30, 6, 114,
+		111, 123, 9, 9, 93, 93, 87, 99, 19, 14, 11, 85, 9, 48, 18, 18,
+		36, 96, 18, 36, 21, 9, 9, 21, 19, 6, 12, 30, 15, 15, 21, 48,
+		18, 33, 36, 18, 54, 12, 9, 9, 12, 42, 103, 21, 21, 21, 18, 9,
+		12, 15, 6, 15, 28, 27, 18, 15, 18, 21, 9, 6, 9, 21, 6, 30,
+		27, 15, 21, 6, 27, 9, 12, 3, 6, 58, 21, 6, 15, 6, 6, 12,
+		21, 18, 36, 36, 15, 33, 63, 48, 18, 39, 51, 27, 42, 30, 27, 60,
+		36, 36, 72, 60, 63, 22, 21, 48, 9, 27, 173, 9, 9, 15, 6, 18,
+		12, 15, 21, 6, 21, 12, 24, 6, 6, 18, 15, 9, 9, 9, 12, 12,
+		18, 9, 18, 12, 30, 15, 6, 18, 9, 21, 63, 21, 42, 37, 51, 54,
+		45, 27, 6, 6, 12, 9, 27, 21, 45, 45, 12, 6, 6, 12, 28, 75,
+		87, 141, 48, 69, 18, 24, 57, 21, 127, 15, 38, 24, 9, 50, 15, 40,
+		93, 15, 8, 3, 26, 16, 224, 174, 34, 25, 25, 6, 25, 32, 32, 65,
+		90, 36, 9, 15, 18, 221, 156, 36, 27, 12, 11, 3, 24, 51, 96, 33,
+		18, 21, 12, 12, 21, 30, 24, 18, 9, 30, 30, 21, 33, 18, 9, 24,
+		5, 143, 15, 45, 12, 30, 21, 33, 51, 15, 15, 27, 21, 12, 60, 18,
+		102, 9, 69, 12, 15, 21, 39, 18, 21, 60, 12, 6, 27, 21, 12, 21,
+		22, 33, 54, 45, 6, 28, 18, 84, 12, 111, 18, 117, 30, 24, 24, 12,
+		183, 105, 11, 9, 103, 35, 9, 36, 12, 36, 30, 30, 39, 33, 27, 12,
+		60, 9, 24, 39, 15, 15, 12, 9, 9, 15, 12, 6, 27, 48, 12, 11,
+		11, 6, 6, 6, 9, 15, 15, 27, 6, 56, 15, 12, 6, 36, 18, 9,
+		21, 21, 18, 15, 24, 9, 15, 9, 21, 21, 48, 8, 12, 6, 24, 9,
+		6, 18, 9, 15, 12, 9, 15, 12, 9, 12, 9, 6, 24, 90, 72, 21,
+		57, 12, 18, 12, 6, 9, 24, 6, 36, 6, 15, 6, 18, 30, 29, 69,
+		12, 33, 27, 27, 48, 33, 24, 48, 33, 72, 24, 60, 54, 108, 21, 12,
+		45, 81, 57, 12, 93, 81, 18, 69, 30, 78, 24, 84, 170, 12, 12, 6,
+		12, 77, 20, 45, 24, 42, 203, 30, 48, 21, 57, 18, 21, 24, 15, 21,
+		66, 33, 15, 27, 6, 6, 12, 12, 36, 18, 21, 27, 6, 6, 36, 9,
+		22, 33, 6, 12, 48, 70, 27, 27, 6, 9, 9, 15, 26, 9, 30, 9,
+		12, 18, 24, 6, 12, 27, 6, 15, 9, 12, 51, 30, 36, 18, 9, 9,
+		18, 6, 6, 15, 12, 45, 9, 42, 21, 21, 30, 21, 27, 30, 72, 57,
+		78, 66, 104, 63, 24, 36, 12, 27, 15, 42, 39, 54, 27, 9, 6, 6,
+		12, 55, 54, 96, 6, 27, 15, 42, 66, 54, 49, 45, 48, 9, 24, 79,
+		96, 18, 60, 72, 87, 9, 30, 27, 36, 42, 33, 27, 39, 39, 42, 36,
+		51, 54, 63, 45, 27, 9, 24, 24, 39, 9, 39, 42, 12, 6, 6, 6,
+		33, 21, 30, 15, 6, 51, 9, 15, 15, 15, 21, 12, 15, 18, 24, 40,
+		38, 33, 9, 24, 12, 12, 18, 15, 36, 12, 18, 18, 15, 12, 18, 21,
+		18, 18, 12, 18, 21, 32, 15, 6, 21, 21, 21, 39, 30, 6, 45, 48,
+		21, 30, 21, 78, 21, 33, 12, 51, 25, 24, 48, 57, 96, 18, 9, 9,
+		84, 84, 134, 18, 21, 17, 17, 39, 69, 9, 9, 81, 21, 54, 27, 18,
+		21, 18, 51, 12, 12, 30, 21, 45, 33, 21, 51, 42, 12, 21, 21, 12,
+		6, 15, 12, 6, 29, 15, 21, 18, 12, 35, 12, 6, 15, 21, 33, 24,
+		39, 60, 33, 51, 6, 12, 36, 57, 66, 42, 21, 156, 18, 6, 6, 53,
+		38, 9, 96, 18, 24, 102, 6, 6, 81, 81, 54, 18, 206, 24, 85, 6,
+		51, 18, 255, 18, 6, 445, 24, 36, 24, 36, 36, 63, 42, 103, 45, 39,
+		30, 147, 39, 197, 6, 39, 57, 102, 54, 9, 15, 15, 9, 21, 57, 33,
+		71, 18, 6, 30, 42, 6, 6, 6, 12, 9, 36, 45, 27, 24, 33, 27,
+		18, 27, 6, 12, 12, 12, 45, 6, 27, 21, 42, 161, 45, 39, 73, 42,
+		6, 33, 15, 18, 36, 36, 31, 36, 48, 24, 27, 39, 6, 6, 6, 11,
+		11, 17, 15, 17, 17, 12, 21, 6, 18, 6, 30, 48, 15, 66, 18, 9,
+		9, 6, 18, 12, 30, 45, 42, 27, 21, 74, 33, 21, 45, 7, 6, 12,
+		20, 45, 3, 51, 96, 18, 18, 9, 63, 54, 21, 21, 18, 24, 24, 45,
+		34, 90, 12, 6, 15, 9, 6, 12, 15, 12, 6, 9, 6, 12, 6, 9,
+		18, 21, 24, 21, 9, 15, 6, 6, 30, 56, 18, 91, 27, 24, 42, 78,
+		45, 6, 6, 30, 36, 18, 147, 12, 3, 153, 29, 86, 60, 78, 51, 42,
+		84, 18, 9, 48, 58, 30, 39, 140, 24, 24, 156, 69, 9, 12, 9, 9,
+		6, 69, 99, 81, 21, 21, 63, 72, 45, 27, 27, 78, 42, 15, 15, 12,
+		24, 45, 216, 309, 6, 15, 18, 30, 6, 9, 30, 6, 36, 48, 30, 21,
+		45, 18, 24, 50, 15, 6, 12, 6, 24, 9, 12, 24, 3, 6, 37, 22,
+		63, 35, 60, 13, 13, 21, 27, 24, 24, 22, 12, 66, 52, 102, 35, 24,
+		27, 6, 18, 66, 143, 173, 63, 80, 112, 129, 98, 33, 114, 129, 47, 57,
+		65, 80, 18, 24, 18, 6, 77, 27, 48, 171, 24, 12, 9, 9, 6, 6,
+		6, 6, 15, 45, 48, 15, 30, 9, 108, 168, 90, 27, 18, 12, 33, 36,
+		70, 18, 15, 15, 33, 33, 39, 42, 128, 51, 151, 39, 212, 33, 193, 27,
+		21, 27, 12, 18, 15, 21, 66, 45, 6, 27, 18, 9, 6, 24, 9, 36,
+		6, 39, 21, 6, 12, 18, 6, 24, 6, 6, 54, 33, 15, 12, 12, 15,
+		87, 33, 18, 15, 33, 6, 48, 12, 14, 9, 24, 24, 21, 15, 24, 45,
+		87, 6, 6, 21, 72, 93, 9, 24, 27, 36, 36, 105, 15, 21, 12, 30,
+		33, 45, 30, 36, 108, 24, 33, 6, 24, 36, 48, 27, 24, 6, 15, 12,
+		15, 15, 12, 6, 33, 12, 6, 18, 6, 15, 24, 24, 9, 6, 33, 9,
+		6, 12, 21, 6, 16, 6, 33, 123, 27, 6, 6, 81, 33, 120, 69, 84,
+		57, 87, 9, 12, 24, 9, 30, 12, 24, 21, 21, 9, 9, 12, 12, 27,
+		33, 18, 15, 21, 54, 9, 39, 27, 33, 78, 6, 9, 83, 27, 18, 42,
+		24, 51, 15, 24, 15, 6, 57, 9, 24, 33, 27, 36, 84, 81, 12, 6,
+		18, 66, 54, 89, 12, 17, 27, 15, 60, 57, 39, 6, 12, 30, 55, 27,
+		24, 27, 18, 30, 30, 18, 24, 6, 51, 21, 6, 24, 36, 39, 6, 15,
+		45, 36, 24, 24, 12, 6, 33, 33, 27, 6, 24, 0, 24, 18, 18, 45,
+		63, 48, 30, 48, 9, 33, 27, 54, 27, 18, 9, 9, 21, 15, 18, 18,
+		15, 30, 12, 18, 15, 18, 6, 24, 24, 36, 24, 27, 30, 30, 24, 6,
+		12, 39, 27, 24, 66, 18, 15, 27, 36, 51, 48, 90, 18, 21, 150, 18,
+		15, 108, 102, 120, 27, 20, 6, 33, 9, 15, 151, 12, 36, 33, 12, 27,
+		6, 21, 12, 21, 42, 30, 33, 15, 47, 42, 22, 21, 15, 63, 21, 21,
+		27, 30, 6, 15, 15, 12, 36, 12, 12, 21, 6, 7, 18, 21, 9, 9,
+		18, 15, 48, 54, 66, 9, 36, 23, 39, 51, 39, 21, 15, 30, 9, 30,
+		9, 15, 27, 28, 125, 9, 12, 17, 12, 9, 24, 12, 6, 9, 11, 21,
+		111, 6, 6, 12, 69, 9, 9, 6, 6, 33, 15, 21, 27, 9, 39, 6,
+		24, 30, 6, 14, 21, 24, 30, 45, 39, 21, 18, 15, 18, 15, 6, 12,
+		15, 24, 30, 64, 27, 57, 15, 21, 12, 44, 116, 12, 21, 33, 9, 18,
+		12, 12, 18, 6, 27, 6, 12, 6, 30, 27, 51, 30, 63, 30, 9, 21,
+		159, 30, 18, 24, 6, 6, 6, 30, 60, 15, 18, 12, 29, 35, 33, 9,
+		30, 21, 21, 6, 24, 129, 99, 42, 53, 24, 21, 30, 9, 9, 21, 21,
+		24, 21, 29, 31, 38, 16, 18, 78, 15, 12, 15, 12, 36, 44, 96, 39,
+		36, 72, 21, 12, 15, 27, 18, 9, 9, 6, 24, 18, 15, 79, 132, 25,
+		122, 23, 25, 18, 8, 33, 25, 33, 18, 30, 27, 21, 15, 15, 36, 27,
+		15, 9, 15, 24, 30, 9, 45, 65, 6, 66, 25, 25, 12, 11, 12, 27,
+		6, 12, 12, 12, 6, 27, 18, 15, 15, 12, 22, 18, 6, 30, 6, 4,
+		51, 6, 9, 17, 18, 12, 9, 18, 18, 12, 6, 15, 21, 6, 33, 92,
+		125, 46, 18, 96, 8, 37, 12, 120, 9, 3, 27, 114, 18, 9, 30, 12,
+		24, 24, 24, 15, 18, 39, 21, 18, 165, 57, 96, 144, 138, 120, 15, 54,
+		16, 24, 27, 24, 18, 39, 45, 153, 16, 6, 12, 9, 18, 63, 21, 48,
+		123, 75, 66, 30, 42, 81, 66, 15, 12, 15, 9, 12, 24, 81, 72, 9,
+		21, 36, 45, 9, 81, 72, 60, 87, 33, 21, 6, 63, 27, 153, 60, 153,
+		12, 54, 12, 9, 6, 6, 27, 12, 18, 18, 18, 12, 18, 21, 84, 54,
+		6, 15, 27, 78, 12, 6, 15, 24, 15, 14, 24, 48, 69, 12, 63, 15,
+		12, 6, 24, 23, 33, 9, 35, 6, 105, 18, 21, 27, 72, 4, 15, 63,
+		45, 51, 51, 51, 99, 72, 6, 6, 39, 24, 9, 18, 84, 6, 24, 18,
+		15, 16, 103, 36, 21, 24, 15, 15, 18, 12, 6, 27, 6, 12, 78, 18,
+		15, 15, 21, 15, 12, 18, 9, 12, 6, 9, 9, 18, 36, 6, 9, 9,
+		15, 6, 15, 24, 15, 81, 15, 12, 6, 12, 9, 15, 9, 12, 9, 12,
+		111, 105, 90, 69, 84, 81, 78, 18, 12, 18, 6, 18, 6, 9, 87, 6,
+		6, 18, 12, 12, 6, 9, 9, 6, 24, 90, 21, 27, 12, 21, 59, 21,
+		69, 15, 15, 30, 15, 27, 15, 93, 30, 27, 6, 6, 15, 9, 12, 30,
+		93, 24, 9, 9, 6, 12, 18, 18, 12, 12, 15, 24, 15, 48, 24, 60,
+		12, 51, 21, 9, 9, 12, 12, 60, 15, 63, 6, 54, 18, 57, 12, 66,
+		12, 66, 14, 69, 12, 57, 12, 21, 63, 18, 54, 15, 75, 45, 91, 16,
+		30, 25, 75, 42, 63, 51, 48, 89, 111, 66, 66, 89, 81, 90, 12, 24,
+		12, 21, 26, 21, 6, 6, 6, 24, 21, 18, 18, 39, 31, 90, 71, 25,
+		26, 28, 23, 9, 83, 30, 21, 18, 9, 13, 12, 30, 109, 57, 134, 46,
+		48, 6, 6, 21, 42, 38, 68, 116, 12, 27, 293, 79, 18, 18, 22, 9,
+		9, 6, 12, 42, 27, 18, 25, 21, 69, 24, 124, 18, 12, 58, 60, 130,
+		18, 21, 12, 12, 6, 12, 18, 27, 31, 129, 33, 27, 42, 12, 6, 9,
+		12, 6, 19, 19, 20, 18, 12, 72, 15, 27, 24, 23, 15, 27, 36, 48,
+		36, 24, 12, 21, 12, 9, 6, 6, 9, 21, 144, 99, 21, 15, 108, 30,
+		21, 18, 12, 51, 12, 6, 6, 15, 49, 60, 18, 27, 27, 120, 6, 12,
+		6, 9, 12, 6, 9, 12, 18, 15, 9, 6, 12, 12, 42, 43, 18, 9,
+		9, 15, 28, 12, 12, 9, 9, 9, 9, 69, 48, 42, 51, 36, 57, 30,
+		39, 42, 39, 36, 36, 30, 36, 39, 39, 33, 45, 42, 57, 39, 39, 45,
+		51, 39, 39, 42, 27, 30, 33, 45, 42, 45, 42, 45, 26, 30, 42, 42,
+		42, 30, 45, 39, 36, 51, 36, 36, 45, 36, 39, 36, 54, 27, 15, 39,
+		12, 12, 15, 18, 17, 9, 9, 9, 6, 6, 6, 15, 58, 18, 61, 27,
+		30, 9, 6, 6, 9, 24, 60, 33, 65, 54, 24, 48, 33, 33, 33, 24,
+		15, 21, 51, 32, 24, 33, 21, 55, 25, 69, 31, 28, 12, 36, 6, 9,
+		6, 6, 6, 6, 54, 6, 12, 21, 60, 24, 66, 18, 75, 27, 72, 18,
+		57, 12, 51, 12, 57, 21, 21, 57, 21, 60, 18, 54, 12, 54, 18, 36,
+		18, 42, 15, 48, 12, 45, 21, 33, 12, 42, 15, 39, 24, 45, 6, 12,
+		33, 12, 58, 24, 48, 21, 51, 18, 37, 12, 39, 15, 36, 30, 48, 15,
+		39, 18, 45, 15, 42, 15, 51, 12, 27, 36, 27, 42, 15, 42, 27, 48,
+		27, 39, 24, 69, 12, 45, 21, 51, 12, 30, 21, 48, 9, 57, 9, 54,
+		21, 18, 36, 21, 45, 15, 66, 15, 36, 18, 63, 12, 36, 27, 42, 27,
+		54, 12, 36, 24, 63, 18, 42, 15, 45, 15, 57, 24, 63, 12, 57, 6,
+		24, 45, 12, 48, 21, 33, 42, 48, 33, 36, 15, 36, 27, 54, 12, 45,
+		12, 51, 12, 42, 9, 33, 21, 42, 6, 12, 27, 10, 42, 30, 39, 27,
+		51, 18, 46, 12, 42, 15, 39, 30, 60, 15, 39, 45, 75, 15, 45, 12,
+		27, 21, 27, 30, 36, 45, 12, 60, 20, 49, 36, 46, 12, 48, 6, 33,
+		39, 48, 12, 39, 12, 40, 9, 57, 9, 36, 15, 12, 30, 6, 45, 18,
+		39, 12, 45, 6, 66, 12, 36, 27, 48, 27, 54, 12, 45, 18, 45, 24,
+		36, 24, 48, 12, 54, 21, 69, 21, 54, 6, 12, 42, 12, 45, 12, 48,
+		12, 54, 12, 30, 15, 45, 6, 39, 12, 36, 12, 39, 12, 42, 15, 36,
+		24, 45, 6, 12, 36, 12, 57, 24, 54, 6, 33, 27, 60, 21, 45, 15,
+		39, 30, 54, 18, 48, 12, 42, 15, 39, 15, 45, 30, 15, 36, 12, 33,
+		12, 54, 18, 36, 12, 48, 30, 45, 6, 54, 21, 39, 21, 36, 24, 48,
+		9, 57, 9, 39, 15, 12, 30, 24, 51, 27, 49, 18, 48, 6, 39, 12,
+		36, 6, 45, 33, 60, 21, 42, 33, 63, 15, 36, 21, 51, 15, 15, 15,
+		12, 33, 30, 18, 12, 12, 6, 15, 12, 24, 45, 45, 24, 33, 33, 21,
+		51, 93, 114, 6, 15, 18, 15, 18, 27, 6, 15, 15, 15, 33, 9, 15,
+		12, 15, 9, 9, 9, 9, 6, 30, 33, 36, 15, 12, 12, 6, 12, 21,
+		18, 6, 6, 9, 39, 38, 27, 33, 18, 12, 24, 30, 174, 145, 12, 27,
+		18, 102, 120, 39, 93, 15, 105, 54, 126, 96, 120, 90, 117, 3, 15, 15,
+		21, 6, 21, 9, 15, 3, 3, 6, 15, 39, 75, 44, 51, 42, 60, 18,
+		12, 12, 12, 18, 9, 3, 15, 6, 6, 12, 54, 36, 9, 9, 6, 24,
+		30, 18, 18, 6, 6, 15, 21, 9, 18, 39, 21, 30, 3, 18, 9, 15,
+		12, 33, 33, 21, 21, 12, 18, 24, 18, 18, 21, 9, 15, 9, 15, 9,
+		6, 6, 9, 6, 9, 9, 18, 12, 12, 18, 6, 6, 6, 6, 6, 6,
+		6, 6, 39, 15, 24, 12, 15, 30, 9, 15, 15, 21, 18, 21, 24, 18,
+		48, 18, 45, 6, 9, 12, 33, 12, 6, 18, 33, 15, 15, 18, 18, 15,
+		21, 24, 18, 9, 6, 30, 21, 33, 12, 12, 12, 12, 9, 12, 12, 6,
+		6, 15, 12, 6, 12, 21, 15, 15, 12, 12, 15, 27, 15, 18, 33, 21,
+		6, 15, 6, 18, 27, 15, 30, 18, 6, 9, 12, 18, 12, 6, 6, 18,
+		6, 9, 12, 6, 6, 18, 21, 9, 15, 24, 30, 21, 12, 15, 15, 9,
+		6, 9, 9, 6, 15, 27, 6, 36, 6, 6, 9, 15, 6, 9, 3, 9,
+		24, 12, 30, 9, 21, 13, 30, 16, 10, 48, 54, 96, 6, 12, 21, 51,
+		97, 33, 21, 18, 48, 15, 15, 81, 51, 9, 9, 15, 21, 6, 12, 3,
+		9, 6, 11, 6, 36, 33, 24, 30, 36, 36, 54, 63, 221, 15, 33, 170,
+		36, 13, 18, 36, 6, 30, 113, 60, 91, 18, 36, 33, 45, 45, 42, 9,
+		20, 21, 42, 33, 33, 24,
 	})
 
 // textsZhHans are the messages without arguments in zh-Hans.
-var textsZhHans = i18n.NewTexts("Kaji扫描电脑上显示的二维码来配对。用于语音输入消息，以及在会话中对话。把你说的话转成文字。连接同一网络中的电脑。简体中文语言跟随系统工作区项目会话历史定时任务自动化插件设置新建工作区打开项目命令中心搜索工作区、会话、项目或操作...搜索…  >动作  @会话  #PR  ,设置  label: host: is:archived没有匹配的命令筛选工作区...暂无工作区打开项目或创建 worktree 以开始使用编程智能体。全部标签清除标签筛选已固定进行中已归档切换侧边栏切换资源管理器本机已连接连接中...已断开尚未连接到守护进程已通过链接配对新主机连接出错添加主机配对设备移除主机使用电池需要更新重启守护进程停止守护进程启动守护进程切换主机对话终端编辑器审阅PR浏览器脚本仓库此工作区没有仓库视图有会话正在这里工作仍然继续会话正在工作，操作未执行文件在此期间有改动，未写入连接已断开。如果未提交的改动不见了，请查看最新的贮藏文件新建标签页关闭标签页向下分屏并排审阅关闭分屏启动中空闲运行中错误已关闭需要确认新建会话停止发送排队回退分叉归档重新生成标题这个标题是你设置的。Kaji 会根据第一条提示重新生成标题，不会保留你的标题。替换标题在其他主机上继续…在其他主机上继续主机没有已连接的主机。请在“设置 → 主机”中添加。移动复制此处的会话将变为只读，并链接到新的会话。此处的会话保持不变。正在统计改动…正在打包改动移动失败移动已取消取消移动重试会话必须空闲，且没有排队或等待回复的内容。会话所在的文件夹不是包含提交的 git 仓库。该仓库没有 origin 远程。包含 Git LFS 文件的仓库只能留在本机。包含 git 子模块的仓库无法移动。请先解决合并冲突。查看镜像到本地检出…镜像到本地检出本地检出此仓库的一个干净检出所在的文件夹选择…正在检查本地检出…实时一次持续跟随会话的提交和改动，直到你停止。修改本地检出会暂停镜像。复制工作区当前的状态。开始镜像实时同步中已应用一次镜像已暂停检测到本地修改改动过大，请先推送分支同步失败暂停继续停止镜像更多工作区操作分屏在外部编辑器中打开标签任务在自动化中打开拒绝检查未通过存在合并冲突落后于基础分支由此会话创建未找到，或当前登录账号无权访问已被限流，稍后重试无法读取状态删除复制新消息会留在队列中，直到上限被调高。调高上限继续一次新上限分钟轮tokens思考过程输出开始对话描述任务、使用 @ 引用文件或输入斜杠命令。让会话在这个工作区中执行任务...提供商模型模式思考深度添加附件语音输入停止语音听写 · 长按进入语音对话会话配置斜杠命令请求权限仅允许一次始终允许始终允许这条命令恢复询问拒绝聚焦注意力槽批准，或打开下一个工作区批准下一张上一张回到输入框打开输入理由并发送 = 拒绝并附上理由自动审查未能运行，此操作需要你确认。自动审查从不批准访问凭据或密钥文件。自动审查从不批准写入系统目录。自动审查从不批准以提升权限运行的命令。自动审查不可用，需要审查的操作将请你确认。可在设置中选择审查模型，或切换到完全访问以免被打断（风险更高）。运行有风险的工具前询问只读探索与规划自动批准安全操作，审查其余操作，仅在有风险时询问批准所有编辑和命令统一视图分栏视图未提交已暂存提交全部暂存取消全部暂存暂存取消暂存放弃更改提交输入提交说明...工作区干净添加评审意见作为 PR 评审发布解决重新打开已解决已过时已发送发送意见给新会话发送审阅意见给会话全部清除清除全部批注？显示意见全部本地PR暂无意见输入框引用到输入框已引用到输入框交给会话发给新会话发给…下一个文件上一个文件下一处改动上一处改动审查检查项所有适用的检查项开始审查部分仓库检查项无法读取请选择要审查其改动的会话已并入正在进行的审查正在审查改动…通过需要修改审查会话未给出结论就停止了发送给会话在差异中查看打开审查会话关闭会话空闲时发送审查者提示警告错误分支推送拉取获取全部分支提交历史Pull Request当前分支没有打开的 Pull Request创建 Pull Request检查项已创建 Pull Request文件更改新建文件刷新保存还原未保存从右侧资源管理器选择文件以编辑新建终端清空关闭终端配置方案后退前进刷新移动端视图输入网址（例如 http://localhost:3000）前往运行停止重启当前工作区未配置脚本运行或停止项目让会话配置无法加载 kaji.yaml 中的脚本项目暂无项目没有已归档的工作区添加项目选择一个项目目录路径名称Worktree 初始化命令共享目录工作区清理使用全局规则关闭自定义规则交付方式分支与拉取请求直接推送到主干自定义提示词交付提示词移除项目项目已保存暂无定时任务新建定时任务Cron 表达式提示词暂停恢复立即运行删除暂无会话记录导入通用外观主机提供商对话与分屏终端语音插件快捷键主题模式跟随系统浅色深色界面字号代码字号终端字体系统等宽字体终端字号与代码字号相同深色配色浅色配色Kaji光标方块竖线下划线光标闪烁从其他终端导入导入字体和光标；Ghostty 还会导入配色工作区标签行按 Enter 发送按回车发送消息，Shift+回车换行隐私发送崩溃报告报告发送到 Sentry，只包含应用版本、系统和 Kaji 出错的位置，不包含代码、提示词、终端输出、文件路径、项目名和主机名。登录 Tailscale退出登录正在连接 Tailscale…在 Tailscale 管理后台批准此设备请先登录电脑所在的 Tailscale 网络。使用 Headscale使用 TailscaleHeadscale 服务器地址在浏览器中继续登录后即可通过 Tailscale 连接手机。Tailscale 未连接主机网络本机网络这个配对链接里没有 Kaji 能连接的地址。请在主机上登录 Tailscale 后重新生成。这不是 Kaji 的配对链接。请扫描 Kaji 的设备配对二维码。扫描二维码配对链接复制链接就绪未安装添加自定义 ACP 提供商安装插件尚未安装插件保存取消创建确认关闭重命名固定取消固定在新窗口打开撤销归档工作区？此工作区有未提交的更改或未推送的提交，归档会移除其 worktree。此工作区有未提交的更改，归档会保留其文件夹和文件不变。正在等待守护进程的配对信息…已复制配对链接确认删除？此操作无法撤销。欢迎使用 Kaji统一原生界面，驾驭 Claude Code、Codex、OpenCode、Cursor、Kimi、Pi 及 ACP 编程智能体。打开项目体验交互式演示工作区连接显示二维码与端到端加密配对链接，供移动端扫码连接新建分支删除工作流用量配置与技能提示词隧道与多机互联会话自动化浏览器与电脑控制均未开启会话代码连接模型与权限工作树与清理集成设备守护进程关于本地更新选择 Kaji 源码…构建并验证仅更新后端（不重启界面）更新应用（重启界面）立即切换后端回退后端正在构建并验证…重启并使用回退原始版本等待任务空闲…正在检查…仅构建可信源码。需要连接由 Kaji 管理的本地服务。已验证已提交版本版本开源许可软件更新检查更新用量与配额实时查看各已启用用量源的限额窗口、计费池与本地守护进程 Token/费用汇总。刷新总会话数总 Token 数已记录费用尚未启用用量源，请在“插件”中开启用量源插件。配额资源没有正在运行的会话、终端或脚本。内存CPU名称其他会话终端脚本结束停止该会话当前的回合及其启动的所有进程。对话会保留。关闭该终端及其中运行的所有进程。停止该脚本及其进程组。内存不足，会话变慢磁盘空间即将耗尽机器负载过高停止隐藏直到恢复1 小时直到明天编写并运行 YAML 工作流：既可以是步骤列表，也可以是带状态转换、循环、人工审批闸门以及 cron／钩子触发的状态机。已保存工作流暂无已保存工作流，请加载示例或自行编写 YAML。示例 YAML审批门控示例YAML 工作流编辑器保存 YAML运行历史暂无运行记录。运行取消等待人工审批会话配置方案保存可复用的提供商、模型、模式、思考强度与系统提示词预设。新建配置方案配置名称（如 Go 代码审查员）系统提示词指令…应用已发现技能从当前工作区、~/.claude/skills、~/.codex/skills 及内置目录加载的 SKILL.md 技能。当前工作区未发现技能。语音、听写与双工对话语音设置已保存听写提示词并朗读回复。语音识别系统默认服务端（Whisper）本机（X-ASR）支持中文和英文，首次使用会下载模型和运行库。正在准备 X-ASR…X-ASR 已就绪，点击麦克风开始听写。当前平台不支持本机语音识别。双工语音模式（听写自动发送并朗读回复）优先使用麦克风 + 服务端 Whisper STT测试朗读停止播放网络隧道通过 Cloudflare Tunnel 或 Tailscale Funnel 将本地 Kaji 守护进程暴露为 HTTPS。启动隧道停止隧道多机互联与目录同步注册远程 Kaji 守护进程，监控在线状态与延迟并同步工作目录。添加主机全部探测主机名称（如 Mac Studio）守护进程地址（如 http://100.64.0.2:6767）暂未注册远程主机。推送通知管理已注册的移动端 Expo/Webhook 推送设备并发送测试通知。发送测试推送Kaji 测试推送通知工作正常。推送设备已注册暂未注册推送设备。插件设置自定义可执行文件路径（可选）全局对话搜索搜索对话，或用 provider:、file:、in:title、after:3d 筛选…输入关键词以搜索历史对话。没有匹配的对话。标题消息工具文件commit: 需要提交尾注（commit trailers），目前不会筛选任何内容在文件中搜索搜索文件内容…区分大小写全字匹配使用正则表达式输入关键词以搜索整个工作区。未找到结果。打开一个工作区以搜索其中的文件。正在搜索…正则表达式无效，已按文本搜索工作区标签新标签名称…为当前工作区分配标签打开的 Pull Requests暂无打开的 Pull Request。刷新 PR新标签页在文件中查找…替换为…替换全部替换显示 Kaji 主窗口退出 Kaji配置提交回答自定义补充说明（可选）…添加附件批准计划并执行提出修改意见输入修改意见…工具调用详情复制输出调用参数执行输出文件变更差异回退会话状态仅回退对话记录仅还原文件（Git 检查点）同时回退对话与文件立即回退已回退对话已回退文件已回退对话与文件子智能体模型浏览器跨提供商搜索模型名称或 ID…导入历史会话恢复会话最近PR 和 issueArena…开始演示稍后…没有可回退到的提示没有可导出的对话已开始新对话按标题、提供商或路径筛选历史会话…实时语音对话正在聆听…正在聆听…请对着麦克风说话语音听写已开启，但此设备不支持系统语音识别思考中…正在播报回复…结束语音静音 / 取消静音切换守护进程主机工作区详情名称状态这个工作区正在进行什么在应用中创建通过命令行创建由会话创建在其他设备上创建由定时任务创建由竞技场运行创建编辑项目快捷键一览仅归档（保留文件）归档并删除 Worktree仍然归档自定义可执行文件路径安装 / 更新安装日志输出附件预览标注图片方框箭头画笔编号备注撤销重做加入消息无法打开这张图片。开发者控制台检视 DOM列出链接清空执行在当前 WebView 中执行 JavaScript 表达式，或点击「检视 DOM」。跨主机目录同步/本地工作区路径/目标工作区路径远程主机 ID 或名称（留空则本机同步）推送 →← 拉取正在同步…此工作区已归档，恢复后可继续开发。恢复工作区部分文件可能已被删除。在当前对话中查找…导出对话为 Markdown已复制对话 Markdown 到剪贴板展开复制 HTML已复制可视化内容的 HTML另存为…此可视化内容已不可用在浏览器中打开链接？打开工作进程无工作中后台工作空闲运行此会话的进程，由 Kaji 自动启动和结束。此会话当前没有工作进程，需要时会在下一轮启动。状态当前轮次版本进程所连守护进程守护进程是另一个构建。此工作进程完成手头工作后，下一轮会启动新的工作进程。上下文窗口明细输入 Token缓存命中 Token输出 Token预估费用立即压缩上下文正在压缩上下文…已压缩已自动压缩上下文窗口已满，已压缩压缩失败已取消压缩已用对话记录开始新会话智能体那边已没有这段对话的记录。此提供方不支持原生压缩改为开始一个新会话，并用这段对话的记录作为开头？当前对话保持不变。用交接开始新会话自动压缩已关闭自动压缩默认（关闭）关闭系统诊断信息复制诊断 JSON已复制诊断报告到剪贴板附加到对话复制相对路径重命名…在访达 / 文件管理器中显示存到这台电脑…存到此设备…松开即可附加文件图片与源码文件将自动上传并附加到当前会话CEO 工作室下班返回工位已下班验收标准怎样判断任务完成？退回修改已退回修改意见写明哪里不符合预期和期望结果交回原团队上次交付工作概况派发任务今日验收待验收当前环节为这个项目选择一名真实负责人全部任务演示交付文件展开报告收起执行中公司总览蜂群成员 · 2–64预算上限 · 美元分组人数 · 如 研发=5,测试=3组长预算或分组人数无效按已上报费用暂停新派单，执行中费用另计提高预算并继续调度增员调组换人撤回返工组名职能任务内容调整并发确认调整前置任务编号 · 逗号分隔恢复派单前版本恢复验收版本在新工作区恢复打开已恢复版本公司项目部门技术上页下页模型轮次平均用时失败率里程碑产品策划项目中心玩法策划原型设计技术统筹版本管理用户研究剧情策划制作助理排期管理质量管理评审室原型体验技术研发研发中枢引擎组技术美术客户端服务端与机房性能实验室工具组平台适配构建运维网络组联调室联机测试美术制作作品展廊分镜设计角色原画场景建模特效组渲染室动作捕捉界面设计资产管理音效组录音棚动画放映测试发行发行中枢验收测试商店素材自动化测试版本发布数据指挥中心市场推广客服与设备实验室在线运维合规审核发布评审玩家体验组长会后自动派单会议纪要项目经验再加组长人数和 1 轮纪要项目资料库持续检查发布工作流会议议题并发数预计模型调用轮次成员数为 2–64，并发数须在 1 到成员数之间。蜂群办公室Kaji 蜂群并行分工与交叉复核多次调用模型，额度消耗较高蜂群消息板交叉复核委托给 AGY并行分工与交叉验证 · 额度消耗较高请启用 Antigravity 插件并安装 agy启动蜂群实时大屏近七日验收最近更新楼层任务Go 堆内存暂无模型用量上报在岗工位楼层总览当前位置渲染帧率 · 近 30 秒尚未派发任务工位容量实时同步同步中已关闭楼层地图项目看板总裁办公室招聘员工员工姓名专业技能形象员工档案保存档案负责人固定工位跨部门交付会议 → 设计 → 研发 → 测试 → 验收 · Git 项目最多 3 名研发并行交接记录地面材质橡木岩板海玻璃绿植中庭布置展览区阅读区咖啡吧存入待办待办任务继续编辑确认删除请先保存这个部门正在编辑的任务。原项目或工作区不可用。验收命令执行检查中未运行检查交付后在工作区执行，例如 go test ./...检查通过检查未通过重新检查个文件从中断处继续服务商 · 留空跟随主管模型 · 可选开发任务待执行待汇总已汇总受阻依赖审查并提交拉取请求与 CI入职日期办公动态自动分配工位工位已满全体员工员工执行中待处理异常员工档案部门管理已验收阶段今日已上报费用（美元）待命待办暂无待处理事项全部产品修改委托部门历史团队装修日光夜间游戏研发中心公司总部产品部研发部发布部设计部会议室休息室前台数据部市场部客服部运维部安全部欢迎回来。各部门正在忙的事都在这里。怎么判断它有没有用？我来定指标、核对埋点并解读数据。要让谁知道它？我来写定位、上线文案和公告草稿，不会对外发布。用户会问什么？我来写常见问题、排障步骤和回复模板。怎么让它稳定运行？我来完善构建、CI、配置和监控，不会部署。哪里可能出问题？我来排查风险，能安全修的直接修，其余按严重程度列出。暂无任务前往这是给谁用的、要什么感觉？我来画流程、界面和视觉细节。今天要定什么？我来召集大家、权衡方案，并记下结论和负责人。歇一会儿。手头没活的同事都在这里，挑一位聊聊。休息中工作中还没有员工。去任意部门招一位负责人吧。我们要为谁解决什么问题？给我一个想法，我来组队。这次要做什么？我来拆任务、招人并检查成果。上线前必须保证什么？我来组织测试和准备发布说明。CEO 指挥台第一视角 · V俯视 · V点击移动或找员工交谈  ·  拖动调整视角  ·  WASD 行走  ·  F 互动招聘上限描述产品目标或提出修改要求委派团队练习目录演示团队 · 仅模拟工作真实员工沿用负责人的权限，可能产生模型费用。委派时聘用沿用当前工作区新产品正在招聘制作中负责人复核中等待 CEO 验收已停止已验收验收里程碑与员工交谈停止任务里程碑产品达成 · 四个部门的里程碑均已验收团队工位直接在选中目录工作新建独立工作树等待交接委派第一个任务，开启公司的第一段历程。会话调度主页更多空间会话调度大盘与看板统一监督并行 Worktree 任务、处理待审批阻塞并一键采纳胜出方案。活跃任务流看板视图清理并行竞技场运行中待确认待评审已完成活跃端口并行 Worktree 对比组采纳胜出分支进入工作区已合并不活跃本地改动占用大结论大小活动名称统计磁盘占用立即执行规则全选工作区结论最近活动大小可回收Git原因没有可清理的 worktree已归档删除归档保留今天无改动PR 已合并长期不活跃已结束的定时任务已结束的竞技场分支手动选择主检出目录此项目已关闭清理未开启任何清理规则已置顶没有匹配的规则最近一小时内有活动会话运行中终端正在执行命令初始化运行中定时任务进行中另一个工作区正在使用此目录PR 尚未合并有未推送的提交有主检出目录中没有的本地文件其中另一个仓库有未保存的工作未能查完其中是否有其他仓库Git 状态未知已归档工作区已不存在重试保留的分支Git 保留了这些分支，因为它们尚未合并。删除后，仅存在于该分支上的提交将会丢失。待办进行中待评审已完成添加卡片标题提示词附加文件开始打开对话退回需要修改什么？通过编辑更多操作需要你处理运行中空闲启动中左移右移项目看板新建看板自动运行同时进行的卡片数看板设置名称提供方模型基准分支卡片通过时归档其工作区活跃优先排序隐藏自动化创建的工作区隐藏命令行创建的工作区隐藏其他设备创建的工作区折叠嵌套工作区展开嵌套工作区按项目分组搜索显示分支来源按标题筛选管理标签…嵌套子工作区按项目分组？待批准有提问额度通知并行 Worktree 竞技场请输入提示词以启动竞技场请先创建或选择一个基础工作区将同一条指令并发派发到多个独立 Git Worktree，对比结果后一键合并胜出分支。基准工作区 / 仓库输入要让多个并行会话同时攻关的需求或修复任务…添加赛道并发启动所有赛道已保存工作区环境变量设计模式点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给会话。捕获当前元素输入希望会话修改的视觉或交互细节…发送给会话端口未检测到正在监听的 TCP 端口预览工作区环境变量 (.env)自动注入到当前工作区的终端与脚本进程中。添加变量变量名变量值同步写入 .env 文件MCP 服务器无论使用哪个智能体，所有会话从下一轮起都能使用这些服务器的工具。${NAME} 会替换为同名密钥。供本项目的会话使用。它会替换设置中的同名服务器；关闭后，同名服务器也会关闭。没有 MCP 服务器添加 MCP 服务器编辑 MCP 服务器名称命令或 URL环境变量，每行一个请求头，每行一个仅限字母、数字、- 和 _，kaji 已被占用请输入命令，或以 http://、https:// 开头的 URL每行都需要名称和值测试正在测试…密钥以环境变量注入会话、终端和脚本，并在时间线、通知和工具结果中显示为 [REDACTED:NAME]。保存后无法再读取值。遮盖发生在 Kaji 内。会话打印出的值仍会被模型看到，因为提供方会先收到输出。暂无密钥添加密钥替换SECRET_NAME值输入时显示值仅限大写字母、数字和下划线过短的值会在任何出现之处被遮盖，包括普通单词。所有工作区项目工作区向右拆分向下拆分关闭窗格与下一个窗格互换均分窗格放大窗格已放大重置终端复制全部输出已复制松开以插入路径已退出重新启动连接已断开Issues暂无已加载的 Issue（需要已登录该仓库所在平台的 gh、glab 或 tea）创建 Worktree将失败检查交给会话修复访问控制已连接的客户端当前会话已配对设备暂无已配对设备在线离线撤销访问邀请设备所有者完全控制，包括访问权限与守护进程设置操作者运行会话、编辑文件和终端、管理工作区与自动化只读查看工作区、会话和守护进程状态自定义创建邀请复制链接已复制邀请链接待使用的邀请取消邀请当前会话无权管理访问本机直连桌面应用移动应用浏览器命令行MCP 客户端外部智能体（MCP）没有已连接的外部智能体连接外部智能体（MCP）…名称笔记本上的 Claude Code只读查看工作区、会话、定时任务和对话受监督还可启动、发消息和停止在执行危险工具前请求批准的会话完全访问还可管理工作区、终端、定时任务和跳过批准的会话登录有效期创建登录监听地址隧道网络地址上的明文 http 会以未加密方式发送令牌。请使用隧道或回环地址。请立即复制命令：令牌只显示一次。Claude CodeCodex CLI在运行 Codex 的 shell 中保持导出 KAJI_MCP_TOKEN其他 MCP 客户端复制命令已复制已过期正在创建工作区…正在启动会话…正在发送提示词…加载更早的消息正在载入消息正在更新消息正在重新连接无法刷新会话历史记录。重试跳转到提示词还没有提示词标记为已读标记为未读待处理草稿进行中稍后处理已处理完成都处理完了现在没有需要你处理的事。稍后处理1 小时后3 小时后今晚明天下周无限期自定义…立即取回稍后处理至时间请选择一年内的未来时间。需要权限有问题待回答失败等待用量限制重置待审阅运行中正在写代码正在跑测试正在编译正在阅读正在执行命令等待中已推迟空闲静音通知取消静音保留在列表中，但不发通知1 小时直到明天始终通知已静音颜色无紫罗兰天蓝翠绿橙色粉色靛蓝青色红色琥珀蓝色通知启用通知在此设备上接收来自会话和终端的通知此设备上的所有通知均已暂停播放声音收到通知时播放声音提示音系统默认风铃铃声轻响选择文件…试听无法播放该提示音音量测试通知发送已发送未显示Kaji 通知已开启会话和终端会像这样通知你。事件会话需要权限审批、计划与提问会话出错当会话因错误停止时会话需要处理会话已完成当会话完成一轮回复时终端等待输入当终端中的智能体等待输入时终端命令完成当终端中的智能体完成时静音工作区的请求工作区或会话静音时，权限请求和提问仍会通知系统权限已允许已在系统设置中拒绝请在“系统设置 › 通知”中为 Kaji 打开通知。此平台不支持允许无法连接守护进程，请打开会话处理。该请求已被处理或已变更。智能体显示运行中或等待你处理的会话。实时活动在锁屏上显示运行中会话的标题在锁屏上批准显示较短的命令，并提供“仅允许一次”和“拒绝”显示较短的命令，并提供“仅允许一次”和“拒绝”，无需解锁手机即可点按，但仅在 Kaji 运行时有效等待批准等待回答已完成正在发送…未确认，请打开 Kaji 处理。Kaji 运行时有效没有运行中的会话会话工具为会话提供 Kaji 工具由 Kaji 启动的会话可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。编排会话、消息队列和提供商工作区工作区、脚本和终端定时任务拉取请求电脑操作浏览器可视化回复会话在对话中展示的图表、表格和示意图跟随主会话默认提供商详情启用已停用可更新已是最新版本无法确定更新状态更新刷新模型检查更新诊断移除在选择器中显示的模型复制ACP 智能体筛选智能体添加已添加请输入配置方案名称MCP 服务器必须是 JSON 对象编辑配置方案编辑配置方案描述模型模式思考强度MCP 服务器（JSON）任务后台任务Shell监视心跳后台停止正在停止…归档已完成打开归档移除分离分离子智能体？前往工作区作为工作区打开父会话运行中空闲等待重置已完成失败已取消等待审批暂无活动等待中打开子智能体记录旁聊旁聊在旁聊中提问添加到对话在主视图中打开就这段对话提问快速提个问题，会话会继续工作。旁聊还没有回答先打开一个会话，再开始旁聊先打开一个会话，再压缩对话AnyTLS 服务器断开了连接，请检查 AnyTLS 密码。旁聊正在等待你的回答在分屏中打开切换会话分屏交换在主视图中打开取消分屏还没有消息。给这个会话发消息没有可以并排打开的其他会话Worktree 初始化运行中已完成失败待批准正在初始化此 worktree…Worktree 初始化失败。此仓库的初始化命令需经你批准后才会运行。详情运行初始化已链接已跳过：位于仓库之外已跳过：主检出中不存在已跳过：不是目录已跳过：未被 git 忽略已跳过：Worktree 中已存在已跳过：无法创建链接重新运行待批准的命令此工作区的 worktree 文件夹已不存在。此工作区已归档，其 worktree 已被移除。恢复 worktree工作区文件夹已不存在。此工作区所属的项目已不存在。源仓库已不存在，无法恢复 worktree。合并压缩合并变基合并自动压缩合并自动合并（合并提交）自动变基合并关闭自动合并已开启自动合并已关闭自动合并提交钩子失败推送被拒绝合并因冲突而暂停变基因冲突而暂停拣选因冲突而暂停存在未解决的冲突补充说明（可选）发送给交给会话修复重命名分支归档工作区交付交付这些工作？会话：新会话交付中批准作答停止让会话解决审阅改动提交并推送提交…发布把失败的 check 交给会话合并归档合并方式压缩合并合并提交变基合并Stash强制推送更多交付操作不是 git 仓库HEAD 处于分离状态需要先 rebase草稿无法合并已是最新没有改动没有 remote尚未推送在默认分支上已经打开正在提交…正在推送…正在合并…正在拉取…正在 rebase…正在 stash…已推送已提交已拉取已 rebase已 stash执行 Ship 主操作查看完整输出输出提交改动重整提交查看提交重整改动了代码重置到之前的 HEAD保留重置到之前的 HEAD？已保留重写后的提交基准分支关闭提交差异失败的任务此检查没有可用的失败任务日志在浏览器中打开将日志交给会话评审暂无评审或评论分支 vs base隐藏空白更改二进制文件不显示文件过大，无法显示差异超出大小上限，部分文件仅显示统计最近一轮轮次进行中还没有带检查点的会话轮次该轮次的检查点已不在仓库中共享工作树：本轮期间其他会话也在此运行，其改动也包含在内隐藏测试文件顺序顺序：目录树顺序：重要性应用更新后的文件顺序较大的生成文件改动未加载改动前改动后改动太多，此文件未加载加载差异只有测试文件有改动已更改的文件复制路径在编辑器中打开查看此版本只读，这次改动之后的内容已查看已变更折叠文件展开文件展开或折叠文件夹查看本轮改动动态还没有评审或评论正在加载动态…检查项添加到对话检出已过时已批准要求修改已评论回复输入回复（Markdown）发送回复标记为已解决重新打开评审评审总结（Markdown）评论批准请求修改提交评审评审已提交允许运行脚本打开的 Merge Requests暂无打开的 Merge Request。创建 Merge Request在此对话中运行看板卡片生成正在生成…生成提交说明提交说明（留空则自动生成）Pull Request 标题（留空则自动生成）描述你的改动（留空则自动生成）元数据生成用于生成工作区标题、分支名、提交说明和 Pull Request 草稿的模型与指令模型选择自动手动Kaji 会选择一个可用的快速模型选择 Kaji 使用的模型模型只使用这个模型。失败时 Kaji 不会改用其他模型选择模型指令应用于此主机上生成的所有元数据示例：使用简体中文。标题和提交说明的措辞保持一致。无法更新元数据生成设置自动审查当 Kaji 的安全规则无法自行批准时，用于审查自动模式下会话工具请求的模型。自动时使用元数据生成的模型审查模型小而快的模型能让审查在 10 秒限制内完成自动无法更新自动审查设置上限等待你回复或电脑休眠的时间不计入。费用上限只对会报告费用的提供方生效；Claude 在一轮结束时才报告费用，所以单轮费用上限对它只提醒、不中止。其他提供方受时长、轮数和 token 限制。可用 kaji session limits 为单个会话单独设置。单轮时长上限超过后停止本轮单轮费用上限超过后停止本轮每个会话的费用上限达到后暂停该会话的下一轮，直到你调高上限子代理轮数预算用于其他会话创建且未指定预算的会话，用到 80% 时会提醒它子代理 token 预算子代理费用预算蜂群任务数代理用蜂群最多可以把工作拆成多少份。代理无法自行提高此上限。蜂群同时运行数一个蜂群最多同时运行多少个工作者，所有电脑合计。它们共用同一个提供方账号。关闭磁盘上的文件已更改文件已从磁盘删除本地内容已保留。请选择要保留的版本。打开的副本已保留。覆盖重新加载预览源码在文件中显示这是二进制文件，无法显示。这个文件是空的。此设备不支持网页预览。新建文件夹创建副本筛选文件...没有匹配的文件已新增已修改已删除已重命名未跟踪终端已完成终端等待输入智能体运行中智能体已完成智能体等待输入重命名终端终端名称在终端中查找查找无匹配下一个匹配上一个匹配从配置新建终端启动聊天会话空白终端终端智能体钩子显示终端中运行的 Claude Code、Codex 和 OpenCode 的状态并发送通知。会在它们的配置文件中安装钩子。工作区清理已合并的 PRPR 合并后立即删除对应的 worktree不活跃的工作区关闭不活跃时归档删除 worktree已结束的定时任务已结束的竞技场分支保留含有以下内容的 worktree任何本地文件未提交或未推送的改动未提交的改动编辑定时任务名称和提示词为必填项频率每分钟每小时每天 9:00工作日 9:00每周一 9:00每月 1 日 9:00每月最后一天 9:00自定义 Cron固定间隔仅由事件触发间隔时区目标每次新建会话已有会话（心跳）会话请选择接收提示词的会话提供方模型模式思考强度最大运行次数运行位置当前工作区每次新建工作区每次新建 worktree完成后归档运行前检查退出码 0 运行会话，2 跳过本次运行检查超时静默运行仅在会话请求时通知你Webhook关闭事件Webhook 运行上限达到后暂停该计划地址保存计划后显示仅限本机；外部发送方需先为守护进程开启隧道密钥显示一次重新生成请立即复制，之后不会再显示已显示过；重新生成会替换它已复制拉取请求触发条件有任何变化被合并收到评审或评论有新的 CI 结果由事件触发时，请选择 Webhook 或拉取请求事件触发已结束已暂停运行中失败已跳过静默已提醒已中断启动中正常无响应状态已停止由应用管理在应用外启动用户服务远程主机重启正在重启…停止启动退出后保持运行关闭 Kaji 后会话继续工作资源警告内存、磁盘或 CPU 不足时在侧边栏提醒。管理内置守护进程下次启动时生效会话运行时确认退出退出会停止运行中的会话时需再按一次保持电脑唤醒关闭开启会话运行时正在保持电脑唤醒运行中的工作更新只会在这些工作结束后重启守护进程。终端在重启后保持打开。空闲、此功能需要更新版本的后台守护进程。请更新或重启守护进程后重试。每日更新重启次数当天超过此次数的守护进程重启会推迟到第二天。守护进程空闲后立即重启此应用需要重启守护进程才能完整工作正在等待运行中的工作结束…正在重启守护进程…上次未能启动；点击“立即重启”再试一次立即重启关闭立即重启守护进程？立即重启会停止以下工作：保留守护进程并退出作为登录服务运行由 launchd 或 systemd 在登录时启动守护进程，崩溃后自动重启，无需打开应用运行中的守护进程负载均衡器客户端和工作进程只连接负载均衡器，由它为每个连接选择守护进程承担所有工作，没有负载均衡器活动排空中更新中等待中失败负载均衡器把所有工作分配到这里负载均衡器不再分配工作到这里，脚本结束后退出正在启动，就绪后负载均衡器会把工作分配到这里最近一次更换守护进程更新此守护进程由启动它的应用更新这不是官方发布版本，不会自动更新正在检查新版本已是最新版本自动更新已关闭已选择本地构建，将保持不变即将进行首次检查立即更新排空回退停止脚本要排空此守护进程吗？负载均衡器会把所有工作转到同版本的新守护进程。会话、终端和脚本继续运行，已有连接会重新连接。负载均衡器会把所有工作转到上一版本，自动更新会跳过当前版本。会话、终端和脚本继续运行，但数据库保持新版本修改后的状态。日志查看日志守护进程日志暂无日志刷新复制日志已复制打开复制守护进程报告守护进程报告已复制命令行工具未安装此版本未包含安装卸载已安装 kaji 命令更新方式自动仅提醒关闭发布渠道稳定版测试版配对链接SSHAnyTLSAnyTLS 服务器或链接AnyTLS 密码证书指纹（仅自签名证书需要）电脑的内网地址配对链接或守护进程密码SSH 主机SSH 端口守护进程端口守护进程密码显示密码隐藏密码SSH 配置主机高级守护进程密码缺失或不正确或者把你的公钥装到主机上：这台电脑的 ~/.ssh 里没有公钥，先生成一个：安装 / 启动 Kaji正在设置…作为服务运行完成设置不支持该主机的操作系统或 CPU没有适用于该主机平台的 Kaji：请在 config.yaml 中设置 remote_install.url_template无法获取适用于该主机的 Kaji 正式版：请检查网络，或在 config.yaml 中设置 remote_install.url_template主机无法下载 Kaji主机的 sshd 禁止 TCP 转发（AllowTcpForwarding）主机密钥已变更：如属预期，请从 known_hosts 删除旧密钥SSH 无法验证主机密钥：请在终端里用 ssh 连接一次，查看原因SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置无法连接主机主机上有更新会打断的工作，未更新其守护进程主机上的 Kaji 比这台电脑上的新，请先更新这台电脑上的 Kaji设置 Kaji 失败会话和终端会继续运行此编辑器无法通过 SSH 打开文件夹此主机上的工作区无法通过 SSH 访问其他主机已连接设备本设备断开目录、git:owner/repo、Git URL 或 npm:包名插件来源运行已安装的插件已安装的插件是受信任且未沙箱化的代码，会在守护进程所在主机上运行。已安装内置运行中启动中失败已停止已关闭详情重新加载插件已重新加载插件已安装最近输出暂无输出钩子可在会话收到前改写或取消每条提示。可在自动审查或你看到之前批准或拒绝工具请求。完全访问模式下的会话不会请求权限。可让空闲的会话继续工作，最多连续 3 轮。检查更新更新已是最新有可用更新插件已更新仅 Git 和 npm 来源支持更新配色主题默认操作由会话打开重置视口复制浏览器主机名会话浏览器工具允许会话通过 browser_* MCP 工具打开、读取和操作浏览器标签页用量上限重置后自动继续Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续自动发送审查结果审查会话发现问题并结束后，在被审查的会话空闲时自动把结果发给它。仓库 kaji.yaml 中的 review.auto_send 优先自动压缩上下文回合结束后若会话的上下文窗口用量达到阈值，先用提供方原生的 /compact 压缩，再继续工作自动压缩阈值自动压缩说明摘要必须保留的内容静音取消静音已静音正在转写…语音模式交给语音助手会话语音助手提供商语言本地语音模型下载重试删除已安装使用中状态机示例备注编排技能未安装已是最新有可用更新安装更新卸载移除保留没有可归档的会话调整消息顺序移到队首上移下移移到队尾队列已更新，请确认顺序后重试。已从队列撤回恢复到草稿展开消息收起消息编辑该消息已在发送中等待发送分享到 Kaji主机现有会话新会话工作区消息搜索会话没有匹配的会话主机离线。消息会先等待，连接后自动发送。丢弃发送移除文件此版本的 Kaji 无法接收分享的文件附件还在上传，完成后再发送暂存提示词暂存的提示词删除暂存的提示词替换当前草稿？输入框中已有草稿，替换后这段文字将被丢弃。替换发送选项更多…更多对话操作在后台启动发送并新建会话引导进行中的回合消息已发送附件无法加入进行中的回合，消息已排队恢复提示词以文本粘贴引用在提示词中引用复制提示词链接已复制提示词链接已保存的提示词新建提示词编辑恢复默认内置本主机仓库已修改名称小写字母、数字和连字符标题描述模板变量字段添加字段移除字段标签类型选项，用逗号分隔默认值必填文本多行文本选项是或否数字新会话设置提示词启动会话时使用；留空则沿用输入框的选择沿用输入框的选择插入运行请先打开一个工作区再运行提示词另存为提示词…该提示词将从本主机删除，所有客户端都会失去它。你对这个内置提示词的修改将被丢弃。该链接的提示词只包含隐藏字符该链接指向的仓库无法识别请先打开一个项目再使用该提示词链接输入框全局不在输入时列表注意力槽审阅派发栏快速任务在任何应用中下一行上一行打开该行选择该行静音或取消静音转到派发栏完成并转到下一个详细程度聊天显示聊天中显示多少会话的工作完整折叠工具调用折叠轮次聊天大纲显示用于在提示词之间跳转的大纲已思考并Kaji 意外退出，这一轮没有做完查看轮次详情已重置可能已用完已达上限模型账号已达到用量上限取消重置后继续立即继续详情用量已恢复，已自动继续目标目标已暂停目标受阻目标已达上限目标等待用量恢复已达轮数上限，提高上限后可继续。已达 token 预算，提高预算后可继续。暂停继续清除目标先选择一个会话再设置目标/goal 不能带附件/goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标撤销关于 Kaji添加项目会话归档该项目的工作区连同嵌套工作区一起归档归档工作区上一步克隆克隆到文件夹克隆到主机的主目录（~）关闭左侧标签页关闭其他标签页关闭右侧标签页关闭标签页复制文件路径复制恢复命令自定义切换主题放弃放弃未保存的更改？在面板中查找完成专注模式/路径/到/文件夹 或 ~/projects请选择文件夹操作会话已归档的工作区按项目分组按状态分组按时间分组文件导航工作区面板侧边栏分组分组与筛选标签页中断会话在做什么？描述一个任务派发派发并留在主页搜索项目、所有者、路径或分支按仓库所有者分组其他项目没有匹配的项目草稿搜索本地分支默认分支没有匹配的本地分支项目工具项目主机主机所有主机离线智能体工作树其他位置…管理项目…待查看更多操作试用演示上一轮回复回复会话填写理由并拒绝显示全部分组新建终端切换审阅切换终端工作区标签新建窗口下一步下一个标签页下一个待处理的工作区下一个工作区无项目项目之外没有最近的会话选择主题确认设置选择项目选择默认智能体暂无可用智能体暂时无法获取配对码添加自己的项目，或在下一步试跑示例。首个任务运行示例任务Kaji 演示智能体会在这台主机上创建并总结一个临时项目，无需账号或 API 密钥。运行任务填入示例概括这个项目的用途和运行方法，不要修改任何文件。此任务会使用你的服务商账号，可能产生费用。请先完成设置，在首页确认附件或会话数量后再发送。默认智能体欢迎使用 Kaji打开在新窗口中打开面板父文件夹用手机上的 Kaji 或 Paseo 扫描配对码，离开电脑也能跟进会话。已置顶置顶工作区请按键…上一个标签页上一个工作区已停用未安装就绪提供方设置正在读取会话历史…录制快捷键重新加载会话重命名搜索仓库或 owner/repo请输入仓库GitHub 仓库全部重置恢复默认该会话没有可用的恢复命令在文件中显示搜索文件正在搜索文件…搜索快捷键选择全选显示更多跳过根据会话历史推荐克隆文件夹新建文件夹ClaudeGhostty午夜纯黑主题锌灰取消分配未分配有未提交的更改撤销完成、稍后处理或归档部分本地文件未能检查新功能键盘快捷键主页（原 Bots）保留旧快捷键已复制会话链接复制会话链接已归档提及命令和提示词技能Issue 和拉取请求机器人新建机器人新建机器人群组持久化 AI 队友创建拥有独立 Soul、Memory、工作项、只读巡检建议和外部连接器的机器人。主页工作项记忆与人设访问记忆连接器与权限暂停恢复已暂停巡检建议巡检发现的建议暂无待处理建议，点击「巡检建议」进行只读扫描。采纳忽略需要你确认目前没有需要你处理的问题。进行中等待中计划中已关闭回复并唤醒该机器人...发送回复交给我处理转交机器人关闭给这个机器人发消息...发送新建工作项工作项标题...添加人设 (SOUL.md)记忆 (MEMORY.md)整理记忆记忆已整理记忆已经很整洁，无需改动撤销上次记忆修改记忆主题能力技能 (skills)权限模式执行前询问允许编辑文件自动模式完全自主外部连接器添加连接器轮换密钥新的 Webhook 签名密钥（仅展示一次）谁可以提问仅你可以向此机器人提问。允许访问仅限本人成员发消息，输入 @ 提及机器人或 @all...直接发消息开始多机器人协作，或输入 @ 指定成员 / @all 全员回复。从零创建24 个模板从目录导入全部编码发布支持规划运维使用模板名称标识 (@handle)职责说明源目录路径扫描目录导入机器人（定时任务默认暂停）将会导入保留在原处（永不导入敏感凭证）创建机器人群组机器人启用机器人在侧边栏显示机器人并运行巡检和记忆整理。关闭时不会删除磁盘上的机器人目录。默认权限模式默认巡检间隔默认记忆整理频率每天每周关闭留空则自动生成可选：粘贴来自其他机器人工具的回复...主题标识Markdown 笔记内容...技能标识技能说明 (SKILL.md)...#频道名 或 org/repoU12345 或 @用户名显示名称机器人实时对话新对话派发隔离 Worker开始巡检中…它的事项、建议、连接器和访问规则都会被删除，文件夹保留在磁盘上。群聊记录会被删除，成员机器人保留。清空聊天记录？交给独立 git worktree worker 的编码任务...活跃 Worker机器人目录转交机器人...复制关闭打开完整对话全部机器人已跳过密钥已脱敏行数已保存 SOUL.md已保存 MEMORY.md已恢复上一版 MEMORY.md复制链接管理成员请先创建机器人后再添加成员。机器人设置巡检周期记忆整理群组可选的工作区标题创建隔离 Git Worktree在独立分支上运行此会话，不影响主工作目录feat/my-task（留空则自动生成）初始提示词（可选）描述此工作区会话的首个任务...提供商 ID启动命令服务器 ID守护进程版本宿主机器源目录目标目录同步切换提供商移除泳道任务集成通过 gh CLI 从当前活动仓库自动加载。在 Kaji 守护进程主机上配置 LINEAR_API_TOKEN，即可在 GitHub Issues 旁显示 Linear 任务。刷新 Linear 任务在守护进程主机上配置 JIRA_BASE_URL、JIRA_USER 和 JIRA_API_TOKEN，即可显示 Jira 任务。刷新 Jira 任务克隆 GitHub目录Worktree查看项目结构审查 Git 差异测试权限审批流程停止并发送消息已离开队列复制为新草稿已取回草稿有新输出立即发送移除排队消息移除附件PR 标题PR 描述草稿 PR正在读取更改正在读取提交重试没有及时响应此工作区暂无 Git 提交推理当前平台不支持内置 WebViewSTT 接口地址TTS 接口地址推送令牌Webhook 地址文件关闭窗口编辑重做剪切粘贴视图切换全屏群聊设置回复模式主控协作全员回复仅 @提及主控机器人自动分配机器人互转上限关闭@all唤醒群内所有在线机器人回复回复转入单聊清空对话正在回复...主控共享目录智能协作对话工作项共享记忆设置与成员设置只读归档保留历史对话、共享文件与转入单聊，暂停在群内发消息。该群聊已只读归档。可在「设置与成员」中恢复发言，或直接转入任意机器人单聊。群共享记忆 (SHARED_MEMORY.md)群共享文件暂无共享文件。你与群内机器人可将方案、清单或笔记保存在此目录。文件名.md输入共享文档或 Markdown 内容...接力暂无群工作项。机器人在群聊中创建的任务与待确认事项会汇总在此。主机器人主设为主机器人可统筹其他机器人、按需新建专家并直接为你创建和发起群聊。默认主机器人未指定已复制回复朗读从此处分叉回退到此处显示消息跳到最新已复制消息编辑后重新发送重新发送正在修改已发送的消息。发送后，对话中它之后的内容会被移除，文件保持不变。重新发送这条消息？对话中它之后的内容会被移除，文件保持不变。正在进行的工作会停止。对话中这条消息之后的内容会被移除，文件保持不变。那条消息已不在对话中。再次发送会作为新消息发出。这个会话还有排队的消息，请先发送或移除它们。查看差异调整工作区窗格大小复制 URL交互式终端清除捕获显示或隐藏值删除标签每日安全审查运行测试并报告回归# 群组共享记忆\n\n- 记录本群组所有机器人共享的决策、约定和上下文。例如 npm install正常不可用出错本地记录这台电脑上未登录未安装未报告用量配额登录已过期，请打开会话或重新登录。提供商限制了读取用量的频率无法从提供商读取用量远程桌面关闭远程桌面拖拽模式：拖动时按住鼠标滚动模式：拖动即滚动滚动拖拽键盘关闭提示正在连接…取消传输文件已传到对方电脑的桌面文件已存到“下载”文件夹正在控制已断开开启远程控制在电脑上请求授权重新连接这台电脑上的 Kaji 需要更新才能远程控制这台电脑不支持远程控制这台电脑没有开启远程控制这台电脑还没有允许屏幕录制或辅助功能输入要发送的文字正在被远程控制断开正在被远程控制允许远程控制已配对且有管理权限的设备可以查看这台电脑的屏幕并操作鼠标和键盘允许会话操作这台电脑会话和 Bot 可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点屏幕录制辅助功能：鼠标和键盘已允许未允许无需授权请求授权结束远程控制设计新建设计网页应用原型幻灯片项目风格沿用原风格描述你想设计的内容、目标用户和关键操作。描述新版要修改的地方…生成设计生成新版在项目中实现让会话修改项目代码？手机宽度全宽点选元素运行原型脚本刷新设计编辑 HTML等待会话生成文件无法预览该 HTML 文件。会话已停止，未生成该文件重试该文件已不在工作区中。取消选择风格类型设计文件OpenDesign 风格想设计什么？工具暂无 HTML 设计文件Logo产品名称、用途和风格。参考图片请写出它在工作区中的路径。显示页面显示图标导出图标这个页面里没有可以制作成图标的 Logo。程序坞任务栏绘图区域必须是 0 0 1024 1024。背景层缺失或为空。图形层缺失或为空。背景没有铺满整个正方形。图形碰到了边缘或圆角。图形超出了所有 Android 手机都会显示的范围。16 px 时图形与背景几乎无法区分。后退前进终端工具窗口隐藏终端全部全局搜索要设为此项目后续会话的规则吗？不需要审阅为规则执行依据额外说明MCP 服务器提供商还会自行读取 CLAUDE.md 等文件，这里不列出。应用于以下范围的新任务所有主机当前项目当前主机新建规则原规则建议正文理由采纳并用于后续任务拒绝稍后审阅原规则已变化，请重新选择后对比。任务规则停用启用前往相关设置主要任务中断条件预期变化跳转目标验收步骤默认运行中失败只读实测结果或测试记录通过未通过待验收验收交付原稿添加状态历史版本保存验收结果设计或接收人已变化，请重新打开核对。星港地图任务手册自由探索星门广场项目档案馆招募庭院调度观测台钟表工坊信号站制作台CEO，欢迎回到星港。挑个项目，或者去工作室招募团队吧。为下一次任务选择仓库，也可以把新项目加入档案馆。和员工交谈、招募一位专家，或创建协作小组。找到需要你拍板的团队，检查交付后再做决定。和员工对话、审阅变更，或直接动手改进产品。安排下一班工作，或为重复任务设计工作流。连接电脑、配置团队模型，或调整操作偏好。返回星港探索进度星港探索者指令选择目的地交谈主机点击角色或按 F 交谈，WASD 行走，Q/E 转向。前往查看详情产品工作室会话档案资源账本装备小队路线通信七枚失落的星晶走近各地的金色星晶，集齐七枚唤醒飞行伙伴。星晶已拾取星羽加入了队伍跳跃主机工具WASD 移动    Q/E 转向    空格 跳跃    M 地图星港公会的委托要做点什么？先去档案馆选项目，再找露娜组队吧。选定据点选定队长到制作台找肯准备委托听取小队汇报确认派遣小队演练模式会在电脑上创建小队和工作区，不修改项目文件。启动时打开主机工具启动时进入星港下一个上一个月夜庆典晨钟响起再接一单去星门广场找米拉为星港筹备一场月夜庆典。请分工并汇总小队的策划方案。体验月夜庆典委托海滩日落白昼西码头海风湾彩色小屋向西走向东走展开星图庆典灯火已解锁游戏展厅策划演示路线，确定展示重点和体验目标。IP 画廊整理角色立绘、世界观和展陈方案。互动演示制作可操作的演示版本，验证核心体验。发行运营商务会议室咖啡厅品牌前台研发进度台查看当前项目进度和待验收的工作。游戏策划设计玩法、关卡路线和试玩验收标准。角色原画设计角色造型、配色和原画设定。客户端实现操作、玩法和客户端表现并验证。服务端实现服务逻辑，在本地验证接口与数据一致性。测试机房复现问题，执行回归测试，记录结果和风险。3D 与动画制作模型、绑定和动作，检查导出结果。设备实验室验证各设备的输入、画面和性能。构建中心版本验证检查本地安装包、版本与完整性。录音棚编排配音台本、音效和混音方案。试玩区试玩当前版本，和同事讨论体验。导入桌面应用 OAuth JSON选择从 Google Cloud 下载的桌面应用客户端 JSON。前往 Google 授权断开本机连接管理 Google 授权云端硬盘 · 文档 · 表格 · 幻灯片查看文件信息，创建文件或文件夹查看邮件头，管理草稿，确认后发送查看和创建自己日历中的活动请在浏览器中完成授权请选择有效的 Google 桌面应用 OAuth 客户端 JSON。授权未完成或已过期。请重新连接并允许所选权限。无法访问系统安全存储。请检查必填内容、收件人或开始时间。请求失败。重试写入前请先到 Google 核对结果。请检查 Google Cloud 中的 API 启用状态和账号权限。草稿已变更或不可用，请在 Gmail 核实。处理中…暂无记录标题新建文件夹开始时间 · YYYY-MM-DD HH:mm时长（分钟）收件人邮箱邮件主题邮件正文保存到 Gmail 草稿箱核对邮件确认发送邮件已发送已保存到 Gmail 草稿箱已创建 · 在 Google 中打开仅移除本机连接？已有 Google 文件和草稿会保留。Meet 链接可能稍后才会显示在日历里。Kiln + Stage · 建模与动画Stage 导出 MP4在文件夹中查看 MP4NSGo Stage · 影片封面影片封面未找到渲染器，请安装包含 kaji-stage 的桌面版。从模板新建星环街机角色场景打开 GLB查看 3D 模型正在加载模型…无法显示此 GLB，请使用资源内嵌的有效模型。无法读取模型文件。工作区预览上限为 16 MiB。请在设计部打开本机副本。GLB 文件不能超过 128 MiB。当前无法渲染 3D 模型。放大缩小重置视角构建或检查本机文件Kiln 源文件 · GLB · glTF · OBJ · STL请先在本机安装 Kiln，再重新打开建模室。请选择 Kiln 场景、CAD、雕刻、装配源文件或支持的模型。建模需求填入设计派单使用 Kiln 制作该模型。先读 kiln spec scene，在 assets/kiln 的新子目录编写可编辑源文件和材质。检查源文件，导出 GLB 并执行 check、inspect 和 views。交付源文件、GLB、六视图的路径与三角面、材质、绘制次数，不覆盖已有资产。可编辑的 Kiln 源文件、通过检查的 GLB、六视图与模型统计查看源文件打开成果目录另存 GLB重新构建三角面材质绘制次数构建超过 5 分钟。已取消构建六视图验收GLB 已保存本机建模练习模式不会执行真实建模派单。公司立项1F 立项 → 2F 策划 → 4F 美术 → 3F 开发 → 5F 测试、发行、运维、客服、数据 → 1F 财务确认立项并排队长期目标长期目标（选填，结算时增加一次分析）长期目标最多 500 字。结算时总经理会分析一次，计入本轮预算。发布、结算和下轮立项均由你审批。仅结算本轮总经理建议经营轮次目标已达成暂缓立项下一轮计划累计已上报费用下一轮已立项下一轮预算 USD（必填）沿用当前项目、团队和检查命令。批准后立即排队，发布和结算仍需你确认。结算并批准下一轮读取未关闭议题已暂停每日演练公司运营晨会待处理知识库预算公司月预算 · 美元部门月预算 · 美元每日轮次上限今日已用轮次未报价轮次留空取消上限，美元费用在每轮结束后更新。保存预算预算已保存搜索近期决策导出源码 ZIP加入待办已加入待办有项目需要你处理项目复盘已完成暂无待处理事项暂无匹配记录预算暂停负责人冲突受阻进行中待审批提案排队中交给总经理内部交接自动审批，各阶段按设定次数返工。除非预先批准，发布候选和结算由你审批，不自动发布。请选择 Git 项目，填写检查命令，并设置美元预算或轮次上限。总经理审批收回托管停止当前工作，保留已有成果。此项目后续每个阶段都由你审批。已改为逐阶段人工审批等你审批已要求返工经营报告暂无托管项目早会计划经营日报每周复盘当前进展项目预算 USD（或设置轮次上限）请先切换到单个主管，再开启托管。检查通过费用未确认的轮次取消本阶段及后续阶段总经理负责立项，同配置的部门主管优先接单。逐项验收后交接，不自动发布。加入队列排队中暂停排队已暂停恢复排队加急延后撤单交接留言调度异常协作网络财务复盘未计价总经理重启后续接安全断点补齐空缺主管（最多 7 人）项目 / 来源交付部门负责人状态 / 成本项目预算 USD（留空不限额）经营分析平均交付返工财务部人事部行政部核对项目支出、预算差额和缺失凭证核对团队编制，制定招聘和培训计划安排办公资源、采购计划和内部服务主持立项，确定负责人、预算和验收标准查看项目进度和评审结论制定玩法规则、关卡流程和验收标准制作交互原型，标注状态与反馈评估技术风险和实现成本划分版本范围和里程碑整理访谈和试玩证据编写剧情分支和角色对白跟进制作清单与依赖安排迭代和人力排期制定质量门槛与验收用例评审方案，记录取舍和待办试玩原型并收集反馈追踪构建与联调状态优化引擎、内存和渲染管线验证材质、着色器和美术工具实现客户端功能并运行回归测试实现服务端接口并验证容量测量帧时、内存与性能瓶颈开发编辑器与自动化工具验证平台兼容性与输入适配检查流水线和构建产物复现延迟、断线与同步问题联调客户端与服务端接口验证多人联机体验查看美术作品和制作进度绘制镜头分解与演出节奏绘制角色原画与三视图制作场景模型、拓扑和贴图制作粒子特效与技能演出检查渲染队列、采样和成片采集动作，修正骨骼与关键帧绘制界面组件和交互状态整理资源版本和引用关系制作音效并检查混音层次录制对白，检查底噪与电平审看动画节奏和镜头衔接监控验收和发行准备进度按需求验收并记录阻塞缺陷制作商店截图与宣传素材编写自动化测试并复查失败准备候选包、更新说明和回滚方案分析使用数据与目标偏差规划渠道活动与投放素材复现设备问题，起草客服答复核查运行指标和故障恢复流程检查合规要求和发行风险评审上线条件和阻塞项收集玩家反馈和可用性问题桌面宠物暂时隐藏桌面宠物设置…侦察员工匠飞行员创始人Dock 图标冰蓝薄荷日落紫藤午夜原版轮次上限每轮可用轮次，含失败轮次（可选）设计验收开发前执行（可选），例如 kiln check assets/ship.glb美术总监游戏制作人独立质检通过返工需确认试玩评审试玩命令（可选），三方各达 8 分才通过项目信号只读命令，例如 gh issue list --limit 20检查通过的发布由总经理签收预批准轮数按同一预算自动续做的轮数，0–10每阶段返工次数交付到项目项目分支代岗阶段已用轮次部门负责人模型例如 engineering=codex/gpt-6.3-astra, design=claude单轮超时分钟，默认不限检查超时监测信号每隔几小时重读信号，0–168创建草稿 PR推送分支并创建草稿 PR？正在创建草稿 PR…重试创建草稿 PR查看 PR待你执行的外部操作待处理执行中已完成失败已忽略执行按原样执行这条命令？忽略外部操作游戏工作室从玩法策划、研发、美术到发行。软件公司从产品规划、研发、设计到上线。设计公司把客户需求变成品牌、网站和营销活动。内容工作室制作并发布视频、文章和播客。产品展厅规划演示路线，确定重点功能和目标。客户案例整理客户故事、截图和成效。体验沙盒制作可运行的演示，验证核心体验。产品规划产品中心查看路线图进度和评审结论产品管理编写需求、用户故事和验收标准原型设计制作流程原型，标注状态与反馈技术统筹评估技术风险、工作量和系统设计路线图规划划分版本范围和里程碑用户研究整理访谈、反馈和使用数据需求文档撰写规格说明、边界情况和验收要点项目协调跟进需求与跨团队依赖迭代规划安排迭代和人力排期质量规划制定质量门槛与测试用例评审室评审方案，记录取舍和待办创意休息区交流初步想法并收集反馈研发工程研发中枢追踪构建与集成状态平台架构设计公共模块、数据模型和接口设计系统实现公共组件、设计变量和主题前端实现页面和功能并运行回归测试后端服务实现接口并验证容量性能实验室测量延迟、内存和查询性能开发工具开发内部工具与自动化平台适配验证系统、浏览器和设备兼容性构建与持续集成检查流水线和构建产物安全工程检查认证、密钥和依赖安全联调室联调前后端接口结对编程室结对攻克难点并审查代码设计设计展廊查看设计稿和制作进度产品设计梳理用户旅程、页面和流程界面设计设计版式、配色和字体插画与图标绘制插画、图标和空状态动效设计设计转场和微交互设计研究验证设计、对比度和无障碍视频制作制作演示、教程和功能导览视频界面文案撰写界面文案、帮助说明和错误提示资产管理整理资源版本和引用关系声音与触感设计提示音和触感反馈录音棚录制配音，检查底噪与电平演示室审看演示并收集设计意见测试发布发布中枢监控验收和发布准备进度验收测试按需求验收并记录阻塞缺陷应用商店页准备截图、介绍文案和预览视频自动化测试编写自动化测试并复查失败发布管理准备候选版本、更新说明和回滚方案产品分析分析使用数据与目标偏差产品营销规划发布宣传和渠道素材客户支持与设备实验室复现客户和设备问题并起草答复稳定性保障核查服务健康和故障恢复流程合规审核检查隐私、许可和发布风险发布评审评审上线条件和阻塞项内测实验室收集内测反馈和可用性问题提案展厅规划提案流程，确定亮点和目标。获奖作品廊整理过往案例、案例视频和获奖作品。概念实验室快速制作样稿，验证核心创意。策略规划客户中心查看客户项目进度和评审结论客户策略把需求拆成目标、受众和验收标准概念设计构思创意方向和情绪板创意总监确定创意方向、工作量和风险客户规划规划阶段、交付物和里程碑受众研究分析受众、市场和竞品资料品牌叙事撰写品牌故事、语气和口号项目支持跟进客户需求和审批人员调配按项目和截止日期调配人手质量规划制定质量门槛与检查清单提案室预演提案并记录意见工作坊开展工作坊并收集客户意见制作执行制作中枢追踪制作物和交付进度网站开发开发官网、落地页和专题页设计技术制作互动和沉浸式原型前端实现实现页面和组件并运行回归检查内容系统与集成配置内容管理系统、表单和第三方工具性能实验室测量加载时间和页面性能制作工具搭建模板和自动化流程平台适配验证浏览器、设备和邮件客户端构建运维检查流水线和构建产物托管与无障碍检查托管、隐私和无障碍联调室联调内容、代码和埋点原型实验室试用互动原型创意制作作品展廊查看作品和制作进度品牌形象设计标志、配色和品牌规范插画绘制插画、主视觉和图标三维与包装制作产品模型和包装设计动态图形制作标志、标题和社媒短片动效制作实验室检查渲染、打样和印刷输出摄影策划拍摄并修图版式与字体设定网格、字体和页面版式资产管理整理素材版本、授权和引用声音设计制作配乐、音效和混音录音棚录制配音，检查底噪与电平放映室审看成片和节奏验收交付交付中枢监控审批和交付准备进度校对审稿对照需求校对并记录阻塞问题作品集与案例撰写案例介绍和作品集页面自动化质检自动检查链接、设备和埋点交付打包终稿、交接说明和回滚方案活动分析对比活动效果与目标公司营销推广公司作品并开拓新业务客户支持与设备实验室在设备上复现客户问题并起草答复客户运营跟进已上线项目、长期合约和修复品牌合规检查品牌规范、版权和披露要求客户评审评审交付物并记录客户签收反馈实验室收集用户反馈和可用性问题首映厅规划首映片单，确定看点和目标。作品库整理往期系列、片段和高表现作品。样片工作室制作短样片，验证核心形式。编辑部编辑中心查看选题进度和评审结论选题策划确定切入角度、受众和验收标准形式设计设计节目形式、板块和系列结构总导演确定系列方向、人手和风险发布日历安排各期内容和发布日期受众研究分析受众兴趣和往期表现脚本创作撰写脚本、大纲和采访提纲制作助理跟进需求、信源和参考资料排期管理安排拍摄、人员和截止日期质量规划制定文风、准确性和审核要求编剧室拆解故事并记录待办创意休息区交流初步想法并收集反馈内容制作制作中枢追踪稿件、拍摄和交付进度制作流程规划导入、剪辑和交付流程图形模板制作标题、图表和缩略图模板剪辑剪辑正片并对照选题检查流媒体与托管配置订阅源、播放器和托管编码实验室检查码率、格式和播放制作工具搭建模板和自动化流程平台适配核对各平台规格和限制渲染运维检查渲染队列、文件和导出版权管理核清音乐、素材和图片版权审片室审看剪辑版本并记录修改意见直播实验室排练直播并检查设备后期制作作品展廊查看剪辑版本和后期进度分镜设计绘制镜头分解与节奏插画绘制插画、封面和主视觉场景与布景设计布景、背景和场景视觉特效合成特效、标题和转场调色为素材调色并统一镜头拍摄拍摄正片、采访和空镜标题与字幕制作标题、字幕和翻译素材库整理文件版本和引用关系声音设计处理人声、添加音效并平衡混音录音棚录制旁白，检查底噪与电平放映室审看剪辑版本和节奏审核发布发布中枢监控审核和发布准备进度事实核查核实观点、引语和数据并记录阻塞问题频道设计制作缩略图、横幅和社媒卡片自动检查自动检查响度、字幕和元数据内容发布定时发布并准备更正方案受众分析对比播放、互动和目标宣传推广规划渠道、简报和推广社区与设备实验室在设备上检查播放并起草观众回复频道运营监控订阅源、上传和频道状态规范与合规检查诽谤、隐私和披露风险首映评审评审发布条件和阻塞项观众实验室收集观众反应和困惑点选择语言设立公司公司类型楼层每个房间的专员员工使用的语言你的语言不限工作室公司新委托办公室默认团队人数托管单轮超时非托管的单轮不限时集群成员集群并行回合练习办公室开门时间各阶段负责人公司周期招募负责人时使用的名字只有可以管理此主机的设备才能更改公司设置。此主机的守护进程不支持公司设置，更新后即可更改。返回起身实时大屏查看雕塑查看立绘项目看板座位查看部门公司总览近看中央控制室控制室全层总览全部楼层当前楼层全部思考中待处理异常已完成输入指令或实时引导…输入要派发的任务简报…向所有活跃团队广播指令…派发任务全员广播召集会议调岗自动分配独立会话输入回复…回复批准复检无匹配员工点击 3D 角色或左侧列表成员指令已下达广播已下达已调岗对话已安装启用智能体安装失败。请检查包管理器和权限，或在主机上执行上方命令后刷新。仍未找到 CLI。请检查主机的 PATH，或在提供商设置里指定程序路径。登录检查登录状态已登录未能确认登录状态。请重新登录或测试连接。登录命令已完成。请测试连接以确认模型权限。请在智能体所在的主机上执行请在主机上通过智能体自身的登录流程授权，再测试连接。测试连接向所选模型发送一条简短的测试请求，可能产生费用。连接成功，模型已回复请求失败。请检查登录状态、模型权限和网络后重试。请求超时。请检查网络后重试。回复不符合预期。请检查登录状态和模型权限后重试。模型不可用，请刷新模型列表后重新选择。刷新模型失败。请检查登录状态，或选择已有模型。都市云朵咖啡馆繁花公园像素街机厅灯笼夜市黑胶音乐屋星河天文台电车站点白天夜晚进入回到街上按订单顺序调制饮品浇水会切换这格和上下左右的花，点亮全部九格。每次翻两张，找齐三对图案。买下小吃，刚好花完手里的零钱。从左到右弹出这段旋律。旋转轨道，把三颗星都对准正上方。已盖章再玩一次重试从头再来浓缩牛奶冰块樱桃面包披萨印章印章未能保存到本机。声音不可用任务任务验收处理请求已允许一次已拒绝已回答所有人部门召集会议新分支重新连接重新配对粘贴配对链接电脑添加电脑刚刚刚刚断开继续查看全文回答请求运行命令请求改文件问你一个问题计划等你确认等你验收失败了已始终允许已批准已验收下一个请求团队新对话全部等你进行中新结果失败已延后完成稍后正在工作置顶这里没有内容待发送最后在工作昨天周一周二周三周四周五周六周日丢弃这个任务？发消息拒绝并说明原因等你批准查看改动提交并推送合并让它修检查进行中立即插话排队选择文字存为规则从这里分叉从这条消息分叉？回到这里回到这条消息？照片拍照文件项目文件命令权限暂存草稿发给新会话本轮改动未提交已暂存隐藏测试忽略空白标为已看自己写说明只提交思考搜索打开网页运行命令派出子智能体今天验收昨天验收上一处下一处模型用时Token费用详情立即发送撤回编辑待发送搜索步骤其他进行中键盘评论提交本月花费给会话的指令显示全部改动范围没有终端要做什么？开始群发开会连接后发送选择项目选项查找人或会话新任务查找稍后分支上下文记忆部门改动提交与 PR更早任务单群聊运营招聘新机器人新群聊空闲会话新会话导入会话清理份数未推送未提交模型权限全部看板对比已归档分组与筛选选择没有正在对比的内容采用昨天代码会话连接正在连接局域网重试重新扫描地址移除电脑未设置模型服务接口类型按模型自动选择服务地址API key留空则沿用已保存的 key请输入这个服务的 key请先在提供商设置里配置模型服务，然后刷新。连接地址访问码留空则沿用已保存的访问码请先在提供商设置里配置 NSGo Bot 的连接，然后刷新。在终端里登录已登录未登录无法确认登录状态画布显示名称此工作区中没有正在绘画的集群。无法加载画布。节点运行中排空中更新中失败检查中…CPU内存负载1 分钟平均自动自动选择电脑下一个任务在此运行可以接收任务不接收自动任务：已关闭不接收自动任务：正在重启不接收自动任务：没有响应不接收自动任务：守护进程需要更新不接收自动任务：未与当前电脑连接Kaji 会查找最新版本，负载均衡器会把所有工作转到该版本。会话、终端和脚本继续运行，已有连接会重新连接。自动任务接收自动任务Kaji 会在最空闲的电脑上开始任务。这些上限为本机的其他工作保留余量。同时运行的会话CPU 上限内存上限保留的磁盘空间默认正在打开文档…此文档受密码保护或为旧版 Office 格式，无法显示。此文档没有离线副本。请更新此主机上的 Kaji 以保存 Office 文档。演讲者备注图表（无法显示）图片（无法显示）对象（无法显示）无法显示此幻灯片。无法显示此工作表。工作表值或 =公式编辑文本重新打开关闭的浏览器标签页上一条自己发送的消息下一条自己发送的消息",
+var textsZhHans = i18n.NewTexts("Kaji扫描电脑上显示的二维码来配对。用于语音输入消息，以及在会话中对话。把你说的话转成文字。连接同一网络中的电脑。简体中文语言跟随系统工作区项目会话历史定时任务自动化插件设置新建工作区打开项目命令中心搜索工作区、会话、项目或操作...搜索…  >动作  @会话  #PR  ,设置  label: host: is:archived没有匹配的命令筛选工作区...暂无工作区打开项目或创建 worktree 以开始使用编程智能体。全部标签清除标签筛选已固定进行中已归档切换侧边栏切换资源管理器本机已连接连接中...已断开尚未连接到守护进程已通过链接配对新主机连接出错添加主机配对设备移除主机使用电池需要更新重启守护进程停止守护进程启动守护进程切换主机对话终端编辑器审阅PR浏览器脚本仓库部署此工作区不能部署正在读取部署目标无法读取部署目标选择其他目标它写明要运行的容器镜像和目标：Kubernetes、Fly.io、Railway，或装有 Docker 的自有服务器。密码放在“密钥”里。让会话来写复制示例变更已应用未能完成变更部署可能仍在进行Kaji 的守护进程没有确认已停止。再次部署前请先查看运行状态。此工作区没有仓库视图有会话正在这里工作仍然继续会话正在工作，操作未执行文件在此期间有改动，未写入连接已断开。如果未提交的改动不见了，请查看最新的贮藏文件新建标签页关闭标签页向下分屏并排审阅关闭分屏启动中空闲运行中错误已关闭需要确认新建会话停止发送排队回退分叉归档重新生成标题这个标题是你设置的。Kaji 会根据第一条提示重新生成标题，不会保留你的标题。替换标题在其他主机上继续…在其他主机上继续主机没有已连接的主机。请在“设置 → 主机”中添加。移动复制此处的会话将变为只读，并链接到新的会话。此处的会话保持不变。正在统计改动…正在打包改动移动失败移动已取消取消移动重试会话必须空闲，且没有排队或等待回复的内容。会话所在的文件夹不是包含提交的 git 仓库。该仓库没有 origin 远程。包含 Git LFS 文件的仓库只能留在本机。包含 git 子模块的仓库无法移动。请先解决合并冲突。查看镜像到本地检出…镜像到本地检出本地检出此仓库的一个干净检出所在的文件夹选择…正在检查本地检出…实时一次持续跟随会话的提交和改动，直到你停止。修改本地检出会暂停镜像。复制工作区当前的状态。开始镜像实时同步中已应用一次镜像已暂停检测到本地修改改动过大，请先推送分支同步失败暂停继续停止镜像更多工作区操作分屏在外部编辑器中打开标签任务在自动化中打开拒绝检查未通过存在合并冲突落后于基础分支由此会话创建未找到，或当前登录账号无权访问已被限流，稍后重试无法读取状态删除复制新消息会留在队列中，直到上限被调高。调高上限继续一次新上限分钟轮tokens思考过程输出开始对话描述任务、使用 @ 引用文件或输入斜杠命令。让会话在这个工作区中执行任务...提供商模型模式思考深度添加附件语音输入停止语音听写 · 长按进入语音对话会话配置斜杠命令请求权限仅允许一次始终允许始终允许这条命令恢复询问拒绝聚焦注意力槽批准，或打开下一个工作区批准下一张上一张回到输入框打开输入理由并发送 = 拒绝并附上理由自动审查未能运行，此操作需要你确认。自动审查从不批准访问凭据或密钥文件。自动审查从不批准写入系统目录。自动审查从不批准以提升权限运行的命令。自动审查不可用，需要审查的操作将请你确认。可在设置中选择审查模型，或切换到完全访问以免被打断（风险更高）。运行有风险的工具前询问只读探索与规划自动批准安全操作，审查其余操作，仅在有风险时询问批准所有编辑和命令统一视图分栏视图未提交已暂存提交全部暂存取消全部暂存暂存取消暂存放弃更改提交输入提交说明...工作区干净添加评审意见作为 PR 评审发布解决重新打开已解决已过时已发送发送意见给新会话发送审阅意见给会话全部清除清除全部批注？显示意见全部本地PR暂无意见输入框引用到输入框已引用到输入框交给会话发给新会话发给…下一个文件上一个文件下一处改动上一处改动审查检查项所有适用的检查项开始审查部分仓库检查项无法读取请选择要审查其改动的会话已并入正在进行的审查正在审查改动…通过需要修改审查会话未给出结论就停止了发送给会话在差异中查看打开审查会话关闭会话空闲时发送审查者提示警告错误分支推送拉取获取全部分支提交历史Pull Request当前分支没有打开的 Pull Request创建 Pull Request检查项已创建 Pull Request文件更改新建文件刷新保存还原未保存从右侧资源管理器选择文件以编辑新建终端清空关闭终端配置方案后退前进刷新移动端视图输入网址（例如 http://localhost:3000）前往运行停止重启当前工作区未配置脚本运行或停止项目让会话配置无法加载 kaji.yaml 中的脚本项目暂无项目没有已归档的工作区添加项目选择一个项目目录路径名称Worktree 初始化命令共享目录工作区清理使用全局规则关闭自定义规则交付方式分支与拉取请求直接推送到主干自定义提示词交付提示词移除项目项目已保存暂无定时任务新建定时任务Cron 表达式提示词暂停恢复立即运行删除暂无会话记录导入通用外观主机提供商对话与分屏终端语音插件快捷键主题模式跟随系统浅色深色界面字号代码字号终端字体系统等宽字体终端字号与代码字号相同深色配色浅色配色Kaji光标方块竖线下划线光标闪烁从其他终端导入导入字体和光标；Ghostty 还会导入配色工作区标签行按 Enter 发送按回车发送消息，Shift+回车换行隐私发送崩溃报告报告发送到 Sentry，只包含应用版本、系统和 Kaji 出错的位置，不包含代码、提示词、终端输出、文件路径、项目名和主机名。登录 Tailscale退出登录正在连接 Tailscale…在 Tailscale 管理后台批准此设备请先登录电脑所在的 Tailscale 网络。使用 Headscale使用 TailscaleHeadscale 服务器地址在浏览器中继续登录后即可通过 Tailscale 连接手机。Tailscale 未连接主机网络本机网络这个配对链接里没有 Kaji 能连接的地址。请在主机上登录 Tailscale 后重新生成。这不是 Kaji 的配对链接。请扫描 Kaji 的设备配对二维码。扫描二维码配对链接复制链接就绪未安装添加自定义 ACP 提供商安装插件尚未安装插件保存取消创建确认关闭重命名固定取消固定在新窗口打开撤销归档工作区？此工作区有未提交的更改或未推送的提交，归档会移除其 worktree。此工作区有未提交的更改，归档会保留其文件夹和文件不变。正在等待守护进程的配对信息…已复制配对链接确认删除？此操作无法撤销。欢迎使用 Kaji统一原生界面，驾驭 Claude Code、Codex、OpenCode、Cursor、Kimi、Pi 及 ACP 编程智能体。打开项目体验交互式演示工作区连接显示二维码与端到端加密配对链接，供移动端扫码连接新建分支删除工作流用量配置与技能提示词隧道与多机互联会话自动化浏览器与电脑控制均未开启会话代码连接模型与权限工作树与清理集成设备守护进程关于本地更新选择 Kaji 源码…构建并验证仅更新后端（不重启界面）更新应用（重启界面）立即切换后端回退后端正在构建并验证…重启并使用回退原始版本等待任务空闲…正在检查…仅构建可信源码。需要连接由 Kaji 管理的本地服务。已验证已提交版本版本开源许可软件更新检查更新用量与配额实时查看各已启用用量源的限额窗口、计费池与本地守护进程 Token/费用汇总。刷新总会话数总 Token 数已记录费用尚未启用用量源，请在“插件”中开启用量源插件。配额历史Token缓存输入输出轮次费用模型项目这段时间没有结束的轮次。无项目默认模型更新这台主机后才能查看用量历史。资源没有正在运行的会话、终端或脚本。内存CPU名称其他会话终端脚本结束停止该会话当前的回合及其启动的所有进程。对话会保留。关闭该终端及其中运行的所有进程。停止该脚本及其进程组。内存不足，会话变慢磁盘空间即将耗尽机器负载过高停止隐藏直到恢复1 小时直到明天编写并运行 YAML 工作流：既可以是步骤列表，也可以是带状态转换、循环、人工审批闸门以及 cron／钩子触发的状态机。已保存工作流暂无已保存工作流，请加载示例或自行编写 YAML。示例 YAML审批门控示例YAML 工作流编辑器保存 YAML运行历史暂无运行记录。运行取消等待人工审批会话配置方案保存可复用的提供商、模型、模式、思考强度与系统提示词预设。新建配置方案配置名称（如 Go 代码审查员）系统提示词指令…应用已发现技能从当前工作区、~/.claude/skills、~/.codex/skills 及内置目录加载的 SKILL.md 技能。当前工作区未发现技能。语音、听写与双工对话语音设置已保存听写提示词并朗读回复。语音识别系统默认服务端（Whisper）本机（X-ASR）支持中文和英文，首次使用会下载模型和运行库。正在准备 X-ASR…X-ASR 已就绪，点击麦克风开始听写。当前平台不支持本机语音识别。双工语音模式（听写自动发送并朗读回复）优先使用麦克风 + 服务端 Whisper STT测试朗读停止播放网络隧道通过 Cloudflare Tunnel 或 Tailscale Funnel 将本地 Kaji 守护进程暴露为 HTTPS。启动隧道停止隧道多机互联与目录同步注册远程 Kaji 守护进程，监控在线状态与延迟并同步工作目录。添加主机全部探测主机名称（如 Mac Studio）守护进程地址（如 http://100.64.0.2:6767）暂未注册远程主机。推送通知管理已注册的移动端 Expo/Webhook 推送设备并发送测试通知。发送测试推送Kaji 测试推送通知工作正常。推送设备已注册暂未注册推送设备。插件设置自定义可执行文件路径（可选）全局对话搜索搜索对话，或用 provider:、file:、in:title、after:3d 筛选…输入关键词以搜索历史对话。没有匹配的对话。标题消息工具文件commit: 需要提交尾注（commit trailers），目前不会筛选任何内容在文件中搜索搜索文件内容…区分大小写全字匹配使用正则表达式输入关键词以搜索整个工作区。未找到结果。打开一个工作区以搜索其中的文件。正在搜索…正则表达式无效，已按文本搜索工作区标签新标签名称…为当前工作区分配标签打开的 Pull Requests暂无打开的 Pull Request。刷新 PR新标签页在文件中查找…替换为…替换全部替换显示 Kaji 主窗口退出 Kaji配置提交回答自定义补充说明（可选）…添加附件批准计划并执行提出修改意见输入修改意见…工具调用详情复制输出调用参数执行输出文件变更差异回退会话状态仅回退对话记录仅还原文件（Git 检查点）同时回退对话与文件立即回退已回退对话已回退文件已回退对话与文件子智能体模型浏览器跨提供商搜索模型名称或 ID…导入历史会话恢复会话最近PR 和 issueArena…开始演示稍后…没有可回退到的提示没有可导出的对话已开始新对话按标题、提供商或路径筛选历史会话…实时语音对话正在聆听…正在聆听…请对着麦克风说话语音听写已开启，但此设备不支持系统语音识别思考中…正在播报回复…结束语音静音 / 取消静音切换守护进程主机工作区详情名称状态这个工作区正在进行什么在应用中创建通过命令行创建由会话创建在其他设备上创建由定时任务创建由竞技场运行创建编辑项目快捷键一览仅归档（保留文件）归档并删除 Worktree仍然归档自定义可执行文件路径安装 / 更新安装日志输出附件预览标注图片方框箭头画笔编号备注撤销重做加入消息无法打开这张图片。开发者控制台检视 DOM列出链接清空执行已添加到消息添加到消息将错误添加到消息在当前 WebView 中执行 JavaScript 表达式，或点击「检视 DOM」。跨主机目录同步/本地工作区路径/目标工作区路径远程主机 ID 或名称（留空则本机同步）推送 →← 拉取正在同步…此工作区已归档，恢复后可继续开发。恢复工作区部分文件可能已被删除。在当前对话中查找…导出对话为 Markdown已复制对话 Markdown 到剪贴板展开复制 HTML已复制可视化内容的 HTML另存为…此可视化内容已不可用在浏览器中打开链接？打开工作进程无工作中后台工作空闲运行此会话的进程，由 Kaji 自动启动和结束。此会话当前没有工作进程，需要时会在下一轮启动。状态当前轮次版本进程所连守护进程守护进程是另一个构建。此工作进程完成手头工作后，下一轮会启动新的工作进程。上下文窗口明细输入 Token缓存命中 Token输出 Token预估费用立即压缩上下文正在压缩上下文…已压缩已自动压缩上下文窗口已满，已压缩压缩失败已取消压缩已用对话记录开始新会话智能体那边已没有这段对话的记录。此提供方不支持原生压缩改为开始一个新会话，并用这段对话的记录作为开头？当前对话保持不变。用交接开始新会话自动压缩已关闭自动压缩默认（关闭）关闭系统诊断信息复制诊断 JSON已复制诊断报告到剪贴板附加到对话复制相对路径重命名…在访达 / 文件管理器中显示存到这台电脑…存到此设备…松开即可附加文件图片与源码文件将自动上传并附加到当前会话CEO 工作室下班返回工位已下班验收标准怎样判断任务完成？退回修改已退回修改意见写明哪里不符合预期和期望结果交回原团队上次交付工作概况派发任务今日验收待验收当前环节为这个项目选择一名真实负责人全部任务演示交付文件展开报告收起执行中公司总览蜂群成员 · 2–64预算上限 · 美元分组人数 · 如 研发=5,测试=3组长预算或分组人数无效按已上报费用暂停新派单，执行中费用另计提高预算并继续调度增员调组换人撤回返工组名职能任务内容调整并发确认调整前置任务编号 · 逗号分隔恢复派单前版本恢复验收版本在新工作区恢复打开已恢复版本公司项目部门技术上页下页模型轮次平均用时失败率里程碑产品策划项目中心玩法策划原型设计技术统筹版本管理用户研究剧情策划制作助理排期管理质量管理评审室原型体验技术研发研发中枢引擎组技术美术客户端服务端与机房性能实验室工具组平台适配构建运维网络组联调室联机测试美术制作作品展廊分镜设计角色原画场景建模特效组渲染室动作捕捉界面设计资产管理音效组录音棚动画放映测试发行发行中枢验收测试商店素材自动化测试版本发布数据指挥中心市场推广客服与设备实验室在线运维合规审核发布评审玩家体验组长会后自动派单会议纪要项目经验再加组长人数和 1 轮纪要项目资料库持续检查发布工作流会议议题并发数预计模型调用轮次成员数为 2–64，并发数须在 1 到成员数之间。蜂群办公室Kaji 蜂群并行分工与交叉复核多次调用模型，额度消耗较高蜂群消息板交叉复核委托给 AGY并行分工与交叉验证 · 额度消耗较高请启用 Antigravity 插件并安装 agy启动蜂群实时大屏近七日验收最近更新楼层任务Go 堆内存暂无模型用量上报在岗工位楼层总览当前位置渲染帧率 · 近 30 秒尚未派发任务工位容量实时同步同步中已关闭楼层地图项目看板总裁办公室招聘员工员工姓名专业技能形象员工档案保存档案负责人固定工位跨部门交付会议 → 设计 → 研发 → 测试 → 验收 · Git 项目最多 3 名研发并行交接记录地面材质橡木岩板海玻璃绿植中庭布置展览区阅读区咖啡吧存入待办待办任务继续编辑确认删除请先保存这个部门正在编辑的任务。原项目或工作区不可用。验收命令执行检查中未运行检查交付后在工作区执行，例如 go test ./...检查通过检查未通过重新检查个文件从中断处继续服务商 · 留空跟随主管模型 · 可选开发任务待执行待汇总已汇总受阻依赖审查并提交拉取请求与 CI入职日期办公动态自动分配工位工位已满全体员工员工执行中待处理异常员工档案部门管理已验收阶段今日已上报费用（美元）待命待办暂无待处理事项全部产品修改委托部门历史团队装修日光夜间游戏研发中心公司总部产品部研发部发布部设计部会议室休息室前台数据部市场部客服部运维部安全部欢迎回来。各部门正在忙的事都在这里。怎么判断它有没有用？我来定指标、核对埋点并解读数据。要让谁知道它？我来写定位、上线文案和公告草稿，不会对外发布。用户会问什么？我来写常见问题、排障步骤和回复模板。怎么让它稳定运行？我来完善构建、CI、配置和监控，不会部署。哪里可能出问题？我来排查风险，能安全修的直接修，其余按严重程度列出。暂无任务前往这是给谁用的、要什么感觉？我来画流程、界面和视觉细节。今天要定什么？我来召集大家、权衡方案，并记下结论和负责人。歇一会儿。手头没活的同事都在这里，挑一位聊聊。休息中工作中还没有员工。去任意部门招一位负责人吧。我们要为谁解决什么问题？给我一个想法，我来组队。这次要做什么？我来拆任务、招人并检查成果。上线前必须保证什么？我来组织测试和准备发布说明。CEO 指挥台第一视角 · V俯视 · V点击移动或找员工交谈  ·  拖动调整视角  ·  WASD 行走  ·  F 互动招聘上限描述产品目标或提出修改要求委派团队练习目录演示团队 · 仅模拟工作真实员工沿用负责人的权限，可能产生模型费用。委派时聘用沿用当前工作区新产品正在招聘制作中负责人复核中等待 CEO 验收已停止已验收验收里程碑与员工交谈停止任务里程碑产品达成 · 四个部门的里程碑均已验收团队工位直接在选中目录工作新建独立工作树等待交接委派第一个任务，开启公司的第一段历程。会话调度主页更多空间会话调度大盘与看板统一监督并行 Worktree 任务、处理待审批阻塞并一键采纳胜出方案。活跃任务流看板视图清理并行竞技场运行中待确认待评审已完成活跃端口并行 Worktree 对比组采纳胜出分支进入工作区已合并不活跃本地改动占用大结论大小活动名称统计磁盘占用立即执行规则全选工作区结论最近活动大小可回收Git原因没有可清理的 worktree已归档删除归档保留今天无改动PR 已合并长期不活跃已结束的定时任务已结束的竞技场分支手动选择主检出目录此项目已关闭清理未开启任何清理规则已置顶没有匹配的规则最近一小时内有活动会话运行中终端正在执行命令初始化运行中定时任务进行中另一个工作区正在使用此目录PR 尚未合并有未推送的提交有主检出目录中没有的本地文件其中另一个仓库有未保存的工作未能查完其中是否有其他仓库Git 状态未知已归档工作区已不存在重试保留的分支Git 保留了这些分支，因为它们尚未合并。删除后，仅存在于该分支上的提交将会丢失。待办进行中待评审已完成添加卡片标题提示词附加文件开始打开对话退回需要修改什么？通过编辑更多操作需要你处理运行中空闲启动中左移右移项目看板新建看板自动运行同时进行的卡片数看板设置名称提供方模型基准分支卡片通过时归档其工作区活跃优先排序隐藏自动化创建的工作区隐藏命令行创建的工作区隐藏其他设备创建的工作区折叠嵌套工作区展开嵌套工作区按项目分组搜索显示分支来源按标题筛选管理标签…嵌套子工作区按项目分组？待批准有提问额度通知并行 Worktree 竞技场请输入提示词以启动竞技场请先创建或选择一个基础工作区将同一条指令并发派发到多个独立 Git Worktree，对比结果后一键合并胜出分支。基准工作区 / 仓库输入要让多个并行会话同时攻关的需求或修复任务…添加赛道并发启动所有赛道已保存工作区环境变量设计模式点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给会话。捕获当前元素输入希望会话修改的视觉或交互细节…发送给会话端口未检测到正在监听的 TCP 端口预览工作区环境变量 (.env)自动注入到当前工作区的终端与脚本进程中。添加变量变量名变量值同步写入 .env 文件MCP 服务器无论使用哪个智能体，所有会话从下一轮起都能使用这些服务器的工具。${NAME} 会替换为同名密钥。供本项目的会话使用。它会替换设置中的同名服务器；关闭后，同名服务器也会关闭。没有 MCP 服务器添加 MCP 服务器编辑 MCP 服务器名称命令或 URL环境变量，每行一个请求头，每行一个仅限字母、数字、- 和 _，kaji 已被占用请输入命令，或以 http://、https:// 开头的 URL每行都需要名称和值测试正在测试…密钥以环境变量注入会话、终端和脚本，并在时间线、通知和工具结果中显示为 [REDACTED:NAME]。保存后无法再读取值。遮盖发生在 Kaji 内。会话打印出的值仍会被模型看到，因为提供方会先收到输出。暂无密钥添加密钥替换SECRET_NAME值输入时显示值仅限大写字母、数字和下划线过短的值会在任何出现之处被遮盖，包括普通单词。所有工作区项目工作区向右拆分向下拆分关闭窗格与下一个窗格互换均分窗格放大窗格已放大重置终端复制全部输出已复制松开以插入路径已退出重新启动连接已断开Issues暂无已加载的 Issue（需要已登录该仓库所在平台的 gh、glab 或 tea）创建 Worktree将失败检查交给会话修复访问控制已连接的客户端当前会话已配对设备暂无已配对设备在线离线撤销访问邀请设备所有者完全控制，包括访问权限与守护进程设置操作者运行会话、编辑文件和终端、管理工作区与自动化只读查看工作区、会话和守护进程状态自定义创建邀请复制链接已复制邀请链接待使用的邀请取消邀请当前会话无权管理访问本机直连桌面应用移动应用浏览器命令行MCP 客户端外部智能体（MCP）没有已连接的外部智能体连接外部智能体（MCP）…名称笔记本上的 Claude Code只读查看工作区、会话、定时任务和对话受监督还可启动、发消息和停止在执行危险工具前请求批准的会话完全访问还可管理工作区、终端、定时任务和跳过批准的会话登录有效期创建登录监听地址隧道网络地址上的明文 http 会以未加密方式发送令牌。请使用隧道或回环地址。请立即复制命令：令牌只显示一次。Claude CodeCodex CLI在运行 Codex 的 shell 中保持导出 KAJI_MCP_TOKEN其他 MCP 客户端复制命令已复制已过期正在创建工作区…正在启动会话…正在发送提示词…加载更早的消息正在载入消息正在更新消息正在重新连接无法刷新会话历史记录。重试跳转到提示词还没有提示词标记为已读标记为未读待处理草稿进行中稍后处理已处理完成都处理完了现在没有需要你处理的事。稍后处理1 小时后3 小时后今晚明天下周无限期自定义…立即取回稍后处理至时间请选择一年内的未来时间。需要权限有问题待回答失败等待用量限制重置待审阅运行中正在写代码正在跑测试正在编译正在阅读正在执行命令等待中已推迟空闲静音通知取消静音保留在列表中，但不发通知1 小时直到明天始终通知已静音颜色无紫罗兰天蓝翠绿橙色粉色靛蓝青色红色琥珀蓝色通知启用通知在此设备上接收来自会话和终端的通知此设备上的所有通知均已暂停播放声音收到通知时播放声音提示音系统默认风铃铃声轻响选择文件…试听无法播放该提示音音量测试通知发送已发送未显示Kaji 通知已开启会话和终端会像这样通知你。事件会话需要权限审批、计划与提问会话出错当会话因错误停止时会话需要处理会话已完成当会话完成一轮回复时终端等待输入当终端中的智能体等待输入时终端命令完成当终端中的智能体完成时静音工作区的请求工作区或会话静音时，权限请求和提问仍会通知系统权限已允许已在系统设置中拒绝请在“系统设置 › 通知”中为 Kaji 打开通知。此平台不支持允许无法连接守护进程，请打开会话处理。该请求已被处理或已变更。智能体显示运行中或等待你处理的会话。实时活动在锁屏上显示运行中会话的标题在锁屏上批准显示较短的命令，并提供“仅允许一次”和“拒绝”显示较短的命令，并提供“仅允许一次”和“拒绝”，无需解锁手机即可点按，但仅在 Kaji 运行时有效等待批准等待回答已完成正在发送…未确认，请打开 Kaji 处理。Kaji 运行时有效没有运行中的会话会话工具为会话提供 Kaji 工具由 Kaji 启动的会话可以创建子智能体，并管理工作区、终端和定时任务。下一轮对话起生效。编排会话、消息队列和提供商工作区工作区、脚本和终端定时任务拉取请求电脑操作浏览器可视化回复会话在对话中展示的图表、表格和示意图跟随主会话默认提供商详情启用已停用可更新已是最新版本无法确定更新状态更新刷新模型检查更新诊断移除在选择器中显示的模型复制ACP 智能体筛选智能体添加已添加请输入配置方案名称MCP 服务器必须是 JSON 对象编辑配置方案编辑配置方案描述模型模式思考强度MCP 服务器（JSON）任务后台任务Shell监视心跳后台停止正在停止…归档已完成打开归档移除分离分离子智能体？前往工作区作为工作区打开父会话运行中空闲等待重置已完成失败已取消等待审批暂无活动等待中打开子智能体记录旁聊旁聊在旁聊中提问添加到对话在主视图中打开就这段对话提问快速提个问题，会话会继续工作。旁聊还没有回答先打开一个会话，再开始旁聊先打开一个会话，再压缩对话AnyTLS 服务器断开了连接，请检查 AnyTLS 密码。旁聊正在等待你的回答在分屏中打开切换会话分屏交换在主视图中打开取消分屏还没有消息。给这个会话发消息没有可以并排打开的其他会话Worktree 初始化运行中已完成失败待批准正在初始化此 worktree…Worktree 初始化失败。此仓库的初始化命令需经你批准后才会运行。详情运行初始化已链接已跳过：位于仓库之外已跳过：主检出中不存在已跳过：不是目录已跳过：未被 git 忽略已跳过：Worktree 中已存在已跳过：无法创建链接重新运行待批准的命令此工作区的 worktree 文件夹已不存在。此工作区已归档，其 worktree 已被移除。恢复 worktree工作区文件夹已不存在。此工作区所属的项目已不存在。源仓库已不存在，无法恢复 worktree。合并压缩合并变基合并自动压缩合并自动合并（合并提交）自动变基合并关闭自动合并已开启自动合并已关闭自动合并提交钩子失败推送被拒绝合并因冲突而暂停变基因冲突而暂停拣选因冲突而暂停存在未解决的冲突补充说明（可选）发送给交给会话修复重命名分支归档工作区交付交付这些工作？会话：新会话交付中批准作答停止让会话解决审阅改动提交并推送提交…发布把失败的 check 交给会话合并归档合并方式压缩合并合并提交变基合并Stash强制推送更多交付操作不是 git 仓库HEAD 处于分离状态需要先 rebase草稿无法合并已是最新没有改动没有 remote尚未推送在默认分支上已经打开正在提交…正在推送…正在合并…正在拉取…正在 rebase…正在 stash…已推送已提交已拉取已 rebase已 stash执行 Ship 主操作查看完整输出输出提交改动重整提交查看提交重整改动了代码重置到之前的 HEAD保留重置到之前的 HEAD？已保留重写后的提交基准分支关闭提交差异失败的任务此检查没有可用的失败任务日志在浏览器中打开将日志交给会话评审暂无评审或评论分支 vs base隐藏空白更改二进制文件不显示文件过大，无法显示差异超出大小上限，部分文件仅显示统计最近一轮轮次进行中还没有带检查点的会话轮次该轮次的检查点已不在仓库中共享工作树：本轮期间其他会话也在此运行，其改动也包含在内隐藏测试文件顺序顺序：目录树顺序：重要性应用更新后的文件顺序较大的生成文件改动未加载改动前改动后改动太多，此文件未加载加载差异只有测试文件有改动已更改的文件复制路径在编辑器中打开查看此版本只读，这次改动之后的内容已查看已变更折叠文件展开文件展开或折叠文件夹查看本轮改动动态还没有评审或评论正在加载动态…检查项添加到对话检出已过时已批准要求修改已评论回复输入回复（Markdown）发送回复标记为已解决重新打开评审评审总结（Markdown）评论批准请求修改提交评审评审已提交允许运行脚本打开的 Merge Requests暂无打开的 Merge Request。创建 Merge Request在此对话中运行看板卡片生成正在生成…生成提交说明提交说明（留空则自动生成）Pull Request 标题（留空则自动生成）描述你的改动（留空则自动生成）元数据生成用于生成工作区标题、分支名、提交说明、Pull Request 草稿和概要的模型与指令模型选择自动手动Kaji 会选择一个可用的快速模型选择 Kaji 使用的模型模型只使用这个模型。失败时 Kaji 不会改用其他模型选择模型返回时显示概要打开已安静五分钟以上的会话时，用一两句话说明进展到哪里概要指令应用于此主机上生成的所有元数据示例：使用简体中文。标题和提交说明的措辞保持一致。无法更新元数据生成设置自动审查当 Kaji 的安全规则无法自行批准时，用于审查自动模式下会话工具请求的模型。自动时使用元数据生成的模型审查模型小而快的模型能让审查在 10 秒限制内完成自动无法更新自动审查设置备用模型模型因额度用完、登录被拒或服务持续中断而停下时，由这里第一个可用的模型接着完成这一轮。换到其他代理的模型时，会把聊天记录交给它。添加模型上限等待你回复或电脑休眠的时间不计入。费用上限只对会报告费用的提供方生效；Claude 在一轮结束时才报告费用，所以单轮费用上限对它只提醒、不中止。其他提供方受时长、轮数和 token 限制。可用 kaji session limits 为单个会话单独设置。单轮时长上限超过后停止本轮单轮费用上限超过后停止本轮每个会话的费用上限达到后暂停该会话的下一轮，直到你调高上限子代理轮数预算用于其他会话创建且未指定预算的会话，用到 80% 时会提醒它子代理 token 预算子代理费用预算蜂群任务数代理用蜂群最多可以把工作拆成多少份。代理无法自行提高此上限。蜂群同时运行数一个蜂群最多同时运行多少个工作者，所有电脑合计。它们共用同一个提供方账号。关闭磁盘上的文件已更改文件已从磁盘删除本地内容已保留。请选择要保留的版本。打开的副本已保留。覆盖重新加载预览源码在文件中显示这是二进制文件，无法显示。这个文件是空的。此设备不支持网页预览。新建文件夹创建副本筛选文件...没有匹配的文件已新增已修改已删除已重命名未跟踪终端已完成终端等待输入智能体运行中智能体已完成智能体等待输入重命名终端终端名称在终端中查找查找无匹配下一个匹配上一个匹配从配置新建终端启动聊天会话空白终端终端智能体钩子显示终端中运行的 Claude Code、Codex 和 OpenCode 的状态并发送通知。会在它们的配置文件中安装钩子。工作区清理已合并的 PRPR 合并后立即删除对应的 worktree不活跃的工作区关闭不活跃时归档删除 worktree已结束的定时任务已结束的竞技场分支保留含有以下内容的 worktree任何本地文件未提交或未推送的改动未提交的改动编辑定时任务名称和提示词为必填项频率每分钟每小时每天 9:00工作日 9:00每周一 9:00每月 1 日 9:00每月最后一天 9:00自定义 Cron固定间隔仅由事件触发间隔时区目标每次新建会话已有会话（心跳）会话请选择接收提示词的会话提供方模型模式思考强度最大运行次数运行位置当前工作区每次新建工作区每次新建 worktree完成后归档运行前检查退出码 0 运行会话，2 跳过本次运行检查超时静默运行仅在会话请求时通知你Webhook关闭事件Webhook 运行上限达到后暂停该计划地址保存计划后显示仅限本机；外部发送方需先为守护进程开启隧道密钥显示一次重新生成请立即复制，之后不会再显示已显示过；重新生成会替换它已复制拉取请求触发条件有任何变化被合并收到评审或评论有新的 CI 结果由事件触发时，请选择 Webhook 或拉取请求事件触发已结束已暂停运行中失败已跳过静默已提醒已中断启动中正常无响应状态已停止由应用管理在应用外启动用户服务远程主机重启正在重启…停止启动退出后保持运行关闭 Kaji 后会话继续工作资源警告内存、磁盘或 CPU 不足时在侧边栏提醒。管理内置守护进程下次启动时生效会话运行时确认退出退出会停止运行中的会话或部署时需再按一次保持电脑唤醒关闭开启会话运行时正在保持电脑唤醒运行中的工作更新只会在这些工作结束后重启守护进程。终端在重启后保持打开。空闲、此功能需要更新版本的后台守护进程。请更新或重启守护进程后重试。每日更新重启次数当天超过此次数的守护进程重启会推迟到第二天。守护进程空闲后立即重启此应用需要重启守护进程才能完整工作正在等待运行中的工作结束…正在重启守护进程…上次未能启动；点击“立即重启”再试一次立即重启关闭立即重启守护进程？立即重启会停止以下工作：保留守护进程并退出作为登录服务运行由 launchd 或 systemd 在登录时启动守护进程，崩溃后自动重启，无需打开应用运行中的守护进程负载均衡器客户端和工作进程只连接负载均衡器，由它为每个连接选择守护进程承担所有工作，没有负载均衡器活动排空中更新中等待中失败负载均衡器把所有工作分配到这里负载均衡器不再分配工作到这里，脚本结束后退出正在启动，就绪后负载均衡器会把工作分配到这里最近一次更换守护进程更新此守护进程由启动它的应用更新这不是官方发布版本，不会自动更新正在检查新版本已是最新版本自动更新已关闭已选择本地构建，将保持不变即将进行首次检查立即更新排空回退停止脚本要排空此守护进程吗？负载均衡器会把所有工作转到同版本的新守护进程。会话、终端和脚本继续运行，已有连接会重新连接。负载均衡器会把所有工作转到上一版本，自动更新会跳过当前版本。会话、终端和脚本继续运行，但数据库保持新版本修改后的状态。日志查看日志守护进程日志暂无日志刷新复制日志已复制打开复制守护进程报告守护进程报告已复制命令行工具未安装此版本未包含安装卸载已安装 kaji 命令更新方式自动仅提醒关闭发布渠道稳定版测试版配对链接SSHAnyTLSAnyTLS 服务器或链接AnyTLS 密码证书指纹（仅自签名证书需要）电脑的内网地址配对链接或守护进程密码SSH 主机SSH 端口守护进程端口守护进程密码显示密码隐藏密码SSH 配置主机高级守护进程密码缺失或不正确或者把你的公钥装到主机上：这台电脑的 ~/.ssh 里没有公钥，先生成一个：安装 / 启动 Kaji正在设置…作为服务运行完成设置不支持该主机的操作系统或 CPU没有适用于该主机平台的 Kaji：请在 config.yaml 中设置 remote_install.url_template无法获取适用于该主机的 Kaji 正式版：请检查网络，或在 config.yaml 中设置 remote_install.url_template主机无法下载 Kaji主机的 sshd 禁止 TCP 转发（AllowTcpForwarding）主机密钥已变更：如属预期，请从 known_hosts 删除旧密钥SSH 无法验证主机密钥：请在终端里用 ssh 连接一次，查看原因SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置无法连接主机主机上有更新会打断的工作，未更新其守护进程主机上的 Kaji 比这台电脑上的新，请先更新这台电脑上的 Kaji设置 Kaji 失败会话和终端会继续运行此编辑器无法通过 SSH 打开文件夹此主机上的工作区无法通过 SSH 访问其他主机已连接设备本设备断开目录、git:owner/repo、Git URL 或 npm:包名插件来源运行已安装的插件已安装的插件是受信任且未沙箱化的代码，会在守护进程所在主机上运行。已安装内置运行中启动中失败已停止已关闭详情重新加载插件已重新加载插件已安装最近输出暂无输出钩子可在会话收到前改写或取消每条提示。可在自动审查或你看到之前批准或拒绝工具请求。完全访问模式下的会话不会请求权限。可让空闲的会话继续工作，最多连续 3 轮。检查更新更新已是最新有可用更新插件已更新仅 Git 和 npm 来源支持更新配色主题默认操作由会话打开重置视口复制浏览器主机名会话浏览器工具允许会话通过 browser_* MCP 工具打开、读取和操作浏览器标签页用量上限重置后自动继续Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续自动发送审查结果审查会话发现问题并结束后，在被审查的会话空闲时自动把结果发给它。仓库 kaji.yaml 中的 review.auto_send 优先自动压缩上下文回合结束后若会话的上下文窗口用量达到阈值，先用提供方原生的 /compact 压缩，再继续工作自动压缩阈值自动压缩说明摘要必须保留的内容静音取消静音已静音正在转写…语音模式交给语音助手会话语音助手提供商语言本地语音模型下载重试删除已安装使用中状态机示例备注编排技能未安装已是最新有可用更新安装更新卸载移除保留没有可归档的会话调整消息顺序移到队首上移下移移到队尾队列已更新，请确认顺序后重试。已从队列撤回恢复到草稿展开消息收起消息编辑该消息已在发送中等待发送分享到 Kaji主机现有会话新会话工作区消息搜索会话没有匹配的会话主机离线。消息会先等待，连接后自动发送。丢弃发送移除文件此版本的 Kaji 无法接收分享的文件附件还在上传，完成后再发送重试暂存提示词暂存的提示词删除暂存的提示词替换当前草稿？输入框中已有草稿，替换后这段文字将被丢弃。替换发送选项更多…更多对话操作在后台启动发送并新建会话引导进行中的回合消息已发送附件无法加入进行中的回合，消息已排队恢复提示词以文本粘贴引用在提示词中引用复制提示词链接已复制提示词链接已保存的提示词新建提示词编辑恢复默认内置本主机仓库已修改名称小写字母、数字和连字符标题描述模板变量字段添加字段移除字段标签类型选项，用逗号分隔默认值必填文本多行文本选项是或否数字新会话设置提示词启动会话时使用；留空则沿用输入框的选择沿用输入框的选择插入运行请先打开一个工作区再运行提示词另存为提示词…该提示词将从本主机删除，所有客户端都会失去它。你对这个内置提示词的修改将被丢弃。该链接的提示词只包含隐藏字符该链接指向的仓库无法识别请先打开一个项目再使用该提示词链接输入框全局不在输入时列表注意力槽审阅派发栏快速任务在任何应用中下一行上一行打开该行选择该行静音或取消静音转到派发栏完成并转到下一个详细程度聊天显示聊天中显示多少会话的工作完整折叠工具调用折叠轮次聊天大纲显示用于在提示词之间跳转的大纲已思考并Kaji 意外退出，这一轮没有做完查看轮次详情已重置可能已用完已达上限模型账号已达到用量上限取消重置后继续立即继续详情用量已恢复，已自动继续目标目标已暂停目标受阻目标已达上限目标等待用量恢复已达轮数上限，提高上限后可继续。已达 token 预算，提高预算后可继续。暂停继续清除目标先选择一个会话再设置目标/goal 不能带附件/goal <目标> 设置目标；/goal pause、resume 或 clear 控制目标撤销关于 Kaji添加项目会话归档该项目的工作区连同嵌套工作区一起归档归档工作区上一步克隆克隆到文件夹克隆到主机的主目录（~）关闭左侧标签页关闭其他标签页关闭右侧标签页关闭标签页复制文件路径复制恢复命令自定义切换主题放弃放弃未保存的更改？在面板中查找完成专注模式/路径/到/文件夹 或 ~/projects请选择文件夹操作会话已归档的工作区按项目分组按状态分组按时间分组文件导航工作区面板侧边栏分组分组与筛选标签页中断会话在做什么？描述一个任务派发派发并留在主页搜索项目、所有者、路径或分支按仓库所有者分组其他项目没有匹配的项目草稿搜索本地分支默认分支没有匹配的本地分支项目工具项目主机主机所有主机离线智能体工作树其他位置…管理项目…待查看更多操作试用演示上一轮回复回复会话填写理由并拒绝显示全部分组新建终端切换审阅切换终端工作区标签新建窗口下一步下一个标签页下一个待处理的工作区下一个工作区无项目项目之外没有最近的会话选择主题确认设置选择项目选择默认智能体暂无可用智能体暂时无法获取配对码添加自己的项目，或在下一步试跑示例。首个任务运行示例任务Kaji 演示智能体会在这台主机上创建并总结一个临时项目，无需账号或 API 密钥。运行任务填入示例概括这个项目的用途和运行方法，不要修改任何文件。此任务会使用你的服务商账号，可能产生费用。请先完成设置，在首页确认附件或会话数量后再发送。默认智能体欢迎使用 Kaji打开在新窗口中打开面板父文件夹用手机上的 Kaji 或 Paseo 扫描配对码，离开电脑也能跟进会话。已置顶置顶工作区请按键…上一个标签页上一个工作区已停用未安装就绪提供方设置正在读取会话历史…录制快捷键重新加载会话重命名搜索仓库或 owner/repo请输入仓库GitHub 仓库全部重置恢复默认该会话没有可用的恢复命令在文件中显示搜索文件正在搜索文件…搜索快捷键选择全选显示更多跳过根据会话历史推荐克隆文件夹新建文件夹ClaudeGhostty午夜纯黑主题锌灰取消分配未分配有未提交的更改撤销完成、稍后处理或归档部分本地文件未能检查新功能键盘快捷键主页（原 Bots）保留旧快捷键已复制会话链接复制会话链接已归档提及命令和提示词技能Issue 和拉取请求机器人新建机器人新建机器人群组持久化 AI 队友创建拥有独立 Soul、Memory、工作项、只读巡检建议和外部连接器的机器人。主页工作项记忆与人设访问记忆连接器与权限暂停恢复已暂停巡检建议巡检发现的建议暂无待处理建议，点击「巡检建议」进行只读扫描。采纳忽略需要你确认目前没有需要你处理的问题。进行中等待中计划中已关闭回复并唤醒该机器人...发送回复交给我处理转交机器人关闭给这个机器人发消息...发送新建工作项工作项标题...添加人设 (SOUL.md)记忆 (MEMORY.md)整理记忆记忆已整理记忆已经很整洁，无需改动撤销上次记忆修改记忆主题能力技能 (skills)权限模式执行前询问允许编辑文件自动模式完全自主外部连接器添加连接器轮换密钥新的 Webhook 签名密钥（仅展示一次）谁可以提问仅你可以向此机器人提问。允许访问仅限本人成员发消息，输入 @ 提及机器人或 @all...直接发消息开始多机器人协作，或输入 @ 指定成员 / @all 全员回复。从零创建24 个模板从目录导入全部编码发布支持规划运维使用模板名称标识 (@handle)职责说明源目录路径扫描目录导入机器人（定时任务默认暂停）将会导入保留在原处（永不导入敏感凭证）创建机器人群组机器人启用机器人在侧边栏显示机器人并运行巡检和记忆整理。关闭时不会删除磁盘上的机器人目录。默认权限模式默认巡检间隔默认记忆整理频率每天每周关闭留空则自动生成可选：粘贴来自其他机器人工具的回复...主题标识Markdown 笔记内容...技能标识技能说明 (SKILL.md)...#频道名 或 org/repoU12345 或 @用户名显示名称机器人实时对话新对话派发隔离 Worker开始巡检中…它的事项、建议、连接器和访问规则都会被删除，文件夹保留在磁盘上。群聊记录会被删除，成员机器人保留。清空聊天记录？交给独立 git worktree worker 的编码任务...活跃 Worker机器人目录转交机器人...复制关闭打开完整对话全部机器人已跳过密钥已脱敏行数已保存 SOUL.md已保存 MEMORY.md已恢复上一版 MEMORY.md复制链接管理成员请先创建机器人后再添加成员。机器人设置巡检周期记忆整理群组可选的工作区标题创建隔离 Git Worktree在独立分支上运行此会话，不影响主工作目录feat/my-task（留空则自动生成）初始提示词（可选）描述此工作区会话的首个任务...提供商 ID启动命令服务器 ID守护进程版本宿主机器源目录目标目录同步切换提供商移除泳道任务集成通过 gh CLI 从当前活动仓库自动加载。在 Kaji 守护进程主机上配置 LINEAR_API_TOKEN，即可在 GitHub Issues 旁显示 Linear 任务。刷新 Linear 任务在守护进程主机上配置 JIRA_BASE_URL、JIRA_USER 和 JIRA_API_TOKEN，即可显示 Jira 任务。刷新 Jira 任务克隆 GitHub目录Worktree查看项目结构审查 Git 差异测试权限审批流程停止并发送消息已离开队列复制为新草稿已取回草稿有新输出立即发送移除排队消息移除附件PR 标题PR 描述草稿 PR正在读取更改正在读取提交重试没有及时响应此工作区暂无 Git 提交推理当前平台不支持内置 WebViewSTT 接口地址TTS 接口地址推送令牌Webhook 地址文件关闭窗口编辑重做剪切粘贴视图切换全屏群聊设置回复模式主控协作全员回复仅 @提及主控机器人自动分配机器人互转上限关闭@all唤醒群内所有在线机器人回复回复转入单聊清空对话正在回复...主控共享目录智能协作对话工作项共享记忆设置与成员设置只读归档保留历史对话、共享文件与转入单聊，暂停在群内发消息。该群聊已只读归档。可在「设置与成员」中恢复发言，或直接转入任意机器人单聊。群共享记忆 (SHARED_MEMORY.md)群共享文件暂无共享文件。你与群内机器人可将方案、清单或笔记保存在此目录。文件名.md输入共享文档或 Markdown 内容...接力暂无群工作项。机器人在群聊中创建的任务与待确认事项会汇总在此。主机器人主设为主机器人可统筹其他机器人、按需新建专家并直接为你创建和发起群聊。默认主机器人未指定已复制回复朗读从此处分叉回退到此处显示消息跳到最新以下为新内容已复制消息编辑后重新发送重新发送正在修改已发送的消息。发送后，对话中它之后的内容会被移除，文件保持不变。重新发送这条消息？对话中它之后的内容会被移除，文件保持不变。正在进行的工作会停止。对话中这条消息之后的内容会被移除，文件保持不变。那条消息已不在对话中。再次发送会作为新消息发出。这个会话还有排队的消息，请先发送或移除它们。查看差异调整工作区窗格大小复制 URL交互式终端清除捕获显示或隐藏值删除标签每日安全审查运行测试并报告回归# 群组共享记忆\n\n- 记录本群组所有机器人共享的决策、约定和上下文。例如 npm install正常不可用出错本地记录这台电脑上未登录未安装未报告用量配额登录已过期，请打开会话或重新登录。提供商限制了读取用量的频率无法从提供商读取用量远程桌面关闭远程桌面拖拽模式：拖动时按住鼠标滚动模式：拖动即滚动滚动拖拽键盘关闭提示正在连接…取消传输文件已传到对方电脑的桌面文件已存到“下载”文件夹正在控制已断开开启远程控制在电脑上请求授权重新连接这台电脑上的 Kaji 需要更新才能远程控制这台电脑不支持远程控制这台电脑没有开启远程控制这台电脑还没有允许屏幕录制或辅助功能输入要发送的文字正在被远程控制断开正在被远程控制允许远程控制已配对且有管理权限的设备可以查看这台电脑的屏幕并操作鼠标和键盘允许会话操作这台电脑会话和 Bot 可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点屏幕录制辅助功能：鼠标和键盘已允许未允许无需授权请求授权结束远程控制设计新建设计网页应用原型幻灯片项目风格沿用原风格描述你想设计的内容、目标用户和关键操作。描述新版要修改的地方…生成设计生成新版在项目中实现让会话修改项目代码？手机宽度全宽点选元素运行原型脚本刷新设计编辑 HTML等待会话生成文件无法预览该 HTML 文件。会话已停止，未生成该文件重试该文件已不在工作区中。取消选择风格类型设计文件OpenDesign 风格想设计什么？工具暂无 HTML 设计文件Logo产品名称、用途和风格。参考图片请写出它在工作区中的路径。显示页面显示图标导出图标这个页面里没有可以制作成图标的 Logo。程序坞任务栏绘图区域必须是 0 0 1024 1024。背景层缺失或为空。图形层缺失或为空。背景没有铺满整个正方形。图形碰到了边缘或圆角。图形超出了所有 Android 手机都会显示的范围。16 px 时图形与背景几乎无法区分。后退前进终端工具窗口隐藏终端全部全局搜索要设为此项目后续会话的规则吗？不需要审阅为规则执行依据额外说明MCP 服务器提供商还会自行读取 CLAUDE.md 等文件，这里不列出。应用于以下范围的新任务所有主机当前项目当前主机新建规则原规则建议正文理由采纳并用于后续任务拒绝稍后审阅原规则已变化，请重新选择后对比。任务规则停用启用前往相关设置主要任务中断条件预期变化跳转目标验收步骤默认运行中失败只读实测结果或测试记录通过未通过待验收验收交付原稿添加状态历史版本保存验收结果设计或接收人已变化，请重新打开核对。星港地图任务手册自由探索星门广场项目档案馆招募庭院调度观测台钟表工坊信号站制作台CEO，欢迎回到星港。挑个项目，或者去工作室招募团队吧。为下一次任务选择仓库，也可以把新项目加入档案馆。和员工交谈、招募一位专家，或创建协作小组。找到需要你拍板的团队，检查交付后再做决定。和员工对话、审阅变更，或直接动手改进产品。安排下一班工作，或为重复任务设计工作流。连接电脑、配置团队模型，或调整操作偏好。返回星港探索进度星港探索者指令选择目的地交谈主机点击角色或按 F 交谈，WASD 行走，Q/E 转向。前往查看详情产品工作室会话档案资源账本装备小队路线通信七枚失落的星晶走近各地的金色星晶，集齐七枚唤醒飞行伙伴。星晶已拾取星羽加入了队伍跳跃主机工具WASD 移动    Q/E 转向    空格 跳跃    M 地图星港公会的委托要做点什么？先去档案馆选项目，再找露娜组队吧。选定据点选定队长到制作台找肯准备委托听取小队汇报确认派遣小队演练模式会在电脑上创建小队和工作区，不修改项目文件。启动时打开主机工具启动时进入星港下一个上一个月夜庆典晨钟响起再接一单去星门广场找米拉为星港筹备一场月夜庆典。请分工并汇总小队的策划方案。体验月夜庆典委托海滩日落白昼西码头海风湾彩色小屋向西走向东走展开星图庆典灯火已解锁游戏展厅策划演示路线，确定展示重点和体验目标。IP 画廊整理角色立绘、世界观和展陈方案。互动演示制作可操作的演示版本，验证核心体验。发行运营商务会议室咖啡厅品牌前台研发进度台查看当前项目进度和待验收的工作。游戏策划设计玩法、关卡路线和试玩验收标准。角色原画设计角色造型、配色和原画设定。客户端实现操作、玩法和客户端表现并验证。服务端实现服务逻辑，在本地验证接口与数据一致性。测试机房复现问题，执行回归测试，记录结果和风险。3D 与动画制作模型、绑定和动作，检查导出结果。设备实验室验证各设备的输入、画面和性能。构建中心版本验证检查本地安装包、版本与完整性。录音棚编排配音台本、音效和混音方案。试玩区试玩当前版本，和同事讨论体验。导入桌面应用 OAuth JSON选择从 Google Cloud 下载的桌面应用客户端 JSON。前往 Google 授权断开本机连接管理 Google 授权云端硬盘 · 文档 · 表格 · 幻灯片查看文件信息，创建文件或文件夹查看邮件头，管理草稿，确认后发送查看和创建自己日历中的活动请在浏览器中完成授权请选择有效的 Google 桌面应用 OAuth 客户端 JSON。授权未完成或已过期。请重新连接并允许所选权限。无法访问系统安全存储。请检查必填内容、收件人或开始时间。请求失败。重试写入前请先到 Google 核对结果。请检查 Google Cloud 中的 API 启用状态和账号权限。草稿已变更或不可用，请在 Gmail 核实。处理中…暂无记录标题新建文件夹开始时间 · YYYY-MM-DD HH:mm时长（分钟）收件人邮箱邮件主题邮件正文保存到 Gmail 草稿箱核对邮件确认发送邮件已发送已保存到 Gmail 草稿箱已创建 · 在 Google 中打开仅移除本机连接？已有 Google 文件和草稿会保留。Meet 链接可能稍后才会显示在日历里。Kiln + Stage · 建模与动画Stage 导出 MP4在文件夹中查看 MP4NSGo Stage · 影片封面影片封面未找到渲染器，请安装包含 kaji-stage 的桌面版。从模板新建星环街机角色场景打开 GLB查看 3D 模型正在加载模型…无法显示此 GLB，请使用资源内嵌的有效模型。无法读取模型文件。工作区预览上限为 16 MiB。请在设计部打开本机副本。GLB 文件不能超过 128 MiB。当前无法渲染 3D 模型。放大缩小重置视角构建或检查本机文件Kiln 源文件 · GLB · glTF · OBJ · STL请先在本机安装 Kiln，再重新打开建模室。请选择 Kiln 场景、CAD、雕刻、装配源文件或支持的模型。建模需求填入设计派单使用 Kiln 制作该模型。先读 kiln spec scene，在 assets/kiln 的新子目录编写可编辑源文件和材质。检查源文件，导出 GLB 并执行 check、inspect 和 views。交付源文件、GLB、六视图的路径与三角面、材质、绘制次数，不覆盖已有资产。可编辑的 Kiln 源文件、通过检查的 GLB、六视图与模型统计查看源文件打开成果目录另存 GLB重新构建三角面材质绘制次数构建超过 5 分钟。已取消构建六视图验收GLB 已保存本机建模练习模式不会执行真实建模派单。公司立项1F 立项 → 2F 策划 → 4F 美术 → 3F 开发 → 5F 测试、发行、运维、客服、数据 → 1F 财务确认立项并排队长期目标长期目标（选填，结算时增加一次分析）长期目标最多 500 字。结算时总经理会分析一次，计入本轮预算。发布、结算和下轮立项均由你审批。仅结算本轮总经理建议经营轮次目标已达成暂缓立项下一轮计划累计已上报费用下一轮已立项下一轮预算 USD（必填）沿用当前项目、团队和检查命令。批准后立即排队，发布和结算仍需你确认。结算并批准下一轮读取未关闭议题已暂停每日演练公司运营晨会待处理知识库预算公司月预算 · 美元部门月预算 · 美元每日轮次上限今日已用轮次未报价轮次留空取消上限，美元费用在每轮结束后更新。保存预算预算已保存搜索近期决策导出源码 ZIP加入待办已加入待办有项目需要你处理项目复盘已完成暂无待处理事项暂无匹配记录预算暂停负责人冲突受阻进行中待审批提案排队中交给总经理内部交接自动审批，各阶段按设定次数返工。除非预先批准，发布候选和结算由你审批，不自动发布。请选择 Git 项目，填写检查命令，并设置美元预算或轮次上限。总经理审批收回托管停止当前工作，保留已有成果。此项目后续每个阶段都由你审批。已改为逐阶段人工审批等你审批已要求返工经营报告暂无托管项目早会计划经营日报每周复盘当前进展项目预算 USD（或设置轮次上限）请先切换到单个主管，再开启托管。检查通过费用未确认的轮次取消本阶段及后续阶段总经理负责立项，同配置的部门主管优先接单。逐项验收后交接，不自动发布。加入队列排队中暂停排队已暂停恢复排队加急延后撤单交接留言调度异常协作网络财务复盘未计价总经理重启后续接安全断点补齐空缺主管（最多 7 人）项目 / 来源交付部门负责人状态 / 成本项目预算 USD（留空不限额）经营分析平均交付返工财务部人事部行政部核对项目支出、预算差额和缺失凭证核对团队编制，制定招聘和培训计划安排办公资源、采购计划和内部服务主持立项，确定负责人、预算和验收标准查看项目进度和评审结论制定玩法规则、关卡流程和验收标准制作交互原型，标注状态与反馈评估技术风险和实现成本划分版本范围和里程碑整理访谈和试玩证据编写剧情分支和角色对白跟进制作清单与依赖安排迭代和人力排期制定质量门槛与验收用例评审方案，记录取舍和待办试玩原型并收集反馈追踪构建与联调状态优化引擎、内存和渲染管线验证材质、着色器和美术工具实现客户端功能并运行回归测试实现服务端接口并验证容量测量帧时、内存与性能瓶颈开发编辑器与自动化工具验证平台兼容性与输入适配检查流水线和构建产物复现延迟、断线与同步问题联调客户端与服务端接口验证多人联机体验查看美术作品和制作进度绘制镜头分解与演出节奏绘制角色原画与三视图制作场景模型、拓扑和贴图制作粒子特效与技能演出检查渲染队列、采样和成片采集动作，修正骨骼与关键帧绘制界面组件和交互状态整理资源版本和引用关系制作音效并检查混音层次录制对白，检查底噪与电平审看动画节奏和镜头衔接监控验收和发行准备进度按需求验收并记录阻塞缺陷制作商店截图与宣传素材编写自动化测试并复查失败准备候选包、更新说明和回滚方案分析使用数据与目标偏差规划渠道活动与投放素材复现设备问题，起草客服答复核查运行指标和故障恢复流程检查合规要求和发行风险评审上线条件和阻塞项收集玩家反馈和可用性问题桌面宠物暂时隐藏桌面宠物设置…侦察员工匠飞行员创始人Dock 图标冰蓝薄荷日落紫藤午夜原版轮次上限每轮可用轮次，含失败轮次（可选）设计验收开发前执行（可选），例如 kiln check assets/ship.glb美术总监游戏制作人独立质检通过返工需确认试玩评审试玩命令（可选），三方各达 8 分才通过项目信号只读命令，例如 gh issue list --limit 20检查通过的发布由总经理签收预批准轮数按同一预算自动续做的轮数，0–10每阶段返工次数交付到项目项目分支代岗阶段已用轮次部门负责人模型例如 engineering=codex/gpt-6.3-astra, design=claude单轮超时分钟，默认不限检查超时监测信号每隔几小时重读信号，0–168创建草稿 PR推送分支并创建草稿 PR？正在创建草稿 PR…重试创建草稿 PR查看 PR待你执行的外部操作待处理执行中已完成失败已忽略执行按原样执行这条命令？忽略外部操作游戏工作室从玩法策划、研发、美术到发行。软件公司从产品规划、研发、设计到上线。设计公司把客户需求变成品牌、网站和营销活动。内容工作室制作并发布视频、文章和播客。产品展厅规划演示路线，确定重点功能和目标。客户案例整理客户故事、截图和成效。体验沙盒制作可运行的演示，验证核心体验。产品规划产品中心查看路线图进度和评审结论产品管理编写需求、用户故事和验收标准原型设计制作流程原型，标注状态与反馈技术统筹评估技术风险、工作量和系统设计路线图规划划分版本范围和里程碑用户研究整理访谈、反馈和使用数据需求文档撰写规格说明、边界情况和验收要点项目协调跟进需求与跨团队依赖迭代规划安排迭代和人力排期质量规划制定质量门槛与测试用例评审室评审方案，记录取舍和待办创意休息区交流初步想法并收集反馈研发工程研发中枢追踪构建与集成状态平台架构设计公共模块、数据模型和接口设计系统实现公共组件、设计变量和主题前端实现页面和功能并运行回归测试后端服务实现接口并验证容量性能实验室测量延迟、内存和查询性能开发工具开发内部工具与自动化平台适配验证系统、浏览器和设备兼容性构建与持续集成检查流水线和构建产物安全工程检查认证、密钥和依赖安全联调室联调前后端接口结对编程室结对攻克难点并审查代码设计设计展廊查看设计稿和制作进度产品设计梳理用户旅程、页面和流程界面设计设计版式、配色和字体插画与图标绘制插画、图标和空状态动效设计设计转场和微交互设计研究验证设计、对比度和无障碍视频制作制作演示、教程和功能导览视频界面文案撰写界面文案、帮助说明和错误提示资产管理整理资源版本和引用关系声音与触感设计提示音和触感反馈录音棚录制配音，检查底噪与电平演示室审看演示并收集设计意见测试发布发布中枢监控验收和发布准备进度验收测试按需求验收并记录阻塞缺陷应用商店页准备截图、介绍文案和预览视频自动化测试编写自动化测试并复查失败发布管理准备候选版本、更新说明和回滚方案产品分析分析使用数据与目标偏差产品营销规划发布宣传和渠道素材客户支持与设备实验室复现客户和设备问题并起草答复稳定性保障核查服务健康和故障恢复流程合规审核检查隐私、许可和发布风险发布评审评审上线条件和阻塞项内测实验室收集内测反馈和可用性问题提案展厅规划提案流程，确定亮点和目标。获奖作品廊整理过往案例、案例视频和获奖作品。概念实验室快速制作样稿，验证核心创意。策略规划客户中心查看客户项目进度和评审结论客户策略把需求拆成目标、受众和验收标准概念设计构思创意方向和情绪板创意总监确定创意方向、工作量和风险客户规划规划阶段、交付物和里程碑受众研究分析受众、市场和竞品资料品牌叙事撰写品牌故事、语气和口号项目支持跟进客户需求和审批人员调配按项目和截止日期调配人手质量规划制定质量门槛与检查清单提案室预演提案并记录意见工作坊开展工作坊并收集客户意见制作执行制作中枢追踪制作物和交付进度网站开发开发官网、落地页和专题页设计技术制作互动和沉浸式原型前端实现实现页面和组件并运行回归检查内容系统与集成配置内容管理系统、表单和第三方工具性能实验室测量加载时间和页面性能制作工具搭建模板和自动化流程平台适配验证浏览器、设备和邮件客户端构建运维检查流水线和构建产物托管与无障碍检查托管、隐私和无障碍联调室联调内容、代码和埋点原型实验室试用互动原型创意制作作品展廊查看作品和制作进度品牌形象设计标志、配色和品牌规范插画绘制插画、主视觉和图标三维与包装制作产品模型和包装设计动态图形制作标志、标题和社媒短片动效制作实验室检查渲染、打样和印刷输出摄影策划拍摄并修图版式与字体设定网格、字体和页面版式资产管理整理素材版本、授权和引用声音设计制作配乐、音效和混音录音棚录制配音，检查底噪与电平放映室审看成片和节奏验收交付交付中枢监控审批和交付准备进度校对审稿对照需求校对并记录阻塞问题作品集与案例撰写案例介绍和作品集页面自动化质检自动检查链接、设备和埋点交付打包终稿、交接说明和回滚方案活动分析对比活动效果与目标公司营销推广公司作品并开拓新业务客户支持与设备实验室在设备上复现客户问题并起草答复客户运营跟进已上线项目、长期合约和修复品牌合规检查品牌规范、版权和披露要求客户评审评审交付物并记录客户签收反馈实验室收集用户反馈和可用性问题首映厅规划首映片单，确定看点和目标。作品库整理往期系列、片段和高表现作品。样片工作室制作短样片，验证核心形式。编辑部编辑中心查看选题进度和评审结论选题策划确定切入角度、受众和验收标准形式设计设计节目形式、板块和系列结构总导演确定系列方向、人手和风险发布日历安排各期内容和发布日期受众研究分析受众兴趣和往期表现脚本创作撰写脚本、大纲和采访提纲制作助理跟进需求、信源和参考资料排期管理安排拍摄、人员和截止日期质量规划制定文风、准确性和审核要求编剧室拆解故事并记录待办创意休息区交流初步想法并收集反馈内容制作制作中枢追踪稿件、拍摄和交付进度制作流程规划导入、剪辑和交付流程图形模板制作标题、图表和缩略图模板剪辑剪辑正片并对照选题检查流媒体与托管配置订阅源、播放器和托管编码实验室检查码率、格式和播放制作工具搭建模板和自动化流程平台适配核对各平台规格和限制渲染运维检查渲染队列、文件和导出版权管理核清音乐、素材和图片版权审片室审看剪辑版本并记录修改意见直播实验室排练直播并检查设备后期制作作品展廊查看剪辑版本和后期进度分镜设计绘制镜头分解与节奏插画绘制插画、封面和主视觉场景与布景设计布景、背景和场景视觉特效合成特效、标题和转场调色为素材调色并统一镜头拍摄拍摄正片、采访和空镜标题与字幕制作标题、字幕和翻译素材库整理文件版本和引用关系声音设计处理人声、添加音效并平衡混音录音棚录制旁白，检查底噪与电平放映室审看剪辑版本和节奏审核发布发布中枢监控审核和发布准备进度事实核查核实观点、引语和数据并记录阻塞问题频道设计制作缩略图、横幅和社媒卡片自动检查自动检查响度、字幕和元数据内容发布定时发布并准备更正方案受众分析对比播放、互动和目标宣传推广规划渠道、简报和推广社区与设备实验室在设备上检查播放并起草观众回复频道运营监控订阅源、上传和频道状态规范与合规检查诽谤、隐私和披露风险首映评审评审发布条件和阻塞项观众实验室收集观众反应和困惑点选择语言设立公司公司类型楼层每个房间的专员员工使用的语言你的语言不限工作室公司新委托办公室默认团队人数托管单轮超时非托管的单轮不限时集群成员集群并行回合练习办公室开门时间各阶段负责人公司周期招募负责人时使用的名字只有可以管理此主机的设备才能更改公司设置。此主机的守护进程不支持公司设置，更新后即可更改。返回起身实时大屏查看雕塑查看立绘项目看板座位查看部门公司总览近看中央控制室控制室全层总览全部楼层当前楼层全部思考中待处理异常已完成输入指令或实时引导…输入要派发的任务简报…向所有活跃团队广播指令…派发任务全员广播召集会议调岗自动分配独立会话输入回复…回复批准复检无匹配员工点击 3D 角色或左侧列表成员指令已下达广播已下达已调岗对话已安装启用智能体安装失败。请检查包管理器和权限，或在主机上执行上方命令后刷新。仍未找到 CLI。请检查主机的 PATH，或在提供商设置里指定程序路径。登录检查登录状态已登录未能确认登录状态。请重新登录或测试连接。登录命令已完成。请测试连接以确认模型权限。请在智能体所在的主机上执行请在主机上通过智能体自身的登录流程授权，再测试连接。测试连接向所选模型发送一条简短的测试请求，可能产生费用。连接成功，模型已回复请求失败。请检查登录状态、模型权限和网络后重试。请求超时。请检查网络后重试。回复不符合预期。请检查登录状态和模型权限后重试。模型不可用，请刷新模型列表后重新选择。刷新模型失败。请检查登录状态，或选择已有模型。都市云朵咖啡馆繁花公园像素街机厅灯笼夜市黑胶音乐屋星河天文台电车站点白天夜晚进入回到街上按订单顺序调制饮品浇水会切换这格和上下左右的花，点亮全部九格。每次翻两张，找齐三对图案。买下小吃，刚好花完手里的零钱。从左到右弹出这段旋律。旋转轨道，把三颗星都对准正上方。已盖章再玩一次重试从头再来浓缩牛奶冰块樱桃面包披萨印章印章未能保存到本机。声音不可用任务任务验收处理请求已允许一次已拒绝已回答所有人部门召集会议新分支重新连接重新配对粘贴配对链接电脑添加电脑刚刚刚刚断开继续查看全文回答请求运行命令请求改文件问你一个问题计划等你确认等你验收失败了已始终允许已批准已验收下一个请求团队新对话全部等你进行中新结果失败已延后完成稍后正在工作置顶这里没有内容待发送最后在工作昨天周一周二周三周四周五周六周日丢弃这个任务？发消息拒绝并说明原因等你批准查看改动提交并推送合并让它修检查进行中立即插话排队选择文字存为规则从这里分叉从这条消息分叉？回到这里回到这条消息？照片拍照文件项目文件命令权限暂存草稿发给新会话本轮改动未提交已暂存隐藏测试忽略空白标为已看自己写说明只提交思考搜索打开网页运行命令派出子智能体今天验收昨天验收上一处下一处模型用时Token费用详情立即发送撤回编辑待发送搜索步骤其他进行中键盘评论提交本月花费给会话的指令显示全部改动范围没有终端要做什么？开始群发开会连接后发送选择项目选项查找人或会话新任务查找稍后分支上下文记忆部门改动提交与 PR更早任务单群聊运营招聘新机器人新群聊空闲会话新会话导入会话清理份数未推送未提交模型权限全部看板对比已归档分组与筛选选择没有正在对比的内容采用昨天代码会话连接正在连接局域网重试重新扫描地址移除电脑未设置模型服务接口类型按模型自动选择服务地址API key留空则沿用已保存的 key请输入这个服务的 key请先在提供商设置里配置模型服务，然后刷新。连接地址访问码留空则沿用已保存的访问码请先在提供商设置里配置 NSGo Bot 的连接，然后刷新。在终端里登录已登录未登录无法确认登录状态画布显示名称此工作区中没有正在绘画的集群。无法加载画布。节点运行中排空中更新中失败检查中…CPU内存负载1 分钟平均自动自动选择电脑下一个任务在此运行可以接收任务不接收自动任务：已关闭不接收自动任务：正在重启不接收自动任务：没有响应不接收自动任务：守护进程需要更新不接收自动任务：未与当前电脑连接Kaji 会查找最新版本，负载均衡器会把所有工作转到该版本。会话、终端和脚本继续运行，已有连接会重新连接。自动任务接收自动任务Kaji 会在最空闲的电脑上开始任务。这些上限为本机的其他工作保留余量。同时运行的会话CPU 上限内存上限保留的磁盘空间默认正在打开文档…此文档受密码保护或为旧版 Office 格式，无法显示。此文档没有离线副本。请更新此主机上的 Kaji 以保存 Office 文档。演讲者备注图表（无法显示）图片（无法显示）对象（无法显示）无法显示此幻灯片。无法显示此工作表。工作表值或 =公式编辑文本重新打开关闭的浏览器标签页上一条自己发送的消息下一条自己发送的消息复制为引用",
 	[]uint16{
 		4, 45, 54, 30, 33, 12, 6, 12, 9, 6, 12, 12, 9, 6, 6, 15,
 		12, 12, 45, 67, 21, 18, 15, 64, 12, 18, 9, 9, 9, 15, 21, 6,
 		9, 12, 9, 27, 30, 12, 12, 12, 12, 12, 12, 18, 18, 18, 12, 6,
-		6, 9, 6, 2, 9, 6, 6, 30, 27, 12, 36, 39, 78, 6, 15, 15,
-		12, 12, 12, 9, 6, 9, 6, 9, 12, 12, 6, 6, 6, 6, 6, 6,
-		18, 107, 12, 27, 24, 6, 68, 6, 6, 60, 30, 21, 18, 12, 15, 12,
-		6, 63, 59, 32, 51, 44, 27, 6, 24, 21, 12, 48, 9, 27, 6, 6,
-		93, 33, 12, 6, 9, 15, 15, 21, 33, 12, 6, 6, 12, 21, 6, 27,
-		6, 6, 21, 6, 15, 18, 21, 18, 45, 27, 18, 6, 6, 54, 12, 12,
-		9, 6, 3, 6, 12, 6, 12, 60, 45, 9, 6, 6, 12, 12, 12, 12,
-		34, 12, 12, 12, 15, 12, 24, 12, 6, 18, 36, 6, 9, 9, 15, 6,
-		45, 54, 54, 45, 57, 159, 33, 21, 72, 27, 12, 12, 9, 9, 6, 12,
-		18, 6, 12, 12, 6, 21, 15, 18, 22, 6, 12, 9, 9, 9, 15, 9,
-		27, 12, 21, 12, 6, 6, 2, 12, 9, 18, 21, 12, 15, 9, 15, 15,
-		15, 15, 6, 9, 24, 12, 33, 36, 30, 21, 6, 12, 39, 15, 18, 18,
-		6, 21, 9, 6, 6, 6, 6, 6, 6, 6, 12, 12, 12, 40, 19, 9,
-		22, 6, 6, 12, 6, 6, 6, 9, 45, 12, 6, 12, 12, 6, 6, 6,
-		15, 46, 6, 6, 6, 6, 30, 21, 15, 35, 6, 12, 27, 12, 18, 12,
-		6, 24, 12, 15, 18, 6, 15, 12, 21, 21, 18, 15, 12, 15, 18, 18,
-		14, 9, 6, 6, 12, 6, 18, 6, 6, 6, 6, 9, 15, 6, 6, 6,
-		9, 12, 12, 6, 6, 12, 12, 12, 18, 12, 21, 12, 12, 4, 6, 6,
-		6, 9, 12, 21, 50, 18, 16, 42, 6, 18, 166, 16, 12, 25, 41, 47,
-		16, 16, 25, 21, 47, 19, 12, 12, 104, 33, 42, 15, 12, 12, 6, 9,
-		29, 12, 18, 6, 6, 6, 6, 6, 9, 6, 12, 18, 6, 18, 87, 81,
-		42, 21, 15, 24, 17, 106, 12, 30, 6, 72, 12, 6, 9, 6, 15, 9,
-		21, 15, 24, 12, 6, 6, 6, 15, 18, 6, 6, 12, 6, 12, 21, 15,
-		36, 30, 18, 12, 24, 15, 6, 12, 21, 15, 24, 45, 9, 15, 6, 12,
-		12, 12, 15, 103, 6, 12, 13, 15, 69, 6, 6, 48, 6, 3, 6, 6,
-		6, 6, 6, 6, 78, 48, 33, 27, 24, 18, 6, 6, 12, 8, 12, 158,
-		18, 65, 11, 18, 23, 11, 12, 21, 6, 6, 18, 18, 87, 18, 40, 24,
-		6, 15, 99, 33, 30, 21, 33, 12, 12, 22, 17, 66, 21, 48, 42, 57,
-		45, 12, 12, 12, 91, 12, 12, 27, 84, 12, 12, 32, 50, 27, 12, 77,
-		18, 11, 27, 21, 27, 12, 42, 18, 71, 39, 24, 6, 6, 6, 6, 80,
-		18, 21, 15, 12, 21, 42, 18, 48, 15, 42, 15, 18, 30, 23, 31, 9,
-		12, 21, 12, 6, 12, 21, 11, 6, 12, 36, 12, 21, 18, 21, 18, 12,
-		12, 12, 18, 18, 21, 34, 27, 12, 15, 15, 24, 12, 15, 39, 18, 12,
-		6, 12, 8, 12, 9, 27, 24, 18, 51, 18, 15, 39, 63, 12, 21, 12,
-		21, 24, 15, 6, 6, 33, 18, 21, 15, 24, 21, 24, 12, 15, 27, 24,
-		12, 30, 15, 18, 12, 12, 6, 6, 6, 12, 6, 6, 12, 27, 18, 10,
-		12, 6, 6, 79, 21, 22, 22, 52, 10, 10, 15, 51, 15, 33, 27, 24,
-		37, 6, 11, 32, 12, 30, 30, 6, 12, 3, 9, 12, 6, 60, 69, 6,
-		12, 6, 6, 18, 111, 21, 12, 18, 12, 12, 21, 24, 9, 15, 33, 12,
-		15, 33, 48, 33, 99, 24, 21, 12, 18, 6, 18, 17, 33, 15, 18, 12,
-		36, 21, 18, 24, 60, 13, 6, 12, 9, 12, 27, 12, 9, 12, 42, 15,
-		12, 12, 12, 12, 9, 12, 42, 12, 6, 12, 12, 6, 9, 12, 22, 22,
-		37, 6, 27, 57, 21, 6, 6, 6, 6, 6, 6, 6, 6, 12, 12, 12,
-		34, 21, 18, 21, 21, 6, 6, 6, 6, 6, 6, 12, 12, 9, 9, 12,
-		12, 12, 12, 12, 12, 12, 12, 12, 12, 12, 9, 12, 12, 12, 9, 12,
-		9, 18, 15, 9, 12, 12, 9, 9, 12, 12, 12, 12, 12, 12, 9, 9,
-		12, 12, 12, 9, 9, 12, 12, 12, 12, 12, 15, 12, 18, 12, 24, 12,
-		12, 12, 12, 24, 12, 12, 33, 15, 12, 15, 12, 9, 24, 61, 15, 11,
-		27, 39, 15, 12, 13, 49, 41, 12, 12, 15, 12, 12, 12, 24, 12, 12,
-		12, 26, 18, 12, 12, 9, 9, 12, 12, 15, 12, 12, 12, 6, 12, 12,
-		9, 12, 15, 88, 12, 12, 6, 6, 9, 6, 12, 9, 9, 9, 12, 12,
-		12, 12, 48, 33, 12, 15, 15, 50, 12, 15, 12, 9, 18, 31, 16, 12,
-		9, 9, 9, 6, 6, 15, 18, 12, 12, 18, 12, 12, 6, 9, 9, 6,
-		12, 12, 15, 33, 6, 6, 21, 12, 12, 12, 6, 6, 6, 6, 18, 12,
-		9, 9, 9, 9, 9, 9, 6, 9, 9, 9, 9, 9, 54, 78, 90, 75,
-		86, 102, 12, 6, 81, 87, 69, 9, 9, 57, 72, 63, 72, 13, 17, 11,
-		85, 12, 39, 12, 12, 31, 66, 15, 21, 9, 12, 9, 18, 17, 9, 9,
-		15, 15, 12, 9, 52, 12, 27, 21, 12, 57, 12, 6, 6, 6, 27, 88,
-		15, 12, 6, 15, 9, 9, 9, 9, 12, 25, 18, 15, 9, 9, 12, 9,
-		6, 6, 6, 6, 18, 18, 6, 9, 6, 12, 6, 9, 3, 6, 27, 9,
-		6, 6, 6, 6, 9, 12, 15, 24, 27, 12, 15, 24, 27, 9, 21, 27,
-		15, 24, 18, 21, 39, 15, 21, 42, 42, 39, 16, 9, 21, 6, 15, 115,
-		6, 9, 9, 9, 12, 6, 9, 12, 6, 12, 6, 21, 6, 6, 12, 15,
-		9, 6, 9, 6, 6, 6, 6, 12, 12, 24, 12, 6, 9, 6, 12, 33,
-		18, 33, 33, 36, 21, 21, 15, 6, 6, 6, 6, 15, 15, 18, 18, 9,
-		9, 6, 6, 25, 36, 42, 103, 24, 69, 12, 24, 30, 12, 92, 18, 51,
-		15, 6, 38, 6, 28, 60, 12, 9, 9, 24, 13, 131, 114, 20, 20, 20,
-		6, 13, 27, 24, 51, 57, 27, 6, 15, 6, 148, 108, 12, 12, 6, 11,
-		3, 18, 39, 69, 15, 6, 9, 12, 12, 12, 24, 12, 12, 9, 12, 18,
-		9, 21, 9, 12, 15, 6, 87, 15, 33, 12, 21, 12, 15, 21, 6, 6,
-		12, 12, 9, 54, 9, 66, 6, 45, 9, 12, 12, 21, 18, 12, 30, 6,
-		6, 12, 12, 9, 9, 13, 24, 33, 33, 6, 27, 6, 48, 9, 78, 12,
-		69, 15, 12, 12, 6, 99, 48, 11, 9, 56, 20, 6, 15, 9, 24, 21,
-		24, 21, 18, 18, 18, 33, 6, 18, 18, 15, 15, 9, 6, 9, 12, 9,
-		6, 15, 36, 12, 11, 11, 6, 6, 6, 9, 12, 12, 15, 6, 36, 12,
-		18, 6, 24, 9, 9, 15, 15, 12, 12, 18, 9, 9, 6, 12, 12, 36,
-		8, 12, 6, 15, 6, 3, 9, 6, 6, 6, 6, 6, 6, 6, 6, 6,
-		6, 12, 51, 39, 12, 27, 9, 12, 6, 6, 6, 15, 6, 24, 6, 12,
-		6, 9, 9, 20, 39, 6, 18, 24, 12, 27, 18, 15, 30, 18, 39, 18,
-		33, 24, 63, 12, 9, 27, 62, 18, 6, 51, 36, 9, 45, 12, 42, 18,
-		69, 135, 12, 12, 9, 15, 36, 20, 24, 12, 27, 123, 6, 33, 9, 27,
-		12, 12, 12, 9, 15, 54, 15, 6, 15, 6, 9, 9, 18, 24, 6, 12,
-		12, 6, 6, 30, 6, 13, 15, 6, 9, 27, 34, 18, 18, 6, 6, 6,
-		12, 23, 6, 12, 5, 6, 6, 6, 6, 15, 15, 6, 6, 6, 6, 21,
-		15, 21, 9, 9, 6, 12, 9, 6, 9, 12, 12, 9, 24, 6, 6, 18,
-		15, 21, 21, 45, 21, 39, 39, 60, 30, 18, 18, 6, 21, 12, 18, 24,
-		39, 18, 9, 9, 6, 9, 30, 27, 60, 6, 15, 9, 30, 33, 24, 29,
-		33, 30, 12, 18, 49, 52, 15, 33, 42, 48, 6, 12, 12, 18, 30, 18,
-		18, 21, 21, 18, 15, 24, 24, 24, 24, 24, 9, 18, 15, 15, 6, 21,
-		18, 9, 6, 6, 6, 15, 12, 15, 9, 6, 31, 6, 6, 12, 12, 12,
-		12, 5, 12, 18, 17, 23, 16, 6, 12, 12, 12, 13, 12, 18, 12, 15,
-		15, 15, 15, 16, 15, 9, 9, 9, 10, 9, 21, 18, 6, 12, 12, 12,
-		21, 23, 6, 26, 27, 12, 18, 15, 42, 21, 21, 6, 21, 14, 18, 24,
-		27, 54, 12, 6, 9, 36, 39, 84, 12, 12, 18, 18, 30, 36, 9, 9,
-		33, 12, 27, 18, 12, 21, 15, 36, 9, 9, 12, 12, 24, 18, 6, 24,
-		21, 9, 15, 6, 9, 9, 12, 9, 6, 26, 12, 18, 12, 6, 26, 6,
-		6, 12, 12, 15, 18, 24, 32, 20, 33, 6, 15, 18, 39, 46, 45, 15,
-		95, 12, 6, 6, 41, 27, 6, 63, 12, 6, 45, 75, 33, 12, 144, 12,
-		55, 6, 30, 6, 311, 18, 21, 18, 21, 27, 60, 21, 80, 22, 21, 15,
-		90, 21, 111, 6, 27, 24, 54, 27, 6, 12, 6, 6, 18, 39, 24, 33,
-		15, 12, 15, 21, 9, 9, 9, 12, 9, 15, 18, 18, 18, 21, 15, 12,
-		18, 6, 9, 15, 15, 21, 6, 12, 12, 21, 130, 15, 15, 42, 21, 6,
-		12, 6, 15, 24, 27, 36, 18, 30, 18, 18, 30, 6, 9, 9, 11, 14,
-		14, 17, 23, 14, 12, 18, 6, 6, 6, 18, 24, 6, 33, 9, 6, 6,
-		12, 18, 12, 15, 21, 21, 15, 15, 47, 12, 12, 30, 7, 6, 6, 20,
-		24, 6, 21, 63, 6, 12, 12, 39, 39, 9, 12, 12, 15, 9, 21, 19,
-		54, 12, 9, 9, 9, 6, 9, 6, 9, 9, 9, 6, 9, 6, 9, 15,
-		18, 12, 12, 6, 15, 6, 6, 21, 33, 12, 53, 24, 21, 27, 51, 18,
-		6, 6, 15, 24, 18, 90, 6, 3, 93, 24, 66, 33, 51, 39, 27, 57,
-		12, 6, 27, 36, 27, 24, 99, 24, 15, 90, 42, 6, 9, 9, 9, 6,
-		45, 66, 66, 18, 18, 42, 48, 21, 18, 21, 39, 24, 12, 6, 6, 12,
-		30, 138, 177, 6, 12, 18, 12, 6, 6, 15, 6, 24, 27, 15, 9, 18,
-		6, 6, 21, 12, 6, 9, 6, 12, 9, 9, 12, 3, 6, 25, 13, 42,
-		21, 33, 10, 10, 18, 18, 12, 12, 16, 6, 36, 39, 59, 20, 15, 18,
-		6, 6, 40, 97, 125, 23, 56, 73, 81, 62, 18, 63, 80, 18, 30, 44,
-		47, 12, 15, 9, 6, 48, 12, 24, 99, 9, 6, 9, 9, 6, 9, 9,
-		6, 12, 21, 15, 12, 12, 6, 51, 117, 57, 12, 6, 12, 15, 15, 34,
-		12, 6, 6, 15, 12, 24, 21, 81, 33, 94, 24, 143, 21, 121, 18, 18,
-		27, 6, 12, 9, 15, 36, 21, 6, 18, 6, 6, 6, 9, 9, 15, 6,
-		12, 9, 12, 15, 6, 6, 6, 6, 6, 24, 18, 12, 6, 6, 12, 45,
-		18, 15, 12, 12, 6, 24, 12, 14, 6, 12, 9, 9, 6, 12, 21, 60,
-		6, 6, 12, 45, 39, 15, 18, 24, 21, 63, 6, 12, 9, 18, 15, 21,
-		24, 15, 54, 15, 15, 6, 21, 21, 24, 21, 15, 6, 12, 6, 9, 6,
-		9, 6, 33, 6, 6, 6, 6, 6, 12, 12, 6, 6, 24, 9, 6, 6,
-		12, 6, 9, 6, 15, 66, 24, 6, 6, 45, 21, 69, 51, 42, 36, 51,
-		9, 6, 15, 6, 12, 6, 9, 12, 18, 9, 9, 12, 12, 21, 15, 24,
-		12, 12, 36, 6, 18, 12, 12, 45, 9, 3, 41, 18, 9, 15, 12, 33,
-		6, 15, 12, 6, 33, 6, 15, 12, 18, 24, 48, 49, 6, 6, 12, 36,
-		21, 73, 6, 11, 12, 6, 27, 33, 15, 9, 6, 18, 34, 21, 21, 21,
-		15, 18, 18, 9, 12, 6, 27, 18, 6, 12, 36, 18, 6, 6, 21, 15,
-		15, 15, 6, 6, 15, 15, 15, 9, 12, 3, 12, 18, 6, 21, 42, 24,
-		12, 21, 6, 18, 12, 27, 12, 6, 6, 6, 12, 6, 9, 9, 15, 15,
-		9, 12, 12, 9, 6, 12, 21, 18, 12, 12, 12, 15, 12, 9, 18, 30,
-		18, 9, 33, 12, 12, 12, 21, 21, 27, 54, 12, 18, 106, 12, 12, 72,
-		63, 72, 15, 17, 6, 21, 6, 12, 82, 9, 15, 12, 18, 18, 9, 9,
-		6, 15, 27, 15, 18, 9, 26, 15, 13, 12, 12, 36, 18, 12, 21, 15,
-		6, 6, 12, 6, 24, 6, 9, 15, 6, 7, 6, 6, 6, 6, 12, 9,
-		21, 36, 30, 9, 15, 20, 18, 21, 18, 9, 6, 18, 6, 21, 9, 15,
-		21, 19, 98, 6, 9, 15, 6, 6, 18, 6, 6, 9, 12, 21, 69, 6,
-		6, 15, 39, 9, 9, 9, 9, 30, 12, 15, 15, 6, 30, 6, 15, 18,
-		6, 16, 18, 12, 15, 36, 24, 12, 21, 12, 15, 18, 12, 12, 15, 15,
-		12, 48, 15, 36, 12, 12, 6, 47, 89, 12, 12, 15, 6, 6, 6, 6,
-		6, 6, 12, 6, 16, 12, 15, 12, 45, 12, 45, 21, 9, 15, 111, 18,
-		18, 24, 6, 6, 6, 21, 54, 12, 24, 12, 26, 23, 21, 12, 21, 9,
-		19, 6, 12, 96, 51, 21, 51, 13, 15, 18, 6, 6, 18, 15, 15, 15,
-		17, 19, 28, 12, 12, 42, 15, 12, 12, 6, 24, 25, 60, 39, 27, 42,
-		12, 12, 12, 18, 12, 9, 12, 6, 15, 12, 12, 50, 106, 20, 105, 18,
-		13, 6, 8, 18, 17, 24, 15, 21, 18, 15, 12, 12, 18, 12, 9, 9,
-		9, 18, 18, 6, 18, 29, 6, 35, 16, 16, 12, 14, 6, 12, 6, 6,
-		6, 6, 6, 12, 12, 12, 12, 12, 11, 15, 12, 21, 6, 4, 33, 6,
-		6, 12, 12, 15, 6, 12, 12, 6, 9, 12, 15, 6, 12, 78, 111, 34,
-		15, 93, 12, 40, 6, 93, 12, 3, 18, 84, 18, 9, 15, 6, 15, 15,
-		12, 12, 15, 21, 12, 108, 27, 63, 105, 72, 66, 12, 27, 10, 15, 12,
-		18, 12, 18, 27, 93, 18, 6, 9, 6, 12, 24, 9, 21, 51, 39, 30,
-		12, 18, 36, 30, 6, 6, 6, 12, 15, 12, 36, 36, 12, 9, 18, 24,
-		12, 54, 33, 36, 54, 24, 21, 6, 21, 18, 93, 30, 95, 12, 30, 9,
-		9, 12, 12, 18, 6, 12, 6, 12, 9, 12, 15, 60, 33, 12, 12, 18,
-		30, 12, 6, 12, 18, 12, 11, 24, 30, 36, 6, 33, 12, 6, 6, 12,
-		17, 18, 6, 24, 4, 84, 12, 12, 12, 53, 9, 9, 38, 27, 27, 36,
-		33, 60, 45, 6, 6, 18, 12, 6, 12, 45, 9, 15, 12, 12, 13, 68,
-		33, 12, 12, 12, 12, 9, 12, 6, 27, 6, 12, 48, 12, 6, 6, 18,
-		12, 12, 12, 12, 12, 6, 9, 6, 6, 27, 6, 9, 9, 12, 6, 12,
-		12, 18, 54, 12, 12, 12, 12, 15, 12, 15, 12, 9, 9, 78, 72, 63,
-		63, 63, 60, 60, 12, 12, 15, 6, 15, 6, 6, 57, 6, 12, 15, 12,
-		12, 6, 6, 6, 6, 21, 63, 15, 21, 6, 12, 54, 21, 69, 12, 12,
-		18, 12, 18, 18, 78, 27, 21, 9, 9, 12, 12, 12, 24, 78, 24, 6,
-		6, 6, 9, 9, 12, 9, 9, 12, 21, 12, 57, 9, 48, 12, 54, 12,
-		15, 9, 12, 15, 48, 12, 51, 12, 45, 9, 51, 9, 63, 12, 60, 12,
-		54, 15, 45, 12, 12, 45, 9, 45, 9, 45, 29, 61, 20, 18, 20, 45,
-		45, 48, 39, 30, 62, 69, 33, 51, 62, 64, 52, 12, 12, 6, 15, 32,
-		18, 15, 12, 12, 25, 12, 12, 15, 28, 33, 65, 50, 31, 16, 25, 26,
-		12, 63, 15, 12, 6, 6, 10, 16, 21, 61, 27, 70, 33, 31, 6, 6,
-		12, 27, 43, 56, 75, 12, 18, 294, 76, 15, 18, 10, 12, 9, 6, 12,
-		24, 15, 15, 13, 12, 45, 12, 115, 21, 12, 54, 29, 105, 15, 15, 12,
-		15, 12, 15, 21, 18, 31, 102, 24, 21, 21, 12, 6, 9, 9, 6, 25,
-		25, 18, 18, 15, 60, 12, 15, 18, 16, 12, 15, 24, 21, 21, 18, 12,
-		15, 6, 9, 9, 6, 9, 15, 135, 83, 15, 12, 87, 30, 12, 15, 12,
-		18, 12, 12, 12, 12, 43, 48, 12, 24, 30, 105, 12, 9, 12, 9, 12,
-		6, 6, 6, 12, 12, 12, 12, 9, 9, 27, 36, 15, 12, 9, 15, 37,
-		12, 12, 6, 9, 9, 9, 48, 48, 48, 54, 33, 48, 42, 33, 30, 27,
-		33, 27, 27, 33, 36, 27, 27, 36, 39, 42, 36, 36, 33, 36, 30, 36,
-		33, 24, 33, 33, 30, 36, 33, 36, 39, 33, 33, 33, 36, 33, 33, 36,
-		33, 36, 45, 33, 33, 39, 39, 33, 30, 36, 12, 12, 21, 9, 6, 9,
-		9, 11, 6, 6, 6, 6, 6, 6, 12, 48, 12, 63, 12, 15, 12, 6,
-		6, 9, 12, 54, 12, 46, 39, 15, 45, 21, 15, 12, 12, 12, 21, 53,
-		12, 21, 12, 12, 37, 15, 33, 24, 21, 9, 27, 9, 9, 9, 6, 9,
-		6, 30, 6, 12, 15, 45, 12, 45, 12, 54, 15, 42, 12, 51, 12, 39,
-		12, 48, 12, 12, 36, 12, 42, 12, 42, 12, 45, 15, 30, 12, 36, 12,
-		48, 12, 30, 12, 27, 12, 33, 9, 36, 15, 33, 12, 12, 27, 12, 42,
-		12, 42, 6, 42, 12, 27, 15, 36, 12, 30, 12, 42, 21, 30, 12, 36,
-		9, 21, 15, 33, 6, 12, 30, 12, 36, 12, 30, 15, 33, 12, 24, 12,
-		36, 12, 42, 12, 48, 12, 33, 15, 30, 9, 36, 9, 33, 12, 12, 33,
-		12, 36, 15, 42, 15, 36, 12, 48, 12, 33, 12, 33, 30, 42, 15, 39,
-		12, 36, 12, 30, 15, 36, 12, 45, 15, 51, 15, 42, 12, 12, 39, 12,
-		45, 12, 30, 12, 39, 12, 36, 12, 36, 12, 36, 12, 27, 12, 36, 12,
-		33, 9, 27, 9, 36, 12, 12, 30, 12, 36, 12, 30, 12, 42, 21, 51,
-		15, 33, 12, 30, 12, 42, 12, 30, 18, 33, 9, 30, 15, 18, 12, 12,
-		27, 12, 36, 6, 33, 15, 33, 12, 42, 15, 36, 6, 21, 15, 36, 12,
-		36, 12, 30, 9, 36, 9, 21, 12, 12, 33, 12, 39, 18, 36, 15, 36,
-		6, 42, 12, 27, 12, 36, 30, 45, 12, 45, 12, 42, 12, 36, 15, 36,
-		9, 45, 9, 48, 15, 39, 9, 12, 33, 12, 42, 12, 42, 9, 36, 12,
-		33, 12, 33, 12, 36, 12, 36, 12, 36, 12, 39, 9, 27, 15, 33, 12,
-		12, 36, 12, 36, 12, 39, 6, 33, 18, 36, 15, 30, 12, 30, 12, 30,
-		12, 36, 12, 36, 9, 39, 15, 27, 12, 12, 33, 12, 27, 6, 33, 15,
-		30, 12, 30, 6, 30, 6, 30, 15, 30, 9, 33, 12, 42, 9, 36, 9,
-		27, 12, 12, 33, 12, 51, 12, 39, 12, 39, 12, 33, 12, 30, 12, 30,
-		24, 45, 12, 39, 15, 36, 12, 30, 15, 30, 12, 12, 12, 6, 21, 21,
-		12, 6, 9, 6, 9, 9, 18, 18, 27, 12, 18, 27, 18, 45, 63, 72,
-		6, 6, 12, 12, 12, 12, 6, 12, 12, 6, 15, 9, 12, 12, 12, 6,
-		9, 9, 6, 9, 30, 33, 36, 12, 12, 12, 6, 12, 12, 15, 6, 6,
-		6, 15, 37, 15, 15, 9, 6, 9, 15, 93, 90, 6, 18, 9, 60, 63,
-		39, 78, 12, 72, 30, 72, 42, 72, 57, 69, 6, 15, 12, 15, 12, 15,
-		15, 12, 6, 6, 6, 12, 27, 66, 39, 45, 33, 48, 9, 12, 6, 12,
-		6, 6, 6, 6, 6, 6, 6, 30, 15, 6, 6, 6, 12, 15, 9, 9,
-		9, 6, 12, 9, 12, 12, 18, 6, 12, 6, 12, 6, 12, 6, 18, 15,
-		18, 18, 12, 9, 15, 9, 9, 15, 6, 9, 6, 6, 9, 9, 6, 9,
-		6, 6, 12, 6, 18, 9, 15, 6, 6, 6, 6, 6, 6, 6, 6, 21,
-		9, 21, 12, 12, 15, 6, 9, 15, 12, 6, 12, 12, 15, 24, 12, 21,
-		6, 6, 6, 12, 6, 6, 12, 15, 12, 9, 9, 12, 12, 12, 15, 9,
-		6, 6, 12, 12, 18, 12, 12, 9, 9, 6, 6, 5, 6, 6, 12, 6,
-		6, 9, 12, 15, 6, 6, 6, 12, 18, 12, 12, 12, 15, 6, 6, 6,
-		15, 12, 6, 18, 9, 6, 6, 6, 9, 6, 6, 6, 12, 6, 9, 6,
-		6, 6, 12, 9, 6, 6, 9, 12, 6, 6, 9, 9, 6, 6, 6, 6,
-		6, 9, 15, 6, 27, 6, 6, 6, 6, 6, 12, 9, 6, 12, 6, 12,
-		9, 12, 12, 21, 12, 7, 31, 28, 63, 6, 6, 9, 36, 70, 18, 9,
-		9, 24, 6, 12, 45, 21, 6, 9, 9, 9, 6, 12, 3, 6, 6, 14,
-		6, 18, 27, 18, 33, 36, 36, 48, 48, 149, 12, 18, 98, 21, 10, 12,
-		21, 6, 21, 68, 30, 56, 15, 24, 24, 24, 27, 27, 9, 14, 12, 39,
-		30, 30,
+		6, 9, 6, 2, 9, 6, 6, 6, 24, 24, 24, 18, 145, 15, 12, 15,
+		18, 24, 86, 30, 27, 12, 36, 39, 78, 6, 15, 15, 12, 12, 12, 9,
+		6, 9, 6, 9, 12, 12, 6, 6, 6, 6, 6, 6, 18, 107, 12, 27,
+		24, 6, 68, 6, 6, 60, 30, 21, 18, 12, 15, 12, 6, 63, 59, 32,
+		51, 44, 27, 6, 24, 21, 12, 48, 9, 27, 6, 6, 93, 33, 12, 6,
+		9, 15, 15, 21, 33, 12, 6, 6, 12, 21, 6, 27, 6, 6, 21, 6,
+		15, 18, 21, 18, 45, 27, 18, 6, 6, 54, 12, 12, 9, 6, 3, 6,
+		12, 6, 12, 60, 45, 9, 6, 6, 12, 12, 12, 12, 34, 12, 12, 12,
+		15, 12, 24, 12, 6, 18, 36, 6, 9, 9, 15, 6, 45, 54, 54, 45,
+		57, 159, 33, 21, 72, 27, 12, 12, 9, 9, 6, 12, 18, 6, 12, 12,
+		6, 21, 15, 18, 22, 6, 12, 9, 9, 9, 15, 9, 27, 12, 21, 12,
+		6, 6, 2, 12, 9, 18, 21, 12, 15, 9, 15, 15, 15, 15, 6, 9,
+		24, 12, 33, 36, 30, 21, 6, 12, 39, 15, 18, 18, 6, 21, 9, 6,
+		6, 6, 6, 6, 6, 6, 12, 12, 12, 40, 19, 9, 22, 6, 6, 12,
+		6, 6, 6, 9, 45, 12, 6, 12, 12, 6, 6, 6, 15, 46, 6, 6,
+		6, 6, 30, 21, 15, 35, 6, 12, 27, 12, 18, 12, 6, 24, 12, 15,
+		18, 6, 15, 12, 21, 21, 18, 15, 12, 15, 18, 18, 14, 9, 6, 6,
+		12, 6, 18, 6, 6, 6, 6, 9, 15, 6, 6, 6, 9, 12, 12, 6,
+		6, 12, 12, 12, 18, 12, 21, 12, 12, 4, 6, 6, 6, 9, 12, 21,
+		50, 18, 16, 42, 6, 18, 166, 16, 12, 25, 41, 47, 16, 16, 25, 21,
+		47, 19, 12, 12, 104, 33, 42, 15, 12, 12, 6, 9, 29, 12, 18, 6,
+		6, 6, 6, 6, 9, 6, 12, 18, 6, 18, 87, 81, 42, 21, 15, 24,
+		17, 106, 12, 30, 6, 72, 12, 6, 9, 6, 15, 9, 21, 15, 24, 12,
+		6, 6, 6, 15, 18, 6, 6, 12, 6, 12, 21, 15, 36, 30, 18, 12,
+		24, 15, 6, 12, 21, 15, 24, 45, 9, 15, 6, 12, 12, 12, 15, 103,
+		6, 12, 13, 15, 69, 6, 6, 5, 12, 6, 6, 6, 6, 6, 36, 9,
+		12, 48, 6, 48, 6, 3, 6, 6, 6, 6, 6, 6, 78, 48, 33, 27,
+		24, 18, 6, 6, 12, 8, 12, 158, 18, 65, 11, 18, 23, 11, 12, 21,
+		6, 6, 18, 18, 87, 18, 40, 24, 6, 15, 99, 33, 30, 21, 33, 12,
+		12, 22, 17, 66, 21, 48, 42, 57, 45, 12, 12, 12, 91, 12, 12, 27,
+		84, 12, 12, 32, 50, 27, 12, 77, 18, 11, 27, 21, 27, 12, 42, 18,
+		71, 39, 24, 6, 6, 6, 6, 80, 18, 21, 15, 12, 21, 42, 18, 48,
+		15, 42, 15, 18, 30, 23, 31, 9, 12, 21, 12, 6, 12, 21, 11, 6,
+		12, 36, 12, 21, 18, 21, 18, 12, 12, 12, 18, 18, 21, 34, 27, 12,
+		15, 15, 24, 12, 15, 39, 18, 12, 6, 12, 8, 12, 9, 27, 24, 18,
+		51, 18, 15, 39, 63, 12, 21, 12, 21, 24, 15, 6, 6, 33, 18, 21,
+		15, 24, 21, 24, 12, 15, 27, 24, 12, 30, 15, 18, 12, 12, 6, 6,
+		6, 12, 6, 6, 12, 27, 18, 10, 12, 6, 6, 18, 15, 24, 79, 21,
+		22, 22, 52, 10, 10, 15, 51, 15, 33, 27, 24, 37, 6, 11, 32, 12,
+		30, 30, 6, 12, 3, 9, 12, 6, 60, 69, 6, 12, 6, 6, 18, 111,
+		21, 12, 18, 12, 12, 21, 24, 9, 15, 33, 12, 15, 33, 48, 33, 99,
+		24, 21, 12, 18, 6, 18, 17, 33, 15, 18, 12, 36, 21, 18, 24, 60,
+		13, 6, 12, 9, 12, 27, 12, 9, 12, 42, 15, 12, 12, 12, 12, 9,
+		12, 42, 12, 6, 12, 12, 6, 9, 12, 22, 22, 37, 6, 27, 57, 21,
+		6, 6, 6, 6, 6, 6, 6, 6, 12, 12, 12, 34, 21, 18, 21, 21,
+		6, 6, 6, 6, 6, 6, 12, 12, 9, 9, 12, 12, 12, 12, 12, 12,
+		12, 12, 12, 12, 12, 9, 12, 12, 12, 9, 12, 9, 18, 15, 9, 12,
+		12, 9, 9, 12, 12, 12, 12, 12, 12, 9, 9, 12, 12, 12, 9, 9,
+		12, 12, 12, 12, 12, 15, 12, 18, 12, 24, 12, 12, 12, 12, 24, 12,
+		12, 33, 15, 12, 15, 12, 9, 24, 61, 15, 11, 27, 39, 15, 12, 13,
+		49, 41, 12, 12, 15, 12, 12, 12, 24, 12, 12, 12, 26, 18, 12, 12,
+		9, 9, 12, 12, 15, 12, 12, 12, 6, 12, 12, 9, 12, 15, 88, 12,
+		12, 6, 6, 9, 6, 12, 9, 9, 9, 12, 12, 12, 12, 48, 33, 12,
+		15, 15, 50, 12, 15, 12, 9, 18, 31, 16, 12, 9, 9, 9, 6, 6,
+		15, 18, 12, 12, 18, 12, 12, 6, 9, 9, 6, 12, 12, 15, 33, 6,
+		6, 21, 12, 12, 12, 6, 6, 6, 6, 18, 12, 9, 9, 9, 9, 9,
+		9, 6, 9, 9, 9, 9, 9, 54, 78, 90, 75, 86, 102, 12, 6, 81,
+		87, 69, 9, 9, 57, 72, 63, 72, 13, 17, 11, 85, 12, 39, 12, 12,
+		31, 66, 15, 21, 9, 12, 9, 18, 17, 9, 9, 15, 15, 12, 9, 52,
+		12, 27, 21, 12, 57, 12, 6, 6, 6, 27, 88, 15, 12, 6, 15, 9,
+		9, 9, 9, 12, 25, 18, 15, 9, 9, 12, 9, 6, 6, 6, 6, 18,
+		18, 6, 9, 6, 12, 6, 9, 3, 6, 27, 9, 6, 6, 6, 6, 9,
+		12, 15, 24, 27, 12, 15, 24, 27, 9, 21, 27, 15, 24, 18, 21, 39,
+		15, 21, 42, 42, 39, 16, 9, 21, 6, 15, 115, 6, 9, 9, 9, 12,
+		6, 9, 12, 6, 12, 6, 21, 6, 6, 12, 15, 9, 6, 9, 6, 6,
+		6, 6, 12, 12, 24, 12, 6, 9, 6, 12, 33, 18, 33, 33, 36, 21,
+		21, 15, 6, 6, 6, 6, 15, 15, 18, 18, 9, 9, 6, 6, 25, 36,
+		42, 103, 24, 69, 12, 24, 30, 12, 92, 18, 51, 15, 6, 38, 6, 28,
+		60, 12, 9, 9, 24, 13, 131, 114, 20, 20, 20, 6, 13, 27, 24, 51,
+		57, 27, 6, 15, 6, 148, 108, 12, 12, 6, 11, 3, 18, 39, 69, 15,
+		6, 9, 12, 12, 12, 24, 12, 12, 9, 12, 18, 9, 21, 9, 12, 15,
+		6, 87, 15, 33, 12, 21, 12, 15, 21, 6, 6, 12, 12, 9, 54, 9,
+		66, 6, 45, 9, 12, 12, 21, 18, 12, 30, 6, 6, 12, 12, 9, 9,
+		13, 24, 33, 33, 6, 27, 6, 48, 9, 78, 12, 69, 15, 12, 12, 6,
+		99, 48, 11, 9, 56, 20, 6, 15, 9, 24, 21, 24, 21, 18, 18, 18,
+		33, 6, 18, 18, 15, 15, 9, 6, 9, 12, 9, 6, 15, 36, 12, 11,
+		11, 6, 6, 6, 9, 12, 12, 15, 6, 36, 12, 18, 6, 24, 9, 9,
+		15, 15, 12, 12, 18, 9, 9, 6, 12, 12, 36, 8, 12, 6, 15, 6,
+		3, 9, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 12, 51, 39, 12,
+		27, 9, 12, 6, 6, 6, 15, 6, 24, 6, 12, 6, 9, 9, 20, 39,
+		6, 18, 24, 12, 27, 18, 15, 30, 18, 39, 18, 33, 24, 63, 12, 9,
+		27, 62, 18, 6, 51, 36, 9, 45, 12, 42, 18, 69, 135, 12, 12, 9,
+		15, 36, 20, 24, 12, 27, 123, 6, 33, 9, 27, 12, 12, 12, 9, 15,
+		54, 15, 6, 15, 6, 9, 9, 18, 24, 6, 12, 12, 6, 6, 30, 6,
+		13, 15, 6, 9, 27, 34, 18, 18, 6, 6, 6, 12, 23, 6, 12, 5,
+		6, 6, 6, 6, 15, 15, 6, 6, 6, 6, 21, 15, 21, 9, 9, 6,
+		12, 9, 6, 9, 12, 12, 9, 24, 6, 6, 18, 15, 21, 21, 45, 21,
+		39, 39, 60, 30, 18, 18, 6, 21, 12, 18, 24, 39, 18, 9, 9, 6,
+		9, 30, 27, 60, 6, 15, 9, 30, 33, 24, 29, 33, 30, 12, 18, 49,
+		52, 15, 33, 42, 48, 6, 12, 12, 18, 30, 18, 18, 21, 21, 18, 15,
+		24, 24, 24, 24, 24, 9, 18, 15, 15, 6, 21, 18, 9, 6, 6, 6,
+		15, 12, 15, 9, 6, 31, 6, 6, 12, 12, 12, 12, 5, 12, 18, 17,
+		23, 16, 6, 12, 12, 12, 13, 12, 18, 12, 15, 15, 15, 15, 16, 15,
+		9, 9, 9, 10, 9, 21, 18, 6, 12, 12, 12, 21, 23, 6, 26, 27,
+		12, 18, 15, 42, 21, 21, 6, 21, 14, 18, 24, 27, 54, 12, 6, 9,
+		36, 39, 84, 12, 12, 18, 18, 30, 36, 9, 9, 33, 12, 27, 18, 12,
+		21, 15, 36, 9, 9, 12, 12, 24, 18, 6, 24, 21, 9, 15, 6, 9,
+		9, 12, 9, 6, 26, 12, 18, 12, 6, 26, 6, 6, 12, 12, 15, 18,
+		24, 32, 20, 33, 6, 15, 18, 39, 46, 45, 15, 103, 12, 6, 6, 41,
+		27, 6, 63, 12, 21, 81, 6, 6, 45, 75, 33, 12, 144, 12, 55, 6,
+		30, 12, 192, 12, 6, 311, 18, 21, 18, 21, 27, 60, 21, 80, 22, 21,
+		15, 90, 21, 111, 6, 27, 24, 54, 27, 6, 12, 6, 6, 18, 39, 24,
+		33, 15, 12, 15, 21, 9, 9, 9, 12, 9, 15, 18, 18, 18, 21, 15,
+		12, 18, 6, 9, 15, 15, 21, 6, 12, 12, 21, 130, 15, 15, 42, 21,
+		6, 12, 6, 15, 24, 27, 36, 18, 30, 18, 18, 30, 6, 9, 9, 11,
+		14, 14, 17, 23, 14, 12, 18, 6, 6, 6, 18, 24, 6, 33, 9, 6,
+		6, 12, 18, 12, 15, 21, 21, 15, 15, 47, 12, 12, 30, 7, 6, 6,
+		20, 24, 6, 21, 63, 6, 12, 12, 39, 39, 9, 12, 12, 15, 9, 21,
+		19, 54, 12, 9, 9, 9, 6, 9, 6, 9, 9, 9, 6, 9, 6, 9,
+		15, 18, 12, 12, 6, 15, 6, 6, 21, 33, 12, 53, 24, 21, 27, 60,
+		18, 6, 6, 15, 24, 18, 90, 6, 3, 93, 24, 66, 33, 51, 39, 27,
+		57, 12, 6, 27, 36, 27, 24, 99, 24, 15, 90, 42, 6, 9, 9, 9,
+		6, 45, 66, 66, 18, 18, 42, 48, 21, 18, 21, 39, 24, 12, 6, 6,
+		12, 30, 138, 177, 6, 12, 18, 12, 6, 6, 15, 6, 24, 27, 15, 9,
+		18, 6, 6, 21, 12, 6, 9, 6, 12, 9, 9, 12, 3, 6, 25, 13,
+		42, 21, 33, 10, 10, 18, 18, 12, 12, 16, 6, 36, 39, 59, 20, 15,
+		18, 6, 6, 40, 97, 125, 23, 56, 73, 81, 62, 18, 63, 80, 18, 30,
+		44, 47, 12, 15, 9, 6, 48, 12, 24, 99, 9, 6, 9, 9, 6, 9,
+		9, 6, 12, 21, 15, 12, 12, 6, 51, 117, 57, 12, 6, 12, 15, 15,
+		34, 12, 6, 6, 15, 12, 24, 21, 81, 33, 94, 24, 143, 21, 121, 18,
+		18, 27, 6, 12, 9, 15, 36, 21, 6, 18, 6, 6, 6, 9, 9, 15,
+		6, 12, 9, 12, 15, 6, 6, 6, 6, 6, 24, 18, 12, 6, 6, 12,
+		45, 18, 15, 12, 12, 6, 24, 12, 14, 6, 12, 9, 9, 6, 12, 21,
+		60, 6, 6, 12, 45, 39, 6, 15, 18, 24, 21, 63, 6, 12, 9, 18,
+		15, 21, 24, 15, 54, 15, 15, 6, 21, 21, 24, 21, 15, 6, 12, 6,
+		9, 6, 9, 6, 33, 6, 6, 6, 6, 6, 12, 12, 6, 6, 24, 9,
+		6, 6, 12, 6, 9, 6, 15, 66, 24, 6, 6, 45, 21, 69, 51, 42,
+		36, 51, 9, 6, 15, 6, 12, 6, 9, 12, 18, 9, 9, 12, 12, 21,
+		15, 24, 12, 12, 36, 6, 18, 12, 12, 45, 9, 3, 41, 18, 9, 15,
+		12, 33, 6, 15, 12, 6, 33, 6, 15, 12, 18, 24, 48, 49, 6, 6,
+		12, 36, 21, 73, 6, 11, 12, 6, 27, 33, 15, 9, 6, 18, 34, 21,
+		21, 21, 15, 18, 18, 9, 12, 6, 27, 18, 6, 12, 36, 18, 6, 6,
+		21, 15, 15, 15, 6, 6, 15, 15, 15, 9, 12, 3, 12, 18, 6, 21,
+		42, 24, 12, 21, 6, 18, 12, 27, 12, 6, 6, 6, 12, 6, 9, 9,
+		15, 15, 9, 12, 12, 9, 6, 12, 21, 18, 12, 12, 12, 15, 12, 9,
+		18, 30, 18, 9, 33, 12, 12, 12, 21, 21, 27, 54, 12, 18, 106, 12,
+		12, 72, 63, 72, 15, 17, 6, 21, 6, 12, 82, 9, 15, 12, 18, 18,
+		9, 9, 6, 15, 27, 15, 18, 9, 26, 15, 13, 12, 12, 36, 18, 12,
+		21, 15, 6, 6, 12, 6, 24, 6, 9, 15, 6, 7, 6, 6, 6, 6,
+		12, 9, 21, 36, 30, 9, 15, 20, 18, 21, 18, 9, 6, 18, 6, 21,
+		9, 15, 21, 19, 98, 6, 9, 15, 6, 6, 18, 6, 6, 9, 12, 21,
+		69, 6, 6, 15, 39, 9, 9, 9, 9, 30, 12, 15, 15, 6, 30, 6,
+		15, 18, 6, 16, 18, 12, 15, 36, 24, 12, 21, 12, 15, 18, 12, 12,
+		15, 15, 12, 48, 15, 36, 12, 12, 6, 47, 89, 12, 12, 15, 6, 6,
+		6, 6, 6, 6, 12, 6, 16, 12, 15, 12, 45, 12, 45, 21, 9, 15,
+		111, 18, 18, 24, 6, 6, 6, 21, 54, 12, 24, 12, 26, 23, 21, 12,
+		21, 9, 19, 6, 12, 96, 51, 21, 51, 13, 15, 18, 6, 6, 18, 15,
+		15, 15, 17, 19, 28, 12, 12, 42, 15, 12, 12, 6, 24, 25, 60, 39,
+		27, 42, 12, 12, 12, 18, 12, 9, 12, 6, 15, 12, 12, 50, 106, 20,
+		105, 18, 13, 6, 8, 18, 17, 24, 15, 21, 18, 15, 12, 12, 18, 12,
+		9, 9, 9, 18, 18, 6, 18, 29, 6, 35, 16, 16, 12, 14, 6, 12,
+		6, 6, 6, 6, 6, 12, 12, 12, 12, 12, 11, 15, 12, 21, 6, 4,
+		33, 6, 6, 12, 12, 15, 6, 12, 12, 6, 9, 12, 15, 6, 12, 78,
+		111, 34, 15, 93, 12, 40, 6, 93, 12, 3, 18, 84, 18, 9, 15, 6,
+		15, 15, 12, 12, 18, 15, 21, 12, 108, 27, 63, 105, 72, 66, 12, 27,
+		10, 15, 12, 18, 12, 18, 27, 93, 18, 6, 9, 6, 12, 24, 9, 21,
+		51, 39, 30, 12, 18, 36, 30, 6, 6, 6, 12, 15, 12, 36, 36, 12,
+		9, 18, 24, 12, 54, 33, 36, 54, 24, 21, 6, 21, 18, 93, 30, 95,
+		12, 30, 9, 9, 12, 12, 18, 6, 12, 6, 12, 9, 12, 15, 60, 33,
+		12, 12, 18, 30, 12, 6, 12, 18, 12, 11, 24, 30, 36, 6, 33, 12,
+		6, 6, 12, 17, 18, 6, 24, 4, 84, 12, 12, 12, 53, 9, 9, 38,
+		27, 27, 36, 33, 60, 45, 6, 6, 18, 12, 6, 12, 45, 9, 15, 12,
+		12, 13, 68, 33, 12, 12, 12, 12, 9, 12, 6, 27, 6, 12, 48, 12,
+		6, 6, 18, 12, 12, 12, 12, 12, 6, 9, 6, 6, 27, 6, 9, 9,
+		12, 6, 12, 12, 18, 54, 12, 12, 12, 12, 15, 12, 15, 12, 9, 9,
+		78, 72, 63, 63, 63, 60, 60, 12, 12, 15, 6, 15, 6, 6, 57, 6,
+		12, 15, 12, 12, 6, 6, 6, 6, 21, 63, 15, 21, 6, 12, 54, 21,
+		69, 12, 12, 18, 12, 18, 18, 78, 27, 21, 9, 9, 12, 12, 12, 24,
+		78, 24, 6, 6, 6, 9, 9, 12, 9, 9, 12, 21, 12, 57, 9, 48,
+		12, 54, 12, 15, 9, 12, 15, 48, 12, 51, 12, 45, 9, 51, 9, 63,
+		12, 60, 12, 54, 15, 45, 12, 12, 45, 9, 45, 9, 45, 29, 61, 20,
+		18, 20, 45, 45, 48, 39, 30, 62, 69, 33, 51, 62, 64, 52, 12, 12,
+		6, 15, 32, 18, 15, 12, 12, 25, 12, 12, 15, 28, 33, 65, 50, 31,
+		16, 25, 26, 12, 63, 15, 12, 6, 6, 10, 16, 21, 61, 27, 70, 33,
+		31, 6, 6, 12, 27, 43, 56, 75, 12, 18, 294, 76, 15, 18, 10, 12,
+		9, 6, 12, 24, 15, 15, 13, 12, 45, 12, 115, 21, 12, 54, 29, 105,
+		15, 15, 12, 15, 12, 15, 21, 18, 31, 102, 24, 21, 21, 12, 6, 9,
+		9, 6, 25, 25, 18, 18, 15, 60, 12, 15, 18, 16, 12, 15, 24, 21,
+		21, 18, 12, 15, 6, 9, 9, 6, 9, 15, 135, 83, 15, 12, 87, 30,
+		12, 15, 12, 18, 12, 12, 12, 12, 43, 48, 12, 24, 30, 105, 12, 9,
+		12, 9, 12, 6, 6, 6, 12, 12, 12, 12, 9, 9, 27, 36, 15, 12,
+		9, 15, 37, 12, 12, 6, 9, 9, 9, 48, 48, 48, 54, 33, 48, 42,
+		33, 30, 27, 33, 27, 27, 33, 36, 27, 27, 36, 39, 42, 36, 36, 33,
+		36, 30, 36, 33, 24, 33, 33, 30, 36, 33, 36, 39, 33, 33, 33, 36,
+		33, 33, 36, 33, 36, 45, 33, 33, 39, 39, 33, 30, 36, 12, 12, 21,
+		9, 6, 9, 9, 11, 6, 6, 6, 6, 6, 6, 12, 48, 12, 63, 12,
+		15, 12, 6, 6, 9, 12, 54, 12, 46, 39, 15, 45, 21, 15, 12, 12,
+		12, 21, 53, 12, 21, 12, 12, 37, 15, 33, 24, 21, 9, 27, 9, 9,
+		9, 6, 9, 6, 30, 6, 12, 15, 45, 12, 45, 12, 54, 15, 42, 12,
+		51, 12, 39, 12, 48, 12, 12, 36, 12, 42, 12, 42, 12, 45, 15, 30,
+		12, 36, 12, 48, 12, 30, 12, 27, 12, 33, 9, 36, 15, 33, 12, 12,
+		27, 12, 42, 12, 42, 6, 42, 12, 27, 15, 36, 12, 30, 12, 42, 21,
+		30, 12, 36, 9, 21, 15, 33, 6, 12, 30, 12, 36, 12, 30, 15, 33,
+		12, 24, 12, 36, 12, 42, 12, 48, 12, 33, 15, 30, 9, 36, 9, 33,
+		12, 12, 33, 12, 36, 15, 42, 15, 36, 12, 48, 12, 33, 12, 33, 30,
+		42, 15, 39, 12, 36, 12, 30, 15, 36, 12, 45, 15, 51, 15, 42, 12,
+		12, 39, 12, 45, 12, 30, 12, 39, 12, 36, 12, 36, 12, 36, 12, 27,
+		12, 36, 12, 33, 9, 27, 9, 36, 12, 12, 30, 12, 36, 12, 30, 12,
+		42, 21, 51, 15, 33, 12, 30, 12, 42, 12, 30, 18, 33, 9, 30, 15,
+		18, 12, 12, 27, 12, 36, 6, 33, 15, 33, 12, 42, 15, 36, 6, 21,
+		15, 36, 12, 36, 12, 30, 9, 36, 9, 21, 12, 12, 33, 12, 39, 18,
+		36, 15, 36, 6, 42, 12, 27, 12, 36, 30, 45, 12, 45, 12, 42, 12,
+		36, 15, 36, 9, 45, 9, 48, 15, 39, 9, 12, 33, 12, 42, 12, 42,
+		9, 36, 12, 33, 12, 33, 12, 36, 12, 36, 12, 36, 12, 39, 9, 27,
+		15, 33, 12, 12, 36, 12, 36, 12, 39, 6, 33, 18, 36, 15, 30, 12,
+		30, 12, 30, 12, 36, 12, 36, 9, 39, 15, 27, 12, 12, 33, 12, 27,
+		6, 33, 15, 30, 12, 30, 6, 30, 6, 30, 15, 30, 9, 33, 12, 42,
+		9, 36, 9, 27, 12, 12, 33, 12, 51, 12, 39, 12, 39, 12, 33, 12,
+		30, 12, 30, 24, 45, 12, 39, 15, 36, 12, 30, 15, 30, 12, 12, 12,
+		6, 21, 21, 12, 6, 9, 6, 9, 9, 18, 18, 27, 12, 18, 27, 18,
+		45, 63, 72, 6, 6, 12, 12, 12, 12, 6, 12, 12, 6, 15, 9, 12,
+		12, 12, 6, 9, 9, 6, 9, 30, 33, 36, 12, 12, 12, 6, 12, 12,
+		15, 6, 6, 6, 15, 37, 15, 15, 9, 6, 9, 15, 93, 90, 6, 18,
+		9, 60, 63, 39, 78, 12, 72, 30, 72, 42, 72, 57, 69, 6, 15, 12,
+		15, 12, 15, 15, 12, 6, 6, 6, 12, 27, 66, 39, 45, 33, 48, 9,
+		12, 6, 12, 6, 6, 6, 6, 6, 6, 6, 30, 15, 6, 6, 6, 12,
+		15, 9, 9, 9, 6, 12, 9, 12, 12, 18, 6, 12, 6, 12, 6, 12,
+		6, 18, 15, 18, 18, 12, 9, 15, 9, 9, 15, 6, 9, 6, 6, 9,
+		9, 6, 9, 6, 6, 12, 6, 18, 9, 15, 6, 6, 6, 6, 6, 6,
+		6, 6, 21, 9, 21, 12, 12, 15, 6, 9, 15, 12, 6, 12, 12, 15,
+		24, 12, 21, 6, 6, 6, 12, 6, 6, 12, 15, 12, 9, 9, 12, 12,
+		12, 15, 9, 6, 6, 12, 12, 18, 12, 12, 9, 9, 6, 6, 5, 6,
+		6, 12, 6, 6, 9, 12, 15, 6, 6, 6, 12, 18, 12, 12, 12, 15,
+		6, 6, 6, 15, 12, 6, 18, 9, 6, 6, 6, 9, 6, 6, 6, 12,
+		6, 9, 6, 6, 6, 12, 9, 6, 6, 9, 12, 6, 6, 9, 9, 6,
+		6, 6, 6, 6, 9, 15, 6, 27, 6, 6, 6, 6, 6, 12, 9, 6,
+		12, 6, 12, 9, 12, 12, 21, 12, 7, 31, 28, 63, 6, 6, 9, 36,
+		70, 18, 9, 9, 24, 6, 12, 45, 21, 6, 9, 9, 9, 6, 12, 3,
+		6, 6, 14, 6, 18, 27, 18, 33, 36, 36, 48, 48, 149, 12, 18, 98,
+		21, 10, 12, 21, 6, 21, 68, 30, 56, 15, 24, 24, 24, 27, 27, 9,
+		14, 12, 39, 30, 30, 15,
 	})
 
 // texts returns the messages without arguments in lang, nil for a
@@ -9388,6 +9593,8 @@ func init() {
 		i18n.MessageSpec{Key: "machineDisk", Params: []i18n.Param{{Name: "free", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "machineIdle", Params: []i18n.Param{{Name: "duration", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "machineSessionsRunning", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "deployChooseTarget", Params: []i18n.Param{{Name: "app", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "deployEmptyTitle", Params: []i18n.Param{{Name: "file", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "repositorySessionDesc", Params: []i18n.Param{{Name: "sessions", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "repositoryOutsideWorkspace", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "repositoryNoWorkspace", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
@@ -9483,6 +9690,8 @@ func init() {
 		i18n.MessageSpec{Key: "settingsEnabledCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsVersionDevelopment", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsUpToDate", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "usageHistoryDays", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "usageHistorySince", Params: []i18n.Param{{Name: "date", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "resourcesProcesses", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "resourcesEndTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "profileApplied", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
@@ -9506,6 +9715,8 @@ func init() {
 		i18n.MessageSpec{Key: "providerInstalled", Params: []i18n.Param{{Name: "provider", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "markupNoteText", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "markupNoteRemove", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "browserConsoleOf", Params: []i18n.Param{{Name: "page", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "browserConsoleErrors", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "dirSyncFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "dirSyncSummary", Params: []i18n.Param{{Name: "copied", Kind: i18n.ParamString}, {Name: "updated", Kind: i18n.ParamString}, {Name: "deleted", Kind: i18n.ParamString}, {Name: "skipped", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "workspaceRestored", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
@@ -9618,6 +9829,7 @@ func init() {
 		i18n.MessageSpec{Key: "gitPRReviewPosted", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "workspaceUntrustedBanner", Params: []i18n.Param{{Name: "number", Kind: i18n.ParamString}, {Name: "repository", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "gitForgeIssuesTitle", Params: []i18n.Param{{Name: "forge", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "modelHandover", Params: []i18n.Param{{Name: "from", Kind: i18n.ParamString}, {Name: "to", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsLimitsSwarmTaskCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "settingsLimitsSwarmWorkerCount", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "settingsLimitsMinutes", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamInt}}},
@@ -9655,6 +9867,7 @@ func init() {
 		i18n.MessageSpec{Key: "daemonBusyKilnJobs", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "daemonBusyOAuthFlows", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "daemonBusyGitCommands", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "daemonBusyDeploys", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "daemonBusyScheduleItem", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "daemonBusyWorkflowItem", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "daemonBusyMoveItem", Params: []i18n.Param{{Name: "title", Kind: i18n.ParamString}}},
@@ -9667,6 +9880,7 @@ func init() {
 		i18n.MessageSpec{Key: "daemonUpdateRolledBack", Params: []i18n.Param{{Name: "version", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "daemonUpdateLog", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "quitGuardSessionsRunning", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "quitGuardDeploysRunning", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "quitGuardPressAgain", Params: []i18n.Param{{Name: "key", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "clusterUptime", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "clusterWorkers", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -9705,6 +9919,7 @@ func init() {
 		i18n.MessageSpec{Key: "outboxSendFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shareTooManyItems", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "composerAttachmentTooLarge", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "composerAttachmentMissing", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerAttachmentFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerStashFull", Params: []i18n.Param{{Name: "limit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerStashAttachments", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -9994,6 +10209,12 @@ func Supply(lang string, t Translation) {
 	if t.MachineSessionsRunning != nil {
 		s.MachineSessionsRunning = t.MachineSessionsRunning
 	}
+	if t.DeployChooseTarget != nil {
+		s.DeployChooseTarget = t.DeployChooseTarget
+	}
+	if t.DeployEmptyTitle != nil {
+		s.DeployEmptyTitle = t.DeployEmptyTitle
+	}
 	if t.RepositorySessionDesc != nil {
 		s.RepositorySessionDesc = t.RepositorySessionDesc
 	}
@@ -10279,6 +10500,12 @@ func Supply(lang string, t Translation) {
 	if t.SettingsUpToDate != nil {
 		s.SettingsUpToDate = t.SettingsUpToDate
 	}
+	if t.UsageHistoryDays != nil {
+		s.UsageHistoryDays = t.UsageHistoryDays
+	}
+	if t.UsageHistorySince != nil {
+		s.UsageHistorySince = t.UsageHistorySince
+	}
 	if t.ResourcesProcesses != nil {
 		s.ResourcesProcesses = t.ResourcesProcesses
 	}
@@ -10347,6 +10574,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.MarkupNoteRemove != nil {
 		s.MarkupNoteRemove = t.MarkupNoteRemove
+	}
+	if t.BrowserConsoleOf != nil {
+		s.BrowserConsoleOf = t.BrowserConsoleOf
+	}
+	if t.BrowserConsoleErrors != nil {
+		s.BrowserConsoleErrors = t.BrowserConsoleErrors
 	}
 	if t.DirSyncFailed != nil {
 		s.DirSyncFailed = t.DirSyncFailed
@@ -10684,6 +10917,9 @@ func Supply(lang string, t Translation) {
 	if t.GitForgeIssuesTitle != nil {
 		s.GitForgeIssuesTitle = t.GitForgeIssuesTitle
 	}
+	if t.ModelHandover != nil {
+		s.ModelHandover = t.ModelHandover
+	}
 	if t.SettingsLimitsSwarmTaskCount != nil {
 		s.SettingsLimitsSwarmTaskCount = t.SettingsLimitsSwarmTaskCount
 	}
@@ -10795,6 +11031,9 @@ func Supply(lang string, t Translation) {
 	if t.DaemonBusyGitCommands != nil {
 		s.DaemonBusyGitCommands = t.DaemonBusyGitCommands
 	}
+	if t.DaemonBusyDeploys != nil {
+		s.DaemonBusyDeploys = t.DaemonBusyDeploys
+	}
 	if t.DaemonBusyScheduleItem != nil {
 		s.DaemonBusyScheduleItem = t.DaemonBusyScheduleItem
 	}
@@ -10830,6 +11069,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.QuitGuardSessionsRunning != nil {
 		s.QuitGuardSessionsRunning = t.QuitGuardSessionsRunning
+	}
+	if t.QuitGuardDeploysRunning != nil {
+		s.QuitGuardDeploysRunning = t.QuitGuardDeploysRunning
 	}
 	if t.QuitGuardPressAgain != nil {
 		s.QuitGuardPressAgain = t.QuitGuardPressAgain
@@ -10944,6 +11186,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ComposerAttachmentTooLarge != nil {
 		s.ComposerAttachmentTooLarge = t.ComposerAttachmentTooLarge
+	}
+	if t.ComposerAttachmentMissing != nil {
+		s.ComposerAttachmentMissing = t.ComposerAttachmentMissing
 	}
 	if t.ComposerAttachmentFailed != nil {
 		s.ComposerAttachmentFailed = t.ComposerAttachmentFailed
@@ -12414,6 +12659,182 @@ func PaneRepository(cx *core.Scope) string { return textFor(cx, textPaneReposito
 
 // PaneRepository is the package's PaneRepository in the language of msgs.
 func (msgs Messages) PaneRepository() string { return msgs.text(textPaneRepository) }
+
+// PaneDeploy says "Deploy"
+// in the language the app shows under cx.
+func PaneDeploy(cx *core.Scope) string { return textFor(cx, textPaneDeploy) }
+
+// PaneDeploy is the package's PaneDeploy in the language of msgs.
+func (msgs Messages) PaneDeploy() string { return msgs.text(textPaneDeploy) }
+
+// DeployUnavailable says "No deploys for this workspace"
+// in the language the app shows under cx.
+func DeployUnavailable(cx *core.Scope) string { return textFor(cx, textDeployUnavailable) }
+
+// DeployUnavailable is the package's DeployUnavailable in the language of msgs.
+func (msgs Messages) DeployUnavailable() string { return msgs.text(textDeployUnavailable) }
+
+// DeployLoading says "Reading the deploy targets"
+// in the language the app shows under cx.
+func DeployLoading(cx *core.Scope) string { return textFor(cx, textDeployLoading) }
+
+// DeployLoading is the package's DeployLoading in the language of msgs.
+func (msgs Messages) DeployLoading() string { return msgs.text(textDeployLoading) }
+
+// DeployFileFailed says "The deploy targets could not be read"
+// in the language the app shows under cx.
+func DeployFileFailed(cx *core.Scope) string { return textFor(cx, textDeployFileFailed) }
+
+// DeployFileFailed is the package's DeployFileFailed in the language of msgs.
+func (msgs Messages) DeployFileFailed() string { return msgs.text(textDeployFileFailed) }
+
+// DeployChooseTarget says "Where should {app} go?"
+// in the language the app shows under cx.
+//
+// A heading over the list of deploy targets. {app} is the app's name.
+func DeployChooseTarget(cx *core.Scope, app string) string { return For(cx).DeployChooseTarget(app) }
+
+// DeployChooseTarget is the package's DeployChooseTarget in the language of msgs.
+func (msgs Messages) DeployChooseTarget(app string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DeployChooseTarget(app))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "deployChooseTarget", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DeployChooseTarget; f != nil {
+					return f(app)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "deployChooseTarget", app); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DeployChooseTarget; f != nil {
+					return f(app)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Where should " + msgs.arg(app) + " go?"
+		case "ja":
+			return app + " のデプロイ先を選択"
+		case "zh-Hans":
+			return "把 " + app + " 部署到哪里？"
+		}
+	}
+}
+
+// DeployChangeTarget says "Choose another target"
+// in the language the app shows under cx.
+func DeployChangeTarget(cx *core.Scope) string { return textFor(cx, textDeployChangeTarget) }
+
+// DeployChangeTarget is the package's DeployChangeTarget in the language of msgs.
+func (msgs Messages) DeployChangeTarget() string { return msgs.text(textDeployChangeTarget) }
+
+// DeployEmptyTitle says "{file} says where this project goes"
+// in the language the app shows under cx.
+func DeployEmptyTitle(cx *core.Scope, file string) string { return For(cx).DeployEmptyTitle(file) }
+
+// DeployEmptyTitle is the package's DeployEmptyTitle in the language of msgs.
+func (msgs Messages) DeployEmptyTitle(file string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DeployEmptyTitle(file))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "deployEmptyTitle", file); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DeployEmptyTitle; f != nil {
+					return f(file)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "deployEmptyTitle", file); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DeployEmptyTitle; f != nil {
+					return f(file)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(file) + " says where this project goes"
+		case "ja":
+			return file + " にデプロイ先を書きます"
+		case "zh-Hans":
+			return file + " 说明这个项目部署到哪里"
+		}
+	}
+}
+
+// DeployEmptyDetail says "It names the container image to run and the servers it goes to: Kubernetes, Fly.io, Railway or your own with Docker. Passwords stay in Secrets."
+// in the language the app shows under cx.
+func DeployEmptyDetail(cx *core.Scope) string { return textFor(cx, textDeployEmptyDetail) }
+
+// DeployEmptyDetail is the package's DeployEmptyDetail in the language of msgs.
+func (msgs Messages) DeployEmptyDetail() string { return msgs.text(textDeployEmptyDetail) }
+
+// DeployConfigure says "Let a session write it"
+// in the language the app shows under cx.
+func DeployConfigure(cx *core.Scope) string { return textFor(cx, textDeployConfigure) }
+
+// DeployConfigure is the package's DeployConfigure in the language of msgs.
+func (msgs Messages) DeployConfigure() string { return msgs.text(textDeployConfigure) }
+
+// DeployCopyExample says "Copy the example"
+// in the language the app shows under cx.
+func DeployCopyExample(cx *core.Scope) string { return textFor(cx, textDeployCopyExample) }
+
+// DeployCopyExample is the package's DeployCopyExample in the language of msgs.
+func (msgs Messages) DeployCopyExample() string { return msgs.text(textDeployCopyExample) }
+
+// DeployApplied says "Changes applied"
+// in the language the app shows under cx.
+func DeployApplied(cx *core.Scope) string { return textFor(cx, textDeployApplied) }
+
+// DeployApplied is the package's DeployApplied in the language of msgs.
+func (msgs Messages) DeployApplied() string { return msgs.text(textDeployApplied) }
+
+// DeployNotApplied says "Could not finish the changes"
+// in the language the app shows under cx.
+func DeployNotApplied(cx *core.Scope) string { return textFor(cx, textDeployNotApplied) }
+
+// DeployNotApplied is the package's DeployNotApplied in the language of msgs.
+func (msgs Messages) DeployNotApplied() string { return msgs.text(textDeployNotApplied) }
+
+// DeployNotStopped says "The deploy may still be running"
+// in the language the app shows under cx.
+func DeployNotStopped(cx *core.Scope) string { return textFor(cx, textDeployNotStopped) }
+
+// DeployNotStopped is the package's DeployNotStopped in the language of msgs.
+func (msgs Messages) DeployNotStopped() string { return msgs.text(textDeployNotStopped) }
+
+// DeployNotStoppedDetail says "Kaji's daemon did not confirm that it stopped. Check what runs before you deploy again."
+// in the language the app shows under cx.
+func DeployNotStoppedDetail(cx *core.Scope) string { return textFor(cx, textDeployNotStoppedDetail) }
+
+// DeployNotStoppedDetail is the package's DeployNotStoppedDetail in the language of msgs.
+func (msgs Messages) DeployNotStoppedDetail() string { return msgs.text(textDeployNotStoppedDetail) }
 
 // RepositoryUnavailable says "No repository view for this workspace"
 // in the language the app shows under cx.
@@ -20108,6 +20529,193 @@ func UsageTabQuotas(cx *core.Scope) string { return textFor(cx, textUsageTabQuot
 // UsageTabQuotas is the package's UsageTabQuotas in the language of msgs.
 func (msgs Messages) UsageTabQuotas() string { return msgs.text(textUsageTabQuotas) }
 
+// UsageTabHistory says "History"
+// in the language the app shows under cx.
+func UsageTabHistory(cx *core.Scope) string { return textFor(cx, textUsageTabHistory) }
+
+// UsageTabHistory is the package's UsageTabHistory in the language of msgs.
+func (msgs Messages) UsageTabHistory() string { return msgs.text(textUsageTabHistory) }
+
+// UsageHistoryTokens says "Tokens"
+// in the language the app shows under cx.
+func UsageHistoryTokens(cx *core.Scope) string { return textFor(cx, textUsageHistoryTokens) }
+
+// UsageHistoryTokens is the package's UsageHistoryTokens in the language of msgs.
+func (msgs Messages) UsageHistoryTokens() string { return msgs.text(textUsageHistoryTokens) }
+
+// UsageHistoryCached says "Cached input"
+// in the language the app shows under cx.
+func UsageHistoryCached(cx *core.Scope) string { return textFor(cx, textUsageHistoryCached) }
+
+// UsageHistoryCached is the package's UsageHistoryCached in the language of msgs.
+func (msgs Messages) UsageHistoryCached() string { return msgs.text(textUsageHistoryCached) }
+
+// UsageHistoryOutput says "Output"
+// in the language the app shows under cx.
+func UsageHistoryOutput(cx *core.Scope) string { return textFor(cx, textUsageHistoryOutput) }
+
+// UsageHistoryOutput is the package's UsageHistoryOutput in the language of msgs.
+func (msgs Messages) UsageHistoryOutput() string { return msgs.text(textUsageHistoryOutput) }
+
+// UsageHistoryTurns says "Turns"
+// in the language the app shows under cx.
+func UsageHistoryTurns(cx *core.Scope) string { return textFor(cx, textUsageHistoryTurns) }
+
+// UsageHistoryTurns is the package's UsageHistoryTurns in the language of msgs.
+func (msgs Messages) UsageHistoryTurns() string { return msgs.text(textUsageHistoryTurns) }
+
+// UsageHistorySpend says "Spend"
+// in the language the app shows under cx.
+func UsageHistorySpend(cx *core.Scope) string { return textFor(cx, textUsageHistorySpend) }
+
+// UsageHistorySpend is the package's UsageHistorySpend in the language of msgs.
+func (msgs Messages) UsageHistorySpend() string { return msgs.text(textUsageHistorySpend) }
+
+// UsageHistoryModels says "Models"
+// in the language the app shows under cx.
+func UsageHistoryModels(cx *core.Scope) string { return textFor(cx, textUsageHistoryModels) }
+
+// UsageHistoryModels is the package's UsageHistoryModels in the language of msgs.
+func (msgs Messages) UsageHistoryModels() string { return msgs.text(textUsageHistoryModels) }
+
+// UsageHistoryProjects says "Projects"
+// in the language the app shows under cx.
+func UsageHistoryProjects(cx *core.Scope) string { return textFor(cx, textUsageHistoryProjects) }
+
+// UsageHistoryProjects is the package's UsageHistoryProjects in the language of msgs.
+func (msgs Messages) UsageHistoryProjects() string { return msgs.text(textUsageHistoryProjects) }
+
+// UsageHistoryDays says "{count, plural, one {# day} other {# days}}"
+// in the language the app shows under cx.
+func UsageHistoryDays(cx *core.Scope, count int) string { return For(cx).UsageHistoryDays(count) }
+
+// UsageHistoryDays is the package's UsageHistoryDays in the language of msgs.
+func (msgs Messages) UsageHistoryDays(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsageHistoryDays(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "usageHistoryDays", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].UsageHistoryDays; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "usageHistoryDays", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].UsageHistoryDays; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" day")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" days")
+			}
+			return b.String()
+		case "ja":
+			return i18n.FormatNumber("ja", float64(count)) + "日"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 天"
+		}
+	}
+}
+
+// UsageHistoryEmpty says "No turn ended in these days."
+// in the language the app shows under cx.
+func UsageHistoryEmpty(cx *core.Scope) string { return textFor(cx, textUsageHistoryEmpty) }
+
+// UsageHistoryEmpty is the package's UsageHistoryEmpty in the language of msgs.
+func (msgs Messages) UsageHistoryEmpty() string { return msgs.text(textUsageHistoryEmpty) }
+
+// UsageHistoryNoProject says "No project"
+// in the language the app shows under cx.
+func UsageHistoryNoProject(cx *core.Scope) string { return textFor(cx, textUsageHistoryNoProject) }
+
+// UsageHistoryNoProject is the package's UsageHistoryNoProject in the language of msgs.
+func (msgs Messages) UsageHistoryNoProject() string { return msgs.text(textUsageHistoryNoProject) }
+
+// UsageHistoryDefaultModel says "Default model"
+// in the language the app shows under cx.
+func UsageHistoryDefaultModel(cx *core.Scope) string {
+	return textFor(cx, textUsageHistoryDefaultModel)
+}
+
+// UsageHistoryDefaultModel is the package's UsageHistoryDefaultModel in the language of msgs.
+func (msgs Messages) UsageHistoryDefaultModel() string {
+	return msgs.text(textUsageHistoryDefaultModel)
+}
+
+// UsageHistoryNeedsUpdate says "Update this host to see its usage history."
+// in the language the app shows under cx.
+func UsageHistoryNeedsUpdate(cx *core.Scope) string { return textFor(cx, textUsageHistoryNeedsUpdate) }
+
+// UsageHistoryNeedsUpdate is the package's UsageHistoryNeedsUpdate in the language of msgs.
+func (msgs Messages) UsageHistoryNeedsUpdate() string { return msgs.text(textUsageHistoryNeedsUpdate) }
+
+// UsageHistorySince says "Recorded since {date}"
+// in the language the app shows under cx.
+func UsageHistorySince(cx *core.Scope, date string) string { return For(cx).UsageHistorySince(date) }
+
+// UsageHistorySince is the package's UsageHistorySince in the language of msgs.
+func (msgs Messages) UsageHistorySince(date string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.UsageHistorySince(date))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "usageHistorySince", date); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].UsageHistorySince; f != nil {
+					return f(date)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "usageHistorySince", date); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].UsageHistorySince; f != nil {
+					return f(date)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Recorded since " + msgs.arg(date)
+		case "ja":
+			return date + "から記録"
+		case "zh-Hans":
+			return "自 " + date + " 起记录"
+		}
+	}
+}
+
 // UsageTabResources says "Resources"
 // in the language the app shows under cx.
 func UsageTabResources(cx *core.Scope) string { return textFor(cx, textUsageTabResources) }
@@ -22599,6 +23207,148 @@ func BrowserEvalBtn(cx *core.Scope) string { return textFor(cx, textBrowserEvalB
 
 // BrowserEvalBtn is the package's BrowserEvalBtn in the language of msgs.
 func (msgs Messages) BrowserEvalBtn() string { return msgs.text(textBrowserEvalBtn) }
+
+// BrowserConsoleOf says "Console of {page}"
+// in the language the app shows under cx.
+func BrowserConsoleOf(cx *core.Scope, page string) string { return For(cx).BrowserConsoleOf(page) }
+
+// BrowserConsoleOf is the package's BrowserConsoleOf in the language of msgs.
+func (msgs Messages) BrowserConsoleOf(page string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BrowserConsoleOf(page))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "browserConsoleOf", page); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BrowserConsoleOf; f != nil {
+					return f(page)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "browserConsoleOf", page); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BrowserConsoleOf; f != nil {
+					return f(page)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Console of " + msgs.arg(page)
+		case "ja":
+			return page + " のコンソール"
+		case "zh-Hans":
+			return page + " 的控制台"
+		}
+	}
+}
+
+// BrowserConsoleAdded says "Added to your message"
+// in the language the app shows under cx.
+func BrowserConsoleAdded(cx *core.Scope) string { return textFor(cx, textBrowserConsoleAdded) }
+
+// BrowserConsoleAdded is the package's BrowserConsoleAdded in the language of msgs.
+func (msgs Messages) BrowserConsoleAdded() string { return msgs.text(textBrowserConsoleAdded) }
+
+// BrowserConsoleErrors says "{count, plural, one {Console, # error on the page} other {Console, # errors on the page}}"
+// in the language the app shows under cx.
+func BrowserConsoleErrors(cx *core.Scope, count int) string {
+	return For(cx).BrowserConsoleErrors(count)
+}
+
+// BrowserConsoleErrors is the package's BrowserConsoleErrors in the language of msgs.
+func (msgs Messages) BrowserConsoleErrors(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BrowserConsoleErrors(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "browserConsoleErrors", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BrowserConsoleErrors; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "browserConsoleErrors", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BrowserConsoleErrors; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString("Console, ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" error on the page")
+			default:
+				b.WriteString("Console, ")
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" errors on the page")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("コンソール、ページのエラー ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" 件")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("控制台，页面有 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个错误")
+			}
+			return b.String()
+		}
+	}
+}
+
+// BrowserConsoleQuote says "Add to message"
+// in the language the app shows under cx.
+func BrowserConsoleQuote(cx *core.Scope) string { return textFor(cx, textBrowserConsoleQuote) }
+
+// BrowserConsoleQuote is the package's BrowserConsoleQuote in the language of msgs.
+func (msgs Messages) BrowserConsoleQuote() string { return msgs.text(textBrowserConsoleQuote) }
+
+// BrowserConsoleSendErrors says "Add errors to message"
+// in the language the app shows under cx.
+func BrowserConsoleSendErrors(cx *core.Scope) string {
+	return textFor(cx, textBrowserConsoleSendErrors)
+}
+
+// BrowserConsoleSendErrors is the package's BrowserConsoleSendErrors in the language of msgs.
+func (msgs Messages) BrowserConsoleSendErrors() string {
+	return msgs.text(textBrowserConsoleSendErrors)
+}
 
 // BrowserDevtoolsHint says "Run JavaScript expressions against the active WebView or click Inspect DOM."
 // in the language the app shows under cx.
@@ -35435,7 +36185,7 @@ func MetadataTitle(cx *core.Scope) string { return textFor(cx, textMetadataTitle
 // MetadataTitle is the package's MetadataTitle in the language of msgs.
 func (msgs Messages) MetadataTitle() string { return msgs.text(textMetadataTitle) }
 
-// MetadataDescription says "The model and instructions used for workspace titles, branch names, commit messages, and pull request drafts"
+// MetadataDescription says "The model and instructions used for workspace titles, branch names, commit messages, pull request drafts, and recaps"
 // in the language the app shows under cx.
 func MetadataDescription(cx *core.Scope) string { return textFor(cx, textMetadataDescription) }
 
@@ -35501,6 +36251,27 @@ func MetadataModelPlaceholder(cx *core.Scope) string {
 func (msgs Messages) MetadataModelPlaceholder() string {
 	return msgs.text(textMetadataModelPlaceholder)
 }
+
+// MetadataRecaps says "Recap when you come back"
+// in the language the app shows under cx.
+func MetadataRecaps(cx *core.Scope) string { return textFor(cx, textMetadataRecaps) }
+
+// MetadataRecaps is the package's MetadataRecaps in the language of msgs.
+func (msgs Messages) MetadataRecaps() string { return msgs.text(textMetadataRecaps) }
+
+// MetadataRecapsHint says "One or two sentences on where a session stands when you open it after it was quiet for five minutes"
+// in the language the app shows under cx.
+func MetadataRecapsHint(cx *core.Scope) string { return textFor(cx, textMetadataRecapsHint) }
+
+// MetadataRecapsHint is the package's MetadataRecapsHint in the language of msgs.
+func (msgs Messages) MetadataRecapsHint() string { return msgs.text(textMetadataRecapsHint) }
+
+// SessionRecap says "Recap"
+// in the language the app shows under cx.
+func SessionRecap(cx *core.Scope) string { return textFor(cx, textSessionRecap) }
+
+// SessionRecap is the package's SessionRecap in the language of msgs.
+func (msgs Messages) SessionRecap() string { return msgs.text(textSessionRecap) }
 
 // MetadataInstructions says "Instructions"
 // in the language the app shows under cx.
@@ -35579,6 +36350,78 @@ func AutoReviewSaveError(cx *core.Scope) string { return textFor(cx, textAutoRev
 
 // AutoReviewSaveError is the package's AutoReviewSaveError in the language of msgs.
 func (msgs Messages) AutoReviewSaveError() string { return msgs.text(textAutoReviewSaveError) }
+
+// BackupModelsTitle says "Backup models"
+// in the language the app shows under cx.
+//
+// Settings section with the models that go on with a turn whose own model failed.
+func BackupModelsTitle(cx *core.Scope) string { return textFor(cx, textBackupModelsTitle) }
+
+// BackupModelsTitle is the package's BackupModelsTitle in the language of msgs.
+func (msgs Messages) BackupModelsTitle() string { return msgs.text(textBackupModelsTitle) }
+
+// BackupModelsHint says "When a model stops for good, such as with a used-up quota, a refused login or a service that stays down, the turn goes on with the first model here that works. A model of another agent gets the chat history."
+// in the language the app shows under cx.
+func BackupModelsHint(cx *core.Scope) string { return textFor(cx, textBackupModelsHint) }
+
+// BackupModelsHint is the package's BackupModelsHint in the language of msgs.
+func (msgs Messages) BackupModelsHint() string { return msgs.text(textBackupModelsHint) }
+
+// BackupModelsAdd says "Add a model"
+// in the language the app shows under cx.
+func BackupModelsAdd(cx *core.Scope) string { return textFor(cx, textBackupModelsAdd) }
+
+// BackupModelsAdd is the package's BackupModelsAdd in the language of msgs.
+func (msgs Messages) BackupModelsAdd() string { return msgs.text(textBackupModelsAdd) }
+
+// ModelHandover says "{from} stopped. {to} goes on."
+// in the language the app shows under cx.
+//
+// Conversation notice of a turn that a backup model goes on with. Both placeholders name an agent and its model, such as "Codex · GPT-5.5".
+func ModelHandover(cx *core.Scope, from string, to string) string {
+	return For(cx).ModelHandover(from, to)
+}
+
+// ModelHandover is the package's ModelHandover in the language of msgs.
+func (msgs Messages) ModelHandover(from string, to string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ModelHandover(from, to))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "modelHandover", from, to); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ModelHandover; f != nil {
+					return f(from, to)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "modelHandover", from, to); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ModelHandover; f != nil {
+					return f(from, to)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(from) + " stopped. " + msgs.arg(to) + " goes on."
+		case "ja":
+			return from + " が止まったため、" + to + " が続けます。"
+		case "zh-Hans":
+			return from + " 已停止，由 " + to + " 继续。"
+		}
+	}
+}
 
 // SettingsLimitsTitle says "Limits"
 // in the language the app shows under cx.
@@ -38321,7 +39164,7 @@ func DaemonQuitGuard(cx *core.Scope) string { return textFor(cx, textDaemonQuitG
 // DaemonQuitGuard is the package's DaemonQuitGuard in the language of msgs.
 func (msgs Messages) DaemonQuitGuard() string { return msgs.text(textDaemonQuitGuard) }
 
-// DaemonQuitGuardDetail says "Quitting asks twice when it would stop running sessions"
+// DaemonQuitGuardDetail says "Quitting asks twice when it would stop running sessions or deploys"
 // in the language the app shows under cx.
 func DaemonQuitGuardDetail(cx *core.Scope) string { return textFor(cx, textDaemonQuitGuardDetail) }
 
@@ -38809,6 +39652,60 @@ func (msgs Messages) DaemonBusyGitCommands(count int) string {
 			return "Git コマンド " + i18n.FormatNumber("ja", float64(count)) + " 件"
 		case "zh-Hans":
 			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个 Git 命令"
+		}
+	}
+}
+
+// DaemonBusyDeploys says "{count, plural, one {# deploy} other {# deploys}}"
+// in the language the app shows under cx.
+func DaemonBusyDeploys(cx *core.Scope, count int) string { return For(cx).DaemonBusyDeploys(count) }
+
+// DaemonBusyDeploys is the package's DaemonBusyDeploys in the language of msgs.
+func (msgs Messages) DaemonBusyDeploys(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.DaemonBusyDeploys(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "daemonBusyDeploys", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].DaemonBusyDeploys; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "daemonBusyDeploys", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].DaemonBusyDeploys; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" deploy")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" deploys")
+			}
+			return b.String()
+		case "ja":
+			return "デプロイ " + i18n.FormatNumber("ja", float64(count)) + " 件"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个部署"
 		}
 	}
 }
@@ -39497,6 +40394,62 @@ func (msgs Messages) QuitGuardSessionsRunning(count int) string {
 			return i18n.FormatNumber("ja", float64(count)) + " 個のセッションが実行中"
 		case "zh-Hans":
 			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个会话正在运行"
+		}
+	}
+}
+
+// QuitGuardDeploysRunning says "{count, plural, one {# deploy running} other {# deploys running}}"
+// in the language the app shows under cx.
+func QuitGuardDeploysRunning(cx *core.Scope, count int) string {
+	return For(cx).QuitGuardDeploysRunning(count)
+}
+
+// QuitGuardDeploysRunning is the package's QuitGuardDeploysRunning in the language of msgs.
+func (msgs Messages) QuitGuardDeploysRunning(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.QuitGuardDeploysRunning(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "quitGuardDeploysRunning", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].QuitGuardDeploysRunning; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "quitGuardDeploysRunning", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].QuitGuardDeploysRunning; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" deploy running")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" deploys running")
+			}
+			return b.String()
+		case "ja":
+			return "デプロイ " + i18n.FormatNumber("ja", float64(count)) + " 件が実行中"
+		case "zh-Hans":
+			return i18n.FormatNumber("zh-Hans", float64(count)) + " 个部署正在进行"
 		}
 	}
 }
@@ -42751,6 +43704,60 @@ func ComposerAttachmentUploading(cx *core.Scope) string {
 func (msgs Messages) ComposerAttachmentUploading() string {
 	return msgs.text(textComposerAttachmentUploading)
 }
+
+// ComposerAttachmentMissing says "{name} was not attached. Try again or remove it first."
+// in the language the app shows under cx.
+func ComposerAttachmentMissing(cx *core.Scope, name string) string {
+	return For(cx).ComposerAttachmentMissing(name)
+}
+
+// ComposerAttachmentMissing is the package's ComposerAttachmentMissing in the language of msgs.
+func (msgs Messages) ComposerAttachmentMissing(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ComposerAttachmentMissing(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "composerAttachmentMissing", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ComposerAttachmentMissing; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "composerAttachmentMissing", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ComposerAttachmentMissing; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " was not attached. Try again or remove it first."
+		case "ja":
+			return name + " は添付されていません。再試行するか、削除してください。"
+		case "zh-Hans":
+			return name + " 未能添加。请先重试或移除它。"
+		}
+	}
+}
+
+// ComposerAttachmentRetry says "Try again"
+// in the language the app shows under cx.
+func ComposerAttachmentRetry(cx *core.Scope) string { return textFor(cx, textComposerAttachmentRetry) }
+
+// ComposerAttachmentRetry is the package's ComposerAttachmentRetry in the language of msgs.
+func (msgs Messages) ComposerAttachmentRetry() string { return msgs.text(textComposerAttachmentRetry) }
 
 // ComposerAttachmentFailed says "{name} was not attached: {error}"
 // in the language the app shows under cx.
@@ -51850,6 +52857,15 @@ func ChatJumpToLatest(cx *core.Scope) string { return textFor(cx, textChatJumpTo
 
 // ChatJumpToLatest is the package's ChatJumpToLatest in the language of msgs.
 func (msgs Messages) ChatJumpToLatest() string { return msgs.text(textChatJumpToLatest) }
+
+// ChatUnreadLine says "New"
+// in the language the app shows under cx.
+//
+// The label of the line in a conversation above what arrived while the user was away.
+func ChatUnreadLine(cx *core.Scope) string { return textFor(cx, textChatUnreadLine) }
+
+// ChatUnreadLine is the package's ChatUnreadLine in the language of msgs.
+func (msgs Messages) ChatUnreadLine() string { return msgs.text(textChatUnreadLine) }
 
 // MessageCopied says "Message copied"
 // in the language the app shows under cx.
@@ -68136,3 +69152,18 @@ func ShortcutPromptNext(cx *core.Scope) string { return textFor(cx, textShortcut
 
 // ShortcutPromptNext is the package's ShortcutPromptNext in the language of msgs.
 func (msgs Messages) ShortcutPromptNext() string { return msgs.text(textShortcutPromptNext) }
+
+// ReferenceCopy says "Copy as reference"
+// in the language the app shows under cx.
+func ReferenceCopy(cx *core.Scope) string { return textFor(cx, textReferenceCopy) }
+
+// ReferenceCopy is the package's ReferenceCopy in the language of msgs.
+func (msgs Messages) ReferenceCopy() string { return msgs.text(textReferenceCopy) }
+
+// dated is lang with the hour cycle the user set, which times take.
+func (msgs Messages) dated(lang string) string {
+	if msgs.hc == "" {
+		return lang
+	}
+	return lang + "-u-hc-" + msgs.hc
+}

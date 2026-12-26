@@ -57,6 +57,8 @@ type ChatUXState struct {
 	preferenceClient *client.Client
 	// Stash holds composer content set aside with composer.stash, newest first (see composer_power.go).
 	Stash *core.Persisted[[]PromptStashEntry]
+	// Read is how far the user has read each conversation.
+	Read *ReadMarks
 	// PendingReplacement is content waiting for the user to confirm it replaces a composer's draft.
 	PendingReplacement *core.Signal[*DraftReplacement]
 	// edits are the sent messages being changed, by the composer they are changed in.
@@ -99,6 +101,7 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		QueueJoined:        core.NewSignal(cx, ""),
 		Disclosure:         core.NewSignalFunc(cx, map[string]bool{}, nil),
 		store:              core.NewPersisted(cx, "kaji.composerDrafts", map[string]ComposerDraftEntry{}, core.PersistOptions{}),
+		Read:               newReadMarks(cx, s),
 		Stash:              core.NewPersisted(cx, "kaji.promptStash", []PromptStashEntry(nil), core.PersistOptions{}),
 		PendingReplacement: core.NewSignal[*DraftReplacement](cx, nil),
 		edits:              core.NewPersisted(cx, "kaji.messageEdits", map[string]MessageEdit{}, core.PersistOptions{}),
@@ -313,19 +316,23 @@ func (u *ChatUXState) appendAttachment(key string, att protocol.SessionAttachmen
 	u.put(key, e)
 }
 
-// ComposerUpload is a file on its way into the workspace for a composer's draft.
+// ComposerUpload is a file on its way into the workspace for a composer's draft, or one that did not arrive and waits to be sent again or removed.
 type ComposerUpload struct {
 	ID   string
 	Name string
 	// Preview is a picture's bytes, nil for other files and for one still read from the disk.
 	Preview []byte
-	key     string
+	// Error says why the file did not arrive, "" while it is on its way.
+	Error string
+	key   string
+	// again uploads the file once more.
+	again func()
 }
 
-// Uploads are the files still on their way into the draft of the composer on screen (tracked).
+// Uploads are the files that have not arrived in the draft of the composer on screen (tracked).
 func (u *ChatUXState) Uploads() []ComposerUpload { return u.uploadsInto(u.draftKey()) }
 
-// SessionUploads are the files still on their way into the draft of a session's composer (tracked).
+// SessionUploads are the files that have not arrived in the draft of a session's composer (tracked).
 func (u *ChatUXState) SessionUploads(sessionID string) []ComposerUpload {
 	return u.uploadsInto(hostDraftKey(u.app.ActiveHostID.Get(), "session:"+sessionID))
 }
@@ -340,7 +347,7 @@ func (u *ChatUXState) uploadsInto(key string) []ComposerUpload {
 	return out
 }
 
-// CancelUpload takes back a file that is still on its way into a draft. It reports whether there was one.
+// CancelUpload takes back a file that has not arrived in a draft. It reports whether there was one.
 func (u *ChatUXState) CancelUpload(id string) bool {
 	cur := u.uploads.GetUntracked()
 	next := slices.DeleteFunc(slices.Clone(cur), func(up ComposerUpload) bool { return up.ID == id })
@@ -351,19 +358,56 @@ func (u *ChatUXState) CancelUpload(id string) bool {
 	return true
 }
 
-// waitsForUpload reports whether a file is still on its way into draft key, and says so: a message sent now would go without it.
-func (u *ChatUXState) waitsForUpload(key string) bool {
-	if !slices.ContainsFunc(u.uploads.GetUntracked(), func(up ComposerUpload) bool { return up.key == key }) {
-		return false
+// RetryUpload sends a file that did not arrive once more.
+func (u *ChatUXState) RetryUpload(id string) {
+	if up, ok := u.upload(id); ok && up.Error != "" {
+		up.again()
 	}
-	u.app.NotifyInfo(locales.ComposerAttachmentUploading(u.app.Scope))
-	return true
+}
+
+func (u *ChatUXState) upload(id string) (ComposerUpload, bool) {
+	list := u.uploads.GetUntracked()
+	if i := slices.IndexFunc(list, func(up ComposerUpload) bool { return up.ID == id }); i >= 0 {
+		return list[i], true
+	}
+	return ComposerUpload{}, false
+}
+
+// putUpload adds up, or changes it where it stands.
+func (u *ChatUXState) putUpload(up ComposerUpload) {
+	next := slices.Clone(u.uploads.GetUntracked())
+	if i := slices.IndexFunc(next, func(o ComposerUpload) bool { return o.ID == up.ID }); i >= 0 {
+		next[i] = up
+	} else {
+		next = append(next, up)
+	}
+	u.uploads.Set(next)
+}
+
+// waitsForUpload reports whether a file has not arrived in draft key, and says so: a message sent now would go without it. One that failed holds the message back until the user sends it again or removes it.
+func (u *ChatUXState) waitsForUpload(key string) bool {
+	waits := false
+	for _, up := range u.uploads.GetUntracked() {
+		if up.key != key {
+			continue
+		}
+		if up.Error != "" {
+			u.app.NotifyError(locales.ComposerAttachmentMissing(u.app.Scope, up.Name))
+			return true
+		}
+		waits = true
+	}
+	if waits {
+		u.app.NotifyInfo(locales.ComposerAttachmentUploading(u.app.Scope))
+	}
+	return waits
 }
 
 // dropDraft forgets a composer that is gone, as an archived session's.
 func (u *ChatUXState) dropDraft(key string) {
 	u.setEdit(key, nil)
 	u.put(key, ComposerDraftEntry{})
+	u.uploads.Set(slices.DeleteFunc(slices.Clone(u.uploads.GetUntracked()), func(up ComposerUpload) bool { return up.key == key }))
 }
 
 // applyProviderPreference selects the model, mode and thinking level last used with provider, else the provider's first model.
@@ -576,6 +620,7 @@ func (s *AppState) ArchiveSession(sessionID string) {
 		}
 	}
 	s.Chat.dropDraft(s.Chat.SessionDraftKey(sessionID))
+	s.Chat.Read.forget(sessionID)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -784,11 +829,6 @@ func (s *AppState) uploadAttachment(key, cwd, name, mimeType string, data []byte
 	if cwd == "" || name == "" {
 		return
 	}
-	cl := s.Client()
-	if cl == nil {
-		s.NotifyError(locales.DaemonNotConnected(s.Scope))
-		return
-	}
 	if len(data) > FileUploadMaxBytes {
 		s.NotifyError(locales.ComposerAttachmentTooLarge(s.Scope, name, formatMegabytes(FileUploadMaxBytes)))
 		return
@@ -803,31 +843,46 @@ func (s *AppState) uploadAttachment(key, cwd, name, mimeType string, data []byte
 	if strings.HasPrefix(mimeType, "image/") && len(data) > 0 {
 		up.Preview = data
 	}
-	s.Chat.uploads.Set(append(slices.Clone(s.Chat.uploads.GetUntracked()), up))
-	go func() {
-		relUpload := protocol.AttachmentUploadPath(name)
-		var err error
-		if local != "" {
-			data, err = os.ReadFile(local)
+	up.again = func() {
+		up.Error = ""
+		cl := s.Client()
+		if cl == nil {
+			up.Error = locales.DaemonNotConnected(s.Scope)
+			s.NotifyError(up.Error)
+			s.Chat.putUpload(up)
+			return
 		}
-		if err == nil {
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-			defer cancel()
-			err = cl.UploadFile(ctx, cwd, relUpload, mimeType, data)
-		}
-		att := attachmentFor(name, mimeType, relUpload, data)
-		s.Scope.Post(func() {
-			if !s.Chat.CancelUpload(up.ID) {
-				return
+		s.Chat.putUpload(up)
+		go func() {
+			relUpload := protocol.AttachmentUploadPath(name)
+			var err error
+			sent := data
+			if local != "" {
+				sent, err = os.ReadFile(local)
 			}
-			if err != nil {
-				s.NotifyError(locales.ComposerAttachmentFailed(s.Scope, name, err.Error()))
-				return
+			if err == nil {
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				err = cl.UploadFile(ctx, cwd, relUpload, mimeType, sent)
 			}
-			// The upload belongs to the composer it was attached in, even if the user switched sessions meanwhile.
-			s.Chat.appendAttachment(key, att)
-		})
-	}()
+			att := attachmentFor(name, mimeType, relUpload, sent)
+			s.Scope.Post(func() {
+				if _, ok := s.Chat.upload(up.ID); !ok {
+					return
+				}
+				if err != nil {
+					up.Error = err.Error()
+					s.NotifyError(locales.ComposerAttachmentFailed(s.Scope, name, up.Error))
+					s.Chat.putUpload(up)
+					return
+				}
+				s.Chat.CancelUpload(up.ID)
+				// The upload belongs to the composer it was attached in, even if the user switched sessions meanwhile.
+				s.Chat.appendAttachment(key, att)
+			})
+		}()
+	}
+	up.again()
 }
 
 // attachmentFor describes a file uploaded to relUpload as a prompt attachment; a small image also carries its bytes for the chat's preview.

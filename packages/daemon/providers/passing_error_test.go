@@ -33,3 +33,24 @@ func TestIsPassingError(t *testing.T) {
 		}
 	}
 }
+
+func TestIsRefusedError(t *testing.T) {
+	for text, want := range map[string]bool{
+		"Failed to authenticate. API Error: 401 Service unavailable":                                            true,
+		"Not logged in · Please run /login":                                                                     true,
+		"There's an issue with the selected model (opus-9). It may not exist or you may not have access to it.": true,
+		"unexpected status 404 Not Found: The model `gpt-nope` does not exist":                                  true,
+		"error: unknown model \"gpt-nope\"":                                                                     true,
+		"Your access token could not be refreshed. Please log out and sign in again.":                           true,
+
+		"API Error: 529 Overloaded":                false,
+		"API Error: 400 messages: text is empty":   false,
+		"claude exited with error: signal: killed": false,
+		"open /repo/main.go: file not found":       false,
+		"":                                         false,
+	} {
+		if got := IsRefusedError(text); got != want {
+			t.Errorf("IsRefusedError(%.90q) = %v, want %v", text, got, want)
+		}
+	}
+}

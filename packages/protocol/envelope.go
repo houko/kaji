@@ -59,7 +59,9 @@ type ServerFeatures struct {
 	// ScriptOutput means script.output.request reads a script's output from an offset on.
 	ScriptOutput bool `json:"scriptOutput,omitempty"`
 	// ChildSessionModel means the daemon follows DaemonConfig.ChildSessionModel.
-	ChildSessionModel   bool `json:"childSessionModel,omitempty"`
+	ChildSessionModel bool `json:"childSessionModel,omitempty"`
+	// BackupModels means the daemon follows DaemonConfig.BackupModels.
+	BackupModels        bool `json:"backupModels,omitempty"`
 	DispatchAttachments bool `json:"dispatchAttachments,omitempty"`
 	TaskRules           bool `json:"taskRules,omitempty"`
 	IdempotentArena     bool `json:"idempotentArena,omitempty"`
@@ -111,6 +113,8 @@ type ServerFeatures struct {
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// SaveFileData advertises versioned uploads (FileBeginMeta.Save).
 	SaveFileData bool `json:"saveFileData,omitempty"`
+	// Deploy advertises the deploy.* requests.
+	Deploy bool `json:"deploy,omitempty"`
 	// IdempotentSteer means a repeated SteerSessionRequest.ClientMessageID is not delivered again.
 	IdempotentSteer bool `json:"idempotentSteer,omitempty"`
 	// FileQuotes means the daemon gives the session the text of an AttachmentFileQuote.

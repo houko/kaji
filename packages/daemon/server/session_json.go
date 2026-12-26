@@ -143,11 +143,11 @@ func appendJSONStringMap(dst []byte, m map[string]string) []byte {
 
 // Field-count guards ensure that adding fields to protocol structs safely falls back to encoding/json.
 var (
-	timelineItemFastEncode    = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 36
+	timelineItemFastEncode    = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 37
 	timelineRowFastEncode     = reflect.TypeOf(protocol.TimelineRow{}).NumField() == 6
 	streamEventFastEncode     = reflect.TypeOf(protocol.SessionStreamEvent{}).NumField() == 12
 	fetchTimelineFastEncode   = reflect.TypeOf(protocol.FetchTimelineResponse{}).NumField() == 13
-	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 53
+	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 54
 	connectedClientFastEncode = reflect.TypeOf(protocol.ConnectedClient{}).NumField() == 14
 )
 
@@ -159,6 +159,7 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 		it.Stall != nil ||
 		it.Limit != nil ||
 		it.Retry != nil ||
+		it.Handover != nil ||
 		it.TurnDiff != nil ||
 		it.TurnUsage != nil ||
 		len(it.PluginData) > 0 ||
@@ -470,6 +471,7 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		a.UsageLimit != nil ||
 		a.Goal != nil ||
 		a.Limits != nil ||
+		a.Recap != nil ||
 		a.MoveProposal != nil ||
 		len(a.RuleProposals) > 0 ||
 		a.AutoCompact != nil ||
