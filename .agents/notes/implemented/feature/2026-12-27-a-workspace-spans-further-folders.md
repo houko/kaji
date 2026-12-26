@@ -23,7 +23,7 @@ Work often needs a second folder beside the project: a shared library, the desig
 ## Consequences
 
 - An older app shows the folders as folders of the workspace and can work with their files; it cannot add or remove them. An older daemon does not offer them.
-- Git views still show the workspace's own repository.
+- Git views reach the repositories of these folders as described in "Git views reach the repositories of further folders".
 
 ## Verification
 

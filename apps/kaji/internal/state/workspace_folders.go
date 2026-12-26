@@ -25,6 +25,9 @@ func (s *AppState) AddWorkspaceFolder(dir string, done func(ok bool)) {
 // RemoveWorkspaceFolder takes the further folder dir, as its entry names it, out of the workspace on screen. The folder itself stays.
 func (s *AppState) RemoveWorkspaceFolder(dir string) {
 	if ws := s.SelectedWorkspace(); ws != nil {
+		if repository := s.ActiveRepository(); repository == dir || strings.HasPrefix(repository, dir+"/") {
+			s.ChooseRepository("")
+		}
 		s.setWorkspaceFolders(*ws, slices.DeleteFunc(slices.Clone(ws.ExtraDirs), func(d string) bool { return slashed(d) == dir }), nil)
 	}
 }
@@ -43,6 +46,7 @@ func (s *AppState) setWorkspaceFolders(ws protocol.Workspace, dirs []string, don
 				s.NotifyError(err.Error())
 			} else {
 				s.upsertWorkspace(saved)
+				s.SearchRepositories()
 				s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 			}
 			if done != nil {

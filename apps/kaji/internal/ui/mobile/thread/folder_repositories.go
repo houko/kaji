@@ -15,7 +15,7 @@ import (
 // phoneRepository is the line under a page's header that names the repository the page is about and goes back to the others.
 func phoneRepository(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{When: func() bool { return app.ActiveRepository() != "" }, Then: func(cx *core.Scope) core.Node {
-		return phoneNotice{TestID: "folder-repository-chosen", Icon: lucide.FolderGit2, Tint: phone.ColorsOf(cx).Muted, Text: app.ActiveRepository, ActionID: "folder-repositories-all", Action: reviewdata.Saying(cx, locales.FolderRepositoriesAll), Run: func() { app.ChooseRepository("") }}
+		return phoneNotice{TestID: "folder-repository-chosen", Icon: lucide.FolderGit2, Tint: phone.ColorsOf(cx).Muted, Text: func() string { return app.RepositoryName(app.ActiveRepository()) }, ActionID: "folder-repositories-all", Action: reviewdata.Saying(cx, locales.FolderRepositoriesAll), Run: func() { app.ChooseRepository("") }}
 	}}
 }
 
@@ -33,9 +33,9 @@ func phoneRepositoriesOr(cx *core.Scope, app *state.AppState, kind state.PaneKin
 			phone.OfflineBar(cx, app),
 			phone.Column("folder-repositories", workspace.EachRepository(app, func(cx *core.Scope, id string, item func() protocol.FolderRepository) core.Node {
 				colors := phone.ColorsOf(cx)
-				return base.Button{TestID: id, LabelFunc: func() string { return workspace.RepositoryLabel(cx, item()) }, OnPress: func(core.PressEvent) { app.ChooseRepository(core.Untracked(cx, item).Path) }, Style: core.Style{Padding: core.Symmetric(9, phone.Inset), Gap: 2}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
+				return base.Button{TestID: id, LabelFunc: func() string { return workspace.RepositoryLabel(cx, app, item()) }, OnPress: func(core.PressEvent) { app.ChooseRepository(core.Untracked(cx, item).Path) }, Style: core.Style{Padding: core.Symmetric(9, phone.Inset), Gap: 2}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 10}, Children: []core.Node{
-						phone.Label(func() string { return item().Path }, phone.TypeName.Merge(phone.Grow), colors.Text, 1),
+						phone.Label(func() string { return app.RepositoryName(item().Path) }, phone.TypeName.Merge(phone.Grow), colors.Text, 1),
 						phone.Label(func() string { return item().Status.Branch }, phone.TypeMeta.Merge(core.Style{MaxWidth: core.Pct(45), FlexShrink: core.NoShrink}), colors.Muted, 1),
 					}},
 					phone.Label(func() string { return workspace.RepositoryStanding(cx, item().Status) }, phone.TypeBody, colors.Muted, 1),

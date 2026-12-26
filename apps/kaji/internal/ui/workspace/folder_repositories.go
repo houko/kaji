@@ -74,8 +74,8 @@ func RepositoryStanding(cx *core.Scope, st protocol.CheckoutStatus) string {
 }
 
 // RepositoryLabel is a row as a screen reader says it, with words for the arrows.
-func RepositoryLabel(cx *core.Scope, r protocol.FolderRepository) string {
-	parts := []string{r.Path, r.Status.Branch, locales.DiffNoChanges(cx)}
+func RepositoryLabel(cx *core.Scope, app *state.AppState, r protocol.FolderRepository) string {
+	parts := []string{app.RepositoryName(r.Path), r.Status.Branch, locales.DiffNoChanges(cx)}
 	if r.Status.ChangedFiles > 0 {
 		parts[2] = locales.FolderRepositoryChanged(cx, r.Status.ChangedFiles)
 	}

@@ -18,13 +18,21 @@ import (
 // folderRepositoriesPause is the shortest time between two reads of the list. The daemon reports a plain folder whenever a file below it is created, removed or renamed, up to twice a second while a session works, and each read asks git about every repository.
 const folderRepositoriesPause = 5 * time.Second
 
-// readCheckout reads how the checkout in cwd stands and, when it is no repository and its list is not known yet, the repositories below it. listed says whether the list was read: a daemon from before it does not know the request, and the app then shows the folder as it always did.
-func readCheckout(ctx context.Context, cl *client.Client, cwd, baseBranch string, known bool) (st protocol.CheckoutStatus, repositories protocol.FolderRepositories, listed bool, err error) {
+// readRepositories reads the repositories the workspace at cwd has besides its own: those below its folder, then those of its further folders, by their full paths.
+func readRepositories(ctx context.Context, cl *client.Client, req protocol.FolderRepositoriesRequest) (protocol.FolderRepositories, error) {
+	list, err := cl.FolderRepositories(ctx, req)
+	list.Repositories = append(list.Repositories, list.Further...)
+	list.Further = nil
+	return list, err
+}
+
+// readCheckout reads how the checkout in cwd stands and, when it is no repository or the workspace has further folders, and its list is not known yet, the repositories below it. listed says whether the list was read: a daemon from before it does not know the request, and the app then shows the folder as it always did.
+func readCheckout(ctx context.Context, cl *client.Client, cwd, baseBranch string, further, known bool) (st protocol.CheckoutStatus, repositories protocol.FolderRepositories, listed bool, err error) {
 	st, err = cl.CheckoutStatus(ctx, cwd, baseBranch)
-	if err != nil || st.IsGitRepo || known {
+	if err != nil || st.IsGitRepo && !further || known {
 		return st, repositories, false, err
 	}
-	repositories, listErr := cl.FolderRepositories(ctx, protocol.FolderRepositoriesRequest{Cwd: cwd})
+	repositories, listErr := readRepositories(ctx, cl, protocol.FolderRepositoriesRequest{Cwd: cwd})
 	return st, repositories, listErr == nil, nil
 }
 
@@ -65,7 +73,7 @@ func (s *AppState) readRepositories(fresh bool) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		list, err := cl.FolderRepositories(ctx, protocol.FolderRepositoriesRequest{Cwd: cwd, Fresh: fresh})
+		list, err := readRepositories(ctx, cl, protocol.FolderRepositoriesRequest{Cwd: cwd, Fresh: fresh})
 		s.Scope.Post(func() {
 			if err == nil && read == s.repositoriesRead && s.Client() == cl && s.FolderRepositories.GetUntracked().Cwd == cwd {
 				s.showRepositories(list)
@@ -130,8 +138,14 @@ func (s *AppState) GitWorkspace() *protocol.Workspace {
 	return ws
 }
 
-// repositoryDir is where repository, a slash path, is on the host that has folder.
+// repositoryDir is where repository, a slash path in folder or a full one, is on the host that has folder.
 func repositoryDir(folder, repository string) string {
+	if isHostPath(repository) {
+		if strings.Contains(folder, `\`) && !strings.Contains(folder, "/") {
+			return strings.ReplaceAll(repository, "/", `\`)
+		}
+		return repository
+	}
 	for name := range strings.SplitSeq(repository, "/") {
 		folder = JoinHostPath(folder, name)
 	}
@@ -158,7 +172,10 @@ func (s *AppState) checkoutIDOf(w protocol.Workspace) string {
 		return w.ID
 	}
 	below, ok := strings.CutPrefix(w.Cwd, strings.TrimRight(own.Cwd, `/\`))
-	if !ok {
+	if !ok || below != "" && !strings.ContainsAny(below[:1], `/\`) {
+		if dir := slashed(w.Cwd); slices.ContainsFunc(own.ExtraDirs, func(extra string) bool { return pathWithin(dir, slashed(extra)) }) {
+			return checkoutID(w.ID, dir)
+		}
 		return w.ID
 	}
 	return checkoutID(w.ID, strings.Trim(strings.ReplaceAll(below, `\`, "/"), "/"))
@@ -221,18 +238,18 @@ func (s *AppState) setRepository(ws protocol.Workspace, repository string) {
 }
 
 // readRepository reads how the repository chosen in folder stands, and the list it was chosen from when known is false. gone says that it is no repository any more: it was deleted or moved. Then st and repositories are the folder's. Git answers for a plain folder inside a repository too, so one that is not its repository's root is gone as well.
-func readRepository(ctx context.Context, cl *client.Client, folder, repository string, known bool) (st protocol.CheckoutStatus, repositories protocol.FolderRepositories, listed, gone bool, err error) {
+func readRepository(ctx context.Context, cl *client.Client, folder, repository string, further, known bool) (st protocol.CheckoutStatus, repositories protocol.FolderRepositories, listed, gone bool, err error) {
 	st, err = cl.CheckoutStatus(ctx, repositoryDir(folder, repository), "")
-	if err == nil && isRepositoryRoot(st) {
+	if err == nil && isChosenRepository(repository, st) {
 		if !known {
 			var listErr error
-			repositories, listErr = cl.FolderRepositories(ctx, protocol.FolderRepositoriesRequest{Cwd: folder})
+			repositories, listErr = readRepositories(ctx, cl, protocol.FolderRepositoriesRequest{Cwd: folder})
 			listed = listErr == nil
 		}
 		return st, repositories, listed, false, nil
 	}
 	readErr := err
-	st, repositories, listed, err = readCheckout(ctx, cl, folder, "", false)
+	st, repositories, listed, err = readCheckout(ctx, cl, folder, "", further, false)
 	if err != nil {
 		return st, repositories, listed, false, err
 	}
@@ -243,6 +260,35 @@ func readRepository(ctx context.Context, cl *client.Client, folder, repository s
 }
 
 func isRepositoryRoot(st protocol.CheckoutStatus) bool { return st.IsGitRepo && st.Dir == "" }
+
+// isChosenRepository reports whether st is the repository that was chosen. A further folder of the workspace may be a part of one.
+func isChosenRepository(repository string, st protocol.CheckoutStatus) bool {
+	return isRepositoryRoot(st) || st.IsGitRepo && isHostPath(repository)
+}
+
+// isHostPath reports whether p, in slashes, is a full path on some host rather than one in a workspace.
+func isHostPath(p string) bool {
+	return strings.HasPrefix(p, "/") || len(p) > 2 && p[1] == ':' && p[2] == '/'
+}
+
+// RepositoryName is what the app calls repository, one of FolderRepositories or "" for the open workspace's own: its path in the workspace, where a further folder goes by its name (tracked).
+func (s *AppState) RepositoryName(repository string) string {
+	if repository == "" {
+		if ws := s.SelectedWorkspace(); ws != nil {
+			return path.Base(slashed(ws.Cwd))
+		}
+	}
+	if dir := s.ExtraDirOf(repository); dir != "" {
+		return path.Base(dir) + strings.TrimPrefix(repository, dir)
+	}
+	return repository
+}
+
+// ChoosesRepositories reports whether the open workspace is a repository and has others in its further folders to switch to (tracked).
+func (s *AppState) ChoosesRepositories() bool {
+	list := s.FolderRepositories.Get()
+	return list.Inside && len(list.Repositories) > 0
+}
 
 // repositoryGone goes back to the list of the repositories in ws's folder and says which one is gone.
 func (s *AppState) repositoryGone(ws protocol.Workspace, repository string) {

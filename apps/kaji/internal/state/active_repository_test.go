@@ -360,3 +360,42 @@ func TestGitRequestsUseGitWorkspace(t *testing.T) {
 		}
 	}
 }
+
+// A repository in a further folder goes by its full path, also when the folder's name begins with the workspace's.
+func TestRepositoryOfAFurtherFolder(t *testing.T) {
+	app, s, d := startInFolder(t)
+	list := append([]protocol.Workspace(nil), s.Workspaces.GetUntracked()...)
+	for i := range list {
+		if list[i].ID == "folder" {
+			list[i].ExtraDirs = []string{"/folder-money", "/libs"}
+		}
+	}
+	s.Workspaces.Set(list)
+	choose(app, s, "/folder-money")
+	ws := s.GitWorkspace()
+	if ws.Cwd != "/folder-money" || d.lastCwd(protocol.MsgCheckoutDiffReq) != "/folder-money" || d.lastCwd(protocol.MsgFileListReq) != "/folder" {
+		t.Fatalf("git works in %q", ws.Cwd)
+	}
+	if !s.InCheckout(*ws) || s.checkoutIDOf(*ws) != s.CheckoutID() {
+		t.Errorf("the checkout is %q, its work %q", s.CheckoutID(), s.checkoutIDOf(*ws))
+	}
+	if got := s.WorkspacePath("round.go"); got != "/folder-money/round.go" {
+		t.Errorf("a file of its diff opens as %q", got)
+	}
+	for repository, want := range map[string]string{"": "folder", "api": "api", "/folder-money": "folder-money", "/libs/colors": "libs/colors"} {
+		if got := s.RepositoryName(repository); got != want {
+			t.Errorf("%q is called %q, not %q", repository, got, want)
+		}
+	}
+	s.ReviewNotes.apply(protocol.ReviewNotesUpdate{WorkspaceID: "folder", Notes: []protocol.ReviewNote{{ID: "1", File: "/folder-money/round.go"}, {ID: "2", File: "api/main.go"}}})
+	if got := s.ReviewNotes.Selected(); len(got) != 1 || got[0].File != "round.go" {
+		t.Errorf("it has the notes %+v", got)
+	}
+	s.ChooseRepository("")
+	if got := s.ReviewNotes.Selected(); len(got) != 1 || got[0].ID != "2" {
+		t.Errorf("the workspace has the notes %+v", got)
+	}
+	if got := repositoryDir(`C:\work\shop`, "C:/libs/colors"); got != `C:\libs\colors` {
+		t.Errorf("on Windows it is at %q", got)
+	}
+}

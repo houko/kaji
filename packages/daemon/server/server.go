@@ -2877,6 +2877,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req protocol.FolderRepositoriesRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		repositories, err := d.git.FolderRepositories(ctx, req.Cwd, req.Fresh)
+		if dirs := d.extraDirsOf(req.Cwd); err == nil && len(dirs) > 0 {
+			var incomplete bool
+			repositories.Further, incomplete = d.git.RepositoriesOf(ctx, dirs, req.Fresh)
+			repositories.Incomplete = repositories.Incomplete || incomplete
+		}
 		d.sendSessionReply(client, protocol.MsgFolderRepositoriesResp, sm.RequestID, repositories, err)
 
 	case protocol.MsgCheckoutSwitchReq:
