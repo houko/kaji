@@ -23,7 +23,7 @@ Kaji let the user set the size of code but not its font: only terminals had a fi
 
 ## Consequences
 
-- A font is listed only when the system calls it monospaced. The terminal's field still takes any name.
+- A font is listed only when the system calls it monospaced and it has the letters A and a. Systems call fonts of emoji and symbols monospaced too, which would show no code. The terminal's field still takes any name.
 - A view that is open in another window takes a new font or width when it opens next, as with the code size.
 - The file editor's text is a point larger than before with the default code size of 13.
 

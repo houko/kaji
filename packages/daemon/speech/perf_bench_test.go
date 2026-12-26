@@ -168,3 +168,19 @@ func TestParsePCMRateEdgeCases(t *testing.T) {
 		}
 	}
 }
+
+func TestScalePCM16SampleExhaustive(t *testing.T) {
+	for v := -32768; v <= 32767; v++ {
+		s := int16(v)
+		got := scalePCM16Sample(s)
+		want := s
+		if s > 16384 {
+			want = s - 1
+		} else if s < -16384 {
+			want = s + 1
+		}
+		if got != want {
+			t.Fatalf("scalePCM16Sample(%d) = %d, want %d", s, got, want)
+		}
+	}
+}

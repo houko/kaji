@@ -28,16 +28,21 @@ func (s *AppState) QuoteOpenFile(text string, line int) {
 		line = 0
 	}
 	att := protocol.SessionAttachment{Type: protocol.AttachmentFileQuote, Name: fileQuoteLocation(t.Path, quote, line), Path: t.Path, MimeType: "application/kaji-file-quote", Data: quote}
-	if !s.ServerInfo.GetUntracked().Features.FileQuotes {
-		// An older daemon would name the file and drop the text, but it passes on the text of this type.
-		att.Type, att.Path, att.MimeType = protocol.AttachmentPRContext, fileQuoteKey(att), "text/plain"
+	s.attachQuote(att, s.ServerInfo.GetUntracked().Features.FileQuotes, clipped)
+}
+
+// attachQuote adds a quoted excerpt of a file or terminal to the composer on screen. known is whether the daemon knows the type of att, and clipped whether the text was cut.
+func (s *AppState) attachQuote(att protocol.SessionAttachment, known, clipped bool) {
+	if !known {
+		// An older daemon would name the attachment and drop the text, but it passes on the text of this type.
+		att.Type, att.Path, att.MimeType = protocol.AttachmentPRContext, excerptKey(att), "text/plain"
 	}
 	s.attachOnce(att)
 	switch {
 	case clipped:
 		s.NotifyInfo(locales.ComposerQuoteClipped(s.Scope, strconv.Itoa(protocol.ResponseQuoteMaxChars)))
 	case s.ActivePane.GetUntracked() != PaneChat:
-		// The composer the quote went to is behind the file.
+		// The composer the quote went to is behind the pane.
 		s.NotifyInfo(locales.ComposerQuoteAdded(s.Scope, att.Name))
 	}
 }
@@ -67,7 +72,21 @@ func fileQuoteLocation(path, text string, line int) string {
 	return fmt.Sprintf("%s:%d", path, line)
 }
 
-func fileQuoteKey(a protocol.SessionAttachment) string {
+// excerptKey identifies a quoted file or terminal by its type, name and text.
+func excerptKey(a protocol.SessionAttachment) string {
 	sum := sha256.Sum256([]byte(a.Data))
-	return "file-quote:" + a.Name + ":" + hex.EncodeToString(sum[:6])
+	return a.Type + ":" + a.Name + ":" + hex.EncodeToString(sum[:6])
+}
+
+// QuoteTerminal adds text, selected in the terminal t, to the composer on screen as a quote, cut to protocol.ResponseQuoteMaxChars with a notice.
+func (s *AppState) QuoteTerminal(t protocol.TerminalInfo, text string) {
+	quote, clipped := protocol.ClipFileQuote(text)
+	if quote == "" {
+		return
+	}
+	name := t.Title
+	if name == "" {
+		name = locales.PaneTerminal(s.Scope)
+	}
+	s.attachQuote(protocol.SessionAttachment{Type: protocol.AttachmentTerminalQuote, Name: name, MimeType: "application/kaji-terminal-quote", Data: quote}, s.ServerInfo.GetUntracked().Features.TerminalQuotes, clipped)
 }

@@ -104,3 +104,32 @@ func BenchmarkPlacerRefresh(b *testing.B) {
 		p.Refresh(ctx)
 	}
 }
+
+func TestGaugeInlineReservationSpillAndExpiry(t *testing.T) {
+	c := &clock{time.Unix(1000, 0)}
+	g := NewGauge()
+	g.now = c.now
+	cfg := protocol.PlacementConfig{MaxSessions: 20}
+	r := idle()
+
+	var ids []string
+	// Reserve 12 sessions (> 8 inline capacity) to verify inline -> map spill.
+	for i := range 12 {
+		id, load := g.Reserve(r, cfg)
+		if id == "" || load.Reserved != i+1 {
+			t.Fatalf("reserve %d: id=%q reserved=%d", i, id, load.Reserved)
+		}
+		ids = append(ids, id)
+	}
+	// Release half, then advance past TTL to verify expiry cleanup.
+	for i := range 6 {
+		g.Release(ids[i])
+	}
+	if load := g.Load(r, cfg); load.Reserved != 6 {
+		t.Fatalf("after 6 releases: reserved=%d want 6", load.Reserved)
+	}
+	c.t = c.t.Add(reservationTTL + time.Second)
+	if load := g.Load(r, cfg); load.Reserved != 0 {
+		t.Fatalf("after TTL expiry: reserved=%d want 0", load.Reserved)
+	}
+}

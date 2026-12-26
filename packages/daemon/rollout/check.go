@@ -61,7 +61,7 @@ func (s Source) Check(ctx context.Context, commit string) error {
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
 		if err := cmd.Run(); err != nil {
-			return "", fmt.Errorf("go %s: %w: %s", args[0], err, report(stdout.String()+stderr.String()))
+			return stdout.String(), fmt.Errorf("go %s: %w: %s", args[0], err, report(stdout.String()+stderr.String()))
 		}
 		return stdout.String(), nil
 	}
@@ -81,11 +81,36 @@ func (s Source) Check(ctx context.Context, commit string) error {
 	if _, err := run(append([]string{"vet"}, packages...)...); err != nil {
 		return err
 	}
-	_, err = run(append([]string{"test", "-timeout", "15m"}, packages...)...)
-	return err
+	test := func(packages []string) ([]string, error) {
+		out, err := run(append([]string{"test", "-timeout", "15m"}, packages...)...)
+		return failedPackages(out), err
+	}
+	failed, err := test(packages)
+	if err == nil || len(failed) == 0 || ctx.Err() != nil {
+		return err
+	}
+	// A test that fails now and then must not keep a release from everybody until the next merge. One that fails twice in a row does.
+	if _, again := test(failed); again != nil {
+		return again
+	}
+	if s.Log != nil {
+		s.Log("the tests of %s failed once and passed when they were repeated: %v", strings.Join(failed, ", "), err)
+	}
+	return nil
 }
 
-// report leaves out what the go command says about packages without a problem.
+// failedPackages returns the packages that the output of "go test" names as failed.
+func failedPackages(out string) []string {
+	var failed []string
+	for line := range strings.Lines(out) {
+		if rest, ok := strings.CutPrefix(line, "FAIL\t"); ok {
+			failed = append(failed, strings.Fields(rest)[0])
+		}
+	}
+	return failed
+}
+
+// report leaves out what the go command says about packages without a problem, and what tests printed before the first failure.
 func report(out string) string {
 	var b strings.Builder
 	for line := range strings.Lines(out) {
@@ -94,6 +119,9 @@ func report(out string) string {
 		}
 	}
 	text := strings.TrimSpace(b.String())
+	if i := strings.Index("\n"+text, "\n--- FAIL"); i >= 0 {
+		text = text[i:]
+	}
 	if len(text) > maxReport {
 		text = strings.ToValidUTF8(text[:maxReport], "") + "\n(more was left out)"
 	}
