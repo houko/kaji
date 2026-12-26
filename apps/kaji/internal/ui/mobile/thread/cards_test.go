@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -34,6 +35,17 @@ func TestPhoneRuleSheet(t *testing.T) {
 	for _, lang := range []string{"en", "ja", "zh-Hans"} {
 		t.Run(lang, func(t *testing.T) {
 			s := startPhone(t, core.Environment{Locale: lang, FontScale: 1.3}, core.Size{Width: 320, Height: 640}, loginTurn(), PhoneView)
+			// A short sheet disables scrolling when all rows fit. Press the same control in either layout.
+			press := func(id string) {
+				t.Helper()
+				for parent := s.Find(id).Parent; parent != nil && parent.Kind != nsgotest.KindModal; parent = parent.Parent {
+					if parent.Kind == nsgotest.KindScroll && !parent.Scroll.Behavior.NoScroll {
+						s.ScrollIntoView(id)
+						break
+					}
+				}
+				s.Press(id)
+			}
 			open := func() {
 				s.LongPress("id:assistant-message >> nth=0")
 				s.WaitFor("id:message-rule", 3*time.Second)
@@ -61,11 +73,9 @@ func TestPhoneRuleSheet(t *testing.T) {
 			if got := s.Find("id:rule-body").Text; got != kept[0].Body {
 				t.Fatalf("the sheet opens again with %q", got)
 			}
-			s.ScrollIntoView("id:rule-scope-global")
-			s.Press("id:rule-scope-global")
+			press("id:rule-scope-global")
 			s.WaitUntil(3*time.Second, func() bool { return s.Enabled("id:rule-adopt") })
-			s.ScrollIntoView("id:rule-adopt")
-			s.Press("id:rule-adopt")
+			press("id:rule-adopt")
 			s.WaitForGone("id:rule-body", 3*time.Second)
 			rules := s.state.Instructions.GetUntracked().Rules
 			if len(rules) != 1 || rules[0].Scope != "global" || rules[0].Body != kept[0].Body {
@@ -77,11 +87,9 @@ func TestPhoneRuleSheet(t *testing.T) {
 			if s.Exists("id:rule-destination") {
 				t.Error("a rule can be changed before it has a scope")
 			}
-			s.ScrollIntoView("id:rule-scope-global")
-			s.Press("id:rule-scope-global")
+			press("id:rule-scope-global")
 			s.WaitFor("id:rule-destination-"+rules[0].ID, 3*time.Second)
-			s.ScrollIntoView("id:rule-destination-" + rules[0].ID)
-			s.Press("id:rule-destination-" + rules[0].ID)
+			press("id:rule-destination-" + rules[0].ID)
 			s.WaitFor("id:rule-before >> text:"+rules[0].Body, 3*time.Second)
 			s.Settle()
 			fitsPhone(t, s, 320)

@@ -3,6 +3,7 @@ package shell
 import (
 	"testing"
 
+	_ "github.com/nsgo-dev/nsgo" // Link the on-device test host.
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
