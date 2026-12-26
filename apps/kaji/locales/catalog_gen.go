@@ -497,6 +497,7 @@ var Parameters = map[string][]string{
 	"ConnAppOutdated":                   {"host"},
 	"DevicesConnectedFor":               {"transport", "duration"},
 	"PluginsHookPriority":               {"priority"},
+	"BrowserMiniOpen":                   {"page"},
 	"BrowserWindowHeld":                 {"address"},
 	"BrowserDownloaded":                 {"name"},
 	"BrowserDownloadFailed":             {"name", "error_"},
@@ -1120,6 +1121,7 @@ type Translation struct {
 	ConnAppOutdated                   func(host string) string
 	DevicesConnectedFor               func(transport string, duration string) string
 	PluginsHookPriority               func(priority string) string
+	BrowserMiniOpen                   func(page string) string
 	BrowserWindowHeld                 func(address string) string
 	BrowserDownloaded                 func(name string) string
 	BrowserDownloadFailed             func(name string, error_ string) string
@@ -10236,6 +10238,7 @@ func init() {
 		i18n.MessageSpec{Key: "connAppOutdated", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "devicesConnectedFor", Params: []i18n.Param{{Name: "transport", Kind: i18n.ParamString}, {Name: "duration", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "pluginsHookPriority", Params: []i18n.Param{{Name: "priority", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "browserMiniOpen", Params: []i18n.Param{{Name: "page", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserWindowHeld", Params: []i18n.Param{{Name: "address", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloaded", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "browserDownloadFailed", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "error", Kind: i18n.ParamString}}},
@@ -11543,6 +11546,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PluginsHookPriority != nil {
 		s.PluginsHookPriority = t.PluginsHookPriority
+	}
+	if t.BrowserMiniOpen != nil {
+		s.BrowserMiniOpen = t.BrowserMiniOpen
 	}
 	if t.BrowserWindowHeld != nil {
 		s.BrowserWindowHeld = t.BrowserWindowHeld
@@ -43880,6 +43886,53 @@ func BrowserSessionTab(cx *core.Scope) string { return textFor(cx, textBrowserSe
 
 // BrowserSessionTab is the package's BrowserSessionTab in the language of msgs.
 func (msgs Messages) BrowserSessionTab() string { return msgs.text(textBrowserSessionTab) }
+
+// BrowserMiniOpen says "{page}: open in the Browser pane"
+// in the language the app shows under cx.
+//
+// Label of the small view of the page a session works in, over its conversation. {page} is the title of the page.
+func BrowserMiniOpen(cx *core.Scope, page string) string { return For(cx).BrowserMiniOpen(page) }
+
+// BrowserMiniOpen is the package's BrowserMiniOpen in the language of msgs.
+func (msgs Messages) BrowserMiniOpen(page string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BrowserMiniOpen(page))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "browserMiniOpen", page); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BrowserMiniOpen; f != nil {
+					return f(page)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "browserMiniOpen", page); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BrowserMiniOpen; f != nil {
+					return f(page)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(page) + ": open in the Browser pane"
+		case "ja":
+			return page + "：ブラウザーで開く"
+		case "zh-Hans":
+			return page + "：在浏览器面板中打开"
+		}
+	}
+}
 
 // BrowserViewportReset says "Reset viewport"
 // in the language the app shows under cx.

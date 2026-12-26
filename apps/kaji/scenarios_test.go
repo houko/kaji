@@ -226,6 +226,7 @@ func TestKajiConnectedHostsVisualAcceptance(t *testing.T)  { hosts.ConnectedHost
 func TestKajiBrowserToolsVisualAcceptance(t *testing.T)    { hosts.BrowserToolsVisualAcceptance(t) }
 func TestKajiBrowserAutomationLivePage(t *testing.T)       { hosts.BrowserAutomationLivePage(t) }
 func TestKajiBrowserLinks(t *testing.T)                    { hosts.BrowserLinks(t) }
+func TestKajiBrowserMiniView(t *testing.T)                 { hosts.BrowserMiniView(t) }
 
 func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 	mobile.MobileAllScreensVisualAcceptance(t)
