@@ -59,8 +59,8 @@ func snoozeSubmenu(cx *core.Scope, app *state.AppState, item func() protocol.Wor
 	}
 }
 
-// rowFrame frames a live workspace row with its actions at its end: Snooze and Done (Wake now lives in the Snooze menu of a snoozed row) while the pointer is on the row, the row is open or its snooze menu is open (from the menu or the list's s key), the row's status otherwise. The frame takes over the row's look, so the actions sit on the row's highlight. The pointer on the list freezes its layout (state.FreezeLayout), so rows do not move under Done.
-func rowFrame(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, row motion.Button, status core.Node, isSelected func() bool, snoozeOpen func(string) bool) core.View {
+// rowFrame frames a live workspace row with its actions at its end: Snooze and Done (Wake now lives in the Snooze menu of a snoozed row) while the pointer or the list's cursor is on the row or its snooze menu is open (from the menu or the list's s key), the row's status otherwise. The frame takes over the row's look, so the actions sit on the row's highlight, under the pointer too. The pointer on the list freezes its layout (state.FreezeLayout), so rows do not move under Done.
+func rowFrame(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, row motion.Button, status core.Node, isCursor func() bool, snoozeOpen func(string) bool) core.View {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	wsID := core.Untracked(cx, item).ID
@@ -68,21 +68,28 @@ func rowFrame(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	menuOpen := func() bool { return snoozeOpen(wsID) }
 	look := row.StyleFunc
 	row.StyleFunc = nil
+	row.Style.Hover = &core.Style{}
 	row.Style.FlexGrow = 1
 	row.Style.FlexShrink = core.Shrink(1)
 	row.Style.CornerRadius = 0
 	return core.View{
-		Style:        core.Style{Transition: motion.Feedback, Direction: core.Row, AlignItems: core.AlignCenter, CornerRadius: 8, MinWidth: core.Pt(0)},
-		StyleFunc:    look,
+		Style: core.Style{Transition: motion.Feedback, Direction: core.Row, AlignItems: core.AlignCenter, CornerRadius: 8, MinWidth: core.Pt(0)},
+		StyleFunc: func() core.Style {
+			s := look()
+			if s.Background == 0 && hovered.Get() {
+				s.Background = colors.Hover()
+			}
+			return s
+		},
 		OnMouseEnter: func(core.MouseEvent) { hovered.Set(true) },
 		OnMouseLeave: func(core.MouseEvent) { hovered.Set(false) },
 		Children: []core.Node{
 			row,
 			core.View{
-				Style: core.Style{MinWidth: core.Pt(48), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Gap: 2, Padding: core.Edges{Right: 6}, FlexShrink: core.NoShrink},
+				Style: core.Style{MinWidth: core.Pt(52), Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Gap: 2, Padding: core.Edges{Right: 6}, FlexShrink: core.NoShrink},
 				Children: []core.Node{
 					core.Show{
-						When: func() bool { return hovered.Get() || isSelected() || menuOpen() },
+						When: func() bool { return hovered.Get() || isCursor() || menuOpen() },
 						Then: func(cx *core.Scope) core.Node {
 							return core.Group{
 								motion.Menu{

@@ -221,10 +221,10 @@ func (m *Manager) runStallWatchdog(la *liveSession, w *turnWatchdog, slice, grac
 	}
 }
 
-// stallPaused reports whether the session is waiting on something that legitimately produces no events: the user (a permission, question or plan review) or background work.
+// stallPaused reports whether the session is waiting on something that legitimately produces no events: the user (a permission, question or plan review), the next try of a failed turn, or background work.
 func (m *Manager) stallPaused(la *liveSession, sessionID string) bool {
 	la.mu.Lock()
-	waiting := len(la.snap.PendingPermissions) > 0 || len(la.snap.PendingQuestions) > 0
+	waiting := len(la.snap.PendingPermissions) > 0 || len(la.snap.PendingQuestions) > 0 || la.retrying
 	la.mu.Unlock()
 	return waiting || backgroundWorkKeepsBusy(m.bg.list(sessionID))
 }
@@ -280,7 +280,7 @@ func (m *Manager) inFlightToolRows(sessionID, turnID string) []protocol.Timeline
 		if it.Type != protocol.TimelineToolCall || it.TurnID != turnID {
 			continue
 		}
-		if it.ToolStatus == protocol.ToolCallRunning || it.ToolStatus == protocol.ToolCallWaiting {
+		if unfinishedTool(it.ToolStatus) {
 			out = append(out, r)
 		}
 	}
@@ -303,25 +303,6 @@ func (m *Manager) inFlightToolNames(sessionID, turnID string) []string {
 		}
 	}
 	return names
-}
-
-// cancelStalledTools marks the tool calls a stalled turn left running as canceled, so the transcript stops showing them as in progress after the turn was stopped.
-func (m *Manager) cancelStalledTools(sessionID, turnID string) {
-	for _, r := range m.inFlightToolRows(sessionID, turnID) {
-		r.Item.ToolStatus = protocol.ToolCallCanceled
-		if err := m.store.UpdateTimelineRow(r); err != nil {
-			continue
-		}
-		m.invalidateTimelineView(sessionID)
-		row := r
-		m.broadcastStream(protocol.SessionStreamEvent{
-			Type:      protocol.StreamTimeline,
-			SessionID: sessionID,
-			TurnID:    turnID,
-			Row:       &row,
-			Timestamp: time.Now().UTC(),
-		})
-	}
 }
 
 // turnErrAfterStall returns the stall error of a turn the watchdog stopped, else err.

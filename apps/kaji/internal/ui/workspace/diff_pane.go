@@ -54,7 +54,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 	requestDiffRanking(cx, app, stackHooks.scrolled)
 
 	visibleFiles := visibleDiffFiles(cx, app, generatedLoads)
-	selectedFile := core.NewMemo(cx, func() *protocol.CheckoutDiffFile {
+	selectedFile := core.NewMemoFunc(cx, func() *protocol.CheckoutDiffFile {
 		files := visibleFiles.Get()
 		if len(files) == 0 {
 			return nil
@@ -68,7 +68,16 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		cp := files[0]
 		return &cp
+	}, func(a, b *protocol.CheckoutDiffFile) bool {
+		if a == b {
+			return true
+		}
+		if a == nil || b == nil {
+			return false
+		}
+		return *a == *b
 	})
+	hasVisibleFiles := core.NewMemo(cx, func() bool { return len(visibleFiles.Get()) > 0 }).Get
 
 	refreshDiff := func() { refreshCheckout(app) }
 	subscribeLiveDiff(cx, app)
@@ -243,7 +252,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 								Icon:     lucide.MessageSquarePlus,
 								Variant:  ui.ButtonOutline,
 								Size:     ui.SizeSmall,
-								Disabled: func() bool { return selectedFile.Get() == nil },
+								Disabled: func() bool { return !hasVisibleFiles() },
 								OnPress:  addNoteHere,
 							},
 							reviewSessionMenu(cx, app),

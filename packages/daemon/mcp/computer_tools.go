@@ -58,10 +58,12 @@ type computerScrollInput struct {
 }
 
 type computerTypeInput struct {
-	Text string `json:"text" jsonschema:"Text to type into whatever has the keyboard focus"`
+	DisplayID int    `json:"displayId,omitempty" jsonschema:"Display ID from computer_displays, to type on a device; this computer when omitted"`
+	Text      string `json:"text" jsonschema:"Text to type into whatever has the keyboard focus"`
 }
 
 type computerKeyInput struct {
+	DisplayID int      `json:"displayId,omitempty" jsonschema:"Display ID from computer_displays, to press it on a device; this computer when omitted"`
 	Key       string   `json:"key" jsonschema:"enter, escape, tab, backspace, delete, space, up, down, left, right, home, end, pageup, pagedown, or a single character such as c"`
 	Modifiers []string `json:"modifiers,omitempty" jsonschema:"Keys held while it is pressed: cmd, ctrl, alt, shift"`
 }
@@ -102,7 +104,7 @@ func (s *Server) registerComputerTools(c *catalog) {
 
 	addTool(c, group, &sdkmcp.Tool{
 		Name:        "computer_displays",
-		Description: "List this computer's displays: ID, size, position and which is primary. The other computer_* tools take a displayId; the primary display is used when it is omitted.",
+		Description: "List this computer's displays: ID, size, position and which is primary, and the Android phones, tablets and emulators attached to it and the iOS simulators that run on it, each as a display of its own. The other computer_* tools take a displayId; the primary display is used when it is omitted.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, _ computerDisplaysInput) (*sdkmcp.CallToolResult, any, error) {
 		if ct == nil {
 			return fail(remotedesktop.ErrSessionsDisabled)
@@ -117,6 +119,10 @@ func (s *Server) registerComputerTools(c *catalog) {
 		}
 		var b strings.Builder
 		for _, d := range ds {
+			if d.IsDevice() {
+				fmt.Fprintf(&b, "display %d: %s, %dx%d pixels, a device attached to this computer. A right click holds the finger down, escape goes back and home opens the home screen.\n", d.ID, d.Name, d.Width, d.Height)
+				continue
+			}
 			fmt.Fprintf(&b, "display %d: %dx%d points at (%d, %d)", d.ID, d.Width, d.Height, d.X, d.Y)
 			if d.Primary {
 				b.WriteString(", primary")
@@ -194,7 +200,7 @@ func (s *Server) registerComputerTools(c *catalog) {
 		Name:        "computer_type",
 		Description: "Type text on this computer into whatever has the keyboard focus; click the field first.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in computerTypeInput) (*sdkmcp.CallToolResult, any, error) {
-		return input(req, 0, fmt.Sprintf("Typed %d characters.", len([]rune(in.Text))),
+		return input(req, in.DisplayID, fmt.Sprintf("Typed %d characters.", len([]rune(in.Text))),
 			protocol.RemoteDesktopInput{Kind: protocol.RemoteInputText, Text: in.Text})
 	})
 
@@ -203,7 +209,7 @@ func (s *Server) registerComputerTools(c *catalog) {
 		Description: "Press a key on this computer, with modifiers held for shortcuts such as cmd+c.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in computerKeyInput) (*sdkmcp.CallToolResult, any, error) {
 		label := strings.Join(append(append([]string{}, in.Modifiers...), in.Key), "+")
-		return input(req, 0, "Pressed "+label+".",
+		return input(req, in.DisplayID, "Pressed "+label+".",
 			protocol.RemoteDesktopInput{Kind: protocol.RemoteInputKey, Key: in.Key, Modifiers: in.Modifiers})
 	})
 }

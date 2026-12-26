@@ -28,6 +28,8 @@ type cleanupInput struct {
 	git           protocol.WorkspaceCleanupGit
 	// localFiles is nil until the gitignored files were checked.
 	localFiles *protocol.AtRiskLocalFiles
+	// nested is nil until the worktree was searched for other repositories.
+	nested *protocol.NestedRepositories
 }
 
 // cleanupMode distinguishes the rule runner from a user who picked workspaces by hand; force is the user's "delete anyway".
@@ -98,6 +100,9 @@ func evaluateCleanup(in cleanupInput, rules protocol.WorkspaceCleanupRules, sour
 		return keep(protocol.KeepGitUnknown)
 	case in.git.Dirty:
 		return keep(protocol.KeepUncommitted)
+	case in.nested != nil && in.nested.Risky():
+		// The commits of the worktree's own branch stay in the main repository. Those of a repository inside it do not, so no level lets it go.
+		return keep(protocol.KeepNestedRepository)
 	case keepWhen != protocol.KeepWhenUncommitted && in.git.Unpushed > 0:
 		return keep(protocol.KeepUnpushed)
 	case keepWhen == protocol.KeepWhenAnyLocalFiles && in.localFiles != nil && in.localFiles.Risky():

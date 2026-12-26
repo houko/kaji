@@ -30,6 +30,7 @@ func sshAliasPicker(cx *core.Scope, app *state.AppState, target, sshPort *core.S
 							TestID:     "add-host-ssh-alias",
 							Style:      core.Style{Width: core.Pct(100)},
 							Searchable: true,
+							Disabled:   func() bool { return app.SSHSetup.Run.Get().Running },
 							LabelFunc:  func() string { return locales.HostSSHConfigHost(cx) },
 							Value: func() string {
 								v := strings.TrimSpace(target.Get())
@@ -131,43 +132,59 @@ func sshSetupErrorText(cx *core.Scope, run state.SSHSetupRun) string {
 	return locales.HostSetupErrFailed(cx)
 }
 
-// sshSetupPanel is the "Install / start Kaji on host" step with its live log (Cindy InstallProgressEvent log, Orca setup failure reasons).
-func sshSetupPanel(cx *core.Scope, app *state.AppState, start func()) core.Node {
+// sshSetupControls start the setup of a saved host.
+func sshSetupControls(cx *core.Scope, app *state.AppState, start func()) core.Node {
+	running := func() bool { return app.SSHSetup.Run.Get().Running }
+	return core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10},
+		Children: []core.Node{
+			motion.Action{
+				TestID: "ssh-setup-install",
+				TextFunc: func() string {
+					if running() {
+						return locales.HostSetupRunning(cx)
+					}
+					return locales.HostSetupInstall(cx)
+				},
+				Icon:     lucide.Download,
+				Variant:  ui.ButtonOutline,
+				Size:     ui.SizeSmall,
+				Disabled: running,
+				OnPress:  start,
+			},
+			core.Spacer(),
+			sshSetupService(cx, app),
+		},
+	}
+}
+
+// sshSetupService chooses whether the setup has the host run Kaji as a user service.
+func sshSetupService(cx *core.Scope, app *state.AppState) core.Node {
+	st := app.SSHSetup
+	return core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10},
+		Children: []core.Node{
+			motion.Switch{
+				TestID:    "ssh-setup-service",
+				Checked:   st.AsService.Get,
+				OnChange:  st.AsService.Set,
+				Disabled:  func() bool { return st.Run.Get().Running },
+				Size:      ui.SizeSmall,
+				LabelFunc: func() string { return locales.HostSetupAsService(cx) },
+			},
+			theme.Textf(func() string { return locales.HostSetupAsService(cx) }, 12.5, ui.Regular, ui.ColorsOf(cx).Muted),
+		},
+	}
+}
+
+// sshSetupPanel is the "Install / start Kaji on host" step, started by controls, with its live log (Cindy InstallProgressEvent log, Orca setup failure reasons).
+func sshSetupPanel(cx *core.Scope, app *state.AppState, controls core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	st := app.SSHSetup
-	running := func() bool { return st.Run.Get().Running }
 	return core.View{
 		Style: core.Style{Gap: 8},
 		Children: []core.Node{
-			core.View{
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10},
-				Children: []core.Node{
-					motion.Action{
-						TestID: "ssh-setup-install",
-						TextFunc: func() string {
-							if running() {
-								return locales.HostSetupRunning(cx)
-							}
-							return locales.HostSetupInstall(cx)
-						},
-						Icon:     lucide.Download,
-						Variant:  ui.ButtonOutline,
-						Size:     ui.SizeSmall,
-						Disabled: running,
-						OnPress:  start,
-					},
-					core.Spacer(),
-					motion.Switch{
-						TestID:    "ssh-setup-service",
-						Checked:   st.AsService.Get,
-						OnChange:  st.AsService.Set,
-						Disabled:  running,
-						Size:      ui.SizeSmall,
-						LabelFunc: func() string { return locales.HostSetupAsService(cx) },
-					},
-					theme.Textf(func() string { return locales.HostSetupAsService(cx) }, 12.5, ui.Regular, colors.Muted),
-				},
-			},
+			controls,
 			core.Show{
 				When: func() bool { return st.Run.Get().Target != "" },
 				Then: func(cx *core.Scope) core.Node {
@@ -269,7 +286,7 @@ func sshSetupDialog(cx *core.Scope, app *state.AppState) core.Node {
 				Style: core.Style{Gap: 12, MinWidth: core.Pt(380)},
 				Children: []core.Node{
 					theme.Textf(func() string { return host().SSHTarget }, 12.5, ui.Regular, ui.ColorsOf(cx).Muted),
-					sshSetupPanel(cx, app, func() { app.SetupSSHHostByID(st.HostID.GetUntracked()) }),
+					sshSetupPanel(cx, app, sshSetupControls(cx, app, func() { app.SetupSSHHostByID(st.HostID.GetUntracked()) })),
 				},
 			},
 		},
@@ -284,6 +301,89 @@ func sshSetupDialog(cx *core.Scope, app *state.AppState) core.Node {
 				},
 				Variant: ui.ButtonSecondary,
 				OnPress: closeDialog,
+			},
+		},
+	}
+}
+
+// sshJoinText says why the connection to the host the add dialog has saved did not come about.
+func sshJoinText(cx *core.Scope, j state.SSHJoin) string {
+	switch {
+	case j.NeedsInstall():
+		return locales.HostSetupNotRunning(cx, j.Name)
+	case j.ErrCode != "":
+		return sshSetupErrorText(cx, state.SSHSetupRun{ErrCode: j.ErrCode})
+	case j.Help != "":
+		return j.Help
+	case j.PasswordRefused:
+		return locales.HostSSHPasswordRefused(cx)
+	}
+	return locales.HostError(cx)
+}
+
+// sshJoinResult says why the connection to the host the add dialog has saved failed, and what the user can do about it. The setup takes its place while it runs and when it failed.
+func sshJoinResult(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	join := app.SSHSetup.Join.Get
+	return core.Show{
+		When: func() bool {
+			run := app.SSHSetup.Run.Get()
+			return join().Failed() && !run.Running && run.Err == ""
+		},
+		Then: func(cx *core.Scope) core.Node {
+			reason := theme.Textf(func() string { return sshJoinText(cx, join()) }, 12.5, ui.Medium, colors.Danger)
+			reason.TestID = "add-host-ssh-reason"
+			return core.View{
+				TestID: "add-host-ssh-failed",
+				Style:  core.Style{Gap: 2},
+				Children: []core.Node{
+					reason,
+					core.Text{
+						ContentFunc: func() string { return join().Err },
+						MaxLines:    3,
+						Style:       core.Style{FontFamily: ui.Mono, FontSize: 11},
+						StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
+					},
+					core.Show{When: func() bool { return join().Command != "" }, Then: func(cx *core.Scope) core.Node { return sshKeyCommand(cx, app) }},
+				},
+			}
+		},
+	}
+}
+
+// sshKeyCommand offers the command that lets ssh sign in to the host.
+func sshKeyCommand(cx *core.Scope, app *state.AppState) core.Node {
+	colors := ui.ColorsOf(cx)
+	command := func() string { return app.SSHSetup.Join.Get().Command }
+	return core.View{
+		Style: core.Style{Gap: 6, Padding: core.Edges{Top: 6}},
+		Children: []core.Node{
+			theme.Textf(func() string {
+				if app.SSHSetup.Join.Get().KeyMissing {
+					return locales.HostSSHNoPublicKey(cx)
+				}
+				return locales.HostSSHInstallKey(cx)
+			}, 12.5, ui.Regular, colors.Text),
+			core.View{
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
+				Children: []core.Node{
+					core.Text{
+						TestID:      "add-host-ssh-command",
+						ContentFunc: command,
+						Selectable:  core.SelectableOn,
+						Style:       core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), FontFamily: ui.Mono, FontSize: 11.5},
+					},
+					motion.IconButton{
+						TestID:    "add-host-ssh-command-copy",
+						Icon:      lucide.Copy,
+						Size:      28,
+						LabelFunc: func() string { return locales.ActionCopy(cx) },
+						OnPress: func() {
+							cx.SetClipboard(app.SSHSetup.Join.GetUntracked().Command)
+							app.NotifyInfo(locales.AccessMCPCopied(cx))
+						},
+					},
+				},
 			},
 		},
 	}

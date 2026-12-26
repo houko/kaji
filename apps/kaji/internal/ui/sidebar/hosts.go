@@ -46,10 +46,15 @@ func otherHostRows(app *state.AppState) []state.HostWorkspace {
 	if query == "" {
 		return all
 	}
+	matcher := state.NewSearchMatcher(query)
+	if matcher.Empty() {
+		return all
+	}
 	out := make([]state.HostWorkspace, 0, len(all))
-	for _, hw := range all {
-		if state.SearchMatches(query, hw.Workspace.Title, hw.Workspace.Branch, hw.HostName) {
-			out = append(out, hw)
+	for i := range all {
+		hw := &all[i]
+		if matcher.Matches3(hw.Workspace.Title, hw.Workspace.Branch, hw.HostName) {
+			out = append(out, *hw)
 		}
 	}
 	return out
@@ -91,7 +96,7 @@ func otherHostRow(cx *core.Scope, app *state.AppState, item func() state.HostWor
 			return core.Style{}
 		},
 		Children: []core.Node{
-			statusGlyph(cx, "host-ws-status-"+hw.HostID+"-"+hw.Workspace.ID, kind),
+			statusGlyph(cx, "host-ws-status-"+hw.HostID+"-"+hw.Workspace.ID, kind, colors.Faint),
 			core.View{
 				Style: core.Style{Width: core.Pt(22), Height: core.Pt(22), CornerRadius: 5, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Background: theme.IdentityFill(theme.DeriveIdentityName(key))},
 				Children: []core.Node{

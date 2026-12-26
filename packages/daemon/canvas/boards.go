@@ -26,7 +26,7 @@ type Store interface {
 // ErrNone means a session has no canvas.
 var ErrNone = errors.New("this session has no canvas")
 
-// Boards holds the canvases of a daemon, one per lead session. A board's clock runs only while there are pointers on it.
+// Boards holds the canvases of a daemon, one per lead session. A board's clock runs only while a pointer on it has something to do.
 type Boards struct {
 	store Store
 	mu    sync.Mutex
@@ -143,6 +143,18 @@ func (b *Boards) Leave(sessionID, painterID string) {
 	}
 }
 
+// Drop takes the pointer of a deleted painter off whatever canvas it is on.
+func (b *Boards) Drop(painterID string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, h := range b.open {
+		if w := h.painters[painterID]; w != nil {
+			w.Leave()
+			delete(h.painters, painterID)
+		}
+	}
+}
+
 // Forget drops the canvas of a deleted session from memory.
 func (b *Boards) Forget(sessionID string) {
 	b.mu.Lock()
@@ -155,33 +167,47 @@ func (b *Boards) Forget(sessionID string) {
 	}
 }
 
-// run is the clock of a board, until the last pointer has left.
+// run is the clock of a board, until the last pointer has left. It stands still while no pointer has anything to do, so a painter that thinks costs nothing.
 func (b *Boards) run(sessionID string, h *hosted) {
 	t := time.NewTicker(Tick)
 	defer t.Stop()
 	saved := time.Now()
 	dirty := false
-	for range t.C {
+	for {
+		<-t.C
 		if f := h.Step(Tick); !f.Empty() {
 			dirty = true
 		}
-		_, here := h.Waiting()
-		if here > 0 && (!dirty || time.Since(saved) < saveEvery) {
+		if busy, _ := h.busy(); busy && (!dirty || time.Since(saved) < saveEvery) {
 			continue
 		}
 		b.mu.Lock()
-		// Nobody joins while b.mu is held.
-		_, here = h.Waiting()
-		if b.open[sessionID] == h && (dirty || here == 0) {
-			_ = b.save(sessionID, h) // the next save has it all
-			dirty = false
+		if b.open[sessionID] != h {
+			dirty = false // its session was deleted
+		} else if dirty {
+			dirty = b.save(sessionID, h) != nil
 		}
 		saved = time.Now()
-		if here == 0 {
+		// Nobody joins while b.mu is held.
+		busy, here := h.busy()
+		if !busy && here == 0 {
 			h.running = false
 			b.mu.Unlock()
 			return
 		}
 		b.mu.Unlock()
+		if busy {
+			continue
+		}
+		t.Stop()
+		var retry <-chan time.Time
+		if dirty {
+			retry = time.After(saveEvery) // the picture could not be saved
+		}
+		select {
+		case <-h.wake:
+		case <-retry:
+		}
+		t.Reset(Tick)
 	}
 }

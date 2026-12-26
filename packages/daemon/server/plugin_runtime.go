@@ -294,6 +294,11 @@ func (d *Daemon) createWorktreeWithPlugins(ctx context.Context, repoRoot, branch
 // removeWorktreeWithPlugins lets the owning worktree manager plugin remove a worktree it created, falling back to git when it declines or is gone.
 func (d *Daemon) removeWorktreeWithPlugins(ctx context.Context, repoRoot, wtDir string, force bool) error {
 	if owner := d.worktreeOwner(wtDir); owner != "" {
+		if !force {
+			if err := d.git.RefuseLosingRepositories(ctx, wtDir); err != nil {
+				return err
+			}
+		}
 		handled, err := d.plugins.WorktreeManagerRemove(ctx, owner, plugins.WorktreeRemoveRequest{RepoRoot: repoRoot, Path: wtDir, Force: force})
 		if err != nil {
 			return err
