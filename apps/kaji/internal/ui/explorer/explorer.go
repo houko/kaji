@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
+	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -55,6 +56,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 	// deletingPath is the entry the delete confirmation asks about: the daemon removes it and everything under it for good.
 	deletingPath := core.NewSignal(cx, "")
 	revealTarget := core.NewSignal(cx, "")
+	// cut is the entry that waits for the folder it is to be moved to.
+	cut := core.NewSignal(cx, "")
 	scrollRef := &core.Ref{}
 	contentRef := &core.Ref{}
 
@@ -184,6 +187,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			failed.Set(map[string]string{})
 			filterQuery.Set("")
 			renamingPath.Set("")
+			cut.Set("")
 		})
 	})
 
@@ -391,8 +395,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 				if asking {
 					renamingPath.Set("")
 				}
-				if here && app.OpenFilePath.GetUntracked() == oldRel {
-					app.OpenFile(newRel)
+				if here {
+					app.FollowMovedFile(oldRel, newRel)
 				}
 				app.NotifyInfo(locales.ExplorerRenamed(cx, newRel))
 				refreshTree()
@@ -493,8 +497,20 @@ func (v View) Render(cx *core.Scope) core.Node {
 			}
 		})
 	}
-	drop := fileDrop{over: core.NewSignal(cx, dropPlace{}), add: func(uris []string, dirs ...string) {
+	moved := func(paths []string) {
+		refreshTree()
+		app.RevealFilePath.Set(paths[0])
+	}
+	move := func(rel, dir string) {
+		cut.Set("")
+		app.MoveFiles([]string{rel}, dir, moved)
+	}
+	drop := fileDrop{over: core.NewSignal(cx, dropPlace{}), move: move, add: func(uris []string, dirs ...string) {
 		app.ExplorerTab.Set("files")
+		if own := app.OwnFiles(uris); len(own) > 0 {
+			app.MoveFiles(own, lastDir(dirs), moved)
+			return
+		}
 		app.DropFiles(lastDir(dirs), uris, added(dirs))
 	}}
 
@@ -514,7 +530,9 @@ func (v View) Render(cx *core.Scope) core.Node {
 	rootStyle.Animated = motion.Swap(cx, func() { app.ExplorerTab.Get() })
 	motion.Reflow(cx, func() { renamingPath.Get(); creatingKind.Get() })
 	dragEnter, dragLeave, dropFiles := drop.into("")
-	return core.View{
+	// A mouse drags a row, where a finger scrolls.
+	desktop := cx.Env().Idiom() == core.IdiomDesktop
+	panel := core.View{
 		TestID:          "right-explorer",
 		Style:           rootStyle,
 		OnFileDragEnter: dragEnter,
@@ -750,6 +768,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 												}}
 											},
 										},
+										cutStrip(cx, cut, move),
 										core.Show{
 											When: func() bool { return strings.TrimSpace(filterQuery.Get()) == "" },
 											Then: func(cx *core.Scope) core.Node {
@@ -778,6 +797,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 															onCreate:     startCreate,
 															onAddFiles:   pickFiles,
 															drop:         drop,
+															cut:          cut,
+															dragged:      desktop && !core.Untracked(cx, app.FilesOnThisDevice),
 															onDuplicate:  duplicateEntry,
 															onRename: func(e protocol.FileEntry) {
 																renamingPath.Set(e.Path)
@@ -992,6 +1013,10 @@ func (v View) Render(cx *core.Scope) core.Node {
 			},
 		},
 	}
+	if !desktop {
+		return panel
+	}
+	return dragdrop.Area{Children: []core.Node{drop.moveTarget(panel, "", "")}}
 }
 
 // ToolStripe stays on the same edge as its tool windows, including while they are hidden.
@@ -1226,6 +1251,8 @@ type rowDeps struct {
 	onCreate     func(kind string, dirs ...string)
 	onAddFiles   func(dirs ...string)
 	drop         fileDrop
+	cut          *core.Signal[string]
+	dragged      bool // the row is dragged within the tree; one of this device leaves the app as a file and comes back as one
 	onDuplicate  func(protocol.FileEntry)
 	onRename     func(protocol.FileEntry)
 	onDelete     func(string)
@@ -1276,9 +1303,16 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 	menuOpen := core.NewMemo(cx, func() bool { return d.openMenuPath.Get() == e.Path }).Get
 	takes := core.NewMemo(cx, func() bool { over := d.drop.over.Get(); return e.IsDir && over.on && over.dir == e.Path }).Get
 	dragEnter, dragLeave, dropFiles := d.drop.into(e.Path, dropDirs(e)...)
-	return core.View{
-		Ref:             rowRef,
-		Style:           core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
+	isCut := core.NewMemo(cx, func() bool { return d.cut.Get() == e.Path }).Get
+	row := core.View{
+		Ref:   rowRef,
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
+		StyleFunc: func() core.Style {
+			if isCut() {
+				return core.Style{Opacity: core.Alpha(.5)}
+			}
+			return core.Style{}
+		},
 		OnFileDragEnter: dragEnter,
 		OnFileDragLeave: dragLeave,
 		OnFileDrop:      dropFiles,
@@ -1455,6 +1489,29 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 						},
 					},
 					motion.MenuItem{
+						TestID:   "explorer-cut-" + e.Name,
+						TextFunc: func() string { return locales.MenuCut(cx) },
+						Icon:     lucide.Scissors,
+						OnSelect: func() {
+							d.openMenuPath.Set("")
+							d.cut.Set(e.Path)
+						},
+					},
+					core.Show{
+						When: func() bool { return e.IsDir && state.CanMoveFile(d.cut.Get(), e.Path) },
+						Then: func(cx *core.Scope) core.Node {
+							return motion.MenuItem{
+								TestID:   "explorer-paste-" + e.Name,
+								TextFunc: func() string { return locales.MenuPaste(cx) },
+								Icon:     lucide.ClipboardPaste,
+								OnSelect: func() {
+									d.openMenuPath.Set("")
+									d.drop.move(d.cut.GetUntracked(), e.Path)
+								},
+							}
+						},
+					},
+					motion.MenuItem{
 						TestID:   "explorer-rename-" + e.Name,
 						TextFunc: func() string { return locales.ExplorerRename(cx) },
 						Icon:     lucide.Pencil,
@@ -1476,6 +1533,11 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 			},
 		},
 	}
+	if !d.dragged {
+		return row
+	}
+	row.Children[0] = moveSource(row.Children[0], e)
+	return d.drop.moveTarget(row, e.Path, lastDir(dropDirs(e)))
 }
 
 func withKey(m map[string]bool, key string) map[string]bool {
