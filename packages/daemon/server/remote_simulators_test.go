@@ -13,7 +13,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-type oneSimulator struct{ asked []protocol.RemoteSimulatorSetRequest }
+type oneSimulator struct {
+	asked []protocol.RemoteSimulatorSetRequest
+}
 
 func (*oneSimulator) List(context.Context) []protocol.RemoteSimulator {
 	return []protocol.RemoteSimulator{{ID: "ios:P", Name: "Phone", State: protocol.RemoteSimulatorOff}}
