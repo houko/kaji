@@ -249,6 +249,7 @@ func TestKajiChildApprovalsInParent(t *testing.T) { navigation.ChildApprovalsInP
 func TestKajiNotificationActionsAndRetirement(t *testing.T) {
 	navigation.NotificationActionsAndRetirement(t)
 }
+func TestKajiNotificationReplies(t *testing.T) { navigation.NotificationReplies(t) }
 func TestKajiNotificationActionsToastFallback(t *testing.T) {
 	navigation.NotificationActionsToastFallback(t)
 }

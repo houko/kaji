@@ -482,6 +482,8 @@ type AppState struct {
 	notifySound           *notificationSound
 	// permissionActions is the permission request each shown notification's Allow once and Deny answer, by notification ID.
 	permissionActions map[string]permissionAction
+	// replyWindow names this window in the reply actions of the notifications it shows, empty before the first (see notification_reply.go).
+	replyWindow string
 	// QuestionDrafts holds each pending question's attachment draft (see question_drafts.go).
 	QuestionDrafts *core.Signal[questionDraftMap]
 	// QuestionAnswers holds each pending question's answer as the user builds it (see question_drafts.go).
