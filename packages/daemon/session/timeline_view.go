@@ -76,6 +76,25 @@ type timelineViewCache struct {
 	entries    map[string]*list.Element
 	lru        *list.List
 	totalBytes int
+	// builds are the views being read from the store. An invalidation drops those of its agent, since they may hold a row from before the change.
+	builds map[*cachedTimelineView]struct{}
+}
+
+// startBuild announces a view that is about to be read from the store.
+func (c *timelineViewCache) startBuild(v *cachedTimelineView) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.builds == nil {
+		c.builds = make(map[*cachedTimelineView]struct{})
+	}
+	c.builds[v] = struct{}{}
+}
+
+// abandonBuild forgets a view that could not be read.
+func (c *timelineViewCache) abandonBuild(v *cachedTimelineView) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	delete(c.builds, v)
 }
 
 func (c *timelineViewCache) peek(agentID string) *cachedTimelineView {
@@ -99,6 +118,7 @@ func (c *timelineViewCache) has(agentID string) bool {
 	return ok
 }
 
+// put ends the build of v and keeps v, unless one of its rows may have changed since startBuild.
 func (c *timelineViewCache) put(v *cachedTimelineView) {
 	if v.bytes > maxSingleTimelineViewBytes {
 		c.invalidate(v.agentID)
@@ -106,6 +126,10 @@ func (c *timelineViewCache) put(v *cachedTimelineView) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if _, current := c.builds[v]; !current {
+		return
+	}
+	delete(c.builds, v)
 	if c.entries == nil {
 		c.entries = make(map[string]*list.Element, 8)
 		c.lru = list.New()
@@ -135,6 +159,11 @@ func (c *timelineViewCache) put(v *cachedTimelineView) {
 
 func (c *timelineViewCache) invalidate(agentID string) {
 	c.mu.Lock()
+	for v := range c.builds {
+		if v.agentID == agentID {
+			delete(c.builds, v)
+		}
+	}
 	if c.entries != nil {
 		if elem, ok := c.entries[agentID]; ok {
 			c.lru.Remove(elem)
@@ -330,10 +359,12 @@ func (m *Manager) getTimelineView(agentID string, epoch int, needLower bool) (*c
 		headSeq:  headSeq,
 		hasLower: needLower,
 	}
+	m.timelineViews.startBuild(v)
 	var after int64
 	for {
 		rows, more, _, ferr := m.store.FetchTimeline(agentID, after, 1000, false)
 		if ferr != nil {
+			m.timelineViews.abandonBuild(v)
 			return nil, ferr
 		}
 		if len(rows) > 0 {
