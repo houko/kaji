@@ -599,6 +599,11 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		la.mu.Unlock()
 		return snap, nil
 	}
+	if m.swarmGoOnStale(req.SessionID, userMessageID, src) {
+		snap := la.snap
+		la.mu.Unlock()
+		return snap, nil
+	}
 	if src != nil && src.Kind == protocol.SessionMessageKindPlugin {
 		// The session may have taken other work since the plugin asked to continue it.
 		if reason := la.pluginContinueBlockedLocked(src.Title); reason != "" {
@@ -712,6 +717,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	ctx, cancel := context.WithCancel(context.Background())
 	la.cancelTurn = cancel
 	snap := la.snap
+	m.swarmTurnBegan(snap.ID)
 	la.mu.Unlock()
 
 	cpRef := m.beginTurnCheckpoint(la, snap.ID, snap.Cwd, turnID)
@@ -1676,12 +1682,15 @@ func (m *Manager) Abort(sessionID string) error {
 	cancel := la.cancelTurn
 	if cancel != nil {
 		la.stoppedTurnID = la.snap.ActiveTurnID
+		// Whoever stops a worker means it, also when the scheduler was about to pause it only.
+		m.keepSwarmWorker(sessionID)
 	}
 	la.mu.Unlock()
 	if cancel != nil {
 		cancel()
 		return nil
 	}
+	m.cancelWaitingWorker(sessionID)
 	// Stopping a session that waits for its usage limit to reset cancels the continuation, and stopping a session pauses its goal.
 	m.cancelUsageResume(la)
 	m.pauseGoal(la)

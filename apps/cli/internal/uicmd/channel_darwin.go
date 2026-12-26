@@ -5,6 +5,7 @@ package uicmd
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -23,7 +24,9 @@ func bundleCLI(bundle string) string {
 func bundleBuild(bundle string) daemoncmd.Build {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, bundleCLI(bundle), "version", "--json").Output()
+	cmd := exec.CommandContext(ctx, bundleCLI(bundle), "version", "--json")
+	cmd.Env = append(os.Environ(), daemoncmd.NoForwardEnv+"=1")
+	out, err := cmd.Output()
 	var b daemoncmd.Build
 	if err == nil && json.Unmarshal(out, &b) == nil && b.Channel != "" {
 		return b

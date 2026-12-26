@@ -59,7 +59,8 @@ main() {
 	*) fail install_failed "unknown source $source" ;;
 	esac
 
-	reported=$("$bin" version --json 2>/dev/null) || fail install_failed "$bin does not run on $os/$arch"
+	# KAJI_NO_FORWARD keeps this very binary from handing the command to a newer build that the daemon updated itself to.
+	reported=$(KAJI_NO_FORWARD=1 "$bin" version --json 2>/dev/null) || fail install_failed "$bin does not run on $os/$arch"
 	case "$reported" in
 	*"\"$version\""*) ;;
 	*) fail install_failed "$bin reports $reported, want $version" ;;
@@ -103,9 +104,9 @@ main() {
 
 start_daemon() {
 	if [ "$service" = "1" ]; then
-		"$link" daemon service install --listen "127.0.0.1:$port" 2>&1
+		KAJI_NO_FORWARD=1 "$link" daemon service install --listen "127.0.0.1:$port" 2>&1
 	else
-		"$link" daemon start --listen "127.0.0.1:$port" 2>&1
+		KAJI_NO_FORWARD=1 "$link" daemon start --listen "127.0.0.1:$port" 2>&1
 	fi
 }
 
@@ -142,7 +143,8 @@ install_binary() {
 
 download() {
 	if command -v curl >/dev/null 2>&1; then
-		curl -fsSL --retry 2 -o "$2" "$1"
+		# With --retry, curl 8.14 of macOS ends with status 0 when the server refuses.
+		curl -fsSL --retry 2 -o "$2" "$1" && [ -s "$2" ]
 	else
 		wget -q -O "$2" "$1"
 	fi

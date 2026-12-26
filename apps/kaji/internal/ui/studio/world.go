@@ -6,6 +6,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"io/fs"
 	"math"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -1378,6 +1379,8 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			pool := capacity.Get()
 			upper, look := level.Get().staffed(hires.Get()), company.Get()
 			var generation int
+			// loaded is the device of a scene whose first frame has not been drawn yet.
+			var loaded *gpu.Device
 			fallback := func() { generation++; chart.Set(true); opening.Set(false) }
 			// A lost device calls OnReady again, which builds the scene anew, so the view keeps no copies of its textures and buffers in memory.
 			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(),
@@ -1419,6 +1422,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 							fallback()
 							return
 						}
+						loaded = dev
 						chart.Set(false)
 					}
 					if opening.GetUntracked() && !ready || activeAssets.Load() != nil {
@@ -1448,6 +1452,14 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 					if !painted.GetUntracked() {
 						ready = true
 						painted.Set(true)
+					}
+					if dev := loaded; dev != nil {
+						loaded = nil
+						// Loading leaves gigabytes behind, mostly copies of the textures that the GPU has once it finished this frame. Go would collect them only after the app allocated as much again.
+						go func() {
+							dev.WaitIdle()
+							debug.FreeOSMemory()
+						}()
 					}
 				},
 				OnError: func(err gpu.Error) { fallback(); fmt.Printf("Skyport GPU: %v\n", err) },

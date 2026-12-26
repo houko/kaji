@@ -621,6 +621,8 @@ type DaemonConfig struct {
 	AutoUpdate AutoUpdateConfig `json:"autoUpdate" yaml:"auto_update"`
 	// Placement caps what automatic placement may start on this machine.
 	Placement PlacementConfig `json:"placement" yaml:"placement,omitempty"`
+	// Projects says where imported repositories go and how the daemon signs in to GitHub for them.
+	Projects ProjectsConfig `json:"projects" yaml:"projects,omitempty"`
 	// Bots configures Orca-style persistent AI teammate bots (enabled by default).
 	Bots BotsConfig `json:"bots" yaml:"bots,omitempty"`
 	// EventWebhook is where the daemon posts what its sessions and its machine do. It is only set in config.yaml: its URL and secret are credentials, so clients neither see nor replace it.

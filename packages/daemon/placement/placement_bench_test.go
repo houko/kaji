@@ -64,7 +64,7 @@ func BenchmarkPlacerOrder(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		order := p.Order(ctx)
+		order := p.Order(ctx, anyWork)
 		if len(order) != 16 {
 			b.Fatalf("len=%d", len(order))
 		}
