@@ -99,6 +99,8 @@ type ServerFeatures struct {
 	HostRules bool `json:"hostRules,omitempty"`
 	// Proxy means the daemon follows DaemonConfig.Proxy.
 	Proxy bool `json:"proxy,omitempty"`
+	// WorktreeFolder means the daemon keeps and follows DaemonConfig.Worktrees.
+	WorktreeFolder bool `json:"worktreeFolder,omitempty"`
 	// CloudNodes advertises the cloud.* requests.
 	CloudNodes bool `json:"cloudNodes,omitempty"`
 	// ControlCenter advertises the control.* requests.

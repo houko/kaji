@@ -3187,6 +3187,16 @@ providerEnabled:
   message: "启用"
 providerDisabledBadge:
   message: "已停用"
+agentUpdateRunning:
+  message: "正在更新 {name}"
+agentUpdatesAvailable:
+  message: "{count, plural, other {# 个智能体有新版本}}"
+agentUpdateAll:
+  message: "全部更新"
+agentUpdatesDone:
+  message: "已更新：{names}"
+agentUpdatesBusy:
+  message: "会话正在使用，未更新：{names}"
 providerUpdateBadge:
   message: "可更新"
 providerUpdateAvailable:
@@ -3999,6 +4009,10 @@ settingsTerminalHooks:
   message: 终端智能体钩子
 settingsTerminalHooksDetail:
   message: 显示终端中运行的 Claude Code、Codex 和 OpenCode 的状态并发送通知。会在它们的配置文件中安装钩子。
+settingsWorktreeFolder:
+  message: 新工作树的存放位置
+settingsWorktreeFolderDefault:
+  message: 仓库旁边
 settingsCleanupTitle:
   message: 工作区清理
 settingsCleanupMerged:

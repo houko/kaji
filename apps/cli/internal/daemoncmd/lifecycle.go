@@ -721,6 +721,7 @@ func newDaemonConfigCmd() *cobra.Command {
 		Long:  "Set a config value and apply it to a running daemon. The value is read as YAML. The labels and taints of this host for automatic placement are comma lists, and an empty value removes them.",
 		Example: "  kaji daemon config set swarm_max_workers 4\n" +
 			"  kaji daemon config set proxy.url http://127.0.0.1:7890\n" +
+			"  kaji daemon config set worktrees.root ~/worktrees\n" +
 			"  kaji daemon config set placement.labels gpu=yes,zone=home\n" +
 			"  kaji daemon config set placement.taints ci,team=web",
 		Args: cobra.ExactArgs(2),

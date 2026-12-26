@@ -326,10 +326,6 @@ func isBranchCheckedOut(ctx context.Context, s *Service, cwd, branch string) boo
 	return false
 }
 
-func defaultWorktreeDir(repoRoot, branch string) string {
-	return filepath.Join(filepath.Dir(repoRoot), filepath.Base(repoRoot)+"-wt-"+sanitizeSlug(branch))
-}
-
 // CreateWorktreeFromRequest creates a worktree in one of Paseo's modes: branch off a ref or a PR head, check out an existing (possibly remote-only) branch, or check out a PR, fork PRs included.
 func (s *Service) CreateWorktreeFromRequest(ctx context.Context, req protocol.WorktreeCreateRequest) (protocol.WorktreeCreateResult, error) {
 	if strings.TrimSpace(req.RepoRoot) == "" {
@@ -408,7 +404,7 @@ func (s *Service) checkoutBranchWorktree(ctx context.Context, req protocol.Workt
 	}
 	dir := req.TargetDir
 	if dir == "" {
-		dir = defaultWorktreeDir(req.RepoRoot, local)
+		dir = s.WorktreeDir(req.RepoRoot, local)
 	}
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return protocol.WorktreeCreateResult{}, err
@@ -523,7 +519,7 @@ func (s *Service) checkoutUnresolvedChangeRequest(ctx context.Context, req proto
 	}
 	dir := req.TargetDir
 	if dir == "" {
-		dir = defaultWorktreeDir(req.RepoRoot, local)
+		dir = s.WorktreeDir(req.RepoRoot, local)
 	}
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return protocol.WorktreeCreateResult{}, err
@@ -563,7 +559,7 @@ func (s *Service) checkoutPullRequestTarget(ctx context.Context, req protocol.Wo
 	}
 	dir := req.TargetDir
 	if dir == "" {
-		dir = defaultWorktreeDir(req.RepoRoot, local)
+		dir = s.WorktreeDir(req.RepoRoot, local)
 	}
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return protocol.WorktreeCreateResult{}, err
@@ -664,7 +660,7 @@ func (s *Service) branchOffPullRequestWorktree(ctx context.Context, req protocol
 	}
 	dir := req.TargetDir
 	if dir == "" {
-		dir = defaultWorktreeDir(req.RepoRoot, branch)
+		dir = s.WorktreeDir(req.RepoRoot, branch)
 	}
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return protocol.WorktreeCreateResult{}, err

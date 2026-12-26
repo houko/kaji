@@ -186,7 +186,10 @@ type Daemon struct {
 	acpPathCached  map[string]bool
 
 	// awake holds the host sleep assertion per DaemonConfig.KeepAwake.
-	awake      *power.Holder
+	awake *power.Holder
+	// screenOn keeps the display on while someone watches it (see screenWatchedChanged).
+	screenOn   *power.Holder
+	screenOnMu sync.Mutex
 	unsubAwake func()
 	// gate tracks the work that blocks a restart and the prepare_restart hold (see update_gate.go).
 	gate updateGate
@@ -425,9 +428,11 @@ func Start(opts Options) (*Daemon, error) {
 		d.logger().Warn("the proxy is not in use", "err", err)
 	}
 	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
+	d.git.WorktreeRoot = d.worktreeRoot
 	d.imports = d.newProjectImports()
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
 	d.awake = d.newKeepAwake()
+	d.screenOn = power.NewDisplayHolder()
 	d.skills = skills.NewManager(cfgMgr.HomeDir())
 	// Refresh installed orchestration skills to this daemon's bundle; never installs fresh or deletes.
 	go func() { _, _ = d.skills.AutoUpdate() }()
@@ -869,6 +874,9 @@ func (d *Daemon) Close() {
 		d.awake.Close()
 	}
 	proxyenv.Set(nil, nil)
+	if d.screenOn != nil {
+		d.screenOn.Close()
+	}
 	if d.scripts != nil && !d.draining {
 		d.scripts.Close()
 	}
@@ -1308,6 +1316,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Placement:                true,
 			HostRules:                true,
 			Proxy:                    true,
+			WorktreeFolder:           true,
 			CloudNodes:               true,
 			ControlCenter:            true,
 			ControlPages:             true,
@@ -2986,9 +2995,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, d.clientConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		// A client that predates auto_update, placement, projects, proxy, turn_repeat_calls, turn_retries or backup_models sends the config without it, which must not change it.
+		// A client that predates auto_update, placement, projects, proxy, worktrees, turn_repeat_calls, turn_retries or backup_models sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels)}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels)}
 		err := json.Unmarshal(sm.Data, &next)
 		if err == nil {
 			next.Placement, err = placementFromClient(sm.Data, current.Placement)
@@ -2996,6 +3005,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var proxy *url.URL
 		if err == nil {
 			proxy, err = takeProxyPassword(&next.Proxy)
+		}
+		if err == nil && next.Worktrees != current.Worktrees {
+			err = checkWorktreeFolder(next.Worktrees)
 		}
 		if err != nil {
 			d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, nil, err)

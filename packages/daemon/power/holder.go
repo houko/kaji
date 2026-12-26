@@ -59,6 +59,11 @@ func NewHolder(mode protocol.KeepAwakeMode, onChange func(protocol.KeepAwakeStat
 	return newHolder(mode, acquireAssertion, func(d time.Duration, fn func()) func() bool { return time.AfterFunc(d, fn).Stop }, ReleaseDelay, assertionSupported, onChange)
 }
 
+// NewDisplayHolder returns a Holder that keeps the display on, and with it the lock screen away, while it has leases. It does not follow the keep-awake setting, which is about sleep.
+func NewDisplayHolder() *Holder {
+	return newHolder(protocol.KeepAwakeSession, acquireDisplayAssertion, func(d time.Duration, fn func()) func() bool { return time.AfterFunc(d, fn).Stop }, ReleaseDelay, assertionSupported, nil)
+}
+
 func newHolder(mode protocol.KeepAwakeMode, acquire acquireFunc, after afterFunc, delay time.Duration, supported bool, onChange func(protocol.KeepAwakeStatus)) *Holder {
 	h := &Holder{
 		mode:      mode,
