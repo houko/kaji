@@ -63,7 +63,7 @@ func TestSharedMcpServers(t *testing.T) {
 	if err != nil || saved.Config.Type != "http" {
 		t.Fatalf("saved %+v, %v", saved, err)
 	}
-	if got := d.sharedMcpServers(ws.ID)["docs"].Headers["Authorization"]; got != "Bearer "+token {
+	if got := d.sharedMcpServers(ws.ID, "")["docs"].Headers["Authorization"]; got != "Bearer "+token {
 		t.Fatalf("a session gets the header %q", got)
 	}
 
@@ -72,14 +72,14 @@ func TestSharedMcpServers(t *testing.T) {
 	if _, err := owner.SaveMcpServer(ctx, project); err != nil {
 		t.Fatal(err)
 	}
-	if got := d.sharedMcpServers(ws.ID)["docs"].Command; got != "project-docs" {
+	if got := d.sharedMcpServers(ws.ID, "")["docs"].Command; got != "project-docs" {
 		t.Errorf("the project's server does not win: %q", got)
 	}
 	project.Disabled = true
 	if _, err := owner.SaveMcpServer(ctx, project); err != nil {
 		t.Fatal(err)
 	}
-	if got, ok := d.sharedMcpServers(ws.ID)["docs"]; ok {
+	if got, ok := d.sharedMcpServers(ws.ID, "")["docs"]; ok {
 		t.Errorf("a server the project turned off still runs: %+v", got)
 	}
 	if res, err := owner.TestMcpServer(ctx, project); err != nil || res.Error == "" {

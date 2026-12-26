@@ -2687,6 +2687,14 @@ mcpValuesHint:
   message: "每行都需要名称和值"
 mcpTest:
   message: "测试"
+mcpSignIn:
+  message: "登录"
+mcpSignOut:
+  message: "退出登录"
+mcpNeedsSignIn:
+  message: "需要登录"
+mcpSigningIn:
+  message: "请在浏览器打开的页面上登录"
 mcpTesting:
   message: "正在测试…"
 mcpWorks:
