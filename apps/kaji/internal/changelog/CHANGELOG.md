@@ -94,6 +94,7 @@ Agents you manage are now called sessions.
 - Models you mark with the star in the model browser stand above all others there, in the model menu of the message box and on Home, and choosing one switches to its agent too.
 - Files shows PDFs, plays videos and sounds, and lists what a zip archive holds, also for large files on another computer.
 - The Cloudflare console opens from More, the command center or Settings > Integrations with an API token, which stays in the keychain of this device.
+- Rest the pointer on a workspace in the sidebar to see its whole title, its state, model and branch, and the last reply.
 
 ### Connected computers
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -501,13 +502,18 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	}
 	trigger = withLabelChips(cx, app, item, nest, trigger)
 	// The row's session can be dragged onto the composer to mention it, and the row onto the chat's right edge to open the workspace's most recent session in the split (its menu's Add to split does the same); on compact screens the sidebar is a sheet over the composer and there is no split, so the row only scrolls.
+	menu := ui.ContextMenu{Children: rowMenu(cx, app, item, bucket, summary, lv.idx)}
 	if lv.onDismiss == nil {
-		trigger = sessionDragSource(cx, app, item, summary, trigger)
+		card := newDetailsCard(cx, app, item, kind, summary, isSelected)
+		trigger = sessionDragSource(cx, app, item, summary, card.hold, trigger)
+		// Without a pointer to rest, a press on the row would open the card.
+		if core.Untracked(cx, cx.Env().Desktop) {
+			trigger = card.around("ws-details-"+wsID, trigger)
+			menu.OnOpenChange = func(open bool, _ base.Reason) { card.hold(open) }
+		}
 	}
-	return ui.ContextMenu{
-		Trigger:  trigger,
-		Children: rowMenu(cx, app, item, bucket, summary, lv.idx),
-	}
+	menu.Trigger = trigger
+	return menu
 }
 
 // rowRunningGlyph marks a workspace whose scripts run, such as a server left on, and names them.

@@ -54,7 +54,7 @@ func sessionRefMenuItems(cx *core.Scope, app *state.AppState, item func() protoc
 }
 
 // sessionDragSource lets a workspace row be dragged onto the composer, which mentions the row's session, or onto the chat's right edge, which opens the workspace in the session split. A short movement keeps the row's press.
-func sessionDragSource(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, summary func() wsSessionSummary, row core.Node) core.Node {
+func sessionDragSource(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, summary func() wsSessionSummary, dragging func(bool), row core.Node) core.Node {
 	wsID := core.Untracked(cx, item).ID
 	return dragdrop.Source{
 		View: core.View{
@@ -63,6 +63,8 @@ func sessionDragSource(cx *core.Scope, app *state.AppState, item func() protocol
 			Style:     core.Style{MinWidth: core.Pt(0)},
 			Children:  []core.Node{row},
 		},
+		OnStart: func(any) { dragging(true) },
+		OnEnd:   func(dragdrop.Result) { dragging(false) },
 		Data: func() any {
 			st := summary()
 			return state.SessionRefDrag{SessionID: st.rowSessionID, Title: st.rowSessionTitle, WorkspaceID: wsID}
