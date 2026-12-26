@@ -28,3 +28,4 @@ A side chat is a question beside a session that goes on working in the same dire
 
 - Side chats from before keep what they were allowed, and an older app starts side chats that only read without showing the switch.
 - An app that is newer than the daemon says so when the switch has no effect.
+- Held back again in the middle of a turn, an agent with full access finishes that turn as it began, since it asks for nothing; the next turn is held.
