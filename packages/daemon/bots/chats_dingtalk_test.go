@@ -241,8 +241,8 @@ func TestDingTalkGroup(t *testing.T) {
 
 	// Answers never go to an address outside of DingTalk.
 	foreign := map[string]any{"sessionWebhook": "https://dingtalk.com.example.com/robot", "msgtype": "richText", "text": nil, "content": map[string]any{"richText": []map[string]string{{"text": "look at "}, {"type": "picture"}, {"text": "this"}}}}
-	dt.write("manager7", "cid2==", "Team", "", foreign)
-	if m := dt.answer(t); m.Path != "/v1.0/robot/groupMessages/send" || m.Chat != "cid2==" || m.Text != "answer" {
+	dt.write("manager7", "cid3==", "Team", "", foreign)
+	if m := dt.answer(t); m.Path != "/v1.0/robot/groupMessages/send" || m.Chat != "cid3==" || m.Text != "answer" {
 		t.Errorf("answer = %+v", m)
 	}
 	if p := <-prompts; !strings.Contains(p, "in Team:") || !strings.Contains(p, "look at this") {

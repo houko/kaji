@@ -17,6 +17,7 @@ import (
 
 	lark "github.com/larksuite/oapi-sdk-go/v3"
 	larkcore "github.com/larksuite/oapi-sdk-go/v3/core"
+	larkevent "github.com/larksuite/oapi-sdk-go/v3/event"
 	"github.com/larksuite/oapi-sdk-go/v3/event/dispatcher"
 	larkim "github.com/larksuite/oapi-sdk-go/v3/service/im/v1"
 	larkws "github.com/larksuite/oapi-sdk-go/v3/ws"
@@ -35,7 +36,6 @@ const (
 	feishuTooMany    = 99991400
 	feishuChatBusy   = 230020
 	feishuGone       = 230011
-	feishuNotInChat  = 230002
 	feishuInternal   = 1500
 	feishuInternalIM = 230049
 )
@@ -102,6 +102,7 @@ func (f *feishu) Listen(ctx context.Context, ready func(Account), got func(Messa
 		}
 		return nil
 	})
+	events.InitConfig(larkevent.WithLogger(quietLark{}))
 	connected := func() { ready(Account{Name: me.Name, URL: f.page}) }
 	client := larkws.NewClient(f.id, f.secret,
 		larkws.WithDomain(f.server),

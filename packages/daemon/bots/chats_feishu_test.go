@@ -20,7 +20,7 @@ import (
 
 const (
 	feishuApp    = "cli_test"
-	feishuSecret = "test-secret"
+	feishuSecret = "feishu-test-secret"
 	feishuBot    = "ou_bot"
 )
 
@@ -49,31 +49,31 @@ func newFakeFeishu(t *testing.T) *fakeFeishu {
 	f := &fakeFeishu{events: make(chan map[string]any, 16), sent: make(chan feishuSent, 16), acks: make(chan string, 64)}
 	ctx, stop := context.WithCancel(context.Background())
 	mux := http.NewServeMux()
-	reply := func(w http.ResponseWriter, v any) {
+	answer := func(w http.ResponseWriter, status int, v any) {
 		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
 		_ = json.NewEncoder(w).Encode(v)
 	}
 	mux.HandleFunc("POST /open-apis/auth/v3/tenant_access_token/internal", func(w http.ResponseWriter, r *http.Request) {
 		var in map[string]string
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		if in["app_id"] != feishuApp || in["app_secret"] != feishuSecret {
-			reply(w, map[string]any{"code": 10014, "msg": "app secret invalid"})
+			answer(w, http.StatusOK, map[string]any{"code": 10014, "msg": "app secret invalid"})
 			return
 		}
-		reply(w, map[string]any{"code": 0, "msg": "ok", "tenant_access_token": "t-test", "expire": 7200})
+		answer(w, http.StatusOK, map[string]any{"code": 0, "msg": "ok", "tenant_access_token": "t-test", "expire": 7200})
 	})
 	signed := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("Authorization") != "Bearer t-test" {
-				w.WriteHeader(http.StatusUnauthorized)
-				reply(w, map[string]any{"code": 99991663, "msg": "token invalid"})
+				answer(w, http.StatusUnauthorized, map[string]any{"code": 99991663, "msg": "token invalid"})
 				return
 			}
 			h(w, r)
 		}
 	}
 	mux.HandleFunc("GET /open-apis/bot/v3/info", signed(func(w http.ResponseWriter, _ *http.Request) {
-		reply(w, map[string]any{"code": 0, "msg": "ok", "bot": map[string]any{"app_name": "Helper Bot", "open_id": feishuBot}})
+		answer(w, http.StatusOK, map[string]any{"code": 0, "msg": "ok", "bot": map[string]any{"app_name": "Helper Bot", "open_id": feishuBot}})
 	}))
 	take := func(w http.ResponseWriter, r *http.Request, out feishuSent) {
 		var in struct {
@@ -89,13 +89,12 @@ func newFakeFeishu(t *testing.T) *fakeFeishu {
 		}
 		_ = json.Unmarshal([]byte(in.Content), &content)
 		if out.Reply != "" && out.Reply == f.gone {
-			w.WriteHeader(http.StatusBadRequest)
-			reply(w, map[string]any{"code": 230011, "msg": "The message was withdrawn."})
+			answer(w, http.StatusBadRequest, map[string]any{"code": 230011, "msg": "The message was withdrawn."})
 			return
 		}
 		out.Chat, out.Text, out.InThread, out.UUID = in.ReceiveID, content.Text, in.InThread, in.UUID
 		f.sent <- out
-		reply(w, map[string]any{"code": 0, "msg": "ok", "data": map[string]any{"message_id": "om_answer"}})
+		answer(w, http.StatusOK, map[string]any{"code": 0, "msg": "ok", "data": map[string]any{"message_id": "om_answer"}})
 	}
 	mux.HandleFunc("POST /open-apis/im/v1/messages", signed(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("receive_id_type") != "chat_id" {
@@ -111,10 +110,10 @@ func newFakeFeishu(t *testing.T) *fakeFeishu {
 		var in larkws.BootstrapRequest
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		if in.AppID != feishuApp || in.AppSecret != feishuSecret {
-			reply(w, map[string]any{"code": 403, "msg": "forbidden"})
+			answer(w, http.StatusOK, map[string]any{"code": 403, "msg": "forbidden"})
 			return
 		}
-		reply(w, map[string]any{"code": 0, "data": map[string]any{"URL": "ws" + strings.TrimPrefix(f.URL, "http") + "/ws?device_id=1&service_id=1"}})
+		answer(w, http.StatusOK, map[string]any{"code": 0, "data": map[string]any{"URL": "ws" + strings.TrimPrefix(f.URL, "http") + "/ws?device_id=1&service_id=1"}})
 	})
 	mux.HandleFunc("GET /ws", func(w http.ResponseWriter, r *http.Request) { f.serveMessages(ctx, w, r) })
 	f.Server = httptest.NewServer(mux)
