@@ -149,11 +149,16 @@ func (m *Manager) newSession(info protocol.TerminalInfo, proc *ptyProcess, token
 		if s.info.Named || title == "" {
 			return
 		}
+		if s.pendingTitle == title && s.titleTimer != nil {
+			s.titleTimer.Reset(titleDebounce)
+			return
+		}
 		s.pendingTitle = title
 		if s.titleTimer != nil {
-			s.titleTimer.Stop()
+			s.titleTimer.Reset(titleDebounce)
+		} else {
+			s.titleTimer = time.AfterFunc(titleDebounce, func() { m.applyPendingTitle(s) })
 		}
-		s.titleTimer = time.AfterFunc(titleDebounce, func() { m.applyPendingTitle(s) })
 	}
 	s.osc.onCommand = func(marker byte, _ *int) {
 		running := s.info.CommandRunning
@@ -349,10 +354,17 @@ func (m *Manager) readLoop(s *session) {
 	if s.proc != nil && s.proc.Wait != nil {
 		exitCode = s.proc.Wait()
 	}
+	var exitCodePtr *int
+	if exitCode >= 0 && exitCode < len(oscCommonExitCodes) {
+		exitCodePtr = &oscCommonExitCodes[exitCode]
+	} else {
+		ec := exitCode
+		exitCodePtr = &ec
+	}
 	s.mu.Lock()
 	s.closed = true
 	s.info.Active = false
-	s.info.ExitCode = &exitCode
+	s.info.ExitCode = exitCodePtr
 	s.info.CommandRunning = false
 	// A terminal whose agent ended has no activity: no dot and no rollup.
 	s.activity.setState("", "")

@@ -94,6 +94,7 @@ func (r *pcm16Resampler) appendWithPeak(dst, in []int16) ([]int16, int) {
 			dst = dst[:baseLen+count]
 		}
 		out := dst[baseLen:]
+		_ = out[count-1]
 		outIdx := 0
 		if hasCarry {
 			if p == 0 {
@@ -106,11 +107,13 @@ func (r *pcm16Resampler) appendWithPeak(dst, in []int16) ([]int16, int) {
 			// Shift in pointer so p-1 becomes index directly without subtracting 1 per iteration.
 			src := in
 			idx := p - 1
+			step2, step3, step4 := stepInt*2, stepInt*3, stepInt*4
 			for ; outIdx+3 < count; outIdx += 4 {
+				_ = src[idx+step3]
 				v0 := scalePCM16Sample(src[idx])
 				v1 := scalePCM16Sample(src[idx+stepInt])
-				v2 := scalePCM16Sample(src[idx+stepInt*2])
-				v3 := scalePCM16Sample(src[idx+stepInt*3])
+				v2 := scalePCM16Sample(src[idx+step2])
+				v3 := scalePCM16Sample(src[idx+step3])
 				out[outIdx] = v0
 				out[outIdx+1] = v1
 				out[outIdx+2] = v2
@@ -139,7 +142,7 @@ func (r *pcm16Resampler) appendWithPeak(dst, in []int16) ([]int16, int) {
 				if v3 > maxV {
 					maxV = v3
 				}
-				idx += stepInt * 4
+				idx += step4
 			}
 			for ; outIdx < count; outIdx++ {
 				v := scalePCM16Sample(src[idx])
@@ -155,11 +158,13 @@ func (r *pcm16Resampler) appendWithPeak(dst, in []int16) ([]int16, int) {
 			p = idx + 1
 		} else {
 			idx := p
+			step2, step3, step4 := stepInt*2, stepInt*3, stepInt*4
 			for ; outIdx+3 < count; outIdx += 4 {
+				_ = in[idx+step3]
 				v0 := scalePCM16Sample(in[idx])
 				v1 := scalePCM16Sample(in[idx+stepInt])
-				v2 := scalePCM16Sample(in[idx+stepInt*2])
-				v3 := scalePCM16Sample(in[idx+stepInt*3])
+				v2 := scalePCM16Sample(in[idx+step2])
+				v3 := scalePCM16Sample(in[idx+step3])
 				out[outIdx] = v0
 				out[outIdx+1] = v1
 				out[outIdx+2] = v2
@@ -188,7 +193,7 @@ func (r *pcm16Resampler) appendWithPeak(dst, in []int16) ([]int16, int) {
 				if v3 > maxV {
 					maxV = v3
 				}
-				idx += stepInt * 4
+				idx += step4
 			}
 			for ; outIdx < count; outIdx++ {
 				v := scalePCM16Sample(in[idx])
@@ -227,27 +232,23 @@ func (r *pcm16Resampler) appendWithPeak(dst, in []int16) ([]int16, int) {
 	const scale = 32767.0 / 32768.0
 	pos := r.pos
 	step := r.step
-
-	roundClamp := func(v float64) int16 {
-		if v >= 0 {
-			if v >= 32767 {
-				return 32767
-			}
-			return int16(v + 0.5)
-		}
-		if v <= -32767 {
-			return -32767
-		}
-		return int16(v - 0.5)
-	}
+	out := dst[baseLen : baseLen+need]
+	outIdx := 0
 
 	if hasCarry {
 		// Interpolate across the carry -> in[0] boundary while pos < 1.
 		c0 := float64(carry)
 		in0 := float64(in[0])
 		for pos < 1.0 && pos < maxPos {
-			s := roundClamp((c0 + (in0-c0)*pos) * scale)
-			dst = append(dst, s)
+			v := (c0 + (in0-c0)*pos) * scale
+			var s int16
+			if v >= 0 {
+				s = int16(v + 0.5)
+			} else {
+				s = int16(v - 0.5)
+			}
+			out[outIdx] = s
+			outIdx++
 			if s < minV {
 				minV = s
 			}
@@ -261,8 +262,15 @@ func (r *pcm16Resampler) appendWithPeak(dst, in []int16) ([]int16, int) {
 			frac := pos - float64(i)
 			a0 := float64(in[i-1])
 			b0 := float64(in[i])
-			s := roundClamp((a0 + (b0-a0)*frac) * scale)
-			dst = append(dst, s)
+			v := (a0 + (b0-a0)*frac) * scale
+			var s int16
+			if v >= 0 {
+				s = int16(v + 0.5)
+			} else {
+				s = int16(v - 0.5)
+			}
+			out[outIdx] = s
+			outIdx++
 			if s < minV {
 				minV = s
 			}
@@ -277,8 +285,15 @@ func (r *pcm16Resampler) appendWithPeak(dst, in []int16) ([]int16, int) {
 			frac := pos - float64(i)
 			a0 := float64(in[i])
 			b0 := float64(in[i+1])
-			s := roundClamp((a0 + (b0-a0)*frac) * scale)
-			dst = append(dst, s)
+			v := (a0 + (b0-a0)*frac) * scale
+			var s int16
+			if v >= 0 {
+				s = int16(v + 0.5)
+			} else {
+				s = int16(v - 0.5)
+			}
+			out[outIdx] = s
+			outIdx++
 			if s < minV {
 				minV = s
 			}
@@ -288,6 +303,7 @@ func (r *pcm16Resampler) appendWithPeak(dst, in []int16) ([]int16, int) {
 			pos += step
 		}
 	}
+	dst = dst[:baseLen+outIdx]
 
 	pos -= maxPos
 	if pos < 0 {

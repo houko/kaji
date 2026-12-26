@@ -228,7 +228,7 @@ func (m *Manager) List() ([]protocol.PluginManifest, error) {
 		if hasProcs {
 			proc = procsCopy[p.ID]
 		}
-		if !activeWithGlobal(*p, global) {
+		if !p.Enabled || (p.Source != "builtin" && !global) {
 			p.Status, p.StatusError = protocol.PluginStatusDisabled, ""
 			continue
 		}
@@ -242,7 +242,7 @@ func (m *Manager) List() ([]protocol.PluginManifest, error) {
 		if proc != nil && !proc.alive() {
 			proc = nil
 		}
-		p.ActiveHooks = activeHooksResolved(*p, hooksDirs[i], proc)
+		p.ActiveHooks = activeHooksResolvedPtr(p, hooksDirs[i], proc)
 	}
 	return list, nil
 }
@@ -638,6 +638,10 @@ func scriptHookPath(p protocol.PluginManifest, hookName string) string {
 }
 
 func scriptHookPathAt(p protocol.PluginManifest, hooksDir, hookName string) string {
+	return scriptHookPathAtPtr(&p, hooksDir, hookName)
+}
+
+func scriptHookPathAtPtr(p *protocol.PluginManifest, hooksDir, hookName string) string {
 	if p.Hooks != nil {
 		if rel := strings.TrimSpace(p.Hooks[hookName]); rel != "" {
 			return rel
