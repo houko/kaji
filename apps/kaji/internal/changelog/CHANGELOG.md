@@ -46,6 +46,7 @@ Agents you manage are now called sessions.
 - On a Mac you reach over SSH, agents find the login they keep in the keychain, as long as somebody is logged in at that Mac.
 - Workspace cleanup recognises work that was squash or rebase merged, and removes its worktree and branch instead of keeping them for review.
 - An issue in the PR tab's list goes on the project's board with one press, as a card that links back to it; `kaji board add --issue` does the same, and an issue that is on the board already is not added twice.
+- The computer no longer turns off its screen and locks itself while you only watch it over remote desktop.
 - A worktree that holds another repository with changes or commits that are nowhere else is no longer removed without asking, also when that repository lies in an ignored folder.
 - The "Orbit arcade" model can be built with newer versions of Kiln too.
 - In a workspace on a plain folder you choose which of its git repositories Changes, Git and the header work with, and each action stays in the repository it was started in.
@@ -93,6 +94,7 @@ Agents you manage are now called sessions.
 - Models you mark with the star in the model browser stand above all others there, in the model menu of the message box and on Home, and choosing one switches to its agent too.
 - Files shows PDFs, plays videos and sounds, and lists what a zip archive holds, also for large files on another computer.
 - The notification of a finished session takes your next message, and that of a question its options or an answer in your own words, without opening Kaji.
+- The Cloudflare console opens from More, the command center or Settings > Integrations with an API token, which stays in the keychain of this device.
 
 ### Connected computers
 

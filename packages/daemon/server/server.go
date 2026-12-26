@@ -184,7 +184,10 @@ type Daemon struct {
 	acpPathCached  map[string]bool
 
 	// awake holds the host sleep assertion per DaemonConfig.KeepAwake.
-	awake      *power.Holder
+	awake *power.Holder
+	// screenOn keeps the display on while someone watches it (see screenWatchedChanged).
+	screenOn   *power.Holder
+	screenOnMu sync.Mutex
 	unsubAwake func()
 	// gate tracks the work that blocks a restart and the prepare_restart hold (see update_gate.go).
 	gate updateGate
@@ -423,6 +426,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.imports = d.newProjectImports()
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
 	d.awake = d.newKeepAwake()
+	d.screenOn = power.NewDisplayHolder()
 	d.skills = skills.NewManager(cfgMgr.HomeDir())
 	// Refresh installed orchestration skills to this daemon's bundle; never installs fresh or deletes.
 	go func() { _, _ = d.skills.AutoUpdate() }()
@@ -862,6 +866,9 @@ func (d *Daemon) Close() {
 	d.lifecycle.stopAll()
 	if d.awake != nil {
 		d.awake.Close()
+	}
+	if d.screenOn != nil {
+		d.screenOn.Close()
 	}
 	if d.scripts != nil && !d.draining {
 		d.scripts.Close()

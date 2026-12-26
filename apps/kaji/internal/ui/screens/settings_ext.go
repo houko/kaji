@@ -21,7 +21,7 @@ import (
 
 func settingsIntegrations(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	return motion.FormSection{
+	tasks := motion.FormSection{
 		TitleFunc: func() string { return locales.IntegrationsTaskTitle(cx) },
 		Children: []core.Node{
 			settingItem(cx, app, "integrations.github-issues", core.View{Style: core.Style{Padding: core.All(14), Gap: 8}, Children: []core.Node{
@@ -41,6 +41,10 @@ func settingsIntegrations(cx *core.Scope, app *state.AppState) core.Node {
 			}}),
 		},
 	}
+	if app.Cloudflare == nil {
+		return tasks
+	}
+	return core.Group{tasks, settingsCloudflare(cx, app)}
 }
 
 // settingsGitHubAccounts lists the GitHub hosts the active host's gh is signed in to, and the command that signs in to the others.

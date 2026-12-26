@@ -8905,3 +8905,19 @@ modelFavoriteAdd:
   message: "添加到收藏"
 modelFavoriteRemove:
   message: "从收藏中移除"
+cloudflareToken:
+  message: "API 令牌"
+cloudflareCreateToken:
+  message: "创建令牌"
+cloudflareRefused:
+  message: "Cloudflare 不接受这个令牌。"
+cloudflareNoAccount:
+  message: "这个令牌访问不到任何账户或网站。"
+cloudflareUnreachable:
+  message: "无法连接 Cloudflare：{reason}"
+cloudflareNotKept:
+  message: "钥匙串没有保存令牌，登录只保持到 Kaji 退出：{reason}"
+cloudflareNotForgotten:
+  message: "钥匙串没有删除令牌：{reason}"
+cloudflareNotRead:
+  message: "无法读取钥匙串：{reason}"
