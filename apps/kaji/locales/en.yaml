@@ -2571,6 +2571,8 @@ boardCardMoveLeft:
   message: Move left
 boardCardMoveRight:
   message: Move right
+boardCardOpenIssue:
+  message: "Open issue {ref}"
 boardProject:
   message: Project
 boardSelect:
@@ -2783,6 +2785,10 @@ gitIssuesEmpty:
   message: No open issues loaded (requires gh, glab, or tea signed in to this repository's forge)
 gitIssueStartWorktree:
   message: Start Worktree
+gitIssueToBoard:
+  message: Add to Board
+gitIssueOnBoard:
+  message: On the Board
 gitChecksSendSession:
   message: Send Failing Checks to Session
 settingsAccess:

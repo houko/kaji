@@ -119,6 +119,8 @@ type ServerFeatures struct {
 	DemoWorkspace bool `json:"demoWorkspace,omitempty"`
 	// GitHost advertises the git_host.* requests, which a full Git view of a checkout runs on.
 	GitHost bool `json:"gitHost,omitempty"`
+	// IssueCards means a board card can be made from an issue (BoardCardUpsertRequest.Issue).
+	IssueCards bool `json:"issueCards,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// SaveFileData advertises versioned uploads (FileBeginMeta.Save).

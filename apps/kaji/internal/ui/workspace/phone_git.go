@@ -691,7 +691,7 @@ func (g *phoneGit) openRequests(cx *core.Scope) core.Node {
 }
 
 // started is a pull request or an issue: a tap opens it where it lives, when it has an address, and the button starts work on it.
-func (g *phoneGit) started(cx *core.Scope, id string, title, detail func() string, action func(*core.Scope) string, start, open func()) core.Node {
+func (g *phoneGit) started(cx *core.Scope, id string, title, detail func() string, action func(*core.Scope) string, start, open func(), more ...core.Node) core.Node {
 	colors := g.colors
 	text := []core.Node{phone.Label(title, phone.TypeLabel, colors.Text, 2), phone.Label(detail, phone.TypeMeta, colors.Faint, 1)}
 	fill := phone.Grow.Merge(core.Style{Gap: 1, MinHeight: core.Pt(phone.Target), JustifyContent: core.JustifyCenter})
@@ -699,7 +699,7 @@ func (g *phoneGit) started(cx *core.Scope, id string, title, detail func() strin
 	if open != nil {
 		lead = base.Button{TestID: id + "-open", LabelFunc: title, OnPress: func(core.PressEvent) { open() }, Style: fill, StyleFunc: phone.Pressed(cx), Children: text}
 	}
-	return core.Group{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Left: phone.Inset, Right: 8, Top: 6, Bottom: 6}}, Children: []core.Node{lead, phone.TextAction(cx, id, saying(cx, action), start)}}, phone.Hairline(cx, phone.Inset)}
+	return core.Group{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Left: phone.Inset, Right: 8, Top: 6, Bottom: 6}}, Children: append(append([]core.Node{lead}, more...), phone.TextAction(cx, id, saying(cx, action), start))}, phone.Hairline(cx, phone.Inset)}
 }
 
 // tasks are the open issues of the forge, Linear or Jira, each to start work on.
@@ -731,7 +731,17 @@ func (g *phoneGit) tasks(cx *core.Scope) core.Node {
 			return g.started(cx, "btn-issue-start-"+id, func() string { return is().Title }, func() string { return id }, locales.GitIssueStartWorktree, func() {
 				app.TaskDrawer.Set("")
 				app.StartWorkspaceFromIssue(core.Untracked(cx, is))
-			}, nil)
+			}, nil, core.Show{When: app.Boards.TakesIssues, Then: func(cx *core.Scope) core.Node {
+				onBoard := func() bool { _, ok := app.Boards.IssueCard(is()); return ok }
+				return core.Show{When: onBoard, Then: func(cx *core.Scope) core.Node {
+					return phone.IconButton{TestID: "btn-issue-on-board-" + id, Icon: lucide.SquareCheck, Label: saying(cx, locales.GitIssueOnBoard), OnPress: func() {
+						app.TaskDrawer.Set("")
+						showIssueCard(cx, app, core.Untracked(cx, is))
+					}}
+				}, Else: func(cx *core.Scope) core.Node {
+					return phone.IconButton{TestID: "btn-issue-to-board-" + id, Icon: lucide.SquareKanban, Label: saying(cx, locales.GitIssueToBoard), OnPress: func() { app.Boards.AddIssue(core.Untracked(cx, is)) }}
+				}}
+			}})
 		}),
 	}}
 }

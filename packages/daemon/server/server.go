@@ -1274,6 +1274,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ProjectImport:            true,
 			DemoWorkspace:            true,
 			GitHost:                  true,
+			IssueCards:               true,
 			SessionBrief:             true,
 			SaveFileData:             true,
 			Deploy:                   true,
