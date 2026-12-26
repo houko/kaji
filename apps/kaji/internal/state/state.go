@@ -418,7 +418,10 @@ type AppState struct {
 	// SelectedProfileID is the session profile the next session started from the composer gets, on the active host; "" for none.
 	SelectedProfileID *core.Signal[string]
 	Skills            *core.Signal[[]protocol.AgentSkill]
-	UsageSnapshots    *core.Signal[[]protocol.UsageSnapshot]
+	// Subagents are those a message to the composer's provider can call in the selected workspace, and subagentsOf says which provider and directory they were read for.
+	Subagents      *core.Signal[[]protocol.SubagentDefinition]
+	subagentsOf    protocol.SubagentDefinitionsRequest
+	UsageSnapshots *core.Signal[[]protocol.UsageSnapshot]
 	// usageAsked numbers RefreshUsage's requests and usageShown is the newest whose answer UsageSnapshots holds, so an older answer landing late does not replace a newer one; usageInFlight counts the requests not answered yet. usageReadAt is when the shown reading was asked for; a snapshot's own FetchedAt also moves when a running session reports a window.
 	usageAsked, usageInFlight atomic.Int64
 	usageShown                int64
@@ -775,6 +778,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		Profiles:             core.NewSignalFunc(cx, []protocol.SessionProfile(nil), nil),
 		SelectedProfileID:    core.NewSignal(cx, ""),
 		Skills:               core.NewSignalFunc(cx, []protocol.AgentSkill(nil), nil),
+		Subagents:            core.NewSignalFunc(cx, []protocol.SubagentDefinition(nil), nil),
 		UsageSnapshots:       core.NewSignalFunc(cx, []protocol.UsageSnapshot(nil), nil),
 		Workflows:            core.NewSignalFunc(cx, []protocol.WorkflowSpec(nil), nil),
 		WorkflowRuns:         core.NewSignalFunc(cx, []protocol.WorkflowRun(nil), nil),
@@ -1656,6 +1660,7 @@ func (s *AppState) refreshAll(done func()) {
 	providersSince, providerReads := s.providerPushes, s.providerReads
 	s.LoadSessionPRRefs()
 	s.loadRunningScripts(cl)
+	s.loadSubagents(cl)
 	go func() {
 		// What the app cannot do without has its own time each, so that one slow answer does not take it from the others.
 		dirCtx, dirCancel := context.WithTimeout(context.Background(), s.directoryLimit)
@@ -2095,9 +2100,13 @@ func (s *AppState) leaveWorkspace() {
 
 // SelectSession switches to a specific session and fetches its authoritative timeline.
 func (s *AppState) SelectSession(sessionID string) {
+	provider := s.ComposerProvider.GetUntracked()
 	s.Scope.Batch(func() { s.showSession(sessionID) })
 	if sessionID != "" {
 		s.LoadTimeline(sessionID)
+	}
+	if s.ComposerProvider.GetUntracked() != provider {
+		s.RefreshComposerCommands()
 	}
 }
 

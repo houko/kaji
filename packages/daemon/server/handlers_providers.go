@@ -87,6 +87,13 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 		d.sendSessionReply(client, protocol.MsgProviderCommandsResp, sm.RequestID, cmds, err)
 		return true
 
+	case protocol.MsgSubagentDefinitionsReq:
+		var req protocol.SubagentDefinitionsRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		list, err := d.providers.ListSubagentDefinitions(ctx, req.Provider, req.Cwd)
+		d.sendSessionReply(client, protocol.MsgSubagentDefinitionsResp, sm.RequestID, list, err)
+		return true
+
 	case protocol.MsgACPCatalogListReq:
 		d.sendSessionReply(client, protocol.MsgACPCatalogListResp, sm.RequestID, d.acpCatalog(), nil)
 		return true

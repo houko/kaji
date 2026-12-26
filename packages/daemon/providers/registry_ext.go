@@ -88,6 +88,23 @@ func (r *Registry) ListCommands(ctx context.Context, providerID, cwd string) ([]
 	return out, err
 }
 
+// ListSubagentDefinitions returns the subagents a message to a provider can call in cwd, none for a provider without them.
+func (r *Registry) ListSubagentDefinitions(ctx context.Context, providerID, cwd string) ([]protocol.SubagentDefinition, error) {
+	p, ok := r.Get(providerID)
+	if !ok {
+		return nil, fmt.Errorf("unknown provider %q", providerID)
+	}
+	var launch LaunchOverride
+	if pp, ok := p.(*profileProvider); ok {
+		p, launch = pp.base, pp.launch
+	}
+	sl, ok := p.(SubagentLister)
+	if !ok {
+		return nil, nil
+	}
+	return sl.ListSubagentDefinitions(ctx, cwd, launch)
+}
+
 // Diagnostic reports a provider's configuration, launcher, version and catalog state as label/value rows plus a copyable text block.
 func (r *Registry) Diagnostic(ctx context.Context, providerID string) (protocol.ProviderDiagnostic, error) {
 	p, ok := r.Get(providerID)

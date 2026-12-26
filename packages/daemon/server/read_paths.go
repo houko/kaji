@@ -56,7 +56,7 @@ var readPathScopes = scopesByRequest(map[readPathScope][]string{
 		protocol.MsgDirSuggestReq, protocol.MsgFetchProviderSessionsReq,
 	},
 	readCwdOrNone: {
-		protocol.MsgFileContentSearchReq, protocol.MsgScriptListReq, protocol.MsgScriptOutputReq, protocol.MsgPortsListReq, protocol.MsgSkillListReq, protocol.MsgProviderCommandsReq, protocol.MsgListCommandsReq,
+		protocol.MsgFileContentSearchReq, protocol.MsgScriptListReq, protocol.MsgScriptOutputReq, protocol.MsgPortsListReq, protocol.MsgSkillListReq, protocol.MsgProviderCommandsReq, protocol.MsgSubagentDefinitionsReq, protocol.MsgListCommandsReq,
 	},
 	readCwdFile:      {protocol.MsgFileListReq, protocol.MsgFileReadReq, protocol.MsgFileVersionReq, protocol.MsgFileSubscribeReq},
 	readDir:          {protocol.MsgDirSyncManifestReq},

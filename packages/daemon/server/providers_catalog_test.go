@@ -94,6 +94,22 @@ func TestProviderCatalogRPCs(t *testing.T) {
 		t.Fatalf("commands = %+v err=%v", cmds, err)
 	}
 
+	configDir, project := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(project, ".claude", "agents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project, ".claude", "agents", "scout.md"), []byte("---\nname: scout\ndescription: Looks ahead\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", configDir)
+	subagents, err := cl.ListSubagentDefinitions(ctx, "claude", project)
+	if want := (protocol.SubagentDefinition{Name: "scout", Description: "Looks ahead", Source: protocol.SubagentSourceProject, Mention: "@agent-scout"}); err != nil || len(subagents) == 0 || subagents[0] != want {
+		t.Fatalf("subagents = %+v err=%v, want %+v first", subagents, err, want)
+	}
+	if subagents, err := cl.ListSubagentDefinitions(ctx, "demo", project); err != nil || len(subagents) != 0 {
+		t.Fatalf("the demo has subagents: %+v err=%v", subagents, err)
+	}
+
 	// Provider options travel with the session and merge as patches.
 	wsResp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: t.TempDir(), Title: "opts"})
 	if err != nil {

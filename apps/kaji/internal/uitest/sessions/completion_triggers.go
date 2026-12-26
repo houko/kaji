@@ -24,10 +24,17 @@ import (
 // completionTriggerFiles are the workspace's top-level files; all but README.md match "ma".
 var completionTriggerFiles = []string{"main.go", "main_test.go", "Makefile", "manifest.json", "mapper.go", "marshal.go", "manual.md", "format.go", "schema.sql", "README.md"}
 
+// subagentProvider is the titleWriterProvider with a subagent to call.
+type subagentProvider struct{ *titleWriterProvider }
+
+func (subagentProvider) ListSubagentDefinitions(context.Context, string, providers.LaunchOverride) ([]protocol.SubagentDefinition, error) {
+	return []protocol.SubagentDefinition{{Name: "scout", Description: "Looks ahead", Source: protocol.SubagentSourceProject, Mention: "@agent-scout"}}, nil
+}
+
 // startCompletionTriggersApp starts a daemon with a non-demo provider beside the demo one, saved prompts whose names crowd "ma", and two workspaces over a folder of "ma" files: Checkout with a demo agent and Billing with the other provider's session. It returns the app, its state and the two workspace IDs.
 func startCompletionTriggersApp(t *testing.T) (*nsgotest.App, *state.AppState, string, string) {
 	t.Helper()
-	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{&titleWriterProvider{titles: []string{"Billing"}}}})
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{subagentProvider{&titleWriterProvider{titles: []string{"Billing"}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,6 +173,27 @@ func CompletionTriggers(t *testing.T) {
 	}
 	app.Settle()
 	app.Screenshot("empty-chat/after-non-demo")
+	// "@" also lists this provider's subagents, which the demo has none of, and inserts what calls one.
+	app.WaitUntil(10*time.Second, func() bool {
+		app.Post(func() { listed.Store(int64(len(st.Subagents.GetUntracked()))) })
+		return listed.Load() == 1
+	})
+	app.Type("id:session-composer", "@sc")
+	app.WaitFor("id:session-composer-suggestions >> text:@scout", 5*time.Second)
+	if got := optionLabels(); !slices.Equal(got, []string{"schema.sql", "@scout"}) {
+		t.Fatalf("@sc lists %q, want the file and then the subagent", got)
+	}
+	app.Settle()
+	app.Screenshot("completion/after-subagent")
+	app.Press("id:session-composer-suggestions >> text:@scout")
+	app.WaitUntil(5*time.Second, func() bool {
+		var draft atomic.Value
+		app.Post(func() { draft.Store(st.ComposerDraft.GetUntracked()) })
+		app.Settle()
+		text, _ := draft.Load().(string)
+		return text == "@agent-scout "
+	})
+	app.Clear("id:session-composer")
 	// A chip runs its prompt in the session on screen.
 	app.Press("id:empty-chat-prompt-make-release")
 	app.WaitFor("text:Prepare the release notes and tag. >> nth=0", 5*time.Second)

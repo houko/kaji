@@ -40,6 +40,10 @@ func TestCompletions(t *testing.T) {
 		},
 		Skills: skills,
 	}
+	var subagents []protocol.SubagentDefinition
+	for i := range 10 {
+		subagents = append(subagents, protocol.SubagentDefinition{Name: fmt.Sprintf("main-agent-%02d", i)})
+	}
 	kinds := func(cs []completion) map[completionKind]int {
 		out := map[completionKind]int{}
 		for _, c := range cs {
@@ -69,6 +73,7 @@ func TestCompletions(t *testing.T) {
 	}{
 		{name: "@ lists files and sessions only, files never crowded out by 20 commands", trigger: triggerMention, query: "main", src: src, want: map[completionKind]int{completionFile: completionFiles, completionSession: 1}},
 		{name: "@ files match their path", trigger: triggerMention, query: "readme", src: completionSources{Files: files}, want: map[completionKind]int{completionFile: 1}},
+		{name: "@ lists the provider's subagents between files and sessions, up to their cap", trigger: triggerMention, query: "main", src: completionSources{Files: files[:2], Subagents: subagents, Sessions: src.Sessions}, want: map[completionKind]int{completionFile: 2, completionSubagent: completionAgents, completionSession: 1}},
 		{name: "/ lists commands, saved prompts and the forge items its words find", trigger: triggerSlash, query: "main", src: src, want: map[completionKind]int{completionCommand: completionCommands, completionPrompt: 2, completionForgeItem: 1}},
 		{name: "/issue leads to the forge's items, up to their cap", trigger: triggerSlash, query: "iss", src: completionSources{Forge: manyForge}, want: map[completionKind]int{completionForgeItem: completionSlashKaji}},
 		{name: "/board leads to the board cards", trigger: triggerSlash, query: "board", src: completionSources{Forge: src.Forge, Cards: cards}, want: map[completionKind]int{completionBoardCard: 2}},

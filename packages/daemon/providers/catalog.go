@@ -49,6 +49,11 @@ type CommandLister interface {
 	ListCommands(ctx context.Context, cwd string, launch LaunchOverride) ([]protocol.SlashCommand, error)
 }
 
+// SubagentLister lists the subagents a message can call in a working directory.
+type SubagentLister interface {
+	ListSubagentDefinitions(ctx context.Context, cwd string, launch LaunchOverride) ([]protocol.SubagentDefinition, error)
+}
+
 // SessionInfo carries provider-reported session changes such as an agent-initiated mode switch or a generated title.
 type SessionInfo struct {
 	ModeID string

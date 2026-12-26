@@ -55,6 +55,7 @@ func TestCLIContract(t *testing.T) {
 		{"bot", "item", "delete", "nosuch"},
 		{"host", "rm", "nosuch"},
 		{"plugin", "remove", "nosuch"},
+		{"provider", "agents", "nosuch"},
 		{"provider", "commands", "nosuch"},
 		{"schedule", "logs", "nosuch"},
 		{"script", "stop", "nosuch"},

@@ -19,6 +19,8 @@ const (
 	MsgProviderUpdateCheckResp = "provider.update_check.response"
 	MsgProviderCommandsReq     = "provider.commands.list.request"
 	MsgProviderCommandsResp    = "provider.commands.list.response"
+	MsgSubagentDefinitionsReq  = "provider.subagent_definitions.list.request"
+	MsgSubagentDefinitionsResp = "provider.subagent_definitions.list.response"
 	MsgACPCatalogListReq       = "provider.acp_catalog.list.request"
 	MsgACPCatalogListResp      = "provider.acp_catalog.list.response"
 	MsgACPCatalogAddReq        = "provider.acp_catalog.add.request"
@@ -113,6 +115,29 @@ func OutdatedProviders(list []ProviderSnapshotEntry) []ProviderSnapshotEntry {
 
 // ProviderCommandsRequest lists slash commands for a provider in a working directory.
 type ProviderCommandsRequest struct {
+	Provider string `json:"provider"`
+	Cwd      string `json:"cwd,omitempty"`
+}
+
+// Where a subagent of a provider is defined.
+const (
+	SubagentSourceProject = "project"
+	SubagentSourceUser    = "user"
+	SubagentSourcePlugin  = "plugin"
+	SubagentSourceBuiltin = "builtin"
+)
+
+// SubagentDefinition is a subagent a provider can start for a session, as its CLI finds it in the project, in the user's configuration and in plugins.
+type SubagentDefinition struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Source      string `json:"source"`
+	// Mention is what a message says to have the subagent do its task.
+	Mention string `json:"mention"`
+}
+
+// SubagentDefinitionsRequest lists the subagents of a provider in a working directory.
+type SubagentDefinitionsRequest struct {
 	Provider string `json:"provider"`
 	Cwd      string `json:"cwd,omitempty"`
 }

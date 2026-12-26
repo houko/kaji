@@ -22,6 +22,7 @@ const (
 	completionPrompts  = 8
 	completionSkills   = 12
 	completionForge    = 12
+	completionAgents   = 8
 	// completionSlashKaji caps each of the forge items and board cards "/" lists after the commands; "#" lists all the forge's items.
 	completionSlashKaji = 5
 )
@@ -31,6 +32,7 @@ type completionKind uint8
 
 const (
 	completionFile completionKind = iota
+	completionSubagent
 	completionSession
 	completionCommand
 	completionPrompt
@@ -41,28 +43,30 @@ const (
 
 // completion is one composer completion row; the field of its Kind holds it.
 type completion struct {
-	Kind    completionKind
-	File    protocol.FileEntry
-	Session state.SessionRefCandidate
-	Command protocol.SlashCommand
-	Prompt  protocol.SavedPrompt
-	Skill   protocol.AgentSkill
-	Forge   protocol.ForgeItem
-	Card    protocol.BoardCard
+	Kind     completionKind
+	File     protocol.FileEntry
+	Subagent protocol.SubagentDefinition
+	Session  state.SessionRefCandidate
+	Command  protocol.SlashCommand
+	Prompt   protocol.SavedPrompt
+	Skill    protocol.AgentSkill
+	Forge    protocol.ForgeItem
+	Card     protocol.BoardCard
 }
 
 // completionSources is what the composer completes from. Prompts and Sessions match the query themselves, as the state does for its other pickers.
 type completionSources struct {
-	Files    []protocol.FileEntry
-	Sessions func(query string) []state.SessionRefCandidate
-	Commands []protocol.SlashCommand
-	Prompts  func(query string) []protocol.SavedPrompt
-	Skills   []protocol.AgentSkill
-	Forge    []protocol.ForgeItem
-	Cards    []protocol.BoardCard
+	Files     []protocol.FileEntry
+	Subagents []protocol.SubagentDefinition
+	Sessions  func(query string) []state.SessionRefCandidate
+	Commands  []protocol.SlashCommand
+	Prompts   func(query string) []protocol.SavedPrompt
+	Skills    []protocol.AgentSkill
+	Forge     []protocol.ForgeItem
+	Cards     []protocol.BoardCard
 }
 
-// Each trigger lists one family of rows: "@" files and sessions, "/" slash commands and saved prompts, then the forge's items to attach and the board cards to run, "$" skills, "#" the forge's issues and change requests.
+// Each trigger lists one family of rows: "@" files, the provider's subagents and sessions, "/" slash commands and saved prompts, then the forge's items to attach and the board cards to run, "$" skills, "#" the forge's issues and change requests.
 const (
 	triggerMention = "@"
 	triggerSlash   = "/"
@@ -277,6 +281,9 @@ func completions(trigger, query string, src completionSources) []completion {
 		for _, f := range best(src.Files, completionFiles, fq.matchFile) {
 			out = append(out, completion{Kind: completionFile, File: f})
 		}
+		for _, a := range best(src.Subagents, completionAgents, func(a *protocol.SubagentDefinition) match { return fq.match(a.Name) }) {
+			out = append(out, completion{Kind: completionSubagent, Subagent: a})
+		}
 		if src.Sessions != nil {
 			for i, a := range src.Sessions(query) {
 				if i == sessionRefSuggestions {
@@ -367,6 +374,8 @@ func (c completion) suggestion(cx *core.Scope) chat.Suggestion {
 	switch c.Kind {
 	case completionFile:
 		return chat.Suggestion{SuggestItem: base.SuggestItem{ID: c.File.Path, Label: c.File.Name, Detail: c.File.Path, Insert: "@" + c.File.Path + " "}, Icon: lucide.FileText}
+	case completionSubagent:
+		return chat.Suggestion{SuggestItem: base.SuggestItem{ID: "subagent:" + c.Subagent.Name, Label: "@" + c.Subagent.Name, Detail: c.Subagent.Description, Insert: c.Subagent.Mention + " "}, Icon: lucide.Bot}
 	case completionSession:
 		return sessionRefSuggestion(cx, c.Session)
 	case completionCommand:
@@ -396,11 +405,12 @@ func ComposerTriggers(cx *core.Scope, app *state.AppState) (func(query string) [
 	rows := func(trigger string) func(query string) []chat.Suggestion {
 		return func(query string) []chat.Suggestion {
 			src := completionSources{
-				Files:    app.WorkspaceFiles.GetUntracked(),
-				Sessions: app.SessionRefCandidates,
-				Commands: app.Commands.GetUntracked(),
-				Prompts:  app.Prompts.Candidates,
-				Skills:   app.Skills.GetUntracked(),
+				Files:     app.WorkspaceFiles.GetUntracked(),
+				Subagents: app.Subagents.GetUntracked(),
+				Sessions:  app.SessionRefCandidates,
+				Commands:  app.Commands.GetUntracked(),
+				Prompts:   app.Prompts.Candidates,
+				Skills:    app.Skills.GetUntracked(),
 			}
 			if (trigger == triggerForge || trigger == triggerSlash) && app.CurrentForge() != nil {
 				src.Forge = app.ForgeComposer.Items.Get()

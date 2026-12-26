@@ -295,6 +295,34 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 	}
 	commandsCmd.Flags().StringVar(&cwd, "cwd", "", "Working directory for project commands (default: current directory)")
 
+	var agentsCwd string
+	agentsCmd := &cobra.Command{
+		Use:   "agents <provider>",
+		Short: "List the subagents a message to a provider can call",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cwd, err := cmdutil.WorkingDir(agentsCwd)
+			if err != nil {
+				return err
+			}
+			return withClient(30*time.Second, func(ctx context.Context, cl *client.Client) error {
+				list, err := cl.ListSubagentDefinitions(ctx, strings.ToLower(args[0]), cwd)
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(list, func() {
+					w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+					for _, a := range list {
+						fmt.Fprintf(w, "%s\t%s\t%s\n", a.Mention, a.Source, a.Description)
+					}
+					_ = w.Flush()
+				})
+				return nil
+			})
+		},
+	}
+	agentsCmd.Flags().StringVar(&agentsCwd, "cwd", "", "Working directory for the project's subagents (default: current directory)")
+
 	acpCmd := &cobra.Command{Use: "acp", Short: "Browse and add ACP agent presets"}
 	acpCmd.AddCommand(&cobra.Command{
 		Use:   "ls",
@@ -338,7 +366,7 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 		},
 	})
 
-	cmd.AddCommand(modelsCmd, diagnosticCmd, refreshCmd, installCmd, checkCmd, updateCmd, commandsCmd, acpCmd)
+	cmd.AddCommand(modelsCmd, diagnosticCmd, refreshCmd, installCmd, checkCmd, updateCmd, commandsCmd, agentsCmd, acpCmd)
 	cmd.AddCommand(newProviderConfigureCmd(), newProviderVerifyCmd())
 }
 

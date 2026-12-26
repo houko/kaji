@@ -74,6 +74,13 @@ func (c *Client) ListProviderCommands(ctx context.Context, provider, cwd string)
 	return out, err
 }
 
+// ListSubagentDefinitions lists the subagents a message to a provider can call in cwd.
+func (c *Client) ListSubagentDefinitions(ctx context.Context, provider, cwd string) ([]protocol.SubagentDefinition, error) {
+	var out []protocol.SubagentDefinition
+	err := c.Call(ctx, protocol.MsgSubagentDefinitionsReq, protocol.SubagentDefinitionsRequest{Provider: provider, Cwd: cwd}, &out)
+	return out, err
+}
+
 // ListCommandsFor lists built-in, plugin and provider-native slash commands for a provider and working directory.
 func (c *Client) ListCommandsFor(ctx context.Context, provider, cwd string) ([]protocol.SlashCommand, error) {
 	var out []protocol.SlashCommand
