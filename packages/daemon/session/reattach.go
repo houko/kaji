@@ -160,7 +160,7 @@ func (m *Manager) adoptTurn(la *liveSession, snap protocol.SessionSnapshot, turn
 		m.markSharedCheckout(la, cp, snap.ID, snap.Cwd)
 	}
 	sink := m.newSink(la, snap, turnID)
-	sink.resume(rows)
+	sink.resume(rowsOfLastTry(rows))
 	return ctx, sink, rows, startedAt
 }
 
@@ -238,9 +238,12 @@ func (q *earlierQueue) pop() (int, bool) {
 }
 
 // earlierRows indexes previously stored rows of a resumed turn by event key for O(1) FIFO matching.
-// Rows live in a single flat slice and maps store compact integer indices instead of copying TimelineRow structs.
+// Reattach replays events in chronological order in the common case, so take() checks rows[cursor]
+// first with zero map allocations and builds the hash indices lazily only on the first out-of-order event.
 type earlierRows struct {
 	rows            []protocol.TimelineRow
+	cursor          int
+	indexed         bool
 	byToolCall      map[string]int
 	byToolCallExtra map[string]*earlierQueue
 	byNotif         map[notifRowKey]*earlierQueue
@@ -251,13 +254,35 @@ func newEarlierRows(rows []protocol.TimelineRow) *earlierRows {
 	if len(rows) == 0 {
 		return nil
 	}
-	er := &earlierRows{rows: rows}
-	for i := range rows {
-		r := &rows[i]
+	return &earlierRows{rows: rows}
+}
+
+func earlierRowMatches(row *protocol.TimelineRow, item *protocol.TimelineItem) bool {
+	if row.Item.Type != item.Type {
+		return false
+	}
+	switch item.Type {
+	case protocol.TimelineToolCall:
+		return row.Item.CallID == item.CallID
+	case protocol.TimelineNotification:
+		return row.Item.Severity == item.Severity && row.Item.Text == item.Text
+	default:
+		return true
+	}
+}
+
+func (er *earlierRows) buildIndex() {
+	er.indexed = true
+	rem := len(er.rows) - er.cursor
+	if rem <= 0 {
+		return
+	}
+	for i := er.cursor; i < len(er.rows); i++ {
+		r := &er.rows[i]
 		switch r.Item.Type {
 		case protocol.TimelineToolCall:
 			if er.byToolCall == nil {
-				er.byToolCall = make(map[string]int, len(rows))
+				er.byToolCall = make(map[string]int, rem)
 			}
 			if _, exists := er.byToolCall[r.Item.CallID]; !exists {
 				er.byToolCall[r.Item.CallID] = i
@@ -295,12 +320,22 @@ func newEarlierRows(rows []protocol.TimelineRow) *earlierRows {
 			q.push(i)
 		}
 	}
-	return er
 }
 
 func (er *earlierRows) take(item protocol.TimelineItem) (protocol.TimelineRow, bool) {
 	if er == nil {
 		return protocol.TimelineRow{}, false
+	}
+	if !er.indexed {
+		if er.cursor >= len(er.rows) {
+			return protocol.TimelineRow{}, false
+		}
+		if earlierRowMatches(&er.rows[er.cursor], &item) {
+			row := er.rows[er.cursor]
+			er.cursor++
+			return row, true
+		}
+		er.buildIndex()
 	}
 	switch item.Type {
 	case protocol.TimelineToolCall:

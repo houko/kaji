@@ -199,3 +199,39 @@ func TestEffectiveHandoffTokenBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildContextHandoffSpecialSessionIDAndLongToolSummary(t *testing.T) {
+	var items []protocol.TimelineItem
+	items = append(items, userItem("initial request"))
+	longCmd := "go test " + strings.Repeat("pkg/very/long/path/", 25) + "./..."
+	for i := range 80 {
+		items = append(items,
+			toolItem("Bash", protocol.ToolCallCompleted, &protocol.ToolCallDetail{
+				Type:     protocol.ToolDetailShell,
+				Command:  fmt.Sprintf("%s --run=Test%d", longCmd, i),
+				ExitCode: exitCode(i % 2),
+			}),
+			toolItem("Edit", protocol.ToolCallCompleted, &protocol.ToolCallDetail{
+				Type:     protocol.ToolDetailEdit,
+				FilePath: fmt.Sprintf("packages/daemon/session/file_%02d.go", i%35),
+			}),
+			assistantItem(fmt.Sprintf("step %d done", i)),
+		)
+	}
+	rows := handoffRows(items...)
+	// Session ID with quotes exercises %q fallback in omission note formatting.
+	out := BuildContextHandoff(rows, ContextHandoffOptions{
+		SessionID:    `sess-"quoted"`,
+		BudgetTokens: 4000,
+		Header:       "History.",
+	})
+	if !strings.Contains(out, `sessionId "sess-\"quoted\""`) {
+		t.Fatalf("missing escaped sessionId in omission note:\n%s", out[:min(len(out), 400)])
+	}
+	if !strings.Contains(out, "Work state:\nChanged files:\n") || !strings.Contains(out, "\nCommands run:\n") {
+		t.Fatalf("missing work state sections:\n%s", out[max(0, len(out)-500):])
+	}
+	if !strings.Contains(out, "(exit 0)") || !strings.Contains(out, "(exit 1)") {
+		t.Fatalf("missing exit codes in output:\n%s", out[max(0, len(out)-600):])
+	}
+}

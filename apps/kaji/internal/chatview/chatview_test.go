@@ -394,6 +394,37 @@ func TestLastSequence(t *testing.T) {
 	}
 }
 
+// Failed counts calls, not files, and a call the user canceled did not fail.
+func TestSummarizeCountsFailedCalls(t *testing.T) {
+	exit := func(r protocol.TimelineRow, code int) protocol.TimelineRow {
+		r.Item.Detail.ExitCode = &code
+		return r
+	}
+	shell := func(status protocol.ToolCallStatus) protocol.TimelineRow {
+		return tool(1, "Bash", protocol.ToolDetailShell, "", status)
+	}
+	edit := func(status protocol.ToolCallStatus) protocol.TimelineRow {
+		return tool(1, "Edit", protocol.ToolDetailEdit, "main.go", status)
+	}
+	for _, tc := range []struct {
+		name  string
+		calls []protocol.TimelineRow
+		want  Summary
+	}{
+		{"all fine", []protocol.TimelineRow{exit(shell(protocol.ToolCallCompleted), 0), thought(2), edit(protocol.ToolCallCompleted)}, Summary{Thoughts: 1, Commands: 1, EditedFiles: 1}},
+		{"some failed", []protocol.TimelineRow{shell(protocol.ToolCallFailed), thought(2), edit(protocol.ToolCallFailed), edit(protocol.ToolCallFailed), edit(protocol.ToolCallCompleted)}, Summary{Thoughts: 1, Commands: 1, EditedFiles: 1, Failed: 3}},
+		{"exit code alone", []protocol.TimelineRow{exit(shell(protocol.ToolCallCompleted), 2)}, Summary{Commands: 1, Failed: 1}},
+		{"canceled", []protocol.TimelineRow{exit(shell(protocol.ToolCallCanceled), 130), shell(protocol.ToolCallRunning), shell(protocol.ToolCallWaiting)}, Summary{Commands: 3}},
+	} {
+		if got := Summarize(tc.calls); got != tc.want {
+			t.Errorf("%s: %+v, want %+v", tc.name, got, tc.want)
+		}
+	}
+	if (Summary{Thoughts: 1, Failed: 1}).HasWork() {
+		t.Error("a failure counts as work of its own")
+	}
+}
+
 // The note that a turn was cut short closes it: it shows whether the turn has a reply or not, and the reply above it keeps its actions.
 func TestProjectKeepsTheNoteOfATurnCutShort(t *testing.T) {
 	note := func(seq int64) protocol.TimelineRow {

@@ -158,6 +158,8 @@ type ShellUIState struct {
 	FocusAttentionSlot *core.Signal[bool]
 	// FocusComposer is raised when the attention slot hands the keyboard back to the composer (attention.composer); the composer takes focus and lowers it.
 	FocusComposer *core.Signal[bool]
+	// StepPrompt is raised to go to another prompt of a conversation (chat.prompt.previous and .next); the conversation goes there and clears it.
+	StepPrompt *core.Signal[PromptStep]
 
 	// MoreOpen shows the compact layout's settings list (OpenSettings).
 	MoreOpen *core.Signal[bool]
@@ -261,6 +263,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		SnoozeCustomWS:            core.NewSignal(cx, ""),
 		FocusAttentionSlot:        core.NewSignal(cx, false),
 		FocusComposer:             core.NewSignal(cx, false),
+		StepPrompt:                core.NewSignal(cx, PromptStep{}),
 		MoreOpen:                  core.NewSignal(cx, false),
 		MoreDetailOpen:            core.NewSignal(cx, false),
 		StudioOrder:               core.NewSignal(cx, ""),

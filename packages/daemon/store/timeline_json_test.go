@@ -209,6 +209,14 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 			},
 			expectFast: false,
 		},
+		{
+			name: "fallback_retry",
+			item: protocol.TimelineItem{
+				Type:  protocol.TimelineNotification,
+				Retry: &protocol.TurnRetry{Attempt: 1, Max: 5, WaitSeconds: 15, Error: "API Error: 529 Overloaded"},
+			},
+			expectFast: false,
+		},
 	}
 
 	for _, tc := range cases {

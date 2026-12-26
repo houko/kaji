@@ -221,10 +221,10 @@ func (m *Manager) runStallWatchdog(la *liveSession, w *turnWatchdog, slice, grac
 	}
 }
 
-// stallPaused reports whether the session is waiting on something that legitimately produces no events: the user (a permission, question or plan review) or background work.
+// stallPaused reports whether the session is waiting on something that legitimately produces no events: the user (a permission, question or plan review), the next try of a failed turn, or background work.
 func (m *Manager) stallPaused(la *liveSession, sessionID string) bool {
 	la.mu.Lock()
-	waiting := len(la.snap.PendingPermissions) > 0 || len(la.snap.PendingQuestions) > 0
+	waiting := len(la.snap.PendingPermissions) > 0 || len(la.snap.PendingQuestions) > 0 || la.retrying
 	la.mu.Unlock()
 	return waiting || backgroundWorkKeepsBusy(m.bg.list(sessionID))
 }

@@ -46,31 +46,32 @@ func TestOwnDatabaseIsNotRead(t *testing.T) {
 	if blocks := buildACPPromptBlocks(TurnRequest{Attachments: attached}); len(blocks) != 1 || blocks[0]["type"] != "resource_link" {
 		t.Errorf("acp sends %v", blocks)
 	}
-	if _, images := buildPiPromptAndImages("", attached); len(images) != 0 {
+	if _, images := buildPiPromptAndImages("", "", attached); len(images) != 0 {
 		t.Errorf("pi sends %d pictures", len(images))
 	}
-	if p := kajiPrompt("", attached); len(p.Images) != 0 {
+	if p := kajiPrompt("", "", attached); len(p.Images) != 0 {
 		t.Errorf("kaji sends %d pictures", len(p.Images))
 	}
 }
 
 func TestAttachmentsAloneSendNoEmptyText(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "shot.png")
-	if err := os.WriteFile(path, []byte("png"), 0o600); err != nil {
+	if err := os.WriteFile(path, pngPicture(t, 4, 3), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	shot := protocol.SessionAttachment{Type: "image", Name: "shot.png", Path: path, MimeType: "image/png", Data: "cG5n"}
 	req := TurnRequest{Attachments: []protocol.SessionAttachment{shot}}
+	codex, _ := codexTurnInput(req)
 	for provider, blocks := range map[string][]map[string]any{
 		"acp":   buildACPPromptBlocks(req),
-		"codex": codexTurnInput(req),
+		"codex": codex,
 		"muse":  (&museTurn{}).turnInput(t.Context(), req.Prompt, req.Attachments, true),
 	} {
 		if len(blocks) != 1 || blocks[0]["type"] == "text" {
 			t.Errorf("%s sends %v, want the picture alone", provider, blocks)
 		}
 	}
-	if text, images := buildPiPromptAndImages("", req.Attachments); len(images) != 1 || !strings.Contains(text, "shot.png") {
+	if text, images := buildPiPromptAndImages("", "", req.Attachments); len(images) != 1 || !strings.Contains(text, "shot.png") {
 		t.Errorf("pi sends %q with %d pictures", text, len(images))
 	}
 	// Claude takes one text, which names the files.
@@ -82,7 +83,7 @@ func TestAttachmentsAloneSendNoEmptyText(t *testing.T) {
 	if blocks := buildACPPromptBlocks(TurnRequest{}); len(blocks) != 1 {
 		t.Errorf("acp sends %v for an empty prompt", blocks)
 	}
-	if blocks := codexTurnInput(TurnRequest{Prompt: "Why?", Attachments: req.Attachments}); len(blocks) != 2 || blocks[0]["text"] != "Why?" {
+	if blocks, _ := codexTurnInput(TurnRequest{Prompt: "Why?", Attachments: req.Attachments}); len(blocks) != 2 || blocks[0]["text"] != "Why?" {
 		t.Errorf("codex sends %v", blocks)
 	}
 }
