@@ -3919,6 +3919,8 @@ metadataTitlesFollowHint:
   message: "每四轮检查一次，会话转去做别的事时换新标题。你自己取的标题不变"
 sessionRecap:
   message: "概要"
+sessionRecapAsk:
+  message: "最初的要求：{ask}"
 metadataInstructions:
   message: "指令"
 metadataInstructionsHint:
@@ -8941,6 +8943,18 @@ nsgoBotAccessHint:
   message: "在机器人的电脑上运行这条命令，把输出粘贴到这里：{command}"
 nsgoBotAccessKept:
   message: "留空则沿用已保存的访问码"
+agentAccount:
+  message: "账号"
+agentAccountAnother:
+  message: "再添加一个账号"
+agentAccountName:
+  message: "名称"
+agentAccountHint:
+  message: "单独登录，设置和对话也各自分开。"
+agentAccountAdd:
+  message: "添加"
+agentAccountFolder:
+  message: "文件夹"
 shellAgentNoBot:
   message: "请先在提供商设置里配置 NSGo Bot 的连接，然后刷新。"
 forgeCliNotInstalled:

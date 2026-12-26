@@ -247,14 +247,11 @@ func claudeModelSupportsFastMode(model string) bool {
 }
 
 func claudeConfigDir(launch LaunchOverride) string {
-	if dir := strings.TrimSpace(launch.Env["CLAUDE_CONFIG_DIR"]); dir != "" {
-		return expandHome(dir)
+	dir, err := configDir("claude", ".claude", launch.Env)
+	if err != nil {
+		return ".claude"
 	}
-	if dir := strings.TrimSpace(os.Getenv("CLAUDE_CONFIG_DIR")); dir != "" {
-		return dir
-	}
-	home, _ := os.UserHomeDir()
-	return filepath.Join(home, ".claude")
+	return dir
 }
 
 var claudeSettingsModelEnvKeys = []string{
