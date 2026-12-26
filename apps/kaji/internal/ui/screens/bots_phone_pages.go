@@ -157,8 +157,24 @@ var connectorKinds = []ui.Option[string]{
 	{Value: string(protocol.BotConnectorMCP), Label: "MCP"},
 }
 
+// connectorKindsOf adds the services only newer daemons connect to.
+func connectorKindsOf(cx *core.Scope, app *state.AppState) []ui.Option[string] {
+	if core.Untracked(cx, app.Bots.HasChatServices) {
+		return append(chatKinds[:len(chatKinds):len(chatKinds)], connectorKinds...)
+	}
+	return connectorKinds
+}
+
+// accessSourcesOf are the services in which people have a name that Who can ask can hold.
+func accessSourcesOf(cx *core.Scope, app *state.AppState) []ui.Option[string] {
+	if core.Untracked(cx, app.Bots.HasChatServices) {
+		return append(chatKinds[:len(chatKinds):len(chatKinds)], connectorKinds[:3]...)
+	}
+	return connectorKinds[:3]
+}
+
 func connectorName(kind protocol.BotConnectorKind) string {
-	for _, k := range connectorKinds {
+	for _, k := range append(chatKinds[:len(chatKinds):len(chatKinds)], connectorKinds...) {
 		if k.Value == string(kind) {
 			return k.Label
 		}
@@ -172,6 +188,7 @@ func botPhoneAccess(cx *core.Scope, app *state.AppState) core.Node {
 	bot := func() *protocol.Bot { return core.Untracked(cx, app.Bots.SelectedBot) }
 	offline := func() bool { return !phone.Online(app) }
 	addConnector, kind, target := core.NewSignal(cx, false), core.NewSignal(cx, string(protocol.BotConnectorSlack)), core.NewSignal(cx, "")
+	token := core.NewSignal(cx, "")
 	addRule, source, principal, name := core.NewSignal(cx, false), core.NewSignal(cx, string(protocol.BotConnectorSlack)), core.NewSignal(cx, ""), core.NewSignal(cx, "")
 	return phone.Column("bot-access-tab",
 		core.View{Style: core.Style{Padding: core.Edges{Top: 4, Right: phone.Inset, Left: phone.Inset}}, Children: []core.Node{botProfileSection(cx, app)}},
@@ -233,20 +250,22 @@ func botPhoneAccess(cx *core.Scope, app *state.AppState) core.Node {
 		}},
 
 		phone.Sheet{TestID: "bot-connector-sheet", Open: addConnector.Get, OnClose: func() { addConnector.Set(false) }, Title: func() string { return locales.BotsConnectorAdd(cx) }, Children: []core.Node{phone.Pad(10,
-			motion.Select[string]{TestID: "bot-connector-kind", LabelFunc: func() string { return locales.BotsConnectorsTitle(cx) }, Value: kind.Get, OnChange: kind.Set, Options: connectorKinds, Style: phoneSelect},
-			phone.Field{TestID: "bot-connector-target", Exact: true, Value: target.Get, OnChange: target.Set, Placeholder: func() string { return locales.BotsConnectorTargetPlaceholder(cx) }},
-			phone.Button{TestID: "bot-connector-add-btn", Kind: phone.Primary, Text: func() string { return locales.BotsConnectorAdd(cx) }, Disabled: offline, OnPress: func() {
+			motion.Select[string]{TestID: "bot-connector-kind", LabelFunc: func() string { return locales.BotsConnectorsTitle(cx) }, Value: kind.Get, OnChange: kind.Set, Options: connectorKindsOf(cx, app), Style: phoneSelect},
+			chatToken(kind, token, core.Style{}),
+			phone.Field{TestID: "bot-connector-target", Exact: true, Value: target.Get, OnChange: target.Set, Placeholder: func() string { return connectorTargetHint(cx, kind.Get()) }},
+			phone.Button{TestID: "bot-connector-add-btn", Kind: phone.Primary, Text: func() string { return locales.BotsConnectorAdd(cx) }, Disabled: func() bool { return offline() || tokenMissing(kind.Get(), token.Get()) }, OnPress: func() {
 				b := bot()
 				if b == nil {
 					return
 				}
-				app.Bots.UpsertConnector(protocol.BotConnector{BotID: b.ID, Kind: protocol.BotConnectorKind(kind.GetUntracked()), Enabled: true, ChannelOrRepo: strings.TrimSpace(target.GetUntracked())}, nil)
+				app.Bots.UpsertConnector(protocol.BotConnector{BotID: b.ID, Kind: protocol.BotConnectorKind(kind.GetUntracked()), Enabled: true, ChannelOrRepo: strings.TrimSpace(target.GetUntracked()), SigningSecret: connectorToken(kind.GetUntracked(), token.GetUntracked())}, nil)
 				target.Set("")
+				token.Set("")
 				addConnector.Set(false)
 			}},
 		)}},
 		phone.Sheet{TestID: "bot-access-sheet", Open: addRule.Get, OnClose: func() { addRule.Set(false) }, Title: func() string { return locales.BotsWhoCanAskAdd(cx) }, Children: []core.Node{phone.Pad(10,
-			motion.Select[string]{TestID: "bot-access-source", LabelFunc: func() string { return locales.BotsConnectorsTitle(cx) }, Value: source.Get, OnChange: source.Set, Options: connectorKinds[:3], Style: phoneSelect},
+			motion.Select[string]{TestID: "bot-access-source", LabelFunc: func() string { return locales.BotsConnectorsTitle(cx) }, Value: source.Get, OnChange: source.Set, Options: accessSourcesOf(cx, app), Style: phoneSelect},
 			phone.Field{TestID: "bot-access-principal", Exact: true, Value: principal.Get, OnChange: principal.Set, Placeholder: func() string { return locales.BotsAccessPrincipalPlaceholder(cx) }},
 			phone.Field{TestID: "bot-access-name", Value: name.Get, OnChange: name.Set, Placeholder: func() string { return locales.BotsAccessNamePlaceholder(cx) }},
 			phone.Button{TestID: "bot-access-add-btn", Kind: phone.Primary, Text: func() string { return locales.BotsWhoCanAskAdd(cx) }, Disabled: func() bool { return offline() || strings.TrimSpace(principal.Get()) == "" }, OnPress: func() {
@@ -289,6 +308,9 @@ func botPhoneConnector(cx *core.Scope, app *state.AppState, item func() protocol
 			}},
 			phone.IconButton{TestID: "bot-connector-delete-" + id, Icon: lucide.Trash, Size: 20, Label: func() string { return locales.ActionDelete(cx) + ", " + connectorName(item().Kind) }, Disabled: offline, OnPress: func() { c := item(); app.Bots.DeleteConnector(c.BotID, c.ID) }},
 		}},
+		chatConnectorState(cx, app, item, func(id string, text func() string, press func()) core.Node {
+			return phone.Button{TestID: id, Text: text, Disabled: offline, OnPress: press}
+		}),
 		core.Show{When: func() bool { return item().WebhookURL != "" }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Top: 6, Right: 12}}, Children: []core.Node{
 				phone.Label(func() string {

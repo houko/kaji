@@ -51,6 +51,7 @@ func (d *Daemon) newBotsService() *bots.Service {
 		WorkspaceEnv:   func(id, cwd string) map[string]string { return d.workspaceProcessEnv(id, cwd) },
 		RedactOutput:   func(id, text string) string { return d.secretRedactor(id).Redact(text) },
 		CreateSchedule: ops.CreateSchedule,
+		Admit:          func(key string) bool { return d.webhookAdmission == nil || d.webhookAdmission.Allow(key) },
 		OnBotChanged: func(ev protocol.BotChangedEvent) {
 			d.broadcastSessionEvent(protocol.MsgBotChangedEvent, ev)
 		},

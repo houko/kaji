@@ -288,6 +288,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgScheduleRuntimeReq:     reqAutomation,
 	protocol.MsgScheduleHooksReq:       reqAutomation,
 	protocol.MsgScheduleHookSecretReq:  reqAutomation,
+	protocol.MsgScheduleHookLogReq:     reqAutomation,
+	protocol.MsgScheduleHookTestReq:    reqAutomation,
 
 	// Tunnels, hub, connected hosts
 	protocol.MsgTunnelStatusReq: reqTunnelRead,
@@ -398,6 +400,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgFileReadReq:           reqWorkspaceRead,
 	protocol.MsgFileWriteReq:          reqWorkspaceWrite,
 	protocol.MsgFileDeleteReq:         reqWorkspaceWrite,
+	protocol.MsgFileRestoreReq:        reqWorkspaceWrite,
 	protocol.MsgFileRenameReq:         reqWorkspaceWrite,
 	protocol.MsgFileVersionReq:        reqWorkspaceRead,
 	protocol.MsgFileSaveReq:           reqWorkspaceWrite,
@@ -478,6 +481,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgControlStatusReq:                reqDaemonRead,
 	protocol.MsgControlTaskRegisterReq:          reqWorkspaceManage,
 	protocol.MsgControlDigestReq:                reqDaemonRead,
+	protocol.MsgControlTestReq:                  reqDaemonManage,
 	protocol.MsgControlPagesReq:                 reqDaemonRead,
 	protocol.MsgControlLinkCreateReq:            reqAccessManage,
 	protocol.MsgClusterActionReq:                reqDaemonManage,

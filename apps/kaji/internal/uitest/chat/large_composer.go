@@ -19,8 +19,8 @@ func LargeComposer(t *testing.T) {
 	app.WaitFor("text:Analysis for", 10*time.Second)
 
 	lines := []string{"Plan the release of the storefront.", "- Freeze the catalog on Monday", "- Try the checkout with a card that is refused", "- Write to the customers with open orders"}
-	// write opens the box id and fills it line by line.
-	write := func(id, button string) {
+	// write opens the box id on the page surface and fills it line by line.
+	write := func(id, button, surface string) {
 		t.Helper()
 		input := "id:" + id + "-input"
 		tall := func() bool { return app.Find(input).Bounds().Size.Height > 300 }
@@ -37,6 +37,10 @@ func LargeComposer(t *testing.T) {
 		if got := app.Find(input).Text; got != strings.Join(lines, "\n") {
 			t.Fatalf("%s holds %q", id, got)
 		}
+		// Send and the button that makes the box small again stand under the editor.
+		if b, page := app.Find("id:"+button).Bounds(), app.Find("id:"+surface).Bounds(); b.Origin.Y+b.Size.Height > page.Origin.Y+page.Size.Height {
+			t.Fatalf("%s: the button is at %v, outside of %v", id, b, page)
+		}
 	}
 	small := func(id string) {
 		t.Helper()
@@ -46,7 +50,7 @@ func LargeComposer(t *testing.T) {
 		})
 	}
 
-	write("session-composer", "composer-large")
+	write("session-composer", "composer-large", "workspace-surface")
 	app.Screenshot("large-composer/session")
 	app.Key("escape")
 	small("session-composer")
@@ -56,6 +60,6 @@ func LargeComposer(t *testing.T) {
 	app.WaitFor("text:/Try the checkout with a card that is refused/ >> nth=0", 10*time.Second)
 
 	app.Press("id:nav-home")
-	write("home-dispatch", "home-dispatch-large")
+	write("home-dispatch", "home-dispatch-large", "home-surface")
 	app.Screenshot("large-composer/home")
 }

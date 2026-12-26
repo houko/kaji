@@ -99,8 +99,8 @@ func chatPane(cx *core.Scope, app *state.AppState, conversation *sessionConversa
 	}
 }
 
-// ComposerDock is the dock at the bottom of the workspace: the attention slot while slotShown, the tray of what goes on without the user, and the selected session's composer, over conv's transcript when it stands over one (nil for none). A sent draft denies the permission on show in the slot with the draft as the reason, as its placeholder says.
-func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationState, writing, slotShown func() bool) core.Node {
+// ComposerDock is the dock at the bottom of the workspace: the attention slot while slotShown, the tray of what goes on without the user, and the selected session's composer, over conv's transcript when it stands over one (nil for none). A sent draft denies the permission on show in the slot with the draft as the reason, as its placeholder says. room is the height of the column it closes.
+func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationState, writing, slotShown func() bool, room func() core.Points) core.Node {
 	timeline := core.NewMemoFunc(cx, func() []protocol.TimelineRow {
 		if id := app.SelectedSessionID.Get(); id != "" {
 			return app.TimelineSignal(id).Get()
@@ -141,6 +141,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 	})
 	cx.Cleanup(app.EndDictation)
 	large := NewLargeEditor(cx, app.ComposerDraft.Get, app.SelectedSessionID.Get)
+	large.In(room)
 	mentions, triggers := composerTriggers(cx, app)
 	// "#" lists the forge's items, which a list asks for once per query, so they load when the composer takes the focus over a checkout with a forge, again once they are a minute old, rather than on each keystroke.
 	cx.Effect(func() {
@@ -169,6 +170,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		return locales.ComposerPlaceholder(cx)
 	}
 	return core.View{
+		OnLayout: large.Dock,
 		Style: core.Style{
 			Padding:    core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12},
 			FlexShrink: core.NoShrink,

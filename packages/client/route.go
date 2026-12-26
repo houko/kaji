@@ -72,6 +72,130 @@ func failRoutes(routes []*RouteTransport, err error) {
 	}
 }
 
+type parsedRouteFrame struct {
+	routeID  []byte
+	text     rawJSONStr
+	binary   []byte
+	isBinary bool
+}
+
+// parseFastRouteFrame scans protocol.HostRouteFrame without reflection, allowing zero-alloc route lookup
+// and single-allocation payload decoding. Falls back (ok=false) on \uXXXX escapes or syntax anomalies.
+func parseFastRouteFrame(data []byte) (parsedRouteFrame, bool) {
+	var pf parsedRouteFrame
+	i := skipJSONSpaces(data, 0)
+	if i >= len(data) || data[i] != '{' {
+		return pf, false
+	}
+	i = skipJSONSpaces(data, i+1)
+	if i < len(data) && data[i] == '}' {
+		return pf, skipJSONSpaces(data, i+1) == len(data)
+	}
+	for {
+		key, next, ok := scanPlainJSONString(data, i)
+		if !ok {
+			return pf, false
+		}
+		i = skipJSONSpaces(data, next)
+		if i >= len(data) || data[i] != ':' {
+			return pf, false
+		}
+		i = skipJSONSpaces(data, i+1)
+		switch string(key) {
+		case "routeId":
+			val, vnext, vok := scanPlainJSONString(data, i)
+			if !vok {
+				return pf, false
+			}
+			pf.routeID = val
+			i = vnext
+		case "text":
+			val, vnext, vok := scanFastJSONString(data, i)
+			if !vok {
+				return pf, false
+			}
+			pf.text = val
+			i = vnext
+		case "binary":
+			if i+4 <= len(data) && string(data[i:i+4]) == "null" {
+				pf.binary = nil
+				i += 4
+			} else {
+				val, vnext, vok := scanPlainJSONString(data, i)
+				if !vok {
+					return pf, false
+				}
+				pf.binary = val
+				i = vnext
+			}
+		case "isBinary":
+			v, vnext, vok := scanFastBool(data, i)
+			if !vok {
+				return pf, false
+			}
+			pf.isBinary = v
+			i = vnext
+		default:
+			end, vok := skipJSONValue(data, i)
+			if !vok {
+				return pf, false
+			}
+			i = end
+		}
+		i = skipJSONSpaces(data, i)
+		if i >= len(data) {
+			return pf, false
+		}
+		if data[i] == ',' {
+			i = skipJSONSpaces(data, i+1)
+			continue
+		}
+		if data[i] == '}' {
+			return pf, skipJSONSpaces(data, i+1) == len(data)
+		}
+		return pf, false
+	}
+}
+
+func decodeFastJSONStringToBytes(s rawJSONStr) []byte {
+	if len(s.raw) == 0 {
+		return nil
+	}
+	if !s.escaped {
+		out := make([]byte, len(s.raw))
+		copy(out, s.raw)
+		return out
+	}
+	out := make([]byte, len(s.raw))
+	w := 0
+	src := s.raw
+	for i := 0; i < len(src); i++ {
+		c := src[i]
+		if c != '\\' {
+			out[w] = c
+			w++
+			continue
+		}
+		i++
+		switch src[i] {
+		case '"', '\\', '/':
+			out[w] = src[i]
+		case 'b':
+			out[w] = '\b'
+		case 'f':
+			out[w] = '\f'
+		case 'n':
+			out[w] = '\n'
+		case 'r':
+			out[w] = '\r'
+		case 't':
+			out[w] = '\t'
+		}
+		w++
+	}
+	return out[:w]
+}
+
 func (c *Client) dispatchRoute(sm protocol.SessionMessage) {
 	if sm.Type == protocol.MsgHubRouteClosed {
 		var req protocol.HostRouteCloseRequest
@@ -91,6 +215,42 @@ func (c *Client) dispatchRoute(sm protocol.SessionMessage) {
 		}
 		return
 	}
+	if pf, ok := parseFastRouteFrame(sm.Data); ok {
+		c.mu.RLock()
+		rt := c.routes[string(pf.routeID)]
+		c.mu.RUnlock()
+		if rt == nil {
+			return
+		}
+		var fr routeFrame
+		if pf.isBinary {
+			var bin []byte
+			if len(pf.binary) > 0 {
+				decLen := base64.StdEncoding.DecodedLen(len(pf.binary))
+				if len(pf.binary) >= 1 && pf.binary[len(pf.binary)-1] == '=' {
+					decLen--
+					if len(pf.binary) >= 2 && pf.binary[len(pf.binary)-2] == '=' {
+						decLen--
+					}
+				}
+				buf := make([]byte, decLen)
+				n, err := base64.StdEncoding.Decode(buf, pf.binary)
+				if err != nil {
+					goto fallback
+				}
+				bin = buf[:n]
+			}
+			fr = routeFrame{typ: websocket.MessageBinary, data: bin}
+		} else {
+			fr = routeFrame{typ: websocket.MessageText, data: decodeFastJSONStringToBytes(pf.text)}
+		}
+		select {
+		case rt.in <- fr:
+		case <-rt.done:
+		}
+		return
+	}
+fallback:
 	var f protocol.HostRouteFrame
 	if json.Unmarshal(sm.Data, &f) != nil {
 		return

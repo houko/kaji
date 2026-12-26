@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"maps"
 	"os"
@@ -57,10 +58,20 @@ type world struct {
 	scripts    []string
 	runErr     error
 	installErr error
+
+	project string // the folder of the project that nodes are for
+	tokens  map[string]string
+	// tokenErr fails requests for tokens, signInErr the script that uses one.
+	tokenErr   error
+	unready    map[string]string // providers that do not work on a node, with the reason
+	deployKeys map[string]string
+	gitHubErr  error
+	pool       protocol.CloudPoolConfig
+	signInErr  error
 }
 
 func newWorld() *world {
-	return &world{machines: map[string]string{}, records: map[string]store.CloudNodeRecord{}, charges: map[string]store.CloudCharge{}, secrets: map[string]string{}, hosts: map[string]string{}, quiet: 1 << 30}
+	return &world{machines: map[string]string{}, records: map[string]store.CloudNodeRecord{}, charges: map[string]store.CloudCharge{}, secrets: map[string]string{}, hosts: map[string]string{}, tokens: map[string]string{}, unready: map[string]string{}, deployKeys: map[string]string{}, quiet: 1 << 30}
 }
 
 func (w *world) lock() func() { w.mu.Lock(); return w.mu.Unlock }
@@ -197,11 +208,63 @@ func (w *world) Call(_ context.Context, id, msgType string, req, out any) error 
 	case protocol.MsgDaemonPrepareRestartCancelReq:
 		w.held = false
 		w.released++
+	case protocol.MsgProjectListReq:
+		list := []protocol.Project{}
+		for _, repo := range w.cloned {
+			list = append(list, protocol.Project{RemoteURL: repo})
+		}
+		*out.(*[]protocol.Project) = list
+	case protocol.MsgProvidersListReq:
+		var list []protocol.ProviderSnapshotEntry
+		for _, id := range []string{protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID} {
+			p := protocol.ProviderSnapshotEntry{Provider: id, Enabled: true, Status: protocol.ProviderStatusReady}
+			if why := w.unready[id]; why != "" {
+				p.Status, p.Error = protocol.ProviderStatusUnavailable, why
+			}
+			list = append(list, p)
+		}
+		*out.(*[]protocol.ProviderSnapshotEntry) = list
 	case protocol.MsgGitCloneReq:
 		w.cloned = append(w.cloned, req.(map[string]string)["repo"])
 	default:
 		return errors.New("unexpected call " + msgType)
 	}
+	return nil
+}
+
+func (w *world) AddKey(_ context.Context, repo, title, publicKey string) error {
+	defer w.lock()()
+	if w.gitHubErr == nil {
+		w.deployKeys[repo+" "+title] = publicKey
+	}
+	return w.gitHubErr
+}
+
+func (w *world) RemoveKey(_ context.Context, repo, title string) error {
+	defer w.lock()()
+	if w.gitHubErr == nil {
+		delete(w.deployKeys, repo+" "+title)
+	}
+	return w.gitHubErr
+}
+
+const testKey = "sk-everyapi-n0de"
+
+func (w *world) Issue(_ context.Context, name, address string, quotaUSD float64) (Token, error) {
+	defer w.lock()()
+	if w.tokenErr != nil {
+		return Token{}, w.tokenErr
+	}
+	w.tokens[name] = fmt.Sprintf("%s %v", address, quotaUSD)
+	return Token{Key: testKey, Gateway: "https://gateway.example"}, nil
+}
+
+func (w *world) Revoke(_ context.Context, name string) error {
+	defer w.lock()()
+	if w.tokenErr != nil {
+		return w.tokenErr
+	}
+	delete(w.tokens, name)
 	return nil
 }
 
@@ -213,6 +276,17 @@ func (w *world) manager(t *testing.T, dir string) *Manager {
 		Open: func(_ string, credentials map[string]string) (Provider, error) {
 			return fakeProvider{w, cmp.Or(credentials["accessKeyId"], credentials["serviceAccount"])}, nil
 		},
+		Tokens:     w,
+		DeployKeys: w,
+		Pool: func() protocol.CloudPool {
+			defer w.lock()()
+			p, err := w.pool.Resolve()
+			if err != nil {
+				panic(err)
+			}
+			return p
+		},
+		Project:     func(string, string) (string, error) { return w.project, nil },
 		Installable: func(string) error { return nil },
 		Install: func(context.Context, sshtunnel.Target, func(string)) error {
 			defer w.lock()()
@@ -221,6 +295,12 @@ func (w *world) manager(t *testing.T, dir string) *Manager {
 		Run: func(_ context.Context, _ sshtunnel.Target, script string) (string, error) {
 			defer w.lock()()
 			w.scripts = append(w.scripts, script)
+			if w.signInErr != nil && strings.Contains(script, "KAJI_TOKEN") {
+				return "", w.signInErr
+			}
+			if strings.Contains(script, "ssh-keygen") {
+				return "ssh-ed25519 AAAA node\n", w.runErr
+			}
 			return "", w.runErr
 		},
 	})
@@ -238,6 +318,8 @@ func login(account string) protocol.CloudLoginRequest {
 func order(t *testing.T, m *Manager, spec protocol.CloudNodeSpec, setup string) protocol.CloudNode {
 	t.Helper()
 	spec.Provider = "aws"
+	// Plain Ubuntu keeps the other steps out of tests that are not about them.
+	spec.Image = cmp.Or(spec.Image, protocol.CloudStockImage)
 	if err := m.Login(t.Context(), login("me")); err != nil {
 		t.Fatal(err)
 	}

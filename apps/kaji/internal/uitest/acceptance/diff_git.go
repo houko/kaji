@@ -222,7 +222,7 @@ func AcceptDiffGit(t *testing.T) {
 		}
 		return u.Notes
 	}
-	app.WaitFor("id:review-comments >> text:No comments", 3*time.Second)
+	app.WaitFor("id:review-comments >> text:0 comments", 3*time.Second)
 	// A note goes on the selected file, which an earlier scope's first file may still be (util.go, the staged scope's only one); pick app.go as a reader would.
 	app.Press(`id:diff-file-tree >> label:"app.go"`)
 	app.Press("id:btn-diff-add-comment")
@@ -247,6 +247,8 @@ func AcceptDiffGit(t *testing.T) {
 		t.Fatalf("saved note = %+v", note)
 	}
 	app.WaitFor("id:review-note-"+note.ID, 5*time.Second)
+	// The window is short, so the comments wait folded under the diff.
+	app.Press("id:review-comments-fold")
 	app.WaitFor("id:review-comment-"+note.ID, 3*time.Second)
 	shot("08-diff-note-saved")
 	app.Press("id:review-comment-resolve-" + note.ID)

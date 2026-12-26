@@ -333,7 +333,7 @@ func (r *Runner) pushRuntime() {
 	}
 }
 
-// reconcile is the cronwake tick: it runs each cadence fire missed while the host slept once, re-arms the cron after a sleep, completes schedules whose expiry passed meanwhile, retries deferred runs that are due and lets waiting runs take slots a raised cap freed.
+// reconcile is the cronwake tick: it runs each cadence fire missed while the host slept once, re-arms the cron after a sleep, completes schedules whose expiry passed meanwhile, retries deferred runs that are due, starts one-time runs whose time passed while the daemon was off and lets waiting runs take slots a raised cap freed.
 func (r *Runner) reconcile(now time.Time, slept bool) {
 	r.mu.Lock()
 	if r.ctx.Err() != nil {
@@ -365,6 +365,9 @@ func (r *Runner) reconcile(now time.Time, slept bool) {
 		case r.shouldComplete(sc):
 			r.complete(sc.ID)
 		case sc.Deferred != nil && !now.Before(sc.Deferred.RetryAt):
+			r.fire(sc.ID)
+		case sc.At != nil && sc.Deferred == nil && now.Sub(*sc.At) > cronwake.Tick:
+			// Its time passed while the daemon was off. A run that is going on or waits for a slot is not started twice.
 			r.fire(sc.ID)
 		}
 	}

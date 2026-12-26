@@ -424,6 +424,8 @@ type SessionSnapshot struct {
 	ProfileName string `json:"profileName,omitempty"`
 	// WorkFolder is another worktree of the repository of Cwd that the session changed files in last, as one it made for itself; empty while it works in its own and from daemons that do not say.
 	WorkFolder string `json:"workFolder,omitempty"`
+	// Finish is set while the session is done or closed, and on one the daemon archived for that; nil from daemons that do not say.
+	Finish *SessionFinish `json:"finish,omitempty"`
 }
 
 // SessionWaitingOn names what wakes a session that ended its turn to wait.

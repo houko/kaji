@@ -160,6 +160,24 @@ func LoadShip(dir string) (*protocol.ShipPolicy, error) {
 	return doc.Ship, nil
 }
 
+// LoadCloud reads the top-level cloud section of kaji.yaml in dir; without the file or the section it is empty.
+func LoadCloud(dir string) (protocol.CloudProjectConfig, error) {
+	var doc struct {
+		Cloud protocol.CloudProjectConfig `yaml:"cloud"`
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "kaji.yaml"))
+	if errors.Is(err, os.ErrNotExist) {
+		return doc.Cloud, nil
+	}
+	if err != nil {
+		return doc.Cloud, err
+	}
+	if err := yaml.Unmarshal(b, &doc); err != nil {
+		return doc.Cloud, fmt.Errorf("failed to parse kaji.yaml in %s: %w", dir, err)
+	}
+	return doc.Cloud, nil
+}
+
 func normalize(source string, raw rawWorktree) (Config, error) {
 	cfg := Config{
 		Source:          source,

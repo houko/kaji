@@ -145,10 +145,58 @@ func (s Schedule) TargetsSession() bool { return strings.TrimSpace(s.TargetSessi
 // Every returns the interval cadence, or 0 for cron schedules.
 func (s Schedule) Every() time.Duration { return time.Duration(s.EveryMs) * time.Millisecond }
 
-// CadenceLabel renders the cadence compactly, e.g. "every 30m", "0 9 * * 1-5 (Asia/Tokyo)" or "on events" for a schedule only its triggers start.
+// MaxScheduleTimeLimitMinutes caps the time limit of a run at a week.
+const MaxScheduleTimeLimitMinutes = 7 * 24 * 60
+
+// TimeLimit is how long a run may take, 0 for no limit.
+func (s Schedule) TimeLimit() time.Duration { return time.Duration(s.TimeLimitMinutes) * time.Minute }
+
+// ParseTimeLimit parses the time limit of a run, such as "45m" or "2h", into minutes.
+func ParseTimeLimit(raw string) (int, error) {
+	d, err := ParseEveryDuration(raw)
+	if err != nil {
+		return 0, err
+	}
+	if d%time.Minute != 0 || d > MaxScheduleTimeLimitMinutes*time.Minute {
+		return 0, fmt.Errorf("a time limit is in whole minutes, at most %s, got %q", FormatEveryDuration(MaxScheduleTimeLimitMinutes*time.Minute), strings.TrimSpace(raw))
+	}
+	return int(d / time.Minute), nil
+}
+
+// ParseRunTime parses the time of a one-time schedule after now: a duration from now such as "2h" or "in 1d", a time of day such as "09:00", which is the next one, a date and time such as "2026-12-27 09:00", or RFC 3339. Without an offset it is read in loc.
+func ParseRunTime(raw string, now time.Time, loc *time.Location) (time.Time, error) {
+	text := strings.TrimSpace(raw)
+	if d, err := ParseEveryDuration(strings.TrimPrefix(text, "in ")); err == nil {
+		return now.Add(d), nil
+	}
+	if clock, err := time.Parse("15:04", text); err == nil {
+		local := now.In(loc)
+		at := time.Date(local.Year(), local.Month(), local.Day(), clock.Hour(), clock.Minute(), 0, 0, loc)
+		if !at.After(now) {
+			at = time.Date(local.Year(), local.Month(), local.Day()+1, clock.Hour(), clock.Minute(), 0, 0, loc)
+		}
+		return at, nil
+	}
+	for _, layout := range []string{time.RFC3339, "2006-01-02 15:04", "2006-01-02T15:04", "2006-01-02 15:04:05", "2006-01-02T15:04:05"} {
+		at, err := time.ParseInLocation(layout, text, loc)
+		if err != nil {
+			continue
+		}
+		if !at.After(now) {
+			return time.Time{}, fmt.Errorf("%s is in the past", at.In(loc).Format("2006-01-02 15:04"))
+		}
+		return at, nil
+	}
+	return time.Time{}, fmt.Errorf("invalid time %q (want for example 09:00, \"2026-12-27 09:00\" or 2h)", raw)
+}
+
+// CadenceLabel renders the cadence compactly, e.g. "every 30m", "0 9 * * 1-5 (Asia/Tokyo)", "once at 2026-12-27 09:00" or "on events" for a schedule only its triggers start.
 func (s Schedule) CadenceLabel() string {
 	if s.EventOnly() {
 		return "on events"
+	}
+	if s.At != nil {
+		return "once at " + s.At.Local().Format("2006-01-02 15:04")
 	}
 	if s.EveryMs > 0 {
 		return "every " + FormatEveryDuration(s.Every())

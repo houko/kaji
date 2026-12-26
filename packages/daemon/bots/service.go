@@ -47,6 +47,10 @@ type Deps struct {
 	OnGroupChanged  func(ev protocol.BotGroupChangedEvent)
 	OnGroupMessage  func(msg protocol.BotGroupMessage)
 	OnSuggestion    func(sug protocol.BotSuggestion)
+	// Admit limits how often outsiders may ask, by a key for whom they ask. Nil sets no limit.
+	Admit func(key string) bool
+	// ChatServer replaces the address of the chat services, for tests.
+	ChatServer string
 }
 
 // Service owns Orca-style persistent bots, templates, memory/soul files, work items,
@@ -76,6 +80,8 @@ type Service struct {
 	groupRunGen   map[string]uint64              // groupID -> generation incremented on Stop/Clear/Delete
 	groupWakes    map[string]*sync.Mutex         // groupID -> held while its bots are woken, so two messages do not start two sessions for one bot
 	unsubSessions func()
+
+	chats chats
 }
 
 // NewService constructs a Bots service.
@@ -91,12 +97,24 @@ func NewService(deps Deps) *Service {
 		groupTurns:    make(map[string][]*groupTurnTracker),
 		groupRunGen:   make(map[string]uint64),
 		groupWakes:    make(map[string]*sync.Mutex),
+		chats: chats{
+			runs: make(map[string]*chatRun), problems: make(map[string]string),
+			refused: make(map[string][]protocol.BotConnectorCaller), answered: make(map[string]string),
+		},
 	}
 	if deps.Sessions != nil {
 		s.unsubSessions = deps.Sessions.Subscribe("bots-groups", session.Listener{
 			OnTurnSettled: func(ev session.TurnSettled) {
 				s.handleGroupTurnSettled(ev)
 				s.handleWorkerTurnSettled(ev)
+				if ev.Session.Labels["kaji.bot_role"] == "incoming" {
+					go s.answerChat(ev)
+				}
+			},
+			OnAttention: func(sig session.AttentionSignal) {
+				if sig.Session.Labels[chatDueLabel] != "" {
+					go s.askInKaji(sig)
+				}
 			},
 			OnSessionUpdate: func(a protocol.SessionSnapshot) {
 				if a.Archived && a.Labels["kaji.bot_role"] == "worker" {
@@ -116,6 +134,7 @@ func (s *Service) Start() {
 	s.recordReports(time.Now())
 	go s.backgroundLoop()
 	s.wakeQueue()
+	s.syncChats()
 }
 
 // Close stops the background scheduler cleanly.
@@ -140,6 +159,7 @@ func (s *Service) Close() {
 	}
 	s.studioMu.Unlock()
 	s.studio.Wait()
+	s.closeChats()
 	<-s.doneCh
 }
 
@@ -174,6 +194,8 @@ func (s *Service) backgroundLoop() {
 			s.dispatchQueue()
 			s.recordReports(now)
 			s.watchStep(now)
+			// The settings can switch bots off as a whole.
+			s.syncChats()
 		case now := <-ticker.C:
 			s.runPeriodicChecks(now)
 		}
@@ -253,6 +275,8 @@ func (s *Service) enrichBot(b *protocol.Bot) {
 }
 
 func (s *Service) emitBot(bot *protocol.Bot, id string, deleted bool) {
+	// It may be paused, resumed or gone.
+	s.syncChats()
 	if bot != nil {
 		s.enrichBot(bot)
 	}
@@ -802,6 +826,11 @@ func (s *Service) UndoMemory(idOrHandle string) (protocol.BotMemorySnapshot, err
 
 // Chat sends a prompt to a bot, reusing its home session or starting a fresh chat with Soul + Memory injected.
 func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protocol.BotChatResponse, error) {
+	return s.chat(ctx, req, nil)
+}
+
+// chat is Chat, and with outside for a message of a chat service, whose conversation goes on in one session.
+func (s *Service) chat(ctx context.Context, req protocol.BotChatRequest, outside *outsideMessage) (protocol.BotChatResponse, error) {
 	if !s.botsEnabled() {
 		return protocol.BotChatResponse{}, errors.New("bots are currently disabled in Settings -> Bots")
 	}
@@ -861,6 +890,16 @@ func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protoc
 		}
 	}
 
+	if outside != nil {
+		existing, ok := s.chatSession(outside.conversation, func(a protocol.SessionSnapshot) bool {
+			return a.Provider == b.Provider && a.Model == b.Model && a.Mode == wantMode
+		})
+		if ok {
+			sent, err := s.askSession(existing.ID, turnPrompt, outside)
+			return protocol.BotChatResponse{Bot: b, Session: sent}, err
+		}
+	}
+
 	if !reused {
 		labels := map[string]string{
 			"kaji.bot_id":         b.ID,
@@ -874,6 +913,12 @@ func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protoc
 		if req.ItemID != "" {
 			labels["kaji.bot_item_id"] = req.ItemID
 		}
+		firstPrompt := turnPrompt
+		if outside != nil {
+			labels[chatLabel] = outside.conversation
+			// Only a message sent to a session can have the ID that its answer is found by.
+			firstPrompt = ""
+		}
 		created, createErr := s.deps.Sessions.Create(protocol.CreateSessionRequest{
 			Cwd: b.Dir,
 			Config: protocol.SessionConfig{
@@ -886,12 +931,16 @@ func (s *Service) Chat(ctx context.Context, req protocol.BotChatRequest) (protoc
 				InjectKajiTools: true,
 				Labels:          labels,
 			},
-			Prompt: turnPrompt,
+			Prompt: firstPrompt,
 		})
 		if createErr != nil {
 			return protocol.BotChatResponse{}, createErr
 		}
 		ag = created
+		if outside != nil {
+			sent, err := s.askSession(created.ID, turnPrompt, outside)
+			return protocol.BotChatResponse{Bot: b, Session: sent}, err
+		}
 		if private {
 			saved, saveErr := s.updateBot(b.ID, func(b *protocol.Bot) { b.HomeSessionID = ag.ID })
 			if saveErr != nil {
@@ -1899,7 +1948,11 @@ func (s *Service) AddAccessRule(rule protocol.BotAccessRule) (protocol.BotAccess
 	if rule.DisplayName == "" {
 		rule.DisplayName = rule.Principal
 	}
-	return s.deps.Store.SaveBotAccessRule(rule)
+	saved, err := s.deps.Store.SaveBotAccessRule(rule)
+	if err == nil {
+		s.forgetRefused(saved)
+	}
+	return saved, err
 }
 
 func (s *Service) RemoveAccessRule(id string) error {
@@ -1942,7 +1995,8 @@ func (s *Service) ListConnectors(idOrHandle string) ([]protocol.BotConnector, er
 	if err != nil {
 		return nil, err
 	}
-	return s.deps.Store.ListBotConnectors(b.ID)
+	conns, err := s.deps.Store.ListBotConnectors(b.ID)
+	return s.withChatState(conns), err
 }
 
 func (s *Service) UpsertConnector(conn protocol.BotConnector) (protocol.BotConnector, error) {
@@ -1951,6 +2005,7 @@ func (s *Service) UpsertConnector(conn protocol.BotConnector) (protocol.BotConne
 		return protocol.BotConnector{}, err
 	}
 	conn.BotID = b.ID
+	conn.Problem, conn.Refused, conn.OpenURL = "", nil, ""
 	if conn.ID == "" {
 		conn.ID = "conn-" + uuid.NewString()[:8]
 	}
@@ -1975,10 +2030,26 @@ func (s *Service) UpsertConnector(conn protocol.BotConnector) (protocol.BotConne
 		}
 		conn.SigningEnabled = true
 		conn.WebhookURL = s.webhookURL(b.ID, conn.ID)
+	} else if conn.Kind.ChatService() {
+		secret = strings.TrimSpace(conn.SigningSecret)
+		conn.SigningSecret = ""
+		if secret == "" {
+			if _, secret, _, err = s.deps.Store.GetBotConnector(conn.ID); err != nil {
+				return protocol.BotConnector{}, err
+			}
+		}
+		if secret == "" {
+			return protocol.BotConnector{}, fmt.Errorf("a %s connector needs the token of a bot", connectorService(conn.Kind))
+		}
+		conn.WebhookKeyHint = maskSecret(secret)
 	} else {
 		conn.SigningSecret = ""
 	}
-	return s.deps.Store.SaveBotConnector(conn, secret)
+	saved, err := s.deps.Store.SaveBotConnector(conn, secret)
+	if err == nil && conn.Kind.ChatService() {
+		s.syncChats()
+	}
+	return saved, err
 }
 
 func (s *Service) RotateConnectorKey(connectorID string) (protocol.BotConnectorRotateKeyResponse, error) {
@@ -1988,6 +2059,9 @@ func (s *Service) RotateConnectorKey(connectorID string) (protocol.BotConnectorR
 	}
 	if !ok {
 		return protocol.BotConnectorRotateKeyResponse{}, fmt.Errorf("connector %q not found", connectorID)
+	}
+	if conn.Kind.ChatService() {
+		return protocol.BotConnectorRotateKeyResponse{}, fmt.Errorf("the token of a %s bot comes from %s: make a new one there and save it here", connectorService(conn.Kind), connectorService(conn.Kind))
 	}
 	secret := generateWebhookSecret()
 	conn.WebhookKeyHint = maskSecret(secret)
@@ -2004,7 +2078,9 @@ func (s *Service) RotateConnectorKey(connectorID string) (protocol.BotConnectorR
 }
 
 func (s *Service) DeleteConnector(id string) error {
-	return s.deps.Store.DeleteBotConnector(id)
+	err := s.deps.Store.DeleteBotConnector(id)
+	s.syncChats()
+	return err
 }
 
 // VerifyWebhook validates the connector, paused state, and HMAC-SHA256 signature without invoking the bot.

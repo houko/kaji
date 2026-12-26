@@ -201,6 +201,10 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		m.unreadable[a.ID] = a.ParentID
 	}
 	for _, a := range existing {
+		if a.Finish == nil && a.LastSequence > 0 && !a.Archived && protocol.SessionStateFinished(protocol.SessionHookState(a)) {
+			// The daemon that saved it did not note when it finished; its last change is the closest there is.
+			a.Finish = &protocol.SessionFinish{At: a.UpdatedAt}
+		}
 		live, resumes := m.survivingSession(&a)
 		cutTurnID := ""
 		// A turn that goes on reports its calls again.
@@ -671,6 +675,11 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	m.followMessage(req, src)
 	// A message withdraws a move the session proposed.
 	la.snap.MoveProposal = nil
+	if f := la.snap.Finish; la.snap.Archived && f != nil && f.AutoArchived {
+		// The daemon archived the session because it was finished, which it no longer is.
+		la.snap.Archived = false
+		defer m.archiveSideChats(protocol.SessionSnapshot{ID: la.snap.ID})
+	}
 	// A prompt sent while a rewind is in progress waits in the queue, so it runs against the rewound session; so does one sent while a restart hold is in effect, or to a session held at its cost cap or budget until the limit is raised.
 	busy := la.rewinding || la.snap.Status == protocol.SessionStatusRunning || la.snap.Status == protocol.SessionStatusInitializing
 	if held || busy || limitHold != nil {
