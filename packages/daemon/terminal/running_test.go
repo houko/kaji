@@ -30,14 +30,14 @@ func TestRunningNamesTheProgramInTheForeground(t *testing.T) {
 	running := func(ids ...string) []protocol.RunningTerminal { return m.Running(context.Background(), ids) }
 
 	idle := start(protocol.TerminalProfile{Shell: "/bin/sh", Args: []string{"-i"}})
-	input(idle, "sleep 300 & echo in-back''ground\n")
+	input(idle, "/bin/sleep 300 & echo in-back''ground\n")
 	waitUntil(t, "the job in the background", func() bool { return strings.Contains(captureText(t, m, idle), "in-background") })
 	if got := running(idle, "term-gone"); len(got) != 0 {
 		t.Fatalf("a waiting shell with a job in the background counts as running: %+v", got)
 	}
 
 	busy := start(protocol.TerminalProfile{Shell: "/bin/sh", Args: []string{"-i"}})
-	input(busy, "sleep 300\n")
+	input(busy, "/bin/sleep 300\n")
 	waitUntil(t, "the command", func() bool { return len(running(busy)) == 1 })
 	if got := running(idle, busy); len(got) != 1 || got[0] != (protocol.RunningTerminal{TerminalID: busy, Name: "sleep"}) {
 		t.Fatalf("Running = %+v, want sleep in %s", got, busy)
@@ -51,7 +51,7 @@ func TestRunningNamesTheProgramInTheForeground(t *testing.T) {
 		t.Fatalf("Running = %+v, want cat", got)
 	}
 
-	script := start(protocol.TerminalProfile{Shell: "/bin/sh", Args: []string{"-c", "while :; do sleep 1; done"}})
+	script := start(protocol.TerminalProfile{Shell: "/bin/sh", Args: []string{"-c", "while :; do /bin/sleep 1; done"}})
 	if got := running(script); len(got) != 1 {
 		t.Fatalf("a shell with a command of its own does not count as running: %+v", got)
 	}
