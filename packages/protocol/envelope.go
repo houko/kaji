@@ -61,7 +61,9 @@ type ServerFeatures struct {
 	// ChildSessionModel means the daemon follows DaemonConfig.ChildSessionModel.
 	ChildSessionModel bool `json:"childSessionModel,omitempty"`
 	// BackupModels means the daemon follows DaemonConfig.BackupModels.
-	BackupModels        bool `json:"backupModels,omitempty"`
+	BackupModels bool `json:"backupModels,omitempty"`
+	// SendFailedChecks means the daemon follows DaemonConfig.SendFailedChecks.
+	SendFailedChecks    bool `json:"sendFailedChecks,omitempty"`
 	DispatchAttachments bool `json:"dispatchAttachments,omitempty"`
 	TaskRules           bool `json:"taskRules,omitempty"`
 	IdempotentArena     bool `json:"idempotentArena,omitempty"`
@@ -117,6 +119,8 @@ type ServerFeatures struct {
 	DemoWorkspace bool `json:"demoWorkspace,omitempty"`
 	// GitHost advertises the git_host.* requests, which a full Git view of a checkout runs on.
 	GitHost bool `json:"gitHost,omitempty"`
+	// IssueCards means a board card can be made from an issue (BoardCardUpsertRequest.Issue).
+	IssueCards bool `json:"issueCards,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// SaveFileData advertises versioned uploads (FileBeginMeta.Save).

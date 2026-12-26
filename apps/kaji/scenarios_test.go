@@ -153,12 +153,14 @@ func TestKajiShipRestackVisualAcceptance(t *testing.T)    { gitops.ShipRestackVi
 func TestKajiGitCheckoutOpsVisualAcceptance(t *testing.T) { gitops.GitCheckoutOpsVisualAcceptance(t) }
 func TestKajiChangeRequestsVisualAcceptance(t *testing.T) { gitops.ChangeRequestsVisualAcceptance(t) }
 func TestKajiMultiForgeVisualAcceptance(t *testing.T)     { gitops.MultiForgeVisualAcceptance(t) }
+func TestKajiIssueCards(t *testing.T)                     { gitops.IssueCards(t) }
 func TestKajiForgeSignIn(t *testing.T)                    { gitops.ForgeSignIn(t) }
 func TestKajiForgeSignInTerminal(t *testing.T)            { gitops.ForgeSignInTerminal(t) }
 func TestKajiTurnDiffFileTree(t *testing.T)               { gitops.TurnDiffFileTree(t) }
 func TestKajiReviewCommentColumn(t *testing.T)            { gitops.ReviewCommentColumn(t) }
 func TestKajiReviewThreadsMovedToReview(t *testing.T)     { gitops.ReviewThreadsMovedToReview(t) }
 func TestKajiShipPrimaryAction(t *testing.T)              { gitops.ShipPrimaryAction(t) }
+func TestKajiFailedChecks(t *testing.T)                   { gitops.FailedChecks(t) }
 func TestKajiDiffImages(t *testing.T)                     { gitops.DiffImages(t) }
 func TestKajiChangesWithoutLines(t *testing.T)            { gitops.ChangesWithoutLines(t) }
 func TestKajiVeryLargeDiff(t *testing.T)                  { gitops.VeryLargeDiff(t) }

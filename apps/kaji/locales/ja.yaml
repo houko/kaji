@@ -2539,6 +2539,8 @@ boardCardMoveLeft:
   message: 左へ移動
 boardCardMoveRight:
   message: 右へ移動
+boardCardOpenIssue:
+  message: "Issue {ref} を開く"
 boardProject:
   message: プロジェクト
 boardSelect:
@@ -2747,6 +2749,10 @@ gitIssuesEmpty:
   message: Issue が読み込まれていません（リポジトリのホストにログイン済みの gh、glab、tea のいずれかが必要です）
 gitIssueStartWorktree:
   message: Worktree 作成
+gitIssueToBoard:
+  message: ボードに追加
+gitIssueOnBoard:
+  message: ボードにあり
 gitChecksSendSession:
   message: 失敗チェックをセッションに送信
 settingsAccess:
@@ -4625,6 +4631,10 @@ settingsUsageLimitAutoResume:
   message: 使用量上限のリセット後に自動で再開
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します
+settingsFailedChecks:
+  message: 失敗したチェックをセッションに送る
+settingsFailedChecksDetail:
+  message: "セッションが作成したプルリクエストのチェックが失敗したとき、セッションが修正を始めます（連続 3 回まで）"
 settingsReviewAutoSend:
   message: レビューの指摘を自動で送信
 settingsReviewAutoSendDetail:
@@ -6008,6 +6018,10 @@ eventLockGranted:
   message: "ロック {name} を取得しました"
 eventLockLost:
   message: "ロック {name} を失いました"
+eventChecksFailed:
+  message: "{name} のチェックが失敗しました"
+eventChecksGivenUp:
+  message: "{name} のチェックは 3 回試しても失敗しています。続けるにはセッションにメッセージを送ってください。"
 eventShowMessage:
   message: "メッセージを表示"
 chatTurnTook:
