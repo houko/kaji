@@ -94,7 +94,8 @@ func ExplorerDropFiles(t *testing.T) {
 		app.DropFiles("id:right-explorer", uri("sales.csv"), uri("logo.svg"))
 		app.WaitFor("text:1 item was not added", 10*time.Second)
 		app.WaitFor("text:sales.csv: permission denied", 3*time.Second)
-		app.WaitFor("id:explorer-file-logo.svg", 5*time.Second)
+		// The open folder shows its own logo.svg as well.
+		app.WaitUntil(5*time.Second, func() bool { return app.Exists("id:explorer-file-logo.svg >> nth=1") })
 		app.Settle()
 		app.Screenshot("explorer-drop/after-failed")
 		if err := os.Chmod(sales, 0o600); err != nil {
