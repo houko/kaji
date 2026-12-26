@@ -57,8 +57,12 @@ func (t *phoneThread) actions(cx *core.Scope, row protocol.TimelineRow) []phone.
 	if translation.offered() {
 		rows = append(rows, action("message-translate", lucide.Languages, translation.label, func() { translation.toggle(cx) }))
 	}
+	spoken, speakIcon, speakText := state.SpokenKey(id, item.ID), phone.Icon(lucide.Volume2), locales.ChatReadAloud
+	if app.ReadingAloud.GetUntracked() == spoken {
+		speakIcon, speakText = lucide.Square, locales.ChatReadAloudStop
+	}
 	rows = append(rows,
-		action("message-speak", lucide.Volume2, locales.ChatReadAloud, func() { app.SpeakText(said) }),
+		action("message-speak", speakIcon, speakText, func() { app.ToggleReadAloud(spoken, said) }),
 		action("message-rule", lucide.BookOpen, locales.PhThreadSaveRule, func() { t.ruling.show(row) }),
 		action("message-fork", lucide.GitFork, locales.PhThreadForkHere, func() { t.forking.show(row) }),
 		action("message-rewind", lucide.RotateCcw, locales.PhThreadRewind, func() { t.rewinding.show(row) }),

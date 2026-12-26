@@ -103,12 +103,17 @@ func encodeWAVPCM16(samples []int16, sampleRate int) []byte {
 	return buf.Bytes()
 }
 
-// StopAudioPlayback closes any currently playing NSGo audio.Output stream.
+// StopAudioPlayback stops what is played or read aloud.
 func (s *AppState) StopAudioPlayback() {
 	s.mu.Lock()
-	out := s.audioOut
-	s.audioOut = nil
+	out, stopReading := s.audioOut, s.stopReading
+	s.audioOut, s.stopReading = nil, nil
 	s.mu.Unlock()
+	if stopReading != nil {
+		stopReading()
+		s.Scope.StopSpeaking()
+		s.ReadingAloud.Set("")
+	}
 	if out != nil {
 		out.Close()
 	}
@@ -117,14 +122,20 @@ func (s *AppState) StopAudioPlayback() {
 
 // PlayWAVBytes decodes a WAV buffer and plays it via NSGo's cross-platform audio.Output.
 func (s *AppState) PlayWAVBytes(wav []byte) error {
+	s.StopAudioPlayback()
+	return s.playWAV(wav, func() { s.VoiceSpeaking.Set(false) })
+}
+
+// playWAV plays a WAV buffer and then runs done, unless it was stopped first.
+func (s *AppState) playWAV(wav []byte, done func()) error {
 	samples, rate, channels, err := decodeWAVFloat32(wav)
 	if err != nil {
 		return err
 	}
 	if len(samples) == 0 {
+		done()
 		return nil
 	}
-	s.StopAudioPlayback()
 
 	var pos atomic.Int64
 	doneNotified := atomic.Bool{}
@@ -142,12 +153,15 @@ func (s *AppState) PlayWAVBytes(wav []byte) error {
 						time.Sleep(120 * time.Millisecond)
 						s.Scope.Post(func() {
 							s.mu.Lock()
-							if s.audioOut == out {
+							played := s.audioOut == out
+							if played {
 								s.audioOut = nil
 							}
 							s.mu.Unlock()
-							s.VoiceSpeaking.Set(false)
 							out.Close()
+							if played {
+								done()
+							}
 						})
 					}()
 				}

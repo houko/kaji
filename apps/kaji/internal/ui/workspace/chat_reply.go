@@ -54,6 +54,9 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 	replyText := core.NewMemo(cx, translation.text)
 	selection := core.NewSignalFunc(cx, core.TextSelection{}, nil)
 	reviewing := core.NewSignal(cx, false)
+	spokenKey := func() string { return state.SpokenKey(sessionID(), itemFn().Item.ID) }
+	beingRead := core.NewMemo(cx, func() bool { return app.ReadingAloud.Get() == spokenKey() }).Get
+	read := func() { app.ToggleReadAloud(core.Untracked(cx, spokenKey), replyText.GetUntracked()) }
 	actions := []replyAction{
 		{id: "copy", icon: lucide.Copy, label: locales.SessionCopyMessage, run: func() {
 			cx.SetClipboard(replyText.GetUntracked())
@@ -61,7 +64,8 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 		}},
 		{id: "translate", icon: lucide.Languages, label: translation.label, shown: translation.offered, run: func() { translation.toggle(cx) }},
 		{id: "rule", icon: lucide.BookOpen, label: locales.TaskRuleReview, run: func() { reviewing.Set(true) }},
-		{id: "read", icon: lucide.Volume2, label: locales.ChatReadAloud, run: func() { app.SpeakText(replyText.GetUntracked()) }},
+		{id: "read", icon: lucide.Volume2, label: locales.ChatReadAloud, shown: func() bool { return !beingRead() }, run: read},
+		{id: "read-stop", icon: lucide.Square, label: locales.ChatReadAloudStop, shown: beingRead, run: read},
 		{id: "fork", icon: lucide.GitFork, label: locales.ChatForkFromHere, run: func() {
 			if id := core.Untracked(cx, sessionID); id != "" {
 				app.ForkSession(id, itemFn().Sequence)

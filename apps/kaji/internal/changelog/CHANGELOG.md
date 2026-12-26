@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- A reply is read aloud on the device in your hand, from its first sentence on and without its code, in the voice service you set up or else in the device's own voice, and the same button stops it.
 - Code in replies, plans and documents is colored and has a copy button, tables can be copied into a spreadsheet, wide tables and diagrams open large, and a Markdown file shows its formulas, diagrams and front matter.
 - A picture in a chat, a reply, a document or a file opens large on every device: zoom and move it, go to the other pictures around it, copy it, save it and, on a phone, share it.
 - On Linux, a connection to Kaji on the same computer no longer slows to a crawl now and then while a long chat loads.

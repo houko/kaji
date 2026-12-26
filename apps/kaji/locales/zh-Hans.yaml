@@ -6304,6 +6304,12 @@ chatCopiedResponse:
   message: 已复制回复
 chatReadAloud:
   message: 朗读
+chatReadAloudStop:
+  message: 停止朗读
+readAloudNothing:
+  message: 没有可朗读的内容
+readAloudNoVoice:
+  message: 此设备没有这种语言的语音
 translateReply:
   message: "翻译"
 translateShowOriginal:

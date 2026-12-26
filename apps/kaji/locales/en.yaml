@@ -6426,6 +6426,12 @@ chatCopiedResponse:
   message: Copied response
 chatReadAloud:
   message: Read aloud
+chatReadAloudStop:
+  message: Stop reading
+readAloudNothing:
+  message: There is nothing to read aloud
+readAloudNoVoice:
+  message: This device has no voice for this language
 translateReply:
   message: "Translate"
 translateShowOriginal:

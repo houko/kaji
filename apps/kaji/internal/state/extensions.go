@@ -2,7 +2,6 @@ package state
 
 import (
 	"context"
-	"encoding/base64"
 	"maps"
 	"slices"
 	"strings"
@@ -529,36 +528,6 @@ func (s *AppState) ToggleVoiceDictation(cx *core.Scope) {
 	s.mu.Unlock()
 	s.VoiceRecording.Set(true)
 	s.NotifyInfo(locales.VoiceListeningToast(s.Scope))
-}
-
-// SpeakText asks the daemon TTS engine (OpenAI TTS / macOS say / espeak) to speak text aloud,
-// playing returned WAV audio through NSGo's cross-platform audio.Output.
-func (s *AppState) SpeakText(text string) {
-	cl := s.Client()
-	if cl == nil || strings.TrimSpace(text) == "" {
-		return
-	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		res, err := cl.SpeechSynthesize(ctx, protocol.SpeechSynthesizeRequest{Text: text})
-		if err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
-			return
-		}
-		if res.AudioBase64 != "" {
-			wavBytes, derr := base64.StdEncoding.DecodeString(res.AudioBase64)
-			if derr != nil {
-				s.Scope.Post(func() { s.NotifyError(locales.VoiceAudioInvalid(s.Scope, derr.Error())) })
-				return
-			}
-			s.Scope.Post(func() {
-				if perr := s.PlayWAVBytes(wavBytes); perr != nil {
-					s.NotifyError(locales.VoicePlaybackFailed(s.Scope, perr.Error()))
-				}
-			})
-		}
-	}()
 }
 
 // OpenFileLink opens the file a message or a step names, at the line it names after the path.

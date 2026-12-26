@@ -6304,6 +6304,12 @@ chatCopiedResponse:
   message: 応答をコピーしました
 chatReadAloud:
   message: 読み上げ
+chatReadAloudStop:
+  message: 読み上げを停止
+readAloudNothing:
+  message: 読み上げる内容がありません
+readAloudNoVoice:
+  message: このデバイスにはこの言語の音声がありません
 translateReply:
   message: "翻訳"
 translateShowOriginal:
