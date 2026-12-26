@@ -293,7 +293,8 @@ func (f *hostEvents) checkAuth(now time.Time) {
 		return
 	}
 	for _, p := range principals {
-		if p.ExpiresAt != nil {
+		// One that ended long ago is no news, and stays in the list of devices until somebody removes it.
+		if p.ExpiresAt != nil && now.Sub(*p.ExpiresAt) < authNotice {
 			list = append(list, access{protocol.HookAuth{Kind: protocol.AuthDevice, ID: p.ID, Name: "the access of " + p.Name, ExpiresAt: p.ExpiresAt}, p.CreatedAt})
 		}
 	}
