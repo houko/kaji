@@ -4221,6 +4221,14 @@ daemonKeepRunning:
   message: "退出后保持运行"
 daemonKeepRunningDetail:
   message: "关闭 Kaji 后会话继续工作"
+settingsProxy:
+  message: "网络代理"
+settingsProxyDetail:
+  message: "此主机上的会话、终端和 Kaji 都通过它访问互联网。"
+settingsProxyPasswordSaved:
+  message: "密码已保存在主机上。"
+settingsProxyBypass:
+  message: "直接访问的主机"
 settingsHostPressure:
   message: "资源警告"
 settingsHostPressureDetail:

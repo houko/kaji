@@ -156,6 +156,7 @@ func (d *Daemon) collectDiagnostics(ctx context.Context) string {
 		}),
 		formatDiagSection("Runtime config", [][2]string{
 			{"Listen", diagListenKind(d.listenAddr)},
+			{"Proxy", proxyHost(cfg.Proxy)},
 			{"Password protected", fmt.Sprint(cfg.PasswordHash != "")},
 			{"Default provider", cfg.DefaultProvider},
 		}),

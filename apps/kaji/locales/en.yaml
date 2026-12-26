@@ -4302,6 +4302,14 @@ daemonKeepRunning:
   message: "Keep running after quit"
 daemonKeepRunningDetail:
   message: "Sessions keep working when Kaji is closed"
+settingsProxy:
+  message: "Proxy"
+settingsProxyDetail:
+  message: "Sessions, terminals and Kaji on this host reach the internet through it."
+settingsProxyPasswordSaved:
+  message: "The host keeps the password."
+settingsProxyBypass:
+  message: "Hosts reached directly"
 settingsHostPressure:
   message: "Resource warnings"
 settingsHostPressureDetail:

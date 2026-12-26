@@ -426,6 +426,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := cfg.Projects.Validate(); err != nil {
 		return err
 	}
+	if err := cfg.Proxy.Validate(); err != nil {
+		return err
+	}
 	if err := cfg.Schedules.Validate(); err != nil {
 		return err
 	}

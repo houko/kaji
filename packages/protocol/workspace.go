@@ -626,6 +626,8 @@ type DaemonConfig struct {
 	Placement PlacementConfig `json:"placement" yaml:"placement,omitempty"`
 	// Projects says where imported repositories go and how the daemon signs in to GitHub for them.
 	Projects ProjectsConfig `json:"projects" yaml:"projects,omitempty"`
+	// Proxy is how the daemon and what it starts reach the internet.
+	Proxy ProxyConfig `json:"proxy" yaml:"proxy,omitempty"`
 	// Bots configures Orca-style persistent AI teammate bots (enabled by default).
 	Bots BotsConfig `json:"bots" yaml:"bots,omitempty"`
 	// EventWebhook is where the daemon posts what its sessions and its machine do. It is only set in config.yaml: its URL and secret are credentials, so clients neither see nor replace it.

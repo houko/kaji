@@ -385,6 +385,21 @@ func AcceptSettings(t *testing.T) {
 		app.Press("id:settings-daemon-update-restarts-4")
 		waitCfg("update restarts", func(c protocol.DaemonConfig) bool { return c.UpdateRestartWindow.EffectiveMaxPerDay() == 6 })
 	}
+	// The password of the proxy goes to the host and does not come back.
+	app.ScrollIntoView("id:settings-proxy")
+	app.Type("id:settings-proxy", "http://me:let-me-out-9@127.0.0.1:7890")
+	app.Submit("id:settings-proxy")
+	waitCfg("proxy", func(c protocol.DaemonConfig) bool {
+		return c.Proxy.URL == "http://me@127.0.0.1:7890" && c.Proxy.PasswordSet
+	})
+	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:settings-proxy").Text == "http://me@127.0.0.1:7890" })
+	app.Type("id:settings-proxy-bypass", "example.com")
+	app.Submit("id:settings-proxy-bypass")
+	waitCfg("hosts reached directly", func(c protocol.DaemonConfig) bool { return c.Proxy.Bypass == "example.com" })
+	shot("33b-proxy")
+	app.Clear("id:settings-proxy")
+	app.Submit("id:settings-proxy")
+	waitCfg("no proxy", func(c protocol.DaemonConfig) bool { return c.Proxy.URL == "" && !c.Proxy.PasswordSet })
 	app.ScrollIntoView("id:settings-daemon-logs")
 	app.Press("id:settings-daemon-logs")
 	app.WaitFor("id:daemon-logs-dialog", 3*time.Second)

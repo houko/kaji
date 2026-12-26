@@ -1,0 +1,127 @@
+//go:build !js
+
+package server
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// The password of the proxy reaches the programs the daemon starts and nothing else: not config.yaml, not a client, not what is shown of a program's output.
+func TestProxyPasswordStaysOnTheHost(t *testing.T) {
+	for _, name := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "NODE_USE_ENV_PROXY"} {
+		t.Setenv(name, "")
+	}
+	const written, given = "written-in-the-file", "given-by-a-client"
+	home := t.TempDir()
+	path := filepath.Join(home, "config.yaml")
+	if err := os.WriteFile(path, []byte("proxy:\n  url: http://me:"+written+"@127.0.0.1:7890\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d := startTestDaemon(t, home)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	check := func(what, address, password string) protocol.DaemonConfig {
+		t.Helper()
+		cfg, err := cl.GetDaemonConfig(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Proxy.URL != address || cfg.Proxy.PasswordSet != (password != "") {
+			t.Fatalf("%s: a client sees %+v", what, cfg.Proxy)
+		}
+		file, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := os.Getenv("HTTPS_PROXY")
+		if password == "" {
+			if env != address {
+				t.Fatalf("%s: programs get %q", what, env)
+			}
+			return cfg
+		}
+		if strings.Contains(string(file), password) {
+			t.Fatalf("%s: the password is in config.yaml", what)
+		}
+		if env != strings.Replace(address, "me@", "me:"+password+"@", 1) {
+			t.Fatalf("%s: programs get %q", what, env)
+		}
+		if shown := d.secretRedactor("").Redact("proxy " + env); strings.Contains(shown, password) {
+			t.Fatalf("%s: output shows %q", what, shown)
+		}
+		report, err := cl.Diagnostics(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(report, password) || !strings.Contains(report, "127.0.0.1:") {
+			t.Fatalf("%s: the diagnostic report is\n%s", what, report)
+		}
+		return cfg
+	}
+	set := func(cfg protocol.DaemonConfig) {
+		t.Helper()
+		saved, err := cl.SetDaemonConfig(ctx, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(saved.Proxy.URL, given) {
+			t.Fatalf("the reply has the password: %+v", saved.Proxy)
+		}
+	}
+
+	cfg := check("written in config.yaml", "http://me@127.0.0.1:7890", written)
+	cfg.Proxy.URL = "me:" + given + "@127.0.0.1:7891"
+	set(cfg)
+	cfg = check("given by a client", "http://me@127.0.0.1:7891", given)
+	// Another setting saved with what the client saw keeps the password.
+	cfg.HostPressureWarnings = !cfg.HostPressureWarnings
+	set(cfg)
+	cfg = check("another setting saved", "http://me@127.0.0.1:7891", given)
+	// It belongs to one address: another one does not get it.
+	cfg.Proxy.URL = "http://me@127.0.0.1:7892"
+	set(cfg)
+	cfg = check("another address", "http://me@127.0.0.1:7892", "")
+
+	cfg.Proxy.URL = "ftp://me:" + given + "@127.0.0.1"
+	if _, err := cl.SetDaemonConfig(ctx, cfg); err == nil || strings.Contains(err.Error(), given) {
+		t.Fatalf("an address that is no proxy: %v", err)
+	}
+	cfg.Proxy.URL = ""
+	set(cfg)
+	check("no proxy", "", "")
+}
+
+// A client from before the setting sends the config without it.
+func TestConfigFromAnOlderClientKeepsTheProxy(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.Proxy.Bypass = "example.com" }); err != nil {
+		t.Fatal(err)
+	}
+	if err := cl.Call(ctx, protocol.MsgDaemonConfigSetReq, map[string]any{"pluginsEnabled": true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.cfgMgr.Config().Proxy.Bypass; got != "example.com" {
+		t.Errorf("bypass = %q", got)
+	}
+}
