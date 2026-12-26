@@ -252,7 +252,8 @@ var (
 	timelineRowFastEncode     = reflect.TypeOf(protocol.TimelineRow{}).NumField() == 6
 	streamEventFastEncode     = reflect.TypeOf(protocol.SessionStreamEvent{}).NumField() == 12 && reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6
 	fetchTimelineFastEncode   = reflect.TypeOf(protocol.FetchTimelineResponse{}).NumField() == 13
-	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 55 &&
+	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 56 &&
+		reflect.TypeOf(protocol.SessionFinish{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
@@ -927,6 +928,7 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		a.Goal != nil ||
 		a.Limits != nil ||
 		a.MoveProposal != nil ||
+		(a.Finish != nil && a.Finish.Kept != nil) ||
 		laterMessagesHaveAttachments(a.LaterMessages) {
 		return dst, false
 	}
@@ -1095,6 +1097,16 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 	if a.WorkFolder != "" {
 		dst = append(dst, `,"workFolder":`...)
 		dst = appendJSONString(dst, a.WorkFolder)
+	}
+	if a.Finish != nil {
+		dst = append(dst, `,"finish":{"at":`...)
+		if dst, ok = appendJSONTime(dst, a.Finish.At); !ok {
+			return dst, false
+		}
+		if a.Finish.AutoArchived {
+			dst = append(dst, `,"autoArchived":true`...)
+		}
+		dst = append(dst, '}')
 	}
 	return append(dst, '}'), true
 }

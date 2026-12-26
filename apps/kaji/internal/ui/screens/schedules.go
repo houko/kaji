@@ -9,7 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -23,6 +25,7 @@ import (
 const (
 	presetCustomCron = "custom"
 	presetInterval   = "interval"
+	presetOnce       = "once"
 	targetNewSession = "new-session"
 	targetSession    = "session"
 )
@@ -48,6 +51,8 @@ type scheduleForm struct {
 	preset    *core.Signal[string]
 	cron      *core.Signal[string]
 	interval  *core.Signal[string]
+	// at is the time of a one-time schedule as the date picker has it: its clock reading, in UTC.
+	at        *core.Signal[time.Time]
 	timezone  *core.Signal[string]
 	target    *core.Signal[string]
 	sessionID *core.Signal[string]
@@ -56,6 +61,8 @@ type scheduleForm struct {
 	mode      *core.Signal[string]
 	thinking  *core.Signal[string]
 	maxRuns   *core.Signal[string]
+	// timeLimit is a duration such as 45m; empty means no limit.
+	timeLimit *core.Signal[string]
 	isolation *core.Signal[string]
 	archive   *core.Signal[bool]
 	preRun    *core.Signal[string]
@@ -75,6 +82,7 @@ func newScheduleForm(cx *core.Scope) *scheduleForm {
 		preset:    core.NewSignal(cx, "weekdays-9"),
 		cron:      core.NewSignal(cx, "0 9 * * 1-5"),
 		interval:  core.NewSignal(cx, "30m"),
+		at:        core.NewSignal(cx, nextHour()),
 		timezone:  core.NewSignal(cx, ""),
 		target:    core.NewSignal(cx, targetNewSession),
 		sessionID: core.NewSignal(cx, ""),
@@ -83,6 +91,7 @@ func newScheduleForm(cx *core.Scope) *scheduleForm {
 		mode:      core.NewSignal(cx, ""),
 		thinking:  core.NewSignal(cx, ""),
 		maxRuns:   core.NewSignal(cx, ""),
+		timeLimit: core.NewSignal(cx, ""),
 		isolation: core.NewSignal(cx, protocol.ScheduleIsolationNone),
 		archive:   core.NewSignal(cx, false),
 
@@ -94,6 +103,17 @@ func newScheduleForm(cx *core.Scope) *scheduleForm {
 	}
 }
 
+// clockReading is what the clock shows at t in from, as the same reading in to.
+func clockReading(t time.Time, from, to *time.Location) time.Time {
+	t = t.In(from)
+	return time.Date(t.Year(), t.Month(), t.Day(), t.Hour(), t.Minute(), 0, 0, to)
+}
+
+// nextHour is the start of the next hour as the date picker has it.
+func nextHour() time.Time {
+	return clockReading(time.Now().Add(time.Hour), time.Local, time.UTC).Truncate(time.Hour)
+}
+
 func (f *scheduleForm) reset(defaultProvider string) {
 	f.editingID.Set("")
 	f.name.Set("")
@@ -101,6 +121,7 @@ func (f *scheduleForm) reset(defaultProvider string) {
 	f.preset.Set("weekdays-9")
 	f.cron.Set("0 9 * * 1-5")
 	f.interval.Set("30m")
+	f.at.Set(nextHour())
 	f.timezone.Set("")
 	f.target.Set(targetNewSession)
 	f.sessionID.Set("")
@@ -109,6 +130,7 @@ func (f *scheduleForm) reset(defaultProvider string) {
 	f.mode.Set("")
 	f.thinking.Set("")
 	f.maxRuns.Set("")
+	f.timeLimit.Set("")
 	f.isolation.Set(protocol.ScheduleIsolationNone)
 	f.archive.Set(false)
 	f.preRun.Set("")
@@ -137,7 +159,11 @@ func (f *scheduleForm) load(sc protocol.Schedule) {
 	f.prompt.Set(sc.Prompt)
 	f.timezone.Set(sc.Timezone)
 	f.cron.Set(sc.Cron)
+	f.at.Set(nextHour())
 	switch {
+	case sc.At != nil:
+		f.preset.Set(presetOnce)
+		f.at.Set(clockReading(*sc.At, time.Local, time.UTC))
 	case sc.EventOnly():
 		f.preset.Set(presetEventOnly)
 	case sc.EveryMs > 0:
@@ -167,6 +193,10 @@ func (f *scheduleForm) load(sc protocol.Schedule) {
 	} else {
 		f.maxRuns.Set("")
 	}
+	f.timeLimit.Set("")
+	if sc.TimeLimitMinutes > 0 {
+		f.timeLimit.Set(protocol.FormatEveryDuration(sc.TimeLimit()))
+	}
 	f.isolation.Set(sc.Isolation)
 	f.archive.Set(sc.ArchiveOnFinish)
 	f.preRun.Set("")
@@ -183,11 +213,20 @@ func (f *scheduleForm) load(sc protocol.Schedule) {
 }
 
 // apply writes the form onto base (the edited schedule, or a new one) and validates what the daemon would otherwise reject late.
-func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, preRunTimeoutLabel, sessionRequired, webhookMaxRunsLabel string, triggerRequired error) (protocol.Schedule, error) {
+func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, timeLimitLabel, preRunTimeoutLabel, sessionRequired, webhookMaxRunsLabel string, triggerRequired error) (protocol.Schedule, error) {
 	sc := base
+	sc.At = nil
 	sc.Name = strings.TrimSpace(f.name.GetUntracked())
 	sc.Prompt = strings.TrimSpace(f.prompt.GetUntracked())
+	once := f.preset.GetUntracked() == presetOnce
 	switch preset := f.preset.GetUntracked(); preset {
+	case presetOnce:
+		at := clockReading(f.at.GetUntracked(), time.UTC, time.Local)
+		// The picker has no seconds, so an unchanged time stays the one the schedule has.
+		if base.At != nil && base.At.Truncate(time.Minute).Equal(at) {
+			at = *base.At
+		}
+		sc.At, sc.EveryMs, sc.Cron, sc.Timezone = &at, 0, "", ""
 	case presetInterval:
 		d, err := protocol.ParseEveryDuration(f.interval.GetUntracked())
 		if err != nil {
@@ -227,12 +266,20 @@ func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, preRunTimeout
 		sc.ArchiveOnFinish = f.archive.GetUntracked()
 	}
 	sc.MaxRuns = 0
-	if raw := strings.TrimSpace(f.maxRuns.GetUntracked()); raw != "" {
+	if raw := strings.TrimSpace(f.maxRuns.GetUntracked()); raw != "" && !once {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n <= 0 {
 			return sc, fmt.Errorf("%s: %q", maxRunsLabel, raw)
 		}
 		sc.MaxRuns = n
+	}
+	sc.TimeLimitMinutes = 0
+	if raw := strings.TrimSpace(f.timeLimit.GetUntracked()); raw != "" {
+		minutes, err := protocol.ParseTimeLimit(raw)
+		if err != nil {
+			return sc, fmt.Errorf("%s: %q", timeLimitLabel, raw)
+		}
+		sc.TimeLimitMinutes = minutes
 	}
 	sc.PreRun = nil
 	if cmd := strings.TrimSpace(f.preRun.GetUntracked()); cmd != "" {
@@ -246,6 +293,10 @@ func (f *scheduleForm) apply(base protocol.Schedule, maxRunsLabel, preRunTimeout
 		}
 	}
 	sc.Silent = f.silent.GetUntracked()
+	if once {
+		sc.Webhook, sc.PRTrigger = nil, nil
+		return sc, nil
+	}
 	if err := f.applyTriggers(&sc, webhookMaxRunsLabel); err != nil {
 		return sc, err
 	}
@@ -331,7 +382,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			base.Cwd = ws.Cwd
 			base.WorkspaceID = ws.ID
 		}
-		sc, err := form.apply(base, locales.SchedulesMaxRuns(cx), locales.SchedulesPreRunTimeout(cx), locales.SchedulesSessionRequired(cx), locales.SchedulesWebhookMaxRuns(cx), errNoTrigger(cx))
+		sc, err := form.apply(base, locales.SchedulesMaxRuns(cx), locales.SchedulesTimeLimit(cx), locales.SchedulesPreRunTimeout(cx), locales.SchedulesSessionRequired(cx), locales.SchedulesWebhookMaxRuns(cx), errNoTrigger(cx))
 		if err != nil {
 			app.NotifyError(err.Error())
 			return
@@ -456,6 +507,9 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 								ui.Option[string]{Value: presetInterval, LabelFunc: func() string { return locales.SchedulesPresetInterval(cx) }},
 								ui.Option[string]{Value: presetEventOnly, LabelFunc: func() string { return locales.SchedulesPresetEventOnly(cx) }},
 							)
+							if app.ServerInfo.Get().Features.ScheduleOnce {
+								out = append(out, ui.Option[string]{Value: presetOnce, LabelFunc: func() string { return locales.SchedulesPresetOnce(cx) }})
+							}
 							return out
 						},
 						Value:     form.preset.Get,
@@ -475,6 +529,26 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				return motion.FormRow{
 					TitleFunc: func() string { return locales.SchedulesInterval(cx) },
 					Control:   formControl(motion.Input{TestID: "sched-interval", Value: form.interval.Get, OnChange: form.interval.Set, Placeholder: "30m", LabelFunc: func() string { return locales.SchedulesInterval(cx) }}),
+				}
+			},
+			"at": func(cx *core.Scope) core.Node {
+				return motion.FormRow{
+					TitleFunc: func() string { return locales.SchedulesAt(cx) },
+					Control: formControl(ui.DatePicker{
+						TestID:          "sched-at",
+						Value:           func() base.DateValue { return base.DateValue{Start: form.at.Get()} },
+						OnChange:        func(v base.DateValue) { form.at.Set(v.Start) },
+						TimePrecision:   base.TimeMinute,
+						DisabledMatcher: func(day time.Time) bool { return day.Before(nextHour().Truncate(24 * time.Hour)) },
+						Label:           locales.SchedulesAt(cx),
+						Style:           core.Style{Width: core.Pct(100)},
+					}),
+				}
+			},
+			"timeLimit": func(cx *core.Scope) core.Node {
+				return motion.FormRow{
+					TitleFunc: func() string { return locales.SchedulesTimeLimit(cx) },
+					Control:   formControl(motion.Input{TestID: "sched-time-limit", Value: form.timeLimit.Get, OnChange: form.timeLimit.Set, Placeholder: "∞", LabelFunc: func() string { return locales.SchedulesTimeLimit(cx) }}),
 				}
 			},
 			"timezone": func(cx *core.Scope) core.Node {
@@ -653,11 +727,16 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				keys = append(keys, "cron", "timezone")
 			case presetInterval:
 				keys = append(keys, "interval")
+			case presetOnce:
+				keys = append(keys, "at")
 			case presetEventOnly:
 			default:
 				keys = append(keys, "timezone")
 			}
-			keys = append(keys, form.triggerRowKeys(form.editingID.Get() != "", app.ServerInfo.Get().Features.WebhookLog)...)
+			once := form.preset.Get() == presetOnce
+			if !once {
+				keys = append(keys, form.triggerRowKeys(form.editingID.Get() != "", app.ServerInfo.Get().Features.WebhookLog)...)
+			}
 			if isNewSession() {
 				keys = append(keys, "provider")
 				if len(selectedProvider().Models) > 0 {
@@ -671,15 +750,21 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				}
 				keys = append(keys, "isolation", "archive")
 			}
-			keys = append(keys, "maxRuns", "preRun")
+			if !once {
+				keys = append(keys, "maxRuns")
+			}
+			if app.ServerInfo.Get().Features.ScheduleOnce {
+				keys = append(keys, "timeLimit")
+			}
+			keys = append(keys, "preRun")
 			if strings.TrimSpace(form.preRun.Get()) != "" {
 				keys = append(keys, "preRunTimeout")
 			}
 			return append(keys, "silent", "prompt")
 		}
-		rowOrder := []string{"name", "target", "session", "cadence", "cron", "interval", "timezone",
+		rowOrder := []string{"name", "target", "session", "cadence", "cron", "interval", "at", "timezone",
 			"webhook", "webhookEvents", "webhookMaxRuns", "webhookURL", "webhookSecret", "webhookSenderSecret", "webhookDeliveries", "prURL", "prChange",
-			"provider", "model", "mode", "thinking", "isolation", "archive", "maxRuns", "preRun", "preRunTimeout", "silent", "prompt"}
+			"provider", "model", "mode", "thinking", "isolation", "archive", "maxRuns", "timeLimit", "preRun", "preRunTimeout", "silent", "prompt"}
 		rows := make([]core.Node, 0, len(rowOrder)+1)
 		for _, k := range rowOrder {
 			rows = append(rows, core.Show{When: func() bool { return slices.Contains(visibleRows(), k) }, Then: rowNodes[k]})
@@ -1032,6 +1117,9 @@ func scheduleRunBadge(cx *core.Scope, r protocol.ScheduleRun) (string, ui.BadgeV
 func scheduleCadenceLabel(cx *core.Scope, sc protocol.Schedule) string {
 	if sc.EventOnly() {
 		return locales.SchedulesOnEvents(cx)
+	}
+	if sc.At != nil {
+		return locales.SchedulesOnceAt(cx, i18n.FormatDate(i18n.Language(cx), sc.At.Local(), i18n.DateOptions{Skeleton: "yMMMdjm"}))
 	}
 	if sc.EveryMs > 0 {
 		return locales.SchedulesEveryInterval(cx, protocol.FormatEveryDuration(sc.Every()))

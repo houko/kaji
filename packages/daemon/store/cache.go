@@ -821,6 +821,14 @@ func cloneSessionSnapshot(a protocol.SessionSnapshot) protocol.SessionSnapshot {
 		cp := *a.Recap
 		a.Recap = &cp
 	}
+	if a.Finish != nil {
+		cp := *a.Finish
+		if cp.Kept != nil {
+			kept := *cp.Kept
+			cp.Kept = &kept
+		}
+		a.Finish = &cp
+	}
 	if a.MoveProposal != nil {
 		cp := *a.MoveProposal
 		a.MoveProposal = &cp

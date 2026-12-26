@@ -266,6 +266,46 @@ func sorted(list []string) []string {
 	return list
 }
 
+func TestPastedSkills(t *testing.T) {
+	for source, want := range map[string]string{
+		"https://skills.sh/acme/office/tables":                                 "acme/office tables",
+		"https://www.skills.sh/acme/office/tables/":                            "acme/office tables",
+		"https://skills.sh/acme/office":                                        "acme/office",
+		"acme/office@tables":                                                   "acme/office tables",
+		"npx skills add acme/office@tables -g -y":                              "acme/office tables",
+		"$ npx skills add https://github.com/acme/office --skill tables":       "https://github.com/acme/office tables",
+		"npx -y skills@latest add acme/office --skill tables 'notes' -a codex": "acme/office tables notes",
+		"bunx skills add acme/office --skill=tables":                           "acme/office tables",
+		"npx skills add acme/office --skill '*'":                               "acme/office",
+		"acme/office/skills/tables":                                            "acme/office/skills/tables",
+		"acme/office/tables":                                                   "acme/office/tables",
+		"https://github.com/acme/office/tree/v2/skills/tables":                 "https://github.com/acme/office/tree/v2/skills/tables",
+		"git@github.com:acme/office.git":                                       "git@github.com:acme/office.git",
+		"/srv/office":                                                          "/srv/office",
+		"$(touch ran) skills add":                                              "$(touch ran) skills add",
+	} {
+		repo, names := pastedSkills(source)
+		if got := strings.Join(append([]string{repo}, names...), " "); got != want {
+			t.Errorf("%q = %q, want %q", source, got, want)
+		}
+	}
+}
+
+func TestReviewShowsTheNamedSkill(t *testing.T) {
+	r := newSkillRepository(t)
+	m, _ := r.manager()
+	command := func(name string) protocol.RepositorySkillReviewRequest {
+		return protocol.RepositorySkillReviewRequest{Source: "npx skills add " + filepath.ToSlash(r.dir) + " --skill " + name}
+	}
+	got, err := m.ReviewRepository(t.Context(), command("Tables"))
+	if err != nil || len(got.Skills) != 1 || got.Skills[0].Name != "tables" {
+		t.Fatalf("review = %+v, %v", got.Skills, err)
+	}
+	if _, err := m.ReviewRepository(t.Context(), command("charts")); err == nil || !strings.Contains(err.Error(), "charts") {
+		t.Errorf("a skill that is not there = %v", err)
+	}
+}
+
 func TestParseSkillSource(t *testing.T) {
 	for source, want := range map[string][3]string{
 		"acme/office":               {"https://github.com/acme/office", "", ""},

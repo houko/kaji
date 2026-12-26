@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -231,6 +232,8 @@ func (r *Runner) Close() {
 
 // recoverLocked keeps the runs whose session's turn outlived the previous daemon (see ResumeRuns), marks the others it left running as interrupted and completes schedules whose target or limits are gone.
 func (r *Runner) recoverLocked(sc protocol.Schedule) protocol.Schedule {
+	// A run that may have done its work is not started a second time.
+	interruptedOnce := false
 	if runs, err := r.store.ListScheduleRuns(sc.ID, 20); err == nil {
 		for _, run := range runs {
 			if run.Status != protocol.ScheduleRunRunning {
@@ -249,6 +252,7 @@ func (r *Runner) recoverLocked(sc protocol.Schedule) protocol.Schedule {
 			run.Error = "The daemon stopped before the scheduled run finished"
 			run.FinishedAt = &fin
 			_ = r.store.SaveScheduleRun(run)
+			interruptedOnce = interruptedOnce || r.ranOnce(sc, run)
 			if run.Silent && run.SessionID != "" {
 				_, _ = r.sessions.EndSilentRun(run.SessionID, run.ID, false)
 			}
@@ -257,7 +261,7 @@ func (r *Runner) recoverLocked(sc protocol.Schedule) protocol.Schedule {
 	if sc.Completed {
 		return sc
 	}
-	complete := r.shouldComplete(sc)
+	complete := interruptedOnce || r.shouldComplete(sc)
 	if sc.TargetsSession() {
 		if snap, ok := r.sessions.Get(sc.TargetSessionID); ok && snap.Archived || r.sessions.Gone(sc.TargetSessionID) {
 			complete = true
@@ -388,9 +392,16 @@ func (r *Runner) validate(sc *protocol.Schedule, kept protocol.Schedule) error {
 	if err := normalizeTriggers(sc); err != nil {
 		return err
 	}
-	if sc.EventOnly() {
+	if sc.TimeLimitMinutes < 0 || sc.TimeLimitMinutes > protocol.MaxScheduleTimeLimitMinutes {
+		return fmt.Errorf("the time limit of a run must be between 0 and %d minutes", protocol.MaxScheduleTimeLimitMinutes)
+	}
+	if sc.At != nil {
+		if err := r.validateAt(sc, kept); err != nil {
+			return err
+		}
+	} else if sc.EventOnly() {
 		if !sc.HasTrigger() {
-			return errors.New("schedule requires a cron expression or an interval, or a webhook or pull request trigger")
+			return errors.New("schedule requires a time, a cron expression or an interval, or a webhook or pull request trigger")
 		}
 		sc.Cron, sc.EveryMs, sc.Timezone = "", 0, ""
 	} else if _, err := scheduleSpec(*sc); err != nil {
@@ -438,6 +449,42 @@ func (r *Runner) validate(sc *protocol.Schedule, kept protocol.Schedule) error {
 	return nil
 }
 
+// validateAt checks the time of a one-time schedule: a new time must be ahead, and one that passed while the schedule was paused does not run when it is resumed.
+func (r *Runner) validateAt(sc *protocol.Schedule, kept protocol.Schedule) error {
+	if sc.Cron != "" || sc.EveryMs > 0 || sc.HasTrigger() {
+		return errors.New("a schedule that runs once at a time takes no cron expression, interval or trigger")
+	}
+	at := sc.At.UTC().Truncate(time.Second)
+	sc.At, sc.Timezone = &at, ""
+	if at.After(r.now()) || movedAt(*sc, kept) == nil && (sc.Paused || !kept.Paused) {
+		return nil
+	}
+	return errors.New("the time of the run has passed; choose a later one")
+}
+
+// movedAt is the time sc runs at once when that is another one than kept's.
+func movedAt(sc, kept protocol.Schedule) *time.Time {
+	if sc.At == nil || kept.At != nil && kept.At.Equal(*sc.At) {
+		return nil
+	}
+	return sc.At
+}
+
+// onceAt fires at one time. The runner's reconcile starts a run whose time passed while the daemon was off.
+type onceAt time.Time
+
+func (o onceAt) Next(t time.Time) time.Time {
+	if at := time.Time(o); at.After(t) {
+		return at
+	}
+	return time.Time{}
+}
+
+// ranOnce reports whether run was the one of a one-time schedule, which it completes whatever its outcome. The user may have chosen another time meanwhile.
+func (r *Runner) ranOnce(sc protocol.Schedule, run protocol.ScheduleRun) bool {
+	return sc.At != nil && !run.Manual && !sc.At.After(r.now())
+}
+
 // anchoredEvery fires every interval on a grid anchored at a fixed time, so the phase survives daemon restarts (robfig's cron.Every restarts the interval from the moment it is registered, which starves long intervals on a daemon that restarts more often than the interval).
 type anchoredEvery struct {
 	anchor time.Time
@@ -480,6 +527,9 @@ func loadLocationCached(tz string) (*time.Location, error) {
 
 // scheduleSpec resolves the cadence into a robfig schedule: a fixed interval for EveryMs, else Cron evaluated in Timezone. A monthly cron on one fixed day ("M H D * *") runs on the last day of months shorter than D instead of skipping them.
 func scheduleSpec(sc protocol.Schedule) (cron.Schedule, error) {
+	if sc.At != nil {
+		return onceAt(*sc.At), nil
+	}
 	if sc.EveryMs > 0 {
 		if sc.Every() < time.Second {
 			return nil, errors.New("interval must be at least 1s")
@@ -586,7 +636,9 @@ func (r *Runner) Update(sc protocol.Schedule) (protocol.Schedule, error) {
 	sc.LastRunAt = cur.LastRunAt
 	sc.LastStatus = cur.LastStatus
 	retargeted := sc.TargetSessionID != cur.TargetSessionID || !sc.TargetsSession() && sc.Cwd != cur.Cwd
-	sc.Completed = cur.Completed && (!retargeted && !r.directoryBack(cur) || r.shouldComplete(sc))
+	// A one-time schedule that ran is armed again by another time or a cadence.
+	rearmed := movedAt(sc, cur) != nil || cur.At != nil && sc.At == nil
+	sc.Completed = cur.Completed && (!retargeted && !rearmed && !r.directoryBack(cur) || r.shouldComplete(sc))
 	if sc.Completed && cur.Paused != sc.Paused {
 		r.mu.Unlock()
 		return cur, ErrScheduleCompleted
@@ -1290,6 +1342,19 @@ func (r *Runner) launchNewSession(sc protocol.Schedule, run *protocol.ScheduleRu
 
 // await waits for the run's turn; on daemon shutdown the run is left "running", and the next daemon waits on if the turn outlived this one (see recoverLocked). A turn stopped by its account usage limit is waiting, not failed: the run follows the continuation at reset, and fails only if the continuation is canceled. A turn the stall watchdog stopped (after the schedules stall limit without progress) fails the run, which releases its slot. So does a turn someone stopped or interrupted, whose session is kept because its work is not done.
 func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops WorkspaceOps) {
+	overdue := func() bool { return false }
+	if limit := sc.TimeLimit(); limit > 0 {
+		var stopped atomic.Bool
+		overdue = stopped.Load
+		// A run of the previous daemon keeps the time it used already.
+		t := time.AfterFunc(max(0, limit-r.now().Sub(run.StartedAt)), func() {
+			if r.ctx.Err() == nil {
+				stopped.Store(true)
+				r.stopRun(run.SessionID)
+			}
+		})
+		defer t.Stop()
+	}
 	waitRes, err := r.sessions.WaitForFinish(r.ctx, run.SessionID)
 	for err == nil && waitRes.Session.Status == protocol.SessionStatusError && r.sessions.WaitForResume(r.ctx, run.SessionID) {
 		waitRes, err = r.sessions.WaitForFinish(r.ctx, run.SessionID)
@@ -1301,6 +1366,8 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 	switch {
 	case err != nil:
 		status, summary, errText = protocol.ScheduleRunFailed, "", err.Error()
+	case overdue() && (waitRes.Canceled || waitRes.Session.Status == protocol.SessionStatusError):
+		status, summary, errText = protocol.ScheduleRunFailed, "", fmt.Sprintf("the run was stopped at its time limit of %s", protocol.FormatEveryDuration(sc.TimeLimit()))
 	case waitRes.Session.Status == protocol.SessionStatusError:
 		status, summary, errText = protocol.ScheduleRunFailed, "", waitRes.Session.LastError
 	case waitRes.Canceled:
@@ -1321,6 +1388,16 @@ func (r *Runner) await(sc protocol.Schedule, run protocol.ScheduleRun, ops Works
 		}
 	}
 	r.finish(sc.ID, run, status, summary, errText, false)
+}
+
+// stopRun ends the work of a run at its time limit: its turn, or its wait for a usage limit to reset.
+func (r *Runner) stopRun(sessionID string) {
+	if _, waiting := r.sessions.PendingResume(sessionID); waiting {
+		no := false
+		_, _ = r.sessions.SetUsageLimit(protocol.SessionUsageLimitSetRequest{SessionID: sessionID, AutoResume: &no})
+		return
+	}
+	_ = r.sessions.Abort(sessionID)
 }
 
 // runNotified reports whether schedule_notify flagged the run while it was in flight.
@@ -1365,7 +1442,7 @@ func (r *Runner) finish(scheduleID string, run protocol.ScheduleRun, status, sum
 	if status != protocol.ScheduleRunSkipped {
 		sc.RunCount++
 	}
-	if !sc.Completed && (targetGone || (!run.Manual && r.shouldComplete(sc))) {
+	if !sc.Completed && (targetGone || r.ranOnce(sc, run) || (!run.Manual && r.shouldComplete(sc))) {
 		sc.Completed = true
 		sc.Deferred = nil
 		r.unregisterLocked(sc.ID)

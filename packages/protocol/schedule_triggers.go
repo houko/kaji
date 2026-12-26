@@ -159,8 +159,10 @@ func WebhookEventMatches(filters []string, event, action string) bool {
 	return false
 }
 
-// EventOnly reports a schedule without a cron expression or interval: it runs only when a trigger fires or it is run by hand.
-func (s Schedule) EventOnly() bool { return s.EveryMs <= 0 && strings.TrimSpace(s.Cron) == "" }
+// EventOnly reports a schedule without a cron expression, interval or time: it runs only when a trigger fires or it is run by hand.
+func (s Schedule) EventOnly() bool {
+	return s.EveryMs <= 0 && s.At == nil && strings.TrimSpace(s.Cron) == ""
+}
 
 // HasTrigger reports whether a webhook or PR trigger can start the schedule.
 func (s Schedule) HasTrigger() bool { return s.Webhook != nil || s.PRTrigger != nil }

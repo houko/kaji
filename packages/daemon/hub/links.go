@@ -263,6 +263,9 @@ func (m *LinkManager) run(ctx context.Context, l *hostLink) {
 			}
 			continue
 		}
+		if credential := cli.ServerInfo().IssuedCredential; credential != "" {
+			m.keepCredential(l, credential)
+		}
 		if fatal := m.checkIdentity(l, cli.ServerInfo()); fatal != "" {
 			_ = cli.Close()
 			l.set(LinkError, fatal)
@@ -337,6 +340,28 @@ func (m *LinkManager) connect(ctx context.Context, h protocol.ConnectedHost, onD
 		return nil, err
 	}
 	return cli, nil
+}
+
+// keepCredential replaces the pairing invitation a host was added with by the credential the host issued for it, because an invitation works once and the link has to come back.
+func (m *LinkManager) keepCredential(l *hostLink, credential string) {
+	cfg := l.config()
+	h, ok := m.storedHost(cfg.ID)
+	if !ok || h.AuthToken != cfg.AuthToken {
+		// The host was removed or got another credential while the link dialed.
+		return
+	}
+	h.AuthToken = credential
+	// Saved first: should Sync run in between, it starts the link again with the credential and not with the used invitation.
+	_, err := m.store.SaveConnectedHost(h)
+	l.mu.Lock()
+	l.cfg.AuthToken = credential
+	l.mu.Unlock()
+	if err != nil {
+		return
+	}
+	if hosts, err := m.store.ListConnectedHosts(); err == nil {
+		m.index.Store(buildHostIndex(hosts))
+	}
 }
 
 // checkIdentity pins the destination serverId on first contact and returns a non-empty error for self, duplicate or changed identities.
