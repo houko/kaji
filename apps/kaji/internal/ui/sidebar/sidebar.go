@@ -373,11 +373,11 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	sh := app.Shell
 	wsID := core.Untracked(cx, item).ID
 	isSelected := func() bool { return lv.idx.isSelected(wsID) }
-	isPicked := core.NewMemo(cx, func() bool { return lv.idx.isPicked(wsID) }).Get
+	isPicked := lv.idx.pickedFor(cx, wsID)
 	isCursor := func() bool { return lv.idx.isCursor(wsID) }
 
 	// The status glyph shows the workspace's place in the attention ranking, by shape and color: an unread finish shows a green check until read, a read workspace an empty circle.
-	summary := core.NewMemo(cx, func() wsSessionSummary { return lv.idx.summaryFor(wsID) }).Get
+	summary := lv.idx.summaryFor(cx, wsID)
 	bucket := core.NewMemo(cx, func() string { return summary().bucket }).Get
 	kind := core.NewMemo(cx, func() state.AttentionKind {
 		return kindFromSummaryNow(item(), summary())
@@ -445,7 +445,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			return s
 		},
 		Children: []core.Node{
-			rowTint(cx, app, item),
+			rowTint(cx, lv.idx, item),
 			lead,
 			core.View{
 				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2},
@@ -507,7 +507,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	if nest != nil {
 		trigger = treeRow(cx, app, item, nest, trigger)
 	}
-	trigger = withLabelChips(cx, app, item, nest, trigger)
+	trigger = withLabelChips(cx, app, lv.idx, item, nest, trigger)
 	// The row's session can be dragged onto the composer to mention it, and the row onto the chat's right edge to open the workspace's most recent session in the split (its menu's Add to split does the same); on compact screens the sidebar is a sheet over the composer and there is no split, so the row only scrolls.
 	menu := ui.ContextMenu{Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 		return core.Group(rowMenu(cx, app, item, bucket, summary, lv.idx))
@@ -601,7 +601,7 @@ func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 					}},
 					core.Show{
 						When: sh.SidebarShowSource.Get,
-						Then: func(cx *core.Scope) core.Node { return provenanceBadge(cx, app, item, idx, quiet) },
+						Then: func(cx *core.Scope) core.Node { return provenanceBadge(cx, app, item, summary, quiet) },
 					},
 					core.Show{When: app.MultiHost, Then: func(cx *core.Scope) core.Node {
 						return core.Text{TestID: "ws-owner-" + item().ID, ContentFunc: app.ActiveHostName, MaxLines: 1, Style: core.Style{FontSize: 11, MaxWidth: core.Pt(88)}, StyleFunc: theme.Colored(colors.Muted)}

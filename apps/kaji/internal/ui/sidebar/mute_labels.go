@@ -14,8 +14,8 @@ import (
 const rowTextInset = 8 + 14 + 8
 
 // withLabelChips puts the workspace's labels under its row, lined up with the row's text, as chips that filter the sidebar when pressed. They sit beside the row button rather than in it, so a chip press never also opens the workspace.
-func withLabelChips(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, nest func() treeSlot, trigger core.Node) core.Node {
-	labels := func() []protocol.WorkspaceLabel { return app.WorkspaceLabels(item()) }
+func withLabelChips(cx *core.Scope, app *state.AppState, idx *sidebarIndex, item func() protocol.Workspace, nest func() treeSlot, trigger core.Node) core.Node {
+	labels := func() []protocol.WorkspaceLabel { return idx.labelsFor(item()) }
 	return core.View{
 		Style: core.Style{MinWidth: core.Pt(0)},
 		Children: []core.Node{
@@ -45,8 +45,8 @@ func withLabelChips(cx *core.Scope, app *state.AppState, item func() protocol.Wo
 }
 
 // rowTint marks a workspace given a color (its own or its project's) with a thin bar of it along the row's leading edge, outside the row's three places.
-func rowTint(cx *core.Scope, app *state.AppState, item func() protocol.Workspace) core.Node {
-	tint := func() string { return app.WorkspaceTint(item()) }
+func rowTint(cx *core.Scope, idx *sidebarIndex, item func() protocol.Workspace) core.Node {
+	tint := func() string { return idx.tintFor(item()) }
 	return core.Show{
 		When: func() bool { return tint() != "" },
 		Then: func(cx *core.Scope) core.Node {

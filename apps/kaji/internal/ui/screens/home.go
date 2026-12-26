@@ -157,6 +157,7 @@ func homeBody(cx *core.Scope, app *state.AppState, dispatchOpen bool) core.Node 
 		})
 	})
 	cx.Cleanup(func() { app.Home.DetailShown.Set(false) })
+	tallWindow := core.NewMemo(cx, func() bool { return cx.Env().Window().Height > 740 })
 	return core.View{
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
@@ -168,12 +169,11 @@ func homeBody(cx *core.Scope, app *state.AppState, dispatchOpen bool) core.Node 
 						return DispatchBar(cx, app, !app.CompactLayout.GetUntracked())
 					}, Else: func(cx *core.Scope) core.Node {
 						return motion.Button{TestID: "plaza-letter", LabelFunc: func() string { return locales.HomeDispatch(cx) }, OnPress: func(core.PressEvent) { app.Home.Show(true) }, Style: core.Style{AlignSelf: core.AlignCenter, AlignItems: core.AlignCenter, Gap: 4, Padding: core.Symmetric(10, 36), CornerRadius: 28, Hover: &core.Style{Background: core.RGBA(0x52decc, .1)}}, Children: []core.Node{
-							core.Dynamic(func(cx *core.Scope) core.Node {
-								if cx.Env().Window().Height > 740 {
-									return motion.Dial(cx, "commission")
-								}
-								return motion.Miniature("commission", 144, 112)
-							}),
+							core.Show{
+								When: tallWindow.Get,
+								Then: func(cx *core.Scope) core.Node { return motion.Dial(cx, "commission") },
+								Else: func(*core.Scope) core.Node { return motion.Miniature("commission", 144, 112) },
+							},
 							core.View{Style: core.Style{Direction: core.Row, Gap: 10, AlignItems: core.AlignCenter, Background: motion.Gilt(), CornerRadius: 24, Padding: core.Symmetric(10, 28)}, Children: []core.Node{theme.Icon(lucide.Send, 18, motion.Deep), theme.Textf(func() string { return locales.HomeDispatch(cx) }, 16, ui.Semibold, motion.Deep)}},
 						}}
 					}},
@@ -219,6 +219,8 @@ func dispatchBar(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus, 
 	h := app.Home
 	colors := ui.ColorsOf(cx)
 	focused := core.NewSignal(cx, false)
+	sendDisabled := core.NewMemo(cx, func() bool { return h.Project() == nil || h.Uploading() || strings.TrimSpace(h.Draft()) == "" })
+	hasAttachments := core.NewMemo(cx, func() bool { return len(h.Attachments()) > 0 || h.Uploading() })
 	// The task is what a user types while nothing has the keyboard.
 	cx.FocusOnTyping(ref)
 	large := workspace.NewLargeEditor(cx, h.Draft, func() string { return "" })
@@ -279,9 +281,9 @@ func dispatchBar(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus, 
 						PlaceholderFunc:    func() string { return locales.HomeDispatchPlaceholder(cx) },
 						SendLabelFunc:      func() string { return locales.HomeDispatch(cx) },
 						OnSend:             func() { dispatch(false) },
-						SendDisabled:       func() bool { return h.Project() == nil || h.Uploading() || strings.TrimSpace(h.Draft()) == "" },
+						SendDisabled:       sendDisabled.Get,
 						OnPaste:            h.Paste, OnDropFiles: h.DropFiles,
-						HasAttachments: func() bool { return len(h.Attachments()) > 0 || h.Uploading() },
+						HasAttachments: hasAttachments.Get,
 						Attachments: func(cx *core.Scope) core.Node {
 							return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: []core.Node{
 								core.Each(h.Attachments, state.AttachmentKey, func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
@@ -672,6 +674,7 @@ func homeList(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return ""
 	})
+	snoozeOpen := core.NewSelector(cx, h.SnoozeMenu.Get)
 	return core.Scroll{
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 		Children: []core.Node{
@@ -716,7 +719,7 @@ func homeList(cx *core.Scope, app *state.AppState) core.Node {
 								return motion.Action{TestID: "home-show-new", Variant: ui.ButtonGhost, Size: ui.SizeSmall, TextFunc: func() string { return locales.HomeNewWhileFrozen(cx, h.PendingWhileFrozen()) }, OnPress: func() { h.Freeze(state.FreezePointer|state.FreezeFocus, false); h.FocusDispatch.Set(true) }}
 							}},
 							core.EachFunc(h.Sections.Get, func(s state.HomeSectionView) string { return s.Key }, equalHomeSectionView, func(cx *core.Scope, sec func() state.HomeSectionView, _ func() int) core.Node {
-								return homeSection(cx, app, sec, projectNames.Get, isSelected)
+								return homeSection(cx, app, sec, projectNames.Get, isSelected, snoozeOpen)
 							}),
 						},
 					},
@@ -845,7 +848,7 @@ func homeSectionTitle(cx *core.Scope, key string) string {
 }
 
 // homeSection is a section's header, which opens and collapses it, and its rows; an empty Needs you says all is clear.
-func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSectionView, projectNames func() map[string]string, isSelected func(string) bool) core.Node {
+func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSectionView, projectNames func() map[string]string, isSelected, snoozeOpen func(string) bool) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
 	key := sec().Key
@@ -922,7 +925,7 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 				},
 			},
 			core.EachFunc(func() []state.HomeRow { return sec().Rows }, func(r state.HomeRow) string { return r.Key }, equalHomeRow, func(cx *core.Scope, row func() state.HomeRow, _ func() int) core.Node {
-				return homeRow(cx, app, row, projectNames, isSelected)
+				return homeRow(cx, app, row, projectNames, isSelected, snoozeOpen)
 			}),
 			core.Show{
 				When: func() bool { return sec().More > 0 },
@@ -946,7 +949,7 @@ func homeSection(cx *core.Scope, app *state.AppState, sec func() state.HomeSecti
 }
 
 // homeRow is one row: the status glyph, the workspace and what it waits on, the toggle of its other sessions' sub-rows, and the actions that answer, finish or snooze it in place. Pressing it selects it for the keys and the detail pane; in a compact window, which has no detail pane, and on a phone at any width, it opens the row, and a phone's rows never show as selected. A long press, or a secondary click, opens its menu.
-func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, projectNames func() map[string]string, isSelected func(string) bool) core.Node {
+func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, projectNames func() map[string]string, isSelected, snoozeOpen func(string) bool) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
 	key := row().Key
@@ -1099,7 +1102,7 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 				When: func() bool { return !compact() },
 				Then: func(cx *core.Scope) core.Node { return homeRowDecisions(cx, app, row, false) },
 			},
-			homeRowManage(cx, app, row),
+			homeRowManage(cx, app, row, snoozeOpen),
 			core.Show{
 				When: compact,
 				Then: func(cx *core.Scope) core.Node { return homeRowDecisions(cx, app, row, true) },
@@ -1228,7 +1231,7 @@ func homeRowDecisions(cx *core.Scope, app *state.AppState, row func() state.Home
 }
 
 // homeRowManage finishes, snoozes or opens a row in place: Done and Snooze for a workspace row, then Open. A phone keeps Done for a ready row and Snooze, at a size a finger hits, and the row itself opens it.
-func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow) core.Node {
+func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow, snoozeOpen func(string) bool) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
 	key := row().Key
@@ -1240,7 +1243,7 @@ func homeRowManage(cx *core.Scope, app *state.AppState, row func() state.HomeRow
 		return motion.Menu{
 			TestID:    "home-snooze-" + key,
 			LabelFunc: func() string { return locales.InboxSnooze(cx) },
-			Open:      func() bool { return h.SnoozeMenu.Get() == wsID && !row().Sub },
+			Open:      func() bool { return snoozeOpen(wsID) && !row().Sub },
 			OnOpenChange: func(o bool, _ base.Reason) {
 				if o {
 					h.SnoozeMenu.Set(wsID)
