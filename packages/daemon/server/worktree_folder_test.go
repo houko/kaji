@@ -61,7 +61,7 @@ func TestWorktreesGoToTheChosenFolder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	made, err := h.cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: proj.ID, Kind: protocol.WorkspaceKindWorktree, WorktreeSlug: "review-7", BaseBranch: "main"})
+	made, err := h.cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{ProjectID: proj.ID, CreateWorktree: true, WorktreeSlug: "review-7", BaseBranch: "main"})
 	if err != nil {
 		t.Fatal(err)
 	}
