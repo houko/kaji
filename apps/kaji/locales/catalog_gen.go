@@ -354,6 +354,7 @@ var Parameters = map[string][]string{
 	"BoardCardOpenIssue":                {"ref"},
 	"BoardGithubProjectOpen":            {"project"},
 	"BoardGithubProjectFailed":          {"error_"},
+	"ArenaKept":                         {"kept", "entered"},
 	"ArenaLaunched":                     {"count"},
 	"McpWorks":                          {"count"},
 	"McpFindShort":                      {"count"},
@@ -1024,6 +1025,7 @@ type Translation struct {
 	BoardCardOpenIssue                func(ref string) string
 	BoardGithubProjectOpen            func(project string) string
 	BoardGithubProjectFailed          func(error_ string) string
+	ArenaKept                         func(kept string, entered string) string
 	ArenaLaunched                     func(count int) string
 	McpWorks                          func(count int) string
 	McpFindShort                      func(count string) string
@@ -2677,6 +2679,12 @@ const (
 	textArenaPromptPlaceholder
 	textArenaAddSlot
 	textArenaLaunchBtn
+	textArenaCheck
+	textArenaCheckPlaceholder
+	textArenaCheckRunning
+	textArenaCheckPassed
+	textArenaCheckFailed
+	textArenaCheckAgain
 	textWorkspaceEnvSaved
 	textBrowserDesignMode
 	textBrowserDesignHint
@@ -6706,6 +6714,12 @@ var keyOfText = [numTexts]string{
 	"arenaPromptPlaceholder",
 	"arenaAddSlot",
 	"arenaLaunchBtn",
+	"arenaCheck",
+	"arenaCheckPlaceholder",
+	"arenaCheckRunning",
+	"arenaCheckPassed",
+	"arenaCheckFailed",
+	"arenaCheckAgain",
 	"workspaceEnvSaved",
 	"browserDesignMode",
 	"browserDesignHint",
@@ -10733,6 +10747,12 @@ Base workspace / repository
 Describe the feature or fix to race across parallel worktree sessions…
 Add lane
 Launch Parallel Lanes
+Check
+A command that must pass, such as make test
+Checking
+Check passed
+Check failed
+Check again
 Saved workspace environment
 Design Mode
 Click any element in the page to capture its selector, HTML, and computed CSS for your session.
@@ -14760,6 +14780,12 @@ CLI で作成されたものを隠す
 複数のセッションで並列検証したいタスクを入力…
 レーンを追加
 並列レーンを起動
+チェック
+成功すべきコマンド（例：make test）
+チェック中
+チェック成功
+チェック失敗
+もう一度チェック
 ワークスペースの環境変数を保存しました
 デザインモード
 ページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してセッションに送れます。
@@ -18787,6 +18813,12 @@ GitHub 项目
 输入要让多个并行会话同时攻关的需求或修复任务…
 添加赛道
 并发启动所有赛道
+检查
+必须通过的命令，例如 make test
+检查中
+检查通过
+检查未通过
+重新检查
 已保存工作区环境变量
 设计模式
 点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给会话。
@@ -21901,6 +21933,7 @@ func init() {
 		i18n.MessageSpec{Key: "boardCardOpenIssue", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "boardGithubProjectOpen", Params: []i18n.Param{{Name: "project", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "boardGithubProjectFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "arenaKept", Params: []i18n.Param{{Name: "kept", Kind: i18n.ParamString}, {Name: "entered", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "arenaLaunched", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "mcpWorks", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "mcpFindShort", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
@@ -22955,6 +22988,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BoardGithubProjectFailed != nil {
 		s.BoardGithubProjectFailed = t.BoardGithubProjectFailed
+	}
+	if t.ArenaKept != nil {
+		s.ArenaKept = t.ArenaKept
 	}
 	if t.ArenaLaunched != nil {
 		s.ArenaLaunched = t.ArenaLaunched
@@ -42151,6 +42187,95 @@ func ArenaLaunchBtn(cx *core.Scope) string { return textFor(cx, textArenaLaunchB
 
 // ArenaLaunchBtn is the package's ArenaLaunchBtn in the language of msgs.
 func (msgs Messages) ArenaLaunchBtn() string { return msgs.text(textArenaLaunchBtn) }
+
+// ArenaCheck says "Check"
+// in the language the app shows under cx.
+func ArenaCheck(cx *core.Scope) string { return textFor(cx, textArenaCheck) }
+
+// ArenaCheck is the package's ArenaCheck in the language of msgs.
+func (msgs Messages) ArenaCheck() string { return msgs.text(textArenaCheck) }
+
+// ArenaCheckPlaceholder says "A command that must pass, such as make test"
+// in the language the app shows under cx.
+func ArenaCheckPlaceholder(cx *core.Scope) string { return textFor(cx, textArenaCheckPlaceholder) }
+
+// ArenaCheckPlaceholder is the package's ArenaCheckPlaceholder in the language of msgs.
+func (msgs Messages) ArenaCheckPlaceholder() string { return msgs.text(textArenaCheckPlaceholder) }
+
+// ArenaCheckRunning says "Checking"
+// in the language the app shows under cx.
+func ArenaCheckRunning(cx *core.Scope) string { return textFor(cx, textArenaCheckRunning) }
+
+// ArenaCheckRunning is the package's ArenaCheckRunning in the language of msgs.
+func (msgs Messages) ArenaCheckRunning() string { return msgs.text(textArenaCheckRunning) }
+
+// ArenaCheckPassed says "Check passed"
+// in the language the app shows under cx.
+func ArenaCheckPassed(cx *core.Scope) string { return textFor(cx, textArenaCheckPassed) }
+
+// ArenaCheckPassed is the package's ArenaCheckPassed in the language of msgs.
+func (msgs Messages) ArenaCheckPassed() string { return msgs.text(textArenaCheckPassed) }
+
+// ArenaCheckFailed says "Check failed"
+// in the language the app shows under cx.
+func ArenaCheckFailed(cx *core.Scope) string { return textFor(cx, textArenaCheckFailed) }
+
+// ArenaCheckFailed is the package's ArenaCheckFailed in the language of msgs.
+func (msgs Messages) ArenaCheckFailed() string { return msgs.text(textArenaCheckFailed) }
+
+// ArenaCheckAgain says "Check again"
+// in the language the app shows under cx.
+func ArenaCheckAgain(cx *core.Scope) string { return textFor(cx, textArenaCheckAgain) }
+
+// ArenaCheckAgain is the package's ArenaCheckAgain in the language of msgs.
+func (msgs Messages) ArenaCheckAgain() string { return msgs.text(textArenaCheckAgain) }
+
+// ArenaKept says "kept {kept} of {entered}"
+// in the language the app shows under cx.
+func ArenaKept(cx *core.Scope, kept string, entered string) string {
+	return For(cx).ArenaKept(kept, entered)
+}
+
+// ArenaKept is the package's ArenaKept in the language of msgs.
+func (msgs Messages) ArenaKept(kept string, entered string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ArenaKept(kept, entered))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "arenaKept", kept, entered); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ArenaKept; f != nil {
+					return f(kept, entered)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "arenaKept", kept, entered); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ArenaKept; f != nil {
+					return f(kept, entered)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "kept " + msgs.arg(kept) + " of " + msgs.arg(entered)
+		case "ja":
+			return entered + " 回中 " + kept + " 回採用"
+		case "zh-Hans":
+			return "参加 " + entered + " 次，采用 " + kept + " 次"
+		}
+	}
+}
 
 // ArenaLaunched says "{count, plural, one {Launched # parallel worktree lane} other {Launched # parallel worktree lanes}}"
 // in the language the app shows under cx.

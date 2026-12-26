@@ -16,6 +16,8 @@ import (
 // arenaForm is what the arena launcher and its phone sheet share.
 type arenaForm struct {
 	base, prompt *core.Signal[string]
+	check        *core.Signal[string]
+	checks       func() bool
 	slots        func() []arenaSlotDraft
 	workspaces   func() []protocol.Workspace
 	providers    func() []protocol.ProviderSnapshotEntry
@@ -48,6 +50,9 @@ func arenaSheet(cx *core.Scope, app *state.AppState, f arenaForm) core.Node {
 	}
 	return phone.Sheet{TestID: "arena-launcher-dialog", Open: app.ArenaLauncherOpen.Get, OnClose: func() { app.ArenaLauncherOpen.Set(false) }, Title: func() string { return locales.ArenaTitle(cx) }, Children: []core.Node{
 		sheetPart(phone.Field{TestID: "arena-prompt-input", Multiline: true, Value: f.prompt.Get, OnChange: f.prompt.Set, Placeholder: func() string { return locales.ArenaPromptPlaceholder(cx) }}),
+		core.Show{When: f.checks, Then: func(cx *core.Scope) core.Node {
+			return sheetPart(phone.Field{TestID: "arena-check-input", Exact: true, Value: f.check.Get, OnChange: f.check.Set, Placeholder: func() string { return locales.ArenaCheckPlaceholder(cx) }})
+		}},
 		sheetPick{TestID: "arena-base", Icon: lucide.FolderGit2, Text: func() string { return locales.ShareWorkspace(cx) }, Options: bases, Value: f.base.Get, OnChange: f.base.Set},
 		phone.Hairline(cx, phone.LabelEdge),
 		core.Each(f.slots, func(s arenaSlotDraft) string { return s.ID }, func(cx *core.Scope, s func() arenaSlotDraft, _ func() int) core.Node {

@@ -2685,6 +2685,20 @@ arenaAddSlot:
   message: 添加赛道
 arenaLaunchBtn:
   message: 并发启动所有赛道
+arenaCheck:
+  message: "检查"
+arenaCheckPlaceholder:
+  message: "必须通过的命令，例如 make test"
+arenaCheckRunning:
+  message: "检查中"
+arenaCheckPassed:
+  message: "检查通过"
+arenaCheckFailed:
+  message: "检查未通过"
+arenaCheckAgain:
+  message: "重新检查"
+arenaKept:
+  message: "参加 {entered} 次，采用 {kept} 次"
 arenaLaunched:
   message: "{count, plural, other {已并发启动 # 条赛道}}"
 workspaceEnvSaved:

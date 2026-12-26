@@ -283,6 +283,9 @@ type Daemon struct {
 	// webhookTests are the test deliveries that are on their way, by delivery id.
 	webhookTests sync.Map // string -> chan protocol.HookDelivery
 
+	// arenaChecks judges the entries of arenas with their check command.
+	arenaChecks *arenaChecks
+
 	mu         sync.RWMutex
 	clients    map[string]*wsClient
 	clientSnap atomic.Pointer[[]*wsClient]
@@ -627,6 +630,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.startLocks()
 	d.scheduleSnoozeWake()
 	d.wireWorkflowHooks()
+	d.arenaChecks = startArenaChecks(d)
 	d.gc = newCollector(cfgMgr.HomeDir())
 	d.startEventHooks()
 	// It reports merged pull requests as events.
@@ -901,6 +905,9 @@ func (d *Daemon) Close() {
 	}
 	if d.unsubHook != nil {
 		d.unsubHook()
+	}
+	if d.arenaChecks != nil {
+		d.arenaChecks.close()
 	}
 	if d.unsubAwake != nil {
 		d.unsubAwake()
@@ -1394,6 +1401,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			TimelineFreshnessCheck:   true,
 			WholeTurnTimeline:        true,
 			ScheduleOnce:             true,
+			ArenaChecks:              true,
 			DaemonLifecycle:          true,
 			StudioProfile:            true,
 			WebhookLog:               true,

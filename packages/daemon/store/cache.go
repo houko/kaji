@@ -919,6 +919,11 @@ func cloneWorkspace(w protocol.Workspace) protocol.Workspace {
 		cp := *w.UntrustedSource
 		w.UntrustedSource = &cp
 	}
+	if w.ArenaCheck != nil {
+		cp := *w.ArenaCheck
+		cp.FinishedAt = cloneTimePtr(cp.FinishedAt)
+		w.ArenaCheck = &cp
+	}
 	if w.CheckoutStatus != nil {
 		cs := *w.CheckoutStatus
 		if cs.ConflictFiles != nil {

@@ -188,6 +188,17 @@ func settingsArenaLane(cx *core.Scope, app *state.AppState, lane func() protocol
 				count("+", func(st *protocol.CheckoutStatus) int { return st.Additions }, colors.AddText),
 				count("−", func(st *protocol.CheckoutStatus) int { return st.Deletions }, colors.DelText),
 			}},
+			core.Show{When: func() bool { text, _ := arenaCheckBadge(cx, lane().ArenaCheck); return text != "" }, Then: func(cx *core.Scope) core.Node {
+				return phone.Label(func() string { text, _ := arenaCheckBadge(cx, lane().ArenaCheck); return text }, phone.TypeMeta, func() core.Color {
+					switch _, v := arenaCheckBadge(cx, lane().ArenaCheck); v {
+					case ui.BadgeSuccess:
+						return colors.AddText()
+					case ui.BadgeDanger:
+						return colors.DelText()
+					}
+					return colors.Faint()
+				}, 1)
+			}},
 		),
 		phone.TextAction(cx, "arena-adopt-"+id, func() string { return locales.PhSpaceKeep(cx) }, func() { app.AdoptArenaWinner(id, true) }),
 	}}
