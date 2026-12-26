@@ -7,7 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// Kaji's own mark: a K whose arms meet half a ship's helm (kaji, 舵). The app icon sources are assets/kaji-icon-*.svg.
+// Kaji's own mark: the winged K of the app icon without its tile, in the colors of assets/wings/ice.svg on light surfaces and midnight.svg on dark ones.
 var (
 	//go:embed brand/kaji-mark-light.svg
 	kajiMarkLightSVG []byte

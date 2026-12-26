@@ -58,6 +58,8 @@ type PlacementReceipt struct {
 	BaseBranch string `json:"baseBranch,omitempty"`
 	// Why says why the host was chosen.
 	Why string `json:"why,omitempty"`
+	// TaskLabels are the labels the session got for the task ledger.
+	TaskLabels map[string]string `json:"taskLabels,omitempty"`
 	// HostRules are the rules the host was chosen by. A key that comes back with other rules asks for other work.
 	protocol.HostRules
 }

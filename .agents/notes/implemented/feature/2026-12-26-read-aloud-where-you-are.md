@@ -12,6 +12,8 @@ Status: implemented
 - The sound comes from the device the app runs on. Where the host has the voice service that the user set up, the host makes the parts, two ahead of the one that plays. Else NSGo's `Scope.Speak` says them in the device's own voice, and the text does not leave the device.
 - A device without a voice, such as Linux without speech-dispatcher, still asks the host as before.
 - `AppState.ReadingAloud` names the message that is read, and its action turns into "Stop reading". Reading another reply, or the voice of voice mode, takes its place.
+- Leaving the conversation stops the voice: another session, another page, a session that is archived or deleted, or going back to the list on a phone. A tool of the same workspace over the conversation does not, so a reply can be heard while its changes are read.
+- The app's scope speaks, not the button that was pressed: that one goes away as soon as the reading begins.
 
 ## Alternatives considered
 

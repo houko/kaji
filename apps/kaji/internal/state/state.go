@@ -996,6 +996,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.checkAfterWake(cx)
 
 	s.Shell = newShellUIState(cx, s)
+	s.watchReading(cx)
 	s.watchTerminalDesk(cx)
 	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)

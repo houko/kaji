@@ -10,7 +10,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
-// BrandMark checks Kaji's helm mark replaces the old K tile in the sidebar header, on Home's empty state and as the demo session's provider mark, in both appearances.
+// BrandMark checks Kaji's wing mark shows in the sidebar header, on Home's empty state and as the demo session's provider mark, in both appearances.
 func BrandMark(t *testing.T) {
 	for _, appearance := range []string{"light", "dark"} {
 		t.Run(appearance, func(t *testing.T) {

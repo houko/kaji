@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -67,6 +68,26 @@ func (s *AppState) readAloud(key, text string) {
 	default:
 		s.endReading(ctx, core.SpeakUnavailable)
 	}
+}
+
+// watchReading stops the voice once the conversation it reads from is left, as the button that stops it is gone then.
+func (s *AppState) watchReading(cx *core.Scope) {
+	cx.Effect(func() {
+		if sessionID, _, ok := strings.Cut(s.ReadingAloud.Get(), "\x00"); ok && !s.conversationOpen(sessionID) {
+			cx.Untrack(s.StopAudioPlayback)
+		}
+	})
+}
+
+// conversationOpen reports whether the conversation of session id is on screen or behind a tool of its workspace (tracked).
+func (s *AppState) conversationOpen(id string) bool {
+	if a := s.Session(id); a == nil || a.Archived {
+		return false
+	}
+	if s.CompactLayout.Get() {
+		return s.SelectedSessionID.Get() == id && slices.ContainsFunc(s.Shell.PhoneRoutes(), PhoneRoute.ofWorkspace)
+	}
+	return s.ActiveNav.Get() == NavWorkspace && (s.SelectedSessionID.Get() == id || s.SessionSplitVisible() && s.SplitSessionID.Get() == id)
 }
 
 // endReading is called once the reading ctx belongs to has ended by itself. It does nothing after another began or it was stopped.

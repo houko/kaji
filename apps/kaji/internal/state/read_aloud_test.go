@@ -12,7 +12,14 @@ func TestReadAloudOnTheDevice(t *testing.T) {
 	app, s, d := startSurfaceApp(t)
 	app.SetEnvironment(core.Environment{Speak: true, Locale: "en", Idiom: core.IdiomDesktop})
 	app.Settle()
-	key := SpokenKey("session-a", "reply")
+	s.Sessions.Set([]protocol.SessionSnapshot{{ID: "session-a", WorkspaceID: "a", Status: protocol.SessionStatusIdle}, {ID: "session-b", WorkspaceID: "a", Status: protocol.SessionStatusIdle}})
+	open := func() {
+		s.ActiveNav.Set(NavWorkspace)
+		s.SelectedSessionID.Set("session-a")
+		app.Settle()
+	}
+	open()
+	key, other := SpokenKey("session-a", "reply"), SpokenKey("session-a", "other")
 
 	s.ToggleReadAloud(key, "## テスト\n\n全部通りました。`make` で確認できます。")
 	app.Settle()
@@ -42,15 +49,39 @@ func TestReadAloudOnTheDevice(t *testing.T) {
 	// Another reply takes the place of the one being read.
 	s.ToggleReadAloud(key, "First. Second.")
 	app.Settle()
-	s.ToggleReadAloud("other", "Third.")
+	s.ToggleReadAloud(other, "Third.")
 	app.Settle()
-	if u := app.Speaking(); u == nil || u.Text != "Third." || s.ReadingAloud.GetUntracked() != "other" {
+	if u := app.Speaking(); u == nil || u.Text != "Third." || s.ReadingAloud.GetUntracked() != other {
 		t.Errorf("the voice says %+v", u)
+	}
+	if first := app.Spoken[3]; !first.Stopped {
+		t.Error("the reply before it is still being read")
 	}
 	app.FinishSpeaking(core.SpeakLanguageUnavailable)
 	app.WaitFor("text:This device has no voice for this language", 5*time.Second)
 	if s.VoiceSpeaking.GetUntracked() {
 		t.Error("a voice that failed counts as speaking")
+	}
+
+	// Leaving the conversation stops the voice, and a tool of its workspace over it does not.
+	for name, leave := range map[string]func(){
+		"another session":   func() { s.SelectedSessionID.Set("session-b") },
+		"another page":      func() { s.ActiveNav.Set(NavHome) },
+		"a deleted session": func() { s.Sessions.Set(nil) },
+	} {
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "session-a", WorkspaceID: "a"}, {ID: "session-b", WorkspaceID: "a"}})
+		open()
+		s.ToggleReadAloud(key, "First. Second.")
+		s.ActivePane.Set(PaneDiff)
+		app.Settle()
+		if app.Speaking() == nil {
+			t.Fatalf("%s: the voice does not go on beside the changes", name)
+		}
+		leave()
+		app.Settle()
+		if app.Speaking() != nil || s.ReadingAloud.GetUntracked() != "" || s.VoiceSpeaking.GetUntracked() {
+			t.Errorf("%s: the voice goes on", name)
+		}
 	}
 	if n := d.times(protocol.MsgSpeechSynthesizeReq); n != 0 {
 		t.Errorf("the text left the device %d times", n)
