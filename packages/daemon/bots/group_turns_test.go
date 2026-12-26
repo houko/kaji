@@ -438,3 +438,19 @@ func TestGroupTurnThatFollowsAnotherIsAnsweredToo(t *testing.T) {
 		t.Fatalf("reply = %+v", m)
 	}
 }
+
+func TestSilentPartsStayOutOfTheGroup(t *testing.T) {
+	f := newGroupFixture(t, func(ctx context.Context, prompt string) string {
+		if echoTrigger("first-question", "second-question")(ctx, prompt) == "reply to first-question" {
+			return "[PASS][PASS][PASS]"
+		}
+		return "[PASS]The build is green.[PASS]"
+	})
+	g, _ := f.group(t, "Ann")
+	f.send(t, g.ID, "first-question")
+	receive(t, f.settled, "end of the silent turn")
+	f.send(t, g.ID, "second-question")
+	if m := receive(t, f.messages, "answer to the second question"); m.Content != "The build is green." {
+		t.Fatalf("the group got %q", m.Content)
+	}
+}

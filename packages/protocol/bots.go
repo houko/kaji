@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 // Orca Bots RPC message types and real-time events.
@@ -623,16 +625,70 @@ type BotGroupFileDeleteRequest struct {
 	Name    string `json:"name"`
 }
 
-// IsGroupPassReply reports whether a bot returned a silent [PASS] sentinel to skip posting in auto routing mode.
+// IsGroupPassReply reports whether a bot returned nothing but the silent [PASS] sentinel to skip posting in auto routing mode. A turn with several messages can hold it several times.
 func IsGroupPassReply(text string) bool {
-	s := strings.TrimSpace(text)
-	s = strings.Trim(s, "`*_~.!\"' ")
-	switch strings.ToUpper(s) {
-	case "[PASS]", "PASS", "[SKIP]", "NO_REPLY", "[NO_REPLY]":
-		return true
-	default:
+	const around = "`*_~.!\"' \t\r\n"
+	s := strings.ToUpper(strings.Trim(text, around))
+	if s == "" {
 		return false
 	}
+	for s != "" {
+		rest, ok := s, false
+		for _, mark := range append(silentMarks, "PASS") {
+			if rest, ok = strings.CutPrefix(s, mark); ok {
+				break
+			}
+		}
+		if !ok {
+			return false
+		}
+		s = strings.TrimLeft(rest, around)
+	}
+	return true
+}
+
+// silentMarks are the ways to write the sentinel that no sentence contains by chance.
+var silentMarks = []string{"[NO_REPLY]", "[PASS]", "[SKIP]", "NO_REPLY"}
+
+func silentMarkAt(s string) string {
+	for _, mark := range silentMarks {
+		if strings.HasPrefix(s, mark) {
+			return mark
+		}
+	}
+	return ""
+}
+
+// WithoutSilentParts leaves out the messages of a reply that are only the silent sentinel, and is empty when there is no other. The messages of a turn follow each other without a space, so a sentinel counts as one where the text before it is complete and the text after it starts anew. One inside a sentence stays.
+func WithoutSilentParts(text string) string {
+	text = strings.TrimSpace(text)
+	var parts []string
+	keep := func(s string) {
+		if s = strings.TrimSpace(s); s != "" {
+			parts = append(parts, s)
+		}
+	}
+	from := 0
+	for i := 0; i < len(text); {
+		mark := silentMarkAt(text[i:])
+		if mark == "" {
+			i++
+			continue
+		}
+		before, after := text[from:i], text[i+len(mark):]
+		first, last := strings.TrimSpace(before) == "", after == ""
+		prev, _ := utf8.DecodeLastRuneInString(before)
+		next, _ := utf8.DecodeRuneInString(after)
+		starts := first || strings.HasSuffix(before, "\n\n") || strings.ContainsRune(".!?。！？…)）]*", prev) || last && (prev == '\n' || unicode.IsLetter(prev) || unicode.IsDigit(prev))
+		ends := last || strings.HasPrefix(after, "\n\n") || first && next == '\n' || unicode.IsLetter(next) || unicode.IsDigit(next) || silentMarkAt(after) != ""
+		i += len(mark)
+		if starts && ends {
+			keep(before)
+			from = i
+		}
+	}
+	keep(text[from:])
+	return strings.Join(parts, "\n\n")
 }
 
 // BotGroupSendRequest posts a message to a bot group and wakes targeted member bots.

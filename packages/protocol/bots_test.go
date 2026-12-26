@@ -74,12 +74,40 @@ func TestBotGroupMentionsBroadcastAndDisplayNames(t *testing.T) {
 		t.Fatalf("MatchGroupMemberMentions = %v, want %v", gotDisplay, wantDisplay)
 	}
 
-	for _, pass := range []string{"[PASS]", "pass", "`[PASS]`", "NO_REPLY."} {
+	for _, pass := range []string{"[PASS]", "pass", "`[PASS]`", "NO_REPLY.", "NO_REPLYNO_REPLYNO_REPLY", "[PASS]\n\n`[PASS]`", "PASS PASS"} {
 		if !IsGroupPassReply(pass) {
 			t.Fatalf("expected IsGroupPassReply(%q) = true", pass)
 		}
 	}
-	if IsGroupPassReply("I will pass along the checklist shortly.") {
-		t.Fatal("normal sentence must not match IsGroupPassReply")
+	for _, said := range []string{"I will pass along the checklist shortly.", "PASSED", "[PASS] The answer is 4.", "", "..."} {
+		if IsGroupPassReply(said) {
+			t.Fatalf("expected IsGroupPassReply(%q) = false", said)
+		}
+	}
+}
+
+func TestWithoutSilentParts(t *testing.T) {
+	for text, want := range map[string]string{
+		"NO_REPLYNO_REPLYNO_REPLY":      "",
+		"[PASS]\n\n[PASS]":              "",
+		"NO_REPLYThe build is green.":   "The build is green.",
+		"The build is green.NO_REPLY":   "The build is green.",
+		"好的[PASS]":                      "好的",
+		"The build is green\n[PASS]":    "The build is green",
+		"One.[PASS]Two.":                "One.\n\nTwo.",
+		"One.[PASS][PASS]Two.":          "One.\n\nTwo.",
+		"One.\n\n[SKIP]\n\nTwo.":        "One.\n\nTwo.",
+		"The build is green.":           "The build is green.",
+		"Tests: 4 PASS":                 "Tests: 4 PASS",
+		"Reply with [PASS]":             "Reply with [PASS]",
+		"Reply with `[PASS]`":           "Reply with `[PASS]`",
+		"[PASS] keeps a bot silent.":    "[PASS] keeps a bot silent.",
+		"NO_REPLY_TIMEOUT is not set.":  "NO_REPLY_TIMEOUT is not set.",
+		"Example:\n```\n[PASS]\n```":    "Example:\n```\n[PASS]\n```",
+		"Bots say NO_REPLY to be quiet": "Bots say NO_REPLY to be quiet",
+	} {
+		if got := WithoutSilentParts(text); got != want {
+			t.Errorf("WithoutSilentParts(%q) = %q, want %q", text, got, want)
+		}
 	}
 }

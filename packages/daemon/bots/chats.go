@@ -451,6 +451,9 @@ func (s *Service) answerChat(ev session.TurnSettled) {
 		text = "Something went wrong. Kaji shows what happened."
 	case text == "":
 		text = "Done."
+	default:
+		// Empty when the bot chose to stay silent.
+		text = protocol.WithoutSilentParts(text)
 	}
 	if s.deps.RedactOutput != nil {
 		text = s.deps.RedactOutput(ev.Session.WorkspaceID, text)
@@ -460,7 +463,9 @@ func (s *Service) answerChat(ev session.TurnSettled) {
 	}
 	if run != nil {
 		s.stopTyping(run, ref)
-		s.sendChat(run, connID, to, text)
+		if text != "" {
+			s.sendChat(run, connID, to, text)
+		}
 	}
 }
 

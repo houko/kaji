@@ -1435,6 +1435,10 @@ func (s *Service) finalizeGroupTurn(ev session.TurnSettled, tr groupTurnTracker,
 	if tr.allowPass && protocol.IsGroupPassReply(replyText) {
 		return
 	}
+	// The sentinel is for Kaji alone: a turn that says it beside an answer, or in another mode, does not show it.
+	if replyText = protocol.WithoutSilentParts(replyText); replyText == "" {
+		return
+	}
 
 	members := s.loadGroupMembers(g)
 	mentions := protocol.MatchGroupMemberMentions(replyText, members)

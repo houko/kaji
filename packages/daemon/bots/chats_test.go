@@ -309,3 +309,21 @@ func TestTelegramTurnCutByRestart(t *testing.T) {
 		t.Errorf("answer = %v", m)
 	}
 }
+
+func TestTelegramSilentParts(t *testing.T) {
+	tg := newFakeTelegram(t)
+	f, b, _ := telegramBot(t, tg, func(p string) string {
+		if strings.Contains(p, "and the build?") {
+			return "NO_REPLYThe build is green.NO_REPLY"
+		}
+		return "NO_REPLYNO_REPLY"
+	}, protocol.BotConnector{})
+	allowTelegram(t, f, b, "@User7")
+	tg.write(7, 7, "thanks")
+	receive(t, f.settled, "end of the silent turn")
+	tg.silent(t)
+	tg.write(7, 7, "and the build?")
+	if m := tg.answer(t); m["text"] != "The build is green." {
+		t.Fatalf("answer = %v", m)
+	}
+}
