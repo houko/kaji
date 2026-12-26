@@ -103,4 +103,15 @@ func TurnLimitCard(t *testing.T) {
 	app.WaitFor("text:Time spent waiting for your answer", 3*time.Second)
 	app.Settle()
 	app.Screenshot("turn-limits/04-settings")
+
+	// Swarms are limited before anyone sets it, and only here or on the command line does that change.
+	app.ScrollIntoView("id:settings-limits-swarm-workers")
+	app.WaitFor("id:settings-limits >> text:32 tasks", 3*time.Second)
+	app.WaitFor("id:settings-limits >> text:8 workers", 3*time.Second)
+	app.Press("id:settings-limits-swarm-workers")
+	app.Press("id:settings-limits-swarm-workers-3")
+	app.WaitUntil(5*time.Second, func() bool { return d.Config().SwarmMaxWorkers == 16 })
+	app.WaitFor("id:settings-limits >> text:16 workers", 3*time.Second)
+	app.Settle()
+	app.Screenshot("turn-limits/05-swarm")
 }

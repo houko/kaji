@@ -121,6 +121,10 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 	if m.demoOverflow(req.SessionID, req.Prompt) {
 		return TurnResult{}, errors.New(demoContextOverflowed)
 	}
+	if err := m.runDemoOutage(ctx, req, sink); err != nil {
+		// A turn that already said something is only continued in a conversation the agent can resume.
+		return TurnResult{Persistence: &protocol.SessionPersistenceHandle{Provider: "demo", ProviderSessionID: "demo-" + req.SessionID}}, err
+	}
 
 	if text, err := m.runDemoCanvas(ctx, req, sink); err != nil {
 		return TurnResult{}, err

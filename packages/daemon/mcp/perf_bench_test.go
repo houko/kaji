@@ -10,10 +10,10 @@ import (
 	"testing"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/profiles"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -48,10 +48,10 @@ func benchPresetPrincipal(b *testing.B, preset protocol.MCPClientPreset) protoco
 		b.Fatal(err)
 	}
 	return protocol.AccessPrincipal{
-		ID:           "pr-" + string(preset),
-		Name:         string(preset),
-		Permissions:  perms,
-		Kind:         protocol.PrincipalKindMCPClient,
+		ID:             "pr-" + string(preset),
+		Name:           string(preset),
+		Permissions:    perms,
+		Kind:           protocol.PrincipalKindMCPClient,
 		MaxSessionMode: maxMode,
 	}
 }
@@ -327,5 +327,91 @@ func TestExtractCwdEquivalence(t *testing.T) {
 		if err != nil || present != tc.wantPresent || got != tc.wantCwd {
 			t.Fatalf("%s: got=(%q,%v,%v) want=(%q,%v,nil)", tc.name, got, present, err, tc.wantCwd, tc.wantPresent)
 		}
+	}
+}
+
+func TestToolSearchFastPathAndParity(t *testing.T) {
+	cfg := protocol.DaemonConfig{
+		Providers: map[string]protocol.ProviderUserConf{
+			"demo": {KajiTools: &protocol.KajiToolsPolicy{Mode: protocol.KajiToolsModeDeferred}},
+		},
+	}
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	reg := providers.NewPracticeRegistry()
+	defer reg.Close()
+	am, err := session.NewManager(st, reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := NewServer(st, am, git.NewService(), ExtendedDeps{
+		Ops:    &fakeOps{},
+		Config: func() protocol.DaemonConfig { return cfg },
+	})
+	a, err := srv.sessions.Create(protocol.CreateSessionRequest{
+		WorkspaceID: "ws-1",
+		Cwd:         t.TempDir(),
+		Prompt:      "hi",
+		Config:      protocol.SessionConfig{Provider: "demo", Title: "Test"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	stT, ctT := sdkmcp.NewInMemoryTransports()
+	if _, err := srv.SessionServer(a.ID).Connect(ctx, stT, nil); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, ctT, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+
+	// Verify schemas are exposed in ListTools.
+	list, err := cs.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sawSearch, sawCall bool
+	for _, tool := range list.Tools {
+		if tool.Name == "tool_search" && tool.InputSchema != nil {
+			sawSearch = true
+		}
+		if tool.Name == "tool_call" && tool.InputSchema != nil {
+			sawCall = true
+		}
+	}
+	if !sawSearch || !sawCall {
+		t.Fatalf("missing tool schemas: search=%v call=%v", sawSearch, sawCall)
+	}
+
+	// Empty query returns tool error.
+	res, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "tool_search", Arguments: map[string]any{"query": "   "}})
+	if err != nil || !res.IsError {
+		t.Fatalf("expected error on empty query: err=%v res=%+v", err, res)
+	}
+
+	// Escaped query exercises json.Unmarshal fallback and still matches valid JSON response.
+	res, err = cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "tool_search", Arguments: map[string]any{"query": "terminal\t\"capture\""}})
+	if err != nil || res.IsError {
+		t.Fatalf("escaped query failed: err=%v res=%+v", err, res)
+	}
+	var parsed toolSearchResponse
+	tc := res.Content[0].(*sdkmcp.TextContent)
+	if err := json.Unmarshal([]byte(tc.Text), &parsed); err != nil {
+		t.Fatalf("invalid tool_search JSON: %v\n%s", err, tc.Text)
+	}
+	if len(parsed.Tools) == 0 || parsed.Tools[0].Name != "capture_terminal" || len(parsed.Tools[0].InputSchema) == 0 {
+		t.Fatalf("unexpected search results: %+v", parsed.Tools)
+	}
+
+	// tool_call with null arguments works cleanly.
+	res, err = cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "tool_call", Arguments: map[string]any{"name": "list_schedules", "arguments": nil}})
+	if err != nil || res.IsError {
+		t.Fatalf("tool_call null args failed: err=%v res=%+v", err, res)
 	}
 }

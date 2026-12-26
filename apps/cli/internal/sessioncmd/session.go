@@ -1097,6 +1097,7 @@ type sessionInspect struct {
 	AutoCompact        *protocol.AutoCompactSetting        `json:"autoCompact,omitempty"`
 	CompactionCount    int                                 `json:"compactionCount,omitempty"`
 	MoveProposal       *protocol.SessionMoveProposal       `json:"moveProposal,omitempty"`
+	RuleProposals      []protocol.RuleProposal             `json:"ruleProposals,omitempty"`
 	ProviderOptions    map[string]any                      `json:"providerOptions,omitempty"`
 	Goal               *protocol.SessionGoal               `json:"goal,omitempty"`
 	UsageLimit         *protocol.SessionUsageLimit         `json:"usageLimit,omitempty"`
@@ -1200,7 +1201,7 @@ func NewInspectCmd() *cobra.Command {
 				LastError: a.LastError, Usage: a.Usage, PendingPermissions: a.PendingPermissions,
 				QueuedMessages: len(a.QueuedMessages), Persistence: a.Persistence,
 				ProfileName: a.ProfileName, SideChatOf: a.SideChatOf, TurnStartedAt: a.TurnStartedAt, Activity: protocol.SessionActivity(a), WaitingOn: a.WaitingOn, AttentionReason: a.AttentionReason,
-				AutoCompact: a.AutoCompact, CompactionCount: a.CompactionCount, MoveProposal: a.MoveProposal,
+				AutoCompact: a.AutoCompact, CompactionCount: a.CompactionCount, MoveProposal: a.MoveProposal, RuleProposals: a.RuleProposals,
 				ProviderOptions: a.ProviderOptions, Goal: a.Goal, UsageLimit: a.UsageLimit, BackgroundWork: a.BackgroundWork,
 				CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
 			}
@@ -1240,6 +1241,9 @@ func NewInspectCmd() *cobra.Command {
 				}
 				if p := info.MoveProposal; p != nil {
 					rows = append(rows, []string{"AsksToMove", strings.TrimSpace(cmdutil.FirstNonEmpty(p.HostName, p.HostID) + " " + p.Reason)})
+				}
+				for _, p := range info.RuleProposals {
+					rows = append(rows, []string{"ProposesRule", cmdutil.OneLine(p.Text, 200)})
 				}
 				for _, w := range info.BackgroundWork {
 					rows = append(rows, []string{"Background", strings.TrimSpace(w.ID + " " + w.Kind + " " + cmdutil.OneLine(cmdutil.FirstNonEmpty(w.Description, w.Command), 120))})
@@ -1757,7 +1761,7 @@ func NewSessionCmd() *cobra.Command {
 	)
 	cmd.AddCommand(newSessionBackgroundCmd(), newSessionSubagentsCmd(), newSessionGoalCmd(), newSessionCompactCmd(), newSessionTitleCmd(), newSessionReadCmd(), newSessionMuteCmd())
 	cmd.AddCommand(newSessionMoveCmd(protocol.SessionMoveModeMove), newSessionMoveCmd(protocol.SessionMoveModeCopy))
-	cmd.AddCommand(newSessionPromptsCmd(), newSessionRewindCmd(), newSessionForkCmd(), newSessionSideChatCmd(), newSessionQueueCmd(), newSessionAutoCompactCmd(), newSessionMarkReadCmd(), newSessionMarkUnreadCmd(), newSessionMovesCmd(), newSessionBriefCmd(), newSessionPreferencesCmd())
+	cmd.AddCommand(newSessionPromptsCmd(), newSessionRewindCmd(), newSessionForkCmd(), newSessionExportCmd(), newSessionSideChatCmd(), newSessionQueueCmd(), newSessionAutoCompactCmd(), newSessionMarkReadCmd(), newSessionMarkUnreadCmd(), newSessionMovesCmd(), newSessionBriefCmd(), newSessionPreferencesCmd())
 	cmdutil.AddOnFlag(cmd)
 	return cmd
 }

@@ -20,6 +20,8 @@ type ShortcutAction struct {
 	Lists ListKind
 	// Live, when set, says whether the action's key is bound now (tracked), so the key does something else while the action has nothing to act on: split.close leaves mod+w to the File menu's Close Window while no split shows.
 	Live func(app *AppState) bool
+	// InText binds the key in a text input too, though it is one of the keys that move the caret there: the composer has the focus most of the time.
+	InText bool
 	// Run performs the action and reports whether it applied. An action without one is performed by the shell's dispatcher (internal/ui/shell/actions.go), so an area registers its new actions with their handlers in its own shortcuts_<area>.go.
 	Run func(app *AppState) bool
 }
@@ -138,7 +140,7 @@ func (s ShortcutScope) Allows(combo string) bool {
 }
 
 // ShortcutActions lists every action the app binds, in the order settings shows them. Each area registers its actions in a file of its own (shortcuts_<area>.go), joined here and ordered by group.
-var ShortcutActions = joinShortcutActions(coreShortcuts, composerShortcuts, navShortcuts, paneShortcuts, shipShortcuts, attentionShortcuts, reviewShortcuts, listShortcuts, dispatchShortcuts)
+var ShortcutActions = joinShortcutActions(coreShortcuts, composerShortcuts, navShortcuts, paneShortcuts, shipShortcuts, attentionShortcuts, reviewShortcuts, listShortcuts, dispatchShortcuts, chatShortcuts)
 
 // joinShortcutActions concatenates the areas' actions, keeping each group together in shortcutGroupOrder and the areas' order within a group.
 func joinShortcutActions(areas ...[]ShortcutAction) []ShortcutAction {
