@@ -1770,7 +1770,7 @@ func NewSessionCmd() *cobra.Command {
 	)
 	cmd.AddCommand(newSessionBackgroundCmd(), newSessionSubagentsCmd(), newSessionGoalCmd(), newSessionCompactCmd(), newSessionTitleCmd(), newSessionReadCmd(), newSessionMuteCmd())
 	cmd.AddCommand(newSessionMoveCmd(protocol.SessionMoveModeMove), newSessionMoveCmd(protocol.SessionMoveModeCopy))
-	cmd.AddCommand(newSessionPromptsCmd(), newSessionRewindCmd(), newSessionForkCmd(), newSessionExportCmd(), newSessionSideChatCmd(), newSessionQueueCmd(), newSessionLaterCmd(), newSessionAutoCompactCmd(), newSessionMarkReadCmd(), newSessionMarkUnreadCmd(), newSessionMovesCmd(), newSessionBriefCmd(), newSessionPreferencesCmd())
+	cmd.AddCommand(newSessionPromptsCmd(), newSessionRewindCmd(), newSessionForkCmd(), newSessionExportCmd(), newSessionSideChatCmd(), newSessionQueueCmd(), newSessionLaterCmd(), newSessionAutoCompactCmd(), newSessionMarkReadCmd(), newSessionMarkUnreadCmd(), newSessionMovesCmd(), newSessionBriefCmd(), newSessionFilesCmd(), newSessionPreferencesCmd())
 	cmdutil.AddOnFlag(cmd)
 	return cmd
 }

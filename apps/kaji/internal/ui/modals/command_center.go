@@ -436,6 +436,8 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			}
 		case id == "session-regenerate-title":
 			app.Titles.RegenerateSession(app.SelectedSessionID.GetUntracked())
+		case id == "session-files":
+			app.SessionFiles.Open(app.SelectedSessionID.GetUntracked())
 		case id == "session-export":
 			app.CopyActiveConversation()
 		case id == "session-copy-link":
@@ -832,6 +834,7 @@ var (
 	kwDeployPane      = []string{"release", "rollback", "kubernetes", "docker", "fly", "railway"}
 	kwSessionMove     = []string{"move", "copy", "host", "another machine"}
 	kwSessionFork     = []string{"fork session", "fork session"}
+	kwSessionFiles    = []string{"changed files", "written files", "output"}
 	kwSessionRewind   = []string{"rewind", "undo turn"}
 	kwSessionArchive  = []string{"archive session", "archive session"}
 
@@ -1994,6 +1997,9 @@ func appendSessionControlItems(cx *core.Scope, app *state.AppState, out []base.C
 	group := locales.ShellGroupSession(cx)
 	if !app.SelectedSessionMoved() {
 		out = append(out, base.CommandItem{ID: "session-move", Label: locales.SessionMoveAction(cx), Keywords: kwSessionMove, Group: group, Icon: lucide.ArrowRightLeft()})
+	}
+	if app.SessionFiles.Available() {
+		out = append(out, base.CommandItem{ID: "session-files", Label: locales.SessionFilesTitle(cx), Keywords: kwSessionFiles, Group: group, Icon: lucide.Files()})
 	}
 	// The chat header's ⋯ (session_menu.go)
 	out = append(out,

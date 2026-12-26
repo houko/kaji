@@ -35,6 +35,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	// Sessions
 	protocol.MsgSessionSearchReq:               reqWorkspaceRead,
 	protocol.MsgSessionFindByFileReq:           reqWorkspaceRead,
+	protocol.MsgSessionFilesReq:                reqWorkspaceRead,
 	protocol.MsgSessionQueueRemoveReq:          reqWriteOrHub,
 	protocol.MsgSessionQueueReorderReq:         reqWorkspaceWrite,
 	protocol.MsgSessionQueueSendNowReq:         reqWriteOrHub,
