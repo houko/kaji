@@ -4,7 +4,9 @@ package navigation
 
 import (
 	"context"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -106,6 +108,10 @@ func SidebarDetails(t *testing.T) {
 	// The mark goes once the base branch has the commit.
 	if out, err := exec.CommandContext(ctx, "git", "-C", f.dir, "branch", "-f", "main", "HEAD").CombinedOutput(); err != nil {
 		t.Fatalf("git branch: %v %s", err, out)
+	}
+	// The folder was open before it became a repository, so the daemon watches its files and not its branches.
+	if err := os.WriteFile(filepath.Join(f.dir, "notes.md"), []byte("Totals\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	app.WaitForGone("id:ws-unmerged-"+id, 15*time.Second)
 }
