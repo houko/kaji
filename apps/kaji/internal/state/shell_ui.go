@@ -119,7 +119,10 @@ type ShellUIState struct {
 	CollapsedSections  *core.Persisted[[]string]
 	ThemeVariant       *core.Persisted[string]
 	// ShortcutsRebind counts the requests to bind the app's shortcuts again, ahead of the keys a view that was just shown bound for itself.
-	ShortcutsRebind     *core.Signal[int]
+	ShortcutsRebind *core.Signal[int]
+	// QuickTask shows or hides the quick task panel, nil where the app opens none. SystemKeys are the registrations of the ScopeSystem actions that have a key, by action ID.
+	QuickTask           *core.Signal[func()]
+	SystemKeys          *core.Signal[map[string]*core.HotKey]
 	ShortcutOverrides   *core.Persisted[map[string]string]
 	OnboardingCompleted *core.Persisted[bool]
 	LastSeenRelease     *core.Persisted[string]
@@ -247,6 +250,8 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		HiddenProvenance:          core.NewPersisted(cx, "kaji.sidebarHiddenProvenance", []string(nil), core.PersistOptions{}),
 		ThemeVariant:              core.NewPersisted(cx, "kaji.themeVariant", "", core.PersistOptions{}),
 		ShortcutsRebind:           core.NewSignal(cx, 0),
+		QuickTask:                 core.NewSignalFunc[func()](cx, nil, nil),
+		SystemKeys:                core.NewSignalFunc[map[string]*core.HotKey](cx, nil, nil),
 		ShortcutOverrides:         core.NewPersisted(cx, "kaji.shortcutOverrides", map[string]string(nil), core.PersistOptions{}),
 		OnboardingCompleted:       core.NewPersisted(cx, "kaji.onboardingCompleted", false, core.PersistOptions{}),
 		LastSeenRelease:           core.NewPersisted(cx, "kaji.lastSeenRelease", "", core.PersistOptions{}),

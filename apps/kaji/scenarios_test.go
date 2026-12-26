@@ -247,6 +247,7 @@ func TestKajiProjectLauncher(t *testing.T)              { navigation.ProjectLaun
 func TestKajiHomeTriage(t *testing.T)                   { navigation.HomeTriage(t) }
 func TestKajiHomeLanding(t *testing.T)                  { navigation.HomeLanding(t) }
 func TestKajiHomeRecovery(t *testing.T)                 { navigation.HomeRecovery(t) }
+func TestKajiQuickTask(t *testing.T)                    { navigation.QuickTask(t) }
 func TestKajiHomeCompact(t *testing.T)                  { navigation.HomeCompact(t) }
 func TestKajiNavConsolidation(t *testing.T)             { navigation.NavConsolidation(t) }
 func TestKajiOpenAttention(t *testing.T)                { navigation.OpenAttention(t) }
@@ -269,6 +270,7 @@ func TestKajiSidebarModeMigration(t *testing.T)  { navigation.SidebarModeMigrati
 func TestKajiWorkspaceMuteLabels(t *testing.T)   { navigation.WorkspaceMuteLabels(t) }
 
 func TestKajiSecretsRedactionVisual(t *testing.T)   { settings.SecretsRedactionVisual(t) }
+func TestKajiSharedMcpServers(t *testing.T)         { settings.SharedMcpServers(t) }
 func TestKajiDarkModeVisualAcceptance(t *testing.T) { settings.DarkModeVisualAcceptance(t) }
 func TestKajiReadableColors(t *testing.T)           { settings.ReadableColors(t) }
 func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
@@ -310,6 +312,7 @@ func TestKajiSettingsStudioFollowsHost(t *testing.T) { settings.SettingsStudioFo
 func TestKajiSettingsStudioReadOnly(t *testing.T)    { settings.SettingsStudioReadOnly(t) }
 func TestKajiShortcutScopes(t *testing.T)            { settings.ShortcutScopes(t) }
 func TestKajiReturnKey(t *testing.T)                 { settings.ReturnKey(t) }
+func TestKajiUsageHistory(t *testing.T)              { settings.UsageHistory(t) }
 func TestKajiUsagePaceAndPinsVisualAcceptance(t *testing.T) {
 	settings.UsagePaceAndPinsVisualAcceptance(t)
 }

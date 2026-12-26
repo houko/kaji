@@ -1,0 +1,140 @@
+package protocol
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// Shared MCP servers, which every session of the daemon or of a project gets whatever its agent.
+const (
+	MsgMcpServerListReq    = "mcp_server.list.request"
+	MsgMcpServerListResp   = "mcp_server.list.response"
+	MsgMcpServerSetReq     = "mcp_server.set.request"
+	MsgMcpServerSetResp    = "mcp_server.set.response"
+	MsgMcpServerDeleteReq  = "mcp_server.delete.request"
+	MsgMcpServerDeleteResp = "mcp_server.delete.response"
+	MsgMcpServerTestReq    = "mcp_server.test.request"
+	MsgMcpServerTestResp   = "mcp_server.test.response"
+)
+
+// SharedMcpServer is an MCP server of the daemon or of one project (Scope and ScopeID as for a secret, without the workspace scope). A project's server replaces the daemon's of the same name, and one of a session or its profile replaces both. "${NAME}" in its command, arguments, environment, URL and headers stands for the value of the workspace's secret of that name.
+type SharedMcpServer struct {
+	Name      string          `json:"name"`
+	Scope     SecretScope     `json:"scope"`
+	ScopeID   string          `json:"scopeId,omitempty"`
+	Disabled  bool            `json:"disabled,omitempty"`
+	Config    McpServerConfig `json:"config"`
+	UpdatedAt time.Time       `json:"updatedAt,omitzero"`
+}
+
+var mcpServerNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// ValidMcpServerName reports whether every agent takes name for an MCP server. "kaji" is the daemon's own.
+func ValidMcpServerName(name string) bool {
+	return mcpServerNamePattern.MatchString(name) && !strings.EqualFold(name, "kaji")
+}
+
+// NormalizeMcpServer fills in the type of a server from its command or URL and checks that it can be started or reached.
+func NormalizeMcpServer(c McpServerConfig) (McpServerConfig, error) {
+	c.Command, c.URL = strings.TrimSpace(c.Command), strings.TrimSpace(c.URL)
+	if (c.Command == "") == (c.URL == "") {
+		return c, errors.New("an MCP server needs either a command or a URL")
+	}
+	if c.Command != "" {
+		if c.Type != "" && c.Type != "stdio" {
+			return c, fmt.Errorf("an MCP server of type %q needs a URL, not a command", c.Type)
+		}
+		c.Type = "stdio"
+		return c, nil
+	}
+	switch c.Type {
+	case "":
+		c.Type = "http"
+	case "http", "sse":
+	default:
+		return c, fmt.Errorf("an MCP server with a URL is of type http or sse, not %q", c.Type)
+	}
+	if u, err := url.Parse(mcpSecretPattern.ReplaceAllString(c.URL, "secret")); err != nil || u.Host == "" || u.Scheme != "http" && u.Scheme != "https" {
+		return c, errors.New("the URL of an MCP server starts with http:// or https://")
+	}
+	return c, nil
+}
+
+var mcpSecretPattern = regexp.MustCompile(`\$\{([A-Z_][A-Z0-9_]*)\}`)
+
+// ExpandMcpSecrets replaces every "${NAME}" in c by the secret of that name and returns the names that have none, which stay as written.
+func ExpandMcpSecrets(c McpServerConfig, secrets map[string]string) (McpServerConfig, []string) {
+	var missing []string
+	expand := func(s string) string {
+		return mcpSecretPattern.ReplaceAllStringFunc(s, func(ref string) string {
+			name := ref[2 : len(ref)-1]
+			if v, ok := secrets[name]; ok {
+				return v
+			}
+			missing = append(missing, name)
+			return ref
+		})
+	}
+	expandMap := func(m map[string]string) map[string]string {
+		if m == nil {
+			return nil
+		}
+		out := make(map[string]string, len(m))
+		for k, v := range m {
+			out[k] = expand(v)
+		}
+		return out
+	}
+	c.Command, c.URL = expand(c.Command), expand(c.URL)
+	args := make([]string, len(c.Args))
+	for i, a := range c.Args {
+		args[i] = expand(a)
+	}
+	c.Args = args
+	c.Env, c.Headers = expandMap(c.Env), expandMap(c.Headers)
+	return c, missing
+}
+
+// McpServerListRequest lists the servers of one scope. A client that may not change them gets the names of their environment variables and headers without the values.
+type McpServerListRequest struct {
+	Scope   SecretScope `json:"scope"`
+	ScopeID string      `json:"scopeId,omitempty"`
+}
+
+type McpServerListResponse struct {
+	Servers []SharedMcpServer `json:"servers"`
+}
+
+// McpServerSetRequest adds a server or replaces the one of the same scope and name.
+type McpServerSetRequest struct {
+	Server SharedMcpServer `json:"server"`
+}
+
+type McpServerSetResponse struct {
+	Server SharedMcpServer `json:"server"`
+}
+
+type McpServerDeleteRequest struct {
+	Scope   SecretScope `json:"scope"`
+	ScopeID string      `json:"scopeId,omitempty"`
+	Name    string      `json:"name"`
+}
+
+type McpServerDeleteResponse struct {
+	Deleted bool `json:"deleted"`
+}
+
+// McpServerTestRequest starts or reaches a server the way a session would and lists its tools. The server need not be saved.
+type McpServerTestRequest struct {
+	Server SharedMcpServer `json:"server"`
+}
+
+// McpServerTestResponse holds the names of the server's tools, or why it could not be used.
+type McpServerTestResponse struct {
+	Tools []string `json:"tools"`
+	Error string   `json:"error,omitempty"`
+}

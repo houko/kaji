@@ -1086,6 +1086,34 @@ usageNoSources:
   message: 使用量ソースが有効になっていません。プラグイン画面で有効にしてください。
 usageTabQuotas:
   message: "クォータ"
+usageTabHistory:
+  message: "履歴"
+usageHistoryTokens:
+  message: "トークン"
+usageHistoryCached:
+  message: "キャッシュ入力"
+usageHistoryOutput:
+  message: "出力"
+usageHistoryTurns:
+  message: "ターン"
+usageHistorySpend:
+  message: "費用"
+usageHistoryModels:
+  message: "モデル"
+usageHistoryProjects:
+  message: "プロジェクト"
+usageHistoryDays:
+  message: "{count}日"
+usageHistoryEmpty:
+  message: "この期間に終わったターンはありません。"
+usageHistoryNoProject:
+  message: "プロジェクトなし"
+usageHistoryDefaultModel:
+  message: "既定のモデル"
+usageHistoryNeedsUpdate:
+  message: "使用履歴を見るには、このホストを更新してください。"
+usageHistorySince:
+  message: "{date}から記録"
 usageTabResources:
   message: "リソース"
 resourcesEmpty:
@@ -2561,6 +2589,38 @@ wsEnvValPlaceholder:
   message: 値
 wsEnvSyncDisk:
   message: .env ファイルに同期
+mcpTitle:
+  message: "MCP サーバー"
+mcpSubtitle:
+  message: "エージェントの種類にかかわらず、すべてのセッションが次のターンからこれらのサーバーのツールを使えます。$'{NAME}' は同じ名前のシークレットに置き換わります。"
+mcpProjectSubtitle:
+  message: "このプロジェクトのセッション用です。設定にある同名のサーバーを置き換え、オフにすると同名のサーバーもオフになります。"
+mcpEmpty:
+  message: "MCP サーバーはありません"
+mcpAdd:
+  message: "MCP サーバーを追加"
+mcpEdit:
+  message: "MCP サーバーを編集"
+mcpName:
+  message: "名前"
+mcpTarget:
+  message: "コマンドまたは URL"
+mcpVariables:
+  message: "環境変数（1 行に 1 つ）"
+mcpHeaders:
+  message: "ヘッダー（1 行に 1 つ）"
+mcpNameHint:
+  message: "英数字、-、_ のみ。kaji という名前は使えません"
+mcpTargetHint:
+  message: "コマンド、または http:// か https:// で始まる URL を入力してください"
+mcpValuesHint:
+  message: "各行に名前と値が必要です"
+mcpTest:
+  message: "テスト"
+mcpTesting:
+  message: "テスト中…"
+mcpWorks:
+  message: "動作しています。ツール {count} 個"
 secretsTitle:
   message: シークレット
 secretsSubtitle:
@@ -4767,6 +4827,14 @@ shortcutScopeReview:
   message: レビュー
 shortcutScopeDispatch:
   message: ディスパッチバー
+quickTask:
+  message: "クイックタスク"
+shortcutScopeSystem:
+  message: "すべてのアプリ"
+shortcutSystemTaken:
+  message: "{key} は別のアプリが使用中です"
+shortcutSystemUnsupported:
+  message: "このコンピュータでは {key} をすべてのアプリで使えません"
 shortcutListDown:
   message: "次の行"
 shortcutListUp:
