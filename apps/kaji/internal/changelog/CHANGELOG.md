@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- A conversation that goes on for days shows where each day begins, and every turn when its answer came.
 - An opened step shows an edit as a colored diff, also for Codex and agents that speak ACP, whose edits showed nothing before, and a tool without output shows what it was asked.
 - Going back to a message first shows which files change and which stay, and offers the files only when there is a checkpoint to go back to; `kaji session rewind --dry-run` lists them too.
 - The lists for `@`, `/`, `$` and `#` in the message box put the best match first, so the file, command, skill or issue you name is on top even in a large project.

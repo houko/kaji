@@ -6484,6 +6484,10 @@ chatJumpToLatest:
   message: 最新へ移動
 chatUnreadLine:
   message: ここから未読
+chatDayToday:
+  message: 今日
+chatDayYesterday:
+  message: 昨日
 messageCopied:
   message: "メッセージをコピーしました"
 messageEdit:

@@ -6484,6 +6484,10 @@ chatJumpToLatest:
   message: 跳到最新
 chatUnreadLine:
   message: 以下为新内容
+chatDayToday:
+  message: 今天
+chatDayYesterday:
+  message: 昨天
 messageCopied:
   message: "已复制消息"
 messageEdit:

@@ -4252,6 +4252,8 @@ const (
 	textEventShowMessage
 	textChatJumpToLatest
 	textChatUnreadLine
+	textChatDayToday
+	textChatDayYesterday
 	textMessageCopied
 	textMessageEdit
 	textMessageResend
@@ -8294,6 +8296,8 @@ var keyOfText = [numTexts]string{
 	"eventShowMessage",
 	"chatJumpToLatest",
 	"chatUnreadLine",
+	"chatDayToday",
+	"chatDayYesterday",
 	"messageCopied",
 	"messageEdit",
 	"messageResend",
@@ -12334,6 +12338,8 @@ Rewind to here
 Show message
 Jump to latest
 New
+Today
+Yesterday
 Message copied
 Edit and send again
 Send again
@@ -16374,6 +16380,8 @@ notes.md
 メッセージを表示
 最新へ移動
 ここから未読
+今日
+昨日
 メッセージをコピーしました
 編集して再送信
 もう一度送信
@@ -20414,6 +20422,8 @@ Webhook 地址
 显示消息
 跳到最新
 以下为新内容
+今天
+昨天
 已复制消息
 编辑后重新发送
 重新发送
@@ -70579,6 +70589,22 @@ func ChatUnreadLine(cx *core.Scope) string { return textFor(cx, textChatUnreadLi
 
 // ChatUnreadLine is the package's ChatUnreadLine in the language of msgs.
 func (msgs Messages) ChatUnreadLine() string { return msgs.text(textChatUnreadLine) }
+
+// ChatDayToday says "Today"
+// in the language the app shows under cx.
+//
+// The label of the line in a conversation above what was said today, after what was said on an earlier day.
+func ChatDayToday(cx *core.Scope) string { return textFor(cx, textChatDayToday) }
+
+// ChatDayToday is the package's ChatDayToday in the language of msgs.
+func (msgs Messages) ChatDayToday() string { return msgs.text(textChatDayToday) }
+
+// ChatDayYesterday says "Yesterday"
+// in the language the app shows under cx.
+func ChatDayYesterday(cx *core.Scope) string { return textFor(cx, textChatDayYesterday) }
+
+// ChatDayYesterday is the package's ChatDayYesterday in the language of msgs.
+func (msgs Messages) ChatDayYesterday() string { return msgs.text(textChatDayYesterday) }
 
 // MessageCopied says "Message copied"
 // in the language the app shows under cx.

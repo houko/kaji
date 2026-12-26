@@ -28,8 +28,10 @@ type SessionConversation struct {
 	Timeline *core.Memo[[]protocol.TimelineRow]
 	View     *core.Memo[*state.TimelineView]
 	// Prompts are the user messages, for the outline rail.
-	Prompts     *core.Memo[[]protocol.TimelineRow]
-	projected   *core.Memo[[]chatview.Entry]
+	Prompts   *core.Memo[[]protocol.TimelineRow]
+	projected *core.Memo[[]chatview.Entry]
+	// days are the entries that begin another day.
+	days        *core.Memo[map[string]time.Time]
 	projHost    string
 	projSession string
 	// Turns the reader opened, by session and prompt sequence.
@@ -122,6 +124,7 @@ func NewSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		}
 		return chatview.ProjectReading(c.Timeline.Get(), chatview.ParseDisplay(app.Chat.Display.Get()), c.Running(), turnOpen, groupClosed, holdsFn)
 	}, nil)
+	c.days = core.NewMemoFunc(cx, func() map[string]time.Time { return chatview.DayBreaks(c.projected.Get(), time.Local) }, maps.Equal)
 	cx.Effect(func() {
 		id, held := sessionID(), heldTurns{}
 		if !conv.AtLatest() && id != "" && len(c.Timeline.Get()) > 0 {
@@ -524,7 +527,7 @@ func (c *SessionConversation) entryNode(cx *core.Scope, item func() chatview.Ent
 		}
 	}
 	entryKey := core.Untracked(cx, item).Key
-	return core.View{Ref: ref, Children: []core.Node{c.Reading.lineAbove(cx, func() string { return entryKey }), node}}
+	return core.View{Ref: ref, Children: []core.Node{c.dayLine(entryKey), c.Reading.lineAbove(cx, func() string { return entryKey }), node}}
 }
 
 // composerPicture is the thumbnail of the picture att, or an icon until it is read and when it cannot be shown. With opens, pressing it opens the picture whole.
