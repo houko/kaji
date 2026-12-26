@@ -56,25 +56,40 @@ func parseFourPart(s string, requireV, allowThree, normalizeDevCommit bool) (par
 	} else if requireV {
 		return out, false
 	}
-	core, tail, hasPre := strings.Cut(s, "-")
 
-	// Parse 3 or 4 dot-separated canonical non-negative integers from core.
+	// Single-pass parse of 3 or 4 dot-separated canonical non-negative integers up to '-' or end.
 	count := 0
 	start := 0
-	for i := 0; i <= len(core); i++ {
-		if i < len(core) && core[i] != '.' {
-			continue
+	hasPre := false
+	tailIdx := len(s)
+	for i := 0; i <= len(s); i++ {
+		if i < len(s) {
+			c := s[i]
+			if c >= '0' && c <= '9' {
+				continue
+			}
+			if c == '.' {
+				if count >= 4 || i == start || (i-start > 1 && s[start] == '0') {
+					return out, false
+				}
+				out.nums[count] = s[start:i]
+				count++
+				start = i + 1
+				continue
+			}
+			if c == '-' {
+				hasPre = true
+				tailIdx = i + 1
+			} else {
+				return out, false
+			}
 		}
-		if count >= 4 {
+		if count >= 4 || i == start || (i-start > 1 && s[start] == '0') {
 			return out, false
 		}
-		seg := core[start:i]
-		if !isCanonicalUint(seg) {
-			return out, false
-		}
-		out.nums[count] = seg
+		out.nums[count] = s[start:i]
 		count++
-		start = i + 1
+		break
 	}
 	if count == 3 && allowThree {
 		out.nums[3] = "0"
@@ -83,13 +98,10 @@ func parseFourPart(s string, requireV, allowThree, normalizeDevCommit bool) (par
 	}
 
 	if hasPre {
+		tail := s[tailIdx:]
 		pre, build, hasMeta := strings.Cut(tail, "+")
-		if normalizeDevCommit {
-			if commit, ok := strings.CutPrefix(pre, "dev."); ok && len(commit) == 40 && !hasMeta {
-				pre = "dev"
-			} else if !hasMeta && strings.HasPrefix(pre, "dev.") && len(pre) == 44 {
-				pre = "dev"
-			}
+		if normalizeDevCommit && !hasMeta && len(pre) == 44 && strings.HasPrefix(pre, "dev.") {
+			pre = "dev"
 		}
 		if !isValidPrerelease(pre) {
 			return out, false
@@ -105,18 +117,6 @@ func parseFourPart(s string, requireV, allowThree, normalizeDevCommit bool) (par
 	return out, true
 }
 
-func isCanonicalUint(s string) bool {
-	if len(s) == 0 || (len(s) > 1 && s[0] == '0') {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
 func isIdentChar(c byte) bool {
 	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-'
 }
@@ -126,21 +126,24 @@ func isValidPrerelease(s string) bool {
 		return false
 	}
 	start := 0
+	allDigits := true
 	for i := 0; i <= len(s); i++ {
 		if i < len(s) && s[i] != '.' {
-			if !isIdentChar(s[i]) {
-				return false
+			c := s[i]
+			if c < '0' || c > '9' {
+				allDigits = false
+				if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '-') {
+					return false
+				}
 			}
 			continue
 		}
-		seg := s[start:i]
-		if len(seg) == 0 {
-			return false
-		}
-		if len(seg) > 1 && seg[0] == '0' && isAllDigits(seg) {
+		segLen := i - start
+		if segLen == 0 || (segLen > 1 && s[start] == '0' && allDigits) {
 			return false
 		}
 		start = i + 1
+		allDigits = true
 	}
 	return true
 }

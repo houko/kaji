@@ -22,6 +22,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/remotedesktop"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -33,6 +34,33 @@ type fakeHostScreen struct {
 	// noScreen and noInput are grants the host has not given; checks counts how often they were read.
 	noScreen, noInput bool
 	checks            int
+	// fitted is where the light window is while it has the shape of a client's screen; noWindow leaves none in front.
+	fitted   image.Rectangle
+	noWindow bool
+}
+
+// FitWindow gives the light window a shape of w by h, 440 points tall at most.
+func (f *fakeHostScreen) FitWindow(_ protocol.RemoteDisplay, w, h int) (remotedesktop.FittedWindow, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.noWindow {
+		return nil, errors.New("no window is in front on this computer")
+	}
+	scale := min(1, 440/float64(h))
+	f.fitted = image.Rect(60, 40, 60+int(float64(w)*scale), 40+int(float64(h)*scale))
+	return f, nil
+}
+
+func (f *fakeHostScreen) Bounds() (image.Rectangle, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.fitted, !f.fitted.Empty()
+}
+
+func (f *fakeHostScreen) Restore() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.fitted = image.Rectangle{}
 }
 
 func (*fakeHostScreen) Supported() (bool, string) { return true, "" }
@@ -41,7 +69,8 @@ func (*fakeHostScreen) Displays() []protocol.RemoteDisplay {
 	return []protocol.RemoteDisplay{{ID: 0, Width: 800, Height: 500, Scale: 1, Primary: true}}
 }
 
-func (*fakeHostScreen) Capture(protocol.RemoteDisplay) (*image.RGBA, error) {
+func (f *fakeHostScreen) Capture(protocol.RemoteDisplay) (*image.RGBA, error) {
+	fitted, _ := f.Bounds()
 	img := image.NewRGBA(image.Rect(0, 0, 800, 500))
 	fill := func(r image.Rectangle, c color.RGBA) {
 		for y := r.Min.Y; y < r.Max.Y; y++ {
@@ -52,10 +81,19 @@ func (*fakeHostScreen) Capture(protocol.RemoteDisplay) (*image.RGBA, error) {
 	}
 	fill(img.Bounds(), color.RGBA{0x2b, 0x4c, 0x7e, 0xff})
 	fill(image.Rect(0, 0, 800, 22), color.RGBA{0xe8, 0xe8, 0xea, 0xff})
-	fill(image.Rect(60, 70, 470, 360), color.RGBA{0xfa, 0xfa, 0xfa, 0xff})
-	fill(image.Rect(60, 70, 470, 96), color.RGBA{0xd6, 0xd6, 0xda, 0xff})
-	fill(image.Rect(380, 180, 740, 440), color.RGBA{0x1e, 0x1e, 0x22, 0xff})
-	fill(image.Rect(380, 180, 740, 204), color.RGBA{0x3a, 0x3a, 0x40, 0xff})
+	light := image.Rect(60, 70, 470, 360)
+	if !fitted.Empty() {
+		light = fitted
+	}
+	fill(light, color.RGBA{0xfa, 0xfa, 0xfa, 0xff})
+	fill(image.Rect(light.Min.X, light.Min.Y, light.Max.X, light.Min.Y+26), color.RGBA{0xd6, 0xd6, 0xda, 0xff})
+	for y := light.Min.Y + 44; y+8 < light.Max.Y; y += 22 {
+		fill(image.Rect(light.Min.X+18, y, light.Max.X-18-(y*37)%90, y+8), color.RGBA{0xb4, 0xb8, 0xc2, 0xff})
+	}
+	if fitted.Empty() {
+		fill(image.Rect(380, 180, 740, 440), color.RGBA{0x1e, 0x1e, 0x22, 0xff})
+		fill(image.Rect(380, 180, 740, 204), color.RGBA{0x3a, 0x3a, 0x40, 0xff})
+	}
 	return img, nil
 }
 
@@ -487,6 +525,65 @@ func RemoteDesktopFromPhone(t *testing.T) {
 	}
 	ui.Press("id:remote-desktop-key-esc")
 	screen.waitInput(t, ui, "key escape")
+}
+
+// RemoteDesktopFitsAWindow shows the host's window in front in the phone's shape and gives it back.
+func RemoteDesktopFitsAWindow(t *testing.T) {
+	ui, d, app, screen := startRemoteDesktopApp(t, core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}, 390, 844)
+	ui.WaitUntil(10*time.Second, app.RemoteDesktop.Supported)
+	cl := fixture.DialTestDaemon(t, d)
+	cfg, err := cl.GetDaemonConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.RemoteDesktop = true
+	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	rd := app.RemoteDesktop
+	ui.Post(app.RemoteDesktop.Show)
+	ui.WaitFor("id:remote-desktop-frame", 10*time.Second)
+	ui.Settle()
+	ui.Screenshot("remote-desktop-fit/before")
+	ui.WaitUntil(5*time.Second, func() bool { return rd.FrameSize.GetUntracked() == core.Size{Width: 800, Height: 500} })
+	if len(ui.QueryMounted("id:remote-desktop-fit")) == 0 {
+		t.Skip("the dock needs a touch screen")
+	}
+
+	// The window fills the phone, and a tap in its middle lands in the middle of the window.
+	ui.Press("id:remote-desktop-fit")
+	var room core.Size
+	ui.WaitUntil(10*time.Second, func() bool {
+		s := rd.FrameSize.GetUntracked()
+		room = rd.ViewSize.GetUntracked()
+		return s.Height == 440 && s.Width < 300
+	})
+	ui.WaitFor("id:remote-desktop-frame", 5*time.Second)
+	ui.Settle()
+	ui.Screenshot("remote-desktop-fit/after")
+	at, _ := screen.Bounds()
+	if got, want := float64(at.Dx())/float64(at.Dy()), float64(room.Width/room.Height); got < want*0.98 || got > want*1.02 {
+		t.Fatalf("the window has the shape %v, the phone %v", at, room)
+	}
+	screen.reset()
+	ui.PressAt("id:remote-desktop-screen", centerOf(ui, "id:remote-desktop-screen"))
+	if in := screen.waitInput(t, ui, "move "); !movedNear(in, (at.Min.X+at.Max.X)/2, (at.Min.Y+at.Max.Y)/2) {
+		t.Fatalf("a tap in the middle of the window at %v moved to %q", at, in)
+	}
+
+	// Pressed again, the whole display is back and so is the window's place.
+	ui.Press("id:remote-desktop-fit")
+	ui.WaitUntil(10*time.Second, func() bool { _, fitted := screen.Bounds(); return rd.FrameSize.GetUntracked().Width == 800 && !fitted })
+
+	// Without a window in front a notice says so, and the whole display stays.
+	screen.mu.Lock()
+	screen.noWindow = true
+	screen.mu.Unlock()
+	ui.Press("id:remote-desktop-fit")
+	ui.WaitFor("text:/no window is in front/", 10*time.Second)
+	ui.WaitUntil(10*time.Second, func() bool {
+		return rd.FrameSize.GetUntracked().Width == 800 && rd.Phase.GetUntracked() == state.RemoteDesktopLive && !rd.Fit.GetUntracked()
+	})
 }
 
 // centerOf is the middle of the view selector names, in its own coordinates.

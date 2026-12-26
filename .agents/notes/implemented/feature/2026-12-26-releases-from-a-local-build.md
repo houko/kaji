@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-With `rollout.target: release`, or `--target release`, the build is the next official release. The code is `packages/daemon/rollout/target_release.go` and `packages/daemon/backendrelease/sign.go`.
+With `rollout.target: release`, or `--target release`, the build is the next official release. The target `github` does the same without insisting on the key ([2026-12-26-github-rollouts-are-releases](2026-12-26-github-rollouts-are-releases.md)). The code is `packages/daemon/rollout/target_release.go` and `packages/daemon/backendrelease/sign.go`.
 
 - **Same rules as the workflow**: `next-version.sh` and `carry-desktop.sh` are run from the commit that is released, so the number and the carried files have one owner. The CLI is built with the release channel and without a development revision. The desktop files and the Windows CLI are those of the latest release, as in a workflow run without desktop targets.
 - **Same trust as the workflow**: daemons accept only an index signed with the key whose public half is `backendrelease.PublicKey`. `NSGO_UPDATES_KEY` holds the secret one. `kaji` checks at the start that it is the right key, removes it from its environment, so that builds and SSH do not inherit it, and gives it only to `nsgo sign`, which is built from the same commit. The signed index is verified as a daemon does before anything is uploaded.

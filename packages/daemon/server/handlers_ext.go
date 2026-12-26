@@ -584,7 +584,7 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 	if d.handleFileObservationRPC(ctx, client, sm) {
 		return true
 	}
-	if d.handleSkillsSessionRPC(client, sm) {
+	if d.handleSkillsSessionRPC(ctx, client, sm) {
 		return true
 	}
 	if d.handleSecretsRPC(client, sm) {

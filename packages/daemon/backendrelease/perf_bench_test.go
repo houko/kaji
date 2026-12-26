@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -225,5 +226,22 @@ func BenchmarkLocalMismatchSize(b *testing.B) {
 	b.ResetTimer()
 	for b.Loop() {
 		_, _ = r.local(bin, plat)
+	}
+}
+
+func BenchmarkLatest(b *testing.B) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "https://github.com/yldm-ai/kaji/releases/tag/v0.1.1.12")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer srv.Close()
+	ctx := b.Context()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		v, err := latest(ctx, srv.URL)
+		if err != nil || v != "0.1.1.12" {
+			b.Fatalf("v=%q err=%v", v, err)
+		}
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode"
 	"unicode/utf8"
 
@@ -32,9 +33,10 @@ type mask struct {
 	// workspace is asked every time, as a secret can be added while an app's logs are followed.
 	workspace func() *secrets.Redactor
 
-	mu     sync.Mutex
-	values map[string]string // by the name shown in place of the value
-	added  *secrets.Redactor // nil until the values are needed
+	mu       sync.Mutex
+	values   map[string]string // by the name shown in place of the value
+	hasAdded atomic.Bool
+	added    atomic.Pointer[secrets.Redactor] // nil until the values are needed
 }
 
 func (s *Service) newMask(workspaceID string) *mask {
@@ -68,33 +70,76 @@ func (m *mask) addValue(name, value string) {
 		}
 		key = name + "_" + strconv.Itoa(i)
 	}
-	m.values[key], m.added = value, nil
+	m.values[key] = value
+	m.added.Store(nil)
+	m.hasAdded.Store(true)
+}
+
+func (m *mask) addedRedactor() *secrets.Redactor {
+	if !m.hasAdded.Load() {
+		return nil
+	}
+	added := m.added.Load()
+	if added != nil {
+		return added
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	added = m.added.Load()
+	if added == nil {
+		added = secrets.NewRedactor(m.values)
+		m.added.Store(added)
+	}
+	return added
+}
+
+func redactAndPrint(ws, added *secrets.Redactor, s, keep string) string {
+	s = ws.Redact(s)
+	if added != nil {
+		s = added.Redact(s)
+	}
+	return printable(s, keep)
 }
 
 // text hides the values and shows every character that would not appear as itself as an escape, except those in keep: a control or bidirectional character could reorder or hide a part of a plan that a person is about to confirm.
 func (m *mask) text(s, keep string) string {
-	m.mu.Lock()
-	if m.added == nil {
-		m.added = secrets.NewRedactor(m.values)
-	}
-	added := m.added
-	m.mu.Unlock()
-	return printable(added.Redact(m.workspace().Redact(s)), keep)
+	return redactAndPrint(m.workspace(), m.addedRedactor(), s, keep)
 }
 
 func (m *mask) line(s string) string { return m.text(s, "\t") }
 
 func (m *mask) lines(in []string) []string {
-	out := make([]string, 0, len(in))
-	for _, s := range in {
-		out = append(out, m.line(s))
+	if len(in) == 0 {
+		return make([]string, 0)
+	}
+	ws, added := m.workspace(), m.addedRedactor()
+	out := make([]string, len(in))
+	for i, s := range in {
+		out[i] = redactAndPrint(ws, added, s, "\t")
 	}
 	return out
 }
 
+func needsANSIStrip(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c == 0x1b || c >= 0x80 {
+			return true
+		}
+	}
+	return false
+}
+
 // output is line for what an app printed, which often holds colors.
 func (m *mask) output(s string) string {
-	s = m.line(ansi.Strip(strings.TrimRight(s, "\r\n")))
+	end := len(s)
+	for end > 0 && (s[end-1] == '\r' || s[end-1] == '\n') {
+		end--
+	}
+	s = s[:end]
+	if needsANSIStrip(s) {
+		s = ansi.Strip(s)
+	}
+	s = m.line(s)
 	if len(s) <= maxLineBytes {
 		return s
 	}
@@ -116,25 +161,39 @@ func (m *mask) json(raw json.RawMessage) json.RawMessage {
 	if in.Decode(&v) != nil {
 		return nil
 	}
-	out, err := json.Marshal(m.value(v))
+	ws, added := m.workspace(), m.addedRedactor()
+	out, err := json.Marshal(maskValue(ws, added, v))
 	if err != nil {
 		return nil
 	}
 	return out
 }
 
-func (m *mask) value(v any) any {
+func maskValue(ws, added *secrets.Redactor, v any) any {
 	switch v := v.(type) {
 	case string:
-		return m.text(v, "\n\t")
+		return redactAndPrint(ws, added, v, "\n\t")
 	case []any:
 		for i := range v {
-			v[i] = m.value(v[i])
+			v[i] = maskValue(ws, added, v[i])
 		}
 	case map[string]any:
+		needsRename := false
+		for key := range v {
+			if redactAndPrint(ws, added, key, "\t") != key {
+				needsRename = true
+				break
+			}
+		}
+		if !needsRename {
+			for key, x := range v {
+				v[key] = maskValue(ws, added, x)
+			}
+			return v
+		}
 		out := make(map[string]any, len(v))
 		for key, x := range v {
-			out[m.line(key)] = m.value(x)
+			out[redactAndPrint(ws, added, key, "\t")] = maskValue(ws, added, x)
 		}
 		return out
 	}
@@ -177,18 +236,75 @@ func (m *mask) wire(err error) *protocol.DeployError {
 	return &protocol.DeployError{Code: code, Message: m.text(text, "\n\t")}
 }
 
+func keepByte(c byte, keep string) bool {
+	for i := 0; i < len(keep); i++ {
+		if keep[i] == c {
+			return true
+		}
+	}
+	return false
+}
+
 func printable(s, keep string) string {
-	hidden := func(r rune) bool { return !unicode.IsGraphic(r) && !strings.ContainsRune(keep, r) }
-	if !strings.ContainsFunc(s, hidden) {
+	// Fast scan: check if s is already completely printable without allocating.
+	firstBad := -1
+	for i := 0; i < len(s); {
+		c := s[i]
+		if c < utf8.RuneSelf {
+			if (c >= 0x20 && c <= 0x7e) || keepByte(c, keep) {
+				i++
+				continue
+			}
+			firstBad = i
+			break
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if !unicode.IsGraphic(r) && !strings.ContainsRune(keep, r) {
+			firstBad = i
+			break
+		}
+		i += size
+	}
+	if firstBad < 0 {
 		return s
 	}
+
 	var b strings.Builder
-	for _, r := range s {
-		if hidden(r) {
-			b.WriteString(strings.Trim(strconv.QuoteRune(r), "'"))
-		} else {
-			b.WriteRune(r)
+	b.Grow(len(s) + 16)
+	b.WriteString(s[:firstBad])
+	var qbuf [16]byte
+	cleanStart := firstBad
+	for i := firstBad; i < len(s); {
+		c := s[i]
+		if c < utf8.RuneSelf {
+			if (c >= 0x20 && c <= 0x7e) || keepByte(c, keep) {
+				i++
+				continue
+			}
+			if i > cleanStart {
+				b.WriteString(s[cleanStart:i])
+			}
+			q := strconv.AppendQuoteRune(qbuf[:0], rune(c))
+			b.Write(q[1 : len(q)-1])
+			i++
+			cleanStart = i
+			continue
 		}
+		r, size := utf8.DecodeRuneInString(s[i:])
+		if !unicode.IsGraphic(r) && !strings.ContainsRune(keep, r) {
+			if i > cleanStart {
+				b.WriteString(s[cleanStart:i])
+			}
+			q := strconv.AppendQuoteRune(qbuf[:0], r)
+			b.Write(q[1 : len(q)-1])
+			i += size
+			cleanStart = i
+			continue
+		}
+		i += size
+	}
+	if cleanStart < len(s) {
+		b.WriteString(s[cleanStart:])
 	}
 	return b.String()
 }
