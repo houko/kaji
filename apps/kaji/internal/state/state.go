@@ -370,7 +370,9 @@ type AppState struct {
 	scriptRevision   uint64
 	ActiveTerminalID *core.Signal[string]
 	// TerminalDesk shows the selected workspace's terminals on every layout but the compact one, nil until they are to be shown and the daemon answered. TerminalTab is its active tab and TerminalLayout how it arranges the panes.
-	TerminalDesk   *core.Signal[*TerminalDesk]
+	TerminalDesk *core.Signal[*TerminalDesk]
+	// TerminalClose asks to confirm closing a terminal that still runs something, nil when nothing is asked.
+	TerminalClose  *core.Signal[*TerminalCloseRequest]
 	TerminalTab    *core.Signal[string]
 	TerminalLayout *core.Signal[*workspace.Layout]
 	deskWanted     *core.Signal[string]
@@ -797,6 +799,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		LinearIssues:         core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
 		JiraIssues:           core.NewSignalFunc(cx, []protocol.ForgeIssue(nil), nil),
 		TerminalDesk:         core.NewSignal(cx, (*TerminalDesk)(nil)),
+		TerminalClose:        core.NewSignal(cx, (*TerminalCloseRequest)(nil)),
 		TerminalTab:          core.NewSignal(cx, ""),
 		TerminalLayout:       core.NewSignalFunc(cx, (*workspace.Layout)(nil), sameTerminalLayout),
 		deskWanted:           core.NewSignal(cx, ""),

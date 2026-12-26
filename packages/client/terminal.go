@@ -27,6 +27,13 @@ func (c *Client) FocusTerminal(ctx context.Context, terminalID string) (bool, er
 	return out.Cleared, err
 }
 
+// RunningTerminals tells which of the terminals run a program that closing them would end.
+func (c *Client) RunningTerminals(ctx context.Context, terminalIDs []string) ([]protocol.RunningTerminal, error) {
+	var out protocol.TerminalRunningResult
+	err := c.Call(ctx, protocol.MsgTerminalRunningReq, protocol.TerminalRunningRequest{TerminalIDs: terminalIDs}, &out)
+	return out.Running, err
+}
+
 // CaptureTerminalLines captures the selected lines of a terminal's scrollback and screen.
 func (c *Client) CaptureTerminalLines(ctx context.Context, req protocol.TerminalCaptureRequest) (protocol.TerminalCaptureResult, error) {
 	var out protocol.TerminalCaptureResult

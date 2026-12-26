@@ -131,6 +131,8 @@ type ServerFeatures struct {
 	AddFiles bool `json:"addFiles,omitempty"`
 	// FileRanges advertises downloads of a part of a file (FileBeginMeta.Length).
 	FileRanges bool `json:"fileRanges,omitempty"`
+	// RunningTerminals advertises terminal.running.request.
+	RunningTerminals bool `json:"runningTerminals,omitempty"`
 	// IdempotentSteer means a repeated SteerSessionRequest.ClientMessageID is not delivered again.
 	IdempotentSteer bool `json:"idempotentSteer,omitempty"`
 	// FileQuotes means the daemon gives the session the text of an AttachmentFileQuote.
