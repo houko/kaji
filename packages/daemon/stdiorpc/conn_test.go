@@ -366,6 +366,30 @@ func TestCallContextCancelNullResultAndInvalidEnvelope(t *testing.T) {
 	}
 }
 
+// writerFunc is the input of a peer that answers before the write returns.
+type writerFunc func()
+
+func (f writerFunc) Write(b []byte) (int, error) { f(); return len(b), nil }
+func (writerFunc) Close() error                  { return nil }
+
+// The peer speaks right after its answer, and what it says ends the call's context, as when somebody stops a turn at its first word.
+func TestAnswerBeforeTheCancelCounts(t *testing.T) {
+	for range 50 {
+		ctx, cancel := context.WithCancel(testCtx(t))
+		out, peer := io.Pipe()
+		answer := writerFunc(func() {
+			_, _ = io.WriteString(peer, `{"jsonrpc":"2.0","id":1,"result":"started"}`+"\n"+`{"jsonrpc":"2.0","method":"said"}`+"\n")
+			<-ctx.Done()
+		})
+		c := New(answer, out, Options{Handle: func(*Request) { cancel() }})
+		if raw, err := c.Call(ctx, "turn/start", nil); err != nil || string(raw) != `"started"` {
+			t.Fatalf("raw = %q, err = %v", raw, err)
+		}
+		_ = peer.Close()
+		_ = c.Close()
+	}
+}
+
 func mustJSON(t *testing.T, v any) []byte {
 	t.Helper()
 	b, err := json.Marshal(v)

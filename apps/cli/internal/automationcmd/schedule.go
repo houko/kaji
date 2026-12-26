@@ -17,35 +17,72 @@ import (
 
 // scheduleCadenceFlags are shared by schedule and heartbeat create/update.
 type scheduleCadenceFlags struct {
-	every, cron, timezone string
+	every, cron, at, timezone string
 }
 
 func (f *scheduleCadenceFlags) register(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&f.every, "every", "", "Fixed interval cadence (e.g. 30m, 2h, 1d)")
 	cmd.Flags().StringVar(&f.cron, "cron", "", "Cron cadence expression (e.g. '0 9 * * 1-5')")
-	cmd.Flags().StringVar(&f.timezone, "timezone", "", "IANA time zone for --cron (default: daemon local time)")
+	cmd.Flags().StringVar(&f.at, "at", "", "Run once at this time (e.g. 09:00 for the next one, '2026-12-27 09:00' or 2h from now)")
+	cmd.Flags().StringVar(&f.timezone, "timezone", "", "IANA time zone for --cron (default: daemon local time) or --at (default: this computer's)")
 }
 
 // apply writes the cadence into sc; required=false leaves the cadence untouched when no flag is set.
 func (f *scheduleCadenceFlags) apply(sc *protocol.Schedule, required bool) error {
-	every, cronExpr, tz := strings.TrimSpace(f.every), strings.TrimSpace(f.cron), strings.TrimSpace(f.timezone)
-	if every != "" && cronExpr != "" {
-		return errors.New("specify at most one of --every or --cron")
+	every, cronExpr, at, tz := strings.TrimSpace(f.every), strings.TrimSpace(f.cron), strings.TrimSpace(f.at), strings.TrimSpace(f.timezone)
+	if every != "" && cronExpr != "" || at != "" && every+cronExpr != "" {
+		return errors.New("specify at most one of --every, --cron or --at")
 	}
-	if tz != "" && cronExpr == "" {
-		return errors.New("--timezone can only be used with --cron")
+	if tz != "" && cronExpr == "" && at == "" {
+		return errors.New("--timezone can only be used with --cron or --at")
 	}
 	switch {
+	case at != "":
+		loc := time.Local
+		if tz != "" {
+			l, err := time.LoadLocation(tz)
+			if err != nil {
+				return fmt.Errorf("--timezone: %w", err)
+			}
+			loc = l
+		}
+		t, err := protocol.ParseRunTime(at, time.Now(), loc)
+		if err != nil {
+			return fmt.Errorf("--at: %w", err)
+		}
+		sc.At, sc.EveryMs, sc.Cron, sc.Timezone = &t, 0, "", ""
 	case every != "":
 		d, err := protocol.ParseEveryDuration(every)
 		if err != nil {
 			return err
 		}
-		sc.EveryMs, sc.Cron, sc.Timezone = d.Milliseconds(), "", ""
+		sc.EveryMs, sc.Cron, sc.Timezone, sc.At = d.Milliseconds(), "", "", nil
 	case cronExpr != "":
-		sc.EveryMs, sc.Cron, sc.Timezone = 0, cronExpr, tz
+		sc.EveryMs, sc.Cron, sc.Timezone, sc.At = 0, cronExpr, tz, nil
 	case required:
-		return errors.New("specify exactly one of --every or --cron")
+		return errors.New("specify exactly one of --every, --cron or --at")
+	}
+	return nil
+}
+
+// applyTimeLimit sets how long a run may take from --time-limit; 0 clears it.
+func applyTimeLimit(sc *protocol.Schedule, raw string) error {
+	if raw = strings.TrimSpace(raw); raw == "" || raw == "0" {
+		sc.TimeLimitMinutes = 0
+		return nil
+	}
+	minutes, err := protocol.ParseTimeLimit(raw)
+	if err != nil {
+		return fmt.Errorf("--time-limit: %w", err)
+	}
+	sc.TimeLimitMinutes = minutes
+	return nil
+}
+
+// requireScheduleOnce refuses what an older daemon would drop without a word.
+func requireScheduleOnce(cl *client.Client, sc protocol.Schedule) error {
+	if (sc.At != nil || sc.TimeLimitMinutes > 0) && !cl.ServerInfo().Features.ScheduleOnce {
+		return errors.New("--at and --time-limit need a newer daemon; update it first")
 	}
 	return nil
 }
@@ -169,7 +206,7 @@ func findSchedule(ctx context.Context, cl *client.Client, id string) (protocol.S
 }
 
 func NewScheduleCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "schedule", Short: "Manage recurring scheduled sessions"}
+	cmd := &cobra.Command{Use: "schedule", Short: "Manage sessions that start on a schedule or once at a time"}
 	cmd.AddCommand(
 		newScheduleCreateCmd(),
 		newScheduleLsCmd(),
@@ -189,14 +226,14 @@ func NewScheduleCmd() *cobra.Command {
 func newScheduleCreateCmd() *cobra.Command {
 	var cadence scheduleCadenceFlags
 	var triggers scheduleTriggerFlags
-	var name, provider, mode, thinking, cwd, isolation, expiresIn string
+	var name, provider, mode, thinking, cwd, isolation, expiresIn, timeLimit string
 	var maxRuns int
 	var runNow, archiveOnFinish, silent bool
 	var preRun string
 	var preRunTimeout time.Duration
 	c := &cobra.Command{
 		Use:   "create <prompt>",
-		Short: "Create a schedule that starts a new session on each run, on a cadence, on webhook deliveries or PR changes",
+		Short: "Create a schedule that starts a new session on each run: on a cadence, once at a time, on webhook deliveries or PR changes",
 		Args:  cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			sc := protocol.Schedule{
@@ -213,6 +250,9 @@ func newScheduleCreateCmd() *cobra.Command {
 			}
 			// A schedule with a webhook or PR trigger may run on its events alone.
 			if err := cadence.apply(&sc, !sc.HasTrigger()); err != nil {
+				return err
+			}
+			if err := applyTimeLimit(&sc, timeLimit); err != nil {
 				return err
 			}
 			if err := applyPreRunFlags(&sc, cmd.Flags().Changed, preRun, preRunTimeout); err != nil {
@@ -250,6 +290,9 @@ func newScheduleCreateCmd() *cobra.Command {
 				timeout += cmdutil.WorktreeTimeout
 			}
 			return cmdutil.WithClient(timeout, func(ctx context.Context, cl *client.Client) error {
+				if err := requireScheduleOnce(cl, sc); err != nil {
+					return err
+				}
 				p, err := cmdutil.FindProvider(ctx, cl, sc.Provider)
 				if err != nil {
 					return err
@@ -307,6 +350,7 @@ func newScheduleCreateCmd() *cobra.Command {
 	c.Flags().BoolVar(&archiveOnFinish, "archive-on-finish", false, "Archive each run's session and per-run workspace when the run ends")
 	c.Flags().IntVar(&maxRuns, "max-runs", 0, "Complete the schedule after this many runs")
 	c.Flags().StringVar(&expiresIn, "expires-in", "", "Complete the schedule after this duration (e.g. 7d)")
+	c.Flags().StringVar(&timeLimit, "time-limit", "", "Stop a run that takes longer than this (e.g. 45m)")
 	registerPreRunFlags(c, &preRun, &preRunTimeout, &silent)
 	return c
 }
@@ -370,7 +414,7 @@ func newScheduleInspectCmd() *cobra.Command {
 						{"Mode", sc.Mode}, {"Thinking", sc.ThinkingOption}, {"Isolation", sc.Isolation},
 						{"Archive on finish", fmt.Sprint(sc.ArchiveOnFinish)},
 						{"Pre-run", preRunLabel(sc)}, {"Silent", fmt.Sprint(sc.Silent)}, {"Triggers", triggersLabel(sc)},
-						{"Runs", runsLabel(sc)}, {"Expires", formatOptTime(sc.ExpiresAt)},
+						{"Runs", runsLabel(sc)}, {"Time limit", timeLimitLabel(sc)}, {"Expires", formatOptTime(sc.ExpiresAt)},
 						{"Next run", formatOptTime(sc.NextRunAt)}, {"Last run", formatOptTime(sc.LastRunAt) + " " + sc.LastStatus},
 						{"Deferred", deferredLabel(sc.Deferred)},
 						{"Prompt", sc.Prompt},
@@ -396,6 +440,13 @@ func preRunLabel(sc protocol.Schedule) string {
 		return fmt.Sprintf("%s (timeout %s)", sc.PreRun.Command, time.Duration(sc.PreRun.TimeoutMs)*time.Millisecond)
 	}
 	return sc.PreRun.Command
+}
+
+func timeLimitLabel(sc protocol.Schedule) string {
+	if sc.TimeLimitMinutes <= 0 {
+		return ""
+	}
+	return protocol.FormatEveryDuration(sc.TimeLimit())
 }
 
 func runsLabel(sc protocol.Schedule) string {
@@ -526,7 +577,7 @@ func newScheduleRunOnceCmd() *cobra.Command {
 func newScheduleUpdateCmd() *cobra.Command {
 	var cadence scheduleCadenceFlags
 	var triggers scheduleTriggerFlags
-	var name, prompt, provider, model, mode, thinking, cwd, isolation, expiresIn string
+	var name, prompt, provider, model, mode, thinking, cwd, isolation, expiresIn, timeLimit string
 	var maxRuns int
 	var archiveOnFinish, clearMaxRuns, clearExpires, silent bool
 	var preRun string
@@ -538,7 +589,7 @@ func newScheduleUpdateCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error {
 			changed := func(flag string) bool { return cmd.Flags().Changed(flag) }
 			anyChanged := false
-			for _, f := range []string{"every", "cron", "timezone", "name", "prompt", "provider", "model", "mode", "thinking", "cwd", "isolation", "archive-on-finish", "max-runs", "no-max-runs", "expires-in", "no-expires-in", "pre-run", "pre-run-timeout", "silent"} {
+			for _, f := range []string{"every", "cron", "at", "time-limit", "timezone", "name", "prompt", "provider", "model", "mode", "thinking", "cwd", "isolation", "archive-on-finish", "max-runs", "no-max-runs", "expires-in", "no-expires-in", "pre-run", "pre-run-timeout", "silent"} {
 				anyChanged = anyChanged || changed(f)
 			}
 			anyChanged = anyChanged || triggers.any(changed)
@@ -550,9 +601,17 @@ func newScheduleUpdateCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if changed("timezone") && !changed("cron") && !changed("every") && sc.EveryMs == 0 {
+				if changed("timezone") && !changed("cron") && !changed("every") && !changed("at") && sc.EveryMs == 0 && sc.At == nil {
 					sc.Timezone = strings.TrimSpace(cadence.timezone)
 				} else if err := cadence.apply(&sc, false); err != nil {
+					return err
+				}
+				if changed("time-limit") {
+					if err := applyTimeLimit(&sc, timeLimit); err != nil {
+						return err
+					}
+				}
+				if err := requireScheduleOnce(cl, sc); err != nil {
 					return err
 				}
 				newSessionOnly := changed("provider") || changed("model") || changed("mode") || changed("thinking") || changed("cwd") || changed("isolation") || changed("archive-on-finish")
@@ -675,6 +734,7 @@ func newScheduleUpdateCmd() *cobra.Command {
 	c.Flags().BoolVar(&clearMaxRuns, "no-max-runs", false, "Clear the run limit")
 	c.Flags().StringVar(&expiresIn, "expires-in", "", "Set the time to live from now")
 	c.Flags().BoolVar(&clearExpires, "no-expires-in", false, "Clear the expiration")
+	c.Flags().StringVar(&timeLimit, "time-limit", "", "Stop a run that takes longer than this (e.g. 45m; 0 clears the limit)")
 	registerPreRunFlags(c, &preRun, &preRunTimeout, &silent)
 	return c
 }
