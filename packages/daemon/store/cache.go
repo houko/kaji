@@ -780,6 +780,7 @@ func sessionCacheable(a *protocol.SessionSnapshot) bool {
 		len(a.ProviderSubagents) == 0 &&
 		a.UsageLimit == nil &&
 		a.Goal == nil &&
+		a.Progress == nil &&
 		a.Limits == nil
 }
 
@@ -917,6 +918,11 @@ func cloneWorkspace(w protocol.Workspace) protocol.Workspace {
 	if w.UntrustedSource != nil {
 		cp := *w.UntrustedSource
 		w.UntrustedSource = &cp
+	}
+	if w.ArenaCheck != nil {
+		cp := *w.ArenaCheck
+		cp.FinishedAt = cloneTimePtr(cp.FinishedAt)
+		w.ArenaCheck = &cp
 	}
 	if w.CheckoutStatus != nil {
 		cs := *w.CheckoutStatus

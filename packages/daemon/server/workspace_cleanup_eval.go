@@ -40,6 +40,8 @@ type cleanupMode struct {
 	force  bool
 	// merged is the moment a pull request turned out to be merged: the work that just ended there is what the rule waits for, so it does not count as recent activity.
 	merged bool
+	// archivedDays is set by garbage collection: only the worktrees of workspaces that were archived that many days ago go, whichever rules are on.
+	archivedDays int
 }
 
 type cleanupVerdict struct {
@@ -58,13 +60,16 @@ func evaluateCleanup(in cleanupInput, rules protocol.WorkspaceCleanupRules, sour
 		switch {
 		case source == protocol.CleanupPolicyProjectOff:
 			return cleanupVerdict{action: protocol.CleanupKeep, keep: protocol.KeepProjectOff}
-		case !rules.AnyEnabled():
+		case mode.archivedDays == 0 && !rules.AnyEnabled():
 			return cleanupVerdict{action: protocol.CleanupKeep, keep: protocol.KeepRulesOff}
 		case in.ws.Pinned:
 			return cleanupVerdict{action: protocol.CleanupKeep, keep: protocol.KeepPinned}
 		}
 	}
 	v := matchCleanupRule(in, rules, now)
+	if mode.archivedDays > 0 {
+		v = matchArchived(in, mode.archivedDays, now)
+	}
 	if v.action == protocol.CleanupKeep {
 		if !mode.manual {
 			return v
@@ -135,10 +140,7 @@ func matchCleanupRule(in cleanupInput, rules protocol.WorkspaceCleanupRules, now
 	if rules.Inactive.Days <= 0 {
 		return none
 	}
-	after := time.Duration(rules.Inactive.Days) * 24 * time.Hour
-	idle := now.Sub(in.lastActivity)
-	if idle < after {
-		left := int((after - idle + 24*time.Hour - 1) / (24 * time.Hour))
+	if left := idleDaysLeft(in, rules.Inactive.Days, now); left > 0 {
 		return cleanupVerdict{action: protocol.CleanupKeep, keep: protocol.KeepWaiting, daysLeft: left}
 	}
 	action := rules.InactiveAction()
@@ -146,4 +148,24 @@ func matchCleanupRule(in cleanupInput, rules protocol.WorkspaceCleanupRules, now
 		return cleanupVerdict{action: protocol.CleanupKeep, reason: protocol.CleanupReasonInactive, keep: protocol.KeepAlreadyArchived}
 	}
 	return cleanupVerdict{action: action, reason: protocol.CleanupReasonInactive}
+}
+
+// matchArchived is the rule of garbage collection.
+func matchArchived(in cleanupInput, days int, now time.Time) cleanupVerdict {
+	if !in.ws.Archived {
+		return cleanupVerdict{action: protocol.CleanupKeep, keep: protocol.KeepNoRule}
+	}
+	if left := idleDaysLeft(in, days, now); left > 0 {
+		return cleanupVerdict{action: protocol.CleanupKeep, keep: protocol.KeepWaiting, daysLeft: left}
+	}
+	return cleanupVerdict{action: protocol.CleanupDelete, reason: protocol.CleanupReasonArchived}
+}
+
+// idleDaysLeft is how many days are left until nothing happened in the workspace for days, 0 when that is so.
+func idleDaysLeft(in cleanupInput, days int, now time.Time) int {
+	left := time.Duration(days)*24*time.Hour - now.Sub(in.lastActivity)
+	if left <= 0 {
+		return 0
+	}
+	return int((left + 24*time.Hour - 1) / (24 * time.Hour))
 }

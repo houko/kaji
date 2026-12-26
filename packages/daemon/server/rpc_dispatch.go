@@ -114,6 +114,13 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgScheduleHookTestReq,
 	)
 
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleArenaCheckRPC(c, sm)
+	},
+		protocol.MsgArenaCheckReq,
+		protocol.MsgArenaStandingsReq,
+	)
+
 	// Lifecycle / Update gate / Cluster / Keep-awake
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleLifecycleSessionRPC(ctx, c, sm)
@@ -167,6 +174,11 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgWorkspaceCleanupReportReq,
 		protocol.MsgWorkspaceCleanupDeleteBranchesReq,
 		protocol.MsgWorkspaceSpaceScanReq,
+	)
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleGCRPC(c, sm)
+	},
+		protocol.MsgGCRunReq,
 	)
 
 	// Extended session RPC direct cases
@@ -574,6 +586,13 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgSessionRuleProposalResolveReq,
 	)
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleStoredRulesRPC(c, sm)
+	},
+		protocol.MsgRuleListReq,
+		protocol.MsgRuleSaveReq,
+		protocol.MsgRuleDeleteReq,
+	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleSessionOpsRPC(ctx, c, sm)
 	},
@@ -589,6 +608,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgSessionGoalSetReq,
 		protocol.MsgSessionGoalUpdateReq,
 		protocol.MsgSessionGoalClearReq,
+		protocol.MsgSessionProgressReportReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleBrowserHostRPC(ctx, c, sm)
@@ -632,11 +652,21 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgControlWatchReq,
 		protocol.MsgControlStatusReq,
+		protocol.MsgControlSessionsReq,
+		protocol.MsgControlHostReq,
 		protocol.MsgControlTaskRegisterReq,
 		protocol.MsgControlDigestReq,
 		protocol.MsgControlTestReq,
 		protocol.MsgControlPagesReq,
 		protocol.MsgControlLinkCreateReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleTaskRPC(ctx, c, sm)
+	},
+		protocol.MsgTaskListReq,
+		protocol.MsgTaskGetReq,
+		protocol.MsgTaskAcceptReq,
+		protocol.MsgTaskSyncReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleRemoteDesktopSessionRPC(c, sm)

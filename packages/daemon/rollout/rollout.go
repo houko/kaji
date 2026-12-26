@@ -1,6 +1,6 @@
 //go:build !js && !ios && !android
 
-// Package rollout follows a branch and rolls the daemon of every new commit out to all nodes: it waits until the merges pause, builds the CLI on this computer, uploads it when a Target is set, brings it to one node after the other and lets the load balancer there (package cluster) replace the daemon. It needs git and Go, but no CI. The build can become an official release on the way (see RolloutRelease in package protocol).
+// Package rollout follows a branch and rolls the daemon of every new commit out to all nodes: it waits until the merges pause, builds the CLI on this computer for the platforms of the nodes, uploads it when a Target is set, brings it to one node after the other and lets the load balancer there (package cluster) replace the daemon. It needs git and Go, but no CI. The build can become an official release on the way (see RolloutRelease in package protocol).
 package rollout
 
 import (
@@ -11,11 +11,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // Phases of a Rollout.
@@ -35,6 +37,8 @@ type State struct {
 	// Pending is the commit that waits for the merges to pause.
 	Pending *Pending `json:"pending,omitempty"`
 	Rollout *Rollout `json:"rollout,omitempty"`
+	// Live is the last commit that reached every node. What was merged since is what a rollout brings.
+	Live string `json:"live,omitempty"`
 	// Newest is the highest release version that was offered to a node. Its number is used up, whether or not the release was published.
 	Newest string `json:"newest,omitempty"`
 }
@@ -61,13 +65,27 @@ type Rollout struct {
 	StartedAt  time.Time   `json:"startedAt"`
 	FinishedAt *time.Time  `json:"finishedAt,omitempty"`
 	Nodes      []NodeState `json:"nodes,omitempty"`
+	// PullRequests and Commits are what was merged since the last commit that reached every node.
+	PullRequests []protocol.RolloutPullRequest `json:"pullRequests,omitempty"`
+	Commits      int                           `json:"commits,omitempty"`
+	// Told is what was reported last about the rollout as a whole (see tellWaiting).
+	Told string `json:"told,omitempty"`
+}
+
+// reached reports whether all nodes that take the build of a finished rollout have it. One that keeps a higher version need not have the commit, because a release can be built from an older one.
+func (ro *Rollout) reached() bool {
+	return !slices.ContainsFunc(ro.Nodes, func(n NodeState) bool { return n.Outcome == Current && n.Version != ro.Version })
 }
 
 // NodeState is the last result of a node.
 type NodeState struct {
-	ID   string    `json:"id"`
-	Name string    `json:"name"`
-	At   time.Time `json:"at"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// ServerID identifies the daemon to a control center, if it is known.
+	ServerID string `json:"serverId,omitempty"`
+	// Hostname is set for this computer, which Name calls so.
+	Hostname string    `json:"hostname,omitempty"`
+	At       time.Time `json:"at"`
 	Result
 }
 
@@ -81,6 +99,10 @@ type Runner struct {
 	// Target gets each build before the first node does. A Promoter gets it after it worked on the nodes, beside the next rollouts. It is nil when builds only go to the nodes, over SSH.
 	Target Target
 	Log    func(format string, args ...any)
+	// Changes lists what was merged between two commits (see Source.Changes), and Repository names the GitHub repository they are in. Tell reports an event (see package rolloutlog). All may be empty.
+	Changes    func(ctx context.Context, from, to string) ([]protocol.RolloutPullRequest, int, error)
+	Repository string
+	Tell       func(eventType string, r protocol.HookRollout)
 	// Poll is how often the branch is looked at. Quiet and Limit are the debounce (see Pending). Retry is how soon waiting nodes are tried again, and Check how often all nodes are checked after a rollout.
 	Poll, Quiet, Limit, Retry, Check time.Duration
 
@@ -91,7 +113,9 @@ type Runner struct {
 	uploadAt time.Time
 	// publisher is nil unless Target is a Promoter, and offered is the version it got last.
 	publisher *publisher
-	offered   string
+	// ahead are the nodes that the pass over all nodes did not get to yet.
+	ahead   []Node
+	offered string
 }
 
 func statePath(dir string) string   { return filepath.Join(dir, "state.json") }
@@ -239,18 +263,32 @@ func (r *Runner) start(ctx context.Context) error {
 		return fmt.Errorf("fetch %s: %w", short(commit), err)
 	}
 	ro := &Rollout{Commit: commit, Phase: PhaseBuilding, StartedAt: time.Now()}
+	last := r.state.Rollout
+	if last != nil && last.Phase == PhaseDone && last.reached() {
+		// The state may be from a version that did not keep it.
+		r.state.Live = last.Commit
+	}
+	// An upload that is tried again and a watch that was stopped while it built go on with what was reported.
+	again := last != nil && last.Commit == commit && (last.Phase == PhaseBuilding || last.Phase == PhaseUploading)
+	if again {
+		ro.StartedAt, ro.Told = last.StartedAt, last.Told
+	}
+	r.brings(ctx, ro)
 	r.state.Rollout = ro
 	if err := r.save(); err != nil {
 		return err
 	}
-	r.Log("building %s for all platforms", short(commit))
+	if !again {
+		r.tell(protocol.HookRolloutBuildStarted, ro, nil)
+	}
+	r.Log("building %s", short(commit))
 	build, err := r.Build(ctx, commit)
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 	if err != nil {
 		r.state.Pending = nil
-		return r.fail(ro, "build: "+err.Error())
+		return r.fail(ro, "build: "+err.Error(), nil)
 	}
 	ro.Version = build.Version
 	if _, last := r.Target.(Promoter); r.Target != nil && !last {
@@ -280,6 +318,7 @@ func (r *Runner) upload(ctx context.Context, build Build) error {
 		}
 		r.uploadAt = time.Now().Add(r.Retry)
 		ro.Error = fmt.Sprintf("upload to %s: %v", r.Target, err)
+		r.tellWaiting(ro, fmt.Sprintf("the upload to %s failed and is tried again", r.Target))
 		return errors.Join(errors.New(ro.Error), r.save())
 	}
 	if err := r.Target.Prune(uctx, build); err != nil && ctx.Err() == nil {
@@ -295,16 +334,28 @@ func (r *Runner) resume(ctx context.Context) error {
 		return ctx.Err()
 	}
 	if err != nil {
-		return r.fail(r.state.Rollout, "build: "+err.Error())
+		return r.fail(r.state.Rollout, "build: "+err.Error(), nil)
 	}
 	r.state.Rollout.Version = build.Version
 	return r.roll(ctx, build)
 }
 
-func (r *Runner) fail(ro *Rollout, why string) error {
+// fail ends the rollout because of node, or because of the build when that is nil.
+func (r *Runner) fail(ro *Rollout, why string, node *NodeState) error {
 	now := time.Now()
 	ro.Phase, ro.Error, ro.FinishedAt = PhaseFailed, why, &now
 	r.Log("the rollout of %s failed and is not tried again before the next merge or `kaji rollout now`: %s", short(ro.Commit), why)
+	event := protocol.HookRolloutBuildFailed
+	if node != nil {
+		event = protocol.HookRolloutFailed
+	}
+	r.tell(event, ro, func(ev *protocol.HookRollout) {
+		ev.Error = strings.TrimPrefix(why, "build: ")
+		if node != nil {
+			h := node.host(ro.Version)
+			ev.Host, ev.Error = &h, node.Detail
+		}
+	})
 	return r.save()
 }
 
@@ -318,6 +369,7 @@ func (r *Runner) roll(ctx context.Context, build Build) error {
 	if err != nil {
 		r.next = time.Now().Add(r.Retry)
 		ro.Phase, ro.Error = PhaseWaiting, "list the nodes: "+err.Error()
+		r.tellWaiting(ro, "the hosts could not be listed")
 		return errors.Join(errors.New(ro.Error), r.save())
 	}
 	before := make(map[string]NodeState, len(ro.Nodes))
@@ -332,7 +384,9 @@ func (r *Runner) roll(ctx context.Context, build Build) error {
 		}
 	}
 	waiting := false
+	defer func() { r.ahead = nil }()
 	for i, n := range nodes {
+		r.ahead = nodes[i+1:]
 		// A rollout offers its build to each node once, whatever happened there before. After that the node's own verdict counts, because the answer may have got lost.
 		old, asked := before[n.ID()]
 		res := n.Roll(ctx, build, !asked)
@@ -345,7 +399,7 @@ func (r *Runner) roll(ctx context.Context, build Build) error {
 			}
 			return errors.Join(ctx.Err(), r.save())
 		}
-		now := NodeState{ID: n.ID(), Name: n.Name(), At: time.Now(), Result: res}
+		now := NodeState{ID: n.ID(), Name: n.Name(), ServerID: serverIDOf(n), Hostname: hostnameOf(n), At: time.Now(), Result: res}
 		if res.Outcome == Current && old.Outcome == Rolled {
 			// It still has what this rollout gave it.
 			now.Result, now.At = old.Result, old.At
@@ -354,8 +408,12 @@ func (r *Runner) roll(ctx context.Context, build Build) error {
 			r.Log("%s: %s", now.Name, Describe(now.Result))
 		}
 		ro.Nodes = append(ro.Nodes, now)
+		if res.Outcome == Rolled || old.Outcome == Waiting && res.Outcome == Current && res.Version == build.Version {
+			// A node whose answer got lost says at the next try that it has the build.
+			r.tellNode(ro, now)
+		}
 		if res.Outcome == Failed {
-			return r.fail(ro, now.Name+": "+res.Detail)
+			return r.fail(ro, now.Name+": "+res.Detail, &now)
 		}
 		waiting = waiting || res.Outcome == Waiting
 		if err := r.save(); err != nil {
@@ -366,6 +424,7 @@ func (r *Runner) roll(ctx context.Context, build Build) error {
 	if waiting {
 		r.next = time.Now().Add(r.Retry)
 		ro.Phase = PhaseWaiting
+		r.tellWaiting(ro, "")
 		return r.save()
 	}
 	r.next = time.Now().Add(r.Check)
@@ -373,6 +432,13 @@ func (r *Runner) roll(ctx context.Context, build Build) error {
 		now := time.Now()
 		ro.Phase, ro.FinishedAt = PhaseDone, &now
 		r.Log("the rollout of %s is done", build.Version)
+	}
+	if ro.reached() {
+		r.state.Live = ro.Commit
+	}
+	if ro.Told != toldDone {
+		ro.Told = toldDone
+		r.tell(protocol.HookRolloutDone, ro, nil)
 	}
 	return r.save()
 }

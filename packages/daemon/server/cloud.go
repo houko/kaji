@@ -41,6 +41,10 @@ func (d *Daemon) startCloud() error {
 		Open: cloud.Open, Installable: d.cloudInstallable, Install: d.cloudInstall, Run: sshtunnel.Run,
 		Config:   func() map[string]protocol.CloudProviderConfig { return d.cfgMgr.Config().Cloud },
 		OnChange: func() { d.broadcastSessionEvent(protocol.MsgCloudNodesChanged, struct{}{}) },
+		OnEvent:  d.hostEvents.cloudEvent,
+		OnAlert: func(b protocol.CloudBudget) {
+			d.hostEvents.budgetEvent(protocol.HookCloud{Provider: d.cloudPool().Provider, Budget: &b})
+		},
 	}
 	if t := d.opts.Cloud; t != nil {
 		// Without tokens and keys of its own a test gets none: the real ones would be created in the account of whoever runs it.
@@ -50,10 +54,12 @@ func (d *Daemon) startCloud() error {
 	return d.cloud.Start()
 }
 
-// cloudPool returns what every node gets.
+// cloudPool returns the pool's settings. A practice daemon has none that spend money.
 func (d *Daemon) cloudPool() protocol.CloudPool {
-	// Loading the config checked it already.
-	pool, _ := d.cfgMgr.Config().CloudPool.Resolve()
+	// Loading the config checked them already.
+	cfg := d.cfgMgr.Config()
+	pool, _, _ := cfg.CloudPool.Resolve(cfg.Cloud)
+	pool.Enabled = pool.Enabled && !d.opts.StudioPractice
 	return pool
 }
 
@@ -145,7 +151,12 @@ func (d *Daemon) handleCloudRPC(ctx context.Context, client *wsClient, sm protoc
 	}
 	switch sm.Type {
 	case protocol.MsgCloudStatusReq:
-		serve(protocol.MsgCloudStatusResp, nil, func() (any, error) { return d.cloud.Status() })
+		serve(protocol.MsgCloudStatusResp, nil, func() (any, error) {
+			st, err := d.cloud.Status()
+			cfg := d.cfgMgr.Config()
+			_, st.Pool.Settings, _ = cfg.CloudPool.Resolve(cfg.Cloud)
+			return st, err
+		})
 	case protocol.MsgCloudLoginReq:
 		var req protocol.CloudLoginRequest
 		serve(protocol.MsgCloudLoginResp, &req, func() (any, error) { return nil, d.cloud.Login(ctx, req) })

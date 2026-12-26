@@ -196,6 +196,8 @@ type Server struct {
 	// done is closed when the daemon stops.
 	done     chan struct{}
 	stopOnce sync.Once
+	// pointerMu orders the changes to the pointers of workers on other hosts.
+	pointerMu sync.Mutex
 
 	sessionMu      sync.RWMutex
 	sessionCache   map[sessionCacheKey]*sdkmcp.Server
@@ -233,10 +235,15 @@ func NewServer(st *store.Store, am *session.Manager, gitSvc *git.Service, ext ..
 // ResumeSwarms goes on with the swarms of the previous daemon. It runs once the host links are there.
 func (s *Server) ResumeSwarms() {
 	s.sessions.SetSwarmListener(func(swarmID, childID string) {
-		s.painterDone(childID)
+		s.followPointer(childID)
 		s.swarms.ended(childID)
 		s.swarms.wake(s, swarmID)
 	})
+	for _, w := range s.sessions.SwarmWorkers() {
+		if w.Remote != nil {
+			s.followPointer(w.ChildSessionID)
+		}
+	}
 	for _, sw := range s.sessions.Swarms() {
 		s.swarms.wake(s, sw.ID)
 	}
@@ -550,21 +557,6 @@ func (s *Server) buildSessionWithConfig(callerID string, principal *protocol.Acc
 			c.hasUnknownDisabledGroup = true
 		}
 	}
-	if !namesOnly {
-		c.srv = sdkmcp.NewServer(&sdkmcp.Implementation{
-			Name:    "kaji-orchestration",
-			Version: "0.2.0",
-		}, &sdkmcp.ServerOptions{
-			SchemaCache: sharedSchemaCache,
-		})
-		c.loaded = make(map[string]bool)
-	}
-	if principal != nil {
-		c.principalPerms = make(map[protocol.DaemonPermission]struct{}, len(principal.Permissions))
-		for _, perm := range principal.Permissions {
-			c.principalPerms[perm] = struct{}{}
-		}
-	}
 	if callerID != "" {
 		if snap, ok := s.sessions.Get(callerID); ok {
 			c.policy = c.cfg.KajiToolsPolicyFor(snap.Provider)
@@ -580,10 +572,27 @@ func (s *Server) buildSessionWithConfig(callerID string, principal *protocol.Acc
 			}
 		}
 	}
+	if !namesOnly {
+		c.srv = sdkmcp.NewServer(&sdkmcp.Implementation{
+			Name:    "kaji-orchestration",
+			Version: "0.2.0",
+		}, &sdkmcp.ServerOptions{
+			SchemaCache:  sharedSchemaCache,
+			Instructions: sessionInstructions(c),
+		})
+		c.loaded = make(map[string]bool)
+	}
+	if principal != nil {
+		c.principalPerms = make(map[protocol.DaemonPermission]struct{}, len(principal.Permissions))
+		for _, perm := range principal.Permissions {
+			c.principalPerms[perm] = struct{}{}
+		}
+	}
 	if c.policyDeferred && !namesOnly {
 		c.deferred = make([]deferredTool, 0, 96)
 	}
 	s.registerSessionTools(c)
+	s.registerProgressTools(c)
 	s.registerSessionReadTools(c)
 	s.registerGoalTools(c)
 	s.registerLimitTools(c)

@@ -19,11 +19,11 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// sessionConversation is one session's transcript as a chat view lays it out, shared by the main chat and the session split: the timeline of the session sessionID names, its history window, the turns the reader opened, and the rows and prompts that loading older history and the outline rail scroll to.
-type sessionConversation struct {
-	app       *state.AppState
-	sessionID func() string
-	conv      *chat.ConversationState
+// SessionConversation is one session's transcript as a chat view lays it out, shared by the main chat and the session split: the timeline of the session sessionID names, its history window, the turns the reader opened, and the rows and prompts that loading older history and the outline rail scroll to.
+type SessionConversation struct {
+	App       *state.AppState
+	SessionID func() string
+	Conv      *chat.ConversationState
 	// Timeline is the session's rows and View its history window, nil without a session.
 	Timeline *core.Memo[[]protocol.TimelineRow]
 	View     *core.Memo[*state.TimelineView]
@@ -37,10 +37,10 @@ type sessionConversation struct {
 	// held names the turns that stay unfolded once they end, as the reader left the end of the transcript.
 	held *core.Signal[heldTurns]
 	// reading is where the unread part begins.
-	reading *readingPlace
+	Reading *readingPlace
 	// rowRefs locate rendered rows so jumping to a prompt can reveal one; promptRefs are the user messages on screen, by sequence, for the outline rail to scroll to.
-	rowRefs    map[int64]*core.Ref
-	promptRefs map[int64]*core.Ref
+	RowRefs    map[int64]*core.Ref
+	PromptRefs map[int64]*core.Ref
 }
 
 // heldTurns are the turns that keep their rows until the reader is back at the end of the transcript, so nothing they read folds away or moves: the turn that ran as they left the end, and every later one.
@@ -57,15 +57,15 @@ func (h heldTurns) holds(id string, host, last int64) bool {
 	return h.session != "" && h.session == id && (host > h.last || h.running && last >= h.last)
 }
 
-func newSessionConversation(cx *core.Scope, app *state.AppState, sessionID func() string, conv *chat.ConversationState) *sessionConversation {
-	c := &sessionConversation{
-		app:           app,
-		sessionID:     sessionID,
-		conv:          conv,
+func NewSessionConversation(cx *core.Scope, app *state.AppState, sessionID func() string, conv *chat.ConversationState) *SessionConversation {
+	c := &SessionConversation{
+		App:           app,
+		SessionID:     sessionID,
+		Conv:          conv,
 		expandedTurns: app.Chat.Disclosure,
 		held:          core.NewSignal(cx, heldTurns{}),
-		rowRefs:       make(map[int64]*core.Ref),
-		promptRefs:    map[int64]*core.Ref{},
+		RowRefs:       make(map[int64]*core.Ref),
+		PromptRefs:    map[int64]*core.Ref{},
 	}
 	c.Timeline = core.NewMemoFunc(cx, func() []protocol.TimelineRow {
 		if id := sessionID(); id != "" {
@@ -91,7 +91,7 @@ func newSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		}
 		// Reveal after the commit that mounts the rows the reveal targets.
 		cx.Post(func() {
-			if ref := c.rowRefs[seq]; ref != nil {
+			if ref := c.RowRefs[seq]; ref != nil {
 				conv.StopFollowing()
 				ref.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart})
 			}
@@ -133,7 +133,7 @@ func newSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		}
 		c.held.Set(held)
 	})
-	c.reading = newReadingPlace(cx, c)
+	c.Reading = newReadingPlace(cx, c)
 	var (
 		prevPrompts       []protocol.TimelineRow
 		prevPromptSession string
@@ -190,10 +190,10 @@ func newSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 	return c
 }
 
-type chatEntryKey struct {
-	host    string
-	session string
-	key     string
+type ChatEntryKey struct {
+	Host    string
+	Session string
+	Key     string
 }
 
 func timelinePromptsEqual(a, b []protocol.TimelineRow) bool {
@@ -214,30 +214,30 @@ func timelinePromptsEqual(a, b []protocol.TimelineRow) bool {
 func turnKey(sessionID string, seq int64) string { return sessionID + ":" + strconv.FormatInt(seq, 10) }
 
 // Session is the session the conversation shows, or nil (tracked).
-func (c *sessionConversation) Session() *protocol.SessionSnapshot {
-	return c.app.Session(c.sessionID())
+func (c *SessionConversation) Session() *protocol.SessionSnapshot {
+	return c.App.Session(c.SessionID())
 }
 
 // Running reports whether the session is running a turn (tracked).
-func (c *sessionConversation) Running() bool {
+func (c *SessionConversation) Running() bool {
 	ag := c.Session()
 	return ag != nil && (ag.Status == protocol.SessionStatusRunning || ag.Status == protocol.SessionStatusInitializing)
 }
 
 // working reports whether the session runs without waiting on a permission or a question, when the transcript shows that it works (tracked).
-func (c *sessionConversation) working() bool {
+func (c *SessionConversation) Working() bool {
 	ag := c.Session()
 	return c.Running() && len(ag.PendingPermissions) == 0 && len(ag.PendingQuestions) == 0
 }
 
 // unread reports whether the session's history has not been read yet, so that a transcript without rows says nothing (tracked).
-func (c *sessionConversation) unread() bool {
+func (c *SessionConversation) Unread() bool {
 	v := c.View.Get()
 	return v != nil && !v.Loaded.Get()
 }
 
 // historyLoading shows that an unread history is on its way, once that takes long enough to notice. A lost connection and a failed read have a notice of their own.
-func (c *sessionConversation) historyLoading(cx *core.Scope, tint func() core.Color) core.Node {
+func (c *SessionConversation) HistoryLoading(cx *core.Scope, tint func() core.Color) core.Node {
 	slow := core.NewSignal(cx, false)
 	cx.Effect(func() {
 		// The wait starts over when the chat turns to another session.
@@ -246,7 +246,7 @@ func (c *sessionConversation) historyLoading(cx *core.Scope, tint func() core.Co
 		cx.AfterFunc(200*time.Millisecond, func() { slow.Set(true) })
 	})
 	return core.Show{When: func() bool {
-		v, conn := c.View.Get(), c.app.ConnStatus.Get()
+		v, conn := c.View.Get(), c.App.ConnStatus.Get()
 		return slow.Get() && v != nil && v.Status.Get() == state.TimelineSynced && (conn == "connected" || conn == "")
 	}, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "timeline-loading", Style: core.Style{Padding: core.Symmetric(48, 24), AlignItems: core.AlignCenter}, Children: []core.Node{
@@ -269,8 +269,8 @@ func pinTurn(app *state.AppState, session string, sequence int64) {
 	}
 }
 
-func (c *sessionConversation) toggleTurn(seq int64) {
-	k := turnKey(c.app.Chat.SessionDraftKey(core.Untracked(c.app.Scope, c.sessionID)), seq)
+func (c *SessionConversation) toggleTurn(seq int64) {
+	k := turnKey(c.App.Chat.SessionDraftKey(core.Untracked(c.App.Scope, c.SessionID)), seq)
 	c.expandedTurns.Update(func(m map[string]bool) map[string]bool {
 		next := make(map[string]bool, len(m)+1)
 		for key, v := range m {
@@ -282,55 +282,55 @@ func (c *sessionConversation) toggleTurn(seq int64) {
 }
 
 // JumpToPrompt scrolls the user message with sequence seq into view, and stops following the end so a streaming reply leaves it there.
-func (c *sessionConversation) JumpToPrompt(seq int64) {
-	if ref := c.promptRefs[seq]; ref != nil {
-		c.conv.StopFollowing()
+func (c *SessionConversation) JumpToPrompt(seq int64) {
+	if ref := c.PromptRefs[seq]; ref != nil {
+		c.Conv.StopFollowing()
 		ref.Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart, Animated: true, Margin: core.Edges{Top: 12}})
 	}
 }
 
-// followPromptKeys goes to the previous or the next prompt when the keys for it are pressed while the conversation is the one of pane.
-func (c *sessionConversation) followPromptKeys(cx *core.Scope, pane string) {
+// FollowPromptKeys goes to the previous or the next prompt when the keys for it are pressed while the conversation is the one of pane.
+func (c *SessionConversation) FollowPromptKeys(cx *core.Scope, pane string) {
 	cx.Effect(func() {
-		if step := c.app.Shell.StepPrompt.Get(); step.Pane == pane && step.By != 0 {
+		if step := c.App.Shell.StepPrompt.Get(); step.Pane == pane && step.By != 0 {
 			cx.Untrack(func() {
-				c.app.Shell.StepPrompt.Set(state.PromptStep{})
+				c.App.Shell.StepPrompt.Set(state.PromptStep{})
 				c.stepPrompt(step.By)
 			})
 		}
 	})
 }
 
-// promptMargin is the room left above a prompt that was gone to.
-const promptMargin core.Points = 12
+// PromptMargin is the room left above a prompt that was gone to.
+const PromptMargin core.Points = 12
 
 // stepPrompt puts the next prompt in direction by at the top of the view: before the first one that is loaded it goes to the start, which loads older turns, and after the last one to the end, which it follows again.
-func (c *sessionConversation) stepPrompt(by int) {
-	view, ok := c.conv.Scroll().Bounds()
-	content, laid := c.conv.Scroll().ContentBounds()
+func (c *SessionConversation) stepPrompt(by int) {
+	view, ok := c.Conv.Scroll().Bounds()
+	content, laid := c.Conv.Scroll().ContentBounds()
 	if !ok || !laid {
 		return
 	}
 	var refs []*core.Ref
 	var tops []core.Points
 	for _, p := range c.Prompts.GetUntracked() {
-		if ref := c.promptRefs[p.Sequence]; ref != nil {
+		if ref := c.PromptRefs[p.Sequence]; ref != nil {
 			if b, ok := ref.Bounds(); ok {
 				refs, tops = append(refs, ref), append(tops, b.Origin.Y)
 			}
 		}
 	}
-	top := view.Origin.Y + promptMargin
+	top := view.Origin.Y + PromptMargin
 	switch i := promptStep(tops, top, by); {
 	case i < 0:
-		c.conv.StopFollowing()
-		c.conv.Scroll().ScrollTo(core.Point{}, false)
-	case i == len(tops) || by > 0 && content.Origin.Y+content.Size.Height-tops[i]+promptMargin <= view.Size.Height:
+		c.Conv.StopFollowing()
+		c.Conv.Scroll().ScrollTo(core.Point{}, false)
+	case i == len(tops) || by > 0 && content.Origin.Y+content.Size.Height-tops[i]+PromptMargin <= view.Size.Height:
 		// All that follows fits on the screen, so the prompt cannot get to the top.
-		c.conv.JumpToLatest()
+		c.Conv.JumpToLatest()
 	default:
-		c.conv.StopFollowing()
-		refs[i].Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart, Margin: core.Edges{Top: promptMargin}})
+		c.Conv.StopFollowing()
+		refs[i].Reveal(core.RevealOptions{Vertical: core.ScrollAlignStart, Margin: core.Edges{Top: PromptMargin}})
 	}
 }
 
@@ -354,36 +354,36 @@ func promptStep(tops []core.Points, top core.Points, by int) int {
 }
 
 // Viewport renders the transcript in a chat.Conversation with its sync status floating over it and, while outline holds, the prompt outline rail; empty is what a chat without rows shows.
-func (c *sessionConversation) Viewport(cx *core.Scope, testID string, contentWidth core.Points, empty func(cx *core.Scope) core.Node, outline func() bool) core.Node {
+func (c *SessionConversation) Viewport(cx *core.Scope, testID string, contentWidth core.Points, empty func(cx *core.Scope) core.Node, outline func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
-	app := c.app
+	app := c.App
 	return core.View{
 		Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			chat.Conversation{
 				TestID:       testID,
-				State:        c.conv,
+				State:        c.Conv,
 				ContentWidth: contentWidth,
 				JumpLabel:    locales.ChatJumpToLatest(cx),
 				// Scrolling near the start loads older turns, and the scroll view's anchoring keeps the turn the reader is on in place as they are put before it.
-				OnLoadMoreAtStart: func() { app.LoadOlderTimeline(core.Untracked(cx, c.sessionID)) },
+				OnLoadMoreAtStart: func() { app.LoadOlderTimeline(core.Untracked(cx, c.SessionID)) },
 				Children: []core.Node{
 					core.Show{
 						When: func() bool { return len(c.Timeline.Get()) == 0 },
 						Then: func(cx *core.Scope) core.Node {
-							return core.Show{When: c.unread, Then: func(cx *core.Scope) core.Node { return c.historyLoading(cx, colors.Muted) }, Else: empty}
+							return core.Show{When: c.Unread, Then: func(cx *core.Scope) core.Node { return c.HistoryLoading(cx, colors.Muted) }, Else: empty}
 						},
 						Else: func(cx *core.Scope) core.Node {
 							return core.View{
 								Style: core.Style{Gap: 14, Padding: core.Symmetric(16, 16)},
 								Children: []core.Node{
-									timelineHistoryStart(cx, app, c.sessionID, c.View.Get),
-									ruleBasis(cx, app, c.sessionID),
-									core.EachFunc(c.projected.Get, func(e chatview.Entry) chatEntryKey {
-										return chatEntryKey{
-											host:    c.projHost,
-											session: c.projSession,
-											key:     e.Key,
+									timelineHistoryStart(cx, app, c.SessionID, c.View.Get),
+									ruleBasis(cx, app, c.SessionID),
+									core.EachFunc(c.projected.Get, func(e chatview.Entry) ChatEntryKey {
+										return ChatEntryKey{
+											Host:    c.projHost,
+											Session: c.projSession,
+											Key:     e.Key,
 										}
 									}, equalChatEntry,
 										func(cx *core.Scope, item func() chatview.Entry, _ func() int) core.Node {
@@ -391,7 +391,7 @@ func (c *sessionConversation) Viewport(cx *core.Scope, testID string, contentWid
 										}),
 									// Working indicator when session is actively running (hidden while paused on permission/question prompts)
 									core.Show{
-										When: c.working,
+										When: c.Working,
 										Then: func(cx *core.Scope) core.Node {
 											step := core.NewMemo(cx, func() string { return chatview.CurrentStep(c.Timeline.Get()) }).Get
 											// The title of the group the session is at names the step and spins. A call that still runs in an earlier group is not in that title.
@@ -423,8 +423,8 @@ func (c *sessionConversation) Viewport(cx *core.Scope, testID string, contentWid
 					},
 				},
 			},
-			timelineSyncStatus(cx, app, c.sessionID, c.View.Get),
-			browserMini(cx, app, c.sessionID),
+			timelineSyncStatus(cx, app, c.SessionID, c.View.Get),
+			browserMini(cx, app, c.SessionID),
 			// Prompt outline rail (wide layouts only, as Paseo's web rail)
 			core.Show{
 				When: func() bool { return app.Chat.OutlineEnabled.Get() && outline() && len(c.Prompts.Get()) >= 2 },
@@ -443,10 +443,10 @@ func turnElapsed(cx *core.Scope, app *state.AppState, session func() *protocol.S
 		return nil
 	}
 	return core.Show{When: func() bool { return startedAt() != nil }, Then: func(cx *core.Scope) core.Node {
-		colors, now := ui.ColorsOf(cx), everySecond(cx)
+		colors, now := ui.ColorsOf(cx), EverySecond(cx)
 		return core.Text{TestID: "turn-elapsed", ContentFunc: func() string {
 			if at := startedAt(); at != nil {
-				return formatElapsed(app.HostTime(now()).Sub(*at))
+				return FormatElapsed(app.HostTime(now()).Sub(*at))
 			}
 			return ""
 		}, MaxLines: 1, Style: core.Style{FlexShrink: core.NoShrink, FontSize: 12.5, FontVariant: core.FontTabularNums}, StyleFunc: theme.Colored(colors.Faint)}
@@ -454,13 +454,13 @@ func turnElapsed(cx *core.Scope, app *state.AppState, session func() *protocol.S
 }
 
 // entryNode renders one projected entry. Every row an entry shows maps to the entry's ref, so the prompts menu can reveal it.
-func (c *sessionConversation) entryNode(cx *core.Scope, item func() chatview.Entry) core.Node {
+func (c *SessionConversation) entryNode(cx *core.Scope, item func() chatview.Entry) core.Node {
 	ref := &core.Ref{}
 	var owned []int64
 	release := func() {
 		for _, seq := range owned {
-			if c.rowRefs[seq] == ref {
-				delete(c.rowRefs, seq)
+			if c.RowRefs[seq] == ref {
+				delete(c.RowRefs, seq)
 			}
 		}
 		owned = nil
@@ -499,23 +499,23 @@ func (c *sessionConversation) entryNode(cx *core.Scope, item func() chatview.Ent
 			owned = append(owned, e.Row.Sequence)
 		}
 		for _, seq := range owned {
-			c.rowRefs[seq] = ref
+			c.RowRefs[seq] = ref
 		}
 	})
 	cx.Cleanup(release)
 	var node core.Node
 	switch item().Kind {
 	case chatview.EntryToolGroup:
-		node = toolGroupNode(cx, c.app, c.sessionID, item, c.conv, c.promptRefs, func(first, last int64) bool { return c.held.Get().holds(c.sessionID(), first, last) }, c.working)
+		node = toolGroupNode(cx, c.App, c.SessionID, item, c.Conv, c.PromptRefs, func(first, last int64) bool { return c.held.Get().holds(c.SessionID(), first, last) }, c.Working)
 	case chatview.EntryTurnSummary:
 		node = turnSummaryNode(cx, item, c.toggleTurn)
 	default:
 		itemRow := func() protocol.TimelineRow { return item().Row }
 		var row core.Node
 		if item().Row.Item.Type == protocol.TimelineAssistantMessage && item().Row.Item.Limit == nil {
-			row = replyNode(cx, c.app, c.sessionID, itemRow, func() bool { return item().FirstReply }, func() bool { return item().LastReply })
+			row = replyNode(cx, c.App, c.SessionID, itemRow, func() bool { return item().FirstReply }, func() bool { return item().LastReply })
 		} else {
-			row = timelineRowNode(cx, c.app, c.sessionID, itemRow, c.conv, c.promptRefs)
+			row = TimelineRowNode(cx, c.App, c.SessionID, itemRow, c.Conv, c.PromptRefs)
 		}
 		node = core.Show{
 			When: func() bool { return item().Nested },
@@ -524,67 +524,7 @@ func (c *sessionConversation) entryNode(cx *core.Scope, item func() chatview.Ent
 		}
 	}
 	entryKey := core.Untracked(cx, item).Key
-	return core.View{Ref: ref, Children: []core.Node{c.reading.lineAbove(cx, func() string { return entryKey }), node}}
-}
-
-// sessionQueueDrawer shows pending messages and lets the user reorder them without interrupting the active turn.
-func sessionQueueDrawer(cx *core.Scope, app *state.AppState, sessionID func() string) core.Node {
-	colors := ui.ColorsOf(cx)
-	return core.Show{
-		When: func() bool {
-			ag := app.Session(sessionID())
-			return ag != nil && len(ag.QueuedMessages) > 0
-		},
-		Then: func(cx *core.Scope) core.Node {
-			queued := func() []protocol.QueuedMessage {
-				if ag := app.Session(sessionID()); ag != nil {
-					return ag.QueuedMessages
-				}
-				return nil
-			}
-			return core.View{
-				TestID: "session-queue-drawer",
-				Style: core.Style{
-					Gap:        4,
-					Padding:    core.Symmetric(6, 16),
-					Borders:    core.Edges{Top: 1},
-					FlexShrink: core.NoShrink,
-				},
-				StyleFunc: func() core.Style {
-					return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
-				},
-				Children: []core.Node{
-					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-						Children: []core.Node{
-							theme.Icon(lucide.ListOrdered, 13, colors.Muted),
-							theme.Textf(func() string {
-								if ag := app.Session(sessionID()); ag != nil {
-									return locales.ComposerQueuedCount(cx, len(ag.QueuedMessages))
-								}
-								return ""
-							}, 12, ui.Medium, colors.Muted),
-						},
-					},
-					core.Scroll{
-						Style: core.Style{MaxHeight: core.Pt(220)},
-						Children: []core.Node{
-							core.View{
-								Style: core.Style{Gap: 4},
-								Children: []core.Node{
-									core.EachFunc(queued, func(q protocol.QueuedMessage) string {
-										return app.ActiveHostID.Get() + ":" + sessionID() + ":" + q.ID
-									}, equalQueuedMessage, func(cx *core.Scope, item func() protocol.QueuedMessage, index func() int) core.Node {
-										return queueRow(cx, app, sessionID, queued, item, index)
-									}),
-								},
-							},
-						},
-					},
-				},
-			}
-		},
-	}
+	return core.View{Ref: ref, Children: []core.Node{c.Reading.lineAbove(cx, func() string { return entryKey }), node}}
 }
 
 // composerPicture is the thumbnail of the picture att, or an icon until it is read and when it cannot be shown. With opens, pressing it opens the picture whole.
@@ -636,7 +576,7 @@ func ComposerAttachmentChip(cx *core.Scope, app *state.AppState, cwd string, att
 		testID = "composer-forge-attachment-" + strings.ReplaceAll(state.AttachmentKey(att), ":", "-")
 	}
 	if protocol.IsContextAttachment(att) {
-		icon, label, testID = contextAttachmentIcon(att), state.ContextAttachmentLabel(att), "composer-context-attachment-"+att.Type
+		icon, label, testID = ContextAttachmentIcon(att), state.ContextAttachmentLabel(att), "composer-context-attachment-"+att.Type
 	}
 	if IsPicture(att) {
 		name := core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }}
@@ -652,11 +592,11 @@ func ComposerAttachmentChip(cx *core.Scope, app *state.AppState, cwd string, att
 		}
 		return composerChipFrame(cx, testID, onRemove, composerPicture(cx, app, cwd, att, true), name)
 	}
-	return composerChip(cx, testID, icon, colors.Muted, label, onRemove)
+	return ComposerChip(cx, testID, icon, colors.Muted, label, onRemove)
 }
 
-// composerChip is a removable chip over a prompt editor, with actions before the button that removes it.
-func composerChip(cx *core.Scope, testID string, icon func() *core.SVG, tint func() core.Color, label string, onRemove func(), actions ...core.Node) core.Node {
+// ComposerChip is a removable chip over a prompt editor, with actions before the button that removes it.
+func ComposerChip(cx *core.Scope, testID string, icon func() *core.SVG, tint func() core.Color, label string, onRemove func(), actions ...core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	return composerChipFrame(cx, testID, onRemove,
 		theme.Icon(icon, 11, tint),
@@ -689,8 +629,8 @@ func composerChipFrame(cx *core.Scope, testID string, onRemove func(), body ...c
 	}
 }
 
-// focusJoinedDraft gives editor the keyboard, with the caret behind draft, once a queued message was taken into pane's draft for editing.
-func focusJoinedDraft(cx *core.Scope, app *state.AppState, pane string, editor *core.Ref, draft func() string) {
+// FocusJoinedDraft gives editor the keyboard, with the caret behind draft, once a queued message was taken into pane's draft for editing.
+func FocusJoinedDraft(cx *core.Scope, app *state.AppState, pane string, editor *core.Ref, draft func() string) {
 	cx.Effect(func() {
 		if app.Chat.QueueJoined.Get() != pane {
 			return
@@ -698,46 +638,8 @@ func focusJoinedDraft(cx *core.Scope, app *state.AppState, pane string, editor *
 		cx.Untrack(func() {
 			app.Chat.QueueJoined.Set("")
 			editor.Focus()
-			end := utf16Len(draft())
+			end := Utf16Len(draft())
 			editor.SetSelection(end, end)
 		})
 	})
-}
-
-// uploadChips are the files that have not arrived in a draft: on their way, or failed with a button that tries again.
-func uploadChips(app *state.AppState, uploads func() []state.ComposerUpload) core.Node {
-	return core.Each(uploads, func(u state.ComposerUpload) string { return u.ID }, func(cx *core.Scope, item func() state.ComposerUpload, _ func() int) core.Node {
-		up := core.Untracked(cx, item)
-		remove := func() { app.Chat.CancelUpload(up.ID) }
-		return core.Show{When: func() bool { return item().Error != "" }, Then: func(cx *core.Scope) core.Node {
-			return composerChip(cx, "composer-upload-failed", lucide.TriangleAlert, ui.ColorsOf(cx).Danger, up.Name, remove, motion.IconButton{
-				TestID:    "composer-upload-retry",
-				Icon:      lucide.RotateCcw,
-				Size:      16,
-				LabelFunc: func() string { return locales.ComposerAttachmentRetry(cx) },
-				Tooltip:   func() string { return locales.ComposerAttachmentRetry(cx) + ": " + item().Error },
-				OnPress:   func() { app.Chat.RetryUpload(up.ID) },
-			})
-		}, Else: func(cx *core.Scope) core.Node {
-			return composerChip(cx, "composer-upload", lucide.Paperclip, ui.ColorsOf(cx).Muted, up.Name+"…", remove)
-		}}
-	})
-}
-
-func queueRecovery(cx *core.Scope, app *state.AppState, id func() string) core.Node {
-	key := func() string { return app.ActiveHostID.Get() + "/session:" + id() }
-	return core.Show{When: func() bool { return id() != "" && len(app.Chat.Recovered(key())) > 0 }, Then: func(cx *core.Scope) core.Node {
-		return motion.Action{TestID: "queue-recovered", Variant: ui.ButtonGhost, Size: ui.SizeSmall, Icon: lucide.Undo2, TextFunc: func() string {
-			rows := app.Chat.Recovered(key())
-			if len(rows) == 0 {
-				return ""
-			}
-			return locales.QueueRecovered(cx) + " · " + rows[0].Text
-		}, Disabled: func() bool {
-			if app.SplitSessionID.Get() == id() && app.SplitPane.Get() == state.PaneSessionChat {
-				return app.SplitDraft.Get() != "" || len(app.SplitAttachments.Get()) > 0
-			}
-			return app.ComposerDraft.Get() != "" || len(app.PendingAttachments.Get()) > 0
-		}, OnPress: func() { app.Chat.RestoreQueued(key(), 0) }}
-	}}
 }

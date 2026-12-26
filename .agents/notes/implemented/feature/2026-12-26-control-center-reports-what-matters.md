@@ -12,6 +12,7 @@ The webhook of the [control center](2026-12-26-control-center.md) is read by who
 - **`host.pressure` needs time in both directions.** It is sent once a host has been at `pressure_level` (severe) for `pressure_after` (5m), and once more when it has been below it for as long. A low disk is the exception: it does not pass by itself, so it is sent at once from the level warning on, and once more when it gets severe.
 - **A state that is the same is not sent**, and neither is `session.failed` for a turn with `continues`, whose session goes on by itself.
 - **`session.stuck` is sent once per request**, when it is `needs_input_after` (10m) old. The age counts from the oldest open request (`needsInputSince`, which the host reports), so another request in the same state starts anew. For a host too old to report it, it counts from when the center first heard of the wait.
+- **`session.stuck` also covers sessions that get nowhere** without asking anybody, with the reason in `stuck`; see [the progress of sessions](2026-12-26-session-progress.md).
 - **`session.stuck` has its own switch**, as the digest has. `control_center.events` cannot leave it out by accident, and a list written before the event existed gets it.
 - **The digest is left out when it says nothing new**, unless a session waits for an answer or something happened to a pull request. While one waits, it goes out each time, with the ages. Load, ages and the wording of connection errors do not count as news. `digest_unchanged` sends it always.
 - **`pr.merged` comes from the daemon of the session that opened the pull request**, on the change from another state to merged, and from the center's own [watch of the repositories](2026-12-26-pull-request-events.md), which adds the other pull request events. Whichever is first is sent, once per pull request. It is in the event webhook too.
@@ -31,7 +32,7 @@ The webhook of the [control center](2026-12-26-control-center.md) is read by who
 - A quiet night has no digest, so its absence no longer says that the center is down; `digest_unchanged` gives that back.
 - What was sent is kept over a restart of the center ([delivery](../bug-fix/2026-12-26-webhook-events-survive-restarts.md)).
 - `session.stuck` waits while its host is offline, which `host.offline` reports, and is up to 5 seconds late.
-- A merge is seen when the pull request is next polled. One on another forge than GitHub that is merged after its session was archived is not reported.
+- A merge is seen when the pull request is next polled. One on another forge than GitHub that is merged after its session was archived is reported within 30 days of its first mention, for which the [task ledger](../architecture/2026-12-26-task-ledger.md) keeps it polled.
 - A session that never had a message is `waiting_input`, not done.
 
 ## Verification

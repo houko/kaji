@@ -187,6 +187,8 @@ const (
 	CleanupReasonScheduleRun WorkspaceCleanupReason = "schedule_run"
 	CleanupReasonArenaLane   WorkspaceCleanupReason = "arena_lane"
 	CleanupReasonSwarmWorker WorkspaceCleanupReason = "swarm_worker"
+	// CleanupReasonArchived is a workspace that was archived gc.archived_worktree_days ago (GCConfig).
+	CleanupReasonArchived WorkspaceCleanupReason = "archived"
 	// CleanupReasonManual is a workspace the user picked by hand.
 	CleanupReasonManual WorkspaceCleanupReason = "manual"
 )
@@ -309,6 +311,8 @@ type WorkspaceCleanupRunRow struct {
 	Outcome     WorkspaceCleanupOutcome   `json:"outcome"`
 	Reason      WorkspaceCleanupReason    `json:"reason,omitempty"`
 	Keep        WorkspaceCleanupKeepCause `json:"keep,omitempty"`
+	// DaysLeft is set when Keep is waiting.
+	DaysLeft int `json:"daysLeft,omitempty"`
 	// BranchKept is the branch git refused to delete with `git branch -d` after the worktree was removed, and BranchError git's reason.
 	BranchKept  string `json:"branchKept,omitempty"`
 	BranchError string `json:"branchError,omitempty"`
@@ -322,6 +326,8 @@ type WorkspaceCleanupRunRow struct {
 const (
 	CleanupTriggerScheduled = "scheduled"
 	CleanupTriggerManual    = "manual"
+	// CleanupTriggerGC is garbage collection, which removes the worktrees of archived workspaces.
+	CleanupTriggerGC = "gc"
 )
 
 // WorkspaceCleanupRun is the receipt of one cleanup run.

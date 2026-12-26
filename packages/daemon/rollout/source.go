@@ -9,29 +9,27 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/cli/go-gh/v2/pkg/repository"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"golang.org/x/sync/errgroup"
 )
-
-// Platforms are the platforms a rollout builds the CLI for, the same as a release.
-var Platforms = []string{"darwin/arm64", "darwin/amd64", "linux/amd64", "linux/arm64", "windows/amd64"}
 
 // keepBuilds is how many builds stay on disk.
 const keepBuilds = 3
 
-// releasePlatforms are those a release gets a new CLI for. The Windows CLI belongs to the Windows app, which only CI builds, so a release from this computer carries over both.
-var releasePlatforms = slices.DeleteFunc(slices.Clone(Platforms), func(p string) bool { return strings.HasPrefix(p, "windows/") })
-
-// Build is the CLI of one commit for every platform.
+// Build is the CLI of one commit for the platforms of the nodes, or for all once it is complete (see Source.complete).
 type Build struct {
 	Commit   string                               `json:"commit"`
 	Version  string                               `json:"version"`
@@ -52,7 +50,9 @@ type Source struct {
 	Release bool
 	// Key signs the releases, so that daemons update themselves to them. It may be nil.
 	Key *backendrelease.SigningKey
-	// Log tells about a check that only passed when it was repeated. It may be nil.
+	// Platforms returns which of protocol.RolloutPlatforms to build; nil means all. The platform of this computer is always built, to try it out.
+	Platforms func(ctx context.Context) []string
+	// Log tells how long the stages of a build took, and about a check that only passed when it was repeated. It may be nil, and is called from several goroutines.
 	Log func(format string, args ...any)
 }
 
@@ -103,6 +103,15 @@ func (s Source) Head(ctx context.Context) (string, error) {
 	return commit, nil
 }
 
+// Repository returns the GitHub repository of the source as owner/name, or "" for one elsewhere.
+func (s Source) Repository() string {
+	r, err := repository.Parse(s.URL)
+	if err != nil || r.Host != gitHubHost {
+		return ""
+	}
+	return r.Owner + "/" + r.Name
+}
+
 func (s Source) repo() string { return filepath.Join(s.Dir, "source.git") }
 
 // Fetch gets the branch and the release tags, which number the builds.
@@ -134,16 +143,13 @@ func (s Source) Load(commit string) (Build, error) {
 	return b, json.Unmarshal(data, &b)
 }
 
-// usable reports whether a finished build can still be rolled out. Another commit may have been released under its version since, or a key to sign it may be there now.
+// usable reports whether a finished build can still be rolled out. Another commit may have been released under its version since.
 func (s Source) usable(ctx context.Context, b Build) bool {
 	if !s.Release {
 		return true
 	}
 	tagged, err := git(ctx, s.repo(), "for-each-ref", "--format=%(objectname) %(*objectname)", "refs/tags/v"+b.Version)
-	if err != nil || tagged != "" {
-		return err == nil && strings.Contains(tagged, b.Commit)
-	}
-	return s.Key == nil || b.Index != ""
+	return err == nil && (tagged == "" || strings.Contains(tagged, b.Commit))
 }
 
 // newerRelease reports whether version is that of a release and above newest, which is empty when there is none.
@@ -196,7 +202,7 @@ func script(ctx context.Context, repo, commit, name string, env []string, args .
 	return strings.TrimSpace(string(out)), nil
 }
 
-// Build builds a fetched commit for all platforms and starts the build for this computer in an empty home, so that nothing reaches a node that does not compile everywhere or does not start. The commit of a release also has to pass Check, because its build goes to every user.
+// Build builds a fetched commit for the platforms of the nodes and starts the build for this computer in an empty home, so that nothing reaches a node that does not compile or does not start. The commit of a release also has to pass Check, because its build goes to every user.
 func (s Source) Build(ctx context.Context, commit string) (Build, error) {
 	if b, err := s.Load(commit); err == nil && s.usable(ctx, b) {
 		return b, nil
@@ -218,49 +224,97 @@ func (s Source) Build(ctx context.Context, commit string) (Build, error) {
 }
 
 func (s Source) build(ctx context.Context, commit, dir string) (Build, error) {
-	platforms, release := Platforms, ""
+	release := ""
 	if s.Release {
 		var err error
 		if release, err = s.releaseVersion(ctx, commit); err != nil {
 			return Build{}, err
 		}
-		platforms = releasePlatforms
 	}
-	version, binaries, err := devrelease.BuildPlatforms(ctx, s.repo(), commit, dir, release, platforms)
-	if err != nil {
-		return Build{}, err
-	}
-	b := Build{Commit: commit, Version: version, Binaries: binaries}
-	var info protocol.ServerInfoPayload
-	if bin, ok := binaries[hostPlatform]; ok {
-		info, err = devrelease.ProbeBinary(ctx, bin.Path)
-		if err == nil && info.Version != version {
-			err = fmt.Errorf("it is version %s, not %s", info.Version, version)
-		}
-		if err != nil {
-			return Build{}, fmt.Errorf("try out the build: %w", err)
-		}
-	}
-	if s.Release {
-		if err := s.Check(ctx, commit); err != nil {
-			return Build{}, fmt.Errorf("check the commit: %w", err)
-		}
-	}
-	if s.Key != nil {
-		b.Index = filepath.Join(dir, backendrelease.Index)
-		if err := b.sign(ctx, devrelease.Binary(dir, devrelease.SignTool), *s.Key, info.ProtocolVersion); err != nil {
-			return Build{}, err
-		}
-	}
-	return b, nil
+	return s.buildAndCheck(ctx, commit, dir, release)
 }
 
-// sign writes the index of the build. The index names the binaries as the files of the release and expects them beside it, so it moves them there.
+// complete returns b with the platforms no node has and, with a key, the signed index: what a release needs for everybody else. The nodes never wait for it. b itself and its files stay as they are, because the nodes may still be getting them.
+func (s Source) complete(ctx context.Context, b Build) (Build, error) {
+	missing := slices.DeleteFunc(slices.Clone(protocol.RolloutPlatforms), func(p string) bool { _, ok := b.Binaries[p]; return ok })
+	if len(missing) == 0 && (s.Key == nil || b.Index != "") {
+		return b, nil
+	}
+	dir := filepath.Join(s.buildDir(s.buildName(b.Commit)), "release")
+	if err := os.RemoveAll(dir); err != nil {
+		return b, err
+	}
+	// The next merge may be built beside this.
+	_, built, err := devrelease.BuildPlatforms(ctx, s.repo(), b.Commit, dir, devrelease.PlatformBuild{Release: b.Version, Platforms: missing, Procs: max(1, runtime.GOMAXPROCS(0)/4), SignTool: s.Key != nil})
+	if err != nil {
+		return b, fmt.Errorf("build the rest of the release: %w", err)
+	}
+	full := b
+	full.Binaries = maps.Clone(b.Binaries)
+	maps.Copy(full.Binaries, built)
+	if s.Key != nil {
+		info, err := devrelease.ProbeBinary(ctx, full.Binaries[hostPlatform].Path)
+		if err != nil {
+			return b, err
+		}
+		full.Index = filepath.Join(dir, backendrelease.Index)
+		if err := full.sign(ctx, devrelease.Binary(dir, devrelease.SignTool), *s.Key, info.ProtocolVersion); err != nil {
+			return b, err
+		}
+	}
+	return full, nil
+}
+
+// buildAndCheck builds for the nodes and, for a release, checks the commit at the same time. The first of them that fails ends the other.
+func (s Source) buildAndCheck(ctx context.Context, commit, dir, release string) (b Build, err error) {
+	started := time.Now()
+	g, ctx := errgroup.WithContext(ctx)
+	procs := runtime.GOMAXPROCS(0)
+	if release != "" {
+		procs = max(1, procs/2)
+		g.Go(func() error {
+			if err := s.Check(ctx, commit); err != nil {
+				return fmt.Errorf("check the commit: %w", err)
+			}
+			s.log("%s passed the checks in %s", short(commit), time.Since(started).Round(time.Second))
+			return nil
+		})
+	}
+	g.Go(func() error {
+		platforms := protocol.RolloutPlatforms
+		if s.Platforms != nil {
+			platforms = s.Platforms(ctx)
+		}
+		if slices.Contains(protocol.RolloutPlatforms, hostPlatform) && !slices.Contains(platforms, hostPlatform) {
+			platforms = append(slices.Clone(platforms), hostPlatform)
+		}
+		version, binaries, err := devrelease.BuildPlatforms(ctx, s.repo(), commit, dir, devrelease.PlatformBuild{Release: release, Platforms: platforms, Procs: procs})
+		if err != nil {
+			return err
+		}
+		b = Build{Commit: commit, Version: version, Binaries: binaries}
+		if bin, ok := binaries[hostPlatform]; ok {
+			info, err := devrelease.ProbeBinary(ctx, bin.Path)
+			if err == nil && info.Version != version {
+				err = fmt.Errorf("it is version %s, not %s", info.Version, version)
+			}
+			if err != nil {
+				return fmt.Errorf("try out the build: %w", err)
+			}
+		}
+		s.log("%s was built for %s in %s", version, strings.Join(platforms, ", "), time.Since(started).Round(time.Second))
+		return nil
+	})
+	err = g.Wait()
+	return b, err
+}
+
+// sign writes the index of the build. The index names the binaries as the files of the release and expects them beside it, so it links them there.
 func (b Build) sign(ctx context.Context, tool string, key backendrelease.SigningKey, protocolVersion int) error {
 	paths := map[string]string{}
 	for platform, bin := range b.Binaries {
 		path := filepath.Join(filepath.Dir(b.Index), fileName(platform))
-		if err := os.Rename(bin.Path, path); err != nil {
+		if err := os.Link(bin.Path, path); err != nil {
 			return err
 		}
 		bin.Path = path

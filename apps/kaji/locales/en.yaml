@@ -2519,6 +2519,8 @@ cleanupReasonArenaLane:
   message: Finished arena lane
 cleanupReasonSwarmWorker:
   message: Finished swarm worker
+cleanupReasonArchived:
+  message: Archived a while ago
 cleanupReasonManual:
   message: Picked by hand
 cleanupKeepNotRemovable:
@@ -2725,6 +2727,20 @@ arenaAddSlot:
   message: Add lane
 arenaLaunchBtn:
   message: Launch Parallel Lanes
+arenaCheck:
+  message: "Check"
+arenaCheckPlaceholder:
+  message: "A command that must pass, such as make test"
+arenaCheckRunning:
+  message: "Checking"
+arenaCheckPassed:
+  message: "Check passed"
+arenaCheckFailed:
+  message: "Check failed"
+arenaCheckAgain:
+  message: "Check again"
+arenaKept:
+  message: "kept {kept} of {entered}"
 arenaLaunched:
   message: "{count, plural, one {Launched # parallel worktree lane} other {Launched # parallel worktree lanes}}"
 workspaceEnvSaved:
@@ -4999,6 +5015,15 @@ browserDownloadFailed:
 browserDownloadPageClosed:
   message: "its page was closed"
   description: "Why a download ended early; follows browserDownloadFailed."
+browserLoadFailed:
+  message: "This page could not be loaded"
+  description: "Title in place of a page; its address and the system's reason follow."
+browserRecentPages:
+  message: "Recent pages"
+  description: "Names the list under the address of the browser."
+browserForgetPage:
+  message: "Forget this page"
+  description: "Takes a page off the list of recent ones."
 browserDownloadsHeld:
   message: "{address} wants to download more files"
   description: "A page gave several files already; the message has an Allow button."
@@ -5306,6 +5331,10 @@ composerPasteAttached:
   message: "Large paste attached as {name}"
 quickReplies:
   message: "Quick replies"
+quickRepliesEdit:
+  message: "Edit quick replies…"
+quickRepliesHint:
+  message: "One reply per line. Leave it empty for the built-in ones."
 quickReplyContinue:
   message: "Continue"
 quickReplyGoAhead:
@@ -6949,8 +6978,18 @@ taskRuleChanged:
   message: "This rule changed. Select it again to compare."
 taskRuleManage:
   message: "Task rules"
-taskRuleDisable:
-  message: "Disable"
+taskRuleText:
+  message: "Rule"
+taskRuleEdit:
+  message: "Edit rule"
+taskRuleOwner:
+  message: "the owner of this host"
+taskRuleAuthor:
+  message: "By {name}"
+taskRuleAppOnly:
+  message: "Only for sessions started in this app"
+taskRuleDeleteTitle:
+  message: "Delete this rule?"
 taskRuleEnable:
   message: "Enable"
 taskRepair:
@@ -7680,8 +7719,6 @@ dockIconIris:
   message: "Iris"
 dockIconMidnight:
   message: "Midnight"
-dockIconClassic:
-  message: "Classic"
 studioTurnCeiling:
   message: "Turn ceiling"
 studioTurnCeilingHint:
@@ -9053,6 +9090,8 @@ phThreadTokensOf:
   message: "{input} in, {output} out"
 phThreadCost:
   message: "Cost"
+phThreadYourMessages:
+  message: "Your messages"
 phThreadDetails:
   message: "Details"
 phThreadSendNow:
@@ -9296,13 +9335,13 @@ forgeAccountUnknown:
 paneCanvas:
   message: "Canvas"
 canvasPainting:
-  message: "{count, plural, one {# painter at work} other {# painters at work}}"
+  message: "{count, plural, one {# worker at work} other {# workers at work}}"
 canvasLeft:
   message: "{count, plural, one {# done} other {# done}}"
 canvasNames:
   message: "Show names"
 canvasNone:
-  message: "No swarm is painting in this workspace."
+  message: "No swarm has a canvas in this workspace."
 canvasFailed:
   message: "The canvas could not be loaded."
 nodesTitle:
@@ -9453,6 +9492,10 @@ officeCellPlaceholder:
   message: "Value or =formula"
 officeEditText:
   message: "Edit text"
+browserEditAddress:
+  message: Edit Address
+browserReloadPage:
+  message: Reload Page
 browserReopenTab:
   message: Reopen Closed Browser Tab
 shortcutPromptPrevious:
@@ -9479,6 +9522,10 @@ explorerAddFiles:
   message: "Add files…"
 explorerDropHint:
   message: "Add to {folder}"
+explorerMoveTo:
+  message: "Move to {folder}"
+explorerMoveToTop:
+  message: "Move to top level"
 explorerAddPreparing:
   message: "Getting the files ready…"
 explorerAddProgress:

@@ -85,13 +85,13 @@ type foldQuery struct {
 	anchorLo, anchorHi byte
 }
 
-func newFoldQuery(lowerQuery string) foldQuery {
+func NewFoldQuery(lowerQuery string) foldQuery {
 	fq := foldQuery{q: lowerQuery}
 	if lowerQuery == "" {
 		fq.ascii = true
 		return fq
 	}
-	if !isASCIIString(lowerQuery) {
+	if !IsASCIIString(lowerQuery) {
 		return fq
 	}
 	fq.ascii = true
@@ -118,7 +118,7 @@ func newFoldQuery(lowerQuery string) foldQuery {
 	return fq
 }
 
-func (fq foldQuery) matches(s string) bool {
+func (fq foldQuery) Matches(s string) bool {
 	n := len(fq.q)
 	if n == 0 {
 		return true
@@ -165,7 +165,7 @@ func (fq foldQuery) matches(s string) bool {
 			if j == off {
 				continue
 			}
-			if asciiLowerByte(s[i+j]) != q[j] {
+			if AsciiLowerByte(s[i+j]) != q[j] {
 				matched = false
 				break
 			}
@@ -180,13 +180,13 @@ func (fq foldQuery) matches(s string) bool {
 
 // containsFold reports whether s contains lowerQuery (already lowercased) case-insensitively without allocating for ASCII queries.
 func containsFold(s, lowerQuery string) bool {
-	return newFoldQuery(lowerQuery).matches(s)
+	return NewFoldQuery(lowerQuery).Matches(s)
 }
 
 // completions lists the rows the trigger offers for the query typed after it.
 func completions(trigger, query string, src completionSources) []completion {
 	q := strings.ToLower(query)
-	fq := newFoldQuery(q)
+	fq := NewFoldQuery(q)
 	var out []completion
 	switch trigger {
 	case triggerMention:
@@ -196,7 +196,7 @@ func completions(trigger, query string, src completionSources) []completion {
 				break
 			}
 			f := &src.Files[i]
-			if q == "" || fq.matches(f.Path) {
+			if q == "" || fq.Matches(f.Path) {
 				out = append(out, completion{Kind: completionFile, File: *f})
 				n++
 			}
@@ -217,7 +217,7 @@ func completions(trigger, query string, src completionSources) []completion {
 				break
 			}
 			name := strings.TrimPrefix(cmd.Name, "/")
-			if seen[name] || q != "" && !fq.matches(name) {
+			if seen[name] || q != "" && !fq.Matches(name) {
 				continue
 			}
 			seen[name] = true
@@ -253,7 +253,7 @@ func completions(trigger, query string, src completionSources) []completion {
 			if n == completionSlashKaji {
 				break
 			}
-			if strings.HasPrefix("board", q) || fq.matches(c.Title) {
+			if strings.HasPrefix("board", q) || fq.Matches(c.Title) {
 				out = append(out, completion{Kind: completionBoardCard, Card: c})
 				n++
 			}
@@ -263,7 +263,7 @@ func completions(trigger, query string, src completionSources) []completion {
 			if len(out) == completionSkills {
 				break
 			}
-			if q == "" || fq.matches(sk.Name) {
+			if q == "" || fq.Matches(sk.Name) {
 				out = append(out, completion{Kind: completionSkill, Skill: sk})
 			}
 		}
@@ -281,7 +281,7 @@ func completions(trigger, query string, src completionSources) []completion {
 }
 
 func forgeItemMatchesFold(it protocol.ForgeItem, fq foldQuery) bool {
-	return fq.q == "" || strings.HasPrefix(strconv.Itoa(it.Number), fq.q) || fq.matches(it.Title)
+	return fq.q == "" || strings.HasPrefix(strconv.Itoa(it.Number), fq.q) || fq.Matches(it.Title)
 }
 
 // forgeItemMatches reports whether a forge item answers lowercase query q: "12" finds issue or change request 12 and the items whose number starts with it, words find titles.
@@ -319,8 +319,8 @@ func (c completion) suggestion(cx *core.Scope) chat.Suggestion {
 	return chat.Suggestion{}
 }
 
-// composerTriggers is the composer's "@" list and its lists after "/", "$" and "#". "#" lists nothing without a forge for the workspace's checkout, and choosing one of its rows attaches the item to the prompt instead of inserting text; "/" lists those items too, and the To do cards of the workspace's project boards while a session is on screen, one of which runs in its chat.
-func composerTriggers(cx *core.Scope, app *state.AppState) (func(query string) []chat.Suggestion, []chat.Trigger) {
+// ComposerTriggers is the composer's "@" list and its lists after "/", "$" and "#". "#" lists nothing without a forge for the workspace's checkout, and choosing one of its rows attaches the item to the prompt instead of inserting text; "/" lists those items too, and the To do cards of the workspace's project boards while a session is on screen, one of which runs in its chat.
+func ComposerTriggers(cx *core.Scope, app *state.AppState) (func(query string) []chat.Suggestion, []chat.Trigger) {
 	// shown is what each trigger last listed, so that an accepted row's index finds its item.
 	shown := map[string][]completion{}
 	rows := func(trigger string) func(query string) []chat.Suggestion {

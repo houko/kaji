@@ -8,7 +8,7 @@ A manager behind the control center learned that a session was done, but of its 
 
 ## Decision
 
-`packages/daemon/repowatch` reads the pull requests of whole repositories, and the daemon turns what changed into the events `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed` and `pr.conflict`.
+`packages/daemon/repowatch` reads the pull requests of whole repositories, and the daemon turns what changed into the events `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed`, `pr.checks_passed` and `pr.conflict`. Where GitHub can reach the daemon, [its webhooks](2026-12-27-github-delivers-pull-request-events.md) replace the reads at an interval.
 
 - **The control center watches, not its hosts.** It takes the repositories from the sessions of all hosts, which now report `repository`, `branch` and `pullRequests` in `HookSession`. A repository in use on three hosts is read once, and there is nothing to deduplicate between hosts. A daemon that is no center watches for its own sessions, and only when its `event_webhook` takes one of the events. Without a receiver GitHub is not asked.
 - **REST with ETags.** One request per repository and interval lists the pull requests by last update, and an unchanged answer (304) is free. More pages are read back to the last update seen. The checks of an open pull request are two more conditional requests, and whether it can be merged is a third, for at most 20 pull requests in one read.
@@ -24,7 +24,7 @@ A manager behind the control center learned that a session was done, but of its 
 
 ## Alternatives considered
 
-- **GitHub webhooks**: arrive at once and need no polling. They need an address that GitHub reaches and admin rights in every repository, which a daemon on a laptop does not have.
+- **GitHub webhooks**: arrive at once and need no polling. They need an address that GitHub reaches and admin rights in every repository, which a daemon on a laptop does not have. They are therefore an option and not the default.
 - **The repository's events API** (`/repos/{owner}/{repo}/events`): one feed with everything. GitHub documents a delay of 30 seconds to 6 hours for it, and it has no check results.
 - **Every host reports on its own repositories**: works when only the host has access. The same merge would then arrive once for each host and use up the same quota as many times.
 - **Subscribing to each pull request with `prwatch`**: exists, but needs the URL first, so it finds none that somebody opened elsewhere.

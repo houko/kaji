@@ -12,6 +12,7 @@ A session is one managed conversation with a coding agent, with an ID such as `s
 - `list_workspaces` `{ include_archived? }` lists workspaces with their `id` and `cwd`.
 - `get_current_workspace` `{ workspaceId? }` reads your workspace: its status `comment`, `boardStatus`, provenance, parent and nested workspaces.
 - `set_workspace_status` `{ comment?, boardStatus?, workspaceId? }` replaces your workspace's status comment and moves its Kanban column (`todo`, `in_progress`, `in_review`, `done`). See Checkpoints.
+- `report_progress` `{ phase?, activity?, percent?, step?, steps?, needs?: [{ kind, text }], pullRequest?, tests? }` tells whoever manages the work how yours goes. See Progress.
 - `list_labels` lists the workspace labels; `set_workspace_labels` `{ add?, remove?, workspaceId? }` adds or removes labels on your workspace by name (trimmed and lowercased; a new name creates a label). Reuse an existing name before inventing one.
 - `set_workspace_mute` `{ muted, until?, workspaceId? }` mutes your workspace's notifications (until an RFC 3339 time, or until unmuted) while it stays listed; use it for long automated rounds the user does not need to hear about.
 - `create_workspace` `{ cwd?, projectId?, createWorktree?, branchName?, parentWorkspaceId?, topLevel? }` creates a workspace; in your own project it nests under your workspace unless you pass `topLevel`.
@@ -27,9 +28,9 @@ A session is one managed conversation with a coding agent, with an ID such as `s
 - `wait_for_session` `{ session_id, timeout_ms? }` blocks until the current turn finishes and returns the last message; you get no finish message about an end you waited for. Use it only for a short wait, about as long as the default timeout of 30 seconds. See Waiting.
 - `stop_session` `{ session_id }` aborts the running turn. You get no message about a session you stop, archive or delete yourself.
 - `gather_sessions` `{ sessionIds }` turns the finish messages of several sessions into one that arrives when all of them are done. Use it when you fan work out and need every result before you go on: start the sessions, gather them, and end your turn.
-- `swarm` `{ tasks: [{ title, prompt, host? }], maxWorkers?, maxCostUsd?, maxMinutes?, provider?, model?, modeId?, budget?, canvas? }` splits work into 2 to 200 tasks for parallel workers, each in its own worktree off your current commit, on the least loaded of this computer and the connected hosts that have the repository. Give as many tasks as the work has: workers are added while the computers have room, and the rest of the tasks wait. One message brings every worker's last response and branch when all are done; branches from other hosts are fetched into your repository. Commit before you call it, since workers do not see uncommitted changes, and push that commit if other hosts should take part. Then end your turn, and merge the branches when the message arrives.
+- `swarm` `{ tasks: [{ title, prompt, host? }], maxWorkers?, maxCostUsd?, maxMinutes?, provider?, model?, modeId?, budget?, canvas? }` splits work into 2 to 200 tasks for parallel workers, each in its own worktree off your current commit and with a pointer on your shared canvas, both created for you, on the least loaded of this computer and the connected hosts that have the repository. Give as many tasks as the work has: workers are added while the computers have room, and the rest of the tasks wait. One message brings every worker's last response and branch when all are done; branches from other hosts are fetched into your repository. Commit before you call it, since workers do not see uncommitted changes, and push that commit if other hosts should take part. Then end your turn, and merge the branches when the message arrives.
 - `update_swarm` `{ add?, maxWorkers?, cancelQueue? }` adds tasks to your running swarm, caps its workers or drops the tasks that have not started; without arguments it tells how far the swarm is and what it used of its budget. A swarm that used up its money or time ends: running workers are stopped, waiting tasks are dropped, and only the user may raise the limits.
-- `swarm` with `canvas: { width?, height?, clear? }` lets the workers paint one picture together. Each holds a pointer the user sees move. Give each task a region in pixels, a layer (0 back to 9 front) and the colors, and say what the neighbors paint. Workers use `canvas_draw` and `canvas_look`; you look at the result with `canvas_look` and can start another round on the same picture.
+- `swarm` with `canvas: { width?, height?, clear? }` lets the workers paint one picture together instead of changing code. The user sees their pointers move. Give each task a region in pixels, a layer (0 back to 9 front) and the colors, and say what the neighbors paint. Workers use `canvas_draw` and `canvas_look`; you look at the result with `canvas_look` and can start another round on the same picture.
 - `subscribe_change_request` `{ url }` watches a pull request: a message wakes you when its checks fail or pass and when it gets comments, reviews, an approval or is closed. `unsubscribe_change_request` `{ url }` stops the watch.
 - `git_status` `{ cwd }` returns branch, dirty state, and diff summary.
 - `search_chats` `{ query, workspace_id?, limit?, offset? }` searches session titles, messages, tool calls and touched files. Terms and `"phrases"` must all appear, `-term` excludes; fields narrow: `in:title|messages|tools`, `provider:`, `model:`, `status:running|idle|error|attention`, `workspace:`, `project:`, `label:`, `archived:true|false|any`, `pinned:true`, `parent:<sessionId>`, `file:<path or glob>`, `pr:true|false|<number>`, `after:` / `before:` (ISO date, `today`, `yesterday`, `24h`, `3d`, `2w`).
@@ -76,6 +77,8 @@ kaji ls                                  # sessions
 kaji run --provider claude --cwd . "Task" # start a session and wait until its turn ends; --no-wait returns at once
 kaji run --profile "Code Reviewer" "Task" # start a session from a profile
 kaji control register PROJ-42 --provider claude "Task" # start a session for a task key once; the same key again answers with that session (needs a control center)
+kaji control sessions                    # every session on every host: phase, progress, needs, pull request, git; add an ID for all details, --stuck or --needs-input to narrow it
+kaji session progress testing --step 3/5 --activity "Fixing the retry test"   # what report_progress does; --need "approval: push to main", --pr <url>
 kaji send <session-id> "Follow-up"       # waits for the answer; with --no-wait a message wakes you when a session you started is done
 kaji wait <session-id>
 kaji logs <session-id>
@@ -136,6 +139,15 @@ Use a worktree (`kaji worktree create` or `kaji run --worktree`) when the sessio
 Every worktree has a port of its own in `KAJI_WORKTREE_PORT`. When you start a server in a worktree yourself, use that port instead of the project's default one, which another worktree may hold.
 
 Name the base as a branch (`--base main`), not `origin/main`: Kaji then fetches that branch and starts the new one from what origin has, without moving the local branch. It starts from the local branch when that has unpushed commits or origin cannot be reached.
+
+## Progress
+
+Report with `report_progress` when you start, at each new phase or finished step, at least every 15 minutes of longer work, when you open a pull request, after a test run, and before you end your turn. Send only what changed.
+
+- `phase` is `investigating`, `implementing`, `testing`, `waiting` (for something that ends by itself, such as CI), `blocked` (you cannot go on until somebody helps) or `done` (everything asked for is finished).
+- `activity` is one plain line about what you do now. Give `step` and `steps`, or `percent`, only when you know them.
+- `needs` lists everything you need from a person: `input`, `approval`, `credentials` or `decision`, each with a text that can be answered without reading your conversation. A message to you settles them; `[]` settles them too. Never write a secret into it.
+- A session that is silent for long, or that stops without `done`, `waiting` or `blocked`, is reported as stuck.
 
 ## Checkpoints
 

@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -44,7 +45,7 @@ func sshAliasPicker(cx *core.Scope, app *state.AppState, target, sshPort *core.S
 				}
 				return opts
 			}, nil)
-			return modalField(cx, func() string { return locales.HostSSHConfigHost(cx) }, "",
+			return formdata.ModalField(cx, func() string { return locales.HostSSHConfigHost(cx) }, "",
 				core.View{
 					Style: core.Style{Gap: 4},
 					Children: []core.Node{

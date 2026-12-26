@@ -371,13 +371,9 @@ func (b *Balancer) drainingScripts(ctx context.Context) ([]scripts.Snapshot, err
 		return nil, nil
 	}
 	fetchOne := func(m *member) ([]scripts.Snapshot, error) {
-		var list []scripts.Snapshot
-		err := m.client.do(ctx, scriptsTimeout, http.MethodGet, pathScripts, nil, &list)
+		err := b.askScripts(ctx, m)
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		if err == nil {
-			m.scripts = list
-		}
 		select {
 		case <-m.exited:
 			if err != nil {
@@ -402,6 +398,18 @@ func (b *Balancer) drainingScripts(ctx context.Context) ([]scripts.Snapshot, err
 	}
 	wg.Wait()
 	return slices.Concat(lists...), errors.Join(errs...)
+}
+
+// askScripts keeps the scripts m reports as its last word.
+func (b *Balancer) askScripts(ctx context.Context, m *member) error {
+	var list []scripts.Snapshot
+	if err := m.client.do(ctx, scriptsTimeout, http.MethodGet, pathScripts, nil, &list); err != nil {
+		return err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	m.scripts = list
+	return nil
 }
 
 // Act starts an action on the members and returns once it is accepted; the rollout in Status has its outcome. Updates come from the daemon, which looks for releases and offers them with Replace.
@@ -740,6 +748,10 @@ func (b *Balancer) replace(ctx context.Context, action string, old *member, targ
 		defer b.mu.Unlock()
 		old.state = state
 		b.lostLocked(old)
+	}
+	// A member without scripts leaves as soon as it has drained and answers no more a while before it is gone. Without a word of it the next daemon would learn of no scripts at all, not even of those the other draining members run.
+	if err := b.askScripts(ctx, old); err != nil {
+		log.Warn("the old daemon did not tell its scripts", "err", err)
 	}
 	// Its end is part of the plan from here on.
 	setOld(StateDraining)

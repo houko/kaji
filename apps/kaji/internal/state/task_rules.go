@@ -20,6 +20,12 @@ type ScopedRule struct {
 	protocol.AppliedRule
 	Host, Project string
 	Disabled      bool
+	// Reason is why the user keeps the rule.
+	Reason string
+	// AuthorID is the principal who wrote it on the host that keeps it.
+	AuthorID string
+	// Deleted marks a rule for all hosts that is gone, until each host knows. One of a single host leaves the book once the host knows.
+	Deleted bool
 }
 
 type RuleSuggestion struct {
@@ -29,6 +35,7 @@ type RuleSuggestion struct {
 
 func (s *AppState) initTaskRecords() {
 	s.Instructions = core.NewPersisted(s.Scope, "kaji.task.rules", InstructionBook{}, core.PersistOptions{})
+	s.HostRules = core.NewSignalFunc(s.Scope, HostRules{}, nil)
 	s.Deliveries = core.NewPersisted(s.Scope, "kaji.design.deliveries", map[string]DesignDelivery{}, core.PersistOptions{})
 }
 
@@ -74,6 +81,7 @@ func (s *AppState) applyCreationRules(req *protocol.CreateWorkspaceRequest) {
 	}
 }
 
+// taskRules are the rules of the app's own book for a new session of project. The host adds those it keeps, and takes one that both have only once.
 func (s *AppState) taskRules(project string) []protocol.AppliedRule {
 	if s.Instructions == nil {
 		return nil
@@ -81,7 +89,7 @@ func (s *AppState) taskRules(project string) []protocol.AppliedRule {
 	host := s.ActiveHostID.GetUntracked()
 	var result []protocol.AppliedRule
 	for _, r := range s.Instructions.GetUntracked().Rules {
-		if r.Disabled {
+		if r.Disabled || r.Deleted {
 			continue
 		}
 		if r.Scope == "global" || r.Host == host && (r.Scope == "host" || r.Scope == "project" && project != "" && r.Project == project) {
@@ -156,59 +164,16 @@ func (s *AppState) ReviewSuggestion(key string, accept bool) bool {
 		return false
 	}
 	if accept {
-		r := ScopedRule{AppliedRule: protocol.AppliedRule{ID: p.RuleID, Source: p.Source, Scope: p.Scope, Body: strings.TrimSpace(p.Body), Version: p.Version + 1}}
-		if r.Body == "" || strings.TrimSpace(p.Reason) == "" {
-			return false
-		}
-		switch p.Scope {
-		case "project":
-			if p.Project == "" {
-				return false
-			}
+		r := ScopedRule{AppliedRule: protocol.AppliedRule{ID: p.RuleID, Source: p.Source, Scope: p.Scope, Body: p.Body, Version: p.Version}, Reason: p.Reason}
+		if p.Scope == protocol.RuleScopeProject {
 			r.Project = p.Project
-			r.Host = p.Host
-		case "host":
-			r.Host = p.Host
-		case "global":
-		default:
+		}
+		if strings.TrimSpace(p.Reason) == "" || !s.WriteRule(r) {
 			return false
 		}
-		b.Rules = append([]ScopedRule(nil), b.Rules...)
-		if p.RuleID == "" {
-			r.ID = newClientMessageID()
-			b.Rules = append(b.Rules, r)
-		} else {
-			found := false
-			for i, old := range b.Rules {
-				if old.ID != p.RuleID {
-					continue
-				}
-				if old.Version != p.Version || old.Scope != p.Scope || old.Project != r.Project || old.Host != r.Host || old.Disabled {
-					return false
-				}
-				b.Rules[i] = r
-				found = true
-				break
-			}
-			if !found {
-				return false
-			}
-		}
+		b = s.Instructions.GetUntracked()
 	}
 	b.Suggestions = maps.Clone(b.Suggestions)
 	delete(b.Suggestions, key)
 	return s.storeRules(b)
-}
-
-func (s *AppState) ToggleRule(r ScopedRule) {
-	b := s.Instructions.GetUntracked()
-	b.Rules = append([]ScopedRule(nil), b.Rules...)
-	for i, v := range b.Rules {
-		if v == r && (v.Scope == "global" || v.Host == s.ActiveHostID.GetUntracked()) {
-			b.Rules[i].Disabled = !v.Disabled
-			b.Rules[i].Version++
-			s.storeRules(b)
-			return
-		}
-	}
 }

@@ -31,6 +31,7 @@ func registerExtendedCommands(root *cobra.Command) {
 		toolcmd.NewSpeechCmd(),
 		sessioncmd.NewUsageCmd(),
 		sessioncmd.NewControlCmd(),
+		sessioncmd.NewTasksCmd(),
 		sessioncmd.NewSwarmCmd(),
 		gitcmd.NewWorktreeCmd(),
 		automationcmd.NewWorkflowCmd(),
@@ -55,5 +56,6 @@ func registerExtendedCommands(root *cobra.Command) {
 		projectcmd.NewMirrorCmd(),
 		toolcmd.NewSecretCmd(),
 		toolcmd.NewMcpCmd(),
+		toolcmd.NewRuleCmd(),
 	)
 }

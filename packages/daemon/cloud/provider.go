@@ -46,6 +46,8 @@ type Machine struct {
 	Address string
 	// Failure is why the provider gave up on the machine.
 	Failure string
+	// Stopped reports that the machine is off or going off, and costs only its disk.
+	Stopped bool
 }
 
 // Provider is one cloud with the credentials of one account.
@@ -58,6 +60,12 @@ type Provider interface {
 	Find(ctx context.Context, r Request) (*Machine, error)
 	// Destroy deletes the machine and everything created for it alone; it succeeds when nothing is left to delete.
 	Destroy(ctx context.Context, r Request) error
+}
+
+// Pauser is a provider whose machines can be stopped, so that they keep their disk and cost nothing else. The pool needs it to hold its budget without losing work.
+type Pauser interface {
+	Stop(ctx context.Context, r Request) error
+	Start(ctx context.Context, r Request) error
 }
 
 // Opener connects to a provider with an account's credentials.
@@ -80,7 +88,7 @@ type catalogEntry struct {
 }
 
 var catalog = []catalogEntry{
-	{credKey: "cloud.credentials.aws", open: newAWS, images: true, CloudProvider: protocol.CloudProvider{ID: "aws", Name: "AWS", Region: "us-east-1", InstanceType: "t3.large", Fields: []protocol.CloudCredentialField{
+	{credKey: "cloud.credentials.aws", open: newAWS, images: true, CloudProvider: protocol.CloudProvider{ID: "aws", Name: "AWS", Region: protocol.DefaultAWSRegion, InstanceType: protocol.DefaultAWSInstanceType, Fields: []protocol.CloudCredentialField{
 		{Name: "accessKeyId", Label: "Access key ID", Env: "AWS_ACCESS_KEY_ID"},
 		{Name: "secretAccessKey", Label: "Secret access key", Env: "AWS_SECRET_ACCESS_KEY"},
 	}}},
