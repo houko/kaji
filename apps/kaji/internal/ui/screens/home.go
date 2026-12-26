@@ -219,6 +219,8 @@ func dispatchBar(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus, 
 	h := app.Home
 	colors := ui.ColorsOf(cx)
 	focused := core.NewSignal(cx, false)
+	// The task is what a user types while nothing has the keyboard.
+	cx.FocusOnTyping(ref)
 	large := workspace.NewLargeEditor(cx, h.Draft, func() string { return "" })
 	suggest, triggers := workspace.DispatchCompletions(cx, app)
 	return core.View{

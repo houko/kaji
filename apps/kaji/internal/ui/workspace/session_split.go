@@ -29,6 +29,12 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 	composerFocused := core.NewSignal(cx, false)
 	editor := &core.Ref{}
 	focusJoinedDraft(cx, app, state.ChatPaneSplit, editor, app.SplitDraft.Get)
+	// The chat written in last gets what the user types while nothing has the keyboard, as in ComposerDock.
+	cx.Effect(func() {
+		if app.ActivePane.Get() != state.PaneDiff && app.FocusedChatPane.Get() == state.ChatPaneSplit {
+			cx.FocusOnTyping(editor)
+		}
+	})
 
 	title := func() string {
 		if a := conversation.Session(); a != nil {
