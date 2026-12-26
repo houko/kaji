@@ -13,6 +13,10 @@ const (
 	DefaultPullRequestEventsInterval = 30 * time.Second
 	// MinPullRequestEventsInterval keeps the reads far from GitHub's limits.
 	MinPullRequestEventsInterval = 15 * time.Second
+	// GitHubHookPath is where pull_request_events.webhook.listen takes GitHub's deliveries.
+	GitHubHookPath = "/hooks/github"
+	// MinGitHubHookSecret is the least length of the webhook's secret, in bytes. Whoever sees a delivery can try secrets on it without asking the daemon.
+	MinGitHubHookSecret = 16
 )
 
 // PullRequestEventsConfig says which GitHub repositories the daemon watches for pull request events. Those of the sessions that are not archived are watched by default, as long as the event webhook or the control center has a use for the events.
@@ -23,6 +27,32 @@ type PullRequestEventsConfig struct {
 	Interval string `yaml:"interval,omitempty"`
 	// Repos are settings of single repositories. One that is listed is watched without a session too.
 	Repos []PullRequestEventsRepo `yaml:"repos,omitempty"`
+	// Webhook has GitHub deliver the events, and then no repository is read at an interval.
+	Webhook GitHubHookConfig `yaml:"webhook,omitempty"`
+}
+
+// GitHubHookConfig is the receiver of GitHub's webhooks.
+type GitHubHookConfig struct {
+	// Listen is the address that GitHub, or a proxy in front, reaches, such as 0.0.0.0:6769. It serves GitHubHookPath and nothing else; empty opens none.
+	Listen string `yaml:"listen,omitempty"`
+	// Secret is the one of the webhook at GitHub, which signs each delivery with it.
+	Secret string `yaml:"secret,omitempty"`
+}
+
+// On reports whether GitHub delivers the events.
+func (c GitHubHookConfig) On() bool { return c.Listen != "" }
+
+func (c GitHubHookConfig) validate() error {
+	if err := validateListen("pull_request_events.webhook.listen", c.Listen); err != nil {
+		return err
+	}
+	if c.Secret != "" && len(c.Secret) < MinGitHubHookSecret {
+		return fmt.Errorf("pull_request_events.webhook.secret must have at least %d characters", MinGitHubHookSecret)
+	}
+	if c.On() && c.Secret == "" {
+		return errors.New("set pull_request_events.webhook.secret before pull_request_events.webhook.listen: deliveries without a signature are not accepted")
+	}
+	return nil
 }
 
 // PullRequestEventsRepo sets what is reported of one repository.
@@ -91,6 +121,9 @@ func (c PullRequestEventsConfig) Validate() error {
 			}
 		}
 	}
+	if err := c.Webhook.validate(); err != nil {
+		return err
+	}
 	_, err := c.Every()
 	return err
 }
@@ -153,6 +186,16 @@ type WatchedRepository struct {
 	Repository string `json:"repository"`
 	// ReadAt is when its pull requests were last read; nil before the first time.
 	ReadAt *time.Time `json:"readAt,omitempty"`
+	// DeliveredAt is when GitHub's webhook last delivered something of it.
+	DeliveredAt *time.Time `json:"deliveredAt,omitempty"`
 	// Error says why the last read failed.
+	Error string `json:"error,omitempty"`
+}
+
+// GitHubHookStatus tells whether GitHub's webhooks can arrive.
+type GitHubHookStatus struct {
+	// Listen is the configured address.
+	Listen string `json:"listen"`
+	// Error says why it is not open.
 	Error string `json:"error,omitempty"`
 }

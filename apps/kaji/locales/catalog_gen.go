@@ -4745,7 +4745,6 @@ const (
 	textDockIconSunset
 	textDockIconIris
 	textDockIconMidnight
-	textDockIconClassic
 	textStudioTurnCeiling
 	textStudioTurnCeilingHint
 	textStudioDesignCheck
@@ -5360,6 +5359,7 @@ const (
 	textPhThreadDuration
 	textPhThreadTokens
 	textPhThreadCost
+	textPhThreadYourMessages
 	textPhThreadDetails
 	textPhThreadSendNow
 	textPhThreadWithdraw
@@ -8766,7 +8766,6 @@ var keyOfText = [numTexts]string{
 	"dockIconSunset",
 	"dockIconIris",
 	"dockIconMidnight",
-	"dockIconClassic",
 	"studioTurnCeiling",
 	"studioTurnCeilingHint",
 	"studioDesignCheck",
@@ -9381,6 +9380,7 @@ var keyOfText = [numTexts]string{
 	"phThreadDuration",
 	"phThreadTokens",
 	"phThreadCost",
+	"phThreadYourMessages",
 	"phThreadDetails",
 	"phThreadSendNow",
 	"phThreadWithdraw",
@@ -12785,7 +12785,6 @@ Mint
 Sunset
 Iris
 Midnight
-Classic
 Turn ceiling
 Turns per round, failed turns included (optional)
 Design check
@@ -13400,6 +13399,7 @@ Model
 Duration
 Tokens
 Cost
+Your messages
 Details
 Send now
 Withdraw
@@ -16804,7 +16804,6 @@ Dock アイコン
 夕焼け
 藤色
 夜空
-従来
 ターン上限
 1ラウンドのターン数、失敗を含む（任意）
 デザイン検証
@@ -17419,6 +17418,7 @@ https:// または http:// で始まるアドレスを入力してください
 所要時間
 トークン
 費用
+自分のメッセージ
 詳細
 今すぐ送信
 取り消す
@@ -20823,7 +20823,6 @@ Dock 图标
 日落
 紫藤
 午夜
-原版
 轮次上限
 每轮可用轮次，含失败轮次（可选）
 设计验收
@@ -21438,6 +21437,7 @@ Kaji 运行时，会话需要你就会在此设备上通知。
 用时
 Token
 费用
+我的消息
 详情
 立即发送
 撤回
@@ -74779,13 +74779,6 @@ func DockIconMidnight(cx *core.Scope) string { return textFor(cx, textDockIconMi
 // DockIconMidnight is the package's DockIconMidnight in the language of msgs.
 func (msgs Messages) DockIconMidnight() string { return msgs.text(textDockIconMidnight) }
 
-// DockIconClassic says "Classic"
-// in the language the app shows under cx.
-func DockIconClassic(cx *core.Scope) string { return textFor(cx, textDockIconClassic) }
-
-// DockIconClassic is the package's DockIconClassic in the language of msgs.
-func (msgs Messages) DockIconClassic() string { return msgs.text(textDockIconClassic) }
-
 // StudioTurnCeiling says "Turn ceiling"
 // in the language the app shows under cx.
 func StudioTurnCeiling(cx *core.Scope) string { return textFor(cx, textStudioTurnCeiling) }
@@ -83530,6 +83523,13 @@ func PhThreadCost(cx *core.Scope) string { return textFor(cx, textPhThreadCost) 
 
 // PhThreadCost is the package's PhThreadCost in the language of msgs.
 func (msgs Messages) PhThreadCost() string { return msgs.text(textPhThreadCost) }
+
+// PhThreadYourMessages says "Your messages"
+// in the language the app shows under cx.
+func PhThreadYourMessages(cx *core.Scope) string { return textFor(cx, textPhThreadYourMessages) }
+
+// PhThreadYourMessages is the package's PhThreadYourMessages in the language of msgs.
+func (msgs Messages) PhThreadYourMessages() string { return msgs.text(textPhThreadYourMessages) }
 
 // PhThreadDetails says "Details"
 // in the language the app shows under cx.
