@@ -42,11 +42,13 @@ require (
 	github.com/inetaf/tcpproxy v0.0.0-20260515195445-c159a6051109
 	github.com/joho/godotenv v1.5.1
 	github.com/kovidgoyal/imaging v1.11.0
+	github.com/larksuite/oapi-sdk-go/v3 v3.15.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226172736-dc562d39eb3f
 	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924
 	github.com/nsgo-dev/nsgo-deployer v0.2.0
 	github.com/ollama/ollama v0.40.26
+	github.com/open-dingtalk/dingtalk-stream-sdk-go v0.9.2-beta.1
 	github.com/pelletier/go-toml/v2 v2.4.3
 	github.com/pires/go-proxyproto v0.15.0
 	github.com/robfig/cron/v3 v3.0.1
@@ -162,6 +164,7 @@ require (
 	github.com/go-openapi/jsonreference v1.0.2 // indirect
 	github.com/go4org/hashtriemap v0.0.0-20260925222741-44e5305f85d9 // indirect
 	github.com/go4org/plan9netshell v0.0.0-20250324183649-788daa080737 // indirect
+	github.com/gogo/protobuf v1.3.2 // indirect
 	github.com/golang-jwt/jwt/v5 v5.3.1 // indirect
 	github.com/golang/groupcache v0.0.0-20241129210726-2c02b8208cf8 // indirect
 	github.com/google/btree v1.1.3 // indirect

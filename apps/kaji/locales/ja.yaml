@@ -6118,6 +6118,12 @@ botsConnectorAllow:
   message: "許可"
 botsChatTokenRefused:
   message: "{service} がトークンを拒否しました。"
+botsChatAppRefused:
+  message: "{service} が App ID またはシークレットを受け付けませんでした。"
+botsFeishuNeeds:
+  message: "開発者コンソールでアプリに必要なもの：ボット、公開済みのバージョン、権限 im:message.p2p_msg:readonly・im:message.group_at_msg:readonly・im:message:send_as_bot、長時間接続で受け取るイベント im.message.receive_v1。"
+botsDingtalkNeeds:
+  message: "開発者コンソールでアプリに必要なもの：Stream モードのロボットと公開済みのバージョン。"
 botsChatTaken:
   message: "別のプログラムがこのボットのメッセージを受信しています。"
 botsAccessPrincipalPlaceholder:

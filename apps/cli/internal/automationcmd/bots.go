@@ -1332,6 +1332,8 @@ func newBotConnectorCmd() *cobra.Command {
 					for i, c := range list {
 						state := "off"
 						switch {
+						case c.Enabled && c.Problem == protocol.BotConnectorProblemToken && c.Kind.NeedsApp():
+							state = "app refused"
 						case c.Enabled && c.Problem == protocol.BotConnectorProblemToken:
 							state = "token refused"
 						case c.Enabled && c.Problem == protocol.BotConnectorProblemTaken:
@@ -1356,17 +1358,19 @@ func newBotConnectorCmd() *cobra.Command {
 		},
 	}
 
-	var account, target, tokenFile string
+	var account, target, appID, tokenFile string
 	var disabled bool
 	addCmd := &cobra.Command{
 		Use:   "add <bot-id-or-handle> <kind>",
-		Short: "Add a connector (slack, github, linear, google, webhook, mcp, telegram, discord)",
-		Long:  "Add a connector (slack, github, linear, google, webhook, mcp, telegram, discord).\n\nA telegram or discord connector makes the bot answer in that service. Make a bot with @BotFather in Telegram or in the Discord Developer Portal, and give its token with --token-file. This computer fetches the messages, so it needs no public address. Only the people you allow get an answer: kaji bots access add <bot> <user ID or @name> --source telegram. kaji bots connector list shows the page that opens the bot or adds it to a Discord server.",
+		Short: "Add a connector (slack, github, linear, google, webhook, mcp, telegram, discord, feishu, lark, dingtalk)",
+		Long:  "Add a connector (slack, github, linear, google, webhook, mcp, telegram, discord, feishu, lark, dingtalk).\n\nA telegram, discord, feishu, lark or dingtalk connector makes the bot answer in that service. Make a bot with @BotFather in Telegram or in the Discord Developer Portal, and give its token with --token-file. For Feishu, Lark and DingTalk make an app in the developer console, and give its App ID or Client ID with --app-id and its secret with --token-file. A Feishu or Lark app needs the bot, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, the event im.message.receive_v1 over a persistent connection, and a published version. A DingTalk app needs a robot in Stream mode. This computer fetches the messages, so it needs no public address. Only the people you allow get an answer: kaji bots access add <bot> <user ID or @name> --source telegram. kaji bots connector list shows the page that opens the bot or adds it to a Discord server.",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			kind := protocol.BotConnectorKind(strings.ToLower(strings.TrimSpace(args[1])))
 			token := ""
 			switch {
+			case kind.NeedsApp() && (tokenFile == "" || strings.TrimSpace(appID) == ""):
+				return fmt.Errorf("a %s connector needs an app: pass --app-id, and its secret with --token-file, - for standard input", kind)
 			case kind.ChatService() && tokenFile == "":
 				return fmt.Errorf("a %s connector needs the token of a bot: pass --token-file, - for standard input", kind)
 			case tokenFile != "":
@@ -1377,12 +1381,13 @@ func newBotConnectorCmd() *cobra.Command {
 				token = b
 			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-				if kind.ChatService() && !cl.ServerInfo().Features.ChatBots {
+				if f := cl.ServerInfo().Features; kind.ChatService() && !f.ChatBots || kind.NeedsApp() && !f.ChatApps {
 					return fmt.Errorf("the daemon is too old for %s connectors: update Kaji there first", kind)
 				}
 				c, err := cl.UpsertBotConnector(ctx, protocol.BotConnector{
 					BotID:         args[0],
 					Kind:          kind,
+					AppID:         strings.TrimSpace(appID),
 					SigningSecret: token,
 					Enabled:       !disabled,
 					AccountLabel:  strings.TrimSpace(account),
@@ -1402,8 +1407,9 @@ func newBotConnectorCmd() *cobra.Command {
 		},
 	}
 	addCmd.Flags().StringVar(&account, "account", "", "Account or workspace label")
-	addCmd.Flags().StringVar(&target, "target", "", "Channel, repo, or team name; for telegram and discord the ID of the only chat to answer in")
-	addCmd.Flags().StringVar(&tokenFile, "token-file", "", "File with the bot's token, - for standard input (telegram, discord)")
+	addCmd.Flags().StringVar(&target, "target", "", "Channel, repo, or team name; for a chat service the ID of the only chat to answer in")
+	addCmd.Flags().StringVar(&appID, "app-id", "", "App ID or Client ID of the app (feishu, lark, dingtalk)")
+	addCmd.Flags().StringVar(&tokenFile, "token-file", "", "File with the bot's token or the app's secret, - for standard input (telegram, discord, feishu, lark, dingtalk)")
 	addCmd.Flags().BoolVar(&disabled, "disabled", false, "Create connector in paused state")
 
 	var enableFlag bool

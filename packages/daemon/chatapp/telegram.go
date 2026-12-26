@@ -68,7 +68,7 @@ func (t *telegram) Listen(ctx context.Context, ready func(Account), got func(Mes
 		case <-time.After(wait):
 		}
 	}
-	ready(Account{Name: me.Username, URL: "https://t.me/" + me.Username})
+	ready(Account{Name: "@" + me.Username, URL: "https://t.me/" + me.Username})
 	b.Start(ctx)
 	if err := context.Cause(ctx); !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		return err

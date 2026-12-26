@@ -17,7 +17,7 @@ const (
 )
 
 var (
-	// ErrToken reports that the service refused the bot's token.
+	// ErrToken reports that the service refused the bot's token or the secret of its app.
 	ErrToken = errors.New("the token was refused")
 	// ErrTaken reports that another program receives this bot's messages.
 	ErrTaken = errors.New("another program already receives the messages of this bot")
@@ -48,6 +48,7 @@ type Message struct {
 
 // Account is the bot in the chat service.
 type Account struct {
+	// Name is how people find the bot, and empty when the service does not tell it.
 	Name string
 	// URL is the page from which one writes to the bot or adds it to a server.
 	URL string
@@ -146,4 +147,52 @@ func cutMention(text, name string) (string, bool) {
 
 func isNameRune(r rune) bool {
 	return r == '_' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z'
+}
+
+// errNoTyping ends the signs that an answer is being written in a service that has none.
+var errNoTyping = errors.New("the service does not show that someone is writing")
+
+// untilAnswered does a call until it works, ctx ends, or refusal makes an error of its answer.
+func untilAnswered(ctx context.Context, call func() error, refusal func(error) error) error {
+	for wait := retryFirst; ; wait = min(2*wait, retryLongest) {
+		err := call()
+		if err == nil || ctx.Err() != nil {
+			return nil
+		}
+		if refused := refusal(err); refused != nil {
+			return refused
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(wait):
+		}
+	}
+}
+
+// inOrder hands messages on one after the other without holding up the connection they came from. stop waits for the one that is being handled.
+func inOrder(ctx context.Context, got func(Message)) (take func(Message), stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	queue, done := make(chan Message, 64), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case m := <-queue:
+				got(m)
+			}
+		}
+	}()
+	take = func(m Message) {
+		select {
+		case <-ctx.Done():
+		case queue <- m:
+		}
+	}
+	return take, func() {
+		cancel()
+		<-done
+	}
 }

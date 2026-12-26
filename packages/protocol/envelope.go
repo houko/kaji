@@ -56,6 +56,8 @@ type ServerFeatures struct {
 	ScriptRunTarget bool `json:"scriptRunTarget,omitempty"`
 	// ChatBots means a bot can have a connector whose kind is a ChatService.
 	ChatBots bool `json:"chatBots,omitempty"`
+	// ChatApps means that these are also the kinds whose NeedsApp is true.
+	ChatApps bool `json:"chatApps,omitempty"`
 	// RunningScripts means script.running.request lists the scripts that run in every workspace.
 	RunningScripts bool `json:"runningScripts,omitempty"`
 	// SessionFiles means session.files.request lists the files a session wrote or edited.

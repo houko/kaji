@@ -1377,6 +1377,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:          true,
 			ChatBots:                 true,
+			ChatApps:                 true,
 			RunningScripts:           true,
 			ScriptOutput:             true,
 			SessionFiles:             true,
