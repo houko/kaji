@@ -79,8 +79,8 @@ type CreateControlLinkResponse struct {
 	Pages     ControlPages    `json:"pages"`
 }
 
-// validateControlListen accepts an IP address or localhost with a port. A name could resolve to another address than the one that was meant.
-func validateControlListen(addr string) error {
+// validateListen accepts an IP address or localhost with a port for the setting name. A host name could resolve to another address than the one that was meant.
+func validateListen(name, addr string) error {
 	if addr == "" {
 		return nil
 	}
@@ -89,7 +89,7 @@ func validateControlListen(addr string) error {
 		_, err = netip.ParseAddr(host)
 	}
 	if n, perr := strconv.Atoi(port); err != nil || perr != nil || n < 1 || n > 65535 {
-		return errors.New("control_center.listen must be an IP address and a port, such as 0.0.0.0:6768")
+		return errors.New(name + " must be an IP address and a port, such as 0.0.0.0:6768")
 	}
 	return nil
 }

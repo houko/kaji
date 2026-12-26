@@ -544,11 +544,12 @@ func (m *Manager) start(id string, p Provider, target protocol.TunnelExposureTar
 	m.emit(e.snap)
 
 	var readyOnce sync.Once
-	requireHTTPS := p.URLPattern == cloudflareURLRe || p.URLPattern == httpsURLRe
+	requireHTTPS := p.URLPattern == cloudflareURLRe || p.URLPattern == httpsURLRe || p.URLPattern == funnelURLRe
+	requireTailscaleSetup := p.SetupPattern == funnelSetupRe
 	scan := func(s *bufio.Scanner) {
 		for s.Scan() {
 			line := s.Text()
-			if p.SetupPattern != nil {
+			if p.SetupPattern != nil && (!requireTailscaleSetup || strings.Contains(line, "https://login.tailscale.com/")) {
 				if page := p.SetupPattern.FindString(line); page != "" {
 					m.mu.Lock()
 					e.snap.Error = "it has to be allowed first; open " + page + " and start the tunnel again"

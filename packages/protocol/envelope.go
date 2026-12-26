@@ -66,6 +66,8 @@ type ServerFeatures struct {
 	ChildSessionModel bool `json:"childSessionModel,omitempty"`
 	// BackupModels means the daemon follows DaemonConfig.BackupModels.
 	BackupModels bool `json:"backupModels,omitempty"`
+	// QuickReplies means the daemon keeps DaemonConfig.QuickReplies.
+	QuickReplies bool `json:"quickReplies,omitempty"`
 	// SendFailedChecks means the daemon follows DaemonConfig.SendFailedChecks.
 	SendFailedChecks    bool `json:"sendFailedChecks,omitempty"`
 	DispatchAttachments bool `json:"dispatchAttachments,omitempty"`
@@ -117,6 +119,8 @@ type ServerFeatures struct {
 	ControlCenter bool `json:"controlCenter,omitempty"`
 	// ControlPages advertises control.pages.request and control.link.create.request.
 	ControlPages bool `json:"controlPages,omitempty"`
+	// TaskLedger advertises the task.* requests.
+	TaskLedger bool `json:"taskLedger,omitempty"`
 	// RemoteDesktop advertises the remote_desktop.* requests and frames.
 	RemoteDesktop bool `json:"remoteDesktop,omitempty"`
 	// RemoteDesktopVideo advertises remote_desktop.video.request and the remote_desktop_video_hello socket.

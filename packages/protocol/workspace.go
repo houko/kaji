@@ -621,6 +621,8 @@ type DaemonConfig struct {
 	TurnRetries int `json:"turnRetries" yaml:"turn_retries"`
 	// BackupModels go on, in this order, with a turn whose own model fails for good, such as with a used-up quota, a refused login or a service that stays down. None by default: a model of another provider gets the conversation's history.
 	BackupModels []BackupModel `json:"backupModels" yaml:"backup_models,omitempty"`
+	// QuickReplies are the short replies the apps offer to put into the message box; none means the built-in ones in the language of the app.
+	QuickReplies []string `json:"quickReplies" yaml:"quick_replies,omitempty"`
 	// TurnMaxMinutes stops a running turn after this many minutes (0 disables, at most MaxTurnMaxMinutes); time spent waiting for the user or with the machine asleep does not count. Sessions can override it (SessionLimits).
 	TurnMaxMinutes int `json:"turnMaxMinutes,omitempty" yaml:"turn_max_minutes,omitempty"`
 	// TurnMaxCostUSD stops a running turn once its reported cost reaches this many USD (0 disables); providers that report no cost are not limited.
@@ -669,13 +671,15 @@ type DaemonConfig struct {
 	Worktrees WorktreesConfig `json:"worktrees" yaml:"worktrees,omitempty"`
 	// Bots configures Orca-style persistent AI teammate bots (enabled by default).
 	Bots BotsConfig `json:"bots" yaml:"bots,omitempty"`
+	// GC says what garbage collection removes and when. It is only set in config.yaml, so that no client can make the daemon delete more.
+	GC GCConfig `json:"-" yaml:"gc"`
 	// EventWebhook is where the daemon posts what its sessions and its machine do. It is only set in config.yaml: its URL and secret are credentials, so clients neither see nor replace it.
 	EventWebhook EventWebhookConfig `json:"-" yaml:"event_webhook,omitempty"`
 	// ControlCenter makes the daemon report on its connected hosts too. It is only set in config.yaml, for the same reason.
 	ControlCenter ControlCenterConfig `json:"-" yaml:"control_center,omitempty"`
 	// PullRequestEvents says which GitHub repositories are watched for the events that EventWebhook and ControlCenter send about pull requests. Like them it is only set in config.yaml.
 	PullRequestEvents PullRequestEventsConfig `json:"-" yaml:"pull_request_events,omitempty"`
-	// CloudPool is what every cloud node gets. It is only set in config.yaml: it names repositories that nodes get access to and a script that runs on them.
+	// CloudPool is what every cloud node gets, and lets the daemon create nodes by itself within a budget. It is only set in config.yaml: it spends money.
 	CloudPool CloudPoolConfig `json:"-" yaml:"cloud_pool,omitempty"`
 	// Rollout is where `kaji rollout` puts its builds. It is only set in config.yaml: only the command on this computer reads it.
 	Rollout RolloutConfig `json:"-" yaml:"rollout,omitempty"`

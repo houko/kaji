@@ -89,12 +89,6 @@ type pendingRPC struct {
 	onReply func(protocol.SessionMessage)
 }
 
-var pendingRPCPool = sync.Pool{
-	New: func() any {
-		return &pendingRPC{ch: make(chan protocol.SessionMessage, 1)}
-	},
-}
-
 func (p *pendingRPC) deliver(sm protocol.SessionMessage) {
 	if p.onReply != nil {
 		p.onReply(sm)
@@ -976,6 +970,9 @@ type Client struct {
 	spaceScans      map[string]func(protocol.WorkspaceSpaceProgress)
 
 	pingInterval, silenceLimit time.Duration
+
+	// idleRPCs belongs to one client, because a test in a synctest bubble must not get a channel that was made in another one.
+	idleRPCs sync.Pool
 }
 
 func New(opts Options, handlers EventHandlers) *Client {
@@ -1677,7 +1674,10 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 		return protocol.SessionMessage{}, err
 	}
 
-	p := pendingRPCPool.Get().(*pendingRPC)
+	p, _ := c.idleRPCs.Get().(*pendingRPC)
+	if p == nil {
+		p = &pendingRPC{ch: make(chan protocol.SessionMessage, 1)}
+	}
 	p.onReply = onReply
 	var timer *time.Timer
 	c.pendingMu.Lock()
@@ -1708,7 +1708,7 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 		c.pendingMu.Unlock()
 		if stillPending {
 			p.onReply = nil
-			pendingRPCPool.Put(p)
+			c.idleRPCs.Put(p)
 		}
 		putTimer(timer)
 		if ctx.Err() != nil {
@@ -1724,7 +1724,7 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 				return protocol.SessionMessage{}, ErrConnectionLost
 			}
 			p.onReply = nil
-			pendingRPCPool.Put(p)
+			c.idleRPCs.Put(p)
 			if resp.Type == protocol.MsgRPCError {
 				return protocol.SessionMessage{}, rpcError(resp)
 			}
@@ -1736,7 +1736,7 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 			c.pendingMu.Unlock()
 			if stillPending {
 				p.onReply = nil
-				pendingRPCPool.Put(p)
+				c.idleRPCs.Put(p)
 			}
 			return protocol.SessionMessage{}, ctx.Err()
 		}
@@ -1755,7 +1755,7 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 			return protocol.SessionMessage{}, ErrConnectionLost
 		}
 		p.onReply = nil
-		pendingRPCPool.Put(p)
+		c.idleRPCs.Put(p)
 		if resp.Type == protocol.MsgRPCError {
 			return protocol.SessionMessage{}, rpcError(resp)
 		}
@@ -1767,7 +1767,7 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 		c.pendingMu.Unlock()
 		if stillPending {
 			p.onReply = nil
-			pendingRPCPool.Put(p)
+			c.idleRPCs.Put(p)
 		}
 		putTimer(timer)
 		return protocol.SessionMessage{}, context.DeadlineExceeded
@@ -1779,7 +1779,7 @@ func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onR
 		c.pendingMu.Unlock()
 		if stillPending {
 			p.onReply = nil
-			pendingRPCPool.Put(p)
+			c.idleRPCs.Put(p)
 		}
 		putTimer(timer)
 		return protocol.SessionMessage{}, ctx.Err()
