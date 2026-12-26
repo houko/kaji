@@ -29,6 +29,17 @@ The queue is stored, so a restarted daemon goes on with it. The lead gets one me
 
 A new worker counts on top of the CPU and load readings for a minute, since those rise slowly, and stops counting as soon as it ends. Two leads with swarms at the same time share that count, so they do not fill a host twice.
 
+## Watching a swarm
+
+| Command | Shows |
+| --- | --- |
+| `kaji swarm status` | The swarms at work, oldest first. Each task has its state, host, session, retries, and why it waits and when it is tried again. |
+| `kaji swarm events` | The log of the tasks: queued, waiting, started, retried, preempted, finished and so on, the newest last. `--swarm` and `--session` (the lead) narrow it, `--limit` says how many. |
+
+Both take `-o json`. The status is read from the stored queue, so it is the same after a restart, and a swarm leaves it once all its tasks are done. The log outlives swarms and their sessions; the daemon keeps the newest 5000 events. A task has no session in the status until its worker exists.
+
+Clients use `swarm.status.request` and `swarm.events.request`, which need the same permission as listing sessions. A daemon that has them sets `swarmStatus` in its features. A page of events is newest first and holds 100 unless `limit` asks for up to 1000; `before` takes the ID of the last one to get the next page.
+
 ## Canvas
 
 With `canvas` in the call, the workers of a swarm paint one picture instead of changing code. The operating system has one pointer, so workers never touch it. A board in the lead's daemon has a pointer per worker and moves them all on one clock.

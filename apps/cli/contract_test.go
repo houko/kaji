@@ -74,7 +74,7 @@ func TestCLIContract(t *testing.T) {
 		t.Errorf("open: got %v, want the daemon's refusal", err)
 	}
 
-	for _, args := range [][]string{{"heartbeat", "ls"}, {"permit", "ls"}, {"workflow", "ls"}, {"script", "ls", "--cwd", dir}, {"studio", "ls"}} {
+	for _, args := range [][]string{{"heartbeat", "ls"}, {"permit", "ls"}, {"workflow", "ls"}, {"script", "ls", "--cwd", dir}, {"studio", "ls"}, {"swarm", "status"}, {"swarm", "events"}} {
 		if out := strings.TrimSpace(runCLICapture(t, d.Addr(), args...)); out != "[]" {
 			t.Errorf("kaji %v: an empty list prints %s", args, out)
 		}

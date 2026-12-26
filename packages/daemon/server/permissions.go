@@ -101,6 +101,9 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgProviderSubagentTimelineReq: reqReadOrHub,
 	protocol.MsgProviderSubagentsDismissReq: reqWorkspaceWrite,
 	protocol.MsgSessionDetachReq:            reqWorkspaceWrite,
+	// Swarms show titles and errors of sessions, so whoever lists sessions reads them.
+	protocol.MsgSwarmStatusReq:              reqReadOrHub,
+	protocol.MsgSwarmEventsReq:              reqReadOrHub,
 	protocol.MsgArchiveFinishedSubagentsReq: reqWriteOrHub,
 
 	// Profiles, skills, providers
