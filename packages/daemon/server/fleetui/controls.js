@@ -60,13 +60,15 @@ export function createHeader({ onPause, onLanguage, onTheme }) {
   return {
     el: el("header", "ui-header", el("div", "ui-title", title, live), el("div", "ui-actions", pause, language.el, theme.el)),
     focus: () => pause.focus({ preventScroll: true }),
-    /** @param {{phase: "loading"|"live"|"lost"|"paused"|"signin", time: string, language: string, theme: string}} s */
+    /** @param {{phase: "loading"|"live"|"lost"|"paused"|"signin", time: string, age: string, language: string, theme: string}} s */
     update(s, t) {
       const paused = s.phase === "paused";
       say(title, t.title);
       live.hidden = s.phase === "loading" || s.phase === "signin" || !(s.time || paused);
       put(live, "data-phase", s.phase);
-      say(note, paused ? [t.paused, s.time].filter(Boolean).join(" · ") : s.time && t.updated(s.time));
+      const when = s.time && (s.age ? t.updatedAgo(s.time, s.age) : t.updated(s.time));
+      live.classList.toggle("ui-old", s.age !== "");
+      say(note, paused ? [t.paused, when].filter(Boolean).join(" · ") : when);
       pause.hidden = s.phase === "signin";
       pauseIcon.show(paused ? "play" : "pause");
       say(pauseText, paused ? t.resume : t.pause);

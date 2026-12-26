@@ -5,6 +5,7 @@
 Agents you manage are now called sessions.
 
 - `kaji demo` always starts with its sample work; it sometimes showed none.
+- The status page of a daemon starts with the slots that are free right now, and every computer says in plain words what limits it and what to do; the control page names the resource a computer is short of.
 - The recap of a session you come back to begins with what you asked for in the first place.
 - Text selected in a terminal can be quoted in your message, from the terminal's menu or with the Quote button.
 - On Linux, Kaji now also keeps a server without a desktop from going to sleep by itself when you reach it over SSH, and it no longer claims to keep the computer awake when the system refused or a desktop can still put it to sleep.

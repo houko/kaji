@@ -43,6 +43,7 @@ const drawings = {
   ready: [ring, "m5.3 8.2 1.9 1.9 3.6-4"],
   blocked: [ring, "M5.2 8h5.6"],
   waiting: [ring, "M8 4.8V8l2.1 1.4"],
+  trouble: ["M8 2.2 14.3 13.3H1.7Z", "M8 6.4v3.2M8 11.4v.1"],
   more: ["m6 3.5 4.5 4.5L6 12.5"],
 };
 const sameDrawing = { running: "updating", done: "ready" }; // the states of a rollout
@@ -87,7 +88,7 @@ function createMetric() {
     el: root,
     update(m, t) {
       root.classList.toggle("over", m.over);
-      text(label, m.label); text(value, m.text); text(limit, t.limitLine(m.limitText));
+      text(label, m.label); text(value, m.text); text(limit, m.known ? t.limitLine(m.limitText) : "");
       chart.update(m, t);
     },
   };
@@ -115,40 +116,41 @@ function createMember() {
 
 function createCluster() {
   const name = el("span", "name"), count = el("span", "count"), rolloutIcon = createIcon(), rolloutText = el("span"), rollout = el("span", "rollout", rolloutIcon.el, rolloutText);
-  const error = el("p", "error"), balancer = el("p", "balancer"), list = el("ul"), parts = new Map();
+  const error = el("p", "error"), action = el("p", "action"), balancer = el("p", "balancer"), list = el("ul"), parts = new Map();
   const details = el("details", "", el("summary", "", createIcon("more").el, el("span", "title", name, count), rollout), balancer, list);
-  const root = el("section", "cluster", details, error);
+  const root = el("section", "cluster", details, error, action);
   let first = true;
   return {
     el: root,
     update(c, t) {
       root.hidden = !c;
       if (!c) return;
-      // More than one daemon behind the balancer is worth seeing at once. After that only the reader opens and closes the list, so a rollout never moves the page.
-      if (first) details.open = c.members.length > 1;
+      // A replacement under way is worth seeing at once; otherwise the summary says enough. After that only the reader opens and closes the list, so a rollout never moves the page.
+      if (first) details.open = c.members.length > 1 && (c.rollout?.state === "running" || c.rollout?.state === "waiting");
       first = false;
       text(name, t.daemons); text(count, String(c.members.length)); text(balancer, c.title);
       rollout.hidden = !c.rollout;
       error.hidden = !c.rollout?.error;
+      action.hidden = !c.rollout?.action; text(action, c.rollout?.action || "");
       if (c.rollout) { rolloutIcon.set(c.rollout.state); text(rolloutText, c.rollout.title); whole(error, c.rollout.error); }
       keyed(list, parts, c.members, createMember, (part, m) => part.update(m, t));
     },
   };
 }
 
+// createPlacement is what a reader needs first: how much fits now, what limits it and what to do.
 function createPlacement() {
-  const icon = createIcon(), title = el("b"), detail = el("span"), used = el("span", "used"), meter = createMeter();
-  const root = el("section", "placement", icon.el, el("div", "says", title, el("p", "", detail, used)), meter.el);
+  const icon = createIcon(), title = el("b"), detail = el("p", "why"), action = el("p", "action"), meter = createMeter();
+  const root = el("section", "placement", icon.el, el("div", "says", title, detail, action), meter.el);
   return {
     el: root,
     update(p, t) {
       root.hidden = !p;
       if (!p) return;
-      const share = p.used === null ? "" : t.load(`${Math.round(p.used * 100)}%`);
-      icon.set(p.kind);
+      icon.set(p.wrong ? "trouble" : p.kind);
       root.className = `placement ${p.kind}${p.wrong ? " wrong" : ""}`;
-      text(title, p.title); text(detail, p.detail); text(used, share === p.detail ? "" : share);
-      meter.el.hidden = p.used === null;
+      text(title, p.title); text(detail, p.detail); text(action, p.action);
+      detail.hidden = !p.detail; action.hidden = !p.action; meter.el.hidden = p.used === null;
       meter.set(p.used, `${t.limitsUsed} ${p.used === null ? "" : Math.round(p.used * 100) + "%"}`);
     },
   };
@@ -160,20 +162,21 @@ function createPlacement() {
  */
 export function createCard() {
   const name = el("h2"), icon = createIcon(), word = el("span"), state = el("p", "state", icon.el, word);
-  const self = el("span", "self"), version = el("span"), up = el("span"), error = el("p", "error");
+  const self = el("span", "self"), version = el("span"), up = el("span"), problem = el("p", "problem"), action = el("p", "action"), error = el("p", "error"), trouble = el("div", "trouble", problem, action, error);
   const head = el("header", "", name, state, el("p", "meta", self, version, up));
   const metrics = el("div", "metrics-grid"), range = el("p", "range"), measured = el("section", "metrics", metrics, range), charts = new Map();
   const placement = createPlacement(), facts = el("dl", "facts"), factParts = new Map(), cluster = createCluster();
-  const root = el("article", "card", el("div", "top", head, error), measured, placement.el, facts, cluster.el);
+  const root = el("article", "card", el("div", "top", head, trouble), placement.el, measured, facts, cluster.el);
   return {
     el: root,
     update(h, t) {
       const down = h.state === "failed" || h.state === "offline";
       root.classList.toggle("down", down);
       root.dataset.state = h.state;
-      whole(name, h.name); icon.set(h.state); text(word, h.stateLabel);
+      whole(name, h.name); icon.set(h.icon); text(word, h.stateLabel);
       text(self, h.self ? t.self : ""); text(version, h.version); text(up, h.uptime && t.up(h.uptime));
-      error.hidden = !h.error; whole(error, h.error);
+      trouble.hidden = !h.problem && !h.error; text(problem, h.problem); text(action, h.action);
+      problem.hidden = !h.problem; action.hidden = !h.action; error.hidden = !h.error; whole(error, h.error);
       const known = !down && h.metrics.length > 0;
       measured.hidden = !known;
       if (known) {
@@ -199,23 +202,25 @@ function createStat(cls, ...foot) {
  * @returns {{el: HTMLElement, update(summary: import("./model.js").Summary, t: object): void}}
  */
 export function createOverview() {
-  const activeWord = el("span"), meter = createMeter(), queued = el("span");
-  const hosts = createStat("hosts", el("p", "foot", createIcon("active").el, activeWord));
-  const running = createStat("running", el("p", "foot", meter.el, queued));
-  const attention = createStat("attention"), next = createStat("next");
-  const root = el("section", "overview", el("dl", "stats", hosts.el, running.el, attention.el, next.el));
+  const work = el("span"), names = el("span", "names"), room = el("span");
+  const slots = createStat("slots", el("p", "foot", work)), hosts = createStat("hosts");
+  const attention = createStat("attention", el("p", "foot", names)), next = createStat("next", el("p", "foot", room));
+  const root = el("section", "overview", el("dl", "stats", slots.el, hosts.el, attention.el, next.el));
   return {
     el: root,
     update(s, t) {
-      hosts.set(t.hosts, String(s.active), t.ofCapacity(s.hosts));
-      text(activeWord, t.hostsActive);
-      running.set(t.runningNow, String(s.running), t.ofCapacity(s.capacity));
-      meter.set(s.capacity ? s.running / s.capacity : 0, `${t.runningNow} ${s.running} / ${s.capacity}`);
-      text(queued, s.queued ? `${t.queued} ${s.queued}` : "");
-      attention.set(t.needAttention, String(s.attention));
-      attention.el.classList.toggle("some", s.attention > 0);
+      slots.set(t.freeNow, String(s.slots));
+      slots.el.classList.toggle("none", !s.slots);
+      text(work, [t.runningCount(s.running), s.queued && t.queuedCount(s.queued)].filter(Boolean).join(" · "));
+      hosts.set(t.hostsOnline, String(s.online), t.ofCapacity(s.hosts));
+      attention.set(t.needAttention, String(s.attention.length));
+      attention.el.classList.toggle("some", s.attention.length > 0);
+      const rest = s.attention.length - 2;
+      text(names, [s.attention.slice(0, 2).join(", "), rest > 0 && t.more(rest)].filter(Boolean).join(", "));
+      if (names.title !== s.attention.join(", ")) names.title = s.attention.join(", ");
       next.set(t.nextTask, s.next || t.nowhere);
       next.el.classList.toggle("nowhere", !s.next);
+      text(room, s.nextRoom);
       const value = next.el.querySelector("b");
       if (value.title !== value.textContent) value.title = value.textContent;
     },
