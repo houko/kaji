@@ -243,3 +243,38 @@ func TestFolderSearchEndsInTime(t *testing.T) {
 		t.Fatalf("found %v, incomplete %v, %v", found, incomplete, err)
 	}
 }
+
+// The further folders of a workspace are repositories, parts of one, hold some, or are gone.
+func TestRepositoriesOf(t *testing.T) {
+	root := t.TempDir()
+	money := folderRepo(t, root, "money")
+	folderRepo(t, root, "libs/colors")
+	docs := folderRepo(t, root, "site/docs")
+	guide := filepath.Join(docs, "guide")
+	if err := os.MkdirAll(guide, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	plain := filepath.Join(root, "notes")
+	if err := os.MkdirAll(plain, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := NewService()
+	found, incomplete := s.RepositoriesOf(context.Background(), []string{money, filepath.Join(root, "libs"), guide, plain, filepath.Join(root, "gone")}, true)
+	var paths []string
+	for _, r := range found {
+		if !r.Status.IsGitRepo || r.Status.Branch != "main" {
+			t.Errorf("%s: %+v", r.Path, r.Status)
+		}
+		paths = append(paths, r.Path)
+	}
+	want := []string{filepath.ToSlash(money), filepath.ToSlash(filepath.Join(root, "libs", "colors")), filepath.ToSlash(guide)}
+	if !slices.Equal(paths, want) || incomplete {
+		t.Fatalf("%v, incomplete %v", paths, incomplete)
+	}
+	if list, err := s.FolderRepositories(context.Background(), money, true); err != nil || !list.Inside {
+		t.Fatalf("%+v %v", list, err)
+	}
+	if list, err := s.FolderRepositories(context.Background(), root, true); err != nil || list.Inside {
+		t.Fatalf("%+v %v", list, err)
+	}
+}

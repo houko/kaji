@@ -25,6 +25,10 @@ type FolderRepository struct {
 type FolderRepositories struct {
 	Cwd          string             `json:"cwd"`
 	Repositories []FolderRepository `json:"repositories"`
+	// Further are the repositories of the workspace's further folders (Workspace.ExtraDirs), by their absolute paths, also when Cwd is inside a repository.
+	Further []FolderRepository `json:"further,omitempty"`
+	// Inside says that Cwd is inside a repository itself.
+	Inside bool `json:"inside,omitempty"`
 	// Incomplete says that the search stopped at one of its limits, so the folder may hold more.
 	Incomplete bool `json:"incomplete,omitempty"`
 }

@@ -181,6 +181,7 @@ func TestKajiGitPaneTrueNumbers(t *testing.T)             { gitops.GitPaneTrueNu
 func TestKajiCommitHistory(t *testing.T)                  { gitops.CommitHistory(t) }
 func TestKajiCommitFiles(t *testing.T)                    { gitops.CommitFiles(t) }
 func TestKajiFolderRepositories(t *testing.T)             { gitops.FolderRepositories(t) }
+func TestKajiFurtherRepositories(t *testing.T)            { gitops.FurtherRepositories(t) }
 func TestKajiFolderWorktrees(t *testing.T)                { gitops.FolderWorktrees(t) }
 func TestKajiSwitchRepository(t *testing.T)               { gitops.SwitchRepository(t) }
 

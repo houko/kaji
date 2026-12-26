@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -65,6 +66,7 @@ func (f *folderSearches) put(dir string, search folderSearch) {
 func (s *Service) FolderRepositories(ctx context.Context, dir string, fresh bool) (protocol.FolderRepositories, error) {
 	out := protocol.FolderRepositories{Cwd: dir, Repositories: []protocol.FolderRepository{}}
 	if _, ok := s.repoLayout(ctx, dir); ok || holdsHome(dir) {
+		out.Inside = ok
 		return out, nil
 	}
 	key := filepath.Clean(dir)
@@ -104,6 +106,31 @@ func (s *Service) FolderRepositories(ctx context.Context, dir string, fresh bool
 		}
 	}
 	return out, nil
+}
+
+// RepositoriesOf lists what dirs, further folders of a workspace, hold in git, by absolute slash paths: a folder that is inside a repository itself, and of another the repositories below it. incomplete is as in FolderRepositories.
+func (s *Service) RepositoriesOf(ctx context.Context, dirs []string, fresh bool) (found []protocol.FolderRepository, incomplete bool) {
+	for _, dir := range dirs {
+		at := filepath.ToSlash(dir)
+		reads, cancel := context.WithTimeout(ctx, folderStatusLimit)
+		st, _ := s.localStatus(reads, dir, "")
+		cancel()
+		if st.IsGitRepo {
+			found = append(found, protocol.FolderRepository{Path: at, Status: st})
+			continue
+		}
+		list, err := s.FolderRepositories(ctx, dir, fresh)
+		if err != nil {
+			// Such as a folder that is gone.
+			continue
+		}
+		incomplete = incomplete || list.Incomplete
+		for _, repository := range list.Repositories {
+			repository.Path = path.Join(at, repository.Path)
+			found = append(found, repository)
+		}
+	}
+	return found, incomplete
 }
 
 // holdsHome reports whether dir is the user's home folder or one that contains it, such as /Users.

@@ -117,7 +117,12 @@ func (d *Daemon) anchoredReviewNotesLocked(workspaceID string) (protocol.ReviewN
 		}
 		ft, seen := texts[n.File]
 		if !seen {
-			res, err := d.files.Read(root, n.File)
+			from := root
+			if filepath.IsAbs(filepath.FromSlash(n.File)) {
+				// It is in a further folder of the workspace.
+				from = ws.Cwd
+			}
+			res, err := d.files.Read(from, n.File)
 			switch {
 			case err != nil:
 				ft.missing = true

@@ -1411,7 +1411,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				}
 				if filepath.Clean(ws.Cwd) == filepath.Clean(cwd) {
 					// A chosen repository that stopped being one is not shown as a folder without git: the refresh finds out and goes back to the list.
-					if s.ActiveRepository() == "" || isRepositoryRoot(status) {
+					if s.ActiveRepository() == "" || isChosenRepository(s.ActiveRepository(), status) {
 						s.setCheckoutStatus(status)
 					}
 					s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
@@ -2138,8 +2138,9 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 	if cl == nil || cwd == "" {
 		return
 	}
-	gitCwd, repository := cwd, ""
+	gitCwd, repository, further := cwd, "", false
 	if ws := s.SelectedWorkspace(); ws != nil && ws.ID == wsID {
+		further = len(ws.ExtraDirs) > 0
 		if repository = s.ActiveRepository(); repository != "" {
 			cwd, baseBranch = ws.Cwd, ""
 			gitCwd = s.GitWorkspace().Cwd
@@ -2191,9 +2192,9 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 		var listed, gone bool
 		var err error
 		if repository == "" {
-			st, repositories, listed, err = readCheckout(ctx, cl, cwd, baseBranch, repositoriesKnown)
+			st, repositories, listed, err = readCheckout(ctx, cl, cwd, baseBranch, further, repositoriesKnown)
 		} else {
-			st, repositories, listed, gone, err = readRepository(ctx, cl, cwd, repository, repositoriesKnown)
+			st, repositories, listed, gone, err = readRepository(ctx, cl, cwd, repository, further, repositoriesKnown)
 		}
 		return func() {
 			if err != nil {
@@ -2215,7 +2216,7 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 			switch {
 			case listed:
 				s.showRepositories(repositories)
-			case repository == "" && st.IsGitRepo && repositoriesKnown:
+			case repository == "" && st.IsGitRepo && !further && repositoriesKnown:
 				s.FolderRepositories.Set(protocol.FolderRepositories{})
 			case repositoriesKnown:
 				s.refreshRepositories()

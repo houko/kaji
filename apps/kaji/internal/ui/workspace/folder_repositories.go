@@ -34,10 +34,9 @@ func repositoriesCount(cx *core.Scope, app *state.AppState) func() string {
 	return func() string { return locales.FolderRepositories(cx, len(app.FolderRepositories.Get().Repositories)) }
 }
 
-// repositoriesButton stands in the header where a checkout has its branch: how many repositories the folder holds, which opens their list, or before the branch the one that was chosen, which switches to another.
+// repositoriesButton stands in the header where a checkout has its branch: how many repositories the folder holds, which opens their list, or before the branch the one that was chosen, which switches to another. A workspace that is a repository itself has the menu while its further folders have others.
 func repositoriesButton(cx *core.Scope, app *state.AppState) core.Node {
-	chosen := func() bool { return app.ActiveRepository() != "" }
-	return core.Show{When: chosen, Then: func(cx *core.Scope) core.Node { return repositoryMenu(cx, app) }, Else: func(cx *core.Scope) core.Node {
+	return core.Show{When: func() bool { return app.ActiveRepository() != "" || app.ChoosesRepositories() }, Then: func(cx *core.Scope) core.Node { return repositoryMenu(cx, app) }, Else: func(cx *core.Scope) core.Node {
 		return core.Show{When: app.HoldsRepositories, Then: func(cx *core.Scope) core.Node {
 			return motion.Action{TestID: "btn-folder-repositories", TextFunc: repositoriesCount(cx, app), Icon: lucide.FolderGit2, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { app.OpenPane(state.PaneDiff) }}
 		}}
@@ -57,14 +56,21 @@ func repositoryMenu(cx *core.Scope, app *state.AppState) core.Node {
 		OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 		LabelFunc:    func() string { return locales.PaneRepository(cx) },
 		Trigger:      ui.Button{Style: core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}},
-		Face:         headerMenuFace(cx, "btn-repository-switcher", lucide.FolderGit2, app.ActiveRepository, nil),
+		Face:         headerMenuFace(cx, "btn-repository-switcher", lucide.FolderGit2, func() string { return app.RepositoryName(app.ActiveRepository()) }, nil),
 		Children: []core.Node{
+			core.Show{When: app.ChoosesRepositories, Then: func(cx *core.Scope) core.Node {
+				return motion.MenuItem{TestID: "repository-choose-own", TextFunc: func() string { return app.RepositoryName("") }, Icon: lucide.FolderGit2, Checked: func() bool { return app.ActiveRepository() == "" }, OnSelect: choose("")}
+			}},
 			core.Each(func() []protocol.FolderRepository { return app.FolderRepositories.Get().Repositories }, func(r protocol.FolderRepository) string { return r.Path }, func(cx *core.Scope, item func() protocol.FolderRepository, _ func() int) core.Node {
 				name := core.Untracked(cx, item).Path
-				return motion.MenuItem{TestID: "repository-choose-" + name, Text: name, Icon: lucide.FolderGit2, Checked: func() bool { return app.ActiveRepository() == name }, OnSelect: choose(name)}
+				return motion.MenuItem{TestID: "repository-choose-" + name, TextFunc: func() string { return app.RepositoryName(name) }, Icon: lucide.FolderGit2, Checked: func() bool { return app.ActiveRepository() == name }, OnSelect: choose(name)}
 			}),
-			ui.MenuSeparator{},
-			motion.MenuItem{TestID: "repository-choose-all", TextFunc: func() string { return locales.FolderRepositoriesAll(cx) }, Icon: lucide.List, OnSelect: choose("")},
+			core.Show{When: func() bool { return !app.ChoosesRepositories() }, Then: func(cx *core.Scope) core.Node {
+				return core.Group{
+					ui.MenuSeparator{},
+					motion.MenuItem{TestID: "repository-choose-all", TextFunc: func() string { return locales.FolderRepositoriesAll(cx) }, Icon: lucide.List, OnSelect: choose("")},
+				}
+			}},
 		},
 	}
 }
@@ -98,7 +104,7 @@ func repositoryLimits(cx *core.Scope, app *state.AppState) core.Node {
 // phoneRepository is the line under a page's header that names the repository the page is about and goes back to the others.
 func phoneRepository(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{When: func() bool { return app.ActiveRepository() != "" }, Then: func(cx *core.Scope) core.Node {
-		return phoneNotice{TestID: "folder-repository-chosen", Icon: lucide.FolderGit2, Tint: phone.ColorsOf(cx).Muted, Text: app.ActiveRepository, ActionID: "folder-repositories-all", Action: saying(cx, locales.FolderRepositoriesAll), Run: func() { app.ChooseRepository("") }}
+		return phoneNotice{TestID: "folder-repository-chosen", Icon: lucide.FolderGit2, Tint: phone.ColorsOf(cx).Muted, Text: func() string { return app.RepositoryName(app.ActiveRepository()) }, ActionID: "folder-repositories-all", Action: saying(cx, locales.FolderRepositoriesAll), Run: func() { app.ChooseRepository("") }}
 	}}
 }
 
@@ -148,8 +154,8 @@ func repositoryStanding(cx *core.Scope, st protocol.CheckoutStatus) string {
 }
 
 // repositoryLabel is a row as a screen reader says it, with words for the arrows.
-func repositoryLabel(cx *core.Scope, r protocol.FolderRepository) string {
-	parts := []string{r.Path, r.Status.Branch, locales.DiffNoChanges(cx)}
+func repositoryLabel(cx *core.Scope, app *state.AppState, r protocol.FolderRepository) string {
+	parts := []string{app.RepositoryName(r.Path), r.Status.Branch, locales.DiffNoChanges(cx)}
 	if r.Status.ChangedFiles > 0 {
 		parts[2] = locales.FolderRepositoryChanged(cx, r.Status.ChangedFiles)
 	}
@@ -180,7 +186,7 @@ func repositoriesPane(cx *core.Scope, app *state.AppState, testID string) core.N
 					return core.Text{ContentFunc: text, MaxLines: 1, Style: style, StyleFunc: theme.Colored(tint)}
 				}
 				return motion.Button{
-					TestID: id, LabelFunc: func() string { return repositoryLabel(cx, item()) }, OnPress: func(core.PressEvent) { app.ChooseRepository(core.Untracked(cx, item).Path) },
+					TestID: id, LabelFunc: func() string { return repositoryLabel(cx, app, item()) }, OnPress: func(core.PressEvent) { app.ChooseRepository(core.Untracked(cx, item).Path) },
 					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(9, 14), Borders: core.Edges{Bottom: 1}},
 					StyleFunc: func() core.Style {
 						return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}, Hover: &core.Style{Background: colors.Hover()}}
@@ -188,7 +194,7 @@ func repositoriesPane(cx *core.Scope, app *state.AppState, testID string) core.N
 					Children: []core.Node{
 						theme.Icon(lucide.FolderGit2, 16, colors.Muted),
 						core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
-							line(func() string { return item().Path }, 13, colors.Text, core.Style{FontWeight: ui.Medium}),
+							line(func() string { return app.RepositoryName(item().Path) }, 13, colors.Text, core.Style{FontWeight: ui.Medium}),
 							line(func() string { return item().Status.Branch }, 12, colors.Muted, core.Style{}),
 						}},
 						line(func() string { return repositoryStanding(cx, item().Status) }, 12, colors.Muted, core.Style{FlexShrink: core.NoShrink}),
@@ -208,9 +214,9 @@ func phoneRepositoriesOr(cx *core.Scope, app *state.AppState, kind state.PaneKin
 			phone.OfflineBar(cx, app),
 			phone.Column("folder-repositories", eachRepository(app, func(cx *core.Scope, id string, item func() protocol.FolderRepository) core.Node {
 				colors := phone.ColorsOf(cx)
-				return base.Button{TestID: id, LabelFunc: func() string { return repositoryLabel(cx, item()) }, OnPress: func(core.PressEvent) { app.ChooseRepository(core.Untracked(cx, item).Path) }, Style: core.Style{Padding: core.Symmetric(9, phone.Inset), Gap: 2}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
+				return base.Button{TestID: id, LabelFunc: func() string { return repositoryLabel(cx, app, item()) }, OnPress: func(core.PressEvent) { app.ChooseRepository(core.Untracked(cx, item).Path) }, Style: core.Style{Padding: core.Symmetric(9, phone.Inset), Gap: 2}, StyleFunc: phone.Pressed(cx), Children: []core.Node{
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignBaseline, Gap: 10}, Children: []core.Node{
-						phone.Label(func() string { return item().Path }, phone.TypeName.Merge(phone.Grow), colors.Text, 1),
+						phone.Label(func() string { return app.RepositoryName(item().Path) }, phone.TypeName.Merge(phone.Grow), colors.Text, 1),
 						phone.Label(func() string { return item().Status.Branch }, phone.TypeMeta.Merge(core.Style{MaxWidth: core.Pct(45), FlexShrink: core.NoShrink}), colors.Muted, 1),
 					}},
 					phone.Label(func() string { return repositoryStanding(cx, item().Status) }, phone.TypeBody, colors.Muted, 1),
