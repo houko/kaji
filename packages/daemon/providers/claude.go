@@ -140,7 +140,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 	if err != nil {
 		return TurnResult{}, err
 	}
-	var stderrBuf strings.Builder
+	var stderrBuf lockedBuffer
 	cmd.Stderr = &stderrBuf
 
 	if err := cmd.Start(); err != nil {
@@ -152,7 +152,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 	var result TurnResult
 	var lastText strings.Builder
 	// failure is what an error result says; Claude Code then exits without a word on stderr.
-	failure := ""
+	failure, failed := "", false
 	for raw := range stdiorpc.NewLineReader(stdout).Lines() {
 		line := bytes.TrimSpace(raw)
 		if len(line) == 0 {
@@ -213,7 +213,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 				}
 			}
 		case "result":
-			if isErr, _ := ev["is_error"].(bool); isErr {
+			if failed, _ = ev["is_error"].(bool); failed {
 				failure, _ = ev["result"].(string)
 			}
 			if cost, ok := ev["total_cost_usd"].(float64); ok {
@@ -229,6 +229,9 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 	if err := cmd.Wait(); err != nil {
 		msg := cmp.Or(strings.TrimSpace(stderrBuf.String()), strings.TrimSpace(failure), err.Error())
 		return result, claudeExitError(msg)
+	}
+	if failed {
+		return result, errors.New(cmp.Or(strings.TrimSpace(failure), "Claude Code did not finish the turn"))
 	}
 	return result, nil
 }

@@ -5,6 +5,7 @@ package providers
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -131,7 +132,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	if err != nil {
 		return TurnResult{}, true, err
 	}
-	var stderrBuf strings.Builder
+	var stderrBuf lockedBuffer
 	cmd.Stderr = &stderrBuf
 
 	applyLaunch(cmd, req)
@@ -370,6 +371,10 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			} else {
 				reply(map[string]any{"action": "decline", "content": nil, "_meta": nil})
 			}
+
+		case "item/permissions/requestApproval":
+			// Kaji has no question for wider sandbox rights, so it grants none of them.
+			reply(map[string]any{"permissions": map[string]any{}, "scope": "turn"})
 
 		default:
 			reply(map[string]any{})
@@ -959,7 +964,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 	if err != nil {
 		return TurnResult{}, err
 	}
-	var stderrBuf strings.Builder
+	var stderrBuf lockedBuffer
 	cmd.Stderr = &stderrBuf
 	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
@@ -974,6 +979,8 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 	var lastText strings.Builder
 	// EveryAPI prints a banner on stdout before Codex starts.
 	banner := everyAPITool(req.Launch.Command) != ""
+	// failure is why the turn failed. lastError only explains an exit: Codex also reports a lost connection that it opens again.
+	failure, lastError := "", ""
 	for raw := range lines.Lines() {
 		trimmed := bytes.TrimSpace(raw)
 		if len(trimmed) == 0 {
@@ -1001,6 +1008,16 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 			item, _ := ev["item"].(map[string]any)
 			itype, _ := item["type"].(string)
 			id, _ := item["id"].(string)
+			if name, status, detail, ok := codexToolItem(item); ok {
+				if !seenTools[id] {
+					seenTools[id] = true
+					sink.OnToolCallStart(id, name, detail)
+				}
+				if typ == "item.completed" {
+					sink.OnToolCallUpdate(id, status, detail)
+				}
+				continue
+			}
 			switch itype {
 			case "reasoning":
 				if txt, _ := item["text"].(string); txt != "" && typ == "item.completed" {
@@ -1011,67 +1028,6 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 					sink.OnAssistantDelta(txt)
 					lastText.Reset()
 					lastText.WriteString(txt)
-				}
-			case "command_execution":
-				cmdStr, _ := item["command"].(string)
-				outStr, _ := item["aggregated_output"].(string)
-				detail := &protocol.ToolCallDetail{
-					Type:    protocol.ToolDetailShell,
-					Command: cmdStr,
-					Output:  outStr,
-				}
-				if code, ok := item["exit_code"].(float64); ok {
-					ec := int(code)
-					detail.ExitCode = &ec
-				}
-				if !seenTools[id] {
-					seenTools[id] = true
-					sink.OnToolCallStart(id, "shell", detail)
-				}
-				if typ == "item.completed" {
-					st := protocol.ToolCallCompleted
-					if detail.ExitCode != nil && *detail.ExitCode != 0 {
-						st = protocol.ToolCallFailed
-					}
-					sink.OnToolCallUpdate(id, st, detail)
-				}
-			case "file_change":
-				changes, _ := item["changes"].([]any)
-				var paths []string
-				for _, ch := range changes {
-					if m, ok := ch.(map[string]any); ok {
-						if p, _ := m["path"].(string); p != "" {
-							paths = append(paths, p)
-						}
-					}
-				}
-				detail := &protocol.ToolCallDetail{
-					Type:        protocol.ToolDetailEdit,
-					FilePath:    strings.Join(paths, ", "),
-					Description: fmt.Sprintf("Modified %d file(s)", len(paths)),
-				}
-				if !seenTools[id] {
-					seenTools[id] = true
-					sink.OnToolCallStart(id, "edit", detail)
-				}
-				if typ == "item.completed" {
-					sink.OnToolCallUpdate(id, protocol.ToolCallCompleted, detail)
-				}
-			case "mcp_tool_call", "web_search":
-				name, _ := item["tool"].(string)
-				if name == "" {
-					name = itype
-				}
-				detail := &protocol.ToolCallDetail{
-					Type:  protocol.ToolDetailFetch,
-					Query: firstString(item, "query", "tool"),
-				}
-				if !seenTools[id] {
-					seenTools[id] = true
-					sink.OnToolCallStart(id, name, detail)
-				}
-				if typ == "item.completed" {
-					sink.OnToolCallUpdate(id, protocol.ToolCallCompleted, detail)
 				}
 			case "todo_list":
 				if items, ok := item["items"].([]any); ok {
@@ -1092,6 +1048,11 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 					}
 				}
 			}
+		case "error":
+			lastError = firstString(ev, "message")
+		case "turn.failed":
+			cause, _ := ev["error"].(map[string]any)
+			failure = cmp.Or(firstString(cause, "message"), lastError, "Codex could not finish the turn")
 		case "turn.completed":
 			if u, ok := ev["usage"].(map[string]any); ok {
 				usage := protocol.SessionUsage{}
@@ -1114,11 +1075,12 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 		_ = cmd.Wait()
 		return result, fmt.Errorf("reading codex output: %w", readErr)
 	}
-	if err := cmd.Wait(); err != nil {
-		msg := strings.TrimSpace(stderrBuf.String())
-		if msg == "" {
-			msg = err.Error()
-		}
+	waitErr := cmd.Wait()
+	if failure != "" && ctx.Err() == nil {
+		return result, errors.New(failure)
+	}
+	if waitErr != nil {
+		msg := cmp.Or(lastError, strings.TrimSpace(stderrBuf.String()), waitErr.Error())
 		return result, fmt.Errorf("codex exited with error: %s", msg)
 	}
 	return result, nil

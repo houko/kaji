@@ -167,7 +167,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	if err != nil {
 		return TurnResult{}, err
 	}
-	var stderrBuf strings.Builder
+	var stderrBuf lockedBuffer
 	cmd.Stderr = &stderrBuf
 	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
@@ -392,6 +392,8 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	}
 	if ctx.Err() != nil {
 		promptErr = ctx.Err()
+	} else if promptErr == nil {
+		promptErr = acpStopError(p.spec.Label, promptRaw)
 	}
 	promptErr = exitError(promptErr)
 	_ = conn.Close()
@@ -2021,7 +2023,7 @@ func resolveACPPath(cwd, requested string) (string, error) {
 		target = filepath.Clean(filepath.Join(absCwd, requested))
 	}
 	rel, err := filepath.Rel(absCwd, target)
-	if err != nil || strings.HasPrefix(rel, "..") {
+	if err != nil || !filepath.IsLocal(rel) {
 		return "", fmt.Errorf("path %q escapes workspace %q", requested, absCwd)
 	}
 	if store.OwnFile(target) {
@@ -2124,6 +2126,23 @@ func buildACPMcpServers(servers map[string]protocol.McpServerConfig) []any {
 		}
 	}
 	return out
+}
+
+// acpStopError is why an answered prompt was not finished, nil when it was. "cancelled" is no failure: the turn was stopped, or the agent ended it after a refused permission.
+func acpStopError(label string, result json.RawMessage) error {
+	var res struct {
+		StopReason string `json:"stopReason"`
+	}
+	_ = json.Unmarshal(result, &res)
+	switch res.StopReason {
+	case "refusal":
+		return fmt.Errorf("%s refused to go on with this request", label)
+	case "max_tokens":
+		return fmt.Errorf("%s stopped before it was done: the reply reached the most output tokens the model allows", label)
+	case "max_turn_requests":
+		return fmt.Errorf("%s stopped before it was done: the turn reached the most model requests the agent allows", label)
+	}
+	return nil
 }
 
 func acpSystemInstructions(text string) string {
@@ -2264,7 +2283,7 @@ func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args,
 	if err != nil {
 		return TurnResult{}, err
 	}
-	var stderrBuf strings.Builder
+	var stderrBuf lockedBuffer
 	cmd.Stderr = &stderrBuf
 	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
