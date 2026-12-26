@@ -3,6 +3,7 @@ package protocol
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,6 +42,12 @@ const (
 	MsgBoardProjectSyncResp  = "board.project.sync.response"
 	MsgBoardProjectAddReq    = "board.project.add.request"
 	MsgBoardProjectAddResp   = "board.project.add.response"
+	MsgBoardIssuesSetReq     = "board.issues.set.request"
+	MsgBoardIssuesSetResp    = "board.issues.set.response"
+	MsgBoardIssuesSyncReq    = "board.issues.sync.request"
+	MsgBoardIssuesSyncResp   = "board.issues.sync.response"
+	MsgBoardIssueOpenReq     = "board.issue.open.request"
+	MsgBoardIssueOpenResp    = "board.issue.open.response"
 	// MsgBoardChangedEvent carries a BoardChanged whenever a board or some of its cards change.
 	MsgBoardChangedEvent = "board.changed"
 )
@@ -92,6 +99,41 @@ type Board struct {
 	CreatedAt        time.Time    `json:"createdAt,omitzero"`
 	// Project is the GitHub project the board is in step with. Only BoardProjectSetRequest changes it.
 	Project *BoardProject `json:"project,omitempty"`
+	// Issues is how the board follows the issues of its project's repository, nil when it does not. Only BoardIssuesSetRequest changes it.
+	Issues *BoardIssues `json:"issues,omitempty"`
+}
+
+// ClosesIssue reports whether the issue of c is closed when the user moves c to done.
+func (b Board) ClosesIssue(c BoardCard) bool {
+	return b.Issues != nil && b.Issues.Write && c.Issue != nil && c.Issue.State == "open"
+}
+
+// BoardIssues makes the open issues of a repository cards of a board. A card is done when its issue is closed, and comes back when the issue is reopened.
+type BoardIssues struct {
+	// Label takes only issues with it, empty all of them.
+	Label string `json:"label,omitempty"`
+	// Write lets the board change the repository: it closes the issue of a card that the user moves to done, and opens an issue from a card on request.
+	Write bool `json:"write,omitempty"`
+	// Since is the time, on the forge's clock, up to which the board knows the issues.
+	Since time.Time `json:"since,omitzero"`
+	// Reread asks the next sync for all open issues, as after a change of Label.
+	Reread bool `json:"reread,omitempty"`
+	// More means that there were more open issues than a board takes at once.
+	More bool `json:"more,omitempty"`
+	// Skip holds the addresses of the issues whose cards were deleted, which do not come back.
+	Skip []string `json:"skip,omitempty"`
+	// Error is why the last sync failed.
+	Error string `json:"error,omitempty"`
+}
+
+// Follows reports whether an open issue belongs on the board.
+func (i BoardIssues) Follows(issue ForgeIssue) bool {
+	if i.Label != "" && !slices.ContainsFunc(issue.Labels, func(l string) bool { return strings.EqualFold(l, i.Label) }) {
+		return false
+	}
+	return !slices.ContainsFunc(i.Skip, func(u string) bool {
+		return strings.EqualFold(strings.TrimRight(u, "/"), strings.TrimRight(issue.URL, "/"))
+	})
 }
 
 // BoardProject is a GitHub project whose items are cards of a board. A column stands for an option of the project's Status field; whichever side a card was moved on last decides.
@@ -146,6 +188,8 @@ type BoardCard struct {
 	Item *BoardCardItem `json:"item,omitempty"`
 	// ByHand means that auto-run leaves the card to the user: somebody outside the repository wrote its issue, or the project has it in none of the board's columns.
 	ByHand bool `json:"byHand,omitempty"`
+	// OpeningIssue means that the request to open an issue from the card was sent, and which one it opened is not known yet.
+	OpeningIssue bool `json:"openingIssue,omitempty"`
 }
 
 // BoardCardIssue names the issue of a forge or tracker that a card stands for.
@@ -154,6 +198,12 @@ type BoardCardIssue struct {
 	Identifier string `json:"identifier,omitempty"` // a tracker's key, such as ENG-42
 	Number     int    `json:"number,omitempty"`
 	URL        string `json:"url,omitempty"`
+	// State is open or closed as of the last sync of a board that follows the issue, empty when none does.
+	State string `json:"state,omitempty"`
+	// Closing means that the card was moved to done and the issue is about to be closed.
+	Closing bool `json:"closing,omitempty"`
+	// ClosingSince is when the request to close it was sent, until the answer.
+	ClosingSince *time.Time `json:"closingSince,omitempty"`
 }
 
 // BoardCardIssueOf names issue.
@@ -287,6 +337,24 @@ type BoardProjectSyncRequest struct {
 
 // BoardProjectAddRequest adds a card to the project of its board: its issue on GitHub, or a draft.
 type BoardProjectAddRequest struct {
+	CardID string `json:"cardId"`
+}
+
+// BoardIssuesSetRequest makes a board follow the issues of its project's repository and syncs it, or ends that without Follow. Following only reads; with Write the board also closes and opens issues, which everybody sees who sees the repository.
+type BoardIssuesSetRequest struct {
+	BoardID string `json:"boardId"`
+	Follow  bool   `json:"follow"`
+	Label   string `json:"label,omitempty"`
+	Write   bool   `json:"write,omitempty"`
+}
+
+// BoardIssuesSyncRequest syncs a board with the issues it follows now, which also happens every few minutes.
+type BoardIssuesSyncRequest struct {
+	BoardID string `json:"boardId"`
+}
+
+// BoardIssueOpenRequest opens an issue with the title and prompt of a card, which then stands for it.
+type BoardIssueOpenRequest struct {
 	CardID string `json:"cardId"`
 }
 

@@ -218,11 +218,7 @@ func (s *Service) ReadGitHubProject(ctx context.Context, cwd string, p protocol.
 				if c.Author != nil {
 					item.Issue.Author = c.Author.Login
 				}
-				switch c.AuthorAssociation {
-				case "OWNER", "MEMBER", "COLLABORATOR":
-				default:
-					item.Outside = true
-				}
+				item.Outside = !githubMember(c.AuthorAssociation)
 			default:
 				continue
 			}

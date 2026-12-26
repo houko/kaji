@@ -241,6 +241,9 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgBoardProjectSetReq:   reqWorkspaceWrite,
 	protocol.MsgBoardProjectSyncReq:  reqWorkspaceWrite,
 	protocol.MsgBoardProjectAddReq:   reqWorkspaceWrite,
+	protocol.MsgBoardIssuesSetReq:    reqWorkspaceWrite,
+	protocol.MsgBoardIssuesSyncReq:   reqWorkspaceWrite,
+	protocol.MsgBoardIssueOpenReq:    reqWorkspaceWrite,
 	// Review session runs: starting one, sending its findings and dismissing it (which archives the reviewer) act on sessions.
 	protocol.MsgReviewRunReq:    reqWriteOrHub,
 	protocol.MsgReviewListReq:   reqWorkspaceRead,

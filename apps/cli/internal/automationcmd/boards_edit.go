@@ -19,7 +19,7 @@ import (
 )
 
 func boardEditCmds() []*cobra.Command {
-	return []*cobra.Command{newBoardCreateCmd(), newBoardSetCmd(), newBoardDeleteCmd(), newBoardShowCmd(), newBoardEditCmd(), newBoardMoveCmd(), newBoardDeleteCardCmd(), newBoardProjectCmd()}
+	return []*cobra.Command{newBoardCreateCmd(), newBoardSetCmd(), newBoardDeleteCmd(), newBoardShowCmd(), newBoardEditCmd(), newBoardMoveCmd(), newBoardDeleteCardCmd(), newBoardProjectCmd(), newBoardIssuesCmd()}
 }
 
 // bindBoardSettings registers the settings board create and board set share.
@@ -44,6 +44,7 @@ func printBoard(b protocol.Board) {
 		fmt.Printf("  archive on accept:  %t\n", b.ArchiveOnAccept)
 		fmt.Printf("  auto-run:           %s\n", boardAutoRunLabel(b))
 		fmt.Printf("  github project:     %s\n", boardProjectLabel(b))
+		fmt.Printf("  issues:             %s\n", boardIssuesLabel(b))
 	})
 }
 
@@ -314,11 +315,11 @@ func newBoardShowCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-				_, c, _, err := target.card(ctx, cl, args[0])
+				b, c, _, err := target.card(ctx, cl, args[0])
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(c, func() { printBoardCardDetail(c) })
+				cmdutil.PrintOutput(c, func() { printBoardCardDetail(b, c) })
 				return nil
 			})
 		},
@@ -327,7 +328,7 @@ func newBoardShowCmd() *cobra.Command {
 	return cmd
 }
 
-func printBoardCardDetail(c protocol.BoardCard) {
+func printBoardCardDetail(b protocol.Board, c protocol.BoardCard) {
 	state := string(c.Status)
 	if c.NeedsYou {
 		state += " (needs you)"
@@ -352,7 +353,14 @@ func printBoardCardDetail(c protocol.BoardCard) {
 		fmt.Printf("  attachments: %d\n", len(c.Attachments))
 	}
 	if c.Issue != nil {
-		fmt.Printf("  %-11s %s\n", "issue:", cmdutil.FirstNonEmpty(c.Issue.URL, c.Issue.Ref()))
+		issue := cmdutil.FirstNonEmpty(c.Issue.URL, c.Issue.Ref())
+		switch {
+		case c.Issue.Closing:
+			issue += ", which is about to be closed"
+		case b.ClosesIssue(c) && c.Status != protocol.BoardDone:
+			issue += ", which is closed when the card is done"
+		}
+		fmt.Printf("  %-11s %s\n", "issue:", issue)
 	}
 	if c.Item != nil {
 		fmt.Printf("  %-11s %s\n", "project:", cmdutil.FirstNonEmpty(c.Item.Status, "no status"))

@@ -304,6 +304,9 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgBoardProjectSetReq,
 		protocol.MsgBoardProjectSyncReq,
 		protocol.MsgBoardProjectAddReq,
+		protocol.MsgBoardIssuesSetReq,
+		protocol.MsgBoardIssuesSyncReq,
+		protocol.MsgBoardIssueOpenReq,
 	)
 
 	// Bots
