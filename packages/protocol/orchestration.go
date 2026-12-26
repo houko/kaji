@@ -36,6 +36,8 @@ const (
 	SessionMessageKindCompaction = "compaction"
 	// SessionMessageKindCompactRetry is the daemon sending a prompt again after compacting the context window that prompt's turn overflowed.
 	SessionMessageKindCompactRetry = "compact-retry"
+	// SessionMessageKindModelBackup is the daemon going on with a turn on a backup model after the turn's own model failed; it is recorded as a TimelineModelBackup row, not as a user message.
+	SessionMessageKindModelBackup = "model-backup"
 	// SessionMessageKindLock tells a session that a lock became its own or was taken from it; Title is the name of the lock, and no session is the source.
 	SessionMessageKindLock = "lock"
 )
@@ -61,6 +63,9 @@ type SessionMessageSource struct {
 	Event     string `json:"event,omitempty"`
 	// TurnID is the turn of SessionID whose end a finish notice reports. A queued notice whose text was edited loses it.
 	TurnID string `json:"turnId,omitempty"`
+	// Handover and FromProvider name the failed model of a SessionMessageKindModelBackup turn.
+	Handover     *ModelHandover `json:"handover,omitempty"`
+	FromProvider string         `json:"fromProvider,omitempty"`
 }
 
 // Kaji MCP tool groups that can be switched off daemon-wide with DaemonConfig.DisabledKajiToolGroups.

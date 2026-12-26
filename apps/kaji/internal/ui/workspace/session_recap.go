@@ -9,17 +9,20 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
+// currentRecap is the recap of the selected session, "" while it has none (tracked).
+func currentRecap(app *state.AppState) string {
+	if ag := app.SelectedSession(); ag != nil {
+		if r := ag.CurrentRecap(); r != nil {
+			return r.Text
+		}
+	}
+	return ""
+}
+
 // sessionRecap is the line between a session's conversation and its composer that says where the session stands, for a user who comes back to it. It goes with the next turn.
 func sessionRecap(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
-	text := func() string {
-		if ag := app.SelectedSession(); ag != nil {
-			if r := ag.CurrentRecap(); r != nil {
-				return r.Text
-			}
-		}
-		return ""
-	}
+	text := func() string { return currentRecap(app) }
 	return core.Show{
 		When: func() bool { return text() != "" },
 		Then: func(cx *core.Scope) core.Node {

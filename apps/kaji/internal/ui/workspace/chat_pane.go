@@ -85,6 +85,7 @@ func chatPane(cx *core.Scope, app *state.AppState, conversation *sessionConversa
 			},
 			// Child sessions link back to their parent and can detach; the parent's subagents live in the composer track.
 			subagentParentCallout(cx, app),
+			sessionFolderCallout(cx, app),
 
 			// Conversation viewport
 			conversation.Viewport(cx, "session-conversation", 760, func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }, func() bool { return true }),
@@ -368,6 +369,9 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 	}
 	if r := row.Item.Retry; r != nil {
 		return turnRetryNotice(cx, *r)
+	}
+	if row.Item.Handover != nil {
+		return modelHandoverRow(cx, app, row.Item)
 	}
 	switch row.Item.Type {
 	case protocol.TimelineUserMessage:

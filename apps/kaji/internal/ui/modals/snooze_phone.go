@@ -9,21 +9,20 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// snoozeCustomSheet is snoozeCustomDialog on a phone: a month as wide as the sheet, and the time under it.
-func snoozeCustomSheet(cx *core.Scope, app *state.AppState, day *core.Signal[base.DateValue], clock *core.Signal[base.TimeOfDay], disabled func(time.Time) bool, valid func() bool, closeSheet, save func()) core.Node {
+// timeSheet is timeDialog on a phone: a month as wide as the sheet, and the time under it.
+func timeSheet(cx *core.Scope, choice timeChoice, day *core.Signal[base.DateValue], clock *core.Signal[base.TimeOfDay], disabled func(time.Time) bool, valid func() bool, closeSheet, save func()) core.Node {
 	colors := phone.ColorsOf(cx)
 	timeLabel := func() string { return locales.InboxSnoozeTime(cx) }
-	return phone.Sheet{TestID: "snooze-custom-dialog", Open: func() bool { return app.Shell.SnoozeCustomWS.Get() != "" }, OnClose: closeSheet, Title: func() string { return locales.InboxSnoozeCustomTitle(cx) }, Children: []core.Node{phone.Pad(10,
-		phoneCalendar(cx, "snooze-custom-calendar", day.Get, day.Set, disabled),
+	return phone.Sheet{TestID: choice.id + "-dialog", Open: func() bool { return choice.subject.Get() != "" }, OnClose: closeSheet, Title: choice.title, Children: []core.Node{phone.Pad(10,
+		phoneCalendar(cx, choice.id+"-calendar", day.Get, day.Set, disabled),
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween, MinHeight: core.Pt(phone.Target)}, Children: []core.Node{
 			phone.Label(timeLabel, phone.TypeLabel, colors.Text, 1),
-			base.TimeField{TestID: "snooze-custom-time", Label: timeLabel(), Value: clock.Get, OnChange: clock.Set,
+			base.TimeField{TestID: choice.id + "-time", Label: timeLabel(), Value: clock.Get, OnChange: clock.Set,
 				Style:     core.Style{Position: core.Relative, Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(phone.Target), Padding: core.Symmetric(0, 10)}.Merge(phone.Rounded(phone.RadiusButton)),
 				StyleFunc: func() core.Style { return core.Style{Background: colors.Raised(), Color: colors.Text()} },
 				// The part a digit goes into is lit, as a time has no caret.
@@ -34,7 +33,7 @@ func snoozeCustomSheet(cx *core.Scope, app *state.AppState, day *core.Signal[bas
 		core.Show{When: func() bool { return !valid() }, Then: func(cx *core.Scope) core.Node {
 			return phone.Label(func() string { return locales.InboxSnoozeInvalid(cx) }, phone.TypeBody, colors.Danger, 0)
 		}},
-		phone.Button{TestID: "snooze-custom-save", Kind: phone.Primary, Text: func() string { return locales.InboxSnooze(cx) }, Disabled: func() bool { return !valid() }, OnPress: save},
+		phone.Button{TestID: choice.id + "-save", Kind: phone.Primary, Text: choice.action, Disabled: func() bool { return !valid() }, OnPress: save},
 	)}}
 }
 

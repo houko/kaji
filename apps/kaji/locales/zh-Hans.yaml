@@ -412,6 +412,10 @@ sessionTurnStalled:
   message: "{minutes} 分钟没有进展，已停止本轮"
 sessionTurnStalledTools:
   message: "仍在运行：{tools}"
+sessionTurnRepeated:
+  message: "一直在重复同一次调用，已停止本轮"
+sessionTurnRepeatedCall:
+  message: "{tool} 以相同的输入和结果连续运行了 {calls} 次"
 turnRetrySeconds:
   message: "暂时连不上模型，{seconds} 秒后重试（第 {attempt}/{limit} 次）"
 turnRetryMinutes:
@@ -3227,6 +3231,12 @@ subagentDetachTitle:
   message: "分离子智能体？"
 subagentDetachMessage:
   message: "{title} 将离开此列表，作为独立会话继续运行。"
+sessionFolder:
+  message: "此会话正在 {folder} 中工作"
+sessionFolderGo:
+  message: "前往工作区"
+sessionFolderOpen:
+  message: "作为工作区打开"
 subagentParent:
   message: "父会话"
 subagentStatusRunning:
@@ -3777,6 +3787,14 @@ autoReviewModelInherit:
   message: "自动"
 autoReviewSaveError:
   message: "无法更新自动审查设置"
+backupModelsTitle:
+  message: "备用模型"
+backupModelsHint:
+  message: "模型因额度用完、登录被拒或服务持续中断而停下时，由这里第一个可用的模型接着完成这一轮。换到其他代理的模型时，会把聊天记录交给它。"
+backupModelsAdd:
+  message: "添加模型"
+modelHandover:
+  message: "{from} 已停止，由 {to} 继续。"
 settingsLimitsTitle:
   message: 上限
 settingsLimitsFooter:
@@ -8001,6 +8019,12 @@ phoneAlwaysAllowAsk:
   message: "始终允许 {tool}？"
 phoneAlwaysAllowScope:
   message: "此后这个会话使用 {tool} 前不再询问，无论用它执行什么。"
+phoneAlwaysAllowCommandScope:
+  message: "此后这个会话运行 {command} 前不再询问，参数不同也一样。"
+phoneAlwaysAllowExactAsk:
+  message: "始终允许这条命令？"
+phoneAlwaysAllowExactScope:
+  message: "此后这个会话运行与此完全相同的命令前不再询问，其他命令仍会询问。"
 phoneAlwaysAllowed:
   message: "已始终允许"
 phoneApproved:
@@ -8603,5 +8627,19 @@ shortcutPromptPrevious:
   message: 上一条自己发送的消息
 shortcutPromptNext:
   message: 下一条自己发送的消息
+composerSendLater:
+  message: "稍后发送"
+trayLaterCount:
+  message: "{count} 条定时发送"
+laterCustomTitle:
+  message: "发送时间"
+laterSchedule:
+  message: "定时发送"
+laterWithdrawn:
+  message: "已撤回定时消息"
+laterWithdraw:
+  message: "撤回定时消息"
+laterNotSent:
+  message: "未能发送：{error}"
 referenceCopy:
   message: "复制为引用"
