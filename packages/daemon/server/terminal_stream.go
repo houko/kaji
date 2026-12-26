@@ -65,6 +65,7 @@ func (st *terminalStream) attach() (protocol.TerminalInfo, error) {
 	st.live, st.liveBytes, st.behind = nil, 0, false
 	st.mu.Unlock()
 	info, snap, detach, err := st.terminals.Attach(st.terminalID, st.subID, terminal.Subscriber{
+		Client:   st.client.id,
 		OnOutput: func(slot uint8, data []byte) { st.push(n, slot, data) },
 	})
 	if err != nil {

@@ -25,12 +25,24 @@ import (
 	"github.com/yldm-ai/kaji/packages/relay"
 )
 
-// slowTransport takes a few messages a second, as a remote link does.
-type slowTransport struct{ relay.Transport }
+// slowLinkBytes is what slowTransport takes in a second: much less than a terminal prints, and well above what writeTimeout asks of a client.
+const slowLinkBytes = 512 << 10
 
-func (s slowTransport) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
-	time.Sleep(20 * time.Millisecond)
-	return s.Transport.Read(ctx)
+// slowTransport takes slowLinkBytes a second, as a remote link does. It goes by the size of a message and not by their number: a terminal prints in pieces of a kilobyte on some systems, and a link that is slow for each of them is slower than any client the daemon keeps.
+type slowTransport struct {
+	relay.Transport
+	free time.Time // when the link has taken what was read so far
+}
+
+func (s *slowTransport) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
+	typ, data, err := s.Transport.Read(ctx)
+	// A sleep that took too long is made up for, so a busy computer does not make the link slower.
+	if due := time.Now().Add(-250 * time.Millisecond); s.free.Before(due) {
+		s.free = due
+	}
+	s.free = s.free.Add(time.Duration(len(data)) * time.Second / slowLinkBytes)
+	time.Sleep(time.Until(s.free))
+	return typ, data, err
 }
 
 // upToEnd returns the last lines of a terminal's text up to the end mark. What the shell prints after it may be on its way still.
@@ -75,7 +87,7 @@ func TestBusyTerminalKeepsTheConnection(t *testing.T) {
 	events, lost := make(chan struct{}, 1), make(chan error, 1)
 	cl := client.New(client.Options{BroadcastDelivery: true, Dialer: func(ctx context.Context) (relay.Transport, error) {
 		conn, err := client.DialTransport(ctx, d.WSURL())
-		return slowTransport{conn}, err
+		return &slowTransport{Transport: conn}, err
 	}}, client.EventHandlers{
 		OnStreamEvent: func(protocol.SessionStreamEvent) {
 			select {
@@ -164,7 +176,7 @@ func TestBusyTerminalOnARouteKeepsTheConnection(t *testing.T) {
 	gone := client.EventHandlers{OnDisconnect: func(err error) { lost <- err }}
 	cl := dialTestClient(t, ctx, client.Options{Dialer: func(ctx context.Context) (relay.Transport, error) {
 		conn, err := client.DialTransport(ctx, near.WSURL())
-		return slowTransport{conn}, err
+		return &slowTransport{Transport: conn}, err
 	}}, gone)
 	host, err := cl.AddHubHost(ctx, protocol.ConnectedHost{Name: "far", URL: far.WSURL()})
 	if err != nil {

@@ -64,6 +64,7 @@ Agents you manage are now called sessions.
 - A conversation with very long turns opens instead of losing the connection again and again, and a jump to an earlier message reaches it however far back it is.
 - A message sent into a running turn that was not read there no longer stays in the chat twice when the app was away meanwhile.
 - A command's long output keeps its end, where the failures are, and the output of a running command shows its last line.
+- A program in a terminal gets one answer when it asks about the cursor or what the terminal can do, also with two apps on that terminal or none.
 - The file list, and a conversation on a phone, open the changes of the workspace even when only pictures or other files without lines changed.
 - When a new workspace is ready while you already fill in the next one, your text stays, and a notice opens the finished one.
 - On Windows, an agent you just installed is found without restarting Kaji.
@@ -148,6 +149,7 @@ Agents you manage are now called sessions.
 - Drag a file or folder from the file list, an editor tab or a reply to the desktop, a mail or another app, or onto the message box to attach it, when its workspace is on this computer.
 - Settings > MCP servers and a project's settings find servers in the official MCP registry: a result shows who published it and the whole command or address, and fills in the form, where keys go to the secrets; `kaji mcp search` lists them.
 - Automatic placement no longer takes idle computers for busy after a burst of work, and a task waits up to five minutes for a computer whose CPU is busy instead of failing after 30 seconds.
+- Terminals show the pictures of programs that print them as Sixel or for iTerm2, such as `chafa`, `img2sixel` and `imgcat`.
 
 ### Connected computers
 

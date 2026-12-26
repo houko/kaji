@@ -11,6 +11,7 @@ import (
 	"net/netip"
 	"os/exec"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -76,9 +77,11 @@ func builtinProviders() []Provider {
 }
 
 type exposure struct {
-	snap   protocol.TunnelExposure
-	cancel context.CancelFunc
-	cmd    *exec.Cmd
+	snap      protocol.TunnelExposure
+	localAddr string
+	startedAt *time.Time
+	cancel    context.CancelFunc
+	cmd       *exec.Cmd
 	// ready is closed once the URL is known, and ended once the CLI has exited.
 	ready, ended chan struct{}
 }
@@ -92,11 +95,12 @@ type cachedBin struct {
 const binCacheTTL = 5 * time.Second
 
 type providerSlot struct {
-	provider     Provider
-	binOverride  string
-	binPath      string
-	binOk        bool
-	binCheckedAt int64
+	provider       Provider
+	notFoundReason string
+	binOverride    string
+	binPath        string
+	binOk          bool
+	binCheckedAt   int64
 }
 
 // Manager runs tunnel exposures keyed by exposure id, so several ports (daemon, workspace scripts, previews) can be public at once through any registered provider.
@@ -149,7 +153,11 @@ func (m *Manager) rebuildSlotsLocked() {
 	m.cloudflaredIdx = -1
 	m.tailscaleIdx = -1
 	for i, p := range m.sortedProviders {
-		sl := providerSlot{provider: p, binOverride: m.binPath[p.ID]}
+		sl := providerSlot{
+			provider:       p,
+			notFoundReason: p.Binary + " not found on PATH",
+			binOverride:    m.binPath[p.ID],
+		}
 		if prev, ok := oldByID[p.ID]; ok {
 			sl.binPath = prev.binPath
 			sl.binOk = prev.binOk
@@ -281,7 +289,7 @@ func (m *Manager) Providers() []protocol.TunnelProviderInfo {
 		if sl.binCheckedAt != 0 && nowNano-sl.binCheckedAt < int64(binCacheTTL) {
 			info.Available = sl.binOk
 			if !sl.binOk {
-				info.Reason = p.Binary + " not found on PATH"
+				info.Reason = sl.notFoundReason
 			}
 		} else {
 			stale = append(stale, i)
@@ -293,17 +301,17 @@ func (m *Manager) Providers() []protocol.TunnelProviderInfo {
 		return out
 	}
 	// Resolve only stale entries outside the lock.
-	staleProvs := make([]Provider, len(stale))
+	staleProvs := make([]providerSlot, len(stale))
 	for j, idx := range stale {
-		staleProvs[j] = m.slots[idx].provider
+		staleProvs[j] = m.slots[idx]
 	}
 	m.mu.RUnlock()
 	for j, idx := range stale {
-		p := staleProvs[j]
-		_, ok := m.resolveBin(p.ID)
+		sl := staleProvs[j]
+		_, ok := m.resolveBin(sl.provider.ID)
 		out[idx].Available = ok
 		if !ok {
-			out[idx].Reason = p.Binary + " not found on PATH"
+			out[idx].Reason = sl.notFoundReason
 		}
 	}
 	return out
@@ -317,7 +325,7 @@ func (m *Manager) List() []protocol.TunnelExposure {
 		out = append(out, e.snap)
 	}
 	m.mu.RUnlock()
-	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.Before(out[j].CreatedAt) })
+	slices.SortFunc(out, func(a, b protocol.TunnelExposure) int { return a.CreatedAt.Compare(b.CreatedAt) })
 	return out
 }
 
@@ -402,7 +410,20 @@ func validTargetHost(host string) bool {
 
 // ExposureID is the default id of an exposure: provider, host and port.
 func ExposureID(provider, host string, port int) string {
-	return provider + ":" + net.JoinHostPort(host, strconv.Itoa(port))
+	var buf [128]byte
+	b := buf[:0]
+	b = append(b, provider...)
+	b = append(b, ':')
+	if strings.IndexByte(host, ':') >= 0 {
+		b = append(b, '[')
+		b = append(b, host...)
+		b = append(b, ']')
+	} else {
+		b = append(b, host...)
+	}
+	b = append(b, ':')
+	b = strconv.AppendInt(b, int64(port), 10)
+	return string(b)
 }
 
 func (m *Manager) emit(snap protocol.TunnelExposure) {
@@ -499,6 +520,7 @@ func (m *Manager) start(id string, p Provider, target protocol.TunnelExposureTar
 		return nil, err
 	}
 	now := time.Now().UTC()
+	startedAt := now
 	e := &exposure{
 		snap: protocol.TunnelExposure{
 			ID:         id,
@@ -509,10 +531,12 @@ func (m *Manager) start(id string, p Provider, target protocol.TunnelExposureTar
 			CreatedAt:  now,
 			UpdatedAt:  now,
 		},
-		cancel: cancel,
-		cmd:    cmd,
-		ready:  make(chan struct{}),
-		ended:  make(chan struct{}),
+		localAddr: "http://" + net.JoinHostPort(target.Host, strconv.Itoa(target.Port)),
+		startedAt: &startedAt,
+		cancel:    cancel,
+		cmd:       cmd,
+		ready:     make(chan struct{}),
+		ended:     make(chan struct{}),
 	}
 	m.mu.Lock()
 	m.exposures[id] = e
@@ -520,10 +544,12 @@ func (m *Manager) start(id string, p Provider, target protocol.TunnelExposureTar
 	m.emit(e.snap)
 
 	var readyOnce sync.Once
+	requireHTTPS := p.URLPattern == cloudflareURLRe || p.URLPattern == httpsURLRe
 	scan := func(s *bufio.Scanner) {
 		for s.Scan() {
+			line := s.Text()
 			if p.SetupPattern != nil {
-				if page := p.SetupPattern.FindString(s.Text()); page != "" {
+				if page := p.SetupPattern.FindString(line); page != "" {
 					m.mu.Lock()
 					e.snap.Error = "it has to be allowed first; open " + page + " and start the tunnel again"
 					m.mu.Unlock()
@@ -531,7 +557,10 @@ func (m *Manager) start(id string, p Provider, target protocol.TunnelExposureTar
 					continue
 				}
 			}
-			found := p.URLPattern.FindString(s.Text())
+			if requireHTTPS && !strings.Contains(line, "https://") {
+				continue
+			}
+			found := p.URLPattern.FindString(line)
 			if found == "" {
 				continue
 			}
@@ -644,7 +673,8 @@ var builtinStatusProviders = [2]struct {
 // Status returns the daemon exposure status for both built-in providers.
 func (m *Manager) Status() []protocol.TunnelStatus {
 	nowNano := time.Now().UnixNano()
-	out := make([]protocol.TunnelStatus, 2)
+	extProvs := m.externalProviders()
+	out := make([]protocol.TunnelStatus, 2, 2+len(extProvs))
 	var stale [2]bool
 	var anyStale bool
 	m.mu.RLock()
@@ -669,10 +699,18 @@ func (m *Manager) Status() []protocol.TunnelStatus {
 				snap := e.snap
 				st.Running = snap.State == protocol.TunnelStateReady || snap.State == protocol.TunnelStateConnecting
 				st.PublicURL = snap.URL
-				st.LocalAddr = "http://" + net.JoinHostPort(snap.Target.Host, strconv.Itoa(snap.Target.Port))
+				if e.localAddr != "" {
+					st.LocalAddr = e.localAddr
+				} else {
+					st.LocalAddr = "http://" + net.JoinHostPort(snap.Target.Host, strconv.Itoa(snap.Target.Port))
+				}
 				st.Error = snap.Error
-				created := snap.CreatedAt
-				st.StartedAt = &created
+				if e.startedAt != nil {
+					st.StartedAt = e.startedAt
+				} else {
+					created := snap.CreatedAt
+					st.StartedAt = &created
+				}
 			}
 		}
 		out[i] = st
@@ -686,8 +724,8 @@ func (m *Manager) Status() []protocol.TunnelStatus {
 			}
 		}
 	}
-	if ext := m.externalStatus(); len(ext) > 0 {
-		return append(out, ext...)
+	if len(extProvs) > 0 {
+		out = m.appendExternalStatus(out, extProvs)
 	}
 	return out
 }

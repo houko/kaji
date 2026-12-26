@@ -139,6 +139,22 @@ func TestSortAndDedupeAndLsofParsing(t *testing.T) {
 	if cwds[101] != "/tmp/app" || cwds[202] != "/tmp/api" {
 		t.Fatalf("unexpected cwds: %+v", cwds)
 	}
+
+	ssRaw := []byte("LISTEN 0 511 127.0.0.1:3000 0.0.0.0:* users:((\"node\",pid=101,fd=20))\nLISTEN 0 128 [::]:8080 [::]:* users:((\"kaji\",pid=202,fd=5))\n")
+	ssParsed := parseSSPorts(ssRaw)
+	if len(ssParsed) != 2 || ssParsed[0].Port != 3000 || ssParsed[0].PID != 101 || ssParsed[0].Process != "node" || ssParsed[1].Port != 8080 || ssParsed[1].PID != 202 || ssParsed[1].Process != "kaji" {
+		t.Fatalf("unexpected ssParsed: %+v", ssParsed)
+	}
+
+	// Verify SortAndDedupe keeps the first duplicate stably.
+	stable := SortAndDedupe([]protocol.ListeningPort{
+		{Port: 3000, PID: 10, Process: "first"},
+		{Port: 3000, PID: 10, Process: "second"},
+		{Port: 2000, PID: 5, Process: "low"},
+	})
+	if len(stable) != 2 || stable[0].Port != 2000 || stable[1].Process != "first" {
+		t.Fatalf("SortAndDedupe stability failed: %+v", stable)
+	}
 }
 
 func BenchmarkSortAndDedupe(b *testing.B) {
