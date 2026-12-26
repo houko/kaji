@@ -179,6 +179,13 @@ func TestSessionMoveContinuesOnConnectedHost(t *testing.T) {
 	if got, want := moved.Labels[protocol.LabelContinuedFrom], protocol.SessionMoveLink(f.src.cfgMgr.ServerID(), f.session.ID); got != want {
 		t.Fatalf("continued-from label %q, want %q", got, want)
 	}
+	// It is the same task, and the source knows where that goes on.
+	if got, want := moved.Labels[protocol.LabelTaskID], protocol.TaskIDOf(f.session); got != want {
+		t.Fatalf("task label %q, want %q", got, want)
+	}
+	waitTask(t, f.src, res.SessionID, "the task to go on", func(r protocol.TaskRecord) bool {
+		return r.ID == protocol.TaskIDOf(f.session) && r.ServerID == f.dst.ServerID() && r.HostName == "Build Server" && r.Status == protocol.TaskDone
+	})
 	for name, want := range map[string]string{
 		"invoice.go": "package billing\n\nconst MaxRetries = 3\n",
 		"retry.go":   "package billing\n\nfunc Retry() {}\n",
@@ -264,6 +271,9 @@ func TestSessionCopyAddsMissingProject(t *testing.T) {
 	proj, ok, err := f.dst.store.GetProject(done.Result.ProjectID)
 	if err != nil || !ok || proj.Path != f.srcRepo+" 2" {
 		t.Fatalf("cloned project %+v %v %v", proj, ok, err)
+	}
+	if copied, _ := f.dst.sessions.Get(done.Result.SessionID); copied.Labels[protocol.LabelTaskID] != "" {
+		t.Fatalf("a copy is the same task as its source: %+v", copied.Labels)
 	}
 	// A copy leaves the source as it was.
 	srcSession, _ := f.src.sessions.Get(f.session.ID)

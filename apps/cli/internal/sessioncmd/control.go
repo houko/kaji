@@ -63,7 +63,7 @@ func newControlStatusCmd() *cobra.Command {
 					hosts := make([]protocol.ControlDigestHost, 0, len(st.Hosts))
 					var kept [][]string
 					for _, h := range st.Hosts {
-						sum := protocol.ControlDigestHost{Name: h.Name, Online: h.Online, Error: h.Error, Load: h.Load, Placement: h.Placement, Sessions: map[string]int{}}
+						sum := protocol.ControlDigestHost{Name: h.Name, Online: h.Online, Error: h.Error, Load: h.Load, Placement: h.Placement, GC: h.GC, Sessions: map[string]int{}}
 						for _, s := range h.Sessions {
 							if !protocol.SessionStateFinished(s.State) {
 								sum.Sessions[s.State]++
@@ -79,7 +79,7 @@ func newControlStatusCmd() *cobra.Command {
 						fmt.Println("\nFinished sessions that are kept:")
 						cmdutil.PrintTable([]string{"SESSION", "TITLE", "HOST", "KEPT FOR"}, kept)
 					}
-					printRepositories(st.Repositories)
+					printRepositories(st.Repositories, st.GitHubHook)
 					printDelivery(st.Delivery)
 					switch {
 					case !st.Webhook:
@@ -348,9 +348,9 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 		for _, s := range slices.Sorted(maps.Keys(h.Sessions)) {
 			counts = append(counts, fmt.Sprintf("%d %s", h.Sessions[s], s))
 		}
-		rows = append(rows, []string{h.Name, state, cmdutil.OrDash(strings.Join(counts, ", ")), room, load})
+		rows = append(rows, []string{h.Name, state, cmdutil.OrDash(strings.Join(counts, ", ")), room, load, freedSpace(h.GC)})
 	}
-	cmdutil.PrintTable([]string{"HOST", "STATUS", "SESSIONS", "CAN START NOW", "PRESSURE"}, rows)
+	cmdutil.PrintTable([]string{"HOST", "STATUS", "SESSIONS", "CAN START NOW", "PRESSURE", "LAST FREED"}, rows)
 	fmt.Println()
 	if len(waiting) > 0 {
 		rows = rows[:0]
@@ -405,8 +405,15 @@ func controlState(t protocol.ControlTask) string {
 	return state
 }
 
-// printRepositories lists the repositories whose pull requests are watched.
-func printRepositories(repos []protocol.WatchedRepository) {
+// printRepositories lists the repositories whose pull requests are watched, and whether GitHub's webhooks can arrive.
+func printRepositories(repos []protocol.WatchedRepository, hook *protocol.GitHubHookStatus) {
+	if hook != nil {
+		state := "open"
+		if hook.Error != "" {
+			state = "not open (" + hook.Error + ")"
+		}
+		fmt.Printf("\nGitHub webhook: %s%s, %s\n", hook.Listen, protocol.GitHubHookPath, state)
+	}
 	if len(repos) == 0 {
 		return
 	}
@@ -416,10 +423,14 @@ func printRepositories(repos []protocol.WatchedRepository) {
 		if r.ReadAt != nil {
 			read = r.ReadAt.Local().Format("2006-01-02 15:04:05")
 		}
-		rows = append(rows, []string{r.Repository, read, cmdutil.OrDash(cmdutil.OneLine(r.Error, 100))})
+		delivered := "-"
+		if r.DeliveredAt != nil {
+			delivered = r.DeliveredAt.Local().Format("2006-01-02 15:04:05")
+		}
+		rows = append(rows, []string{r.Repository, read, delivered, cmdutil.OrDash(cmdutil.OneLine(r.Error, 100))})
 	}
 	fmt.Println()
-	cmdutil.PrintTable([]string{"REPOSITORY", "LAST READ", "ERROR"}, rows)
+	cmdutil.PrintTable([]string{"REPOSITORY", "LAST READ", "LAST DELIVERY", "ERROR"}, rows)
 }
 
 // printDelivery says how the deliveries to the webhook go.
@@ -453,4 +464,12 @@ func printPullRequestEvents(events []protocol.ControlPullRequestEvent) {
 	}
 	fmt.Println()
 	cmdutil.PrintTable([]string{"TIME", "PULL REQUEST", "NUMBER", "TITLE", "SESSION", "URL"}, rows)
+}
+
+// freedSpace says how much the last garbage collection of a host freed, and when.
+func freedSpace(gc *protocol.GCSummary) string {
+	if gc == nil {
+		return "-"
+	}
+	return protocol.FormatBytes(uint64(gc.FreedBytes)) + " on " + gc.At.Local().Format("2006-01-02 15:04")
 }

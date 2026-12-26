@@ -139,11 +139,22 @@ type MovedSession struct {
 	SourceServerID string
 	SourceHostName string
 	Items          []protocol.TimelineItem
+	// Copy says that the source goes on too, so this session is another task.
+	Copy bool
 }
 
 // ImportMoved creates the session that continues a conversation moved from another host: the source's provider, model, thinking option and title, a mode no more permissive than approval-asking default, the copied timeline, and a context handoff for its first turn. No turn starts.
 func (m *Manager) ImportMoved(in MovedSession) (protocol.SessionSnapshot, error) {
 	src := in.Source
+	labels := map[string]string{protocol.LabelContinuedFrom: protocol.SessionMoveLink(in.SourceServerID, src.ID)}
+	if !in.Copy {
+		labels[protocol.LabelTaskID] = protocol.TaskIDOf(src)
+		for _, k := range []string{protocol.LabelTaskKey, protocol.LabelDispatchedBy} {
+			if v := src.Labels[k]; v != "" {
+				labels[k] = v
+			}
+		}
+	}
 	created, err := m.create(protocol.CreateSessionRequest{
 		SessionID:   in.SessionID,
 		WorkspaceID: in.WorkspaceID,
@@ -155,7 +166,7 @@ func (m *Manager) ImportMoved(in MovedSession) (protocol.SessionSnapshot, error)
 			ThinkingOption: src.ThinkingOption,
 			Title:          src.Title,
 			TitleSource:    src.TitleSource,
-			Labels:         map[string]string{protocol.LabelContinuedFrom: protocol.SessionMoveLink(in.SourceServerID, src.ID)},
+			Labels:         labels,
 		},
 	}, "")
 	if err != nil {

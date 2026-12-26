@@ -12,6 +12,32 @@ import (
 // canvasSendBacklog is how many unsent messages a client may have before its canvas frames wait. It is far below the size of the send queue, so a slow link never loses its connection over a picture; a viewer that stays behind gets the whole picture again.
 const canvasSendBacklog = 64
 
+// followPointer keeps the pointer of a swarm worker on the canvas while it is at work, whether or not its swarm still waits for it. Nobody has to put it there: it comes with the first turn, and again after a retry, a restart or a later message.
+func (d *Daemon) followPointer(snap protocol.SessionSnapshot) {
+	lead := snap.Labels[protocol.LabelCanvas]
+	if lead == "" || lead == snap.ID {
+		return
+	}
+	if !protocol.SessionWorking(snap) {
+		d.canvases.Leave(lead, snap.ID)
+		return
+	}
+	if d.canvases.Has(snap.ID) {
+		return
+	}
+	// The canvas of a deleted lead is gone, and looking for it would read the store on every update.
+	if _, ok := d.sessions.Get(lead); !ok {
+		return
+	}
+	if _, err := d.canvases.Painter(lead, snap.ID, snap.Title); err != nil {
+		return // the work goes on without it
+	}
+	// Updates of two goroutines may arrive in the wrong order, and then the one that takes the pointer off has been here already.
+	if now, ok := d.sessions.Get(snap.ID); !ok || !protocol.SessionWorking(now) {
+		d.canvases.Leave(lead, snap.ID)
+	}
+}
+
 func (d *Daemon) handleCanvasRPC(client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgCanvasWatchReq:

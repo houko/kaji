@@ -79,6 +79,8 @@ type BrowserState struct {
 	// Downloads are what pages gave to keep since the app started, the newest first.
 	Downloads *core.Signal[[]BrowserDownload]
 	profiles  *core.Persisted[[]BrowserProfile]
+	// recent are the pages the user was at, the last one first.
+	recent *core.Persisted[[]RecentPage]
 	// closed are the pages of the tabs the user closed, the last one at the end, for ReopenTab.
 	closed *core.Signal[[]closedTab]
 	// Console maps a tab ID to what its page says about its console.
@@ -100,6 +102,8 @@ type BrowserState struct {
 	// forwards maps a tab ID to what its web view reaches another computer's servers through.
 	forwards map[string][]shownForward
 	host     string // the computer of the last hostChanged
+	// editAddress puts the keyboard into the address over the pages; nil while none shows.
+	editAddress *func()
 	// given counts the files each tab's pages gave since the user was last asked.
 	given map[string]int
 
@@ -129,6 +133,7 @@ func newBrowserState(s *AppState) *BrowserState {
 		closed:     core.NewSignalFunc(s.Scope, []closedTab(nil), nil),
 		Active:     core.NewSignalFunc(s.Scope, map[string]string{}, nil),
 		profiles:   core.NewPersisted(s.Scope, "kaji.browserProfiles", []BrowserProfile{}, core.PersistOptions{}),
+		recent:     newRecentPages(s.Scope),
 		Downloads:  core.NewSignalFunc(s.Scope, []BrowserDownload{}, nil),
 		Console:    core.NewSignalFunc(s.Scope, map[string]BrowserConsole{}, nil),
 		uses:       core.NewSignalFunc(s.Scope, map[string]browserUse{}, nil),
@@ -278,6 +283,37 @@ func (b *BrowserState) ReopenTab() bool {
 	return true
 }
 
+// OnEditAddress says how the address over the pages is reached until the returned function runs.
+func (b *BrowserState) OnEditAddress(edit func()) func() {
+	b.editAddress = &edit
+	return func() {
+		if b.editAddress == &edit {
+			b.editAddress = nil
+		}
+	}
+}
+
+// EditAddress puts the keyboard into the address over the pages, to type another one over it. It reports whether one shows.
+func (b *BrowserState) EditAddress() bool {
+	if b.editAddress == nil {
+		return false
+	}
+	(*b.editAddress)()
+	return true
+}
+
+// ReloadShown loads the page the selected workspace shows again. It reports whether there is one.
+func (b *BrowserState) ReloadShown() bool {
+	id := b.Active.GetUntracked()[b.app.SelectedWorkspaceID.GetUntracked()]
+	ref := b.refs[id]
+	if ref == nil {
+		return false
+	}
+	b.refStore.Clear(id)
+	ref.Reload()
+	return true
+}
+
 // removeTab removes a tab; the workspace then shows its last remaining tab.
 func (b *BrowserState) removeTab(id string) {
 	delete(b.ended, id)
@@ -389,6 +425,9 @@ func (b *BrowserState) NoteNavigation(id string, nav core.WebNavigation) {
 		t.CanGoBack = nav.CanGoBack
 		t.CanGoForward = nav.CanGoForward
 	})
+	if !nav.Loading {
+		b.notePage(id, nav.Title)
+	}
 }
 
 // NoteLoad records that a tab finished loading and wakes commands waiting for it.
@@ -396,6 +435,7 @@ func (b *BrowserState) NoteLoad(id string, nav core.WebNavigation) {
 	b.updateTab(id, func(t *BrowserTab) { t.Failed = "" })
 	b.NoteNavigation(id, nav)
 	b.updateTab(id, func(t *BrowserTab) { t.Loading = false })
+	b.notePage(id, nav.Title)
 	delete(b.ended, id)
 	b.wakeWaiters(id, nil)
 }

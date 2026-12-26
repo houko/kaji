@@ -31,6 +31,8 @@ type Boards struct {
 	store Store
 	mu    sync.Mutex
 	open  map[string]*hosted
+	// here holds the sessions that have a pointer somewhere, so that asking does not wait while a picture is saved.
+	here sync.Map
 }
 
 type hosted struct {
@@ -110,6 +112,12 @@ func (b *Boards) save(sessionID string, h *hosted) error {
 	return b.store.SaveCanvas(sessionID, data)
 }
 
+// Has reports whether painterID has a pointer that is not leaving.
+func (b *Boards) Has(painterID string) bool {
+	_, ok := b.here.Load(painterID)
+	return ok
+}
+
 // Painter returns the pointer of painterID on the canvas of sessionID, putting it there first when needed.
 func (b *Boards) Painter(sessionID, painterID, name string) (*Worker, error) {
 	b.mu.Lock()
@@ -126,6 +134,7 @@ func (b *Boards) Painter(sessionID, painterID, name string) (*Worker, error) {
 		return nil, err
 	}
 	h.painters[painterID] = w
+	b.here.Store(painterID, true)
 	if !h.running {
 		h.running = true
 		go b.run(sessionID, h)
@@ -140,6 +149,7 @@ func (b *Boards) Leave(sessionID, painterID string) {
 	if h := b.open[sessionID]; h != nil && h.painters[painterID] != nil {
 		h.painters[painterID].Leave()
 		delete(h.painters, painterID)
+		b.here.Delete(painterID)
 	}
 }
 
@@ -151,6 +161,7 @@ func (b *Boards) Drop(painterID string) {
 		h.drop(painterID)
 		delete(h.painters, painterID)
 	}
+	b.here.Delete(painterID)
 }
 
 // Forget drops the canvas of a deleted session from memory.
@@ -158,8 +169,9 @@ func (b *Boards) Forget(sessionID string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if h := b.open[sessionID]; h != nil {
-		for _, w := range h.painters {
+		for id, w := range h.painters {
 			w.Leave()
+			b.here.Delete(id)
 		}
 		delete(b.open, sessionID)
 	}

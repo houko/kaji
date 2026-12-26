@@ -104,6 +104,7 @@ func newRootCmd() *cobra.Command {
 		sessioncmd.NewSessionCmd(),
 		projectcmd.NewProjectCmd(),
 		projectcmd.NewWorkspaceCmd(),
+		projectcmd.NewGCCmd(),
 		toolcmd.NewTerminalCmd(),
 		automationcmd.NewScheduleCmd(),
 		toolcmd.NewProviderCmd(),

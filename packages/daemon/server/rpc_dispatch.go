@@ -162,6 +162,11 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgWorkspaceCleanupDeleteBranchesReq,
 		protocol.MsgWorkspaceSpaceScanReq,
 	)
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleGCRPC(c, sm)
+	},
+		protocol.MsgGCRunReq,
+	)
 
 	// Extended session RPC direct cases
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
@@ -631,6 +636,14 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgControlTestReq,
 		protocol.MsgControlPagesReq,
 		protocol.MsgControlLinkCreateReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleTaskRPC(ctx, c, sm)
+	},
+		protocol.MsgTaskListReq,
+		protocol.MsgTaskGetReq,
+		protocol.MsgTaskAcceptReq,
+		protocol.MsgTaskSyncReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleRemoteDesktopSessionRPC(c, sm)

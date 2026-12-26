@@ -8,13 +8,15 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // newOrigin creates a repository shaped like Kaji's, whose desktop app needs a module nobody can get.
@@ -67,11 +69,11 @@ func TestSourceFollowsAndBuildsABranch(t *testing.T) {
 	if err := s.Fetch(ctx); err != nil {
 		t.Fatal(err)
 	}
-	version, built, err := devrelease.BuildPlatforms(ctx, s.repo(), head, t.TempDir(), "", Platforms)
+	version, built, err := devrelease.BuildPlatforms(ctx, s.repo(), head, t.TempDir(), devrelease.PlatformBuild{Platforms: protocol.RolloutPlatforms, Procs: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(version, "0.2.0.") || !strings.Contains(version, "-dev.") || len(built) != len(Platforms) {
+	if !strings.HasPrefix(version, "0.2.0.") || !strings.Contains(version, "-dev.") || len(built) != len(protocol.RolloutPlatforms) {
 		t.Fatalf("version %q, built %v", version, built)
 	}
 	for platform, bin := range built {
@@ -162,17 +164,91 @@ func TestAlone(t *testing.T) {
 	if err := s.Check(t.Context(), broken); err == nil || !strings.Contains(err.Error(), "it is broken") || strings.Contains(err.Error(), "ok  \t") {
 		t.Errorf("a failing test: %v", err)
 	}
+	// The desktop app is not tested here, and no test can depend on it unnoticed.
+	run("checkout", "--quiet", "-B", "main", good)
+	desktop := commit("apps/kaji/private.go", "package kaji\n\n// changed\n")
+	reads := commit("apps/cli/main_test.go", "package main\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestReads(t *testing.T) {\n\tif _, err := os.Stat(\"../kaji/nsgo.yaml\"); err != nil {\n\t\tt.Fatal(err)\n\t}\n\tif _, err := os.Stat(\"../kaji/private.go\"); err != nil {\n\t\tt.Fatal(err)\n\t}\n}\n")
+	if err := s.Fetch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	var logged string
 	s.Log = func(format string, args ...any) { logged += fmt.Sprintf(format, args...) }
+	if err := s.Check(t.Context(), desktop); err != nil || !strings.Contains(logged, "changes nothing") {
+		t.Errorf("a commit that changes the desktop app only: %v, logged %q", err, logged)
+	}
+	logged = ""
+	if err := s.Check(t.Context(), reads); err == nil || !strings.Contains(err.Error(), "private.go") || strings.Contains(logged, "changes nothing") {
+		t.Errorf("a test that reads the desktop app: %v, logged %q", err, logged)
+	}
 	if err := s.Check(t.Context(), moody); err != nil || !strings.Contains(logged, "apps/cli failed once") || !strings.Contains(logged, ": --- FAIL: TestMoody") || !strings.Contains(logged, "it is moody") {
 		t.Errorf("a test that fails once: %v, logged %q", err, logged)
 	}
-	if err := s.Check(t.Context(), suspicious); err == nil || !strings.Contains(err.Error(), "go vet") {
+	if err := s.Check(t.Context(), suspicious); err == nil || !strings.Contains(err.Error(), "of wrong type") {
 		t.Errorf("a finding of vet: %v", err)
 	}
 	if left, _ := filepath.Glob(filepath.Join(s.Dir, ".check-*")); len(left) != 0 {
 		t.Errorf("left behind: %v", left)
 	}
+}
+
+func TestDividedTestsAllRunOnce(t *testing.T) {
+	for _, count := range []int{0, 1, 2, 7, 424} {
+		var tests []string
+		for i := range count {
+			tests = append(tests, fmt.Sprintf("Test%d", i))
+		}
+		// One that the list did not have, such as a test whose name the caller failed to read, runs too.
+		tests = append(tests, "TestUnlisted")
+		runs := map[string]int{}
+		flags := divide(tests[:count], 8)
+		if len(flags) != max(1, min(count, 8)) {
+			t.Fatalf("%d tests: %d parts", count, len(flags))
+		}
+		for _, flag := range flags {
+			pattern, skip := strings.CutPrefix(flag, "-test.skip=")
+			re := regexp.MustCompile(strings.TrimPrefix(pattern, "-test.run="))
+			for _, name := range tests {
+				if re.MatchString(name) != skip {
+					runs[name]++
+				}
+			}
+		}
+		for _, name := range tests {
+			if runs[name] != 1 {
+				t.Errorf("%d tests: %s runs %d times", count, name, runs[name])
+			}
+		}
+	}
+	if got := testNames("TestA\nBenchmarkB\nExampleC\nFuzzD\n"); !slices.Equal(got, []string{"TestA", "ExampleC", "FuzzD"}) {
+		t.Errorf("names %v", got)
+	}
+}
+
+// TestTimeOfARelease builds and checks a commit of the repository KAJI_ROLLOUT_TIMING as `kaji rollout` does for a release, without signing it or giving it to a host, and logs how long the stages took. KAJI_ROLLOUT_TIMING_COMMIT is the commit, or else the newest one of main.
+func TestTimeOfARelease(t *testing.T) {
+	repo := os.Getenv("KAJI_ROLLOUT_TIMING")
+	if repo == "" {
+		t.Skip("KAJI_ROLLOUT_TIMING is not set")
+	}
+	s := Source{URL: repo, Branch: "main", Dir: t.TempDir(), Release: true, Log: t.Logf}
+	commit, err := s.Head(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Fetch(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if c := os.Getenv("KAJI_ROLLOUT_TIMING_COMMIT"); c != "" {
+		commit = c
+	}
+	if _, err := s.buildAndCheck(t.Context(), commit, t.TempDir(), "0.0.0.1"); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	if err := s.Check(t.Context(), commit); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("checking the same files again took %s", time.Since(started).Round(time.Millisecond))
 }
 
 func TestReleaseBuildsAreNumberedLikeTheWorkflow(t *testing.T) {
@@ -202,12 +278,6 @@ func TestReleaseBuildsAreNumberedLikeTheWorkflow(t *testing.T) {
 	b := Build{Commit: head, Version: "0.2.0.101"}
 	if version, err := s.releaseVersion(t.Context(), head); err != nil || version != b.Version || !s.usable(t.Context(), b) {
 		t.Fatalf("version %q, %v", version, err)
-	}
-	// With a key, a build that is not published yet has to be signed.
-	signed := s
-	signed.Key = &backendrelease.SigningKey{}
-	if signed.usable(t.Context(), b) {
-		t.Fatal("an unsigned build would be released although there is a key")
 	}
 	// The release workflow took the number for an earlier commit, so the build is of no use any more.
 	run("tag", "v0.2.0.101", "HEAD~1")

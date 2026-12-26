@@ -165,9 +165,11 @@ func sessionTabs(cx *core.Scope, app *state.AppState) core.Node {
 			if folded[a.ID] {
 				continue
 			}
-			// Painters are many. The canvas and their lead list them.
+			// Painters in their lead's own workspace are many. The canvas and their lead list them.
 			if lead := a.Labels[protocol.LabelCanvas]; lead != "" && lead != a.ID && a.ID != selected {
-				continue
+				if l := app.Session(lead); l != nil && l.WorkspaceID == wsID {
+					continue
+				}
 			}
 			// Side chats open beside their parent and are listed under it, not as tabs.
 			if a.WorkspaceID == wsID && !a.Archived && a.SideChatOf == "" {

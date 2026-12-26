@@ -4,6 +4,7 @@ package files
 
 import (
 	"os"
+	"runtime"
 	"sync"
 	"time"
 	"unsafe"
@@ -80,17 +81,23 @@ func (a *nameArena) allocJoinSlash(prefix string, name []byte) string {
 	return unsafe.String(unsafe.SliceData(a.slab[start:]), n)
 }
 
-// onlyFolderDirUnix returns the name of the single visible subdirectory inside full, or ("", false),
-// using unix.Open + ReadDirent with a stack buffer to avoid *os.File/finalizer/[]os.DirEntry allocations.
-func onlyFolderDirUnix(full string) (string, bool) {
-	fd, err := openDirReadOnly(full)
-	if err != nil {
-		return "", false
+func openAtDirReadOnly(dirFD int, name string) (int, error) {
+	for {
+		fd, err := unix.Openat(dirFD, name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+		if err != unix.EINTR {
+			return fd, err
+		}
 	}
-	defer unix.Close(fd)
+}
 
+// onlyFolderDirFD returns the name of the single visible subdirectory inside open directory fd, or ("", false),
+// using a stack candidate buffer so non-collapsible directories perform zero heap allocations.
+func onlyFolderDirFD(fd int) (string, bool) {
 	var buf [4096]byte
-	var onlyName string
+	var onlyBuf [256]byte
+	var onlyLen int
+	var onlyOverflow string
+	hasOnly := false
 	var st unix.Stat_t
 	for {
 		n, rerr := readDirentUnix(fd, buf[:])
@@ -110,7 +117,7 @@ func onlyFolderDirUnix(full string) (string, bool) {
 			if hiddenEntries[tmpName] {
 				continue
 			}
-			if onlyName != "" {
+			if hasOnly {
 				return "", false
 			}
 			isDir := dType == unix.DT_DIR
@@ -122,17 +129,145 @@ func onlyFolderDirUnix(full string) (string, bool) {
 			if !isDir {
 				return "", false
 			}
-			onlyName = string(nameBytes)
+			hasOnly = true
+			if len(nameBytes) <= len(onlyBuf) {
+				onlyLen = copy(onlyBuf[:], nameBytes)
+			} else {
+				onlyOverflow = string(nameBytes)
+			}
 		}
 	}
-	if onlyName == "" {
+	if !hasOnly {
 		return "", false
 	}
-	return onlyName, true
+	if onlyOverflow != "" {
+		return onlyOverflow, true
+	}
+	return string(onlyBuf[:onlyLen]), true
 }
 
-// listDirEntries reads dir via unix.ReadDirent and stats entries relative to dirFD via fstatat,
-// avoiding os.unixDirent allocations, os.ReadDir's redundant sort, and per-file full-path joins.
+// collapseAndStatDir opens dirName relative to dirFD, collapses single-child directory chains using
+// chained openat FDs (zero full-path joins), and stats the final directory via fstat on the open FD.
+func collapseAndStatDir(dirFD int, name, childRel string) (outName, outRel string, size, modNano int64, hasStat bool) {
+	outName, outRel = name, childRel
+	curFD, err := openAtDirReadOnly(dirFD, name)
+	if err != nil {
+		var st unix.Stat_t
+		if fstatatNoFollow(dirFD, name, &st) == nil {
+			return outName, outRel, st.Size, st.Mtim.Nano(), true
+		}
+		return outName, outRel, 0, 0, false
+	}
+	for {
+		innerName, hasOnly := onlyFolderDirFD(curFD)
+		if !hasOnly {
+			break
+		}
+		nextFD, nerr := openAtDirReadOnly(curFD, innerName)
+		outName += "/" + innerName
+		if outRel == "" {
+			outRel = innerName
+		} else {
+			outRel += "/" + innerName
+		}
+		if nerr != nil {
+			_ = unix.Close(curFD)
+			return outName, outRel, 0, 0, false
+		}
+		_ = unix.Close(curFD)
+		curFD = nextFD
+	}
+	var st unix.Stat_t
+	ok := unix.Fstat(curFD, &st) == nil
+	_ = unix.Close(curFD)
+	if ok {
+		return outName, outRel, st.Size, st.Mtim.Nano(), true
+	}
+	return outName, outRel, 0, 0, false
+}
+
+type rawDirItem struct {
+	name     string
+	childRel string
+	dType    uint8
+}
+
+func fillDirEntriesRange(dirFD int, states gitStates, items []rawDirItem, out []protocol.FileEntry) {
+	var st unix.Stat_t
+	for i := range items {
+		it := items[i]
+		switch it.dType {
+		case unix.DT_DIR:
+			// The outermost folder's mark covers the whole row: only it counts a file deleted beside a folder below.
+			state := states.of(it.childRel, true)
+			name, childRel, sz, modNano, hasStat := collapseAndStatDir(dirFD, it.name, it.childRel)
+			fe := protocol.FileEntry{
+				Name:     name,
+				Path:     childRel,
+				IsDir:    true,
+				GitState: state,
+			}
+			if hasStat {
+				fe.Size = sz
+				fe.ModTime = time.Unix(0, modNano).UTC()
+			}
+			out[i] = fe
+
+		case unix.DT_REG:
+			fe := protocol.FileEntry{
+				Name:     it.name,
+				Path:     it.childRel,
+				IsDir:    false,
+				GitState: states.of(it.childRel, false),
+			}
+			if fstatatNoFollow(dirFD, it.name, &st) == nil {
+				fe.Size = st.Size
+				fe.ModTime = time.Unix(0, st.Mtim.Nano()).UTC()
+			}
+			out[i] = fe
+
+		default:
+			hasStat := fstatatNoFollow(dirFD, it.name, &st) == nil
+			isDir := hasStat && st.Mode&unix.S_IFMT == unix.S_IFDIR
+			state := states.of(it.childRel, isDir)
+			if isDir {
+				name, childRel, sz, modNano, ok := collapseAndStatDir(dirFD, it.name, it.childRel)
+				fe := protocol.FileEntry{
+					Name:     name,
+					Path:     childRel,
+					IsDir:    true,
+					GitState: state,
+				}
+				if ok {
+					fe.Size = sz
+					fe.ModTime = time.Unix(0, modNano).UTC()
+				}
+				out[i] = fe
+			} else {
+				fe := protocol.FileEntry{
+					Name:     it.name,
+					Path:     it.childRel,
+					IsDir:    false,
+					GitState: state,
+				}
+				if hasStat {
+					fe.Size = st.Size
+					fe.ModTime = time.Unix(0, st.Mtim.Nano()).UTC()
+				}
+				out[i] = fe
+			}
+		}
+	}
+}
+
+func fillDirEntriesWorker(wg *sync.WaitGroup, dirFD int, states gitStates, items []rawDirItem, out []protocol.FileEntry) {
+	defer wg.Done()
+	fillDirEntriesRange(dirFD, states, items, out)
+}
+
+// listDirEntries reads dir via unix.ReadDirent and stats entries relative to dirFD via fstatat/openat,
+// fanning out independent fstatat calls across workers on larger directories while avoiding os.ReadDir's
+// allocations and redundant sort.
 func listDirEntries(dir, dirRel string, states gitStates) ([]protocol.FileEntry, error) {
 	dirFD, err := openDirReadOnly(dir)
 	if err != nil {
@@ -144,9 +279,9 @@ func listDirEntries(dir, dirRel string, states gitStates) ([]protocol.FileEntry,
 	buf := *bp
 	defer listDirentBufPool.Put(bp)
 
-	out := make([]protocol.FileEntry, 0, 64)
+	var rawStack [128]rawDirItem
+	items := rawStack[:0]
 	var arena nameArena
-	var st unix.Stat_t
 	for {
 		n, rerr := readDirentUnix(dirFD, buf)
 		if rerr != nil {
@@ -173,98 +308,32 @@ func listDirEntries(dir, dirRel string, states gitStates) ([]protocol.FileEntry,
 			if dirRel != "" {
 				childRel = arena.allocJoinSlash(dirRel, nameBytes)
 			}
-
-			switch dType {
-			case unix.DT_DIR:
-				// The outermost folder's mark covers the whole row: only it counts a file deleted beside a folder below.
-				state := states.of(childRel, true)
-				full := joinChildPath(dir, name)
-				collapsed := false
-				for {
-					innerName, hasOnly := onlyFolderDirUnix(full)
-					if !hasOnly {
-						break
-					}
-					collapsed = true
-					name += "/" + innerName
-					if childRel == "" {
-						childRel = innerName
-					} else {
-						childRel += "/" + innerName
-					}
-					full = joinChildPath(full, innerName)
-				}
-				fe := protocol.FileEntry{
-					Name:     name,
-					Path:     childRel,
-					IsDir:    true,
-					GitState: state,
-				}
-				if !collapsed {
-					if fstatatNoFollow(dirFD, name, &st) == nil {
-						fe.Size = st.Size
-						fe.ModTime = time.Unix(0, st.Mtim.Nano()).UTC()
-					}
-				} else if meta := fastLstat(full); meta.exists {
-					fe.Size = meta.size
-					fe.ModTime = time.Unix(0, meta.modNano).UTC()
-				}
-				out = append(out, fe)
-
-			case unix.DT_REG:
-				fe := protocol.FileEntry{
-					Name:     name,
-					Path:     childRel,
-					IsDir:    false,
-					GitState: states.of(childRel, false),
-				}
-				if fstatatNoFollow(dirFD, name, &st) == nil {
-					fe.Size = st.Size
-					fe.ModTime = time.Unix(0, st.Mtim.Nano()).UTC()
-				}
-				out = append(out, fe)
-
-			default:
-				hasStat := fstatatNoFollow(dirFD, name, &st) == nil
-				isDir := hasStat && st.Mode&unix.S_IFMT == unix.S_IFDIR
-				state := states.of(childRel, isDir)
-				collapsed := false
-				var full string
-				if isDir {
-					full = joinChildPath(dir, name)
-					for {
-						innerName, hasOnly := onlyFolderDirUnix(full)
-						if !hasOnly {
-							break
-						}
-						collapsed = true
-						name += "/" + innerName
-						if childRel == "" {
-							childRel = innerName
-						} else {
-							childRel += "/" + innerName
-						}
-						full = joinChildPath(full, innerName)
-					}
-				}
-				fe := protocol.FileEntry{
-					Name:     name,
-					Path:     childRel,
-					IsDir:    isDir,
-					GitState: state,
-				}
-				if collapsed {
-					if meta := fastLstat(full); meta.exists {
-						fe.Size = meta.size
-						fe.ModTime = time.Unix(0, meta.modNano).UTC()
-					}
-				} else if hasStat {
-					fe.Size = st.Size
-					fe.ModTime = time.Unix(0, st.Mtim.Nano()).UTC()
-				}
-				out = append(out, fe)
-			}
+			items = append(items, rawDirItem{name: name, childRel: childRel, dType: dType})
 		}
+	}
+
+	out := make([]protocol.FileEntry, len(items))
+	if len(items) >= 16 && runtime.GOMAXPROCS(0) > 1 {
+		workers := min(8, runtime.GOMAXPROCS(0))
+		if workers > len(items)/4 {
+			workers = max(1, len(items)/4)
+		}
+		chunk := (len(items) + workers - 1) / workers
+		var wg sync.WaitGroup
+		for w := 1; w < workers; w++ {
+			start := w * chunk
+			if start >= len(items) {
+				break
+			}
+			end := min(start+chunk, len(items))
+			wg.Add(1)
+			go fillDirEntriesWorker(&wg, dirFD, states, items[start:end], out[start:end])
+		}
+		firstEnd := min(chunk, len(items))
+		fillDirEntriesRange(dirFD, states, items[:firstEnd], out[:firstEnd])
+		wg.Wait()
+	} else {
+		fillDirEntriesRange(dirFD, states, items, out)
 	}
 	return out, nil
 }

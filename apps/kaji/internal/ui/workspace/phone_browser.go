@@ -23,6 +23,7 @@ type phoneBrowser struct {
 func phoneBrowserPage(cx *core.Scope, app *state.AppState) core.Node {
 	b := &phoneBrowser{browserModel: newBrowserModel(cx, app), colors: phone.ColorsOf(cx), menu: core.NewSignal(cx, false), script: core.NewSignal(cx, ""), instruction: core.NewSignal(cx, "")}
 	b.profiles = newBrowserProfiles(cx, b.browserModel)
+	b.bar.touch = true
 	br := app.Browser
 	cx.Effect(func() {
 		if phone.Online(app) {
@@ -38,7 +39,7 @@ func phoneBrowserPage(cx *core.Scope, app *state.AppState) core.Node {
 		core.Show{When: func() bool { return len(br.WorkspaceTabs(b.wsID())) > 1 }, Then: func(cx *core.Scope) core.Node {
 			return phoneStrip(cx, "browser-tabs", core.Each(func() []state.BrowserTab { return br.WorkspaceTabs(b.wsID()) }, func(t state.BrowserTab) string { return t.ID }, func(cx *core.Scope, t func() state.BrowserTab, _ func() int) core.Node {
 				tab := core.Untracked(cx, t)
-				return stripTab{TestID: fmt.Sprintf("browser-tab-%d", tab.Seq), Text: func() string { return nonEmpty(state.BrowserURLLabel(t().URL), locales.BrowserNewTab(cx)) }, Label: func() string {
+				return stripTab{TestID: fmt.Sprintf("browser-tab-%d", tab.Seq), Text: func() string { return nonEmpty(t().Label(), locales.BrowserNewTab(cx)) }, Label: func() string {
 					label := t().Label()
 					if t().Profile != "" {
 						label += " · " + br.ProfileName(t().Profile)
@@ -63,6 +64,11 @@ func phoneBrowserPage(cx *core.Scope, app *state.AppState) core.Node {
 				return phone.EmptyList(cx, lucide.Globe, saying(cx, locales.BrowserWebViewUnavailable))
 			}}}},
 			core.Show{When: b.empty, Then: b.start},
+			core.Show{When: b.selected, Then: func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(8), Right: core.Pt(8)}, Children: []core.Node{
+					phone.Button{TestID: "btn-browser-quote", Icon: lucide.TextQuote, Text: saying(cx, locales.ComposerQuote), OnPress: b.quote},
+				}}
+			}},
 		}},
 		browserDownloads(cx, app),
 		b.picked(cx),
@@ -96,7 +102,7 @@ func (b *phoneBrowser) address(cx *core.Scope) core.Node {
 		step(lucide.ArrowLeft, locales.BrowserBack, "browser-back", b.on(func(r *core.Ref) { r.GoBack() })),
 		step(lucide.ArrowRight, locales.BrowserForward, "browser-forward", b.on(func(r *core.Ref) { r.GoForward() })),
 		b.bar.around(core.Style{Direction: core.Row, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-			phone.Field{TestID: "browser-url-input", Exact: true, Keyboard: core.KeyboardURL, Value: b.bar.text.Get, OnChange: b.bar.typed, OnSubmit: func() { b.navigate(b.bar.text.GetUntracked()); cx.DismissKeyboard() }, Placeholder: func() string { return "localhost:3000" }},
+			phone.Field{TestID: "browser-url-input", Exact: true, Keyboard: core.KeyboardURL, Value: b.bar.text.Get, OnChange: b.bar.typed, OnSubmit: func() { b.bar.submit(b.bar.text.GetUntracked()); cx.DismissKeyboard() }, Placeholder: func() string { return "localhost:3000" }},
 		),
 		step(lucide.RotateCw, locales.BrowserReload, "browser-reload", func() { b.app.Browser.Reload(core.Untracked(cx, b.activeID)) }),
 	}}

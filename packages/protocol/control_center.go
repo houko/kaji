@@ -45,8 +45,8 @@ const (
 // ControlEventTypes lists every event type of control_center.events.
 var ControlEventTypes = append(slices.Clone(EventWebhookTypes), HookSessionQuestion, HookHostOffline, HookHostOnline)
 
-// DefaultControlEvents are the events sent at once unless control_center.events names others: a session is done, failed or needs an answer, a host is lost, back or short of resources, something happened to a pull request, or a rollout ended.
-var DefaultControlEvents = slices.Concat([]string{HookSessionIdle, HookSessionFailed, HookSessionQuestion, HookHostOffline, HookHostOnline, HookHostPressure}, PullRequestEventTypes, RolloutEventTypes)
+// DefaultControlEvents are the events sent at once unless control_center.events names others: a session is done, failed or needs an answer, a host is lost, back, short of resources or freed disk space, the cloud budget is running out, something happened to a pull request, or a rollout ended.
+var DefaultControlEvents = slices.Concat([]string{HookSessionIdle, HookSessionFailed, HookSessionQuestion, HookHostOffline, HookHostOnline, HookHostPressure, HookCloudBudget, HookHostGC}, PullRequestEventTypes, RolloutEventTypes)
 
 const (
 	// DefaultControlDigestInterval applies while control_center.digest_interval is empty.
@@ -168,7 +168,7 @@ func (c ControlCenterConfig) Validate() error {
 			return fmt.Errorf("unknown event %q in control_center.events (expected %s)", e, strings.Join(ControlEventTypes, ", "))
 		}
 	}
-	if err := validateControlListen(c.Listen); err != nil {
+	if err := validateListen("control_center.listen", c.Listen); err != nil {
 		return err
 	}
 	if c.PressureLevel != "" && c.PressureLevel != PressureWarning && c.PressureLevel != PressureSevere {
@@ -226,6 +226,8 @@ type ControlWatchResponse struct {
 	Sessions []ControlSession `json:"sessions"`
 	// Load is the last reported pressure; nil when there was none.
 	Load *HookHost `json:"load,omitempty"`
+	// GC is the last garbage collection that freed space; nil when there was none.
+	GC *GCSummary `json:"gc,omitempty"`
 	// Resumed says that Missed holds every event after the one the caller has. Otherwise the daemon restarted or no longer has them all, and the caller compares the state instead.
 	Resumed bool           `json:"resumed,omitempty"`
 	Missed  []ControlEvent `json:"missed,omitempty"`
@@ -245,6 +247,8 @@ type ControlHost struct {
 	Load *HookHost `json:"load,omitempty"`
 	// Placement says how many sessions run and can start on the host now, or why none can.
 	Placement *PlacementHost `json:"placement,omitempty"`
+	// GC is the last garbage collection there that freed space.
+	GC *GCSummary `json:"gc,omitempty"`
 }
 
 // ControlTask is a registered task and what its session does.
@@ -285,6 +289,8 @@ type ControlStatus struct {
 	NeedsInput []ControlNeedsInput `json:"needsInput"`
 	// Repositories are the GitHub repositories whose pull requests are watched.
 	Repositories []WatchedRepository `json:"repositories,omitempty"`
+	// GitHubHook is the receiver of GitHub's webhooks; nil when none is configured.
+	GitHubHook *GitHubHookStatus `json:"gitHubHook,omitempty"`
 }
 
 // ControlDigest sums up the tasks and the hosts.
@@ -310,6 +316,8 @@ type ControlDigestHost struct {
 	// Load and Placement are those of ControlHost.
 	Load      *HookHost      `json:"load,omitempty"`
 	Placement *PlacementHost `json:"placement,omitempty"`
+	// GC is the last garbage collection there that freed space.
+	GC *GCSummary `json:"gc,omitempty"`
 }
 
 // ControlDigestRequest reads the digest.
