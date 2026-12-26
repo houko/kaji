@@ -183,6 +183,10 @@ var errCodexNoTurnLeft = fmt.Errorf("codex thread would have no turn left: %w", 
 func codexThreadTurns(ctx context.Context, rpc codexCaller, threadID, historyMode string, last int) ([]codexTurn, error) {
 	if historyMode != "paginated" {
 		thread, err := codexThreadCall(ctx, rpc, "thread/read", map[string]any{"threadId": threadID, "includeTurns": true})
+		if err == nil && thread.Thread.Turns == nil {
+			// Turns that were not reported are not zero turns.
+			err = errors.New("codex thread/read did not report the turns")
+		}
 		return thread.Thread.Turns, err
 	}
 	raw, err := rpc.call(ctx, "thread/turns/list", map[string]any{

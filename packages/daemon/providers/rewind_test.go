@@ -168,6 +168,26 @@ func TestRewindCodexThreadForksBeforeTurnWithoutRollback(t *testing.T) {
 	}
 }
 
+// A server that answers without the turns has not said that there are none: it still rolls back if it can, and only one without rollback needs them.
+func TestRewindCodexThreadWithoutReportedTurns(t *testing.T) {
+	results := map[string]string{
+		"thread/read":       `{"thread":{"id":"t-old"}}`,
+		"thread/read+turns": `{"thread":{"id":"t-old"}}`,
+		"thread/fork":       `{"thread":{"id":"t-fork"}}`,
+		"thread/rollback":   `{"thread":{"id":"t-fork"}}`,
+	}
+	in := codexRewindInput{ThreadID: "t-old", DropTurns: 1, TargetText: "two", RollbackAvailable: true}
+	f := &fakeCodex{results: results}
+	if id, err := rewindCodexThread(context.Background(), f, in); err != nil || id != "t-fork" || strings.Join(f.calls, ",") != "thread/read,thread/read,thread/fork,thread/rollback" {
+		t.Errorf("with rollback: got %q, %v, calls %v", id, err, f.calls)
+	}
+	in.RollbackAvailable = false
+	f = &fakeCodex{results: results}
+	if id, err := rewindCodexThread(context.Background(), f, in); err == nil || !strings.Contains(err.Error(), "did not report the turns") || strings.Contains(strings.Join(f.calls, ","), "fork") {
+		t.Errorf("without rollback: got %q, %v, calls %v, want a refusal before the fork", id, err, f.calls)
+	}
+}
+
 // The first turn of a thread may have brought the earlier conversation with it, so a thread without any turn is not the same as the conversation before it.
 func TestRewindCodexThreadRefusesToDropEveryTurn(t *testing.T) {
 	for name, f := range map[string]*fakeCodex{
