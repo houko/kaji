@@ -90,7 +90,7 @@ func (d *Daemon) removableWorktree(ctx context.Context, ws protocol.Workspace) (
 	if _, err := os.Stat(ws.Cwd); err != nil {
 		return "", false
 	}
-	if d.worktreeUsedByOtherWorkspace(ws) {
+	if !d.worktreeMayGo(ws) {
 		return "", false
 	}
 	if ws.WorktreeRemovalError != nil && ws.WorktreeRemovalError.Partial && git.WorktreeForgotten(ws.Cwd) {
@@ -104,6 +104,9 @@ func (d *Daemon) removableWorktree(ctx context.Context, ws protocol.Workspace) (
 
 // workspaceUncommitted reports whether removing the workspace's worktree would lose uncommitted changes, which git refuses without force.
 func (d *Daemon) workspaceUncommitted(ctx context.Context, ws protocol.Workspace) bool {
+	if len(ws.RepositoryWorktrees) > 0 {
+		return d.folderUncommitted(ctx, ws) != ""
+	}
 	main, ok := d.removableWorktree(ctx, ws)
 	if !ok {
 		return false
@@ -115,6 +118,9 @@ func (d *Daemon) workspaceUncommitted(ctx context.Context, ws protocol.Workspace
 
 // workspaceLocalFilesAtRisk checks a worktree workspace for gitignored files that removing its directory would lose.
 func (d *Daemon) workspaceLocalFilesAtRisk(ctx context.Context, ws protocol.Workspace) protocol.AtRiskLocalFiles {
+	if len(ws.RepositoryWorktrees) > 0 {
+		return d.folderFilesAtRisk(ctx, ws)
+	}
 	main, ok := d.removableWorktree(ctx, ws)
 	if !ok {
 		return protocol.AtRiskLocalFiles{}
@@ -130,6 +136,9 @@ func (d *Daemon) inspectWorkspaceArchive(ctx context.Context, workspaceID string
 	}
 	if !ok {
 		return protocol.WorkspaceArchiveInspection{}, fmt.Errorf("workspace not found: %s", workspaceID)
+	}
+	if len(ws.RepositoryWorktrees) > 0 {
+		return protocol.WorkspaceArchiveInspection{WorkspaceID: ws.ID, LocalFiles: d.folderFilesAtRisk(ctx, ws), UncommittedChanges: d.folderUncommitted(ctx, ws) != ""}, nil
 	}
 	main, removable := d.removableWorktree(ctx, ws)
 	if !removable {
