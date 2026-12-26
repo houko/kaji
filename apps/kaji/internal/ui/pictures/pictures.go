@@ -58,7 +58,7 @@ func read(cx *core.Scope, app *state.AppState, p state.Picture) *core.Signal[con
 	ctx := cx.Context()
 	go func() {
 		c := content{failed: true}
-		if data, err := app.ReadPicture(ctx, p); err == nil && len(data) > 0 {
+		if data, err := app.LoadPicture(ctx, p); err == nil && len(data) > 0 {
 			c = contentOf(data)
 		}
 		cx.Post(func() { out.Set(c) })

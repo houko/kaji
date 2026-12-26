@@ -9,7 +9,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
-	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // PhonePane is a tool of the selected workspace as a page over its conversation, with what the workspace asks at its foot while it is on top.

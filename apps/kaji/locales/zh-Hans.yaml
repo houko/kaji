@@ -3791,6 +3791,8 @@ diffSharedWorktree:
   message: 共享 worktree：本轮期间其他会话也在此运行，其改动也包含在内
 diffHideTests:
   message: 隐藏测试
+wrapLongLines:
+  message: 长行自动换行
 diffFileOrder:
   message: 文件顺序
 diffOrderTree:

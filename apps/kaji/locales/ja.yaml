@@ -3791,6 +3791,8 @@ diffSharedWorktree:
   message: "共有ワークツリー: このターン中に他のセッションもここで実行されたため、その変更も含まれます"
 diffHideTests:
   message: テストを隠す
+wrapLongLines:
+  message: 長い行を折り返す
 diffFileOrder:
   message: ファイルの順序
 diffOrderTree:
