@@ -296,6 +296,7 @@ type wsClient struct {
 	sendClosed    bool
 	sendCh        chan outboundFrame
 	bufBytes      atomic.Int64
+	pageMu        sync.Mutex // held while a history page waits for its turn
 	closedFlag    atomic.Bool
 	mu            sync.Mutex
 	closed        bool
@@ -1275,6 +1276,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			SessionBrief:             true,
 			SaveFileData:             true,
 			Deploy:                   true,
+			FileRanges:               true,
 			IdempotentSteer:          true,
 			FileQuotes:               true,
 			SwarmStatus:              true,
@@ -1542,6 +1544,16 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 	client.enqueue(websocket.MessageText, envBytes)
 }
 
+// sendHistoryPage replies with a page of a history once the socket has room for it. Several chats that read at once, as after a reconnect, would together pass the outbound limit and close the connection, which makes them all read again.
+func (d *Daemon) sendHistoryPage(client *wsClient, respType, reqID string, page any, err error) {
+	client.pageMu.Lock()
+	defer client.pageMu.Unlock()
+	if !client.waitOutboundBelow(protocol.MaxOutboundBufferBytes / 2) {
+		page, err = nil, errors.New("the connection stopped taking data")
+	}
+	d.sendSessionReply(client, respType, reqID, page, err)
+}
+
 func (d *Daemon) sendEnvelopeMessage(client *wsClient, sm protocol.SessionMessage) {
 	envBytes, _ := marshalSessionReply(sm.Type, sm.RequestID, sm.Error, sm.Code, len(sm.Data) > 0, sm.Data)
 	client.enqueue(websocket.MessageText, envBytes)
@@ -1778,12 +1790,17 @@ func (d *Daemon) handleBinaryFrame(client *wsClient, raw []byte) {
 	}
 }
 
-// readTransfer reads the workspace file a client downloads, or the version of it that meta.Blob names.
-func (d *Daemon) readTransfer(ctx context.Context, meta protocol.FileBeginMeta) ([]byte, error) {
-	if meta.Blob != "" {
-		return d.git.FileVersion(ctx, meta.Cwd, meta.Path, meta.Blob, protocol.MaxFileDownloadBytes)
+// readTransfer reads the workspace file a client downloads, the version of it that meta.Blob names or the part that meta.Length asks for, and tells the size of the whole.
+func (d *Daemon) readTransfer(ctx context.Context, meta protocol.FileBeginMeta) (data []byte, size int64, err error) {
+	switch {
+	case meta.Blob != "":
+		data, err = d.git.FileVersion(ctx, meta.Cwd, meta.Path, meta.Blob, protocol.MaxFileDownloadBytes)
+	case meta.Length != 0:
+		return d.files.ReadRange(meta.Cwd, meta.Path, meta.Offset, meta.Length)
+	default:
+		data, err = d.files.ReadBytes(meta.Cwd, meta.Path)
 	}
-	return d.files.ReadBytes(meta.Cwd, meta.Path)
+	return data, int64(len(data)), err
 }
 
 func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
@@ -1918,17 +1935,17 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 	}
 }
 
-// sendFile streams one workspace file, or the version of it that meta.Blob names, to the session that asked for it, waiting for its socket to drain between chunks: queueing a large file at once would pass the outbound limit and close the session.
+// sendFile streams what readTransfer reads to the session that asked for it, waiting for its socket to drain between chunks: queueing a large file at once would pass the outbound limit and close the session.
 func (d *Daemon) sendFile(client *wsClient, streamID uint32, meta protocol.FileBeginMeta) {
 	send := func(op protocol.FileTransferOpcode, payload []byte) {
 		client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(op, streamID, payload))
 	}
-	data, err := d.readTransfer(context.Background(), meta)
+	data, size, err := d.readTransfer(context.Background(), meta)
 	if err != nil {
 		send(protocol.FileOpError, []byte(err.Error()))
 		return
 	}
-	begin, _ := json.Marshal(protocol.FileBeginMeta{Cwd: meta.Cwd, Path: meta.Path, Size: int64(len(data)), Direction: "download"})
+	begin, _ := json.Marshal(protocol.FileBeginMeta{Cwd: meta.Cwd, Path: meta.Path, Size: size, Offset: meta.Offset, Length: meta.Length, Direction: "download"})
 	send(protocol.FileOpBegin, begin)
 	for off := 0; off < len(data); off += protocol.FileTransferChunkSize {
 		if !client.waitOutboundBelow(protocol.MaxOutboundBufferBytes / 2) {
@@ -2321,7 +2338,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		var req protocol.FetchTimelineRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		res, err := d.sessions.FetchTimeline(req)
-		d.sendSessionReply(client, protocol.MsgFetchTimelineResp, sm.RequestID, res, err)
+		d.sendHistoryPage(client, protocol.MsgFetchTimelineResp, sm.RequestID, res, err)
 
 	case protocol.MsgPermissionRespReq:
 		var req protocol.PermissionResponseRequest
@@ -2387,6 +2404,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		_ = json.Unmarshal(sm.Data, &req)
 		branches, err := d.git.Branches(ctx, req.Cwd)
 		d.sendSessionReply(client, protocol.MsgCheckoutBranchesResp, sm.RequestID, branches, err)
+
+	case protocol.MsgFolderRepositoriesReq:
+		var req protocol.FolderRepositoriesRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		repositories, err := d.git.FolderRepositories(ctx, req.Cwd, req.Fresh)
+		d.sendSessionReply(client, protocol.MsgFolderRepositoriesResp, sm.RequestID, repositories, err)
 
 	case protocol.MsgCheckoutSwitchReq:
 		var req struct {

@@ -77,7 +77,7 @@ func TestRolloutAppliesABuildThroughTheLoadBalancer(t *testing.T) {
 	expect(second, rollout.Current, "0.2.0.0", "")
 	expect(options(first, "0.1.0.0"), rollout.Current, "0.2.0.0", "newer")
 	expect(options(broken, "0.3.0.0"), rollout.Failed, "0.2.0.0", "")
-	if sel, err := devrelease.LoadDaemonSelection(home); err != nil || sel.Current.Repo != rollout.Repo || sel.Current.Version != "0.2.0.0" {
+	if sel, err := devrelease.LoadDaemonSelection(home); err != nil || sel.Current.Repo != backendrelease.Repository || sel.Current.Version != "0.2.0.0" {
 		t.Fatalf("selection %+v, %v", sel, err)
 	}
 

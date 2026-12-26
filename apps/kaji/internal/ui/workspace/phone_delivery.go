@@ -23,6 +23,7 @@ type phoneShip struct {
 	app *state.AppState
 	// asking is the step that waits for a yes, and output whether the sheet with the failure in full is open.
 	asking *core.Signal[state.ShipStep]
+	asked  shipTarget // what it asks about
 	method *core.Signal[string]
 	asks   *core.Signal[bool]
 	output *core.Signal[bool]
@@ -30,9 +31,9 @@ type phoneShip struct {
 
 func newPhoneShip(cx *core.Scope, app *state.AppState) *phoneShip {
 	s := &phoneShip{app: app, asking: core.NewSignal(cx, state.ShipStep{}), method: core.NewSignal(cx, core.Untracked(cx, app.MergeMethod.Get)), asks: core.NewSignal(cx, false), output: core.NewSignal(cx, false)}
-	// The page can go on with another workspace, whose change request a yes must not merge.
+	// The page can go on with another checkout, whose change request a yes must not merge.
 	cx.Effect(func() {
-		app.SelectedWorkspaceID.Get()
+		app.CheckoutID()
 		cx.Untrack(func() {
 			s.asks.Set(false)
 			s.output.Set(false)
@@ -62,10 +63,11 @@ func (s *phoneShip) press(cx *core.Scope, step state.ShipStep) {
 	}
 	s.app.Ship.Dismiss()
 	if !step.Confirm {
-		runShipStep(cx, s.app, step, s.method.GetUntracked())
+		runShipStep(cx, s.app, shipTargetNow(cx, s.app), step, s.method.GetUntracked())
 		return
 	}
 	s.method.Set(core.Untracked(cx, s.app.MergeMethod.Get))
+	s.asked = shipTargetNow(cx, s.app)
 	s.asking.Set(step)
 	s.asks.Set(true)
 }
@@ -112,7 +114,7 @@ func (s *phoneShip) layers(cx *core.Scope) core.Node {
 			_ = s.app.MergeMethod.Set(s.method.GetUntracked())
 		}
 		cx.PlayHaptic(core.HapticSuccess)
-		runShipStep(cx, s.app, ask, s.method.GetUntracked())
+		runShipStep(cx, s.app, s.asked, ask, s.method.GetUntracked())
 	}
 	return core.Group{
 		phone.Sheet{TestID: "ship-merge-sheet", Open: func() bool { return s.asks.Get() && merges() }, OnClose: func() { s.asks.Set(false) }, Title: func() string {
