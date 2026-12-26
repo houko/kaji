@@ -110,7 +110,7 @@ func View(cx *core.Scope, host string, back func(*core.Scope) string, leave func
 	keys.WatchKeys(cx)
 	var clock float32
 	enter := func() { w.visit(w.facing(), true) }
-	loop := gameloop.Loop{Rate: 30, OnDemand: true, MatchDisplayToRate: true, Update: func(dt time.Duration) {
+	loop := gameloop.Loop{Rate: 30, OnDemand: true, MatchDisplayToRate: true, AllowDisplaySleep: true, Update: func(dt time.Duration) {
 		keys.Step()
 		if keys.JustPressed("m") {
 			exit()

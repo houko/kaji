@@ -13,6 +13,7 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/metadata"
+	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -31,7 +32,7 @@ func (d *Daemon) metadataService() *metadata.Service {
 	return d.metadataSvc
 }
 
-// handleMetadataSessionRPC serves the explicit "generate" requests behind the commit and pull request drafting buttons and the Regenerate title actions, the translation of a reply, the improvement of a prompt, and the diff pane's file ordering. Unlike committing with a blank message, the drafting requests return the model error so the user sees why nothing was drafted; the file ordering falls back to its heuristic instead.
+// handleMetadataSessionRPC serves the explicit "generate" requests behind the commit and pull request drafting buttons and the Regenerate title actions, the translation of a reply, the improvement of a prompt, the suggestion of replies, and the diff pane's file ordering. Unlike committing with a blank message, the drafting requests return the model error so the user sees why nothing was drafted; the file ordering falls back to its heuristic instead.
 func (d *Daemon) handleMetadataSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgMetadataCommitMessageReq:
@@ -94,6 +95,20 @@ func (d *Daemon) handleMetadataSessionRPC(ctx context.Context, client *wsClient,
 		d.sendSessionReply(client, protocol.MsgMetadataTranslateResp, sm.RequestID, protocol.MetadataTranslateResponse{Text: translated}, nil)
 		return true
 
+	case protocol.MsgMetadataSuggestRepliesReq:
+		var req protocol.MetadataSuggestRepliesRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgMetadataSuggestRepliesResp, sm.RequestID, nil, err)
+			return true
+		}
+		var replies []string
+		var err error
+		if d.cfgMgr.Config().MetadataGeneration.SuggestReplies {
+			replies, err = d.sessions.SuggestReplies(ctx, req.SessionID)
+		}
+		d.sendSessionReply(client, protocol.MsgMetadataSuggestRepliesResp, sm.RequestID, protocol.MetadataSuggestRepliesResponse{Replies: replies}, err)
+		return true
+
 	case protocol.MsgCheckoutDiffRankReq:
 		var req protocol.CheckoutDiffRankRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {
@@ -117,6 +132,13 @@ func (d *Daemon) translateReply(ctx context.Context, req protocol.MetadataTransl
 		return req.Text, nil
 	}
 	return d.metadataService().TranslateReply(ctx, snap.Cwd, req.Text, req.Language, &metadata.Candidate{Provider: snap.Provider, Model: snap.Model, ThinkingOptionID: snap.ThinkingOption})
+}
+
+// wireSuggestedReplies has the metadata generation models suggest replies, with the session's own model as the last choice.
+func (d *Daemon) wireSuggestedReplies() {
+	d.sessions.SetReplySuggester(func(ctx context.Context, req session.SuggestRequest) ([]string, error) {
+		return d.metadataService().SuggestReplies(ctx, req.Cwd, req.Prompt, req.Reply, &metadata.Candidate{Provider: req.Provider, Model: req.Model, ThinkingOptionID: req.ThinkingOption})
+	})
 }
 
 // metadataSelectionForCwd is the "current selection" Automatic mode falls back to: the provider and model of the most recently active session in cwd, otherwise the daemon's default provider.

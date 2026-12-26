@@ -310,6 +310,8 @@ type Daemon struct {
 	logFile *config.LogFile
 	// lifecycleOnce makes the first restart/shutdown request the only one acted on.
 	lifecycleOnce sync.Once
+	// tidyingStorage is set while the database is written anew.
+	tidyingStorage atomic.Bool
 }
 
 type pendingFileUpload struct {
@@ -503,6 +505,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.wireAutoReview()
 	d.wireTitleGenerator()
 	d.wireRecaps()
+	d.wireSuggestedReplies()
 	d.wireSessionReader()
 	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {
 		d.keepAwakeWorkflowRun(run)
@@ -1378,6 +1381,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ScriptRunTarget:          true,
 			ChatBots:                 true,
 			ChatApps:                 true,
+			Storage:                  true,
 			RunningScripts:           true,
 			ScriptOutput:             true,
 			SessionFiles:             true,
@@ -1444,6 +1448,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			TerminalQuotes:           true,
 			ImprovePrompts:           true,
 			TranslateReplies:         true,
+			SuggestReplies:           true,
 			SwarmStatus:              true,
 			McpDirectory:             true,
 			FleetSync:                d.sharesHosts(),

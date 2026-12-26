@@ -5,6 +5,7 @@
 Agents you manage are now called sessions.
 
 - A click, key press or other browser action that got no answer in time is no longer offered to a session as safe to try again, Claude Code in a terminal shows "needs input" while it waits for a permission, terminal activity also works where the program is called `kaji-cli`, and `kaji --host ssh://user@server` connects.
+- With the new switch in Settings > Models, up to three replies you may want to send stand over the message box after a turn; Tab takes the first one, and nothing is sent until you send it.
 - A conversation that goes on for days shows where each day begins, and every turn when its answer came.
 - An opened step shows an edit as a colored diff, also for Codex and agents that speak ACP, whose edits showed nothing before, and a tool without output shows what it was asked.
 - Going back to a message first shows which files change and which stay, and offers the files only when there is a checkpoint to go back to; `kaji session rewind --dry-run` lists them too.
@@ -310,7 +311,9 @@ Agents you manage are now called sessions.
 - A bot can also answer in Feishu, Lark and DingTalk: give it the ID and the secret of an app made in their developer console, in the bot’s settings or with `kaji bots connector add`.
 - The test of an MCP server also shows its tools with what each one does, folded under the server, and so does `kaji mcp test`.
 - Settings > Daemon tests the proxy: whether it works, how long an answer takes and from which address requests leave; `kaji daemon proxy-test` does the same.
+- Settings > Daemon > Storage and `kaji daemon storage` show how much room Kaji takes on a computer and for what, and give back what deleted sessions left unused in the database.
 - The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone.
+- Kaji lets the display turn off again: the campus, the office, the city, the beach and the canvas of a swarm kept it on for as long as they were open, on a phone too.
 
 ## 0.1.1 - 2026-12-25
 

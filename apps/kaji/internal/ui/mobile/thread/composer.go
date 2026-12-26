@@ -239,6 +239,14 @@ func (c *phoneComposer) quickReplies(cx *core.Scope) core.Node {
 	app, colors := c.t.App, c.t.colors
 	return core.Scroll{Behavior: phone.Typing, TestID: "composer-quick-replies", Horizontal: true, HideIndicator: true, Style: core.Style{Height: core.Pt(44), FlexShrink: core.NoShrink}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Left: 8, Right: 8}}, Children: []core.Node{
+			core.Each(app.SuggestedReplies.List, func(reply string) string { return reply }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
+				return base.Button{TestID: "suggested-reply", LabelFunc: item, OnPress: func(core.PressEvent) {
+					app.UpdateComposerDraft(item())
+					c.editor.Focus()
+				}, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(36), Padding: core.Symmetric(0, 11)}.Merge(phone.Rounded(phone.RadiusBox)), StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Surface2(), Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}
+				}, Children: []core.Node{theme.Icon(lucide.Sparkles, 15, colors.Muted), phone.Label(item, phone.TypeBody.Merge(core.Style{MaxWidth: core.Pt(280)}), colors.Text, 1)}}
+			}),
 			core.Each(func() []string { return app.QuickReplies(locales.For(cx)) }, func(phrase string) string { return phrase }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
 				return base.Button{TestID: "composer-quick-reply-" + item(), LabelFunc: item, OnPress: func(core.PressEvent) {
 					app.UpdateComposerDraft(item())
