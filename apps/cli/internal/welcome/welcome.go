@@ -49,10 +49,8 @@ const (
 	// labelWidth is the column of the labels, with the space after it.
 	labelWidth = 11
 	meterWidth = 6
-	// The logo needs this much room; a smaller window has only the name.
-	logoWidth, logoHeight = 40, 20
-	// markWidth is from where the mark has room beside the wordmark.
-	markWidth = 64
+	// bannerHeight is the least height with a banner; a lower window has only the name.
+	bannerHeight = 20
 	// tableWidth is from where every host has a line of its own.
 	tableWidth = 80
 )
@@ -121,29 +119,21 @@ func render(w io.Writer, st Status, t terminal) {
 	}
 	for _, line := range lines {
 		if t.rich {
-			// A line that wraps would tear the logo apart.
+			// A line that wraps would tear the banner apart.
 			line = ansi.Truncate(line, t.width, "…")
 		}
 		fmt.Fprintln(w, strings.TrimRight(line, " "))
 	}
 }
 
-// header has the logo, where there is room for it, and the version.
+// header has the banner, where there is room for it, and the version.
 func header(st Status, t terminal, paint func([]span) string) []string {
-	if !t.rich || t.width < logoWidth || t.height < logoHeight {
-		return []string{paint([]span{{text: "Kaji", bold: true}, note(" " + st.Version)}), paint([]span{note(tagline)})}
+	if t.rich && t.height >= bannerHeight {
+		if banner := bannerLines(t.width-2*len(margin), t.colors); banner != nil {
+			return append(banner, paint([]span{plain(tagline), note("  " + st.Version)}))
+		}
 	}
-	side := append(wordmarkLines(t.colors), "", paint([]span{plain(tagline)}), paint([]span{note("Version " + st.Version)}))
-	// With fewer colors the parts of the mark would run into one blot.
-	if t.colors < color256 || t.width < markWidth {
-		return side
-	}
-	mark := markLines(t.colors)
-	// The mark is a line higher, and its first one is nearly empty.
-	for i := 1; i < len(mark) && i <= len(side); i++ {
-		mark[i] += "    " + side[i-1]
-	}
-	return mark
+	return []string{paint([]span{{text: "Kaji", bold: true}, note(" " + st.Version)}), paint([]span{note(tagline)})}
 }
 
 func commandLines(commands [][2]string, t terminal) [][]span {

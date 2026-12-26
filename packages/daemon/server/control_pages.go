@@ -129,7 +129,7 @@ func (d *Daemon) pageData(exposed bool, read func(context.Context) (any, error))
 	})
 }
 
-// admitPageReader lets in a link or a paired device that may read the daemon's state. On the daemon's own port the rules of a client's hello apply as well, except that a daemon without a password takes only this computer for its owner.
+// admitPageReader lets in a link or a paired device that may read the daemon's state. On the daemon's own port the rules of a client's hello apply as well.
 func (d *Daemon) admitPageReader(r *http.Request, exposed bool, now time.Time) error {
 	token := bearerToken(r)
 	if strings.HasPrefix(token, webTokenPrefix) || strings.HasPrefix(token, deviceTokenPrefix) {
@@ -146,7 +146,7 @@ func (d *Daemon) admitPageReader(r *http.Request, exposed bool, now time.Time) e
 	if !d.cfgMgr.PasswordConfigured() && !isLocalRequest(r) {
 		return errPageToken
 	}
-	_, err := d.admit(token, protocol.ClientBrowser)
+	_, err := d.admit(token, protocol.ClientBrowser, isLocalRequest(r))
 	return err
 }
 

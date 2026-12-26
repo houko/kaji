@@ -702,6 +702,13 @@ func (t *timelineSync) switchHost(from, to string) {
 	}
 }
 
+// forget drops the sessions that were open on host.
+func (t *timelineSync) forget(host string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.elsewhere, host)
+}
+
 func (t *timelineSync) openedIDs() []string {
 	t.mu.Lock()
 	defer t.mu.Unlock()

@@ -8,6 +8,7 @@ type DaemonServiceStatus struct {
 	Installed bool
 	Running   bool
 	Manager   string
+	Elsewhere bool
 }
 
 // RefreshDaemonService has no service to read on this platform.

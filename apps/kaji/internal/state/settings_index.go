@@ -250,6 +250,7 @@ var SettingsIndex = []SettingEntry{
 	{"daemon.version", SettingsDaemon, locales.Messages.DaemonVersionLabel, []string{"daemon", "version"}},
 	{"daemon.host-machine", SettingsDaemon, locales.Messages.DaemonHostMachine, []string{"daemon", "hostname", "os"}},
 	{"daemon.status", SettingsDaemon, locales.Messages.DaemonStatus, []string{"daemon", "restart", "stop", "pid"}},
+	{"daemon.home", SettingsDaemon, locales.Messages.DaemonHome, []string{"daemon", "home", "folder", "directory", "KAJI_HOME", "sessions missing"}},
 	{"daemon.cluster", SettingsDaemon, locales.Messages.ClusterUpdates, []string{"daemon", "cluster", "update", "drain", "roll back", "version"}},
 	{"daemon.cli", SettingsDaemon, locales.Messages.CliToolTitle, []string{"cli", "command line", "install"}},
 	{"daemon.service", SettingsDaemon, locales.Messages.DaemonRunAsService, []string{"daemon", "launchd", "systemd", "login"}},
