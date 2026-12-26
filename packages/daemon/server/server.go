@@ -440,6 +440,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.awake = d.newKeepAwake()
 	d.screenOn = power.NewDisplayHolder()
 	d.skills = skills.NewManager(cfgMgr.HomeDir())
+	d.skills.Snapshot = d.git.RemoteSnapshot
 	// Refresh installed orchestration skills to this daemon's bundle; never installs fresh or deletes.
 	go func() { _, _ = d.skills.AutoUpdate() }()
 	d.plugins.SeedBuiltins()
@@ -826,6 +827,10 @@ func (d *Daemon) Close() {
 	}
 	d.stopConnectedHosts()
 	d.kiln.cancelAll()
+	if d.remoteDesktop != nil {
+		// Gives a fitted window its place back.
+		d.remoteDesktop.StopStreams("")
+	}
 	d.gitHost.Close()
 	d.deploys.Close()
 	d.googlework.closeAll()
@@ -1317,6 +1322,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ScriptRunTarget:          true,
 			RunningScripts:           true,
 			ScriptOutput:             true,
+			SessionFiles:             true,
 			ChildSessionModel:        true,
 			BackupModels:             true,
 			SendFailedChecks:         true,
@@ -1351,13 +1357,16 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ControlPages:             true,
 			RemoteDesktop:            true,
 			RemoteDesktopVideo:       d.remoteVideo != nil,
+			RemoteDesktopFit:         d.remoteDesktop.CanFit(),
 			ProjectIcons:             true,
 			Kiln:                     true,
 			GoogleWork:               true,
 			ProjectImport:            true,
+			RepositorySkills:         true,
 			DemoWorkspace:            true,
 			GitHost:                  true,
 			IssueCards:               true,
+			BoardProjects:            true,
 			SessionBrief:             true,
 			SaveFileData:             true,
 			Deploy:                   true,
@@ -3222,8 +3231,11 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 		return protocol.Workspace{}, creationRejectedError{err}
 	}
 	// Asked now, because a project may have become a repository after it was added. Whoever asked for a worktree must not get a session that edits the directory itself.
+	var repositories []string
 	if req.CreateWorktree && !d.git.IsGitRepo(ctx, source) {
-		return protocol.Workspace{}, creationRejectedError{notARepository(source)}
+		if repositories, err = d.folderWorktreeSources(ctx, source, req, groupID); err != nil {
+			return protocol.Workspace{}, creationRejectedError{err}
+		}
 	}
 	if proj == nil {
 		p, err := d.createProject(ctx, protocol.CreateProjectRequest{Path: absCwd})
@@ -3254,7 +3266,14 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 		}
 	}
 	var untrusted *protocol.UntrustedWorkspaceSource
-	if req.CreateWorktree {
+	if len(repositories) > 0 {
+		wctx, release := d.creationService().untilStopped(ctx)
+		absCwd, branch, err = d.createFolderWorktrees(wctx, proj.Path, repositories, req)
+		release()
+		if err != nil {
+			return protocol.Workspace{}, err
+		}
+	} else if req.CreateWorktree {
 		wctx, release := d.creationService().untilStopped(ctx)
 		wt, err := d.createWorkspaceWorktree(wctx, proj.Path, req, baseBranch)
 		release()
@@ -3318,6 +3337,9 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	if kind == protocol.WorkspaceKindWorktree {
 		ws.OriginalWorkDir = proj.Path
 		d.prepareWorktreeLifecycle(&ws, proj)
+	}
+	if len(repositories) > 0 {
+		ws.OriginalWorkDir, ws.RepositoryWorktrees = proj.Path, repositories
 	}
 	savedWS, err := d.store.SaveWorkspace(ws)
 	if err != nil {

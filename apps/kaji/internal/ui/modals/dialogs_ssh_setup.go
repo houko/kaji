@@ -1,7 +1,8 @@
 package modals
 
 import (
-	"fmt"
+	"maps"
+	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -22,6 +23,27 @@ func sshAliasPicker(cx *core.Scope, app *state.AppState, target, sshPort *core.S
 	return core.Show{
 		When: func() bool { return len(hosts()) > 0 },
 		Then: func(cx *core.Scope) core.Node {
+			aliasSet := core.NewMemoFunc(cx, func() map[string]struct{} {
+				list := hosts()
+				m := make(map[string]struct{}, len(list))
+				for _, h := range list {
+					m[h.Alias] = struct{}{}
+				}
+				return m
+			}, maps.Equal)
+			aliasOptions := core.NewMemoFunc(cx, func() []ui.Option[string] {
+				list := hosts()
+				opts := make([]ui.Option[string], 0, len(list))
+				for _, h := range list {
+					opts = append(opts, ui.Option[string]{
+						Value:    h.Alias,
+						Label:    h.Alias,
+						TestID:   "add-host-ssh-alias-" + h.Alias,
+						Trailing: theme.Text(configHostDetail(h), 11.5, ui.Regular, colors.Muted),
+					})
+				}
+				return opts
+			}, nil)
 			return modalField(cx, func() string { return locales.HostSSHConfigHost(cx) }, "",
 				core.View{
 					Style: core.Style{Gap: 4},
@@ -34,27 +56,13 @@ func sshAliasPicker(cx *core.Scope, app *state.AppState, target, sshPort *core.S
 							LabelFunc:  func() string { return locales.HostSSHConfigHost(cx) },
 							Value: func() string {
 								v := strings.TrimSpace(target.Get())
-								for _, h := range hosts() {
-									if h.Alias == v {
-										return v
-									}
+								if _, ok := aliasSet.Get()[v]; ok {
+									return v
 								}
 								return ""
 							},
 							Placeholder: "~/.ssh/config",
-							OptionsFunc: func() []ui.Option[string] {
-								list := hosts()
-								opts := make([]ui.Option[string], 0, len(list))
-								for _, h := range list {
-									opts = append(opts, ui.Option[string]{
-										Value:    h.Alias,
-										Label:    h.Alias,
-										TestID:   "add-host-ssh-alias-" + h.Alias,
-										Trailing: theme.Text(configHostDetail(h), 11.5, ui.Regular, colors.Muted),
-									})
-								}
-								return opts
-							},
+							OptionsFunc: aliasOptions.Get,
 							OnChange: func(alias string) {
 								target.Set(alias)
 								// The alias's own Port applies through ssh's config; an explicit port would override it.
@@ -98,7 +106,7 @@ func configHostDetail(h sshtunnel.ConfigHost) string {
 		host = h.User + "@" + host
 	}
 	if h.Port != 0 && h.Port != 22 {
-		host += fmt.Sprintf(":%d", h.Port)
+		host += ":" + strconv.Itoa(h.Port)
 	}
 	return host
 }

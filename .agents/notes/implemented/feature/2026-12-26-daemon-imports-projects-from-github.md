@@ -31,7 +31,7 @@ A project was a folder that had to exist on the host first. Cloning one asked fo
 
 ### Other hosts
 
-`project.sync.request` asks a connected host to import the repository of a project. Only the address travels: the host clones with its own access or its own sign-in. Placement is unchanged and offers the host once it has the project.
+`project.sync.request` asks a connected host to import the repository of a project. Only the address travels: the host clones with its own access or its own sign-in. Placement asks for the same import when it chooses a host without the project, see [placement clones missing projects](2026-12-26-placement-clones-missing-projects.md).
 
 ## Alternatives considered
 
@@ -40,7 +40,7 @@ A project was a folder that had to exist on the host first. Cloning one asked fo
 - **A web flow with a callback**: one click less. It needs a client secret in a public binary and an address of the daemon that the user's browser reaches.
 - **A GitHub App with chosen repositories**: narrower access than `repo`. The user has to install it for each account or organization before anything shows up. Tokens that expire are renewed, so the client ID of such an app works too.
 - **Sending the token to the other host in a sync**: private repositories would arrive everywhere at once. Each host would then hold an access that its owner never approved, and signing out would have to reach all of them.
-- **Cloning on other hosts automatically during placement**: no manual step. A session would start only after a clone of unknown length, on a host the user did not choose for that code.
+- **Cloning on other hosts automatically during placement**: no manual step. A session would start only after a clone of unknown length, on a host the user did not choose for that code. [A later decision](2026-12-26-placement-clones-missing-projects.md) weighs this differently and does it.
 
 ## Consequences
 

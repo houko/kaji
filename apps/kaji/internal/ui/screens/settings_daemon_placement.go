@@ -20,7 +20,6 @@ func daemonPlacementSection(cx *core.Scope, app *state.AppState) core.Node {
 	edit := func(change func(*protocol.PlacementConfig)) {
 		app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { change(&cfg.Placement) }, nil)
 	}
-	offline := func() bool { return app.ConnStatus.Get() != "connected" }
 	limit := func(id string, title func(*core.Scope) string, field func(*protocol.PlacementConfig) *int, def func() string, format func(int) string, choices ...int) core.Node {
 		value := func() int {
 			c := caps()
@@ -28,7 +27,7 @@ func daemonPlacementSection(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return settingItem(cx, app, "daemon.placement-"+id, motion.FormRow{
 			TitleFunc: func() string { return title(cx) },
-			Disabled:  func() bool { return offline() || caps().Disabled },
+			Disabled:  func() bool { return caps().Disabled },
 			Control: core.Dynamic(func(cx *core.Scope) core.Node {
 				// A value from config.yaml may not be among the choices.
 				list := slices.Clone(choices)
@@ -43,7 +42,7 @@ func daemonPlacementSection(cx *core.Scope, app *state.AppState) core.Node {
 				return motion.Select[int]{
 					TestID:   "settings-placement-" + id,
 					Value:    value,
-					Disabled: func() bool { return offline() || caps().Disabled },
+					Disabled: func() bool { return caps().Disabled },
 					OnChange: func(v int) { edit(func(c *protocol.PlacementConfig) { *field(c) = v }) },
 					Options:  options,
 				}
@@ -52,27 +51,26 @@ func daemonPlacementSection(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	// A list is edited as text and saved when the field is left or submitted. One that cannot be read stays in the field, so that it can be corrected.
 	list := func(id string, title, detail func(*core.Scope) string, placeholder string, show func(protocol.PlacementConfig) string, set func(c *protocol.PlacementConfig, text string) error) core.Node {
-		last := show(app.DaemonConfig.GetUntracked().Placement)
-		text := core.NewSignal(cx, last)
-		// A list saved here or by another client replaces the field; a change to anything else keeps what is being typed.
-		cx.Effect(func() {
-			if v := show(caps()); v != last {
-				last = v
-				cx.Untrack(func() { text.Set(v) })
-			}
-		})
+		text := newHostField(cx, app, func() string { return show(caps()) })
 		save := func() {
+			typed, changed := text.Edit()
+			if !changed {
+				text.Saved(typed)
+				return
+			}
 			next := app.DaemonConfig.GetUntracked().Placement
 			before := show(next)
-			if err := set(&next, text.GetUntracked()); err != nil {
+			if err := set(&next, typed); err != nil {
 				app.NotifyError(title(cx) + ": " + err.Error())
 				return
 			}
 			after := show(next)
 			text.Set(after)
-			if after != before {
-				edit(func(c *protocol.PlacementConfig) { _ = set(c, after) })
+			if after == before {
+				text.Saved(after)
+				return
 			}
+			app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { _ = set(&cfg.Placement, after) }, func(protocol.DaemonConfig) { text.Saved(after) })
 		}
 		return core.Show{
 			When: func() bool { return app.ServerInfo.Get().Features.HostRules },
@@ -80,7 +78,7 @@ func daemonPlacementSection(cx *core.Scope, app *state.AppState) core.Node {
 				return settingItem(cx, app, "daemon.placement-"+id, motion.FormRow{
 					TitleFunc:  func() string { return title(cx) },
 					DetailFunc: func() string { return detail(cx) },
-					Disabled:   func() bool { return offline() || caps().Disabled },
+					Disabled:   func() bool { return caps().Disabled },
 					Control: motion.Input{
 						TestID:      "settings-placement-" + id,
 						Value:       text.Get,
@@ -89,7 +87,7 @@ func daemonPlacementSection(cx *core.Scope, app *state.AppState) core.Node {
 						OnSubmit:    func(string) { save() },
 						Placeholder: placeholder,
 						LabelFunc:   func() string { return title(cx) },
-						Disabled:    func() bool { return offline() || caps().Disabled },
+						Disabled:    func() bool { return caps().Disabled },
 						StyleFunc:   fieldWidth(cx, 260),
 					},
 				})
@@ -104,7 +102,7 @@ func daemonPlacementSection(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{
 		When: func() bool { return app.ServerInfo.Get().Features.Placement },
 		Then: func(cx *core.Scope) core.Node {
-			return motion.FormSection{TestID: "settings-placement", TitleFunc: sectionTitle(cx, locales.SettingsPlacement), Children: []core.Node{
+			return hostValues{app, []core.Node{motion.FormSection{TestID: "settings-placement", TitleFunc: sectionTitle(cx, locales.SettingsPlacement), Children: []core.Node{
 				settingItem(cx, app, "daemon.placement", motion.FormRow{
 					TitleFunc:  func() string { return locales.SettingsPlacementAccept(cx) },
 					DetailFunc: func() string { return locales.SettingsPlacementAcceptDetail(cx) },
@@ -112,7 +110,6 @@ func daemonPlacementSection(cx *core.Scope, app *state.AppState) core.Node {
 						TestID:    "settings-placement-accept",
 						Checked:   func() bool { return !caps().Disabled },
 						OnChange:  func(on bool) { edit(func(c *protocol.PlacementConfig) { c.Disabled = !on }) },
-						Disabled:  offline,
 						LabelFunc: func() string { return locales.SettingsPlacementAccept(cx) },
 					},
 				}),
@@ -128,7 +125,7 @@ func daemonPlacementSection(cx *core.Scope, app *state.AppState) core.Node {
 					c.Taints, err = protocol.ParseHostTaints(text)
 					return err
 				}),
-			}}
+			}}}}
 		},
 	}
 }

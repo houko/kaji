@@ -132,7 +132,7 @@ func modelFailed(err error) bool {
 		return false
 	}
 	text := err.Error()
-	if _, limited := classifyUsageLimit(err, nil, time.Now()); limited || billingDepletionText.MatchString(text) {
+	if _, limited := classifyUsageLimit(err, nil, time.Now()); limited || isBillingDepletionText(text) {
 		return true
 	}
 	return providers.IsPassingError(text) || providers.IsRefusedError(text)

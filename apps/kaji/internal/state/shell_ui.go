@@ -231,6 +231,8 @@ type ShellUIState struct {
 
 	sessions       map[string]*workspaceLayoutState
 	pendingRestore map[string]bool
+	// unreadFiles are the stored editor tabs whose files a workspace's host was not reached for. The layout keeps them until they are read (resumeRestore).
+	unreadFiles map[string][]string
 	// paneBefore is the pane TogglePane leaves when it shows another.
 	paneBefore    PaneKind
 	switching     bool
@@ -317,6 +319,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		EditorPlaces:              map[EditorFile]EditorPlace{},
 		sessions:                  map[string]*workspaceLayoutState{},
 		pendingRestore:            map[string]bool{},
+		unreadFiles:               map[string][]string{},
 		preferSession:             map[string]string{},
 		pendingWorktreeRemoval:    map[string]bool{},
 	}
@@ -582,7 +585,7 @@ func (sh *ShellUIState) inspectArchiveRisks(targets []protocol.Workspace, done f
 		var wg sync.WaitGroup
 		sem := make(chan struct{}, archiveInspectConcurrency)
 		for i, w := range targets {
-			if cl == nil || w.Kind != protocol.WorkspaceKindWorktree {
+			if cl == nil || !w.OwnsWorktree() {
 				continue
 			}
 			wg.Add(1)
@@ -651,7 +654,7 @@ func (sh *ShellUIState) ArchiveWorkspacesNow(targets []protocol.Workspace, remov
 			}
 			var worktrees []protocol.Workspace
 			for _, ws := range archived {
-				if removeWorktrees && ws.Kind == protocol.WorkspaceKindWorktree {
+				if removeWorktrees && ws.OwnsWorktree() {
 					worktrees = append(worktrees, ws)
 					sh.pendingWorktreeRemoval[ws.ID] = true
 				}

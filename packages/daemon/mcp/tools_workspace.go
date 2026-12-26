@@ -311,7 +311,7 @@ func (s *Server) registerWorkspaceTools(c *catalog) {
 			return nil, nil, err
 		}
 		res := archiveWorkspaceResult{Workspace: saved}
-		if in.RemoveWorktree && saved.Kind == protocol.WorkspaceKindWorktree {
+		if in.RemoveWorktree && saved.OwnsWorktree() {
 			res.Note = "The worktree is deleted in the background once its teardown commands ran, unless another workspace uses it. If that fails the workspace says why in worktreeRemovalError."
 		}
 		return jsonTextResult(res), nil, nil

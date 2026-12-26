@@ -86,6 +86,7 @@ func TestKajiBackgroundWorkAndSubagentTracks(t *testing.T) {
 func TestKajiTurnLimitCard(t *testing.T)          { sessions.TurnLimitCard(t) }
 func TestKajiTurnStallWatchdog(t *testing.T)      { sessions.TurnStallWatchdog(t) }
 func TestKajiTurnRepeatGuard(t *testing.T)        { sessions.TurnRepeatGuard(t) }
+func TestKajiSessionFiles(t *testing.T)           { sessions.SessionFiles(t) }
 func TestKajiTurnRetry(t *testing.T)              { sessions.TurnRetry(t) }
 func TestKajiBackupModel(t *testing.T)            { sessions.BackupModel(t) }
 func TestKajiLostSession(t *testing.T)            { sessions.LostSession(t) }
@@ -96,6 +97,10 @@ func TestKajiNewWorkspaceRemembersWorktreePerProject(t *testing.T) {
 	sessions.NewWorkspaceRemembersWorktreePerProject(t)
 }
 func TestKajiUsageLimitAutoResumeBanner(t *testing.T) { sessions.UsageLimitAutoResumeBanner(t) }
+
+func TestKajiSkillsFromRepository(t *testing.T) {
+	automation.SkillsFromRepository(t)
+}
 
 func TestKajiPluginRuntimeVisualAcceptance(t *testing.T) { automation.PluginRuntimeVisualAcceptance(t) }
 func TestKajiSavedPromptsVisualAcceptance(t *testing.T)  { automation.SavedPromptsVisualAcceptance(t) }
@@ -158,6 +163,7 @@ func TestKajiGitCheckoutOpsVisualAcceptance(t *testing.T) { gitops.GitCheckoutOp
 func TestKajiChangeRequestsVisualAcceptance(t *testing.T) { gitops.ChangeRequestsVisualAcceptance(t) }
 func TestKajiMultiForgeVisualAcceptance(t *testing.T)     { gitops.MultiForgeVisualAcceptance(t) }
 func TestKajiIssueCards(t *testing.T)                     { gitops.IssueCards(t) }
+func TestKajiBoardProject(t *testing.T)                   { gitops.BoardProject(t) }
 func TestKajiForgeSignIn(t *testing.T)                    { gitops.ForgeSignIn(t) }
 func TestKajiForgeSignInTerminal(t *testing.T)            { gitops.ForgeSignInTerminal(t) }
 func TestKajiTurnDiffFileTree(t *testing.T)               { gitops.TurnDiffFileTree(t) }
@@ -173,6 +179,7 @@ func TestKajiGitPaneTrueNumbers(t *testing.T)             { gitops.GitPaneTrueNu
 func TestKajiCommitHistory(t *testing.T)                  { gitops.CommitHistory(t) }
 func TestKajiCommitFiles(t *testing.T)                    { gitops.CommitFiles(t) }
 func TestKajiFolderRepositories(t *testing.T)             { gitops.FolderRepositories(t) }
+func TestKajiFolderWorktrees(t *testing.T)                { gitops.FolderWorktrees(t) }
 func TestKajiSwitchRepository(t *testing.T)               { gitops.SwitchRepository(t) }
 
 func TestSessionComputerUseSettingsSwitch(t *testing.T) { hosts.SessionComputerUseSettingsSwitch(t) }
@@ -212,13 +219,17 @@ func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
 	hosts.RemoteDesktopHostNoticeEndsControl(t)
 }
 func TestRemoteDesktopTransfers(t *testing.T)              { hosts.RemoteDesktopTransfers(t) }
+func TestRemoteDesktopUnlockCard(t *testing.T)             { hosts.RemoteDesktopUnlockCard(t) }
+func TestRemoteDesktopUnlock(t *testing.T)                 { hosts.RemoteDesktopUnlock(t) }
 func TestRemoteDesktopVideoFromPhone(t *testing.T)         { hosts.RemoteDesktopVideoFromPhone(t) }
 func TestRemoteDesktopFromPhone(t *testing.T)              { hosts.RemoteDesktopFromPhone(t) }
+func TestRemoteDesktopFitsAWindow(t *testing.T)            { hosts.RemoteDesktopFitsAWindow(t) }
 func TestSSHHostBootstrapVisualAcceptance(t *testing.T)    { hosts.SSHHostBootstrapVisualAcceptance(t) }
 func TestKajiAddSSHHostInPlace(t *testing.T)               { hosts.AddSSHHostInPlace(t) }
 func TestKajiStudioHostSwitch(t *testing.T)                { hosts.StudioHostSwitch(t) }
 func TestKajiLocalHostName(t *testing.T)                   { hosts.LocalHostName(t) }
 func TestKajiConnectionReason(t *testing.T)                { hosts.ConnectionReason(t) }
+func TestKajiSettingsFollowHost(t *testing.T)              { hosts.SettingsFollowHost(t) }
 func TestKajiSaveRemoteFiles(t *testing.T)                 { hosts.SaveRemoteFiles(t) }
 func TestKajiPhoneSaveFile(t *testing.T)                   { hosts.PhoneSaveFile(t) }
 func TestKajiDaemonSecurityVisual(t *testing.T)            { hosts.DaemonSecurityVisual(t) }
@@ -422,6 +433,7 @@ func TestKajiAgentSetup(t *testing.T)                  { settings.KajiAgentSetup
 func TestKajiAgentKeyStaysWithItsService(t *testing.T) { settings.KajiAgentKeyStaysWithItsService(t) }
 func TestNSGoBotSetup(t *testing.T)                    { settings.NSGoBotSetup(t) }
 func TestSettingsHidesTheSidebar(t *testing.T)         { settings.SettingsHidesTheSidebar(t) }
+func TestKajiSettingsSayWhatHappened(t *testing.T)     { settings.SettingsSayWhatHappened(t) }
 
 func TestKajiWorkspaceStatusLineage(t *testing.T) { workspaces.WorkspaceStatusLineage(t) }
 

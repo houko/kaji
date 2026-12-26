@@ -251,6 +251,14 @@ func (m *Manager) ensureProfilesLoaded() error {
 }
 
 func (m *Manager) ListProfiles() ([]protocol.SessionProfile, error) {
+	changes := m.store.ProfileChanges()
+	m.profMu.RLock()
+	if m.profValid && m.profChanges == changes {
+		out := slices.Clone(m.profList)
+		m.profMu.RUnlock()
+		return out, nil
+	}
+	m.profMu.RUnlock()
 	if err := m.ensureProfilesLoaded(); err != nil {
 		return nil, err
 	}
@@ -288,14 +296,21 @@ func lookupNameMap(index map[string][]int, ref string) []int {
 
 // Find returns the profile ref names: the one with that ID, else the one with that name, ignoring case. The user's own profile wins over a built-in one with the same name.
 func (m *Manager) Find(ref string) (protocol.SessionProfile, error) {
-	ref = strings.TrimSpace(ref)
+	if len(ref) > 0 && (ref[0] <= ' ' || ref[len(ref)-1] <= ' ') {
+		ref = strings.TrimSpace(ref)
+	}
 	if ref == "" {
 		return protocol.SessionProfile{}, errors.New("a session profile name or ID is required")
 	}
-	if err := m.ensureProfilesLoaded(); err != nil {
-		return protocol.SessionProfile{}, err
-	}
+	changes := m.store.ProfileChanges()
 	m.profMu.RLock()
+	if !m.profValid || m.profChanges != changes {
+		m.profMu.RUnlock()
+		if err := m.ensureProfilesLoaded(); err != nil {
+			return protocol.SessionProfile{}, err
+		}
+		m.profMu.RLock()
+	}
 	defer m.profMu.RUnlock()
 
 	if idx, ok := m.profByID[ref]; ok {

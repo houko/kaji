@@ -157,6 +157,7 @@ type BootOptions struct {
 	CacheViewedFiles  bool             // keep viewed files for offline reading on a desktop build too; phones always do
 	Cloudflare        *CloudflareLogin // a secondary window shares the first window's, so signing out in one signs out in all
 	CloudflareHTTP    *http.Client     // sends the requests to Cloudflare, for tests that answer them in the process
+	Host              *HostEntry       // the host to connect to first, when that is not this computer: a secondary window opens on the first window's
 }
 
 // AppState is the central reactive state graph for the entire Kaji NSGo app.
@@ -183,8 +184,10 @@ type AppState struct {
 	AppearancePref *core.Persisted[string] // "system" | "light" | "dark"
 	PluginTheme    *core.Persisted[string] // "" | "<pluginId>/<themeId>"
 	LanguagePref   *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
-	InterfaceSize  *core.Persisted[int]
-	CodeSize       *core.Persisted[int]
+	// TranslateReplies translates the reply that ends a turn of an open conversation into the language of the app without a press.
+	TranslateReplies *core.Persisted[bool]
+	InterfaceSize    *core.Persisted[int]
+	CodeSize         *core.Persisted[int]
 	// CodeFont is the name of the font code is shown in, "" for the system's monospaced one; CodeFamily is what a style takes.
 	CodeFont *core.Persisted[string]
 	// TerminalLook is how terminals look on this device.
@@ -524,6 +527,8 @@ type AppState struct {
 
 	// Search in files across the selected workspace's checkout.
 	ContentSearch *ContentSearchState
+	// SessionFiles is the list of files a session wrote or edited.
+	SessionFiles *SessionFilesState
 
 	// Host status and resource pressure (sidebar notice, Usage > Resources, hosts' machine status)
 	Resources *ResourcesState
@@ -634,7 +639,7 @@ type AppState struct {
 	providerReads  uint64
 	providerReadAt map[string]uint64
 	// cfgReadHost is the host whose config DaemonConfig holds from a read; edits made while it is not the active host wait in cfgWaiting for one, as a save sends the whole config.
-	cfgReadHost string
+	cfgReadHost *core.Signal[string]
 	cfgWaiting  []waitingConfigEdit
 
 	studioSubsMu      sync.Mutex
@@ -656,6 +661,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		PetHidden:            core.NewSignal(cx, false),
 		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
 		LanguagePref:         core.NewPersisted(cx, "kaji.language", defaultLanguage(cx), core.PersistOptions{}),
+		TranslateReplies:     core.NewPersisted(cx, "kaji.translateReplies", false, core.PersistOptions{}),
 		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", 14, core.PersistOptions{}),
 		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
 		CodeFont:             core.NewPersisted(cx, "kaji.codeFont", "", core.PersistOptions{}),
@@ -696,6 +702,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		dialed:               core.NewSignal(cx, HostEntry{}),
 		ServerInfo:           core.NewSignal(cx, protocol.ServerInfoPayload{}),
 		DaemonConfig:         core.NewSignalFunc(cx, protocol.DaemonConfig{}, nil),
+		cfgReadHost:          core.NewSignal(cx, ""),
 		PairingOffer:         core.NewSignal[*protocol.PairingOffer](cx, nil),
 		PairingLink:          core.NewSignal(cx, ""),
 		Projects:             core.NewSignalFunc(cx, []protocol.Project(nil), nil),
@@ -961,6 +968,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.watchTerminalDesk(cx)
 	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
+	s.SessionFiles = newSessionFilesState(cx, s)
 	s.Resources = newResourcesState(cx, s)
 	s.Nodes = newNodesState(cx, s)
 	s.Push = &PushState{app: s}
@@ -1063,6 +1071,10 @@ func (s *AppState) shutdown() {
 }
 
 func (s *AppState) bootstrap() {
+	if s.opts.Host != nil {
+		s.ConnectHost(*s.opts.Host)
+		return
+	}
 	s.ConnectHost(HostEntry{ID: "local", Name: "Local", IsLocal: true})
 }
 

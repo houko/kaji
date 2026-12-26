@@ -2,7 +2,9 @@ package usageview
 
 import (
 	"math"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -122,5 +124,105 @@ func BenchmarkGroupPinned(b *testing.B) {
 	}
 	if len(sink) != 3 {
 		b.Fatalf("len = %d, want 3", len(sink))
+	}
+}
+
+func buildBenchHistoryView(days int) *state.UsageHistoryView {
+	starts := protocol.UsageHistoryDays(time.Date(2026, 12, 26, 12, 0, 0, 0, time.Local), days)
+	providers := []string{"claude", "codex", "gemini", "opencode"}
+	models := []string{"claude-opus-4-6", "claude-sonnet-4-6", "gpt-5.3", "gemini-2.5-pro", "o3"}
+	projects := []string{"kaji", "nsgo", "nsgo-game", "sugi", "docs", "infra"}
+	rows := make([]protocol.UsageHistoryRow, 0, days*16)
+	for d, start := range starts {
+		utc := start.UTC()
+		for j := range 16 {
+			p := providers[(d+j)%len(providers)]
+			m := models[(d+j)%len(models)]
+			proj := projects[(d+j)%len(projects)]
+			rows = append(rows, protocol.UsageHistoryRow{
+				Start:             utc,
+				Provider:          p,
+				Model:             m,
+				ProjectID:         "proj-" + strconv.Itoa((d+j)%len(projects)),
+				Project:           proj,
+				Turns:             (j % 5) + 1,
+				InputTokens:       int64(15000 + j*3200),
+				CachedInputTokens: int64(45000 + j*8000),
+				OutputTokens:      int64(2500 + j*700),
+				CostUSD:           0.12 * float64(j+1),
+			})
+		}
+	}
+	return &state.UsageHistoryView{
+		Starts:  starts,
+		History: protocol.UsageHistory{Rows: rows},
+	}
+}
+
+var benchHistory90 = buildBenchHistoryView(90)
+
+func BenchmarkHistoryBars90Days(b *testing.B) {
+	b.ReportAllocs()
+	b.ResetTimer()
+	var sink []historyBar
+	for range b.N {
+		sink = historyBars(benchHistory90)
+	}
+	if len(sink) != 90 {
+		b.Fatalf("len = %d, want 90", len(sink))
+	}
+}
+
+func BenchmarkHistoryTableTotals90DaysModel(b *testing.B) {
+	b.ReportAllocs()
+	b.ResetTimer()
+	var sink []protocol.UsageTotal
+	for range b.N {
+		sink = historyTotals(benchHistory90, state.UsageByModel)
+	}
+	if len(sink) == 0 {
+		b.Fatal("empty totals")
+	}
+}
+
+func BenchmarkHistoryTableTotals90DaysProject(b *testing.B) {
+	b.ReportAllocs()
+	b.ResetTimer()
+	var sink []protocol.UsageTotal
+	for range b.N {
+		sink = historyTotals(benchHistory90, state.UsageByProject)
+	}
+	if len(sink) == 0 {
+		b.Fatal("empty totals")
+	}
+}
+
+func BenchmarkCompactTokens(b *testing.B) {
+	vals := []int64{0, 42, 940, 1000, 12_449, 99_960, 999_600, 3_140_000, 2_500_000_000}
+	b.ReportAllocs()
+	b.ResetTimer()
+	var sink string
+	for range b.N {
+		for _, v := range vals {
+			sink = CompactTokens(v)
+		}
+	}
+	if sink == "" {
+		b.Fatal("empty")
+	}
+}
+
+func BenchmarkHistorySpend(b *testing.B) {
+	vals := []float64{0, 0.05, 1.25, 42.99, 1234.56}
+	b.ReportAllocs()
+	b.ResetTimer()
+	var sink string
+	for range b.N {
+		for _, v := range vals {
+			sink = Spend(v)
+		}
+	}
+	if sink == "" {
+		b.Fatal("empty")
 	}
 }

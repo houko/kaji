@@ -76,6 +76,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		w := cx.Env().Window().Width
 		return cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet || (w > 0 && w < theme.CompactBreakpoint)
 	})
+	motion.Flat.Provide(cx, isCompact.Get)
 	activeTheme := func() *core.Theme {
 		if t := theme.PluginTheme(app.PluginTheme.Get(), app.Plugins.Get()); t != nil {
 			return t

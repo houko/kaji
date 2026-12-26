@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os/exec"
 	"slices"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/robfig/cron/v3"
 	"github.com/yldm-ai/kaji/packages/daemon/cronwake"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -100,7 +102,7 @@ func (e *Engine) RecoverWaitingGates() {
 	if e.store == nil {
 		return
 	}
-	runs, err := e.store.ListWorkflowRuns("", 100)
+	runs, err := e.store.ListUnfinishedWorkflowRuns("")
 	if err != nil {
 		return
 	}
@@ -113,21 +115,13 @@ func (e *Engine) RecoverWaitingGates() {
 		byID[wf.ID] = wf
 	}
 	for _, run := range runs {
-		if run.Status != "waiting_gate" || run.PendingGate == nil {
+		if run.CurrentState != "" || run.Status != "waiting_gate" || run.PendingGate == nil {
 			continue
 		}
 		wf, ok := byID[run.WorkflowID]
-		if !ok {
-			continue
-		}
-		startIdx := -1
-		for i, st := range wf.Steps {
-			if st.ID == run.PendingGate.StepID {
-				startIdx = i
-				break
-			}
-		}
-		if startIdx < 0 {
+		startIdx := slices.IndexFunc(wf.Steps, func(st protocol.WorkflowStep) bool { return st.ID == run.PendingGate.StepID })
+		if !ok || startIdx < 0 || !sameSteps(wf, run) {
+			e.failRun(run, errWorkflowChanged)
 			continue
 		}
 		ctx, cancel := context.WithCancel(context.Background())
@@ -475,15 +469,15 @@ func (e *Engine) Cancel(runID string) error {
 		return nil
 	}
 	// A queued run is not executing yet; cancel it in place. This holds the lock startNextQueued claims under, so the run cannot start between the status check and the save.
-	run, found := e.loadRun("", runID)
-	if !found || run.Status != "queued" {
+	run, found, err := e.store.GetWorkflowRun(runID)
+	if err != nil || !found || run.Status != "queued" {
 		e.mu.Unlock()
 		return fmt.Errorf("workflow run %q is not active", runID)
 	}
 	now := time.Now().UTC()
 	run.Status = "canceled"
 	run.FinishedAt = &now
-	err := e.store.SaveWorkflowRun(run)
+	err = e.store.SaveWorkflowRun(run)
 	e.mu.Unlock()
 	if err != nil {
 		return err
@@ -596,7 +590,7 @@ func (e *Engine) RecoverStepRuns() {
 	if e.store == nil {
 		return
 	}
-	runs, err := e.store.ListWorkflowRuns("", 200)
+	runs, err := e.store.ListUnfinishedWorkflowRuns("")
 	if err != nil {
 		return
 	}
@@ -622,18 +616,27 @@ func (e *Engine) RecoverStepRuns() {
 			go e.executeRunFrom(ctx, wf, run, idx)
 			continue
 		}
-		now := time.Now().UTC()
-		for i := range run.Steps {
-			if st := &run.Steps[i]; st.Status == "running" {
-				st.Status, st.Error, st.FinishedAt = "failed", errRunInterrupted.Error(), &now
-			}
-		}
-		run.Status, run.Error, run.FinishedAt = "failed", errRunInterrupted.Error(), &now
-		_ = e.store.SaveWorkflowRun(run)
+		e.failRun(run, errRunInterrupted)
 	}
 }
 
-var errRunInterrupted = errors.New("the daemon stopped before the workflow run finished")
+var (
+	errRunInterrupted  = errors.New("the daemon stopped before the workflow run finished")
+	errWorkflowChanged = errors.New("the steps of the workflow changed while the run waited, so it cannot go on after the daemon restarted")
+)
+
+// failRun ends a linear run of the previous daemon that this one cannot continue.
+func (e *Engine) failRun(run protocol.WorkflowRun, reason error) {
+	now := time.Now().UTC()
+	for i := range run.Steps {
+		if st := &run.Steps[i]; st.Status == "running" || st.Status == "waiting" {
+			st.Status, st.Error, st.FinishedAt = "failed", reason.Error(), &now
+		}
+	}
+	run.Status, run.Error, run.FinishedAt, run.PendingGate = "failed", reason.Error(), &now, nil
+	_ = e.store.SaveWorkflowRun(run)
+	e.notify(run)
+}
 
 // resumableStep returns the step a linear run left running continues with.
 func (e *Engine) resumableStep(run protocol.WorkflowRun) (int, bool) {
@@ -728,8 +731,8 @@ func (e *Engine) executeRunFrom(ctx context.Context, wf protocol.WorkflowSpec, r
 			run.Steps[i].SessionID = id
 			persist()
 		})
-		if ctx.Err() != nil && e.closing.Load() && run.Steps[i].SessionID != "" {
-			// The session's turn may outlive this daemon; the next one settles the step.
+		if ctx.Err() != nil && e.closing.Load() && (err != nil || run.Steps[i].SessionID != "") {
+			// The next daemon settles the step: a session's turn may outlive this one, and any other step was cut short.
 			return
 		}
 		stepRes.StartedAt = run.Steps[i].StartedAt
@@ -861,7 +864,8 @@ func (e *Engine) runStep(
 	}
 	stepCtx := ctx
 	var cancel context.CancelFunc
-	if step.TimeoutS > 0 {
+	// The time of a delay is how long it waits, not a limit on it.
+	if step.TimeoutS > 0 && step.Kind != "delay" {
 		stepCtx, cancel = context.WithTimeout(ctx, time.Duration(step.TimeoutS)*time.Second)
 		defer cancel()
 	}
@@ -879,20 +883,16 @@ func (e *Engine) runStep(
 	switch step.Kind {
 	case "shell":
 		cmdStr := interpolate(step.Command, vars, outputs, exitCodes)
-		cmd := exec.CommandContext(stepCtx, "sh", "-c", cmdStr)
-		if cwd != "" {
-			cmd.Dir = cwd
-		}
-		var buf bytes.Buffer
-		cmd.Stdout = &buf
-		cmd.Stderr = &buf
-		err := cmd.Run()
-		sr.Output = strings.TrimSpace(buf.String())
+		out, err := runShell(stepCtx, shellCommand(stepCtx, cmdStr, cwd))
+		sr.Output = out
 		if err != nil {
 			if ee, ok := err.(*exec.ExitError); ok {
 				sr.ExitCode = ee.ExitCode()
 			} else {
 				sr.ExitCode = 1
+			}
+			if stepCtx.Err() != nil {
+				err = stepCtx.Err()
 			}
 			return finish("failed", err)
 		}
@@ -969,28 +969,36 @@ func (e *Engine) runStep(
 		return finish("completed", nil)
 
 	case "parallel":
+		type branch struct {
+			outputs   map[string]string
+			exitCodes map[string]int
+			err       error
+		}
+		// Every branch reads the results from before this step and adds its own to its copy.
+		branches := make([]branch, len(step.Branches))
 		var wg sync.WaitGroup
-		var mu sync.Mutex
-		var firstErr error
-		var parts []string
-		for _, sub := range step.Branches {
-			wg.Add(1)
-			go func(b protocol.WorkflowStep) {
-				defer wg.Done()
-				res, err := e.runStep(stepCtx, cwd, b, vars, outputs, exitCodes, "", nil)
-				mu.Lock()
-				outputs[b.ID] = res.Output
-				exitCodes[b.ID] = res.ExitCode
-				if res.Output != "" {
-					parts = append(parts, b.ID+": "+res.Output)
-				}
-				if err != nil && firstErr == nil {
-					firstErr = err
-				}
-				mu.Unlock()
-			}(sub)
+		for i, sub := range step.Branches {
+			b := &branches[i]
+			b.outputs, b.exitCodes = maps.Clone(outputs), maps.Clone(exitCodes)
+			wg.Go(func() {
+				res, err := e.runStep(stepCtx, cwd, sub, vars, b.outputs, b.exitCodes, "", nil)
+				b.outputs[sub.ID], b.exitCodes[sub.ID], b.err = res.Output, res.ExitCode, err
+			})
 		}
 		wg.Wait()
+		var firstErr error
+		var parts []string
+		for i, b := range branches {
+			maps.Copy(outputs, b.outputs)
+			maps.Copy(exitCodes, b.exitCodes)
+			id := step.Branches[i].ID
+			if out := b.outputs[id]; out != "" {
+				parts = append(parts, id+": "+out)
+			}
+			if firstErr == nil {
+				firstErr = b.err
+			}
+		}
 		sr.Output = strings.Join(parts, "\n")
 		if firstErr != nil {
 			return finish("failed", firstErr)
@@ -1013,6 +1021,32 @@ func (e *Engine) runStep(
 	default:
 		return finish("failed", fmt.Errorf("unsupported workflow step kind %q", step.Kind))
 	}
+}
+
+// shellCommand prepares a shell step in its own process group, so that the end of ctx stops everything the command started.
+func shellCommand(ctx context.Context, command, cwd string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "sh", "-c", command)
+	cmd.Dir = cwd
+	providers.IsolateProcessGroup(cmd)
+	cmd.Cancel = func() error {
+		providers.KillProcessGroup(cmd)
+		return nil
+	}
+	// A process the command left running may hold its output open.
+	cmd.WaitDelay = 2 * time.Second
+	return cmd
+}
+
+// runShell runs a command of shellCommand and returns its output. A process it left in the background does not make it fail.
+func runShell(ctx context.Context, cmd *exec.Cmd) (string, error) {
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	err := cmd.Run()
+	if errors.Is(err, exec.ErrWaitDelay) && ctx.Err() == nil {
+		err = nil
+	}
+	return strings.TrimSpace(out.String()), err
 }
 
 // interpolate renders a linear workflow template against its variables and earlier step results.

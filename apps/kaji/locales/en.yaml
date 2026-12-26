@@ -87,6 +87,12 @@ hostAdd:
   message: Add host
 hostPair:
   message: Pair device
+hostRemoveTitle:
+  message: "Remove {name}?"
+hostRemoveText:
+  message: "Kaji keeps running there. You can add it again."
+hostRemovePairedText:
+  message: "Kaji keeps running there. To connect again, pair with it again."
 hostRemove:
   message: Remove host
 machineLoad:
@@ -947,6 +953,10 @@ terminalImportFailed:
   message: "Could not import from {app}: {error}"
 settingsShowWorkspaceTabs:
   message: "Workspace tabs"
+settingsTranslateReplies:
+  message: "Translate replies"
+settingsTranslateRepliesDetail:
+  message: "The reply that ends a turn shows in the language of the app, the original one press away. Each translation uses the metadata model."
 settingsEnterToSend:
   message: Press Enter to send
 settingsEnterToSendDetail:
@@ -1101,6 +1111,8 @@ settingsAllOff:
   message: "All off"
 settingsEnabledCount:
   message: "{count} enabled"
+settingsHostReading:
+  message: "Reading this host's settings"
 settingsGroupSessions:
   message: Sessions
 settingsGroupCode:
@@ -1327,8 +1339,12 @@ voiceModeToggle:
   message: Two-way voice mode (auto-send dictation & speak replies)
 voiceServerSTTToggle:
   message: Prefer microphone + server Whisper STT
+voiceSpeechToText:
+  message: "Speech to text"
+voiceTextToSpeech:
+  message: "Text to speech"
 voiceTestTTS:
-  message: Test TTS
+  message: Test speech
 voiceStopAudio:
   message: Stop Audio
 tunnelsTitle:
@@ -1395,6 +1411,12 @@ searchChatsWarnInvalid:
   message: "{token} is not a valid filter and is ignored"
 searchChatsWarnCommit:
   message: "commit: needs commit trailers, so it filters nothing yet"
+sessionFilesTitle:
+  message: "Files of this session"
+sessionFilesNone:
+  message: "This session has not changed any files yet."
+sessionFilesOlder:
+  message: "Only the {count} files changed last are listed."
 contentSearchTitle:
   message: Search in Files
 contentSearchPlaceholder:
@@ -2605,6 +2627,24 @@ boardBaseBranch:
   message: Base branch
 boardArchiveOnAccept:
   message: Archive the workspace when a card is accepted
+boardGithubProject:
+  message: "GitHub project"
+boardGithubProjectOther:
+  message: "Another project…"
+boardGithubProjectRef:
+  message: "Number, owner/number or address"
+  description: "Hint of the field that names a GitHub project of another owner."
+boardGithubProjectOpen:
+  message: "Open {project} on GitHub"
+boardGithubProjectSync:
+  message: "Sync with the GitHub project"
+boardGithubProjectFailed:
+  message: "The GitHub project was not synced: {error}"
+boardCardAddToProject:
+  message: "Add to the GitHub project"
+boardCardByHand:
+  message: "Start by hand"
+  description: "Badge of a planned card that auto-run leaves to the user."
 sidebarActiveFirst:
   message: Active-first sort
 sidebarHideAutomation:
@@ -2853,6 +2893,12 @@ accessOnline:
   message: Online
 accessOffline:
   message: Offline
+accessRevokeTitle:
+  message: "Revoke access for {name}?"
+accessRevokeDeviceText:
+  message: "It is disconnected and has to pair again."
+accessRevokeMCPText:
+  message: "Its key stops working."
 accessRevoke:
   message: Revoke access
 accessInviteTitle:
@@ -3315,6 +3361,8 @@ providerUpdateBadge:
   message: "Update"
 providerUpdateAvailable:
   message: "Update available: {version}"
+providerBasedOn:
+  message: "Based on {name}"
 providerUpToDate:
   message: "Up to date"
 providerUpdateUnknown:
@@ -3939,6 +3987,10 @@ metadataRecaps:
   message: "Recap when you come back"
 metadataRecapsHint:
   message: "One or two sentences on where a session stands when you open it after it was quiet for five minutes"
+metadataTitlesFollow:
+  message: "Titles follow the conversation"
+metadataTitlesFollowHint:
+  message: "Every four turns, a session gets a new title if it moved on to other work. Titles you gave stay."
 sessionRecap:
   message: "Recap"
 metadataInstructions:
@@ -4939,6 +4991,44 @@ skillsBundleKeep:
   message: Keep
 skillsBundleFolders:
   message: "Installed into {folders}"
+skillsRepoTitle:
+  message: "Skills from Repositories"
+skillsRepoPlaceholder:
+  message: "owner/repo, or its address"
+skillsRepoLook:
+  message: "Show skills"
+skillsRepoUpdate:
+  message: "Check for changes"
+skillsRepoEdited:
+  message: "changed on this host"
+skillsRepoAt:
+  message: "Commit {commit}, {date}"
+skillsRepoInstall:
+  message: "{count, plural, =0 {Install} one {Install # skill} other {Install # skills}}"
+skillsRepoCurrent:
+  message: "Installed, no changes since"
+skillsRepoChanges:
+  message: "Installed; changed since: {files}"
+skillsRepoExecutable:
+  message: "Can be run"
+skillsRepoOmitted:
+  message: "Not shown: not a text, or too long ({size})"
+skillsRepoRemoveTitle:
+  message: "Remove {name}?"
+skillsRepoRemoveText:
+  message: "Its folders on the host are deleted, with any changes made in them."
+skillsRepoProblemName:
+  message: "Its name, or that of a file in it, cannot be used"
+skillsRepoProblemBundled:
+  message: "Kaji comes with a skill of that name"
+skillsRepoProblemTaken:
+  message: "Another skill of that name is installed"
+skillsRepoProblemEdited:
+  message: "Changed on this host; remove it first to install it again"
+skillsRepoProblemTwice:
+  message: "Another skill of the repository has the same name"
+skillsRepoProblemTooLarge:
+  message: "It has too many or too large files"
 sessionArchivedToast:
   message: "Archived {title}"
 sessionNothingToArchive:
@@ -6170,9 +6260,9 @@ browserForwardDenied:
 browserForwardFailed:
   message: "Port {port} of {host} did not open: {error}"
 voiceSTTEndpoint:
-  message: STT Endpoint
+  message: Speech to text address
 voiceTTSEndpoint:
-  message: TTS Endpoint
+  message: Text to speech address
 pushTokenLabel:
   message: Token
 pushWebhookURLLabel:
@@ -6411,12 +6501,28 @@ remoteDesktopScroll:
   message: "Scroll"
 remoteDesktopDrag:
   message: "Drag"
+remoteDesktopFit:
+  message: "Fit the window in front to this screen"
 remoteDesktopKeyboard:
   message: "Keyboard"
 remoteDesktopDismiss:
   message: "Dismiss"
 remoteDesktopConnecting:
   message: "Connecting…"
+remoteDesktopLocked:
+  message: "{host} is locked"
+remoteDesktopUnlockHint:
+  message: "Unlock it with an account of that computer. The password goes only there and is not saved."
+remoteDesktopUnlockRefused:
+  message: "The user name or the password is wrong."
+remoteDesktopUnlockUser:
+  message: "User name"
+remoteDesktopUnlockPassword:
+  message: "Password"
+remoteDesktopUnlock:
+  message: "Unlock"
+remoteDesktopUnlockCanceled:
+  message: "The computer is still locked."
 remoteDesktopTransferProgress:
   message: "{done} of {total}"
 remoteDesktopTransferCancel:

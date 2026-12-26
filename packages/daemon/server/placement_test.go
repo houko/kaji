@@ -178,6 +178,94 @@ func TestPlacementKeepsWorkHereThatOthersCannotDo(t *testing.T) {
 	}
 }
 
+// forgetProject leaves h without the project and its checkout.
+func (h *placedHost) forgetProject(t *testing.T, ctx context.Context) {
+	t.Helper()
+	if err := h.cl.RemoveProject(ctx, h.project.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(h.repo); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPlacementClonesTheProjectWhereItIsMissing(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	here, there, link := newPlacedHosts(t, ctx, 8)
+	there.forgetProject(t, ctx)
+	here.cpu.Store(70)
+	there.cpu.Store(5)
+	here.conn.placer.Refresh(ctx)
+	projects := func() []protocol.Project {
+		t.Helper()
+		list, err := there.store.ListProjects()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+
+	// A clone would lack the commit, so there is none.
+	gitT(t, here.repo, "commit", "--quiet", "--allow-empty", "-m", "not pushed")
+	if resp, err := here.cl.CreateWorkspace(ctx, here.request("Hello")); err != nil || resp.Host != nil {
+		t.Fatalf("commits that were not pushed: placed on %+v, %v", resp.Host, err)
+	}
+	if list := projects(); len(list) != 0 {
+		t.Fatalf("cloned for work that cannot go there: %+v", list)
+	}
+	gitT(t, here.repo, "push", "--quiet", "origin", "main")
+
+	// Tasks that start together share one clone.
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() {
+			resp, err := here.placeWorkspace(ctx, nil, here.request("Hello"))
+			if err != nil || resp.Host == nil || resp.Host.ID != link {
+				t.Errorf("placed on %+v, %v; want the build server", resp.Host, err)
+			}
+		})
+	}
+	wg.Wait()
+	list := projects()
+	if len(list) != 1 || !strings.HasPrefix(list[0].Path, there.cfgMgr.HomeDir()) {
+		t.Fatalf("projects of the build server: %+v", list)
+	}
+	if l := there.hostLoad(ctx); l.Reserved != 0 {
+		t.Errorf("%d reservations are left", l.Reserved)
+	}
+}
+
+func TestPlacementSaysWhyAHostCouldNotClone(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	here, there, _ := newPlacedHosts(t, ctx, 8)
+	there.forgetProject(t, ctx)
+	there.setPlacement(t, ctx, func(c *protocol.PlacementConfig) { c.Labels = map[string]string{"gpu": "yes"} })
+	// The folder for projects is a file, so nothing can be cloned into it.
+	if err := os.WriteFile(filepath.Join(there.cfgMgr.HomeDir(), "projects"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	here.conn.placer.Refresh(ctx)
+	req := here.request("Hello")
+	req.Placement.NodeSelector = map[string]string{"gpu": "yes"}
+	start := time.Now()
+	_, err := here.cl.CreateWorkspace(ctx, req)
+	if err == nil || !strings.Contains(err.Error(), "Build Server: could not clone the project: ") {
+		t.Errorf("refused with %v", err)
+	}
+	if waited := time.Since(start); waited > placementWait/2 {
+		t.Errorf("waited %v for a host that cannot clone", waited)
+	}
+	// Work without the label goes on here.
+	there.cpu.Store(5)
+	here.cpu.Store(70)
+	here.conn.placer.Refresh(ctx)
+	if resp, err := here.cl.CreateWorkspace(ctx, here.request("Hello")); err != nil || resp.Host != nil {
+		t.Errorf("placed on %+v, %v; want this host", resp.Host, err)
+	}
+}
+
 func TestPlacementFillsHostsToTheirCaps(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
 	defer cancel()
@@ -364,9 +452,9 @@ func TestPlacementFollowsLabelsAndTaints(t *testing.T) {
 func TestPlacementWaitsForAFullHostThatMatches(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
-	was := placementWait
-	placementWait = time.Second
-	t.Cleanup(func() { placementWait = was })
+	was, wasBusy := placementWait, placementBusyWait
+	placementWait, placementBusyWait = time.Second, 3*time.Second
+	t.Cleanup(func() { placementWait, placementBusyWait = was, wasBusy })
 	here, there, _ := newPlacedHosts(t, ctx, 8)
 	there.setPlacement(t, ctx, func(c *protocol.PlacementConfig) { c.Labels = map[string]string{"gpu": "yes"} })
 	there.cpu.Store(100)
@@ -378,8 +466,67 @@ func TestPlacementWaitsForAFullHostThatMatches(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "no host has room") || !strings.Contains(err.Error(), "Build Server: CPU is over its cap") || !strings.Contains(err.Error(), "lacks the label gpu=yes") {
 		t.Errorf("refused with %v", err)
 	}
-	if waited := time.Since(start); waited < placementWait {
+	if waited := time.Since(start); waited < placementBusyWait {
 		t.Errorf("gave up after %v", waited)
+	}
+}
+
+func TestPlacementQueuesUntilTheCPUIsFree(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	was := placementWait
+	placementWait = 100 * time.Millisecond
+	t.Cleanup(func() { placementWait = was })
+	here, there, _ := newPlacedHosts(t, ctx, 8)
+	for _, h := range []*placedHost{here, there} {
+		h.cpu.Store(82)
+	}
+	here.conn.placer.Refresh(ctx)
+	for _, h := range []*placedHost{here, there} {
+		if l := h.hostLoad(ctx); l.Reason != protocol.PlacementCPU {
+			t.Fatalf("a busy host accepts work: %+v", l)
+		}
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := here.placeWorkspace(ctx, nil, here.request("Hello"))
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("not queued: %v", err)
+	case <-time.After(10 * placementWait):
+	}
+	here.cpu.Store(1)
+	there.cpu.Store(1)
+	if err := <-done; err != nil {
+		t.Errorf("queued work was not placed once the CPU was free: %v", err)
+	}
+}
+
+func TestLoadAverageDoesNotCloseAnIdleHost(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	busy, load1 := 3.0, 40.0
+	var known atomic.Bool
+	known.Store(true)
+	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", MachineLoad: func() protocol.MachineStatus {
+		st := protocol.MachineStatus{Cores: 8, Load1: &load1}
+		if known.Load() {
+			st.CPUBusyPercent = &busy
+		}
+		return st
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if l := d.hostLoad(ctx); !l.Accepting || l.CPUPercent == nil || *l.CPUPercent != busy {
+		t.Errorf("an idle host with a high load average: %+v", l)
+	}
+	known.Store(false)
+	if r := d.loadReading(ctx); r.CPUPercent == nil || *r.CPUPercent != 500 {
+		t.Errorf("without a CPU reading the load average does not count: %+v", r)
 	}
 }
 

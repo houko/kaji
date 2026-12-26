@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -19,10 +18,12 @@ import (
 
 // claudeModelFamily is one line of Claude models, offered as the alias Claude Code resolves to a current model itself (`claude --model opus`).
 type claudeModelFamily struct {
-	alias       string
-	label       string
-	description string
-	fastMode    bool
+	alias        string
+	label        string
+	description  string
+	aliasBracket string
+	claudePrefix string
+	fastMode     bool
 }
 
 // claudeDefaultAlias is the model new sessions start with.
@@ -39,35 +40,77 @@ var (
 
 // claudeModelFamilies are the aliases documented at https://code.claude.com/docs/en/model-config. They hold no version and no context window: Claude Code picks the version, and a session reports the window of the model it ran (claudeContextWindow).
 var claudeModelFamilies = []claudeModelFamily{
-	{alias: "opus", label: "Opus", description: "Recommended for most coding and complex work", fastMode: true},
-	{alias: "fable", label: "Fable", description: "Most powerful, for the hardest and longest tasks", fastMode: true},
-	{alias: "sonnet", label: "Sonnet", description: "Best for everyday tasks"},
-	{alias: "haiku", label: "Haiku", description: "Fastest for quick answers"},
+	{alias: "opus", label: "Opus", description: "Recommended for most coding and complex work", aliasBracket: "opus[", claudePrefix: "claude-opus-", fastMode: true},
+	{alias: "fable", label: "Fable", description: "Most powerful, for the hardest and longest tasks", aliasBracket: "fable[", claudePrefix: "claude-fable-", fastMode: true},
+	{alias: "sonnet", label: "Sonnet", description: "Best for everyday tasks", aliasBracket: "sonnet[", claudePrefix: "claude-sonnet-"},
+	{alias: "haiku", label: "Haiku", description: "Fastest for quick answers", aliasBracket: "haiku[", claudePrefix: "claude-haiku-"},
 }
 
 // modelPrefixes start the ids of the family's other models: its alias with a suffix (opus[1m]) and full names (claude-opus-...).
 func (f claudeModelFamily) modelPrefixes() []string {
-	return []string{f.alias + "[", "claude-" + f.alias + "-"}
+	return []string{f.aliasBracket, f.claudePrefix}
 }
 
 // claudeFamilyOf returns the family of an alias or a full Claude model name; false for other models, such as a gateway's own.
 func claudeFamilyOf(model string) (claudeModelFamily, bool) {
 	model = strings.TrimSpace(model)
-	for _, f := range claudeModelFamilies {
-		if model == f.alias {
-			return f, true
-		}
-		for _, prefix := range f.modelPrefixes() {
-			if strings.HasPrefix(model, prefix) {
-				return f, true
-			}
+	for i := range claudeModelFamilies {
+		f := &claudeModelFamilies[i]
+		if model == f.alias || strings.HasPrefix(model, f.aliasBracket) || strings.HasPrefix(model, f.claudePrefix) {
+			return *f, true
 		}
 	}
 	return claudeModelFamily{}, false
 }
 
-// claudeModelVersion is the version in a full Claude model name, which an optional release date follows.
-var claudeModelVersion = regexp.MustCompile(`^(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?$`)
+// parseClaudeModelVersion parses ^(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?$ without regex or allocations.
+func parseClaudeModelVersion(s string) (major, minor string, ok bool) {
+	n := len(s)
+	if n == 0 || s[0] < '0' || s[0] > '9' {
+		return "", "", false
+	}
+	i := 1
+	if i < n && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	major = s[:i]
+	if i == n {
+		return major, "", true
+	}
+	if s[i] != '-' {
+		return "", "", false
+	}
+	i++
+	// Remaining could be 8-digit release date (e.g. "20250514") OR 1-2 digit minor optionally followed by "-YYYYMMDD".
+	rem := s[i:]
+	if len(rem) == 8 && allASCIIDigits(rem) {
+		return major, "", true
+	}
+	if len(rem) == 0 || rem[0] < '0' || rem[0] > '9' {
+		return "", "", false
+	}
+	j := 1
+	if j < len(rem) && rem[j] >= '0' && rem[j] <= '9' {
+		j++
+	}
+	minor = rem[:j]
+	if j == len(rem) {
+		return major, minor, true
+	}
+	if rem[j] == '-' && len(rem)-(j+1) == 8 && allASCIIDigits(rem[j+1:]) {
+		return major, minor, true
+	}
+	return "", "", false
+}
+
+func allASCIIDigits(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return len(s) > 0
+}
 
 // claudeModelName names a full Claude model name for people: "Haiku 4.5" for claude-haiku-4-5-20251001. Other names stay as they are.
 func claudeModelName(model string) string {
@@ -75,15 +118,18 @@ func claudeModelName(model string) string {
 	if !ok {
 		return model
 	}
-	v := claudeModelVersion.FindStringSubmatch(strings.TrimPrefix(model, "claude-"+f.alias+"-"))
-	switch {
-	case v == nil:
+	suffix, cut := strings.CutPrefix(model, f.claudePrefix)
+	if !cut {
 		return model
-	case v[2] == "":
-		return f.label + " " + v[1]
-	default:
-		return f.label + " " + v[1] + "." + v[2]
 	}
+	major, minor, ok := parseClaudeModelVersion(suffix)
+	if !ok {
+		return model
+	}
+	if minor == "" {
+		return f.label + " " + major
+	}
+	return f.label + " " + major + "." + minor
 }
 
 var claudeEffortLabels = map[string]string{"low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max"}
@@ -292,24 +338,116 @@ var claudeManagedSettingsDir = func() string {
 	return "/etc/claude-code"
 }()
 
+type cachedManagedPicker struct {
+	jsonPath    string
+	jsonExists  bool
+	jsonSize    int64
+	jsonModNano int64
+	dDirPath    string
+	dDirExists  bool
+	dDirModNano int64
+	dFiles      []claudeFileStamp
+	picker      *claudePicker
+}
+
+var (
+	managedPickerCacheMu sync.RWMutex
+	managedPickerCache   = make(map[string]*cachedManagedPicker)
+)
+
+func (e *cachedManagedPicker) valid() bool {
+	if e == nil {
+		return false
+	}
+	jm := fastStat(e.jsonPath)
+	if jm.exists != e.jsonExists || (jm.exists && (jm.size != e.jsonSize || jm.modNano != e.jsonModNano)) {
+		return false
+	}
+	dm := fastStat(e.dDirPath)
+	dExists := dm.exists && dm.isDir
+	if dExists != e.dDirExists || (dExists && dm.modNano != e.dDirModNano) {
+		return false
+	}
+	for i := range e.dFiles {
+		f := &e.dFiles[i]
+		fm := fastStat(f.path)
+		if !fm.exists || fm.isDir || fm.size != f.size || fm.modNano != f.modNano {
+			return false
+		}
+	}
+	return true
+}
+
 // readManagedClaudePicker returns modelPicker from the managed settings files, nil when none sets it. Files in managed-settings.d come after managed-settings.json, in alphabetical order, and the last one that sets it counts.
 func readManagedClaudePicker(c *ClaudeProvider) *claudePicker {
-	files, _ := filepath.Glob(filepath.Join(claudeManagedSettingsDir, "managed-settings.d", "*.json"))
-	files = append([]string{filepath.Join(claudeManagedSettingsDir, "managed-settings.json")}, files...)
+	dir := claudeManagedSettingsDir
+	managedPickerCacheMu.RLock()
+	cached := managedPickerCache[dir]
+	managedPickerCacheMu.RUnlock()
+	if cached != nil && cached.valid() {
+		return cached.picker
+	}
+
+	jsonPath := filepath.Join(dir, "managed-settings.json")
+	dDirPath := filepath.Join(dir, "managed-settings.d")
+	jm := fastStat(jsonPath)
+	dm := fastStat(dDirPath)
+	dExists := dm.exists && dm.isDir
+
 	var picker *claudePicker
-	for _, file := range files {
+	parseFile := func(file string) {
 		b, err := os.ReadFile(file)
-		if err != nil || strings.HasPrefix(filepath.Base(file), ".") {
-			continue
+		if err != nil {
+			return
 		}
 		var parsed map[string]any
 		if json.Unmarshal(b, &parsed) != nil {
-			continue
+			return
 		}
 		if p := parseClaudePicker(c, parsed); p != nil {
 			picker = p
 		}
 	}
+	if jm.exists && !jm.isDir {
+		parseFile(jsonPath)
+	}
+	var dFiles []claudeFileStamp
+	if dExists {
+		entries, err := os.ReadDir(dDirPath)
+		if err == nil {
+			// os.ReadDir already returns entries sorted alphabetically by filename.
+			for _, ent := range entries {
+				name := ent.Name()
+				if ent.IsDir() || strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".json") {
+					continue
+				}
+				full := filepath.Join(dDirPath, name)
+				fm := fastStat(full)
+				if !fm.exists || fm.isDir {
+					continue
+				}
+				dFiles = append(dFiles, claudeFileStamp{path: full, size: fm.size, modNano: fm.modNano})
+				parseFile(full)
+			}
+		}
+	}
+	rec := &cachedManagedPicker{
+		jsonPath:    jsonPath,
+		jsonExists:  jm.exists,
+		jsonSize:    jm.size,
+		jsonModNano: jm.modNano,
+		dDirPath:    dDirPath,
+		dDirExists:  dExists,
+		dDirModNano: settledModNano(dm.modNano),
+		dFiles:      dFiles,
+		picker:      picker,
+	}
+	managedPickerCacheMu.Lock()
+	if len(managedPickerCache) >= 32 {
+		clear(managedPickerCache)
+	}
+	managedPickerCache[dir] = rec
+	managedPickerCacheMu.Unlock()
 	return picker
 }
 

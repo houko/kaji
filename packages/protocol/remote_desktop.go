@@ -118,9 +118,12 @@ type RemoteDesktopStartRequest struct {
 	MaxHeight int    `json:"maxHeight"`
 	// Quality is the JPEG quality, 1 to 100; 0 is the daemon's default.
 	Quality int `json:"quality,omitempty"`
+	// FitWidth and FitHeight are the size of the client's screen, in its points. With both, the window in front gets that shape and the stream shows it alone, whichever window comes to the front; each gets its place back afterwards. Only with the feature RemoteDesktopFit.
+	FitWidth  int `json:"fitWidth,omitempty"`
+	FitHeight int `json:"fitHeight,omitempty"`
 }
 
-// RemoteDesktopStartResponse names the display the stream shows and the size of its frames.
+// RemoteDesktopStartResponse names the display the stream shows, or the part of it a fitted window covers, and the size of its frames.
 type RemoteDesktopStartResponse struct {
 	StreamID    uint32        `json:"streamId"`
 	Display     RemoteDisplay `json:"display"`
