@@ -12,12 +12,12 @@ Kaji took about 10 GB on a Mac within 15 seconds of its start, 6 GB of it Go mem
 
 Without the wait the call came too early. The copies were still queued for the GPU and nothing was returned.
 
-## Alternatives
+## Alternatives considered
 
 - `debug.SetMemoryLimit` or a lower `GOGC`: they apply to the whole life of the app, and a limit below the live heap makes Go collect without pause.
 - A timer after the loading: how long the GPU takes differs by a factor of ten between computers.
 
-## What is left
+## Consequences
 
 - 3.2 GB of graphics memory, which are the textures. The models hold 506 million pixels, 356 million of them in 20 pieces of furniture with one picture of 3072 and two of 2048 pixels each.
 - 620 MB of decoded pictures, which the scene's assets keep so that another floor opens without decoding them again.

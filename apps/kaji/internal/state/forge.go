@@ -127,7 +127,7 @@ func (s *AppState) RemovePendingAttachment(att protocol.SessionAttachment) {
 
 // EnsureForgeItems loads the composer's forge items for the selected workspace unless they are loaded or loading, or its checkout has no forge.
 func (s *AppState) EnsureForgeItems() {
-	ws := s.SelectedWorkspace()
+	ws := s.GitWorkspace()
 	if ws == nil || s.CurrentForge() == nil {
 		return
 	}
@@ -151,7 +151,7 @@ func (fc *ForgeComposerState) needsLoad(cwd string, now time.Time) bool {
 // RefreshForgeItems loads open issues and change requests of the selected workspace's forge for the composer picker.
 func (s *AppState) RefreshForgeItems() {
 	cl := s.Client()
-	ws := s.SelectedWorkspace()
+	ws := s.GitWorkspace()
 	if cl == nil || ws == nil {
 		return
 	}
@@ -168,7 +168,7 @@ func (s *AppState) RefreshForgeItems() {
 		items, err := cl.SearchForgeItems(ctx, protocol.ForgeSearchRequest{Cwd: cwd, Limit: 30})
 		s.Scope.Post(func() {
 			s.ForgeComposer.Loading.Set(false)
-			if ws := s.SelectedWorkspace(); ws == nil || ws.Cwd != cwd {
+			if ws := s.GitWorkspace(); ws == nil || ws.Cwd != cwd {
 				return
 			}
 			if err != nil {
@@ -205,7 +205,7 @@ func (s *AppState) ScheduleForgeAutoAttach() {
 
 func (s *AppState) runForgeAutoAttach() {
 	fc := s.ForgeComposer
-	ws := s.SelectedWorkspace()
+	ws := s.GitWorkspace()
 	cl := s.Client()
 	if ws == nil || cl == nil {
 		return
@@ -254,7 +254,7 @@ func (s *AppState) runForgeAutoAttach() {
 				if err != nil || item == nil || fc.cwd != cwd || fc.removed[key] {
 					return
 				}
-				if ws := s.SelectedWorkspace(); ws == nil || ws.Cwd != cwd {
+				if ws := s.GitWorkspace(); ws == nil || ws.Cwd != cwd {
 					return
 				}
 				// Only attach refs still in the draft when the lookup returns.
@@ -311,7 +311,7 @@ func (s *AppState) SessionPRRefsFor(sessionID string) []protocol.SessionPRRef {
 // forgeWrite runs a change request write against the selected workspace's checkout and reports the outcome to done on the UI thread.
 func (s *AppState) forgeWrite(op func(ctx context.Context, cwd string) error, done func(error)) {
 	cl := s.Client()
-	ws := s.SelectedWorkspace()
+	ws := s.GitWorkspace()
 	if cl == nil || ws == nil {
 		done(fmt.Errorf("not connected to a daemon"))
 		return
