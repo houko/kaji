@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"net/http"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -150,10 +151,12 @@ type BootOptions struct {
 	LocalHomeDir      string
 	LocalListenAddr   string
 	SeedDemo          bool
-	InitialAppearance string        // optional override: "light" | "dark"
-	SkipFirstRun      bool          // never open onboarding or the what's-new sheet (tests and secondary windows)
-	Tailnet           *tailnet.Node // a secondary window shares the first window's node: two nodes cannot run on one saved identity
-	CacheViewedFiles  bool          // keep viewed files for offline reading on a desktop build too; phones always do
+	InitialAppearance string           // optional override: "light" | "dark"
+	SkipFirstRun      bool             // never open onboarding or the what's-new sheet (tests and secondary windows)
+	Tailnet           *tailnet.Node    // a secondary window shares the first window's node: two nodes cannot run on one saved identity
+	CacheViewedFiles  bool             // keep viewed files for offline reading on a desktop build too; phones always do
+	Cloudflare        *CloudflareLogin // a secondary window shares the first window's, so signing out in one signs out in all
+	CloudflareHTTP    *http.Client     // sends the requests to Cloudflare, for tests that answer them in the process
 }
 
 // AppState is the central reactive state graph for the entire Kaji NSGo app.
@@ -524,6 +527,9 @@ type AppState struct {
 
 	// Remote desktop: this device's view of the active host's screen, and who controls the active host
 	RemoteDesktop *RemoteDesktopState
+
+	// Cloudflare is the page with the Cloudflare console, nil where the build has none: every entry asks
+	Cloudflare *CloudflareState
 
 	// Workspace cleanup (Fleet > Cleanup)
 	Cleanup *WorkspaceCleanupState
@@ -951,6 +957,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.Translations = newTranslationsState(cx, s)
 	s.initSessionSplit(cx)
 	s.initLocalUpdate(cx)
+	s.initCloudflare(cx)
 	s.initLocalVoice(cx)
 	if opts.Tailnet == nil {
 		s.Live = newLiveState(cx, s)
