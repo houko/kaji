@@ -632,6 +632,33 @@ func (s *AppState) LoadACPCatalog(done func([]protocol.ACPCatalogEntry, error)) 
 	}()
 }
 
+// AddProviderAccount adds a further account of an agent under name. done gets the provider it became, once the list of providers has it, on the UI thread.
+func (s *AppState) AddProviderAccount(agent, name string, done func(provider string, err error)) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	reads := s.providerReads
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		res, err := cl.AddProviderAccount(ctx, agent, name)
+		var list []protocol.ProviderSnapshotEntry
+		if err == nil {
+			list, err = cl.ListProviders(ctx)
+		}
+		s.Scope.Post(func() {
+			if s.Client() == cl && res.Provider != "" {
+				s.applyDaemonConfigRead(res.Config)
+			}
+			if s.Client() == cl && err == nil {
+				s.setProviders(list, reads)
+			}
+			done(res.Provider, err)
+		})
+	}()
+}
+
 // AddACPPreset adds an ACP preset as a provider; done runs on the UI thread.
 func (s *AppState) AddACPPreset(id string, done func(error)) {
 	cl := s.Client()

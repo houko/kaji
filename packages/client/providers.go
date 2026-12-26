@@ -88,6 +88,13 @@ func (c *Client) ListACPCatalog(ctx context.Context) ([]protocol.ACPCatalogEntry
 	return out, err
 }
 
+// AddProviderAccount adds a further account of an agent and returns the provider it became.
+func (c *Client) AddProviderAccount(ctx context.Context, provider, name string) (protocol.ProviderAccountAddResult, error) {
+	var out protocol.ProviderAccountAddResult
+	err := c.Call(ctx, protocol.MsgProviderAccountAddReq, protocol.ProviderAccountAddRequest{Provider: provider, Name: name}, &out)
+	return out, err
+}
+
 // AddACPCatalogEntry adds an ACP preset as a provider and returns the saved daemon config.
 func (c *Client) AddACPCatalogEntry(ctx context.Context, id string) (protocol.DaemonConfig, error) {
 	var out protocol.DaemonConfig

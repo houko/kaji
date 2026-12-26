@@ -434,6 +434,7 @@ func TestKajiProviderLogosDark(t *testing.T)           { settings.ProviderLogosD
 func TestKajiAgentSetup(t *testing.T)                  { settings.KajiAgentSetup(t) }
 func TestKajiAgentKeyStaysWithItsService(t *testing.T) { settings.KajiAgentKeyStaysWithItsService(t) }
 func TestNSGoBotSetup(t *testing.T)                    { settings.NSGoBotSetup(t) }
+func TestAgentAccount(t *testing.T)                    { settings.AgentAccount(t) }
 func TestSettingsHidesTheSidebar(t *testing.T)         { settings.SettingsHidesTheSidebar(t) }
 func TestKajiSettingsSayWhatHappened(t *testing.T)     { settings.SettingsSayWhatHappened(t) }
 

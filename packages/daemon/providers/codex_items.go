@@ -4,7 +4,6 @@ package providers
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -13,17 +12,13 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// codexSessionsDir is where Codex keeps its rollout files.
-func codexSessionsDir() (string, error) {
-	home := os.Getenv("CODEX_HOME")
-	if home == "" {
-		user, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		home = filepath.Join(user, ".codex")
+// codexSessionsDir is where Codex keeps its rollout files when it runs with env.
+func codexSessionsDir(env map[string]string) (string, error) {
+	dir, err := configDir("codex", ".codex", env)
+	if err != nil {
+		return "", err
 	}
-	return filepath.Join(home, "sessions"), nil
+	return filepath.Join(dir, "sessions"), nil
 }
 
 // codexThreadID is the thread a stored session id means. Codex resumes a thread by its UUID and names the thread's file rollout-<time>-<UUID>; Kaji used to store that name for imported sessions.

@@ -4,6 +4,7 @@ package usage
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -74,6 +75,7 @@ type Service struct {
 	// accounts holds, by provider, a fingerprint of the credentials the cached reading was made with. A provider without one says nothing about its account, so its reading is never kept past a failed one.
 	accounts map[string]string
 	// keychainBlocked holds the keychain items the system would not hand over without asking the user.
+	furtherAccounts func() []Account
 	keychainBlocked map[string]bool
 	// flight joins requests for the same reading, and collecting lets one reading run at a time.
 	flight     singleflight.Group
@@ -99,6 +101,21 @@ func (s *Service) SetPluginFilter(fn func(pluginID string) bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.pluginFilter = fn
+}
+
+// Account is a further account of an agent, whose quota is read beside that of the agent's default one.
+type Account struct {
+	Provider string // the profile that signs in to it
+	Agent    string // "claude" or "codex"
+	Label    string
+	Dir      string // where the agent keeps the account
+}
+
+// SetAccounts installs what lists the further accounts.
+func (s *Service) SetAccounts(fn func() []Account) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.furtherAccounts = fn
 }
 
 // SetExternalSources installs plugin-contributed usage sources, collected after the built-in ones.
@@ -271,8 +288,12 @@ func (s *Service) collect(ctx context.Context, forceRefresh bool) []protocol.Usa
 		timeout time.Duration
 	}
 	collectors := []collector{
-		{pluginID: "claude-usage-source", fn: func(c context.Context) reading { return s.probeClaude(c, localByProv["claude"], forceRefresh) }},
-		{pluginID: "codex-usage-source", fn: func(c context.Context) reading { return s.probeCodex(c, localByProv["codex"]) }},
+		{pluginID: "claude-usage-source", fn: func(c context.Context) reading {
+			return s.probeClaude(c, Account{Provider: "claude", Label: "Claude Code"}, localByProv["claude"], forceRefresh)
+		}},
+		{pluginID: "codex-usage-source", fn: func(c context.Context) reading {
+			return s.probeCodex(c, Account{Provider: "codex", Label: "OpenAI Codex"}, localByProv["codex"])
+		}},
 		{pluginID: "cursor-usage-source", fn: func(c context.Context) reading { return s.probeCursor(c, localByProv["cursor"], forceRefresh) }},
 		{pluginID: "kimi-usage-source", fn: func(c context.Context) reading { return s.probeKimi(c, localByProv["kimi"]) }},
 		{pluginID: "opencode-go-usage-source", fn: func(c context.Context) reading { return s.probeOpenCodeGo(c, localByProv["opencode"]) }},
@@ -284,6 +305,20 @@ func (s *Service) collect(ctx context.Context, forceRefresh bool) []protocol.Usa
 		{pluginID: "antigravity-provider", fn: func(c context.Context) reading {
 			return s.probeAntigravity(c, localByProv["antigravity"], forceRefresh)
 		}, timeout: 10 * time.Second},
+	}
+
+	s.mu.RLock()
+	further := s.furtherAccounts
+	s.mu.RUnlock()
+	if further != nil {
+		for _, a := range further() {
+			switch a.Agent {
+			case "claude":
+				collectors = append(collectors, collector{pluginID: "claude-usage-source", fn: func(c context.Context) reading { return s.probeClaude(c, a, localByProv[a.Provider], forceRefresh) }})
+			case "codex":
+				collectors = append(collectors, collector{pluginID: "codex-usage-source", fn: func(c context.Context) reading { return s.probeCodex(c, a, localByProv[a.Provider]) }})
+			}
+		}
 	}
 
 	var active []collector
@@ -493,15 +528,27 @@ func baseSnap(id, label string, agg localAgg) reading {
 	}}
 }
 
-func (s *Service) probeClaude(ctx context.Context, agg localAgg, force bool) reading {
-	snap := baseSnap("claude", "Claude Code", agg)
+// claudeKeychainService is the keychain item of Claude Code's sign-in. An account in a folder of its own has its own item, named after the folder.
+func claudeKeychainService(dir string) string {
+	const service = "Claude Code-credentials"
+	if dir == "" {
+		return service
+	}
+	sum := sha256.Sum256([]byte(dir))
+	return service + "-" + hex.EncodeToString(sum[:4])
+}
+
+func (s *Service) probeClaude(ctx context.Context, a Account, agg localAgg, force bool) reading {
+	snap := baseSnap(a.Provider, a.Label, agg)
 	var credBytes []byte
-	home, _ := os.UserHomeDir()
-	if b, err := os.ReadFile(filepath.Join(home, ".claude", ".credentials.json")); err == nil && len(b) > 0 {
-		credBytes = b
+	if a.Dir == "" {
+		home, _ := os.UserHomeDir()
+		if b, err := os.ReadFile(filepath.Join(home, ".claude", ".credentials.json")); err == nil && len(b) > 0 {
+			credBytes = b
+		}
 	}
 	if len(credBytes) == 0 {
-		if kc := s.keychain(ctx, "Claude Code-credentials", "", force); kc != "" {
+		if kc := s.keychain(ctx, claudeKeychainService(a.Dir), "", force); kc != "" {
 			credBytes = []byte(kc)
 		}
 	}
@@ -567,16 +614,16 @@ func (s *Service) probeClaude(ctx context.Context, agg localAgg, force bool) rea
 	return snap
 }
 
-func (s *Service) probeCodex(ctx context.Context, agg localAgg) reading {
-	snap := baseSnap("codex", "OpenAI Codex", agg)
-	codexHome := os.Getenv("CODEX_HOME")
+func (s *Service) probeCodex(ctx context.Context, a Account, agg localAgg) reading {
+	snap := baseSnap(a.Provider, a.Label, agg)
+	codexHome := cmp.Or(a.Dir, os.Getenv("CODEX_HOME"))
 	if codexHome == "" {
 		home, _ := os.UserHomeDir()
 		codexHome = filepath.Join(home, ".codex")
 	}
 	b, err := os.ReadFile(filepath.Join(codexHome, "auth.json"))
 	if err != nil {
-		if os.Getenv("OPENAI_API_KEY") != "" {
+		if a.Dir == "" && os.Getenv("OPENAI_API_KEY") != "" {
 			snap.Status = "ok"
 			snap.Plan = "OPENAI_API_KEY"
 			snap.Metrics = localMetrics(agg)

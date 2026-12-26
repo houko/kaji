@@ -3,6 +3,10 @@
 package server
 
 import (
+	"cmp"
+	"slices"
+
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/usage"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -13,7 +17,21 @@ func (d *Daemon) wireLiveUsage() {
 	d.usage.SetBinaryLookup(func(name string) string {
 		return d.cfgMgr.Config().Providers[providerByCommand[name]].BinaryPath
 	})
-	d.sessions.SetUsageObserver(func(_ string, obs usage.Observation) {
+	d.usage.SetAccounts(func() []usage.Account {
+		var out []usage.Account
+		for id, conf := range d.cfgMgr.Config().Providers {
+			if dir := providers.AccountDir(conf); dir != "" && !conf.Disabled {
+				out = append(out, usage.Account{Provider: id, Agent: conf.Extends, Label: cmp.Or(conf.Label, id), Dir: dir})
+			}
+		}
+		slices.SortFunc(out, func(a, b usage.Account) int { return cmp.Compare(a.Provider, b.Provider) })
+		return out
+	})
+	d.sessions.SetUsageObserver(func(sessionID string, obs usage.Observation) {
+		// An agent reports the usage of the account it is signed in to.
+		if s, ok := d.sessions.Get(sessionID); ok && providers.AccountDir(d.cfgMgr.Config().Providers[s.Provider]) != "" {
+			obs.Provider = s.Provider
+		}
 		if snap, ok := d.usage.Observe(obs); ok {
 			d.broadcastSessionEvent(protocol.MsgUsageUpdateEvent, snap)
 		}

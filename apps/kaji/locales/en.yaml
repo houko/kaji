@@ -9069,6 +9069,18 @@ nsgoBotAccessHint:
   message: "Paste what this prints on the bot's computer: {command}"
 nsgoBotAccessKept:
   message: "Leave empty to keep the saved code"
+agentAccount:
+  message: "Account"
+agentAccountAnother:
+  message: "Add another account"
+agentAccountName:
+  message: "Name"
+agentAccountHint:
+  message: "It signs in on its own, with its own settings and conversations."
+agentAccountAdd:
+  message: "Add"
+agentAccountFolder:
+  message: "Folder"
 shellAgentNoBot:
   message: "Set up the connection to your NSGo Bot in Provider settings, then refresh."
 forgeCliNotInstalled:
