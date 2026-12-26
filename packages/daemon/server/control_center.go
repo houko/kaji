@@ -359,7 +359,6 @@ func (c *controlCenter) sendLocked(h *controlHost, ev protocol.HookEvent) {
 	if ev.Session != nil {
 		ev.TaskKey = c.taskOfLocked(h.serverID, ev.Session.ID)
 	}
-	ev.State, ev.PreviousState = protocol.ControlState(ev.State), protocol.ControlState(ev.PreviousState)
 	c.sender.Emit(ev)
 }
 
@@ -538,7 +537,7 @@ func (c *controlCenter) reconcileLocked(h *controlHost, res protocol.ControlWatc
 			ev.Type = protocol.HookSessionFailed
 			c.emitLocked(h, ev)
 		}
-		if known && s.State == protocol.HookStateIdle {
+		if known && s.State == protocol.HookStateDone {
 			ev.Type = protocol.HookSessionIdle
 			c.emitLocked(h, ev)
 		}
@@ -635,11 +634,7 @@ func (c *controlCenter) status(ctx context.Context) protocol.ControlStatus {
 	}
 	for _, h := range c.hostsLocked() {
 		out := protocol.ControlHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Error: h.err, Load: h.load}
-		out.Sessions = make([]protocol.ControlSession, 0, len(h.sessions))
-		for _, s := range h.sessions {
-			s.State = protocol.ControlState(s.State)
-			out.Sessions = append(out.Sessions, s)
-		}
+		out.Sessions = slices.AppendSeq(make([]protocol.ControlSession, 0, len(h.sessions)), maps.Values(h.sessions))
 		slices.SortFunc(out.Sessions, func(a, b protocol.ControlSession) int { return cmp.Compare(a.ID, b.ID) })
 		out.Placement = placement(h)
 		st.Hosts = append(st.Hosts, out)
@@ -676,7 +671,9 @@ func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 	for _, h := range c.hostsLocked() {
 		sum := protocol.ControlDigestHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Error: h.err, Load: h.load, Placement: placement(h), Sessions: map[string]int{}}
 		for _, s := range h.sessions {
-			sum.Sessions[protocol.ControlState(s.State)]++
+			if !protocol.SessionStateFinished(s.State) {
+				sum.Sessions[s.State]++
+			}
 		}
 		out.Hosts = append(out.Hosts, sum)
 	}

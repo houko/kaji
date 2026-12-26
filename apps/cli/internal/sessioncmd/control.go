@@ -61,14 +61,24 @@ func newControlStatusCmd() *cobra.Command {
 				pages := cmdutil.ControlPages(ctx, cl)
 				cmdutil.PrintOutput(controlStatus{st, pages}, func() {
 					hosts := make([]protocol.ControlDigestHost, 0, len(st.Hosts))
+					var kept [][]string
 					for _, h := range st.Hosts {
 						sum := protocol.ControlDigestHost{Name: h.Name, Online: h.Online, Error: h.Error, Load: h.Load, Placement: h.Placement, Sessions: map[string]int{}}
 						for _, s := range h.Sessions {
-							sum.Sessions[s.State]++
+							if !protocol.SessionStateFinished(s.State) {
+								sum.Sessions[s.State]++
+							}
+							if s.Kept != nil {
+								kept = append(kept, []string{s.ID, cmdutil.OrDash(cmdutil.OneLine(s.Title, 40)), h.Name, s.Kept.Text()})
+							}
 						}
 						hosts = append(hosts, sum)
 					}
 					printControl(hosts, st.Tasks, st.NeedsInput)
+					if len(kept) > 0 {
+						fmt.Println("\nFinished sessions that are kept:")
+						cmdutil.PrintTable([]string{"SESSION", "TITLE", "HOST", "KEPT FOR"}, kept)
+					}
 					printRepositories(st.Repositories)
 					switch {
 					case !st.Webhook:
