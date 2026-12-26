@@ -15,7 +15,9 @@ A `kaji` binary that is an older release than the build its daemon was updated t
 - **Whose file**: on Unix the selection and the binary must belong to the user or root. Otherwise `--home` with the folder of someone else would run a program they chose.
 - **Never forwarded**: `daemon run`, the workers and shims (commands that start with `_`) and `rollout apply`, because they are the binary they were started as; and `daemon service`, because a service file must not name a build that `PruneVersions` removes later.
 - **`KAJI_NO_FORWARD=1`** runs the called binary itself. The binary removes it from its environment, so daemons and sessions do not inherit it. SSH host setup sets it where it asks a binary for its version or starts the version it just installed, and `kaji ui` where it reads the build of an app bundle. The name is a contract with the CLIs on other hosts and must stay.
-- **`kaji daemon status`** shows one `Version:` when both agree. Otherwise it shows `Daemon:` and `CLI:` and why they differ. The JSON output is unchanged.
+- **`kaji daemon status`** shows one `Version:` when both agree. Otherwise one line has both and the command that makes them one. The JSON output is unchanged.
+
+A command in `~/.local/bin` is also [linked to the daemon's build](2026-12-26-the-kaji-command-is-a-link-to-the-daemons-build.md), which covers development builds and other homes. Forwarding is for a `kaji` anywhere else.
 
 ## Alternatives considered
 

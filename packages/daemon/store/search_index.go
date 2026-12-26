@@ -908,9 +908,10 @@ func (s *Store) searchTextFTSSingle(q SearchTextQuery, trigram string, limit int
 	var hits []rawHit
 	var titled map[string]struct{}
 
+	var h rawHit
+	scanArgs := []any{&h.sessionID, &h.seq, &h.kind, &h.ts}
 	for rows.Next() {
-		var h rawHit
-		if err := rows.Scan(&h.sessionID, &h.seq, &h.kind, &h.ts); err != nil {
+		if err := rows.Scan(scanArgs...); err != nil {
 			return nil, false, err
 		}
 		if singleSession != "" {

@@ -14,6 +14,34 @@ import (
 
 const sessionPreferencesKey = "session-preferences"
 
+// sessionPreferencesRaw returns the pre-marshaled JSON of the current stored session preferences
+// when cached, avoiding per-request json.Marshal reflection on MsgSessionPreferencesGetReq.
+func (d *Daemon) sessionPreferencesRaw() (json.RawMessage, error) {
+	d.preferencesMu.Lock()
+	if d.preferencesLoaded && d.preferencesStored && len(d.preferencesRaw) > 0 {
+		raw := d.preferencesRaw
+		d.preferencesMu.Unlock()
+		return raw, nil
+	}
+	d.preferencesMu.Unlock()
+	prefs, err := d.sessionPreferences(nil)
+	if err != nil {
+		return nil, err
+	}
+	d.preferencesMu.Lock()
+	if d.preferencesStored && len(d.preferencesRaw) > 0 {
+		raw := d.preferencesRaw
+		d.preferencesMu.Unlock()
+		return raw, nil
+	}
+	d.preferencesMu.Unlock()
+	b, err := json.Marshal(prefs)
+	if err != nil {
+		return nil, err
+	}
+	return json.RawMessage(b), nil
+}
+
 // Serialize changes on the host so concurrent edits from paired clients cannot replace unrelated choices. Background services keep their separately configured defaults.
 func (d *Daemon) sessionPreferences(change *protocol.SessionPreferenceChange) (protocol.SessionPreferences, error) {
 	d.preferencesMu.Lock()
@@ -39,6 +67,9 @@ func (d *Daemon) sessionPreferences(change *protocol.SessionPreferenceChange) (p
 				return protocol.SessionPreferences{}, err
 			}
 			d.preferencesCached = prefs
+			if encoded, merr := json.Marshal(prefs); merr == nil {
+				d.preferencesRaw = json.RawMessage(encoded)
+			}
 			d.preferencesStored = true
 		} else {
 			cfg := d.cfgMgr.Config()
@@ -47,6 +78,7 @@ func (d *Daemon) sessionPreferences(change *protocol.SessionPreferenceChange) (p
 				prefs.ProviderPreferences = map[string]protocol.ProviderPreference{cfg.DefaultProvider: {Model: cfg.DefaultModel}}
 			}
 			d.preferencesStored = false
+			d.preferencesRaw = nil
 		}
 		d.preferencesLoaded = true
 	}
@@ -80,9 +112,10 @@ func (d *Daemon) sessionPreferences(change *protocol.SessionPreferenceChange) (p
 		return prefs, err
 	}
 	d.preferencesCached = next
+	d.preferencesRaw = json.RawMessage(encoded)
 	d.preferencesLoaded = true
 	d.preferencesStored = true
-	d.broadcastSessionEvent(protocol.MsgSessionPreferencesEvent, next)
+	d.broadcastSessionEvent(protocol.MsgSessionPreferencesEvent, d.preferencesRaw)
 	return next, nil
 }
 

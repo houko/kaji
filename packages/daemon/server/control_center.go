@@ -56,6 +56,9 @@ type controlCenter struct {
 	hostByServerID map[string]*controlHost // reverse index: serverID -> *controlHost
 	tasks          map[string]store.ControlTask
 	taskBySession  map[[2]string]string // reverse index: [serverID, sessionID] -> task key
+	taskOrder      []string             // cached task keys sorted by (RegisteredAt, Key)
+	taskOrderValid bool
+	taskOrderCount int
 	// keys serializes what is done to one task; a lock is a full channel.
 	keys map[string]chan struct{}
 	// nextDigest is zero while no digest is due.

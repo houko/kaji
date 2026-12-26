@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/coder/websocket v1.8.17
 	github.com/google/uuid v1.6.0
-	github.com/nsgo-dev/nsgo-deployer v0.1.1-0.20261226000620-d4103227da37
+	github.com/nsgo-dev/nsgo-deployer v0.2.0
 	github.com/yldm-ai/kaji/packages/daemon v0.0.0
 	github.com/yldm-ai/kaji/packages/protocol v0.0.0
 	github.com/yldm-ai/kaji/packages/relay v0.0.0
@@ -117,7 +117,7 @@ require (
 	github.com/joho/godotenv v1.5.1 // indirect
 	github.com/jsimonetti/rtnetlink v1.4.2 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
-	github.com/klauspost/compress v1.20.2 // indirect
+	github.com/klauspost/compress v1.20.3 // indirect
 	github.com/kovidgoyal/go-parallel v1.1.1 // indirect
 	github.com/kovidgoyal/go-shm v1.0.0 // indirect
 	github.com/kovidgoyal/imaging v1.11.0 // indirect

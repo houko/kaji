@@ -33,6 +33,7 @@ func TestKajiAcceptDeploy(t *testing.T)                 { acceptance.AcceptDeplo
 func TestKajiAcceptDeployGoesOn(t *testing.T)           { acceptance.AcceptDeployGoesOn(t) }
 func TestKajiAcceptDeployFound(t *testing.T)            { acceptance.AcceptDeployFound(t) }
 func TestKajiAcceptDeployStops(t *testing.T)            { acceptance.AcceptDeployStops(t) }
+func TestKajiAcceptDeployTakeOver(t *testing.T)         { acceptance.AcceptDeployTakeOver(t) }
 func TestKajiAcceptDeployFile(t *testing.T)             { acceptance.AcceptDeployFile(t) }
 func TestKajiAcceptDeployPhone(t *testing.T)            { acceptance.AcceptDeployPhone(t) }
 func TestKajiAcceptModals(t *testing.T)                 { acceptance.AcceptModals(t) }
@@ -122,6 +123,7 @@ func TestKajiComposerPowerTools(t *testing.T)      { chat.ComposerPowerTools(t) 
 func TestKajiSendLater(t *testing.T)               { chat.SendLater(t) }
 func TestKajiAttachmentsSentAlone(t *testing.T)    { chat.AttachmentsSentAlone(t) }
 func TestKajiComposerPictures(t *testing.T)        { chat.ComposerPictures(t) }
+func TestKajiLargeComposer(t *testing.T)           { chat.LargeComposer(t) }
 func TestKajiComposerPromptLinks(t *testing.T)     { chat.ComposerPromptLinks(t) }
 func TestKajiPictureMarkup(t *testing.T)           { chat.PictureMarkup(t) }
 func TestKajiNativeCompaction(t *testing.T)        { chat.NativeCompaction(t) }

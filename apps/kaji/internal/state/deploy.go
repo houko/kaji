@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -45,8 +46,8 @@ const configureDeployPrompt = `Write ` + protocol.DeployFile + ` at the root of 
 
 ` + DeployExample + `
 - Find out from the repository how the project is built into a container image, which port it listens on and which page says that it is up. Ask me for what you cannot find out, such as the image, the server and the domain. Do not invent them.
-- app also takes healthPath, env and secrets. secrets lists only names: never write a value, a password or a token into the file. Tell me which ones to add under Secrets instead.
-- Each target has exactly one of dockerhost (host, user, domains), fly (org, region, public), k8s (context, namespace) and railway (project, environment). https://nsgo.dev/deployer/docs/ lists every setting, and an unknown one is an error.
+- app also takes healthPath, command, releaseCommand, env and secrets. command and releaseCommand are lists with one argument per element. releaseCommand runs once before each new version starts, such as to migrate a database, so it has to be safe to repeat. secrets lists only names: never write a value, a password or a token into the file. Tell me which ones to add under Secrets instead.
+- Each target has exactly one of dockerhost (host, user, domains), fly (org, region, public), k8s (context, namespace), railway (project, environment) and argocd (repository, application). Use argocd if Argo CD deploys the app already: it changes only the image in the Git repository that Argo CD reads. Two targets need different names only if they are the same place: any two on Fly.io, the same Kubernetes context and namespace, the same Railway project and environment, or the same Docker server. Then set name on one of them. Otherwise leave name out, because a new name for an app that is deployed already makes a second one. With argocd, give each target its own application. https://nsgo.dev/deployer/docs/ lists every setting, and an unknown one is an error.
 
 Do not deploy anything. I check the plan and apply it myself.`
 
@@ -82,7 +83,7 @@ type DeployPlace struct{ HostID, WorkspaceID string }
 
 // DeployChoice is a target as it was listed when the user picked it.
 type DeployChoice struct {
-	App string
+	App string // what the app is called there
 	protocol.DeployTarget
 }
 
@@ -249,7 +250,7 @@ func (d *DeployState) Follow(place DeployPlace, project protocol.DeployProject) 
 			return
 		}
 		applies = slices.DeleteFunc(applies, func(a protocol.DeployApply) bool {
-			return a.Plan.App != project.App || !slices.Contains(project.Targets, a.Target)
+			return a.Plan.App != project.AppName(a.Target) || !slices.Contains(project.Targets, a.Target)
 		})
 		d.app.Scope.Post(func() { d.app.Scope.Untrack(func() { d.follow(place, applies) }) })
 	}()
@@ -307,6 +308,9 @@ func (d *DeployState) bind(place DeployPlace, choice DeployChoice) *DeployView {
 	v.scope.Run(func() { v.unseen = core.NewSignal(v.scope, false) })
 	v.Model = deployview.Bind(v.scope, &deployTarget{client.NewDeployTarget(v.connect, place.WorkspaceID, choice.DeployTarget), v}, deployer.App{Name: choice.App})
 	v.Model.Destination = choice.Destination
+	v.Model.TakeOver = func(context.Context) (deployer.Target, error) {
+		return &deployTarget{client.NewDeployTakeOver(v.connect, place.WorkspaceID, choice.DeployTarget), v}, nil
+	}
 	return v
 }
 
@@ -354,6 +358,13 @@ func (v *DeployView) ended(err error) {
 	if notStopped {
 		toast.Type, toast.Title = ui.ToastError, locales.DeployNotStopped(app.Scope)
 		toast.Description += "\n" + locales.DeployNotStoppedDetail(app.Scope)
+	} else if errors.Is(err, deployer.ErrPending) {
+		toast.Title = locales.DeployPending(app.Scope)
+		// Apply puts the changes it made around the reason.
+		if made, ok := errors.AsType[*deployer.ApplyError](err); ok {
+			err = made.Err
+		}
+		toast.Description += "\n" + strings.TrimSuffix(err.Error(), ": "+deployer.ErrPending.Error())
 	} else if err != nil {
 		toast.Type, toast.Title = ui.ToastError, locales.DeployNotApplied(app.Scope)
 		// Stopped by the user, who knows why.
@@ -397,7 +408,7 @@ func (t *deployTarget) watched(p *deployer.Plan, err error) (*deployer.Plan, err
 
 // watched is a plan whose apply ends only when the user stops it, and whose end the user hears of.
 func (v *DeployView) watched(p *deployer.Plan) *deployer.Plan {
-	return deployer.NewPlan(p.Changes, p.Warnings, func(ctx context.Context, emit func(deployer.Event)) error {
+	out := deployer.NewPlan(p.Changes, p.Warnings, func(ctx context.Context, emit func(deployer.Event)) error {
 		run, stop := context.WithCancel(context.WithoutCancel(ctx))
 		defer stop()
 		// ctx ends when the user presses Stop and also when the app quits, which leaves the deploy to a daemon that goes on. By then the view's scope takes no more work. The daemon that ends with the app stops the deploy, so the user is asked before (DeploysStoppedByQuit).
@@ -411,4 +422,6 @@ func (v *DeployView) watched(p *deployer.Plan) *deployer.Plan {
 		}
 		return err
 	})
+	out.NotRunning = p.NotRunning
+	return out
 }

@@ -138,12 +138,14 @@ deployFileFailed:
   message: "无法读取部署目标"
 deployChooseTarget:
   message: "把 {app} 部署到哪里？"
+deployChooseTargetUnnamed:
+  message: "部署到哪里？"
 deployChangeTarget:
   message: "选择其他目标"
 deployEmptyTitle:
   message: "{file} 说明这个项目部署到哪里"
 deployEmptyDetail:
-  message: "它写明要运行的容器镜像和目标：Kubernetes、Fly.io、Railway，或装有 Docker 的自有服务器。密码放在“密钥”里。"
+  message: "它写明要运行的容器镜像和目标：Kubernetes、Fly.io、Railway、装有 Docker 的自有服务器，或 Argo CD 部署所用的 Git 仓库。密码放在“密钥”里。"
 deployConfigure:
   message: "让会话来写"
 deployCopyExample:
@@ -152,6 +154,8 @@ deployApplied:
   message: "变更已应用"
 deployNotApplied:
   message: "未能完成变更"
+deployPending:
+  message: "尚未部署"
 deployNotStopped:
   message: "部署可能仍在进行"
 deployNotStoppedDetail:
@@ -488,6 +492,10 @@ composerVoiceStop:
   message: 停止语音
 composerMicHint:
   message: "听写 · 长按进入语音对话"
+composerLarge:
+  message: "用大输入框书写"
+composerSmall:
+  message: "恢复输入框大小"
 composerSessionConfig:
   message: "会话配置"
 composerCommands:

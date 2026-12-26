@@ -4,9 +4,13 @@
 
 Agents you manage are now called sessions.
 
+- On Linux, a connection to Kaji on the same computer no longer slows to a crawl now and then while a long chat loads.
 - `kaji demo` always starts with its sample work; it sometimes showed none.
+- The status page of a daemon starts with the slots that are free right now, and every computer says in plain words what limits it and what to do; the control page names the resource a computer is short of.
+- On macOS and Linux, the `kaji` command in `~/.local/bin` becomes the daemon's version each time the daemon is updated or starts, `kaji --version` works, and when the versions still differ one line says which command makes them the same.
 - The recap of a session you come back to begins with what you asked for in the first place.
 - Text selected in a terminal can be quoted in your message, from the terminal's menu or with the Quote button.
+- Each cloud provider has its own daily budget, 30 USD unless you change it, which `kaji cloud list` shows; Google Cloud nodes now show their price for small shared-core machines too, start in Tokyo by default and can use images of your own.
 - On Linux, Kaji now also keeps a server without a desktop from going to sleep by itself when you reach it over SSH, and it no longer claims to keep the computer awake when the system refused or a desktop can still put it to sleep.
 - Automatic placement and swarms also use connected computers that do not have the project yet: the computer clones it first, with its own access to the repository.
 - A daemon that runs as a service finds agents installed in `~/.local/bin`, `~/.opencode/bin`, Homebrew and similar folders instead of showing them as not installed.
@@ -90,6 +94,7 @@ Agents you manage are now called sessions.
 - The "Orbit arcade" model can be built with newer versions of Kiln too.
 - In a workspace on a plain folder you choose which of its git repositories Changes, Git and the header work with, and each action stays in the repository it was started in.
 - The new Deploy tab deploys a workspace to Kubernetes, Fly.io, Railway or your own Docker server, and shows every change before it is made.
+- Deploys also work with Argo CD, can take over an app that something else created, run a command such as a database migration before a new version starts, and set the start command and the name of the app for each target; two deploys to one Docker server at the same time no longer make one of the apps unreachable.
 - Settings > Providers says which agents have a newer version, also those installed with npm, Homebrew, uv or pipx, and updates them all with one press; `kaji provider update --all` does the same.
 - The Deploy tab picks up a deploy that is still running after you quit and reopen the app, or that was started elsewhere: it shows the progress from the beginning and can stop it.
 - Sessions that start at the same moment no longer fail because git was still adding the worktree of another one.
@@ -132,6 +137,7 @@ Agents you manage are now called sessions.
 - Sending from a phone includes the word the keyboard is still composing, and quick replies speak the app's language and ask before they replace a draft.
 - A turn that makes the same call 20 times in a row with the same result is stopped instead of running on; `turn_repeat_calls` in the daemon's settings changes the number, and 0 turns it off.
 - "Send later" in the Send menu keeps a message and sends it to the session at the time you choose, even with the app closed; `kaji session later` does the same on the command line.
+- A button beside Send opens the message box to most of the window for a long message, where Return starts a new line; Escape makes it small again.
 - Settings > General can start Kaji when you log in to your computer.
 - Appearance has a code font for files, diffs, code in replies and terminals, and a wide or full width for conversations; the file editor now also follows the code size.
 - A `localhost` link in a reply, a document or a terminal of another computer opens the page of that computer in Kaji's browser, the menu of a web link offers both browsers, and in Kaji's browser links for a new window get a tab and downloads go to your downloads folder.

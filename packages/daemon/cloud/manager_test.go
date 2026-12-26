@@ -3,6 +3,7 @@
 package cloud
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -38,6 +39,8 @@ type world struct {
 	createTime time.Duration
 	unlisted   bool // the provider does not list its machines yet
 
+	config  map[string]protocol.CloudProviderConfig
+	charges map[string]store.CloudCharge
 	records map[string]store.CloudNodeRecord
 	saveErr error
 	secrets map[string]string
@@ -57,7 +60,7 @@ type world struct {
 }
 
 func newWorld() *world {
-	return &world{machines: map[string]string{}, records: map[string]store.CloudNodeRecord{}, secrets: map[string]string{}, hosts: map[string]string{}, quiet: 1 << 30}
+	return &world{machines: map[string]string{}, records: map[string]store.CloudNodeRecord{}, charges: map[string]store.CloudCharge{}, secrets: map[string]string{}, hosts: map[string]string{}, quiet: 1 << 30}
 }
 
 func (w *world) lock() func() { w.mu.Lock(); return w.mu.Unlock }
@@ -132,6 +135,17 @@ func (w *world) ListCloudNodes() ([]store.CloudNodeRecord, error) {
 	return slices.Collect(maps.Values(w.records)), nil
 }
 
+func (w *world) SaveCloudCharge(c store.CloudCharge) error {
+	defer w.lock()()
+	w.charges[c.NodeID] = c
+	return nil
+}
+
+func (w *world) ListCloudCharges(time.Time) ([]store.CloudCharge, error) {
+	defer w.lock()()
+	return slices.Collect(maps.Values(w.charges)), nil
+}
+
 func (w *world) GetInternal(key string) (string, bool, error) {
 	defer w.lock()()
 	v, ok := w.secrets[key]
@@ -194,9 +208,10 @@ func (w *world) Call(_ context.Context, id, msgType string, req, out any) error 
 func (w *world) manager(t *testing.T, dir string) *Manager {
 	t.Helper()
 	m := NewManager(Options{
-		Store: w, Secrets: w, Hosts: w, Dir: dir, OnChange: func() {}, Logger: slog.New(slog.DiscardHandler),
+		Config: func() map[string]protocol.CloudProviderConfig { defer w.lock()(); return w.config },
+		Store:  w, Secrets: w, Hosts: w, Dir: dir, OnChange: func() {}, Logger: slog.New(slog.DiscardHandler),
 		Open: func(_ string, credentials map[string]string) (Provider, error) {
-			return fakeProvider{w, credentials["accessKeyId"]}, nil
+			return fakeProvider{w, cmp.Or(credentials["accessKeyId"], credentials["serviceAccount"])}, nil
 		},
 		Installable: func(string) error { return nil },
 		Install: func(context.Context, sshtunnel.Target, func(string)) error {

@@ -146,12 +146,15 @@ deployFileFailed:
 deployChooseTarget:
   message: "Where should {app} go?"
   description: "A heading over the list of deploy targets. {app} is the app's name."
+deployChooseTargetUnnamed:
+  message: "Where should it go?"
+  description: "Like deployChooseTarget, where the app has another name on each target."
 deployChangeTarget:
   message: "Choose another target"
 deployEmptyTitle:
   message: "{file} says where this project goes"
 deployEmptyDetail:
-  message: "It names the container image to run and the servers it goes to: Kubernetes, Fly.io, Railway or your own with Docker. Passwords stay in Secrets."
+  message: "It names the container image to run and the servers it goes to: Kubernetes, Fly.io, Railway or your own with Docker, or the Git repository that Argo CD deploys from. Passwords stay in Secrets."
 deployConfigure:
   message: "Let a session write it"
 deployCopyExample:
@@ -160,6 +163,9 @@ deployApplied:
   message: "Changes applied"
 deployNotApplied:
   message: "Could not finish the changes"
+deployPending:
+  message: "Not deployed yet"
+  description: "A deploy made its changes and waits for something else before the new version runs, such as a pull request to be merged. The reason follows."
 deployNotStopped:
   message: "The deploy may still be running"
 deployNotStoppedDetail:
@@ -505,6 +511,12 @@ composerVoiceStop:
 composerMicHint:
   message: "Dictate · hold for a voice conversation"
   description: "Tooltip of the composer microphone: a press dictates, a long press opens the voice conversation."
+composerLarge:
+  message: "Write in a large box"
+  description: "Button of a message box: opens it into a page to write a long message on."
+composerSmall:
+  message: "Make the box small again"
+  description: "Button of a message box that is open as a page: makes it as small as before."
 composerSessionConfig:
   message: "Session configuration"
   description: "The composer chip and its menu that pick the provider, model, mode, thinking effort, options and profile."
