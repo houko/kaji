@@ -4,7 +4,9 @@ package shellenv
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -51,6 +53,35 @@ func TestApplyMergesLoginShellEnv(t *testing.T) {
 	}
 	if res.PathAfter == res.PathBefore || filepath.SplitList(res.PathAfter)[0] != "/kaji/test/bin" {
 		t.Fatalf("PATH not merged: %q", res.PathAfter)
+	}
+}
+
+// A profile that leaves a program running in the background, such as a file watcher, hands it the shell's output. The shell has answered all the same.
+func TestApplyWithBackgroundProgramOfProfile(t *testing.T) {
+	dir := t.TempDir()
+	fake, pid := filepath.Join(dir, "fakesh"), filepath.Join(dir, "pid")
+	script := "#!/bin/sh\nfor a; do last=$a; done\nsleep 60 &\necho $! >> " + pid + "\nKAJI_SHELLENV_TEST=from-login exec /bin/sh -c \"$last\"\n"
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		pids, _ := os.ReadFile(pid)
+		for _, id := range strings.Fields(string(pids)) {
+			_ = exec.Command("kill", id).Run()
+		}
+	})
+	t.Setenv("SHELL", fake)
+	t.Setenv("TERM", "")
+	t.Setenv("KAJI_SHELLENV_TEST", "")
+	t.Setenv("PATH", os.Getenv("PATH"))
+	t.Setenv(timeoutEnvKey, "20000")
+
+	res := Apply(nil)
+	if !res.Applied || res.Attempt != "interactive" {
+		t.Fatalf("the shell's environment was not taken: %+v", res)
+	}
+	if got := os.Getenv("KAJI_SHELLENV_TEST"); got != "from-login" {
+		t.Fatalf("variable not merged: %q", got)
 	}
 }
 
