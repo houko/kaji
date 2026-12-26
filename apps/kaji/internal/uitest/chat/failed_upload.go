@@ -63,6 +63,8 @@ func FailedUpload(t *testing.T) {
 	}
 	app.Press("id:composer-upload-retry")
 	app.WaitForGone("id:composer-upload-failed", 10*time.Second)
+	// The composer keeps the message back while the file is on its way.
+	app.WaitForGone("id:composer-upload", 10*time.Second)
 	app.WaitFor("id:session-composer >> text:build-log.txt", 5*time.Second)
 	app.Focus("id:session-composer-input")
 	app.Key("enter")
