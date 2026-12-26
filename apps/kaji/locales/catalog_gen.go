@@ -457,6 +457,10 @@ var Parameters = map[string][]string{
 	"ExplorerDuplicated":                {"path"},
 	"ExplorerAttached":                  {"name"},
 	"ExplorerDeleted":                   {"path"},
+	"ExplorerTrashed":                   {"path"},
+	"ExplorerRestored":                  {"path"},
+	"ExplorerToTrashOf":                 {"host"},
+	"ExplorerNoTrash":                   {"reason"},
 	"ExplorerRenamed":                   {"path"},
 	"SettingsCleanupInactiveDays":       {"days"},
 	"SchedulesTriggerWebhook":           {"sender"},
@@ -1110,6 +1114,10 @@ type Translation struct {
 	ExplorerDuplicated                func(path string) string
 	ExplorerAttached                  func(name string) string
 	ExplorerDeleted                   func(path string) string
+	ExplorerTrashed                   func(path string) string
+	ExplorerRestored                  func(path string) string
+	ExplorerToTrashOf                 func(host string) string
+	ExplorerNoTrash                   func(reason string) string
 	ExplorerRenamed                   func(path string) string
 	SettingsCleanupInactiveDays       func(days int) string
 	SchedulesTriggerWebhook           func(sender string) string
@@ -3238,6 +3246,7 @@ const (
 	textEditorWebPreviewUnavailable
 	textExplorerNewFolder
 	textExplorerDuplicate
+	textExplorerToTrash
 	textExplorerFilterFiles
 	textExplorerReadFailed
 	textExplorerNoMatches
@@ -7210,6 +7219,7 @@ var keyOfText = [numTexts]string{
 	"editorWebPreviewUnavailable",
 	"explorerNewFolder",
 	"explorerDuplicate",
+	"explorerToTrash",
 	"explorerFilterFiles",
 	"explorerReadFailed",
 	"explorerNoMatches",
@@ -11180,6 +11190,7 @@ This archive is empty.
 Web preview is not available on this device.
 New folder
 Duplicate
+It goes to the trash.
 Filter files...
 Couldn't read this folder
 No matching files
@@ -15150,6 +15161,7 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 このデバイスでは Web プレビューを利用できません。
 新規フォルダ
 複製
+ゴミ箱に移動します。
 ファイルを絞り込み...
 このフォルダを読み込めませんでした
 一致するファイルはありません
@@ -19120,6 +19132,7 @@ Kaji 会选择一个可用的快速模型
 此设备不支持网页预览。
 新建文件夹
 创建副本
+会移到废纸篓。
 筛选文件...
 无法读取此文件夹
 没有匹配的文件
@@ -21685,6 +21698,10 @@ func init() {
 		i18n.MessageSpec{Key: "explorerDuplicated", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerAttached", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerDeleted", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "explorerTrashed", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "explorerRestored", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "explorerToTrashOf", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "explorerNoTrash", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "explorerRenamed", Params: []i18n.Param{{Name: "path", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "settingsCleanupInactiveDays", Params: []i18n.Param{{Name: "days", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "schedulesTriggerWebhook", Params: []i18n.Param{{Name: "sender", Kind: i18n.ParamString}}},
@@ -22928,6 +22945,18 @@ func Supply(lang string, t Translation) {
 	}
 	if t.ExplorerDeleted != nil {
 		s.ExplorerDeleted = t.ExplorerDeleted
+	}
+	if t.ExplorerTrashed != nil {
+		s.ExplorerTrashed = t.ExplorerTrashed
+	}
+	if t.ExplorerRestored != nil {
+		s.ExplorerRestored = t.ExplorerRestored
+	}
+	if t.ExplorerToTrashOf != nil {
+		s.ExplorerToTrashOf = t.ExplorerToTrashOf
+	}
+	if t.ExplorerNoTrash != nil {
+		s.ExplorerNoTrash = t.ExplorerNoTrash
 	}
 	if t.ExplorerRenamed != nil {
 		s.ExplorerRenamed = t.ExplorerRenamed
@@ -51435,6 +51464,193 @@ func (msgs Messages) ExplorerDeleted(path string) string {
 			return path + " を削除しました"
 		case "zh-Hans":
 			return "已删除 " + path
+		}
+	}
+}
+
+// ExplorerTrashed says "Moved {path} to the trash"
+// in the language the app shows under cx.
+func ExplorerTrashed(cx *core.Scope, path string) string { return For(cx).ExplorerTrashed(path) }
+
+// ExplorerTrashed is the package's ExplorerTrashed in the language of msgs.
+func (msgs Messages) ExplorerTrashed(path string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerTrashed(path))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "explorerTrashed", path); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ExplorerTrashed; f != nil {
+					return f(path)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "explorerTrashed", path); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ExplorerTrashed; f != nil {
+					return f(path)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Moved " + msgs.arg(path) + " to the trash"
+		case "ja":
+			return path + " をゴミ箱に移動しました"
+		case "zh-Hans":
+			return "已将 " + path + " 移到废纸篓"
+		}
+	}
+}
+
+// ExplorerRestored says "Restored {path}"
+// in the language the app shows under cx.
+func ExplorerRestored(cx *core.Scope, path string) string { return For(cx).ExplorerRestored(path) }
+
+// ExplorerRestored is the package's ExplorerRestored in the language of msgs.
+func (msgs Messages) ExplorerRestored(path string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerRestored(path))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "explorerRestored", path); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ExplorerRestored; f != nil {
+					return f(path)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "explorerRestored", path); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ExplorerRestored; f != nil {
+					return f(path)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Restored " + msgs.arg(path)
+		case "ja":
+			return path + " を元に戻しました"
+		case "zh-Hans":
+			return "已恢复 " + path
+		}
+	}
+}
+
+// ExplorerToTrash says "It goes to the trash."
+// in the language the app shows under cx.
+func ExplorerToTrash(cx *core.Scope) string { return textFor(cx, textExplorerToTrash) }
+
+// ExplorerToTrash is the package's ExplorerToTrash in the language of msgs.
+func (msgs Messages) ExplorerToTrash() string { return msgs.text(textExplorerToTrash) }
+
+// ExplorerToTrashOf says "It goes to the trash of {host}."
+// in the language the app shows under cx.
+func ExplorerToTrashOf(cx *core.Scope, host string) string { return For(cx).ExplorerToTrashOf(host) }
+
+// ExplorerToTrashOf is the package's ExplorerToTrashOf in the language of msgs.
+func (msgs Messages) ExplorerToTrashOf(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerToTrashOf(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "explorerToTrashOf", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ExplorerToTrashOf; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "explorerToTrashOf", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ExplorerToTrashOf; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "It goes to the trash of " + msgs.arg(host) + "."
+		case "ja":
+			return host + " のゴミ箱に移動します。"
+		case "zh-Hans":
+			return "会移到 " + host + " 的废纸篓。"
+		}
+	}
+}
+
+// ExplorerNoTrash says "It cannot go to the trash: {reason}"
+// in the language the app shows under cx.
+func ExplorerNoTrash(cx *core.Scope, reason string) string { return For(cx).ExplorerNoTrash(reason) }
+
+// ExplorerNoTrash is the package's ExplorerNoTrash in the language of msgs.
+func (msgs Messages) ExplorerNoTrash(reason string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ExplorerNoTrash(reason))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "explorerNoTrash", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ExplorerNoTrash; f != nil {
+					return f(reason)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "explorerNoTrash", reason); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ExplorerNoTrash; f != nil {
+					return f(reason)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "It cannot go to the trash: " + msgs.arg(reason)
+		case "ja":
+			return "ゴミ箱に移動できません：" + reason
+		case "zh-Hans":
+			return "无法移到废纸篓：" + reason
 		}
 	}
 }
