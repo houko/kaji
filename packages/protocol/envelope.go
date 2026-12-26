@@ -123,6 +123,8 @@ type ServerFeatures struct {
 	SaveFileData bool `json:"saveFileData,omitempty"`
 	// Deploy advertises the deploy.* requests.
 	Deploy bool `json:"deploy,omitempty"`
+	// FileRanges advertises downloads of a part of a file (FileBeginMeta.Length).
+	FileRanges bool `json:"fileRanges,omitempty"`
 	// IdempotentSteer means a repeated SteerSessionRequest.ClientMessageID is not delivered again.
 	IdempotentSteer bool `json:"idempotentSteer,omitempty"`
 	// FileQuotes means the daemon gives the session the text of an AttachmentFileQuote.

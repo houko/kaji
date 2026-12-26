@@ -3869,6 +3869,28 @@ editorBinaryFile:
   message: 这是二进制文件，无法显示。
 editorTableEmpty:
   message: 这个文件是空的。
+mediaUnavailable:
+  message: "文件所在的电脑当前无法连接，暂时不能显示。"
+mediaHostOutdated:
+  message: "那台电脑上的 Kaji 版本过旧，无法显示这么大的文件，请先在那边更新。"
+mediaFailed:
+  message: "无法在此设备上打开这个文件。"
+mediaRetry:
+  message: "重试"
+mediaPlay:
+  message: "播放"
+mediaPause:
+  message: "暂停"
+mediaPosition:
+  message: "播放位置"
+archiveSummary:
+  message: "{count, plural, other {# 个文件}}，解压后 {size}"
+archiveTooLong:
+  message: "这个压缩包里的文件太多，无法列出。"
+archiveUnreadable:
+  message: "无法读取这个压缩包。"
+archiveEmpty:
+  message: "这个压缩包是空的。"
 editorWebPreviewUnavailable:
   message: 此设备不支持网页预览。
 editorOfflineCopy:

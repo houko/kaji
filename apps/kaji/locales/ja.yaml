@@ -3869,6 +3869,28 @@ editorBinaryFile:
   message: バイナリファイルのため表示できません。
 editorTableEmpty:
   message: このファイルは空です。
+mediaUnavailable:
+  message: "このファイルのあるコンピューターに接続できないため、表示できません。"
+mediaHostOutdated:
+  message: "そのコンピューターの Kaji が古いため、このサイズのファイルを表示できません。そちらで更新してください。"
+mediaFailed:
+  message: "このデバイスではこのファイルを開けませんでした。"
+mediaRetry:
+  message: "再試行"
+mediaPlay:
+  message: "再生"
+mediaPause:
+  message: "一時停止"
+mediaPosition:
+  message: "再生位置"
+archiveSummary:
+  message: "{count, plural, other {# 個のファイル}}、展開後 {size}"
+archiveTooLong:
+  message: "このアーカイブはファイルが多すぎるため、一覧を表示できません。"
+archiveUnreadable:
+  message: "このアーカイブを読み取れませんでした。"
+archiveEmpty:
+  message: "このアーカイブは空です。"
 editorWebPreviewUnavailable:
   message: このデバイスでは Web プレビューを利用できません。
 editorOfflineCopy:
