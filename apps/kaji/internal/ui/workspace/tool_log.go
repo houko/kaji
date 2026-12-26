@@ -11,7 +11,7 @@ import (
 )
 
 // Keep selected output stable while a tool appends text or replaces its tail. While running, a log shows its last line until the reader scrolls up, and again once they are back at the end; one opened later starts at its first line. A nil running is a text that is complete.
-func selectableToolLog(cx *core.Scope, app *state.AppState, output func() string, running func() bool, conv *chat.ConversationState) core.Node {
+func SelectableToolLog(cx *core.Scope, app *state.AppState, output func() string, running func() bool, conv *chat.ConversationState) core.Node {
 	colors := ui.ColorsOf(cx)
 	held := core.NewSignal(cx, "")
 	scroll := &core.Ref{}

@@ -25,6 +25,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/rollout"
+	"github.com/yldm-ai/kaji/packages/daemon/rolloutlog"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -297,7 +298,7 @@ func RunDaemonMember(flags MemberFlags, publicAddr string, serviceManaged bool, 
 		followDaemon(home, exe, serviceManaged)
 		d.StartGC(work)
 		if server.BuildChannel() == server.ChannelRelease {
-			updater = newUpdater(home, balancer)
+			updater = newUpdater(home, balancer, d.AutoUpdateChanged)
 			go updater.Run(work)
 		}
 		close(ready)
@@ -373,7 +374,7 @@ func (d drainingDaemon) Drain(wait time.Duration) protocol.DaemonPrepareRestartR
 	return resp
 }
 
-func newUpdater(home string, balancer *cluster.Client) *cluster.Updater {
+func newUpdater(home string, balancer *cluster.Client, changed func(protocol.AutoUpdateStatus)) *cluster.Updater {
 	return cluster.NewUpdater(&cluster.Updater{
 		Home:    home,
 		Version: server.Version,
@@ -393,7 +394,15 @@ func newUpdater(home string, balancer *cluster.Client) *cluster.Updater {
 		Replace: func(_ context.Context, target devrelease.DaemonTarget) error {
 			return balancer.Replace(context.Background(), protocol.ClusterUpdate, target)
 		},
-		Log: slog.Default(),
+		Failed: func(version, reason string, rolledBack bool) {
+			name, _ := os.Hostname()
+			host := protocol.RolloutHost{Name: name, State: protocol.RolloutHostFailed, Version: server.Version, RolledBack: rolledBack}
+			if err := rolloutlog.Append(home, protocol.HookRolloutHostFailed, protocol.HookRollout{Repository: backendrelease.Repository, Version: version, Host: &host, Error: reason}); err != nil {
+				slog.Warn("record the failed update", "err", err)
+			}
+		},
+		Changed: changed,
+		Log:     slog.Default(),
 	})
 }
 

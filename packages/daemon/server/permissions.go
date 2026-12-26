@@ -60,6 +60,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgSessionGoalSetReq:              reqWriteOrHub,
 	protocol.MsgSessionGoalUpdateReq:           reqWriteOrHub,
 	protocol.MsgSessionGoalClearReq:            reqWriteOrHub,
+	protocol.MsgSessionProgressReportReq:       reqWriteOrHub,
 	protocol.MsgSessionMuteSetReq:              reqWriteOrHub,
 	protocol.MsgArchiveSessionReq:              reqWriteOrHub,
 	protocol.MsgDeleteSessionReq:               reqWorkspaceWrite,
@@ -74,6 +75,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgImportProviderSessionReq:       reqWorkspaceWrite,
 	protocol.MsgArenaLaunchReq:                 reqWorkspaceManage,
 	protocol.MsgArenaAdoptReq:                  reqWorkspaceManage,
+	protocol.MsgArenaCheckReq:                  reqWorkspaceWrite,
+	protocol.MsgArenaStandingsReq:              reqWorkspaceRead,
 	protocol.MsgClearSessionAttentionReq:       reqWorkspaceWrite,
 	// Moving a session creates a workspace and session on the destination and leaves the source read-only, so starting or canceling one needs workspace.manage, like creating a workspace. The destination's preflight reads its projects; its import creates a worktree, maybe a cloned project, and a session.
 	protocol.MsgSessionMoveEstimateReq:    reqWorkspaceRead,
@@ -196,6 +199,10 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgWorkspaceTitleRegenerateReq: reqWorkspaceManage,
 
 	protocol.MsgSessionRuleProposalResolveReq: reqWorkspaceWrite,
+	// Rules steer later sessions of everybody: those of a project need workspace.manage, and authorizeRule asks for daemon.manage for those of the whole host.
+	protocol.MsgRuleListReq:   reqWorkspaceRead,
+	protocol.MsgRuleSaveReq:   reqWorkspaceManage,
+	protocol.MsgRuleDeleteReq: reqWorkspaceManage,
 
 	protocol.MsgCheckoutMergeToBaseReq:     reqWorkspaceWrite,
 	protocol.MsgCheckoutMergeFromBaseReq:   reqWorkspaceWrite,
@@ -475,6 +482,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgCloudDestroyReq:                 reqDaemonManage,
 	protocol.MsgHostReserveReq:                  reqWorkspaceManage,
 	protocol.MsgControlWatchReq:                 reqWorkspaceRead,
+	protocol.MsgControlSessionsReq:              reqWorkspaceRead,
+	protocol.MsgControlHostReq:                  reqDaemonRead,
 	protocol.MsgControlStatusReq:                reqDaemonRead,
 	protocol.MsgControlTaskRegisterReq:          reqWorkspaceManage,
 	protocol.MsgControlDigestReq:                reqDaemonRead,
@@ -630,6 +639,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgProviderSettingsChanged:       reqDaemonRead,
 	protocol.MsgReviewUpdatedEvent:            reqWorkspaceRead,
 	protocol.MsgPromptsChangedEvent:           reqWorkspaceRead,
+	protocol.MsgRulesChangedEvent:             reqWorkspaceRead,
 	protocol.MsgHubHostsChanged:               reqDaemonRead,
 	protocol.MsgCloudNodesChanged:             reqDaemonRead,
 	protocol.MsgKeepAwakeChanged:              reqDaemonRead,

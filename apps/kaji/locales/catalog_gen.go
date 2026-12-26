@@ -354,6 +354,7 @@ var Parameters = map[string][]string{
 	"BoardCardOpenIssue":                {"ref"},
 	"BoardGithubProjectOpen":            {"project"},
 	"BoardGithubProjectFailed":          {"error_"},
+	"ArenaKept":                         {"kept", "entered"},
 	"ArenaLaunched":                     {"count"},
 	"McpWorks":                          {"count"},
 	"McpFindShort":                      {"count"},
@@ -696,6 +697,7 @@ var Parameters = map[string][]string{
 	"LogoUnsupported":                   {"part"},
 	"LogoExternal":                      {"part"},
 	"LogoBroken":                        {"reason"},
+	"TaskRuleAuthor":                    {"name"},
 	"StudioDeskDailyPractice":           {"time_"},
 	"StudioRepairsHint":                 {"max_", "repairs"},
 	"StudioTurnMinutesHint":             {"minutes"},
@@ -1023,6 +1025,7 @@ type Translation struct {
 	BoardCardOpenIssue                func(ref string) string
 	BoardGithubProjectOpen            func(project string) string
 	BoardGithubProjectFailed          func(error_ string) string
+	ArenaKept                         func(kept string, entered string) string
 	ArenaLaunched                     func(count int) string
 	McpWorks                          func(count int) string
 	McpFindShort                      func(count string) string
@@ -1365,6 +1368,7 @@ type Translation struct {
 	LogoUnsupported                   func(part string) string
 	LogoExternal                      func(part string) string
 	LogoBroken                        func(reason string) string
+	TaskRuleAuthor                    func(name string) string
 	StudioDeskDailyPractice           func(time_ string) string
 	StudioRepairsHint                 func(max_ string, repairs string) string
 	StudioTurnMinutesHint             func(minutes string) string
@@ -2675,6 +2679,12 @@ const (
 	textArenaPromptPlaceholder
 	textArenaAddSlot
 	textArenaLaunchBtn
+	textArenaCheck
+	textArenaCheckPlaceholder
+	textArenaCheckRunning
+	textArenaCheckPassed
+	textArenaCheckFailed
+	textArenaCheckAgain
 	textWorkspaceEnvSaved
 	textBrowserDesignMode
 	textBrowserDesignHint
@@ -4388,7 +4398,11 @@ const (
 	textTaskRuleLater
 	textTaskRuleChanged
 	textTaskRuleManage
-	textTaskRuleDisable
+	textTaskRuleText
+	textTaskRuleEdit
+	textTaskRuleOwner
+	textTaskRuleAppOnly
+	textTaskRuleDeleteTitle
 	textTaskRuleEnable
 	textTaskRepair
 	textDeliveryTask
@@ -6700,6 +6714,12 @@ var keyOfText = [numTexts]string{
 	"arenaPromptPlaceholder",
 	"arenaAddSlot",
 	"arenaLaunchBtn",
+	"arenaCheck",
+	"arenaCheckPlaceholder",
+	"arenaCheckRunning",
+	"arenaCheckPassed",
+	"arenaCheckFailed",
+	"arenaCheckAgain",
 	"workspaceEnvSaved",
 	"browserDesignMode",
 	"browserDesignHint",
@@ -8413,7 +8433,11 @@ var keyOfText = [numTexts]string{
 	"taskRuleLater",
 	"taskRuleChanged",
 	"taskRuleManage",
-	"taskRuleDisable",
+	"taskRuleText",
+	"taskRuleEdit",
+	"taskRuleOwner",
+	"taskRuleAppOnly",
+	"taskRuleDeleteTitle",
 	"taskRuleEnable",
 	"taskRepair",
 	"deliveryTask",
@@ -10723,6 +10747,12 @@ Base workspace / repository
 Describe the feature or fix to race across parallel worktree sessions…
 Add lane
 Launch Parallel Lanes
+Check
+A command that must pass, such as make test
+Checking
+Check passed
+Check failed
+Check again
 Saved workspace environment
 Design Mode
 Click any element in the page to capture its selector, HTML, and computed CSS for your session.
@@ -12436,7 +12466,11 @@ Reject
 Review later
 This rule changed. Select it again to compare.
 Task rules
-Disable
+Rule
+Edit rule
+the owner of this host
+Only for sessions started in this app
+Delete this rule?
 Enable
 Open related settings
 Main task
@@ -14746,6 +14780,12 @@ CLI で作成されたものを隠す
 複数のセッションで並列検証したいタスクを入力…
 レーンを追加
 並列レーンを起動
+チェック
+成功すべきコマンド（例：make test）
+チェック中
+チェック成功
+チェック失敗
+もう一度チェック
 ワークスペースの環境変数を保存しました
 デザインモード
 ページ上の任意の要素をクリックするとセレクタ・HTML・CSSを取得してセッションに送れます。
@@ -16459,7 +16499,11 @@ CLAUDE.md などプロバイダーが自分で読むファイルは、ここに�
 後で確認
 ルールが変更されました。選び直して比較してください。
 タスクルール
-無効にする
+ルール
+ルールを編集
+このホストの所有者
+このアプリで開始したセッションのみ
+このルールを削除しますか？
 有効にする
 関連設定を開く
 主なタスク
@@ -18769,6 +18813,12 @@ GitHub 项目
 输入要让多个并行会话同时攻关的需求或修复任务…
 添加赛道
 并发启动所有赛道
+检查
+必须通过的命令，例如 make test
+检查中
+检查通过
+检查未通过
+重新检查
 已保存工作区环境变量
 设计模式
 点击页面任意元素即可捕获其选择器、HTML 与计算样式并发送给会话。
@@ -20482,7 +20532,11 @@ MCP 服务器
 稍后审阅
 原规则已变化，请重新选择后对比。
 任务规则
-停用
+规则
+编辑规则
+此主机的所有者
+仅用于在此应用中启动的会话
+删除这条规则？
 启用
 前往相关设置
 主要任务
@@ -21879,6 +21933,7 @@ func init() {
 		i18n.MessageSpec{Key: "boardCardOpenIssue", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "boardGithubProjectOpen", Params: []i18n.Param{{Name: "project", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "boardGithubProjectFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "arenaKept", Params: []i18n.Param{{Name: "kept", Kind: i18n.ParamString}, {Name: "entered", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "arenaLaunched", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "mcpWorks", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "mcpFindShort", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
@@ -22221,6 +22276,7 @@ func init() {
 		i18n.MessageSpec{Key: "logoUnsupported", Params: []i18n.Param{{Name: "part", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "logoExternal", Params: []i18n.Param{{Name: "part", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "logoBroken", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "taskRuleAuthor", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "studioDeskDailyPractice", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "studioRepairsHint", Params: []i18n.Param{{Name: "max", Kind: i18n.ParamString}, {Name: "repairs", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "studioTurnMinutesHint", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
@@ -22932,6 +22988,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BoardGithubProjectFailed != nil {
 		s.BoardGithubProjectFailed = t.BoardGithubProjectFailed
+	}
+	if t.ArenaKept != nil {
+		s.ArenaKept = t.ArenaKept
 	}
 	if t.ArenaLaunched != nil {
 		s.ArenaLaunched = t.ArenaLaunched
@@ -23958,6 +24017,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.LogoBroken != nil {
 		s.LogoBroken = t.LogoBroken
+	}
+	if t.TaskRuleAuthor != nil {
+		s.TaskRuleAuthor = t.TaskRuleAuthor
 	}
 	if t.StudioDeskDailyPractice != nil {
 		s.StudioDeskDailyPractice = t.StudioDeskDailyPractice
@@ -42125,6 +42187,95 @@ func ArenaLaunchBtn(cx *core.Scope) string { return textFor(cx, textArenaLaunchB
 
 // ArenaLaunchBtn is the package's ArenaLaunchBtn in the language of msgs.
 func (msgs Messages) ArenaLaunchBtn() string { return msgs.text(textArenaLaunchBtn) }
+
+// ArenaCheck says "Check"
+// in the language the app shows under cx.
+func ArenaCheck(cx *core.Scope) string { return textFor(cx, textArenaCheck) }
+
+// ArenaCheck is the package's ArenaCheck in the language of msgs.
+func (msgs Messages) ArenaCheck() string { return msgs.text(textArenaCheck) }
+
+// ArenaCheckPlaceholder says "A command that must pass, such as make test"
+// in the language the app shows under cx.
+func ArenaCheckPlaceholder(cx *core.Scope) string { return textFor(cx, textArenaCheckPlaceholder) }
+
+// ArenaCheckPlaceholder is the package's ArenaCheckPlaceholder in the language of msgs.
+func (msgs Messages) ArenaCheckPlaceholder() string { return msgs.text(textArenaCheckPlaceholder) }
+
+// ArenaCheckRunning says "Checking"
+// in the language the app shows under cx.
+func ArenaCheckRunning(cx *core.Scope) string { return textFor(cx, textArenaCheckRunning) }
+
+// ArenaCheckRunning is the package's ArenaCheckRunning in the language of msgs.
+func (msgs Messages) ArenaCheckRunning() string { return msgs.text(textArenaCheckRunning) }
+
+// ArenaCheckPassed says "Check passed"
+// in the language the app shows under cx.
+func ArenaCheckPassed(cx *core.Scope) string { return textFor(cx, textArenaCheckPassed) }
+
+// ArenaCheckPassed is the package's ArenaCheckPassed in the language of msgs.
+func (msgs Messages) ArenaCheckPassed() string { return msgs.text(textArenaCheckPassed) }
+
+// ArenaCheckFailed says "Check failed"
+// in the language the app shows under cx.
+func ArenaCheckFailed(cx *core.Scope) string { return textFor(cx, textArenaCheckFailed) }
+
+// ArenaCheckFailed is the package's ArenaCheckFailed in the language of msgs.
+func (msgs Messages) ArenaCheckFailed() string { return msgs.text(textArenaCheckFailed) }
+
+// ArenaCheckAgain says "Check again"
+// in the language the app shows under cx.
+func ArenaCheckAgain(cx *core.Scope) string { return textFor(cx, textArenaCheckAgain) }
+
+// ArenaCheckAgain is the package's ArenaCheckAgain in the language of msgs.
+func (msgs Messages) ArenaCheckAgain() string { return msgs.text(textArenaCheckAgain) }
+
+// ArenaKept says "kept {kept} of {entered}"
+// in the language the app shows under cx.
+func ArenaKept(cx *core.Scope, kept string, entered string) string {
+	return For(cx).ArenaKept(kept, entered)
+}
+
+// ArenaKept is the package's ArenaKept in the language of msgs.
+func (msgs Messages) ArenaKept(kept string, entered string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.ArenaKept(kept, entered))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "arenaKept", kept, entered); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].ArenaKept; f != nil {
+					return f(kept, entered)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "arenaKept", kept, entered); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].ArenaKept; f != nil {
+					return f(kept, entered)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "kept " + msgs.arg(kept) + " of " + msgs.arg(entered)
+		case "ja":
+			return entered + " 回中 " + kept + " 回採用"
+		case "zh-Hans":
+			return "参加 " + entered + " 次，采用 " + kept + " 次"
+		}
+	}
+}
 
 // ArenaLaunched says "{count, plural, one {Launched # parallel worktree lane} other {Launched # parallel worktree lanes}}"
 // in the language the app shows under cx.
@@ -72123,12 +72274,85 @@ func TaskRuleManage(cx *core.Scope) string { return textFor(cx, textTaskRuleMana
 // TaskRuleManage is the package's TaskRuleManage in the language of msgs.
 func (msgs Messages) TaskRuleManage() string { return msgs.text(textTaskRuleManage) }
 
-// TaskRuleDisable says "Disable"
+// TaskRuleText says "Rule"
 // in the language the app shows under cx.
-func TaskRuleDisable(cx *core.Scope) string { return textFor(cx, textTaskRuleDisable) }
+func TaskRuleText(cx *core.Scope) string { return textFor(cx, textTaskRuleText) }
 
-// TaskRuleDisable is the package's TaskRuleDisable in the language of msgs.
-func (msgs Messages) TaskRuleDisable() string { return msgs.text(textTaskRuleDisable) }
+// TaskRuleText is the package's TaskRuleText in the language of msgs.
+func (msgs Messages) TaskRuleText() string { return msgs.text(textTaskRuleText) }
+
+// TaskRuleEdit says "Edit rule"
+// in the language the app shows under cx.
+func TaskRuleEdit(cx *core.Scope) string { return textFor(cx, textTaskRuleEdit) }
+
+// TaskRuleEdit is the package's TaskRuleEdit in the language of msgs.
+func (msgs Messages) TaskRuleEdit() string { return msgs.text(textTaskRuleEdit) }
+
+// TaskRuleOwner says "the owner of this host"
+// in the language the app shows under cx.
+func TaskRuleOwner(cx *core.Scope) string { return textFor(cx, textTaskRuleOwner) }
+
+// TaskRuleOwner is the package's TaskRuleOwner in the language of msgs.
+func (msgs Messages) TaskRuleOwner() string { return msgs.text(textTaskRuleOwner) }
+
+// TaskRuleAuthor says "By {name}"
+// in the language the app shows under cx.
+func TaskRuleAuthor(cx *core.Scope, name string) string { return For(cx).TaskRuleAuthor(name) }
+
+// TaskRuleAuthor is the package's TaskRuleAuthor in the language of msgs.
+func (msgs Messages) TaskRuleAuthor(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TaskRuleAuthor(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "taskRuleAuthor", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TaskRuleAuthor; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "taskRuleAuthor", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TaskRuleAuthor; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "By " + msgs.arg(name)
+		case "ja":
+			return "作成者: " + name
+		case "zh-Hans":
+			return "作者：" + name
+		}
+	}
+}
+
+// TaskRuleAppOnly says "Only for sessions started in this app"
+// in the language the app shows under cx.
+func TaskRuleAppOnly(cx *core.Scope) string { return textFor(cx, textTaskRuleAppOnly) }
+
+// TaskRuleAppOnly is the package's TaskRuleAppOnly in the language of msgs.
+func (msgs Messages) TaskRuleAppOnly() string { return msgs.text(textTaskRuleAppOnly) }
+
+// TaskRuleDeleteTitle says "Delete this rule?"
+// in the language the app shows under cx.
+func TaskRuleDeleteTitle(cx *core.Scope) string { return textFor(cx, textTaskRuleDeleteTitle) }
+
+// TaskRuleDeleteTitle is the package's TaskRuleDeleteTitle in the language of msgs.
+func (msgs Messages) TaskRuleDeleteTitle() string { return msgs.text(textTaskRuleDeleteTitle) }
 
 // TaskRuleEnable says "Enable"
 // in the language the app shows under cx.

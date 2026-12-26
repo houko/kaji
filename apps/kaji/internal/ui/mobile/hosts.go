@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
+	mobilepages "github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile/pages"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -36,7 +37,7 @@ func hostsTab(cx *core.Scope, app *state.AppState) core.Node {
 					}
 					return locales.PhHostsOnline(cx, strconv.Itoa(online), strconv.Itoa(len(nodes())))
 				}, Style: phone.TypeMeta.Merge(core.Style{Padding: core.Symmetric(0, phone.Inset)}), StyleFunc: func() core.Style { return core.Style{Color: phone.ColorsOf(cx).Muted()} }},
-				core.Show{When: func() bool { return hostview.PressureShown(app) }, Then: func(cx *core.Scope) core.Node { return hostview.PhonePressure(cx, app) }},
+				core.Show{When: func() bool { return hostview.PressureShown(app) }, Then: func(cx *core.Scope) core.Node { return mobilepages.PhonePressure(cx, app) }},
 				phone.Pad(12, core.Each(nodes, func(n state.Node) string { return n.ID }, func(cx *core.Scope, item func() state.Node, _ func() int) core.Node {
 					return hostCard(cx, app, item)
 				})),

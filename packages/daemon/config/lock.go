@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // ErrDaemonRunning reports that another live daemon already holds the home directory's instance lock.
@@ -54,6 +55,27 @@ func (m *Manager) AcquireLock() (*InstanceLock, error) {
 		return nil, runErr
 	}
 	return &InstanceLock{file: f}, nil
+}
+
+// LockFile takes an exclusive lock on the file at path, which it creates, and waits up to wait for whoever has it.
+func LockFile(path string, wait time.Duration) (*InstanceLock, error) {
+	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	for deadline := time.Now().Add(wait); ; time.Sleep(20 * time.Millisecond) {
+		locked, err := tryLockFile(f)
+		if locked {
+			return &InstanceLock{file: f}, nil
+		}
+		if err == nil && time.Now().After(deadline) {
+			err = errors.New("another process holds the lock")
+		}
+		if err != nil {
+			_ = f.Close()
+			return nil, fmt.Errorf("lock %s: %w", path, err)
+		}
+	}
 }
 
 // LockHeld reports whether some process currently holds this home directory's instance lock.

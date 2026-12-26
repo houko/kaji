@@ -339,12 +339,15 @@ func OrcaFeaturesVisualAcceptance(t *testing.T) {
 	fixture.RunPaletteCommand(app, "Arena…")
 	app.WaitFor("id:arena-launcher-dialog", 3*time.Second)
 	app.Type("id:arena-prompt-input", "Compare two caching implementations across parallel worktrees")
+	app.Type("id:arena-check-input", "echo cache.go is missing; exit 1")
 	app.Screenshot("37-desktop-arena-launcher")
 	app.Press("id:arena-launch-submit")
 
 	// 2. Session Fleet Dashboard with live Parallel Worktree Arena comparison + KPI cards
 	app.WaitFor("id:screen-fleet", 8*time.Second)
 	app.WaitFor("id:fleet-arena-section", 8*time.Second)
+	app.WaitFor("id:fleet-arena-section >> text:Check failed >> nth=1", 30*time.Second)
+	app.WaitFor("id:fleet-arena-section >> text:cache.go is missing >> nth=1", 3*time.Second)
 	app.Settle()
 	app.Screenshot("38-desktop-fleet-dashboard")
 

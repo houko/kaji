@@ -24,6 +24,17 @@ func (m *Manager) NoteSwarmTask(sub store.FinishSubscription, kind protocol.Swar
 	if err := m.store.AddSwarmEvent(ev); err != nil {
 		slog.Warn("a swarm event was not saved", "err", err)
 	}
+	m.broadcastSwarm(ev, nil)
+}
+
+func (m *Manager) broadcastSwarm(ev protocol.SwarmEvent, stop *protocol.TurnLimit) {
+	ls := m.listenerSnap.Load()
+	if ls == nil {
+		return
+	}
+	for _, fn := range ls.onSwarm {
+		fn(ev, stop)
+	}
 }
 
 // startedWorker returns the session of a task's worker, or "" while its ID is only reserved.
