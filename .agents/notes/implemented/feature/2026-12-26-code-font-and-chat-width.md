@@ -1,4 +1,4 @@
-# A font for code and a width for conversations
+# Agent Note: A font for code and a width for conversations
 
 Status: implemented
 
