@@ -53,7 +53,7 @@ func TestCLIQuestionFlow(t *testing.T) {
 			cli("question", "answer", run.SessionID, c.reply)
 		}
 		_ = json.Unmarshal([]byte(cli("wait", run.SessionID, "--timeout", "20s")), &res)
-		if res.Status != "idle" || !strings.Contains(res.Message, c.want) {
+		if res.Status != "done" || !strings.Contains(res.Message, c.want) {
 			t.Fatalf("%s: result = %+v", c.prompt, res)
 		}
 	}

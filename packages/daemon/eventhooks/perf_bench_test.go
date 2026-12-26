@@ -20,7 +20,7 @@ func BenchmarkSenderEmitFiltered(b *testing.B) {
 		Secret: "s3cret",
 		Events: []string{protocol.HookSessionFinished, protocol.HookSessionFailed},
 	}
-	s := newSender("srv", func() protocol.EventWebhookConfig { return cfg }, slog.New(slog.NewTextHandler(io.Discard, nil)), 1024, time.Millisecond)
+	s := newSender("srv", "", func() protocol.EventWebhookConfig { return cfg }, slog.New(slog.NewTextHandler(io.Discard, nil)), 1024, time.Millisecond)
 	defer s.Close(0)
 	ev := protocol.HookEvent{Type: protocol.HookSessionStarted}
 
@@ -45,7 +45,7 @@ func BenchmarkSenderEmitParallel(b *testing.B) {
 		Secret: "kaji_wh_bench_secret_1234567890",
 		Events: []string{protocol.HookSessionFinished},
 	}
-	s := newSender("srv", func() protocol.EventWebhookConfig { return cfg }, slog.New(slog.NewTextHandler(io.Discard, nil)), 4096, time.Millisecond)
+	s := newSender("srv", "", func() protocol.EventWebhookConfig { return cfg }, slog.New(slog.NewTextHandler(io.Discard, nil)), 4096, time.Millisecond)
 	defer s.Close(5 * time.Second)
 
 	ev := protocol.HookEvent{
@@ -82,7 +82,7 @@ func BenchmarkSenderDeliverOne(b *testing.B) {
 		URL:    srv.URL,
 		Secret: "kaji_wh_bench_secret_1234567890",
 	}
-	s := newSender("srv", func() protocol.EventWebhookConfig { return cfg }, slog.New(slog.NewTextHandler(io.Discard, nil)), 16, time.Millisecond)
+	s := newSender("srv", "", func() protocol.EventWebhookConfig { return cfg }, slog.New(slog.NewTextHandler(io.Discard, nil)), 16, time.Millisecond)
 	defer s.Close(0)
 
 	d := delivery{

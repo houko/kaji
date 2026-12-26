@@ -96,7 +96,7 @@ func (s *AppState) applyKeepAwake(st protocol.KeepAwakeStatus) {
 
 // quitStopsDaemon reports whether quitting the app stops the local daemon: the app manages it, without keep-running.
 func (s *AppState) quitStopsDaemon() bool {
-	keep, _ := s.Lifecycle.prefs()
+	keep, _, _ := s.Lifecycle.prefs()
 	return !keep && s.Lifecycle.Mode.GetUntracked() == string(localdaemon.ModeManaged)
 }
 

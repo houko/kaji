@@ -62,3 +62,28 @@ func TestEmptyLabelsAndTaintsAreSent(t *testing.T) {
 		t.Errorf("%s, %v", raw, err)
 	}
 }
+
+func TestPlacementCapacityCountsWhatFitsNow(t *testing.T) {
+	load := func(running, slots int) *HostLoad {
+		return &HostLoad{Running: running, Reserved: 1, Slots: &slots, Caps: PlacementConfig{MaxSessions: 8}}
+	}
+	running, slots, limit := PlacementCapacity([]PlacementHost{{Load: load(2, 3)}, {Load: load(0, 5), Reason: PlacementOffline}, {}})
+	if running != 4 || slots != 3 || limit != 16 {
+		t.Fatalf("capacity = %d running, %d slots, %d at most", running, slots, limit)
+	}
+}
+
+func TestPlacementReasonTextHasTheNumbers(t *testing.T) {
+	cpu, free := 85.0, uint64(3)<<30
+	load := &HostLoad{CPUPercent: &cpu, DiskFree: &free, Caps: PlacementConfig{MaxSessions: 8, MaxCPUPercent: 80, MinFreeDiskGB: 5}}
+	for reason, want := range map[string]string{
+		PlacementCPU: "80", PlacementDisk: "3 GB of disk space is free, and 5 GB", PlacementSessions: "8 sessions", PlacementNoAgents: "sign in", PlacementNoAnswer: "did not answer",
+	} {
+		if got := PlacementReasonText(reason, load, HostRules{}); !strings.Contains(got, want) {
+			t.Errorf("%s = %q, want %q in it", reason, got, want)
+		}
+		if got := PlacementReasonText(reason, nil, HostRules{}); got == "" {
+			t.Errorf("%s has no words without a load", reason)
+		}
+	}
+}

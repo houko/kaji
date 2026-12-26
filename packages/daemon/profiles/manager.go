@@ -6,12 +6,14 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"math/bits"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/frontmatter"
@@ -22,6 +24,8 @@ import (
 const (
 	maxSkillsCacheEntries = 32
 	maxSkillFileCache     = 512
+	// skillsSettle is how old a change must be to be cached. Clocks of file systems tick every few milliseconds, so a second change right after the scan can leave the same time.
+	skillsSettle = 50 * time.Millisecond
 )
 
 type skillsCacheKey struct {
@@ -373,6 +377,7 @@ func (m *Manager) DiscoverSkills(workspaceCwd string) []protocol.AgentSkill {
 		return slices.Clone(entry.skills)
 	}
 
+	settled := time.Now().Add(-skillsSettle).UnixNano()
 	seen := make(map[string]struct{}, 24)
 	out := make([]protocol.AgentSkill, 0, 24)
 	checks := make([]statFingerprint, 0, 32)
@@ -474,6 +479,8 @@ func (m *Manager) DiscoverSkills(workspaceCwd string) []protocol.AgentSkill {
 		return cmp.Compare(a.Name, b.Name)
 	})
 
+	maps.DeleteFunc(updatedFiles, func(_ string, f cachedSkillFile) bool { return f.modTime > settled })
+	fresh := slices.ContainsFunc(checks, func(c statFingerprint) bool { return c.modTime > settled })
 	newEntry := &skillsCacheEntry{checks: checks, skills: out}
 	m.skillsMu.Lock()
 	if m.skillsCache == nil {
@@ -481,7 +488,11 @@ func (m *Manager) DiscoverSkills(workspaceCwd string) []protocol.AgentSkill {
 	} else if len(m.skillsCache) >= maxSkillsCacheEntries {
 		clear(m.skillsCache)
 	}
-	m.skillsCache[cacheKey] = newEntry
+	if fresh {
+		delete(m.skillsCache, cacheKey)
+	} else {
+		m.skillsCache[cacheKey] = newEntry
+	}
 	if len(updatedFiles) > 0 {
 		if m.skillFileCache == nil {
 			m.skillFileCache = make(map[string]cachedSkillFile, len(updatedFiles))

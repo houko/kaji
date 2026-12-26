@@ -4097,6 +4097,16 @@ explorerAttached:
   message: "已添加附件 {name}"
 explorerDeleted:
   message: "已删除 {path}"
+explorerTrashed:
+  message: "已将 {path} 移到废纸篓"
+explorerRestored:
+  message: "已恢复 {path}"
+explorerToTrash:
+  message: "会移到废纸篓。"
+explorerToTrashOf:
+  message: "会移到 {host} 的废纸篓。"
+explorerNoTrash:
+  message: "无法移到废纸篓：{reason}"
 explorerRenamed:
   message: "已重命名为 {path}"
 explorerFilterFiles:
@@ -4493,6 +4503,20 @@ quitGuardPressAgain:
   message: "再按一次 {key} 退出"
 quitGuardKeepDaemon:
   message: "保留守护进程并退出"
+daemonHome:
+  message: "Kaji 主目录"
+daemonHomeElsewhere:
+  message: "这台电脑的守护进程把会话保存在 {home}"
+daemonHomeOwn:
+  message: "使用应用自己的主目录"
+daemonHomeOwnDetail:
+  message: "此应用还有自己的主目录 {home}"
+daemonElsewhereTitle:
+  message: "此应用显示的是另一个守护进程"
+daemonElsewhereDetail:
+  message: "从终端和其他电脑启动的会话运行在这台电脑的守护进程里，它使用 {home}；此应用使用的是 {current}。"
+daemonElsewhereSwitch:
+  message: "切换"
 daemonRunAsService:
   message: "作为登录服务运行"
 daemonRunAsServiceDetail:
@@ -6014,6 +6038,26 @@ botsSkillContentPlaceholder:
   message: 技能说明 (SKILL.md)...
 botsConnectorTargetPlaceholder:
   message: "#频道名 或 org/repo"
+botsTelegramToken:
+  message: "来自 @BotFather 的令牌"
+botsDiscordToken:
+  message: "Discord Developer Portal 中的机器人令牌"
+botsChatOpen:
+  message: "在 {service} 中打开"
+botsChatTarget:
+  message: "聊天 ID（只在一个聊天中回答时填写）"
+botsChatHint:
+  message: "在 {service} 中给 {name} 发消息，或在群组中提及它"
+botsChatConnecting:
+  message: "正在连接 {service}"
+botsConnectorRefused:
+  message: "{name} 想要提问"
+botsConnectorAllow:
+  message: "允许"
+botsChatTokenRefused:
+  message: "{service} 拒绝了此令牌。"
+botsChatTaken:
+  message: "另一个程序已在接收此机器人的消息。"
 botsAccessPrincipalPlaceholder:
   message: "U12345 或 @用户名"
 botsAccessNamePlaceholder:
@@ -6434,6 +6478,8 @@ remoteDesktopDrag:
   message: "拖拽"
 remoteDesktopOptions:
   message: "画面选项"
+remoteDesktopSound:
+  message: "声音"
 remoteDesktopSharp:
   message: "网络慢时保持清晰"
 remoteDesktopPrivate:
@@ -6448,6 +6494,22 @@ remoteDesktopFit:
   message: "让最前面的窗口适应这块屏幕"
 remoteDesktopKeyboard:
   message: "键盘"
+remoteDesktopUndo:
+  message: "撤销"
+remoteDesktopRedo:
+  message: "重做"
+remoteDesktopCut:
+  message: "剪切"
+remoteDesktopCopy:
+  message: "拷贝"
+remoteDesktopPaste:
+  message: "粘贴"
+remoteDesktopSelectAll:
+  message: "全选"
+remoteDesktopSwitchApp:
+  message: "切换应用"
+remoteDesktopSearch:
+  message: "搜索"
 remoteDesktopDismiss:
   message: "关闭提示"
 remoteDesktopConnecting:
@@ -9086,11 +9148,11 @@ placementRestarting:
 placementFull:
   message: "不接收自动任务：已有 {max} 个会话在运行"
 placementCPU:
-  message: "不接收自动任务：CPU 超过 {limit}"
+  message: "不接收自动任务：CPU 在上限 {limit} 内已无余量"
 placementMemory:
-  message: "不接收自动任务：内存超过 {limit}"
+  message: "不接收自动任务：内存在上限 {limit} 内已无余量"
 placementDisk:
-  message: "不接收自动任务：磁盘可用空间不足 {size}"
+  message: "不接收自动任务：磁盘空间不足，需保留 {size}"
 placementTainted:
   message: "仅接收容忍污点 {taints} 的任务"
 placementNoLabel:
@@ -9103,6 +9165,10 @@ placementSessions:
   message: "会话 {running}/{max}"
 placementSlots:
   message: "还可运行 {count} 个"
+placementNoAgents:
+  message: "不接收自动任务：没有可用的智能体，请安装或登录"
+placementNoGit:
+  message: "不接收自动任务：未安装 git"
 placementQueued:
   message: "{count} 个排队中"
 placementOutdated:

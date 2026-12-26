@@ -27,6 +27,13 @@ func (c *Client) ControlDigest(ctx context.Context, send bool) (protocol.Control
 	return out, err
 }
 
+// TestControlWebhook has the control center post a sample event of the type to its webhook, and returns what the receiver answered. An empty type is protocol.HookControlTest.
+func (c *Client) TestControlWebhook(ctx context.Context, eventType string) (protocol.ControlTestResponse, error) {
+	var out protocol.ControlTestResponse
+	err := c.Call(ctx, protocol.MsgControlTestReq, protocol.ControlTestRequest{Type: eventType}, &out)
+	return out, err
+}
+
 // ControlPages returns where the daemon's control and status pages can be opened.
 func (c *Client) ControlPages(ctx context.Context) (protocol.ControlPages, error) {
 	var out protocol.ControlPages
