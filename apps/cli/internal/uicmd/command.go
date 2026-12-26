@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
@@ -99,6 +100,8 @@ type options struct {
 	count, dx, dy             int
 	timeout, duration         time.Duration
 	frame                     point
+	// flags are those of the command line that the app has to pass on when it runs the command.
+	flags []string
 }
 
 func (o options) targeted() bool {
@@ -109,7 +112,7 @@ func Command() *cobra.Command {
 	var o options
 	root := &cobra.Command{
 		Use: "ui", Short: "Inspect and operate local Kaji desktop windows (macOS)",
-		Long:    "Control the local Kaji desktop directly. Run windows, then tree or screenshot. Coordinates are points from the top left of the window, independent of display scale. Use --pid, --window and --channel to disambiguate targets. Actions require macOS Accessibility access and screenshots require Screen Recording.",
+		Long:    "Control the local Kaji desktop directly. Run windows, then tree or screenshot. Coordinates are points from the top left of the window, independent of display scale. Use --pid, --window and --channel to disambiguate targets. The app takes screenshots of itself, which needs no permission. Actions need Accessibility, which macOS asks for the Kaji app once and not for this command.",
 		Example: "  kaji ui windows --json\n  kaji ui tree --role AXButton\n  kaji ui click --name Settings\n  kaji ui click 120 80\n  kaji ui key cmd+k\n  kaji ui type 'Hello'\n  kaji ui scroll 300 400 --dy=-320\n  kaji ui screenshot view.png",
 	}
 	root.PersistentFlags().IntVar(&o.pid, "pid", 0, "Kaji process ID")
@@ -150,6 +153,7 @@ func Command() *cobra.Command {
 				}
 				args = []string{text}
 			}
+			o.flags = passedFlags(c)
 			return run(c.Name(), args, o)
 		}
 		root.AddCommand(cmd)
@@ -189,6 +193,19 @@ func Command() *cobra.Command {
 		cmd.Flags().StringVar(&o.modifiers, "modifiers", "", "Modifiers held during the gesture, e.g. cmd+shift")
 	}
 	return root
+}
+
+// passedFlags returns the flags that were set, without those that choose the app and window or say where the text comes from.
+func passedFlags(c *cobra.Command) []string {
+	var out []string
+	c.Flags().Visit(func(f *pflag.Flag) {
+		switch f.Name {
+		case "pid", "window", "app", "channel", "home", "host", "token", "stdin":
+		default:
+			out = append(out, "--"+f.Name+"="+f.Value.String())
+		}
+	})
+	return out
 }
 
 func readText(r io.Reader, args []string, stdin bool) (string, error) {

@@ -267,6 +267,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 								OnPress:  addNoteHere,
 							},
 							reviewSessionMenu(cx, app),
+							wrapLinesButton(cx, app, "diff-wrap-lines", nil),
 							motion.IconButton{
 								Icon:      lucide.RefreshCw,
 								Size:      26,

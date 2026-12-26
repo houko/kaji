@@ -3107,6 +3107,7 @@ const (
 	textDiffCheckpointMissing
 	textDiffSharedWorktree
 	textDiffHideTests
+	textWrapLongLines
 	textDiffFileOrder
 	textDiffOrderTree
 	textDiffOrderImportance
@@ -5398,6 +5399,8 @@ const (
 	textPlacementRestarting
 	textPlacementNoLabel
 	textPlacementSilent
+	textPlacementNoAgents
+	textPlacementNoGit
 	textPlacementOutdated
 	textPlacementNotLinked
 	textNodeUpdateText
@@ -7079,6 +7082,7 @@ var keyOfText = [numTexts]string{
 	"diffCheckpointMissing",
 	"diffSharedWorktree",
 	"diffHideTests",
+	"wrapLongLines",
 	"diffFileOrder",
 	"diffOrderTree",
 	"diffOrderImportance",
@@ -9370,6 +9374,8 @@ var keyOfText = [numTexts]string{
 	"placementRestarting",
 	"placementNoLabel",
 	"placementSilent",
+	"placementNoAgents",
+	"placementNoGit",
 	"placementOutdated",
 	"placementNotLinked",
 	"nodeUpdateText",
@@ -11049,6 +11055,7 @@ No session turn with a checkpoint yet
 This turn's checkpoint is no longer in the repository
 Shared worktree: other sessions ran here during this turn, so their edits are included
 Hide tests
+Wrap long lines
 File order
 Order: tree
 Order: importance
@@ -13340,6 +13347,8 @@ No automatic tasks: turned off
 No automatic tasks: restarting
 No automatic tasks: lacks a label the task needs
 No automatic tasks: no answer
+No automatic tasks: no agent is ready; install one or sign in
+No automatic tasks: git is not installed
 No automatic tasks: its daemon needs an update
 No automatic tasks: not linked to the current computer
 Kaji looks for the newest release, and the load balancer moves all work to it. Sessions, terminals and scripts go on, and open connections reconnect.
@@ -15019,6 +15028,7 @@ Ship のメイン操作を実行
 このターンのチェックポイントはリポジトリにもうありません
 共有ワークツリー: このターン中に他のセッションもここで実行されたため、その変更も含まれます
 テストを隠す
+長い行を折り返す
 ファイルの順序
 順序: ツリー
 順序: 重要度
@@ -17310,6 +17320,8 @@ CPU
 自動タスクなし：再起動中
 自動タスクなし：タスクに必要なラベルがありません
 自動タスクなし：応答なし
+自動タスクなし：使えるエージェントなし。インストールかログインが必要
+自動タスクなし：git が未インストール
 自動タスクなし：デーモンの更新が必要
 自動タスクなし：現在のコンピュータと未接続
 Kaji が最新のリリースを確認し、ロードバランサーがすべての作業をそこへ移します。セッション、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。
@@ -18989,6 +19001,7 @@ HEAD 处于分离状态
 该轮次的检查点已不在仓库中
 共享 worktree：本轮期间其他会话也在此运行，其改动也包含在内
 隐藏测试
+长行自动换行
 文件顺序
 顺序：目录树
 顺序：重要性
@@ -21280,6 +21293,8 @@ CPU
 不接收自动任务：正在重启
 不接收自动任务：缺少任务需要的标签
 不接收自动任务：没有响应
+不接收自动任务：没有可用的智能体，请安装或登录
+不接收自动任务：未安装 git
 不接收自动任务：守护进程需要更新
 不接收自动任务：未与当前电脑连接
 Kaji 会查找最新版本，负载均衡器会把所有工作转到该版本。会话、终端和脚本继续运行，已有连接会重新连接。
@@ -49262,6 +49277,13 @@ func DiffHideTests(cx *core.Scope) string { return textFor(cx, textDiffHideTests
 
 // DiffHideTests is the package's DiffHideTests in the language of msgs.
 func (msgs Messages) DiffHideTests() string { return msgs.text(textDiffHideTests) }
+
+// WrapLongLines says "Wrap long lines"
+// in the language the app shows under cx.
+func WrapLongLines(cx *core.Scope) string { return textFor(cx, textWrapLongLines) }
+
+// WrapLongLines is the package's WrapLongLines in the language of msgs.
+func (msgs Messages) WrapLongLines() string { return msgs.text(textWrapLongLines) }
 
 // DiffFileOrder says "File order"
 // in the language the app shows under cx.
@@ -84885,7 +84907,7 @@ func (msgs Messages) PlacementFull(max_ string) string {
 	}
 }
 
-// PlacementCPU says "No automatic tasks: CPU is over {limit}"
+// PlacementCPU says "No automatic tasks: no CPU left below {limit}"
 // in the language the app shows under cx.
 func PlacementCPU(cx *core.Scope, limit string) string { return For(cx).PlacementCPU(limit) }
 
@@ -84921,16 +84943,16 @@ func (msgs Messages) PlacementCPU(limit string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "No automatic tasks: CPU is over " + msgs.arg(limit)
+			return "No automatic tasks: no CPU left below " + msgs.arg(limit)
 		case "ja":
-			return "自動タスクなし：CPU が " + limit + " 超"
+			return "自動タスクなし：CPU に上限 " + limit + " までの余裕なし"
 		case "zh-Hans":
-			return "不接收自动任务：CPU 超过 " + limit
+			return "不接收自动任务：CPU 在上限 " + limit + " 内已无余量"
 		}
 	}
 }
 
-// PlacementMemory says "No automatic tasks: memory is over {limit}"
+// PlacementMemory says "No automatic tasks: no memory left below {limit}"
 // in the language the app shows under cx.
 func PlacementMemory(cx *core.Scope, limit string) string { return For(cx).PlacementMemory(limit) }
 
@@ -84966,16 +84988,16 @@ func (msgs Messages) PlacementMemory(limit string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "No automatic tasks: memory is over " + msgs.arg(limit)
+			return "No automatic tasks: no memory left below " + msgs.arg(limit)
 		case "ja":
-			return "自動タスクなし：メモリが " + limit + " 超"
+			return "自動タスクなし：メモリに上限 " + limit + " までの余裕なし"
 		case "zh-Hans":
-			return "不接收自动任务：内存超过 " + limit
+			return "不接收自动任务：内存在上限 " + limit + " 内已无余量"
 		}
 	}
 }
 
-// PlacementDisk says "No automatic tasks: less than {size} of disk free"
+// PlacementDisk says "No automatic tasks: too little disk space, {size} must stay free"
 // in the language the app shows under cx.
 func PlacementDisk(cx *core.Scope, size string) string { return For(cx).PlacementDisk(size) }
 
@@ -85011,11 +85033,11 @@ func (msgs Messages) PlacementDisk(size string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "No automatic tasks: less than " + msgs.arg(size) + " of disk free"
+			return "No automatic tasks: too little disk space, " + msgs.arg(size) + " must stay free"
 		case "ja":
-			return "自動タスクなし：ディスクの空きが " + size + " 未満"
+			return "自動タスクなし：ディスクの空き不足（" + size + " を確保）"
 		case "zh-Hans":
-			return "不接收自动任务：磁盘可用空间不足 " + size
+			return "不接收自动任务：磁盘空间不足，需保留 " + size
 		}
 	}
 }
@@ -85215,6 +85237,20 @@ func (msgs Messages) PlacementSlots(count string) string {
 		}
 	}
 }
+
+// PlacementNoAgents says "No automatic tasks: no agent is ready; install one or sign in"
+// in the language the app shows under cx.
+func PlacementNoAgents(cx *core.Scope) string { return textFor(cx, textPlacementNoAgents) }
+
+// PlacementNoAgents is the package's PlacementNoAgents in the language of msgs.
+func (msgs Messages) PlacementNoAgents() string { return msgs.text(textPlacementNoAgents) }
+
+// PlacementNoGit says "No automatic tasks: git is not installed"
+// in the language the app shows under cx.
+func PlacementNoGit(cx *core.Scope) string { return textFor(cx, textPlacementNoGit) }
+
+// PlacementNoGit is the package's PlacementNoGit in the language of msgs.
+func (msgs Messages) PlacementNoGit() string { return msgs.text(textPlacementNoGit) }
 
 // PlacementQueued says "{count} queued"
 // in the language the app shows under cx.
