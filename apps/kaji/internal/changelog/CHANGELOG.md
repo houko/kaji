@@ -30,9 +30,11 @@ Agents you manage are now called sessions.
 - MCP servers that ask for a sign-in can be signed in to, in Settings > MCP servers or with `kaji mcp login`; the host keeps and renews the sign-in, and sessions never see it.
 - Saving a file that is a link, such as a CLAUDE.md that leads to AGENTS.md, changes the file it leads to and keeps the link.
 - Pictures you attach show as thumbnails in the composer as well, and open in full.
+- New work in a folder that holds several repositories can have a worktree of its own too: Kaji makes one of every repository, all on one new branch, with copies of the files beside them.
 - Settings > Daemon takes a proxy that sessions, terminals and Kaji itself reach the internet through; its password stays sealed on the host.
 - Finished steps of OpenCode, Gemini and other ACP agents keep their command, file and output, and a Pi turn whose model request failed says so instead of ending as if it had worked.
 - Workspaces at work keep their places in the sidebar and on Home: the one that started last is on top.
+- A worktree that you open again while its archived workspace is still being cleaned up stays, instead of being deleted under you.
 - Turning off "Press Enter to send" in Settings takes effect: Return starts a new line in every composer of the desktop app, and Command+Return or Ctrl+Return sends.
 - A turn that an ACP agent ended early, because it refused the request or reached a limit, says so instead of looking finished, and Muse Code starts with the command and environment you set for it.
 - Command+Return and Ctrl+Return deny an open permission request with the text as the reason, like Return, instead of sending the text as a message.
