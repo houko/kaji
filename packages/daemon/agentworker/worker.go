@@ -162,10 +162,13 @@ func Run(opts Options) error {
 	}
 	w.mu.Unlock()
 	closeSession(prov, opts.SessionID)
-	// Most providers end their harness when the turn returns.
+	// Most providers end their harness when the turn returns; one that outlives its turns was just asked to end.
 	ended := make(chan struct{})
 	go func() {
 		w.running.Wait()
+		for len(providers.HarnessProcesses()) > 0 {
+			time.Sleep(20 * time.Millisecond)
+		}
 		close(ended)
 	}()
 	select {

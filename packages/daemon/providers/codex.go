@@ -118,7 +118,8 @@ type codexRPCMessage struct {
 
 // runAppServerTurn drives `codex app-server` over bidirectional stdio JSON-RPC 2.0, supporting interactive command/file approval dialogs and request_user_input forms. A non-nil compact compacts the resumed thread with thread/compact/start instead of starting a turn. Returns fallback=true only if startup/initialize failed before any turn work began.
 func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix []string, req TurnRequest, sink EventSink, compact *CompactRequest) (TurnResult, bool, error) {
-	cmd := exec.CommandContext(ctx, bin, append(prefix, "app-server")...)
+	cmd, end := harnessCommand(ctx, bin, append(prefix, "app-server")...)
+	defer end()
 	cmd.Dir = req.Cwd
 	req.Launch.apply(cmd)
 	applyTurnEnv(cmd, req.Env)
@@ -132,7 +133,6 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 	var stderrBuf strings.Builder
 	cmd.Stderr = &stderrBuf
-	cmd.WaitDelay = harnessExitGrace
 
 	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
@@ -142,7 +142,8 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	defer untrackHarness(cmd)
 	defer func() {
 		_ = stdin.Close()
-		if cmd.Process != nil {
+		// Codex ends the commands of a stopped turn only when it exits by itself at the end of its input: they go on after turn/interrupt, and after a kill nobody can find them.
+		if ctx.Err() == nil {
 			_ = cmd.Process.Kill()
 		}
 		_ = cmd.Wait()
@@ -759,8 +760,6 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 		endSteering()
 		resMu.Lock()
 		tidCopy, turnCopy := threadID, turnID
-		result.LastText = lastText.String()
-		out := result
 		resMu.Unlock()
 		if tidCopy != "" && turnCopy != "" {
 			intCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -770,6 +769,11 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			})
 			cancel()
 		}
+		// The answer comes after everything Codex said before it stopped, so the result is taken only now.
+		resMu.Lock()
+		result.LastText = lastText.String()
+		out := result
+		resMu.Unlock()
 		return out, false, ctx.Err()
 	}
 }
