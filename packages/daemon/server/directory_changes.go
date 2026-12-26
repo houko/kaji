@@ -329,6 +329,7 @@ func (sh *structHasher) hashWorkspace(w *protocol.Workspace) valueFingerprint {
 	sh.writeString(w.ArenaStart)
 	sh.writeStringSlice(w.ArchivedSessionIDs, true)
 	sh.writeStringSlice(w.RepositoryWorktrees, true)
+	sh.writeStringSlice(w.ExtraDirs, true)
 	if w.WorktreeRemovalError == nil {
 		sh.writeByte(0)
 	} else {

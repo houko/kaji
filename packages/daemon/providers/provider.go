@@ -24,6 +24,7 @@ type TurnRequest struct {
 	SessionID      string
 	TurnID         string
 	Cwd            string
+	ExtraDirs      []string // further folders of the workspace the agent may work in, as absolute paths
 	Prompt         string
 	Attachments    []protocol.SessionAttachment
 	Model          string

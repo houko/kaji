@@ -349,6 +349,20 @@ func (m *Manager) SetWorktreeEnv(fn func(workspaceID string) map[string]string) 
 	m.worktreeEnv.Store(&fn)
 }
 
+// SetWorkspaceFolders installs what tells sessions of the further folders of their workspace.
+func (m *Manager) SetWorkspaceFolders(fn func(workspaceID string) []string) {
+	m.workspaceFolders.Store(&fn)
+}
+
+// foldersOf are the further folders of a session's workspace that its provider is to work in.
+func (m *Manager) foldersOf(snap protocol.SessionSnapshot) []string {
+	fn := m.workspaceFolders.Load()
+	if fn == nil || snap.WorkspaceID == "" {
+		return nil
+	}
+	return (*fn)(snap.WorkspaceID)
+}
+
 // withWorktreeEnv layers the session's configured environment over that of its worktree, as a workspace's own variables do for its scripts.
 func (m *Manager) withWorktreeEnv(workspaceID string, configured map[string]string) map[string]string {
 	fn := m.worktreeEnv.Load()

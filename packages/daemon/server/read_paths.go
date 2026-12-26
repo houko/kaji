@@ -592,6 +592,9 @@ func (d *Daemon) fillReadRoots(sc *readRootsScratch, workspaces []protocol.Works
 	for i := range workspaces {
 		collectCached(workspaces[i].Cwd)
 		collectCached(workspaces[i].OriginalWorkDir)
+		for _, dir := range workspaces[i].ExtraDirs {
+			collectCached(dir)
+		}
 	}
 	d.rootRealMu.RUnlock()
 

@@ -21,6 +21,21 @@ func codexThreadConfig(req TurnRequest) map[string]any {
 		}
 		cfg[k] = v
 	}
+	if len(req.ExtraDirs) > 0 {
+		// The sandbox lets the session write in the folders of its workspace, beside those the options name.
+		sandbox, _ := cfg["sandbox_workspace_write"].(map[string]any)
+		sandbox = maps.Clone(sandbox)
+		if sandbox == nil {
+			sandbox = map[string]any{}
+		}
+		roots, _ := sandbox["writable_roots"].([]any)
+		roots = slices.Clone(roots)
+		for _, dir := range req.ExtraDirs {
+			roots = append(roots, dir)
+		}
+		sandbox["writable_roots"] = roots
+		cfg["sandbox_workspace_write"] = sandbox
+	}
 	if base := strings.TrimSpace(req.Launch.Env["OPENAI_BASE_URL"]); base != "" {
 		id := req.Launch.ProfileID
 		if id == "" {

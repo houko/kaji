@@ -887,6 +887,9 @@ func cloneWorkspace(w protocol.Workspace) protocol.Workspace {
 	if w.RepositoryWorktrees != nil {
 		w.RepositoryWorktrees = slices.Clone(w.RepositoryWorktrees)
 	}
+	if w.ExtraDirs != nil {
+		w.ExtraDirs = slices.Clone(w.ExtraDirs)
+	}
 	if w.ArchivedSessionIDs != nil {
 		w.ArchivedSessionIDs = slices.Clone(w.ArchivedSessionIDs)
 	}
