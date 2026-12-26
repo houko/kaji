@@ -6258,6 +6258,8 @@ remoteDesktopScroll:
   message: "滚动"
 remoteDesktopDrag:
   message: "拖拽"
+remoteDesktopFit:
+  message: "让最前面的窗口适应这块屏幕"
 remoteDesktopKeyboard:
   message: "键盘"
 remoteDesktopDismiss:

@@ -821,6 +821,10 @@ func (d *Daemon) Close() {
 	}
 	d.stopConnectedHosts()
 	d.kiln.cancelAll()
+	if d.remoteDesktop != nil {
+		// Gives a fitted window its place back.
+		d.remoteDesktop.StopStreams("")
+	}
 	d.gitHost.Close()
 	d.deploys.Close()
 	d.googlework.closeAll()
@@ -1346,6 +1350,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ControlPages:             true,
 			RemoteDesktop:            true,
 			RemoteDesktopVideo:       d.remoteVideo != nil,
+			RemoteDesktopFit:         d.remoteDesktop.CanFit(),
 			ProjectIcons:             true,
 			Kiln:                     true,
 			GoogleWork:               true,

@@ -6258,6 +6258,8 @@ remoteDesktopScroll:
   message: "スクロール"
 remoteDesktopDrag:
   message: "ドラッグ"
+remoteDesktopFit:
+  message: "手前のウインドウをこの画面に合わせる"
 remoteDesktopKeyboard:
   message: "キーボード"
 remoteDesktopDismiss:

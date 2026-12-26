@@ -6376,6 +6376,8 @@ remoteDesktopScroll:
   message: "Scroll"
 remoteDesktopDrag:
   message: "Drag"
+remoteDesktopFit:
+  message: "Fit the window in front to this screen"
 remoteDesktopKeyboard:
   message: "Keyboard"
 remoteDesktopDismiss:
