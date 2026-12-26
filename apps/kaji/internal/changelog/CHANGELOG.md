@@ -30,6 +30,7 @@ Agents you manage are now called sessions.
 - Editing a queued message puts it ahead of what you have already typed.
 - A reply in another language can be translated into the language of the app: Translate stands with its other actions, code and file paths stay as they are, and the original is one press away.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
+- Codex sessions with sub-agents no longer end their turn early or mix the sub-agents' text into the reply, and imported Codex sessions show their messages and commands and can be continued.
 - A turn you stop says after how long it was stopped, and one cut off because Kaji quit unexpectedly says so instead of seeming to run on.
 - Stopping a turn or closing a session also ends the commands its agent started, instead of leaving them running on the computer.
 - While an agent works, the composer says that Return queues your message and which key steers the turn instead, and the thinking level shows beside the model.

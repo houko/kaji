@@ -726,11 +726,7 @@ func readPiSessionMeta(path string) (cwd string, title string) {
 				title = name
 			} else if msg, ok := row["message"].(map[string]any); ok {
 				if role, _ := msg["role"].(string); role == "user" {
-					txt := strings.TrimSpace(stringifyToolContent(msg["content"]))
-					if len(txt) > 72 {
-						txt = txt[:72] + "…"
-					}
-					title = txt
+					title = sessionTitle(strings.TrimSpace(stringifyToolContent(msg["content"])))
 				}
 			}
 		}

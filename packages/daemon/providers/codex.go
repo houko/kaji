@@ -169,6 +169,10 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	var turnID string
 	var tokens codexTurnTokens
 	seenTools := make(map[string]bool)
+	// fileChanges holds the files of the file changes that may still ask for approval, by item.
+	fileChanges := make(map[string][]string)
+	// streamed is set once the message being written has sent text; only the read loop uses it.
+	streamed := false
 	turnDone := make(chan error, 1)
 
 	signalDone := func(err error) {
@@ -222,13 +226,26 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			if itemID == "" {
 				itemID = fmt.Sprintf("codex-file-%d", nextID.Add(1))
 			}
+			// The request itself does not say which files it is about.
+			resMu.Lock()
+			files := fileChanges[itemID]
+			resMu.Unlock()
+			filePath := ""
+			if len(files) > 0 {
+				filePath = files[0]
+				changes := make([]any, len(files))
+				for i, f := range files {
+					changes[i] = map[string]any{"path": f}
+				}
+				params["changes"] = changes
+			}
 			permReq := protocol.SessionPermissionRequest{
 				ID:          "permission-" + itemID,
 				SessionID:   req.SessionID,
 				ToolName:    "CodexFileChange",
 				Title:       "Apply file changes",
 				Description: firstString(params, "reason"),
-				FilePath:    firstString(params, "filePath", "path"),
+				FilePath:    filePath,
 				Input:       params,
 				CreatedAt:   time.Now().UTC(),
 			}
@@ -360,11 +377,20 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	}
 
 	handleNotification := func(msg *stdiorpc.Request) {
+		// The threads of sub-agents report here too. They are not this turn, which goes on when they end; only their tokens and the files they ask to change count.
+		thread := codexNoteThread(msg.Params)
+		resMu.Lock()
+		own := thread == "" || threadID == "" || thread == threadID
+		resMu.Unlock()
+		if !own && msg.Method != "thread/tokenUsage/updated" && msg.Method != "item/started" {
+			return
+		}
 		// Fast zero-reflection path for high-frequency token streaming deltas.
 		switch msg.Method {
 		case "item/agentMessage/delta":
 			if delta, ok := fastExtractCodexDelta(msg.Params); ok {
 				if delta != "" {
+					streamed = true
 					sink.OnAssistantDelta(delta)
 					resMu.Lock()
 					lastText.WriteString(delta)
@@ -387,8 +413,10 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			if th, ok := params["thread"].(map[string]any); ok {
 				if tid := firstString(th, "id"); tid != "" {
 					resMu.Lock()
-					threadID = tid
-					result.Persistence = &protocol.SessionPersistenceHandle{Provider: "codex", ProviderSessionID: tid}
+					if threadID == "" {
+						threadID = tid
+						result.Persistence = &protocol.SessionPersistenceHandle{Provider: "codex", ProviderSessionID: tid}
+					}
 					resMu.Unlock()
 				}
 			}
@@ -402,6 +430,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			}
 		case "item/agentMessage/delta":
 			if delta := firstString(params, "delta", "text"); delta != "" {
+				streamed = true
 				sink.OnAssistantDelta(delta)
 				resMu.Lock()
 				lastText.WriteString(delta)
@@ -421,41 +450,29 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 			if id == "" {
 				id = fmt.Sprintf("codex-item-%d", nextID.Add(1))
 			}
+			if itype == "filechange" {
+				resMu.Lock()
+				if msg.Method == "item/started" {
+					fileChanges[id] = codexChangedFiles(item)
+				} else {
+					delete(fileChanges, id)
+				}
+				resMu.Unlock()
+			}
+			if !own {
+				return
+			}
+			if name, status, detail, ok := codexToolItem(item); ok {
+				if !seenTools[id] {
+					seenTools[id] = true
+					sink.OnToolCallStart(id, name, detail)
+				}
+				if msg.Method == "item/completed" {
+					sink.OnToolCallUpdate(id, status, detail)
+				}
+				return
+			}
 			switch itype {
-			case "commandexecution", "command_execution":
-				detail := &protocol.ToolCallDetail{
-					Type:    protocol.ToolDetailShell,
-					Command: firstString(item, "command"),
-					Output:  firstString(item, "aggregatedOutput", "aggregated_output", "output"),
-				}
-				if code, ok := item["exitCode"].(float64); ok {
-					ec := int(code)
-					detail.ExitCode = &ec
-				}
-				if !seenTools[id] {
-					seenTools[id] = true
-					sink.OnToolCallStart(id, "shell", detail)
-				}
-				if msg.Method == "item/completed" {
-					st := protocol.ToolCallCompleted
-					if detail.ExitCode != nil && *detail.ExitCode != 0 {
-						st = protocol.ToolCallFailed
-					}
-					sink.OnToolCallUpdate(id, st, detail)
-				}
-			case "filechange", "file_change":
-				detail := &protocol.ToolCallDetail{
-					Type:        protocol.ToolDetailEdit,
-					FilePath:    firstString(item, "filePath", "path"),
-					Description: firstString(item, "description", "summary"),
-				}
-				if !seenTools[id] {
-					seenTools[id] = true
-					sink.OnToolCallStart(id, "edit", detail)
-				}
-				if msg.Method == "item/completed" {
-					sink.OnToolCallUpdate(id, protocol.ToolCallCompleted, detail)
-				}
 			case "contextcompaction":
 				// A compaction settles when its item completes; some Codex builds report it only through thread/compacted.
 				if compact != nil && msg.Method == "item/completed" {
@@ -463,28 +480,28 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				}
 			case "agentmessage", "agent_message":
 				if msg.Method == "item/completed" {
-					if txt := firstString(item, "text"); txt != "" {
+					if txt := firstString(item, "text"); txt != "" && !streamed {
 						resMu.Lock()
-						already := lastText.Len() > 0
-						if !already {
-							lastText.WriteString(txt)
-						}
+						lastText.WriteString(txt)
 						resMu.Unlock()
-						if !already {
-							sink.OnAssistantDelta(txt)
-						}
+						sink.OnAssistantDelta(txt)
 					}
 				}
+				streamed = false
 			}
 		case "turn/plan/updated":
 			if planItems, ok := params["plan"].([]any); ok {
 				var todos []protocol.TodoItem
 				for idx, raw := range planItems {
 					if m, ok := raw.(map[string]any); ok {
+						status := firstString(m, "status")
+						if status == "inProgress" {
+							status = "in_progress"
+						}
 						todos = append(todos, protocol.TodoItem{
 							ID:      fmt.Sprintf("plan-%d", idx+1),
 							Content: firstString(m, "step", "text", "content"),
-							Status:  firstString(m, "status"),
+							Status:  status,
 						})
 					}
 				}
@@ -594,7 +611,7 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 	var threadRaw json.RawMessage
 	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
 		resumeParams := map[string]any{
-			"threadId":       req.Resume.ProviderSessionID,
+			"threadId":       codexThreadID(req.Resume.ProviderSessionID),
 			"cwd":            req.Cwd,
 			"approvalPolicy": approvalPolicy,
 			"sandbox":        sandbox,
@@ -929,7 +946,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 		prompt = "<system-instructions>\n" + req.SystemPrompt + "\n</system-instructions>\n\n" + prompt
 	}
 	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
-		args = append(args, "resume", req.Resume.ProviderSessionID, prompt)
+		args = append(args, "resume", codexThreadID(req.Resume.ProviderSessionID), prompt)
 	} else {
 		args = append(args, prompt)
 	}
@@ -1108,11 +1125,10 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 }
 
 func (c *CodexProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
-	home, err := os.UserHomeDir()
+	root, err := codexSessionsDir()
 	if err != nil {
 		return nil, err
 	}
-	root := filepath.Join(home, ".codex", "sessions")
 	var out []protocol.ProviderSessionSummary
 	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(d.Name(), ".jsonl") {
@@ -1122,7 +1138,7 @@ func (c *CodexProvider) ListProviderSessions(ctx context.Context, cwd string) ([
 		if err != nil {
 			return nil
 		}
-		sid := strings.TrimSuffix(d.Name(), ".jsonl")
+		sid := codexThreadID(strings.TrimSuffix(d.Name(), ".jsonl"))
 		sessCwd := readCodexSessionCwd(path)
 		if cwd != "" && sessCwd != "" && filepath.Clean(sessCwd) != filepath.Clean(cwd) {
 			return nil
