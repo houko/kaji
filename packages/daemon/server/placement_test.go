@@ -348,6 +348,7 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	}
 	cfg.Placement = protocol.PlacementConfig{MaxSessions: 3, MaxCPUPercent: 50}
 	cfg.BackupModels = []protocol.BackupModel{{Provider: "demo", Model: "kaji-careful"}}
+	cfg.QuickReplies = []string{"Run the tests"}
 	cfg.Worktrees.Root = t.TempDir()
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
 		t.Fatal(err)
@@ -359,6 +360,7 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	delete(old, "turnRepeatCalls")
 	delete(old, "turnRetries")
 	delete(old, "backupModels")
+	delete(old, "quickReplies")
 	delete(old, "worktrees")
 	if err := cl.Call(ctx, protocol.MsgDaemonConfigSetReq, old, nil); err != nil {
 		t.Fatal(err)
@@ -375,6 +377,9 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	if got := d.cfgMgr.Config().BackupModels; len(got) != 1 {
 		t.Errorf("backup_models are now %+v", got)
 	}
+	if got := d.cfgMgr.Config().QuickReplies; len(got) != 1 {
+		t.Errorf("quick_replies are now %q", got)
+	}
 	if got := d.cfgMgr.Config().Worktrees; got != cfg.Worktrees {
 		t.Errorf("worktrees are now %+v", got)
 	}
@@ -382,12 +387,15 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
 		t.Error("a list with the same model twice was accepted")
 	}
-	cfg.BackupModels, cfg.Worktrees.Root = nil, ""
+	cfg.BackupModels, cfg.QuickReplies, cfg.Worktrees.Root = nil, nil, ""
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil || d.cfgMgr.Config().Worktrees.Root != "" {
 		t.Errorf("the folder for worktrees was not cleared: %+v, %v", d.cfgMgr.Config().Worktrees, err)
 	}
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil || len(d.cfgMgr.Config().BackupModels) != 0 {
 		t.Errorf("the list was not cleared: %+v, %v", d.cfgMgr.Config().BackupModels, err)
+	}
+	if got := d.cfgMgr.Config().QuickReplies; len(got) != 0 {
+		t.Errorf("the quick replies were not cleared: %q", got)
 	}
 }
 

@@ -66,6 +66,8 @@ type ServerFeatures struct {
 	ChildSessionModel bool `json:"childSessionModel,omitempty"`
 	// BackupModels means the daemon follows DaemonConfig.BackupModels.
 	BackupModels bool `json:"backupModels,omitempty"`
+	// QuickReplies means the daemon keeps DaemonConfig.QuickReplies.
+	QuickReplies bool `json:"quickReplies,omitempty"`
 	// SendFailedChecks means the daemon follows DaemonConfig.SendFailedChecks.
 	SendFailedChecks    bool `json:"sendFailedChecks,omitempty"`
 	DispatchAttachments bool `json:"dispatchAttachments,omitempty"`

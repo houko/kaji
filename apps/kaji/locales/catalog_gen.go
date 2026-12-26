@@ -3711,6 +3711,8 @@ const (
 	textComposerRestorePrompt
 	textComposerPasteAsText
 	textQuickReplies
+	textQuickRepliesEdit
+	textQuickRepliesHint
 	textQuickReplyContinue
 	textQuickReplyGoAhead
 	textQuickReplyCommit
@@ -7734,6 +7736,8 @@ var keyOfText = [numTexts]string{
 	"composerRestorePrompt",
 	"composerPasteAsText",
 	"quickReplies",
+	"quickRepliesEdit",
+	"quickRepliesHint",
 	"quickReplyContinue",
 	"quickReplyGoAhead",
 	"quickReplyCommit",
@@ -11755,6 +11759,8 @@ Attachments cannot join a running turn, so the message was queued
 Restore prompt
 Paste as text
 Quick replies
+Edit quick replies…
+One reply per line. Leave it empty for the built-in ones.
 Continue
 OK, go ahead
 Commit and push
@@ -15776,6 +15782,8 @@ Kaji に共有
 プロンプトを戻す
 テキストとして貼り付け
 クイック返信
+クイック返信を編集…
+1 行に 1 つずつ入力します。空にすると標準の返信に戻ります。
 続けて
 はい、進めてください
 コミットしてプッシュして
@@ -19797,6 +19805,8 @@ Kaji 自带同名技能
 恢复提示词
 以文本粘贴
 快捷回复
+编辑快捷回复…
+每行一条。留空则使用内置的回复。
 继续
 好的，开始吧
 提交并推送
@@ -60578,6 +60588,20 @@ func QuickReplies(cx *core.Scope) string { return textFor(cx, textQuickReplies) 
 
 // QuickReplies is the package's QuickReplies in the language of msgs.
 func (msgs Messages) QuickReplies() string { return msgs.text(textQuickReplies) }
+
+// QuickRepliesEdit says "Edit quick replies…"
+// in the language the app shows under cx.
+func QuickRepliesEdit(cx *core.Scope) string { return textFor(cx, textQuickRepliesEdit) }
+
+// QuickRepliesEdit is the package's QuickRepliesEdit in the language of msgs.
+func (msgs Messages) QuickRepliesEdit() string { return msgs.text(textQuickRepliesEdit) }
+
+// QuickRepliesHint says "One reply per line. Leave it empty for the built-in ones."
+// in the language the app shows under cx.
+func QuickRepliesHint(cx *core.Scope) string { return textFor(cx, textQuickRepliesHint) }
+
+// QuickRepliesHint is the package's QuickRepliesHint in the language of msgs.
+func (msgs Messages) QuickRepliesHint() string { return msgs.text(textQuickRepliesHint) }
 
 // QuickReplyContinue says "Continue"
 // in the language the app shows under cx.
