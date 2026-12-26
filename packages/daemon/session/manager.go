@@ -154,7 +154,7 @@ type Manager struct {
 	// worktreeEnv supplies the port and paths of a workspace's worktree for provider env (see SetWorktreeEnv).
 	worktreeEnv atomic.Pointer[func(workspaceID string) map[string]string]
 	// sharedMcp supplies the MCP servers all sessions of a workspace get (see SetSharedMcpServers).
-	sharedMcp atomic.Pointer[func(workspaceID string) map[string]protocol.McpServerConfig]
+	sharedMcp atomic.Pointer[func(workspaceID, sessionID string) map[string]protocol.McpServerConfig]
 	// worktrees lists the worktrees of a repository (see work_folder.go).
 	worktrees atomic.Pointer[func(ctx context.Context, cwd string) ([]protocol.WorktreeEntry, error)]
 	// reading serves read_session and references to sessions on connected hosts (see read_session.go).

@@ -2723,6 +2723,14 @@ mcpValuesHint:
   message: "Each line needs a name and a value"
 mcpTest:
   message: "Test"
+mcpSignIn:
+  message: "Sign in"
+mcpSignOut:
+  message: "Sign out"
+mcpNeedsSignIn:
+  message: "Asks for a sign-in"
+mcpSigningIn:
+  message: "Sign in on the page that opened in your browser"
 mcpTesting:
   message: "Testing…"
 mcpWorks:
@@ -3263,6 +3271,16 @@ providerEnabled:
   message: "Enabled"
 providerDisabledBadge:
   message: "Disabled"
+agentUpdateRunning:
+  message: "Updating {name}"
+agentUpdatesAvailable:
+  message: "{count, plural, one {# agent has a newer version} other {# agents have a newer version}}"
+agentUpdateAll:
+  message: "Update all"
+agentUpdatesDone:
+  message: "Updated: {names}"
+agentUpdatesBusy:
+  message: "Left alone while a session works with it: {names}"
 providerUpdateBadge:
   message: "Update"
 providerUpdateAvailable:
@@ -4084,6 +4102,10 @@ settingsTerminalHooks:
   message: Terminal agent hooks
 settingsTerminalHooksDetail:
   message: Status and notifications from Claude Code, Codex and OpenCode running in terminals. Installs hooks in their config files.
+settingsWorktreeFolder:
+  message: Folder for new worktrees
+settingsWorktreeFolderDefault:
+  message: Beside the repository
 settingsCleanupTitle:
   message: Workspace cleanup
 settingsCleanupMerged:
@@ -4306,6 +4328,14 @@ daemonKeepRunning:
   message: "Keep running after quit"
 daemonKeepRunningDetail:
   message: "Sessions keep working when Kaji is closed"
+settingsProxy:
+  message: "Proxy"
+settingsProxyDetail:
+  message: "Sessions, terminals and Kaji on this host reach the internet through it."
+settingsProxyPasswordSaved:
+  message: "The host keeps the password."
+settingsProxyBypass:
+  message: "Hosts reached directly"
 settingsHostPressure:
   message: "Resource warnings"
 settingsHostPressureDetail:

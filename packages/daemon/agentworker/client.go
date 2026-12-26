@@ -48,6 +48,8 @@ type client struct {
 	sessionID string
 	conn      *stdiorpc.Conn
 	state     attachState
+	// generation is the Host's when the worker started. A worker taken over from an earlier daemon counts as the first.
+	generation int64
 
 	mu   sync.Mutex
 	cond *sync.Cond // signals new events, registrations and the end of the connection
