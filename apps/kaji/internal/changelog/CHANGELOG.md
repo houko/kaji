@@ -6,6 +6,7 @@ Agents you manage are now called sessions.
 
 - Cloud nodes at AWS and Google Cloud come with Claude Code, Codex, Antigravity and the tools of the project's language, signed in through EveryAPI with a token that belongs to the node alone and ends with it.
 - On Linux, a connection to Kaji on the same computer no longer slows to a crawl now and then while a long chat loads.
+- On a phone, no conversation moves while your finger is on the list or right after you scrolled it, so a tap opens the one you aimed at.
 - In the remote desktop on a phone, two fingers that slide side by side scroll what is under them, also while the picture is zoomed in.
 - Long lines can wrap: one switch, in the bar of the file editor and of the Review pane, wraps them in files and diffs alike, keeps your place and what you can undo, and is remembered.
 - The last line of a conversation stays in view when the message box grows, as with pictures or a long draft.
