@@ -68,17 +68,19 @@ type giteaRepoRef struct {
 
 // giteaPRAPI is the REST pull request object (`tea api repos/{owner}/{repo}/pulls/{index}`).
 type giteaPRAPI struct {
-	Number    int        `json:"number"`
-	HTMLURL   string     `json:"html_url"`
-	Title     string     `json:"title"`
-	Body      string     `json:"body"`
-	State     string     `json:"state"`
-	Draft     *bool      `json:"draft"`
-	Merged    bool       `json:"merged"`
-	Mergeable *bool      `json:"mergeable"`
-	UpdatedAt string     `json:"updated_at"`
-	User      *giteaUser `json:"user"`
-	Labels    []struct {
+	Number    int    `json:"number"`
+	HTMLURL   string `json:"html_url"`
+	Title     string `json:"title"`
+	Body      string `json:"body"`
+	State     string `json:"state"`
+	Draft     *bool  `json:"draft"`
+	Merged    bool   `json:"merged"`
+	Mergeable *bool  `json:"mergeable"`
+	// MergeCommitSHA is null until the pull request is merged.
+	MergeCommitSHA string     `json:"merge_commit_sha"`
+	UpdatedAt      string     `json:"updated_at"`
+	User           *giteaUser `json:"user"`
+	Labels         []struct {
 		Name string `json:"name"`
 	} `json:"labels"`
 	Head struct {

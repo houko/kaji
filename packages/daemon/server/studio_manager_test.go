@@ -184,7 +184,11 @@ func (p *companyProvider) RunTurn(ctx context.Context, r providers.TurnRequest, 
 
 func TestStudioManagedCompany(t *testing.T) {
 	for _, scenario := range []string{"approved", "bad-verdict", "failed-twice", "repairs", "checkout-drift", "restart", "restart-drift", "takeover", "strategy", "delivery", "preapproved", "watch"} {
-		t.Run(scenario, func(t *testing.T) { testStudioManagedCompany(t, scenario) })
+		t.Run(scenario, func(t *testing.T) {
+			// Each has a daemon of its own and spends its time waiting.
+			t.Parallel()
+			testStudioManagedCompany(t, scenario)
+		})
 	}
 }
 

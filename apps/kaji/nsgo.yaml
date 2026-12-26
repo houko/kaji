@@ -14,7 +14,7 @@ updates:
   automatic: true
   automatic_downloads: true
 
-# Every icon but the Windows and Linux ones shows the wing mark of assets/wings/ice.svg: macOS uses it as it is, Icon.png (iOS and the web) comes from ice-ios.svg, which is full bleed because iOS rounds the icon itself and shows transparent corners black, and Android's layers come from ice-android.svg and ice-android-mono.svg. Windows and Linux keep the helm of assets/kaji-icon-light.svg on an inset rounded tile. Dev builds pick up assets/AppIcon-dev.icns and assets/Icon-dev.png (amber helm) on their own.
+# Every icon shows the wing mark of assets/wings/ice.svg: macOS, Windows and Linux use it as it is, on its inset rounded tile, Icon.png (iOS and the web) comes from ice-ios.svg, which is full bleed because iOS rounds the icon itself and shows transparent corners black, and Android's layers come from ice-android.svg and ice-android-mono.svg. Dev builds pick up assets/AppIcon-dev.icns (sunset.svg) and assets/Icon-dev.png (sunset-ios.svg) on their own, so that their warm colors tell them from a release.
 icon:
   apple: assets/AppIcon.icns
   png: assets/Icon.png

@@ -37,6 +37,8 @@ type gitlabMR struct {
 	SourceBranch              string                    `json:"source_branch"`
 	TargetBranch              string                    `json:"target_branch"`
 	SHA                       string                    `json:"sha"`
+	MergeCommitSHA            string                    `json:"merge_commit_sha"`
+	SquashCommitSHA           string                    `json:"squash_commit_sha"`
 	SourceProjectID           *int                      `json:"source_project_id"`
 	TargetProjectID           *int                      `json:"target_project_id"`
 	Draft                     bool                      `json:"draft"`

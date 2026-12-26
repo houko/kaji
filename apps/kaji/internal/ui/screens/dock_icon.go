@@ -19,7 +19,7 @@ func dockIconPicker(cx *core.Scope, app *state.AppState) core.Node {
 	if compact {
 		box.BorderWidth, box.Padding = 1.5, core.All(1.5)
 	}
-	names := [len(appicon.Names)]func(*core.Scope) string{locales.DockIconIce, locales.DockIconMint, locales.DockIconSunset, locales.DockIconIris, locales.DockIconMidnight, locales.DockIconClassic}
+	names := [len(appicon.Names)]func(*core.Scope) string{locales.DockIconIce, locales.DockIconMint, locales.DockIconSunset, locales.DockIconIris, locales.DockIconMidnight}
 	choices := core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 4}}
 	for i, id := range appicon.Names {
 		label := func() string { return names[i](cx) }

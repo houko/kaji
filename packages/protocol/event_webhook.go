@@ -25,6 +25,7 @@ const (
 	HookPRClosed          = "pr.closed"           // a pull request was closed without being merged
 	HookPRReviewRequested = "pr.review_requested" // somebody was asked for a review
 	HookPRChecksFailed    = "pr.checks_failed"    // checks failed on the newest commit of an open pull request
+	HookPRChecksPassed    = "pr.checks_passed"    // all checks of the newest commit of an open pull request ended, and none failed
 	HookPRConflict        = "pr.conflict"         // an open pull request can no longer be merged without solving conflicts
 
 	HookRolloutDone   = "rollout.done"   // a `kaji rollout` of this computer reached every node
@@ -32,7 +33,7 @@ const (
 )
 
 // PullRequestEventTypes lists the events of the watched GitHub repositories (PullRequestEventsConfig).
-var PullRequestEventTypes = []string{HookPROpened, HookPRMerged, HookPRClosed, HookPRReviewRequested, HookPRChecksFailed, HookPRConflict}
+var PullRequestEventTypes = []string{HookPROpened, HookPRMerged, HookPRClosed, HookPRReviewRequested, HookPRChecksFailed, HookPRChecksPassed, HookPRConflict}
 
 // RolloutEventTypes lists the events of `kaji rollout`.
 var RolloutEventTypes = []string{HookRolloutDone, HookRolloutFailed}

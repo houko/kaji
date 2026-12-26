@@ -43,11 +43,11 @@ func LoadPublication(dir string) (*Publication, error) {
 
 // publisher uploads builds that work on the nodes and makes them official releases. The upload is a copy for everybody else, so no rollout ever waits for it, however slow the target is.
 type publisher struct {
-	dir     string
-	target  Target
-	promote func(ctx context.Context, b Build) error
-	retry   time.Duration
-	log     func(format string, args ...any)
+	dir      string
+	target   Target
+	promoter Promoter
+	retry    time.Duration
+	log      func(format string, args ...any)
 	// queue holds the newest build that was offered. One that waits when the next one comes is left out.
 	queue chan Build
 	cur   *Publication
@@ -55,7 +55,7 @@ type publisher struct {
 
 // newPublisher returns the publisher for the target of r, or nil when the target is no Promoter.
 func (r *Runner) newPublisher() (*publisher, error) {
-	target, ok := r.Target.(Promoter)
+	promoter, ok := r.Target.(Promoter)
 	if !ok {
 		return nil, nil
 	}
@@ -63,7 +63,7 @@ func (r *Runner) newPublisher() (*publisher, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &publisher{dir: r.Dir, target: r.Target, promote: target.Promote, retry: r.Retry, log: r.Log, queue: make(chan Build, 1), cur: cur}, nil
+	return &publisher{dir: r.Dir, target: r.Target, promoter: promoter, retry: r.Retry, log: r.Log, queue: make(chan Build, 1), cur: cur}, nil
 }
 
 // offer hands over a build without waiting. Only one goroutine may call it.
@@ -111,9 +111,14 @@ func (p *publisher) publish(ctx context.Context) {
 	}
 	uctx, cancel := context.WithTimeout(ctx, uploadTimeout)
 	defer cancel()
-	err := p.target.Upload(uctx, p.cur.Build)
+	b, err := p.promoter.Complete(uctx, p.cur.Build)
 	if err == nil {
-		err = p.promote(uctx, p.cur.Build)
+		p.cur.Build = b
+		p.save()
+		err = p.target.Upload(uctx, b)
+	}
+	if err == nil {
+		err = p.promoter.Promote(uctx, p.cur.Build)
 	}
 	switch {
 	case ctx.Err() != nil:

@@ -805,6 +805,7 @@ func (d *Daemon) runSessionImport(ctx context.Context, req protocol.SessionImpor
 		SourceServerID: req.SourceServerID,
 		SourceHostName: req.SourceHostName,
 		Items:          items,
+		Copy:           req.Mode == protocol.SessionMoveModeCopy,
 	})
 	if err != nil {
 		if _, ok := d.sessions.Get(sessionID); ok {

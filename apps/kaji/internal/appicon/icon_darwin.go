@@ -22,8 +22,6 @@ var (
 	pngIris []byte
 	//go:embed midnight.png
 	pngMidnight []byte
-	//go:embed classic.png
-	pngClassic []byte
 )
 
 const Supported = true
@@ -38,8 +36,6 @@ func PNG(value string) []byte {
 		return pngIris
 	case "midnight":
 		return pngMidnight
-	case "classic":
-		return pngClassic
 	default:
 		return pngIce
 	}

@@ -366,7 +366,7 @@ func TestParseCLIHTTPResponseAndRetryAfter(t *testing.T) {
 }
 
 func TestParseGitHubChangeRequestSnapshot(t *testing.T) {
-	body := `{"data":{"repository":{"pullRequest":{"state":"OPEN","headRefOid":"abc123","reviewDecision":"REVIEW_REQUIRED",
+	body := `{"data":{"repository":{"pullRequest":{"title":"Add it","state":"OPEN","headRefOid":"abc123","reviewDecision":"REVIEW_REQUIRED",
 "statusCheckRollup":{"state":"FAILURE","contexts":{"nodes":[
  {"__typename":"CheckRun","id":"CR1","name":"build","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://ci.example/1"},
  {"__typename":"CheckRun","id":"CR2","name":"test","status":"COMPLETED","conclusion":"TIMED_OUT","detailsUrl":"javascript:alert(1)"},
@@ -379,7 +379,7 @@ func TestParseGitHubChangeRequestSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if snap.State != "open" || snap.HeadSha != "abc123" || snap.ChecksState != "failed" {
+	if snap.State != "open" || snap.HeadSha != "abc123" || snap.ChecksState != "failed" || snap.Title != "Add it" || snap.MergeCommit != "" {
 		t.Fatalf("status: %+v", snap.ChangeRequestStatus)
 	}
 	states := map[string]string{}

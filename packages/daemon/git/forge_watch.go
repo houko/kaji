@@ -3,6 +3,7 @@
 package git
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -179,6 +180,11 @@ func gitlabWatchSnapshot(mr gitlabMR, discussions []gitlabDiscussion) protocol.C
 	if mr.MergedAt != nil && *mr.MergedAt != "" {
 		state = "merged"
 	}
+	mergeCommit := cmp.Or(mr.MergeCommitSHA, mr.SquashCommitSHA)
+	if state == "merged" {
+		// A fast-forward merge makes no commit of its own.
+		mergeCommit = cmp.Or(mergeCommit, mr.SHA)
+	}
 	snap := protocol.ChangeRequestSnapshot{
 		ChangeRequestStatus: protocol.ChangeRequestStatus{
 			State:            state,
@@ -187,6 +193,8 @@ func gitlabWatchSnapshot(mr gitlabMR, discussions []gitlabDiscussion) protocol.C
 			Checks:           []protocol.ChangeRequestCheck{},
 			Mergeable:        gitlabMergeable(mr),
 			MergeStateStatus: gitlabMergeState(mr),
+			Title:            mr.Title,
+			MergeCommit:      mergeCommit,
 		},
 		Activity: []protocol.ChangeRequestActivity{},
 	}
@@ -275,6 +283,9 @@ func giteaWatchSnapshot(p giteaPRAPI, combined giteaCombinedStatus, comments []g
 			HeadSha:   p.Head.SHA,
 			Checks:    []protocol.ChangeRequestCheck{},
 			Mergeable: p.Mergeable,
+
+			Title:       p.Title,
+			MergeCommit: p.MergeCommitSHA,
 		},
 		Activity: []protocol.ChangeRequestActivity{},
 	}
