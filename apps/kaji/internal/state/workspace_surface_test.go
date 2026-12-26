@@ -75,6 +75,10 @@ func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data [
 	name := req.Cwd[min(1, len(req.Cwd)):]
 	reply := protocol.SessionMessage{Type: sm.Type, RequestID: sm.RequestID}
 	switch sm.Type {
+	case protocol.MsgMetadataImprovePromptReq:
+		var ask protocol.MetadataImprovePromptRequest
+		_ = json.Unmarshal(sm.Data, &ask)
+		reply.Data, _ = json.Marshal(protocol.MetadataImprovePromptResponse{Prompt: strings.TrimPrefix(ask.Prompt, "pls ")})
 	case protocol.MsgFileListReq:
 		reply.Data, _ = json.Marshal([]protocol.FileEntry{{Name: name + ".txt", Path: name + ".txt"}})
 	case protocol.MsgCheckoutStatusReq:
@@ -169,7 +173,10 @@ func startSurfaceApp(t *testing.T) (*nsgotest.App, *AppState, *surfaceDaemon) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cl.Close() })
+	// The app's own first connection has failed by now. A new number for it ends its retries, the first of which would take this client away within a second.
+	app.WaitUntil(5*time.Second, func() bool { return s.ConnStatus.GetUntracked() == "error" })
 	s.mu.Lock()
+	s.reconnectSeq++
 	s.client = cl
 	s.mu.Unlock()
 	s.Workspaces.Set([]protocol.Workspace{{ID: "a", Cwd: "/a"}, {ID: "b", Cwd: "/b"}, {ID: "empty", Cwd: "/empty"}})

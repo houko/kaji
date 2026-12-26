@@ -45,7 +45,7 @@ func replaceDraftDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// composerItems are the command center's composer commands while a workspace is open: stash the prompt, copy a prompt link for it, restore a stashed prompt, and run a saved prompt.
+// composerItems are the command center's composer commands while a workspace is open: stash the prompt, copy a prompt link for it, improve it, restore a stashed prompt, and run a saved prompt.
 func composerItems(cx *core.Scope, app *state.AppState) []base.CommandItem {
 	return appendComposerItems(cx, app, nil)
 }
@@ -61,6 +61,9 @@ func appendComposerItems(cx *core.Scope, app *state.AppState, out []base.Command
 	}
 	if draft != "" {
 		out = append(out, base.CommandItem{ID: "composer:copy-prompt-link", Label: locales.ComposerCopyPromptLink(cx), Group: group, Icon: lucide.Link()})
+	}
+	if app.Improver.Offered() {
+		out = append(out, base.CommandItem{ID: "composer:improve", Label: locales.ImprovePrompt(cx), Group: group, Icon: lucide.WandSparkles()})
 	}
 	for _, e := range app.Chat.StashEntries() {
 		label := state.PromptStashSnippet(e)

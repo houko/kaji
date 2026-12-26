@@ -4729,6 +4729,20 @@ composerStashAttachments:
   message: "{count, plural, other {添付 # 件}}"
 composerStashDelete:
   message: 退避したプロンプトを削除
+improvePrompt:
+  message: "プロンプトを改善"
+improvePromptRunning:
+  message: "プロンプトを改善しています…"
+improvePromptDone:
+  message: "プロンプトを書き直しました"
+improvePromptStop:
+  message: "中止"
+improvePromptUndo:
+  message: "元に戻す"
+improvePromptFailed:
+  message: "プロンプトを改善できませんでした: {error}"
+improvePromptNothing:
+  message: "このプロンプトに直すところはありませんでした。"
 composerReplaceDraftTitle:
   message: 下書きを置き換えますか？
 composerReplaceDraftDescription:

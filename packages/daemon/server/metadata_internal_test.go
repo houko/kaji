@@ -46,6 +46,8 @@ func (metadataFakeProvider) RunTurn(_ context.Context, req providers.TurnRequest
 		reply = `{"title":"Add greeting helper","branch":"feat/greeting-helper"}`
 	case strings.Contains(req.Prompt, "Return JSON only with a single field 'title'."):
 		reply = `{"title":"Greeting helper for the demo app."}`
+	case strings.Contains(req.Prompt, "Return JSON only with a single field 'prompt'."):
+		reply = `{"prompt":"Expand the usage notes in @README.md."}`
 	case strings.Contains(req.Prompt, "Return JSON only with a single field 'recap'."):
 		reply = `{"recap":"I added the greeting\n and the farewell."}`
 	}
@@ -182,6 +184,11 @@ func TestMetadataGenerationDaemonFlows(t *testing.T) {
 	msg, err := cl.GenerateCommitMessage(ctx, wt)
 	if err != nil || msg != "Expand readme usage notes" {
 		t.Fatalf("GenerateCommitMessage = %q, %v", msg, err)
+	}
+
+	improved, err := cl.ImprovePrompt(ctx, wt, "readme needs more usage, @README.md")
+	if err != nil || improved != "Expand the usage notes in @README.md." {
+		t.Fatalf("ImprovePrompt = %q, %v", improved, err)
 	}
 
 	// 3. Committing with a blank message uses the generated one; with nothing staged it fails without a model call.

@@ -4729,6 +4729,20 @@ composerStashAttachments:
   message: "{count, plural, other {# 个附件}}"
 composerStashDelete:
   message: 删除暂存的提示词
+improvePrompt:
+  message: "改进提示词"
+improvePromptRunning:
+  message: "正在改进提示词…"
+improvePromptDone:
+  message: "提示词已改写"
+improvePromptStop:
+  message: "停止"
+improvePromptUndo:
+  message: "撤销"
+improvePromptFailed:
+  message: "提示词改进失败：{error}"
+improvePromptNothing:
+  message: "这条提示词没有需要改的地方。"
 composerReplaceDraftTitle:
   message: 替换当前草稿？
 composerReplaceDraftDescription:

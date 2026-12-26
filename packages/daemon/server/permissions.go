@@ -177,6 +177,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	// Drafting commit and PR text runs a provider model over the checkout, so it needs the same permission as committing and opening the PR.
 	protocol.MsgMetadataCommitMessageReq: reqWorkspaceWrite,
 	protocol.MsgMetadataPullRequestReq:   reqWorkspaceWrite,
+	// Improving a prompt costs what a short message to a session does.
+	protocol.MsgMetadataImprovePromptReq: reqWorkspaceWrite,
 	// Regenerating a title runs the metadata model over the first prompt and renames the session (as update_session does) or the workspace (as workspace rename does, so it needs the same workspace.manage).
 	protocol.MsgSessionTitleRegenerateReq:   reqWorkspaceWrite,
 	protocol.MsgWorkspaceTitleRegenerateReq: reqWorkspaceManage,
