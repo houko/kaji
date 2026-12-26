@@ -91,6 +91,12 @@ func render(cx *core.Scope, view *core.Signal[cameraView], clock *float32, night
 		}
 		n := samples.Get()
 		var r *scenemodel.Renderer
+		// last is what the last frame showed. The street stands still under the tram map and with reduced motion.
+		var last struct {
+			clock         float32
+			view          cameraView
+			width, height int
+		}
 		fail := func(err error) { fmt.Printf("City GPU: %v\n", err); software.Set(true) }
 		ready := func(dev *gpu.Device) {
 			if dev.Adapter().API == gpu.APISoftware {
@@ -101,6 +107,7 @@ func render(cx *core.Scope, view *core.Signal[cameraView], clock *float32, night
 				samples.Set(got)
 				return
 			}
+			last.width = 0
 			var err error
 			r, err = scenemodel.NewRenderer(cx, dev, scene.Built, scenemodel.RendererOptions{ShadowResolution: 2048, SampleCount: n})
 			if err != nil {
@@ -109,12 +116,18 @@ func render(cx *core.Scope, view *core.Signal[cameraView], clock *float32, night
 		}
 		// A lost device calls OnReady again, which builds the renderer anew, so the view keeps no copies of its textures and buffers in memory.
 		return gpu.View(cx, gpu.ViewProps{TestID: "city-gpu", Style: cover, DepthFormat: gpu.FormatDepth24Plus, SampleCount: n,
-			OnReady: ready, OnError: func(err gpu.Error) { fail(err) }, OnDeviceLost: func(gpu.DeviceLostEvent) { r = nil },
+			OnReady: ready, OnError: func(err gpu.Error) { fail(err) }, OnDeviceLost: func(gpu.DeviceLostEvent) { r = nil }, OnSuspend: func() { last.width = 0 },
 			OnFrame: func(f *gpu.Frame) {
 				width, height := f.Size()
 				if r == nil || width < 1 || height < 1 {
 					return
 				}
+				now := last
+				now.clock, now.view, now.width, now.height = *clock, view.GetUntracked(), width, height
+				if now == last {
+					return
+				}
+				last = now
 				animate(scene, *clock, view.GetUntracked().pos)
 				r.SetViewport(float32(width), float32(height))
 				cam := view.GetUntracked().walker().camera(float32(width) / float32(height))

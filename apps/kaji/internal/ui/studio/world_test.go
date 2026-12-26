@@ -531,3 +531,44 @@ func TestScenePace(t *testing.T) {
 		t.Fatalf("a lift ride runs at %d, want %d", got, liveRate)
 	}
 }
+
+// TestPortraitComesToRest counts what the portrait beside a page draws on a display that keeps running at 120 Hz, as it does while anything in the window moves.
+func TestPortraitComesToRest(t *testing.T) {
+	const dt = float32(1) / restRate
+	f := Floor{Room: "plaza", Portrait: true}
+	w := &world{keys: input.NewActions(), pending: -1}
+	w.enter(f.Room)
+	w.target = w.player
+	painted := false
+	drawn := func(seconds int) (n int) {
+		for i := range seconds * 120 {
+			if i%(120/restRate) == 0 && !(painted && w.quiet >= portraitLive) {
+				w.step(dt, f, func(int) {})
+				w.pace(dt, f)
+				w.settle(dt, f)
+				w.steps++
+			}
+			if w.due(painted) {
+				n++
+			}
+			painted = true
+		}
+		return n
+	}
+	if got, most := drawn(10), 5*restRate; got == 0 || got > most {
+		t.Errorf("the portrait drew %d frames in its first 10 seconds, want at most %d", got, most)
+	}
+	if got := drawn(60); got != 0 {
+		t.Errorf("a portrait at rest drew %d frames in a minute", got)
+	}
+	// Its people changed.
+	w.quiet = 0
+	if got, most := drawn(10), 3*restRate; got == 0 || got > most {
+		t.Errorf("the portrait drew %d frames after a change, want at most %d", got, most)
+	}
+	// The drawable was made anew.
+	painted = false
+	if got := drawn(10); got != 1 {
+		t.Errorf("a new drawable got %d frames, want 1", got)
+	}
+}
