@@ -379,12 +379,168 @@ func mergeUsageWindows(base, newer []protocol.UsageMetric) []protocol.UsageMetri
 
 // ---- classification ----
 
-var (
-	// usageLimitText matches provider errors about an account usage or rate limit (Claude "You've hit your limit", Codex "You've hit your usage limit" / usageLimitExceeded, HTTP 429).
-	usageLimitText = regexp.MustCompile(`(?i)you(?:'|’)ve hit your (?:(?:session|weekly|5[- ]hour|usage) )?limit|usage[ _-]?limit|usagelimitexceeded|rate[ _-]?limit|too many requests`)
-	// billingDepletionText matches credit or billing exhaustion, which needs a top-up rather than a wait and so is never a usage limit.
-	billingDepletionText = regexp.MustCompile(`(?i)insufficient_quota|billing_error|exceeded your current quota|credit balance (?:is )?too low|credits? (?:depleted|exhausted)|out of credits`)
+// asciiLowerFold returns ASCII uppercase folded to lowercase.
+func asciiLowerFold(c byte) byte {
+	if c >= 'A' && c <= 'Z' {
+		return c + ('a' - 'A')
+	}
+	return c
+}
 
+// indexFoldASCII finds the first index of lower (must be all lowercase ASCII) in s, case-insensitively on ASCII bytes.
+func indexFoldASCII(s, lower string) int {
+	n := len(lower)
+	if n == 0 {
+		return 0
+	}
+	if len(s) < n {
+		return -1
+	}
+	first := lower[0]
+	limit := len(s) - n
+	for i := 0; i <= limit; i++ {
+		if asciiLowerFold(s[i]) == first {
+			matched := true
+			for j := 1; j < n; j++ {
+				if asciiLowerFold(s[i+j]) != lower[j] {
+					matched = false
+					break
+				}
+			}
+			if matched {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+func containsFoldASCII(s, lower string) bool {
+	return indexFoldASCII(s, lower) >= 0
+}
+
+func hasPrefixFoldASCII(s, lower string) bool {
+	if len(s) < len(lower) {
+		return false
+	}
+	for i := 0; i < len(lower); i++ {
+		if asciiLowerFold(s[i]) != lower[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// isBillingDepletionText matches (?i)insufficient_quota|billing_error|exceeded your current quota|credit balance (?:is )?too low|credits? (?:depleted|exhausted)|out of credits
+func isBillingDepletionText(s string) bool {
+	if containsFoldASCII(s, "insufficient_quota") ||
+		containsFoldASCII(s, "billing_error") ||
+		containsFoldASCII(s, "exceeded your current quota") ||
+		containsFoldASCII(s, "out of credits") {
+		return true
+	}
+	for off := 0; off < len(s); {
+		i := indexFoldASCII(s[off:], "credit")
+		if i < 0 {
+			break
+		}
+		rest := s[off+i+len("credit"):]
+		if hasPrefixFoldASCII(rest, " balance too low") || hasPrefixFoldASCII(rest, " balance is too low") {
+			return true
+		}
+		if len(rest) > 0 && (rest[0] == 's' || rest[0] == 'S') {
+			rest = rest[1:]
+		}
+		if hasPrefixFoldASCII(rest, " depleted") || hasPrefixFoldASCII(rest, " exhausted") {
+			return true
+		}
+		off += i + len("credit")
+	}
+	return false
+}
+
+// isUsageLimitText matches (?i)you(?:'|’)ve hit your (?:(?:session|weekly|5[- ]hour|usage) )?limit|usage[ _-]?limit|usagelimitexceeded|rate[ _-]?limit|too many requests
+func isUsageLimitText(s string) bool {
+	if containsFoldASCII(s, "too many requests") || containsFoldASCII(s, "usagelimitexceeded") {
+		return true
+	}
+	for off := 0; off < len(s); {
+		i := indexFoldASCII(s[off:], "limit")
+		if i < 0 {
+			break
+		}
+		pos := off + i
+		// Check "usage[ _-]?limit" and "rate[ _-]?limit" directly before "limit".
+		if pos >= 5 && hasPrefixFoldASCII(s[pos-5:], "usage") {
+			return true
+		}
+		if pos >= 6 && (s[pos-1] == ' ' || s[pos-1] == '_' || s[pos-1] == '-') && hasPrefixFoldASCII(s[pos-6:], "usage") {
+			return true
+		}
+		if pos >= 4 && hasPrefixFoldASCII(s[pos-4:], "rate") {
+			return true
+		}
+		if pos >= 5 && (s[pos-1] == ' ' || s[pos-1] == '_' || s[pos-1] == '-') && hasPrefixFoldASCII(s[pos-5:], "rate") {
+			return true
+		}
+		// Check "you(?:'|’)ve hit your (?:(?:session|weekly|5[- ]hour|usage) )?limit".
+		before := s[:pos]
+		if len(before) > 0 && before[len(before)-1] == ' ' {
+			b2 := before[:len(before)-1]
+			// Strip optional qualifier ("session", "weekly", "5-hour", "5 hour", "usage") followed by space.
+			if len(b2) >= 7 && hasPrefixFoldASCII(b2[len(b2)-7:], "session") {
+				b2 = b2[:len(b2)-7]
+			} else if len(b2) >= 6 && hasPrefixFoldASCII(b2[len(b2)-6:], "weekly") {
+				b2 = b2[:len(b2)-6]
+			} else if len(b2) >= 6 && (b2[len(b2)-5] == '-' || b2[len(b2)-5] == ' ') && b2[len(b2)-6] == '5' && hasPrefixFoldASCII(b2[len(b2)-4:], "hour") {
+				b2 = b2[:len(b2)-6]
+			} else if len(b2) >= 5 && hasPrefixFoldASCII(b2[len(b2)-5:], "usage") {
+				b2 = b2[:len(b2)-5]
+			}
+			if len(b2) > 0 && b2[len(b2)-1] == ' ' {
+				b2 = b2[:len(b2)-1]
+			} else {
+				// No qualifier matched, restore before[:len-1]
+				b2 = before[:len(before)-1]
+			}
+			if len(b2) >= len("you've hit your") && hasPrefixFoldASCII(b2[len(b2)-len("ve hit your"):], "ve hit your") {
+				prefix := b2[:len(b2)-len("ve hit your")]
+				if strings.HasSuffix(prefix, "'") && len(prefix) >= 4 && hasPrefixFoldASCII(prefix[len(prefix)-4:], "you'") {
+					return true
+				}
+				if strings.HasSuffix(prefix, "\u2019") && len(prefix) >= 3+len("\u2019") && hasPrefixFoldASCII(prefix[len(prefix)-3-len("\u2019"):], "you\u2019") {
+					return true
+				}
+			}
+		}
+		off = pos + len("limit")
+	}
+	return false
+}
+
+// isAccountLimitText matches (?i)usage[ _-]?limit|hit your
+func isAccountLimitText(s string) bool {
+	if containsFoldASCII(s, "hit your") {
+		return true
+	}
+	for off := 0; off < len(s); {
+		i := indexFoldASCII(s[off:], "usage")
+		if i < 0 {
+			break
+		}
+		rest := s[off+i+len("usage"):]
+		if len(rest) > 0 && (rest[0] == ' ' || rest[0] == '_' || rest[0] == '-') {
+			rest = rest[1:]
+		}
+		if hasPrefixFoldASCII(rest, "limit") {
+			return true
+		}
+		off += i + len("usage")
+	}
+	return false
+}
+
+var (
 	isoTimeText      = regexp.MustCompile(`\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})`)
 	labeledEpochText = regexp.MustCompile(`(?i)(?:reset(?:s|_at|At)?|retry[_\s-]*after)\D{0,12}(\d{10,13})\b`)
 	// relativeResetText reads "try again in ~5 min", "resets in 2h 10m", "try again in 4 days 23 hours 59 minutes" and "retry after 30 seconds".
@@ -406,7 +562,7 @@ func classifyUsageLimit(err error, windows []protocol.UsageMetric, now time.Time
 	text := err.Error()
 	var limitErr *providers.UsageLimitError
 	structured := errors.As(err, &limitErr)
-	if !structured && (billingDepletionText.MatchString(text) || !usageLimitText.MatchString(text)) {
+	if !structured && (isBillingDepletionText(text) || !isUsageLimitText(text)) {
 		return time.Time{}, false
 	}
 	if structured && !limitErr.ResetAt.IsZero() {
@@ -441,22 +597,56 @@ func exhaustedWindowsReset(windows []protocol.UsageMetric, now time.Time) time.T
 
 // parseResetText finds a future reset time in an error message, or returns zero.
 func parseResetText(text string, now time.Time) time.Time {
-	for _, s := range isoTimeText.FindAllString(text, -1) {
-		for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04Z07:00"} {
-			if at, err := time.Parse(layout, s); err == nil && at.After(now) {
-				return at.UTC()
+	// Quick scan for digits, 'T', and 10+ digit runs to skip regexes that cannot match.
+	hasDigit := false
+	hasT := false
+	hasColon := false
+	maxDigitRun := 0
+	curDigits := 0
+	for i := 0; i < len(text); i++ {
+		c := text[i]
+		if c >= '0' && c <= '9' {
+			hasDigit = true
+			curDigits++
+			if curDigits > maxDigitRun {
+				maxDigitRun = curDigits
+			}
+		} else {
+			curDigits = 0
+			if c == 'T' {
+				hasT = true
+			} else if c == ':' {
+				hasColon = true
 			}
 		}
 	}
-	if m := labeledEpochText.FindStringSubmatch(text); m != nil {
-		if n, err := strconv.ParseInt(m[1], 10, 64); err == nil {
-			if n >= 100_000_000_000 {
-				n /= 1000
-			}
-			if at := time.Unix(n, 0).UTC(); at.After(now) {
-				return at
+	if !hasDigit {
+		return time.Time{}
+	}
+	if hasT && hasColon && maxDigitRun >= 4 {
+		for _, s := range isoTimeText.FindAllString(text, -1) {
+			for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04Z07:00"} {
+				if at, err := time.Parse(layout, s); err == nil && at.After(now) {
+					return at.UTC()
+				}
 			}
 		}
+	}
+	if maxDigitRun >= 10 {
+		if m := labeledEpochText.FindStringSubmatch(text); m != nil {
+			if n, err := strconv.ParseInt(m[1], 10, 64); err == nil {
+				if n >= 100_000_000_000 {
+					n /= 1000
+				}
+				if at := time.Unix(n, 0).UTC(); at.After(now) {
+					return at
+				}
+			}
+		}
+	}
+	hasCue := containsFoldASCII(text, "reset") || containsFoldASCII(text, "retry") || containsFoldASCII(text, "try")
+	if !hasCue {
+		return time.Time{}
 	}
 	for _, m := range relativeResetText.FindAllStringSubmatch(text, -1) {
 		var d time.Duration
@@ -471,7 +661,10 @@ func parseResetText(text string, now time.Time) time.Time {
 			return now.Add(d).UTC()
 		}
 	}
-	return parseClockReset(text, now)
+	if containsFoldASCII(text, "am") || containsFoldASCII(text, "pm") {
+		return parseClockReset(text, now)
+	}
+	return time.Time{}
 }
 
 // parseClockReset reads a wall-clock reset ("resets 1:20am (Europe/Paris)", "try again at 3:05 PM"); a time of day already past today means tomorrow.

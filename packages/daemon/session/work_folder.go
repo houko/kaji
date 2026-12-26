@@ -82,28 +82,29 @@ func (m *Manager) setWorkFolder(la *liveSession, seq int, folder string) {
 // worktreeWith is the worktree among entries that dir is in, "" for the one cwd is in. ok is false when dir is in none of them, which says nothing about where the session works, as for a plan kept in the home folder.
 func worktreeWith(entries []protocol.WorktreeEntry, dir, cwd string) (folder string, ok bool) {
 	// The innermost one, as worktrees can be inside the main checkout.
-	in := func(dir string) string {
-		dir = realPath(dir)
-		best, bestReal := "", ""
-		for _, e := range entries {
-			if e.Bare {
-				continue
-			}
-			real := realPath(e.Path)
-			if rel, err := filepath.Rel(real, dir); err == nil && filepath.IsLocal(rel) && len(real) > len(bestReal) {
-				best, bestReal = e.Path, real
-			}
+	dirReal := realPath(dir)
+	cwdReal := realPath(cwd)
+	bestDir, bestDirReal := "", ""
+	bestCwd, bestCwdReal := "", ""
+	for _, e := range entries {
+		if e.Bare {
+			continue
 		}
-		return best
+		real := realPath(e.Path)
+		if rel, err := filepath.Rel(real, dirReal); err == nil && filepath.IsLocal(rel) && len(real) > len(bestDirReal) {
+			bestDir, bestDirReal = e.Path, real
+		}
+		if rel, err := filepath.Rel(real, cwdReal); err == nil && filepath.IsLocal(rel) && len(real) > len(bestCwdReal) {
+			bestCwd, bestCwdReal = e.Path, real
+		}
 	}
-	folder = in(dir)
-	if folder == "" {
+	if bestDir == "" {
 		return "", false
 	}
-	if folder == in(cwd) {
+	if bestDir == bestCwd {
 		return "", true
 	}
-	return folder, true
+	return bestDir, true
 }
 
 // realPath is path without symbolic links, as far as it exists.
@@ -147,9 +148,41 @@ func pathFrom(path, base string) string {
 	return filepath.Join(base, path)
 }
 
+// mightInvokeGit reports whether script could possibly contain a `git` command invocation,
+// letting non-git shell commands skip full bash AST parsing without allocations.
+func mightInvokeGit(script string) bool {
+	if strings.Contains(script, "git") {
+		return true
+	}
+	// Only a quoted/escaped/expanded token containing 'g' (e.g. g'i't or $GIT) could expand to "git".
+	i := 0
+	for i < len(script) {
+		for i < len(script) && (script[i] == ' ' || script[i] == '\t' || script[i] == '\n' || script[i] == '\r') {
+			i++
+		}
+		hasG, hasQuoteOrExp := false, false
+		for i < len(script) {
+			c := script[i]
+			if c == ' ' || c == '\t' || c == '\n' || c == '\r' {
+				break
+			}
+			if c == 'g' {
+				hasG = true
+			} else if c == '\'' || c == '"' || c == '\\' || c == '$' {
+				hasQuoteOrExp = true
+			}
+			i++
+		}
+		if hasG && hasQuoteOrExp {
+			return true
+		}
+	}
+	return false
+}
+
 // scriptWorkedIn is the folder of the last git command in a shell script run in dir that changes a checkout, "" when there is none or its folder is not written out.
 func scriptWorkedIn(script, dir string) string {
-	if len(script) > maxActivityCommand {
+	if len(script) > maxActivityCommand || !mightInvokeGit(script) {
 		return ""
 	}
 	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(script), "")
@@ -229,14 +262,28 @@ func into(dir, to string) string {
 	return pathFrom(to, dir)
 }
 
+var homeExpandCfg = &expand.Config{NoUnset: true, Env: expand.FuncEnviron(func(name string) string {
+	if name == "HOME" {
+		home, _ := os.UserHomeDir()
+		return home
+	}
+	return ""
+})}
+
 // literalWordIn is a word of a script without its quotes, ok false when only running the script would tell what it is.
 func literalWordIn(w *syntax.Word) (string, bool) {
-	s, err := expand.Literal(&expand.Config{NoUnset: true, Env: expand.FuncEnviron(func(name string) string {
-		if name == "HOME" {
-			home, _ := os.UserHomeDir()
-			return home
+	if w != nil && len(w.Parts) == 1 {
+		switch p := w.Parts[0].(type) {
+		case *syntax.Lit:
+			if len(p.Value) == 0 || (p.Value[0] != '~' && strings.IndexByte(p.Value, '\\') < 0) {
+				return p.Value, true
+			}
+		case *syntax.SglQuoted:
+			if !p.Dollar {
+				return p.Value, true
+			}
 		}
-		return ""
-	})}, w)
+	}
+	s, err := expand.Literal(homeExpandCfg, w)
 	return s, err == nil
 }
