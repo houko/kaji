@@ -150,7 +150,7 @@ Agents you manage are now called sessions.
 - Drag a file or folder from the file list, an editor tab or a reply to the desktop, a mail or another app, or onto the message box to attach it, when its workspace is on this computer.
 - Settings > MCP servers and a project's settings find servers in the official MCP registry: a result shows who published it and the whole command or address, and fills in the form, where keys go to the secrets; `kaji mcp search` lists them.
 - Automatic placement no longer takes idle computers for busy after a burst of work, and a task waits up to five minutes for a computer whose CPU is busy instead of failing after 30 seconds.
-- The message field and send button on Home, in the quick task panel and in a side chat now follow the app's language as soon as it is changed.
+- The message field and its buttons in a chat, on Home and in the quick task panel now follow the app's language as soon as it is changed.
 
 ### Connected computers
 

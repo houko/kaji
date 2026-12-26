@@ -193,7 +193,7 @@ func sideChatPane(cx *core.Scope, app *state.AppState) core.Node {
 						LabelFunc:          func() string { return locales.SideChatPlaceholder(cx) },
 						PlaceholderFunc:    func() string { return locales.SideChatPlaceholder(cx) },
 						SendLabelFunc:      func() string { return locales.SessionSend(cx) },
-						StopLabel:          locales.SessionStop(cx),
+						StopLabelFunc:      func() string { return locales.SessionStop(cx) },
 						Running:            running,
 						OnSend:             send,
 						OnStop:             func() { app.StopSideChat(app.SideChatID.GetUntracked()) },
