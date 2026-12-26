@@ -273,6 +273,13 @@ return 'design-mode-disabled';
 		}
 	}
 
+	bar.open = navigate
+	bar.recent = func(query string) []state.RecentPage {
+		t, _ := activeTab()
+		return br.RecentPages(t.Profile, query, t.URL)
+	}
+	bar.forget = br.ForgetPage
+
 	addTab := func(targetURL string) {
 		if ws := app.SelectedWorkspaceID.GetUntracked(); ws != "" {
 			// A tab beside one of a profile is most likely about the same account.
@@ -356,7 +363,7 @@ return 'design-mode-disabled';
 				navigate(cmd.URL)
 				reply(true, app.BrowserURL.GetUntracked(), "")
 			case "reload":
-				webRef.Reload()
+				app.Browser.Reload(core.Untracked(cx, activeID))
 				reply(true, "reloaded", "")
 			case "click":
 				webRef.SendInput(core.WebClick(core.Points(cmd.X), core.Points(cmd.Y)))
@@ -434,11 +441,16 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 	landing := func() bool {
 		return empty() && !app.BrowserDesignMode.Get() && !devToolsOpen.Get() && len(br.WorkspaceTabs(wsID())) == 1
 	}
+	field := &core.Ref{}
+	cx.Cleanup(br.OnEditAddress(func() {
+		field.Focus()
+		field.SetSelection(0, core.UTF16Len(bar.text.GetUntracked()))
+	}))
 	address := func() core.Node {
-		return motion.Input{TestID: "browser-url-input", Value: bar.text.Get, OnChange: bar.typed, OnSubmit: navigate, PlaceholderFunc: func() string { return locales.BrowserUrlPlaceholder(cx) }, LabelFunc: func() string { return locales.PaneBrowser(cx) }}
+		return motion.Input{Ref: field, TestID: "browser-url-input", Value: bar.text.Get, OnChange: bar.typed, OnSubmit: bar.submit, PlaceholderFunc: func() string { return locales.BrowserUrlPlaceholder(cx) }, LabelFunc: func() string { return locales.PaneBrowser(cx) }}
 	}
 	goButton := func(variant ui.ButtonVariant) core.Node {
-		return motion.Action{TestID: "browser-go-btn", TextFunc: func() string { return locales.BrowserGo(cx) }, Variant: variant, Size: ui.SizeSmall, OnPress: func() { navigate(bar.text.GetUntracked()) }}
+		return motion.Action{TestID: "browser-go-btn", TextFunc: func() string { return locales.BrowserGo(cx) }, Variant: variant, Size: ui.SizeSmall, OnPress: func() { bar.submit(bar.text.GetUntracked()) }}
 	}
 
 	return core.View{
@@ -508,9 +520,9 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 																Children: []core.Node{
 																	theme.Icon(tabIcon, 12, colors.Muted),
 																	core.Text{
-																		ContentFunc: func() string { return state.BrowserURLLabel(item().URL) },
+																		ContentFunc: func() string { return item().Label() },
 																		MaxLines:    1,
-																		Style:       core.Style{FontSize: 11.5},
+																		Style:       core.Style{FontSize: 11.5, MaxWidth: core.Pt(180)},
 																		StyleFunc: func() core.Style {
 																			if isActive() {
 																				return core.Style{Color: colors.Text()}
@@ -591,9 +603,7 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 								Size:      26,
 								LabelFunc: func() string { return locales.BrowserReload(cx) },
 								OnPress: func() {
-									if ref := activeRef(); ref != nil {
-										ref.Reload()
-									}
+									br.Reload(core.Untracked(cx, activeID))
 								},
 							},
 							bar.around(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(190)},
