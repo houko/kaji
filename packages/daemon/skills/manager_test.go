@@ -271,3 +271,39 @@ func TestEmbeddedBundleShipsKajiSkills(t *testing.T) {
 		}
 	}
 }
+
+func TestSaveIsNotUndoneWhenItsBackupStays(t *testing.T) {
+	m, roots := newTestManager(t, testBundle())
+	if _, err := m.Reconcile(); err != nil {
+		t.Fatal(err)
+	}
+	txn, err := beginTransaction(m.stateDir, roots, []string{"alpha"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := removeSkill("alpha", roots); err != nil {
+		t.Fatal(err)
+	}
+	// The daemon dies, or the disk refuses, while the backup of the finished save is deleted.
+	backup := filepath.Join(txn.dir, "backup")
+	if err := os.Chmod(backup, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	if err := txn.commit(); err == nil {
+		t.Skip("the backup could be deleted without write permission")
+	}
+	if err := os.Chmod(backup, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := recoverTransactions(m.stateDir); err != nil {
+		t.Fatal(err)
+	}
+	for _, root := range roots {
+		if _, err := os.Stat(filepath.Join(root, "alpha")); !os.IsNotExist(err) {
+			t.Errorf("the removed skill is back in %s: %v", root, err)
+		}
+	}
+	if entries, _ := os.ReadDir(txnRoot(m.stateDir)); len(entries) != 0 {
+		t.Fatalf("the backup was not discarded: %d left", len(entries))
+	}
+}
