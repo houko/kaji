@@ -50,7 +50,7 @@ Read the narrowest useful slice and redact credentials, pairing links, tokens, a
 
 ## Changing state
 
-Do not restart the daemon, edit config, update software, or expose a network listener without the user's explicit permission. A daemon restart interrupts every running session, including the one doing the diagnosis.
+Do not restart the daemon, edit config, update software, or expose a network listener without the user's explicit permission. On macOS and Linux, running turns and terminals go on across a restart. On Windows the app waits until the sessions are idle, but `kaji daemon restart` cuts running turns short, including the one doing the diagnosis. `kaji daemon busy` lists what a restart would interrupt.
 
 ## Escalate with evidence
 
