@@ -370,7 +370,7 @@ func (t *phoneThread) event(cx *core.Scope, row func() protocol.TimelineRow) cor
 	icon, tint := phone.Icon(lucide.Info), colors.Faint
 	if e, ok := chatview.EventOf(core.Untracked(cx, row)); ok {
 		icon = eventIcon(e.Name)
-		if e.Name == "session_errored" {
+		if e.Name == "session_errored" || e.Name == "checks_given_up" {
 			tint = colors.Danger
 		}
 	}
