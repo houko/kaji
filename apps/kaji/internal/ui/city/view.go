@@ -140,6 +140,7 @@ func View(cx *core.Scope, host string, back func(*core.Scope) string, leave func
 		refresh()
 	}}
 	loop.Run(cx)
+	motion.RestWhileAway(cx, &loop)
 	var startYaw, startTilt float32
 	pan := func(e core.PanEvent) {
 		if panel.GetUntracked() == transit {

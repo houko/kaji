@@ -23,6 +23,7 @@ func CanvasPane(cx *core.Scope, app *state.AppState) core.Node {
 	loop := &gameloop.Loop{Rate: 60, OnDemand: true, MatchDisplayToRate: true, AllowDisplaySleep: true, Idle: v.Picture.Settled, Update: func(time.Duration) { v.Step(time.Now()) }}
 	v.Wake = loop.MarkDirty
 	loop.Run(cx)
+	motion.RestWhileAway(cx, loop)
 
 	nameWidths := map[string]float32{}
 	cover := core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(0), Bottom: core.Pt(0)}
