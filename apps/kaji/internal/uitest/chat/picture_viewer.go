@@ -49,7 +49,7 @@ func PictureViewer(t *testing.T) {
 		app.WaitForGone("id:picture-viewer", 3*time.Second)
 
 		// A picture file stands among those of its folder.
-		app.PressLink("id:assistant-message", "the file")
+		app.Press("id:assistant-message >> text:the file")
 		app.WaitFor("id:editor-image-preview >> id:picture-scale", 5*time.Second)
 		app.Settle()
 		app.Screenshot("picture-viewer/file")

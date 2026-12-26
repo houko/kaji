@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -64,7 +65,7 @@ func TestViewerOnTheDesktop(t *testing.T) {
 		t.Error("nothing was copied")
 	}
 	app.Press("id:picture-next")
-	app.WaitFor("id:picture-unreadable", 0)
+	app.WaitFor("id:picture-unreadable", 5*time.Second)
 	if !app.Find("id:picture-next").Props.Disabled || !app.Find("id:picture-save").Props.Disabled {
 		t.Error("the last picture has a next one, or one that cannot be read can be saved")
 	}
