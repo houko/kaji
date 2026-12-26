@@ -3961,6 +3961,10 @@ metadataRecaps:
   message: "戻ったときの要約"
 metadataRecapsHint:
   message: "5分以上動きのなかったセッションを開くと、現在の状況を1〜2文で示します"
+metadataSuggestReplies:
+  message: "返信を提案"
+metadataSuggestRepliesHint:
+  message: "表示中のセッションのターンが終わるたびに、送りたくなりそうな返信を最大 3 つ示します。毎回小さなリクエストを使います。選んで送るのは自分です。"
 metadataTitlesFollow:
   message: "タイトルを会話に合わせる"
 metadataTitlesFollowHint:
@@ -5255,6 +5259,8 @@ quickRepliesEdit:
   message: "クイック返信を編集…"
 quickRepliesHint:
   message: "1 行に 1 つずつ入力します。空にすると標準の返信に戻ります。"
+suggestedReplies:
+  message: "返信の提案"
 quickReplyContinue:
   message: "続けて"
 quickReplyGoAhead:
