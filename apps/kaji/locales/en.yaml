@@ -8671,6 +8671,10 @@ placementMemory:
   message: "No automatic tasks: memory is over {limit}"
 placementDisk:
   message: "No automatic tasks: less than {size} of disk free"
+placementTainted:
+  message: "Only tasks that tolerate the taints {taints}"
+placementNoLabel:
+  message: "No automatic tasks: lacks a label the task needs"
 placementSilent:
   message: "No automatic tasks: no answer"
 placementUsed:
@@ -8707,6 +8711,14 @@ settingsPlacementMemory:
   message: "Memory limit"
 settingsPlacementDisk:
   message: "Free disk space to keep"
+settingsPlacementLabels:
+  message: "Labels"
+settingsPlacementLabelsDetail:
+  message: "Tasks that need a certain computer look for these, such as gpu=yes. Separate them with commas."
+settingsPlacementTaints:
+  message: "Taints"
+settingsPlacementTaintsDetail:
+  message: "Only automatic tasks that tolerate all of these come here. Separate them with commas."
 settingsPlacementDefault:
   message: "Default"
 officeLoading:

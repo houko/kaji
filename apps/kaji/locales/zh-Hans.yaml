@@ -8549,6 +8549,10 @@ placementMemory:
   message: "不接收自动任务：内存超过 {limit}"
 placementDisk:
   message: "不接收自动任务：磁盘可用空间不足 {size}"
+placementTainted:
+  message: "仅接收容忍污点 {taints} 的任务"
+placementNoLabel:
+  message: "不接收自动任务：缺少任务需要的标签"
 placementSilent:
   message: "不接收自动任务：没有响应"
 placementUsed:
@@ -8585,6 +8589,14 @@ settingsPlacementMemory:
   message: "内存上限"
 settingsPlacementDisk:
   message: "保留的磁盘空间"
+settingsPlacementLabels:
+  message: "标签"
+settingsPlacementLabelsDetail:
+  message: "需要特定电脑的任务会查找这些标签，例如 gpu=yes。用逗号分隔。"
+settingsPlacementTaints:
+  message: "污点"
+settingsPlacementTaintsDetail:
+  message: "只有容忍全部这些污点的自动任务才会在这里开始。用逗号分隔。"
 settingsPlacementDefault:
   message: "默认"
 officeLoading:

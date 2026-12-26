@@ -253,6 +253,8 @@ var SettingsIndex = []SettingEntry{
 	{"daemon.placement-cpu", SettingsDaemon, locales.Messages.SettingsPlacementCPU, []string{"limit", "cap", "load"}},
 	{"daemon.placement-memory", SettingsDaemon, locales.Messages.SettingsPlacementMemory, []string{"limit", "cap", "ram"}},
 	{"daemon.placement-disk", SettingsDaemon, locales.Messages.SettingsPlacementDisk, []string{"limit", "cap", "storage"}},
+	{"daemon.placement-labels", SettingsDaemon, locales.Messages.SettingsPlacementLabels, []string{"label", "node", "selector", "automatic"}},
+	{"daemon.placement-taints", SettingsDaemon, locales.Messages.SettingsPlacementTaints, []string{"taint", "toleration", "automatic"}},
 	{"daemon.logs", SettingsDaemon, locales.Messages.DaemonLogs, []string{"daemon", "logs"}},
 	{"daemon.diagnostics", SettingsDaemon, locales.Messages.DiagnosticsTitle, []string{"diagnostics", "debug"}},
 

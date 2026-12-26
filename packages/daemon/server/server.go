@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -1249,6 +1250,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Cluster:                  true,
 			AgentWorker:              d.agentWorkers != nil,
 			Placement:                true,
+			HostRules:                true,
 			CloudNodes:               true,
 			ControlCenter:            true,
 			RemoteDesktop:            true,
@@ -2835,8 +2837,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgDaemonConfigSetReq:
 		// A client that predates auto_update, placement, turn_repeat_calls, turn_retries or backup_models sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Placement: current.Placement, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: current.BackupModels}
-		if err := json.Unmarshal(sm.Data, &next); err != nil {
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels)}
+		err := json.Unmarshal(sm.Data, &next)
+		if err == nil {
+			next.Placement, err = placementFromClient(sm.Data, current.Placement)
+		}
+		if err != nil {
 			d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, nil, err)
 			return
 		}

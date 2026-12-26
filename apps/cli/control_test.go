@@ -53,6 +53,7 @@ func TestCLIControlCenter(t *testing.T) {
 	if first.Existing || first.Task.HostID != host.ID || first.Task.Title != "Greet" || first.Task.ETA == nil || time.Until(*first.Task.ETA) < time.Hour {
 		t.Fatalf("registered: %+v", first)
 	}
+	cliFails(t, addr, "lacks the label gpu=yes", "control", "register", "PROJ-2", "Say hello", "--on", "auto", "--cwd", repo, "--node-selector", "gpu=yes")
 	if again := register("Say hello", "--on", "auto", "--cwd", repo); !again.Existing || again.Task.SessionID != first.Task.SessionID {
 		t.Fatalf("registered again: %+v", again)
 	}
