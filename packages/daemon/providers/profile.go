@@ -114,6 +114,7 @@ func (p *profileProvider) snapshot(ctx context.Context, inProject *ProviderCatal
 	if p.isCustom() {
 		snap.Extends = p.conf.Extends
 		snap.Source = "custom"
+		snap.AccountDir = accountDir(p.kind, p.conf.Env)
 	}
 	snap.Enabled = !p.conf.Disabled
 	launchResolved := false
@@ -447,8 +448,8 @@ func (p *profileProvider) RunTurn(ctx context.Context, req TurnRequest, sink Eve
 }
 
 func (p *profileProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
-	// A derived profile shares its base provider's session store; listing it again would duplicate every session. Each bot has a conversation of its own.
-	if p.routed || p.isCustom() && p.kind != "acp" && p.kind != protocol.NSGoBotProviderID {
+	// A derived profile shares its base provider's session store; listing it again would duplicate every session. Each bot has a conversation of its own, and so does each account.
+	if p.routed || p.isCustom() && p.kind != "acp" && p.kind != protocol.NSGoBotProviderID && accountDir(p.kind, p.conf.Env) == "" {
 		return nil, nil
 	}
 	list, err := p.base.ListProviderSessions(ctx, cwd)

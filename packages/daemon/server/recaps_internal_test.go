@@ -104,4 +104,7 @@ func TestComingBackToASessionWritesItsRecap(t *testing.T) {
 	if got := recap(); got != "I added the greeting and the farewell." {
 		t.Fatalf("recap = %q", got)
 	}
+	if snap, _ := d.sessions.Get(id); snap.Recap.Ask != "A greeting for the demo app" {
+		t.Fatalf("the request in the recap = %q", snap.Recap.Ask)
+	}
 }

@@ -4,6 +4,9 @@ package server_test
 
 import (
 	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -110,5 +113,56 @@ func TestProviderCatalogRPCs(t *testing.T) {
 	}
 	if _, ok := updated.ProviderOptions["fast_mode"]; ok || updated.ProviderOptions["plan_mode"] != true || updated.ProviderOptions["service_tier"] != "flex" {
 		t.Fatalf("patched options = %+v", updated.ProviderOptions)
+	}
+}
+
+// A second account of an agent is a provider of its own with a folder of its own.
+func TestAddProviderAccount(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	for _, tc := range []struct{ agent, name string }{{"gemini", "Work"}, {"claude", " "}, {"claude", strings.Repeat("x", 41)}} {
+		if res, err := cl.AddProviderAccount(ctx, tc.agent, tc.name); err == nil {
+			t.Errorf("account %q of %s was added: %+v", tc.name, tc.agent, res)
+		}
+	}
+	for _, want := range []string{"claude-work", "claude-work-2"} {
+		res, err := cl.AddProviderAccount(ctx, "claude", " Work ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if conf := res.Config.Providers[want]; res.Provider != want || conf.Extends != "claude" || conf.Label != "Claude Code · Work" || conf.Env != nil {
+			t.Fatalf("added %s %+v, want %s", res.Provider, conf, want)
+		}
+		if info, err := os.Stat(filepath.Join(home, "."+want)); err != nil || !info.IsDir() {
+			t.Fatalf("folder of %s: %v", want, err)
+		}
+	}
+	list, err := cl.ListProviders(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs := map[string]string{}
+	for _, p := range list {
+		if p.AccountDir != "" {
+			dirs[p.Provider] = p.AccountDir
+		}
+	}
+	if len(dirs) != 2 || dirs["claude-work"] != "~/.claude-work" || dirs["claude-work-2"] != "~/.claude-work-2" {
+		t.Errorf("accounts = %v", dirs)
 	}
 }

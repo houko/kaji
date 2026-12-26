@@ -732,6 +732,40 @@ func internMethodBytes(b []byte) string {
 		return "session/prompt"
 	case "session/request_permission":
 		return "session/request_permission"
+	case "session/tokenUsage":
+		return "session/tokenUsage"
+	case "session/contextUsage":
+		return "session/contextUsage"
+	case "session/todoListChanged":
+		return "session/todoListChanged"
+	case "item/delta":
+		return "item/delta"
+	case "item/started":
+		return "item/started"
+	case "item/updated":
+		return "item/updated"
+	case "item/completed":
+		return "item/completed"
+	case "item/agentMessage/delta":
+		return "item/agentMessage/delta"
+	case "item/commandExecution/outputDelta":
+		return "item/commandExecution/outputDelta"
+	case "item/reasoning/summaryTextDelta":
+		return "item/reasoning/summaryTextDelta"
+	case "item/reasoning/textDelta":
+		return "item/reasoning/textDelta"
+	case "turn/started":
+		return "turn/started"
+	case "turn/completed":
+		return "turn/completed"
+	case "approval/requested":
+		return "approval/requested"
+	case "approval/updated":
+		return "approval/updated"
+	case "userInput/requested":
+		return "userInput/requested"
+	case "codex/event/agent_message_delta":
+		return "codex/event/agent_message_delta"
 	case "fs/read_text_file":
 		return "fs/read_text_file"
 	case "fs/write_text_file":

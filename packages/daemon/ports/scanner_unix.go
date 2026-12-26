@@ -252,36 +252,93 @@ func scanViaSS(ctx context.Context) []protocol.ListeningPort {
 		return nil
 	}
 	cmd := exec.CommandContext(ctx, bin, "-tlnpH")
-	out, err := cmd.Output()
-	if err != nil || len(out) == 0 {
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	if err := cmd.Run(); err != nil || out.Len() == 0 {
 		return nil
 	}
-	var res []protocol.ListeningPort
-	for _, line := range strings.Split(string(out), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 4 {
+	return parseSSPorts(out.Bytes())
+}
+
+func nextFieldBytes(b []byte) (field, rest []byte) {
+	i := 0
+	for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\r') {
+		i++
+	}
+	if i >= len(b) {
+		return nil, nil
+	}
+	start := i
+	for i < len(b) && b[i] != ' ' && b[i] != '\t' && b[i] != '\r' {
+		i++
+	}
+	return b[start:i], b[i:]
+}
+
+func parseSSPorts(data []byte) []protocol.ListeningPort {
+	if len(data) == 0 {
+		return nil
+	}
+	est := bytes.Count(data, []byte{'\n'}) + 1
+	res := make([]protocol.ListeningPort, 0, est)
+	arena := make([]byte, 0, est*56)
+	intern := func(b []byte) string {
+		if len(b) == 0 {
+			return ""
+		}
+		start := len(arena)
+		arena = append(arena, b...)
+		return unsafe.String(unsafe.SliceData(arena[start:]), len(b))
+	}
+	internURL := func(port int) string {
+		start := len(arena)
+		arena = append(arena, "http://127.0.0.1:"...)
+		arena = strconv.AppendInt(arena, int64(port), 10)
+		return unsafe.String(unsafe.SliceData(arena[start:]), len(arena)-start)
+	}
+	for len(data) > 0 {
+		var line []byte
+		if nl := bytes.IndexByte(data, '\n'); nl >= 0 {
+			line = data[:nl]
+			data = data[nl+1:]
+		} else {
+			line = data
+			data = nil
+		}
+		// Fields: 0=State 1=Recv-Q 2=Send-Q 3=LocalAddr 4=PeerAddr [5=Process]
+		var f0, f1, f2, addr, peer, meta []byte
+		f0, line = nextFieldBytes(line)
+		if len(f0) == 0 {
 			continue
 		}
-		addr := fields[3]
-		port := parsePortFromAddr(addr)
+		f1, line = nextFieldBytes(line)
+		f2, line = nextFieldBytes(line)
+		addr, line = nextFieldBytes(line)
+		if len(f1) == 0 || len(f2) == 0 || len(addr) == 0 {
+			continue
+		}
+		port := parsePortFromAddrBytes(addr)
 		if port <= 0 {
 			continue
 		}
-		procName := ""
+		peer, line = nextFieldBytes(line)
+		if len(peer) > 0 {
+			meta, _ = nextFieldBytes(line)
+		}
+		var procName string
 		pid := 0
-		if len(fields) >= 6 {
-			meta := fields[5]
-			if i := strings.Index(meta, "((\""); i >= 0 {
+		if len(meta) > 0 {
+			if i := bytes.Index(meta, []byte(`(("`)); i >= 0 {
 				rest := meta[i+3:]
-				if j := strings.Index(rest, "\""); j > 0 {
-					procName = rest[:j]
+				if j := bytes.IndexByte(rest, '"'); j > 0 {
+					procName = intern(rest[:j])
 				}
 			}
-			if i := strings.Index(meta, "pid="); i >= 0 {
+			if i := bytes.Index(meta, []byte("pid=")); i >= 0 {
 				rest := meta[i+4:]
-				end := strings.IndexAny(rest, ",)")
+				end := bytes.IndexAny(rest, ",)")
 				if end > 0 {
-					pid, _ = strconv.Atoi(rest[:end])
+					pid = parsePositiveIntBytes(rest[:end])
 				}
 			}
 		}
@@ -289,8 +346,8 @@ func scanViaSS(ctx context.Context) []protocol.ListeningPort {
 			Port:    port,
 			PID:     pid,
 			Process: procName,
-			Address: addr,
-			URL:     "http://127.0.0.1:" + strconv.Itoa(port),
+			Address: intern(addr),
+			URL:     internURL(port),
 		})
 	}
 	return res
