@@ -142,7 +142,11 @@ func RemoteDesktopUnlock(t *testing.T) {
 	ui.WaitFor("id:remote-unlock-refused", 10*time.Second)
 	unlock("right")
 	ui.WaitForGone("id:remote-unlock", 3*time.Second)
-	ui.WaitUntil(10*time.Second, func() bool { return fixture.ReadState(ui, app.RemoteDesktop.VideoStats.GetUntracked).FPS > 0 })
+	// The view counts pictures by the clock, which stands still while a test waits.
+	ui.WaitUntil(10*time.Second, func() bool {
+		ui.Advance(200 * time.Millisecond)
+		return fixture.ReadState(ui, app.RemoteDesktop.VideoStats.GetUntracked).FPS > 0
+	})
 	if ui.Exists("id:remote-unlock") {
 		t.Fatal("the unlocked computer asks again")
 	}
