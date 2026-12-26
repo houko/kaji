@@ -417,29 +417,17 @@ func (s *Server) registerBotTools(c *catalog) {
 				Content: in.Content,
 			})
 		} else {
-			content := in.Content
 			mode := strings.ToLower(strings.TrimSpace(in.Mode))
-			trimmed := strings.TrimSpace(content)
+			write := bs.SetMemory
 			// Default to appending new notes to MEMORY.md so recording one preference
 			// never wipes prior learned memory unless the caller passes mode="replace"
 			// or a full Markdown document starting with a heading.
-			if mode != "replace" && (mode == "append" || !strings.HasPrefix(trimmed, "# ")) {
-				if cur, curErr := bs.GetMemory(botID); curErr == nil && strings.TrimSpace(cur.Memory) != "" {
-					existing := strings.TrimRight(cur.Memory, "\n")
-					if !strings.Contains(existing, trimmed) {
-						entry := trimmed
-						if !strings.HasPrefix(entry, "- ") && !strings.HasPrefix(entry, "* ") && !strings.HasPrefix(entry, "#") {
-							entry = "- " + entry
-						}
-						content = existing + "\n" + entry + "\n"
-					} else {
-						content = existing + "\n"
-					}
-				}
+			if mode != "replace" && (mode == "append" || !strings.HasPrefix(strings.TrimSpace(in.Content), "# ")) {
+				write = bs.AppendMemory
 			}
-			snap, err = bs.SetMemory(protocol.BotTextUpdateRequest{
+			snap, err = write(protocol.BotTextUpdateRequest{
 				BotID:   botID,
-				Content: content,
+				Content: in.Content,
 			})
 		}
 		if err != nil {
