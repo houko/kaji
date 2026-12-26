@@ -127,7 +127,7 @@ func usesFolder(cwd string, ws protocol.Workspace) bool {
 
 // folderRemovable reports whether archiving ws can delete its folder of worktrees at all.
 func (d *Daemon) folderRemovable(ws protocol.Workspace) bool {
-	return isDir(ws.Cwd) && !d.worktreeUsedByOtherWorkspace(ws)
+	return isDir(ws.Cwd) && d.worktreeMayGo(ws)
 }
 
 // folderUncommitted names the first repository in the folder of ws whose worktree has changes that are not committed, or that git cannot tell of. What a deletion that broke off left does not count.
@@ -185,7 +185,9 @@ func (d *Daemon) removeFolderWorktrees(ctx context.Context, ws protocol.Workspac
 		}
 	}
 	// The checks above find nothing at risk in a folder that is in use, so this one has the last word.
-	if d.worktreeUsedByOtherWorkspace(ws) {
+	if used, err := d.worktreeUsedByOtherWorkspace(ws); err != nil {
+		return fail(err)
+	} else if used {
 		return nil
 	}
 	for _, rel := range ws.RepositoryWorktrees {

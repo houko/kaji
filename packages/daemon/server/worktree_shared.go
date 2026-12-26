@@ -90,7 +90,7 @@ func (d *Daemon) removableWorktree(ctx context.Context, ws protocol.Workspace) (
 	if _, err := os.Stat(ws.Cwd); err != nil {
 		return "", false
 	}
-	if d.worktreeUsedByOtherWorkspace(ws) {
+	if !d.worktreeMayGo(ws) {
 		return "", false
 	}
 	if ws.WorktreeRemovalError != nil && ws.WorktreeRemovalError.Partial && git.WorktreeForgotten(ws.Cwd) {

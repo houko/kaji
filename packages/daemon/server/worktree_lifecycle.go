@@ -577,8 +577,8 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 		d.recordWorktreeRemoval(ws, force, errors.New("the project of this workspace is no longer in Kaji"))
 		return
 	}
-	if d.worktreeUsedByOtherWorkspace(ws) {
-		d.recordWorktreeRemoval(ws, force, nil)
+	if used, err := d.worktreeUsedByOtherWorkspace(ws); used || err != nil {
+		d.recordWorktreeRemoval(ws, force, err)
 		return
 	}
 	l := &d.lifecycle
@@ -631,6 +631,11 @@ func (d *Daemon) startWorktreeRemoval(ws protocol.Workspace, force bool) {
 				return
 			}
 		}
+		// Another workspace may have opened the directory while the teardown ran.
+		if used, err := d.worktreeUsedByOtherWorkspace(ws); used || err != nil {
+			d.recordWorktreeRemoval(ws, force, err)
+			return
+		}
 		// Removing the directory is the point of no return, as in Paseo: cancelling it midway would leave a half-deleted checkout. Undo waits for it and recreates the worktree instead.
 		rmCtx, timeoutCancel := context.WithTimeout(rmCtx, worktreeRemovalTimeout)
 		defer timeoutCancel()
@@ -669,23 +674,29 @@ func (d *Daemon) recordWorktreeRemoval(ws protocol.Workspace, force bool, err er
 	}
 }
 
-// worktreeUsedByOtherWorkspace reports whether another active workspace still uses ws's directory, in which case archiving ws keeps the worktree on disk.
-func (d *Daemon) worktreeUsedByOtherWorkspace(ws protocol.Workspace) bool {
+// worktreeUsedByOtherWorkspace reports whether another active workspace still uses ws's directory, in which case archiving ws keeps the worktree on disk. After an error nobody knows, and the worktree stays too.
+func (d *Daemon) worktreeUsedByOtherWorkspace(ws protocol.Workspace) (bool, error) {
 	active, unreadable, err := d.store.ScanWorkspaces(false)
 	if err != nil {
-		return false
+		return false, fmt.Errorf("could not tell whether another workspace uses %s: %w", ws.Cwd, err)
 	}
 	for _, other := range active {
 		if other.ID != ws.ID && usesFolder(other.Cwd, ws) {
-			return true
+			return true, nil
 		}
 	}
 	for _, other := range unreadable {
 		if other.ID != ws.ID && usesFolder(other.Cwd, ws) {
-			return true
+			return true, nil
 		}
 	}
-	return false
+	return false, nil
+}
+
+// worktreeMayGo reports whether archiving ws may delete its directory, so that what would be lost has to be looked for. When nobody knows who uses the directory it is looked for as well, although the removal keeps the directory then.
+func (d *Daemon) worktreeMayGo(ws protocol.Workspace) bool {
+	used, err := d.worktreeUsedByOtherWorkspace(ws)
+	return err != nil || !used
 }
 
 // runWorktreeTeardown runs worktree.teardown under one deadline (teardownTimeoutMs, default 1 minute). An error, when teardown failed or timed out, keeps the worktree on disk as in Paseo. Repository commands that were never allowed are skipped.
