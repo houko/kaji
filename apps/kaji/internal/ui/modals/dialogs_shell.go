@@ -203,7 +203,7 @@ func hostFolderField(cx *core.Scope, app *state.AppState, value *core.Signal[str
 	}}
 }
 
-// addProjectDialog is Paseo's add-project flow: a folder on the connected host, a GitHub repository to clone, or a new folder, with suggestions from session history.
+// addProjectDialog is Paseo's add-project flow: a folder on the connected host, a repository of the user's GitHub account that the host finds a folder for, a GitHub repository to clone into a chosen folder, or a new folder, with suggestions from session history.
 func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
@@ -214,6 +214,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 	name := core.NewSignal(cx, "")
 	errText := core.NewSignal(cx, "")
 	busy := core.NewSignal(cx, false)
+	github := newGitHubImport(cx, app)
 	cx.Effect(func() {
 		if r := sh.AddProjectRepo.Get(); r != "" {
 			cx.Untrack(func() {
@@ -257,6 +258,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		repo.Set("")
 		cloneDir.Set("")
 		name.Set("")
+		github.clear()
 		sh.AddProjectOpen.Set(false)
 		if waiting && !sh.OnboardingOpen.GetUntracked() {
 			land()
@@ -282,6 +284,22 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 			busy.Set(true)
 			app.NotifyInfo(locales.ShellCloning(cx, r))
 			sh.CloneProject(r, strings.TrimSpace(cloneDir.GetUntracked()), waiting, made)
+		case state.AddProjectGitHub:
+			// Return in the field for the OAuth app signs in.
+			if !github.status.GetUntracked().Connected {
+				if github.canSignIn() {
+					github.signIn()
+				}
+				return
+			}
+			r := github.repo()
+			if r == "" {
+				errText.Set(locales.ShellGithubPick(cx))
+				return
+			}
+			busy.Set(true)
+			app.NotifyInfo(locales.ShellCloning(cx, r))
+			sh.ImportProject(github.address(), waiting, made)
 		case state.AddProjectNewFolder:
 			busy.Set(true)
 			sh.CreateProjectFolder(strings.TrimSpace(parent.GetUntracked()), name.GetUntracked(), waiting, made)
@@ -308,11 +326,14 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return core.Show{When: func() bool { return sh.AddProjectTab.Get() == id }, Then: build}
 	}
 	tabs := func() []ui.Option[string] {
-		return []ui.Option[string]{
-			{Value: state.AddProjectFolder, Label: locales.ShellTabFolder(cx), TestID: "add-project-tab-folder"},
+		out := []ui.Option[string]{{Value: state.AddProjectFolder, Label: locales.ShellTabFolder(cx), TestID: "add-project-tab-folder"}}
+		if app.ServerInfo.Get().Features.ProjectImport {
+			out = append(out, ui.Option[string]{Value: state.AddProjectGitHub, Label: "GitHub", TestID: "add-project-tab-github"})
+		}
+		return append(out, []ui.Option[string]{
 			{Value: state.AddProjectClone, Label: locales.ShellTabClone(cx), TestID: "add-project-tab-clone"},
 			{Value: state.AddProjectNewFolder, Label: locales.ShellTabNewFolder(cx), TestID: "add-project-tab-new-folder"},
-		}
+		}...)
 	}
 	setTab := func(v string) { errText.Set(""); sh.AddProjectTab.Set(v) }
 	setOpen := func(open bool) {
@@ -323,6 +344,8 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	submitLabel := func() string {
 		switch sh.AddProjectTab.Get() {
+		case state.AddProjectGitHub:
+			return locales.ShellImport(cx)
 		case state.AddProjectClone:
 			return locales.ShellClone(cx)
 		case state.AddProjectNewFolder:
@@ -333,7 +356,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 	if cx.Env().Idiom() == core.IdiomPhone {
 		return addProjectSheet(cx, app, addProjectForm{
-			folder: folder, repo: repo, cloneDir: cloneDir, parent: parent, name: name,
+			folder: folder, repo: repo, cloneDir: cloneDir, parent: parent, name: name, github: github,
 			err: errText.Get, busy: busy.Get, tabs: tabs, setTab: setTab, tab: tab,
 			submit: submit, submitLabel: submitLabel, close: func() { setOpen(false) }, added: added,
 		})
@@ -368,6 +391,7 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						}
 					}),
+					tab(state.AddProjectGitHub, github.view),
 					tab(state.AddProjectClone, func(cx *core.Scope) core.Node {
 						return core.View{
 							Style: core.Style{Gap: 12},
@@ -413,8 +437,10 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 				TestID:   "add-project-submit",
 				TextFunc: submitLabel,
 				Variant:  ui.ButtonPrimary,
-				Disabled: busy.Get,
-				OnPress:  submit,
+				Disabled: func() bool {
+					return busy.Get() || sh.AddProjectTab.Get() == state.AddProjectGitHub && github.repo() == ""
+				},
+				OnPress: submit,
 			},
 		},
 	}

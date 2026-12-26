@@ -670,6 +670,17 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgGoogleWorkMailReviewReq,
 		protocol.MsgGoogleWorkMailSendReq,
 	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleProjectImportRPC(ctx, c, sm)
+	},
+		protocol.MsgGitHubStatusReq,
+		protocol.MsgGitHubConnectStartReq,
+		protocol.MsgGitHubConnectCancelReq,
+		protocol.MsgGitHubDisconnectReq,
+		protocol.MsgGitHubRepoListReq,
+		protocol.MsgProjectImportReq,
+		protocol.MsgProjectSyncReq,
+	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleCanvasRPC(c, sm)
 	},

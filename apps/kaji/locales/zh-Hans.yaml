@@ -3869,6 +3869,28 @@ editorBinaryFile:
   message: 这是二进制文件，无法显示。
 editorTableEmpty:
   message: 这个文件是空的。
+mediaUnavailable:
+  message: "文件所在的电脑当前无法连接，暂时不能显示。"
+mediaHostOutdated:
+  message: "那台电脑上的 Kaji 版本过旧，无法显示这么大的文件，请先在那边更新。"
+mediaFailed:
+  message: "无法在此设备上打开这个文件。"
+mediaRetry:
+  message: "重试"
+mediaPlay:
+  message: "播放"
+mediaPause:
+  message: "暂停"
+mediaPosition:
+  message: "播放位置"
+archiveSummary:
+  message: "{count, plural, other {# 个文件}}，解压后 {size}"
+archiveTooLong:
+  message: "这个压缩包里的文件太多，无法列出。"
+archiveUnreadable:
+  message: "无法读取这个压缩包。"
+archiveEmpty:
+  message: "这个压缩包是空的。"
 editorWebPreviewUnavailable:
   message: 此设备不支持网页预览。
 editorOfflineCopy:
@@ -5357,6 +5379,40 @@ shellTabFolder:
   message: "文件夹"
 shellTabNewFolder:
   message: "新建文件夹"
+shellGithubPick:
+  message: "请选择仓库"
+shellImport:
+  message: "导入"
+shellImportExisting:
+  message: "{path} 已在此主机上"
+shellGithubIntro:
+  message: "登录后即可从你的仓库中选择。登录信息保存在主机上，克隆位置由主机决定，令牌绝不会交给会话。"
+shellGithubClientId:
+  message: "GitHub OAuth 应用的客户端 ID"
+shellGithubClientIdHint:
+  message: "此版本没有自带的 GitHub 应用。请在 GitHub 上创建 OAuth 应用，启用设备流程，然后输入其客户端 ID。"
+shellGithubSignIn:
+  message: "使用 GitHub 登录"
+shellGithubCode:
+  message: "在 GitHub 上输入此代码："
+shellGithubCopyOpen:
+  message: "复制代码并打开 GitHub"
+shellGithubCancel:
+  message: "取消登录"
+shellGithubWaiting:
+  message: "正在等待 GitHub…"
+shellGithubSignedIn:
+  message: "已登录为 {login}"
+shellGithubSignOut:
+  message: "退出登录"
+shellGithubSearch:
+  message: "搜索你的仓库，或输入 owner/repo"
+shellGithubNone:
+  message: "没有匹配的仓库"
+shellGithubMore:
+  message: "显示 {total} 个仓库中的 {shown} 个；可搜索其余仓库"
+shellGithubPrivate:
+  message: "私有"
 shellThemeClaude:
   message: "Claude"
 shellThemeGhostty:
