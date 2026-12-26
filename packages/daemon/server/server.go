@@ -1841,7 +1841,24 @@ func marshalSessionReply(respType, reqID, errText, code string, hasData bool, da
 	return out, nil
 }
 
+// stopping reports whether the daemon is being closed.
+func (d *Daemon) stopping() bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.closed
+}
+
+// resendable are the requests a client sends again, under the same key, once it is connected to the next daemon.
+func resendable(respType string) bool {
+	return respType == protocol.MsgCreateWorkspaceResp || respType == protocol.MsgCreateSessionResp || respType == protocol.MsgSendSessionMsgResp
+}
+
 func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data any, err error) {
+	if err != nil && resendable(respType) && d.stopping() {
+		// What fails now fails because the daemon stops. The connection closes next, which tells the client to send the request again.
+		d.logger().Info("left a request to the next daemon", "response", respType, "err", err)
+		return
+	}
 	if err != nil {
 		var code string
 		var errData any
