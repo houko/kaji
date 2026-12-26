@@ -1,15 +1,10 @@
 package modals
 
 import (
-	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
-	"math/bits"
 	"runtime"
-	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -17,7 +12,9 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -26,141 +23,13 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-type modelBrowserEntry struct {
-	Key             string
-	ProviderID      string
-	ProviderName    string
-	ProviderExtends string
-	Model           protocol.AgentModelDefinition
-}
-
 // containsFoldASCII reports whether strings.Contains(strings.ToLower(s), lowerNeedle) for a pre-verified ASCII lowerNeedle.
 func containsFoldASCII(s, lowerNeedle string) bool {
-	return containsFoldASCIIAnchored(s, lowerNeedle, findFoldAnchor(lowerNeedle))
-}
-
-// modelBrowserEntries are the models of every provider that answer query (tracked).
-func modelBrowserEntries(app *state.AppState, query string) []modelBrowserEntry {
-	q := toLowerFast(strings.TrimSpace(query))
-	providers := app.Providers.Get()
-	if len(providers) == 0 {
-		return nil
-	}
-	qASCII := isASCII(q)
-	qAnchor := -1
-	if qASCII && q != "" {
-		qAnchor = findFoldAnchor(q)
-	}
-	type idxPair struct{ pi, mi int }
-	var stackPairs [64]idxPair
-	pairs := stackPairs[:0]
-	keyBytes := 0
-	for pi := range providers {
-		p := &providers[pi]
-		if len(p.Models) == 0 {
-			continue
-		}
-		pName := p.Label
-		if pName == "" {
-			pName = p.Provider
-		}
-		pMatch := q == ""
-		if !pMatch {
-			if qASCII {
-				pMatch = containsFoldASCIIAnchored(pName, q, qAnchor)
-			} else {
-				pMatch = containsFoldLower(pName, q)
-			}
-		}
-		for mi := range p.Models {
-			m := &p.Models[mi]
-			if !pMatch {
-				if qASCII {
-					if !containsFoldASCIIAnchored(m.Label, q, qAnchor) && !containsFoldASCIIAnchored(m.ID, q, qAnchor) {
-						continue
-					}
-				} else if !containsFoldLower(m.Label, q) && !containsFoldLower(m.ID, q) {
-					continue
-				}
-			}
-			pairs = append(pairs, idxPair{pi, mi})
-			keyBytes += len(p.Provider) + 1 + len(m.ID)
-		}
-	}
-	if len(pairs) == 0 {
-		return nil
-	}
-	var kb strings.Builder
-	kb.Grow(keyBytes)
-	for _, pair := range pairs {
-		p := &providers[pair.pi]
-		kb.WriteString(p.Provider)
-		kb.WriteByte(':')
-		kb.WriteString(p.Models[pair.mi].ID)
-	}
-	allKeys := kb.String()
-	out := make([]modelBrowserEntry, len(pairs))
-	off := 0
-	for i, pair := range pairs {
-		p := &providers[pair.pi]
-		m := &p.Models[pair.mi]
-		pName := p.Label
-		if pName == "" {
-			pName = p.Provider
-		}
-		end := off + len(p.Provider) + 1 + len(m.ID)
-		out[i] = modelBrowserEntry{
-			Key:             allKeys[off:end],
-			ProviderID:      p.Provider,
-			ProviderName:    pName,
-			ProviderExtends: p.Extends,
-			Model:           *m,
-		}
-		off = end
-	}
-	return out
-}
-
-// chooseBrowsedModel puts the composer and the open session on e and closes the browser.
-func chooseBrowsedModel(app *state.AppState, e modelBrowserEntry) {
-	app.SelectModel(e.ProviderID, e.Model.ID)
-	app.ModelBrowserOpen.Set(false)
-}
-
-// favoriteEntries are the entries the user marked, in the order of the marks (tracked).
-func favoriteEntries(app *state.AppState, entries []modelBrowserEntry) []modelBrowserEntry {
-	var out []modelBrowserEntry
-	for _, f := range app.FavoriteModels() {
-		if i := slices.IndexFunc(entries, func(e modelBrowserEntry) bool { return e.Key == f.Key() }); i >= 0 {
-			out = append(out, entries[i])
-		}
-	}
-	return out
-}
-
-// favoriteLabel says what the star of e does.
-func favoriteLabel(cx *core.Scope, app *state.AppState, e modelBrowserEntry) string {
-	if app.IsFavoriteModel(e.ProviderID, e.Model.ID) {
-		return locales.ModelFavoriteRemove(cx)
-	}
-	return locales.ModelFavoriteAdd(cx)
-}
-
-// markedStar is Lucide's star filled, so that a mark can be told without its color.
-var markedStar = sync.OnceValue(func() *core.SVG {
-	return core.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></svg>`))
-})
-
-// favoriteStar is filled while e is marked.
-func favoriteStar(app *state.AppState, e modelBrowserEntry) *core.SVG {
-	if app.IsFavoriteModel(e.ProviderID, e.Model.ID) {
-		return markedStar()
-	}
-	return lucide.Star()
+	return formdata.ContainsFoldASCIIAnchored(s, lowerNeedle, formdata.FindFoldAnchor(lowerNeedle))
 }
 
 // modelBrowserRow is one model with its star.
-func modelBrowserRow(cx *core.Scope, app *state.AppState, e modelBrowserEntry, testID string) core.Node {
+func modelBrowserRow(cx *core.Scope, app *state.AppState, e formdata.ModelBrowserEntry, testID string) core.Node {
 	colors := ui.ColorsOf(cx)
 	isSelected := func() bool {
 		return app.ComposerProvider.Get() == e.ProviderID && app.ComposerModel.Get() == e.Model.ID
@@ -168,7 +37,7 @@ func modelBrowserRow(cx *core.Scope, app *state.AppState, e modelBrowserEntry, t
 	choice := motion.Button{
 		TestID:  testID + e.Model.ID,
 		Label:   e.Model.Label,
-		OnPress: func(core.PressEvent) { chooseBrowsedModel(app, e) },
+		OnPress: func(core.PressEvent) { formdata.ChooseBrowsedModel(app, e) },
 		Style: core.Style{
 			Direction:      core.Row,
 			AlignItems:     core.AlignCenter,
@@ -216,15 +85,15 @@ func modelBrowserRow(cx *core.Scope, app *state.AppState, e modelBrowserEntry, t
 	}
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
 		choice,
-		motion.IconButton{TestID: testID + "star-" + e.Model.ID, Icon: func() *core.SVG { return favoriteStar(app, e) }, Size: 28,
+		motion.IconButton{TestID: testID + "star-" + e.Model.ID, Icon: func() *core.SVG { return formdata.FavoriteStar(app, e) }, Size: 28,
 			Tint: func() core.Color {
 				if app.IsFavoriteModel(e.ProviderID, e.Model.ID) {
 					return colors.Accent()
 				}
 				return colors.Faint()
 			},
-			LabelFunc: func() string { return favoriteLabel(cx, app, e) + ", " + e.Model.Label },
-			Tooltip:   func() string { return favoriteLabel(cx, app, e) },
+			LabelFunc: func() string { return formdata.FavoriteLabel(cx, app, e) + ", " + e.Model.Label },
+			Tooltip:   func() string { return formdata.FavoriteLabel(cx, app, e) },
 			OnPress:   func() { app.ToggleFavoriteModel(e.ProviderID, e.Model.ID) },
 		},
 	}}
@@ -233,13 +102,13 @@ func modelBrowserRow(cx *core.Scope, app *state.AppState, e modelBrowserEntry, t
 // modelBrowserDialog provides Paseo-style cross-provider searchable model selection.
 func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 	if cx.Env().Idiom() == core.IdiomPhone {
-		return modelBrowserSheet(cx, app)
+		return sheetui.ModelBrowserSheet(cx, app)
 	}
 	colors := ui.ColorsOf(cx)
 	query := core.NewSignal(cx, "")
 
-	filtered := core.NewMemoFunc(cx, func() []modelBrowserEntry { return modelBrowserEntries(app, query.Get()) }, nil)
-	favorites := core.NewMemoFunc(cx, func() []modelBrowserEntry { return favoriteEntries(app, filtered.Get()) }, nil)
+	filtered := core.NewMemoFunc(cx, func() []formdata.ModelBrowserEntry { return formdata.ModelBrowserEntries(app, query.Get()) }, nil)
+	favorites := core.NewMemoFunc(cx, func() []formdata.ModelBrowserEntry { return formdata.FavoriteEntries(app, filtered.Get()) }, nil)
 	section := func(text func() string) core.Node {
 		return core.View{Style: core.Style{Padding: core.Symmetric(4, 2)}, Children: []core.Node{theme.Textf(text, 11.5, ui.Semibold, colors.Muted)}}
 	}
@@ -277,13 +146,13 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 									core.Show{When: func() bool { return len(favorites.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 										return core.Group{
 											section(func() string { return locales.ModelFavorites(cx) }),
-											core.Each(favorites.Get, func(e modelBrowserEntry) string { return e.Key }, func(cx *core.Scope, item func() modelBrowserEntry, _ func() int) core.Node {
+											core.Each(favorites.Get, func(e formdata.ModelBrowserEntry) string { return e.Key }, func(cx *core.Scope, item func() formdata.ModelBrowserEntry, _ func() int) core.Node {
 												return modelBrowserRow(cx, app, item(), "model-favorite-")
 											}),
 											section(func() string { return locales.ModelAll(cx) }),
 										}
 									}},
-									core.Each(filtered.Get, func(e modelBrowserEntry) string { return e.Key }, func(cx *core.Scope, item func() modelBrowserEntry, _ func() int) core.Node {
+									core.Each(filtered.Get, func(e formdata.ModelBrowserEntry) string { return e.Key }, func(cx *core.Scope, item func() formdata.ModelBrowserEntry, _ func() int) core.Node {
 										return modelBrowserRow(cx, app, item(), "model-opt-")
 									}),
 								},
@@ -308,99 +177,9 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// filterSessions filters sessions by a pre-lowercased query q with a single output allocation.
-func filterSessions(sessions []protocol.ProviderSessionSummary, q string) []protocol.ProviderSessionSummary {
-	if q == "" || len(sessions) == 0 {
-		return sessions
-	}
-	qASCII := isASCII(q)
-	var stackMask [128]uint64
-	var mask []uint64
-	words := (len(sessions) + 63) >> 6
-	if words <= len(stackMask) {
-		mask = stackMask[:words]
-	} else {
-		mask = make([]uint64, words)
-	}
-	matched := 0
-	if qASCII {
-		qAnchor := findFoldAnchor(q)
-		for i := range sessions {
-			s := &sessions[i]
-			if containsFoldASCIIAnchored(s.Title, q, qAnchor) || containsFoldASCIIAnchored(s.Provider, q, qAnchor) || containsFoldASCIIAnchored(s.Cwd, q, qAnchor) {
-				mask[i>>6] |= 1 << (uint(i) & 63)
-				matched++
-			}
-		}
-	} else {
-		for i := range sessions {
-			s := &sessions[i]
-			if containsFoldLower(s.Title, q) || containsFoldLower(s.Provider, q) || containsFoldLower(s.Cwd, q) {
-				mask[i>>6] |= 1 << (uint(i) & 63)
-				matched++
-			}
-		}
-	}
-	if matched == 0 {
-		return nil
-	}
-	if matched == len(sessions) {
-		out := make([]protocol.ProviderSessionSummary, len(sessions))
-		copy(out, sessions)
-		return out
-	}
-	out := make([]protocol.ProviderSessionSummary, matched)
-	idx := 0
-	for wi, w := range mask {
-		base := wi << 6
-		for w != 0 {
-			bit := bits.TrailingZeros64(w)
-			out[idx] = sessions[base+bit]
-			idx++
-			w &= w - 1
-		}
-	}
-	return out
-}
-
 // importableSessions are the sessions of the host's providers that answer query (tracked).
 func importableSessions(app *state.AppState, query string) []protocol.ProviderSessionSummary {
-	return filterSessions(app.ProviderSessions.Get(), toLowerFast(strings.TrimSpace(query)))
-}
-
-// importSession goes on with s in the workspace the list was opened for and shows its conversation. done runs once the host has answered.
-func importProviderSession(app *state.AppState, s protocol.ProviderSessionSummary, done func()) {
-	cl := app.Client()
-	if cl == nil {
-		done()
-		return
-	}
-	target := app.ImportSessionInto.GetUntracked()
-	wsID := cmp.Or(target, app.SelectedWorkspaceID.GetUntracked())
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		defer cancel()
-		ag, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{
-			WorkspaceID: wsID,
-			Cwd:         s.Cwd,
-			Config:      protocol.SessionConfig{Provider: s.Provider, Title: s.Title},
-			ResumeFrom:  &protocol.SessionPersistenceHandle{Provider: s.Provider, ProviderSessionID: s.ProviderSessionID},
-		})
-		app.Scope.Post(func() {
-			done()
-			if err != nil {
-				app.NotifyError(err.Error())
-				return
-			}
-			app.ImportSessionOpen.Set(false)
-			if target != "" {
-				app.SelectWorkspace(target)
-			}
-			app.SelectSession(ag.ID)
-			app.ActiveNav.Set(state.NavWorkspace)
-		})
-		app.RefreshAll()
-	}()
+	return formdata.FilterSessions(app.ProviderSessions.Get(), formdata.ToLowerFast(strings.TrimSpace(query)))
 }
 
 // importSessionDialog lets users search, refresh and resume historical Claude/Codex/OpenCode/Pi sessions in the workspace; it is where the former Sessions screen went.
@@ -411,7 +190,7 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	})
 	if cx.Env().Idiom() == core.IdiomPhone {
-		return importSessionSheet(cx, app)
+		return sheetui.ImportSessionSheet(cx, app)
 	}
 	colors := ui.ColorsOf(cx)
 	filter := core.NewSignal(cx, "")
@@ -506,7 +285,7 @@ func importSessionDialog(cx *core.Scope, app *state.AppState) core.Node {
 																TextFunc: func() string { return locales.SessionsImport(cx) },
 																Variant:  ui.ButtonPrimary,
 																Size:     ui.SizeSmall,
-																OnPress:  func() { importProviderSession(app, s, func() {}) },
+																OnPress:  func() { formdata.ImportProviderSession(app, s, func() {}) },
 															},
 														},
 													}
@@ -727,7 +506,7 @@ func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
 		app.SaveWorkspaceDetails(app.RenameWorkspaceID.GetUntracked(), d)
 	}
 	if cx.Env().Idiom() == core.IdiomPhone {
-		return workspaceRenameSheet(cx, app, draft, comment, save)
+		return sheetui.WorkspaceRenameSheet(cx, app, draft, comment, save)
 	}
 	return motion.Dialog{
 		TestID:    "workspace-rename-dialog",
@@ -743,7 +522,7 @@ func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
 				Style: core.Style{Gap: 12, MinWidth: core.Pt(320)},
 				Children: []core.Node{
 					// Visible labels name both fields, as the other workspace dialogs do; without them the comment field reads as a second, unnamed title box.
-					modalField(cx, func() string { return locales.WorkspaceNameLabel(cx) }, "",
+					formdata.ModalField(cx, func() string { return locales.WorkspaceNameLabel(cx) }, "",
 						motion.Input{
 							TestID:    "workspace-rename-input",
 							Value:     draft.Get,
@@ -751,7 +530,7 @@ func workspaceRenameDialog(cx *core.Scope, app *state.AppState) core.Node {
 							OnSubmit:  func(string) { save() },
 							LabelFunc: func() string { return locales.WorkspaceNameLabel(cx) },
 						}),
-					modalField(cx, func() string { return locales.WorkspaceStatusComment(cx) }, "",
+					formdata.ModalField(cx, func() string { return locales.WorkspaceStatusComment(cx) }, "",
 						motion.Input{
 							TestID:          "workspace-comment-input",
 							Value:           comment.Get,
@@ -888,8 +667,8 @@ func shortcutsDialog(cx *core.Scope, app *state.AppState) core.Node {
 			if q != "" {
 				lbl := shortcuts.Label(cx, a.ID)
 				disp := shortcuts.Display(cx, combo)
-				if !containsFoldLower(lbl, q) && !containsFoldLower(disp, q) && !containsFoldLower(combo, q) {
-					if !hasSpace || !containsFoldLower(lbl+" "+disp+" "+combo, q) {
+				if !formdata.ContainsFoldLower(lbl, q) && !formdata.ContainsFoldLower(disp, q) && !formdata.ContainsFoldLower(combo, q) {
+					if !hasSpace || !formdata.ContainsFoldLower(lbl+" "+disp+" "+combo, q) {
 						continue
 					}
 				}
@@ -970,25 +749,11 @@ func shortcutsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// selectedUsage is what the open session has used, the zero one while none is open (tracked).
-func selectedUsage(app *state.AppState) protocol.SessionUsage {
-	if ag := app.SelectedSession(); ag != nil && ag.Usage != nil {
-		return *ag.Usage
-	}
-	return protocol.SessionUsage{}
-}
-
-// compactContext has the open session shorten what it holds.
-func compactContext(app *state.AppState) {
-	app.ContextWindowOpen.Set(false)
-	app.SendPrompt("/compact")
-}
-
 // contextWindowDetailsDialog displays detailed token usage, cached tokens, context fill progress,
 // and a one-click Compact Context trigger for the active session.
 func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	if cx.Env().Idiom() == core.IdiomPhone {
-		return contextWindowSheet(cx, app)
+		return sheetui.ContextWindowSheet(cx, app)
 	}
 	colors := ui.ColorsOf(cx)
 	metricRow := func(label func() string, value func() string) core.Node {
@@ -1010,7 +775,7 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 	}
 
-	usageOf := func() protocol.SessionUsage { return selectedUsage(app) }
+	usageOf := func() protocol.SessionUsage { return formdata.SelectedUsage(app) }
 
 	return motion.Dialog{
 		TestID:    "context-window-dialog",
@@ -1098,7 +863,7 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 								Icon:     lucide.Sparkles,
 								Variant:  ui.ButtonPrimary,
 								Size:     ui.SizeSmall,
-								OnPress:  func() { compactContext(app) },
+								OnPress:  func() { formdata.CompactContext(app) },
 							},
 							motion.Action{
 								TestID:   "context-window-close",
@@ -1115,45 +880,11 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// readyProviders counts the providers that can run a session, and all of them (tracked).
-func readyProviders(app *state.AppState) (ready, all int) {
-	list := app.Providers.Get()
-	for _, p := range list {
-		if p.Status == protocol.ProviderStatusReady {
-			ready++
-		}
-	}
-	return ready, len(list)
-}
-
-// copyDiagnostics puts the client's side of the diagnostics on the clipboard as JSON.
-func copyDiagnostics(cx *core.Scope, app *state.AppState) {
-	var ready, all int
-	cx.Untrack(func() { ready, all = readyProviders(app) })
-	srv := app.ServerInfo.GetUntracked()
-	b, _ := json.MarshalIndent(map[string]any{
-		"appVersion":     core.App().Version,
-		"goVersion":      runtime.Version(),
-		"platform":       runtime.GOOS + "/" + runtime.GOARCH,
-		"goroutines":     runtime.NumGoroutine(),
-		"connection":     app.ConnStatus.GetUntracked(),
-		"serverId":       srv.ServerID,
-		"daemonVersion":  srv.Version,
-		"providersReady": ready,
-		"providersTotal": all,
-		"workspaces":     len(app.Workspaces.GetUntracked()),
-		"sessions":       len(app.Sessions.GetUntracked()),
-		"hubHosts":       len(app.HubHosts.GetUntracked()),
-	}, "", "  ")
-	cx.SetClipboard(string(b))
-	app.NotifyInfo(locales.DiagnosticsCopied(cx))
-}
-
 // diagnosticsDialog shows live Kaji daemon, transport, provider, and Go runtime diagnostics
 // with one-click JSON export to clipboard.
 func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 	if cx.Env().Idiom() == core.IdiomPhone {
-		return diagnosticsSheet(cx, app)
+		return sheetui.DiagnosticsSheet(cx, app)
 	}
 	colors := ui.ColorsOf(cx)
 
@@ -1200,7 +931,7 @@ func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 							diagRow("Platform", func() string { return runtime.GOOS + "/" + runtime.GOARCH + " · " + runtime.Version() }),
 							diagRow("Goroutines", func() string { return fmt.Sprintf("%d", runtime.NumGoroutine()) }),
 							diagRow("Providers", func() string {
-								ready, all := readyProviders(app)
+								ready, all := formdata.ReadyProviders(app)
 								return fmt.Sprintf("%d ready / %d total", ready, all)
 							}),
 							diagRow("Workspaces / Sessions", func() string {
@@ -1220,7 +951,7 @@ func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Icon:     lucide.Copy,
 										Variant:  ui.ButtonSecondary,
 										Size:     ui.SizeSmall,
-										OnPress:  func() { copyDiagnostics(cx, app) },
+										OnPress:  func() { formdata.CopyDiagnostics(cx, app) },
 									},
 									motion.Action{
 										TestID:   "btn-copy-daemon-diagnostics",
@@ -1229,7 +960,7 @@ func diagnosticsDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Variant:  ui.ButtonSecondary,
 										Size:     ui.SizeSmall,
 										Disabled: func() bool { return app.ConnStatus.Get() != "connected" },
-										OnPress:  func() { copyDaemonDiagnostics(cx, app) },
+										OnPress:  func() { formdata.CopyDaemonDiagnostics(cx, app) },
 									},
 								},
 							},

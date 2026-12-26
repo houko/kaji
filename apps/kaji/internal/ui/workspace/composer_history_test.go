@@ -28,7 +28,7 @@ func TestComposerHistorySwipe(t *testing.T) {
 		{name: "draft-edited", delta: core.Point{Y: -64}, touches: 1, elapsed: 200 * time.Millisecond, active: false, ok: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			up, ok := composerHistorySwipe(tc.delta, tc.touches, tc.elapsed, tc.active)
+			up, ok := ComposerHistorySwipe(tc.delta, tc.touches, tc.elapsed, tc.active)
 			if up != tc.up || ok != tc.ok {
 				t.Fatalf("composerHistorySwipe(%+v, %d, %s, %t) = (%t, %t), want (%t, %t)", tc.delta, tc.touches, tc.elapsed, tc.active, up, ok, tc.up, tc.ok)
 			}

@@ -22,7 +22,9 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -68,7 +70,7 @@ func documentPages(cx *core.Scope, app *state.AppState, file string, src *viewer
 	page := core.Style{Background: core.RGB(0xffffff), Shadows: []core.BoxShadow{{Offset: core.Point{Y: 1}, Blur: 4, Color: core.RGBA(0, .2)}}}
 	// A document names other files relative to its own, and can name anything: only web links and files of the workspace open.
 	follow := func(target string) {
-		openLink(app, chatview.ClassifyDocumentLink(target, file, core.Untracked(cx, func() string { return workspaceRoot(app) })))
+		reviewdata.OpenLink(app, chatview.ClassifyDocumentLink(target, file, core.Untracked(cx, func() string { return reviewdata.WorkspaceRoot(app) })))
 	}
 	switch strings.ToLower(path.Ext(file)) {
 	case ".docx":
@@ -156,23 +158,23 @@ func documentFind(cx *core.Scope, app *state.AppState, doc viewer.State, finder 
 	cx.Effect(func() {
 		query := ""
 		if open() {
-			query = findQuery(app)
+			query = FindQuery(app)
 		}
 		cx.Untrack(func() { finder.Find(query) })
 	})
 	at := func() string {
-		if findQuery(app) == "" {
+		if FindQuery(app) == "" {
 			return ""
 		}
 		m := finder.Matches()
-		return matchAt(m.Index+1, m.Count)
+		return MatchAt(m.Index+1, m.Count)
 	}
 	none := func() bool { return finder.Matches().Count == 0 }
 	hide := func() { app.PaneFindOpen.Set(false) }
 	return core.Show{When: open, Then: func(cx *core.Scope) core.Node {
 		placeholder := func() string { return locales.EditorFindPlaceholder(cx) }
 		if onPhone {
-			return phoneFind{ID: "editor-find", Value: app.PaneFindQuery.Get, OnChange: app.PaneFindQuery.Set, Placeholder: placeholder, At: at, None: none, Prev: finder.FindPrevious, Next: finder.FindNext, Close: hide}
+			return phone.Find{ID: "editor-find", Value: app.PaneFindQuery.Get, OnChange: app.PaneFindQuery.Set, Placeholder: placeholder, At: at, None: none, Prev: finder.FindPrevious, Next: finder.FindNext, Close: hide}
 		}
 		bar, field := &core.Ref{}, &core.Ref{}
 		cx.OnKeyWith("shift+enter", core.KeyOptions{When: core.KeyAlways, FocusWithin: field}, finder.FindPrevious)

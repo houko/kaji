@@ -12,6 +12,7 @@ A session is one managed conversation with a coding agent, with an ID such as `s
 - `list_workspaces` `{ include_archived? }` lists workspaces with their `id` and `cwd`.
 - `get_current_workspace` `{ workspaceId? }` reads your workspace: its status `comment`, `boardStatus`, provenance, parent and nested workspaces.
 - `set_workspace_status` `{ comment?, boardStatus?, workspaceId? }` replaces your workspace's status comment and moves its Kanban column (`todo`, `in_progress`, `in_review`, `done`). See Checkpoints.
+- `report_progress` `{ phase?, activity?, percent?, step?, steps?, needs?: [{ kind, text }], pullRequest?, tests? }` tells whoever manages the work how yours goes. See Progress.
 - `list_labels` lists the workspace labels; `set_workspace_labels` `{ add?, remove?, workspaceId? }` adds or removes labels on your workspace by name (trimmed and lowercased; a new name creates a label). Reuse an existing name before inventing one.
 - `set_workspace_mute` `{ muted, until?, workspaceId? }` mutes your workspace's notifications (until an RFC 3339 time, or until unmuted) while it stays listed; use it for long automated rounds the user does not need to hear about.
 - `create_workspace` `{ cwd?, projectId?, createWorktree?, branchName?, parentWorkspaceId?, topLevel? }` creates a workspace; in your own project it nests under your workspace unless you pass `topLevel`.
@@ -76,6 +77,8 @@ kaji ls                                  # sessions
 kaji run --provider claude --cwd . "Task" # start a session and wait until its turn ends; --no-wait returns at once
 kaji run --profile "Code Reviewer" "Task" # start a session from a profile
 kaji control register PROJ-42 --provider claude "Task" # start a session for a task key once; the same key again answers with that session (needs a control center)
+kaji control sessions                    # every session on every host: phase, progress, needs, pull request, git; add an ID for all details, --stuck or --needs-input to narrow it
+kaji session progress testing --step 3/5 --activity "Fixing the retry test"   # what report_progress does; --need "approval: push to main", --pr <url>
 kaji send <session-id> "Follow-up"       # waits for the answer; with --no-wait a message wakes you when a session you started is done
 kaji wait <session-id>
 kaji logs <session-id>
@@ -136,6 +139,15 @@ Use a worktree (`kaji worktree create` or `kaji run --worktree`) when the sessio
 Every worktree has a port of its own in `KAJI_WORKTREE_PORT`. When you start a server in a worktree yourself, use that port instead of the project's default one, which another worktree may hold.
 
 Name the base as a branch (`--base main`), not `origin/main`: Kaji then fetches that branch and starts the new one from what origin has, without moving the local branch. It starts from the local branch when that has unpushed commits or origin cannot be reached.
+
+## Progress
+
+Report with `report_progress` when you start, at each new phase or finished step, at least every 15 minutes of longer work, when you open a pull request, after a test run, and before you end your turn. Send only what changed.
+
+- `phase` is `investigating`, `implementing`, `testing`, `waiting` (for something that ends by itself, such as CI), `blocked` (you cannot go on until somebody helps) or `done` (everything asked for is finished).
+- `activity` is one plain line about what you do now. Give `step` and `steps`, or `percent`, only when you know them.
+- `needs` lists everything you need from a person: `input`, `approval`, `credentials` or `decision`, each with a text that can be answered without reading your conversation. A message to you settles them; `[]` settles them too. Never write a secret into it.
+- A session that is silent for long, or that stops without `done`, `waiting` or `blocked`, is reported as stuck.
 
 ## Checkpoints
 

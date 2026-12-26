@@ -557,21 +557,6 @@ func (s *Server) buildSessionWithConfig(callerID string, principal *protocol.Acc
 			c.hasUnknownDisabledGroup = true
 		}
 	}
-	if !namesOnly {
-		c.srv = sdkmcp.NewServer(&sdkmcp.Implementation{
-			Name:    "kaji-orchestration",
-			Version: "0.2.0",
-		}, &sdkmcp.ServerOptions{
-			SchemaCache: sharedSchemaCache,
-		})
-		c.loaded = make(map[string]bool)
-	}
-	if principal != nil {
-		c.principalPerms = make(map[protocol.DaemonPermission]struct{}, len(principal.Permissions))
-		for _, perm := range principal.Permissions {
-			c.principalPerms[perm] = struct{}{}
-		}
-	}
 	if callerID != "" {
 		if snap, ok := s.sessions.Get(callerID); ok {
 			c.policy = c.cfg.KajiToolsPolicyFor(snap.Provider)
@@ -587,10 +572,27 @@ func (s *Server) buildSessionWithConfig(callerID string, principal *protocol.Acc
 			}
 		}
 	}
+	if !namesOnly {
+		c.srv = sdkmcp.NewServer(&sdkmcp.Implementation{
+			Name:    "kaji-orchestration",
+			Version: "0.2.0",
+		}, &sdkmcp.ServerOptions{
+			SchemaCache:  sharedSchemaCache,
+			Instructions: sessionInstructions(c),
+		})
+		c.loaded = make(map[string]bool)
+	}
+	if principal != nil {
+		c.principalPerms = make(map[protocol.DaemonPermission]struct{}, len(principal.Permissions))
+		for _, perm := range principal.Permissions {
+			c.principalPerms[perm] = struct{}{}
+		}
+	}
 	if c.policyDeferred && !namesOnly {
 		c.deferred = make([]deferredTool, 0, 96)
 	}
 	s.registerSessionTools(c)
+	s.registerProgressTools(c)
 	s.registerSessionReadTools(c)
 	s.registerGoalTools(c)
 	s.registerLimitTools(c)

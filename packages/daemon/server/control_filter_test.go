@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -24,10 +23,10 @@ type filterBench struct {
 
 func newFilterBench(t *testing.T, events string) *filterBench {
 	t.Helper()
-	d, _, got := startControlCenter(t, events)
+	d, cl, got := startControlCenter(t, events)
 	c := d.control
 	c.stop()
-	h := &controlHost{id: "h", serverID: "srv-h", name: "alpha", online: true, ready: true, cli: &client.Client{}, epoch: "one", sessions: map[string]protocol.ControlSession{}}
+	h := &controlHost{id: "h", serverID: "srv-h", name: "alpha", online: true, ready: true, cli: cl, epoch: "one", sessions: map[string]protocol.ControlSession{}}
 	c.mu.Lock()
 	c.hosts[h.id] = h
 	c.rebuildHostServerIndexLocked()
@@ -64,6 +63,7 @@ func (b *filterBench) check(now time.Time) {
 	defer b.c.mu.Unlock()
 	cfg := b.c.config()
 	b.c.escalateLocked(b.h, cfg, now)
+	b.c.stallLocked(b.h, cfg, now)
 	b.c.pressureLocked(b.h, cfg, now)
 }
 

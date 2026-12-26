@@ -92,13 +92,20 @@ func TestDailyCapHolds(t *testing.T) {
 			w.activity.Working = []string{"1 running session"}
 		})
 		w.limit("aws", 1)
+		events := eventsOf(m)
 		n := poolNode(t, m)
 		pass(2 * time.Hour)
+		if got := events(); got != "approved, created, ready" {
+			t.Errorf("events = %s", got)
+		}
 		if w.alerts != 1 {
 			t.Fatalf("%d alerts", w.alerts)
 		}
 		pass(3 * time.Hour)
 		onlyNode(t, m, protocol.CloudNodePaused)
+		if got := events(); got != "paused" {
+			t.Errorf("events of the stop = %s", got)
+		}
 		if !w.stopped[n.ID] || w.destroys != 0 {
 			t.Fatalf("stopped = %v, destroys = %d", w.stopped, w.destroys)
 		}
@@ -115,6 +122,9 @@ func TestDailyCapHolds(t *testing.T) {
 		scripts := len(w.scripts)
 		pass(2 * time.Hour)
 		onlyNode(t, m, protocol.CloudNodeReady)
+		if got := events(); got != "ready" {
+			t.Errorf("events of the next day = %s", got)
+		}
 		if len(w.stopped) != 0 || len(w.scripts) != scripts+2 || !strings.Contains(w.scripts[scripts+1], "KAJI_TOKEN") {
 			t.Fatalf("stopped = %v, %d scripts more, want the wait for the start and a token for the new address", w.stopped, len(w.scripts)-scripts)
 		}

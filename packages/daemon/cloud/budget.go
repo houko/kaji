@@ -156,6 +156,21 @@ func (m *Manager) admit(n protocol.CloudNode, e catalogEntry, c protocol.CloudPr
 	return nil
 }
 
+// Budgets returns the budgets of the providers that have machines, or had some today.
+func (m *Manager) Budgets(now time.Time) []protocol.HookCloud {
+	var out []protocol.HookCloud
+	for _, e := range catalog {
+		e, c := m.configured(e)
+		m.mu.Lock()
+		b := m.budgetStatus(e.ID, c, now)
+		m.mu.Unlock()
+		if b != nil && (b.SpentUSD > 0 || b.ReservedUSD > 0 || b.Uncounted > 0) {
+			out = append(out, protocol.HookCloud{Provider: e.ID, Budget: b})
+		}
+	}
+	return out
+}
+
 // admits reports why the budget has no room for a machine of the pool that costs more per hour. Unlike a node the user approved, it needs room for a while only.
 func (b budget) admits(pool protocol.CloudPool, more float64) string {
 	if hourly := b.fixed + b.pool + more; hourly > pool.HourlyCapUSD {
