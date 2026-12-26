@@ -204,10 +204,10 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 						Draft:              app.ComposerDraft.Get,
 						OnDraftChange:      app.UpdateComposerDraft,
 						SubmitBehaviorFunc: ReturnKey(cx, app),
-						Label:              locales.ComposerPlaceholder(cx),
+						LabelFunc:          func() string { return locales.ComposerPlaceholder(cx) },
 						PlaceholderFunc:    placeholder,
-						SendLabel:          locales.SessionSend(cx),
-						StopLabel:          locales.SessionStop(cx),
+						SendLabelFunc:      func() string { return locales.SessionSend(cx) },
+						StopLabelFunc:      func() string { return locales.SessionStop(cx) },
 						Running:            isRunning,
 						SendDisabled:       func() bool { return app.SelectedSessionMoved() || len(app.Chat.Uploads()) > 0 },
 						OnSend: func() {
