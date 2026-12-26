@@ -131,6 +131,7 @@ Agents you manage are now called sessions.
 - The Cloudflare console opens from More, the command center or Settings > Integrations with an API token, which stays in the keychain of this device.
 - While a session uses the browser, its conversation stays on screen and a small view in the corner shows the page; press it to open the browser there.
 - Drag a file or folder from the file list, an editor tab or a reply to the desktop, a mail or another app, or onto the message box to attach it, when its workspace is on this computer.
+- Automatic placement no longer takes idle computers for busy after a burst of work, and a task waits up to five minutes for a computer whose CPU is busy instead of failing after 30 seconds.
 
 ### Connected computers
 

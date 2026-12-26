@@ -102,6 +102,31 @@ func TestCPUBusyResamplesAfterStaleBaseline(t *testing.T) {
 	}
 }
 
+func TestLoadCoversTheTimeSinceThePreviousLoad(t *testing.T) {
+	f := &fakeProvider{times: []cpu.TimesStat{{Idle: 100}}}
+	m := New(Sources{}, Options{})
+	m.sys = f
+	ctx := context.Background()
+	m.Load(ctx)
+	age := func(at *time.Time) { *at = at.Add(-2 * time.Second) }
+	set := func(user, idle float64) {
+		f.times, f.nTimes = []cpu.TimesStat{{User: user, Idle: idle}}, 0
+		age(&m.cpu.newer.at)
+		age(&m.loadCPU.newer.at)
+		age(&m.machineAt)
+	}
+	// Ninety idle seconds of CPU time, which someone else reads, and then ten busy ones.
+	set(0, 190)
+	m.MachineStatus(ctx)
+	set(10, 190)
+	if st := m.MachineStatus(ctx); st.CPUBusyPercent == nil || *st.CPUBusyPercent != 100 {
+		t.Fatalf("the shared reading = %v, want only the busy part", st.CPUBusyPercent)
+	}
+	if st := m.Load(ctx); st.CPUBusyPercent == nil || *st.CPUBusyPercent != 10 {
+		t.Fatalf("load = %v, want 10%% over the whole time", *st.CPUBusyPercent)
+	}
+}
+
 func TestMonitorUsageUsesDeltaSinceLastSample(t *testing.T) {
 	owner := Owner{Kind: "session", ID: "a1", PID: 100}
 	gone := Owner{Kind: "script", ID: "web", WorkspaceID: "ws", PID: 300}
