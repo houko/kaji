@@ -103,7 +103,7 @@ func TestGitHubTargetPublishesReleasesOfKaji(t *testing.T) {
 	}
 }
 
-// releaseTarget returns a Release for s whose latest release holds the desktop files, with a stand-in for gh that downloads them.
+// releaseTarget returns a Release for s whose latest release holds the desktop files, with a stand-in for gh that lists them.
 func releaseTarget(t *testing.T, s *releases) (*Release, string) {
 	t.Helper()
 	srv := httptest.NewServer(s)
@@ -122,9 +122,8 @@ func releaseTarget(t *testing.T, s *releases) (*Release, string) {
 	scripts, bin := filepath.Join(origin, ".github", "scripts"), t.TempDir()
 	gh := `#!/bin/sh
 [ "$GITHUB_REPOSITORY" = o/r ] || exit 1
-while [ "$1" != --dir ]; do shift; done
-cd "$2" && touch kaji-0.2.0.7-macos-arm64.dmg appcast-macos_arm64.xml install.sh kaji-0.2.0.8-windows-x64-setup.exe appcast-windows_x64.xml install.ps1 kaji-cli-windows-amd64.exe nsgo-update.yaml
-for f in *; do echo desktop > "$f"; done
+cd "$(dirname "$0")" && echo desktop > desktop
+for f in kaji-0.2.0.7-macos-arm64.dmg appcast-macos_arm64.xml install.sh kaji-0.2.0.8-windows-x64-setup.exe appcast-windows_x64.xml install.ps1 kaji-cli-windows-amd64.exe nsgo-update.yaml; do echo "$f file://$PWD/desktop"; done
 `
 	if err := errors.Join(os.MkdirAll(scripts, 0o755), os.WriteFile(filepath.Join(scripts, "carry-desktop.sh"), carry, 0o644), os.WriteFile(filepath.Join(bin, "gh"), []byte(gh), 0o700)); err != nil {
 		t.Fatal(err)

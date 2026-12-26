@@ -54,7 +54,7 @@ func newRelease(source string, needKey bool) (*Release, error) {
 	if !slices.Contains(releasePlatforms, hostPlatform) {
 		return nil, errors.New("a release of Kaji needs a Mac or a Linux computer, which tries out the build")
 	}
-	for _, tool := range []string{"bash", "gh"} {
+	for _, tool := range []string{"bash", "curl", "gh"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			return nil, fmt.Errorf("a release of Kaji needs %s: %w", tool, err)
 		}
