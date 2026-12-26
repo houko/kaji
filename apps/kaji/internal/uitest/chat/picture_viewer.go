@@ -67,7 +67,8 @@ func PictureViewer(t *testing.T) {
 		app.WaitFor(`role:image "Before"`, 10*time.Second)
 		app.Press(`role:image "Before"`)
 		app.WaitFor("id:picture-viewer >> text:2 / 3", 5*time.Second)
-		app.WaitFor("id:picture-zoom", 5*time.Second)
+		// The pages beside the one shown are there as well.
+		app.WaitFor("id:picture-zoom >> nth=1", 5*time.Second)
 		app.Settle()
 		app.Screenshot("picture-viewer/phone")
 		app.Scroll("id:picture-pages", app.Find("id:picture-pages").Frame.Size.Width)
