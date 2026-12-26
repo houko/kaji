@@ -82,6 +82,7 @@ Agents you manage are now called sessions.
 - On phones, a conversation also shows where it stands after a break, a rule it proposes for the project and in your language when it tries again, and "Always allow" can cover one command instead of the whole tool.
 - A turn that makes the same call 20 times in a row with the same result is stopped instead of running on; `turn_repeat_calls` in the daemon's settings changes the number, and 0 turns it off.
 - "Send later" in the Send menu keeps a message and sends it to the session at the time you choose, even with the app closed; `kaji session later` does the same on the command line.
+- Files and folders dropped on the file list are copied into the folder under the pointer, also on another computer; nothing there is replaced, and what did not arrive can be tried again.
 - Models you mark with the star in the model browser stand above all others there, in the model menu of the message box and on Home, and choosing one switches to its agent too.
 - Files shows PDFs, plays videos and sounds, and lists what a zip archive holds, also for large files on another computer.
 
