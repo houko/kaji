@@ -131,7 +131,7 @@ func MediaFiles(t *testing.T) {
 	}
 	opts := []nsgotest.Option{nsgotest.Size(1440, 860), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil)}
 	if fixture.Headless() {
-		opts = append(opts, nsgotest.Environment(core.Environment{HasWebView: true, Audio: true}))
+		opts = append(opts, nsgotest.Environment(core.Environment{HasWebView: true, WebViewCapabilities: core.WebViewCapabilities{FilterNavigation: true}, Audio: true}))
 	}
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
