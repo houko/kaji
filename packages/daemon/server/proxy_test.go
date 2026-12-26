@@ -4,6 +4,7 @@ package server
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,7 +20,7 @@ func TestProxyPasswordStaysOnTheHost(t *testing.T) {
 	for _, name := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "NODE_USE_ENV_PROXY"} {
 		t.Setenv(name, "")
 	}
-	const written, given = "written-in-the-file", "given-by-a-client"
+	const written, given = "written-in-the-file", "given$by@client"
 	home := t.TempDir()
 	path := filepath.Join(home, "config.yaml")
 	if err := os.WriteFile(path, []byte("proxy:\n  url: http://me:"+written+"@127.0.0.1:7890\n"), 0o600); err != nil {
@@ -57,17 +58,18 @@ func TestProxyPasswordStaysOnTheHost(t *testing.T) {
 		if strings.Contains(string(file), password) {
 			t.Fatalf("%s: the password is in config.yaml", what)
 		}
-		if env != strings.Replace(address, "me@", "me:"+password+"@", 1) {
+		login := url.UserPassword("me", password).String()
+		if env != strings.Replace(address, "me", login, 1) {
 			t.Fatalf("%s: programs get %q", what, env)
 		}
-		if shown := d.secretRedactor("").Redact("proxy " + env); strings.Contains(shown, password) {
+		if shown := d.secretRedactor("").Redact("proxy " + env); !strings.Contains(shown, "[REDACTED:PROXY_PASSWORD]") || strings.Contains(shown, login) {
 			t.Fatalf("%s: output shows %q", what, shown)
 		}
 		report, err := cl.Diagnostics(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(report, password) || !strings.Contains(report, "127.0.0.1:") {
+		if strings.Contains(report, password) || strings.Contains(report, login) || !strings.Contains(report, "127.0.0.1:") {
 			t.Fatalf("%s: the diagnostic report is\n%s", what, report)
 		}
 		return cfg
