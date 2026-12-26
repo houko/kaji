@@ -154,32 +154,52 @@ func (s *Service) workContext(bot protocol.Bot, req protocol.BotChatRequest) (st
 
 // BuildPrimaryBotLiveRoster formats a concise live snapshot of all bots and groups for the Primary Bot's turn.
 func BuildPrimaryBotLiveRoster(self protocol.Bot, allBots []protocol.Bot, allGroups []protocol.BotGroup) string {
+	est := 96 + len(allBots)*80 + len(allGroups)*64
 	var b strings.Builder
-	b.WriteString("[Primary Bot Live Directory]\n")
-	b.WriteString("Bots:\n")
-	for _, bot := range allBots {
-		tag := ""
+	b.Grow(est)
+	var numBuf [24]byte
+	b.WriteString("[Primary Bot Live Directory]\nBots:\n")
+	for i := range allBots {
+		bot := &allBots[i]
+		b.WriteString("- ")
+		b.WriteString(bot.Name)
+		b.WriteString(" (@")
+		b.WriteString(bot.Handle)
+		b.WriteString(", id=")
+		b.WriteString(bot.ID)
+		b.WriteByte(')')
 		if bot.ID == self.ID {
-			tag = " [YOU / Primary]"
+			b.WriteString(" [YOU / Primary]")
 		} else if bot.Paused {
-			tag = " [Paused]"
+			b.WriteString(" [Paused]")
 		}
+		b.WriteString(": ")
 		purpose := strings.TrimSpace(bot.Purpose)
 		if purpose == "" {
 			purpose = "General assistant"
 		}
-		fmt.Fprintf(&b, "- %s (@%s, id=%s)%s: %s\n", bot.Name, bot.Handle, bot.ID, tag, purpose)
+		b.WriteString(purpose)
+		b.WriteByte('\n')
 	}
 	if len(allGroups) > 0 {
 		b.WriteString("Groups:\n")
-		for _, g := range allGroups {
-			fmt.Fprintf(&b, "- %s (id=%s, mode=%s, members=%d)\n", g.Name, g.ID, g.EffectiveRoutingMode(), len(g.MemberBotIDs))
+		for i := range allGroups {
+			g := &allGroups[i]
+			b.WriteString("- ")
+			b.WriteString(g.Name)
+			b.WriteString(" (id=")
+			b.WriteString(g.ID)
+			b.WriteString(", mode=")
+			b.WriteString(string(g.EffectiveRoutingMode()))
+			b.WriteString(", members=")
+			b.Write(strconv.AppendInt(numBuf[:0], int64(len(g.MemberBotIDs)), 10))
+			b.WriteString(")\n")
 		}
 	} else {
 		b.WriteString("Groups: none yet\n")
 	}
 	b.WriteString("[/Primary Bot Live Directory]")
-	return strings.TrimSpace(b.String())
+	return b.String()
 }
 
 // BuildBotTurnPrompt formats a single user/external turn for a bot without

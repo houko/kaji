@@ -23,7 +23,7 @@ func homeProjectMenu(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	closePicker := func() { open.Set(false); query.Set("") }
 	selectProject := func(id string) { h.SetProject(id); closePicker(); h.FocusDispatch.Set(true) }
-	current := func() string {
+	current := core.NewMemo(cx, func() string {
 		p := h.Project()
 		if p == nil {
 			return locales.HomeProject(cx)
@@ -34,7 +34,7 @@ func homeProjectMenu(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		}
 		return nonEmptyStr(p.Name, p.Path)
-	}
+	}).Get
 	groups := core.NewMemoFunc(cx, func() []state.HomeProjectGroup {
 		if !open.Get() {
 			return nil

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"maps"
 	"mime"
 	"os"
 	"path/filepath"
@@ -82,8 +83,10 @@ type ChatUXState struct {
 	// remoteRefs are the sessions of connected hosts the @ suggestions offer (see session_refs.go).
 	remoteRefs remoteSessionRefs
 
-	store  *core.Persisted[map[string]ComposerDraftEntry]
-	drafts map[string]ComposerDraftEntry
+	// store is shared by the windows of the app, each of which has its own ChatUXState: drafts are what this one changed since it last wrote, and unsaved the keys of those, which drafts lacks for one that is empty now (see kept).
+	store   *core.Persisted[map[string]ComposerDraftEntry]
+	drafts  map[string]ComposerDraftEntry
+	unsaved map[string]bool
 	// legacy holds drafts stored before drafts were kept per host, by their unscoped key; the first host that shows that composer claims one (see claimLegacy).
 	legacy    map[string]ComposerDraftEntry
 	activeKey string
@@ -115,16 +118,12 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		uploads:            core.NewSignalFunc(cx, []ComposerUpload(nil), nil),
 	}
 	u.drafts = make(map[string]ComposerDraftEntry)
+	u.unsaved = make(map[string]bool)
 	u.legacy = make(map[string]ComposerDraftEntry)
 	u.removedSessionRefs = make(map[string]bool)
 	for k, v := range core.Untracked(cx, u.store.Get) {
-		if v.empty() {
-			continue
-		}
-		if isLegacyDraftKey(k) {
+		if !v.empty() && isLegacyDraftKey(k) {
 			u.legacy[k] = v
-		} else {
-			u.drafts[k] = v
 		}
 	}
 	// Each session, and each workspace's new-session draft, keeps its own text and attachments: switching swaps the composer's content, and every edit is stored under the composer it was made in.
@@ -135,7 +134,7 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		if key != u.activeKey {
 			u.activeKey = key
 			u.claimLegacy(key)
-			e := u.drafts[key]
+			e := u.kept(key)
 			s.ComposerDraft.Set(e.Text)
 			if len(e.Attachments) > 0 || len(atts) > 0 {
 				var nextAtts []protocol.SessionAttachment
@@ -161,7 +160,7 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 			if key != "" {
 				u.claimLegacy(key)
 			}
-			e := u.drafts[key]
+			e := u.kept(key)
 			s.SplitDraft.Set(e.Text)
 			s.SplitAttachments.Set(append([]protocol.SessionAttachment(nil), e.Attachments...))
 			return
@@ -217,25 +216,40 @@ func (u *ChatUXState) claimLegacy(key string) {
 		return
 	}
 	delete(u.legacy, legacyKey)
-	if _, has := u.drafts[key]; !has {
-		u.drafts[key] = e
+	if _, still := u.store.GetUntracked()[legacyKey]; !still {
+		// Another window claimed it.
+		return
 	}
-	u.schedulePersist()
+	if u.kept(key).empty() {
+		u.drafts[key] = e
+		u.schedulePersist(key)
+	}
+	u.schedulePersist(legacyKey)
+}
+
+// kept is the draft a composer that is not on screen in this window has: the one written here when that is not stored yet, else the stored one, which another window may have changed.
+func (u *ChatUXState) kept(key string) ComposerDraftEntry {
+	if u.unsaved[key] {
+		return u.drafts[key]
+	}
+	return u.store.GetUntracked()[key]
 }
 
 func (u *ChatUXState) put(key string, e ComposerDraftEntry) {
+	// A composer that only shows its draft writes nothing, which could bring back one that another window sent meanwhile.
+	if cur := u.kept(key); cur.Text == e.Text && slices.Equal(cur.Attachments, e.Attachments) {
+		return
+	}
 	if e.empty() {
-		if _, ok := u.drafts[key]; !ok {
-			return
-		}
 		delete(u.drafts, key)
 	} else {
 		u.drafts[key] = ComposerDraftEntry{Text: e.Text, Attachments: append([]protocol.SessionAttachment(nil), e.Attachments...)}
 	}
-	u.schedulePersist()
+	u.schedulePersist(key)
 }
 
-func (u *ChatUXState) schedulePersist() {
+func (u *ChatUXState) schedulePersist(key string) {
+	u.unsaved[key] = true
 	if u.persistPending {
 		return
 	}
@@ -243,16 +257,28 @@ func (u *ChatUXState) schedulePersist() {
 	time.AfterFunc(draftPersistDelay, func() {
 		u.app.Scope.Post(func() {
 			u.persistPending = false
-			snapshot := make(map[string]ComposerDraftEntry, len(u.drafts)+len(u.legacy))
-			for k, v := range u.legacy {
-				snapshot[k] = v
+			if err := u.store.Update(func(stored map[string]ComposerDraftEntry) map[string]ComposerDraftEntry {
+				return withChanges(stored, u.drafts, u.unsaved)
+			}); err == nil {
+				clear(u.drafts)
+				clear(u.unsaved)
 			}
-			for k, v := range u.drafts {
-				snapshot[k] = v
-			}
-			_ = u.store.Set(snapshot)
 		})
 	})
+}
+
+// withChanges is stored with the entries of the changed keys as they are in mine, or without them where mine has none.
+func withChanges[V any](stored, mine map[string]V, changed map[string]bool) map[string]V {
+	next := make(map[string]V, len(stored)+len(changed))
+	maps.Copy(next, stored)
+	for k := range changed {
+		if v, ok := mine[k]; ok {
+			next[k] = v
+		} else {
+			delete(next, k)
+		}
+	}
+	return next
 }
 
 // Draft returns the stored draft of a composer key, the live one for a composer on screen.
@@ -260,7 +286,7 @@ func (u *ChatUXState) Draft(key string) ComposerDraftEntry {
 	if text, atts := u.live(key); text != nil {
 		return ComposerDraftEntry{Text: text.GetUntracked(), Attachments: atts.GetUntracked()}
 	}
-	return u.drafts[key]
+	return u.kept(key)
 }
 
 // ActiveDraftKey is the key of the composer on screen.
@@ -314,7 +340,7 @@ func (u *ChatUXState) appendAttachment(key string, att protocol.SessionAttachmen
 		atts.Set(append(append([]protocol.SessionAttachment(nil), atts.GetUntracked()...), att))
 		return
 	}
-	e := u.drafts[key]
+	e := u.kept(key)
 	e.Attachments = append(append([]protocol.SessionAttachment(nil), e.Attachments...), att)
 	u.put(key, e)
 }
@@ -333,18 +359,28 @@ type ComposerUpload struct {
 }
 
 // Uploads are the files that have not arrived in the draft of the composer on screen (tracked).
-func (u *ChatUXState) Uploads() []ComposerUpload { return u.uploadsInto(u.draftKey()) }
+func (u *ChatUXState) Uploads() []ComposerUpload {
+	all := u.uploads.Get()
+	if len(all) == 0 {
+		return nil
+	}
+	return u.filterUploads(all, u.draftKey())
+}
 
 // SessionUploads are the files that have not arrived in the draft of a session's composer (tracked).
 func (u *ChatUXState) SessionUploads(sessionID string) []ComposerUpload {
-	return u.uploadsInto(hostDraftKey(u.app.ActiveHostID.Get(), "session:"+sessionID))
+	all := u.uploads.Get()
+	if len(all) == 0 {
+		return nil
+	}
+	return u.filterUploads(all, hostDraftKey(u.app.ActiveHostID.Get(), "session:"+sessionID))
 }
 
-func (u *ChatUXState) uploadsInto(key string) []ComposerUpload {
+func (u *ChatUXState) filterUploads(all []ComposerUpload, key string) []ComposerUpload {
 	var out []ComposerUpload
-	for _, up := range u.uploads.Get() {
-		if up.key == key {
-			out = append(out, up)
+	for i := range all {
+		if all[i].key == key {
+			out = append(out, all[i])
 		}
 	}
 	return out
@@ -410,7 +446,14 @@ func (u *ChatUXState) waitsForUpload(key string) bool {
 func (u *ChatUXState) dropDraft(key string) {
 	u.setEdit(key, nil)
 	u.put(key, ComposerDraftEntry{})
-	u.uploads.Set(slices.DeleteFunc(slices.Clone(u.uploads.GetUntracked()), func(up ComposerUpload) bool { return up.key == key }))
+	cur := u.uploads.GetUntracked()
+	if len(cur) == 0 {
+		return
+	}
+	next := slices.DeleteFunc(slices.Clone(cur), func(up ComposerUpload) bool { return up.key == key })
+	if len(next) != len(cur) {
+		u.uploads.Set(next)
+	}
 }
 
 // applyProviderPreference selects the model, mode and thinking level last used with provider, else the provider's first model.
@@ -622,8 +665,7 @@ func (s *AppState) ArchiveSession(sessionID string) {
 			s.SelectedSessionID.Set("")
 		}
 	}
-	s.Chat.dropDraft(s.Chat.SessionDraftKey(sessionID))
-	s.Chat.Read.forget(sessionID)
+	draft, read := s.Chat.SessionDraftKey(sessionID), s.Chat.Read.key(sessionID)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -633,6 +675,8 @@ func (s *AppState) ArchiveSession(sessionID string) {
 				s.NotifyError(err.Error())
 				return
 			}
+			s.Chat.dropDraft(draft)
+			s.Chat.Read.forget(read)
 			s.upsertSession(snap)
 			s.NotifyInfo(locales.SessionArchivedToast(s.Scope, nonEmptyString(snap.Title, target.Title)))
 		})

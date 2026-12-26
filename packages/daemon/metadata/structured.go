@@ -493,9 +493,13 @@ func GenerateWithFallback[T any](ctx context.Context, src ProviderSource, cwd, p
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	ready := make(map[string]protocol.ProviderSnapshotEntry)
-	for _, s := range src.Snapshots(ctx) {
-		ready[s.Provider] = s
+	snaps := src.Snapshots(ctx)
+	var ready map[string]protocol.ProviderSnapshotEntry
+	if len(snaps) > 8 {
+		ready = make(map[string]protocol.ProviderSnapshotEntry, len(snaps))
+		for i := range snaps {
+			ready[snaps[i].Provider] = snaps[i]
+		}
 	}
 
 	var attempts []Attempt
@@ -506,7 +510,20 @@ func GenerateWithFallback[T any](ctx context.Context, src ProviderSource, cwd, p
 			continue
 		}
 		p, ok := src.Get(c.Provider)
-		snap, known := ready[c.Provider]
+		var snap protocol.ProviderSnapshotEntry
+		var known bool
+		if ready != nil {
+			snap, known = ready[c.Provider]
+		} else {
+			// Match map-overwrite semantics (last entry wins) without allocating a map.
+			for i := len(snaps) - 1; i >= 0; i-- {
+				if snaps[i].Provider == c.Provider {
+					snap = snaps[i]
+					known = true
+					break
+				}
+			}
+		}
 		if !ok || !known || snap.Status != protocol.ProviderStatusReady {
 			reason := "unavailable"
 			if known && snap.Error != "" {

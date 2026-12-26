@@ -28,6 +28,13 @@ func (c *Client) FindSessions(ctx context.Context, req protocol.FindSessionsRequ
 	return out, err
 }
 
+// SessionFiles lists the files a session wrote or edited, the last changed first.
+func (c *Client) SessionFiles(ctx context.Context, sessionID string) (protocol.SessionFilesResponse, error) {
+	var out protocol.SessionFilesResponse
+	err := c.Call(ctx, protocol.MsgSessionFilesReq, protocol.SessionFilesRequest{SessionID: sessionID}, &out)
+	return out, err
+}
+
 func (c *Client) RemoveQueuedMessage(ctx context.Context, sessionID, messageID string) (protocol.SessionSnapshot, error) {
 	var out protocol.SessionSnapshot
 	err := c.Call(ctx, protocol.MsgSessionQueueRemoveReq, protocol.QueueRemoveRequest{SessionID: sessionID, MessageID: messageID}, &out)
@@ -80,9 +87,10 @@ func (c *Client) ListSkills(ctx context.Context, cwd string) ([]protocol.AgentSk
 
 // --- Provider Install & Updates ---
 
-func (c *Client) CheckProviderUpdates(ctx context.Context) ([]protocol.ProviderSnapshotEntry, error) {
+// CheckProviderUpdates looks for newer releases of every installed provider CLI. Without force, results of the last hour are used, and a daemon that was told not to look by itself does not.
+func (c *Client) CheckProviderUpdates(ctx context.Context, force bool) ([]protocol.ProviderSnapshotEntry, error) {
 	var out []protocol.ProviderSnapshotEntry
-	err := c.Call(ctx, protocol.MsgProviderCheckUpdatesReq, nil, &out)
+	err := c.Call(ctx, protocol.MsgProviderCheckUpdatesReq, protocol.ProviderTargetRequest{Force: force}, &out)
 	return out, err
 }
 

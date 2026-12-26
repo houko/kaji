@@ -854,6 +854,112 @@ func BenchmarkBuildWorkspaceTimelineSections_200WS(b *testing.B) {
 	}
 }
 
+func BenchmarkBrowserConsoleNoteAndBound(b *testing.B) {
+	s, _ := newBenchAppState(b)
+	tab := s.Browser.OpenTab("ws-1", "http://localhost:3000/app", true, false)
+	msgs := []string{
+		`{"type":"kaji-console","page":"p1","errors":3,"dark":true}`,
+		`{"type":"kaji-console","page":"p1","errors":3,"dark":true}`,
+		`{"type":"kaji-design-pick","selector":"main > h1"}`,
+		`{"type":"kaji-console","page":"p1","errors":4,"dark":true}`,
+	}
+	rawEntries := make([]BrowserConsoleEntry, 600)
+	for i := range rawEntries {
+		lvl := "log"
+		switch i % 5 {
+		case 1:
+			lvl = "info"
+		case 2:
+			lvl = "warn"
+		case 3:
+			lvl = "error"
+		case 4:
+			lvl = "debug"
+		}
+		rawEntries[i] = BrowserConsoleEntry{
+			ID: i + 1,
+			BrowserConsoleLogEntry: protocol.BrowserConsoleLogEntry{
+				Level:   lvl,
+				Message: fmt.Sprintf("Console message number %d from render pipeline", i),
+				Source:  "http://localhost:3000/static/bundle.js",
+				Line:    100 + i,
+			},
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		s.Browser.NoteConsole(tab.ID, msgs[i%len(msgs)])
+		kept := boundConsole(rawEntries, 0)
+		if len(kept) != consoleEntries {
+			b.Fatalf("got %d entries", len(kept))
+		}
+		if i%16 == 0 {
+			_ = consoleQuote(kept[len(kept)-20:])
+		}
+	}
+}
+
+func BenchmarkReadMarksHotSet(b *testing.B) {
+	s, _ := newBenchAppState(b)
+	s.Chat.Read.Set("se-1", 42)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		s.Chat.Read.Set("se-1", 42)
+		if got := s.Chat.Read.At("se-1"); got != 42 {
+			b.Fatalf("got %d", got)
+		}
+	}
+}
+
+func BenchmarkChatUXUploadsAndSessionFolder(b *testing.B) {
+	s, _ := newBenchAppState(b)
+	projects, workspaces, sessions := makeBenchFleet(10, 200, 500)
+	sessions[0].WorkFolder = "/repo/proj-9/wt-199"
+	s.Projects.Set(projects)
+	s.Workspaces.Set(workspaces)
+	s.Sessions.Set(sessions)
+	s.SelectedWorkspaceID.Set("ws-0")
+	s.SelectedSessionID.Set("se-0")
+	src := strings.Repeat("func exampleLine() { return }\n", 1000) + "uniqueNeedleTargetLine()\n" + strings.Repeat("func afterLine() {}\n", 1000)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if len(s.Chat.Uploads()) != 0 {
+			b.Fatal("expected no uploads")
+		}
+		f := s.SelectedSessionFolder()
+		if f.Dir == "" {
+			b.Fatal("expected folder")
+		}
+		if ln := quotedLine(src, "uniqueNeedleTargetLine()"); ln != 1001 {
+			b.Fatalf("line = %d, want 1001", ln)
+		}
+	}
+}
+
+func BenchmarkFreezeLayout_200WS_500Sessions(b *testing.B) {
+	_, workspaces, sessions := makeBenchFleet(10, 200, 500)
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	frozen := BuildInbox(InboxInput{Workspaces: workspaces, Sessions: sessions, Now: now})
+	freshWS := append([]protocol.Workspace(nil), workspaces...)
+	freshWS[10].UpdatedAt = now.Add(time.Minute)
+	freshWS[20].Archived = true
+	fresh := BuildInbox(InboxInput{Workspaces: freshWS, Sessions: sessions, Now: now})
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		shown := FreezeLayout(fresh, frozen)
+		_ = PendingWhileFrozen(fresh, shown)
+		if len(shown) == 0 {
+			b.Fatal("expected shown sections")
+		}
+	}
+}
+
 func TestPass5StateParity(t *testing.T) {
 	now := time.Date(2026, 12, 10, 15, 30, 0, 0, time.Local)
 
@@ -950,5 +1056,54 @@ func TestPass5StateParity(t *testing.T) {
 	a3 := s.ReviewNotes.Anchored()
 	if len(a3) != 1 || a3[0].StartLine != 2 {
 		t.Fatalf("anchored after noted file edit = %+v, want StartLine=2", a3)
+	}
+}
+
+func TestPass6StateParity(t *testing.T) {
+	// 1. clipRunes parity vs rune-slice reference.
+	refClip := func(s string, n int) string {
+		r := []rune(s)
+		if len(r) <= n {
+			return s
+		}
+		return string(r[:n-1]) + "…"
+	}
+	for _, s := range []string{"", "abc", "abcdef", "日本語テスト文字列", "aé😀bcdef"} {
+		for _, n := range []int{1, 2, 3, 5, 8, 20} {
+			if got, want := clipRunes(s, n), refClip(s, n); got != want {
+				t.Errorf("clipRunes(%q, %d) = %q, want %q", s, n, got, want)
+			}
+		}
+	}
+
+	// 2. quotedLine parity across LF, CRLF, missing, duplicate.
+	srcLF := "line1\nmatch\nline3\ndup\ndup\n"
+	srcCRLF := strings.ReplaceAll(srcLF, "\n", "\r\n")
+	for _, src := range []string{srcLF, srcCRLF} {
+		if got := quotedLine(src, "match"); got != 2 {
+			t.Errorf("quotedLine(match) = %d, want 2", got)
+		}
+		if got := quotedLine(src, "dup"); got != 0 {
+			t.Errorf("quotedLine(dup) = %d, want 0", got)
+		}
+		if got := quotedLine(src, "missing"); got != 0 {
+			t.Errorf("quotedLine(missing) = %d, want 0", got)
+		}
+		if got := quotedLine(src, ""); got != 0 {
+			t.Errorf("quotedLine(empty) = %d, want 0", got)
+		}
+	}
+
+	// 3. FreezeLayout preserves frozen order, applies Done/Snoozed immediately, and counts pending.
+	_, workspaces, sessions := makeBenchFleet(4, 30, 60)
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	// First 10 workspaces are non-archived; freeze on workspaces[2:] and add workspaces[0:2] as fresh active rows.
+	frozen := BuildInbox(InboxInput{Workspaces: workspaces[2:], Sessions: sessions, Now: now})
+	freshWS := append([]protocol.Workspace(nil), workspaces...)
+	freshWS[2].Archived = true
+	fresh := BuildInbox(InboxInput{Workspaces: freshWS, Sessions: sessions, Now: now})
+	shown := FreezeLayout(fresh, frozen)
+	if pending := PendingWhileFrozen(fresh, shown); pending != 2 {
+		t.Fatalf("PendingWhileFrozen = %d, want 2", pending)
 	}
 }

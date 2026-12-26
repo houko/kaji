@@ -45,6 +45,14 @@ func (d *Daemon) handleDeployRPC(ctx context.Context, client *wsClient, sm proto
 			d.deploys.Cancel(req.RunID)
 			return struct{}{}, nil
 		})
+	case protocol.MsgDeployAppliesReq:
+		deployReply(d, client, sm, protocol.MsgDeployAppliesResp, func(req protocol.DeployProjectRequest) (protocol.DeployApplies, error) {
+			return d.deploys.Applies(req.WorkspaceID), nil
+		})
+	case protocol.MsgDeployFollowReq:
+		deployReply(d, client, sm, protocol.MsgDeployFollowResp, func(req protocol.DeployFollowRequest) (protocol.DeployPart, error) {
+			return d.deploys.Follow(ctx, req)
+		})
 	default:
 		return false
 	}

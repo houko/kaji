@@ -140,7 +140,7 @@ type HookTurn struct {
 	// Outcome is empty while the turn runs.
 	Outcome string `json:"outcome,omitempty"`
 	Error   string `json:"error,omitempty"`
-	// Continues says that a queued message or the session's goal starts another turn at once.
+	// Continues says that more follows at once: a turn that a queued message or the session's goal starts, or a compaction of the context. A compaction has no events of its own. If nothing comes after it, its end reports the same turn once more, without Continues.
 	Continues bool `json:"continues,omitempty"`
 }
 

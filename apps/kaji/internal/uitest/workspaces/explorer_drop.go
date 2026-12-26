@@ -19,7 +19,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ExplorerDropFiles covers files from this computer in the file tree: a drop on a folder and on a file goes where it was let go, one on the panel to the workspace, nothing there is replaced, a folder arrives with what is in it, and what does not arrive stays on screen with its reason until it is tried again.
+// ExplorerDropFiles covers files from this computer in the file tree: a drop on a folder and on a file goes where it was let go, one on the panel to the workspace, nothing there is replaced, a folder arrives with what is in it, what is dragged out carries its path, and what does not arrive stays on screen with its reason until it is tried again.
 func ExplorerDropFiles(t *testing.T) {
 	d := fixture.StartTestDaemon(t)
 	folder := func(name string) string {
@@ -53,13 +53,14 @@ func ExplorerDropFiles(t *testing.T) {
 	app.WaitFor("id:ws-row-"+ws.Workspace.ID, 8*time.Second)
 	app.Press("id:ws-row-" + ws.Workspace.ID)
 	app.WaitFor("id:explorer-file-docs", 8*time.Second)
-	uri := func(rel string) string {
-		p := filepath.ToSlash(filepath.Join(desk, filepath.FromSlash(rel)))
+	fileURL := func(dir, rel string) string {
+		p := filepath.ToSlash(filepath.Join(dir, filepath.FromSlash(rel)))
 		if !strings.HasPrefix(p, "/") {
 			p = "/" + p
 		}
 		return (&url.URL{Scheme: "file", Path: p}).String()
 	}
+	uri := func(rel string) string { return fileURL(desk, rel) }
 	holds := func(rel, want string) {
 		t.Helper()
 		if data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(rel))); err != nil || string(data) != want {
@@ -134,7 +135,33 @@ func ExplorerDropFiles(t *testing.T) {
 		fixture.ExpireToasts(app)
 	}
 
-	// 5. A copy that takes longer shows where it is, only with its own workspace.
+	// 5. A file or a folder is dragged out of the list and of its tab. Let go where it lies, it stays the one it is.
+	if fixture.Headless() {
+		for row, rel := range map[string]string{"id:explorer-file-README.md": "README.md", "id:explorer-file-docs": "docs"} {
+			if got := app.DragFilesOut(row, core.DragCopied); len(got) != 1 || got[0] != filepath.Join(root, rel) {
+				t.Fatalf("dragging %s carries %q", rel, got)
+			}
+		}
+		app.DropFiles("id:explorer-file-README.md", fileURL(root, "README.md"))
+		app.DropFiles("id:explorer-file-docs", fileURL(root, "docs"))
+		// A drop that does copy ends after those two, which are done one after another.
+		app.DropFiles("id:explorer-file-src", fileURL(root, "package.json"))
+		app.WaitFor("text:Added package.json to src", 10*time.Second)
+		holds("src/package.json", "theirs\n")
+		for _, rel := range []string{"README (2).md", "docs/docs"} {
+			if _, err := os.Stat(filepath.Join(root, rel)); err == nil {
+				t.Fatalf("a drop where it was made %s", rel)
+			}
+		}
+		fixture.ExpireToasts(app)
+		app.Press("id:explorer-file-README.md")
+		app.WaitFor("id:editor-tab-README.md", 5*time.Second)
+		if got := app.DragFilesOut("id:editor-tab-README.md", core.DragCopied); len(got) != 1 || got[0] != filepath.Join(root, "README.md") {
+			t.Fatalf("dragging the tab carries %q", got)
+		}
+	}
+
+	// 6. A copy that takes longer shows where it is, only with its own workspace.
 	app.Post(func() {
 		st.FileCopies.Set([]state.FileCopy{
 			{ID: 1, HostID: st.ActiveHostID.GetUntracked(), WorkspaceID: ws.Workspace.ID, Name: "walkthrough.mov", Done: 2, Files: 5, Sent: 90 << 20, Bytes: 210 << 20},

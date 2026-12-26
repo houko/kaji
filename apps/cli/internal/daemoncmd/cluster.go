@@ -49,7 +49,7 @@ func (f *MemberFlags) Register(fs *pflag.FlagSet) {
 
 // RunDaemon runs a standalone daemon behind a balancer until SIGINT/SIGTERM or a shutdown RPC. This process is the balancer; the daemons are its children.
 func RunDaemon(listen string, serviceManaged, webUI bool, webUIDir string) error {
-	leaveCallerSession()
+	prepareDaemonEnv()
 	mgr, err := config.Open(cmdutil.FlagHome)
 	if err != nil {
 		return err
@@ -213,6 +213,8 @@ const lockWait = 10 * time.Second
 
 // RunDaemonMember runs a daemon behind a balancer. It takes over the home when the balancer says so and leaves once it has drained.
 func RunDaemonMember(flags MemberFlags, publicAddr string, serviceManaged bool, webHandler http.Handler) error {
+	// The balancer may be of a version that does not do this.
+	prepareDaemonEnv()
 	exe, err := os.Executable()
 	if err != nil {
 		return err

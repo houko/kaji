@@ -31,6 +31,7 @@ type recordingOps struct {
 	sessions  map[string]protocol.SessionSnapshot
 	replies   map[string]string
 	st        *store.Store
+	project   fakeProject
 }
 
 func (o *recordingOps) ProjectExists(string) bool { return true }

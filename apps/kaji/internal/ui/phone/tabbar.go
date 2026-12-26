@@ -61,8 +61,10 @@ func TabBar(cx *core.Scope, compose IconButton, tabs ...Tab) core.Node {
 			}
 			return t.Waits()
 		}
-		name := Label(t.Text, TypeTab, nil, 1)
+		name := Label(t.Text, TypeTab.Merge(core.Style{MaxWidth: core.Pct(100)}), nil, 1)
 		name.MaxFontSizeMultiplier = 1.3
+		// Four tabs leave about 52 points each on a narrow phone. A longer name or larger text gets smaller there before it is cut.
+		name.AdjustsFontSizeToFit, name.MinimumFontScale = true, .7
 		name.StyleFunc = func() core.Style {
 			s := core.Style{Color: tint()}
 			if t.Selected() {
@@ -76,7 +78,7 @@ func TabBar(cx *core.Scope, compose IconButton, tabs ...Tab) core.Node {
 			}
 			return t.Text()
 		}, OnPress: func(core.PressEvent) { cx.PlayHaptic(core.HapticSelection); t.OnPress() },
-			Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0), Gap: 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.Merge(Rounded(26)),
+			Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(Target), Padding: core.Symmetric(0, 2), Gap: 2, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}.Merge(Rounded(26)),
 			StyleFunc: func() core.Style {
 				s := core.Style{FocusVisible: focusRingNeg2, Active: activeOpacity70}
 				if t.Selected() {

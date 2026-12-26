@@ -76,7 +76,7 @@ func NewRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run [prompt]",
 		Short: "Create a session with a task and wait for it to finish",
-		Long:  "Create a session with a task and wait for it to finish. The exit code is not zero when the turn failed, was stopped or did not finish within --wait-timeout. A session that asks for permission or an answer ends the wait with exit code 0 and the status permission or question. With --on auto the daemon starts the session in a new worktree on the least loaded host that has the project and room for it, see kaji cluster load. --node-selector and --toleration narrow down or widen the hosts it chooses from by their labels and taints. The prompt may be left out when --image or --file gives the session something to look at.",
+		Long:  "Create a session with a task and wait for it to finish. The exit code is not zero when the turn failed, was stopped or did not finish within --wait-timeout. A session that asks for permission or an answer ends the wait with exit code 0 and the status permission or question. With --on auto the daemon starts the session in a new worktree on the least loaded host that has room for it, see kaji cluster load. A host without the project clones it first. --node-selector and --toleration narrow down or widen the hosts it chooses from by their labels and taints. The prompt may be left out when --image or --file gives the session something to look at.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			prompt := strings.TrimSpace(strings.Join(args, " "))
 			files, err := o.attach.Read()
@@ -190,7 +190,11 @@ func NewRunCmd() *cobra.Command {
 			}
 			defer func() { _ = cl.Close() }()
 
-			rctx, rcancel := context.WithTimeout(ctx, cmdutil.WorktreeTimeout)
+			timeout := cmdutil.WorktreeTimeout
+			if placed {
+				timeout = protocol.PlacedWorktreeTimeout
+			}
+			rctx, rcancel := context.WithTimeout(ctx, timeout)
 			defer rcancel()
 			var ws protocol.Workspace
 			// From inside a session (or a workspace terminal), run creates a subagent in the same workspace unless a workspace is named or a new one is requested.
@@ -755,6 +759,9 @@ func NewSendCmd() *cobra.Command {
 				return err
 			}
 			caller := cmdutil.ResolveCallerSessionID(dctx, cl)
+			if noWait && !cmd.Flags().Changed("notify") {
+				notify = ag.ParentSessionID == caller
+			}
 			sent, queuedID, err := sendMessage(dctx, cl, protocol.SendSessionMessageRequest{
 				SessionID:          ag.ID,
 				Text:               text,
@@ -791,7 +798,7 @@ func NewSendCmd() *cobra.Command {
 	cmd.Flags().StringVar(&timeoutFlag, "timeout", "10m", "Maximum time to wait (e.g. 30s, 5m)")
 	cmd.Flags().StringVar(&messageID, "message-id", "", "Client message ID; resending with the same ID delivers the message only once")
 	cmd.Flags().StringVar(&behavior, "behavior", "", "For a running session: queue (default) waits for the turn to end, steer joins it, interrupt replaces it")
-	cmd.Flags().BoolVar(&notify, "notify", false, "From a session ($KAJI_SESSION_ID set): get a message when the recipient finishes this work")
+	cmd.Flags().BoolVar(&notify, "notify", false, "From a session ($KAJI_SESSION_ID set): get a message when the recipient finishes this work (default with --no-wait to a session you started)")
 	return cmd
 }
 
@@ -1770,7 +1777,7 @@ func NewSessionCmd() *cobra.Command {
 	)
 	cmd.AddCommand(newSessionBackgroundCmd(), newSessionSubagentsCmd(), newSessionGoalCmd(), newSessionCompactCmd(), newSessionTitleCmd(), newSessionReadCmd(), newSessionMuteCmd())
 	cmd.AddCommand(newSessionMoveCmd(protocol.SessionMoveModeMove), newSessionMoveCmd(protocol.SessionMoveModeCopy))
-	cmd.AddCommand(newSessionPromptsCmd(), newSessionRewindCmd(), newSessionForkCmd(), newSessionExportCmd(), newSessionSideChatCmd(), newSessionQueueCmd(), newSessionLaterCmd(), newSessionAutoCompactCmd(), newSessionMarkReadCmd(), newSessionMarkUnreadCmd(), newSessionMovesCmd(), newSessionBriefCmd(), newSessionPreferencesCmd())
+	cmd.AddCommand(newSessionPromptsCmd(), newSessionRewindCmd(), newSessionForkCmd(), newSessionExportCmd(), newSessionSideChatCmd(), newSessionQueueCmd(), newSessionLaterCmd(), newSessionAutoCompactCmd(), newSessionMarkReadCmd(), newSessionMarkUnreadCmd(), newSessionMovesCmd(), newSessionBriefCmd(), newSessionFilesCmd(), newSessionPreferencesCmd())
 	cmdutil.AddOnFlag(cmd)
 	return cmd
 }

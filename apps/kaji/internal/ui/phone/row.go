@@ -1,7 +1,6 @@
 package phone
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -192,7 +191,12 @@ func Card(cx *core.Scope, id string, rows ...core.Node) core.Node {
 
 // CardTitle names the card under it, on the edge of its rows.
 func CardTitle(cx *core.Scope, label func() string) core.Node {
-	return core.Text{Role: core.RoleHeader, ContentFunc: label, MaxLines: 1, Style: TypeSection.Merge(core.Style{Margin: core.Edges{Top: 18, Bottom: 7}, Padding: core.Symmetric(0, 2*Inset)}), StyleFunc: theme.Colored(ColorsOf(cx).Muted)}
+	return core.Text{Role: core.RoleHeader, ContentFunc: label, MaxLines: 2, Style: TypeSection.Merge(core.Style{Margin: core.Edges{Top: 18, Bottom: 7}, Padding: core.Symmetric(0, 2*Inset)}), StyleFunc: theme.Colored(ColorsOf(cx).Muted)}
+}
+
+// Panel is a surface like Card, for what is not a list of rows.
+func Panel(cx *core.Scope, id string, children ...core.Node) core.Node {
+	return core.View{TestID: id, Style: core.Style{Margin: core.Symmetric(0, Inset), Padding: core.All(14)}.Merge(Rounded(RadiusCard)), StyleFunc: theme.Filled(ColorsOf(cx).Surface), Children: children}
 }
 
 // Lined is row and the hairline under it.
@@ -234,7 +238,39 @@ type ActionRow struct {
 
 // Spoken is a row's label for assistive technology, which reads it instead of the texts in the row. It joins the parts that are not empty.
 func Spoken(parts ...string) string {
-	return strings.Join(slices.DeleteFunc(slices.Clone(parts), func(p string) bool { return p == "" }), ", ")
+	first := ""
+	count := 0
+	total := 0
+	for _, p := range parts {
+		if p == "" {
+			continue
+		}
+		if count == 0 {
+			first = p
+		}
+		count++
+		total += len(p)
+	}
+	if count == 0 {
+		return ""
+	}
+	if count == 1 {
+		return first
+	}
+	var b strings.Builder
+	b.Grow(total + (count-1)*2)
+	wrote := false
+	for _, p := range parts {
+		if p == "" {
+			continue
+		}
+		if wrote {
+			b.WriteString(", ")
+		}
+		b.WriteString(p)
+		wrote = true
+	}
+	return b.String()
 }
 
 // Edge is where the row's label starts.

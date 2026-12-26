@@ -27,19 +27,44 @@ func grantOf(rules []protocol.PermissionRule, req protocol.SessionPermissionRequ
 	if len(rules) == 0 {
 		return notGranted
 	}
-	if need := autoreview.CommandRules(req, cwd); len(need) > 0 && !slices.ContainsFunc(need, func(n protocol.PermissionRule) bool { return !hasPermissionRule(rules, n) }) {
-		return commandGranted
+	hasCmdRule := false
+	hasToolRule := false
+	for i := range rules {
+		r := &rules[i]
+		if r.Command != "" {
+			hasCmdRule = true
+		} else if r.Tool == req.ToolName && !r.Exact {
+			hasToolRule = true
+		}
 	}
-	if hasPermissionRule(rules, protocol.PermissionRule{Tool: req.ToolName}) {
+	if hasCmdRule {
+		if need := autoreview.CommandRules(req, cwd); len(need) > 0 {
+			allMatched := true
+			for i := range need {
+				if !hasPermissionRule(rules, need[i]) {
+					allMatched = false
+					break
+				}
+			}
+			if allMatched {
+				return commandGranted
+			}
+		}
+	}
+	if hasToolRule {
 		return toolGranted
 	}
 	return notGranted
 }
 
 func hasPermissionRule(rules []protocol.PermissionRule, want protocol.PermissionRule) bool {
-	return slices.ContainsFunc(rules, func(r protocol.PermissionRule) bool {
-		return r.Tool == want.Tool && r.Command == want.Command && r.Exact == want.Exact
-	})
+	for i := range rules {
+		r := &rules[i]
+		if r.Tool == want.Tool && r.Command == want.Command && r.Exact == want.Exact {
+			return true
+		}
+	}
+	return false
 }
 
 // addPermissionRules keeps what the user allowed with an "allow always" answer to req and returns the decision for the agent. An agent only hears "always" when its whole tool is allowed: one that remembered more than this command would stop asking about the others.

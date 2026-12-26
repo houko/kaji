@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unsafe"
 
 	"golang.org/x/sync/singleflight"
 
@@ -53,9 +55,9 @@ func defaultEndpoints() Endpoints {
 // Service collects real provider quota/credit snapshots across all enabled usage sources
 // (Claude, Codex, Cursor, OpenCode Go, Kimi, Grok, MiniMax, OpenRouter, ZAI) plus local daemon token/cost totals.
 type Service struct {
-	store        *store.Store
-	pluginFilter func(pluginID string) bool
-	endpoints    Endpoints
+	store             *store.Store
+	pluginFilter      func(pluginID string) bool
+	endpoints         Endpoints
 	mu                sync.RWMutex
 	cached            []protocol.UsageSnapshot
 	cachedIdx         map[string]int
@@ -370,7 +372,30 @@ type reading struct {
 
 // accountOf fingerprints credentials, so a reading can be told apart from one of another account without holding on to a secret. A renewed token counts as another account, which costs a kept reading but never shows a wrong one.
 func accountOf(credentials ...string) string {
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(credentials, "\x00"))))
+	var sum [sha256.Size]byte
+	if len(credentials) == 1 {
+		s := credentials[0]
+		if len(s) > 0 {
+			sum = sha256.Sum256(unsafe.Slice(unsafe.StringData(s), len(s)))
+		} else {
+			sum = sha256.Sum256(nil)
+		}
+	} else {
+		h := sha256.New()
+		var sep = [1]byte{0}
+		for i, c := range credentials {
+			if i > 0 {
+				_, _ = h.Write(sep[:])
+			}
+			if len(c) > 0 {
+				_, _ = h.Write(unsafe.Slice(unsafe.StringData(c), len(c)))
+			}
+		}
+		h.Sum(sum[:0])
+	}
+	var out [sha256.Size * 2]byte
+	hex.Encode(out[:], sum[:])
+	return string(out[:])
 }
 
 // keepWindows returns r with the quota of prev when r failed for the account prev was read for and a window of prev has not reset yet. The time of the reading stays with it, and the error says why it is not newer.
@@ -426,7 +451,7 @@ type localAgg struct {
 }
 
 func (s *Service) aggregateLocalAgentUsage() map[string]localAgg {
-	res := make(map[string]localAgg)
+	res := make(map[string]localAgg, 8)
 	if s.store == nil {
 		return res
 	}
@@ -434,7 +459,8 @@ func (s *Service) aggregateLocalAgentUsage() map[string]localAgg {
 	if err != nil {
 		return res
 	}
-	for _, a := range sessions {
+	for i := range sessions {
+		a := &sessions[i]
 		agg := res[a.Provider]
 		agg.sessions++
 		if a.Usage != nil {

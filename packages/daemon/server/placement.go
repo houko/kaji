@@ -20,8 +20,12 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// placementWait is how long new work waits for a host with room.
-var placementWait = 30 * time.Second
+var (
+	// placementWait is how long new work waits for a host with room.
+	placementWait = 30 * time.Second
+	// placementBusyWait takes its place while a host that can do the work only has a busy CPU, which passes by itself.
+	placementBusyWait = 5 * time.Minute
+)
 
 const (
 	// placementRetry is how often it looks again meanwhile.
@@ -80,12 +84,10 @@ func (d *Daemon) loadReading(ctx context.Context) placement.Reading {
 		m = d.resources.Load(ctx)
 	}
 	r := placement.Reading{Cores: m.Cores, CPUPercent: m.CPUBusyPercent, Draining: d.restartHeld()}
-	// Work that waits for a core does not make the cores busier than 100 percent, but it does raise the load average.
-	if m.Load1 != nil && m.Cores > 0 {
+	// The load average only stands in for an unknown CPU reading: it stays high for minutes after a burst, and on Linux it counts processes that wait for a disk, so it would close an idle host.
+	if r.CPUPercent == nil && m.Load1 != nil && m.Cores > 0 {
 		perCore := 100 * *m.Load1 / float64(m.Cores)
-		if r.CPUPercent == nil || perCore > *r.CPUPercent {
-			r.CPUPercent = &perCore
-		}
+		r.CPUPercent = &perCore
 	}
 	if m.MemoryTotal != nil && m.MemoryAvailable != nil && *m.MemoryTotal > 0 {
 		used := 100 * (1 - float64(*m.MemoryAvailable)/float64(*m.MemoryTotal))
@@ -277,9 +279,14 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 	}
 	movable := links && d.describeMove(ctx, &req, &want)
 	refused := map[string]string{}
-	deadline := time.Now().Add(placementWait)
-	asked := false
+	// noClone holds why a host could not clone the project.
+	noClone := map[string]error{}
+	dir := d.workspaceRequestDir(req)
+	start := time.Now()
+	asked, queued := false, false
 	for {
+		// What passes is asked again, so that the reason given is not one from the start of a long wait.
+		maps.DeleteFunc(refused, func(_, r string) bool { return !lasting(r) })
 		for _, h := range d.conn.placer.Order(ctx, want.HostRules) {
 			if h.ID != "" && !movable || lasting(refused[h.ID]) {
 				continue
@@ -291,6 +298,30 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 				continue
 			}
 			d.conn.placer.Note(h.ID, res.Load)
+			if res.Reason == protocol.PlacementNoProject && !d.git.IsPushed(ctx, dir, want.BaseCommit) {
+				// A clone would lack the commit too.
+				res.Reason = protocol.PlacementOtherBase
+			}
+			if res.Reason == protocol.PlacementNoProject {
+				began := time.Now()
+				d.logger().Info("cloning the project for new work", "host", h.Name)
+				if _, err := d.importProjectOn(ctx, h.ID, want.RemoteURL); err != nil {
+					if ctx.Err() != nil {
+						return resp, ctx.Err()
+					}
+					refused[h.ID], noClone[h.ID] = protocol.PlacementNoProject, err
+					d.logger().Warn("host could not clone the project for new work", "host", h.Name, "err", err)
+					continue
+				}
+				// The wait is for hosts without room, so the time a clone took does not count.
+				start = start.Add(time.Since(began))
+				if res, err = d.reserveOn(ctx, h, want); err != nil {
+					refused[h.ID] = protocol.PlacementNoAnswer
+					d.logger().Warn("host did not answer a reservation", "host", h.Name, "err", err)
+					continue
+				}
+				d.conn.placer.Note(h.ID, res.Load)
+			}
 			if res.ID == "" {
 				refused[h.ID] = res.Reason
 				continue
@@ -309,12 +340,13 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 			return d.forwardWorkspace(ctx, req, receipt, res.ID)
 		}
 		st := d.conn.placer.StatusFor(ctx, want.HostRules)
-		waits, barred := false, false
+		waits, barred, busy := false, false, false
 		for _, h := range st.Hosts {
 			if h.ID == "" || movable {
 				r := hostReason(h, refused)
 				barred = barred || r == protocol.PlacementLabels || r == protocol.PlacementTaint
 				waits = waits || !lasting(r) && r != protocol.PlacementOff && r != protocol.PlacementOutdated
+				busy = busy || r == protocol.PlacementCPU
 			}
 		}
 		// Labels and taints may have been changed since the last reading, so the hosts are asked again before the work is given up at once.
@@ -324,8 +356,16 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 			d.conn.placer.Refresh(ctx)
 			continue
 		}
-		if !waits || time.Now().After(deadline) {
-			return resp, noHostError(st, refused, movable, want.HostRules)
+		limit := placementWait
+		if busy {
+			limit = max(limit, placementBusyWait)
+		}
+		if !waits || time.Since(start) > limit {
+			return resp, noHostError(st, refused, noClone, movable, want.HostRules)
+		}
+		if busy && !queued {
+			queued = true
+			d.logger().Info("new work waits for a host whose CPU is busy", "limit", limit)
 		}
 		select {
 		case <-ctx.Done():
@@ -403,7 +443,7 @@ func hostReason(h protocol.PlacementHost, refused map[string]string) string {
 	return cmp.Or(refused[h.ID], h.Reason)
 }
 
-func noHostError(st protocol.PlacementStatus, refused map[string]string, movable bool, rules protocol.HostRules) error {
+func noHostError(st protocol.PlacementStatus, refused map[string]string, noClone map[string]error, movable bool, rules protocol.HostRules) error {
 	var why []string
 	matches := false
 	for _, h := range st.Hosts {
@@ -411,6 +451,9 @@ func noHostError(st protocol.PlacementStatus, refused map[string]string, movable
 		if h.ID == "" || movable {
 			reason := hostReason(h, refused)
 			words = placementReason(reason, h.Load, rules)
+			if err := noClone[h.ID]; err != nil && reason == protocol.PlacementNoProject {
+				words = "could not clone the project: " + err.Error()
+			}
 			matches = matches || reason != protocol.PlacementLabels && reason != protocol.PlacementTaint
 		}
 		why = append(why, h.Name+": "+words)

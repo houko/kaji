@@ -162,6 +162,7 @@ func equalWorkspace(a, b protocol.Workspace) bool {
 		a.OriginalWorkDir == b.OriginalWorkDir &&
 		a.ArenaStart == b.ArenaStart &&
 		slices.Equal(a.ArchivedSessionIDs, b.ArchivedSessionIDs) &&
+		slices.Equal(a.RepositoryWorktrees, b.RepositoryWorktrees) &&
 		equalWorktreeRemovalErrorPtr(a.WorktreeRemovalError, b.WorktreeRemovalError) &&
 		a.WorktreePort == b.WorktreePort &&
 		a.SetupBlocked == b.SetupBlocked &&
@@ -183,6 +184,23 @@ func equalArenaGroupView(a, b arenaGroupView) bool {
 	return a.GroupID == b.GroupID &&
 		a.Prompt == b.Prompt &&
 		slices.EqualFunc(a.Lanes, b.Lanes, equalWorkspace)
+}
+
+func equalUsageSnapshot(a, b protocol.UsageSnapshot) bool {
+	return a.Provider == b.Provider &&
+		a.Label == b.Label &&
+		a.Status == b.Status &&
+		a.Plan == b.Plan &&
+		a.UsedPercent == b.UsedPercent &&
+		a.CostUSD == b.CostUSD &&
+		a.InputTokens == b.InputTokens &&
+		a.OutputToken == b.OutputToken &&
+		a.Sessions == b.Sessions &&
+		a.ResetAt == b.ResetAt &&
+		a.Error == b.Error &&
+		a.ErrorCode == b.ErrorCode &&
+		equalTime(a.FetchedAt, b.FetchedAt) &&
+		slices.Equal(a.Metrics, b.Metrics)
 }
 
 func equalBoardCard(a, b protocol.BoardCard) bool {

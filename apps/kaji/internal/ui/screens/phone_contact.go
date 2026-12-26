@@ -713,6 +713,9 @@ func (c workContact) menu(cx *core.Scope) core.Node {
 			core.Show{When: func() bool { return c.own().ID != "" }, Then: func(cx *core.Scope) core.Node {
 				return core.Group{
 					item("search-chats", lucide.TextSearch, say(locales.SearchChatsTitle), func(protocol.Workspace) { app.ChatSearchOpen.Set(true) }),
+					core.Show{When: app.SessionFiles.Available, Then: func(*core.Scope) core.Node {
+						return item("files", lucide.Files, say(locales.SessionFilesTitle), talk(func() { app.SessionFiles.Open(core.Untracked(cx, c.own).ID) }))
+					}},
 					item("export", lucide.Download, say(locales.ChatExportMarkdown), talk(app.CopyActiveConversation)),
 					item("copy-link", lucide.Link, say(locales.ComposerCopySessionLink), func(protocol.Workspace) { app.CopySessionLink(core.Untracked(cx, c.own).ID) }),
 				}

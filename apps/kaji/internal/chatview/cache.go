@@ -74,6 +74,8 @@ type projCacheEntry struct {
 	ptr            *protocol.TimelineRow
 	display        Display
 	settledLen     int
+	firstSeq       int64
+	settledLastSeq int64
 	settledRawHash uint64
 	settledDetHash uint64
 	hasPinned      bool
@@ -105,6 +107,8 @@ type phoneTailSnapshot struct {
 type phoneCacheEntry struct {
 	ptr            *protocol.TimelineRow
 	settledLen     int
+	firstSeq       int64
+	settledLastSeq int64
 	settledRawHash uint64
 	settledDetHash uint64
 	lastTime       time.Time
@@ -141,6 +145,9 @@ func hashRowLanes(r *protocol.TimelineRow) (uint64, uint64) {
 			y = strSig(it.ToolName) ^ (strSig(string(it.ToolStatus)) * 0x94d049bb133111eb)
 			if d := it.Detail; d != nil {
 				y ^= uint64(uintptr(unsafe.Pointer(d))) ^ (strSig(string(d.Type)) * 0x517cc1b727220a95) ^ strSig(d.FilePath)
+				if d.ExitCode != nil {
+					y ^= uint64(*d.ExitCode+1) * 0x2545f4914f6cdd1d
+				}
 			}
 			if it.TurnDurationMs != 0 {
 				y ^= uint64(it.TurnDurationMs)
@@ -184,11 +191,13 @@ func hashRowLanes(r *protocol.TimelineRow) (uint64, uint64) {
 	if td := it.TurnDiff; td != nil {
 		y ^= uint64(uintptr(unsafe.Pointer(td))) ^ (uint64(td.Files) << 16)
 	}
-	rare := uint64(len(it.Title)) | uint64(len(it.VisualID)) | uint64(len(it.ErrorCode)) |
-		uint64(uintptr(unsafe.Pointer(it.Goal))) | uint64(uintptr(unsafe.Pointer(it.Compaction))) | uint64(uintptr(unsafe.Pointer(it.Restack)))
+	rare := uint64(len(it.Title)) | uint64(len(it.VisualID)) | uint64(len(it.ErrorCode)) | uint64(len(it.Interrupted)) |
+		uint64(uintptr(unsafe.Pointer(it.Goal))) | uint64(uintptr(unsafe.Pointer(it.Compaction))) | uint64(uintptr(unsafe.Pointer(it.Restack))) |
+		uint64(uintptr(unsafe.Pointer(it.Handover))) | uint64(uintptr(unsafe.Pointer(it.Retry))) | uint64(uintptr(unsafe.Pointer(it.Limit))) | uint64(uintptr(unsafe.Pointer(it.Repeat)))
 	if rare != 0 {
-		y ^= strSig(it.Title) ^ (strSig(it.VisualID) << 5) ^ (strSig(it.ErrorCode) << 17)
+		y ^= strSig(it.Title) ^ (strSig(it.VisualID) << 5) ^ (strSig(it.ErrorCode) << 17) ^ (strSig(it.Interrupted) << 29)
 		y ^= uint64(uintptr(unsafe.Pointer(it.Goal))) ^ uint64(uintptr(unsafe.Pointer(it.Compaction))) ^ uint64(uintptr(unsafe.Pointer(it.Restack)))
+		y ^= uint64(uintptr(unsafe.Pointer(it.Handover))) ^ uint64(uintptr(unsafe.Pointer(it.Retry))) ^ uint64(uintptr(unsafe.Pointer(it.Limit))) ^ uint64(uintptr(unsafe.Pointer(it.Repeat)))
 	}
 	return x, y
 }
@@ -310,18 +319,63 @@ func projectReadingCached(rows []protocol.TimelineRow, display Display, latestTu
 	ptr := unsafe.SliceData(rows)
 
 	var hit *projCacheEntry
+	var fallback *projCacheEntry
+	firstSeq := rows[0].Sequence
 	projCacheMu.RLock()
 	for _, slot := range projCache {
-		if slot == nil || slot.ptr != ptr || slot.display != display || slot.settledLen > len(rows) {
+		if slot == nil || slot.display != display || slot.settledLen > len(rows) {
 			continue
 		}
 		if latestTurnOpen && slot.settledLen == len(rows) {
 			continue
 		}
-		hit = slot
-		break
+		if slot.ptr == ptr {
+			hit = slot
+			break
+		}
+		if fallback == nil && slot.firstSeq == firstSeq && rows[slot.settledLen-1].Sequence == slot.settledLastSeq {
+			fallback = slot
+		}
 	}
 	projCacheMu.RUnlock()
+
+	if hit == nil && fallback != nil && fallback.matchesSettledCallbacks(expanded, pinned, held) {
+		tailRows := rows[fallback.settledLen:]
+		tailVisible := filterVisible(tailRows)
+		boundaryOK := len(tailVisible) == 0 || isTurnBoundary(&rows[fallback.settledLen-1], &tailVisible[0])
+		if boundaryOK {
+			h1, h2 := hashRowsSlice(rows[:fallback.settledLen])
+			if h1 == fallback.settledRawHash && h2 == fallback.settledDetHash {
+				th1, th2 := hashRowsSlice(tailRows)
+				out, tailTurns, tailPinned := buildCombinedProj(fallback.settledEntries, tailVisible, display, latestTurnOpen, expanded, pinned, held)
+				cloned := &projCacheEntry{
+					ptr:            ptr,
+					display:        display,
+					settledLen:     fallback.settledLen,
+					firstSeq:       fallback.firstSeq,
+					settledLastSeq: fallback.settledLastSeq,
+					settledRawHash: fallback.settledRawHash,
+					settledDetHash: fallback.settledDetHash,
+					hasPinned:      fallback.hasPinned,
+					hasHeld:        fallback.hasHeld,
+					turns:          fallback.turns,
+					pinned:         fallback.pinned,
+					settledEntries: fallback.settledEntries,
+				}
+				cloned.tail.Store(&projTailSnapshot{
+					fullLen:         len(rows),
+					fullOpen:        latestTurnOpen,
+					fullTailRawHash: th1,
+					fullTailDetHash: th2,
+					fullTailTurns:   tailTurns,
+					fullTailPinned:  tailPinned,
+					fullEntries:     out,
+				})
+				storeProjCache(cloned)
+				return out[:len(out):len(out)], true
+			}
+		}
+	}
 
 	if hit != nil && hit.matchesSettledCallbacks(expanded, pinned, held) {
 		snap := hit.tail.Load()
@@ -401,6 +455,8 @@ func projectReadingCached(rows []protocol.TimelineRow, display Display, latestTu
 			ptr:            ptr,
 			display:        display,
 			settledLen:     settledLen,
+			firstSeq:       settledRows[0].Sequence,
+			settledLastSeq: settledRows[settledLen-1].Sequence,
 			settledRawHash: h1,
 			settledDetHash: h2,
 			hasPinned:      pinned != nil,
@@ -427,6 +483,8 @@ func projectReadingCached(rows []protocol.TimelineRow, display Display, latestTu
 		ptr:            ptr,
 		display:        display,
 		settledLen:     settledLen,
+		firstSeq:       settledRows[0].Sequence,
+		settledLastSeq: settledRows[settledLen-1].Sequence,
 		settledRawHash: h1,
 		settledDetHash: h2,
 		hasPinned:      pinned != nil,
@@ -656,18 +714,60 @@ func phoneTurnsCached(rows []protocol.TimelineRow, open, working bool, unfolded 
 	ptr := unsafe.SliceData(rows)
 
 	var hit *phoneCacheEntry
+	var fallback *phoneCacheEntry
+	firstSeq := rows[0].Sequence
 	phoneCacheMu.RLock()
 	for _, slot := range phoneCache {
-		if slot == nil || slot.ptr != ptr || slot.settledLen > len(rows) {
+		if slot == nil || slot.settledLen > len(rows) {
 			continue
 		}
 		if open && slot.settledLen == len(rows) {
 			continue
 		}
-		hit = slot
-		break
+		if slot.ptr == ptr {
+			hit = slot
+			break
+		}
+		if fallback == nil && slot.firstSeq == firstSeq && rows[slot.settledLen-1].Sequence == slot.settledLastSeq {
+			fallback = slot
+		}
 	}
 	phoneCacheMu.RUnlock()
+
+	if hit == nil && fallback != nil && phoneChecksMatch(fallback.turns, unfolded) {
+		tailRows := rows[fallback.settledLen:]
+		tailVisible := filterVisible(tailRows)
+		boundaryOK := len(tailVisible) == 0 || isTurnTriggerPtr(&tailVisible[0]) || !continuesTurnPtr(&rows[fallback.settledLen-1], &tailVisible[0])
+		if boundaryOK {
+			h1, h2 := hashRowsSlice(rows[:fallback.settledLen])
+			if h1 == fallback.settledRawHash && h2 == fallback.settledDetHash {
+				th1, th2 := hashRowsSlice(tailRows)
+				out, tailTurns := buildCombinedPhone(fallback.settledEntries, fallback.lastTime, tailVisible, open, working, unfolded)
+				cloned := &phoneCacheEntry{
+					ptr:            ptr,
+					settledLen:     fallback.settledLen,
+					firstSeq:       fallback.firstSeq,
+					settledLastSeq: fallback.settledLastSeq,
+					settledRawHash: fallback.settledRawHash,
+					settledDetHash: fallback.settledDetHash,
+					lastTime:       fallback.lastTime,
+					turns:          fallback.turns,
+					settledEntries: fallback.settledEntries,
+				}
+				cloned.tail.Store(&phoneTailSnapshot{
+					fullLen:         len(rows),
+					fullOpen:        open,
+					fullWorking:     working,
+					fullTailRawHash: th1,
+					fullTailDetHash: th2,
+					fullTailTurns:   tailTurns,
+					fullEntries:     out,
+				})
+				storePhoneCache(cloned)
+				return out[:len(out):len(out)], true
+			}
+		}
+	}
 
 	if hit != nil && phoneChecksMatch(hit.turns, unfolded) {
 		snap := hit.tail.Load()
@@ -751,6 +851,8 @@ func phoneTurnsCached(rows []protocol.TimelineRow, open, working bool, unfolded 
 		entry := &phoneCacheEntry{
 			ptr:            ptr,
 			settledLen:     settledLen,
+			firstSeq:       settledRows[0].Sequence,
+			settledLastSeq: settledRows[settledLen-1].Sequence,
 			settledRawHash: h1,
 			settledDetHash: h2,
 			lastTime:       last,
@@ -775,6 +877,8 @@ func phoneTurnsCached(rows []protocol.TimelineRow, open, working bool, unfolded 
 	entry := &phoneCacheEntry{
 		ptr:            ptr,
 		settledLen:     settledLen,
+		firstSeq:       settledRows[0].Sequence,
+		settledLastSeq: settledRows[settledLen-1].Sequence,
 		settledRawHash: h1,
 		settledDetHash: h2,
 		lastTime:       last,

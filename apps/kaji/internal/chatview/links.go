@@ -1,6 +1,7 @@
 package chatview
 
 import (
+	"math"
 	"net/url"
 	"path"
 	"strconv"
@@ -40,51 +41,68 @@ func (p Place) String() string {
 	if p.Line == 0 {
 		return ""
 	}
-	at := func(line, column int) string {
-		if column == 0 {
-			return strconv.Itoa(line)
-		}
-		return strconv.Itoa(line) + ":" + strconv.Itoa(column)
+	var buf [64]byte
+	b := buf[:0]
+	b = append(b, ':')
+	b = strconv.AppendInt(b, int64(p.Line), 10)
+	if p.Column != 0 {
+		b = append(b, ':')
+		b = strconv.AppendInt(b, int64(p.Column), 10)
 	}
-	out := ":" + at(p.Line, p.Column)
 	if p.EndLine != 0 {
-		out += "-" + at(p.EndLine, p.EndColumn)
+		b = append(b, '-')
+		b = strconv.AppendInt(b, int64(p.EndLine), 10)
+		if p.EndColumn != 0 {
+			b = append(b, ':')
+			b = strconv.AppendInt(b, int64(p.EndColumn), 10)
+		}
 	}
-	return out
+	return string(b)
 }
 
-// newPlace is the place the digits name, empty for a part that is not there. A range that ends before it starts is the place it starts at. ok is false for a number too large to be one.
-func newPlace(line, column, endLine, endColumn string) (Place, bool) {
-	var p Place
-	for _, part := range []struct {
-		digits string
-		to     *int
-	}{{line, &p.Line}, {column, &p.Column}, {endLine, &p.EndLine}, {endColumn, &p.EndColumn}} {
-		if part.digits == "" {
-			continue
-		}
-		n, err := strconv.Atoi(part.digits)
-		if err != nil {
-			return Place{}, false
-		}
-		*part.to = n
+func normalizePlace(line, column, endLine, endColumn int) Place {
+	if line == 0 {
+		return Place{}
 	}
-	if p.Line == 0 {
-		return Place{}, true
+	if endLine < line || endLine == line && (endColumn == 0 || endColumn < column) {
+		endLine, endColumn = 0, 0
 	}
-	if p.EndLine < p.Line || p.EndLine == p.Line && (p.EndColumn == 0 || p.EndColumn < p.Column) {
-		p.EndLine, p.EndColumn = 0, 0
-	}
-	return p, true
+	return Place{Line: line, Column: column, EndLine: endLine, EndColumn: endColumn}
 }
 
-// digitsAt returns the digits of s from i on, and where they end.
-func digitsAt(s string, i int) (digits string, end int) {
+// parseDigitsAt parses ASCII digits from s[i:], returning (value, end, hasDigits, overflow).
+func parseDigitsAt(s string, i int) (val, end int, hasDigits, overflow bool) {
+	const (
+		maxDiv10 = math.MaxInt / 10
+		maxMod10 = math.MaxInt % 10
+	)
 	end = i
-	for end < len(s) && isASCIIDigit(s[end]) {
+	for end < len(s) {
+		b := s[end]
+		if b < '0' || b > '9' {
+			break
+		}
+		d := int(b - '0')
+		if !overflow {
+			if val > maxDiv10 || (val == maxDiv10 && d > maxMod10) {
+				overflow = true
+			} else {
+				val = val*10 + d
+			}
+		}
 		end++
 	}
-	return s[i:end], end
+	return val, end, end > i, overflow
+}
+
+func trimSpaceFast(s string) string {
+	if len(s) == 0 {
+		return s
+	}
+	if s[0] > ' ' && s[len(s)-1] > ' ' && s[0] < 0x80 && s[len(s)-1] < 0x80 {
+		return s
+	}
+	return strings.TrimSpace(s)
 }
 
 func isASCIIAlpha(b byte) bool {
@@ -124,34 +142,44 @@ func parseLineFragment(frag string) (Place, bool) {
 	if len(frag) < 2 || frag[0] != 'L' {
 		return Place{}, false
 	}
-	var column, endLine, endColumn string
-	line, i := digitsAt(frag, 1)
-	if line == "" {
+	var column, endLine, endColumn int
+	var has, ov bool
+	line, i, has, ov := parseDigitsAt(frag, 1)
+	if !has {
 		return Place{}, false
 	}
 	if i < len(frag) && frag[i] == 'C' {
-		if column, i = digitsAt(frag, i+1); column == "" {
+		var cOv bool
+		column, i, has, cOv = parseDigitsAt(frag, i+1)
+		if !has {
 			return Place{}, false
 		}
+		ov = ov || cOv
 	}
 	if i < len(frag) && frag[i] == '-' {
 		i++
 		if i < len(frag) && frag[i] == 'L' {
 			i++
 		}
-		if endLine, i = digitsAt(frag, i); endLine == "" {
+		var eOv bool
+		endLine, i, has, eOv = parseDigitsAt(frag, i)
+		if !has {
 			return Place{}, false
 		}
+		ov = ov || eOv
 		if i < len(frag) && frag[i] == 'C' {
-			if endColumn, i = digitsAt(frag, i+1); endColumn == "" {
+			var ecOv bool
+			endColumn, i, has, ecOv = parseDigitsAt(frag, i+1)
+			if !has {
 				return Place{}, false
 			}
+			ov = ov || ecOv
 		}
 	}
-	if i != len(frag) {
+	if i != len(frag) || ov {
 		return Place{}, false
 	}
-	return newPlace(line, column, endLine, endColumn)
+	return normalizePlace(line, column, endLine, endColumn), true
 }
 
 // parseColonLine parses `^(.+?):([0-9]+)(?::([0-9]+))?(?:-([0-9]+)(?::([0-9]+))?)?$`.
@@ -168,32 +196,40 @@ func parseColonLine(p string) (string, Place, bool) {
 		}
 		i := off + rel
 		off = i + 1
-		var column, endLine, endColumn string
-		line, j := digitsAt(p, i+1)
-		if line == "" {
+		var column, endLine, endColumn int
+		line, j, has, ov := parseDigitsAt(p, i+1)
+		if !has {
 			continue
 		}
 		if j < len(p) && p[j] == ':' {
-			if column, j = digitsAt(p, j+1); column == "" {
+			var cOv bool
+			column, j, has, cOv = parseDigitsAt(p, j+1)
+			if !has {
 				continue
 			}
+			ov = ov || cOv
 		}
 		if j < len(p) && p[j] == '-' {
-			if endLine, j = digitsAt(p, j+1); endLine == "" {
+			var eOv bool
+			endLine, j, has, eOv = parseDigitsAt(p, j+1)
+			if !has {
 				continue
 			}
+			ov = ov || eOv
 			if j < len(p) && p[j] == ':' {
-				if endColumn, j = digitsAt(p, j+1); endColumn == "" {
+				var ecOv bool
+				endColumn, j, has, ecOv = parseDigitsAt(p, j+1)
+				if !has {
 					continue
 				}
+				ov = ov || ecOv
 			}
 		}
 		if j == len(p) {
-			at, ok := newPlace(line, column, endLine, endColumn)
-			if !ok {
+			if ov {
 				return "", Place{}, false
 			}
-			return p[:i], at, true
+			return p[:i], normalizePlace(line, column, endLine, endColumn), true
 		}
 	}
 	return "", Place{}, false
@@ -214,7 +250,7 @@ func SplitPlace(p string) (string, Place) {
 
 // FileReference reads a path as text writes it, which unlike a link's is not percent-encoded. root is the workspace root that absolute paths inside it are made relative to.
 func FileReference(p, root string) Link {
-	p = strings.TrimSpace(p)
+	p = trimSpaceFast(p)
 	if hasFileScheme(p) {
 		return ClassifyLink(p, root)
 	}
@@ -222,7 +258,10 @@ func FileReference(p, root string) Link {
 	if p == "" {
 		return Link{}
 	}
-	return Link{Kind: LinkFile, Path: relativeTo(strings.ReplaceAll(p, "\\", "/"), root), Place: at}
+	if strings.IndexByte(p, '\\') >= 0 {
+		p = strings.ReplaceAll(p, "\\", "/")
+	}
+	return Link{Kind: LinkFile, Path: relativeTo(p, root), Place: at}
 }
 
 // fileURLPath is the path of a file that p, the path of a file URL, names: "/C:/a.go" is C:/a.go.
@@ -235,7 +274,7 @@ func fileURLPath(p string) string {
 
 // ClassifyLink says what href, a link pressed in a reply, opens. root is the workspace root that absolute paths inside it are made relative to.
 func ClassifyLink(href, root string) Link {
-	href = strings.TrimSpace(href)
+	href = trimSpaceFast(href)
 	if href == "" || href[0] == '#' {
 		return Link{}
 	}

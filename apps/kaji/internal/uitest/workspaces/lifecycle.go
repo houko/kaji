@@ -212,6 +212,8 @@ func TerminalDepthVisualAcceptance(t *testing.T) {
 	}
 	t.Setenv("ZDOTDIR", zdotdir)
 	t.Setenv("SHELL", "/bin/zsh")
+	// The zshrc of Debian and Ubuntu sets up completion, which asks a question that takes the first keys where its folders are writable by others.
+	t.Setenv("skip_global_compinit", "1")
 	app, d := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
 	app.Press("id:welcome-start-demo")
@@ -244,6 +246,8 @@ func TerminalDepthVisualAcceptance(t *testing.T) {
 			return err == nil && strings.Contains(res.Output, text)
 		}
 	}
+	// Keys sent before the prompt can be lost while the shell starts.
+	app.WaitUntil(10*time.Second, captureHas(" %"))
 	report := func(state string) {
 		t.Helper()
 		// Ctrl-U first drops what waits at the prompt, such as a dropped path.

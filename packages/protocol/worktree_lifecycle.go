@@ -10,6 +10,9 @@ import (
 // WorktreeTimeout is how long a request that may check out a worktree is waited for. The host answers as soon as it is done or has failed. It gives git thirty minutes for the checkout, and a restore first lets a deletion of the worktree that has begun end, which may take ten.
 const WorktreeTimeout = 45 * time.Minute
 
+// PlacedWorktreeTimeout is WorktreeTimeout for a request with a Placement, whose host may have to clone the project first.
+const PlacedWorktreeTimeout = WorktreeTimeout + GitCloneTimeout
+
 // Worktree lifecycle messages: setup progress and re-run, and recovery of archived or missing worktrees (Paseo workspace.setup.* and workspace.recovery.*).
 const (
 	MsgWorkspaceSetupRunReq         = "workspace.setup.run.request"

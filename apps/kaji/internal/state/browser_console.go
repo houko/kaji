@@ -5,10 +5,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/browserauto"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -42,6 +43,9 @@ const (
 
 // NoteConsole takes a message from the page of tab id that its console or its color scheme changed. It reports whether raw is one. The page can say anything, so only a count, the short name of its load and its scheme are taken from it.
 func (b *BrowserState) NoteConsole(id, raw string) bool {
+	if !strings.Contains(raw, browserauto.ConsoleMessage) {
+		return false
+	}
 	var m struct {
 		Type   string `json:"type"`
 		Page   string `json:"page"`
@@ -51,11 +55,16 @@ func (b *BrowserState) NoteConsole(id, raw string) bool {
 	if json.Unmarshal([]byte(raw), &m) != nil || m.Type != browserauto.ConsoleMessage || len(m.Page) > consolePageChars {
 		return false
 	}
-	c := b.Console.GetUntracked()[id]
+	cur := b.Console.GetUntracked()
+	prev, exists := cur[id]
+	c := prev
 	if c.page != m.Page {
 		c = BrowserConsole{page: m.Page}
 	}
 	c.total, c.Dark = m.Errors, m.Dark
+	if exists && c == prev {
+		return true
+	}
 	b.setConsole(id, c)
 	return true
 }
@@ -67,7 +76,11 @@ func (b *BrowserState) setConsole(id string, c BrowserConsole) {
 }
 
 func (b *BrowserState) dropConsole(id string) {
-	next := maps.Clone(b.Console.GetUntracked())
+	cur := b.Console.GetUntracked()
+	if _, ok := cur[id]; !ok {
+		return
+	}
+	next := maps.Clone(cur)
 	delete(next, id)
 	b.Console.Set(next)
 }
@@ -101,12 +114,15 @@ func (b *BrowserState) ReadConsole(id string, done func([]BrowserConsoleEntry, e
 func boundConsole(entries []BrowserConsoleEntry, through int) []BrowserConsoleEntry {
 	entries = entries[max(len(entries)-consoleEntries, 0):]
 	kept := make([]BrowserConsoleEntry, 0, len(entries))
-	for _, e := range entries {
+	for i := range entries {
+		e := entries[i]
 		if e.ID <= through {
 			continue
 		}
 		through = e.ID
-		if !slices.Contains([]string{"log", "info", "warn", "error", "debug"}, e.Level) {
+		switch e.Level {
+		case "log", "info", "warn", "error", "debug":
+		default:
 			e.Level = "log"
 		}
 		e.Message, e.Source = clipRunes(e.Message, consoleMessageChars), clipRunes(e.Source, consoleSourceChars)
@@ -117,8 +133,13 @@ func boundConsole(entries []BrowserConsoleEntry, through int) []BrowserConsoleEn
 
 // ClearConsole hides the entries of tab id's page up to the one with ID through. The page keeps them for its session's browser_logs.
 func (b *BrowserState) ClearConsole(id string, through int) {
-	c := b.Console.GetUntracked()[id]
+	cur := b.Console.GetUntracked()
+	prev, exists := cur[id]
+	c := prev
 	c.cleared, c.clearedThrough = c.total, max(c.clearedThrough, through)
+	if exists && c == prev {
+		return
+	}
 	b.setConsole(id, c)
 }
 
@@ -140,19 +161,51 @@ func (b *BrowserState) QuoteConsole(id string, entries []BrowserConsoleEntry) {
 
 // consoleQuote is entries as Markdown quote lines within protocol.ResponseQuoteMaxChars characters, without the oldest ones when there are more.
 func consoleQuote(entries []BrowserConsoleEntry) string {
-	var parts []string
+	type item struct {
+		level string
+		text  string
+	}
+	items := make([]item, 0, min(len(entries), 32))
 	left := protocol.ResponseQuoteMaxChars
-	for _, e := range slices.Backward(entries) {
-		text, _ := protocol.ClipResponseQuote(ConsoleText(e))
-		if n := len([]rune(text)); n <= left {
+	totalBytes := 0
+	for i := len(entries) - 1; i >= 0; i-- {
+		e := &entries[i]
+		text, _ := protocol.ClipResponseQuote(ConsoleText(*e))
+		if n := utf8.RuneCountInString(text); n <= left {
 			left -= n
 		} else {
 			break
 		}
-		parts = append(parts, "> "+strings.ReplaceAll(e.Level+": "+text, "\n", "\n> "))
+		items = append(items, item{level: e.Level, text: text})
+		// Estimate "> " + level + ": " + text + extra "> " per newline + "\n".
+		totalBytes += len(e.Level) + len(text) + 6 + strings.Count(text, "\n")*2
 	}
-	slices.Reverse(parts)
-	return strings.Join(parts, "\n")
+	if len(items) == 0 {
+		return ""
+	}
+	slices.Reverse(items)
+	var b strings.Builder
+	b.Grow(totalBytes)
+	for i, it := range items {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString("> ")
+		b.WriteString(it.level)
+		b.WriteString(": ")
+		rest := it.text
+		for {
+			nl := strings.IndexByte(rest, '\n')
+			if nl < 0 {
+				b.WriteString(rest)
+				break
+			}
+			b.WriteString(rest[:nl+1])
+			b.WriteString("> ")
+			rest = rest[nl+1:]
+		}
+	}
+	return b.String()
 }
 
 // ConsoleText is an entry's message with the place in the page it came from.
@@ -161,7 +214,7 @@ func ConsoleText(e BrowserConsoleEntry) string {
 	case e.Source == "":
 		return e.Message
 	case e.Line > 0:
-		return fmt.Sprintf("%s (%s:%d)", e.Message, e.Source, e.Line)
+		return e.Message + " (" + e.Source + ":" + strconv.Itoa(e.Line) + ")"
 	}
 	return e.Message + " (" + e.Source + ")"
 }

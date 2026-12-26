@@ -265,8 +265,8 @@ func editorModel(cx *core.Scope, app *state.AppState) core.Node {
 	})
 }
 
-// editorSurface renders the active tab with its viewer. With quotes, text selected in a source or a Markdown document can go to the composer. outline is that of a Markdown document, which stands beside it unless the page is a phone's.
-func editorSurface(cx *core.Scope, app *state.AppState, outline *documentOutline, quotes bool) core.Node {
+// editorSurface renders the active tab with its viewer. With quotes, text selected in a source or a Markdown document can go to the composer. outline is that of a Markdown document, which stands beside it unless the page is a phone's. With find, the source shows its matches.
+func editorSurface(cx *core.Scope, app *state.AppState, outline *documentOutline, quotes bool, find *editorFind) core.Node {
 	colors := ui.ColorsOf(cx)
 	fill := core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
 	view := core.NewMemo(cx, func() string { return activeView(app) })
@@ -288,6 +288,7 @@ func editorSurface(cx *core.Scope, app *state.AppState, outline *documentOutline
 		t, _ := app.ActiveOpenFileTab()
 		return t.Path
 	}
+	file := core.NewMemo(cx, app.EditorFile)
 	documentLink := func(url string) chatview.Link {
 		return chatview.ClassifyDocumentLink(url, activePath(), workspaceRoot(app))
 	}
@@ -394,7 +395,8 @@ func editorSurface(cx *core.Scope, app *state.AppState, outline *documentOutline
 		case viewBinary:
 			return notice(cx, "editor-binary-notice", lucide.FileX, func() string { return locales.EditorBinaryFile(cx) })
 		default:
-			return sourceEditor(cx, app, fill, quotes)
+			// Each file has an editor of its own: undo in one would take back what was typed in another.
+			return sourceEditor(cx, app, file.Get(), fill, quotes, find)
 		}
 	})
 }

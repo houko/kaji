@@ -89,10 +89,13 @@ func (m *Manager) swarmTurnBegan(sessionID string) {
 	}
 }
 
-// swarmGoOnStale reports whether the message messageID lets a worker go on that somebody else already gave work, or that is not to go on any more. The caller holds the session's lock.
-func (m *Manager) swarmGoOnStale(sessionID, messageID string, src *protocol.SessionMessageSource) bool {
+// swarmGoOnStale reports whether the message messageID lets a worker go on that somebody else already gave work, or that is not to go on any more. The task of a message that waited in the session's queue counts as at work since then. The caller holds the session's lock.
+func (m *Manager) swarmGoOnStale(sessionID, messageID string, src *protocol.SessionMessageSource, queued bool) bool {
 	return src != nil && strings.HasPrefix(messageID, swarmGoOnPrefix) && !slices.ContainsFunc(m.subsForChild(sessionID), func(s store.FinishSubscription) bool {
-		return s.Queued != nil && s.Queued.Resume && s.Queued.Starting
+		if s.Queued == nil {
+			return queued && !s.Done && s.Task != nil
+		}
+		return s.Queued.Resume && s.Queued.Starting
 	})
 }
 
@@ -153,7 +156,7 @@ func sameAttempt(a, b store.FinishSubscription) bool {
 // retryable reports whether a worker that ended with err may succeed when it goes on. Limits, refused logins and conversations that are too long only repeat, and a used-up account has its own continuation.
 func retryable(child protocol.SessionSnapshot, err error) bool {
 	text := err.Error()
-	if child.UsageLimit != nil || (child.Limits != nil && child.Limits.Stop.Holds()) || billingDepletionText.MatchString(text) || isContextWindowExceeded(err) {
+	if child.UsageLimit != nil || (child.Limits != nil && child.Limits.Stop.Holds()) || isBillingDepletionText(text) || isContextWindowExceeded(err) {
 		return false
 	}
 	if _, limited := classifyUsageLimit(err, nil, time.Now()); limited || providers.IsRefusedError(text) {
@@ -467,7 +470,9 @@ func (m *Manager) restoreWorker(sub store.FinishSubscription) {
 	if !m.retryWorker(sub, child, "", errors.New(child.LastError)) {
 		// Told once the daemon has started, as every message that a restart held up.
 		time.AfterFunc(0, func() {
-			m.endSubscription(sub, child, finishNotice{reason: "errored", event: protocol.SessionNotificationErrored}, "")
+			// A caller that was cut off as well goes on only when the user says so.
+			callerCut, _ := m.cutByExit(sub.CallerSessionID)
+			m.endSubscription(sub, child, finishNotice{reason: "errored", event: protocol.SessionNotificationErrored, wait: callerCut}, "")
 		})
 	}
 }

@@ -4,12 +4,15 @@ package usage
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -144,6 +147,85 @@ func BenchmarkDurationWindow(b *testing.B) {
 	}
 }
 
+func BenchmarkObserve_SameResetThenSnapshot(b *testing.B) {
+	svc := makeBenchService()
+	ctx := context.Background()
+	// Prime resetMeta via initial Snapshot.
+	_ = svc.Snapshot(ctx, false)
+	sameReset := svc.cached[0].Metrics[0].ResetAt
+	obs := Observation{
+		Provider: "claude",
+		Windows: []protocol.UsageMetric{
+			{ID: "five_hour", UsedPercent: 44.0, ResetAt: sameReset},
+		},
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		if _, ok := svc.Observe(obs); !ok {
+			b.Fatal("expected match")
+		}
+		snaps := svc.Snapshot(ctx, false)
+		if len(snaps) != 10 {
+			b.Fatalf("unexpected count %d", len(snaps))
+		}
+	}
+}
+
+func BenchmarkAggregateLocalAgentUsage(b *testing.B) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer st.Close()
+	now := time.Now().UTC()
+	provs := []string{"claude", "codex", "cursor", "opencode"}
+	for i := range 100 {
+		prov := provs[i%len(provs)]
+		sid := fmt.Sprintf("se-%03d", i)
+		if _, err := st.SaveSession(protocol.SessionSnapshot{
+			ID:       sid,
+			Provider: prov,
+			Status:   protocol.SessionStatusIdle,
+			Usage:    &protocol.SessionUsage{InputTokens: 1000, OutputTokens: 500, TotalCostUSD: 0.05},
+		}); err != nil {
+			b.Fatal(err)
+		}
+		if err := st.SaveUsageRecord(store.UsageRecord{
+			TurnID:    fmt.Sprintf("turn-%03d", i),
+			SessionID: sid,
+			Provider:  prov,
+			Model:     "model-a",
+			EndedAt:   now,
+			Usage:     protocol.SessionUsage{InputTokens: 1000, OutputTokens: 500},
+			CostUSD:   0.05,
+		}); err != nil {
+			b.Fatal(err)
+		}
+	}
+	svc := NewService(st)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		agg := svc.aggregateLocalAgentUsage()
+		if len(agg) != 4 {
+			b.Fatalf("unexpected agg len=%d", len(agg))
+		}
+	}
+}
+
+func BenchmarkAccountOf(b *testing.B) {
+	b.ReportAllocs()
+	b.ResetTimer()
+	for b.Loop() {
+		a := accountOf("tok_live_0123456789abcdef0123456789abcdef")
+		c := accountOf("tok_live_0123456789abcdef0123456789abcdef", "acct_123456")
+		if len(a) != 64 || len(c) != 64 {
+			b.Fatal("bad digest")
+		}
+	}
+}
+
 func TestReadJSONTokenFieldCacheInvalidation(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "auth.json")
@@ -235,5 +317,39 @@ func TestObserveResetMetaCoherence(t *testing.T) {
 	}
 	if _, ok := svc.freshCache(now.Add(11 * time.Second)); ok {
 		t.Fatal("expected cache miss after sooner reset")
+	}
+	// Observing the exact same ResetAt must preserve resetMetaValid without forcing recomputation.
+	svc2 := makeBenchService()
+	if _, ok := svc2.freshCache(svc2.cachedAt.Add(time.Second)); !ok {
+		t.Fatal("expected initial cache hit")
+	}
+	if !svc2.resetMetaValid {
+		t.Fatal("expected resetMetaValid=true after freshCache")
+	}
+	sameReset := svc2.cached[0].Metrics[0].ResetAt
+	if _, ok := svc2.Observe(Observation{
+		Provider: "claude",
+		Windows:  []protocol.UsageMetric{{ID: "five_hour", UsedPercent: 60, ResetAt: sameReset}},
+	}); !ok {
+		t.Fatal("expected observe hit")
+	}
+	if !svc2.resetMetaValid {
+		t.Fatal("same-reset Observe unexpectedly invalidated resetMetaValid")
+	}
+}
+
+func TestAccountOfParity(t *testing.T) {
+	cases := [][]string{
+		{},
+		{""},
+		{"tok-abc"},
+		{"tok-abc", "acct-1"},
+		{"a", "b", "c"},
+	}
+	for _, creds := range cases {
+		want := fmt.Sprintf("%x", sha256.Sum256([]byte(strings.Join(creds, "\x00"))))
+		if got := accountOf(creds...); got != want {
+			t.Fatalf("accountOf(%q) = %q, want %q", creds, got, want)
+		}
 	}
 }

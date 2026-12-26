@@ -384,17 +384,37 @@ type gitlabThreadNote struct {
 	} `json:"position"`
 }
 
+// gitlabDiscussions reads every page of a merge request's discussions, up to 1000 of them; args are glab's, the endpoint last. GitLab lists the oldest first, so the newest are on the last page.
+func gitlabDiscussions[T any](ctx context.Context, cwd string, args ...string) ([]T, error) {
+	const perPage = 100
+	endpoint := args[len(args)-1]
+	var all []T
+	for page := 1; page <= 10; page++ {
+		var batch []T
+		args[len(args)-1] = fmt.Sprintf("%s?per_page=%d&page=%d", endpoint, perPage, page)
+		if err := forgeCLIJSON(ctx, cwd, "glab", &batch, args...); err != nil {
+			return nil, err
+		}
+		all = append(all, batch...)
+		if len(batch) < perPage {
+			break
+		}
+	}
+	return all, nil
+}
+
 // ReviewThreads lists the merge request's resolvable discussions; their ids are what ReplyToThread and SetThreadResolved take.
 func (gitlabForge) ReviewThreads(ctx context.Context, cwd string, number int) ([]protocol.PRThread, error) {
 	mr, err := gitlabMREndpoint(number)
 	if err != nil {
 		return nil, err
 	}
-	var discussions []struct {
+	type discussion struct {
 		ID    string             `json:"id"`
 		Notes []gitlabThreadNote `json:"notes"`
 	}
-	if err := forgeCLIJSON(ctx, cwd, "glab", &discussions, "api", mr+"/discussions?per_page=100"); err != nil {
+	discussions, err := gitlabDiscussions[discussion](ctx, cwd, "api", mr+"/discussions")
+	if err != nil {
 		return nil, err
 	}
 	var threads []protocol.PRThread
@@ -461,9 +481,13 @@ func giteaAPIWrite(ctx context.Context, cwd, method, endpoint string, body any) 
 	if err != nil {
 		return err
 	}
-	var resp map[string]any
-	if json.Unmarshal([]byte(strings.TrimSpace(stdout)), &resp) != nil {
+	if stdout = strings.TrimSpace(stdout); stdout == "" {
 		return nil
+	}
+	var resp map[string]any
+	if json.Unmarshal([]byte(stdout), &resp) != nil {
+		line, _, _ := strings.Cut(stdout, "\n")
+		return fmt.Errorf("the server did not answer as Gitea does: %.200s", line)
 	}
 	if msg, _ := resp["message"].(string); msg != "" && resp["id"] == nil && resp["number"] == nil {
 		return errors.New(msg)

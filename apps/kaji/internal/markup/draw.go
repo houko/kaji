@@ -2,6 +2,7 @@ package markup
 
 import (
 	"math"
+	"slices"
 	"strconv"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -13,8 +14,41 @@ var (
 	rim = core.RGBA(0xffffff, .9)
 )
 
+const (
+	// cos(0.5) and sin(0.5) for arrow head wings.
+	arrowWingCos = 0.8775825618903728
+	arrowWingSin = 0.479425538604203
+)
+
 // Draw draws the marks in the picture's pixels, with strokes of width unit.
 func Draw(d *core.Drawing, marks []Mark, unit float32) {
+	if len(marks) > 0 {
+		// Pre-size d.Ops to avoid repeated backing-slice reallocations across large mark lists.
+		estOps := 4 // Save + SetLineCap + SetLineJoin + Restore
+		for _, m := range marks {
+			if len(m.Points) == 0 {
+				continue
+			}
+			switch m.Tool {
+			case Box:
+				if len(m.Points) >= 2 {
+					estOps += 8
+				}
+			case Arrow:
+				if len(m.Points) >= 2 {
+					estOps += 12
+				}
+			case Pen:
+				estOps += len(m.Points) + 8
+			case Note:
+				estOps += 15
+				if len(m.Points) >= 2 {
+					estOps += 8
+				}
+			}
+		}
+		d.Ops = slices.Grow(d.Ops, estOps)
+	}
 	d.Save()
 	d.SetLineCap(core.CapRound).SetLineJoin(core.JoinRound)
 	number := 0
@@ -49,7 +83,9 @@ func outline(d *core.Drawing, m Mark, unit float32) {
 		return
 	}
 	a, b := m.Points[0], m.Points[1]
-	d.BeginPath().RoundRect(float32(min(a.X, b.X)), float32(min(a.Y, b.Y)), float32(max(a.X, b.X)-min(a.X, b.X)), float32(max(a.Y, b.Y)-min(a.Y, b.Y)), unit)
+	minX, maxX := min(a.X, b.X), max(a.X, b.X)
+	minY, maxY := min(a.Y, b.Y), max(a.Y, b.Y)
+	d.BeginPath().RoundRect(float32(minX), float32(minY), float32(maxX-minX), float32(maxY-minY), unit)
 	stroke(d, unit)
 }
 
@@ -58,31 +94,35 @@ func arrow(d *core.Drawing, m Mark, unit float32) {
 		return
 	}
 	a, b := m.Points[0], m.Points[1]
-	length := distance(a, b)
+	dx, dy := float64(b.X-a.X), float64(b.Y-a.Y)
+	length := math.Sqrt(dx*dx + dy*dy)
 	if length == 0 {
 		return
 	}
 	x, y := float32(b.X), float32(b.Y)
-	angle := math.Atan2(float64(b.Y-a.Y), float64(b.X-a.X))
 	// A short arrow has a smaller head rather than one longer than itself.
-	head := min(6*unit, length*.6)
-	wing := func(turn float64) (float32, float32) {
-		sin, cos := math.Sincos(angle + turn)
-		return x - head*float32(cos), y - head*float32(sin)
-	}
-	x1, y1 := wing(.5)
-	x2, y2 := wing(-.5)
+	head := float64(min(6*unit, float32(length)*.6))
+	// Rotate the unit direction vector (ux, uy) by ±0.5 rad without Atan2/Sincos.
+	invLen := 1 / length
+	ux, uy := dx*invLen, dy*invLen
+	cx, sy := ux*arrowWingCos, uy*arrowWingSin
+	sx, cy := ux*arrowWingSin, uy*arrowWingCos
+	x1 := x - float32(head*(cx-sy))
+	y1 := y - float32(head*(cy+sx))
+	x2 := x - float32(head*(cx+sy))
+	y2 := y - float32(head*(cy-sx))
 	d.BeginPath().MoveTo(float32(a.X), float32(a.Y)).LineTo(x, y).MoveTo(x1, y1).LineTo(x, y).LineTo(x2, y2)
 	stroke(d, unit)
 }
 
 // pen runs a smooth line through the middles between the points, which the points themselves bend.
 func pen(d *core.Drawing, m Mark) {
-	first, last := m.Points[0], m.Points[len(m.Points)-1]
+	pts := m.Points
+	first, last := pts[0], pts[len(pts)-1]
 	d.BeginPath().MoveTo(float32(first.X), float32(first.Y))
-	for i := 1; i < len(m.Points)-1; i++ {
-		p, q := m.Points[i], m.Points[i+1]
-		d.QuadTo(float32(p.X), float32(p.Y), float32(p.X+q.X)/2, float32(p.Y+q.Y)/2)
+	for i := 1; i < len(pts)-1; i++ {
+		p, q := pts[i], pts[i+1]
+		d.QuadTo(float32(p.X), float32(p.Y), float32(p.X+q.X)*0.5, float32(p.Y+q.Y)*0.5)
 	}
 	d.LineTo(float32(last.X), float32(last.Y))
 }
