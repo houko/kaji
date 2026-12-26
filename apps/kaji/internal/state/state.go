@@ -1151,6 +1151,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				s.StudioCompany.reset()
 				s.clearHostChoices()
 				s.hostAhead.Set(0)
+				s.leaveSSHJoin()
 				s.ActiveHostID.Set(shown.ID)
 				s.SyncBackgroundHosts()
 			})
@@ -1160,6 +1161,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		s.dialed.Set(shown)
 		s.shownDial = seq
 		s.connStopped = false
+		if attempt == 0 {
+			s.sshJoinDialing(host.ID)
+		}
 		// While the app keeps trying by itself, a failure stays on screen with its reason until the host answers.
 		if attempt == 0 || s.ConnStatus.GetUntracked() != "error" {
 			s.ConnStatus.Set("connecting")
@@ -1196,6 +1200,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 				return
 			}
 			s.connFailed(seq, "", dialReason(dialErr), attempt, false)
+			if s.shownDial == seq {
+				s.sshJoinFailed(host, "", dialErr, dialErr)
+			}
 		})
 		return
 	}
@@ -1396,11 +1403,12 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 	if err != nil {
 		var mismatch *protocol.ProtocolMismatchError
 		refusedID := ""
-		if !host.IsLocal && host.Transport != HostTransportSSH && !errors.As(err, &mismatch) && helloRefused(err) {
+		refused := !errors.As(err, &mismatch) && helloRefused(err)
+		if !host.IsLocal && host.Transport != HostTransportSSH && refused {
 			refusedID = host.ID
 		}
-		// The computer keeps the pairing it had when it does not take the new code.
-		restore := refusedID != "" && s.abandonPairing(host, seq)
+		// The computer keeps the pairing it had when it does not take the new code, and an SSH host the password it had.
+		restore := (refusedID != "" || host.Transport == HostTransportSSH && refused) && s.abandonPairing(host, seq)
 		cause := s.sshFailure(host, err)
 		stop := dialNeedsUser(host, err, cause)
 		s.Scope.Post(func() {
@@ -1410,8 +1418,9 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			help := cmp.Or(s.protocolHelp(host, err), s.sshHelp(host, cause), s.anyTLSHelp(host, cause))
 			s.connFailed(seq, help, dialReason(cause), attempt, !stop)
 			s.RefusedHostID.Set(refusedID)
+			s.sshJoinFailed(host, help, err, cause)
 			s.offerSSHSetup(host)
-			if saved, ok := s.savedHost(host.ID); restore && ok {
+			if saved, ok := s.savedHost(host.ID); restore && ok && saved != host {
 				go s.ConnectHost(saved)
 			}
 		})
@@ -1454,6 +1463,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 		s.ConnHelp.Set("")
 		s.RefusedHostID.Set("")
 		s.ConnGen.Set(s.ConnGen.GetUntracked() + 1)
+		s.sshJoinConnected(host.ID)
 		s.resubscribeOpenFiles()
 		s.loadSelection()
 		// From here, as the chats opened on this host are only known once the app has turned to it.

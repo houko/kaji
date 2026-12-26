@@ -405,6 +405,30 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 			read()
 		})
 	}
+	sshTarget := core.NewSignal(cx, "")
+	sshPort := core.NewSignal(cx, "")
+	daemonPort := core.NewSignal(cx, "")
+	daemonPassword := core.NewSignal(cx, "")
+	// joined is on once the dialog has saved the SSH host in its fields, which then start empty the next time.
+	joined := false
+	clearSSH := func() {
+		if !joined {
+			return
+		}
+		joined = false
+		for _, field := range []*core.Signal[string]{nameVal, sshTarget, sshPort, daemonPort, daemonPassword} {
+			field.Set("")
+		}
+	}
+	// What an address came to does not hold for another one.
+	cx.Effect(func() {
+		for _, field := range []*core.Signal[string]{sshTarget, sshPort, daemonPort, daemonPassword} {
+			_ = field.Get()
+		}
+		if app.SSHSetup.Join.GetUntracked().HostID != "" {
+			app.ResetSSHSetup()
+		}
+	})
 	cx.Effect(func() {
 		if !app.AddHostOpen.Get() {
 			scanGeneration++
@@ -412,6 +436,7 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 			urlVal.Set("")
 			errVal.Set("")
 			anyTLS.reset()
+			clearSSH()
 			return
 		}
 		if app.ScanOnOpen {
@@ -420,20 +445,35 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 			scan()
 		}
 	})
-	sshTarget := core.NewSignal(cx, "")
-	sshPort := core.NewSignal(cx, "")
-	daemonPort := core.NewSignal(cx, "")
-	daemonPassword := core.NewSignal(cx, "")
+	overSSH := func() bool { return method.Get() == state.HostTransportSSH }
+	submitSSH := func() {
+		join := app.SSHSetup.Join.GetUntracked()
+		if join.Connecting {
+			return
+		}
+		errVal.Set("")
+		if join.NeedsInstall() {
+			app.SetupSSHHostByID(join.HostID)
+			return
+		}
+		if err := app.JoinSSHHost(strings.TrimSpace(nameVal.GetUntracked()), sshTarget.GetUntracked(), parsePortField(sshPort.GetUntracked()), parsePortField(daemonPort.GetUntracked()), daemonPassword.GetUntracked()); err != nil {
+			errVal.Set(err.Error())
+			return
+		}
+		joined = true
+	}
 
 	submit := func() {
 		// Enter confirms the dialog even while the disabled Add button waits for a host setup to finish.
 		if app.SSHSetup.Run.GetUntracked().Running {
 			return
 		}
-		var err error
 		if method.GetUntracked() == state.HostTransportSSH {
-			err = app.AddSSHHost(strings.TrimSpace(nameVal.GetUntracked()), sshTarget.GetUntracked(), parsePortField(sshPort.GetUntracked()), parsePortField(daemonPort.GetUntracked()), daemonPassword.GetUntracked())
-		} else if method.GetUntracked() == state.HostTransportAnyTLS {
+			submitSSH()
+			return
+		}
+		var err error
+		if method.GetUntracked() == state.HostTransportAnyTLS {
 			err = app.AddAnyTLSHost(anyTLS.host(strings.TrimSpace(nameVal.GetUntracked())))
 		} else if link := strings.TrimSpace(urlVal.GetUntracked()); anytls.IsURI(link) {
 			anyTLS.server.Set(link)
@@ -516,6 +556,9 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 								OnChange: func(v string) {
 									method.Set(v)
 									errVal.Set("")
+									if !app.SSHSetup.Run.GetUntracked().Running {
+										app.ResetSSHSetup()
+									}
 									if v == state.HostTransportSSH {
 										app.LoadSSHConfigHosts()
 									}
@@ -587,22 +630,44 @@ func addHostDialog(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		Footer: []core.Node{
 			motion.Action{
-				TextFunc: func() string { return locales.ActionCancel(cx) },
-				Variant:  ui.ButtonSecondary,
+				TextFunc: func() string {
+					// Closing takes back neither the saved host nor its connection.
+					if app.SSHSetup.Join.Get().HostID != "" && !app.SSHSetup.Run.Get().Running {
+						return locales.ActionClose(cx)
+					}
+					return locales.ActionCancel(cx)
+				},
+				Variant: ui.ButtonSecondary,
 				OnPress: func() {
 					app.AddHostOpen.Set(false)
 					app.ResetSSHSetup()
 				},
 			},
 			motion.Action{
-				TestID:   "add-host-submit",
-				TextFunc: func() string { return locales.HostAdd(cx) },
-				Variant:  ui.ButtonPrimary,
+				TestID: "add-host-submit",
+				TextFunc: func() string {
+					if join := app.SSHSetup.Join.Get(); overSSH() && join.NeedsInstall() {
+						return locales.HostSetupInstall(cx)
+					} else if overSSH() && join.Failed() {
+						return locales.PhSettingsRetry(cx)
+					}
+					return locales.HostAdd(cx)
+				},
+				Variant: ui.ButtonPrimary,
+				Busy: func() bool {
+					return overSSH() && (app.SSHSetup.Join.Get().Connecting || app.SSHSetup.Run.Get().Running)
+				},
+				BusyLabelFunc: func() string {
+					if app.SSHSetup.Run.Get().Running {
+						return locales.HostSetupRunning(cx)
+					}
+					return locales.HostConnecting(cx)
+				},
 				Disabled: func() bool {
 					if scanned.Get().tailnet && method.Get() == "pairing" {
 						return tailnet.Supported && !tailnetReady.Get()
 					}
-					return app.SSHSetup.Run.Get().Running
+					return !overSSH() && app.SSHSetup.Run.Get().Running
 				},
 				OnPress: submit,
 			},
