@@ -52,27 +52,75 @@ type answerBook struct {
 func (b *answerBook) scan(output []byte, subs map[string]*Subscriber) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.output == nil {
-		b.output = newAnswerParser()
-		b.output.SetHandler(ansi.Handler{
-			HandleCsi: func(cmd ansi.Cmd, params ansi.Params) { b.ask(csiQuestion(cmd, params)) },
-			HandleEsc: func(cmd ansi.Cmd) {
-				if cmd == 'Z' {
-					b.ask("device")
-				}
-			},
-			HandleDcs: func(cmd ansi.Cmd, _ ansi.Params, data []byte) { b.ask(dcsQuestions(cmd, data)...) },
-			HandleOsc: func(cmd int, data []byte) { b.ask(oscKinds(cmd, data, true)...) },
-		})
-	}
 	b.subs = subs
-	for i := 0; i < len(output); i++ {
-		if b.output.State() == parser.GroundState {
+	n := len(output)
+	for i := 0; i < n; i++ {
+		if b.output == nil || b.output.State() == parser.GroundState {
 			esc := bytes.IndexByte(output[i:], ansi.ESC)
 			if esc < 0 {
 				break
 			}
 			i += esc
+			// Inline fast-skip for complete CSI and OSC sequences that can never be terminal questions
+			// (e.g. SGR color codes, cursor motion, OSC 0/2 titles, OSC 8 hyperlinks, OSC 633 shell markers).
+			if i+1 < n {
+				switch output[i+1] {
+				case '[':
+					j := i + 2
+					for j < n && output[j]-0x30 <= 0x0f {
+						j++
+					}
+					if j < n && output[j]-0x20 <= 0x0f {
+						j++
+						for j < n && output[j]-0x20 <= 0x0f {
+							j++
+						}
+					}
+					if j < n && output[j]-0x40 <= 0x3e {
+						switch output[j] {
+						case 'c', 'n', 'p', 't', 'S', 'u', 'q':
+						default:
+							i = j
+							continue
+						}
+					}
+				case ']':
+					p := i + 2
+					if p < n {
+						c0 := output[p]
+						if c0 != '1' && c0 != '4' && !(c0 == '2' && (p+1 >= n || output[p+1] == '1')) {
+							t := scanOSCBodyBytes(output, p+1)
+							if t < n {
+								if output[t] == ansi.BEL {
+									i = t
+									continue
+								}
+								if output[t] == ansi.ESC && t+1 < n && output[t+1] == '\\' {
+									i = t + 1
+									continue
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		if b.output == nil {
+			b.output = newAnswerParser()
+			b.output.SetHandler(ansi.Handler{
+				HandleCsi: func(cmd ansi.Cmd, params ansi.Params) {
+					if kind := csiQuestion(cmd, params); kind != "" {
+						b.askOne(kind)
+					}
+				},
+				HandleEsc: func(cmd ansi.Cmd) {
+					if cmd == 'Z' {
+						b.askOne("device")
+					}
+				},
+				HandleDcs: func(cmd ansi.Cmd, _ ansi.Params, data []byte) { b.ask(dcsQuestions(cmd, data)...) },
+				HandleOsc: func(cmd int, data []byte) { b.ask(oscKinds(cmd, data, true)...) },
+			})
 		}
 		b.output.Advance(output[i])
 	}
@@ -82,32 +130,35 @@ func (b *answerBook) scan(output []byte, subs map[string]*Subscriber) {
 // ask notes questions of these kinds; b.mu is held.
 func (b *answerBook) ask(kinds ...string) {
 	for _, kind := range kinds {
-		if kind == "" {
-			continue
+		if kind != "" {
+			b.askOne(kind)
 		}
-		b.prune()
-		if len(b.open) == maxOpenQuestions {
-			b.open[0].answered = true // so that its timer stays silent
-			b.open = slices.Delete(b.open, 0, 1)
-		}
-		q := &question{kind: kind, asked: time.Now()}
-		for _, sub := range b.subs {
-			if sub.OnOutput != nil && sub.Client != "" && !slices.Contains(q.owing, sub.Client) {
-				q.owing = append(q.owing, sub.Client)
-			}
-		}
-		b.open = append(b.open, q)
-		if len(q.owing) == 0 {
-			q.unattended = true
-			continue
-		}
-		time.AfterFunc(answerWait, func() {
-			b.mu.Lock()
-			defer b.mu.Unlock()
-			q.unattended = true
-			b.settle(q)
-		})
 	}
+}
+
+func (b *answerBook) askOne(kind string) {
+	b.prune()
+	if len(b.open) == maxOpenQuestions {
+		b.open[0].answered = true // so that its timer stays silent
+		b.open = slices.Delete(b.open, 0, 1)
+	}
+	q := &question{kind: kind, asked: time.Now()}
+	for _, sub := range b.subs {
+		if sub.OnOutput != nil && sub.Client != "" && !slices.Contains(q.owing, sub.Client) {
+			q.owing = append(q.owing, sub.Client)
+		}
+	}
+	b.open = append(b.open, q)
+	if len(q.owing) == 0 {
+		q.unattended = true
+		return
+	}
+	time.AfterFunc(answerWait, func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		q.unattended = true
+		b.settle(q)
+	})
 }
 
 // settle answers a question that no client answers, once the daemon's emulator has; b.mu is held.
@@ -254,42 +305,59 @@ func newAnswerParser() *ansi.Parser {
 	return p
 }
 
-// form returns a sequence without its parameters, such as "?$p" for ESC [ ? 2026 $ p.
-func form(cmd ansi.Cmd) string {
-	var s []byte
-	for _, c := range []byte{cmd.Prefix(), cmd.Intermediate(), cmd.Final()} {
-		if c != 0 {
-			s = append(s, c)
-		}
+// cmdKey packs a sequence's non-zero prefix, intermediate, and final bytes into a uint32 without allocating.
+func cmdKey(cmd ansi.Cmd) uint32 {
+	var k uint32
+	if c := cmd.Prefix(); c != 0 {
+		k = uint32(c)
 	}
-	return string(s)
+	if c := cmd.Intermediate(); c != 0 {
+		k = k<<8 | uint32(c)
+	}
+	if c := cmd.Final(); c != 0 {
+		k = k<<8 | uint32(c)
+	}
+	return k
 }
+
+func cmdKey2(a, b byte) uint32    { return uint32(a)<<8 | uint32(b) }
+func cmdKey3(a, b, c byte) uint32 { return uint32(a)<<16 | uint32(b)<<8 | uint32(c) }
 
 // csiQuestion returns the kind of answer a control sequence of a program asks for, or "".
 func csiQuestion(cmd ansi.Cmd, params ansi.Params) string {
 	first, _, _ := params.Param(0, 0)
-	switch f := form(cmd); f {
-	case "c", ">c", "=c":
+	switch cmdKey(cmd) {
+	case uint32('c'):
 		if first == 0 {
-			return "device" + strings.TrimSuffix(f, "c")
+			return "device"
 		}
-	case "n":
+	case cmdKey2('>', 'c'):
+		if first == 0 {
+			return "device>"
+		}
+	case cmdKey2('=', 'c'):
+		if first == 0 {
+			return "device="
+		}
+	case uint32('n'):
 		switch first {
 		case 5:
 			return "status"
 		case 6:
 			return "cursor"
 		}
-	case "?n":
+	case cmdKey2('?', 'n'):
 		switch first {
 		case 6:
 			return "cursor?"
 		case 996:
 			return "color scheme"
 		}
-	case "$p", "?$p":
-		return "mode" + strings.TrimSuffix(f, "$p") + strconv.Itoa(first)
-	case "t":
+	case cmdKey2('$', 'p'):
+		return "mode" + strconv.Itoa(first)
+	case cmdKey3('?', '$', 'p'):
+		return "mode?" + strconv.Itoa(first)
+	case uint32('t'):
 		switch first {
 		case 14:
 			return "window pixels"
@@ -298,11 +366,11 @@ func csiQuestion(cmd ansi.Cmd, params ansi.Params) string {
 		case 18:
 			return "window cells"
 		}
-	case "?S":
+	case cmdKey2('?', 'S'):
 		return graphicsKind(first)
-	case "?u":
+	case cmdKey2('?', 'u'):
 		return "keyboard"
-	case ">q":
+	case cmdKey2('>', 'q'):
 		if first == 0 {
 			return "version"
 		}
@@ -321,28 +389,30 @@ func graphicsKind(item int) string {
 // csiAnswer returns the kind of a terminal's answer in the words of csiQuestion, or "".
 func csiAnswer(cmd ansi.Cmd, params ansi.Params) string {
 	first, _, _ := params.Param(0, 0)
-	switch f := form(cmd); f {
-	case "?S":
+	switch cmdKey(cmd) {
+	case cmdKey2('?', 'S'):
 		return graphicsKind(first)
-	case "?c":
+	case cmdKey2('?', 'c'):
 		return "device"
-	case ">c":
+	case cmdKey2('>', 'c'):
 		return "device>"
-	case "n":
+	case uint32('n'):
 		return "status"
-	case "R":
+	case uint32('R'):
 		if len(params) == 2 {
 			return "cursor"
 		}
-	case "?R":
+	case cmdKey2('?', 'R'):
 		return "cursor?"
-	case "?n":
+	case cmdKey2('?', 'n'):
 		if first == 997 {
 			return "color scheme"
 		}
-	case "$y", "?$y":
-		return "mode" + strings.TrimSuffix(f, "$y") + strconv.Itoa(first)
-	case "t":
+	case cmdKey2('$', 'y'):
+		return "mode" + strconv.Itoa(first)
+	case cmdKey3('?', '$', 'y'):
+		return "mode?" + strconv.Itoa(first)
+	case uint32('t'):
 		switch first {
 		case 4:
 			return "window pixels"
@@ -351,7 +421,7 @@ func csiAnswer(cmd ansi.Cmd, params ansi.Params) string {
 		case 8:
 			return "window cells"
 		}
-	case "?u":
+	case cmdKey2('?', 'u'):
 		return "keyboard"
 	}
 	return ""
@@ -359,10 +429,10 @@ func csiAnswer(cmd ansi.Cmd, params ansi.Params) string {
 
 // dcsQuestions returns the kinds of answer a device control string of a program asks for: a setting, or one answer for each capability it names.
 func dcsQuestions(cmd ansi.Cmd, data []byte) []string {
-	switch form(cmd) {
-	case "$q":
+	switch cmdKey(cmd) {
+	case cmdKey2('$', 'q'):
 		return []string{"setting"}
-	case "+q":
+	case cmdKey2('+', 'q'):
 		names := strings.Split(strings.ToUpper(string(data)), ";")
 		for i, name := range names {
 			names[i] = "capability " + name
@@ -374,14 +444,14 @@ func dcsQuestions(cmd ansi.Cmd, data []byte) []string {
 
 // dcsAnswer returns the kind of a terminal's answer in the words of dcsQuestions and csiQuestion, or "".
 func dcsAnswer(cmd ansi.Cmd, data []byte) string {
-	switch form(cmd) {
-	case "!|":
+	switch cmdKey(cmd) {
+	case cmdKey2('!', '|'):
 		return "device="
-	case ">|":
+	case cmdKey2('>', '|'):
 		return "version"
-	case "$r":
+	case cmdKey2('$', 'r'):
 		return "setting"
-	case "+r":
+	case cmdKey2('+', 'r'):
 		name, _, _ := strings.Cut(strings.ToUpper(string(data)), "=")
 		return "capability " + name
 	}

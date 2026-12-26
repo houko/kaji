@@ -404,11 +404,18 @@ func quatRotX(angle float32) math3d.Quat {
 	return math3d.Quat{X: float32(s), W: float32(c)}
 }
 
+func fastMod(x, m float32) float32 {
+	q := math.Trunc(float64(x) / float64(m))
+	return float32(float64(x) - q*float64(m))
+}
+
 var (
-	pedRotPos = math3d.QuatFromEuler(0, math.Pi/2, 0)
-	pedRotNeg = math3d.QuatFromEuler(0, -math.Pi/2, 0)
-	kneeRest  = quatRotX(.14)
-	cabSinCos = func() (pts [16][2]float32) {
+	pedRotPos    = math3d.QuatFromEuler(0, math.Pi/2, 0)
+	pedRotNeg    = math3d.QuatFromEuler(0, -math.Pi/2, 0)
+	kneeRest     = quatRotX(.14)
+	thighBiasSin = float32(math.Sin(-0.07 * 0.5))
+	thighBiasCos = float32(math.Cos(-0.07 * 0.5))
+	cabSinCos    = func() (pts [16][2]float32) {
 		const step = 2 * math.Pi / 16
 		for i := range pts {
 			s, c := math.Sincos(float64(i) * step)
@@ -430,7 +437,7 @@ func animate(scene *district, t float32, camera vec) {
 		c := c0*sc[1] - s0*sc[0]
 		cab.SetPosition(vec{X: 40, Y: 10.5 + 9*c, Z: 9 * s})
 	}
-	scene.train.SetPosition(vec{X: -24, Y: 6.10, Z: float32(math.Mod(float64(t*6+44), 88)) - 44})
+	scene.train.SetPosition(vec{X: -24, Y: 6.10, Z: fastMod(t*6+44, 88) - 44})
 	const minVisDistSq = 1.65 * 1.65
 	for i, p := range scene.people {
 		side := float32(i%2*2 - 1)
@@ -439,7 +446,7 @@ func animate(scene *district, t float32, camera vec) {
 		phase := dist * 4.36
 		sp64, cp64 := math.Sincos(float64(phase))
 		sp, cp := float32(sp64), float32(cp64)
-		pos := vec{X: side * (float32(math.Mod(float64(dist), 46)) - 23), Y: .032 * abs(sp), Z: side * (5.19 + float32(i/2)*.76)}
+		pos := vec{X: side * (fastMod(dist, 46) - 23), Y: .032 * abs(sp), Z: side * (5.19 + float32(i/2)*.76)}
 		p.body.SetPosition(pos)
 		bodyRot := pedRotPos
 		if side < 0 {
@@ -451,12 +458,15 @@ func animate(scene *district, t float32, camera vec) {
 		if vis := pos.Sub(camera).LenSq() > minVisDistSq; p.body.Visible != vis {
 			p.body.SetVisible(vis)
 		}
-		// Arm rotations are opposite conjugates; at least one knee is always at kneeRest.
+		// Arm rotations are opposite conjugates; thigh rotations share one Sincos via angle addition around -.07;
+		// at least one knee is always at kneeRest.
 		armPos := quatRotX(.31 * sp)
 		p.arm[0].SetRotation(math3d.Quat{X: -armPos.X, W: armPos.W})
 		p.arm[1].SetRotation(armPos)
-		p.thigh[0].SetRotation(quatRotX(.39*sp - .07))
-		p.thigh[1].SetRotation(quatRotX(-.39*sp - .07))
+		ts64, tc64 := math.Sincos(float64(.39*sp) * 0.5)
+		ts, tc := float32(ts64), float32(tc64)
+		p.thigh[0].SetRotation(math3d.Quat{X: ts*thighBiasCos + tc*thighBiasSin, W: tc*thighBiasCos - ts*thighBiasSin})
+		p.thigh[1].SetRotation(math3d.Quat{X: -ts*thighBiasCos + tc*thighBiasSin, W: tc*thighBiasCos + ts*thighBiasSin})
 		k0 := kneeRest
 		k1 := kneeRest
 		if cp < 0 {
