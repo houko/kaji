@@ -156,9 +156,9 @@ func searchSettings(app *nsgotest.App) func(query, id string) bool {
 	}
 }
 
-// A phone has no terminal settings, no daemon of its own and no keys to record, its Return key only starts a new line and its system sets the text size, so its search leads to none of them. A narrow window on a computer has them all.
+// A phone has no terminal settings, no daemon of its own, no login and no keys to record, its Return key only starts a new line and its system sets the text size, so its search leads to none of them. A narrow window on a computer has them all.
 func TestPhoneSearchLeavesOutTheComputersOwnSettings(t *testing.T) {
-	queries := map[string]string{"terminal.font-size": "terminal", state.SettingsShortcuts: "shortcut", "daemon.service": "login", "daemon.quit-guard": "quit", "daemon.cli": "command line", "general.enter-to-send": "newline", "appearance.interface-size": "zoom"}
+	queries := map[string]string{"terminal.font-size": "terminal", state.SettingsShortcuts: "shortcut", "daemon.service": "login", "daemon.quit-guard": "quit", "daemon.cli": "command line", "general.enter-to-send": "newline", "general.launch-at-login": "startup", "appearance.interface-size": "zoom"}
 	app, _ := startHosts(t, nil, MoreScreen)
 	onPhone := searchSettings(app)
 	for id, query := range queries {
