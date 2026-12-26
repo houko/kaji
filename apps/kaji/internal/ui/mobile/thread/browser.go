@@ -25,6 +25,7 @@ type phoneBrowser struct {
 func phoneBrowserPage(cx *core.Scope, app *state.AppState) core.Node {
 	b := &phoneBrowser{BrowserModel: workspace.NewBrowserModel(cx, app), colors: phone.ColorsOf(cx), menu: core.NewSignal(cx, false), script: core.NewSignal(cx, ""), instruction: core.NewSignal(cx, "")}
 	b.profiles = workspace.NewBrowserProfiles(cx, b.BrowserModel)
+	b.Bar.Touch = true
 	br := app.Browser
 	cx.Effect(func() {
 		if phone.Online(app) {
@@ -98,7 +99,7 @@ func (b *phoneBrowser) address(cx *core.Scope) core.Node {
 		step(lucide.ArrowLeft, locales.BrowserBack, "browser-back", b.on(func(r *core.Ref) { r.GoBack() })),
 		step(lucide.ArrowRight, locales.BrowserForward, "browser-forward", b.on(func(r *core.Ref) { r.GoForward() })),
 		b.Bar.Around(core.Style{Direction: core.Row, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
-			phone.Field{TestID: "browser-url-input", Exact: true, Keyboard: core.KeyboardURL, Value: b.Bar.Text.Get, OnChange: b.Bar.Typed, OnSubmit: func() { b.Navigate(b.Bar.Text.GetUntracked()); cx.DismissKeyboard() }, Placeholder: func() string { return "localhost:3000" }},
+			phone.Field{TestID: "browser-url-input", Exact: true, Keyboard: core.KeyboardURL, Value: b.Bar.Text.Get, OnChange: b.Bar.Typed, OnSubmit: func() { b.Bar.Submit(b.Bar.Text.GetUntracked()); cx.DismissKeyboard() }, Placeholder: func() string { return "localhost:3000" }},
 		),
 		step(lucide.RotateCw, locales.BrowserReload, "browser-reload", func() { b.App.Browser.Reload(core.Untracked(cx, b.ActiveID)) }),
 	}}

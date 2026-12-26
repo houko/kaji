@@ -33,10 +33,10 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 		return empty() && !app.BrowserDesignMode.Get() && !devToolsOpen.Get() && len(br.WorkspaceTabs(wsID())) == 1
 	}
 	address := func() core.Node {
-		return motion.Input{TestID: "browser-url-input", Value: bar.Text.Get, OnChange: bar.Typed, OnSubmit: navigate, PlaceholderFunc: func() string { return locales.BrowserUrlPlaceholder(cx) }, LabelFunc: func() string { return locales.PaneBrowser(cx) }}
+		return motion.Input{TestID: "browser-url-input", Value: bar.Text.Get, OnChange: bar.Typed, OnSubmit: bar.Submit, PlaceholderFunc: func() string { return locales.BrowserUrlPlaceholder(cx) }, LabelFunc: func() string { return locales.PaneBrowser(cx) }}
 	}
 	goButton := func(variant ui.ButtonVariant) core.Node {
-		return motion.Action{TestID: "browser-go-btn", TextFunc: func() string { return locales.BrowserGo(cx) }, Variant: variant, Size: ui.SizeSmall, OnPress: func() { navigate(bar.Text.GetUntracked()) }}
+		return motion.Action{TestID: "browser-go-btn", TextFunc: func() string { return locales.BrowserGo(cx) }, Variant: variant, Size: ui.SizeSmall, OnPress: func() { bar.Submit(bar.Text.GetUntracked()) }}
 	}
 
 	return core.View{

@@ -266,6 +266,13 @@ return 'design-mode-disabled';
 		}
 	}
 
+	bar.open = navigate
+	bar.recent = func(query string) []state.RecentPage {
+		t, _ := activeTab()
+		return br.RecentPages(t.Profile, query, t.URL)
+	}
+	bar.forget = br.ForgetPage
+
 	addTab := func(targetURL string) {
 		if ws := app.SelectedWorkspaceID.GetUntracked(); ws != "" {
 			// A tab beside one of a profile is most likely about the same account.
