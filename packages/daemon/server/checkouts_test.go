@@ -148,3 +148,25 @@ exec "%s" "$@"
 		t.Fatalf("after git answered again: %+v", reports)
 	}
 }
+
+// A workspace based on another branch than the default one is compared with its own base, also when a change on disk is what made the daemon read it.
+func TestWatcherReadsAgainstTheBaseOfTheWorkspace(t *testing.T) {
+	repo := t.TempDir()
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "start"}, {"branch", "develop"}} {
+		if out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	w, err := newWorkspaceWatcher(git.NewService(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	if st, err := w.read(repo); err != nil || st.BaseBranch != "main" {
+		t.Fatalf("without a workspace: %q, %v", st.BaseBranch, err)
+	}
+	w.SetBaseOf(func(string) string { return "develop" })
+	if st, err := w.read(repo); err != nil || st.BaseBranch != "develop" {
+		t.Fatalf("of a workspace on develop: %q, %v", st.BaseBranch, err)
+	}
+}

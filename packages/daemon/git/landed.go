@@ -5,8 +5,12 @@ package git
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // LandedIn reports whether everything rev changed since it left base is in base already, as after a squash or rebase merge, which leaves rev's own commits out of base's history. base is a branch name, empty for the default branch, and counts with its local ref and with origin's copy. It reads only what is on disk, so a merge on the forge shows once base was fetched.
@@ -25,6 +29,73 @@ func (s *Service) LandedIn(ctx context.Context, cwd, rev, base string) bool {
 		}
 	}
 	return false
+}
+
+// unmergedCount is what unmergedCommits found for the commits named by key.
+type unmergedCount struct {
+	key string
+	n   int
+}
+
+// unmergedCommits counts the commits on the branch of st that neither its base branch nor the default branch has, or 0 when either has their changes, as after a squash or rebase merge. Like LandedIn it reads only what is on disk. It asks git again only after the branch or one of those moved.
+func (s *Service) unmergedCommits(ctx context.Context, st protocol.CheckoutStatus) int {
+	if st.HeadSHA == "" || st.Branch == "" || strings.HasPrefix(st.Branch, "(") || st.Branch == st.BaseBranch {
+		return 0
+	}
+	fallback := s.DefaultBranch(ctx, st.Cwd)
+	if st.Branch == fallback {
+		return 0
+	}
+	// A branch stacked on another one keeps that base after it is merged, so the default branch counts as well.
+	var bases []string
+	for _, name := range []string{st.BaseBranch, fallback} {
+		for _, ref := range []string{"refs/remotes/origin/" + name, "refs/heads/" + name, "refs/remotes/" + name} {
+			if commit := s.commitOf(ctx, st.Cwd, ref); commit != "" && !slices.Contains(bases, commit) {
+				bases = append(bases, commit)
+			}
+		}
+	}
+	if len(bases) == 0 || slices.Contains(bases, st.HeadSHA) {
+		return 0
+	}
+	at := filepath.Clean(st.Cwd)
+	key := st.HeadSHA + " " + strings.Join(bases, " ")
+	if known, ok := s.unmerged.Load(at); ok && known.(unmergedCount).key == key {
+		return known.(unmergedCount).n
+	}
+	out, err := runGit(ctx, st.Cwd, append([]string{"--no-optional-locks", "rev-list", "--count", st.HeadSHA, "--not"}, bases...)...)
+	if err != nil {
+		return 0
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(out))
+	if err != nil {
+		return 0
+	}
+	if n > 0 && slices.ContainsFunc(bases, func(base string) bool { return mergesToNothing(ctx, st.Cwd, base, st.HeadSHA) }) {
+		n = 0
+	}
+	// Cut short, the comparison proves nothing.
+	if ctx.Err() == nil {
+		s.unmerged.Store(at, unmergedCount{key: key, n: n})
+	}
+	return n
+}
+
+// commitOf is the commit the full ref names in the repository of cwd, or "" when it has none.
+func (s *Service) commitOf(ctx context.Context, cwd, ref string) string {
+	if layout, ok := s.repoLayout(ctx, cwd); ok {
+		if exists, ok := readDirectRefExists(layout, ref); ok && !exists {
+			return ""
+		}
+		if commit, ok := readDirectRefOID(layout, ref); ok {
+			return commit
+		}
+	}
+	commit, err := revParse(ctx, cwd, ref+"^{commit}")
+	if err != nil {
+		return ""
+	}
+	return commit
 }
 
 // UnpublishedCommits counts the commits on HEAD that no remote has, those on the local base branch included, unless their work landed in origin's copy of base. A repository without remote branches has 0, as nothing in it is meant to be pushed.

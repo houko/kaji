@@ -98,6 +98,7 @@ func EqualCheckoutStatusPtr(a, b *protocol.CheckoutStatus) bool {
 		EqualTime(a.UpdatedAt, b.UpdatedAt) &&
 		a.HeadSHA == b.HeadSHA &&
 		a.HasOrigin == b.HasOrigin &&
+		a.Unmerged == b.Unmerged &&
 		equalForgeInfoPtr(a.Forge, b.Forge) &&
 		slices.Equal(a.ConflictFiles, b.ConflictFiles) &&
 		a.Operation == b.Operation

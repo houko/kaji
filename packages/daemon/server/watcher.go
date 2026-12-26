@@ -40,6 +40,7 @@ type workspaceWatcher struct {
 	watcher  *fsnotify.Watcher
 	git      *git.Service
 	onChange func(cwd string, status protocol.CheckoutStatus)
+	baseOf   func(root string) string
 
 	mu          sync.Mutex
 	roots       map[string]*watchedRoot        // abs workspace root -> state
@@ -77,6 +78,13 @@ func (w *workspaceWatcher) SetOnTouch(fn func(root string)) {
 	w.mu.Lock()
 	w.onTouch = fn
 	w.mu.Unlock()
+}
+
+// SetBaseOf registers fn, which names the base branch a root is compared with, or "" for the default branch of its repository.
+func (w *workspaceWatcher) SetBaseOf(fn func(root string) string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.baseOf = fn
 }
 
 // SetOnDirty registers fn to run whenever a watched root may have changed. It must not block.
@@ -803,7 +811,14 @@ func (w *workspaceWatcher) read(root string) (protocol.CheckoutStatus, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), w.readTimeout)
 	defer cancel()
 	w.dirty(root)
-	return w.git.ReadStatus(ctx, root, "")
+	w.mu.Lock()
+	baseOf := w.baseOf
+	w.mu.Unlock()
+	base := ""
+	if baseOf != nil {
+		base = baseOf(root)
+	}
+	return w.git.ReadStatus(ctx, root, base)
 }
 
 // hasPathPrefix reports whether path is root or inside it.

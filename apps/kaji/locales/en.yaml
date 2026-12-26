@@ -833,6 +833,9 @@ scriptsOpenBrowser:
 sidebarScriptsRunning:
   message: "Running: {names}"
   description: "Tooltip in the workspace list; names are the scripts that run there, separated by commas."
+sidebarUnmerged:
+  message: "{count, plural, one {# commit not in {base} yet} other {# commits not in {base} yet}}"
+  description: "Tooltip of a mark in the workspace list; base is a branch name."
 scriptsConfigure:
   message: Let a session set them up
 scriptsConfigFailed:

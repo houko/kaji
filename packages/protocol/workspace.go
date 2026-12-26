@@ -149,6 +149,8 @@ type CheckoutStatus struct {
 	HeadSHA       string           `json:"headSha,omitempty"`
 	// HasOrigin reports an origin remote, which a branch without an upstream is pushed to. Only a full status says so, not one of FolderRepositories, and not an older daemon's.
 	HasOrigin bool `json:"hasOrigin,omitempty"`
+	// Unmerged counts the commits of Branch whose work the base branch does not have yet, neither as those commits nor squashed or rebased. It is 0 on the base branch itself, without a base to compare with, for one of FolderRepositories and from an older daemon.
+	Unmerged int `json:"unmerged,omitempty"`
 	// Forge describes the forge hosting the origin remote, when one is recognized.
 	Forge *ForgeInfo `json:"forge,omitempty"`
 	// ConflictFiles are the unmerged paths of a merge, rebase or cherry-pick paused in this checkout, and Operation is that operation ("" when git left no marker, e.g. a conflicted stash pop).

@@ -585,6 +585,7 @@ func Start(opts Options) (*Daemon, error) {
 		d.maybeAutoArchiveMergedPR(cwd, status)
 	}); werr == nil {
 		d.watcher = w
+		d.watcher.SetBaseOf(d.storedBaseRef)
 		d.watcher.SetOnDirty(d.files.InvalidateGitStatus)
 		d.watcher.SetOnTouch(func(root string) {
 			d.touchWorkspaceMirrors(root)

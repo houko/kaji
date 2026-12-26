@@ -798,6 +798,8 @@ scriptsOpenBrowser:
   message: "在浏览器中打开 {address}"
 sidebarScriptsRunning:
   message: "正在运行：{names}"
+sidebarUnmerged:
+  message: "{count, plural, other {# 个提交尚未合并到 {base}}}"
 scriptsConfigure:
   message: 让会话配置
 scriptsConfigFailed:

@@ -798,6 +798,8 @@ scriptsOpenBrowser:
   message: "{address} をブラウザで開く"
 sidebarScriptsRunning:
   message: "実行中: {names}"
+sidebarUnmerged:
+  message: "{count, plural, other {{base} に未マージのコミット # 件}}"
 scriptsConfigure:
   message: セッションに設定してもらう
 scriptsConfigFailed:

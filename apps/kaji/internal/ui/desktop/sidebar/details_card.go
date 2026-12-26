@@ -98,6 +98,7 @@ func detailsContent(cx *core.Scope, app *state.AppState, item func() protocol.Wo
 			return ""
 		}),
 		line("ws-card-branch", theme.Icon(lucide.GitBranch, 13, colors.Muted), func() string { return item().Branch }),
+		line("ws-card-unmerged", theme.Icon(lucide.GitMerge, 13, colors.Muted), func() string { return unmergedText(cx, item()) }),
 		core.Show{When: func() bool { return said() != "" }, Then: func(*core.Scope) core.Node {
 			return core.View{
 				Style:     core.Style{Borders: core.Edges{Top: 1}, Padding: core.Edges{Top: 8}, Margin: core.Edges{Top: 1}},

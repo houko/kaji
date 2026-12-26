@@ -128,3 +128,69 @@ func TestCheckoutAndBranchContain(t *testing.T) {
 		t.Fatal("origin's copy of the branch does not count")
 	}
 }
+
+func TestUnmergedCommits(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		base  string
+		setup func(t *testing.T, repo string)
+		want  int
+	}{
+		{name: "never merged", want: 2, setup: func(*testing.T, string) {}},
+		{name: "merged", setup: func(t *testing.T, repo string) {
+			mustGit(t, repo, "merge", "--quiet", "--no-ff", "-m", "merge", "feat")
+		}},
+		{name: "squash merged", setup: squashFeat},
+		{name: "squash merged and the base went on elsewhere", setup: func(t *testing.T, repo string) {
+			squashFeat(t, repo)
+			commitFile(t, repo, "app.txt", "two\n", "later work")
+		}},
+		{name: "only the first commit was taken", want: 2, setup: func(t *testing.T, repo string) { mustGit(t, repo, "cherry-pick", "feat~1") }},
+		{name: "part of it is on another base", base: "develop", want: 1, setup: func(t *testing.T, repo string) { mustGit(t, repo, "branch", "develop", "feat~1") }},
+		{name: "the base it was stacked on is behind, the default branch has all", base: "develop", setup: func(t *testing.T, repo string) {
+			mustGit(t, repo, "branch", "develop", "feat~1")
+			squashFeat(t, repo)
+		}},
+		{name: "the base is gone", base: "deleted", want: 2, setup: func(*testing.T, string) {}},
+		{name: "merged on origin only", setup: func(t *testing.T, repo string) {
+			mustGit(t, repo, "update-ref", "refs/remotes/origin/main", "feat")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo := landedRepo(t)
+			tc.setup(t, repo)
+			svc, ctx := NewService(), context.Background()
+			if got := svc.Status(ctx, repo, tc.base).Unmerged; got != 0 {
+				t.Fatalf("on main itself: %d", got)
+			}
+			mustGit(t, repo, "checkout", "--quiet", "feat")
+			if got := svc.Status(ctx, repo, tc.base).Unmerged; got != tc.want {
+				t.Fatalf("Unmerged = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+// The count of a checkout is kept until its branch or its base moves.
+func TestUnmergedCommitsFollowsBothBranches(t *testing.T) {
+	repo := landedRepo(t)
+	svc, ctx := NewService(), context.Background()
+	mustGit(t, repo, "checkout", "--quiet", "feat")
+	want := func(when string, n int) {
+		t.Helper()
+		for range 2 {
+			if got := svc.Status(ctx, repo, "").Unmerged; got != n {
+				t.Fatalf("%s: %d, want %d", when, got, n)
+			}
+		}
+	}
+	want("at first", 2)
+	commitFile(t, repo, "feature.txt", "half\nwhole\nmore\n", "feat: more")
+	want("after a commit", 3)
+	mustGit(t, repo, "branch", "--force", "main", "feat~1")
+	want("after main took two", 1)
+	mustGit(t, repo, "branch", "--force", "main", "feat")
+	want("after main took all", 0)
+	mustGit(t, repo, "checkout", "--quiet", "--detach")
+	want("on no branch", 0)
+}

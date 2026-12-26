@@ -1,6 +1,7 @@
 package sidebar
 
 import (
+	"cmp"
 	"slices"
 	"strconv"
 	"strings"
@@ -475,6 +476,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 					rowDetails(cx, app, item, kind, summary, lv.idx, quiet),
 				},
 			},
+			rowUnmergedGlyph(cx, item, quiet),
 			rowLineCounts(cx, item),
 		},
 	}
@@ -526,6 +528,27 @@ func rowRunningGlyph(cx *core.Scope, app *state.AppState, item func() protocol.W
 			TextFunc: func() string { return locales.SidebarScriptsRunning(cx, names.Get()) },
 			Style:    core.Style{FlexShrink: core.NoShrink},
 			Trigger:  theme.Icon(lucide.Play, 11, ui.ColorsOf(cx).Muted),
+		}
+	}}
+}
+
+// unmergedText says how many commits of w its base branch does not have yet, or "" when it has all of them. The daemon counted them with the checkout, so a row asks nobody.
+func unmergedText(cx *core.Scope, w protocol.Workspace) string {
+	if st := w.CheckoutStatus; st != nil && st.Unmerged > 0 && !w.Archived {
+		return locales.SidebarUnmerged(cx, st.Unmerged, cmp.Or(w.BaseBranch, st.BaseBranch))
+	}
+	return ""
+}
+
+// rowUnmergedGlyph marks a workspace whose commits are not merged yet, so that finished work is not forgotten. The changes that are not committed are its line counts.
+func rowUnmergedGlyph(cx *core.Scope, item func() protocol.Workspace, quiet func() core.Color) core.Node {
+	text := core.NewMemo(cx, func() string { return unmergedText(cx, item()) })
+	return core.Show{When: func() bool { return text.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+		return ui.Tooltip{
+			TestID:   "ws-unmerged-" + item().ID,
+			TextFunc: text.Get,
+			Style:    core.Style{FlexShrink: core.NoShrink},
+			Trigger:  theme.Icon(lucide.GitMerge, 12, quiet),
 		}
 	}}
 }

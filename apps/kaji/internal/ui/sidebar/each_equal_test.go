@@ -35,6 +35,11 @@ func TestEqualSidebarSectionAndWorkspace(t *testing.T) {
 		t.Fatal("expected CheckoutStatus.Additions change to be detected")
 	}
 
+	w2.CheckoutStatus.Additions, w2.CheckoutStatus.Unmerged = 5, 1
+	if EqualWorkspace(w1, w2) {
+		t.Fatal("expected CheckoutStatus.Unmerged change to be detected")
+	}
+
 	// Nil vs non-nil Depth map changes nested rendering mode in sidebarSection.
 	secFlat := state.SidebarSection{Key: "project:p1", Workspaces: []protocol.Workspace{w1}}
 	secNested := state.SidebarSection{Key: "project:p1", Workspaces: []protocol.Workspace{w1}, Depth: map[string]int{}}

@@ -84,6 +84,9 @@ func printCheckoutStatus(st protocol.CheckoutStatus) {
 	} else {
 		fmt.Printf("Upstream:  %s, %d ahead, %d behind\n", st.Upstream, st.Ahead, st.Behind)
 	}
+	if st.Unmerged > 0 {
+		fmt.Printf("Unmerged:  %d commits not in %s\n", st.Unmerged, st.BaseBranch)
+	}
 	if st.Dirty {
 		fmt.Printf("Changes:   %d staged, %d modified, %d untracked (+%d -%d)\n", st.StagedCount, st.ModifiedCount, st.Untracked, st.Additions, st.Deletions)
 	} else if len(st.ConflictFiles) == 0 {
