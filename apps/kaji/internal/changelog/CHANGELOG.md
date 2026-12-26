@@ -177,6 +177,7 @@ Agents you manage are now called sessions.
 - Terminals show the pictures of programs that print them as Sixel or for iTerm2, such as `chafa`, `img2sixel` and `imgcat`.
 - On Android a web page that gives one file after another has to ask first, as on other devices.
 - The sidebar lists every other computer with its workspaces under its name, which folds them, and the + beside it starts a workspace there.
+- A file or folder you delete in the file list goes to the trash of its computer, with an Undo right after, and `kaji file delete` does the same unless you pass `--permanent`.
 
 ### Connected computers
 

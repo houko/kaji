@@ -394,6 +394,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgFileReadReq:           reqWorkspaceRead,
 	protocol.MsgFileWriteReq:          reqWorkspaceWrite,
 	protocol.MsgFileDeleteReq:         reqWorkspaceWrite,
+	protocol.MsgFileRestoreReq:        reqWorkspaceWrite,
 	protocol.MsgFileRenameReq:         reqWorkspaceWrite,
 	protocol.MsgFileVersionReq:        reqWorkspaceRead,
 	protocol.MsgFileSaveReq:           reqWorkspaceWrite,
