@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -35,16 +36,21 @@ func BrowserMiniView(t *testing.T) {
 	defer page.Close()
 	d := fixture.StartTestDaemon(t)
 	opts := []nsgotest.Option{nsgotest.Size(1280, 820), fixture.EnglishStorage(nil)}
+	desktop := core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, HasWebView: true}
 	if fixture.Headless() {
-		opts = append(opts, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, HasWebView: true}))
+		opts = append(opts, nsgotest.Environment(desktop))
 	}
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 		return shell.Root{App: st}
 	}, opts...)
+	var pictures atomic.Int32
 	if fixture.Headless() {
-		app.SnapshotWeb = func(*nsgotest.View, core.WebSnapshot) ([]byte, error) { return plainPNG(t), nil }
+		app.SnapshotWeb = func(*nsgotest.View, core.WebSnapshot) ([]byte, error) {
+			pictures.Add(1)
+			return plainPNG(t), nil
+		}
 	}
 	cl := fixture.DialTestDaemon(t, d)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
@@ -115,6 +121,27 @@ func BrowserMiniView(t *testing.T) {
 	}
 	app.Settle()
 	app.Screenshot("browser-mini/01-conversation")
+	if fixture.Headless() {
+		// taken is how many pictures three seconds bring.
+		taken := func(l core.Lifecycle) int32 {
+			desktop.Lifecycle = l
+			app.SetEnvironment(desktop)
+			app.Advance(time.Second)
+			before := pictures.Load()
+			for range 3 {
+				app.Advance(time.Second)
+			}
+			return pictures.Load() - before
+		}
+		for range 2 {
+			if n := taken(core.LifecycleBackground); n != 0 {
+				t.Fatalf("%d pictures of the page for a window out of sight", n)
+			}
+			if n := taken(core.LifecycleActive); n < 2 {
+				t.Fatalf("%d pictures of the page in three seconds", n)
+			}
+		}
+	}
 
 	app.Press("id:browser-mini-open")
 	app.WaitFor("id:pane-browser", 5*time.Second)

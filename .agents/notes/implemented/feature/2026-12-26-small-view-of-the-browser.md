@@ -9,7 +9,7 @@ A session's browser command needs a running page, and a page only ran while the 
 ## Decision
 
 - **The pages keep running under the conversation while a session uses them.** `BrowserState` notes the tab a session works in until its turn ends (`noteUse`, `followUses`). Meanwhile the main pane keeps the browser mounted, hidden and at full size (`browserSwitch`), and a command no longer changes what is on screen.
-- **A small view shows the page in the corner of the conversation** (`browserMini`), in the main view and in the split. It takes a picture of the page every second with NSGo's `Ref.Snapshot`. A press opens the Browser pane at that tab, with the page as the session left it. Its close button puts it away until the session's next turn.
+- **A small view shows the page in the corner of the conversation** (`browserMini`), in the main view and in the split. It takes a picture of the page every second with NSGo's `Ref.Snapshot`, and none while the window is hidden, minimized or covered. A press opens the Browser pane at that tab, with the page as the session left it. Its close button puts it away until the session's next turn.
 - It shows only over the conversation of the session that uses the page, and not beside the Browser pane.
 - A screenshot for a session no longer brings the browser up on macOS, where WebKit renders a page that is not on screen.
 

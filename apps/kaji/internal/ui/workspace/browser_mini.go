@@ -70,12 +70,17 @@ func browserMini(cx *core.Scope, app *state.AppState, sessionID func() string) c
 	})
 }
 
-// browserMiniPicture has a tab's web view render its page again and again, as long as cx lives.
+// browserMiniPicture has a tab's web view render its page again and again, as long as cx lives and the window is in sight.
 func browserMiniPicture(cx *core.Scope, app *state.AppState, id string) *core.Signal[[]byte] {
 	picture := core.NewSignalFunc(cx, []byte(nil), bytes.Equal)
+	hidden := func() bool { return cx.Env().Lifecycle() == core.LifecycleBackground }
 	var take func()
+	waits := false
 	next := func() { cx.AfterFunc(browserMiniEvery, take) }
 	take = func() {
+		if waits = core.Untracked(cx, hidden); waits {
+			return
+		}
 		page := app.Browser.WebViewRef(id)
 		if page == nil {
 			next()
@@ -89,5 +94,12 @@ func browserMiniPicture(cx *core.Scope, app *state.AppState, id string) *core.Si
 		})
 	}
 	cx.AfterFunc(0, take)
+	cx.Effect(func() {
+		if !hidden() && waits {
+			waits = false
+			// A timer that the effect itself starts would end with its next run.
+			cx.Post(take)
+		}
+	})
 	return picture
 }
