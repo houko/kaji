@@ -43,7 +43,7 @@ func whyNext(st protocol.PlacementStatus) string {
 	}
 	why := make([]string, len(st.Hosts))
 	for i, h := range st.Hosts {
-		why[i] = h.Name + ": " + placementReason(h.Reason, h.Load, protocol.HostRules{})
+		why[i] = h.Name + ": " + protocol.PlacementReasonText(h.Reason, h.Load, protocol.HostRules{})
 	}
 	return "no host takes new work (" + strings.Join(why, "; ") + ")"
 }
@@ -79,7 +79,7 @@ func whyPlaced(chosen placement.Candidate, ready []placement.Candidate, st proto
 	}
 	for _, h := range st.Hosts {
 		if !known[h.ID] {
-			parts = append(parts, h.Name+" takes no work: "+cmp.Or(passed[h.ID], placementReason(h.Reason, h.Load, rules)))
+			parts = append(parts, h.Name+" takes no work: "+cmp.Or(passed[h.ID], protocol.PlacementReasonText(h.Reason, h.Load, rules)))
 		}
 	}
 	return strings.Join(parts, "; ")
@@ -133,7 +133,7 @@ func passedOver(st protocol.PlacementStatus, refused map[string]string, noClone 
 		if refused[h.ID] == "" {
 			continue
 		}
-		out[h.ID] = placementReason(refused[h.ID], h.Load, rules)
+		out[h.ID] = protocol.PlacementReasonText(refused[h.ID], h.Load, rules)
 		if err := noClone[h.ID]; err != nil && refused[h.ID] == protocol.PlacementNoProject {
 			words := []rune("could not clone the project: " + strings.Join(strings.Fields(err.Error()), " "))
 			if len(words) > maxRefusalWords {

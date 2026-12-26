@@ -58,7 +58,11 @@ func TestCloudNodeJoinsPlacement(t *testing.T) {
 	// Before the daemon reads its load for the first time, since it smooths the readings.
 	here.cpu.Store(75)
 	provider := &fakeCloudProvider{}
-	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", MachineLoad: here.load, Cloud: &CloudOptions{
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("cloud_pool: {providers: []}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := Start(Options{HomeDir: home, ListenAddr: "127.0.0.1:0", MachineLoad: here.load, Cloud: &CloudOptions{
 		Open:        func(string, map[string]string) (cloud.Provider, error) { return provider, nil },
 		Installable: func(string) error { return nil },
 		Install:     func(context.Context, sshtunnel.Target, func(string)) error { return nil },
@@ -202,11 +206,147 @@ func TestCloudActivity(t *testing.T) {
 	waitFor(t, 10*time.Second, "the turn to count as work", func() bool { return len(activity().Working) > 0 })
 }
 
+// TestCloudActivityOfTheHomeFolder: a session that ran in the home folder must not keep a paid machine alive for the files of its tools, but a repository there may.
+func TestCloudActivityOfTheHomeFolder(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	d, err := Start(Options{HomeDir: filepath.Join(home, ".kaji"), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	cl := dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	write := func(rel string) {
+		t.Helper()
+		p := filepath.Join(home, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	unsaved := func() string {
+		t.Helper()
+		work, err := d.unsavedWork(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(work, "\n")
+	}
+	for _, rel := range []string{".claude/projects/a.jsonl", ".config/everyapi/credentials.json", ".cache/go/x", ".bashrc", "notes.txt"} {
+		write(rel)
+	}
+	for _, dir := range []string{home, filepath.Join(home, ".claude", "projects")} {
+		if _, err := cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: dir}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := unsaved(); got != "" {
+		t.Fatalf("the home folder counts as work: %s", got)
+	}
+	// Tools check out repositories of their own, such as plugins.
+	gitT(t, home, "init", "--quiet", filepath.Join(home, ".cache", "plugin"))
+	write(".cache/plugin/new.txt")
+	repo := filepath.Join(home, "src", "shop")
+	gitT(t, home, "init", "--quiet", "-b", "main", repo)
+	if got := unsaved(); got != "" {
+		t.Fatalf("an empty repository counts as work: %s", got)
+	}
+	write("src/shop/main.go")
+	if got := unsaved(); !strings.Contains(got, "uncommitted changes in ") || strings.Contains(got, "plugin") {
+		t.Errorf("unsaved = %q, want only the changes of the repository", got)
+	}
+}
+
 // TestCloudRequestsThatChangeNeedManage: tokens with less than the right to manage the daemon can read about nodes at most.
 func TestCloudRequestsThatChangeNeedManage(t *testing.T) {
 	for _, msg := range []string{protocol.MsgCloudLoginReq, protocol.MsgCloudLogoutReq, protocol.MsgCloudQuoteReq, protocol.MsgCloudApproveReq, protocol.MsgCloudDestroyReq} {
 		if got := inboundPermissions[msg]; len(got) != 1 || got[0] != protocol.PermDaemonManage {
 			t.Errorf("%s needs %v", msg, got)
 		}
+	}
+}
+
+// TestPoolMakesANodeForWaitingWork: no host has room, so the approved pool creates a node, and the work starts there without anybody doing more.
+func TestPoolMakesANodeForWaitingWork(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	grow := placementGrowAfter
+	placementGrowAfter = 100 * time.Millisecond
+	t.Cleanup(func() { placementGrowAfter = grow })
+	here, there, _ := newPlacedHosts(t, ctx, 4)
+	here.cpu.Store(100)
+	provider := &fakeCloudProvider{}
+	home := t.TempDir()
+	// The second daemon stands for the machine and has no EveryAPI.
+	config := "cloud_pool:\n  enabled: true\n  types: {t3.large: 0.1}\n  providers: []\n  github: \"off\"\n"
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := Start(Options{HomeDir: home, ListenAddr: "127.0.0.1:0", MachineLoad: here.load, Cloud: &CloudOptions{
+		Open:        func(string, map[string]string) (cloud.Provider, error) { return provider, nil },
+		Installable: func(string) error { return nil },
+		Install:     func(context.Context, sshtunnel.Target, func(string)) error { return nil },
+		Run:         func(context.Context, sshtunnel.Target, string) (string, error) { return "", nil },
+		HostURL:     func(string) string { return there.WSURL() },
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	var mu sync.Mutex
+	var said []string
+	owner := &placedHost{Daemon: d, repo: here.repo}
+	owner.cl = dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{OnPlacementUpdate: func(u protocol.PlacementUpdate) {
+		mu.Lock()
+		defer mu.Unlock()
+		said = append(said, u.Message)
+	}})
+	if owner.project, err = owner.cl.CreateProject(ctx, protocol.CreateProjectRequest{Path: here.repo}); err != nil {
+		t.Fatal(err)
+	}
+	if err := owner.cl.CloudLogin(ctx, protocol.CloudLoginRequest{Provider: "aws", Credentials: map[string]string{"accessKeyId": "AKIA", "secretAccessKey": "s3cret"}}); err != nil {
+		t.Fatal(err)
+	}
+	req := owner.request(waitsForever)
+	req.IdempotencyKey, req.Subscribe = "task-1", true
+	resp, err := owner.cl.CreateWorkspace(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := owner.cl.CloudStatus(ctx)
+	if err != nil || len(st.Nodes) != 1 || !st.Nodes[0].Pool || resp.Host == nil || resp.Host.ID != st.Nodes[0].HostID {
+		t.Fatalf("placed on %+v, nodes = %+v, %v", resp.Host, st.Nodes, err)
+	}
+	if !st.Pool.Enabled || st.Providers[0].Budget == nil || st.Providers[0].Budget.HourlyUSD <= 0.1 || len(st.Pool.Settings) == 0 {
+		t.Fatalf("pool = %+v", st.Pool)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !strings.Contains(strings.Join(said, "\n"), "Queued until a new cloud node is ready") {
+		t.Errorf("said %q", said)
+	}
+	if err := owner.cl.CloudDestroy(ctx, protocol.CloudDestroyRequest{NodeID: st.Nodes[0].ID, Force: true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestCloudLayersComeFromTheProject reads the toolchains from the project of a repository on this computer.
+func TestCloudLayersComeFromTheProject(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	here, _, _ := newPlacedHosts(t, ctx, 4)
+	if err := os.WriteFile(filepath.Join(here.repo, "go.mod"), []byte("module shop\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	remote := here.git.RemoteURL(ctx, here.repo)
+	if layers, from := here.cloudLayers(ctx, remote); strings.Join(layers, ",") != "go" || from != "found go.mod" {
+		t.Fatalf("layers = %v from %q", layers, from)
+	}
+	if layers, from := here.cloudLayers(ctx, "acme/other"); len(layers) != 0 || !strings.Contains(from, "--layers") {
+		t.Fatalf("layers of an unknown repository = %v from %q", layers, from)
 	}
 }

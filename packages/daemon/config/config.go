@@ -543,6 +543,12 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := cfg.EventWebhook.Validate(); err != nil {
 		return err
 	}
+	if err := cfg.CloudPool.Validate(); err != nil {
+		return err
+	}
+	if _, err := cfg.ArchiveFinishedDelay(); err != nil {
+		return err
+	}
 	if err := cfg.ControlCenter.Validate(); err != nil {
 		return err
 	}

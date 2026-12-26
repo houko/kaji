@@ -577,6 +577,8 @@ type DaemonConfig struct {
 	AutoArchiveMerge bool `json:"autoArchiveOnMerge" yaml:"auto_archive_on_merge"`
 	// WorkspaceCleanup holds the other daemon-wide workspace cleanup rules, run daily and on demand.
 	WorkspaceCleanup WorkspaceCleanupConfig `json:"workspaceCleanup" yaml:"workspace_cleanup,omitempty"`
+	// ArchiveFinishedAfter is how long a session stays done before the daemon archives it, such as 24h or 3d; empty means DefaultArchiveFinishedAfter and off or 0 never. Read it through ArchiveFinishedDelay.
+	ArchiveFinishedAfter string `json:"archiveFinishedAfter" yaml:"archive_finished_after,omitempty"`
 	// Hostnames extends the DNS-rebinding Host allowlist beyond the defaults (localhost, *.localhost, IP literals). A leading dot matches a domain and its subdomains; "*" allows any host.
 	Hostnames []string `json:"hostnames,omitempty" yaml:"hostnames,omitempty"`
 	// CORSAllowedOrigins lists browser origins (or "*") allowed to open WebSockets and call HTTP routes besides same-origin loopback pages.
@@ -665,6 +667,8 @@ type DaemonConfig struct {
 	EventWebhook EventWebhookConfig `json:"-" yaml:"event_webhook,omitempty"`
 	// ControlCenter makes the daemon report on its connected hosts too. It is only set in config.yaml, for the same reason.
 	ControlCenter ControlCenterConfig `json:"-" yaml:"control_center,omitempty"`
+	// CloudPool lets the daemon create cloud nodes by itself within a budget. It is only set in config.yaml: it spends money.
+	CloudPool CloudPoolConfig `json:"-" yaml:"cloud_pool,omitempty"`
 	// Rollout is where `kaji rollout` puts its builds. It is only set in config.yaml: only the command on this computer reads it.
 	Rollout RolloutConfig `json:"-" yaml:"rollout,omitempty"`
 	// Cloud holds the defaults, limits and images of the cloud providers, by their ID. It is only set in config.yaml, so that no client can raise a budget; clients see what applies in CloudStatus.

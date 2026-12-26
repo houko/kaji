@@ -98,15 +98,26 @@ Kaji can create virtual machines in your own account at AWS, Google Cloud, Azure
 
 ```sh
 kaji cloud login aws                       # the daemon stores the credentials encrypted and never returns them
-kaji cloud create aws --repo git@github.com:acme/app.git --setup setup.sh --idle 45m
-kaji cloud list                            # providers, nodes, prices and what each node is doing
+kaji cloud pool enable                     # approve the machine types and the budget, once
+kaji run --on auto "Fix the login"         # creates a node when no host has room
+kaji cloud list                            # the budget, and what each node is doing and lacks
 kaji cloud destroy <node>
 ```
 
-- Nothing is created before you accept its hourly price. `create` shows it and asks. In a script, pass `--max-hourly "0.20 USD"`, or use `kaji cloud quote` and `kaji cloud approve`. Disk and traffic can cost extra, and Volcengine does not tell its price.
-- Every provider has its own daily budget of 30 USD by default, and `kaji cloud list` shows each one. A node is refused if the provider's nodes could then cost more, today or on a full day. The budget counts the list price of machines by UTC day; disks, addresses, traffic and nodes without a price in USD are not in it.
+- Every provider has its own daily budget, 30 USD per UTC day by default (`cloud.<provider>.daily_budget_usd`), and `kaji cloud list` shows each one. A node you approve yourself has to fit into it for whole days. The budget counts list prices; traffic, what agents use at EveryAPI, and nodes without a price in USD are not in it. Disks, addresses and stored images count at AWS only.
+- With the pool enabled, the daemon creates nodes by itself from what the budget has left, up to `cloud_pool.hourly_cap_usd` (3) per hour, and shares them between sessions. When the budget is used up it destroys idle nodes, and stops the others until the next day. `kaji cloud pool` shows every setting with its source, and `kaji daemon config set cloud.aws.daily_budget_usd 10` changes one. The pool works with AWS.
+- `kaji cloud create --repo owner/repo` creates a node now, `--exclusive` one for yourself. If the pool does not cover it, the command shows its hourly price and asks. In a script, pass `--max-hourly "0.20 USD"`, or use `kaji cloud quote` and `kaji cloud approve`. Volcengine does not tell its price.
 - Google Cloud needs the Compute Engine and Cloud Billing APIs enabled in the project. Without the second one, prices are unknown.
-- A new node has no agent CLIs, sign-ins or projects, and it gets work only once it has what the work needs. `--setup` runs your shell script on the node first, and `--repo` clones a repository there.
+- A node installs the agent CLIs and the toolchains of the repository before it takes work. Kaji finds out whether a project needs `go`, `node`, `rust` or `python` from the files at its root, or reads it from its `kaji.yaml`:
+
+  ```yaml
+  cloud:
+    layers: [go, node]
+  ```
+
+  Install anything else with `--setup setup.sh` or `cloud_pool.setup_file`.
+- Each node gets an EveryAPI key and GitHub deploy keys of its own, which are revoked with it; your own sign-ins stay on your computer. This needs `everyapi`, and for private repositories `gh`, signed in on the daemon's computer. A node with private dependencies needs their repositories in `cloud_pool.projects`.
+- Nodes start faster from an image of your own that has the tools already: see [deploy/node-image](deploy/node-image/README.md).
 - A node stays while it runs a session, script or terminal, has an active schedule, or holds changes, commits or stashes that exist nowhere else. Its session history is destroyed with it.
 - **Only a running daemon destroys its idle nodes.** While it is off, or cannot reach a node, the machine goes on costing money. `--idle never` turns the automatic destruction off.
 - SSH on the node is open to the internet and accepts only the daemon's key. Alibaba Cloud, Tencent Cloud and Volcengine use a security group of yours (`--security-group`), which has to allow port 22 from the daemon. Alibaba Cloud and Volcengine also need a `--subnet`.
@@ -137,9 +148,32 @@ kaji cluster load                                           # load and free slot
 ```
 
 - A host gets work only if it has every label the work selects, with the same value, and if the work tolerates each of its taints. `--toleration team` accepts the taint `team` with any value, and `--toleration '*'` accepts every taint.
-- Work that no host can match fails at once and says which label or taint is in the way. When a host that matches is only busy, the work waits for it for up to 30 seconds, or up to 5 minutes while a host is held back by its CPU only.
+- Work that no host can match fails at once and says which label or taint is in the way. When a host that matches is only busy, the work waits for it for up to 30 seconds, up to 5 minutes while a host is held back by its CPU only, or up to 30 minutes while a new [cloud node](#cloud-nodes) starts.
 - Taints do not limit what you start on a host by choosing it yourself.
+- How many sessions a host can start is worked out from what is free now, whatever uses the rest, and what one session is expected to take: `placement.session_cores`, `placement.session_memory_gb` and `placement.session_disk_gb`.
+- While work waits, the command says for what. If the daemon is replaced by an update meanwhile, the command goes on with the new one.
 - A host without the project clones it first, with its own access to the repository. If it cannot, the work goes to the next host.
+
+### Finished sessions
+
+`kaji-cli ls`, the status page and the control page say for each session what it is waiting for:
+
+| State | The session |
+| --- | --- |
+| `running` | works on a turn |
+| `needs_input` | asked a question or for a permission |
+| `waiting_input` | goes on only when you say so: it has no message yet, its goal is paused or blocked, it stopped at a limit, or it proposed a move or a project rule |
+| `waiting`, `waiting_reset` | goes on by itself, after its subagents, a lock, a later message or the reset of a usage limit |
+| `failed` | ended its turn with an error |
+| `done`, `closed` | has nothing left to do, and is left out of the counts of active sessions |
+| `archived` | is out of the list; `kaji-cli search` still finds it |
+
+A session that has been done for 24 hours is archived. One with uncommitted changes, commits on no remote, an open pull request or an unmerged branch stays, and the list says why, as in `done, kept: 2 commits on no remote`. Pinned and snoozed workspaces, side chats, bots and sessions that a schedule or another session comes back to are left alone.
+
+```bash
+kaji-cli daemon config set archive_finished_after 3d    # another time; off for never
+kaji-cli session archive --undo <session-id>            # brings one back; so does a message to it
+```
 
 ### Event webhook
 
@@ -156,8 +190,9 @@ kaji-cli daemon config set event_webhook.events '[session.idle, session.failed]'
 | `session.started` | a turn starts |
 | `session.finished`, `session.failed` | a turn ends; `turn.outcome` is `completed`, `canceled` or `failed`, and `turn.continues` says that another turn or a compaction of the context follows at once. If nothing comes after that compaction, the turn is reported once more, with the same `turn.id` and without `turn.continues` |
 | `session.idle` | the session has nothing left to do, with no queued message and nothing it waits for |
-| `session.state` | the session's `state` changes: `running`, `needs_input`, `waiting`, `waiting_reset`, `failed`, `idle`, `closed` or `archived`. With `needs_input`, `needsInputSince` says when the oldest open request was made |
+| `session.state` | the session's `state` changes: `running`, `needs_input`, `waiting`, `waiting_reset`, `failed`, `waiting_input`, `done`, `closed` or `archived` ([what they mean](#finished-sessions)); `session.kept` says why a finished session is not archived. With `needs_input`, `needsInputSince` says when the oldest open request was made |
 | `pr.merged` | a pull or merge request that a session opened is merged; `pullRequest` has its `url` and `number` |
+| `cloud.budget` | cloud nodes cost more today than `cloud_pool.daily_alert_usd` (20); `budget` has the numbers |
 | `host.pressure` | the machine runs short of CPU, memory or disk, or no longer does; `host.level` is `warning`, `severe` or `none`. Needs `host_pressure_warnings`, which is on by default |
 
 `session.parentSessionId` names the session that started a worker. Events carry titles, IDs and error messages, but no conversation text.
@@ -192,7 +227,7 @@ The webhook works as the [event webhook](#event-webhook) does, which stays separ
 | `host.pressure` | a host has been at `pressure_level` for `pressure_after`, and later when it has been below it for as long. Shorter changes are not sent |
 | `pr.merged` | a pull request that a session opened is merged |
 
-The control center calls a session `done` where the event webhook of a daemon says `idle`. `control_center.events` can also name every event of the event webhook. `control.digest` is sent at each interval: `digest.tasks` has every registered task with its state, host and ETA, and `overdue` when the ETA has passed, `digest.needsInput` has every session that waits for an answer with its `ageSeconds` and whether it is `stuck`, the longest wait first, and `digest.hosts` counts the sessions of each host by state. A digest that says nothing new is left out unless a session waits for an answer; `digest_unchanged: true` sends it anyway, as a sign of life. What happens on a host during a short loss of the link is sent when it is back. Events are not kept while the control center itself is down; the next digest shows the current state.
+`control_center.events` can also name every event of the event webhook. `control.digest` is sent at each interval: `digest.tasks` has every registered task with its state, host and ETA, and `overdue` when the ETA has passed, `digest.needsInput` has every session that waits for an answer with its `ageSeconds` and whether it is `stuck`, the longest wait first, and `digest.hosts` counts the sessions of each host by state, without the finished ones. A digest that says nothing new is left out unless a session waits for an answer; `digest_unchanged: true` sends it anyway, as a sign of life. What happens on a host during a short loss of the link is sent when it is back. Events are not kept while the control center itself is down; the next digest shows the current state.
 
 A task is registered under a key of your choice, such as an issue ID, and starts one session however often it is given out:
 
@@ -205,7 +240,7 @@ kaji-cli control status                                                         
 kaji-cli control digest --send                                                                    # the digest now
 ```
 
-The key is free again once its session is archived. A task follows its session when that moves to another host.
+The key is free again once somebody archives its session; the daemon archiving a finished one keeps it. A task follows its session when that moves to another host.
 
 #### Control page on a phone
 

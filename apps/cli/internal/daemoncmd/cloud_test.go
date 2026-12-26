@@ -106,3 +106,31 @@ func TestReadCloudCredentials(t *testing.T) {
 		t.Errorf("environment: %v, %v", got, err)
 	}
 }
+
+func TestCloudBudgetLines(t *testing.T) {
+	if got := budgetLine(&protocol.CloudBudget{SpentUSD: 1.234, HourlyUSD: 0.2, DailyUSD: 30, Images: 2, ImagesGB: 24}); !strings.Contains(got, "1.23 of 30 USD spent today") || !strings.Contains(got, "2 stored images of 24 GB") {
+		t.Errorf("budget: %s", got)
+	}
+	if got := budgetLine(nil); !strings.Contains(got, "unknown") {
+		t.Errorf("unreadable: %s", got)
+	}
+	for want, p := range map[string]protocol.CloudPoolStatus{
+		"kaji cloud pool enable":                         {},
+		"at most 3 USD per hour at aws":                  {Enabled: true, Provider: "aws", HourlyCapUSD: 3},
+		"creates no node now: today's budget is used up": {Enabled: true, Blocked: "today's budget is used up"},
+	} {
+		if got := poolLine(p); !strings.Contains(got, want) {
+			t.Errorf("pool: %s, want %q", got, want)
+		}
+	}
+}
+
+func TestCloudLayersFlag(t *testing.T) {
+	req, err := (&cloudSpecFlags{layers: "python, go"}).request("")
+	if err != nil || req.Spec.Layers != "go,python" {
+		t.Fatalf("layers = %q, %v", req.Spec.Layers, err)
+	}
+	if _, err := (&cloudSpecFlags{layers: "emacs"}).request(""); err == nil {
+		t.Fatal("an unknown layer was taken")
+	}
+}

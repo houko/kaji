@@ -413,9 +413,6 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateCloudNodes(); err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(cloudChargesSchema); err != nil {
-		return err
-	}
 	return s.migrateFleetMembers()
 }
 
@@ -1027,14 +1024,43 @@ func (s *Store) DeleteLabel(id string) error {
 
 // --- Sessions ---
 
+// sessionFinish is the Finish of a session that is saved at now. Every change of a session is saved here, so this is where it is found to be done; a later save, as of a new title or by the next daemon, keeps the time. Leaving the archive starts the time anew.
+func sessionFinish(a *protocol.SessionSnapshot, now time.Time) *protocol.SessionFinish {
+	f := a.Finish
+	switch state := protocol.SessionHookState(*a); {
+	case state == protocol.HookStateArchived:
+		if f != nil && f.AutoArchived {
+			return f
+		}
+		return nil
+	case !protocol.SessionStateFinished(state):
+		return nil
+	case f == nil || f.AutoArchived:
+		return &protocol.SessionFinish{At: now}
+	}
+	return f
+}
+
 func (s *Store) SaveSession(a protocol.SessionSnapshot) (protocol.SessionSnapshot, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := time.Now().UTC()
+	a.UpdatedAt = now
+	return s.saveSessionLocked(a, now)
+}
+
+// SaveFinishedSession saves what the daemon itself did with a finished session: that it archived it, or why it keeps it. Nobody used the session, so its UpdatedAt stays.
+func (s *Store) SaveFinishedSession(a protocol.SessionSnapshot) (protocol.SessionSnapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.saveSessionLocked(a, time.Now().UTC())
+}
+
+func (s *Store) saveSessionLocked(a protocol.SessionSnapshot, now time.Time) (protocol.SessionSnapshot, error) {
 	if a.CreatedAt.IsZero() {
 		a.CreatedAt = now
 	}
-	a.UpdatedAt = now
+	a.Finish = sessionFinish(&a, now)
 	s.sessionSeq++
 	a.Sequence = s.sessionSeq
 	bp := getTimelineJSONBuf()
@@ -1050,13 +1076,13 @@ func (s *Store) SaveSession(a protocol.SessionSnapshot) (protocol.SessionSnapsho
 		arch = 1
 	}
 	if s.stmts != nil && s.stmts.upsertAgent != nil {
-		_, err = s.stmts.upsertAgent.Exec(a.ID, a.WorkspaceID, a.Cwd, arch, bytesToString(b), a.Sequence, now.UnixNano())
+		_, err = s.stmts.upsertAgent.Exec(a.ID, a.WorkspaceID, a.Cwd, arch, bytesToString(b), a.Sequence, a.UpdatedAt.UnixNano())
 	} else {
 		_, err = s.db.Exec(`
 			INSERT INTO sessions(id, workspace_id, cwd, archived, data, seq, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?)
 			ON CONFLICT(id) DO UPDATE SET workspace_id=excluded.workspace_id, cwd=excluded.cwd, archived=excluded.archived, data=excluded.data, seq=excluded.seq, updated_at=excluded.updated_at
-		`, a.ID, a.WorkspaceID, a.Cwd, arch, bytesToString(b), a.Sequence, now.UnixNano())
+		`, a.ID, a.WorkspaceID, a.Cwd, arch, bytesToString(b), a.Sequence, a.UpdatedAt.UnixNano())
 	}
 	if err != nil {
 		return a, err

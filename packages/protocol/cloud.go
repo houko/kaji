@@ -14,7 +14,7 @@ const (
 	// MsgCloudQuoteReq prices a node without creating anything.
 	MsgCloudQuoteReq  = "cloud.node.quote.request"
 	MsgCloudQuoteResp = "cloud.node.quote.response"
-	// MsgCloudApproveReq accepts the price of a quote. It is the only message that makes the daemon spend money.
+	// MsgCloudApproveReq accepts the price of a quote, or leaves it to the budget of the cloud pool. Besides it, only the pool itself creates nodes.
 	MsgCloudApproveReq  = "cloud.node.approve.request"
 	MsgCloudApproveResp = "cloud.node.approve.response"
 	MsgCloudDestroyReq  = "cloud.node.destroy.request"
@@ -34,6 +34,8 @@ const (
 	CloudNodeBooting    CloudNodePhase = "booting"
 	CloudNodeInstalling CloudNodePhase = "installing"
 	CloudNodeReady      CloudNodePhase = "ready"
+	// CloudNodePaused is a node of the pool whose machine was stopped because the budget is used up. It keeps its disk and starts again when the budget allows.
+	CloudNodePaused     CloudNodePhase = "paused"
 	CloudNodeDestroying CloudNodePhase = "destroying"
 	// CloudNodeFailed is a node that did not come up. Its machine is already destroyed; the record keeps the reason until it is dismissed with a destroy request.
 	CloudNodeFailed CloudNodePhase = "failed"
@@ -62,12 +64,19 @@ type CloudProvider struct {
 	Budget *CloudBudget `json:"budget,omitempty"`
 }
 
-// CloudBudget is what the machines of one provider may cost per UTC day and what they cost today, by the list price of the machines.
+// CloudBudget is what the nodes of one provider may cost per UTC day and what they cost today, by the list price of the machines. The pool's provider also counts disks, addresses and stored images. Traffic is in none of the sums.
 type CloudBudget struct {
 	DailyUSD float64 `json:"dailyUsd"`
 	SpentUSD float64 `json:"spentUsd"`
-	// ReservedUSD is what today costs if every machine that exists runs until its end.
+	// ReservedUSD is what today costs if every machine that exists runs until its end, or until the budget stops those of the pool.
 	ReservedUSD float64 `json:"reservedUsd"`
+	// HourlyUSD is what everything that exists now costs per hour.
+	HourlyUSD float64 `json:"hourlyUsd"`
+	// Images and ImagesGB are the stored node images.
+	Images   int `json:"images,omitempty"`
+	ImagesGB int `json:"imagesGb,omitempty"`
+	// ResetsAt is when the next day begins.
+	ResetsAt time.Time `json:"resetsAt"`
 	// Uncounted is how many nodes have no price in USD and are in none of the sums.
 	Uncounted int `json:"uncounted,omitempty"`
 }
@@ -89,12 +98,16 @@ type CloudNodeSpec struct {
 	DiskGB        int    `json:"diskGb,omitempty"`
 	Subnet        string `json:"subnet,omitempty"`
 	SecurityGroup string `json:"securityGroup,omitempty"`
-	// Image is an image layer of CloudProvider.Images.
+	// Image is an image layer of CloudProvider.Images. A quote answers CloudAutoImage with the image that was chosen.
 	Image string `json:"image,omitempty"`
 	// IdleMinutes destroys the node after that long without work; 0 takes the default, CloudIdleNever turns it off.
 	IdleMinutes int `json:"idleMinutes,omitempty"`
 	// Repo is cloned on the node once it is ready, so that placement can put work for it there.
 	Repo string `json:"repo,omitempty"`
+	// Layers are the toolchains the node gets on top of the base tools, separated by commas; see CloudLayers. The daemon adds those of the project and of cloud_pool.layers.
+	Layers string `json:"layers,omitempty"`
+	// Exclusive keeps placement away from the node: only work that names it runs there.
+	Exclusive bool `json:"exclusive,omitempty"`
 }
 
 // CloudPrice is what a machine costs per hour, in the currency the provider bills.
@@ -109,7 +122,7 @@ type CloudPrice struct {
 // CloudQuoteRequest prices a node.
 type CloudQuoteRequest struct {
 	Spec CloudNodeSpec `json:"spec"`
-	// Setup is a shell script that runs on the node before kaji starts there, for example to install and sign in agent CLIs.
+	// Setup is a shell script that runs on the node after its tools are installed and before kaji starts there.
 	Setup string `json:"setup,omitempty"`
 }
 
@@ -120,6 +133,11 @@ type CloudQuote struct {
 	Arch      string        `json:"arch"`
 	Price     CloudPrice    `json:"price"`
 	ExpiresAt time.Time     `json:"expiresAt"`
+	// Covered reports that the pool's allowlist and budget cover the node, so that nobody has to accept its price; NotCovered is why they do not.
+	Covered    bool   `json:"covered,omitempty"`
+	NotCovered string `json:"notCovered,omitempty"`
+	// LayersFrom is why the node gets the layers of the project, such as "found go.mod", or why it gets none.
+	LayersFrom string `json:"layersFrom,omitempty"`
 }
 
 // CloudApproveRequest repeats the price the user saw, so that an approval cannot stand for another one.
@@ -129,6 +147,8 @@ type CloudApproveRequest struct {
 	Currency string  `json:"currency,omitempty"`
 	// AcceptUnknownPrice approves a quote whose price the provider did not tell.
 	AcceptUnknownPrice bool `json:"acceptUnknownPrice,omitempty"`
+	// WithinBudget creates the node only if the pool's budget still covers it, and accepts no price.
+	WithinBudget bool `json:"withinBudget,omitempty"`
 }
 
 // CloudDestroyRequest destroys a node, or dismisses a failed one.
@@ -159,8 +179,12 @@ type CloudNode struct {
 	Price CloudPrice     `json:"price"`
 	Phase CloudNodePhase `json:"phase"`
 	// Detail says what the node is doing or waiting for, Error why it failed or could not be destroyed.
-	Detail  string `json:"detail,omitempty"`
-	Error   string `json:"error,omitempty"`
+	Detail string `json:"detail,omitempty"`
+	Error  string `json:"error,omitempty"`
+	// Missing is what a ready node lacks of what it was meant to have, such as a provider that is not signed in.
+	Missing string `json:"missing,omitempty"`
+	// Pool marks a node that was created within the pool's budget and is stopped when that is used up.
+	Pool    bool   `json:"pool,omitempty"`
 	Address string `json:"address,omitempty"`
 	// HostID is the connected host that placement sees.
 	HostID    string     `json:"hostId,omitempty"`
@@ -174,6 +198,7 @@ type CloudNode struct {
 type CloudStatus struct {
 	Providers []CloudProvider `json:"providers"`
 	Nodes     []CloudNode     `json:"nodes"`
+	Pool      CloudPoolStatus `json:"pool"`
 }
 
 // CloudActivity is a node's answer to MsgCloudActivityReq.

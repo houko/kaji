@@ -10,10 +10,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/cloud"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
+	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
@@ -26,6 +31,7 @@ type CloudOptions struct {
 	Run         func(ctx context.Context, t sshtunnel.Target, script string) (string, error)
 	// HostURL replaces the address under which a node is registered.
 	HostURL func(url string) string
+	Access  cloud.Access
 }
 
 // startCloud takes up the cloud nodes of this daemon.
@@ -35,12 +41,47 @@ func (d *Daemon) startCloud() error {
 		Open: cloud.Open, Installable: d.cloudInstallable, Install: d.cloudInstall, Run: sshtunnel.Run,
 		Config:   func() map[string]protocol.CloudProviderConfig { return d.cfgMgr.Config().Cloud },
 		OnChange: func() { d.broadcastSessionEvent(protocol.MsgCloudNodesChanged, struct{}{}) },
+		Pool:     d.cloudPool, Access: cloud.NewAccess(providers.EveryAPICredentials()), Layers: d.cloudLayers,
+		OnAlert: func(b protocol.CloudBudget) {
+			d.eventHooks.publish(protocol.HookEvent{Type: protocol.HookCloudBudget, Budget: &protocol.HookBudget{SpentUSD: b.SpentUSD, HourlyUSD: b.HourlyUSD, DailyUSD: b.DailyUSD}})
+		},
 	}
 	if t := d.opts.Cloud; t != nil {
 		o.Open, o.Installable, o.Install, o.Run = t.Open, t.Installable, t.Install, t.Run
+		o.Access = cmp.Or(t.Access, o.Access)
 	}
 	d.cloud = cloud.NewManager(o)
 	return d.cloud.Start()
+}
+
+// cloudPool returns the pool's settings. A practice daemon has none that spend money.
+func (d *Daemon) cloudPool() protocol.CloudPool {
+	// Loading the config checked them already.
+	cfg := d.cfgMgr.Config()
+	pool, _, _ := cfg.CloudPool.Resolve(cfg.Cloud)
+	pool.Enabled = pool.Enabled && !d.opts.StudioPractice
+	return pool
+}
+
+// cloudLayers returns the toolchains of a repository, as its project on this computer shows them.
+func (d *Daemon) cloudLayers(ctx context.Context, repo string) (layers []string, from string) {
+	address, _, err := git.RemoteAddress(repo, "")
+	if err != nil {
+		return nil, err.Error()
+	}
+	proj, err := d.findMoveProject(ctx, address)
+	if err != nil {
+		return nil, err.Error()
+	}
+	if proj == nil {
+		return nil, "the repository is no project on this computer; name its toolchains with --layers"
+	}
+	layers, from, err = worktree.LoadCloudLayers(proj.Path)
+	if err != nil {
+		d.logger().Warn("read the cloud layers of a project", "project", proj.Path, "error", err)
+		return nil, err.Error()
+	}
+	return layers, from
 }
 
 // cloudHosts lets the node manager register nodes as connected hosts, which is all that placement needs to use them.
@@ -111,7 +152,12 @@ func (d *Daemon) handleCloudRPC(ctx context.Context, client *wsClient, sm protoc
 	}
 	switch sm.Type {
 	case protocol.MsgCloudStatusReq:
-		serve(protocol.MsgCloudStatusResp, nil, func() (any, error) { return d.cloud.Status() })
+		serve(protocol.MsgCloudStatusResp, nil, func() (any, error) {
+			st, err := d.cloud.Status()
+			cfg := d.cfgMgr.Config()
+			_, st.Pool.Settings, _ = cfg.CloudPool.Resolve(cfg.Cloud)
+			return st, err
+		})
 	case protocol.MsgCloudLoginReq:
 		var req protocol.CloudLoginRequest
 		serve(protocol.MsgCloudLoginResp, &req, func() (any, error) { return nil, d.cloud.Login(ctx, req) })
@@ -185,7 +231,50 @@ func (d *Daemon) cloudActivity(ctx context.Context) (protocol.CloudActivity, err
 	return a, err
 }
 
-// unsavedWork lists the checkouts of all projects and workspaces, the worktrees that agents made themselves included, whose content exists nowhere else.
+// toolDirs are where agents and tools keep their own settings and caches, which a new machine makes again.
+var toolDirs = map[string]bool{".claude": true, ".codex": true, ".config": true, ".kaji": true, ".cache": true, ".local": true, ".npm": true, ".gemini": true, ".antigravity": true, ".git-credentials": true, ".gitconfig": true}
+
+// homeDepth is how many folders below a home folder may lie between it and a repository that an agent cloned there.
+const homeDepth = 3
+
+// homeRepos lists the repositories below a home folder, without the hidden folders, which are those of tools.
+func homeRepos(home string) (repos []string) {
+	_ = filepath.WalkDir(home, func(path string, e os.DirEntry, err error) error {
+		if err != nil || !e.IsDir() {
+			return nil
+		}
+		if path == home {
+			return nil
+		}
+		if name := e.Name(); strings.HasPrefix(name, ".") || name == "node_modules" {
+			return filepath.SkipDir
+		}
+		if _, err := os.Lstat(filepath.Join(path, ".git")); err == nil {
+			repos = append(repos, path)
+			return filepath.SkipDir
+		}
+		if rel, _ := filepath.Rel(home, path); strings.Count(rel, string(filepath.Separator)) >= homeDepth-1 {
+			return filepath.SkipDir
+		}
+		return nil
+	})
+	return repos
+}
+
+// isWithin reports whether path is dir or lies below it.
+func isWithin(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func realPath(path string) string {
+	if p, err := filepath.EvalSymlinks(path); err == nil {
+		return p
+	}
+	return filepath.Clean(path)
+}
+
+// unsavedWork lists the checkouts of all projects and workspaces, the worktrees that agents made themselves included, whose content exists nowhere else. The home folder is no project, even when a session ran in it: only the repositories in it count, not its loose files and the folders of tools.
 func (d *Daemon) unsavedWork(ctx context.Context) ([]string, error) {
 	projects, err := d.store.ListProjects()
 	if err != nil {
@@ -197,15 +286,29 @@ func (d *Daemon) unsavedWork(ctx context.Context) ([]string, error) {
 	}
 	var out []string
 	seen := map[string]bool{}
-	check := func(dir string) {
+	home, _ := os.UserHomeDir()
+	home = realPath(home)
+	var check func(dir string)
+	check = func(dir string) {
 		if dir == "" || seen[dir] {
 			return
 		}
 		seen[dir] = true
-		if entries, err := os.ReadDir(dir); errors.Is(err, os.ErrNotExist) || (err == nil && len(entries) == 0) {
+		entries, err := os.ReadDir(dir)
+		if errors.Is(err, os.ErrNotExist) || err == nil && !slices.ContainsFunc(entries, func(e os.DirEntry) bool { return !toolDirs[e.Name()] }) {
 			return
 		}
 		if gitDir, _ := resolveGitDirs(dir); gitDir == "" {
+			real := realPath(dir)
+			if isWithin(real, home) {
+				for _, repo := range homeRepos(home) {
+					check(repo)
+				}
+				return
+			}
+			if rel, err := filepath.Rel(home, real); err == nil && toolDirs[strings.Split(rel, string(filepath.Separator))[0]] {
+				return
+			}
 			out = append(out, "files in "+dir+", which is not a Git repository")
 			return
 		}

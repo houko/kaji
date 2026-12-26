@@ -17,22 +17,24 @@ const (
 	HookSessionFinished = "session.finished" // a turn ended without an error, or was stopped
 	HookSessionFailed   = "session.failed"   // a turn ended with an error
 	HookSessionIdle     = "session.idle"     // the session has nothing left to do: no turn, no queued message and nothing it waits for
-	HookSessionState    = "session.state"    // the session's state changed, to idle too
+	HookSessionState    = "session.state"    // the session's state changed, to done too
 	HookHostPressure    = "host.pressure"    // the machine ran short of CPU, memory or disk, the shortage changed, or it ended
 	HookPRMerged        = "pr.merged"        // a pull or merge request that a session opened was merged
+	HookCloudBudget     = "cloud.budget"     // what cloud nodes cost today passed cloud_pool.daily_alert_usd
 )
 
 // EventWebhookTypes lists every event type of the outbound webhook.
-var EventWebhookTypes = []string{HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookHostPressure, HookPRMerged}
+var EventWebhookTypes = []string{HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookHostPressure, HookPRMerged, HookCloudBudget}
 
 // Session states of session.state events. Unlike the state buckets of the sidebar they do not depend on what the user has read.
 const (
 	HookStateRunning      = "running"
 	HookStateNeedsInput   = "needs_input"   // a permission or question waits for an answer
-	HookStateWaiting      = "waiting"       // between turns, waiting for its subagents, other sessions or a lock
+	HookStateWaiting      = "waiting"       // between turns, waiting for its subagents, other sessions, a lock or the time of a later message
+	HookStateWaitingInput = "waiting_input" // goes on only when someone says so: no message yet, a stopped goal, a limit it reached, a turn that was cut off, or a proposal
 	HookStateWaitingReset = "waiting_reset" // continues by itself when the account's usage limit resets
 	HookStateFailed       = "failed"
-	HookStateIdle         = "idle"
+	HookStateDone         = "done"
 	HookStateClosed       = "closed"
 	HookStateArchived     = "archived"
 )
@@ -50,12 +52,100 @@ func SessionHookState(a SessionSnapshot) string {
 		return HookStateWaitingReset
 	case a.Status == SessionStatusError:
 		return HookStateFailed
-	case SessionWorking(a):
+	case SessionWorking(a) || len(a.LaterMessages) > 0:
 		return HookStateWaiting
+	case waitsForInput(a):
+		return HookStateWaitingInput
 	case a.Status == SessionStatusClosed:
 		return HookStateClosed
 	}
-	return HookStateIdle
+	return HookStateDone
+}
+
+// waitsForInput reports whether a session without a turn or a failure is not done: someone has to write to it, resume it or decide something first. Nothing has asked the user a question, which is SessionNeedsInput.
+func waitsForInput(a SessionSnapshot) bool {
+	if a.MoveProposal != nil || len(a.RuleProposals) > 0 {
+		return true
+	}
+	if a.Status == SessionStatusClosed {
+		return false
+	}
+	switch {
+	case a.LastSequence == 0, len(a.QueuedMessages) > 0:
+		return true
+	case a.LastError != "":
+		// The turn was cut off, as by a crash of the daemon.
+		return true
+	case a.Limits != nil && a.Limits.Stop != nil:
+		return true
+	}
+	return a.Goal != nil && (a.Goal.Status == GoalPaused || a.Goal.Status == GoalBlocked || a.Goal.Status == GoalBudgetLimited)
+}
+
+// SessionStateFinished reports whether a session in this state has nothing left to do, so that it counts as active no more.
+func SessionStateFinished(state string) bool {
+	return state == HookStateDone || state == HookStateClosed || state == HookStateArchived
+}
+
+// SessionFinish says since when a session is done or closed. It goes once the session has something to do again.
+type SessionFinish struct {
+	At time.Time `json:"at"`
+	// Kept is why the daemon does not archive the session although its time has passed.
+	Kept *SessionKept `json:"kept,omitempty"`
+	// AutoArchived says that the daemon archived the session because it was finished, rather than someone.
+	AutoArchived bool `json:"autoArchived,omitempty"`
+}
+
+// SessionKept is the work of a finished session that would be easy to forget once the session is archived.
+type SessionKept struct {
+	// Cause is KeepUncommitted, KeepUnpushed, KeepOpenPR, KeepUnmerged or KeepGitUnknown.
+	Cause WorkspaceCleanupKeepCause `json:"cause"`
+	// Commits is set with KeepUnpushed, PullRequest with KeepOpenPR and Branch with KeepUnmerged.
+	Commits     int    `json:"commits,omitempty"`
+	PullRequest int    `json:"pullRequest,omitempty"`
+	Branch      string `json:"branch,omitempty"`
+}
+
+// Text says in plain words what the session is kept for.
+func (k SessionKept) Text() string {
+	switch k.Cause {
+	case KeepUncommitted:
+		return "uncommitted changes"
+	case KeepUnpushed:
+		if k.Commits == 1 {
+			return "1 commit on no remote"
+		}
+		return fmt.Sprintf("%d commits on no remote", k.Commits)
+	case KeepOpenPR:
+		return fmt.Sprintf("pull request #%d is open", k.PullRequest)
+	case KeepUnmerged:
+		return "branch " + k.Branch + " is not merged"
+	case KeepGitUnknown:
+		return "git could not be read"
+	}
+	return string(k.Cause)
+}
+
+// DefaultArchiveFinishedAfter applies while archive_finished_after is empty.
+const DefaultArchiveFinishedAfter = 24 * time.Hour
+
+// ArchiveFinishedDelay is how long a session stays finished before the daemon archives it, 0 for never.
+func (c DaemonConfig) ArchiveFinishedDelay() (time.Duration, error) {
+	switch raw := strings.ToLower(strings.TrimSpace(c.ArchiveFinishedAfter)); raw {
+	case "":
+		return DefaultArchiveFinishedAfter, nil
+	case "off", "false", "0":
+		return 0, nil
+	default:
+		d, err := ParseDuration(raw)
+		if err != nil {
+			return 0, fmt.Errorf("archive_finished_after: %w", err)
+		}
+		if d < 0 {
+			return 0, errors.New("archive_finished_after must be a time such as 24h or 3d, or off")
+		}
+		return d, nil
+	}
 }
 
 // EventWebhookConfig says where the daemon sends its events. An empty URL sends nothing.
@@ -115,10 +205,19 @@ type HookEvent struct {
 	PullRequest *ChangeRequestRef `json:"pullRequest,omitempty"`
 	// Host is set on host.pressure.
 	Host *HookHost `json:"host,omitempty"`
+	// Budget is set on cloud.budget.
+	Budget *HookBudget `json:"budget,omitempty"`
 	// Error says why a host is offline, when known.
 	Error string `json:"error,omitempty"`
 	// Digest is set on control.digest.
 	Digest *ControlDigest `json:"digest,omitempty"`
+}
+
+// HookBudget is what the cloud nodes of the pool's provider cost, in US dollars.
+type HookBudget struct {
+	SpentUSD  float64 `json:"spentUsd"`
+	HourlyUSD float64 `json:"hourlyUsd"`
+	DailyUSD  float64 `json:"dailyUsd"`
 }
 
 // HookSession identifies the session of an event. It carries no conversation text.
@@ -130,6 +229,8 @@ type HookSession struct {
 	ParentSessionID string `json:"parentSessionId,omitempty"`
 	Provider        string `json:"provider"`
 	Model           string `json:"model,omitempty"`
+	// Kept is why a finished session is not archived yet.
+	Kept *SessionKept `json:"kept,omitempty"`
 }
 
 // Outcomes of a turn.

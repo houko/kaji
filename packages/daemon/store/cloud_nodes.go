@@ -28,6 +28,11 @@ type CloudNodeRecord struct {
 	RequestedAt time.Time `json:"requestedAt,omitzero"`
 	Seen        bool      `json:"seen,omitempty"`
 	SetupDone   bool      `json:"setupDone,omitempty"`
+	// Prepared is set once the node has its tools, keys and projects, so that a machine that was only stopped gets none of them again.
+	Prepared bool `json:"prepared,omitempty"`
+	// Keyed is set before the node gets keys of its own; until they are revoked the record stays. DeployRepos lists, separated by spaces, the GitHub repositories that may hold its deploy key.
+	Keyed       bool   `json:"keyed,omitempty"`
+	DeployRepos string `json:"deployRepos,omitempty"`
 	// Failure is why the node did not come up or was lost; it stays when the machine is gone.
 	Failure string `json:"failure,omitempty"`
 	// CheckedAt is the last answer about the node's activity.
@@ -35,8 +40,10 @@ type CloudNodeRecord struct {
 }
 
 func (s *Store) migrateCloudNodes() error {
-	_, err := s.db.Exec(cloudNodesSchema)
-	return err
+	if _, err := s.db.Exec(cloudNodesSchema + cloudSpendSchema); err != nil {
+		return err
+	}
+	return s.importCloudCharges()
 }
 
 // SaveCloudNode inserts or replaces one node.

@@ -3,6 +3,7 @@
 package cloud
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -137,7 +138,7 @@ func cloudCases(t *testing.T) []cloudCase {
 					case "DescribeInstanceTypes":
 						return 200, `<DescribeInstanceTypesResponse><instanceTypeSet><item><instanceType>t3.large</instanceType><processorInfo><supportedArchitectures><item>x86_64</item></supportedArchitectures></processorInfo></item></instanceTypeSet></DescribeInstanceTypesResponse>`
 					case "GetProducts":
-						f.has(body, "t3.large", "us-east-1")
+						f.has(body, "t3.large", "ap-northeast-1")
 						return 200, jsonOf(obj{"PriceList": []string{`{"terms":{"OnDemand":{"a":{"priceDimensions":{"b":{"unit":"Hrs","pricePerUnit":{"USD":"0.0832000000"}}}}}}}`}})
 					case "DescribeVpcs":
 						return 200, `<DescribeVpcsResponse><vpcSet><item><vpcId>vpc-1</vpcId></item></vpcSet></DescribeVpcsResponse>`
@@ -492,7 +493,7 @@ func TestCompleteSpec(t *testing.T) {
 	aws, _ := lookup("aws")
 	aliyun, _ := lookup("aliyun")
 	s, err := aws.complete(protocol.CloudNodeSpec{Provider: "aws"})
-	if err != nil || s.Region != "us-east-1" || s.InstanceType != "t3.large" || s.DiskGB != defaultDiskGB || s.IdleMinutes != defaultIdleMinutes {
+	if err != nil || s.Region != "ap-northeast-1" || s.InstanceType != "t3.large" || s.DiskGB != defaultDiskGB || s.IdleMinutes != defaultIdleMinutes {
 		t.Fatalf("defaults = %+v %v", s, err)
 	}
 	if s, err := aws.complete(protocol.CloudNodeSpec{IdleMinutes: protocol.CloudIdleNever}); err != nil || s.IdleMinutes != protocol.CloudIdleNever {
@@ -522,5 +523,130 @@ func TestCheckCredentials(t *testing.T) {
 	}
 	if _, err := newGCP(map[string]string{"serviceAccount": `{"type":"external_account","credential_source":{"executable":{"command":"touch /tmp/x"}}}`}, http.DefaultClient); err == nil {
 		t.Error("a credential file that runs a command was accepted")
+	}
+}
+
+// TestAWSImages: a configured image has to fit the machine. Without one the node takes the account's best image, or Ubuntu, and its disk has the size of the image at least.
+func TestAWSImages(t *testing.T) {
+	c := cloudCases(t)[0]
+	image := func(state, arch string, gb int) string {
+		return fmt.Sprintf(`<item><imageId>ami-gold</imageId><imageState>%s</imageState><architecture>%s</architecture><rootDeviceName>/dev/xvda</rootDeviceName><blockDeviceMapping><item><deviceName>/dev/xvda</deviceName><ebs><volumeSize>%d</volumeSize></ebs></item></blockDeviceMapping></item>`, state, arch, gb)
+	}
+	for name, tc := range map[string]struct {
+		named  bool
+		images string
+		disk   string // empty when no node is offered
+		note   string
+	}{
+		"fits":             {true, image("available", "x86_64", 30), "40", ""},
+		"too large":        {true, image("available", "x86_64", 60), "", "at least 60 GB"},
+		"other arch":       {true, image("available", "arm64", 30), "", "it is for arm64"},
+		"not ready":        {true, image("pending", "x86_64", 30), "", "it is pending"},
+		"not present":      {true, "", "", "no such image"},
+		"chosen":           {false, image("available", "x86_64", 60), "60", ""},
+		"chosen from none": {false, image("available", "arm64", 60), "40", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := &fakeCloud{t: t}
+			plain := c.fake(fake)
+			run := ""
+			fake.handle = func(action string, r *http.Request, body string) (int, string) {
+				switch action {
+				case "DescribeImages":
+					if !tc.named && !strings.Contains(body, "ami-gold") {
+						fake.has(body, "Owner.1=self", "kaji-layers")
+					}
+					return 200, `<DescribeImagesResponse><imagesSet>` + tc.images + `</imagesSet></DescribeImagesResponse>`
+				case "RunInstances":
+					run = body
+					return 200, `<RunInstancesResponse/>`
+				}
+				return plain(action, r, body)
+			}
+			e, err := lookup("aws")
+			if err != nil {
+				t.Fatal(err)
+			}
+			p, err := e.open(c.credentials, &http.Client{Transport: fake})
+			if err != nil {
+				t.Fatal(err)
+			}
+			config := protocol.CloudProviderConfig{}
+			if tc.named {
+				config = protocol.CloudProviderConfig{Image: "gold", Images: map[string]string{"gold": "ami-gold"}}
+			}
+			spec, err := e.complete(protocol.CloudNodeSpec{Provider: "aws", Image: e.defaultImage(config)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			offer, err := p.Offer(t.Context(), spec)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.named {
+				offer, err = e.image(t.Context(), p, config, offer)
+			}
+			if tc.disk == "" {
+				if err == nil || !strings.Contains(err.Error(), tc.note) {
+					t.Fatalf("err = %v, want %q", err, tc.note)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := p.Create(t.Context(), Request{NodeID: testNode, Spec: offer.Spec, Arch: offer.Arch, Image: offer.Image, UserData: testUserData}); err != nil {
+				t.Fatal(err)
+			}
+			form, _ := url.ParseQuery(run)
+			device, disk, started := form.Get("BlockDeviceMapping.1.DeviceName"), form.Get("BlockDeviceMapping.1.Ebs.VolumeSize"), form.Get("ImageId")
+			want, wantDevice := "ami-gold", "/dev/xvda"
+			if name == "chosen from none" {
+				want, wantDevice = c.image, "/dev/sda1"
+			}
+			if device != wantDevice || disk != tc.disk || started != want {
+				t.Fatalf("started %s with %s GB on %s", started, disk, device)
+			}
+			if form.Get("CreditSpecification.CpuCredits") != "standard" {
+				t.Error("a burstable machine may bill for more than its price")
+			}
+		})
+	}
+}
+
+// TestAWSPause: a stopped machine is still there, without an address, and can be started again.
+func TestAWSPause(t *testing.T) {
+	state := "running"
+	fake := &fakeCloud{t: t}
+	fake.handle = func(action string, _ *http.Request, body string) (int, string) {
+		switch action {
+		case "DescribeInstances":
+			return 200, `<DescribeInstancesResponse><reservationSet><item><instancesSet><item><instanceId>i-node</instanceId><instanceState><name>` + state + `</name></instanceState><tagSet><item><key>kaji-node</key><value>` + testNode + `</value></item></tagSet></item></instancesSet></item></reservationSet></DescribeInstancesResponse>`
+		case "StopInstances":
+			fake.has(body, "i-node")
+			state = "stopped"
+			return 200, `<StopInstancesResponse/>`
+		case "StartInstances":
+			fake.has(body, "i-node")
+			state = "pending"
+			return 200, `<StartInstancesResponse/>`
+		}
+		return fake.unexpected(action, body)
+	}
+	p, err := newAWS(map[string]string{"accessKeyId": "AKIATEST", "secretAccessKey": "secret"}, &http.Client{Transport: fake})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Request{NodeID: testNode, Spec: protocol.CloudNodeSpec{Region: "us-east-1"}}
+	for _, step := range []struct {
+		do      func(context.Context, Request) error
+		stopped bool
+	}{{p.(Pauser).Stop, true}, {p.(Pauser).Start, false}} {
+		if err := step.do(t.Context(), r); err != nil {
+			t.Fatal(err)
+		}
+		if m, err := p.Find(t.Context(), r); err != nil || m == nil || m.Stopped != step.stopped {
+			t.Fatalf("machine = %+v %v, want stopped = %v", m, err, step.stopped)
+		}
 	}
 }

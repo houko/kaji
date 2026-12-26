@@ -40,7 +40,6 @@ type world struct {
 	unlisted   bool // the provider does not list its machines yet
 
 	config  map[string]protocol.CloudProviderConfig
-	charges map[string]store.CloudCharge
 	records map[string]store.CloudNodeRecord
 	saveErr error
 	secrets map[string]string
@@ -54,16 +53,33 @@ type world struct {
 	callErr  error
 	cloned   []string
 
+	rates      []store.CloudSpend
+	ledgerErr  error
+	images     []StoredImage
+	stopped    map[string]bool
+	unready    map[string]string // providers that do not work on a node, with the reason
+	keys       map[string]bool
+	deployKeys map[string]string
+	accessErr  error
+	alerts     int
+	pool       protocol.CloudPoolConfig
+
 	scripts    []string
+	missing    string // printed by the script of the tools
 	runErr     error
 	installErr error
 }
 
 func newWorld() *world {
-	return &world{machines: map[string]string{}, records: map[string]store.CloudNodeRecord{}, charges: map[string]store.CloudCharge{}, secrets: map[string]string{}, hosts: map[string]string{}, quiet: 1 << 30}
+	return &world{machines: map[string]string{}, records: map[string]store.CloudNodeRecord{}, secrets: map[string]string{}, hosts: map[string]string{}, quiet: 1 << 30, stopped: map[string]bool{}, unready: map[string]string{}, keys: map[string]bool{}, deployKeys: map[string]string{}}
 }
 
 func (w *world) lock() func() { w.mu.Lock(); return w.mu.Unlock }
+
+// limit sets the daily budget of a provider.
+func (w *world) limit(provider string, usd float64) {
+	w.set(func() { w.config = map[string]protocol.CloudProviderConfig{provider: {DailyBudgetUSD: &usd}} })
+}
 
 // set changes the world while a manager uses it.
 func (w *world) set(fn func()) {
@@ -102,7 +118,24 @@ func (p fakeProvider) Find(_ context.Context, r Request) (*Machine, error) {
 	if p.w.machines[r.NodeID] != p.account || p.w.unlisted {
 		return nil, nil
 	}
-	return &Machine{Address: testAddress, Failure: p.w.failure}, nil
+	return &Machine{Address: testAddress, Failure: p.w.failure, Stopped: p.w.stopped[r.NodeID]}, nil
+}
+
+func (p fakeProvider) Images(context.Context, string, []string) ([]StoredImage, error) {
+	defer p.w.lock()()
+	return p.w.images, nil
+}
+
+func (p fakeProvider) Stop(_ context.Context, r Request) error {
+	defer p.w.lock()()
+	p.w.stopped[r.NodeID] = true
+	return nil
+}
+
+func (p fakeProvider) Start(_ context.Context, r Request) error {
+	defer p.w.lock()()
+	delete(p.w.stopped, r.NodeID)
+	return nil
 }
 
 func (p fakeProvider) Destroy(_ context.Context, r Request) error {
@@ -113,6 +146,72 @@ func (p fakeProvider) Destroy(_ context.Context, r Request) error {
 	}
 	delete(p.w.machines, r.NodeID)
 	return nil
+}
+
+func (w *world) SetCloudRate(node, provider string, at time.Time, hourly float64) error {
+	defer w.lock()()
+	if w.ledgerErr != nil {
+		return w.ledgerErr
+	}
+	for i := range w.rates {
+		if s := &w.rates[i]; s.NodeID == node && s.End.IsZero() {
+			if s.HourlyUSD == hourly {
+				return nil
+			}
+			s.End = at
+		}
+	}
+	if hourly > 0 {
+		w.rates = append(w.rates, store.CloudSpend{NodeID: node, Provider: provider, Start: at, HourlyUSD: hourly})
+	}
+	return nil
+}
+
+func (w *world) ListCloudSpend(since time.Time) ([]store.CloudSpend, error) {
+	defer w.lock()()
+	if w.ledgerErr != nil {
+		return nil, w.ledgerErr
+	}
+	var out []store.CloudSpend
+	for _, s := range w.rates {
+		if s.End.IsZero() || s.End.After(since) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+func (w *world) EveryAPIReady(context.Context) error {
+	defer w.lock()()
+	return w.accessErr
+}
+
+func (w *world) EveryAPIKey(_ context.Context, name string, _ time.Time) (string, error) {
+	defer w.lock()()
+	w.keys[name] = true
+	return `{"relay_key":"sk-` + name + `"}`, w.accessErr
+}
+
+func (w *world) RevokeEveryAPIKey(_ context.Context, name string) error {
+	defer w.lock()()
+	if w.accessErr == nil {
+		delete(w.keys, name)
+	}
+	return w.accessErr
+}
+
+func (w *world) AddDeployKey(_ context.Context, repo, title, publicKey string) error {
+	defer w.lock()()
+	w.deployKeys[repo+" "+title] = publicKey
+	return w.accessErr
+}
+
+func (w *world) RemoveDeployKeys(_ context.Context, repo, title string) error {
+	defer w.lock()()
+	if w.accessErr == nil {
+		delete(w.deployKeys, repo+" "+title)
+	}
+	return w.accessErr
 }
 
 func (w *world) SaveCloudNode(rec store.CloudNodeRecord) error {
@@ -133,17 +232,6 @@ func (w *world) DeleteCloudNode(id string) error {
 func (w *world) ListCloudNodes() ([]store.CloudNodeRecord, error) {
 	defer w.lock()()
 	return slices.Collect(maps.Values(w.records)), nil
-}
-
-func (w *world) SaveCloudCharge(c store.CloudCharge) error {
-	defer w.lock()()
-	w.charges[c.NodeID] = c
-	return nil
-}
-
-func (w *world) ListCloudCharges(time.Time) ([]store.CloudCharge, error) {
-	defer w.lock()()
-	return slices.Collect(maps.Values(w.charges)), nil
 }
 
 func (w *world) GetInternal(key string) (string, bool, error) {
@@ -197,6 +285,22 @@ func (w *world) Call(_ context.Context, id, msgType string, req, out any) error 
 	case protocol.MsgDaemonPrepareRestartCancelReq:
 		w.held = false
 		w.released++
+	case protocol.MsgProjectListReq:
+		list := []protocol.Project{}
+		for _, repo := range w.cloned {
+			list = append(list, protocol.Project{RemoteURL: repo})
+		}
+		*out.(*[]protocol.Project) = list
+	case protocol.MsgProvidersListReq:
+		var list []protocol.ProviderSnapshotEntry
+		for _, id := range []string{protocol.EveryAPIClaudeProviderID, protocol.EveryAPICodexProviderID, protocol.EveryAPIAntigravityProviderID} {
+			p := protocol.ProviderSnapshotEntry{Provider: id, Enabled: true, Status: protocol.ProviderStatusReady}
+			if why := w.unready[id]; why != "" {
+				p.Status, p.Error = protocol.ProviderStatusUnavailable, why
+			}
+			list = append(list, p)
+		}
+		*out.(*[]protocol.ProviderSnapshotEntry) = list
 	case protocol.MsgGitCloneReq:
 		w.cloned = append(w.cloned, req.(map[string]string)["repo"])
 	default:
@@ -221,7 +325,27 @@ func (w *world) manager(t *testing.T, dir string) *Manager {
 		Run: func(_ context.Context, _ sshtunnel.Target, script string) (string, error) {
 			defer w.lock()()
 			w.scripts = append(w.scripts, script)
-			return "", w.runErr
+			out := ""
+			if strings.Contains(script, "ssh-keygen") {
+				out = "ssh-ed25519 AAAA node\n"
+			} else if strings.Contains(script, " install go ") {
+				out = w.missing
+			}
+			return out, w.runErr
+		},
+		Pool: func() protocol.CloudPool {
+			defer w.lock()()
+			p, _, err := w.pool.Resolve(w.config)
+			if err != nil {
+				panic(err)
+			}
+			return p
+		},
+		Access: w,
+		Layers: func(context.Context, string) ([]string, string) { return []string{"go"}, "found go.mod" },
+		OnAlert: func(protocol.CloudBudget) {
+			defer w.lock()()
+			w.alerts++
 		},
 	})
 	if err := m.Start(); err != nil {
@@ -301,8 +425,9 @@ func TestNodeComesUpAndIsDestroyedWhenIdle(t *testing.T) {
 		if !slices.Equal(w.cloned, []string{"https://example.com/acme/app.git"}) {
 			t.Fatalf("cloned %v", w.cloned)
 		}
-		if len(w.scripts) != 2 || w.scripts[0] != readyScript {
-			t.Fatalf("scripts = %q", w.scripts)
+		// The start, the base tools, the go toolchain, the EveryAPI key and the user's script.
+		if len(w.scripts) != 5 || w.scripts[0] != readyScript || !strings.Contains(w.scripts[1], "install base ") || !strings.Contains(w.scripts[2], "install go ") {
+			t.Fatalf("%d scripts", len(w.scripts))
 		}
 		if _, ok := w.secrets[setupKey(n.ID)]; ok {
 			t.Error("the setup script is kept after it ran")

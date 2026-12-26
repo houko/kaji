@@ -27,7 +27,7 @@ func TestControlTasksSurviveRestart(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	bound.State = protocol.HookStateIdle
+	bound.State = protocol.HookStateDone
 	if err := st.SaveControlTask(bound); err != nil {
 		t.Fatal(err)
 	}

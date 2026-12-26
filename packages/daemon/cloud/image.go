@@ -19,16 +19,28 @@ type imageResolver interface {
 	ResolveImage(ctx context.Context, spec protocol.CloudNodeSpec, arch, image string) (string, error)
 }
 
-// image chooses the image layer of an offer. A layer that is configured but missing is an error: a node without its tools would only fail later.
+// defaultImage is the image layer of a node that names none.
+func (e catalogEntry) defaultImage(c protocol.CloudProviderConfig) string {
+	return cmp.Or(c.Image, e.Image, protocol.CloudStockImage)
+}
+
+// images lists the image layers that a node can name.
+func (e catalogEntry) images(c protocol.CloudProviderConfig) []string {
+	names := append(slices.Sorted(maps.Keys(c.Images)), protocol.CloudStockImage)
+	if e.Image == protocol.CloudAutoImage {
+		names = append(names, protocol.CloudAutoImage)
+	}
+	return names
+}
+
+// image finds the image layer that an offer names. A layer that is configured but missing is an error: a node without its tools would only fail later.
 func (e catalogEntry) image(ctx context.Context, p Provider, c protocol.CloudProviderConfig, o Offer) (Offer, error) {
-	o.Spec.Image = cmp.Or(o.Spec.Image, c.Image, protocol.CloudStockImage)
 	if o.Spec.Image == protocol.CloudStockImage {
 		return o, nil
 	}
 	ref := c.Images[o.Spec.Image]
 	if ref == "" {
-		names := append(slices.Sorted(maps.Keys(c.Images)), protocol.CloudStockImage)
-		return o, fmt.Errorf("there is no image %q for %s; choose one of %s, or add it to cloud.%s.images in config.yaml", o.Spec.Image, e.Name, strings.Join(names, ", "), e.ID)
+		return o, fmt.Errorf("there is no image %q for %s; choose one of %s, or add it to cloud.%s.images in config.yaml", o.Spec.Image, e.Name, strings.Join(e.images(c), ", "), e.ID)
 	}
 	r, ok := p.(imageResolver)
 	if !ok {

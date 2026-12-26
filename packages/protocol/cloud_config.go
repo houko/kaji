@@ -16,6 +16,15 @@ const CloudAnyType = "*"
 // CloudStockImage names the provider's plain Ubuntu, whatever image is configured as the default.
 const CloudStockImage = "ubuntu"
 
+// CloudAutoImage is the account's own image from deploy/node-image that has the most of a node's layers, or else CloudStockImage. Only AWS has it, where it is the default.
+const CloudAutoImage = "auto"
+
+// The defaults of AWS, which the pool shares.
+const (
+	DefaultAWSRegion       = "ap-northeast-1"
+	DefaultAWSInstanceType = "t3.large"
+)
+
 // CloudProviderIDs are the providers that DaemonConfig.Cloud can hold.
 var CloudProviderIDs = []string{"aws", "gcp", "azure", "aliyun", "tencent", "volcengine"}
 
@@ -29,7 +38,7 @@ type CloudProviderConfig struct {
 	DailyBudgetUSD *float64 `yaml:"daily_budget_usd,omitempty"`
 	// Images maps the name of an image layer, such as base or go, to the provider's image; {arch} in it becomes amd64 or arm64.
 	Images map[string]string `yaml:"images,omitempty"`
-	// Image is the layer for nodes that name none; empty means CloudStockImage.
+	// Image is the layer for nodes that name none; empty means CloudAutoImage at AWS and CloudStockImage elsewhere.
 	Image string `yaml:"image,omitempty"`
 }
 
@@ -54,11 +63,11 @@ func ValidateCloudConfig(cfg map[string]CloudProviderConfig) error {
 			return fmt.Errorf("cloud.%s.allowed_types has an empty entry", id)
 		}
 		for name, image := range c.Images {
-			if name == "" || name == CloudStockImage || image == "" {
-				return fmt.Errorf("cloud.%s.images: every image needs a name other than %s and a value", id, CloudStockImage)
+			if name == "" || name == CloudStockImage || name == CloudAutoImage || image == "" {
+				return fmt.Errorf("cloud.%s.images: every image needs a name other than %s and %s, and a value", id, CloudStockImage, CloudAutoImage)
 			}
 		}
-		if c.Image != "" && c.Image != CloudStockImage && c.Images[c.Image] == "" {
+		if c.Image != "" && c.Image != CloudStockImage && !(id == "aws" && c.Image == CloudAutoImage) && c.Images[c.Image] == "" {
 			return fmt.Errorf("cloud.%s.image: there is no %q in cloud.%s.images", id, c.Image, id)
 		}
 	}

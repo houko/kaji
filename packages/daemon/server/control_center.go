@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -126,7 +127,7 @@ func newControlCenter(d *Daemon, sessions []protocol.ControlSession) *controlCen
 	c := &controlCenter{
 		d:              d,
 		sender:         eventhooks.New(serverID, func() protocol.EventWebhookConfig { return d.cfgMgr.Config().ControlCenter.Webhook() }, d.logger()),
-		local:          &controlHost{serverID: serverID, name: cmp.Or(name, "this daemon"), online: true},
+		local:          &controlHost{serverID: serverID, name: cmp.Or(name, "this daemon"), online: true, load: &protocol.HookHost{Level: protocol.PressureNone}},
 		hosts:          map[string]*controlHost{},
 		hostByServerID: map[string]*controlHost{},
 		tasks:          map[string]store.ControlTask{},
@@ -352,7 +353,6 @@ func (c *controlCenter) sendLocked(h *controlHost, ev protocol.HookEvent) {
 	if ev.Session != nil {
 		ev.TaskKey = c.taskOfLocked(h.serverID, ev.Session.ID)
 	}
-	ev.State, ev.PreviousState = protocol.ControlState(ev.State), protocol.ControlState(ev.PreviousState)
 	c.sender.Emit(ev)
 }
 
@@ -501,6 +501,10 @@ func (c *controlCenter) watching(h *controlHost, cli *client.Client, res protoco
 	}
 	h.setSessions(res.Sessions)
 	c.syncTasksLocked(h)
+	// A daemon reports its pressure once it has some.
+	if res.Load == nil {
+		res.Load = &protocol.HookHost{Level: protocol.PressureNone}
+	}
 	h.load, h.epoch, h.seq, h.err, h.ready = res.Load, res.Epoch, res.Sequence, "", true
 	c.pressureLocked(h, c.config(), time.Now())
 	pending := h.pending
@@ -526,7 +530,7 @@ func (c *controlCenter) reconcileLocked(h *controlHost, res protocol.ControlWatc
 			ev.Type = protocol.HookSessionFailed
 			c.emitLocked(h, ev)
 		}
-		if known && s.State == protocol.HookStateIdle {
+		if known && s.State == protocol.HookStateDone {
 			ev.Type = protocol.HookSessionIdle
 			c.emitLocked(h, ev)
 		}
@@ -567,7 +571,8 @@ func (c *controlCenter) applyLocked(h *controlHost, ce protocol.ControlEvent) {
 	switch {
 	case ev.Type == protocol.HookHostPressure && ev.Host == nil,
 		ev.Type == protocol.HookPRMerged && ev.PullRequest == nil,
-		ev.Type != protocol.HookHostPressure && ev.Session == nil:
+		ev.Type == protocol.HookCloudBudget && ev.Budget == nil,
+		strings.HasPrefix(ev.Type, "session.") && ev.Session == nil:
 		return
 	}
 	c.emitLocked(h, ev)
@@ -579,8 +584,23 @@ func (c *controlCenter) hostsLocked() []*controlHost {
 	return append([]*controlHost{c.local}, hosts...)
 }
 
+// placements is what each host has room for, by server ID and by the ID of the connected host.
+func (c *controlCenter) placements(ctx context.Context) func(*controlHost) *protocol.PlacementHost {
+	hosts := c.d.conn.placer.Status(ctx).Hosts
+	return func(h *controlHost) *protocol.PlacementHost {
+		i := slices.IndexFunc(hosts, func(p protocol.PlacementHost) bool {
+			return p.ID == h.id || p.ServerID != "" && p.ServerID == h.serverID
+		})
+		if i < 0 {
+			return nil
+		}
+		return &hosts[i]
+	}
+}
+
 func (c *controlCenter) status(ctx context.Context) protocol.ControlStatus {
 	c.refreshTasks(ctx)
+	placement := c.placements(ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st := protocol.ControlStatus{Sequence: c.sender.Sequence(), Webhook: c.config().Webhook().URL != "", Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now())}
@@ -589,12 +609,8 @@ func (c *controlCenter) status(ctx context.Context) protocol.ControlStatus {
 		st.NextDigest = &next
 	}
 	for _, h := range c.hostsLocked() {
-		out := protocol.ControlHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Error: h.err, Load: h.load}
-		out.Sessions = make([]protocol.ControlSession, 0, len(h.sessions))
-		for _, s := range h.sessions {
-			s.State = protocol.ControlState(s.State)
-			out.Sessions = append(out.Sessions, s)
-		}
+		out := protocol.ControlHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Error: h.err, Load: h.load, Placement: placement(h)}
+		out.Sessions = slices.AppendSeq(make([]protocol.ControlSession, 0, len(h.sessions)), maps.Values(h.sessions))
 		slices.SortFunc(out.Sessions, func(a, b protocol.ControlSession) int { return cmp.Compare(a.ID, b.ID) })
 		st.Hosts = append(st.Hosts, out)
 	}
@@ -621,13 +637,16 @@ func (c *controlCenter) needsInputLocked(now time.Time) []protocol.ControlNeedsI
 
 func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 	c.refreshTasks(ctx)
+	placement := c.placements(ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	out := protocol.ControlDigest{Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now())}
 	for _, h := range c.hostsLocked() {
-		sum := protocol.ControlDigestHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Error: h.err, Load: h.load, Sessions: map[string]int{}}
+		sum := protocol.ControlDigestHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Error: h.err, Load: h.load, Placement: placement(h), Sessions: map[string]int{}}
 		for _, s := range h.sessions {
-			sum.Sessions[protocol.ControlState(s.State)]++
+			if !protocol.SessionStateFinished(s.State) {
+				sum.Sessions[s.State]++
+			}
 		}
 		out.Hosts = append(out.Hosts, sum)
 	}

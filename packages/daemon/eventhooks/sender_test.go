@@ -70,7 +70,7 @@ func TestSenderSignsAndFilters(t *testing.T) {
 	url, got := receiver(t, func(int) int { return 204 })
 	s := testSender(t, protocol.EventWebhookConfig{URL: url, Secret: "s3cret", Events: []string{protocol.HookSessionIdle}}, io.Discard, 10)
 	s.Emit(protocol.HookEvent{Type: protocol.HookSessionStarted})
-	s.Emit(protocol.HookEvent{Type: protocol.HookSessionIdle, State: protocol.HookStateIdle})
+	s.Emit(protocol.HookEvent{Type: protocol.HookSessionIdle, State: protocol.HookStateDone})
 	r := next(t, got)
 	if r.ev.Type != protocol.HookSessionIdle || r.ev.Sequence != 1 || r.ev.ServerID != "srv" || r.ev.ID == "" || r.ev.Time.IsZero() {
 		t.Fatalf("event = %+v", r.ev)

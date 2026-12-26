@@ -64,6 +64,12 @@ func useEveryAPI(t *testing.T, withLauncher bool) (dir string) {
 	dir = t.TempDir()
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
 	t.Setenv("CODEX_HOME", dir)
+	conf := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", conf)
+	if err := os.MkdirAll(filepath.Join(conf, "everyapi"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeScript(t, filepath.Join(conf, "everyapi", "credentials.json"), "{}")
 	writeScript(t, filepath.Join(dir, "everyapi-codex-1.config.toml"), "model_provider = \"gw\"\n[model_providers.gw]\nbase_url = \"https://api.everyapi.ai/v1\"\n")
 	if withLauncher {
 		writeScript(t, filepath.Join(dir, "everyapi"), fakeEveryAPI)
@@ -128,6 +134,15 @@ func TestEveryAPIRegistrationAndReadiness(t *testing.T) {
 		if snap := everyAPISnapshot(t, r, id); snap.Status != protocol.ProviderStatusReady || snap.Error != "" || len(snap.Models) == 0 {
 			t.Errorf("%s with everyapi: %+v", id, snap)
 		}
+	}
+	if err := os.Rename(EveryAPICredentials(), EveryAPICredentials()+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if snap := everyAPISnapshot(t, everyAPIRegistry(t, nil), protocol.EveryAPIClaudeProviderID); snap.Status != protocol.ProviderStatusUnavailable || !strings.Contains(snap.Error, "everyapi auth login") {
+		t.Errorf("signed out: %+v", snap)
+	}
+	if err := os.Rename(EveryAPICredentials()+".away", EveryAPICredentials()); err != nil {
+		t.Fatal(err)
 	}
 	if snap := everyAPISnapshot(t, r, protocol.EveryAPIAntigravityProviderID); snap.Status != protocol.ProviderStatusUnavailable || !strings.Contains(snap.Error, "agy CLI not found") {
 		t.Errorf("antigravity without agy: %+v", snap)

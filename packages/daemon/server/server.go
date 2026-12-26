@@ -230,7 +230,9 @@ type Daemon struct {
 	worktreeOwnersMu sync.Mutex
 	// cleanup runs the workspace cleanup rules daily and remembers measured worktree sizes.
 	cleanup workspaceCleanup
-	moves   sessionMoves
+	// stopSessionArchive ends the job that archives finished sessions.
+	stopSessionArchive func()
+	moves              sessionMoves
 	// stopDatabaseCopies ends the daily copies of the database.
 	stopDatabaseCopies func()
 	// searchBackfill indexes timelines older than the session search index.
@@ -639,6 +641,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.reviews.Start()
 	d.recoverShipState()
 	d.scheduleWorkspaceCleanup()
+	d.stopSessionArchive = d.startSessionArchive()
 	d.startSearchBackfill()
 	d.stopDatabaseCopies = startDatabaseCopies(cfgMgr.HomeDir())
 
@@ -671,10 +674,11 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc("/ws", d.handleWS)
 	d.pages = newControlPagesServer(d)
 	d.startConnectedHosts()
-	d.startPlacement()
+	// Placement asks it which hosts take work.
 	if err := d.startCloud(); err != nil {
 		d.logger().Error("read cloud nodes; their machines are not watched", "error", err)
 	}
+	d.startPlacement()
 	mux.HandleFunc("/health", d.handleHealth)
 	d.handlePages(mux, false)
 	mux.Handle("/hooks/activity", d.authMiddleware(http.HandlerFunc(d.handleHookActivity)))
@@ -900,6 +904,9 @@ func (d *Daemon) Close() {
 		d.bots.Close()
 	}
 	d.stopWorkspaceCleanup()
+	if d.stopSessionArchive != nil {
+		d.stopSessionArchive()
+	}
 	d.stopSearchBackfill()
 	if d.stopDatabaseCopies != nil {
 		d.stopDatabaseCopies()
@@ -1833,7 +1840,24 @@ func marshalSessionReply(respType, reqID, errText, code string, hasData bool, da
 	return out, nil
 }
 
+// stopping reports whether the daemon is being closed.
+func (d *Daemon) stopping() bool {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.closed
+}
+
+// resendable are the requests a client sends again, under the same key, once it is connected to the next daemon.
+func resendable(respType string) bool {
+	return respType == protocol.MsgCreateWorkspaceResp || respType == protocol.MsgCreateSessionResp || respType == protocol.MsgSendSessionMsgResp
+}
+
 func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data any, err error) {
+	if err != nil && resendable(respType) && d.stopping() {
+		// What fails now fails because the daemon stops. The connection closes next, which tells the client to send the request again.
+		d.logger().Info("left a request to the next daemon", "response", respType, "err", err)
+		return
+	}
 	if err != nil {
 		var code string
 		var errData any
@@ -3220,13 +3244,6 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	// --- Daemon Config & Pairing ---
 	case protocol.MsgDaemonStatusReq:
-		activeSessions := d.sessions.List("", false)
-		runningSessions := 0
-		for i := range activeSessions {
-			if activeSessions[i].Status == protocol.SessionStatusRunning || activeSessions[i].Status == protocol.SessionStatusInitializing {
-				runningSessions++
-			}
-		}
 		status := daemonStatusResponse{
 			ServerID:        d.cfgMgr.ServerID(),
 			Version:         Version,
@@ -3235,8 +3252,8 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			ListenAddr:      d.listenAddr,
 			HomeDir:         d.cfgMgr.HomeDir(),
 			UptimeSec:       int(time.Since(d.startedAt).Seconds()),
-			Sessions:        len(activeSessions),
-			RunningSessions: runningSessions,
+			Sessions:        d.activeSessionCount(),
+			RunningSessions: d.runningSessionCount(),
 			Terminals:       len(d.terminals.List("")),
 			PID:             os.Getpid(),
 			StartedAt:       d.startedAt,
@@ -3260,9 +3277,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, d.clientConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		// A client that predates auto_update, placement, projects, proxy, worktrees, turn_repeat_calls, turn_retries or backup_models sends the config without it, which must not change it.
+		// A client that predates auto_update, placement, projects, proxy, worktrees, turn_repeat_calls, turn_retries, backup_models or archive_finished_after sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels)}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ArchiveFinishedAfter: current.ArchiveFinishedAfter}
 		err := json.Unmarshal(sm.Data, &next)
 		if err == nil {
 			next.Placement, err = placementFromClient(sm.Data, current.Placement)
@@ -3281,9 +3298,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash, webhook, center, rollout, clouds, private := c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout, c.Cloud, c.PrivateHosts
+			passHash, webhook, center, rollout, clouds, pool, private := c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout, c.Cloud, c.CloudPool, c.PrivateHosts
 			*c = next
-			c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout, c.Cloud, c.PrivateHosts = passHash, webhook, center, rollout, clouds, private
+			c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout, c.Cloud, c.CloudPool, c.PrivateHosts = passHash, webhook, center, rollout, clouds, pool, private
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
