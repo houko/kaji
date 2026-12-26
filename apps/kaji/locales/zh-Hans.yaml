@@ -4026,7 +4026,7 @@ settingsTerminalHooks:
 settingsTerminalHooksDetail:
   message: 显示终端中运行的 Claude Code、Codex 和 OpenCode 的状态并发送通知。会在它们的配置文件中安装钩子。
 settingsWorktreeFolder:
-  message: 新工作树的存放位置
+  message: 新 worktree 的存放位置
 settingsWorktreeFolderDefault:
   message: 仓库旁边
 settingsCleanupTitle:
