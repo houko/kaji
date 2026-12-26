@@ -3588,6 +3588,9 @@ const (
 	textLinkOpenInKaji
 	textLinkOpenInSystem
 	textBrowserDownloadPageClosed
+	textBrowserLoadFailed
+	textBrowserRecentPages
+	textBrowserForgetPage
 	textBrowserDownloadsAllow
 	textBrowserDownloading
 	textBrowserDownloadEnded
@@ -7608,6 +7611,9 @@ var keyOfText = [numTexts]string{
 	"linkOpenInKaji",
 	"linkOpenInSystem",
 	"browserDownloadPageClosed",
+	"browserLoadFailed",
+	"browserRecentPages",
+	"browserForgetPage",
 	"browserDownloadsAllow",
 	"browserDownloading",
 	"browserDownloadEnded",
@@ -11626,6 +11632,9 @@ Reset viewport
 Open in Kaji's browser
 Open in the system browser
 its page was closed
+This page could not be loaded
+Recent pages
+Forget this page
 Allow
 Downloading…
 Not downloaded
@@ -15644,6 +15653,9 @@ Kaji のセットアップに失敗しました
 Kaji のブラウザーで開く
 システムのブラウザーで開く
 ページが閉じられました
+このページを読み込めませんでした
+最近のページ
+このページを履歴から削除
 許可
 ダウンロード中…
 ダウンロードできませんでした
@@ -19662,6 +19674,9 @@ SSH 认证失败：请把密钥加入 ssh-agent 或 SSH 配置
 在 Kaji 浏览器中打开
 在系统浏览器中打开
 网页已关闭
+无法打开此网页
+最近访问的网页
+从记录中移除此网页
 允许
 正在下载…
 未下载
@@ -58068,6 +58083,33 @@ func BrowserDownloadPageClosed(cx *core.Scope) string {
 func (msgs Messages) BrowserDownloadPageClosed() string {
 	return msgs.text(textBrowserDownloadPageClosed)
 }
+
+// BrowserLoadFailed says "This page could not be loaded"
+// in the language the app shows under cx.
+//
+// Title in place of a page; its address and the system's reason follow.
+func BrowserLoadFailed(cx *core.Scope) string { return textFor(cx, textBrowserLoadFailed) }
+
+// BrowserLoadFailed is the package's BrowserLoadFailed in the language of msgs.
+func (msgs Messages) BrowserLoadFailed() string { return msgs.text(textBrowserLoadFailed) }
+
+// BrowserRecentPages says "Recent pages"
+// in the language the app shows under cx.
+//
+// Names the list under the address of the browser.
+func BrowserRecentPages(cx *core.Scope) string { return textFor(cx, textBrowserRecentPages) }
+
+// BrowserRecentPages is the package's BrowserRecentPages in the language of msgs.
+func (msgs Messages) BrowserRecentPages() string { return msgs.text(textBrowserRecentPages) }
+
+// BrowserForgetPage says "Forget this page"
+// in the language the app shows under cx.
+//
+// Takes a page off the list of recent ones.
+func BrowserForgetPage(cx *core.Scope) string { return textFor(cx, textBrowserForgetPage) }
+
+// BrowserForgetPage is the package's BrowserForgetPage in the language of msgs.
+func (msgs Messages) BrowserForgetPage() string { return msgs.text(textBrowserForgetPage) }
 
 // BrowserDownloadsHeld says "{address} wants to download more files"
 // in the language the app shows under cx.

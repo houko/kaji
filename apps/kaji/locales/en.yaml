@@ -4967,6 +4967,15 @@ browserDownloadFailed:
 browserDownloadPageClosed:
   message: "its page was closed"
   description: "Why a download ended early; follows browserDownloadFailed."
+browserLoadFailed:
+  message: "This page could not be loaded"
+  description: "Title in place of a page; its address and the system's reason follow."
+browserRecentPages:
+  message: "Recent pages"
+  description: "Names the list under the address of the browser."
+browserForgetPage:
+  message: "Forget this page"
+  description: "Takes a page off the list of recent ones."
 browserDownloadsHeld:
   message: "{address} wants to download more files"
   description: "A page gave several files already; the message has an Allow button."

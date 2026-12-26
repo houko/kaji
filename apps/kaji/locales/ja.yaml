@@ -4875,6 +4875,12 @@ browserDownloadFailed:
   message: "{name} をダウンロードできませんでした: {error}"
 browserDownloadPageClosed:
   message: "ページが閉じられました"
+browserLoadFailed:
+  message: "このページを読み込めませんでした"
+browserRecentPages:
+  message: "最近のページ"
+browserForgetPage:
+  message: "このページを履歴から削除"
 browserDownloadsHeld:
   message: "{address} がさらにファイルをダウンロードしようとしています"
 browserDownloadsAllow:
