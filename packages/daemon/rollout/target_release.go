@@ -166,9 +166,9 @@ func (t *Release) publish(ctx context.Context, b Build) (*github.RepositoryRelea
 	return rel, err
 }
 
-// carry copies the desktop files of the latest release to dir, because each release has to hold them, and returns their versions.
+// carry copies the desktop files of the latest release to dir, because each release has to hold them, and returns their versions. They seldom change, and GitHub can take many minutes to send a big file that was uploaded only just now, so a copy stays here.
 func (t *Release) carry(ctx context.Context, b Build, dir string) (string, error) {
-	return script(ctx, t.source.repo(), b.Commit, "carry-desktop.sh", []string{"GITHUB_REPOSITORY=" + t.owner + "/" + t.repo}, "", dir)
+	return script(ctx, t.source.repo(), b.Commit, "carry-desktop.sh", []string{"GITHUB_REPOSITORY=" + t.owner + "/" + t.repo, "CARRY_CACHE=" + filepath.Join(t.source.Dir, "carried")}, "", dir)
 }
 
 // Promote turns the prerelease of b into a full release. It becomes the latest one, to which daemons update themselves, unless a newer one is out already.
