@@ -4,6 +4,8 @@
 
 Agents you manage are now called sessions.
 
+- Computers can carry labels and taints that decide which automatic work they get, swarm tasks can ask for CPU, memory and priority, failed swarm workers try again by themselves, `kaji swarm status` and `kaji swarm events` show what happens, and workspace cleanup can remove the worktrees of finished workers.
+- Add project > GitHub signs a computer in to GitHub, lists and searches your repositories and imports one into a folder that Kaji chooses; `kaji project import`, `repos` and `github login` do the same on the command line, and `kaji project sync` brings a project to another connected computer.
 - Settings > Models & permissions > Backup models lists models that go on with a turn when its own model stops, such as with a used-up quota or a refused login, and the conversation says which one took over and why.
 - MCP servers can be set once for all sessions, or for those of one project, whatever their agent: Settings > MCP servers, a project's settings and `kaji mcp` add, test and switch them.
 - When you open a session that was quiet for five minutes, one or two sentences say where it stands; Settings > Models switches this off, and `kaji session inspect` shows it too.
@@ -16,12 +18,15 @@ Agents you manage are now called sessions.
 - What you open and manage is now called a session instead of an agent, in the app and on the command line, where `kaji session` replaces `kaji agent`.
 - This version cannot open the data of earlier versions: start with a new Kaji folder and pair your devices again.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
+- `kaji open` on a folder that is already open goes back to its workspace instead of adding another one.
 - Pictures you attach show as thumbnails in the composer as well, and open in full.
 - Workspaces at work keep their places in the sidebar and on Home: the one that started last is on top.
 - Turning off "Press Enter to send" in Settings takes effect: Return starts a new line in every composer of the desktop app, and Command+Return or Ctrl+Return sends.
 - Command+Return and Ctrl+Return deny an open permission request with the text as the reason, like Return, instead of sending the text as a message.
 - After the daemon updates itself, the installed `kaji` command runs as the same version, and `kaji daemon status` shows one version instead of two.
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
+- The `/status` page charts the last half hour of each computer, says with numbers why one gets no automatic tasks, and can be filtered, sorted and searched in light and dark, on a phone too.
+- A computer with a CPU or memory limit of 10% or less takes automatic tasks again after it once reached that limit.
 - Editing a queued message puts it ahead of what you have already typed.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
 - A turn you stop says after how long it was stopped, and one cut off because Kaji quit unexpectedly says so instead of seeming to run on.
@@ -69,6 +74,7 @@ Agents you manage are now called sessions.
 - On phones, a conversation also shows where it stands after a break, a rule it proposes for the project and in your language when it tries again, and "Always allow" can cover one command instead of the whole tool.
 - A turn that makes the same call 20 times in a row with the same result is stopped instead of running on; `turn_repeat_calls` in the daemon's settings changes the number, and 0 turns it off.
 - "Send later" in the Send menu keeps a message and sends it to the session at the time you choose, even with the app closed; `kaji session later` does the same on the command line.
+- Files shows PDFs, plays videos and sounds, and lists what a zip archive holds, also for large files on another computer.
 
 ### Connected computers
 
@@ -108,6 +114,7 @@ Agents you manage are now called sessions.
 - Remote desktop also shows and operates the Android phones, tablets and emulators attached to the computer, and so can sessions that may use it.
 - On a Mac with Xcode, remote desktop and the sessions that may use it also show and operate the iOS simulators that run.
 - Settings show the values of the selected host and keep edits for one host from being saved on another; until a host has answered they show a dash and say why.
+- Kaji gives back the memory that opening the 3D office takes, about 4 GB on a Mac, as soon as the office is on the screen.
 
 ## 0.1.1 - 2026-12-25
 

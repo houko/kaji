@@ -35,8 +35,8 @@ func TestSessionCommandsHaveNoAgentNames(t *testing.T) {
 		}
 	}
 	walk(root)
-	if found != 17 {
-		t.Errorf("%d commands take a session flag, want 17", found)
+	if found != 18 {
+		t.Errorf("%d commands take a session flag, want 18", found)
 	}
 }
 

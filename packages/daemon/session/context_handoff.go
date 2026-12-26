@@ -277,11 +277,11 @@ func measureHandoffEntry(item *protocol.TimelineItem) (n int, cached string, ok 
 			baseLen += 3 + toolOutcomeLen(label, hasExit, exitVal) // " (" + outcome + ")"
 		}
 		return baseLen, "", true
-	case protocol.TimelineError, protocol.TimelineGoalTurn, protocol.TimelineGoalAchieved:
+	default:
+		// handoffEntryText decides which other rows a handoff has, so that a kind it learns is not missing here.
 		s := handoffEntryText(*item)
 		return len(s), s, s != ""
 	}
-	return 0, "", false
 }
 
 // writeMeasuredHandoffEntry writes the exact text measured by measureHandoffEntry directly into b.

@@ -74,7 +74,7 @@ func TestCLIContract(t *testing.T) {
 		t.Errorf("open: got %v, want the daemon's refusal", err)
 	}
 
-	for _, args := range [][]string{{"heartbeat", "ls"}, {"permit", "ls"}, {"workflow", "ls"}, {"script", "ls", "--cwd", dir}, {"studio", "ls"}} {
+	for _, args := range [][]string{{"heartbeat", "ls"}, {"permit", "ls"}, {"workflow", "ls"}, {"script", "ls", "--cwd", dir}, {"studio", "ls"}, {"swarm", "status"}, {"swarm", "events"}} {
 		if out := strings.TrimSpace(runCLICapture(t, d.Addr(), args...)); out != "[]" {
 			t.Errorf("kaji %v: an empty list prints %s", args, out)
 		}
@@ -267,7 +267,9 @@ func TestOpenLeavesOtherAppsAlone(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	var done map[string]string
+	// Opening it again goes back to the same workspace.
 	c.run(&done, "open", dir)
+	c.run(&done, "open", dir+string(filepath.Separator))
 	if args, err := os.ReadFile(called); err == nil {
 		t.Fatalf("the directory was handed to an app: open %s", args)
 	}

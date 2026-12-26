@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -21,7 +23,7 @@ func NewOpenCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "open [path]",
 		Short: "Open a directory in the Kaji desktop app or register a workspace",
-		Long:  "Register a directory as a workspace and open it in the Kaji desktop app. When --host, --home, --app or the environment chooses the daemon, only a running app that uses that daemon opens the directory.",
+		Long:  "Open a directory in the Kaji desktop app, registering it as a workspace if none has it. When --host, --home, --app or the environment chooses the daemon, only a running app that uses that daemon opens the directory.",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			target := ""
@@ -39,8 +41,14 @@ func NewOpenCmd() *cobra.Command {
 			if dialErr == nil {
 				defer cl.Close()
 				// The daemon may run on another computer, so it decides whether the directory exists.
-				if _, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: abs}); err != nil {
+				list, err := cl.ListWorkspaces(ctx, false)
+				if err != nil {
 					return err
+				}
+				if !slices.ContainsFunc(list, func(w protocol.Workspace) bool { return filepath.Clean(w.Cwd) == filepath.Clean(abs) }) {
+					if _, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: abs}); err != nil {
+						return err
+					}
 				}
 			} else if st, err := os.Stat(abs); err != nil {
 				return err
