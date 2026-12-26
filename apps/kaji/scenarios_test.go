@@ -265,6 +265,7 @@ func TestKajiMobileSettingsPages(t *testing.T)            { mobile.MobileSetting
 func TestKajiMobileLiveActivitySettings(t *testing.T)     { mobile.MobileLiveActivitySettings(t) }
 func TestKajiMobilePairingAnswers(t *testing.T)           { mobile.MobilePairingAnswers(t) }
 func TestKajiMobileHostsTab(t *testing.T)                 { mobile.MobileHostsTab(t) }
+func TestKajiMobileTwoColumns(t *testing.T)               { mobile.MobileTwoColumns(t) }
 func TestKajiMobileHostSwitch(t *testing.T)               { mobile.MobileHostSwitch(t) }
 
 func TestKajiTaskFamily(t *testing.T)             { navigation.TaskFamily(t) }
