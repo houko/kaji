@@ -143,6 +143,26 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						},
 					},
+					core.Show{
+						When: rd.CanSharp.Get,
+						Then: func(cx *core.Scope) core.Node {
+							return motion.Menu{
+								TestID:    "remote-desktop-options",
+								LabelFunc: func() string { return locales.RemoteDesktopOptions(cx) },
+								Align:     core.AlignEnd,
+								Face:      remoteRoundFace(cx, lucide.SlidersHorizontal),
+								Children: []core.Node{
+									motion.MenuItem{
+										TestID:          "remote-desktop-sharp",
+										TextFunc:        func() string { return locales.RemoteDesktopSharp(cx) },
+										Checked:         rd.Sharp.Get,
+										NoCloseOnSelect: true,
+										OnSelect:        func() { _ = rd.Sharp.Set(!rd.Sharp.GetUntracked()) },
+									},
+								},
+							}
+						},
+					},
 				},
 			},
 			core.Show{
@@ -282,6 +302,13 @@ func remoteRoundButton(cx *core.Scope, testID string, icon func() *core.SVG, lab
 		LabelFunc: label,
 		Style:     core.Style{Transition: motion.Feedback, Active: &core.Style{Opacity: core.Alpha(0.78)}},
 		OnPress:   func(core.PressEvent) { press() },
+		Children:  []core.Node{remoteRoundFace(cx, icon)},
+	}
+}
+
+// remoteRoundFace is the look of a round button on the remote view.
+func remoteRoundFace(cx *core.Scope, icon func() *core.SVG) core.Node {
+	return core.View{
 		StyleFunc: func() core.Style {
 			c := remoteTheme(cx)
 			return core.Style{Width: core.Pt(34), Height: core.Pt(34), CornerRadius: 17, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline,

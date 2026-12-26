@@ -159,6 +159,24 @@ func RemoteDesktopVideoFromPhone(t *testing.T) {
 		t.Fatalf("%d video sessions after a change of theme, want the same one", n)
 	}
 
+	// The session starts out as the user left the switch, off at first, and turning it on tells the host in the same session.
+	ui.Press("id:remote-desktop-options")
+	ui.WaitFor("id:remote-desktop-sharp", 3*time.Second)
+	if app.RemoteDesktop.Sharp.GetUntracked() {
+		t.Fatal("the picture stays sharp before anyone asked for it")
+	}
+	ui.Press("id:remote-desktop-sharp")
+	ui.Settle()
+	ui.Screenshot("remote-desktop-options-phone")
+	if !app.RemoteDesktop.Sharp.GetUntracked() {
+		t.Fatal("the switch does nothing")
+	}
+	ui.Key("escape")
+	ui.WaitForGone("id:remote-desktop-sharp", 3*time.Second)
+	if n := sessions.Load(); n != 1 {
+		t.Fatalf("%d video sessions after the switch, want the same one", n)
+	}
+
 	// Input arrives in order, so the taps are all in once the text after them is.
 	ui.Post(func() {
 		app.RemoteDesktop.Send(protocol.RemoteDesktopInput{Kind: protocol.RemoteInputText, Text: "tapped"})
