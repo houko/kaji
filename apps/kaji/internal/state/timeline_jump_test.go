@@ -3,6 +3,7 @@ package state
 import (
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -11,7 +12,7 @@ func TestJumpReadsBackToTheMessage(t *testing.T) {
 	jump := func(t *testing.T, target int64, pages ...[]protocol.TimelineRow) (revealed int64, toasts int) {
 		t.Helper()
 		s, d, q := newPromptTestState(t)
-		s.tsync = newTimelineSync()
+		s.tsync, s.timelines = newTimelineSync(), map[string]*core.Signal[[]protocol.TimelineRow]{}
 		s.tsync.windows["se-1"] = &timelineWindow{epoch: 1, endSeq: 12}
 		s.TimelineSignal("se-1").Set(seqRows(11, 12))
 		view := s.TimelineView("se-1")
