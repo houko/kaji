@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 var (
@@ -23,12 +24,17 @@ var (
 	seededContent = regexp.MustCompile(`^(?:\S+\x{2060}\x{FFFC})?(Draft the release notes|Reproduces incoming bugs|Localised everywhere\.|Analysis for |Received prompt: |Workspace root: |// Ready for follow-up)`)
 )
 
-// untranslated returns the visible texts, accessibility labels and placeholders that read as English prose in a CJK locale (two or more words and no CJK character), less the seeded content.
+// signInCommand reports whether s is what a user types to sign in to a forge, which Settings shows while its command-line tool is not signed in, as in a scenario's own home.
+func signInCommand(s string) bool {
+	return slices.ContainsFunc(protocol.ForgeDefinitions, func(d protocol.ForgeDefinition) bool { return s == d.SignInCommand })
+}
+
+// untranslated returns the visible texts, accessibility labels and placeholders that read as English prose in a CJK locale (two or more words and no CJK character), less the seeded content and commands.
 func untranslated(app *nsgotest.App) []string {
 	var out []string
 	add := func(s string) {
 		s = strings.TrimSpace(s)
-		if s == "" || cjk.MatchString(s) || !englishPhrase.MatchString(s) || seededContent.MatchString(s) || slices.Contains(out, s) {
+		if s == "" || cjk.MatchString(s) || !englishPhrase.MatchString(s) || seededContent.MatchString(s) || signInCommand(s) || slices.Contains(out, s) {
 			return
 		}
 		out = append(out, s)
