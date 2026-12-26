@@ -599,10 +599,11 @@ type AppState struct {
 	retrySeq             uint64        // the dial whose next try waits for its time, while it equals reconnectSeq
 	directoryLimit       time.Duration // how long the directory and the workspaces may each take to arrive in a refresh
 	refreshRetry         refreshRetry
-	launchMu             sync.Mutex // held while this computer's daemon starts
-	launchedURL          string     // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
-	shownDial            uint64     // the dial the connection's status is about (UI goroutine)
-	connStopped          bool       // the last dial failed and is not tried again by itself (UI goroutine)
+	launchMu             sync.Mutex    // held while this computer's daemon starts
+	launched             chan struct{} // tells WatchHostDaemon that launchLocalDaemon found a daemon
+	launchedURL          string        // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
+	shownDial            uint64        // the dial the connection's status is about (UI goroutine)
+	connStopped          bool          // the last dial failed and is not tried again by itself (UI goroutine)
 	// localNetworkOK records that Local Network access was granted in this run, so later connections skip asking.
 	localNetworkOK bool
 	// scheduleRunsFor is the schedule whose history ScheduleRuns shows, and scheduleRunsSeq the newest load of it, so an older reply never replaces a newer one.
@@ -843,6 +844,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		timelines:            make(map[string]*core.Signal[[]protocol.TimelineRow]),
 		tsync:                newTimelineSync(),
 		directoryLimit:       30 * time.Second,
+		launched:             make(chan struct{}, 1),
 		liveTerms:            make(map[string]*LiveTerminal),
 		attachingTerms:       make(map[string]bool),
 		pendingReattachTerms: make(map[string]struct{}),
@@ -1223,7 +1225,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 
 	// Pick up a changed local listen address after an out-of-band CLI swap/restart.
 	if host.IsLocal && host.URL != "" && s.opts.DaemonURL == "" && attempt > 0 {
-		if fresh := localdaemon.Running(s.opts.LocalHomeDir); fresh != "" && fresh != host.URL {
+		if fresh := localdaemon.Running(s.DaemonHome()); fresh != "" && fresh != host.URL {
 			host.URL = fresh
 			s.Scope.Post(func() {
 				hosts := append([]HostEntry(nil), s.Hosts.GetUntracked()...)

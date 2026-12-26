@@ -8,23 +8,24 @@ Kaji lets you run AI coding agents on your computer or a remote host. Follow the
 
 ## Install Kaji
 
+Kaji supports Linux, macOS and iOS. Linux runs the daemon and the CLI, macOS also has the desktop app, and an iPhone or iPad connects to a computer that runs Kaji, see [Pair a phone](#pair-a-phone).
+
 The desktop app includes the CLI and manages a local daemon for you. Choose the standalone CLI only if you want to run Kaji from a terminal without installing the app.
 
 | Platform | Desktop app | Standalone CLI ([latest release](https://github.com/yldm-ai/kaji/releases/latest)) |
 | --- | --- | --- |
 | macOS · Apple silicon | [DMG](https://kaji.yldm.ai/download) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-darwin-arm64) |
-| Windows · x64 | [Setup EXE](https://kaji.yldm.ai/download) | [kaji-cli.exe](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-windows-amd64.exe) |
 | macOS · Intel | None | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-darwin-amd64) |
 | Linux · x64 | None, [run the daemon](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-linux-amd64) |
 | Linux · arm64 | None, [run the daemon](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-linux-arm64) |
 
-On macOS, open the signed and notarized DMG and drag Kaji to Applications. On Windows, run the installer. The installer has no Authenticode signature, so Windows may show an unknown publisher.
+On macOS, open the signed and notarized DMG and drag Kaji to Applications.
 
-To check a standalone CLI download, run `chmod +x kaji-cli && ./kaji-cli version --json` on macOS or Linux, or `.\kaji-cli.exe version --json` in PowerShell on Windows.
+To check a standalone CLI download, run `chmod +x kaji-cli && ./kaji-cli version --json` on macOS or Linux.
 
 ### Linux
 
-Kaji has no desktop app for Linux. A Linux computer runs the daemon and your sessions, and you work with it from Kaji on a Mac or Windows PC. The easiest way is to install it [over SSH](#another-computer-over-ssh) from there. To install it on the Linux computer itself, put `kaji-cli` in `~/.local/bin`, make it executable and run `kaji-cli daemon service install`. `kaji-cli daemon pair` then prints a link that connects another computer.
+Kaji has no desktop app for Linux. A Linux computer runs the daemon and your sessions, and you work with it from Kaji on a Mac. The easiest way is to install it [over SSH](#another-computer-over-ssh) from there. To install it on the Linux computer itself, put `kaji-cli` in `~/.local/bin`, make it executable and run `kaji-cli daemon service install`. `kaji-cli daemon pair` then prints a link that connects another computer.
 
 The daemon updates itself, see [Updates](#standalone-daemons).
 
@@ -43,7 +44,7 @@ providers:
 
 ### Another computer through an AnyTLS server
 
-If your home network already has an [AnyTLS](https://github.com/anytls/anytls-go) server, such as sing-box, Kaji reaches the computers behind it by itself, without a system VPN or another app on the phone. The daemon has to listen on an address that the server can reach (`kaji-cli onboard --listen 192.168.1.10:6767`).
+If your home network already has an [AnyTLS](https://github.com/anytls/anytls-go) server, such as sing-box, Kaji reaches the computers behind it by itself, without a system VPN or another app on the phone. The daemon has to listen on an address that the server can reach (`kaji-cli onboard --listen 192.168.1.10:6767`). Every client that is not on the daemon's own computer has to be paired or use the daemon's password.
 
 On that computer, `kaji-cli daemon pair --anytls -` reads the link of your server from standard input, `anytls://password@home.example.com:8443/?daemon=192.168.1.10:6767`, and prints a QR code. Scan it with the phone and the computer stays connected wherever you are. The code holds the AnyTLS password, so show it only to your own devices. You can also choose **AnyTLS** when you add a computer in the app and fill in the server, its password and the computer's address.
 
@@ -106,8 +107,11 @@ kaji cloud destroy <node>
 - Nothing is created before you accept its hourly price. `create` shows it and asks. In a script, pass `--max-hourly "0.20 USD"`, or use `kaji cloud quote` and `kaji cloud approve`. Disk and traffic can cost extra, and Volcengine does not tell its price.
 - Every provider has its own daily budget of 30 USD by default, and `kaji cloud list` shows each one. A node is refused if the provider's nodes could then cost more, today or on a full day. The budget counts the list price of machines by UTC day; disks, addresses, traffic and nodes without a price in USD are not in it.
 - Google Cloud needs the Compute Engine and Cloud Billing APIs enabled in the project. Without the second one, prices are unknown.
-- At AWS and Google Cloud a node comes with EveryAPI, Claude Code, Codex, Antigravity, gh, git and the tools of the project's language; see [images](#cloud-node-images). `--repo` clones a repository there, and `--setup` runs your shell script on the node before it takes work.
+- At AWS and Google Cloud a node comes with EveryAPI, Claude Code, Codex, Antigravity, gh, git and the tools of the project's language; see [images](#cloud-node-images). `--repo` clones a repository there, and `--setup`, or `cloud_pool.setup_file` for every node, runs your shell script on the node before it takes work.
 - Each node with these tools gets an EveryAPI token of its own, made with the `everyapi` CLI that is signed in on the daemon's computer. The token works only from the node's address, spends at most 50 USD (`cloud.<provider>.everyapi_quota_usd`, 0 for none), ends after 90 days and is revoked with the node. Your account's sign-in never goes to a node.
+- A node takes work once at least one agent works on it (`cloud_pool.providers`, the three of EveryAPI by default), and is destroyed with the reason when none does. `kaji cloud list` shows what a ready node lacks.
+- For its GitHub repositories each node gets deploy keys of its own, which are removed with it. This needs `gh`, signed in on the daemon's computer with the right to administer them. List private dependencies in `cloud_pool.projects`, which every node clones. Nodes can push but not open pull requests.
+- `--exclusive` keeps automatic placement off a node, for heavy or untrusted work.
 - A node stays while it runs a session, script or terminal, has an active schedule, or holds changes, commits or stashes that exist nowhere else. Its session history is destroyed with it.
 - **Only a running daemon destroys its idle nodes.** While it is off, or cannot reach a node, the machine goes on costing money. `--idle never` turns the automatic destruction off.
 - SSH on the node is open to the internet and accepts only the daemon's key. Alibaba Cloud, Tencent Cloud and Volcengine use a security group of yours (`--security-group`), which has to allow port 22 from the daemon. Alibaba Cloud and Volcengine also need a `--subnet`.
@@ -173,8 +177,31 @@ kaji cluster load                                           # load and free slot
 
 - A host gets work only if it has every label the work selects, with the same value, and if the work tolerates each of its taints. `--toleration team` accepts the taint `team` with any value, and `--toleration '*'` accepts every taint.
 - Work that no host can match fails at once and says which label or taint is in the way. When a host that matches is only busy, the work waits for it for up to 30 seconds, or up to 5 minutes while a host is held back by its CPU only.
+- While work waits, the command says for what. If the daemon is replaced by an update meanwhile, the command goes on with the new one.
 - Taints do not limit what you start on a host by choosing it yourself.
+- How many sessions a host can start is worked out from what is free now, whatever uses the rest, and what one session is expected to take: `placement.session_cores`, `placement.session_memory_gb` and `placement.session_disk_gb`.
 - A host without the project clones it first, with its own access to the repository. If it cannot, the work goes to the next host.
+
+### Finished sessions
+
+`kaji-cli ls`, the status page and the control page say for each session what it is waiting for:
+
+| State | The session |
+| --- | --- |
+| `running` | works on a turn |
+| `needs_input` | asked a question or for a permission |
+| `waiting_input` | goes on only when you say so: it has no message yet, its goal is paused or blocked, it stopped at a limit, or it proposed a move or a project rule |
+| `waiting`, `waiting_reset` | goes on by itself, after its subagents, a lock, a later message or the reset of a usage limit |
+| `failed` | ended its turn with an error |
+| `done`, `closed` | has nothing left to do, and is left out of the counts of active sessions |
+| `archived` | is out of the list; `kaji-cli search` still finds it |
+
+A session that has been done for 24 hours is archived. One with uncommitted changes, commits on no remote, an open pull request or an unmerged branch stays, and the list says why, as in `done, kept: 2 commits on no remote`. Pinned and snoozed workspaces, side chats, bots and sessions that a schedule or another session comes back to are left alone.
+
+```bash
+kaji-cli daemon config set archive_finished_after 3d    # another time; off for never
+kaji-cli session archive --undo <session-id>            # brings one back; so does a message to it
+```
 
 ### Event webhook
 
@@ -191,13 +218,14 @@ kaji-cli daemon config set event_webhook.events '[session.idle, session.failed]'
 | `session.started` | a turn starts |
 | `session.finished`, `session.failed` | a turn ends; `turn.outcome` is `completed`, `canceled` or `failed`, and `turn.continues` says that another turn or a compaction of the context follows at once. If nothing comes after that compaction, the turn is reported once more, with the same `turn.id` and without `turn.continues` |
 | `session.idle` | the session has nothing left to do, with no queued message and nothing it waits for |
-| `session.state` | the session's `state` changes: `running`, `needs_input`, `waiting`, `waiting_reset`, `failed`, `idle`, `closed` or `archived`. With `needs_input`, `needsInputSince` says when the oldest open request was made |
+| `session.state` | the session's `state` changes: `running`, `needs_input`, `waiting`, `waiting_reset`, `failed`, `waiting_input`, `done`, `closed` or `archived` ([what they mean](#finished-sessions)); `session.kept` says why a finished session is not archived. With `needs_input`, `needsInputSince` says when the oldest open request was made |
 | `host.pressure` | the machine runs short of CPU, memory or disk, or no longer does; `host.level` is `warning`, `severe` or `none`. Needs `host_pressure_warnings`, which is on by default |
-| `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in |
+| `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed`, `pr.conflict` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in |
+| `rollout.done`, `rollout.failed` | a `kaji rollout` that runs on this computer reached every node, or was given up; `rollout` has the `commit`, the `version`, the `error` and what happened on each of the `nodes` |
 
 `session.parentSessionId` names the session that started a worker. Events carry titles, IDs and error messages, but no conversation text.
 
-Events arrive one at a time and in order. One that fails is tried up to five times, and `id` stays the same. `sequence` counts up from 1 at each start of the daemon, so a gap means that events were lost: read the current state with `kaji-cli ls` then. With a secret, `X-Webhook-Signature` is `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`. That is the generic HMAC preset of Kaji's own webhook triggers, so another Kaji can receive the events.
+Events arrive one at a time and in order. While the receiver cannot be reached they wait for up to a day, also over a restart of the daemon, and are tried at least every 15 seconds or so. An event that the receiver answers with status 408, 429 or 5xx is tried up to five times, and one that it refuses with another status is not tried again. `id` stays the same, also in the header `X-Webhook-Id`, so a receiver that keeps the IDs it has seen can leave a repeated delivery out; `X-Webhook-Event` has the type. `sequence` counts up from 1 at each start of the daemon, so a gap means that events were lost: read the current state with `kaji-cli ls` then. With a secret, `X-Webhook-Signature` is `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`. That is the generic HMAC preset of Kaji's own webhook triggers, so another Kaji can receive the events.
 
 ### Control center
 
@@ -213,7 +241,11 @@ kaji-cli daemon config set control_center.pressure_after 10m          # optional
 kaji-cli daemon config set control_center.pressure_level warning      # optional: severe without it
 kaji-cli daemon config set control_center.offline_after 1m            # optional: 15s without it
 kaji-cli daemon config set control_center.events '[session.question]' # optional: the events below without it
+kaji-cli control test                                                 # sends a sample and shows what the receiver answers
+kaji-cli control test --event pr.merged                               # a sample of one type, with "test": true
 ```
+
+A changed setting applies at once. `kaji-cli control status` shows the last delivery, how many events wait and why the last attempt failed.
 
 The webhook works as the [event webhook](#event-webhook) does, which stays separate and reports on its own daemon only. Each event also has `serverId` and `hostName` of the daemon it is from, and `taskKey` when its session works on a registered task. These are sent at once:
 
@@ -221,13 +253,14 @@ The webhook works as the [event webhook](#event-webhook) does, which stays separ
 | --- | --- |
 | `session.idle` | a session is done; its `state` is `done` |
 | `session.failed` | a turn failed and nothing follows it by itself |
-| `session.question` | a session waits for a permission or an answer |
+| `session.question` | a session waits for a permission or an answer (`state` is `needs_input`), or came to a stop, for example at a limit, and has waited for you for 15 seconds (`waiting_input`) |
 | `session.stuck` | a session has waited for the same answer for `needs_input_after`; sent once for each request, whatever `control_center.events` lists |
 | `host.offline`, `host.online` | a host has been away for `offline_after`, or is back |
-| `host.pressure` | a host has been at `pressure_level` for `pressure_after`, and later when it has been below it for as long. Shorter changes are not sent |
-| `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in, on any of the hosts |
+| `host.pressure` | a host has been at `pressure_level` for `pressure_after`, and later when it has been below it for as long. Shorter changes are not sent. A disk that runs low (under 5 GB free, `warning`) is sent at once, and again when it gets `severe` (under 1 GB) |
+| `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed`, `pr.conflict` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in, on any of the hosts |
+| `rollout.done`, `rollout.failed` | a `kaji rollout` that runs on the control center or one of the hosts ended |
 
-The control center calls a session `done` where the event webhook of a daemon says `idle`. `control_center.events` can also name every event of the event webhook. `control.digest` is sent at each interval: `digest.tasks` has every registered task with its state, host and ETA, and `overdue` when the ETA has passed, `digest.needsInput` has every session that waits for an answer with its `ageSeconds` and whether it is `stuck`, the longest wait first, `digest.pullRequests` has the pull request events since the last periodic digest, and `digest.hosts` counts the sessions of each host by state. A digest that says nothing new is left out unless a session waits for an answer; `digest_unchanged: true` sends it anyway, as a sign of life. What happens on a host during a short loss of the link is sent when it is back. Events are not kept while the control center itself is down; the next digest shows the current state.
+`control_center.events` can also name every event of the event webhook. `control.digest` is sent at each interval: `digest.tasks` has every registered task with its state, host and ETA, and `overdue` when the ETA has passed, `digest.needsInput` has every session that waits for an answer with its `ageSeconds` and whether it is `stuck`, the longest wait first, `digest.pullRequests` has the pull request events since the last periodic digest, and `digest.hosts` counts the sessions of each host by state, without the finished ones. A digest that says nothing new is left out unless a session waits for an answer; `digest_unchanged: true` sends it anyway, as a sign of life. What happens on a host during a short loss of the link is sent when it is back. After a restart of the control center itself, the sessions that are in another state than before are reported then, unless it was down for more than three days.
 
 A task is registered under a key of your choice, such as an issue ID, and starts one session however often it is given out:
 
@@ -240,11 +273,11 @@ kaji-cli control status                                                         
 kaji-cli control digest --send                                                                    # the digest now
 ```
 
-The key is free again once its session is archived. A task follows its session when that moves to another host.
+The key is free again once somebody archives its session; the daemon archiving a finished one keeps it. A task follows its session when that moves to another host.
 
 #### Pull requests
 
-The control center, and a daemon whose event webhook takes these events, watch the GitHub repositories of all sessions that are not archived, on every host. Nothing has to be set up on GitHub. An event is sent about half a minute after it happened:
+The control center, and a daemon whose event webhook takes these events, watch the GitHub repositories of all sessions that are not archived, on every host. Nothing has to be set up on GitHub. An event is sent about half a minute after it happened, and within seconds when a turn of a session in that repository has just ended:
 
 | Event | Sent when |
 | --- | --- |
@@ -252,6 +285,7 @@ The control center, and a daemon whose event webhook takes these events, watch t
 | `pr.merged`, `pr.closed` | it is merged, or closed without a merge. `pr.merged` is also sent for a merge request on another forge that a session opened, with its `url` and `number` only |
 | `pr.review_requested` | somebody new is asked for a review; `pullRequest.reviewers` names them |
 | `pr.checks_failed` | the first check fails on its newest commit; `pullRequest.failedChecks` lists what has failed by then. It is sent again for a new commit, and when a rerun fails |
+| `pr.conflict` | it can no longer be merged without solving conflicts, by its own change or because another pull request was merged. It is sent again when the next conflict comes after this one was solved |
 
 `pullRequest` has the `projectPath` (owner/name), `number`, `title`, `url`, `state`, `author`, `branch`, `baseBranch` and `headSha`. `session`, `serverId` and `taskKey` name the session that opened the pull request or has its branch checked out, when one is known. Title and branch are written by whoever opened the pull request, so a manager agent should not take them as instructions.
 
@@ -286,7 +320,7 @@ kaji-cli daemon devices revoke <id>                             # takes a link b
 
 ### Updates
 
-In the desktop app, open **Settings → General → Software Updates** and choose **Check for updates**. With **Automatic** enabled, Kaji can also download a compatible CLI from the same release, verify its signed manifest and restart the local daemon once nothing would be interrupted. On macOS and Linux, running session turns and terminals live in processes of their own: they go on during the restart, and the next turn runs on the new version. On Windows, the restart waits until they end. The desktop window stays open during a backend update. Remote hosts update themselves, as described below. CLI binaries selected through `KAJI_CLI_PATH` are managed separately.
+In the desktop app, open **Settings → General → Software Updates** and choose **Check for updates**. With **Automatic** enabled, Kaji can also download a compatible CLI from the same release, verify its signed manifest and restart the local daemon once nothing would be interrupted. On macOS and Linux, running session turns and terminals live in processes of their own: they go on during the restart, and the next turn runs on the new version. The desktop window stays open during a backend update. Remote hosts update themselves, as described below. CLI binaries selected through `KAJI_CLI_PATH` are managed separately.
 
 `kaji daemon swap <binary>` and `kaji daemon upgrade --from <repo>` select a local daemon build for a home. The app keeps using it until the CLI it ships with is newer. `kaji daemon swap --bundled` returns to the daemon of the running app right away (macOS).
 
@@ -333,7 +367,7 @@ kaji daemon config set auto_update.enabled false
 kaji daemon config set auto_update.interval_minutes 60
 ```
 
-Only official releases update themselves: not a build of your own, the Docker image, a daemon pinned with `kaji daemon swap`, or a daemon on Windows. Public tunnel addresses of scripts close when the daemon changes. The balancer itself is updated the next time the service starts.
+Only official releases update themselves: not a build of your own, the Docker image or a daemon pinned with `kaji daemon swap`. Public tunnel addresses of scripts close when the daemon changes. The balancer itself is updated the next time the service starts.
 
 #### Rolling out merges without CI
 
@@ -354,7 +388,7 @@ kaji rollout status                    # the last rollout and what each host run
 5. When a daemon does not start, crashes or stops answering, its host goes back to the previous version, and the rollout stops. The remaining hosts keep what they have until the next merge or `kaji rollout now`. A host that already has the build keeps it.
 6. A build that becomes a release of Kaji is uploaded to GitHub now, after it worked on the hosts. The next merge does not wait for that.
 
-A host that is busy or out of reach is tried again every minute. Kaji is found in `~/.kaji/bin`, as a service, on the `PATH` or in `~/.local/bin`, and the home of the daemon that runs there is used. Hosts that were not added over SSH, have no Kaji, run Windows, are managed by the desktop app or are pinned with `kaji daemon swap` (unless you pass `--replace-pinned`) are left alone; `kaji rollout status` says why. Desktop apps are not built.
+A host that is busy or out of reach is tried again every minute. Kaji is found in `~/.kaji/bin`, as a service, on the `PATH` or in `~/.local/bin`, and the home of the daemon that runs there is used. Hosts that were not added over SSH, have no Kaji, are managed by the desktop app or are pinned with `kaji daemon swap` (unless you pass `--replace-pinned`) are left alone; `kaji rollout status` says why. Desktop apps are not built.
 
 By default each host receives the build over its SSH connection, and nobody else gets it. To let the hosts download it from a bucket, or to publish it, choose a target. `--target ssh`, `r2`, `github` or `release` overrides the setting for one command:
 
@@ -376,7 +410,7 @@ kaji rollout now --repo ~/src/kaji --target release
 
 - **R2**: the credentials are read from the environment or from the profile `AWS_PROFILE` names, never from Kaji's configuration. The builds are in the folder `kaji-rollout`, or `rollout.r2.prefix`.
 - **GitHub**: it uses the sign-in of `gh`, or `GH_TOKEN`. When you follow `yldm-ai/kaji`, each build is its next release, as described under Release, but the signing key is optional. **Without `NSGO_UPDATES_KEY` the release is the latest one and yet not signed**: your hosts get it from the computer that runs the rollout, other daemons report an update that they cannot install, and a computer that runs it cannot install Kaji over SSH on a host of another platform. When you follow a fork, or `rollout.github.repo` names another repository, each build is a development build there, in a prerelease with a tag that starts with `kaji-rollout-`.
-- **Release**: the build gets the next version number, such as `v0.2.0.171`, and is signed like a release of the workflow. The hosts receive it over SSH from the computer that built it, not from GitHub. Once at least one host runs it and none failed, it is uploaded, first as a prerelease `vX.Y.Z.BUILD`, which no updater sees, and becomes the latest release when all files are there. From then on **every daemon with automatic updates installs it**, also those of other users and the hosts that were busy or out of reach. The upload runs in the background: while it is slow or GitHub is out of reach, the hosts still get every merge, and it is tried again until it works. Versions that were replaced in the meantime are left out on GitHub. A build that fails on a host is never uploaded. A number that a host was offered is not used again. It needs a Mac or Linux computer, `gh`, write access to `yldm-ai/kaji` and the signing key. The desktop installers and the Windows command are those of the release before, and the commands for macOS are not signed with a Developer ID, so macOS may ask for permissions again.
+- **Release**: the build gets the next version number, such as `v0.2.0.171`, and is signed like a release of the workflow. The hosts receive it over SSH from the computer that built it, not from GitHub. Once at least one host runs it and none failed, it is uploaded, first as a prerelease `vX.Y.Z.BUILD`, which no updater sees, and becomes the latest release when all files are there. From then on **every daemon with automatic updates installs it**, also those of other users and the hosts that were busy or out of reach. The upload runs in the background: while it is slow or GitHub is out of reach, the hosts still get every merge, and it is tried again until it works. Versions that were replaced in the meantime are left out on GitHub. A build that fails on a host is never uploaded. A number that a host was offered is not used again. It needs a Mac or Linux computer, `gh`, write access to `yldm-ai/kaji` and the signing key. The desktop installer is that of the release before, and the commands for macOS are not signed with a Developer ID, so macOS may ask for permissions again.
 - With R2, or with GitHub for development builds, the hosts need `curl` or `wget` and no credentials: `kaji rollout` tells each host over SSH to download the build, with a link that expires. The host runs only a file with the SHA-256 it was told over SSH, so write access to the bucket or the release is not enough to change what it runs.
 - The local daemon takes the build from the disk. The newest three builds stay at the target, and nothing else there is removed. Official releases all stay.
 
@@ -391,7 +425,7 @@ Kaji collects no usage statistics. Crash reports are off until you turn on **Set
 
 A report holds the kind of error, the functions, source file names and lines of the stack, the app version, the system and the processor type. It never holds your code, prompts, terminal output, commands, environment values, file paths, project or host names, user name or the text of an error. As with any server, Sentry sees the IP address a report comes from. One run sends at most 20 reports and each kind once.
 
-Turning the setting off stops reports at once, including those waiting to be sent. `KAJI_CRASH_REPORTS=off` in the app's environment also turns them off, whatever the setting says. The daemon, the `kaji` command, the phone apps and builds made from source send none. The app keeps its crash logs on the computer either way, in `~/Library/Logs/dev.yldm.kaji/crashes` on macOS and `%LOCALAPPDATA%\dev.yldm.kaji\Logs\crashes` on Windows, and removes one after reporting it.
+Turning the setting off stops reports at once, including those waiting to be sent. `KAJI_CRASH_REPORTS=off` in the app's environment also turns them off, whatever the setting says. The daemon, the `kaji` command, the phone apps and builds made from source send none. The app keeps its crash logs on the computer either way, in `~/Library/Logs/dev.yldm.kaji/crashes`, and removes one after reporting it.
 
 ## Skyport
 
@@ -455,7 +489,7 @@ Run `python3 assets/studio/rebuild.py --sources-only` to verify source inputs. O
 
 ## Architecture
 
-Kaji is a native reimplementation of [Paseo](https://github.com/getpaseo/paseo) built in Go with [NSGo](https://github.com/nsgo-dev/nsgo). The project targets macOS, Windows, Linux, iOS, Android, Web and the CLI.
+Kaji is a native reimplementation of [Paseo](https://github.com/getpaseo/paseo) built in Go with [NSGo](https://github.com/nsgo-dev/nsgo). The project supports Linux, macOS and iOS.
 
 The Go workspace contains runnable apps (`apps/`) and shared libraries (`packages/`).
 
@@ -544,11 +578,11 @@ New versions reach daemons in one of two ways, and somebody starts both:
 A release builds the `kaji-cli` commands for macOS and Linux. The repository variable `KAJI_DESKTOP_TARGETS` lists the desktop apps to build as well, and desktop apps then offer the new version:
 
 ```sh
-gh variable set KAJI_DESKTOP_TARGETS --body macos_arm64,windows_x64   # both; or only one of them
-gh variable delete KAJI_DESKTOP_TARGETS                               # none
+gh variable set KAJI_DESKTOP_TARGETS --body macos_arm64   # the macOS app
+gh variable delete KAJI_DESKTOP_TARGETS                   # none
 ```
 
-A desktop app that is not built keeps the installer of the release before, which is attached to the new release again, so downloads and the update check of installed apps go on working. The Windows command is built only together with the Windows app.
+A desktop app that is not built keeps the installer of the release before, which is attached to the new release again, so downloads and the update check of installed apps go on working.
 
 When a release fails, nothing is published and all daemons stay as they are. If the cause needs a fix, merge it and run `gh workflow run release-on-main.yml` again. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main` and release again: daemons only move to higher versions.
 

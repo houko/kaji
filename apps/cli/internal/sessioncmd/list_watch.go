@@ -102,7 +102,7 @@ func listContent(sessions []protocol.SessionSnapshot) string {
 		a := &sessions[i]
 		b.WriteString(a.ID)
 		b.WriteByte(0)
-		b.WriteString(sessionState(*a))
+		b.WriteString(stateLabel(*a))
 		b.WriteByte(0)
 		b.WriteString(string(a.Activity))
 		b.WriteByte(0)

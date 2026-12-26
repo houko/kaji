@@ -4184,6 +4184,16 @@ explorerAttached:
   message: "Attached {name}"
 explorerDeleted:
   message: "Deleted {path}"
+explorerTrashed:
+  message: "Moved {path} to the trash"
+explorerRestored:
+  message: "Restored {path}"
+explorerToTrash:
+  message: "It goes to the trash."
+explorerToTrashOf:
+  message: "It goes to the trash of {host}."
+explorerNoTrash:
+  message: "It cannot go to the trash: {reason}"
 explorerRenamed:
   message: "Renamed to {path}"
 explorerFilterFiles:
@@ -4302,6 +4312,14 @@ schedulesPresetInterval:
   message: "Fixed interval"
 schedulesPresetEventOnly:
   message: "Only on events"
+schedulesPresetOnce:
+  message: "Once, at a set time"
+schedulesAt:
+  message: "Run at"
+schedulesOnceAt:
+  message: "Once · {time}"
+schedulesTimeLimit:
+  message: "Time limit per run"
 schedulesInterval:
   message: "Interval"
 schedulesTimezone:
@@ -4374,6 +4392,48 @@ schedulesWebhookSecretShown:
   message: "Already shown; rotating replaces it"
 schedulesWebhookCopied:
   message: "Copied"
+schedulesWebhookSenderSecret:
+  message: "From {sender}'s settings"
+schedulesWebhookSecretStored:
+  message: "Stored"
+schedulesDeliveries:
+  message: "Deliveries"
+schedulesDeliveriesNone:
+  message: "None in the last week"
+schedulesDeliveryTest:
+  message: "Send a test"
+schedulesWebhookTestLost:
+  message: "The test did not arrive: {reason}"
+schedulesDeliveryTestPassed:
+  message: "Test passed"
+schedulesDeliveryStarted:
+  message: "Started"
+schedulesDeliveryDuplicate:
+  message: "Repeated"
+schedulesDeliveryFiltered:
+  message: "Other event"
+schedulesDeliveryPaused:
+  message: "Paused"
+schedulesDeliveryPing:
+  message: "Checked"
+schedulesDeliveryRefused:
+  message: "Refused"
+schedulesRefusedNoSecret:
+  message: "The secret is missing"
+schedulesRefusedUnsigned:
+  message: "No signature"
+schedulesRefusedSignature:
+  message: "Signed with another secret"
+schedulesRefusedStale:
+  message: "Signed more than 5 minutes ago"
+schedulesRefusedTooLarge:
+  message: "Larger than 1 MB"
+schedulesRefusedRate:
+  message: "Too many deliveries"
+schedulesRefusedFull:
+  message: "Too many events are waiting"
+schedulesRefusedFailed:
+  message: "The run could not start"
 schedulesPRTrigger:
   message: "Pull request"
 schedulesPRChange:
@@ -4580,6 +4640,20 @@ quitGuardPressAgain:
   message: "Press {key} again to quit"
 quitGuardKeepDaemon:
   message: "Keep daemon & quit"
+daemonHome:
+  message: "Kaji home"
+daemonHomeElsewhere:
+  message: "This computer's daemon keeps its sessions in {home}"
+daemonHomeOwn:
+  message: "Use own home"
+daemonHomeOwnDetail:
+  message: "This app also has a home of its own, {home}"
+daemonElsewhereTitle:
+  message: "This app shows another daemon"
+daemonElsewhereDetail:
+  message: "This computer's daemon, which also runs the sessions started from the terminal and other computers, uses {home}. This app uses {current}."
+daemonElsewhereSwitch:
+  message: "Switch"
 daemonRunAsService:
   message: "Run as a login service"
 daemonRunAsServiceDetail:
@@ -6133,6 +6207,26 @@ botsSkillContentPlaceholder:
   message: Skill instructions (SKILL.md)...
 botsConnectorTargetPlaceholder:
   message: "#channel or org/repo"
+botsTelegramToken:
+  message: "Token from @BotFather"
+botsDiscordToken:
+  message: "Bot token from the Discord Developer Portal"
+botsChatOpen:
+  message: "Open in {service}"
+botsChatTarget:
+  message: "Chat ID, to answer in one chat only"
+botsChatHint:
+  message: "Write to {name} in {service}, or mention it in a group"
+botsChatConnecting:
+  message: "Connecting to {service}"
+botsConnectorRefused:
+  message: "{name} wants to ask"
+botsConnectorAllow:
+  message: "Allow"
+botsChatTokenRefused:
+  message: "{service} refused the token."
+botsChatTaken:
+  message: "Another program already receives the messages of this bot."
 botsAccessPrincipalPlaceholder:
   message: "U12345 or @username"
 botsAccessNamePlaceholder:
@@ -6559,6 +6653,8 @@ remoteDesktopDrag:
   message: "Drag"
 remoteDesktopOptions:
   message: "Picture options"
+remoteDesktopSound:
+  message: "Sound"
 remoteDesktopSharp:
   message: "Stay sharp on a slow connection"
 remoteDesktopPrivate:
@@ -6573,6 +6669,22 @@ remoteDesktopFit:
   message: "Fit the window in front to this screen"
 remoteDesktopKeyboard:
   message: "Keyboard"
+remoteDesktopUndo:
+  message: "Undo"
+remoteDesktopRedo:
+  message: "Redo"
+remoteDesktopCut:
+  message: "Cut"
+remoteDesktopCopy:
+  message: "Copy"
+remoteDesktopPaste:
+  message: "Paste"
+remoteDesktopSelectAll:
+  message: "Select all"
+remoteDesktopSwitchApp:
+  message: "Switch app"
+remoteDesktopSearch:
+  message: "Search"
 remoteDesktopDismiss:
   message: "Dismiss"
 remoteDesktopConnecting:
@@ -9228,11 +9340,11 @@ placementRestarting:
 placementFull:
   message: "No automatic tasks: {max} sessions run already"
 placementCPU:
-  message: "No automatic tasks: CPU is over {limit}"
+  message: "No automatic tasks: no CPU left below {limit}"
 placementMemory:
-  message: "No automatic tasks: memory is over {limit}"
+  message: "No automatic tasks: no memory left below {limit}"
 placementDisk:
-  message: "No automatic tasks: less than {size} of disk free"
+  message: "No automatic tasks: too little disk space, {size} must stay free"
 placementTainted:
   message: "Only tasks that tolerate the taints {taints}"
 placementNoLabel:
@@ -9245,6 +9357,10 @@ placementSessions:
   message: "{running} of {max} sessions"
 placementSlots:
   message: "Room for {count} more"
+placementNoAgents:
+  message: "No automatic tasks: no agent is ready; install one or sign in"
+placementNoGit:
+  message: "No automatic tasks: git is not installed"
 placementQueued:
   message: "{count} queued"
 placementOutdated:

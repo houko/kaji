@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -16,7 +17,8 @@ import (
 // protocol.SessionSnapshot, the fast codec automatically falls back to encoding/json.
 var (
 	workspaceCodecFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 41
-	sessionCodecFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 55 &&
+	sessionCodecFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 56 &&
+		reflect.TypeOf(protocol.SessionFinish{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
@@ -1104,6 +1106,7 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		a.Goal != nil ||
 		a.Limits != nil ||
 		a.MoveProposal != nil ||
+		(a.Finish != nil && a.Finish.Kept != nil) ||
 		laterMessagesHaveAttachments(a.LaterMessages) {
 		return dst, false
 	}
@@ -1273,7 +1276,38 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		dst = append(dst, `,"workFolder":`...)
 		dst = appendJSONString(dst, a.WorkFolder)
 	}
+	if a.Finish != nil {
+		dst = append(dst, `,"finish":{"at":`...)
+		if dst, ok = appendJSONTime(dst, a.Finish.At); !ok {
+			return dst, false
+		}
+		if a.Finish.AutoArchived {
+			dst = append(dst, `,"autoArchived":true`...)
+		}
+		dst = append(dst, '}')
+	}
 	return append(dst, '}'), true
+}
+
+// parseSessionFinishFast reads a finish as appendSessionSnapshotFast writes it and leaves every other form, such as one with Kept, to encoding/json.
+func parseSessionFinishFast(s string, i int, f *protocol.SessionFinish) (int, bool) {
+	const at, archived = `{"at":`, `,"autoArchived":true`
+	if !strings.HasPrefix(s[i:], at) {
+		return i, false
+	}
+	v, isNull, i, ok := parseJSONTimeValue(s, i+len(at))
+	if !ok || isNull {
+		return i, false
+	}
+	f.At = v
+	if strings.HasPrefix(s[i:], archived) {
+		f.AutoArchived = true
+		i += len(archived)
+	}
+	if i >= len(s) || s[i] != '}' {
+		return i, false
+	}
+	return i + 1, true
 }
 
 func parsePersistenceHandleFast(s string, i int, p *protocol.SessionPersistenceHandle) (int, bool) {
@@ -2402,6 +2436,14 @@ func parseSessionSnapshotFast(s string, dst *protocol.SessionSnapshot) bool {
 			if !isNull {
 				dst.WorkFolder = v
 			}
+			i = n
+		case "finish":
+			f := new(protocol.SessionFinish)
+			n, ok := parseSessionFinishFast(s, i, f)
+			if !ok {
+				return false
+			}
+			dst.Finish = f
 			i = n
 		default:
 			return false

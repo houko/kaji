@@ -35,6 +35,9 @@ type CloudNodeRecord struct {
 	TokenQuotaUSD  float64 `json:"tokenQuotaUsd,omitempty"`
 	TokenRequested bool    `json:"tokenRequested,omitempty"`
 	TokenDone      bool    `json:"tokenDone,omitempty"`
+	// DeployRepos lists, separated by spaces, the GitHub repositories that may hold a deploy key of the node; until they are removed the record stays. AddedLayers lists in the same way the image layers whose tools were installed for later work.
+	DeployRepos string `json:"deployRepos,omitempty"`
+	AddedLayers string `json:"addedLayers,omitempty"`
 	// Failure is why the node did not come up or was lost; it stays when the machine is gone.
 	Failure string `json:"failure,omitempty"`
 	// CheckedAt is the last answer about the node's activity.

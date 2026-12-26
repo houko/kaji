@@ -8,11 +8,13 @@ A manager behind the control center learned that a session was done, but of its 
 
 ## Decision
 
-`packages/daemon/repowatch` reads the pull requests of whole repositories, and the daemon turns what changed into the events `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested` and `pr.checks_failed`.
+`packages/daemon/repowatch` reads the pull requests of whole repositories, and the daemon turns what changed into the events `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed` and `pr.conflict`.
 
 - **The control center watches, not its hosts.** It takes the repositories from the sessions of all hosts, which now report `repository`, `branch` and `pullRequests` in `HookSession`. A repository in use on three hosts is read once, and there is nothing to deduplicate between hosts. A daemon that is no center watches for its own sessions, and only when its `event_webhook` takes one of the events. Without a receiver GitHub is not asked.
-- **REST with ETags.** One request per repository and interval lists the pull requests by last update, and an unchanged answer (304) is free. More pages are read back to the last update seen. The checks of an open pull request are two more conditional requests, for at most 20 of them in one read.
+- **REST with ETags.** One request per repository and interval lists the pull requests by last update, and an unchanged answer (304) is free. More pages are read back to the last update seen. The checks of an open pull request are two more conditional requests, and whether it can be merged is a third, for at most 20 pull requests in one read.
 - **The poller of `prwatch` paces it**, in an instance of its own: two requests at a time, exponential backoff for each repository, and a pause of all until the reset after a limit. Its quota is REST's, not the GraphQL one that the badges use, so the two do not pause each other. Below a fifth of the hourly quota the checks wait, below a twentieth everything does, because the user's other tools share it.
+- **The end of a turn asks for a read.** A session has most likely opened or merged a pull request then, so its repository is read within seconds (`Watcher.Soon`), at most every 5 seconds. The interval covers what happens elsewhere.
+- **A conflict is a transition.** `pr.conflict` is sent when GitHub said before that the pull request can be merged, or when it is new. GitHub works the answer out after it was asked, so an unknown one changes nothing. A conflict from before the watch is not sent.
 - **GitHub's clock decides what is new.** The first read takes over the open pull requests silently and notes the time of the answer. A pull request seen for the first time is reported when it was created or closed after that.
 - **The state is on disk** (`pull-request-events.json`), written before the events are sent. A restart, which a merge often causes when Kaji works on itself, neither repeats nor loses one. After three days without a read the watch starts over, so that nobody gets a flood of old events.
 - **A failure is reported once for each commit**, and again only after nothing failed in between. Canceled runs are no failure, since a push cancels those of the commit before.
@@ -39,4 +41,4 @@ A manager behind the control center learned that a session was done, but of its 
 
 ## Verification
 
-`repowatch_test.go` runs the watcher against a GitHub in `githubtest` through each event, reruns, restarts, several pages, the limits, a merge known from both sides, and what a quiet repository costs. `pull_request_events_test.go` in `packages/daemon/server` follows pull requests of a session on the center and one on a host into the webhook, the event webhook and the digest.
+`repowatch_test.go` runs the watcher against a GitHub in `githubtest` through each event, conflicts, reruns, restarts, several pages, the limits, a merge known from both sides, and what a quiet repository costs. `pull_request_events_test.go` in `packages/daemon/server` follows pull requests of a session on the center and one on a host into the webhook, the event webhook and the digest.

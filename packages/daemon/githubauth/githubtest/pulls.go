@@ -22,6 +22,8 @@ type Pull struct {
 	Updated    time.Time
 	Closed     time.Time
 	Repository string
+	// Conflict says that it cannot be merged, and Unknown that GitHub has not worked that out yet.
+	Conflict, Unknown bool
 }
 
 // Check is a check run, or a commit status when Status is set.
@@ -44,6 +46,26 @@ type pulls struct {
 func (s *Server) handlePulls(mux *http.ServeMux) {
 	s.pulls = pulls{checks: map[string][]Check{}, answers: map[int]int{}, remaining: 5000}
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/pulls", s.authorized(s.listPulls))
+	mux.HandleFunc("GET /api/repos/{owner}/{repo}/pulls/{number}", s.authorized(func(w http.ResponseWriter, r *http.Request) {
+		s.mu.Lock()
+		i := slices.IndexFunc(s.pulls.list, func(p Pull) bool {
+			return strings.EqualFold(p.Repository, r.PathValue("owner")+"/"+r.PathValue("repo")) && strconv.Itoa(p.Number) == r.PathValue("number")
+		})
+		var p Pull
+		if i >= 0 {
+			p = s.pulls.list[i]
+		}
+		s.mu.Unlock()
+		if i < 0 {
+			http.NotFound(w, r)
+			return
+		}
+		answer := map[string]any{"number": p.Number, "mergeable": !p.Conflict}
+		if p.Unknown {
+			answer["mergeable"] = nil
+		}
+		s.conditional(w, r, answer)
+	}))
 	mux.HandleFunc("GET /api/repos/{owner}/{repo}/commits/{sha}/check-runs", s.authorized(func(w http.ResponseWriter, r *http.Request) {
 		runs := []map[string]any{}
 		for _, c := range s.checksOf(r.PathValue("sha"), false) {

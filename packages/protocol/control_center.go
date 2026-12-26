@@ -27,33 +27,26 @@ const (
 	// MsgControlDigestReq reads the digest as it is now, and can send it.
 	MsgControlDigestReq  = "control.digest.request"
 	MsgControlDigestResp = "control.digest.response"
+	// MsgControlTestReq posts a sample event to the webhook and says what the receiver answered.
+	MsgControlTestReq  = "control.test.request"
+	MsgControlTestResp = "control.test.response"
 )
 
-// Event types only the control center sends. control_center.events does not list the last two, which have switches of their own.
+// Event types only the control center sends. control_center.events does not list the last three: two have switches of their own, and the test is sent when asked for.
 const (
-	HookSessionQuestion = "session.question" // the session waits for a permission or an answer
+	HookSessionQuestion = "session.question" // the session waits for a permission or an answer, or came to a stop and goes on only when somebody says so (HookStateWaitingInput)
 	HookHostOffline     = "host.offline"     // the control center lost a host, or never reached it
 	HookHostOnline      = "host.online"      // a host reported offline is back
 	HookSessionStuck    = "session.stuck"    // the session has waited for an answer for control_center.needs_input_after
 	HookControlDigest   = "control.digest"   // the periodic digest, every control_center.digest_interval
+	HookControlTest     = "control.test"     // the sample that `kaji control test` sends unless it names another type
 )
 
 // ControlEventTypes lists every event type of control_center.events.
 var ControlEventTypes = append(slices.Clone(EventWebhookTypes), HookSessionQuestion, HookHostOffline, HookHostOnline)
 
-// DefaultControlEvents are the events sent at once unless control_center.events names others: a session is done, failed or needs an answer, a host is lost, back or short of resources for long, or something happened to a pull request.
-var DefaultControlEvents = append([]string{HookSessionIdle, HookSessionFailed, HookSessionQuestion, HookHostOffline, HookHostOnline, HookHostPressure}, PullRequestEventTypes...)
-
-// ControlStateDone is what the control center calls HookStateIdle: whoever manages the work asks whether a session is done, not whether it is quiet.
-const ControlStateDone = "done"
-
-// ControlState is a HookState constant as the control center reports it.
-func ControlState(state string) string {
-	if state == HookStateIdle {
-		return ControlStateDone
-	}
-	return state
-}
+// DefaultControlEvents are the events sent at once unless control_center.events names others: a session is done, failed or needs an answer, a host is lost, back or short of resources, something happened to a pull request, or a rollout ended.
+var DefaultControlEvents = slices.Concat([]string{HookSessionIdle, HookSessionFailed, HookSessionQuestion, HookHostOffline, HookHostOnline, HookHostPressure}, PullRequestEventTypes, RolloutEventTypes)
 
 const (
 	// DefaultControlDigestInterval applies while control_center.digest_interval is empty.
@@ -87,7 +80,7 @@ type ControlCenterConfig struct {
 	NeedsInputAfter string `yaml:"needs_input_after,omitempty"`
 	// PressureLevel is the least level host.pressure is sent for, warning or severe; empty means severe.
 	PressureLevel string `yaml:"pressure_level,omitempty"`
-	// PressureAfter is how long a host has to be at that level, or below it again, before host.pressure says so; empty means DefaultControlPressureAfter and 0 at once.
+	// PressureAfter is how long a host has to be at that level, or below it again, before host.pressure says so; empty means DefaultControlPressureAfter and 0 at once. A disk that runs low is reported at once whatever it says, and at the level warning too.
 	PressureAfter string `yaml:"pressure_after,omitempty"`
 	// OfflineAfter is how long a host may be away before host.offline is sent; empty means DefaultControlOfflineAfter and 0 at once.
 	OfflineAfter string `yaml:"offline_after,omitempty"`
@@ -196,7 +189,7 @@ type ControlEvent struct {
 	Event    HookEvent `json:"event"`
 }
 
-// ControlSession is a session with its state: one of the HookState constants from a watched daemon, and that as ControlState has it from the control center.
+// ControlSession is a session with its state: one of the HookState constants.
 type ControlSession struct {
 	HookSession
 	State string `json:"state"`
@@ -248,7 +241,10 @@ type ControlHost struct {
 	// Error says why the host is offline or reports no events.
 	Error    string           `json:"error,omitempty"`
 	Sessions []ControlSession `json:"sessions"`
-	Load     *HookHost        `json:"load,omitempty"`
+	// Load is set for every host that was online once.
+	Load *HookHost `json:"load,omitempty"`
+	// Placement says how many sessions run and can start on the host now, or why none can.
+	Placement *PlacementHost `json:"placement,omitempty"`
 }
 
 // ControlTask is a registered task and what its session does.
@@ -261,7 +257,7 @@ type ControlTask struct {
 	ServerID  string `json:"serverId,omitempty"`
 	HostName  string `json:"hostName,omitempty"`
 	SessionID string `json:"sessionId,omitempty"`
-	// State is a state as ControlState has it, the last known one while the host is offline, and empty when the center does not know it.
+	// State is one of the HookState constants, the last known one while the host is offline, and empty when the center does not know it.
 	State string `json:"state,omitempty"`
 	// HostOffline says that State may be out of date.
 	HostOffline bool `json:"hostOffline,omitempty"`
@@ -279,6 +275,8 @@ type ControlStatus struct {
 	Sequence int64 `json:"sequence"`
 	// Webhook says whether the center has a webhook to report to.
 	Webhook bool `json:"webhook"`
+	// Delivery tells how the deliveries to it go; nil without a webhook.
+	Delivery *WebhookDelivery `json:"delivery,omitempty"`
 	// NextDigest is when the next digest is sent; nil when none is.
 	NextDigest *time.Time    `json:"nextDigest,omitempty"`
 	Hosts      []ControlHost `json:"hosts"`
@@ -307,9 +305,11 @@ type ControlDigestHost struct {
 	Name     string `json:"name"`
 	Online   bool   `json:"online"`
 	Error    string `json:"error,omitempty"`
-	// Sessions counts the host's sessions by state, registered as a task or not.
+	// Sessions counts the host's sessions by state, registered as a task or not. Finished ones are left out.
 	Sessions map[string]int `json:"sessions"`
-	Load     *HookHost      `json:"load,omitempty"`
+	// Load and Placement are those of ControlHost.
+	Load      *HookHost      `json:"load,omitempty"`
+	Placement *PlacementHost `json:"placement,omitempty"`
 }
 
 // ControlDigestRequest reads the digest.
@@ -317,6 +317,27 @@ type ControlDigestRequest struct {
 	// Send also posts it to the webhook, without changing when the next one is due.
 	Send bool `json:"send,omitempty"`
 }
+
+// ControlTestRequest asks for a sample event.
+type ControlTestRequest struct {
+	// Type is the event to send a sample of; empty means HookControlTest.
+	Type string `json:"type,omitempty"`
+}
+
+// ControlTestResponse is what became of the sample.
+type ControlTestResponse struct {
+	Event HookEvent `json:"event"`
+	// Status is the HTTP status the receiver answered with, 0 when it did not answer.
+	Status         int   `json:"status,omitempty"`
+	DurationMillis int64 `json:"durationMillis"`
+	// Error says why the sample was not accepted.
+	Error string `json:"error,omitempty"`
+	// LeftOut says that control_center.events leaves real events of this type out.
+	LeftOut bool `json:"leftOut,omitempty"`
+}
+
+// ControlTestTypes lists the events that `kaji control test` has samples of.
+var ControlTestTypes = append(slices.Clone(ControlEventTypes), HookSessionStuck, HookControlTest)
 
 // ControlTaskRegisterRequest registers a task under Key. It names either the session that works on it or the workspace to create for it.
 type ControlTaskRegisterRequest struct {
