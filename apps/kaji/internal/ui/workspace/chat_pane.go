@@ -186,7 +186,9 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 			return app.ActiveHostID.Get() + "/" + sessionID() + "/r:" + strconv.FormatInt(itemFn().Sequence, 10)
 		}).Get
 		hasOut := core.NewMemo(cx, func() bool { return hasToolOutput(itemFn().Item.Detail) }).Get
-		output := func() string { return reviewdata.ToolOutput(itemFn().Item.Detail) }
+		output := func() string { return reviewdata.BesidesEdit(itemFn().Item.Detail) }
+		edits := core.NewMemo(cx, func() bool { _, _, ok := reviewdata.ToolEdit(itemFn().Item.Detail); return ok }).Get
+		logs := core.NewMemo(cx, func() bool { return output() != "" }).Get
 		expanded := core.NewMemo(cx, func() bool { return app.Chat.Disclosure.Get()[key()] && hasOut() }).Get
 		toolName := core.NewMemo(cx, func() string { return itemFn().Item.ToolName }).Get
 		toolSum := core.NewMemo(cx, func() string { return reviewdata.ToolSummary(itemFn().Item.Detail) }).Get
@@ -284,15 +286,19 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 					When: expanded,
 					Then: func(cx *core.Scope) core.Node {
 						return core.View{
-							Style: core.Style{
-								Padding: core.All(10),
-								Borders: core.Edges{Top: 1},
-							},
+							Style: core.Style{Borders: core.Edges{Top: 1}},
 							StyleFunc: func() core.Style {
 								return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
 							},
 							Children: []core.Node{
-								SelectableToolLog(cx, app, output, func() bool { return itemFn().Item.ToolStatus == protocol.ToolCallRunning }, conv),
+								core.Show{When: edits, Then: func(cx *core.Scope) core.Node {
+									return toolDiff(cx, app, func() *protocol.ToolCallDetail { return itemFn().Item.Detail })
+								}},
+								core.Show{When: logs, Then: func(cx *core.Scope) core.Node {
+									return core.View{Style: core.Style{Padding: core.All(10)}, Children: []core.Node{
+										SelectableToolLog(cx, app, output, func() bool { return itemFn().Item.ToolStatus == protocol.ToolCallRunning }, conv),
+									}}
+								}},
 							},
 						}
 					},
@@ -411,12 +417,12 @@ func TimelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 	}
 }
 
-// hasToolOutput reports whether toolOutput(d) would return a non-empty string without allocating or joining output buffers.
+// hasToolOutput reports whether reviewdata.ToolOutput(d) would return a non-empty string without allocating or joining output buffers.
 func hasToolOutput(d *protocol.ToolCallDetail) bool {
 	if d == nil {
 		return false
 	}
-	return d.Command != "" || d.OldString != "" || d.NewString != "" || d.Output != "" || d.ExitCode != nil || d.Content != ""
+	return d.Command != "" || d.OldString != "" || d.NewString != "" || d.Output != "" || d.ExitCode != nil || d.Content != "" || len(d.RawInput) > 0
 }
 
 var fileLinkPathByteTable = [256]bool{

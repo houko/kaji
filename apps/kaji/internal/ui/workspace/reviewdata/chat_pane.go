@@ -59,7 +59,10 @@ func ToolOutput(d *protocol.ToolCallDetail) string {
 		n += 18
 	}
 	if n == 0 {
-		return d.Content
+		if d.Content != "" {
+			return d.Content
+		}
+		return ToolInput(d)
 	}
 	// Fast path when only Output is present (avoid copying large tool outputs).
 	if d.Command == "" && !hasDiff && d.ExitCode == nil {
