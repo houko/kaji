@@ -16,11 +16,13 @@ type phoneBrowser struct {
 	*browserModel
 	colors              phone.Colors
 	menu                *core.Signal[bool]
+	profiles            *browserProfiles
 	script, instruction *core.Signal[string]
 }
 
 func phoneBrowserPage(cx *core.Scope, app *state.AppState) core.Node {
 	b := &phoneBrowser{browserModel: newBrowserModel(cx, app), colors: phone.ColorsOf(cx), menu: core.NewSignal(cx, false), script: core.NewSignal(cx, ""), instruction: core.NewSignal(cx, "")}
+	b.profiles = newBrowserProfiles(cx, b.browserModel)
 	br := app.Browser
 	cx.Effect(func() {
 		if phone.Online(app) {
@@ -37,10 +39,14 @@ func phoneBrowserPage(cx *core.Scope, app *state.AppState) core.Node {
 			return phoneStrip(cx, "browser-tabs", core.Each(func() []state.BrowserTab { return br.WorkspaceTabs(b.wsID()) }, func(t state.BrowserTab) string { return t.ID }, func(cx *core.Scope, t func() state.BrowserTab, _ func() int) core.Node {
 				tab := core.Untracked(cx, t)
 				return stripTab{TestID: fmt.Sprintf("browser-tab-%d", tab.Seq), Text: func() string { return nonEmpty(state.BrowserURLLabel(t().URL), locales.BrowserNewTab(cx)) }, Label: func() string {
-					if t().BySession {
-						return t().Label() + " · " + locales.BrowserSessionTab(cx)
+					label := t().Label()
+					if t().Profile != "" {
+						label += " · " + br.ProfileName(t().Profile)
 					}
-					return t().Label()
+					if t().BySession {
+						label += " · " + locales.BrowserSessionTab(cx)
+					}
+					return label
 				}, On: func() bool { return b.activeID() == tab.ID }, OnPress: func() { br.Activate(tab.WorkspaceID, tab.ID) }}
 			}), nil)
 		}},
@@ -58,6 +64,7 @@ func phoneBrowserPage(cx *core.Scope, app *state.AppState) core.Node {
 			}}}},
 			core.Show{When: b.empty, Then: b.start},
 		}},
+		browserDownloads(cx, app),
 		b.picked(cx),
 		b.sheets(cx),
 	}}
@@ -88,7 +95,9 @@ func (b *phoneBrowser) address(cx *core.Scope) core.Node {
 	}, Children: []core.Node{
 		step(lucide.ArrowLeft, locales.BrowserBack, "browser-back", func(r *core.Ref) { r.GoBack() }),
 		step(lucide.ArrowRight, locales.BrowserForward, "browser-forward", func(r *core.Ref) { r.GoForward() }),
-		phone.Field{TestID: "browser-url-input", Exact: true, Keyboard: core.KeyboardURL, Value: b.urlInput.Get, OnChange: b.urlInput.Set, OnSubmit: func() { cx.DismissKeyboard(); b.navigate(b.urlInput.GetUntracked()) }, Placeholder: func() string { return "localhost:3000" }},
+		b.bar.around(core.Style{Direction: core.Row, FlexGrow: 1, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)},
+			phone.Field{TestID: "browser-url-input", Exact: true, Keyboard: core.KeyboardURL, Value: b.bar.text.Get, OnChange: b.bar.typed, OnSubmit: func() { b.navigate(b.bar.text.GetUntracked()); cx.DismissKeyboard() }, Placeholder: func() string { return "localhost:3000" }},
+		),
 		step(lucide.RotateCw, locales.BrowserReload, "browser-reload", func(r *core.Ref) { r.Reload() }),
 	}}
 }
@@ -187,6 +196,7 @@ func (b *phoneBrowser) sheets(cx *core.Scope) core.Node {
 						return row("btn-browser-design-mode", lucide.Crosshair, locales.BrowserDesignMode, b.empty, b.toggleDesignMode)
 					}},
 					row("browser-devtools-toggle", lucide.Terminal, b.console.title, b.empty, func() { b.console.open.Set(true) }),
+					b.profiles.phoneRow(cx, b.menu),
 					switchRow(cx, "browser-mobile-toggle", saying(cx, locales.BrowserMobileToggle), app.BrowserMobileMode.Get, app.BrowserMobileMode.Set),
 				),
 				core.Show{When: func() bool { t, ok := b.activeTab(); return ok && t.ViewportW > 0 && t.ViewportH > 0 }, Then: func(cx *core.Scope) core.Node {
@@ -197,6 +207,7 @@ func (b *phoneBrowser) sheets(cx *core.Scope) core.Node {
 				}},
 			}
 		})}},
+		b.profiles.phoneSheets(cx),
 		phone.Sheet{TestID: "browser-devtools-drawer", Open: b.console.open.Get, OnClose: func() { b.console.open.Set(false) }, Title: saying(cx, locales.BrowserDevtoolsTitle), Children: []core.Node{phone.Pad(10,
 			core.Show{When: func() bool { return len(b.console.lines()) > 0 }, Then: func(cx *core.Scope) core.Node {
 				return phone.MonoBox(cx, "browser-devtools-log", func() string { return consoleWords(b.console.lines()) })

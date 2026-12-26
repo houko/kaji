@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"slices"
 	"sync"
 	"time"
 
@@ -69,6 +70,10 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 	case protocol.MsgProviderUpdateReq:
 		var req protocol.ProviderTargetRequest
 		_ = json.Unmarshal(sm.Data, &req)
+		if req.WhenIdle && d.providerAtWork(req.Provider) {
+			d.sendSessionReply(client, protocol.MsgProviderUpdateResp, sm.RequestID, protocol.ProviderUpdateResult{Provider: req.Provider, Busy: true}, nil)
+			return true
+		}
 		res, err := d.providers.UpdateProvider(ctx, req.Provider)
 		d.sendSessionReply(client, protocol.MsgProviderUpdateResp, sm.RequestID, res, err)
 		return true
@@ -88,7 +93,7 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 		var req protocol.ACPCatalogAddRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		cfg, err := d.addACPCatalogEntry(req.ID)
-		d.sendSessionReply(client, protocol.MsgACPCatalogAddResp, sm.RequestID, publicDaemonConfig(cfg), err)
+		d.sendSessionReply(client, protocol.MsgACPCatalogAddResp, sm.RequestID, d.clientConfig(cfg), err)
 		return true
 	}
 	return false
@@ -237,7 +242,7 @@ func (d *Daemon) addACPCatalogEntry(id string) (protocol.DaemonConfig, error) {
 	if err != nil {
 		return protocol.DaemonConfig{}, err
 	}
-	d.replaceProviders(saved)
+	d.replaceProviders()
 	return saved, nil
 }
 
@@ -248,8 +253,11 @@ func (d *Daemon) registerOptionProviders(reg *providers.Registry) {
 	}
 }
 
-// replaceProviders rebuilds the provider registry from cfg and retires the previous one: its background probes stop, and its helper processes stop once the turns still running on them finish.
-func (d *Daemon) replaceProviders(cfg protocol.DaemonConfig) {
+// replaceProviders rebuilds the provider registry from the current config and retires the previous one: its background probes stop, and its helper processes stop once the turns still running on them finish. Requests that change the config run beside each other, so the config is read here: the registry that is made last has every change.
+func (d *Daemon) replaceProviders() {
+	d.replaceProvidersMu.Lock()
+	defer d.replaceProvidersMu.Unlock()
+	cfg := d.cfgMgr.Config()
 	old := d.providers
 	d.providers = d.opts.providerRegistry(cfg, d.cfgMgr.HomeDir(), d.agentWorkers)
 	d.plugins.SyncProviders(d.providers, cfg)
@@ -259,4 +267,12 @@ func (d *Daemon) replaceProviders(cfg protocol.DaemonConfig) {
 		old.Retire()
 	}
 	d.broadcastSessionEvent(protocol.MsgProviderSettingsChanged, struct{}{})
+}
+
+// providerAtWork reports whether a session is working with the provider's program, which an update would replace under it.
+func (d *Daemon) providerAtWork(id string) bool {
+	shared := d.providers.SharedProgram(id)
+	return slices.ContainsFunc(d.sessions.List("", false), func(s protocol.SessionSnapshot) bool {
+		return slices.Contains(shared, s.Provider) && protocol.SessionHasOwnWork(s)
+	})
 }

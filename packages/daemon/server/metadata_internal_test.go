@@ -44,8 +44,14 @@ func (metadataFakeProvider) RunTurn(_ context.Context, req providers.TurnRequest
 		reply = "Here you go:\n```json\n{\"title\":\"Add greeting helper\",\"body\":\"Adds a greeting helper.\"}\n```"
 	case strings.Contains(req.Prompt, "Return JSON only with fields 'title' and 'branch'."):
 		reply = `{"title":"Add greeting helper","branch":"feat/greeting-helper"}`
+	case strings.Contains(req.Prompt, "<present-title>\nGreeting helper for the demo app\n") && strings.Contains(req.Prompt, "now a farewell"):
+		reply = `{"title":"Farewell helper for the demo app"}`
 	case strings.Contains(req.Prompt, "Return JSON only with a single field 'title'."):
 		reply = `{"title":"Greeting helper for the demo app."}`
+	case strings.Contains(req.Prompt, "Return JSON only with a single field 'prompt'."):
+		reply = `{"prompt":"Expand the usage notes in @README.md."}`
+	case strings.Contains(req.Prompt, "Return JSON only with a single field 'translations'."):
+		reply = `{"translations":["挨拶を追加しました。"]}`
 	case strings.Contains(req.Prompt, "Return JSON only with a single field 'recap'."):
 		reply = `{"recap":"I added the greeting\n and the farewell."}`
 	}
@@ -182,6 +188,25 @@ func TestMetadataGenerationDaemonFlows(t *testing.T) {
 	msg, err := cl.GenerateCommitMessage(ctx, wt)
 	if err != nil || msg != "Expand readme usage notes" {
 		t.Fatalf("GenerateCommitMessage = %q, %v", msg, err)
+	}
+
+	improved, err := cl.ImprovePrompt(ctx, wt, "readme needs more usage, @README.md")
+	if err != nil || improved != "Expand the usage notes in @README.md." {
+		t.Fatalf("ImprovePrompt = %q, %v", improved, err)
+	}
+
+	// The translation of a reply is for the client that asked: the conversation keeps what the session said.
+	translated, err := cl.TranslateReply(ctx, protocol.MetadataTranslateRequest{SessionID: resp.Session.ID, Text: "I added the greeting.\n\n```go\ngreet()\n```", Language: "ja"})
+	if err != nil || translated != "挨拶を追加しました。\n\n```go\ngreet()\n```" {
+		t.Fatalf("TranslateReply = %q, %v", translated, err)
+	}
+	// Asked for by itself, one that is in the reader's language comes back without the model, which would have changed it.
+	const english = "I added the greeting to the command and wrote a test for it, which passes together with all the others."
+	if kept, err := cl.TranslateReply(ctx, protocol.MetadataTranslateRequest{SessionID: resp.Session.ID, Text: english, Language: "en", Automatic: true}); err != nil || kept != english {
+		t.Fatalf("an automatic translation into the same language = %q, %v", kept, err)
+	}
+	if _, err := cl.TranslateReply(ctx, protocol.MetadataTranslateRequest{SessionID: "no-such-session", Text: "Done.", Language: "ja"}); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("a translation for a session that does not exist: %v", err)
 	}
 
 	// 3. Committing with a blank message uses the generated one; with nothing staged it fails without a model call.

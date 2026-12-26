@@ -225,7 +225,7 @@ func newRedactor(values []namedValue) *Redactor {
 		if len(v) < protocol.MinSecretValueLen {
 			continue
 		}
-		forms := [7]string{
+		forms := [8]string{
 			v,
 			base64.StdEncoding.EncodeToString([]byte(v)),
 			base64.URLEncoding.EncodeToString([]byte(v)),
@@ -233,6 +233,8 @@ func newRedactor(values []namedValue) *Redactor {
 			base64.RawURLEncoding.EncodeToString([]byte(v)),
 			url.QueryEscape(v),
 			url.PathEscape(v),
+			// The password of an address escapes other characters than a query or a path does.
+			strings.TrimPrefix(url.UserPassword("", v).String(), ":"),
 		}
 		for _, f := range forms {
 			if _, taken := owner[f]; !taken {

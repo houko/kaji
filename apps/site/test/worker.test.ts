@@ -71,6 +71,19 @@ describe("kaji-site /models proxy worker", () => {
     expect(await res.text()).toBe("console.log('viewer')");
   });
 
+  it.each([
+    ["https://kaji.yldm.ai/models/https://example.com/page", "https://example.com/page"],
+    ["https://kaji.yldm.ai/models///example.com/page", "//example.com/page"],
+    ["https://kaji.yldm.ai/models//page", "/page"],
+  ])("keeps %s below the upstream viewer", async (address, subpath) => {
+    const { env } = createEnv();
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("not found", { status: 404 }));
+
+    await worker.fetch(new Request(address), env);
+
+    expect((fetchSpy.mock.calls[0]?.[0] as URL).href).toBe(MODELS_UPSTREAM + subpath);
+  });
+
   it("caches GET preview GLB responses in edge Cache API and serves subsequent hits", async () => {
     const { env } = createEnv();
     const store = new Map<string, Response>();

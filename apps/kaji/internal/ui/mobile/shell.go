@@ -1,4 +1,5 @@
-package shell
+// Package mobile is the compact layout of the app: its own navigation and the screens to see, approve, dispatch and be notified from a phone. It stands on what it shares with the desktop layout, the state package and the presentation in hostview, and nothing but the shell imports it.
+package mobile
 
 import (
 	"github.com/nsgo-dev/nsgo/base"
@@ -13,15 +14,15 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// mobileShell is the compact layout of the active host: three root tabs, the pages pushed over them (state.PhoneRoute) and what opens over any page. It never mounts the 3D world, whatever the size or orientation. Every page keeps clear of the safe area and the keyboard itself (phone.TabPage, phone.PushPage).
-func mobileShell(cx *core.Scope, app *state.AppState) core.Node {
+// Shell is the compact layout of the active host: four root tabs, the pages pushed over them (state.PhoneRoute) and what opens over any page. It never mounts the 3D world, whatever the size or orientation. Every page keeps clear of the safe area and the keyboard itself (phone.TabPage, phone.PushPage).
+func Shell(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		app.ActiveHostID.Get()
-		return core.Untracked(cx, func() core.Node { return mobileHost(cx, app) })
+		return core.Untracked(cx, func() core.Node { return hostShell(cx, app) })
 	})
 }
 
-func mobileHost(cx *core.Scope, app *state.AppState) core.Node {
+func hostShell(cx *core.Scope, app *state.AppState) core.Node {
 	sh, colors := app.Shell, phone.ColorsOf(cx)
 	company := screens.NewPhoneStudio(cx, app)
 	// The zero route is the root.
@@ -64,23 +65,24 @@ func mobileHost(cx *core.Scope, app *state.AppState) core.Node {
 		return core.View{TestID: "tabbar", Style: phone.Fill, Children: []core.Node{
 			tab(state.MobileTabControl, func(cx *core.Scope) core.Node { return screens.PhoneControl(cx, app, company) }),
 			tab(state.MobileTabSpaces, func(cx *core.Scope) core.Node { return sidebar.PhoneSpaces(cx, app) }),
+			tab(state.MobileTabHosts, func(cx *core.Scope) core.Node { return hostsTab(cx, app) }),
 			tab(state.MobileTabTeam, func(cx *core.Scope) core.Node { return screens.PhoneTeam(cx, app, company) }),
-			core.Show{When: func() bool { return cx.Env().KeyboardHeight() == 0 }, Then: func(cx *core.Scope) core.Node { return mobileTabBar(cx, app) }},
+			core.Show{When: func() bool { return cx.Env().KeyboardHeight() == 0 }, Then: func(cx *core.Scope) core.Node { return tabBar(cx, app) }},
 		}}
 	}
 	return core.View{Style: phone.Fill, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
 		nav.Stack(phone.Fill, func(cx *core.Scope, r state.PhoneRoute, _ func() int) base.NavPage {
-			page := base.NavPage{HeaderHidden: true, Style: phone.Fill, StyleFunc: theme.Filled(colors.Background)}
+			p := base.NavPage{HeaderHidden: true, Style: phone.Fill, StyleFunc: theme.Filled(colors.Background)}
 			if r.Page == "" {
-				page.Children = []core.Node{root(cx)}
-				return page
+				p.Children = []core.Node{root(cx)}
+				return p
 			}
 			l := phone.ProvideLevels(cx, true)
 			// A page of one of the computer's sections shows a detail in its list's place, which goes first too.
 			held := func() bool { return l.Open() || r.Page == state.PhoneSection && sh.PhonePartOpen() }
-			page.NoPopOnBackFunc, page.NoPopOnSwipeFunc = held, held
+			p.NoPopOnBackFunc, p.NoPopOnSwipeFunc = held, held
 			// The stack asks NoPopOnBackFunc after this has run, so the level closes once the press is over: https://github.com/nsgo-dev/nsgo/issues/5478
-			page.OnBackPress = func() {
+			p.OnBackPress = func() {
 				if core.Untracked(cx, held) {
 					cx.Post(func() {
 						if !l.Back(cx) {
@@ -89,16 +91,16 @@ func mobileHost(cx *core.Scope, app *state.AppState) core.Node {
 					})
 				}
 			}
-			page.OnDismiss = func() { sh.PhonePopped(r) }
-			page.Children = []core.Node{mobilePage(cx, app, company, r)}
-			return page
+			p.OnDismiss = func() { sh.PhonePopped(r) }
+			p.Children = []core.Node{page(cx, app, company, r)}
+			return p
 		}),
 		screens.PhoneCompose(cx, app, company), screens.PhoneHosts(cx, app),
 	}}
 }
 
-// mobilePage is the page of route r. Each brings its header and its insets.
-func mobilePage(cx *core.Scope, app *state.AppState, company *screens.PhoneStudio, r state.PhoneRoute) core.Node {
+// page is the page of route r. Each brings its header and its insets.
+func page(cx *core.Scope, app *state.AppState, company *screens.PhoneStudio, r state.PhoneRoute) core.Node {
 	switch r.Page {
 	case state.PhoneThread:
 		return workspace.PhoneView(cx, app)
@@ -124,24 +126,36 @@ func mobilePage(cx *core.Scope, app *state.AppState, company *screens.PhoneStudi
 		return screens.PhoneSettingsPage(cx, app, r.ID)
 	case state.PhoneSection:
 		return screens.PhoneSection(cx, app, state.NavSection(r.ID))
+	case state.PhoneHost:
+		return hostPage(cx, app, r.ID)
+	case state.PhoneNotifications:
+		return notificationsPage(cx, app)
 	case state.PhoneSettingsDetail:
 		return screens.PhoneSettingsDetail(cx, app, r.ID)
 	}
 	return screens.PhoneUsage(cx, app)
 }
 
-// mobileTabBar is the root pages and the compose key.
-func mobileTabBar(cx *core.Scope, app *state.AppState) core.Node {
+// tabBar is the root pages and the compose key.
+func tabBar(cx *core.Scope, app *state.AppState) core.Node {
 	sh := app.Shell
 	tab := func(id string, icon phone.Icon, text func(*core.Scope) string, of state.MobileTab) phone.Tab {
 		return phone.Tab{TestID: id, Icon: icon, Text: func() string { return text(cx) }, Selected: func() bool { return sh.MobileTab() == of }, OnPress: func() { sh.SelectMobileTab(of) }}
 	}
 	control := tab("tab-control", lucide.MessagesSquare, locales.TabControl, state.MobileTabControl)
 	control.Waits = app.Control.Waiting
+	hosts := tab("tab-hosts", lucide.Server, locales.SettingsHosts, state.MobileTabHosts)
+	hosts.Waits = func() int {
+		if app.Resources.Notice() != nil {
+			return 1
+		}
+		return 0
+	}
 	return phone.TabBar(cx,
 		phone.IconButton{TestID: "compose-key", Label: func() string { return locales.PhoneNewConversation(cx) }, Disabled: func() bool { return !phone.Online(app) }, OnPress: func() { sh.OpenCompose(state.ComposeTarget{}) }},
 		control,
 		tab("tab-spaces", lucide.Layers, locales.NavSpaces, state.MobileTabSpaces),
+		hosts,
 		tab("tab-team", lucide.UsersRound, locales.PhoneTeam, state.MobileTabTeam),
 	)
 }

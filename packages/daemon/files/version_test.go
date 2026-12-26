@@ -3,6 +3,7 @@
 package files
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -411,4 +412,45 @@ func TestObserverLateSubscriberDoesNotSwallowChange(t *testing.T) {
 		t.Fatal("late subscriber saw the old revision")
 	}
 	rec.waitFor(t, func(v protocol.FileVersion) bool { return v.Revision == late.Revision })
+}
+
+// TestWriteNeverShowsHalfAFile reads a file while it is written again and again. A write that empties the file first loses it when the disk is full or the daemon ends in between.
+func TestWriteNeverShowsHalfAFile(t *testing.T) {
+	root := t.TempDir()
+	svc := NewService()
+	defer svc.Close()
+	path := filepath.Join(root, "big.txt")
+	data := bytes.Repeat([]byte("0123456789abcdef"), 1<<16)
+	if err := svc.WriteBytes(root, "big.txt", data); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		for range 200 {
+			if err := svc.WriteBytes(root, "big.txt", data); err != nil {
+				done <- err
+				return
+			}
+		}
+		done <- nil
+	}()
+	for {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+			if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o755 {
+				t.Fatalf("mode = %v, %v", info.Mode(), err)
+			}
+			return
+		default:
+		}
+		if got, err := os.ReadFile(path); err != nil || len(got) != len(data) {
+			t.Fatalf("read %d of %d bytes, %v", len(got), len(data), err)
+		}
+	}
 }

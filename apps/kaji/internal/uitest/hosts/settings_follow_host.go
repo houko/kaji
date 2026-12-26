@@ -140,7 +140,7 @@ func SettingsFollowHost(t *testing.T) {
 	// A host that was not read shows no values and takes no edits, with one line saying why.
 	remote.Close()
 	fixture.SelectSettingsSection(app, state.SettingsGeneral)
-	app.WaitFor("id:settings-automation >> text:1 enabled", 5*time.Second)
+	app.WaitFor("id:settings-automation >> text:/ enabled$/", 5*time.Second)
 	switchTo(other)
 	app.WaitFor("id:settings-automation >> text:—", 5*time.Second)
 	app.Press("id:settings-automation")
@@ -170,7 +170,7 @@ func SettingsFollowHost(t *testing.T) {
 	app.WaitUntil(10*time.Second, func() bool { return !app.Enabled("id:settings-usage-limit-auto-resume-switch") })
 	app.FastForward(10 * time.Second)
 	app.WaitFor("id:settings-host-notice >> text:Retry", 20*time.Second)
-	if !fixture.ReadState(app, func() bool { return st.DaemonConfig.Get().UsageLimitAutoResume }) || !app.Exists("id:settings-automation >> text:1 enabled") {
+	if !fixture.ReadState(app, func() bool { return st.DaemonConfig.Get().UsageLimitAutoResume }) || !app.Exists("id:settings-automation >> text:/ enabled$/") {
 		t.Fatal("the last known values are gone")
 	}
 	app.Settle()

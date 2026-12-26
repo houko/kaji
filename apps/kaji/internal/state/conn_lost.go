@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
 )
 
@@ -74,4 +75,56 @@ func (s *AppState) retryStopped(cx *core.Scope) {
 			away = leaves
 		})
 	})
+}
+
+// probeLimit is how long a computer may take to answer once this one woke up or changed its network.
+const probeLimit = 5 * time.Second
+
+// checkAfterWake checks the connections whenever this computer wakes up or changes its network, and when the app comes back from the background, where a phone suspends it. A connection that died meanwhile would otherwise count as connected for up to 40 seconds.
+func (s *AppState) checkAfterWake(cx *core.Scope) {
+	check := func() {
+		// Without a network nothing answers. The check runs once it is back, which it takes a moment to be after a sleep.
+		if cx.Env().Network().Online {
+			s.checkConnections()
+		}
+	}
+	cx.OnNetworkChange(func(core.Network) { check() })
+	wakes, hidden := 0, false
+	cx.Effect(func() {
+		n, hides := desktop.SystemWakes(cx), cx.Env().Lifecycle() == core.LifecycleBackground
+		cx.Untrack(func() {
+			if n != wakes || hidden && !hides {
+				check()
+			}
+			wakes, hidden = n, hides
+		})
+	})
+}
+
+// checkConnections asks the connected computers for an answer, so that a dead connection is dialed again, and dials those at once that wait for their next try. A running dial goes on, and a host that needs the user is left alone.
+func (s *AppState) checkConnections() {
+	s.mu.Lock()
+	cl, local := s.client, s.clientHostID == localHostID
+	waiting := s.retrySeq != 0 && s.retrySeq == s.reconnectSeq
+	// The next check, which can follow at once, leaves the dial alone that this one starts.
+	s.retrySeq = 0
+	s.mu.Unlock()
+	if waiting {
+		s.redial(1)
+	} else if cl != nil && !local {
+		cl.Probe(probeLimit)
+	}
+	s.hostExt.mu.Lock()
+	defer s.hostExt.mu.Unlock()
+	for id, b := range s.hostExt.bg {
+		switch {
+		case b.cli == nil:
+			select {
+			case b.wake <- struct{}{}:
+			default:
+			}
+		case id != localHostID:
+			b.cli.Probe(probeLimit)
+		}
+	}
 }

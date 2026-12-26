@@ -127,6 +127,18 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			}),
+			settingItem(cx, app, "metadata.titles-follow", motion.FormRow{
+				TitleFunc:  func() string { return locales.MetadataTitlesFollow(cx) },
+				DetailFunc: func() string { return locales.MetadataTitlesFollowHint(cx) },
+				Control: motion.Switch{
+					TestID:    "settings-metadata-titles-follow",
+					LabelFunc: func() string { return locales.MetadataTitlesFollow(cx) },
+					Checked:   func() bool { return app.DaemonConfig.Get().MetadataGeneration.TitlesFollow },
+					OnChange: func(on bool) {
+						save(func(c *protocol.MetadataGenerationConfig) { c.TitlesFollow = on }, nil)
+					},
+				},
+			}),
 			settingItem(cx, app, "metadata.instructions", core.View{
 				Style: core.Style{Gap: 8, Padding: core.Symmetric(10, 12)},
 				Children: []core.Node{

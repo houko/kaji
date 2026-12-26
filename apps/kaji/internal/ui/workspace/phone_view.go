@@ -77,6 +77,7 @@ func newPhoneThread(cx *core.Scope, app *state.AppState) *phoneThread {
 	}
 	t.composer = newPhoneComposer(cx, t)
 	t.files = newTurnFiles(cx, app, t.sessionConversation)
+	translateArrivals(cx, t.sessionConversation, readableReply)
 	t.entries = core.NewMemoFunc(cx, func() []chatview.PhoneEntry {
 		held := t.held.Get()
 		// Find reaches what a finished turn folded away.

@@ -4,6 +4,7 @@ package toolcmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -234,11 +235,21 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 	}
 	checkCmd.Flags().BoolVar(&force, "force", false, "Ignore cached results")
 
+	var updateAll bool
 	updateCmd := &cobra.Command{
 		Use:   "update <provider>",
-		Short: "Update a provider CLI with its own updater",
-		Args:  cobra.ExactArgs(1),
+		Short: "Update a provider CLI, or all of them",
+		Long:  "Update a provider CLI with its own updater, or with the package manager that installed it. --all updates every one that has a newer release, one after another, and leaves those alone that a session is working with.",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if updateAll {
+				return cobra.NoArgs(cmd, args)
+			}
+			return cobra.ExactArgs(1)(cmd, args)
+		},
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if updateAll {
+				return withClient(2*time.Hour, updateAllProviders)
+			}
 			return withClient(11*time.Minute, func(ctx context.Context, cl *client.Client) error {
 				res, err := cl.UpdateProvider(ctx, strings.ToLower(args[0]))
 				cmdutil.PrintOutput(res, func() {
@@ -253,6 +264,8 @@ func addProviderCatalogCommands(cmd *cobra.Command) {
 			})
 		},
 	}
+
+	updateCmd.Flags().BoolVar(&updateAll, "all", false, "Update every provider CLI that has a newer release")
 
 	var cwd string
 	commandsCmd := &cobra.Command{
@@ -360,4 +373,39 @@ func printProviderOptions(controls []protocol.AgentOptionControl) {
 		rows[i] = []string{c.Key, values, models, cmdutil.OrDash(cmdutil.FirstNonEmpty(c.Description, c.Label))}
 	}
 	cmdutil.PrintTable([]string{"OPTION", "VALUES", "MODELS", "DESCRIPTION"}, rows)
+}
+
+// updateAllProviders updates every outdated provider CLI in turn and goes on after one that fails.
+func updateAllProviders(ctx context.Context, cl *client.Client) error {
+	list, err := cl.CheckProviderUpdates(ctx, true)
+	if err != nil {
+		return err
+	}
+	results := []protocol.ProviderUpdateResult{}
+	var failed []error
+	for _, p := range protocol.OutdatedProviders(list) {
+		res, err := cl.UpdateIdleProvider(ctx, p.Provider)
+		if err != nil {
+			failed = append(failed, err)
+			if !cmdutil.StructuredOutput() {
+				fmt.Fprintln(os.Stderr, res.Output)
+			}
+			continue
+		}
+		results = append(results, res)
+		if cmdutil.StructuredOutput() {
+			continue
+		}
+		if res.Busy {
+			fmt.Printf("%s was left alone: a session is working with it\n", p.Provider)
+		} else {
+			fmt.Printf("%s is now %s\n", p.Provider, res.Version)
+		}
+	}
+	if cmdutil.StructuredOutput() {
+		cmdutil.PrintOutput(results, nil)
+	} else if len(results)+len(failed) == 0 {
+		fmt.Println("Every provider CLI is up to date")
+	}
+	return errors.Join(failed...)
 }

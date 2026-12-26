@@ -210,6 +210,21 @@ func TestRecallWalksSentMessagesFromEmptyComposer(t *testing.T) {
 	}
 }
 
+// A file URL has a slash before a Windows drive that the path does not have.
+func TestFileURLOfWindowsComputer(t *testing.T) {
+	const root = `C:\work\demo`
+	for href, want := range map[string]Link{
+		"file:///C:/work/demo/README.md#L3":     {Kind: LinkFile, Path: "README.md", Place: Place{Line: 3}},
+		"file:///c:/work/demo/my%20notes.md":    {Kind: LinkFile, Path: "my notes.md"},
+		"file:///C:/other/a.go":                 {Kind: LinkFile, Path: "C:/other/a.go"},
+		"file:///D%3A/other/with%20space.go#L2": {Kind: LinkFile, Path: "D:/other/with space.go", Place: Place{Line: 2}},
+	} {
+		if got := ClassifyLink(href, root); got != want {
+			t.Errorf("ClassifyLink(%q) = %+v, want %+v", href, got, want)
+		}
+	}
+}
+
 func TestClassifyLink(t *testing.T) {
 	root := "/work/demo"
 	cases := []struct {
@@ -295,6 +310,25 @@ func TestImageSource(t *testing.T) {
 	}
 	if r, p := ImageSource("#x", "/w"); r != "" || p != "" {
 		t.Error("anchor is no image")
+	}
+}
+
+func TestClosingReply(t *testing.T) {
+	writing := reply(4, "Half of")
+	writing.Item.Streaming = true
+	for name, c := range map[string]struct {
+		rows []protocol.TimelineRow
+		want int64
+	}{
+		"the last of a turn":  {[]protocol.TimelineRow{user(1, "go"), reply(2, "Looking."), reply(3, "Fixed.")}, 3},
+		"before a thought":    {[]protocol.TimelineRow{user(1, "go"), reply(2, "Fixed."), thought(3)}, 2},
+		"still being written": {[]protocol.TimelineRow{user(3, "go"), writing}, 0},
+		"none in this turn":   {[]protocol.TimelineRow{user(1, "go"), reply(2, "Fixed."), user(3, "next")}, 0},
+		"an empty one":        {[]protocol.TimelineRow{user(1, "go"), reply(2, " \n")}, 0},
+	} {
+		if got, ok := ClosingReply(c.rows); got.Sequence != c.want || ok != (c.want != 0) {
+			t.Errorf("%s: row %d, %v", name, got.Sequence, ok)
+		}
 	}
 }
 

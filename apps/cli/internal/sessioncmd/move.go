@@ -36,7 +36,8 @@ func newSessionMoveCmd(mode string) *cobra.Command {
 			ctx, cancel := context.WithTimeout(context.Background(), sessionMoveCLITimeout)
 			defer cancel()
 			events := make(chan protocol.SessionMoveSnapshot, 64)
-			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{OnEvent: func(sm protocol.SessionMessage) {
+			lost, onDisconnect := cmdutil.ConnectionLost()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{OnDisconnect: onDisconnect, OnEvent: func(sm protocol.SessionMessage) {
 				if sm.Type != protocol.MsgSessionMoveProgress {
 					return
 				}
@@ -81,6 +82,8 @@ func newSessionMoveCmd(mode string) *cobra.Command {
 					if !cmdutil.StructuredOutput() && ev.Phase == protocol.SessionMoveSending && ev.TotalBytes > 0 {
 						fmt.Fprintf(os.Stderr, "\r%s / %s · avg %s/s ", moveBytes(ev.SentBytes), moveBytes(ev.TotalBytes), moveBytes(ev.BytesPerSec))
 					}
+				case err := <-lost:
+					return fmt.Errorf("lost the daemon while %s was on its way to %s, see kaji session moves%s: %w", a.ID, snap.HostName, cmdutil.OnArg(), err)
 				case <-ctx.Done():
 					return ctx.Err()
 				}

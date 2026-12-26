@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -472,12 +474,25 @@ func parseImportedSchedules(cleaned, rel string) []protocol.BotImportEntry {
 	return out
 }
 
+// importSlug returns a file slug for label that taken does not hold yet, and adds it there. Files of the same name in different folders get a number, and a name without any letter or digit that a slug may have becomes fallback.
+func importSlug(taken map[string]bool, label, fallback string) string {
+	base, err := SanitizeSlug(label)
+	if err != nil {
+		base = fallback
+	}
+	slug := base
+	for n := 2; taken[slug]; n++ {
+		slug = fmt.Sprintf("%s-%d", base[:min(len(base), 58)], n)
+	}
+	taken[slug] = true
+	return slug
+}
+
 func titleFromSlug(s string) string {
 	parts := strings.FieldsFunc(s, func(r rune) bool { return r == '-' || r == '_' || r == ' ' })
 	for i, p := range parts {
-		if len(p) > 0 {
-			parts[i] = strings.ToUpper(p[:1]) + p[1:]
-		}
+		first, size := utf8.DecodeRuneInString(p)
+		parts[i] = string(unicode.ToUpper(first)) + p[size:]
 	}
 	return strings.Join(parts, " ")
 }

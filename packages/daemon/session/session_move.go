@@ -50,7 +50,8 @@ func moveBlockerLocked(la *liveSession) *protocol.SessionMoveBlocker {
 	if _, _, host, moved := protocol.SessionMovedTo(s); moved {
 		return &protocol.SessionMoveBlocker{Code: protocol.SessionMoveBlockMoved, Detail: host}
 	}
-	busy := la.moving || la.rewinding || la.cancelTurn != nil ||
+	// A message taken from the queue that has not started yet is in neither the queue nor a turn.
+	busy := la.moving || la.rewinding || la.cancelTurn != nil || la.handover != nil ||
 		s.Status == protocol.SessionStatusRunning || s.Status == protocol.SessionStatusInitializing ||
 		len(s.QueuedMessages) > 0 || len(s.LaterMessages) > 0 || len(s.PendingPermissions) > 0 || len(s.PendingQuestions) > 0
 	if busy {

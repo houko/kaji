@@ -447,6 +447,14 @@ func (d *Daemon) openRoute(ctx context.Context, owner *wsClient, req protocol.Ho
 	d.conn.routesMu.Lock()
 	d.conn.routes[rt.id] = rt
 	d.conn.routesMu.Unlock()
+	owner.mu.Lock()
+	gone := owner.closed
+	owner.mu.Unlock()
+	if gone {
+		// Its routes were closed before this one was there.
+		d.closeClientRoutes(owner)
+		return protocol.HostRouteOpenResponse{}, errors.New("the client disconnected")
+	}
 	go d.pumpRoute(rctx, rt)
 	go d.writeRoute(rt)
 	return protocol.HostRouteOpenResponse{RouteID: rt.id, HostID: h.ID, ServerID: h.ServerID}, nil
@@ -459,12 +467,22 @@ func (d *Daemon) pumpRoute(ctx context.Context, rt *hostRoute) {
 		_, live := d.conn.routes[rt.id]
 		delete(d.conn.routes, rt.id)
 		d.conn.routesMu.Unlock()
+		// Releases writeRoute, and the owner's read loop when it waits for room in the queue.
+		rt.cancel()
 		_ = rt.transport.Close(websocket.StatusNormalClosure, "route closed")
 		if live {
 			d.sendEvent(rt.owner, protocol.MsgHubRouteClosed, protocol.HostRouteCloseRequest{RouteID: rt.id, Reason: reason})
 		}
 	}()
 	for {
+		// A host that sends faster than the owner takes it, as a busy terminal does, waits here. A full send queue would end the owner's connection to every computer.
+		for rt.owner.bufBytes.Load() >= protocol.MaxOutboundBufferBytes/2 || len(rt.owner.sendCh) >= canvasSendBacklog {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(5 * time.Millisecond):
+			}
+		}
 		mt, data, err := rt.transport.Read(ctx)
 		if err != nil {
 			if ctx.Err() == nil {

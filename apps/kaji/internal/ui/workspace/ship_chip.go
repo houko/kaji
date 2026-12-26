@@ -22,7 +22,7 @@ func shipChip(cx *core.Scope, app *state.AppState, sessionID func() string) core
 		When: func() bool { return sessionShipping(app, sessionID()) },
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
-				Style:    core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760), Direction: core.Row},
+				Style:    core.Style{Width: core.Pct(100), MaxWidth: app.Chat.MaxWidth(760), Direction: core.Row},
 				Children: []core.Node{shipPill(cx)},
 			}
 		},
