@@ -112,6 +112,7 @@ func (s *AppState) watchTerminalDesk(cx *core.Scope) {
 		cx.Untrack(func() { s.TerminalDesk.Set(s.newTerminalDesk(cx, p)) })
 		cx.Cleanup(func() {
 			s.TerminalDesk.Set(nil)
+			s.TerminalClose.Set(nil)
 			s.TerminalTab.Set("")
 			s.FocusedTerminalID.Set("")
 		})
@@ -183,8 +184,9 @@ func (s *AppState) newTerminalDesk(cx *core.Scope, p *deskPlan) *TerminalDesk {
 			}
 			s.FocusedTerminalID.Set(id)
 		},
-		OnClose:  d.closed,
-		OnOrphan: d.orphaned,
+		BeforeClose: d.beforeClose,
+		OnClose:     d.closed,
+		OnOrphan:    d.orphaned,
 		// The pane offers to start a terminal instead.
 		OnEmpty: func() {},
 		OnOpenLink: func(l terminal.Link) bool {
@@ -214,8 +216,9 @@ func (s *AppState) newTerminalDesk(cx *core.Scope, p *deskPlan) *TerminalDesk {
 // terminalSettings are Kaji's look and language (tracked).
 func terminalSettings(cx *core.Scope, s *AppState) workspace.Settings {
 	st := workspace.Settings{
-		AppColors: true,
-		FontSize:  float64(s.CodeSize.Get()),
+		AppColors:  true,
+		FontFamily: s.CodeFamily(),
+		FontSize:   float64(s.CodeSize.Get()),
 		Strings: workspace.Strings{
 			CatTerminal: locales.PaneTerminal(cx), NewTab: locales.TerminalNew(cx), Close: locales.TerminalClosePane(cx),
 			SplitRight: locales.TerminalSplitRight(cx), SplitDown: locales.TerminalSplitDown(cx), SwapNextPane: locales.TerminalSwapNext(cx), BalanceSplits: locales.TerminalBalance(cx),

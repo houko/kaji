@@ -165,6 +165,14 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 			},
 			core.View{
 				Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), Padding: core.Edges{Left: insets.Left + side, Right: insets.Right + side, Bottom: remoteAreaBottom(touch, side)}},
+				OnLayout: func(b core.Bounds) {
+					w, h := b.Size.Width-insets.Left-insets.Right-2*side, b.Size.Height-remoteAreaBottom(touch, side)
+					// The key bar takes height for a while; only another width is another shape.
+					if w != rd.ViewSize.GetUntracked().Width {
+						rd.ViewSize.Set(core.Size{Width: w, Height: h})
+						rd.Refit()
+					}
+				},
 				Children: []core.Node{
 					core.Show{
 						When: func() bool { return rd.Video.Get() != 0 },
@@ -187,6 +195,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 						When: func() bool { return touch },
 						Then: func(cx *core.Scope) core.Node { return remoteDock(cx, rd, keyboard) },
 					},
+					remoteUnlock(cx, app),
 					remoteTransfers(cx, rd, touch, insets.Right+side, remoteAreaBottom(touch, side)),
 				},
 			},
@@ -321,31 +330,42 @@ func remoteDock(cx *core.Scope, rd *state.RemoteDesktopState, keyboard *core.Sig
 					core.View{StyleFunc: func() core.Style {
 						return core.Style{Width: core.Pt(1), Height: core.Pt(20), Margin: core.Edges{Left: 4, Right: 4}, Background: remoteTheme(cx).Hairline}
 					}},
-					core.View{
-						TestID:    "remote-desktop-keyboard",
-						Role:      core.RoleButton,
-						LabelFunc: func() string { return locales.RemoteDesktopKeyboard(cx) },
-						Selected:  keyboard.Get,
-						Style:     core.Style{Transition: motion.Feedback, Active: &core.Style{Opacity: core.Alpha(0.78)}},
-						OnPress:   func(core.PressEvent) { keyboard.Set(!keyboard.GetUntracked()) },
-						StyleFunc: func() core.Style {
-							s := core.Style{Width: core.Pt(40), Height: core.Pt(34), CornerRadius: 17, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
-							if keyboard.Get() {
-								s.Background = remoteTheme(cx).Accent
-							}
-							return s
+					core.Show{
+						When: rd.CanFit,
+						Then: func(cx *core.Scope) core.Node {
+							return remoteDockToggle(cx, "remote-desktop-fit", lucide.Proportions, func() string { return locales.RemoteDesktopFit(cx) }, rd.Fit.Get, func() { rd.SetFit(!rd.Fit.GetUntracked()) })
 						},
-						Children: []core.Node{theme.Icon(lucide.Keyboard, 17, func() core.Color {
-							c := remoteTheme(cx)
-							if keyboard.Get() {
-								return c.OnAccent
-							}
-							return c.Text
-						})},
 					},
+					remoteDockToggle(cx, "remote-desktop-keyboard", lucide.Keyboard, func() string { return locales.RemoteDesktopKeyboard(cx) }, keyboard.Get, func() { keyboard.Set(!keyboard.GetUntracked()) }),
 				},
 			},
 		},
+	}
+}
+
+// remoteDockToggle is an icon in the dock that turns something on and off.
+func remoteDockToggle(cx *core.Scope, testID string, icon func() *core.SVG, label func() string, on func() bool, press func()) core.Node {
+	return core.View{
+		TestID:    testID,
+		Role:      core.RoleButton,
+		LabelFunc: label,
+		Selected:  on,
+		Style:     core.Style{Transition: motion.Feedback, Active: &core.Style{Opacity: core.Alpha(0.78)}},
+		OnPress:   func(core.PressEvent) { press() },
+		StyleFunc: func() core.Style {
+			s := core.Style{Width: core.Pt(40), Height: core.Pt(34), CornerRadius: 17, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
+			if on() {
+				s.Background = remoteTheme(cx).Accent
+			}
+			return s
+		},
+		Children: []core.Node{theme.Icon(icon, 17, func() core.Color {
+			c := remoteTheme(cx)
+			if on() {
+				return c.OnAccent
+			}
+			return c.Text
+		})},
 	}
 }
 

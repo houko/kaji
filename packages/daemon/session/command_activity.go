@@ -20,10 +20,8 @@ const (
 
 // callActivity is what a tool call does, "" when it is nothing an activity names.
 func callActivity(tool string, d *protocol.ToolCallDetail) protocol.ActivityKind {
-	for _, wait := range []string{"wait_for_session", "acquire_lock"} {
-		if strings.HasSuffix(tool, wait) {
-			return protocol.ActivityWaiting
-		}
+	if strings.HasSuffix(tool, "wait_for_session") || strings.HasSuffix(tool, "acquire_lock") {
+		return protocol.ActivityWaiting
 	}
 	if d == nil {
 		return ""
@@ -41,6 +39,55 @@ func callActivity(tool string, d *protocol.ToolCallDetail) protocol.ActivityKind
 	return ""
 }
 
+func isSimpleShellReserved(w string) bool {
+	switch w {
+	case "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done",
+		"case", "esac", "select", "in", "function", "coproc", "{", "}", "[[", "]]", "!":
+		return true
+	}
+	return false
+}
+
+// splitSimpleShellArgs splits a plain single-command shell line into words without allocating
+// when it contains no shell syntax metacharacters, quotes, redirects, or leading assignments.
+func splitSimpleShellArgs(script string, buf *[16]string) ([]string, bool) {
+	n := 0
+	i := 0
+	for i < len(script) {
+		for i < len(script) && (script[i] == ' ' || script[i] == '\t') {
+			i++
+		}
+		if i >= len(script) {
+			break
+		}
+		if n >= len(buf) {
+			return nil, false
+		}
+		start := i
+		hasEq := false
+		for i < len(script) {
+			c := script[i]
+			if c == ' ' || c == '\t' {
+				break
+			}
+			switch c {
+			case '|', '&', ';', '<', '>', '(', ')', '$', '`', '\\', '"', '\'', '\n', '\r', '#', '~', '{', '}', '!':
+				return nil, false
+			case '=':
+				hasEq = true
+			}
+			i++
+		}
+		w := script[start:i]
+		if n == 0 && (hasEq || isSimpleShellReserved(w)) {
+			return nil, false
+		}
+		buf[n] = w
+		n++
+	}
+	return buf[:n], true
+}
+
 // commandActivity is what a shell script does: the most telling of its commands, ActivityCommand when none says more.
 func commandActivity(script string) protocol.ActivityKind {
 	if kind := scriptActivity(script, 0); kind != "" {
@@ -54,6 +101,13 @@ func scriptActivity(script string, depth int) protocol.ActivityKind {
 	if len(script) > maxActivityCommand || depth > maxActivityNesting {
 		return protocol.ActivityCommand
 	}
+	var fastBuf [16]string
+	if args, ok := splitSimpleShellArgs(script, &fastBuf); ok {
+		if len(args) == 0 {
+			return ""
+		}
+		return argvActivity(args, depth)
+	}
 	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(script), "")
 	if err != nil {
 		return protocol.ActivityCommand
@@ -66,7 +120,13 @@ func scriptActivity(script string, depth int) protocol.ActivityKind {
 				kind = protocol.MoreTelling(kind, protocol.ActivityWriting)
 			}
 		case *syntax.CallExpr:
-			args := make([]string, len(n.Args))
+			var argBuf [16]string
+			var args []string
+			if len(n.Args) <= len(argBuf) {
+				args = argBuf[:len(n.Args)]
+			} else {
+				args = make([]string, len(n.Args))
+			}
 			for i, w := range n.Args {
 				args[i] = literalWord(w)
 			}
@@ -93,8 +153,16 @@ func writesHeredoc(s *syntax.Stmt) bool {
 
 // literalWord is the text of a word, without the parts only the shell knows, such as variables.
 func literalWord(w *syntax.Word) string {
-	if w == nil {
+	if w == nil || len(w.Parts) == 0 {
 		return ""
+	}
+	if len(w.Parts) == 1 {
+		switch p := w.Parts[0].(type) {
+		case *syntax.Lit:
+			return p.Value
+		case *syntax.SglQuoted:
+			return p.Value
+		}
 	}
 	var b strings.Builder
 	var add func(parts []syntax.WordPart)
@@ -182,6 +250,21 @@ func asksOutside(script string, depth int) bool {
 	if len(script) > maxActivityCommand || depth > maxActivityNesting {
 		return false
 	}
+	var fastBuf [16]string
+	if args, ok := splitSimpleShellArgs(script, &fastBuf); ok {
+		args = unwrapCommand(args)
+		if len(args) == 0 {
+			return false
+		}
+		name := path.Base(args[0])
+		if outsideCommands[name] {
+			return true
+		}
+		if inner, ok := inlineScript(args[1:]); ok && shellCommands[name] {
+			return asksOutside(inner, depth+1)
+		}
+		return false
+	}
 	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(script), "")
 	if err != nil {
 		return false
@@ -192,7 +275,13 @@ func asksOutside(script string, depth int) bool {
 		if !ok || found {
 			return !found
 		}
-		args := make([]string, len(call.Args))
+		var argBuf [16]string
+		var args []string
+		if len(call.Args) <= len(argBuf) {
+			args = argBuf[:len(call.Args)]
+		} else {
+			args = make([]string, len(call.Args))
+		}
 		for i, w := range call.Args {
 			args[i] = literalWord(w)
 		}

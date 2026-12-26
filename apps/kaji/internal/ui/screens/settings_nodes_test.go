@@ -7,6 +7,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -54,7 +55,7 @@ func TestPlacementWordsNameTaintsAndLabels(t *testing.T) {
 		protocol.PlacementLabels: "No automatic tasks: lacks a label the task needs",
 	} {
 		got := core.Untracked(s.Scope, func() string {
-			return placementWords(s.Scope, protocol.PlacementHost{Reason: reason, Load: load})
+			return hostview.PlacementWords(s.Scope, protocol.PlacementHost{Reason: reason, Load: load})
 		})
 		if got != want {
 			t.Errorf("%s reads %q, want %q", reason, got, want)

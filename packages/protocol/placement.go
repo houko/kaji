@@ -37,7 +37,7 @@ type PlacementConfig struct {
 	// MaxCPUPercent and MaxMemoryPercent are how busy the whole machine may be, whatever keeps it busy.
 	MaxCPUPercent    int `json:"maxCpuPercent,omitempty" yaml:"max_cpu_percent,omitempty"`
 	MaxMemoryPercent int `json:"maxMemoryPercent,omitempty" yaml:"max_memory_percent,omitempty"`
-	// MinFreeDiskGB is the free space that must be left on every volume with workspaces.
+	// MinFreeDiskGB is the free space that must be left on every volume with workspaces and on the one new worktrees go to.
 	MinFreeDiskGB int `json:"minFreeDiskGb,omitempty" yaml:"min_free_disk_gb,omitempty"`
 	// Labels describe the machine to work that needs a certain kind, such as gpu=yes. They come on top of HostLabelOS and HostLabelArch and win over them.
 	// Labels and Taints are sent when they are empty too: a config that leaves them out comes from a client that does not know them and must not clear them.
@@ -137,7 +137,7 @@ const (
 // HostLoad is how busy a machine is, measured against its caps.
 type HostLoad struct {
 	Cores int `json:"cores"`
-	// CPUPercent is the higher of the busy share of all cores and the one-minute load average per core, smoothed over some seconds. It goes above 100 when work waits for a core.
+	// CPUPercent is the busy share of all cores, smoothed over some seconds. Only where that is unknown is it the one-minute load average per core, which may be above 100.
 	CPUPercent    *float64 `json:"cpuPercent"`
 	MemoryPercent *float64 `json:"memoryPercent"`
 	// DiskFree is the free space of the fullest volume with workspaces.
@@ -180,7 +180,7 @@ type HostReserveResponse struct {
 	Load      HostLoad `json:"load"`
 }
 
-// PlacementRequest asks the daemon to choose the host of a new workspace. Only a new worktree of a project with an origin can leave the daemon's own host.
+// PlacementRequest asks the daemon to choose the host of a new workspace. Only a new worktree of a project with an origin can leave the daemon's own host. A chosen host without the project clones it first, see PlacedWorktreeTimeout.
 type PlacementRequest struct {
 	// Provider is the provider the workspace is for, when the request has no InitialSession that names it.
 	Provider string `json:"provider,omitempty"`

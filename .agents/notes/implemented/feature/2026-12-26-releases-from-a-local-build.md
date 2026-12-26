@@ -8,10 +8,11 @@ Status: implemented
 
 ## Decision
 
-With `rollout.target: release`, or `--target release`, the build is the next official release. The code is `packages/daemon/rollout/target_release.go` and `packages/daemon/backendrelease/sign.go`.
+With `rollout.target: release`, or `--target release`, the build is the next official release. The target `github` does the same without insisting on the key ([2026-12-26-github-rollouts-are-releases](2026-12-26-github-rollouts-are-releases.md)). The code is `packages/daemon/rollout/target_release.go` and `packages/daemon/backendrelease/sign.go`.
 
 - **Same rules as the workflow**: `next-version.sh` and `carry-desktop.sh` are run from the commit that is released, so the number and the carried files have one owner. The CLI is built with the release channel and without a development revision. The desktop files and the Windows CLI are those of the latest release, as in a workflow run without desktop targets.
 - **Same trust as the workflow**: daemons accept only an index signed with the key whose public half is `backendrelease.PublicKey`. `NSGO_UPDATES_KEY` holds the secret one. `kaji` checks at the start that it is the right key, removes it from its environment, so that builds and SSH do not inherit it, and gives it only to `nsgo sign`, which is built from the same commit. The signed index is verified as a daemon does before anything is uploaded.
+- **Tests before the key**: `Source.Check` runs `go vet` and the tests of the backend and the CLI, those of the job `backend` in `ci.yml`, after the build starts and before it is signed or uploaded. When they fail, the rollout fails and uses up no version number, and the commit is tried again only with the next merge or `kaji rollout now`. They run in a clone, because some tests look at the history, and with an empty home and without the `KAJI_`, `XDG_` and `GIT_` variables, so that they cannot reach the Kaji and the sign-ins of the person who runs the rollout. Development builds are not checked: they reach only that person's computers.
 - **Prerelease first**: the release is a draft until all files are there, then a prerelease that is not the latest. Nodes download from it over SSH-delivered links as from the other targets. After a pass in which at least one node runs the build and none failed, `Promote` makes it a full release and the latest one, unless a newer one is out. Updaters read only the latest release, so no other daemon sees the build earlier. A failed promotion is tried again every minute, and `state.json` records when it worked.
 - **Nodes that are busy or out of reach do not hold the promotion back**: their updaters install the release.
 - **Selection**: a node that got a release has the official repository in its selection, so it goes on updating itself.
@@ -24,11 +25,14 @@ Only the repository `yldm-ai/kaji` on github.com can be the source, because daem
 - **Start the release workflow from the rollout**: the key stays in the Actions secrets and the macOS commands get their Developer ID signature. It needs the runners and the queue that a local rollout is meant to avoid.
 - **Publish as the latest release at once and let all nodes update themselves**: it needs no delivery over SSH. A build that does not start would reach every user at the same time, and only their load balancers would catch it.
 - **Sign with a second key for local builds**: a stolen one could be revoked alone. Installed daemons trust one key, so none of them would take the first such release.
+- **Release without tests, as the workflow does**: somebody starts the workflow for a commit they chose. `rollout watch` releases after every pause between merges and nobody looks at the commit, and main has failed to compile several times when pull requests met.
+- **Run a failed test again**: one that fails now and then would hold back fewer releases. It would also hide it, and the next merge or `kaji rollout now` tries again anyway.
 - **Wait for all nodes before the promotion**: a laptop that is closed for a week would hold back a release for everybody.
 
 ## Consequences
 
-- Whoever holds the key and runs this publishes to every user. The tests of the commit are not run; the health check on the nodes is the only gate.
+- Whoever holds the key and runs this publishes to every user. The tests of the backend and the CLI and the health check on the nodes are the only gates; the tests of the desktop app are not run, because they need its private modules.
+- A test that fails on the computer that runs the rollout holds back all releases from there until it is fixed. A release also comes some minutes later.
 - The commands for macOS are not signed with a Developer ID or notarized, so macOS may ask again for permissions it had granted. The notes of the release say so.
 - A build that fails on a node stays on GitHub as a prerelease and uses up its number. The workflow does not release the same commit again; the next merge gets the next number.
 - Each release copies about 0.5 GB of desktop files from the one before.
@@ -36,4 +40,4 @@ Only the repository `yldm-ai/kaji` on github.com can be the source, because daem
 
 ## Verification
 
-`TestRelease` uploads to a stand-in for GitHub and covers an upload that breaks off, the carried files, a foreign draft and a taken tag, and the promotion with an older and a newer latest release. `TestOnlyABuildThatWorksIsReleased` covers in fake time when a rollout promotes. `TestSignedIndexIsAccepted` signs with the real NSGo command and a throwaway key. `TestReleaseBuildsAreNumberedLikeTheWorkflow` runs `next-version.sh` in the mirror. None of them shows that GitHub itself answers the same.
+`TestRelease` uploads to a stand-in for GitHub and covers an upload that breaks off, the carried files, a foreign draft and a taken tag, and the promotion with an older and a newer latest release. `TestOnlyABuildThatWorksIsReleased` covers in fake time when a rollout promotes. `TestSignedIndexIsAccepted` signs with the real NSGo command and a throwaway key. `TestReleaseBuildsAreNumberedLikeTheWorkflow` runs `next-version.sh` in the mirror. `TestCheckRunsTheTestsOfACommit` covers a failing test, a finding of `go vet` and the empty home. None of them shows that GitHub itself answers the same.

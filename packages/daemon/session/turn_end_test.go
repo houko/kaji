@@ -183,6 +183,9 @@ func TestCrashStaysQuietWhereSomethingElseTells(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = st.Close() })
+			if _, err := st.SaveSchedule(protocol.Schedule{ID: "s"}); err != nil {
+				t.Fatal(err)
+			}
 			for id, status := range map[string]string{"run-0": protocol.ScheduleRunCompleted, "run-1": protocol.ScheduleRunRunning} {
 				if err := st.SaveScheduleRun(protocol.ScheduleRun{ID: id, ScheduleID: "s", Status: status}); err != nil {
 					t.Fatal(err)
@@ -194,6 +197,9 @@ func TestCrashStaysQuietWhereSomethingElseTells(t *testing.T) {
 				t.Fatal(err)
 			}
 			snap, _ := mgr.Get(ag.ID)
+			if cut := mgr.TakeCutTurns(); len(cut) != tc.rows || len(mgr.TakeCutTurns()) != 0 {
+				t.Fatalf("%d turns are over", len(cut))
+			}
 			rows := activeRows(t, mgr, ag.ID)
 			if n := len(interruptedRows(rows)); n != tc.rows || snap.AttentionRequired != tc.attention || protocol.SessionNeedsInput(snap) {
 				t.Fatalf("%d rows, attention %v %q", n, snap.AttentionRequired, snap.AttentionReason)

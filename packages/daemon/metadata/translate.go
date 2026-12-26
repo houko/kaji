@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"github.com/abadojack/whatlanggo"
 	"github.com/yuin/goldmark"
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
@@ -348,6 +349,61 @@ func hasProse(whole string, keep []string) bool {
 		return false
 	}
 	return hasLetter(unsafe.String(unsafe.SliceData(buf), len(buf)))
+}
+
+// proseOf is a block without what a translation leaves as it is.
+func proseOf(whole string, keep []string) string {
+	for _, k := range keep {
+		whole = strings.ReplaceAll(whole, k, " ")
+	}
+	return whole
+}
+
+// WrittenIn reports whether a reply, Markdown, is surely in the language with the BCP 47 tag code already, without asking a model. It is false when in doubt, such as for a few words or a mix of languages.
+func WrittenIn(reply, code string) bool {
+	tag, err := language.Parse(code)
+	if err != nil {
+		return false
+	}
+	var prose strings.Builder
+	for _, b := range splitReply(reply) {
+		if b.prose {
+			prose.WriteString(proseOf(b.text, b.keep))
+			prose.WriteByte('\n')
+		}
+	}
+	base, _ := tag.Base()
+	return languageOf(prose.String()) == base.String()
+}
+
+// languageOf is the ISO 639-1 code of the language of text, "" when that is not sure. Chinese and Japanese replies are full of English terms, so each of their characters counts as much as a whole Latin word.
+func languageOf(text string) string {
+	han, kana, words := 0, 0, 0
+	inWord := false
+	for _, r := range text {
+		latin := unicode.Is(unicode.Latin, r)
+		switch {
+		case unicode.In(r, unicode.Hiragana, unicode.Katakana):
+			kana++
+		case unicode.Is(unicode.Han, r):
+			han++
+		case latin && !inWord:
+			words++
+		}
+		inWord = latin
+	}
+	switch eastern := han + kana; {
+	case eastern > words && kana*10 > eastern:
+		return "ja"
+	case eastern > words:
+		return "zh"
+	case eastern*4 > words:
+		return ""
+	}
+	if info := whatlanggo.Detect(text); info.IsReliable() {
+		return info.Lang.Iso6391()
+	}
+	return ""
 }
 
 type translationReply struct {

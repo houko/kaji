@@ -10,6 +10,7 @@ import (
 	"io"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -69,10 +70,11 @@ func (c *CodexProvider) RewindConversation(ctx context.Context, req RewindReques
 	_ = json.Unmarshal(initRaw, &initResp)
 
 	threadID, err := rewindCodexThread(ctx, client, codexRewindInput{
-		ThreadID:          req.ProviderSession.ProviderSessionID,
+		ThreadID:          codexThreadID(req.ProviderSession.ProviderSessionID),
 		Cwd:               req.Cwd,
 		Model:             req.Model,
 		DropTurns:         req.DropTurns,
+		TargetText:        req.TargetText,
 		RollbackAvailable: !codexVersionAtLeast(initResp.UserAgent, codexThreadRollbackRemoved),
 	})
 	if err != nil {
@@ -90,17 +92,25 @@ type codexRewindInput struct {
 	Cwd               string
 	Model             string
 	DropTurns         int
+	TargetText        string
 	RollbackAvailable bool
 }
 
 type codexThreadResponse struct {
 	Thread struct {
-		ID          string `json:"id"`
-		HistoryMode string `json:"historyMode"`
-		Turns       []struct {
-			ID string `json:"id"`
-		} `json:"turns"`
+		ID          string      `json:"id"`
+		HistoryMode string      `json:"historyMode"`
+		Turns       []codexTurn `json:"turns"`
 	} `json:"thread"`
+}
+
+type codexTurn struct {
+	ID    string `json:"id"`
+	Items []struct {
+		Type string `json:"type"`
+		// Content is a list of inputs in a user message and of strings in reasoning.
+		Content json.RawMessage `json:"content"`
+	} `json:"items"`
 }
 
 // rewindCodexThread returns the id of the thread that continues the conversation without its last DropTurns turns.
@@ -127,7 +137,17 @@ func rewindCodexThread(ctx context.Context, rpc codexCaller, in codexRewindInput
 		forkParams["model"] = in.Model
 	}
 
+	turns, turnsErr := codexThreadTurns(ctx, rpc, in.ThreadID, historyMode, in.DropTurns+1)
+	turnID := ""
+	if turnsErr == nil {
+		var err error
+		if turnID, err = codexFirstDroppedTurn(turns, in.DropTurns, in.TargetText); err != nil {
+			return "", err
+		}
+	}
+
 	if in.RollbackAvailable && historyMode != "paginated" {
+		// A server too old to list the turns can still roll them back.
 		forked, err := codexThreadCall(ctx, rpc, "thread/fork", forkParams)
 		if err != nil {
 			return "", err
@@ -139,12 +159,14 @@ func rewindCodexThread(ctx context.Context, rpc codexCaller, in codexRewindInput
 		if err != nil {
 			return "", err
 		}
+		if rolled.Thread.Turns != nil && len(rolled.Thread.Turns) == 0 {
+			return "", errCodexNoTurnLeft
+		}
 		return rolled.Thread.ID, nil
 	}
 
-	turnID, err := codexFirstDroppedTurn(ctx, rpc, in.ThreadID, historyMode, in.DropTurns)
-	if err != nil {
-		return "", err
+	if turnsErr != nil {
+		return "", turnsErr
 	}
 	forkParams["beforeTurnId"] = turnID
 	forked, err := codexThreadCall(ctx, rpc, "thread/fork", forkParams)
@@ -154,50 +176,76 @@ func rewindCodexThread(ctx context.Context, rpc codexCaller, in codexRewindInput
 	return forked.Thread.ID, nil
 }
 
-// codexFirstDroppedTurn returns the id of the earliest of the thread's last dropTurns turns.
-func codexFirstDroppedTurn(ctx context.Context, rpc codexCaller, threadID, historyMode string, dropTurns int) (string, error) {
-	var ids []string
-	if historyMode == "paginated" {
-		raw, err := rpc.call(ctx, "thread/turns/list", map[string]any{
-			"threadId":      threadID,
-			"limit":         dropTurns,
-			"sortDirection": "desc",
-			"itemsView":     "notLoaded",
-		})
-		if err != nil {
-			return "", err
-		}
-		var page struct {
-			Data []struct {
-				ID string `json:"id"`
-			} `json:"data"`
-		}
-		if err := json.Unmarshal(raw, &page); err != nil {
-			return "", fmt.Errorf("codex thread/turns/list: %w", err)
-		}
-		// Newest first, so the earliest dropped turn is the last one listed.
-		for i := len(page.Data) - 1; i >= 0; i-- {
-			ids = append(ids, page.Data[i].ID)
-		}
-	} else {
+// errCodexNoTurnLeft refuses a rewind to before the first turn. The prompt of that turn may have brought the earlier conversation with it, which a thread without turns no longer has.
+var errCodexNoTurnLeft = fmt.Errorf("codex thread would have no turn left: %w", ErrRewindUnsupported)
+
+// codexThreadTurns returns the turns of a thread, oldest first; of a paginated thread only the last ones.
+func codexThreadTurns(ctx context.Context, rpc codexCaller, threadID, historyMode string, last int) ([]codexTurn, error) {
+	if historyMode != "paginated" {
 		thread, err := codexThreadCall(ctx, rpc, "thread/read", map[string]any{"threadId": threadID, "includeTurns": true})
-		if err != nil {
-			return "", err
+		if err == nil && thread.Thread.Turns == nil {
+			// Turns that were not reported are not zero turns.
+			err = errors.New("codex thread/read did not report the turns")
 		}
-		for _, t := range thread.Thread.Turns {
-			ids = append(ids, t.ID)
-		}
-		if len(ids) > dropTurns {
-			ids = ids[len(ids)-dropTurns:]
-		}
+		return thread.Thread.Turns, err
 	}
-	if len(ids) < dropTurns {
-		return "", fmt.Errorf("codex thread has %d turns, cannot drop %d", len(ids), dropTurns)
+	raw, err := rpc.call(ctx, "thread/turns/list", map[string]any{
+		"threadId":      threadID,
+		"limit":         last,
+		"sortDirection": "desc",
+		"itemsView":     "full",
+	})
+	if err != nil {
+		return nil, err
 	}
-	if ids[0] == "" {
+	var page struct {
+		Data []codexTurn `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &page); err != nil {
+		return nil, fmt.Errorf("codex thread/turns/list: %w", err)
+	}
+	slices.Reverse(page.Data)
+	return page.Data, nil
+}
+
+// codexFirstDroppedTurn returns the id of the earliest of the last dropTurns turns, which another turn comes before. It must be the turn of the prompt target: a prompt that never reached Codex has no turn, and counting would then drop one too many.
+func codexFirstDroppedTurn(turns []codexTurn, dropTurns int, target string) (string, error) {
+	if len(turns) < dropTurns {
+		return "", fmt.Errorf("codex thread has %d turns, cannot drop %d", len(turns), dropTurns)
+	}
+	first := turns[len(turns)-dropTurns]
+	if !first.hasPrompt(target) {
+		return "", errors.New("codex turn does not match the rewind target")
+	}
+	if len(turns) == dropTurns {
+		return "", errCodexNoTurnLeft
+	}
+	if first.ID == "" {
 		return "", errors.New("codex did not report the turn to rewind to")
 	}
-	return ids[0], nil
+	return first.ID, nil
+}
+
+// hasPrompt reports whether target was sent in the turn. A turn reported without its items cannot tell.
+func (t codexTurn) hasPrompt(target string) bool {
+	if len(t.Items) == 0 || promptMatchesTarget("", target) {
+		return true
+	}
+	for _, item := range t.Items {
+		var content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		if item.Type != "userMessage" || json.Unmarshal(item.Content, &content) != nil {
+			continue
+		}
+		for _, c := range content {
+			if c.Type == "text" && promptMatchesTarget(c.Text, target) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func codexThreadCall(ctx context.Context, rpc codexCaller, method string, params any) (codexThreadResponse, error) {

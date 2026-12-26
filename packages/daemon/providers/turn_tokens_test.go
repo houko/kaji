@@ -67,3 +67,16 @@ func TestTokensSince(t *testing.T) {
 		t.Errorf("a total that was started over = %+v, want all of it", got)
 	}
 }
+
+// Pi, OMP and Muse report what the whole session cost, also in a new process and under a profile; Claude counts from zero in every process.
+func TestProvidersThatKeepTheCostOfTheirSession(t *testing.T) {
+	for kind, want := range map[string]bool{"pi": true, "omp": true, "claude": false} {
+		base := builtinProvider(kind, protocol.ProviderUserConf{}, "")
+		if got := newProfileProvider("mine", kind, base, protocol.ProviderUserConf{}).KeepsSessionCost(); got != want {
+			t.Errorf("%s: keeps its cost = %v, want %v", kind, got, want)
+		}
+	}
+	if !newProfileProvider("mine", "muse", NewMuseProvider(protocol.ProviderUserConf{}), protocol.ProviderUserConf{}).KeepsSessionCost() {
+		t.Error("muse counts its cost from zero")
+	}
+}

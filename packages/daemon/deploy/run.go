@@ -5,6 +5,7 @@ package deploy
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 
@@ -16,6 +17,8 @@ const (
 	partBytes = 256 << 10
 	// flushTime gathers what happens for a moment, so that an app that prints a lot does not take a round trip for each line.
 	flushTime = 50 * time.Millisecond
+	// maxHistory is about how many events of an apply are kept for the clients that follow it later. A rollout can report for hours.
+	maxHistory = 1000
 )
 
 // Tests shorten these.
@@ -32,12 +35,12 @@ var (
 	errStopped    = &protocol.DeployError{Code: protocol.DeployErrCanceled, Message: "stopped; changes already made stay, and the platform may go on with the rollout"}
 )
 
-// run is an apply or logs, read in parts.
+// run is an apply, a client that follows one or logs, read in parts.
 type run struct {
 	id string
 	// request is what started it. The same one again is answered from the run, and another one with its ID is refused.
 	request any
-	// title names an apply for a person; it is "" for logs.
+	// title names an apply for a person; it is "" for logs, which end without a reader.
 	title  string
 	ctx    context.Context
 	cancel context.CancelCauseFunc
@@ -51,11 +54,19 @@ type run struct {
 	// sent counts the parts answered, and last is the newest of them.
 	sent int
 	last protocol.DeployPart
-	// changed is closed and replaced whenever a reader or the writer may go on.
-	changed chan struct{}
+	// changed is closed and replaced whenever a waiting reader or writer may go on.
+	changed   chan struct{}
+	hasWaiter bool
 	// readers wait for a part. Without one, unread ends logs.
 	readers int
 	unread  *time.Timer
+
+	// The rest is only for the run that makes an apply. place and apply say what it is.
+	place place
+	apply protocol.DeployApply
+	// history is what happened so far, and followers are the runs that also get what happens next.
+	history   []protocol.DeployEvent
+	followers []*run
 }
 
 func (s *Service) newRun(id, title string, request any) *run {
@@ -75,8 +86,12 @@ func (s *Service) newRun(id, title string, request any) *run {
 
 // signal wakes everyone waiting; the caller holds mu.
 func (r *run) signal() {
+	if !r.hasWaiter {
+		return
+	}
 	close(r.changed)
 	r.changed = make(chan struct{})
+	r.hasWaiter = false
 }
 
 func (r *run) event(e protocol.DeployEvent) {
@@ -85,6 +100,40 @@ func (r *run) event(e protocol.DeployEvent) {
 	r.events = append(r.events, e)
 	r.size += eventSize(e)
 	r.signal()
+	if r.apply.RunID == "" {
+		return
+	}
+	r.history = append(r.history, e)
+	if len(r.history) > maxHistory {
+		// What was done has to stay, as a client shows the progress by it.
+		if i := slices.IndexFunc(r.history, func(e protocol.DeployEvent) bool { return !e.Done && !e.Undone }); i >= 0 {
+			r.history = slices.Delete(r.history, i, i+1)
+		}
+	}
+	for _, f := range r.followers {
+		f.event(e)
+	}
+}
+
+// follow gives f everything that happened in this apply and what happens from now on.
+func (r *run) follow(f *run) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, e := range r.history {
+		f.event(e)
+	}
+	if r.done {
+		f.end(r.err)
+		f.cancel(nil)
+		return
+	}
+	r.followers = append(r.followers, f)
+}
+
+func (r *run) unfollow(f *run) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.followers = slices.DeleteFunc(r.followers, func(other *run) bool { return other == f })
 }
 
 // line adds a line once there is room for it. It returns false if the run ended first.
@@ -98,6 +147,7 @@ func (r *run) line(l protocol.DeployLogLine) bool {
 			r.mu.Unlock()
 			return true
 		}
+		r.hasWaiter = true
 		changed := r.changed
 		r.mu.Unlock()
 		select {
@@ -108,10 +158,19 @@ func (r *run) line(l protocol.DeployLogLine) bool {
 	}
 }
 
+// end lets the readers know how the run ended. Only the first call counts.
 func (r *run) end(err *protocol.DeployError) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.done {
+		return
+	}
 	r.done, r.err = true, err
+	for _, f := range r.followers {
+		f.end(err)
+		f.cancel(nil)
+	}
+	r.followers = nil
 	if r.unread != nil {
 		r.unread.Stop()
 	}
@@ -159,6 +218,12 @@ func (r *run) next(ctx context.Context, number int) (protocol.DeployPart, error)
 	}()
 	poll := time.NewTimer(pollTime)
 	defer poll.Stop()
+	var flushTimer *time.Timer
+	defer func() {
+		if flushTimer != nil {
+			flushTimer.Stop()
+		}
+	}()
 	var flush <-chan time.Time
 	due := false // to answer with whatever there is
 	for {
@@ -179,10 +244,13 @@ func (r *run) next(ctx context.Context, number int) (protocol.DeployPart, error)
 			r.mu.Unlock()
 			return part, nil
 		}
-		pending, changed := r.size > 0, r.changed
+		pending := r.size > 0
+		r.hasWaiter = true
+		changed := r.changed
 		r.mu.Unlock()
 		if pending && flush == nil {
-			flush = time.After(flushTime)
+			flushTimer = time.NewTimer(flushTime)
+			flush = flushTimer.C
 		}
 		select {
 		case <-changed:

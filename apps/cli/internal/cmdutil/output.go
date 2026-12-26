@@ -100,7 +100,8 @@ func writeOutput(w io.Writer, v any, human func()) {
 	switch OutputFormat() {
 	case FormatJSON:
 		b, _ := json.MarshalIndent(v, "", "  ")
-		fmt.Fprintln(w, string(b))
+		b = append(b, '\n')
+		_, _ = w.Write(b)
 		return
 	case FormatYAML:
 		b, err := ToYAML(v)
@@ -108,7 +109,7 @@ func writeOutput(w io.Writer, v any, human func()) {
 			fmt.Fprintln(os.Stderr, err)
 			return
 		}
-		fmt.Fprint(w, string(b))
+		_, _ = w.Write(b)
 		return
 	}
 	if FlagQuiet {

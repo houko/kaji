@@ -5,13 +5,13 @@ package providers
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -87,6 +87,9 @@ func (p *PiRPCProvider) Capabilities() protocol.AgentCapabilityFlags {
 	}
 }
 
+// KeepsSessionCost implements SessionCostKeeper: get_session_stats adds up the saved session.
+func (p *PiRPCProvider) KeepsSessionCost() bool { return true }
+
 func (p *PiRPCProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
 	bin, ok := lookupBinary(p.conf.BinaryPath, p.spec.Command)
 	status := protocol.ProviderStatusUnavailable
@@ -151,7 +154,8 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		args = append(args, "--model", req.Model)
 	}
 
-	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd, end := harnessCommand(ctx, bin, args...)
+	defer end()
 	cmd.Dir = req.Cwd
 	req.Launch.apply(cmd)
 	applyTurnEnv(cmd, req.Env)
@@ -163,9 +167,8 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	if err != nil {
 		return TurnResult{}, err
 	}
-	var stderrBuf strings.Builder
+	var stderrBuf lockedBuffer
 	cmd.Stderr = &stderrBuf
-	cmd.WaitDelay = harnessExitGrace
 	applyLaunch(cmd, req)
 	if err := cmd.Start(); err != nil {
 		return TurnResult{}, fmt.Errorf("start %s: %w", p.spec.ID, err)
@@ -203,7 +206,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	}
 
 	readDone := make(chan struct{})
-	call := func(cmdType string, fields map[string]any) (piRPCResponse, error) {
+	callWith := func(ctx context.Context, cmdType string, fields map[string]any) (piRPCResponse, error) {
 		id := fmt.Sprintf("kaji-%d", nextID.Add(1))
 		ch := make(chan piRPCResponse, 1)
 		pendingMu.Lock()
@@ -253,6 +256,11 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 			}
 		}
 	}
+	call := func(cmdType string, fields map[string]any) (piRPCResponse, error) {
+		return callWith(ctx, cmdType, fields)
+	}
+	// abort lets Pi end what a stopped turn runs; it returns once Pi has, or was killed.
+	abort := func() { _, _ = callWith(context.WithoutCancel(ctx), "abort", nil) }
 
 	extSession := &piRPCSession{ctx: ctx, req: req, sink: sink, call: call, send: sendJSON}
 
@@ -354,7 +362,8 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 				// Fallback if provider emitted final assistant content without text_delta chunks.
 				if msg, ok := raw["message"].(map[string]any); ok {
 					if role, _ := msg["role"].(string); role == "assistant" {
-						if errMsg, _ := msg["errorMessage"].(string); errMsg != "" {
+						// A request that failed ends the turn or is tried again, which agent_end says.
+						if errMsg, _ := msg["errorMessage"].(string); errMsg != "" && msg["stopReason"] != "error" {
 							sink.OnNotice("error", errMsg)
 						}
 						resMu.Lock()
@@ -443,7 +452,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 					continue
 				}
 				select {
-				case turnDone <- nil:
+				case turnDone <- piRunError(raw):
 				default:
 				}
 			case "process_exit":
@@ -537,11 +546,18 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		}
 
 		if _, err := call("prompt", promptFields); err != nil {
+			if ctx.Err() != nil {
+				abort()
+				err = ctx.Err()
+			}
 			err = exitError(err)
 			_ = stdin.Close()
 			_ = cmd.Process.Kill()
 			<-readDone
 			_ = cmd.Wait()
+			resMu.Lock()
+			result.LastText = lastText.String()
+			resMu.Unlock()
 			return result, err
 		}
 
@@ -549,13 +565,13 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		select {
 		case runErr = <-turnDone:
 		case <-ctx.Done():
-			_, _ = call("abort", nil)
+			abort()
 			runErr = ctx.Err()
 		}
 	}
 
-	// 5. Fetch session stats (tokens & cost) if still healthy.
-	if runErr == nil && ctx.Err() == nil {
+	// 5. Fetch session stats (tokens & cost), which a failed request has used up too.
+	if ctx.Err() == nil {
 		if u, ok := extSession.usage(); ok {
 			resMu.Lock()
 			result.Usage = &u
@@ -566,6 +582,8 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 
 	runErr = exitError(runErr)
 	_ = stdin.Close()
+	// The turn is over: an agent or a command it left behind that keeps the output open must not hold it up.
+	lingered := time.AfterFunc(harnessExitGrace, end)
 	<-readDone
 	resMu.Lock()
 	result.LastText = lastText.String()
@@ -574,13 +592,26 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	if runErr != nil {
 		return result, runErr
 	}
-	if waitErr != nil && ctx.Err() == nil {
+	if lingered.Stop() && waitErr != nil && ctx.Err() == nil {
 		if msg := strings.TrimSpace(stderrBuf.String()); msg != "" {
 			return result, errors.New(msg)
 		}
 		return result, waitErr
 	}
 	return result, nil
+}
+
+// piRunError is why the run that an agent_end event ended failed, nil when it did not: Pi answers the prompt itself with success before it asks the model.
+func piRunError(ev map[string]any) error {
+	messages, _ := ev["messages"].([]any)
+	if len(messages) == 0 {
+		return nil
+	}
+	last, _ := messages[len(messages)-1].(map[string]any)
+	if firstString(last, "role") != "assistant" || firstString(last, "stopReason") != "error" {
+		return nil
+	}
+	return errors.New(cmp.Or(firstString(last, "errorMessage"), "the model request failed"))
 }
 
 func (p *PiRPCProvider) handleExtensionUIRequest(ctx context.Context, raw map[string]any, req TurnRequest, sendJSON func(any) error) {
@@ -713,11 +744,7 @@ func readPiSessionMeta(path string) (cwd string, title string) {
 				title = name
 			} else if msg, ok := row["message"].(map[string]any); ok {
 				if role, _ := msg["role"].(string); role == "user" {
-					txt := strings.TrimSpace(stringifyToolContent(msg["content"]))
-					if len(txt) > 72 {
-						txt = txt[:72] + "…"
-					}
-					title = txt
+					title = sessionTitle(strings.TrimSpace(stringifyToolContent(msg["content"])))
 				}
 			}
 		}

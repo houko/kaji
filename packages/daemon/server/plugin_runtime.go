@@ -245,7 +245,7 @@ func (d *Daemon) createWorktreeWithPlugins(ctx context.Context, repoRoot, branch
 		branch = git.AutoBranchName("workspace")
 	}
 	if targetDir == "" {
-		targetDir = git.DefaultWorktreePath(repoRoot, branch)
+		targetDir = d.git.WorktreeDir(repoRoot, branch)
 	}
 	req, err := d.plugins.WorktreeCreateBefore(ctx, plugins.WorktreeCreateRequest{
 		Kind:           "branch-off",

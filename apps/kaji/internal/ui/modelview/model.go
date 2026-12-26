@@ -61,16 +61,26 @@ func (o *orbit) scale(factor float32) {
 	o.zoom = max(.2, min(8, o.zoom*factor))
 }
 
+const (
+	orbitFOV        = 0.7
+	orbitTanHalfFOV = 0.36502849483042455 // math.Tan(0.35)
+	orbitSinHalfFOV = 0.34289780745545134 // math.Sin(0.35)
+)
+
 func (o orbit) camera(m *model, aspect float32) *scene3d.Camera {
 	// Fit the bounding sphere to the narrower field of view, including in a tall split pane.
-	const fov = .7
-	half := math.Atan(math.Tan(fov/2) * min(1, float64(aspect)))
-	distance := 1.06 * m.radius / float32(math.Sin(half)) / o.zoom
+	// Using sin(atan(x)) = x / sqrt(1 + x*x) avoids Tan/Atan/Sin calls on every drag frame.
+	sinHalf := orbitSinHalfFOV
+	if aspect < 1 {
+		x := orbitTanHalfFOV * float64(aspect)
+		sinHalf = x / math.Sqrt(1+x*x)
+	}
+	distance := 1.06 * m.radius / float32(sinHalf) / o.zoom
 	sy, cy := math.Sincos(float64(o.yaw))
 	sp, cp := math.Sincos(float64(o.pitch))
 	offset := math3d.Vec3{X: float32(cp * sy), Y: float32(sp), Z: float32(cp * cy)}
 	eye := m.center.Add(offset.Scale(distance))
-	cam := scene3d.NewPerspectiveCamera(eye, fov, aspect, max(m.radius*.001, distance-1.2*m.radius), distance+2*m.radius)
+	cam := scene3d.NewPerspectiveCamera(eye, orbitFOV, aspect, max(m.radius*.001, distance-1.2*m.radius), distance+2*m.radius)
 	cam.LookAt(m.center, math3d.Vec3{Y: 1})
 	return cam
 }

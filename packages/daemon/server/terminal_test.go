@@ -147,6 +147,17 @@ func TestTerminalActivityRenameInputAndCapture(t *testing.T) {
 	if err != nil || !strings.Contains(out, "three") {
 		t.Fatalf("CaptureTerminal still returns the output: %q, %v", out, err)
 	}
+
+	if !cl.ServerInfo().Features.RunningTerminals {
+		t.Fatal("the daemon does not say that it can tell what terminals run")
+	}
+	if err := cl.SendTerminalInput(ctx, info.ID, "/bin/sleep 300\r"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor("the running command", func() bool {
+		running, err := cl.RunningTerminals(ctx, []string{info.ID})
+		return err == nil && len(running) == 1 && running[0] == (protocol.RunningTerminal{TerminalID: info.ID, Name: "sleep"})
+	})
 }
 
 func TestTerminalOfAnUnknownWorkspace(t *testing.T) {

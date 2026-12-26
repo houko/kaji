@@ -46,6 +46,9 @@ func (d *Daemon) resourceWorkspaceDirs() []string {
 			dirs = append(dirs, w.Cwd)
 		}
 	}
+	if root := d.worktreeRoot(); root != "" {
+		dirs = append(dirs, root)
+	}
 	return dirs
 }
 

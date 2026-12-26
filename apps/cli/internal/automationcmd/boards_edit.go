@@ -19,7 +19,7 @@ import (
 )
 
 func boardEditCmds() []*cobra.Command {
-	return []*cobra.Command{newBoardCreateCmd(), newBoardSetCmd(), newBoardDeleteCmd(), newBoardShowCmd(), newBoardEditCmd(), newBoardMoveCmd(), newBoardDeleteCardCmd()}
+	return []*cobra.Command{newBoardCreateCmd(), newBoardSetCmd(), newBoardDeleteCmd(), newBoardShowCmd(), newBoardEditCmd(), newBoardMoveCmd(), newBoardDeleteCardCmd(), newBoardProjectCmd()}
 }
 
 // bindBoardSettings registers the settings board create and board set share.
@@ -43,6 +43,7 @@ func printBoard(b protocol.Board) {
 		fmt.Printf("  base branch:        %s\n", cmdutil.OrDash(b.BaseBranch))
 		fmt.Printf("  archive on accept:  %t\n", b.ArchiveOnAccept)
 		fmt.Printf("  auto-run:           %s\n", boardAutoRunLabel(b))
+		fmt.Printf("  github project:     %s\n", boardProjectLabel(b))
 	})
 }
 
@@ -349,6 +350,15 @@ func printBoardCardDetail(c protocol.BoardCard) {
 	}
 	if len(c.Attachments) > 0 {
 		fmt.Printf("  attachments: %d\n", len(c.Attachments))
+	}
+	if c.Issue != nil {
+		fmt.Printf("  %-11s %s\n", "issue:", cmdutil.FirstNonEmpty(c.Issue.URL, c.Issue.Ref()))
+	}
+	if c.Item != nil {
+		fmt.Printf("  %-11s %s\n", "project:", cmdutil.FirstNonEmpty(c.Item.Status, "no status"))
+	}
+	if c.ByHand {
+		fmt.Printf("  %-11s %s\n", "auto-run:", "leaves this card to you")
 	}
 	if c.Prompt != "" {
 		fmt.Printf("\nPrompt:\n%s\n", c.Prompt)

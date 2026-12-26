@@ -81,12 +81,9 @@ func (s *AppState) SetSessionAutoCompact(sessionID string, setting *protocol.Aut
 	}()
 }
 
-// SetAutoCompactConfig saves the active daemon's auto-compact default through its config.
-func (s *AppState) SetAutoCompactConfig(c protocol.AutoCompactConfig) {
-	if s.Client() == nil {
-		return
-	}
-	s.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { cfg.AutoCompact = c }, nil)
+// EditAutoCompact changes the active daemon's auto-compact default through its config; after, when not nil, runs once the daemon saved it.
+func (s *AppState) EditAutoCompact(edit func(*protocol.AutoCompactConfig), after func(protocol.DaemonConfig)) {
+	s.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { edit(&cfg.AutoCompact) }, after)
 }
 
 // AutoCompactOf reports whether a session compacts automatically and at which threshold, from its override and the daemon default. Reactive.

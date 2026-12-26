@@ -282,3 +282,19 @@ func TestLogsWaitForTheirReader(t *testing.T) {
 		t.Fatalf("ended with %v", cause)
 	}
 }
+
+// TestApplyHistoryIsBounded follows a rollout that reports for long. What was done is never dropped, as the progress is shown by it.
+func TestApplyHistoryIsBounded(t *testing.T) {
+	s, _ := newTestService(t, flyFile, nil)
+	apply, follower := s.newRun("apply", "deploy web", nil), s.newRun("follower", "deploy web", nil)
+	apply.apply.RunID = apply.id
+	apply.event(protocol.DeployEvent{Change: 0, Done: true})
+	for range 3 * maxHistory {
+		apply.event(protocol.DeployEvent{Change: -1, Message: "waits"})
+	}
+	apply.event(protocol.DeployEvent{Change: 0, Undone: true})
+	apply.follow(follower)
+	if n := len(follower.events); n != maxHistory || !follower.events[0].Done || !follower.events[n-1].Undone {
+		t.Fatalf("%d events, first %+v, last %+v", n, follower.events[0], follower.events[n-1])
+	}
+}

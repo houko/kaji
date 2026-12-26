@@ -98,7 +98,23 @@ func (s *Store) HasTimelineRowsAfter(sessionID string, afterSeq int64) (bool, er
 
 // RetiredTimelineSeqs returns the sequences of the rows retired within epoch, oldest first. A rewind starts a new epoch, so the rows it removed are not among those of the current one.
 func (s *Store) RetiredTimelineSeqs(sessionID string, epoch int) ([]int64, error) {
-	q, err := s.roDB().Query(`SELECT seq FROM timeline_rows WHERE session_id = ? AND retired = 1 AND epoch = ? ORDER BY seq ASC`, sessionID, epoch)
+	var cacheGen uint64
+	if s.cache != nil {
+		if cached, hit, gen := s.cache.getTimelineRetiredSeqs(sessionID, epoch); hit {
+			return cached, nil
+		} else {
+			cacheGen = gen
+		}
+	}
+	var (
+		q   *sql.Rows
+		err error
+	)
+	if s.stmts != nil && s.stmts.retiredTimelineSeqs != nil {
+		q, err = s.stmts.retiredTimelineSeqs.Query(sessionID, epoch)
+	} else {
+		q, err = s.roDB().Query(`SELECT seq FROM timeline_rows WHERE session_id = ? AND retired = 1 AND epoch = ? ORDER BY seq ASC`, sessionID, epoch)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +127,13 @@ func (s *Store) RetiredTimelineSeqs(sessionID string, epoch int) ([]int64, error
 		}
 		out = append(out, seq)
 	}
-	return out, q.Err()
+	if err := q.Err(); err != nil {
+		return nil, err
+	}
+	if s.cache != nil {
+		s.cache.setTimelineRetiredSeqs(sessionID, epoch, cacheGen, out)
+	}
+	return out, nil
 }
 
 // ListTimelinePrompts returns the active user_message rows, oldest first.

@@ -101,17 +101,28 @@ var catalog = []catalogEntry{
 	}}},
 }
 
-func lookup(provider string) (catalogEntry, error) {
-	for _, e := range catalog {
-		if e.ID == provider {
-			return e, nil
+var (
+	catalogByID = func() map[string]catalogEntry {
+		m := make(map[string]catalogEntry, len(catalog))
+		for _, e := range catalog {
+			m[e.ID] = e
 		}
+		return m
+	}()
+	catalogIDs = func() string {
+		ids := make([]string, len(catalog))
+		for i, e := range catalog {
+			ids[i] = e.ID
+		}
+		return strings.Join(ids, ", ")
+	}()
+)
+
+func lookup(provider string) (catalogEntry, error) {
+	if e, ok := catalogByID[provider]; ok {
+		return e, nil
 	}
-	ids := make([]string, len(catalog))
-	for i, e := range catalog {
-		ids[i] = e.ID
-	}
-	return catalogEntry{}, fmt.Errorf("unknown cloud provider %q; choose one of %s", provider, strings.Join(ids, ", "))
+	return catalogEntry{}, fmt.Errorf("unknown cloud provider %q; choose one of %s", provider, catalogIDs)
 }
 
 // Open connects to a provider's real API.
@@ -133,9 +144,11 @@ func (e catalogEntry) checkCredentials(in map[string]string) (map[string]string,
 		}
 		out[f.Name] = v
 	}
-	for name := range in {
-		if !slices.ContainsFunc(e.Fields, func(f protocol.CloudCredentialField) bool { return f.Name == name }) {
-			return nil, fmt.Errorf("%s has no credential field %q", e.Name, name)
+	if len(in) > len(out) {
+		for name := range in {
+			if _, ok := out[name]; !ok {
+				return nil, fmt.Errorf("%s has no credential field %q", e.Name, name)
+			}
 		}
 	}
 	return out, nil
@@ -149,6 +162,17 @@ const (
 	minIdleMinutes     = 5
 )
 
+func validSpecToken(v string) bool {
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '/' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
 // complete fills a spec with the provider's defaults and checks what does not depend on the provider's answers.
 func (e catalogEntry) complete(s protocol.CloudNodeSpec) (protocol.CloudNodeSpec, error) {
 	if s.Region == "" {
@@ -158,12 +182,22 @@ func (e catalogEntry) complete(s protocol.CloudNodeSpec) (protocol.CloudNodeSpec
 		s.InstanceType = e.InstanceType
 	}
 	// Region and names become part of host names, URLs and filters.
-	for label, v := range map[string]string{"region": s.Region, "zone": s.Zone, "instance type": s.InstanceType, "subnet": s.Subnet, "security group": s.SecurityGroup} {
-		if strings.Trim(strings.ToLower(v), "abcdefghijklmnopqrstuvwxyz0123456789-_./") != "" {
-			return s, fmt.Errorf("invalid %s %q", label, v)
-		}
+	if !validSpecToken(s.Region) {
+		return s, fmt.Errorf("invalid region %q", s.Region)
 	}
-	if strings.ContainsAny(s.Region+s.Zone+s.InstanceType, "/") || strings.Contains(s.Region, ".") {
+	if !validSpecToken(s.Zone) {
+		return s, fmt.Errorf("invalid zone %q", s.Zone)
+	}
+	if !validSpecToken(s.InstanceType) {
+		return s, fmt.Errorf("invalid instance type %q", s.InstanceType)
+	}
+	if !validSpecToken(s.Subnet) {
+		return s, fmt.Errorf("invalid subnet %q", s.Subnet)
+	}
+	if !validSpecToken(s.SecurityGroup) {
+		return s, fmt.Errorf("invalid security group %q", s.SecurityGroup)
+	}
+	if strings.IndexByte(s.Region, '/') >= 0 || strings.IndexByte(s.Zone, '/') >= 0 || strings.IndexByte(s.InstanceType, '/') >= 0 || strings.IndexByte(s.Region, '.') >= 0 {
 		return s, errors.New("invalid region, zone or instance type")
 	}
 	switch {
@@ -196,8 +230,7 @@ func unknownPrice(reason string, err error) protocol.CloudPrice {
 
 // ubuntuArch maps the architecture names providers use.
 func ubuntuArch(name string) string {
-	switch strings.ToLower(name) {
-	case "arm64", "arm", "aarch64":
+	if strings.EqualFold(name, "arm64") || strings.EqualFold(name, "arm") || strings.EqualFold(name, "aarch64") {
 		return arm64
 	}
 	return amd64

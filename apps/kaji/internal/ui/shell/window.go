@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -17,8 +18,7 @@ func installNewWindow(cx *core.Scope, app *state.AppState) {
 		return
 	}
 	app.Shell.OpenWindowWithWS = func(wsID string) {
-		hostURL, laterHost := activeHostURL(app)
-		opts := state.BootOptions{DaemonURL: hostURL, SkipFirstRun: true, Tailnet: app.Tailnet}
+		opts := windowOptions(app)
 		title := locales.AppName(cx)
 		key := ""
 		if wsID != "" {
@@ -31,42 +31,23 @@ func installNewWindow(cx *core.Scope, app *state.AppState) {
 		}
 		frame := desktop.Frame(cx)
 		desktop.OpenWindow(cx, desktop.WindowOptions{Title: title, Key: key, Width: frame.Width, Height: frame.Height, TitleBar: desktop.TitleBarHidden}, func(wcx *core.Scope) core.Node {
-			win := state.NewAppState(wcx, opts)
-			if laterHost != nil {
-				// A Tailscale host needs the embedded node and its Noise key, and an AnyTLS host its password, which a plain URL does not carry: connect the new window the way the host list does.
-				h := *laterHost
-				go func() {
-					if win.WaitClient(10*time.Second) != nil {
-						win.Scope.Post(func() { win.ConnectHost(h) })
-					}
-				}()
-			}
-			return Root{App: win, Secondary: true, InitialWorkspaceID: wsID}
+			return Root{App: state.NewAppState(wcx, opts), Secondary: true, InitialWorkspaceID: wsID}
 		})
 	}
 }
 
-// activeHostURL returns the URL a new window connects to: the active host's, or the local daemon's for a host reached over Tailscale or AnyTLS, which it returns to connect afterwards.
-func activeHostURL(app *state.AppState) (string, *state.HostEntry) {
+// windowOptions starts a new window on the active host, with what it takes to connect to it, and knows this computer's daemon for when the user goes back to that.
+func windowOptions(app *state.AppState) state.BootOptions {
+	opts := state.BootOptions{SkipFirstRun: true, Tailnet: app.Tailnet, Cloudflare: app.Cloudflare.Shared()}
 	active := app.ActiveHostID.GetUntracked()
-	local := ""
-	var current *state.HostEntry
 	for _, h := range app.Hosts.GetUntracked() {
 		if h.IsLocal {
-			local = h.URL
-		}
-		if h.ID == active {
-			cp := h
-			current = &cp
+			opts.DaemonURL = h.URL
+		} else if h.ID == active {
+			opts.Host = &h
 		}
 	}
-	if current == nil || current.IsLocal {
-		return local, nil
-	}
-	if current.Transport == protocol.SessionTransportTailscale || current.Transport == state.HostTransportAnyTLS {
-		return local, current
-	}
-	return current.URL, nil
+	return opts
 }
 
 // selectInitialWorkspace opens wsID in a new window once the host listed it.
@@ -96,25 +77,49 @@ func rememberWindowFrame(cx *core.Scope, app *state.AppState) {
 		return
 	}
 
-	var timer *time.Timer
+	var (
+		mu      sync.Mutex
+		timer   *time.Timer
+		pending state.WindowState
+		seq     uint64
+	)
 	cx.Effect(func() {
 		f := desktop.Frame(cx)
 		if desktop.Maximized(cx) || desktop.FullScreen(cx) || f.Width <= 0 || f.Height <= 0 {
 			return
 		}
 		next := state.WindowState{X: float64(f.X), Y: float64(f.Y), Width: float64(f.Width), Height: float64(f.Height), Saved: true}
-		if timer != nil {
-			timer.Stop()
+		mu.Lock()
+		pending = next
+		seq++
+		// A drag reports a frame per step; store the one it ends on, reusing one timer across resize steps.
+		if timer == nil {
+			timer = time.AfterFunc(400*time.Millisecond, func() {
+				mu.Lock()
+				ws := pending
+				mine := seq
+				mu.Unlock()
+				app.Scope.Post(func() {
+					mu.Lock()
+					current := seq
+					mu.Unlock()
+					if mine == current {
+						_ = app.Shell.WindowState.Set(ws)
+					}
+				})
+			})
+		} else {
+			timer.Reset(400 * time.Millisecond)
 		}
-		// A drag reports a frame per step; store the one it ends on.
-		timer = time.AfterFunc(400*time.Millisecond, func() {
-			app.Scope.Post(func() { _ = app.Shell.WindowState.Set(next) })
-		})
+		mu.Unlock()
 	})
 	cx.Cleanup(func() {
+		mu.Lock()
+		seq++
 		if timer != nil {
 			timer.Stop()
 		}
+		mu.Unlock()
 	})
 }
 

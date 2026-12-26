@@ -601,7 +601,7 @@ func (r *swarmRound) findHosts(ctx context.Context) error {
 	return nil
 }
 
-// askHost reads a host's load, its labels and its project of the repository, and returns why it cannot take workers.
+// askHost reads a host's load, its labels and its project of the repository, if it has one, and returns why it cannot take workers.
 func (r *swarmRound) askHost(ctx context.Context, h RemoteHosts, host *swarmHost) string {
 	ctx, cancel := context.WithTimeout(ctx, swarmHostTimeout)
 	defer cancel()
@@ -632,9 +632,7 @@ func (r *swarmRound) askHost(ctx context.Context, h RemoteHosts, host *swarmHost
 	if err := h.Call(ctx, host.id, protocol.MsgSessionImportPreflightReq, protocol.SessionImportPreflightRequest{RemoteURL: r.sw.RemoteURL, Provider: r.sw.Config.Provider}, &pre); err != nil {
 		return err.Error()
 	}
-	if pre.ProjectID == "" {
-		return "it has no project of this repository"
-	}
+	// Without one, makeWorkspace has the host clone the repository.
 	host.projectID = pre.ProjectID
 	var installed []protocol.ProviderSnapshotEntry
 	if err := h.Call(ctx, host.id, protocol.MsgProvidersListReq, nil, &installed); err != nil {
@@ -761,11 +759,19 @@ func (r *swarmRound) resume(ctx context.Context, sub store.FinishSubscription) {
 	r.s.sessions.SetSwarmTaskWaiting(sub.ID, "its worker could not be reached: "+err.Error())
 }
 
-// makeWorkspace creates a task's worktree on host.
+// makeWorkspace creates a task's worktree on host, which first clones the repository when it does not have it.
 func (r *swarmRound) makeWorkspace(ctx context.Context, t store.SwarmTask, host *swarmHost) (swarmWorkerResult, error) {
 	out := swarmWorkerResult{Title: t.Title, Host: host.name, ServerID: host.id}
+	projectID := host.projectID
+	if projectID == "" && host.id != "" {
+		// Workers that start on the host at the same time all ask, and it clones once.
+		var err error
+		if projectID, err = r.s.remote.get().ImportProject(ctx, host.id, r.sw.RemoteURL); err != nil {
+			return out, fmt.Errorf("%s could not clone the repository: %w", host.name, err)
+		}
+	}
 	req := protocol.CreateWorkspaceRequest{
-		ProjectID:      host.projectID,
+		ProjectID:      projectID,
 		Title:          out.Title,
 		CreateWorktree: true,
 		BranchName:     git.AutoBranchName(out.Title),

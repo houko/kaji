@@ -1,7 +1,10 @@
 package screens
 
 import (
-	"fmt"
+	"cmp"
+	"slices"
+	"strconv"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -120,7 +123,25 @@ func usageDialog(cx *core.Scope, app *state.AppState, refresh func()) core.Node 
 // usageQuotas is the Quotas tab: provider quota windows, token totals and recorded spend.
 func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 	colors, compact := ui.ColorsOf(cx), compactMemo(cx)
-	app.KeepUsageFresh(cx, usageview.MinuteClock(cx))
+	now := usageview.MinuteClock(cx)
+	app.KeepUsageFresh(cx, now)
+	type usageTotals struct {
+		sessions int
+		tokens   int64
+		costUSD  float64
+		empty    bool
+	}
+	totals := core.NewMemo(cx, func() usageTotals {
+		snaps := app.UsageSnapshots.Get()
+		t := usageTotals{empty: len(snaps) == 0}
+		for i := range snaps {
+			s := &snaps[i]
+			t.sessions += s.Sessions
+			t.tokens += s.InputTokens + s.OutputToken
+			t.costUSD += s.CostUSD
+		}
+		return t
+	})
 	return core.View{
 		Style: core.Style{Gap: 16},
 		Children: []core.Node{
@@ -132,30 +153,18 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 12},
 				Children: []core.Node{
 					usageStatCard(cx, colors, func() string { return locales.UsageTotalSessions(cx) }, func() string {
-						tot := 0
-						for _, s := range app.UsageSnapshots.Get() {
-							tot += s.Sessions
-						}
-						return fmt.Sprintf("%d", tot)
+						return strconv.Itoa(totals.Get().sessions)
 					}),
 					usageStatCard(cx, colors, func() string { return locales.UsageTotalTokens(cx) }, func() string {
-						var tot int64
-						for _, s := range app.UsageSnapshots.Get() {
-							tot += s.InputTokens + s.OutputToken
-						}
-						return fmt.Sprintf("%d", tot)
+						return usageview.CompactTokens(totals.Get().tokens)
 					}),
 					usageStatCard(cx, colors, func() string { return locales.UsageRecordedSpend(cx) }, func() string {
-						var tot float64
-						for _, s := range app.UsageSnapshots.Get() {
-							tot += s.CostUSD
-						}
-						return fmt.Sprintf("$%.4f", tot)
+						return usageview.Spend(totals.Get().costUSD)
 					}),
 				},
 			},
 			core.Show{
-				When: func() bool { return len(app.UsageSnapshots.Get()) == 0 },
+				When: func() bool { return totals.Get().empty },
 				Then: func(cx *core.Scope) core.Node {
 					return centeredEmpty(cx, "observatory", func() string { return locales.UsageNoSources(cx) },
 						motion.Action{
@@ -169,9 +178,9 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 					return core.View{
 						Style: core.Style{Gap: 12},
 						Children: []core.Node{
-							core.Each(app.UsageSnapshots.Get, func(u protocol.UsageSnapshot) string { return u.Provider },
+							core.EachFunc(app.UsageSnapshots.Get, func(u protocol.UsageSnapshot) string { return u.Provider }, equalUsageSnapshot,
 								func(cx *core.Scope, item func() protocol.UsageSnapshot, _ func() int) core.Node {
-									return usageCard(cx, app, colors, item)
+									return usageCard(cx, app, colors, item, now.Get)
 								}),
 						},
 					}
@@ -201,16 +210,18 @@ func usageStatCard(cx *core.Scope, colors ui.Colors, label, value func() string)
 	}
 }
 
-func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func() protocol.UsageSnapshot) core.Node {
+func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func() protocol.UsageSnapshot, now func() time.Time) core.Node {
 	compact := compactMemo(cx)
-	u := item()
+	u := core.Untracked(cx, item)
+	chipMetrics := core.NewMemoFunc(cx, func() []protocol.UsageMetric { return usageChipMetrics(item()) }, slices.Equal)
 	statusColor := func() core.Color {
-		switch item().Status {
+		snap := item()
+		switch snap.Status {
 		case "ok":
-			if item().UsedPercent >= 90 {
+			if snap.UsedPercent >= 90 {
 				return theme.StatusDanger(cx.Dark())
 			}
-			if item().UsedPercent >= 70 {
+			if snap.UsedPercent >= 70 {
 				return theme.StatusWarning(cx.Dark())
 			}
 			return theme.StatusSuccess(cx.Dark())
@@ -259,7 +270,7 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 							core.Show{
 								When: func() bool { return item().CostUSD > 0 },
 								Then: func(cx *core.Scope) core.Node {
-									return theme.Textf(func() string { return fmt.Sprintf("$%.4f", item().CostUSD) }, 12.5, ui.Medium, colors.Text)
+									return theme.Textf(func() string { return usageview.Spend(item().CostUSD) }, 12.5, ui.Medium, colors.Text)
 								},
 							},
 							core.Show{When: compact.Get, Then: func(cx *core.Scope) core.Node {
@@ -278,9 +289,9 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 			core.Show{
 				When: func() bool { return item().UsedPercent > 0 && !usageview.HasWindows(item()) },
 				Then: func(cx *core.Scope) core.Node {
-					now := usageview.MinuteClock(cx)
 					total := func() protocol.UsageMetric {
-						return protocol.UsageMetric{UsedPercent: item().UsedPercent, ResetAt: item().ResetAt}
+						snap := item()
+						return protocol.UsageMetric{UsedPercent: snap.UsedPercent, ResetAt: snap.ResetAt}
 					}
 					return core.View{
 						Style:     core.Style{Gap: 4},
@@ -290,30 +301,27 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 								Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween},
 								Children: []core.Node{
 									theme.Textf(func() string {
-										if item().ResetAt != "" {
-											return item().ResetAt
-										}
-										return locales.UsageTitle(cx)
+										return cmp.Or(usageview.ResetLabel(cx, item().ResetAt, now()), locales.UsageTitle(cx))
 									}, 12, ui.Regular, colors.Muted),
-									theme.Textf(func() string { return usageview.ShareText(cx, total(), now.Get()) }, 12, ui.Medium, colors.Text),
+									theme.Textf(func() string { return usageview.ShareText(cx, total(), now()) }, 12, ui.Medium, colors.Text),
 								},
 							},
 							ui.Progress{
 								TestID: "usage-total-" + u.Provider,
-								Value:  func() float32 { return float32(usageview.Share(total(), now.Get())) },
+								Value:  func() float32 { return float32(usageview.Share(total(), now())) },
 							},
 						},
 					}
 				},
 			},
 			core.Show{
-				When: func() bool { return len(usageChipMetrics(item())) > 0 },
+				When: func() bool { return len(chipMetrics.Get()) > 0 },
 				Then: func(cx *core.Scope) core.Node {
 					return core.View{
 						Style:     core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8},
 						StyleFunc: func() core.Style { return usageview.KeptStyle(item()) },
 						Children: []core.Node{
-							core.Each(func() []protocol.UsageMetric { return usageChipMetrics(item()) }, func(m protocol.UsageMetric) string { return m.Label },
+							core.Each(chipMetrics.Get, func(m protocol.UsageMetric) string { return m.Label },
 								func(cx *core.Scope, mFn func() protocol.UsageMetric, _ func() int) core.Node {
 									return core.View{
 										StyleFunc: func() core.Style {
@@ -334,8 +342,7 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 			core.Show{
 				When: func() bool { return item().Error != "" },
 				Then: func(cx *core.Scope) core.Node {
-					now := usageview.MinuteClock(cx)
-					return theme.Textf(func() string { return usageview.FailureNote(cx, item(), now.Get()) }, 12, ui.Regular, colors.Muted)
+					return theme.Textf(func() string { return usageview.FailureNote(cx, item(), now()) }, 12, ui.Regular, colors.Muted)
 				},
 			},
 		},

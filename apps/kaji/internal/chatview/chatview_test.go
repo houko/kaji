@@ -313,6 +313,25 @@ func TestImageSource(t *testing.T) {
 	}
 }
 
+func TestClosingReply(t *testing.T) {
+	writing := reply(4, "Half of")
+	writing.Item.Streaming = true
+	for name, c := range map[string]struct {
+		rows []protocol.TimelineRow
+		want int64
+	}{
+		"the last of a turn":  {[]protocol.TimelineRow{user(1, "go"), reply(2, "Looking."), reply(3, "Fixed.")}, 3},
+		"before a thought":    {[]protocol.TimelineRow{user(1, "go"), reply(2, "Fixed."), thought(3)}, 2},
+		"still being written": {[]protocol.TimelineRow{user(3, "go"), writing}, 0},
+		"none in this turn":   {[]protocol.TimelineRow{user(1, "go"), reply(2, "Fixed."), user(3, "next")}, 0},
+		"an empty one":        {[]protocol.TimelineRow{user(1, "go"), reply(2, " \n")}, 0},
+	} {
+		if got, ok := ClosingReply(c.rows); got.Sequence != c.want || ok != (c.want != 0) {
+			t.Errorf("%s: row %d, %v", name, got.Sequence, ok)
+		}
+	}
+}
+
 func TestCurrentStepDoesNotRepeatPreviousTurn(t *testing.T) {
 	rows := []protocol.TimelineRow{{Sequence: 1, Item: protocol.TimelineItem{Type: protocol.TimelineToolCall, ToolStatus: protocol.ToolCallRunning, ToolName: "shell", Detail: &protocol.ToolCallDetail{Command: "go test ./..."}}}}
 	if CurrentStep(rows) != "shell · go test ./..." {

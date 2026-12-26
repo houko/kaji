@@ -73,7 +73,7 @@ func archiveConfirmDescription(cx *core.Scope, app *state.AppState) string {
 	if reasons := archiveRiskReasons(cx, r); len(reasons) > 0 {
 		return strings.Join(reasons, "\n")
 	}
-	if r.Workspace.Kind != protocol.WorkspaceKindWorktree {
+	if !r.Workspace.OwnsWorktree() {
 		return locales.ConfirmArchiveDirtyFolder(cx)
 	}
 	return locales.ConfirmArchiveDirty(cx)
@@ -171,6 +171,46 @@ func dirtyCloseDialog(cx *core.Scope, app *state.AppState) core.Node {
 				Role:     core.AlertDestructive,
 				Variant:  ui.ButtonDanger,
 				OnPress:  sh.ConfirmDirtyClose,
+			},
+		},
+	}
+}
+
+// terminalCloseDialog confirms closing a terminal that still runs something.
+func terminalCloseDialog(cx *core.Scope, app *state.AppState) core.Node {
+	return motion.AlertDialog{
+		TestID:    "terminal-close-dialog",
+		Open:      func() bool { return app.TerminalClose.Get() != nil },
+		TitleFunc: func() string { return locales.TerminalCloseTitle(cx) },
+		DescriptionFunc: func() string {
+			req := app.TerminalClose.Get()
+			switch {
+			case req == nil:
+				return ""
+			case len(req.Programs) == 0:
+				return locales.TerminalCloseRunning(cx)
+			}
+			return locales.TerminalCloseRunningNamed(cx, strings.Join(req.Programs, ", "))
+		},
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				app.TerminalClose.Set(nil)
+			}
+		},
+		Actions: []ui.AlertAction{
+			{
+				TestID:   "terminal-close-cancel",
+				TextFunc: func() string { return locales.ActionCancel(cx) },
+				Role:     core.AlertCancel,
+				Variant:  ui.ButtonGhost,
+				OnPress:  func() { app.TerminalClose.Set(nil) },
+			},
+			{
+				TestID:   "terminal-close-confirm",
+				TextFunc: func() string { return locales.ActionClose(cx) },
+				Role:     core.AlertDestructive,
+				Variant:  ui.ButtonDanger,
+				OnPress:  app.ConfirmTerminalClose,
 			},
 		},
 	}

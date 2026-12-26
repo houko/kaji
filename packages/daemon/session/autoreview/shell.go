@@ -65,11 +65,14 @@ var npmRunScripts = map[string]bool{"test": true, "lint": true, "typecheck": tru
 
 // shellCheck accumulates the most restrictive verdict over every command of a script.
 type shellCheck struct {
-	cwd   string
-	roots []string
+	cwd         string
+	cwdResolved string
+	roots       []string
 	// nested counts the subshells (parentheses and pipeline stages) being walked; a cd there does not carry over to later commands, so it is not followed.
-	nested  int
-	verdict Verdict
+	nested int
+	// cwdUnsure is set when a cd was followed that runs only if an earlier command of its list succeeded.
+	cwdUnsure bool
+	verdict   Verdict
 	// naming collects what the commands do in names and reads instead of judging the programs (see CommandRules); everything around them is judged all the same.
 	naming       bool
 	names, reads []string
@@ -81,18 +84,77 @@ func (c *shellCheck) review(reason string) { c.note(Verdict{Outcome: Review, Rea
 
 // classifyShell parses a command with a real shell parser and approves it only when every command is allow-listed, every word is a plain literal, and every redirect stays inside the workspace.
 func classifyShell(command, cwd string, roots []string) Verdict {
-	c := &shellCheck{cwd: cwd, roots: roots, verdict: Verdict{Outcome: Allow, Reason: reasonSafeCommand}}
+	resolvedRoots := resolveRoots(roots)
+	cleanCwd := cleanPathFast(cwd)
+	c := &shellCheck{cwd: cleanCwd, cwdResolved: resolvePath(cleanCwd), roots: resolvedRoots, verdict: Verdict{Outcome: Allow, Reason: reasonSafeCommand}}
 	c.script(command)
 	return c.verdict
 }
 
-func (c *shellCheck) script(command string) {
-	if strings.TrimSpace(command) == "" {
-		c.review(reasonUnparsed)
-		return
+func isShellReservedWord(w string) bool {
+	switch w {
+	case "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done",
+		"case", "esac", "select", "in", "function", "coproc", "{", "}", "[[", "]]", "!":
+		return true
 	}
+	return false
+}
+
+// splitSimpleCommand splits a plain single-command shell string without shell syntax, quotes,
+// globs, expansions, redirects, comments, or leading env assignments into buf.
+func splitSimpleCommand(command string, buf *[16]string) ([]string, bool) {
+	n := 0
+	i := 0
+	for i < len(command) {
+		for i < len(command) && (command[i] == ' ' || command[i] == '\t') {
+			i++
+		}
+		if i >= len(command) {
+			break
+		}
+		if n >= len(buf) {
+			return nil, false
+		}
+		start := i
+		hasEq := false
+		for i < len(command) {
+			c := command[i]
+			if c == ' ' || c == '\t' {
+				break
+			}
+			switch c {
+			case '|', '&', ';', '<', '>', '(', ')', '$', '`', '\\', '"', '\'', '\n', '\r', '#', '~', '*', '?', '[', '{', '}', '!':
+				return nil, false
+			case '=':
+				hasEq = true
+			}
+			i++
+		}
+		w := command[start:i]
+		if n == 0 && (hasEq || isShellReservedWord(w)) {
+			return nil, false
+		}
+		buf[n] = w
+		n++
+	}
+	if n == 0 {
+		return nil, false
+	}
+	return buf[:n], true
+}
+
+func (c *shellCheck) script(command string) {
 	if len(command) > maxShellChars {
 		c.review(reasonTooLong)
+		return
+	}
+	var fastBuf [16]string
+	if args, ok := splitSimpleCommand(command, &fastBuf); ok {
+		c.callArgs(args)
+		return
+	}
+	if strings.TrimSpace(command) == "" {
+		c.review(reasonUnparsed)
 		return
 	}
 	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(command), "")
@@ -103,9 +165,7 @@ func (c *shellCheck) script(command string) {
 	if hasExpansion(f) {
 		c.review(reasonExpansion)
 	}
-	for _, s := range f.Stmts {
-		c.stmt(s)
-	}
+	c.stmts(f.Stmts)
 }
 
 // hasExpansion reports parameter, arithmetic, command or process substitutions and extended globs anywhere, here-document bodies included.
@@ -119,6 +179,20 @@ func hasExpansion(f *syntax.File) bool {
 		return !found
 	})
 	return found
+}
+
+func (c *shellCheck) stmts(list []*syntax.Stmt) {
+	for _, s := range list {
+		c.knowsCwd()
+		c.stmt(s)
+	}
+}
+
+// knowsCwd asks for a review of a command that may run in another directory than the one followed here.
+func (c *shellCheck) knowsCwd() {
+	if c.cwdUnsure {
+		c.review(reasonOutsideWorkspace)
+	}
 }
 
 func (c *shellCheck) stmt(s *syntax.Stmt) {
@@ -141,20 +215,26 @@ func (c *shellCheck) stmt(s *syntax.Stmt) {
 			c.nested++
 		}
 		c.stmt(cmd.X)
+		if cmd.Op == syntax.OrStmt {
+			c.knowsCwd()
+		}
+		before := c.cwd
 		c.stmt(cmd.Y)
+		if c.cwd != before {
+			c.cwdUnsure = true
+			if cmd.Op == syntax.OrStmt {
+				c.knowsCwd()
+			}
+		}
 		if pipe {
 			c.nested--
 		}
 	case *syntax.Subshell:
 		c.nested++
-		for _, st := range cmd.Stmts {
-			c.stmt(st)
-		}
+		c.stmts(cmd.Stmts)
 		c.nested--
 	case *syntax.Block:
-		for _, st := range cmd.Stmts {
-			c.stmt(st)
-		}
+		c.stmts(cmd.Stmts)
 	case *syntax.TimeClause:
 		c.stmt(cmd.Stmt)
 	default:
@@ -198,7 +278,13 @@ func (c *shellCheck) call(ce *syntax.CallExpr) {
 	if len(ce.Assigns) > 0 {
 		c.review(reasonEnvAssign)
 	}
-	args := make([]string, 0, len(ce.Args))
+	var argBuf [16]string
+	var args []string
+	if len(ce.Args) <= len(argBuf) {
+		args = argBuf[:0]
+	} else {
+		args = make([]string, 0, len(ce.Args))
+	}
 	for _, w := range ce.Args {
 		v, ok := wordValue(w)
 		if !ok {
@@ -207,6 +293,10 @@ func (c *shellCheck) call(ce *syntax.CallExpr) {
 		}
 		args = append(args, v)
 	}
+	c.callArgs(args)
+}
+
+func (c *shellCheck) callArgs(args []string) {
 	args = stripWrappers(args)
 	if len(args) == 0 {
 		return
@@ -238,11 +328,24 @@ func (c *shellCheck) call(ce *syntax.CallExpr) {
 		c.workspaceWrite(name, args[1:])
 	case name == "gofmt":
 		for _, op := range operands(args[1:]) {
-			c.note(classifyWrite(absPath(op, c.cwd), c.roots, reasonOutsideWorkspace))
+			c.note(classifyWriteResolved(absPath(op, c.cwd), resolvePath(absPath(op, c.cwd)), c.roots, reasonOutsideWorkspace))
 		}
 	default:
 		c.toolchain(name, args[1:])
 	}
+}
+
+func (c *shellCheck) isCredentialOperand(p string) bool {
+	if matchesCredentialPath(p) {
+		return true
+	}
+	if c.cwd != "" {
+		if realP, _, ok := resolvePathWithinRoot(p, c.cwd); ok {
+			return realP != p && matchesCredentialPath(realP)
+		}
+	}
+	realP := resolvePath(p)
+	return realP != p && matchesCredentialPath(realP)
 }
 
 // credentialOperands asks the user when any operand names a credential file, whatever the command does with it.
@@ -261,7 +364,7 @@ func (c *shellCheck) credentialOperands(name string, args []string) {
 			skipPattern = false
 			continue
 		}
-		if v != "" && isCredentialPath(absPath(v, c.cwd)) {
+		if v != "" && c.isCredentialOperand(absPath(v, c.cwd)) {
 			c.note(askVerdict(reasonCredential, protocol.AutoReviewCodeCredentialPath))
 			return
 		}
@@ -315,6 +418,10 @@ func (c *shellCheck) workspaceWrite(name string, args []string) {
 	if len(ops) == 0 {
 		c.review(reasonNotAllowlisted)
 		return
+	}
+	if (name == "cp" || name == "mv") && hasAnyFlag(args, "-t", "--target-directory") {
+		// The target is the value of an option there, not an operand.
+		c.review(reasonUnsafeOption)
 	}
 	recursive := name == "rm" && hasRecursiveFlag(args)
 	for _, op := range ops {
@@ -434,11 +541,11 @@ func unsafeOption(name string, args []string) bool {
 	case "fd":
 		return hasAnyFlag(args, "-x", "--exec", "-X", "--exec-batch")
 	case "rg":
-		return hasAnyFlag(args, "--pre")
+		return hasAnyFlag(args, "--pre", "--hostname-bin")
 	case "ag":
 		return hasAnyFlag(args, "--pager")
 	case "sort":
-		return hasAnyFlag(args, "-o", "--output")
+		return hasAnyFlag(args, "-o", "--output", "--compress-program")
 	case "tree":
 		return hasAnyFlag(args, "-o")
 	case "date":
@@ -486,6 +593,34 @@ func stripWrappers(args []string) []string {
 func wordValue(w *syntax.Word) (string, bool) {
 	if w == nil {
 		return "", false
+	}
+	if len(w.Parts) == 1 {
+		switch p := w.Parts[0].(type) {
+		case *syntax.Lit:
+			if strings.ContainsAny(p.Value, `\*?[`) || hasBraceExpansion(p.Value) || (strings.HasPrefix(p.Value, "~") && !strings.HasPrefix(p.Value, "~/") && p.Value != "~") {
+				return "", false
+			}
+			return p.Value, true
+		case *syntax.SglQuoted:
+			if p.Dollar {
+				return "", false
+			}
+			return p.Value, true
+		case *syntax.DblQuoted:
+			if p.Dollar {
+				return "", false
+			}
+			if len(p.Parts) == 0 {
+				return "", true
+			}
+			if len(p.Parts) == 1 {
+				lit, ok := p.Parts[0].(*syntax.Lit)
+				if !ok || strings.IndexByte(lit.Value, '\\') >= 0 {
+					return "", false
+				}
+				return lit.Value, true
+			}
+		}
 	}
 	var b strings.Builder
 	for _, part := range w.Parts {
@@ -568,11 +703,14 @@ func hasAnyFlag(args []string, flags ...string) bool {
 		if a == "--" {
 			return false
 		}
+		if len(a) == 0 || a[0] != '-' {
+			continue
+		}
 		for _, f := range flags {
-			if a == f || strings.HasPrefix(a, f+"=") || abbreviates(a, f) {
+			if a == f || (len(a) > len(f) && a[len(f)] == '=' && strings.HasPrefix(a, f)) || abbreviates(a, f) {
 				return true
 			}
-			if len(f) == 2 && f[0] == '-' && f[1] != '-' && len(a) > 2 && a[0] == '-' && a[1] != '-' && strings.ContainsRune(a[1:], rune(f[1])) {
+			if len(f) == 2 && f[0] == '-' && f[1] != '-' && len(a) > 2 && a[1] != '-' && strings.IndexByte(a[1:], f[1]) >= 0 {
 				return true
 			}
 		}
@@ -605,9 +743,11 @@ func (c *shellCheck) cd(args []string) {
 	}
 	p := absPath(ops[0], c.cwd)
 	// A cd that could fail would leave later commands in the old directory, so only an existing directory is followed.
-	if info, err := os.Stat(p); err != nil || !info.IsDir() || !insideRoots(p, c.roots) {
+	realP := resolvePath(p)
+	if info, err := os.Stat(p); err != nil || !info.IsDir() || !insideResolvedRoots(realP, c.roots) {
 		c.review(reasonOutsideWorkspace)
 		return
 	}
 	c.cwd = p
+	c.cwdResolved = realP
 }

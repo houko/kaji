@@ -67,7 +67,7 @@ func addWorkspaceCleanupCommands(cmd *cobra.Command) {
 				return err
 			}
 			cmdutil.PrintOutput(res, func() { printCleanupRun(res) })
-			return nil
+			return cleanupRunError(res, len(args) > 0)
 		})
 	}
 	cleanup.AddCommand(run)
@@ -155,6 +155,23 @@ func withCleanupClient(fn func(ctx context.Context, cl *client.Client) error) er
 	}
 	defer cl.Close()
 	return fn(ctx, cl)
+}
+
+// cleanupRunError names the workspaces a run did not clean up: those that failed, and with named the ones it was asked for and kept. A run by the rules keeps workspaces as a matter of course.
+func cleanupRunError(res protocol.WorkspaceCleanupRun, named bool) error {
+	var left []string
+	for _, r := range res.Rows {
+		switch {
+		case r.Outcome == protocol.CleanupFailed:
+			left = append(left, r.WorkspaceID+": "+r.Error)
+		case named && r.Outcome == protocol.CleanupKept:
+			left = append(left, r.WorkspaceID+": "+cleanupWhy(r.Reason, r.Keep, 0))
+		}
+	}
+	if len(left) == 0 {
+		return nil
+	}
+	return fmt.Errorf("not cleaned up: %s", strings.Join(left, "; "))
 }
 
 func printCleanupRun(res protocol.WorkspaceCleanupRun) {

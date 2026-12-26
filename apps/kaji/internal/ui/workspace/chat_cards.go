@@ -46,7 +46,7 @@ func planApprovalCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 							return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
 						},
 						Children: []core.Node{
-							ui.TextView{Markdown: q.PlanText, Selectable: true},
+							ui.TextView{Markdown: q.PlanText, StyleOf: theme.CodeText(app), Selectable: true},
 						},
 					}
 				},
@@ -170,7 +170,7 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 							Children: []core.Node{theme.Text(item.Question, 13, ui.Medium, questionColor)},
 						},
 						motion.IconButton{
-							Disabled: func() bool { return c.HostID != "" }, TestID: "question-attach-" + strconv.Itoa(qIndex),
+							TestID:    "question-attach-" + strconv.Itoa(qIndex),
 							Icon:      lucide.Paperclip,
 							Size:      24,
 							LabelFunc: func() string { return locales.QuestionAttach(cx) },
@@ -219,14 +219,10 @@ func questionFormCard(cx *core.Scope, app *state.AppState, c state.SlotCard, foc
 			},
 			core.View{Style: core.Style{Gap: 10}, Children: qNodes},
 			motion.Input{
-				TestID:   "question-other-input",
-				Value:    func() string { return answer().Notes },
-				OnChange: func(v string) { app.SetQuestionNotes(q, v) },
-				OnPaste: func(p core.PasteEvent) {
-					if c.HostID == "" {
-						app.AttachQuestionPasted(q.SessionID, q.ID, activeKey(), p)
-					}
-				},
+				TestID:          "question-other-input",
+				Value:           func() string { return answer().Notes },
+				OnChange:        func(v string) { app.SetQuestionNotes(q, v) },
+				OnPaste:         func(p core.PasteEvent) { app.AttachQuestionPasted(q.SessionID, q.ID, activeKey(), p) },
 				PlaceholderFunc: func() string { return locales.QuestionOtherPlaceholder(cx) },
 				LabelFunc:       func() string { return locales.QuestionOtherPlaceholder(cx) },
 			},

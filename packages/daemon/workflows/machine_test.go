@@ -637,7 +637,7 @@ states:
 		t.Fatal(err)
 	}
 	w.waitFor(t, kept.ID, func(r protocol.WorkflowRun) bool { return r.Status == "waiting_gate" })
-	if r, ok := eng.loadRun(wf.ID, dropped.ID); !ok || r.Status != "canceled" {
+	if r, ok, err := st.GetWorkflowRun(dropped.ID); err != nil || !ok || r.Status != "canceled" {
 		t.Fatalf("canceled queued run = %+v", r)
 	}
 }
@@ -675,7 +675,7 @@ states:
 	eng2 := NewEngine(st, nil, nil)
 	t.Cleanup(eng2.Close)
 	time.Sleep(100 * time.Millisecond)
-	if r, ok := eng2.loadRun(wf.ID, "wfrun-wtrecov"); !ok || r.Status != "running" || len(r.Steps) != 1 {
+	if r, ok, err := st.GetWorkflowRun("wfrun-wtrecov"); err != nil || !ok || r.Status != "running" || len(r.Steps) != 1 {
 		t.Fatalf("run resumed before RecoverMachineRuns: %+v", r)
 	}
 }
@@ -765,5 +765,55 @@ states:
 				t.Fatalf("the stopped session was archived: %+v", snap)
 			}
 		})
+	}
+}
+
+// TestDeletedWorkflowEndsItsQueuedRuns covers the runs a client shows while their workflow is deleted: each one must reach an end, and none may queue up afterwards.
+func TestDeletedWorkflowEndsItsQueuedRuns(t *testing.T) {
+	st := openStore(t)
+	eng, w := newTestEngine(t, st, nil)
+	wf, err := eng.Save(protocol.WorkflowSpec{YAMLSource: `
+id: subj-queue-delete
+initial: wait
+subject:
+  key: "pr-${{ inputs.pr }}"
+  on_conflict: queue
+states:
+  wait:
+    kind: gate
+    on:
+      approve: done
+`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vars := func() map[string]string { return map[string]string{"pr": "11"} }
+	active, err := eng.Run(wf.ID, "", vars())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.waitFor(t, active.ID, func(r protocol.WorkflowRun) bool { return r.Status == "waiting_gate" })
+	queued, err := eng.Run(wf.ID, "", vars())
+	if err != nil || queued.Status != "queued" {
+		t.Fatalf("queued run = %+v, %v", queued, err)
+	}
+	if err := eng.Delete(wf.ID); err != nil {
+		t.Fatal(err)
+	}
+	if final := w.waitFor(t, queued.ID, finished); final.Status != "canceled" {
+		t.Errorf("queued run of the deleted workflow = %q", final.Status)
+	}
+	// What Run goes on with when the workflow is deleted right after it was read.
+	if late, err := eng.startMachineRun(wf, "", vars()); err == nil {
+		t.Errorf("a run queued up for the deleted workflow: %+v", late)
+	}
+	if err := eng.ResolveGate(active.ID, "approve"); err != nil {
+		t.Fatal(err)
+	}
+	if final := w.waitFor(t, active.ID, finished); final.Status != "completed" {
+		t.Errorf("run that waited at its gate = %q", final.Status)
+	}
+	if runs, err := st.ListWorkflowRuns(wf.ID, 10); err != nil || len(runs) != 0 {
+		t.Errorf("runs left: %+v, %v", runs, err)
 	}
 }

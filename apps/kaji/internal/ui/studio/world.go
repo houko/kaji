@@ -175,7 +175,7 @@ type world struct {
 	// uncovered reports whether a click at a point of the canvas reaches it rather than a panel above it; nil when nothing covers the canvas.
 	uncovered func(x, y float32) bool
 	// recheck names the people again shortly after a change of floor or size: panels are laid out only after the drawing, and a covered or minimized window pauses the clock that would do it.
-	recheck       func()
+	recheck          func()
 	personScratch    []personHit
 	nodes            []core.CanvasNode
 	named            nameUpdate
@@ -333,10 +333,24 @@ const (
 
 func starPosition(room string) vec {
 	// Each district places its beacon on a different part of the walkable plaza.
-	return map[string]vec{
-		"plaza": {X: 1.94, Z: 1.48}, "archive": {X: -2.55, Z: 1.24}, "guild": {X: 2.78, Z: 2.08},
-		"atelier": {X: -2.26, Z: 2.34}, "observatory": {X: 1.18, Z: .64}, "mill": {X: -1.7, Z: .5}, "relay": {X: 2.16, Z: 1.96},
-	}[room]
+	switch room {
+	case "plaza":
+		return vec{X: 1.94, Z: 1.48}
+	case "archive":
+		return vec{X: -2.55, Z: 1.24}
+	case "guild":
+		return vec{X: 2.78, Z: 2.08}
+	case "atelier":
+		return vec{X: -2.26, Z: 2.34}
+	case "observatory":
+		return vec{X: 1.18, Z: .64}
+	case "mill":
+		return vec{X: -1.7, Z: .5}
+	case "relay":
+		return vec{X: 2.16, Z: 1.96}
+	default:
+		return vec{}
+	}
 }
 func (w *world) enter(room string) {
 	w.leaveObject()
@@ -1381,6 +1395,8 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 			var generation int
 			// loaded is the device of a scene whose first frame has not been drawn yet.
 			var loaded *gpu.Device
+			// load builds the scene of a new device. The first frame starts it, as there is none while nobody can see the window: behind a locked screen or after a start in the background the scene would hold gigabytes for nothing.
+			var load func()
 			fallback := func() { generation++; chart.Set(true); opening.Set(false) }
 			// A lost device calls OnReady again, which builds the scene anew, so the view keeps no copies of its textures and buffers in memory.
 			return gpu.View(vcx, gpu.ViewProps{Style: fill, TestID: id + "-gpu", DepthFormat: gpu.FormatDepth24Plus, SampleCount: samples.Get(),
@@ -1388,12 +1404,14 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 				OnSuspend: func() { painted.Set(false) },
 				OnDeviceLost: func(gpu.DeviceLostEvent) {
 					generation++
+					load = nil
 					painted.Set(false)
 					// Its resources went with the device.
 					w.renderer = nil
 				},
 				OnReady: func(dev *gpu.Device) {
 					generation++
+					load = nil
 					painted.Set(false)
 					if dev.Adapter().API == gpu.APISoftware {
 						fallback()
@@ -1425,17 +1443,27 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 						loaded = dev
 						chart.Set(false)
 					}
-					if opening.GetUntracked() && !ready || activeAssets.Load() != nil {
-						// Decode and assemble a private CPU scene. Only the live view may upload it to its GPU device.
-						go func() {
-							scene, err := prepareLevel(office, pool, upper, look)
-							vcx.Post(func() { install(scene, err) })
-						}()
-						return
+					load = func() {
+						if current != generation {
+							return
+						}
+						if opening.GetUntracked() && !ready || activeAssets.Load() != nil {
+							// Decode and assemble a private CPU scene. Only the live view may upload it to its GPU device.
+							go func() {
+								scene, err := prepareLevel(office, pool, upper, look)
+								vcx.Post(func() { install(scene, err) })
+							}()
+							return
+						}
+						install(prepareLevel(office, pool, upper, look))
 					}
-					install(prepareLevel(office, pool, upper, look))
 				},
 				OnFrame: func(fr *gpu.Frame) {
+					if start := load; start != nil {
+						load = nil
+						// After this frame, which must not wait for the scene.
+						vcx.Post(start)
+					}
 					fw, fh := fr.Size()
 					if chart.GetUntracked() || fw <= 0 || fh <= 0 || w.renderer == nil {
 						return

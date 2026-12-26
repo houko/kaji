@@ -53,21 +53,22 @@ func newR2(ctx context.Context, c protocol.RolloutR2Config) (*r2, error) {
 
 func (t *r2) String() string { return "the R2 bucket " + t.bucket }
 
-func (t *r2) key(b Build, platform string) *string {
-	return aws.String(t.prefix + b.uploadID() + "/" + fileName(platform))
+func (t *r2) keyFor(uploadID, platform string) *string {
+	return aws.String(t.prefix + uploadID + "/" + fileName(platform))
 }
 
 func (t *r2) Upload(ctx context.Context, b Build) error {
+	id := b.uploadID()
 	for _, platform := range slices.Sorted(maps.Keys(b.Binaries)) {
-		if err := t.put(ctx, b, platform); err != nil {
+		if err := t.put(ctx, b, id, platform); err != nil {
 			return fmt.Errorf("%s: %w", fileName(platform), err)
 		}
 	}
 	return nil
 }
 
-func (t *r2) put(ctx context.Context, b Build, platform string) error {
-	bin, key := b.Binaries[platform], t.key(b, platform)
+func (t *r2) put(ctx context.Context, b Build, uploadID, platform string) error {
+	bin, key := b.Binaries[platform], t.keyFor(uploadID, platform)
 	head, err := t.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &t.bucket, Key: key})
 	if err == nil && aws.ToInt64(head.ContentLength) == bin.Size && head.Metadata["sha256"] == bin.SHA256 {
 		return nil
@@ -85,11 +86,12 @@ func (t *r2) put(ctx context.Context, b Build, platform string) error {
 }
 
 func (t *r2) Link(ctx context.Context, b Build, platform string) (string, error) {
+	id := b.uploadID()
 	// Someone may have emptied the bucket since the upload.
-	if err := t.put(ctx, b, platform); err != nil {
+	if err := t.put(ctx, b, id, platform); err != nil {
 		return "", fmt.Errorf("upload to %s: %w", t, err)
 	}
-	req, err := s3.NewPresignClient(t.client).PresignGetObject(ctx, &s3.GetObjectInput{Bucket: &t.bucket, Key: t.key(b, platform)}, s3.WithPresignExpires(linkLifetime))
+	req, err := s3.NewPresignClient(t.client).PresignGetObject(ctx, &s3.GetObjectInput{Bucket: &t.bucket, Key: t.keyFor(id, platform)}, s3.WithPresignExpires(linkLifetime))
 	if err != nil {
 		return "", err
 	}
@@ -107,7 +109,7 @@ func (t *r2) Prune(ctx context.Context, b Build) error {
 		for _, o := range page.Contents {
 			key := aws.ToString(o.Key)
 			id, _, _ := strings.Cut(strings.TrimPrefix(key, t.prefix), "/")
-			if !uploadIDPattern.MatchString(id) {
+			if !isUploadID(id) {
 				continue
 			}
 			keys[id] = append(keys[id], key)
@@ -116,7 +118,7 @@ func (t *r2) Prune(ctx context.Context, b Build) error {
 			}
 		}
 	}
-	var all []upload
+	all := make([]upload, 0, len(keys))
 	for id := range keys {
 		all = append(all, upload{id: id, at: at[id]})
 	}

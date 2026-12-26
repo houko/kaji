@@ -316,7 +316,7 @@ func parseHealthFast(raw []byte, wantServerID string) (ok, handled bool) {
 	}
 	i++
 	var statusOK bool
-	var serverID string
+	serverIDMatch := wantServerID == ""
 	for {
 		for i < n && (raw[i] == ' ' || raw[i] == '\t' || raw[i] == '\n' || raw[i] == '\r') {
 			i++
@@ -332,7 +332,7 @@ func parseHealthFast(raw []byte, wantServerID string) (ok, handled bool) {
 			if i != n {
 				return false, false
 			}
-			return statusOK && (wantServerID == "" || serverID == wantServerID), true
+			return statusOK && serverIDMatch, true
 		}
 		if raw[i] != '"' {
 			return false, false
@@ -382,7 +382,7 @@ func parseHealthFast(raw []byte, wantServerID string) (ok, handled bool) {
 				statusOK = string(val) == "ok"
 			case "serverId":
 				if wantServerID != "" {
-					serverID = string(val)
+					serverIDMatch = string(val) == wantServerID
 				}
 			}
 		} else if raw[i] == '{' || raw[i] == '[' {
@@ -410,6 +410,8 @@ func parseHealthFast(raw []byte, wantServerID string) (ok, handled bool) {
 	}
 }
 
+var emptyHeader = http.Header{}
+
 // probeHealth checks that /health on addr answers for serverID.
 func probeHealth(addr, serverID string, timeout time.Duration) bool {
 	if addr == "" {
@@ -419,13 +421,13 @@ func probeHealth(addr, serverID string, timeout time.Duration) bool {
 	defer cancel()
 	var req *http.Request
 	if isSimpleHostPort(addr) {
-		r := &http.Request{
+		r := http.Request{
 			Method:     http.MethodGet,
 			URL:        &url.URL{Scheme: "http", Host: addr, Path: "/health"},
 			Proto:      "HTTP/1.1",
 			ProtoMajor: 1,
 			ProtoMinor: 1,
-			Header:     make(http.Header),
+			Header:     emptyHeader,
 			Host:       addr,
 		}
 		req = r.WithContext(ctx)

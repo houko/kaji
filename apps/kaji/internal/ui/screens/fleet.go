@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"sync"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -476,19 +477,19 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 								},
 								Children: []core.Node{
 									kpiCard("fleet-kpi-running", lucide.Play, func() string { return locales.FleetKpiRunning(cx) },
-										func() string { return fmt.Sprintf("%d", kpiCounts.Get().running) },
+										func() string { return strconv.Itoa(kpiCounts.Get().running) },
 										func() core.Color { return theme.DotRunning(cx.Dark()) }, state.HomeWorking),
 									kpiCard("fleet-kpi-attention", lucide.ShieldAlert, func() string { return locales.FleetKpiAttention(cx) },
-										func() string { return fmt.Sprintf("%d", kpiCounts.Get().attention) },
+										func() string { return strconv.Itoa(kpiCounts.Get().attention) },
 										func() core.Color { return theme.DotWarning(cx.Dark()) }, state.HomeNeedsYou),
 									kpiCard("fleet-kpi-review", lucide.GitPullRequest, func() string { return locales.FleetKpiReview(cx) },
-										func() string { return fmt.Sprintf("%d", kpiCounts.Get().review) },
+										func() string { return strconv.Itoa(kpiCounts.Get().review) },
 										colors.Accent, state.HomeReady),
 									kpiCard("fleet-kpi-done", lucide.Check, func() string { return locales.FleetKpiDone(cx) },
-										func() string { return fmt.Sprintf("%d", kpiCounts.Get().done) },
+										func() string { return strconv.Itoa(kpiCounts.Get().done) },
 										func() core.Color { return theme.DotSuccess(cx.Dark()) }, ""),
 									kpiCard("fleet-kpi-ports", lucide.Globe, func() string { return locales.FleetKpiPorts(cx) },
-										func() string { return fmt.Sprintf("%d", kpiCounts.Get().ports) },
+										func() string { return strconv.Itoa(kpiCounts.Get().ports) },
 										colors.Muted, ""),
 								},
 							},

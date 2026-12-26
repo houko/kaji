@@ -58,7 +58,52 @@ func TestReleaseTargetNeedsTheKeyOfInstalledDaemons(t *testing.T) {
 	}
 }
 
-// releaseTarget returns a Release for s whose latest release holds the desktop files, with a stand-in for gh that downloads them.
+// `github` publishes releases of Kaji, and nothing but Kaji's own repository gets them.
+func TestGitHubTargetPublishesReleasesOfKaji(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("GH_TOKEN", "gh-token")
+	t.Setenv("GH_CONFIG_DIR", t.TempDir())
+	t.Setenv(backendrelease.KeyVariable, "")
+	const kaji = "git@github.com:yldm-ai/kaji.git"
+	for _, c := range []struct {
+		source, repo string
+		release      bool
+	}{
+		{kaji, "", true},
+		{kaji, "YLDM-ai/kaji", true},
+		{kaji, "me/builds", false},
+		{"https://github.com/me/kaji", "", false},
+		{"https://github.com/me/kaji", "yldm-ai/kaji", false},
+	} {
+		target, err := NewTarget(t.Context(), protocol.RolloutConfig{Target: "github", GitHub: protocol.RolloutGitHubConfig{Repo: c.repo}}, c.source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		release, ok := target.(*Release)
+		if ok != c.release {
+			t.Errorf("%+v: got %T", c, target)
+		}
+		if !ok {
+			continue
+		}
+		var source Source
+		if release.Bind(&source); release.Signed() || !source.Release || source.Key != nil {
+			t.Errorf("%+v: signed without a key, source %+v", c, source)
+		}
+	}
+	// A wrong key is a mistake and not a wish for an unsigned release.
+	other, _ := testKey(t)
+	t.Setenv(backendrelease.KeyVariable, other)
+	if _, err := NewTarget(t.Context(), protocol.RolloutConfig{Target: "github"}, kaji); err == nil || !strings.Contains(err.Error(), "installed daemons trust") {
+		t.Fatalf("error %v", err)
+	}
+}
+
+// releaseTarget returns a Release for s whose latest release holds the desktop files, with a stand-in for gh that lists them.
 func releaseTarget(t *testing.T, s *releases) (*Release, string) {
 	t.Helper()
 	srv := httptest.NewServer(s)
@@ -77,9 +122,8 @@ func releaseTarget(t *testing.T, s *releases) (*Release, string) {
 	scripts, bin := filepath.Join(origin, ".github", "scripts"), t.TempDir()
 	gh := `#!/bin/sh
 [ "$GITHUB_REPOSITORY" = o/r ] || exit 1
-while [ "$1" != --dir ]; do shift; done
-cd "$2" && touch kaji-0.2.0.7-macos-arm64.dmg appcast-macos_arm64.xml install.sh kaji-0.2.0.8-windows-x64-setup.exe appcast-windows_x64.xml install.ps1 kaji-cli-windows-amd64.exe nsgo-update.yaml
-for f in *; do echo desktop > "$f"; done
+cd "$(dirname "$0")" && echo desktop > desktop
+for f in kaji-0.2.0.7-macos-arm64.dmg appcast-macos_arm64.xml install.sh kaji-0.2.0.8-windows-x64-setup.exe appcast-windows_x64.xml install.ps1 kaji-cli-windows-amd64.exe nsgo-update.yaml; do echo "$f file://$PWD/desktop"; done
 `
 	if err := errors.Join(os.MkdirAll(scripts, 0o755), os.WriteFile(filepath.Join(scripts, "carry-desktop.sh"), carry, 0o644), os.WriteFile(filepath.Join(bin, "gh"), []byte(gh), 0o700)); err != nil {
 		t.Fatal(err)
@@ -96,9 +140,10 @@ for f in *; do echo desktop > "$f"; done
 		t.Fatal(err)
 	}
 	target := &Release{gitHub: &gitHub{client: client, owner: "o", repo: "r", tagCommit: true}}
-	_, target.key = testKey(t)
+	_, key := testKey(t)
+	target.key = &key
 	target.Bind(&source)
-	if source.Key == nil {
+	if source.Key == nil || !source.Release {
 		t.Fatal("the source builds no releases")
 	}
 	return target, head
@@ -181,6 +226,27 @@ func TestRelease(t *testing.T) {
 	}
 	if err := target.Promote(t.Context(), taken); err == nil {
 		t.Fatal("promoted a release that is not there")
+	}
+}
+
+func TestUnsignedReleaseBecomesTheLatest(t *testing.T) {
+	s := &releases{files: map[int64][]byte{}, next: 100, latest: "v0.2.0.170", list: []*github.RepositoryRelease{{ID: 1, TagName: "v0.2.0.170"}}}
+	target, head := releaseTarget(t, s)
+	target.key = nil
+	b := releaseBuild(t, head, "0.2.0.171")
+	b.Index = ""
+	if err := errors.Join(target.Upload(t.Context(), b), target.Promote(t.Context(), b)); err != nil {
+		t.Fatal(err)
+	}
+	rel := s.list[1]
+	if rel.TagName != "v0.2.0.171" || rel.Draft || rel.Prerelease || s.latest != rel.TagName {
+		t.Fatalf("%+v, latest %s", rel, s.latest)
+	}
+	if !strings.Contains(rel.GetBody(), "not signed for automatic updates") {
+		t.Fatalf("notes %q", rel.GetBody())
+	}
+	if len(rel.Assets) != len(releasePlatforms)+8 || slices.ContainsFunc(rel.Assets, func(a *github.ReleaseAsset) bool { return a.GetName() == backendrelease.Index }) {
+		t.Fatalf("files %v", rel.Assets)
 	}
 }
 
