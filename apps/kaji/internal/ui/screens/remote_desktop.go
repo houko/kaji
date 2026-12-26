@@ -143,6 +143,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 							}
 						},
 					},
+					remoteSimulators(cx, rd),
 					core.Show{
 						When: func() bool { return rd.CanSharp.Get() || rd.CanPrivate.Get() },
 						Then: func(cx *core.Scope) core.Node { return remoteOptions(cx, rd) },

@@ -6555,6 +6555,12 @@ remoteDesktopPrivateLifted:
   message: "Someone at the computer made its screen visible again."
 remoteDesktopVisibleAgain:
   message: "The computer's screen is visible again."
+remoteDesktopSimulators:
+  message: "Simulators"
+remoteSimulatorShutDown:
+  message: "Shut down"
+remoteSimulatorForeign:
+  message: "Kaji didn't start this one, so something else may be using it."
 remoteDesktopFit:
   message: "Fit the window in front to this screen"
 remoteDesktopKeyboard:

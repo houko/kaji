@@ -55,6 +55,8 @@ type RemoteDesktopState struct {
 	ViewSize *core.Signal[core.Size]
 	// Drag makes a one-finger drag hold the left button rather than scroll.
 	Drag *core.Signal[bool]
+	// Simulators are the installed ones of the active host.
+	Simulators *SimulatorsState
 	// Sessions are the clients controlling the active host now.
 	Sessions *core.Signal[[]protocol.RemoteDesktopSession]
 
@@ -97,7 +99,7 @@ type RemoteDesktopState struct {
 }
 
 func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
-	return &RemoteDesktopState{
+	r := &RemoteDesktopState{
 		app:        app,
 		Open:       core.NewSignal(cx, false),
 		Status:     core.NewSignal(cx, (*protocol.RemoteDesktopStatus)(nil)),
@@ -125,6 +127,8 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 		PrivateState:  core.NewSignal(cx, RemoteVisible),
 		CanPrivate:    core.NewSignal(cx, false),
 	}
+	r.Simulators = newSimulatorsState(cx, r)
+	return r
 }
 
 // Supported reports whether the active host's daemon has remote desktop.
