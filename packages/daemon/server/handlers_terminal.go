@@ -105,8 +105,8 @@ func (d *Daemon) handleTerminalActivity(w http.ResponseWriter, r *http.Request) 
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// handleTerminalSessionRPC serves terminal rename, scripted input and focus.
-func (d *Daemon) handleTerminalSessionRPC(_ context.Context, client *wsClient, sm protocol.SessionMessage) bool {
+// handleTerminalSessionRPC serves terminal rename, scripted input, focus and what terminals run.
+func (d *Daemon) handleTerminalSessionRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgTerminalRenameReq:
 		var req protocol.TerminalRenameRequest
@@ -140,6 +140,15 @@ func (d *Daemon) handleTerminalSessionRPC(_ context.Context, client *wsClient, s
 		}
 		cleared, err := d.terminals.ClearAttention(req.TerminalID)
 		d.sendSessionReply(client, protocol.MsgTerminalFocusResp, sm.RequestID, rawJSONBool(rawJSONClearedTrue, rawJSONClearedFalse, cleared), err)
+		return true
+
+	case protocol.MsgTerminalRunningReq:
+		var req protocol.TerminalRunningRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgTerminalRunningResp, sm.RequestID, nil, err)
+			return true
+		}
+		d.sendSessionReply(client, protocol.MsgTerminalRunningResp, sm.RequestID, protocol.TerminalRunningResult{Running: d.terminals.Running(ctx, req.TerminalIDs)}, nil)
 		return true
 	}
 	return false

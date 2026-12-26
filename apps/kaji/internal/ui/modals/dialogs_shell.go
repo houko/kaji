@@ -176,6 +176,46 @@ func dirtyCloseDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
+// terminalCloseDialog confirms closing a terminal that still runs something.
+func terminalCloseDialog(cx *core.Scope, app *state.AppState) core.Node {
+	return motion.AlertDialog{
+		TestID:    "terminal-close-dialog",
+		Open:      func() bool { return app.TerminalClose.Get() != nil },
+		TitleFunc: func() string { return locales.TerminalCloseTitle(cx) },
+		DescriptionFunc: func() string {
+			req := app.TerminalClose.Get()
+			switch {
+			case req == nil:
+				return ""
+			case len(req.Programs) == 0:
+				return locales.TerminalCloseRunning(cx)
+			}
+			return locales.TerminalCloseRunningNamed(cx, strings.Join(req.Programs, ", "))
+		},
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !open {
+				app.TerminalClose.Set(nil)
+			}
+		},
+		Actions: []ui.AlertAction{
+			{
+				TestID:   "terminal-close-cancel",
+				TextFunc: func() string { return locales.ActionCancel(cx) },
+				Role:     core.AlertCancel,
+				Variant:  ui.ButtonGhost,
+				OnPress:  func() { app.TerminalClose.Set(nil) },
+			},
+			{
+				TestID:   "terminal-close-confirm",
+				TextFunc: func() string { return locales.ActionClose(cx) },
+				Role:     core.AlertDestructive,
+				Variant:  ui.ButtonDanger,
+				OnPress:  app.ConfirmTerminalClose,
+			},
+		},
+	}
+}
+
 // Host suggestions work remotely. The native picker can only return paths for this computer.
 func hostFolderField(cx *core.Scope, app *state.AppState, value *core.Signal[string], id string, placeholder func(*core.Scope) string) core.Node {
 	return core.View{Style: core.Style{Direction: core.Row, Gap: 6, AlignItems: core.AlignStart}, Children: []core.Node{
