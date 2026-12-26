@@ -4,6 +4,7 @@ package screens
 
 import (
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -20,7 +21,7 @@ func TestBarsFillAsFarAsTheyAre(t *testing.T) {
 		snap := protocol.UsageSnapshot{Provider: "cursor", Label: "Cursor", Status: "ok", UsedPercent: 50}
 		return core.View{Style: core.Style{Width: core.Pt(400)}, Children: []core.Node{
 			remoteTransferCard(cx, s.RemoteDesktop, func() state.RemoteTransfer { return transfer }),
-			usageCard(cx, s, ui.ColorsOf(cx), func() protocol.UsageSnapshot { return snap }),
+			usageCard(cx, s, ui.ColorsOf(cx), func() protocol.UsageSnapshot { return snap }, time.Now),
 		}}
 	}, nsgotest.Size(500, 400))
 	app.Settle()

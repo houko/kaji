@@ -3,7 +3,6 @@
 package workflows
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -433,7 +432,7 @@ func (e *Engine) startMachineRun(wf protocol.WorkflowSpec, cwd string, vars map[
 			default:
 				// ignore, and signal: Kaji has no integration events to deliver to a suspended run, so a duplicate start returns the run already holding the subject.
 				e.mu.Unlock()
-				if existing, ok := e.loadRun(wf.ID, activeID); ok {
+				if existing, ok, err := e.store.GetWorkflowRun(activeID); err == nil && ok {
 					return existing, nil
 				}
 				return protocol.WorkflowRun{}, fmt.Errorf("workflow %q is already running for subject %q", wf.ID, run.SubjectKey)
@@ -459,19 +458,6 @@ func (e *Engine) notify(run protocol.WorkflowRun) {
 	if e.onUpdate != nil {
 		e.onUpdate(run)
 	}
-}
-
-func (e *Engine) loadRun(workflowID, runID string) (protocol.WorkflowRun, bool) {
-	runs, err := e.store.ListWorkflowRuns(workflowID, 200)
-	if err != nil {
-		return protocol.WorkflowRun{}, false
-	}
-	for _, r := range runs {
-		if r.ID == runID {
-			return r, true
-		}
-	}
-	return protocol.WorkflowRun{}, false
 }
 
 // release frees the run's active slot and subject, then starts the next queued run for the subject.
@@ -506,7 +492,7 @@ func (e *Engine) startNextQueued(workflowID, key string) {
 		e.mu.Unlock()
 		return
 	}
-	runs, err := e.store.ListWorkflowRuns(workflowID, 200)
+	runs, err := e.store.ListUnfinishedWorkflowRuns(workflowID)
 	if err != nil {
 		e.mu.Unlock()
 		return
@@ -754,19 +740,15 @@ func (e *Engine) execState(ctx context.Context, wf protocol.WorkflowSpec, run *p
 
 	switch step.Kind {
 	case "shell":
-		cmd := exec.CommandContext(sctx, "sh", "-c", renderTemplate(step.Command, ectx))
-		cmd.Dir = e.stateCwd(run, step, ectx)
+		cmd := shellCommand(sctx, renderTemplate(step.Command, ectx), e.stateCwd(run, step, ectx))
 		if len(step.Env) > 0 {
 			cmd.Env = os.Environ()
 			for k, v := range step.Env {
 				cmd.Env = append(cmd.Env, k+"="+renderTemplate(v, ectx))
 			}
 		}
-		var out bytes.Buffer
-		cmd.Stdout = &out
-		cmd.Stderr = &out
-		err := cmd.Run()
-		attempt.Output = strings.TrimSpace(out.String())
+		out, err := runShell(sctx, cmd)
+		attempt.Output = out
 		attempt.Outputs = extractJSONObject(attempt.Output)
 		if err != nil {
 			attempt.ExitCode = 1
@@ -1356,7 +1338,7 @@ func (e *Engine) RecoverMachineRuns() {
 	if e.store == nil {
 		return
 	}
-	runs, err := e.store.ListWorkflowRuns("", 200)
+	runs, err := e.store.ListUnfinishedWorkflowRuns("")
 	if err != nil {
 		return
 	}

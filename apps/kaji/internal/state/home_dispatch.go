@@ -332,7 +332,11 @@ func (h *HomeState) launch(r HomeDispatch, stay bool) {
 		var one protocol.CreateWorkspaceResponse
 		var arena protocol.ArenaLaunchResponse
 		// The lanes of an arena are created one after the other.
-		err := s.callOnHost(r.HostID, creationTimeout*time.Duration(max(r.Count, 1)), func(ctx context.Context, cl *client.Client) error {
+		timeout := creationTimeout * time.Duration(max(r.Count, 1))
+		if r.Automatic {
+			timeout = max(timeout, protocol.PlacedWorktreeTimeout)
+		}
+		err := s.callOnHost(r.HostID, timeout, func(ctx context.Context, cl *client.Client) error {
 			var err error
 			if len(r.Attachments) > 0 && !cl.ServerInfo().Features.DispatchAttachments {
 				return incompatible

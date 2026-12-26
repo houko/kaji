@@ -29,14 +29,29 @@ func list(ctx context.Context, cl *client.Client, cwd string) ([]string, error) 
 			break
 		}
 	}
-	slices.SortStableFunc(files, func(a, b protocol.FileEntry) int { return b.ModTime.Compare(a.ModTime) })
-	var paths []string
+	return extractDesignPaths(files), nil
+}
+
+// extractDesignPaths filters valid design files before sorting by ModTime so non-design entries are never sorted.
+func extractDesignPaths(files []protocol.FileEntry) []string {
+	var valid []protocol.FileEntry
 	for _, f := range files {
 		if !f.IsDir && design.ValidPath(f.Path) {
-			paths = append(paths, f.Path)
+			if valid == nil {
+				valid = make([]protocol.FileEntry, 0, min(len(files), 24))
+			}
+			valid = append(valid, f)
 		}
 	}
-	return paths, nil
+	if len(valid) == 0 {
+		return nil
+	}
+	slices.SortStableFunc(valid, func(a, b protocol.FileEntry) int { return b.ModTime.Compare(a.ModTime) })
+	paths := make([]string, len(valid))
+	for i, f := range valid {
+		paths[i] = f.Path
+	}
+	return paths
 }
 
 // read returns the file, by download when it is more than the daemon returns as text: pictures inside a page soon are.

@@ -344,3 +344,19 @@ func TestWaitingMessageGoesOutInTheBackground(t *testing.T) {
 		})
 	})
 }
+
+// A second window opens on the computer the first one shows, with its own name and credentials, and not as this computer.
+func TestWindowOpensOnTheHostItIsGiven(t *testing.T) {
+	d, _ := startPairingDaemon(t)
+	addr, _, _ := deafHost(t, "127.0.0.1:0")
+	studio := HostEntry{ID: "studio", Name: "Studio", URL: d.WSURL()}
+	var s *AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = NewAppState(cx, BootOptions{DaemonURL: "ws://" + addr + "/ws", SkipFirstRun: true, Host: &studio})
+		return core.View{}
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Secrets(map[string]string{}))
+	app.WaitUntil(20*time.Second, func() bool { return s.ConnStatus.GetUntracked() == "connected" })
+	if got := s.ActiveHostID.GetUntracked(); got != "studio" {
+		t.Errorf("the window shows %q", got)
+	}
+}

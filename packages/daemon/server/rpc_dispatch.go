@@ -167,6 +167,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgSessionSearchReq,
 		protocol.MsgSessionFindByFileReq,
+		protocol.MsgSessionFilesReq,
 		protocol.MsgSessionQueueRemoveReq,
 		protocol.MsgSessionQueueReorderReq,
 		protocol.MsgSessionQueueSendNowReq,

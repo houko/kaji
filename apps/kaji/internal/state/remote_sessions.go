@@ -20,8 +20,25 @@ const remoteSessionsTick = 3 * time.Second
 // remoteSessionsStaleAfter is how old a polled host's last list may grow before the host counts as stale.
 const remoteSessionsStaleAfter = 3 * remoteSessionsPoll
 
-// remoteSessionsTimeout bounds one list or routed action on a remote host.
+// remoteSessionsTimeout bounds one list or routed action on a remote host. An answer with files gets longer (remoteAnswerTimeout).
 const remoteSessionsTimeout = 8 * time.Second
+
+// remoteAnswerTimeout is how long answer req may take to reach host h. It grows with the files in it, at the rate a daemon gives a slow connection, and those of a polled host cross two links.
+func remoteAnswerTimeout(h RemoteHost, req any) time.Duration {
+	const slowestBytesPerSecond = 32 << 10
+	size := 0
+	if q, ok := req.(protocol.QuestionAnswerRequest); ok {
+		for _, atts := range q.Attachments {
+			for _, a := range atts {
+				size += len(a.Data)
+			}
+		}
+	}
+	if h.Hub {
+		size *= 2
+	}
+	return remoteSessionsTimeout + time.Duration(size)*time.Second/slowestBytesPerSecond
+}
 
 // RemoteHostStatus is how current a remote host's workspaces and sessions are.
 type RemoteHostStatus int
@@ -59,7 +76,27 @@ type remoteSessionsState struct {
 	inFlight map[string]bool
 	// tried is when each host's last list started, so a host whose list failed is tried again remoteSessionsPoll later while its link is up.
 	tried map[string]time.Time
+	// answers are the answers to each host that the lists from it can lack: those on their way, and those that were through only after the last list was asked for.
+	answers map[string][]*remoteAnswer
 }
+
+// remoteAnswer is a permission decision or question answer sent to a polled host. clear takes what it answers from a snapshot of session sessionID, and through is set once the host has it.
+type remoteAnswer struct {
+	sessionID string
+	clear     func(a *protocol.SessionSnapshot)
+	through   bool
+}
+
+// clearIn runs clear on the snapshot of session sessionID in sessions.
+func clearIn(sessions []protocol.SessionSnapshot, sessionID string, clear func(a *protocol.SessionSnapshot)) {
+	for i := range sessions {
+		if sessions[i].ID == sessionID {
+			clear(&sessions[i])
+		}
+	}
+}
+
+func (a *remoteAnswer) isThrough() bool { return a.through }
 
 // remoteHostStatus is a polled host's status: offline while its link is down or its last list failed, stale once that list is older than remoteSessionsStaleAfter.
 func remoteHostStatus(linkOnline, failed bool, fetched, now time.Time) RemoteHostStatus {
@@ -162,6 +199,7 @@ func routeHost(sessionID string, local []protocol.SessionSnapshot, remote []Remo
 // initRemoteSessions keeps RemoteSessions' entries for the active daemon's connected hosts in step with HubHosts, and lists those whose link is up every remoteSessionsPoll of the app's clock. The background sessions of the other saved hosts feed their own entries (runBackgroundHost).
 func (s *AppState) initRemoteSessions(cx *core.Scope) {
 	s.remoteSessions.inFlight, s.remoteSessions.tried = map[string]bool{}, map[string]time.Time{}
+	s.remoteSessions.answers = map[string][]*remoteAnswer{}
 	cx.Effect(func() {
 		hubs := s.HubHosts.Get()
 		self := s.ServerInfo.Get().ServerID
@@ -245,6 +283,8 @@ func (s *AppState) pollRemoteHost(id string) {
 	}
 	s.remoteSessions.inFlight[id] = true
 	s.remoteSessions.tried[id] = s.Scope.Now()
+	known := slices.Clone(s.remoteSessions.answers[id])
+	known = slices.DeleteFunc(known, func(a *remoteAnswer) bool { return !a.through })
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), remoteSessionsTimeout)
 		defer cancel()
@@ -256,6 +296,18 @@ func (s *AppState) pollRemoteHost(id string) {
 		}
 		s.Scope.Post(func() {
 			delete(s.remoteSessions.inFlight, id)
+			answers := s.remoteSessions.answers[id]
+			if err != nil && slices.ContainsFunc(answers, func(a *remoteAnswer) bool { return !a.through }) {
+				// The files of an answer on its way can hold up the list. The host is listed again when it is through.
+				return
+			}
+			if err == nil {
+				answers = slices.DeleteFunc(answers, func(a *remoteAnswer) bool { return slices.Contains(known, a) })
+				s.remoteSessions.answers[id] = answers
+				for _, a := range answers {
+					clearIn(sessions, a.sessionID, a.clear)
+				}
+			}
 			now := s.Scope.Now()
 			s.updateRemoteHost(id, func(h *RemoteHost) {
 				if err != nil {
@@ -265,6 +317,9 @@ func (s *AppState) pollRemoteHost(id string) {
 				h.Workspaces, h.Sessions, h.Fetched = workspaces, sessions, now
 				h.Status = remoteHostStatus(true, false, now, now)
 			})
+			if err == nil && slices.ContainsFunc(answers, (*remoteAnswer).isThrough) {
+				s.pollRemoteHost(id)
+			}
 		})
 	}()
 }
@@ -374,18 +429,19 @@ func (s *AppState) callRemoteHost(ctx context.Context, h RemoteHost, msgType str
 // routeToRemote sends a session's permission decision or question answer to the remote host h that runs it, clearing what it answers at once with clear, and lists a polled host again once it is through, as its link streams nothing; a saved host's sessions are listed again only when the answer failed. failed, if set, runs when it did.
 func (s *AppState) routeToRemote(h RemoteHost, msgType string, req any, clear func(a *protocol.SessionSnapshot), sessionID string, failed func()) {
 	s.updateRemoteHost(h.ID, func(rh *RemoteHost) {
-		list := slices.Clone(rh.Sessions)
-		for i := range list {
-			if list[i].ID == sessionID {
-				clear(&list[i])
-			}
-		}
-		rh.Sessions = list
+		rh.Sessions = slices.Clone(rh.Sessions)
+		clearIn(rh.Sessions, sessionID, clear)
 	})
+	answer := &remoteAnswer{sessionID: sessionID, clear: clear}
+	if h.Hub {
+		s.remoteSessions.answers[h.ID] = append(s.remoteSessions.answers[h.ID], answer)
+	}
 	go func() {
+		answerCtx, cancel := context.WithTimeout(context.Background(), remoteAnswerTimeout(h, req))
+		defer cancel()
+		err := s.callRemoteHost(answerCtx, h, msgType, req, nil)
 		ctx, cancel := context.WithTimeout(context.Background(), remoteSessionsTimeout)
 		defer cancel()
-		err := s.callRemoteHost(ctx, h, msgType, req, nil)
 		// A saved host's session streams only what changes, so after a failed answer its sessions are listed again to bring back what clear took away.
 		var sessions []protocol.SessionSnapshot
 		relisted := err != nil && !h.Hub && s.callRemoteHost(ctx, h, protocol.MsgFetchSessionsReq, map[string]any{"includeArchived": false}, &sessions) == nil
@@ -400,6 +456,10 @@ func (s *AppState) routeToRemote(h RemoteHost, msgType string, req any, clear fu
 				s.updateRemoteHost(h.ID, func(rh *RemoteHost) { rh.Sessions = sessions })
 			}
 			if h.Hub {
+				answer.through = true
+				if err != nil {
+					s.remoteSessions.answers[h.ID] = slices.DeleteFunc(s.remoteSessions.answers[h.ID], func(a *remoteAnswer) bool { return a == answer })
+				}
 				s.pollRemoteHost(h.ID)
 			}
 		})

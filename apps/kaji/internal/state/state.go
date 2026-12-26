@@ -157,6 +157,7 @@ type BootOptions struct {
 	CacheViewedFiles  bool             // keep viewed files for offline reading on a desktop build too; phones always do
 	Cloudflare        *CloudflareLogin // a secondary window shares the first window's, so signing out in one signs out in all
 	CloudflareHTTP    *http.Client     // sends the requests to Cloudflare, for tests that answer them in the process
+	Host              *HostEntry       // the host to connect to first, when that is not this computer: a secondary window opens on the first window's
 }
 
 // AppState is the central reactive state graph for the entire Kaji NSGo app.
@@ -526,6 +527,8 @@ type AppState struct {
 
 	// Search in files across the selected workspace's checkout.
 	ContentSearch *ContentSearchState
+	// SessionFiles is the list of files a session wrote or edited.
+	SessionFiles *SessionFilesState
 
 	// Host status and resource pressure (sidebar notice, Usage > Resources, hosts' machine status)
 	Resources *ResourcesState
@@ -965,6 +968,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.watchTerminalDesk(cx)
 	s.Control = newControlState(cx, s)
 	s.ContentSearch = newContentSearchState(cx, s)
+	s.SessionFiles = newSessionFilesState(cx, s)
 	s.Resources = newResourcesState(cx, s)
 	s.Nodes = newNodesState(cx, s)
 	s.Push = &PushState{app: s}
@@ -1067,6 +1071,10 @@ func (s *AppState) shutdown() {
 }
 
 func (s *AppState) bootstrap() {
+	if s.opts.Host != nil {
+		s.ConnectHost(*s.opts.Host)
+		return
+	}
 	s.ConnectHost(HostEntry{ID: "local", Name: "Local", IsLocal: true})
 }
 

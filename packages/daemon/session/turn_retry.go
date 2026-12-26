@@ -5,7 +5,6 @@ package session
 import (
 	"context"
 	"errors"
-	"regexp"
 	"strings"
 	"time"
 
@@ -27,9 +26,6 @@ const (
 // turnRetryPrompt continues a turn that already said or did something; the agent has the rest of the turn in its conversation.
 const turnRetryPrompt = "The last request to the model failed for a passing reason, and the connection should work again. Continue where you left off, without repeating what is already done."
 
-// accountLimitText matches a used-up account, as opposed to a rate limit that clears in moments.
-var accountLimitText = regexp.MustCompile(`(?i)usage[ _-]?limit|hit your`)
-
 // turnRetryWait is the pause before the attempt-th try in a row.
 func turnRetryWait(attempt int) time.Duration {
 	return min(turnRetryFirstWait<<(attempt-1), turnRetryMaxWait)
@@ -37,7 +33,7 @@ func turnRetryWait(attempt int) time.Duration {
 
 // passingFailure reports whether a turn that ended with err may succeed when it is simply tried again. A usage limit has its own continuation at the reset, but a rate limit that names no reset is worth a try.
 func (m *Manager) passingFailure(la *liveSession, err error) bool {
-	if errors.Is(err, context.Canceled) || errors.Is(err, providers.ErrTurnDetached) || billingDepletionText.MatchString(err.Error()) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, providers.ErrTurnDetached) || isBillingDepletionText(err.Error()) {
 		return false
 	}
 	in := m.usageLimitInputs()
@@ -48,7 +44,7 @@ func (m *Manager) passingFailure(la *liveSession, err error) bool {
 		windows = mergeUsageWindows(in.windows(provider), windows)
 	}
 	if resetAt, limited := classifyUsageLimit(err, windows, time.Now()); limited {
-		return resetAt.IsZero() && !accountLimitText.MatchString(err.Error())
+		return resetAt.IsZero() && !isAccountLimitText(err.Error())
 	}
 	return providers.IsPassingError(err.Error())
 }

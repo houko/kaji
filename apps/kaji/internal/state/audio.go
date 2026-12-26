@@ -125,7 +125,6 @@ func (s *AppState) PlayWAVBytes(wav []byte) error {
 		return nil
 	}
 	s.StopAudioPlayback()
-	s.VoiceSpeaking.Set(true)
 
 	var pos atomic.Int64
 	doneNotified := atomic.Bool{}
@@ -169,7 +168,12 @@ func (s *AppState) PlayWAVBytes(wav []byte) error {
 	s.mu.Lock()
 	s.audioOut = out
 	s.mu.Unlock()
-	return out.Start()
+	if err := out.Start(); err != nil {
+		s.StopAudioPlayback()
+		return err
+	}
+	s.VoiceSpeaking.Set(true)
+	return nil
 }
 
 // vadAction describes the outcome of processing one audio chunk through the VAD/Barge-In state machine.

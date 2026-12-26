@@ -637,7 +637,7 @@ states:
 		t.Fatal(err)
 	}
 	w.waitFor(t, kept.ID, func(r protocol.WorkflowRun) bool { return r.Status == "waiting_gate" })
-	if r, ok := eng.loadRun(wf.ID, dropped.ID); !ok || r.Status != "canceled" {
+	if r, ok, err := st.GetWorkflowRun(dropped.ID); err != nil || !ok || r.Status != "canceled" {
 		t.Fatalf("canceled queued run = %+v", r)
 	}
 }
@@ -675,7 +675,7 @@ states:
 	eng2 := NewEngine(st, nil, nil)
 	t.Cleanup(eng2.Close)
 	time.Sleep(100 * time.Millisecond)
-	if r, ok := eng2.loadRun(wf.ID, "wfrun-wtrecov"); !ok || r.Status != "running" || len(r.Steps) != 1 {
+	if r, ok, err := st.GetWorkflowRun("wfrun-wtrecov"); err != nil || !ok || r.Status != "running" || len(r.Steps) != 1 {
 		t.Fatalf("run resumed before RecoverMachineRuns: %+v", r)
 	}
 }
