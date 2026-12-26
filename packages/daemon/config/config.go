@@ -3,6 +3,7 @@
 package config
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -350,8 +351,8 @@ func (m *Manager) configPath() string {
 
 func (m *Manager) loadOrInitConfig() error {
 	path := m.configPath()
-	b, ref, err := m.readConfig()
-	if errors.Is(err, errNoConfig) {
+	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
 		m.config.KajiToolGroupsVersion = protocol.KajiToolGroupsLayoutVersion
 		return m.saveConfigLocked(m.config)
 	}
@@ -359,11 +360,60 @@ func (m *Manager) loadOrInitConfig() error {
 		return err
 	}
 	cfg := DefaultConfig()
-	if err := yaml.Unmarshal(b, &cfg); err != nil {
-		return fmt.Errorf("parse %s: %w", path, err)
-	}
-	if err := refuseAgentKeys(b); err != nil {
-		return fmt.Errorf("parse %s: %w", path, err)
+	var ref string
+	if len(raw) > 0 {
+		var doc yaml.Node
+		if err := yaml.Unmarshal(raw, &doc); err != nil {
+			return fmt.Errorf("parse %s: %w", path, err)
+		}
+		if doc.Kind == yaml.DocumentNode && len(doc.Content) > 0 && doc.Content[0].Kind == yaml.MappingNode {
+			mapping := doc.Content[0]
+			var hasAgentRef bool
+			var old []string
+			for i := 0; i+1 < len(mapping.Content); i += 2 {
+				k := mapping.Content[i].Value
+				if k == agentRefKey {
+					hasAgentRef = true
+					valNode := mapping.Content[i+1]
+					if valNode.Kind != yaml.ScalarNode || valNode.Tag != "!!str" || uuid.Validate(valNode.Value) != nil {
+						return errors.New("invalid agent settings reference")
+					}
+					ref = valNode.Value
+					continue
+				}
+				for _, rk := range renamedKeys {
+					if k == rk[0] {
+						old = append(old, rk[0]+" is now "+rk[1])
+						break
+					}
+				}
+			}
+			if len(old) > 0 {
+				return fmt.Errorf("parse %s: it was written by an earlier version of Kaji (%s): go back to that version, or start with a new Kaji folder", path, strings.Join(old, ", "))
+			}
+			if hasAgentRef {
+				for i := 0; i+1 < len(mapping.Content); i += 2 {
+					k := mapping.Content[i].Value
+					if isAgentKey(k) {
+						return fmt.Errorf("edit %s through daemon config, not config.yaml", k)
+					}
+				}
+			}
+		}
+		if err := doc.Decode(&cfg); err != nil {
+			return fmt.Errorf("parse %s: %w", path, err)
+		}
+		if ref != "" {
+			data, sigs, err := m.loadSealedAgentYAML(ref)
+			if err != nil {
+				return err
+			}
+			if err := decodeAgentSettingsInto(&cfg, []byte(data)); err != nil {
+				return err
+			}
+			m.lastAgentYAML = data
+			m.lastAgentSigs = sigs
+		}
 	}
 	if err := validateConfig(cfg); err != nil {
 		return fmt.Errorf("parse %s: %w", path, err)
@@ -390,6 +440,9 @@ var renamedKeys = [][2]string{
 
 // refuseAgentKeys rejects a config of a version that called sessions agents. Read as it is, it would silently lose its cost limits.
 func refuseAgentKeys(raw []byte) error {
+	if !bytes.Contains(raw, []byte("agent_")) {
+		return nil
+	}
 	var top map[string]any
 	if err := yaml.Unmarshal(raw, &top); err != nil {
 		return err

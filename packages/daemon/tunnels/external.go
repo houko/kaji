@@ -100,8 +100,16 @@ func (m *Manager) stopExternal(provider string) bool {
 	return true
 }
 
-// externalStatus lists every plugin tunnel provider, running or not.
-func (m *Manager) externalStatus() []protocol.TunnelStatus {
+func lowerASCIIFast(s string) string {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 'A' && s[i] <= 'Z' || s[i] >= 0x80 {
+			return strings.ToLower(s)
+		}
+	}
+	return s
+}
+
+func (m *Manager) externalProviders() []ExternalProvider {
 	st := m.external.Load()
 	if st == nil {
 		return nil
@@ -112,21 +120,34 @@ func (m *Manager) externalStatus() []protocol.TunnelStatus {
 	if list == nil {
 		return nil
 	}
-	providers := list()
-	if len(providers) == 0 {
-		return nil
+	return list()
+}
+
+func (m *Manager) appendExternalStatus(out []protocol.TunnelStatus, providers []ExternalProvider) []protocol.TunnelStatus {
+	st := m.external.Load()
+	if st == nil || len(providers) == 0 {
+		return out
 	}
-	out := make([]protocol.TunnelStatus, 0, len(providers))
 	st.mu.Lock()
 	for _, p := range providers {
-		s, ok := st.statusMap[strings.ToLower(p.ID())]
+		id := p.ID()
+		s, ok := st.statusMap[lowerASCIIFast(id)]
 		if !ok {
-			s = protocol.TunnelStatus{Provider: p.ID(), Installed: true}
+			s = protocol.TunnelStatus{Provider: id, Installed: true}
 		}
 		out = append(out, s)
 	}
 	st.mu.Unlock()
 	return out
+}
+
+// externalStatus lists every plugin tunnel provider, running or not.
+func (m *Manager) externalStatus() []protocol.TunnelStatus {
+	providers := m.externalProviders()
+	if len(providers) == 0 {
+		return nil
+	}
+	return m.appendExternalStatus(make([]protocol.TunnelStatus, 0, len(providers)), providers)
 }
 
 func (m *Manager) closeExternals() {
