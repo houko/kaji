@@ -12,7 +12,7 @@ import (
 )
 
 func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
-	return core.Group{
+	return hostSettings(cx, app,
 		motion.FormSection{
 			TitleFunc: sectionTitle(cx, locales.BotsSettingsTitle),
 			Children: []core.Node{
@@ -126,5 +126,5 @@ func settingsBots(cx *core.Scope, app *state.AppState) core.Node {
 				}),
 			},
 		},
-	}
+	)
 }
