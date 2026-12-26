@@ -314,6 +314,45 @@ func RepoField(cx *core.Scope, app *state.AppState, value *core.Signal[string], 
 	}
 }
 
+// GitHubRepos is what the host's GitHub sign-in can reach of what is searched for.
+type GitHubRepos struct {
+	Repos []protocol.ForgeRepoSummary
+	Total int
+	Err   error
+	// Loaded is set once the host answered.
+	Loaded bool
+}
+
+// SearchGitHubRepos searches the repositories of the host's GitHub sign-in as query is typed, while on. Without a query it lists those pushed to last.
+func SearchGitHubRepos(cx *core.Scope, app *state.AppState, query func() string, on func() bool) func() GitHubRepos {
+	found := core.NewSignalFunc(cx, GitHubRepos{}, nil)
+	searching := false
+	debounce(cx, func() string {
+		q := strings.TrimSpace(query())
+		// Another host has another sign-in.
+		app.ActiveHostID.Get()
+		if searching = on(); !searching {
+			found.Set(GitHubRepos{})
+			return ""
+		}
+		return q
+	}, 250*time.Millisecond, func(q string) (GitHubRepos, error) {
+		cl := app.Client()
+		if cl == nil || !core.Untracked(cx, on) {
+			return GitHubRepos{}, nil
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		resp, err := cl.GitHubRepos(ctx, protocol.GitHubRepoListRequest{Query: q, Limit: 50})
+		return GitHubRepos{Repos: resp.Repos, Total: resp.Total, Err: err, Loaded: true}, nil
+	}, func(_ string, v GitHubRepos) {
+		if searching {
+			found.Set(v)
+		}
+	})
+	return found.Get
+}
+
 func suggestionRow(cx *core.Scope, testID string, icon func() *core.SVG, title, detail func() string, marked func() bool, onPress func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	return motion.Button{

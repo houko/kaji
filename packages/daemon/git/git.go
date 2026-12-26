@@ -35,6 +35,10 @@ type Service struct {
 	Log *slog.Logger
 	// Home is the daemon's Kaji home, whose files are not opened as content of a checkout around it (see ownFile).
 	Home string
+	// GitHubToken returns the token of the daemon's own GitHub sign-in, "" when there is none. It is used where GitHub refuses the access the host has by itself (see withGitHubToken).
+	GitHubToken func(ctx context.Context) string
+	// GitHubURL replaces https://github.com (tests).
+	GitHubURL string
 
 	fetches singleflight.Group
 	// fetchedAt is when FetchUpstream last brought each remote-tracking branch up to date.
@@ -100,13 +104,18 @@ func execGit(ctx context.Context, cwd string, env []string, args ...string) (str
 }
 
 func runGit(ctx context.Context, cwd string, args ...string) (string, error) {
+	return runGitWith(ctx, cwd, nil, args...)
+}
+
+// runGitWith is runGit with more variables in git's environment.
+func runGitWith(ctx context.Context, cwd string, env []string, args ...string) (string, error) {
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, gitTimeout)
 		defer cancel()
 	}
 	for attempt := 1; ; attempt++ {
-		out, err := execGit(ctx, cwd, gitEnv(), args...)
+		out, err := execGit(ctx, cwd, gitEnv(env...), args...)
 		if err == nil {
 			return out, nil
 		}
@@ -909,13 +918,13 @@ func (s *Service) Push(ctx context.Context, cwd string) error {
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
 	// The user's own push.default would decide otherwise: "current" pushes without ever setting an upstream, and "upstream" pushes a branch that tracks the base it started from into that base.
-	if _, err := runGit(mctx, cwd, "-c", "push.default=simple", "push"); err != nil {
+	if _, err := s.runPush(mctx, cwd, "-c", "push.default=simple", "push"); err != nil {
 		if strings.Contains(err.Error(), "no upstream") || strings.Contains(err.Error(), "set-upstream") {
-			_, err2 := runGit(mctx, cwd, "push", "-u", "origin", "HEAD")
+			_, err2 := s.runPush(mctx, cwd, "push", "-u", "origin", "HEAD")
 			return pushFailure(err2)
 		}
 		if strings.Contains(err.Error(), renamedUpstreamText) {
-			_, err2 := runGit(mctx, cwd, "push", "-u", s.BranchRemote(mctx, cwd, s.CurrentBranch(mctx, cwd)), "HEAD")
+			_, err2 := s.runPush(mctx, cwd, "push", "-u", s.BranchRemote(mctx, cwd, s.CurrentBranch(mctx, cwd)), "HEAD")
 			return pushFailure(err2)
 		}
 		return pushFailure(err)
@@ -935,10 +944,10 @@ func (s *Service) ForcePush(ctx context.Context, cwd string) error {
 		}
 		args = []string{"push", "--force-with-lease=" + dest + ":" + tip}
 	}
-	_, err := runGit(mctx, cwd, args...)
+	_, err := s.runPush(mctx, cwd, args...)
 	if err != nil && strings.Contains(err.Error(), "unknown option `force-if-includes") {
 		// git before 2.30 has only the lease.
-		_, err = runGit(mctx, cwd, "push", "--force-with-lease")
+		_, err = s.runPush(mctx, cwd, "push", "--force-with-lease")
 	}
 	return pushFailure(err)
 }
@@ -974,16 +983,14 @@ func everInBranch(ctx context.Context, cwd, branch, commit string) bool {
 func (s *Service) Pull(ctx context.Context, cwd string) error {
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
-	_, err := runGit(mctx, cwd, "pull", "--ff-only")
-	return err
+	return s.pull(mctx, cwd, []string{"pull", "--ff-only"}, []string{"merge", "--ff-only", "@{upstream}"})
 }
 
 // PullRebase replays the local commits onto the upstream branch of a diverged checkout. A rebase that stops on conflicts stays paused, so the checkout status reports it for a session to resolve.
 func (s *Service) PullRebase(ctx context.Context, cwd string) error {
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
-	_, err := runGit(mctx, cwd, "pull", "--rebase")
-	return err
+	return s.pull(mctx, cwd, []string{"pull", "--rebase"}, []string{"rebase", "@{upstream}"})
 }
 
 // branchStash is the newest stash made on the branch that cwd has checked out, or "" when there are no stashes at all. All worktrees of a repository share their stashes, so the newest one can be the work of another.

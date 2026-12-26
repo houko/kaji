@@ -392,7 +392,8 @@ func Same(a, b string) bool {
 	if ra.Local() {
 		return ra.Path == rb.Path
 	}
-	if ra.Host != rb.Host || ra.Path != rb.Path {
+	// GitHub takes a name in any case, and people type it that way.
+	if ra.Host != rb.Host || ra.Path != rb.Path && !(ra.Host == "github.com" && strings.EqualFold(ra.Path, rb.Path)) {
 		return false
 	}
 	if family(ra.Scheme) == family(rb.Scheme) {

@@ -1077,6 +1077,8 @@ func (c *Client) Connect(ctx context.Context) error {
 		return nil
 	case err := <-errCh:
 		cancel()
+		// A refusal ends the read loop but not the connection, and the app tries again every few seconds.
+		_ = transport.Close(websocket.StatusNormalClosure, "connect failed")
 		return err
 	case <-ctx.Done():
 		cancel()
@@ -2237,15 +2239,22 @@ func (c *Client) upload(ctx context.Context, begin protocol.FileBeginMeta, data 
 
 // DownloadFile streams raw file bytes over the binary file transfer protocol from cwd/relPath.
 func (c *Client) DownloadFile(ctx context.Context, cwd, relPath string) ([]byte, error) {
-	return c.download(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath})
+	data, _, err := c.download(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath})
+	return data, err
+}
+
+// DownloadFileRange reads up to length bytes of cwd/relPath from offset on, at most protocol.MaxFileDownloadBytes, and returns the size of the whole file with them. The host has to advertise ServerFeatures.FileRanges.
+func (c *Client) DownloadFileRange(ctx context.Context, cwd, relPath string, offset, length int64) (data []byte, size int64, err error) {
+	return c.download(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath, Offset: offset, Length: length})
 }
 
 // DownloadFileVersion downloads the version of cwd/relPath with the given blob id, as a CheckoutDiffFile names them.
 func (c *Client) DownloadFileVersion(ctx context.Context, cwd, relPath, blob string) ([]byte, error) {
-	return c.download(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath, Blob: blob})
+	data, _, err := c.download(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath, Blob: blob})
+	return data, err
 }
 
-func (c *Client) download(ctx context.Context, begin protocol.FileBeginMeta) ([]byte, error) {
+func (c *Client) download(ctx context.Context, begin protocol.FileBeginMeta) (out []byte, size int64, err error) {
 	sid := c.nextStreamID.Add(1)
 	// Frames that find no room are dropped, so there is room for the largest file with its begin and end frames.
 	fs := &pendingFileStream{ch: make(chan protocol.FileTransferFrame, protocol.MaxFileDownloadBytes/protocol.FileTransferChunkSize+2)}
@@ -2261,35 +2270,41 @@ func (c *Client) download(ctx context.Context, begin protocol.FileBeginMeta) ([]
 	begin.Direction = "download"
 	meta, err := json.Marshal(begin)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if err := c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpBegin, sid, meta)); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	var out []byte
 	for {
 		select {
 		case frame, ok := <-fs.ch:
 			if !ok {
-				return nil, errors.New("connection closed during download")
+				return nil, 0, errors.New("connection closed during download")
 			}
 			switch frame.Opcode {
 			case protocol.FileOpBegin:
 				if out == nil && len(frame.Payload) > 0 {
 					var bm protocol.FileBeginMeta
-					if json.Unmarshal(frame.Payload, &bm) == nil && bm.Size > 0 && bm.Size <= protocol.MaxFileDownloadBytes {
-						out = make([]byte, 0, int(bm.Size))
+					if json.Unmarshal(frame.Payload, &bm) == nil {
+						size = bm.Size
+						room := size
+						if begin.Length > 0 {
+							room = min(size, begin.Length)
+						}
+						if room > 0 && room <= protocol.MaxFileDownloadBytes {
+							out = make([]byte, 0, int(room))
+						}
 					}
 				}
 			case protocol.FileOpError:
-				return nil, errors.New(string(frame.Payload))
+				return nil, 0, errors.New(string(frame.Payload))
 			case protocol.FileOpChunk:
 				out = append(out, frame.Payload...)
 			case protocol.FileOpEnd:
-				return out, nil
+				return out, size, nil
 			}
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, 0, ctx.Err()
 		}
 	}
 }
