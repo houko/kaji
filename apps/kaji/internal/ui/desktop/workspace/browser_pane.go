@@ -32,8 +32,13 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 	landing := func() bool {
 		return empty() && !app.BrowserDesignMode.Get() && !devToolsOpen.Get() && len(br.WorkspaceTabs(wsID())) == 1
 	}
+	field := &core.Ref{}
+	cx.Cleanup(br.OnEditAddress(func() {
+		field.Focus()
+		field.SetSelection(0, core.UTF16Len(bar.Text.GetUntracked()))
+	}))
 	address := func() core.Node {
-		return motion.Input{TestID: "browser-url-input", Value: bar.Text.Get, OnChange: bar.Typed, OnSubmit: bar.Submit, PlaceholderFunc: func() string { return locales.BrowserUrlPlaceholder(cx) }, LabelFunc: func() string { return locales.PaneBrowser(cx) }}
+		return motion.Input{Ref: field, TestID: "browser-url-input", Value: bar.Text.Get, OnChange: bar.Typed, OnSubmit: bar.Submit, PlaceholderFunc: func() string { return locales.BrowserUrlPlaceholder(cx) }, LabelFunc: func() string { return locales.PaneBrowser(cx) }}
 	}
 	goButton := func(variant ui.ButtonVariant) core.Node {
 		return motion.Action{TestID: "browser-go-btn", TextFunc: func() string { return locales.BrowserGo(cx) }, Variant: variant, Size: ui.SizeSmall, OnPress: func() { bar.Submit(bar.Text.GetUntracked()) }}
@@ -106,9 +111,9 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 																Children: []core.Node{
 																	theme.Icon(tabIcon, 12, colors.Muted),
 																	core.Text{
-																		ContentFunc: func() string { return state.BrowserURLLabel(item().URL) },
+																		ContentFunc: func() string { return item().Label() },
 																		MaxLines:    1,
-																		Style:       core.Style{FontSize: 11.5},
+																		Style:       core.Style{FontSize: 11.5, MaxWidth: core.Pt(180)},
 																		StyleFunc: func() core.Style {
 																			if isActive() {
 																				return core.Style{Color: colors.Text()}
