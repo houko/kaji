@@ -39,6 +39,8 @@ type Service struct {
 	GitHubToken func(ctx context.Context) string
 	// GitHubURL replaces https://github.com (tests).
 	GitHubURL string
+	// WorktreeRoot returns the folder new worktrees go to, "" for beside their repository (see WorktreeDir).
+	WorktreeRoot func() string
 
 	fetches singleflight.Group
 	// fetchedAt is when FetchUpstream last brought each remote-tracking branch up to date.
@@ -1109,9 +1111,7 @@ func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targ
 		branch = AutoBranchName("workspace")
 	}
 	if targetDir == "" {
-		parent := filepath.Dir(repoRoot)
-		slug := sanitizeSlug(branch)
-		targetDir = filepath.Join(parent, filepath.Base(repoRoot)+"-wt-"+slug)
+		targetDir = s.WorktreeDir(repoRoot, branch)
 	}
 	if err := os.MkdirAll(filepath.Dir(targetDir), 0o755); err != nil {
 		return "", err

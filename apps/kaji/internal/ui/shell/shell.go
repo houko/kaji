@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/appicon"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/pet"
@@ -139,7 +140,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		})
 	})
 
-	// In a compact window back goes up a level (mobileHost), whether it is the back gesture, Android's back button, the browser's back or Escape, and never stops the session (see shortcuts.Bindings).
+	// In a compact window back goes up a level (mobile.Shell), whether it is the back gesture, Android's back button, the browser's back or Escape, and never stops the session (see shortcuts.Bindings).
 	compactNow := func() bool { return core.Untracked(cx, isCompact.Get) }
 
 	j := newJourney(cx, app)
@@ -530,7 +531,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	}
 	mainContent := core.Show{When: isCompact.Get, Then: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return app.ActiveHostID.Get() == "" }, Then: func(cx *core.Scope) core.Node { return screens.PhoneNoHost(cx, app) }, Else: func(cx *core.Scope) core.Node {
-			return mobileShell(cx, app)
+			return mobile.Shell(cx, app)
 		}}
 	}, Else: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavStudio }, Then: func(cx *core.Scope) core.Node {
@@ -552,7 +553,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		OnMouseMove:    func(core.MouseEvent) { app.RecordUserActivity() },
 		OnTouchCapture: func(core.TouchEvent) { app.RecordUserActivity() },
 		StyleFunc: func() core.Style {
-			// The compact layout draws under the status bar and the home indicator: its pages keep clear of them and of the keyboard (mobileShell).
+			// The compact layout draws under the status bar and the home indicator: its pages keep clear of them and of the keyboard (mobile.Shell).
 			if isCompact.Get() {
 				return core.Style{Background: colors.Background()}
 			}

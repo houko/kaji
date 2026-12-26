@@ -3193,6 +3193,16 @@ providerEnabled:
   message: "有効"
 providerDisabledBadge:
   message: "無効"
+agentUpdateRunning:
+  message: "{name} を更新中"
+agentUpdatesAvailable:
+  message: "{count, plural, other {# 件のエージェントに新しいバージョンがあります}}"
+agentUpdateAll:
+  message: "すべて更新"
+agentUpdatesDone:
+  message: "更新しました: {names}"
+agentUpdatesBusy:
+  message: "セッションが使用中のため更新していません: {names}"
 providerUpdateBadge:
   message: "更新あり"
 providerUpdateAvailable:
@@ -4015,6 +4025,10 @@ settingsTerminalHooks:
   message: ターミナルエージェントフック
 settingsTerminalHooksDetail:
   message: ターミナルで動く Claude Code・Codex・OpenCode の状態と通知を表示します。各設定ファイルにフックをインストールします。
+settingsWorktreeFolder:
+  message: 新しいワークツリーの保存先
+settingsWorktreeFolderDefault:
+  message: リポジトリの隣
 settingsCleanupTitle:
   message: ワークスペースのクリーンアップ
 settingsCleanupMerged:
@@ -4919,6 +4933,20 @@ composerPasteAsText:
   message: テキストとして貼り付け
 composerPasteAttached:
   message: "大きな貼り付けを {name} として添付しました"
+quickReplies:
+  message: "クイック返信"
+quickReplyContinue:
+  message: "続けて"
+quickReplyGoAhead:
+  message: "はい、進めてください"
+quickReplyCommit:
+  message: "コミットしてプッシュして"
+quickReplySimpler:
+  message: "もう一度、もっと簡単に説明して"
+quickReplyStop:
+  message: "止めて、まだ何も変更しないで"
+quickReplyThanks:
+  message: "ありがとう！"
 composerQuote:
   message: 引用
 composerQuoteAdded:
@@ -8257,6 +8285,76 @@ phoneWaitingElsewhere:
   message: "ほかに{count}件の会話が待っています"
 phoneTeam:
   message: "チーム"
+phHostsOnline:
+  message: "{total} 台中 {online} 台がオンライン"
+phHostsEmpty:
+  message: "ホストはまだありません"
+phHostsEmptyDetail:
+  message: "Kaji が動いているコンピューターを追加すると、負荷を確認して作業を任せられます。"
+phHostCurrent:
+  message: "現在のホスト"
+phHostSwitch:
+  message: "このホストに切り替える"
+phHostStart:
+  message: "ここでセッションを開始"
+phHostLastMinute:
+  message: "直近 1 分"
+phHostTasks:
+  message: "自動タスク"
+phHostLimits:
+  message: "上限の使用率"
+phHostQueued:
+  message: "待機中"
+phHostRunning:
+  message: "実行中"
+phHostDisk:
+  message: "ディスクの空き"
+phHostSettings:
+  message: "接続の設定"
+phHostLinked:
+  message: "{host} からリンク"
+phHostNoLoad:
+  message: "オフラインの間は負荷を表示できません"
+phNotifyOn:
+  message: "通知はオンです"
+phNotifyOnDetail:
+  message: "Kaji の実行中、セッションがあなたを必要とするとこのデバイスで知らせます。"
+phNotifyOff:
+  message: "通知は一時停止中です"
+phNotifyOffDetail:
+  message: "セッションが待っていても、このデバイスでは知らせません。"
+phNotifyAsk:
+  message: "セッションがあなたを必要とするときに知る"
+phNotifyAskDetail:
+  message: "通知を許可すると、Kaji を開かずに承認に答えられます。"
+phNotifyResume:
+  message: "オンにする"
+phNotifyMore:
+  message: "サウンドとその他"
+phNotifyPush:
+  message: "{host} からのプッシュ"
+phNotifyPushDetail:
+  message: "Kaji を閉じている間も、ホストはこれらの宛先にイベントを送ります。"
+phNotifyPushEmpty:
+  message: "プッシュの宛先はまだありません"
+phNotifyPushAdd:
+  message: "Webhook を追加"
+phNotifyPushName:
+  message: "名前"
+phNotifyPushBad:
+  message: "https:// または http:// で始まるアドレスを入力してください"
+phNotifyPushRemove:
+  message: "{name} を削除"
+phNotifyPushRemoveDetail:
+  message: "ホストはここへのイベント送信を停止します。"
+phNotifyPushRemoveTitle:
+  message: "プッシュの宛先を削除"
+phNotifyOpenSettings:
+  message: "システム設定を開く"
+phHostGone:
+  message: "このホストはもうありません"
+phHostGoneDetail:
+  message: "削除されたか、現在のホストからのリンクがなくなりました。"
 phoneNewConversation:
   message: "新しい会話"
 # Phone, the Control list and its deck (phControl*)

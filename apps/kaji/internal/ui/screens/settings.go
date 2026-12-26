@@ -49,7 +49,7 @@ var settingsSectionViews = map[string]settingsSectionView{
 	state.SettingsMcp:           {lucide.Cable, locales.McpTitle, settingsMcp},
 	state.SettingsBots:          {lucide.Bot, locales.BotsSettingsTitle, settingsBots},
 	state.SettingsStudio:        {lucide.Building, locales.SettingsStudio, settingsStudio},
-	state.SettingsWorktrees:     {lucide.GitBranch, locales.SettingsWorktrees, settingsWorkspaceCleanup},
+	state.SettingsWorktrees:     {lucide.GitBranch, locales.SettingsWorktrees, settingsWorktrees},
 	state.SettingsIntegrations:  {lucide.Layers, locales.SettingsIntegrations, settingsIntegrations},
 	state.SettingsSecrets:       {lucide.KeyRound, locales.SecretsTitle, settingsSecrets},
 	state.SettingsHosts:         {lucide.Server, locales.SettingsHosts, settingsHosts},
@@ -1201,6 +1201,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 		motion.FormSection{
 			TitleFunc: sectionTitle(cx, locales.SettingsProviders),
 			Children: []core.Node{
+				agentUpdates(cx, app),
 				core.Show{When: compact.Get, Then: func(cx *core.Scope) core.Node {
 					return core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider }, func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
 						return providerPhoneRow(cx, item, func() { detailProv.Set(item().Provider) })

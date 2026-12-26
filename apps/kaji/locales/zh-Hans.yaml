@@ -3193,6 +3193,16 @@ providerEnabled:
   message: "启用"
 providerDisabledBadge:
   message: "已停用"
+agentUpdateRunning:
+  message: "正在更新 {name}"
+agentUpdatesAvailable:
+  message: "{count, plural, other {# 个智能体有新版本}}"
+agentUpdateAll:
+  message: "全部更新"
+agentUpdatesDone:
+  message: "已更新：{names}"
+agentUpdatesBusy:
+  message: "会话正在使用，未更新：{names}"
 providerUpdateBadge:
   message: "可更新"
 providerUpdateAvailable:
@@ -4015,6 +4025,10 @@ settingsTerminalHooks:
   message: 终端智能体钩子
 settingsTerminalHooksDetail:
   message: 显示终端中运行的 Claude Code、Codex 和 OpenCode 的状态并发送通知。会在它们的配置文件中安装钩子。
+settingsWorktreeFolder:
+  message: 新工作树的存放位置
+settingsWorktreeFolderDefault:
+  message: 仓库旁边
 settingsCleanupTitle:
   message: 工作区清理
 settingsCleanupMerged:
@@ -4919,6 +4933,20 @@ composerPasteAsText:
   message: 以文本粘贴
 composerPasteAttached:
   message: "大段粘贴已作为 {name} 附加"
+quickReplies:
+  message: "快捷回复"
+quickReplyContinue:
+  message: "继续"
+quickReplyGoAhead:
+  message: "好的，开始吧"
+quickReplyCommit:
+  message: "提交并推送"
+quickReplySimpler:
+  message: "再解释一遍，简单一点"
+quickReplyStop:
+  message: "先停下，暂时什么都不要改"
+quickReplyThanks:
+  message: "谢谢！"
 composerQuote:
   message: 引用
 composerQuoteAdded:
@@ -8257,6 +8285,76 @@ phoneWaitingElsewhere:
   message: "另有 {count} 个对话等你"
 phoneTeam:
   message: "团队"
+phHostsOnline:
+  message: "{online}/{total} 在线"
+phHostsEmpty:
+  message: "还没有主机"
+phHostsEmptyDetail:
+  message: "添加一台运行 Kaji 的电脑，即可查看负载并分配工作。"
+phHostCurrent:
+  message: "当前主机"
+phHostSwitch:
+  message: "切换到此主机"
+phHostStart:
+  message: "在此开始会话"
+phHostLastMinute:
+  message: "最近 1 分钟"
+phHostTasks:
+  message: "自动任务"
+phHostLimits:
+  message: "上限占用"
+phHostQueued:
+  message: "排队中"
+phHostRunning:
+  message: "运行中"
+phHostDisk:
+  message: "磁盘剩余"
+phHostSettings:
+  message: "连接设置"
+phHostLinked:
+  message: "由 {host} 连接"
+phHostNoLoad:
+  message: "离线时无法显示负载"
+phNotifyOn:
+  message: "通知已开启"
+phNotifyOnDetail:
+  message: "Kaji 运行时，会话需要你就会在此设备上通知。"
+phNotifyOff:
+  message: "通知已暂停"
+phNotifyOffDetail:
+  message: "即使有会话在等待，此设备也不会通知你。"
+phNotifyAsk:
+  message: "会话需要你时及时知道"
+phNotifyAskDetail:
+  message: "允许通知后，无需打开 Kaji 即可处理审批。"
+phNotifyResume:
+  message: "开启"
+phNotifyMore:
+  message: "声音与更多"
+phNotifyPush:
+  message: "来自 {host} 的推送"
+phNotifyPushDetail:
+  message: "即使 Kaji 已关闭，主机也会向这些地址发送事件。"
+phNotifyPushEmpty:
+  message: "还没有推送地址"
+phNotifyPushAdd:
+  message: "添加 Webhook"
+phNotifyPushName:
+  message: "名称"
+phNotifyPushBad:
+  message: "请输入以 https:// 或 http:// 开头的地址"
+phNotifyPushRemove:
+  message: "移除 {name}"
+phNotifyPushRemoveDetail:
+  message: "主机将不再向它发送事件。"
+phNotifyPushRemoveTitle:
+  message: "移除推送地址"
+phNotifyOpenSettings:
+  message: "打开系统设置"
+phHostGone:
+  message: "这台主机已不在这里"
+phHostGoneDetail:
+  message: "它已被移除，或当前主机不再连接它。"
 phoneNewConversation:
   message: "新对话"
 # Phone, the Control list and its deck (phControl*)

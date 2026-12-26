@@ -136,7 +136,7 @@ func nodePhase(f nodeFacts, r nodeReading, answered bool) (NodePhase, string) {
 	return NodeActive, ""
 }
 
-// NodesState reads the status of every daemon while the nodes list is shown.
+// NodesState reads the status of every daemon while something shows it (Watch).
 type NodesState struct {
 	app      *AppState
 	readings *core.Signal[map[string]nodeReading]
@@ -144,6 +144,7 @@ type NodesState struct {
 	placement *core.Signal[map[string]protocol.PlacementHost]
 	inFlight  map[string]bool
 	clusters  nodeClusters
+	watch     nodesWatch
 }
 
 func newNodesState(cx *core.Scope, app *AppState) *NodesState {
