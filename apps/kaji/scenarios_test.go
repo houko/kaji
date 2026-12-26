@@ -97,6 +97,10 @@ func TestKajiNewWorkspaceRemembersWorktreePerProject(t *testing.T) {
 }
 func TestKajiUsageLimitAutoResumeBanner(t *testing.T) { sessions.UsageLimitAutoResumeBanner(t) }
 
+func TestKajiSkillsFromRepository(t *testing.T) {
+	automation.SkillsFromRepository(t)
+}
+
 func TestKajiPluginRuntimeVisualAcceptance(t *testing.T) { automation.PluginRuntimeVisualAcceptance(t) }
 func TestKajiSavedPromptsVisualAcceptance(t *testing.T)  { automation.SavedPromptsVisualAcceptance(t) }
 func TestKajiSchedulePreRunSilentVisual(t *testing.T)    { automation.SchedulePreRunSilentVisual(t) }
@@ -173,6 +177,7 @@ func TestKajiGitPaneTrueNumbers(t *testing.T)             { gitops.GitPaneTrueNu
 func TestKajiCommitHistory(t *testing.T)                  { gitops.CommitHistory(t) }
 func TestKajiCommitFiles(t *testing.T)                    { gitops.CommitFiles(t) }
 func TestKajiFolderRepositories(t *testing.T)             { gitops.FolderRepositories(t) }
+func TestKajiFolderWorktrees(t *testing.T)                { gitops.FolderWorktrees(t) }
 func TestKajiSwitchRepository(t *testing.T)               { gitops.SwitchRepository(t) }
 
 func TestSessionComputerUseSettingsSwitch(t *testing.T) { hosts.SessionComputerUseSettingsSwitch(t) }

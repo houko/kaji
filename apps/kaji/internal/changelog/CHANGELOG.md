@@ -15,6 +15,7 @@ Agents you manage are now called sessions.
 - The models you or your organization list for Claude Code's own model menu (`modelPicker`) are offered in Kaji too, after the built-in ones or instead of them.
 - Kaji's own agent gives a model of Ollama a context that holds a whole turn, instead of the 4,096 tokens in which it soon forgot what it was asked.
 - A session that found out something lasting about a project can offer it as a rule for later sessions; it applies only after you review and adopt it.
+- Skills can be installed from a repository, in Settings > Profiles & Skills or with `kaji skill add`: you see every file first, and exactly the commit you saw is installed.
 - `kaji plugin update`, `kaji workspace cleanup run`, `kaji hub status` and `kaji ssh-tunnel` end with an error when their work failed, instead of reporting success.
 - Settings > General > Translate replies shows the reply that ends a turn in the language of the app without a press, when it is written in another one.
 - Press a picture waiting in the message box to draw boxes, arrows and numbered notes on it before you send it.
@@ -29,9 +30,11 @@ Agents you manage are now called sessions.
 - MCP servers that ask for a sign-in can be signed in to, in Settings > MCP servers or with `kaji mcp login`; the host keeps and renews the sign-in, and sessions never see it.
 - Saving a file that is a link, such as a CLAUDE.md that leads to AGENTS.md, changes the file it leads to and keeps the link.
 - Pictures you attach show as thumbnails in the composer as well, and open in full.
+- New work in a folder that holds several repositories can have a worktree of its own too: Kaji makes one of every repository, all on one new branch, with copies of the files beside them.
 - Settings > Daemon takes a proxy that sessions, terminals and Kaji itself reach the internet through; its password stays sealed on the host.
 - Finished steps of OpenCode, Gemini and other ACP agents keep their command, file and output, and a Pi turn whose model request failed says so instead of ending as if it had worked.
 - Workspaces at work keep their places in the sidebar and on Home: the one that started last is on top.
+- A worktree that you open again while its archived workspace is still being cleaned up stays, instead of being deleted under you.
 - Turning off "Press Enter to send" in Settings takes effect: Return starts a new line in every composer of the desktop app, and Command+Return or Ctrl+Return sends.
 - A turn that an ACP agent ended early, because it refused the request or reached a limit, says so instead of looking finished, and Muse Code starts with the command and environment you set for it.
 - Command+Return and Ctrl+Return deny an open permission request with the text as the reason, like Return, instead of sending the text as a message.
