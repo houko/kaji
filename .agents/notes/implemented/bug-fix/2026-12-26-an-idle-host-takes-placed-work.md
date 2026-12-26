@@ -20,7 +20,7 @@ Automatic placement refused work with "CPU is over its cap of 80%" on every host
 ## Alternatives considered
 
 - **Keep the load average, but only while the cores are busy**: it tells an overloaded host from a full one. Both are closed at any cap, so the difference decides nothing, and its slow fall would delay the reopening again.
-- **A stored queue that outlives the request**: work would survive a restart of the daemon. The app and the control center already repeat a creation with its idempotency key, and clients wait 45 minutes for one, so the open request is the queue.
+- **A stored queue that outlives the request**: work would survive a restart of the daemon. The app and the control center already repeat a creation with its idempotency key, and clients wait 45 minutes for one, so the open request is the queue; [dispatched work outlives its daemon](2026-12-26-dispatched-work-outlives-its-daemon.md) carries it over a restart.
 
 ## Consequences
 

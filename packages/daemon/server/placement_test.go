@@ -646,3 +646,17 @@ func TestConfigKeepsAndClearsLabelsAndTaints(t *testing.T) {
 		t.Errorf("not cleared: %+v", got)
 	}
 }
+
+// TestPlacementListsADaemonOnce: a daemon that is saved under two addresses counts once, by the one that is connected.
+func TestPlacementListsADaemonOnce(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	here, there, link := newPlacedHosts(t, ctx, 4)
+	if _, err := here.store.SaveConnectedHost(protocol.ConnectedHost{ID: "a-second-address", Name: "Old address", URL: "ws://127.0.0.1:1/ws", ServerID: there.cfgMgr.ServerID(), Status: "offline"}); err != nil {
+		t.Fatal(err)
+	}
+	hosts := placementSource{here.Daemon}.Hosts()
+	if len(hosts) != 2 || hosts[0].ID != "" || hosts[1].ID != link || !hosts[1].Online {
+		t.Fatalf("hosts = %+v", hosts)
+	}
+}
