@@ -208,6 +208,13 @@ func (s *Service) Start(owner Owner, req protocol.RemoteDesktopStartRequest) (pr
 		old.cancel()
 		<-old.done
 	}
+	// The switch may have gone off before the stream was listed.
+	if !s.opts.Enabled() {
+		cancel()
+		close(st.done)
+		s.takeIf(st)
+		return protocol.RemoteDesktopStartResponse{}, ErrDisabled
+	}
 	go s.inputLoop(ctx, st)
 	go s.run(ctx, st, first)
 	s.notify()
@@ -340,6 +347,13 @@ func (s *Service) Input(clientID string, in protocol.RemoteDesktopInput) error {
 
 func (s *Service) inputLoop(ctx context.Context, st *stream) {
 	var next *protocol.RemoteDesktopInput
+	var held []protocol.RemoteDesktopInput
+	defer func() {
+		// The client is gone with buttons or keys down, and nobody else would let go of them.
+		for _, in := range held {
+			_ = s.apply(st.display, in)
+		}
+	}()
 	for {
 		var in protocol.RemoteDesktopInput
 		if next != nil {
@@ -361,8 +375,38 @@ func (s *Service) inputLoop(ctx context.Context, st *stream) {
 			st.errMu.Lock()
 			st.inputErr = err.Error()
 			st.errMu.Unlock()
+		} else if !st.display.IsDevice() {
+			held = releases(held, in)
 		}
 	}
+}
+
+// releases returns the inputs that let go of what a client still holds down after in; held are those from before it. An attached device needs none, since it is sent a touch only once that ends.
+func releases(held []protocol.RemoteDesktopInput, in protocol.RemoteDesktopInput) []protocol.RemoteDesktopInput {
+	switch in.Kind {
+	case protocol.RemoteInputKey, protocol.RemoteInputText:
+	default:
+		// A button is released where the pointer is.
+		for i := range held {
+			held[i].X, held[i].Y = in.X, in.Y
+		}
+	}
+	release := in
+	switch {
+	case in.Kind == protocol.RemoteInputDown, in.Kind == protocol.RemoteInputUp:
+		release.Kind = protocol.RemoteInputUp
+	case in.Kind == protocol.RemoteInputKey && (in.Down || in.Up):
+		release.Down, release.Up = false, true
+	default:
+		return held
+	}
+	held = slices.DeleteFunc(held, func(h protocol.RemoteDesktopInput) bool {
+		return h.Kind == release.Kind && buttonOf(h.Button) == buttonOf(release.Button) && h.Key == release.Key
+	})
+	if in.Kind == protocol.RemoteInputDown || in.Kind == protocol.RemoteInputKey && in.Down {
+		held = append(held, release)
+	}
+	return held
 }
 
 // apply posts one input on display d.
@@ -437,7 +481,7 @@ func clamp01(v float64) float64 { return min(max(v, 0), 1) }
 func (s *Service) run(ctx context.Context, st *stream, first *image.RGBA) {
 	defer close(st.done)
 	end := func(reason string) {
-		if s.take(st.key) == st {
+		if s.takeIf(st) {
 			st.owner.Send(protocol.EncodeRemoteDesktopEnd(st.key.id, reason))
 			s.notify()
 		}
@@ -541,8 +585,9 @@ func (s *Service) run(ctx context.Context, st *stream, first *image.RGBA) {
 			return
 		}
 		if !st.owner.Send(raw) {
-			s.take(st.key)
-			s.notify()
+			if s.takeIf(st) {
+				s.notify()
+			}
 			return
 		}
 		seq++
