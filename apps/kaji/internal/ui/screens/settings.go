@@ -49,7 +49,7 @@ var settingsSectionViews = map[string]settingsSectionView{
 	state.SettingsMcp:           {lucide.Cable, locales.McpTitle, settingsMcp},
 	state.SettingsBots:          {lucide.Bot, locales.BotsSettingsTitle, settingsBots},
 	state.SettingsStudio:        {lucide.Building, locales.SettingsStudio, settingsStudio},
-	state.SettingsWorktrees:     {lucide.GitBranch, locales.SettingsWorktrees, settingsWorkspaceCleanup},
+	state.SettingsWorktrees:     {lucide.GitBranch, locales.SettingsWorktrees, settingsWorktrees},
 	state.SettingsIntegrations:  {lucide.Layers, locales.SettingsIntegrations, settingsIntegrations},
 	state.SettingsSecrets:       {lucide.KeyRound, locales.SecretsTitle, settingsSecrets},
 	state.SettingsHosts:         {lucide.Server, locales.SettingsHosts, settingsHosts},

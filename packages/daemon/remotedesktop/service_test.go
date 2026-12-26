@@ -310,6 +310,9 @@ func TestStopAllTellsClientsAndStopClientIsQuiet(t *testing.T) {
 	a.next(t)
 	b.next(t)
 	s.StopClient("a")
+	if !s.ScreenWatched() {
+		t.Fatal("the other client still watches")
+	}
 	a.none(t, 30*time.Millisecond)
 	enabled.Store(false)
 	s.StopAll("turned off")
@@ -317,7 +320,7 @@ func TestStopAllTellsClientsAndStopClientIsQuiet(t *testing.T) {
 	if err != nil || op != protocol.RemoteDesktopOpEnd || id != 1 || reason != "turned off" {
 		t.Fatalf("end %#x %d %q %v", op, id, reason, err)
 	}
-	if len(s.Sessions()) != 0 {
+	if len(s.Sessions()) != 0 || s.ScreenWatched() {
 		t.Fatal("sessions left")
 	}
 }

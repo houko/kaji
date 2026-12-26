@@ -28,7 +28,7 @@ const (
 
 // Sources is what the monitor reads from the daemon at each sample.
 type Sources struct {
-	// WorkspaceDirs lists active workspace directories, whose volumes are reported beside the home volume.
+	// WorkspaceDirs lists active workspace directories and the folder new worktrees go to, whose volumes are reported beside the home volume.
 	WorkspaceDirs func() []string
 	// Owners lists the process tree roots to attribute.
 	Owners          func() []Owner

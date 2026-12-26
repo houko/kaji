@@ -4090,6 +4090,10 @@ settingsTerminalHooks:
   message: Terminal agent hooks
 settingsTerminalHooksDetail:
   message: Status and notifications from Claude Code, Codex and OpenCode running in terminals. Installs hooks in their config files.
+settingsWorktreeFolder:
+  message: Folder for new worktrees
+settingsWorktreeFolderDefault:
+  message: Beside the repository
 settingsCleanupTitle:
   message: Workspace cleanup
 settingsCleanupMerged:

@@ -37,7 +37,7 @@ type PlacementConfig struct {
 	// MaxCPUPercent and MaxMemoryPercent are how busy the whole machine may be, whatever keeps it busy.
 	MaxCPUPercent    int `json:"maxCpuPercent,omitempty" yaml:"max_cpu_percent,omitempty"`
 	MaxMemoryPercent int `json:"maxMemoryPercent,omitempty" yaml:"max_memory_percent,omitempty"`
-	// MinFreeDiskGB is the free space that must be left on every volume with workspaces.
+	// MinFreeDiskGB is the free space that must be left on every volume with workspaces and on the one new worktrees go to.
 	MinFreeDiskGB int `json:"minFreeDiskGb,omitempty" yaml:"min_free_disk_gb,omitempty"`
 	// Labels describe the machine to work that needs a certain kind, such as gpu=yes. They come on top of HostLabelOS and HostLabelArch and win over them.
 	// Labels and Taints are sent when they are empty too: a config that leaves them out comes from a client that does not know them and must not clear them.

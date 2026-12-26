@@ -4009,6 +4009,10 @@ settingsTerminalHooks:
   message: ターミナルエージェントフック
 settingsTerminalHooksDetail:
   message: ターミナルで動く Claude Code・Codex・OpenCode の状態と通知を表示します。各設定ファイルにフックをインストールします。
+settingsWorktreeFolder:
+  message: 新しいワークツリーの保存先
+settingsWorktreeFolderDefault:
+  message: リポジトリの隣
 settingsCleanupTitle:
   message: ワークスペースのクリーンアップ
 settingsCleanupMerged:
