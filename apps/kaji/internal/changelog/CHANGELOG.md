@@ -59,6 +59,7 @@ Agents you manage are now called sessions.
 - A shortcut you choose in Settings > Shortcuts opens a small panel over any app to start a task, without leaving what you are doing.
 - A file reference in a reply opens at the line, column or range it names, and a right click on it opens the file in another editor, shows it in the files or copies it.
 - A daemon with many or large workspaces on a Mac no longer runs out of files and stops answering.
+- Rewinding a conversation removes exactly the turns after the chosen message, also those Kaji started by itself, and forgets a usage limit that a removed turn ran into.
 - "Improve prompt" in the menu next to Send words your draft more clearly before you send it: commands, code and file names stay as they are, and Undo brings your own words back.
 - Agents are also found after a start from the Dock when your shell's profile leaves a program running in the background.
 - "Allow once" and "Always allow" no longer make agents such as Gemini CLI, Qwen Code and goose save a permission for the whole project or for good.

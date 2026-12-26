@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -657,4 +658,107 @@ func TestForkAfterRewindPreservesSearchAndFilesParity(t *testing.T) {
 	if err != nil || len(files) != 1 || files[0].Path != "pkg/forked.go" || files[0].TurnSeq != 3 {
 		t.Fatalf("SessionFiles = %+v, err=%v", files, err)
 	}
+}
+
+func TestPlanConversationCutCountsTurnsNobodyTyped(t *testing.T) {
+	row := func(seq int64, item protocol.TimelineItem) protocol.TimelineRow {
+		return protocol.TimelineRow{Sequence: seq, Item: item}
+	}
+	prompt := func(seq int64, text string) protocol.TimelineRow {
+		return row(seq, protocol.TimelineItem{Type: protocol.TimelineUserMessage, ID: "msg-" + text, Text: text})
+	}
+	plan := planConversationCut([]protocol.TimelineRow{
+		prompt(1, "one"),
+		prompt(2, "two"),
+		row(3, protocol.TimelineItem{Type: protocol.TimelineUsageResumed}),
+		row(4, protocol.TimelineItem{Type: protocol.TimelineGoalTurn}),
+		row(5, protocol.TimelineItem{Type: protocol.TimelineModelBackup, FromProvider: "native", ToProvider: "native"}),
+		row(6, protocol.TimelineItem{Type: protocol.TimelineToolCall, CallID: sessionMessageCallPrefix + "1"}),
+		row(7, protocol.TimelineItem{Type: protocol.TimelineToolCall, CallID: "call-1"}),
+	}, 1)
+	if plan.dropTurns != 5 || plan.targetText != "two" || !plan.native() {
+		t.Fatalf("plan = %+v, want 5 dropped turns", plan)
+	}
+	for name, rows := range map[string][]protocol.TimelineRow{
+		"a prompt sent again":                 {prompt(1, "one"), prompt(2, "two"), row(3, protocol.TimelineItem{Retry: &protocol.TurnRetry{}})},
+		"a prompt the agent may not have got": {prompt(1, "one"), prompt(2, "two"), row(3, protocol.TimelineItem{Type: protocol.TimelinePromptCanceled})},
+		"a new provider session":              {prompt(1, "one"), prompt(2, "two"), row(3, protocol.TimelineItem{Type: protocol.TimelineCompaction, Compaction: &protocol.CompactionDetail{Trigger: protocol.CompactionHandoff}})},
+	} {
+		if plan := planConversationCut(rows, 1); plan.native() {
+			t.Errorf("%s: plan = %+v, want a new session", name, plan)
+		}
+	}
+	// The first prompt of a provider session brought the earlier conversation with it.
+	seeded := []protocol.TimelineRow{prompt(1, "one"), row(2, protocol.TimelineItem{Type: protocol.TimelineProviderSwitch}), prompt(3, "two"), prompt(4, "three")}
+	if plan := planConversationCut(seeded, 2); plan.native() {
+		t.Errorf("a rewind to the prompt with the chat history = %+v, want a new session", plan)
+	}
+	if plan := planConversationCut(seeded, 3); !plan.native() {
+		t.Errorf("a rewind to a later prompt = %+v, want a native one", plan)
+	}
+}
+
+func TestRewindForgetsTheUsageLimitOfARemovedTurn(t *testing.T) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	p := &limitProvider{Provider: providers.NewMockProvider(), failures: 1, resetAt: time.Now().Add(time.Hour)}
+	mgr := newLimitManager(t, st, p)
+	ag := runTurns(t, mgr, "limit-test", "one")
+	if !ag.UsageLimit.WaitingForReset() {
+		t.Fatalf("limit = %+v", ag.UsageLimit)
+	}
+	la, _ := mgr.lookup(ag.ID)
+	la.mu.Lock()
+	la.snap.Goal = &protocol.SessionGoal{Objective: "finish", Status: protocol.GoalUsageLimited}
+	la.mu.Unlock()
+	got, err := mgr.Rewind(protocol.RewindSessionRequest{SessionID: ag.ID, ToSequence: userRow(t, activeRows(t, mgr, ag.ID), "one").Sequence, Mode: "conversation"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, waits := mgr.PendingResume(ag.ID); waits || got.UsageLimit != nil || got.Goal.Status != protocol.GoalPaused {
+		t.Fatalf("after the rewind: limit %+v, goal %+v", got.UsageLimit, got.Goal)
+	}
+}
+
+// openToolProvider reports a tool call and runs until it is stopped.
+type openToolProvider struct{ recordingProvider }
+
+func (p *openToolProvider) RunTurn(ctx context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
+	sink.OnAssistantDelta("looking")
+	sink.OnToolCallStart("call-1", "Bash", &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: "go test ./..."})
+	<-ctx.Done()
+	return providers.TurnResult{}, ctx.Err()
+}
+
+func TestForkOfARunningTurnShowsNothingInProgress(t *testing.T) {
+	mgr, _ := newRewindTestManager(t, &openToolProvider{recordingProvider{id: "open"}})
+	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "open", Title: "Demo agent"}, Prompt: "one"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	running := func(rows []protocol.TimelineRow) bool {
+		return slices.ContainsFunc(rows, func(r protocol.TimelineRow) bool { return r.Item.Streaming || unfinishedTool(r.Item.ToolStatus) })
+	}
+	for deadline := time.Now().Add(5 * time.Second); !running(activeRows(t, mgr, ag.ID)); time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the turn reported no tool call")
+		}
+	}
+	forked, err := mgr.Fork(protocol.ForkSessionRequest{SessionID: ag.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows := activeRows(t, mgr, forked.ID); len(rows) == 0 || running(rows) {
+		t.Fatalf("rows of the fork = %+v", rows)
+	}
+	if !running(activeRows(t, mgr, ag.ID)) {
+		t.Fatal("the fork settled the rows of the running turn")
+	}
+	if err := mgr.Abort(ag.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitTurnFinished(t, mgr, ag.ID)
 }
