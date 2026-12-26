@@ -34,6 +34,8 @@ func contextAttachmentIcon(a protocol.SessionAttachment) func() *core.SVG {
 		return lucide.MessageSquareText
 	case protocol.AttachmentFileQuote:
 		return lucide.FileText
+	case protocol.AttachmentTerminalQuote:
+		return lucide.Terminal
 	}
 	return lucide.TextQuote
 }

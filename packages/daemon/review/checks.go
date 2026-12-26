@@ -298,8 +298,15 @@ func LoadChecks(dir string, cfg RepoConfig) ([]protocol.ReviewCheck, error) {
 	var c1, c2 []protocol.ReviewCheck
 	var err1, err2 error
 	if dir != "" {
+		// Stat/validate both check directories concurrently to overlap independent stat syscalls.
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			c2, err2, d2 = readCheckDir(dir, KajiChecksDir)
+		}()
 		c1, err1, d1 = readCheckDir(dir, SessionsChecksDir)
-		c2, err2, d2 = readCheckDir(dir, KajiChecksDir)
+		wg.Wait()
 		if d1 != nil && d2 != nil {
 			loadChecksCacheMu.RLock()
 			cached := loadChecksCache[dir]
@@ -609,11 +616,24 @@ func (cg compiledGlob) match(file, base string) bool {
 }
 
 // smallStringSet is a zero-allocation inline string set for small cardinalities
-// (e.g. unique file extensions or directories in a diff) that spills to a map only when exceeding its inline capacity.
+// (e.g. unique file extensions or directories in a diff) backed by a 64-byte open-addressed
+// index table for O(1) add/has, spilling to a map only when exceeding its inline capacity.
 type smallStringSet struct {
 	inline [24]string
+	ht     [64]uint8 // 0 = empty, k = index k-1 in inline
 	n      int
 	more   map[string]struct{}
+}
+
+func smallStrHash(v string) uint32 {
+	n := len(v)
+	h := uint32(n) * 0x9e3779b1
+	if n > 0 {
+		h ^= uint32(v[0]) * 0x85ebca6b
+		h ^= uint32(v[n-1]) * 0xc2b2ae35
+		h ^= uint32(v[n>>1]) * 0x27d4eb2f
+	}
+	return h ^ (h >> 16)
 }
 
 func (s *smallStringSet) add(v string) {
@@ -621,22 +641,21 @@ func (s *smallStringSet) add(v string) {
 		s.more[v] = struct{}{}
 		return
 	}
-	vl := len(v)
-	var last byte
-	if vl > 0 {
-		last = v[vl-1]
-	}
-	for i := 0; i < s.n; i++ {
-		e := s.inline[i]
-		// Reject same-length sibling directories (e.g. "packages/daemon/mod00" vs ".../mod01")
-		// in one byte check before calling memequal over their shared prefix.
-		if len(e) == vl && (vl == 0 || e[vl-1] == last) && e == v {
+	slot := smallStrHash(v) & 63
+	for {
+		idx := s.ht[slot]
+		if idx == 0 {
+			break
+		}
+		if s.inline[idx-1] == v {
 			return
 		}
+		slot = (slot + 1) & 63
 	}
 	if s.n < len(s.inline) {
 		s.inline[s.n] = v
 		s.n++
+		s.ht[slot] = uint8(s.n)
 		return
 	}
 	s.more = make(map[string]struct{}, 48)
@@ -651,18 +670,20 @@ func (s *smallStringSet) has(v string) bool {
 		_, ok := s.more[v]
 		return ok
 	}
-	vl := len(v)
-	var last byte
-	if vl > 0 {
-		last = v[vl-1]
+	if s.n == 0 {
+		return false
 	}
-	for i := 0; i < s.n; i++ {
-		e := s.inline[i]
-		if len(e) == vl && (vl == 0 || e[vl-1] == last) && e == v {
+	slot := smallStrHash(v) & 63
+	for {
+		idx := s.ht[slot]
+		if idx == 0 {
+			return false
+		}
+		if s.inline[idx-1] == v {
 			return true
 		}
+		slot = (slot + 1) & 63
 	}
-	return false
 }
 
 // hasDirPrefix reports whether any directory in s equals prefixDir (prefix without trailing '/')

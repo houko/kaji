@@ -24,7 +24,7 @@ func TestMonospacedFonts(t *testing.T) {
 	old := SystemFonts
 	t.Cleanup(func() { SystemFonts = old })
 	SystemFonts = func() []core.SystemFontFamily {
-		return []core.SystemFontFamily{{Name: "Courier New", Monospace: true}, {Name: "Helvetica"}, {Name: "Menlo", Monospace: true}}
+		return []core.SystemFontFamily{{Name: "Courier New", Monospace: true, Latin: true}, {Name: "Helvetica", Latin: true}, {Name: "Menlo", Monospace: true, Latin: true}, {Name: "Noto Color Emoji", Monospace: true}}
 	}
 	if got, want := MonospacedFonts(), []string{"Courier New", "Menlo"}; !slices.Equal(got, want) {
 		t.Errorf("MonospacedFonts() = %q, want %q", got, want)

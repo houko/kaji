@@ -932,6 +932,10 @@ settingsEnterToSendDetail:
   message: Return で送信、Shift+Return で改行します
 settingsEnterToSendOffDetail:
   message: "Return で改行、{key} で送信します"
+settingsLaunchAtLogin:
+  message: "ログイン時に Kaji を起動"
+settingsLaunchAtLoginRefused:
+  message: "システムがオフのままにしています。システムのログイン項目で Kaji をオンにしてください。"
 settingsPrivacy:
   message: "プライバシー"
 settingsCrashReports:
@@ -5259,6 +5263,8 @@ chatDisplayCollapseToolCalls:
   message: ツール呼び出しを折りたたむ
 chatDisplayCollapseTurns:
   message: ターンを折りたたむ
+documentOutline:
+  message: "アウトライン"
 chatOutlineTitle:
   message: チャットのアウトライン
 chatOutlineDescription:

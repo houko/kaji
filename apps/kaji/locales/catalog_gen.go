@@ -1834,6 +1834,8 @@ const (
 	textSettingsTranslateRepliesDetail
 	textSettingsEnterToSend
 	textSettingsEnterToSendDetail
+	textSettingsLaunchAtLogin
+	textSettingsLaunchAtLoginRefused
 	textSettingsPrivacy
 	textSettingsCrashReports
 	textSettingsCrashReportsDetail
@@ -3698,6 +3700,7 @@ const (
 	textChatDisplayFull
 	textChatDisplayCollapseToolCalls
 	textChatDisplayCollapseTurns
+	textDocumentOutline
 	textChatOutlineTitle
 	textChatOutlineDescription
 	textToolGroupThought
@@ -5788,6 +5791,8 @@ var keyOfText = [numTexts]string{
 	"settingsTranslateRepliesDetail",
 	"settingsEnterToSend",
 	"settingsEnterToSendDetail",
+	"settingsLaunchAtLogin",
+	"settingsLaunchAtLoginRefused",
 	"settingsPrivacy",
 	"settingsCrashReports",
 	"settingsCrashReportsDetail",
@@ -7652,6 +7657,7 @@ var keyOfText = [numTexts]string{
 	"chatDisplayFull",
 	"chatDisplayCollapseToolCalls",
 	"chatDisplayCollapseTurns",
+	"documentOutline",
 	"chatOutlineTitle",
 	"chatOutlineDescription",
 	"toolGroupThought",
@@ -9740,6 +9746,8 @@ Translate replies
 The reply that ends a turn shows in the language of the app, the original one press away. Each translation uses the metadata model.
 Press Enter to send
 Send messages on Return; use Shift+Return for a newline
+Start Kaji when you log in
+Your system keeps this off. Turn Kaji on in the system's login items.
 Privacy
 Send crash reports
 Reports go to Sentry with the app version, the system and the part of Kaji that failed. Never your code, prompts, terminal output, file paths, or project and host names.
@@ -11604,6 +11612,7 @@ How much of a session's work the chat shows
 Full
 Collapse tool calls
 Collapse turns
+Outline
 Chat outline
 Show an outline for jumping between prompts
 Thought
@@ -13692,6 +13701,8 @@ Kaji
 ターンを締めくくる返信をアプリの言語で表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。
 Enter で送信
 Return で送信、Shift+Return で改行します
+ログイン時に Kaji を起動
+システムがオフのままにしています。システムのログイン項目で Kaji をオンにしてください。
 プライバシー
 クラッシュレポートを送信
 アプリのバージョン、システム、Kaji で問題が起きた箇所を Sentry に送信します。コード、プロンプト、ターミナルの出力、ファイルパス、プロジェクト名、ホスト名は含まれません。
@@ -15556,6 +15567,7 @@ Kaji はまだほかのアプリのウインドウを見られません。シス
 すべて
 ツール呼び出しを折りたたむ
 ターンを折りたたむ
+アウトライン
 チャットのアウトライン
 プロンプト間を移動するためのアウトラインを表示します
 思考
@@ -17644,6 +17656,8 @@ Kaji
 每轮结束时的回复以应用的语言显示，点一下即可查看原文。每次翻译都会使用元数据生成的模型。
 按 Enter 发送
 按回车发送消息，Shift+回车换行
+登录时启动 Kaji
+系统没有允许。请在系统的登录项中打开 Kaji。
 隐私
 发送崩溃报告
 报告发送到 Sentry，只包含应用版本、系统和 Kaji 出错的位置，不包含代码、提示词、终端输出、文件路径、项目名和主机名。
@@ -19508,6 +19522,7 @@ Kaji 还不能看到其他应用的窗口。请在系统设置中允许，然后
 完整
 折叠工具调用
 折叠轮次
+大纲
 聊天大纲
 显示用于在提示词之间跳转的大纲
 已思考
@@ -31727,6 +31742,24 @@ func (msgs Messages) SettingsEnterToSendOffDetail(key string) string {
 			return "回车换行，" + key + " 发送"
 		}
 	}
+}
+
+// SettingsLaunchAtLogin says "Start Kaji when you log in"
+// in the language the app shows under cx.
+func SettingsLaunchAtLogin(cx *core.Scope) string { return textFor(cx, textSettingsLaunchAtLogin) }
+
+// SettingsLaunchAtLogin is the package's SettingsLaunchAtLogin in the language of msgs.
+func (msgs Messages) SettingsLaunchAtLogin() string { return msgs.text(textSettingsLaunchAtLogin) }
+
+// SettingsLaunchAtLoginRefused says "Your system keeps this off. Turn Kaji on in the system's login items."
+// in the language the app shows under cx.
+func SettingsLaunchAtLoginRefused(cx *core.Scope) string {
+	return textFor(cx, textSettingsLaunchAtLoginRefused)
+}
+
+// SettingsLaunchAtLoginRefused is the package's SettingsLaunchAtLoginRefused in the language of msgs.
+func (msgs Messages) SettingsLaunchAtLoginRefused() string {
+	return msgs.text(textSettingsLaunchAtLoginRefused)
 }
 
 // SettingsPrivacy says "Privacy"
@@ -60623,6 +60656,13 @@ func ChatDisplayCollapseTurns(cx *core.Scope) string {
 func (msgs Messages) ChatDisplayCollapseTurns() string {
 	return msgs.text(textChatDisplayCollapseTurns)
 }
+
+// DocumentOutline says "Outline"
+// in the language the app shows under cx.
+func DocumentOutline(cx *core.Scope) string { return textFor(cx, textDocumentOutline) }
+
+// DocumentOutline is the package's DocumentOutline in the language of msgs.
+func (msgs Messages) DocumentOutline() string { return msgs.text(textDocumentOutline) }
 
 // ChatOutlineTitle says "Chat outline"
 // in the language the app shows under cx.

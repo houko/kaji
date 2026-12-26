@@ -124,6 +124,29 @@ func (s *oscScanner) write(p []byte) {
 								s.overflow = true
 								return
 							}
+						} else {
+							// Inline fast path for complete handled OSC sequences (0, 2, 633) within the current chunk:
+							// avoids copying into s.buf and transitioning through the outer state switch.
+							t := scanOSCTerminator(p, next+1)
+							if t < len(p) {
+								if p[t] == 0x07 {
+									if t-next <= maxOSCPayload {
+										s.dispatchSlice(p[next:t])
+									}
+									scan = t + 2
+									i = t + 1
+									continue
+								}
+								// p[t] == 0x1b
+								if t+1 < len(p) && p[t+1] == '\\' {
+									if t-next <= maxOSCPayload {
+										s.dispatchSlice(p[next:t])
+									}
+									scan = t + 3
+									i = t + 2
+									continue
+								}
+							}
 						}
 					}
 					s.state = oscString
@@ -216,48 +239,53 @@ func (s *oscScanner) dispatch() {
 	if s.overflow || len(s.buf) == 0 {
 		return
 	}
-	sep := bytes.IndexByte(s.buf, ';')
-	var code, data []byte
-	if sep < 0 {
-		code = s.buf
-	} else {
-		code = s.buf[:sep]
-		data = s.buf[sep+1:]
+	s.dispatchSlice(s.buf)
+}
+
+func (s *oscScanner) dispatchSlice(buf []byte) {
+	if len(buf) == 0 {
+		return
 	}
-	switch len(code) {
-	case 1:
-		if (code[0] == '0' || code[0] == '2') && s.onTitle != nil {
-			if s.hasLastTitle && bytes.Equal(data, s.lastTitleRaw) {
-				s.onTitle(s.lastTitleSanitized)
-				return
-			}
-			sanitized := sanitizeTitle(string(data))
-			s.lastTitleRaw = append(s.lastTitleRaw[:0], data...)
-			s.lastTitleSanitized = sanitized
-			s.hasLastTitle = true
-			s.onTitle(sanitized)
+	c0 := buf[0]
+	if (c0 == '0' || c0 == '2') && (len(buf) == 1 || buf[1] == ';') {
+		if s.onTitle == nil {
+			return
 		}
-	case 3:
-		if code[0] == '6' && code[1] == '3' && code[2] == '3' && s.onCommand != nil && len(data) > 0 {
-			switch data[0] {
-			case 'A', 'B', 'C':
-				if len(data) == 1 {
-					s.onCommand(data[0], nil)
-				}
-			case 'D':
-				// Only the exact command-finished shape the integration emits: a foreground program can print arbitrary control bytes.
-				if len(data) == 1 {
-					s.onCommand('D', nil)
-				} else if data[1] == ';' {
-					rest := data[2:]
-					if bytes.IndexByte(rest, ';') < 0 {
-						if exitCode, ok := parseASCIIInt(rest); ok {
-							if exitCode >= 0 && exitCode < len(oscCommonExitCodes) {
-								s.onCommand('D', &oscCommonExitCodes[exitCode])
-							} else {
-								v := exitCode
-								s.onCommand('D', &v)
-							}
+		var data []byte
+		if len(buf) > 1 {
+			data = buf[2:]
+		}
+		if s.hasLastTitle && bytes.Equal(data, s.lastTitleRaw) {
+			s.onTitle(s.lastTitleSanitized)
+			return
+		}
+		sanitized := sanitizeTitle(string(data))
+		s.lastTitleRaw = append(s.lastTitleRaw[:0], data...)
+		s.lastTitleSanitized = sanitized
+		s.hasLastTitle = true
+		s.onTitle(sanitized)
+		return
+	}
+	if c0 == '6' && len(buf) >= 5 && buf[1] == '3' && buf[2] == '3' && buf[3] == ';' && s.onCommand != nil {
+		data := buf[4:]
+		switch data[0] {
+		case 'A', 'B', 'C':
+			if len(data) == 1 {
+				s.onCommand(data[0], nil)
+			}
+		case 'D':
+			// Only the exact command-finished shape the integration emits: a foreground program can print arbitrary control bytes.
+			if len(data) == 1 {
+				s.onCommand('D', nil)
+			} else if data[1] == ';' {
+				rest := data[2:]
+				if bytes.IndexByte(rest, ';') < 0 {
+					if exitCode, ok := parseASCIIInt(rest); ok {
+						if exitCode >= 0 && exitCode < len(oscCommonExitCodes) {
+							s.onCommand('D', &oscCommonExitCodes[exitCode])
+						} else {
+							v := exitCode
+							s.onCommand('D', &v)
 						}
 					}
 				}

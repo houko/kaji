@@ -52,6 +52,18 @@ func Latest() string {
 	return embeddedLatest
 }
 
+func trimNewlines(s string) string {
+	start := 0
+	for start < len(s) && s[start] == '\n' {
+		start++
+	}
+	end := len(s)
+	for end > start && s[end-1] == '\n' {
+		end--
+	}
+	return s[start:end]
+}
+
 func flushBody(doc string, cur *Release, hasSec *bool, sec *Section, bodyStart, bodyEnd *int, bodyHasCR *bool) {
 	var body string
 	if *bodyStart >= 0 && *bodyEnd >= *bodyStart {
@@ -59,7 +71,7 @@ func flushBody(doc string, cur *Release, hasSec *bool, sec *Section, bodyStart, 
 		if *bodyHasCR {
 			raw = strings.ReplaceAll(raw, "\r\n", "\n")
 		}
-		body = strings.Trim(raw, "\n")
+		body = trimNewlines(raw)
 	}
 	if *hasSec {
 		sec.Body = body
@@ -118,36 +130,49 @@ func Parse(doc string) []Release {
 			if hasCR {
 				bodyHasCR = true
 			}
-		} else if f, ok := matchFenceOpen(line); ok {
-			fence = f
-			if bodyStart < 0 {
-				bodyStart = lineStart
-			}
-			bodyEnd = lineEnd
-			if hasCR {
-				bodyHasCR = true
-			}
-		} else if title, ok := matchHeading(line, 3); ok && hasCur {
-			flushBody(doc, &cur, &hasSec, &sec, &bodyStart, &bodyEnd, &bodyHasCR)
-			sec = Section{Title: strings.TrimSpace(title)}
-			hasSec = true
-		} else if heading, ok := matchHeading(line, 2); ok {
-			if hasCur {
-				flushBody(doc, &cur, &hasSec, &sec, &bodyStart, &bodyEnd, &bodyHasCR)
-				out = append(out, cur)
-			} else {
-				bodyStart, bodyEnd, bodyHasCR = -1, -1, false
-			}
-			version, date := splitHeading(heading)
-			cur = Release{Version: version, Date: date}
-			hasCur = true
 		} else {
-			if bodyStart < 0 {
-				bodyStart = lineStart
+			// Fast path: body lines that cannot start a fence or heading skip all 3 matchers in one byte check.
+			handled := false
+			if len(line) > 0 {
+				c0 := line[0]
+				if c0 == '#' || c0 == ' ' || c0 == '`' || c0 == '~' || c0 == '\t' || c0 == '\f' || c0 == '\r' {
+					if f, ok := matchFenceOpen(line); ok {
+						fence = f
+						if bodyStart < 0 {
+							bodyStart = lineStart
+						}
+						bodyEnd = lineEnd
+						if hasCR {
+							bodyHasCR = true
+						}
+						handled = true
+					} else if title, ok := matchHeading(line, 3); ok && hasCur {
+						flushBody(doc, &cur, &hasSec, &sec, &bodyStart, &bodyEnd, &bodyHasCR)
+						sec = Section{Title: strings.TrimSpace(title)}
+						hasSec = true
+						handled = true
+					} else if heading, ok := matchHeading(line, 2); ok {
+						if hasCur {
+							flushBody(doc, &cur, &hasSec, &sec, &bodyStart, &bodyEnd, &bodyHasCR)
+							out = append(out, cur)
+						} else {
+							bodyStart, bodyEnd, bodyHasCR = -1, -1, false
+						}
+						version, date := splitHeading(heading)
+						cur = Release{Version: version, Date: date}
+						hasCur = true
+						handled = true
+					}
+				}
 			}
-			bodyEnd = lineEnd
-			if hasCR {
-				bodyHasCR = true
+			if !handled {
+				if bodyStart < 0 {
+					bodyStart = lineStart
+				}
+				bodyEnd = lineEnd
+				if hasCR {
+					bodyHasCR = true
+				}
 			}
 		}
 

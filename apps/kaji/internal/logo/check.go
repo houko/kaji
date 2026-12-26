@@ -1,6 +1,7 @@
 package logo
 
 import (
+	"encoding/binary"
 	"image"
 	"math"
 	"slices"
@@ -199,16 +200,16 @@ func (c Concept) Check() Concept {
 		c.report(OutsideSafe, "")
 	}
 	if bgOpaque {
-		if visibleDownsampled(master, background, 16) < minVisible {
+		if visibleDownsampled(master, background, 16, minVisible) < minVisible {
 			c.report(Faint, "")
 		}
 	}
 	return c
 }
 
-// visibleDownsampled counts pixels at side x side where master contrasts with background,
+// visibleDownsampled counts pixels at side x side where master contrasts with background (stopping once limit is reached),
 // averaging probe x probe blocks directly to avoid re-rasterizing both SVGs.
-func visibleDownsampled(master, background *image.RGBA, side int) int {
+func visibleDownsampled(master, background *image.RGBA, side, limit int) int {
 	block := probe / side
 	area := uint32(block * block)
 	half := area / 2
@@ -233,10 +234,16 @@ func visibleDownsampled(master, background *image.RGBA, side int) int {
 					bb += uint32(bp[bRow+off+2])
 				}
 			}
+			if mr == br && mg == bg && mb == bb {
+				continue
+			}
 			a := 0.2126*srgbLinearLUT[(mr+half)/area] + 0.7152*srgbLinearLUT[(mg+half)/area] + 0.0722*srgbLinearLUT[(mb+half)/area]
 			b := 0.2126*srgbLinearLUT[(br+half)/area] + 0.7152*srgbLinearLUT[(bg+half)/area] + 0.0722*srgbLinearLUT[(bb+half)/area]
 			if (max(a, b)+0.05)/(min(a, b)+0.05) >= minContrast {
 				count++
+				if limit > 0 && count >= limit {
+					return count
+				}
 			}
 		}
 	}
@@ -282,8 +289,15 @@ func inspectForeground(m *image.RGBA, cutMask []uint8) (colored, cut, outsideSaf
 		dySq := dy * dy
 		rowOff := y * stride
 		maskRow := y * probe
-		for x := range probe {
-			if pix[rowOff+x*4+3] <= grazed {
+		row := pix[rowOff : rowOff+probe*4]
+		for x := 0; x < probe; {
+			// Skip pairs of fully transparent pixels in one 64-bit load.
+			if x+1 < probe && binary.LittleEndian.Uint64(row[x*4:x*4+8])&0xff000000ff000000 == 0 {
+				x += 2
+				continue
+			}
+			if row[x*4+3] <= grazed {
+				x++
 				continue
 			}
 			colored = true
@@ -299,6 +313,7 @@ func inspectForeground(m *image.RGBA, cutMask []uint8) (colored, cut, outsideSaf
 			if cut && outsideSafe {
 				return true, true, true
 			}
+			x++
 		}
 	}
 	return colored, cut, outsideSafe

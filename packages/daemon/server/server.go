@@ -1377,6 +1377,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			RunningTerminals:         true,
 			IdempotentSteer:          true,
 			FileQuotes:               true,
+			TerminalQuotes:           true,
 			ImprovePrompts:           true,
 			TranslateReplies:         true,
 			SwarmStatus:              true,

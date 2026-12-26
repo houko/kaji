@@ -298,6 +298,8 @@ func csiQuestion(cmd ansi.Cmd, params ansi.Params) string {
 		case 18:
 			return "window cells"
 		}
+	case "?S":
+		return graphicsKind(first)
 	case "?u":
 		return "keyboard"
 	case ">q":
@@ -308,10 +310,20 @@ func csiQuestion(cmd ansi.Cmd, params ansi.Params) string {
 	return ""
 }
 
+// graphicsKind is the kind of the question for an attribute of the pictures a terminal takes (XTSMGRAPHICS) and of its answer.
+func graphicsKind(item int) string {
+	if item == 2 {
+		return "picture pixels"
+	}
+	return "picture " + strconv.Itoa(item)
+}
+
 // csiAnswer returns the kind of a terminal's answer in the words of csiQuestion, or "".
 func csiAnswer(cmd ansi.Cmd, params ansi.Params) string {
 	first, _, _ := params.Param(0, 0)
 	switch f := form(cmd); f {
+	case "?S":
+		return graphicsKind(first)
 	case "?c":
 		return "device"
 	case ">c":

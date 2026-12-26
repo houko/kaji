@@ -52,6 +52,8 @@ type Source struct {
 	Release bool
 	// Key signs the releases, so that daemons update themselves to them. It may be nil.
 	Key *backendrelease.SigningKey
+	// Log tells about a check that only passed when it was repeated. It may be nil.
+	Log func(format string, args ...any)
 }
 
 // OriginOf returns the URL of the remote "origin" when repo is a checkout, and repo itself otherwise.
