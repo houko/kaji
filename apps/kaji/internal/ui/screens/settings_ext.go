@@ -1130,27 +1130,19 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 							Variant:  ui.ButtonSecondary,
 							Size:     ui.SizeSmall,
 							OnPress: func() {
-								cl := app.Client()
 								tok := strings.TrimSpace(pushToken.GetUntracked())
-								if cl == nil || tok == "" {
+								if app.Client() == nil || tok == "" {
 									return
 								}
-								ep := strings.TrimSpace(pushEndpoint.GetUntracked())
-								prefs := app.NotificationPreferences()
-								go func() {
-									ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-									defer cancel()
-									if _, err := cl.RegisterPushDevice(ctx, protocol.PushDevice{Token: tok, EndpointURL: ep, Preferences: &prefs}); err != nil {
-										app.Scope.Post(func() { app.NotifyError(err.Error()) })
+								app.Push.Register(protocol.PushDevice{Token: tok, EndpointURL: strings.TrimSpace(pushEndpoint.GetUntracked())}, func(err error) {
+									if err != nil {
+										app.NotifyError(err.Error())
 										return
 									}
-									app.Scope.Post(func() {
-										pushToken.Set("")
-										pushEndpoint.Set("")
-										app.NotifyInfo(locales.PushDeviceRegistered(cx))
-									})
-									app.RefreshTunnelsAndHub()
-								}()
+									pushToken.Set("")
+									pushEndpoint.Set("")
+									app.NotifyInfo(locales.PushDeviceRegistered(cx))
+								})
 							},
 						},
 						motion.Action{
@@ -1159,23 +1151,16 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 							Variant:  ui.ButtonOutline,
 							Size:     ui.SizeSmall,
 							OnPress: func() {
-								cl := app.Client()
-								if cl == nil {
+								if app.Client() == nil {
 									return
 								}
-								title, body := locales.PushTestTitle(cx), locales.PushTestBody(cx)
-								go func() {
-									ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-									defer cancel()
-									sent, err := cl.TestPushNotification(ctx, title, body)
-									app.Scope.Post(func() {
-										if err != nil {
-											app.NotifyError(err.Error())
-											return
-										}
-										app.NotifyInfo(locales.PushTestSent(cx, sent))
-									})
-								}()
+								app.Push.Test(locales.PushTestTitle(cx), locales.PushTestBody(cx), func(sent int, err error) {
+									if err != nil {
+										app.NotifyError(err.Error())
+										return
+									}
+									app.NotifyInfo(locales.PushTestSent(cx, sent))
+								})
 							},
 						},
 					},
@@ -1198,19 +1183,7 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 										Icon:      lucide.Trash,
 										Size:      24,
 										LabelFunc: func() string { return locales.ActionDelete(cx) },
-										OnPress: func() {
-											cl := app.Client()
-											if cl == nil {
-												return
-											}
-											tok := item().Token
-											go func() {
-												ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-												defer cancel()
-												_ = cl.UnregisterPushDevice(ctx, tok)
-												app.RefreshTunnelsAndHub()
-											}()
-										},
+										OnPress:   func() { app.Push.Unregister(item().Token, nil) },
 									},
 								}
 							})
