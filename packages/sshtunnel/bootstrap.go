@@ -228,35 +228,128 @@ func (r ProbeResult) BlockingWork() string {
 
 // ParseProbeOutput reads the marker-delimited probe output.
 func ParseProbeOutput(out string) (ProbeResult, error) {
-	sections := map[string][]string{}
-	cur := ""
+	const (
+		secNone = iota
+		secUname
+		secVersion
+		secSHA
+		secStatus
+		secBusy
+		secHome
+	)
+	cur := secNone
 	ended := false
-	for _, line := range strings.Split(out, "\n") {
-		line = strings.TrimRight(line, "\r")
-		switch line {
-		case probeUname, probeVersion, probeSHA, probeStatus, probeBusy, probeHome:
-			cur = line
-			continue
-		case probeEnd:
-			ended = true
-			cur = ""
+	var (
+		unameLine  string
+		hasUname   bool
+		shaLine    string
+		hasSHA     bool
+		homeLine   string
+		hasHome    bool
+		verSingle  string
+		verBuf     strings.Builder
+		statSingle string
+		statBuf    strings.Builder
+		busySingle string
+		busyBuf    strings.Builder
+	)
+	appendSection := func(single *string, buf *strings.Builder, line string) {
+		if buf.Len() > 0 {
+			buf.WriteByte('\n')
+			buf.WriteString(line)
+			return
+		}
+		if *single == "" {
+			*single = line
+			return
+		}
+		buf.Grow(len(*single) + 1 + len(line))
+		buf.WriteString(*single)
+		buf.WriteByte('\n')
+		buf.WriteString(line)
+	}
+	sectionString := func(single string, buf *strings.Builder) string {
+		if buf.Len() > 0 {
+			return buf.String()
+		}
+		return single
+	}
+	for rest := out; len(rest) > 0; {
+		var line string
+		if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
+			line = rest[:nl]
+			rest = rest[nl+1:]
+		} else {
+			line = rest
+			rest = ""
+		}
+		if len(line) > 0 && line[len(line)-1] == '\r' {
+			line = line[:len(line)-1]
+		}
+		if len(line) >= len(probeEnd) && line[0] == '_' {
+			switch line {
+			case probeUname:
+				cur = secUname
+				continue
+			case probeVersion:
+				cur = secVersion
+				continue
+			case probeSHA:
+				cur = secSHA
+				continue
+			case probeStatus:
+				cur = secStatus
+				continue
+			case probeBusy:
+				cur = secBusy
+				continue
+			case probeHome:
+				cur = secHome
+				continue
+			case probeEnd:
+				ended = true
+				cur = secNone
+				continue
+			}
+		}
+		if cur == secNone || strings.TrimSpace(line) == "" {
 			continue
 		}
-		if cur != "" && strings.TrimSpace(line) != "" {
-			sections[cur] = append(sections[cur], line)
+		switch cur {
+		case secUname:
+			if !hasUname {
+				unameLine = line
+				hasUname = true
+			}
+		case secVersion:
+			appendSection(&verSingle, &verBuf, line)
+		case secSHA:
+			if !hasSHA {
+				shaLine = line
+				hasSHA = true
+			}
+		case secStatus:
+			appendSection(&statSingle, &statBuf, line)
+		case secBusy:
+			appendSection(&busySingle, &busyBuf, line)
+		case secHome:
+			if !hasHome {
+				homeLine = line
+				hasHome = true
+			}
 		}
 	}
-	if !ended || len(sections[probeUname]) == 0 {
+	if !ended || !hasUname {
 		return ProbeResult{}, &BootstrapError{Code: ErrSSHFailed, Detail: "the host did not answer the probe"}
 	}
 	var r ProbeResult
-	r.Uname = strings.TrimSpace(sections[probeUname][0])
+	r.Uname = strings.TrimSpace(unameLine)
 	p, err := PlatformFromUname(r.Uname)
 	if err != nil {
 		return ProbeResult{Uname: r.Uname}, err
 	}
 	r.Platform = p
-	if v := strings.Join(sections[probeVersion], "\n"); v != "" {
+	if v := sectionString(verSingle, &verBuf); v != "" {
 		var info struct {
 			Version string `json:"version"`
 		}
@@ -264,13 +357,13 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 			r.Installed, r.Version = true, info.Version
 		}
 	}
-	if h := sections[probeHome]; len(h) > 0 {
-		r.Home = h[0]
+	if hasHome {
+		r.Home = homeLine
 	}
-	if s := sections[probeSHA]; len(s) > 0 {
-		r.SHA256 = strings.ToLower(strings.TrimSpace(s[0]))
+	if hasSHA {
+		r.SHA256 = strings.ToLower(strings.TrimSpace(shaLine))
 	}
-	if st := strings.Join(sections[probeStatus], "\n"); st != "" {
+	if st := sectionString(statSingle, &statBuf); st != "" {
 		var status struct {
 			Process struct {
 				Running        bool `json:"running"`
@@ -294,7 +387,7 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 			r.Terminals = status.RPC.Terminals
 		}
 	}
-	if b := strings.Join(sections[probeBusy], "\n"); b != "" {
+	if b := sectionString(busySingle, &busyBuf); b != "" {
 		var busy BusyReport
 		if json.Unmarshal([]byte(b), &busy) == nil {
 			r.Busy = &busy
@@ -458,17 +551,53 @@ func installArgs(plan InstallPlan, opts BootstrapOptions, daemonPort int) []stri
 	return []string{opts.Version, fmt.Sprint(daemonPort), string(plan.Source), arg1, arg2, flag(plan.Service), restart, plan.RollBackTo}
 }
 
+// isPlainPOSIXWord reports whether s is non-empty and consists only of characters that syntax.Quote(..., syntax.LangPOSIX) leaves unquoted.
+func isPlainPOSIXWord(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	// Leading '~' triggers tilde expansion in POSIX sh, so let syntax.Quote handle it.
+	if s[0] == '~' {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') {
+			continue
+		}
+		switch c {
+		case '-', '_', '.', '/', ':', '@', '+', ',', '%':
+			continue
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // installCommand is the remote command line that runs the streamed script with args, each quoted as one POSIX shell word because the remote login shell is unknown.
 func installCommand(args []string) (string, error) {
-	parts := []string{"bash", "-s", "--"}
+	const prefix = "bash -s --"
+	size := len(prefix)
 	for _, a := range args {
+		size += 1 + len(a)
+	}
+	var b strings.Builder
+	b.Grow(size)
+	b.WriteString(prefix)
+	for _, a := range args {
+		b.WriteByte(' ')
+		if isPlainPOSIXWord(a) {
+			b.WriteString(a)
+			continue
+		}
 		q, err := syntax.Quote(a, syntax.LangPOSIX)
 		if err != nil {
 			return "", fmt.Errorf("install argument %q: %w", a, err)
 		}
-		parts = append(parts, q)
+		b.WriteString(q)
 	}
-	return strings.Join(parts, " "), nil
+	return b.String(), nil
 }
 
 // sshArgs builds the ssh arguments for a bootstrap command.

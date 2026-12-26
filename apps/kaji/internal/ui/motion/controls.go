@@ -82,7 +82,7 @@ type FormRow ui.FormRow
 
 func (r FormRow) Render(cx *core.Scope) core.Node {
 	remote := RemoteForm.Use(cx)
-	if remote == nil || r.Control == nil && r.Value == nil {
+	if remote == nil || r.Control == nil && r.Value == nil && r.Below == nil {
 		return r.row(cx)
 	}
 	return core.Show{When: remote.Unknown, Then: func(cx *core.Scope) core.Node {

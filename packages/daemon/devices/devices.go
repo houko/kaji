@@ -29,11 +29,12 @@ type device interface {
 type Attached struct {
 	list func() []device
 
-	mu     sync.Mutex
-	ids    map[string]int
-	byID   map[int]device
-	shown  []protocol.RemoteDisplay
-	listed time.Time
+	mu       sync.RWMutex
+	ids      map[string]int
+	byID     map[int]device
+	shown    []protocol.RemoteDisplay
+	shownDev []device
+	listed   time.Time
 }
 
 // New returns the Android devices and emulators adb knows and, on a Mac, the booted iOS simulators, which kaji, the command line program, operates.
@@ -56,11 +57,24 @@ func newAttached(list func() []device) *Attached {
 
 // Displays lists the attached devices.
 func (a *Attached) Displays() []protocol.RemoteDisplay {
+	a.mu.RLock()
+	if !a.listed.IsZero() && time.Since(a.listed) <= listFor {
+		out := make([]protocol.RemoteDisplay, len(a.shown))
+		for i, d := range a.shown {
+			d.Width, d.Height = a.shownDev[i].size()
+			out[i] = d
+		}
+		a.mu.RUnlock()
+		return out
+	}
+	a.mu.RUnlock()
+
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.listed.IsZero() || time.Since(a.listed) > listFor {
 		clear(a.byID)
-		a.shown = nil
+		a.shown = a.shown[:0]
+		a.shownDev = a.shownDev[:0]
 		for _, d := range a.list() {
 			id, ok := a.ids[d.key()]
 			if !ok {
@@ -69,12 +83,13 @@ func (a *Attached) Displays() []protocol.RemoteDisplay {
 			}
 			a.byID[id] = d
 			a.shown = append(a.shown, protocol.RemoteDisplay{ID: id, Scale: 1, Name: d.name()})
+			a.shownDev = append(a.shownDev, d)
 		}
 		a.listed = time.Now()
 	}
 	out := make([]protocol.RemoteDisplay, len(a.shown))
 	for i, d := range a.shown {
-		d.Width, d.Height = a.byID[d.ID].size()
+		d.Width, d.Height = a.shownDev[i].size()
 		out[i] = d
 	}
 	return out
@@ -82,9 +97,10 @@ func (a *Attached) Displays() []protocol.RemoteDisplay {
 
 // Screen returns a device of the last list.
 func (a *Attached) Screen(id int) remotedesktop.DeviceScreen {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if d, ok := a.byID[id]; ok {
+	a.mu.RLock()
+	d, ok := a.byID[id]
+	a.mu.RUnlock()
+	if ok {
 		return d
 	}
 	return nil

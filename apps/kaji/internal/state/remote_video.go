@@ -78,6 +78,7 @@ func (r *RemoteDesktopState) stopVideo() {
 	r.SelectVideoDisplay = nil
 	r.CancelTransfer = nil
 	r.Transfers.Set(nil)
+	r.Unlock.Set(nil)
 	r.videoInput = nil
 }
 

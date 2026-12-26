@@ -5,7 +5,9 @@ package mcp
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm-ai/kaji/packages/daemon/remotedesktop"
@@ -86,6 +88,7 @@ func (s *Server) registerComputerTools(c *catalog) {
 	ok := func(text string) (*sdkmcp.CallToolResult, any, error) {
 		return &sdkmcp.CallToolResult{Content: []sdkmcp.Content{&sdkmcp.TextContent{Text: text}}}, nil, nil
 	}
+	const screenshotFollowup = " Take a computer_screenshot to see the result."
 	input := func(req *sdkmcp.CallToolRequest, displayID int, done string, ins ...protocol.RemoteDesktopInput) (*sdkmcp.CallToolResult, any, error) {
 		if ct == nil {
 			return fail(remotedesktop.ErrSessionsDisabled)
@@ -99,7 +102,7 @@ func (s *Server) registerComputerTools(c *catalog) {
 				return fail(err)
 			}
 		}
-		return ok(done + " Take a computer_screenshot to see the result.")
+		return ok(done)
 	}
 
 	addTool(c, group, &sdkmcp.Tool{
@@ -118,16 +121,41 @@ func (s *Server) registerComputerTools(c *catalog) {
 			return fail(err)
 		}
 		var b strings.Builder
-		for _, d := range ds {
+		b.Grow(len(ds) * 96)
+		var numBuf [24]byte
+		writeInt := func(v int) {
+			b.Write(strconv.AppendInt(numBuf[:0], int64(v), 10))
+		}
+		for i, d := range ds {
+			if i > 0 {
+				b.WriteByte('\n')
+			}
 			if d.IsDevice() {
-				fmt.Fprintf(&b, "display %d: %s, %dx%d pixels, a device attached to this computer. A right click holds the finger down, escape goes back and home opens the home screen.\n", d.ID, d.Name, d.Width, d.Height)
+				b.WriteString("display ")
+				writeInt(d.ID)
+				b.WriteString(": ")
+				b.WriteString(d.Name)
+				b.WriteString(", ")
+				writeInt(d.Width)
+				b.WriteByte('x')
+				writeInt(d.Height)
+				b.WriteString(" pixels, a device attached to this computer. A right click holds the finger down, escape goes back and home opens the home screen.")
 				continue
 			}
-			fmt.Fprintf(&b, "display %d: %dx%d points at (%d, %d)", d.ID, d.Width, d.Height, d.X, d.Y)
+			b.WriteString("display ")
+			writeInt(d.ID)
+			b.WriteString(": ")
+			writeInt(d.Width)
+			b.WriteByte('x')
+			writeInt(d.Height)
+			b.WriteString(" points at (")
+			writeInt(d.X)
+			b.WriteString(", ")
+			writeInt(d.Y)
+			b.WriteByte(')')
 			if d.Primary {
 				b.WriteString(", primary")
 			}
-			b.WriteString("\n")
 		}
 		res, _, _ := ok(strings.TrimSpace(b.String()))
 		res.StructuredContent = map[string]any{"displays": ds}
@@ -149,13 +177,25 @@ func (s *Server) registerComputerTools(c *catalog) {
 		if err != nil {
 			return fail(err)
 		}
-		text := fmt.Sprintf("Screenshot of display %d, %dx%d pixels. %s", shot.Display.ID, shot.Width, shot.Height, computerXYHint)
+		var buf [224]byte
+		p := append(buf[:0], "Screenshot of display "...)
+		p = strconv.AppendInt(p, int64(shot.Display.ID), 10)
+		p = append(p, ", "...)
+		p = strconv.AppendInt(p, int64(shot.Width), 10)
+		p = append(p, 'x')
+		p = strconv.AppendInt(p, int64(shot.Height), 10)
+		p = append(p, " pixels. "...)
+		p = append(p, computerXYHint...)
 		if shot.CursorX >= 0 {
-			text += fmt.Sprintf(" The pointer is at (%d, %d).", shot.CursorX, shot.CursorY)
+			p = append(p, " The pointer is at ("...)
+			p = strconv.AppendInt(p, int64(shot.CursorX), 10)
+			p = append(p, ", "...)
+			p = strconv.AppendInt(p, int64(shot.CursorY), 10)
+			p = append(p, ")."...)
 		}
 		return &sdkmcp.CallToolResult{
 			Content: []sdkmcp.Content{
-				&sdkmcp.TextContent{Text: text},
+				&sdkmcp.TextContent{Text: string(p)},
 				&sdkmcp.ImageContent{Data: shot.JPEG, MIMEType: "image/jpeg"},
 			},
 			StructuredContent: map[string]any{"width": shot.Width, "height": shot.Height, "display": shot.Display},
@@ -166,7 +206,14 @@ func (s *Server) registerComputerTools(c *catalog) {
 		Name:        "computer_click",
 		Description: "Click at a point of this computer's screen. " + computerXYHint,
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in computerClickInput) (*sdkmcp.CallToolResult, any, error) {
-		return input(req, in.DisplayID, fmt.Sprintf("Clicked at (%g, %g).", in.X, in.Y),
+		var buf [128]byte
+		p := append(buf[:0], "Clicked at ("...)
+		p = strconv.AppendFloat(p, in.X, 'g', -1, 64)
+		p = append(p, ", "...)
+		p = strconv.AppendFloat(p, in.Y, 'g', -1, 64)
+		p = append(p, ")."...)
+		p = append(p, screenshotFollowup...)
+		return input(req, in.DisplayID, string(p),
 			protocol.RemoteDesktopInput{Kind: protocol.RemoteInputClick, X: in.X, Y: in.Y, Button: in.Button, Clicks: max(in.Clicks, 1)})
 	})
 
@@ -174,7 +221,14 @@ func (s *Server) registerComputerTools(c *catalog) {
 		Name:        "computer_move",
 		Description: "Move the pointer to a point of this computer's screen without clicking, for hover menus and tooltips. " + computerXYHint,
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in computerPointInput) (*sdkmcp.CallToolResult, any, error) {
-		return input(req, in.DisplayID, fmt.Sprintf("Moved the pointer to (%g, %g).", in.X, in.Y),
+		var buf [128]byte
+		p := append(buf[:0], "Moved the pointer to ("...)
+		p = strconv.AppendFloat(p, in.X, 'g', -1, 64)
+		p = append(p, ", "...)
+		p = strconv.AppendFloat(p, in.Y, 'g', -1, 64)
+		p = append(p, ")."...)
+		p = append(p, screenshotFollowup...)
+		return input(req, in.DisplayID, string(p),
 			protocol.RemoteDesktopInput{Kind: protocol.RemoteInputMove, X: in.X, Y: in.Y})
 	})
 
@@ -182,7 +236,18 @@ func (s *Server) registerComputerTools(c *catalog) {
 		Name:        "computer_drag",
 		Description: "Press the left button at one point of this computer's screen, move to another and release it, to drag a window, a file or a selection. Coordinates are pixels of the latest computer_screenshot of the same display.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in computerDragInput) (*sdkmcp.CallToolResult, any, error) {
-		return input(req, in.DisplayID, fmt.Sprintf("Dragged from (%g, %g) to (%g, %g).", in.FromX, in.FromY, in.ToX, in.ToY),
+		var buf [160]byte
+		p := append(buf[:0], "Dragged from ("...)
+		p = strconv.AppendFloat(p, in.FromX, 'g', -1, 64)
+		p = append(p, ", "...)
+		p = strconv.AppendFloat(p, in.FromY, 'g', -1, 64)
+		p = append(p, ") to ("...)
+		p = strconv.AppendFloat(p, in.ToX, 'g', -1, 64)
+		p = append(p, ", "...)
+		p = strconv.AppendFloat(p, in.ToY, 'g', -1, 64)
+		p = append(p, ")."...)
+		p = append(p, screenshotFollowup...)
+		return input(req, in.DisplayID, string(p),
 			protocol.RemoteDesktopInput{Kind: protocol.RemoteInputDown, X: in.FromX, Y: in.FromY, Button: protocol.RemoteButtonLeft},
 			protocol.RemoteDesktopInput{Kind: protocol.RemoteInputMove, X: in.ToX, Y: in.ToY},
 			protocol.RemoteDesktopInput{Kind: protocol.RemoteInputUp, X: in.ToX, Y: in.ToY, Button: protocol.RemoteButtonLeft})
@@ -192,7 +257,18 @@ func (s *Server) registerComputerTools(c *catalog) {
 		Name:        "computer_scroll",
 		Description: "Scroll by wheel lines over a point of this computer's screen. " + computerXYHint,
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in computerScrollInput) (*sdkmcp.CallToolResult, any, error) {
-		return input(req, in.DisplayID, fmt.Sprintf("Scrolled %d, %d lines at (%g, %g).", in.DX, in.DY, in.X, in.Y),
+		var buf [160]byte
+		p := append(buf[:0], "Scrolled "...)
+		p = strconv.AppendInt(p, int64(in.DX), 10)
+		p = append(p, ", "...)
+		p = strconv.AppendInt(p, int64(in.DY), 10)
+		p = append(p, " lines at ("...)
+		p = strconv.AppendFloat(p, in.X, 'g', -1, 64)
+		p = append(p, ", "...)
+		p = strconv.AppendFloat(p, in.Y, 'g', -1, 64)
+		p = append(p, ")."...)
+		p = append(p, screenshotFollowup...)
+		return input(req, in.DisplayID, string(p),
 			protocol.RemoteDesktopInput{Kind: protocol.RemoteInputScroll, X: in.X, Y: in.Y, DX: in.DX, DY: in.DY})
 	})
 
@@ -200,7 +276,12 @@ func (s *Server) registerComputerTools(c *catalog) {
 		Name:        "computer_type",
 		Description: "Type text on this computer into whatever has the keyboard focus; click the field first.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in computerTypeInput) (*sdkmcp.CallToolResult, any, error) {
-		return input(req, in.DisplayID, fmt.Sprintf("Typed %d characters.", len([]rune(in.Text))),
+		var buf [128]byte
+		p := append(buf[:0], "Typed "...)
+		p = strconv.AppendInt(p, int64(utf8.RuneCountInString(in.Text)), 10)
+		p = append(p, " characters."...)
+		p = append(p, screenshotFollowup...)
+		return input(req, in.DisplayID, string(p),
 			protocol.RemoteDesktopInput{Kind: protocol.RemoteInputText, Text: in.Text})
 	})
 
@@ -208,8 +289,16 @@ func (s *Server) registerComputerTools(c *catalog) {
 		Name:        "computer_key",
 		Description: "Press a key on this computer, with modifiers held for shortcuts such as cmd+c.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in computerKeyInput) (*sdkmcp.CallToolResult, any, error) {
-		label := strings.Join(append(append([]string{}, in.Modifiers...), in.Key), "+")
-		return input(req, in.DisplayID, "Pressed "+label+".",
+		var buf [128]byte
+		p := append(buf[:0], "Pressed "...)
+		for _, m := range in.Modifiers {
+			p = append(p, m...)
+			p = append(p, '+')
+		}
+		p = append(p, in.Key...)
+		p = append(p, '.')
+		p = append(p, screenshotFollowup...)
+		return input(req, in.DisplayID, string(p),
 			protocol.RemoteDesktopInput{Kind: protocol.RemoteInputKey, Key: in.Key, Modifiers: in.Modifiers})
 	})
 }

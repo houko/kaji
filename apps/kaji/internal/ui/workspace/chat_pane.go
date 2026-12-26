@@ -3,6 +3,7 @@ package workspace
 import (
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
@@ -501,7 +502,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 			return eventRow(cx, app, sessionID, itemFn, conv)
 		}
 		key := core.NewMemo(cx, func() string {
-			return app.ActiveHostID.Get() + "/" + sessionID() + "/r:" + fmt.Sprint(itemFn().Sequence)
+			return app.ActiveHostID.Get() + "/" + sessionID() + "/r:" + strconv.FormatInt(itemFn().Sequence, 10)
 		}).Get
 		hasOut := core.NewMemo(cx, func() bool { return hasToolOutput(itemFn().Item.Detail) }).Get
 		output := func() string { return toolOutput(itemFn().Item.Detail) }

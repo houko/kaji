@@ -26,7 +26,8 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 	inventory := func() bool { return relayInventory.Use(cx) || compact.Get() }
 	colors := ui.ColorsOf(cx)
 	busy := core.NewSignal(cx, "")
-	status := core.NewSignal(cx, "")
+	failure := core.NewSignal(cx, "")
+	success := core.NewSignal(cx, "")
 	diagnostic := core.NewSignal(cx, "")
 	check := core.NewSignal[*protocol.ProviderUpdateCheck](cx, nil)
 
@@ -34,9 +35,18 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 	isKajiAgent := func() bool { p := entry(); return p != nil && p.IsKajiAgent() }
 	isNSGoBot := func() bool { p := entry(); return p != nil && p.IsNSGoBot() }
 	needsNoProgram := func() bool { p := entry(); return p != nil && p.NeedsNoProgram() }
+	// report puts the error of an action, or none as it starts, in place of what the last one said.
+	report := func(err string) {
+		failure.Set(err)
+		success.Set("")
+	}
+	begin := func(action string) {
+		busy.Set(action)
+		report("")
+	}
 	reset := func() {
 		busy.Set("")
-		status.Set("")
+		report("")
 		diagnostic.Set("")
 		check.Set(nil)
 	}
@@ -87,7 +97,11 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 		}
 		parts := []string{}
 		if p.Extends != "" {
-			parts = append(parts, "extends "+p.Extends)
+			name := p.Extends
+			if b := app.ProviderByID(name); b != nil && b.Label != "" {
+				name = b.Label
+			}
+			parts = append(parts, locales.ProviderBasedOn(cx, name))
 		}
 		if p.BinaryPath != "" {
 			parts = append(parts, tildePath(p.BinaryPath))
@@ -192,16 +206,16 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 													Disabled: func() bool { return busy.Get() != "" },
 													OnPress: func() {
 														id := providerID.GetUntracked()
-														busy.Set("update")
+														begin("update")
 														app.UpdateProviderCLI(id, func(res protocol.ProviderUpdateResult, err error) {
 															busy.Set("")
 															diagnostic.Set(res.Output)
 															if err != nil {
-																status.Set(err.Error())
+																report(err.Error())
 																return
 															}
 															check.Set(nil)
-															status.Set(locales.ProviderUpToDate(cx))
+															success.Set(locales.ProviderUpToDate(cx))
 														})
 													},
 												}
@@ -215,13 +229,13 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 					core.Show{
 						When: isKajiAgent,
 						Then: func(cx *core.Scope) core.Node {
-							return kajiAgentServiceForm(cx, app, providerID.GetUntracked(), busy, status.Set)
+							return kajiAgentServiceForm(cx, app, providerID.GetUntracked(), busy, report)
 						},
 					},
 					core.Show{
 						When: isNSGoBot,
 						Then: func(cx *core.Scope) core.Node {
-							return nsgoBotForm(cx, app, providerID.GetUntracked(), busy, status.Set)
+							return nsgoBotForm(cx, app, providerID.GetUntracked(), busy, report)
 						},
 					},
 					core.View{
@@ -249,14 +263,12 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 							},
 							actionButton("provider-refresh-btn", lucide.RefreshCw, func() string { return locales.ProviderRefresh(cx) }, func() {
 								id := providerID.GetUntracked()
-								busy.Set("refresh")
+								begin("refresh")
 								app.RefreshProviderCatalog(id, func(err error) {
 									busy.Set("")
 									if err != nil {
-										status.Set(err.Error())
-										return
+										report(err.Error())
 									}
-									status.Set("")
 								})
 							}),
 							core.Show{
@@ -264,11 +276,11 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 								Then: func(cx *core.Scope) core.Node {
 									return actionButton("provider-check-update-btn", lucide.Download, func() string { return locales.ProviderCheckUpdate(cx) }, func() {
 										id := providerID.GetUntracked()
-										busy.Set("check")
+										begin("check")
 										app.CheckProviderUpdate(id, func(c protocol.ProviderUpdateCheck, err error) {
 											busy.Set("")
 											if err != nil {
-												status.Set(err.Error())
+												report(err.Error())
 												return
 											}
 											check.Set(&c)
@@ -278,11 +290,11 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 							},
 							actionButton("provider-diagnostic-btn", lucide.Stethoscope, func() string { return locales.ProviderDiagnostic(cx) }, func() {
 								id := providerID.GetUntracked()
-								busy.Set("diagnostic")
+								begin("diagnostic")
 								app.LoadProviderDiagnostic(id, func(d protocol.ProviderDiagnostic, err error) {
 									busy.Set("")
 									if err != nil {
-										status.Set(err.Error())
+										report(err.Error())
 										return
 									}
 									diagnostic.Set(d.Text)
@@ -312,10 +324,10 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 						},
 					},
 					core.Show{
-						When: func() bool { return status.Get() != "" || entry() != nil && entry().CatalogError != "" },
+						When: func() bool { return failure.Get() != "" || entry() != nil && entry().CatalogError != "" },
 						Then: func(cx *core.Scope) core.Node {
 							return theme.Textf(func() string {
-								if s := status.Get(); s != "" {
+								if s := failure.Get(); s != "" {
 									return s
 								}
 								if p := entry(); p != nil {
@@ -323,6 +335,12 @@ func providerDetailDialog(cx *core.Scope, app *state.AppState, providerID *core.
 								}
 								return ""
 							}, 12, ui.Regular, colors.Danger)
+						},
+					},
+					core.Show{
+						When: func() bool { return success.Get() != "" },
+						Then: func(cx *core.Scope) core.Node {
+							return theme.Textf(success.Get, 12, ui.Regular, func() core.Color { return theme.StatusSuccess(cx.Dark()) })
 						},
 					},
 					core.Show{
