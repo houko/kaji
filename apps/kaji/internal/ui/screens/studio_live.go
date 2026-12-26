@@ -3,7 +3,6 @@ package screens
 import (
 	"cmp"
 	"fmt"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
 	"math"
 	"runtime"
 	"runtime/metrics"
@@ -16,6 +15,8 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -29,8 +30,8 @@ func wallOccupancy(staff []protocol.StudioEmployee, p protocol.StudioProfile) [p
 	floors := max(1, min(p.Floors, protocol.StudioFloors))
 	capacity := func(level int, room string) int { return studio.DeskCapacity(level, room, p.Hires) }
 	for level := range floors {
-		for _, r := range rooms {
-			desks[level].capacity += capacity(level, r.id)
+		for _, r := range companydata.Rooms {
+			desks[level].capacity += capacity(level, r.ID)
 		}
 	}
 	type place struct {
@@ -129,7 +130,7 @@ var wallOrderPool = sync.Pool{
 	},
 }
 
-func wallSnapshot(items []protocol.BotItem, prefs officeFloors, p protocol.StudioProfile, total officeSummary, now time.Time) wallStats {
+func wallSnapshot(items []protocol.BotItem, prefs companydata.OfficeFloors, p protocol.StudioProfile, total officeSummary, now time.Time) wallStats {
 	s := wallStats{officeSummary: total, floors: max(1, min(p.Floors, protocol.StudioFloors)), kind: p.Kind}
 	loc := now.Location()
 	y0, m0, d0 := now.Date()
@@ -212,14 +213,14 @@ func wallSnapshot(items []protocol.BotItem, prefs officeFloors, p protocol.Studi
 	for i, k := range order {
 		it := &items[k.idx]
 		recent[i] = *it
-		if prio := officePriorityPtr(it); prio > 0 && !(replaced != nil && replaced[it.ID] && it.Studio.Phase == "stopped") {
-			s.floor[prefs.levelForPtr(it)][prio]++
+		if prio := companydata.OfficePriorityPtr(it); prio > 0 && !(replaced != nil && replaced[it.ID] && it.Studio.Phase == "stopped") {
+			s.floor[prefs.LevelForPtr(it)][prio]++
 		}
 	}
 	s.all = recent
 	s.recent = recent[:min(len(recent), len(s.levels))]
 	for i := range s.recent {
-		s.levels[i] = prefs.levelForPtr(&s.recent[i])
+		s.levels[i] = prefs.LevelForPtr(&s.recent[i])
 	}
 	return s
 }
@@ -306,9 +307,9 @@ func studioLiveBoard(cx *core.Scope, rendered *uint64, snapshot func(time.Time) 
 			if len(result) == 0 {
 				for level, f := range s.desks[:s.floors] {
 					var depts []string
-					for _, r := range rooms {
-						if studio.DeskCapacity(level, r.id, protocol.MaxStudioHires) > 0 {
-							depts = append(depts, roomName(r.id, level))
+					for _, r := range companydata.Rooms {
+						if studio.DeskCapacity(level, r.ID, protocol.MaxStudioHires) > 0 {
+							depts = append(depts, roomName(r.ID, level))
 						}
 					}
 					mid := (len(depts) + 1) / 2
@@ -696,7 +697,7 @@ func drawWall(cx *core.Scope, d *core.Drawing, size core.Size, s wallStats, room
 		if y+37 > h-margin {
 			break
 		}
-		p := officePriority(it)
+		p := companydata.OfficePriority(it)
 		state := names[p]
 		if p == 0 {
 			state = locales.StudioClosedItem(cx)
@@ -802,7 +803,7 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 			continue
 		}
 		title := project(m.ProjectID) + "  /  " + it.Title
-		row := wallRow{id: it.ID, title: title, state: studioPhase(cx, it), blocked: m.Phase == "stopped" || m.Evidence != nil && m.Evidence.Failure != ""}
+		row := wallRow{id: it.ID, title: title, state: companydata.StudioPhase(cx, it), blocked: m.Phase == "stopped" || m.Evidence != nil && m.Evidence.Failure != ""}
 		type counts struct{ total, done, running, blocked, queued int }
 		groups := map[string]*counts{}
 		var names []string
@@ -835,7 +836,7 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 		switch mode {
 		case 1:
 			row.second = account[m.ProjectID].summary(cx)
-			row.detail = fmt.Sprintf("#%d   ·   %s   ·   %s   ·   %s", it.Number, m.Lead, studioPhase(cx, it), it.UpdatedAt.Local().Format("01/02 15:04"))
+			row.detail = fmt.Sprintf("#%d   ·   %s   ·   %s   ·   %s", it.Number, m.Lead, companydata.StudioPhase(cx, it), it.UpdatedAt.Local().Format("01/02 15:04"))
 			if m.Evidence != nil {
 				row.detail += fmt.Sprintf("   ·   +%d  −%d", m.Evidence.Diff.Additions, m.Evidence.Diff.Deletions)
 			}
@@ -849,7 +850,7 @@ func wallRows(cx *core.Scope, items []protocol.BotItem, mode int, project func(s
 		case 2:
 			if len(names) == 0 {
 				row.title = room(m.Room, m.Level) + "  ·  " + title
-				row.detail = m.Lead + "   ·   " + studioPhase(cx, it)
+				row.detail = m.Lead + "   ·   " + companydata.StudioPhase(cx, it)
 				row.value = it.UpdatedAt.Local().Format("01/02 15:04")
 				rows = append(rows, row)
 			}
@@ -1016,7 +1017,7 @@ func networkRows(cx *core.Scope, items []protocol.BotItem, project func(string) 
 		}
 		return room(m.Room, m.Level)
 	}
-	list := officeItems(items, "")
+	list := companydata.OfficeItems(items, "")
 	for _, it := range list {
 		m := it.Studio
 		byID[it.ID] = label(m)
@@ -1067,7 +1068,7 @@ func networkRows(cx *core.Scope, items []protocol.BotItem, project func(string) 
 		if ledger.turns == 0 {
 			cost = "—"
 		}
-		row := wallRow{id: it.ID, title: it.Title, network: [4]string{from, target, m.Lead, studioPhase(cx, it)}, detail: cost, second: fmt.Sprintf("%s  %d", locales.StudioWallTurns(cx), ledger.turns), blocked: officePriority(it) == 2, running: it.Status == protocol.BotItemInProgress}
+		row := wallRow{id: it.ID, title: it.Title, network: [4]string{from, target, m.Lead, companydata.StudioPhase(cx, it)}, detail: cost, second: fmt.Sprintf("%s  %d", locales.StudioWallTurns(cx), ledger.turns), blocked: companydata.OfficePriority(it) == 2, running: it.Status == protocol.BotItemInProgress}
 		if it.Status == protocol.BotItemNeedsYou && m.Phase == "review" {
 			row.network[3] = locales.StudioAwaiting(cx)
 		}

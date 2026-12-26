@@ -28,6 +28,8 @@ type CloudNodeRecord struct {
 	RequestedAt time.Time `json:"requestedAt,omitzero"`
 	Seen        bool      `json:"seen,omitempty"`
 	SetupDone   bool      `json:"setupDone,omitempty"`
+	// Prepared is set once the node was ready, so that a machine that was only stopped gets its keys and projects once.
+	Prepared bool `json:"prepared,omitempty"`
 	// Provision is the image layer whose tools have to be installed, because the machine starts from plain Ubuntu.
 	Provision     string `json:"provision,omitempty"`
 	ProvisionDone bool   `json:"provisionDone,omitempty"`
@@ -45,8 +47,10 @@ type CloudNodeRecord struct {
 }
 
 func (s *Store) migrateCloudNodes() error {
-	_, err := s.db.Exec(cloudNodesSchema)
-	return err
+	if _, err := s.db.Exec(cloudNodesSchema + cloudSpendSchema); err != nil {
+		return err
+	}
+	return s.importCloudCharges()
 }
 
 // SaveCloudNode inserts or replaces one node.

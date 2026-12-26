@@ -10,8 +10,8 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// browserDownloads lists under the page what pages gave to keep, until the user takes it off the list.
-func browserDownloads(cx *core.Scope, app *state.AppState) core.Node {
+// BrowserDownloads lists under the page what pages gave to keep, until the user takes it off the list.
+func BrowserDownloads(cx *core.Scope, app *state.AppState) core.Node {
 	colors, br := ui.ColorsOf(cx), app.Browser
 	return core.Show{When: func() bool { return len(br.Downloads.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
 		return core.Scroll{

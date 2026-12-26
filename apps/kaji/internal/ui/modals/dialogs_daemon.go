@@ -96,18 +96,3 @@ func daemonLogsDialog(cx *core.Scope, app *state.AppState) core.Node {
 		},
 	}
 }
-
-// copyDaemonDiagnostics copies the daemon's redacted diagnostics.request report (process, config, sessions, providers, tools, log tail).
-func copyDaemonDiagnostics(cx *core.Scope, app *state.AppState) {
-	go func() {
-		report, err := app.FetchDaemonDiagnostics()
-		app.Scope.Post(func() {
-			if err != nil {
-				app.NotifyError(err.Error())
-				return
-			}
-			cx.SetClipboard(report)
-			app.NotifyInfo(locales.DiagnosticsDaemonCopied(cx))
-		})
-	}()
-}

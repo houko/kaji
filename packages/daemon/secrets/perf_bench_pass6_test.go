@@ -4,6 +4,8 @@ package secrets
 
 import (
 	"fmt"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -133,5 +135,31 @@ func TestServiceListShortFlagParity(t *testing.T) {
 	}
 	if !byName["SHORT_KEY"] || byName["LONG_KEY"] {
 		t.Fatalf("unexpected short flags: %+v", byName)
+	}
+}
+
+func TestRedactorURLSpecialCharsParity(t *testing.T) {
+	// Exhaustively verify isURLUnreserved only returns true when all three net/url encoders are identity no-ops.
+	for c := 0; c < 256; c++ {
+		s := string([]byte{byte(c)})
+		if isURLUnreserved(s) {
+			if url.QueryEscape(s) != s || url.PathEscape(s) != s || strings.TrimPrefix(url.UserPassword("u", s).String(), "u:") != s {
+				t.Fatalf("isURLUnreserved(%q) returned true but net/url escapes it", s)
+			}
+		}
+	}
+	secret := "p@ss:w/rd?a=1#b+c d"
+	r := NewRedactor(map[string]string{"DB_PASS": secret})
+	userPass := strings.TrimPrefix(url.UserPassword("u", secret).String(), "u:")
+	for _, sample := range []string{
+		"raw=" + secret,
+		"url=https://user:" + userPass + "@example.com/db",
+		"query=" + url.QueryEscape(secret),
+		"path=" + url.PathEscape(secret),
+	} {
+		got := r.Redact(sample)
+		if got == sample || got == "" {
+			t.Fatalf("expected redaction for %q, got %q", sample, got)
+		}
 	}
 }

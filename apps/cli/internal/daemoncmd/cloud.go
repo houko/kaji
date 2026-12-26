@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +19,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/apps/cli/internal/toolcmd"
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/term"
 )
@@ -33,11 +36,13 @@ func NewCloudCmd() *cobra.Command {
 
 A cloud node is a virtual machine with its own kaji daemon. It joins the connected hosts, so placement can put work on it. The daemon that created it keeps your credentials, watches the node and destroys it after it was idle for the time you chose. It can do so only while it runs itself: a node whose daemon is off goes on costing money.
 
-Nothing is created before you accept its price, and nothing that would take a provider over its own daily budget (30 USD unless cloud.<provider>.daily_budget_usd in config.yaml says otherwise). A budget counts the list price of the machines, by UTC day.
+A node costs money only after you accept its price, or once you approved the pool: ` + "`kaji cloud pool enable`" + ` lets the daemon create nodes of listed machine types for work that no host has room for.
 
-cloud.<provider> in config.yaml also holds region, instance_type, allowed_types, images and image; change them with "kaji daemon config set".`,
+Every provider has a daily budget, 30 USD per UTC day unless cloud.<provider>.daily_budget_usd says otherwise. A node that you approve has to fit into it for whole days. Nodes of the pool take what is left and stop when it is used up.
+
+cloud.<provider> in config.yaml also holds region, instance_type, allowed_types, images and image, and cloud_pool holds what only the pool needs. Change them with "kaji daemon config set".`,
 	}
-	cmd.AddCommand(newCloudListCmd(), newCloudLoginCmd(), newCloudLogoutCmd(), newCloudQuoteCmd(), newCloudApproveCmd(), newCloudCreateCmd(), newCloudDestroyCmd())
+	cmd.AddCommand(newCloudListCmd(), newCloudPoolCmd(), newCloudLoginCmd(), newCloudLogoutCmd(), newCloudQuoteCmd(), newCloudApproveCmd(), newCloudCreateCmd(), newCloudDestroyCmd())
 	cmdutil.AddOnFlag(cmd)
 	return cmd
 }
@@ -64,23 +69,118 @@ func newCloudListCmd() *cobra.Command {
 	}
 }
 
+// poolLine says whether the daemon creates nodes by itself.
+func poolLine(p protocol.CloudPoolStatus) string {
+	switch {
+	case !p.Enabled:
+		return "Pool: off; approve its machine types and budget with `kaji cloud pool enable`"
+	case p.Blocked != "":
+		return "Pool: on, but creates no node now: " + p.Blocked
+	}
+	return "Pool: on, at most " + protocol.FormatUSD(p.HourlyCapUSD) + " USD per hour at " + p.Provider
+}
+
+// budgetLine says what a provider costs today.
+func budgetLine(b *protocol.CloudBudget) string {
+	if b == nil {
+		return "Budget: unknown, as what the nodes have cost could not be read; see `kaji daemon logs`"
+	}
+	return fmt.Sprintf("Budget: %.2f of %s USD spent today, %.2f USD per hour now", b.SpentUSD, protocol.FormatUSD(b.DailyUSD), b.HourlyUSD)
+}
+
+func newCloudPoolCmd() *cobra.Command {
+	show := func(cmd *cobra.Command, args []string) error {
+		return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+			st, err := cl.CloudStatus(ctx)
+			if err != nil {
+				return err
+			}
+			p, err := cloudProvider(st, st.Pool.Provider)
+			if err != nil {
+				return err
+			}
+			out := struct {
+				protocol.CloudPoolStatus
+				Budget *protocol.CloudBudget `json:"budget,omitempty"`
+			}{st.Pool, p.Budget}
+			cmdutil.PrintOutput(out, func() {
+				fmt.Printf("%s\n%s\n\n", poolLine(st.Pool), budgetLine(p.Budget))
+				rows := make([][]string, len(st.Pool.Settings))
+				for i, s := range st.Pool.Settings {
+					rows[i] = []string{s.Path, s.Value, s.Source}
+				}
+				cmdutil.PrintTable([]string{"SETTING", "VALUE", "FROM"}, rows)
+				fmt.Println("\nChange one with: kaji daemon config set <setting> <value>")
+			})
+			return nil
+		})
+	}
+	cmd := &cobra.Command{
+		Use:   "pool",
+		Short: "Show the budget and the settings of the nodes that Kaji creates by itself",
+		Args:  cobra.NoArgs,
+		RunE:  show,
+	}
+	enable := &cobra.Command{
+		Use:   "enable",
+		Short: "Let the daemon create nodes for waiting work within the budget",
+		Long: `Let the daemon create nodes for waiting work within the budget.
+
+This approves the machine types and the caps that the command shows, once for all nodes. The daemon stops before a cap is passed, and asks nobody as long as it stays below.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := refuseAgentApproval(); err != nil {
+				return err
+			}
+			return editConfigAndApply(func(mgr *config.Manager) error {
+				cfg := mgr.Config()
+				p, _, err := cfg.CloudPool.Resolve(cfg.Cloud)
+				if err != nil {
+					return err
+				}
+				if !cmdutil.StructuredOutput() && !cmdutil.FlagQuiet {
+					types := slices.Sorted(maps.Keys(p.Types))
+					fmt.Printf("Machine types: %s, at %s in %s\nAt most:       %s USD per day and %s USD per hour, all nodes there together, plus traffic\nIdle nodes:    destroyed after %s\n",
+						strings.Join(types, ", "), p.Provider, p.Region, protocol.FormatUSD(p.DailyCapUSD), protocol.FormatUSD(p.HourlyCapUSD), p.IdleDestroy)
+				}
+				_, err = mgr.SetConfigValue("cloud_pool.enabled", true)
+				return err
+			})
+		},
+	}
+	disable := &cobra.Command{
+		Use:   "disable",
+		Short: "Create no more nodes without asking; existing ones stay until they are idle",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return editConfigAndApply(func(mgr *config.Manager) error {
+				_, err := mgr.UnsetConfigValue("cloud_pool.enabled")
+				return err
+			})
+		},
+	}
+	cmd.AddCommand(enable, disable)
+	return cmd
+}
+
 func printCloudStatus(st protocol.CloudStatus, now time.Time) {
+	fmt.Printf("%s\n\n", poolLine(st.Pool))
 	providers := make([][]string, len(st.Providers))
 	for i, p := range st.Providers {
 		login := "-"
 		if p.Configured {
 			login = "stored"
 		}
-		budget, spent, reserved := "-", "-", "-"
+		budget, spent, reserved, hourly := "-", "-", "-", "-"
 		if b := p.Budget; b != nil {
-			budget, spent, reserved = formatUSD(b.DailyUSD), formatUSD(b.SpentUSD), formatUSD(b.ReservedUSD)
+			budget, spent, reserved, hourly = formatUSD(b.DailyUSD), formatUSD(b.SpentUSD), formatUSD(b.ReservedUSD), formatUSD(b.HourlyUSD)
 			if b.Uncounted > 0 {
 				spent += fmt.Sprintf(" + %d without a USD price", b.Uncounted)
 			}
 		}
-		providers[i] = []string{p.ID, p.Name, login, p.Region, p.InstanceType, cmdutil.OrDash(p.Image), budget, spent, reserved}
+		providers[i] = []string{p.ID, p.Name, login, p.Region, p.InstanceType, cmdutil.OrDash(p.Image), budget, spent, hourly, reserved}
 	}
-	cmdutil.PrintTable([]string{"PROVIDER", "NAME", "CREDENTIALS", "DEFAULT REGION", "DEFAULT TYPE", "DEFAULT IMAGE", "BUDGET/DAY", "SPENT TODAY", "IF ALL RUN ON"}, providers)
+	cmdutil.PrintTable([]string{"PROVIDER", "NAME", "CREDENTIALS", "DEFAULT REGION", "DEFAULT TYPE", "DEFAULT IMAGE", "BUDGET/DAY", "SPENT TODAY", "PER HOUR", "IF ALL RUN ON"}, providers)
 	fmt.Println()
 	if len(st.Nodes) == 0 {
 		fmt.Println("No cloud nodes")
@@ -228,13 +328,13 @@ func (f *cloudSpecFlags) bind(cmd *cobra.Command) {
 	fs.StringVar(&f.spec.Name, "name", "", "Name of the node")
 	fs.StringVar(&f.spec.Region, "region", "", "Region (default: the provider's, see `kaji cloud list`)")
 	fs.StringVar(&f.spec.Zone, "zone", "", "Zone in the region")
-	fs.StringVar(&f.spec.InstanceType, "type", "", "Machine type (default: the provider's)")
-	fs.IntVar(&f.spec.DiskGB, "disk", 0, "Disk size in GB (default 40)")
+	fs.StringVar(&f.spec.InstanceType, "type", "", "Machine type (default: see `kaji cloud list`)")
+	fs.IntVar(&f.spec.DiskGB, "disk", 0, "Disk size in GB (default: cloud_pool.disk_gb, 40)")
 	fs.StringVar(&f.spec.Subnet, "subnet", "", "Subnet of your account; for tencent VPC/SUBNET")
 	fs.StringVar(&f.spec.SecurityGroup, "security-group", "", "Security group that allows SSH from the daemon; for gcp a network tag")
 	fs.StringVar(&f.spec.Image, "image", "", "Image layer to start from: base, go, node, rust, python, a name in cloud.<provider>.images of config.yaml, or ubuntu for plain Ubuntu (default: chosen by the project)")
 	fs.StringVar(&f.spec.Project, "project", "", "Project that the node is for, by ID, name or folder; its kaji.yaml and language choose the image (default: the project of --repo)")
-	fs.StringVar(&f.idle, "idle", "", "Destroy the node after this long without work, such as 45m, or never (default 30m)")
+	fs.StringVar(&f.idle, "idle", "", "Destroy the node after this long without work, such as 45m, or never (default: cloud_pool.idle_destroy, 30m)")
 	fs.StringVar(&f.spec.Repo, "repo", "", "Repository to clone on the node, so that work for it can be placed there")
 	fs.StringVar(&f.setupFile, "setup", "", "Shell script to run on the node before it takes work (default: cloud_pool.setup_file)")
 	fs.BoolVar(&f.spec.Exclusive, "exclusive", false, "Keep automatic placement off the node, so that only work that names it runs there")
@@ -293,16 +393,21 @@ func printCloudQuote(q protocol.CloudQuote) {
 		fmt.Printf("note:     %s\n", q.Price.Note)
 	}
 	fmt.Printf("lifetime: %s\n", idle)
+	if q.Covered {
+		fmt.Println("budget:   the pool covers it")
+	} else if q.NotCovered != "" {
+		fmt.Printf("budget:   needs your approval, as %s\n", q.NotCovered)
+	}
 }
 
 func newCloudQuoteCmd() *cobra.Command {
 	var f cloudSpecFlags
 	cmd := &cobra.Command{
-		Use:   "quote <provider>",
+		Use:   "quote [provider]",
 		Short: "Show what a cloud node would cost, without creating it",
-		Args:  cobra.ExactArgs(1),
+		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			req, err := f.request(args[0])
+			req, err := f.request(strings.Join(args, ""))
 			if err != nil {
 				return err
 			}
@@ -333,7 +438,7 @@ func approvalFlag(p protocol.CloudPrice) string {
 // refuseAgentApproval keeps an agent from accepting a price by itself. It is a guard against eagerness, not a boundary: a program with the user's rights can clear the variable.
 func refuseAgentApproval() error {
 	if os.Getenv("KAJI_SESSION_ID") != "" {
-		return errors.New("a session cannot accept the price of a cloud node; ask the user to run this command")
+		return errors.New("a session cannot approve what cloud nodes cost; ask the user to run this command")
 	}
 	return nil
 }
@@ -395,20 +500,17 @@ func newCloudCreateCmd() *cobra.Command {
 	var maxHourly string
 	var unknown bool
 	cmd := &cobra.Command{
-		Use:   "create <provider>",
-		Short: "Create a cloud node after you accept its price",
-		Long: `Create a cloud node after you accept its price.
+		Use:   "create [provider]",
+		Short: "Create a cloud node within the pool's budget, or after you accept its price",
+		Long: `Create a cloud node within the pool's budget, or after you accept its price.
 
-The command shows the price and asks. Without a terminal, --max-hourly accepts any price up to a limit.
+A node that the approved pool covers is created without a question. For any other the command shows the price and asks. Without a terminal, --max-hourly accepts any price up to a limit.
 
 At aws and gcp a node has Claude Code, Codex and Antigravity, signed in through EveryAPI with a token of its own, and the tools of the project's language; use --image to choose. Elsewhere it is plain Ubuntu unless you name an image. Placement gives it work only when it has what the work needs: --repo clones a repository, --setup runs a script of yours.`,
-		Example: "  kaji cloud create aws --repo git@github.com:acme/app.git --setup setup.sh\n  kaji cloud create gcp --type e2-standard-4 --idle 1h --max-hourly \"0.20 USD\"",
-		Args:    cobra.ExactArgs(1),
+		Example: "  kaji cloud create --repo git@github.com:acme/app.git\n  kaji cloud create --exclusive --type c7i.xlarge --image go\n  kaji cloud create gcp --type e2-standard-4 --idle 1h --max-hourly \"0.20 USD\"",
+		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := refuseAgentApproval(); err != nil {
-				return err
-			}
-			req, err := f.request(args[0])
+			req, err := f.request(strings.Join(args, ""))
 			if err != nil {
 				return err
 			}
@@ -419,10 +521,6 @@ At aws and gcp a node has Claude Code, Codex and Antigravity, signed in through 
 					return err
 				}
 			}
-			interactive := term.IsTerminal(int(os.Stdin.Fd())) && !cmdutil.StructuredOutput()
-			if !interactive && maxHourly == "" && !unknown {
-				return errors.New("nobody can be asked to accept the price here; pass --max-hourly, or use `kaji cloud quote` and `kaji cloud approve`")
-			}
 			var q protocol.CloudQuote
 			if err := cmdutil.WithClient(cloudTimeout, func(ctx context.Context, cl *client.Client) error {
 				q, err = cl.CloudQuote(ctx, req)
@@ -432,6 +530,27 @@ At aws and gcp a node has Claude Code, Codex and Antigravity, signed in through 
 			}
 			if !cmdutil.StructuredOutput() && !cmdutil.FlagQuiet {
 				printCloudQuote(q)
+			}
+			create := func(req protocol.CloudApproveRequest) error {
+				req.QuoteID = q.ID
+				return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+					n, err := cl.CloudApprove(ctx, req)
+					if err != nil {
+						return err
+					}
+					printCloudNode(n)
+					return nil
+				})
+			}
+			if q.Covered {
+				return create(protocol.CloudApproveRequest{WithinBudget: true})
+			}
+			if err := refuseAgentApproval(); err != nil {
+				return err
+			}
+			interactive := term.IsTerminal(int(os.Stdin.Fd())) && !cmdutil.StructuredOutput()
+			if !interactive && maxHourly == "" && !unknown {
+				return errors.New("nobody can be asked to accept the price here; pass --max-hourly, or use `kaji cloud quote` and `kaji cloud approve`")
 			}
 			accepted, err := acceptsCloudPrice(q.Price, maxHourly != "", limit, currency, unknown)
 			if err != nil {
@@ -445,14 +564,7 @@ At aws and gcp a node has Claude Code, Codex and Antigravity, signed in through 
 					return errors.New("nothing was created")
 				}
 			}
-			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
-				n, err := cl.CloudApprove(ctx, protocol.CloudApproveRequest{QuoteID: q.ID, Hourly: q.Price.Hourly, Currency: q.Price.Currency, AcceptUnknownPrice: !q.Price.Known})
-				if err != nil {
-					return err
-				}
-				printCloudNode(n)
-				return nil
-			})
+			return create(protocol.CloudApproveRequest{Hourly: q.Price.Hourly, Currency: q.Price.Currency, AcceptUnknownPrice: !q.Price.Known})
 		},
 	}
 	f.bind(cmd)

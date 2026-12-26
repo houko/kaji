@@ -22,6 +22,21 @@ func startShell(t *testing.T, opts ...nsgotest.Option) (*nsgotest.App, *state.Ap
 	return app, s
 }
 
+func TestPhoneRoutesWithAndWithoutAHost(t *testing.T) {
+	app, s := startShell(t, nsgotest.Size(844, 390), nsgotest.Idiom(core.IdiomPhone))
+	app.WaitFor("id:tabbar", 3*time.Second)
+	host := s.ActiveHostID.GetUntracked()
+	app.Post(func() { s.ActiveHostID.Set("") })
+	app.WaitFor("id:campus-pair", 3*time.Second)
+	app.WaitForGone("id:tabbar", 3*time.Second)
+	app.Post(func() { s.ActiveHostID.Set(host) })
+	app.WaitFor("id:tabbar", 3*time.Second)
+	app.WaitForGone("id:campus-pair", 3*time.Second)
+	if app.Exists("id:left-sidebar") {
+		t.Fatal("desktop sidebar mounted in the phone layout")
+	}
+}
+
 // A tablet is wide and still has the phone's pages, so Usage is its page and not the desktop's dialog over it.
 func TestTabletOpensUsageOnce(t *testing.T) {
 	app, s := startShell(t, nsgotest.Size(1024, 768), nsgotest.Idiom(core.IdiomTablet))

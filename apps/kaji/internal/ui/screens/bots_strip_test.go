@@ -13,7 +13,7 @@ func TestStripBotInternalContext(t *testing.T) {
 		{"request heading typed by the owner", "## Request\nkeep this", "## Request\nkeep this"},
 	}
 	for _, c := range cases {
-		if got := stripBotInternalContext(c.in); got != c.want {
+		if got := StripBotInternalContext(c.in); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
 	}

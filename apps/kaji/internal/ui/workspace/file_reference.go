@@ -11,6 +11,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -33,7 +34,7 @@ func referenceActions(cx *core.Scope, app *state.AppState, link func() chatview.
 		return p != "" && !filepath.IsAbs(filepath.FromSlash(p)) && !strings.HasPrefix(p, "/") && !strings.HasPrefix(p, "../")
 	}
 	absolute := func() string {
-		p, root := link().Path, workspaceRoot(app)
+		p, root := link().Path, reviewdata.WorkspaceRoot(app)
 		switch {
 		case !inWorkspace():
 			return filepath.FromSlash(p)
@@ -128,7 +129,7 @@ func referenceItems(cx *core.Scope, actions []referenceAction) []core.Node {
 
 // referenceLinkMenu is the menu of a link in a text (textview.View.LinkMenu): referenceActions for a file, as classify tells, and webLinkMenu for the rest. The menu is made as the text renders, which must not depend on what it reads.
 func referenceLinkMenu(cx *core.Scope, app *state.AppState, classify func(url string) chatview.Link) func(string, []core.MenuItem) []core.MenuItem {
-	web := webLinkMenu(cx, app)
+	web := reviewdata.WebLinkMenu(cx, app)
 	return func(url string, items []core.MenuItem) []core.MenuItem {
 		return core.Untracked(cx, func() []core.MenuItem {
 			l := classify(url)

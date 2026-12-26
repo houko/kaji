@@ -22,6 +22,7 @@ const (
 	// nodeTimeout covers bringing the build there over a slow connection and rolling it in.
 	nodeTimeout  = 20 * time.Minute
 	probeTimeout = time.Minute
+	turnedOff    = "the host is turned off in Kaji"
 )
 
 // Node is a computer whose daemon follows the rollout.
@@ -34,8 +35,10 @@ type Node interface {
 
 // NodeOptions are the settings all nodes share.
 type NodeOptions struct {
-	// Home is that of the local daemon.
-	Home          string
+	// Home is that of the local daemon, and ServerID its ID.
+	Home, ServerID string
+	// Hostname is what events call this computer, since a reader elsewhere does not know which one "this" is.
+	Hostname      string
 	Soak          time.Duration
 	ReplacePinned bool
 	// Target is where the SSH hosts download the build. When it is nil or a Promoter they receive it over SSH.
@@ -53,7 +56,7 @@ func Nodes(hosts []protocol.ConnectedHost, o NodeOptions) []Node {
 		n := sshNode{host: h, opts: o}
 		switch {
 		case h.Disabled:
-			n.skip = "the host is turned off in Kaji"
+			n.skip = turnedOff
 		case !strings.HasPrefix(strings.TrimSpace(h.URL), "ssh://"):
 			n.skip = "the host was not added over SSH, so no build can be sent to it"
 		default:

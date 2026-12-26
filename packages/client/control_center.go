@@ -13,6 +13,13 @@ func (c *Client) ControlStatus(ctx context.Context) (protocol.ControlStatus, err
 	return out, err
 }
 
+// ControlSessions returns everything known of the sessions that req chooses, on the daemon and the hosts it is the control center of.
+func (c *Client) ControlSessions(ctx context.Context, req protocol.ControlSessionsRequest) (protocol.ControlSessionsResponse, error) {
+	var out protocol.ControlSessionsResponse
+	err := c.Call(ctx, protocol.MsgControlSessionsReq, req, &out)
+	return out, err
+}
+
 // RegisterControlTask registers a task with the control center, which starts a session for it unless its key has one.
 func (c *Client) RegisterControlTask(ctx context.Context, req protocol.ControlTaskRegisterRequest) (protocol.ControlTaskRegisterResponse, error) {
 	var out protocol.ControlTaskRegisterResponse

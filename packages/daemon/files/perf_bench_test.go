@@ -380,9 +380,9 @@ func TestRankCachedEntryParity(t *testing.T) {
 					baseStart = i + 1
 				}
 			}
-			item := cachedWalkEntry{rel: p, lowerRel: lower, baseStart: baseStart, depth: depth}
+			item := cachedWalkEntry{rel: p, lowerRel: lower, baseStart: baseStart, depth: depth, baseMask: stringCharMask(lower[baseStart:])}
 			want, wantOK := rankPathLower(q, lower)
-			got, gotOK := rankCachedEntry(q, qHasSlash, &item, false, rankedEntry{})
+			got, gotOK := rankCachedEntry(q, qHasSlash, stringCharMask(q), &item, false, rankedEntry{})
 			if gotOK != wantOK || (wantOK && got != want) {
 				t.Fatalf("q=%q path=%q: got (%+v,%v) want (%+v,%v)", q, p, got, gotOK, want, wantOK)
 			}

@@ -26,8 +26,8 @@ const officePause = 400 * time.Millisecond
 // officeRowHeight is the height of a sheet's rows with the line below each.
 const officeRowHeight = 26
 
-// officeOpen reports whether the active tab is an Office document, whose content is not text to search or replace in.
-func officeOpen(app *state.AppState) bool {
+// OfficeOpen reports whether the active tab is an Office document, whose content is not text to search or replace in.
+func OfficeOpen(app *state.AppState) bool {
 	t, ok := app.ActiveOpenFileTab()
 	return ok && t.Office()
 }

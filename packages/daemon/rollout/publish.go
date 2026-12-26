@@ -21,6 +21,8 @@ type Publication struct {
 	Error string `json:"error,omitempty"`
 	// Released is when the build became an official release.
 	Released *time.Time `json:"released,omitempty"`
+	// Since is the commit that was released before.
+	Since string `json:"since,omitempty"`
 }
 
 func publicationPath(dir string) string { return filepath.Join(dir, "publish.json") }
@@ -51,6 +53,8 @@ type publisher struct {
 	// queue holds the newest build that was offered. One that waits when the next one comes is left out.
 	queue chan Build
 	cur   *Publication
+	// published reports a release.
+	published func(ctx context.Context, p Publication)
 }
 
 // newPublisher returns the publisher for the target of r, or nil when the target is no Promoter.
@@ -63,7 +67,7 @@ func (r *Runner) newPublisher() (*publisher, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &publisher{dir: r.Dir, target: r.Target, promoter: promoter, retry: r.Retry, log: r.Log, queue: make(chan Build, 1), cur: cur}, nil
+	return &publisher{dir: r.Dir, target: r.Target, promoter: promoter, retry: r.Retry, log: r.Log, queue: make(chan Build, 1), cur: cur, published: r.tellPublished}, nil
 }
 
 // offer hands over a build without waiting. Only one goroutine may call it.
@@ -95,7 +99,14 @@ func (p *publisher) run(ctx context.Context) {
 
 func (p *publisher) take(b Build) {
 	if p.cur == nil || p.cur.Build.Commit != b.Commit || p.cur.Build.Version != b.Version {
-		p.cur = &Publication{Build: b}
+		next := &Publication{Build: b}
+		if p.cur != nil {
+			next.Since = p.cur.Since
+			if p.cur.Released != nil {
+				next.Since = p.cur.Build.Commit
+			}
+		}
+		p.cur = next
 	}
 }
 
@@ -134,6 +145,9 @@ func (p *publisher) publish(ctx context.Context) {
 		p.log("%s is released", version)
 	}
 	p.save()
+	if p.cur.Released != nil {
+		p.published(ctx, *p.cur)
+	}
 }
 
 func (p *publisher) save() {
