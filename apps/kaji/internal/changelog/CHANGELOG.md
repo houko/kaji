@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- On Linux, a connection to Kaji on the same computer no longer slows to a crawl now and then while a long chat loads.
 - `kaji demo` always starts with its sample work; it sometimes showed none.
 - The status page of a daemon starts with the slots that are free right now, and every computer says in plain words what limits it and what to do; the control page names the resource a computer is short of.
 - The recap of a session you come back to begins with what you asked for in the first place.

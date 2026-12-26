@@ -696,6 +696,7 @@ func Start(opts Options) (*Daemon, error) {
 			if c, ok := conn.(interface{ SetWriteBuffer(bytes int) error }); ok {
 				_ = c.SetWriteBuffer(socketSendBytes)
 			}
+			relay.KeepReadBuffer(conn)
 			return ctx
 		},
 	}
