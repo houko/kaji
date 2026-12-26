@@ -493,6 +493,7 @@ func EqualBotConnector(a, b protocol.BotConnector) bool {
 		a.WebhookURL == b.WebhookURL &&
 		a.WebhookKeyHint == b.WebhookKeyHint &&
 		a.SigningEnabled == b.SigningEnabled &&
+		a.AppID == b.AppID &&
 		a.SigningSecret == b.SigningSecret &&
 		maps.Equal(a.Config, b.Config) &&
 		a.Problem == b.Problem &&

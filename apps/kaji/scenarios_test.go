@@ -132,6 +132,7 @@ func TestKajiAgentWorker(t *testing.T)             { chat.AgentWorker(t) }
 func TestKajiSideChats(t *testing.T)               { chat.SideChats(t) }
 func TestKajiUnreadHistoryIsNotEmpty(t *testing.T) { chat.UnreadHistoryIsNotEmpty(t) }
 func TestKajiTimelineHistoryWindow(t *testing.T)   { chat.TimelineHistoryWindow(t) }
+func TestKajiRewindShowsFiles(t *testing.T)        { chat.RewindShowsFiles(t) }
 func TestKajiRewindRestoresPrompt(t *testing.T)    { chat.RewindRestoresPrompt(t) }
 func TestKajiTurnFoldWaitsForReader(t *testing.T)  { chat.TurnFoldWaitsForReader(t) }
 func TestKajiComposerSubmenuSurvivesProviderRefresh(t *testing.T) {
@@ -265,6 +266,7 @@ func TestKajiMobileSettingsPages(t *testing.T)            { mobile.MobileSetting
 func TestKajiMobileLiveActivitySettings(t *testing.T)     { mobile.MobileLiveActivitySettings(t) }
 func TestKajiMobilePairingAnswers(t *testing.T)           { mobile.MobilePairingAnswers(t) }
 func TestKajiMobileHostsTab(t *testing.T)                 { mobile.MobileHostsTab(t) }
+func TestKajiMobileTwoColumns(t *testing.T)               { mobile.MobileTwoColumns(t) }
 func TestKajiMobileHostSwitch(t *testing.T)               { mobile.MobileHostSwitch(t) }
 
 func TestKajiTaskFamily(t *testing.T)             { navigation.TaskFamily(t) }

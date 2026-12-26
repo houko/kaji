@@ -1492,6 +1492,20 @@ rewindModeBoth:
   message: 会話とファイルの両方
 rewindConfirmBtn:
   message: 巻き戻しを実行
+rewindFilesChange:
+  message: "{count, plural, other {# ファイルが元に戻ります}}"
+rewindFilesNone:
+  message: "変わるファイルはありません"
+rewindFilesKept:
+  message: "{count, plural, other {その後に作られた # ファイルは残ります}}"
+rewindFilesMore:
+  message: "ほか {count} 件"
+rewindFileRestored:
+  message: "復元"
+rewindFilesNoCheckpoint:
+  message: "ファイルは戻せません: このメッセージのチェックポイントがありません"
+rewindFilesInsideTurn:
+  message: "ファイルは戻せません: 実行中のターンに送られたメッセージです"
 rewindDoneConversation:
   message: "会話を巻き戻しました"
 rewindDoneFiles:
@@ -2771,6 +2785,8 @@ mcpSigningIn:
   message: "ブラウザーで開いたページでサインインしてください"
 mcpTesting:
   message: "テスト中…"
+mcpTools:
+  message: "ツール"
 mcpWorks:
   message: "動作しています。ツール {count} 個"
 mcpFind:
@@ -4449,6 +4465,12 @@ settingsProxyPasswordSaved:
   message: "パスワードはホストに保存されています。"
 settingsProxyBypass:
   message: "直接接続するホスト"
+settingsProxyConnection:
+  message: "接続"
+settingsProxyWorks:
+  message: "{host} が {ms} ミリ秒で応答"
+settingsProxyWorksFrom:
+  message: "{host} が {ms} ミリ秒で応答。送信元は {exit}"
 settingsHostPressure:
   message: "リソース警告"
 settingsHostPressureDetail:
@@ -6120,6 +6142,12 @@ botsConnectorAllow:
   message: "許可"
 botsChatTokenRefused:
   message: "{service} がトークンを拒否しました。"
+botsChatAppRefused:
+  message: "{service} が App ID またはシークレットを受け付けませんでした。"
+botsFeishuNeeds:
+  message: "開発者コンソールでアプリに必要なもの：ボット、公開済みのバージョン、権限 im:message.p2p_msg:readonly・im:message.group_at_msg:readonly・im:message:send_as_bot、長時間接続で受け取るイベント im.message.receive_v1。"
+botsDingtalkNeeds:
+  message: "開発者コンソールでアプリに必要なもの：Stream モードのロボットと公開済みのバージョン。"
 botsChatTaken:
   message: "別のプログラムがこのボットのメッセージを受信しています。"
 botsAccessPrincipalPlaceholder:
@@ -6464,6 +6492,10 @@ chatJumpToLatest:
   message: 最新へ移動
 chatUnreadLine:
   message: ここから未読
+chatDayToday:
+  message: 今日
+chatDayYesterday:
+  message: 昨日
 messageCopied:
   message: "メッセージをコピーしました"
 messageEdit:

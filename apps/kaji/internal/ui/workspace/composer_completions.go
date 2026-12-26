@@ -3,6 +3,7 @@ package workspace
 import (
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -183,23 +184,98 @@ func containsFold(s, lowerQuery string) bool {
 	return NewFoldQuery(lowerQuery).Matches(s)
 }
 
-// completions lists the rows the trigger offers for the query typed after it.
+// match is how well a name answers a query, from not at all to being the same.
+type match uint8
+
+const (
+	matchNone match = iota
+	// matchElsewhere is a match beside the name, as in a file's folders.
+	matchElsewhere
+	matchInside
+	matchWord
+	matchPrefix
+	matchExact
+)
+
+// match grades name for the query. An empty query finds every name alike.
+func (fq foldQuery) match(name string) match {
+	n := len(fq.q)
+	switch {
+	case n == 0:
+		return matchElsewhere
+	case !fq.Matches(name):
+		return matchNone
+	case !fq.startsAt(name, 0):
+		if fq.startsWord(name) {
+			return matchWord
+		}
+		return matchInside
+	case len(name) == n:
+		return matchExact
+	}
+	return matchPrefix
+}
+
+func (fq foldQuery) startsAt(s string, i int) bool {
+	return len(s)-i >= len(fq.q) && strings.EqualFold(s[i:i+len(fq.q)], fq.q)
+}
+
+// startsWord reports whether a word inside s starts with the query: after a sign or a space, or at the capital letter of a camelCase name.
+func (fq foldQuery) startsWord(s string) bool {
+	var before rune
+	for i, r := range s {
+		inWord := unicode.IsLetter(before) || unicode.IsDigit(before)
+		if i > 0 && (!inWord || unicode.IsUpper(r) && !unicode.IsUpper(before)) && fq.startsAt(s, i) {
+			return true
+		}
+		before = r
+	}
+	return false
+}
+
+// matchFile grades a file by its name, with or without its extension, and then by its folders.
+func (fq foldQuery) matchFile(f *protocol.FileEntry) match {
+	if !fq.Matches(f.Path) {
+		return matchNone
+	}
+	m := fq.match(f.Name)
+	if m == matchPrefix && f.Name[len(fq.q)] == '.' {
+		return matchExact
+	}
+	return max(m, matchElsewhere)
+}
+
+// best is up to limit of list, those that grade finds the best first and otherwise in the order of list.
+func best[T any](list []T, limit int, grade func(*T) match) []T {
+	var found [matchExact + 1][]int
+	for i := range list {
+		m := grade(&list[i])
+		if m == matchNone || len(found[m]) == limit {
+			continue
+		}
+		found[m] = append(found[m], i)
+		if m == matchExact && len(found[m]) == limit {
+			break
+		}
+	}
+	var out []T
+	for m := matchExact; m > matchNone; m-- {
+		for _, i := range found[m][:min(len(found[m]), limit-len(out))] {
+			out = append(out, list[i])
+		}
+	}
+	return out
+}
+
+// completions lists the rows the trigger offers for the query typed after it, of each kind the best matches first.
 func completions(trigger, query string, src completionSources) []completion {
 	q := strings.ToLower(query)
 	fq := NewFoldQuery(q)
 	var out []completion
 	switch trigger {
 	case triggerMention:
-		n := 0
-		for i := range src.Files {
-			if n == completionFiles {
-				break
-			}
-			f := &src.Files[i]
-			if q == "" || fq.Matches(f.Path) {
-				out = append(out, completion{Kind: completionFile, File: *f})
-				n++
-			}
+		for _, f := range best(src.Files, completionFiles, fq.matchFile) {
+			out = append(out, completion{Kind: completionFile, File: f})
 		}
 		if src.Sessions != nil {
 			for i, a := range src.Sessions(query) {
@@ -211,77 +287,71 @@ func completions(trigger, query string, src completionSources) []completion {
 		}
 	case triggerSlash:
 		// A provider can list a command the daemon lists too; the first one stands.
-		seen := map[string]bool{}
-		for _, cmd := range src.Commands {
-			if len(seen) == completionCommands {
-				break
-			}
+		seen, listed := map[string]bool{}, map[string]bool{}
+		for _, cmd := range best(src.Commands, completionCommands, func(cmd *protocol.SlashCommand) match {
 			name := strings.TrimPrefix(cmd.Name, "/")
-			if seen[name] || q != "" && !fq.Matches(name) {
-				continue
+			if seen[name] {
+				return matchNone
 			}
 			seen[name] = true
+			return fq.match(name)
+		}) {
+			listed[strings.TrimPrefix(cmd.Name, "/")] = true
 			out = append(out, completion{Kind: completionCommand, Command: cmd})
 		}
 		// A built-in saved prompt named like a listed command (the review prompt behind /review) would show a second row of the same name, so the command stands for it; the user's own prompts stay listed, as their row inserts the prompt where the command would run instead.
 		if src.Prompts != nil {
-			n := 0
-			for _, sp := range src.Prompts(query) {
-				if n == completionPrompts {
-					break
+			for _, sp := range best(src.Prompts(query), completionPrompts, func(sp *protocol.SavedPrompt) match {
+				if listed[sp.Name] && (sp.Scope == protocol.PromptScopeBuiltin || sp.ShadowsBuiltin()) {
+					return matchNone
 				}
-				if seen[sp.Name] && (sp.Scope == protocol.PromptScopeBuiltin || sp.ShadowsBuiltin()) {
-					continue
-				}
+				return max(fq.match(sp.Name), matchElsewhere)
+			}) {
 				out = append(out, completion{Kind: completionPrompt, Prompt: sp})
-				n++
 			}
 		}
 		// "/issue" and "/board" lead to the forge's items and the board cards, as words find their titles.
-		n := 0
-		for _, it := range src.Forge {
-			if n == completionSlashKaji {
-				break
+		for _, it := range best(src.Forge, completionSlashKaji, func(it *protocol.ForgeItem) match {
+			m := fq.matchForgeItem(it)
+			if strings.HasPrefix("issue", q) {
+				m = max(m, matchElsewhere)
 			}
-			if strings.HasPrefix("issue", q) || forgeItemMatchesFold(it, fq) {
-				out = append(out, completion{Kind: completionForgeItem, Forge: it})
-				n++
-			}
+			return m
+		}) {
+			out = append(out, completion{Kind: completionForgeItem, Forge: it})
 		}
-		n = 0
-		for _, c := range src.Cards {
-			if n == completionSlashKaji {
-				break
+		for _, c := range best(src.Cards, completionSlashKaji, func(c *protocol.BoardCard) match {
+			m := fq.match(c.Title)
+			if strings.HasPrefix("board", q) {
+				m = max(m, matchElsewhere)
 			}
-			if strings.HasPrefix("board", q) || fq.Matches(c.Title) {
-				out = append(out, completion{Kind: completionBoardCard, Card: c})
-				n++
-			}
+			return m
+		}) {
+			out = append(out, completion{Kind: completionBoardCard, Card: c})
 		}
 	case triggerSkill:
-		for _, sk := range src.Skills {
-			if len(out) == completionSkills {
-				break
-			}
-			if q == "" || fq.Matches(sk.Name) {
-				out = append(out, completion{Kind: completionSkill, Skill: sk})
-			}
+		for _, sk := range best(src.Skills, completionSkills, func(sk *protocol.AgentSkill) match { return fq.match(sk.Name) }) {
+			out = append(out, completion{Kind: completionSkill, Skill: sk})
 		}
 	case triggerForge:
-		for _, it := range src.Forge {
-			if len(out) == completionForge {
-				break
-			}
-			if forgeItemMatchesFold(it, fq) {
-				out = append(out, completion{Kind: completionForgeItem, Forge: it})
-			}
+		for _, it := range best(src.Forge, completionForge, fq.matchForgeItem) {
+			out = append(out, completion{Kind: completionForgeItem, Forge: it})
 		}
 	}
 	return out
 }
 
-func forgeItemMatchesFold(it protocol.ForgeItem, fq foldQuery) bool {
-	return fq.q == "" || strings.HasPrefix(strconv.Itoa(it.Number), fq.q) || fq.Matches(it.Title)
+// matchForgeItem grades an issue or change request by its number, where the query is one, and by the words of its title.
+func (fq foldQuery) matchForgeItem(it *protocol.ForgeItem) match {
+	m := fq.match(it.Title)
+	switch number := strconv.Itoa(it.Number); {
+	case fq.q == "":
+	case number == fq.q:
+		m = matchExact
+	case strings.HasPrefix(number, fq.q):
+		m = max(m, matchPrefix)
+	}
+	return m
 }
 
 // forgeItemMatches reports whether a forge item answers lowercase query q: "12" finds issue or change request 12 and the items whose number starts with it, words find titles.

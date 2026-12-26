@@ -203,3 +203,46 @@ func TestApplyTaskConflictAndReplay(t *testing.T) {
 		}
 	}
 }
+
+// A preview names what RestoreSnapshot writes, below the directory only, and counts what it leaves alone.
+func TestRestorePreviewNamesWhatRestoringWrites(t *testing.T) {
+	r := newTestRepo(t)
+	r.write("sub/kept.txt", "same\n")
+	r.write("sub/edited name.txt", "one\ntwo\n")
+	r.write("sub/gone.txt", "gone\n")
+	r.write("outside.txt", "old\n")
+	sub := filepath.Join(r.dir, "sub")
+	sha, err := PinCheckpoint(r.ctx, sub, "refs/kaji/checkpoints/a1/t1/start")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.write("sub/edited name.txt", "one\nthree\nfour\n")
+	r.write("sub/created.txt", "new\n")
+	r.write("outside.txt", "new\n")
+	if err := os.Remove(filepath.Join(sub, "gone.txt")); err != nil {
+		t.Fatal(err)
+	}
+	before := r.git("status", "--porcelain")
+
+	preview, ok, err := RestorePreview(r.ctx, sub, sha)
+	if err != nil || !ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	want := []protocol.RewindFile{{Path: "edited name.txt", Additions: 1, Deletions: 2}, {Path: "gone.txt", Additions: 1, Restored: true}}
+	if !slices.Equal(preview.Files, want) || preview.FileCount != 2 || preview.Kept != 1 {
+		t.Fatalf("preview = %+v", preview)
+	}
+	if got := r.git("status", "--porcelain"); got != before || r.read("sub/edited name.txt") != "one\nthree\nfour\n" {
+		t.Fatalf("a preview changed the checkout:\n%s", got)
+	}
+
+	if err := RestoreSnapshot(r.ctx, sub, sha); err != nil {
+		t.Fatal(err)
+	}
+	if preview, _, err = RestorePreview(r.ctx, sub, sha); err != nil || preview.FileCount != 0 || preview.Kept != 1 {
+		t.Fatalf("after restoring, preview = %+v, err=%v", preview, err)
+	}
+	if _, ok, err := RestorePreview(r.ctx, sub, "1111111111111111111111111111111111111111"); ok || err != nil {
+		t.Fatalf("a checkpoint git no longer holds: ok=%v err=%v", ok, err)
+	}
+}

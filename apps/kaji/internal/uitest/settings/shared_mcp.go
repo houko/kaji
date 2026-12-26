@@ -21,7 +21,7 @@ import (
 func SharedMcpServers(t *testing.T) {
 	srv := sdkmcp.NewServer(&sdkmcp.Implementation{Name: "docs", Version: "1"}, nil)
 	for _, name := range []string{"search_docs", "read_page"} {
-		sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: name, Description: name}, func(context.Context, *sdkmcp.CallToolRequest, struct{}) (*sdkmcp.CallToolResult, any, error) {
+		sdkmcp.AddTool(srv, &sdkmcp.Tool{Name: name, Description: "What " + name + " does"}, func(context.Context, *sdkmcp.CallToolRequest, struct{}) (*sdkmcp.CallToolResult, any, error) {
 			return &sdkmcp.CallToolResult{}, nil, nil
 		})
 	}
@@ -59,6 +59,15 @@ func SharedMcpServers(t *testing.T) {
 	app.Screenshot("shared-mcp/form")
 	app.Press("id:settings-mcp-save")
 	app.WaitFor("id:settings-mcp-row-docs >> text:Works, 2 tools", 15*time.Second)
+	if app.Exists("id:settings-mcp-tool-list-docs") {
+		t.Fatal("the tools show before anybody asked for them")
+	}
+	app.Press("id:settings-mcp-tools-docs")
+	app.WaitFor("id:settings-mcp-tool-list-docs >> text:What read_page does", 3*time.Second)
+	app.Settle()
+	app.Screenshot("shared-mcp/tools")
+	app.Press("id:settings-mcp-tools-docs")
+	app.WaitForGone("id:settings-mcp-tool-list-docs", 3*time.Second)
 
 	app.Press("id:settings-mcp-add")
 	app.Type("id:settings-mcp-name", "notes")

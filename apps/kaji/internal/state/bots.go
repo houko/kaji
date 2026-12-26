@@ -662,8 +662,14 @@ func (b *BotsState) CreateBot(req protocol.BotCreateRequest, onDone func(protoco
 	}()
 }
 
-// HasChatServices reports whether the daemon can connect a bot to Telegram and Discord (tracked).
+// HasChatServices reports whether the daemon can connect a bot to chat services (tracked).
 func (b *BotsState) HasChatServices() bool { return b.app.ServerInfo.Get().Features.ChatBots }
+
+// HasChatService reports whether the daemon can connect a bot to this chat service (tracked).
+func (b *BotsState) HasChatService(kind protocol.BotConnectorKind) bool {
+	f := b.app.ServerInfo.Get().Features
+	return f.ChatBots && (f.ChatApps || !kind.NeedsApp())
+}
 
 func (b *BotsState) loadConnectors(botID string) {
 	cl := b.app.Client()

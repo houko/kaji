@@ -546,6 +546,13 @@ func TestRewindFilesRefusesATurnWithoutItsOwnCheckpoint(t *testing.T) {
 	if b, _ := os.ReadFile(file); err == nil || !strings.Contains(err.Error(), "no file checkpoint") || string(b) != "v3" {
 		t.Fatalf("rewind to the turn without a checkpoint: %v, the file holds %q", err, b)
 	}
+	if p, err := mgr.RewindPreview(protocol.RewindPreviewRequest{SessionID: ag.ID, ToSequence: userRow(t, rows, "one").Sequence}); err != nil || p.Unavailable != protocol.RewindNoCheckpoint {
+		t.Fatalf("preview of the turn without a checkpoint: %+v, %v", p, err)
+	}
+	p, err := mgr.RewindPreview(protocol.RewindPreviewRequest{SessionID: ag.ID, ToSequence: userRow(t, rows, "two").Sequence})
+	if err != nil || p.Unavailable != "" || p.FileCount != 1 || p.Files[0] != (protocol.RewindFile{Path: "f.txt", Additions: 1, Deletions: 1}) {
+		t.Fatalf("preview of the second turn: %+v, %v", p, err)
+	}
 	if _, err := mgr.Rewind(protocol.RewindSessionRequest{SessionID: ag.ID, ToSequence: userRow(t, rows, "two").Sequence, Mode: "files"}); err != nil {
 		t.Fatal(err)
 	}

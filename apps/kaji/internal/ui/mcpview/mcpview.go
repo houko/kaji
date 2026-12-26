@@ -4,6 +4,7 @@ package mcpview
 import (
 	"errors"
 	"maps"
+	"slices"
 	"strconv"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -30,6 +31,25 @@ type Options struct {
 type resultEntry struct {
 	state.McpOutcome
 	tested bool
+}
+
+func (e resultEntry) equal(o resultEntry) bool {
+	return e.tested == o.tested && e.OK == o.OK && e.Text == o.Text && e.NeedsSignIn == o.NeedsSignIn && slices.Equal(e.Tools, o.Tools)
+}
+
+// toolList is what a server offers: each tool's name, and what the server says about it.
+func toolList(cx *core.Scope, testID string, tools func() []protocol.McpTool) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{TestID: testID, Style: core.Style{Gap: 8, Padding: core.Edges{Top: 8}}, Children: []core.Node{
+		core.Each(tools, func(t protocol.McpTool) string { return t.Name }, func(cx *core.Scope, tool func() protocol.McpTool, _ func() int) core.Node {
+			return core.View{Style: core.Style{Gap: 1}, Children: []core.Node{
+				core.Text{ContentFunc: func() string { return tool().Name }, Selectable: core.SelectableOn, Style: core.Style{FontSize: 12, FontFamily: ui.Mono}, StyleFunc: theme.Colored(colors.Text)},
+				core.Show{When: func() bool { return tool().Description != "" }, Then: func(cx *core.Scope) core.Node {
+					return core.Text{ContentFunc: func() string { return tool().Description }, MaxLines: 3, Style: core.Style{FontSize: 12}, StyleFunc: theme.Colored(colors.Muted)}
+				}},
+			}}
+		}),
+	}}
 }
 
 // Section lists the servers of a scope and lets a client that may manage the scope change, test and remove them.
@@ -107,10 +127,11 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 				func(cx *core.Scope, item func() protocol.SharedMcpServer, _ func() int) core.Node {
 					name := item().Name
 					// Memoize per-row outcome so testing one server does not re-render unrelated rows.
-					outcome := core.NewMemo(cx, func() resultEntry {
+					outcome := core.NewMemoFunc(cx, func() resultEntry {
 						r, ok := results.Get()[name]
 						return resultEntry{McpOutcome: r, tested: ok}
-					}).Get
+					}, resultEntry.equal).Get
+					open := core.NewSignal(cx, false)
 					return motion.FormRow{
 						TestID:     opts.TestID + "-row-" + name,
 						Icon:       lucide.Cable,
@@ -126,12 +147,36 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 							}
 							return e.Text
 						},
+						Below: core.Show{
+							When: func() bool { return open.Get() && len(outcome().Tools) > 0 },
+							Then: func(cx *core.Scope) core.Node {
+								return toolList(cx, opts.TestID+"-tool-list-"+name, func() []protocol.McpTool { return outcome().Tools })
+							},
+						},
 						Control: core.Show{
 							When: canManage,
 							Then: func(cx *core.Scope) core.Node {
 								return core.View{
 									Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 									Children: []core.Node{
+										core.Show{
+											When: func() bool { return len(outcome().Tools) > 0 },
+											Then: func(cx *core.Scope) core.Node {
+												return motion.IconButton{
+													TestID: opts.TestID + "-tools-" + name,
+													Icon: func() *core.SVG {
+														if open.Get() {
+															return lucide.ChevronUp()
+														}
+														return lucide.ChevronDown()
+													},
+													Size:      24,
+													Selected:  open.Get,
+													LabelFunc: func() string { return locales.McpTools(cx) },
+													OnPress:   func() { open.Set(!open.GetUntracked()) },
+												}
+											},
+										},
 										core.Show{
 											When: func() bool { e := outcome(); return e.tested && e.Text != "" },
 											Then: func(cx *core.Scope) core.Node {

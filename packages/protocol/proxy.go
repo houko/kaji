@@ -17,6 +17,26 @@ type ProxyConfig struct {
 	PasswordSet bool `json:"passwordSet,omitempty" yaml:"-"`
 }
 
+const (
+	MsgProxyTestReq  = "proxy.test.request"
+	MsgProxyTestResp = "proxy.test.response"
+)
+
+// ProxyTestResponse is what the daemon found when it asked a host it talks to anyway through its proxy.
+type ProxyTestResponse struct {
+	// Proxy is the ProxyConfig.URL that was tested.
+	Proxy string `json:"proxy"`
+	// Host is the one that was asked.
+	Host string `json:"host"`
+	// Milliseconds is how long its answer took, with signing in to the proxy.
+	Milliseconds int64 `json:"milliseconds"`
+	// ExitAddress is where the host saw the request come from and ExitCountry the two-letter code of its country. Both are empty when it does not tell.
+	ExitAddress string `json:"exitAddress,omitempty"`
+	ExitCountry string `json:"exitCountry,omitempty"`
+	// Error says why the proxy does not work.
+	Error string `json:"error,omitempty"`
+}
+
 var proxySchemes = []string{"http", "https", "socks5", "socks5h"}
 
 // Parse reads the address, nil when there is none. Its error leaves the address out, which may hold a password.
