@@ -41,6 +41,7 @@ Agents you manage are now called sessions.
 - Select text in an open file or a rendered Markdown document and press Quote to add it to your message, with the path and lines it came from.
 - A swarm now has at most 32 tasks and 8 workers at once unless you raise it in Settings > Models & permissions > Limits, and painters' pointers leave the shared canvas when they stop work.
 - Point at a message you sent to see when you sent it, copy it, send it again, or change it and send the new version in its place.
+- CSV and TSV files open as a table, with their text one press away under Source.
 
 ### Connected computers
 

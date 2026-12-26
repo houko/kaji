@@ -3814,6 +3814,8 @@ editorRevealInFiles:
   message: Reveal in files
 editorBinaryFile:
   message: This file is binary and cannot be shown.
+editorTableEmpty:
+  message: This file is empty.
 editorWebPreviewUnavailable:
   message: Web preview is not available on this device.
 editorOfflineCopy:

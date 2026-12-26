@@ -23,12 +23,13 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Viewer surfaces of the editor pane (Paseo file panels: builtin:markdown, builtin:html, builtin:image and builtin:source), and the viewers of 3D models and Office documents.
+// Viewer surfaces of the editor pane (Paseo file panels: builtin:markdown, builtin:html, builtin:image and builtin:source), and the viewers of tables, 3D models and Office documents.
 const (
 	viewSource   = "source"
 	viewMarkdown = "markdown"
 	viewHTML     = "html"
 	viewImage    = "image"
+	viewTable    = "table"
 	viewModel    = "model"
 	viewBinary   = "binary"
 	viewOffice   = "office"
@@ -289,6 +290,8 @@ func editorSurface(cx *core.Scope, app *state.AppState, quotes bool) core.Node {
 			return editorModel(cx, app)
 		case viewOffice:
 			return editorOffice(cx, app)
+		case viewTable:
+			return editorTable(cx, app)
 		case viewMarkdown:
 			var selected func(core.TextSelection)
 			var quote core.Node = core.Group{}

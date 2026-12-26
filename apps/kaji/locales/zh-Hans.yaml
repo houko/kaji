@@ -3741,6 +3741,8 @@ editorRevealInFiles:
   message: 在文件中显示
 editorBinaryFile:
   message: 这是二进制文件，无法显示。
+editorTableEmpty:
+  message: 这个文件是空的。
 editorWebPreviewUnavailable:
   message: 此设备不支持网页预览。
 editorOfflineCopy:
