@@ -105,8 +105,8 @@ func (c ProjectsConfig) Validate() error {
 
 // WorktreesConfig is about worktrees the caller names no folder for.
 type WorktreesConfig struct {
-	// Root is the folder new worktrees go to, as <repository>-wt-<branch>. Without one each goes beside its repository.
-	Root string `json:"root,omitempty" yaml:"root,omitempty"`
+	// Root is the folder new worktrees go to, as <repository>-wt-<branch>. Without one each goes beside its repository. It is sent when it is empty too: a config that leaves it out comes from a client that does not know it and must not clear it.
+	Root string `json:"root" yaml:"root,omitempty"`
 }
 
 // Validate refuses a folder that would depend on where the daemon was started.

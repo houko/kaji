@@ -259,7 +259,10 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
 		t.Error("a list with the same model twice was accepted")
 	}
-	cfg.BackupModels = nil
+	cfg.BackupModels, cfg.Worktrees.Root = nil, ""
+	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil || d.cfgMgr.Config().Worktrees.Root != "" {
+		t.Errorf("the folder for worktrees was not cleared: %+v, %v", d.cfgMgr.Config().Worktrees, err)
+	}
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil || len(d.cfgMgr.Config().BackupModels) != 0 {
 		t.Errorf("the list was not cleared: %+v, %v", d.cfgMgr.Config().BackupModels, err)
 	}
