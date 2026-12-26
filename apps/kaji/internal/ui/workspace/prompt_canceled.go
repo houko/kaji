@@ -18,7 +18,7 @@ func promptCanceledRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.
 		Children: []core.Node{
 			theme.Icon(lucide.MessageSquareX, 13, colors.Muted),
 			core.Text{
-				ContentFunc: func() string { return promptCanceledText(cx, itemFn().Item) },
+				ContentFunc: func() string { return PromptCanceledText(cx, itemFn().Item) },
 				Style:       core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1)},
 				StyleFunc:   theme.Colored(colors.Muted),
 			},
@@ -26,7 +26,7 @@ func promptCanceledRow(cx *core.Scope, itemFn func() protocol.TimelineRow) core.
 	}
 }
 
-func promptCanceledText(cx *core.Scope, item protocol.TimelineItem) string {
+func PromptCanceledText(cx *core.Scope, item protocol.TimelineItem) string {
 	if item.Cancel != nil && item.Cancel.Reason != "" {
 		return locales.PromptCanceledByPlugin(cx, item.PluginID, item.Cancel.Reason)
 	}

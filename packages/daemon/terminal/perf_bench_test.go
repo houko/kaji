@@ -319,3 +319,34 @@ func TestManagerSlotArrayAndSubListConsistency(t *testing.T) {
 		t.Fatal("expected slot 3 cleared after Kill")
 	}
 }
+
+func TestAnswerBookScanFastSkipParity(t *testing.T) {
+	stream := []byte(
+		"\x1b[32mgreen\x1b[0m" +
+			"\x1b]2;title\x07" +
+			"\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\" +
+			"\x1b]633;C\x07" +
+			"\x1b[6n" +
+			"\x1b[1;33mwarn\x1b[0m" +
+			"\x1b[?2026$p" +
+			"\x1b]11;?\x07" +
+			"\x1b[c" +
+			"\x1bZ" +
+			"\x1bP+q544e\x1b\\",
+	)
+	want := []string{"cursor", "mode?2026", "color 11", "device", "device", "capability 544E"}
+	for _, chunkSize := range []int{1, 2, 3, 7, 17, len(stream)} {
+		var b answerBook
+		for off := 0; off < len(stream); off += chunkSize {
+			b.scan(stream[off:min(off+chunkSize, len(stream))], nil)
+		}
+		if len(b.open) != len(want) {
+			t.Fatalf("chunkSize=%d open=%d want=%d", chunkSize, len(b.open), len(want))
+		}
+		for i, w := range want {
+			if b.open[i].kind != w {
+				t.Fatalf("chunkSize=%d open[%d]=%q want=%q", chunkSize, i, b.open[i].kind, w)
+			}
+		}
+	}
+}

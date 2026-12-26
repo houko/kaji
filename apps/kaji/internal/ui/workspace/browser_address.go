@@ -7,7 +7,7 @@ import (
 
 // addressBar is the address over the pages. It follows the shown page until the person types in it, and then keeps what they typed until they send it, press Escape or leave.
 type addressBar struct {
-	text   *core.Signal[string]
+	Text   *core.Signal[string]
 	edited *core.Signal[bool]
 	// page is the address of the shown page, untracked.
 	page func() string
@@ -20,8 +20,8 @@ type addressBar struct {
 	listed *core.Signal[bool]
 	chosen *core.Signal[int]
 	width  *core.Signal[core.Points]
-	// touch makes the recent pages tall enough for a finger.
-	touch bool
+	// Touch makes the recent pages tall enough for a finger.
+	Touch bool
 	// tab is the tab whose address was shown last.
 	tab string
 	// focused and hovered say whether the person is at the bar. Some systems take the focus off the field before a press on "Go" or on a recent page is heard, so the mouse resting there counts as well.
@@ -29,19 +29,19 @@ type addressBar struct {
 }
 
 func newAddressBar(cx *core.Scope, first string, page func() string) *addressBar {
-	return &addressBar{text: core.NewSignal(cx, first), edited: core.NewSignal(cx, false), listed: core.NewSignal(cx, false), chosen: core.NewSignal(cx, -1), width: core.NewSignal(cx, core.Points(0)), page: page}
+	return &addressBar{Text: core.NewSignal(cx, first), edited: core.NewSignal(cx, false), listed: core.NewSignal(cx, false), chosen: core.NewSignal(cx, -1), width: core.NewSignal(cx, core.Points(0)), page: page}
 }
 
-// typed is what the person made of the address.
-func (a *addressBar) typed(text string) {
+// Typed is what the person made of the address.
+func (a *addressBar) Typed(text string) {
 	a.edited.Set(true)
-	a.text.Set(text)
+	a.Text.Set(text)
 	a.chosen.Set(-1)
 	a.listed.Set(true)
 }
 
-// submit goes to the recent page the arrow keys are on, else to what was typed.
-func (a *addressBar) submit(text string) {
+// Submit goes to the recent page the arrow keys are on, else to what was typed.
+func (a *addressBar) Submit(text string) {
 	if pages, at := a.pages(), a.chosen.GetUntracked(); a.listed.GetUntracked() && at >= 0 && at < len(pages) {
 		text = pages[at].URL
 	}
@@ -52,7 +52,7 @@ func (a *addressBar) submit(text string) {
 // sent shows the address the shown tab goes to.
 func (a *addressBar) sent(url string) {
 	a.edited.Set(false)
-	a.text.Set(url)
+	a.Text.Set(url)
 }
 
 // follow shows the address of tab's page, which loaded, moved on or came to the front, unless the person is typing over it.
@@ -78,12 +78,12 @@ func (a *addressBar) leave() {
 	}
 	a.edited.Set(false)
 	if url := a.page(); url != "" {
-		a.text.Set(url)
+		a.Text.Set(url)
 	}
 }
 
-// around holds the field and what sends it.
-func (a *addressBar) around(style core.Style, children ...core.Node) core.Node {
+// Around holds the field and what sends it.
+func (a *addressBar) Around(style core.Style, children ...core.Node) core.Node {
 	bar := &core.Ref{}
 	return core.View{
 		Ref:      bar,

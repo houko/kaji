@@ -46,7 +46,7 @@ type swarmInput struct {
 	Model            string       `json:"model,omitempty" jsonschema:"Optional model ID"`
 	ModeID           string       `json:"modeId,omitempty" jsonschema:"Session mode of the workers, at most your own; omitted: your own"`
 	ThinkingOptionID string       `json:"thinkingOptionId,omitempty" jsonschema:"Thinking option ID from list_models"`
-	Canvas           *canvasInput `json:"canvas,omitempty" jsonschema:"Set it to let the workers paint one picture together instead of changing code. Each gets a pointer on your shared canvas, and the user watches all of them live"`
+	Canvas           *canvasInput `json:"canvas,omitempty" jsonschema:"Set it only to let the workers paint one picture together instead of changing code, or to choose the size of your shared canvas for that. Workers have their pointers on the canvas without it"`
 	Retries          *int         `json:"retries,omitempty" jsonschema:"How often a worker that fails goes on by itself, in the same session after a growing pause, before you hear of the error: 0 to 5, 2 when omitted"`
 	MaxCostUSD       float64      `json:"maxCostUsd,omitempty" jsonschema:"Less money for all workers together than the limit in the tool's description. The swarm ends when it is spent"`
 	MaxMinutes       int          `json:"maxMinutes,omitempty" jsonschema:"Fewer minutes of work for the whole swarm than the limit in the tool's description. The swarm ends when they are over"`
@@ -117,7 +117,7 @@ func (s *Server) registerSwarmTool(c *catalog) {
 	limits := fmt.Sprintf(" The user allows up to %d tasks in a swarm and %d workers at once. All workers of a swarm together may cost $%.2f and work for %d minutes; then the swarm ends, running workers are stopped and waiting tasks are dropped. When the work needs more, ask the user to raise the limits; do not start several swarms to get around them.", c.cfg.SwarmTaskCap(), c.cfg.SwarmWorkerCap(), c.cfg.SwarmCostCap(), c.cfg.SwarmMinuteCap())
 	addTool(c, protocol.KajiToolGroupOrchestration, &sdkmcp.Tool{
 		Name:        "swarm",
-		Description: "Split work among several workers that run in parallel, each in its own git worktree and branch off your current commit. Give one task per independent part, be it 3 or 30: Kaji runs as many workers at once as this computer and the connected hosts can carry, starts the next task when there is room, and holds back while they are busy. When all are done you get one message with every worker's last response and branch; branches of workers on other hosts are fetched into your repository. Commit first: workers do not see uncommitted changes. End your turn after calling it, then merge the branches when the message arrives." + limits,
+		Description: "Split work among several workers that run in parallel, each in its own git worktree and branch off your current commit and with a pointer of its own on your shared canvas, where the user sees who is at work. Kaji creates both with the worker and nobody has to ask for them. Give one task per independent part, be it 3 or 30: Kaji runs as many workers at once as this computer and the connected hosts can carry, starts the next task when there is room, and holds back while they are busy. When all are done you get one message with every worker's last response and branch; branches of workers on other hosts are fetched into your repository. Commit first: workers do not see uncommitted changes. End your turn after calling it, then merge the branches when the message arrives." + limits,
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in swarmInput) (*sdkmcp.CallToolResult, any, error) {
 		// A client that stops waiting must not leave half a swarm behind; the results reach the caller by message anyway.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), swarmStartTimeout)
@@ -235,7 +235,8 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 	if !ok {
 		return swarmResult{}, errCallerOnly
 	}
-	if ws, ok := s.callerWorkspace(c); !ok || (ws.ProjectID == "" && in.Canvas == nil) {
+	ws, ok := s.callerWorkspace(c)
+	if !ok || (ws.ProjectID == "" && in.Canvas == nil) {
 		return swarmResult{}, errors.New("a swarm needs a session that works in a project's workspace")
 	}
 	sw := store.Swarm{CallerSessionID: caller.ID, RepoDir: caller.Cwd, Budget: in.Budget.budget(), MaxWorkers: in.MaxWorkers, Canvas: in.Canvas != nil, Retries: in.Retries, MaxCostUSD: in.MaxCostUSD, MaxMinutes: in.MaxMinutes}
@@ -248,8 +249,9 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 		sw.Budget = &def
 	}
 	var base git.SwarmBase
-	if !sw.Canvas {
-		if base, err = s.git.SwarmBase(ctx, caller.Cwd); err != nil {
+	if ws.ProjectID != "" {
+		// Painters go without worktrees where there is no commit to make them from; they change no files.
+		if base, err = s.git.SwarmBase(ctx, caller.Cwd); err != nil && !sw.Canvas {
 			return swarmResult{}, err
 		}
 	}
@@ -279,8 +281,9 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 		}
 	}
 
-	if sw.Canvas {
-		if err := s.openCanvas(c, *in.Canvas); err != nil {
+	if sw.Canvas || s.deps.Canvases != nil {
+		// Every worker has a pointer, so every swarm has a canvas.
+		if err := s.openCanvas(c, cmp.Or(in.Canvas, &canvasInput{})); err != nil {
 			return swarmResult{}, err
 		}
 	}
@@ -318,7 +321,7 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 	if sw.Canvas {
 		res.Guidance += " The message tells what each painter did; look at the picture with canvas_look then. Another swarm with canvas goes on with the same picture, for corrections or details."
 	}
-	if base.Dirty {
+	if base.Dirty && !sw.Canvas {
 		res.Warning = "Your checkout has uncommitted changes, which the workers do not see: they started from baseCommit."
 	}
 	return res, nil

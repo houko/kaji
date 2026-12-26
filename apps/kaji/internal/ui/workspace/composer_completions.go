@@ -86,13 +86,13 @@ type foldQuery struct {
 	anchorLo, anchorHi byte
 }
 
-func newFoldQuery(lowerQuery string) foldQuery {
+func NewFoldQuery(lowerQuery string) foldQuery {
 	fq := foldQuery{q: lowerQuery}
 	if lowerQuery == "" {
 		fq.ascii = true
 		return fq
 	}
-	if !isASCIIString(lowerQuery) {
+	if !IsASCIIString(lowerQuery) {
 		return fq
 	}
 	fq.ascii = true
@@ -119,7 +119,7 @@ func newFoldQuery(lowerQuery string) foldQuery {
 	return fq
 }
 
-func (fq foldQuery) matches(s string) bool {
+func (fq foldQuery) Matches(s string) bool {
 	n := len(fq.q)
 	if n == 0 {
 		return true
@@ -166,7 +166,7 @@ func (fq foldQuery) matches(s string) bool {
 			if j == off {
 				continue
 			}
-			if asciiLowerByte(s[i+j]) != q[j] {
+			if AsciiLowerByte(s[i+j]) != q[j] {
 				matched = false
 				break
 			}
@@ -181,7 +181,7 @@ func (fq foldQuery) matches(s string) bool {
 
 // containsFold reports whether s contains lowerQuery (already lowercased) case-insensitively without allocating for ASCII queries.
 func containsFold(s, lowerQuery string) bool {
-	return newFoldQuery(lowerQuery).matches(s)
+	return NewFoldQuery(lowerQuery).Matches(s)
 }
 
 // match is how well a name answers a query, from not at all to being the same.
@@ -203,7 +203,7 @@ func (fq foldQuery) match(name string) match {
 	switch {
 	case n == 0:
 		return matchElsewhere
-	case !fq.matches(name):
+	case !fq.Matches(name):
 		return matchNone
 	case !fq.startsAt(name, 0):
 		if fq.startsWord(name) {
@@ -235,7 +235,7 @@ func (fq foldQuery) startsWord(s string) bool {
 
 // matchFile grades a file by its name, with or without its extension, and then by its folders.
 func (fq foldQuery) matchFile(f *protocol.FileEntry) match {
-	if !fq.matches(f.Path) {
+	if !fq.Matches(f.Path) {
 		return matchNone
 	}
 	m := fq.match(f.Name)
@@ -270,7 +270,7 @@ func best[T any](list []T, limit int, grade func(*T) match) []T {
 // completions lists the rows the trigger offers for the query typed after it, of each kind the best matches first.
 func completions(trigger, query string, src completionSources) []completion {
 	q := strings.ToLower(query)
-	fq := newFoldQuery(q)
+	fq := NewFoldQuery(q)
 	var out []completion
 	switch trigger {
 	case triggerMention:
@@ -389,8 +389,8 @@ func (c completion) suggestion(cx *core.Scope) chat.Suggestion {
 	return chat.Suggestion{}
 }
 
-// composerTriggers is the composer's "@" list and its lists after "/", "$" and "#". "#" lists nothing without a forge for the workspace's checkout, and choosing one of its rows attaches the item to the prompt instead of inserting text; "/" lists those items too, and the To do cards of the workspace's project boards while a session is on screen, one of which runs in its chat.
-func composerTriggers(cx *core.Scope, app *state.AppState) (func(query string) []chat.Suggestion, []chat.Trigger) {
+// ComposerTriggers is the composer's "@" list and its lists after "/", "$" and "#". "#" lists nothing without a forge for the workspace's checkout, and choosing one of its rows attaches the item to the prompt instead of inserting text; "/" lists those items too, and the To do cards of the workspace's project boards while a session is on screen, one of which runs in its chat.
+func ComposerTriggers(cx *core.Scope, app *state.AppState) (func(query string) []chat.Suggestion, []chat.Trigger) {
 	// shown is what each trigger last listed, so that an accepted row's index finds its item.
 	shown := map[string][]completion{}
 	rows := func(trigger string) func(query string) []chat.Suggestion {

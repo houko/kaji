@@ -83,6 +83,13 @@ func (c *Client) UpdateSessionGoal(ctx context.Context, req protocol.SessionGoal
 	return out.Session, err
 }
 
+// ReportSessionProgress changes what a session says about its progress.
+func (c *Client) ReportSessionProgress(ctx context.Context, req protocol.SessionProgressReport) (protocol.SessionSnapshot, error) {
+	var out protocol.SessionProgressResponse
+	err := c.Call(ctx, protocol.MsgSessionProgressReportReq, req, &out)
+	return out.Session, err
+}
+
 // ClearSessionGoal removes a session's goal.
 func (c *Client) ClearSessionGoal(ctx context.Context, sessionID string) (protocol.SessionSnapshot, error) {
 	var out protocol.SessionGoalResponse

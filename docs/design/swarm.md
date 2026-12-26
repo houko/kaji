@@ -1,6 +1,6 @@
 # Swarm size and shared canvas
 
-A swarm splits work among parallel sessions. This page covers how many run at once, and how they paint one picture together with a pointer each while people watch.
+A swarm splits work among parallel sessions. Every worker gets a git worktree and a pointer on a shared canvas with it; nobody has to ask for them. This page covers how many run at once, and how they paint one picture together while people watch.
 
 ## How large a swarm is
 
@@ -47,6 +47,17 @@ The lead can give one swarm less with `maxCostUsd` and `maxMinutes`, never more.
 - **Time** counts once however many workers run. It stands still while no worker is at work, while all of them wait for the user's answer, and while the computer sleeps. What a worker on another host waits for is not known, so its waiting counts.
 - A host that cannot be reached for 2 minutes after the stop is given up. Its worker may still be at work there, and the message says so.
 
+## What every worker gets
+
+Kaji creates both when it starts the worker, before the `swarm` tool returns.
+
+| | Where | Until |
+| --- | --- | --- |
+| A worktree on a branch of its own, off the lead's commit | On the worker's host | Workspace cleanup or the user removes it. |
+| A pointer with its name and color | On the lead's canvas, also for a worker on another host | The worker rests. It comes back when the worker goes on. |
+
+Painters of a lead outside of a repository, or in one without commits, have no worktree and work in the lead's workspace. They change no files.
+
 ## What a task may ask for
 
 | Field of a task | Meaning |
@@ -74,7 +85,7 @@ Clients use `swarm.status.request` and `swarm.events.request`, which need the sa
 
 ## Canvas
 
-With `canvas` in the call, the workers of a swarm paint one picture instead of changing code. The operating system has one pointer, so workers never touch it. A board in the lead's daemon has a pointer per worker and moves them all on one clock.
+Every swarm has a canvas with a pointer per worker. With `canvas` in the call, the workers paint one picture on it instead of changing code. The operating system has one pointer, so workers never touch it. A board in the lead's daemon has a pointer per worker and moves them all on one clock.
 
 | Part | Role |
 | --- | --- |
@@ -87,7 +98,7 @@ With `canvas` in the call, the workers of a swarm paint one picture instead of c
 
 **Layers instead of turns.** Every stroke has a layer from 0 to 9, so a slow background painter never covers the work of a faster one, and nobody waits.
 
-**Pointers come and go with the workers.** A pointer appears with a worker's first stroke and leaves once the worker is done and everything is drawn. When the worker was stopped, failed or was deleted it leaves at once, without what it still had to draw. That holds also when the user sends it more work after its swarm has ended. Colors and starting places are spread evenly for any number.
+**Pointers come and go with the workers.** A pointer appears when a worker starts, rests at the bottom until its first stroke, and leaves once the worker is done and everything is drawn. When the worker was stopped, failed or was deleted it leaves at once, without what it still had to draw. When it goes on, after an error, a restart or a message of the user, the same pointer comes back, also after its swarm has ended. Colors and starting places are spread evenly for any number.
 
 A painter waits for its model and its pointer most of the time. It counts as a quarter of a core and 512 MB.
 
@@ -95,13 +106,13 @@ A painter waits for its model and its pointer most of the time. It counts as a q
 
 ## From the daemon to the app
 
-A client that shows the canvas sends `canvas.watch.request` with the lead's session ID and gets `canvas.frame` events until it unwatches or disconnects. Nobody else gets them. When a client's link is slow its frames wait; if it falls 5 seconds behind it gets the whole picture again instead of a backlog. The label `kaji.canvas` on the lead and its painters names the lead, so clients know from the session list where a canvas is.
+A client that shows the canvas sends `canvas.watch.request` with the lead's session ID and gets `canvas.frame` events until it unwatches or disconnects. Nobody else gets them. When a client's link is slow its frames wait; if it falls 5 seconds behind it gets the whole picture again instead of a backlog. The label `kaji.canvas` on the lead and its workers names the lead, so clients know from the session list where a canvas is. `kaji.painter` marks the workers that only paint.
 
-The app draws natively in a workspace tab. It runs 120 ms behind and glides between frames. The list beside the picture names the painters at work, and a press opens a painter's chat.
+The app draws natively in a workspace tab. It runs 120 ms behind and glides between frames. The list beside the picture names the workers at work, and a press opens the chat of one on this host.
 
 ## Limits
 
-- Painters run on the lead's computer only. Workers on other hosts would need a way to call the lead's board, and host links go one way.
+- Painters run on the lead's computer only. The pointer of a worker on another host shows that it is at work but cannot draw, which would need a way to call the lead's board, and host links go one way.
 - Models place strokes roughly. Expect a naive style, and let the lead plan a second round.
 - How well real models paint together has not been tried. The demo provider proves the path from the tool to the screen, not the art.
 

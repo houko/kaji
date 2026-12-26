@@ -65,6 +65,7 @@ func connectShort(t *testing.T, handlers EventHandlers, wrap func(net.Conn) net.
 			if err != nil {
 				return nil, err
 			}
+			relay.KeepReadBuffer(conn)
 			return wrap(conn), nil
 		}
 		return dialWebSocket(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), "", &websocket.DialOptions{HTTPClient: &http.Client{Transport: &http.Transport{DialContext: dial}}})

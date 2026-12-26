@@ -28,6 +28,12 @@ type CloudProjectConfig struct {
 	Image string `yaml:"image,omitempty"`
 }
 
+// The defaults of AWS, which the pool shares.
+const (
+	DefaultAWSRegion       = "ap-northeast-1"
+	DefaultAWSInstanceType = "t3.large"
+)
+
 // CloudProviderIDs are the providers that DaemonConfig.Cloud can hold.
 var CloudProviderIDs = []string{"aws", "gcp", "azure", "aliyun", "tencent", "volcengine"}
 

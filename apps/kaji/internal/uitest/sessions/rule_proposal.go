@@ -65,7 +65,13 @@ func seedRuleHome(t *testing.T) string {
 	return home
 }
 
-// RuleProposal covers the rules a session offers for its project: one is reviewed and adopted, the other declined, and only the adopted one is among the rules.
+// An earlier version of the app kept the adopted rules itself.
+const (
+	oldRule  = "Write amounts in cents."
+	oldRules = `{"version":0,"value":{"Rules":[{"ID":"old-1","Source":"local/se-old#4","Scope":"project","Body":"` + oldRule + `","Version":2,"Host":"local","Project":"proj-shop","Disabled":false}],"Suggestions":null}}`
+)
+
+// RuleProposal covers the rules a session offers for its project: one is reviewed and adopted, the other declined, and only the adopted one is among the rules. The host keeps them, with those the app kept itself before, and gives them to a session that another client starts.
 func RuleProposal(t *testing.T) {
 	d, err := server.Start(server.Options{HomeDir: seedRuleHome(t), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
@@ -82,9 +88,22 @@ func RuleProposal(t *testing.T) {
 		}
 		return len(a.RuleProposals)
 	}
+	rules := func() map[string]protocol.StoredRule {
+		list, err := cl.ListRules(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]protocol.StoredRule{}
+		for _, r := range list {
+			if !r.Deleted {
+				out[r.Body] = r
+			}
+		}
+		return out
+	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
+	}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(map[string]string{"kaji.task.rules": oldRules}))
 	app.WaitFor("id:ws-row-ws-orders", 5*time.Second)
 	app.Press("id:ws-row-ws-orders")
 	app.WaitFor("id:rule-proposal-text", 5*time.Second)
@@ -104,6 +123,10 @@ func RuleProposal(t *testing.T) {
 	app.Press("id:rule-adopt")
 	app.WaitForGone("id:rule-body", 5*time.Second)
 	app.WaitUntil(5*time.Second, func() bool { return left() == 1 })
+	app.WaitUntil(5*time.Second, func() bool { return len(rules()) == 2 })
+	if old, adopted := rules()[oldRule], rules()[proposedRule]; old.ID != "old-1" || old.Version != 2 || old.ProjectID != "proj-shop" || adopted.ProjectID != "proj-shop" || adopted.Reason == "" {
+		t.Fatalf("the host keeps %+v and %+v", old, adopted)
+	}
 
 	app.WaitFor("text:Orders are exported in UTC.", 5*time.Second)
 	app.Press("id:rule-proposal-decline")
@@ -122,4 +145,35 @@ func RuleProposal(t *testing.T) {
 	}
 	app.Settle()
 	app.Screenshot("rule-proposal/settings")
+
+	app.ScrollIntoView("id:settings-rule-new")
+	app.Press("id:settings-rule-new")
+	app.WaitFor("id:rule-editor-body", 3*time.Second)
+	if app.Enabled("id:rule-editor-save") {
+		t.Fatal("an empty rule can be saved")
+	}
+	app.Type("id:rule-editor-body", "Never push to main.")
+	app.Settle()
+	app.Screenshot("rule-proposal/editor")
+	app.Press("id:rule-editor-save")
+	app.WaitForGone("id:rule-editor-body", 3*time.Second)
+	app.WaitUntil(5*time.Second, func() bool { return rules()["Never push to main."].Scope == protocol.RuleScopeHost })
+	id := rules()["Never push to main."].ID
+
+	app.ScrollIntoView("id:settings-rule-on-" + id)
+	app.Press("id:settings-rule-on-" + id)
+	app.WaitUntil(5*time.Second, func() bool { return rules()["Never push to main."].Disabled })
+	app.Press("id:settings-rule-delete-" + id)
+	app.WaitFor("id:settings-rule-delete-go", 3*time.Second)
+	app.Press("id:settings-rule-delete-go")
+	app.WaitForGone("id:settings-rule-"+id, 5*time.Second)
+	app.WaitUntil(5*time.Second, func() bool { return len(rules()) == 2 })
+
+	other, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: "ws-orders", Config: protocol.SessionConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(other.Rules) != 2 {
+		t.Fatalf("a session of another client got the rules %+v", other.Rules)
+	}
 }
