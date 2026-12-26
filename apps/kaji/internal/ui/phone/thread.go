@@ -52,11 +52,19 @@ type ThreadRow struct {
 	Menu  []core.Node
 	// Unlined leaves out the hairline, under the last row.
 	Unlined func() bool
+	// Shown marks the conversation that stands beside the list.
+	Shown   func() bool
 	OnPress func()
 }
 
 func (r ThreadRow) Render(cx *core.Scope) core.Node {
 	colors := ColorsOf(cx)
+	ground := func() core.Color {
+		if r.Shown != nil && r.Shown() {
+			return colors.Surface()
+		}
+		return colors.Background()
+	}
 	menu := core.NewSignal(cx, false)
 	row := r.line(cx, func() {
 		if len(r.Menu) > 0 {
@@ -64,7 +72,7 @@ func (r ThreadRow) Render(cx *core.Scope) core.Node {
 		}
 	})
 	if r.Swipe != nil {
-		row = base.SwipeActions{Group: r.Group, FullSwipeDisabled: true, NoContextMenu: true, ActionWidth: 78, Child: row, ContentStyleFunc: theme.Filled(colors.Background),
+		row = base.SwipeActions{Group: r.Group, FullSwipeDisabled: true, NoContextMenu: true, ActionWidth: 78, Child: row, ContentStyleFunc: theme.Filled(ground),
 			TrailingFunc: func() []base.SwipeAction {
 				acts := r.Swipe()
 				out := make([]base.SwipeAction, len(acts))
