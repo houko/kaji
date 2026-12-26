@@ -21,6 +21,7 @@ Agents you manage are now called sessions.
 - `kaji open` on a folder that is already open goes back to its workspace instead of adding another one.
 - MCP servers that ask for a sign-in can be signed in to, in Settings > MCP servers or with `kaji mcp login`; the host keeps and renews the sign-in, and sessions never see it.
 - Pictures you attach show as thumbnails in the composer as well, and open in full.
+- Settings > Daemon takes a proxy that sessions, terminals and Kaji itself reach the internet through; its password stays sealed on the host.
 - Workspaces at work keep their places in the sidebar and on Home: the one that started last is on top.
 - Turning off "Press Enter to send" in Settings takes effect: Return starts a new line in every composer of the desktop app, and Command+Return or Ctrl+Return sends.
 - Command+Return and Ctrl+Return deny an open permission request with the text as the reason, like Return, instead of sending the text as a message.
@@ -47,10 +48,12 @@ Agents you manage are now called sessions.
 - On a Mac you reach over SSH, agents find the login they keep in the keychain, as long as somebody is logged in at that Mac.
 - Workspace cleanup recognises work that was squash or rebase merged, and removes its worktree and branch instead of keeping them for review.
 - An issue in the PR tab's list goes on the project's board with one press, as a card that links back to it; `kaji board add --issue` does the same, and an issue that is on the board already is not added twice.
+- The computer no longer turns off its screen and locks itself while you only watch it over remote desktop.
 - A worktree that holds another repository with changes or commits that are nowhere else is no longer removed without asking, also when that repository lies in an ignored folder.
 - The "Orbit arcade" model can be built with newer versions of Kiln too.
 - In a workspace on a plain folder you choose which of its git repositories Changes, Git and the header work with, and each action stays in the repository it was started in.
 - The new Deploy tab deploys a workspace to Kubernetes, Fly.io, Railway or your own Docker server, and shows every change before it is made.
+- Settings > Providers says which agents have a newer version, also those installed with npm, Homebrew, uv or pipx, and updates them all with one press; `kaji provider update --all` does the same.
 - Sessions that start at the same moment no longer fail because git was still adding the worktree of another one.
 - Token counts now cover every request of a turn and list cached input on its own, so the token budgets of goals and child sessions count what the agent really used; budgets of Codex sessions run out sooner than before.
 - A shortcut you choose in Settings > Shortcuts opens a small panel over any app to start a task, without leaving what you are doing.
@@ -84,6 +87,7 @@ Agents you manage are now called sessions.
 - Pages and HTML previews that set no background of their own are readable in the dark theme, as they stand on white like in any browser.
 - A file that could not be uploaded stays with your message, where you can try again or remove it, and the message no longer leaves without it.
 - On phones, a conversation also shows where it stands after a break, a rule it proposes for the project and in your language when it tries again, and "Always allow" can cover one command instead of the whole tool.
+- New worktrees can go to a folder you choose, also on another disk, instead of beside their repository: Settings > Worktrees & cleanup, or `kaji daemon config set worktrees.root`.
 - A turn that makes the same call 20 times in a row with the same result is stopped instead of running on; `turn_repeat_calls` in the daemon's settings changes the number, and 0 turns it off.
 - "Send later" in the Send menu keeps a message and sends it to the session at the time you choose, even with the app closed; `kaji session later` does the same on the command line.
 - Appearance has a code font for files, diffs, code in replies and terminals, and a wide or full width for conversations; the file editor now also follows the code size.

@@ -3195,6 +3195,16 @@ providerEnabled:
   message: "有効"
 providerDisabledBadge:
   message: "無効"
+agentUpdateRunning:
+  message: "{name} を更新中"
+agentUpdatesAvailable:
+  message: "{count, plural, other {# 件のエージェントに新しいバージョンがあります}}"
+agentUpdateAll:
+  message: "すべて更新"
+agentUpdatesDone:
+  message: "更新しました: {names}"
+agentUpdatesBusy:
+  message: "セッションが使用中のため更新していません: {names}"
 providerUpdateBadge:
   message: "更新あり"
 providerUpdateAvailable:
@@ -4007,6 +4017,10 @@ settingsTerminalHooks:
   message: ターミナルエージェントフック
 settingsTerminalHooksDetail:
   message: ターミナルで動く Claude Code・Codex・OpenCode の状態と通知を表示します。各設定ファイルにフックをインストールします。
+settingsWorktreeFolder:
+  message: 新しいワークツリーの保存先
+settingsWorktreeFolderDefault:
+  message: リポジトリの隣
 settingsCleanupTitle:
   message: ワークスペースのクリーンアップ
 settingsCleanupMerged:
@@ -4229,6 +4243,14 @@ daemonKeepRunning:
   message: "終了後も実行を続ける"
 daemonKeepRunningDetail:
   message: "Kaji を閉じてもセッションが動き続けます"
+settingsProxy:
+  message: "プロキシ"
+settingsProxyDetail:
+  message: "このホストのセッション、ターミナル、Kaji はこのプロキシを通してインターネットに接続します。"
+settingsProxyPasswordSaved:
+  message: "パスワードはホストに保存されています。"
+settingsProxyBypass:
+  message: "直接接続するホスト"
 settingsHostPressure:
   message: "リソース警告"
 settingsHostPressureDetail:
