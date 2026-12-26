@@ -33,10 +33,16 @@ type DiffStackHooks struct {
 	commit *commitStack
 	// version shows the whole text of a file as the diff has it.
 	version func(f protocol.CheckoutDiffFile)
+	// heights are the heights of the diffs built so far: one that is built again, as the list of a large change does when it comes back into view, starts at the height it had and moves nothing.
+	heights map[diffSectionKey]core.Points
 }
 
 // ScrollTop scrolls the stack back to its first file.
 func (h DiffStackHooks) ScrollTop() {
+	if _, list := h.Nav.Stack.ListPosition(); list {
+		h.Nav.Stack.ScrollToIndex(0, true)
+		return
+	}
 	h.Top.RevealBox(core.Bounds{Size: core.Size{Width: 1, Height: 1}}, core.RevealOptions{Vertical: core.ScrollAlignStart, Animated: true})
 }
 

@@ -152,7 +152,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 				app.SelectedDiffPath.Set(m.Path)
 				selectedLines.Set(&workspace.DiffNoteDraft{Path: m.Path, Side: m.Side, Start: m.Line, End: m.Line})
 			}
-			return ok
+			return ok || nav.Far(step)
 		case "review.comment":
 			cx.Untrack(func() {
 				if _, writing := draft(); !writing {
