@@ -88,13 +88,49 @@ func TestSplitSendWaitsForItsUpload(t *testing.T) {
 	q.drainUntil(t, "the file", func() bool { return len(s.SplitAttachments.GetUntracked()) == 1 })
 }
 
-func TestAnUploadThatEndsBadlyLetsTheMessageGo(t *testing.T) {
+func TestAFailedUploadHoldsTheMessageUntilItIsSentAgainOrRemoved(t *testing.T) {
+	s, d, q := newPromptTestState(t)
+	s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Cwd: "/work"}})
+	toasts := countToasts(s)
+	failed := func() bool { up := s.Chat.Uploads(); return len(up) == 1 && up[0].Error != "" }
+	s.AttachBytes("photo.png", "image/png", []byte("png"))
+	d.upload(t, "disk full")
+	q.drainUntil(t, "the failure", failed)
+	if toasts() != 1 {
+		t.Fatal("nothing says that the photo did not arrive")
+	}
+	s.ComposerDraft.Set("fix this layout")
+	s.SendPrompt("fix this layout")
+	d.sentNothing(t)
+	if toasts() != 2 || s.ComposerDraft.GetUntracked() != "fix this layout" {
+		t.Fatal("nothing says that the message waits for the photo")
+	}
+
+	id := s.Chat.Uploads()[0].ID
+	s.Chat.RetryUpload(id)
+	if up := s.Chat.Uploads(); len(up) != 1 || up[0].ID != id || up[0].Error != "" {
+		t.Fatalf("after trying again: %+v", up)
+	}
+	// Pressed twice, it goes out once.
+	s.Chat.RetryUpload(id)
+	d.upload(t, "still full")
+	q.drainUntil(t, "the second failure", failed)
+	s.Chat.RetryUpload(id)
+	d.upload(t, "")
+	q.drainUntil(t, "the photo", func() bool { return len(s.PendingAttachments.GetUntracked()) == 1 })
+	if n := len(s.Chat.Uploads()); n != 0 {
+		t.Fatalf("%d uploads are left", n)
+	}
+}
+
+func TestAnUploadTakenBackDoesNotCome(t *testing.T) {
 	s, d, q := newPromptTestState(t)
 	s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Cwd: "/work"}})
 	toasts := countToasts(s)
 	s.AttachBytes("photo.png", "image/png", []byte("png"))
 	d.upload(t, "disk full")
 	q.drainUntil(t, "the failure", func() bool { return toasts() == 1 })
+	s.Chat.CancelUpload(s.Chat.Uploads()[0].ID)
 
 	// One taken back does not come after all.
 	s.AttachBytes("photo.png", "image/png", []byte("png"))
@@ -117,5 +153,26 @@ func TestAPhotoTakenOfflineIsNotDroppedInSilence(t *testing.T) {
 	s.AttachBytes("photo.png", "image/png", []byte("png"))
 	if toasts() != 1 {
 		t.Fatal("the photo is gone and nothing says so")
+	}
+	if up := s.Chat.Uploads(); len(up) != 1 || up[0].Error == "" {
+		t.Fatalf("the photo does not wait to be sent again: %+v", up)
+	}
+}
+
+func TestStashWaitsForTheUpload(t *testing.T) {
+	s, d, q := newPromptTestState(t)
+	s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Cwd: "/work"}})
+	s.ComposerDraft.Set("fix this layout")
+	s.AttachBytes("photo.png", "image/png", []byte("png"))
+	if s.Chat.StashComposer() || s.ComposerDraft.GetUntracked() != "fix this layout" {
+		t.Fatal("the prompt went into the stash without its photo")
+	}
+	d.upload(t, "")
+	q.drainUntil(t, "the photo", func() bool { return len(s.PendingAttachments.GetUntracked()) == 1 })
+	if !s.Chat.StashComposer() {
+		t.Fatal("the prompt cannot be stashed once the photo is there")
+	}
+	if e := s.Chat.stashUntracked(); len(e) != 1 || len(e[0].Attachments) != 1 {
+		t.Fatalf("stashed %+v", e)
 	}
 }

@@ -30,6 +30,9 @@ type WorkspaceLayout struct {
 // workspaceSession is everything a workspace shows while the app runs, kept when the user switches away so its unsaved editor tabs, composer draft and panes come back as they were.
 type workspaceLayoutState struct {
 	layout          WorkspaceLayout
+	layoutStored    bool
+	layoutHost      string
+	layoutKey       string
 	openFiles       []OpenFileTab
 	openFilePath    string
 	openFileLang    string
@@ -80,7 +83,10 @@ func (sh *ShellUIState) watchLayout(cx *core.Scope) {
 }
 
 func (sh *ShellUIState) storeLayout(wsID string, l WorkspaceLayout) {
-	key := sh.layoutKey(wsID)
+	sh.storeLayoutWithKey(sh.layoutKey(wsID), l)
+}
+
+func (sh *ShellUIState) storeLayoutWithKey(key string, l WorkspaceLayout) {
 	cur := core.Untracked(sh.app.Scope, sh.WorkspaceLayouts.Get)
 	if old, ok := cur[key]; ok && sameLayout(old, l) {
 		return
@@ -152,12 +158,29 @@ func (sh *ShellUIState) saveWorkspaceSession(wsID string) {
 		attCopy = append([]protocol.SessionAttachment(nil), att...)
 	}
 	sess := sh.sessions[wsID]
+	var prevLayout WorkspaceLayout
+	var prevStored bool
+	var prevHost, prevKey string
 	if sess == nil {
 		sess = &workspaceLayoutState{}
 		sh.sessions[wsID] = sess
+	} else {
+		prevLayout = sess.layout
+		prevStored = sess.layoutStored
+		prevHost = sess.layoutHost
+		prevKey = sess.layoutKey
+	}
+	host := app.ActiveHostID.GetUntracked()
+	if !prevStored || prevHost != host {
+		prevKey = host + ":" + wsID
+		prevHost = host
+		prevStored = false
 	}
 	*sess = workspaceLayoutState{
 		layout:          layout,
+		layoutStored:    prevStored,
+		layoutHost:      prevHost,
+		layoutKey:       prevKey,
 		openFiles:       openFilesCopy,
 		openFilePath:    app.OpenFilePath.GetUntracked(),
 		openFileLang:    app.OpenFileLang.GetUntracked(),
@@ -169,8 +192,9 @@ func (sh *ShellUIState) saveWorkspaceSession(wsID string) {
 		draft:           app.ComposerDraft.GetUntracked(),
 		sessionID:       app.SelectedSessionID.GetUntracked(),
 	}
-	if !sh.pendingRestore[wsID] {
-		sh.storeLayout(wsID, layout)
+	if !sh.pendingRestore[wsID] && (!prevStored || !sameLayout(prevLayout, layout)) {
+		sh.storeLayoutWithKey(prevKey, layout)
+		sess.layoutStored = true
 	}
 }
 
@@ -347,7 +371,7 @@ func (sh *ShellUIState) preferredSession(wsID string) string {
 // ToolPane reports whether the workspace shows k as a closable tab once opened.
 func ToolPane(k PaneKind) bool {
 	switch k {
-	case PaneDesign, PaneDiff, PaneGit, PaneTerminal, PaneEditor, PaneBrowser, PaneScripts, PaneRepository, PaneCanvas:
+	case PaneDesign, PaneDiff, PaneGit, PaneTerminal, PaneEditor, PaneBrowser, PaneScripts, PaneRepository, PaneDeploy, PaneCanvas:
 		return true
 	}
 	return false

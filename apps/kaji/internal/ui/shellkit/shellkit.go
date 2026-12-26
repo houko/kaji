@@ -513,6 +513,36 @@ var WorkspacePanes = []state.PaneKind{
 	state.PaneTerminal, state.PaneEditor, state.PaneBrowser, state.PaneScripts,
 }
 
+// PaneIconAndLabel returns the resolved icon and localized name for k directly without allocating closures.
+func PaneIconAndLabel(cx *core.Scope, k state.PaneKind) (*core.SVG, string) {
+	switch k {
+	case state.PaneTerminal:
+		return lucide.Terminal(), locales.PaneTerminal(cx)
+	case state.PaneEditor:
+		return lucide.FileCode(), locales.PaneEditor(cx)
+	case state.PaneDiff:
+		return lucide.GitCompare(), locales.PaneDiff(cx)
+	case state.PaneGit:
+		return lucide.GitBranch(), locales.PaneGit(cx)
+	case state.PaneBrowser:
+		return lucide.Globe(), locales.PaneBrowser(cx)
+	case state.PaneScripts:
+		return lucide.Play(), locales.PaneScripts(cx)
+	case state.PaneDesign:
+		return lucide.PencilRuler(), locales.PaneDesign(cx)
+	case state.PaneRepository:
+		return lucide.GitGraph(), locales.PaneRepository(cx)
+	case state.PaneCanvas:
+		return lucide.Palette(), locales.PaneCanvas(cx)
+	case state.PaneSideChat:
+		return lucide.MessagesSquare(), locales.SideChatTitle(cx)
+	case state.PaneSessionChat:
+		return lucide.Columns2(), locales.SessionSplitOpen(cx)
+	default:
+		return lucide.MessageSquare(), locales.PaneChat(cx)
+	}
+}
+
 // PaneMeta keeps the same icon and localized name across tabs, menus and the command center.
 func PaneMeta(cx *core.Scope, k state.PaneKind) (func() *core.SVG, func() string) {
 	switch k {
@@ -532,6 +562,8 @@ func PaneMeta(cx *core.Scope, k state.PaneKind) (func() *core.SVG, func() string
 		return lucide.PencilRuler, func() string { return locales.PaneDesign(cx) }
 	case state.PaneRepository:
 		return lucide.GitGraph, func() string { return locales.PaneRepository(cx) }
+	case state.PaneDeploy:
+		return lucide.CloudUpload, func() string { return locales.PaneDeploy(cx) }
 	case state.PaneCanvas:
 		return lucide.Palette, func() string { return locales.PaneCanvas(cx) }
 	case state.PaneSideChat:

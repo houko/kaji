@@ -268,6 +268,13 @@ func TestPlainMarkdownParityWithRegex(t *testing.T) {
 		"> ---",
 		"# > heading before quote",
 		"Unicode Café 日本語 **太字** [リンク](https://example.jp)",
+		"-\n    # not a heading after list newline",
+		"###   \n> quoted after heading newline",
+		"* \n   ---",
+		"-   \n\n- second",
+		"[![alt](img.png)](https://example.com)",
+		"Pure ASCII with trailing space   ",
+		"Pure ASCII clean",
 	}
 	for i, tc := range cases {
 		got := PlainMarkdown(tc)

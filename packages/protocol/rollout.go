@@ -1,0 +1,62 @@
+package protocol
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/url"
+	"slices"
+	"strings"
+)
+
+// Rollout targets: how a build of `kaji rollout` gets to the nodes.
+const (
+	RolloutSSH    = "ssh"    // each node receives it over its SSH connection
+	RolloutR2     = "r2"     // the nodes download it from a Cloudflare R2 bucket
+	RolloutGitHub = "github" // the nodes download it from a GitHub release
+)
+
+// RolloutTargets lists every rollout target.
+var RolloutTargets = []string{RolloutSSH, RolloutR2, RolloutGitHub}
+
+// RolloutConfig says where `kaji rollout` puts its builds. It holds no credentials.
+type RolloutConfig struct {
+	// Target is one of RolloutTargets; empty means RolloutSSH.
+	Target string              `yaml:"target,omitempty"`
+	R2     RolloutR2Config     `yaml:"r2,omitempty"`
+	GitHub RolloutGitHubConfig `yaml:"github,omitempty"`
+}
+
+// RolloutR2Config names a bucket. It can stay private: the nodes get links that expire.
+type RolloutR2Config struct {
+	// Endpoint is the S3 API address of the account, https://<account id>.r2.cloudflarestorage.com.
+	Endpoint string `yaml:"endpoint,omitempty"`
+	Bucket   string `yaml:"bucket,omitempty"`
+	// Prefix is the folder of the builds in the bucket; "kaji-rollout" when empty.
+	Prefix string `yaml:"prefix,omitempty"`
+}
+
+// RolloutGitHubConfig names the repository whose releases hold the builds.
+type RolloutGitHubConfig struct {
+	// Repo is owner/name; empty means the repository that is followed.
+	Repo string `yaml:"repo,omitempty"`
+}
+
+// Validate rejects values that can never work. What is only missing is reported when the target is used, because `kaji daemon config set` sets one key at a time.
+func (c RolloutConfig) Validate() error {
+	if c.Target != "" && !slices.Contains(RolloutTargets, c.Target) {
+		return fmt.Errorf("unknown rollout.target %q (expected %s)", c.Target, strings.Join(RolloutTargets, ", "))
+	}
+	if c.R2.Endpoint != "" {
+		u, err := url.Parse(c.R2.Endpoint)
+		if err != nil || u.Host == "" || u.User != nil || strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(u.Hostname())) {
+			return errors.New("rollout.r2.endpoint must be like https://<account id>.r2.cloudflarestorage.com, without the bucket")
+		}
+	}
+	return nil
+}
+
+func isLoopback(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || ip != nil && ip.IsLoopback()
+}

@@ -278,6 +278,8 @@ func runFakeACPServer() {
 }
 
 func runFakePiRPCServer() {
+	// The stats count the session's earlier turns too.
+	tokens := map[string]any{"input": 2000, "output": 600, "cacheRead": 700, "cacheWrite": 0}
 	enc := json.NewEncoder(os.Stdout)
 	sc := bufio.NewScanner(os.Stdin)
 	for sc.Scan() {
@@ -309,6 +311,7 @@ func runFakePiRPCServer() {
 		case "set_model", "set_thinking_level", "abort":
 			_ = enc.Encode(map[string]any{"id": id, "type": "response", "command": typ, "success": true})
 		case "prompt":
+			tokens = map[string]any{"input": 2100, "output": 645, "cacheRead": 1500, "cacheWrite": 20}
 			_ = enc.Encode(map[string]any{"id": id, "type": "response", "command": "prompt", "success": true})
 			_ = enc.Encode(map[string]any{
 				"type":                  "message_update",
@@ -332,7 +335,7 @@ func runFakePiRPCServer() {
 		case "get_session_stats":
 			_ = enc.Encode(map[string]any{
 				"id": id, "type": "response", "command": "get_session_stats", "success": true,
-				"data": map[string]any{"tokens": map[string]any{"input": 120, "output": 45}, "cost": 0.0021, "contextUsage": map[string]any{"contextWindow": 200000, "tokens": 31000}},
+				"data": map[string]any{"tokens": tokens, "cost": 0.0021, "contextUsage": map[string]any{"contextWindow": 200000, "tokens": 31000}},
 			})
 		case "compact":
 			// The context held before echoes whether the instructions arrived, so the test can see them.
@@ -393,7 +396,7 @@ func runFakeClaudeCLI() {
 		"type":           "result",
 		"session_id":     "claude-sess-99",
 		"total_cost_usd": 0.015,
-		"usage":          map[string]any{"input_tokens": 500, "output_tokens": 200},
+		"usage":          map[string]any{"input_tokens": 100, "cache_creation_input_tokens": 400, "cache_read_input_tokens": 9000, "output_tokens": 200},
 	})
 }
 
@@ -409,7 +412,7 @@ func runFakeCodexCLI() {
 	_ = enc.Encode(map[string]any{"type": "item.completed", "item": map[string]any{"id": "r1", "type": "reasoning", "text": "codex-thought"}})
 	_ = enc.Encode(map[string]any{"type": "item.completed", "item": map[string]any{"id": "c1", "type": "command_execution", "command": "go test", "aggregated_output": "PASS", "exit_code": 0}})
 	_ = enc.Encode(map[string]any{"type": "item.completed", "item": map[string]any{"id": "m1", "type": "agent_message", "text": fmt.Sprintf("codex-ok resume=%v effort=%v", hasResume, hasEffort)}})
-	_ = enc.Encode(map[string]any{"type": "turn.completed", "usage": map[string]any{"input_tokens": 300, "output_tokens": 90}})
+	_ = enc.Encode(map[string]any{"type": "turn.completed", "usage": map[string]any{"input_tokens": 1300, "cached_input_tokens": 1000, "output_tokens": 90}})
 }
 
 // runFakeCodexAppServer plays a Codex app-server turn that asks for a permission and a question; with awaitSteer it completes the turn only once a turn/steer has arrived, as the client forwards steers concurrently with its replies.
@@ -646,7 +649,7 @@ func TestPiRPCProviderRoundTrip(t *testing.T) {
 	if res.Persistence == nil || res.Persistence.ProviderSessionID != "/tmp/pi-42.jsonl" {
 		t.Fatalf("unexpected Pi persistence: %+v", res.Persistence)
 	}
-	if res.Usage == nil || res.Usage.InputTokens != 120 || res.Usage.OutputTokens != 45 {
+	if res.Usage == nil || res.Usage.InputTokens != 120 || res.Usage.CachedInputTokens != 800 || res.Usage.OutputTokens != 45 {
 		t.Fatalf("unexpected Pi usage: %+v", res.Usage)
 	}
 }
@@ -671,7 +674,7 @@ func TestClaudeCodexProviders(t *testing.T) {
 	if !strings.Contains(clSink.assistant, "claude-ok effort=true sys=true mcp=true") {
 		t.Fatalf("unexpected Claude output: %q", clSink.assistant)
 	}
-	if clRes.Usage == nil || clRes.Usage.InputTokens != 500 || clRes.Persistence.ProviderSessionID != "claude-sess-99" {
+	if clRes.Usage == nil || clRes.Usage.InputTokens != 500 || clRes.Usage.CachedInputTokens != 9000 || clRes.Persistence.ProviderSessionID != "claude-sess-99" {
 		t.Fatalf("unexpected Claude result: %+v", clRes)
 	}
 
@@ -691,7 +694,7 @@ func TestClaudeCodexProviders(t *testing.T) {
 	if !strings.Contains(cxSink.assistant, "codex-ok resume=true effort=true") {
 		t.Fatalf("unexpected Codex output: %q", cxSink.assistant)
 	}
-	if cxRes.Usage == nil || cxRes.Usage.InputTokens != 300 || cxSink.tools["c1"] != protocol.ToolCallCompleted {
+	if cxRes.Usage == nil || cxRes.Usage.InputTokens != 300 || cxRes.Usage.CachedInputTokens != 1000 || cxSink.tools["c1"] != protocol.ToolCallCompleted {
 		t.Fatalf("unexpected Codex result: %+v tools=%+v", cxRes, cxSink.tools)
 	}
 }
@@ -730,7 +733,7 @@ func TestCodexAppServerInteractiveApprovalAndQuestion(t *testing.T) {
 	if !askedPerm || !askedQ {
 		t.Fatalf("expected both permission (%v) and question (%v) callbacks", askedPerm, askedQ)
 	}
-	if sink.assistant != "codex-app-ok decision=acceptForSession answer=Staging" {
+	if sink.assistant != "codex-app-ok decision=accept answer=Staging" {
 		t.Fatalf("unexpected codex app-server output: %q", sink.assistant)
 	}
 	if sink.reasoning != "app-server-reasoning" {

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -32,6 +33,8 @@ type Store struct {
 	wsSeq      int64
 	sessionSeq int64
 	labelSeq   int64
+	// profileChanges counts the writes to session_profiles (see ProfileChanges).
+	profileChanges atomic.Uint64
 	// searchFTS is set when SQLite offers the FTS5 trigram index the session search uses (see search_index.go).
 	searchFTS bool
 	// toldUnreadable holds the rows already logged as unreadable (see damage.go).
@@ -177,6 +180,10 @@ func openDatabase(homeDir string) (*Store, error) {
 	return s, nil
 }
 
+func (s *Store) canUseDirectWriteTx() bool {
+	return s.readDB != s.db && s.stmts != nil && s.stmts.beginTx != nil && s.stmts.commitTx != nil && s.stmts.rollbackTx != nil
+}
+
 // Close closes the database once the statement or transaction that is using it ends. The database files are closed when it returns, unless that takes more than five seconds.
 func (s *Store) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -188,6 +195,8 @@ func (s *Store) Close() error {
 	if s.readDB != nil && s.readDB != s.db {
 		err = errors.Join(err, s.readDB.Close())
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	// sql.DB.Close does not wait for a connection that is in use. Taking the only one does.
 	conn, _ := s.db.Conn(ctx)
 	defer openStores.Delete(s)
@@ -346,10 +355,19 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateSecrets(); err != nil {
 		return err
 	}
+	if err := s.migrateSettledRules(); err != nil {
+		return err
+	}
+	if err := s.migrateMcpServers(); err != nil {
+		return err
+	}
 	if err := s.migrateReviewRuns(); err != nil {
 		return err
 	}
 	if err := s.migrateRestacks(); err != nil {
+		return err
+	}
+	if err := s.migrateUsageRecords(); err != nil {
 		return err
 	}
 	if err := s.migrateBoards(); err != nil {
@@ -371,6 +389,9 @@ CREATE TABLE IF NOT EXISTS push_devices (
 		return err
 	}
 	if err := s.migrateRestartHold(); err != nil {
+		return err
+	}
+	if err := s.migrateControlTasks(); err != nil {
 		return err
 	}
 	return s.migrateMirrors()
@@ -448,6 +469,22 @@ func (s *Store) loadSequences() {
 func (s *Store) SaveProject(p protocol.Project) (protocol.Project, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.saveProject(p)
+}
+
+// UpdateProject is UpdateWorkspace for a project.
+func (s *Store) UpdateProject(id string, change func(*protocol.Project) bool) (protocol.Project, bool, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p, ok, err := s.GetProject(id)
+	if err != nil || !ok || !change(&p) {
+		return p, false, err
+	}
+	saved, err := s.saveProject(p)
+	return saved, err == nil, err
+}
+
+func (s *Store) saveProject(p protocol.Project) (protocol.Project, error) {
 	now := time.Now().UTC()
 	if p.CreatedAt.IsZero() {
 		p.CreatedAt = now
@@ -564,6 +601,12 @@ func (s *Store) DeleteProject(id string) error {
 	if _, err := tx.Exec(`DELETE FROM secrets WHERE scope = 'project' AND scope_id = ?`, id); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`DELETE FROM settled_rules WHERE scope_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM mcp_servers WHERE scope = 'project' AND scope_id = ?`, id); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
@@ -601,11 +644,14 @@ func (s *Store) saveWorkspace(w protocol.Workspace) (protocol.Workspace, error) 
 	w.UpdatedAt = now
 	s.wsSeq++
 	w.Sequence = s.wsSeq
-	pb, b, err := encodePooledJSON(&w)
+	bp := getTimelineJSONBuf()
+	b, err := marshalWorkspaceBuf((*bp)[:0], &w)
 	if err != nil {
+		putTimelineJSONBuf(bp)
 		return w, err
 	}
-	defer putPooledJSON(pb)
+	*bp = b
+	defer putTimelineJSONBuf(bp)
 	arch := 0
 	if w.Archived {
 		arch = 1
@@ -656,13 +702,85 @@ func (s *Store) getWorkspace(id string, db *sql.DB) (protocol.Workspace, bool, e
 		return protocol.Workspace{}, false, err
 	}
 	var w protocol.Workspace
-	if err := json.Unmarshal(stringBytes(raw), &w); err != nil {
+	if err := unmarshalWorkspaceFast(raw, &w); err != nil {
 		return w, true, err
 	}
 	if s.cache != nil {
 		s.cache.cacheWorkspaceRead(w)
 	}
 	return w, true, nil
+}
+
+// IsActiveWorkspaceDir reports whether dir exactly matches any active (non-archived) workspace's
+// Cwd or OriginalWorkDir without cloning workspace records.
+func (s *Store) IsActiveWorkspaceDir(dir string) (bool, error) {
+	if dir == "" {
+		return false, nil
+	}
+	if s.cache != nil {
+		if matched, valid := s.cache.isActiveWorkspaceDir(dir); valid {
+			return matched, nil
+		}
+	}
+	list, err := s.ListWorkspaces(false)
+	if err != nil {
+		return false, err
+	}
+	for i := range list {
+		if list[i].Cwd == dir || list[i].OriginalWorkDir == dir {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// ExactActiveWorkspaceBaseBranch returns the trimmed BaseBranch for an active workspace whose
+// stored Cwd exactly equals cwd, in O(1) without cloning workspace records when cached.
+func (s *Store) ExactActiveWorkspaceBaseBranch(cwd string) (string, bool, error) {
+	if cwd == "" {
+		return "", false, nil
+	}
+	if s.cache != nil {
+		if base, found, valid := s.cache.exactActiveWorkspaceBase(cwd); valid {
+			return base, found, nil
+		}
+	}
+	list, err := s.ListWorkspaces(false)
+	if err != nil {
+		return "", false, err
+	}
+	for i := range list {
+		if list[i].Cwd == cwd {
+			if base := strings.TrimSpace(list[i].BaseBranch); base != "" {
+				return base, true, nil
+			}
+		}
+	}
+	return "", false, nil
+}
+
+// VisitActiveWorkspaceBases invokes fn with (cwd, trimmedBaseBranch) for each active workspace
+// that has a non-empty BaseBranch, without cloning workspace records when cached.
+func (s *Store) VisitActiveWorkspaceBases(fn func(cwd, baseBranch string) bool) error {
+	if s.cache != nil {
+		if valid := s.cache.visitActiveWorkspaceBases(fn); valid {
+			return nil
+		}
+	}
+	list, err := s.ListWorkspaces(false)
+	if err != nil {
+		return err
+	}
+	for i := range list {
+		base := strings.TrimSpace(list[i].BaseBranch)
+		if base == "" || list[i].Cwd == "" {
+			continue
+		}
+		if !fn(list[i].Cwd, base) {
+			break
+		}
+	}
+	return nil
 }
 
 // ListWorkspaces lists the workspaces, without those whose record cannot be read.
@@ -675,11 +793,9 @@ func (s *Store) ListWorkspaces(includeArchived bool) ([]protocol.Workspace, erro
 func (s *Store) ScanWorkspaces(includeArchived bool) ([]protocol.Workspace, []UnreadableRow, error) {
 	var gen uint64
 	if s.cache != nil {
-		var ok bool
 		if list, unreadable, hit, g := s.cache.getWorkspaceList(includeArchived); hit {
 			return list, unreadable, nil
 		} else {
-			_ = ok
 			gen = g
 		}
 	}
@@ -705,11 +821,35 @@ func (s *Store) ScanWorkspaces(includeArchived bool) ([]protocol.Workspace, []Un
 	if err != nil {
 		return nil, nil, err
 	}
-	list, unreadable, err := scanRecords[protocol.Workspace](s, "workspaces", rows)
-	if err == nil && s.cache != nil {
+	defer rows.Close()
+	var list []protocol.Workspace
+	var unreadable []UnreadableRow
+	var raw string
+	for rows.Next() {
+		var row UnreadableRow
+		if err := rows.Scan(&row.ID, &row.ParentID, &row.Cwd, &raw); err != nil {
+			return nil, nil, err
+		}
+		if list == nil {
+			list = make([]protocol.Workspace, 0, 16)
+		}
+		list = append(list, protocol.Workspace{})
+		if err := unmarshalWorkspaceFast(raw, &list[len(list)-1]); err != nil {
+			list = list[:len(list)-1]
+			if _, told := s.toldUnreadable.LoadOrStore("workspaces/"+row.ID, true); !told {
+				log.Printf("store: left out workspaces %s, whose record cannot be read: %v", row.ID, err)
+			}
+			unreadable = append(unreadable, row)
+			continue
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	if s.cache != nil {
 		s.cache.setWorkspaceList(includeArchived, gen, list, unreadable)
 	}
-	return list, unreadable, err
+	return list, unreadable, nil
 }
 
 func (s *Store) DeleteWorkspace(id string) error {
@@ -733,6 +873,9 @@ func (s *Store) DeleteWorkspace(id string) error {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM secrets WHERE scope = 'workspace' AND scope_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM settled_rules WHERE scope_id = ?`, id); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -859,11 +1002,14 @@ func (s *Store) SaveSession(a protocol.SessionSnapshot) (protocol.SessionSnapsho
 	a.UpdatedAt = now
 	s.sessionSeq++
 	a.Sequence = s.sessionSeq
-	pb, b, err := encodePooledJSON(&a)
+	bp := getTimelineJSONBuf()
+	b, err := marshalSessionSnapshotBuf((*bp)[:0], &a)
 	if err != nil {
+		putTimelineJSONBuf(bp)
 		return a, err
 	}
-	defer putPooledJSON(pb)
+	*bp = b
+	defer putTimelineJSONBuf(bp)
 	arch := 0
 	if a.Archived {
 		arch = 1
@@ -910,7 +1056,7 @@ func (s *Store) GetSession(id string) (protocol.SessionSnapshot, bool, error) {
 		return protocol.SessionSnapshot{}, false, err
 	}
 	var a protocol.SessionSnapshot
-	if err := json.Unmarshal(stringBytes(raw), &a); err != nil {
+	if err := unmarshalSessionSnapshotFast(raw, &a); err != nil {
 		return a, true, err
 	}
 	if s.cache != nil {
@@ -1017,7 +1163,7 @@ func (s *Store) ScanSessions(workspaceID string, includeArchived bool) ([]protoc
 			out = make([]protocol.SessionSnapshot, 0, 8)
 		}
 		out = append(out, protocol.SessionSnapshot{})
-		if err := json.Unmarshal(stringBytes(raw), &out[len(out)-1]); err != nil {
+		if err := unmarshalSessionSnapshotFast(raw, &out[len(out)-1]); err != nil {
 			out = out[:len(out)-1]
 			if _, told := s.toldUnreadable.LoadOrStore("sessions/"+row.ID, true); !told {
 				log.Printf("store: left out sessions %s, whose record cannot be read: %v", row.ID, err)
@@ -1059,6 +1205,9 @@ func (s *Store) DeleteSession(id string) error {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM session_files WHERE session_id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`DELETE FROM settled_rules WHERE scope_id = ?`, id); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM sessions WHERE id = ?`, id); err != nil {
@@ -1164,30 +1313,54 @@ func (s *Store) AppendTimelineRow(sessionID string, epoch int, item protocol.Tim
 		return row, nil
 	}
 
-	tx, err := s.db.Begin()
-	if err != nil {
-		return row, err
-	}
-	defer tx.Rollback()
-	if s.stmts != nil && s.stmts.insertTimeline != nil {
-		ins := tx.Stmt(s.stmts.insertTimeline)
-		_, err = ins.Exec(sessionID, epoch, seq, tsNano, jsonStr, string(item.Type), item.TurnID, item.ID)
-		_ = ins.Close()
+	var fileInserted bool
+	if s.canUseDirectWriteTx() && s.stmts.insertTimeline != nil {
+		if _, err = s.stmts.beginTx.Exec(); err != nil {
+			return row, err
+		}
+		committed := false
+		defer func() {
+			if !committed {
+				_, _ = s.stmts.rollbackTx.Exec()
+			}
+		}()
+		if _, err = s.stmts.insertTimeline.Exec(sessionID, epoch, seq, tsNano, jsonStr, string(item.Type), item.TurnID, item.ID); err != nil {
+			return row, err
+		}
+		fileInserted, err = s.indexNewTimelineRowDirect(sessionID, seq, now, item, kind, normText, needsFile)
+		if err != nil {
+			return row, err
+		}
+		if _, err = s.stmts.commitTx.Exec(); err != nil {
+			return row, err
+		}
+		committed = true
 	} else {
-		_, err = tx.Exec(`
-			INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id)
-			VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)
-		`, sessionID, epoch, seq, tsNano, jsonStr, string(item.Type), item.TurnID, item.ID)
-	}
-	if err != nil {
-		return row, err
-	}
-	fileInserted, err := s.indexNewTimelineRow(tx, sessionID, seq, now, item, kind, normText, needsFile)
-	if err != nil {
-		return row, err
-	}
-	if err := tx.Commit(); err != nil {
-		return row, err
+		tx, err := s.db.Begin()
+		if err != nil {
+			return row, err
+		}
+		defer tx.Rollback()
+		if s.stmts != nil && s.stmts.insertTimeline != nil {
+			ins := tx.Stmt(s.stmts.insertTimeline)
+			_, err = ins.Exec(sessionID, epoch, seq, tsNano, jsonStr, string(item.Type), item.TurnID, item.ID)
+			_ = ins.Close()
+		} else {
+			_, err = tx.Exec(`
+				INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id)
+				VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)
+			`, sessionID, epoch, seq, tsNano, jsonStr, string(item.Type), item.TurnID, item.ID)
+		}
+		if err != nil {
+			return row, err
+		}
+		fileInserted, err = s.indexNewTimelineRow(tx, sessionID, seq, now, item, kind, normText, needsFile)
+		if err != nil {
+			return row, err
+		}
+		if err := tx.Commit(); err != nil {
+			return row, err
+		}
 	}
 	if s.cache != nil {
 		s.cache.setTimelineMaxSeq(sessionID, seq)
@@ -1296,66 +1469,112 @@ func (s *Store) AppendTimelineRows(sessionID string, epoch int, items []protocol
 		_ = s.db.QueryRow(`SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ?`, sessionID).Scan(&maxSeq)
 	}
 
-	tx, err := s.db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-
-	var workspaceID, cwd string
-	var hasSession bool
-	if hasFile {
-		workspaceID, cwd, hasSession, err = s.sessionWorkspaceAndCwd(tx, sessionID)
-		if err != nil {
-			return nil, err
-		}
-	}
-
+	var (
+		useDirectTx    = s.canUseDirectWriteTx() && s.stmts.insertTimeline != nil
+		tx             *sql.Tx
+		directCommit   bool
+		err            error
+		workspaceID    string
+		cwd            string
+		hasSession     bool
+		insRow         *sql.Stmt
+		insRowBatch    *sql.Stmt
+		insSearch      *sql.Stmt
+		insSearchBatch *sql.Stmt
+		insFile        *sql.Stmt
+		insFileBatch   *sql.Stmt
+	)
 	const batchN = 64
-	var insRow, insRowBatch, insSearch, insSearchBatch, insFile, insFileBatch *sql.Stmt
-	if s.stmts != nil && s.stmts.insertTimeline != nil {
-		insRow = tx.Stmt(s.stmts.insertTimeline)
+
+	if useDirectTx {
+		if _, err = s.stmts.beginTx.Exec(); err != nil {
+			return nil, err
+		}
+		defer func() {
+			if !directCommit {
+				_, _ = s.stmts.rollbackTx.Exec()
+			}
+		}()
+		if hasFile {
+			workspaceID, cwd, hasSession, err = s.sessionWorkspaceAndCwd(s.db, sessionID)
+			if err != nil {
+				return nil, err
+			}
+		}
+		insRow = s.stmts.insertTimeline
+		if len(prep) >= batchN {
+			insRowBatch = s.stmts.insertTimelineBatch64
+		}
+		if searchCount > 0 {
+			insSearch = s.stmts.insertSearchText
+			if searchCount >= batchN {
+				insSearchBatch = s.stmts.insertSearchTextBatch64
+			}
+		}
+		if hasFile && hasSession {
+			insFile = s.stmts.insertAgentFile
+			if len(prep) >= batchN {
+				insFileBatch = s.stmts.insertAgentFileBatch64
+			}
+		}
 	} else {
-		insRow, err = tx.Prepare(`INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)`)
+		tx, err = s.db.Begin()
 		if err != nil {
 			return nil, err
 		}
-	}
-	defer insRow.Close()
-	if len(prep) >= batchN && s.stmts != nil && s.stmts.insertTimelineBatch64 != nil {
-		insRowBatch = tx.Stmt(s.stmts.insertTimelineBatch64)
-		defer insRowBatch.Close()
-	}
+		defer tx.Rollback()
 
-	if searchCount > 0 {
-		if s.stmts != nil && s.stmts.insertSearchText != nil {
-			insSearch = tx.Stmt(s.stmts.insertSearchText)
-		} else {
-			insSearch, err = tx.Prepare(`INSERT INTO session_search_text(session_id, seq, kind, text, ts) VALUES (?, ?, ?, ?, ?)`)
+		if hasFile {
+			workspaceID, cwd, hasSession, err = s.sessionWorkspaceAndCwd(tx, sessionID)
 			if err != nil {
 				return nil, err
 			}
 		}
-		defer insSearch.Close()
-		if searchCount >= batchN && s.stmts != nil && s.stmts.insertSearchTextBatch64 != nil {
-			insSearchBatch = tx.Stmt(s.stmts.insertSearchTextBatch64)
-			defer insSearchBatch.Close()
-		}
-	}
 
-	if hasFile && hasSession {
-		if s.stmts != nil && s.stmts.insertAgentFile != nil {
-			insFile = tx.Stmt(s.stmts.insertAgentFile)
+		if s.stmts != nil && s.stmts.insertTimeline != nil {
+			insRow = tx.Stmt(s.stmts.insertTimeline)
 		} else {
-			insFile, err = tx.Prepare(`INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(session_id, path, turn_seq) DO NOTHING`)
+			insRow, err = tx.Prepare(`INSERT INTO timeline_rows(session_id, epoch, seq, retired, ts, item_json, item_type, turn_id, item_id) VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?)`)
 			if err != nil {
 				return nil, err
 			}
 		}
-		defer insFile.Close()
-		if len(prep) >= batchN && s.stmts != nil && s.stmts.insertAgentFileBatch64 != nil {
-			insFileBatch = tx.Stmt(s.stmts.insertAgentFileBatch64)
-			defer insFileBatch.Close()
+		defer insRow.Close()
+		if len(prep) >= batchN && s.stmts != nil && s.stmts.insertTimelineBatch64 != nil {
+			insRowBatch = tx.Stmt(s.stmts.insertTimelineBatch64)
+			defer insRowBatch.Close()
+		}
+
+		if searchCount > 0 {
+			if s.stmts != nil && s.stmts.insertSearchText != nil {
+				insSearch = tx.Stmt(s.stmts.insertSearchText)
+			} else {
+				insSearch, err = tx.Prepare(`INSERT INTO session_search_text(session_id, seq, kind, text, ts) VALUES (?, ?, ?, ?, ?)`)
+				if err != nil {
+					return nil, err
+				}
+			}
+			defer insSearch.Close()
+			if searchCount >= batchN && s.stmts != nil && s.stmts.insertSearchTextBatch64 != nil {
+				insSearchBatch = tx.Stmt(s.stmts.insertSearchTextBatch64)
+				defer insSearchBatch.Close()
+			}
+		}
+
+		if hasFile && hasSession {
+			if s.stmts != nil && s.stmts.insertAgentFile != nil {
+				insFile = tx.Stmt(s.stmts.insertAgentFile)
+			} else {
+				insFile, err = tx.Prepare(`INSERT INTO session_files(session_id, workspace_id, path, turn_seq, ts, source) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(session_id, path, turn_seq) DO NOTHING`)
+				if err != nil {
+					return nil, err
+				}
+			}
+			defer insFile.Close()
+			if len(prep) >= batchN && s.stmts != nil && s.stmts.insertAgentFileBatch64 != nil {
+				insFileBatch = tx.Stmt(s.stmts.insertAgentFileBatch64)
+				defer insFileBatch.Close()
+			}
 		}
 	}
 
@@ -1493,24 +1712,31 @@ func (s *Store) AppendTimelineRows(sessionID string, epoch int, items []protocol
 		}
 	}
 
-	_ = insRow.Close()
-	if insRowBatch != nil {
-		_ = insRowBatch.Close()
-	}
-	if insSearch != nil {
-		_ = insSearch.Close()
-	}
-	if insSearchBatch != nil {
-		_ = insSearchBatch.Close()
-	}
-	if insFile != nil {
-		_ = insFile.Close()
-	}
-	if insFileBatch != nil {
-		_ = insFileBatch.Close()
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
+	if useDirectTx {
+		if _, err := s.stmts.commitTx.Exec(); err != nil {
+			return nil, err
+		}
+		directCommit = true
+	} else {
+		_ = insRow.Close()
+		if insRowBatch != nil {
+			_ = insRowBatch.Close()
+		}
+		if insSearch != nil {
+			_ = insSearch.Close()
+		}
+		if insSearchBatch != nil {
+			_ = insSearchBatch.Close()
+		}
+		if insFile != nil {
+			_ = insFile.Close()
+		}
+		if insFileBatch != nil {
+			_ = insFileBatch.Close()
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
 	}
 	lastSeq := maxSeq + int64(len(prep))
 	if s.cache != nil {
@@ -1609,69 +1835,125 @@ func (s *Store) UpdateTimelineRow(row protocol.TimelineRow) error {
 		}
 	}
 
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	if !hasMeta {
-		var retiredInt int
-		var nullKind, nullText sql.NullString
-		if s.stmts != nil && s.stmts.selectTimelineMetaAndSearch != nil {
-			sel := tx.Stmt(s.stmts.selectTimelineMetaAndSearch)
-			err = sel.QueryRow(protocol.SearchKindTitle, row.SessionID, row.Sequence).Scan(&ts, &retiredInt, &oldType, &oldTurnID, &oldItemID, &nullKind, &nullText)
-			_ = sel.Close()
-		} else {
-			err = tx.QueryRow(`
-				SELECT t.ts, t.retired, t.item_type, t.turn_id, t.item_id, s.kind, s.text
-				FROM timeline_rows t
-				LEFT JOIN session_search_text s ON s.session_id = t.session_id AND s.seq = t.seq AND s.kind != ?
-				WHERE t.session_id = ? AND t.seq = ?
-			`, protocol.SearchKindTitle, row.SessionID, row.Sequence).Scan(&ts, &retiredInt, &oldType, &oldTurnID, &oldItemID, &nullKind, &nullText)
-		}
-		if err != nil {
-			if errors.Is(err, sql.ErrNoRows) {
-				return nil
-			}
+	var (
+		searchChanged  bool
+		hasToolFileNow bool
+		fileTouched    bool
+	)
+	knowNoToolFile := hasMeta && !meta.hadToolFile
+	if s.canUseDirectWriteTx() && s.stmts.updateTimelineStreaming != nil {
+		if _, err = s.stmts.beginTx.Exec(); err != nil {
 			return err
 		}
-		retired = retiredInt != 0
-		if nullKind.Valid {
-			hasExistingSearch = true
-			curKind = nullKind.String
-			curText = nullText.String
+		committed := false
+		defer func() {
+			if !committed {
+				_, _ = s.stmts.rollbackTx.Exec()
+			}
+		}()
+		if !hasMeta {
+			var retiredInt int
+			var nullKind, nullText sql.NullString
+			err = s.stmts.selectTimelineMetaAndSearch.QueryRow(protocol.SearchKindTitle, row.SessionID, row.Sequence).Scan(&ts, &retiredInt, &oldType, &oldTurnID, &oldItemID, &nullKind, &nullText)
+			if err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return nil
+				}
+				return err
+			}
+			retired = retiredInt != 0
+			if nullKind.Valid {
+				hasExistingSearch = true
+				curKind = nullKind.String
+				curText = nullText.String
+			}
+			if retired {
+				wantKind, wantText = "", ""
+			}
 		}
-		if retired {
-			wantKind, wantText = "", ""
-		}
-	}
-
-	if oldType == string(item.Type) && oldTurnID == item.TurnID && oldItemID == item.ID {
-		if s.stmts != nil && s.stmts.updateTimelineStreaming != nil {
-			upd := tx.Stmt(s.stmts.updateTimelineStreaming)
-			_, err = upd.Exec(jsonStr, row.SessionID, row.Sequence)
-			_ = upd.Close()
+		if oldType == string(item.Type) && oldTurnID == item.TurnID && oldItemID == item.ID {
+			_, err = s.stmts.updateTimelineStreaming.Exec(jsonStr, row.SessionID, row.Sequence)
 		} else {
-			_, err = tx.Exec(`UPDATE timeline_rows SET item_json = ? WHERE session_id = ? AND seq = ?`, jsonStr, row.SessionID, row.Sequence)
+			_, err = s.stmts.updateTimelineFull.Exec(jsonStr, string(item.Type), item.TurnID, item.ID, row.SessionID, row.Sequence)
 		}
+		if err != nil {
+			return err
+		}
+		searchChanged, hasToolFileNow, fileTouched, err = s.indexUpdatedTimelineRowWithCurDirect(
+			row.SessionID, row.Sequence, time.Unix(0, ts).UTC(), retired, item, oldType,
+			hasExistingSearch, curKind, curText, wantKind, wantText, knowNoToolFile,
+		)
+		if err != nil {
+			return err
+		}
+		if _, err = s.stmts.commitTx.Exec(); err != nil {
+			return err
+		}
+		committed = true
 	} else {
-		_, err = tx.Exec(`UPDATE timeline_rows SET item_json = ?, item_type = ?, turn_id = ?, item_id = ? WHERE session_id = ? AND seq = ?`,
-			jsonStr, string(item.Type), item.TurnID, item.ID, row.SessionID, row.Sequence)
-	}
-	if err != nil {
-		return err
-	}
-	knowNoToolFile := hasMeta && !meta.hadToolFile
-	searchChanged, hasToolFileNow, fileTouched, err := s.indexUpdatedTimelineRowWithCur(
-		tx, row.SessionID, row.Sequence, time.Unix(0, ts).UTC(), retired, item, oldType,
-		hasExistingSearch, curKind, curText, wantKind, wantText, knowNoToolFile,
-	)
-	if err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return err
+		tx, err := s.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+
+		if !hasMeta {
+			var retiredInt int
+			var nullKind, nullText sql.NullString
+			if s.stmts != nil && s.stmts.selectTimelineMetaAndSearch != nil {
+				sel := tx.Stmt(s.stmts.selectTimelineMetaAndSearch)
+				err = sel.QueryRow(protocol.SearchKindTitle, row.SessionID, row.Sequence).Scan(&ts, &retiredInt, &oldType, &oldTurnID, &oldItemID, &nullKind, &nullText)
+				_ = sel.Close()
+			} else {
+				err = tx.QueryRow(`
+					SELECT t.ts, t.retired, t.item_type, t.turn_id, t.item_id, s.kind, s.text
+					FROM timeline_rows t
+					LEFT JOIN session_search_text s ON s.session_id = t.session_id AND s.seq = t.seq AND s.kind != ?
+					WHERE t.session_id = ? AND t.seq = ?
+				`, protocol.SearchKindTitle, row.SessionID, row.Sequence).Scan(&ts, &retiredInt, &oldType, &oldTurnID, &oldItemID, &nullKind, &nullText)
+			}
+			if err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return nil
+				}
+				return err
+			}
+			retired = retiredInt != 0
+			if nullKind.Valid {
+				hasExistingSearch = true
+				curKind = nullKind.String
+				curText = nullText.String
+			}
+			if retired {
+				wantKind, wantText = "", ""
+			}
+		}
+
+		if oldType == string(item.Type) && oldTurnID == item.TurnID && oldItemID == item.ID {
+			if s.stmts != nil && s.stmts.updateTimelineStreaming != nil {
+				upd := tx.Stmt(s.stmts.updateTimelineStreaming)
+				_, err = upd.Exec(jsonStr, row.SessionID, row.Sequence)
+				_ = upd.Close()
+			} else {
+				_, err = tx.Exec(`UPDATE timeline_rows SET item_json = ? WHERE session_id = ? AND seq = ?`, jsonStr, row.SessionID, row.Sequence)
+			}
+		} else {
+			_, err = tx.Exec(`UPDATE timeline_rows SET item_json = ?, item_type = ?, turn_id = ?, item_id = ? WHERE session_id = ? AND seq = ?`,
+				jsonStr, string(item.Type), item.TurnID, item.ID, row.SessionID, row.Sequence)
+		}
+		if err != nil {
+			return err
+		}
+		searchChanged, hasToolFileNow, fileTouched, err = s.indexUpdatedTimelineRowWithCur(
+			tx, row.SessionID, row.Sequence, time.Unix(0, ts).UTC(), retired, item, oldType,
+			hasExistingSearch, curKind, curText, wantKind, wantText, knowNoToolFile,
+		)
+		if err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return err
+		}
 	}
 	if s.cache != nil {
 		s.cache.setTimelineRowMeta(row.SessionID, row.Sequence, timelineRowMeta{

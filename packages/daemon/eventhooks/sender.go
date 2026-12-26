@@ -115,12 +115,24 @@ func newSender(serverID string, config func() protocol.EventWebhookConfig, log *
 // Wants reports whether an event of this type would be sent, for callers whose events take work to build.
 func (s *Sender) Wants(eventType string) bool { return s.config().Wants(eventType) }
 
-// Emit queues ev, whose ID, time, server and sequence it fills in. It never blocks.
+// Sequence is the number of the last event that was queued.
+func (s *Sender) Sequence() int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.seq
+}
+
+// Emit queues ev and numbers it. It fills in the ID, the time and the server unless ev has them, as an event of another daemon does. It never blocks.
 func (s *Sender) Emit(ev protocol.HookEvent) {
 	if !s.Wants(ev.Type) {
 		return
 	}
-	ev.ID, ev.Time, ev.ServerID = uuid.NewString(), time.Now().UTC(), s.serverID
+	if ev.ID == "" {
+		ev.ID, ev.Time = uuid.NewString(), time.Now().UTC()
+	}
+	if ev.ServerID == "" {
+		ev.ServerID = s.serverID
+	}
 	s.mu.Lock()
 	if s.closed {
 		s.mu.Unlock()

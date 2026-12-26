@@ -23,12 +23,13 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Viewer surfaces of the editor pane (Paseo file panels: builtin:markdown, builtin:html, builtin:image and builtin:source), and the viewers of 3D models, Office documents and media (state.MediaKind).
+// Viewer surfaces of the editor pane (Paseo file panels: builtin:markdown, builtin:html, builtin:image and builtin:source), and the viewers of tables, 3D models, Office documents and media (state.MediaKind).
 const (
 	viewSource   = "source"
 	viewMarkdown = "markdown"
 	viewHTML     = "html"
 	viewImage    = "image"
+	viewTable    = "table"
 	viewModel    = "model"
 	viewBinary   = "binary"
 	viewOffice   = "office"
@@ -264,8 +265,8 @@ func editorModel(cx *core.Scope, app *state.AppState) core.Node {
 	})
 }
 
-// editorSurface renders the active tab with its viewer.
-func editorSurface(cx *core.Scope, app *state.AppState) core.Node {
+// editorSurface renders the active tab with its viewer. With quotes, text selected in a source or a Markdown document can go to the composer.
+func editorSurface(cx *core.Scope, app *state.AppState, quotes bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	fill := core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
 	view := core.NewMemo(cx, func() string { return activeView(app) })
@@ -287,37 +288,51 @@ func editorSurface(cx *core.Scope, app *state.AppState) core.Node {
 		t, _ := app.ActiveOpenFileTab()
 		return t.Path
 	}
+	documentLink := func(url string) chatview.Link {
+		return chatview.ClassifyDocumentLink(url, activePath(), workspaceRoot(app))
+	}
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		switch view.Get() {
 		case viewModel:
 			return editorModel(cx, app)
 		case viewOffice:
 			return editorOffice(cx, app)
+		case viewTable:
+			return editorTable(cx, app)
 		case viewMedia:
 			return editorMedia(cx, app)
 		case viewMarkdown:
+			var selected func(core.TextSelection)
+			var quote core.Node = core.Group{}
+			if quotes {
+				selection := core.NewSignalFunc(cx, core.TextSelection{}, nil)
+				selected = selection.Set
+				cx.Effect(func() {
+					app.OpenFilePath.Get()
+					selection.Set(core.TextSelection{})
+				})
+				quote = quoteSelectionButton(cx, selection, func(text string) { app.QuoteOpenFile(text, 0) })
+			}
 			return core.Scroll{
 				TestID: "editor-markdown-preview",
 				Style:  fill,
 				Children: []core.Node{
 					core.View{
 						Style: core.Style{Padding: core.Symmetric(16, 24), MaxWidth: core.Pt(860)},
-						Children: []core.Node{
+						Children: []core.Node{core.View{Style: core.Style{Position: core.Relative}, Children: []core.Node{
 							ui.TextView{
-								MarkdownFunc: activeContent,
-								Selectable:   true,
-								OnLinkPress: func(e textview.LinkPressEvent) {
-									root := ""
-									if ws := app.SelectedWorkspace(); ws != nil {
-										root = ws.Cwd
-									}
-									openLink(cx, app, chatview.ClassifyDocumentLink(e.URL, activePath(), root))
-								},
+								TestID:          "editor-markdown-text",
+								MarkdownFunc:    activeContent,
+								Selectable:      true,
+								OnTextSelection: selected,
+								OnLinkPress:     func(e textview.LinkPressEvent) { openLink(cx, app, documentLink(e.URL)) },
+								LinkMenu:        referenceLinkMenu(cx, app, documentLink),
 								RenderImage: func(cx *core.Scope, img textview.Image) core.Node {
 									return documentImage(cx, app, core.Untracked(cx, activePath), img)
 								},
 							},
-						},
+							quote,
+						}}},
 					},
 				},
 			}
@@ -331,7 +346,7 @@ func editorSurface(cx *core.Scope, app *state.AppState) core.Node {
 						NoJavaScript: true,
 						Incognito:    true,
 						SourceFunc:   func() core.WebSource { return core.WebSource{HTML: activeContent()} },
-						Style:        fill,
+						Style:        core.Style{Background: pageCanvas, FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 					}
 				},
 				Else: func(cx *core.Scope) core.Node {
@@ -360,7 +375,7 @@ func editorSurface(cx *core.Scope, app *state.AppState) core.Node {
 		case viewBinary:
 			return notice(cx, "editor-binary-notice", lucide.FileX, func() string { return locales.EditorBinaryFile(cx) })
 		default:
-			return sourceEditor(cx, app, fill)
+			return sourceEditor(cx, app, fill, quotes)
 		}
 	})
 }

@@ -94,7 +94,7 @@ func (la *liveSession) turnSourceLocked(src *protocol.SessionMessageSource, queu
 	switch src.Kind {
 	case protocol.SessionMessageKindGoal:
 		return protocol.PluginTurnSourceGoal
-	case protocol.SessionMessageKindUsageResume:
+	case protocol.SessionMessageKindUsageResume, protocol.SessionMessageKindModelBackup:
 		return protocol.PluginTurnSourceResume
 	case protocol.SessionMessageKindPlugin:
 		return protocol.PluginTurnSourcePlugin
