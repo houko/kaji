@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os/exec"
 	"strings"
 	"sync"
 	"time"
@@ -266,11 +267,15 @@ func (p *MuseProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 
 // run opens or resumes the Muse session and runs a turn on it, or with compact the session's compaction (see muse_compact.go).
 func (p *MuseProvider) run(ctx context.Context, req TurnRequest, sink EventSink, compact bool) (TurnResult, error) {
-	bin, ok := lookupBinary(p.conf.BinaryPath, "muse")
+	bin, prefix, ok := req.Launch.resolve(p.conf.BinaryPath, "muse")
 	if !ok {
 		return TurnResult{}, errors.New("Muse Code CLI (muse) not found on PATH")
 	}
-	conn, err := msp.Start(msp.Options{Binary: bin, ServeArgs: museServeArgs, Cwd: req.Cwd})
+	conn, err := msp.Start(msp.Options{Binary: bin, Args: prefix, ServeArgs: museServeArgs, Cwd: req.Cwd, Prepare: func(cmd *exec.Cmd) {
+		req.Launch.apply(cmd)
+		applyTurnEnv(cmd, req.Env)
+		applyLaunch(cmd, req)
+	}})
 	if err != nil {
 		return TurnResult{}, err
 	}
