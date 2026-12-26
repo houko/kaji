@@ -51,6 +51,86 @@ func readDirentUnix(fd int, buf []byte) (int, error) {
 	}
 }
 
+type nameArena struct {
+	slab []byte
+}
+
+func (a *nameArena) allocBytes(b []byte) string {
+	n := len(b)
+	if n == 0 {
+		return ""
+	}
+	if cap(a.slab)-len(a.slab) < n {
+		a.slab = make([]byte, 0, max(4096, n))
+	}
+	start := len(a.slab)
+	a.slab = append(a.slab, b...)
+	return unsafe.String(unsafe.SliceData(a.slab[start:]), n)
+}
+
+func (a *nameArena) allocJoinSlash(prefix string, name []byte) string {
+	n := len(prefix) + 1 + len(name)
+	if cap(a.slab)-len(a.slab) < n {
+		a.slab = make([]byte, 0, max(4096, n))
+	}
+	start := len(a.slab)
+	a.slab = append(a.slab, prefix...)
+	a.slab = append(a.slab, '/')
+	a.slab = append(a.slab, name...)
+	return unsafe.String(unsafe.SliceData(a.slab[start:]), n)
+}
+
+// onlyFolderDirUnix returns the name of the single visible subdirectory inside full, or ("", false),
+// using unix.Open + ReadDirent with a stack buffer to avoid *os.File/finalizer/[]os.DirEntry allocations.
+func onlyFolderDirUnix(full string) (string, bool) {
+	fd, err := openDirReadOnly(full)
+	if err != nil {
+		return "", false
+	}
+	defer unix.Close(fd)
+
+	var buf [4096]byte
+	var onlyName string
+	var st unix.Stat_t
+	for {
+		n, rerr := readDirentUnix(fd, buf[:])
+		if rerr != nil || n <= 0 {
+			break
+		}
+		for off := 0; off < n; {
+			ino, nameBytes, dType, reclen, ok := parseNextDirent(buf[off:n])
+			if !ok {
+				break
+			}
+			off += reclen
+			if ino == 0 || len(nameBytes) == 0 || isDotOrDotDot(nameBytes) {
+				continue
+			}
+			tmpName := unsafe.String(unsafe.SliceData(nameBytes), len(nameBytes))
+			if hiddenEntries[tmpName] {
+				continue
+			}
+			if onlyName != "" {
+				return "", false
+			}
+			isDir := dType == unix.DT_DIR
+			if dType == unix.DT_UNKNOWN {
+				if fstatatNoFollow(fd, tmpName, &st) == nil && st.Mode&unix.S_IFMT == unix.S_IFDIR {
+					isDir = true
+				}
+			}
+			if !isDir {
+				return "", false
+			}
+			onlyName = string(nameBytes)
+		}
+	}
+	if onlyName == "" {
+		return "", false
+	}
+	return onlyName, true
+}
+
 // listDirEntries reads dir via unix.ReadDirent and stats entries relative to dirFD via fstatat,
 // avoiding os.unixDirent allocations, os.ReadDir's redundant sort, and per-file full-path joins.
 func listDirEntries(dir, dirRel string, states gitStates) ([]protocol.FileEntry, error) {
@@ -64,7 +144,8 @@ func listDirEntries(dir, dirRel string, states gitStates) ([]protocol.FileEntry,
 	buf := *bp
 	defer listDirentBufPool.Put(bp)
 
-	out := make([]protocol.FileEntry, 0, 32)
+	out := make([]protocol.FileEntry, 0, 64)
+	var arena nameArena
 	var st unix.Stat_t
 	for {
 		n, rerr := readDirentUnix(dirFD, buf)
@@ -87,10 +168,10 @@ func listDirEntries(dir, dirRel string, states gitStates) ([]protocol.FileEntry,
 			if hiddenEntries[tmpName] {
 				continue
 			}
-			name := string(nameBytes)
+			name := arena.allocBytes(nameBytes)
 			childRel := name
 			if dirRel != "" {
-				childRel = dirRel + "/" + name
+				childRel = arena.allocJoinSlash(dirRel, nameBytes)
 			}
 
 			switch dType {
@@ -100,7 +181,7 @@ func listDirEntries(dir, dirRel string, states gitStates) ([]protocol.FileEntry,
 				full := joinChildPath(dir, name)
 				collapsed := false
 				for {
-					innerName, hasOnly := onlyFolderDir(full)
+					innerName, hasOnly := onlyFolderDirUnix(full)
 					if !hasOnly {
 						break
 					}
@@ -152,7 +233,7 @@ func listDirEntries(dir, dirRel string, states gitStates) ([]protocol.FileEntry,
 				if isDir {
 					full = joinChildPath(dir, name)
 					for {
-						innerName, hasOnly := onlyFolderDir(full)
+						innerName, hasOnly := onlyFolderDirUnix(full)
 						if !hasOnly {
 							break
 						}

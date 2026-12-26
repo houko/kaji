@@ -20,7 +20,7 @@ var (
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
 		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
-		reflect.TypeOf(protocol.SessionRecap{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.SessionRecap{}).NumField() == 5 &&
 		reflect.TypeOf(protocol.RuleProposal{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.AutoCompactSetting{}).NumField() == 2 &&
 		reflect.TypeOf(protocol.PermissionRule{}).NumField() == 4 &&
@@ -893,6 +893,10 @@ func appendSessionRecapJSONFast(dst []byte, r *protocol.SessionRecap) ([]byte, b
 	var ok bool
 	dst = append(dst, `{"text":`...)
 	dst = appendJSONString(dst, r.Text)
+	if r.Ask != "" {
+		dst = append(dst, `,"ask":`...)
+		dst = appendJSONString(dst, r.Ask)
+	}
 	dst = append(dst, `,"epoch":`...)
 	dst = strconv.AppendInt(dst, int64(r.Epoch), 10)
 	dst = append(dst, `,"sequence":`...)
@@ -1369,6 +1373,15 @@ func parseSessionRecapFast(s string, i int, r *protocol.SessionRecap) (int, bool
 			}
 			if !isNull {
 				r.Text = v
+			}
+			i = n
+		case "ask":
+			v, isNull, n, ok := parseJSONStringValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				r.Ask = v
 			}
 			i = n
 		case "epoch":

@@ -123,6 +123,9 @@ func read(svg *html.Node) Concept {
 		c.report(BadCanvas, box)
 	}
 	var defs, background, foreground strings.Builder
+	defs.Grow(128)
+	background.Grow(128)
+	foreground.Grow(256)
 	for n := range svg.ChildNodes() {
 		switch {
 		case n.Type == html.TextNode && isBlank(n.Data), n.Type == html.CommentNode:

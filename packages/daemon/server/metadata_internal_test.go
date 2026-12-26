@@ -52,8 +52,8 @@ func (metadataFakeProvider) RunTurn(_ context.Context, req providers.TurnRequest
 		reply = `{"prompt":"Expand the usage notes in @README.md."}`
 	case strings.Contains(req.Prompt, "Return JSON only with a single field 'translations'."):
 		reply = `{"translations":["挨拶を追加しました。"]}`
-	case strings.Contains(req.Prompt, "Return JSON only with a single field 'recap'."):
-		reply = `{"recap":"I added the greeting\n and the farewell."}`
+	case strings.Contains(req.Prompt, "Return JSON only with the fields 'ask' and 'recap'.") && strings.Contains(req.Prompt, "<beginning-of-the-session>\n[User] add a greeting"):
+		reply = `{"ask":"A greeting\n for the demo app","recap":"I added the greeting\n and the farewell."}`
 	}
 	sink.OnAssistantDelta(reply)
 	return providers.TurnResult{LastText: reply}, nil

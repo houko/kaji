@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -151,6 +150,7 @@ type pluginProcess struct {
 	readyOnce sync.Once
 	ready     chan struct{}
 	done      chan struct{}
+	dead      atomic.Bool
 }
 
 // resolvePluginCommand resolves a manifest argv: a relative executable path stays confined to the plugin directory, a bare name resolves on PATH.
@@ -286,8 +286,12 @@ func (p *pluginProcess) contributions() Contributions {
 }
 
 func (p *pluginProcess) alive() bool {
+	if p.dead.Load() {
+		return false
+	}
 	select {
 	case <-p.done:
+		p.dead.Store(true)
 		return false
 	default:
 		return true
@@ -295,13 +299,16 @@ func (p *pluginProcess) alive() bool {
 }
 
 type pooledPluginEncoder struct {
+	raw []byte
 	buf bytes.Buffer
 	enc *json.Encoder
 }
 
 var pluginSendEncPool = sync.Pool{
 	New: func() any {
-		pe := &pooledPluginEncoder{}
+		pe := &pooledPluginEncoder{
+			raw: make([]byte, 0, 512),
+		}
 		pe.buf.Grow(512)
 		pe.enc = json.NewEncoder(&pe.buf)
 		pe.enc.SetEscapeHTML(false)
@@ -309,21 +316,35 @@ var pluginSendEncPool = sync.Pool{
 	},
 }
 
-func (pe *pooledPluginEncoder) writeJSONStringFallback(s string) error {
-	if err := pe.enc.Encode(s); err != nil {
+func sortSmallStrings(keys []string) {
+	for i := 1; i < len(keys); i++ {
+		cur := keys[i]
+		j := i - 1
+		for j >= 0 && cur < keys[j] {
+			keys[j+1] = keys[j]
+			j--
+		}
+		keys[j+1] = cur
+	}
+}
+
+func (pe *pooledPluginEncoder) writeJSONFallback(v any) error {
+	pe.buf.Reset()
+	if err := pe.enc.Encode(v); err != nil {
 		return err
 	}
 	b := pe.buf.Bytes()
 	if len(b) > 0 && b[len(b)-1] == '\n' {
-		pe.buf.Truncate(len(b) - 1)
+		b = b[:len(b)-1]
 	}
+	pe.raw = append(pe.raw, b...)
 	return nil
 }
 
 func (pe *pooledPluginEncoder) writeJSONStringSafe(s string) error {
-	baseLen := pe.buf.Len()
+	baseLen := len(pe.raw)
 	const hexDigits = "0123456789abcdef"
-	pe.buf.WriteByte('"')
+	pe.raw = append(pe.raw, '"')
 	mark := 0
 	for i := 0; i < len(s); i++ {
 		c := s[i]
@@ -331,77 +352,67 @@ func (pe *pooledPluginEncoder) writeJSONStringSafe(s string) error {
 			continue
 		}
 		if c >= 0x80 {
-			pe.buf.Truncate(baseLen)
-			return pe.writeJSONStringFallback(s)
+			pe.raw = pe.raw[:baseLen]
+			return pe.writeJSONFallback(s)
 		}
 		if mark < i {
-			pe.buf.WriteString(s[mark:i])
+			pe.raw = append(pe.raw, s[mark:i]...)
 		}
 		switch c {
 		case '"':
-			pe.buf.WriteString(`\"`)
+			pe.raw = append(pe.raw, '\\', '"')
 		case '\\':
-			pe.buf.WriteString(`\\`)
+			pe.raw = append(pe.raw, '\\', '\\')
 		case '\n':
-			pe.buf.WriteString(`\n`)
+			pe.raw = append(pe.raw, '\\', 'n')
 		case '\r':
-			pe.buf.WriteString(`\r`)
+			pe.raw = append(pe.raw, '\\', 'r')
 		case '\t':
-			pe.buf.WriteString(`\t`)
+			pe.raw = append(pe.raw, '\\', 't')
 		case '\b':
-			pe.buf.WriteString(`\b`)
+			pe.raw = append(pe.raw, '\\', 'b')
 		case '\f':
-			pe.buf.WriteString(`\f`)
+			pe.raw = append(pe.raw, '\\', 'f')
 		default:
-			var esc [6]byte
-			esc[0] = '\\'
-			esc[1] = 'u'
-			esc[2] = '0'
-			esc[3] = '0'
-			esc[4] = hexDigits[c>>4]
-			esc[5] = hexDigits[c&0x0f]
-			pe.buf.Write(esc[:])
+			pe.raw = append(pe.raw, '\\', 'u', '0', '0', hexDigits[c>>4], hexDigits[c&0x0f])
 		}
 		mark = i + 1
 	}
 	if mark < len(s) {
-		pe.buf.WriteString(s[mark:])
+		pe.raw = append(pe.raw, s[mark:]...)
 	}
-	pe.buf.WriteByte('"')
+	pe.raw = append(pe.raw, '"')
 	return nil
 }
 
 func (pe *pooledPluginEncoder) writeAnyValue(v any) error {
 	switch tv := v.(type) {
 	case nil:
-		pe.buf.WriteString("null")
+		pe.raw = append(pe.raw, "null"...)
 		return nil
 	case string:
 		return pe.writeJSONStringSafe(tv)
 	case bool:
 		if tv {
-			pe.buf.WriteString("true")
+			pe.raw = append(pe.raw, "true"...)
 		} else {
-			pe.buf.WriteString("false")
+			pe.raw = append(pe.raw, "false"...)
 		}
 		return nil
 	case int:
-		var nb [24]byte
-		pe.buf.Write(strconv.AppendInt(nb[:0], int64(tv), 10))
+		pe.raw = strconv.AppendInt(pe.raw, int64(tv), 10)
 		return nil
 	case int64:
-		var nb [24]byte
-		pe.buf.Write(strconv.AppendInt(nb[:0], tv, 10))
+		pe.raw = strconv.AppendInt(pe.raw, tv, 10)
 		return nil
 	case uint64:
-		var nb [24]byte
-		pe.buf.Write(strconv.AppendUint(nb[:0], tv, 10))
+		pe.raw = strconv.AppendUint(pe.raw, tv, 10)
 		return nil
 	case json.RawMessage:
 		if len(tv) == 0 {
-			pe.buf.WriteString("null")
+			pe.raw = append(pe.raw, "null"...)
 		} else {
-			pe.buf.Write(tv)
+			pe.raw = append(pe.raw, tv...)
 		}
 		return nil
 	case map[string]any:
@@ -413,23 +424,16 @@ func (pe *pooledPluginEncoder) writeAnyValue(v any) error {
 			return pe.writeStringMap(tv)
 		}
 	}
-	if err := pe.enc.Encode(v); err != nil {
-		return err
-	}
-	b := pe.buf.Bytes()
-	if len(b) > 0 && b[len(b)-1] == '\n' {
-		pe.buf.Truncate(len(b) - 1)
-	}
-	return nil
+	return pe.writeJSONFallback(v)
 }
 
 func (pe *pooledPluginEncoder) writeStringMap(m map[string]string) error {
 	if m == nil {
-		pe.buf.WriteString("null")
+		pe.raw = append(pe.raw, "null"...)
 		return nil
 	}
 	if len(m) == 0 {
-		pe.buf.WriteString("{}")
+		pe.raw = append(pe.raw, '{', '}')
 		return nil
 	}
 	var stackKeys [16]string
@@ -437,31 +441,31 @@ func (pe *pooledPluginEncoder) writeStringMap(m map[string]string) error {
 	for k := range m {
 		keys = append(keys, k)
 	}
-	slices.Sort(keys)
-	pe.buf.WriteByte('{')
+	sortSmallStrings(keys)
+	pe.raw = append(pe.raw, '{')
 	for i, k := range keys {
 		if i > 0 {
-			pe.buf.WriteByte(',')
+			pe.raw = append(pe.raw, ',')
 		}
 		if err := pe.writeJSONStringSafe(k); err != nil {
 			return err
 		}
-		pe.buf.WriteByte(':')
+		pe.raw = append(pe.raw, ':')
 		if err := pe.writeJSONStringSafe(m[k]); err != nil {
 			return err
 		}
 	}
-	pe.buf.WriteByte('}')
+	pe.raw = append(pe.raw, '}')
 	return nil
 }
 
 func (pe *pooledPluginEncoder) writeAnyMap(m map[string]any) error {
 	if m == nil {
-		pe.buf.WriteString("null")
+		pe.raw = append(pe.raw, "null"...)
 		return nil
 	}
 	if len(m) == 0 {
-		pe.buf.WriteString("{}")
+		pe.raw = append(pe.raw, '{', '}')
 		return nil
 	}
 	var stackKeys [16]string
@@ -469,49 +473,54 @@ func (pe *pooledPluginEncoder) writeAnyMap(m map[string]any) error {
 	for k := range m {
 		keys = append(keys, k)
 	}
-	slices.Sort(keys)
-	pe.buf.WriteByte('{')
+	sortSmallStrings(keys)
+	pe.raw = append(pe.raw, '{')
 	for i, k := range keys {
 		if i > 0 {
-			pe.buf.WriteByte(',')
+			pe.raw = append(pe.raw, ',')
 		}
 		if err := pe.writeJSONStringSafe(k); err != nil {
 			return err
 		}
-		pe.buf.WriteByte(':')
+		pe.raw = append(pe.raw, ':')
 		if err := pe.writeAnyValue(m[k]); err != nil {
 			return err
 		}
 	}
-	pe.buf.WriteByte('}')
+	pe.raw = append(pe.raw, '}')
 	return nil
 }
 
 func (p *pluginProcess) send(msg map[string]any) error {
 	pe := pluginSendEncPool.Get().(*pooledPluginEncoder)
-	pe.buf.Reset()
+	pe.raw = pe.raw[:0]
 	defer func() {
-		if pe.buf.Cap() <= 64*1024 {
+		if cap(pe.raw) <= 64*1024 && pe.buf.Cap() <= 64*1024 {
+			pe.raw = pe.raw[:0]
 			pe.buf.Reset()
 			pluginSendEncPool.Put(pe)
 		}
 	}()
+	var payload []byte
 	if len(msg) <= 16 {
 		if err := pe.writeAnyMap(msg); err != nil {
 			return err
 		}
-		pe.buf.WriteByte('\n')
+		pe.raw = append(pe.raw, '\n')
+		payload = pe.raw
 	} else {
+		pe.buf.Reset()
 		if err := pe.enc.Encode(msg); err != nil {
 			return err
 		}
+		payload = pe.buf.Bytes()
 	}
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
 	if !p.alive() {
 		return fmt.Errorf("plugin %s is not running", p.pluginID)
 	}
-	_, err := p.stdin.Write(pe.buf.Bytes())
+	_, err := p.stdin.Write(payload)
 	return err
 }
 
@@ -1012,6 +1021,7 @@ func (p *pluginProcess) exited(err error) {
 	}
 	lastErr := p.lastErr
 	p.mu.Unlock()
+	p.dead.Store(true)
 	close(p.done)
 	if stopping {
 		p.logs.add("kaji", "stopped")

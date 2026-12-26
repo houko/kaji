@@ -46,6 +46,10 @@ func (m *Manager) activeHooksWithGlobal(p protocol.PluginManifest, global bool) 
 }
 
 func activeHooksResolved(p protocol.PluginManifest, hooksDir string, proc *pluginProcess) []protocol.PluginHook {
+	return activeHooksResolvedPtr(&p, hooksDir, proc)
+}
+
+func activeHooksResolvedPtr(p *protocol.PluginManifest, hooksDir string, proc *pluginProcess) []protocol.PluginHook {
 	var contrib Contributions
 	if proc != nil {
 		contrib = proc.contributions()
@@ -66,7 +70,7 @@ func activeHooksResolved(p protocol.PluginManifest, hooksDir string, proc *plugi
 		}
 		out := make([]protocol.PluginHook, len(cachedActive))
 		for i, h := range cachedActive {
-			out[i] = protocol.PluginHook{Name: h.Name, Priority: hookPriority(p, h.Name)}
+			out[i] = protocol.PluginHook{Name: h.Name, Priority: hookPriority(*p, h.Name)}
 		}
 		return out
 	}
@@ -82,7 +86,7 @@ func activeHooksResolved(p protocol.PluginManifest, hooksDir string, proc *plugi
 			}
 		}
 		if has {
-			out = append(out, protocol.PluginHook{Name: name, Priority: hookPriority(p, name)})
+			out = append(out, protocol.PluginHook{Name: name, Priority: hookPriority(*p, name)})
 		}
 	}
 	if len(out) == 0 {
