@@ -197,12 +197,17 @@ func (s *AppState) newTerminalDesk(cx *core.Scope, p *deskPlan) *TerminalDesk {
 			return true
 		},
 	}
+	opts.Commands = []workspace.Command{{
+		ID: "quote", Title: func() string { return locales.ComposerQuote(cx) },
+		Disabled: func(p workspace.Pane) bool { return d.panes.SelectedText(p.ID) == "" },
+		Run:      func(workspace.Pane) { d.Quote() },
+	}}
 	if p.key.dockKey {
 		dock, _ := ShortcutActionByID("terminal.dock")
-		opts.Commands = []workspace.Command{{
+		opts.Commands = append(opts.Commands, workspace.Command{
 			ID: "dock", Title: func() string { return locales.TerminalToolWindow(cx) }, Shortcut: dock.Default,
 			Run: func(workspace.Pane) { s.Shell.ToggleTerminalDock() },
-		}}
+		})
 	}
 	d.panes = workspace.New(cx, opts)
 	cx.Effect(d.follow)
@@ -249,6 +254,22 @@ func (d *TerminalDesk) Focused() (protocol.TerminalInfo, bool) {
 		}
 	}
 	return protocol.TerminalInfo{}, false
+}
+
+// Selected reports whether text is selected in the focused pane (tracked). A pane takes the keyboard as the user selects in it, which is what makes this look at a pane that was not on screen before.
+func (d *TerminalDesk) Selected() bool {
+	d.app.FocusedTerminalID.Get()
+	p, ok := d.panes.Focused()
+	return ok && d.panes.Selected(p.ID)
+}
+
+// Quote adds what is selected in the focused pane to the message.
+func (d *TerminalDesk) Quote() {
+	var p workspace.Pane
+	d.app.Scope.Untrack(func() { p, _ = d.panes.Focused() })
+	if t, ok := d.Focused(); ok {
+		d.app.QuoteTerminal(t, d.panes.SelectedText(p.ID))
+	}
 }
 
 // SelectTab shows a tab.

@@ -16,6 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/control"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -230,6 +231,9 @@ func SwapDaemon(ctx context.Context, opts SwapOptions) (SwapResult, error) {
 
 	mgr, err := config.Open(home)
 	if err != nil {
+		return SwapResult{}, err
+	}
+	if err := store.CheckReadable(mgr.HomeDir()); err != nil {
 		return SwapResult{}, err
 	}
 	logPath := mgr.LogPath()

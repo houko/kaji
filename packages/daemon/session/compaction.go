@@ -529,6 +529,28 @@ func compactInstructions(text string) string {
 // contextExceededText matches provider errors about a conversation that no longer fits the model's context window: Claude's "Prompt is too long", OpenAI's context_length_exceeded and "maximum context length", Codex contextWindowExceeded, OpenCode's ContextOverflowError and ACP agents' "exceeds the context window".
 var contextExceededText = regexp.MustCompile(`(?i)prompt is too long|context[ _-]?window[ _-]?exceeded|context_length_exceeded|maximum context length|context ?overflow|exceeds? the (?:model'?s? )?context (?:window|length|limit)|input is too long for (?:the )?requested model`)
 
+func containsASCIIFold(s, lower string) bool {
+	n := len(lower)
+	if n == 0 {
+		return true
+	}
+	if len(s) < n {
+		return false
+	}
+	first := lower[0]
+	limit := len(s) - n
+	for i := 0; i <= limit; i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if c == first && strings.EqualFold(s[i:i+n], lower) {
+			return true
+		}
+	}
+	return false
+}
+
 // isContextWindowExceeded classifies a turn failure as a context window overflow, next to the usage-limit classification: the provider's ContextWindowExceededError, or an error text that says so. A usage limit is never an overflow.
 func isContextWindowExceeded(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) {
@@ -542,5 +564,9 @@ func isContextWindowExceeded(err error) bool {
 	if errors.As(err, &limit) {
 		return false
 	}
-	return contextExceededText.MatchString(err.Error())
+	msg := err.Error()
+	if !containsASCIIFold(msg, "context") && !containsASCIIFold(msg, "too long") {
+		return false
+	}
+	return contextExceededText.MatchString(msg)
 }

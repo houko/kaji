@@ -64,7 +64,7 @@ func CodeFont(t *testing.T) {
 	if fixture.Headless() {
 		listed := state.SystemFonts
 		state.SystemFonts = func() []core.SystemFontFamily {
-			return []core.SystemFontFamily{{Name: "Courier New", Monospace: true}, {Name: "Helvetica"}, {Name: "Menlo", Monospace: true}}
+			return []core.SystemFontFamily{{Name: "Courier New", Monospace: true, Latin: true}, {Name: "Helvetica", Latin: true}, {Name: "Menlo", Monospace: true, Latin: true}}
 		}
 		t.Cleanup(func() { state.SystemFonts = listed })
 	}

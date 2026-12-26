@@ -15,12 +15,12 @@ func TestSwarmSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The limits show before anyone sets them.
-	for key, want := range map[string]string{"swarm_max_tasks": "32", "swarm_max_workers": "8"} {
+	for key, want := range map[string]string{"swarm_max_tasks": "32", "swarm_max_workers": "8", "swarm_max_cost_usd": "10", "swarm_max_minutes": "120"} {
 		if v, ok, err := mgr.GetConfigValue(key); err != nil || !ok || fmt.Sprint(v) != want {
 			t.Fatalf("%s = %v %v %v, want %s", key, v, ok, err, want)
 		}
 	}
-	for key, values := range map[string][2][]string{"swarm_max_tasks": {{"2", "200", "0"}, {"1", "-1", "201"}}, "swarm_max_workers": {{"1", "64", "0"}, {"-1", "65"}}} {
+	for key, values := range map[string][2][]string{"swarm_max_tasks": {{"2", "200", "0"}, {"1", "-1", "201"}}, "swarm_max_workers": {{"1", "64", "0"}, {"-1", "65"}}, "swarm_max_cost_usd": {{"0.5", "1000", "0"}, {"-1", "1000.5"}}, "swarm_max_minutes": {{"1", "1440", "0"}, {"-1", "1441"}}} {
 		for _, bad := range values[1] {
 			if _, err := mgr.SetConfigValue(key, ParseConfigScalar(bad)); err == nil {
 				t.Errorf("accepted %s %s", key, bad)
@@ -34,6 +34,8 @@ func TestSwarmSettings(t *testing.T) {
 	}
 	if cfg := mgr.Config(); cfg.SwarmTaskCap() != protocol.DefaultSwarmMaxTasks || cfg.SwarmWorkerCap() != protocol.DefaultSwarmMaxWorkers {
 		t.Fatalf("0 means %d tasks and %d workers", cfg.SwarmTaskCap(), cfg.SwarmWorkerCap())
+	} else if cfg.SwarmCostCap() != protocol.DefaultSwarmMaxCostUSD || cfg.SwarmMinuteCap() != protocol.DefaultSwarmMaxMinutes {
+		t.Fatalf("0 means $%v and %d minutes", cfg.SwarmCostCap(), cfg.SwarmMinuteCap())
 	}
 }
 

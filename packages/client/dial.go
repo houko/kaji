@@ -21,6 +21,8 @@ func DialTransport(ctx context.Context, rawURL string) (relay.Transport, error) 
 		dialURL, opts, err = sshDialOptions(rawURL)
 	case anytls.IsURI(rawURL):
 		dialURL, opts, err = anyTLSDialOptions(rawURL)
+	default:
+		opts = directDialOptions()
 	}
 	if err != nil {
 		return nil, err

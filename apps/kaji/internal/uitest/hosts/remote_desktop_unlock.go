@@ -48,6 +48,7 @@ func RemoteDesktopUnlockCard(t *testing.T) {
 	if ui.Exists("id:remote-unlock-refused") || ui.Enabled("id:remote-unlock-submit") {
 		t.Fatal("the question starts as refused, or can be answered without a password")
 	}
+	ui.Clear("id:remote-unlock-user")
 	ui.Type("id:remote-unlock-user", "mia")
 	ui.Type("id:remote-unlock-password", "wrong")
 	ui.Settle()
@@ -56,6 +57,7 @@ func RemoteDesktopUnlockCard(t *testing.T) {
 	ui.WaitFor("id:remote-unlock-refused", 3*time.Second)
 	ui.Settle()
 	shotBothThemes(t, ui, app, ui, "remote-desktop-unlock-refused")
+	ui.Clear("id:remote-unlock-user")
 	ui.Type("id:remote-unlock-user", "mia")
 	ui.Type("id:remote-unlock-password", "right")
 	ui.Submit("id:remote-unlock-password")
@@ -135,6 +137,7 @@ func RemoteDesktopUnlock(t *testing.T) {
 	ui.WaitUntil(10*time.Second, app.RemoteDesktop.Supported)
 	ui.Post(app.RemoteDesktop.Show)
 	unlock := func(password string) {
+		ui.Clear("id:remote-unlock-user")
 		ui.Type("id:remote-unlock-user", "mia")
 		ui.Type("id:remote-unlock-password", password)
 		ui.Press("id:remote-unlock-submit")

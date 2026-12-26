@@ -51,18 +51,30 @@ func translateArrivals(cx *core.Scope, c *sessionConversation, readable func(str
 func (r replyTranslation) offered() bool { return r.app.Translations.Available() && !r.writing() }
 
 func (r replyTranslation) text() string {
+	if r.app.Translations.Empty() {
+		return r.source()
+	}
 	return r.app.Translations.Text(r.session(), r.item(), r.source())
 }
 
 func (r replyTranslation) label(cx *core.Scope) string {
+	if r.app.Translations.Empty() {
+		return locales.TranslateReply(cx)
+	}
 	return r.app.Translations.Label(cx, r.session(), r.item(), r.source())
 }
 
 func (r replyTranslation) running() bool {
+	if r.app.Translations.Empty() {
+		return false
+	}
 	return r.app.Translations.Running(r.session(), r.item(), r.source())
 }
 
 func (r replyTranslation) shows() bool {
+	if r.app.Translations.Empty() {
+		return false
+	}
 	return r.running() || r.app.Translations.Shown(r.session(), r.item(), r.source())
 }
 

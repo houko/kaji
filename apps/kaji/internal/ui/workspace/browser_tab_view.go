@@ -35,11 +35,6 @@ func browserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks brows
 	}
 	webView := func(cx *core.Scope, mobile bool) core.Node {
 		cx.Cleanup(func() { br.EndDownloads(id) })
-		// A web view with no choice of place saves into the app's own folder.
-		var place func(core.WebDownloadRequest, func(string))
-		if br.PlacesDownloads() {
-			place = func(req core.WebDownloadRequest, decide func(string)) { decide(br.DownloadPath(id, req)) }
-		}
 		return core.WebView{
 			TestID:                          "browser-webview-" + id,
 			DataStore:                       core.Untracked(cx, tab).Profile,
@@ -57,7 +52,7 @@ func browserTabLayer(cx *core.Scope, app *state.AppState, id string, hooks brows
 			},
 			OnNavigationStateChange: func(nav core.WebNavigation) { br.NoteNavigation(id, nav) },
 			OnOpenWindow:            func(req core.WebWindowRequest) { br.OpenWindow(id, req) },
-			OnDownloadStart:         place,
+			OnDownloadStart:         func(req core.WebDownloadRequest, decide func(string)) { decide(br.DownloadPath(id, req)) },
 			OnDownload:              func(d core.WebDownload) { br.NoteDownload(id, d) },
 			StyleFunc: func() core.Style {
 				canvas := pageCanvas

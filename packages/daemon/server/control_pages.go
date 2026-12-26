@@ -257,9 +257,13 @@ func (s *controlPagesServer) controlStatus(ctx context.Context) (protocol.Contro
 		// The answer is for everyone who waits, so it does not end with the request that asked first.
 		s.data = s.d.control.status(context.WithoutCancel(ctx))
 		for i, h := range s.data.Hosts {
-			// The page needs the level only; the processes and disks behind it stay off the network.
+			// The page needs to know what is short and how much; the processes and disks behind it stay off the network.
 			if h.Load != nil {
-				s.data.Hosts[i].Load = &protocol.HookHost{Level: h.Load.Level}
+				load := &protocol.HookHost{Level: h.Load.Level}
+				if p := h.Load.Pressure; p != nil {
+					load.Pressure = &protocol.HostPressure{Kind: p.Kind, Severity: p.Severity, Since: p.Since}
+				}
+				s.data.Hosts[i].Load = load
 			}
 		}
 		s.dataAt = time.Now()

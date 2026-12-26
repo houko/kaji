@@ -97,10 +97,10 @@ func runTurn(t *testing.T, d *Daemon, prompt string) string {
 
 // The control center is the only daemon with a webhook, and the others report to it over its links.
 func TestControlCenterMergesDaemons(t *testing.T) {
-	grace := controlOfflineAfter
-	controlOfflineAfter = 3 * time.Second
-	defer func() { controlOfflineAfter = grace }()
 	center, cl, events := startControlCenter(t, "[session.started, session.finished, session.idle, host.offline, host.online]")
+	if _, err := center.cfgMgr.SetConfigValue("control_center.offline_after", "3s"); err != nil {
+		t.Fatal(err)
+	}
 	homeA := t.TempDir()
 	a, b := startMockDaemon(t, homeA, "127.0.0.1:0"), startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
 	addrA, idA := a.Addr(), a.ServerID()
@@ -135,7 +135,7 @@ func TestControlCenterMergesDaemons(t *testing.T) {
 		t.Fatalf("status = %+v", st)
 	}
 	for _, h := range st.Hosts {
-		if !h.Online || h.Error != "" || len(h.Sessions) != 1 || h.Sessions[0].State != protocol.HookStateIdle {
+		if !h.Online || h.Error != "" || len(h.Sessions) != 1 || h.Sessions[0].State != protocol.ControlStateDone {
 			t.Fatalf("host = %+v, want one idle session", h)
 		}
 	}
@@ -196,7 +196,7 @@ func TestControlCenterReconcilesRestartedDaemon(t *testing.T) {
 	c, cli := d.control, &client.Client{}
 	h := &controlHost{id: "h", serverID: "srv-h", name: "h", cli: cli, epoch: "one", seq: 9}
 	h.setSessions([]protocol.ControlSession{se("done", "running"), se("same", "running"), se("gone", "idle")})
-	c.watching(h, cli, protocol.ControlWatchResponse{Epoch: "two", Sequence: 2, Sessions: []protocol.ControlSession{se("done", "idle"), se("same", "running"), se("asks", "needs_input")}})
+	c.watching(h, cli, protocol.ControlWatchResponse{Epoch: "two", Sequence: 2, Sessions: []protocol.ControlSession{se("done", "idle"), se("same", "running"), se("asks", "needs_input"), se("broke", "failed")}})
 	// An event of the old run and one already in the state are left out, and so is one only the center may send.
 	c.mu.Lock()
 	for _, ce := range []protocol.ControlEvent{{Epoch: "one", Sequence: 10}, {Epoch: "two", Sequence: 2}, {Epoch: "two", Sequence: 3}} {
@@ -205,7 +205,7 @@ func TestControlCenterReconcilesRestartedDaemon(t *testing.T) {
 	}
 	c.applyLocked(h, protocol.ControlEvent{Epoch: "two", Sequence: 4, Event: protocol.HookEvent{Type: protocol.HookSessionQuestion, Session: &protocol.HookSession{ID: "same"}}})
 	c.mu.Unlock()
-	for _, want := range []string{"session.state done idle", "session.idle done idle", "session.state asks needs_input", "session.question asks needs_input", "session.state gone archived", "session.failed same "} {
+	for _, want := range []string{"session.state done done", "session.idle done done", "session.state asks needs_input", "session.question asks needs_input", "session.state broke failed", "session.failed broke failed", "session.state gone archived", "session.failed same "} {
 		select {
 		case ev := <-got:
 			if s := ev.Type + " " + ev.Session.ID + " " + ev.State; s != want || ev.ServerID != "srv-h" {
@@ -222,7 +222,11 @@ func TestControlCenterReconcilesRestartedDaemon(t *testing.T) {
 
 // The manager hears at once that a task needs an answer, and gets a digest of all tasks when it is due.
 func TestControlCenterQuestionAndDigest(t *testing.T) {
-	center, cl, events := startControlCenter(t, "")
+	// Without the pressure of the machine the test runs on.
+	center, cl, events := startControlCenter(t, "[session.idle, session.question]")
+	if _, err := center.cfgMgr.SetConfigValue("control_center.needs_input_after", "off"); err != nil {
+		t.Fatal(err)
+	}
 	host := startMockDaemon(t, t.TempDir(), "127.0.0.1:0")
 	addControlHost(t, center, cl, "alpha", host)
 	id := runTurn(t, host, "hello")
@@ -241,8 +245,11 @@ func TestControlCenterQuestionAndDigest(t *testing.T) {
 
 	check := func(d protocol.ControlDigest) {
 		t.Helper()
-		if len(d.Tasks) != 1 || len(d.Hosts) != 2 || d.Hosts[1].Sessions[protocol.HookStateNeedsInput] != 1 {
+		if len(d.Tasks) != 1 || len(d.Hosts) != 2 || d.Hosts[1].Sessions[protocol.HookStateNeedsInput] != 1 || len(d.NeedsInput) != 1 {
 			t.Fatalf("digest = %+v", d)
+		}
+		if w := d.NeedsInput[0]; w.Session.ID != id || w.HostName != "alpha" || w.TaskKey != "PROJ-1" || w.Stuck || time.Since(w.Since) > time.Minute {
+			t.Fatalf("waiting = %+v", w)
 		}
 		if task := d.Tasks[0]; task.State != protocol.HookStateNeedsInput || !task.Overdue || !task.ETA.Equal(eta) || task.HostName != "alpha" || task.Title != "Ask" {
 			t.Fatalf("task = %+v", task)

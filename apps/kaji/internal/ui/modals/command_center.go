@@ -59,12 +59,15 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 	slotFocus := false
 	openAttention := func(key string) {
 		app.CommandOpen.Set(false)
-		app.Cloudflare.Close()
-		if hostID, wsID := state.SplitRemoteHostKey(key); hostID != "" {
-			app.OpenRemoteAttention(hostID, wsID)
-			return
-		}
-		slotFocus = app.OpenAttention(key)
+		// A question about the page comes after the palette is gone, and its answer has the keyboard.
+		asked := app.Cloudflare.Unsaved()
+		app.Cloudflare.Leave(func() {
+			if hostID, wsID := state.SplitRemoteHostKey(key); hostID != "" {
+				app.OpenRemoteAttention(hostID, wsID)
+				return
+			}
+			slotFocus = app.OpenAttention(key) && !asked
+		})
 	}
 	fileHits := core.NewSignalFunc(cx, []protocol.DirectorySuggestion(nil), slices.Equal)
 	searching := core.NewSignal(cx, false)
@@ -269,8 +272,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		Then: func(cx *core.Scope) core.Node {
 			return paletteSlotKeys(app, func(id string) {
 				app.CommandOpen.Set(false)
-				app.Cloudflare.Close()
-				run(id)
+				app.Cloudflare.Leave(func() { run(id) })
 			})
 		},
 	}
@@ -283,12 +285,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		return core.Group{}
 	})
 
-	onSelect := func(id string) {
-		app.CommandOpen.Set(false)
-		if id != "nav:cloudflare" {
-			// What the palette does shows under the page.
-			app.Cloudflare.Close()
-		}
+	pick := func(id string) {
 		wsID := app.SelectedWorkspaceID.GetUntracked()
 		switch {
 		case id == "action:new-workspace":
@@ -532,6 +529,15 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		case strings.HasPrefix(id, "session:"):
 			app.OpenSession(strings.TrimPrefix(id, "session:"))
 		}
+	}
+	onSelect := func(id string) {
+		app.CommandOpen.Set(false)
+		if id == "nav:cloudflare" {
+			pick(id)
+			return
+		}
+		// What the palette does shows under the page.
+		app.Cloudflare.Leave(func() { pick(id) })
 	}
 
 	// narrowed is whether the palette opened on the files, the composer's commands or the workspaces. The modes are read only while it is open, so resetting them as it closes builds no new dialog in the middle of its closing motion.
@@ -875,7 +881,7 @@ var (
 	kwVoiceDictate    = []string{"voice", "dictation", "microphone"}
 	kwNavBots         = []string{"bot", "orca"}
 	kwRepoPane        = []string{"git", "rebase", "bisect", "blame"}
-	kwDeployPane      = []string{"release", "rollback", "kubernetes", "docker", "fly", "railway"}
+	kwDeployPane      = []string{"release", "rollback", "kubernetes", "docker", "fly", "railway", "argo cd"}
 	kwSessionMove     = []string{"move", "copy", "host", "another machine"}
 	kwSessionFork     = []string{"fork session", "fork session"}
 	kwSessionFiles    = []string{"changed files", "written files", "output"}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"maps"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -176,7 +175,11 @@ func walkForGit(ctx context.Context, dir string, readDir func(string) ([]os.DirE
 				return true, nil
 			}
 			visited++
-			entries, err := readDir(filepath.Join(dir, filepath.FromSlash(rel)))
+			target := dir
+			if rel != "" {
+				target = filepath.Join(dir, filepath.FromSlash(rel))
+			}
+			entries, err := readDir(target)
 			if err != nil {
 				if rel == "" {
 					return false, err
@@ -199,7 +202,11 @@ func walkForGit(ctx context.Context, dir string, readDir func(string) ([]os.DirE
 				if !e.IsDir() || isLinkMode(e.Type()) || strings.HasPrefix(name, ".") || generatedDirs[name] != "" || folderRepositoriesSkipped[name] {
 					continue
 				}
-				next = append(next, path.Join(rel, name))
+				if rel == "" {
+					next = append(next, name)
+				} else {
+					next = append(next, rel+"/"+name)
+				}
 			}
 		}
 		level = next

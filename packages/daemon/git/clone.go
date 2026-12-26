@@ -121,7 +121,7 @@ func folderTaken(dir string) error {
 	return fmt.Errorf("%s already exists and is not an empty folder", dir)
 }
 
-// runClone clones address into dir with gh when that has an account for its host, and with git otherwise. Neither asks for a password, and a failure of one is not tried again with the other. Where the host's own access was refused, the daemon's GitHub sign-in is tried.
+// runClone clones address into dir with gh when that has an account for its host, and with git otherwise. Neither asks for a password. gh asks GitHub's API about the repository first, whose hourly quota agents and pollers can use up; git needs no API, so it then clones with gh's account. No other failure of one is tried again with the other. Where the host's own access was refused, the daemon's GitHub sign-in is tried.
 func (s *Service) runClone(ctx context.Context, address string, remote gitremote.Remote, cwd, dir string) error {
 	ctx, cancel := context.WithTimeout(ctx, cloneTimeout)
 	defer cancel()
@@ -132,6 +132,16 @@ func (s *Service) runClone(ctx context.Context, address string, remote gitremote
 		env = append(env, forgeCLIEnv...)
 	}
 	why, err := cloneOnce(ctx, bin, env, cwd, args...)
+	if err != nil && ctx.Err() == nil && bin == "gh" && strings.Contains(strings.ToLower(why), "rate limit") {
+		s.Log.Info("gh has no API quota left, so git clones with its account", "repo", remote.Path)
+		if err := os.RemoveAll(dir); err != nil {
+			return err
+		}
+		// The empty helper drops the configured ones, which could sign in as someone else or keep gh's token.
+		helper := "credential.https://" + remote.Host + ".helper"
+		env = append(append(unattendedGitEnv(ctx, cwd), forgeCLIEnv...), gitConfigEnv([][2]string{{helper, ""}, {helper, "!gh auth git-credential"}})...)
+		why, err = cloneOnce(ctx, "git", env, cwd, "clone", "--quiet", "--", address, dir)
+	}
 	hint := ""
 	if err != nil && ctx.Err() == nil && (cloneRefused(why) || remote.SSH() && strings.Contains(why, "Host key verification failed")) {
 		base := s.gitHubURL()

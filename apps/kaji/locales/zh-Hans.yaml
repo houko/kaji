@@ -138,12 +138,14 @@ deployFileFailed:
   message: "无法读取部署目标"
 deployChooseTarget:
   message: "把 {app} 部署到哪里？"
+deployChooseTargetUnnamed:
+  message: "部署到哪里？"
 deployChangeTarget:
   message: "选择其他目标"
 deployEmptyTitle:
   message: "{file} 说明这个项目部署到哪里"
 deployEmptyDetail:
-  message: "它写明要运行的容器镜像和目标：Kubernetes、Fly.io、Railway，或装有 Docker 的自有服务器。密码放在“密钥”里。"
+  message: "它写明要运行的容器镜像和目标：Kubernetes、Fly.io、Railway、装有 Docker 的自有服务器，或 Argo CD 部署所用的 Git 仓库。密码放在“密钥”里。"
 deployConfigure:
   message: "让会话来写"
 deployCopyExample:
@@ -152,6 +154,8 @@ deployApplied:
   message: "变更已应用"
 deployNotApplied:
   message: "未能完成变更"
+deployPending:
+  message: "尚未部署"
 deployNotStopped:
   message: "部署可能仍在进行"
 deployNotStoppedDetail:
@@ -436,6 +440,12 @@ turnLimitCostStopped:
   message: "已达到单轮费用上限（{amount}），本轮已停止"
 turnLimitCostCap:
   message: "已达到费用上限：{amount}"
+turnLimitSwarmCost:
+  message: "已达到蜂群费用上限：{used} / {limit}"
+turnLimitSwarmTime:
+  message: "已达到蜂群时长上限（{minutes} 分钟）"
+turnLimitSwarmDetail:
+  message: "蜂群已结束：运行中的工作者已停止，等待中的任务已取消。可在“设置”>“模型与权限”>“上限”中调整上限。"
 turnLimitBudgetTurns:
   message: "{count, plural, other {预算已用完：# 轮}}"
 turnLimitBudgetTokens:
@@ -488,6 +498,10 @@ composerVoiceStop:
   message: 停止语音
 composerMicHint:
   message: "听写 · 长按进入语音对话"
+composerLarge:
+  message: "用大输入框书写"
+composerSmall:
+  message: "恢复输入框大小"
 composerSessionConfig:
   message: "会话配置"
 composerCommands:
@@ -932,6 +946,10 @@ settingsEnterToSendDetail:
   message: 按回车发送消息，Shift+回车换行
 settingsEnterToSendOffDetail:
   message: "回车换行，{key} 发送"
+settingsLaunchAtLogin:
+  message: "登录时启动 Kaji"
+settingsLaunchAtLoginRefused:
+  message: "系统没有允许。请在系统的登录项中打开 Kaji。"
 settingsPrivacy:
   message: "隐私"
 settingsCrashReports:
@@ -3915,6 +3933,8 @@ metadataTitlesFollowHint:
   message: "每四轮检查一次，会话转去做别的事时换新标题。你自己取的标题不变"
 sessionRecap:
   message: "概要"
+sessionRecapAsk:
+  message: "最初的要求：{ask}"
 metadataInstructions:
   message: "指令"
 metadataInstructionsHint:
@@ -3975,6 +3995,14 @@ settingsLimitsSwarmWorkers:
   message: "蜂群同时运行数"
 settingsLimitsSwarmWorkersDetail:
   message: "一个蜂群最多同时运行多少个工作者，所有电脑合计。它们共用同一个提供商账号。"
+settingsLimitsSwarmCost:
+  message: "蜂群费用"
+settingsLimitsSwarmCostDetail:
+  message: "所有工作者的费用合计达到此金额后结束蜂群。不报告费用的工作者只受时长限制。"
+settingsLimitsSwarmTime:
+  message: "蜂群时长"
+settingsLimitsSwarmTimeDetail:
+  message: "有工作者在工作的时间累计达到此时长后结束蜂群"
 settingsLimitsSwarmTaskCount:
   message: "{count, plural, other {# 个任务}}"
 settingsLimitsSwarmWorkerCount:
@@ -4363,6 +4391,10 @@ daemonKeepAwakeSession:
   message: "会话运行时"
 daemonKeepAwakeActive:
   message: "正在保持电脑唤醒"
+daemonKeepAwakePartial:
+  message: "正在保持电脑唤醒，但电脑上的桌面环境仍可能让它睡眠"
+daemonKeepAwakePartialNotice:
+  message: "正在部分保持电脑唤醒"
 daemonKeepAwakeFailed:
   message: "无法保持唤醒：{reason}"
 daemonRunningWork:
@@ -4439,6 +4471,8 @@ quitGuardSessionsRunning:
   message: "{count} 个会话正在运行"
 quitGuardDeploysRunning:
   message: "{count} 个部署正在进行"
+quitGuardCloudflareUnsaved:
+  message: "Cloudflare 有未保存的内容"
 quitGuardPressAgain:
   message: "再按一次 {key} 退出"
 quitGuardKeepDaemon:
@@ -5251,6 +5285,8 @@ chatDisplayCollapseToolCalls:
   message: 折叠工具调用
 chatDisplayCollapseTurns:
   message: 折叠轮次
+documentOutline:
+  message: "大纲"
 chatOutlineTitle:
   message: 聊天大纲
 chatOutlineDescription:
@@ -6380,6 +6416,10 @@ remoteDesktopScroll:
   message: "滚动"
 remoteDesktopDrag:
   message: "拖拽"
+remoteDesktopOptions:
+  message: "画面选项"
+remoteDesktopSharp:
+  message: "网络慢时保持清晰"
 remoteDesktopFit:
   message: "让最前面的窗口适应这块屏幕"
 remoteDesktopKeyboard:
@@ -8931,6 +8971,18 @@ nsgoBotAccessHint:
   message: "在机器人的电脑上运行这条命令，把输出粘贴到这里：{command}"
 nsgoBotAccessKept:
   message: "留空则沿用已保存的访问码"
+agentAccount:
+  message: "账号"
+agentAccountAnother:
+  message: "再添加一个账号"
+agentAccountName:
+  message: "名称"
+agentAccountHint:
+  message: "单独登录，设置和对话也各自分开。"
+agentAccountAdd:
+  message: "添加"
+agentAccountFolder:
+  message: "文件夹"
 shellAgentNoBot:
   message: "请先在提供商设置里配置 NSGo Bot 的连接，然后刷新。"
 forgeCliNotInstalled:
@@ -9025,6 +9077,8 @@ placementUsed:
   message: "已用上限的 {percent}"
 placementSessions:
   message: "会话 {running}/{max}"
+placementSlots:
+  message: "还可运行 {count} 个"
 placementQueued:
   message: "{count} 个排队中"
 placementOutdated:
@@ -9167,16 +9221,6 @@ modelFavoriteAdd:
   message: "添加到收藏"
 modelFavoriteRemove:
   message: "从收藏中移除"
-cloudflareToken:
-  message: "API 令牌"
-cloudflareCreateToken:
-  message: "创建令牌"
-cloudflareRefused:
-  message: "Cloudflare 不接受这个令牌。"
-cloudflareNoAccount:
-  message: "这个令牌访问不到任何账户或网站。"
-cloudflareUnreachable:
-  message: "无法连接 Cloudflare：{reason}"
 cloudflareNotKept:
   message: "钥匙串没有保存令牌，登录只保持到 Kaji 退出：{reason}"
 cloudflareNotForgotten:

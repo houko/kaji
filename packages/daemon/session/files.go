@@ -28,9 +28,16 @@ func (m *Manager) SessionFiles(sessionID string) (protocol.SessionFilesResponse,
 	if err != nil {
 		return resp, err
 	}
+	if len(touches) > 0 {
+		resp.Files = make([]protocol.SessionFile, 0, min(len(touches), maxSessionFiles))
+	}
+	cwdPrefix := ""
+	if root := protocol.CleanSearchPath(snap.Cwd); root != "" {
+		cwdPrefix = strings.TrimSuffix(root, "/") + "/"
+	}
 	seen := make(map[string]bool, len(touches))
 	for _, t := range touches {
-		p := relativeToCwd(t.Path, snap.Cwd)
+		p := relativeToCwdPrefix(t.Path, cwdPrefix)
 		if seen[p] {
 			continue
 		}
@@ -40,9 +47,12 @@ func (m *Manager) SessionFiles(sessionID string) (protocol.SessionFilesResponse,
 			break
 		}
 		f := protocol.SessionFile{Path: p, Timestamp: t.Timestamp, TurnSeq: t.TurnSeq}
-		if snap.Cwd != "" && filepath.IsLocal(filepath.FromSlash(p)) {
-			_, err := os.Lstat(filepath.Join(snap.Cwd, filepath.FromSlash(p)))
-			f.Deleted = errors.Is(err, fs.ErrNotExist)
+		if snap.Cwd != "" {
+			localPath := filepath.FromSlash(p)
+			if filepath.IsLocal(localPath) {
+				_, err := os.Lstat(filepath.Join(snap.Cwd, localPath))
+				f.Deleted = errors.Is(err, fs.ErrNotExist)
+			}
 		}
 		resp.Files = append(resp.Files, f)
 	}
@@ -55,7 +65,14 @@ func relativeToCwd(p, cwd string) string {
 	if root == "" {
 		return p
 	}
-	if rest, ok := strings.CutPrefix(p, strings.TrimSuffix(root, "/")+"/"); ok && rest != "" {
+	return relativeToCwdPrefix(p, strings.TrimSuffix(root, "/")+"/")
+}
+
+func relativeToCwdPrefix(p, prefix string) string {
+	if prefix == "" {
+		return p
+	}
+	if rest, ok := strings.CutPrefix(p, prefix); ok && rest != "" {
 		return path.Clean(rest)
 	}
 	return p

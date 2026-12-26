@@ -70,6 +70,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	cx.Effect(func() {
 		cx.SetLocale(app.LanguagePref.Get())
 	})
+	// The text size is the app's, not a window's: each window sets the same one, so it follows the setting whichever window stays open.
+	cx.Effect(func() { cx.SetFontScale(cx.Env().SystemFontScale() * app.InterfaceScale()) })
 	// Plugin color themes replace the palette roles they name and take precedence over the built-in dark variants (Paseo theme picker); with neither chosen, NSGo's default theme applies. The first SetTheme runs during render so the subtree built below subscribes to the theme signal.
 	// A phone remains a remote console in landscape. Narrow desktop windows also offer compact controls.
 	isCompact := core.NewMemo(cx, func() bool {
@@ -179,18 +181,16 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	// Opening the already selected tool emits no ActiveNav change.
 	// Reveal it even when the player has walked away from that desk or the Cloudflare page covers it.
 	reveal := func() {
-		app.Cloudflare.Close()
-		if !compactNow() {
-			j.speaking.Set(-1)
-			j.setJournal(true)
-		}
+		app.Cloudflare.Leave(func() {
+			if !compactNow() {
+				j.speaking.Set(-1)
+				j.setJournal(true)
+			}
+		})
 	}
 	// showing is a menu item that shows a place, which the Cloudflare page would cover.
 	showing := func(show func()) func() {
-		return func() {
-			app.Cloudflare.Close()
-			show()
-		}
+		return func() { app.Cloudflare.Leave(show) }
 	}
 	dispatchAction := func(id string) bool {
 		ok := runAction(cx, app, id)
@@ -217,7 +217,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		}
 		// The studio's orders open where the player is, also on the map.
 		if strings.HasPrefix(id, "studio:") {
-			app.Cloudflare.Close()
+			app.Cloudflare.Leave(func() { app.OpenNotificationTarget(id, reveal) })
+			return
 		}
 		app.OpenNotificationTarget(id, reveal)
 	})
@@ -230,8 +231,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	app.WatchPendingSessionLinks(cx)
 	app.WatchDaemonUpdate(cx)
 	app.WatchPendingPromptLinks(cx)
-	handleLinks := func(links []string) {
-		app.Cloudflare.Close()
+	openLinks := func(links []string) {
 		for _, u := range links {
 			// Prompt links (kaji://new?prompt=…, a session link with ?prompt=) open a draft and never send it.
 			if link, err := state.ParsePromptLink(u); err != nil {
@@ -258,6 +258,9 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			}
 		}
 	}
+	handleLinks := func(links []string) {
+		app.Cloudflare.Leave(func() { openLinks(links) })
+	}
 	if !r.Secondary {
 		// desktop.OnOpenLinks and mobile.OnOpenLinks register into the same handler list, which hands every link to each handler: one registration serves both, where two opened each link twice.
 		desktop.OnOpenLinks(cx, handleLinks)
@@ -268,12 +271,13 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	if !r.Secondary {
 		// Folders opened from the Finder, the Dock, `kaji open` or the command line select (or create) their workspace.
 		desktop.OnOpenFiles(cx, func(paths []string) {
-			app.Cloudflare.Close()
-			for _, p := range paths {
-				if dir := openProjectDir(p); dir != "" {
-					app.OpenProjectPath(dir)
+			app.Cloudflare.Leave(func() {
+				for _, p := range paths {
+					if dir := openProjectDir(p); dir != "" {
+						app.OpenProjectPath(dir)
+					}
 				}
-			}
+			})
 		})
 
 		// Background update checks once a day while automatic checks are on (Sparkle and WinSparkle keep their own schedule).

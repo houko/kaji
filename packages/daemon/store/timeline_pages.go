@@ -120,9 +120,10 @@ func (s *Store) RetiredTimelineSeqs(sessionID string, epoch int) ([]int64, error
 	}
 	defer q.Close()
 	var out []int64
+	var seq int64
+	scanArgs := []any{&seq}
 	for q.Next() {
-		var seq int64
-		if err := q.Scan(&seq); err != nil {
+		if err := q.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
 		out = append(out, seq)
@@ -300,19 +301,27 @@ func scanTimelineRows(sessionID string, q *sql.Rows, capHint int) ([]protocol.Ti
 	if capHint > 0 {
 		out = make([]protocol.TimelineRow, 0, capHint)
 	}
-	var itemJSON string
-	var slab detailSlab
+	var (
+		epoch    int
+		seq      int64
+		retired  int
+		tsNano   int64
+		itemJSON string
+		slab     detailSlab
+	)
+	scanArgs := []any{&epoch, &seq, &retired, &tsNano, &itemJSON}
 	for q.Next() {
-		out = append(out, protocol.TimelineRow{SessionID: sessionID})
-		r := &out[len(out)-1]
-		var retired int
-		var tsNano int64
-		if err := q.Scan(&r.Epoch, &r.Sequence, &retired, &tsNano, &itemJSON); err != nil {
+		if err := q.Scan(scanArgs...); err != nil {
 			return nil, err
 		}
-		r.Retired = retired != 0
-		r.Timestamp = time.Unix(0, tsNano).UTC()
-		if err := unmarshalTimelineItemFast(itemJSON, &r.Item, &slab); err != nil {
+		out = append(out, protocol.TimelineRow{
+			SessionID: sessionID,
+			Epoch:     epoch,
+			Sequence:  seq,
+			Retired:   retired != 0,
+			Timestamp: time.Unix(0, tsNano).UTC(),
+		})
+		if err := unmarshalTimelineItemFast(itemJSON, &out[len(out)-1].Item, &slab); err != nil {
 			return nil, err
 		}
 	}

@@ -4,9 +4,11 @@ package rollout
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -76,6 +78,12 @@ func TestSourceFollowsAndBuildsABranch(t *testing.T) {
 		if sum, err := devrelease.Digest(bin.Path); err != nil || sum != bin.SHA256 || bin.Size == 0 {
 			t.Errorf("%s: %+v, %v", platform, bin, err)
 		}
+		// The hash above is that of the signed file.
+		if runtime.GOOS == "darwin" && strings.HasPrefix(platform, "darwin/") {
+			if out, err := exec.Command("/usr/bin/codesign", "--verify", "--strict", bin.Path).CombinedOutput(); err != nil {
+				t.Errorf("%s has no valid signature: %v: %s", platform, err, out)
+			}
+		}
 	}
 	if out, err := exec.Command(built[hostPlatform].Path).CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != head {
 		t.Errorf("the build for this computer says %q, %v", out, err)
@@ -136,6 +144,9 @@ func TestAlone(t *testing.T) {
 }
 `)
 	broken := commit("apps/cli/main_test.go", "package main\n\nimport \"testing\"\n\nfunc TestBroken(t *testing.T) { t.Fatal(\"it is broken\") }\n")
+	// It fails the first time only: the marker is outside of the clone.
+	marker := filepath.Join(t.TempDir(), "ran")
+	moody := commit("apps/cli/main_test.go", fmt.Sprintf("package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestMoody(t *testing.T) {\n\tfmt.Println(\"some output\")\n\tif os.Mkdir(%q, 0o700) == nil {\n\t\tt.Fatal(\"it is moody\")\n\t}\n}\n", marker))
 	suspicious := commit("apps/cli/main_test.go", "package main\n\nimport (\n\t\"fmt\"\n\t\"testing\"\n)\n\nfunc TestVet(t *testing.T) { fmt.Printf(\"%d\", \"text\") }\n")
 
 	s := Source{URL: origin, Branch: "main", Dir: filepath.Join(t.TempDir(), "rollouts")}
@@ -150,6 +161,11 @@ func TestAlone(t *testing.T) {
 	}
 	if err := s.Check(t.Context(), broken); err == nil || !strings.Contains(err.Error(), "it is broken") || strings.Contains(err.Error(), "ok  \t") {
 		t.Errorf("a failing test: %v", err)
+	}
+	var logged string
+	s.Log = func(format string, args ...any) { logged += fmt.Sprintf(format, args...) }
+	if err := s.Check(t.Context(), moody); err != nil || !strings.Contains(logged, "apps/cli failed once") || !strings.Contains(logged, ": --- FAIL: TestMoody") || !strings.Contains(logged, "it is moody") {
+		t.Errorf("a test that fails once: %v, logged %q", err, logged)
 	}
 	if err := s.Check(t.Context(), suspicious); err == nil || !strings.Contains(err.Error(), "go vet") {
 		t.Errorf("a finding of vet: %v", err)
@@ -198,6 +214,18 @@ func TestReleaseBuildsAreNumberedLikeTheWorkflow(t *testing.T) {
 	fetch()
 	if version, err := s.releaseVersion(t.Context(), head); err != nil || version != "0.2.0.102" || s.usable(t.Context(), b) {
 		t.Fatalf("version %q, %v", version, err)
+	}
+	// Numbers that went to the nodes count although GitHub does not know them yet.
+	for newest, want := range map[string]string{"0.2.0.101": "0.2.0.102", "0.2.0.102": "0.2.0.103", "0.2.0.109": "0.2.0.110", "0.3.0.100": "0.3.0.101"} {
+		if err := devrelease.WriteJSON(statePath(s.Dir), State{Newest: newest}); err != nil {
+			t.Fatal(err)
+		}
+		if version, err := s.releaseVersion(t.Context(), head); err != nil || version != want {
+			t.Fatalf("after %s: version %q, %v", newest, version, err)
+		}
+	}
+	if err := os.Remove(statePath(s.Dir)); err != nil {
+		t.Fatal(err)
 	}
 	// Its own release has the tag too.
 	run("tag", "-a", "-m", "release", "v0.2.0.102")

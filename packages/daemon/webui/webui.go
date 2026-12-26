@@ -36,8 +36,9 @@ var (
 )
 
 var (
-	unixEpochTime = time.Unix(0, 0)
-	copyBufPool   = sync.Pool{
+	unixEpochTime    = time.Unix(0, 0)
+	missingAssetMeta = &cachedAssetMeta{}
+	copyBufPool      = sync.Pool{
 		New: func() any {
 			b := make([]byte, 32*1024)
 			return &b
@@ -180,8 +181,9 @@ func (s *assetServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if name == "index.html" {
-		w.Header()["X-Content-Type-Options"] = hdrNoSniff
-		s.serveIndex(w, r)
+		h := w.Header()
+		h["X-Content-Type-Options"] = hdrNoSniff
+		s.serveIndex(w, h, r)
 		return
 	}
 	meta := s.lookupMeta(name)
@@ -190,12 +192,14 @@ func (s *assetServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.NotFound(w, r)
 			return
 		}
-		w.Header()["X-Content-Type-Options"] = hdrNoSniff
-		s.serveIndex(w, r)
+		h := w.Header()
+		h["X-Content-Type-Options"] = hdrNoSniff
+		s.serveIndex(w, h, r)
 		return
 	}
-	w.Header()["X-Content-Type-Options"] = hdrNoSniff
-	s.serveAsset(w, r, name, meta)
+	h := w.Header()
+	h["X-Content-Type-Options"] = hdrNoSniff
+	s.serveAsset(w, h, r, name, meta)
 }
 
 func (s *assetServer) loadIndex() (*cachedIndex, error) {
@@ -239,13 +243,12 @@ func (s *assetServer) loadIndex() (*cachedIndex, error) {
 	return ci, nil
 }
 
-func (s *assetServer) serveIndex(w http.ResponseWriter, r *http.Request) {
+func (s *assetServer) serveIndex(w http.ResponseWriter, h http.Header, r *http.Request) {
 	ci, err := s.loadIndex()
 	if err != nil {
 		http.Error(w, "web UI unavailable", http.StatusInternalServerError)
 		return
 	}
-	h := w.Header()
 	h["Content-Type"] = hdrHTML
 	h["Cache-Control"] = hdrNoCache
 	h["Etag"] = ci.etagVal
@@ -311,9 +314,25 @@ func (s *assetServer) buildVariant(target string, info fs.FileInfo, suffix strin
 }
 
 func (s *assetServer) lookupMeta(name string) *cachedAssetMeta {
-	if m := s.metaMap.Load(); m != nil {
+	m := s.metaMap.Load()
+	if m != nil {
 		if meta, ok := (*m)[name]; ok {
 			return meta
+		}
+	}
+	// If the top-level path segment does not exist as a directory in assets, no descendant can exist.
+	// This keeps SPA routes like /sessions/<id> off disk and avoids cloning metaMap for every unique route.
+	if slash := strings.IndexByte(name, '/'); slash > 0 {
+		top := name[:slash]
+		var topMeta *cachedAssetMeta
+		if m != nil {
+			topMeta = (*m)[top]
+		}
+		if topMeta == nil {
+			topMeta = s.lookupMeta(top)
+		}
+		if !topMeta.exists || !topMeta.isDir {
+			return missingAssetMeta
 		}
 	}
 	var meta *cachedAssetMeta
@@ -360,8 +379,7 @@ func (s *assetServer) lookupMeta(name string) *cachedAssetMeta {
 	return meta
 }
 
-func (s *assetServer) serveAsset(w http.ResponseWriter, r *http.Request, name string, meta *cachedAssetMeta) {
-	h := w.Header()
+func (s *assetServer) serveAsset(w http.ResponseWriter, h http.Header, r *http.Request, name string, meta *cachedAssetMeta) {
 	h["Content-Type"] = meta.contentTypeVal
 	h["Cache-Control"] = meta.cacheControlVal
 	if len(h["Vary"]) == 0 {

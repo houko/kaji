@@ -146,12 +146,15 @@ deployFileFailed:
 deployChooseTarget:
   message: "Where should {app} go?"
   description: "A heading over the list of deploy targets. {app} is the app's name."
+deployChooseTargetUnnamed:
+  message: "Where should it go?"
+  description: "Like deployChooseTarget, where the app has another name on each target."
 deployChangeTarget:
   message: "Choose another target"
 deployEmptyTitle:
   message: "{file} says where this project goes"
 deployEmptyDetail:
-  message: "It names the container image to run and the servers it goes to: Kubernetes, Fly.io, Railway or your own with Docker. Passwords stay in Secrets."
+  message: "It names the container image to run and the servers it goes to: Kubernetes, Fly.io, Railway or your own with Docker, or the Git repository that Argo CD deploys from. Passwords stay in Secrets."
 deployConfigure:
   message: "Let a session write it"
 deployCopyExample:
@@ -160,6 +163,9 @@ deployApplied:
   message: "Changes applied"
 deployNotApplied:
   message: "Could not finish the changes"
+deployPending:
+  message: "Not deployed yet"
+  description: "A deploy made its changes and waits for something else before the new version runs, such as a pull request to be merged. The reason follows."
 deployNotStopped:
   message: "The deploy may still be running"
 deployNotStoppedDetail:
@@ -452,6 +458,12 @@ turnLimitCostStopped:
   message: "Turn cost limit reached ({amount}) — turn stopped"
 turnLimitCostCap:
   message: "Cost cap reached: {amount}"
+turnLimitSwarmCost:
+  message: "Swarm cost limit reached: {used} of {limit}"
+turnLimitSwarmTime:
+  message: "Swarm time limit reached ({minutes} min)"
+turnLimitSwarmDetail:
+  message: "The swarm ended: running workers were stopped and waiting tasks were dropped. The limit is in Settings > Models & permissions > Limits."
 turnLimitBudgetTurns:
   message: "{count, plural, one {Budget used up: # turn} other {Budget used up: # turns}}"
 turnLimitBudgetTokens:
@@ -505,6 +517,12 @@ composerVoiceStop:
 composerMicHint:
   message: "Dictate · hold for a voice conversation"
   description: "Tooltip of the composer microphone: a press dictates, a long press opens the voice conversation."
+composerLarge:
+  message: "Write in a large box"
+  description: "Button of a message box: opens it into a page to write a long message on."
+composerSmall:
+  message: "Make the box small again"
+  description: "Button of a message box that is open as a page: makes it as small as before."
 composerSessionConfig:
   message: "Session configuration"
   description: "The composer chip and its menu that pick the provider, model, mode, thinking effort, options and profile."
@@ -963,6 +981,10 @@ settingsEnterToSendDetail:
   message: Send messages on Return; use Shift+Return for a newline
 settingsEnterToSendOffDetail:
   message: "Return starts a new line; {key} sends"
+settingsLaunchAtLogin:
+  message: "Start Kaji when you log in"
+settingsLaunchAtLoginRefused:
+  message: "Your system keeps this off. Turn Kaji on in the system's login items."
 settingsPrivacy:
   message: "Privacy"
 settingsCrashReports:
@@ -3993,6 +4015,8 @@ metadataTitlesFollowHint:
   message: "Every four turns, a session gets a new title if it moved on to other work. Titles you gave stay."
 sessionRecap:
   message: "Recap"
+sessionRecapAsk:
+  message: "You asked for: {ask}"
 metadataInstructions:
   message: "Instructions"
 metadataInstructionsHint:
@@ -4055,6 +4079,14 @@ settingsLimitsSwarmWorkers:
   message: "Swarm workers at once"
 settingsLimitsSwarmWorkersDetail:
   message: "The most workers of one swarm that run at the same time, on all computers together. They share one provider account."
+settingsLimitsSwarmCost:
+  message: "Swarm cost"
+settingsLimitsSwarmCostDetail:
+  message: "Ends a swarm once its workers cost this much together. Workers that report no cost are limited by time only."
+settingsLimitsSwarmTime:
+  message: "Swarm time"
+settingsLimitsSwarmTimeDetail:
+  message: "Ends a swarm after this much time with a worker at work"
 settingsLimitsSwarmTaskCount:
   message: "{count, plural, one {# task} other {# tasks}}"
 settingsLimitsSwarmWorkerCount:
@@ -4446,6 +4478,10 @@ daemonKeepAwakeSession:
   message: "While sessions run"
 daemonKeepAwakeActive:
   message: "Keeping the computer awake"
+daemonKeepAwakePartial:
+  message: "Keeping the computer awake, unless a desktop on it puts it to sleep"
+daemonKeepAwakePartialNotice:
+  message: "Partly keeping the computer awake"
 daemonKeepAwakeFailed:
   message: "Could not keep awake: {reason}"
 daemonRunningWork:
@@ -4522,6 +4558,8 @@ quitGuardSessionsRunning:
   message: "{count, plural, one {# session running} other {# sessions running}}"
 quitGuardDeploysRunning:
   message: "{count, plural, one {# deploy running} other {# deploys running}}"
+quitGuardCloudflareUnsaved:
+  message: "Unsaved changes in Cloudflare"
 quitGuardPressAgain:
   message: "Press {key} again to quit"
 quitGuardKeepDaemon:
@@ -5350,6 +5388,8 @@ chatDisplayCollapseToolCalls:
   message: Collapse tool calls
 chatDisplayCollapseTurns:
   message: Collapse turns
+documentOutline:
+  message: "Outline"
 chatOutlineTitle:
   message: Chat outline
 chatOutlineDescription:
@@ -6501,6 +6541,10 @@ remoteDesktopScroll:
   message: "Scroll"
 remoteDesktopDrag:
   message: "Drag"
+remoteDesktopOptions:
+  message: "Picture options"
+remoteDesktopSharp:
+  message: "Stay sharp on a slow connection"
 remoteDesktopFit:
   message: "Fit the window in front to this screen"
 remoteDesktopKeyboard:
@@ -9069,6 +9113,18 @@ nsgoBotAccessHint:
   message: "Paste what this prints on the bot's computer: {command}"
 nsgoBotAccessKept:
   message: "Leave empty to keep the saved code"
+agentAccount:
+  message: "Account"
+agentAccountAnother:
+  message: "Add another account"
+agentAccountName:
+  message: "Name"
+agentAccountHint:
+  message: "It signs in on its own, with its own settings and conversations."
+agentAccountAdd:
+  message: "Add"
+agentAccountFolder:
+  message: "Folder"
 shellAgentNoBot:
   message: "Set up the connection to your NSGo Bot in Provider settings, then refresh."
 forgeCliNotInstalled:
@@ -9163,6 +9219,8 @@ placementUsed:
   message: "{percent} of its limits"
 placementSessions:
   message: "{running} of {max} sessions"
+placementSlots:
+  message: "Room for {count} more"
 placementQueued:
   message: "{count} queued"
 placementOutdated:
@@ -9305,18 +9363,6 @@ modelFavoriteAdd:
   message: "Add to favorites"
 modelFavoriteRemove:
   message: "Remove from favorites"
-cloudflareToken:
-  message: "API token"
-  description: Label of the field for the Cloudflare API token.
-cloudflareCreateToken:
-  message: "Create a token"
-  description: Opens the token form at Cloudflare.
-cloudflareRefused:
-  message: "Cloudflare does not accept this token."
-cloudflareNoAccount:
-  message: "This token reaches no account or website."
-cloudflareUnreachable:
-  message: "Could not reach Cloudflare: {reason}"
 cloudflareNotKept:
   message: "The keychain did not save the token, so you stay signed in only until Kaji quits: {reason}"
 cloudflareNotForgotten:

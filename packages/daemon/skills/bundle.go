@@ -32,9 +32,10 @@ var (
 
 	embeddedDataOnce sync.Once
 	embeddedData     struct {
-		names   []string
-		catalog []protocol.BundledSkill
-		hashes  map[string]skillFiles
+		names     []string
+		catalog   []protocol.BundledSkill
+		hashes    map[string]skillFiles
+		hashSlice []skillFiles
 	}
 )
 
@@ -55,18 +56,21 @@ func loadEmbeddedBundleData(bundle embeddedBundleFS) {
 		names := listBundledUncached(bundle.FS)
 		cat := make([]protocol.BundledSkill, 0, len(names))
 		hashes := make(map[string]skillFiles, len(names))
-		for _, name := range names {
+		hashSlice := make([]skillFiles, len(names))
+		for i, name := range names {
 			cat = append(cat, protocol.BundledSkill{
 				Name:        name,
 				Description: frontMatterValue(bundle.FS, path.Join(name, "SKILL.md"), "description"),
 			})
 			if h, err := hashBundleSkillUncached(bundle.FS, name); err == nil {
 				hashes[name] = h
+				hashSlice[i] = h
 			}
 		}
 		embeddedData.names = names
 		embeddedData.catalog = cat
 		embeddedData.hashes = hashes
+		embeddedData.hashSlice = hashSlice
 	})
 }
 
@@ -95,6 +99,14 @@ func listBundledUncached(bundle fs.FS) []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+func embeddedBundleHashes(bundle fs.FS) ([]skillFiles, bool) {
+	if eb, ok := bundle.(embeddedBundleFS); ok {
+		loadEmbeddedBundleData(eb)
+		return embeddedData.hashSlice, true
+	}
+	return nil, false
 }
 
 func hashBundleSkill(bundle fs.FS, name string) (skillFiles, error) {

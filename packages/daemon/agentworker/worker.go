@@ -410,6 +410,7 @@ func (w *worker) handle(conn *stdiorpc.Conn, lost chan struct{}, r *stdiorpc.Req
 // send delivers the log to conn while it is the worker's connection.
 func (w *worker) send(conn *stdiorpc.Conn) {
 	var sent uint64
+	lastIdx := 0
 	var batchBuf [64]entry
 	for {
 		w.mu.Lock()
@@ -419,10 +420,20 @@ func (w *worker) send(conn *stdiorpc.Conn) {
 				w.mu.Unlock()
 				return
 			}
-			i, _ := slices.BinarySearchFunc(w.log, sent+1, func(e entry, seq uint64) int { return cmp.Compare(e.Seq, seq) })
-			if i < len(w.log) {
-				n = copy(batchBuf[:], w.log[i:min(len(w.log), i+len(batchBuf))])
-				break
+			if len(w.log) > 0 && w.log[len(w.log)-1].Seq > sent {
+				var i int
+				if lastIdx < len(w.log) && w.log[lastIdx].Seq == sent {
+					i = lastIdx + 1
+				} else if lastIdx > 0 && lastIdx <= len(w.log) && w.log[lastIdx-1].Seq == sent {
+					i = lastIdx
+				} else {
+					i, _ = slices.BinarySearchFunc(w.log, sent+1, func(e entry, seq uint64) int { return cmp.Compare(e.Seq, seq) })
+				}
+				if i < len(w.log) {
+					n = copy(batchBuf[:], w.log[i:min(len(w.log), i+len(batchBuf))])
+					lastIdx = i + n - 1
+					break
+				}
 			}
 			w.cond.Wait()
 		}
@@ -612,6 +623,11 @@ func (w *worker) settle(id string) {
 	}
 	delete(w.turns, id)
 	w.order = slices.DeleteFunc(w.order, func(o string) bool { return o == id })
+	if len(w.turns) == 0 && w.sessionScopedCount.Load() == 0 && w.askEntryCount == 0 {
+		clear(w.log)
+		w.log = w.log[:0]
+		return
+	}
 	w.deleteLogLocked(func(e entry) bool { return e.TurnID == id })
 }
 

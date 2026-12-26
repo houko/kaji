@@ -14,7 +14,7 @@ func newTestEmulator(t *testing.T, cols, rows int) *screenEmulator {
 	if err := nsterm.Load(); err != nil {
 		t.Skipf("libghostty-vt unavailable here: %v", err)
 	}
-	e := newScreenEmulator(cols, rows)
+	e := newScreenEmulator(cols, rows, nil)
 	if e == nil {
 		t.Fatal("newScreenEmulator returned nil although libghostty-vt loads")
 	}

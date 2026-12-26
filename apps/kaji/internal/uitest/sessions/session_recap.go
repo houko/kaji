@@ -22,6 +22,8 @@ import (
 
 const recapSentence = "I made the webhook sender retry five times and its tests pass. Tell me whether a declined card should count as a failure, then I can finish the checkout."
 
+const recapAsk = "Retry failed webhooks with a growing wait"
+
 // recapProvider is an agent that is done with its work, and the model that sums it up.
 type recapProvider struct{}
 
@@ -44,8 +46,8 @@ func (recapProvider) ListProviderSessions(context.Context, string) ([]protocol.P
 
 func (recapProvider) RunTurn(_ context.Context, req providers.TurnRequest, sink providers.EventSink) (providers.TurnResult, error) {
 	reply := "A declined card now ends the checkout without a retry."
-	if strings.Contains(req.Prompt, "Return JSON only with a single field 'recap'.") {
-		reply = `{"recap":"` + recapSentence + `"}`
+	if strings.Contains(req.Prompt, "Return JSON only with the fields 'ask' and 'recap'.") {
+		reply = `{"ask":"` + recapAsk + `","recap":"` + recapSentence + `"}`
 	}
 	sink.OnAssistantDelta(reply)
 	return providers.TurnResult{LastText: reply}, nil
@@ -147,6 +149,9 @@ func SessionRecap(t *testing.T) {
 	app.WaitFor("id:session-recap-text", 10*time.Second)
 	if got := app.Find("id:session-recap-text"); got.Text != recapSentence || got.Frame.Size.Height < 13 {
 		t.Fatalf("recap = %q, %g high", got.Text, got.Frame.Size.Height)
+	}
+	if got := app.Find("id:session-recap-ask"); got.Text != "You asked for: "+recapAsk {
+		t.Fatalf("the request in the recap = %q", got.Text)
 	}
 	app.Settle()
 	app.Screenshot("session-recap/shown")

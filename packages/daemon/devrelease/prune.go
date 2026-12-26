@@ -14,7 +14,13 @@ import (
 // pruneGrace keeps a version that was just installed: it may be waiting for the daemon to switch to it.
 const pruneGrace = 24 * time.Hour
 
-// PruneVersions removes the installed backend versions of home that nothing needs any more and returns their directories. It keeps the selected version and the one before it, version (the running daemon's, whose downloads serve SSH host setup), whatever a process still runs from, such as a worker that finishes a turn or hosts a terminal, and everything installed within the last day.
+// CLILink returns the path of the kaji command that the user's daemon keeps at its own build.
+func CLILink() (string, error) {
+	home, err := os.UserHomeDir()
+	return filepath.Join(home, ".local", "bin", "kaji"), err
+}
+
+// PruneVersions removes the installed backend versions of home that nothing needs any more and returns their directories. It keeps the selected version and the one before it, the one that the user's kaji command is a link to, version (the running daemon's, whose downloads serve SSH host setup), whatever a process still runs from, such as a worker that finishes a turn or hosts a terminal, and everything installed within the last day.
 func PruneVersions(ctx context.Context, home, version string) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -53,6 +59,9 @@ func PruneVersions(ctx context.Context, home, version string) ([]string, error) 
 		return nil, err
 	}
 	keep := []string{Binary(filepath.Join(home, "bin"), "kaji")}
+	if link, err := CLILink(); err == nil {
+		keep = append(keep, link)
+	}
 	for _, t := range []DaemonTarget{sel.Current, sel.Previous} {
 		if t.ID != "" {
 			keep = append(keep, Binary(store.Release(t.ID), "kaji-cli"))
@@ -68,19 +77,30 @@ func PruneVersions(ctx context.Context, home, version string) ([]string, error) 
 	}
 	var removed []string
 	var errs []error
-	for _, dir := range candidates {
-		gone, err := removeVersion(dir, running, now)
+	for _, cand := range candidates {
+		gone, err := removeVersionCandidate(cand, running, now)
 		if err != nil {
 			errs = append(errs, err)
 		} else if gone {
-			removed = append(removed, dir)
+			removed = append(removed, cand.dir)
 		}
 	}
 	return removed, errors.Join(errs...)
 }
 
-func collectPruneCandidates(storeRoot, home, tag string, now time.Time) ([]string, error) {
-	var candidates []string
+type pruneEntry struct {
+	name string
+	info os.FileInfo
+}
+
+type pruneCandidate struct {
+	dir     string
+	modTime time.Time
+	entries []pruneEntry
+}
+
+func collectPruneCandidates(storeRoot, home, tag string, now time.Time) ([]pruneCandidate, error) {
+	var candidates []pruneCandidate
 	scanDir := func(parent string, checkPlatformSubdirs bool) {
 		entries, err := os.ReadDir(parent)
 		if err != nil {
@@ -108,21 +128,21 @@ func collectPruneCandidates(storeRoot, home, tag string, now time.Time) ([]strin
 							continue
 						}
 						subDir := filepath.Join(dir, subName)
-						if isPruneCandidate(subDir, now) {
-							candidates = append(candidates, subDir)
+						if cand, ok := inspectPruneCandidate(subDir, now); ok {
+							candidates = append(candidates, cand)
 						}
 					}
 				}
 				selfCandidates = append(selfCandidates, dir)
 				continue
 			}
-			if isPruneCandidate(dir, now) {
-				candidates = append(candidates, dir)
+			if cand, ok := inspectPruneCandidate(dir, now); ok {
+				candidates = append(candidates, cand)
 			}
 		}
 		for _, dir := range selfCandidates {
-			if isPruneCandidate(dir, now) {
-				candidates = append(candidates, dir)
+			if cand, ok := inspectPruneCandidate(dir, now); ok {
+				candidates = append(candidates, cand)
 			}
 		}
 	}
@@ -143,25 +163,52 @@ func isAllowedVersionFile(name string) bool {
 	}
 }
 
-func isPruneCandidate(dir string, now time.Time) bool {
+func inspectPruneCandidate(dir string, now time.Time) (pruneCandidate, bool) {
 	info, err := os.Lstat(dir)
 	if err != nil || !info.IsDir() || now.Sub(info.ModTime()) < pruneGrace {
-		return false
+		return pruneCandidate{}, false
 	}
-	entries, err := os.ReadDir(dir)
+	dirEntries, err := os.ReadDir(dir)
 	if err != nil {
-		return false
+		return pruneCandidate{}, false
 	}
-	for _, e := range entries {
-		if !isAllowedVersionFile(e.Name()) {
-			return false
+	entries := make([]pruneEntry, 0, len(dirEntries))
+	for _, e := range dirEntries {
+		name := e.Name()
+		if !isAllowedVersionFile(name) {
+			return pruneCandidate{}, false
 		}
 		file, err := e.Info()
 		if err != nil || !file.Mode().IsRegular() || now.Sub(file.ModTime()) < pruneGrace {
-			return false
+			return pruneCandidate{}, false
+		}
+		entries = append(entries, pruneEntry{name: name, info: file})
+	}
+	return pruneCandidate{dir: dir, modTime: info.ModTime(), entries: entries}, true
+}
+
+func removeVersionCandidate(cand pruneCandidate, inUse []os.FileInfo, now time.Time) (bool, error) {
+	info, err := os.Lstat(cand.dir)
+	if err != nil || !info.IsDir() || now.Sub(info.ModTime()) < pruneGrace {
+		return false, err
+	}
+	// If the directory changed after pre-scan (before PublicationLock was acquired), fall back to full re-read.
+	if !info.ModTime().Equal(cand.modTime) {
+		return removeVersion(cand.dir, inUse, now)
+	}
+	for _, e := range cand.entries {
+		for _, used := range inUse {
+			if os.SameFile(e.info, used) {
+				return false, nil
+			}
 		}
 	}
-	return true
+	for _, e := range cand.entries {
+		if err := os.Remove(filepath.Join(cand.dir, e.name)); err != nil {
+			return false, err
+		}
+	}
+	return true, os.Remove(cand.dir)
 }
 
 // removeVersion removes the version in dir unless it is recent or one of inUse. It only removes the files an installation consists of, so a directory with anything else in it stays.

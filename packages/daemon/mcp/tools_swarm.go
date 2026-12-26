@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -47,6 +48,8 @@ type swarmInput struct {
 	ThinkingOptionID string       `json:"thinkingOptionId,omitempty" jsonschema:"Thinking option ID from list_models"`
 	Canvas           *canvasInput `json:"canvas,omitempty" jsonschema:"Set it to let the workers paint one picture together instead of changing code. Each gets a pointer on your shared canvas, and the user watches all of them live"`
 	Retries          *int         `json:"retries,omitempty" jsonschema:"How often a worker that fails goes on by itself, in the same session after a growing pause, before you hear of the error: 0 to 5, 2 when omitted"`
+	MaxCostUSD       float64      `json:"maxCostUsd,omitempty" jsonschema:"Less money for all workers together than the limit in the tool's description. The swarm ends when it is spent"`
+	MaxMinutes       int          `json:"maxMinutes,omitempty" jsonschema:"Fewer minutes of work for the whole swarm than the limit in the tool's description. The swarm ends when they are over"`
 	Budget           *budgetInput `json:"budget,omitempty" jsonschema:"What each worker may spend (turns, tokens, costUsd). Omitted: the daemon's default child budget"`
 }
 
@@ -81,6 +84,8 @@ type swarmResult struct {
 	// The limits that hold for this swarm.
 	MaxTasks   int               `json:"maxTasks"`
 	MaxWorkers int               `json:"maxWorkers"`
+	MaxCostUSD float64           `json:"maxCostUsd"`
+	MaxMinutes int               `json:"maxMinutes"`
 	Hosts      []swarmHostResult `json:"hosts"`
 	Warning    string            `json:"warning,omitempty"`
 	Guidance   string            `json:"guidance"`
@@ -100,6 +105,8 @@ type swarmStatus struct {
 	Waiting    []swarmWaiting `json:"waiting,omitempty"`
 	MaxTasks   int            `json:"maxTasks"`
 	MaxWorkers int            `json:"maxWorkers"`
+	// Budget is what the swarm used and may use.
+	Budget protocol.SwarmBudget `json:"budget"`
 }
 
 func (s *Server) registerSwarmTool(c *catalog) {
@@ -107,7 +114,7 @@ func (s *Server) registerSwarmTool(c *catalog) {
 	if !ok || s.deps.Ops == nil || snap.Labels[session.LabelSwarm] != "" {
 		return
 	}
-	limits := fmt.Sprintf(" The user allows up to %d tasks in a swarm and %d workers at once. When the work needs more, ask the user to raise the limits; do not start several swarms to get around them.", c.cfg.SwarmTaskCap(), c.cfg.SwarmWorkerCap())
+	limits := fmt.Sprintf(" The user allows up to %d tasks in a swarm and %d workers at once. All workers of a swarm together may cost $%.2f and work for %d minutes; then the swarm ends, running workers are stopped and waiting tasks are dropped. When the work needs more, ask the user to raise the limits; do not start several swarms to get around them.", c.cfg.SwarmTaskCap(), c.cfg.SwarmWorkerCap(), c.cfg.SwarmCostCap(), c.cfg.SwarmMinuteCap())
 	addTool(c, protocol.KajiToolGroupOrchestration, &sdkmcp.Tool{
 		Name:        "swarm",
 		Description: "Split work among several workers that run in parallel, each in its own git worktree and branch off your current commit. Give one task per independent part, be it 3 or 30: Kaji runs as many workers at once as this computer and the connected hosts can carry, starts the next task when there is room, and holds back while they are busy. When all are done you get one message with every worker's last response and branch; branches of workers on other hosts are fetched into your repository. Commit first: workers do not see uncommitted changes. End your turn after calling it, then merge the branches when the message arrives." + limits,
@@ -181,6 +188,20 @@ func (s *Server) checkSwarmWorkers(n int) error {
 	return nil
 }
 
+// checkSwarmBudget checks the lower budget a lead asks for.
+func (s *Server) checkSwarmBudget(usd float64, minutes int) error {
+	if usd < 0 || minutes < 0 {
+		return errors.New("maxCostUsd and maxMinutes must be above 0, or omitted for the limits of the user")
+	}
+	if most := s.config().SwarmCostCap(); usd > most {
+		return fmt.Errorf("a swarm may cost at most $%.2f here, not $%.2f: omit maxCostUsd, or ask the user (%s)", most, usd, raiseSwarmLimit("swarm_max_cost_usd", int(math.Ceil(usd)), protocol.MaxSwarmMaxCostUSD))
+	}
+	if most := s.config().SwarmMinuteCap(); minutes > most {
+		return fmt.Errorf("a swarm may work for at most %d minutes here, not %d: omit maxMinutes, or ask the user (%s)", most, minutes, raiseSwarmLimit("swarm_max_minutes", minutes, protocol.MaxSwarmMaxMinutes))
+	}
+	return nil
+}
+
 // swarmWorkers is the most workers of sw that may run at once: what its lead asked for, within what the user allows now.
 func (s *Server) swarmWorkers(sw store.Swarm) int {
 	most := s.config().SwarmWorkerCap()
@@ -204,6 +225,9 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 	if err := s.checkSwarmWorkers(in.MaxWorkers); err != nil {
 		return swarmResult{}, err
 	}
+	if err := s.checkSwarmBudget(in.MaxCostUSD, in.MaxMinutes); err != nil {
+		return swarmResult{}, err
+	}
 	if n := in.Retries; n != nil && (*n < 0 || *n > protocol.MaxSwarmRetries) {
 		return swarmResult{}, fmt.Errorf("retries must be 0 to %d", protocol.MaxSwarmRetries)
 	}
@@ -214,7 +238,7 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 	if ws, ok := s.callerWorkspace(c); !ok || (ws.ProjectID == "" && in.Canvas == nil) {
 		return swarmResult{}, errors.New("a swarm needs a session that works in a project's workspace")
 	}
-	sw := store.Swarm{CallerSessionID: caller.ID, RepoDir: caller.Cwd, Budget: in.Budget.budget(), MaxWorkers: in.MaxWorkers, Canvas: in.Canvas != nil, Retries: in.Retries}
+	sw := store.Swarm{CallerSessionID: caller.ID, RepoDir: caller.Cwd, Budget: in.Budget.budget(), MaxWorkers: in.MaxWorkers, Canvas: in.Canvas != nil, Retries: in.Retries, MaxCostUSD: in.MaxCostUSD, MaxMinutes: in.MaxMinutes}
 	if sw.Budget != nil {
 		if err := sw.Budget.Validate(); err != nil {
 			return swarmResult{}, err
@@ -272,6 +296,8 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 	}
 
 	res := swarmResult{BaseCommit: base.HeadSHA, Workers: r.out, Hosts: r.hostResults(), MaxTasks: s.config().SwarmTaskCap(), MaxWorkers: s.swarmWorkers(sw), Guidance: "End your turn now; one message arrives when all workers are done. Do not poll. You hear at once when a worker errors or needs permission."}
+	budget := s.sessions.SwarmBudget(sw.ID)
+	res.MaxCostUSD, res.MaxMinutes = budget.MaxCostUSD, budget.MaxMinutes
 	started := 0
 	for _, w := range r.out {
 		if w.Error == "" {
@@ -341,6 +367,7 @@ func (s *Server) updateSwarm(callerID string, in swarmUpdateInput) (swarmStatus,
 
 	now, queued, running, done := s.sessions.SwarmState(sw.ID)
 	res.Queued, res.Done, res.MaxTasks, res.MaxWorkers, res.Running = len(queued), done, s.config().SwarmTaskCap(), s.swarmWorkers(now), []string{}
+	res.Budget = s.sessions.SwarmBudget(sw.ID)
 	for _, sub := range queued {
 		res.Waiting = append(res.Waiting, swarmWaiting{sub.Queued.Title, sub.Queued.Waiting})
 	}

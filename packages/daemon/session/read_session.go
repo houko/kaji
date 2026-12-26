@@ -368,12 +368,23 @@ func window(set map[int]bool, from, to, n int) {
 // renderWindows writes the chosen entries oldest first, each prefixed with its sequence, with "…" where entries were left out.
 func renderWindows(entries []readEntry, chosen []int, lines map[int64]string) string {
 	slices.Sort(chosen)
+	est := 0
+	for _, i := range chosen {
+		est += len(lines[entries[i].seq]) + 16
+	}
 	var b strings.Builder
+	b.Grow(est)
+	var numBuf [24]byte
 	for k, i := range chosen {
 		if k == 0 && i > 0 || k > 0 && i != chosen[k-1]+1 {
 			b.WriteString("…\n\n")
 		}
-		fmt.Fprintf(&b, "#%d %s\n\n", entries[i].seq, lines[entries[i].seq])
+		seq := entries[i].seq
+		b.WriteByte('#')
+		b.Write(strconv.AppendInt(numBuf[:0], seq, 10))
+		b.WriteByte(' ')
+		b.WriteString(lines[seq])
+		b.WriteString("\n\n")
 	}
 	if len(chosen) > 0 && chosen[len(chosen)-1] < len(entries)-1 {
 		b.WriteString("…\n")
@@ -384,9 +395,18 @@ func renderWindows(entries []readEntry, chosen []int, lines map[int64]string) st
 // budgetWindows keeps the entries that fit maxChars: the pinned ones first, then the rest newest first. truncated says an entry did not fit.
 func budgetWindows(entries []readEntry, pinned, rest map[int]bool, lines map[int64]string, maxChars int) (chosen []int, truncated bool) {
 	left := maxChars
-	taken := map[int]bool{}
+	taken := make(map[int]bool, len(pinned)+len(rest))
+	chosen = make([]int, 0, len(pinned)+len(rest))
+	var idxs []int
 	take := func(set map[int]bool) {
-		idxs := make([]int, 0, len(set))
+		if len(set) == 0 {
+			return
+		}
+		if cap(idxs) < len(set) {
+			idxs = make([]int, 0, len(set))
+		} else {
+			idxs = idxs[:0]
+		}
 		for i := range set {
 			idxs = append(idxs, i)
 		}
@@ -396,7 +416,8 @@ func budgetWindows(entries []readEntry, pinned, rest map[int]bool, lines map[int
 			if taken[i] {
 				continue
 			}
-			size := utf8.RuneCountInString(lines[entries[i].seq]) + len(strconv.FormatInt(entries[i].seq, 10)) + 4
+			seq := entries[i].seq
+			size := utf8.RuneCountInString(lines[seq]) + int64DecimalLen(seq) + 4
 			if size > left {
 				truncated = true
 				return

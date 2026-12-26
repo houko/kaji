@@ -499,6 +499,50 @@ func RemoteDesktopFromPhone(t *testing.T) {
 		t.Fatalf("an upward pan scrolled %q", in)
 	}
 
+	// Two fingers coming apart zoom the picture and scroll nothing. One finger then moves the picture, and two side by side scroll what is under them.
+	const area = "id:remote-desktop-screen"
+	// slide puts two fingers down around at and moves each by its way, in steps as short as a screen reports.
+	slide := func(at core.Point, gap core.Points, a, b core.Point) {
+		t.Helper()
+		pa, pb := core.Point{X: at.X - gap/2, Y: at.Y}, core.Point{X: at.X + gap/2, Y: at.Y}
+		first, second := ui.Touch(area, pa), ui.Touch(area, pb)
+		for i := core.Points(1); i <= 40; i++ {
+			first.Move(core.Point{X: pa.X + a.X*i/40, Y: pa.Y + a.Y*i/40})
+			second.Move(core.Point{X: pb.X + b.X*i/40, Y: pb.Y + b.Y*i/40})
+		}
+		first.Lift()
+		second.Lift()
+	}
+	wide := func() core.Points { return ui.Find("id:remote-desktop-frame").Frame.Size.Width }
+	left := func() core.Points { return ui.Find("id:remote-desktop-frame").Frame.Origin.X }
+	fits := wide()
+	screen.reset()
+	slide(mid, 80, core.Point{X: -80, Y: -30}, core.Point{X: 80, Y: -30})
+	zoomed := wide()
+	if zoomed < fits*2 {
+		t.Fatalf("two fingers coming apart made the picture %v wide, from %v", zoomed, fits)
+	}
+	was := left()
+	ui.Drag(area, core.Point{X: 20}, core.Point{X: 60})
+	if left() <= was || wide() != zoomed {
+		t.Fatalf("one finger moved the zoomed picture from %v to %v, %v wide", was, left(), wide())
+	}
+	if in := screen.all(); len(in) > 0 {
+		t.Fatalf("zooming and moving the picture reached the host as %q", in)
+	}
+	was = left()
+	slide(mid, 80, core.Point{Y: -200}, core.Point{Y: -200})
+	if in := screen.waitInput(t, ui, "scroll "); !strings.HasPrefix(in, "scroll 0,") || strings.HasPrefix(in, "scroll 0,-") {
+		t.Fatalf("two fingers moving up scrolled %q", in)
+	}
+	if left() != was || wide() != zoomed {
+		t.Fatalf("scrolling moved the picture from %v to %v, %v wide", was, left(), wide())
+	}
+	slide(mid, 260, core.Point{X: 110}, core.Point{X: -110})
+	if wide() != fits {
+		t.Fatalf("two fingers coming together left the picture %v wide, want %v", wide(), fits)
+	}
+
 	// In drag mode a pan holds the left button down.
 	ui.Press("id:remote-desktop-drag")
 	screen.reset()

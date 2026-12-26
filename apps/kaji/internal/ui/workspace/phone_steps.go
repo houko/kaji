@@ -1,7 +1,9 @@
 package workspace
 
 import (
+	"cmp"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -35,13 +37,14 @@ func (t *phoneThread) stepsSheet(cx *core.Scope) core.Node {
 	app, colors := t.app, t.colors
 	entry := core.NewMemoFunc(cx, func() chatview.PhoneEntry {
 		turn := t.steps.Get()
-		for _, e := range t.entries.Get() {
-			if e.Kind == chatview.PhoneWork && e.Turn == turn {
-				return e
+		entries := t.entries.Get()
+		for i := range entries {
+			if entries[i].Kind == chatview.PhoneWork && entries[i].Turn == turn {
+				return entries[i]
 			}
 		}
 		return chatview.PhoneEntry{}
-	}, nil).Get
+	}, equalPhoneEntry).Get
 	searching, query := core.NewSignal(cx, false), core.NewSignal(cx, "")
 	allSteps := core.NewMemoFunc(cx, func() []chatview.Step {
 		if !t.stepsOpen.Get() {
@@ -58,11 +61,18 @@ func (t *phoneThread) stepsSheet(cx *core.Scope) core.Node {
 		if q == "" {
 			return all
 		}
+		fq := newFoldQuery(q)
 		var out []chatview.Step
-		for _, s := range all {
-			for _, r := range s.Rows {
-				if strings.Contains(strings.ToLower(stepTitle(cx, s)+"\n"+toolSummary(r.Item.Detail)+"\n"+r.Item.Text+"\n"+toolOutput(r.Item.Detail)), q) {
-					out = append(out, s)
+		for i := range all {
+			s := &all[i]
+			if fq.matches(stepTitle(cx, *s)) {
+				out = append(out, *s)
+				continue
+			}
+			for j := range s.Rows {
+				r := &s.Rows[j]
+				if fq.matches(toolSummary(r.Item.Detail)) || fq.matches(r.Item.Text) || fq.matches(toolOutput(r.Item.Detail)) {
+					out = append(out, *s)
 					break
 				}
 			}
@@ -344,18 +354,41 @@ func openStep(app *state.AppState, s chatview.Step) {
 func outputPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 	colors := phone.ColorsOf(cx)
 	at := strings.LastIndexByte(id, ':')
-	session, seqs := id[:max(0, at)], strings.Split(id[at+1:], ",")
+	session := id[:max(0, at)]
+	rawSeqs := strings.Split(id[at+1:], ",")
+	targetSeqs := make([]int64, 0, len(rawSeqs))
+	for _, raw := range rawSeqs {
+		if v, err := strconv.ParseInt(raw, 10, 64); err == nil {
+			targetSeqs = append(targetSeqs, v)
+		}
+	}
 	step := core.NewMemoFunc(cx, func() chatview.Step {
 		var s chatview.Step
-		for _, r := range app.TimelineSignal(session).Get() {
-			for _, seq := range seqs {
-				if strconv.FormatInt(r.Sequence, 10) == seq {
-					s.Rows = append(s.Rows, r)
+		rows := app.TimelineSignal(session).Get()
+		if len(rows) == 0 || len(targetSeqs) == 0 {
+			return s
+		}
+		// Fast O(K log N) lookup when timeline rows are sequence-sorted (the invariant for timelines).
+		if len(targetSeqs) == 1 {
+			target := targetSeqs[0]
+			if pos, ok := slices.BinarySearchFunc(rows, target, func(r protocol.TimelineRow, t int64) int {
+				return cmp.Compare(r.Sequence, t)
+			}); ok {
+				s.Rows = rows[pos : pos+1 : pos+1]
+				return s
+			}
+		}
+		for i := range rows {
+			seq := rows[i].Sequence
+			for _, want := range targetSeqs {
+				if seq == want {
+					s.Rows = append(s.Rows, rows[i])
+					break
 				}
 			}
 		}
 		return s
-	}, nil).Get
+	}, equalStep).Get
 	header := func(cx *core.Scope, trailing core.Node) core.Node {
 		return phone.PushHeader{Title: func() string {
 			if s := step(); len(s.Rows) > 0 {

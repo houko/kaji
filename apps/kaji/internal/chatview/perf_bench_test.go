@@ -281,6 +281,71 @@ func BenchmarkLineDelta(b *testing.B) {
 	}
 }
 
+func BenchmarkEventOf_Preview(b *testing.B) {
+	rows := []protocol.TimelineRow{
+		{
+			Sequence: 10,
+			Item: protocol.TimelineItem{
+				Type:     protocol.TimelineToolCall,
+				CallID:   "kaji-session-message:evt-1",
+				ToolName: "session_errored",
+				Detail: &protocol.ToolCallDetail{
+					Description: "Worker Session",
+					SubAgentID:  "se-child-42",
+					Output:      "Session se-child-42 errored:\n<details>\nError: connection reset by peer while streaming\nstack line 1\nstack line 2\nstack line 3\n</details>\n",
+				},
+			},
+		},
+		{
+			Sequence: 11,
+			Item: protocol.TimelineItem{
+				Type:     protocol.TimelineToolCall,
+				CallID:   "kaji-session-message:evt-2",
+				ToolName: "session_message",
+				Detail: &protocol.ToolCallDetail{
+					Description: "Reviewer",
+					SubAgentID:  "se-rev-9",
+					Output:      "Session se-rev-9 says:\n<message>\nAll checks passed on branch.\nExtra details line 1\nExtra details line 2\n</message>",
+				},
+			},
+		},
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		e, ok := EventOf(rows[i&1])
+		if !ok || e.Preview == "" {
+			b.Fatal("expected preview")
+		}
+	}
+}
+
+func BenchmarkClosingReply_2000Rows(b *testing.B) {
+	rows := makeBenchChatRows(100, 20)
+	rows[len(rows)-1].Item.Streaming = false
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		r, ok := ClosingReply(rows)
+		if !ok || r.Sequence == 0 {
+			b.Fatal("expected closing reply")
+		}
+	}
+}
+
+func BenchmarkPromptsAndSentMessages_2000Rows(b *testing.B) {
+	rows := makeBenchChatRows(100, 20)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		p := Prompts(rows)
+		s := SentMessages(rows)
+		if len(p) == 0 || len(s) != len(p) {
+			b.Fatalf("prompts=%d sent=%d", len(p), len(s))
+		}
+	}
+}
+
 func TestClassifyLinkAndDirectSearchFastPathParity(t *testing.T) {
 	cases := []struct {
 		href string
@@ -446,5 +511,31 @@ func TestPass6ChatviewParity(t *testing.T) {
 	p3 := Project(cloned, DisplayCollapseTurns, true, nil)
 	if p3[1].Summary.Failed == 0 {
 		t.Fatalf("expected cache to invalidate on ExitCode mutation, got Summary=%+v", p3[1].Summary)
+	}
+}
+
+func TestPass7ChatviewParity(t *testing.T) {
+	refEventPreview := func(text, sessionID string) string {
+		for i, line := range strings.Split(text, "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "<") || i == 0 && sessionID != "" && strings.HasPrefix(line, "Session "+sessionID+" ") {
+				continue
+			}
+			return strings.TrimPrefix(line, "Error: ")
+		}
+		return ""
+	}
+	cases := [][2]string{
+		{"Session se-1 errored:\n<tag>\nError: boom\nmore", "se-1"},
+		{"Session se-1 errored:\n\nplain line", "se-1"},
+		{"Session se-1other:\nnext", "se-1"},
+		{"<only-tag>\n   \n", "se-1"},
+		{"Error: direct failure", ""},
+		{"", "se-1"},
+	}
+	for _, tc := range cases {
+		if got, want := eventPreview(tc[0], tc[1]), refEventPreview(tc[0], tc[1]); got != want {
+			t.Errorf("eventPreview(%q, %q) = %q, want %q", tc[0], tc[1], got, want)
+		}
 	}
 }

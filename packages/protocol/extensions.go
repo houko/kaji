@@ -474,6 +474,8 @@ type ConnectedHost struct {
 	CreatedAt     time.Time  `json:"createdAt"`
 	Disabled      bool       `json:"disabled,omitempty"` // opt out of the persistent daemon link
 	Error         string     `json:"error,omitempty"`    // last link error (identity mismatch, auth, unreachable)
+	// FromFleet marks a host that another daemon told this one about, not a user.
+	FromFleet bool `json:"fromFleet,omitempty"`
 }
 
 type DirectorySyncRequest struct {

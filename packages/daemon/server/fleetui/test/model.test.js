@@ -21,9 +21,9 @@ function wellFormed(fleet) {
   const text = (v, what) => { assert.equal(typeof v, "string", what); assert.doesNotMatch(v, /undefined|null|NaN|Infinity|\[object/, what); };
   const maybeNumber = (v, what) => assert.ok(v === null || Number.isFinite(v), `${what}: ${v}`);
   assert.ok(Number.isFinite(fleet.collectedAt));
-  for (const [key, v] of Object.entries(fleet.summary)) key === "next" ? text(v, key) : assert.ok(Number.isFinite(v), key);
+  for (const [key, v] of Object.entries(fleet.summary)) key === "next" || key === "nextRoom" || key === "why" ? text(v, key) : key === "attention" ? v.forEach(name => text(name, key)) : assert.ok(Number.isFinite(v), key);
   for (const h of fleet.hosts) {
-    for (const key of ["key", "name", "state", "stateLabel", "version", "uptime", "error", "search"]) text(h[key], `${h.key}.${key}`);
+    for (const key of ["key", "name", "state", "stateLabel", "icon", "version", "uptime", "problem", "action", "error", "search"]) text(h[key], `${h.key}.${key}`);
     assert.equal(typeof h.attention, "boolean");
     for (const m of h.metrics) {
       for (const key of ["label", "text", "limitText"]) text(m[key], `${m.key}.${key}`);
@@ -35,19 +35,19 @@ function wellFormed(fleet) {
       });
     }
     for (const f of [...h.facts, ...(h.cluster?.members ?? []).flatMap(m => m.facts)]) { text(f.label, f.key); text(f.value, f.key); }
-    if (h.placement) { text(h.placement.title, "title"); text(h.placement.detail, "detail"); maybeNumber(h.placement.used, "used"); }
+    if (h.placement) { text(h.placement.title, "title"); text(h.placement.detail, "detail"); text(h.placement.action, "action"); maybeNumber(h.placement.used, "used"); maybeNumber(h.placement.slots, "slots"); }
     for (const m of h.cluster?.members ?? []) for (const key of ["key", "version", "state", "stateLabel", "uptime"]) text(m[key], key);
-    if (h.cluster?.rollout) for (const key of ["state", "title", "error"]) text(h.cluster.rollout[key], key);
+    if (h.cluster?.rollout) for (const key of ["state", "title", "error", "action"]) text(h.cluster.rollout[key], key);
   }
 }
 
 test("the fixture in every language", () => {
   for (const t of Object.values(words)) wellFormed(fleetModel(fixture, t));
   const { summary, hosts } = fleetModel(fixture, words.en);
-  assert.deepEqual(summary, { hosts: 8, active: 4, attention: 4, running: 22, capacity: 66, sessions: 84, queued: 4, next: "oracle" });
+  assert.deepEqual(summary, { hosts: 8, online: 6, attention: ["macbook-pro", "macbook-air", "gpu-box", "blackmac"], running: 22, slots: 9, queued: 4, next: "oracle", nextRoom: "Room for about 2 more sessions", why: fixture.why });
   assert.deepEqual(hosts.map(h => [h.name.slice(0, 10), h.state, h.attention, h.placement && `${h.placement.kind}: ${h.placement.detail}`]), [
-    ["build-serv", "active", false, "ready: 62% of its limits"],
-    ["oracle", "active", false, "next: 26% of its limits"],
+    ["build-serv", "active", false, "ready: Limited by memory at 53%, limit 85%"],
+    ["oracle", "active", false, "next: Limited by memory at 22%, limit 85%"],
     ["macbook-pr", "active", true, "blocked: CPU 146%, limit 80%"],
     ["mac-studio", "updating", false, "blocked: restarting"],
     ["macbook-ai", "active", true, "blocked: memory 89%, limit 85%"],
@@ -135,8 +135,9 @@ test("answers with parts missing", () => {
 
 test("what an older daemon does not know", () => {
   const h = one(node({ load: null, reason: "outdated", status: { uptimeSec: 60, sessions: 5, runningSessions: 2, terminals: 0 } }));
-  assert.deepEqual(h.metrics, []);
-  assert.deepEqual(h.facts.map(f => [f.key, f.value]), [["sessions", "5"], ["runningSessions", "2"], ["terminals", "0"]]);
+  assert.deepEqual(h.metrics.map(m => [m.key, m.text, m.known, m.over]), [["cpu", "–", false, false], ["memory", "–", false, false], ["sessions", "2", false, false]]);
+  assert.deepEqual([h.stateLabel, h.placement.title, h.placement.slots], ["Needs update", "Load not known", null]);
+  assert.deepEqual(h.facts.map(f => [f.key, f.value]), [["sessions", "5"], ["terminals", "0"]]);
   assert.equal(one(node({ state: "sleeping" })).stateLabel, "sleeping");
   assert.equal(one(node({ version: undefined })).version, "");
   assert.equal(one(node({ version: "dev" })).version, "dev");
@@ -194,4 +195,68 @@ test("duration", () => {
     assert.deepEqual([duration(sec), duration(sec, words.en), duration(sec, words.zh), duration(sec, words.ja)], [en, en, zh, ja], String(sec));
   }
   for (const sec of [undefined, null, NaN, Infinity]) assert.equal(duration(sec), "");
+});
+
+const placed = (over, n, t) => one(node({ load: load(over), ...n }), t).placement;
+
+test("the free slots count what the load leaves, not what the session limit allows", () => {
+  const eight = { caps: { ...caps, maxSessions: 8 } };
+  for (const [over, slots, title, detail] of [
+    [{ running: 1 }, 3, "Room for 3 more sessions", "Closest limit: memory at 30%, limit 85%"],
+    [{ running: 2, reserved: 1 }, 1, "Room for 1 more session", "Closest limit: 3 of 4 sessions running or queued"],
+    [{ ...eight, running: 2, memoryPercent: 78 }, 1, "Room for about 1 more session", "Limited by memory at 78%, limit 85%"],
+    [{ ...eight, running: 0, cpuPercent: 40 }, 4, "Room for about 4 more sessions", "Limited by CPU at 40%, limit 80%"],
+    [{ ...eight, running: 2, queued: 3 }, 3, "Room for 3 more sessions", "Closest limit: 5 of 8 sessions running or queued"],
+    [{ running: 2, queued: 9 }, 1, "Room for 1 more session", "Closest limit: 11 of 4 sessions running or queued"],
+    [{ cpuPercent: null, memoryPercent: null, running: 0 }, 4, "Room for 4 more sessions", "Closest limit: 0 of 4 sessions running or queued"],
+    [{ caps: {} }, null, "Takes automatic tasks", ""],
+  ]) {
+    const p = placed(over);
+    assert.deepEqual([p.slots, p.title, p.detail], [slots, title, detail]);
+  }
+});
+
+test("a daemon that counts its slots is taken at its word", () => {
+  const big = { cores: 20, caps: { ...caps, maxSessions: 20 }, running: 1 };
+  for (const [over, slots, title, detail] of [
+    [{ slots: 3 }, 3, "Room for 3 more sessions", "Closest limit: memory at 30%, limit 85%"],
+    [{ ...big, slots: 6, cpuPercent: 50 }, 6, "Room for about 6 more sessions", "Limited by CPU at 50%, limit 80%"],
+    [{ ...big, slots: 0, cpuPercent: 45, load1: 47 }, 0, "No free slots", "Limited by a load average of 47 on 20 cores"],
+    [{ ...big, slots: 1, diskFree: 13 * GB }, 1, "Room for about 1 more session", "Limited by 13 GB of disk free, of which 10 GB stay free"],
+  ]) {
+    const p = placed(over);
+    assert.deepEqual([p.slots, p.title, p.detail], [slots, title, detail]);
+  }
+});
+
+test("a host that takes no tasks adds no free slots", () => {
+  const nodes = ["cpu", "off", "taint", "draining", "disk"].map(reason => node({ id: reason, reason }));
+  nodes.push(node({ id: "gone", state: "offline", load: null, reason: "offline" }), node({ id: "old", load: null, reason: "outdated" }));
+  assert.equal(fleetModel({ collectedAt: fixture.collectedAt, nodes }, words.en).summary.slots, 0);
+  assert.equal(fleetModel({ collectedAt: fixture.collectedAt, nodes: [...nodes, node()] }, words.en).summary.slots, 3);
+});
+
+test("a host in trouble says what to do and is not simply online", () => {
+  for (const t of Object.values(words)) {
+    for (const reason of ["cpu", "memory", "sessions", "disk", "outdated", "no_answer"]) {
+      const h = one(node({ reason }), t);
+      assert.deepEqual([h.stateLabel, h.icon, h.placement.action], [t.trouble[reason], "trouble", t.actions[reason]]);
+    }
+    for (const state of ["offline", "failed"]) {
+      const h = one(node({ state, load: null, error: "dial tcp: refused" }), t);
+      assert.deepEqual([h.problem, h.action, h.error], [t.problems[state], t.actions[state], "dial tcp: refused"]);
+    }
+  }
+  assert.deepEqual([one(node()).stateLabel, one(node({ state: "draining", reason: "draining" })).stateLabel], ["Online", "Restarting"]);
+  const failed = one(node({ cluster: { balancerPid: 1, rollout: { state: "failed" } } }));
+  assert.deepEqual([failed.stateLabel, failed.cluster.rollout.action], ["Update failed", words.en.actions.rollout]);
+  assert.equal(one(node({ reason: "quota" })).placement.action, "");
+});
+
+test("a load that is no longer read says how old it is", () => {
+  const silent = n => one(node({ reason: "no_answer", ...n })).placement;
+  assert.deepEqual([silent({ history: [sample(-40_000)] }).detail, silent({}).slots, silent({}).used], ["last load reading 40s ago", null, null]);
+  const [cpu, , sessions] = one(node({ reason: "no_answer", history: [sample(-50_000), sample(-40_000)], status: { runningSessions: 2 } })).metrics;
+  assert.deepEqual([cpu.text, cpu.over, cpu.series[0].value, sessions.text], ["–", false, 5, "2"]);
+  assert.equal(silent({ load: null }).detail, "no load reading yet");
 });

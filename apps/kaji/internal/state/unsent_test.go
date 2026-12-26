@@ -31,48 +31,47 @@ func TestMessageThatWasNotTakenComesBack(t *testing.T) {
 		"item":  {UnsentToItem, func(text string) { b.ReplyItem("one", text) }},
 		"home":  {UnsentFromHome, func(text string) { s.Home.Reply(text) }},
 	} {
-		t.Run(name, func(t *testing.T) {
-			shown, text := core.NewSignal(s.Scope, "one"), core.NewSignal(s.Scope, "")
-			var back Unsent
-			s.ReturnUnsent(s.Scope, func() string { return c.field(shown.Get()) }, text, func(u Unsent) { back = u })
-			comesBack := func(want string) {
-				t.Helper()
-				app.WaitUntil(5*time.Second, func() bool { return text.GetUntracked() == want })
-			}
-			waits := func() {
-				t.Helper()
-				app.WaitUntil(5*time.Second, func() bool { return len(s.unsent.GetUntracked()) == 1 })
-			}
+		// Not a subtest: it would run on another goroutine than the one the app's state belongs to.
+		shown, text := core.NewSignal(s.Scope, "one"), core.NewSignal(s.Scope, "")
+		var back Unsent
+		s.ReturnUnsent(s.Scope, func() string { return c.field(shown.Get()) }, text, func(u Unsent) { back = u })
+		comesBack := func(want string) {
+			t.Helper()
+			app.WaitUntil(5*time.Second, func() bool { return text.GetUntracked() == want })
+		}
+		waits := func() {
+			t.Helper()
+			app.WaitUntil(5*time.Second, func() bool { return len(s.unsent.GetUntracked()) == 1 })
+		}
 
-			c.send("Ship it")
-			comesBack("Ship it")
-			if want := (Unsent{Text: "Ship it", NewChat: name == "bot"}); name != "group" && back != want {
-				t.Errorf("came back as %+v", back)
-			}
-			if name == "group" && back.ReplyToID != "question" {
-				t.Errorf("came back as an answer to %q", back.ReplyToID)
-			}
+		c.send("Ship it")
+		comesBack("Ship it")
+		if want := (Unsent{Text: "Ship it", NewChat: name == "bot"}); name != "group" && back != want {
+			t.Errorf("%s: came back as %+v", name, back)
+		}
+		if name == "group" && back.ReplyToID != "question" {
+			t.Errorf("%s: came back as an answer to %q", name, back.ReplyToID)
+		}
 
-			// What is written meanwhile stays, and the message comes once the field is free.
-			text.Set("Something else")
-			c.send("Ship it now")
-			waits()
-			if got := text.GetUntracked(); got != "Something else" {
-				t.Errorf("the field holds %q", got)
-			}
-			text.Set("")
-			comesBack("Ship it now")
+		// What is written meanwhile stays, and the message comes once the field is free.
+		text.Set("Something else")
+		c.send("Ship it now")
+		waits()
+		if got := text.GetUntracked(); got != "Something else" {
+			t.Errorf("%s: the field holds %q", name, got)
+		}
+		text.Set("")
+		comesBack("Ship it now")
 
-			text.Set("")
-			c.send("Ship it later")
-			shown.Set("two")
-			waits()
-			if got := text.GetUntracked(); got != "" {
-				t.Errorf("the next one's field holds %q", got)
-			}
-			shown.Set("one")
-			comesBack("Ship it later")
-		})
+		text.Set("")
+		c.send("Ship it later")
+		shown.Set("two")
+		waits()
+		if got := text.GetUntracked(); got != "" {
+			t.Errorf("%s: the next one's field holds %q", name, got)
+		}
+		shown.Set("one")
+		comesBack("Ship it later")
 	}
 
 	b.ReplyItem("one", "Go on")

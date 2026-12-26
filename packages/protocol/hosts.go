@@ -20,6 +20,8 @@ const (
 	MsgHubRouteClosed          = "hub.route.closed"
 	MsgHubRouteCallReq         = "hub.route.call.request"
 	MsgHubRouteCallResp        = "hub.route.call.response"
+	MsgHubFleetSyncReq         = "hub.fleet.sync.request"
+	MsgHubFleetSyncResp        = "hub.fleet.sync.response"
 	MsgTunnelProvidersReq      = "tunnel.providers.list.request"
 	MsgTunnelProvidersResp     = "tunnel.providers.list.response"
 	MsgTunnelExposuresReq      = "tunnel.exposures.list.request"
@@ -79,6 +81,26 @@ type UpdateConnectedHostRequest struct {
 	AuthToken       *string `json:"authToken,omitempty"`
 	Disabled        *bool   `json:"disabled,omitempty"`
 	ReplaceIdentity bool    `json:"replaceIdentity,omitempty"`
+}
+
+// FleetMember is what one daemon knows about a daemon of its fleet. It holds no credential.
+type FleetMember struct {
+	ServerID string `json:"serverId"`
+	Name     string `json:"name,omitempty"`
+	// Addresses are URLs under which the daemon may answer, the best first. It has none when it left the fleet or only answers to a credential.
+	Addresses []string `json:"addresses,omitempty"`
+	// JoinedAt and RemovedAt are the last times, in Unix milliseconds, that a user added the daemon to the fleet and removed it. The later one counts.
+	JoinedAt  int64 `json:"joinedAt,omitempty"`
+	RemovedAt int64 `json:"removedAt,omitempty"`
+}
+
+// Left reports whether the daemon was removed from the fleet and not added again.
+func (m FleetMember) Left() bool { return m.RemovedAt > 0 && m.RemovedAt >= m.JoinedAt }
+
+// FleetSync is what one daemon tells another about the fleet, as the request and as the response of hub.fleet.sync.
+type FleetSync struct {
+	ServerID string        `json:"serverId"` // of the daemon that sends it
+	Members  []FleetMember `json:"members"`
 }
 
 // HostRouteOpenRequest opens an isolated virtual session to a connected host through this daemon.

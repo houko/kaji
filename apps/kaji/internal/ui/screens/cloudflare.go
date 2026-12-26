@@ -24,7 +24,7 @@ func CloudflareView(cx *core.Scope, app *state.AppState) core.Node {
 			TestID:         "cloudflare-page",
 			Presentation:   core.ModalFullScreen,
 			Label:          "Cloudflare",
-			OnRequestClose: func(string) { c.Close() },
+			OnRequestClose: func(string) { c.Leave(func() {}) },
 			Children: []core.Node{core.View{Style: phone.Fill, StyleFunc: func() core.Style {
 				// The window's own controls stand over the page's top edge.
 				return core.Style{Background: colors.Background(), Padding: core.Edges{Top: desktop.TitleBar(cx).Top}}
@@ -41,8 +41,12 @@ func CloudflareView(cx *core.Scope, app *state.AppState) core.Node {
 func cloudflarePage(cx *core.Scope, app *state.AppState) core.Node {
 	c := app.Cloudflare
 	login := c.Login
+	leaver := console.NewLeaver(cx)
+	c.Asks(cx, leaver)
 	return core.View{Style: phone.Fill, Children: []core.Node{
-		cloudflareHeader(cx, app),
+		leaver,
+		// The console has a way out of its own.
+		core.Show{When: func() bool { return login.Loading.Get() || login.Session.Get() == nil }, Then: func(cx *core.Scope) core.Node { return cloudflareHeader(cx, app) }},
 		core.Show{When: func() bool { return login.Notice.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 			dismiss := func() { login.Notice.Set("") }
 			label := func() string { return locales.ActionClose(cx) }
@@ -61,17 +65,17 @@ func cloudflarePage(cx *core.Scope, app *state.AppState) core.Node {
 			return core.Dynamic(func(cx *core.Scope) core.Node {
 				ses := login.Session.Get()
 				if ses == nil {
-					return cloudflareSignIn(cx, app)
+					return console.SignIn{Name: "Kaji", Config: login.Config, Done: login.SignedIn, TokenOnly: true, TestID: "cloudflare-sign-in"}
 				}
-				return console.View{Session: ses, Selected: c.Service, Account: c.Account, TestID: "cloudflare-console", Footer: []core.Node{
-					motion.Action{TestID: "cloudflare-sign-out", Variant: ui.ButtonGhost, Icon: lucide.LogOut, TextFunc: func() string { return locales.TailnetSignOut(cx) }, OnPress: c.SignOut},
+				return console.View{Session: ses, Selected: c.Service, Account: c.Account, Back: c.Close, TestID: "cloudflare-console", Footer: []core.Node{
+					motion.Action{TestID: "cloudflare-sign-out", Variant: ui.ButtonGhost, Icon: lucide.LogOut, TextFunc: func() string { return locales.TailnetSignOut(cx) }, OnPress: func() { leaver.Ask(c.SignOut) }},
 				}}
 			})
 		}},
 	}}
 }
 
-// cloudflareHeader is the way out, which the console does not have yet.
+// cloudflareHeader is the way out while the console does not show.
 func cloudflareHeader(cx *core.Scope, app *state.AppState) core.Node {
 	title := func() string { return "Cloudflare" }
 	return core.Show{When: app.CompactLayout.Get, Then: func(cx *core.Scope) core.Node {

@@ -66,7 +66,7 @@ func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, st
 		LanguageFunc: app.OpenFileLang.Get,
 		Label:        file.Path,
 		FontFamily:   app.CodeFamily(),
-		FontSize:     core.Points(app.CodeSize.Get()),
+		FontSize:     app.CodeFontSize(),
 		Style:        style,
 		OnLayout: func(b core.Bounds) {
 			laidOut = b.Size.Height > 0

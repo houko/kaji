@@ -89,6 +89,8 @@ type orchestration struct {
 	ownTurnGrace time.Duration
 	// retryDelay is the constant swarmRetryDelay, shorter in tests.
 	retryDelay time.Duration
+	// budgetCheck is the constant swarmBudgetCheck and budgetMinute a minute of a swarm's budget, shorter in tests.
+	budgetCheck, budgetMinute time.Duration
 	// questions holds open ask_parent questions by ID; questionTimers their deadlines.
 	questions      map[string]store.ParentQuestion
 	questionTimers map[string]*time.Timer
@@ -969,6 +971,8 @@ type finishNotice struct {
 	permission  *protocol.SessionPermissionRequest
 	// held is the cost cap or budget that keeps the child from taking another turn.
 	held *protocol.TurnLimit
+	// budget is the limit of its swarm that stopped the child or kept it from starting.
+	budget *protocol.TurnLimit
 	// lastReply is the last response of a child on another host, whose timeline is not here.
 	lastReply string
 	// work says where the commits of a swarm worker are.
@@ -992,10 +996,14 @@ func (m *Manager) notifyFinishSettled(child protocol.SessionSnapshot, followers 
 			// It waits for its next attempt; the turn that ended was none of its work.
 			continue
 		}
+		stop, _ := m.swarmStop(sub.GroupID)
 		switch {
 		case errors.Is(turnErr, context.Canceled) && (pendingWork || (sub.Task != nil && m.inLaterTurn(child.ID, turnID))):
 			// The turn was replaced by other work (an interrupt); keep watching silently.
 			m.startFollowing(sub)
+		case turnErr != nil && stop != nil:
+			// However the turn ended, the worker does not go on.
+			m.endSubscription(sub, child, budgetNotice(stop), turnID)
 		case errors.Is(turnErr, context.Canceled) && m.requeuePaused(sub, turnID), turnErr != nil && !errors.Is(turnErr, context.Canceled) && m.retryWorker(sub, child, turnID, turnErr):
 			// The worker goes on later, so its end is no news yet.
 		case errors.Is(turnErr, context.Canceled):
@@ -1321,6 +1329,9 @@ func formatFinishNotificationBody(child protocol.SessionSnapshot, n finishNotice
 	}
 	if n.work != "" {
 		sections = append(sections, n.work)
+		if n.budget != nil {
+			sections = append(sections, "What it had not committed is still in its worktree.")
+		}
 	}
 	if n.permission != nil {
 		payload := fmt.Sprintf("{\n  \"sessionId\": %q,\n  \"requestId\": %q,\n  \"toolName\": %q", child.ID, n.permission.ID, n.permission.ToolName)

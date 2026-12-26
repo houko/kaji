@@ -149,6 +149,8 @@ type ServerFeatures struct {
 	IdempotentSteer bool `json:"idempotentSteer,omitempty"`
 	// FileQuotes means the daemon gives the session the text of an AttachmentFileQuote.
 	FileQuotes bool `json:"fileQuotes,omitempty"`
+	// TerminalQuotes means the daemon gives the session the text of an AttachmentTerminalQuote.
+	TerminalQuotes bool `json:"terminalQuotes,omitempty"`
 	// ImprovePrompts advertises session.metadata.improve_prompt.request.
 	ImprovePrompts bool `json:"improvePrompts,omitempty"`
 	// TranslateReplies advertises session.metadata.translate.request.
@@ -157,6 +159,8 @@ type ServerFeatures struct {
 	SwarmStatus bool `json:"swarmStatus,omitempty"`
 	// McpDirectory advertises mcp_directory.search.request.
 	McpDirectory bool `json:"mcpDirectory,omitempty"`
+	// FleetSync advertises hub.fleet.sync.request.
+	FleetSync bool `json:"fleetSync,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.

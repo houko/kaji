@@ -11,9 +11,11 @@ import (
 	"net/http"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -29,11 +31,14 @@ import (
 // connectedHostsState groups the daemon's connection-level subsystems: the connected-clients notifier, persistent host links with routed sessions, and the TCP network tunnel.
 type connectedHostsState struct {
 	links   *hub.LinkManager
+	fleet   *hub.Fleet
 	net     *nettunnel.Service
 	tailnet *tailnet.Node
 
 	placer     *placement.Placer
 	stopPlacer context.CancelFunc
+	// lastPlaced is the last decision of placeKeyed.
+	lastPlaced atomic.Pointer[protocol.PlacementDecision]
 
 	notifyMu    sync.Mutex
 	notifyTimer *time.Timer
@@ -91,9 +96,12 @@ func (d *Daemon) startConnectedHosts() {
 		d.broadcastHostsChanged()
 		d.mirrorHostsChanged()
 		d.control.hostsChanged()
+		d.conn.fleet.Wake()
 	})
+	d.conn.fleet = d.newFleet()
 	d.startMirrors()
 	d.conn.links.Sync()
+	d.conn.fleet.Start()
 	d.control.start()
 	d.mcp.SetRemoteHosts(mcpRemoteHosts{d: d})
 	d.sessions.SetBranchFetcher(d.fetchSwarmBranch)
@@ -147,6 +155,7 @@ func (d *Daemon) stopConnectedHosts() {
 		d.conn.tailnet.Close()
 	}
 	d.mcp.Close()
+	d.conn.fleet.Close()
 	d.conn.links.Close()
 	d.conn.net.Close()
 	d.conn.notifyMu.Lock()
@@ -237,84 +246,196 @@ func (d *Daemon) notifyClientsChanged() {
 	})
 }
 
+type flushObserver struct {
+	client          *wsClient
+	includeInternal bool
+	entryIdx        int
+}
+
+type flushBaseEntry struct {
+	client   *wsClient
+	summary  protocol.ConnectedClient
+	perms    sessionPermissions
+	internal bool
+	obsIdx   int
+}
+
+type flushRawSpan struct {
+	allStart int
+	allEnd   int
+	pubStart int // -1 if excluded from public (non-internal) view
+	pubEnd   int
+	boolOff  int // offset of "false" relative to allStart, or -1 if fallback
+}
+
+type clientsFlushScratch struct {
+	observers []flushObserver
+	entries   []flushBaseEntry
+	spans     []flushRawSpan
+	allArena  []byte
+	pubArena  []byte
+}
+
+var clientsFlushPool = sync.Pool{
+	New: func() any {
+		return &clientsFlushScratch{
+			allArena: make([]byte, 0, 8192),
+			pubArena: make([]byte, 0, 8192),
+		}
+	},
+}
+
 // flushClientsChanged computes the sorted authenticated session list once and projects per-observer snapshots without O(M*N) locking or sorting.
 func (d *Daemon) flushClientsChanged() {
 	list := d.clientsSnapshot()
 	if len(list) == 0 {
 		return
 	}
-	type observer struct {
-		client          *wsClient
-		includeInternal bool
-	}
-	var observers []observer
+
+	sc := clientsFlushPool.Get().(*clientsFlushScratch)
+	observers := sc.observers[:0]
+	entries := sc.entries[:0]
+	hasHiddenInternal := false
+
+	// Single lock per client collects both observer subscriptions and authenticated client summaries
+	// without allocating per-client []protocol.DaemonPermission slices.
 	for _, c := range list {
 		c.mu.Lock()
 		observe := c.clientsSub
 		includeInternal := c.clientsSubAll
-		c.mu.Unlock()
-		if observe {
-			observers = append(observers, observer{client: c, includeInternal: includeInternal})
+		authed := c.authenticated
+		if !authed && !observe {
+			c.mu.Unlock()
+			continue
 		}
+		obsIdx := -1
+		if observe {
+			obsIdx = len(observers)
+			observers = append(observers, flushObserver{
+				client:          c,
+				includeInternal: includeInternal,
+				entryIdx:        -1,
+			})
+		}
+		if authed {
+			cc := protocol.ConnectedClient{
+				SessionID:     c.id,
+				ClientID:      c.clientID,
+				ClientType:    c.clientType,
+				AppVersion:    c.appVersion,
+				PrincipalID:   c.principalID,
+				PrincipalName: c.principalName,
+				Transport:     c.meta.transport,
+				RemoteAddr:    c.meta.remoteAddr,
+				ConnectedAt:   c.connectedAt,
+			}
+			if c.meta.clientInfo != nil {
+				cc.Name = strings.TrimSpace(c.meta.clientInfo.Name)
+				cc.Platform = c.meta.clientInfo.Platform
+			}
+			cc.ViaHostLink = cc.ClientType == protocol.ClientCLI && cc.Name == "Kaji host link"
+			internal := cc.ClientType == protocol.ClientCLI || cc.ClientType == protocol.ClientMCP
+			if internal && !cc.ViaHostLink {
+				hasHiddenInternal = true
+			}
+			entries = append(entries, flushBaseEntry{
+				client:   c,
+				summary:  cc,
+				perms:    c.perms,
+				internal: internal,
+				obsIdx:   obsIdx,
+			})
+		}
+		c.mu.Unlock()
 	}
+
+	defer func() {
+		clear(observers)
+		clear(entries)
+		sc.observers = observers[:0]
+		sc.entries = entries[:0]
+		if cap(sc.allArena) > 512<<10 {
+			sc.allArena = nil
+		}
+		if cap(sc.pubArena) > 512<<10 {
+			sc.pubArena = nil
+		}
+		clientsFlushPool.Put(sc)
+	}()
+
 	if len(observers) == 0 {
 		return
 	}
 
-	type baseEntry struct {
-		client   *wsClient
-		summary  protocol.ConnectedClient
-		internal bool
-	}
-	entries := make([]baseEntry, 0, len(list))
-	for _, c := range list {
-		if !c.isAuthenticated() {
-			continue
-		}
-		s := c.summary(nil)
-		entries = append(entries, baseEntry{
-			client:   c,
-			summary:  s,
-			internal: s.ClientType == protocol.ClientCLI || s.ClientType == protocol.ClientMCP,
-		})
-	}
-	sort.Slice(entries, func(i, j int) bool {
-		return entries[i].summary.ConnectedAt.Before(entries[j].summary.ConnectedAt)
+	slices.SortFunc(entries, func(a, b flushBaseEntry) int {
+		return a.summary.ConnectedAt.Compare(b.summary.ConnectedAt)
 	})
-
-	// Pre-marshal each ConnectedClient summary once into a contiguous scratch arena using
-	// the zero-reflection encoder, recording each entry's span and isCurrentSession offset
-	// so per-observer frames assemble in O(N) byte copies with zero per-client json.Marshal calls.
-	type rawSpan struct {
-		start   int
-		end     int
-		boolOff int // offset of "false" within arena, or -1 if fallback
+	for i := range entries {
+		if oi := entries[i].obsIdx; oi >= 0 {
+			observers[oi].entryIdx = i
+		}
 	}
-	pe := getSessionEncoder()
-	defer putSessionEncoder(pe)
-	arena := pe.scratch[:0]
-	spans := make([]rawSpan, len(entries))
-	entryIndex := make(map[*wsClient]int, len(entries))
+
+	// Pre-marshal each ConnectedClient once into contiguous comma-separated arenas
+	// so every observer frame assembles in 2 bulk byte copies instead of O(N) appends.
+	allArena := sc.allArena[:0]
+	pubArena := sc.pubArena[:0]
+	spans := sc.spans
+	if cap(spans) < len(entries) {
+		spans = make([]flushRawSpan, len(entries))
+	} else {
+		spans = spans[:len(entries)]
+	}
 	var fallbackCurrent [][]byte
 	for i := range entries {
-		entryIndex[entries[i].client] = i
-		start := len(arena)
-		if next, bOff, ok := appendConnectedClientSplitJSON(arena, &entries[i].summary); ok {
-			arena = next
-			spans[i] = rawSpan{start: start, end: len(arena), boolOff: bOff}
-		} else {
-			raw, _ := json.Marshal(entries[i].summary)
-			arena = append(arena, raw...)
-			spans[i] = rawSpan{start: start, end: len(arena), boolOff: -1}
+		if len(allArena) > 0 {
+			allArena = append(allArena, ',')
 		}
+		start := len(allArena)
+		var bOff int
+		if next, absOff, ok := appendConnectedClientSplitJSONWithPerms(allArena, &entries[i].summary, entries[i].perms); ok {
+			allArena = next
+			bOff = absOff - start
+		} else {
+			s := entries[i].summary
+			s.Permissions = entries[i].perms.list()
+			raw, _ := json.Marshal(s)
+			allArena = append(allArena, raw...)
+			bOff = -1
+		}
+		end := len(allArena)
+		sp := flushRawSpan{
+			allStart: start,
+			allEnd:   end,
+			pubStart: start,
+			pubEnd:   end,
+			boolOff:  bOff,
+		}
+		if hasHiddenInternal {
+			if entries[i].internal && !entries[i].summary.ViaHostLink {
+				sp.pubStart = -1
+				sp.pubEnd = -1
+			} else {
+				if len(pubArena) > 0 {
+					pubArena = append(pubArena, ',')
+				}
+				sp.pubStart = len(pubArena)
+				pubArena = append(pubArena, allArena[start:end]...)
+				sp.pubEnd = len(pubArena)
+			}
+		}
+		spans[i] = sp
 	}
-	pe.scratch = arena
+	sc.allArena = allArena
+	sc.pubArena = pubArena
+	sc.spans = spans
 
 	const framePrefix = `{"type":"session","payload":{"type":"` + protocol.MsgDaemonClientsChanged + `","data":{"sessions":[`
 	const frameSuffix = `]}}}`
 
 	for _, obs := range observers {
-		curIdx, hasCur := entryIndex[obs.client]
+		curIdx := obs.entryIdx
+		hasCur := curIdx >= 0
 		var curFallback []byte
 		if hasCur && spans[curIdx].boolOff < 0 {
 			if fallbackCurrent == nil {
@@ -322,45 +443,65 @@ func (d *Daemon) flushClientsChanged() {
 			}
 			if fallbackCurrent[curIdx] == nil {
 				s := entries[curIdx].summary
+				s.Permissions = entries[curIdx].perms.list()
 				s.IsCurrentSession = true
 				fallbackCurrent[curIdx], _ = json.Marshal(s)
 			}
 			curFallback = fallbackCurrent[curIdx]
 		}
-		// Estimate output size to avoid buffer growth reallocations.
-		est := len(framePrefix) + len(frameSuffix)
-		for i, e := range entries {
-			if e.internal && !obs.includeInternal && !(hasCur && i == curIdx) && !e.summary.ViaHostLink {
-				continue
-			}
-			est += (spans[i].end - spans[i].start) + 1
+
+		useAll := obs.includeInternal || !hasHiddenInternal
+		viewBuf := allArena
+		if !useAll {
+			viewBuf = pubArena
 		}
-		buf := make([]byte, 0, est)
+
+		if !hasCur {
+			buf := make([]byte, 0, len(framePrefix)+len(viewBuf)+len(frameSuffix))
+			buf = append(buf, framePrefix...)
+			buf = append(buf, viewBuf...)
+			buf = append(buf, frameSuffix...)
+			obs.client.enqueue(websocket.MessageText, buf)
+			continue
+		}
+
+		sp := spans[curIdx]
+		curLen := sp.allEnd - sp.allStart - 1 // "false" -> "true" is 1 byte shorter
+		if sp.boolOff < 0 {
+			curLen = len(curFallback)
+		}
+		vStart, vEnd := sp.allStart, sp.allEnd
+		if !useAll {
+			vStart, vEnd = sp.pubStart, sp.pubEnd
+		}
+
+		var restLen int
+		if vStart >= 0 {
+			restLen = len(viewBuf) - (vEnd - vStart)
+		} else if len(viewBuf) > 0 {
+			restLen = 1 + len(viewBuf)
+		}
+		buf := make([]byte, 0, len(framePrefix)+curLen+restLen+len(frameSuffix))
 		buf = append(buf, framePrefix...)
-		first := true
-		if hasCur {
-			sp := spans[curIdx]
-			if sp.boolOff >= 0 {
-				buf = append(buf, arena[sp.start:sp.boolOff]...)
-				buf = append(buf, "true"...)
-				buf = append(buf, arena[sp.boolOff+len("false"):sp.end]...)
-			} else {
-				buf = append(buf, curFallback...)
-			}
-			first = false
+		if sp.boolOff >= 0 {
+			absBool := sp.allStart + sp.boolOff
+			buf = append(buf, allArena[sp.allStart:absBool]...)
+			buf = append(buf, "true"...)
+			buf = append(buf, allArena[absBool+len("false"):sp.allEnd]...)
+		} else {
+			buf = append(buf, curFallback...)
 		}
-		for i, e := range entries {
-			if hasCur && i == curIdx {
-				continue
-			}
-			if e.internal && !obs.includeInternal && !e.summary.ViaHostLink {
-				continue
-			}
-			if !first {
+		if vStart >= 0 {
+			if vStart > 0 {
 				buf = append(buf, ',')
+				buf = append(buf, viewBuf[:vStart-1]...)
 			}
-			buf = append(buf, arena[spans[i].start:spans[i].end]...)
-			first = false
+			if vEnd < len(viewBuf) {
+				buf = append(buf, viewBuf[vEnd:]...)
+			}
+		} else if len(viewBuf) > 0 {
+			buf = append(buf, ',')
+			buf = append(buf, viewBuf...)
 		}
 		buf = append(buf, frameSuffix...)
 		obs.client.enqueue(websocket.MessageText, buf)
@@ -647,6 +788,16 @@ func (d *Daemon) handleConnectedHostsRPC(ctx context.Context, client *wsClient, 
 			}
 		}
 		d.sendSessionReply(client, protocol.MsgHubUpdateHostResp, sm.RequestID, saved, err)
+		return true
+
+	case protocol.MsgHubFleetSyncReq:
+		var req protocol.FleetSync
+		err := json.Unmarshal(sm.Data, &req)
+		var res protocol.FleetSync
+		if err == nil {
+			res, err = d.conn.fleet.Receive(ctx, req)
+		}
+		d.sendSessionReply(client, protocol.MsgHubFleetSyncResp, sm.RequestID, res, err)
 		return true
 
 	case protocol.MsgHubRouteOpenReq:

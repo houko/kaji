@@ -154,7 +154,7 @@ export function createChart() {
       const ready = points.length > 1;
       if (ready) { start = m.series[0].at; end = Math.max(start + 1, m.series.at(-1).at); }
       root.classList.toggle("none", !ready);
-      const missing = m.value === null ? t.noReading : t.collecting;
+      const missing = m.value === null || !m.known ? t.noReading : t.collecting;
       if (empty.textContent !== missing) empty.textContent = missing;
       plot.setAttribute("aria-label", [`${m.label} ${m.value === null ? t.noReading : m.text}`, t.limitLine(m.limitText), ready ? t.lastMinutes(minutesOf(m.series)) : missing].join(", "));
       if (ready) plot.setAttribute("tabindex", "0"); else plot.removeAttribute("tabindex");

@@ -9,6 +9,7 @@ A pointer left the shared canvas only when its swarm heard that the painter was 
 ## Decision
 
 - **The state of the painter's session decides.** Every session update of a painter that is not at work takes its pointer off, and so does its deletion. The swarm's own signal stays, but nothing depends on it.
+- **A painter whose turn was stopped or failed loses its pointer at once.** One call may hold 4000 points, which take minutes to draw. The board does not count on the canceled call to lift the pen, since the call reaches it through the painter's harness. A painter that is done still gets everything drawn.
 - **`canvas_draw` checks once more when it returns**, because it may join a pointer after the last update of its session.
 - **The clock parks.** When no pointer has strokes, moves or is about to appear or leave, the board is saved if it changed, and the clock waits on a channel. Everything that gives a pointer something to do writes to that channel under the board's lock, so no wake is lost.
 - **The clock ends only after viewers were told of the last pointer.** A picture that could not be saved is tried again every 5 seconds while pointers are there.
@@ -24,4 +25,4 @@ The time of the frames stands still with the clock. The app already catches up a
 
 ## Verification
 
-`TestClockStandsStillWhilePaintersThink`, `TestStoppedPointerIsSeenLeaving` and `TestPictureIsSavedOnceTheStoreWorksAgain` cover the board. `TestDemoSwarmPaintsWhileAClientWatches` covers a late call, a later turn and a deleted painter in a running daemon.
+`TestClockStandsStillWhilePaintersThink`, `TestStoppedPainterLeavesItsStrokesUndrawn`, `TestStoppedPointerIsSeenLeaving` and `TestPictureIsSavedOnceTheStoreWorksAgain` cover the board. `TestDemoSwarmPaintsWhileAClientWatches` covers a late call, a later turn and a deleted painter in a running daemon, and `TestBudgetStopsPaintersAndTheirPointers` a swarm that is stopped in the middle of its picture.

@@ -287,6 +287,11 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 	// Pages are built as their section shows, each one's setting rows scrolled to and highlighted from here (settingItem).
 	scroll := &settingsScroll{scroll: &core.Ref{}, content: &core.Ref{}}
 	settingsScrollKey.Provide(cx, scroll)
+	// The pages share the column, so each starts at its top rather than where the one before was. A setting that is opened scrolls itself into view after this.
+	cx.Effect(func() {
+		app.SettingsSection.Get()
+		cx.Untrack(func() { scroll.scroll.ScrollTo(core.Point{}, false) })
+	})
 	motion.RevealChapter.Provide(cx, app.SettingsHighlight.Get)
 	relayInventory.Provide(cx, fromMap)
 	// Suppress the duplicate title in the first section.
@@ -555,6 +560,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						OnChange: func(v bool) { _ = app.EnterToSend.Set(v) },
 					},
 				})),
+				launchAtLoginRow(cx, app),
 			},
 		},
 		hostSettings(cx, app, motion.FormSection{
@@ -829,9 +835,10 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 					})
 				},
 			},
-			settingsAtComputer(cx, settingItem(cx, app, "appearance.interface-size", motion.FormRow{
+			settingItem(cx, app, "appearance.interface-size", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsInterfaceSize(cx) },
 				Control: motion.Select[int]{
+					TestID:   "settings-interface-size",
 					Value:    app.InterfaceSize.Get,
 					OnChange: func(v int) { _ = app.InterfaceSize.Set(v) },
 					Options: []ui.Option[int]{
@@ -841,7 +848,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 						{Value: 16, Label: "16 pt"},
 					},
 				},
-			})),
+			}),
 			settingItem(cx, app, "appearance.code-size", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsCodeSize(cx) },
 				Control: motion.Select[int]{
@@ -909,7 +916,7 @@ func settingsOnTouch(cx *core.Scope) bool {
 	return idiom == core.IdiomPhone || idiom == core.IdiomTablet
 }
 
-// settingsAtComputer is node, or nothing on a phone or tablet: pairing another device and copying folders between typed paths are done at the computer, Return on a touch keyboard always starts a new line, and the system sets the text size.
+// settingsAtComputer is node, or nothing on a phone or tablet: pairing another device and copying folders between typed paths are done at the computer, and Return on a touch keyboard always starts a new line.
 func settingsAtComputer(cx *core.Scope, node core.Node) core.Node {
 	if settingsOnTouch(cx) {
 		return nil

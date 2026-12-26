@@ -122,7 +122,6 @@ func FirstRunAgent(t *testing.T) {
 	bin := t.TempDir()
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "manual")
-	t.Setenv("PATH", bin)
 	if err := os.Symlink("/bin/sh", filepath.Join(bin, "sh")); err != nil {
 		t.Fatal(err)
 	}
@@ -131,6 +130,8 @@ func FirstRunAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := fixture.StartTestDaemon(t)
+	// A daemon that starts adds the usual folders of command line tools to PATH. An npm in one of them would really install Codex on this computer.
+	t.Setenv("PATH", bin)
 	fixture.SetUpCompany(t, d)
 	app := fixture.StartShellTestAppOn(t, d, state.BootOptions{})
 	for _, page := range []string{"onboarding-languages", "theme-picker"} {
@@ -292,8 +293,9 @@ func FirstRunTask(t *testing.T, sample bool) {
 		app.WaitFor("id:onboarding-task", 3*time.Second)
 		app.Press("id:onboarding-run-task")
 	}
-	app.WaitForGone("id:onboarding-dialog", 10*time.Second)
+	// The wizard glides away on the app's clock. A wait has only so much of it, which the scene behind the wizard can use up on a fast computer before the daemon has made the workspace, so that gets a wait of its own.
 	app.WaitFor("id:workspace-surface", 10*time.Second)
+	app.WaitForGone("id:onboarding-dialog", 10*time.Second)
 	app.WaitFor("text:Analysis for", 10*time.Second)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()

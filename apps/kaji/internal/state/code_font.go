@@ -17,11 +17,11 @@ func (s *AppState) CodeFamily() string {
 	return core.FontMonospace
 }
 
-// MonospacedFonts are the names of this computer's monospaced fonts, sorted. It asks the system, so call it off the UI goroutine.
+// MonospacedFonts are the names of this computer's monospaced fonts that have the letters code is written in, sorted. Fonts of emoji and symbols are monospaced as well. It asks the system, so call it off the UI goroutine.
 func MonospacedFonts() []string {
 	var names []string
 	for _, f := range SystemFonts() {
-		if f.Monospace {
+		if f.Monospace && f.Latin {
 			names = append(names, f.Name)
 		}
 	}

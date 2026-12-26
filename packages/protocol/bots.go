@@ -3,7 +3,6 @@ package protocol
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 )
@@ -744,25 +743,77 @@ type BotChangedEvent struct {
 	Bot     *Bot   `json:"bot,omitempty"`
 }
 
-var (
-	botHandleCleanRe    = regexp.MustCompile(`[^a-z0-9-]+`)
-	botHandleDashRe     = regexp.MustCompile(`-{2,}`)
-	botMentionRe        = regexp.MustCompile(`(?:^|[^a-zA-Z0-9._%+-])@([a-zA-Z0-9][a-zA-Z0-9_-]{0,31})`)
-	botBroadcastMention = regexp.MustCompile(`(?:^|[^a-zA-Z0-9._%+-])@(?:all|everyone|所有人|全员|全員)(?:$|[^a-zA-Z0-9_-])`)
-)
+func isBotMentionPreByte(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+		c == '.' || c == '_' || c == '%' || c == '+' || c == '-'
+}
+
+func isBotMentionWordByte(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+		c == '_' || c == '-'
+}
+
+func isBotHandleAlnum(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
+}
 
 // NormalizeBotHandle turns a display name or raw handle into a lowercase URL/mention-safe handle.
 func NormalizeBotHandle(raw string) string {
-	s := strings.ToLower(strings.TrimSpace(raw))
-	s = strings.TrimPrefix(s, "@")
-	s = strings.ReplaceAll(s, "_", "-")
-	s = botHandleCleanRe.ReplaceAllString(s, "-")
-	s = botHandleDashRe.ReplaceAllString(s, "-")
-	s = strings.Trim(s, "-")
-	if len(s) > 32 {
-		s = strings.TrimRight(s[:32], "-")
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
 	}
-	return s
+	// Fast path: pure ASCII already in canonical handle form needs zero allocations.
+	clean := len(s) <= 32 && s[0] != '-' && s[len(s)-1] != '-'
+	ascii := true
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 0x80 {
+			ascii = false
+			clean = false
+			break
+		}
+		if clean && !isBotHandleAlnum(c) && (c != '-' || (i > 0 && s[i-1] == '-')) {
+			clean = false
+		}
+	}
+	if clean {
+		return s
+	}
+	if !ascii {
+		s = strings.ToLower(s)
+	}
+	s = strings.TrimPrefix(s, "@")
+	var buf [32]byte
+	n := 0
+	pendingDash := false
+	for i := 0; i < len(s) && n < len(buf); i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		if isBotHandleAlnum(c) {
+			if pendingDash && n > 0 {
+				buf[n] = '-'
+				n++
+				if n == len(buf) {
+					break
+				}
+			}
+			pendingDash = false
+			buf[n] = c
+			n++
+		} else if n > 0 {
+			pendingDash = true
+		}
+	}
+	for n > 0 && buf[n-1] == '-' {
+		n--
+	}
+	if n == 0 {
+		return ""
+	}
+	return string(buf[:n])
 }
 
 // ValidateBotHandle checks that a normalized bot handle is non-empty and safe as a folder name.
@@ -779,26 +830,88 @@ func ValidateBotHandle(handle string) error {
 
 // ExtractBotMentions returns unique lowercase @handles referenced in text, preserving order.
 func ExtractBotMentions(text string) []string {
-	matches := botMentionRe.FindAllStringSubmatch(text, -1)
-	if len(matches) == 0 {
+	if strings.IndexByte(text, '@') < 0 {
 		return nil
 	}
-	seen := make(map[string]bool, len(matches))
-	out := make([]string, 0, len(matches))
-	for _, m := range matches {
-		h := NormalizeBotHandle(m[1])
-		if h == "" || seen[h] {
+	var seen map[string]bool
+	var out []string
+	n := len(text)
+	for pos := 0; pos < n; {
+		off := strings.IndexByte(text[pos:], '@')
+		if off < 0 {
+			break
+		}
+		at := pos + off
+		pos = at + 1
+		if at > 0 && isBotMentionPreByte(text[at-1]) {
 			continue
 		}
-		seen[h] = true
-		out = append(out, h)
+		if pos >= n {
+			break
+		}
+		first := text[pos]
+		if !((first >= 'a' && first <= 'z') || (first >= 'A' && first <= 'Z') || (first >= '0' && first <= '9')) {
+			continue
+		}
+		end := pos + 1
+		limit := min(n, pos+32)
+		for end < limit && isBotMentionWordByte(text[end]) {
+			end++
+		}
+		h := NormalizeBotHandle(text[pos:end])
+		pos = end
+		if h == "" {
+			continue
+		}
+		if seen == nil {
+			seen = map[string]bool{h: true}
+			out = append(out, h)
+		} else if !seen[h] {
+			seen[h] = true
+			out = append(out, h)
+		}
 	}
 	return out
 }
 
 // HasBroadcastMention reports whether text contains a group-wide @all / @everyone / @所有人 mention.
 func HasBroadcastMention(text string) bool {
-	return botBroadcastMention.MatchString(strings.ToLower(text))
+	if strings.IndexByte(text, '@') < 0 {
+		return false
+	}
+	n := len(text)
+	for pos := 0; pos < n; {
+		off := strings.IndexByte(text[pos:], '@')
+		if off < 0 {
+			return false
+		}
+		at := pos + off
+		pos = at + 1
+		if at > 0 && isBotMentionPreByte(text[at-1]) {
+			continue
+		}
+		rest := text[pos:]
+		matchLen := 0
+		switch {
+		case len(rest) >= 3 && strings.EqualFold(rest[:3], "all"):
+			matchLen = 3
+		case len(rest) >= 8 && strings.EqualFold(rest[:8], "everyone"):
+			matchLen = 8
+		case strings.HasPrefix(rest, "所有人"):
+			matchLen = len("所有人")
+		case strings.HasPrefix(rest, "全员"):
+			matchLen = len("全员")
+		case strings.HasPrefix(rest, "全員"):
+			matchLen = len("全員")
+		}
+		if matchLen > 0 {
+			after := pos + matchLen
+			if after == n || !isBotMentionWordByte(text[after]) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // MatchGroupMemberMentions resolves @handle and @DisplayName mentions against a group's member roster, preserving mention order.

@@ -168,7 +168,7 @@ func cloudCases(t *testing.T) []cloudCase {
 		},
 		{
 			provider: "gcp", credentials: map[string]string{"serviceAccount": gcpKey(t)},
-			arch: amd64, image: "projects/ubuntu-os-cloud/global/images/family/ubuntu-2404-lts-amd64", zone: "us-central1-a",
+			arch: amd64, image: "projects/ubuntu-os-cloud/global/images/family/ubuntu-2404-lts-amd64", zone: "us-central1-a", spec: protocol.CloudNodeSpec{Region: "us-central1"},
 			price: protocol.CloudPrice{Known: true, Hourly: 0.09, Currency: "USD"}, deleted: "kaji-node-" + testNode,
 			fake: func(f *fakeCloud) func(string, *http.Request, string) (int, string) {
 				sku := func(description, unit, usage string, nanos int) obj {

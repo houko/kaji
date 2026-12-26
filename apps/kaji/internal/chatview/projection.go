@@ -860,12 +860,22 @@ func markReplies(entries []Entry) {
 	end()
 }
 
+func hasNonSpace(s string) bool {
+	if s == "" {
+		return false
+	}
+	if b := s[0]; b > ' ' && b < 0x80 {
+		return true
+	}
+	return strings.TrimSpace(s) != ""
+}
+
 // Prompts returns the user messages of a timeline, oldest first, for the outline rail.
 func Prompts(rows []protocol.TimelineRow) []protocol.TimelineRow {
 	var out []protocol.TimelineRow
 	for i := range rows {
 		r := &rows[i]
-		if r.Item.Type == protocol.TimelineUserMessage && strings.TrimSpace(r.Item.Text) != "" {
+		if r.Item.Type == protocol.TimelineUserMessage && hasNonSpace(r.Item.Text) {
 			out = append(out, *r)
 		}
 	}
@@ -875,12 +885,12 @@ func Prompts(rows []protocol.TimelineRow) []protocol.TimelineRow {
 // ClosingReply is the reply that closes the latest turn, false while that has none or when the turn ended without one, such as with an error.
 func ClosingReply(rows []protocol.TimelineRow) (protocol.TimelineRow, bool) {
 	for i := len(rows) - 1; i >= 0; i-- {
-		r := rows[i]
-		if IsTurnTrigger(r) {
+		r := &rows[i]
+		if isTurnTriggerPtr(r) {
 			break
 		}
-		if isRowReply(&r) && r.Item.Limit == nil && !r.Item.Streaming && strings.TrimSpace(r.Item.Text) != "" {
-			return r, true
+		if isRowReply(r) && r.Item.Limit == nil && !r.Item.Streaming && hasNonSpace(r.Item.Text) {
+			return *r, true
 		}
 	}
 	return protocol.TimelineRow{}, false

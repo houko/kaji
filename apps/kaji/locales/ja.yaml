@@ -138,12 +138,14 @@ deployFileFailed:
   message: "デプロイ先を読み込めませんでした"
 deployChooseTarget:
   message: "{app} のデプロイ先を選択"
+deployChooseTargetUnnamed:
+  message: "デプロイ先を選択"
 deployChangeTarget:
   message: "別のデプロイ先を選択"
 deployEmptyTitle:
   message: "{file} にデプロイ先を書きます"
 deployEmptyDetail:
-  message: "実行するコンテナイメージと、Kubernetes、Fly.io、Railway、または Docker を入れた自分のサーバーを指定します。パスワードはシークレットに保存します。"
+  message: "実行するコンテナイメージと、Kubernetes、Fly.io、Railway、Docker を入れた自分のサーバー、または Argo CD がデプロイに使う Git リポジトリを指定します。パスワードはシークレットに保存します。"
 deployConfigure:
   message: "セッションに書いてもらう"
 deployCopyExample:
@@ -152,6 +154,8 @@ deployApplied:
   message: "変更を適用しました"
 deployNotApplied:
   message: "変更を完了できませんでした"
+deployPending:
+  message: "まだデプロイされていません"
 deployNotStopped:
   message: "デプロイがまだ続いている可能性があります"
 deployNotStoppedDetail:
@@ -436,6 +440,12 @@ turnLimitCostStopped:
   message: "ターンの費用上限（{amount}）に達したため停止しました"
 turnLimitCostCap:
   message: "費用上限に達しました：{amount}"
+turnLimitSwarmCost:
+  message: "スウォームの費用上限に達しました：{used} / {limit}"
+turnLimitSwarmTime:
+  message: "スウォームの時間上限に達しました（{minutes} 分）"
+turnLimitSwarmDetail:
+  message: "スウォームは終了しました。実行中のワーカーは停止され、待機中のタスクは取り消されました。上限は「設定」>「モデルと権限」>「上限」で変更できます。"
 turnLimitBudgetTurns:
   message: "{count, plural, other {予算を使い切りました：# ターン}}"
 turnLimitBudgetTokens:
@@ -488,6 +498,10 @@ composerVoiceStop:
   message: 音声停止
 composerMicHint:
   message: "音声入力 · 長押しで音声会話"
+composerLarge:
+  message: "大きな入力欄で書く"
+composerSmall:
+  message: "入力欄を元の大きさに戻す"
 composerSessionConfig:
   message: "セッション設定"
 composerCommands:
@@ -932,6 +946,10 @@ settingsEnterToSendDetail:
   message: Return で送信、Shift+Return で改行します
 settingsEnterToSendOffDetail:
   message: "Return で改行、{key} で送信します"
+settingsLaunchAtLogin:
+  message: "ログイン時に Kaji を起動"
+settingsLaunchAtLoginRefused:
+  message: "システムがオフのままにしています。システムのログイン項目で Kaji をオンにしてください。"
 settingsPrivacy:
   message: "プライバシー"
 settingsCrashReports:
@@ -3915,6 +3933,8 @@ metadataTitlesFollowHint:
   message: "4ターンごとに、別の作業へ移ったセッションのタイトルを付け直します。自分で付けたタイトルは変わりません"
 sessionRecap:
   message: "要約"
+sessionRecapAsk:
+  message: "最初の依頼：{ask}"
 metadataInstructions:
   message: "指示"
 metadataInstructionsHint:
@@ -3975,6 +3995,14 @@ settingsLimitsSwarmWorkers:
   message: "スウォームの同時ワーカー数"
 settingsLimitsSwarmWorkersDetail:
   message: "1 つのスウォームで同時に動くワーカーの最大数で、すべてのコンピューターの合計です。ワーカーは同じプロバイダーアカウントを共有します。"
+settingsLimitsSwarmCost:
+  message: "スウォームの費用"
+settingsLimitsSwarmCostDetail:
+  message: "ワーカーの費用の合計がこの額に達するとスウォームを終了します。費用を報告しないワーカーには時間の上限だけが適用されます。"
+settingsLimitsSwarmTime:
+  message: "スウォームの時間"
+settingsLimitsSwarmTimeDetail:
+  message: "ワーカーが動いている時間の合計がこの長さに達するとスウォームを終了します"
 settingsLimitsSwarmTaskCount:
   message: "{count, plural, other {# 件}}"
 settingsLimitsSwarmWorkerCount:
@@ -4363,6 +4391,10 @@ daemonKeepAwakeSession:
   message: "セッション実行中のみ"
 daemonKeepAwakeActive:
   message: "スリープを防止しています"
+daemonKeepAwakePartial:
+  message: "スリープを防止していますが、デスクトップ環境がスリープさせることがあります"
+daemonKeepAwakePartialNotice:
+  message: "スリープを一部防止しています"
 daemonKeepAwakeFailed:
   message: "スリープを防止できません: {reason}"
 daemonRunningWork:
@@ -4439,6 +4471,8 @@ quitGuardSessionsRunning:
   message: "{count} 個のセッションが実行中"
 quitGuardDeploysRunning:
   message: "デプロイ {count} 件が実行中"
+quitGuardCloudflareUnsaved:
+  message: "Cloudflare に未保存の内容があります"
 quitGuardPressAgain:
   message: "もう一度 {key} を押すと終了します"
 quitGuardKeepDaemon:
@@ -5251,6 +5285,8 @@ chatDisplayCollapseToolCalls:
   message: ツール呼び出しを折りたたむ
 chatDisplayCollapseTurns:
   message: ターンを折りたたむ
+documentOutline:
+  message: "アウトライン"
 chatOutlineTitle:
   message: チャットのアウトライン
 chatOutlineDescription:
@@ -6380,6 +6416,10 @@ remoteDesktopScroll:
   message: "スクロール"
 remoteDesktopDrag:
   message: "ドラッグ"
+remoteDesktopOptions:
+  message: "画面のオプション"
+remoteDesktopSharp:
+  message: "回線が遅くても鮮明さを保つ"
 remoteDesktopFit:
   message: "手前のウインドウをこの画面に合わせる"
 remoteDesktopKeyboard:
@@ -8931,6 +8971,18 @@ nsgoBotAccessHint:
   message: "ボットのコンピューターで次を実行し、出力を貼り付けてください: {command}"
 nsgoBotAccessKept:
   message: "空欄なら保存済みのコードを使います"
+agentAccount:
+  message: "アカウント"
+agentAccountAnother:
+  message: "別のアカウントを追加"
+agentAccountName:
+  message: "名前"
+agentAccountHint:
+  message: "別にサインインし、設定と会話も別になります。"
+agentAccountAdd:
+  message: "追加"
+agentAccountFolder:
+  message: "フォルダ"
 shellAgentNoBot:
   message: "プロバイダー設定で NSGo Bot への接続を設定してから更新してください。"
 forgeCliNotInstalled:
@@ -9025,6 +9077,8 @@ placementUsed:
   message: "上限の {percent}"
 placementSessions:
   message: "セッション {running} / {max}"
+placementSlots:
+  message: "あと {count} 件実行可能"
 placementQueued:
   message: "{count} 件待機中"
 placementOutdated:
@@ -9142,6 +9196,7 @@ github.com/nsgo-dev/nsgo-deployer/deployview/locales:
   destroy: "削除"
   destroyMenu: "削除…"
   tryAgain: "再試行"
+  takeOver: "引き継ぐ…"
   cancel: "キャンセル"
   close: "閉じる"
   releases: "リリース"
@@ -9155,13 +9210,15 @@ github.com/nsgo-dev/nsgo-deployer/deployview/locales:
   releaseTime: "{time, date, medium} {time, time, short}"
   planning: "変更内容を調べています…"
   planDeploy: "{app} をデプロイ"
+  planTakeOver: "{app} を引き継ぐ"
   planRollback: "{app} を {release} に戻す"
   planDestroy: "{app} を削除"
   planFailed: "計画を作成できませんでした"
   changeCount: "{count} 件の変更"
   upToDate: "最新の状態です"
+  notRunning: "変更はありませんが、まだ稼働していません"
   waitHealthy: "正常になるまで待つ"
-  neverHealthy: "このリリースが正常に動いた記録はありません。"
+  healthUnknown: "このリリースが正常に動いたかどうかは分かりません。"
   warnings: "注意"
   create: "作成"
   update: "更新"
@@ -9181,11 +9238,13 @@ github.com/nsgo-dev/nsgo-deployer/deployview/locales:
   deployed: "デプロイ済み、正常に稼働中"
   rolledBack: "ロールバック済み、正常に稼働中"
   destroyed: "削除しました"
+  pending: "まだデプロイされていません"
   stopped: "停止しました"
   stoppedDetail: "適用済みの変更は残り、プラットフォーム側で展開が続くことがあります。もう一度計画すると続きを完了できます。"
   stale: "計画の作成後に実際の状態が変わりました"
   staleDetail: "これ以上の変更は行っていません。もう一度計画すると現在の差分を確認できます。"
   unhealthy: "新しいリリースが正常になりませんでした"
+  releaseCommandFailed: "リリースコマンドが失敗しました"
   applyFailed: "完了できませんでした"
   planAgain: "もう一度計画"
   follow: "追跡"
@@ -9247,16 +9306,6 @@ modelFavoriteAdd:
   message: "お気に入りに追加"
 modelFavoriteRemove:
   message: "お気に入りから削除"
-cloudflareToken:
-  message: "API トークン"
-cloudflareCreateToken:
-  message: "トークンを作成"
-cloudflareRefused:
-  message: "このトークンは Cloudflare に受け付けられませんでした。"
-cloudflareNoAccount:
-  message: "このトークンでアクセスできるアカウントやウェブサイトがありません。"
-cloudflareUnreachable:
-  message: "Cloudflare に接続できません：{reason}"
 cloudflareNotKept:
   message: "トークンをキーチェーンに保存できなかったため、Kaji を終了するとサインアウトします：{reason}"
 cloudflareNotForgotten:

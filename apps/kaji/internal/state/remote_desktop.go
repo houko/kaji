@@ -63,6 +63,9 @@ type RemoteDesktopState struct {
 	VideoDisplays *core.Signal[RemoteVideoDisplays]
 	// Transfers are the file transfers of the video session under way, in the order they started.
 	Transfers *core.Signal[[]RemoteTransfer]
+	// Sharp has the host send fewer pictures rather than blurrier ones when the connection is slow; CanSharp says that the video session's host can.
+	Sharp    *core.Persisted[bool]
+	CanSharp *core.Signal[bool]
 	// CancelTransfer stops one of them, nil without a video session.
 	CancelTransfer func(id uint32)
 	// SelectVideoDisplay shows another display in the video session, nil without one.
@@ -111,6 +114,8 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 		VideoDisplays: core.NewSignalFunc(cx, RemoteVideoDisplays{}, nil),
 		Transfers:     core.NewSignalFunc(cx, []RemoteTransfer(nil), nil),
 		Unlock:        core.NewSignal(cx, (*RemoteUnlock)(nil)),
+		Sharp:         core.NewPersisted(cx, "kaji.remoteDesktopSharp", false, core.PersistOptions{}),
+		CanSharp:      core.NewSignal(cx, false),
 	}
 }
 

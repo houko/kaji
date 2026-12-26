@@ -22,12 +22,30 @@ The lead gives one task per part of the work, from 2 to 32 unless the user allow
 | --- | --- | --- | --- |
 | `swarm_max_tasks` | 32 | 200 | `swarm` and `update_swarm` fail and say how the user can raise it. |
 | `swarm_max_workers` | 8 | 64 | A higher `maxWorkers` fails the same way. Other tasks wait in the queue. |
+| `swarm_max_cost_usd` | 10 | 1000 | The swarm ends once its workers cost this much together. |
+| `swarm_max_minutes` | 120 | 1440 | The swarm ends after this many minutes in which a worker was at work. |
 
 They are in **Settings > Models & permissions > Limits** and in `kaji daemon config get` and `set`. A change applies to running swarms too: a higher limit starts more workers, and a lower one replaces fewer of those that finish. The tools name the limits in their descriptions and results, so the lead plans within them.
 
 The queue is stored, so a restarted daemon goes on with it. The lead gets one message when all tasks are done, queued ones included. A worker's provider process ends once the worker is done, which frees its memory for the next; a message to it starts it again.
 
 A new worker counts on top of the CPU and load readings for a minute, since those rise slowly, and stops counting as soon as it ends. Two leads with swarms at the same time share that count, so they do not fill a host twice.
+
+### When the budget is used up
+
+The swarm ends. Tasks without a worker are dropped, and running workers are stopped where they are, also on other hosts. Commits stay on their branches and other changes in the worktrees. The lead gets its usual message, which begins with the limit that was reached and says of every task whether it finished, was stopped or never started.
+
+| Where | What it says |
+| --- | --- |
+| The conversations of the lead and of each stopped worker | A card with the limit. **Continue once** on a worker lets it go on by itself, outside of the swarm. |
+| `kaji swarm status` | What the swarm used and may use, for as long as it is at work. |
+| `kaji swarm events` | `stopped`, with the limit, for every task that did not finish. |
+
+The lead can give one swarm less with `maxCostUsd` and `maxMinutes`, never more. The budget is checked every 5 seconds and before every new worker, and survives a restart.
+
+- **Money** is what the providers of the workers report, over all attempts. Claude reports a turn's cost when the turn ends, so its workers can go beyond the limit by the turns that are running. A provider that reports no cost is limited by time only. What the lead itself and sessions started by workers cost does not count.
+- **Time** counts once however many workers run. It stands still while no worker is at work, while all of them wait for the user's answer, and while the computer sleeps. What a worker on another host waits for is not known, so its waiting counts.
+- A host that cannot be reached for 2 minutes after the stop is given up. Its worker may still be at work there, and the message says so.
 
 ## What a task may ask for
 
@@ -47,8 +65,8 @@ A paused worker goes on later in the same session and worktree. So does one that
 
 | Command | Shows |
 | --- | --- |
-| `kaji swarm status` | The swarms at work, oldest first. Each task has its state, host, session, retries, and why it waits and when it is tried again. |
-| `kaji swarm events` | The log of the tasks: queued, waiting, started, retried, preempted, finished and so on, the newest last. `--swarm` and `--session` (the lead) narrow it, `--limit` says how many. |
+| `kaji swarm status` | The swarms at work, oldest first. What each used of its budget, and for each task its state, host, session, retries, and why it waits and when it is tried again. |
+| `kaji swarm events` | The log of the tasks: queued, waiting, started, retried, preempted, finished, stopped by the budget and so on, the newest last. `--swarm` and `--session` (the lead) narrow it, `--limit` says how many. |
 
 Both take `-o json`. The status is read from the stored queue, so it is the same after a restart, and a swarm leaves it once all its tasks are done. The log outlives swarms and their sessions; the daemon keeps the newest 5000 events. A task has no session in the status until its worker exists.
 
@@ -69,7 +87,7 @@ With `canvas` in the call, the workers of a swarm paint one picture instead of c
 
 **Layers instead of turns.** Every stroke has a layer from 0 to 9, so a slow background painter never covers the work of a faster one, and nobody waits.
 
-**Pointers come and go with the workers.** A pointer appears with a worker's first stroke and leaves once the worker stops work or is deleted and everything is drawn, also when the user sends it more work after its swarm has ended. Colors and starting places are spread evenly for any number.
+**Pointers come and go with the workers.** A pointer appears with a worker's first stroke and leaves once the worker is done and everything is drawn. When the worker was stopped, failed or was deleted it leaves at once, without what it still had to draw. That holds also when the user sends it more work after its swarm has ended. Colors and starting places are spread evenly for any number.
 
 A painter waits for its model and its pointer most of the time. It counts as a quarter of a core and 512 MB.
 

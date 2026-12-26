@@ -39,6 +39,8 @@ type ptyProcess struct {
 // Subscriber receives live terminal output bytes and exit notifications.
 // OnOutput's data slice is only valid for the duration of the call; callers that retain it must copy.
 type Subscriber struct {
+	// Client names the app whose terminal shows the output, and which answers what the program asks through WriteInputBySlot. Empty for one that answers nothing.
+	Client   string
 	OnOutput func(slot uint8, data []byte)
 	OnUpdate func(info protocol.TerminalInfo)
 }
@@ -67,6 +69,7 @@ type session struct {
 	osc          oscScanner
 	oscChanged   bool
 	emu          *screenEmulator
+	answers      answerBook
 	// released is set once the session is killed or detached, after which a pending title no longer applies.
 	released bool
 }
@@ -139,17 +142,23 @@ func (m *Manager) newSession(info protocol.TerminalInfo, proc *ptyProcess, token
 		proc:  proc,
 		subs:  make(map[string]*Subscriber),
 		token: token,
-		emu:   newScreenEmulator(info.Cols, info.Rows),
 	}
+	s.answers.write = func(p []byte) { _, _ = proc.RW.Write(p) }
+	s.emu = newScreenEmulator(info.Cols, info.Rows, s.answers.fromEmulator)
 	s.osc.onTitle = func(title string) {
 		if s.info.Named || title == "" {
 			return
 		}
+		if s.pendingTitle == title && s.titleTimer != nil {
+			s.titleTimer.Reset(titleDebounce)
+			return
+		}
 		s.pendingTitle = title
 		if s.titleTimer != nil {
-			s.titleTimer.Stop()
+			s.titleTimer.Reset(titleDebounce)
+		} else {
+			s.titleTimer = time.AfterFunc(titleDebounce, func() { m.applyPendingTitle(s) })
 		}
-		s.titleTimer = time.AfterFunc(titleDebounce, func() { m.applyPendingTitle(s) })
 	}
 	s.osc.onCommand = func(marker byte, _ *int) {
 		running := s.info.CommandRunning
@@ -303,6 +312,7 @@ func (m *Manager) readLoop(s *session) {
 			raw := buf[:n:n]
 			s.mu.Lock()
 			s.scrollback.Write(raw)
+			s.answers.scan(raw, s.subs)
 			if s.emu != nil {
 				s.emu.Feed(raw)
 			}
@@ -344,10 +354,17 @@ func (m *Manager) readLoop(s *session) {
 	if s.proc != nil && s.proc.Wait != nil {
 		exitCode = s.proc.Wait()
 	}
+	var exitCodePtr *int
+	if exitCode >= 0 && exitCode < len(oscCommonExitCodes) {
+		exitCodePtr = &oscCommonExitCodes[exitCode]
+	} else {
+		ec := exitCode
+		exitCodePtr = &ec
+	}
 	s.mu.Lock()
 	s.closed = true
 	s.info.Active = false
-	s.info.ExitCode = &exitCode
+	s.info.ExitCode = exitCodePtr
 	s.info.CommandRunning = false
 	// A terminal whose agent ended has no activity: no dot and no rollup.
 	s.activity.setState("", "")
@@ -436,6 +453,16 @@ func (m *Manager) GetBySlot(slot uint8) (protocol.TerminalInfo, bool) {
 	return info, true
 }
 
+// shownByLocked reports whether an app of client shows the terminal; s.mu is held.
+func (s *session) shownByLocked(client string) bool {
+	for _, sub := range s.subs {
+		if sub.Client == client {
+			return true
+		}
+	}
+	return false
+}
+
 // Attach subscribes subID to terminal id and returns the current scrollback snapshot.
 func (m *Manager) Attach(id, subID string, sub Subscriber) (protocol.TerminalInfo, []byte, func(), error) {
 	m.mu.RLock()
@@ -462,6 +489,10 @@ func (m *Manager) Attach(id, subID string, sub Subscriber) (protocol.TerminalInf
 		// The same client may have attached again since.
 		if s.subs[subID] == &sub {
 			delete(s.subs, subID)
+			// An app that attaches again does so before it leaves its earlier subscription.
+			if !s.shownByLocked(sub.Client) {
+				s.answers.forget(sub.Client)
+			}
 			s.rebuildSubListLocked()
 		}
 		s.mu.Unlock()
@@ -483,13 +514,17 @@ func (m *Manager) WriteInput(id string, data []byte) error {
 	return err
 }
 
-func (m *Manager) WriteInputBySlot(slot uint8, data []byte) error {
+// WriteInputBySlot passes on what the terminal in the app of client sends: what is typed, and its answers to the program.
+func (m *Manager) WriteInputBySlot(slot uint8, client string, data []byte) error {
 	s, ok := m.lookupBySlot(slot)
 	if !ok {
 		return fmt.Errorf("terminal slot %d not found", slot)
 	}
 	if isInterruptInput(data) {
 		m.updateActivity(s, func(a *activityTracker) bool { return a.interrupt() })
+	}
+	if data = s.answers.filter(client, data); len(data) == 0 {
+		return nil
 	}
 	_, err := s.proc.RW.Write(data)
 	return err
