@@ -79,3 +79,47 @@ func TestLargeEditor(t *testing.T) {
 	app.Post(func() { about.Set("b") })
 	is("for another session", false)
 }
+
+// A large box leaves what stands beside its editor in view in a column that is much lower than the window, also when more comes to stand there.
+func TestLargeEditorFitsItsColumn(t *testing.T) {
+	const height = 460
+	var more *core.Signal[bool]
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		draft := core.NewSignal(cx, "")
+		more = core.NewSignal(cx, false)
+		ref := &core.Ref{}
+		large := NewLargeEditor(cx, draft.Get, func() string { return "" })
+		large.In(func() core.Points { return height })
+		return core.View{TestID: "column", Style: core.Style{Height: core.Pt(height)}, Children: []core.Node{
+			core.View{TestID: "conversation", Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)}},
+			core.View{OnLayout: large.Dock, Style: core.Style{FlexShrink: core.NoShrink, Padding: core.All(12)}, Children: []core.Node{
+				core.Show{When: more.Get, Then: func(*core.Scope) core.Node { return core.View{Style: core.Style{Height: core.Pt(90)}} }},
+				chat.Composer{
+					TestID: "box", Ref: ref, Draft: draft.Get, OnDraftChange: large.Typed(draft.Set), EditorHeight: large.Height(cx),
+					Trailing: func(cx *core.Scope) core.Node { return large.Button(cx, "box-large", ref) },
+				},
+			}},
+		}}
+	}, nsgotest.Size(700, 800), nsgotest.Idiom(core.IdiomDesktop))
+	fits := func(when string, least core.Points) {
+		t.Helper()
+		app.Settle()
+		column, button := app.Find("id:column").Bounds(), app.Find("id:box-large").Bounds()
+		if bottom, end := button.Origin.Y+button.Size.Height, column.Origin.Y+column.Size.Height; bottom > end {
+			t.Fatalf("%s the button ends at %v, below the column's end at %v", when, bottom, end)
+		}
+		if h := app.Find("id:conversation").Bounds().Size.Height; h < columnTop-1 {
+			t.Fatalf("%s the conversation keeps %v", when, h)
+		}
+		if h := app.Find("id:box-input").Bounds().Size.Height; h < least {
+			t.Fatalf("%s the editor is %v tall, want at least %v", when, h, least)
+		}
+	}
+	app.Settle()
+	app.Press("id:box-large")
+	fits("opened", 240)
+	app.Post(func() { more.Set(true) })
+	fits("with more beside it", 150)
+	app.Post(func() { more.Set(false) })
+	fits("alone again", 240)
+}
