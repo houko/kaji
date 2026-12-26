@@ -68,6 +68,7 @@ type runOptions struct {
 	attach                                      cmdutil.AttachFlags
 	waitTimeout, outputSchema                   string
 	idempotencyKey                              string
+	placement                                   placementFlags
 }
 
 func NewRunCmd() *cobra.Command {
@@ -75,7 +76,7 @@ func NewRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run [prompt]",
 		Short: "Create a session with a task and wait for it to finish",
-		Long:  "Create a session with a task and wait for it to finish. The exit code is not zero when the turn failed, was stopped or did not finish within --wait-timeout. A session that asks for permission or an answer ends the wait with exit code 0 and the status permission or question. With --on auto the daemon starts the session in a new worktree on the least loaded host that has the project and room for it, see kaji cluster load. The prompt may be left out when --image or --file gives the session something to look at.",
+		Long:  "Create a session with a task and wait for it to finish. The exit code is not zero when the turn failed, was stopped or did not finish within --wait-timeout. A session that asks for permission or an answer ends the wait with exit code 0 and the status permission or question. With --on auto the daemon starts the session in a new worktree on the least loaded host that has the project and room for it, see kaji cluster load. --node-selector and --toleration narrow down or widen the hosts it chooses from by their labels and taints. The prompt may be left out when --image or --file gives the session something to look at.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			prompt := strings.TrimSpace(strings.Join(args, " "))
 			files, err := o.attach.Read()
@@ -120,6 +121,10 @@ func NewRunCmd() *cobra.Command {
 				}
 			}
 			placed := cmdutil.FlagOn == onAuto
+			rules, err := o.placement.rules(placed)
+			if err != nil {
+				return err
+			}
 			if placed {
 				if o.workspace != "" || o.profile != "" {
 					return errors.New("--on auto cannot be combined with --workspace or --profile, which belong to one host")
@@ -237,10 +242,9 @@ func NewRunCmd() *cobra.Command {
 				}
 			} else {
 				if placed {
-					if !cl.ServerInfo().Features.Placement {
-						return fmt.Errorf("the daemon %s is too old for --on auto; update it first", cl.ServerInfo().Version)
+					if wsReq.Placement, err = placementRequest(cl, provider, rules); err != nil {
+						return err
 					}
-					wsReq.Placement = &protocol.PlacementRequest{Provider: provider}
 				}
 				resp, err := cl.CreateWorkspace(rctx, wsReq)
 				if err != nil {
@@ -400,6 +404,7 @@ func NewRunCmd() *cobra.Command {
 	o.attach.Bind(f)
 	f.StringArrayVar(&o.env, "env", nil, "Environment variable KEY=VALUE for the session process (repeatable)")
 	f.StringArrayVar(&o.labels, "label", nil, "Label key=value (repeatable)")
+	o.placement.bind(f)
 	f.StringVar(&o.waitTimeout, "wait-timeout", "", "Maximum time to wait (e.g. 30s, 5m, 1h). Default: no limit")
 	f.StringVar(&o.outputSchema, "output-schema", "", "Print only JSON matching this schema file path or inline JSON schema")
 	f.StringVar(&o.idempotencyKey, "idempotency-key", "", "Make the run safe to retry: rerunning with the same key returns the first result instead of creating again")
@@ -750,6 +755,9 @@ func NewSendCmd() *cobra.Command {
 				return err
 			}
 			caller := cmdutil.ResolveCallerSessionID(dctx, cl)
+			if noWait && !cmd.Flags().Changed("notify") {
+				notify = ag.ParentSessionID == caller
+			}
 			sent, queuedID, err := sendMessage(dctx, cl, protocol.SendSessionMessageRequest{
 				SessionID:          ag.ID,
 				Text:               text,
@@ -786,7 +794,7 @@ func NewSendCmd() *cobra.Command {
 	cmd.Flags().StringVar(&timeoutFlag, "timeout", "10m", "Maximum time to wait (e.g. 30s, 5m)")
 	cmd.Flags().StringVar(&messageID, "message-id", "", "Client message ID; resending with the same ID delivers the message only once")
 	cmd.Flags().StringVar(&behavior, "behavior", "", "For a running session: queue (default) waits for the turn to end, steer joins it, interrupt replaces it")
-	cmd.Flags().BoolVar(&notify, "notify", false, "From a session ($KAJI_SESSION_ID set): get a message when the recipient finishes this work")
+	cmd.Flags().BoolVar(&notify, "notify", false, "From a session ($KAJI_SESSION_ID set): get a message when the recipient finishes this work (default with --no-wait to a session you started)")
 	return cmd
 }
 

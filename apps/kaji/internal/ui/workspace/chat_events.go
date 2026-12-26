@@ -44,6 +44,10 @@ func eventText(cx *core.Scope, app *state.AppState, row protocol.TimelineRow, e 
 		return locales.EventLockGranted(cx, name)
 	case "lock_lost":
 		return locales.EventLockLost(cx, name)
+	case "checks_failed":
+		return locales.EventChecksFailed(cx, name)
+	case "checks_given_up":
+		return locales.EventChecksGivenUp(cx, name)
 	}
 	return ""
 }
@@ -66,6 +70,8 @@ func eventIcon(name string) func() *core.SVG {
 		return lucide.Lock
 	case "lock_lost":
 		return lucide.LockOpen
+	case "checks_failed", "checks_given_up":
+		return lucide.CircleAlert
 	}
 	return lucide.MessageSquareText
 }
@@ -88,10 +94,15 @@ func eventRow(cx *core.Scope, app *state.AppState, sessionID func() string, item
 		}
 	}
 	tint := func() core.Color {
-		if event().Name == "session_errored" {
+		if name := event().Name; name == "session_errored" || name == "checks_given_up" {
 			return theme.StatusDanger(cx.Dark())
 		}
 		return colors.Muted()
+	}
+	// The notice that Kaji stopped says how to go on, which a narrow window must not cut off.
+	lines := 1
+	if core.Untracked(cx, event).Name == "checks_given_up" {
+		lines = 3
 	}
 	return core.View{
 		TestID: "event-" + id,
@@ -119,7 +130,7 @@ func eventRow(cx *core.Scope, app *state.AppState, sessionID func() string, item
 						StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
 						Children: []core.Node{
 							theme.IconOf(func() *core.SVG { return eventIcon(event().Name)() }, 14, tint),
-							core.Text{ContentFunc: func() string { return eventText(cx, app, itemFn(), event()) }, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(func() core.Color {
+							core.Text{ContentFunc: func() string { return eventText(cx, app, itemFn(), event()) }, MaxLines: lines, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(func() core.Color {
 								if event().Name == "session_errored" {
 									return theme.StatusDanger(cx.Dark())
 								}
@@ -152,7 +163,7 @@ func eventRow(cx *core.Scope, app *state.AppState, sessionID func() string, item
 				return core.View{
 					Style:     core.Style{Padding: core.All(10), Margin: core.Edges{Top: 4}, CornerRadius: 8},
 					StyleFunc: theme.Filled(colors.Inset),
-					Children:  []core.Node{selectableToolLog(cx, func() string { return event().Text }, nil, conv)},
+					Children:  []core.Node{selectableToolLog(cx, app, func() string { return event().Text }, nil, conv)},
 				}
 			}},
 		},

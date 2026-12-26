@@ -103,6 +103,9 @@ func (m *Manager) queueSwarmTasksLocked(sw store.Swarm, tasks []store.SwarmTask)
 		m.orch.putSubLocked(sub)
 		added = append(added, sub.ID)
 	}
+	for _, id := range added {
+		m.NoteSwarmTask(m.orch.subs[id], protocol.SwarmTaskQueued, "It waits for a worker.")
+	}
 	return nil
 }
 
@@ -154,7 +157,7 @@ func (m *Manager) Swarms() []store.Swarm {
 	return out
 }
 
-// SwarmState returns the queued tasks of a swarm in order, its workers that are at work and how many are done.
+// SwarmState returns the queued tasks of a swarm in the order they get their turn, highest priority first and then those whose worker already exists, its workers that are at work and how many are done.
 func (m *Manager) SwarmState(swarmID string) (sw store.Swarm, queued, running []store.FinishSubscription, done int) {
 	m.orch.mu.Lock()
 	defer m.orch.mu.Unlock()
@@ -169,7 +172,18 @@ func (m *Manager) SwarmState(swarmID string) (sw store.Swarm, queued, running []
 			running = append(running, sub)
 		}
 	}
-	slices.SortFunc(queued, func(a, b store.FinishSubscription) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	slices.SortFunc(queued, func(a, b store.FinishSubscription) int {
+		if c := cmp.Compare(b.Queued.Priority, a.Queued.Priority); c != 0 {
+			return c
+		}
+		if a.Queued.Resume != b.Queued.Resume {
+			if a.Queued.Resume {
+				return -1
+			}
+			return 1
+		}
+		return a.CreatedAt.Compare(b.CreatedAt)
+	})
 	return m.orch.swarms[swarmID], queued, running, done
 }
 
@@ -196,6 +210,7 @@ func (m *Manager) CancelSwarmTasks(queued []store.FinishSubscription) int {
 			s.Queued = nil
 			return ok
 		}) {
+			m.NoteSwarmTask(sub, protocol.SwarmTaskCanceled, "It was taken out of the queue.")
 			m.dropSubscription(sub.ID)
 			n++
 		}
@@ -203,8 +218,11 @@ func (m *Manager) CancelSwarmTasks(queued []store.FinishSubscription) int {
 	return n
 }
 
-// DropSwarmTask forgets a task that got no worker, for a caller that learns of it some other way.
-func (m *Manager) DropSwarmTask(subID string) { m.dropSubscription(subID) }
+// DropSwarmTask forgets a task that got no worker, for a caller that learns why some other way.
+func (m *Manager) DropSwarmTask(sub store.FinishSubscription, reason string) {
+	m.NoteSwarmTask(sub, protocol.SwarmTaskFailed, sentence("It could not be started: "+reason))
+	m.dropSubscription(sub.ID)
+}
 
 func (m *Manager) editSwarmTask(subID string, edit func(*store.FinishSubscription) bool) bool {
 	m.orch.mu.Lock()
@@ -234,9 +252,9 @@ func (m *Manager) PlaceSwarmTask(subID string, w SwarmWorker) bool {
 	})
 }
 
-// SwarmTaskStarted notes that a task has its worker, and follows one on another host.
+// SwarmTaskStarted notes that a task has its worker, and follows one on another host. A worker that already ended, or went back to the queue, stays as it is.
 func (m *Manager) SwarmTaskStarted(subID string) {
-	m.editSwarmTask(subID, func(sub *store.FinishSubscription) bool { sub.Queued = nil; return true })
+	m.takeUpSwarmTask(subID, func(t store.SwarmTask) bool { return t.Starting })
 	m.orch.mu.Lock()
 	sub, ok := m.orch.subs[subID]
 	m.orch.mu.Unlock()
@@ -251,9 +269,24 @@ func (m *Manager) FailSwarmTask(sub store.FinishSubscription, reason string) {
 	if sub.Queued != nil {
 		child.Title = sub.Queued.Title
 	}
-	// Its worktree is gone again, so the report names no branch.
-	sub.Branch = ""
-	m.endSubscription(sub, child, finishNotice{reason: "could not be started: " + reason, event: protocol.SessionNotificationErrored}, "")
+	what := "could not be started: "
+	if sub.Queued != nil && sub.Queued.Resume {
+		what = "could not go on: "
+		if snap, ok := m.Get(sub.ChildSessionID); ok {
+			child = snap
+		}
+		if sub.Remote != nil {
+			child.Title = sub.Remote.Title
+		}
+	} else {
+		// Its worktree is gone again, so the report names no branch.
+		sub.Branch = ""
+	}
+	n := finishNotice{reason: what + reason, event: protocol.SessionNotificationErrored}
+	if sub.Remote != nil && sub.Branch != "" {
+		n.work = fmt.Sprintf("Its work so far is on branch %s on %s only.", sub.Branch, sub.Remote.HostName)
+	}
+	m.endSubscription(sub, child, n, "")
 }
 
 // SetSwarmListener registers who is told that a worker of a swarm ended or a task left it.
@@ -297,18 +330,12 @@ func (m *Manager) loadSwarms(groups map[string]bool) error {
 		m.orch.mu.Lock()
 		m.orch.swarms[sw.ID] = sw
 		m.orch.mu.Unlock()
-		_, queued, _, _ := m.SwarmState(sw.ID)
+		_, queued, running, _ := m.SwarmState(sw.ID)
 		for _, sub := range queued {
-			if _, ok := m.Get(sub.ChildSessionID); ok || sub.Remote != nil {
-				m.editSwarmTask(sub.ID, func(s *store.FinishSubscription) bool { s.Queued = nil; return true })
-			} else if sub.Queued.Starting {
-				m.editSwarmTask(sub.ID, func(s *store.FinishSubscription) bool {
-					t := *s.Queued
-					t.Starting = false
-					s.Queued, s.Branch = &t, ""
-					return true
-				})
-			}
+			m.restoreQueued(sub)
+		}
+		for _, sub := range running {
+			m.restoreWorker(sub)
 		}
 	}
 	return nil
@@ -366,12 +393,14 @@ func (m *Manager) followRemotes() {
 
 func (m *Manager) followRemote(sub store.FinishSubscription) {
 	// Without host links yet, SetRemoteSessions follows it.
-	if sub.Remote == nil || sub.Done || sub.Queued != nil || m.remoteSessions() == nil {
+	if sub.Remote == nil || sub.Done || (sub.Queued != nil && !sub.Queued.Resume) || m.remoteSessions() == nil {
 		return
 	}
+	// The worker is part of the key: a task whose host was lost gets another one.
+	key := sub.ID + "/" + sub.ChildSessionID
 	m.orch.mu.Lock()
-	running := m.orch.following[sub.ID]
-	m.orch.following[sub.ID] = true
+	running := m.orch.following[key]
+	m.orch.following[key] = true
 	m.orch.mu.Unlock()
 	if running {
 		return
@@ -379,36 +408,46 @@ func (m *Manager) followRemote(sub store.FinishSubscription) {
 	go func() {
 		m.watchRemote(sub)
 		m.orch.mu.Lock()
-		delete(m.orch.following, sub.ID)
+		delete(m.orch.following, key)
 		m.orch.mu.Unlock()
 	}()
 }
 
-// wants reports whether a subscription is still open.
-func (m *Manager) wants(subID string) bool {
-	m.orch.mu.Lock()
-	defer m.orch.mu.Unlock()
-	sub, ok := m.orch.subs[subID]
-	return ok && !sub.Done
+// stillFollowed returns the subscription as it is now, and false once it is over or its task went to another worker.
+func (m *Manager) stillFollowed(sub store.FinishSubscription) (store.FinishSubscription, bool) {
+	m.orch.mu.RLock()
+	defer m.orch.mu.RUnlock()
+	now, ok := m.orch.subs[sub.ID]
+	return now, ok && !now.Done && now.ChildSessionID == sub.ChildSessionID
 }
 
-// watchRemote asks the child's host about it until it is done, and reports a permission request on the way. A host that stays out of reach for the follow limit ends the wait.
+// watchRemote asks the child's host about it until it is done, and reports a permission request on the way. A swarm worker that waits to go on is followed too, since somebody may message it meanwhile. A host that stays out of reach for the follow limit ends the wait, or hands the task to another host.
 func (m *Manager) watchRemote(sub store.FinishSubscription) {
 	r := *sub.Remote
 	child := protocol.SessionSnapshot{ID: sub.ChildSessionID, Title: r.Title}
 	reached := time.Now()
 	told := map[string]bool{}
-	for m.wants(sub.ID) {
+	for {
+		before, ok := m.stillFollowed(sub)
+		if !ok {
+			return
+		}
 		var res protocol.WaitForFinishResponse
 		ctx, cancel := context.WithTimeout(context.Background(), remoteWait+10*time.Second)
 		err := m.remoteSessions().Call(ctx, r.ServerID, protocol.MsgWaitForFinishReq, protocol.WaitForFinishRequest{SessionID: r.SessionID, TimeoutMs: int(remoteWait / time.Millisecond)}, &res)
 		cancel()
+		if sub, ok = m.stillFollowed(sub); !ok {
+			return
+		}
 		if err != nil {
 			switch {
 			case strings.Contains(err.Error(), fmt.Sprintf("session %q not found", r.SessionID)):
 				m.endSubscription(sub, child, finishNotice{reason: "was closed on " + r.HostName, event: protocol.SessionNotificationClosed}, "")
 				return
 			case time.Since(reached) > m.orch.followLimit:
+				if m.leaveLostHost(sub) {
+					return
+				}
 				child.LastError = err.Error()
 				m.endSubscription(sub, child, finishNotice{reason: "errored", event: protocol.SessionNotificationErrored, work: fmt.Sprintf("%s has been out of reach for too long. Its work, if any, is on branch %s there.", r.HostName, sub.Branch)}, "")
 				return
@@ -419,25 +458,60 @@ func (m *Manager) watchRemote(sub store.FinishSubscription) {
 		reached = time.Now()
 		child = res.Session
 		child.ID, child.Title = sub.ChildSessionID, cmp.Or(child.Title, r.Title)
+		for id := range told {
+			if !slices.ContainsFunc(child.PendingPermissions, func(p protocol.SessionPermissionRequest) bool { return p.ID == id }) {
+				delete(told, id)
+				m.withdrawPermissionNotice(child.ID, id)
+			}
+		}
 		for _, p := range child.PendingPermissions {
-			if !told[p.ID] && m.wants(sub.ID) {
+			if !told[p.ID] {
 				told[p.ID] = true
 				m.deliverNotice(sub, child, finishNotice{reason: "needs permission", event: protocol.SessionNotificationPermissionRequired, permission: &p})
 			}
+		}
+		if !sameAttempt(before, sub) {
+			// The scheduler paused it or let it go on while the question was open, so the answer may be about the time before.
+			continue
 		}
 		var held *protocol.TurnLimit
 		if child.Limits != nil && child.Limits.Stop.Holds() {
 			held = child.Limits.Stop
 		}
-		if res.TimedOut {
+		working := !child.Archived && (protocol.SessionWorking(child) || (len(child.QueuedMessages) > 0 && held == nil))
+		if sub.Queued != nil {
+			ran := sub.Queued.NotBefore != nil && child.Status == protocol.SessionStatusIdle && child.LastError == "" && !res.Canceled
+			switch {
+			case child.Archived:
+				m.endSubscription(sub, child, finishNotice{reason: "was closed on " + r.HostName, event: protocol.SessionNotificationClosed}, "")
+				return
+			case working && !sub.Queued.Starting:
+				// Somebody else gave it work.
+				m.takeUpSwarmTask(sub.ID, func(t store.SwarmTask) bool { return t.Resume && !t.Starting })
+				continue
+			case !ran || working || sub.Queued.Starting:
+				time.Sleep(m.orch.remotePoll)
+				continue
+			}
+			// It failed before and is idle without an error now, so a turn somebody else asked for already ended well.
+		}
+		if res.TimedOut || working {
+			if sub.Pausing != nil && time.Since(*sub.Pausing) > swarmPausePatience {
+				m.keepSwarmWorker(sub.ChildSessionID)
+			}
+			if !res.TimedOut {
+				time.Sleep(m.orch.remotePoll)
+			}
 			continue
 		}
-		if !child.Archived && (protocol.SessionWorking(child) || (len(child.QueuedMessages) > 0 && held == nil)) {
-			time.Sleep(m.orch.remotePoll)
+		if res.Canceled && m.requeuePaused(sub, "") {
 			continue
 		}
 		n := finishNotice{reason: "finished", event: protocol.SessionNotificationFinished, lastReply: res.LastMessage, held: held}
 		if child.Status == protocol.SessionStatusError {
+			if m.retryWorker(sub, child, "", errors.New(child.LastError)) {
+				continue
+			}
 			n.reason, n.event = "errored", protocol.SessionNotificationErrored
 		}
 		n.work = m.bringBack(r, sub.Branch)

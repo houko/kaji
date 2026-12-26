@@ -101,10 +101,13 @@ func (s *AppState) SaveMarkup(m *PictureMarkup, name, mimeType string, data []by
 	}()
 }
 
-// ReadPicture reads the encoded picture att carries, or else names in cwd.
+// ReadPicture reads the encoded picture att carries, or else names in cwd. An attachment of an earlier message carries only a marker in place of a large picture.
 func (s *AppState) ReadPicture(ctx context.Context, cwd string, att protocol.SessionAttachment) ([]byte, error) {
 	if att.Data != "" {
-		return base64.StdEncoding.DecodeString(att.Data)
+		data, err := base64.StdEncoding.DecodeString(att.Data)
+		if err == nil || att.Path == "" {
+			return data, err
+		}
 	}
 	cl := s.WaitClient(5 * time.Second)
 	if cl == nil {

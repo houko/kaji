@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/updater"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/appicon"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/pet"
@@ -139,7 +140,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		})
 	})
 
-	// In a compact window back goes up a level (mobileHost), whether it is the back gesture, Android's back button, the browser's back or Escape, and never stops the session (see shortcuts.Bindings).
+	// In a compact window back goes up a level (mobile.Shell), whether it is the back gesture, Android's back button, the browser's back or Escape, and never stops the session (see shortcuts.Bindings).
 	compactNow := func() bool { return core.Untracked(cx, isCompact.Get) }
 
 	j := newJourney(cx, app)
@@ -175,11 +176,19 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		})
 	})
 	// Opening the already selected tool emits no ActiveNav change.
-	// Reveal it even when the player has walked away from that desk.
+	// Reveal it even when the player has walked away from that desk or the Cloudflare page covers it.
 	reveal := func() {
+		app.Cloudflare.Close()
 		if !compactNow() {
 			j.speaking.Set(-1)
 			j.setJournal(true)
+		}
+	}
+	// showing is a menu item that shows a place, which the Cloudflare page would cover.
+	showing := func(show func()) func() {
+		return func() {
+			app.Cloudflare.Close()
+			show()
 		}
 	}
 	dispatchAction := func(id string) bool {
@@ -206,10 +215,13 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			return
 		}
 		// The studio's orders open where the player is, also on the map.
+		if strings.HasPrefix(id, "studio:") {
+			app.Cloudflare.Close()
+		}
 		app.OpenNotificationTarget(id, reveal)
 	})
-	// Allow once and Deny on a permission notification answer the request without bringing the app to the front; every window hears the choice and the one that showed the notification answers it.
-	cx.OnNotificationAction(app.AnswerNotificationAction)
+	// A notification's buttons and its reply answer the session without bringing the app to the front; every window hears the choice and the one that showed the notification answers it.
+	cx.OnNotificationAction(func(r core.NotificationResponse) { app.AnswerNotificationAction(r, notificationsOwner) })
 
 	// The app badge is state's (AppState.initBadge). OS notifications come from the daemon's session_attention_required events, which pick one device (see state.handleSessionAttention).
 
@@ -218,6 +230,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	app.WatchDaemonUpdate(cx)
 	app.WatchPendingPromptLinks(cx)
 	handleLinks := func(links []string) {
+		app.Cloudflare.Close()
 		for _, u := range links {
 			// Prompt links (kaji://new?prompt=…, a session link with ?prompt=) open a draft and never send it.
 			if link, err := state.ParsePromptLink(u); err != nil {
@@ -254,6 +267,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	if !r.Secondary {
 		// Folders opened from the Finder, the Dock, `kaji open` or the command line select (or create) their workspace.
 		desktop.OnOpenFiles(cx, func(paths []string) {
+			app.Cloudflare.Close()
 			for _, p := range paths {
 				if dir := openProjectDir(p); dir != "" {
 					app.OpenProjectPath(dir)
@@ -274,6 +288,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		}
 		pet.Run(cx, app, reveal)
 		screens.QuickTask(cx, app)
+		screens.WindowPicture(cx, app)
 		desktop.NewTray(cx, desktop.TrayOptions{
 			Tooltip: locales.AppName(cx),
 			Width:   28,
@@ -300,15 +315,20 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				if len(app.RemoteDesktop.ControlledBy()) > 0 {
 					items = append(items, desktop.MenuItem{Label: locales.TrayStopRemoteControl(cx), OnSelect: app.RemoteDesktop.StopAll}, desktop.MenuItem{Separator: true})
 				}
-				return append(items, []desktop.MenuItem{
+				items = append(items, []desktop.MenuItem{
 					{Label: locales.TrayShowWindow(cx), OnSelect: func() {
 						if w := desktop.CurrentWindow(cx); w != nil {
 							w.Show()
 						}
 					}},
-					{Label: locales.NewWorkspace(cx), OnSelect: func() { runAction(cx, app, "workspace.new") }},
-					{Label: locales.NavUsage(cx), OnSelect: func() { app.UsageOpen.Set(true) }},
-					{Label: locales.NavSettings(cx), OnSelect: func() { app.ActiveNav.Set(state.NavSettings) }},
+					{Label: locales.NewWorkspace(cx), OnSelect: showing(func() { runAction(cx, app, "workspace.new") })},
+					{Label: locales.NavUsage(cx), OnSelect: showing(func() { app.UsageOpen.Set(true) })},
+				}...)
+				if app.Cloudflare != nil {
+					items = append(items, desktop.MenuItem{Label: "Cloudflare", OnSelect: app.Cloudflare.Show})
+				}
+				return append(items, []desktop.MenuItem{
+					{Label: locales.NavSettings(cx), OnSelect: showing(func() { app.ActiveNav.Set(state.NavSettings) })},
 					{Label: locales.SettingsCheckUpdates(cx), OnSelect: func() { updater.Check(cx) }},
 					{Separator: true},
 					{Label: locales.TrayQuit(cx), Role: desktop.MenuQuit},
@@ -326,7 +346,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				_, label := shellkit.PaneMeta(cx, k)
 				panes = append(panes, desktop.MenuItem{
 					Label: label(), Shortcut: key("pane." + string(k)),
-					OnSelect: func() { app.OpenPane(k) },
+					OnSelect: showing(func() { app.OpenPane(k) }),
 				})
 			}
 			desktop.SetApplicationMenu(cx, []desktop.MenuItem{
@@ -335,7 +355,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 					Items: []desktop.MenuItem{
 						{Label: locales.SettingsCheckUpdates(cx), OnSelect: func() { updater.Check(cx) }},
 						{Label: locales.ShellWhatsNew(cx), OnSelect: func() { app.Shell.ChangelogOpen.Set(true) }},
-						{Label: locales.NavSettings(cx), Shortcut: key("settings.open"), OnSelect: func() { app.ActiveNav.Set(state.NavSettings) }},
+						{Label: locales.NavSettings(cx), Shortcut: key("settings.open"), OnSelect: showing(func() { app.ActiveNav.Set(state.NavSettings) })},
 						{Separator: true},
 						{Label: locales.TrayQuit(cx), Role: core.MenuQuit, Shortcut: "mod+q"},
 					},
@@ -343,10 +363,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				{
 					Label: locales.MenuFile(cx),
 					Items: []desktop.MenuItem{
-						{Label: locales.NewWorkspace(cx), Shortcut: key("workspace.new"), OnSelect: func() { runAction(cx, app, "workspace.new") }},
+						{Label: locales.NewWorkspace(cx), Shortcut: key("workspace.new"), OnSelect: showing(func() { runAction(cx, app, "workspace.new") })},
 						{Label: locales.ShellNewWindow(cx), Shortcut: key("window.new"), OnSelect: func() { runAction(cx, app, "window.new") }},
-						{Label: locales.ShellAddProject(cx), OnSelect: func() { app.Shell.AddProjectTab.Set(state.AddProjectFolder); app.Shell.AddProjectOpen.Set(true) }},
-						{Label: locales.WelcomeStartDemo(cx), OnSelect: func() { app.CreateDemoWorkspace() }},
+						{Label: locales.ShellAddProject(cx), OnSelect: showing(func() { app.Shell.AddProjectTab.Set(state.AddProjectFolder); app.Shell.AddProjectOpen.Set(true) })},
+						{Label: locales.WelcomeStartDemo(cx), OnSelect: showing(func() { app.CreateDemoWorkspace() })},
 						{Separator: true},
 						{Label: locales.EditorSave(cx), Shortcut: key("file.save"), OnSelect: func() { app.SaveOpenFile() }},
 						{Separator: true},
@@ -370,15 +390,15 @@ func (r Root) Render(cx *core.Scope) core.Node {
 					Label: locales.MenuView(cx),
 					Items: []desktop.MenuItem{
 						{Label: locales.CommandCenter(cx), Shortcut: key("command-center.toggle"), OnSelect: func() { runAction(cx, app, "command-center.toggle") }},
-						{Label: locales.NavigationBack(cx), Shortcut: key("nav.back"), Disabled: !app.Shell.CanGoBack.Get(), OnSelect: func() { app.Shell.Navigate(-1) }},
-						{Label: locales.NavigationForward(cx), Shortcut: key("nav.forward"), Disabled: !app.Shell.CanGoForward.Get(), OnSelect: func() { app.Shell.Navigate(1) }},
+						{Label: locales.NavigationBack(cx), Shortcut: key("nav.back"), Disabled: !app.Shell.CanGoBack.Get(), OnSelect: showing(func() { app.Shell.Navigate(-1) })},
+						{Label: locales.NavigationForward(cx), Shortcut: key("nav.forward"), Disabled: !app.Shell.CanGoForward.Get(), OnSelect: showing(func() { app.Shell.Navigate(1) })},
 						{Label: locales.ShellGroupPanes(cx), Items: panes},
 						{Label: locales.WorkspaceSplitMenu(cx), Disabled: app.CompactLayout.Get() || app.ActiveNav.Get() != state.NavWorkspace || app.SelectedWorkspaceID.Get() == "", Items: []desktop.MenuItem{
-							{Label: locales.PaneSplitReview(cx), Shortcut: key("split.review"), Checkable: true, Checked: app.SplitPane.Get() == state.PaneDiff, OnSelect: func() { app.ToggleReviewSplit() }},
-							{Label: locales.SessionSplitToggle(cx), Shortcut: key("session.split.toggle"), Checkable: true, Checked: app.SplitPane.Get() == state.PaneSessionChat, OnSelect: app.ToggleSessionSplit},
-							{Label: locales.PaneSplitClose(cx), Shortcut: key("split.close"), Disabled: !app.SplitOpen(), OnSelect: func() { app.CloseSplit() }},
+							{Label: locales.PaneSplitReview(cx), Shortcut: key("split.review"), Checkable: true, Checked: app.SplitPane.Get() == state.PaneDiff, OnSelect: showing(func() { app.ToggleReviewSplit() })},
+							{Label: locales.SessionSplitToggle(cx), Shortcut: key("session.split.toggle"), Checkable: true, Checked: app.SplitPane.Get() == state.PaneSessionChat, OnSelect: showing(app.ToggleSessionSplit)},
+							{Label: locales.PaneSplitClose(cx), Shortcut: key("split.close"), Disabled: !app.SplitOpen(), OnSelect: showing(func() { app.CloseSplit() })},
 						}},
-						{Label: locales.TerminalToolWindow(cx), Shortcut: key("terminal.dock"), Disabled: !app.DockAvailable(), Checkable: true, Checked: app.DockVisible(), OnSelect: func() { app.Shell.ToggleTerminalDock() }},
+						{Label: locales.TerminalToolWindow(cx), Shortcut: key("terminal.dock"), Disabled: !app.DockAvailable(), Checkable: true, Checked: app.DockVisible(), OnSelect: showing(func() { app.Shell.ToggleTerminalDock() })},
 						{Label: locales.SidebarToggle(cx), Shortcut: key("sidebar.toggle.left"), OnSelect: app.ToggleTasks},
 						{Label: locales.ExplorerToggle(cx), Shortcut: key("sidebar.toggle.right"), OnSelect: func() { app.ExplorerOpen.Update(func(v bool) bool { return !v }) }},
 						{Label: locales.ShellFocusMode(cx), OnSelect: func() { app.Shell.ToggleFocusMode() }},
@@ -490,7 +510,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), Overflow: core.Hidden}, StyleFunc: func() core.Style {
 				return core.Style{Margin: core.Edges{Left: j.guideWidth()}, Background: colors.Background()}
 			}, Children: []core.Node{
-				motion.Sky(colors.Accent), core.Show{When: func() bool { return !isCompact.Get() && (j.details.Get() || sidebarShown.Get()) }, Then: func(cx *core.Scope) core.Node { return sidebar.ToolStripe(cx, app) }},
+				motion.QuietSky(colors.Accent), core.Show{When: func() bool { return !isCompact.Get() && (j.details.Get() || sidebarShown.Get()) }, Then: func(cx *core.Scope) core.Node { return sidebar.ToolStripe(cx, app) }},
 				// Task history is optional. The signal house has its own navigation.
 				core.Show{
 					When: sidebarShown.Get,
@@ -511,7 +531,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	}
 	mainContent := core.Show{When: isCompact.Get, Then: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return app.ActiveHostID.Get() == "" }, Then: func(cx *core.Scope) core.Node { return screens.PhoneNoHost(cx, app) }, Else: func(cx *core.Scope) core.Node {
-			return mobileShell(cx, app)
+			return mobile.Shell(cx, app)
 		}}
 	}, Else: func(cx *core.Scope) core.Node {
 		return core.Show{When: func() bool { return app.ActiveNav.Get() == state.NavStudio }, Then: func(cx *core.Scope) core.Node {
@@ -533,7 +553,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		OnMouseMove:    func(core.MouseEvent) { app.RecordUserActivity() },
 		OnTouchCapture: func(core.TouchEvent) { app.RecordUserActivity() },
 		StyleFunc: func() core.Style {
-			// The compact layout draws under the status bar and the home indicator: its pages keep clear of them and of the keyboard (mobileShell).
+			// The compact layout draws under the status bar and the home indicator: its pages keep clear of them and of the keyboard (mobile.Shell).
 			if isCompact.Get() {
 				return core.Style{Background: colors.Background()}
 			}
@@ -584,6 +604,8 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			screens.UsageDialog(cx, app),
 			// Remote desktop covers the app while it shows the active host's screen.
 			screens.RemoteDesktopView(cx, app),
+			// So does the Cloudflare console, with or without a host.
+			screens.CloudflareView(cx, app),
 
 			// Rebindable keyboard shortcuts
 			shortcuts.Bindings(app, dispatchAction),

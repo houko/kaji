@@ -391,6 +391,7 @@ func (m *Manager) startAutonomousTurn(sessionID, turnID string) (context.Context
 	la.snap.LastError = ""
 	ctx, cancel := context.WithCancel(context.Background())
 	la.cancelTurn = cancel
+	m.swarmTurnBegan(sessionID)
 	saved, err := m.store.SaveSession(la.snap)
 	if err == nil {
 		la.snap = saved
@@ -569,6 +570,9 @@ func (m *Manager) FetchProviderSubagentTimeline(req protocol.ProviderSubagentTim
 	rows, hasMore, last, err := m.store.FetchProviderSubagentTimeline(req.ParentSessionID, req.SubagentID, req.AfterSequence, req.Limit)
 	if err != nil {
 		return protocol.ProviderSubagentTimelineResponse{}, err
+	}
+	if n := rowsInPage(rows, false); n < len(rows) {
+		rows, hasMore = rows[:n], true
 	}
 	return protocol.ProviderSubagentTimelineResponse{
 		ParentSessionID: req.ParentSessionID,

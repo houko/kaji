@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 )
 
 const (
@@ -18,6 +20,7 @@ const (
 	txnManifestName = "transaction.json"
 	txnPhaseCapture = "capturing"
 	txnPhaseApply   = "converging"
+	txnPhaseDone    = "done"
 )
 
 // txnEntry is one live skill directory captured before a save mutates it. BackupPath is empty when the directory did not exist, so rollback deletes whatever the save created there.
@@ -83,11 +86,24 @@ func (t *transaction) write() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(t.dir, txnManifestName), append(b, '\n'), 0o600)
+	return config.WriteFileAtomic(filepath.Join(t.dir, txnManifestName), append(b, '\n'), 0o600)
 }
 
-// commit drops the backups once the save has converged.
-func (t *transaction) commit() error { return os.RemoveAll(t.dir) }
+// commit drops the backups once the live directories are as they should be. The manifest says so first, so recovery finishes a deletion that was cut short instead of restoring from what is left of the backups.
+func (t *transaction) commit() error {
+	t.manifest.Phase = txnPhaseDone
+	// On a full disk the deletion is still worth trying.
+	_ = t.write()
+	return t.remove()
+}
+
+// remove deletes the backups and then the manifest, without which recovery would not know the rest as ours.
+func (t *transaction) remove() error {
+	if err := os.RemoveAll(filepath.Join(t.dir, "backup")); err != nil {
+		return err
+	}
+	return os.RemoveAll(t.dir)
+}
 
 // rollback restores every captured directory and then drops the backups.
 func (t *transaction) rollback() error {
@@ -108,10 +124,10 @@ func (t *transaction) rollback() error {
 		// Keep the backups so the next operation retries the restore.
 		return first
 	}
-	return os.RemoveAll(t.dir)
+	return t.commit()
 }
 
-// recoverTransactions rolls back saves interrupted mid-apply and discards ones that never started applying. Directories without a readable manifest of ours are left alone.
+// recoverTransactions rolls back saves interrupted mid-apply and discards ones that never started applying or were done. Directories without a readable manifest of ours are left alone.
 func recoverTransactions(stateDir string) error {
 	return recoverTransactionsAt(txnRoot(stateDir))
 }
@@ -148,7 +164,7 @@ func recoverTransactionsAt(root string) error {
 				first = err
 			}
 		default:
-			if err := os.RemoveAll(dir); err != nil && first == nil {
+			if err := t.remove(); err != nil && first == nil {
 				first = err
 			}
 		}

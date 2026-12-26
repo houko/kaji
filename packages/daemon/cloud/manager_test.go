@@ -35,6 +35,8 @@ type world struct {
 	createErr  error
 	destroyErr error
 	failure    string // reported by the provider
+	createTime time.Duration
+	unlisted   bool // the provider does not list its machines yet
 
 	records map[string]store.CloudNodeRecord
 	saveErr error
@@ -79,7 +81,10 @@ func (p fakeProvider) Offer(_ context.Context, s protocol.CloudNodeSpec) (Offer,
 	return Offer{Spec: s, Arch: amd64, Image: "ubuntu", Price: price}, nil
 }
 
-func (p fakeProvider) Create(_ context.Context, r Request) error {
+func (p fakeProvider) Create(ctx context.Context, r Request) error {
+	if err := sleep(ctx, p.w.createTime); err != nil {
+		return err
+	}
 	defer p.w.lock()()
 	p.w.creates++
 	if p.w.createErr != nil {
@@ -91,7 +96,7 @@ func (p fakeProvider) Create(_ context.Context, r Request) error {
 
 func (p fakeProvider) Find(_ context.Context, r Request) (*Machine, error) {
 	defer p.w.lock()()
-	if p.w.machines[r.NodeID] != p.account {
+	if p.w.machines[r.NodeID] != p.account || p.w.unlisted {
 		return nil, nil
 	}
 	return &Machine{Address: testAddress, Failure: p.w.failure}, nil
@@ -609,6 +614,34 @@ func TestLostAnswerLeavesNoMachine(t *testing.T) {
 		if len(w.machines) != 0 {
 			t.Fatal("the machine was left running")
 		}
+	})
+}
+
+// TestSlowRequest: a request that is retried for minutes can reach the provider with its last try, whose machine is listed only a while after that.
+func TestSlowRequest(t *testing.T) {
+	const slow, listed = 4 * time.Minute, 30 * time.Second
+	t.Run("answered", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world, m *Manager) {
+			w.set(func() { w.createTime, w.unlisted = slow, true })
+			order(t, m, protocol.CloudNodeSpec{}, "")
+			pass(slow + listed)
+			w.set(func() { w.unlisted = false })
+			pass(5 * time.Minute)
+			onlyNode(t, m, protocol.CloudNodeReady)
+		})
+	})
+	t.Run("answer lost", func(t *testing.T) {
+		bubble(t, func(t *testing.T, w *world, m *Manager) {
+			w.set(func() { w.createTime, w.createErr = slow, errors.New("connection reset") })
+			n := order(t, m, protocol.CloudNodeSpec{}, "")
+			pass(slow + listed)
+			w.set(func() { w.machines[n.ID] = "me" })
+			pass(time.Hour)
+			onlyNode(t, m, protocol.CloudNodeFailed)
+			if len(w.machines) != 0 {
+				t.Fatal("the machine was left running")
+			}
+		})
 	})
 }
 

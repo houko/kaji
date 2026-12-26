@@ -23,7 +23,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Viewer surfaces of the editor pane (Paseo file panels: builtin:markdown, builtin:html, builtin:image and builtin:source), and the viewers of tables, 3D models and Office documents.
+// Viewer surfaces of the editor pane (Paseo file panels: builtin:markdown, builtin:html, builtin:image and builtin:source), and the viewers of tables, 3D models, Office documents and media (state.MediaKind).
 const (
 	viewSource   = "source"
 	viewMarkdown = "markdown"
@@ -33,6 +33,7 @@ const (
 	viewModel    = "model"
 	viewBinary   = "binary"
 	viewOffice   = "office"
+	viewMedia    = "media"
 )
 
 // rasterImage reports image tabs that have no text source to edit.
@@ -54,6 +55,9 @@ func activeView(app *state.AppState) string {
 	}
 	if t.Office() {
 		return viewOffice
+	}
+	if state.MediaKind(t.Path) != "" {
+		return viewMedia
 	}
 	if t.Binary {
 		return viewBinary
@@ -261,8 +265,8 @@ func editorModel(cx *core.Scope, app *state.AppState) core.Node {
 	})
 }
 
-// editorSurface renders the active tab with its viewer. With quotes, text selected in a source or a Markdown document can go to the composer.
-func editorSurface(cx *core.Scope, app *state.AppState, quotes bool) core.Node {
+// editorSurface renders the active tab with its viewer. With quotes, text selected in a source or a Markdown document can go to the composer. With find, the source shows its matches.
+func editorSurface(cx *core.Scope, app *state.AppState, quotes bool, find *editorFind) core.Node {
 	colors := ui.ColorsOf(cx)
 	fill := core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
 	view := core.NewMemo(cx, func() string { return activeView(app) })
@@ -284,6 +288,7 @@ func editorSurface(cx *core.Scope, app *state.AppState, quotes bool) core.Node {
 		t, _ := app.ActiveOpenFileTab()
 		return t.Path
 	}
+	file := core.NewMemo(cx, app.EditorFile)
 	documentLink := func(url string) chatview.Link {
 		return chatview.ClassifyDocumentLink(url, activePath(), workspaceRoot(app))
 	}
@@ -295,6 +300,8 @@ func editorSurface(cx *core.Scope, app *state.AppState, quotes bool) core.Node {
 			return editorOffice(cx, app)
 		case viewTable:
 			return editorTable(cx, app)
+		case viewMedia:
+			return editorMedia(cx, app)
 		case viewMarkdown:
 			var selected func(core.TextSelection)
 			var quote core.Node = core.Group{}
@@ -317,9 +324,10 @@ func editorSurface(cx *core.Scope, app *state.AppState, quotes bool) core.Node {
 							ui.TextView{
 								TestID:          "editor-markdown-text",
 								MarkdownFunc:    activeContent,
+								StyleOf:         theme.CodeText(app),
 								Selectable:      true,
 								OnTextSelection: selected,
-								OnLinkPress:     func(e textview.LinkPressEvent) { openLink(cx, app, documentLink(e.URL)) },
+								OnLinkPress:     func(e textview.LinkPressEvent) { openLink(app, documentLink(e.URL)) },
 								LinkMenu:        referenceLinkMenu(cx, app, documentLink),
 								RenderImage: func(cx *core.Scope, img textview.Image) core.Node {
 									return documentImage(cx, app, core.Untracked(cx, activePath), img)
@@ -369,7 +377,8 @@ func editorSurface(cx *core.Scope, app *state.AppState, quotes bool) core.Node {
 		case viewBinary:
 			return notice(cx, "editor-binary-notice", lucide.FileX, func() string { return locales.EditorBinaryFile(cx) })
 		default:
-			return sourceEditor(cx, app, fill, quotes)
+			// Each file has an editor of its own: undo in one would take back what was typed in another.
+			return sourceEditor(cx, app, file.Get(), fill, quotes, find)
 		}
 	})
 }

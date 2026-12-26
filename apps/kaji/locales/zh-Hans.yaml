@@ -658,6 +658,8 @@ diffReviewSessionChecksSkipped:
   message: 部分仓库检查项无法读取
 reviewNeedsSession:
   message: 请选择要审查其改动的会话
+reviewNeedsWorkspace:
+  message: "由会话进行审查需要单独的工作区。"
 reviewAttached:
   message: 已并入正在进行的审查
 reviewRunning:
@@ -809,7 +811,7 @@ projectsCleanupCustom:
 projectsShipMode:
   message: 交付方式
 projectsShipBranchPR:
-  message: 分支与拉取请求
+  message: 分支与 Pull Request
 projectsShipTrunk:
   message: 直接推送到主干
 projectsShipCustom:
@@ -870,6 +872,16 @@ settingsInterfaceSize:
   message: 界面字号
 settingsCodeSize:
   message: 代码字号
+settingsCodeFont:
+  message: 代码字体
+settingsChatWidth:
+  message: 聊天宽度
+settingsChatWidthStandard:
+  message: 标准
+settingsChatWidthWide:
+  message: 较宽
+settingsChatWidthFull:
+  message: 占满
 terminalFont:
   message: "终端字体"
 terminalFontSystem:
@@ -1016,6 +1028,26 @@ hostConnect:
   message: 连接
 hostPairSubtitle:
   message: 显示二维码与端到端加密配对链接，供移动端扫码连接
+folderRepositories:
+  message: "{count, plural, other {# 个仓库}}"
+folderRepositoriesIncomplete:
+  message: 此文件夹较大，可能还有其他仓库。
+folderRepositoryChanged:
+  message: "{count, plural, other {# 个文件有改动}}"
+folderRepositoryAhead:
+  message: "{count, plural, other {# 个提交待推送}}"
+folderRepositoryBehind:
+  message: "{count, plural, other {# 个提交待拉取}}"
+folderRepositoryGone:
+  message: "仓库 {name} 已不在此文件夹中。"
+folderRepositoriesAll:
+  message: "所有仓库"
+folderRepositoryLimits:
+  message: "交付、重整提交、更换基准分支和仓库视图需要单独的工作区。"
+folderRepositoryLimitsPhone:
+  message: "此处不能交付、重整提交或更换基准。"
+folderRepositoryOpen:
+  message: "作为工作区打开"
 gitNewBranch:
   message: 新建分支
 actionDelete:
@@ -1047,7 +1079,7 @@ settingsGroupConnections:
 settingsModels:
   message: 模型与权限
 settingsWorktrees:
-  message: 工作树与清理
+  message: worktree 与清理
 settingsIntegrations:
   message: 集成
 settingsDevices:
@@ -1448,6 +1480,8 @@ paletteSnooze:
   message: "稍后…"
 paletteNothingToRewind:
   message: "没有可回退到的提示"
+chatMessageGone:
+  message: "这条消息已不在对话中"
 chatNothingToExport:
   message: "没有可导出的对话"
 composerFreshConversation:
@@ -1689,7 +1723,7 @@ compactionHandoff:
 compactionSessionLost:
   message: 智能体那边已没有这段对话的记录。
 compactUnsupportedTitle:
-  message: 此提供方不支持原生压缩
+  message: 此提供商不支持原生压缩
 compactUnsupportedMessage:
   message: 改为开始一个新会话，并用这段对话的记录作为开头？当前对话保持不变。
 compactStartFresh:
@@ -2111,7 +2145,7 @@ studioChangedFiles:
 studioResumeTask:
   message: "从中断处继续"
 studioWorkerProvider:
-  message: "服务商 · 留空跟随主管"
+  message: "提供商 · 留空跟随主管"
 studioWorkerModel:
   message: "模型 · 可选"
 studioTasks:
@@ -2129,7 +2163,7 @@ studioDepends:
 studioReviewCommit:
   message: "审查并提交"
 studioShipping:
-  message: "拉取请求与 CI"
+  message: "Pull Request 与 CI"
 studioJoin:
   message: "入职日期"
 studioActivity:
@@ -2291,7 +2325,7 @@ studioDesk:
 studioFolder:
   message: "直接在选中目录工作"
 studioTree:
-  message: "新建独立工作树"
+  message: "新建独立 worktree"
 studioWaiting:
   message: "等待交接"
 studioEmpty:
@@ -2407,6 +2441,8 @@ cleanupReasonScheduleRun:
   message: 已结束的定时任务
 cleanupReasonArenaLane:
   message: 已结束的竞技场分支
+cleanupReasonSwarmWorker:
+  message: 已结束的蜂群工作者
 cleanupReasonManual:
   message: 手动选择
 cleanupKeepNotRemovable:
@@ -2513,6 +2549,8 @@ boardCardMoveLeft:
   message: 左移
 boardCardMoveRight:
   message: 右移
+boardCardOpenIssue:
+  message: "打开 Issue {ref}"
 boardProject:
   message: 项目
 boardSelect:
@@ -2528,7 +2566,7 @@ boardSettings:
 boardName:
   message: 名称
 boardProvider:
-  message: 提供方
+  message: 提供商
 boardModel:
   message: 模型
 boardBaseBranch:
@@ -2658,7 +2696,7 @@ secretsTitle:
 secretsSubtitle:
   message: 以环境变量注入会话、终端和脚本，并在时间线、通知和工具结果中显示为 [REDACTED:NAME]。保存后无法再读取值。
 secretsModelNote:
-  message: 遮盖发生在 Kaji 内。会话打印出的值仍会被模型看到，因为提供方会先收到输出。
+  message: 遮盖发生在 Kaji 内。会话打印出的值仍会被模型看到，因为提供商会先收到输出。
 secretsEmpty:
   message: 暂无密钥
 secretsAdd:
@@ -2721,6 +2759,10 @@ gitIssuesEmpty:
   message: 暂无已加载的 Issue（需要已登录该仓库所在平台的 gh、glab 或 tea）
 gitIssueStartWorktree:
   message: 创建 Worktree
+gitIssueToBoard:
+  message: 加入看板
+gitIssueOnBoard:
+  message: 已在看板
 gitChecksSendSession:
   message: 将失败检查交给会话修复
 settingsAccess:
@@ -3122,7 +3164,7 @@ settingsToolGroupWorkspaceDesc:
 settingsToolGroupSchedules:
   message: 定时任务
 settingsToolGroupPullRequests:
-  message: 拉取请求
+  message: Pull Request
 settingsToolGroupComputer:
   message: "电脑操作"
 settingsToolGroupBrowser:
@@ -3620,7 +3662,7 @@ diffNoTurns:
 diffCheckpointMissing:
   message: 该轮次的检查点已不在仓库中
 diffSharedWorktree:
-  message: 共享工作树：本轮期间其他会话也在此运行，其改动也包含在内
+  message: 共享 worktree：本轮期间其他会话也在此运行，其改动也包含在内
 diffHideTests:
   message: 隐藏测试
 diffFileOrder:
@@ -3631,6 +3673,14 @@ diffOrderImportance:
   message: "顺序：重要性"
 diffApplyFileOrder:
   message: 应用更新后的文件顺序
+diffKindCode:
+  message: "代码"
+diffKindTests:
+  message: "测试"
+diffKindGenerated:
+  message: "自动生成"
+diffKindDocuments:
+  message: "文档"
 diffGeneratedFiles:
   message: "{count, plural, other {# 个生成文件}}"
 diffGeneratedDeferred:
@@ -3798,7 +3848,7 @@ modelHandover:
 settingsLimitsTitle:
   message: 上限
 settingsLimitsFooter:
-  message: 等待你回复或电脑休眠的时间不计入。费用上限只对会报告费用的提供方生效；Claude 在一轮结束时才报告费用，所以单轮费用上限对它只提醒、不中止。其他提供方受时长、轮数和 token 限制。可用 kaji session limits 为单个会话单独设置。
+  message: 等待你回复或电脑休眠的时间不计入。费用上限只对会报告费用的提供商生效；Claude 在一轮结束时才报告费用，所以单轮费用上限对它只提醒、不中止。其他提供商受时长、轮数和 token 限制。可用 kaji session limits 为单个会话单独设置。
 settingsLimitsTurnTime:
   message: 单轮时长上限
 settingsLimitsTurnTimeDetail:
@@ -3812,13 +3862,13 @@ settingsLimitsSessionCost:
 settingsLimitsSessionCostDetail:
   message: 达到后暂停该会话的下一轮，直到你调高上限
 settingsLimitsChildTurns:
-  message: 子代理轮数预算
+  message: 子智能体轮数预算
 settingsLimitsChildDetail:
   message: 用于其他会话创建且未指定预算的会话，用到 80% 时会提醒它
 settingsLimitsChildTokens:
-  message: 子代理 token 预算
+  message: 子智能体 token 预算
 settingsLimitsChildCost:
-  message: 子代理费用预算
+  message: 子智能体费用预算
 settingsLimitsSwarmTasks:
   message: "蜂群任务数"
 settingsLimitsSwarmTasksDetail:
@@ -3826,7 +3876,7 @@ settingsLimitsSwarmTasksDetail:
 settingsLimitsSwarmWorkers:
   message: "蜂群同时运行数"
 settingsLimitsSwarmWorkersDetail:
-  message: "一个蜂群最多同时运行多少个工作者，所有电脑合计。它们共用同一个提供方账号。"
+  message: "一个蜂群最多同时运行多少个工作者，所有电脑合计。它们共用同一个提供商账号。"
 settingsLimitsSwarmTaskCount:
   message: "{count, plural, other {# 个任务}}"
 settingsLimitsSwarmWorkerCount:
@@ -3867,6 +3917,28 @@ editorBinaryFile:
   message: 这是二进制文件，无法显示。
 editorTableEmpty:
   message: 这个文件是空的。
+mediaUnavailable:
+  message: "文件所在的电脑当前无法连接，暂时不能显示。"
+mediaHostOutdated:
+  message: "那台电脑上的 Kaji 版本过旧，无法显示这么大的文件，请先在那边更新。"
+mediaFailed:
+  message: "无法在此设备上打开这个文件。"
+mediaRetry:
+  message: "重试"
+mediaPlay:
+  message: "播放"
+mediaPause:
+  message: "暂停"
+mediaPosition:
+  message: "播放位置"
+archiveSummary:
+  message: "{count, plural, other {# 个文件}}，解压后 {size}"
+archiveTooLong:
+  message: "这个压缩包里的文件太多，无法列出。"
+archiveUnreadable:
+  message: "无法读取这个压缩包。"
+archiveEmpty:
+  message: "这个压缩包是空的。"
 editorWebPreviewUnavailable:
   message: 此设备不支持网页预览。
 editorOfflineCopy:
@@ -3887,6 +3959,8 @@ explorerRenamed:
   message: "已重命名为 {path}"
 explorerFilterFiles:
   message: 筛选文件...
+explorerReadFailed:
+  message: "无法读取此文件夹"
 explorerNoMatches:
   message: 没有匹配的文件
 explorerGitAdded:
@@ -3935,6 +4009,10 @@ settingsTerminalHooks:
   message: 终端智能体钩子
 settingsTerminalHooksDetail:
   message: 显示终端中运行的 Claude Code、Codex 和 OpenCode 的状态并发送通知。会在它们的配置文件中安装钩子。
+settingsWorktreeFolder:
+  message: 新工作树的存放位置
+settingsWorktreeFolderDefault:
+  message: 仓库旁边
 settingsCleanupTitle:
   message: 工作区清理
 settingsCleanupMerged:
@@ -3957,6 +4035,10 @@ settingsCleanupScheduleRuns:
   message: 已结束的定时任务
 settingsCleanupArenaLanes:
   message: 已结束的竞技场分支
+settingsCleanupSwarmWorkers:
+  message: 已结束的蜂群工作者
+settingsCleanupSwarmWorkersDetail:
+  message: 主会话的分支包含工作者的提交后，删除该工作者的 worktree。压缩合并的分支无法识别，其 worktree 会保留。
 settingsCleanupKeepWhen:
   message: 保留含有以下内容的 worktree
 settingsCleanupKeepAnyLocal:
@@ -4006,7 +4088,7 @@ schedulesSession:
 schedulesSessionRequired:
   message: "请选择接收提示词的会话"
 schedulesProvider:
-  message: "提供方"
+  message: "提供商"
 schedulesModel:
   message: "模型"
 schedulesMode:
@@ -4044,11 +4126,11 @@ schedulesWebhookEvents:
 schedulesWebhookMaxRuns:
   message: "Webhook 运行上限"
 schedulesWebhookMaxRunsDetail:
-  message: "达到后暂停该计划"
+  message: "达到后暂停该定时任务"
 schedulesWebhookURL:
   message: "地址"
 schedulesWebhookSaveFirst:
-  message: "保存计划后显示"
+  message: "保存定时任务后显示"
 schedulesWebhookLocalOnly:
   message: "仅限本机；外部发送方需先为守护进程开启隧道"
 schedulesWebhookSecret:
@@ -4064,7 +4146,7 @@ schedulesWebhookSecretShown:
 schedulesWebhookCopied:
   message: "已复制"
 schedulesPRTrigger:
-  message: "拉取请求"
+  message: "Pull Request"
 schedulesPRChange:
   message: "触发条件"
 schedulesPRChangeAny:
@@ -4076,7 +4158,7 @@ schedulesPRChangeReview:
 schedulesPRChangeCI:
   message: "有新的 CI 结果"
 schedulesTriggerRequired:
-  message: "由事件触发时，请选择 Webhook 或拉取请求"
+  message: "由事件触发时，请选择 Webhook 或 Pull Request"
 schedulesOnEvents:
   message: "事件触发"
 schedulesTriggerWebhook:
@@ -4563,6 +4645,64 @@ browserSessionTab:
   message: 由会话打开
 browserViewportReset:
   message: 重置视口
+linkOpenInKaji:
+  message: "在 Kaji 浏览器中打开"
+linkOpenInSystem:
+  message: "在系统浏览器中打开"
+browserWindowHeld:
+  message: "此网页想要打开 {address}"
+browserDownloaded:
+  message: "已下载 {name}"
+browserDownloadFailed:
+  message: "无法下载 {name}：{error}"
+browserDownloadPageClosed:
+  message: "网页已关闭"
+browserDownloadsHeld:
+  message: "{address} 想要下载更多文件"
+browserDownloadsAllow:
+  message: "允许"
+browserDownloading:
+  message: "正在下载…"
+browserDownloadEnded:
+  message: "未下载"
+browserDownloadRemove:
+  message: "从列表中移除"
+browserProfile:
+  message: "配置方案"
+browserProfileOf:
+  message: "浏览器配置方案：{name}"
+browserProfileDefault:
+  message: "默认"
+browserProfileNew:
+  message: "新建配置方案"
+browserProfileRename:
+  message: "重命名配置方案"
+browserProfileName:
+  message: "名称"
+browserProfileAbout:
+  message: "每个配置方案有自己的登录状态。它的 Cookie 和网站数据保存在这台设备上，与其他配置方案分开。"
+browserProfileSignOut:
+  message: "退出所有网站"
+browserProfileSignOutTitle:
+  message: "要退出“{name}”中的所有网站吗？"
+browserProfileSignOutText:
+  message: "这会从这台设备上删除此配置方案的 Cookie 和网站数据。其他配置方案保持登录。"
+browserProfileSignOutRun:
+  message: "退出"
+browserProfileSignedOut:
+  message: "已退出“{name}”中的所有网站"
+browserProfileSignOutFailed:
+  message: "无法退出“{name}”：{error}"
+browserProfileDelete:
+  message: "删除配置方案"
+browserProfileDeleteTitle:
+  message: "要删除“{name}”吗？"
+browserProfileDeleteText:
+  message: "它的标签页会关闭，Cookie 和网站数据会从这台设备上删除。其他配置方案不受影响。"
+browserProfileDeleted:
+  message: "已删除配置方案“{name}”"
+browserProfileDeleteFailed:
+  message: "无法删除配置方案“{name}”：{error}"
 browserCopyHostName:
   message: 复制浏览器主机名
 settingsBrowserTools:
@@ -4573,6 +4713,10 @@ settingsUsageLimitAutoResume:
   message: 用量上限重置后自动继续
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code 或 Codex 的回合因账号用量上限中断时，在额度重置后自动继续
+settingsFailedChecks:
+  message: 把失败的检查交给会话
+settingsFailedChecksDetail:
+  message: "会话创建的 Pull Request 检查失败时，会话自动开始修复，最多连续三次"
 settingsReviewAutoSend:
   message: 自动发送审查结果
 settingsReviewAutoSendDetail:
@@ -4580,7 +4724,7 @@ settingsReviewAutoSendDetail:
 settingsAutoCompact:
   message: 自动压缩上下文
 settingsAutoCompactDetail:
-  message: 回合结束后若会话的上下文窗口用量达到阈值，先用提供方原生的 /compact 压缩，再继续工作
+  message: 回合结束后若会话的上下文窗口用量达到阈值，先用提供商原生的 /compact 压缩，再继续工作
 settingsAutoCompactThreshold:
   message: 自动压缩阈值
 settingsAutoCompactInstructions:
@@ -4729,6 +4873,20 @@ composerStashAttachments:
   message: "{count, plural, other {# 个附件}}"
 composerStashDelete:
   message: 删除暂存的提示词
+improvePrompt:
+  message: "改进提示词"
+improvePromptRunning:
+  message: "正在改进提示词…"
+improvePromptDone:
+  message: "提示词已改写"
+improvePromptStop:
+  message: "停止"
+improvePromptUndo:
+  message: "撤销"
+improvePromptFailed:
+  message: "提示词改进失败：{error}"
+improvePromptNothing:
+  message: "这条提示词没有需要改的地方。"
 composerReplaceDraftTitle:
   message: 替换当前草稿？
 composerReplaceDraftDescription:
@@ -4759,6 +4917,20 @@ composerPasteAsText:
   message: 以文本粘贴
 composerPasteAttached:
   message: "大段粘贴已作为 {name} 附加"
+quickReplies:
+  message: "快捷回复"
+quickReplyContinue:
+  message: "继续"
+quickReplyGoAhead:
+  message: "好的，开始吧"
+quickReplyCommit:
+  message: "提交并推送"
+quickReplySimpler:
+  message: "再解释一遍，简单一点"
+quickReplyStop:
+  message: "先停下，暂时什么都不要改"
+quickReplyThanks:
+  message: "谢谢！"
 composerQuote:
   message: 引用
 composerQuoteAdded:
@@ -4887,6 +5059,14 @@ shortcutScopeReview:
   message: 审阅
 shortcutScopeDispatch:
   message: 派发栏
+windowPicture:
+  message: "附上最前面窗口的截图"
+windowPictureNone:
+  message: "最前面没有可以截图的窗口"
+windowPictureRefused:
+  message: "Kaji 还不能看到其他应用的窗口。请在系统设置中允许，然后重新打开 Kaji。"
+windowPictureAllow:
+  message: "允许"
 quickTask:
   message: "快速任务"
 shortcutScopeSystem:
@@ -5180,7 +5360,7 @@ homeShowMore:
 homeSessionConfig:
   message: "智能体"
 homeWorktree:
-  message: "工作树"
+  message: "worktree"
 homeSessionCount:
   message: "{count, plural, other {# 个会话}}"
 homeOtherLocation:
@@ -5256,7 +5436,7 @@ shellOnboardUseExample:
 shellOnboardExample:
   message: "概括这个项目的用途和运行方法，不要修改任何文件。"
 shellOnboardCharges:
-  message: "此任务会使用你的服务商账号，可能产生费用。"
+  message: "此任务会使用你的提供商账号，可能产生费用。"
 shellOnboardReviewDraft:
   message: "请先完成设置，在首页确认附件或会话数量后再发送。"
 shellOnboardDefaultAgent:
@@ -5290,7 +5470,7 @@ shellProviderMissing:
 shellProviderReady:
   message: "就绪"
 shellProviderSettings:
-  message: "提供方设置"
+  message: "提供商设置"
 shellReadingHistory:
   message: "正在读取会话历史…"
 shellRecordShortcut:
@@ -5351,6 +5531,40 @@ shellTabFolder:
   message: "文件夹"
 shellTabNewFolder:
   message: "新建文件夹"
+shellGithubPick:
+  message: "请选择仓库"
+shellImport:
+  message: "导入"
+shellImportExisting:
+  message: "{path} 已在此主机上"
+shellGithubIntro:
+  message: "登录后即可从你的仓库中选择。登录信息保存在主机上，克隆位置由主机决定，令牌绝不会交给会话。"
+shellGithubClientId:
+  message: "GitHub OAuth 应用的客户端 ID"
+shellGithubClientIdHint:
+  message: "此版本没有自带的 GitHub 应用。请在 GitHub 上创建 OAuth 应用，启用设备流程，然后输入其客户端 ID。"
+shellGithubSignIn:
+  message: "使用 GitHub 登录"
+shellGithubCode:
+  message: "在 GitHub 上输入此代码："
+shellGithubCopyOpen:
+  message: "复制代码并打开 GitHub"
+shellGithubCancel:
+  message: "取消登录"
+shellGithubWaiting:
+  message: "正在等待 GitHub…"
+shellGithubSignedIn:
+  message: "已登录为 {login}"
+shellGithubSignOut:
+  message: "退出登录"
+shellGithubSearch:
+  message: "搜索你的仓库，或输入 owner/repo"
+shellGithubNone:
+  message: "没有匹配的仓库"
+shellGithubMore:
+  message: "显示 {total} 个仓库中的 {shown} 个；可搜索其余仓库"
+shellGithubPrivate:
+  message: "私有"
 shellThemeClaude:
   message: "Claude"
 shellThemeGhostty:
@@ -5409,7 +5623,7 @@ composerSuggestSkills:
   message: 技能
 
 composerSuggestForge:
-  message: Issue 和拉取请求
+  message: Issue 和 Pull Request
 
 # --- Orca Bots ---
 botsSectionTitle:
@@ -5890,6 +6104,20 @@ chatCopiedResponse:
   message: 已复制回复
 chatReadAloud:
   message: 朗读
+translateReply:
+  message: "翻译"
+translateShowOriginal:
+  message: "显示原文"
+translateStop:
+  message: "停止翻译"
+translateRunning:
+  message: "正在翻译…"
+translateShown:
+  message: "译文"
+translateFailed:
+  message: "无法翻译这条回复：{error}"
+translateNothing:
+  message: "这条回复已经是当前语言。"
 chatForkFromHere:
   message: 从此处分叉
 chatRewindToHere:
@@ -5914,6 +6142,10 @@ eventLockGranted:
   message: "已获得锁 {name}"
 eventLockLost:
   message: "已失去锁 {name}"
+eventChecksFailed:
+  message: "{name} 的检查失败了"
+eventChecksGivenUp:
+  message: "{name} 的检查试了三次仍然失败。要继续，请给会话发一条消息。"
 eventShowMessage:
   message: "显示消息"
 chatTurnTook:
@@ -6059,7 +6291,7 @@ settingsRemoteDesktopDetail:
 settingsSessionComputerUse:
   message: "允许会话操作这台电脑"
 settingsSessionComputerUseDetail:
-  message: "会话和 Bot 可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点"
+  message: "会话和机器人可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点"
 settingsRemoteDesktopScreen:
   message: "屏幕录制"
 settingsRemoteDesktopInput:
@@ -7741,9 +7973,9 @@ settingsStudioTurnMinutes:
 settingsStudioTurnMinutesDetail:
   message: "非托管的单轮不限时"
 settingsStudioSwarmMembers:
-  message: "集群成员"
+  message: "蜂群成员"
 settingsStudioSwarmParallel:
-  message: "集群并行回合"
+  message: "蜂群并行回合"
 settingsStudioRepairRounds:
   message: "{count, plural, other {# 轮}}"
 settingsStudioPracticeHour:
@@ -8037,6 +8269,76 @@ phoneWaitingElsewhere:
   message: "另有 {count} 个对话等你"
 phoneTeam:
   message: "团队"
+phHostsOnline:
+  message: "{online}/{total} 在线"
+phHostsEmpty:
+  message: "还没有主机"
+phHostsEmptyDetail:
+  message: "添加一台运行 Kaji 的电脑，即可查看负载并分配工作。"
+phHostCurrent:
+  message: "当前主机"
+phHostSwitch:
+  message: "切换到此主机"
+phHostStart:
+  message: "在此开始会话"
+phHostLastMinute:
+  message: "最近 1 分钟"
+phHostTasks:
+  message: "自动任务"
+phHostLimits:
+  message: "上限占用"
+phHostQueued:
+  message: "排队中"
+phHostRunning:
+  message: "运行中"
+phHostDisk:
+  message: "磁盘剩余"
+phHostSettings:
+  message: "连接设置"
+phHostLinked:
+  message: "由 {host} 连接"
+phHostNoLoad:
+  message: "离线时无法显示负载"
+phNotifyOn:
+  message: "通知已开启"
+phNotifyOnDetail:
+  message: "Kaji 运行时，会话需要你就会在此设备上通知。"
+phNotifyOff:
+  message: "通知已暂停"
+phNotifyOffDetail:
+  message: "即使有会话在等待，此设备也不会通知你。"
+phNotifyAsk:
+  message: "会话需要你时及时知道"
+phNotifyAskDetail:
+  message: "允许通知后，无需打开 Kaji 即可处理审批。"
+phNotifyResume:
+  message: "开启"
+phNotifyMore:
+  message: "声音与更多"
+phNotifyPush:
+  message: "来自 {host} 的推送"
+phNotifyPushDetail:
+  message: "即使 Kaji 已关闭，主机也会向这些地址发送事件。"
+phNotifyPushEmpty:
+  message: "还没有推送地址"
+phNotifyPushAdd:
+  message: "添加 Webhook"
+phNotifyPushName:
+  message: "名称"
+phNotifyPushBad:
+  message: "请输入以 https:// 或 http:// 开头的地址"
+phNotifyPushRemove:
+  message: "移除 {name}"
+phNotifyPushRemoveDetail:
+  message: "主机将不再向它发送事件。"
+phNotifyPushRemoveTitle:
+  message: "移除推送地址"
+phNotifyOpenSettings:
+  message: "打开系统设置"
+phHostGone:
+  message: "这台主机已不在这里"
+phHostGoneDetail:
+  message: "它已被移除，或当前主机不再连接它。"
 phoneNewConversation:
   message: "新对话"
 # Phone, the Control list and its deck (phControl*)
@@ -8468,7 +8770,7 @@ nsgoBotAccessKept:
 shellAgentNoBot:
   message: "请先在提供商设置里配置 NSGo Bot 的连接，然后刷新。"
 forgeCliNotInstalled:
-  message: "这台主机没有安装 {cli}，无法使用拉取请求"
+  message: "这台主机没有安装 {cli}，无法使用 Pull Request"
 forgeNotSignedIn:
   message: "{cli} 未登录 {host}"
 forgeSignInTerminal:
@@ -8488,7 +8790,7 @@ canvasLeft:
 canvasNames:
   message: "显示名称"
 canvasNone:
-  message: "此工作区中没有正在绘画的集群。"
+  message: "此工作区中没有正在绘画的蜂群。"
 canvasFailed:
   message: "无法加载画布。"
 nodesTitle:
@@ -8549,6 +8851,10 @@ placementMemory:
   message: "不接收自动任务：内存超过 {limit}"
 placementDisk:
   message: "不接收自动任务：磁盘可用空间不足 {size}"
+placementTainted:
+  message: "仅接收容忍污点 {taints} 的任务"
+placementNoLabel:
+  message: "不接收自动任务：缺少任务需要的标签"
 placementSilent:
   message: "不接收自动任务：没有响应"
 placementUsed:
@@ -8585,6 +8891,14 @@ settingsPlacementMemory:
   message: "内存上限"
 settingsPlacementDisk:
   message: "保留的磁盘空间"
+settingsPlacementLabels:
+  message: "标签"
+settingsPlacementLabelsDetail:
+  message: "需要特定电脑的任务会查找这些标签，例如 gpu=yes。用逗号分隔。"
+settingsPlacementTaints:
+  message: "污点"
+settingsPlacementTaintsDetail:
+  message: "只有容忍全部这些污点的自动任务才会在这里开始。用逗号分隔。"
 settingsPlacementDefault:
   message: "默认"
 officeLoading:
@@ -8643,3 +8957,65 @@ laterNotSent:
   message: "未能发送：{error}"
 referenceCopy:
   message: "复制为引用"
+explorerAddFiles:
+  message: "添加文件…"
+explorerDropHint:
+  message: "添加到 {folder}"
+explorerAddPreparing:
+  message: "正在准备文件…"
+explorerAddProgress:
+  message: "{name} · 第 {number} 个，共 {count} 个"
+explorerAddStop:
+  message: "停止"
+explorerAddRetry:
+  message: "重试"
+explorerAddDismiss:
+  message: "关闭"
+explorerAddFailed:
+  message: "{count, plural, other {有 # 项未能添加}}"
+explorerAddFailedMore:
+  message: "{count, plural, other {另有 # 项}}"
+explorerAddFailedElsewhere:
+  message: "{count, plural, other {有 # 项未能送达 {folder}}}"
+explorerAddedOne:
+  message: "已将 {name} 添加到 {folder}"
+explorerAdded:
+  message: "{count, plural, other {已将 # 项添加到 {folder}}}"
+explorerAddLinksLeftOut:
+  message: "{count, plural, other {其中 # 个链接未添加。}}"
+explorerAddStopped:
+  message: "{count, plural, other {已停止，{folder} 收到 # 个文件}}"
+explorerAddTooMany:
+  message: "一次最多添加 {count} 个文件"
+explorerAddOffline:
+  message: "尚未连接到此工作区所在的电脑"
+explorerAddHostOutdated:
+  message: "“{host}”上的 Kaji 版本过旧，无法添加文件。请在该主机上更新。"
+explorerAddTooLarge:
+  message: "超过 {size}"
+explorerAddNotAFile:
+  message: "不是文件"
+modelFavorites:
+  message: "收藏"
+modelAll:
+  message: "全部模型"
+modelFavoriteAdd:
+  message: "添加到收藏"
+modelFavoriteRemove:
+  message: "从收藏中移除"
+cloudflareToken:
+  message: "API 令牌"
+cloudflareCreateToken:
+  message: "创建令牌"
+cloudflareRefused:
+  message: "Cloudflare 不接受这个令牌。"
+cloudflareNoAccount:
+  message: "这个令牌访问不到任何账户或网站。"
+cloudflareUnreachable:
+  message: "无法连接 Cloudflare：{reason}"
+cloudflareNotKept:
+  message: "钥匙串没有保存令牌，登录只保持到 Kaji 退出：{reason}"
+cloudflareNotForgotten:
+  message: "钥匙串没有删除令牌：{reason}"
+cloudflareNotRead:
+  message: "无法读取钥匙串：{reason}"

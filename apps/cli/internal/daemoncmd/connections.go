@@ -224,7 +224,7 @@ func addTunnelExposureCmds(cmd *cobra.Command) {
 					if !closed {
 						return errors.New("script tunnel not open")
 					}
-					fmt.Println("Closed script tunnel")
+					cmdutil.PrintDone("closed", args[1], "Closed script tunnel")
 					return nil
 				}
 				e, err := cl.OpenScriptTunnel(ctx, req)

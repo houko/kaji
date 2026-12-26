@@ -124,6 +124,23 @@ func TestBuildContextHandoffIncludesInterruptedTurn(t *testing.T) {
 	}
 }
 
+// The quick check whether a row has an entry must agree with the entry's text for every kind of row that has one.
+func TestHandoffKnowsWhichRowsHaveAnEntry(t *testing.T) {
+	for _, item := range []protocol.TimelineItem{
+		userItem("hello"),
+		userItem(" "),
+		assistantItem("done"),
+		toolItem("Bash", protocol.ToolCallCompleted, &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: "ls"}),
+		{Type: protocol.TimelineError, Text: "provider crashed"},
+		{Type: protocol.TimelineTurnInterrupted, Interrupted: protocol.TurnInterruptedStopped, Text: "Stopped after 5s"},
+		{Type: protocol.TimelineReasoning, Text: "hmm"},
+	} {
+		if text := handoffEntryText(item); hasHandoffEntry(item) != (text != "") {
+			t.Errorf("%s row: hasHandoffEntry = %v, but its text is %q", item.Type, hasHandoffEntry(item), text)
+		}
+	}
+}
+
 func TestBuildContextHandoffTruncatesHugeMessages(t *testing.T) {
 	rows := handoffRows(
 		userItem("start "+strings.Repeat("界", 20_000)),

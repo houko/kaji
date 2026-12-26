@@ -49,6 +49,10 @@ type OutboxState struct {
 	// flushing are the hosts whose messages are being sent, and again those to go over once more after that.
 	flushing map[string]bool
 	again    map[string]bool
+	// later are the hosts with a flush that waits for its time.
+	later map[string]bool
+	// sendLimit is how long the daemon may take to answer a message, and retryDelay the wait before messages that got no answer go out again.
+	sendLimit, retryDelay time.Duration
 	// cancelled are entries the user withdrew while a flush that may still send them runs.
 	mu        sync.Mutex
 	cancelled map[string]bool
@@ -60,7 +64,9 @@ func newOutboxState(cx *core.Scope, s *AppState) *OutboxState {
 		store:     core.NewPersisted(cx, "kaji.outbox", map[string][]OutboxEntry{}, core.PersistOptions{}),
 		flushing:  map[string]bool{},
 		again:     map[string]bool{},
+		later:     map[string]bool{},
 		cancelled: map[string]bool{},
+		sendLimit: 30 * time.Second, retryDelay: 5 * time.Second,
 	}
 }
 
@@ -181,7 +187,7 @@ type outboxSend struct {
 	cwd   string
 }
 
-// Flush sends host's waiting messages in order when it is connected, whether the app shows it or reaches it in the background. A message that fails for good is taken out and put back into its composer; a dropped connection stops the flush, and the next connect resumes it with the same IDs.
+// Flush sends host's waiting messages in order when it is connected, whether the app shows it or reaches it in the background. A message that fails for good is taken out and put back into its composer; a dropped connection or an answer that does not come in time stops the flush, and the next connect or a later flush resumes it with the same IDs.
 func (o *OutboxState) Flush(host string) {
 	if o.flushing[host] {
 		o.again[host] = true
@@ -199,14 +205,33 @@ func (o *OutboxState) Flush(host string) {
 	o.flushing[host] = true
 	delete(o.again, host)
 	go func() {
-		o.drain(cl, host, sends)
+		finished := o.drain(cl, host, sends)
 		o.app.Scope.Post(func() {
 			delete(o.flushing, host)
-			if o.again[host] {
+			switch {
+			case !finished && cl.Connected():
+				o.flushLater(cl, host)
+			case o.again[host]:
 				o.Flush(host)
 			}
 		})
 	}()
+}
+
+// flushLater sends the rest of host's messages after a while, on a connection that is up but did not answer in time. Without that connection the next connect sends them.
+func (o *OutboxState) flushLater(cl *client.Client, host string) {
+	if o.later[host] {
+		return
+	}
+	o.later[host] = true
+	time.AfterFunc(o.retryDelay, func() {
+		o.app.Scope.Post(func() {
+			delete(o.later, host)
+			if o.app.hostClient(host) == cl && cl.Connected() {
+				o.Flush(host)
+			}
+		})
+	})
 }
 
 // uploadCwd is the directory the files of host's entry e upload into: its session's, else its workspace's.
@@ -232,8 +257,8 @@ func (o *OutboxState) uploadCwd(host string, e OutboxEntry) string {
 	return ""
 }
 
-// drain sends sends one after another off the UI goroutine.
-func (o *OutboxState) drain(cl *client.Client, host string, sends []outboxSend) {
+// drain sends sends one after another off the UI goroutine, and reports whether it came to the end of them.
+func (o *OutboxState) drain(cl *client.Client, host string, sends []outboxSend) bool {
 	for _, item := range sends {
 		e := item.entry
 		if o.wasCancelled(e.ID) {
@@ -242,7 +267,7 @@ func (o *OutboxState) drain(cl *client.Client, host string, sends []outboxSend) 
 		if len(e.Files) > 0 {
 			atts, err := uploadOutboxFiles(cl, item.cwd, e.Files)
 			if outboxRetryable(err) {
-				return
+				return false
 			}
 			if err != nil {
 				o.app.Scope.Post(func() { o.failed(host, e, err) })
@@ -263,9 +288,9 @@ func (o *OutboxState) drain(cl *client.Client, host string, sends []outboxSend) 
 				removeOutboxFiles(uploaded.Files)
 			})
 		}
-		ag, err := sendOutboxEntry(cl, e)
+		ag, err := sendOutboxEntry(cl, e, o.sendLimit)
 		if outboxRetryable(err) {
-			return
+			return false
 		}
 		o.app.Scope.Post(func() {
 			if err != nil {
@@ -275,11 +300,12 @@ func (o *OutboxState) drain(cl *client.Client, host string, sends []outboxSend) 
 			o.sent(host, e, ag)
 		})
 	}
+	return true
 }
 
 // sendOutboxEntry delivers one waiting message under its own ID.
-func sendOutboxEntry(cl *client.Client, e OutboxEntry) (protocol.SessionSnapshot, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+func sendOutboxEntry(cl *client.Client, e OutboxEntry, limit time.Duration) (protocol.SessionSnapshot, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	if e.SessionID != "" {
 		return cl.SendMessage(ctx, protocol.SendSessionMessageRequest{

@@ -705,7 +705,13 @@ func (m *Manager) create(ctx context.Context, n *node, p Provider) error {
 		if err := m.change(n, func(rec *store.CloudNodeRecord) { rec.RequestedAt = time.Now().UTC() }); err != nil {
 			return err
 		}
-		if err := p.Create(ctx, req); err != nil {
+		err := p.Create(ctx, req)
+		// Again, because the client retries for minutes and its last try can be the one that arrived: the time for which a machine may be missing from the list counts from then. A node that is to be destroyed meanwhile needs it most.
+		saved := m.save(n, func(rec *store.CloudNodeRecord) error {
+			rec.RequestedAt = time.Now().UTC()
+			return nil
+		})
+		if err = errors.Join(err, saved); err != nil {
 			return err
 		}
 	}

@@ -20,7 +20,8 @@ import (
 
 // liveDiffKey identifies what the diff pane subscribes to; a change resubscribes.
 type liveDiffKey struct {
-	wsID, cwd, base  string
+	checkout         string // CheckoutID
+	cwd, base        string
 	mode             protocol.CheckoutDiffMode
 	ignoreWhitespace bool
 	// fromRef and toRef are a turn diff's checkpoints; a running turn's end checkpoint arriving resubscribes.
@@ -32,14 +33,14 @@ type liveDiffKey struct {
 	connGen   uint64
 }
 
-// subscribeLiveDiff keeps a daemon diff subscription for the selected workspace while the diff pane is mounted, so edits anywhere in the checkout reach the pane (Paseo's subscribe_checkout_diff_request).
+// subscribeLiveDiff keeps a daemon diff subscription for the selected workspace's checkout while the diff pane is mounted, so edits anywhere in the checkout reach the pane (Paseo's subscribe_checkout_diff_request).
 func subscribeLiveDiff(cx *core.Scope, app *state.AppState) {
 	key := core.NewMemo(cx, func() liveDiffKey {
-		ws := app.SelectedWorkspace()
+		ws := app.GitWorkspace()
 		if ws == nil {
 			return liveDiffKey{}
 		}
-		k := liveDiffKey{wsID: ws.ID, cwd: ws.Cwd, base: ws.BaseBranch, mode: app.DiffMode.Get(), ignoreWhitespace: app.DiffIgnoreWhitespace.Get(), connected: app.ConnStatus.Get() == "connected", connGen: app.ConnGen.Get()}
+		k := liveDiffKey{checkout: app.CheckoutID(), cwd: ws.Cwd, base: ws.BaseBranch, mode: app.DiffMode.Get(), ignoreWhitespace: app.DiffIgnoreWhitespace.Get(), connected: app.ConnStatus.Get() == "connected", connGen: app.ConnGen.Get()}
 		if k.mode == protocol.DiffModeTurn {
 			if t := app.DiffReview.SelectedTurn(); t != nil {
 				k.fromRef, k.toRef = t.FromRef, t.ToRef
@@ -134,7 +135,7 @@ func followCheckoutDiff(cx *core.Scope, app *state.AppState, cl *client.Client, 
 
 // liveDiffCurrent reports whether an update of subscription k still matches what the pane shows, without tracking.
 func liveDiffCurrent(app *state.AppState, k liveDiffKey) bool {
-	if app.SelectedWorkspaceID.GetUntracked() != k.wsID || app.DiffMode.GetUntracked() != k.mode {
+	if core.Untracked(app.Scope, app.CheckoutID) != k.checkout || app.DiffMode.GetUntracked() != k.mode {
 		return false
 	}
 	if k.mode != protocol.DiffModeTurn {
@@ -215,6 +216,7 @@ func patchDiffView(cx *core.Scope, app *state.AppState, file func() *protocol.Ch
 		},
 		UnifiedFunc:        app.DiffUnified.Get,
 		Selectable:         true,
+		FontFamily:         app.CodeFamily(),
 		FontSize:           core.Points(app.CodeSize.Get()),
 		OnScroll:           onScroll,
 		OnHunkBoundsChange: onHunks,

@@ -10,6 +10,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -95,6 +97,8 @@ type plan struct {
 	place place
 	title string
 	mask  *mask
+	// shown is what a client that follows the apply is told about it.
+	shown protocol.DeployApply
 	// plan is nil once it was applied, since it holds secret values.
 	plan    *deployer.Plan
 	expires time.Time
@@ -320,6 +324,7 @@ func (s *Service) Plan(ctx context.Context, req protocol.DeployPlanRequest) (pro
 		}
 		out.Changes = append(out.Changes, change)
 	}
+	p.shown = protocol.DeployApply{Target: protocol.DeployTarget{Name: req.Target, Platform: o.platform, Destination: out.Destination}, Release: req.Release, Plan: out}
 	return out, s.keep(p)
 }
 
@@ -420,6 +425,8 @@ func (s *Service) beginApply(req protocol.DeployApplyRequest) (*run, *plan, *dep
 	made := p.plan
 	p.plan = nil
 	r := s.newRun(req.RunID, p.title, req)
+	r.place, r.apply = at, p.shown
+	r.apply.RunID = r.id
 	s.runs[r.id], s.applying[at] = r, r
 	s.running.Add(1)
 	return r, p, made, nil
@@ -448,6 +455,50 @@ func (s *Service) apply(r *run, p *plan, made *deployer.Plan) {
 	r.end(end)
 	s.changed()
 	s.forget(r, keepApply)
+}
+
+// Applies lists the applies under way in a workspace.
+func (s *Service) Applies(workspaceID string) protocol.DeployApplies {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := protocol.DeployApplies{Applies: []protocol.DeployApply{}}
+	for at, r := range s.applying {
+		if at.workspaceID == workspaceID {
+			out.Applies = append(out.Applies, r.apply)
+		}
+	}
+	slices.SortFunc(out.Applies, func(a, b protocol.DeployApply) int { return strings.Compare(a.Target.Name, b.Target.Name) })
+	return out
+}
+
+// Follow starts to read an apply from its beginning and returns the first part of it. ctx is only for that answer.
+func (s *Service) Follow(ctx context.Context, req protocol.DeployFollowRequest) (protocol.DeployPart, error) {
+	r, err := s.beginFollow(req)
+	if err != nil {
+		return protocol.DeployPart{}, err
+	}
+	return r.next(ctx, 0)
+}
+
+func (s *Service) beginFollow(req protocol.DeployFollowRequest) (*run, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r, err := s.begunLocked(req.RunID, req); r != nil || err != nil {
+		return r, err
+	}
+	apply := s.runs[req.ApplyID]
+	if apply == nil || apply.place.workspaceID != req.WorkspaceID {
+		return nil, errNotRunning
+	}
+	r := s.newRun(req.RunID, apply.title, req)
+	s.runs[r.id] = r
+	context.AfterFunc(r.ctx, func() {
+		apply.unfollow(r)
+		r.end(errStopped) // unless the apply ended before
+		s.forget(r, keepApply)
+	})
+	apply.follow(r)
+	return r, nil
 }
 
 // forget drops a run that ended after a while.

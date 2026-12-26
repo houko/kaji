@@ -58,8 +58,8 @@ func (t *gitHub) String() string { return "the GitHub releases of " + t.owner + 
 
 func tagOf(b Build) string { return targetName + "-" + b.uploadID() }
 
-// find returns the release of b, or nil when it is not there with all its files.
-func (t *gitHub) find(ctx context.Context, b Build, tag string) (*github.RepositoryRelease, error) {
+// find returns the published release of b with the given tag, or nil when it is not there with all its files.
+func (t *gitHub) find(ctx context.Context, tag string, b Build) (*github.RepositoryRelease, error) {
 	rel, resp, err := t.client.Repositories.GetReleaseByTag(ctx, t.owner, t.repo, tag)
 	if resp != nil && resp.StatusCode == http.StatusNotFound {
 		return nil, nil
@@ -68,7 +68,7 @@ func (t *gitHub) find(ctx context.Context, b Build, tag string) (*github.Reposit
 		return nil, err
 	}
 	for platform, bin := range b.Binaries {
-		if a := asset(rel, platform); a == nil || int64(a.GetSize()) != bin.Size {
+		if a := asset(rel, platform); a == nil || int64(a.GetSize()) != bin.Size || a.GetDigest() != "" && a.GetDigest() != "sha256:"+bin.SHA256 {
 			return nil, nil
 		}
 	}
@@ -93,7 +93,7 @@ func (t *gitHub) Upload(ctx context.Context, b Build) error {
 // publish returns the release of b and creates it when it is not there. It stays a draft until it has all files, so nobody sees a part of it.
 func (t *gitHub) publish(ctx context.Context, b Build) (*github.RepositoryRelease, error) {
 	tag := tagOf(b)
-	rel, err := t.find(ctx, b, tag)
+	rel, err := t.find(ctx, tag, b)
 	if rel != nil || err != nil {
 		return rel, err
 	}
@@ -121,22 +121,34 @@ func (t *gitHub) publish(ctx context.Context, b Build) (*github.RepositoryReleas
 	if t.tagCommit {
 		req.TargetCommitish = &b.Commit
 	}
-	draft, _, err := t.client.Repositories.CreateRelease(ctx, t.owner, t.repo, req)
-	if err != nil {
+	files := map[string]string{}
+	for platform, bin := range b.Binaries {
+		files[fileName(platform)] = bin.Path
+	}
+	if err := t.create(ctx, req, files); err != nil {
 		return nil, err
 	}
-	for _, platform := range platforms {
-		if err := t.attach(ctx, draft.ID, b.Binaries[platform].Path, fileName(platform)); err != nil {
-			return nil, fmt.Errorf("%s: %w", fileName(platform), err)
-		}
-	}
-	if _, _, err := t.client.Repositories.UpdateRelease(ctx, t.owner, t.repo, draft.ID, github.UpdateReleaseRequest{Draft: new(false), Prerelease: new(true), MakeLatest: new("false")}); err != nil {
-		return nil, err
-	}
-	if rel, err = t.find(ctx, b, tag); err == nil && rel == nil {
-		err = errors.New("the release is not complete after the upload")
+	if rel, err = t.find(ctx, tag, b); err == nil && rel == nil {
+		err = errIncomplete
 	}
 	return rel, err
+}
+
+var errIncomplete = errors.New("the release is not complete after the upload")
+
+// create makes the draft req, uploads files to it by name and publishes it as a prerelease.
+func (t *gitHub) create(ctx context.Context, req github.CreateReleaseRequest, files map[string]string) error {
+	draft, _, err := t.client.Repositories.CreateRelease(ctx, t.owner, t.repo, req)
+	if err != nil {
+		return err
+	}
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		if err := t.attach(ctx, draft.ID, files[name], name); err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+	}
+	_, _, err = t.client.Repositories.UpdateRelease(ctx, t.owner, t.repo, draft.ID, github.UpdateReleaseRequest{Draft: new(false), Prerelease: new(true), MakeLatest: new("false")})
+	return err
 }
 
 func (t *gitHub) attach(ctx context.Context, release int64, path, name string) error {
@@ -156,6 +168,10 @@ func (t *gitHub) Link(ctx context.Context, b Build, platform string) (string, er
 	if err != nil {
 		return "", fmt.Errorf("upload to %s: %w", t, err)
 	}
+	return t.link(ctx, rel, platform)
+}
+
+func (t *gitHub) link(ctx context.Context, rel *github.RepositoryRelease, platform string) (string, error) {
 	a := asset(rel, platform)
 	if a == nil {
 		return "", errors.New("no build for " + platform)

@@ -35,6 +35,12 @@ type Service struct {
 	Log *slog.Logger
 	// Home is the daemon's Kaji home, whose files are not opened as content of a checkout around it (see ownFile).
 	Home string
+	// GitHubToken returns the token of the daemon's own GitHub sign-in, "" when there is none. It is used where GitHub refuses the access the host has by itself (see withGitHubToken).
+	GitHubToken func(ctx context.Context) string
+	// GitHubURL replaces https://github.com (tests).
+	GitHubURL string
+	// WorktreeRoot returns the folder new worktrees go to, "" for beside their repository (see WorktreeDir).
+	WorktreeRoot func() string
 
 	fetches singleflight.Group
 	// fetchedAt is when FetchUpstream last brought each remote-tracking branch up to date.
@@ -57,6 +63,8 @@ type Service struct {
 
 	// foundPRs is the pull request each checkout's branch had when the forge last answered, as a foundPR by cwd.
 	foundPRs sync.Map
+
+	folderSearches folderSearches
 }
 
 type foundPR struct {
@@ -98,13 +106,18 @@ func execGit(ctx context.Context, cwd string, env []string, args ...string) (str
 }
 
 func runGit(ctx context.Context, cwd string, args ...string) (string, error) {
+	return runGitWith(ctx, cwd, nil, args...)
+}
+
+// runGitWith is runGit with more variables in git's environment.
+func runGitWith(ctx context.Context, cwd string, env []string, args ...string) (string, error) {
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, gitTimeout)
 		defer cancel()
 	}
 	for attempt := 1; ; attempt++ {
-		out, err := execGit(ctx, cwd, gitEnv(), args...)
+		out, err := execGit(ctx, cwd, gitEnv(env...), args...)
 		if err == nil {
 			return out, nil
 		}
@@ -272,7 +285,9 @@ func (s *Service) ReadStatus(ctx context.Context, cwd string, baseBranch string)
 		return st, err
 	}
 	// Best-effort change request detection through the forge that hosts origin (gh, glab, or tea). When origin is not on a recognized forge, gh still gets a chance to resolve the PR, as it did before forges were resolved per remote.
-	st.Forge = s.ForgeInfo(ctx, cwd)
+	origin := s.RemoteURL(ctx, cwd)
+	st.HasOrigin = origin != ""
+	st.Forge = s.forgeOf(ctx, origin)
 	if ctx.Err() != nil {
 		return st, ctx.Err()
 	}
@@ -375,7 +390,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 		pwg.Add(2)
 		go func() {
 			defer pwg.Done()
-			out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z")
+			out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z")
 		}()
 		go func() {
 			defer pwg.Done()
@@ -386,7 +401,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 		}()
 		pwg.Wait()
 	} else {
-		out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z")
+		out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z")
 	}
 	if err == nil {
 		lines := strings.Split(out, "\x00")
@@ -408,6 +423,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 					st.Behind, _ = strconv.Atoi(strings.TrimPrefix(parts[1], "-"))
 				}
 			case strings.HasPrefix(line, "1 ") || strings.HasPrefix(line, "2 "):
+				st.ChangedFiles++
 				fields := strings.Fields(line)
 				if len(fields) >= 2 && len(fields[1]) == 2 {
 					xy := fields[1]
@@ -423,6 +439,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 					i++
 				}
 			case strings.HasPrefix(line, "? "):
+				st.ChangedFiles++
 				st.Untracked++
 				p := line[2:]
 				if strings.HasSuffix(p, "/") {
@@ -431,6 +448,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 					untrackedPaths = append(untrackedPaths, p)
 				}
 			case strings.HasPrefix(line, "u "):
+				st.ChangedFiles++
 				// u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>
 				if fields := strings.SplitN(line, " ", 11); len(fields) == 11 {
 					st.ConflictFiles = append(st.ConflictFiles, fields[10])
@@ -902,13 +920,13 @@ func (s *Service) Push(ctx context.Context, cwd string) error {
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
 	// The user's own push.default would decide otherwise: "current" pushes without ever setting an upstream, and "upstream" pushes a branch that tracks the base it started from into that base.
-	if _, err := runGit(mctx, cwd, "-c", "push.default=simple", "push"); err != nil {
+	if _, err := s.runPush(mctx, cwd, "-c", "push.default=simple", "push"); err != nil {
 		if strings.Contains(err.Error(), "no upstream") || strings.Contains(err.Error(), "set-upstream") {
-			_, err2 := runGit(mctx, cwd, "push", "-u", "origin", "HEAD")
+			_, err2 := s.runPush(mctx, cwd, "push", "-u", "origin", "HEAD")
 			return pushFailure(err2)
 		}
 		if strings.Contains(err.Error(), renamedUpstreamText) {
-			_, err2 := runGit(mctx, cwd, "push", "-u", s.BranchRemote(mctx, cwd, s.CurrentBranch(mctx, cwd)), "HEAD")
+			_, err2 := s.runPush(mctx, cwd, "push", "-u", s.BranchRemote(mctx, cwd, s.CurrentBranch(mctx, cwd)), "HEAD")
 			return pushFailure(err2)
 		}
 		return pushFailure(err)
@@ -928,10 +946,10 @@ func (s *Service) ForcePush(ctx context.Context, cwd string) error {
 		}
 		args = []string{"push", "--force-with-lease=" + dest + ":" + tip}
 	}
-	_, err := runGit(mctx, cwd, args...)
+	_, err := s.runPush(mctx, cwd, args...)
 	if err != nil && strings.Contains(err.Error(), "unknown option `force-if-includes") {
 		// git before 2.30 has only the lease.
-		_, err = runGit(mctx, cwd, "push", "--force-with-lease")
+		_, err = s.runPush(mctx, cwd, "push", "--force-with-lease")
 	}
 	return pushFailure(err)
 }
@@ -967,16 +985,14 @@ func everInBranch(ctx context.Context, cwd, branch, commit string) bool {
 func (s *Service) Pull(ctx context.Context, cwd string) error {
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
-	_, err := runGit(mctx, cwd, "pull", "--ff-only")
-	return err
+	return s.pull(mctx, cwd, []string{"pull", "--ff-only"}, []string{"merge", "--ff-only", "@{upstream}"})
 }
 
 // PullRebase replays the local commits onto the upstream branch of a diverged checkout. A rebase that stops on conflicts stays paused, so the checkout status reports it for a session to resolve.
 func (s *Service) PullRebase(ctx context.Context, cwd string) error {
 	mctx, cancel := withMutationTimeout(ctx)
 	defer cancel()
-	_, err := runGit(mctx, cwd, "pull", "--rebase")
-	return err
+	return s.pull(mctx, cwd, []string{"pull", "--rebase"}, []string{"rebase", "@{upstream}"})
 }
 
 // branchStash is the newest stash made on the branch that cwd has checked out, or "" when there are no stashes at all. All worktrees of a repository share their stashes, so the newest one can be the work of another.
@@ -1095,9 +1111,7 @@ func (s *Service) AddWorktree(ctx context.Context, repoRoot, branch, start, targ
 		branch = AutoBranchName("workspace")
 	}
 	if targetDir == "" {
-		parent := filepath.Dir(repoRoot)
-		slug := sanitizeSlug(branch)
-		targetDir = filepath.Join(parent, filepath.Base(repoRoot)+"-wt-"+slug)
+		targetDir = s.WorktreeDir(repoRoot, branch)
 	}
 	if err := os.MkdirAll(filepath.Dir(targetDir), 0o755); err != nil {
 		return "", err
@@ -1144,7 +1158,8 @@ func (s *Service) RemoveWorktree(ctx context.Context, repoRoot, worktreeDir stri
 	if err != nil {
 		return err
 	}
-	args := []string{"worktree", "remove"}
+	// git looks for new files the way git status does, so a user who has it leave them out would lose them.
+	args := []string{"-c", "status.showUntrackedFiles=normal", "worktree", "remove"}
 	if force {
 		args = append(args, "--force")
 	}
@@ -1263,7 +1278,7 @@ func (s *Service) refuseLosingWork(ctx context.Context, worktreeDir string) erro
 	if err != nil {
 		return err
 	}
-	out, err := runGit(ctx, worktreeDir, "status", "--porcelain")
+	out, err := runGit(ctx, worktreeDir, "status", "--porcelain", "--untracked-files=normal")
 	var begun, changed, untracked bool
 	for line := range strings.Lines(out) {
 		switch {
@@ -1331,12 +1346,7 @@ func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) (*protocol.Pul
 		Author           struct {
 			Login string `json:"login"`
 		} `json:"author"`
-		StatusCheckRollup []struct {
-			Name       string `json:"name"`
-			Status     string `json:"status"`
-			Conclusion string `json:"conclusion"`
-			DetailsURL string `json:"detailsUrl"`
-		} `json:"statusCheckRollup"`
+		StatusCheckRollup ghStatusRollup `json:"statusCheckRollup"`
 	}
 	if err := json.Unmarshal(out, &raw); err != nil {
 		return nil, err
@@ -1358,14 +1368,7 @@ func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) (*protocol.Pul
 		Draft:      raw.IsDraft,
 		UpdatedAt:  time.Now().UTC(),
 	}
-	for _, c := range raw.StatusCheckRollup {
-		pr.Checks = append(pr.Checks, protocol.CICheck{
-			Name:       c.Name,
-			Status:     strings.ToLower(c.Status),
-			Conclusion: strings.ToLower(c.Conclusion),
-			URL:        c.DetailsURL,
-		})
-	}
+	pr.Checks = raw.StatusCheckRollup.checks()
 	return pr, nil
 }
 

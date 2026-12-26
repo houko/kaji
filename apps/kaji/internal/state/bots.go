@@ -736,7 +736,14 @@ func (b *BotsState) Chat(botID, prompt string) {
 // ChatWithOptions sends a prompt to a bot's home session with optional fresh-chat reset.
 func (b *BotsState) ChatWithOptions(botID, prompt string, newChat bool) {
 	cl := b.app.Client()
-	if cl == nil || strings.TrimSpace(prompt) == "" {
+	prompt = strings.TrimSpace(prompt)
+	if prompt == "" {
+		return
+	}
+	unsent := Unsent{Text: prompt, NewChat: newChat}
+	if cl == nil {
+		b.app.NotifyError(locales.DaemonNotConnected(b.app.Scope))
+		b.app.keepUnsent(UnsentToBot(botID), unsent)
 		return
 	}
 	go func() {
@@ -744,12 +751,13 @@ func (b *BotsState) ChatWithOptions(botID, prompt string, newChat bool) {
 		defer cancel()
 		res, err := cl.ChatBot(ctx, protocol.BotChatRequest{
 			BotID:   botID,
-			Prompt:  strings.TrimSpace(prompt),
+			Prompt:  prompt,
 			NewChat: newChat,
 		})
 		b.app.Scope.Post(func() {
 			if err != nil {
 				b.app.NotifyError(err.Error())
+				b.app.keepUnsent(UnsentToBot(botID), unsent)
 				return
 			}
 			b.ApplyBotChanged(protocol.BotChangedEvent{BotID: res.Bot.ID, Bot: &res.Bot})
@@ -958,16 +966,34 @@ func (b *BotsState) UpsertItem(item protocol.BotItem) {
 // ReplyItem answers a Needs You item and wakes the bot.
 func (b *BotsState) ReplyItem(itemID, reply string) {
 	cl := b.app.Client()
-	if cl == nil || strings.TrimSpace(reply) == "" {
+	reply = strings.TrimSpace(reply)
+	if reply == "" {
+		return
+	}
+	keep := func() {
+		// A suggested reply is still there to press again.
+		for _, list := range [][]protocol.BotItem{b.Items.GetUntracked(), b.GroupItems.GetUntracked(), b.StudioItems.GetUntracked()} {
+			for _, it := range list {
+				if it.ID == itemID && slices.Contains(it.SuggestedReplies, reply) {
+					return
+				}
+			}
+		}
+		b.app.keepUnsent(UnsentToItem(itemID), Unsent{Text: reply})
+	}
+	if cl == nil {
+		b.app.NotifyError(locales.DaemonNotConnected(b.app.Scope))
+		keep()
 		return
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		saved, err := cl.ReplyBotItem(ctx, protocol.BotItemReplyRequest{ItemID: itemID, Reply: strings.TrimSpace(reply)})
+		saved, err := cl.ReplyBotItem(ctx, protocol.BotItemReplyRequest{ItemID: itemID, Reply: reply})
 		b.app.Scope.Post(func() {
 			if err != nil {
 				b.app.NotifyError(err.Error())
+				keep()
 				return
 			}
 			b.ApplyItemChanged(saved)
@@ -1258,7 +1284,14 @@ func (b *BotsState) DeleteGroup(groupID string) {
 // SendGroupMessage posts a message in a bot group and wakes targeted member bots.
 func (b *BotsState) SendGroupMessage(groupID, content, replyToID string) {
 	cl := b.app.Client()
-	if cl == nil || strings.TrimSpace(content) == "" {
+	content = strings.TrimSpace(content)
+	if content == "" {
+		return
+	}
+	unsent := Unsent{Text: content, ReplyToID: replyToID}
+	if cl == nil {
+		b.app.NotifyError(locales.DaemonNotConnected(b.app.Scope))
+		b.app.keepUnsent(UnsentToGroup(groupID), unsent)
 		return
 	}
 	go func() {
@@ -1266,12 +1299,13 @@ func (b *BotsState) SendGroupMessage(groupID, content, replyToID string) {
 		defer cancel()
 		res, err := cl.SendBotGroupMessage(ctx, protocol.BotGroupSendRequest{
 			GroupID:   groupID,
-			Content:   strings.TrimSpace(content),
+			Content:   content,
 			ReplyToID: strings.TrimSpace(replyToID),
 		})
 		b.app.Scope.Post(func() {
 			if err != nil {
 				b.app.NotifyError(err.Error())
+				b.app.keepUnsent(UnsentToGroup(groupID), unsent)
 				return
 			}
 			b.ApplyGroupMessage(res.Message)

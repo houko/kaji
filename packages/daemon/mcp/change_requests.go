@@ -39,7 +39,7 @@ func callerSessionID(sessionCaller string, req *sdkmcp.CallToolRequest, explicit
 func registerChangeRequestTools(c *catalog, watches *prwatch.Watches) {
 	addTool(c, protocol.KajiToolGroupPullRequests, &sdkmcp.Tool{
 		Name:        "subscribe_change_request",
-		Description: "Watch a pull request for check failures, passing checks, new comments, reviews, approvals, and closure. Returns the current state and sends future updates after your current turn.",
+		Description: "Watch a pull request for check failures, passing checks, new comments, reviews, approvals, and closure. Returns the current state and sends future updates after your current turn. Failed checks come once per run, when all of its checks have ended.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in changeRequestInput) (*sdkmcp.CallToolResult, any, error) {
 		sessionID, err := callerSessionID(c.caller, req, in.SessionID)
 		if err != nil {

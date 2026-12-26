@@ -40,7 +40,7 @@ func (d *Daemon) handleBrowserHostRPC(_ context.Context, client *wsClient, sm pr
 		if r := []rune(reg.Label); len(r) > 160 {
 			reg.Label = string(r[:160])
 		}
-		target, _ := d.browserTools.Register(browsertools.HostClient{
+		target, unregister := d.browserTools.Register(browsertools.HostClient{
 			ConnectionID:      client.id,
 			HostKind:          reg.HostKind,
 			Label:             reg.Label,
@@ -50,6 +50,9 @@ func (d *Daemon) handleBrowserHostRPC(_ context.Context, client *wsClient, sm pr
 				return d.sendSessionEvent(client, protocol.MsgBrowserAutomationExecuteEvent, req)
 			},
 		})
+		if !client.onClose("browser-host:"+target.BrowserHostID, unregister) {
+			return true
+		}
 		d.sendSessionReply(client, protocol.MsgBrowserHostRegisterResp, sm.RequestID, protocol.BrowserHostRegisterResponse{BrowserHostID: target.BrowserHostID}, nil)
 		return true
 

@@ -54,7 +54,11 @@ func studioKiln(cx *core.Scope, app *state.AppState, back func(), demo func() bo
 		})
 		cx.Cleanup(unsub)
 
+		// A connection changes in several steps and each one asks again, so an answer that a newer question overtook must not count.
+		asked := 0
 		refreshStatus := func() {
+			asked++
+			question := asked
 			cl := app.Client()
 			if cl == nil || !cl.ServerInfo().Features.Kiln {
 				kilnAvailable.Set(false)
@@ -68,7 +72,7 @@ func studioKiln(cx *core.Scope, app *state.AppState, back func(), demo func() bo
 					return
 				}
 				cx.Post(func() {
-					if app.Client() == cl {
+					if app.Client() == cl && question == asked {
 						kilnAvailable.Set(st.KilnAvailable)
 					}
 				})

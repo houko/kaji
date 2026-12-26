@@ -33,6 +33,11 @@ type Target interface {
 	Prune(ctx context.Context, b Build) error
 }
 
+// Promoter is a Target that offers a build to everybody after it worked on the nodes.
+type Promoter interface {
+	Promote(ctx context.Context, b Build) error
+}
+
 // NewTarget returns the target c names and checks that it is set up and that there are credentials for it. It is nil when the nodes receive builds over SSH. source is the URL of the repository that is followed.
 func NewTarget(ctx context.Context, c protocol.RolloutConfig, source string) (Target, error) {
 	if err := c.Validate(); err != nil {
@@ -43,6 +48,8 @@ func NewTarget(ctx context.Context, c protocol.RolloutConfig, source string) (Ta
 		return newR2(ctx, c.R2)
 	case protocol.RolloutGitHub:
 		return newGitHub(c.GitHub, source)
+	case protocol.RolloutRelease:
+		return newRelease(source)
 	}
 	return nil, nil
 }

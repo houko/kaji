@@ -99,7 +99,7 @@ func (n sshNode) Roll(ctx context.Context, b Build, retry bool) Result {
 		return Result{Outcome: Skipped, Detail: n.skip}
 	}
 	pctx, cancel := context.WithTimeout(ctx, probeTimeout)
-	probe, err := sshtunnel.Probe(pctx, n.target)
+	probe, err := sshtunnel.ProbeDaemon(pctx, n.target)
 	cancel()
 	if err != nil {
 		return undelivered(err)
@@ -108,7 +108,7 @@ func (n sshNode) Roll(ctx context.Context, b Build, retry bool) Result {
 	bin, ok := b.Binaries[platform]
 	switch {
 	case !probe.Installed:
-		return Result{Outcome: Skipped, Detail: "kaji is not installed in ~/.kaji/bin"}
+		return Result{Outcome: Skipped, Detail: "no kaji was found: not in ~/.kaji/bin, not as a service and not on the PATH"}
 	case !probe.DaemonRunning:
 		return Result{Outcome: Skipped, Detail: "no daemon is running"}
 	case probe.DesktopManaged:
@@ -129,7 +129,7 @@ func (n sshNode) Roll(ctx context.Context, b Build, retry bool) Result {
 	if n.opts.Target != nil {
 		link = func(ctx context.Context) (string, error) { return n.opts.Target.Link(ctx, b, platform) }
 	}
-	out, err := sshtunnel.RunDelivered(ctx, n.target, sshtunnel.LocalBinary{Path: bin.Path, Platform: probe.Platform, Version: b.Version, SHA256: bin.SHA256, Size: bin.Size}, b.name(platform), link, args...)
+	out, err := sshtunnel.RunDelivered(ctx, n.target, sshtunnel.LocalBinary{Path: bin.Path, Platform: probe.Platform, Version: b.Version, SHA256: bin.SHA256, Size: bin.Size}, probe.Home, b.name(platform), link, args...)
 	if err != nil {
 		return undelivered(err)
 	}

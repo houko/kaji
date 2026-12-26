@@ -17,8 +17,8 @@ A session is one managed conversation with a coding agent, with an ID such as `s
 - `create_workspace` `{ cwd?, projectId?, createWorktree?, branchName?, parentWorkspaceId?, topLevel? }` creates a workspace; in your own project it nests under your workspace unless you pass `topLevel`.
 - `list_sessions` `{ workspace_id?, include_archived? }` lists sessions with status, provider, and title.
 - `list_profiles` lists saved session profiles: name, description, provider, model, mode and the start of their instructions. Read it before choosing who to create.
-- `create_session` `{ prompt, profile?, provider?, model?, cwd?, workspace_id? }` starts a new session with an initial prompt and returns its snapshot (`id`). `profile` takes a profile's name or ID; the other settings override it. Without a profile or provider the child runs your own provider, model and thinking level, or the ones the user chose for subagents; a provider without a model uses that provider's default model. A child in your project also gets the task rules you were given.
-- `send_session_message` `{ session_id, text }` sends a follow-up turn. The result carries `queuedMessageId` when the message waits in the session's queue, and `pendingFromSender` lists your other messages still waiting there. `session_id` also takes a group of your children: `@children`, `@idle`, `@<provider>` (for example `@codex`) or `@workspace:<id>`.
+- `create_session` `{ prompt, profile?, provider?, model?, cwd?, workspace_id? }` starts a new session with an initial prompt and returns its snapshot (`sessionId`). `profile` takes a profile's name or ID; the other settings override it. Without a profile or provider the child runs your own provider, model and thinking level, or the ones the user chose for subagents; a provider without a model uses that provider's default model. A child in your project also gets the task rules you were given.
+- `send_session_message` `{ session_id, text }` sends a follow-up turn. When it goes to a child of yours, a message wakes you once the child has finished it. The result carries `queuedMessageId` when the message waits in the session's queue, and `pendingFromSender` lists your other messages still waiting there. `session_id` also takes a group of your children: `@children`, `@idle`, `@<provider>` (for example `@codex`) or `@workspace:<id>`.
 - `list_session_queue` `{ sessionId }` lists waiting messages with their IDs and positions (0 runs next).
 - `update_queued_message` `{ sessionId, messageId, text }`, `remove_queued_message` `{ sessionId, messageId }`, `move_queued_message` `{ sessionId, messageId, position }`, `merge_queued_messages` `{ sessionId, messageIds }` and `send_queued_now` `{ sessionId, messageId }` fix a queue you own: your children's whole queue, or the messages you sent elsewhere.
 - `ask_parent` `{ question }` (only for sessions created by another session) asks your parent and ends your turn; `reply` `{ questionId, answer }` answers a child's question and resumes it.
@@ -39,15 +39,17 @@ A session is one managed conversation with a coding agent, with an ID such as `s
 - `browser_navigate`, `browser_evaluate`, `browser_click`, `browser_type` drive the Kaji in-app browser pane.
 - `render_visual` `{ title, html, height? }` shows a self-contained HTML visual in your chat above your reply.
 
-Keep the `id` returned by `create_session`; every later call needs it.
+Keep the `sessionId` returned by `create_session`; every later call needs it.
 
 Some providers start with only the orchestration tools plus `tool_search` and `tool_call`. Search by purpose (`tool_search { query: "terminal" }`) to load the workspace, schedules, pull_requests or browser tools; if they do not show up in your tool list, call them through `tool_call { name, arguments }`.
 
 ## Waiting
 
-After you hand out work that takes longer than a short wait, end your turn. A message wakes you when a session you started or prompted finishes, errors, needs permission or is closed. When you need several results together, call `gather_sessions` before you end the turn.
+After you hand out work that takes longer than a short wait, end your turn. A message wakes you when a child you started or sent more work finishes, errors, needs permission or is closed, and so does any other session you prompted with `send_session_prompt`. When you need several results together, call `gather_sessions` before you end the turn.
 
 The same goes for events outside Kaji. Do not poll or `sleep` for them: watch a pull request with `subscribe_change_request`, then end your turn.
+
+No message reaches an agent that is not a Kaji session itself. `gather_sessions` is not in your tools then: call `wait_for_session` with a long `timeout_ms`, and again when it times out.
 
 ## Fixing the queue
 
@@ -74,12 +76,14 @@ kaji ls                                  # sessions
 kaji run --provider claude --cwd . "Task" # start a session and wait until its turn ends; --no-wait returns at once
 kaji run --profile "Code Reviewer" "Task" # start a session from a profile
 kaji control register PROJ-42 --provider claude "Task" # start a session for a task key once; the same key again answers with that session (needs a control center)
-kaji send <session-id> "Follow-up"
+kaji send <session-id> "Follow-up"       # waits for the answer; with --no-wait a message wakes you when a session you started is done
 kaji wait <session-id>
 kaji logs <session-id>
 kaji stop <session-id>
 kaji lock ls                             # who holds and waits for what
 kaji lock acquire --reason "merge" && git push origin main && kaji lock release   # fails while another session holds the lock
+kaji swarm status                       # tasks of the swarms at work: state, host, why one waits
+kaji swarm events --limit 50            # what happened to the tasks, newest last; --swarm or --session narrows it
 kaji workspace ls
 kaji workspace current --json             # read the status comment before replacing it
 kaji workspace set --comment "Reproduced the auth failure; testing the credential-chain fix" --status in_progress
