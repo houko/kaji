@@ -861,6 +861,18 @@ func TestCLIScheduleChecksWhatItRuns(t *testing.T) {
 	if sc.ThinkingOption != "" {
 		t.Fatalf("thinking after it was cleared = %q", sc.ThinkingOption)
 	}
+	var profile protocol.SessionProfile
+	f.ok(&profile, "profile", "create", "Nightly", "--provider", "demo/kaji-fast", "--mode", "plan")
+	f.fails("unknown session profile", create("--profile", "nope")...)
+	f.ok(&sc, "schedule", "update", sc.ID, "--profile", "nightly")
+	if sc.ProfileID != profile.ID || sc.Provider != "" || sc.Model != "" {
+		t.Fatalf("the schedule that starts from a profile = %+v", sc)
+	}
+	f.fails("give --provider as well", "schedule", "update", sc.ID, "--profile", "")
+	f.ok(&sc, "schedule", "update", sc.ID, "--profile", "", "--provider", "demo")
+	if sc.ProfileID != "" || sc.Provider != "demo" {
+		t.Fatalf("the schedule without its profile = %+v", sc)
+	}
 	if err := os.Remove(dir); err != nil {
 		t.Fatal(err)
 	}

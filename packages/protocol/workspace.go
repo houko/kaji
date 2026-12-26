@@ -428,6 +428,8 @@ type Schedule struct {
 	// TargetSessionID makes each run prompt this existing session instead of creating a new one (heartbeat).
 	TargetSessionID string `json:"targetSessionId,omitempty"`
 	ThinkingOption  string `json:"thinkingOption,omitempty"`
+	// ProfileID is the session profile each new session starts from, as it is at the time of the run: its instructions and MCP servers, and its provider, model, mode and thinking level where the schedule leaves them empty. It needs a daemon with ServerFeatures.ScheduleProfile.
+	ProfileID string `json:"profileId,omitempty"`
 	// Isolation controls where new-session runs execute: "" reuses WorkspaceID/Cwd, "local" or "worktree" create a workspace per run.
 	Isolation string `json:"isolation,omitempty"`
 	// ArchiveOnFinish archives each run's session (and its per-run workspace) when the run ends.

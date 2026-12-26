@@ -157,6 +157,8 @@ type ServerFeatures struct {
 	BoardIssues bool `json:"boardIssues,omitempty"`
 	// Loops advertises the schedule.loop.* requests and schedules that end on a condition (Schedule.Until).
 	Loops bool `json:"loops,omitempty"`
+	// ScheduleProfile means the new sessions of a schedule can start from a session profile (Schedule.ProfileID).
+	ScheduleProfile bool `json:"scheduleProfile,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// StoredRules advertises the rule.* requests: the daemon keeps the rules and gives them to every session it starts.

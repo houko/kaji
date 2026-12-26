@@ -204,6 +204,11 @@ func silentIfNotifiable(sc protocol.Schedule, notifiable func(providerID, sessio
 		return sc
 	}
 	providerID, sessionID := sc.Provider, ""
+	if providerID == "" && sc.ProfileID != "" {
+		if p, err := sessions.Profile(sc.ProfileID); err == nil {
+			providerID = p.Provider
+		}
+	}
 	if sc.TargetsSession() {
 		snap, ok := sessions.Get(sc.TargetSessionID)
 		if !ok {
@@ -387,6 +392,7 @@ func (r *Runner) validate(sc *protocol.Schedule, kept protocol.Schedule) error {
 	sc.Timezone = strings.TrimSpace(sc.Timezone)
 	sc.TargetSessionID = strings.TrimSpace(sc.TargetSessionID)
 	sc.Until = strings.TrimSpace(sc.Until)
+	sc.ProfileID = strings.TrimSpace(sc.ProfileID)
 	if sc.Prompt == "" {
 		return errors.New("schedule prompt is required")
 	}
@@ -424,6 +430,19 @@ func (r *Runner) validate(sc *protocol.Schedule, kept protocol.Schedule) error {
 	case protocol.ScheduleIsolationNone, protocol.ScheduleIsolationLocal, protocol.ScheduleIsolationWorktree:
 	default:
 		return fmt.Errorf("invalid isolation %q (expected local or worktree)", sc.Isolation)
+	}
+	// An existing session has its own setup. A profile that was deleted later does not keep the schedule from being edited; its runs say what is missing.
+	if sc.TargetsSession() {
+		sc.ProfileID = ""
+	} else if sc.ProfileID == "" && sc.Provider == "" {
+		// Whoever clears the profile gives a provider; an edit with neither comes from an app that does not know profiles.
+		sc.ProfileID = kept.ProfileID
+	} else if sc.ProfileID != "" && sc.ProfileID != kept.ProfileID {
+		p, err := r.sessions.Profile(sc.ProfileID)
+		if err != nil {
+			return err
+		}
+		sc.ProfileID = p.ID
 	}
 	if sc.TargetsSession() {
 		snap, ok := r.sessions.Get(sc.TargetSessionID)
@@ -1096,8 +1115,8 @@ func (r *Runner) start(sc protocol.Schedule, manual, takeEvent bool) (protocol.S
 	ops := r.ws
 	notifiable := r.notifiable
 	r.mu.Unlock()
-	if sc.Provider == "" {
-		// A schedule saved without a provider runs the demo agent.
+	if sc.Provider == "" && sc.ProfileID == "" {
+		// A schedule saved without a provider or a profile runs the demo agent.
 		sc.Provider = "demo"
 	}
 	sc = silentIfNotifiable(sc, notifiable, r.sessions)
@@ -1325,6 +1344,7 @@ func (r *Runner) launchNewSession(sc protocol.Schedule, run *protocol.ScheduleRu
 			Model:          sc.Model,
 			Mode:           sc.Mode,
 			ThinkingOption: sc.ThinkingOption,
+			ProfileID:      sc.ProfileID,
 			Title:          title,
 			Labels:         runLabels(sc, run.ID),
 		},

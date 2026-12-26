@@ -178,6 +178,21 @@ func AcceptAutomations(t *testing.T) {
 	})
 	app.WaitFor(card+" >> text:Nightly triage v2", 3*time.Second)
 
+	// ---- Profile: it takes the place of the provider, and clearing it brings a provider back ----
+	app.Press("id:schedule-edit-" + sc.ID)
+	app.WaitFor("id:sched-profile", 3*time.Second)
+	pickSelectOption(t, app, "sched-profile", "Demo Explorer")
+	app.WaitForGone("id:sched-provider", 3*time.Second)
+	app.Settle()
+	app.Screenshot("accept-automations-05-schedule-profile")
+	app.Press("id:sched-create-submit")
+	app.WaitForGone("id:sched-name", 5*time.Second)
+	acceptWaitDaemon(t, "schedule starts from a profile", func() bool {
+		list := acceptSchedules(t, cl)
+		return len(list) == 1 && list[0].ProfileID != "" && list[0].Provider == ""
+	})
+	app.WaitFor(card+" >> text:/Demo Explorer/", 3*time.Second)
+
 	// ---- Heartbeat target: an existing session must be chosen ----
 	app.Press("id:schedules-new-btn")
 	app.Type("id:sched-name", "Heartbeat")

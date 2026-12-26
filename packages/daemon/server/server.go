@@ -1438,6 +1438,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			BoardPause:               true,
 			BoardIssues:              true,
 			Loops:                    true,
+			ScheduleProfile:          true,
 			SessionBrief:             true,
 			StoredRules:              true,
 			SaveFileData:             true,

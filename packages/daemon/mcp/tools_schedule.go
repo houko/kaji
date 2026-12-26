@@ -37,6 +37,7 @@ type createScheduleInput struct {
 	Model           string `json:"model,omitempty" jsonschema:"Optional model ID"`
 	ModeID          string `json:"modeId,omitempty" jsonschema:"Optional session mode"`
 	Thinking        string `json:"thinking,omitempty" jsonschema:"Optional thinking option ID"`
+	Profile         string `json:"profile,omitempty" jsonschema:"Session profile, by name or ID, each run's session starts from: its instructions and MCP servers, and its provider, model and mode where you leave them out"`
 	WorkspaceID     string `json:"workspaceId,omitempty" jsonschema:"Workspace ID; defaults to your own workspace"`
 	Cwd             string `json:"cwd,omitempty" jsonschema:"Working directory; defaults to the workspace directory"`
 	Isolation       string `json:"isolation,omitempty" jsonschema:"local or worktree to create a fresh workspace per run"`
@@ -304,7 +305,23 @@ func (s *Server) registerScheduleTools(c *catalog) {
 			return nil, nil, errors.New("prompt is required")
 		}
 		provider, model := splitProviderModel(in.Provider, in.Model)
-		mode, err := c.clampMode(in.ModeID)
+		mode := in.ModeID
+		profile := strings.TrimSpace(in.Profile)
+		if profile != "" {
+			if s.deps.Profiles == nil {
+				return nil, nil, errors.New("session profiles unavailable")
+			}
+			p, err := s.deps.Profiles.Find(profile)
+			if err != nil {
+				return nil, nil, err
+			}
+			profile = p.ID
+			// The ceiling of an outside client also holds for the mode of a profile.
+			if mode == "" && c.principal != nil {
+				mode = p.Mode
+			}
+		}
+		mode, err := c.clampMode(mode)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -321,6 +338,7 @@ func (s *Server) registerScheduleTools(c *catalog) {
 			ArchiveOnFinish: in.ArchiveOnFinish,
 			MaxRuns:         in.MaxRuns,
 			Until:           in.Until,
+			ProfileID:       profile,
 			Paused:          in.Paused,
 		}
 		if err := applyCadence(&sc, scheduleCadenceInput{Cron: in.Cron, Every: in.Every, At: in.At, Timezone: in.Timezone}, false); err != nil {
@@ -348,7 +366,7 @@ func (s *Server) registerScheduleTools(c *catalog) {
 			if sc.WorkspaceID == "" {
 				sc.WorkspaceID = snap.WorkspaceID
 			}
-			if sc.Provider == "" {
+			if sc.Provider == "" && sc.ProfileID == "" {
 				sc.Provider = snap.Provider
 			}
 			if sc.Cwd == "" && sc.WorkspaceID == snap.WorkspaceID {
@@ -363,8 +381,8 @@ func (s *Server) registerScheduleTools(c *catalog) {
 		if sc.Cwd == "" {
 			return nil, nil, errors.New("cwd or workspaceId is required")
 		}
-		if sc.Provider == "" {
-			return nil, nil, errors.New("provider is required")
+		if sc.Provider == "" && sc.ProfileID == "" {
+			return nil, nil, errors.New("provider or profile is required")
 		}
 		if sc.Name == "" {
 			sc.Name = deriveName(sc.Prompt)
@@ -515,7 +533,14 @@ func (s *Server) registerScheduleTools(c *catalog) {
 		}
 		if c.principal != nil {
 			// An outside client may not leave or put a schedule above its own session mode ceiling.
-			mode, err := c.clampMode(sc.Mode)
+			mode := sc.Mode
+			if mode == "" && sc.ProfileID != "" && s.deps.Profiles != nil {
+				// The profile would give its mode at the run.
+				if p, err := s.deps.Profiles.Find(sc.ProfileID); err == nil {
+					mode = p.Mode
+				}
+			}
+			mode, err := c.clampMode(mode)
 			if err != nil {
 				return nil, nil, err
 			}

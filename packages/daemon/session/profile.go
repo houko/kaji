@@ -10,6 +10,9 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// Profile returns the session profile with this ID or name.
+func (m *Manager) Profile(ref string) (protocol.SessionProfile, error) { return m.profiles.Find(ref) }
+
 // applyProfile resolves the profile req names into the configuration itself, so what the session starts with is saved with it and later edits of the profile leave it alone. What the request sets wins over the profile; the profile's prompt goes ahead of the request's. It returns the zero profile when the request names none.
 func (m *Manager) applyProfile(req *protocol.CreateSessionRequest) (protocol.SessionProfile, error) {
 	cfg := &req.Config
