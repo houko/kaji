@@ -6,26 +6,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"log"
 	"os/exec"
 	"runtime"
-	"strings"
-	"time"
 
 	"github.com/coder/websocket"
 
 	"github.com/yldm-ai/kaji/packages/daemon/nettunnel"
 	"github.com/yldm-ai/kaji/packages/daemon/remotedesktop"
+	"github.com/yldm-ai/kaji/packages/daemon/remotevideo"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
 )
 
-// remoteVideoStop is how long a video worker gets to let go of held keys before it is killed.
-const remoteVideoStop = 2 * time.Second
-
-// startRemoteVideo makes video sessions available where the kaji CLI can serve them. Each runs in a process of its own: it calls the system's encoders and FFmpeg, whose crash must not take the sessions down with the daemon.
+// startRemoteVideo makes video sessions available where the kaji CLI can serve them.
 func (d *Daemon) startRemoteVideo(workerBin string) {
 	d.remoteVideoTickets = nettunnel.NewService(nettunnel.Options{})
 	d.remoteVideo = d.opts.RemoteDesktopVideo
@@ -34,9 +28,12 @@ func (d *Daemon) startRemoteVideo(workerBin string) {
 	}
 	switch runtime.GOOS {
 	case "darwin", "linux", "windows":
-		d.remoteVideo = func(ctx context.Context, stream io.ReadWriteCloser) error {
-			return runVideoWorker(ctx, stream, workerBin, "_remote-video")
-		}
+		d.videoHost = &remotevideo.Host{Share: runtime.GOOS == "darwin", Command: func(ctx context.Context) *exec.Cmd {
+			cmd := exec.CommandContext(ctx, workerBin, "_remote-video", "--sessions")
+			hideWorkerWindow(cmd)
+			return cmd
+		}}
+		d.remoteVideo = d.videoHost.Serve
 	}
 }
 
@@ -109,74 +106,4 @@ func (d *Daemon) releaseSocket(client *wsClient) {
 		client.closed = true
 	}
 	client.closeSend()
-}
-
-// runVideoWorker serves stream from a worker process that speaks on its stdin and stdout, until either end closes or ctx ends.
-func runVideoWorker(ctx context.Context, stream io.ReadWriteCloser, bin string, args ...string) error {
-	wctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	cmd := exec.CommandContext(wctx, bin, args...)
-	hideWorkerWindow(cmd)
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		return err
-	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	stderr := &tailWriter{}
-	cmd.Stderr = stderr
-	// The worker ends its session, releasing held keys, once its input closes.
-	cmd.Cancel = in.Close
-	cmd.WaitDelay = remoteVideoStop
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	go func() {
-		_, _ = io.Copy(in, stream)
-		cancel()
-	}()
-	// Reading must end before Wait, which closes the pipe.
-	copied := make(chan struct{})
-	go func() {
-		defer close(copied)
-		_, _ = io.Copy(stream, out)
-		cancel()
-	}()
-	select {
-	case <-copied:
-	case <-wctx.Done():
-		_ = stream.Close()
-		select {
-		case <-copied:
-		case <-time.After(remoteVideoStop):
-		}
-	}
-	stopped := ctx.Err() != nil
-	err = cmd.Wait()
-	if msg := stderr.last(); err != nil && msg != "" && !stopped {
-		return fmt.Errorf("%s", msg)
-	}
-	if stopped || errors.Is(err, context.Canceled) || errors.Is(err, exec.ErrWaitDelay) {
-		return nil
-	}
-	return err
-}
-
-// tailWriter keeps the end of a worker's error output.
-type tailWriter struct{ buf []byte }
-
-func (t *tailWriter) Write(p []byte) (int, error) {
-	t.buf = append(t.buf, p...)
-	if over := len(t.buf) - 4096; over > 0 {
-		t.buf = t.buf[over:]
-	}
-	return len(p), nil
-}
-
-// last is the last line written.
-func (t *tailWriter) last() string {
-	s := strings.TrimSpace(string(t.buf))
-	return strings.TrimSpace(s[strings.LastIndexByte(s, '\n')+1:])
 }

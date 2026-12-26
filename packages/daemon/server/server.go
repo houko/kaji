@@ -52,6 +52,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
 	"github.com/yldm-ai/kaji/packages/daemon/proxyenv"
 	"github.com/yldm-ai/kaji/packages/daemon/remotedesktop"
+	"github.com/yldm-ai/kaji/packages/daemon/remotevideo"
 	"github.com/yldm-ai/kaji/packages/daemon/resources"
 	"github.com/yldm-ai/kaji/packages/daemon/review"
 	"github.com/yldm-ai/kaji/packages/daemon/schedule"
@@ -178,6 +179,7 @@ type Daemon struct {
 	remoteDesktop *remotedesktop.Service
 	// remoteVideo serves a video session on a stream until ctx ends, nil where this daemon cannot; its tickets are apart from the tunnels'.
 	remoteVideo        func(ctx context.Context, stream io.ReadWriteCloser) error
+	videoHost          *remotevideo.Host // runs remoteVideo's workers, nil where something else serves it
 	remoteVideoTickets *nettunnel.Service
 	gauge              *placement.Gauge
 	placing            singleflight.Group
@@ -876,6 +878,9 @@ func (d *Daemon) Close() {
 	if d.remoteDesktop != nil {
 		// Gives a fitted window its place back.
 		d.remoteDesktop.StopStreams("")
+	}
+	if d.videoHost != nil {
+		d.videoHost.Close()
 	}
 	d.gitHost.Close()
 	d.deploys.Close()

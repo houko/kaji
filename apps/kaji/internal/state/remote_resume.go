@@ -30,7 +30,7 @@ type remoteResume struct {
 
 // lostStream reports whether a stream that ended with reason broke off, rather than being ended by somebody or for something that stands.
 func lostStream(reason string) bool {
-	return reason == "" || reason == client.RemoteDesktopConnectionLost || reason == protocol.RemoteDesktopViewerSilent
+	return reason == "" || reason == client.RemoteDesktopConnectionLost || reason == protocol.RemoteDesktopViewerSilent || reason == protocol.RemoteDesktopRestarts
 }
 
 // beginResume keeps the last picture on the screen and marks it as old. Why the stream ended may not be known yet: streamEnded takes that.

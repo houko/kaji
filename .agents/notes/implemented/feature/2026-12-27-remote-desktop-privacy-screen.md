@@ -11,7 +11,7 @@ While somebody controls their Mac from another device, everybody in front of it 
 - "Hide the screen at the computer" in the menu at the top right asks the host to cover its displays. nsgo-remote's privacy screen does it: black windows that captures leave out, shown only once a capture proves that it does. It is off each time the remote desktop opens.
 - Holding Esc at the Mac takes the cover off for everybody, also while the process is busy.
 - The cover belongs to the process that runs the video session (`kaji _remote-video`), not to the daemon. When that process cannot take the cover off within three seconds, since its main thread no longer answers, it ends itself. Its windows go with it, and agents and terminals go on.
-- Each session has a process and so a cover of its own. The screens stay dark until the last session that asked for it ends.
+- All sessions share one process and so one cover. The screens stay dark until the last session that asked for it ends.
 
 ## Alternatives considered
 
@@ -22,8 +22,7 @@ While somebody controls their Mac from another device, everybody in front of it 
 ## Consequences
 
 - macOS only. On other systems the host answers that it has no cover, and the view says so.
-- A stuck main thread ends the remote desktop session along with the cover.
-- A capture leaves out only the cover of its own process. While one device has the screens covered, a second device that controls the same Mac sees them black.
+- A stuck main thread ends the remote desktop sessions along with the cover. They connect again by themselves.
 
 ## Verification
 
