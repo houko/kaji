@@ -153,7 +153,6 @@ func releaseBuild(t *testing.T, commit, version string) Build {
 	t.Helper()
 	b := testBuild(t, commit)
 	b.Version = version
-	delete(b.Binaries, "windows/amd64")
 	b.Index = filepath.Join(t.TempDir(), backendrelease.Index)
 	if err := os.WriteFile(b.Index, []byte("signed"), 0o600); err != nil {
 		t.Fatal(err)
@@ -245,7 +244,7 @@ func TestUnsignedReleaseBecomesTheLatest(t *testing.T) {
 	if !strings.Contains(rel.GetBody(), "not signed for automatic updates") {
 		t.Fatalf("notes %q", rel.GetBody())
 	}
-	if len(rel.Assets) != len(releasePlatforms)+8 || slices.ContainsFunc(rel.Assets, func(a *github.ReleaseAsset) bool { return a.GetName() == backendrelease.Index }) {
+	if len(rel.Assets) != len(protocol.RolloutPlatforms)+8 || slices.ContainsFunc(rel.Assets, func(a *github.ReleaseAsset) bool { return a.GetName() == backendrelease.Index }) {
 		t.Fatalf("files %v", rel.Assets)
 	}
 }
@@ -287,6 +286,8 @@ type promoter struct {
 	fakeTarget
 	failures, calls int
 }
+
+func (p *promoter) Complete(_ context.Context, b Build) (Build, error) { return b, nil }
 
 func (p *promoter) Promote(context.Context, Build) error {
 	p.calls++
@@ -368,6 +369,8 @@ func (s *slowTarget) Upload(ctx context.Context, b Build) error {
 		return ctx.Err()
 	}
 }
+
+func (s *slowTarget) Complete(_ context.Context, b Build) (Build, error) { return b, nil }
 
 func (s *slowTarget) Promote(_ context.Context, b Build) error {
 	s.promoted = append(s.promoted, b.Commit)

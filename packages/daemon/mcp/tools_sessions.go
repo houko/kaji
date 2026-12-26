@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -339,6 +340,7 @@ func (s *Server) registerSessionTools(c *catalog) {
 			if workspaceID == "" || provider == "" {
 				return nil, nil, errors.New("remote session creation needs workspaceId and provider on the destination host")
 			}
+			createReq.Config.Labels = withDispatcher(in.Labels, c.caller)
 			res, _, err := s.remote.forward(ctx, in.ServerID, protocol.MsgCreateSessionReq, createReq)
 			return res, nil, err
 		}
@@ -738,6 +740,9 @@ func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.Crea
 		}
 		ws.ProjectID, ws.Cwd = w.ProjectID, w.Cwd
 	}
+	if c.caller != "" {
+		req.Config.Labels = withDispatcher(req.Config.Labels, c.caller)
+	}
 	resp, err := place(ctx, ws)
 	if err != nil {
 		return nil, nil, err
@@ -753,4 +758,19 @@ func (s *Server) placeSession(ctx context.Context, c *catalog, req protocol.Crea
 		out["host"], out["server_id"] = resp.Host.Name, resp.Host.ServerID
 	}
 	return jsonTextResult(out), nil, nil
+}
+
+// withDispatcher adds to the labels of a session on another host which session of this one gave it its task: that is no parent it knows.
+func withDispatcher(labels map[string]string, caller string) map[string]string {
+	out := maps.Clone(labels)
+	if out == nil {
+		out = map[string]string{}
+	}
+	host, _ := os.Hostname()
+	by := protocol.TaskDispatcher{Kind: string(protocol.ProvenanceMCPSession), HostName: host}
+	if caller != "" {
+		by.Kind, by.SessionID = protocol.TaskBySession, caller
+	}
+	out[protocol.LabelDispatchedBy] = by.Label()
+	return out
 }

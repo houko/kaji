@@ -89,6 +89,9 @@ func TestQueuedWorkSurvivesADaemonRestart(t *testing.T) {
 	if len(a)+len(b) != 1 {
 		t.Errorf("%d workspaces here and %d there, want one", len(a), len(b))
 	}
+	if records, err := here.store.OwnTaskRecords(here.ServerID()); err != nil || len(records) != 1 || records[0].Status == protocol.TaskFailed {
+		t.Errorf("task records %+v, %v, want one that did not fail", records, err)
+	}
 }
 
 // The daemon of the chosen host is replaced while it makes the worktree. The work goes on there, without the client having to do anything.
