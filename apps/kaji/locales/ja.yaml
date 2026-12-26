@@ -4949,6 +4949,14 @@ shortcutScopeReview:
   message: レビュー
 shortcutScopeDispatch:
   message: ディスパッチバー
+windowPicture:
+  message: "手前のウインドウの画像を添付"
+windowPictureNone:
+  message: "画像にできるウインドウが手前にありません"
+windowPictureRefused:
+  message: "Kaji はまだほかのアプリのウインドウを見られません。システム設定で許可してから、Kaji を開き直してください。"
+windowPictureAllow:
+  message: "許可"
 quickTask:
   message: "クイックタスク"
 shortcutScopeSystem:

@@ -4949,6 +4949,14 @@ shortcutScopeReview:
   message: 审阅
 shortcutScopeDispatch:
   message: 派发栏
+windowPicture:
+  message: "附上最前面窗口的截图"
+windowPictureNone:
+  message: "最前面没有可以截图的窗口"
+windowPictureRefused:
+  message: "Kaji 还不能看到其他应用的窗口。请在系统设置中允许，然后重新打开 Kaji。"
+windowPictureAllow:
+  message: "允许"
 quickTask:
   message: "快速任务"
 shortcutScopeSystem:
