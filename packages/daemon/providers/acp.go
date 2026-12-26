@@ -272,6 +272,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	// 2. Open or resume ACP session
 	providerSessionID := ""
 	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
+		var refused error
 		replaying.Store(true)
 		for _, method := range acpResumeMethods(initRaw) {
 			raw, err := call(method, map[string]any{
@@ -280,6 +281,9 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 				"mcpServers": mcpList,
 			})
 			if err != nil {
+				if !acpUnknownMethod(err) {
+					refused = err
+				}
 				continue
 			}
 			providerSessionID = req.Resume.ProviderSessionID
@@ -289,6 +293,15 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 			break
 		}
 		replaying.Store(false)
+		// An agent that cannot reopen sessions at all starts a new one below.
+		if providerSessionID == "" && refused != nil && acpCanReload(initRaw) {
+			err := exitError(refused)
+			stop()
+			if acpLostSession(refused) {
+				err = &SessionLostError{Message: refused.Error()}
+			}
+			return result, err
+		}
 	}
 	if providerSessionID == "" {
 		raw, err := call("session/new", map[string]any{

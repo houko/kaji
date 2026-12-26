@@ -60,6 +60,8 @@ func (m *Manager) runProviderTurn(ctx context.Context, la *liveSession, prov pro
 	var undelivered []string
 	var spent *protocol.SessionUsage
 	attempt, total := 0, 0
+	// said records that any try of the turn produced something.
+	said := false
 	for {
 		sink.tryOutput.Store(false)
 		sink.tryProgress.Store(false)
@@ -71,9 +73,16 @@ func (m *Manager) runProviderTurn(ctx context.Context, la *liveSession, prov pro
 		missed := res.Undelivered
 		undelivered = append(undelivered, missed...)
 		res.Undelivered = undelivered
+		said = said || output
 		res.Usage = addTokens(res.Usage, spent)
 		if sink.tryProgress.Load() {
 			attempt = 0
+		}
+		if !output && ctx.Err() == nil && req.Resume != nil && lostSession(err) && m.startOver(la, sink, &req, said) {
+			addMissed(&req, missed)
+			// The worker must let go of the turn before it can start again.
+			res.Settled()
+			continue
 		}
 		if err == nil || ctx.Err() != nil || attempt >= retries || total >= retries*turnRetryTotal || !m.passingFailure(la, err) {
 			return res, err
@@ -88,9 +97,7 @@ func (m *Manager) runProviderTurn(ctx context.Context, la *liveSession, prov pro
 			}
 			req.Prompt, req.Attachments = turnRetryPrompt, nil
 		}
-		if len(missed) > 0 {
-			req.Prompt += "\n\n" + strings.Join(missed, "\n\n")
-		}
+		addMissed(&req, missed)
 		attempt++
 		total++
 		spent = res.Usage
@@ -100,6 +107,13 @@ func (m *Manager) runProviderTurn(ctx context.Context, la *liveSession, prov pro
 		if !m.waitToRetry(ctx, la, sink, req.Resume, attempt, retries, err) {
 			return res, context.Canceled
 		}
+	}
+}
+
+// addMissed puts steered messages a try did not take behind the prompt of the next one.
+func addMissed(req *providers.TurnRequest, missed []string) {
+	if len(missed) > 0 {
+		req.Prompt += "\n\n" + strings.Join(missed, "\n\n")
 	}
 }
 

@@ -543,6 +543,7 @@ const (
 	chatHistoryResumed
 	chatHistoryContinued
 	chatHistoryCompacted
+	chatHistoryLost
 )
 
 func chatHistoryHeader(kind chatHistoryKind, sourceTitle, sourceCwd string) string {
@@ -560,6 +561,8 @@ func chatHistoryHeader(kind chatHistoryKind, sourceTitle, sourceCwd string) stri
 		lines = append(lines, "Chat history of this conversation so far. It moved here from another Kaji host together with its uncommitted code; continue where it left off.")
 	case chatHistoryCompacted:
 		lines = append(lines, "Chat history of this conversation so far. Its previous session grew too long for the context window, so this new session starts from this history; continue where it left off.")
+	case chatHistoryLost:
+		lines = append(lines, "Chat history of this conversation so far. Its previous session is no longer available, so this new session starts from this history; continue where it left off.")
 	default:
 		lines = append(lines, "Chat history of this conversation so far.")
 	}

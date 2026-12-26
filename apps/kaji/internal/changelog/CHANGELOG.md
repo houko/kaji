@@ -40,6 +40,8 @@ Agents you manage are now called sessions.
 - The daemon copies its database once a day while it changes, and `kaji daemon backup` lists, makes and restores copies.
 - `kaji session export` prints a whole conversation as Markdown or JSON.
 - A session whose model service is overloaded or whose connection drops waits a moment and goes on by itself instead of stopping with an error.
+- A session whose agent has deleted or lost its copy of the conversation goes on in a new one that starts with the chat history, instead of failing or forgetting everything.
+- A Claude Code turn whose login, model or credit is refused now ends as failed, with the reason, instead of looking finished.
 - A name, label or archive that you change while Kaji sets a base branch, adopts an arena winner or restores a worktree is kept.
 - A picture you attach reaches Kaji Agent, Gemini CLI, Pi and other agents as a picture instead of a file name, and a photo taken upright reaches every agent upright.
 - Select text in an open file or a rendered Markdown document and press Quote to add it to your message, with the path and lines it came from.
@@ -83,6 +85,7 @@ Agents you manage are now called sessions.
 - One daemon can be the control center of your computers: it reports sessions that finish, fail or need an answer to a webhook, sends a regular digest, and `kaji control` gives each task to one session only.
 - Icon buttons ease into their hover and pressed colors like the other buttons again.
 - Remote desktop also shows and operates the Android phones, tablets and emulators attached to the computer, and so can sessions that may use it.
+- On a Mac with Xcode, remote desktop and the sessions that may use it also show and operate the iOS simulators that run.
 
 ## 0.1.1 - 2026-12-25
 

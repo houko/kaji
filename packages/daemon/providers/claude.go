@@ -4,6 +4,7 @@ package providers
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -148,6 +149,8 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 
 	var result TurnResult
 	var lastText strings.Builder
+	// failure is what an error result says; Claude Code then exits without a word on stderr.
+	failure := ""
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for scanner.Scan() {
@@ -210,6 +213,9 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 				}
 			}
 		case "result":
+			if isErr, _ := ev["is_error"].(bool); isErr {
+				failure, _ = ev["result"].(string)
+			}
 			if cost, ok := ev["total_cost_usd"].(float64); ok {
 				u := protocol.SessionUsage{TotalCostUSD: cost}
 				claudeResultUsage(ev, &u)
@@ -221,10 +227,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 
 	result.LastText = lastText.String()
 	if err := cmd.Wait(); err != nil {
-		msg := strings.TrimSpace(stderrBuf.String())
-		if msg == "" {
-			msg = err.Error()
-		}
+		msg := cmp.Or(strings.TrimSpace(stderrBuf.String()), strings.TrimSpace(failure), err.Error())
 		return result, claudeExitError(msg)
 	}
 	return result, nil
@@ -233,8 +236,11 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 // claudeRootHint names the ways past Claude Code's refusal to skip permissions as root. Kaji does not set IS_SANDBOX itself: only the user knows whether the machine is disposable.
 const claudeRootHint = "Run the daemon as a non-root user or, in a disposable VM only, set IS_SANDBOX=1: `kaji run --env IS_SANDBOX=1` for one session, or `env` under `providers.claude` in config.yaml and `kaji daemon reload` for all."
 
-// claudeExitError reports a Claude process that ended with msg, adding what to do when it refused full access because it runs as root.
+// claudeExitError reports a Claude process that ended with msg, adding what to do when it refused full access because it runs as root. A refused --resume is a SessionLostError.
 func claudeExitError(msg string) error {
+	if strings.Contains(msg, claudeSessionMissing) {
+		return &SessionLostError{Message: msg}
+	}
 	if strings.Contains(msg, "--dangerously-skip-permissions") && strings.Contains(msg, "root") {
 		return fmt.Errorf("claude exited with error: %s. %s", strings.TrimRight(msg, "."), claudeRootHint)
 	}

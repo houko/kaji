@@ -139,6 +139,9 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	args = append(args, piModelRoleArgs(req.Options)...)
 	rpcTimeout := time.Duration(optionInt(req.Options, "rpcTimeoutMs")) * time.Millisecond
 	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
+		if err := piLostSession(req); err != nil {
+			return TurnResult{}, err
+		}
 		args = append(args, "--session", req.Resume.ProviderSessionID)
 	}
 	if req.SystemPrompt != "" {
@@ -460,7 +463,10 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	}()
 
 	exitError := func(err error) error {
-		return harnessExitError(ctx, p.spec.Label, err, cmd, readDone, &stderrBuf)
+		if err = harnessExitError(ctx, p.spec.Label, err, cmd, readDone, &stderrBuf); err != nil && strings.Contains(err.Error(), piSessionMissing) {
+			return &SessionLostError{Message: err.Error()}
+		}
+		return err
 	}
 
 	// 1. Query session state so we record sessionId / sessionFile immediately.

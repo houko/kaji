@@ -1616,6 +1616,8 @@ compactionCanceled:
   message: 已取消压缩
 compactionHandoff:
   message: 已用对话记录开始新会话
+compactionSessionLost:
+  message: 智能体那边已没有这段对话的记录。
 compactUnsupportedTitle:
   message: 此提供方不支持原生压缩
 compactUnsupportedMessage:

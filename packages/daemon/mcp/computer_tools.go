@@ -104,7 +104,7 @@ func (s *Server) registerComputerTools(c *catalog) {
 
 	addTool(c, group, &sdkmcp.Tool{
 		Name:        "computer_displays",
-		Description: "List this computer's displays: ID, size, position and which is primary, and the Android phones, tablets and emulators attached to it, each as a display of its own. The other computer_* tools take a displayId; the primary display is used when it is omitted.",
+		Description: "List this computer's displays: ID, size, position and which is primary, and the Android phones, tablets and emulators attached to it and the iOS simulators that run on it, each as a display of its own. The other computer_* tools take a displayId; the primary display is used when it is omitted.",
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, _ computerDisplaysInput) (*sdkmcp.CallToolResult, any, error) {
 		if ct == nil {
 			return fail(remotedesktop.ErrSessionsDisabled)

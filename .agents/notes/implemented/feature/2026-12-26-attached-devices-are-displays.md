@@ -28,7 +28,7 @@ Every Android device and emulator that `adb` reaches on the daemon's computer is
 - The picture is as fast as `screencap`: several frames a second on an emulator, about two on an older phone over USB 2.
 - `adb` types plain ASCII only, so other text is refused with a message.
 - Listing the devices starts adb's own server when it does not run yet. This happens only when someone opens the remote desktop or its settings, or a session uses the computer tools.
-- iOS simulators are not covered: they need Xcode's private frameworks, which belong in a process of their own.
+- iOS simulators need Xcode's private frameworks; [their own note](2026-12-26-ios-simulators-are-displays.md) covers them.
 
 ## Verification
 
