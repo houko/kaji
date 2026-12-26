@@ -44,3 +44,20 @@ func TestPhoneNodes(t *testing.T) {
 	}
 	app.Screenshot("nodes/phone")
 }
+
+// A computer that turns tasks away for its taints names them.
+func TestPlacementWordsNameTaintsAndLabels(t *testing.T) {
+	_, s := startHosts(t, nil, func(*core.Scope, *state.AppState) core.Node { return core.View{} })
+	load := &protocol.HostLoad{Caps: protocol.PlacementConfig{Taints: []string{"ci", "team=web"}}}
+	for reason, want := range map[string]string{
+		protocol.PlacementTaint:  "Only tasks that tolerate the taints ci, team=web",
+		protocol.PlacementLabels: "No automatic tasks: lacks a label the task needs",
+	} {
+		got := core.Untracked(s.Scope, func() string {
+			return placementWords(s.Scope, protocol.PlacementHost{Reason: reason, Load: load})
+		})
+		if got != want {
+			t.Errorf("%s reads %q, want %q", reason, got, want)
+		}
+	}
+}

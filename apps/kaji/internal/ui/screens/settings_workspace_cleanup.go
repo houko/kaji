@@ -97,6 +97,9 @@ func workspaceCleanupRuleRows(cx *core.Scope, testPrefix string, rules func() pr
 		toggle("arena-lanes", func() string { return locales.SettingsCleanupArenaLanes(cx) }, nil,
 			func(r protocol.WorkspaceCleanupRules) bool { return r.FinishedArenaLanes },
 			func(r *protocol.WorkspaceCleanupRules, v bool) { r.FinishedArenaLanes = v }),
+		toggle("swarm-workers", func() string { return locales.SettingsCleanupSwarmWorkers(cx) }, func() string { return locales.SettingsCleanupSwarmWorkersDetail(cx) },
+			func(r protocol.WorkspaceCleanupRules) bool { return r.FinishedSwarmWorkers },
+			func(r *protocol.WorkspaceCleanupRules, v bool) { r.FinishedSwarmWorkers = v }),
 		item("keep-when", motion.FormRow{
 			TitleFunc: func() string { return locales.SettingsCleanupKeepWhen(cx) },
 			Control: motion.Select[protocol.WorkspaceCleanupKeepWhen]{

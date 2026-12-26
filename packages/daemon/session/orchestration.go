@@ -87,6 +87,8 @@ type orchestration struct {
 	followLimit  time.Duration
 	// ownTurnGrace is the constant of that name, shorter in tests.
 	ownTurnGrace time.Duration
+	// retryDelay is the constant swarmRetryDelay, shorter in tests.
+	retryDelay time.Duration
 	// questions holds open ask_parent questions by ID; questionTimers their deadlines.
 	questions      map[string]store.ParentQuestion
 	questionTimers map[string]*time.Timer
@@ -112,6 +114,7 @@ func newOrchestration() *orchestration {
 		following:    make(map[string]bool),
 		swarms:       make(map[string]store.Swarm),
 		remotePoll:   remotePollInterval,
+		retryDelay:   swarmRetryDelay,
 
 		ownTurnGrace:      ownTurnGrace,
 		waitCheckInterval: waitCheckInterval,
@@ -733,7 +736,7 @@ func (o *orchestration) deleteSubLocked(id string) {
 
 // ---- finish subscriptions ----
 
-// SubscribeFinish records that caller wants a message when child finishes, errors, needs permission or is closed, and returns the subscription ID. It replaces an earlier subscription for the same pair.
+// SubscribeFinish records that caller wants a message when child finishes, errors, needs permission or is closed, and returns the subscription ID. It replaces an earlier subscription for the same pair, except that a swarm worker keeps the one with its task.
 func (m *Manager) SubscribeFinish(callerID, childID string) string {
 	if callerID == "" || childID == "" || callerID == childID {
 		return ""
@@ -744,6 +747,14 @@ func (m *Manager) SubscribeFinish(callerID, childID string) string {
 	for i := len(ids) - 1; i >= 0; i-- {
 		id := ids[i]
 		sub := m.orch.subs[id]
+		if sub.CallerSessionID == callerID && !sub.Done && cmp.Or(sub.Queued, sub.Task) != nil {
+			sub.FollowingSince, sub.ReportedTurnID = nil, ""
+			m.stopFollowTimerLocked(id)
+			m.orch.putSubLocked(sub)
+			m.orch.mu.Unlock()
+			_ = m.store.SaveFinishSubscription(sub)
+			return id
+		}
 		if sub.CallerSessionID == callerID {
 			// More work for a gathered child keeps its group waiting for it.
 			groupID = sub.GroupID
@@ -840,6 +851,7 @@ func (m *Manager) stopFollowTimerLocked(id string) {
 func (m *Manager) UnsubscribeFinish(callerID, childID string) {
 	for _, sub := range m.FinishSubscriptions(callerID) {
 		if sub.ChildSessionID == childID && !sub.Done {
+			m.NoteSwarmTask(sub, protocol.SwarmTaskCanceled, "The session that started it stopped it.")
 			m.dropSubscription(sub.ID)
 		}
 	}
@@ -847,7 +859,8 @@ func (m *Manager) UnsubscribeFinish(callerID, childID string) {
 
 // AbortFor is Abort on behalf of callerID, which needs no message about the end it causes. Stopping a session between two turns does not end its work, so the caller keeps following that one.
 func (m *Manager) AbortFor(callerID, sessionID string) error {
-	if snap, ok := m.Get(sessionID); ok && callerID != "" && snap.ActiveTurnID != "" {
+	waits := slices.ContainsFunc(m.subsForChild(sessionID), func(s store.FinishSubscription) bool { return s.Queued != nil })
+	if snap, ok := m.Get(sessionID); ok && callerID != "" && (snap.ActiveTurnID != "" || waits) {
 		m.UnsubscribeFinish(callerID, sessionID)
 	}
 	return m.Abort(sessionID)
@@ -930,6 +943,8 @@ type finishNotice struct {
 	lastReply string
 	// work says where the commits of a swarm worker are.
 	work string
+	// retries is how often the child went on after an error before this one.
+	retries int
 }
 
 // notifyFinishSettled runs when a child's turn ends. Each turn end reports at once; when queued work will start the child's next turn, the notice says so and the subscription follows the child until it settles or FollowLimit passes. followers are the subscriptions there were as the child read as settled: whoever saw that and gave the child more work subscribed to the end of that work, not to this one.
@@ -941,10 +956,16 @@ func (m *Manager) notifyFinishSettled(child protocol.SessionSnapshot, followers 
 		if !slices.ContainsFunc(followers, func(f store.FinishSubscription) bool { return f.ID == sub.ID }) {
 			continue
 		}
+		if sub.Queued != nil {
+			// It waits for its next attempt; the turn that ended was none of its work.
+			continue
+		}
 		switch {
-		case errors.Is(turnErr, context.Canceled) && pendingWork:
-			// The turn was replaced by queued work (an interrupt); keep watching silently.
+		case errors.Is(turnErr, context.Canceled) && (pendingWork || (sub.Task != nil && m.inLaterTurn(child.ID, turnID))):
+			// The turn was replaced by other work (an interrupt); keep watching silently.
 			m.startFollowing(sub)
+		case errors.Is(turnErr, context.Canceled) && m.requeuePaused(sub, turnID), turnErr != nil && !errors.Is(turnErr, context.Canceled) && m.retryWorker(sub, child, turnID, turnErr):
+			// The worker goes on later, so its end is no news yet.
 		case errors.Is(turnErr, context.Canceled):
 			m.endSubscription(sub, child, finishNotice{reason: "was canceled", event: protocol.SessionNotificationErrored}, turnID)
 		case turnErr != nil:
@@ -952,11 +973,7 @@ func (m *Manager) notifyFinishSettled(child protocol.SessionSnapshot, followers 
 		case heldAt(child, turnID) != nil:
 			// The child stopped for its cost cap or budget; its next turn waits until the limit is raised.
 			held := heldAt(child, turnID)
-			reason := "stopped: it used up its budget"
-			if held.Kind == protocol.LimitCostCap {
-				reason = "stopped: it reached its cost cap"
-			}
-			m.endSubscription(sub, child, finishNotice{reason: reason, event: protocol.SessionNotificationFinished, held: held}, turnID)
+			m.endSubscription(sub, child, finishNotice{reason: heldReason(held), event: protocol.SessionNotificationFinished, held: held}, turnID)
 		case pendingWork:
 			m.startFollowing(sub)
 			if sub.GroupID == "" {
@@ -1017,6 +1034,13 @@ func (m *Manager) reportSettled(sessionID string) {
 	}
 }
 
+func heldReason(held *protocol.TurnLimit) string {
+	if held.Kind == protocol.LimitCostCap {
+		return "stopped: it reached its cost cap"
+	}
+	return "stopped: it used up its budget"
+}
+
 // heldAt returns the cost cap or budget that the child's turn turnID ended in, or nil.
 func heldAt(child protocol.SessionSnapshot, turnID string) *protocol.TurnLimit {
 	if child.Limits == nil || !child.Limits.Stop.Holds() || child.Limits.Stop.TurnID != turnID {
@@ -1057,6 +1081,10 @@ func (m *Manager) notifyFinishClosed(child protocol.SessionSnapshot) {
 }
 
 func (m *Manager) startFollowing(sub store.FinishSubscription) {
+	if sub.Pausing != nil {
+		// The turn that was to stop is over, and the worker has something else to go on with.
+		m.keepSwarmWorker(sub.ChildSessionID)
+	}
 	if sub.FollowingSince != nil {
 		return
 	}
@@ -1094,7 +1122,7 @@ func (m *Manager) followLimitReached(subID string) {
 	sub, ok := m.orch.subs[subID]
 	delete(m.orch.timers, subID)
 	m.orch.mu.Unlock()
-	if !ok {
+	if !ok || sub.FollowingSince == nil {
 		return
 	}
 	child, ok := m.Get(sub.ChildSessionID)
@@ -1139,6 +1167,9 @@ func formatFinishNotificationBody(child protocol.SessionSnapshot, n finishNotice
 	sections := []string{fmt.Sprintf("Session %s (%s) %s.", child.ID, child.Title, n.reason)}
 	if n.reason == "errored" && child.LastError != "" {
 		sections = append(sections, "Error: "+child.LastError)
+	}
+	if n.retries > 0 {
+		sections = append(sections, fmt.Sprintf("Kaji tried it %d times.", n.retries+1))
 	}
 	if n.pendingWork {
 		sections = append(sections, "It still has queued messages. You will be notified again when it settles, errors, or needs permission.")
