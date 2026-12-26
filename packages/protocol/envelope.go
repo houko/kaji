@@ -155,6 +155,8 @@ type ServerFeatures struct {
 	TranslateReplies bool `json:"translateReplies,omitempty"`
 	// SwarmStatus advertises swarm.status.request and swarm.events.request.
 	SwarmStatus bool `json:"swarmStatus,omitempty"`
+	// McpDirectory advertises mcp_directory.search.request.
+	McpDirectory bool `json:"mcpDirectory,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.

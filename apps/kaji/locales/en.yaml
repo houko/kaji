@@ -2775,6 +2775,30 @@ mcpTesting:
   message: "Testing…"
 mcpWorks:
   message: "{count, plural, one {Works, # tool} other {Works, # tools}}"
+mcpFind:
+  message: "Find in the MCP directory"
+mcpFindPlaceholder:
+  message: "Name of a service or a publisher"
+mcpFindSource:
+  message: "Searches registry.modelcontextprotocol.io, where anyone can publish. Add only servers whose publisher you trust."
+mcpFindShort:
+  message: "Enter at least {count} characters"
+mcpFindNone:
+  message: "No server with this name"
+mcpFindUse:
+  message: "Set up"
+mcpFindUnsupported:
+  message: "Can't be set up from here"
+mcpFindDeprecated:
+  message: "Deprecated"
+mcpFindFrom:
+  message: "{title}, published as {name}"
+mcpInputOptional:
+  message: "{name} (optional)"
+mcpInputMissing:
+  message: "Enter a value for {name}"
+mcpInputSecret:
+  message: "Value, or $'{NAME}' for a secret you have"
 secretsTitle:
   message: Secrets
 secretsSubtitle:

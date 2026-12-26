@@ -21,7 +21,7 @@ import (
 // NewMcpCmd manages the MCP servers all sessions of the daemon, or of one project, get.
 func NewMcpCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "mcp", Short: "Manage the MCP servers that all sessions get, whatever their agent"}
-	cmd.AddCommand(newMcpLsCmd(), newMcpAddCmd(), newMcpImportCmd(), newMcpRmCmd(), newMcpTestCmd(), newMcpLoginCmd(), newMcpLogoutCmd(), newMcpSwitchCmd("enable", "Turn a server on again", false), newMcpSwitchCmd("disable", "Turn a server off without removing it", true))
+	cmd.AddCommand(newMcpLsCmd(), newMcpSearchCmd(), newMcpAddCmd(), newMcpImportCmd(), newMcpRmCmd(), newMcpTestCmd(), newMcpLoginCmd(), newMcpLogoutCmd(), newMcpSwitchCmd("enable", "Turn a server on again", false), newMcpSwitchCmd("disable", "Turn a server off without removing it", true))
 	return cmd
 }
 
@@ -95,6 +95,50 @@ func newMcpLsCmd() *cobra.Command {
 	}
 	scope.register(cmd)
 	return cmd
+}
+
+func newMcpSearchCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "search <text>",
+		Short: "Find servers in the official MCP registry by a part of their name",
+		Long:  "Find servers in the official MCP registry, registry.modelcontextprotocol.io, by a part of their name. The daemon sends it the text and nothing else.\n\nAnybody can publish a server there: SERVER starts with who did. Nothing is installed. Add a server with kaji mcp add, with values of your own for each {name}, and keep credentials in kaji secret set.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				if !cl.ServerInfo().Features.McpDirectory {
+					return errors.New("this daemon does not search the MCP registry: update it")
+				}
+				res, err := cl.SearchMcpDirectory(ctx, args[0], "")
+				if err != nil {
+					return err
+				}
+				names := make([]string, len(res.Entries))
+				for i, e := range res.Entries {
+					names[i] = e.Name
+				}
+				cmdutil.PrintOutputIDs(res.Entries, names, func() {
+					var rows [][]string
+					for _, e := range res.Entries {
+						version := e.Version
+						if e.Deprecated {
+							version += " (deprecated)"
+						}
+						if len(e.Options) == 0 {
+							rows = append(rows, []string{e.Name, version, "cannot be used with kaji"})
+						}
+						for _, o := range e.Options {
+							rows = append(rows, []string{e.Name, version, cmdutil.OneLine(mcpTarget(o.Config), 120)})
+						}
+					}
+					cmdutil.PrintTable([]string{"SERVER", "VERSION", "COMMAND OR URL"}, rows)
+					if res.NextCursor != "" {
+						fmt.Println("There are more servers: search for a longer part of the name")
+					}
+				})
+				return nil
+			})
+		},
+	}
 }
 
 func newMcpAddCmd() *cobra.Command {

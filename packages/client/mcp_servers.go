@@ -105,6 +105,13 @@ func (c *Client) SignInMcpServer(ctx context.Context, srv protocol.SharedMcpServ
 	}
 }
 
+// SearchMcpDirectory looks for MCP servers in the official registry, by a part of their name. cursor is NextCursor of the page before, or empty.
+func (c *Client) SearchMcpDirectory(ctx context.Context, query, cursor string) (protocol.McpDirectorySearchResponse, error) {
+	var out protocol.McpDirectorySearchResponse
+	err := c.Call(ctx, protocol.MsgMcpDirectorySearchReq, protocol.McpDirectorySearchRequest{Query: query, Cursor: cursor}, &out)
+	return out, err
+}
+
 // SignOutMcpServer drops the daemon's sign-in to a server.
 func (c *Client) SignOutMcpServer(ctx context.Context, srv protocol.SharedMcpServer) error {
 	return c.Call(ctx, protocol.MsgMcpSignOutReq, protocol.McpSignOutRequest{Scope: srv.Scope, ScopeID: srv.ScopeID, Name: srv.Name}, nil)
