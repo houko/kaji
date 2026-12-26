@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- In the remote desktop on a phone, a button gives the window in front on your Mac the shape of the phone's screen and shows it alone, large enough to read; it gets its place back afterwards.
 - Computers can carry labels and taints that decide which automatic work they get, swarm tasks can ask for CPU, memory and priority, failed swarm workers try again by themselves, `kaji swarm status` and `kaji swarm events` show what happens, and workspace cleanup can remove the worktrees of finished workers.
 - Add project > GitHub signs a computer in to GitHub, lists and searches your repositories and imports one into a folder that Kaji chooses; `kaji project import`, `repos` and `github login` do the same on the command line, and `kaji project sync` brings a project to another connected computer.
 - The button at the top right of a workspace offers only what delivers the work: a waiting request is answered in its card, which Command+G or Ctrl+G goes to, and a running session is stopped from the message box.
