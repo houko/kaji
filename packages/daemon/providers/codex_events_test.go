@@ -39,7 +39,7 @@ func (s *rowSink) OnToolCallUpdate(callID string, status protocol.ToolCallStatus
 }
 
 // codexTurn runs a turn on a fake app-server that answers turn/start with events; each later element of replies follows an answer from Kaji.
-func codexTurn(t *testing.T, sink EventSink, ask func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error), replies ...string) TurnResult {
+func runCodexTurn(t *testing.T, sink EventSink, ask func(context.Context, protocol.SessionPermissionRequest) (protocol.PermissionDecision, error), replies ...string) TurnResult {
 	t.Helper()
 	replies[0] = `{"jsonrpc":"2.0","id":"3","result":{"turn":{"id":"tu"}}}` + "\n" + replies[0]
 	replies[len(replies)-1] += "\n" + `{"method":"turn/completed","params":{"threadId":"th","turn":{"id":"tu","status":"completed"}}}`
@@ -59,7 +59,7 @@ func codexTurn(t *testing.T, sink EventSink, ask func(context.Context, protocol.
 // The app-server reports the threads of sub-agents on the same connection. They neither end the turn nor speak in it.
 func TestCodexSubAgentLeavesTheTurnAlone(t *testing.T) {
 	sink := newRowSink()
-	res := codexTurn(t, sink, nil, `{"method":"thread/started","params":{"thread":{"id":"child","parentThreadId":"th"}}}
+	res := runCodexTurn(t, sink, nil, `{"method":"thread/started","params":{"thread":{"id":"child","parentThreadId":"th"}}}
 {"method":"turn/started","params":{"threadId":"child","turn":{"id":"ctu"}}}
 {"method":"item/agentMessage/delta","params":{"threadId":"child","turnId":"ctu","itemId":"cm","delta":"child answer"}}
 {"method":"item/completed","params":{"threadId":"child","turnId":"ctu","item":{"type":"commandExecution","id":"cc","command":"ls","status":"completed","exitCode":0}}}
@@ -72,7 +72,7 @@ func TestCodexSubAgentLeavesTheTurnAlone(t *testing.T) {
 
 func TestCodexToolRowsSayWhatHappened(t *testing.T) {
 	sink := newRowSink()
-	codexTurn(t, sink, nil, `{"method":"item/completed","params":{"threadId":"th","item":{"type":"fileChange","id":"edit","status":"completed","changes":[{"path":"/w/a.go","kind":{"type":"add"},"diff":"x"},{"path":"/w/b.go","kind":{"type":"update","move_path":"/w/c.go"},"diff":"x"}]}}}
+	runCodexTurn(t, sink, nil, `{"method":"item/completed","params":{"threadId":"th","item":{"type":"fileChange","id":"edit","status":"completed","changes":[{"path":"/w/a.go","kind":{"type":"add"},"diff":"x"},{"path":"/w/b.go","kind":{"type":"update","move_path":"/w/c.go"},"diff":"x"}]}}}
 {"method":"item/completed","params":{"threadId":"th","item":{"type":"fileChange","id":"refused","status":"declined","changes":[{"path":"/w/a.go","kind":{"type":"add"},"diff":"x"}]}}}
 {"method":"item/completed","params":{"threadId":"th","item":{"type":"commandExecution","id":"denied","command":"rm x","status":"declined","exitCode":null}}}
 {"method":"item/completed","params":{"threadId":"th","item":{"type":"mcpToolCall","id":"mcp","server":"docs","tool":"find","arguments":{"q":"go"},"status":"completed","result":{"content":[{"type":"text","text":"found"}]},"error":null}}}
@@ -96,7 +96,7 @@ func TestCodexToolRowsSayWhatHappened(t *testing.T) {
 // The approval request of a file change only names the item, whose files were announced before it.
 func TestCodexFileApprovalNamesTheFiles(t *testing.T) {
 	var asked protocol.SessionPermissionRequest
-	codexTurn(t, newRowSink(), func(_ context.Context, r protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
+	runCodexTurn(t, newRowSink(), func(_ context.Context, r protocol.SessionPermissionRequest) (protocol.PermissionDecision, error) {
 		asked = r
 		return protocol.PermissionDeny, nil
 	}, `{"method":"item/started","params":{"threadId":"th","item":{"type":"fileChange","id":"edit","status":"inProgress","changes":[{"path":"/w/a.go","kind":{"type":"update","move_path":"/elsewhere/a.go"},"diff":"x"}]}}}
@@ -115,7 +115,7 @@ func TestCodexFileApprovalNamesTheFiles(t *testing.T) {
 
 // A model that does not stream sends its messages whole, each of them.
 func TestCodexMessagesWithoutDeltas(t *testing.T) {
-	res := codexTurn(t, newRowSink(), nil, `{"method":"item/started","params":{"threadId":"th","item":{"type":"agentMessage","id":"m1","text":""}}}
+	res := runCodexTurn(t, newRowSink(), nil, `{"method":"item/started","params":{"threadId":"th","item":{"type":"agentMessage","id":"m1","text":""}}}
 {"method":"item/agentMessage/delta","params":{"threadId":"th","itemId":"m1","delta":"one."}}
 {"method":"item/completed","params":{"threadId":"th","item":{"type":"agentMessage","id":"m1","text":"one."}}}
 {"method":"item/started","params":{"threadId":"th","item":{"type":"agentMessage","id":"m2","text":""}}}
@@ -127,7 +127,7 @@ func TestCodexMessagesWithoutDeltas(t *testing.T) {
 
 func TestCodexPlanStatus(t *testing.T) {
 	sink := newRowSink()
-	codexTurn(t, sink, nil, `{"method":"turn/plan/updated","params":{"threadId":"th","turnId":"tu","plan":[{"step":"a","status":"completed"},{"step":"b","status":"inProgress"},{"step":"c","status":"pending"}]}}`)
+	runCodexTurn(t, sink, nil, `{"method":"turn/plan/updated","params":{"threadId":"th","turnId":"tu","plan":[{"step":"a","status":"completed"},{"step":"b","status":"inProgress"},{"step":"c","status":"pending"}]}}`)
 	var got []string
 	for _, td := range sink.todos {
 		got = append(got, td.Status)

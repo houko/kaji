@@ -57,6 +57,12 @@ func deployPlace(cx *core.Scope, app *state.AppState, place state.DeployPlace) c
 	project := core.NewResource(cx, func() (deployFileKey, bool) { return key.Get(), !refused() }, func(ctx context.Context, _ deployFileKey, _ core.ResourceInfo) (protocol.DeployProject, error) {
 		return deploys.Project(ctx, place)
 	})
+	// The daemon goes on with a deploy while the app is closed, and others deploy as well.
+	cx.Effect(func() {
+		if p, read := project.Get(); read && p.Found && project.Err() == nil && !project.Loading() {
+			cx.Untrack(func() { deploys.Follow(place, p) })
+		}
+	})
 	// A target that is another one by now has to be picked again: its name alone does not say where the credentials go.
 	cx.Effect(func() {
 		p, read := project.Get()
