@@ -11,6 +11,8 @@ Agents you manage are now called sessions.
 - On macOS and Linux, the `kaji` command in `~/.local/bin` becomes the daemon's version each time the daemon is updated or starts, `kaji --version` works, and when the versions still differ one line says which command makes them the same.
 - The control center reports a session that has waited 10 minutes for an answer, shows how long each one waits, tells when a pull request is merged, and no longer reports short changes of a computer's load or a digest without news.
 - A computer you connect on one of your computers is now known to all of them, and removing it removes it from all of them; computers that need a password stay where you added them.
+- A swarm now has a budget, $10 and 120 minutes unless you change it in Settings > Models & permissions > Limits: when it is used up its workers stop and the conversation says why, and `kaji swarm status` shows what was used.
+- The pointer of a painter that was stopped leaves the shared canvas at once instead of finishing its strokes.
 - The recap of a session you come back to begins with what you asked for in the first place.
 - Text selected in a terminal can be quoted in your message, from the terminal's menu or with the Quote button.
 - Each cloud provider has its own daily budget, 30 USD unless you change it, which `kaji cloud list` shows; Google Cloud nodes now show their price for small shared-core machines too, start in Tokyo by default and can use images of your own.

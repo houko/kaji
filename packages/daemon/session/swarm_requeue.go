@@ -124,6 +124,8 @@ func (m *Manager) cancelWaitingWorker(sessionID string) {
 func (m *Manager) noteSwarmEnd(sub store.FinishSubscription, child protocol.SessionSnapshot, n finishNotice) {
 	kind, detail := protocol.SwarmTaskFinished, "It "+n.reason
 	switch {
+	case n.budget != nil:
+		kind, detail = protocol.SwarmTaskStopped, n.budget.Text()
 	case n.event == protocol.SessionNotificationClosed || n.reason == "was canceled":
 		kind = protocol.SwarmTaskCanceled
 	case n.event == protocol.SessionNotificationErrored:
@@ -174,7 +176,7 @@ func (m *Manager) retriesLeft(sub store.FinishSubscription) bool {
 	if sw.Retries != nil {
 		most = *sw.Retries
 	}
-	return ok && sub.Retries < most
+	return ok && sw.Stop == nil && sub.Retries < most
 }
 
 // retryWorker puts a worker that failed back into the queue. False leaves its end to the caller. turnID is the turn that failed, "" when it is not known.
@@ -212,8 +214,8 @@ func (m *Manager) requeueWorker(sub store.FinishSubscription, turnID string, kin
 	}
 	m.orch.mu.Lock()
 	cur, ok := m.orch.subs[sub.ID]
-	_, known := m.orch.swarms[cur.GroupID]
-	if !ok || !known || cur.Done || cur.Queued != nil || cur.Task == nil || cur.ChildSessionID != sub.ChildSessionID {
+	sw, known := m.orch.swarms[cur.GroupID]
+	if !ok || !known || sw.Stop != nil || cur.Done || cur.Queued != nil || cur.Task == nil || cur.ChildSessionID != sub.ChildSessionID {
 		m.orch.mu.Unlock()
 		return false
 	}
@@ -264,6 +266,7 @@ func (m *Manager) restartSwarmTask(sub store.FinishSubscription, why string, edi
 		s.StartedAt, s.Pausing, s.FollowingSince = nil, nil, nil
 		s.ChildSessionID = "se-" + uuid.NewString()[:8]
 		s.Retries++
+		s.EarlierCostUSD, s.CostUSD = s.EarlierCostUSD+s.CostUSD, 0
 		next = *s
 		return true
 	})
@@ -358,7 +361,7 @@ func pausable(a protocol.SessionSnapshot) bool {
 func (m *Manager) ResumeSwarmTask(ctx context.Context, sub store.FinishSubscription) error {
 	var cur store.FinishSubscription
 	saved := m.editSwarmTask(sub.ID, func(s *store.FinishSubscription) bool {
-		if s.Queued == nil || !s.Queued.Resume || s.Queued.Starting || s.ChildSessionID != sub.ChildSessionID {
+		if s.Queued == nil || !s.Queued.Resume || s.Queued.Starting || s.ChildSessionID != sub.ChildSessionID || m.orch.swarms[s.GroupID].Stop != nil {
 			return false
 		}
 		t := *s.Queued

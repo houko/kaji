@@ -136,6 +136,9 @@ func (p *swarmScheduler) round(ctx context.Context, s *Server, swarmID string, f
 		s.sessions.CancelSwarmTasks(queued)
 		return
 	}
+	if s.sessions.CheckSwarmBudget(swarmID) {
+		return
+	}
 	limit := s.swarmWorkers(sw)
 	preempts := func(sub store.FinishSubscription) bool {
 		// One paused worker must be enough, so a lowered limit never stops the workers it leaves running.

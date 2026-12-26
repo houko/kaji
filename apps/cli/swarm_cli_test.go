@@ -40,9 +40,9 @@ func TestSwarmStatusAndEventsCommands(t *testing.T) {
 	at := time.Now().UTC().Add(-time.Minute)
 	// A worker on a host that is not linked stays as it is; a queued task would be started.
 	for _, err := range []error{
-		st.SaveSwarm(store.Swarm{ID: "fg-cli", CallerSessionID: lead.SessionID, MaxWorkers: 2}),
+		st.SaveSwarm(store.Swarm{ID: "fg-cli", CallerSessionID: lead.SessionID, MaxWorkers: 2, Worked: 30 * time.Minute}),
 		st.SaveFinishSubscription(store.FinishSubscription{ID: "sub-1", CallerSessionID: lead.SessionID, ChildSessionID: "se-far@kaji-far", GroupID: "fg-cli", CreatedAt: at, Retries: 1, Task: &store.SwarmTask{Title: "Fix the parser"}, Remote: &store.RemoteChild{ServerID: "kaji-far", HostName: "far", SessionID: "se-far"}}),
-		st.SaveFinishSubscription(store.FinishSubscription{ID: "sub-2", CallerSessionID: lead.SessionID, ChildSessionID: "se-over@kaji-far", GroupID: "fg-cli", CreatedAt: at.Add(time.Second), Done: true, Task: &store.SwarmTask{Title: "Write docs"}, Remote: &store.RemoteChild{ServerID: "kaji-far", HostName: "far", SessionID: "se-over"}}),
+		st.SaveFinishSubscription(store.FinishSubscription{ID: "sub-2", CallerSessionID: lead.SessionID, ChildSessionID: "se-over@kaji-far", GroupID: "fg-cli", CreatedAt: at.Add(time.Second), Done: true, CostUSD: 1, EarlierCostUSD: .25, Task: &store.SwarmTask{Title: "Write docs"}, Remote: &store.RemoteChild{ServerID: "kaji-far", HostName: "far", SessionID: "se-over"}}),
 	} {
 		if err != nil {
 			t.Fatal(err)
@@ -70,7 +70,7 @@ func TestSwarmStatusAndEventsCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"0 waiting, 1 running, 1 done, at most 2 at once", "Fix the parser", "far", "RETRIES"} {
+	for _, want := range []string{"0 waiting, 1 running, 1 done, at most 2 at once", "Fix the parser", "far", "RETRIES", "Budget: $1.25 of $10.00, 30 of 120 min"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("status lacks %q:\n%s", want, out)
 		}

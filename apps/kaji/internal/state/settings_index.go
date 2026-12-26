@@ -176,6 +176,8 @@ var SettingsIndex = []SettingEntry{
 	{"limits.subagent-cost", SettingsModels, locales.Messages.SettingsLimitsChildCost, []string{"subagent", "budget", "cost"}},
 	{"limits.swarm-tasks", SettingsModels, locales.Messages.SettingsLimitsSwarmTasks, []string{"swarm", "budget", "parts"}},
 	{"limits.swarm-workers", SettingsModels, locales.Messages.SettingsLimitsSwarmWorkers, []string{"swarm", "budget", "parallel", "concurrency"}},
+	{"limits.swarm-cost", SettingsModels, locales.Messages.SettingsLimitsSwarmCost, []string{"swarm", "budget", "cost", "money"}},
+	{"limits.swarm-time", SettingsModels, locales.Messages.SettingsLimitsSwarmTime, []string{"swarm", "budget", "time", "minutes"}},
 	{"auto-compact.enabled", SettingsModels, locales.Messages.SettingsAutoCompact, []string{"compact", "context window"}},
 	{"auto-compact.threshold", SettingsModels, locales.Messages.SettingsAutoCompactThreshold, []string{"compact", "context", "percent"}},
 	{"auto-compact.instructions", SettingsModels, locales.Messages.SettingsAutoCompactInstructions, []string{"compact", "summary"}},

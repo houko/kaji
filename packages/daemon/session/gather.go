@@ -123,6 +123,7 @@ func (m *Manager) endSubscription(sub store.FinishSubscription, child protocol.S
 		n.retries = sub.Retries
 	}
 	report := formatFinishNotificationBody(child, n, m.lastTurnReply(child.ID, turnID))
+	cost := m.workerCost(sub, child)
 	m.orch.mu.Lock()
 	cur, ok := m.orch.subs[sub.ID]
 	if !ok || cur.Done {
@@ -144,7 +145,7 @@ func (m *Manager) endSubscription(sub store.FinishSubscription, child protocol.S
 	if tellNow {
 		report = fmt.Sprintf("Session %s (%s) %s, as you were told before.", child.ID, child.Title, n.reason)
 	}
-	cur.Done, cur.Report, cur.FollowingSince, cur.Pausing = true, report, nil, nil
+	cur.Done, cur.Report, cur.FollowingSince, cur.Pausing, cur.CostUSD = true, report, nil, nil, cost
 	m.orch.subs[cur.ID] = cur
 	m.stopFollowTimerLocked(cur.ID)
 	m.orch.mu.Unlock()
@@ -186,6 +187,9 @@ func (m *Manager) sendGathered(groupID string, wait bool) {
 	var reports []string
 	if len(group) > 1 {
 		reports = append(reports, fmt.Sprintf("All %d sessions you gathered are done.", len(group)))
+	}
+	if stop, _ := m.swarmStop(groupID); stop != nil {
+		reports = append(reports, stop.Text()+". What the reports below call finished is done; the rest is not. Tell the user what is missing. Only the user may raise the limit, in Settings > Models & permissions > Limits or with `kaji daemon config set "+swarmLimitKey(stop)+"`, so ask before you start another swarm for the rest.")
 	}
 	titles := make([]string, len(group))
 	for i, sub := range group {

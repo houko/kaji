@@ -47,6 +47,9 @@ type FinishSubscription struct {
 	Pausing   *time.Time `json:"pausing,omitempty"`
 	// Earlier says where work of an attempt that was given up may be left.
 	Earlier string `json:"earlier,omitempty"`
+	// CostUSD is what a swarm worker cost, as last heard from its host or when it ended, and EarlierCostUSD what the attempts before it cost.
+	CostUSD        float64 `json:"costUsd,omitempty"`
+	EarlierCostUSD float64 `json:"earlierCostUsd,omitempty"`
 }
 
 // SwarmTask is one part of a swarm's work.
@@ -89,6 +92,14 @@ type Swarm struct {
 	Canvas bool `json:"canvas,omitempty"`
 	// Retries is how often a worker that failed goes on; nil means protocol.DefaultSwarmRetries.
 	Retries *int `json:"retries,omitempty"`
+	// MaxCostUSD and MaxMinutes are lower limits its lead asked for; 0 leaves it to the user's settings.
+	MaxCostUSD float64 `json:"maxCostUsd,omitempty"`
+	MaxMinutes int     `json:"maxMinutes,omitempty"`
+	// Worked is how long a worker of it was at work.
+	Worked time.Duration `json:"worked,omitempty"`
+	// Stop is the limit that ended it, at StoppedAt.
+	Stop      *protocol.TurnLimit `json:"stop,omitempty"`
+	StoppedAt *time.Time          `json:"stoppedAt,omitempty"`
 }
 
 // RemoteChild locates a swarm worker on a connected host and the checkout its commits are brought back to.

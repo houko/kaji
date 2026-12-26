@@ -143,15 +143,13 @@ func (b *Boards) Leave(sessionID, painterID string) {
 	}
 }
 
-// Drop takes the pointer of a deleted painter off whatever canvas it is on.
+// Drop takes the pointer of a painter that was stopped, failed or deleted off whatever canvas it is on, without what it still had to draw. That may be minutes of strokes. A pointer that is leaving already goes at once too.
 func (b *Boards) Drop(painterID string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, h := range b.open {
-		if w := h.painters[painterID]; w != nil {
-			w.Leave()
-			delete(h.painters, painterID)
-		}
+		h.drop(painterID)
+		delete(h.painters, painterID)
 	}
 }
 

@@ -440,6 +440,12 @@ turnLimitCostStopped:
   message: "ターンの費用上限（{amount}）に達したため停止しました"
 turnLimitCostCap:
   message: "費用上限に達しました：{amount}"
+turnLimitSwarmCost:
+  message: "スウォームの費用上限に達しました：{used} / {limit}"
+turnLimitSwarmTime:
+  message: "スウォームの時間上限に達しました（{minutes} 分）"
+turnLimitSwarmDetail:
+  message: "スウォームは終了しました。実行中のワーカーは停止され、待機中のタスクは取り消されました。上限は「設定」>「モデルと権限」>「上限」で変更できます。"
 turnLimitBudgetTurns:
   message: "{count, plural, other {予算を使い切りました：# ターン}}"
 turnLimitBudgetTokens:
@@ -3989,6 +3995,14 @@ settingsLimitsSwarmWorkers:
   message: "スウォームの同時ワーカー数"
 settingsLimitsSwarmWorkersDetail:
   message: "1 つのスウォームで同時に動くワーカーの最大数で、すべてのコンピューターの合計です。ワーカーは同じプロバイダーアカウントを共有します。"
+settingsLimitsSwarmCost:
+  message: "スウォームの費用"
+settingsLimitsSwarmCostDetail:
+  message: "ワーカーの費用の合計がこの額に達するとスウォームを終了します。費用を報告しないワーカーには時間の上限だけが適用されます。"
+settingsLimitsSwarmTime:
+  message: "スウォームの時間"
+settingsLimitsSwarmTimeDetail:
+  message: "ワーカーが動いている時間の合計がこの長さに達するとスウォームを終了します"
 settingsLimitsSwarmTaskCount:
   message: "{count, plural, other {# 件}}"
 settingsLimitsSwarmWorkerCount:

@@ -458,6 +458,12 @@ turnLimitCostStopped:
   message: "Turn cost limit reached ({amount}) — turn stopped"
 turnLimitCostCap:
   message: "Cost cap reached: {amount}"
+turnLimitSwarmCost:
+  message: "Swarm cost limit reached: {used} of {limit}"
+turnLimitSwarmTime:
+  message: "Swarm time limit reached ({minutes} min)"
+turnLimitSwarmDetail:
+  message: "The swarm ended: running workers were stopped and waiting tasks were dropped. The limit is in Settings > Models & permissions > Limits."
 turnLimitBudgetTurns:
   message: "{count, plural, one {Budget used up: # turn} other {Budget used up: # turns}}"
 turnLimitBudgetTokens:
@@ -4073,6 +4079,14 @@ settingsLimitsSwarmWorkers:
   message: "Swarm workers at once"
 settingsLimitsSwarmWorkersDetail:
   message: "The most workers of one swarm that run at the same time, on all computers together. They share one provider account."
+settingsLimitsSwarmCost:
+  message: "Swarm cost"
+settingsLimitsSwarmCostDetail:
+  message: "Ends a swarm once its workers cost this much together. Workers that report no cost are limited by time only."
+settingsLimitsSwarmTime:
+  message: "Swarm time"
+settingsLimitsSwarmTimeDetail:
+  message: "Ends a swarm after this much time with a worker at work"
 settingsLimitsSwarmTaskCount:
   message: "{count, plural, one {# task} other {# tasks}}"
 settingsLimitsSwarmWorkerCount:

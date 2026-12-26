@@ -160,6 +160,7 @@ const (
 	SwarmTaskFinished  SwarmEventKind = "finished"
 	SwarmTaskFailed    SwarmEventKind = "failed"
 	SwarmTaskCanceled  SwarmEventKind = "canceled"
+	SwarmTaskStopped   SwarmEventKind = "stopped" // its swarm used up its budget
 )
 
 // SwarmEvent is one entry of the swarm log.
@@ -220,6 +221,19 @@ type SwarmInfo struct {
 	CallerSessionID string           `json:"callerSessionId"`
 	MaxWorkers      int              `json:"maxWorkers,omitempty"`
 	Tasks           []SwarmTaskState `json:"tasks"`
+	Budget          SwarmBudget      `json:"budget"`
+}
+
+// SwarmBudget is what a swarm used of what it may use.
+type SwarmBudget struct {
+	// CostUSD is what its workers cost so far, as far as their providers report it.
+	CostUSD    float64 `json:"costUsd"`
+	MaxCostUSD float64 `json:"maxCostUsd"`
+	// Minutes counts the time in which a worker was at work.
+	Minutes    float64 `json:"minutes"`
+	MaxMinutes int     `json:"maxMinutes"`
+	// Stop is the limit that ended the swarm; its workers are being stopped.
+	Stop *TurnLimit `json:"stop,omitempty"`
 }
 
 type SwarmStatusResponse struct {

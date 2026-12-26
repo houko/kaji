@@ -592,6 +592,9 @@ func Start(opts Options) (*Daemon, error) {
 		OnTurnSettled: func(ev session.TurnSettled) {
 			d.boards.TurnSettled(ev)
 			d.settleShipTurn(ev)
+			if (ev.Failed || ev.Canceled) && !ev.Continues && ev.Session.Labels[protocol.LabelCanvas] != "" {
+				d.canvases.Drop(ev.Session.ID)
+			}
 		},
 		OnDeleted: func(sessionID string) {
 			d.attn.forgetSession(sessionID)
