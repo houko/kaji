@@ -406,6 +406,8 @@ type SessionSnapshot struct {
 	Recap *SessionRecap `json:"recap,omitempty"`
 	// SideChatOf is set on a side chat: a quick conversation beside session SideChatOf (also its ParentSessionID), seeded with that session's context, kept out of session lists and archived or deleted with it.
 	SideChatOf string `json:"sideChatOf,omitempty"`
+	// ReadOnly holds a side chat to reading, whatever its Mode would allow: it changes no files and runs no commands that could. The user lifts it with UpdateSessionRequest.ReadOnly.
+	ReadOnly bool `json:"readOnly,omitempty"`
 	// MoveProposal is a move to another host the session asked for, waiting on the user's confirmation.
 	MoveProposal *SessionMoveProposal `json:"moveProposal,omitempty"`
 	// RuleProposals are rules for the project's later sessions that the session offers, waiting on the user, oldest first.

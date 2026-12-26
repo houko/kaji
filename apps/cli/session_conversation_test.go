@@ -232,9 +232,14 @@ func TestCLISessionRewindForkAndSideChat(t *testing.T) {
 		Status    string `json:"status"`
 	}
 	f.ok(&side, "session", "side-chat", id, "What did it do?")
-	if a := f.session(side.SessionID); side.Status != "done" || a.SideChatOf != id {
+	if a := f.session(side.SessionID); side.Status != "done" || a.SideChatOf != id || !a.ReadOnly {
 		t.Fatalf("side chat = %+v, session = %+v", side, a)
 	}
+	f.ok(nil, "session", "update", side.SessionID, "--read-only=false")
+	if f.session(side.SessionID).ReadOnly {
+		t.Fatal("the side chat still only reads")
+	}
+	f.fails("only a side chat", "session", "update", id, "--read-only")
 	if len(f.prompts(id)) != 1 {
 		t.Fatal("the side chat's question went into its parent's conversation")
 	}

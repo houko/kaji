@@ -221,6 +221,31 @@ func (s *AppState) SendSideChatPrompt(id, text string, restore func(string)) {
 	}()
 }
 
+// AllowSideChatChanges lets side chat id work as its mode allows, or holds it to reading again.
+func (s *AppState) AllowSideChatChanges(id string, allow bool) {
+	cl := s.Client()
+	if cl == nil || id == "" {
+		return
+	}
+	readOnly := !allow
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		a, err := cl.UpdateSession(ctx, protocol.UpdateSessionRequest{SessionID: id, ReadOnly: &readOnly})
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			s.upsertSession(a)
+			if a.ReadOnly != readOnly {
+				// A daemon from before the switch keeps the side chat as free as it was.
+				s.NotifyError(locales.DaemonFeatureUnavailable(s.Scope))
+			}
+		})
+	}()
+}
+
 // StopSideChat interrupts side chat id's running turn.
 func (s *AppState) StopSideChat(id string) { s.abortSession(id) }
 

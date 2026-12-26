@@ -254,6 +254,7 @@ func EqualSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		a.LastAssistantText == b.LastAssistantText &&
 		reviewdata.EqualPtr(a.Recap, b.Recap) &&
 		a.SideChatOf == b.SideChatOf &&
+		a.ReadOnly == b.ReadOnly &&
 		equalMoveProposalPtr(a.MoveProposal, b.MoveProposal) &&
 		slices.Equal(a.RuleProposals, b.RuleProposals) &&
 		reviewdata.EqualPtr(a.AutoCompact, b.AutoCompact) &&

@@ -73,6 +73,8 @@ type shellCheck struct {
 	// cwdUnsure is set when a cd was followed that runs only if an earlier command of its list succeeded.
 	cwdUnsure bool
 	verdict   Verdict
+	// readsOnly leaves out the commands that write in the workspace or run its code (see Reads).
+	readsOnly bool
 	// naming collects what the commands do in names and reads instead of judging the programs (see CommandRules); everything around them is judged all the same.
 	naming       bool
 	names, reads []string
@@ -324,6 +326,8 @@ func (c *shellCheck) callArgs(args []string) {
 		c.cd(args[1:])
 	case name == "git":
 		c.git(args[1:])
+	case c.readsOnly:
+		c.review(reasonNotAllowlisted)
 	case workspaceWriteBins[name]:
 		c.workspaceWrite(name, args[1:])
 	case name == "gofmt":

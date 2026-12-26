@@ -218,10 +218,33 @@ func claudeControls() []protocol.AgentOptionControl {
 }
 
 // claudeOptionArgs maps provider options and profile restrictions onto Claude Code CLI flags.
+// claudeChangingTools are Claude Code's own tools that change files or run commands. Turned off, they stay off for its subagents and whatever the user's settings allow.
+var claudeChangingTools = []string{"Bash", "PowerShell", "Edit", "MultiEdit", "Write", "NotebookEdit"}
+
+// claudeModeArgs name the permission mode of a turn. Auto passes none: Claude's own auto classifier stays off and every gated tool keeps going through the stdio permission prompt, where Kaji's auto review decides it.
+func claudeModeArgs(req TurnRequest) []string {
+	switch {
+	case req.Mode == "plan":
+		return []string{"--permission-mode", "plan"}
+	case req.ReadOnly:
+		return []string{"--permission-mode", "default"}
+	case req.Mode == "full-access":
+		return []string{"--permission-mode", "bypassPermissions"}
+	case everyAPITool(req.Launch.Command) == "claude":
+		// EveryAPI's saved dangerous mode adds --dangerously-skip-permissions to a launch that names no permission mode.
+		return []string{"--permission-mode", "default"}
+	}
+	return nil
+}
+
 func claudeOptionArgs(req TurnRequest) []string {
 	var args []string
-	if len(req.Launch.DisallowedTools) > 0 {
-		args = append(args, "--disallowedTools", strings.Join(req.Launch.DisallowedTools, ","))
+	off := req.Launch.DisallowedTools
+	if req.ReadOnly {
+		off = append(slices.Clone(off), claudeChangingTools...)
+	}
+	if len(off) > 0 {
+		args = append(args, "--disallowedTools", strings.Join(off, ","))
 	}
 	settings := map[string]any{}
 	if v, ok := optionBool(req.Options, "fast_mode"); ok {

@@ -22,7 +22,7 @@ func sideChatTitle(prompt string) string {
 	return protocol.DeriveSessionTitle(prompt)
 }
 
-// CreateSideChat starts a side chat beside req.ParentSessionID without interrupting it: a new session in the parent's directory with its provider, model, thinking level and permission mode, seeded with the newest part of its conversation (T3 Code useSideChat). The prompt, when given, is sent at once. A side chat that fails to start is removed, so no empty fork is left behind.
+// CreateSideChat starts a side chat beside req.ParentSessionID without interrupting it: a new session in the parent's directory with its provider, model, thinking level and permission mode, held to reading unless req.AllowChanges is set, seeded with the newest part of its conversation (T3 Code useSideChat). The prompt, when given, is sent at once. A side chat that fails to start is removed, so no empty fork is left behind.
 func (m *Manager) CreateSideChat(req protocol.SideChatCreateRequest) (protocol.SessionSnapshot, error) {
 	parent, ok := m.Get(req.ParentSessionID)
 	if !ok {
@@ -52,7 +52,7 @@ func (m *Manager) CreateSideChat(req protocol.SideChatCreateRequest) (protocol.S
 			ProviderOptions: parent.ProviderOptions,
 			Rules:           parent.Rules,
 		},
-	}, parent.ID, false)
+	}, parent.ID, !req.AllowChanges, false)
 	if err != nil {
 		return protocol.SessionSnapshot{}, err
 	}

@@ -73,8 +73,8 @@ func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 
 	t.Run("SessionSnapshot_All57Fields", func(t *testing.T) {
 		st := reflect.TypeFor[protocol.SessionSnapshot]()
-		if st.NumField() != 57 {
-			t.Fatalf("expected 57 fields, got %d", st.NumField())
+		if st.NumField() != 58 {
+			t.Fatalf("expected 58 fields, got %d", st.NumField())
 		}
 		for i := 0; i < st.NumField(); i++ {
 			f := st.Field(i)

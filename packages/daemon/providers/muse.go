@@ -287,7 +287,7 @@ func (p *MuseProvider) run(ctx context.Context, req TurnRequest, sink EventSink,
 
 	t := &museTurn{
 		p: p, ctx: ctx, conn: conn, req: req, sink: sink,
-		mode:        museApprovalMode(req.Mode),
+		mode:        museApprovalMode(req.heldMode()),
 		items:       make(map[string]msp.Item),
 		emitted:     make(map[string]string),
 		started:     make(map[string]bool),

@@ -17,7 +17,7 @@ import (
 // protocol.SessionSnapshot, the fast codec automatically falls back to encoding/json.
 var (
 	workspaceCodecFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 41
-	sessionCodecFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 57 &&
+	sessionCodecFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 58 &&
 		reflect.TypeOf(protocol.SessionFinish{}).NumField() == 3 &&
 		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
 		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
@@ -1232,6 +1232,9 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		dst = append(dst, `,"sideChatOf":`...)
 		dst = appendJSONString(dst, a.SideChatOf)
 	}
+	if a.ReadOnly {
+		dst = append(dst, `,"readOnly":true`...)
+	}
 	if len(a.RuleProposals) > 0 {
 		dst = append(dst, `,"ruleProposals":`...)
 		if dst, ok = appendRuleProposalsJSONFast(dst, a.RuleProposals); !ok {
@@ -2327,6 +2330,15 @@ func parseSessionSnapshotFast(s string, dst *protocol.SessionSnapshot) bool {
 			}
 			if !isNull {
 				dst.SideChatOf = v
+			}
+			i = n
+		case "readOnly":
+			v, isNull, n, ok := parseJSONBoolValue(s, i)
+			if !ok {
+				return false
+			}
+			if !isNull {
+				dst.ReadOnly = v
 			}
 			i = n
 		case "ruleProposals":

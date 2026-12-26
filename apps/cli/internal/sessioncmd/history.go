@@ -158,13 +158,13 @@ func newSessionForkCmd() *cobra.Command {
 }
 
 func newSessionSideChatCmd() *cobra.Command {
-	var noWait bool
+	var noWait, allowChanges bool
 	var timeoutFlag string
 	var attach cmdutil.AttachFlags
 	cmd := &cobra.Command{
 		Use:   "side-chat <session-id> <question>",
 		Short: "Ask a question in a side chat that knows a session's conversation, without interrupting the session",
-		Long:  "Ask a question in a side chat that knows a session's conversation, without interrupting the session. The answer is printed. The side chat is a session of its own that kaji send continues, and it is archived or deleted with its session. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout.",
+		Long:  "Ask a question in a side chat that knows a session's conversation, without interrupting the session. The answer is printed. The side chat is a session of its own that kaji send continues, and it is archived or deleted with its session. It only reads: it changes no files and runs no commands that could, unless --allow-changes is given or kaji session update --read-only=false lifts that later. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout.",
 		Args:  cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			question := strings.TrimSpace(strings.Join(args[1:], " "))
@@ -197,7 +197,7 @@ func newSessionSideChatCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			side, err := cl.CreateSideChat(dctx, protocol.SideChatCreateRequest{ParentSessionID: a.ID, Prompt: question, Attachments: attachments})
+			side, err := cl.CreateSideChat(dctx, protocol.SideChatCreateRequest{ParentSessionID: a.ID, Prompt: question, Attachments: attachments, AllowChanges: allowChanges})
 			if err != nil {
 				return err
 			}
@@ -212,6 +212,7 @@ func newSessionSideChatCmd() *cobra.Command {
 			return finishWait(describeWait(out, side.ID, timeout))
 		},
 	}
+	cmd.Flags().BoolVar(&allowChanges, "allow-changes", false, "Let the side chat change files and run commands as its session's mode allows")
 	cmd.Flags().BoolVar(&noWait, "no-wait", false, "Return the side chat's ID immediately without waiting for the answer")
 	cmd.Flags().StringVar(&timeoutFlag, "timeout", "10m", "Maximum time to wait (e.g. 30s, 5m)")
 	attach.Bind(cmd.Flags())

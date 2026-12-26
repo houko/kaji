@@ -323,8 +323,12 @@ type acpCall struct {
 // acpSelectionCalls returns the requests that put the session on the requested mode, model and thinking level, using session/set_mode and session/set_model when the agent lists modes and models, and session/set_config_option for config-option based agents.
 func acpSelectionCalls(st *acpSessionState, providerSessionID string, req TurnRequest) []acpCall {
 	var calls []acpCall
-	if req.Mode != "" {
-		target := acpModeAlias(st, req.Mode)
+	if mode := req.heldMode(); mode != "" {
+		target := acpModeAlias(st, mode)
+		if target == "" && req.ReadOnly {
+			// Without a mode for reading only, the one that asks lets Kaji refuse what changes something.
+			target = acpModeAlias(st, protocol.SessionModeDefault)
+		}
 		modeOpt := st.selectOption("mode")
 		switch {
 		case target != "" && target == st.CurrentModeID:
@@ -332,8 +336,8 @@ func acpSelectionCalls(st *acpSessionState, providerSessionID string, req TurnRe
 			calls = append(calls, acpCall{method: "session/set_config_option", params: map[string]any{"sessionId": providerSessionID, "configId": modeOpt.ID, "value": target}})
 		case target != "" && st.hasMode(target):
 			calls = append(calls, acpCall{method: "session/set_mode", params: map[string]any{"sessionId": providerSessionID, "modeId": target}})
-		case len(st.Modes) == 0 && req.Mode != "default" && req.Mode != protocol.SessionModeAuto:
-			calls = append(calls, acpCall{method: "session/set_mode", params: map[string]any{"sessionId": providerSessionID, "modeId": req.Mode}, bestEffort: true})
+		case len(st.Modes) == 0 && mode != "default" && mode != protocol.SessionModeAuto:
+			calls = append(calls, acpCall{method: "session/set_mode", params: map[string]any{"sessionId": providerSessionID, "modeId": mode}, bestEffort: true})
 		}
 	}
 	if req.Model != "" && req.Model != "default" && req.Model != st.CurrentModelID {

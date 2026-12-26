@@ -330,6 +330,8 @@ type UpdateSessionRequest struct {
 	Labels map[string]string `json:"labels,omitempty"`
 	// ResetTitle clears a title the user set: the session goes back to the title derived from its first prompt, which generation may replace. It wins over Title.
 	ResetTitle bool `json:"resetTitle,omitempty"`
+	// ReadOnly holds a side chat to reading or lets it work as its Mode allows; nil leaves it as it is.
+	ReadOnly *bool `json:"readOnly,omitempty"`
 }
 
 type PermissionResponseRequest struct {

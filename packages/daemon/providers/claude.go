@@ -118,18 +118,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 			args = append(args, "--mcp-config", tmpFile)
 		}
 	}
-	// Auto passes no --permission-mode: Claude's own auto classifier stays off and every gated tool keeps going through the stdio permission prompt, where Kaji's auto review decides it.
-	switch req.Mode {
-	case "plan":
-		args = append(args, "--permission-mode", "plan")
-	case "full-access":
-		args = append(args, "--permission-mode", "bypassPermissions")
-	default:
-		// EveryAPI's saved dangerous mode adds --dangerously-skip-permissions to a launch that names no permission mode.
-		if everyAPITool(req.Launch.Command) == "claude" {
-			args = append(args, "--permission-mode", "default")
-		}
-	}
+	args = append(args, claudeModeArgs(req)...)
 
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = req.Cwd

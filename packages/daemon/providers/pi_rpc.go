@@ -46,6 +46,14 @@ var defaultPiThinkingOptions = []protocol.AgentSelectOption{
 	{ID: "max", Label: "Max"},
 }
 
+// piReadTools are the built-in tools of a turn held to reading. OMP ends at once over a name it does not know, so it gets the two that every version has.
+func piReadTools(id string) string {
+	if id == "omp" {
+		return "read,grep"
+	}
+	return "read,grep,find,ls"
+}
+
 // PiRPCProvider speaks Pi / OMP's native JSONL-RPC protocol over stdio (`--mode rpc`).
 type PiRPCProvider struct {
 	spec          PiRPCProviderSpec
@@ -152,6 +160,10 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 	}
 	if req.Model != "" && req.Model != "default" {
 		args = append(args, "--model", req.Model)
+	}
+
+	if req.ReadOnly {
+		args = append(args, "--tools", piReadTools(p.spec.ID))
 	}
 
 	cmd, end := harnessCommand(ctx, bin, args...)

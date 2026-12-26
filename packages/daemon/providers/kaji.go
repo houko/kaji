@@ -519,7 +519,7 @@ func (t *kajiTurn) approve(ctx context.Context, call builtin.ToolCall) error {
 	if slices.Contains(t.req.Launch.DisallowedTools, tool) {
 		return errors.New("this tool is turned off in Kaji's settings")
 	}
-	if t.req.Mode == "full-access" {
+	if t.req.Mode == "full-access" && !t.req.ReadOnly {
 		return nil
 	}
 	if t.takeChanged(kajiCallKey(tool, input)) {

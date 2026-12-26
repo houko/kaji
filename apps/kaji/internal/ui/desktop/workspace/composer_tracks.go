@@ -664,6 +664,7 @@ func subagentParentCallout(cx *core.Scope, app *state.AppState) core.Node {
 								}
 							},
 						},
+						allowChanges(cx, app, app.SelectedSession),
 						motion.Action{
 							TestID:   "subagent-parent-detach",
 							TextFunc: func() string { return locales.SubagentDetach(cx) },

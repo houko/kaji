@@ -218,9 +218,17 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 			go p.handleACPPermission(ctx, r, req, sink)
 		case "fs/read_text_file":
 			go p.handleACPReadTextFile(r, req.Cwd)
-		case "fs/write_text_file":
+		case "fs/write_text_file", "terminal/create":
+			if req.ReadOnly {
+				_ = r.Reply(nil, errReadOnlyTurn)
+				return
+			}
+			if r.Method == "terminal/create" {
+				go terminals.handle(r.Method, r.Params, r.Reply)
+				return
+			}
 			go p.handleACPWriteTextFile(r, req.Cwd)
-		case "terminal/create", "terminal/output", "terminal/wait_for_exit", "terminal/kill", "terminal/release":
+		case "terminal/output", "terminal/wait_for_exit", "terminal/kill", "terminal/release":
 			go terminals.handle(r.Method, r.Params, r.Reply)
 		default:
 			if r.Notif && p.vendor.notification != nil && p.vendor.notification(r.Method, r.Params, sink) {
@@ -2198,6 +2206,9 @@ func buildACPPromptBlocks(req TurnRequest) []map[string]any {
 	}
 	return blocks
 }
+
+// errReadOnlyTurn refuses what an agent asks Kaji to change during a turn held to reading.
+var errReadOnlyTurn = errors.New("this side chat only reads: files cannot be written and commands cannot be run")
 
 func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Request, req TurnRequest, sink EventSink) {
 	var params struct {

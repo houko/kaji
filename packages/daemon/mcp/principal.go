@@ -191,6 +191,23 @@ func principalAllows(p *protocol.AccessPrincipal, tool string) bool {
 	return ok && slices.Contains(p.Permissions, need)
 }
 
+// errReadOnlyCaller answers a side chat held to reading that calls a tool which does more.
+var errReadOnlyCaller = errors.New("this side chat only reads, so it cannot use this tool; the user can allow changes with the switch of this side chat")
+
+// readOnlyMayCall reports whether a session held to reading may use the named tool: one that reads, or one that only shows something in its own conversation.
+func readOnlyMayCall(tool string) bool {
+	return toolPermissions[tool] == protocol.PermWorkspaceRead || tool == "render_visual"
+}
+
+// callerReadOnly reports whether the calling session is held to reading now; the user may change that while it is connected.
+func (c *catalog) callerReadOnly() bool {
+	if c.owner == nil {
+		return false
+	}
+	snap, ok := c.owner.sessions.Get(c.caller)
+	return ok && snap.ReadOnly
+}
+
 // livePrincipal re-reads the session's principal at call time so a revocation, expiry or narrowed grant applies to sessions that are already open.
 // Returning by value avoids heap-escaping the AccessPrincipal struct on every call.
 func (c *catalog) livePrincipal() (protocol.AccessPrincipal, bool, error) {

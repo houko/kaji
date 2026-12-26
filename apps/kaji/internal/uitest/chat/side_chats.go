@@ -86,6 +86,23 @@ func SideChats(t *testing.T) {
 	app.Settle()
 	app.Screenshot("side-chats/01-side-pane")
 
+	// It only reads until the switch under its message box allows more, for this side chat alone.
+	readOnly := func(want bool) {
+		t.Helper()
+		app.WaitUntil(5*time.Second, func() bool {
+			list := sideChats(t, cl)
+			return len(list) == 1 && list[0].ReadOnly == want
+		})
+	}
+	readOnly(true)
+	app.Press("id:side-chat-allow-changes")
+	readOnly(false)
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:side-chat-allow-changes").Props.Checked })
+	app.Settle()
+	app.Screenshot("side-chats/01b-may-change")
+	app.Press("id:side-chat-allow-changes")
+	readOnly(true)
+
 	// 2. Add to chat, enabled once the answer has finished streaming, puts it into the parent's composer as a quoted chip.
 	app.WaitUntil(10*time.Second, func() bool { return app.Enabled("id:side-chat-add-to-chat") })
 	app.Press("id:side-chat-add-to-chat")

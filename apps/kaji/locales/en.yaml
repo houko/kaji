@@ -3543,6 +3543,8 @@ connAnyTLSCertificate:
   message: "The AnyTLS server's certificate is not trusted. If it is your server's own, add the computer again with this fingerprint: {fingerprint}"
 connLocalNetworkDenied:
   message: "Kaji can't reach {host} without Local Network access. Turn it on in Settings > Privacy & Security > Local Network."
+sideChatAllowChanges:
+  message: "Allow changes"
 sideChatAwaitingInput:
   message: "The side chat is waiting for your answer"
 sessionSplitOpen:

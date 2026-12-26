@@ -1131,6 +1131,7 @@ type sessionInspect struct {
 	QueuedMessages     int                                 `json:"queuedMessages"`
 	ProfileName        string                              `json:"profileName,omitempty"`
 	SideChatOf         string                              `json:"sideChatOf,omitempty"`
+	ReadOnly           bool                                `json:"readOnly,omitempty"`
 	TurnStartedAt      *time.Time                          `json:"turnStartedAt,omitempty"`
 	Activity           protocol.ActivityKind               `json:"activity"`
 	WaitingOn          *protocol.SessionWaitingOn          `json:"waitingOn,omitempty"`
@@ -1241,7 +1242,7 @@ func NewInspectCmd() *cobra.Command {
 				Cwd: a.Cwd, WorkspaceID: a.WorkspaceID, ParentSessionID: a.ParentSessionID, Labels: a.Labels,
 				LastError: a.LastError, Usage: a.Usage, PendingPermissions: a.PendingPermissions,
 				QueuedMessages: len(a.QueuedMessages), Persistence: a.Persistence,
-				ProfileName: a.ProfileName, SideChatOf: a.SideChatOf, TurnStartedAt: a.TurnStartedAt, Activity: protocol.SessionActivity(a), WaitingOn: a.WaitingOn, AttentionReason: a.AttentionReason,
+				ProfileName: a.ProfileName, SideChatOf: a.SideChatOf, ReadOnly: a.ReadOnly, TurnStartedAt: a.TurnStartedAt, Activity: protocol.SessionActivity(a), WaitingOn: a.WaitingOn, AttentionReason: a.AttentionReason,
 				AutoCompact: a.AutoCompact, CompactionCount: a.CompactionCount, MoveProposal: a.MoveProposal, RuleProposals: a.RuleProposals,
 				ProviderOptions: a.ProviderOptions, Goal: a.Goal, UsageLimit: a.UsageLimit, BackgroundWork: a.BackgroundWork,
 				CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt,
@@ -1273,7 +1274,7 @@ func NewInspectCmd() *cobra.Command {
 					{"Cwd", info.Cwd}, {"Workspace", cmdutil.OrDash(info.WorkspaceID)}, {"Parent", cmdutil.OrDash(info.ParentSessionID)},
 				}
 				for _, row := range [][]string{
-					{"Turn", turnElapsed(a)}, {"WaitingFor", waitingLabel(a.WaitingOn)}, {"Unread", info.AttentionReason}, {"Profile", info.ProfileName}, {"SideChatOf", info.SideChatOf}, {"AskedFor", info.RecapAsk}, {"Recap", info.Recap},
+					{"Turn", turnElapsed(a)}, {"WaitingFor", waitingLabel(a.WaitingOn)}, {"Unread", info.AttentionReason}, {"Profile", info.ProfileName}, {"SideChatOf", info.SideChatOf}, {"ReadOnly", readOnlyLabel(a)}, {"AskedFor", info.RecapAsk}, {"Recap", info.Recap},
 					{"Options", cmdutil.OptionsLabel(info.ProviderOptions)}, {"Goal", goalLabel(info.Goal)}, {"UsageLimit", usageLimitLabel(info.UsageLimit)},
 				} {
 					if row[1] != "" {
@@ -1518,7 +1519,7 @@ func newModeCmd() *cobra.Command {
 func newUpdateSessionCmd() *cobra.Command {
 	var name, provider, model, thinking string
 	var labels, options []string
-	var resetName bool
+	var resetName, readOnly bool
 	cmd := &cobra.Command{
 		Use:   "update <session-id>",
 		Short: "Update a session's name, provider, model, thinking option, provider options or labels",
@@ -1551,6 +1552,9 @@ func newUpdateSessionCmd() *cobra.Command {
 					return errors.New("--model cannot be empty")
 				}
 			}
+			if cmd.Flags().Changed("read-only") {
+				req.ReadOnly = &readOnly
+			}
 			timeout := cmdutil.RequestTimeout
 			runs := req.Provider != "" || req.Model != "" || req.ThinkingOption != "" || len(options) > 0
 			if runs {
@@ -1561,8 +1565,8 @@ func newUpdateSessionCmd() *cobra.Command {
 				return err
 			}
 			req.Labels = lbls
-			if req.Title == "" && !req.ResetTitle && !runs && len(req.Labels) == 0 {
-				return errors.New("nothing to update: pass --name, --reset-name, --provider, --model, --thinking, --option or --label")
+			if req.Title == "" && !req.ResetTitle && !runs && len(req.Labels) == 0 && req.ReadOnly == nil {
+				return errors.New("nothing to update: pass --name, --reset-name, --provider, --model, --thinking, --option, --label or --read-only")
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), timeout)
 			defer cancel()
@@ -1596,7 +1600,16 @@ func newUpdateSessionCmd() *cobra.Command {
 	cmd.Flags().StringVar(&thinking, "thinking", "", "Thinking option ID")
 	cmd.Flags().StringArrayVar(&options, "option", nil, "Provider option key=value, on or off for a toggle; key= takes it away (repeatable; see kaji provider models --options)")
 	cmd.Flags().StringArrayVar(&labels, "label", nil, "Add or set label key=value (repeatable or comma-separated; key= removes it)")
+	cmd.Flags().BoolVar(&readOnly, "read-only", false, "Hold a side chat to reading, or let it change files and run commands with --read-only=false")
 	return cmd
+}
+
+// readOnlyLabel says whether a side chat only reads; other sessions have no such line.
+func readOnlyLabel(a protocol.SessionSnapshot) string {
+	if a.SideChatOf == "" {
+		return ""
+	}
+	return strconv.FormatBool(a.ReadOnly)
 }
 
 // checkSessionChange checks the provider, model, thinking option and provider options of req against the catalog and adds what goes with them: on another provider its default model, and its default mode when it does not have the session's; on another model its default thinking option when it does not have the session's.

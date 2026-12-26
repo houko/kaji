@@ -102,8 +102,8 @@ func TestPass6FieldByFieldCodecParity_Workspace(t *testing.T) {
 
 func TestPass6FieldByFieldCodecParity_SessionSnapshot(t *testing.T) {
 	st := reflect.TypeFor[protocol.SessionSnapshot]()
-	if st.NumField() != 57 {
-		t.Fatalf("protocol.SessionSnapshot has %d fields (expected 57)", st.NumField())
+	if st.NumField() != 58 {
+		t.Fatalf("protocol.SessionSnapshot has %d fields (expected 58)", st.NumField())
 	}
 	for i := 0; i < st.NumField(); i++ {
 		f := st.Field(i)

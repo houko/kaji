@@ -643,7 +643,8 @@ func (m *Manager) Detach(sessionID string) (protocol.SessionSnapshot, error) {
 	}
 	prev := la.snap.ParentSessionID
 	la.snap.ParentSessionID = ""
-	la.snap.SideChatOf = ""
+	// The switch that lets a side chat work belongs to side chats, so the session would be held to reading for good.
+	la.snap.SideChatOf, la.snap.ReadOnly = "", false
 	saved, err := m.store.SaveSession(la.snap)
 	if err == nil {
 		la.snap = saved
