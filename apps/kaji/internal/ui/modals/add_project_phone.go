@@ -17,6 +17,7 @@ import (
 // addProjectForm is what the add project dialog and its phone sheet share.
 type addProjectForm struct {
 	folder, repo, cloneDir, parent, name *core.Signal[string]
+	github                               *gitHubImport
 	err                                  func() string
 	busy                                 func() bool
 	tabs                                 func() []ui.Option[string]
@@ -37,6 +38,8 @@ func addProjectSheet(cx *core.Scope, app *state.AppState, f addProjectForm) core
 	submit := func(cx *core.Scope) core.Node {
 		return sheetEnd(phone.Button{TestID: "add-project-submit", Kind: phone.Primary, Text: f.submitLabel, Busy: f.busy, OnPress: f.submit, Disabled: func() bool {
 			switch sh.AddProjectTab.Get() {
+			case state.AddProjectGitHub:
+				return f.github.repo() == "" || !phone.Online(app)
 			case state.AddProjectClone:
 				return blank(f.repo) || !phone.Online(app)
 			case state.AddProjectNewFolder:
@@ -53,6 +56,13 @@ func addProjectSheet(cx *core.Scope, app *state.AppState, f addProjectForm) core
 				sheetError(cx, f.err),
 				// The suggestions are for whoever has not named a folder, and bring their own action.
 				core.Show{When: func() bool { return blank(f.folder) }, Then: func(cx *core.Scope) core.Node { return projectSuggestions(cx, app, f.added) }, Else: submit},
+			}
+		}),
+		f.tab(state.AddProjectGitHub, func(cx *core.Scope) core.Node {
+			return core.Group{
+				f.github.phoneView(cx),
+				sheetError(cx, f.err),
+				core.Show{When: func() bool { return f.github.status.Get().Connected }, Then: submit},
 			}
 		}),
 		f.tab(state.AddProjectClone, func(cx *core.Scope) core.Node {

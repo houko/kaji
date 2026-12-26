@@ -55,7 +55,7 @@ Before a destruction the manager holds new work with the request that also prepa
 - Work can be placed on machines that exist only while they are needed, without a change to placement.
 - **Idle nodes are destroyed only while the daemon that created them runs.** One on a laptop that sleeps leaves them running, and an unreachable node is kept too. This becomes worth a second guard, such as an expiry at the provider, if nodes are found running for days.
 - The sessions of a node are destroyed with it. Their pushed branches remain.
-- A fresh node has no project and no signed-in agent CLI, so placement gives it nothing until `--setup` and `--repo` provide them.
+- A fresh node has no project and no signed-in agent CLI, so placement gives it nothing until `--setup` and `--repo` provide them. `kaji project sync` brings the repository of a project of this daemon to a node that is up.
 - An open terminal, an active schedule or a forgotten uncommitted file keeps a node and its cost. `kaji cloud list` names the reason.
 - A setup script can run twice, when the daemon stops between its end and the saved record.
 - SSH of a node is open to every address, by key only, since a daemon's own address changes.
