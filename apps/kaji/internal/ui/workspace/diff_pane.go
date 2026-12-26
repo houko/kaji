@@ -209,12 +209,6 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 								OnChange: func(v bool) { _ = app.DiffReview.HideTests.Set(v) },
 								TextFunc: func() string { return locales.DiffHideTests(cx) },
 							},
-							motion.Checkbox{
-								TestID:   "diff-wrap-lines",
-								Checked:  app.DiffReview.WrapLines.Get,
-								OnChange: func(v bool) { _ = app.DiffReview.WrapLines.Set(v) },
-								TextFunc: func() string { return locales.WrapLongLines(cx) },
-							},
 							motion.Action{
 								TestID: "diff-toggle-unified",
 								TextFunc: func() string {
@@ -271,6 +265,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 								OnPress:  addNoteHere,
 							},
 							reviewSessionMenu(cx, app),
+							wrapLinesButton(cx, app, "diff-wrap-lines", nil),
 							motion.IconButton{
 								Icon:      lucide.RefreshCw,
 								Size:      26,

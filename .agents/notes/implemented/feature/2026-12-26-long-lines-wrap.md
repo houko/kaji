@@ -8,7 +8,7 @@ The desktop's four views of code (the file editor, the stacked diffs, git's own 
 
 ## Decision
 
-- One setting, `DiffReviewState.WrapLines`, kept as `kaji.wrapLongLines` and off at first, for all four views. The Review pane has a check box for it beside "Hide tests", the editor's bar a button beside Find.
+- One setting, `DiffReviewState.WrapLines`, kept as `kaji.wrapLongLines` and off at first, for all four views. The same button is in the editor's bar beside Find and in the Review pane's beside Refresh, where it does not add a row to a narrow pane as a check box did.
 - The views take it as NSGo's `SoftWrapFunc`, so they wrap in place: undo steps, folds, expanded gaps and the line at the top of the view stay.
 - The phone keeps wrapping always. It has no room for anything else.
 
