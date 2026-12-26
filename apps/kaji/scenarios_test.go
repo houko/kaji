@@ -204,6 +204,8 @@ func TestKajiKeepSessionsAliveVisualAcceptance(t *testing.T) {
 }
 func TestKajiQuitAsksAboutSubagents(t *testing.T)       { hosts.QuitAsksAboutSubagents(t) }
 func TestKajiNoticesPopoverClosesWithBell(t *testing.T) { hosts.NoticesPopoverClosesWithBell(t) }
+func TestKajiKeepAwakeRefused(t *testing.T)             { hosts.KeepAwakeRefused(t) }
+func TestKajiKeepAwakePartial(t *testing.T)             { hosts.KeepAwakePartial(t) }
 func TestKajiLiveWorkspaceMirrorVisualAcceptance(t *testing.T) {
 	hosts.LiveWorkspaceMirrorVisualAcceptance(t)
 }

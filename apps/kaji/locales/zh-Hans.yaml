@@ -4363,6 +4363,10 @@ daemonKeepAwakeSession:
   message: "会话运行时"
 daemonKeepAwakeActive:
   message: "正在保持电脑唤醒"
+daemonKeepAwakePartial:
+  message: "正在保持电脑唤醒，但电脑上的桌面环境仍可能让它睡眠"
+daemonKeepAwakePartialNotice:
+  message: "正在部分保持电脑唤醒"
 daemonKeepAwakeFailed:
   message: "无法保持唤醒：{reason}"
 daemonRunningWork:

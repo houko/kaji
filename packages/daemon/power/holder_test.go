@@ -4,6 +4,7 @@ package power
 
 import (
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -14,22 +15,25 @@ import (
 type fakeAssertion struct {
 	released int
 	exited   bool
+	partial  bool
 }
 
-func (a *fakeAssertion) Release() { a.released++ }
+func (a *fakeAssertion) Release()      { a.released++ }
+func (a *fakeAssertion) Partial() bool { return a.partial }
 
-// fakeSpawner records assertions and lost callbacks; fail makes the next acquisitions fail.
+// fakeSpawner records assertions and lost callbacks; fail makes the next acquisitions fail, partial makes them partial.
 type fakeSpawner struct {
-	taken []*fakeAssertion
-	lost  []func(error)
-	fail  error
+	taken   []*fakeAssertion
+	lost    []func(error)
+	fail    error
+	partial bool
 }
 
 func (s *fakeSpawner) acquire(lost func(error)) (Assertion, error) {
 	if s.fail != nil {
 		return nil, s.fail
 	}
-	a := &fakeAssertion{}
+	a := &fakeAssertion{partial: s.partial}
 	s.taken = append(s.taken, a)
 	s.lost = append(s.lost, lost)
 	return a, nil
@@ -221,10 +225,10 @@ func TestHolderRetriesAfterFailureAndLoss(t *testing.T) {
 
 func TestHolderBacksOffWhenHelperKeepsExiting(t *testing.T) {
 	h, sp, tm, _ := newTestHolder(protocol.KeepAwakeOn)
-	// Each respawned helper starts and dies at once, as systemd-inhibit does without a system bus: the retries keep backing off instead of respawning every retryMin.
+	// Each respawned helper starts and dies at once: the retries keep backing off instead of respawning every retryMin.
 	want := []time.Duration{retryMin, 2 * retryMin, 4 * retryMin}
 	for i, d := range want {
-		sp.exit(i, errors.New("systemd-inhibit: Failed to connect to bus"))
+		sp.exit(i, errors.New("caffeinate exited"))
 		if ds := tm.fire(); len(ds) != 1 || ds[0] != d {
 			t.Fatalf("retry %d delays = %v, want [%v]", i, ds, d)
 		}
@@ -238,6 +242,59 @@ func TestHolderBacksOffWhenHelperKeepsExiting(t *testing.T) {
 	sp.exit(len(sp.taken)-1, nil)
 	if ds := tm.fire(); len(ds) != 1 || ds[0] != retryMin {
 		t.Fatalf("delays after switching off and on = %v, want [%v]", ds, retryMin)
+	}
+}
+
+// TestHolderReplacesAPartialAssertion keeps asking while the system grants only a partial assertion, as logind does until the user of a daemon that started at boot logs in at the computer.
+func TestHolderReplacesAPartialAssertion(t *testing.T) {
+	h, sp, tm, changes := newTestHolder(protocol.KeepAwakeOff)
+	sp.partial = true
+	h.SetMode(protocol.KeepAwakeOn)
+	partial := protocol.KeepAwakeStatus{Mode: protocol.KeepAwakeOn, Active: true, Partial: true, Supported: true}
+	if st := h.Status(); st != partial {
+		t.Fatalf("status = %+v, want %+v", st, partial)
+	}
+	for i, d := range []time.Duration{retryMin, 2 * retryMin} {
+		if ds := tm.fire(); len(ds) != 1 || ds[0] != d {
+			t.Fatalf("attempt %d delays = %v, want [%v]", i, ds, d)
+		}
+		if h.Status() != partial || sp.held() != 1 {
+			t.Fatalf("attempt %d: status %+v, held %d", i, h.Status(), sp.held())
+		}
+	}
+
+	// A failed attempt leaves the partial assertion in place and says nothing.
+	sp.fail = errors.New("connection closed")
+	tm.fire()
+	if h.Status() != partial || sp.held() != 1 {
+		t.Fatalf("after a failed attempt: status %+v, held %d", h.Status(), sp.held())
+	}
+
+	sp.fail, sp.partial = nil, false
+	tm.fire()
+	full := partial
+	full.Partial = false
+	if h.Status() != full || sp.held() != 1 {
+		t.Fatalf("after the system granted more: status %+v, held %d", h.Status(), sp.held())
+	}
+	if ds := tm.fire(); len(ds) != 0 {
+		t.Fatalf("still asking with a full assertion: %v", ds)
+	}
+	if want := []protocol.KeepAwakeStatus{partial, full}; !slices.Equal(*changes, want) {
+		t.Fatalf("changes = %+v, want %+v", *changes, want)
+	}
+}
+
+func TestHolderStopsAskingOnceAPartialAssertionIsNotWanted(t *testing.T) {
+	h, sp, tm, _ := newTestHolder(protocol.KeepAwakeSession)
+	sp.partial = true
+	h.Set("session:a", true)
+	h.Set("session:a", false)
+	if ds := tm.fire(); len(ds) != 1 || ds[0] != ReleaseDelay {
+		t.Fatalf("delays after the last lease = %v, want [%v]", ds, ReleaseDelay)
+	}
+	if st := h.Status(); st.Active || st.Partial || sp.held() != 0 || len(sp.taken) != 1 {
+		t.Fatalf("status %+v, held %d of %d taken", st, sp.held(), len(sp.taken))
 	}
 }
 

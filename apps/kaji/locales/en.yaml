@@ -4446,6 +4446,10 @@ daemonKeepAwakeSession:
   message: "While sessions run"
 daemonKeepAwakeActive:
   message: "Keeping the computer awake"
+daemonKeepAwakePartial:
+  message: "Keeping the computer awake, unless a desktop on it puts it to sleep"
+daemonKeepAwakePartialNotice:
+  message: "Partly keeping the computer awake"
 daemonKeepAwakeFailed:
   message: "Could not keep awake: {reason}"
 daemonRunningWork:
