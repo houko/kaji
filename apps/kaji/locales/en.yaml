@@ -3749,6 +3749,14 @@ diffOrderImportance:
   message: "Order: importance"
 diffApplyFileOrder:
   message: Apply updated file order
+diffKindCode:
+  message: "Code"
+diffKindTests:
+  message: "Tests"
+diffKindGenerated:
+  message: "Generated"
+diffKindDocuments:
+  message: "Documents"
 diffGeneratedFiles:
   message: "{count, plural, one {# generated file} other {# generated files}}"
 diffGeneratedDeferred:

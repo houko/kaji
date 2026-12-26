@@ -3673,6 +3673,14 @@ diffOrderImportance:
   message: "順序: 重要度"
 diffApplyFileOrder:
   message: 更新されたファイル順を適用
+diffKindCode:
+  message: "コード"
+diffKindTests:
+  message: "テスト"
+diffKindGenerated:
+  message: "自動生成"
+diffKindDocuments:
+  message: "ドキュメント"
 diffGeneratedFiles:
   message: "{count, plural, other {生成ファイル # 件}}"
 diffGeneratedDeferred:
