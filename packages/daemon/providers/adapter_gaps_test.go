@@ -82,7 +82,7 @@ func TestACPToolUpdateKeepsTheCall(t *testing.T) {
 		for _, u := range []string{`"sessionUpdate":"tool_call",` + tc.call, `"sessionUpdate":"tool_call_update",` + tc.update} {
 			raw := json.RawMessage(`{"sessionId":"s","update":{"toolCallId":"c",` + u + `}}`)
 			history.add(raw)
-			p.handleACPSessionNotification(raw, sink, &text, seen, calls, nil, &mu, &state, &usage, false, nil)
+			p.handleACPSessionNotification(raw, sink, &text, seen, calls, nil, "", &mu, &state, &usage, false, nil)
 		}
 		items := history.finish()
 		if len(items) != 1 {

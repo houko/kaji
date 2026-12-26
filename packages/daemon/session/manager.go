@@ -130,6 +130,7 @@ type Manager struct {
 	receipts     *messageReceipts
 	orch         *orchestration
 	profiles     *profiles.Manager
+	pictureDir   string
 	bg           backgroundWorkStore
 	lifecycle    LifecycleHooks
 	// usageObserver receives account usage providers observe mid-turn (see usage_observer.go).
@@ -1177,6 +1178,7 @@ func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sy
 		Resume:         snap.Persistence,
 		Options:        snap.ProviderOptions,
 		Background:     &sessionReporter{m: m, sessionID: snap.ID, provider: snap.Provider},
+		Pictures:       m.Pictures(snap.ID),
 		// Studio stops its assignments when the daemon restarts, so their turns must not go on without it.
 		Detachable: snap.Labels["kaji.bot_role"] != "studio",
 	}
@@ -1915,6 +1917,7 @@ func (m *Manager) Delete(sessionID string) error {
 	}
 	m.invalidateTimelineView(sessionID)
 	deleteGitCheckpoints(cwd, sessionID)
+	m.deletePictures(sessionID)
 	m.broadcastDeleted(sessionID)
 	return nil
 }
@@ -2249,7 +2252,7 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 	}
 	if detail != nil {
 		if row.Item.Detail != nil && detail.Type == protocol.ToolDetailPlainText {
-			row.Item.Detail.Output = detail.Output
+			row.Item.Detail.Output, row.Item.Detail.Pictures = detail.Output, detail.Pictures
 		} else {
 			row.Item.Detail = detail
 		}

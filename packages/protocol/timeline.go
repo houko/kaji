@@ -86,6 +86,15 @@ type ToolCallDetail struct {
 	SubAgentID  string             `json:"subAgentId,omitempty"`
 	Description string             `json:"description,omitempty"`
 	RawInput    map[string]any     `json:"rawInput,omitempty"`
+	// Pictures are what the tool returned besides text, such as a screenshot.
+	Pictures []ToolPicture `json:"pictures,omitempty"`
+}
+
+// ToolPicture is a picture a tool returned. The host keeps the picture itself, which FileBeginMeta.Picture downloads by its ID, so that a conversation stays small. Width and Height are in pixels.
+type ToolPicture struct {
+	ID     string `json:"id"`
+	Width  int    `json:"width,omitempty"`
+	Height int    `json:"height,omitempty"`
 }
 
 // TodoItem is a single task entry emitted by a session's todo/plan tool.

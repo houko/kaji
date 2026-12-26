@@ -459,7 +459,7 @@ func appendTimelineItemJSONWithText(dst []byte, item *protocol.TimelineItem, str
 	if len(item.Attachments) > 0 || len(item.Todos) > 0 || item.Stall != nil || item.Limit != nil ||
 		len(item.PluginData) > 0 ||
 		item.Goal != nil || item.AutoReview != nil || item.Compaction != nil || item.Cancel != nil || item.Restack != nil ||
-		(item.Detail != nil && len(item.Detail.RawInput) > 0) {
+		(item.Detail != nil && (len(item.Detail.RawInput) > 0 || len(item.Detail.Pictures) > 0)) {
 		return dst, false
 	}
 	startLen := len(dst)

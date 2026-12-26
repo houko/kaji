@@ -45,6 +45,8 @@ type TurnRequest struct {
 	Detachable bool
 	// AskPermissionResponse is the optional detailed variant of AskPermission; see AskPermissionDetailed.
 	AskPermissionResponse func(ctx context.Context, req protocol.SessionPermissionRequest) (protocol.PermissionResponseRequest, error)
+	// Pictures keeps the pictures that tools return in this session.
+	Pictures PictureStore
 	// LaunchEnv and Wrap are plugin launch-only contributions (session.open.before) applied to the harness process.
 	LaunchEnv map[string]string
 	Wrap      []string

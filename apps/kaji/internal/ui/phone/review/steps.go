@@ -186,6 +186,7 @@ func StepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step, who
 			core.Each(func() []protocol.TodoItem { return step().Row().Item.Todos }, func(it protocol.TodoItem) string { return it.ID + it.Content }, func(cx *core.Scope, it func() protocol.TodoItem, _ func() int) core.Node { return todoLine(cx, it) }),
 		}})
 	}
+	kids = append(kids, reviewdata.ToolPictures(cx, app, func() protocol.TimelineRow { return step().Row() }, core.Style{Padding: core.Edges{Left: StepEdge, Right: phone.Inset, Bottom: 12}}))
 	output := func() string { return strings.TrimRight(detail().Output, "\n") }
 	lineCount := func() int { return strings.Count(output(), "\n") + 1 }
 	kids = append(kids, core.Show{When: func() bool { return step().Failed() && output() != "" }, Then: func(cx *core.Scope) core.Node {

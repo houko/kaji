@@ -172,6 +172,10 @@ func timelineRowMaxJSONBytes(r *protocol.TimelineRow) (int, bool) {
 		if len(d.RawInput) > 0 {
 			return 0, false
 		}
+		overhead += len(d.Pictures) * 64
+		for i := range d.Pictures {
+			strBytes += len(d.Pictures[i].ID)
+		}
 		strBytes += len(d.Type) + len(d.Command) + len(d.Cwd) + len(d.Output) +
 			len(d.FilePath) + len(d.OldString) + len(d.NewString) + len(d.Content) +
 			len(d.Query) + len(d.URL) + len(d.SubAgentID) + len(d.Description)

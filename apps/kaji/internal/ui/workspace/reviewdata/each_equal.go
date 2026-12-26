@@ -52,6 +52,7 @@ func equalToolCallDetailPtr(a, b *protocol.ToolCallDetail) bool {
 		a.URL == b.URL &&
 		a.SubAgentID == b.SubAgentID &&
 		a.Description == b.Description &&
+		slices.Equal(a.Pictures, b.Pictures) &&
 		EqualAnyMap(a.RawInput, b.RawInput)
 }
 

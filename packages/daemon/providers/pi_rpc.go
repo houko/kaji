@@ -427,6 +427,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 					}
 					ext.toolEnd(extSession, callID, toolName, toolArgs[callID], raw["result"])
 				}
+				detail.Pictures = req.Pictures.keep(raw["result"])
 				if !seenTools[callID] {
 					seenTools[callID] = true
 					sink.OnToolCallStart(callID, toolName, detail)

@@ -27,6 +27,8 @@ type Picture struct {
 	Path, Cwd string
 	// URL is an address on the web, or a data: URL.
 	URL string
+	// SessionID and ID name what a tool returned (see ToolPictures).
+	SessionID, ID string
 	// Attachment is what a message or a composer carries the picture as, which can be drawn on.
 	Attachment *protocol.SessionAttachment
 }
@@ -84,6 +86,8 @@ func PictureURLName(address string) string {
 // same reports whether p and q are the same picture.
 func (p Picture) same(q Picture) bool {
 	switch {
+	case p.ID != "" || q.ID != "":
+		return p.ID == q.ID && p.SessionID == q.SessionID
 	case p.URL != "" || q.URL != "":
 		return p.URL == q.URL
 	case p.Path != "" || q.Path != "":
@@ -114,7 +118,7 @@ func (s *AppState) OpenConversationPicture(sessionID string, p Picture) {
 	s.OpenPictureAmong(p, s.conversationPictures(sessionID))
 }
 
-// conversationPictures are the pictures a session shows, in the order of its timeline: those of messages and those of replies.
+// conversationPictures are the pictures a session shows, in the order of its timeline: those of messages, of tools and of replies.
 func (s *AppState) conversationPictures(sessionID string) []Picture {
 	if sessionID == "" {
 		return nil
@@ -131,6 +135,9 @@ func (s *AppState) conversationPictures(sessionID string) []Picture {
 			if IsPicture(att) {
 				add(AttachedPicture(att, cwd))
 			}
+		}
+		for _, p := range ToolPictures(row) {
+			add(p)
 		}
 		if row.Item.Type == protocol.TimelineAssistantMessage {
 			for _, img := range chatview.Images(row.Item.Text) {
@@ -199,6 +206,8 @@ func (s *AppState) LoadPicture(ctx context.Context, p Picture) ([]byte, error) {
 		return p.Data, nil
 	case p.URL != "":
 		return readPictureURL(ctx, p.URL)
+	case p.ID != "":
+		return s.ReadToolPicture(ctx, p, 0)
 	case p.Path == "":
 		return nil, errors.New("the picture has no source")
 	}

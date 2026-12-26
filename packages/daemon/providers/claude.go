@@ -207,8 +207,9 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 						status = protocol.ToolCallFailed
 					}
 					sink.OnToolCallUpdate(callID, status, &protocol.ToolCallDetail{
-						Type:   protocol.ToolDetailPlainText,
-						Output: outText,
+						Type:     protocol.ToolDetailPlainText,
+						Output:   outText,
+						Pictures: req.Pictures.keep(block["content"]),
 					})
 				}
 			}

@@ -959,8 +959,9 @@ func (s *claudeSession) dispatch(turn *claudeTurn, typ string, ev map[string]any
 				status = protocol.ToolCallFailed
 			}
 			turn.sink.OnToolCallUpdate(callID, status, &protocol.ToolCallDetail{
-				Type:   protocol.ToolDetailPlainText,
-				Output: stringifyToolContent(block["content"]),
+				Type:     protocol.ToolDetailPlainText,
+				Output:   stringifyToolContent(block["content"]),
+				Pictures: turn.req.Pictures.keep(block["content"]),
 			})
 		}
 	}
@@ -1275,6 +1276,7 @@ func (s *claudeSession) handleSidechain(parentID, typ string, ev map[string]any)
 			}
 			detail := normalizeToolDetail(call.name, call.input)
 			detail.Output = stringifyToolContent(block["content"])
+			detail.Pictures = s.lastReq.Pictures.keep(block["content"])
 			timeline(protocol.TimelineItem{
 				Type:       protocol.TimelineToolCall,
 				ID:         callID,

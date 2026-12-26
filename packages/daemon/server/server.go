@@ -492,6 +492,7 @@ func Start(opts Options) (*Daemon, error) {
 	secret := cfgMgr.KeyPair().SecretKey
 	am.SetSessionTokenKey(secret[:])
 	am.SetSecretSource(sessionSecrets{d: d})
+	am.SetPictureDir(filepath.Join(cfgMgr.HomeDir(), "session-pictures"))
 	am.SetWorktreeEnv(d.sessionWorktreeEnv)
 	am.SetSharedMcpServers(d.sharedMcpServers)
 	am.SetWorktreeLister(d.git.ListWorktrees)
@@ -2204,6 +2205,8 @@ func (d *Daemon) handleBinaryFrame(client *wsClient, raw []byte) {
 // readTransfer reads the workspace file a client downloads, the version of it that meta.Blob names or the part that meta.Length asks for, and tells the size of the whole.
 func (d *Daemon) readTransfer(ctx context.Context, meta protocol.FileBeginMeta) (data []byte, size int64, err error) {
 	switch {
+	case meta.Picture != "":
+		data, err = d.sessions.Pictures(meta.SessionID).Read(meta.Picture, meta.MaxSide)
 	case meta.Blob != "":
 		data, err = d.git.FileVersion(ctx, meta.Cwd, meta.Path, meta.Blob, protocol.MaxFileDownloadBytes)
 	case meta.Length != 0:
@@ -2271,6 +2274,15 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 			if prev != nil && prev.move != nil {
 				_ = prev.move.file.Close()
 			}
+			return
+		}
+		if meta.Picture != "" {
+			// A picture is a part of its conversation, which every client that may download reads.
+			if meta.Direction != "download" {
+				sendErr("pictures of tools can only be downloaded")
+				return
+			}
+			go d.sendFile(client, frame.StreamID, meta)
 			return
 		}
 		if meta.Cwd == "" || meta.Path == "" {

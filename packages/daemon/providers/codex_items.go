@@ -159,6 +159,12 @@ func codexToolItem(item map[string]any) (name string, status protocol.ToolCallSt
 		} else if failure, _ := item["error"].(map[string]any); failure != nil {
 			detail.Output = firstString(failure, "message")
 		}
+	case "imageview", "image_view":
+		name = "view_image"
+		detail = &protocol.ToolCallDetail{Type: protocol.ToolDetailRead, FilePath: firstString(item, "path")}
+	case "imagegeneration", "image_generation":
+		name = "image_generation"
+		detail = &protocol.ToolCallDetail{Type: protocol.ToolDetailUnknown, Description: firstString(item, "revisedPrompt", "revised_prompt"), FilePath: firstString(item, "savedPath", "saved_path")}
 	case "websearch", "web_search":
 		name = "web_search"
 		detail = &protocol.ToolCallDetail{Type: protocol.ToolDetailSearch, Query: firstString(item, "query")}

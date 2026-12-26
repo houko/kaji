@@ -47,7 +47,7 @@ func fitsTimelineBudgetFast(item *TimelineItem, budget int) bool {
 		len(item.CheckpointRef) + len(item.EndCheckpointRef) + len(item.TurnModel) +
 		len(item.PluginID) + len(item.Title) + len(item.VisualID) + len(item.Interrupted)
 	if d := item.Detail; d != nil {
-		if len(d.RawInput) != 0 {
+		if len(d.RawInput) != 0 || len(d.Pictures) != 0 {
 			return false
 		}
 		strLen += len(d.Type) + len(d.Command) + len(d.Cwd) + len(d.Output) +
@@ -299,6 +299,16 @@ func (m *directMeasure) measureItem(item *TimelineItem) {
 		m.addStr(3, d.URL, false)
 		m.addStr(10, d.SubAgentID, false)
 		m.addStr(11, d.Description, false)
+		if len(d.Pictures) > 0 {
+			m.nodeCost += 8 + boundNodeCost // "pictures"
+			for i := range d.Pictures {
+				p := &d.Pictures[i]
+				m.nodeCost += boundNodeCost
+				m.addStr(2, p.ID, true)
+				m.addScalar(5, p.Width != 0)
+				m.addScalar(6, p.Height != 0)
+			}
+		}
 		if len(d.RawInput) > 0 {
 			m.hasComplex = true
 			m.nodeCost += 8 // "rawInput"

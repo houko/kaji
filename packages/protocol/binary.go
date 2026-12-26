@@ -125,6 +125,10 @@ type FileBeginMeta struct {
 	Length int64 `json:"length,omitempty"`
 	// MirrorPackage downloads Path as a part of the workspace mirror package with this ID (WorkspaceMirrorPackage.PackageID) instead of a file under Cwd.
 	MirrorPackage string `json:"mirrorPackage,omitempty"`
+	// Picture downloads the picture with this ID that a tool returned in the session SessionID (ToolPicture.ID) instead of a file under Cwd. MaxSide makes one with a longer side smaller, for a thumbnail.
+	Picture   string `json:"picture,omitempty"`
+	SessionID string `json:"sessionId,omitempty"`
+	MaxSide   int    `json:"maxSide,omitempty"`
 	// Save makes an upload a versioned write, as file.save.request is for text: the file is replaced only while it still matches ExpectedRevision (empty requires it to be absent), and the daemon's end frame carries a FileSaveResult. Hosts that know it advertise ServerFeatures.SaveFileData; others overwrite the file.
 	Save             bool   `json:"save,omitempty"`
 	ExpectedRevision string `json:"expectedRevision,omitempty"`

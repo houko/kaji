@@ -475,6 +475,9 @@ func (c *CodexProvider) runAppServerTurn(ctx context.Context, bin string, prefix
 				return
 			}
 			if name, status, detail, ok := codexToolItem(item); ok {
+				if msg.Method == "item/completed" {
+					detail.Pictures = req.Pictures.keepCodex(item)
+				}
 				if !seenTools[id] {
 					seenTools[id] = true
 					sink.OnToolCallStart(id, name, detail)
@@ -1016,6 +1019,9 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 			itype, _ := item["type"].(string)
 			id, _ := item["id"].(string)
 			if name, status, detail, ok := codexToolItem(item); ok {
+				if typ == "item.completed" {
+					detail.Pictures = req.Pictures.keepCodex(item)
+				}
 				if !seenTools[id] {
 					seenTools[id] = true
 					sink.OnToolCallStart(id, name, detail)

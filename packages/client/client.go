@@ -2426,6 +2426,12 @@ func (c *Client) DownloadFileVersion(ctx context.Context, cwd, relPath, blob str
 	return data, err
 }
 
+// DownloadToolPicture downloads the picture id that a tool returned in a session. One with a side longer than maxSide comes smaller, unless maxSide is 0.
+func (c *Client) DownloadToolPicture(ctx context.Context, sessionID, id string, maxSide int) ([]byte, error) {
+	data, _, err := c.download(ctx, protocol.FileBeginMeta{SessionID: sessionID, Picture: id, MaxSide: maxSide})
+	return data, err
+}
+
 func (c *Client) download(ctx context.Context, begin protocol.FileBeginMeta) (out []byte, size int64, err error) {
 	sid := c.nextStreamID.Add(1)
 	// Frames that find no room are dropped, so there is room for the largest file with its begin and end frames.

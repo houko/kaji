@@ -65,7 +65,7 @@ func BenchmarkACPUpdateStreaming(b *testing.B) {
 			usage     protocol.SessionUsage
 		)
 		for _, raw := range updates {
-			p.handleACPSessionNotification(raw, sink, &lastText, seenTools, toolCalls, mcpNames, &stateMu, &state, &usage, false, nil)
+			p.handleACPSessionNotification(raw, sink, &lastText, seenTools, toolCalls, mcpNames, "", &stateMu, &state, &usage, false, nil)
 		}
 		if lastText.Len() == 0 {
 			b.Fatal("empty result")
