@@ -1,0 +1,71 @@
+name: Cloud node images
+# Makes the images that cloud nodes start from again when one of their tools, Ubuntu or the scripts have changed; packages/daemon/cloud/images/build.sh decides. Start it by hand for a first build: `gh workflow run cloud-images.yml`.
+#
+# It signs in without stored keys, through the identity of the workflow. A cloud is skipped until its repository variables are set:
+#   KAJI_IMAGES_AWS_ROLE                                       role that this repository may assume
+#   KAJI_IMAGES_GCP_PROJECT, KAJI_IMAGES_GCP_IDENTITY_PROVIDER, KAJI_IMAGES_GCP_SERVICE_ACCOUNT
+# KAJI_IMAGES_AWS_REGION and KAJI_IMAGES_GCP_REGION change the region from Tokyo.
+on:
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Make every image again
+        type: boolean
+        default: false
+  schedule:
+    - cron: '23 18 * * *'
+
+permissions:
+  contents: read
+
+# Two runs at a time would make the same images twice.
+concurrency:
+  group: cloud-images
+  cancel-in-progress: false
+
+jobs:
+  aws:
+    name: AWS
+    if: github.repository == 'yldm-ai/kaji' && github.ref == 'refs/heads/main' && vars.KAJI_IMAGES_AWS_ROLE != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-packer@ce93c3c08a6c2ff2275bf4b54ff0d9a75f6c9789 # v3.4.0
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
+        with:
+          role-to-assume: ${{ vars.KAJI_IMAGES_AWS_ROLE }}
+          aws-region: ${{ vars.KAJI_IMAGES_AWS_REGION || 'ap-northeast-1' }}
+      - run: packages/daemon/cloud/images/build.sh aws ${FORCE:+--force}
+        env:
+          FORCE: ${{ inputs.force && '1' || '' }}
+          KAJI_IMAGE_REGION: ${{ vars.KAJI_IMAGES_AWS_REGION }}
+
+  gcp:
+    name: Google Cloud
+    if: github.repository == 'yldm-ai/kaji' && github.ref == 'refs/heads/main' && vars.KAJI_IMAGES_GCP_IDENTITY_PROVIDER != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-packer@ce93c3c08a6c2ff2275bf4b54ff0d9a75f6c9789 # v3.4.0
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.KAJI_IMAGES_GCP_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.KAJI_IMAGES_GCP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+      - run: packages/daemon/cloud/images/build.sh gcp ${FORCE:+--force}
+        env:
+          FORCE: ${{ inputs.force && '1' || '' }}
+          KAJI_IMAGE_PROJECT: ${{ vars.KAJI_IMAGES_GCP_PROJECT }}
+          KAJI_IMAGE_REGION: ${{ vars.KAJI_IMAGES_GCP_REGION }}

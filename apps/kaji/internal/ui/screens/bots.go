@@ -20,6 +20,12 @@ import (
 )
 
 func localizedConnectorHint(cx *core.Scope, c protocol.BotConnector, handle string) string {
+	if c.Kind.ChatService() {
+		if c.AccountLabel == "" {
+			return locales.BotsChatConnecting(cx, connectorName(c.Kind))
+		}
+		return locales.BotsChatHint(cx, c.AccountLabel, connectorName(c.Kind))
+	}
 	lang := strings.ToLower(i18n.Language(cx))
 	target := strings.TrimSpace(c.ChannelOrRepo)
 	h := "@" + strings.TrimPrefix(strings.TrimSpace(handle), "@")
@@ -2261,6 +2267,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	connKind := core.NewSignal(cx, string(protocol.BotConnectorSlack))
 	connTarget := core.NewSignal(cx, "")
+	connToken := core.NewSignal(cx, "")
 	accessSource := core.NewSignal(cx, string(protocol.BotConnectorSlack))
 	accessPrincipal := core.NewSignal(cx, "")
 	accessName := core.NewSignal(cx, "")
@@ -2283,19 +2290,13 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 								TestID:   "bot-connector-kind",
 								Value:    connKind.Get,
 								OnChange: connKind.Set,
-								Options: []ui.Option[string]{
-									{Value: string(protocol.BotConnectorSlack), Label: "Slack"},
-									{Value: string(protocol.BotConnectorGitHub), Label: "GitHub"},
-									{Value: string(protocol.BotConnectorLinear), Label: "Linear"},
-									{Value: string(protocol.BotConnectorGoogle), Label: "Google"},
-									{Value: string(protocol.BotConnectorWebhook), Label: "Webhook"},
-									{Value: string(protocol.BotConnectorMCP), Label: "MCP"},
-								},
+								Options:  connectorKindsOf(cx, app),
 							},
+							chatToken(connKind, connToken, core.Style{FlexGrow: 1, MinWidth: core.Pt(160)}),
 							core.View{
 								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(160)},
 								Children: []core.Node{
-									motion.Input{TestID: "bot-connector-target", Value: connTarget.Get, OnChange: connTarget.Set, PlaceholderFunc: func() string { return locales.BotsConnectorTargetPlaceholder(cx) }},
+									motion.Input{TestID: "bot-connector-target", Value: connTarget.Get, OnChange: connTarget.Set, PlaceholderFunc: func() string { return connectorTargetHint(cx, connKind.Get()) }},
 								},
 							},
 							motion.Action{
@@ -2303,6 +2304,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 								TextFunc: func() string { return locales.BotsConnectorAdd(cx) },
 								Variant:  ui.ButtonPrimary,
 								Size:     ui.SizeSmall,
+								Disabled: func() bool { return tokenMissing(connKind.Get(), connToken.Get()) },
 								OnPress: func() {
 									if b := app.Bots.SelectedBot(); b != nil {
 										app.Bots.UpsertConnector(protocol.BotConnector{
@@ -2310,8 +2312,10 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 											Kind:          protocol.BotConnectorKind(connKind.GetUntracked()),
 											Enabled:       true,
 											ChannelOrRepo: strings.TrimSpace(connTarget.GetUntracked()),
+											SigningSecret: connectorToken(connKind.GetUntracked(), connToken.GetUntracked()),
 										}, nil)
 										connTarget.Set("")
+										connToken.Set("")
 									}
 								},
 							},
@@ -2432,6 +2436,9 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 											},
 										},
 									},
+									chatConnectorState(cx, app, item, func(id string, text func() string, press func()) core.Node {
+										return motion.Action{TestID: id, TextFunc: text, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: press}
+									}),
 									core.Show{
 										When: func() bool { return item().WebhookURL != "" },
 										Then: func(cx *core.Scope) core.Node {
@@ -2503,11 +2510,7 @@ func botAccessTab(cx *core.Scope, app *state.AppState) core.Node {
 										TestID:   "bot-access-source",
 										Value:    accessSource.Get,
 										OnChange: accessSource.Set,
-										Options: []ui.Option[string]{
-											{Value: string(protocol.BotConnectorSlack), Label: "Slack"},
-											{Value: string(protocol.BotConnectorGitHub), Label: "GitHub"},
-											{Value: string(protocol.BotConnectorLinear), Label: "Linear"},
-										},
+										Options:  accessSourcesOf(cx, app),
 									},
 								},
 							},

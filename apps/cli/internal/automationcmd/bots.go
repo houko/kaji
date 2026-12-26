@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -1252,7 +1253,7 @@ func newBotAccessCmd() *cobra.Command {
 			})
 		},
 	}
-	addCmd.Flags().StringVar(&source, "source", "slack", "Connector source: slack, github, linear, google, webhook, mcp")
+	addCmd.Flags().StringVar(&source, "source", "slack", "Connector source: slack, github, linear, google, webhook, mcp, telegram, discord (for the last two a user ID or @name)")
 	addCmd.Flags().StringVar(&displayName, "name", "", "Display name for attribution")
 
 	removeCmd := &cobra.Command{
@@ -1290,6 +1291,28 @@ func newBotAccessCmd() *cobra.Command {
 	return cmd
 }
 
+// readBotToken reads a token from a file or standard input. It is no argument, which other programs could read.
+func readBotToken(file string) (string, error) {
+	in := io.Reader(os.Stdin)
+	if file != "-" {
+		f, err := os.Open(file)
+		if err != nil {
+			return "", err
+		}
+		defer f.Close()
+		in = f
+	}
+	b, err := io.ReadAll(io.LimitReader(in, 4096))
+	if err != nil {
+		return "", err
+	}
+	token := strings.TrimSpace(string(b))
+	if token == "" {
+		return "", errors.New("the token is empty")
+	}
+	return token, nil
+}
+
 func newBotConnectorCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "connector", Aliases: []string{"connectors"}, Short: "Manage external connectors and signed webhooks on a bot"}
 
@@ -1308,29 +1331,59 @@ func newBotConnectorCmd() *cobra.Command {
 					rows := make([][]string, len(list))
 					for i, c := range list {
 						state := "off"
-						if c.Enabled {
+						switch {
+						case c.Enabled && c.Problem == protocol.BotConnectorProblemToken:
+							state = "token refused"
+						case c.Enabled && c.Problem == protocol.BotConnectorProblemTaken:
+							state = "used elsewhere"
+						case c.Enabled:
 							state = "on"
 						}
 						rows[i] = []string{c.ID, string(c.Kind), state, cmdutil.OrDash(c.ChannelOrRepo), cmdutil.OrDash(c.HowToAsk), cmdutil.OrDash(c.WebhookURL)}
 					}
 					cmdutil.PrintTable([]string{"CONNECTOR ID", "KIND", "STATE", "TARGET", "HOW TO ASK", "WEBHOOK URL"}, rows)
+					for _, c := range list {
+						if c.OpenURL != "" {
+							fmt.Printf("%s: open it at %s\n", c.ID, c.OpenURL)
+						}
+						for _, who := range c.Refused {
+							fmt.Printf("%s was not answered. Let them ask with: kaji bots access add %s %s --source %s\n", who.Name, args[0], who.ID, c.Kind)
+						}
+					}
 				})
 				return nil
 			})
 		},
 	}
 
-	var account, target string
+	var account, target, tokenFile string
 	var disabled bool
 	addCmd := &cobra.Command{
 		Use:   "add <bot-id-or-handle> <kind>",
-		Short: "Add a connector (slack, github, linear, google, webhook, mcp)",
+		Short: "Add a connector (slack, github, linear, google, webhook, mcp, telegram, discord)",
+		Long:  "Add a connector (slack, github, linear, google, webhook, mcp, telegram, discord).\n\nA telegram or discord connector makes the bot answer in that service. Make a bot with @BotFather in Telegram or in the Discord Developer Portal, and give its token with --token-file. This computer fetches the messages, so it needs no public address. Only the people you allow get an answer: kaji bots access add <bot> <user ID or @name> --source telegram. kaji bots connector list shows the page that opens the bot or adds it to a Discord server.",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			kind := protocol.BotConnectorKind(strings.ToLower(strings.TrimSpace(args[1])))
+			token := ""
+			switch {
+			case kind.ChatService() && tokenFile == "":
+				return fmt.Errorf("a %s connector needs the token of a bot: pass --token-file, - for standard input", kind)
+			case tokenFile != "":
+				b, err := readBotToken(tokenFile)
+				if err != nil {
+					return err
+				}
+				token = b
+			}
 			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				if kind.ChatService() && !cl.ServerInfo().Features.ChatBots {
+					return fmt.Errorf("the daemon is too old for %s connectors: update Kaji there first", kind)
+				}
 				c, err := cl.UpsertBotConnector(ctx, protocol.BotConnector{
 					BotID:         args[0],
-					Kind:          protocol.BotConnectorKind(strings.ToLower(strings.TrimSpace(args[1]))),
+					Kind:          kind,
+					SigningSecret: token,
 					Enabled:       !disabled,
 					AccountLabel:  strings.TrimSpace(account),
 					ChannelOrRepo: strings.TrimSpace(target),
@@ -1349,7 +1402,8 @@ func newBotConnectorCmd() *cobra.Command {
 		},
 	}
 	addCmd.Flags().StringVar(&account, "account", "", "Account or workspace label")
-	addCmd.Flags().StringVar(&target, "target", "", "Channel, repo, or team name")
+	addCmd.Flags().StringVar(&target, "target", "", "Channel, repo, or team name; for telegram and discord the ID of the only chat to answer in")
+	addCmd.Flags().StringVar(&tokenFile, "token-file", "", "File with the bot's token, - for standard input (telegram, discord)")
 	addCmd.Flags().BoolVar(&disabled, "disabled", false, "Create connector in paused state")
 
 	var enableFlag bool

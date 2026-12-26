@@ -569,6 +569,40 @@ func RemoteDesktopFromPhone(t *testing.T) {
 	}
 	ui.Press("id:remote-desktop-key-esc")
 	screen.waitInput(t, ui, "key escape")
+
+	// A modifier tapped twice stays for more than one key, until it is tapped again.
+	ui.Press("id:remote-desktop-mod-shift")
+	ui.Press("id:remote-desktop-mod-shift")
+	ui.WaitFor("id:remote-desktop-mod-shift-locked", 3*time.Second)
+	for _, want := range []string{"key down shift", "key down shift", "key down "} {
+		if want == "key down " {
+			ui.Press("id:remote-desktop-mod-shift")
+		}
+		screen.reset()
+		ui.Press("id:remote-desktop-key-down")
+		if in := screen.waitInput(t, ui, "key down"); in != want {
+			t.Fatalf("the arrow key reached the host as %q, want %q", in, want)
+		}
+	}
+
+	// The usual shortcuts are a tap each, and fn brings the keys behind them.
+	mod := protocol.RemoteModCtrl
+	if app.Client().ServerInfo().OS == "darwin" {
+		mod = protocol.RemoteModMeta
+	}
+	screen.reset()
+	ui.Press("id:remote-desktop-shortcut-copy")
+	if in, want := screen.waitInput(t, ui, "key c"), "key c "+mod; in != want {
+		t.Fatalf("Copy reached the host as %q, want %q", in, want)
+	}
+	ui.Press("id:remote-desktop-fn")
+	ui.WaitFor("id:remote-desktop-key-f5", 3*time.Second)
+	ui.Settle()
+	shotBothThemes(t, ui, app, ui, "remote-desktop-phone-fn")
+	ui.Press("id:remote-desktop-key-f5")
+	screen.waitInput(t, ui, "key f5")
+	ui.Press("id:remote-desktop-key-pagedown")
+	screen.waitInput(t, ui, "key pagedown")
 }
 
 // RemoteDesktopFitsAWindow shows the host's window in front in the phone's shape and gives it back.

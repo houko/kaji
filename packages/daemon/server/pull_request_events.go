@@ -211,6 +211,10 @@ func (p *pullRequestEvents) emit(ev repowatch.Event) {
 	if local {
 		// The event webhook reports on this daemon only.
 		p.d.eventHooks.sender.Emit(out)
+		if out.Type == protocol.HookPRReviewRequested {
+			// The task ledger learns the rest from the link that the session keeps, on hosts that watch nothing too.
+			p.d.tasks.event(out)
+		}
 	}
 }
 
