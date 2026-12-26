@@ -7,9 +7,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -25,24 +25,67 @@ const (
 	memoryDiffFileName = "MEMORY.diff.txt"
 )
 
-var safeSlugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
-
 // SanitizeSlug normalizes a topic or skill slug and validates it against path traversal.
 func SanitizeSlug(raw string) (string, error) {
-	s := strings.ToLower(strings.TrimSpace(raw))
-	s = strings.TrimSuffix(s, ".md")
-	s = strings.ReplaceAll(s, " ", "-")
-	var b strings.Builder
-	for _, r := range s {
-		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
-			b.WriteRune(r)
+	s := strings.TrimSpace(raw)
+	if len(s) >= 3 && (s[len(s)-3] == '.' && (s[len(s)-2]|0x20) == 'm' && (s[len(s)-1]|0x20) == 'd') {
+		s = s[:len(s)-3]
+	}
+	// Fast path: already a valid normalized slug with zero allocations.
+	if len(s) > 0 && len(s) <= 64 {
+		c0 := s[0]
+		last := s[len(s)-1]
+		if ((c0 >= 'a' && c0 <= 'z') || (c0 >= '0' && c0 <= '9')) &&
+			((last >= 'a' && last <= 'z') || (last >= '0' && last <= '9')) {
+			clean := true
+			for i := 1; i < len(s)-1; i++ {
+				c := s[i]
+				if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_') {
+					clean = false
+					break
+				}
+			}
+			if clean {
+				return s, nil
+			}
 		}
 	}
-	out := strings.Trim(b.String(), "-_")
-	if !safeSlugRe.MatchString(out) {
+	var buf [128]byte
+	out := buf[:0]
+	hasNonASCII := false
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			hasNonASCII = true
+			break
+		}
+	}
+	if hasNonASCII {
+		s = strings.ToLower(s)
+		s = strings.TrimSuffix(s, ".md")
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 'A' && c <= 'Z':
+			c += 'a' - 'A'
+		case c == ' ':
+			c = '-'
+		case (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_':
+		default:
+			continue
+		}
+		if len(out) == 0 && (c == '-' || c == '_') {
+			continue
+		}
+		out = append(out, c)
+	}
+	for len(out) > 0 && (out[len(out)-1] == '-' || out[len(out)-1] == '_') {
+		out = out[:len(out)-1]
+	}
+	if len(out) == 0 || len(out) > 64 {
 		return "", fmt.Errorf("invalid slug %q", raw)
 	}
-	return out, nil
+	return string(out), nil
 }
 
 // BotDir returns the persistent directory on disk for a bot handle under homeDir/bots/<handle>.
@@ -354,53 +397,78 @@ func WriteSkill(dir, rawSlug, content string) (string, error) {
 }
 
 func computeLineDiffSummary(before, after string) string {
-	oldLines := splitNonEmptyLines(before)
-	newLines := splitNonEmptyLines(after)
-	oldSet := make(map[string]int, len(oldLines))
+	if before == after {
+		return "No changes."
+	}
+	var oldBuf, newBuf [64]string
+	oldLines := appendNonEmptyLines(oldBuf[:0], before)
+	newLines := appendNonEmptyLines(newBuf[:0], after)
+	oldCounts := make(map[string]int, len(oldLines))
 	for _, l := range oldLines {
-		oldSet[l]++
+		oldCounts[l]++
 	}
-	newSet := make(map[string]int, len(newLines))
+	var addedBuf, removedBuf [32]string
+	added := addedBuf[:0]
 	for _, l := range newLines {
-		newSet[l]++
-	}
-	var added, removed []string
-	for _, l := range newLines {
-		if oldSet[l] > 0 {
-			oldSet[l]--
+		if oldCounts[l] > 0 {
+			oldCounts[l]--
 		} else {
-			added = append(added, "+ "+l)
+			added = append(added, l)
 		}
 	}
-	for _, l := range oldLines {
-		if newSet[l] > 0 {
-			newSet[l]--
-		} else {
-			removed = append(removed, "- "+l)
+	// Remaining positive counts in oldCounts are exact removal counts; walking oldLines in reverse
+	// removes the trailing unmatched duplicates, matching forward consumption of newSet.
+	removed := removedBuf[:0]
+	for i := len(oldLines) - 1; i >= 0; i-- {
+		l := oldLines[i]
+		if oldCounts[l] > 0 {
+			oldCounts[l]--
+			removed = append(removed, l)
 		}
 	}
+	slices.Reverse(removed)
 	if len(added) == 0 && len(removed) == 0 {
 		return "No changes."
 	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "+%d / -%d lines\n", len(added), len(removed))
+	est := 24
 	for _, l := range removed {
-		b.WriteString(l + "\n")
+		est += len(l) + 3
 	}
 	for _, l := range added {
-		b.WriteString(l + "\n")
+		est += len(l) + 3
 	}
-	return strings.TrimSpace(b.String())
+	var b strings.Builder
+	b.Grow(est)
+	var numBuf [24]byte
+	b.WriteByte('+')
+	b.Write(strconv.AppendInt(numBuf[:0], int64(len(added)), 10))
+	b.WriteString(" / -")
+	b.Write(strconv.AppendInt(numBuf[:0], int64(len(removed)), 10))
+	b.WriteString(" lines")
+	for _, l := range removed {
+		b.WriteString("\n- ")
+		b.WriteString(l)
+	}
+	for _, l := range added {
+		b.WriteString("\n+ ")
+		b.WriteString(l)
+	}
+	return b.String()
 }
 
-func splitNonEmptyLines(s string) []string {
-	raw := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
-	out := make([]string, 0, len(raw))
-	for _, l := range raw {
-		t := strings.TrimSpace(l)
-		if t != "" {
-			out = append(out, t)
+func appendNonEmptyLines(dst []string, s string) []string {
+	for len(s) > 0 {
+		var line string
+		if nl := strings.IndexByte(s, '\n'); nl >= 0 {
+			line = s[:nl]
+			s = s[nl+1:]
+		} else {
+			line = s
+			s = ""
+		}
+		if t := strings.TrimSpace(line); t != "" {
+			dst = append(dst, t)
 		}
 	}
-	return out
+	return dst
 }

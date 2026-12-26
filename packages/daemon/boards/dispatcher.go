@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
@@ -317,12 +318,52 @@ func (d *Dispatcher) AddIssueCard(ctx context.Context, c protocol.BoardCard, iss
 
 // shortIssuePrompt cuts a prompt to what a card holds, and says where the rest is.
 func shortIssuePrompt(prompt string, issue protocol.ForgeIssue) string {
-	r := []rune(prompt)
-	if len(r) <= protocol.MaxBoardCardPromptRunes {
+	if len(prompt) <= protocol.MaxBoardCardPromptRunes {
+		return prompt
+	}
+	// Fast ASCII check on the first MaxBoardCardPromptRunes+1 bytes.
+	exceeds := false
+	ascii := true
+	checkN := protocol.MaxBoardCardPromptRunes + 1
+	for i := 0; i < checkN; i++ {
+		if prompt[i] >= utf8.RuneSelf {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		exceeds = true
+	} else {
+		n := 0
+		for range prompt {
+			n++
+			if n > protocol.MaxBoardCardPromptRunes {
+				exceeds = true
+				break
+			}
+		}
+	}
+	if !exceeds {
 		return prompt
 	}
 	note := "\n\n[Shortened. Read the whole issue: " + cmp.Or(issue.URL, protocol.BoardCardIssueOf(issue).Ref()) + "]"
-	return strings.TrimSpace(string(r[:max(0, protocol.MaxBoardCardPromptRunes-len([]rune(note)))])) + note
+	keep := max(0, protocol.MaxBoardCardPromptRunes-utf8.RuneCountInString(note))
+	cut := 0
+	if keep > 0 {
+		if ascii {
+			cut = keep
+		} else {
+			n := 0
+			for idx := range prompt {
+				if n == keep {
+					cut = idx
+					break
+				}
+				n++
+			}
+		}
+	}
+	return strings.TrimSpace(prompt[:cut]) + note
 }
 
 // issueCard finds the card a project has for an issue.

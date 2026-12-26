@@ -562,20 +562,53 @@ func (s *Service) GenerateSessionTitle(ctx context.Context, cwd, firstPrompt, fi
 	return CleanSessionTitle(out.Title), nil
 }
 
+// collapseSpaces returns strings.Join(strings.Fields(s), " ") without allocations when s is already single-spaced ASCII.
+func collapseSpaces(s string) string {
+	n := len(s)
+	if n == 0 {
+		return ""
+	}
+	if s[0] != ' ' && s[n-1] != ' ' {
+		clean := true
+		prevSpace := false
+		for i := 0; i < n; i++ {
+			c := s[i]
+			if c == ' ' {
+				if prevSpace {
+					clean = false
+					break
+				}
+				prevSpace = true
+				continue
+			}
+			if c < 0x20 || c >= utf8.RuneSelf {
+				clean = false
+				break
+			}
+			prevSpace = false
+		}
+		if clean {
+			return s
+		}
+	}
+	return strings.Join(strings.Fields(s), " ")
+}
+
 // GenerateSessionRecap sums up where a session stands from the end of its conversation.
 func (s *Service) GenerateSessionRecap(ctx context.Context, cwd, history string, current *Candidate) (string, error) {
-	if strings.TrimSpace(history) == "" {
+	trimmed := strings.TrimSpace(history)
+	if trimmed == "" {
 		return "", fmt.Errorf("no conversation to sum up")
 	}
 	full := BuildMetadataPrompt(PromptOptions{
 		Contract:         sessionRecapContract,
 		HostInstructions: s.config().Instructions,
 		After:            "Return JSON only with a single field 'recap'.",
-		Trailing:         strings.TrimSpace(history),
+		Trailing:         trimmed,
 	})
 	out, err := GenerateWithFallback(ctx, s.providers(), cwd, full, sessionRecapSchema, validateSessionRecap, s.candidates(ctx, current), s.timeout)
 	if err != nil {
 		return "", err
 	}
-	return strings.Join(strings.Fields(out.Recap), " "), nil
+	return collapseSpaces(out.Recap), nil
 }
