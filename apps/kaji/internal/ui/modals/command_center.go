@@ -826,17 +826,19 @@ var (
 	kwVoiceDictate    = []string{"voice", "dictation", "microphone"}
 	kwNavBots         = []string{"bot", "orca"}
 	kwRepoPane        = []string{"git", "rebase", "bisect", "blame"}
+	kwDeployPane      = []string{"release", "rollback", "kubernetes", "docker", "fly", "railway"}
 	kwSessionMove     = []string{"move", "copy", "host", "another machine"}
 	kwSessionFork     = []string{"fork session", "fork session"}
 	kwSessionRewind   = []string{"rewind", "undo turn"}
 	kwSessionArchive  = []string{"archive session", "archive session"}
 
 	paneItemIDs = func() map[state.PaneKind]string {
-		m := make(map[state.PaneKind]string, len(shellkit.WorkspacePanes)+2)
+		m := make(map[state.PaneKind]string, len(shellkit.WorkspacePanes)+3)
 		for _, k := range shellkit.WorkspacePanes {
 			m[k] = "pane:" + string(k)
 		}
 		m[state.PaneRepository] = "pane:" + string(state.PaneRepository)
+		m[state.PaneDeploy] = "pane:" + string(state.PaneDeploy)
 		m[state.PaneCanvas] = "pane:" + string(state.PaneCanvas)
 		return m
 	}()
@@ -1087,6 +1089,10 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 	if app.RepositoryPaneAvailable() {
 		icon, label := shellkit.PaneIconAndLabel(cx, state.PaneRepository)
 		out = append(out, base.CommandItem{ID: paneItemIDs[state.PaneRepository], Label: label, Keywords: kwRepoPane, Group: panes, Icon: icon})
+	}
+	if app.DeployPaneAvailable() {
+		icon, label := shellkit.PaneMeta(cx, state.PaneDeploy)
+		out = append(out, base.CommandItem{ID: paneItemIDs[state.PaneDeploy], Label: label(), Keywords: kwDeployPane, Group: panes, Icon: icon()})
 	}
 	if app.CanvasSession() != "" {
 		icon, label := shellkit.PaneIconAndLabel(cx, state.PaneCanvas)
@@ -1900,6 +1906,7 @@ var commandShortcuts = map[string]string{
 	"pane:chat":              "pane.chat",
 	"pane:terminal":          "pane.terminal",
 	"pane:repository":        "pane.repository",
+	"pane:deploy":            "pane.deploy",
 	"pane:editor":            "pane.editor",
 	"pane:diff":              "pane.diff",
 	"pane:git":               "pane.git",

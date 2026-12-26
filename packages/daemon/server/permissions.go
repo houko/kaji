@@ -399,6 +399,14 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgGitHostReadReq:        reqWorkspaceWrite,
 	protocol.MsgGitHostCancelReq:      reqWorkspaceWrite,
 	protocol.MsgGitHostFileReq:        reqWorkspaceWrite,
+	protocol.MsgDeployProjectReq:      reqWorkspaceWrite,
+	protocol.MsgDeployStatusReq:       reqWorkspaceWrite,
+	protocol.MsgDeployReleasesReq:     reqWorkspaceWrite,
+	protocol.MsgDeployPlanReq:         reqWorkspaceWrite,
+	protocol.MsgDeployApplyReq:        reqWorkspaceWrite,
+	protocol.MsgDeployLogsReq:         reqWorkspaceWrite,
+	protocol.MsgDeployReadReq:         reqWorkspaceWrite,
+	protocol.MsgDeployCancelReq:       reqWorkspaceWrite,
 
 	// Daemon and access
 	protocol.MsgDaemonStatusReq:                 reqDaemonRead,

@@ -339,6 +339,10 @@ func cloneTimelineRows(src []protocol.TimelineRow) []protocol.TimelineRow {
 			cp := *it.Retry
 			it.Retry = &cp
 		}
+		if it.Handover != nil {
+			cp := *it.Handover
+			it.Handover = &cp
+		}
 		if it.Limit != nil {
 			cp := *it.Limit
 			it.Limit = &cp

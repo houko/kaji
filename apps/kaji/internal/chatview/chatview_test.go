@@ -220,16 +220,49 @@ func TestClassifyLink(t *testing.T) {
 		{"mailto:dev@example.com", Link{Kind: LinkExternal, URL: "mailto:dev@example.com"}},
 		{"#heading", Link{}},
 		{"", Link{}},
-		{"main.go:12", Link{Kind: LinkFile, Path: "main.go", Line: 12}},
-		{"./pkg/a.go#L5-L9", Link{Kind: LinkFile, Path: "pkg/a.go", Line: 5}},
+		{"main.go:12", Link{Kind: LinkFile, Path: "main.go", Place: Place{Line: 12}}},
+		{"./pkg/a.go#L5-L9", Link{Kind: LinkFile, Path: "pkg/a.go", Place: Place{Line: 5, EndLine: 9}}},
+		{"pkg/a.go#L5C3-L9C2", Link{Kind: LinkFile, Path: "pkg/a.go", Place: Place{Line: 5, Column: 3, EndLine: 9, EndColumn: 2}}},
+		{"pkg/a.go:5:3-9:2", Link{Kind: LinkFile, Path: "pkg/a.go", Place: Place{Line: 5, Column: 3, EndLine: 9, EndColumn: 2}}},
+		{"pkg/a.go:9-5", Link{Kind: LinkFile, Path: "pkg/a.go", Place: Place{Line: 9}}},
 		{"/work/demo/pkg/my%20file.go", Link{Kind: LinkFile, Path: "pkg/my file.go"}},
-		{"file:///work/demo/README.md#L3", Link{Kind: LinkFile, Path: "README.md", Line: 3}},
+		{"file:///work/demo/README.md#L3", Link{Kind: LinkFile, Path: "README.md", Place: Place{Line: 3}}},
 		{"/etc/hosts", Link{Kind: LinkFile, Path: "/etc/hosts"}},
-		{`C:\repo\main.go:4`, Link{Kind: LinkFile, Path: "C:/repo/main.go", Line: 4}},
+		{"/work/demo/../demo2/a.go", Link{Kind: LinkFile, Path: "/work/demo2/a.go"}},
+		{"/work/demo2/a.go", Link{Kind: LinkFile, Path: "/work/demo2/a.go"}},
+		{"/work/demo/pkg/../a.go", Link{Kind: LinkFile, Path: "a.go"}},
+		{`C:\repo\main.go:4`, Link{Kind: LinkFile, Path: "C:/repo/main.go", Place: Place{Line: 4}}},
 	}
 	for _, c := range cases {
 		if got := ClassifyLink(c.href, root); got != c.want {
 			t.Errorf("ClassifyLink(%q) = %+v, want %+v", c.href, got, c.want)
+		}
+	}
+}
+
+func TestFileReference(t *testing.T) {
+	cases := []struct {
+		text, root string
+		want       Link
+		places     string
+	}{
+		{"/work/demo/pkg/a.go:12:4", "/work/demo", Link{Kind: LinkFile, Path: "pkg/a.go", Place: Place{Line: 12, Column: 4}}, ":12:4"},
+		{"pkg/a.go:12-20", "/work/demo", Link{Kind: LinkFile, Path: "pkg/a.go", Place: Place{Line: 12, EndLine: 20}}, ":12-20"},
+		{"pkg/a.go#L12-L20", "/work/demo", Link{Kind: LinkFile, Path: "pkg/a.go", Place: Place{Line: 12, EndLine: 20}}, ":12-20"},
+		{"pkg/a.go:1:2-3:4", "", Link{Kind: LinkFile, Path: "pkg/a.go", Place: Place{Line: 1, Column: 2, EndLine: 3, EndColumn: 4}}, ":1:2-3:4"},
+		// Names are taken as they are: no percent-decoding, and only a line cuts a "#" off.
+		{"100%25 #1.png", "/work/demo", Link{Kind: LinkFile, Path: "100%25 #1.png"}, ""},
+		{`c:\Work\demo\pkg\a.go:7`, `C:\work\demo`, Link{Kind: LinkFile, Path: "pkg/a.go", Place: Place{Line: 7}}, ":7"},
+		{"/etc/hosts:3", "/work/demo", Link{Kind: LinkFile, Path: "/etc/hosts", Place: Place{Line: 3}}, ":3"},
+		{" ", "/work/demo", Link{}, ""},
+	}
+	for _, c := range cases {
+		got := FileReference(c.text, c.root)
+		if got != c.want {
+			t.Errorf("FileReference(%q) = %+v, want %+v", c.text, got, c.want)
+		}
+		if got.Place.String() != c.places {
+			t.Errorf("the place of %q reads %q, want %q", c.text, got.Place, c.places)
 		}
 	}
 }
@@ -239,7 +272,7 @@ func TestClassifyDocumentLink(t *testing.T) {
 	for href, want := range map[string]Link{
 		"shot.png":                    {Kind: LinkFile, Path: "docs/guide/shot.png"},
 		"./img/a%20b.png":             {Kind: LinkFile, Path: "docs/guide/img/a b.png"},
-		"../../README.md#L12":         {Kind: LinkFile, Path: "README.md", Line: 12},
+		"../../README.md#L12":         {Kind: LinkFile, Path: "README.md", Place: Place{Line: 12}},
 		"/assets/logo.png":            {Kind: LinkFile, Path: "assets/logo.png"},
 		"/work/app/assets/logo.png":   {Kind: LinkFile, Path: "assets/logo.png"},
 		"../../../secret.txt":         {},
@@ -391,6 +424,31 @@ func TestLastSequence(t *testing.T) {
 	}
 	if got := LastSequence(nil); got != 0 {
 		t.Fatalf("last sequence of nothing = %d", got)
+	}
+}
+
+func TestUnreadEntry(t *testing.T) {
+	rows := slices.Concat(demoTurn(1, protocol.ToolCallCompleted), demoTurn(11, protocol.ToolCallCompleted), demoTurn(21, protocol.ToolCallCompleted))
+	folded := Project(rows, DisplayCollapseTurns, false, nil)
+	full := Project(rows, DisplayFull, false, nil)
+	for name, c := range map[string]struct {
+		entries      []Entry
+		read, opened int64
+		want         string
+	}{
+		"nothing new":                         {folded, 28, 28, ""},
+		"a turn after the user's own message": {folded, 8, 18, "t:11"},
+		"the turn whose prompt was read":      {folded, 11, 18, "t:11"},
+		"half of the work was read":           {folded, 14, 18, "r:18"},
+		"half of the work, row by row":        {full, 14, 18, "r:15"},
+		"several turns":                       {folded, 8, 28, "t:11"},
+		"only a message of the user's own":    {folded, 8, 11, ""},
+		"what arrives while reading":          {folded, 18, 18, ""},
+		"the rest of a summary while reading": {folded, 13, 14, ""},
+	} {
+		if got := UnreadEntry(c.entries, c.read, c.opened); got != c.want {
+			t.Errorf("%s: the unread part opens at %q, want %q", name, got, c.want)
+		}
 	}
 }
 

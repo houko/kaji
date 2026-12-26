@@ -112,6 +112,7 @@ func paletteRows(t *testing.T) (*nsgotest.App, *state.AppState, func() ([]base.C
 	ui.Post(func() {
 		app.ServerInfo.Update(func(info protocol.ServerInfoPayload) protocol.ServerInfoPayload {
 			info.Features.GitHost = true
+			info.Features.Deploy = true
 			info.Access = &protocol.SessionAccess{Permissions: []protocol.DaemonPermission{protocol.PermWorkspaceWrite}}
 			return info
 		})

@@ -1154,6 +1154,12 @@ func TestReviewNotesBelowRepositoryRoot(t *testing.T) {
 // answerOffline runs a command that asks for a confirmation and answers yes once the command has no connection to the daemon left, so that a person may take any time to answer. It returns what the command printed on stdout.
 func (c shipCLI) answerOffline(args ...string) string {
 	c.t.Helper()
+	return c.replyOffline("y", args...)
+}
+
+// replyOffline is answerOffline with another answer than yes.
+func (c shipCLI) replyOffline(reply string, args ...string) string {
+	c.t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		c.t.Fatal(err)
@@ -1214,7 +1220,7 @@ func (c shipCLI) answerOffline(args ...string) string {
 		c.t.Fatalf("kaji %v asked nothing: %q, %v", args, text, <-done)
 	}
 	eventually(c.t, "the connection to close while the question is open", func() bool { return open.Load() == 0 })
-	if _, err := answer.WriteString("y\n"); err != nil {
+	if _, err := answer.WriteString(reply + "\n"); err != nil {
 		c.t.Fatal(err)
 	}
 	b, _ := io.ReadAll(out)

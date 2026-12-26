@@ -41,3 +41,37 @@ func TestRemoteEditorArgs(t *testing.T) {
 		t.Fatal("relative remote paths must be rejected")
 	}
 }
+
+func TestExternalEditorsOpenFilesAtALine(t *testing.T) {
+	ed := func(id string) ExternalEditor { return ExternalEditor{ID: id, Label: id, Command: id} }
+	const file = "/srv/app/a.go"
+	for _, c := range []struct {
+		editor       string
+		line, column int
+		want         []string
+	}{
+		{"vscode", 12, 4, []string{"--goto", file + ":12:4"}},
+		{"cursor", 12, 0, []string{"--goto", file + ":12"}},
+		{"windsurf", 0, 0, []string{file}},
+		{"zed", 12, 4, []string{file + ":12:4"}},
+		{"goland", 12, 4, []string{"--line", "12", file}},
+		{"xcode", 12, 0, []string{"--line", "12", file}},
+	} {
+		if got := ed(c.editor).fileArgs(file, c.line, c.column); !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s at %d:%d: got %q, want %q", c.editor, c.line, c.column, got, c.want)
+		}
+	}
+	box := sshtunnel.Target{Host: "dev@build-box"}
+	want := []string{"--remote", "ssh-remote+dev@build-box", "--goto", file + ":12"}
+	if got, err := ed("vscode").remoteFileArgs(box, file, 12, 0); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("over SSH: got %q, %v; want %q", got, err, want)
+	}
+	for _, id := range []string{"zed", "goland", "finder"} {
+		if _, err := ed(id).remoteFileArgs(box, file, 12, 0); !errors.Is(err, ErrRemoteEditorUnsupported) {
+			t.Errorf("%s over SSH: %v", id, err)
+		}
+	}
+	if ed("finder").OpensFiles(false) {
+		t.Error("Finder is offered to open a file")
+	}
+}
