@@ -395,6 +395,14 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgSecretSetReq,
 		protocol.MsgSecretDeleteReq,
 	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleMcpServersRPC(ctx, c, sm)
+	},
+		protocol.MsgMcpServerListReq,
+		protocol.MsgMcpServerSetReq,
+		protocol.MsgMcpServerDeleteReq,
+		protocol.MsgMcpServerTestReq,
+	)
 
 	// Orca & its nested sub-handlers directly routed in 1 hop
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
