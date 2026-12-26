@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -111,25 +112,43 @@ func (r *RemoteDesktopState) VideoConnected(sel func(id string), input func(prot
 	r.Phase.Set(RemoteDesktopLive)
 }
 
-// VideoEnded takes the end of a video session. One that never connected gives way to JPEG frames, which need no encoder on either end and say what else is wrong.
+// fallbackWait is how long a video session that never connected waits for word of why, before frames replace it.
+const fallbackWait = time.Second
+
+// VideoEnded takes the end of a video session. One that never connected gives way to JPEG frames, which need no encoder on either end and say what else is wrong, unless the computer cannot be unlocked, which they do not change.
 func (r *RemoteDesktopState) VideoEnded() {
 	cl, stream := r.videoClient, r.videoStream
 	live := r.Phase.GetUntracked() == RemoteDesktopLive
 	r.stopVideo()
 	r.videoStream = nil
-	if !live {
+	fallBack := func() {
 		r.videoFailed = cl
 		r.startFrames(cl)
-		return
 	}
-	r.Phase.Set(RemoteDesktopEnded)
+	wait := fallbackWait
+	if live {
+		r.Phase.Set(RemoteDesktopEnded)
+		wait = 3 * time.Second
+	}
 	if stream == nil {
+		if !live {
+			fallBack()
+		}
 		return
 	}
 	go func() {
-		reason := stream.Reason(3 * time.Second)
+		reason := stream.Reason(wait)
 		r.app.Scope.Post(func() {
-			if r.Phase.GetUntracked() == RemoteDesktopEnded && r.EndReason.GetUntracked() == "" {
+			// Meanwhile the view may have been closed or started again.
+			waiting := !live && r.Phase.GetUntracked() == RemoteDesktopStarting && r.videoClient == nil && r.cancel == nil
+			ended := live && r.Phase.GetUntracked() == RemoteDesktopEnded && r.EndReason.GetUntracked() == ""
+			switch {
+			case !waiting && !ended:
+			case reason == protocol.RemoteDesktopNoScreenSharing:
+				r.fail(errors.New(locales.RemoteDesktopNoScreenSharing(r.app.Scope, r.app.ActiveHostName())))
+			case waiting:
+				fallBack()
+			default:
 				r.EndReason.Set(reason)
 			}
 		})
