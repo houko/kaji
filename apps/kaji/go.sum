@@ -547,8 +547,6 @@ github.com/nsgo-dev/nsgo-remote v0.0.0-20261226091528-a64c9c649512 h1:Fo2he6fmZC
 github.com/nsgo-dev/nsgo-remote v0.0.0-20261226091528-a64c9c649512/go.mod h1:RDmn92YL4W198CnYaBS+rNVzHqv3FQrfnN0tPvxjp9k=
 github.com/nsgo-dev/nsgo-rich v0.0.0-20261223043626-e039798f9d03 h1:3CzpGyjYQiMEswkNNrCvTdn4HXecNKGXHQr92Bx5Pmc=
 github.com/nsgo-dev/nsgo-rich v0.0.0-20261223043626-e039798f9d03/go.mod h1:obZMZ66WvPAT3d1qExV6BBmgmR98uNyLP1/4oADsOjQ=
-github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261226051122-1da9b42857db h1:trQlzNqfBbf7vVYklICgdNvqwJpfs6zIRTb4/ANEq1M=
-github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261226051122-1da9b42857db/go.mod h1:ILkGTJudkUAu/IhruqWxQsUTU97/3o5i6FS9jnYQxMk=
 github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261226113725-685b32768229 h1:XgFnEJy/46ixRH+5Lht29EuYw0igRuUEyZCNNJvpPlY=
 github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261226113725-685b32768229/go.mod h1:5o6fiicbczYHJ8WQDapPikonq41xeUYwqu3ROyXDPHM=
 github.com/nsgo-dev/nsgo-voice v0.0.0-20261219080528-e5c1d4fc79a6 h1:ye/06aCc1x7ZFzyFMOp9C0ny8JwL8jXGSoeD5VkBtAM=
