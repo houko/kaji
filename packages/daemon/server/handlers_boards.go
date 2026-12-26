@@ -6,8 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/yldm-ai/kaji/packages/daemon/boards"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -95,6 +97,32 @@ func (d *Daemon) handleBoardsRPC(ctx context.Context, client *wsClient, sm proto
 		if err = json.Unmarshal(sm.Data, &req); err == nil {
 			out, err = d.boards.SetAutoRun(req)
 		}
+	case protocol.MsgBoardProjectListReq:
+		respType = protocol.MsgBoardProjectListResp
+		var req protocol.BoardProjectListRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			var list []protocol.BoardProject
+			list, err = d.boardProjects(ctx, req)
+			out = protocol.BoardProjectListResponse{Projects: list}
+		}
+	case protocol.MsgBoardProjectSetReq:
+		respType = protocol.MsgBoardProjectSetResp
+		var req protocol.BoardProjectSetRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = d.boards.SetProject(ctx, req)
+		}
+	case protocol.MsgBoardProjectSyncReq:
+		respType = protocol.MsgBoardProjectSyncResp
+		var req protocol.BoardProjectSyncRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = d.boards.SyncProject(ctx, req.BoardID)
+		}
+	case protocol.MsgBoardProjectAddReq:
+		respType = protocol.MsgBoardProjectAddResp
+		var req protocol.BoardProjectAddRequest
+		if err = json.Unmarshal(sm.Data, &req); err == nil {
+			out, err = d.boards.AddToProject(ctx, req.CardID)
+		}
 	default:
 		return false
 	}
@@ -104,6 +132,22 @@ func (d *Daemon) handleBoardsRPC(ctx context.Context, client *wsClient, sm proto
 	}
 	d.sendSessionReply(client, respType, sm.RequestID, out, nil)
 	return true
+}
+
+// boardProjects lists the GitHub projects a board can be put in step with.
+func (d *Daemon) boardProjects(ctx context.Context, req protocol.BoardProjectListRequest) ([]protocol.BoardProject, error) {
+	b, ok, err := d.store.GetBoard(req.BoardID)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("board %q not found", req.BoardID)
+	}
+	dir, err := boardOps{d: d}.dir(b)
+	if err != nil {
+		return nil, err
+	}
+	return d.git.GitHubProjects(ctx, dir, req.Owner)
 }
 
 // newBoardDispatcher builds the board dispatcher on the daemon's store and subsystems; Start in Daemon.Start runs its auto-run.
@@ -165,6 +209,55 @@ func (o boardOps) StartWorkspace(ctx context.Context, b protocol.Board, c protoc
 // IssuePrompt fills the issue prompt of the board's project, as a workspace started from the issue would be asked.
 func (o boardOps) IssuePrompt(ctx context.Context, b protocol.Board, issue protocol.ForgeIssue) string {
 	return worktree.RenderIssuePrompt(o.d.issuePromptTemplate(ctx, o.d.workspaceRequestDir(protocol.CreateWorkspaceRequest{ProjectID: b.ProjectID})), issue)
+}
+
+// dir is the folder of the board's project, whose repository says which GitHub gh talks to.
+func (o boardOps) dir(b protocol.Board) (string, error) {
+	proj, ok, err := o.d.store.GetProject(b.ProjectID)
+	if err == nil && !ok {
+		err = fmt.Errorf("project %q not found", b.ProjectID)
+	}
+	return proj.Path, err
+}
+
+func (o boardOps) ParseProject(ctx context.Context, b protocol.Board, ref string) (protocol.BoardProject, error) {
+	dir, err := o.dir(b)
+	if err != nil {
+		return protocol.BoardProject{}, err
+	}
+	return o.d.git.ParseGitHubProject(ctx, dir, ref)
+}
+
+func (o boardOps) ReadProject(ctx context.Context, b protocol.Board, p protocol.BoardProject) (git.GitHubProject, error) {
+	dir, err := o.dir(b)
+	if err != nil {
+		return git.GitHubProject{}, err
+	}
+	return o.d.git.ReadGitHubProject(ctx, dir, p)
+}
+
+func (o boardOps) SetItemStatus(ctx context.Context, b protocol.Board, p git.GitHubProject, itemID, optionID string) error {
+	dir, err := o.dir(b)
+	if err != nil {
+		return err
+	}
+	return o.d.git.SetGitHubProjectStatus(ctx, dir, b.Project.Host, p, itemID, optionID)
+}
+
+// AddItem adds an issue of the project's GitHub as it is. Of any other card the project gets a draft, which leads to the issue of another tracker.
+func (o boardOps) AddItem(ctx context.Context, b protocol.Board, p git.GitHubProject, c protocol.BoardCard) (string, error) {
+	dir, err := o.dir(b)
+	if err != nil {
+		return "", err
+	}
+	if c.Issue != nil && strings.HasPrefix(c.Issue.URL, "https://"+b.Project.Host+"/") {
+		return o.d.git.AddToGitHubProject(ctx, dir, b.Project.Host, p, c.Issue.URL, "", "")
+	}
+	body := c.Prompt
+	if c.Issue != nil && c.Issue.URL != "" {
+		body = c.Issue.URL + "\n\n" + body
+	}
+	return o.d.git.AddToGitHubProject(ctx, dir, b.Project.Host, p, "", c.Title, strings.TrimSpace(body))
 }
 
 func (o boardOps) Session(sessionID string) (protocol.SessionSnapshot, bool) {

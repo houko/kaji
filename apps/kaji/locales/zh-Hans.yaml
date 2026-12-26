@@ -2595,6 +2595,22 @@ boardBaseBranch:
   message: 基准分支
 boardArchiveOnAccept:
   message: 卡片通过时归档其工作区
+boardGithubProject:
+  message: "GitHub 项目"
+boardGithubProjectOther:
+  message: "其他项目…"
+boardGithubProjectRef:
+  message: "编号、所有者/编号或网址"
+boardGithubProjectOpen:
+  message: "在 GitHub 上打开 {project}"
+boardGithubProjectSync:
+  message: "与 GitHub 项目同步"
+boardGithubProjectFailed:
+  message: "未能同步 GitHub 项目：{error}"
+boardCardAddToProject:
+  message: "添加到 GitHub 项目"
+boardCardByHand:
+  message: "需手动开始"
 sidebarActiveFirst:
   message: 活跃优先排序
 sidebarHideAutomation:
@@ -4068,7 +4084,7 @@ settingsTerminalHooks:
 settingsTerminalHooksDetail:
   message: 显示终端中运行的 Claude Code、Codex 和 OpenCode 的状态并发送通知。会在它们的配置文件中安装钩子。
 settingsWorktreeFolder:
-  message: 新工作树的存放位置
+  message: 新 worktree 的存放位置
 settingsWorktreeFolderDefault:
   message: 仓库旁边
 settingsCleanupTitle:
