@@ -33,7 +33,14 @@ func TestCollectLeavesAStuckCallBehind(t *testing.T) {
 
 func fleet() Status {
 	cpu := 12.0
-	return Status{Version: "1.2", DaemonVersion: "1.2", Daemon: daemonRunning, Address: "127.0.0.1:6767", Hosts: sumUp(protocol.PlacementStatus{Hosts: []protocol.PlacementHost{
+	return Status{Version: "1.2", DaemonVersion: "1.2", Daemon: daemonRunning, Address: "127.0.0.1:6767", Providers: sortProviders([]protocol.ProviderSnapshotEntry{
+		{Provider: "claude", Label: "Claude Code", Enabled: true, Status: protocol.ProviderStatusReady},
+		{Provider: "everyapi-claude", Label: "Claude Code (EveryAPI)", Enabled: true, Status: protocol.ProviderStatusReady},
+		{Provider: "codex", Label: "Codex", Enabled: true, Status: protocol.ProviderStatusReady, CatalogError: "process exited"},
+		{Provider: "pi", Label: "Pi", Enabled: true, Status: protocol.ProviderStatusUnavailable},
+		{Provider: "off", Label: "Off", Status: protocol.ProviderStatusReady},
+		{Provider: "demo", Label: "Demo", Enabled: true, Status: protocol.ProviderStatusReady},
+	}), Hosts: sumUp(protocol.PlacementStatus{Hosts: []protocol.PlacementHost{
 		{Name: "laptop", Load: &protocol.HostLoad{Running: 3}, Reason: protocol.PlacementCPU},
 		{ID: "h1", Name: "build\x1b[31m-server\a", Load: &protocol.HostLoad{Running: 4, CPUPercent: &cpu}, Next: true},
 		{ID: "h2", Name: "away", Load: &protocol.HostLoad{Running: 9}, Reason: protocol.PlacementOffline},
@@ -46,18 +53,21 @@ func TestStatesInPlainText(t *testing.T) {
 		st   Status
 		want []string
 	}{
-		{"running", fleet(), []string{"Daemon running at 127.0.0.1:6767", "2 of 3 online", "7 running", "build-server  CPU 12%"}},
-		{"stopped", Status{Daemon: daemonStopped}, []string{"The daemon is not running", "kaji daemon start"}},
-		{"silent", Status{Daemon: daemonSilent, Address: "127.0.0.1:6767"}, []string{"The daemon at 127.0.0.1:6767 does not answer", "Check it   kaji status"}},
+		{"running", fleet(), []string{"Daemon     running at 127.0.0.1:6767", "2 of 3 online, 7 sessions running", "laptop        CPU    -  3 running  CPU full, this computer", "build-server  CPU  12%  4 running  next in line", "away          offline", "2 ready  Claude Code, Claude Code (EveryAPI)", "1 failing  Codex  kaji provider ls"}},
+		{"stopped", Status{Daemon: daemonStopped}, []string{"Daemon     not running", "Start it   kaji daemon start"}},
+		{"silent", Status{Daemon: daemonSilent, Address: "127.0.0.1:6767"}, []string{"does not answer at 127.0.0.1:6767", "Check it   kaji status"}},
 		{"unreachable", Status{Daemon: daemonUnreachable, Problem: "wrong password"}, []string{"cannot be reached", "wrong password"}},
-		{"slow hosts", Status{Daemon: daemonRunning}, []string{"no answer yet"}},
-		{"other version", Status{Version: "1", DaemonVersion: "2", Daemon: daemonRunning}, []string{"Version    2  not that of this command"}},
-		{"no room", Status{Daemon: daemonRunning, Hosts: &Hosts{Online: 1, Total: 1}}, []string{"1 online", "none has room"}},
+		{"slow hosts", Status{Daemon: daemonRunning}, []string{"Hosts      no answer yet", "Providers  no answer yet"}},
+		{"every address", Status{Daemon: daemonRunning, Address: "[::]:6767"}, []string{"running on port 6767"}},
+		{"no providers", Status{Daemon: daemonRunning, Providers: &Providers{}}, []string{"none ready", "kaji run --provider claude "}},
+		{"only another provider", Status{Daemon: daemonRunning, Providers: &Providers{Ready: []string{"Codex"}, Use: "codex"}}, []string{"kaji run --provider codex "}},
+		{"other version", Status{Version: "1", DaemonVersion: "2", Daemon: daemonRunning}, []string{"running, with version 2"}},
+		{"no room", Status{Daemon: daemonRunning, Hosts: &Hosts{Online: 1, Total: 1}}, []string{"1 online, 0 sessions running, none has room"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var out bytes.Buffer
 			render(&out, tt.st, terminal{})
-			for _, want := range append(tt.want, "kaji run", "kaji ls", "kaji status", "kaji control status", "kaji --help") {
+			for _, want := range append(tt.want, "kaji run", "kaji ls", "kaji attach", "kaji control status", "kaji --help") {
 				if !strings.Contains(out.String(), want) {
 					t.Errorf("%q is missing in\n%s", want, out.String())
 				}
@@ -73,7 +83,7 @@ func TestWelcomeFitsTheTerminal(t *testing.T) {
 	for _, colors := range []palette{noColor, color16, color256, trueColor} {
 		for _, width := range []int{20, 44, 64, 80, 200} {
 			var out bytes.Buffer
-			render(&out, fleet(), terminal{rich: true, width: width, colors: colors})
+			render(&out, fleet(), terminal{rich: true, width: width, height: 24, colors: colors})
 			for line := range strings.Lines(out.String()) {
 				if got := ansi.StringWidth(strings.TrimSuffix(line, "\n")); got > width {
 					t.Errorf("%d columns, colors %d: a line is %d wide", width, colors, got)
@@ -82,7 +92,11 @@ func TestWelcomeFitsTheTerminal(t *testing.T) {
 			if colors == noColor && strings.Contains(out.String(), "\x1b") {
 				t.Error("control sequences without colors")
 			}
-			if mark := strings.Contains(out.String(), "█"); mark != (colors >= color256 && width >= 64) {
+			if logo := strings.Contains(out.String(), "█"); logo != (width >= logoWidth) {
+				t.Errorf("%d columns, colors %d: logo shown = %v", width, colors, logo)
+			}
+			// Only the mark has quarters of a character.
+			if mark := strings.Contains(out.String(), "▟"); mark != (colors >= color256 && width >= markWidth) {
 				t.Errorf("%d columns, colors %d: mark shown = %v", width, colors, mark)
 			}
 		}
@@ -101,6 +115,39 @@ func TestColorsComeFromTheEnvironment(t *testing.T) {
 	} {
 		if got := colorsOf(func(k string) string { return tt.env[k] }); got != tt.want {
 			t.Errorf("%v: %d, want %d", tt.env, got, tt.want)
+		}
+	}
+}
+
+// The usual new window has 24 lines. The logo must not scroll out of it, whatever the size of the fleet.
+func TestWelcomeFitsTheUsualWindow(t *testing.T) {
+	st := fleet()
+	st.DaemonVersion = "1.3"
+	// The longest name that the first command takes.
+	st.Providers.Use = "everyapi-antigravity"
+	for n := range 40 {
+		var out bytes.Buffer
+		render(&out, st, terminal{rich: true, width: 80, height: 24, colors: trueColor})
+		// The prompt that follows needs the last line.
+		if got := strings.Count(out.String(), "\n"); got > 23 {
+			t.Fatalf("%d hosts: %d lines", len(st.Hosts.List), got)
+		}
+		text := ansi.Strip(out.String())
+		if !strings.Contains(text, "Give an agent a task\n") {
+			t.Fatalf("no explanation beside the first command:\n%s", text)
+		}
+		if !strings.Contains(text, "build-server") || n == 39 && !regexp.MustCompile(`\+\d\d\n`).MatchString(text) {
+			t.Fatalf("%d hosts:\n%s", len(st.Hosts.List), text)
+		}
+		cpu := 50.0
+		st.Hosts.List = append(st.Hosts.List, Host{Name: "another-host", Online: true, CPU: &cpu})
+	}
+}
+
+func TestWordmarkRowsAreEqual(t *testing.T) {
+	for _, row := range wordmark {
+		if len(row) != len(wordmark[0]) {
+			t.Errorf("%q is %d wide, want %d", row, len(row), len(wordmark[0]))
 		}
 	}
 }

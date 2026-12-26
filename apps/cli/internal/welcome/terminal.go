@@ -32,6 +32,10 @@ func (p palette) convert(c color.Color) ansi.Color {
 			return ansi.IndexedColor(245)
 		}
 	}
+	if c == amber && p == color16 {
+		// The nearest color is red, which is for failures.
+		return ansi.Yellow
+	}
 	switch p {
 	case color16:
 		return ansi.Convert16(c)
@@ -52,6 +56,7 @@ func (p palette) apply(s ansi.Style, text string) string {
 type terminal struct {
 	rich   bool
 	width  int
+	height int
 	colors palette
 }
 
@@ -65,9 +70,9 @@ func detect(out *os.File, getenv func(string) string) terminal {
 	if runtime.GOOS == "windows" && getenv("WT_SESSION") == "" && getenv("TERM") == "" {
 		return terminal{}
 	}
-	t := terminal{rich: true, width: 80, colors: colorsOf(getenv)}
-	if w, _, err := term.GetSize(fd); err == nil && w > 0 {
-		t.width = w
+	t := terminal{rich: true, width: 80, height: 24, colors: colorsOf(getenv)}
+	if w, h, err := term.GetSize(fd); err == nil && w > 0 && h > 0 {
+		t.width, t.height = w, h
 	}
 	return t
 }
