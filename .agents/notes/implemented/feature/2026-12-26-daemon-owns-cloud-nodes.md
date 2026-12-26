@@ -30,7 +30,7 @@ A daemon creates virtual machines at AWS, Google Cloud, Azure, Alibaba Cloud, Te
 
 ### Idle
 
-The manager asks a ready node every minute with `cloud.activity.get.request`. The node reports what runs or is scheduled, how long ago a session last changed, and unsaved work: changed files, commits on no remote and stashes in every project, workspace and worktree. Either one keeps the node. A node that does not answer is not idle, and after a gap of three minutes its idle time starts over.
+The manager asks a ready node every minute with `cloud.activity.get.request`. The node reports what runs or is scheduled, how long ago a session last changed, and unsaved work: changed files, commits on no remote and stashes in every project, workspace and worktree. Either one keeps the node. The home folder and the folders of tools below it, such as `.claude` and `.config`, are no project even when a session ran there: only the repositories in the home folder count. A node that does not answer is not idle, and after a gap of three minutes its idle time starts over.
 
 Before a destruction the manager holds new work with the request that also prepares a daemon restart, and asks once more, so a session that starts in between is not lost. `destroy` runs the same check unless it is forced.
 
