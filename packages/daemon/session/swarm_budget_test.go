@@ -122,7 +122,7 @@ func TestSwarmEndsWhenItsMoneyIsSpent(t *testing.T) {
 
 func TestSwarmEndsWhenItsTimeIsOver(t *testing.T) {
 	m, st, _ := budgetManager(t, protocol.DaemonConfig{})
-	m.SetSwarmBudgetClock(5*time.Millisecond, 20*time.Millisecond)
+	m.SetSwarmBudgetClock(5*time.Millisecond, 100*time.Millisecond)
 	lead := budgetSession(t, m, "", "Lead")
 	w := budgetSession(t, m, lead.ID, "a")
 	sw, err := m.OpenSwarm(store.Swarm{CallerSessionID: lead.ID, MaxMinutes: 5}, []store.SwarmTask{{Title: "a", Prompt: "p"}, {Title: "b", Prompt: "p"}})
@@ -140,9 +140,12 @@ func TestSwarmEndsWhenItsTimeIsOver(t *testing.T) {
 	deliver(t, m, w.ID, "ask hang")
 	waitFor(t, "the question", func() bool { snap, _ := m.Get(w.ID); return len(snap.PendingPermissions) == 1 })
 	m.SwarmTaskStarted(queued[0].ID)
-	time.Sleep(150 * time.Millisecond)
-	if b := m.SwarmBudget(sw.ID); b.Minutes > 1 || b.Stop != nil {
-		t.Fatalf("waiting for the user counted: %+v", b)
+	// A look that began before the question may still count.
+	time.Sleep(100 * time.Millisecond)
+	asked := m.SwarmBudget(sw.ID)
+	time.Sleep(300 * time.Millisecond)
+	if b := m.SwarmBudget(sw.ID); b.Minutes != asked.Minutes || b.Stop != nil {
+		t.Fatalf("waiting for the user counted: %+v, then %+v", asked, b)
 	}
 	snap, _ := m.Get(w.ID)
 	if err := m.ResolvePermission(protocol.PermissionResponseRequest{SessionID: w.ID, PermissionID: snap.PendingPermissions[0].ID, Decision: protocol.PermissionAllowOnce}); err != nil {
