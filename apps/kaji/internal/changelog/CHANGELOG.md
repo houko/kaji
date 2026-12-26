@@ -108,6 +108,7 @@ Agents you manage are now called sessions.
 - Remote desktop also shows and operates the Android phones, tablets and emulators attached to the computer, and so can sessions that may use it.
 - On a Mac with Xcode, remote desktop and the sessions that may use it also show and operate the iOS simulators that run.
 - Settings show the values of the selected host and keep edits for one host from being saved on another; until a host has answered they show a dash and say why.
+- Settings asks before it removes a computer or revokes access, and says so when a removal fails.
 
 ## 0.1.1 - 2026-12-25
 

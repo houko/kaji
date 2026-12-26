@@ -87,6 +87,12 @@ hostAdd:
   message: Add host
 hostPair:
   message: Pair device
+hostRemoveTitle:
+  message: "Remove {name}?"
+hostRemoveText:
+  message: "Kaji keeps running there. You can add it again."
+hostRemovePairedText:
+  message: "Kaji keeps running there. To connect again, pair with it again."
 hostRemove:
   message: Remove host
 machineLoad:
@@ -1297,8 +1303,12 @@ voiceModeToggle:
   message: Two-way voice mode (auto-send dictation & speak replies)
 voiceServerSTTToggle:
   message: Prefer microphone + server Whisper STT
+voiceSpeechToText:
+  message: "Speech to text"
+voiceTextToSpeech:
+  message: "Text to speech"
 voiceTestTTS:
-  message: Test TTS
+  message: Test speech
 voiceStopAudio:
   message: Stop Audio
 tunnelsTitle:
@@ -2775,6 +2785,12 @@ accessOnline:
   message: Online
 accessOffline:
   message: Offline
+accessRevokeTitle:
+  message: "Revoke access for {name}?"
+accessRevokeDeviceText:
+  message: "It is disconnected and has to pair again."
+accessRevokeMCPText:
+  message: "Its key stops working."
 accessRevoke:
   message: Revoke access
 accessInviteTitle:
@@ -3227,6 +3243,8 @@ providerUpdateBadge:
   message: "Update"
 providerUpdateAvailable:
   message: "Update available: {version}"
+providerBasedOn:
+  message: "Based on {name}"
 providerUpToDate:
   message: "Up to date"
 providerUpdateUnknown:
@@ -5886,9 +5904,9 @@ browserForwardDenied:
 browserForwardFailed:
   message: "Port {port} of {host} did not open: {error}"
 voiceSTTEndpoint:
-  message: STT Endpoint
+  message: Speech to text address
 voiceTTSEndpoint:
-  message: TTS Endpoint
+  message: Text to speech address
 pushTokenLabel:
   message: Token
 pushWebhookURLLabel:

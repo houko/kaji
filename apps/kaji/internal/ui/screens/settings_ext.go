@@ -266,7 +266,9 @@ func settingsProfilesAndSkills(cx *core.Scope, app *state.AppState) core.Node {
 													go func() {
 														ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 														defer cancel()
-														_ = cl.DeleteProfile(ctx, id)
+														if err := cl.DeleteProfile(ctx, id); err != nil {
+															app.Scope.Post(func() { app.NotifyError(err.Error()) })
+														}
 														app.RefreshTunnelsAndHub()
 													}()
 												},
@@ -573,6 +575,8 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 		}},
 	}
 	app.RefreshLocalSpeechModels()
+	// An address is longer than a field beside its title.
+	address := core.Style{Width: core.Pct(100), Margin: core.Edges{Top: 6}}
 
 	saveSpeechCfg := func() {
 		edits := map[int]string{}
@@ -637,7 +641,7 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				}),
 				motion.FormRow{
-					Title: "STT",
+					TitleFunc: func() string { return locales.VoiceSpeechToText(cx) },
 					Value: func() string {
 						if app.DictationEngine.Get() == state.DictationLocal {
 							if status := app.Speech.LocalStatus.Get(); status != "" {
@@ -645,12 +649,12 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 							}
 							return "X-ASR · zh / en"
 						}
-						return speechSiteSummary(app.SpeechStatus.Get())
+						return speechSiteSummary(cx, app.SpeechStatus.Get())
 					},
 				},
 				motion.FormRow{
-					Title: "TTS",
-					Value: func() string { return app.SpeechStatus.Get().TTSProvider },
+					TitleFunc: func() string { return locales.VoiceTextToSpeech(cx) },
+					Value:     func() string { return speechEngineName(cx, app.SpeechStatus.Get().TTSProvider) },
 				},
 				motion.FormRow{
 					TitleFunc: func() string { return locales.VoiceTestTTS(cx) },
@@ -680,17 +684,11 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 			Children: []core.Node{
 				settingItem(cx, app, "voice.stt-endpoint", motion.FormRow{
 					TitleFunc: func() string { return locales.VoiceSTTEndpoint(cx) },
-					Control: core.View{
-						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{motion.Input{Value: sttEndpoint.Get, OnChange: sttEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/transcriptions", LabelFunc: func() string { return locales.VoiceSTTEndpoint(cx) }}},
-					},
+					Below:     motion.Input{TestID: "settings-voice-stt-endpoint", Value: sttEndpoint.Get, OnChange: sttEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/transcriptions", LabelFunc: func() string { return locales.VoiceSTTEndpoint(cx) }, Style: address},
 				}),
 				settingItem(cx, app, "voice.tts-endpoint", motion.FormRow{
 					TitleFunc: func() string { return locales.VoiceTTSEndpoint(cx) },
-					Control: core.View{
-						StyleFunc: fieldWidth(cx, 240),
-						Children:  []core.Node{motion.Input{Value: ttsEndpoint.Get, OnChange: ttsEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/speech", LabelFunc: func() string { return locales.VoiceTTSEndpoint(cx) }}},
-					},
+					Below:     motion.Input{TestID: "settings-voice-tts-endpoint", Value: ttsEndpoint.Get, OnChange: ttsEndpoint.Set, Placeholder: "https://api.openai.com/v1/audio/speech", LabelFunc: func() string { return locales.VoiceTTSEndpoint(cx) }, Style: address},
 				}),
 				settingItem(cx, app, "voice.name", motion.FormRow{
 					TitleFunc: func() string { return locales.SettingsVoice(cx) },
@@ -732,12 +730,29 @@ func settingsVoiceAndSpeech(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// speechSiteSummary describes the dictation STT engine: provider, model, and language.
-func speechSiteSummary(st protocol.SpeechStatus) string {
-	if st.Dictation == nil {
-		return st.STTProvider
+// speechEngineName is what people call the engine a daemon reports, or the engine's own name for one this app does not know.
+func speechEngineName(cx *core.Scope, engine string) string {
+	switch engine {
+	case "openai":
+		return "OpenAI"
+	case "whisper-cli":
+		return "whisper.cpp"
+	case "macos-say":
+		return "macOS"
+	case "espeak":
+		return "eSpeak"
+	case "native":
+		return locales.VoiceSystem(cx)
 	}
-	parts := []string{st.Dictation.STTProvider}
+	return engine
+}
+
+// speechSiteSummary describes the dictation STT engine: provider, model, and language.
+func speechSiteSummary(cx *core.Scope, st protocol.SpeechStatus) string {
+	if st.Dictation == nil {
+		return speechEngineName(cx, st.STTProvider)
+	}
+	parts := []string{speechEngineName(cx, st.Dictation.STTProvider)}
 	if st.Dictation.STTModel != "" && st.Dictation.STTModel != st.Dictation.STTProvider {
 		parts = append(parts, st.Dictation.STTModel)
 	}
@@ -925,7 +940,9 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 													go func() {
 														ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 														defer cancel()
-														_ = cl.StopTunnel(ctx, prov)
+														if err := cl.StopTunnel(ctx, prov); err != nil {
+															app.Scope.Post(func() { app.NotifyError(err.Error()) })
+														}
 														app.RefreshTunnelsAndHub()
 													}()
 												},
@@ -1063,7 +1080,9 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 															go func() {
 																ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 																defer cancel()
-																_ = cl.RemoveHubHost(ctx, id)
+																if err := cl.RemoveHubHost(ctx, id); err != nil {
+																	app.Scope.Post(func() { app.NotifyError(err.Error()) })
+																}
 																app.RefreshTunnelsAndHub()
 															}()
 														},
@@ -1228,7 +1247,9 @@ func settingsTunnelsAndHub(cx *core.Scope, app *state.AppState) core.Node {
 											go func() {
 												ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 												defer cancel()
-												_ = cl.UnregisterPushDevice(ctx, tok)
+												if err := cl.UnregisterPushDevice(ctx, tok); err != nil {
+													app.Scope.Post(func() { app.NotifyError(err.Error()) })
+												}
 												app.RefreshTunnelsAndHub()
 											}()
 										},
