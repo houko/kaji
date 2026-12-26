@@ -428,6 +428,7 @@ func TestKajiAgentSetup(t *testing.T)                  { settings.KajiAgentSetup
 func TestKajiAgentKeyStaysWithItsService(t *testing.T) { settings.KajiAgentKeyStaysWithItsService(t) }
 func TestNSGoBotSetup(t *testing.T)                    { settings.NSGoBotSetup(t) }
 func TestSettingsHidesTheSidebar(t *testing.T)         { settings.SettingsHidesTheSidebar(t) }
+func TestKajiSettingsSayWhatHappened(t *testing.T)     { settings.SettingsSayWhatHappened(t) }
 
 func TestKajiWorkspaceStatusLineage(t *testing.T) { workspaces.WorkspaceStatusLineage(t) }
 

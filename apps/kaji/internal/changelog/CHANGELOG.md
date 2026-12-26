@@ -185,6 +185,7 @@ Agents you manage are now called sessions.
 - The sidebar, the file list and a conversation keep only the glow and small stars of the chart behind their text, and the row the keyboard is on no longer has a cut-off ring around the whole list.
 - The switches of an open workspace's panels no longer look like the button to press: an open one is teal with a gold rim, like the open tool in the row below.
 - The usage page and the breakdown of the context window write token counts and costs short, such as 12.4k and $0.02, and the Chinese interface uses one word for each thing.
+- Settings asks before it removes a computer or revokes access, and says so when a removal fails.
 - Kaji gives back the memory that opening the 3D office takes, about 4 GB on a Mac, as soon as the office is on the screen.
 - Kaji loads the 3D office only when its window can be seen, so it stays small when it starts behind a locked screen.
 - The panel under the commit graph is always about the commit you picked: it no longer shows the files of the one before, and offers to try again when a commit cannot be read.

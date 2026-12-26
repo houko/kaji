@@ -25,6 +25,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 	preset := core.NewSignal(cx, protocol.PresetOperator)
 	created := core.NewSignal(cx, (*protocol.CreateInvitationResponse)(nil))
 	creating := core.NewSignal(cx, false)
+	revoking := core.NewSignal[*settingsQuestion](cx, nil)
 
 	canManage := func() bool {
 		return app.ServerInfo.Get().Access.Allows(protocol.PermAccessManage)
@@ -122,7 +123,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return locales.AccessPresetCustom(cx)
 	}
-	revokeButton := func(id string) core.Node {
+	revokeButton := func(id, name string, consequence func() string) core.Node {
 		return motion.IconButton{
 			TestID:    "access-revoke-" + id,
 			Icon:      lucide.UserX,
@@ -133,7 +134,12 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 				if cl == nil {
 					return
 				}
-				run(func(ctx context.Context) error { return cl.RevokePrincipal(ctx, id) })
+				revoking.Set(&settingsQuestion{
+					Title:  locales.AccessRevokeTitle(cx, name),
+					Text:   consequence(),
+					Action: locales.AccessRevoke(cx),
+					Go:     func() { run(func(ctx context.Context) error { return cl.RevokePrincipal(ctx, id) }) },
+				})
 			},
 		}
 	}
@@ -197,6 +203,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 		},
 		Then: func(cx *core.Scope) core.Node {
 			return core.Group{
+				settingsAsk(cx, "access-revoke-ask", revoking),
 				motion.FormSection{
 					TestID:    "access-clients",
 					TitleFunc: func() string { return locales.AccessClientsTitle(cx) },
@@ -261,7 +268,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 									Icon:    clientIcon(p.ClientType),
 									Title:   name,
 									Detail:  presetLabel(p.Permissions) + " · " + status,
-									Control: revokeButton(p.ID),
+									Control: revokeButton(p.ID, name, func() string { return locales.AccessRevokeDeviceText(cx) }),
 								}
 							}),
 					},
@@ -294,7 +301,7 @@ func settingsAccess(cx *core.Scope, app *state.AppState) core.Node {
 									Icon:    lucide.Plug,
 									Title:   p.Name,
 									Detail:  detail,
-									Control: revokeButton(p.ID),
+									Control: revokeButton(p.ID, p.Name, func() string { return locales.AccessRevokeMCPText(cx) }),
 								}
 							}),
 						settingItem(cx, app, "access.connect-mcp", motion.FormRow{
