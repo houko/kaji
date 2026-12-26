@@ -17,6 +17,7 @@ Agents you manage are now called sessions.
 - A session that found out something lasting about a project can offer it as a rule for later sessions; it applies only after you review and adopt it.
 - `kaji plugin update`, `kaji workspace cleanup run`, `kaji hub status` and `kaji ssh-tunnel` end with an error when their work failed, instead of reporting success.
 - Settings > General > Translate replies shows the reply that ends a turn in the language of the app without a press, when it is written in another one.
+- A board can be kept in step with a GitHub project, in its settings or with `kaji board project set`: planned items become cards, and a move on either side moves the other; what somebody outside the repository wrote waits for you even with auto-run on.
 - Press a picture waiting in the message box to draw boxes, arrows and numbered notes on it before you send it.
 - Phone message copy now matches the readable assistant reply shown on screen while keeping user prompts verbatim.
 - Sidebar and inbox search now accepts multiple words, accents and agent identity fields consistently across desktop, phone and remote-host workspaces.

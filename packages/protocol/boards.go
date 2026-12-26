@@ -33,6 +33,14 @@ const (
 	MsgBoardCardAcceptResp   = "board.card.accept.response"
 	MsgBoardAutoRunSetReq    = "board.autorun.set.request"
 	MsgBoardAutoRunSetResp   = "board.autorun.set.response"
+	MsgBoardProjectListReq   = "board.project.list.request"
+	MsgBoardProjectListResp  = "board.project.list.response"
+	MsgBoardProjectSetReq    = "board.project.set.request"
+	MsgBoardProjectSetResp   = "board.project.set.response"
+	MsgBoardProjectSyncReq   = "board.project.sync.request"
+	MsgBoardProjectSyncResp  = "board.project.sync.response"
+	MsgBoardProjectAddReq    = "board.project.add.request"
+	MsgBoardProjectAddResp   = "board.project.add.response"
 	// MsgBoardChangedEvent carries a BoardChanged whenever a board or some of its cards change.
 	MsgBoardChangedEvent = "board.changed"
 )
@@ -78,6 +86,33 @@ type Board struct {
 	BaseBranch       string       `json:"baseBranch,omitempty"`
 	ArchiveOnAccept  bool         `json:"archiveOnAccept,omitempty"`
 	CreatedAt        time.Time    `json:"createdAt,omitzero"`
+	// Project is the GitHub project the board is in step with. Only BoardProjectSetRequest changes it.
+	Project *BoardProject `json:"project,omitempty"`
+}
+
+// BoardProject is a GitHub project whose items are cards of a board. A column stands for an option of the project's Status field; whichever side a card was moved on last decides.
+type BoardProject struct {
+	Host   string `json:"host"`
+	Owner  string `json:"owner"`
+	Number int    `json:"number"`
+	Title  string `json:"title,omitempty"`
+	URL    string `json:"url,omitempty"`
+	// Statuses names the option of a column whose name in the project is another than the usual one.
+	Statuses map[WorkspaceBoardStatus]string `json:"statuses,omitempty"`
+	// Skip holds the items whose cards were deleted, which do not come back.
+	Skip []string `json:"skip,omitempty"`
+	// Error is why the last sync failed.
+	Error string `json:"error,omitempty"`
+}
+
+// Ref names the project as BoardProjectSetRequest takes it.
+func (p BoardProject) Ref() string { return p.Owner + "/" + strconv.Itoa(p.Number) }
+
+// BoardCardItem is the project item a card stands for, and where both were when they last agreed: whichever is elsewhere now has moved since.
+type BoardCardItem struct {
+	ID     string               `json:"id"`
+	Status string               `json:"status,omitempty"`
+	Column WorkspaceBoardStatus `json:"column,omitempty"`
 }
 
 // BoardCard is one planned piece of work. Status is a Fleet board column (todo, in_progress, in_review or done); Order sorts cards within their column, lowest first, and is fractional so a card can go between two others. Provider, Model and ModeID override the board's (empty: the board's). WorkspaceID and SessionID are set once the card started, LastMessage holds the session's last words when the card went to review, and Error the reason the card failed to start or its session's last turn failed. NeedsYou is derived when the card is read: its session waits on a permission or a question.
@@ -103,6 +138,10 @@ type BoardCard struct {
 	FinishedAt  *time.Time           `json:"finishedAt,omitempty"`
 	// Issue is the issue the card was made from.
 	Issue *BoardCardIssue `json:"issue,omitempty"`
+	// Item is the card's item in the project of its board.
+	Item *BoardCardItem `json:"item,omitempty"`
+	// ByHand means that auto-run leaves the card to the user: somebody outside the repository wrote its issue, or the project has it in none of the board's columns.
+	ByHand bool `json:"byHand,omitempty"`
 }
 
 // BoardCardIssue names the issue of a forge or tracker that a card stands for.
@@ -216,6 +255,33 @@ type BoardAutoRunSetRequest struct {
 	BoardID     string `json:"boardId"`
 	Enabled     bool   `json:"enabled"`
 	Concurrency int    `json:"concurrency,omitempty"`
+}
+
+// BoardProjectListRequest lists the open GitHub projects of Owner, or of the owner of the board's repository when that is empty.
+type BoardProjectListRequest struct {
+	BoardID string `json:"boardId"`
+	Owner   string `json:"owner,omitempty"`
+}
+
+type BoardProjectListResponse struct {
+	Projects []BoardProject `json:"projects"`
+}
+
+// BoardProjectSetRequest puts a board in step with a GitHub project and syncs it: its number for one of the owner of the board's repository, owner/number, or the address of its page. An empty Project ends that, and the cards stay.
+type BoardProjectSetRequest struct {
+	BoardID  string                          `json:"boardId"`
+	Project  string                          `json:"project"`
+	Statuses map[WorkspaceBoardStatus]string `json:"statuses,omitempty"`
+}
+
+// BoardProjectSyncRequest syncs a board with its project now, which also happens every few minutes and after a card moved.
+type BoardProjectSyncRequest struct {
+	BoardID string `json:"boardId"`
+}
+
+// BoardProjectAddRequest adds a card to the project of its board: its issue on GitHub, or a draft.
+type BoardProjectAddRequest struct {
+	CardID string `json:"cardId"`
 }
 
 // ParseBoardCardStatus reads a column name as the CLI and MCP tools take it: todo, in_progress (in-progress, progress), review (in_review) or done.
