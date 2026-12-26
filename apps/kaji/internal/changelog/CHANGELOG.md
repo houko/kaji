@@ -139,6 +139,7 @@ Agents you manage are now called sessions.
 - `kaji rollout --target release` publishes the local build as the next official release once it works on your computers, and a rollout finds Kaji on a host wherever it is installed, not only in `~/.kaji/bin`.
 - Moving a session to another computer goes on when the connection between the two drops for a moment during the import, instead of ending as failed although the session arrived.
 - When an app closes or loses its connection, a dictation it was just starting ends too, and sessions are no longer offered the browser of an app that is gone.
+- A bot can no longer give a bot it creates more permissions than it has itself.
 
 ## 0.1.1 - 2026-12-25
 

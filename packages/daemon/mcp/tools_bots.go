@@ -5,6 +5,7 @@ package mcp
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -121,6 +122,15 @@ type botMessageBotInput struct {
 	Prompt  string `json:"prompt" jsonschema:"Task, question, or instructions to send to the target bot"`
 	NewChat bool   `json:"newChat,omitempty" jsonschema:"Start a fresh 1-on-1 session instead of reusing the target bot's home session"`
 	Wait    bool   `json:"wait,omitempty" jsonschema:"Wait up to 90s for the target bot's final reply and return it"`
+}
+
+// clampBotPermission returns the permission a bot may give to a bot it creates: what it asked for, but never more than its own.
+func clampBotPermission(asked, own protocol.BotPermissionMode) protocol.BotPermissionMode {
+	order := []protocol.BotPermissionMode{protocol.BotPermAsk, protocol.BotPermAcceptEdits, protocol.BotPermAuto, protocol.BotPermFull}
+	if at := slices.Index(order, asked); at < 0 || at > slices.Index(order, own) {
+		return own
+	}
+	return asked
 }
 
 // registerBotTools registers Orca Bots tools for bot sessions and external clients.
@@ -526,11 +536,7 @@ func (s *Server) registerBotTools(c *catalog) {
 						model = caller.Model
 					}
 				}
-				if perm == "" {
-					perm = caller.PermissionMode
-				} else if perm == protocol.BotPermFull && caller.PermissionMode != protocol.BotPermFull {
-					perm = caller.PermissionMode
-				}
+				perm = clampBotPermission(perm, caller.PermissionMode)
 			}
 		}
 		created, err := bs.CreateBot(protocol.BotCreateRequest{
