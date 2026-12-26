@@ -2737,6 +2737,30 @@ mcpTesting:
   message: "正在测试…"
 mcpWorks:
   message: "可用，{count} 个工具"
+mcpFind:
+  message: "在 MCP 目录中查找"
+mcpFindPlaceholder:
+  message: "服务或发布者的名称"
+mcpFindSource:
+  message: "搜索 registry.modelcontextprotocol.io，任何人都可以在那里发布。请只添加你信任其发布者的服务器。"
+mcpFindShort:
+  message: "请至少输入 {count} 个字符"
+mcpFindNone:
+  message: "没有这个名称的服务器"
+mcpFindUse:
+  message: "设置"
+mcpFindUnsupported:
+  message: "无法从这里设置"
+mcpFindDeprecated:
+  message: "已弃用"
+mcpFindFrom:
+  message: "{title}，以 {name} 发布"
+mcpInputOptional:
+  message: "{name}（可选）"
+mcpInputMissing:
+  message: "请填写 {name} 的值"
+mcpInputSecret:
+  message: "值，或用 $'{NAME}' 表示已有的密钥"
 secretsTitle:
   message: 密钥
 secretsSubtitle:
@@ -4339,6 +4363,10 @@ daemonKeepAwakeSession:
   message: "会话运行时"
 daemonKeepAwakeActive:
   message: "正在保持电脑唤醒"
+daemonKeepAwakePartial:
+  message: "正在保持电脑唤醒，但电脑上的桌面环境仍可能让它睡眠"
+daemonKeepAwakePartialNotice:
+  message: "正在部分保持电脑唤醒"
 daemonKeepAwakeFailed:
   message: "无法保持唤醒：{reason}"
 daemonRunningWork:
@@ -4415,6 +4443,8 @@ quitGuardSessionsRunning:
   message: "{count} 个会话正在运行"
 quitGuardDeploysRunning:
   message: "{count} 个部署正在进行"
+quitGuardCloudflareUnsaved:
+  message: "Cloudflare 有未保存的内容"
 quitGuardPressAgain:
   message: "再按一次 {key} 退出"
 quitGuardKeepDaemon:
@@ -6378,6 +6408,8 @@ remoteDesktopUnlock:
   message: "解锁"
 remoteDesktopUnlockCanceled:
   message: "那台电脑仍然锁定。"
+remoteDesktopNoScreenSharing:
+  message: "{host} 已锁定。要从这里解锁，请在那台 Mac 的“系统设置 > 通用 > 共享”中打开“屏幕共享”。"
 remoteDesktopTransferProgress:
   message: "{done} / {total}"
 remoteDesktopTransferCancel:
@@ -9141,16 +9173,6 @@ modelFavoriteAdd:
   message: "添加到收藏"
 modelFavoriteRemove:
   message: "从收藏中移除"
-cloudflareToken:
-  message: "API 令牌"
-cloudflareCreateToken:
-  message: "创建令牌"
-cloudflareRefused:
-  message: "Cloudflare 不接受这个令牌。"
-cloudflareNoAccount:
-  message: "这个令牌访问不到任何账户或网站。"
-cloudflareUnreachable:
-  message: "无法连接 Cloudflare：{reason}"
 cloudflareNotKept:
   message: "钥匙串没有保存令牌，登录只保持到 Kaji 退出：{reason}"
 cloudflareNotForgotten:

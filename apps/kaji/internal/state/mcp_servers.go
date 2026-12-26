@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -39,6 +40,9 @@ func McpDraftOf(c protocol.McpServerConfig) McpDraft {
 	return McpDraft{Target: McpTarget(c), Values: strings.Join(lines, "\n")}
 }
 
+// plainMcpWord matches a word that the shell rules leave as it is. "${NAME}" names a secret, "{NAME}" an input of a server of the directory, and both stay readable.
+var plainMcpWord = regexp.MustCompile(`^([A-Za-z0-9_./:=@,+%-]|\$?\{[A-Za-z0-9_-]+\})+$`)
+
 // McpTarget is the command line or URL of a server.
 func McpTarget(c protocol.McpServerConfig) string {
 	if c.URL != "" {
@@ -49,8 +53,7 @@ func McpTarget(c protocol.McpServerConfig) string {
 	}
 	words := make([]string, 0, len(c.Args)+1)
 	for _, w := range append([]string{c.Command}, c.Args...) {
-		// "${NAME}" names a secret and stays readable; the shell rules below leave it as it is.
-		if strings.Trim(w, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-./:=@,+%${}") == "" && w != "" {
+		if plainMcpWord.MatchString(w) {
 			words = append(words, w)
 			continue
 		}
@@ -68,6 +71,14 @@ var ErrMcpValues = errors.New("invalid value line")
 
 // Config parses the draft over prev, the server it edits, whose remaining settings it keeps.
 func (d McpDraft) Config(prev protocol.McpServerConfig) (protocol.McpServerConfig, error) {
+	c, err := d.parse(prev)
+	if err != nil {
+		return c, err
+	}
+	return protocol.NormalizeMcpServer(c)
+}
+
+func (d McpDraft) parse(prev protocol.McpServerConfig) (protocol.McpServerConfig, error) {
 	out := protocol.McpServerConfig{AlwaysLoad: prev.AlwaysLoad}
 	sep := "="
 	if d.IsURL() {
@@ -109,7 +120,7 @@ func (d McpDraft) Config(prev protocol.McpServerConfig) (protocol.McpServerConfi
 			out.Env = values
 		}
 	}
-	return protocol.NormalizeMcpServer(out)
+	return out, nil
 }
 
 // ListMcpServers hands the shared MCP servers of one scope to done on the UI thread.

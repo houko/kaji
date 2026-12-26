@@ -180,8 +180,8 @@ github.com/bradleyjkemp/cupaloy/v2 v2.6.0 h1:knToPYa2xtfg42U3I6punFEjaGFKWQRXJwj
 github.com/bradleyjkemp/cupaloy/v2 v2.6.0/go.mod h1:bm7JXdkRd4BHJk9HpwqAI8BoAY1lps46Enkdqw6aRX0=
 github.com/bramvdbogaerde/go-scp v1.6.1 h1:HE63uMkmMEB62JwqdRrVqRTBi7H/L/rkTp8TPC7uffY=
 github.com/bramvdbogaerde/go-scp v1.6.1/go.mod h1:Lqx75BOgAvQoeBbPuPN/MfU3jf5tlfZVmUqpPbSZkZc=
-github.com/buger/jsonparser v1.1.2 h1:frqHqw7otoVbk5M8LlE/L7HTnIq2v9RX6EJ48i9AxJk=
-github.com/buger/jsonparser v1.1.2/go.mod h1:6RYKKt7H4d4+iWqouImQ9R2FZql3VbhNgx27UK13J/0=
+github.com/buger/jsonparser v1.6.1 h1:I0phFv0PlbLHnM7TZAVjZ2MJ2/eWRTDyuO7GLR98IEs=
+github.com/buger/jsonparser v1.6.1/go.mod h1:6RYKKt7H4d4+iWqouImQ9R2FZql3VbhNgx27UK13J/0=
 github.com/caelyreth/untie v0.5.1 h1:DBAb3iy9VYV+x6thEtxOwd8RcKNfoDA/FudOnaMxvbE=
 github.com/caelyreth/untie v0.5.1/go.mod h1:5/Y+ktLaE+mTqFbl4IjAEQMMMjA3eEykEib+/ZIpVDg=
 github.com/cenkalti/backoff/v4 v4.3.0 h1:MyRJ/UdXutAwSAT+s3wNd7MfTIcy71VQueUuFK343L8=
@@ -433,6 +433,7 @@ github.com/jmespath/go-jmespath/internal/testify v1.5.1 h1:shLQSRRSCCPj3f2gpwzGw
 github.com/jmespath/go-jmespath/internal/testify v1.5.1/go.mod h1:L3OGu8Wl2/fWfCI6z80xFu9LTZmf1ZRjMHUOPmWr69U=
 github.com/joho/godotenv v1.5.1 h1:7eLL/+HRGLY0ldzfGMeQkb7vMd0as4CfYvUVzLqw0N0=
 github.com/joho/godotenv v1.5.1/go.mod h1:f4LDr5Voq0i2e/R5DDNOoa2zzDfwtkZa6DnEwAbqwq4=
+github.com/josharian/intern v1.0.0/go.mod h1:5DoeVV0s6jJacbCEi61lwdGj/aVlrQvzHFFd8Hwg//Y=
 github.com/jsimonetti/rtnetlink v1.4.2 h1:Df9w9TZ3npHTyDn0Ev9e1uzmN2odmXd0QX+J5GTEn90=
 github.com/jsimonetti/rtnetlink v1.4.2/go.mod h1:92s6LJdE+1iOrw+F2/RO7LYI2Qd8pPpFNNUYW06gcoM=
 github.com/json-iterator/go v1.1.10/go.mod h1:KdQUCv79m/52Kvf8AW2vK1V8akMuk1QjK/uOdHXbAo4=
@@ -526,12 +527,12 @@ github.com/ncruces/go-strftime v1.1.0/go.mod h1:yVaq7iwCN09vHRrKBrrflXT0M9tTMG2K
 github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646 h1:zYyBkD/k9seD2A7fsi6Oo2LfFZAehjjQMERAvZLEDnQ=
 github.com/nfnt/resize v0.0.0-20180221191011-83c6a9932646/go.mod h1:jpp1/29i3P1S/RLdc7JQKbRpFeM1dOBd8T9ki5s+AY8=
 github.com/niemeyer/pretty v0.0.0-20200227124842-a10e7caefd8e/go.mod h1:zD1mROLANZcx1PVRCS0qkT7pwLkGfwJo4zjcN/Tysno=
-github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226075003-6c911f0404a5 h1:h/C9/TsEnM87vyZPgV1DJ/T4UIVhsmrGetfwl9SxG14=
-github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226075003-6c911f0404a5/go.mod h1:fO9Hctbnex4V7bXeKrV0r/VJHnMIovZFUjVlINpok6c=
+github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226110654-718520914196 h1:IjaJgo2fPpauPlVRkdRdM88j9CV2fPg7duy5rX4JGVU=
+github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226110654-718520914196/go.mod h1:fO9Hctbnex4V7bXeKrV0r/VJHnMIovZFUjVlINpok6c=
 github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924 h1:3xG1okppmMEwa9bis8aXF+6De6VIUZwxdO7tpzCvJqw=
 github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924/go.mod h1:EY5WvQQSubuvKayf2dCzUo38emcab79PpwJLntd5bPI=
-github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261225235924-3a2760575907 h1:ztQaJApCzoLldQXQXLCIzSjWhV5h76X39brF0QXjD84=
-github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261225235924-3a2760575907/go.mod h1:rd5X8oEyHhOEIFMTVn9gAS6kFwL1u3wH7taGUqnANss=
+github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261226095549-32c782675888 h1:ejcP+kZ5vRBk9g6aS9x/WdwoFZtVL/5asm6o0ULzMAg=
+github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261226095549-32c782675888/go.mod h1:VFCzt6in3YMHkNtqx5lX7DDce7dzjGMcR9/3Pd+oCS4=
 github.com/nsgo-dev/nsgo-deployer v0.1.1-0.20261226000620-d4103227da37 h1:G0vATZATqKhXhBV68qUALNA5FIj30xBtbx19T3LZGK0=
 github.com/nsgo-dev/nsgo-deployer v0.1.1-0.20261226000620-d4103227da37/go.mod h1:SPOVtef6WpHCG9fStbnI5AOZB25l3Q1cwdLpiA0FmMA=
 github.com/nsgo-dev/nsgo-game v0.7.1-0.20261226075611-3c410ceb0bf3 h1:D2mbbFxlnHvUlMKBw1AvUQWeBbWsllInC9isoZNuslo=
@@ -542,8 +543,8 @@ github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261224213006-ed1ffe2e1735 h1:LSPF0OaO
 github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261224213006-ed1ffe2e1735/go.mod h1:VYuyAMsyWZmdylmjAw976JGFd30TiRraaqOr9ivX2k4=
 github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261225175745-74ad2cdd66b0 h1:1yQWpQmljVaMJGpTAWIqvXj82/+IYhVX0D1pxZ6ZmT8=
 github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261225175745-74ad2cdd66b0/go.mod h1:+7qaQ98AaklQJK64NqaBJPiqqMUkAx6rWC233HI3aQA=
-github.com/nsgo-dev/nsgo-remote v0.0.0-20261224004045-a37452a7a07e h1:VzpTh72ecYc5GvGzJYGJUHzmveyLRGPvOBIeRhikIUs=
-github.com/nsgo-dev/nsgo-remote v0.0.0-20261224004045-a37452a7a07e/go.mod h1:RDmn92YL4W198CnYaBS+rNVzHqv3FQrfnN0tPvxjp9k=
+github.com/nsgo-dev/nsgo-remote v0.0.0-20261226091528-a64c9c649512 h1:Fo2he6fmZCiaPeFgq7vImxBByuAL5J773c4Ag8ch2RA=
+github.com/nsgo-dev/nsgo-remote v0.0.0-20261226091528-a64c9c649512/go.mod h1:RDmn92YL4W198CnYaBS+rNVzHqv3FQrfnN0tPvxjp9k=
 github.com/nsgo-dev/nsgo-rich v0.0.0-20261223043626-e039798f9d03 h1:3CzpGyjYQiMEswkNNrCvTdn4HXecNKGXHQr92Bx5Pmc=
 github.com/nsgo-dev/nsgo-rich v0.0.0-20261223043626-e039798f9d03/go.mod h1:obZMZ66WvPAT3d1qExV6BBmgmR98uNyLP1/4oADsOjQ=
 github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261226051122-1da9b42857db h1:trQlzNqfBbf7vVYklICgdNvqwJpfs6zIRTb4/ANEq1M=

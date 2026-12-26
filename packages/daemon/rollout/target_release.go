@@ -20,7 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Release publishes each build as the next official release of Kaji, with the files that backend-release.yml gives one. Until the build worked on the nodes it is a prerelease, which no updater, installer or website takes for the latest release.
+// Release publishes each build as the next official release of Kaji, with the files that backend-release.yml gives one. It is uploaded after the build worked on the nodes, and until all of it is there it is a prerelease, which no updater, installer or website takes for the latest release.
 type Release struct {
 	*gitHub
 	// key is nil when the releases are not signed. Daemons then do not update themselves to them.
@@ -54,7 +54,7 @@ func newRelease(source string, needKey bool) (*Release, error) {
 	if !slices.Contains(releasePlatforms, hostPlatform) {
 		return nil, errors.New("a release of Kaji needs a Mac or a Linux computer, which tries out the build")
 	}
-	for _, tool := range []string{"bash", "gh"} {
+	for _, tool := range []string{"bash", "curl", "gh"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			return nil, fmt.Errorf("a release of Kaji needs %s: %w", tool, err)
 		}
@@ -166,9 +166,9 @@ func (t *Release) publish(ctx context.Context, b Build) (*github.RepositoryRelea
 	return rel, err
 }
 
-// carry copies the desktop files of the latest release to dir, because each release has to hold them, and returns their versions.
+// carry copies the desktop files of the latest release to dir, because each release has to hold them, and returns their versions. They seldom change, and GitHub can take many minutes to send a big file that was uploaded only just now, so a copy stays here.
 func (t *Release) carry(ctx context.Context, b Build, dir string) (string, error) {
-	return script(ctx, t.source.repo(), b.Commit, "carry-desktop.sh", []string{"GITHUB_REPOSITORY=" + t.owner + "/" + t.repo}, "", dir)
+	return script(ctx, t.source.repo(), b.Commit, "carry-desktop.sh", []string{"GITHUB_REPOSITORY=" + t.owner + "/" + t.repo, "CARRY_CACHE=" + filepath.Join(t.source.Dir, "carried")}, "", dir)
 }
 
 // Promote turns the prerelease of b into a full release. It becomes the latest one, to which daemons update themselves, unless a newer one is out already.

@@ -2737,6 +2737,30 @@ mcpTesting:
   message: "テスト中…"
 mcpWorks:
   message: "動作しています。ツール {count} 個"
+mcpFind:
+  message: "MCP ディレクトリで探す"
+mcpFindPlaceholder:
+  message: "サービスまたは公開者の名前"
+mcpFindSource:
+  message: "registry.modelcontextprotocol.io を検索します。誰でも公開できるため、公開者を信頼できるサーバーだけを追加してください。"
+mcpFindShort:
+  message: "{count} 文字以上入力してください"
+mcpFindNone:
+  message: "この名前のサーバーはありません"
+mcpFindUse:
+  message: "設定"
+mcpFindUnsupported:
+  message: "ここからは設定できません"
+mcpFindDeprecated:
+  message: "非推奨"
+mcpFindFrom:
+  message: "{title}（{name} として公開）"
+mcpInputOptional:
+  message: "{name}（任意）"
+mcpInputMissing:
+  message: "{name} の値を入力してください"
+mcpInputSecret:
+  message: "値、または既存のシークレットを表す $'{NAME}'"
 secretsTitle:
   message: シークレット
 secretsSubtitle:
@@ -4339,6 +4363,10 @@ daemonKeepAwakeSession:
   message: "セッション実行中のみ"
 daemonKeepAwakeActive:
   message: "スリープを防止しています"
+daemonKeepAwakePartial:
+  message: "スリープを防止していますが、デスクトップ環境がスリープさせることがあります"
+daemonKeepAwakePartialNotice:
+  message: "スリープを一部防止しています"
 daemonKeepAwakeFailed:
   message: "スリープを防止できません: {reason}"
 daemonRunningWork:
@@ -4415,6 +4443,8 @@ quitGuardSessionsRunning:
   message: "{count} 個のセッションが実行中"
 quitGuardDeploysRunning:
   message: "デプロイ {count} 件が実行中"
+quitGuardCloudflareUnsaved:
+  message: "Cloudflare に未保存の内容があります"
 quitGuardPressAgain:
   message: "もう一度 {key} を押すと終了します"
 quitGuardKeepDaemon:
@@ -6378,6 +6408,8 @@ remoteDesktopUnlock:
   message: "ロックを解除"
 remoteDesktopUnlockCanceled:
   message: "コンピュータはロックされたままです。"
+remoteDesktopNoScreenSharing:
+  message: "{host}はロックされています。ここから解除するには、そのMacのシステム設定の「一般」>「共有」で画面共有をオンにしてください。"
 remoteDesktopTransferProgress:
   message: "{done} / {total}"
 remoteDesktopTransferCancel:
@@ -9221,16 +9253,6 @@ modelFavoriteAdd:
   message: "お気に入りに追加"
 modelFavoriteRemove:
   message: "お気に入りから削除"
-cloudflareToken:
-  message: "API トークン"
-cloudflareCreateToken:
-  message: "トークンを作成"
-cloudflareRefused:
-  message: "このトークンは Cloudflare に受け付けられませんでした。"
-cloudflareNoAccount:
-  message: "このトークンでアクセスできるアカウントやウェブサイトがありません。"
-cloudflareUnreachable:
-  message: "Cloudflare に接続できません：{reason}"
 cloudflareNotKept:
   message: "トークンをキーチェーンに保存できなかったため、Kaji を終了するとサインアウトします：{reason}"
 cloudflareNotForgotten:

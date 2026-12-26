@@ -1,4 +1,4 @@
-//go:build (darwin || linux) && !js && !ios && !android
+//go:build !js && !ios
 
 package power
 
@@ -13,7 +13,7 @@ import (
 	"syscall"
 )
 
-// procAssertion is a sleep assertion held by a helper process (caffeinate, systemd-inhibit) for as long as it runs.
+// procAssertion is a sleep assertion held by a helper process (caffeinate) for as long as it runs.
 type procAssertion struct {
 	cmd      *exec.Cmd
 	done     chan struct{}
@@ -53,7 +53,7 @@ func startHelper(name string, args []string, lost func(error)) (Assertion, error
 	return a, nil
 }
 
-// Release kills the helper's process group (systemd-inhibit's sleep child included) and waits for it to exit.
+// Release kills the helper's process group and waits for it to exit.
 func (a *procAssertion) Release() {
 	a.once.Do(func() {
 		a.released.Store(true)
@@ -65,6 +65,8 @@ func (a *procAssertion) Release() {
 		<-a.done
 	})
 }
+
+func (a *procAssertion) Partial() bool { return false }
 
 // limitedWriter keeps the first max bytes a helper writes to stderr, for the error it reports when it exits.
 type limitedWriter struct {

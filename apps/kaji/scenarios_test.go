@@ -204,6 +204,8 @@ func TestKajiKeepSessionsAliveVisualAcceptance(t *testing.T) {
 }
 func TestKajiQuitAsksAboutSubagents(t *testing.T)       { hosts.QuitAsksAboutSubagents(t) }
 func TestKajiNoticesPopoverClosesWithBell(t *testing.T) { hosts.NoticesPopoverClosesWithBell(t) }
+func TestKajiKeepAwakeRefused(t *testing.T)             { hosts.KeepAwakeRefused(t) }
+func TestKajiKeepAwakePartial(t *testing.T)             { hosts.KeepAwakePartial(t) }
 func TestKajiLiveWorkspaceMirrorVisualAcceptance(t *testing.T) {
 	hosts.LiveWorkspaceMirrorVisualAcceptance(t)
 }
@@ -221,6 +223,7 @@ func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
 func TestRemoteDesktopTransfers(t *testing.T)              { hosts.RemoteDesktopTransfers(t) }
 func TestRemoteDesktopUnlockCard(t *testing.T)             { hosts.RemoteDesktopUnlockCard(t) }
 func TestRemoteDesktopUnlock(t *testing.T)                 { hosts.RemoteDesktopUnlock(t) }
+func TestRemoteDesktopNoScreenSharing(t *testing.T)        { hosts.RemoteDesktopNoScreenSharing(t) }
 func TestRemoteDesktopVideoFromPhone(t *testing.T)         { hosts.RemoteDesktopVideoFromPhone(t) }
 func TestRemoteDesktopFromPhone(t *testing.T)              { hosts.RemoteDesktopFromPhone(t) }
 func TestRemoteDesktopFitsAWindow(t *testing.T)            { hosts.RemoteDesktopFitsAWindow(t) }
@@ -311,6 +314,7 @@ func TestKajiWorkspaceMuteLabels(t *testing.T)   { navigation.WorkspaceMuteLabel
 
 func TestKajiSecretsRedactionVisual(t *testing.T)   { settings.SecretsRedactionVisual(t) }
 func TestKajiSharedMcpServers(t *testing.T)         { settings.SharedMcpServers(t) }
+func TestKajiMcpDirectory(t *testing.T)             { settings.McpDirectory(t) }
 func TestKajiDarkModeVisualAcceptance(t *testing.T) { settings.DarkModeVisualAcceptance(t) }
 func TestKajiReadableColors(t *testing.T)           { settings.ReadableColors(t) }
 func TestKajiCodeFont(t *testing.T)                 { settings.CodeFont(t) }
@@ -338,6 +342,7 @@ func TestKajiKeymapMigrationNewUser(t *testing.T)         { settings.KeymapMigra
 func TestKajiKeymapMigrationNotOnPhones(t *testing.T)     { settings.KeymapMigrationNotOnPhones(t) }
 func TestKajiCloudflare(t *testing.T)                     { settings.Cloudflare(t) }
 func TestKajiCloudflareLeaving(t *testing.T)              { settings.CloudflareLeaving(t) }
+func TestKajiCloudflareUnsaved(t *testing.T)              { settings.CloudflareUnsaved(t) }
 func TestKajiCloudflarePhone(t *testing.T)                { settings.CloudflarePhone(t) }
 func TestKajiLocalUpdate(t *testing.T)                    { settings.LocalUpdate(t) }
 func TestKajiSettingsRegroup(t *testing.T)                { settings.SettingsRegroup(t) }

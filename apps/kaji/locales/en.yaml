@@ -2775,6 +2775,30 @@ mcpTesting:
   message: "Testing…"
 mcpWorks:
   message: "{count, plural, one {Works, # tool} other {Works, # tools}}"
+mcpFind:
+  message: "Find in the MCP directory"
+mcpFindPlaceholder:
+  message: "Name of a service or a publisher"
+mcpFindSource:
+  message: "Searches registry.modelcontextprotocol.io, where anyone can publish. Add only servers whose publisher you trust."
+mcpFindShort:
+  message: "Enter at least {count} characters"
+mcpFindNone:
+  message: "No server with this name"
+mcpFindUse:
+  message: "Set up"
+mcpFindUnsupported:
+  message: "Can't be set up from here"
+mcpFindDeprecated:
+  message: "Deprecated"
+mcpFindFrom:
+  message: "{title}, published as {name}"
+mcpInputOptional:
+  message: "{name} (optional)"
+mcpInputMissing:
+  message: "Enter a value for {name}"
+mcpInputSecret:
+  message: "Value, or $'{NAME}' for a secret you have"
 secretsTitle:
   message: Secrets
 secretsSubtitle:
@@ -4422,6 +4446,10 @@ daemonKeepAwakeSession:
   message: "While sessions run"
 daemonKeepAwakeActive:
   message: "Keeping the computer awake"
+daemonKeepAwakePartial:
+  message: "Keeping the computer awake, unless a desktop on it puts it to sleep"
+daemonKeepAwakePartialNotice:
+  message: "Partly keeping the computer awake"
 daemonKeepAwakeFailed:
   message: "Could not keep awake: {reason}"
 daemonRunningWork:
@@ -4498,6 +4526,8 @@ quitGuardSessionsRunning:
   message: "{count, plural, one {# session running} other {# sessions running}}"
 quitGuardDeploysRunning:
   message: "{count, plural, one {# deploy running} other {# deploys running}}"
+quitGuardCloudflareUnsaved:
+  message: "Unsaved changes in Cloudflare"
 quitGuardPressAgain:
   message: "Press {key} again to quit"
 quitGuardKeepDaemon:
@@ -6499,6 +6529,8 @@ remoteDesktopUnlock:
   message: "Unlock"
 remoteDesktopUnlockCanceled:
   message: "The computer is still locked."
+remoteDesktopNoScreenSharing:
+  message: "{host} is locked. To unlock it from here, turn on Screen Sharing in its System Settings, under General > Sharing."
 remoteDesktopTransferProgress:
   message: "{done} of {total}"
 remoteDesktopTransferCancel:
@@ -9279,18 +9311,6 @@ modelFavoriteAdd:
   message: "Add to favorites"
 modelFavoriteRemove:
   message: "Remove from favorites"
-cloudflareToken:
-  message: "API token"
-  description: Label of the field for the Cloudflare API token.
-cloudflareCreateToken:
-  message: "Create a token"
-  description: Opens the token form at Cloudflare.
-cloudflareRefused:
-  message: "Cloudflare does not accept this token."
-cloudflareNoAccount:
-  message: "This token reaches no account or website."
-cloudflareUnreachable:
-  message: "Could not reach Cloudflare: {reason}"
 cloudflareNotKept:
   message: "The keychain did not save the token, so you stay signed in only until Kaji quits: {reason}"
 cloudflareNotForgotten:

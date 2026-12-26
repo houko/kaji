@@ -26,6 +26,7 @@ require (
 	github.com/cli/go-gh/v2 v2.17.1
 	github.com/coder/websocket v1.8.17
 	github.com/creack/pty v1.1.25-0.20260601142114-9246436fffe8
+	github.com/distribution/reference v0.6.0
 	github.com/ebitengine/purego v0.11.3
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/go-vgo/robotgo v1.3.9
@@ -37,7 +38,7 @@ require (
 	github.com/joho/godotenv v1.5.1
 	github.com/kovidgoyal/imaging v1.11.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226075003-6c911f0404a5
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226110654-718520914196
 	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924
 	github.com/nsgo-dev/nsgo-deployer v0.1.1-0.20261226000620-d4103227da37
 	github.com/ollama/ollama v0.40.26
@@ -134,7 +135,6 @@ require (
 	github.com/dblohm7/wingoes v0.0.0-20260526185140-fb298caac7ca // indirect
 	github.com/dgryski/go-metro v0.0.0-20250106013310-edb8663e5e33 // indirect
 	github.com/digitalocean/go-smbios v0.0.0-20180907143718-390a4f403a8e // indirect
-	github.com/distribution/reference v0.6.0 // indirect
 	github.com/djherbis/times v1.6.0 // indirect
 	github.com/docker/cli v29.7.2+incompatible // indirect
 	github.com/docker/docker-credential-helpers v0.9.5 // indirect

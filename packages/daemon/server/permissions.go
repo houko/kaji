@@ -368,6 +368,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgMcpSignInStartReq:           reqSecretManage,
 	protocol.MsgMcpSignInFinishReq:          reqSecretManage,
 	protocol.MsgMcpSignOutReq:               reqSecretManage,
+	protocol.MsgMcpDirectorySearchReq:       reqSecretManage,
 	protocol.MsgWorkspaceSetupRunReq:        reqWorkspaceManage,
 	protocol.MsgWorkspaceSetupStatusReq:     reqWorkspaceRead,
 	protocol.MsgWorkspaceRecoveryInspectReq: reqWorkspaceRead,

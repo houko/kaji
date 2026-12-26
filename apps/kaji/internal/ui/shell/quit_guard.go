@@ -32,6 +32,9 @@ func installQuitGuard(cx *core.Scope, app *state.AppState) {
 		if n := app.DeploysStoppedByQuit(); n > 0 {
 			running = append(running, locales.QuitGuardDeploysRunning(cx, n))
 		}
+		if app.Cloudflare.Unsaved() {
+			running = append(running, locales.QuitGuardCloudflareUnsaved(cx))
+		}
 		if len(running) == 0 {
 			return
 		}

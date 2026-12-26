@@ -41,6 +41,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/githost"
 	"github.com/yldm-ai/kaji/packages/daemon/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/mcp"
+	"github.com/yldm-ai/kaji/packages/daemon/mcpdirectory"
 	"github.com/yldm-ai/kaji/packages/daemon/metadata"
 	"github.com/yldm-ai/kaji/packages/daemon/nettunnel"
 	"github.com/yldm-ai/kaji/packages/daemon/placement"
@@ -104,6 +105,8 @@ type Options struct {
 	ResourceThresholds     *resources.Thresholds
 	// MachineLoad overrides the machine status that placement measures (tests).
 	MachineLoad func() protocol.MachineStatus
+	// SleepAssertion replaces the OS lock that keeps the computer awake (tests).
+	SleepAssertion power.AcquireFunc
 	// Cloud replaces the clouds and machines of cloud nodes (tests).
 	Cloud *CloudOptions
 	// RemoteDesktopBackend replaces the OS screen capture and input backend (tests).
@@ -122,6 +125,8 @@ type Options struct {
 	DeployTarget func(workspaceID, target string) deployer.Target
 	// GitHub replaces the GitHub that the daemon signs in to (tests).
 	GitHub *GitHubOptions
+	// McpDirectory replaces the registry that the daemon searches for MCP servers (tests).
+	McpDirectory mcpdirectory.Client
 }
 
 // Daemon is the full Paseo-compatible local/remote session orchestration server.
@@ -434,7 +439,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.git.WorktreeRoot = d.worktreeRoot
 	d.imports = d.newProjectImports()
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
-	d.awake = d.newKeepAwake()
+	d.awake = d.newKeepAwake(opts.SleepAssertion)
 	d.screenOn = power.NewDisplayHolder()
 	d.skills = skills.NewManager(cfgMgr.HomeDir())
 	d.skills.Snapshot = d.git.RemoteSnapshot
@@ -1375,6 +1380,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			ImprovePrompts:           true,
 			TranslateReplies:         true,
 			SwarmStatus:              true,
+			McpDirectory:             true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),

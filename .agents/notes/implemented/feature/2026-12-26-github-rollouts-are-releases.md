@@ -8,7 +8,7 @@ Status: implemented
 
 ## Decision
 
-When the followed repository is `yldm-ai/kaji` and the builds go to its own releases, `github` uses the code of the target `release`: the version comes from `next-version.sh` (`v0.2.0.171`, then `v0.2.0.172`), the release is a prerelease until a node runs the build and none failed, and then it is the latest one. The desktop files are carried over, because the website and the installed apps read them from the latest release.
+When the followed repository is `yldm-ai/kaji` and the builds go to its own releases, `github` uses the code of the target `release`: the version comes from `next-version.sh` (`v0.2.0.171`, then `v0.2.0.172`), the build is uploaded in the background when a node runs it and none failed, and is then the latest release. The desktop files are carried over, because the website and the installed apps read them from the latest release.
 
 - **The key is optional for `github`**: with `NSGO_UPDATES_KEY` the release has the signed `kaji-backend.yaml`. Without it that file is missing, the notes of the release say so, and `kaji rollout` warns when it starts. A key that installed daemons do not trust is an error and never leads to an unsigned release. `release` still needs the key.
 - **A build is signed when a key appears**: a finished build without an index is built again if it is not published yet.

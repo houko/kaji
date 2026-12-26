@@ -23,7 +23,7 @@ The view of the remote desktop asks the question.
 
 ## Consequences
 
-- While Screen Sharing is off on the Mac, the session still ends with the host's English error. The host's library does not tell this error apart yet.
+- While Screen Sharing is off on the Mac, there is no question to ask. The session ends with `protocol.RemoteDesktopNoScreenSharing`, for which the app names the setting in its own language. An app from before that shows the sentence itself. Frames do not take over then, as they would not unlock the Mac either.
 - A build for the web or for Android shows frames instead of video and never asks.
 
 ## Verification
