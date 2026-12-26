@@ -47,7 +47,7 @@ func newTriggerForm(cx *core.Scope) triggerForm {
 		endpoint:       core.NewSignal[*protocol.WebhookEndpoint](cx, nil),
 		secret:         core.NewSignal(cx, ""),
 		senderSecret:   core.NewSignal(cx, ""),
-		deliveries:     core.NewSignal[[]protocol.WebhookDelivery](cx, nil),
+		deliveries:     core.NewSignalFunc(cx, []protocol.WebhookDelivery(nil), nil),
 		testing:        core.NewSignal(cx, false),
 	}
 }
