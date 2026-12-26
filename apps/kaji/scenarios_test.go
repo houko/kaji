@@ -143,6 +143,7 @@ func TestKajiToolRowStatus(t *testing.T) {
 func TestKajiChatUXVisualAcceptance(t *testing.T) { chat.ChatUXVisualAcceptance(t) }
 func TestKajiComposerSlim(t *testing.T)           { chat.ComposerSlim(t) }
 func TestKajiVoiceCall(t *testing.T)              { chat.VoiceCall(t) }
+func TestKajiVoiceCallDark(t *testing.T)          { chat.VoiceCallDark(t) }
 func TestKajiVoiceCallSignedOut(t *testing.T)     { chat.VoiceCallSignedOut(t) }
 func TestKajiVoiceCallWithoutMicrophone(t *testing.T) {
 	chat.VoiceCallWithoutMicrophone(t)

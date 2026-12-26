@@ -141,6 +141,24 @@ func VoiceCall(t *testing.T) {
 	}
 }
 
+// VoiceCallDark shows the panel in the dark theme while each side speaks.
+func VoiceCallDark(t *testing.T) {
+	const words = "What is in this workspace?"
+	fixture.InstallFakeEveryAPI(t, words)
+	app, _, _ := fixture.StartApprovalsTestApp(t, fixture.EnglishStorage(map[string]string{"kaji.appearance": `{"version":0,"value":"dark"}`}))
+	app.Press("id:btn-call")
+	app.WaitFor("id:call-status >> text:Listening", 10*time.Second)
+	speakInCall(app)
+	app.WaitFor("id:call-caption >> text:"+words, 10*time.Second)
+	app.Screenshot("voice-call/dark-hearing")
+	pauseInCall(app)
+	if !callPlays(app, 20*time.Second) {
+		t.Fatal("the reply is silent")
+	}
+	app.WaitFor("id:call-caption >> text:/I heard/", 5*time.Second)
+	app.Screenshot("voice-call/dark-speaking")
+}
+
 // VoiceCallSignedOut covers a call without an EveryAPI account, which ends with the reason before the microphone is on.
 func VoiceCallSignedOut(t *testing.T) {
 	fixture.InstallSignedOutEveryAPI(t)
