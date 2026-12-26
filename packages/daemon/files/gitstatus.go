@@ -42,6 +42,14 @@ type gitStatusRun struct {
 
 // gitStates returns the change marks of the workspace at absRoot. The tree lists each expanded folder by itself, so listings made together share one git status.
 func (s *Service) gitStates(absRoot string) gitStates {
+	s.gitMu.RLock()
+	if run := s.gitRuns[absRoot]; run != nil && (run.readAt.IsZero() || time.Since(run.readAt) < gitStatusMaxAge) {
+		s.gitMu.RUnlock()
+		<-run.done
+		return run.states
+	}
+	s.gitMu.RUnlock()
+
 	s.gitMu.Lock()
 	if run := s.gitRuns[absRoot]; run != nil && (run.readAt.IsZero() || time.Since(run.readAt) < gitStatusMaxAge) {
 		s.gitMu.Unlock()

@@ -82,19 +82,19 @@ func (m *Manager) participants(hook string) []hookParticipant {
 	var outBuf [8]hookParticipant
 	out := outBuf[:0]
 	for i := range list {
-		p := list[i]
-		if !activeWithGlobal(p, global) {
+		p := &list[i]
+		if !p.Enabled || (p.Source != "builtin" && !global) {
 			continue
 		}
 		if hasProcs {
 			if proc := procsCopy[p.ID]; proc != nil && proc.contributions().hasHook(hook) {
-				out = append(out, hookParticipant{plugin: p, proc: proc})
+				out = append(out, hookParticipant{plugin: *p, proc: proc})
 				continue
 			}
 		}
 		if p.Source != "builtin" {
-			if rel := scriptHookPathAt(p, hooksDirs[i], hook); rel != "" {
-				out = append(out, hookParticipant{plugin: p, script: rel})
+			if rel := scriptHookPathAtPtr(p, hooksDirs[i], hook); rel != "" {
+				out = append(out, hookParticipant{plugin: *p, script: rel})
 			}
 		}
 	}

@@ -24,7 +24,7 @@ type Service struct {
 	observerOnce sync.Once
 	observer     *Observer
 
-	gitMu   sync.Mutex
+	gitMu   sync.RWMutex
 	gitRuns map[string]*gitStatusRun // absolute workspace root -> its latest status read
 
 	walkCache workspaceWalkCache
@@ -115,9 +115,12 @@ func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
 	if err != nil {
 		return nil, err
 	}
-	dirRel := relativeToAbs(absRoot, dir)
-	if dirRel == "." {
-		dirRel = ""
+	var dirRel string
+	if dir != absRoot {
+		dirRel = relativeToAbs(absRoot, dir)
+		if dirRel == "." {
+			dirRel = ""
+		}
 	}
 	states := s.gitStates(absRoot)
 	out, err := listDirEntries(dir, dirRel, states)

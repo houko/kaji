@@ -449,12 +449,16 @@ func foldPathCaseNFD(p string, fold cases.Caser, arena *stringArena, midCache ma
 	} else {
 		out = out[:totalLen]
 	}
-	for i := 0; i < midStart; i++ {
-		c := p[i]
-		if c >= 'A' && c <= 'Z' {
-			c += 'a' - 'A'
+	if !hasUpper {
+		copy(out[:midStart], p[:midStart])
+	} else {
+		for i := 0; i < midStart; i++ {
+			c := p[i]
+			if c >= 'A' && c <= 'Z' {
+				c += 'a' - 'A'
+			}
+			out[i] = c
 		}
-		out[i] = c
 	}
 	copy(out[midStart:], midFolded)
 	tailOff := midStart + len(midFolded)
@@ -556,14 +560,6 @@ func slashDepthBit(p string) uint64 {
 		return 1 << 63
 	}
 	return uint64(1) << uint(d)
-}
-
-func depthLowerMask(p string) uint64 {
-	d := strings.Count(p, "/")
-	if d >= 63 {
-		return ^uint64(0)
-	}
-	return (uint64(1) << uint(d)) - 1
 }
 
 // planSync compares two manifests by content and records in res what makes the target equal the source. It returns the files to copy and, with deleteExtra, the target's files to delete. Those have to go first: one that became a folder, or that the target's disk takes for the same file under another spelling, is in the place of a copy.
@@ -732,13 +728,10 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 
 	// Of source files that would share a place, the one the target has already gets it.
 	fromPlaced := make([]string, len(from.Files))
+	fromDepths := make([]uint8, len(from.Files))
 	var fromInTarget []string
 	if len(kept) > 0 {
 		fromInTarget = make([]string, len(from.Files))
-	}
-	var source map[string]struct{}
-	if deleteExtra {
-		source = make(map[string]struct{}, len(from.Files))
 	}
 	owner := make(map[string]int, len(from.Files))
 	var ownerDepthMask uint64
@@ -752,10 +745,12 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 		}
 		at := place(rel)
 		fromPlaced[i] = at
-		ownerDepthMask |= slashDepthBit(at)
-		if deleteExtra {
-			source[it] = struct{}{}
+		d := strings.Count(at, "/")
+		if d > 63 {
+			d = 63
 		}
+		fromDepths[i] = uint8(d)
+		ownerDepthMask |= uint64(1) << uint(d)
 		if _, hasOwner := owner[at]; !hasOwner {
 			owner[at] = i
 		} else {
@@ -769,8 +764,14 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 	for i := range from.Files {
 		f := &from.Files[i]
 		at := fromPlaced[i]
-		dBit := slashDepthBit(at)
-		lowerMask := depthLowerMask(at)
+		d := fromDepths[i]
+		dBit := uint64(1) << d
+		var lowerMask uint64
+		if d >= 63 {
+			lowerMask = ^uint64(0)
+		} else {
+			lowerMask = dBit - 1
+		}
 		parentIsOwner := false
 		if ownerDepthMask&lowerMask != 0 {
 			for idx := strings.LastIndexByte(at, '/'); idx > 0; idx = strings.LastIndexByte(at[:idx], '/') {
@@ -828,9 +829,35 @@ func planSync(from, to protocol.DirSyncManifestResponse, deleteExtra bool, res *
 		}
 	}
 	if deleteExtra {
-		for i := range to.Files {
-			if _, ok := source[to.Files[i].RelPath]; !ok && !withinPlaced(sourceLeftOut, toPlaced[i]) {
-				toDelete = append(toDelete, to.Files[i].RelPath)
+		if !hadDuplicateOwner {
+			// When place() is injective over from.Files, owner[toPlaced[i]] uniquely identifies
+			// the only source file that could match to.Files[i].RelPath, avoiding a duplicate source map.
+			for i := range to.Files {
+				inSource := false
+				if idx, ok := owner[toPlaced[i]]; ok {
+					it := from.Files[idx].RelPath
+					if len(fromInTarget) > 0 {
+						it = fromInTarget[idx]
+					}
+					inSource = it == to.Files[i].RelPath
+				}
+				if !inSource && !withinPlaced(sourceLeftOut, toPlaced[i]) {
+					toDelete = append(toDelete, to.Files[i].RelPath)
+				}
+			}
+		} else {
+			source := make(map[string]struct{}, len(from.Files))
+			for i := range from.Files {
+				it := from.Files[i].RelPath
+				if len(fromInTarget) > 0 {
+					it = fromInTarget[i]
+				}
+				source[it] = struct{}{}
+			}
+			for i := range to.Files {
+				if _, ok := source[to.Files[i].RelPath]; !ok && !withinPlaced(sourceLeftOut, toPlaced[i]) {
+					toDelete = append(toDelete, to.Files[i].RelPath)
+				}
 			}
 		}
 		res.Deleted = toDelete

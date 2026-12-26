@@ -101,8 +101,8 @@ func matchGoFile(line string) (file, lineNo string, ok bool) {
 		return "", "", false
 	}
 	s := line[1:]
-	if sp := strings.LastIndex(s, " +0x"); sp > 0 {
-		hexPart := s[sp+4:]
+	if plus := strings.LastIndexByte(s, '+'); plus > 1 && s[plus-1] == ' ' && plus+3 <= len(s) && s[plus+1] == '0' && s[plus+2] == 'x' {
+		hexPart := s[plus+3:]
 		if len(hexPart) > 0 {
 			allHex := true
 			for i := 0; i < len(hexPart); i++ {
@@ -113,7 +113,7 @@ func matchGoFile(line string) (file, lineNo string, ok bool) {
 				}
 			}
 			if allHex {
-				s = s[:sp]
+				s = s[:plus-1]
 			}
 		}
 	}
@@ -224,12 +224,20 @@ func baseFilename(p string) string {
 
 // goFrame is the frame of a line such as github.com/a/b.(*T).run(0x1400), without its arguments, and of its file, without its folder.
 func goFrame(call, file, line string) sentry.Frame {
-	name, _, _ := strings.Cut(strings.TrimPrefix(call, "created by "), " in goroutine ")
-	if i := strings.LastIndexByte(name, '('); i > 0 && strings.HasSuffix(name, ")") {
-		name = name[:i]
+	name := call
+	if rest, ok := strings.CutPrefix(call, "created by "); ok {
+		name, _, _ = strings.Cut(rest, " in goroutine ")
+	}
+	if len(name) > 0 && name[len(name)-1] == ')' {
+		if i := strings.LastIndexByte(name, '('); i > 0 {
+			name = name[:i]
+		}
 	}
 	// The package ends at the first dot after the last slash; a generic function's type arguments may hold both.
-	pkg, _, _ := strings.Cut(name, "[")
+	pkg := name
+	if br := strings.IndexByte(name, '['); br >= 0 {
+		pkg = name[:br]
+	}
 	module, slash := "", strings.LastIndexByte(pkg, '/')+1
 	if dot := strings.IndexByte(pkg[slash:], '.'); dot >= 0 {
 		module, name = name[:slash+dot], name[slash+dot+1:]
@@ -276,10 +284,18 @@ func matchObjCFrame(line string) (num, mod, fn string, ok bool) {
 	}
 	modStart := i
 
-	// Locate " + <digits>" at end of line.
-	plus := strings.LastIndex(line, " + ")
-	if plus <= modStart {
-		return "", "", "", false
+	// Locate " + <digits>" at end of line via reverse byte scan for '+'.
+	plus := -1
+	for end := len(line); ; {
+		p := strings.LastIndexByte(line[:end], '+')
+		if p <= modStart+1 {
+			return "", "", "", false
+		}
+		if p+1 < len(line) && line[p-1] == ' ' && line[p+1] == ' ' {
+			plus = p - 1
+			break
+		}
+		end = p
 	}
 	off := line[plus+3:]
 	if len(off) == 0 {
@@ -291,33 +307,36 @@ func matchObjCFrame(line string) (num, mod, fn string, ok bool) {
 		}
 	}
 
-	// Find first " 0x<hex> " after modStart (non-greedy module).
-	search := modStart + 1
+	// Find first " 0x<hex> " after modStart (non-greedy module) via fast IndexByte on 'x'.
+	search := modStart + 3
 	for search < plus {
-		idx := strings.Index(line[search:plus], " 0x")
+		idx := strings.IndexByte(line[search:plus], 'x')
 		if idx < 0 {
 			return "", "", "", false
 		}
-		addrStart := search + idx + 3
-		hexEnd := addrStart
-		for hexEnd < plus {
-			c := line[hexEnd]
-			if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') {
-				hexEnd++
-			} else {
-				break
+		xPos := search + idx
+		if line[xPos-1] == '0' && line[xPos-2] == ' ' {
+			addrStart := xPos + 1
+			hexEnd := addrStart
+			for hexEnd < plus {
+				c := line[hexEnd]
+				if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') {
+					hexEnd++
+				} else {
+					break
+				}
+			}
+			if hexEnd > addrStart && hexEnd < plus && line[hexEnd] == ' ' && hexEnd+1 < plus {
+				modEnd := xPos - 2
+				for modEnd > modStart && line[modEnd-1] == ' ' {
+					modEnd--
+				}
+				if modEnd > modStart {
+					return num, line[modStart:modEnd], line[hexEnd+1 : plus], true
+				}
 			}
 		}
-		if hexEnd > addrStart && hexEnd < plus && line[hexEnd] == ' ' && hexEnd+1 < plus {
-			modEnd := search + idx
-			for modEnd > modStart && line[modEnd-1] == ' ' {
-				modEnd--
-			}
-			if modEnd > modStart {
-				return num, line[modStart:modEnd], line[hexEnd+1 : plus], true
-			}
-		}
-		search = search + idx + 1
+		search = xPos + 1
 	}
 	return "", "", "", false
 }

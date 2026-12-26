@@ -44,18 +44,28 @@ type Reading struct {
 	Draining                 bool
 }
 
+type gaugeReservation struct {
+	id string
+	at time.Time
+}
+
 // Gauge turns readings into the load of this machine and keeps the reservations of work that is about to start.
 type Gauge struct {
 	now func() time.Time
 
-	mu    sync.Mutex
-	cpu   float64
-	cpuAt time.Time
+	mu           sync.Mutex
+	cpu          float64
+	cpuAt        time.Time
+	lastCPUGap   time.Duration
+	lastCPUAlpha float64
 	// closed* tracks which caps were reached and are not clear yet.
 	closedCPU    bool
 	closedMemory bool
 	closedDisk   bool
-	reserved     map[string]time.Time
+	// Small reservation counts stay inline without map hashing/allocation; >8 spill to reserved.
+	inlineRes [8]gaugeReservation
+	inlineN   int
+	reserved  map[string]time.Time
 	// earliest is a lower bound on timestamps currently in reserved.
 	earliest time.Time
 	// resPrefix and resSeq generate unique reservation IDs without per-call CSPRNG reads.
@@ -93,6 +103,13 @@ func (g *Gauge) Load(r Reading, cfg protocol.PlacementConfig) protocol.HostLoad 
 	return g.loadLocked(r, cfg, g.now())
 }
 
+func (g *Gauge) reservedCountLocked() int {
+	if g.reserved != nil {
+		return len(g.reserved)
+	}
+	return g.inlineN
+}
+
 // Reserve keeps room for one session if the machine accepts work. The ID is empty when it does not.
 func (g *Gauge) Reserve(r Reading, cfg protocol.PlacementConfig) (id string, load protocol.HostLoad) {
 	g.mu.Lock()
@@ -103,14 +120,24 @@ func (g *Gauge) Reserve(r Reading, cfg protocol.PlacementConfig) (id string, loa
 		return "", load
 	}
 	id = g.nextReservationIDLocked()
-	if g.reserved == nil {
-		g.reserved = make(map[string]time.Time, 4)
+	if g.reserved != nil {
+		g.reserved[id] = now
+	} else if g.inlineN < len(g.inlineRes) {
+		g.inlineRes[g.inlineN] = gaugeReservation{id: id, at: now}
+		g.inlineN++
+	} else {
+		g.reserved = make(map[string]time.Time, 16)
+		for i := 0; i < g.inlineN; i++ {
+			g.reserved[g.inlineRes[i].id] = g.inlineRes[i].at
+			g.inlineRes[i] = gaugeReservation{}
+		}
+		g.inlineN = 0
+		g.reserved[id] = now
 	}
-	g.reserved[id] = now
 	if g.earliest.IsZero() || now.Before(g.earliest) {
 		g.earliest = now
 	}
-	load.Reserved = len(g.reserved)
+	load.Reserved = g.reservedCountLocked()
 	sessionScore := float64(load.Running+load.Reserved+load.Queued) / float64(load.Caps.MaxSessions)
 	if sessionScore > load.Score {
 		load.Score = sessionScore
@@ -126,35 +153,73 @@ func (g *Gauge) Reserve(r Reading, cfg protocol.PlacementConfig) (id string, loa
 func (g *Gauge) Release(id string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	delete(g.reserved, id)
-	if len(g.reserved) == 0 {
-		g.earliest = time.Time{}
+	if g.reserved != nil {
+		delete(g.reserved, id)
+		if len(g.reserved) == 0 {
+			g.earliest = time.Time{}
+		}
+		return
+	}
+	for i := 0; i < g.inlineN; i++ {
+		if g.inlineRes[i].id == id {
+			g.inlineN--
+			g.inlineRes[i] = g.inlineRes[g.inlineN]
+			g.inlineRes[g.inlineN] = gaugeReservation{}
+			if g.inlineN == 0 {
+				g.earliest = time.Time{}
+			}
+			return
+		}
 	}
 }
 
 func (g *Gauge) pruneExpiredLocked(now time.Time) {
-	if len(g.reserved) == 0 || now.Sub(g.earliest) <= reservationTTL {
+	if g.reserved != nil {
+		if len(g.reserved) == 0 || now.Sub(g.earliest) <= reservationTTL {
+			return
+		}
+		var nextEarliest time.Time
+		for id, at := range g.reserved {
+			if now.Sub(at) > reservationTTL {
+				delete(g.reserved, id)
+			} else if nextEarliest.IsZero() || at.Before(nextEarliest) {
+				nextEarliest = at
+			}
+		}
+		g.earliest = nextEarliest
+		return
+	}
+	if g.inlineN == 0 || now.Sub(g.earliest) <= reservationTTL {
 		return
 	}
 	var nextEarliest time.Time
-	for id, at := range g.reserved {
-		if now.Sub(at) > reservationTTL {
-			delete(g.reserved, id)
-		} else if nextEarliest.IsZero() || at.Before(nextEarliest) {
-			nextEarliest = at
+	w := 0
+	for i := 0; i < g.inlineN; i++ {
+		res := g.inlineRes[i]
+		if now.Sub(res.at) > reservationTTL {
+			continue
+		}
+		g.inlineRes[w] = res
+		w++
+		if nextEarliest.IsZero() || res.at.Before(nextEarliest) {
+			nextEarliest = res.at
 		}
 	}
+	for i := w; i < g.inlineN; i++ {
+		g.inlineRes[i] = gaugeReservation{}
+	}
+	g.inlineN = w
 	g.earliest = nextEarliest
 }
 
 // hostLabelsLocked is the labels every host has with the configured ones on top, and the taints, both apart from the config's own memory.
 func (g *Gauge) hostLabelsLocked(cfg protocol.PlacementConfig) (map[string]string, []string) {
-	if g.labels == nil || !maps.Equal(g.configured, cfg.Labels) {
+	if g.labels == nil || ((len(g.configured) != 0 || len(cfg.Labels) != 0) && !maps.Equal(g.configured, cfg.Labels)) {
 		g.configured = maps.Clone(cfg.Labels)
 		g.labels = map[string]string{protocol.HostLabelOS: runtime.GOOS, protocol.HostLabelArch: runtime.GOARCH}
 		maps.Copy(g.labels, cfg.Labels)
 	}
-	if !slices.Equal(g.taints, cfg.Taints) {
+	if (len(g.taints) != 0 || len(cfg.Taints) != 0) && !slices.Equal(g.taints, cfg.Taints) {
 		g.taints = slices.Clone(cfg.Taints)
 	}
 	return g.labels, g.taints
@@ -169,7 +234,7 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 		MemoryPercent: r.MemoryPercent,
 		DiskFree:      r.DiskFree,
 		Running:       r.Running,
-		Reserved:      len(g.reserved),
+		Reserved:      g.reservedCountLocked(),
 		Workers:       r.Workers,
 		Queued:        r.Queued,
 		Caps:          caps,
@@ -250,7 +315,13 @@ func (g *Gauge) smoothCPU(v float64, now time.Time) float64 {
 	if g.cpuAt.IsZero() || gap > cpuMaxGap {
 		g.cpu = v
 	} else if gap > 0 {
-		g.cpu += (v - g.cpu) * (1 - math.Exp(-float64(gap)/float64(cpuSmoothing)))
+		alpha := g.lastCPUAlpha
+		if gap != g.lastCPUGap {
+			alpha = 1 - math.Exp(-float64(gap)/float64(cpuSmoothing))
+			g.lastCPUGap = gap
+			g.lastCPUAlpha = alpha
+		}
+		g.cpu += (v - g.cpu) * alpha
 	}
 	g.cpuAt = now
 	return g.cpu

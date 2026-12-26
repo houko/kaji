@@ -293,11 +293,13 @@ func (m *Manager) scan(roots []string, sel protocol.AgentSkillSelection) (protoc
 		Selection:   sel,
 	}
 	if activeRoots == 0 {
+		ops := make([]protocol.AgentSkillOp, 0, len(available))
 		for _, name := range available {
 			if selectAll || desired[name] {
-				snap.Ops = append(snap.Ops, protocol.AgentSkillOp{Kind: protocol.SkillOpAdd, Name: name})
+				ops = append(ops, protocol.AgentSkillOp{Kind: protocol.SkillOpAdd, Name: name})
 			}
 		}
+		snap.Ops = ops
 		snap.State = protocol.SkillsStateNotInstalled
 		return snap, nil
 	}
@@ -308,17 +310,21 @@ func (m *Manager) scan(roots []string, sel protocol.AgentSkillSelection) (protoc
 	nRoots := len(roots)
 	var wantBuf [16]skillFiles
 	var wants []skillFiles
-	if nSkills <= len(wantBuf) {
-		wants = wantBuf[:nSkills]
+	if preHashed, ok := embeddedBundleHashes(m.bundle); ok && len(preHashed) == nSkills {
+		wants = preHashed
 	} else {
-		wants = make([]skillFiles, nSkills)
-	}
-	for si, name := range available {
-		want, err := hashBundleSkill(m.bundle, name)
-		if err != nil {
-			return snap, err
+		if nSkills <= len(wantBuf) {
+			wants = wantBuf[:nSkills]
+		} else {
+			wants = make([]skillFiles, nSkills)
 		}
-		wants[si] = want
+		for si, name := range available {
+			want, err := hashBundleSkill(m.bundle, name)
+			if err != nil {
+				return snap, err
+			}
+			wants[si] = want
+		}
 	}
 
 	// Check each existing root in parallel when multiple roots exist (typically 3 provider skill roots),
