@@ -3,10 +3,10 @@ module github.com/yldm-ai/kaji/apps/kaji/tools/kaji-stage
 go 1.27.5
 
 require (
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261225.0.20261225175822-b5a4af0687df
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226110654-718520914196
 	github.com/nsgo-dev/nsgo-stage/audio v0.0.0
 	github.com/nsgo-dev/nsgo-stage/motion v0.0.0
-	github.com/nsgo-dev/nsgo-stage/stage3d v0.0.0-20261223045221-75bc55e92148
+	github.com/nsgo-dev/nsgo-stage/stage3d v0.0.0-20261226112740-47b6bd98a58a
 )
 
 require (
@@ -22,9 +22,9 @@ require (
 	github.com/mewkiz/flac v1.0.14 // indirect
 	github.com/mewkiz/pkg v0.0.0-20250417130911-3f050ff8c56d // indirect
 	github.com/mewpkg/term v0.0.0-20241026122259-37a80af23985 // indirect
-	github.com/nsgo-dev/headless-kiln/apps/kiln v0.0.0-20261225182534-ddca512af69f // indirect
-	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261225180019-6f604e021af2 // indirect
-	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261224062050-c77c7bc403e0 // indirect
+	github.com/nsgo-dev/headless-kiln/apps/kiln v0.0.0-20261225202141-90e163662d8c // indirect
+	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261226075611-3c410ceb0bf3 // indirect
+	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261225141412-4f6b20dd6638 // indirect
 	github.com/stretchr/objx v0.5.3 // indirect
 	github.com/thesyncim/gopus v0.2.11 // indirect
 	github.com/udhos/gwob v1.1.0 // indirect
@@ -38,6 +38,6 @@ require (
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
 )
 
-replace github.com/nsgo-dev/nsgo-stage/audio v0.0.0 => github.com/nsgo-dev/nsgo-stage/audio v0.0.0-20261223045221-75bc55e92148
+replace github.com/nsgo-dev/nsgo-stage/audio v0.0.0 => github.com/nsgo-dev/nsgo-stage/audio v0.0.0-20261226112740-47b6bd98a58a
 
-replace github.com/nsgo-dev/nsgo-stage/motion v0.0.0 => github.com/nsgo-dev/nsgo-stage/motion v0.0.0-20261223045221-75bc55e92148
+replace github.com/nsgo-dev/nsgo-stage/motion v0.0.0 => github.com/nsgo-dev/nsgo-stage/motion v0.0.0-20261226112740-47b6bd98a58a
