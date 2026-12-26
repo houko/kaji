@@ -451,6 +451,57 @@ func (b *BoardsState) SaveBoard(bd protocol.Board) {
 	})
 }
 
+// projectSyncTimeout is how long a sync with a GitHub project may take.
+const projectSyncTimeout = 2 * time.Minute
+
+// HasProjects reports whether the daemon keeps boards in step with GitHub projects (tracked).
+func (b *BoardsState) HasProjects() bool { return b.app.ServerInfo.Get().Features.BoardProjects }
+
+// ListProjects asks for the open GitHub projects of the owner of a board's repository. done runs on the graph goroutine.
+func (b *BoardsState) ListProjects(boardID string, done func([]protocol.BoardProject, error)) {
+	cl := b.app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		list, err := cl.BoardProjects(ctx, boardID, "")
+		b.app.Scope.Post(func() { done(list, err) })
+	}()
+}
+
+// SetProject puts a board in step with the GitHub project that ref names, or ends that when it is empty.
+func (b *BoardsState) SetProject(boardID, ref string) {
+	b.do(projectSyncTimeout, func(ctx context.Context, cl *client.Client) error {
+		_, err := cl.SetBoardProject(ctx, protocol.BoardProjectSetRequest{BoardID: boardID, Project: ref})
+		return err
+	})
+}
+
+// SyncProject syncs a board with its GitHub project now. What goes wrong shows on the board.
+func (b *BoardsState) SyncProject(boardID string, done func()) {
+	cl := b.app.Client()
+	if cl == nil {
+		done()
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), projectSyncTimeout)
+		defer cancel()
+		_, _ = cl.SyncBoardProject(ctx, boardID)
+		b.app.Scope.Post(done)
+	}()
+}
+
+// AddToProject adds a card to the GitHub project of its board.
+func (b *BoardsState) AddToProject(cardID string) {
+	b.do(projectSyncTimeout, func(ctx context.Context, cl *client.Client) error {
+		_, err := cl.AddBoardCardToProject(ctx, cardID)
+		return err
+	})
+}
+
 // OpenChat opens a started card's session.
 func (b *BoardsState) OpenChat(card protocol.BoardCard) {
 	if card.SessionID != "" && b.app.OpenSession(card.SessionID) {

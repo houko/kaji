@@ -137,7 +137,7 @@ const (
 // HostLoad is how busy a machine is, measured against its caps.
 type HostLoad struct {
 	Cores int `json:"cores"`
-	// CPUPercent is the higher of the busy share of all cores and the one-minute load average per core, smoothed over some seconds. It goes above 100 when work waits for a core.
+	// CPUPercent is the busy share of all cores, smoothed over some seconds. Only where that is unknown is it the one-minute load average per core, which may be above 100.
 	CPUPercent    *float64 `json:"cpuPercent"`
 	MemoryPercent *float64 `json:"memoryPercent"`
 	// DiskFree is the free space of the fullest volume with workspaces.
@@ -180,7 +180,7 @@ type HostReserveResponse struct {
 	Load      HostLoad `json:"load"`
 }
 
-// PlacementRequest asks the daemon to choose the host of a new workspace. Only a new worktree of a project with an origin can leave the daemon's own host.
+// PlacementRequest asks the daemon to choose the host of a new workspace. Only a new worktree of a project with an origin can leave the daemon's own host. A chosen host without the project clones it first, see PlacedWorktreeTimeout.
 type PlacementRequest struct {
 	// Provider is the provider the workspace is for, when the request has no InitialSession that names it.
 	Provider string `json:"provider,omitempty"`

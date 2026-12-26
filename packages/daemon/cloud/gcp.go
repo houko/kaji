@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -83,30 +82,114 @@ func (g gcpCloud) Offer(ctx context.Context, s protocol.CloudNodeSpec) (Offer, e
 	return Offer{Spec: s, Arch: arch, Image: "projects/ubuntu-os-cloud/global/images/family/ubuntu-2404-lts-" + arch, Price: g.price(ctx, s, types[s.Zone])}, nil
 }
 
-var gcpPriced = regexp.MustCompile(`^([a-z]+[0-9]+[a-z]?)-(standard|highmem|highcpu)-[0-9]+$`)
+// parseGCPMachineFamily matches ^([a-z]+[0-9]+[a-z]?)-(standard|highmem|highcpu)-[0-9]+$
+// and returns the uppercased family prefix (e.g. "E2", "N2D").
+func parseGCPMachineFamily(s string) (string, bool) {
+	p1, rest, ok := strings.Cut(s, "-")
+	if !ok {
+		return "", false
+	}
+	p2, p3, ok := strings.Cut(rest, "-")
+	if !ok || (p2 != "standard" && p2 != "highmem" && p2 != "highcpu") || len(p3) == 0 {
+		return "", false
+	}
+	for i := 0; i < len(p3); i++ {
+		if p3[i] < '0' || p3[i] > '9' {
+			return "", false
+		}
+	}
+	// p1 must match [a-z]+[0-9]+[a-z]?
+	i := 0
+	for i < len(p1) && p1[i] >= 'a' && p1[i] <= 'z' {
+		i++
+	}
+	if i == 0 || i == len(p1) {
+		return "", false
+	}
+	dStart := i
+	for i < len(p1) && p1[i] >= '0' && p1[i] <= '9' {
+		i++
+	}
+	if i == dStart {
+		return "", false
+	}
+	if i < len(p1) {
+		if p1[i] < 'a' || p1[i] > 'z' || i+1 != len(p1) {
+			return "", false
+		}
+	}
+	var up [16]byte
+	if len(p1) <= len(up) {
+		for j := 0; j < len(p1); j++ {
+			c := p1[j]
+			if c >= 'a' && c <= 'z' {
+				c -= 'a' - 'A'
+			}
+			up[j] = c
+		}
+		return string(up[:len(p1)]), true
+	}
+	return strings.ToUpper(p1), true
+}
+
+// matchGCPSKU matches ^<familyUpper>(?: AMD| Arm| Predefined)? Instance (Core|Ram) running in
+func matchGCPSKU(desc, familyUpper string) (isCore bool, unit string, ok bool) {
+	rest, found := strings.CutPrefix(desc, familyUpper)
+	if !found {
+		return false, "", false
+	}
+	if r, ok2 := strings.CutPrefix(rest, " AMD"); ok2 {
+		rest = r
+	} else if r, ok2 := strings.CutPrefix(rest, " Arm"); ok2 {
+		rest = r
+	} else if r, ok2 := strings.CutPrefix(rest, " Predefined"); ok2 {
+		rest = r
+	}
+	rest, found = strings.CutPrefix(rest, " Instance ")
+	if !found {
+		return false, "", false
+	}
+	if strings.HasPrefix(rest, "Core running in ") {
+		return true, "h", true
+	}
+	if strings.HasPrefix(rest, "Ram running in ") {
+		return false, "GiBy.h", true
+	}
+	return false, "", false
+}
 
 // price adds up the catalog's prices for one core and one GiB of memory of the machine family; the catalog has no price per machine type.
 func (g gcpCloud) price(ctx context.Context, s protocol.CloudNodeSpec, t *compute.MachineType) protocol.CloudPrice {
-	family := gcpPriced.FindStringSubmatch(s.InstanceType)
-	if family == nil || t.IsSharedCpu {
+	familyUpper, ok := parseGCPMachineFamily(s.InstanceType)
+	if !ok || t.IsSharedCpu {
 		return unknownPrice("Google Cloud publishes no simple hourly price for this machine type", nil)
 	}
-	sku := regexp.MustCompile(`^` + strings.ToUpper(family[1]) + `(?: AMD| Arm| Predefined)? Instance (Core|Ram) running in `)
-	prices := map[string][]float64{}
+	var corePrice, ramPrice float64
+	var coreCount, ramCount int
 	err := g.billing.Services.Skus.List(gcpComputeService).CurrencyCode("USD").PageSize(5000).Pages(ctx, func(page *cloudbilling.ListSkusResponse) error {
 		for _, k := range page.Skus {
-			m := sku.FindStringSubmatch(k.Description)
-			if m == nil || k.Category == nil || k.Category.UsageType != "OnDemand" || !slices.Contains(k.ServiceRegions, s.Region) || len(k.PricingInfo) == 0 {
+			isCore, unit, matched := matchGCPSKU(k.Description, familyUpper)
+			if !matched || k.Category == nil || k.Category.UsageType != "OnDemand" || !slices.Contains(k.ServiceRegions, s.Region) || len(k.PricingInfo) == 0 {
 				continue
 			}
 			e := k.PricingInfo[len(k.PricingInfo)-1].PricingExpression
-			unit := map[string]string{"Core": "h", "Ram": "GiBy.h"}[m[1]]
 			if e == nil || e.UsageUnit != unit || len(e.TieredRates) == 0 || e.TieredRates[len(e.TieredRates)-1].UnitPrice == nil {
 				continue
 			}
 			p := e.TieredRates[len(e.TieredRates)-1].UnitPrice
-			if v := float64(p.Units) + float64(p.Nanos)/1e9; !slices.Contains(prices[m[1]], v) {
-				prices[m[1]] = append(prices[m[1]], v)
+			v := float64(p.Units) + float64(p.Nanos)/1e9
+			if isCore {
+				if coreCount == 0 {
+					corePrice, coreCount = v, 1
+				} else if v != corePrice {
+					coreCount++
+				}
+			} else {
+				if ramCount == 0 {
+					ramPrice, ramCount = v, 1
+				} else if v != ramPrice {
+					ramCount++
+				}
 			}
 		}
 		return nil
@@ -114,10 +197,10 @@ func (g gcpCloud) price(ctx context.Context, s protocol.CloudNodeSpec, t *comput
 	if err != nil {
 		return unknownPrice("the Google Cloud price catalog could not be read", err)
 	}
-	if len(prices["Core"]) != 1 || len(prices["Ram"]) != 1 {
+	if coreCount != 1 || ramCount != 1 {
 		return unknownPrice("the Google Cloud price catalog has no single price for this machine type", nil)
 	}
-	return protocol.CloudPrice{Known: true, Hourly: prices["Core"][0]*float64(t.GuestCpus) + prices["Ram"][0]*float64(t.MemoryMb)/1024, Currency: "USD",
+	return protocol.CloudPrice{Known: true, Hourly: corePrice*float64(t.GuestCpus) + ramPrice*float64(t.MemoryMb)/1024, Currency: "USD",
 		Note: "on-demand cores and memory; disk, public address and traffic cost extra"}
 }
 

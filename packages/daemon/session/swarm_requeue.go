@@ -156,7 +156,7 @@ func sameAttempt(a, b store.FinishSubscription) bool {
 // retryable reports whether a worker that ended with err may succeed when it goes on. Limits, refused logins and conversations that are too long only repeat, and a used-up account has its own continuation.
 func retryable(child protocol.SessionSnapshot, err error) bool {
 	text := err.Error()
-	if child.UsageLimit != nil || (child.Limits != nil && child.Limits.Stop.Holds()) || billingDepletionText.MatchString(text) || isContextWindowExceeded(err) {
+	if child.UsageLimit != nil || (child.Limits != nil && child.Limits.Stop.Holds()) || isBillingDepletionText(text) || isContextWindowExceeded(err) {
 		return false
 	}
 	if _, limited := classifyUsageLimit(err, nil, time.Now()); limited || providers.IsRefusedError(text) {

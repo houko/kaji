@@ -203,7 +203,7 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 // form is the add or replace form: the name (fixed when replacing), the value masked unless shown while typing, and a hint while either is not acceptable.
 func form(cx *core.Scope, testID string, editing *core.Signal[*draft], name, value *core.Signal[string], reveal *core.Signal[bool], save, cancel func()) core.Node {
 	colors := ui.ColorsOf(cx)
-	replacing := func() bool { d := editing.Get(); return d != nil && d.replace }
+	replacing := core.NewMemo(cx, func() bool { d := editing.Get(); return d != nil && d.replace }).Get
 	valueInput := func(masked bool) core.Node {
 		return motion.Input{
 			TestID:          testID + "-value",
@@ -218,7 +218,7 @@ func form(cx *core.Scope, testID string, editing *core.Signal[*draft], name, val
 			LabelFunc:       func() string { return locales.SecretsValuePlaceholder(cx) },
 		}
 	}
-	hint := func() string {
+	hint := core.NewMemo(cx, func() string {
 		n, v := name.Get(), value.Get()
 		switch {
 		case n != "" && !protocol.ValidSecretName(n):
@@ -229,7 +229,10 @@ func form(cx *core.Scope, testID string, editing *core.Signal[*draft], name, val
 			return locales.SecretsShortWarning(cx)
 		}
 		return ""
-	}
+	}).Get
+	saveDisabled := core.NewMemo(cx, func() bool {
+		return !protocol.ValidSecretName(name.Get()) || len(value.Get()) < protocol.MinSecretValueLen
+	}).Get
 	// A phone has the two fields under each other.
 	fields, nameWidth := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, core.Pt(200)
 	if motion.Look.Use(cx) != nil {
@@ -298,13 +301,11 @@ func form(cx *core.Scope, testID string, editing *core.Signal[*draft], name, val
 									}
 									return locales.SecretsAdd(cx)
 								},
-								Icon:    lucide.Lock,
-								Variant: ui.ButtonPrimary,
-								Size:    ui.SizeSmall,
-								Disabled: func() bool {
-									return !protocol.ValidSecretName(name.Get()) || len(value.Get()) < protocol.MinSecretValueLen
-								},
-								OnPress: save,
+								Icon:     lucide.Lock,
+								Variant:  ui.ButtonPrimary,
+								Size:     ui.SizeSmall,
+								Disabled: saveDisabled,
+								OnPress:  save,
 							},
 						},
 					},

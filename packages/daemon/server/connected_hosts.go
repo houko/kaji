@@ -131,6 +131,10 @@ func (m mcpRemoteHosts) IsLocal(serverID string) bool                 { return m
 func (m mcpRemoteHosts) Call(ctx context.Context, serverID, msgType string, req, out any) error {
 	return m.d.conn.links.Call(ctx, serverID, msgType, req, out)
 }
+func (m mcpRemoteHosts) ImportProject(ctx context.Context, serverID, remoteURL string) (string, error) {
+	res, err := m.d.importProjectOn(ctx, serverID, remoteURL)
+	return res.Project.ID, err
+}
 
 func (d *Daemon) stopConnectedHosts() {
 	if d.conn == nil {

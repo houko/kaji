@@ -56,6 +56,8 @@ type ServerFeatures struct {
 	ScriptRunTarget bool `json:"scriptRunTarget,omitempty"`
 	// RunningScripts means script.running.request lists the scripts that run in every workspace.
 	RunningScripts bool `json:"runningScripts,omitempty"`
+	// SessionFiles means session.files.request lists the files a session wrote or edited.
+	SessionFiles bool `json:"sessionFiles,omitempty"`
 	// ScriptOutput means script.output.request reads a script's output from an offset on.
 	ScriptOutput bool `json:"scriptOutput,omitempty"`
 	// ChildSessionModel means the daemon follows DaemonConfig.ChildSessionModel.
@@ -111,6 +113,8 @@ type ServerFeatures struct {
 	RemoteDesktop bool `json:"remoteDesktop,omitempty"`
 	// RemoteDesktopVideo advertises remote_desktop.video.request and the remote_desktop_video_hello socket.
 	RemoteDesktopVideo bool `json:"remoteDesktopVideo,omitempty"`
+	// RemoteDesktopFit means a stream can show the window in front in the shape of the client's screen (RemoteDesktopStartRequest.FitWidth).
+	RemoteDesktopFit bool `json:"remoteDesktopFit,omitempty"`
 	// ProjectIcons advertises project.icon.request.
 	ProjectIcons bool `json:"projectIcons,omitempty"`
 	// Kiln advertises the kiln.* 3D build, stage movie export, and GLB read RPCs.
@@ -119,12 +123,16 @@ type ServerFeatures struct {
 	GoogleWork bool `json:"googleWork,omitempty"`
 	// ProjectImport advertises project.import, project.sync and the github.* sign-in requests.
 	ProjectImport bool `json:"projectImport,omitempty"`
+	// RepositorySkills advertises the agent.skills.repository.* requests.
+	RepositorySkills bool `json:"repositorySkills,omitempty"`
 	// DemoWorkspace advertises workspace.create_demo.request.
 	DemoWorkspace bool `json:"demoWorkspace,omitempty"`
 	// GitHost advertises the git_host.* requests, which a full Git view of a checkout runs on.
 	GitHost bool `json:"gitHost,omitempty"`
 	// IssueCards means a board card can be made from an issue (BoardCardUpsertRequest.Issue).
 	IssueCards bool `json:"issueCards,omitempty"`
+	// BoardProjects advertises the board.project.* requests.
+	BoardProjects bool `json:"boardProjects,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// SaveFileData advertises versioned uploads (FileBeginMeta.Save).

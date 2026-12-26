@@ -109,10 +109,12 @@ func hasHandoffEntry(item protocol.TimelineItem) bool {
 		return len(item.Attachments) > 0 || hasNonSpace(item.Text)
 	case protocol.TimelineAssistantMessage:
 		return hasNonSpace(item.Text)
-	case protocol.TimelineToolCall, protocol.TimelineTurnInterrupted:
+	case protocol.TimelineToolCall:
 		return true
 	case protocol.TimelineError:
 		return hasNonSpace(item.Text)
+	case protocol.TimelineTurnInterrupted:
+		return true
 	case protocol.TimelineGoalTurn, protocol.TimelineGoalAchieved:
 		return item.Goal != nil
 	}
@@ -277,6 +279,8 @@ func measureHandoffEntry(item *protocol.TimelineItem) (n int, cached string, ok 
 			baseLen += 3 + toolOutcomeLen(label, hasExit, exitVal) // " (" + outcome + ")"
 		}
 		return baseLen, "", true
+	case protocol.TimelineTurnInterrupted:
+		return len("[Interrupted] ") + len(item.Text), "", true
 	default:
 		// handoffEntryText decides which other rows a handoff has, so that a kind it learns is not missing here.
 		s := handoffEntryText(*item)
@@ -333,6 +337,9 @@ func writeMeasuredHandoffEntry(b *strings.Builder, item *protocol.TimelineItem, 
 			writeToolOutcome(b, label, hasExit, exitVal)
 			b.WriteByte(')')
 		}
+	case protocol.TimelineTurnInterrupted:
+		b.WriteString("[Interrupted] ")
+		b.WriteString(item.Text)
 	}
 }
 

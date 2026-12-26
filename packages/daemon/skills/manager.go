@@ -3,6 +3,7 @@
 package skills
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -38,6 +40,8 @@ type Manager struct {
 	txnDir   string
 	bundle   fs.FS
 	roots    func() ([]string, error)
+	// Snapshot reads one commit of a repository for the skills in it.
+	Snapshot func(ctx context.Context, repo, ref string) (git.Snapshot, error)
 
 	dirPaths   map[string]map[string]string
 	selCached  bool
@@ -240,7 +244,7 @@ func (m *Manager) apply(roots []string, sel protocol.AgentSkillSelection, ops []
 		switch op.Kind {
 		case protocol.SkillOpAdd, protocol.SkillOpUpdate:
 			for _, root := range roots {
-				if err := syncSkill(m.bundle, op.Name, filepath.Join(root, op.Name)); err != nil && first == nil {
+				if err := syncSkill(m.bundle, op.Name, filepath.Join(root, op.Name), false); err != nil && first == nil {
 					first = fmt.Errorf("install %s into %s: %w", op.Name, root, err)
 				}
 			}

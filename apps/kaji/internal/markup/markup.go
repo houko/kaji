@@ -3,11 +3,13 @@ package markup
 
 import (
 	"maps"
-	"math"
 	"path"
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -26,24 +28,61 @@ const (
 // Tools are the tools in the order the toolbar shows them.
 var Tools = []Tool{Box, Arrow, Pen, Note}
 
+// sharedCap tracks the committed length of a persistent copy-on-branch backing slice.
+// Linear appends claim the next slot via atomic CAS in O(1); any fork from an earlier
+// length sees a mismatched committed count and clones into a fresh backing slice.
+type sharedCap struct {
+	committed atomic.Int64
+}
+
+func newSharedCap(n int) *sharedCap {
+	c := &sharedCap{}
+	c.committed.Store(int64(n))
+	return c
+}
+
 // Mark is one thing drawn on the picture. Its points are in the picture's pixels: the stroke of a Pen, one or two corners of a Note, else the start and the end.
 type Mark struct {
 	ID     int
 	Tool   Tool
 	Points []core.Point
+
+	pointsCap *sharedCap
 }
 
 // Begin starts a mark of tool at p.
-func Begin(tool Tool, p core.Point) Mark { return Mark{Tool: tool, Points: []core.Point{p}} }
+func Begin(tool Tool, p core.Point) Mark {
+	if tool == Pen {
+		pts := make([]core.Point, 1, 16)
+		pts[0] = p
+		return Mark{Tool: tool, Points: pts, pointsCap: newSharedCap(1)}
+	}
+	return Mark{Tool: tool, Points: []core.Point{p}}
+}
 
 // To is the mark as the pointer reaches p. A Pen keeps the way there, and skips points closer than half a unit to its last.
 func (m Mark) To(p core.Point, unit float32) Mark {
 	if m.Tool != Pen {
 		m.Points = []core.Point{m.Points[0], p}
+		m.pointsCap = nil
 		return m
 	}
-	if distance(m.Points[len(m.Points)-1], p) >= unit/2 {
-		m.Points = append(slices.Clip(m.Points), p)
+	n := len(m.Points)
+	last := m.Points[n-1]
+	dx := float64(p.X - last.X)
+	dy := float64(p.Y - last.Y)
+	minDist := float64(unit) * 0.5
+	if dx*dx+dy*dy >= minDist*minDist {
+		if m.pointsCap != nil && cap(m.Points) > n && m.pointsCap.committed.CompareAndSwap(int64(n), int64(n+1)) {
+			m.Points = append(m.Points[:n], p)
+		} else {
+			nextCap := max(16, n*2)
+			pts := make([]core.Point, n+1, nextCap)
+			copy(pts, m.Points)
+			pts[n] = p
+			m.Points = pts
+			m.pointsCap = newSharedCap(n + 1)
+		}
 	}
 	return m
 }
@@ -53,16 +92,20 @@ func (m Mark) Drawn(unit float32) bool {
 	if m.Tool == Note {
 		return len(m.Points) > 0
 	}
-	for _, p := range m.Points {
-		if distance(m.Points[0], p) >= 3*unit {
+	if len(m.Points) < 2 {
+		return false
+	}
+	origin := m.Points[0]
+	thresh := float64(3 * unit)
+	threshSq := thresh * thresh
+	for _, p := range m.Points[1:] {
+		dx := float64(p.X - origin.X)
+		dy := float64(p.Y - origin.Y)
+		if dx*dx+dy*dy >= threshSq {
 			return true
 		}
 	}
 	return false
-}
-
-func distance(a, b core.Point) float32 {
-	return float32(math.Hypot(float64(b.X-a.X), float64(b.Y-a.Y)))
 }
 
 // Unit is the width of a stroke on a picture of size, in its pixels, so that marks look alike on every picture shown at about the same size.
@@ -74,15 +117,33 @@ type Sheet struct {
 	texts      map[int]string
 	undo, redo [][]Mark
 	last       int
+
+	marksCap *sharedCap
+	undoCap  *sharedCap
+	redoCap  *sharedCap
 }
 
-func (s Sheet) Marks() []Mark { return s.marks }
+func (s Sheet) Marks() []Mark { return s.marks[:len(s.marks):len(s.marks)] }
 func (s Sheet) Empty() bool   { return len(s.marks) == 0 }
 func (s Sheet) CanUndo() bool { return len(s.undo) > 0 }
 func (s Sheet) CanRedo() bool { return len(s.redo) > 0 }
 
-func (s Sheet) step(marks []Mark) Sheet {
-	s.undo, s.redo, s.marks = append(slices.Clip(s.undo), s.marks), nil, marks
+func appendPersistent[T any](s []T, sc *sharedCap, v T) ([]T, *sharedCap) {
+	n := len(s)
+	if sc != nil && cap(s) > n && sc.committed.CompareAndSwap(int64(n), int64(n+1)) {
+		return append(s[:n], v), sc
+	}
+	nextCap := max(8, n*2)
+	out := make([]T, n+1, nextCap)
+	copy(out, s)
+	out[n] = v
+	return out, newSharedCap(n + 1)
+}
+
+func (s Sheet) step(marks []Mark, marksCap *sharedCap) Sheet {
+	s.undo, s.undoCap = appendPersistent(s.undo, s.undoCap, s.marks[:len(s.marks):len(s.marks)])
+	s.redo, s.redoCap = nil, nil
+	s.marks, s.marksCap = marks, marksCap
 	return s
 }
 
@@ -90,7 +151,8 @@ func (s Sheet) step(marks []Mark) Sheet {
 func (s Sheet) Add(m Mark) (Sheet, int) {
 	s.last++
 	m.ID = s.last
-	return s.step(append(slices.Clip(s.marks), m)), m.ID
+	marks, mc := appendPersistent(s.marks, s.marksCap, m)
+	return s.step(marks, mc), m.ID
 }
 
 // Remove takes the mark id off the sheet, as a step that can be undone.
@@ -99,7 +161,10 @@ func (s Sheet) Remove(id int) Sheet {
 	if i < 0 {
 		return s
 	}
-	return s.step(slices.Delete(slices.Clone(s.marks), i, i+1))
+	out := make([]Mark, len(s.marks)-1)
+	copy(out, s.marks[:i])
+	copy(out[i:], s.marks[i+1:])
+	return s.step(out, nil)
 }
 
 func (s Sheet) Undo() Sheet {
@@ -107,7 +172,9 @@ func (s Sheet) Undo() Sheet {
 		return s
 	}
 	last := len(s.undo) - 1
-	s.redo, s.marks, s.undo = append(slices.Clip(s.redo), s.marks), s.undo[last], s.undo[:last]
+	s.redo, s.redoCap = appendPersistent(s.redo, s.redoCap, s.marks[:len(s.marks):len(s.marks)])
+	s.marks, s.marksCap = s.undo[last], nil
+	s.undo, s.undoCap = s.undo[:last], nil
 	return s
 }
 
@@ -116,7 +183,9 @@ func (s Sheet) Redo() Sheet {
 		return s
 	}
 	last := len(s.redo) - 1
-	s.undo, s.marks, s.redo = append(slices.Clip(s.undo), s.marks), s.redo[last], s.redo[:last]
+	s.undo, s.undoCap = appendPersistent(s.undo, s.undoCap, s.marks[:len(s.marks):len(s.marks)])
+	s.marks, s.marksCap = s.redo[last], nil
+	s.redo, s.redoCap = s.redo[:last], nil
 	return s
 }
 
@@ -124,18 +193,31 @@ func (s Sheet) Redo() Sheet {
 func (s Sheet) Text(id int) string { return s.texts[id] }
 
 func (s Sheet) SetText(id int, text string) Sheet {
+	if cur, ok := s.texts[id]; ok && cur == text {
+		return s
+	}
 	texts := maps.Clone(s.texts)
 	if texts == nil {
-		texts = map[int]string{}
+		texts = map[int]string{id: text}
+	} else {
+		texts[id] = text
 	}
-	texts[id] = text
 	s.texts = texts
 	return s
 }
 
 // Notes are the notes in the order their numbers count.
 func (s Sheet) Notes() []Mark {
-	var out []Mark
+	count := 0
+	for _, m := range s.marks {
+		if m.Tool == Note {
+			count++
+		}
+	}
+	if count == 0 {
+		return nil
+	}
+	out := make([]Mark, 0, count)
 	for _, m := range s.marks {
 		if m.Tool == Note {
 			out = append(out, m)
@@ -146,16 +228,91 @@ func (s Sheet) Notes() []Mark {
 
 // Prompt lists what the notes on the picture called name say, by the numbers they carry on it; "" when none says anything.
 func (s Sheet) Prompt(name string) string {
-	var b strings.Builder
-	for i, m := range s.Notes() {
-		if text := strings.Join(strings.Fields(s.texts[m.ID]), " "); text != "" {
-			b.WriteString("\n" + strconv.Itoa(i+1) + ". " + text)
-		}
-	}
-	if b.Len() == 0 {
+	if len(s.texts) == 0 || len(s.marks) == 0 {
 		return ""
 	}
-	return name + ":" + b.String()
+	est := 0
+	for _, m := range s.marks {
+		if m.Tool == Note {
+			if raw := s.texts[m.ID]; raw != "" {
+				est += len(raw) + 8
+			}
+		}
+	}
+	if est == 0 {
+		return ""
+	}
+	var b strings.Builder
+	var numBuf [24]byte
+	noteNum := 0
+	for _, m := range s.marks {
+		if m.Tool != Note {
+			continue
+		}
+		noteNum++
+		raw := s.texts[m.ID]
+		if raw == "" {
+			continue
+		}
+		wrote := false
+		writeNotePrefix := func() {
+			if b.Len() == 0 {
+				b.Grow(len(name) + 1 + est)
+				b.WriteString(name)
+				b.WriteByte(':')
+			}
+			b.WriteByte('\n')
+			b.Write(strconv.AppendInt(numBuf[:0], int64(noteNum), 10))
+			b.WriteString(". ")
+		}
+		i := 0
+		for i < len(raw) {
+			// Skip whitespace (ASCII fast path + full unicode.IsSpace).
+			for i < len(raw) {
+				c := raw[i]
+				if c < utf8.RuneSelf {
+					if c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r' {
+						i++
+						continue
+					}
+					break
+				}
+				r, sz := utf8.DecodeRuneInString(raw[i:])
+				if unicode.IsSpace(r) {
+					i += sz
+					continue
+				}
+				break
+			}
+			if i >= len(raw) {
+				break
+			}
+			start := i
+			for i < len(raw) {
+				c := raw[i]
+				if c < utf8.RuneSelf {
+					if c == ' ' || c == '\t' || c == '\n' || c == '\v' || c == '\f' || c == '\r' {
+						break
+					}
+					i++
+					continue
+				}
+				r, sz := utf8.DecodeRuneInString(raw[i:])
+				if unicode.IsSpace(r) {
+					break
+				}
+				i += sz
+			}
+			if !wrote {
+				writeNotePrefix()
+				wrote = true
+			} else {
+				b.WriteByte(' ')
+			}
+			b.WriteString(raw[start:i])
+		}
+	}
+	return b.String()
 }
 
 // FileName is what the marked copy of the picture called name is called, as a file of type ext.

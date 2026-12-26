@@ -268,7 +268,7 @@ func TestSyncedProjectTakesPlacedWork(t *testing.T) {
 	}
 	here.conn.placer.Refresh(ctx)
 	if resp, err := here.cl.CreateWorkspace(ctx, place); err != nil || resp.Host != nil {
-		t.Fatalf("before the other host has the project: %+v, %v", resp.Host, err)
+		t.Fatalf("while the other host has no access to the project: %+v, %v", resp.Host, err)
 	}
 
 	// The other host does not get this one's sign-in: it needs its own.

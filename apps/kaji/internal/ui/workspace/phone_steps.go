@@ -43,11 +43,17 @@ func (t *phoneThread) stepsSheet(cx *core.Scope) core.Node {
 		return chatview.PhoneEntry{}
 	}, nil).Get
 	searching, query := core.NewSignal(cx, false), core.NewSignal(cx, "")
-	steps := core.NewMemoFunc(cx, func() []chatview.Step {
+	allSteps := core.NewMemoFunc(cx, func() []chatview.Step {
 		if !t.stepsOpen.Get() {
 			return nil
 		}
-		all := chatview.Steps(entry().Steps)
+		return chatview.Steps(entry().Steps)
+	}, nil).Get
+	steps := core.NewMemoFunc(cx, func() []chatview.Step {
+		all := allSteps()
+		if len(all) == 0 {
+			return nil
+		}
 		q := strings.ToLower(strings.TrimSpace(query.Get()))
 		if q == "" {
 			return all
@@ -63,7 +69,7 @@ func (t *phoneThread) stepsSheet(cx *core.Scope) core.Node {
 		}
 		return out
 	}, nil).Get
-	count := func() string { return locales.PhThreadSteps(cx, len(chatview.Steps(entry().Steps))) }
+	count := func() string { return locales.PhThreadSteps(cx, len(allSteps())) }
 	field := &core.Ref{}
 	// The rows stay while the sheet slides out, so its height does not change under it.
 	shown := core.NewSignalFunc(cx, []chatview.Step(nil), nil)
@@ -262,8 +268,7 @@ func stepRow(cx *core.Scope, app *state.AppState, step func() chatview.Step, who
 		return core.View{Style: under, Children: []core.Node{
 			core.View{TestID: "thread-step-output", Style: core.Style{Padding: core.Symmetric(10, 12)}.Merge(phone.Rounded(phone.RadiusBox)), StyleFunc: theme.Filled(colors.CommandFill), Children: []core.Node{
 				phone.Label(func() string {
-					all := strings.Split(output(), "\n")
-					return strings.Join(all[max(0, len(all)-failedLines):], "\n")
+					return tailLines(output(), failedLines)
 				}, phone.TypeMono.Merge(core.Style{LineHeight: 20}), colors.Muted, 0),
 			}},
 			core.Show{When: func() bool { return whole && lineCount() > failedLines }, Then: func(cx *core.Scope) core.Node {
@@ -424,12 +429,52 @@ func outputPage(cx *core.Scope, app *state.AppState, id string) core.Node {
 	}}
 }
 
+// tailLines returns at most the last n newline-separated lines of s without allocating.
+func tailLines(s string, n int) string {
+	if n <= 0 || s == "" {
+		return ""
+	}
+	end := len(s)
+	found := 0
+	for {
+		idx := strings.LastIndexByte(s[:end], '\n')
+		if idx < 0 {
+			return s
+		}
+		found++
+		if found == n {
+			return s[idx+1:]
+		}
+		end = idx
+	}
+}
+
 // chunksOf cuts s into texts of at most n lines, as one text of a whole log is slow to lay out.
 func chunksOf(s string, n int) []string {
-	all := strings.Split(s, "\n")
-	var out []string
-	for len(all) > n {
-		out, all = append(out, strings.Join(all[:n], "\n")), all[n:]
+	if n <= 0 {
+		return []string{s}
 	}
-	return append(out, strings.Join(all, "\n"))
+	newlines := strings.Count(s, "\n")
+	if newlines < n {
+		return []string{s}
+	}
+	out := make([]string, 0, newlines/n+1)
+	start := 0
+	pos := 0
+	count := 0
+	for {
+		nl := strings.IndexByte(s[pos:], '\n')
+		if nl < 0 {
+			out = append(out, s[start:])
+			return out
+		}
+		abs := pos + nl
+		count++
+		if count == n {
+			out = append(out, s[start:abs])
+			start = abs + 1
+			count = 0
+		}
+		pos = abs + 1
+	}
 }

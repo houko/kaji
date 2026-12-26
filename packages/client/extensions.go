@@ -28,6 +28,13 @@ func (c *Client) FindSessions(ctx context.Context, req protocol.FindSessionsRequ
 	return out, err
 }
 
+// SessionFiles lists the files a session wrote or edited, the last changed first.
+func (c *Client) SessionFiles(ctx context.Context, sessionID string) (protocol.SessionFilesResponse, error) {
+	var out protocol.SessionFilesResponse
+	err := c.Call(ctx, protocol.MsgSessionFilesReq, protocol.SessionFilesRequest{SessionID: sessionID}, &out)
+	return out, err
+}
+
 func (c *Client) RemoveQueuedMessage(ctx context.Context, sessionID, messageID string) (protocol.SessionSnapshot, error) {
 	var out protocol.SessionSnapshot
 	err := c.Call(ctx, protocol.MsgSessionQueueRemoveReq, protocol.QueueRemoveRequest{SessionID: sessionID, MessageID: messageID}, &out)
