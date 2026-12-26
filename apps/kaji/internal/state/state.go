@@ -314,6 +314,8 @@ type AppState struct {
 	designs      map[designKey]*DesignDraft
 	fileWatches  map[string]func(protocol.FileVersion) // by subscription
 	Instructions *core.Persisted[InstructionBook]
+	HostRules    *core.Signal[HostRules]
+	ruleSync     ruleSync
 	Deliveries   *core.Persisted[map[string]DesignDelivery]
 	// Outbox holds messages written while their host is disconnected (outbox.go).
 	Outbox *OutboxState
@@ -1784,6 +1786,7 @@ func (s *AppState) refreshAll(done func()) {
 		s.RefreshTunnelsAndHub()
 		s.RefreshWorkflows()
 		s.Scope.Post(s.Prompts.Refresh)
+		s.Scope.Post(s.LoadRules)
 		s.Scope.Post(s.Bots.Refresh)
 	}()
 }

@@ -147,6 +147,8 @@ type ServerFeatures struct {
 	BoardProjects bool `json:"boardProjects,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
+	// StoredRules advertises the rule.* requests: the daemon keeps the rules and gives them to every session it starts.
+	StoredRules bool `json:"storedRules,omitempty"`
 	// SaveFileData advertises versioned uploads (FileBeginMeta.Save).
 	SaveFileData bool `json:"saveFileData,omitempty"`
 	// Deploy advertises the deploy.* requests.

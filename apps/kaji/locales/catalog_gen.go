@@ -697,6 +697,7 @@ var Parameters = map[string][]string{
 	"LogoUnsupported":                   {"part"},
 	"LogoExternal":                      {"part"},
 	"LogoBroken":                        {"reason"},
+	"TaskRuleAuthor":                    {"name"},
 	"StudioDeskDailyPractice":           {"time_"},
 	"StudioRepairsHint":                 {"max_", "repairs"},
 	"StudioTurnMinutesHint":             {"minutes"},
@@ -1367,6 +1368,7 @@ type Translation struct {
 	LogoUnsupported                   func(part string) string
 	LogoExternal                      func(part string) string
 	LogoBroken                        func(reason string) string
+	TaskRuleAuthor                    func(name string) string
 	StudioDeskDailyPractice           func(time_ string) string
 	StudioRepairsHint                 func(max_ string, repairs string) string
 	StudioTurnMinutesHint             func(minutes string) string
@@ -4396,7 +4398,11 @@ const (
 	textTaskRuleLater
 	textTaskRuleChanged
 	textTaskRuleManage
-	textTaskRuleDisable
+	textTaskRuleText
+	textTaskRuleEdit
+	textTaskRuleOwner
+	textTaskRuleAppOnly
+	textTaskRuleDeleteTitle
 	textTaskRuleEnable
 	textTaskRepair
 	textDeliveryTask
@@ -8427,7 +8433,11 @@ var keyOfText = [numTexts]string{
 	"taskRuleLater",
 	"taskRuleChanged",
 	"taskRuleManage",
-	"taskRuleDisable",
+	"taskRuleText",
+	"taskRuleEdit",
+	"taskRuleOwner",
+	"taskRuleAppOnly",
+	"taskRuleDeleteTitle",
 	"taskRuleEnable",
 	"taskRepair",
 	"deliveryTask",
@@ -12456,7 +12466,11 @@ Reject
 Review later
 This rule changed. Select it again to compare.
 Task rules
-Disable
+Rule
+Edit rule
+the owner of this host
+Only for sessions started in this app
+Delete this rule?
 Enable
 Open related settings
 Main task
@@ -16485,7 +16499,11 @@ CLAUDE.md などプロバイダーが自分で読むファイルは、ここに�
 後で確認
 ルールが変更されました。選び直して比較してください。
 タスクルール
-無効にする
+ルール
+ルールを編集
+このホストの所有者
+このアプリで開始したセッションのみ
+このルールを削除しますか？
 有効にする
 関連設定を開く
 主なタスク
@@ -20514,7 +20532,11 @@ MCP 服务器
 稍后审阅
 原规则已变化，请重新选择后对比。
 任务规则
-停用
+规则
+编辑规则
+此主机的所有者
+仅用于在此应用中启动的会话
+删除这条规则？
 启用
 前往相关设置
 主要任务
@@ -22254,6 +22276,7 @@ func init() {
 		i18n.MessageSpec{Key: "logoUnsupported", Params: []i18n.Param{{Name: "part", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "logoExternal", Params: []i18n.Param{{Name: "part", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "logoBroken", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "taskRuleAuthor", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "studioDeskDailyPractice", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "studioRepairsHint", Params: []i18n.Param{{Name: "max", Kind: i18n.ParamString}, {Name: "repairs", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "studioTurnMinutesHint", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
@@ -23994,6 +24017,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.LogoBroken != nil {
 		s.LogoBroken = t.LogoBroken
+	}
+	if t.TaskRuleAuthor != nil {
+		s.TaskRuleAuthor = t.TaskRuleAuthor
 	}
 	if t.StudioDeskDailyPractice != nil {
 		s.StudioDeskDailyPractice = t.StudioDeskDailyPractice
@@ -72248,12 +72274,85 @@ func TaskRuleManage(cx *core.Scope) string { return textFor(cx, textTaskRuleMana
 // TaskRuleManage is the package's TaskRuleManage in the language of msgs.
 func (msgs Messages) TaskRuleManage() string { return msgs.text(textTaskRuleManage) }
 
-// TaskRuleDisable says "Disable"
+// TaskRuleText says "Rule"
 // in the language the app shows under cx.
-func TaskRuleDisable(cx *core.Scope) string { return textFor(cx, textTaskRuleDisable) }
+func TaskRuleText(cx *core.Scope) string { return textFor(cx, textTaskRuleText) }
 
-// TaskRuleDisable is the package's TaskRuleDisable in the language of msgs.
-func (msgs Messages) TaskRuleDisable() string { return msgs.text(textTaskRuleDisable) }
+// TaskRuleText is the package's TaskRuleText in the language of msgs.
+func (msgs Messages) TaskRuleText() string { return msgs.text(textTaskRuleText) }
+
+// TaskRuleEdit says "Edit rule"
+// in the language the app shows under cx.
+func TaskRuleEdit(cx *core.Scope) string { return textFor(cx, textTaskRuleEdit) }
+
+// TaskRuleEdit is the package's TaskRuleEdit in the language of msgs.
+func (msgs Messages) TaskRuleEdit() string { return msgs.text(textTaskRuleEdit) }
+
+// TaskRuleOwner says "the owner of this host"
+// in the language the app shows under cx.
+func TaskRuleOwner(cx *core.Scope) string { return textFor(cx, textTaskRuleOwner) }
+
+// TaskRuleOwner is the package's TaskRuleOwner in the language of msgs.
+func (msgs Messages) TaskRuleOwner() string { return msgs.text(textTaskRuleOwner) }
+
+// TaskRuleAuthor says "By {name}"
+// in the language the app shows under cx.
+func TaskRuleAuthor(cx *core.Scope, name string) string { return For(cx).TaskRuleAuthor(name) }
+
+// TaskRuleAuthor is the package's TaskRuleAuthor in the language of msgs.
+func (msgs Messages) TaskRuleAuthor(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TaskRuleAuthor(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "taskRuleAuthor", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TaskRuleAuthor; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "taskRuleAuthor", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TaskRuleAuthor; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "By " + msgs.arg(name)
+		case "ja":
+			return "作成者: " + name
+		case "zh-Hans":
+			return "作者：" + name
+		}
+	}
+}
+
+// TaskRuleAppOnly says "Only for sessions started in this app"
+// in the language the app shows under cx.
+func TaskRuleAppOnly(cx *core.Scope) string { return textFor(cx, textTaskRuleAppOnly) }
+
+// TaskRuleAppOnly is the package's TaskRuleAppOnly in the language of msgs.
+func (msgs Messages) TaskRuleAppOnly() string { return msgs.text(textTaskRuleAppOnly) }
+
+// TaskRuleDeleteTitle says "Delete this rule?"
+// in the language the app shows under cx.
+func TaskRuleDeleteTitle(cx *core.Scope) string { return textFor(cx, textTaskRuleDeleteTitle) }
+
+// TaskRuleDeleteTitle is the package's TaskRuleDeleteTitle in the language of msgs.
+func (msgs Messages) TaskRuleDeleteTitle() string { return msgs.text(textTaskRuleDeleteTitle) }
 
 // TaskRuleEnable says "Enable"
 // in the language the app shows under cx.

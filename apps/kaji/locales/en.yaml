@@ -6946,8 +6946,18 @@ taskRuleChanged:
   message: "This rule changed. Select it again to compare."
 taskRuleManage:
   message: "Task rules"
-taskRuleDisable:
-  message: "Disable"
+taskRuleText:
+  message: "Rule"
+taskRuleEdit:
+  message: "Edit rule"
+taskRuleOwner:
+  message: "the owner of this host"
+taskRuleAuthor:
+  message: "By {name}"
+taskRuleAppOnly:
+  message: "Only for sessions started in this app"
+taskRuleDeleteTitle:
+  message: "Delete this rule?"
 taskRuleEnable:
   message: "Enable"
 taskRepair:

@@ -47,7 +47,7 @@ func ruleBasis(cx *core.Scope, app *state.AppState, id func() string) core.Node 
 			}, OnPress: func() { open.Set(!open.GetUntracked()) }},
 			core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node {
 				parts, note := briefParts(cx, app, id())
-				all := func() []briefPart { return slices.Concat(ruleParts(cx, rules()), parts()) }
+				all := func() []briefPart { return slices.Concat(ruleParts(cx, app, rules()), parts()) }
 				return core.View{TestID: "task-basis-content", Style: core.Style{Gap: 10}, Children: []core.Node{
 					core.Each(all, func(p briefPart) string { return p.Key }, func(cx *core.Scope, get func() briefPart, _ func() int) core.Node {
 						return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
@@ -67,10 +67,17 @@ func ruleBasis(cx *core.Scope, app *state.AppState, id func() string) core.Node 
 // briefPart is one titled text of what a session was told at its start.
 type briefPart struct{ Key, Title, Body string }
 
-func ruleParts(cx *core.Scope, rules []protocol.AppliedRule) []briefPart {
+func ruleParts(cx *core.Scope, app *state.AppState, rules []protocol.AppliedRule) []briefPart {
 	var parts []briefPart
 	for _, r := range rules {
-		parts = append(parts, briefPart{Key: "rule:" + r.ID, Title: fmt.Sprintf("%s · v%d · %s", scopeName(cx, r.Scope), r.Version, r.Source), Body: r.Body})
+		title := []string{scopeName(cx, r.Scope), fmt.Sprintf("v%d", r.Version)}
+		if r.Source != "" {
+			title = append(title, r.Source)
+		}
+		if author := app.RuleAuthor(r, locales.TaskRuleOwner(cx)); author != "" {
+			title = append(title, locales.TaskRuleAuthor(cx, author))
+		}
+		parts = append(parts, briefPart{Key: "rule:" + r.ID, Title: strings.Join(title, " · "), Body: r.Body})
 	}
 	return parts
 }
@@ -209,7 +216,7 @@ func (f *ruleForm) incomplete() bool {
 
 // current is the rule to change, zero for a new one (tracked).
 func (f *ruleForm) current() state.ScopedRule {
-	for _, r := range f.app.Instructions.Get().Rules {
+	for _, r := range f.app.Rules() {
 		if r.ID == f.ruleID.Get() {
 			return r
 		}
@@ -228,8 +235,8 @@ func (f *ruleForm) scopes() []string {
 // rules are the rules of the chosen scope, which this one can change (tracked).
 func (f *ruleForm) rules() []state.ScopedRule {
 	var out []state.ScopedRule
-	for _, r := range f.app.Instructions.Get().Rules {
-		if !r.Disabled && r.Scope == f.scope.Get() && (r.Scope == "global" || r.Host == f.suggestion.Host && (r.Scope == "host" || r.Project == f.suggestion.Project)) {
+	for _, r := range f.app.Rules() {
+		if !r.Disabled && r.Scope == f.scope.Get() && (r.Scope != protocol.RuleScopeProject || r.Project == f.suggestion.Project) && f.app.CanChangeRule(r) {
 			out = append(out, r)
 		}
 	}

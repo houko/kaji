@@ -198,6 +198,10 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgWorkspaceTitleRegenerateReq: reqWorkspaceManage,
 
 	protocol.MsgSessionRuleProposalResolveReq: reqWorkspaceWrite,
+	// Rules steer later sessions of everybody: those of a project need workspace.manage, and authorizeRule asks for daemon.manage for those of the whole host.
+	protocol.MsgRuleListReq:   reqWorkspaceRead,
+	protocol.MsgRuleSaveReq:   reqWorkspaceManage,
+	protocol.MsgRuleDeleteReq: reqWorkspaceManage,
 
 	protocol.MsgCheckoutMergeToBaseReq:     reqWorkspaceWrite,
 	protocol.MsgCheckoutMergeFromBaseReq:   reqWorkspaceWrite,
@@ -632,6 +636,7 @@ var outboundPermissions = map[string]permissionRequirement{
 	protocol.MsgProviderSettingsChanged:       reqDaemonRead,
 	protocol.MsgReviewUpdatedEvent:            reqWorkspaceRead,
 	protocol.MsgPromptsChangedEvent:           reqWorkspaceRead,
+	protocol.MsgRulesChangedEvent:             reqWorkspaceRead,
 	protocol.MsgHubHostsChanged:               reqDaemonRead,
 	protocol.MsgCloudNodesChanged:             reqDaemonRead,
 	protocol.MsgKeepAwakeChanged:              reqDaemonRead,
