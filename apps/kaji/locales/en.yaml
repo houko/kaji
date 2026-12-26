@@ -8880,3 +8880,11 @@ laterNotSent:
   message: "Not sent: {error}"
 referenceCopy:
   message: "Copy as reference"
+modelFavorites:
+  message: "Favorites"
+modelAll:
+  message: "All models"
+modelFavoriteAdd:
+  message: "Add to favorites"
+modelFavoriteRemove:
+  message: "Remove from favorites"

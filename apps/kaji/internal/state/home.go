@@ -1404,6 +1404,14 @@ func (h *HomeState) SetModel(id string) {
 	})
 }
 
+// SetProviderModel picks a model of any provider for the new session.
+func (h *HomeState) SetProviderModel(provider, model string) {
+	if h.Config.GetUntracked().Provider != provider {
+		h.SetProvider(provider)
+	}
+	h.SetModel(model)
+}
+
 // SetMode picks the new session's mode.
 func (h *HomeState) SetMode(id string) {
 	h.configChosen = true

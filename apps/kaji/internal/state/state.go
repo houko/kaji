@@ -338,6 +338,8 @@ type AppState struct {
 	// MergeMethod is the change request merge method Ship's Merge last used: protocol.MergeMethodSquash, MergeMethodMerge or MergeMethodRebase.
 	MergeMethod       *core.Persisted[string]
 	RevealFilePath    *core.Signal[string] // explorer reveal request, cleared once handled
+	// FavoriteModelKeys are the ModelKeys of the models the user marked, in that order.
+	FavoriteModelKeys *core.Persisted[[]string]
 	CheckoutStatus    *core.Signal[*protocol.CheckoutStatus]
 	DiffMode          *core.Signal[protocol.CheckoutDiffMode]
 	DiffUnified       *core.Signal[bool]
@@ -808,6 +810,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.FileViewerPrefs = core.NewPersisted(cx, "kaji.fileViewers", map[string]string{}, core.PersistOptions{})
 	s.MergeMethod = core.NewPersisted(cx, "kaji.mergeMethod", protocol.MergeMethodSquash, core.PersistOptions{})
 	s.RevealFilePath = core.NewSignal(cx, "")
+	s.FavoriteModelKeys = core.NewPersisted(cx, "kaji.favoriteModels", []string(nil), core.PersistOptions{})
 	landing, open := opts.landing(s.NavPref.GetUntracked())
 	s.ActiveNav = core.NewSignal(cx, landing)
 	if open != nil {

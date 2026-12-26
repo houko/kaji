@@ -8835,3 +8835,11 @@ github.com/nsgo-dev/nsgo-deployer/deployview/locales:
   copyLogs: "すべての行をコピー"
   statusFailed: "稼働状況を読み取れませんでした"
   releasesFailed: "リリースを読み取れませんでした"
+modelFavorites:
+  message: "お気に入り"
+modelAll:
+  message: "すべてのモデル"
+modelFavoriteAdd:
+  message: "お気に入りに追加"
+modelFavoriteRemove:
+  message: "お気に入りから削除"
