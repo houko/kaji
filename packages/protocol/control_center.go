@@ -1,0 +1,253 @@
+package protocol
+
+import (
+	"errors"
+	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Control center: one daemon follows the sessions and the machines of its connected hosts over its links to them, keeps a register of the tasks given out, and reports to the webhook of whoever manages the work: what matters at once, and a digest from time to time.
+
+const (
+	// MsgControlWatchReq asks a daemon for its events from now on (MsgControlEvent), and for those the caller missed. Every daemon answers it, center or not.
+	MsgControlWatchReq  = "control.watch.request"
+	MsgControlWatchResp = "control.watch.response"
+	MsgControlEvent     = "control.event"
+	// MsgControlStatusReq asks the center for the merged state of its hosts and its tasks.
+	MsgControlStatusReq  = "control.status.request"
+	MsgControlStatusResp = "control.status.response"
+	// MsgControlTaskRegisterReq registers a task, and starts a session for it unless its key has one.
+	MsgControlTaskRegisterReq  = "control.task.register.request"
+	MsgControlTaskRegisterResp = "control.task.register.response"
+	// MsgControlDigestReq reads the digest as it is now, and can send it.
+	MsgControlDigestReq  = "control.digest.request"
+	MsgControlDigestResp = "control.digest.response"
+)
+
+// Event types only the control center sends.
+const (
+	HookSessionQuestion = "session.question" // the session waits for a permission or an answer
+	HookHostOffline     = "host.offline"     // the control center lost a host, or never reached it
+	HookHostOnline      = "host.online"      // a host reported offline is back
+	HookControlDigest   = "control.digest"   // the periodic digest; control_center.digest_interval switches it, not control_center.events
+)
+
+// ControlEventTypes lists every event type of control_center.events.
+var ControlEventTypes = append(slices.Clone(EventWebhookTypes), HookSessionQuestion, HookHostOffline, HookHostOnline)
+
+// DefaultControlEvents are the events sent at once unless control_center.events names others: a session is done, failed or needs an answer, or a host is lost or back.
+var DefaultControlEvents = []string{HookSessionIdle, HookSessionFailed, HookSessionQuestion, HookHostOffline, HookHostOnline}
+
+const (
+	// DefaultControlDigestInterval applies while control_center.digest_interval is empty.
+	DefaultControlDigestInterval = time.Hour
+	// MinControlDigestInterval keeps a digest from being a poll.
+	MinControlDigestInterval = time.Minute
+)
+
+// ControlCenterConfig makes this daemon the control center of its connected hosts.
+type ControlCenterConfig struct {
+	Enabled bool `yaml:"enabled,omitempty"`
+	// WebhookURL is where the center reports to; without one its state can only be read.
+	WebhookURL string `yaml:"webhook_url,omitempty"`
+	// Secret signs each delivery as the generic-hmac webhook preset does; without one they are sent unsigned.
+	Secret string `yaml:"secret,omitempty"`
+	// Events are the event types sent at once; empty means DefaultControlEvents.
+	Events []string `yaml:"events,omitempty"`
+	// DigestInterval is how often the digest is sent, such as 30m; empty means DefaultControlDigestInterval and off or 0 sends none.
+	DigestInterval string `yaml:"digest_interval,omitempty"`
+}
+
+// Digest is the time between two digests, 0 for none.
+func (c ControlCenterConfig) Digest() (time.Duration, error) {
+	switch raw := strings.ToLower(strings.TrimSpace(c.DigestInterval)); raw {
+	case "":
+		return DefaultControlDigestInterval, nil
+	case "off", "false", "0":
+		return 0, nil
+	default:
+		d, err := ParseDuration(raw)
+		if err != nil {
+			return 0, fmt.Errorf("control_center.digest_interval: %w", err)
+		}
+		if d != 0 && d < MinControlDigestInterval {
+			return 0, fmt.Errorf("control_center.digest_interval must be at least %s, or off", MinControlDigestInterval)
+		}
+		return d, nil
+	}
+}
+
+// Webhook is the webhook the center sends to; its URL is empty while there is nowhere to send to or the daemon is no center.
+func (c ControlCenterConfig) Webhook() EventWebhookConfig {
+	if !c.Enabled || c.WebhookURL == "" {
+		return EventWebhookConfig{}
+	}
+	events := c.Events
+	if len(events) == 0 {
+		events = DefaultControlEvents
+	}
+	return EventWebhookConfig{URL: c.WebhookURL, Secret: c.Secret, Events: append(slices.Clone(events), HookControlDigest)}
+}
+
+// Validate rejects a URL the daemon cannot post to, event types it does not have and an unusable interval. Its errors leave the URL out, which may hold a credential.
+func (c ControlCenterConfig) Validate() error {
+	if c.WebhookURL != "" {
+		u, err := url.Parse(c.WebhookURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return errors.New("control_center.webhook_url must be an http or https URL")
+		}
+	}
+	for _, e := range c.Events {
+		if !slices.Contains(ControlEventTypes, e) {
+			return fmt.Errorf("unknown event %q in control_center.events (expected %s)", e, strings.Join(ControlEventTypes, ", "))
+		}
+	}
+	_, err := c.Digest()
+	return err
+}
+
+// ControlEvent is one entry of a daemon's event log. Epoch names the run of the daemon, and Sequence counts its events in that run.
+type ControlEvent struct {
+	Epoch    string    `json:"epoch"`
+	Sequence int64     `json:"sequence"`
+	Event    HookEvent `json:"event"`
+}
+
+// ControlSession is a session with its state, one of the HookState constants.
+type ControlSession struct {
+	HookSession
+	State string `json:"state"`
+}
+
+// ControlWatchRequest names the last event the caller has; both fields are empty when it has none.
+type ControlWatchRequest struct {
+	Epoch string `json:"epoch,omitempty"`
+	After int64  `json:"after,omitempty"`
+}
+
+// ControlWatchResponse is the daemon's state at event Sequence.
+type ControlWatchResponse struct {
+	Epoch    string `json:"epoch"`
+	Sequence int64  `json:"sequence"`
+	// Sessions are the sessions that are not archived.
+	Sessions []ControlSession `json:"sessions"`
+	// Load is the last reported pressure; nil when there was none.
+	Load *HookHost `json:"load,omitempty"`
+	// Resumed says that Missed holds every event after the one the caller has. Otherwise the daemon restarted or no longer has them all, and the caller compares the state instead.
+	Resumed bool           `json:"resumed,omitempty"`
+	Missed  []ControlEvent `json:"missed,omitempty"`
+}
+
+// ControlHost is one daemon as the control center knows it. While it is offline, its sessions and load are the last known ones.
+type ControlHost struct {
+	// HostID is the ID of the connected host; empty for the control center's own daemon.
+	HostID   string `json:"hostId,omitempty"`
+	ServerID string `json:"serverId,omitempty"`
+	Name     string `json:"name"`
+	Online   bool   `json:"online"`
+	// Error says why the host is offline or reports no events.
+	Error    string           `json:"error,omitempty"`
+	Sessions []ControlSession `json:"sessions"`
+	Load     *HookHost        `json:"load,omitempty"`
+}
+
+// ControlTask is a registered task and what its session does.
+type ControlTask struct {
+	// Key names the task for whoever gives it out, such as an issue ID.
+	Key   string `json:"key"`
+	Title string `json:"title,omitempty"`
+	// HostID is the connected host of the session; empty for the control center's own daemon.
+	HostID    string `json:"hostId,omitempty"`
+	ServerID  string `json:"serverId,omitempty"`
+	HostName  string `json:"hostName,omitempty"`
+	SessionID string `json:"sessionId,omitempty"`
+	// State is one of the HookState constants, the last known one while the host is offline, and empty when the center does not know it.
+	State string `json:"state,omitempty"`
+	// HostOffline says that State may be out of date.
+	HostOffline bool `json:"hostOffline,omitempty"`
+	// Pending says that the start of a session failed halfway or did not report its outcome; registering the task again continues it.
+	Pending      bool      `json:"pending,omitempty"`
+	RegisteredAt time.Time `json:"registeredAt"`
+	// ETA is when the task was said to be done.
+	ETA *time.Time `json:"eta,omitempty"`
+	// Overdue says that ETA has passed and the session is not done.
+	Overdue bool `json:"overdue,omitempty"`
+}
+
+// ControlStatus is the merged state after event Sequence of the webhook.
+type ControlStatus struct {
+	Sequence int64 `json:"sequence"`
+	// Webhook says whether the center has a webhook to report to.
+	Webhook bool `json:"webhook"`
+	// NextDigest is when the next digest is sent; nil when none is.
+	NextDigest *time.Time    `json:"nextDigest,omitempty"`
+	Hosts      []ControlHost `json:"hosts"`
+	Tasks      []ControlTask `json:"tasks"`
+}
+
+// ControlDigest sums up the tasks and the hosts.
+type ControlDigest struct {
+	// Tasks are the registered tasks whose session is not archived.
+	Tasks []ControlTask       `json:"tasks"`
+	Hosts []ControlDigestHost `json:"hosts"`
+}
+
+// ControlDigestHost sums up one host.
+type ControlDigestHost struct {
+	HostID   string `json:"hostId,omitempty"`
+	ServerID string `json:"serverId,omitempty"`
+	Name     string `json:"name"`
+	Online   bool   `json:"online"`
+	Error    string `json:"error,omitempty"`
+	// Sessions counts the host's sessions by state, registered as a task or not.
+	Sessions map[string]int `json:"sessions"`
+	Load     *HookHost      `json:"load,omitempty"`
+}
+
+// ControlDigestRequest reads the digest.
+type ControlDigestRequest struct {
+	// Send also posts it to the webhook, without changing when the next one is due.
+	Send bool `json:"send,omitempty"`
+}
+
+// ControlTaskRegisterRequest registers a task under Key. It names either the session that works on it or the workspace to create for it.
+type ControlTaskRegisterRequest struct {
+	Key   string     `json:"key"`
+	Title string     `json:"title,omitempty"`
+	ETA   *time.Time `json:"eta,omitempty"`
+	// SessionID binds a session of the center or of one of its hosts.
+	SessionID string `json:"sessionId,omitempty"`
+	// Workspace starts a session, as workspace.create.request does; Placement in it lets the daemon choose the host. The center sets its idempotency key.
+	Workspace *CreateWorkspaceRequest `json:"workspace,omitempty"`
+	// Override gives the task to a new session although it has one. The earlier session goes on.
+	Override bool `json:"override,omitempty"`
+}
+
+// ControlTaskRegisterResponse is the registered task.
+type ControlTaskRegisterResponse struct {
+	Task ControlTask `json:"task"`
+	// Existing says that the task had a session already and nothing was started.
+	Existing bool `json:"existing,omitempty"`
+}
+
+// maxControlTaskKey bounds a task key, in characters.
+const maxControlTaskKey = 200
+
+// NormalizeControlTaskKey trims a task key and rejects one that cannot name a task.
+func NormalizeControlTaskKey(key string) (string, error) {
+	key = strings.TrimSpace(key)
+	switch {
+	case key == "":
+		return "", errors.New("a task key is required")
+	case utf8.RuneCountInString(key) > maxControlTaskKey:
+		return "", fmt.Errorf("the task key is longer than %d characters", maxControlTaskKey)
+	case strings.ContainsFunc(key, unicode.IsControl):
+		return "", errors.New("the task key contains control characters")
+	}
+	return key, nil
+}

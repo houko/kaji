@@ -1264,9 +1264,17 @@ func (w *world) officeChartWith(d *core.Drawing, sp screenProjector, f Floor) bo
 		return false
 	}
 	width, height := sp.width, sp.height
+	vp := &sp.vp
+	halfW, halfH := sp.halfW, sp.halfH
 	projectXZ := func(x, z float32) math3d.Vec2 {
-		pt, _, _ := sp.project(vec{X: x, Z: z})
-		return pt
+		cw := vp[3]*x + vp[11]*z + vp[15]
+		if cw <= 1e-6 {
+			return math3d.Vec2{}
+		}
+		invW := 1 / cw
+		cx := (vp[0]*x + vp[8]*z + vp[12]) * invW
+		cy := (vp[1]*x + vp[9]*z + vp[13]) * invW
+		return math3d.Vec2{X: (cx + 1) * halfW, Y: (1 - cy) * halfH}
 	}
 	addQuad := func(x0, z0, x1, z1 float32) {
 		a, b, c, e := projectXZ(x0, z0), projectXZ(x1, z0), projectXZ(x1, z1), projectXZ(x0, z1)
@@ -1312,11 +1320,16 @@ func (w *world) officeChartWith(d *core.Drawing, sp screenProjector, f Floor) bo
 	var roomCrews [16]Crew
 	var roomLit [16]bool
 	nRooms := len(layout.Rooms)
-	for i := range nRooms {
-		r := &layout.Rooms[i]
-		c, _ := f.crewFor(r.ID)
-		roomCrews[i] = c
-		roomLit[i] = c.Headcount() > 0
+	hires := f.ActiveHires()
+	for idx := range f.Crews {
+		c := f.Crews[idx]
+		ri, ok := layout.roomIndex[c.Room]
+		if !ok || ri >= nRooms {
+			continue
+		}
+		c.vacate(layout.Rooms[ri].seatsFor(hires))
+		roomCrews[ri] = c
+		roomLit[ri] = c.Headcount() > 0
 	}
 	// Batch room fills by lit/unlit state (2 paths instead of 12).
 	started := false
@@ -1370,9 +1383,14 @@ func (w *world) officeChartWith(d *core.Drawing, sp screenProjector, f Floor) bo
 			d.Fill()
 		}
 		// Batch all desk components across all rooms by color (5 paths instead of 4 * totalSeats).
+		// Precompute sin/cos once per desk seat instead of calling frame.turn (sin+cos) 12 times per seat.
 		type deskSeatFrame struct {
-			axis frame
-			lit  bool
+			ox, oz float32
+			s, c   float32
+			lit    bool
+		}
+		deskAt := func(df *deskSeatFrame, lx, lz float32) (float32, float32) {
+			return df.ox + lx*df.c + lz*df.s, df.oz + lz*df.c - lx*df.s
 		}
 		var deskSeats [48]deskSeatFrame
 		nDesks := 0
@@ -1383,23 +1401,27 @@ func (w *world) officeChartWith(d *core.Drawing, sp screenProjector, f Floor) bo
 			}
 			lit := roomLit[i]
 			for _, s := range r.Seats[:r.furnished()] {
-				deskSeats[nDesks] = deskSeatFrame{axis: frame{origin: r.at(s.Pos), yaw: s.Yaw}, lit: lit}
+				orig := r.at(s.Pos)
+				sy, cy := math.Sincos(float64(s.Yaw))
+				deskSeats[nDesks] = deskSeatFrame{ox: orig.X, oz: orig.Z, s: float32(sy), c: float32(cy), lit: lit}
 				nDesks++
 			}
 		}
 		if nDesks > 0 {
 			d.SetFillColor(core.RGB(0x162335)).BeginPath()
 			for i := range nDesks {
-				axis := deskSeats[i].axis
-				a, b := axis.at(vec{X: -.29, Z: -.29}), axis.at(vec{X: .29, Z: .23})
-				addQuad(a.X, a.Z, b.X, b.Z)
+				df := &deskSeats[i]
+				ax, az := deskAt(df, -.29, -.29)
+				bx, bz := deskAt(df, .29, .23)
+				addQuad(ax, az, bx, bz)
 			}
 			d.Fill()
 			d.SetFillColor(core.RGB(0x59708b)).BeginPath()
 			for i := range nDesks {
-				axis := deskSeats[i].axis
-				a, b := axis.at(vec{X: -.24, Z: -.22}), axis.at(vec{X: .24, Z: .17})
-				addQuad(a.X, a.Z, b.X, b.Z)
+				df := &deskSeats[i]
+				ax, az := deskAt(df, -.24, -.22)
+				bx, bz := deskAt(df, .24, .17)
+				addQuad(ax, az, bx, bz)
 			}
 			d.Fill()
 			started = false
@@ -1411,9 +1433,10 @@ func (w *world) officeChartWith(d *core.Drawing, sp screenProjector, f Floor) bo
 					d.SetFillColor(core.RGB(0xe4c795)).BeginPath()
 					started = true
 				}
-				axis := deskSeats[i].axis
-				a, b := axis.at(vec{X: -.63, Z: .30}), axis.at(vec{X: .63, Z: 1.0})
-				addQuad(a.X, a.Z, b.X, b.Z)
+				df := &deskSeats[i]
+				ax, az := deskAt(df, -.63, .30)
+				bx, bz := deskAt(df, .63, 1.0)
+				addQuad(ax, az, bx, bz)
 			}
 			if started {
 				d.Fill()
@@ -1427,20 +1450,23 @@ func (w *world) officeChartWith(d *core.Drawing, sp screenProjector, f Floor) bo
 					d.SetFillColor(core.RGB(0x92a4b2)).BeginPath()
 					started = true
 				}
-				axis := deskSeats[i].axis
-				a, b := axis.at(vec{X: -.63, Z: .30}), axis.at(vec{X: .63, Z: 1.0})
-				addQuad(a.X, a.Z, b.X, b.Z)
+				df := &deskSeats[i]
+				ax, az := deskAt(df, -.63, .30)
+				bx, bz := deskAt(df, .63, 1.0)
+				addQuad(ax, az, bx, bz)
 			}
 			if started {
 				d.Fill()
 			}
 			d.SetFillColor(core.RGB(0x1b2b40)).BeginPath()
 			for i := range nDesks {
-				axis := deskSeats[i].axis
-				a, b := axis.at(vec{X: -.44, Z: .69}), axis.at(vec{X: .44, Z: .85})
-				addQuad(a.X, a.Z, b.X, b.Z)
-				a, b = axis.at(vec{X: -.22, Z: .37}), axis.at(vec{X: .22, Z: .48})
-				addQuad(a.X, a.Z, b.X, b.Z)
+				df := &deskSeats[i]
+				ax, az := deskAt(df, -.44, .69)
+				bx, bz := deskAt(df, .44, .85)
+				addQuad(ax, az, bx, bz)
+				ax, az = deskAt(df, -.22, .37)
+				bx, bz = deskAt(df, .22, .48)
+				addQuad(ax, az, bx, bz)
 			}
 			d.Fill()
 		}
