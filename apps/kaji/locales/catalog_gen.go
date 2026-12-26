@@ -650,6 +650,7 @@ var Parameters = map[string][]string{
 	"BotsChatConnecting":                {"service"},
 	"BotsConnectorRefused":              {"name"},
 	"BotsChatTokenRefused":              {"service"},
+	"BotsChatAppRefused":                {"service"},
 	"BotsDeleteTitle":                   {"name"},
 	"BotsGroupClearDetail":              {"name"},
 	"DirSyncDone":                       {"copied", "updated"},
@@ -1321,6 +1322,7 @@ type Translation struct {
 	BotsChatConnecting                func(service string) string
 	BotsConnectorRefused              func(name string) string
 	BotsChatTokenRefused              func(service string) string
+	BotsChatAppRefused                func(service string) string
 	BotsDeleteTitle                   func(name string) string
 	BotsGroupClearDetail              func(name string) string
 	DirSyncDone                       func(copied string, updated string) string
@@ -4096,6 +4098,8 @@ const (
 	textBotsDiscordToken
 	textBotsChatTarget
 	textBotsConnectorAllow
+	textBotsFeishuNeeds
+	textBotsDingtalkNeeds
 	textBotsChatTaken
 	textBotsAccessPrincipalPlaceholder
 	textBotsAccessNamePlaceholder
@@ -8132,6 +8136,8 @@ var keyOfText = [numTexts]string{
 	"botsDiscordToken",
 	"botsChatTarget",
 	"botsConnectorAllow",
+	"botsFeishuNeeds",
+	"botsDingtalkNeeds",
 	"botsChatTaken",
 	"botsAccessPrincipalPlaceholder",
 	"botsAccessNamePlaceholder",
@@ -12166,6 +12172,8 @@ Token from @BotFather
 Bot token from the Discord Developer Portal
 Chat ID, to answer in one chat only
 Allow
+In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection.
+In its developer console the app needs a robot in Stream mode, and a published version.
 Another program already receives the messages of this bot.
 U12345 or @username
 Display name
@@ -16200,6 +16208,8 @@ Markdown メモ...
 Discord Developer Portal の Bot トークン
 チャット ID（1 つのチャットだけで答える場合）
 許可
+開発者コンソールでアプリに必要なもの：ボット、公開済みのバージョン、権限 im:message.p2p_msg:readonly・im:message.group_at_msg:readonly・im:message:send_as_bot、長時間接続で受け取るイベント im.message.receive_v1。
+開発者コンソールでアプリに必要なもの：Stream モードのロボットと公開済みのバージョン。
 別のプログラムがこのボットのメッセージを受信しています。
 U12345 または @ユーザー名
 表示名
@@ -20234,6 +20244,8 @@ Markdown 笔记内容...
 Discord Developer Portal 中的机器人令牌
 聊天 ID（只在一个聊天中回答时填写）
 允许
+在开发者后台，应用需要：启用机器人，发布版本，开通权限 im:message.p2p_msg:readonly、im:message.group_at_msg:readonly、im:message:send_as_bot，并用长连接订阅事件 im.message.receive_v1。
+在开发者后台，应用需要：Stream 模式的机器人，并发布版本。
 另一个程序已在接收此机器人的消息。
 U12345 或 @用户名
 显示名称
@@ -22234,6 +22246,7 @@ func init() {
 		i18n.MessageSpec{Key: "botsChatConnecting", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsConnectorRefused", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatTokenRefused", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsChatAppRefused", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsDeleteTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsGroupClearDetail", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "dirSyncDone", Params: []i18n.Param{{Name: "copied", Kind: i18n.ParamString}, {Name: "updated", Kind: i18n.ParamString}}},
@@ -23881,6 +23894,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BotsChatTokenRefused != nil {
 		s.BotsChatTokenRefused = t.BotsChatTokenRefused
+	}
+	if t.BotsChatAppRefused != nil {
+		s.BotsChatAppRefused = t.BotsChatAppRefused
 	}
 	if t.BotsDeleteTitle != nil {
 		s.BotsDeleteTitle = t.BotsDeleteTitle
@@ -67765,6 +67781,67 @@ func (msgs Messages) BotsChatTokenRefused(service string) string {
 		}
 	}
 }
+
+// BotsChatAppRefused says "{service} refused the App ID or the secret."
+// in the language the app shows under cx.
+func BotsChatAppRefused(cx *core.Scope, service string) string {
+	return For(cx).BotsChatAppRefused(service)
+}
+
+// BotsChatAppRefused is the package's BotsChatAppRefused in the language of msgs.
+func (msgs Messages) BotsChatAppRefused(service string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsChatAppRefused(service))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsChatAppRefused", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsChatAppRefused; f != nil {
+					return f(service)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsChatAppRefused", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsChatAppRefused; f != nil {
+					return f(service)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(service) + " refused the App ID or the secret."
+		case "ja":
+			return service + " が App ID またはシークレットを受け付けませんでした。"
+		case "zh-Hans":
+			return service + " 拒绝了 App ID 或密钥。"
+		}
+	}
+}
+
+// BotsFeishuNeeds says "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection."
+// in the language the app shows under cx.
+func BotsFeishuNeeds(cx *core.Scope) string { return textFor(cx, textBotsFeishuNeeds) }
+
+// BotsFeishuNeeds is the package's BotsFeishuNeeds in the language of msgs.
+func (msgs Messages) BotsFeishuNeeds() string { return msgs.text(textBotsFeishuNeeds) }
+
+// BotsDingtalkNeeds says "In its developer console the app needs a robot in Stream mode, and a published version."
+// in the language the app shows under cx.
+func BotsDingtalkNeeds(cx *core.Scope) string { return textFor(cx, textBotsDingtalkNeeds) }
+
+// BotsDingtalkNeeds is the package's BotsDingtalkNeeds in the language of msgs.
+func (msgs Messages) BotsDingtalkNeeds() string { return msgs.text(textBotsDingtalkNeeds) }
 
 // BotsChatTaken says "Another program already receives the messages of this bot."
 // in the language the app shows under cx.

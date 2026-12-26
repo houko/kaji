@@ -172,11 +172,22 @@ const (
 	BotConnectorTelegram BotConnectorKind = "telegram"
 	// BotConnectorDiscord is the same for a Discord bot.
 	BotConnectorDiscord BotConnectorKind = "discord"
+	// BotConnectorFeishu is the bot of an app in Feishu. AppID names the app and SigningSecret holds its secret.
+	BotConnectorFeishu BotConnectorKind = "feishu"
+	// BotConnectorLark is the same in Lark, which is Feishu outside of China and has its own accounts.
+	BotConnectorLark BotConnectorKind = "lark"
+	// BotConnectorDingTalk is the robot of an app in DingTalk. AppID holds the app's Client ID and SigningSecret its Client Secret.
+	BotConnectorDingTalk BotConnectorKind = "dingtalk"
 )
 
 // ChatService reports whether k connects a bot to people who write to it in another app.
 func (k BotConnectorKind) ChatService() bool {
-	return k == BotConnectorTelegram || k == BotConnectorDiscord
+	return k == BotConnectorTelegram || k == BotConnectorDiscord || k.NeedsApp()
+}
+
+// NeedsApp reports whether the bot belongs to an app, which has an ID and a secret instead of one token.
+func (k BotConnectorKind) NeedsApp() bool {
+	return k == BotConnectorFeishu || k == BotConnectorLark || k == BotConnectorDingTalk
 }
 
 // BotsConfig holds daemon-wide Orca Bots settings under DaemonConfig.
@@ -687,6 +698,8 @@ type BotConnector struct {
 	WebhookURL     string           `json:"webhookUrl,omitempty"`
 	WebhookKeyHint string           `json:"webhookKeyHint,omitempty"`
 	SigningEnabled bool             `json:"signingEnabled,omitempty"`
+	// AppID names the app in a chat service whose bots belong to one. Empty on upsert keeps the saved one.
+	AppID string `json:"appId,omitempty"`
 	// SigningSecret is write-only on upsert (e.g. pasting a Slack/GitHub/Linear signing secret); never echoed back.
 	SigningSecret string            `json:"signingSecret,omitempty"`
 	Config        map[string]string `json:"config,omitempty"`
@@ -700,7 +713,7 @@ type BotConnector struct {
 }
 
 const (
-	// BotConnectorProblemToken means that the service refused the token.
+	// BotConnectorProblemToken means that the service refused the token, or the ID and secret of the app.
 	BotConnectorProblemToken = "token"
 	// BotConnectorProblemTaken means that another program receives the bot's messages.
 	BotConnectorProblemTaken = "taken"
@@ -1022,6 +1035,12 @@ func FormatBotHowToAsk(kind BotConnectorKind, handle, target string) string {
 		return "Write to the bot in Telegram, or mention it in a group"
 	case BotConnectorDiscord:
 		return "Write to the bot in Discord, or mention it in a channel"
+	case BotConnectorFeishu:
+		return "Write to the bot in Feishu, or mention it in a group"
+	case BotConnectorLark:
+		return "Write to the bot in Lark, or mention it in a group"
+	case BotConnectorDingTalk:
+		return "Write to the robot in DingTalk, or mention it in a group"
 	default:
 		return fmt.Sprintf("Ask @%s in chat", h)
 	}

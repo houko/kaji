@@ -153,7 +153,7 @@ func botPhoneAccess(cx *core.Scope, app *state.AppState) core.Node {
 	bot := func() *protocol.Bot { return core.Untracked(cx, app.Bots.SelectedBot) }
 	offline := func() bool { return !phone.Online(app) }
 	addConnector, kind, target := core.NewSignal(cx, false), core.NewSignal(cx, string(protocol.BotConnectorSlack)), core.NewSignal(cx, "")
-	token := core.NewSignal(cx, "")
+	login := screens.NewChatLogin(cx)
 	addRule, source, principal, name := core.NewSignal(cx, false), core.NewSignal(cx, string(protocol.BotConnectorSlack)), core.NewSignal(cx, ""), core.NewSignal(cx, "")
 	return phone.Column("bot-access-tab",
 		core.View{Style: core.Style{Padding: core.Edges{Top: 4, Right: phone.Inset, Left: phone.Inset}}, Children: []core.Node{screens.BotProfileSection(cx, app)}},
@@ -216,16 +216,17 @@ func botPhoneAccess(cx *core.Scope, app *state.AppState) core.Node {
 
 		phone.Sheet{TestID: "bot-connector-sheet", Open: addConnector.Get, OnClose: func() { addConnector.Set(false) }, Title: func() string { return locales.BotsConnectorAdd(cx) }, Children: []core.Node{phone.Pad(10,
 			motion.Select[string]{TestID: "bot-connector-kind", LabelFunc: func() string { return locales.BotsConnectorsTitle(cx) }, Value: kind.Get, OnChange: kind.Set, Options: screens.ConnectorKindsOf(cx, app), Style: phoneSelect},
-			screens.ChatToken(kind, token, core.Style{}),
+			screens.ChatLoginFields(kind, login, core.Style{}),
+			screens.ChatAppNeeds(cx, kind, theme.Colored(colors.Muted)),
 			phone.Field{TestID: "bot-connector-target", Exact: true, Value: target.Get, OnChange: target.Set, Placeholder: func() string { return screens.ConnectorTargetHint(cx, kind.Get()) }},
-			phone.Button{TestID: "bot-connector-add-btn", Kind: phone.Primary, Text: func() string { return locales.BotsConnectorAdd(cx) }, Disabled: func() bool { return offline() || screens.TokenMissing(kind.Get(), token.Get()) }, OnPress: func() {
+			phone.Button{TestID: "bot-connector-add-btn", Kind: phone.Primary, Text: func() string { return locales.BotsConnectorAdd(cx) }, Disabled: func() bool { return offline() || login.Missing(kind.Get()) }, OnPress: func() {
 				b := bot()
 				if b == nil {
 					return
 				}
-				app.Bots.UpsertConnector(protocol.BotConnector{BotID: b.ID, Kind: protocol.BotConnectorKind(kind.GetUntracked()), Enabled: true, ChannelOrRepo: strings.TrimSpace(target.GetUntracked()), SigningSecret: screens.ConnectorToken(kind.GetUntracked(), token.GetUntracked())}, nil)
+				app.Bots.UpsertConnector(login.Fill(protocol.BotConnector{BotID: b.ID, Kind: protocol.BotConnectorKind(kind.GetUntracked()), Enabled: true, ChannelOrRepo: strings.TrimSpace(target.GetUntracked())}), nil)
 				target.Set("")
-				token.Set("")
+				login.Clear()
 				addConnector.Set(false)
 			}},
 		)}},

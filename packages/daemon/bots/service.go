@@ -2033,10 +2033,16 @@ func (s *Service) UpsertConnector(conn protocol.BotConnector) (protocol.BotConne
 	} else if conn.Kind.ChatService() {
 		secret = strings.TrimSpace(conn.SigningSecret)
 		conn.SigningSecret = ""
-		if secret == "" {
-			if _, secret, _, err = s.deps.Store.GetBotConnector(conn.ID); err != nil {
+		conn.AppID = strings.TrimSpace(conn.AppID)
+		if secret == "" || conn.AppID == "" {
+			saved, token, _, err := s.deps.Store.GetBotConnector(conn.ID)
+			if err != nil {
 				return protocol.BotConnector{}, err
 			}
+			secret, conn.AppID = firstNonEmpty(secret, token), firstNonEmpty(conn.AppID, saved.AppID)
+		}
+		if conn.Kind.NeedsApp() && (secret == "" || conn.AppID == "") {
+			return protocol.BotConnector{}, fmt.Errorf("a %s connector needs the ID and the secret of an app", connectorService(conn.Kind))
 		}
 		if secret == "" {
 			return protocol.BotConnector{}, fmt.Errorf("a %s connector needs the token of a bot", connectorService(conn.Kind))
