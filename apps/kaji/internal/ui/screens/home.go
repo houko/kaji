@@ -199,10 +199,8 @@ func homeBody(cx *core.Scope, app *state.AppState, dispatchOpen bool) core.Node 
 
 // DispatchBar is Home's dispatch bar, which the phone's ＋ also opens in a sheet: the host, project and optional base branch over a composer whose bottom row picks the session, the worktree and how many sessions run the task. Return dispatches and opens the workspace, dispatch.send.stay dispatches and stays for the next task. autoFocus gives its composer the keyboard focus as it shows.
 func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node {
-	h := app.Home
-	colors := ui.ColorsOf(cx)
 	ref := &core.Ref{}
-	focused := core.NewSignal(cx, false)
+	h := app.Home
 	cx.Effect(func() {
 		if !h.FocusDispatch.Get() {
 			return
@@ -212,6 +210,14 @@ func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node 
 			cx.Post(ref.Focus)
 		})
 	})
+	return dispatchBar(cx, app, ref, autoFocus, func(stay bool) { h.Dispatch(stay) })
+}
+
+// dispatchBar is the bar itself, whose composer ref names; dispatch starts its task.
+func dispatchBar(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus bool, dispatch func(stay bool)) core.Node {
+	h := app.Home
+	colors := ui.ColorsOf(cx)
+	focused := core.NewSignal(cx, false)
 	suggest, triggers := workspace.DispatchCompletions(cx, app)
 	return core.View{
 		TestID: "home-dispatch-bar",
@@ -243,8 +249,15 @@ func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node 
 						When: focused.Get,
 						Then: func(cx *core.Scope) core.Node {
 							return shortcuts.ScopedBindings(app, state.ScopeDispatch, func(id string) {
-								if a, ok := state.ShortcutActionByID(id); ok && a.Run != nil {
-									a.Run(app)
+								switch id {
+								case "dispatch.send":
+									dispatch(false)
+								case "dispatch.send.stay":
+									dispatch(true)
+								default:
+									if a, ok := state.ShortcutActionByID(id); ok && a.Run != nil {
+										a.Run(app)
+									}
 								}
 							})
 						},
@@ -259,7 +272,7 @@ func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node 
 						Label:              locales.HomeDispatchPlaceholder(cx),
 						PlaceholderFunc:    func() string { return locales.HomeDispatchPlaceholder(cx) },
 						SendLabel:          locales.HomeDispatch(cx),
-						OnSend:             func() { h.Dispatch(false) },
+						OnSend:             func() { dispatch(false) },
 						SendDisabled:       func() bool { return h.Project() == nil || h.Uploading() || strings.TrimSpace(h.Draft()) == "" },
 						OnPaste:            h.Paste, OnDropFiles: h.DropFiles,
 						HasAttachments: func() bool { return len(h.Attachments()) > 0 || h.Uploading() },

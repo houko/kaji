@@ -477,6 +477,7 @@ func (c workContact) tools(cx *core.Scope) core.Node {
 			return state.BrowserURLLabel(app.BrowserURL.Get())
 		}),
 		pane(state.PaneScripts), pane(state.PaneDesign),
+		core.Show{When: app.DeployAllowed, Then: func(*core.Scope) core.Node { return pane(state.PaneDeploy) }},
 	)
 }
 

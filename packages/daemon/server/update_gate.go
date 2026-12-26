@@ -31,7 +31,9 @@ var errRestartHold = errors.New("the daemon is preparing to restart; try again o
 
 // updateGate tracks the work that blocks a restart and the prepare_restart hold.
 type updateGate struct {
-	mu sync.Mutex
+	// pushMu spans reading the state and sending it, so that of two changes at once the older state is never sent last.
+	pushMu sync.Mutex
+	mu     sync.Mutex
 	// turns holds the sessions working on a turn or left with subagents that outlived one, by ID.
 	turns map[string]busySession
 	// workflows holds the running workflow runs, by run ID.
@@ -63,13 +65,13 @@ type busyWorkflow struct {
 
 // busyKey is the part of a DaemonBusy whose change is pushed to clients; the terminal count is not.
 type busyKey struct {
-	busy                                                                                         bool
-	turns, permissions, schedules, workflows, moves, kilnJobs, oauthFlows, gitCommands, detached int
-	preparing                                                                                    bool
+	busy                                                                                                  bool
+	turns, permissions, schedules, workflows, moves, kilnJobs, oauthFlows, gitCommands, deploys, detached int
+	preparing                                                                                             bool
 }
 
 func keyOf(b protocol.DaemonBusy) busyKey {
-	return busyKey{b.Busy, b.RunningTurns, b.PendingPermissions, b.RunningSchedules, b.RunningWorkflows, b.ActiveMoves, b.KilnJobs, b.OAuthFlows, b.GitCommands, b.DetachedTurns, b.PreparingRestart}
+	return busyKey{b.Busy, b.RunningTurns, b.PendingPermissions, b.RunningSchedules, b.RunningWorkflows, b.ActiveMoves, b.KilnJobs, b.OAuthFlows, b.GitCommands, b.Deploys, b.DetachedTurns, b.PreparingRestart}
 }
 
 // wireUpdateGate feeds the gate the sessions that work on a turn or left subagents running; schedule runs, workflow runs and moves report through their own callbacks (see wireKeepAwake, trackWorkflowRun and publishSessionMove).
@@ -209,10 +211,14 @@ func (d *Daemon) daemonBusy() protocol.DaemonBusy {
 		b.GitCommands++
 		b.Work = append(b.Work, w)
 	}
+	for _, w := range d.deploys.ActiveWork() {
+		b.Deploys++
+		b.Work = append(b.Work, w)
+	}
 	if d.terminals != nil {
 		b.Terminals = len(d.terminals.List(""))
 	}
-	b.Busy = b.RunningTurns+b.RunningSchedules+b.RunningWorkflows+b.ActiveMoves+b.KilnJobs+b.OAuthFlows+b.GitCommands > 0
+	b.Busy = b.RunningTurns+b.RunningSchedules+b.RunningWorkflows+b.ActiveMoves+b.KilnJobs+b.OAuthFlows+b.GitCommands+b.Deploys > 0
 	b.Reasons = busyReasons(b)
 	sort.Slice(b.Work, func(i, j int) bool {
 		if ri, rj := busyWorkRank[b.Work[i].Kind], busyWorkRank[b.Work[j].Kind]; ri != rj {
@@ -223,7 +229,7 @@ func (d *Daemon) daemonBusy() protocol.DaemonBusy {
 	return b
 }
 
-// busyWorkRank orders DaemonBusy.Work: turns, then schedule runs, workflow runs, moves, Kiln jobs, OAuth flows and Git commands.
+// busyWorkRank orders DaemonBusy.Work: turns, then schedule runs, workflow runs, moves, Kiln jobs, OAuth flows, Git commands and deploys.
 var busyWorkRank = map[string]int{
 	protocol.BusyWorkTurn:     0,
 	protocol.BusyWorkSchedule: 1,
@@ -232,6 +238,7 @@ var busyWorkRank = map[string]int{
 	protocol.BusyWorkKiln:     4,
 	protocol.BusyWorkOAuth:    5,
 	protocol.BusyWorkGit:      6,
+	protocol.BusyWorkDeploy:   7,
 }
 
 // busyReasons summarizes the blocking work in English.
@@ -252,13 +259,16 @@ func busyReasons(b protocol.DaemonBusy) []string {
 	add(b.KilnJobs, "kiln job", "kiln jobs")
 	add(b.OAuthFlows, "OAuth flow", "OAuth flows")
 	add(b.GitCommands, "Git command", "Git commands")
+	add(b.Deploys, "deploy", "deploys")
 	return out
 }
 
 // busyChanged wakes waiting prepares and pushes daemon.busy.changed when the blocking work changed.
 func (d *Daemon) busyChanged() {
-	b := d.daemonBusy()
 	g := &d.gate
+	g.pushMu.Lock()
+	defer g.pushMu.Unlock()
+	b := d.daemonBusy()
 	g.mu.Lock()
 	if g.changed == nil {
 		// The gate is not wired yet (startup) or the daemon is closing.

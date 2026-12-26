@@ -29,6 +29,8 @@ type usageLimitState struct {
 	output bool
 	// windows are the account windows the running turn observed in its own stream.
 	windows []protocol.UsageMetric
+	// spend is what the running turn reported so far (see usage_record.go).
+	spend turnSpend
 	// timer fires the armed continuation.
 	timer *time.Timer
 	// waiters hear whether the armed continuation started a turn (true) or was dropped (false).
@@ -168,6 +170,7 @@ func (m *Manager) armUsageResumeLocked(la *liveSession) {
 func (la *liveSession) beginTurnUsageLocked() {
 	la.usage.output = false
 	la.usage.windows = nil
+	la.usage.spend = turnSpend{}
 	la.snap.UsageLimit = nil
 	la.usage.settle(false)
 }

@@ -22,9 +22,11 @@ func registerExtendedCommands(root *cobra.Command) {
 		daemoncmd.NewMachineCmd(),
 		daemoncmd.NewPushCmd(),
 		daemoncmd.NewClusterCmd(),
+		daemoncmd.NewRolloutCmd(),
 		daemoncmd.NewOnboardCmd(),
 		projectcmd.NewOpenCmd(),
 		projectcmd.NewScriptCmd(),
+		projectcmd.NewDeployCmd(),
 		toolcmd.NewSpeechCmd(),
 		sessioncmd.NewUsageCmd(),
 		sessioncmd.NewControlCmd(),
@@ -50,5 +52,6 @@ func registerExtendedCommands(root *cobra.Command) {
 		daemoncmd.NewForwardCmd(),
 		projectcmd.NewMirrorCmd(),
 		toolcmd.NewSecretCmd(),
+		toolcmd.NewMcpCmd(),
 	)
 }

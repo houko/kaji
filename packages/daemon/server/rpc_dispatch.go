@@ -185,6 +185,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgWorktreeCreateReq,
 		protocol.MsgWorktreeRemoveReq,
 		protocol.MsgUsageSnapshotReq,
+		protocol.MsgUsageHistoryReq,
 		protocol.MsgPluginSettingsGetReq,
 		protocol.MsgPluginSettingsSetReq,
 		protocol.MsgPluginInvokeReq,
@@ -394,6 +395,14 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgSecretListReq,
 		protocol.MsgSecretSetReq,
 		protocol.MsgSecretDeleteReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleMcpServersRPC(ctx, c, sm)
+	},
+		protocol.MsgMcpServerListReq,
+		protocol.MsgMcpServerSetReq,
+		protocol.MsgMcpServerDeleteReq,
+		protocol.MsgMcpServerTestReq,
 	)
 
 	// Orca & its nested sub-handlers directly routed in 1 hop
@@ -653,6 +662,18 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgGitHostReadReq,
 		protocol.MsgGitHostCancelReq,
 		protocol.MsgGitHostFileReq,
+	)
+	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleDeployRPC(ctx, c, sm)
+	},
+		protocol.MsgDeployProjectReq,
+		protocol.MsgDeployStatusReq,
+		protocol.MsgDeployReleasesReq,
+		protocol.MsgDeployPlanReq,
+		protocol.MsgDeployApplyReq,
+		protocol.MsgDeployLogsReq,
+		protocol.MsgDeployReadReq,
+		protocol.MsgDeployCancelReq,
 	)
 
 	return m

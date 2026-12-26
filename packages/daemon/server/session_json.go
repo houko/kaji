@@ -147,7 +147,7 @@ var (
 	timelineRowFastEncode     = reflect.TypeOf(protocol.TimelineRow{}).NumField() == 6
 	streamEventFastEncode     = reflect.TypeOf(protocol.SessionStreamEvent{}).NumField() == 12
 	fetchTimelineFastEncode   = reflect.TypeOf(protocol.FetchTimelineResponse{}).NumField() == 12
-	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 50
+	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 53
 	connectedClientFastEncode = reflect.TypeOf(protocol.ConnectedClient{}).NumField() == 14
 )
 
@@ -455,8 +455,11 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		a.UsageLimit != nil ||
 		a.Goal != nil ||
 		a.Limits != nil ||
+		a.Recap != nil ||
 		a.MoveProposal != nil ||
-		a.AutoCompact != nil {
+		len(a.RuleProposals) > 0 ||
+		a.AutoCompact != nil ||
+		len(a.PermissionRules) > 0 {
 		return dst, false
 	}
 	var ok bool

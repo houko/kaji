@@ -122,6 +122,34 @@ paneScripts:
   message: 脚本
 paneRepository:
   message: "仓库"
+paneDeploy:
+  message: "部署"
+deployUnavailable:
+  message: "此工作区不能部署"
+deployLoading:
+  message: "正在读取部署目标"
+deployFileFailed:
+  message: "无法读取部署目标"
+deployChooseTarget:
+  message: "把 {app} 部署到哪里？"
+deployChangeTarget:
+  message: "选择其他目标"
+deployEmptyTitle:
+  message: "{file} 说明这个项目部署到哪里"
+deployEmptyDetail:
+  message: "它写明要运行的容器镜像和目标：Kubernetes、Fly.io、Railway，或装有 Docker 的自有服务器。密码放在“密钥”里。"
+deployConfigure:
+  message: "让会话来写"
+deployCopyExample:
+  message: "复制示例"
+deployApplied:
+  message: "变更已应用"
+deployNotApplied:
+  message: "未能完成变更"
+deployNotStopped:
+  message: "部署可能仍在进行"
+deployNotStoppedDetail:
+  message: "Kaji 的守护进程没有确认已停止。再次部署前请先查看运行状态。"
 repositoryUnavailable:
   message: "此工作区没有仓库视图"
 repositorySessionTitle:
@@ -1086,6 +1114,34 @@ usageNoSources:
   message: 尚未启用用量源，请在“插件”中开启用量源插件。
 usageTabQuotas:
   message: "配额"
+usageTabHistory:
+  message: "历史"
+usageHistoryTokens:
+  message: "Token"
+usageHistoryCached:
+  message: "缓存输入"
+usageHistoryOutput:
+  message: "输出"
+usageHistoryTurns:
+  message: "轮次"
+usageHistorySpend:
+  message: "费用"
+usageHistoryModels:
+  message: "模型"
+usageHistoryProjects:
+  message: "项目"
+usageHistoryDays:
+  message: "{count} 天"
+usageHistoryEmpty:
+  message: "这段时间没有结束的轮次。"
+usageHistoryNoProject:
+  message: "无项目"
+usageHistoryDefaultModel:
+  message: "默认模型"
+usageHistoryNeedsUpdate:
+  message: "更新这台主机后才能查看用量历史。"
+usageHistorySince:
+  message: "自 {date} 起记录"
 usageTabResources:
   message: "资源"
 resourcesEmpty:
@@ -1502,6 +1558,16 @@ browserClearLogs:
   message: 清空
 browserEvalBtn:
   message: 执行
+browserConsoleOf:
+  message: "{page} 的控制台"
+browserConsoleAdded:
+  message: "已添加到消息"
+browserConsoleErrors:
+  message: "{count, plural, other {控制台，页面有 # 个错误}}"
+browserConsoleQuote:
+  message: "添加到消息"
+browserConsoleSendErrors:
+  message: "将错误添加到消息"
 browserDevtoolsHint:
   message: 在当前 WebView 中执行 JavaScript 表达式，或点击「检视 DOM」。
 dirSyncTitle:
@@ -2551,6 +2617,38 @@ wsEnvValPlaceholder:
   message: 变量值
 wsEnvSyncDisk:
   message: 同步写入 .env 文件
+mcpTitle:
+  message: "MCP 服务器"
+mcpSubtitle:
+  message: "无论使用哪个智能体，所有会话从下一轮起都能使用这些服务器的工具。$'{NAME}' 会替换为同名密钥。"
+mcpProjectSubtitle:
+  message: "供本项目的会话使用。它会替换设置中的同名服务器；关闭后，同名服务器也会关闭。"
+mcpEmpty:
+  message: "没有 MCP 服务器"
+mcpAdd:
+  message: "添加 MCP 服务器"
+mcpEdit:
+  message: "编辑 MCP 服务器"
+mcpName:
+  message: "名称"
+mcpTarget:
+  message: "命令或 URL"
+mcpVariables:
+  message: "环境变量，每行一个"
+mcpHeaders:
+  message: "请求头，每行一个"
+mcpNameHint:
+  message: "仅限字母、数字、- 和 _，kaji 已被占用"
+mcpTargetHint:
+  message: "请输入命令，或以 http://、https:// 开头的 URL"
+mcpValuesHint:
+  message: "每行都需要名称和值"
+mcpTest:
+  message: "测试"
+mcpTesting:
+  message: "正在测试…"
+mcpWorks:
+  message: "可用，{count} 个工具"
 secretsTitle:
   message: 密钥
 secretsSubtitle:
@@ -3636,7 +3734,7 @@ metadataPRBodyPlaceholder:
 metadataTitle:
   message: "元数据生成"
 metadataDescription:
-  message: "用于生成工作区标题、分支名、提交说明和 Pull Request 草稿的模型与指令"
+  message: "用于生成工作区标题、分支名、提交说明、Pull Request 草稿和概要的模型与指令"
 metadataSelection:
   message: "模型选择"
 metadataAutomatic:
@@ -3653,6 +3751,12 @@ metadataModelHint:
   message: "只使用这个模型。失败时 Kaji 不会改用其他模型"
 metadataModelPlaceholder:
   message: "选择模型"
+metadataRecaps:
+  message: "返回时显示概要"
+metadataRecapsHint:
+  message: "打开已安静五分钟以上的会话时，用一两句话说明进展到哪里"
+sessionRecap:
+  message: "概要"
 metadataInstructions:
   message: "指令"
 metadataInstructionsHint:
@@ -3673,6 +3777,14 @@ autoReviewModelInherit:
   message: "自动"
 autoReviewSaveError:
   message: "无法更新自动审查设置"
+backupModelsTitle:
+  message: "备用模型"
+backupModelsHint:
+  message: "模型因额度用完、登录被拒或服务持续中断而停下时，由这里第一个可用的模型接着完成这一轮。换到其他代理的模型时，会把聊天记录交给它。"
+backupModelsAdd:
+  message: "添加模型"
+modelHandover:
+  message: "{from} 已停止，由 {to} 继续。"
 settingsLimitsTitle:
   message: 上限
 settingsLimitsFooter:
@@ -4042,7 +4154,7 @@ daemonManageBuiltInDetail:
 daemonQuitGuard:
   message: "会话运行时确认退出"
 daemonQuitGuardDetail:
-  message: "退出会停止运行中的会话时需再按一次"
+  message: "退出会停止运行中的会话或部署时需再按一次"
 daemonKeepAwake:
   message: "保持电脑唤醒"
 daemonKeepAwakeOff:
@@ -4075,6 +4187,8 @@ daemonBusyOAuthFlows:
   message: "{count} 个 OAuth 授权流程"
 daemonBusyGitCommands:
   message: "{count} 个 Git 命令"
+daemonBusyDeploys:
+  message: "{count} 个部署"
 daemonBusySeparator:
   message: "、"
 daemonBusyScheduleItem:
@@ -4125,6 +4239,8 @@ daemonUpdateConfirmStops:
   message: "立即重启会停止以下工作："
 quitGuardSessionsRunning:
   message: "{count} 个会话正在运行"
+quitGuardDeploysRunning:
+  message: "{count} 个部署正在进行"
 quitGuardPressAgain:
   message: "再按一次 {key} 退出"
 quitGuardKeepDaemon:
@@ -4587,6 +4703,10 @@ composerAttachmentTooLarge:
   message: "{name} 超过 {limit}"
 composerAttachmentUploading:
   message: 附件还在上传，完成后再发送
+composerAttachmentMissing:
+  message: "{name} 未能添加。请先重试或移除它。"
+composerAttachmentRetry:
+  message: "重试"
 composerAttachmentFailed:
   message: "{name} 未能添加：{error}"
 composerStash:
@@ -4757,6 +4877,14 @@ shortcutScopeReview:
   message: 审阅
 shortcutScopeDispatch:
   message: 派发栏
+quickTask:
+  message: "快速任务"
+shortcutScopeSystem:
+  message: "在任何应用中"
+shortcutSystemTaken:
+  message: "{key} 已被其他应用占用"
+shortcutSystemUnsupported:
+  message: "这台电脑无法在任何应用中使用 {key}"
 shortcutListDown:
   message: "下一行"
 shortcutListUp:
@@ -5786,6 +5914,8 @@ chatTurnCost:
   message: "费用：{cost}"
 chatJumpToLatest:
   message: 跳到最新
+chatUnreadLine:
+  message: 以下为新内容
 messageCopied:
   message: "已复制消息"
 messageEdit:
@@ -8481,3 +8611,5 @@ shortcutPromptPrevious:
   message: 上一条自己发送的消息
 shortcutPromptNext:
   message: 下一条自己发送的消息
+referenceCopy:
+  message: "复制为引用"

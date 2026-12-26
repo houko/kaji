@@ -131,17 +131,87 @@ func OpenRemoteInExternalEditor(ed ExternalEditor, t sshtunnel.Target, remotePat
 	if err != nil {
 		return err
 	}
-	bin := ed.Command
+	bin, ok := ed.binary()
+	if !ok {
+		bin = ed.Command
+	}
+	return exec.Command(bin, args...).Start()
+}
+
+// binary is the editor's shell command. Editors installed without it still ship it inside the app bundle.
+func (ed ExternalEditor) binary() (string, bool) {
 	if p, err := exec.LookPath(ed.Command); err == nil {
-		bin = p
-	} else if runtime.GOOS == "darwin" && ed.AppName != "" {
-		// Editors installed without their shell command still ship it inside the app bundle.
-		for _, rel := range []string{"Contents/Resources/app/bin/" + ed.Command, "Contents/MacOS/cli"} {
+		return p, true
+	}
+	if runtime.GOOS == "darwin" && ed.AppName != "" {
+		for _, rel := range []string{"Contents/Resources/app/bin/" + ed.Command, "Contents/MacOS/cli", "Contents/MacOS/" + ed.Command} {
 			if p := filepath.Join("/Applications", ed.AppName+".app", rel); isExecutableFile(p) {
-				bin = p
-				break
+				return p, true
 			}
 		}
+	}
+	return "", false
+}
+
+// OpensFiles reports whether the editor opens single files, of an SSH host when remote. Finder only shows folders, and only the VS Code family is known to open a file through SSH at a line.
+func (ed ExternalEditor) OpensFiles(remote bool) bool {
+	return ed.ID != "finder" && (!remote || ed.vsCode())
+}
+
+func (ed ExternalEditor) vsCode() bool {
+	return ed.ID == "vscode" || ed.ID == "cursor" || ed.ID == "windsurf"
+}
+
+// fileArgs are the arguments that open file in the editor at line and column, which count from 1 and are 0 when not known. The IntelliJ family gets the line only: its command counts columns another way.
+func (ed ExternalEditor) fileArgs(file string, line, column int) []string {
+	if line <= 0 {
+		return []string{file}
+	}
+	at := file + ":" + strconv.Itoa(line)
+	if column > 0 {
+		at += ":" + strconv.Itoa(column)
+	}
+	switch {
+	case ed.vsCode():
+		return []string{"--goto", at}
+	case ed.ID == "zed":
+		return []string{at}
+	}
+	return []string{"--line", strconv.Itoa(line), file}
+}
+
+// OpenFileInExternalEditor opens file in the chosen local editor, at line and column where they are known.
+func OpenFileInExternalEditor(ed ExternalEditor, file string, line, column int) error {
+	bin, ok := ed.binary()
+	if !ok {
+		// Without its command the editor can only be handed the file.
+		return OpenInExternalEditor(ed, file)
+	}
+	return exec.Command(bin, ed.fileArgs(file, line, column)...).Start()
+}
+
+// remoteFileArgs are the arguments that open file of an SSH host in the editor at line and column.
+func (ed ExternalEditor) remoteFileArgs(t sshtunnel.Target, file string, line, column int) ([]string, error) {
+	if !ed.OpensFiles(true) {
+		return nil, ErrRemoteEditorUnsupported
+	}
+	args, err := RemoteEditorArgs(ed, t, file)
+	if err != nil {
+		return nil, err
+	}
+	// The path is the last argument.
+	return append(args[:len(args)-1], ed.fileArgs(file, line, column)...), nil
+}
+
+// OpenRemoteFileInExternalEditor opens file of an SSH host in the chosen editor, at line and column where they are known.
+func OpenRemoteFileInExternalEditor(ed ExternalEditor, t sshtunnel.Target, file string, line, column int) error {
+	args, err := ed.remoteFileArgs(t, file, line, column)
+	if err != nil {
+		return err
+	}
+	bin, ok := ed.binary()
+	if !ok {
+		bin = ed.Command
 	}
 	return exec.Command(bin, args...).Start()
 }

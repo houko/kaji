@@ -25,12 +25,14 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
+	"github.com/nsgo-dev/nsgo-deployer"
 	"github.com/yldm-ai/kaji/packages/daemon/agentworker"
 	"github.com/yldm-ai/kaji/packages/daemon/boards"
 	"github.com/yldm-ai/kaji/packages/daemon/bots"
 	"github.com/yldm-ai/kaji/packages/daemon/browsertools"
 	"github.com/yldm-ai/kaji/packages/daemon/canvas"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
+	"github.com/yldm-ai/kaji/packages/daemon/deploy"
 	"github.com/yldm-ai/kaji/packages/daemon/files"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/githost"
@@ -91,6 +93,8 @@ type Options struct {
 	WebUIHandler http.Handler // optional embedded web client handler
 	// ChangeRequestPollInterval overrides the 20s PR polling interval (tests).
 	ChangeRequestPollInterval time.Duration
+	// RecapIdle overrides how long a session must be quiet before it gets a recap (tests).
+	RecapIdle time.Duration
 	// ResourceSampleInterval and ResourceThresholds override the host pressure sampler's 15s interval and default thresholds (tests).
 	ResourceSampleInterval time.Duration
 	ResourceThresholds     *resources.Thresholds
@@ -108,6 +112,8 @@ type Options struct {
 	WorkerBinary string
 	// Providers are registered beside the configured providers and kept across provider reloads (tests and embedders that bring their own session).
 	Providers []providers.Provider
+	// DeployTarget replaces the platforms that the targets of a workspace's project file name (tests). The file is still read, and no credential for a platform is needed.
+	DeployTarget func(workspaceID, target string) deployer.Target
 }
 
 // Daemon is the full Paseo-compatible local/remote session orchestration server.
@@ -214,6 +220,7 @@ type Daemon struct {
 
 	kiln       kilnState
 	gitHost    *githost.Service
+	deploys    *deploy.Service
 	googlework googleWorkState
 
 	dirSyncOnce sync.Once
@@ -379,6 +386,21 @@ func Start(opts Options) (*Daemon, error) {
 		},
 		Changed: d.busyChanged,
 	})
+	d.deploys = deploy.New(deploy.Options{
+		Workspace: d.gitHostWorkspace,
+		Secrets:   d.secrets.Env,
+		Redactor: func(workspaceID string) *secrets.Redactor {
+			return d.secrets.Redactor(workspaceID, deploy.ServerNames...)
+		},
+		Refuse: func() error {
+			if d.restartHeld() {
+				return errRestartHold
+			}
+			return nil
+		},
+		Changed: d.busyChanged,
+		Target:  opts.DeployTarget,
+	})
 	d.openLog()
 	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
@@ -407,6 +429,7 @@ func Start(opts Options) (*Daemon, error) {
 	am.SetSessionTokenKey(secret[:])
 	am.SetSecretSource(sessionSecrets{d: d})
 	am.SetWorktreeEnv(d.sessionWorktreeEnv)
+	am.SetSharedMcpServers(d.sharedMcpServers)
 	am.SetHandoffTokenBudget(func() int { return d.cfgMgr.Config().EffectiveHandoffTokenBudget() })
 	am.SetTurnStallMinutes(func() int { return cfgMgr.Config().TurnStallMinutes })
 	am.SetLimitConfig(cfgMgr.Config)
@@ -414,6 +437,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.wireLiveUsage()
 	d.wireAutoReview()
 	d.wireTitleGenerator()
+	d.wireRecaps()
 	d.wireSessionReader()
 	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {
 		d.keepAwakeWorkflowRun(run)
@@ -740,6 +764,7 @@ func (d *Daemon) Close() {
 	d.stopConnectedHosts()
 	d.kiln.cancelAll()
 	d.gitHost.Close()
+	d.deploys.Close()
 	d.googlework.closeAll()
 	if d.tunnels != nil {
 		d.tunnels.CloseAll()
@@ -1187,6 +1212,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			RunningScripts:           true,
 			ScriptOutput:             true,
 			ChildSessionModel:        true,
+			BackupModels:             true,
 			DispatchAttachments:      true,
 			TaskRules:                true,
 			IdempotentArena:          true,
@@ -1220,6 +1246,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			GitHost:                  true,
 			SessionBrief:             true,
 			SaveFileData:             true,
+			Deploy:                   true,
 			IdempotentSteer:          true,
 			FileQuotes:               true,
 		},
@@ -1455,6 +1482,7 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 		var ce *protocol.CheckoutError
 		var ke *protocol.KilnError
 		var ge *protocol.GoogleWorkError
+		var de *protocol.DeployError
 		switch {
 		case errors.As(err, &ce):
 			errData = ce
@@ -1464,6 +1492,9 @@ func (d *Daemon) sendSessionReply(client *wsClient, respType, reqID string, data
 		case errors.As(err, &ge):
 			code = ge.Code
 			errData = ge
+		case errors.As(err, &de):
+			code = de.Code
+			errData = de
 		}
 		d.logger().Warn("rpc failed", "response", respType, "err", err)
 		envBytes, _ := marshalSessionReply(protocol.MsgRPCError, reqID, err.Error(), code, errData != nil, errData)
@@ -2788,9 +2819,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, publicDaemonConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		// A client that predates auto_update, placement or turn_retries sends the config without it, which must not change it.
+		// A client that predates auto_update, placement, turn_retries or backup_models sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Placement: current.Placement, TurnRetries: current.TurnRetries}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Placement: current.Placement, TurnRetries: current.TurnRetries, BackupModels: current.BackupModels}
 		if err := json.Unmarshal(sm.Data, &next); err != nil {
 			d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, nil, err)
 			return
@@ -2798,9 +2829,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash, webhook, center := c.PasswordHash, c.EventWebhook, c.ControlCenter
+			passHash, webhook, center, rollout := c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout
 			*c = next
-			c.PasswordHash, c.EventWebhook, c.ControlCenter = passHash, webhook, center
+			c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout = passHash, webhook, center, rollout
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)

@@ -46,7 +46,7 @@ func TestShortcutActionsAreUnique(t *testing.T) {
 			}
 		}
 	}
-	if want := len(coreShortcuts) + len(composerShortcuts) + len(navShortcuts) + len(paneShortcuts) + len(shipShortcuts) + len(attentionShortcuts) + len(reviewShortcuts) + len(listShortcuts) + len(dispatchShortcuts) + len(chatShortcuts); len(ShortcutActions) != want {
+	if want := len(coreShortcuts) + len(composerShortcuts) + len(navShortcuts) + len(paneShortcuts) + len(shipShortcuts) + len(attentionShortcuts) + len(reviewShortcuts) + len(listShortcuts) + len(dispatchShortcuts) + len(systemShortcuts) + len(chatShortcuts); len(ShortcutActions) != want {
 		t.Fatalf("ShortcutActions has %d actions, the areas register %d", len(ShortcutActions), want)
 	}
 }
