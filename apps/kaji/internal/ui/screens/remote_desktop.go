@@ -139,8 +139,8 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					core.Show{
-						When: func() bool { return rd.CanSharp.Get() || rd.CanPrivate.Get() || rd.HasSound.Get() },
-						Then: func(cx *core.Scope) core.Node { return remoteOptions(cx, rd) },
+						When: func() bool { return rd.CanSharp.Get() || rd.CanPrivate.Get() || rd.HasSound.Get() || rd.CanClip.Get() },
+						Then: func(cx *core.Scope) core.Node { return remoteOptions(cx, app) },
 					},
 				},
 			},
@@ -195,6 +195,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{When: rd.Resuming.Get, Then: func(cx *core.Scope) core.Node {
 						return remoteStill(cx, rd, core.Edges{Left: insets.Left + side, Right: insets.Right + side, Bottom: remoteAreaBottom(touch, side)})
 					}},
+					core.Show{When: rd.ClipOffer.Get, Then: func(cx *core.Scope) core.Node { return remoteClipOffer(cx, app) }},
 					core.Show{
 						When: func() bool { return touch },
 						Then: func(cx *core.Scope) core.Node { return remoteDock(cx, rd, keyboard) },
@@ -279,7 +280,8 @@ func remotePhaseColor(c remoteColors, p string) core.Color {
 }
 
 // remoteOptions is the menu of what the host can do for the picture and its own displays, whose cover shows on its button.
-func remoteOptions(cx *core.Scope, rd *state.RemoteDesktopState) core.Node {
+func remoteOptions(cx *core.Scope, app *state.AppState) core.Node {
+	rd := app.RemoteDesktop
 	return motion.Menu{
 		TestID:    "remote-desktop-options",
 		LabelFunc: func() string { return locales.RemoteDesktopOptions(cx) },
@@ -291,6 +293,20 @@ func remoteOptions(cx *core.Scope, rd *state.RemoteDesktopState) core.Node {
 			return remoteRoundFace(cx, lucide.SlidersHorizontal)
 		}),
 		Children: []core.Node{
+			core.Show{When: func() bool { return rd.CanClip.Get() && rd.HostClip.Get() != nil }, Then: func(cx *core.Scope) core.Node {
+				return motion.MenuItem{
+					TestID:   "remote-desktop-clip-take",
+					TextFunc: func() string { return locales.RemoteDesktopClipTake(cx, app.ActiveHostName()) },
+					OnSelect: rd.TakeClipboard,
+				}
+			}},
+			core.Show{When: rd.CanClip.Get, Then: func(cx *core.Scope) core.Node {
+				return motion.MenuItem{
+					TestID:   "remote-desktop-clip-give",
+					TextFunc: func() string { return locales.RemoteDesktopClipGive(cx, app.ActiveHostName()) },
+					OnSelect: rd.GiveClipboard,
+				}
+			}},
 			core.Show{When: rd.HasSound.Get, Then: func(cx *core.Scope) core.Node {
 				return motion.MenuItem{
 					TestID:          "remote-desktop-sound",
@@ -461,6 +477,31 @@ func remotePhaseText(cx *core.Scope, rd *state.RemoteDesktopState) string {
 		return locales.RemoteDesktopEnded(cx)
 	}
 	return ""
+}
+
+// remoteClipOffer offers what was just copied at the host, over the top of its picture.
+func remoteClipOffer(cx *core.Scope, app *state.AppState) core.Node {
+	return core.View{
+		Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Top: core.Pt(10), AlignItems: core.AlignCenter, PointerEvents: core.PointerEventsBoxNone},
+		Children: []core.Node{
+			core.View{
+				TestID:    "remote-desktop-clip-offer",
+				Role:      core.RoleButton,
+				LabelFunc: func() string { return locales.RemoteDesktopClipTake(cx, app.ActiveHostName()) },
+				Style:     core.Style{Transition: motion.Feedback, Active: &core.Style{Opacity: core.Alpha(0.78)}},
+				StyleFunc: func() core.Style {
+					c := remoteTheme(cx)
+					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(40), Padding: core.Symmetric(0, 16), CornerRadius: 20, Background: c.Surface, BorderWidth: 1, BorderColor: c.Hairline,
+						BackdropFilters: []core.Filter{core.Blur(24)}, Shadows: []core.BoxShadow{{Offset: core.Point{Y: 6}, Blur: 20, Color: c.Shadow}}}
+				},
+				OnPress: func(core.PressEvent) { app.RemoteDesktop.TakeClipboard() },
+				Children: []core.Node{
+					theme.Icon(lucide.ClipboardCopy, 15, func() core.Color { return remoteTheme(cx).Text }),
+					theme.Textf(func() string { return locales.RemoteDesktopClipTake(cx, app.ActiveHostName()) }, 13, ui.Medium, func() core.Color { return remoteTheme(cx).Text }),
+				},
+			},
+		},
+	}
 }
 
 // remoteStill is the last picture of a stream that broke off, faded since it is old, while the view connects again. It covers what is under it, so nothing is clicked on a picture that is not there any more.

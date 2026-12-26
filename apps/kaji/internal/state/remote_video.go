@@ -109,6 +109,10 @@ func (r *RemoteDesktopState) stopVideo() {
 	r.Unlock.Set(nil)
 	r.videoInput = nil
 	r.videoPicture = nil
+	r.giveClip = nil
+	r.CanClip.Set(false)
+	r.HostClip.Set(nil)
+	r.ClipOffer.Set(false)
 }
 
 // VideoDialer returns the function that opens the video session's stream. Call it on the UI goroutine; what it returns runs on another.
@@ -138,6 +142,8 @@ func (r *RemoteDesktopState) VideoConnected(s VideoSession) {
 	r.SelectVideoDisplay = s.Select
 	r.videoInput = s.Input
 	r.videoPicture = s.Picture
+	r.giveClip, r.clipSince = s.GiveClip, time.Now()
+	r.CanClip.Set(s.GiveClip != nil)
 	r.Phase.Set(RemoteDesktopLive)
 	r.resumeDisplay()
 	r.awaitPicture()

@@ -6614,6 +6614,16 @@ remoteDesktopTrackpad:
   message: "触控板"
 remoteDesktopOptions:
   message: "画面选项"
+remoteDesktopClipTake:
+  message: "从 {host} 复制"
+remoteDesktopClipGive:
+  message: "把本机剪贴板发到 {host}"
+remoteDesktopClipTaken:
+  message: "已复制"
+remoteDesktopClipGiven:
+  message: "已放到 {host} 的剪贴板，可在那边粘贴。"
+remoteDesktopClipEmpty:
+  message: "本机剪贴板里没有文字或图片"
 remoteDesktopSound:
   message: "声音"
 remoteDesktopSharp:

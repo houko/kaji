@@ -6743,6 +6743,16 @@ remoteDesktopTrackpad:
   message: "Trackpad"
 remoteDesktopOptions:
   message: "Picture options"
+remoteDesktopClipTake:
+  message: "Copy from {host}"
+remoteDesktopClipGive:
+  message: "Send this clipboard to {host}"
+remoteDesktopClipTaken:
+  message: "Copied"
+remoteDesktopClipGiven:
+  message: "On {host}'s clipboard. Paste it there."
+remoteDesktopClipEmpty:
+  message: "There is no text or picture on this clipboard"
 remoteDesktopSound:
   message: "Sound"
 remoteDesktopSharp:
