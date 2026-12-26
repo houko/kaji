@@ -196,11 +196,16 @@ func TestMetadataGenerationDaemonFlows(t *testing.T) {
 	}
 
 	// The translation of a reply is for the client that asked: the conversation keeps what the session said.
-	translated, err := cl.TranslateReply(ctx, resp.Session.ID, "I added the greeting.\n\n```go\ngreet()\n```", "ja")
+	translated, err := cl.TranslateReply(ctx, protocol.MetadataTranslateRequest{SessionID: resp.Session.ID, Text: "I added the greeting.\n\n```go\ngreet()\n```", Language: "ja"})
 	if err != nil || translated != "挨拶を追加しました。\n\n```go\ngreet()\n```" {
 		t.Fatalf("TranslateReply = %q, %v", translated, err)
 	}
-	if _, err := cl.TranslateReply(ctx, "no-such-session", "Done.", "ja"); err == nil || !strings.Contains(err.Error(), "not found") {
+	// Asked for by itself, one that is in the reader's language comes back without the model, which would have changed it.
+	const english = "I added the greeting to the command and wrote a test for it, which passes together with all the others."
+	if kept, err := cl.TranslateReply(ctx, protocol.MetadataTranslateRequest{SessionID: resp.Session.ID, Text: english, Language: "en", Automatic: true}); err != nil || kept != english {
+		t.Fatalf("an automatic translation into the same language = %q, %v", kept, err)
+	}
+	if _, err := cl.TranslateReply(ctx, protocol.MetadataTranslateRequest{SessionID: "no-such-session", Text: "Done.", Language: "ja"}); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Fatalf("a translation for a session that does not exist: %v", err)
 	}
 

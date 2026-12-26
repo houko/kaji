@@ -916,6 +916,10 @@ terminalImportFailed:
   message: "{app} から読み込めませんでした: {error}"
 settingsShowWorkspaceTabs:
   message: "ワークスペースのタブ"
+settingsTranslateReplies:
+  message: "返信を翻訳"
+settingsTranslateRepliesDetail:
+  message: "ターンを締めくくる返信をアプリの言語で表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。"
 settingsEnterToSend:
   message: Enter で送信
 settingsEnterToSendDetail:

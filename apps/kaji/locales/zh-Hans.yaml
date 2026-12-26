@@ -916,6 +916,10 @@ terminalImportFailed:
   message: "无法从 {app} 导入：{error}"
 settingsShowWorkspaceTabs:
   message: "工作区标签行"
+settingsTranslateReplies:
+  message: "翻译回复"
+settingsTranslateRepliesDetail:
+  message: "每轮结束时的回复以应用的语言显示，点一下即可查看原文。每次翻译都会使用元数据生成的模型。"
 settingsEnterToSend:
   message: 按 Enter 发送
 settingsEnterToSendDetail:

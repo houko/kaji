@@ -75,6 +75,8 @@ type MetadataTranslateRequest struct {
 	SessionID string `json:"sessionId"`
 	Text      string `json:"text"`
 	Language  string `json:"language"`
+	// Automatic says that nobody pressed for it: a reply that is in Language already comes back as it is, without asking the model.
+	Automatic bool `json:"automatic,omitempty"`
 }
 
 // MetadataTranslateResponse carries the translation. Its code blocks, inline code, link addresses and file paths are those of the original.

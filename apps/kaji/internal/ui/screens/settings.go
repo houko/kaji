@@ -519,6 +519,15 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				}),
+				settingItem(cx, app, "general.translate-replies", motion.FormRow{
+					TitleFunc:  func() string { return locales.SettingsTranslateReplies(cx) },
+					DetailFunc: func() string { return locales.SettingsTranslateRepliesDetail(cx) },
+					Control: motion.Switch{
+						TestID:   "settings-translate-replies",
+						Checked:  app.TranslateReplies.Get,
+						OnChange: func(v bool) { _ = app.TranslateReplies.Set(v) },
+					},
+				}),
 				settingsAtComputer(cx, settingItem(cx, app, "general.enter-to-send", motion.FormRow{
 					TitleFunc: func() string { return locales.SettingsEnterToSend(cx) },
 					DetailFunc: func() string {
