@@ -35,6 +35,7 @@ Agents you manage are now called sessions.
 - A computer with a CPU or memory limit of 10% or less takes automatic tasks again after it once reached that limit.
 - Codex sessions with sub-agents no longer end their turn early or mix the sub-agents' text into the reply, and imported Codex sessions show their messages and commands and can be continued.
 - Editing a queued message puts it ahead of what you have already typed.
+- A message to a bot or a group, a reply to a work item and a reply written on Home come back into their field when they cannot be sent.
 - A reply in another language can be translated into the language of the app: Translate stands with its other actions, code and file paths stay as they are, and the original is one press away.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
 - Codex sessions with sub-agents no longer end their turn early or mix the sub-agents' text into the reply, and imported Codex sessions show their messages and commands and can be continued.
