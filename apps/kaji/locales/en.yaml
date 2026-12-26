@@ -4706,6 +4706,10 @@ settingsUsageLimitAutoResume:
   message: Continue after usage limits reset
 settingsUsageLimitAutoResumeDetail:
   message: When a Claude Code or Codex turn stops at the account usage limit, continue it automatically once the limit resets
+settingsFailedChecks:
+  message: Send failed checks to the session
+settingsFailedChecksDetail:
+  message: "When checks fail on a pull request that a session opened, the session starts on them, at most three times in a row"
 settingsReviewAutoSend:
   message: Send review findings automatically
 settingsReviewAutoSendDetail:
@@ -6104,6 +6108,10 @@ eventLockGranted:
   message: "Got the lock {name}"
 eventLockLost:
   message: "Lost the lock {name}"
+eventChecksFailed:
+  message: "Checks failed on {name}"
+eventChecksGivenUp:
+  message: "The checks of {name} still fail after three tries. Write to the session to go on."
 eventShowMessage:
   message: "Show message"
 chatTurnTook:

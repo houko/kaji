@@ -6,11 +6,11 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Event is something the daemon told the session about: another session finishing or asking, or a lock changing hands.
+// Event is something the daemon told the session about: another session finishing or asking, a lock changing hands, or checks failing.
 type Event struct {
 	// Name is the row's tool name, as session_finished.
 	Name string
-	// Source names who or what it is about: a session's title, a lock or a plugin.
+	// Source names who or what it is about: a session's title, a lock, a plugin or a change request.
 	Source string
 	// Text is the message the session received, and Preview its first line that says more than Name and Source do, for the events that need a look: a failure, a question and a message.
 	Text, Preview string

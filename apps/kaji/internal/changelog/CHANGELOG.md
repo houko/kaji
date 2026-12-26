@@ -41,6 +41,7 @@ Agents you manage are now called sessions.
 - A step that worked says nothing more, a failed one stands out with its reason, and folded steps say how many failed.
 - A long turn that fills the context or loses its model goes on by itself like a short one, and a large picture of an earlier message can be marked up again.
 - Adding an SSH host keeps the dialog open until the host is connected, says why it is not, and installs Kaji there when it is missing.
+- When checks fail on a pull request that a session opened, or that you opened from its workspace, the session hears of them once per run and stops after three failed runs in a row; Settings > General switches this off.
 - On a Mac you reach over SSH, agents find the login they keep in the keychain, as long as somebody is logged in at that Mac.
 - Workspace cleanup recognises work that was squash or rebase merged, and removes its worktree and branch instead of keeping them for review.
 - A worktree that holds another repository with changes or commits that are nowhere else is no longer removed without asking, also when that repository lies in an ignored folder.

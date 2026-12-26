@@ -551,9 +551,9 @@ func (g *phoneGit) requestSheet(cx *core.Scope) core.Node {
 		}()
 	}
 	create := func() {
-		cl, t, b, d := app.Client(), strings.TrimSpace(title.GetUntracked()), body.GetUntracked(), draft.GetUntracked()
+		cl, t, b, d, session := app.Client(), strings.TrimSpace(title.GetUntracked()), body.GetUntracked(), draft.GetUntracked(), app.SelectedSessionID.GetUntracked()
 		call(creating, func(ctx context.Context, ws protocol.Workspace) (func(), error) {
-			_, err := shipCreatePR(ctx, cl, ws, t, b, d)
+			_, err := shipCreatePR(ctx, cl, ws, t, b, d, session)
 			return func() {
 				if app.InCheckout(ws) {
 					open.Set(false)
