@@ -163,6 +163,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 										LabelFunc: func() string { return locales.EditorRevealInFiles(cx) },
 										OnPress:   func() { app.RevealInExplorer(app.OpenFilePath.GetUntracked()) },
 									},
+									wrapLinesButton(cx, app, "editor-wrap-lines", func() bool { return !find.available() }),
 									motion.IconButton{
 										TestID:    "editor-find-toggle",
 										Icon:      lucide.Search,
@@ -234,6 +235,19 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 		},
+	}
+}
+
+// wrapLinesButton is the one switch that wraps long lines in the editor and the diffs.
+func wrapLinesButton(cx *core.Scope, app *state.AppState, id string, disabled func() bool) core.Node {
+	return motion.IconButton{
+		TestID:    id,
+		Icon:      lucide.TextWrap,
+		Size:      26,
+		Selected:  app.DiffReview.WrapLines.Get,
+		Disabled:  disabled,
+		LabelFunc: func() string { return locales.WrapLongLines(cx) },
+		OnPress:   func() { _ = app.DiffReview.WrapLines.Set(!app.DiffReview.WrapLines.GetUntracked()) },
 	}
 }
 
