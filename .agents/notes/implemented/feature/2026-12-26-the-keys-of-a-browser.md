@@ -16,6 +16,11 @@ The browser had no key for its address or for loading a page again, and its tabs
 
 - Keys for finding in a page and for its zoom: NSGo's web view offers neither, and they belong there and not in scripts run in the page.
 
+## Consequences
+
+- On Linux and Windows Control+R no longer reaches a page that takes it itself, as in any browser.
+- Two pages with one title need the address bar to be told apart.
+
 ## Verification
 
 - `TestTheBrowserTakesTheKeysOfABrowser` in `apps/kaji/internal/ui/workspace`.
