@@ -77,7 +77,7 @@ func TestPhoneRuleSheet(t *testing.T) {
 			if s.Exists("id:rule-destination") {
 				t.Error("a rule can be changed before it has a scope")
 			}
-			// Without a text the whole sheet fits, so it does not scroll.
+			s.ScrollIntoView("id:rule-scope-global")
 			s.Press("id:rule-scope-global")
 			s.WaitFor("id:rule-destination-"+rules[0].ID, 3*time.Second)
 			s.ScrollIntoView("id:rule-destination-" + rules[0].ID)
