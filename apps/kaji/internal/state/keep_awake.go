@@ -56,8 +56,8 @@ func (s *AppState) SetKeepAwakeMode(mode protocol.KeepAwakeMode) {
 		// A push read before this reply, such as the one a changed mode sends, or a session starting right after, is as new or newer; the reply's Post could otherwise land after the push's.
 		pushed := s.keepAwakePushMark() != mark
 		s.Scope.Post(func() {
-			// A later choice's reply, or a push, carries the status from here on.
-			current := s.keepAwakeChoices == choice && !pushed
+			// A later choice's reply, a push, or the status read on the next connection carries the status from here on.
+			current := s.Client() == cl && s.keepAwakeChoices == choice && !pushed
 			if err != nil {
 				s.NotifyError(err.Error())
 				if current {

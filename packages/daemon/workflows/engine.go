@@ -360,9 +360,27 @@ func (e *Engine) Save(wf protocol.WorkflowSpec) (protocol.WorkflowSpec, error) {
 	return saved, err
 }
 
+// Delete deletes a workflow with its history. A run that goes on may finish; one that was queued never starts, which clients learn as its cancellation.
 func (e *Engine) Delete(id string) error {
-	err := e.store.DeleteWorkflow(id)
+	// Under the lock that startNextQueued claims under, so no run both starts and counts as canceled.
+	e.mu.Lock()
+	runs, err := e.store.ListWorkflowRuns(id, 200)
 	if err == nil {
+		err = e.store.DeleteWorkflow(id)
+	}
+	var queued []protocol.WorkflowRun
+	for _, run := range runs {
+		if _, claimed := e.active[run.ID]; run.Status == "queued" && !claimed {
+			queued = append(queued, run)
+		}
+	}
+	e.mu.Unlock()
+	if err == nil {
+		now := time.Now().UTC()
+		for _, run := range queued {
+			run.Status, run.FinishedAt = "canceled", &now
+			e.notify(run)
+		}
 		e.mu.Lock()
 		if e.cron != nil {
 			if entryID, ok := e.cronJobs[id]; ok {

@@ -144,13 +144,17 @@ func requestIcon(kind state.ControlRequestKind) Icon {
 
 // permissionText is what a permission would do, in full: its command, else the file or the description it names.
 func permissionText(p protocol.SessionPermissionRequest) (text string, mono bool) {
-	for _, c := range []struct {
-		text string
-		mono bool
-	}{{p.Command, true}, {p.FilePath, true}, {p.Description, false}, {p.Title, false}} {
-		if t := strings.TrimSpace(c.text); t != "" {
-			return t, c.mono
-		}
+	if t := strings.TrimSpace(p.Command); t != "" {
+		return t, true
+	}
+	if t := strings.TrimSpace(p.FilePath); t != "" {
+		return t, true
+	}
+	if t := strings.TrimSpace(p.Description); t != "" {
+		return t, false
+	}
+	if t := strings.TrimSpace(p.Title); t != "" {
+		return t, false
 	}
 	return "", false
 }
@@ -587,7 +591,7 @@ func (c *requestCard) question() []core.Node {
 		for i, o := range options {
 			kids = append(kids, Button{TestID: fmt.Sprintf("%s-option-%d", c.TestID, i), Text: func() string { return o.Label }, Disabled: c.off, OnPress: c.guarded(func() { c.pick(q, o.Label) })})
 		}
-		if len(kids) == 2 && !slices.ContainsFunc(options, func(o protocol.SessionQuestionOption) bool { return len([]rune(o.Label)) > shortChoice }) {
+		if len(kids) == 2 && !slices.ContainsFunc(options, func(o protocol.SessionQuestionOption) bool { return utf8.RuneCountInString(o.Label) > shortChoice }) {
 			return append(out, c.answers(buttonRow(Equal(cx, kids[0]), Equal(cx, kids[1]))))
 		}
 		return append(out, c.answers(core.View{Style: core.Style{Gap: 8}, Children: kids}))

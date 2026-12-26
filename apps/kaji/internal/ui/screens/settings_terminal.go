@@ -41,12 +41,18 @@ func settingsTerminal(cx *core.Scope, app *state.AppState) core.Node {
 			Control: core.View{
 				StyleFunc: fieldWidth(cx, 220),
 				Children: []core.Node{motion.Input{
-					TestID:          "settings-terminal-font",
-					Value:           func() string { return look().Font },
-					OnChange:        func(v string) { app.UpdateTerminalLook(func(l *state.TerminalLook) { l.Font = v }) },
-					NoAutoCorrect:   true,
-					PlaceholderFunc: func() string { return locales.TerminalFontSystem(cx) },
-					LabelFunc:       func() string { return locales.TerminalFont(cx) },
+					TestID:        "settings-terminal-font",
+					Value:         func() string { return look().Font },
+					OnChange:      func(v string) { app.UpdateTerminalLook(func(l *state.TerminalLook) { l.Font = v }) },
+					NoAutoCorrect: true,
+					// Without a font of its own a terminal takes the code font.
+					PlaceholderFunc: func() string {
+						if name := app.CodeFont.Get(); name != "" {
+							return name
+						}
+						return locales.TerminalFontSystem(cx)
+					},
+					LabelFunc: func() string { return locales.TerminalFont(cx) },
 				}},
 			},
 		}),

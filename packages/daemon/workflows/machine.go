@@ -3,6 +3,7 @@
 package workflows
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -410,6 +411,11 @@ func (e *Engine) startMachineRun(wf protocol.WorkflowSpec, cwd string, vars map[
 		if activeID, busy := e.subjects[slot]; busy {
 			switch wf.Subject.OnConflict {
 			case protocol.WorkflowConflictQueue:
+				if _, ok, err := e.store.GetWorkflow(wf.ID); err != nil || !ok {
+					// Deleted since Run read it, so nothing would ever start the queued run.
+					e.mu.Unlock()
+					return protocol.WorkflowRun{}, cmp.Or(err, fmt.Errorf("workflow %q not found", wf.ID))
+				}
 				run.Status = "queued"
 				// Persist while holding the lock: the holder's release lists queued runs under the same lock, so it either sees this run or runs strictly before it and this run finds the slot busy.
 				err := e.store.SaveWorkflowRun(run)

@@ -3,8 +3,10 @@
 package session
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -187,13 +189,13 @@ func (m *Manager) UpdateQueuedMessage(sessionID, callerID, messageID, text strin
 	})
 }
 
-// editedSource is the source of a waiting message whose text was edited: it says more than which turn ended, so the end of a wait for that turn must not withdraw it.
+// editedSource is the source of a waiting message whose text was edited: it says more than which turn ended or which permission is asked for, so neither the end of a wait for that turn nor the answer to that request may withdraw it.
 func editedSource(src *protocol.SessionMessageSource) *protocol.SessionMessageSource {
-	if src == nil || src.TurnID == "" {
+	if src == nil || src.TurnID == "" && src.RequestID == "" {
 		return src
 	}
 	edited := *src
-	edited.TurnID = ""
+	edited.TurnID, edited.RequestID = "", ""
 	return &edited
 }
 
@@ -262,6 +264,58 @@ func (m *Manager) MergeQueuedMessages(sessionID, callerID string, messageIDs []s
 		next = append(next, merged)
 		return append(next, snap.QueuedMessages[first+len(messageIDs):]...), nil
 	})
+}
+
+// takeQueuedLocked takes the message that runs next off the queue, which must not be empty. Notices about other sessions that wait one behind the other come out as a single message, so several ends cost one turn; a message of any other kind keeps its own turn and its place. The caller holds la.mu.
+func (la *liveSession) takeQueuedLocked() protocol.QueuedMessage {
+	queue := la.snap.QueuedMessages
+	n := slices.IndexFunc(queue, func(q protocol.QueuedMessage) bool {
+		return q.Source == nil || q.Source.Kind != protocol.SessionMessageKindNotification
+	})
+	if n < 0 {
+		n = len(queue)
+	}
+	n = max(n, 1)
+	la.snap.QueuedMessages = queue[n:]
+	if n == 1 {
+		return queue[0]
+	}
+	return mergeNotices(queue[:n])
+}
+
+// noticeWeight orders the events of notices by how much they need a look.
+var noticeWeight = map[string]int{
+	protocol.SessionNotificationClosed:             1,
+	protocol.SessionNotificationPermissionRequired: 2,
+	protocol.SessionNotificationErrored:            3,
+}
+
+// mergeNotices joins the notices into one that is named by the event which needs a look most and the sessions it happened to.
+func mergeNotices(notices []protocol.QueuedMessage) protocol.QueuedMessage {
+	merged := notices[0]
+	merged.Attachments = nil
+	src := protocol.SessionMessageSource{Kind: protocol.SessionMessageKindNotification, Event: merged.Source.Event}
+	for _, q := range notices {
+		if noticeWeight[q.Source.Event] > noticeWeight[src.Event] {
+			src.Event = q.Source.Event
+		}
+	}
+	texts := make([]string, len(notices))
+	var titles []string
+	for i, q := range notices {
+		texts[i] = shareOfReports(q.Text, len(notices))
+		merged.Attachments = append(merged.Attachments, q.Attachments...)
+		if q.Source.Event != src.Event {
+			continue
+		}
+		src.SessionID = q.Source.SessionID
+		if title := cmp.Or(q.Source.Title, q.Source.SessionID); !slices.Contains(titles, title) {
+			titles = append(titles, title)
+		}
+	}
+	src.Title = strings.Join(titles, ", ")
+	merged.Text, merged.Source = strings.Join(texts, "\n\n"), &src
+	return merged
 }
 
 // SendQueuedNow runs a waiting message at once on behalf of callerID, interrupting a running turn (see PromoteQueuedMessageNow).

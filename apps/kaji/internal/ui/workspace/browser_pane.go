@@ -30,7 +30,7 @@ const (
 // browserModel is the browser of the selected workspace without its look: its tabs, their address, design mode and the console.
 type browserModel struct {
 	app       *state.AppState
-	urlInput  *core.Signal[string]
+	bar       *addressBar
 	console   *browserConsole
 	wsID      func() string
 	activeID  func() string
@@ -73,7 +73,13 @@ func newBrowserModel(cx *core.Scope, app *state.AppState) *browserModel {
 		}
 		done("", errors.New("no browser tab is shown"))
 	}
-	urlInput := core.NewSignal(cx, app.BrowserURL.GetUntracked())
+	pageURL := func() string {
+		if t, ok := activeTab(); ok && t.URL != "about:blank" {
+			return t.URL
+		}
+		return ""
+	}
+	bar := newAddressBar(cx, app.BrowserURL.GetUntracked(), func() string { return core.Untracked(cx, pageURL) })
 	console := newBrowserConsole(cx, app, activeID)
 
 	const designModeEnableJS = `(function(){
@@ -259,7 +265,7 @@ return 'design-mode-disabled';
 		if !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
 			u = "http://" + u
 		}
-		urlInput.Set(u)
+		bar.sent(u)
 		lastURL = u
 		app.BrowserURL.Set(u)
 		if id := core.Untracked(cx, activeID); id != "" {
@@ -269,7 +275,12 @@ return 'design-mode-disabled';
 
 	addTab := func(targetURL string) {
 		if ws := app.SelectedWorkspaceID.GetUntracked(); ws != "" {
-			br.OpenTab(ws, targetURL, true, false)
+			// A tab beside one of a profile is most likely about the same account.
+			profile := ""
+			if t, ok := br.Tab(br.Active.GetUntracked()[ws]); ok && !t.BySession {
+				profile = t.Profile
+			}
+			br.OpenTabIn(profile, ws, targetURL, true, false)
 		}
 	}
 
@@ -290,11 +301,8 @@ return 'design-mode-disabled';
 	// The address bar follows the shown tab.
 	cx.Effect(func() {
 		if t, ok := activeTab(); ok {
-			u := t.URL
-			if u == "about:blank" {
-				u = ""
-			}
-			cx.Untrack(func() { urlInput.Set(u) })
+			u := pageURL()
+			cx.Untrack(func() { bar.follow(t.ID, u) })
 		}
 	})
 
@@ -374,7 +382,7 @@ return 'design-mode-disabled';
 	})
 
 	return &browserModel{
-		app: app, urlInput: urlInput, console: console, wsID: wsID, activeID: activeID, activeTab: activeTab, activeRef: activeRef,
+		app: app, bar: bar, console: console, wsID: wsID, activeID: activeID, activeTab: activeTab, activeRef: activeRef,
 		navigate: navigate, addTab: addTab, evalJS: evalJS, toggleDesignMode: toggleDesignMode, captureActiveElement: captureActiveElement, handleWebMessage: handleWebMessage,
 		empty: func() bool {
 			t, ok := activeTab()
@@ -414,10 +422,11 @@ func (b *browserModel) stack(cx *core.Scope) core.Node {
 func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	br, b := app.Browser, newBrowserModel(cx, app)
-	urlInput, console := b.urlInput, b.console
+	bar, console := b.bar, b.console
 	wsID, activeID, activeTab, activeRef, empty := b.wsID, b.activeID, b.activeTab, b.activeRef, b.empty
 	navigate, addTab, evalJS, toggleDesignMode, captureActiveElement := b.navigate, b.addTab, b.evalJS, b.toggleDesignMode, b.captureActiveElement
 	devToolsOpen := console.open
+	profiles := newBrowserProfiles(cx, b)
 	jsInput := core.NewSignal(cx, "")
 	designInstruction := core.NewSignal(cx, "")
 
@@ -426,10 +435,10 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 		return empty() && !app.BrowserDesignMode.Get() && !devToolsOpen.Get() && len(br.WorkspaceTabs(wsID())) == 1
 	}
 	address := func() core.Node {
-		return motion.Input{TestID: "browser-url-input", Value: urlInput.Get, OnChange: urlInput.Set, OnSubmit: navigate, PlaceholderFunc: func() string { return locales.BrowserUrlPlaceholder(cx) }, LabelFunc: func() string { return locales.PaneBrowser(cx) }}
+		return motion.Input{TestID: "browser-url-input", Value: bar.text.Get, OnChange: bar.typed, OnSubmit: navigate, PlaceholderFunc: func() string { return locales.BrowserUrlPlaceholder(cx) }, LabelFunc: func() string { return locales.PaneBrowser(cx) }}
 	}
 	goButton := func(variant ui.ButtonVariant) core.Node {
-		return motion.Action{TestID: "browser-go-btn", TextFunc: func() string { return locales.BrowserGo(cx) }, Variant: variant, Size: ui.SizeSmall, OnPress: func() { navigate(urlInput.GetUntracked()) }}
+		return motion.Action{TestID: "browser-go-btn", TextFunc: func() string { return locales.BrowserGo(cx) }, Variant: variant, Size: ui.SizeSmall, OnPress: func() { navigate(bar.text.GetUntracked()) }}
 	}
 
 	return core.View{
@@ -485,10 +494,14 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 															motion.Button{
 																TestID: fmt.Sprintf("browser-tab-%d", core.Untracked(cx, item).Seq),
 																LabelFunc: func() string {
-																	if item().BySession {
-																		return item().Label() + " · " + locales.BrowserSessionTab(cx)
+																	label := item().Label()
+																	if item().Profile != "" {
+																		label += " · " + br.ProfileName(item().Profile)
 																	}
-																	return item().Label()
+																	if item().BySession {
+																		label += " · " + locales.BrowserSessionTab(cx)
+																	}
+																	return label
 																},
 																OnPress: func(core.PressEvent) { br.Activate(item().WorkspaceID, item().ID) },
 																Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
@@ -505,6 +518,9 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 																			return core.Style{Color: colors.Muted()}
 																		},
 																	},
+																	core.Show{When: func() bool { return item().Profile != "" }, Then: func(*core.Scope) core.Node {
+																		return core.Text{ContentFunc: func() string { return br.ProfileName(item().Profile) }, MaxLines: 1, Style: core.Style{FontSize: 11.5, FontWeight: ui.Medium, MaxWidth: core.Pt(100)}, StyleFunc: theme.Colored(colors.Accent)}
+																	}},
 																},
 															},
 															core.Show{
@@ -580,13 +596,10 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 									}
 								},
 							},
-							core.View{
-								Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(140)},
-								Children: []core.Node{
-									address(),
-								},
-							},
-							goButton(ui.ButtonSecondary),
+							bar.around(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(190)},
+								core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{address()}},
+								goButton(ui.ButtonSecondary),
+							),
 							motion.Action{
 								TestID:   "btn-browser-design-mode",
 								TextFunc: func() string { return locales.BrowserDesignMode(cx) },
@@ -619,6 +632,7 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 									}
 								},
 							},
+							profiles.menu(cx, false),
 							motion.IconButton{
 								TestID:    "browser-mobile-toggle",
 								Icon:      lucide.Smartphone,
@@ -827,11 +841,16 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 							t, _ := activeTab()
 							return core.View{Style: core.Style{Gap: 18, Width: core.Pct(100), MaxWidth: core.Pt(540)}, Children: []core.Node{
 								core.View{TestID: fmt.Sprintf("browser-tab-%d", t.Seq), Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Padding: core.Symmetric(10, 16), Gap: 12, CornerRadius: 28, BorderWidth: 1, BorderColor: motion.Gilt()}, StyleFunc: theme.Filled(colors.Inset), Children: []core.Node{
-									motion.Crest(lucide.Compass, 32, nil), core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{address()}}, goButton(ui.ButtonPrimary),
+									motion.Crest(lucide.Compass, 32, nil),
+									bar.around(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, FlexGrow: 1, MinWidth: core.Pt(0)},
+										core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{address()}},
+										goButton(ui.ButtonPrimary),
+									),
 								}},
 								core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyCenter, Wrap: core.Wrap, Gap: 10}, Children: []core.Node{
 									motion.Action{TestID: "browser-new-tab-btn", Icon: lucide.Plus, Variant: ui.ButtonOutline, TextFunc: func() string { return locales.BrowserNewTab(cx) }, OnPress: func() { addTab("") }},
 									motion.Action{TestID: "btn-browser-design-mode", Icon: lucide.Crosshair, Variant: ui.ButtonOutline, TextFunc: func() string { return locales.BrowserDesignMode(cx) }, OnPress: toggleDesignMode},
+									profiles.menu(cx, true),
 									motion.IconButton{TestID: "browser-devtools-toggle", Icon: lucide.Terminal, Size: 30, LabelFunc: func() string { return locales.BrowserDevtoolsTitle(cx) }, OnPress: func() { devToolsOpen.Set(true) }},
 								}},
 							}}
@@ -866,6 +885,9 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			},
+
+			browserDownloads(cx, app),
+			profiles.dialogs(cx),
 
 			// Built-in DevTools Console & DOM Inspector drawer
 			motion.Reveal{

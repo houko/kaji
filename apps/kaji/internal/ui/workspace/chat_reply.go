@@ -96,7 +96,8 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 						Selectable:      true,
 						OnTextSelection: selection.Set,
 						Plugins:         rich.Plugins(),
-						OnLinkPress:     func(e textview.LinkPressEvent) { openReplyLink(cx, app, e.URL) },
+						StyleOf:         theme.CodeText(app),
+						OnLinkPress:     func(e textview.LinkPressEvent) { openReplyLink(app, e.URL) },
 						LinkMenu:        referenceLinkMenu(cx, app, func(url string) chatview.Link { return chatview.ClassifyLink(url, workspaceRoot(app)) }),
 						RenderImage:     func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
 						Extensions:      []textview.Extension{redactedExtension},
@@ -118,13 +119,17 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 							core.Each(fileLinks.Get, func(p string) string { return p },
 								func(cx *core.Scope, item func() string, _ func() int) core.Node {
 									path := item()
-									return referenceMenu(cx, app, func() chatview.Link { return chatview.FileReference(path, workspaceRoot(app)) }, motion.Action{
-										TestID:  "reply-file-" + path,
-										Text:    path,
-										Icon:    lucide.FileCode,
-										Variant: ui.ButtonOutline,
-										Size:    ui.SizeSmall,
-										OnPress: func() { app.OpenFileLink(path) },
+									reference := func() chatview.Link { return chatview.FileReference(path, workspaceRoot(app)) }
+									return referenceMenu(cx, app, reference, core.View{
+										Desktop: app.DragOut(func() string { return reference().Path }),
+										Children: []core.Node{motion.Action{
+											TestID:  "reply-file-" + path,
+											Text:    path,
+											Icon:    lucide.FileCode,
+											Variant: ui.ButtonOutline,
+											Size:    ui.SizeSmall,
+											OnPress: func() { app.OpenFileLink(path) },
+										}},
 									})
 								}),
 						},

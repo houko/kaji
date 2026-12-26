@@ -9,7 +9,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
-	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // whileOpen follows value only while a sheet is open. Closing one clears what it was about, and the sheet would empty and shrink as it slides away.
@@ -33,7 +32,7 @@ func archiveConfirmSheet(cx *core.Scope, app *state.AppState, archive func(delet
 	open := func() bool { return app.ArchiveConfirmWS.Get() != nil }
 	worktree := whileOpen(cx, open, func() bool {
 		w := app.ArchiveConfirmWS.Get()
-		return w != nil && w.Kind == protocol.WorkspaceKindWorktree
+		return w != nil && w.OwnsWorktree()
 	})
 	text := whileOpen(cx, open, func() string { return archiveConfirmDescription(cx, app) })
 	remove := whileOpen(cx, open, func() string {

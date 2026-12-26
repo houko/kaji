@@ -85,6 +85,8 @@ type Workspace struct {
 	UpdatedAt        time.Time            `json:"updatedAt"`
 	ArchivedAt       *time.Time           `json:"archivedAt,omitempty"`
 	OriginalWorkDir  string               `json:"originalWorkDir,omitempty"`
+	// RepositoryWorktrees are the folders below Cwd, with slashes, that are worktrees of the repositories at the same places in OriginalWorkDir, on Branch: Kaji made Cwd for this workspace out of a folder that holds several repositories.
+	RepositoryWorktrees []string `json:"repositoryWorktrees,omitempty"`
 	// ArenaStart is the commit the arena lane started from, which tells a lane without a commit of its own from one that is merged already.
 	ArenaStart string `json:"arenaStart,omitempty"`
 	// ArchivedSessionIDs records the sessions archived together with the workspace so undo can restore them.
@@ -116,6 +118,11 @@ type Workspace struct {
 	MutedUntil *time.Time `json:"mutedUntil,omitempty"`
 	// Color tints the workspace's sidebar row and header with a palette token (ColorTokens); empty falls back to the project's IconColor.
 	Color string `json:"color,omitempty"`
+}
+
+// OwnsWorktree reports whether Kaji made the folder of the workspace for it, as a worktree or as a folder of worktrees, so that it can go when the workspace is archived.
+func (w *Workspace) OwnsWorktree() bool {
+	return w.Kind == WorkspaceKindWorktree || len(w.RepositoryWorktrees) > 0
 }
 
 // CheckoutStatus summarizes git state and forge PR status for a directory.
@@ -626,6 +633,10 @@ type DaemonConfig struct {
 	Placement PlacementConfig `json:"placement" yaml:"placement,omitempty"`
 	// Projects says where imported repositories go and how the daemon signs in to GitHub for them.
 	Projects ProjectsConfig `json:"projects" yaml:"projects,omitempty"`
+	// Proxy is how the daemon and what it starts reach the internet.
+	Proxy ProxyConfig `json:"proxy" yaml:"proxy,omitempty"`
+	// Worktrees says where new worktrees go.
+	Worktrees WorktreesConfig `json:"worktrees" yaml:"worktrees,omitempty"`
 	// Bots configures Orca-style persistent AI teammate bots (enabled by default).
 	Bots BotsConfig `json:"bots" yaml:"bots,omitempty"`
 	// EventWebhook is where the daemon posts what its sessions and its machine do. It is only set in config.yaml: its URL and secret are credentials, so clients neither see nor replace it.

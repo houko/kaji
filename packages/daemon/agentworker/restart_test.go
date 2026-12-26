@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -83,6 +84,16 @@ func fakeClaude() {
 			}
 		}
 	}
+	term := make(chan os.Signal, 1)
+	signal.Notify(term, syscall.SIGTERM)
+	defer func() {
+		// "slow-exit" makes it take a moment to end its background shells, which it only does when it is terminated.
+		if _, err := os.Stat("slow-exit"); err == nil {
+			<-term
+			time.Sleep(300 * time.Millisecond)
+			_ = os.WriteFile("cleaned-up", nil, 0o600)
+		}
+	}()
 	answers := make(chan string, 1)
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
@@ -483,4 +494,25 @@ func TestTurnFailsWhenItsWorkerDies(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.await(id, "the next turn", idle)
+}
+
+// A worker, and the agent in it, keep the environment they started with, so the next turn after a change of the proxy needs a new one.
+func TestNextTurnRunsWithTheNewProxy(t *testing.T) {
+	f := newFixture(t)
+	id := f.session("first")
+	f.await(id, "the first turn", idle)
+	before := f.workers()
+	cfg, err := f.cl.GetDaemonConfig(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Proxy.URL = "http://127.0.0.1:7890"
+	if _, err := f.cl.SetDaemonConfig(f.ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	f.send(id, "second")
+	f.await(id, "the second turn", func(a protocol.SessionSnapshot) bool { return idle(a) && strings.HasPrefix(a.LastAssistantText, "second pid") })
+	if after := f.workers(); len(before) != 1 || len(after) != 1 || before[0] == after[0] {
+		t.Fatalf("the worker must be a new one: %v then %v", before, after)
+	}
 }

@@ -55,7 +55,7 @@ func (m *MockProvider) runDemoVisual(ctx context.Context, req TurnRequest, sink 
 
 // callDemoTool calls one tool on an MCP server and returns its text.
 func callDemoTool(ctx context.Context, cwd string, cfg protocol.McpServerConfig, name string, args map[string]any) (string, error) {
-	cs, err := connectMCPServer(ctx, cwd, cfg)
+	cs, err := connectMCPServer(ctx, cwd, cfg, nil)
 	if err != nil {
 		return "", err
 	}

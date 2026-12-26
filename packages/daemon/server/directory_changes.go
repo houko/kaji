@@ -238,9 +238,24 @@ func (sh *structHasher) writeStringMap(m map[string]string, omitempty bool) {
 // hashing automatically falls back to reflection until the typed hasher is updated.
 var (
 	projectTypedFast   = reflect.TypeOf(protocol.Project{}).NumField() == 18
-	workspaceTypedFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 39
-	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 55
+	workspaceTypedFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 40
+	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 55 &&
+		reflect.TypeOf(protocol.SessionPersistenceHandle{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6 &&
+		reflect.TypeOf(protocol.SessionWaitingOn{}).NumField() == 3 &&
+		reflect.TypeOf(protocol.SessionRecap{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.RuleProposal{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.AutoCompactSetting{}).NumField() == 2 &&
+		reflect.TypeOf(protocol.PermissionRule{}).NumField() == 4 &&
+		reflect.TypeOf(protocol.LaterMessage{}).NumField() == 6
 )
+
+func (sh *structHasher) writeFloat64(f float64) {
+	if f == 0 {
+		f = 0
+	}
+	sh.writeUint64(math.Float64bits(f))
+}
 
 func (sh *structHasher) hashProject(p *protocol.Project) valueFingerprint {
 	sh.reset()
@@ -313,6 +328,7 @@ func (sh *structHasher) hashWorkspace(w *protocol.Workspace) valueFingerprint {
 	sh.writeString(w.OriginalWorkDir)
 	sh.writeString(w.ArenaStart)
 	sh.writeStringSlice(w.ArchivedSessionIDs, true)
+	sh.writeStringSlice(w.RepositoryWorktrees, true)
 	if w.WorktreeRemovalError == nil {
 		sh.writeByte(0)
 	} else {
@@ -374,13 +390,25 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 		sh.writeByte(0)
 	} else {
 		sh.writeByte(1)
-		sh.hashValue(reflect.ValueOf(a.Persistence).Elem(), false)
+		sh.writeString(a.Persistence.Provider)
+		sh.writeString(a.Persistence.ProviderSessionID)
+		sh.writeString(a.Persistence.NativeHandle)
+		if len(a.Persistence.Metadata) == 0 {
+			sh.writeByte(0)
+		} else {
+			sh.hashValue(reflect.ValueOf(&a.Persistence.Metadata).Elem(), true)
+		}
 	}
 	if a.Usage == nil {
 		sh.writeByte(0)
 	} else {
 		sh.writeByte(1)
-		sh.hashValue(reflect.ValueOf(a.Usage).Elem(), false)
+		sh.writeUint64(uint64(a.Usage.InputTokens))
+		sh.writeUint64(uint64(a.Usage.CachedInputTokens))
+		sh.writeUint64(uint64(a.Usage.OutputTokens))
+		sh.writeFloat64(a.Usage.TotalCostUSD)
+		sh.writeUint64(uint64(a.Usage.ContextWindowMaxTokens))
+		sh.writeUint64(uint64(a.Usage.ContextWindowUsed))
 	}
 	if len(a.Metrics) == 0 {
 		sh.writeByte(0)
@@ -429,7 +457,9 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 		sh.writeByte(0)
 	} else {
 		sh.writeByte(1)
-		sh.hashValue(reflect.ValueOf(a.WaitingOn).Elem(), false)
+		sh.writeStringSlice(a.WaitingOn.SessionIDs, true)
+		sh.writeUint64(uint64(a.WaitingOn.Subagents))
+		sh.writeString(a.WaitingOn.Lock)
 	}
 	if a.UsageLimit == nil {
 		sh.writeByte(0)
@@ -455,7 +485,10 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 		sh.writeByte(0)
 	} else {
 		sh.writeByte(1)
-		sh.hashValue(reflect.ValueOf(a.Recap).Elem(), false)
+		sh.writeString(a.Recap.Text)
+		sh.writeUint64(uint64(a.Recap.Epoch))
+		sh.writeUint64(uint64(a.Recap.Sequence))
+		sh.writeTime(a.Recap.CreatedAt)
 	}
 	sh.writeString(a.SideChatOf)
 	if a.MoveProposal == nil {
@@ -467,23 +500,54 @@ func (sh *structHasher) hashSessionSnapshot(a *protocol.SessionSnapshot) valueFi
 	if len(a.RuleProposals) == 0 {
 		sh.writeByte(0)
 	} else {
-		sh.hashValue(reflect.ValueOf(&a.RuleProposals).Elem(), true)
+		sh.writeByte(2)
+		sh.writeUint64(uint64(len(a.RuleProposals)))
+		for i := range a.RuleProposals {
+			rp := &a.RuleProposals[i]
+			sh.writeString(rp.ID)
+			sh.writeString(rp.Text)
+			sh.writeString(rp.Reason)
+			sh.writeTime(rp.CreatedAt)
+		}
 	}
 	if a.AutoCompact == nil {
 		sh.writeByte(0)
 	} else {
 		sh.writeByte(1)
-		sh.hashValue(reflect.ValueOf(a.AutoCompact).Elem(), false)
+		sh.writeBool(a.AutoCompact.Enabled)
+		sh.writeUint64(uint64(a.AutoCompact.ThresholdPercent))
 	}
 	if len(a.PermissionRules) == 0 {
 		sh.writeByte(0)
 	} else {
-		sh.hashValue(reflect.ValueOf(&a.PermissionRules).Elem(), true)
+		sh.writeByte(2)
+		sh.writeUint64(uint64(len(a.PermissionRules)))
+		for i := range a.PermissionRules {
+			pr := &a.PermissionRules[i]
+			sh.writeString(pr.ID)
+			sh.writeString(pr.Tool)
+			sh.writeString(pr.Command)
+			sh.writeBool(pr.Exact)
+		}
 	}
 	if len(a.LaterMessages) == 0 {
 		sh.writeByte(0)
 	} else {
-		sh.hashValue(reflect.ValueOf(&a.LaterMessages).Elem(), true)
+		sh.writeByte(2)
+		sh.writeUint64(uint64(len(a.LaterMessages)))
+		for i := range a.LaterMessages {
+			lm := &a.LaterMessages[i]
+			sh.writeString(lm.ID)
+			sh.writeString(lm.Text)
+			if len(lm.Attachments) == 0 {
+				sh.writeByte(0)
+			} else {
+				sh.hashValue(reflect.ValueOf(&lm.Attachments).Elem(), true)
+			}
+			sh.writeTime(lm.SendAt)
+			sh.writeTime(lm.CreatedAt)
+			sh.writeString(lm.Error)
+		}
 	}
 	sh.writeUint64(uint64(a.CompactionCount))
 	sh.writeBool(a.Muted)

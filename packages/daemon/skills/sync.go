@@ -244,8 +244,8 @@ func assertInsideSkill(root string, rels []string) error {
 	return nil
 }
 
-// syncSkill makes dst match the bundled skill: it writes changed files, deletes files the previous manifest recorded that are gone from the bundle and still unedited, and rewrites the manifest.
-func syncSkill(bundle fs.FS, name, dst string) error {
+// syncSkill makes dst match the bundled skill: it writes changed files, deletes files the previous manifest recorded that are gone from the bundle and still unedited, and rewrites the manifest. With modes the files can be run just when those of the bundle can; the bundle inside the program does not record that.
+func syncSkill(bundle fs.FS, name, dst string, modes bool) error {
 	want, err := hashBundleSkill(bundle, name)
 	if err != nil {
 		return err
@@ -263,22 +263,7 @@ func syncSkill(bundle fs.FS, name, dst string) error {
 	if err := assertInsideSkill(dst, rels); err != nil {
 		return err
 	}
-	for rel := range want {
-		src, err := fs.ReadFile(bundle, path.Join(name, rel))
-		if err != nil {
-			return err
-		}
-		target := filepath.Join(dst, filepath.FromSlash(rel))
-		if cur, err := os.ReadFile(target); err == nil && bytes.Equal(cur, src) {
-			continue
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-		if err := os.WriteFile(target, src, 0o644); err != nil {
-			return err
-		}
-	}
+	// What is gone goes first: a file whose name changed in case only is the same one on most disks.
 	if prev != nil {
 		var removed []string
 		for rel, sum := range prev.Files {
@@ -297,6 +282,32 @@ func syncSkill(bundle fs.FS, name, dst string) error {
 		}
 		pruneEmptyParents(dst, removed)
 	}
+	for rel := range want {
+		src, err := fs.ReadFile(bundle, path.Join(name, rel))
+		if err != nil {
+			return err
+		}
+		info, err := fs.Stat(bundle, path.Join(name, rel))
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, filepath.FromSlash(rel))
+		if cur, err := os.ReadFile(target); err == nil && bytes.Equal(cur, src) {
+			if err := setExecutable(target, info.Mode(), modes); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(target, src, 0o644); err != nil {
+			return err
+		}
+		if err := setExecutable(target, info.Mode(), modes); err != nil {
+			return err
+		}
+	}
 	manifest, err := json.MarshalIndent(managedManifest{Version: 1, Files: want}, "", "  ")
 	if err != nil {
 		return err
@@ -307,6 +318,21 @@ func syncSkill(bundle fs.FS, name, dst string) error {
 	}
 	defer invalidateInstalledSkillCache(dst)
 	return os.WriteFile(filepath.Join(dst, managedManifestName), manifest, 0o644)
+}
+
+// setExecutable makes the installed file at target one that can be run, or no longer one, as mode of its bundle says. Nothing happens unless modes is set.
+func setExecutable(target string, mode fs.FileMode, modes bool) error {
+	if !modes {
+		return nil
+	}
+	info, err := os.Stat(target)
+	if err != nil || (info.Mode()&0o111 != 0) == (mode&0o111 != 0) {
+		return err
+	}
+	if mode&0o111 != 0 {
+		return os.Chmod(target, 0o755)
+	}
+	return os.Chmod(target, 0o644)
 }
 
 func pruneEmptyParents(root string, rels []string) {

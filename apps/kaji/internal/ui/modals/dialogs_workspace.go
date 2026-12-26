@@ -1036,7 +1036,7 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 										if u.ContextWindowMaxTokens <= 0 {
 											return "0 / —"
 										}
-										return fmt.Sprintf("%d / %d tokens", u.ContextWindowUsed, u.ContextWindowMaxTokens)
+										return usageview.CompactTokens(int64(u.ContextWindowUsed)) + " / " + usageview.CompactTokens(int64(u.ContextWindowMaxTokens)) + " tokens"
 									}, 12, ui.Medium, colors.Text),
 									theme.Textf(func() string {
 										u := usageOf()
@@ -1077,10 +1077,10 @@ func contextWindowDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 					},
 					core.View{
 						Children: []core.Node{
-							metricRow(func() string { return locales.ContextInputTokens(cx) }, func() string { return fmt.Sprintf("%d", usageOf().InputTokens) }),
-							metricRow(func() string { return locales.ContextCachedTokens(cx) }, func() string { return fmt.Sprintf("%d", usageOf().CachedInputTokens) }),
-							metricRow(func() string { return locales.ContextOutputTokens(cx) }, func() string { return fmt.Sprintf("%d", usageOf().OutputTokens) }),
-							metricRow(func() string { return locales.ContextEstCost(cx) }, func() string { return fmt.Sprintf("$%.4f", usageOf().TotalCostUSD) }),
+							metricRow(func() string { return locales.ContextInputTokens(cx) }, func() string { return usageview.CompactTokens(int64(usageOf().InputTokens)) }),
+							metricRow(func() string { return locales.ContextCachedTokens(cx) }, func() string { return usageview.CompactTokens(int64(usageOf().CachedInputTokens)) }),
+							metricRow(func() string { return locales.ContextOutputTokens(cx) }, func() string { return usageview.CompactTokens(int64(usageOf().OutputTokens)) }),
+							metricRow(func() string { return locales.ContextEstCost(cx) }, func() string { return usageview.Spend(usageOf().TotalCostUSD) }),
 						},
 					},
 					usageview.AgentAccountUsage(cx, app, func() string {

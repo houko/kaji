@@ -2,8 +2,10 @@ package workspace
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
@@ -27,6 +29,22 @@ func translationOf(app *state.AppState, sessionID func() string, row func() prot
 		}
 		return row().Item.Text
 	}}
+}
+
+// translateArrivals translates the reply that ends a turn of conversation c, when Settings asks for that. Only the newest one counts, so opening an old conversation does not translate all of it. readable is what the view makes of a reply's text, nil for nothing.
+func translateArrivals(cx *core.Scope, c *sessionConversation, readable func(string) string) {
+	cx.Effect(func() {
+		if !c.app.TranslateReplies.Get() || !c.app.Translations.Available() || c.Running() {
+			return
+		}
+		row, ok := chatview.ClosingReply(c.Timeline.Get())
+		if !ok {
+			return
+		}
+		i18n.Language(cx)
+		r := translationOf(c.app, c.sessionID, func() protocol.TimelineRow { return row }, readable)
+		cx.Untrack(func() { c.app.Translations.Arrived(r.session(), r.item(), r.source()) })
+	})
 }
 
 // offered reports whether the reply can be translated: the host does it, and the session has finished writing.

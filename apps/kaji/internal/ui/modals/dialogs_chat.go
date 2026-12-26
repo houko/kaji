@@ -74,7 +74,7 @@ func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 									return core.View{
 										Style:     core.Style{Padding: core.All(8), CornerRadius: 6, BorderWidth: 1},
 										StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} },
-										Children:  []core.Node{core.Text{Content: "$ " + d.Command, Style: core.Style{FontFamily: ui.Mono, FontSize: 12}}},
+										Children:  []core.Node{core.Text{Content: "$ " + d.Command, Style: core.Style{FontFamily: app.CodeFamily(), FontSize: 12}}},
 									}
 								},
 							},
@@ -91,12 +91,13 @@ func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 												StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Border()} },
 												Children: []core.Node{
 													uidiff.View{
-														TestID:   "tool-detail-diff",
-														OldValue: func() string { return d.OldString },
-														NewValue: func() string { return d.NewString },
-														Unified:  true,
-														Language: lang,
-														Style:    core.Style{FlexGrow: 1},
+														TestID:     "tool-detail-diff",
+														OldValue:   func() string { return d.OldString },
+														NewValue:   func() string { return d.NewString },
+														Unified:    true,
+														Language:   lang,
+														FontFamily: app.CodeFamily(),
+														Style:      core.Style{FlexGrow: 1},
 													},
 												},
 											},
@@ -114,7 +115,7 @@ func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 											core.Scroll{
 												Style:     core.Style{MaxHeight: core.Pt(120), Padding: core.All(8), CornerRadius: 6, BorderWidth: 1},
 												StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} },
-												Children:  []core.Node{core.Text{Content: inputJSON, Style: core.Style{FontFamily: ui.Mono, FontSize: 11.5}}},
+												Children:  []core.Node{core.Text{Content: inputJSON, Style: core.Style{FontFamily: app.CodeFamily(), FontSize: 11.5}}},
 											},
 										},
 									}
@@ -145,7 +146,7 @@ func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 											core.Scroll{
 												Style:     core.Style{MaxHeight: core.Pt(180), Padding: core.All(8), CornerRadius: 6, BorderWidth: 1},
 												StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} },
-												Children:  []core.Node{core.Text{Content: d.Output, Style: core.Style{FontFamily: ui.Mono, FontSize: 11.5}}},
+												Children:  []core.Node{core.Text{Content: d.Output, Style: core.Style{FontFamily: app.CodeFamily(), FontSize: 11.5}}},
 											},
 										},
 									}

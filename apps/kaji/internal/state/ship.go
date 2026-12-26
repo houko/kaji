@@ -24,7 +24,7 @@ type ShipStepKind string
 const (
 	// ShipNone is no step: the checkout is not a git repository.
 	ShipNone ShipStepKind = ""
-	// ShipApprove and ShipAnswer focus the session's pending permission request or question.
+	// ShipApprove and ShipAnswer focus the card of the session's pending permission request or question.
 	ShipApprove ShipStepKind = "approve"
 	ShipAnswer  ShipStepKind = "answer"
 	ShipStop    ShipStepKind = "stop"
@@ -92,6 +92,11 @@ type ShipStep struct {
 
 // Disabled reports whether the step cannot run now.
 func (s ShipStep) Disabled() bool { return s.DisabledReason != ShipBlockNone }
+
+// AboutSession reports whether the step answers or stops the selected session, which has its own place for that, instead of delivering its work.
+func (s ShipStep) AboutSession() bool {
+	return s.Kind == ShipApprove || s.Kind == ShipAnswer || s.Kind == ShipStop
+}
 
 // ReasonText is the visible text of DisabledReason in the language of m, "" for a step that can run and for ShipBlockUnread.
 func (s ShipStep) ReasonText(m locales.Messages) string {

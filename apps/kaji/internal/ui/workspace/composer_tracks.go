@@ -915,7 +915,7 @@ func subagentTranscriptDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Children: []core.Node{
 											core.EachFunc(rows, func(r protocol.TimelineRow) int64 { return r.Sequence }, equalTimelineRow,
 												func(cx *core.Scope, item func() protocol.TimelineRow, _ func() int) core.Node {
-													return subagentTimelineRow(cx, item)
+													return subagentTimelineRow(cx, app, item)
 												}),
 										},
 									},
@@ -930,7 +930,7 @@ func subagentTranscriptDialog(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 // subagentTimelineRow renders one entry of a subagent transcript without the parent-only actions (fork, rewind) of the main timeline.
-func subagentTimelineRow(cx *core.Scope, item func() protocol.TimelineRow) core.Node {
+func subagentTimelineRow(cx *core.Scope, app *state.AppState, item func() protocol.TimelineRow) core.Node {
 	colors := ui.ColorsOf(cx)
 	switch item().Item.Type {
 	case protocol.TimelineReasoning:
@@ -955,6 +955,7 @@ func subagentTimelineRow(cx *core.Scope, item func() protocol.TimelineRow) core.
 	default:
 		return ui.TextView{
 			MarkdownFunc: func() string { return item().Item.Text },
+			StyleOf:      theme.CodeText(app),
 			Options:      textview.Options{},
 			Selectable:   true,
 		}

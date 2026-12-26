@@ -48,6 +48,10 @@ type RemoteDesktopState struct {
 	Cursor    *core.Signal[core.Point]
 	// InputError is the last input the host could not apply, as a missing Accessibility grant.
 	InputError *core.Signal[string]
+	// Fit shows the host's window in front alone, in the shape of ViewSize, rather than the whole display.
+	Fit *core.Signal[bool]
+	// ViewSize is the room the view has for the picture.
+	ViewSize *core.Signal[core.Size]
 	// Drag makes a one-finger drag hold the left button rather than scroll.
 	Drag *core.Signal[bool]
 	// Sessions are the clients controlling the active host now.
@@ -93,6 +97,8 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 		FrameSize:  core.NewSignal(cx, core.Size{}),
 		Cursor:     core.NewSignal(cx, core.Point{X: -1, Y: -1}),
 		InputError: core.NewSignal(cx, ""),
+		Fit:        core.NewSignal(cx, false),
+		ViewSize:   core.NewSignal(cx, core.Size{}),
 		Drag:       core.NewSignal(cx, false),
 		Sessions:   core.NewSignalFunc(cx, []protocol.RemoteDesktopSession(nil), nil),
 
@@ -107,6 +113,25 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 func (r *RemoteDesktopState) Supported() bool {
 	cl := r.app.Client()
 	return cl != nil && cl.ServerInfo().Features.RemoteDesktop
+}
+
+// CanFit reports whether the active host can show the window in front in the shape of this screen. An attached device has no windows.
+func (r *RemoteDesktopState) CanFit() bool {
+	cl := r.app.Client()
+	return cl != nil && cl.ServerInfo().Features.RemoteDesktopFit && !protocol.RemoteDisplay{ID: r.DisplayID.Get()}.IsDevice()
+}
+
+// SetFit shows the window in front in the shape of this screen, or the whole display again.
+func (r *RemoteDesktopState) SetFit(on bool) {
+	r.Fit.Set(on)
+	r.Start()
+}
+
+// Refit gives the window the shape of this screen again, as after the phone was turned.
+func (r *RemoteDesktopState) Refit() {
+	if r.Fit.GetUntracked() && r.Phase.GetUntracked() == RemoteDesktopLive {
+		r.Start()
+	}
 }
 
 // RefreshStatus loads the active host's status.
@@ -215,6 +240,7 @@ func (r *RemoteDesktopState) Show() {
 
 // Close stops the stream and closes the view.
 func (r *RemoteDesktopState) Close() {
+	r.Fit.Set(false)
 	r.Stop()
 	r.Open.Set(false)
 }
@@ -243,6 +269,9 @@ func (r *RemoteDesktopState) ShowsDevice() bool {
 func (r *RemoteDesktopState) ShowDisplay(id int) {
 	was := r.ShowsDevice()
 	r.DisplayID.Set(id)
+	if r.ShowsDevice() {
+		r.Fit.Set(false)
+	}
 	if is := r.ShowsDevice(); is != was {
 		r.Drag.Set(is)
 	}
@@ -260,8 +289,8 @@ func (r *RemoteDesktopState) Start() {
 	r.Phase.Set(RemoteDesktopStarting)
 	r.EndReason.Set("")
 	r.InputError.Set("")
-	// A video session shows the host's own displays only.
-	if r.canVideo(cl) && !r.ShowsDevice() {
+	// A video session shows the host's own displays only, and each whole.
+	if r.canVideo(cl) && !r.ShowsDevice() && !r.Fit.GetUntracked() {
 		r.startVideo(cl)
 		return
 	}
@@ -275,13 +304,24 @@ func (r *RemoteDesktopState) startFrames(cl *client.Client) {
 	inputs := make(chan protocol.RemoteDesktopInput, 256)
 	r.inputs = inputs
 	req := protocol.RemoteDesktopStartRequest{DisplayID: r.DisplayID.GetUntracked(), MaxWidth: remoteFrameMaxSide, MaxHeight: remoteFrameMaxSide, Quality: 70}
+	fit := r.Fit.GetUntracked()
+	if fit {
+		size := r.ViewSize.GetUntracked()
+		req.FitWidth, req.FitHeight = int(size.Width), int(size.Height)
+	}
 	go func() {
 		sctx, scancel := context.WithTimeout(ctx, 20*time.Second)
 		stream, err := cl.StartRemoteDesktop(sctx, req)
 		scancel()
 		if err != nil {
 			r.app.Scope.Post(func() {
-				if r.cancel != nil && ctx.Err() == nil {
+				switch {
+				case r.cancel == nil || ctx.Err() != nil:
+				case fit:
+					// The whole display is still there to see.
+					r.app.NotifyError(err.Error())
+					r.SetFit(false)
+				default:
 					r.fail(err)
 				}
 			})

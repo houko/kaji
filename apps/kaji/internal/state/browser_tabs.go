@@ -37,6 +37,8 @@ type BrowserTab struct {
 	ViewportW int
 	ViewportH int
 	BySession bool
+	// Profile is the browser profile whose sign-ins the page has, "" for the default one.
+	Profile string
 	// HostID is the computer whose servers the tab has shown through a forward. Away says that the app is connected to another one, so the tab has no web view.
 	HostID string
 	Away   bool
@@ -72,6 +74,9 @@ type BrowserState struct {
 	Tabs *core.Signal[[]BrowserTab]
 	// Active maps a workspace ID to its shown tab.
 	Active *core.Signal[map[string]string]
+	// Downloads are what pages gave to keep since the app started, the newest first.
+	Downloads *core.Signal[[]BrowserDownload]
+	profiles  *core.Persisted[[]BrowserProfile]
 	// closed are the pages of the tabs the user closed, the last one at the end, for ReopenTab.
 	closed *core.Signal[[]closedTab]
 	// Console maps a tab ID to what its page says about its console.
@@ -80,13 +85,19 @@ type BrowserState struct {
 	HostLabel  string
 	instanceID string
 
+	// uses maps a session ID to the tab it works in during its turn.
+	uses *core.Signal[map[string]browserUse]
+
 	// Touched only on the UI goroutine.
 	seq     int
+	keepers int // views that keep the pages running (KeepPages)
 	refs    map[string]*core.Ref
 	waiters map[string][]chan core.WebNavigation
 	// forwards maps a tab ID to what its web view reaches another computer's servers through.
 	forwards map[string][]shownForward
 	host     string // the computer of the last hostChanged
+	// given counts the files each tab's pages gave since the user was last asked.
+	given map[string]int
 
 	refStore browserauto.RefStore
 	tabLocks sync.Map // tab ID -> *sync.Mutex
@@ -108,18 +119,28 @@ func newBrowserState(s *AppState) *BrowserState {
 	}
 	host = strings.TrimSuffix(host, ".local")
 	instance := uuid.NewString()
-	return &BrowserState{
+	b := &BrowserState{
 		app:        s,
 		Tabs:       core.NewSignalFunc(s.Scope, []BrowserTab{}, nil),
 		closed:     core.NewSignalFunc(s.Scope, []closedTab(nil), nil),
 		Active:     core.NewSignalFunc(s.Scope, map[string]string{}, nil),
+		profiles:   core.NewPersisted(s.Scope, "kaji.browserProfiles", []BrowserProfile{}, core.PersistOptions{}),
+		Downloads:  core.NewSignalFunc(s.Scope, []BrowserDownload{}, nil),
 		Console:    core.NewSignalFunc(s.Scope, map[string]BrowserConsole{}, nil),
+		uses:       core.NewSignalFunc(s.Scope, map[string]browserUse{}, nil),
 		HostLabel:  fmt.Sprintf("%s · Kaji (%s)", host, instance[:4]),
 		instanceID: instance,
 		refs:       map[string]*core.Ref{},
 		waiters:    map[string][]chan core.WebNavigation{},
 		forwards:   map[string][]shownForward{},
+		given:      map[string]int{},
 	}
+	if !b.KeepsDownloads() {
+		// Nothing leads to the files of the last run any more.
+		_ = os.RemoveAll(b.ownDownloads())
+	}
+	b.eraseLeftProfiles()
+	return b
 }
 
 // browserTabCommands run without a web view; the rest need the browser pane mounted.
@@ -171,8 +192,13 @@ func (b *BrowserState) Tab(id string) (BrowserTab, bool) {
 	return BrowserTab{}, false
 }
 
-// OpenTab adds a tab to a workspace and returns it; activate also shows it.
+// OpenTab adds a tab of the default profile to a workspace and returns it; activate also shows it.
 func (b *BrowserState) OpenTab(workspaceID, rawURL string, activate, bySession bool) BrowserTab {
+	return b.OpenTabIn("", workspaceID, rawURL, activate, bySession)
+}
+
+// OpenTabIn is OpenTab for a profile.
+func (b *BrowserState) OpenTabIn(profile, workspaceID, rawURL string, activate, bySession bool) BrowserTab {
 	b.seq++
 	t := BrowserTab{
 		ID:          uuid.NewString(),
@@ -180,6 +206,7 @@ func (b *BrowserState) OpenTab(workspaceID, rawURL string, activate, bySession b
 		Seq:         b.seq,
 		URL:         rawURL,
 		BySession:   bySession,
+		Profile:     profile,
 	}
 	t.SourceURL, t.HostID = b.source(t.ID, rawURL)
 	t.Loading = t.SourceURL != ""
@@ -238,7 +265,7 @@ func (b *BrowserState) ReopenTab() bool {
 	}
 	c := closed[i]
 	b.closed.Set(slices.Delete(slices.Clone(closed), i, i+1))
-	t := BrowserTab{ID: uuid.NewString(), WorkspaceID: ws, Seq: c.tab.Seq, SourceURL: c.tab.URL, URL: c.tab.URL, Title: c.tab.Title, BySession: c.tab.BySession, Loading: true, ViewportW: c.tab.ViewportW, ViewportH: c.tab.ViewportH}
+	t := BrowserTab{ID: uuid.NewString(), WorkspaceID: ws, Seq: c.tab.Seq, SourceURL: c.tab.URL, URL: c.tab.URL, Title: c.tab.Title, BySession: c.tab.BySession, Profile: c.tab.Profile, Loading: true, ViewportW: c.tab.ViewportW, ViewportH: c.tab.ViewportH}
 	b.Tabs.Update(func(list []BrowserTab) []BrowserTab {
 		return slices.Insert(slices.Clone(list), min(c.at, len(list)), t)
 	})
@@ -265,6 +292,7 @@ func (b *BrowserState) removeTab(id string) {
 	b.dropConsole(id)
 	b.refStore.Clear(id)
 	b.tabLocks.Delete(id)
+	delete(b.given, id)
 	if b.Active.GetUntracked()[tab.WorkspaceID] == id {
 		next := ""
 		for _, t := range b.Tabs.GetUntracked() {
@@ -427,6 +455,7 @@ func (b *BrowserState) handleAutomation(req protocol.BrowserAutomationRequest) {
 			return
 		}
 		t := b.OpenTab(ws, cmd.URL, false, true)
+		b.noteUse(req.SessionID, t.ID)
 		b.reply(protocol.BrowserSuccess(req.RequestID, protocol.BrowserAutomationResult{Command: cmd.Command, BrowserID: t.ID, WorkspaceID: ws, URL: t.URL}))
 		return
 	}
@@ -435,6 +464,9 @@ func (b *BrowserState) handleAutomation(req protocol.BrowserAutomationRequest) {
 	if !ok || (req.WorkspaceID != "" && tab.WorkspaceID != req.WorkspaceID) {
 		fail(protocol.BrowserErrTabNotFound, "No browser tab found for ID: "+cmd.BrowserID, false)
 		return
+	}
+	if cmd.Command != protocol.BrowserCmdCloseTab {
+		b.noteUse(req.SessionID, tab.ID)
 	}
 	switch cmd.Command {
 	case protocol.BrowserCmdCloseTab:
@@ -446,7 +478,7 @@ func (b *BrowserState) handleAutomation(req protocol.BrowserAutomationRequest) {
 		b.reply(protocol.BrowserSuccess(req.RequestID, protocol.BrowserAutomationResult{Command: cmd.Command, BrowserID: tab.ID, Width: cmd.Width, Height: cmd.Height}))
 		return
 	}
-	if b.refs[tab.ID] == nil {
+	if b.refs[tab.ID] == nil && !b.runsUnseen() {
 		b.revealBrowserPane(tab)
 	}
 	go b.runPageCommand(req)
@@ -1029,9 +1061,9 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 
 // screenshot has the tab's web view render its viewport or, for a full-page capture, its whole document, cropped from the bottom to the screenshot size limit. Where the target cannot render a page, it captures the shown view's pixels instead, scrolling through the page and stitching the frames for a full-page capture.
 func (b *BrowserState) screenshot(id string, fullPage bool) ([]byte, int, int, bool, error) {
-	// Windows renders only a shown web view, and the pixels the fallback captures are the shown view's: bring the tab to the front of its workspace first.
+	// WebKit on a Mac renders a page that is not on screen. Windows renders only a shown web view, and the pixels the fallback captures are the shown view's: bring the tab to the front of its workspace first.
 	if shown, _ := onUI(b, time.Second, func() bool {
-		if b.isShown(id) {
+		if b.isShown(id) || b.app.Scope.Env().OS() == core.OSMacOS && b.runsUnseen() {
 			return true
 		}
 		if tab, ok := b.Tab(id); ok && tab.WorkspaceID == b.app.SelectedWorkspaceID.GetUntracked() {

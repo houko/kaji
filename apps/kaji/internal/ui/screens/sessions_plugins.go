@@ -299,7 +299,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 							},
 						},
 					}),
-					settingItem(cx, app, "plugins.enabled", motion.FormRow{
+					hostValues{app, []core.Node{settingItem(cx, app, "plugins.enabled", motion.FormRow{
 						TitleFunc:  func() string { return locales.PluginsGlobalTitle(cx) },
 						DetailFunc: func() string { return locales.PluginsGlobalDetail(cx) },
 						Control: motion.Switch{
@@ -308,7 +308,7 @@ func settingsPlugins(cx *core.Scope, app *state.AppState) core.Node {
 							Checked:   globalOn,
 							OnChange:  setGlobal,
 						},
-					}),
+					})}},
 				},
 			},
 			core.Show{

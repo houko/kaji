@@ -25,6 +25,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 	conversation := newSessionConversation(cx, app, sessionID, convState)
 	conversation.reading.follow(cx, "split", func() bool { return app.ActiveNav.Get() == state.NavWorkspace })
 	conversation.followPromptKeys(cx, state.ChatPaneSplit)
+	translateArrivals(cx, conversation, nil)
 	composerFocused := core.NewSignal(cx, false)
 	editor := &core.Ref{}
 	focusJoinedDraft(cx, app, state.ChatPaneSplit, editor, app.SplitDraft.Get)
@@ -134,7 +135,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			},
-			conversation.Viewport(cx, "session-split-conversation", 640, func(cx *core.Scope) core.Node {
+			conversation.Viewport(cx, "session-split-conversation", app.Chat.ColumnWidth(640), func(cx *core.Scope) core.Node {
 				return core.View{
 					Style:    core.Style{Padding: core.Symmetric(16, 16)},
 					Children: []core.Node{theme.Textf(func() string { return locales.SessionSplitEmpty(cx) }, 12.5, ui.Regular, colors.Muted)},
@@ -147,7 +148,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 					goalChip(cx, app, sessionID),
 					shipChip(cx, app, sessionID),
 					core.View{
-						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(640)},
+						Style: core.Style{Width: core.Pct(100), MaxWidth: app.Chat.MaxWidth(640)},
 						// Focus anywhere in the composer makes the split the focused chat pane; the composer shortcuts follow its editor's focus, as in chatPane.
 						OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneSplit) },
 						Children: []core.Node{

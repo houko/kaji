@@ -23,33 +23,50 @@ import (
 // Release publishes each build as the next official release of Kaji, with the files that backend-release.yml gives one. Until the build worked on the nodes it is a prerelease, which no updater, installer or website takes for the latest release.
 type Release struct {
 	*gitHub
-	key    backendrelease.SigningKey
+	// key is nil when the releases are not signed. Daemons then do not update themselves to them.
+	key    *backendrelease.SigningKey
 	source Source
 }
 
 // Bind makes the builds of source releases, and lets the target take the scripts of the release workflow from it.
 func (t *Release) Bind(source *Source) {
-	source.Key = &t.key
+	source.Release, source.Key = true, t.key
 	t.source = *source
 }
 
 // releaseMark starts the notes of a release from a rollout. Only drafts that have it are ever removed.
 const releaseMark = "Built and tested by `kaji rollout`"
 
-func newRelease(source string) (*Release, error) {
+// Signed reports whether daemons update themselves to the releases.
+func (t *Release) Signed() bool { return t.key != nil }
+
+// isOfficial reports whether source is the repository whose releases are those of Kaji.
+func isOfficial(source string) bool {
 	repo, err := repository.Parse(source)
-	if err != nil || !strings.EqualFold(repo.Host+"/"+repo.Owner+"/"+repo.Name, gitHubHost+"/"+backendrelease.Repository) {
+	return err == nil && strings.EqualFold(repo.Host+"/"+repo.Owner+"/"+repo.Name, gitHubHost+"/"+backendrelease.Repository)
+}
+
+// newRelease returns the target for the repository source. Without needKey the releases are signed only when there is a key.
+func newRelease(source string, needKey bool) (*Release, error) {
+	if !isOfficial(source) {
 		return nil, fmt.Errorf("daemons update themselves only from the releases of %s, so the rollout target release has to follow that repository and not %s", backendrelease.Repository, source)
 	}
 	if !slices.Contains(releasePlatforms, hostPlatform) {
-		return nil, errors.New("the rollout target release needs a Mac or a Linux computer, which tries out the build")
+		return nil, errors.New("a release of Kaji needs a Mac or a Linux computer, which tries out the build")
 	}
 	for _, tool := range []string{"bash", "gh"} {
 		if _, err := exec.LookPath(tool); err != nil {
-			return nil, fmt.Errorf("the rollout target release needs %s: %w", tool, err)
+			return nil, fmt.Errorf("a release of Kaji needs %s: %w", tool, err)
 		}
 	}
+	gh, err := newGitHub(protocol.RolloutGitHubConfig{}, source)
+	if err != nil {
+		return nil, err
+	}
 	secret := os.Getenv(backendrelease.KeyVariable)
+	if secret == "" && !needKey {
+		return &Release{gitHub: gh}, nil
+	}
 	if secret == "" {
 		return nil, fmt.Errorf("the rollout target release needs the key that signs releases: set %s to it", backendrelease.KeyVariable)
 	}
@@ -61,11 +78,7 @@ func newRelease(source string) (*Release, error) {
 	if err != nil {
 		return nil, err
 	}
-	gh, err := newGitHub(protocol.RolloutGitHubConfig{}, source)
-	if err != nil {
-		return nil, err
-	}
-	return &Release{gitHub: gh, key: key}, nil
+	return &Release{gitHub: gh, key: &key}, nil
 }
 
 func (b Build) releaseTag() string { return "v" + b.Version }
@@ -111,7 +124,7 @@ func (t *Release) publish(ctx context.Context, b Build) (*github.RepositoryRelea
 		}
 	}
 
-	dir, err := os.MkdirTemp(filepath.Dir(b.Index), ".carried-")
+	dir, err := os.MkdirTemp(filepath.Dir(b.Binaries[hostPlatform].Path), ".carried-")
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +133,10 @@ func (t *Release) publish(ctx context.Context, b Build) (*github.RepositoryRelea
 	if err != nil {
 		return nil, err
 	}
-	files := map[string]string{backendrelease.Index: b.Index}
+	files := map[string]string{}
+	if b.Index != "" {
+		files[backendrelease.Index] = b.Index
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -132,6 +148,9 @@ func (t *Release) publish(ctx context.Context, b Build) (*github.RepositoryRelea
 		files[fileName(platform)] = bin.Path
 	}
 	notes := releaseMark + " on a developer's computer. The commands for macOS are not signed with a Developer ID."
+	if b.Index == "" {
+		notes += " This release is not signed for automatic updates, so daemons do not update themselves to it."
+	}
 	if carried != "" {
 		notes += " These desktop installers are of an earlier version, as this release did not build them: " + strings.ReplaceAll(carried, "\n", ", ") + "."
 	}
