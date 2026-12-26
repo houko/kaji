@@ -220,9 +220,16 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 							return core.View{
 								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Padding: core.Symmetric(4, 8)},
 								Children: []core.Node{
-									core.Each(app.PendingAttachments.Get, state.AttachmentKey,
+									// Files of one name have one path in every workspace, so the key says whose draft the picture is in.
+									core.Each(app.PendingAttachments.Get, func(a protocol.SessionAttachment) string {
+										return app.Chat.ActiveDraftKey() + " " + state.AttachmentKey(a)
+									},
 										func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
-											return ComposerAttachmentChip(cx, item(), func() { app.MarkUpComposerPicture(item()) }, func() { app.RemovePendingAttachment(item()) })
+											cwd := ""
+											if ws := core.Untracked(cx, app.SelectedWorkspace); ws != nil {
+												cwd = ws.Cwd
+											}
+											return ComposerAttachmentChip(cx, app, cwd, item(), func() { app.MarkUpComposerPicture(item()) }, func() { app.RemovePendingAttachment(item()) })
 										}),
 									uploadChips(app, app.Chat.Uploads),
 								},

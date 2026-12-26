@@ -67,3 +67,30 @@ func TestLimitSettings(t *testing.T) {
 		t.Fatal("UpdateConfig accepted a negative cost cap")
 	}
 }
+
+func TestHostLabelAndTaintSettings(t *testing.T) {
+	mgr, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, value := range map[string]any{"placement.labels": map[string]any{"gpu": "yes"}, "placement.taints": []any{"ci", "team=web"}, "placement.max_sessions": 4} {
+		if _, err := mgr.SetConfigValue(key, value); err != nil {
+			t.Fatalf("set %s: %v", key, err)
+		}
+	}
+	cfg, err := mgr.Reload()
+	if err != nil || protocol.FormatHostLabels(cfg.Placement.Labels) != "gpu=yes" || len(cfg.Placement.Taints) != 2 || cfg.Placement.MaxSessions != 4 {
+		t.Fatalf("reloaded %+v, %v", cfg.Placement, err)
+	}
+	for key, bad := range map[string]any{"placement.labels": map[string]any{"a b": "c"}, "placement.taints": []any{"=x"}} {
+		if _, err := mgr.SetConfigValue(key, bad); err == nil {
+			t.Errorf("accepted %s %v", key, bad)
+		}
+		if _, err := mgr.UnsetConfigValue(key); err != nil {
+			t.Errorf("unset %s: %v", key, err)
+		}
+	}
+	if p := mgr.Config().Placement; len(p.Labels)+len(p.Taints) != 0 || p.MaxSessions != 4 {
+		t.Errorf("after unset: %+v", p)
+	}
+}

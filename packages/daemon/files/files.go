@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -296,6 +297,39 @@ func (s *Service) ReadBytes(root, rel string) ([]byte, error) {
 		return nil, errors.New("file exceeds 16 MiB transfer limit")
 	}
 	return os.ReadFile(full)
+}
+
+// ReadRange reads up to length bytes of a file within root from offset on, at most one download's worth, and returns the size of the whole file with them.
+func (s *Service) ReadRange(root, rel string, offset, length int64) (data []byte, size int64, err error) {
+	if offset < 0 || length <= 0 || length > protocol.MaxFileDownloadBytes {
+		return nil, 0, errors.New("the range of the file is invalid")
+	}
+	full, err := resolveSafe(root, rel)
+	if err != nil {
+		return nil, 0, err
+	}
+	info, err := os.Stat(full)
+	if err != nil {
+		return nil, 0, err
+	}
+	// Opening a pipe would wait for its other end.
+	if !info.Mode().IsRegular() {
+		return nil, 0, errors.New("only a file can be read in parts")
+	}
+	f, err := os.Open(full)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer f.Close()
+	if info, err = f.Stat(); err != nil {
+		return nil, 0, err
+	}
+	data = make([]byte, min(length, max(info.Size()-offset, 0)))
+	n, err := f.ReadAt(data, offset)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, 0, err
+	}
+	return data[:n], info.Size(), nil
 }
 
 // Delete removes a file, or a folder with everything in it. The workspace root itself is refused, and an entry that is not there is an error rather than a success.

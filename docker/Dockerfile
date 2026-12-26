@@ -38,8 +38,12 @@ COPY --parents **/go.mod **/go.sum ./
 RUN cd apps/cli && go mod download
 COPY . .
 COPY --from=web /webui ./apps/cli/webui
-RUN cd apps/cli && CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -trimpath -tags webui -ldflags="-s -w" -o /out/kaji .
+# The image carries the version of a local build, as `make cli` gives it.
+RUN set -eux; \
+    version=$(.github/scripts/dev-version.sh); \
+    cd apps/cli; \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
+    go build -trimpath -tags webui -ldflags="-s -w -X github.com/yldm-ai/kaji/packages/daemon/server.Version=$version" -o /out/kaji .
 
 FROM ${BASE_IMAGE}
 

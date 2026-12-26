@@ -93,10 +93,14 @@ type ServerFeatures struct {
 	AgentWorker bool `json:"sessionWorker,omitempty"`
 	// Placement means the daemon reports its load and follows CreateWorkspaceRequest.Placement.
 	Placement bool `json:"placement,omitempty"`
+	// HostRules means the daemon keeps labels and taints in its placement config and follows the HostRules of a PlacementRequest, which an older daemon would ignore.
+	HostRules bool `json:"hostRules,omitempty"`
 	// CloudNodes advertises the cloud.* requests.
 	CloudNodes bool `json:"cloudNodes,omitempty"`
 	// ControlCenter advertises the control.* requests.
 	ControlCenter bool `json:"controlCenter,omitempty"`
+	// ControlPages advertises control.pages.request and control.link.create.request.
+	ControlPages bool `json:"controlPages,omitempty"`
 	// RemoteDesktop advertises the remote_desktop.* requests and frames.
 	RemoteDesktop bool `json:"remoteDesktop,omitempty"`
 	// RemoteDesktopVideo advertises remote_desktop.video.request and the remote_desktop_video_hello socket.
@@ -107,6 +111,8 @@ type ServerFeatures struct {
 	Kiln bool `json:"kiln,omitempty"`
 	// GoogleWork advertises the googlework.* OAuth and Google Workspace RPCs.
 	GoogleWork bool `json:"googleWork,omitempty"`
+	// ProjectImport advertises project.import, project.sync and the github.* sign-in requests.
+	ProjectImport bool `json:"projectImport,omitempty"`
 	// DemoWorkspace advertises workspace.create_demo.request.
 	DemoWorkspace bool `json:"demoWorkspace,omitempty"`
 	// GitHost advertises the git_host.* requests, which a full Git view of a checkout runs on.
@@ -117,12 +123,16 @@ type ServerFeatures struct {
 	SaveFileData bool `json:"saveFileData,omitempty"`
 	// Deploy advertises the deploy.* requests.
 	Deploy bool `json:"deploy,omitempty"`
+	// FileRanges advertises downloads of a part of a file (FileBeginMeta.Length).
+	FileRanges bool `json:"fileRanges,omitempty"`
 	// IdempotentSteer means a repeated SteerSessionRequest.ClientMessageID is not delivered again.
 	IdempotentSteer bool `json:"idempotentSteer,omitempty"`
 	// FileQuotes means the daemon gives the session the text of an AttachmentFileQuote.
 	FileQuotes bool `json:"fileQuotes,omitempty"`
 	// ImprovePrompts advertises session.metadata.improve_prompt.request.
 	ImprovePrompts bool `json:"improvePrompts,omitempty"`
+	// SwarmStatus advertises swarm.status.request and swarm.events.request.
+	SwarmStatus bool `json:"swarmStatus,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.

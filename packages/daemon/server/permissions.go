@@ -101,6 +101,9 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgProviderSubagentTimelineReq: reqReadOrHub,
 	protocol.MsgProviderSubagentsDismissReq: reqWorkspaceWrite,
 	protocol.MsgSessionDetachReq:            reqWorkspaceWrite,
+	// Swarms show titles and errors of sessions, so whoever lists sessions reads them.
+	protocol.MsgSwarmStatusReq:              reqReadOrHub,
+	protocol.MsgSwarmEventsReq:              reqReadOrHub,
 	protocol.MsgArchiveFinishedSubagentsReq: reqWriteOrHub,
 
 	// Profiles, skills, providers
@@ -163,6 +166,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgCheckoutDiffRankReq:       reqWorkspaceRead, // reads paths and stats; the metadata model it may ask runs read-only
 	protocol.MsgCheckoutCommitsReq:        reqWorkspaceRead,
 	protocol.MsgCheckoutBranchesReq:       reqWorkspaceRead,
+	protocol.MsgFolderRepositoriesReq:     reqWorkspaceRead,
 	protocol.MsgCheckoutSwitchReq:         reqWorkspaceWrite,
 	protocol.MsgCheckoutStageReq:          reqWorkspaceWrite,
 	protocol.MsgCheckoutUnstageReq:        reqWorkspaceWrite,
@@ -450,6 +454,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgControlStatusReq:                reqDaemonRead,
 	protocol.MsgControlTaskRegisterReq:          reqWorkspaceManage,
 	protocol.MsgControlDigestReq:                reqDaemonRead,
+	protocol.MsgControlPagesReq:                 reqDaemonRead,
+	protocol.MsgControlLinkCreateReq:            reqAccessManage,
 	protocol.MsgClusterActionReq:                reqDaemonManage,
 	protocol.MsgDaemonPrepareRestartReq:         reqDaemonManage,
 	protocol.MsgDaemonPrepareRestartCancelReq:   reqDaemonManage,
@@ -542,6 +548,15 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgGoogleWorkMailDraftReq:     reqWorkspaceWrite,
 	protocol.MsgGoogleWorkMailReviewReq:    reqWorkspaceRead,
 	protocol.MsgGoogleWorkMailSendReq:      reqWorkspaceWrite,
+
+	// Project import and the daemon's GitHub sign-in
+	protocol.MsgGitHubStatusReq:        reqWorkspaceRead,
+	protocol.MsgGitHubConnectStartReq:  reqDaemonManage,
+	protocol.MsgGitHubConnectCancelReq: reqDaemonManage,
+	protocol.MsgGitHubDisconnectReq:    reqDaemonManage,
+	protocol.MsgGitHubRepoListReq:      reqWorkspaceRead,
+	protocol.MsgProjectImportReq:       reqWorkspaceManage,
+	protocol.MsgProjectSyncReq:         reqWorkspaceManage,
 }
 
 var outboundPermissions = map[string]permissionRequirement{
