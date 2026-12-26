@@ -125,6 +125,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgACPCatalogAddReq:            reqDaemonManage,
 	protocol.MsgListCommandsReq:             reqDaemonRead,
 	protocol.MsgUsageSnapshotReq:            reqDaemonRead,
+	protocol.MsgUsageHistoryReq:             reqDaemonRead,
 
 	// Forge, git, worktrees, checkout
 	protocol.MsgForgePRListReq:            reqWorkspaceRead,

@@ -367,6 +367,9 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateRestacks(); err != nil {
 		return err
 	}
+	if err := s.migrateUsageRecords(); err != nil {
+		return err
+	}
 	if err := s.migrateBoards(); err != nil {
 		return err
 	}

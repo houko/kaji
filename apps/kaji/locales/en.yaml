@@ -1114,6 +1114,34 @@ usageNoSources:
   message: No usage sources enabled. Enable usage plugins in Plugins.
 usageTabQuotas:
   message: "Quotas"
+usageTabHistory:
+  message: "History"
+usageHistoryTokens:
+  message: "Tokens"
+usageHistoryCached:
+  message: "Cached input"
+usageHistoryOutput:
+  message: "Output"
+usageHistoryTurns:
+  message: "Turns"
+usageHistorySpend:
+  message: "Spend"
+usageHistoryModels:
+  message: "Models"
+usageHistoryProjects:
+  message: "Projects"
+usageHistoryDays:
+  message: "{count, plural, one {# day} other {# days}}"
+usageHistoryEmpty:
+  message: "No turn ended in these days."
+usageHistoryNoProject:
+  message: "No project"
+usageHistoryDefaultModel:
+  message: "Default model"
+usageHistoryNeedsUpdate:
+  message: "Update this host to see its usage history."
+usageHistorySince:
+  message: "Recorded since {date}"
 usageTabResources:
   message: "Resources"
 resourcesEmpty:

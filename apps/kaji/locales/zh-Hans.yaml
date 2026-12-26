@@ -1086,6 +1086,34 @@ usageNoSources:
   message: 尚未启用用量源，请在“插件”中开启用量源插件。
 usageTabQuotas:
   message: "配额"
+usageTabHistory:
+  message: "历史"
+usageHistoryTokens:
+  message: "Token"
+usageHistoryCached:
+  message: "缓存输入"
+usageHistoryOutput:
+  message: "输出"
+usageHistoryTurns:
+  message: "轮次"
+usageHistorySpend:
+  message: "费用"
+usageHistoryModels:
+  message: "模型"
+usageHistoryProjects:
+  message: "项目"
+usageHistoryDays:
+  message: "{count} 天"
+usageHistoryEmpty:
+  message: "这段时间没有结束的轮次。"
+usageHistoryNoProject:
+  message: "无项目"
+usageHistoryDefaultModel:
+  message: "默认模型"
+usageHistoryNeedsUpdate:
+  message: "更新这台主机后才能查看用量历史。"
+usageHistorySince:
+  message: "自 {date} 起记录"
 usageTabResources:
   message: "资源"
 resourcesEmpty:
