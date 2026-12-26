@@ -35,7 +35,7 @@ func AutomationsScreen(cx *core.Scope, app *state.AppState) core.Node {
 			app.AutomationsTab.Get()
 		})},
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.Timer, func() string { return locales.NavAutomations(cx) }, nil),
+			ScreenHeader(cx, app, lucide.Timer, func() string { return locales.NavAutomations(cx) }, nil),
 			core.Show{
 				When: func() bool { return app.AutomationsTab.Get() == state.AutomationsWorkflows },
 				Then: func(cx *core.Scope) core.Node { return layout(cx, workflowsTab) },
@@ -120,7 +120,7 @@ func projectsArchived(cx *core.Scope, app *state.AppState) core.Node {
 								Children: []core.Node{
 									motion.FormSection{
 										Children: []core.Node{
-											core.EachFunc(archived.Get, func(w protocol.Workspace) string { return w.ID }, equalWorkspace,
+											core.EachFunc(archived.Get, func(w protocol.Workspace) string { return w.ID }, EqualWorkspace,
 												func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
 													id := item().ID
 													return motion.FormRow{

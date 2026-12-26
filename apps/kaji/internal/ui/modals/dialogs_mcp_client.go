@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -147,7 +148,7 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return core.View{
 			Style: core.Style{Gap: 14},
 			Children: []core.Node{
-				modalField(cx, func() string { return locales.AccessMCPName(cx) }, "",
+				formdata.ModalField(cx, func() string { return locales.AccessMCPName(cx) }, "",
 					motion.Input{
 						TestID:          "mcp-client-name",
 						Value:           name.Get,
@@ -163,7 +164,7 @@ func mcpClientDialog(cx *core.Scope, app *state.AppState) core.Node {
 						presetRow(protocol.MCPClientFull, func() string { return locales.AccessMCPPresetFull(cx) }, func() string { return locales.AccessMCPPresetFullDesc(cx) }),
 					},
 				},
-				modalField(cx, func() string { return locales.AccessMCPExpiry(cx) }, "",
+				formdata.ModalField(cx, func() string { return locales.AccessMCPExpiry(cx) }, "",
 					motion.Tabs[int]{
 						TestID:    "mcp-client-days",
 						LabelFunc: func() string { return locales.AccessMCPExpiry(cx) },

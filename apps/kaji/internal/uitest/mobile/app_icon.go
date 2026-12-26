@@ -50,7 +50,7 @@ func MobileAppIconMenu(t *testing.T) {
 	app.WaitFor("id:compose-close", 5*time.Second)
 	app.WaitUntil(5*time.Second, func() bool { return app.Speech != nil })
 	app.HearSpeech("fix the login page", true)
-	app.WaitUntil(5*time.Second, func() bool { return app.Enabled("id:home-dispatch-send") })
+	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:home-dispatch-input").Text == "fix the login page" })
 	app.EndSpeech("")
 	app.Press("id:compose-close")
 	app.WaitForGone("id:compose-close", 5*time.Second)

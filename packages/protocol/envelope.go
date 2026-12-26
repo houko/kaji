@@ -66,6 +66,8 @@ type ServerFeatures struct {
 	ChildSessionModel bool `json:"childSessionModel,omitempty"`
 	// BackupModels means the daemon follows DaemonConfig.BackupModels.
 	BackupModels bool `json:"backupModels,omitempty"`
+	// QuickReplies means the daemon keeps DaemonConfig.QuickReplies.
+	QuickReplies bool `json:"quickReplies,omitempty"`
 	// SendFailedChecks means the daemon follows DaemonConfig.SendFailedChecks.
 	SendFailedChecks    bool `json:"sendFailedChecks,omitempty"`
 	DispatchAttachments bool `json:"dispatchAttachments,omitempty"`
@@ -97,6 +99,8 @@ type ServerFeatures struct {
 	TerminalsSurviveRestart bool `json:"terminalsSurviveRestart,omitempty"`
 	// UpdateGate advertises daemon.busy.request and daemon.prepare_restart.request, so an updating client can wait for the daemon to be idle.
 	UpdateGate bool `json:"updateGate,omitempty"`
+	// ArenaChecks means an arena can judge its entries with a command and the daemon remembers whose work was kept.
+	ArenaChecks bool `json:"arenaChecks,omitempty"`
 	// Cluster advertises daemon.cluster.get_status.request and daemon.cluster.action.request.
 	Cluster bool `json:"cluster,omitempty"`
 	// AgentWorker advertises session.worker.get.request, on hosts where sessions run in worker processes.
@@ -143,6 +147,8 @@ type ServerFeatures struct {
 	BoardProjects bool `json:"boardProjects,omitempty"`
 	// SessionBrief advertises session.brief.request.
 	SessionBrief bool `json:"sessionBrief,omitempty"`
+	// StoredRules advertises the rule.* requests: the daemon keeps the rules and gives them to every session it starts.
+	StoredRules bool `json:"storedRules,omitempty"`
 	// SaveFileData advertises versioned uploads (FileBeginMeta.Save).
 	SaveFileData bool `json:"saveFileData,omitempty"`
 	// Deploy advertises the deploy.* requests.

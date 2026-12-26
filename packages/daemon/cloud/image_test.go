@@ -147,7 +147,7 @@ func TestNodeWithoutAnImageGetsItsTools(t *testing.T) {
 	dir := repository(t, "go.mod")
 	bubble(t, func(t *testing.T, w *world, m *Manager) {
 		w.project = dir
-		signIn(t, m)
+		signIn(t, w, m)
 		n, err := buy(t, m, atGCP)
 		if err != nil {
 			t.Fatal(err)
@@ -184,7 +184,7 @@ func TestTokenProblems(t *testing.T) {
 	t.Run("a node comes up without EveryAPI", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world, m *Manager) {
 			w.signInErr = errors.New("claude: rejected " + testKey)
-			signIn(t, m)
+			signIn(t, w, m)
 			if _, err := buy(t, m, atGCP); err != nil {
 				t.Fatal(err)
 			}
@@ -198,7 +198,7 @@ func TestTokenProblems(t *testing.T) {
 	t.Run("without an account nothing is left to revoke", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world, m *Manager) {
 			w.tokenErr = errors.New("the everyapi CLI is not installed")
-			signIn(t, m)
+			signIn(t, w, m)
 			n, err := buy(t, m, atGCP)
 			if err != nil {
 				t.Fatal(err)
@@ -218,7 +218,7 @@ func TestTokenProblems(t *testing.T) {
 	})
 	t.Run("a token that stays does not keep the machine", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world, m *Manager) {
-			signIn(t, m)
+			signIn(t, w, m)
 			n, err := buy(t, m, atGCP)
 			if err != nil {
 				t.Fatal(err)
@@ -230,7 +230,7 @@ func TestTokenProblems(t *testing.T) {
 			}
 			pass(time.Second)
 			left := onlyNode(t, m, protocol.CloudNodeDestroying)
-			if len(w.machines) != 0 || w.charges[n.ID].EndedAt.IsZero() || !strings.Contains(left.Error, tokenName(n.ID)+" could not be revoked: signed out") {
+			if len(w.machines) != 0 || w.rates[len(w.rates)-1].End.IsZero() || !strings.Contains(left.Error, tokenName(n.ID)+" could not be revoked: signed out") {
 				t.Fatalf("node = %+v, machines %v", left, w.machines)
 			}
 			w.set(func() { w.tokenErr = nil })
@@ -243,7 +243,7 @@ func TestTokenProblems(t *testing.T) {
 	t.Run("no quota, no token", func(t *testing.T) {
 		bubble(t, func(t *testing.T, w *world, m *Manager) {
 			w.config = map[string]protocol.CloudProviderConfig{"gcp": {EveryAPIQuotaUSD: new(0.0)}}
-			signIn(t, m)
+			signIn(t, w, m)
 			if _, err := buy(t, m, atGCP); err != nil {
 				t.Fatal(err)
 			}

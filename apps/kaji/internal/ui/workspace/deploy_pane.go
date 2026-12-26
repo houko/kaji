@@ -16,8 +16,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// deployPane plans and makes deploys of the selected workspace and shows what runs, on every client. What it shows of a target lives in state.DeployState, so an apply goes on without it.
-func deployPane(cx *core.Scope, app *state.AppState) core.Node {
+// DeployPane plans and makes deploys of the selected workspace and shows what runs, on every client. What it shows of a target lives in state.DeployState, so an apply goes on without it.
+func DeployPane(cx *core.Scope, app *state.AppState) core.Node {
 	place := core.NewMemo(cx, app.Deploys.Place)
 	return core.View{TestID: "pane-deploy", Style: ui.FillRest, Children: []core.Node{
 		// Another workspace has another project file, and nothing of the last one may show for it.
@@ -89,7 +89,7 @@ func deployPlace(cx *core.Scope, app *state.AppState, place state.DeployPlace) c
 		p, read := project.Get()
 		switch {
 		case !read:
-			return paneLoading("deploy-loading", ui.ColorsOf(cx).Muted, func() string { return locales.DeployLoading(cx) })
+			return PaneLoading("deploy-loading", ui.ColorsOf(cx).Muted, func() string { return locales.DeployLoading(cx) })
 		case !p.Found:
 			return deployEmpty(cx, app)
 		}

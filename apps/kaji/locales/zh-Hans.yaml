@@ -2483,6 +2483,8 @@ cleanupReasonArenaLane:
   message: 已结束的竞技场分支
 cleanupReasonSwarmWorker:
   message: 已结束的蜂群工作者
+cleanupReasonArchived:
+  message: 归档已久
 cleanupReasonManual:
   message: 手动选择
 cleanupKeepNotRemovable:
@@ -2683,6 +2685,20 @@ arenaAddSlot:
   message: 添加赛道
 arenaLaunchBtn:
   message: 并发启动所有赛道
+arenaCheck:
+  message: "检查"
+arenaCheckPlaceholder:
+  message: "必须通过的命令，例如 make test"
+arenaCheckRunning:
+  message: "检查中"
+arenaCheckPassed:
+  message: "检查通过"
+arenaCheckFailed:
+  message: "检查未通过"
+arenaCheckAgain:
+  message: "重新检查"
+arenaKept:
+  message: "参加 {entered} 次，采用 {kept} 次"
 arenaLaunched:
   message: "{count, plural, other {已并发启动 # 条赛道}}"
 workspaceEnvSaved:
@@ -5181,6 +5197,10 @@ composerPasteAttached:
   message: "大段粘贴已作为 {name} 附加"
 quickReplies:
   message: "快捷回复"
+quickRepliesEdit:
+  message: "编辑快捷回复…"
+quickRepliesHint:
+  message: "每行一条。留空则使用内置的回复。"
 quickReplyContinue:
   message: "继续"
 quickReplyGoAhead:
@@ -6798,8 +6818,18 @@ taskRuleChanged:
   message: "原规则已变化，请重新选择后对比。"
 taskRuleManage:
   message: "任务规则"
-taskRuleDisable:
-  message: "停用"
+taskRuleText:
+  message: "规则"
+taskRuleEdit:
+  message: "编辑规则"
+taskRuleOwner:
+  message: "此主机的所有者"
+taskRuleAuthor:
+  message: "作者：{name}"
+taskRuleAppOnly:
+  message: "仅用于在此应用中启动的会话"
+taskRuleDeleteTitle:
+  message: "删除这条规则？"
 taskRuleEnable:
   message: "启用"
 taskRepair:
@@ -9128,13 +9158,13 @@ forgeAccountUnknown:
 paneCanvas:
   message: "画布"
 canvasPainting:
-  message: "{count, plural, other {# 位画师正在绘制}}"
+  message: "{count, plural, other {# 个成员正在工作}}"
 canvasLeft:
-  message: "{count, plural, other {# 位已完成}}"
+  message: "{count, plural, other {# 个已完成}}"
 canvasNames:
   message: "显示名称"
 canvasNone:
-  message: "此工作区中没有正在绘画的蜂群。"
+  message: "此工作区中没有蜂群的画布。"
 canvasFailed:
   message: "无法加载画布。"
 nodesTitle:
@@ -9315,6 +9345,10 @@ explorerAddFiles:
   message: "添加文件…"
 explorerDropHint:
   message: "添加到 {folder}"
+explorerMoveTo:
+  message: "移到 {folder}"
+explorerMoveToTop:
+  message: "移到最上层"
 explorerAddPreparing:
   message: "正在准备文件…"
 explorerAddProgress:

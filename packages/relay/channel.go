@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -176,7 +177,7 @@ func EncodePairingURL(offer protocol.PairingOffer) (string, error) {
 	buf := make([]byte, len(prefix)+encLen)
 	copy(buf, prefix)
 	base64.RawURLEncoding.Encode(buf[len(prefix):], raw)
-	return string(buf), nil
+	return unsafe.String(unsafe.SliceData(buf), len(buf)), nil
 }
 
 func extractSimplePairingOffer(input string) (string, bool) {
@@ -249,7 +250,7 @@ func DecodePairingURL(input string) (protocol.PairingOffer, error) {
 	var raw []byte
 	maxLen := base64.RawURLEncoding.DecodedLen(len(encoded))
 	if maxLen <= len(stackRaw) {
-		n, err := base64.RawURLEncoding.Decode(stackRaw[:], []byte(encoded))
+		n, err := base64.RawURLEncoding.Decode(stackRaw[:], unsafe.Slice(unsafe.StringData(encoded), len(encoded)))
 		if err == nil {
 			raw = stackRaw[:n]
 		}
