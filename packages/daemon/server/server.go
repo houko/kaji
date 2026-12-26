@@ -179,6 +179,7 @@ type Daemon struct {
 	secrets           *secrets.Service
 	preferencesMu     sync.Mutex
 	preferencesCached protocol.SessionPreferences
+	preferencesRaw    json.RawMessage
 	preferencesLoaded bool
 	preferencesStored bool
 
@@ -1159,7 +1160,8 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 				return
 			}
 			if !hasSession {
-				if err := json.Unmarshal(env.Payload, &sm); err != nil {
+				var err error
+				if sm, err = unmarshalSessionMessageFallback(env.Payload); err != nil {
 					continue
 				}
 			}
@@ -1564,8 +1566,115 @@ func (pe *pooledSessionEncoder) cloneBytes() []byte {
 	return out
 }
 
+func appendFastString(dst []byte, s string) []byte {
+	if isPlainJSONString(s) {
+		dst = append(dst, '"')
+		dst = append(dst, s...)
+		return append(dst, '"')
+	}
+	return appendJSONString(dst, s)
+}
+
+func cloneSliceExact(src []byte) []byte {
+	out := make([]byte, len(src))
+	copy(out, src)
+	return out
+}
+
+func appendSessionReplyHeader(dst []byte, respType, reqID, errText, code string, hasData bool) []byte {
+	dst = append(dst, `{"type":"session","payload":{"type":`...)
+	dst = appendFastString(dst, respType)
+	if reqID != "" {
+		dst = append(dst, `,"requestId":`...)
+		dst = appendFastString(dst, reqID)
+	}
+	if errText != "" {
+		dst = append(dst, `,"error":`...)
+		dst = appendFastString(dst, errText)
+	}
+	if code != "" {
+		dst = append(dst, `,"code":`...)
+		dst = appendFastString(dst, code)
+	}
+	if hasData {
+		dst = append(dst, `,"data":`...)
+	}
+	return dst
+}
+
 func marshalSessionEvent(eventType string, data any) ([]byte, error) {
+	if raw, ok := data.(json.RawMessage); ok {
+		n := len(raw)
+		if n == 0 {
+			n = 4
+		}
+		out := make([]byte, 0, 48+len(eventType)+n)
+		out = append(out, `{"type":"session","payload":{"type":`...)
+		out = appendFastString(out, eventType)
+		out = append(out, `,"data":`...)
+		if len(raw) == 0 {
+			out = append(out, "null"...)
+		} else {
+			out = append(out, raw...)
+		}
+		return append(out, `}}`...), nil
+	}
 	pe := getSessionEncoder()
+	// Fast paths encode directly into pe.scratch (skipping pe.buf) and clone once into an exact-sized slice.
+	switch x := data.(type) {
+	case protocol.SessionSnapshot:
+		buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+		buf = appendFastString(buf, eventType)
+		buf = append(buf, `,"data":`...)
+		if next, ok := appendSessionSnapshotJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.SessionSnapshot:
+		if x != nil {
+			buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+			buf = appendFastString(buf, eventType)
+			buf = append(buf, `,"data":`...)
+			if next, ok := appendSessionSnapshotJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
+	case protocol.SessionStreamEvent:
+		buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+		buf = appendFastString(buf, eventType)
+		buf = append(buf, `,"data":`...)
+		if next, ok := appendSessionStreamEventJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.SessionStreamEvent:
+		if x != nil {
+			buf := append(pe.scratch[:0], `{"type":"session","payload":{"type":`...)
+			buf = appendFastString(buf, eventType)
+			buf = append(buf, `,"data":`...)
+			if next, ok := appendSessionStreamEventJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
+	}
 	pe.buf.WriteString(`{"type":"session","payload":{"type":`)
 	if err := pe.writeString(eventType); err != nil {
 		putSessionEncoder(pe)
@@ -1583,7 +1692,95 @@ func marshalSessionEvent(eventType string, data any) ([]byte, error) {
 }
 
 func marshalSessionReply(respType, reqID, errText, code string, hasData bool, data any) ([]byte, error) {
+	if !hasData {
+		out := make([]byte, 0, 80+len(respType)+len(reqID)+len(errText)+len(code))
+		out = appendSessionReplyHeader(out, respType, reqID, errText, code, false)
+		return append(out, `}}`...), nil
+	}
+	if raw, ok := data.(json.RawMessage); ok {
+		n := len(raw)
+		if n == 0 {
+			n = 4
+		}
+		out := make([]byte, 0, 96+len(respType)+len(reqID)+len(errText)+len(code)+n)
+		out = appendSessionReplyHeader(out, respType, reqID, errText, code, true)
+		if len(raw) == 0 {
+			out = append(out, "null"...)
+		} else {
+			out = append(out, raw...)
+		}
+		return append(out, `}}`...), nil
+	}
 	pe := getSessionEncoder()
+	// Fast paths encode directly into pe.scratch (skipping pe.buf) and clone once into an exact-sized slice.
+	switch x := data.(type) {
+	case protocol.FetchTimelineResponse:
+		buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
+		if next, ok := appendFetchTimelineResponseJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.FetchTimelineResponse:
+		if x != nil {
+			buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
+			if next, ok := appendFetchTimelineResponseJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
+	case protocol.UsageHistory:
+		buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
+		if next, ok := appendUsageHistoryJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.UsageHistory:
+		if x != nil {
+			buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
+			if next, ok := appendUsageHistoryJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
+	case protocol.SessionSnapshot:
+		buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
+		if next, ok := appendSessionSnapshotJSONFast(buf, &x); ok {
+			next = append(next, `}}`...)
+			pe.scratch = next
+			out := cloneSliceExact(next)
+			putSessionEncoder(pe)
+			return out, nil
+		}
+		pe.scratch = buf[:0]
+	case *protocol.SessionSnapshot:
+		if x != nil {
+			buf := appendSessionReplyHeader(pe.scratch[:0], respType, reqID, errText, code, true)
+			if next, ok := appendSessionSnapshotJSONFast(buf, x); ok {
+				next = append(next, `}}`...)
+				pe.scratch = next
+				out := cloneSliceExact(next)
+				putSessionEncoder(pe)
+				return out, nil
+			}
+			pe.scratch = buf[:0]
+		}
+	}
 	pe.buf.WriteString(`{"type":"session","payload":{"type":`)
 	if err := pe.writeString(respType); err != nil {
 		putSessionEncoder(pe)
@@ -1678,47 +1875,65 @@ func (d *Daemon) sendEnvelopeMessage(client *wsClient, sm protocol.SessionMessag
 }
 
 func marshalStreamEventBytes(ev *protocol.SessionStreamEvent) ([]byte, error) {
+	const prefix = `{"type":"session","payload":{"type":"` + protocol.MsgSessionStreamEvent + `","data":`
 	pe := getSessionEncoder()
-	pe.buf.WriteString(`{"type":"session","payload":{"type":"` + protocol.MsgSessionStreamEvent + `","data":`)
-	if out, ok := appendSessionStreamEventJSONFast(pe.scratch[:0], ev); ok {
-		pe.scratch = out
-		pe.buf.Write(out)
-	} else {
-		if err := pe.enc.Encode(ev); err != nil {
-			putSessionEncoder(pe)
-			return nil, err
-		}
-		b := pe.buf.Bytes()
-		if len(b) > 0 && b[len(b)-1] == '\n' {
-			pe.buf.Truncate(len(b) - 1)
-		}
+	buf := append(pe.scratch[:0], prefix...)
+	if next, ok := appendSessionStreamEventJSONFast(buf, ev); ok {
+		next = append(next, `}}`...)
+		pe.scratch = next
+		out := cloneSliceExact(next)
+		putSessionEncoder(pe)
+		return out, nil
+	}
+	pe.scratch = buf[:0]
+	pe.buf.WriteString(prefix)
+	if err := pe.enc.Encode(ev); err != nil {
+		putSessionEncoder(pe)
+		return nil, err
+	}
+	b := pe.buf.Bytes()
+	if len(b) > 0 && b[len(b)-1] == '\n' {
+		pe.buf.Truncate(len(b) - 1)
 	}
 	pe.buf.WriteString(`}}`)
-	out := pe.cloneBytes()
+	cloned := pe.cloneBytes()
 	putSessionEncoder(pe)
-	return out, nil
+	return cloned, nil
 }
 
 func marshalSessionUpdateBytes(snap *protocol.SessionSnapshot) ([]byte, error) {
+	const prefix = `{"type":"session","payload":{"type":"` + protocol.MsgSessionUpdateEvent + `","data":`
 	pe := getSessionEncoder()
-	pe.buf.WriteString(`{"type":"session","payload":{"type":"` + protocol.MsgSessionUpdateEvent + `","data":`)
-	if out, ok := appendSessionSnapshotJSONFast(pe.scratch[:0], snap); ok {
-		pe.scratch = out
-		pe.buf.Write(out)
-	} else {
-		if err := pe.enc.Encode(snap); err != nil {
-			putSessionEncoder(pe)
-			return nil, err
-		}
-		b := pe.buf.Bytes()
-		if len(b) > 0 && b[len(b)-1] == '\n' {
-			pe.buf.Truncate(len(b) - 1)
-		}
+	buf := append(pe.scratch[:0], prefix...)
+	if next, ok := appendSessionSnapshotJSONFast(buf, snap); ok {
+		next = append(next, `}}`...)
+		pe.scratch = next
+		out := cloneSliceExact(next)
+		putSessionEncoder(pe)
+		return out, nil
+	}
+	pe.scratch = buf[:0]
+	pe.buf.WriteString(prefix)
+	if err := pe.enc.Encode(snap); err != nil {
+		putSessionEncoder(pe)
+		return nil, err
+	}
+	b := pe.buf.Bytes()
+	if len(b) > 0 && b[len(b)-1] == '\n' {
+		pe.buf.Truncate(len(b) - 1)
 	}
 	pe.buf.WriteString(`}}`)
-	out := pe.cloneBytes()
+	cloned := pe.cloneBytes()
 	putSessionEncoder(pe)
-	return out, nil
+	return cloned, nil
+}
+
+// unmarshalSessionMessageFallback keeps json.Unmarshal off serveTransport's stack frame
+// so fast-path SessionMessages never escape to the heap.
+func unmarshalSessionMessageFallback(payload json.RawMessage) (protocol.SessionMessage, error) {
+	var sm protocol.SessionMessage
+	err := json.Unmarshal(payload, &sm)
+	return sm, err
 }
 
 // broadcastStreamEvent fans out a SessionStreamEvent without interface boxing when zero clients
