@@ -972,6 +972,16 @@ folderRepositoryAhead:
   message: "{count, plural, other {未プッシュのコミット # 件}}"
 folderRepositoryBehind:
   message: "{count, plural, other {未プルのコミット # 件}}"
+folderRepositoryGone:
+  message: "リポジトリ {name} はこのフォルダーにありません。"
+folderRepositoriesAll:
+  message: "すべてのリポジトリ"
+folderRepositoryLimits:
+  message: "シップ、コミットの整理、ベースブランチの変更、リポジトリビューは、専用のワークスペースで使えます。"
+folderRepositoryLimitsPhone:
+  message: "シップ、コミットの整理、ベースブランチの変更は、専用のワークスペースで使えます。"
+folderRepositoryOpen:
+  message: "ワークスペースとして開く"
 gitNewBranch:
   message: 新しいブランチ
 actionDelete:

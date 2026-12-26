@@ -59,7 +59,7 @@ const shipResultLifetime = 20 * time.Second
 // ShipOp runs one delivery step against ws, calling stage as each git step starts.
 type ShipOp func(ctx context.Context, cl *client.Client, ws protocol.Workspace, stage func(ShipStage)) (ShipResult, error)
 
-// ShipState holds the Ship primary action's runs per workspace, the turns the user has reviewed, and the Commit… dialog and change request form it opens.
+// ShipState holds the Ship primary action's runs per checkout (CheckoutID), the turns the user has reviewed, and the Commit… dialog and change request form it opens.
 type ShipState struct {
 	app  *AppState
 	runs *core.Signal[map[string]ShipRun]
@@ -90,9 +90,9 @@ func newShipState(cx *core.Scope, s *AppState) *ShipState {
 		RenameOpen:   core.NewSignal(cx, false),
 		PressPrimary: core.NewSignal(cx, false),
 	}
-	// The forms belong to the workspace they opened in.
+	// The forms belong to the checkout they opened in.
 	cx.Effect(func() {
-		s.SelectedWorkspaceID.Get()
+		s.CheckoutID()
 		cx.Untrack(func() {
 			sh.CommitOpen.Set(false)
 			sh.PRFormOpen.Set(false)
@@ -106,12 +106,12 @@ func newShipState(cx *core.Scope, s *AppState) *ShipState {
 		if st == nil {
 			return
 		}
-		ws := s.selectedWorkspaceRef()
-		if ws == nil || st.Cwd != ws.Cwd || sh.runs.GetUntracked()[ws.ID].Phase == ShipRunning {
+		ws, id := s.GitWorkspace(), s.CheckoutID()
+		if ws == nil || st.Cwd != ws.Cwd || sh.runs.GetUntracked()[id].Phase == ShipRunning {
 			return
 		}
-		prev, seen := lastBranch[ws.ID]
-		lastBranch[ws.ID] = st.Branch
+		prev, seen := lastBranch[id]
+		lastBranch[id] = st.Branch
 		if seen && prev != st.Branch {
 			cx.Untrack(sh.Dismiss)
 		}
@@ -154,8 +154,11 @@ func (sh *ShipState) Unreviewed() bool {
 	return !t.Running() && t.Stat != nil && t.Stat.Files > 0 && sh.reviewed.Get()[sessionID].TurnID != t.TurnID
 }
 
-// hasRemote reports that the selected workspace's project was registered with an origin remote, which a branch without an upstream still pushes to.
-func (sh *ShipState) hasRemote(ws *protocol.Workspace) bool {
+// hasRemote reports that the project of ws, a GitWorkspace, was registered with an origin remote, which a branch without an upstream still pushes to. A repository chosen in a folder is not registered, so its status st tells.
+func (sh *ShipState) hasRemote(ws *protocol.Workspace, st *protocol.CheckoutStatus) bool {
+	if sh.app.ActiveRepository() != "" {
+		return st.HasOrigin
+	}
 	for _, p := range sh.app.Projects.Get() {
 		if (ws.ProjectID != "" && p.ID == ws.ProjectID) || sameDir(ws.Cwd, p.Path) {
 			return p.RemoteURL != ""
@@ -181,74 +184,80 @@ func (sh *ShipState) Pending() PendingKind {
 
 // Action derives the selected workspace's primary step and menu (tracked).
 func (sh *ShipState) Action() (ShipStep, []ShipStep) {
-	ws := sh.app.SelectedWorkspace()
+	ws := sh.app.GitWorkspace()
 	st := sh.app.CheckoutStatus.Get()
 	if ws == nil || st == nil || st.Cwd != ws.Cwd {
 		return ShipAction(GitState{Unread: true}, PRState{}, PendingNone, false)
 	}
 	ag := sh.app.SelectedSession()
 	running := ag != nil && ag.WorkspaceID == ws.ID && ag.Status == protocol.SessionStatusRunning
-	return ShipAction(NewGitState(st, sh.hasRemote(ws), sh.Unreviewed()), NewPRState(st.PullRequest), sh.Pending(), running)
+	primary, menu := ShipAction(NewGitState(st, sh.hasRemote(ws, st), sh.Unreviewed()), NewPRState(st.PullRequest), sh.Pending(), running)
+	return sh.ofFolder(primary), menu
 }
 
-// Current is the selected workspace's last run (tracked).
-func (sh *ShipState) Current() ShipRun {
-	ws := sh.app.SelectedWorkspace()
-	if ws == nil {
-		return ShipRun{}
+// ofFolder keeps a merged change request of a repository chosen in a folder from offering to archive the workspace, which holds the other repositories too.
+func (sh *ShipState) ofFolder(step ShipStep) ShipStep {
+	if step.Kind == ShipArchive && sh.app.ActiveRepository() != "" {
+		return ShipStep{Kind: ShipPush, DisabledReason: ShipBlockUpToDate}
 	}
-	return sh.runs.Get()[ws.ID]
+	return step
 }
 
-// Running reports a run in progress in the selected workspace (tracked).
+// Current is the last run in the selected workspace's checkout (tracked).
+func (sh *ShipState) Current() ShipRun { return sh.runs.Get()[sh.app.CheckoutID()] }
+
+// Running reports a run in progress in the selected workspace's checkout (tracked).
 func (sh *ShipState) Running() bool { return sh.Current().Phase == ShipRunning }
 
-// Dismiss clears the selected workspace's finished or failed run.
+// Dismiss clears the finished or failed run of the selected workspace's checkout.
 func (sh *ShipState) Dismiss() {
-	ws := sh.app.SelectedWorkspace()
-	if ws == nil {
-		return
-	}
-	if r := sh.runs.GetUntracked()[ws.ID]; r.Phase != ShipRunning {
-		sh.setRun(ws.ID, ShipRun{})
+	id := sh.app.CheckoutID()
+	if r := sh.runs.GetUntracked()[id]; r.Phase != ShipRunning {
+		sh.setRun(id, ShipRun{})
 	}
 }
 
-func (sh *ShipState) setRun(wsID string, r ShipRun) {
+func (sh *ShipState) setRun(checkout string, r ShipRun) {
 	sh.runs.Update(func(m map[string]ShipRun) map[string]ShipRun {
 		out := make(map[string]ShipRun, len(m)+1)
 		for k, v := range m {
 			out[k] = v
 		}
 		if r.Phase == ShipIdle {
-			delete(out, wsID)
+			delete(out, checkout)
 		} else {
-			out[wsID] = r
+			out[checkout] = r
 		}
 		return out
 	})
 }
 
-// Run runs op for the selected workspace off the UI thread, one run per workspace at a time. The run shows on the button: its stage while it runs, then its result, or the readable failure with the full output. A failed commit, rejected push or conflict also goes to the recovery card.
+// Run is RunIn for the selected workspace's checkout.
 func (sh *ShipState) Run(kind ShipStepKind, timeout time.Duration, op ShipOp) {
+	if ws := sh.app.GitWorkspace(); ws != nil {
+		sh.RunIn(*ws, kind, timeout, op)
+	}
+}
+
+// RunIn runs op off the UI thread for w, the GitWorkspace the user started it in, whatever is selected by now. One run per checkout goes at a time. The run shows on the button: its stage while it runs, then its result, or the readable failure with the full output. A failed commit, rejected push or conflict also goes to the recovery card.
+func (sh *ShipState) RunIn(w protocol.Workspace, kind ShipStepKind, timeout time.Duration, op ShipOp) {
 	cl := sh.app.Client()
-	ws := sh.app.SelectedWorkspace()
-	if cl == nil || ws == nil || sh.runs.GetUntracked()[ws.ID].Phase == ShipRunning {
+	id := sh.app.checkoutIDOf(w)
+	if cl == nil || sh.runs.GetUntracked()[id].Phase == ShipRunning {
 		return
 	}
-	w := *ws
 	sh.seq++
 	seq := sh.seq
-	sh.setRun(w.ID, ShipRun{Kind: kind, Phase: ShipRunning, seq: seq})
-	done := sh.app.GitRecovery.BeginCheckoutOp(w.ID)
+	sh.setRun(id, ShipRun{Kind: kind, Phase: ShipRunning, seq: seq})
+	done := sh.app.GitRecovery.BeginCheckoutOp(w)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
 		stage := func(s ShipStage) {
 			sh.app.Scope.Post(func() {
-				if r := sh.runs.GetUntracked()[w.ID]; r.seq == seq {
+				if r := sh.runs.GetUntracked()[id]; r.seq == seq {
 					r.Stage = s
-					sh.setRun(w.ID, r)
+					sh.setRun(id, r)
 				}
 			})
 		}
@@ -260,11 +269,11 @@ func (sh *ShipState) Run(kind ShipStepKind, timeout time.Duration, op ShipOp) {
 				r.Phase, r.Err, r.Output = ShipFailed, err, shipOutput(err)
 				sh.app.GitRecovery.RecordFailure(w, err, res.CommitMessage, "")
 			}
-			sh.setRun(w.ID, r)
+			sh.setRun(id, r)
 			if err == nil {
 				sh.app.Scope.AfterFunc(shipResultLifetime, func() {
-					if cur := sh.runs.GetUntracked()[w.ID]; cur.seq == seq && cur.Phase == ShipDone {
-						sh.setRun(w.ID, ShipRun{})
+					if cur := sh.runs.GetUntracked()[id]; cur.seq == seq && cur.Phase == ShipDone {
+						sh.setRun(id, ShipRun{})
 					}
 				})
 			}
@@ -276,7 +285,7 @@ func (sh *ShipState) Run(kind ShipStepKind, timeout time.Duration, op ShipOp) {
 // FetchUpstream has the daemon look at what the selected workspace's branch pulls from, so the number of commits to pull is not the one of the last fetch. Nobody asked for it, so a failure is not reported and the numbers stay as they are.
 func (sh *ShipState) FetchUpstream() {
 	cl := sh.app.Client()
-	ws := sh.app.SelectedWorkspace()
+	ws := sh.app.GitWorkspace()
 	if cl == nil || ws == nil || ws.Cwd == "" {
 		return
 	}

@@ -993,6 +993,16 @@ folderRepositoryAhead:
   message: "{count, plural, one {# commit to push} other {# commits to push}}"
 folderRepositoryBehind:
   message: "{count, plural, one {# commit to pull} other {# commits to pull}}"
+folderRepositoryGone:
+  message: "This folder no longer has the repository {name}."
+folderRepositoriesAll:
+  message: "All repositories"
+folderRepositoryLimits:
+  message: "Ship, Restack, another base branch and the repository view need a workspace of its own."
+folderRepositoryLimitsPhone:
+  message: "Ship, Restack and another base branch need a workspace of its own."
+folderRepositoryOpen:
+  message: "Open as a workspace"
 gitNewBranch:
   message: New branch
 actionDelete:

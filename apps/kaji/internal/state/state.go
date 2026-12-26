@@ -1276,12 +1276,18 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 			s.Scope.Post(func() {
 				s.noteCheckoutStatus(cwd, status)
 				s.noteFolderRepository(cwd, status)
-				ws := s.GitWorkspace()
-				if ws != nil && filepath.Clean(ws.Cwd) == filepath.Clean(cwd) {
+				ws, folder := s.GitWorkspace(), s.SelectedWorkspace()
+				if ws == nil {
+					return
+				}
+				if filepath.Clean(ws.Cwd) == filepath.Clean(cwd) {
 					// A chosen repository that stopped being one is not shown as a folder without git: the refresh finds out and goes back to the list.
 					if s.ActiveRepository() == "" || isRepositoryRoot(status) {
 						s.setCheckoutStatus(status)
 					}
+					s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
+				} else if filepath.Clean(folder.Cwd) == filepath.Clean(cwd) {
+					// The files, the scripts and the list of repositories are the folder's.
 					s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 				}
 			})
@@ -1875,7 +1881,7 @@ func (s *AppState) LoadTimeline(sessionID string) {
 	s.openTimeline(sessionID)
 }
 
-// RefreshWorkspaceSurface reloads files, git status, diff, commits, branches, scripts, and terminals for cwd. While a repository of the workspace's folder is chosen, git is read there and the rest in the folder, whichever of the two cwd names. It may be called from any goroutine: building the diff request reads signals and memos, so that part runs on the graph goroutine through Scope.Post.
+// RefreshWorkspaceSurface reloads files, git status, diff, commits, branches, scripts, and terminals for cwd. While a repository of the workspace's folder is chosen, git is read there and the rest in the folder, whichever of its folders cwd names. It may be called from any goroutine: building the diff request reads signals and memos, so that part runs on the graph goroutine through Scope.Post.
 func (s *AppState) RefreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 	s.Scope.Post(func() { s.refreshWorkspaceSurface(wsID, cwd, baseBranch) })
 }
@@ -1890,6 +1896,9 @@ func (s *AppState) refreshWorkspaceSurface(wsID, cwd, baseBranch string) {
 		if repository = s.ActiveRepository(); repository != "" {
 			cwd, baseBranch = ws.Cwd, ""
 			gitCwd = s.GitWorkspace().Cwd
+		} else if s.checkoutIDOf(protocol.Workspace{ID: wsID, Cwd: cwd}) != wsID {
+			// Work in a repository ended after the user went back to the list.
+			cwd, gitCwd, baseBranch = ws.Cwd, ws.Cwd, ws.BaseBranch
 		}
 	}
 	diffReq, diffOK := s.DiffReview.Request(protocol.CheckoutDiffRequest{Cwd: gitCwd, BaseRef: baseBranch, IgnoreWhitespace: s.DiffIgnoreWhitespace.GetUntracked()})
@@ -2329,7 +2338,7 @@ const (
 // SwitchWorkspaceBranch checks out or creates a branch in the active workspace and refreshes Git state.
 func (s *AppState) SwitchWorkspaceBranch(branch string, create bool) {
 	cl := s.Client()
-	ws := s.SelectedWorkspace()
+	ws := s.GitWorkspace()
 	branch = strings.TrimSpace(branch)
 	if cl == nil || ws == nil || branch == "" {
 		return
@@ -2794,9 +2803,12 @@ func (s *AppState) CreateWorkspaceInBackground(req protocol.CreateWorkspaceReque
 	}()
 }
 
-// WorkspacePath is where the selected workspace has a file of a diff, which names it from the repository root: the workspace can be a folder below that.
-func (s *AppState) WorkspacePath(file string) string {
-	st, ws := s.CheckoutStatus.GetUntracked(), s.SelectedWorkspace()
+// WorkspacePath is where the selected workspace has a file of a diff, for opening it.
+func (s *AppState) WorkspacePath(file string) string { return s.inWorkspace(s.CheckoutPath(file)) }
+
+// CheckoutPath is where GitWorkspace has a file of a diff, for handing it to git there. The diff names the file from the repository root, and the workspace can be a folder below that.
+func (s *AppState) CheckoutPath(file string) string {
+	st, ws := s.CheckoutStatus.GetUntracked(), s.GitWorkspace()
 	if st == nil || ws == nil || st.Cwd != ws.Cwd || st.Dir == "" {
 		return file
 	}

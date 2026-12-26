@@ -14,7 +14,7 @@ import (
 
 // StartWorkspaceFromPR creates a worktree workspace checked out from a pull request and selects it. A fork's PR comes back untrusted, with its setup hooks and scripts blocked until the user allows them.
 func (s *AppState) StartWorkspaceFromPR(pr protocol.PullRequestInfo) {
-	ws := s.SelectedWorkspace()
+	ws := s.GitWorkspace()
 	if ws == nil || pr.Number <= 0 {
 		return
 	}
@@ -102,7 +102,7 @@ func (s *AppState) AttachPRContext(name, key, text string) {
 		Name:     name,
 		Path:     key,
 		MimeType: "text/plain",
-		Data:     text,
+		Data:     s.InRepository(text),
 	})
 	s.PendingAttachments.Set(next)
 }

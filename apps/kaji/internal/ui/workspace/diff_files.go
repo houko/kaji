@@ -116,7 +116,7 @@ func refreshCheckout(app *state.AppState) {
 // diffGitOp runs a git command of a page about changes on the selected workspace's checkout, and reads that again.
 func diffGitOp(app *state.AppState) gitOp {
 	return func(op func(ctx context.Context, cwd string) error, okMsg string) {
-		ws := app.SelectedWorkspace()
+		ws := app.GitWorkspace()
 		if ws == nil {
 			return
 		}
@@ -491,12 +491,7 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 	if hooks.commit == nil && notes.anchored == nil {
 		notes.anchored = newAnchoredNotesMemo(cx, app).Get
 	}
-	wsID := core.NewMemo(cx, func() string {
-		if ws := app.SelectedWorkspace(); ws != nil {
-			return ws.ID
-		}
-		return ""
-	}).Get
+	checkout := core.NewMemo(cx, app.CheckoutID).Get
 	revealNow := func(p string) bool {
 		r := refs[p]
 		if r != nil {
@@ -664,7 +659,7 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 				delete(refs, path)
 			}
 		})
-		return core.View{Ref: ref, Children: []core.Node{diffFileSection(cx, app, wsID, item, runGitOp, notes, hooks)}}
+		return core.View{Ref: ref, Children: []core.Node{diffFileSection(cx, app, checkout, item, runGitOp, notes, hooks)}}
 	}
 	type diffSectionKey struct {
 		staged bool
@@ -745,7 +740,7 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 }
 
 // diffFileSection is one file of the stacked diffs: a header with its path, counts and actions, and its diff unless collapsed.
-func diffFileSection(cx *core.Scope, app *state.AppState, wsID func() string, file func() protocol.CheckoutDiffFile, runGitOp gitOp, notes diffNoteHooks, hooks diffStackHooks) core.Node {
+func diffFileSection(cx *core.Scope, app *state.AppState, checkout func() string, file func() protocol.CheckoutDiffFile, runGitOp gitOp, notes diffNoteHooks, hooks diffStackHooks) core.Node {
 	colors := ui.ColorsOf(cx)
 	readOnly := hooks.commit != nil
 	var collapsed func() bool
@@ -754,8 +749,8 @@ func diffFileSection(cx *core.Scope, app *state.AppState, wsID func() string, fi
 		collapsed = core.NewMemo(cx, func() bool { return hooks.commit.closed.Get()[file().Path] }).Get
 		toggle = func() { hooks.commit.setClosed(file().Path, !collapsed()) }
 	} else {
-		collapsed = core.NewMemo(cx, func() bool { return app.DiffReview.Collapsed(wsID(), file()) }).Get
-		toggle = func() { app.DiffReview.SetCollapsed(wsID(), file().Path, !collapsed()) }
+		collapsed = core.NewMemo(cx, func() bool { return app.DiffReview.Collapsed(checkout(), file()) }).Get
+		toggle = func() { app.DiffReview.SetCollapsed(checkout(), file().Path, !collapsed()) }
 	}
 	// The stack keys sections by path, so a section's test IDs stay put.
 	path := core.Untracked(cx, file).Path
@@ -771,7 +766,7 @@ func diffFileSection(cx *core.Scope, app *state.AppState, wsID func() string, fi
 				if cl == nil {
 					return
 				}
-				p := app.WorkspacePath(file().Path)
+				p := app.CheckoutPath(file().Path)
 				runGitOp(func(ctx context.Context, cwd string) error { return op(cl, ctx, cwd, []string{p}) }, "")
 			},
 		}
@@ -832,7 +827,7 @@ func diffFileSection(cx *core.Scope, app *state.AppState, wsID func() string, fi
 							},
 							diffCounts(cx, func() int { return file().Additions }, func() int { return file().Deletions }),
 							core.Show{
-								When: func() bool { return !readOnly && app.DiffReview.ViewedChanged(wsID(), file()) },
+								When: func() bool { return !readOnly && app.DiffReview.ViewedChanged(checkout(), file()) },
 								Then: func(cx *core.Scope) core.Node {
 									return motion.Badge{TextFunc: func() string { return locales.DiffFileChanged(cx) }, Variant: ui.BadgeWarn}
 								},
@@ -891,8 +886,8 @@ func diffFileSection(cx *core.Scope, app *state.AppState, wsID func() string, fi
 										},
 										motion.Checkbox{
 											TestID:   id("viewed"),
-											Checked:  func() bool { return app.DiffReview.Viewed(wsID(), file()) },
-											OnChange: func(v bool) { app.DiffReview.SetViewed(wsID(), file(), v) },
+											Checked:  func() bool { return app.DiffReview.Viewed(checkout(), file()) },
+											OnChange: func(v bool) { app.DiffReview.SetViewed(checkout(), file(), v) },
 											TextFunc: func() string { return locales.DiffViewed(cx) },
 										},
 									}

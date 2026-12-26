@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -103,10 +104,14 @@ type chosenRepository struct {
 	At   int64  `json:"at"`
 }
 
-func (s *AppState) chosenRepositoryOf(wsID string) string { return s.chosenRepositories.Get()[wsID].Path }
+func (s *AppState) chosenRepositoryOf(wsID string) string {
+	return s.chosenRepositories.Get()[wsID].Path
+}
 
 // ActiveRepository is the repository chosen in the open workspace's folder, "" for a workspace that has none to choose or while the list of them shows (tracked).
-func (s *AppState) ActiveRepository() string { return s.chosenRepositoryOf(s.SelectedWorkspaceID.Get()) }
+func (s *AppState) ActiveRepository() string {
+	return s.chosenRepositoryOf(s.SelectedWorkspaceID.Get())
+}
 
 // GitWorkspace is where everything the app does with git happens: the open workspace, or a copy of it that stands in the repository chosen in its folder (tracked). Such a repository has its own project and default branch, so the copy names neither. Whatever starts work in it keeps the copy it started with, because the user can choose another repository before the work is done. Files, terminals and scripts stay with SelectedWorkspace.
 func (s *AppState) GitWorkspace() *protocol.Workspace {
@@ -155,8 +160,18 @@ func (s *AppState) checkoutIDOf(w protocol.Workspace) string {
 	return checkoutID(w.ID, strings.Trim(strings.ReplaceAll(below, `\`, "/"), "/"))
 }
 
+// InCheckout reports whether w, a GitWorkspace of some moment, is still the checkout on screen, for answers that come later than the user moved on.
+func (s *AppState) InCheckout(w protocol.Workspace) bool {
+	return s.SelectedWorkspaceID.GetUntracked() == w.ID && core.Untracked(s.Scope, s.CheckoutID) == s.checkoutIDOf(w)
+}
+
 // inWorkspace is where the open workspace has file, which a diff, a conflict or a pull request names from the root of the chosen repository. An ordinary workspace has it where it says (tracked).
-func (s *AppState) inWorkspace(file string) string { return path.Join(s.ActiveRepository(), file) }
+func (s *AppState) inWorkspace(file string) string {
+	if repository := s.ActiveRepository(); repository != "" && file != "" {
+		return path.Join(repository, file)
+	}
+	return file
+}
 
 // InRepository adds to a prompt about the checkout which repository it is about, when the session works in a folder with several.
 func (s *AppState) InRepository(prompt string) string {

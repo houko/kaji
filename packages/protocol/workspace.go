@@ -136,6 +136,8 @@ type CheckoutStatus struct {
 	PullRequest   *PullRequestInfo `json:"pullRequest,omitempty"`
 	UpdatedAt     time.Time        `json:"updatedAt"`
 	HeadSHA       string           `json:"headSha,omitempty"`
+	// HasOrigin reports an origin remote, which a branch without an upstream is pushed to. Only a full status says so, not one of FolderRepositories, and not an older daemon's.
+	HasOrigin bool `json:"hasOrigin,omitempty"`
 	// Forge describes the forge hosting the origin remote, when one is recognized.
 	Forge *ForgeInfo `json:"forge,omitempty"`
 	// ConflictFiles are the unmerged paths of a merge, rebase or cherry-pick paused in this checkout, and Operation is that operation ("" when git left no marker, e.g. a conflicted stash pop).
