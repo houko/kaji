@@ -101,6 +101,12 @@ func (c *controlCenter) taskOfLocked(serverID, sessionID string) string {
 	return ""
 }
 
+func (c *controlCenter) taskKeyOf(serverID, sessionID string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.taskOfLocked(serverID, sessionID)
+}
+
 func (c *controlCenter) hostOfLocked(serverID string) *controlHost {
 	if serverID == c.local.serverID {
 		return c.local
@@ -133,6 +139,9 @@ func (c *controlCenter) saveTask(t store.ControlTask) (protocol.ControlTask, err
 		return protocol.ControlTask{}, err
 	}
 	c.setTaskLocked(t)
+	if t.ServerID == c.local.serverID {
+		c.d.tasks.touch(t.SessionID)
+	}
 	return c.taskViewLocked(t, time.Now()), nil
 }
 
@@ -243,7 +252,7 @@ func (c *controlCenter) taskListLocked() []protocol.ControlTask {
 func (c *controlCenter) taskViewLocked(t store.ControlTask, now time.Time) protocol.ControlTask {
 	out := protocol.ControlTask{
 		Key: t.Key, Title: t.Title, ServerID: t.ServerID, HostName: t.HostName, SessionID: t.SessionID,
-		State: protocol.ControlState(t.State), RegisteredAt: t.RegisteredAt, ETA: t.ETA,
+		State: t.State, RegisteredAt: t.RegisteredAt, ETA: t.ETA,
 	}
 	if t.Pending != nil {
 		out.Pending, out.Title, out.ETA = true, cmp.Or(t.Pending.Title, t.Title), cmp.Or(t.Pending.ETA, t.ETA)
@@ -255,19 +264,19 @@ func (c *controlCenter) taskViewLocked(t store.ControlTask, now time.Time) proto
 			out.HostID, out.HostName = h.id, h.name
 		}
 	}
-	done := t.State == protocol.HookStateIdle || t.State == protocol.HookStateClosed || t.State == protocol.HookStateArchived
+	done := protocol.SessionStateFinished(t.State)
 	out.Overdue = out.ETA != nil && now.After(*out.ETA) && (out.Pending || !done)
 	return out
 }
 
-// refreshTasks asks the hosts about the idle tasks: a session that moved to another host stays behind idle, without an event that says so.
+// refreshTasks asks the hosts about the tasks that are done: a session that moved to another host stays behind as done, without an event that says so.
 func (c *controlCenter) refreshTasks(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, controlRefreshTimeout)
 	defer cancel()
 	c.mu.Lock()
 	var keys []string
 	for key, t := range c.tasks {
-		if h := c.hostOfLocked(t.ServerID); t.State == protocol.HookStateIdle && h != nil && h.online {
+		if h := c.hostOfLocked(t.ServerID); t.State == protocol.HookStateDone && h != nil && h.online {
 			keys = append(keys, key)
 		}
 	}
@@ -317,7 +326,8 @@ func (c *controlCenter) follow(ctx context.Context, t store.ControlTask) (_ stor
 		serverID, sessionID, hostName, moved := protocol.SessionMovedTo(snap)
 		if !moved {
 			t.State = protocol.SessionHookState(snap)
-			return t, !snap.Archived, nil
+			// A session the daemon archived because it was finished still is the one that did the work.
+			return t, !snap.Archived || snap.Finish != nil && snap.Finish.AutoArchived, nil
 		}
 		t.ServerID, t.SessionID, t.HostName, t.State = serverID, sessionID, hostName, ""
 	}
@@ -338,7 +348,7 @@ func (c *controlCenter) fetchSession(ctx context.Context, serverID, sessionID st
 	return snap, err == nil, err
 }
 
-// register registers a task. While its key has a session that is not archived, that one is the answer and nothing starts, whatever its state; so it is too while the host of the session cannot be asked.
+// register registers a task. While its key has a session that nobody archived, that one is the answer and nothing starts, whatever its state; so it is too while the host of the session cannot be asked.
 func (c *controlCenter) register(ctx context.Context, client *wsClient, req protocol.ControlTaskRegisterRequest) (res protocol.ControlTaskRegisterResponse, err error) {
 	key, err := protocol.NormalizeControlTaskKey(req.Key)
 	if err != nil {
@@ -392,7 +402,11 @@ func (c *controlCenter) register(ctx context.Context, client *wsClient, req prot
 		ws.Subscribe, ws.Reservation = false, ""
 		ws = c.d.applyIssuePrompt(ctx, ws)
 		ws.IdempotencyKey = "control-" + uuid.NewString()
-		t.Pending = &store.ControlTaskCreation{Request: ws, CreatedBy: workspaceCreator(client), Title: req.Title, ETA: req.ETA}
+		ws.CreatedBy = workspaceCreator(client)
+		labels := c.d.tasks.taskLabels(ws)
+		labels[protocol.LabelTaskKey] = key
+		labelTask(&ws, labels)
+		t.Pending = &store.ControlTaskCreation{Request: ws, CreatedBy: ws.CreatedBy, Title: req.Title, ETA: req.ETA}
 		res.Task, err = c.startTask(ctx, client, t)
 	default:
 		err = fmt.Errorf("task %q has no session yet; name one or the workspace to create", key)
@@ -441,7 +455,7 @@ func (c *controlCenter) startTask(ctx context.Context, client *wsClient, t store
 	p := *t.Pending
 	req := p.Request
 	req.CreatedBy = p.CreatedBy
-	create := c.d.createWorkspaceHere
+	create := c.d.createWorkspaceTask
 	if req.Placement != nil {
 		create = c.d.placeWorkspace
 	}

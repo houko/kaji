@@ -207,6 +207,12 @@ func VerifyWebhook(preset, secret string, h http.Header, payload []byte, now tim
 	if !ok {
 		return errWebhookUnknownPreset
 	}
+	if s, ok := senderSignatures[preset]; ok {
+		if secret == "" {
+			return errWebhookUnsigned
+		}
+		return s.verify(secret, h, payload, now)
+	}
 	sig := p.signature
 	got := strings.TrimSpace(headerGetCanonical(h, sig.header))
 	if got == "" || secret == "" {

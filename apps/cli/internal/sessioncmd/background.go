@@ -155,7 +155,7 @@ func newSessionSubagentsCmd() *cobra.Command {
 						if a.SideChatOf != "" {
 							kind = "side-chat"
 						}
-						line := fmt.Sprintf("%-9s %-22s %-10s %s", kind, a.ID, sessionState(a), a.Title)
+						line := fmt.Sprintf("%-9s %-22s %-10s %s", kind, a.ID, stateLabel(a), a.Title)
 						if detail := cmdutil.FirstNonEmpty(turnElapsed(a), waitingLabel(a.WaitingOn)); detail != "" {
 							line += " (" + detail + ")"
 						}

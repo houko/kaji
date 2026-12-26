@@ -347,3 +347,20 @@ func TestClassifyForgeError(t *testing.T) {
 		t.Fatal("no error, no reason")
 	}
 }
+
+func TestMergeCommitOfAChangeRequest(t *testing.T) {
+	merged := "2026-12-26T10:00:00Z"
+	for want, mr := range map[string]gitlabMR{
+		"m1": {State: "merged", Title: "Add it", SHA: "h1", MergeCommitSHA: "m1", SquashCommitSHA: "s1"},
+		"s1": {State: "merged", Title: "Add it", SHA: "h1", SquashCommitSHA: "s1"},
+		"h1": {State: "merged", Title: "Add it", SHA: "h1", MergedAt: &merged},
+		"":   {State: "opened", Title: "Add it", SHA: "h1"},
+	} {
+		if snap := gitlabWatchSnapshot(mr, nil); snap.MergeCommit != want || snap.Title != "Add it" {
+			t.Errorf("GitLab: %+v, want %q", snap.ChangeRequestStatus, want)
+		}
+	}
+	if snap := giteaWatchSnapshot(giteaPRAPI{Title: "Add it", Merged: true, MergeCommitSHA: "m1"}, giteaCombinedStatus{}, nil, nil); snap.State != "merged" || snap.MergeCommit != "m1" || snap.Title != "Add it" {
+		t.Errorf("Gitea: %+v", snap.ChangeRequestStatus)
+	}
+}

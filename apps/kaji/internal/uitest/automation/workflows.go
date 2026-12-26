@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func SchedulesAndScriptsVisual(t *testing.T) {
@@ -107,6 +109,37 @@ func SchedulesAndScriptsVisual(t *testing.T) {
 	app.Type("id:sched-name", " v2")
 	app.Press("id:sched-create-submit")
 	app.WaitFor("text:Session check-in v2", 3*time.Second)
+
+	// Once at a time: the time the form starts with is the next full hour, and neither a trigger nor a run limit is offered.
+	app.Press("id:schedules-new-btn")
+	app.WaitFor("id:sched-name", 3*time.Second)
+	app.Type("id:sched-name", "Release check")
+	app.Type("id:sched-prompt", "Check that the release is out")
+	app.Press("id:sched-cadence")
+	app.WaitFor("id:sched-cadence-10 >> text:Once, at a set time", 3*time.Second)
+	app.Press("id:sched-cadence-10")
+	app.WaitFor("id:sched-at", 3*time.Second)
+	app.WaitForGone("id:sched-max-runs", 2*time.Second)
+	app.Type("id:sched-time-limit", "45m")
+	app.Settle()
+	app.Screenshot("schedule-once")
+	app.Press("id:sched-create-submit")
+	var once protocol.Schedule
+	app.WaitUntil(5*time.Second, func() bool {
+		scheds, err := fixture.DialTestDaemon(t, d).ListSchedules(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(scheds, func(sc protocol.Schedule) bool { return sc.Name == "Release check" })
+		if i >= 0 {
+			once = scheds[i]
+		}
+		return i >= 0
+	})
+	if once.At == nil || once.At.Minute() != 0 || time.Until(*once.At) > time.Hour+time.Minute || once.TimeLimitMinutes != 45 || once.Cron != "" {
+		t.Fatalf("saved %+v", once)
+	}
+	app.WaitFor("text:/^Once · /", 3*time.Second)
 }
 
 func WorkflowsSkillsVisualAcceptance(t *testing.T) {

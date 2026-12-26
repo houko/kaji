@@ -101,6 +101,9 @@ func NewHostCmd() *cobra.Command {
 					return cmdutil.ErrNoPairingAddress
 				}
 				h.URL = offer.DirectURL
+				if h.AuthToken == "" {
+					h.AuthToken = offer.AuthToken
+				}
 				if h.Name == "" {
 					h.Name = offer.Hostname
 				}

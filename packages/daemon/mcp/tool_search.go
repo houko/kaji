@@ -25,7 +25,6 @@ const toolSearchLimit = 10
 
 var (
 	toolSchemaCache     sync.Map // reflect.Type -> *cachedToolSchema
-	deferredArgsCache   sync.Map // reflect.Type -> *jsonschema.Resolved
 	deferredToolMetaMap sync.Map // deferredMatchKey -> *deferredToolMeta
 
 	toolSearchBufPool = sync.Pool{
@@ -169,13 +168,13 @@ func addToolFast[In any](srv *sdkmcp.Server, t *sdkmcp.Tool, h sdkmcp.ToolHandle
 }
 
 type deferredMatchKey struct {
-	name        string
-	description string
-	group       string
-	inType      reflect.Type
+	name   string
+	group  string
+	inType reflect.Type
 }
 
 type deferredToolMeta struct {
+	desc      string
 	nameLower string
 	descLower string
 	matchOnce sync.Once
@@ -192,38 +191,33 @@ func (m *deferredToolMeta) getMatchJSON() []byte {
 
 // checkArguments holds args to the schema that tool_search shows for In, as the SDK does for a tool that is called directly.
 func checkArguments[In any](args json.RawMessage) error {
-	t := reflect.TypeFor[In]()
-	v, ok := deferredArgsCache.Load(t)
-	if !ok {
-		s, err := jsonschema.For[In](nil)
-		if err != nil {
-			return err
-		}
-		resolved, err := s.Resolve(nil)
-		if err != nil {
-			return err
-		}
-		v, _ = deferredArgsCache.LoadOrStore(t, resolved)
+	cs := getCachedToolSchema[In]()
+	isEmpty := len(args) == 0 || (len(args) == 2 && args[0] == '{' && args[1] == '}')
+	if isEmpty && cs.emptyValid && !cs.hasDefaults {
+		return nil
 	}
 	given := map[string]any{}
 	if err := json.Unmarshal(args, &given); err != nil {
 		return err
 	}
-	return v.(*jsonschema.Resolved).Validate(given)
+	return cs.resolved.Validate(given)
 }
 
 func getDeferredToolMeta[In any](group string, t *sdkmcp.Tool) *deferredToolMeta {
 	key := deferredMatchKey{
-		name:        t.Name,
-		description: t.Description,
-		group:       group,
-		inType:      reflect.TypeFor[In](),
+		name:   t.Name,
+		group:  group,
+		inType: reflect.TypeFor[In](),
 	}
 	if v, ok := deferredToolMetaMap.Load(key); ok {
-		return v.(*deferredToolMeta)
+		m := v.(*deferredToolMeta)
+		if m.desc == t.Description {
+			return m
+		}
 	}
 	name, desc := t.Name, t.Description
 	meta := &deferredToolMeta{
+		desc:      desc,
 		nameLower: strings.ToLower(name),
 		descLower: strings.ToLower(desc),
 		buildJSON: func() []byte {
@@ -237,7 +231,10 @@ func getDeferredToolMeta[In any](group string, t *sdkmcp.Tool) *deferredToolMeta
 		},
 	}
 	actual, _ := deferredToolMetaMap.LoadOrStore(key, meta)
-	return actual.(*deferredToolMeta)
+	if m := actual.(*deferredToolMeta); m.desc == desc {
+		return m
+	}
+	return meta
 }
 
 // deferredTool is a tool withheld from a deferred-mode session until tool_search loads its group.
@@ -261,15 +258,23 @@ func deferTool[In any](group string, t *sdkmcp.Tool, h sdkmcp.ToolHandlerFor[In,
 		descLower: meta.descLower,
 		add:       func(srv *sdkmcp.Server) { addToolFast(srv, t, h) },
 		call: func(ctx context.Context, req *sdkmcp.CallToolRequest, args json.RawMessage) *sdkmcp.CallToolResult {
-			if len(args) == 0 {
-				args = json.RawMessage("{}")
-			}
-			if err := checkArguments[In](args); err != nil {
-				return errorResult(fmt.Errorf("arguments for %s: %w", t.Name, err))
-			}
+			cs := getCachedToolSchema[In]()
 			var in In
-			if err := json.Unmarshal(args, &in); err != nil {
-				return errorResult(fmt.Errorf("arguments for %s: %w", t.Name, err))
+			isEmpty := len(args) == 0 || (len(args) == 2 && args[0] == '{' && args[1] == '}') || (len(args) == 4 && string(args) == "null")
+			if !(isEmpty && cs.emptyValid && !cs.hasDefaults) {
+				if len(args) == 0 {
+					args = json.RawMessage("{}")
+				}
+				given := map[string]any{}
+				if err := json.Unmarshal(args, &given); err != nil {
+					return errorResult(fmt.Errorf("arguments for %s: %w", t.Name, err))
+				}
+				if err := cs.resolved.Validate(given); err != nil {
+					return errorResult(fmt.Errorf("arguments for %s: %w", t.Name, err))
+				}
+				if err := json.Unmarshal(args, &in); err != nil {
+					return errorResult(fmt.Errorf("arguments for %s: %w", t.Name, err))
+				}
 			}
 			res, _, err := h(ctx, req, in)
 			if err != nil {
@@ -289,7 +294,7 @@ func errorResult(err error) *sdkmcp.CallToolResult {
 
 // defers reports whether a group waits for tool_search in this session.
 func (c *catalog) defers(group string) bool {
-	return group != protocol.KajiToolGroupOrchestration && c.policy.Deferred()
+	return c.policyDeferred && group != protocol.KajiToolGroupOrchestration
 }
 
 // deferredGroups lists the groups not loaded yet, in KajiToolGroups order.
@@ -497,6 +502,169 @@ func appendJSONStringSlice(dst []byte, items []string) []byte {
 	return append(dst, ']')
 }
 
+func scanPlainJSONWord(b []byte, i int) ([]byte, int, bool) {
+	if i >= len(b) || b[i] != '"' {
+		return nil, i, false
+	}
+	i++
+	start := i
+	for i < len(b) {
+		c := b[i]
+		if c == '"' {
+			return b[start:i], i + 1, true
+		}
+		if c == '\\' || c < 0x20 {
+			return nil, i, false
+		}
+		i++
+	}
+	return nil, i, false
+}
+
+func skipToolJSONValue(b []byte, i int) (int, bool) {
+	i = skipJSONSpaceBytes(b, i)
+	if i >= len(b) {
+		return i, false
+	}
+	switch b[i] {
+	case '"':
+		i++
+		for i < len(b) {
+			c := b[i]
+			if c == '"' {
+				return i + 1, true
+			}
+			if c == '\\' {
+				i += 2
+				continue
+			}
+			if c < 0x20 {
+				return i, false
+			}
+			i++
+		}
+		return i, false
+	case '{', '[':
+		depth := 0
+		inStr := false
+		for i < len(b) {
+			c := b[i]
+			if inStr {
+				if c == '\\' {
+					i += 2
+					continue
+				}
+				if c == '"' {
+					inStr = false
+				}
+				i++
+				continue
+			}
+			switch c {
+			case '"':
+				inStr = true
+			case '{', '[':
+				depth++
+			case '}', ']':
+				depth--
+				if depth == 0 {
+					return i + 1, true
+				}
+			}
+			i++
+		}
+		return i, false
+	case 't':
+		if i+4 <= len(b) && string(b[i:i+4]) == "true" {
+			return i + 4, true
+		}
+		return i, false
+	case 'f':
+		if i+5 <= len(b) && string(b[i:i+5]) == "false" {
+			return i + 5, true
+		}
+		return i, false
+	case 'n':
+		if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+			return i + 4, true
+		}
+		return i, false
+	default:
+		start := i
+		for i < len(b) {
+			c := b[i]
+			if (c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E' {
+				i++
+				continue
+			}
+			break
+		}
+		return i, i > start
+	}
+}
+
+// parseFastToolCall extracts {"name":"...","arguments":<raw>} without reflection on plain tool names.
+func parseFastToolCall(raw []byte) (name string, args json.RawMessage, ok bool) {
+	i := skipJSONSpaceBytes(raw, 0)
+	if i >= len(raw) || raw[i] != '{' {
+		return "", nil, false
+	}
+	i = skipJSONSpaceBytes(raw, i+1)
+	if i < len(raw) && raw[i] == '}' {
+		return "", nil, skipJSONSpaceBytes(raw, i+1) == len(raw)
+	}
+	for {
+		key, next, kok := scanPlainJSONWord(raw, i)
+		if !kok {
+			return "", nil, false
+		}
+		i = skipJSONSpaceBytes(raw, next)
+		if i >= len(raw) || raw[i] != ':' {
+			return "", nil, false
+		}
+		i = skipJSONSpaceBytes(raw, i+1)
+		switch string(key) {
+		case "name":
+			val, vnext, vok := scanPlainJSONWord(raw, i)
+			if !vok {
+				return "", nil, false
+			}
+			if len(val) > 0 {
+				name = unsafe.String(unsafe.SliceData(val), len(val))
+			} else {
+				name = ""
+			}
+			i = vnext
+		case "arguments":
+			start := i
+			end, vok := skipToolJSONValue(raw, i)
+			if !vok {
+				return "", nil, false
+			}
+			args = json.RawMessage(raw[start:end])
+			i = end
+		default:
+			end, vok := skipToolJSONValue(raw, i)
+			if !vok {
+				return "", nil, false
+			}
+			i = end
+		}
+		i = skipJSONSpaceBytes(raw, i)
+		if i >= len(raw) {
+			return "", nil, false
+		}
+		if raw[i] == ',' {
+			i = skipJSONSpaceBytes(raw, i+1)
+			continue
+		}
+		if raw[i] == '}' {
+			return name, args, skipJSONSpaceBytes(raw, i+1) == len(raw)
+		}
+		return "", nil, false
+	}
+}
+
 // registerToolSearch adds tool_search and tool_call when the session deferred any group.
 func registerToolSearch(c *catalog) {
 	if !c.hasDeferred {
@@ -507,7 +675,7 @@ func registerToolSearch(c *catalog) {
 		return
 	}
 	c.deferredByName = make(map[string]int, len(c.deferred))
-	c.deferredByGrp = make(map[string][]int)
+	c.deferredByGrp = make(map[string][]int, len(protocol.KajiToolGroups))
 	for i, d := range c.deferred {
 		c.deferredByName[d.tool.Name] = i
 		c.deferredByGrp[d.group] = append(c.deferredByGrp[d.group], i)
@@ -618,20 +786,28 @@ func registerToolSearch(c *catalog) {
 		if req != nil && req.Params != nil {
 			rawArgs = req.Params.Arguments
 		}
-		var in struct {
-			Name      string          `json:"name"`
-			Arguments json.RawMessage `json:"arguments,omitempty"`
-		}
+		var (
+			toolName string
+			args     json.RawMessage
+		)
 		if len(rawArgs) > 0 {
-			if err := json.Unmarshal(rawArgs, &in); err != nil {
-				return errorResult(fmt.Errorf("arguments for tool_call: %w", err)), nil
+			if n, a, ok := parseFastToolCall(rawArgs); ok {
+				toolName, args = n, a
+			} else {
+				var in struct {
+					Name      string          `json:"name"`
+					Arguments json.RawMessage `json:"arguments,omitempty"`
+				}
+				if err := json.Unmarshal(rawArgs, &in); err != nil {
+					return errorResult(fmt.Errorf("arguments for tool_call: %w", err)), nil
+				}
+				toolName, args = in.Name, in.Arguments
 			}
 		}
-		i, ok := c.deferredByName[in.Name]
+		i, ok := c.deferredByName[toolName]
 		if !ok {
-			return errorResult(fmt.Errorf("%q is not a deferred Kaji tool; call listed tools directly and find others with tool_search", in.Name)), nil
+			return errorResult(fmt.Errorf("%q is not a deferred Kaji tool; call listed tools directly and find others with tool_search", toolName)), nil
 		}
-		args := in.Arguments
 		if len(args) == 4 && string(args) == "null" {
 			args = nil
 		}

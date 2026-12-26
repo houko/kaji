@@ -175,7 +175,7 @@ func settingShown(cx *core.Scope, app *state.AppState, id string) bool {
 		return hasCodeFonts(cx)
 	case "general.enter-to-send", "hosts.pair", "hosts.directory-sync", "hub.directory-sync":
 		return !settingsOnTouch(cx)
-	case "daemon.cli", "daemon.service", "daemon.keep-running", "daemon.manage-built-in", "daemon.quit-guard", "daemon.keep-awake", "daemon.running-work", "daemon.update-restarts":
+	case "daemon.home", "daemon.cli", "daemon.service", "daemon.keep-running", "daemon.manage-built-in", "daemon.quit-guard", "daemon.keep-awake", "daemon.running-work", "daemon.update-restarts":
 		return settingsLocalDaemon(cx)
 	}
 	return !strings.HasPrefix(id, "terminal.") || !settingsOnTouch(cx)

@@ -116,24 +116,35 @@ func (c *Conn) Call(ctx context.Context, method string, params any) (json.RawMes
 			delete(c.pending, n)
 		}
 		c.mu.Unlock()
-		return nil, ctx.Err()
+		// An answer that came first counts: the peer has done what was asked, such as start a turn that now has to be stopped.
+		select {
+		case res := <-done:
+			return c.answer(method, res)
+		default:
+			return nil, ctx.Err()
+		}
 	case res := <-done:
-		if res.err == nil {
-			return res.raw, nil
-		}
-		var rpcErr *jsonrpc2.Error
-		switch {
-		case errors.As(res.err, &rpcErr):
-			e := &Error{name: c.opts.Name, Method: method, Code: rpcErr.Code, Message: rpcErr.Message}
-			if rpcErr.Data != nil {
-				e.Data = *rpcErr.Data
-			}
-			return nil, e
-		case errors.Is(res.err, jsonrpc2.ErrClosed):
-			return nil, c.closedCallErr(method)
-		}
-		return nil, res.err
+		return c.answer(method, res)
 	}
+}
+
+// answer is what Call returns for the peer's answer.
+func (c *Conn) answer(method string, res rpcResult) (json.RawMessage, error) {
+	if res.err == nil {
+		return res.raw, nil
+	}
+	var rpcErr *jsonrpc2.Error
+	switch {
+	case errors.As(res.err, &rpcErr):
+		e := &Error{name: c.opts.Name, Method: method, Code: rpcErr.Code, Message: rpcErr.Message}
+		if rpcErr.Data != nil {
+			e.Data = *rpcErr.Data
+		}
+		return nil, e
+	case errors.Is(res.err, jsonrpc2.ErrClosed):
+		return nil, c.closedCallErr(method)
+	}
+	return nil, res.err
 }
 
 func (c *Conn) closedCallErr(method string) error {

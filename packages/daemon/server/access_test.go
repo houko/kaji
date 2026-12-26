@@ -8,14 +8,18 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -378,5 +382,143 @@ func TestRevokedDeviceWithoutPassword(t *testing.T) {
 	}
 	if cl, err := dialAs(t, d, "", client.EventHandlers{}); err != nil || !cl.ServerInfo().Access.Allows(protocol.PermAccessManage) {
 		t.Fatalf("tokenless hello on a passwordless daemon must stay owner: %v", err)
+	}
+}
+
+// serveFrom serves d's own port as clients at the address from see it, with header set as a proxy would, and returns the WebSocket URL.
+func serveFrom(t *testing.T, d *Daemon, from, host string, header ...string) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.RemoteAddr, r.Host = net.JoinHostPort(from, "5000"), host
+		for _, name := range header {
+			r.Header.Set(name, "203.0.113.9")
+		}
+		d.httpServer.Handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	return "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws"
+}
+
+// TestAdmissionByOrigin goes through where a client can be and what it can present, because a mistake in one combination gives the wrong rights.
+func TestAdmissionByOrigin(t *testing.T) {
+	d := startTestDaemon(t, t.TempDir())
+	origins := []struct {
+		name, url string
+		here      bool
+	}{
+		{"this computer", serveFrom(t, d, "127.0.0.1", "localhost:6767"), true},
+		{"this computer over IPv6", serveFrom(t, d, "::1", "[::1]:6767"), true},
+		{"the LAN", serveFrom(t, d, "192.168.1.20", "192.168.1.10:6767"), false},
+		{"a public address", serveFrom(t, d, "203.0.113.9", "198.51.100.7:6767"), false},
+		{"a proxy", serveFrom(t, d, "127.0.0.1", "localhost:6767", "X-Forwarded-For"), false},
+		{"a tunnel", serveFrom(t, d, "127.0.0.1", "localhost:6767", "Cf-Connecting-Ip"), false},
+		{"a proxy that keeps the Host", serveFrom(t, d, "127.0.0.1", "192.168.1.10:6767"), false},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	// hello returns what the daemon grants, nil when it refuses.
+	hello := func(url, token string) *protocol.SessionAccess {
+		cl := client.New(client.Options{URL: url, AuthToken: token, ClientType: protocol.ClientMobile}, client.EventHandlers{})
+		defer cl.Close()
+		if err := cl.Connect(ctx); err != nil {
+			return nil
+		}
+		return cl.ServerInfo().Access
+	}
+	// answersFirst reports whether a socket that sent no hello gets an answer to a request.
+	answersFirst := func(url string) bool {
+		conn, _, err := websocket.Dial(ctx, url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.CloseNow()
+		req, _ := json.Marshal(protocol.Envelope{Type: protocol.EnvelopeSession, Payload: json.RawMessage(`{"type":"` + protocol.MsgProjectListReq + `","requestId":"1"}`)})
+		if err := conn.Write(ctx, websocket.MessageText, req); err != nil {
+			t.Fatal(err)
+		}
+		_, _, err = conn.Read(ctx)
+		return err == nil
+	}
+	activity := func(url, token string) int {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "http"+strings.TrimSuffix(strings.TrimPrefix(url, "ws"), "/ws")+"/hooks/activity", strings.NewReader(`{"event":"x"}`))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		return resp.StatusCode
+	}
+	status := func(ok bool) int {
+		if ok {
+			return http.StatusOK
+		}
+		return http.StatusUnauthorized
+	}
+	viewer, _ := protocol.PresetPermissions(protocol.PresetViewer)
+	for _, password := range []string{"", "hunter2"} {
+		t.Setenv("KAJI_PASSWORD", password)
+		for _, o := range origins {
+			t.Run(o.name+", password "+strconv.FormatBool(password != ""), func(t *testing.T) {
+				open := o.here && password == ""
+				for _, token := range []string{"", "anything"} {
+					if got := hello(o.url, token); (got != nil) != open || open && got.PrincipalID != protocol.OwnerPrincipalID {
+						t.Errorf("hello with token %q: %+v, want owner %v", token, got, open)
+					}
+					if got := activity(o.url, token); got != status(open) {
+						t.Errorf("activity with token %q: %d, want %d", token, got, status(open))
+					}
+				}
+				if got := answersFirst(o.url); got != open {
+					t.Errorf("a request before the hello was answered: %v, want %v", got, open)
+				}
+				if got := hello(o.url, d.localCredential); got == nil || got.PrincipalID != protocol.OwnerPrincipalID {
+					t.Errorf("local credential: %+v", got)
+				}
+				if got := activity(o.url, d.localCredential); got != http.StatusOK {
+					t.Errorf("activity with the local credential: %d", got)
+				}
+				if password != "" {
+					if got := hello(o.url, password); got == nil || got.PrincipalID != protocol.OwnerPrincipalID {
+						t.Errorf("password: %+v", got)
+					}
+				}
+				inv, err := d.CreateInvitation(protocol.CreateInvitationRequest{Preset: protocol.PresetViewer})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := hello(o.url, inv.Offer.AuthToken); got == nil || !slices.Equal(got.Permissions, viewer) {
+					t.Errorf("invitation of a viewer: %+v", got)
+				}
+			})
+		}
+	}
+}
+
+func TestReachableAddr(t *testing.T) {
+	for _, addr := range []string{"127.0.0.1:6767", "192.168.1.10:6767", "desk.local:6767"} {
+		if got := reachableAddr(addr); got != addr {
+			t.Errorf("reachableAddr(%s) = %s", addr, got)
+		}
+	}
+	for _, addr := range []string{"0.0.0.0:6767", "[::]:6767"} {
+		got := reachableAddr(addr)
+		if len(deviceAddrs(addr == "0.0.0.0:6767")) > 0 && isWildcardAddr(got) || !strings.HasSuffix(got, ":6767") {
+			t.Errorf("reachableAddr(%s) = %s", addr, got)
+		}
+	}
+}
+
+// Another daemon gets no address at which this one would ask it for a credential.
+func TestSelfAddressesNeedNoCredential(t *testing.T) {
+	for _, listen := range []string{"0.0.0.0:6767", "[::]:6767", "192.0.2.10:6767", "127.0.0.1:6767"} {
+		d := &Daemon{listenAddr: listen}
+		for _, u := range d.selfAddresses(t.Context(), protocol.ConnectedHost{URL: "ws://192.0.2.1:6767/ws"}) {
+			if !strings.HasPrefix(u, "ssh://") {
+				t.Errorf("listening on %s, the daemon announces %s", listen, u)
+			}
+		}
 	}
 }
