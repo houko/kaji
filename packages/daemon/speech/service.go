@@ -250,7 +250,8 @@ func (s *Service) Synthesize(ctx context.Context, req protocol.SpeechSynthesizeR
 		}, nil
 	case providerMacSay, providerEspeak:
 		// Speaking goes on after the reply, so it must not end with the request's context, which the client's connection owns.
-		cmd := exec.Command(plan.Binary, text)
+		// A reply can begin with a dash, as a list does, which both programs would take for an option.
+		cmd := exec.Command(plan.Binary, "--", text)
 		if err := cmd.Start(); err != nil {
 			return protocol.SpeechSynthesizeResponse{}, err
 		}
