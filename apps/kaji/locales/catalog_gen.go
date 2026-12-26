@@ -358,6 +358,9 @@ var Parameters = map[string][]string{
 	"BoardPausedUntil":                  {"time_"},
 	"BoardGithubProjectOpen":            {"project"},
 	"BoardGithubProjectFailed":          {"error_"},
+	"BoardIssuesFailed":                 {"error_"},
+	"BoardCardClosesIssue":              {"issue"},
+	"BoardCardClosingIssue":             {"issue"},
 	"ArenaKept":                         {"kept", "entered"},
 	"ArenaLaunched":                     {"count"},
 	"McpWorks":                          {"count"},
@@ -1039,6 +1042,9 @@ type Translation struct {
 	BoardPausedUntil                  func(time_ string) string
 	BoardGithubProjectOpen            func(project string) string
 	BoardGithubProjectFailed          func(error_ string) string
+	BoardIssuesFailed                 func(error_ string) string
+	BoardCardClosesIssue              func(issue string) string
+	BoardCardClosingIssue             func(issue string) string
 	ArenaKept                         func(kept string, entered string) string
 	ArenaLaunched                     func(count int) string
 	McpWorks                          func(count int) string
@@ -2677,6 +2683,13 @@ const (
 	textBoardGithubProjectSync
 	textBoardCardAddToProject
 	textBoardCardByHand
+	textBoardIssues
+	textBoardIssuesLabel
+	textBoardIssuesWrite
+	textBoardIssuesSync
+	textBoardIssuesMore
+	textBoardCardNewIssue
+	textBoardCardNewIssueAsk
 	textSidebarActiveFirst
 	textSidebarHideAutomation
 	textSidebarHideCLI
@@ -6739,6 +6752,13 @@ var keyOfText = [numTexts]string{
 	"boardGithubProjectSync",
 	"boardCardAddToProject",
 	"boardCardByHand",
+	"boardIssues",
+	"boardIssuesLabel",
+	"boardIssuesWrite",
+	"boardIssuesSync",
+	"boardIssuesMore",
+	"boardCardNewIssue",
+	"boardCardNewIssueAsk",
 	"sidebarActiveFirst",
 	"sidebarHideAutomation",
 	"sidebarHideCLI",
@@ -10799,6 +10819,13 @@ Number, owner/number or address
 Sync with the GitHub project
 Add to the GitHub project
 Start by hand
+Follow the repository's issues
+Only with this label
+Close an issue when its card is done, and open issues from cards
+Look for new issues
+Only the newest open issues are here. A label narrows them down.
+Open an issue
+Everybody who sees the repository will see the title and text of this card.
 Active-first sort
 Hide automation-created
 Hide CLI-created
@@ -14859,6 +14886,13 @@ GitHub プロジェクト
 GitHub プロジェクトと同期
 GitHub プロジェクトに追加
 手動で開始
+リポジトリの Issue を取り込む
+このラベルが付いたものだけ
+カードの完了時に Issue を閉じ、カードから Issue を作成できるようにする
+新しい Issue を確認
+新しい未解決の Issue だけを取り込みました。ラベルで絞り込めます。
+Issue を作成
+このカードのタイトルと本文は、リポジトリを見られる全員に公開されます。
 アクティブ優先
 自動化で作成されたものを隠す
 CLI で作成されたものを隠す
@@ -18919,6 +18953,13 @@ GitHub 项目
 与 GitHub 项目同步
 添加到 GitHub 项目
 需手动开始
+跟踪仓库的 Issue
+仅限带此标签的
+卡片完成时关闭对应 Issue，并允许从卡片创建 Issue
+检查新的 Issue
+这里只有最新的未关闭 Issue，可以用标签缩小范围。
+创建 Issue
+所有能看到该仓库的人都会看到这张卡片的标题和正文。
 活跃优先排序
 隐藏自动化创建的工作区
 隐藏命令行创建的工作区
@@ -22092,6 +22133,9 @@ func init() {
 		i18n.MessageSpec{Key: "boardPausedUntil", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "boardGithubProjectOpen", Params: []i18n.Param{{Name: "project", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "boardGithubProjectFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "boardIssuesFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "boardCardClosesIssue", Params: []i18n.Param{{Name: "issue", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "boardCardClosingIssue", Params: []i18n.Param{{Name: "issue", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "arenaKept", Params: []i18n.Param{{Name: "kept", Kind: i18n.ParamString}, {Name: "entered", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "arenaLaunched", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "mcpWorks", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -23165,6 +23209,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BoardGithubProjectFailed != nil {
 		s.BoardGithubProjectFailed = t.BoardGithubProjectFailed
+	}
+	if t.BoardIssuesFailed != nil {
+		s.BoardIssuesFailed = t.BoardIssuesFailed
+	}
+	if t.BoardCardClosesIssue != nil {
+		s.BoardCardClosesIssue = t.BoardCardClosesIssue
+	}
+	if t.BoardCardClosingIssue != nil {
+		s.BoardCardClosingIssue = t.BoardCardClosingIssue
 	}
 	if t.ArenaKept != nil {
 		s.ArenaKept = t.ArenaKept
@@ -42448,6 +42501,214 @@ func BoardCardByHand(cx *core.Scope) string { return textFor(cx, textBoardCardBy
 
 // BoardCardByHand is the package's BoardCardByHand in the language of msgs.
 func (msgs Messages) BoardCardByHand() string { return msgs.text(textBoardCardByHand) }
+
+// BoardIssues says "Follow the repository's issues"
+// in the language the app shows under cx.
+//
+// Switch in the board's settings: open issues become cards.
+func BoardIssues(cx *core.Scope) string { return textFor(cx, textBoardIssues) }
+
+// BoardIssues is the package's BoardIssues in the language of msgs.
+func (msgs Messages) BoardIssues() string { return msgs.text(textBoardIssues) }
+
+// BoardIssuesLabel says "Only with this label"
+// in the language the app shows under cx.
+//
+// Field that narrows the issues a board follows to those with a label.
+func BoardIssuesLabel(cx *core.Scope) string { return textFor(cx, textBoardIssuesLabel) }
+
+// BoardIssuesLabel is the package's BoardIssuesLabel in the language of msgs.
+func (msgs Messages) BoardIssuesLabel() string { return msgs.text(textBoardIssuesLabel) }
+
+// BoardIssuesWrite says "Close an issue when its card is done, and open issues from cards"
+// in the language the app shows under cx.
+//
+// Switch that lets the board change the repository, which everybody there sees.
+func BoardIssuesWrite(cx *core.Scope) string { return textFor(cx, textBoardIssuesWrite) }
+
+// BoardIssuesWrite is the package's BoardIssuesWrite in the language of msgs.
+func (msgs Messages) BoardIssuesWrite() string { return msgs.text(textBoardIssuesWrite) }
+
+// BoardIssuesSync says "Look for new issues"
+// in the language the app shows under cx.
+//
+// Button that syncs the board with the issues it follows.
+func BoardIssuesSync(cx *core.Scope) string { return textFor(cx, textBoardIssuesSync) }
+
+// BoardIssuesSync is the package's BoardIssuesSync in the language of msgs.
+func (msgs Messages) BoardIssuesSync() string { return msgs.text(textBoardIssuesSync) }
+
+// BoardIssuesFailed says "The issues were not synced: {error}"
+// in the language the app shows under cx.
+func BoardIssuesFailed(cx *core.Scope, error_ string) string {
+	return For(cx).BoardIssuesFailed(error_)
+}
+
+// BoardIssuesFailed is the package's BoardIssuesFailed in the language of msgs.
+func (msgs Messages) BoardIssuesFailed(error_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BoardIssuesFailed(error_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "boardIssuesFailed", error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BoardIssuesFailed; f != nil {
+					return f(error_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "boardIssuesFailed", error_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BoardIssuesFailed; f != nil {
+					return f(error_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "The issues were not synced: " + msgs.arg(error_)
+		case "ja":
+			return "Issue を同期できませんでした: " + error_
+		case "zh-Hans":
+			return "Issue 未能同步：" + error_
+		}
+	}
+}
+
+// BoardIssuesMore says "Only the newest open issues are here. A label narrows them down."
+// in the language the app shows under cx.
+//
+// Shown when a repository has more open issues than a board takes.
+func BoardIssuesMore(cx *core.Scope) string { return textFor(cx, textBoardIssuesMore) }
+
+// BoardIssuesMore is the package's BoardIssuesMore in the language of msgs.
+func (msgs Messages) BoardIssuesMore() string { return msgs.text(textBoardIssuesMore) }
+
+// BoardCardClosesIssue says "Closes {issue} when done"
+// in the language the app shows under cx.
+//
+// On a card: moving it to Done closes the issue in the repository; issue is its number, like #12.
+func BoardCardClosesIssue(cx *core.Scope, issue string) string {
+	return For(cx).BoardCardClosesIssue(issue)
+}
+
+// BoardCardClosesIssue is the package's BoardCardClosesIssue in the language of msgs.
+func (msgs Messages) BoardCardClosesIssue(issue string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BoardCardClosesIssue(issue))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "boardCardClosesIssue", issue); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BoardCardClosesIssue; f != nil {
+					return f(issue)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "boardCardClosesIssue", issue); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BoardCardClosesIssue; f != nil {
+					return f(issue)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Closes " + msgs.arg(issue) + " when done"
+		case "ja":
+			return "完了すると " + issue + " を閉じます"
+		case "zh-Hans":
+			return "完成后会关闭 " + issue
+		}
+	}
+}
+
+// BoardCardClosingIssue says "Closing {issue}…"
+// in the language the app shows under cx.
+//
+// On a card that has just been moved to Done; issue is a number like #12.
+func BoardCardClosingIssue(cx *core.Scope, issue string) string {
+	return For(cx).BoardCardClosingIssue(issue)
+}
+
+// BoardCardClosingIssue is the package's BoardCardClosingIssue in the language of msgs.
+func (msgs Messages) BoardCardClosingIssue(issue string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BoardCardClosingIssue(issue))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "boardCardClosingIssue", issue); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BoardCardClosingIssue; f != nil {
+					return f(issue)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "boardCardClosingIssue", issue); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BoardCardClosingIssue; f != nil {
+					return f(issue)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Closing " + msgs.arg(issue) + "…"
+		case "ja":
+			return issue + " を閉じています…"
+		case "zh-Hans":
+			return "正在关闭 " + issue + "…"
+		}
+	}
+}
+
+// BoardCardNewIssue says "Open an issue"
+// in the language the app shows under cx.
+//
+// Menu item and button that open an issue in the repository from a card.
+func BoardCardNewIssue(cx *core.Scope) string { return textFor(cx, textBoardCardNewIssue) }
+
+// BoardCardNewIssue is the package's BoardCardNewIssue in the language of msgs.
+func (msgs Messages) BoardCardNewIssue() string { return msgs.text(textBoardCardNewIssue) }
+
+// BoardCardNewIssueAsk says "Everybody who sees the repository will see the title and text of this card."
+// in the language the app shows under cx.
+//
+// Question on the card before an issue is opened from it.
+func BoardCardNewIssueAsk(cx *core.Scope) string { return textFor(cx, textBoardCardNewIssueAsk) }
+
+// BoardCardNewIssueAsk is the package's BoardCardNewIssueAsk in the language of msgs.
+func (msgs Messages) BoardCardNewIssueAsk() string { return msgs.text(textBoardCardNewIssueAsk) }
 
 // SidebarActiveFirst says "Active-first sort"
 // in the language the app shows under cx.
