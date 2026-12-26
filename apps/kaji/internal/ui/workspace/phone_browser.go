@@ -39,7 +39,7 @@ func phoneBrowserPage(cx *core.Scope, app *state.AppState) core.Node {
 		core.Show{When: func() bool { return len(br.WorkspaceTabs(b.wsID())) > 1 }, Then: func(cx *core.Scope) core.Node {
 			return phoneStrip(cx, "browser-tabs", core.Each(func() []state.BrowserTab { return br.WorkspaceTabs(b.wsID()) }, func(t state.BrowserTab) string { return t.ID }, func(cx *core.Scope, t func() state.BrowserTab, _ func() int) core.Node {
 				tab := core.Untracked(cx, t)
-				return stripTab{TestID: fmt.Sprintf("browser-tab-%d", tab.Seq), Text: func() string { return nonEmpty(state.BrowserURLLabel(t().URL), locales.BrowserNewTab(cx)) }, Label: func() string {
+				return stripTab{TestID: fmt.Sprintf("browser-tab-%d", tab.Seq), Text: func() string { return nonEmpty(t().Label(), locales.BrowserNewTab(cx)) }, Label: func() string {
 					label := t().Label()
 					if t().Profile != "" {
 						label += " · " + br.ProfileName(t().Profile)
