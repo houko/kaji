@@ -6342,6 +6342,20 @@ remoteDesktopDismiss:
   message: "关闭提示"
 remoteDesktopConnecting:
   message: "正在连接…"
+remoteDesktopLocked:
+  message: "{host} 已锁定"
+remoteDesktopUnlockHint:
+  message: "用那台电脑上的账户解锁。密码只发给那台电脑，不会保存。"
+remoteDesktopUnlockRefused:
+  message: "用户名或密码不正确。"
+remoteDesktopUnlockUser:
+  message: "用户名"
+remoteDesktopUnlockPassword:
+  message: "密码"
+remoteDesktopUnlock:
+  message: "解锁"
+remoteDesktopUnlockCanceled:
+  message: "那台电脑仍然锁定。"
 remoteDesktopTransferProgress:
   message: "{done} / {total}"
 remoteDesktopTransferCancel:

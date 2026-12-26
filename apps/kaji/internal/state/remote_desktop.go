@@ -67,6 +67,10 @@ type RemoteDesktopState struct {
 	CancelTransfer func(id uint32)
 	// SelectVideoDisplay shows another display in the video session, nil without one.
 	SelectVideoDisplay func(id string)
+	// Unlock is what the locked computer asks for before it shows its screen, nil while it asks nothing.
+	Unlock *core.Signal[*RemoteUnlock]
+	// unlockStill says no pictures have come since it asked.
+	unlockStill bool
 	// videoInput takes inputs while a video session is live.
 	videoInput func(protocol.RemoteDesktopInput)
 
@@ -106,6 +110,7 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 		VideoStats:    core.NewSignal(cx, RemoteVideoStats{}),
 		VideoDisplays: core.NewSignalFunc(cx, RemoteVideoDisplays{}, nil),
 		Transfers:     core.NewSignalFunc(cx, []RemoteTransfer(nil), nil),
+		Unlock:        core.NewSignal(cx, (*RemoteUnlock)(nil)),
 	}
 }
 
