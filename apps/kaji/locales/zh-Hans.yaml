@@ -440,6 +440,12 @@ turnLimitCostStopped:
   message: "已达到单轮费用上限（{amount}），本轮已停止"
 turnLimitCostCap:
   message: "已达到费用上限：{amount}"
+turnLimitSwarmCost:
+  message: "已达到蜂群费用上限：{used} / {limit}"
+turnLimitSwarmTime:
+  message: "已达到蜂群时长上限（{minutes} 分钟）"
+turnLimitSwarmDetail:
+  message: "蜂群已结束：运行中的工作者已停止，等待中的任务已取消。可在“设置”>“模型与权限”>“上限”中调整上限。"
 turnLimitBudgetTurns:
   message: "{count, plural, other {预算已用完：# 轮}}"
 turnLimitBudgetTokens:
@@ -3989,6 +3995,14 @@ settingsLimitsSwarmWorkers:
   message: "蜂群同时运行数"
 settingsLimitsSwarmWorkersDetail:
   message: "一个蜂群最多同时运行多少个工作者，所有电脑合计。它们共用同一个提供商账号。"
+settingsLimitsSwarmCost:
+  message: "蜂群费用"
+settingsLimitsSwarmCostDetail:
+  message: "所有工作者的费用合计达到此金额后结束蜂群。不报告费用的工作者只受时长限制。"
+settingsLimitsSwarmTime:
+  message: "蜂群时长"
+settingsLimitsSwarmTimeDetail:
+  message: "有工作者在工作的时间累计达到此时长后结束蜂群"
 settingsLimitsSwarmTaskCount:
   message: "{count, plural, other {# 个任务}}"
 settingsLimitsSwarmWorkerCount:

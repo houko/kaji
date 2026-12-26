@@ -237,6 +237,8 @@ var Parameters = map[string][]string{
 	"TurnLimitTimeStopped":              {"minutes"},
 	"TurnLimitCostStopped":              {"amount"},
 	"TurnLimitCostCap":                  {"amount"},
+	"TurnLimitSwarmCost":                {"used", "limit"},
+	"TurnLimitSwarmTime":                {"minutes"},
 	"TurnLimitBudgetTurns":              {"count"},
 	"TurnLimitBudgetTokens":             {"tokens"},
 	"TurnLimitBudgetCost":               {"amount"},
@@ -888,6 +890,8 @@ type Translation struct {
 	TurnLimitTimeStopped              func(minutes string) string
 	TurnLimitCostStopped              func(amount string) string
 	TurnLimitCostCap                  func(amount string) string
+	TurnLimitSwarmCost                func(used string, limit string) string
+	TurnLimitSwarmTime                func(minutes string) string
 	TurnLimitBudgetTurns              func(count int) string
 	TurnLimitBudgetTokens             func(tokens string) string
 	TurnLimitBudgetCost               func(amount string) string
@@ -1634,6 +1638,7 @@ const (
 	textSessionDelete
 	textSessionCopyMessage
 	textSessionTurnRepeated
+	textTurnLimitSwarmDetail
 	textTurnLimitHeldDetail
 	textTurnLimitRaise
 	textTurnLimitContinueOnce
@@ -3204,6 +3209,10 @@ const (
 	textSettingsLimitsSwarmTasksDetail
 	textSettingsLimitsSwarmWorkers
 	textSettingsLimitsSwarmWorkersDetail
+	textSettingsLimitsSwarmCost
+	textSettingsLimitsSwarmCostDetail
+	textSettingsLimitsSwarmTime
+	textSettingsLimitsSwarmTimeDetail
 	textSettingsLimitsOff
 	textFileChangedOnDisk
 	textFileDeletedOnDisk
@@ -5597,6 +5606,7 @@ var keyOfText = [numTexts]string{
 	"sessionDelete",
 	"sessionCopyMessage",
 	"sessionTurnRepeated",
+	"turnLimitSwarmDetail",
 	"turnLimitHeldDetail",
 	"turnLimitRaise",
 	"turnLimitContinueOnce",
@@ -7167,6 +7177,10 @@ var keyOfText = [numTexts]string{
 	"settingsLimitsSwarmTasksDetail",
 	"settingsLimitsSwarmWorkers",
 	"settingsLimitsSwarmWorkersDetail",
+	"settingsLimitsSwarmCost",
+	"settingsLimitsSwarmCostDetail",
+	"settingsLimitsSwarmTime",
+	"settingsLimitsSwarmTimeDetail",
 	"settingsLimitsOff",
 	"fileChangedOnDisk",
 	"fileDeletedOnDisk",
@@ -9558,6 +9572,7 @@ Status could not be read
 Delete
 Copy
 Stuck repeating the same call — turn stopped
+The swarm ended: running workers were stopped and waiting tasks were dropped. The limit is in Settings > Models & permissions > Limits.
 New messages wait in the queue until the limit is raised.
 Raise limit
 Continue once
@@ -11128,6 +11143,10 @@ Swarm tasks
 The most parts an agent may split work into with a swarm. An agent cannot raise this.
 Swarm workers at once
 The most workers of one swarm that run at the same time, on all computers together. They share one provider account.
+Swarm cost
+Ends a swarm once its workers cost this much together. Workers that report no cost are limited by time only.
+Swarm time
+Ends a swarm after this much time with a worker at work
 Off
 Changed on disk
 File deleted on disk
@@ -13519,6 +13538,7 @@ git サブモジュールを含むリポジトリは移動できません。
 削除
 コピー
 同じ呼び出しを繰り返していたため、このターンを停止しました
+スウォームは終了しました。実行中のワーカーは停止され、待機中のタスクは取り消されました。上限は「設定」>「モデルと権限」>「上限」で変更できます。
 上限が引き上げられるまで、新しいメッセージはキューで待機します。
 上限を引き上げる
 一度だけ続行
@@ -15089,6 +15109,10 @@ Kaji の安全ルールだけでは承認できないとき、自動モードの
 エージェントがスウォームで作業を分割できる最大数です。エージェントはこの上限を引き上げられません。
 スウォームの同時ワーカー数
 1 つのスウォームで同時に動くワーカーの最大数で、すべてのコンピューターの合計です。ワーカーは同じプロバイダーアカウントを共有します。
+スウォームの費用
+ワーカーの費用の合計がこの額に達するとスウォームを終了します。費用を報告しないワーカーには時間の上限だけが適用されます。
+スウォームの時間
+ワーカーが動いている時間の合計がこの長さに達するとスウォームを終了します
 オフ
 ディスク上で変更されました
 ファイルはディスク上から削除されました
@@ -17480,6 +17504,7 @@ Kaji 的守护进程没有确认已停止。再次部署前请先查看运行状
 删除
 复制
 一直在重复同一次调用，已停止本轮
+蜂群已结束：运行中的工作者已停止，等待中的任务已取消。可在“设置”>“模型与权限”>“上限”中调整上限。
 新消息会留在队列中，直到上限被调高。
 调高上限
 继续一次
@@ -19050,6 +19075,10 @@ Kaji 会选择一个可用的快速模型
 代理用蜂群最多可以把工作拆成多少份。代理无法自行提高此上限。
 蜂群同时运行数
 一个蜂群最多同时运行多少个工作者，所有电脑合计。它们共用同一个提供商账号。
+蜂群费用
+所有工作者的费用合计达到此金额后结束蜂群。不报告费用的工作者只受时长限制。
+蜂群时长
+有工作者在工作的时间累计达到此时长后结束蜂群
 关闭
 磁盘上的文件已更改
 文件已从磁盘删除
@@ -21416,6 +21445,8 @@ func init() {
 		i18n.MessageSpec{Key: "turnLimitTimeStopped", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitCostStopped", Params: []i18n.Param{{Name: "amount", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitCostCap", Params: []i18n.Param{{Name: "amount", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "turnLimitSwarmCost", Params: []i18n.Param{{Name: "used", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "turnLimitSwarmTime", Params: []i18n.Param{{Name: "minutes", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitBudgetTurns", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "turnLimitBudgetTokens", Params: []i18n.Param{{Name: "tokens", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "turnLimitBudgetCost", Params: []i18n.Param{{Name: "amount", Kind: i18n.ParamString}}},
@@ -22217,6 +22248,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.TurnLimitCostCap != nil {
 		s.TurnLimitCostCap = t.TurnLimitCostCap
+	}
+	if t.TurnLimitSwarmCost != nil {
+		s.TurnLimitSwarmCost = t.TurnLimitSwarmCost
+	}
+	if t.TurnLimitSwarmTime != nil {
+		s.TurnLimitSwarmTime = t.TurnLimitSwarmTime
 	}
 	if t.TurnLimitBudgetTurns != nil {
 		s.TurnLimitBudgetTurns = t.TurnLimitBudgetTurns
@@ -28283,6 +28320,107 @@ func (msgs Messages) TurnLimitCostCap(amount string) string {
 		}
 	}
 }
+
+// TurnLimitSwarmCost says "Swarm cost limit reached: {used} of {limit}"
+// in the language the app shows under cx.
+func TurnLimitSwarmCost(cx *core.Scope, used string, limit string) string {
+	return For(cx).TurnLimitSwarmCost(used, limit)
+}
+
+// TurnLimitSwarmCost is the package's TurnLimitSwarmCost in the language of msgs.
+func (msgs Messages) TurnLimitSwarmCost(used string, limit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitSwarmCost(used, limit))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "turnLimitSwarmCost", used, limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TurnLimitSwarmCost; f != nil {
+					return f(used, limit)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "turnLimitSwarmCost", used, limit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TurnLimitSwarmCost; f != nil {
+					return f(used, limit)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Swarm cost limit reached: " + msgs.arg(used) + " of " + msgs.arg(limit)
+		case "ja":
+			return "スウォームの費用上限に達しました：" + used + " / " + limit
+		case "zh-Hans":
+			return "已达到蜂群费用上限：" + used + " / " + limit
+		}
+	}
+}
+
+// TurnLimitSwarmTime says "Swarm time limit reached ({minutes} min)"
+// in the language the app shows under cx.
+func TurnLimitSwarmTime(cx *core.Scope, minutes string) string {
+	return For(cx).TurnLimitSwarmTime(minutes)
+}
+
+// TurnLimitSwarmTime is the package's TurnLimitSwarmTime in the language of msgs.
+func (msgs Messages) TurnLimitSwarmTime(minutes string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.TurnLimitSwarmTime(minutes))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "turnLimitSwarmTime", minutes); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].TurnLimitSwarmTime; f != nil {
+					return f(minutes)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "turnLimitSwarmTime", minutes); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].TurnLimitSwarmTime; f != nil {
+					return f(minutes)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Swarm time limit reached (" + msgs.arg(minutes) + " min)"
+		case "ja":
+			return "スウォームの時間上限に達しました（" + minutes + " 分）"
+		case "zh-Hans":
+			return "已达到蜂群时长上限（" + minutes + " 分钟）"
+		}
+	}
+}
+
+// TurnLimitSwarmDetail says "The swarm ended: running workers were stopped and waiting tasks were dropped. The limit is in Settings > Models & permissions > Limits."
+// in the language the app shows under cx.
+func TurnLimitSwarmDetail(cx *core.Scope) string { return textFor(cx, textTurnLimitSwarmDetail) }
+
+// TurnLimitSwarmDetail is the package's TurnLimitSwarmDetail in the language of msgs.
+func (msgs Messages) TurnLimitSwarmDetail() string { return msgs.text(textTurnLimitSwarmDetail) }
 
 // TurnLimitBudgetTurns says "{count, plural, one {Budget used up: # turn} other {Budget used up: # turns}}"
 // in the language the app shows under cx.
@@ -50276,6 +50414,42 @@ func SettingsLimitsSwarmWorkersDetail(cx *core.Scope) string {
 // SettingsLimitsSwarmWorkersDetail is the package's SettingsLimitsSwarmWorkersDetail in the language of msgs.
 func (msgs Messages) SettingsLimitsSwarmWorkersDetail() string {
 	return msgs.text(textSettingsLimitsSwarmWorkersDetail)
+}
+
+// SettingsLimitsSwarmCost says "Swarm cost"
+// in the language the app shows under cx.
+func SettingsLimitsSwarmCost(cx *core.Scope) string { return textFor(cx, textSettingsLimitsSwarmCost) }
+
+// SettingsLimitsSwarmCost is the package's SettingsLimitsSwarmCost in the language of msgs.
+func (msgs Messages) SettingsLimitsSwarmCost() string { return msgs.text(textSettingsLimitsSwarmCost) }
+
+// SettingsLimitsSwarmCostDetail says "Ends a swarm once its workers cost this much together. Workers that report no cost are limited by time only."
+// in the language the app shows under cx.
+func SettingsLimitsSwarmCostDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsLimitsSwarmCostDetail)
+}
+
+// SettingsLimitsSwarmCostDetail is the package's SettingsLimitsSwarmCostDetail in the language of msgs.
+func (msgs Messages) SettingsLimitsSwarmCostDetail() string {
+	return msgs.text(textSettingsLimitsSwarmCostDetail)
+}
+
+// SettingsLimitsSwarmTime says "Swarm time"
+// in the language the app shows under cx.
+func SettingsLimitsSwarmTime(cx *core.Scope) string { return textFor(cx, textSettingsLimitsSwarmTime) }
+
+// SettingsLimitsSwarmTime is the package's SettingsLimitsSwarmTime in the language of msgs.
+func (msgs Messages) SettingsLimitsSwarmTime() string { return msgs.text(textSettingsLimitsSwarmTime) }
+
+// SettingsLimitsSwarmTimeDetail says "Ends a swarm after this much time with a worker at work"
+// in the language the app shows under cx.
+func SettingsLimitsSwarmTimeDetail(cx *core.Scope) string {
+	return textFor(cx, textSettingsLimitsSwarmTimeDetail)
+}
+
+// SettingsLimitsSwarmTimeDetail is the package's SettingsLimitsSwarmTimeDetail in the language of msgs.
+func (msgs Messages) SettingsLimitsSwarmTimeDetail() string {
+	return msgs.text(textSettingsLimitsSwarmTimeDetail)
 }
 
 // SettingsLimitsSwarmTaskCount says "{count, plural, one {# task} other {# tasks}}"

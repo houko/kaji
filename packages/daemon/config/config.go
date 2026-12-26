@@ -112,6 +112,8 @@ func DefaultConfig() protocol.DaemonConfig {
 		HostPressureWarnings: true,
 		SwarmMaxTasks:        protocol.DefaultSwarmMaxTasks,
 		SwarmMaxWorkers:      protocol.DefaultSwarmMaxWorkers,
+		SwarmMaxCostUSD:      protocol.DefaultSwarmMaxCostUSD,
+		SwarmMaxMinutes:      protocol.DefaultSwarmMaxMinutes,
 		AutoUpdate:           protocol.AutoUpdateConfig{Enabled: true},
 		Schedules: protocol.SchedulesConfig{
 			MaxConcurrentRuns: protocol.DefaultScheduleMaxConcurrentRuns,

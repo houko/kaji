@@ -72,6 +72,11 @@ func printSwarms(swarms []protocol.SwarmInfo, now time.Time) {
 			limit = fmt.Sprintf(", at most %d at once", sw.MaxWorkers)
 		}
 		fmt.Printf("Swarm %s of session %s: %d waiting, %d running, %d done%s\n", sw.ID, sw.CallerSessionID, count[protocol.SwarmStateWaiting], count[protocol.SwarmStateRunning], count[protocol.SwarmStateDone], limit)
+		b := sw.Budget
+		fmt.Printf("Budget: $%.2f of $%.2f, %.0f of %d min\n", b.CostUSD, b.MaxCostUSD, b.Minutes, b.MaxMinutes)
+		if b.Stop != nil {
+			fmt.Println(b.Stop.Text() + ".")
+		}
 		cmdutil.PrintTable([]string{"STATE", "TASK", "HOST", "SESSION", "PRIORITY", "RETRIES", "REASON"}, rows)
 	}
 }
