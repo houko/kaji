@@ -102,7 +102,7 @@ func CleanupMatchesFacet(cand protocol.WorkspaceCleanupCandidate, facet string, 
 	case CleanupFacetInactive:
 		return cand.Reason == protocol.CleanupReasonInactive || now.Sub(cand.LastActivityAt) >= cleanupInactiveAge
 	case CleanupFacetDirty:
-		return cand.Git.Dirty || cand.Git.Unpushed > 0 || (cand.LocalFiles != nil && cand.LocalFiles.Risky())
+		return cand.Git.Dirty || cand.Git.Unpushed > 0 || (cand.LocalFiles != nil && cand.LocalFiles.Risky()) || (cand.NestedRepositories != nil && cand.NestedRepositories.Risky())
 	case CleanupFacetLarge:
 		return size >= cleanupLargeBytes
 	}

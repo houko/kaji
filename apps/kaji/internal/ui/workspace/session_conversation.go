@@ -27,8 +27,10 @@ type sessionConversation struct {
 	Timeline *core.Memo[[]protocol.TimelineRow]
 	View     *core.Memo[*state.TimelineView]
 	// Prompts are the user messages, for the outline rail.
-	Prompts   *core.Memo[[]protocol.TimelineRow]
-	projected *core.Memo[[]chatview.Entry]
+	Prompts     *core.Memo[[]protocol.TimelineRow]
+	projected   *core.Memo[[]chatview.Entry]
+	projHost    string
+	projSession string
 	// Turns the reader opened, by session and prompt sequence.
 	expandedTurns *core.Signal[map[string]bool]
 	// held names the turns that stay unfolded once they end, as the reader left the end of the transcript.
@@ -95,13 +97,30 @@ func newSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 	})
 	c.projected = core.NewMemoFunc(cx, func() []chatview.Entry {
 		id := sessionID()
+		host := app.ActiveHostID.Get()
+		c.projHost = host
+		c.projSession = id
 		open, held := c.expandedTurns.Get(), c.held.Get()
 		// Find reaches folded turns: while it has a query every turn shows its rows.
 		searching := conv.SearchOpen() && conv.Search().Query() != ""
-		prefix := app.ActiveHostID.Get() + "/" + id + "/"
-		return chatview.ProjectReading(c.Timeline.Get(), chatview.ParseDisplay(app.Chat.Display.Get()), c.Running(), func(seq int64) bool {
-			return searching || open[turnKey(app.Chat.SessionDraftKey(id), seq)]
-		}, func(k string) bool { return !searching && open[prefix+k] }, func(host, last int64) bool { return held.holds(id, host, last) })
+		var turnOpen func(int64) bool
+		var groupClosed func(string) bool
+		if searching || len(open) == 0 {
+			turnOpen = func(int64) bool { return searching }
+			groupClosed = func(string) bool { return false }
+		} else {
+			draftKey := app.Chat.SessionDraftKey(id)
+			prefix := host + "/" + id + "/"
+			turnOpen = func(seq int64) bool { return open[turnKey(draftKey, seq)] }
+			groupClosed = func(k string) bool { return open[prefix+k] }
+		}
+		var holdsFn func(int64, int64) bool
+		if held.session == "" || held.session != id {
+			holdsFn = func(int64, int64) bool { return false }
+		} else {
+			holdsFn = func(hostSeq, last int64) bool { return held.holds(id, hostSeq, last) }
+		}
+		return chatview.ProjectReading(c.Timeline.Get(), chatview.ParseDisplay(app.Chat.Display.Get()), c.Running(), turnOpen, groupClosed, holdsFn)
 	}, nil)
 	cx.Effect(func() {
 		id, held := sessionID(), heldTurns{}
@@ -332,8 +351,8 @@ func (c *sessionConversation) Viewport(cx *core.Scope, testID string, contentWid
 									ruleBasis(cx, app, c.sessionID),
 									core.EachFunc(c.projected.Get, func(e chatview.Entry) chatEntryKey {
 										return chatEntryKey{
-											host:    app.ActiveHostID.GetUntracked(),
-											session: core.Untracked(cx, c.sessionID),
+											host:    c.projHost,
+											session: c.projSession,
 											key:     e.Key,
 										}
 									}, equalChatEntry,
@@ -528,8 +547,8 @@ func sessionQueueDrawer(cx *core.Scope, app *state.AppState, sessionID func() st
 }
 
 // composerAttachmentChip is one attachment waiting in a composer, with the button that removes it.
-// ComposerAttachmentChip displays a removable reference in any prompt editor.
-func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onRemove func()) core.Node {
+// ComposerAttachmentChip displays a removable reference in any prompt editor. Pressing a picture's calls onMarkUp, which opens it to draw on.
+func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onMarkUp, onRemove func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	icon, label, testID := lucide.Paperclip, att.Name, ""
 	if protocol.IsForgeAttachment(att) {
@@ -541,6 +560,17 @@ func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onRe
 	}
 	if protocol.IsContextAttachment(att) {
 		icon, label, testID = contextAttachmentIcon(att), state.ContextAttachmentLabel(att), "composer-context-attachment-"+att.Type
+	}
+	name := core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }}
+	face := []core.Node{theme.Icon(icon, 11, colors.Muted), name}
+	if IsPicture(att) && cx.Env().CanRenderDrawings() {
+		face = []core.Node{motion.Button{
+			TestID:    "composer-picture",
+			LabelFunc: func() string { return locales.MarkupTitle(cx) + ": " + label },
+			OnPress:   func(core.PressEvent) { onMarkUp() },
+			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+			Children:  []core.Node{theme.Icon(lucide.Image, 11, colors.Muted), name},
+		}}
 	}
 	return core.View{
 		TestID: testID,
@@ -555,16 +585,12 @@ func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onRe
 		StyleFunc: func() core.Style {
 			return core.Style{Background: colors.Inset(), BorderColor: colors.Border()}
 		},
-		Children: []core.Node{
-			theme.Icon(icon, 11, colors.Muted),
-			core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
-			motion.IconButton{
-				Icon:      lucide.X,
-				Size:      16,
-				LabelFunc: func() string { return locales.ComposerRemoveAttachment(cx) },
-				OnPress:   onRemove,
-			},
-		},
+		Children: append(face, motion.IconButton{
+			Icon:      lucide.X,
+			Size:      16,
+			LabelFunc: func() string { return locales.ComposerRemoveAttachment(cx) },
+			OnPress:   onRemove,
+		}),
 	}
 }
 
@@ -572,7 +598,7 @@ func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onRe
 func uploadChips(app *state.AppState, uploads func() []state.ComposerUpload) core.Node {
 	return core.Each(uploads, func(u state.ComposerUpload) string { return u.ID }, func(cx *core.Scope, item func() state.ComposerUpload, _ func() int) core.Node {
 		up := core.Untracked(cx, item)
-		return ComposerAttachmentChip(cx, protocol.SessionAttachment{Name: up.Name + "…"}, func() { app.Chat.CancelUpload(up.ID) })
+		return ComposerAttachmentChip(cx, protocol.SessionAttachment{Name: up.Name + "…"}, nil, func() { app.Chat.CancelUpload(up.ID) })
 	})
 }
 

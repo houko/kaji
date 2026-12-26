@@ -42,6 +42,8 @@ type SSHSetupState struct {
 	// ConfigHosts are the Host aliases of ~/.ssh/config.
 	ConfigHosts *core.Signal[sshtunnel.ConfigHosts]
 	Run         *core.Signal[SSHSetupRun]
+	// Join is the host the open add dialog has saved and waits for.
+	Join *core.Signal[SSHJoin]
 	// HostID opens the setup dialog for a saved SSH host; empty closes it.
 	HostID *core.Signal[string]
 	// AsService runs the remote daemon as a launchd/systemd user service.
@@ -55,6 +57,7 @@ func newSSHSetupState(cx *core.Scope) *SSHSetupState {
 	return &SSHSetupState{
 		ConfigHosts: core.NewSignalFunc(cx, sshtunnel.ConfigHosts{}, nil),
 		Run:         core.NewSignalFunc(cx, SSHSetupRun{}, nil),
+		Join:        core.NewSignal(cx, SSHJoin{}),
 		HostID:      core.NewSignal(cx, ""),
 		AsService:   core.NewSignal(cx, false),
 	}
@@ -74,7 +77,7 @@ func (s *AppState) LoadSSHConfigHosts() {
 	}()
 }
 
-// ResetSSHSetup clears a finished run and cancels one in flight.
+// ResetSSHSetup clears a finished run, cancels one in flight and stops waiting for the host of the add dialog, whose connection goes on in the background.
 func (s *AppState) ResetSSHSetup() {
 	if s.SSHSetup.cancel != nil {
 		s.SSHSetup.cancel()
@@ -82,6 +85,7 @@ func (s *AppState) ResetSSHSetup() {
 	}
 	s.SSHSetup.gen++
 	s.SSHSetup.Run.Set(SSHSetupRun{})
+	s.SSHSetup.Join.Set(SSHJoin{})
 }
 
 // OpenSSHSetup opens the setup dialog for a saved SSH host.
@@ -175,7 +179,10 @@ func (s *AppState) SetupSSHHost(target string, sshPort, daemonPort int) {
 			}
 		})
 		if err == nil {
-			s.Scope.Post(func() { s.reconnectSSHTarget(t) })
+			s.Scope.Post(func() {
+				s.reconnectSSHTarget(t)
+				s.finishSSHJoin()
+			})
 		}
 	}()
 }
@@ -186,7 +193,8 @@ func (s *AppState) reconnectSSHTarget(t sshtunnel.Target) {
 	for _, h := range s.Hosts.GetUntracked() {
 		if h.ID == active && h.Transport == HostTransportSSH && h.SSHTarget == t.Host && s.ConnStatus.GetUntracked() != "connected" {
 			s.closeSSHProxy(h.ID)
-			go s.ConnectHost(h)
+			s.sshJoinDialing(h.ID)
+			s.Reconnect()
 			return
 		}
 	}
@@ -206,7 +214,7 @@ func (s *AppState) offerSSHSetup(host HostEntry) {
 	if code, ok := sshtunnel.ClassifySSHFailure(p.FailureDetail()); !ok || code != sshtunnel.ErrDaemonNotRunning {
 		return
 	}
-	if s.SSHSetup.HostID.GetUntracked() == host.ID || s.hostUpgrading(host) {
+	if s.SSHSetup.HostID.GetUntracked() == host.ID || s.SSHSetup.Join.GetUntracked().HostID == host.ID || s.hostUpgrading(host) {
 		return
 	}
 	s.Toasts.Show(ui.ToastContent{

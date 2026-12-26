@@ -863,3 +863,95 @@ func BenchmarkEncodeRouteFrame_Binary4KB(b *testing.B) {
 		}
 	}
 }
+
+func TestWriteJSONStringEscapingParity(t *testing.T) {
+	var allASCII []byte
+	for b := 0; b < 0x80; b++ {
+		allASCII = append(allASCII, byte(b))
+	}
+	samples := []string{
+		"",
+		"plain-ascii-123",
+		`{"type":"session","html":"<script>&</script>","quote":"a\"b\\c","nl":"x\ny\rz\tw"}`,
+		string(allASCII),
+		"prefix-" + string(allASCII) + "-suffix",
+		"hello 世界 \u2028 line \u2029 para",
+		"escaped-then-utf8 \"quote\" 日本語",
+		string([]byte{0x61, 0xff, 0xfe, 0x62}),
+	}
+	pe := encodeBufPool.Get().(*pooledClientEncoder)
+	defer encodeBufPool.Put(pe)
+	for i, s := range samples {
+		pe.buf.Reset()
+		if err := pe.writeJSONString(s); err != nil {
+			t.Fatalf("case %d: %v", i, err)
+		}
+		want, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(pe.buf.Bytes(), want) {
+			t.Fatalf("case %d mismatch:\n got: %s\nwant: %s", i, pe.buf.Bytes(), want)
+		}
+	}
+}
+
+func TestDirectoryMirrorRepeatedSnapshotAndLazyIndex(t *testing.T) {
+	m := NewDirectoryMirror()
+	// Snapshot 1: 4 sessions, then immediately read without any incremental changes (index stays nil).
+	m.Apply(protocol.DirectoryChangesResponse{
+		Mode: protocol.DirectoryModeSnapshot,
+		Sessions: []protocol.SessionSnapshot{
+			{ID: "s1", Title: "one"},
+			{ID: "s2", Title: "two"},
+			{ID: "s3", Title: "three"},
+			{ID: "s4", Title: "four"},
+		},
+	})
+	if got := m.Sessions(); len(got) != 4 || got[0].ID != "s1" || got[3].ID != "s4" {
+		t.Fatalf("snap1: %+v", got)
+	}
+	// Snapshot 2: smaller snapshot reuses backing slice and clears tail.
+	m.Apply(protocol.DirectoryChangesResponse{
+		Mode: protocol.DirectoryModeSnapshot,
+		Sessions: []protocol.SessionSnapshot{
+			{ID: "s10", Title: "ten"},
+			{ID: "s20", Title: "twenty"},
+		},
+	})
+	// Incremental update triggers lazy index build from snapshot 2.
+	m.Apply(protocol.DirectoryChangesResponse{
+		Mode: protocol.DirectoryModeChanges,
+		Sessions: []protocol.SessionSnapshot{
+			{ID: "s20", Title: "twenty-v2"},
+			{ID: "s30", Title: "thirty"},
+		},
+		RemovedSessions: []string{"s10"},
+	})
+	got := m.Sessions()
+	if len(got) != 2 || got[0].ID != "s20" || got[0].Title != "twenty-v2" || got[1].ID != "s30" {
+		t.Fatalf("after changes: %+v", got)
+	}
+}
+
+func BenchmarkDirectoryMirror_5000Items_Resync(b *testing.B) {
+	sessions := make([]protocol.SessionSnapshot, 5000)
+	for i := range sessions {
+		sessions[i] = protocol.SessionSnapshot{
+			ID:          fmt.Sprintf("se-%05d", i),
+			WorkspaceID: fmt.Sprintf("ws-%03d", i%100),
+			Title:       "Session",
+		}
+	}
+	resp := protocol.DirectoryChangesResponse{
+		Mode:     protocol.DirectoryModeSnapshot,
+		Sessions: sessions,
+	}
+	m := NewDirectoryMirror()
+	m.Apply(resp)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		m.Apply(resp)
+	}
+}

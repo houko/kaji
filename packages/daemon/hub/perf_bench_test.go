@@ -226,3 +226,107 @@ func BenchmarkLinkManagerDispatchEvent(b *testing.B) {
 		b.Fatalf("count=%d want %d", count, b.N)
 	}
 }
+
+func TestSendPushTemplateParityAndDeviceCache(t *testing.T) {
+	msgs := []pushMessage{
+		{title: "Alert <1>", body: "Body \"quoted\"", data: map[string]any{"k": "v"}, categoryID: "cat-1"},
+		{data: map[string]any{"type": "dismiss", "notificationId": "n1"}, dismiss: true},
+	}
+	tokens := []string{
+		"ExponentPushToken[abc-123]",
+		"webhook-tok-plain",
+		`tok-with-"quotes"-and-<html&>-日本`,
+	}
+	for mi, msg := range msgs {
+		for _, isExpo := range []bool{true, false} {
+			pref, suff, ok := buildPushBodyTemplate(isExpo, msg)
+			if !ok {
+				t.Fatalf("msg %d isExpo=%v: template build failed", mi, isExpo)
+			}
+			for _, tok := range tokens {
+				got := append([]byte(nil), pref...)
+				var err error
+				got, err = marshalPushToken(got, tok)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got = append(got, suff...)
+				var payload any
+				if isExpo {
+					payload = expoWirePayload(tok, msg)
+				} else {
+					payload = webhookWirePayload(tok, msg)
+				}
+				want, err := json.Marshal(payload)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(got, want) {
+					t.Fatalf("msg %d isExpo=%v tok=%q mismatch:\n got: %s\nwant: %s", mi, isExpo, tok, got, want)
+				}
+			}
+		}
+	}
+
+	// Verify push device cache invalidation and returned slice isolation.
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	m := NewManager(st)
+	if _, err := m.RegisterPushDevice(protocol.PushDevice{Token: "t1", EndpointURL: "http://127.0.0.1:1"}); err != nil {
+		t.Fatal(err)
+	}
+	devs, err := m.ListPushDevices()
+	if err != nil || len(devs) != 1 {
+		t.Fatalf("expected 1 device, got %+v %v", devs, err)
+	}
+	devs[0].Token = "mutated"
+	devs2, _ := m.ListPushDevices()
+	if devs2[0].Token != "t1" {
+		t.Fatalf("push device cache mutated: %+v", devs2)
+	}
+	if err := m.UnregisterPushDevice("t1"); err != nil {
+		t.Fatal(err)
+	}
+	devs3, err := m.ListPushDevices()
+	if err != nil || len(devs3) != 0 {
+		t.Fatalf("expected 0 devices after unregister, got %+v %v", devs3, err)
+	}
+}
+
+func TestPlanSyncDepthBitmaskCollisions(t *testing.T) {
+	// Source has both a file "a" and "a/b" (parent is owner) + a file colliding with a target folder.
+	from := protocol.DirSyncManifestResponse{
+		Found:     true,
+		FoldsCase: true,
+		Files: []protocol.DirSyncFileMeta{
+			{RelPath: "a", Size: 10, SHA256: "h1"},
+			{RelPath: "a/b", Size: 10, SHA256: "h2"},
+			{RelPath: "dir", Size: 10, SHA256: "h3"},
+		},
+	}
+	to := protocol.DirSyncManifestResponse{
+		Found:     true,
+		FoldsCase: true,
+		Files: []protocol.DirSyncFileMeta{
+			{RelPath: "dir/child.txt", Size: 5, SHA256: "h4"},
+		},
+	}
+	var res protocol.DirectorySyncResult
+	if _, _, err := planSync(from, to, false, &res); err == nil {
+		t.Fatal("expected error when source file 'dir' collides with target folder without deleteExtra")
+	}
+	res = protocol.DirectorySyncResult{}
+	toCopy, toDel, err := planSync(from, to, true, &res)
+	if err != nil {
+		t.Fatalf("deleteExtra=true unexpected err: %v", err)
+	}
+	if len(res.LeftOut) != 1 || res.LeftOut[0] != "a/b" {
+		t.Fatalf("expected a/b left out due to parent-is-owner, got %+v", res.LeftOut)
+	}
+	if len(toCopy) != 2 || len(toDel) != 1 || toDel[0] != "dir/child.txt" {
+		t.Fatalf("unexpected plan: copy=%+v del=%+v", toCopy, toDel)
+	}
+}
