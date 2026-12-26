@@ -607,6 +607,9 @@ func Start(opts Options) (*Daemon, error) {
 	})
 	d.schedules.ResumeQueuedTriggers()
 	d.boards.Start()
+	for _, ev := range d.sessions.TakeCutTurns() {
+		d.boards.TurnSettled(ev)
+	}
 	d.bots.Start()
 	d.reviews.Start()
 	d.recoverShipState()

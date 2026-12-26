@@ -145,10 +145,7 @@ func (m *Manager) CaptureRunningForRestart() int {
 		la.mu.Lock()
 		// Studio owns its task checkpoints. A generic continuation would race the project coordinator.
 		if !la.snap.Archived && la.snap.Labels["kaji.bot_role"] != "studio" && (la.snap.Status == protocol.SessionStatusRunning || la.snap.Status == protocol.SessionStatusInitializing) {
-			if la.snap.Labels == nil {
-				la.snap.Labels = make(map[string]string)
-			}
-			la.snap.Labels[resumeOnStartupLabel] = "true"
+			la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{resumeOnStartupLabel: "true"})
 			if saved, err := m.store.SaveSession(la.snap); err == nil {
 				la.snap = saved
 			}
@@ -168,8 +165,8 @@ func (m *Manager) ResumeRecoveredSessions(resumePrompt string) int {
 	var ids []string
 	for id, la := range m.sessions {
 		la.mu.Lock()
-		if !la.snap.Archived && la.snap.Labels != nil && la.snap.Labels[resumeOnStartupLabel] == "true" {
-			delete(la.snap.Labels, resumeOnStartupLabel)
+		if !la.snap.Archived && la.snap.Labels[resumeOnStartupLabel] == "true" {
+			la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{resumeOnStartupLabel: ""})
 			if saved, err := m.store.SaveSession(la.snap); err == nil {
 				la.snap = saved
 			}

@@ -88,6 +88,9 @@ func (p *PiRPCProvider) Capabilities() protocol.AgentCapabilityFlags {
 	}
 }
 
+// KeepsSessionCost implements SessionCostKeeper: get_session_stats adds up the saved session.
+func (p *PiRPCProvider) KeepsSessionCost() bool { return true }
+
 func (p *PiRPCProvider) Snapshot(ctx context.Context) protocol.ProviderSnapshotEntry {
 	bin, ok := lookupBinary(p.conf.BinaryPath, p.spec.Command)
 	status := protocol.ProviderStatusUnavailable
