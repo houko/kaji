@@ -4667,6 +4667,8 @@ pluginsActions:
   message: "アクション"
 browserSessionTab:
   message: セッションが開いたタブ
+browserMiniOpen:
+  message: "{page}：ブラウザーで開く"
 browserViewportReset:
   message: ビューポートをリセット
 linkOpenInKaji:

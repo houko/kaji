@@ -4748,6 +4748,9 @@ pluginsActions:
   message: "Actions"
 browserSessionTab:
   message: Opened by session
+browserMiniOpen:
+  message: "{page}: open in the Browser pane"
+  description: "Label of the small view of the page a session works in, over its conversation. {page} is the title of the page."
 browserViewportReset:
   message: Reset viewport
 linkOpenInKaji:
