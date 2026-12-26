@@ -154,7 +154,8 @@ func TestKajiAgentTakesTheContextThereIs(t *testing.T) {
 	}{
 		{"a computer with much memory", 40960, 1 << 20, 0, "[40960]", 40960, 0},
 		{"one with little", 4096, 10000, 0, "[4096 8192]", 8192, 0},
-		{"one with too little", 4096, 5000, 0, "[4096]", 0, 1},
+		// The turn runs as before, with the window the agent library knows for the model.
+		{"one with too little", 4096, 5000, 0, "[4096]", 131072, 1},
 		{"a size the owner chose", 4096, 1 << 20, 12000, "[]", 12000, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
