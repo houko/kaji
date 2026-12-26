@@ -665,6 +665,9 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 			if !strings.HasPrefix(la.snap.ActiveTurnID, compactTurnPrefix) && (len(la.snap.QueuedMessages) == 0 || !isCompactionSource(la.snap.QueuedMessages[0].Source)) {
 				la.snap.QueuedMessages = append([]protocol.QueuedMessage{queuedMessage}, la.snap.QueuedMessages...)
 			}
+		} else if queued {
+			// It was taken from the front of the queue and could not start after all.
+			la.queueFirstLocked(queuedMessage)
 		} else {
 			la.snap.QueuedMessages = append(la.snap.QueuedMessages, queuedMessage)
 		}
@@ -1206,11 +1209,12 @@ func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, req prot
 func (m *Manager) clearPendingQuestion(la *liveSession, qID string) {
 	la.mu.Lock()
 	delete(la.questionWaiters, qID)
-	next := la.snap.PendingQuestions[:0]
-	for _, q := range la.snap.PendingQuestions {
-		if q.ID != qID {
-			next = append(next, q)
-		}
+	// Snapshots handed out earlier share the slice.
+	next := slices.DeleteFunc(slices.Clone(la.snap.PendingQuestions), func(q protocol.SessionQuestionRequest) bool { return q.ID == qID })
+	if len(next) == len(la.snap.PendingQuestions) {
+		// The end of its turn already settled it, and the attention is that turn's now.
+		la.mu.Unlock()
+		return
 	}
 	la.snap.PendingQuestions = next
 	if len(next) == 0 && len(la.snap.PendingPermissions) == 0 {
@@ -1345,11 +1349,12 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 func (m *Manager) clearPendingPermission(la *liveSession, permID, decision string) {
 	la.mu.Lock()
 	delete(la.permWaiters, permID)
-	next := la.snap.PendingPermissions[:0]
-	for _, p := range la.snap.PendingPermissions {
-		if p.ID != permID {
-			next = append(next, p)
-		}
+	// Snapshots handed out earlier share the slice.
+	next := slices.DeleteFunc(slices.Clone(la.snap.PendingPermissions), func(p protocol.SessionPermissionRequest) bool { return p.ID == permID })
+	if len(next) == len(la.snap.PendingPermissions) {
+		// The end of its turn already settled it, and the attention is that turn's now.
+		la.mu.Unlock()
+		return
 	}
 	la.snap.PendingPermissions = next
 	if len(next) == 0 && len(la.snap.PendingQuestions) == 0 {
@@ -1475,7 +1480,6 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			turnErr = nil
 		}
 	}
-	la.backup.goingOn = handedOver
 	switch {
 	case errors.Is(turnErr, context.Canceled):
 		la.snap.Status = protocol.SessionStatusIdle
@@ -1505,7 +1509,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		la.snap.Status = protocol.SessionStatusIdle
 		la.snap.LastError = ""
 		la.dispatchAfterCancel = false
-		if compactIn.autoCompactLocked(la) {
+		if !handedOver && compactIn.autoCompactLocked(la) {
 			la.snap.QueuedMessages = append([]protocol.QueuedMessage{compactionQueued(la.snap.ID, protocol.CompactionAuto, compactIn.def.Instructions)}, la.snap.QueuedMessages...)
 		}
 		if !la.rewinding && len(la.snap.QueuedMessages) > 0 {
@@ -1517,6 +1521,12 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 				nextQueued = &q
 			}
 		}
+	}
+	if handedOver {
+		la.backup.goingOn = true
+	} else {
+		// The work is over, so a failure of a later turn is not one of the same work.
+		la.backup = backupState{}
 	}
 	heldStop := m.settleTurnLimitsLocked(la, turnID, res, turnErr, limitCfg)
 	limitHeld := la.snap.Limits != nil && la.snap.Limits.Stop.Holds()

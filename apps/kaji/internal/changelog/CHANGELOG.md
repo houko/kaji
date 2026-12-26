@@ -66,6 +66,7 @@ Agents you manage are now called sessions.
 - When a session works in another worktree than its own, its conversation says so and opens that worktree as a workspace.
 - `kaji rollout` builds every merge to Kaji's main branch on your computer and brings it to all your computers, directly or through a Cloudflare R2 bucket or a GitHub release, one after the other, going back where it does not work.
 - The daemon copies its database once a day while it changes, and `kaji daemon backup` lists, makes and restores copies.
+- Stopping a turn that is only just starting stops it for good, queued messages keep their order around compactions and restarts, and a turn paused by a usage limit goes on soon after the computer wakes up.
 - `kaji session export` prints a whole conversation as Markdown or JSON.
 - A session whose model service is overloaded or whose connection drops waits a moment and goes on by itself instead of stopping with an error.
 - A session whose agent has deleted or lost its copy of the conversation goes on in a new one that starts with the chat history, instead of failing or forgetting everything.

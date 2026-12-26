@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -444,12 +445,12 @@ func (m *Manager) finishCompaction(la *liveSession, turnID string, row protocol.
 
 	switch {
 	case next != nil:
-		_, _ = m.deliverMessage(protocol.SendSessionMessageRequest{
+		_, _ = m.deliverPrompt(protocol.SendSessionMessageRequest{
 			SessionID:        saved.ID,
 			Text:             next.Text,
 			Attachments:      next.Attachments,
 			TurnStallMinutes: next.TurnStallMinutes,
-		}, next.ClientMessageID, next.Source)
+		}, next.ClientMessageID, next.Source, true)
 		handedOver()
 	case goalNext:
 		m.continueGoal(saved.ID)
@@ -478,10 +479,10 @@ func compactedUsage(prev, reported *protocol.SessionUsage, after int) *protocol.
 // dropCompactRetryLocked removes the prompt queued to run again after a compaction that did not happen; the overflow it answers stays the turn's outcome. Caller holds la.mu.
 func dropCompactRetryLocked(la *liveSession) {
 	la.compact.resendPending = false
-	q := la.snap.QueuedMessages
-	if len(q) > 0 && q[0].Source != nil && q[0].Source.Kind == protocol.SessionMessageKindCompactRetry {
-		la.snap.QueuedMessages = q[1:]
-	}
+	// A message sent to interrupt the compaction waits ahead of it.
+	la.snap.QueuedMessages = slices.DeleteFunc(slices.Clone(la.snap.QueuedMessages), func(q protocol.QueuedMessage) bool {
+		return q.Source != nil && q.Source.Kind == protocol.SessionMessageKindCompactRetry
+	})
 }
 
 // compactionQueued is a compaction the daemon queues by itself, for trigger CompactionAuto or CompactionOverflow.

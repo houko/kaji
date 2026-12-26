@@ -89,12 +89,12 @@ func (m *Manager) resumeHeld(sessionID string) {
 	defer la.beginHandoverLocked()()
 	la.mu.Unlock()
 	// The queued prompt already holds its delivery receipt, so dispatch it directly, as the end of a turn does.
-	if _, err := m.deliverMessage(protocol.SendSessionMessageRequest{
+	if _, err := m.deliverPrompt(protocol.SendSessionMessageRequest{
 		SessionID:        sessionID,
 		Text:             next.Text,
 		Attachments:      next.Attachments,
 		TurnStallMinutes: next.TurnStallMinutes,
-	}, next.ClientMessageID, next.Source); err != nil {
+	}, next.ClientMessageID, next.Source, true); err != nil {
 		log.Printf("session %s: send prompt held for restart: %v", sessionID, err)
 	}
 }
