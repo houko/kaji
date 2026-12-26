@@ -264,6 +264,25 @@ func Display(cx *core.Scope, combo string) string {
 	return cx.KeyLabel(combo)
 }
 
+var (
+	windowActions = sync.OnceValue(func() []state.ShortcutAction {
+		out := make([]state.ShortcutAction, 0, len(state.ShortcutActions))
+		for _, a := range state.ShortcutActions {
+			if a.Scope == state.ScopeGlobal || a.Scope == state.ScopeNotEditing {
+				out = append(out, a)
+			}
+		}
+		return out
+	})
+	actionsByScope = sync.OnceValue(func() map[state.ShortcutScope][]state.ShortcutAction {
+		m := make(map[state.ShortcutScope][]state.ShortcutAction, 8)
+		for _, a := range state.ShortcutActions {
+			m[a.Scope] = append(m[a.Scope], a)
+		}
+		return m
+	})
+)
+
 // Bindings registers the current key of every global action, and of every action that works outside text inputs, while it is live (ShortcutAction.Live), and binds them again whenever an override or a liveness changes, so a rebind takes effect at once. While a terminal has the keyboard focus it leaves it the keys the terminal takes, so Control+D, Control+J or Control+W reach the shell where mod is Control. run performs an action by id and reports whether it applied. The other scopes are bound by the views they belong to (ComposerBindings, ScopedBindings).
 func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
@@ -276,14 +295,10 @@ func Bindings(app *state.AppState, run func(id string) bool) core.Node {
 			envOS, apple = env.OS(), env.AppleKeys()
 			terminal = terminalKeys(envOS, apple)
 		}
-		for _, a := range state.ShortcutActions {
+		for _, a := range windowActions() {
 			var opts core.KeyOptions
-			switch a.Scope {
-			case state.ScopeGlobal:
-			case state.ScopeNotEditing:
+			if a.Scope == state.ScopeNotEditing {
 				opts.When = core.KeyNotEditing
-			default:
-				continue
 			}
 			if a.Live != nil && !a.Live(app) {
 				continue
@@ -404,9 +419,10 @@ func bindScope(app *state.AppState, scope state.ShortcutScope, keep func(state.S
 	if scope == state.ScopeComposer || scope == state.ScopeDispatch {
 		opts.When = core.KeyAlways
 	}
+	scoped := actionsByScope()[scope]
 	return core.Dynamic(func(cx *core.Scope) core.Node {
-		for _, a := range state.ShortcutActions {
-			if a.Scope != scope || !keep(a) {
+		for _, a := range scoped {
+			if !keep(a) {
 				continue
 			}
 			id := a.ID

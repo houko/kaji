@@ -231,6 +231,8 @@ type ShellUIState struct {
 
 	sessions       map[string]*workspaceLayoutState
 	pendingRestore map[string]bool
+	// unreadFiles are the stored editor tabs whose files a workspace's host was not reached for. The layout keeps them until they are read (resumeRestore).
+	unreadFiles map[string][]string
 	// paneBefore is the pane TogglePane leaves when it shows another.
 	paneBefore    PaneKind
 	switching     bool
@@ -317,6 +319,7 @@ func newShellUIState(cx *core.Scope, app *AppState) *ShellUIState {
 		EditorPlaces:              map[EditorFile]EditorPlace{},
 		sessions:                  map[string]*workspaceLayoutState{},
 		pendingRestore:            map[string]bool{},
+		unreadFiles:               map[string][]string{},
 		preferSession:             map[string]string{},
 		pendingWorktreeRemoval:    map[string]bool{},
 	}

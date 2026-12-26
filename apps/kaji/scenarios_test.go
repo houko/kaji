@@ -86,6 +86,7 @@ func TestKajiBackgroundWorkAndSubagentTracks(t *testing.T) {
 func TestKajiTurnLimitCard(t *testing.T)          { sessions.TurnLimitCard(t) }
 func TestKajiTurnStallWatchdog(t *testing.T)      { sessions.TurnStallWatchdog(t) }
 func TestKajiTurnRepeatGuard(t *testing.T)        { sessions.TurnRepeatGuard(t) }
+func TestKajiSessionFiles(t *testing.T)           { sessions.SessionFiles(t) }
 func TestKajiTurnRetry(t *testing.T)              { sessions.TurnRetry(t) }
 func TestKajiBackupModel(t *testing.T)            { sessions.BackupModel(t) }
 func TestKajiLostSession(t *testing.T)            { sessions.LostSession(t) }

@@ -269,6 +269,16 @@ func Windows(cx *core.Scope, app *state.AppState, item func() protocol.UsageSnap
 		if len(metrics) == 0 {
 			return nil
 		}
+		allWindows := true
+		for _, m := range metrics {
+			if !state.IsUsageWindow(m) {
+				allWindows = false
+				break
+			}
+		}
+		if allWindows {
+			return metrics
+		}
 		out := make([]protocol.UsageMetric, 0, len(metrics))
 		for _, m := range metrics {
 			if state.IsUsageWindow(m) {

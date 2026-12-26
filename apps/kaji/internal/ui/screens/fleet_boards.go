@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -60,24 +61,50 @@ func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []proto
 	}, maps.Equal)
 
 	// Partition non-card workspaces into all four columns in a single O(N) pass using pre-aggregated session stats.
-	columnWorkspaces := core.NewMemoFunc(cx, func() map[protocol.WorkspaceBoardStatus][]protocol.Workspace {
+	columnWorkspaces := core.NewMemoFunc(cx, func() [4][]protocol.Workspace {
 		ids := boardCardIDs.Get()
 		stats := statsFn()
-		grouped := make(map[protocol.WorkspaceBoardStatus][]protocol.Workspace, len(columns))
-		for _, w := range listFn() {
-			if !ids[w.BoardCardID] {
-				st := effectiveBoardStatusWith(app, w, stats)
-				grouped[st] = append(grouped[st], w)
+		all := listFn()
+		var grouped [4][]protocol.Workspace
+		var counts [4]int
+		var slots []uint8
+		if len(all) > 0 {
+			slots = make([]uint8, len(all))
+			for i := range all {
+				w := all[i]
+				if ids[w.BoardCardID] {
+					slots[i] = 255
+					continue
+				}
+				var idx uint8
+				switch effectiveBoardStatusWith(app, w, stats) {
+				case protocol.BoardInProgress:
+					idx = 1
+				case protocol.BoardInReview:
+					idx = 2
+				case protocol.BoardDone:
+					idx = 3
+				default:
+					idx = 0
+				}
+				slots[i] = idx
+				counts[idx]++
+			}
+			for k := range counts {
+				if counts[k] > 0 {
+					grouped[k] = make([]protocol.Workspace, 0, counts[k])
+				}
+			}
+			for i := range all {
+				if s := slots[i]; s < 4 {
+					grouped[s] = append(grouped[s], all[i])
+				}
 			}
 		}
 		return grouped
-	}, func(a, b map[protocol.WorkspaceBoardStatus][]protocol.Workspace) bool {
-		if len(a) != len(b) {
-			return false
-		}
-		for k, va := range a {
-			vb, ok := b[k]
-			if !ok || !fleetWorkspacesEqual(va, vb) {
+	}, func(a, b [4][]protocol.Workspace) bool {
+		for i := range 4 {
+			if !fleetWorkspacesEqual(a[i], b[i]) {
 				return false
 			}
 		}
@@ -87,8 +114,14 @@ func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []proto
 	colNodes := make([]core.Node, 0, len(columns))
 	for idx, col := range columns {
 		c, colIdx := col, idx
-		cards := func() []protocol.BoardCard { return boards.ColumnCards(c.Status) }
-		items := func() []protocol.Workspace { return columnWorkspaces.Get()[c.Status] }
+		cards := core.NewMemoFunc(cx, func() []protocol.BoardCard {
+			return boards.ColumnCards(c.Status)
+		}, func(a, b []protocol.BoardCard) bool {
+			return slices.EqualFunc(a, b, equalBoardCard)
+		}).Get
+		items := core.NewMemoFunc(cx, func() []protocol.Workspace {
+			return columnWorkspaces.Get()[colIdx]
+		}, fleetWorkspacesEqual).Get
 		var prev, next protocol.WorkspaceBoardStatus
 		if colIdx > 0 {
 			prev = columns[colIdx-1].Status
@@ -174,7 +207,7 @@ func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c fleetBoardColum
 											StyleFunc: func() core.Style { return core.Style{Background: boardStatusColor(cx, c.Status)} },
 										},
 										theme.Textf(c.Label, 12.5, ui.Semibold, colors.Text),
-										theme.Textf(func() string { return fmt.Sprintf("%d", len(cards())+len(items())) }, 11.5, ui.Medium, colors.Muted),
+										theme.Textf(func() string { return strconv.Itoa(len(cards()) + len(items())) }, 11.5, ui.Medium, colors.Muted),
 									},
 								},
 								core.Show{

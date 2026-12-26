@@ -112,6 +112,30 @@ func BenchmarkSidebarSelectSwitch300(b *testing.B) {
 	}
 }
 
+// BenchmarkSidebarRowStates300 measures toggling picked selection, keyboard cursor, and snooze menu across 300 mounted sidebar rows.
+func BenchmarkSidebarRowStates300(b *testing.B) {
+	app, s, _ := startSidebarBench(b, 300, 3)
+	pickedSets := make([][]string, 10)
+	for k := range pickedSets {
+		set := make([]string, 20)
+		for j := range set {
+			set[j] = fmt.Sprintf("ws-%04d", (k*17+j)%300)
+		}
+		pickedSets[k] = set
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		cur := fmt.Sprintf("ws-%04d", i%300)
+		picked := pickedSets[i%len(pickedSets)]
+		app.Post(func() {
+			s.Shell.SidebarCursor.Set(cur)
+			s.Shell.SelectedWorkspaceIDs.Set(picked)
+		})
+		app.Settle()
+	}
+}
+
 // BenchmarkSidebarPhoneArchived1000 measures grouping and filtering 1,000 archived workspaces across 50 projects.
 func BenchmarkSidebarPhoneArchived1000(b *testing.B) {
 	now := time.Now()
@@ -242,5 +266,43 @@ func TestPass4SidebarSummaryParity(t *testing.T) {
 		if w.ID == "ws-idle" && !st.hasSettled {
 			t.Errorf("ws-idle: expected hasSettled=true")
 		}
+	}
+}
+
+func TestPass6SidebarSplitCandidateParity(t *testing.T) {
+	now := time.Now()
+	sessions := []protocol.SessionSnapshot{
+		{ID: "s-none-arch", WorkspaceID: "ws-none", Archived: true, UpdatedAt: now},
+		{ID: "s-none-side", WorkspaceID: "ws-none", SideChatOf: "root", UpdatedAt: now},
+		{ID: "s-one", WorkspaceID: "ws-one", UpdatedAt: now},
+		{ID: "s-one-side", WorkspaceID: "ws-one", SideChatOf: "s-one", UpdatedAt: now},
+		{ID: "s-two-a", WorkspaceID: "ws-two", UpdatedAt: now},
+		{ID: "s-two-b", WorkspaceID: "ws-two", UpdatedAt: now},
+	}
+	ix := buildSessionIndex(sessions)
+	var s *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.Sessions.Set(sessions)
+		return core.View{}
+	}, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+
+	for _, sel := range []string{"", "s-one", "s-two-a", "other"} {
+		app.Post(func() {
+			s.SelectedSessionID.Set(sel)
+			for _, wsID := range []string{"ws-empty", "ws-none", "ws-one", "ws-two"} {
+				var st wsSessionSummary
+				if i, ok := ix.byWS[wsID]; ok {
+					st = ix.entries[i].summary
+				}
+				got := st.canOpenInSplit(s.SelectedSessionID.Get)
+				want := s.CanOpenWorkspaceInSplit(wsID)
+				if got != want {
+					t.Errorf("sel=%q ws=%q: canOpenInSplit=%v, want %v", sel, wsID, got, want)
+				}
+			}
+		})
+		app.Settle()
 	}
 }

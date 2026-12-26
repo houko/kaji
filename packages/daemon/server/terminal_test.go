@@ -151,7 +151,7 @@ func TestTerminalActivityRenameInputAndCapture(t *testing.T) {
 	if !cl.ServerInfo().Features.RunningTerminals {
 		t.Fatal("the daemon does not say that it can tell what terminals run")
 	}
-	if err := cl.SendTerminalInput(ctx, info.ID, "sleep 300\r"); err != nil {
+	if err := cl.SendTerminalInput(ctx, info.ID, "/bin/sleep 300\r"); err != nil {
 		t.Fatal(err)
 	}
 	waitFor("the running command", func() bool {
