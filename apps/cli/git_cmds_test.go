@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -188,6 +189,14 @@ func TestCheckoutGitCLI(t *testing.T) {
 	c.run(&branches, at("branches")...)
 	if strings.Join(branches, ",") != "feat/x,main" {
 		t.Fatalf("branches = %v", branches)
+	}
+	// The folder above the checkout is no repository, and lists the ones below it.
+	var folder protocol.FolderRepositories
+	c.run(&folder, "checkout", "--cwd", filepath.Dir(repo), "repositories")
+	if !slices.ContainsFunc(folder.Repositories, func(r protocol.FolderRepository) bool {
+		return r.Path == filepath.Base(repo) && r.Status.Branch == "feat/x"
+	}) {
+		t.Fatalf("repositories = %+v", folder)
 	}
 	var check protocol.ValidateBranchResponse
 	if c.run(&check, at("check-branch", "main")...); !check.Exists {

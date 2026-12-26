@@ -169,7 +169,12 @@ func TestCloudActivity(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(tree, "new.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	unsaved("uncommitted changes in " + tree)
+	// Git names the directory without the links on the way to it, such as macOS's /var.
+	resolved, err := filepath.EvalSymlinks(tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unsaved("uncommitted changes in " + resolved)
 	gitT(t, tree, "add", ".")
 	gitT(t, tree, "commit", "--quiet", "-m", "new")
 	unsaved("commits on no remote")

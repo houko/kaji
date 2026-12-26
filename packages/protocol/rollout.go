@@ -11,13 +11,14 @@ import (
 
 // Rollout targets: how a build of `kaji rollout` gets to the nodes.
 const (
-	RolloutSSH    = "ssh"    // each node receives it over its SSH connection
-	RolloutR2     = "r2"     // the nodes download it from a Cloudflare R2 bucket
-	RolloutGitHub = "github" // the nodes download it from a GitHub release
+	RolloutSSH     = "ssh"     // each node receives it over its SSH connection
+	RolloutR2      = "r2"      // the nodes download it from a Cloudflare R2 bucket
+	RolloutGitHub  = "github"  // the nodes download it from a prerelease of its own on GitHub
+	RolloutRelease = "release" // it becomes the next official release, which also daemons that are no nodes update themselves to
 )
 
 // RolloutTargets lists every rollout target.
-var RolloutTargets = []string{RolloutSSH, RolloutR2, RolloutGitHub}
+var RolloutTargets = []string{RolloutSSH, RolloutR2, RolloutGitHub, RolloutRelease}
 
 // RolloutConfig says where `kaji rollout` puts its builds. It holds no credentials.
 type RolloutConfig struct {

@@ -283,9 +283,9 @@ func (d *Daemon) setWorkspaceBaseBranch(ctx context.Context, req protocol.Worksp
 	return protocol.WorkspaceSetBaseBranchResponse{Accepted: true, BaseRef: saved.BaseBranch, Workspace: saved}
 }
 
-// autoArchiveIfSafe ports Paseo's archive-if-safe: re-read the checkout, require the merged PR's head to be the local HEAD with a clean, synced Kaji worktree, skip workspaces already auto-archived for this PR, then archive the whole workspace scope including its worktree.
+// autoArchiveIfSafe ports Paseo's archive-if-safe: re-read the checkout, require the merged PR's head to be the local HEAD with a clean, synced Kaji worktree, skip workspaces already auto-archived for this PR, then archive the whole workspace scope including its worktree. A workspace that the cleanup rules protect, as one where a session or a terminal still works or one the user pinned, is left to the daily cleanup.
 func (d *Daemon) autoArchiveIfSafe(cwd string, prURL string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	fresh := d.git.Status(ctx, cwd, "")
 	pr := fresh.PullRequest
@@ -298,16 +298,21 @@ func (d *Daemon) autoArchiveIfSafe(cwd string, prURL string) {
 	if fresh.Dirty || fresh.Ahead != 0 || fresh.Behind != 0 {
 		return
 	}
-	list, err := d.store.ListWorkspaces(false)
+	cc, err := d.loadCleanupContext()
 	if err != nil {
 		return
 	}
 	root := filepath.Clean(absRoot(cwd))
-	for _, ws := range list {
-		if ws.Archived || ws.Kind != protocol.WorkspaceKindWorktree || absRoot(ws.Cwd) != root {
+	for _, ws := range cc.active {
+		if ws.Kind != protocol.WorkspaceKindWorktree || absRoot(ws.Cwd) != root {
 			continue
 		}
-		if ws.AutoArchivedPRURL == pr.URL || !d.workspaceMergedRuleOn(ws) || d.sessions.HasUnreadable(ws.ID) {
+		if ws.AutoArchivedPRURL == pr.URL || !d.workspaceMergedRuleOn(ws) {
+			continue
+		}
+		ws.CheckoutStatus = &fresh
+		if _, v, _ := d.evaluateWorkspace(ctx, cc, ws, cleanupMode{merged: true}, time.Now().UTC()); v.reason != protocol.CleanupReasonMerged || v.action != protocol.CleanupDelete {
+			d.logger().Info("workspace of a merged pull request left to the daily cleanup", "workspace", ws.ID, "pr", pr.URL, "keep", v.keep)
 			continue
 		}
 		ws.AutoArchivedPRURL = pr.URL

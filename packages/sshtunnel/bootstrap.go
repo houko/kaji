@@ -160,6 +160,7 @@ const (
 	probeSHA     = "__KAJI_PROBE_SHA256__"
 	probeStatus  = "__KAJI_PROBE_STATUS__"
 	probeBusy    = "__KAJI_PROBE_BUSY__"
+	probeHome    = "__KAJI_PROBE_HOME__"
 	probeEnd     = "__KAJI_PROBE_END__"
 )
 
@@ -192,6 +193,8 @@ type ProbeResult struct {
 	Installed bool     `json:"installed"`
 	Version   string   `json:"version,omitempty"`
 	SHA256    string   `json:"sha256,omitempty"`
+	// Home is the Kaji home of the kaji that ProbeDaemon found. Probe leaves it empty.
+	Home string `json:"home,omitempty"`
 	// Daemon state from `kaji daemon status --json` on the host.
 	DaemonRunning   bool   `json:"daemonRunning"`
 	DaemonHealthy   bool   `json:"daemonHealthy"`
@@ -231,7 +234,7 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimRight(line, "\r")
 		switch line {
-		case probeUname, probeVersion, probeSHA, probeStatus, probeBusy:
+		case probeUname, probeVersion, probeSHA, probeStatus, probeBusy, probeHome:
 			cur = line
 			continue
 		case probeEnd:
@@ -260,6 +263,9 @@ func ParseProbeOutput(out string) (ProbeResult, error) {
 		if json.Unmarshal([]byte(v), &info) == nil && info.Version != "" {
 			r.Installed, r.Version = true, info.Version
 		}
+	}
+	if h := sections[probeHome]; len(h) > 0 {
+		r.Home = h[0]
 	}
 	if s := sections[probeSHA]; len(s) > 0 {
 		r.SHA256 = strings.ToLower(strings.TrimSpace(s[0]))

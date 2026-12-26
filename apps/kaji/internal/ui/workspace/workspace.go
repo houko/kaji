@@ -337,9 +337,9 @@ func toolPane(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.Nod
 	case state.PaneEditor:
 		return editorPane(cx, app)
 	case state.PaneDiff:
-		return diffPane(cx, app)
+		return repositoriesOr(cx, app, "pane-diff", diffPane)
 	case state.PaneGit:
-		return gitPane(cx, app)
+		return repositoriesOr(cx, app, "pane-git", gitPane)
 	case state.PaneBrowser:
 		return browserPane(cx, app)
 	case state.PaneScripts:
