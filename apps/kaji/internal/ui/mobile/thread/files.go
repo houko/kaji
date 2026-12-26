@@ -61,6 +61,7 @@ func phoneFilesPage(cx *core.Scope, app *state.AppState) core.Node {
 	f := &phoneFiles{app: app, colors: phone.ColorsOf(cx), listing: flag(app.OpenFilePath.GetUntracked() == ""), listed: flag(false), dir: text(),
 		entries: core.NewSignalFunc(cx, map[string][]protocol.FileEntry{}, nil), searching: flag(false), query: text(), found: core.NewSignalFunc(cx, []protocol.FileEntry(nil), nil), answered: text(),
 		at: core.NewSignal(cx, protocol.FileEntry{}), menu: flag(false), naming: flag(false), named: text(), name: text(), refused: text(), deleting: flag(false), noTrash: text(), tools: flag(false), outlined: flag(false), outline: workspace.NewDocumentOutline(cx, app)}
+	f.outline.Separate = cx.Env().Idiom() == core.IdiomPhone
 	f.follow(cx)
 	open := func() bool { return app.OpenFilePath.Get() != "" }
 	list := func() bool { return f.listing.Get() || !open() }

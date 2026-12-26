@@ -353,7 +353,7 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 					},
 				},
 			}
-			if cx.Env().Idiom() == core.IdiomPhone {
+			if outline.Separate {
 				return document
 			}
 			return outline.beside(cx, document)

@@ -23,6 +23,8 @@ const (
 
 // DocumentOutline is the outline of the Markdown document on screen: its headings, which of them is being read, and the way to each.
 type DocumentOutline struct {
+	// Separate is set by a viewer with its own outline sheet.
+	Separate bool
 	app      *state.AppState
 	Headings *textview.Headings
 	// scroll is the document's scroll view.

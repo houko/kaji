@@ -14,7 +14,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -843,9 +842,6 @@ func subagentParentCallout(cx *core.Scope, app *state.AppState) core.Node {
 func SubagentTranscriptDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	viewer := app.SubagentViewer()
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return reviewui.SubagentTranscriptSheet(cx, app)
-	}
 	descriptor := func() (protocol.ProviderSubagent, bool) { return reviewdata.SubagentAt(app, viewer.Get()) }
 	rows := func() []protocol.TimelineRow {
 		ref := viewer.Get()

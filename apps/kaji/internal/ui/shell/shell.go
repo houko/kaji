@@ -45,6 +45,10 @@ type Root struct {
 	InitialWorkspaceID string
 }
 
+func compactLayout(device core.Idiom, width core.Points) bool {
+	return device == core.IdiomPhone || device == core.IdiomTablet || (width > 0 && width < theme.CompactBreakpoint)
+}
+
 func (r Root) Render(cx *core.Scope) core.Node {
 	app := r.App
 	colors := ui.ColorsOf(cx)
@@ -75,8 +79,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	// Plugin color themes replace the palette roles they name and take precedence over the built-in dark variants (Paseo theme picker); with neither chosen, NSGo's default theme applies. The first SetTheme runs during render so the subtree built below subscribes to the theme signal.
 	// A phone remains a remote console in landscape. Narrow desktop windows also offer compact controls.
 	isCompact := core.NewMemo(cx, func() bool {
-		w := cx.Env().Window().Width
-		return cx.Env().Idiom() == core.IdiomPhone || cx.Env().Idiom() == core.IdiomTablet || (w > 0 && w < theme.CompactBreakpoint)
+		return compactLayout(cx.Env().Idiom(), cx.Env().Window().Width)
 	})
 	motion.Flat.Provide(cx, isCompact.Get)
 	activeTheme := func() *core.Theme {

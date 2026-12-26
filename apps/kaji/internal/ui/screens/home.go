@@ -825,30 +825,23 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 	}
 	summaryText := core.NewMemo(cx, func() string { return row().Summary(cx) }).Get
 	compact := app.CompactLayout.Get
-	// A phone has no hover and no keys to move a selection with, and a tap opens the row however wide the screen is, so its rows show neither.
-	touch := cx.Env().Idiom() == core.IdiomPhone
-	// The actions wrap below the title once the row is too narrow for both; on a phone the answers take a full-width line of their own under it.
 	rowView := core.View{
 		TestID: "home-row-" + key,
 		Style:  core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 8), CornerRadius: 8, MinWidth: core.Pt(0)},
 		StyleFunc: func() core.Style {
 			s := core.Style{Borders: core.Edges{Left: 3}, BorderColors: core.EdgeColors{Left: colors.Line()}}
-			if !touch {
-				s.Background = colors.Surface()
-			}
-			if row().Answers() || (!touch && selected()) {
+			s.Background = colors.Surface()
+			if row().Answers() || selected() {
 				s.BorderColors.Left = colors.Accent()
 			}
-			if !touch {
-				s.Hover = &core.Style{Background: colors.Now().Selection}
-			}
+			s.Hover = &core.Style{Background: colors.Now().Selection}
 			if row().Offline {
 				s.Opacity = core.Alpha(0.55)
 			}
 			if row().Sub {
 				s.Padding = core.Edges{Top: 4, Right: 8, Bottom: 4, Left: 32}
 			}
-			if !touch && selected() {
+			if selected() {
 				s.Background = colors.Now().Selection
 			}
 			if h.IsMarked(wsID) && !row().Sub {
@@ -861,7 +854,7 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 				TestID:    "home-select-" + key,
 				LabelFunc: title,
 				OnPress: func(core.PressEvent) {
-					if touch || app.CompactLayout.GetUntracked() {
+					if app.CompactLayout.GetUntracked() {
 						h.OpenRow(core.Untracked(cx, row))
 						return
 					}
