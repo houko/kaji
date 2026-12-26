@@ -43,7 +43,8 @@ func NewMirrorCmd() *cobra.Command {
 				defer cancel()
 			}
 			events := make(chan protocol.MirrorSnapshot, 64)
-			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{OnEvent: func(sm protocol.SessionMessage) {
+			lost, onDisconnect := cmdutil.ConnectionLost()
+			cl, err := cmdutil.DialClient(ctx, client.EventHandlers{OnDisconnect: onDisconnect, OnEvent: func(sm protocol.SessionMessage) {
 				if sm.Type != protocol.MsgMirrorChanged {
 					return
 				}
@@ -99,6 +100,8 @@ func NewMirrorCmd() *cobra.Command {
 					case apply && snap.State == protocol.MirrorPaused:
 						return fmt.Errorf("the mirror could not apply: %s", mirrorPauseText(snap))
 					}
+				case err := <-lost:
+					return err
 				case <-ctx.Done():
 					if apply {
 						return ctx.Err()

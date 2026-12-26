@@ -60,6 +60,13 @@ func (c *Client) UpdateProvider(ctx context.Context, provider string) (protocol.
 	return out, err
 }
 
+// UpdateIdleProvider is UpdateProvider unless a session is working with the program, which the result says then.
+func (c *Client) UpdateIdleProvider(ctx context.Context, provider string) (protocol.ProviderUpdateResult, error) {
+	var out protocol.ProviderUpdateResult
+	err := c.Call(ctx, protocol.MsgProviderUpdateReq, protocol.ProviderTargetRequest{Provider: provider, WhenIdle: true}, &out)
+	return out, err
+}
+
 // ListProviderCommands lists a provider's native slash commands and skills for cwd.
 func (c *Client) ListProviderCommands(ctx context.Context, provider, cwd string) ([]protocol.SlashCommand, error) {
 	var out []protocol.SlashCommand

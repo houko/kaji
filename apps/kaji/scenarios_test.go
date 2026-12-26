@@ -228,6 +228,7 @@ func TestKajiConnectedHostsVisualAcceptance(t *testing.T)  { hosts.ConnectedHost
 func TestKajiBrowserToolsVisualAcceptance(t *testing.T)    { hosts.BrowserToolsVisualAcceptance(t) }
 func TestKajiBrowserAutomationLivePage(t *testing.T)       { hosts.BrowserAutomationLivePage(t) }
 func TestKajiBrowserLinks(t *testing.T)                    { hosts.BrowserLinks(t) }
+func TestKajiBrowserMiniView(t *testing.T)                 { hosts.BrowserMiniView(t) }
 
 func TestKajiMobileAllScreensVisualAcceptance(t *testing.T) {
 	mobile.MobileAllScreensVisualAcceptance(t)
@@ -339,6 +340,7 @@ func TestKajiSettingsRegroupOpenTunnelsAndIntegrations(t *testing.T) {
 func TestKajiSettingsPhoneGroups(t *testing.T)       { settings.SettingsPhoneGroups(t) }
 func TestKajiSettingsDisclosure(t *testing.T)        { settings.SettingsDisclosure(t) }
 func TestKajiSettingsCrashReports(t *testing.T)      { settings.SettingsCrashReports(t) }
+func TestKajiAgentUpdates(t *testing.T)              { settings.AgentUpdates(t) }
 func TestKajiSettingsStudio(t *testing.T)            { settings.SettingsStudio(t) }
 func TestKajiSettingsStudioFollowsHost(t *testing.T) { settings.SettingsStudioFollowsHost(t) }
 func TestKajiSettingsStudioReadOnly(t *testing.T)    { settings.SettingsStudioReadOnly(t) }

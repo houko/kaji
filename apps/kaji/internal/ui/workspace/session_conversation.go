@@ -399,6 +399,7 @@ func (c *sessionConversation) Viewport(cx *core.Scope, testID string, contentWid
 				},
 			},
 			timelineSyncStatus(cx, app, c.sessionID, c.View.Get),
+			browserMini(cx, app, c.sessionID),
 			// Prompt outline rail (wide layouts only, as Paseo's web rail)
 			core.Show{
 				When: func() bool { return app.Chat.OutlineEnabled.Get() && outline() && len(c.Prompts.Get()) >= 2 },

@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -48,6 +49,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/profiles"
 	"github.com/yldm-ai/kaji/packages/daemon/prompts"
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
+	"github.com/yldm-ai/kaji/packages/daemon/proxyenv"
 	"github.com/yldm-ai/kaji/packages/daemon/remotedesktop"
 	"github.com/yldm-ai/kaji/packages/daemon/resources"
 	"github.com/yldm-ai/kaji/packages/daemon/review"
@@ -237,6 +239,7 @@ type Daemon struct {
 	gitHost    *githost.Service
 	deploys    *deploy.Service
 	googlework googleWorkState
+	mcpSignIns mcpSignIns
 	imports    *projectImports
 
 	dirSyncOnce sync.Once
@@ -424,6 +427,9 @@ func Start(opts Options) (*Daemon, error) {
 		Target:  opts.DeployTarget,
 	})
 	d.openLog()
+	if err := d.useProxy(nil); err != nil {
+		d.logger().Warn("the proxy is not in use", "err", err)
+	}
 	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
 	d.git.WorktreeRoot = d.worktreeRoot
 	d.imports = d.newProjectImports()
@@ -659,6 +665,7 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc(terminalActivityPath, d.handleTerminalActivity)
 	d.setupTerminalActivity()
 	mux.Handle("/mcp/sessions", d.sessionMCPHandler())
+	mux.Handle(mcpServersPath+"{scope}/{name}", d.signedInMcpHandler())
 	mux.Handle(plugins.ToolsPathPrefix, d.plugins.ToolsHandler())
 	if opts.WebUIHandler != nil {
 		mux.Handle("/", opts.WebUIHandler)
@@ -879,6 +886,7 @@ func (d *Daemon) Close() {
 	if d.awake != nil {
 		d.awake.Close()
 	}
+	proxyenv.Set(nil, nil)
 	if d.screenOn != nil {
 		d.screenOn.Close()
 	}
@@ -1334,6 +1342,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			AgentWorker:              d.agentWorkers != nil,
 			Placement:                true,
 			HostRules:                true,
+			Proxy:                    true,
 			WorktreeFolder:           true,
 			CloudNodes:               true,
 			ControlCenter:            true,
@@ -1352,6 +1361,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Deploy:                   true,
 			AddFiles:                 true,
 			FileRanges:               true,
+			RunningTerminals:         true,
 			IdempotentSteer:          true,
 			FileQuotes:               true,
 			ImprovePrompts:           true,
@@ -2223,7 +2233,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			ProjectID string `json:"projectId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
+		servers, _ := d.store.ListMcpServers(protocol.SecretScopeProject, req.ProjectID)
 		err := d.store.DeleteProject(req.ProjectID)
+		if err == nil {
+			for _, srv := range servers {
+				err = errors.Join(err, d.endMcpSignIn(ctx, srv))
+			}
+		}
 		d.sendSessionReply(client, protocol.MsgProjectRemoveResp, sm.RequestID, rawJSONRemovedTrue, err)
 
 	case protocol.MsgDirSuggestReq:
@@ -2998,15 +3014,19 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonStatusResp, sm.RequestID, status, nil)
 
 	case protocol.MsgDaemonConfigGetReq:
-		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, publicDaemonConfig(d.cfgMgr.Config()), nil)
+		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, d.clientConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		// A client that predates auto_update, placement, projects, worktrees, turn_repeat_calls, turn_retries or backup_models sends the config without it, which must not change it.
+		// A client that predates auto_update, placement, projects, proxy, worktrees, turn_repeat_calls, turn_retries or backup_models sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels)}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels)}
 		err := json.Unmarshal(sm.Data, &next)
 		if err == nil {
 			next.Placement, err = placementFromClient(sm.Data, current.Placement)
+		}
+		var proxy *url.URL
+		if err == nil {
+			proxy, err = takeProxyPassword(&next.Proxy)
 		}
 		if err == nil && next.Worktrees != current.Worktrees {
 			err = checkWorktreeFolder(next.Worktrees)
@@ -3026,6 +3046,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
 		}
 		if err == nil {
+			err = d.useProxy(proxy)
 			d.replaceProviders()
 			d.plugins.SetGlobalEnabled(saved.PluginsEnabled)
 			d.awake.SetMode(saved.KeepAwakeMode())
@@ -3033,7 +3054,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.remoteDesktopConfigChanged(saved)
 			go d.schedules.LimitsChanged()
 		}
-		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, publicDaemonConfig(saved), err)
+		d.sendSessionReply(client, protocol.MsgDaemonConfigSetResp, sm.RequestID, d.clientConfig(saved), err)
 
 	case protocol.MsgTailnetReq:
 		var req protocol.TailnetRequest
@@ -3054,6 +3075,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 	case protocol.MsgDaemonReloadReq:
 		cfg, err := d.cfgMgr.Reload()
 		if err == nil {
+			err = d.useProxy(nil)
 			d.replaceProviders()
 			d.plugins.SetGlobalEnabled(cfg.PluginsEnabled)
 			d.awake.SetMode(cfg.KeepAwakeMode())
@@ -3061,7 +3083,7 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			d.remoteDesktopConfigChanged(cfg)
 			go d.schedules.LimitsChanged()
 		}
-		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, publicDaemonConfig(cfg), err)
+		d.sendSessionReply(client, protocol.MsgDaemonReloadResp, sm.RequestID, d.clientConfig(cfg), err)
 
 	case protocol.MsgImportProviderSessionReq:
 		var req protocol.CreateSessionRequest

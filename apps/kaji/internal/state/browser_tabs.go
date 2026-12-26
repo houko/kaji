@@ -85,8 +85,12 @@ type BrowserState struct {
 	HostLabel  string
 	instanceID string
 
+	// uses maps a session ID to the tab it works in during its turn.
+	uses *core.Signal[map[string]browserUse]
+
 	// Touched only on the UI goroutine.
 	seq     int
+	keepers int // views that keep the pages running (KeepPages)
 	refs    map[string]*core.Ref
 	waiters map[string][]chan core.WebNavigation
 	// forwards maps a tab ID to what its web view reaches another computer's servers through.
@@ -123,6 +127,7 @@ func newBrowserState(s *AppState) *BrowserState {
 		profiles:   core.NewPersisted(s.Scope, "kaji.browserProfiles", []BrowserProfile{}, core.PersistOptions{}),
 		Downloads:  core.NewSignalFunc(s.Scope, []BrowserDownload{}, nil),
 		Console:    core.NewSignalFunc(s.Scope, map[string]BrowserConsole{}, nil),
+		uses:       core.NewSignalFunc(s.Scope, map[string]browserUse{}, nil),
 		HostLabel:  fmt.Sprintf("%s · Kaji (%s)", host, instance[:4]),
 		instanceID: instance,
 		refs:       map[string]*core.Ref{},
@@ -450,6 +455,7 @@ func (b *BrowserState) handleAutomation(req protocol.BrowserAutomationRequest) {
 			return
 		}
 		t := b.OpenTab(ws, cmd.URL, false, true)
+		b.noteUse(req.SessionID, t.ID)
 		b.reply(protocol.BrowserSuccess(req.RequestID, protocol.BrowserAutomationResult{Command: cmd.Command, BrowserID: t.ID, WorkspaceID: ws, URL: t.URL}))
 		return
 	}
@@ -458,6 +464,9 @@ func (b *BrowserState) handleAutomation(req protocol.BrowserAutomationRequest) {
 	if !ok || (req.WorkspaceID != "" && tab.WorkspaceID != req.WorkspaceID) {
 		fail(protocol.BrowserErrTabNotFound, "No browser tab found for ID: "+cmd.BrowserID, false)
 		return
+	}
+	if cmd.Command != protocol.BrowserCmdCloseTab {
+		b.noteUse(req.SessionID, tab.ID)
 	}
 	switch cmd.Command {
 	case protocol.BrowserCmdCloseTab:
@@ -469,7 +478,7 @@ func (b *BrowserState) handleAutomation(req protocol.BrowserAutomationRequest) {
 		b.reply(protocol.BrowserSuccess(req.RequestID, protocol.BrowserAutomationResult{Command: cmd.Command, BrowserID: tab.ID, Width: cmd.Width, Height: cmd.Height}))
 		return
 	}
-	if b.refs[tab.ID] == nil {
+	if b.refs[tab.ID] == nil && !b.runsUnseen() {
 		b.revealBrowserPane(tab)
 	}
 	go b.runPageCommand(req)
@@ -1052,9 +1061,9 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 
 // screenshot has the tab's web view render its viewport or, for a full-page capture, its whole document, cropped from the bottom to the screenshot size limit. Where the target cannot render a page, it captures the shown view's pixels instead, scrolling through the page and stitching the frames for a full-page capture.
 func (b *BrowserState) screenshot(id string, fullPage bool) ([]byte, int, int, bool, error) {
-	// Windows renders only a shown web view, and the pixels the fallback captures are the shown view's: bring the tab to the front of its workspace first.
+	// WebKit on a Mac renders a page that is not on screen. Windows renders only a shown web view, and the pixels the fallback captures are the shown view's: bring the tab to the front of its workspace first.
 	if shown, _ := onUI(b, time.Second, func() bool {
-		if b.isShown(id) {
+		if b.isShown(id) || b.app.Scope.Env().OS() == core.OSMacOS && b.runsUnseen() {
 			return true
 		}
 		if tab, ok := b.Tab(id); ok && tab.WorkspaceID == b.app.SelectedWorkspaceID.GetUntracked() {
