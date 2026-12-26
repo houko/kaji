@@ -10,13 +10,15 @@ Kaji lets you run AI coding agents on your computer or a remote host. Follow the
 
 The desktop app includes the CLI and manages a local daemon for you. Choose the standalone CLI only if you want to run Kaji from a terminal without installing the app.
 
-| Platform | Desktop app ([v0.1.0](https://github.com/yldm-ai/kaji/releases/tag/v0.1.0)) | Standalone CLI (v0.1.0) |
+| Platform | Desktop app | Standalone CLI ([latest release](https://github.com/yldm-ai/kaji/releases/latest)) |
 | --- | --- | --- |
-| macOS · Apple silicon | [DMG](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-0.1.0-macos-arm64.dmg) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-cli-darwin-arm64) |
-| Windows · x64 | [Setup EXE](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-0.1.0-windows-x64-setup.exe) | [kaji-cli.exe](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-cli-windows-amd64.exe) |
-| Linux · x64 | None, [run the daemon](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/download/v0.1.0/kaji-cli-linux-amd64) |
+| macOS · Apple silicon | [DMG](https://kaji.yldm.ai/download) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-darwin-arm64) |
+| Windows · x64 | [Setup EXE](https://kaji.yldm.ai/download) | [kaji-cli.exe](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-windows-amd64.exe) |
+| macOS · Intel | None | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-darwin-amd64) |
+| Linux · x64 | None, [run the daemon](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-linux-amd64) |
+| Linux · arm64 | None, [run the daemon](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-linux-arm64) |
 
-On macOS, open the signed and notarized DMG and drag Kaji to Applications. On Windows, run the installer. The v0.1.0 installer has no Authenticode signature, so Windows may show an unknown publisher.
+On macOS, open the signed and notarized DMG and drag Kaji to Applications. On Windows, run the installer. The installer has no Authenticode signature, so Windows may show an unknown publisher.
 
 To check a standalone CLI download, run `chmod +x kaji-cli && ./kaji-cli version --json` on macOS or Linux, or `.\kaji-cli.exe version --json` in PowerShell on Windows.
 
