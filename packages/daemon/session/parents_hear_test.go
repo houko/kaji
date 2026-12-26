@@ -425,6 +425,24 @@ func TestCutSwarmWorkerIsReportedOnce(t *testing.T) {
 	}
 }
 
+// The daemon also ended between the end of the last worker and the message about it. The lead, whose turn was cut off, finds the message and starts no turn by itself.
+func TestCutLeadWaitsWithTheReportsItMissed(t *testing.T) {
+	old, sp, st := newOrchestrationManager(t)
+	lead := createChild(t, old, "", "Lead")
+	w := createChild(t, old, lead.ID, "Alpha")
+	openSwarm(t, old, lead.ID, map[string]SwarmWorker{w.ID: {Branch: "kaji/a"}}, w.ID)
+	startLead(t, old, sp, lead.ID)
+	old.editSwarmTask(old.FinishSubscriptions(lead.ID)[0].ID, func(s *store.FinishSubscription) bool {
+		s.Done, s.Report = true, "Alpha finished."
+		return true
+	})
+	mgr := crash(t, st, sp, nil)
+	waitFor(t, "the message", func() bool { return strings.Contains(queueText(mgr, lead.ID), "Alpha finished.") })
+	if n := len(sp.requestsFor(lead.ID)); n != 1 {
+		t.Fatalf("%d turns of the lead, want only the one that was cut off", n)
+	}
+}
+
 // A request ends with the daemon that asked it; a turn that goes on asks again.
 func TestRestartTakesPermissionNoticesBack(t *testing.T) {
 	old, sp, st := newOrchestrationManager(t)
