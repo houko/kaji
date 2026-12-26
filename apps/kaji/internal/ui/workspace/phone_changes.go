@@ -942,7 +942,10 @@ func (c *phoneChanges) reviewRows(cx *core.Scope) core.Node {
 			core.Show{When: func() bool { return reviews.ChecksError.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 				return phone.Label(func() string { return locales.DiffReviewSessionChecksSkipped(cx) }, phone.TypeMeta, c.colors.Waiting, 0)
 			}},
-			phone.Button{TestID: "review-run", Kind: phone.Primary, Text: func() string { return locales.DiffReviewSessionRun(cx) }, OnPress: func() {
+			core.Show{When: func() bool { return c.app.ActiveRepository() != "" }, Then: func(cx *core.Scope) core.Node {
+				return phone.Label(func() string { return locales.ReviewNeedsWorkspace(cx) }, phone.TypeMeta, c.colors.Muted, 0)
+			}},
+			phone.Button{TestID: "review-run", Kind: phone.Primary, Text: func() string { return locales.DiffReviewSessionRun(cx) }, Disabled: func() bool { return c.app.ActiveRepository() != "" }, OnPress: func() {
 				c.review.Set(false)
 				reviews.StartFromDiff()
 			}},

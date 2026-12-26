@@ -617,6 +617,8 @@ diffReviewSessionChecksSkipped:
   message: Some repository checks could not be read
 reviewNeedsSession:
   message: Select a session whose changes to review
+reviewNeedsWorkspace:
+  message: "A review by a session needs a workspace of its own."
 reviewAttached:
   message: Added to the review already running
 reviewRunning:

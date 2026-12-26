@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -28,7 +29,9 @@ type surfaceDaemon struct {
 	fails map[string]string
 	held  map[string]chan struct{}
 	asked map[string]int
-	fresh int // requests that asked to look anew
+	fresh int                 // requests that asked to look anew
+	cwds  map[string][]string // the folders each kind of request was about
+	gone  string              // the repository of /folder that was deleted
 }
 
 func (d *surfaceDaemon) Read(ctx context.Context) (websocket.MessageType, []byte, error) {
@@ -81,7 +84,7 @@ func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data [
 		reply.Data, _ = json.Marshal([]protocol.FileEntry{{Name: name + ".txt", Path: name + ".txt"}})
 	case protocol.MsgCheckoutStatusReq:
 		st := protocol.CheckoutStatus{Cwd: req.Cwd, IsGitRepo: true, Branch: "branch-" + name}
-		if name == "folder" {
+		if name == "folder" || d.isGone(req.Cwd) {
 			st = protocol.CheckoutStatus{Cwd: req.Cwd}
 		}
 		reply.Data, _ = json.Marshal(st)
@@ -89,7 +92,8 @@ func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data [
 		at := func(path, branch string) protocol.FolderRepository {
 			return protocol.FolderRepository{Path: path, Status: protocol.CheckoutStatus{Cwd: req.Cwd + "/" + path, IsGitRepo: true, Branch: branch}}
 		}
-		reply.Data, _ = json.Marshal(protocol.FolderRepositories{Cwd: req.Cwd, Repositories: []protocol.FolderRepository{at("api", "main"), at("web", "next")}})
+		list := slices.DeleteFunc([]protocol.FolderRepository{at("api", "main"), at("web", "next")}, func(r protocol.FolderRepository) bool { return d.isGone(r.Status.Cwd) })
+		reply.Data, _ = json.Marshal(protocol.FolderRepositories{Cwd: req.Cwd, Repositories: list})
 	case protocol.MsgCheckoutDiffReq:
 		reply.Data, _ = json.Marshal(protocol.CheckoutDiffResponse{Cwd: req.Cwd, Files: []protocol.CheckoutDiffFile{{Path: name + ".txt", Status: "modified"}}})
 	case protocol.MsgCheckoutCommitsReq:
@@ -110,6 +114,10 @@ func (d *surfaceDaemon) Write(_ context.Context, _ websocket.MessageType, data [
 	}
 	d.mu.Lock()
 	d.asked[sm.Type]++
+	if d.cwds == nil {
+		d.cwds = map[string][]string{}
+	}
+	d.cwds[sm.Type] = append(d.cwds[sm.Type], req.Cwd)
 	if req.Fresh {
 		d.fresh++
 	}
@@ -163,6 +171,28 @@ func (d *surfaceDaemon) times(kind string) int {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.asked[kind]
+}
+
+// lastCwd is the folder the last request of a kind was about.
+func (d *surfaceDaemon) lastCwd(kind string) string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if all := d.cwds[kind]; len(all) > 0 {
+		return all[len(all)-1]
+	}
+	return ""
+}
+
+func (d *surfaceDaemon) isGone(cwd string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.gone != "" && cwd == d.gone
+}
+
+func (d *surfaceDaemon) lose(cwd string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.gone = cwd
 }
 
 func (d *surfaceDaemon) searches() int {

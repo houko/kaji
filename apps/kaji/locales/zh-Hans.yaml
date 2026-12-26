@@ -604,6 +604,8 @@ diffReviewSessionChecksSkipped:
   message: 部分仓库检查项无法读取
 reviewNeedsSession:
   message: 请选择要审查其改动的会话
+reviewNeedsWorkspace:
+  message: "由会话进行审查需要单独的工作区。"
 reviewAttached:
   message: 已并入正在进行的审查
 reviewRunning:

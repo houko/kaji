@@ -604,6 +604,8 @@ diffReviewSessionChecksSkipped:
   message: 読み込めないリポジトリのチェックがあります
 reviewNeedsSession:
   message: 変更をレビューするセッションを選択してください
+reviewNeedsWorkspace:
+  message: "セッションによるレビューは、専用のワークスペースで使えます。"
 reviewAttached:
   message: 実行中のレビューに追加しました
 reviewRunning:
