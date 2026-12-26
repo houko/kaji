@@ -98,6 +98,9 @@ func FolderRepositories(t *testing.T) {
 	if app.Exists("id:btn-branch-switcher") {
 		t.Error("the folder has no branch of its own, but the header shows one")
 	}
+	if app.Exists("id:ship-primary") {
+		t.Error("the folder has nothing to push, but the header offers it")
+	}
 	app.Press("id:btn-folder-repositories")
 	const list = "id:pane-diff >> id:folder-repositories >> id:folder-repository-"
 	app.WaitFor(list+"web >> text:Working tree clean · ↑2 · ↓1", 5*time.Second)

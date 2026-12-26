@@ -178,6 +178,7 @@ Agents you manage are now called sessions.
 - On Android a web page that gives one file after another has to ask first, as on other devices.
 - The sidebar lists every other computer with its workspaces under its name, which folds them, and the + beside it starts a workspace there.
 - The large message box keeps Send and its other buttons in view when the window is small.
+- The daemon's process number shows as a whole number, and a folder with several repositories no longer offers a Push that does nothing.
 
 ### Connected computers
 

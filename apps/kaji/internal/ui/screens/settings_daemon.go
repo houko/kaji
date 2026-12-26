@@ -2,6 +2,7 @@ package screens
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -17,6 +18,15 @@ import (
 // settingsLocalDaemon reports whether this app can run a daemon of its own (tracked), which the rows for its service, command-line tool, quitting and updates are about.
 func settingsLocalDaemon(cx *core.Scope) bool {
 	return localdaemon.Supported() && !settingsOnTouch(cx)
+}
+
+// daemonPID is the process id in a daemon's status. JSON numbers decode as float64, which fmt would print as 1.881694e+06 from a million on, an ordinary PID on Linux.
+func daemonPID(st map[string]any) string {
+	pid, ok := st["pid"].(float64)
+	if !ok {
+		return "—"
+	}
+	return strconv.FormatFloat(pid, 'f', 0, 64)
 }
 
 // settingsDaemonSection shows the connected daemon and Paseo's desktop daemon controls: status, restart, stop/start, the kaji CLI, keep-running-after-quit, built-in daemon management, the quit guard, keep-awake, the work that holds an update restart and the daily restart cap, logs and diagnostics.
@@ -41,7 +51,7 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 		if st == nil {
 			return "—"
 		}
-		running := locales.DaemonRunning(cx, fmt.Sprint(st["pid"]))
+		running := locales.DaemonRunning(cx, daemonPID(st))
 		mode := ""
 		switch {
 		case !isLocal():
