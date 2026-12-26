@@ -32,12 +32,14 @@ Agents you manage are now called sessions.
 - A turn you stop says after how long it was stopped, and one cut off because Kaji quit unexpectedly says so instead of seeming to run on.
 - While an agent works, the composer says that Return queues your message and which key steers the turn instead, and the thinking level shows beside the model.
 - Opening a workspace from the sidebar shows the model its agent runs in the composer, not the one used last.
+- A conversation with very long turns opens instead of losing the connection again and again, and a jump to an earlier message reaches it however far back it is.
 - A message sent into a running turn that was not read there no longer stays in the chat twice when the app was away meanwhile.
 - A command's long output keeps its end, where the failures are, and the output of a running command shows its last line.
 - The file list, and a conversation on a phone, open the changes of the workspace even when only pictures or other files without lines changed.
 - When a new workspace is ready while you already fill in the next one, your text stays, and a notice opens the finished one.
 - The open workspace keeps its state in the sidebar, selected workspaces carry a check, and a project is titled as you named it.
 - A step that worked says nothing more, a failed one stands out with its reason, and folded steps say how many failed.
+- A long turn that fills the context or loses its model goes on by itself like a short one, and a large picture of an earlier message can be marked up again.
 - Adding an SSH host keeps the dialog open until the host is connected, says why it is not, and installs Kaji there when it is missing.
 - When checks fail on a pull request that a session opened, or that you opened from its workspace, the session hears of them once per run and stops after three failed runs in a row; Settings > General switches this off.
 - On a Mac you reach over SSH, agents find the login they keep in the keychain, as long as somebody is logged in at that Mac.
@@ -120,6 +122,7 @@ Agents you manage are now called sessions.
 - On a Mac with Xcode, remote desktop and the sessions that may use it also show and operate the iOS simulators that run.
 - Kaji gives back the memory that opening the 3D office takes, about 4 GB on a Mac, as soon as the office is on the screen.
 - The 3D office needs about 0.7 GB less graphics memory, and its models are 11 MB smaller.
+- `kaji rollout --target release` publishes the local build as the next official release once it works on your computers, and a rollout finds Kaji on a host wherever it is installed, not only in `~/.kaji/bin`.
 
 ## 0.1.1 - 2026-12-25
 

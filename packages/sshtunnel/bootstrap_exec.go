@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -63,6 +64,48 @@ func Probe(ctx context.Context, t Target) (ProbeResult, error) {
 		return ProbeResult{}, sshError(stderr, err)
 	}
 	return ParseProbeOutput(out.String())
+}
+
+//go:embed probe_daemon.sh
+var probeDaemonScript string
+
+// ProbeDaemon reports the kaji whose daemon runs on a host, and its home, without changing anything. Unlike Probe, which looks only where SSH host setup installs kaji, it also finds the kaji of the daemon's service and the one on the user's PATH. When no daemon runs, it reports the first kaji it finds.
+func ProbeDaemon(ctx context.Context, t Target) (ProbeResult, error) {
+	args, err := t.sshArgs("sh -s")
+	if err != nil {
+		return ProbeResult{}, err
+	}
+	var out strings.Builder
+	stderr, err := runSSH(ctx, args, strings.NewReader(probeDaemonScript), &out)
+	if ctx.Err() != nil {
+		return ProbeResult{}, ctx.Err()
+	}
+	if err != nil {
+		return ProbeResult{}, sshError(stderr, err)
+	}
+	return parseDaemonProbe(out.String())
+}
+
+// parseDaemonProbe picks from the blocks of probe_daemon.sh the first with a running daemon, or else the first with a kaji.
+func parseDaemonProbe(out string) (ProbeResult, error) {
+	var found ProbeResult
+	blocks := strings.SplitAfter(out, probeEnd)
+	for i, block := range blocks {
+		if i > 0 && i == len(blocks)-1 {
+			break // what follows the last block
+		}
+		r, err := ParseProbeOutput(block)
+		if err != nil {
+			return r, err
+		}
+		if r.Installed && r.DaemonRunning {
+			return r, nil
+		}
+		if i == 0 || !found.Installed && r.Installed {
+			found = r
+		}
+	}
+	return found, nil
 }
 
 // ScriptError is a script that ran on the host and failed there, as opposed to a host that could not be reached.

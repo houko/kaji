@@ -36,13 +36,13 @@ func NewRolloutCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "rollout",
 		Short: "Build every merge here and roll it in on this computer and all SSH hosts",
-		Long:  "Follow a branch of the Kaji repository without CI or a release. Once merges pause, the kaji CLI is built on this computer for all platforms. With rollout.target in config.yaml, or --target, it is then uploaded to a Cloudflare R2 bucket or a GitHub release, from which the hosts download it; otherwise they receive it over SSH. The build goes to this computer's daemon and, one after the other, to each host added over SSH, where the load balancer checks it, lets it take over, and goes back when it does not work. The first host that fails stops the rollout. It needs git, Go and access to the repository. The desktop apps are not built.",
+		Long:  "Follow a branch of the Kaji repository without CI. Once merges pause, the kaji CLI is built on this computer for all platforms. With rollout.target in config.yaml, or --target, it is then uploaded to a Cloudflare R2 bucket or a GitHub release, from which the hosts download it; otherwise they receive it over SSH. The target release makes it the next official release of Kaji: a prerelease until the hosts run it, and then the latest release, to which every other daemon updates itself. The build goes to this computer's daemon and, one after the other, to each host added over SSH, where the load balancer checks it, lets it take over, and goes back when it does not work. The first host that fails stops the rollout. It needs git, Go and access to the repository. The desktop apps are not built.",
 	}
 	cmd.PersistentFlags().StringVar(&f.dir, "dir", "", "Where the source, the builds and the state are kept (default: rollouts in the Kaji home)")
 	build := func(c *cobra.Command) *cobra.Command {
 		c.Flags().StringVar(&f.repo, "repo", ".", "A Kaji checkout, whose remote \"origin\" is followed, or the URL of a repository")
 		c.Flags().StringVar(&f.branch, "branch", "main", "The branch to follow")
-		c.Flags().StringVar(&f.target, "target", "", "How the build gets to the hosts: ssh, r2 or github (default: rollout.target in config.yaml, or ssh)")
+		c.Flags().StringVar(&f.target, "target", "", "How the build gets to the hosts: ssh, r2, github, or release to publish it as the next official release (default: rollout.target in config.yaml, or ssh)")
 		c.Flags().DurationVar(&f.soak, "soak", 30*time.Second, "How long a new daemon has to stay healthy before the next host gets it")
 		c.Flags().BoolVar(&f.replacePinned, "replace-pinned", false, "Also replace a build that was selected with `kaji daemon swap`")
 		return c
@@ -175,6 +175,9 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 	}
 	defer lock.Release()
 	src := rollout.Source{URL: url, Branch: f.branch, Dir: dir}
+	if release, ok := target.(*rollout.Release); ok {
+		release.Bind(&src)
+	}
 	return fn(ctx, &rollout.Runner{
 		Dir:    dir,
 		Head:   src.Head,
@@ -201,6 +204,9 @@ func withRunner(ctx context.Context, command string, f rolloutFlags, fn func(con
 
 func printRollout(ro rollout.Rollout) {
 	fmt.Printf("Rollout:  %s (%.8s), %s\n", ro.Version, ro.Commit, ro.Phase)
+	if ro.Released != nil {
+		fmt.Println("Released: " + ro.Released.Local().Format(time.DateTime))
+	}
 	if ro.Error != "" {
 		fmt.Println("Error:    " + ro.Error)
 	}

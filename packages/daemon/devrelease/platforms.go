@@ -18,9 +18,14 @@ type PlatformBinary struct {
 	Size   int64  `json:"size"`
 }
 
-// BuildPlatforms builds the kaji CLI of commit rev for each platform ("os/arch") below out, from a snapshot of the commit. repo may be bare. It returns the version they share, or fails without a usable set when one platform does not build.
-func BuildPlatforms(ctx context.Context, repo, rev, out string, platforms []string) (version string, built map[string]PlatformBinary, err error) {
-	version = localVersion(ctx, repo, rev)
+// SignTool is the name of the NSGo command that BuildPlatforms puts beside the builds of a release, to sign them.
+const SignTool = "nsgo"
+
+// BuildPlatforms builds the kaji CLI of commit rev for each platform ("os/arch") below out, from a snapshot of the commit. repo may be bare. A development build gets the version that localVersion counts; with release, the version of a release, it is built as backend-release.yml does it and comes with SignTool. It returns the version they share, or fails without a usable set when one platform does not build.
+func BuildPlatforms(ctx context.Context, repo, rev, out, release string, platforms []string) (version string, built map[string]PlatformBinary, err error) {
+	if version = release; version == "" {
+		version = localVersion(ctx, repo, rev)
+	}
 	if version == "" {
 		return "", nil, fmt.Errorf("cannot tell the version of commit %s", rev)
 	}
@@ -47,7 +52,15 @@ func BuildPlatforms(ctx context.Context, repo, rev, out string, platforms []stri
 	if _, err := runIn(ctx, src, env, "go", "work", "edit", "-dropuse=./apps/kaji"); err != nil {
 		return "", nil, err
 	}
-	ld := "-s -w -X github.com/yldm-ai/kaji/packages/daemon/server.Version=" + version + " -X github.com/yldm-ai/kaji/packages/daemon/server.Commit=" + rev + " -X main.developmentRevision=" + rev
+	ld := "-s -w -X github.com/yldm-ai/kaji/packages/daemon/server.Version=" + version + " -X github.com/yldm-ai/kaji/packages/daemon/server.Commit=" + rev
+	if release != "" {
+		ld += " -X github.com/yldm-ai/kaji/packages/daemon/server.Channel=release"
+		if _, err := runIn(ctx, src, env, "go", "build", "-buildvcs=false", "-trimpath", "-o", Binary(out, SignTool), "github.com/nsgo-dev/nsgo/cmd/nsgo"); err != nil {
+			return "", nil, fmt.Errorf("build the signing tool: %w", err)
+		}
+	} else {
+		ld += " -X main.developmentRevision=" + rev
+	}
 	built = make(map[string]PlatformBinary, len(platforms))
 	for _, platform := range platforms {
 		goos, arch, ok := strings.Cut(platform, "/")

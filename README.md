@@ -252,7 +252,7 @@ Only official releases update themselves: not a build of your own, the Docker im
 
 #### Rolling out merges without CI
 
-If you develop Kaji, `kaji rollout` brings every merge to your computers without waiting for CI or a release:
+If you develop Kaji, `kaji rollout` brings every merge to your computers without waiting for CI:
 
 ```sh
 kaji rollout watch --repo ~/src/kaji   # roll out what is merged from now on, until you stop it
@@ -268,9 +268,9 @@ kaji rollout status                    # the last rollout and what each host run
 4. It gives the build to the local daemon and then to one host after the other that you added over SSH. The load balancer there rolls it in as described above. The next host follows when the new daemon stayed healthy for 30 seconds (`--soak`).
 5. When a daemon does not start, crashes or stops answering, its host goes back to the previous version, and the rollout stops. The remaining hosts keep what they have until the next merge or `kaji rollout now`. A host that already has the build keeps it.
 
-A host that is busy or out of reach is tried again every minute. Hosts that were not added over SSH, run Windows, are managed by the desktop app or are pinned with `kaji daemon swap` (unless you pass `--replace-pinned`) are left alone; `kaji rollout status` says why. Desktop apps are not built.
+A host that is busy or out of reach is tried again every minute. Kaji is found in `~/.kaji/bin`, as a service, on the `PATH` or in `~/.local/bin`, and the home of the daemon that runs there is used. Hosts that were not added over SSH, have no Kaji, run Windows, are managed by the desktop app or are pinned with `kaji daemon swap` (unless you pass `--replace-pinned`) are left alone; `kaji rollout status` says why. Desktop apps are not built.
 
-By default each host receives the build over its SSH connection. To upload it once and let the hosts download it, choose a target. `--target ssh`, `r2` or `github` overrides the setting for one command:
+By default each host receives the build over its SSH connection. To upload it once and let the hosts download it, choose a target. `--target ssh`, `r2`, `github` or `release` overrides the setting for one command:
 
 ```sh
 # A Cloudflare R2 bucket. It can stay private.
@@ -282,14 +282,19 @@ kaji rollout watch --repo ~/src/kaji
 
 # A GitHub release, here for one rollout by hand
 kaji rollout now --repo ~/src/kaji --target github
+
+# The next official release of Kaji, for all users
+export NSGO_UPDATES_KEY=...   # the key that signs releases
+kaji rollout now --repo ~/src/kaji --target release
 ```
 
 - **R2**: the credentials are read from the environment or from the profile `AWS_PROFILE` names, never from Kaji's configuration. The builds are in the folder `kaji-rollout`, or `rollout.r2.prefix`.
 - **GitHub**: it uses the sign-in of `gh`, or `GH_TOKEN`. Each build is a prerelease with a tag that starts with `kaji-rollout-`, which no Kaji updater takes for a release. It goes to the repository you follow, where everyone who can see the repository sees it; `rollout.github.repo` names another one.
+- **Release**: the build gets the next version number and is signed like a release of the workflow. It is uploaded as a prerelease `vX.Y.Z.BUILD`, which no updater sees, and becomes the latest release once at least one host runs it and none failed. From then on **every daemon with automatic updates installs it**, also those of other users and the hosts that were busy or out of reach. A build that fails on a host stays a prerelease, and its number is used up. It needs a Mac or Linux computer, `gh`, write access to `yldm-ai/kaji` and the signing key. The desktop installers and the Windows command are those of the release before, and the commands for macOS are not signed with a Developer ID, so macOS may ask for permissions again.
 - The hosts need `curl` or `wget` and no credentials: `kaji rollout` tells each host over SSH to download the build, with a link that expires. The host runs only a file with the SHA-256 it was told over SSH, so write access to the bucket or the release is not enough to change what it runs.
-- The local daemon takes the build from the disk. The newest three builds stay at the target, and nothing else there is removed.
+- The local daemon takes the build from the disk. The newest three builds stay at the target, and nothing else there is removed. Official releases all stay.
 
-The source, the last three builds and the state are in `rollouts` in the Kaji home; `--dir` puts them on another disk. Pass the same `--dir` to all three commands. A rolled-out build does not update itself to releases: to return to them, install a release that is as new or newer.
+The source, the last three builds and the state are in `rollouts` in the Kaji home; `--dir` puts them on another disk. Pass the same `--dir` to all three commands. A rolled-out build does not update itself to releases, unless the target is `release`: to return to them, install a release that is as new or newer.
 
 ### Crash reports
 

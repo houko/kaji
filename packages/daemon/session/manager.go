@@ -2038,6 +2038,9 @@ func (m *Manager) FetchTimeline(req protocol.FetchTimelineRequest) (protocol.Fet
 		return protocol.FetchTimelineResponse{}, err
 	}
 	boundTimelineRows(rows)
+	if n := rowsInPage(rows, false); n < len(rows) {
+		rows, hasMore = rows[:n], true
+	}
 	epoch := 1
 	if snap, ok := m.Get(req.SessionID); ok {
 		epoch = snap.Epoch
