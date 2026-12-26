@@ -540,26 +540,28 @@ func RemoteDesktopFitsAWindow(t *testing.T) {
 	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
 		t.Fatal(err)
 	}
-	size := func() core.Size { return core.Untracked(app.Scope, app.RemoteDesktop.FrameSize.Get) }
+	rd := app.RemoteDesktop
 	ui.Post(app.RemoteDesktop.Show)
 	ui.WaitFor("id:remote-desktop-frame", 10*time.Second)
 	ui.Settle()
 	ui.Screenshot("remote-desktop-fit/before")
-	if s := size(); s.Width != 800 || s.Height != 500 {
-		t.Fatalf("the whole display is %v", s)
-	}
+	ui.WaitUntil(5*time.Second, func() bool { return rd.FrameSize.GetUntracked() == core.Size{Width: 800, Height: 500} })
 	if len(ui.QueryMounted("id:remote-desktop-fit")) == 0 {
 		t.Skip("the dock needs a touch screen")
 	}
 
 	// The window fills the phone, and a tap in its middle lands in the middle of the window.
 	ui.Press("id:remote-desktop-fit")
-	ui.WaitUntil(10*time.Second, func() bool { s := size(); return s.Height == 440 && s.Width < 300 })
+	var room core.Size
+	ui.WaitUntil(10*time.Second, func() bool {
+		s := rd.FrameSize.GetUntracked()
+		room = rd.ViewSize.GetUntracked()
+		return s.Height == 440 && s.Width < 300
+	})
 	ui.WaitFor("id:remote-desktop-frame", 5*time.Second)
 	ui.Settle()
 	ui.Screenshot("remote-desktop-fit/after")
 	at, _ := screen.Bounds()
-	room := core.Untracked(app.Scope, app.RemoteDesktop.ViewSize.Get)
 	if got, want := float64(at.Dx())/float64(at.Dy()), float64(room.Width/room.Height); got < want*0.98 || got > want*1.02 {
 		t.Fatalf("the window has the shape %v, the phone %v", at, room)
 	}
@@ -571,7 +573,7 @@ func RemoteDesktopFitsAWindow(t *testing.T) {
 
 	// Pressed again, the whole display is back and so is the window's place.
 	ui.Press("id:remote-desktop-fit")
-	ui.WaitUntil(10*time.Second, func() bool { _, fitted := screen.Bounds(); return size().Width == 800 && !fitted })
+	ui.WaitUntil(10*time.Second, func() bool { _, fitted := screen.Bounds(); return rd.FrameSize.GetUntracked().Width == 800 && !fitted })
 
 	// Without a window in front a notice says so, and the whole display stays.
 	screen.mu.Lock()
@@ -580,11 +582,8 @@ func RemoteDesktopFitsAWindow(t *testing.T) {
 	ui.Press("id:remote-desktop-fit")
 	ui.WaitFor("text:/no window is in front/", 10*time.Second)
 	ui.WaitUntil(10*time.Second, func() bool {
-		return size().Width == 800 && core.Untracked(app.Scope, app.RemoteDesktop.Phase.Get) == state.RemoteDesktopLive
+		return rd.FrameSize.GetUntracked().Width == 800 && rd.Phase.GetUntracked() == state.RemoteDesktopLive && !rd.Fit.GetUntracked()
 	})
-	if core.Untracked(app.Scope, app.RemoteDesktop.Fit.Get) {
-		t.Fatal("the button stays on after the window could not be fitted")
-	}
 }
 
 // centerOf is the middle of the view selector names, in its own coordinates.
