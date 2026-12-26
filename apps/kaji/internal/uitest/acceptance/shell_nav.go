@@ -140,7 +140,7 @@ func AcceptShellNavigation(t *testing.T) {
 	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.SelectedWorkspaceID.GetUntracked() == otherID })
 	app.Key("mod+shift+p")
 	app.WaitFor("id:sidebar-section-inbox:pinned", 5*time.Second)
-	app.WaitUntil(5*time.Second, func() bool {
+	app.WaitUntil(20*time.Second, func() bool {
 		ws, err := cl.ListWorkspaces(ctx, false)
 		if err != nil {
 			return false

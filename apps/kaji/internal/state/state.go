@@ -2959,7 +2959,8 @@ func (s *AppState) StartDemoWorkspace(done func(error)) {
 			return
 		}
 
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		// The workspace shows in the list also when its answer comes too late to open it, so a busy computer gets time.
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		resp, err := cl.CreateDemoWorkspace(ctx)
 		s.Scope.Post(func() {
