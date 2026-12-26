@@ -1,6 +1,8 @@
 package screens
 
 import (
+	"strings"
+
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -15,7 +17,7 @@ import (
 func settingsPrompts(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	cx.Post(app.Prompts.Refresh)
-	return motion.FormSection{
+	return core.Group{motion.FormSection{
 		TitleFunc: func() string { return locales.SavedPromptsSection(cx) },
 		TestID:    "settings-prompts",
 		Children: []core.Node{
@@ -113,5 +115,46 @@ func settingsPrompts(cx *core.Scope, app *state.AppState) core.Node {
 					}
 				}),
 		},
-	}
+	}, core.Show{When: app.CanEditQuickReplies, Then: func(cx *core.Scope) core.Node { return settingsQuickReplies(cx, app) }}}
+}
+
+// settingsQuickReplies edits the quick replies of the message box as a text with one on each line. The active host keeps them, so that they are the same on every device.
+func settingsQuickReplies(cx *core.Scope, app *state.AppState) core.Node {
+	replies := newHostField(cx, app, func() string { return strings.Join(app.QuickReplies(locales.For(cx)), "\n") })
+	return hostSettings(cx, app, motion.FormSection{
+		TestID:     "settings-quick-replies",
+		TitleFunc:  func() string { return locales.QuickReplies(cx) },
+		FooterFunc: func() string { return locales.QuickRepliesHint(cx) },
+		Children: []core.Node{
+			settingItem(cx, app, "prompts.quick-replies", core.View{
+				Style: core.Style{Gap: 8, Padding: core.Symmetric(10, 12)},
+				Children: []core.Node{
+					motion.Input{
+						TestID:    "settings-quick-replies-input",
+						Value:     replies.Get,
+						OnChange:  replies.Set,
+						Multiline: true,
+						LabelFunc: func() string { return locales.QuickReplies(cx) },
+						StyleFunc: func() core.Style { return core.Style{MinHeight: core.Pt(140)} },
+					},
+					core.View{
+						Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd},
+						Children: []core.Node{
+							motion.Action{
+								TestID:   "settings-quick-replies-save",
+								TextFunc: func() string { return locales.ActionSave(cx) },
+								Variant:  ui.ButtonSecondary,
+								Size:     ui.SizeSmall,
+								Disabled: func() bool { _, changed := replies.Edit(); return !changed },
+								OnPress: func() {
+									text, _ := replies.Edit()
+									app.SetQuickReplies(locales.For(cx), state.QuickReplyLines(text), func() { replies.Saved(text) })
+								},
+							},
+						},
+					},
+				},
+			}),
+		},
+	})
 }

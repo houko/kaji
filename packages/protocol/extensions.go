@@ -716,6 +716,8 @@ type ArenaLaunchRequest struct {
 	Prompt          string              `json:"prompt"`
 	BaseBranch      string              `json:"baseBranch,omitempty"`
 	Slots           []ArenaSlot         `json:"slots"`
+	// Check is a command that judges each entry's work (ArenaCheck).
+	Check string `json:"check,omitempty"`
 }
 
 type ArenaLane struct {

@@ -149,6 +149,15 @@ func (d *Daemon) handleSessionOpsRPC(ctx context.Context, client *wsClient, sm p
 		snap, err := d.sessions.UpdateGoal(req)
 		d.replyGoal(client, protocol.MsgSessionGoalUpdateResp, sm.RequestID, snap, err)
 		return true
+	case protocol.MsgSessionProgressReportReq:
+		var req protocol.SessionProgressReport
+		var res protocol.SessionProgressResponse
+		err := json.Unmarshal(sm.Data, &req)
+		if err == nil {
+			res.Session, err = d.sessions.ReportProgress(req)
+		}
+		d.sendSessionReply(client, protocol.MsgSessionProgressReportResp, sm.RequestID, res, err)
+		return true
 	case protocol.MsgSessionGoalClearReq:
 		var req protocol.SessionGoalClearRequest
 		if err := json.Unmarshal(sm.Data, &req); err != nil {

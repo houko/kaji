@@ -8,6 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -91,7 +92,9 @@ func operatingReports(cx *core.Scope, game *state.StudioState, roomName func(str
 		}
 		if report.Period == "morning" {
 			for _, f := range report.Minutes {
-				box.Children = append(box.Children, theme.Textf(func() string { return roomName(f.Room, 0) + " · " + agendaLabel(cx, f.Kind) + " · " + f.Title }, 13, ui.Regular, colors.Muted))
+				box.Children = append(box.Children, theme.Textf(func() string {
+					return roomName(f.Room, 0) + " · " + companydata.AgendaLabel(cx, f.Kind) + " · " + f.Title
+				}, 13, ui.Regular, colors.Muted))
 			}
 		}
 		for _, job := range report.Jobs {
@@ -101,7 +104,7 @@ func operatingReports(cx *core.Scope, game *state.StudioState, roomName func(str
 					if !ok {
 						item = protocol.BotItem{Status: job.Status, Studio: &protocol.StudioMission{Phase: job.Phase}}
 					}
-					phase := studioPhase(cx, item)
+					phase := companydata.StudioPhase(cx, item)
 					stage := fmt.Sprintf("%02d/%d", job.Stage+1, len(protocol.StudioCycle))
 					if job.Stage >= 0 && job.Stage < len(protocol.StudioCycle) {
 						name := roomName(protocol.StudioCycle[job.Stage].Room, game.Profile.Get().StageLevel(job.Stage))

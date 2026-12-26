@@ -10,8 +10,8 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	mobilepages "github.com/yldm-ai/kaji/apps/kaji/internal/ui/mobile/pages"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -211,7 +211,7 @@ func TestControlBellAndPressure(t *testing.T) {
 			{ID: "sb", WorkspaceID: "b", Provider: "claude", Status: protocol.SessionStatusIdle, UpdatedAt: time.Now()},
 		})
 		s.Resources.Pressure.Set(&protocol.HostPressure{Kind: protocol.PressureMemory, Heaviest: []protocol.ResourceUsage{{ID: "x", Kind: "terminal", Name: "npm run dev", MemoryBytes: 6 << 30}}})
-		return screens.PhoneControl(cx, s, nil)
+		return mobilepages.PhoneControl(cx, s, nil)
 	}, nsgotest.Size(320, 640))
 	silent := app.Find("id:control-notifications").Props.Label
 	app.NotificationPermission = core.NotificationsGranted

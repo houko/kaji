@@ -11,126 +11,11 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
+	prefsui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/preferences"
+	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/settingsdata"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
-
-func seedFleetBenchData(nWorkspaces, sessionsPerWS int) ([]protocol.Workspace, []protocol.SessionSnapshot) {
-	now := time.Now()
-	workspaces := make([]protocol.Workspace, nWorkspaces)
-	sessions := make([]protocol.SessionSnapshot, 0, nWorkspaces*sessionsPerWS)
-	for i := range nWorkspaces {
-		wsID := fmt.Sprintf("ws-%04d", i)
-		workspaces[i] = protocol.Workspace{
-			ID:        wsID,
-			ProjectID: fmt.Sprintf("proj-%02d", i%10),
-			Title:     fmt.Sprintf("Workspace %04d", i),
-			Branch:    fmt.Sprintf("feat/ws-%04d", i),
-			UpdatedAt: now.Add(-time.Duration(i) * time.Minute),
-		}
-		for j := range sessionsPerWS {
-			st := protocol.SessionStatusIdle
-			var perms []protocol.SessionPermissionRequest
-			if i%7 == 0 && j == 0 {
-				st = protocol.SessionStatusRunning
-			} else if i%11 == 0 && j == 0 {
-				perms = []protocol.SessionPermissionRequest{{ID: fmt.Sprintf("perm-%d", i)}}
-			}
-			sessions = append(sessions, protocol.SessionSnapshot{
-				ID:                 fmt.Sprintf("se-%04d-%d", i, j),
-				WorkspaceID:        wsID,
-				Provider:           "claude",
-				Status:             st,
-				PendingPermissions: perms,
-				LastSequence:       int64(j + 1),
-				UpdatedAt:          now.Add(-time.Duration(i+j) * time.Second),
-			})
-		}
-	}
-	return workspaces, sessions
-}
-
-// BenchmarkFleetLanesUpdate400 measures FleetScreen reactive updates (sorting + KPIs + rows) for 400 workspaces & 1,200 sessions.
-func BenchmarkFleetLanesUpdate400(b *testing.B) {
-	workspaces, sessions := seedFleetBenchData(400, 3)
-	var s *state.AppState
-	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
-		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
-		s.Workspaces.Set(workspaces)
-		s.Sessions.Set(sessions)
-		s.ActiveNav.Set(state.NavFleet)
-		s.FleetViewMode.Set("lanes")
-		return FleetScreen(cx, s)
-	}, nsgotest.Size(1280, 900), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
-	app.Settle()
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := range b.N {
-		next := make([]protocol.SessionSnapshot, len(sessions))
-		copy(next, sessions)
-		next[0].LastSequence = int64(50 + i)
-		app.Post(func() { s.Sessions.Set(next) })
-		app.Settle()
-	}
-}
-
-// BenchmarkFleetKanbanUpdate400 measures FleetScreen Kanban mode reactive updates for 400 workspaces & 1,200 sessions.
-func BenchmarkFleetKanbanUpdate400(b *testing.B) {
-	workspaces, sessions := seedFleetBenchData(400, 3)
-	var s *state.AppState
-	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
-		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
-		s.Workspaces.Set(workspaces)
-		s.Sessions.Set(sessions)
-		s.ActiveNav.Set(state.NavFleet)
-		s.FleetViewMode.Set("kanban")
-		return FleetScreen(cx, s)
-	}, nsgotest.Size(1280, 900), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
-	app.Settle()
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := range b.N {
-		next := make([]protocol.SessionSnapshot, len(sessions))
-		copy(next, sessions)
-		next[0].LastSequence = int64(50 + i)
-		app.Post(func() { s.Sessions.Set(next) })
-		app.Settle()
-	}
-}
-
-// BenchmarkPhoneControlFrozen500 measures controlView.frozen and controlFront on 500 control rows & 100 deck items.
-func BenchmarkPhoneControlFrozen500(b *testing.B) {
-	rows := make([]state.ControlRow, 500)
-	updated := make([]state.ControlRow, 500)
-	for i := range 500 {
-		rows[i] = state.ControlRow{Key: fmt.Sprintf("row-%04d", i)}
-		updated[i] = state.ControlRow{Key: fmt.Sprintf("row-%04d", 499-i)}
-	}
-	tasks := make([]state.HomeDispatch, 100)
-	updatedTasks := make([]state.HomeDispatch, 100)
-	for i := range 100 {
-		tasks[i] = state.HomeDispatch{Key: fmt.Sprintf("task-%04d", i)}
-		updatedTasks[i] = state.HomeDispatch{Key: fmt.Sprintf("task-%04d", 99-i)}
-	}
-	deck := make([]state.ControlRequest, 100)
-	lastDeck := make([]state.ControlRequest, 100)
-	for i := range 100 {
-		lastDeck[i] = state.ControlRequest{Key: fmt.Sprintf("req-%04d", i)}
-		deck[i] = state.ControlRequest{Key: fmt.Sprintf("req-%04d", 99-i)}
-	}
-	v := controlView{Rows: rows, Tasks: tasks, Deck: lastDeck, Front: "req-missing"}
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for range b.N {
-		f := v.frozen(updated, updatedTasks)
-		front := controlFront(v, deck, "req-also-missing")
-		if len(f.Rows) != 500 || front == "" {
-			b.Fatal("unexpected result")
-		}
-	}
-}
 
 // BenchmarkStudioWallSnapshot1000 measures wallSnapshot aggregation over 1,000 Studio mission items.
 func BenchmarkStudioWallSnapshot1000(b *testing.B) {
@@ -149,7 +34,7 @@ func BenchmarkStudioWallSnapshot1000(b *testing.B) {
 			CreatedAt: now.Add(-time.Duration(i%14) * 24 * time.Hour),
 			UpdatedAt: now.Add(-time.Duration(i%10) * 24 * time.Hour),
 			Studio: &protocol.StudioMission{
-				Room:  rooms[i%len(rooms)].id,
+				Room:  companydata.Rooms[i%len(companydata.Rooms)].ID,
 				Phase: phase,
 				Charges: []protocol.StudioCharge{
 					{USD: 0.05, At: now},
@@ -158,7 +43,7 @@ func BenchmarkStudioWallSnapshot1000(b *testing.B) {
 		}
 	}
 	prof := protocol.StudioProfile{Floors: protocol.StudioFloors}
-	prefs := officeFloors{}
+	prefs := companydata.OfficeFloors{}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for range b.N {
@@ -166,36 +51,6 @@ func BenchmarkStudioWallSnapshot1000(b *testing.B) {
 		if len(ws.all) != 1000 {
 			b.Fatalf("got %d items", len(ws.all))
 		}
-	}
-}
-
-// BenchmarkHomeViewUpdate300 measures HomeScreen reactive updates when sessions update across 300 workspaces.
-func BenchmarkHomeViewUpdate300(b *testing.B) {
-	workspaces, sessions := seedFleetBenchData(300, 3)
-	projects := make([]protocol.Project, 10)
-	for i := range projects {
-		projects[i] = protocol.Project{ID: fmt.Sprintf("proj-%02d", i), Name: fmt.Sprintf("Project %02d", i), Path: fmt.Sprintf("/repo/proj-%02d", i)}
-	}
-	var s *state.AppState
-	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
-		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
-		s.Projects.Set(projects)
-		s.Workspaces.Set(workspaces)
-		s.Sessions.Set(sessions)
-		s.ActiveNav.Set(state.NavHome)
-		return HomeScreen(cx, s, false)
-	}, nsgotest.Size(1280, 900), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
-	app.Settle()
-
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := range b.N {
-		next := make([]protocol.SessionSnapshot, len(sessions))
-		copy(next, sessions)
-		next[0].LastSequence = int64(50 + i)
-		next[0].UpdatedAt = next[0].UpdatedAt.Add(time.Second)
-		app.Post(func() { s.Sessions.Set(next) })
-		app.Settle()
 	}
 }
 
@@ -225,7 +80,7 @@ func BenchmarkHostsScreenUpdate40(b *testing.B) {
 		s.Hosts.Set(hosts)
 		s.ActiveHostID.Set("host-00")
 		s.RemoteSessions.Set(remotes)
-		return settingsComputers(cx, s)
+		return prefsui.SettingsComputers(cx, s)
 	}, nsgotest.Size(420, 900), nsgotest.Idiom(core.IdiomPhone), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.Settle()
 
@@ -356,7 +211,7 @@ func BenchmarkQuickTaskDispatchBar(b *testing.B) {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		s.Projects.Set(projects)
 		s.Providers.Set(provs)
-		return dispatchBar(cx, s, &core.Ref{}, true, true, func(bool) {})
+		return DispatchForm(cx, s, &core.Ref{}, true, true, func(bool) {})
 	}, nsgotest.Size(720, 520), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.Settle()
 
@@ -367,51 +222,6 @@ func BenchmarkQuickTaskDispatchBar(b *testing.B) {
 		d := drafts[i%len(drafts)]
 		app.Post(func() { s.Home.SetDraft(d) })
 		app.Settle()
-	}
-}
-
-func TestFleetSessionStatsAndBoardStatus(t *testing.T) {
-	workspaces, sessions := seedFleetBenchData(40, 3)
-	workspaces[5].BoardStatus = protocol.BoardDone
-	workspaces[6].CheckoutStatus = &protocol.CheckoutStatus{Dirty: true}
-	var s *state.AppState
-	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
-		s.Workspaces.Set(workspaces)
-		s.Sessions.Set(sessions)
-		return core.View{}
-	}, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
-	app.Settle()
-
-	stats := buildFleetSessionStats(sessions)
-	app.Post(func() {
-		for _, w := range workspaces {
-			got := effectiveBoardStatusWith(s, w, stats)
-			want := s.EffectiveBoardStatus(w)
-			if got != want {
-				t.Errorf("ws %s: effectiveBoardStatusWith = %q, want %q", w.ID, got, want)
-			}
-		}
-	})
-	app.Settle()
-}
-
-func TestPhoneControlFrozenAndFront(t *testing.T) {
-	v := controlView{
-		Rows:  []state.ControlRow{{Key: "a", Kind: state.AttentionIdle}, {Key: "b", Kind: state.AttentionIdle}},
-		Tasks: []state.HomeDispatch{{Key: "t1", Text: "old"}},
-		Deck:  []state.ControlRequest{{Key: "d1"}, {Key: "d2"}, {Key: "d3"}},
-		Front: "d2",
-	}
-	f := v.frozen(
-		[]state.ControlRow{{Key: "b", Kind: state.AttentionWorking}, {Key: "b", Kind: state.AttentionFailed}},
-		[]state.HomeDispatch{{Key: "t1", Text: "new"}},
-	)
-	if f.Rows[0].Key != "a" || f.Rows[0].Kind != state.AttentionIdle || f.Rows[1].Kind != state.AttentionWorking || f.Tasks[0].Text != "new" {
-		t.Fatalf("unexpected frozen view: %+v", f)
-	}
-	if got := controlFront(v, []state.ControlRequest{{Key: "d3"}, {Key: "d1"}}, ""); got != "d3" {
-		t.Fatalf("controlFront = %q, want d3", got)
 	}
 }
 
@@ -433,16 +243,16 @@ func TestPass4ScreensParity(t *testing.T) {
 
 	// 2. wallSnapshot ordering parity and pointer helpers.
 	items := []protocol.BotItem{
-		{ID: "i1", Status: protocol.BotItemInProgress, CreatedAt: now, UpdatedAt: now, Studio: &protocol.StudioMission{Room: rooms[0].id, Phase: "building", Level: 1}},
-		{ID: "i2", Status: protocol.BotItemClosed, CreatedAt: now.Add(time.Minute), UpdatedAt: now, Studio: &protocol.StudioMission{Room: rooms[0].id, Phase: "review"}},
-		{ID: "i3", Status: protocol.BotItemNeedsYou, CreatedAt: now, UpdatedAt: now.Add(time.Second), Studio: &protocol.StudioMission{Room: rooms[0].id, Phase: "review", Upper: true}},
+		{ID: "i1", Status: protocol.BotItemInProgress, CreatedAt: now, UpdatedAt: now, Studio: &protocol.StudioMission{Room: companydata.Rooms[0].ID, Phase: "building", Level: 1}},
+		{ID: "i2", Status: protocol.BotItemClosed, CreatedAt: now.Add(time.Minute), UpdatedAt: now, Studio: &protocol.StudioMission{Room: companydata.Rooms[0].ID, Phase: "review"}},
+		{ID: "i3", Status: protocol.BotItemNeedsYou, CreatedAt: now, UpdatedAt: now.Add(time.Second), Studio: &protocol.StudioMission{Room: companydata.Rooms[0].ID, Phase: "review", Upper: true}},
 	}
-	prefs := officeFloors{}
+	prefs := companydata.OfficeFloors{}
 	for i := range items {
-		if got, want := officePriorityPtr(&items[i]), officePriority(items[i]); got != want {
+		if got, want := companydata.OfficePriorityPtr(&items[i]), companydata.OfficePriority(items[i]); got != want {
 			t.Errorf("officePriorityPtr(%s) = %d, want %d", items[i].ID, got, want)
 		}
-		if got, want := prefs.levelForPtr(&items[i]), prefs.levelFor(items[i]); got != want {
+		if got, want := prefs.LevelForPtr(&items[i]), prefs.LevelFor(items[i]); got != want {
 			t.Errorf("levelForPtr(%s) = %d, want %d", items[i].ID, got, want)
 		}
 	}
@@ -476,21 +286,21 @@ func TestPass6ScreensParity(t *testing.T) {
 		{ID: "h3", Name: "Unique", URL: "ws://10.0.0.3:6767/ws"},
 	}
 	var s *state.AppState
-	var idx *hostListIndex
+	var idx *settingsdata.HostListIndex
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		s.Hosts.Set(hosts)
-		idx = newHostListIndex(cx, s)
+		idx = settingsdata.NewHostListIndex(cx, s)
 		return core.View{}
 	}, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.Settle()
 
 	app.Post(func() {
-		dups := idx.dupNames.Get()
+		dups := idx.DupNames.Get()
 		for _, h := range hosts {
 			var got string
 			if _, ok := dups[hostview.Name(h)]; ok {
-				got = settingsHostAddressFrom(h)
+				got = prefsui.SettingsHostAddressFrom(h)
 			}
 			want := hostview.Address(s, h)
 			if got != want {
@@ -516,7 +326,7 @@ func TestPass7HostStateAndFleetStatsParity(t *testing.T) {
 	dialing := map[string]bool{"h2": true}
 
 	var s *state.AppState
-	var idx *hostListIndex
+	var idx *settingsdata.HostListIndex
 	stateFns := make(map[string]func() hostview.State, len(hosts))
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
@@ -525,9 +335,9 @@ func TestPass7HostStateAndFleetStatsParity(t *testing.T) {
 		s.ConnStatus.Set("connected")
 		s.RemoteSessions.Set(remotes)
 		s.DialingHosts.Set(dialing)
-		idx = newHostListIndex(cx, s)
+		idx = settingsdata.NewHostListIndex(cx, s)
 		for _, h := range hosts {
-			stateFns[h.ID] = idx.stateFor(cx, h.ID)
+			stateFns[h.ID] = idx.StateFor(cx, h.ID)
 		}
 		return core.View{}
 	}, nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
@@ -564,8 +374,8 @@ func TestPass7HostStateAndFleetStatsParity(t *testing.T) {
 		{ID: "b2", WorkspaceID: "w2", Status: protocol.SessionStatusIdle, Archived: true},
 	}
 	interleaved := []protocol.SessionSnapshot{grouped[0], grouped[2], grouped[1], grouped[3]}
-	sg := buildFleetSessionStats(grouped)
-	si := buildFleetSessionStats(interleaved)
+	sg := BuildFleetSessionStats(grouped)
+	si := BuildFleetSessionStats(interleaved)
 	for _, wsID := range []string{"w1", "w2"} {
 		if sg[wsID] != si[wsID] {
 			t.Errorf("%s: grouped %+v != interleaved %+v", wsID, sg[wsID], si[wsID])

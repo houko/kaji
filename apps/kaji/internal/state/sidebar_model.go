@@ -47,6 +47,8 @@ const (
 	FreezeFocus
 	// FreezeModifier: mod is held.
 	FreezeModifier
+	// FreezeTouch: a finger is on the list, or the list still moves from one.
+	FreezeTouch
 )
 
 // SidebarSections is the sidebar's rows by section (tracked): fresh from sidebarSectionsNow, or held in place while the sidebar is frozen and the user has not changed what it shows since.
@@ -79,7 +81,8 @@ func (sh *ShellUIState) FreezeSidebar(reason FreezeReason, on bool) {
 		sh.snapshotSidebar()
 	case was != 0 && sh.freezeHeld == 0:
 		cx := sh.app.Scope
-		if n := core.Untracked(cx, sh.SidebarPendingWhileFrozen); n > 0 {
+		// A touch lasts too short to be told what it held back.
+		if n := core.Untracked(cx, sh.SidebarPendingWhileFrozen); n > 0 && was != FreezeTouch {
 			cx.Announce(locales.SidebarNewWhileFrozen(cx, strconv.Itoa(n)))
 		}
 		sh.SidebarFrozen.Set(nil)

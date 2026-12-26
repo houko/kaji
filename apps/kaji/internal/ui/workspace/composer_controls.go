@@ -12,34 +12,14 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// runningPlaceholder says what the keys do with a message while a session of providerID runs its turn: Return queues it, unless the "Press Enter to send" setting makes it start a line, and another key steers the turn where the provider can take a message into it.
-func runningPlaceholder(cx *core.Scope, app *state.AppState, providerID string) string {
-	enter, alternate := cx.KeyLabel("enter"), shortcuts.Display(cx, app.Shell.ShortcutCombo("composer.send.alternate"))
-	p := app.ProviderByID(providerID)
-	steers := p != nil && p.Steers
-	if !app.EnterToSend.Get() {
-		switch {
-		case alternate == "":
-			return locales.ComposerPlaceholder(cx)
-		case steers:
-			return locales.ComposerSteers(cx, alternate)
-		}
-		return locales.ComposerQueues(cx, alternate)
-	}
-	if !steers || alternate == "" {
-		return locales.ComposerQueues(cx, enter)
-	}
-	return locales.ComposerQueuesOrSteers(cx, enter, alternate)
-}
-
-// composerConfigMenu is the composer's session configuration chip (session.config): the chip names the provider, model, thinking effort and mode, and its menu picks the provider, and in submenus the model, mode, thinking effort, each of the provider's own options (Paseo composer/session-controls) and the profile, all driven by the provider snapshot. face replaces the chip.
-func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFace) core.Node {
+// ComposerConfigMenu is the composer's session configuration chip (session.config): the chip names the provider, model, thinking effort and mode, and its menu picks the provider, and in submenus the model, mode, thinking effort, each of the provider's own options (Paseo composer/session-controls) and the profile, all driven by the provider snapshot. face replaces the chip.
+func ComposerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFace) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := app.Chat.ConfigOpen
 	choose := func(apply func()) func() {
@@ -54,7 +34,7 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 
 	providerLabel := func() string {
 		if p := provider(); p != nil {
-			return nonEmpty(p.Label, p.Provider)
+			return reviewdata.NonEmpty(p.Label, p.Provider)
 		}
 		return app.ComposerProvider.Get()
 	}
@@ -98,7 +78,7 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 				return o.Label
 			}
 		}
-		return nonEmpty(cur, locales.ComposerModelDefault(cx))
+		return reviewdata.NonEmpty(cur, locales.ComposerModelDefault(cx))
 	}
 	controls := func() []protocol.AgentOptionControl {
 		p := provider()
@@ -210,7 +190,7 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 					return motion.MenuItem{
 						TestID:   "composer-provider-" + item().Provider,
 						Icon:     theme.ProviderIcon(cx, item().Provider, item().Extends),
-						TextFunc: func() string { return nonEmpty(item().Label, item().Provider) },
+						TextFunc: func() string { return reviewdata.NonEmpty(item().Label, item().Provider) },
 						Checked:  func() bool { return app.ComposerProvider.Get() == item().Provider },
 						Disabled: func() bool {
 							return item().Status == protocol.ProviderStatusUnavailable && item().Provider != app.ComposerProvider.Get()
@@ -235,7 +215,7 @@ func composerConfigMenu(cx *core.Scope, app *state.AppState, face *motion.MenuFa
 									return motion.MenuItem{
 										TestID:   "composer-favorite-" + f.Model.ID,
 										Icon:     theme.ProviderIcon(cx, f.Provider.Provider, f.Provider.Extends),
-										TextFunc: func() string { return nonEmpty(item().Model.Label, f.Model.ID) },
+										TextFunc: func() string { return reviewdata.NonEmpty(item().Model.Label, f.Model.ID) },
 										Checked: func() bool {
 											m := model()
 											return app.ComposerProvider.Get() == f.Provider.Provider && m != nil && m.ID == f.Model.ID
@@ -451,7 +431,7 @@ func subagentModelMenu(cx *core.Scope, app *state.AppState, choose func(func()) 
 					return motion.Submenu{
 						TestID:   "composer-subagents-" + id,
 						Key:      "composer-subagents-" + id,
-						TextFunc: func() string { return nonEmpty(item().Label, id) },
+						TextFunc: func() string { return reviewdata.NonEmpty(item().Label, id) },
 						Icon:     theme.ProviderIcon(cx, id, core.Untracked(cx, item).Extends),
 						Back:     locales.ShellBack(cx),
 						Children: []core.Node{
@@ -584,7 +564,7 @@ func allowedMenu(cx *core.Scope, app *state.AppState, choose func(func()) func()
 		}
 		return motion.Submenu{
 			TestID: "composer-allowed",
-			Text:   locales.ComposerAllowed(cx, clipLabel(text.Get(), 40)),
+			Text:   locales.ComposerAllowed(cx, ClipLabel(text.Get(), 40)),
 			Icon:   lucide.ShieldCheck,
 			Back:   locales.ShellBack(cx),
 			Children: []core.Node{
@@ -592,7 +572,7 @@ func allowedMenu(cx *core.Scope, app *state.AppState, choose func(func()) func()
 					func(cx *core.Scope, item func() protocol.PermissionRule, _ func() int) core.Node {
 						return motion.MenuItem{
 							TestID:   "composer-allowed-" + item().ID,
-							TextFunc: func() string { return clipLabel(name(cx, item()), 60) },
+							TextFunc: func() string { return ClipLabel(name(cx, item()), 60) },
 							Trailing: core.Text{ContentFunc: func() string { return locales.ComposerAllowedRevoke(cx) }, MaxLines: 1, Style: core.Style{FontSize: 11.5, Margin: core.Edges{Left: 16}}, StyleFunc: theme.Colored(colors.Muted)},
 							OnSelect: choose(func() { app.RemovePermissionRule(app.SelectedSessionID.GetUntracked(), item().ID) }),
 						}
@@ -602,8 +582,8 @@ func allowedMenu(cx *core.Scope, app *state.AppState, choose func(func()) func()
 	})
 }
 
-// clipLabel shortens a command or name of any length to n characters for a button or menu row.
-func clipLabel(s string, n int) string {
+// ClipLabel shortens a command or name of any length to n characters for a button or menu row.
+func ClipLabel(s string, n int) string {
 	if r := []rune(s); len(r) > n {
 		return string(r[:n-1]) + "…"
 	}
