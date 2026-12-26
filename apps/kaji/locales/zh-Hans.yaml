@@ -1086,6 +1086,34 @@ usageNoSources:
   message: 尚未启用用量源，请在“插件”中开启用量源插件。
 usageTabQuotas:
   message: "配额"
+usageTabHistory:
+  message: "历史"
+usageHistoryTokens:
+  message: "Token"
+usageHistoryCached:
+  message: "缓存输入"
+usageHistoryOutput:
+  message: "输出"
+usageHistoryTurns:
+  message: "轮次"
+usageHistorySpend:
+  message: "费用"
+usageHistoryModels:
+  message: "模型"
+usageHistoryProjects:
+  message: "项目"
+usageHistoryDays:
+  message: "{count} 天"
+usageHistoryEmpty:
+  message: "这段时间没有结束的轮次。"
+usageHistoryNoProject:
+  message: "无项目"
+usageHistoryDefaultModel:
+  message: "默认模型"
+usageHistoryNeedsUpdate:
+  message: "更新这台主机后才能查看用量历史。"
+usageHistorySince:
+  message: "自 {date} 起记录"
 usageTabResources:
   message: "资源"
 resourcesEmpty:
@@ -1502,6 +1530,16 @@ browserClearLogs:
   message: 清空
 browserEvalBtn:
   message: 执行
+browserConsoleOf:
+  message: "{page} 的控制台"
+browserConsoleAdded:
+  message: "已添加到消息"
+browserConsoleErrors:
+  message: "{count, plural, other {控制台，页面有 # 个错误}}"
+browserConsoleQuote:
+  message: "添加到消息"
+browserConsoleSendErrors:
+  message: "将错误添加到消息"
 browserDevtoolsHint:
   message: 在当前 WebView 中执行 JavaScript 表达式，或点击「检视 DOM」。
 dirSyncTitle:
@@ -2551,6 +2589,38 @@ wsEnvValPlaceholder:
   message: 变量值
 wsEnvSyncDisk:
   message: 同步写入 .env 文件
+mcpTitle:
+  message: "MCP 服务器"
+mcpSubtitle:
+  message: "无论使用哪个智能体，所有会话从下一轮起都能使用这些服务器的工具。$'{NAME}' 会替换为同名密钥。"
+mcpProjectSubtitle:
+  message: "供本项目的会话使用。它会替换设置中的同名服务器；关闭后，同名服务器也会关闭。"
+mcpEmpty:
+  message: "没有 MCP 服务器"
+mcpAdd:
+  message: "添加 MCP 服务器"
+mcpEdit:
+  message: "编辑 MCP 服务器"
+mcpName:
+  message: "名称"
+mcpTarget:
+  message: "命令或 URL"
+mcpVariables:
+  message: "环境变量，每行一个"
+mcpHeaders:
+  message: "请求头，每行一个"
+mcpNameHint:
+  message: "仅限字母、数字、- 和 _，kaji 已被占用"
+mcpTargetHint:
+  message: "请输入命令，或以 http://、https:// 开头的 URL"
+mcpValuesHint:
+  message: "每行都需要名称和值"
+mcpTest:
+  message: "测试"
+mcpTesting:
+  message: "正在测试…"
+mcpWorks:
+  message: "可用，{count} 个工具"
 secretsTitle:
   message: 密钥
 secretsSubtitle:
@@ -4593,6 +4663,10 @@ composerAttachmentTooLarge:
   message: "{name} 超过 {limit}"
 composerAttachmentUploading:
   message: 附件还在上传，完成后再发送
+composerAttachmentMissing:
+  message: "{name} 未能添加。请先重试或移除它。"
+composerAttachmentRetry:
+  message: "重试"
 composerAttachmentFailed:
   message: "{name} 未能添加：{error}"
 composerStash:

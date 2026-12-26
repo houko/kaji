@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -274,7 +275,12 @@ func (m *Manager) saveLaunchConfig(sessionID string, cfg protocol.SessionConfig)
 	return nil
 }
 
-// turnMcpServers merges the session's configured MCP servers with the daemon's own server. A server the user configured under the same name wins.
+// SetSharedMcpServers installs the MCP servers a workspace's sessions get besides those of their own configuration.
+func (m *Manager) SetSharedMcpServers(fn func(workspaceID string) map[string]protocol.McpServerConfig) {
+	m.sharedMcp.Store(&fn)
+}
+
+// turnMcpServers merges the shared MCP servers, those of the session's configuration and the daemon's own server. A server the user configured for the session wins over one of the same name.
 func (m *Manager) turnMcpServers(snap protocol.SessionSnapshot) map[string]protocol.McpServerConfig {
 	m.orch.mu.Lock()
 	launch := m.orch.launch[snap.ID]
@@ -282,6 +288,10 @@ func (m *Manager) turnMcpServers(snap protocol.SessionSnapshot) map[string]proto
 	m.orch.mu.Unlock()
 
 	out := make(map[string]protocol.McpServerConfig, len(launch.McpServers)+1)
+	// Nobody chose the shared servers for this session, so an agent that takes none simply goes without.
+	if shared := m.sharedMcp.Load(); shared != nil && m.providerTakesMcp(snap.Provider) {
+		maps.Copy(out, (*shared)(snap.WorkspaceID))
+	}
 	for name, cfg := range launch.McpServers {
 		out[name] = cfg
 	}
