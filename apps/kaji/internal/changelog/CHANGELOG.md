@@ -21,6 +21,7 @@ Agents you manage are now called sessions.
 - This version cannot open the data of earlier versions: start with a new Kaji folder and pair your devices again.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
 - `kaji open` on a folder that is already open goes back to its workspace instead of adding another one.
+- Saving a file that is a link, such as a CLAUDE.md that leads to AGENTS.md, changes the file it leads to and keeps the link.
 - Pictures you attach show as thumbnails in the composer as well, and open in full.
 - Finished steps of OpenCode, Gemini and other ACP agents keep their command, file and output, and a Pi turn whose model request failed says so instead of ending as if it had worked.
 - Workspaces at work keep their places in the sidebar and on Home: the one that started last is on top.
