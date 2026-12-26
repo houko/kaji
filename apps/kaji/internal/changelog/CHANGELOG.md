@@ -28,6 +28,7 @@ Agents you manage are now called sessions.
 - The `/status` page charts the last half hour of each computer, says with numbers why one gets no automatic tasks, and can be filtered, sorted and searched in light and dark, on a phone too.
 - A computer with a CPU or memory limit of 10% or less takes automatic tasks again after it once reached that limit.
 - Editing a queued message puts it ahead of what you have already typed.
+- A reply in another language can be translated into the language of the app: Translate stands with its other actions, code and file paths stay as they are, and the original is one press away.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
 - A turn you stop says after how long it was stopped, and one cut off because Kaji quit unexpectedly says so instead of seeming to run on.
 - While an agent works, the composer says that Return queues your message and which key steers the turn instead, and the thinking level shows beside the model.
@@ -54,6 +55,8 @@ Agents you manage are now called sessions.
 - A shortcut you choose in Settings > Shortcuts opens a small panel over any app to start a task, without leaving what you are doing.
 - A file reference in a reply opens at the line, column or range it names, and a right click on it opens the file in another editor, shows it in the files or copies it.
 - A daemon with many or large workspaces on a Mac no longer runs out of files and stops answering.
+- "Improve prompt" in the menu next to Send words your draft more clearly before you send it: commands, code and file names stay as they are, and Undo brings your own words back.
+- Agents are also found after a start from the Dock when your shell's profile leaves a program running in the background.
 - "Allow once" and "Always allow" no longer make agents such as Gemini CLI, Qwen Code and goose save a permission for the whole project or for good.
 - The Usage window has a History tab with the tokens and spend of past turns by day, model and project, deleted sessions included; `kaji usage history` shows the same, and total tokens now count every turn from this version on.
 - A session you come back to marks where the messages begin that arrived while you were away.
@@ -99,6 +102,7 @@ Agents you manage are now called sessions.
 - A notification that starts the app, or that belongs to another of your computers, opens its conversation once that computer answers.
 - The browser opens the web servers that run on a paired computer, on a phone too, if the device was paired with owner access.
 - A port opened from Scripts or a workspace's list of ports loads in the browser tab that is already there.
+- A cloud computer whose order took minutes to go through is found and used, or destroyed if it failed, instead of being left running.
 
 ### Messages
 
@@ -129,6 +133,8 @@ Agents you manage are now called sessions.
 - Kaji gives back the memory that opening the 3D office takes, about 4 GB on a Mac, as soon as the office is on the screen.
 - The 3D office needs about 0.7 GB less graphics memory, and its models are 11 MB smaller.
 - `kaji rollout --target release` publishes the local build as the next official release once it works on your computers, and a rollout finds Kaji on a host wherever it is installed, not only in `~/.kaji/bin`.
+- Moving a session to another computer goes on when the connection between the two drops for a moment during the import, instead of ending as failed although the session arrived.
+- When an app closes or loses its connection, a dictation it was just starting ends too, and sessions are no longer offered the browser of an app that is gone.
 
 ## 0.1.1 - 2026-12-25
 

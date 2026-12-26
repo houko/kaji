@@ -51,7 +51,7 @@ func sentQuoteChip(cx *core.Scope, att protocol.SessionAttachment) core.Node {
 	}
 }
 
-// composerSendMenu is Send's ▾: the alternate sends, start in the background from a new-session draft, send and start a new session from a session, and steer a running turn (T3 Code composer.sendBackground, composer.sendAndNewThread and composer.sendAlternate), stashing the draft and the stashed prompts to restore or delete (T3 Code ComposerStashMenu), the saved prompts to run, and More… for the rest of the composer's commands in the command center.
+// composerSendMenu is Send's ▾: the alternate sends, start in the background from a new-session draft, send and start a new session from a session, and steer a running turn (T3 Code composer.sendBackground, composer.sendAndNewThread and composer.sendAlternate), stashing the draft and the stashed prompts to restore or delete (T3 Code ComposerStashMenu), improving the draft, the saved prompts to run, and More… for the rest of the composer's commands in the command center.
 func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := core.NewSignal(cx, false)
@@ -125,6 +125,19 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 					app.Chat.StashComposer()
 				},
 			},
+			core.Show{When: app.Improver.Available, Then: func(cx *core.Scope) core.Node {
+				return motion.MenuItem{
+					TestID:   "composer-improve-prompt",
+					Icon:     lucide.WandSparkles,
+					TextFunc: func() string { return locales.ImprovePrompt(cx) },
+					Disabled: func() bool { return !app.Improver.Offered() },
+					OnSelect: func() {
+						open.Set(false)
+						app.Improver.Improve()
+						app.Shell.FocusComposer.Set(true)
+					},
+				}
+			}},
 			composerStashItems(cx, app, func() { open.Set(false) }),
 			composerQuickReplyItems(cx, app, func() { open.Set(false) }),
 			composerPromptItems(cx, app, func() { open.Set(false) }),

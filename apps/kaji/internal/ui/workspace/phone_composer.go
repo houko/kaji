@@ -188,6 +188,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 			core.Show{When: c.focused.Get, Then: func(cx *core.Scope) core.Node {
 				return shortcuts.ComposerBindings(app, func(id string) { runComposerAction(app, id) })
 			}},
+			promptImprovement{app, state.ChatPaneMain}.phoneLine(cx),
 			core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), BorderCurve: core.BorderCurveContinuous}, StyleFunc: func() core.Style {
 				if open() {
 					return core.Style{Padding: core.All(4), CornerRadius: 22, BorderWidth: 1, BorderColor: colors.Line(), Background: colors.Surface()}
@@ -683,6 +684,9 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 			phone.Actions(cx,
 				phone.ActionRow{TestID: "composer-send-and-new", Icon: lucide.SquarePen, Text: words(locales.PhThreadSendNew), Disabled: empty, OnPress: leave(c.more, func() { app.SendPromptToNewSession(app.ComposerDraft.GetUntracked()) })},
 				phone.ActionRow{TestID: "composer-stash-prompt", Icon: lucide.Archive, Text: words(locales.PhThreadStash), Disabled: empty, OnPress: leave(c.more, func() { app.Chat.StashComposer() })},
+				core.Show{When: app.Improver.Available, Then: func(*core.Scope) core.Node {
+					return phone.ActionRow{TestID: "composer-improve-prompt", Icon: lucide.WandSparkles, Text: words(locales.ImprovePrompt), Disabled: func() bool { return !app.Improver.Offered() }, OnPress: leave(c.more, app.Improver.Improve)}
+				}},
 				phone.ActionRow{TestID: "composer-send-more", Icon: lucide.Ellipsis, Text: words(locales.ComposerSendMore), OnPress: leave(c.more, app.Shell.OpenComposerCommands)},
 			),
 			core.Show{When: func() bool { return len(app.Chat.StashEntries()) > 0 }, Then: func(cx *core.Scope) core.Node {

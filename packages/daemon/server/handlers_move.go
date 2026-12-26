@@ -22,8 +22,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/gitremote"
+	"github.com/yldm-ai/kaji/packages/daemon/hub"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -35,6 +37,9 @@ const (
 	// sessionMoveTimeout bounds a whole move; sessionImportTimeout bounds the destination's import, which may clone the repository.
 	sessionMoveTimeout   = 30 * time.Minute
 	sessionImportTimeout = 10 * time.Minute
+	// sessionImportRelink is how long an import whose link dropped waits for the link to come back; sessionImportRetry spaces the attempts.
+	sessionImportRelink = 2 * time.Minute
+	sessionImportRetry  = time.Second
 	// sessionMoveGitTimeout bounds packing the checkout.
 	sessionMoveGitTimeout = 5 * time.Minute
 	// sessionMoveStagingTTL is how long an incoming package that was never imported (a canceled or failed move) stays in the staging area.
@@ -412,8 +417,7 @@ func (d *Daemon) runSessionMove(ctx context.Context, job *moveJob, ag protocol.S
 	d.publishSessionMove(importing, true)
 	host, _ := os.Hostname()
 	ictx, icancel := context.WithTimeout(context.Background(), sessionImportTimeout)
-	var res protocol.SessionImportResult
-	err = cli.Call(ictx, protocol.MsgSessionImportReq, protocol.SessionImportRequest{
+	res, err := d.importOnHost(ictx, job.snap.HostID, protocol.SessionImportRequest{
 		CopyID:         job.snap.ID,
 		Mode:           job.snap.Mode,
 		SourceServerID: d.cfgMgr.ServerID(),
@@ -422,7 +426,7 @@ func (d *Daemon) runSessionMove(ctx context.Context, job *moveJob, ag protocol.S
 		Git:            snap.Git,
 		Parts:          parts,
 		AddProject:     addProject,
-	}, &res)
+	})
 	icancel()
 	movedTo := ""
 	if err == nil && job.snap.Mode == protocol.SessionMoveModeMove {
@@ -438,6 +442,32 @@ func (d *Daemon) runSessionMove(ctx context.Context, job *moveJob, ag protocol.S
 	d.updateSessionMove(job, true, func(s *protocol.SessionMoveSnapshot) {
 		s.Phase, s.Result = protocol.SessionMoveDone, &res
 	})
+}
+
+// importOnHost asks a connected host to import a package that is staged there. The host goes on with an import when the link drops, so the request is then sent again: it imports a copy id once and answers with the first result.
+func (d *Daemon) importOnHost(ctx context.Context, hostID string, req protocol.SessionImportRequest) (res protocol.SessionImportResult, err error) {
+	var lost time.Time
+	for {
+		err = d.conn.links.Call(ctx, hostID, protocol.MsgSessionImportReq, req, &res)
+		relink := errors.Is(err, hub.ErrHostNotConnected)
+		if !relink && !errors.Is(err, client.ErrConnectionLost) {
+			return res, err
+		}
+		if !relink || lost.IsZero() {
+			lost = time.Now()
+		}
+		d.mu.RLock()
+		closed := d.closed
+		d.mu.RUnlock()
+		if closed || time.Since(lost) > sessionImportRelink {
+			return res, err
+		}
+		select {
+		case <-ctx.Done():
+			return res, err
+		case <-time.After(sessionImportRetry):
+		}
+	}
 }
 
 // cancelSessionMove stops a move that has not reached the destination's import yet.

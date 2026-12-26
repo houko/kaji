@@ -113,13 +113,14 @@ func paletteRows(t *testing.T) (*nsgotest.App, *state.AppState, func() ([]base.C
 		app.ServerInfo.Update(func(info protocol.ServerInfoPayload) protocol.ServerInfoPayload {
 			info.Features.GitHost = true
 			info.Features.Deploy = true
+			info.Features.ImprovePrompts = true
 			info.Access = &protocol.SessionAccess{Permissions: []protocol.DaemonPermission{protocol.PermWorkspaceWrite}}
 			return info
 		})
 		app.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Demo"}})
 		app.SelectedWorkspaceID.Set("ws-1")
 		app.ActiveNav.Set(state.NavWorkspace)
-		app.Sessions.Set([]protocol.SessionSnapshot{{ID: "session-1", WorkspaceID: "ws-1", Title: "Fix login"}})
+		app.Sessions.Set([]protocol.SessionSnapshot{{ID: "session-1", WorkspaceID: "ws-1", Title: "Fix login", Cwd: "/demo"}})
 		app.SelectedSessionID.Set("session-1")
 		app.ComposerDraft.Set("draft")
 		app.CheckoutStatus.Set(&protocol.CheckoutStatus{IsGitRepo: true, PullRequest: &protocol.PullRequestInfo{Number: 7, Title: "Fix login", State: "open"}})
@@ -297,7 +298,7 @@ func TestComposerCommandRows(t *testing.T) {
 		}
 		ids[it.ID] = true
 	}
-	for _, id := range []string{"composer:stash", "composer:copy-prompt-link", "shortcut:session.config", "shortcut:composer.send.alternate", "shortcut:composer.paste.text"} {
+	for _, id := range []string{"composer:stash", "composer:copy-prompt-link", "composer:improve", "shortcut:session.config", "shortcut:composer.send.alternate", "shortcut:composer.paste.text"} {
 		if !ids[id] {
 			t.Errorf("Send's More… lacks %s: %v", id, ids)
 		}

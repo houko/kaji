@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -271,6 +272,36 @@ func TestSessionCopyAddsMissingProject(t *testing.T) {
 	}
 	if _, err := f.srcCli.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: f.session.ID, Text: "keep going here"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The link to the destination may drop while it imports, which can take minutes. The destination goes on, so the source has to ask again instead of reporting a failure and leaving the session on both hosts.
+func TestSessionMoveSurvivesALostLink(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	f := newMoveFixture(t, ctx, true)
+	f.dst.moves.importMu.Lock()
+	start, err := f.srcCli.StartSessionMove(ctx, protocol.SessionMoveRequest{SessionID: f.session.ID, HostID: f.host.ID, Mode: protocol.SessionMoveModeMove})
+	if err != nil {
+		f.dst.moves.importMu.Unlock()
+		t.Fatal(err)
+	}
+	waitFor(t, 30*time.Second, "the import to reach the destination", func() bool {
+		f.src.moves.mu.Lock()
+		defer f.src.moves.mu.Unlock()
+		j := f.src.moves.jobs[start.ID]
+		return j != nil && j.snap.Phase == protocol.SessionMoveImporting
+	})
+	for _, c := range f.dst.clientsSnapshot() {
+		_ = c.transport.Close(websocket.StatusGoingAway, "link dropped")
+	}
+	f.dst.moves.importMu.Unlock()
+	done := waitMove(t, ctx, f.srcCli, start.ID)
+	if done.Phase != protocol.SessionMoveDone || done.Result == nil {
+		t.Fatalf("move %+v", done)
+	}
+	if _, ok := f.dst.sessions.Get(done.Result.SessionID); !ok {
+		t.Fatal("moved session missing on the destination")
 	}
 }
 
