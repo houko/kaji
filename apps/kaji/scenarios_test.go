@@ -31,6 +31,7 @@ func TestKajiAcceptPhoneThread(t *testing.T)            { acceptance.AcceptPhone
 func TestKajiAcceptPhoneTools(t *testing.T)             { acceptance.AcceptPhoneTools(t) }
 func TestKajiAcceptDeploy(t *testing.T)                 { acceptance.AcceptDeploy(t) }
 func TestKajiAcceptDeployGoesOn(t *testing.T)           { acceptance.AcceptDeployGoesOn(t) }
+func TestKajiAcceptDeployFound(t *testing.T)            { acceptance.AcceptDeployFound(t) }
 func TestKajiAcceptDeployStops(t *testing.T)            { acceptance.AcceptDeployStops(t) }
 func TestKajiAcceptDeployFile(t *testing.T)             { acceptance.AcceptDeployFile(t) }
 func TestKajiAcceptDeployPhone(t *testing.T)            { acceptance.AcceptDeployPhone(t) }
