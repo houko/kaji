@@ -3301,6 +3301,12 @@ subagentDetachTitle:
   message: "Detach subagent?"
 subagentDetachMessage:
   message: "{title} will leave this track and continue as a standalone session."
+sessionFolder:
+  message: "This session works in {folder}"
+sessionFolderGo:
+  message: "Go to workspace"
+sessionFolderOpen:
+  message: "Open as workspace"
 subagentParent:
   message: "Parent session"
 subagentStatusRunning:

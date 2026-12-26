@@ -77,6 +77,8 @@ type liveSession struct {
 	moving bool
 	// compact tracks the prompt resent after a context window overflow (see compaction.go).
 	compact compactionState
+	// folderSeq counts the calls that may tell the folder the session works in, and folderSetBy is the last one that did (see work_folder.go).
+	folderSeq, folderSetBy int
 	// limits tracks the provider's cost counter and a "Continue once" waiver (see limits.go).
 	limits limitState
 	// lastTurnID is the turn that settled last, scheduleRun the schedule run whose prompt already started a turn, and continueGuard the session.turn.after loop guard (see plugin_turn_hooks.go).
@@ -145,6 +147,8 @@ type Manager struct {
 	worktreeEnv atomic.Pointer[func(workspaceID string) map[string]string]
 	// sharedMcp supplies the MCP servers all sessions of a workspace get (see SetSharedMcpServers).
 	sharedMcp atomic.Pointer[func(workspaceID string) map[string]protocol.McpServerConfig]
+	// worktrees lists the worktrees of a repository (see work_folder.go).
+	worktrees atomic.Pointer[func(ctx context.Context, cwd string) ([]protocol.WorktreeEntry, error)]
 	// reading serves read_session and references to sessions on connected hosts (see read_session.go).
 	reading sessionReading
 	// timelineViews caches rendered read/activity lines per session, validated by headSeq/epoch (see timeline_view.go).
@@ -190,6 +194,11 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		live, resumes := m.survivingSession(&a)
 		// A turn that goes on reports its calls again.
 		a.Activity = ""
+		if a.WorkFolder != "" {
+			if _, err := os.Stat(a.WorkFolder); os.IsNotExist(err) {
+				a.WorkFolder = ""
+			}
+		}
 		// Any session left "running" or "initializing" before a daemon restart settles to idle, unless its turn goes on in a worker.
 		if resumes {
 			a.PendingPermissions = nil
@@ -2165,6 +2174,7 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 		Timestamp: time.Now().UTC(),
 	})
 	s.noteCallLocked(row.Item)
+	s.mgr.followFolder(s.la, row.Item)
 }
 
 // turnCut reports whether the sink's turn was stopped or failed, after which a provider can still pass on what its harness sent late.
