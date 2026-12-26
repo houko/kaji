@@ -13,6 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -307,9 +308,36 @@ func TestPhoneThemesFillTwoColumns(t *testing.T) {
 }
 
 func TestPhoneInstructionsFillTheCard(t *testing.T) {
-	app, _ := startSettings(t, state.SettingsModels)
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { d.Close() })
+	app, s := startSettings(t, state.SettingsModels)
+	app.Post(func() {
+		if err := s.AddHostFromPairing(d.WSURL(), "studio"); err != nil {
+			t.Error(err)
+		}
+	})
+	app.WaitFor("id:settings-auto-compact-instructions", 10*time.Second)
 	field := app.Find("id:settings-auto-compact-instructions").WindowFrame()
 	if field.Origin.X != 32 || field.Size.Width != 320-2*32 {
 		t.Errorf("the field is %v wide at %v, want all of the card", field.Size.Width, field.Origin.X)
+	}
+}
+
+// A computer whose settings were not read shows a dash in each row and why, and no row opens a choice.
+func TestPhoneSettingsOfAnUnreadComputer(t *testing.T) {
+	app, _ := startSettings(t, state.SettingsModels)
+	row := "id:settings-row-limits.turn-cost"
+	app.WaitFor(row+" >> text:—", time.Second)
+	if app.Exists("id:settings-limits-turn-cost") {
+		t.Error("an unread limit opens its choices")
+	}
+	if n := len(app.Query("id:settings-host-notice")); n != 1 {
+		t.Errorf("%d lines say why, want one", n)
+	}
+	if app.Enabled("id:settings-metadata-instructions") {
+		t.Error("the instructions of an unread computer take text")
 	}
 }

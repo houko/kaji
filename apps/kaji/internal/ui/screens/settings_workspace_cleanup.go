@@ -16,13 +16,13 @@ var cleanupInactiveDayChoices = []int{0, 7, 14, 30, 60, 90}
 
 // settingsWorkspaceCleanup edits the daemon-wide workspace cleanup rules (Orca workspace cleanup policy, T3 Code storage cleanup).
 func settingsWorkspaceCleanup(cx *core.Scope, app *state.AppState) core.Node {
-	return motion.FormSection{
+	return hostSettings(cx, app, motion.FormSection{
 		TitleFunc: func() string { return locales.SettingsCleanupTitle(cx) },
 		Children: workspaceCleanupRuleRows(cx, "settings-cleanup",
 			func() protocol.WorkspaceCleanupRules { return app.DaemonConfig.Get().WorkspaceCleanupRules() },
 			app.SetWorkspaceCleanupRules,
 			func(id string, row core.Node) core.Node { return settingItem(cx, app, "cleanup."+id, row) }),
-	}
+	})
 }
 
 // workspaceCleanupRuleRows edits one rule set: the daemon-wide rules in settings or a project's custom rules. testPrefix keeps the two editors' test ids apart, and item wraps each rule's row, by the rule's id, as settings makes its rows settings items.

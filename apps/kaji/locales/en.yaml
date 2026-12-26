@@ -1069,6 +1069,8 @@ settingsAllOff:
   message: "All off"
 settingsEnabledCount:
   message: "{count} enabled"
+settingsHostReading:
+  message: "Reading this host's settings"
 settingsGroupSessions:
   message: Sessions
 settingsGroupCode:

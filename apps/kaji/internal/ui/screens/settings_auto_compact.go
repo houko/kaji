@@ -2,7 +2,6 @@ package screens
 
 import (
 	"strconv"
-	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -18,16 +17,10 @@ var autoCompactThresholdChoices = []int{50, 60, 70, 75, 80, 85, 90, 95}
 // settingsAutoCompact edits the daemon's auto-compact default: whether sessions compact their context natively once a finished turn reaches the threshold, the threshold, and the instructions every automatic compaction gets. Each session can override it from the chat header.
 func settingsAutoCompact(cx *core.Scope, app *state.AppState) core.Node {
 	cfg := func() protocol.AutoCompactConfig { return app.DaemonConfig.Get().AutoCompact }
-	edit := func(fn func(*protocol.AutoCompactConfig)) {
-		c := app.DaemonConfig.GetUntracked().AutoCompact
-		fn(&c)
-		app.SetAutoCompactConfig(c)
-	}
-	instructions := core.NewSignal(cx, app.DaemonConfig.GetUntracked().AutoCompact.Instructions)
+	instructions := newHostField(cx, app, func() string { return cfg().Instructions })
 	saveInstructions := func() {
-		text := strings.TrimSpace(instructions.GetUntracked())
-		if text != app.DaemonConfig.GetUntracked().AutoCompact.Instructions {
-			edit(func(c *protocol.AutoCompactConfig) { c.Instructions = text })
+		if text, changed := instructions.Edit(); changed {
+			app.EditAutoCompact(func(c *protocol.AutoCompactConfig) { c.Instructions = text }, func(protocol.DaemonConfig) { instructions.Saved(text) })
 		}
 	}
 	options := make([]ui.Option[int], 0, len(autoCompactThresholdChoices))
@@ -43,7 +36,7 @@ func settingsAutoCompact(cx *core.Scope, app *state.AppState) core.Node {
 				Control: motion.Switch{
 					TestID:   "settings-auto-compact-switch",
 					Checked:  func() bool { return cfg().Enabled },
-					OnChange: func(v bool) { edit(func(c *protocol.AutoCompactConfig) { c.Enabled = v }) },
+					OnChange: func(v bool) { app.EditAutoCompact(func(c *protocol.AutoCompactConfig) { c.Enabled = v }, nil) },
 				},
 			}),
 			settingItem(cx, app, "auto-compact.threshold", motion.FormRow{
@@ -53,7 +46,7 @@ func settingsAutoCompact(cx *core.Scope, app *state.AppState) core.Node {
 					Value:    func() int { return cfg().Threshold() },
 					Options:  options,
 					Disabled: func() bool { return !cfg().Enabled },
-					OnChange: func(v int) { edit(func(c *protocol.AutoCompactConfig) { c.ThresholdPercent = v }) },
+					OnChange: func(v int) { app.EditAutoCompact(func(c *protocol.AutoCompactConfig) { c.ThresholdPercent = v }, nil) },
 				},
 			}),
 			settingItem(cx, app, "auto-compact.instructions", motion.FormRow{

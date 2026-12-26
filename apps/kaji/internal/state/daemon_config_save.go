@@ -27,6 +27,12 @@ type daemonConfigSave struct {
 	mirrors []func(*protocol.DaemonConfig)
 }
 
+// ConfigKnown reports whether DaemonConfig holds what the active host's daemon keeps, rather than nothing yet or the config of the host the app left (tracked).
+func (s *AppState) ConfigKnown() bool {
+	host := s.ActiveHostID.Get()
+	return host != "" && s.cfgReadHost.Get() == host
+}
+
 // UpdateDaemonConfig edits the active daemon's config and saves it; after, when not nil, runs on the UI thread with the daemon's reply once a save carrying this edit succeeded. Call it on the UI thread.
 func (s *AppState) UpdateDaemonConfig(edit func(*protocol.DaemonConfig), after func(saved protocol.DaemonConfig)) {
 	s.UpdateDaemonConfigLabeled("", edit, after)
@@ -42,7 +48,7 @@ func (s *AppState) UpdateDaemonConfigLabeled(errLabel string, edit func(*protoco
 		return
 	}
 	host := s.ActiveHostID.GetUntracked()
-	if s.cfgReadHost != host {
+	if s.cfgReadHost.GetUntracked() != host {
 		s.cfgWaiting = append(s.cfgWaiting, waitingConfigEdit{errLabel: errLabel, edit: edit, after: after})
 		if len(s.cfgWaiting) == 1 {
 			s.readDaemonConfigForEdits(host)
@@ -88,7 +94,7 @@ func (s *AppState) readDaemonConfigForEdits(host string) {
 		defer cancel()
 		cfg, err := cl.GetDaemonConfig(ctx)
 		s.Scope.Post(func() {
-			if s.ActiveHostID.GetUntracked() != host || s.cfgReadHost == host {
+			if s.ActiveHostID.GetUntracked() != host || s.cfgReadHost.GetUntracked() == host {
 				return
 			}
 			if err != nil {
@@ -182,7 +188,7 @@ func (s *AppState) applyDaemonConfigRead(cfg protocol.DaemonConfig) {
 		*q = daemonConfigSave{}
 		s.DaemonConfig.Set(cfg)
 	}
-	s.cfgReadHost = s.ActiveHostID.GetUntracked()
+	s.cfgReadHost.Set(s.ActiveHostID.GetUntracked())
 	waiting := s.cfgWaiting
 	s.cfgWaiting = nil
 	for _, w := range waiting {

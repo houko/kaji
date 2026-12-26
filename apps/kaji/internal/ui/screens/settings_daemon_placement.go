@@ -18,7 +18,6 @@ func daemonPlacementSection(cx *core.Scope, app *state.AppState) core.Node {
 	edit := func(change func(*protocol.PlacementConfig)) {
 		app.UpdateDaemonConfig(func(cfg *protocol.DaemonConfig) { change(&cfg.Placement) }, nil)
 	}
-	offline := func() bool { return app.ConnStatus.Get() != "connected" }
 	limit := func(id string, title func(*core.Scope) string, field func(*protocol.PlacementConfig) *int, def func() string, format func(int) string, choices ...int) core.Node {
 		value := func() int {
 			c := caps()
@@ -26,7 +25,7 @@ func daemonPlacementSection(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return settingItem(cx, app, "daemon.placement-"+id, motion.FormRow{
 			TitleFunc: func() string { return title(cx) },
-			Disabled:  func() bool { return offline() || caps().Disabled },
+			Disabled:  func() bool { return caps().Disabled },
 			Control: core.Dynamic(func(cx *core.Scope) core.Node {
 				// A value from config.yaml may not be among the choices.
 				list := slices.Clone(choices)
@@ -41,7 +40,7 @@ func daemonPlacementSection(cx *core.Scope, app *state.AppState) core.Node {
 				return motion.Select[int]{
 					TestID:   "settings-placement-" + id,
 					Value:    value,
-					Disabled: func() bool { return offline() || caps().Disabled },
+					Disabled: func() bool { return caps().Disabled },
 					OnChange: func(v int) { edit(func(c *protocol.PlacementConfig) { *field(c) = v }) },
 					Options:  options,
 				}
@@ -56,7 +55,7 @@ func daemonPlacementSection(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Show{
 		When: func() bool { return app.ServerInfo.Get().Features.Placement },
 		Then: func(cx *core.Scope) core.Node {
-			return motion.FormSection{TestID: "settings-placement", TitleFunc: sectionTitle(cx, locales.SettingsPlacement), Children: []core.Node{
+			return hostValues{app, []core.Node{motion.FormSection{TestID: "settings-placement", TitleFunc: sectionTitle(cx, locales.SettingsPlacement), Children: []core.Node{
 				settingItem(cx, app, "daemon.placement", motion.FormRow{
 					TitleFunc:  func() string { return locales.SettingsPlacementAccept(cx) },
 					DetailFunc: func() string { return locales.SettingsPlacementAcceptDetail(cx) },
@@ -64,7 +63,6 @@ func daemonPlacementSection(cx *core.Scope, app *state.AppState) core.Node {
 						TestID:    "settings-placement-accept",
 						Checked:   func() bool { return !caps().Disabled },
 						OnChange:  func(on bool) { edit(func(c *protocol.PlacementConfig) { c.Disabled = !on }) },
-						Disabled:  offline,
 						LabelFunc: func() string { return locales.SettingsPlacementAccept(cx) },
 					},
 				}),
@@ -72,7 +70,7 @@ func daemonPlacementSection(cx *core.Scope, app *state.AppState) core.Node {
 				limit("cpu", locales.SettingsPlacementCPU, func(c *protocol.PlacementConfig) *int { return &c.MaxCPUPercent }, or(percent(protocol.DefaultPlacementMaxCPUPercent)), percent, 30, 40, 50, 60, 70, 90, 100),
 				limit("memory", locales.SettingsPlacementMemory, func(c *protocol.PlacementConfig) *int { return &c.MaxMemoryPercent }, or(percent(protocol.DefaultPlacementMaxMemoryPercent)), percent, 40, 50, 60, 70, 80, 90),
 				limit("disk", locales.SettingsPlacementDisk, func(c *protocol.PlacementConfig) *int { return &c.MinFreeDiskGB }, or(space(protocol.DefaultPlacementMinFreeDiskGB)), space, 2, 5, 20, 50, 100),
-			}}
+			}}}}
 		},
 	}
 }

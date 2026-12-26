@@ -161,7 +161,9 @@ func newConfigSaveHarness(t *testing.T, initial protocol.DaemonConfig) *configSa
 		Toasts:       ui.NewToaster(cx),
 		ActiveHostID: core.NewSignal(cx, "local"),
 		DaemonConfig: core.NewSignalFunc(cx, initial, nil),
-		Lifecycle:    &DaemonLifecycle{KeepAwake: core.NewSignal(cx, protocol.KeepAwakeStatus{})},
+		// initial stands for the local host's config as the app read it.
+		cfgReadHost: core.NewSignal(cx, "local"),
+		Lifecycle:   &DaemonLifecycle{KeepAwake: core.NewSignal(cx, protocol.KeepAwakeStatus{})},
 	}
 	cl := client.New(client.Options{Dialer: func(context.Context) (relay.Transport, error) { return h.daemon, nil }}, client.EventHandlers{})
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -171,8 +173,6 @@ func newConfigSaveHarness(t *testing.T, initial protocol.DaemonConfig) *configSa
 	}
 	t.Cleanup(func() { _ = cl.Close() })
 	h.s.client = cl
-	// initial stands for the local host's config as the app read it.
-	h.s.cfgReadHost = "local"
 	return h
 }
 
@@ -320,7 +320,7 @@ func TestDaemonConfigReplyAfterHostSwitchIsDropped(t *testing.T) {
 
 func TestDaemonConfigEditBeforeTheFirstReadAppliesOverTheDaemonsConfig(t *testing.T) {
 	h := newConfigSaveHarness(t, protocol.DaemonConfig{})
-	h.s.cfgReadHost = ""
+	h.s.cfgReadHost.Set("")
 	// The user flips a switch while the app's first read of the config is still out, so the local config is still empty.
 	h.s.SetHostPressureWarnings(false)
 	h.s.SetLimitSettings(func(c *protocol.DaemonConfig) { c.TurnMaxMinutes = 5 })
@@ -351,5 +351,25 @@ func TestDaemonConfigEditAfterHostSwitchWaitsForThatHostsConfig(t *testing.T) {
 	save := h.daemon.nextSave(t)
 	if save.cfg.TurnMaxMinutes != 30 || save.cfg.InjectKajiTools || save.cfg.SessionMaxCostUSD != 4 {
 		t.Fatalf("remote save = turn %d min, inject %v, cost %v; want the remote config with the edit, not the local host's", save.cfg.TurnMaxMinutes, save.cfg.InjectKajiTools, save.cfg.SessionMaxCostUSD)
+	}
+}
+
+func TestConfigIsKnownOnceTheActiveHostWasRead(t *testing.T) {
+	h := newConfigSaveHarness(t, protocol.DaemonConfig{TurnMaxMinutes: 9})
+	if !h.s.ConfigKnown() {
+		t.Fatal("the config read from the active host counts as unknown")
+	}
+	h.s.ActiveHostID.Set("remote")
+	if h.s.ConfigKnown() {
+		t.Fatal("the config of the host the app left counts as the new host's")
+	}
+	h.s.applyDaemonConfigRead(protocol.DaemonConfig{TurnMaxMinutes: 30})
+	if !h.s.ConfigKnown() {
+		t.Fatal("the new host's config stays unknown after it was read")
+	}
+	h.s.ActiveHostID.Set("")
+	h.s.cfgReadHost.Set("")
+	if h.s.ConfigKnown() {
+		t.Fatal("a config is known without a host")
 	}
 }

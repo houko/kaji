@@ -596,7 +596,7 @@ type AppState struct {
 	providerReads  uint64
 	providerReadAt map[string]uint64
 	// cfgReadHost is the host whose config DaemonConfig holds from a read; edits made while it is not the active host wait in cfgWaiting for one, as a save sends the whole config.
-	cfgReadHost string
+	cfgReadHost *core.Signal[string]
 	cfgWaiting  []waitingConfigEdit
 
 	studioSubsMu      sync.Mutex
@@ -657,6 +657,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		dialed:               core.NewSignal(cx, HostEntry{}),
 		ServerInfo:           core.NewSignal(cx, protocol.ServerInfoPayload{}),
 		DaemonConfig:         core.NewSignalFunc(cx, protocol.DaemonConfig{}, nil),
+		cfgReadHost:          core.NewSignal(cx, ""),
 		PairingOffer:         core.NewSignal[*protocol.PairingOffer](cx, nil),
 		PairingLink:          core.NewSignal(cx, ""),
 		Projects:             core.NewSignalFunc(cx, []protocol.Project(nil), nil),
