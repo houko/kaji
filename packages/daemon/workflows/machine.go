@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -73,11 +74,15 @@ func normalizeMachine(wf *protocol.WorkflowSpec) error {
 	if len(wf.Steps) > 0 {
 		return errors.New(`workflow cannot declare both a "steps" list and "states"`)
 	}
-	ids := make([]string, 0, len(wf.States))
+	var idsBuf [32]string
+	ids := idsBuf[:0]
+	if len(wf.States) > len(idsBuf) {
+		ids = make([]string, 0, len(wf.States))
+	}
 	for id := range wf.States {
 		ids = append(ids, id)
 	}
-	sort.Strings(ids)
+	slices.Sort(ids)
 	for _, id := range ids {
 		st := wf.States[id]
 		st.ID = id
@@ -182,72 +187,143 @@ func normalizeMachine(wf *protocol.WorkflowSpec) error {
 			return fmt.Errorf("max_runtime: %w", err)
 		}
 	}
-	return validateStateGraph(wf.States)
+	return validateStateGraphWithIDs(wf.States, ids)
 }
 
 // validateStateGraph requires every `next` target to exist and every cycle to pass through a state that sets max_loops and handles max_loops_exceeded (Paseo machine.ts).
 func validateStateGraph(states map[string]protocol.WorkflowStep) error {
-	for id, st := range states {
+	var idsBuf [32]string
+	ids := idsBuf[:0]
+	if len(states) > len(idsBuf) {
+		ids = make([]string, 0, len(states))
+	}
+	for id := range states {
+		ids = append(ids, id)
+	}
+	slices.Sort(ids)
+	return validateStateGraphWithIDs(states, ids)
+}
+
+func validateStateGraphWithIDs(states map[string]protocol.WorkflowStep, ids []string) error {
+	n := len(ids)
+	idToIdx := make(map[string]int, n)
+	for i, id := range ids {
+		idToIdx[id] = i
+	}
+	var guardedBuf [32]bool
+	var guarded []bool
+	if n <= len(guardedBuf) {
+		guarded = guardedBuf[:n]
+	} else {
+		guarded = make([]bool, n)
+	}
+	for i, id := range ids {
+		st := states[id]
 		for outcome, tr := range st.On {
 			if tr.Next != "" {
-				if _, ok := states[tr.Next]; !ok {
+				if _, ok := idToIdx[tr.Next]; !ok {
 					return fmt.Errorf("states.%s.on.%s: transition target %q does not exist", id, outcome, tr.Next)
 				}
 			}
 		}
-		if ex, ok := st.On[protocol.WorkflowOutcomeMaxLoopsExceeded]; ok && ex.Next == id {
-			return fmt.Errorf("states.%s.on.max_loops_exceeded: cannot target itself", id)
-		}
-	}
-	guarded := func(id string) bool {
-		st := states[id]
-		_, ok := st.On[protocol.WorkflowOutcomeMaxLoopsExceeded]
-		return st.MaxLoops >= 1 && ok
-	}
-	color := map[string]int{}
-	var stack []string
-	var dfs func(id string) []string
-	dfs = func(id string) []string {
-		color[id] = 1
-		stack = append(stack, id)
-		outs := make([]string, 0, len(states[id].On))
-		for _, tr := range states[id].On {
-			if tr.Next != "" {
-				outs = append(outs, tr.Next)
+		if ex, ok := st.On[protocol.WorkflowOutcomeMaxLoopsExceeded]; ok {
+			if ex.Next == id {
+				return fmt.Errorf("states.%s.on.max_loops_exceeded: cannot target itself", id)
+			}
+			if st.MaxLoops >= 1 {
+				guarded[i] = true
 			}
 		}
-		sort.Strings(outs)
-		for _, next := range outs {
-			if guarded(next) {
-				continue
-			}
-			switch color[next] {
-			case 1:
-				for i, s := range stack {
-					if s == next {
-						return append(append([]string{}, stack[i:]...), next)
+	}
+	var colorBuf [32]uint8
+	var color []uint8
+	if n <= len(colorBuf) {
+		color = colorBuf[:n]
+	} else {
+		color = make([]uint8, n)
+	}
+	var stackBuf [32]int
+	stack := stackBuf[:0]
+	if n > len(stackBuf) {
+		stack = make([]int, 0, n)
+	}
+	var dfs func(u int) []string
+	dfs = func(u int) []string {
+		color[u] = 1
+		stack = append(stack, u)
+		on := states[ids[u]].On
+		if len(on) == 1 {
+			for _, tr := range on {
+				if tr.Next != "" {
+					v := idToIdx[tr.Next]
+					if !guarded[v] {
+						switch color[v] {
+						case 1:
+							for i, s := range stack {
+								if s == v {
+									cyc := make([]string, len(stack)-i+1)
+									for k, idx := range stack[i:] {
+										cyc[k] = ids[idx]
+									}
+									cyc[len(cyc)-1] = tr.Next
+									return cyc
+								}
+							}
+						case 0:
+							if cyc := dfs(v); cyc != nil {
+								return cyc
+							}
+						}
 					}
 				}
-			case 0:
-				if cyc := dfs(next); cyc != nil {
-					return cyc
+			}
+		} else if len(on) > 1 {
+			var outsBuf [8]string
+			outs := outsBuf[:0]
+			if len(on) > len(outsBuf) {
+				outs = make([]string, 0, len(on))
+			}
+			for _, tr := range on {
+				if tr.Next != "" {
+					outs = append(outs, tr.Next)
+				}
+			}
+			if len(outs) > 1 {
+				slices.Sort(outs)
+			}
+			for _, next := range outs {
+				v := idToIdx[next]
+				if guarded[v] {
+					continue
+				}
+				switch color[v] {
+				case 1:
+					for i, s := range stack {
+						if s == v {
+							cyc := make([]string, len(stack)-i+1)
+							for k, idx := range stack[i:] {
+								cyc[k] = ids[idx]
+							}
+							cyc[len(cyc)-1] = next
+							return cyc
+						}
+					}
+				case 0:
+					if cyc := dfs(v); cyc != nil {
+						return cyc
+					}
 				}
 			}
 		}
 		stack = stack[:len(stack)-1]
-		color[id] = 2
+		color[u] = 2
 		return nil
 	}
-	ids := make([]string, 0, len(states))
-	for id := range states {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
-		if guarded(id) || color[id] != 0 {
+	for i := range ids {
+		if guarded[i] || color[i] != 0 {
 			continue
 		}
-		if cyc := dfs(id); cyc != nil {
+		if cyc := dfs(i); cyc != nil {
 			return fmt.Errorf("unguarded cycle detected (%s): at least one state in every cycle must declare both max_loops and on.max_loops_exceeded", strings.Join(cyc, " -> "))
 		}
 	}
@@ -309,11 +385,21 @@ func resolveTransition(states map[string]protocol.WorkflowStep, current, outcome
 
 // resolveInputs applies declared defaults and validates required, typed, and enumerated inputs. Undeclared variables pass through unchanged.
 func resolveInputs(wf protocol.WorkflowSpec, vars map[string]string) error {
-	names := make([]string, 0, len(wf.Inputs))
-	for n := range wf.Inputs {
-		names = append(names, n)
+	n := len(wf.Inputs)
+	if n == 0 {
+		return nil
 	}
-	sort.Strings(names)
+	var namesBuf [8]string
+	names := namesBuf[:0]
+	if n > len(namesBuf) {
+		names = make([]string, 0, n)
+	}
+	for name := range wf.Inputs {
+		names = append(names, name)
+	}
+	if n > 1 {
+		slices.Sort(names)
+	}
 	for _, name := range names {
 		spec := wf.Inputs[name]
 		v, ok := vars[name]
@@ -568,7 +654,8 @@ func (e *Engine) driveMachine(ctx context.Context, wf protocol.WorkflowSpec, run
 			return
 		}
 		stateID := run.CurrentState
-		if _, resuming := resumableAttempt(run, stateID); !resuming && !e.waitRestartHold(runCtx, run.ID) {
+		idx, resuming := resumableAttempt(&run, stateID)
+		if !resuming && !e.waitRestartHold(runCtx, run.ID) {
 			continue
 		}
 		step, ok := wf.States[stateID]
@@ -577,7 +664,6 @@ func (e *Engine) driveMachine(ctx context.Context, wf protocol.WorkflowSpec, run
 			return
 		}
 
-		idx, resuming := resumableAttempt(run, stateID)
 		var ectx *evalContext
 		if !resuming {
 			if step.When != "" {
@@ -645,12 +731,12 @@ func (e *Engine) driveMachine(ctx context.Context, wf protocol.WorkflowSpec, run
 }
 
 // resumableAttempt reports whether the run's last attempt is an unfinished gate, sleep, or session attempt of stateID that a recovered run should continue instead of starting over.
-func resumableAttempt(run protocol.WorkflowRun, stateID string) (int, bool) {
+func resumableAttempt(run *protocol.WorkflowRun, stateID string) (int, bool) {
 	if len(run.Steps) == 0 {
 		return 0, false
 	}
 	i := len(run.Steps) - 1
-	a := run.Steps[i]
+	a := &run.Steps[i]
 	if a.StepID != stateID || a.FinishedAt != nil {
 		return 0, false
 	}

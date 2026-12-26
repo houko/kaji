@@ -49,7 +49,7 @@ var (
 	replyPathWord = makeReplyPathWordTable()
 
 	langNameMu    sync.RWMutex
-	langNameCache = make(map[string]string, 16)
+	langNameCache = make(map[string]cachedLang, 16)
 
 	translationSchemas = func() [33]string {
 		var s [33]string
@@ -59,6 +59,12 @@ var (
 		return s
 	}()
 )
+
+type cachedLang struct {
+	base    string
+	name    string
+	hasName bool
+}
 
 const maxLangNameCache = 128
 
@@ -131,23 +137,51 @@ func scanReplyPaths(s string, visit func(string)) {
 
 func languageDisplayName(code string) (string, error) {
 	langNameMu.RLock()
-	name, ok := langNameCache[code]
+	entry, ok := langNameCache[code]
 	langNameMu.RUnlock()
-	if ok {
-		return name, nil
+	if ok && entry.hasName {
+		return entry.name, nil
 	}
 	tag, err := language.Parse(code)
 	if err != nil {
 		return "", fmt.Errorf("language %q: %w", code, err)
 	}
-	name = display.English.Tags().Name(tag)
+	name := display.English.Tags().Name(tag)
+	base, _ := tag.Base()
 	langNameMu.Lock()
 	if len(langNameCache) >= maxLangNameCache {
 		clear(langNameCache)
 	}
-	langNameCache[code] = name
+	langNameCache[code] = cachedLang{base: base.String(), name: name, hasName: true}
 	langNameMu.Unlock()
 	return name, nil
+}
+
+func languageBase(code string) (string, bool) {
+	langNameMu.RLock()
+	entry, ok := langNameCache[code]
+	langNameMu.RUnlock()
+	if ok {
+		return entry.base, true
+	}
+	tag, err := language.Parse(code)
+	if err != nil {
+		return "", false
+	}
+	base, _ := tag.Base()
+	baseStr := base.String()
+	langNameMu.Lock()
+	if len(langNameCache) >= maxLangNameCache {
+		clear(langNameCache)
+	}
+	if prev, exists := langNameCache[code]; exists && prev.hasName {
+		prev.base = baseStr
+		langNameCache[code] = prev
+	} else {
+		langNameCache[code] = cachedLang{base: baseStr}
+	}
+	langNameMu.Unlock()
+	return baseStr, true
 }
 
 func isPath(s string) bool {
@@ -351,36 +385,175 @@ func hasProse(whole string, keep []string) bool {
 	return hasLetter(unsafe.String(unsafe.SliceData(buf), len(buf)))
 }
 
+// replaceKeepInPlace strips every item in keep from whole into a byte buffer, replacing each match with ' '.
+// It returns (buf, true) when in-place replacement succeeded (all k non-empty), or (nil, false) if any k is empty.
+func replaceKeepInPlace(whole string, keep []string, scratch *[]byte) ([]byte, bool) {
+	for _, k := range keep {
+		if k == "" {
+			return nil, false
+		}
+	}
+	copied := false
+	var buf []byte
+	for _, k := range keep {
+		if !copied {
+			if len(k) > len(whole) {
+				continue
+			}
+			idx := strings.Index(whole, k)
+			if idx < 0 {
+				continue
+			}
+			if cap(*scratch) < len(whole) {
+				*scratch = make([]byte, len(whole))
+			} else {
+				*scratch = (*scratch)[:len(whole)]
+			}
+			buf = *scratch
+			copy(buf, whole)
+			copied = true
+
+			kb := unsafe.Slice(unsafe.StringData(k), len(k))
+			dst := idx
+			buf[dst] = ' '
+			dst++
+			src := idx + len(kb)
+			for {
+				next := bytes.Index(buf[src:], kb)
+				if next < 0 {
+					dst += copy(buf[dst:], buf[src:])
+					break
+				}
+				dst += copy(buf[dst:], buf[src:src+next])
+				buf[dst] = ' '
+				dst++
+				src += next + len(kb)
+			}
+			buf = buf[:dst]
+			continue
+		}
+		if len(k) > len(buf) {
+			continue
+		}
+		kb := unsafe.Slice(unsafe.StringData(k), len(k))
+		idx := bytes.Index(buf, kb)
+		if idx < 0 {
+			continue
+		}
+		dst := idx
+		buf[dst] = ' '
+		dst++
+		src := idx + len(kb)
+		for {
+			next := bytes.Index(buf[src:], kb)
+			if next < 0 {
+				dst += copy(buf[dst:], buf[src:])
+				break
+			}
+			dst += copy(buf[dst:], buf[src:src+next])
+			buf[dst] = ' '
+			dst++
+			src += next + len(kb)
+		}
+		buf = buf[:dst]
+	}
+	if !copied {
+		return nil, true
+	}
+	return buf, true
+}
+
 // proseOf is a block without what a translation leaves as it is.
 func proseOf(whole string, keep []string) string {
+	switch len(keep) {
+	case 0:
+		return whole
+	case 1:
+		k := keep[0]
+		if k == "" {
+			return strings.ReplaceAll(whole, "", " ")
+		}
+		if strings.Index(whole, k) < 0 {
+			return whole
+		}
+		return strings.ReplaceAll(whole, k, " ")
+	}
+	var stackBuf [512]byte
+	scratch := stackBuf[:0]
+	if buf, ok := replaceKeepInPlace(whole, keep, &scratch); ok {
+		if buf == nil {
+			return whole
+		}
+		return string(buf)
+	}
 	for _, k := range keep {
 		whole = strings.ReplaceAll(whole, k, " ")
 	}
 	return whole
 }
 
-// WrittenIn reports whether a reply, Markdown, is surely in the language with the BCP 47 tag code already, without asking a model. It is false when in doubt, such as for a few words or a mix of languages.
-func WrittenIn(reply, code string) bool {
-	tag, err := language.Parse(code)
-	if err != nil {
-		return false
+func appendProse(dst *strings.Builder, whole string, keep []string, scratch *[]byte) {
+	if len(keep) == 0 {
+		dst.WriteString(whole)
+		return
 	}
-	var prose strings.Builder
-	for _, b := range splitReply(reply) {
-		if b.prose {
-			prose.WriteString(proseOf(b.text, b.keep))
-			prose.WriteByte('\n')
+	if len(keep) == 1 && keep[0] != "" {
+		k := keep[0]
+		rest := whole
+		for {
+			idx := strings.Index(rest, k)
+			if idx < 0 {
+				dst.WriteString(rest)
+				return
+			}
+			dst.WriteString(rest[:idx])
+			dst.WriteByte(' ')
+			rest = rest[idx+len(k):]
 		}
 	}
-	base, _ := tag.Base()
-	return languageOf(prose.String()) == base.String()
+	if buf, ok := replaceKeepInPlace(whole, keep, scratch); ok {
+		if buf == nil {
+			dst.WriteString(whole)
+		} else {
+			dst.Write(buf)
+		}
+		return
+	}
+	dst.WriteString(proseOf(whole, keep))
 }
 
-// languageOf is the ISO 639-1 code of the language of text, "" when that is not sure. Chinese and Japanese replies are full of English terms, so each of their characters counts as much as a whole Latin word.
-func languageOf(text string) string {
-	han, kana, words := 0, 0, 0
-	inWord := false
-	for _, r := range text {
+func countScript(text string, han, kana, words int, inWord bool) (int, int, int, bool) {
+	for i := 0; i < len(text); {
+		c := text[i]
+		if c < utf8.RuneSelf {
+			latin := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+			if latin && !inWord {
+				words++
+			}
+			inWord = latin
+			i++
+			continue
+		}
+		r, w := utf8.DecodeRuneInString(text[i:])
+		i += w
+		if r >= 0x4E00 && r <= 0x9FA5 {
+			han++
+			inWord = false
+			continue
+		}
+		if (r >= 0x3041 && r <= 0x3096) || (r >= 0x30A1 && r <= 0x30FA) {
+			kana++
+			inWord = false
+			continue
+		}
+		if r < 0x2E80 {
+			latin := unicode.Is(unicode.Latin, r)
+			if latin && !inWord {
+				words++
+			}
+			inWord = latin
+			continue
+		}
 		latin := unicode.Is(unicode.Latin, r)
 		switch {
 		case unicode.In(r, unicode.Hiragana, unicode.Katakana):
@@ -392,6 +565,71 @@ func languageOf(text string) string {
 		}
 		inWord = latin
 	}
+	return han, kana, words, inWord
+}
+
+// WrittenIn reports whether a reply, Markdown, is surely in the language with the BCP 47 tag code already, without asking a model. It is false when in doubt, such as for a few words or a mix of languages.
+func WrittenIn(reply, code string) bool {
+	base, ok := languageBase(code)
+	if !ok {
+		return false
+	}
+	blocks := splitReply(reply)
+	var stackBuf [512]byte
+	scratch := stackBuf[:0]
+	han, kana, words := 0, 0, 0
+	proseCount := 0
+	proseEst := 0
+	for i := range blocks {
+		b := &blocks[i]
+		if !b.prose {
+			continue
+		}
+		proseCount++
+		proseEst += len(b.text) + 1
+		if len(b.keep) == 0 {
+			han, kana, words, _ = countScript(b.text, han, kana, words, false)
+			continue
+		}
+		if buf, ok := replaceKeepInPlace(b.text, b.keep, &scratch); ok {
+			if buf == nil {
+				han, kana, words, _ = countScript(b.text, han, kana, words, false)
+			} else {
+				han, kana, words, _ = countScript(unsafe.String(unsafe.SliceData(buf), len(buf)), han, kana, words, false)
+			}
+			continue
+		}
+		han, kana, words, _ = countScript(proseOf(b.text, b.keep), han, kana, words, false)
+	}
+	if proseCount == 0 {
+		return false
+	}
+	switch eastern := han + kana; {
+	case eastern > words && kana*10 > eastern:
+		return base == "ja"
+	case eastern > words:
+		return base == "zh"
+	case eastern*4 > words:
+		return false
+	}
+	var prose strings.Builder
+	prose.Grow(proseEst)
+	for i := range blocks {
+		b := &blocks[i]
+		if b.prose {
+			appendProse(&prose, b.text, b.keep, &scratch)
+			prose.WriteByte('\n')
+		}
+	}
+	if info := whatlanggo.Detect(prose.String()); info.IsReliable() {
+		return info.Lang.Iso6391() == base
+	}
+	return false
+}
+
+// languageOf is the ISO 639-1 code of the language of text, "" when that is not sure. Chinese and Japanese replies are full of English terms, so each of their characters counts as much as a whole Latin word.
+func languageOf(text string) string {
+	han, kana, words, _ := countScript(text, 0, 0, 0, false)
 	switch eastern := han + kana; {
 	case eastern > words && kana*10 > eastern:
 		return "ja"

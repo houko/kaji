@@ -72,14 +72,16 @@ func (f *finder) ask(cursor string) {
 			f.message.Set(err.Error())
 			return
 		}
-		all := append([]protocol.McpDirectoryEntry(nil), f.entries.GetUntracked()...)
-		seen := make(map[string]bool, len(all))
-		for _, e := range all {
-			seen[e.Name] = true
+		prev := f.entries.GetUntracked()
+		all := make([]protocol.McpDirectoryEntry, len(prev), len(prev)+len(res.Entries))
+		copy(all, prev)
+		seen := make(map[string]struct{}, len(prev)+len(res.Entries))
+		for i := range all {
+			seen[all[i].Name] = struct{}{}
 		}
 		for _, e := range res.Entries {
-			if !seen[e.Name] {
-				seen[e.Name] = true
+			if _, exists := seen[e.Name]; !exists {
+				seen[e.Name] = struct{}{}
 				all = append(all, e)
 			}
 		}
@@ -163,7 +165,7 @@ func entryTitle(e protocol.McpDirectoryEntry) string {
 	if e.Title != "" {
 		return e.Title
 	}
-	return e.Name[strings.LastIndex(e.Name, "/")+1:]
+	return e.Name[strings.LastIndexByte(e.Name, '/')+1:]
 }
 
 // website is a button that opens the web page of an entry and shows its address.
@@ -231,6 +233,10 @@ func inputField(cx *core.Scope, testID string, in protocol.McpDirectoryInput, va
 	if in.Description != "" {
 		children = append(children, theme.Text(in.Description, 12, ui.Regular, colors.Muted))
 	}
+	choicesPlaceholder := ""
+	if !in.Secret && len(in.Choices) > 0 {
+		choicesPlaceholder = strings.Join(in.Choices, " | ")
+	}
 	return core.View{Style: core.Style{Gap: 4}, Children: append(children, motion.Input{
 		TestID:         testID + "-input-" + in.Name,
 		Value:          value,
@@ -244,8 +250,8 @@ func inputField(cx *core.Scope, testID string, in protocol.McpDirectoryInput, va
 			switch {
 			case in.Secret:
 				return locales.McpInputSecret(cx)
-			case len(in.Choices) > 0:
-				return strings.Join(in.Choices, " | ")
+			case choicesPlaceholder != "":
+				return choicesPlaceholder
 			}
 			return in.Hint
 		},

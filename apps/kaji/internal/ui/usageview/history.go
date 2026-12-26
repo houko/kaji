@@ -134,6 +134,14 @@ func appendDateOnly(b []byte, t time.Time) []byte {
 	)
 }
 
+func addHistoryRow(t *protocol.UsageTotal, r *protocol.UsageHistoryRow) {
+	t.Turns += r.Turns
+	t.InputTokens += r.InputTokens
+	t.CachedInputTokens += r.CachedInputTokens
+	t.OutputTokens += r.OutputTokens
+	t.CostUSD += r.CostUSD
+}
+
 // historyBars sums the view's rows per day, days without a turn included.
 func historyBars(v *state.UsageHistoryView) []historyBar {
 	if v == nil {
@@ -184,12 +192,14 @@ func historyBars(v *state.UsageHistoryView) []historyBar {
 		bars[i].dateKey = allDates[dateOff[i]:dateOff[i+1]]
 	}
 
+	rows := v.History.Rows
 	var top int64
 	if sorted {
 		firstUnix, lastDayUnix := startsUnix[0], startsUnix[n-1]
 		lastUnix := int64(0)
 		lastIdx := -1
-		for _, r := range v.History.Rows {
+		for ri := range rows {
+			r := &rows[ri]
 			u := r.Start.Unix()
 			if u < firstUnix || u > lastDayUnix {
 				continue
@@ -230,8 +240,8 @@ func historyBars(v *state.UsageHistoryView) []historyBar {
 			}
 			if idx >= 0 {
 				lastUnix, lastIdx = u, idx
-				bars[idx].Add(r)
-				if tok := bars[idx].Tokens(); tok > top {
+				addHistoryRow(&bars[idx].UsageTotal, r)
+				if tok := bars[idx].InputTokens + bars[idx].OutputTokens; tok > top {
 					top = tok
 				}
 			}
@@ -241,10 +251,11 @@ func historyBars(v *state.UsageHistoryView) []historyBar {
 		for i, u := range startsUnix {
 			index[u] = i
 		}
-		for _, r := range v.History.Rows {
+		for ri := range rows {
+			r := &rows[ri]
 			if i, ok := index[r.Start.Unix()]; ok {
-				bars[i].Add(r)
-				if tok := bars[i].Tokens(); tok > top {
+				addHistoryRow(&bars[i].UsageTotal, r)
+				if tok := bars[i].InputTokens + bars[i].OutputTokens; tok > top {
 					top = tok
 				}
 			}
@@ -252,7 +263,7 @@ func historyBars(v *state.UsageHistoryView) []historyBar {
 	}
 	invTop := float32(1) / float32(max(top, 1))
 	for i := range bars {
-		bars[i].Share = float32(bars[i].Tokens()) * invTop
+		bars[i].Share = float32(bars[i].InputTokens+bars[i].OutputTokens) * invTop
 	}
 	return bars
 }
@@ -341,7 +352,7 @@ type historyModelPair struct {
 }
 
 // historyTotals aggregates v's rows by model or project and sorts them by descending tokens then cost.
-// Model grouping uses a struct key to avoid concatenating Provider+"\x00"+Model on every input row.
+// Model grouping uses a struct key and packs all output keys into a single string allocation.
 func historyTotals(v *state.UsageHistoryView, by string) []protocol.UsageTotal {
 	if v == nil {
 		return nil
@@ -352,30 +363,81 @@ func historyTotals(v *state.UsageHistoryView, by string) []protocol.UsageTotal {
 	}
 	var totals []protocol.UsageTotal
 	if by == state.UsageByProject {
-		totals = make([]protocol.UsageTotal, 0, 8)
-		index := make(map[string]int, 8)
-		for _, r := range rows {
-			k := historyProjectKey(r)
-			i, ok := index[k]
-			if !ok {
-				i = len(totals)
-				index[k] = i
-				totals = append(totals, protocol.UsageTotal{Key: k})
+		totals = make([]protocol.UsageTotal, 0, min(len(rows), 8))
+		var index map[string]int
+		for ri := range rows {
+			r := &rows[ri]
+			k := cmp.Or(r.Project, r.ProjectID)
+			idx := -1
+			if index == nil {
+				for j := range totals {
+					if totals[j].Key == k {
+						idx = j
+						break
+					}
+				}
+				if idx < 0 {
+					if len(totals) >= 8 {
+						index = make(map[string]int, 16)
+						for j := range totals {
+							index[totals[j].Key] = j
+						}
+						idx = len(totals)
+						index[k] = idx
+						totals = append(totals, protocol.UsageTotal{Key: k})
+					} else {
+						idx = len(totals)
+						totals = append(totals, protocol.UsageTotal{Key: k})
+					}
+				}
+			} else {
+				var ok bool
+				idx, ok = index[k]
+				if !ok {
+					idx = len(totals)
+					index[k] = idx
+					totals = append(totals, protocol.UsageTotal{Key: k})
+				}
 			}
-			totals[i].Add(r)
+			addHistoryRow(&totals[idx], r)
 		}
 	} else {
-		totals = make([]protocol.UsageTotal, 0, 8)
-		index := make(map[historyModelPair]int, 8)
-		for _, r := range rows {
+		capHint := min(len(rows), 24)
+		totals = make([]protocol.UsageTotal, 0, capHint)
+		index := make(map[historyModelPair]int, capHint)
+		var pairBuf [32]historyModelPair
+		pairs := pairBuf[:0]
+		keyBytes := 0
+		for ri := range rows {
+			r := &rows[ri]
 			pair := historyModelPair{provider: r.Provider, model: r.Model}
-			i, ok := index[pair]
+			idx, ok := index[pair]
 			if !ok {
-				i = len(totals)
-				index[pair] = i
-				totals = append(totals, protocol.UsageTotal{Key: r.Provider + "\x00" + r.Model})
+				idx = len(totals)
+				index[pair] = idx
+				totals = append(totals, protocol.UsageTotal{})
+				pairs = append(pairs, pair)
+				keyBytes += len(pair.provider) + 1 + len(pair.model)
 			}
-			totals[i].Add(r)
+			addHistoryRow(&totals[idx], r)
+		}
+		var kb strings.Builder
+		kb.Grow(keyBytes)
+		var offBuf [33]int
+		offs := offBuf[:0]
+		if len(pairs)+1 > len(offBuf) {
+			offs = make([]int, 0, len(pairs)+1)
+		}
+		for i := range pairs {
+			offs = append(offs, kb.Len())
+			kb.WriteString(pairs[i].provider)
+			kb.WriteByte(0)
+			kb.WriteString(pairs[i].model)
+		}
+		offs = append(offs, kb.Len())
+		allKeys := kb.String()
+		for i := range totals {
+			totals[i].Key = allKeys[offs[i]:offs[i+1]]
 		}
 	}
 	protocol.SortUsageTotals(totals)

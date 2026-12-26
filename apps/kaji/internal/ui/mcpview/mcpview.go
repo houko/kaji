@@ -31,6 +31,7 @@ type resultEntry struct {
 	state.McpOutcome
 	tested bool
 }
+
 // Section lists the servers of a scope and lets a client that may manage the scope change, test and remove them.
 func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 	colors := ui.ColorsOf(cx)
@@ -285,8 +286,9 @@ func form(cx *core.Scope, testID string, d draft, cancel func(), save func(proto
 	target := core.NewSignal(cx, draft.Target)
 	values := core.NewSignal(cx, draft.Values)
 	problem := core.NewSignal(cx, "")
-	inputs := map[string]*core.Signal[string]{}
-	if setup != nil {
+	var inputs map[string]*core.Signal[string]
+	if setup != nil && len(setup.Inputs) > 0 {
+		inputs = make(map[string]*core.Signal[string], len(setup.Inputs))
 		for _, in := range setup.Inputs {
 			inputs[in.Name] = core.NewSignal(cx, in.Default)
 		}

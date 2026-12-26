@@ -4,6 +4,7 @@ package shortcuts
 import (
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -336,14 +337,36 @@ type terminalKeysCacheKey struct {
 	apple bool
 }
 
-var terminalKeysCache sync.Map // map[terminalKeysCacheKey]map[string]bool
+type terminalKeysEntry struct {
+	key  terminalKeysCacheKey
+	keys map[string]bool
+}
+
+var (
+	hotTermKeys0      atomic.Pointer[terminalKeysEntry]
+	hotTermKeys1      atomic.Pointer[terminalKeysEntry]
+	terminalKeysCache sync.Map // map[terminalKeysCacheKey]map[string]bool
+)
 
 // terminalKeys is the set of keys, as core.KeyLabel names them for os, that a focused terminal view binds itself, as base/terminal's view does while it has the focus: the named keys with any of Control, Alt and Shift, Control's chords of the text keys and, but where Option types characters (apple), Alt's, and its font size keys. NSGo neither exports them nor lets a focused view's own keys win over app-wide keys bound after them, so Kaji copies the list: https://github.com/nsgo-dev/nsgo/issues/3230
 // The returned map is cached and shared; callers must treat it as read-only.
 func terminalKeys(os core.OS, apple bool) map[string]bool {
 	cacheKey := terminalKeysCacheKey{os: os, apple: apple}
+	if e := hotTermKeys0.Load(); e != nil && e.key == cacheKey {
+		return e.keys
+	}
+	if e := hotTermKeys1.Load(); e != nil && e.key == cacheKey {
+		return e.keys
+	}
 	if cached, ok := terminalKeysCache.Load(cacheKey); ok {
-		return cached.(map[string]bool)
+		keys := cached.(map[string]bool)
+		entry := &terminalKeysEntry{key: cacheKey, keys: keys}
+		if e0 := hotTermKeys0.Load(); e0 == nil || e0.key == cacheKey {
+			hotTermKeys0.Store(entry)
+		} else {
+			hotTermKeys1.Store(entry)
+		}
+		return keys
 	}
 	keys := make(map[string]bool, 420)
 	add := func(key string) { keys[core.KeyLabel(key, os, apple, "")] = true }
@@ -386,7 +409,14 @@ func terminalKeys(os core.OS, apple bool) map[string]bool {
 		}
 	}
 	actual, _ := terminalKeysCache.LoadOrStore(cacheKey, keys)
-	return actual.(map[string]bool)
+	resolved := actual.(map[string]bool)
+	entry := &terminalKeysEntry{key: cacheKey, keys: resolved}
+	if e0 := hotTermKeys0.Load(); e0 == nil || e0.key == cacheKey {
+		hotTermKeys0.Store(entry)
+	} else {
+		hotTermKeys1.Store(entry)
+	}
+	return resolved
 }
 
 // backOnlyNavigates reports whether back only navigates where cx shows: on a phone or tablet, or in a compact window (tracked).
