@@ -24,6 +24,8 @@ type ReviewNotesState struct {
 	SendMenuOpen *core.Signal[bool]
 	// Filter is what the comment column lists: everything, the notes or the pull request threads.
 	Filter *core.Signal[ReviewCommentFilter]
+	// Fold is whether the comments under the diff show their list or only their header line. Beside the diff they always show it.
+	Fold *core.Signal[ReviewCommentsFold]
 	// PRLoading is set while the open pull request's activity loads for the first time, and PRError holds why the last load failed.
 	PRLoading *core.Signal[bool]
 	PRError   *core.Signal[string]
@@ -43,6 +45,16 @@ type ReviewNotesState struct {
 	listed         *core.Memo[[]ReviewComment]
 }
 
+// ReviewCommentsFold is what the user chose for the comments under the diff.
+type ReviewCommentsFold string
+
+const (
+	// ReviewCommentsByRoom folds them in a pane too short for both, where the diff goes first.
+	ReviewCommentsByRoom ReviewCommentsFold = ""
+	ReviewCommentsOpen   ReviewCommentsFold = "open"
+	ReviewCommentsFolded ReviewCommentsFold = "folded"
+)
+
 // ReviewDraft is a comment being written. Its AnchorText keeps it on its lines while the file changes.
 type ReviewDraft struct {
 	Note protocol.ReviewNote
@@ -56,6 +68,7 @@ func newReviewNotesState(cx *core.Scope, s *AppState) *ReviewNotesState {
 		byWorkspace:  core.NewSignalFunc(cx, map[string][]protocol.ReviewNote(nil), nil),
 		SendMenuOpen: core.NewSignal(cx, false),
 		Filter:       core.NewSignal(cx, ReviewCommentsAll),
+		Fold:         core.NewSignal(cx, ReviewCommentsByRoom),
 		PRLoading:    core.NewSignal(cx, false),
 		PRError:      core.NewSignal(cx, ""),
 		drafts:       core.NewSignalFunc(cx, map[string]ReviewDraft(nil), nil),

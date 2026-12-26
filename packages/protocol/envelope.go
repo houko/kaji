@@ -80,15 +80,19 @@ type ServerFeatures struct {
 	TerminalBinary      bool `json:"terminalBinary"`
 	FileTransfer        bool `json:"fileTransfer"`
 	Schedules           bool `json:"schedules"`
-	Plugins             bool `json:"plugins"`
-	Voice               bool `json:"voice"`
-	MCPTools            bool `json:"mcpTools"`
+	// ScheduleOnce means schedules can run once at a time (Schedule.At) and limit how long a run takes.
+	ScheduleOnce bool `json:"scheduleOnce,omitempty"`
+	Plugins      bool `json:"plugins"`
+	Voice        bool `json:"voice"`
+	MCPTools     bool `json:"mcpTools"`
 	// Timeline sync: selective session_stream delivery, cursor freshness checks, and whole-turn tail/before pages.
 	SelectiveSessionTimeline bool `json:"selectiveSessionTimeline,omitempty"`
 	TimelineFreshnessCheck   bool `json:"timelineFreshnessCheck,omitempty"`
 	WholeTurnTimeline        bool `json:"wholeTurnTimeline,omitempty"`
 	// StudioProfile advertises bot.studio.profile.request and the profile in Studio operations.
 	StudioProfile bool `json:"studioProfile,omitempty"`
+	// WebhookLog means webhook endpoints keep a delivery log, take a test delivery, and know senders that make their own secret (WebhookSenderSecret).
+	WebhookLog bool `json:"webhookLog,omitempty"`
 	// DaemonLifecycle advertises restart_server_request, shutdown_server_request, diagnostics.request and daemon.logs.request.
 	DaemonLifecycle bool `json:"daemonLifecycle,omitempty"`
 	// TerminalsSurviveRestart means terminals run in detached PTY workers that outlive a daemon restart.

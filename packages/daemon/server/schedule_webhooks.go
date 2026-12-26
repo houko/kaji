@@ -3,6 +3,8 @@
 package server
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -56,29 +58,54 @@ func (d *Daemon) handleScheduleWebhook(w http.ResponseWriter, r *http.Request) {
 		webhookReply(w, http.StatusNotFound, "error", "unknown webhook")
 		return
 	}
+	now := time.Now()
 	payload, err := io.ReadAll(http.MaxBytesReader(w, r.Body, schedule.WebhookMaxBody))
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
+			d.logRefusedWebhook(ep, protocol.WebhookRefusedTooLarge, http.StatusRequestEntityTooLarge, now)
 			webhookReply(w, http.StatusRequestEntityTooLarge, "error", "request body is larger than 1 MiB")
 			return
 		}
 		webhookReply(w, http.StatusBadRequest, "error", "could not read the request body")
 		return
 	}
-	now := time.Now()
 	if err := schedule.VerifyWebhook(ep.Preset, ep.Secret, r.Header, payload, now); err != nil {
+		reason := schedule.WebhookRefusal(err)
+		if webhookNeedsSecret(ep) {
+			reason = protocol.WebhookRefusedNoSecret
+		}
+		d.logRefusedWebhook(ep, reason, http.StatusUnauthorized, now)
 		webhookReply(w, http.StatusUnauthorized, "error", "invalid signature")
 		return
 	}
 	if !d.webhookAdmission.Allow(ep.ID) {
+		d.logRefusedWebhook(ep, protocol.WebhookRefusedRate, http.StatusTooManyRequests, now)
 		w.Header().Set("Retry-After", "60")
 		webhookReply(w, http.StatusTooManyRequests, "error", "rate limit reached; retry later")
 		return
 	}
 	ev := schedule.ExtractWebhookEvent(ep.Preset, r.Header, payload, now)
+	if waiting, ok := d.webhookTests.LoadAndDelete(ev.DeliveryID); ok {
+		result, err := d.dispatchWebhook(ep, ev, true)
+		if err != nil {
+			webhookReply(w, http.StatusInternalServerError, "error", "could not look up the target")
+			return
+		}
+		done := webhookLogLine(ev, result, http.StatusOK, now)
+		done.Test = true
+		d.logWebhook(ep, done)
+		waiting.(chan protocol.HookDelivery) <- done
+		webhookReply(w, http.StatusOK, "result", result)
+		return
+	}
 	_ = d.store.MarkWebhookDelivery(ep.ID, now)
 	if schedule.IsWebhookPing(ep.Preset, ev) {
+		d.logWebhook(ep, webhookLogLine(ev, protocol.WebhookResultPing, http.StatusOK, now))
+		if challenge := schedule.WebhookChallenge(ep.Preset, ev, payload); challenge != "" {
+			webhookReply(w, http.StatusOK, "challenge", challenge)
+			return
+		}
 		webhookReply(w, http.StatusOK, "result", protocol.WebhookResultPing)
 		return
 	}
@@ -89,21 +116,27 @@ func (d *Daemon) handleScheduleWebhook(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !fresh {
+			d.logWebhook(ep, webhookLogLine(ev, protocol.WebhookResultDuplicate, http.StatusOK, now))
 			webhookReply(w, http.StatusOK, "result", protocol.WebhookResultDuplicate)
 			return
 		}
 	}
-	result, err := d.dispatchWebhook(ep, ev)
+	result, err := d.dispatchWebhook(ep, ev, false)
 	if err != nil {
 		if ev.DeliveryID != "" {
 			// The sender's retry must not be taken for a duplicate of a delivery that was never accepted.
 			_ = d.store.ReleaseWebhookDelivery(ep.ID, ev.DeliveryID)
 		}
+		refused := webhookLogLine(ev, protocol.WebhookResultRefused, http.StatusInternalServerError, now)
+		refused.Reason = protocol.WebhookRefusedFailed
 		if errors.Is(err, schedule.ErrTriggerQueueFull) {
+			refused.Reason, refused.Status = protocol.WebhookRefusedFull, http.StatusTooManyRequests
+			d.logWebhook(ep, refused)
 			w.Header().Set("Retry-After", "60")
 			webhookReply(w, http.StatusTooManyRequests, "error", err.Error())
 			return
 		}
+		d.logWebhook(ep, refused)
 		d.logger().Warn("webhook dispatch failed", "endpoint", ep.ID, "target", ep.TargetKind+":"+ep.TargetID, "err", err)
 		webhookReply(w, http.StatusInternalServerError, "error", "could not start the run")
 		return
@@ -112,13 +145,120 @@ func (d *Daemon) handleScheduleWebhook(w http.ResponseWriter, r *http.Request) {
 	if result == protocol.WebhookResultQueued {
 		status = http.StatusAccepted
 	}
+	d.logWebhook(ep, webhookLogLine(ev, result, status, now))
 	webhookReply(w, status, "result", result)
 }
 
-// dispatchWebhook hands a verified event to the schedule or workflow the endpoint targets and returns its outcome.
-func (d *Daemon) dispatchWebhook(ep store.WebhookEndpoint, ev protocol.ScheduleRunTrigger) (string, error) {
+// webhookNeedsSecret reports an endpoint that was not given its sender's secret yet, so no delivery can prove itself.
+func webhookNeedsSecret(ep store.WebhookEndpoint) bool {
+	return protocol.WebhookSenderSecret(ep.Preset) && !ep.Revealed
+}
+
+func webhookLogLine(ev protocol.ScheduleRunTrigger, result string, status int, now time.Time) protocol.HookDelivery {
+	return protocol.HookDelivery{ReceivedAt: now.UTC(), Result: result, Status: status, Event: ev.Event, Action: ev.Action, Repository: ev.Repository, Number: ev.Number, DeliveryID: ev.DeliveryID}
+}
+
+// logWebhook adds a delivery to the endpoint's log and tells the clients that show its schedule.
+func (d *Daemon) logWebhook(ep store.WebhookEndpoint, line protocol.HookDelivery) {
+	if err := d.store.AddWebhookLog(ep.ID, line); err != nil {
+		d.logger().Warn("webhook delivery not logged", "endpoint", ep.ID, "err", err)
+		return
+	}
+	if ep.TargetKind != protocol.WebhookTargetSchedule {
+		return
+	}
+	if sc, ok, err := d.store.GetSchedule(ep.TargetID); err == nil && ok {
+		d.broadcastSessionEvent(protocol.MsgScheduleUpdateEvent, sc)
+	}
+}
+
+// logRefusedWebhook logs a delivery that did not prove its sender. Nothing it says about itself is kept, and past a rate the refusals are not written down, so that unsigned traffic can neither fill the log with its text nor keep the disk busy.
+func (d *Daemon) logRefusedWebhook(ep store.WebhookEndpoint, reason string, status int, now time.Time) {
+	if d.webhookRefusals.Allow(ep.ID) {
+		d.logWebhook(ep, protocol.HookDelivery{ReceivedAt: now.UTC(), Result: protocol.WebhookResultRefused, Reason: reason, Status: status})
+	}
+}
+
+// webhookTestTimeout bounds a test delivery's way out and back.
+const webhookTestTimeout = 10 * time.Second
+
+// testWebhook posts a signed delivery to the endpoint's own URL, through the tunnel when one is open, and says what a real one would have done. The receiving side knows it by its random delivery id and starts nothing.
+func (d *Daemon) testWebhook(ctx context.Context, req protocol.WebhookTestRequest) (protocol.WebhookTest, error) {
+	ep, ok, err := d.store.WebhookEndpoint(req.EndpointID)
+	if err != nil {
+		return protocol.WebhookTest{}, err
+	}
+	if !ok {
+		return protocol.WebhookTest{}, errors.New("webhook endpoint not found")
+	}
+	filters, err := d.webhookFilters(ep)
+	if err != nil {
+		return protocol.WebhookTest{}, err
+	}
+	out := protocol.WebhookTest{Event: strings.TrimSpace(req.Event)}
+	if out.Event == "" {
+		out.Event = schedule.WebhookTestEvent(ep.Preset, filters)
+	}
+	local, public := d.webhookBaseURLs()
+	info := buildWebhookEndpointInfo(ep, local, public)
+	out.URL = info.URL()
+	if webhookNeedsSecret(ep) {
+		out.Result, out.Reason = protocol.WebhookResultRefused, protocol.WebhookRefusedNoSecret
+		return out, nil
+	}
+	id := schedule.NewTestDeliveryID()
+	header, payload := schedule.WebhookTestDelivery(ep.Preset, ep.Secret, out.Event, id, time.Now())
+	arrived := make(chan protocol.HookDelivery, 1)
+	d.webhookTests.Store(id, arrived)
+	defer d.webhookTests.Delete(id)
+	ctx, cancel := context.WithTimeout(ctx, webhookTestTimeout)
+	defer cancel()
+	post, err := http.NewRequestWithContext(ctx, http.MethodPost, out.URL, bytes.NewReader(payload))
+	if err != nil {
+		return protocol.WebhookTest{}, err
+	}
+	post.Header = header
+	// A redirect is not followed: a sender would not either, and the signature is for this address only.
+	hc := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := hc.Do(post)
+	if err != nil {
+		out.Error = err.Error()
+	} else {
+		out.Status = resp.StatusCode
+		_ = resp.Body.Close()
+	}
+	select {
+	case line := <-arrived:
+		out.Arrived, out.Result, out.Reason = true, line.Result, line.Reason
+	default:
+	}
+	return out, nil
+}
+
+// webhookFilters returns the events the endpoint's target accepts.
+func (d *Daemon) webhookFilters(ep store.WebhookEndpoint) ([]string, error) {
 	switch ep.TargetKind {
 	case protocol.WebhookTargetSchedule:
+		sc, ok, err := d.store.GetSchedule(ep.TargetID)
+		if err == nil && ok && sc.Webhook != nil {
+			return sc.Webhook.Events, nil
+		}
+		return nil, err
+	case protocol.WebhookTargetWorkflow:
+		wf, _, err := d.store.GetWorkflow(ep.TargetID)
+		_, events, _ := protocol.ParseWorkflowWebhookTrigger(wf.Trigger)
+		return events, err
+	}
+	return nil, nil
+}
+
+// dispatchWebhook hands a verified event to the schedule or workflow the endpoint targets and returns its outcome; preview only tells the outcome.
+func (d *Daemon) dispatchWebhook(ep store.WebhookEndpoint, ev protocol.ScheduleRunTrigger, preview bool) (string, error) {
+	switch ep.TargetKind {
+	case protocol.WebhookTargetSchedule:
+		if preview {
+			return d.schedules.PreviewWebhook(ep.TargetID, ev)
+		}
 		return d.schedules.TriggerWebhook(ep.TargetID, ev)
 	case protocol.WebhookTargetWorkflow:
 		wf, ok, err := d.store.GetWorkflow(ep.TargetID)
@@ -134,6 +274,9 @@ func (d *Daemon) dispatchWebhook(ep store.WebhookEndpoint, ev protocol.ScheduleR
 		}
 		if !protocol.WebhookEventMatches(events, ev.Event, ev.Action) {
 			return protocol.WebhookResultFiltered, nil
+		}
+		if preview {
+			return protocol.WebhookResultQueued, nil
 		}
 		if _, err := d.workflows.Run(wf.ID, "", schedule.WorkflowTriggerVariables(ev)); err != nil {
 			return "", err
@@ -245,7 +388,23 @@ func (d *Daemon) scheduleWebhookEndpoint(scheduleID string) (protocol.WebhookEnd
 	return info, true, nil
 }
 
-// handleScheduleWebhookRPC serves the webhook endpoint list and the reveal-once secret.
+// setWebhookSecret stores the secret an endpoint's sender made.
+func (d *Daemon) setWebhookSecret(req protocol.WebhookSecretRequest) error {
+	ep, ok, err := d.store.WebhookEndpoint(req.EndpointID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return errors.New("webhook endpoint not found")
+	}
+	secret := strings.TrimSpace(req.Secret)
+	if err := schedule.CheckSenderSecret(ep.Preset, secret); err != nil {
+		return err
+	}
+	return d.store.SetWebhookSecret(ep.ID, secret)
+}
+
+// handleScheduleWebhookRPC serves the webhook endpoint list, the secrets, the delivery log and test deliveries.
 func (d *Daemon) handleScheduleWebhookRPC(client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgScheduleHooksReq:
@@ -259,12 +418,39 @@ func (d *Daemon) handleScheduleWebhookRPC(client *wsClient, sm protocol.SessionM
 			d.sendSessionReply(client, protocol.MsgScheduleHookSecretResp, sm.RequestID, nil, err)
 			return true
 		}
+		if req.Secret != "" {
+			d.sendSessionReply(client, protocol.MsgScheduleHookSecretResp, sm.RequestID, protocol.WebhookSecret{EndpointID: req.EndpointID}, d.setWebhookSecret(req))
+			return true
+		}
 		secret, err := d.store.RevealWebhookSecret(req.EndpointID, req.Rotate)
 		if err != nil {
 			d.sendSessionReply(client, protocol.MsgScheduleHookSecretResp, sm.RequestID, nil, fmt.Errorf("webhook %s: %w", req.EndpointID, err))
 			return true
 		}
 		d.sendSessionReply(client, protocol.MsgScheduleHookSecretResp, sm.RequestID, protocol.WebhookSecret{EndpointID: req.EndpointID, Secret: secret}, nil)
+		return true
+
+	case protocol.MsgScheduleHookLogReq:
+		var req protocol.WebhookEndpointRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgScheduleHookLogResp, sm.RequestID, nil, err)
+			return true
+		}
+		list, err := d.store.WebhookLog(req.EndpointID, time.Now())
+		d.sendSessionReply(client, protocol.MsgScheduleHookLogResp, sm.RequestID, list, err)
+		return true
+
+	case protocol.MsgScheduleHookTestReq:
+		var req protocol.WebhookTestRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgScheduleHookTestResp, sm.RequestID, nil, err)
+			return true
+		}
+		// The delivery goes out and comes back through this daemon, so it does not hold up the client's other requests.
+		go func() {
+			out, err := d.testWebhook(context.Background(), req)
+			d.sendSessionReply(client, protocol.MsgScheduleHookTestResp, sm.RequestID, out, err)
+		}()
 		return true
 	}
 	return false
