@@ -97,7 +97,7 @@ func TestQueueRecoveryDoesNotMergeDraftOrAttachments(t *testing.T) {
 	s.PendingAttachments.Set([]protocol.SessionAttachment{b})
 	s.Chat.recoverQueued(key, protocol.QueuedMessage{Text: "old", Attachments: []protocol.SessionAttachment{a}})
 	if s.ComposerDraft.GetUntracked() != "new" || len(s.PendingAttachments.GetUntracked()) != 1 || s.PendingAttachments.GetUntracked()[0] != b {
-		t.Fatal("editing a queued item overwrote another draft")
+		t.Fatal("recovering a queued item overwrote another draft")
 	}
 	s = newComposerTestState(disk)
 	s.SelectedSessionID.Set("session")

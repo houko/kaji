@@ -71,8 +71,7 @@ func treeRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace
 }
 
 // provenanceBadge marks a workspace that did not come from the app on this kind of device with a small icon whose tooltip says where it came from (Orca workspace provenance hover).
-func provenanceBadge(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, idx *sidebarIndex) core.Node {
-	colors := ui.ColorsOf(cx)
+func provenanceBadge(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, idx *sidebarIndex, quiet func() core.Color) core.Node {
 	wsID := core.Untracked(cx, item).ID
 	provenance := core.NewMemo(cx, func() protocol.WorkspaceProvenance {
 		return idx.sessions.Get().provenanceOf(item())
@@ -85,7 +84,7 @@ func provenanceBadge(cx *core.Scope, app *state.AppState, item func() protocol.W
 				TextFunc: func() string { return provenanceTextFrom(cx, item(), idx.sessions.Get()) },
 				Style:    core.Style{FlexShrink: core.NoShrink},
 				Trigger: core.Dynamic(func(cx *core.Scope) core.Node {
-					return theme.Icon(provenanceIcon(provenance()), 11, colors.Faint)
+					return theme.Icon(provenanceIcon(provenance()), 11, quiet)
 				}),
 			}
 		},

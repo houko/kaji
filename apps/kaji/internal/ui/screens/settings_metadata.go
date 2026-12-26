@@ -106,6 +106,18 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 					})
 				},
 			},
+			settingItem(cx, app, "metadata.recaps", motion.FormRow{
+				TitleFunc:  func() string { return locales.MetadataRecaps(cx) },
+				DetailFunc: func() string { return locales.MetadataRecapsHint(cx) },
+				Control: motion.Switch{
+					TestID:    "settings-metadata-recaps",
+					LabelFunc: func() string { return locales.MetadataRecaps(cx) },
+					Checked:   func() bool { return !app.DaemonConfig.Get().MetadataGeneration.SkipRecaps },
+					OnChange: func(on bool) {
+						save(func(c *protocol.MetadataGenerationConfig) { c.SkipRecaps = !on })
+					},
+				},
+			}),
 			settingItem(cx, app, "metadata.instructions", core.View{
 				Style: core.Style{Gap: 8, Padding: core.Symmetric(10, 12)},
 				Children: []core.Node{

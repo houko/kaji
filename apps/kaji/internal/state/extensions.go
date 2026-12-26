@@ -4,13 +4,13 @@ import (
 	"context"
 	"encoding/base64"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
@@ -133,7 +133,7 @@ func (s *AppState) MoveQueuedMessage(sessionID, source, target string) {
 	}()
 }
 
-// EditQueuedMessage returns the prompt to its composer only after the daemon withdraws it.
+// EditQueuedMessage puts the prompt ahead of the draft in its composer once the daemon has withdrawn it.
 func (s *AppState) EditQueuedMessage(sessionID string, msg protocol.QueuedMessage) {
 	s.withdrawQueuedMessage(sessionID, msg, true)
 }
@@ -151,8 +151,13 @@ func (s *AppState) withdrawQueuedMessage(sessionID string, msg protocol.QueuedMe
 	key := s.Chat.SessionDraftKey(sessionID)
 	restored := false
 	restore := func() {
-		if !restored {
-			restored = true
+		if restored {
+			return
+		}
+		restored = true
+		if edit {
+			s.Chat.editQueued(key, msg)
+		} else {
 			s.Chat.recoverQueued(key, msg)
 		}
 	}
@@ -556,30 +561,11 @@ func (s *AppState) SpeakText(text string) {
 	}()
 }
 
-// OpenFileLink resolves a file path (optionally with :line suffix) from an assistant message and opens it in the Editor.
+// OpenFileLink opens the file a message or a step names, at the line it names after the path.
 func (s *AppState) OpenFileLink(rawPath string) {
-	ws := s.SelectedWorkspace()
-	if ws == nil || strings.TrimSpace(rawPath) == "" {
-		return
+	if ws := s.SelectedWorkspace(); ws != nil {
+		s.OpenFileReference(chatview.FileReference(rawPath, ws.Cwd))
 	}
-	clean := strings.TrimSpace(rawPath)
-	clean = strings.TrimPrefix(clean, "file://")
-	if idx := strings.IndexByte(clean, '#'); idx >= 0 {
-		clean = clean[:idx]
-	}
-	// Strip trailing :line or :line:col suffix
-	if parts := strings.Split(clean, ":"); len(parts) >= 2 {
-		if _, err := filepath.Match("[0-9]*", parts[1]); err == nil && len(parts[1]) > 0 && parts[1][0] >= '0' && parts[1][0] <= '9' {
-			clean = parts[0]
-		}
-	}
-	if filepath.IsAbs(clean) {
-		if rel, err := filepath.Rel(ws.Cwd, clean); err == nil && !strings.HasPrefix(rel, "..") {
-			clean = rel
-		}
-	}
-	clean = filepath.ToSlash(strings.TrimPrefix(clean, "./"))
-	s.OpenFile(clean)
 }
 
 // CreateOrUpdateLabel creates or updates a colored workspace label on the daemon.
@@ -707,11 +693,10 @@ func (s *AppState) RewindSessionWithMode(sessionID string, toSeq int64, mode str
 	// Rewinding the conversation at a prompt removes that prompt; like Paseo, hand its text back to the composer so it can be edited and resent.
 	restoreDraft := ""
 	if target := s.RewindTargetRow.GetUntracked(); target != nil && target.Sequence == toSeq && mode != "files" && target.Item.Type == protocol.TimelineUserMessage {
-		restoreDraft = strings.TrimPrefix(target.Item.Text, "[Steer] ")
+		restoreDraft = SentText(*target)
 	}
 	go func() {
-		// A native provider rewind starts the provider's own tooling and git may have many files to write, so it gets longer than a plain request.
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), rewindTimeout)
 		defer cancel()
 		if _, err := cl.RewindSession(ctx, protocol.RewindSessionRequest{
 			SessionID:   sessionID,

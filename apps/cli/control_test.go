@@ -1,0 +1,100 @@
+package main
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/server"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+func TestCLIControlCenter(t *testing.T) {
+	remote := startLoadedCLIDaemon(t, machineAt(10))
+	cliFails(t, remote.Addr(), "control_center.enabled", "control", "status")
+
+	posted := make(chan struct{}, 100)
+	hook := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { posted <- struct{}{} }))
+	defer hook.Close()
+	home := t.TempDir()
+	writeTestFile(t, home, "config.yaml", "control_center:\n  enabled: true\n  webhook_url: "+hook.URL+"\n  events: [host.offline]\n")
+	center, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0", MachineLoad: machineAt(95)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(center.Close)
+	cl := client.New(client.Options{URL: center.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	if err := cl.Connect(remote.ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cl.Close() })
+	d, addr := cliDaemon{Daemon: center, cl: cl, ctx: remote.ctx}, center.Addr()
+
+	repo, origin := newShipRepo(t)
+	testGit(t, repo, "remote", "set-url", "origin", origin)
+	testGit(t, repo, "push", "--quiet", "origin", "main")
+	there := filepath.Join(t.TempDir(), "checkout")
+	testGit(t, repo, "clone", "--quiet", "-b", "main", origin, there)
+	if _, err := remote.cl.CreateProject(remote.ctx, protocol.CreateProjectRequest{Path: there}); err != nil {
+		t.Fatal(err)
+	}
+	host := linkHost(t, d, remote, buildServer)
+
+	// The least loaded host gets the task, and giving it out again starts nothing.
+	register := func(args ...string) protocol.ControlTaskRegisterResponse {
+		t.Helper()
+		return cliJSON[protocol.ControlTaskRegisterResponse](t, addr, append([]string{"control", "register", "PROJ-1"}, args...)...)
+	}
+	first := register("Say hello", "--on", "auto", "--cwd", repo, "--title", "Greet", "--eta", "2h")
+	if first.Existing || first.Task.HostID != host.ID || first.Task.Title != "Greet" || first.Task.ETA == nil || time.Until(*first.Task.ETA) < time.Hour {
+		t.Fatalf("registered: %+v", first)
+	}
+	if again := register("Say hello", "--on", "auto", "--cwd", repo); !again.Existing || again.Task.SessionID != first.Task.SessionID {
+		t.Fatalf("registered again: %+v", again)
+	}
+	out, err := runCLI(t, "--host", addr, "control", "register", "PROJ-1")
+	if err != nil || !strings.Contains(out, "already has session "+first.Task.SessionID) {
+		t.Errorf("the table says %q, %v", out, err)
+	}
+	if list, err := remote.cl.ListSessions(remote.ctx, "", true); err != nil || len(list) != 1 {
+		t.Errorf("the host has %d sessions, %v", len(list), err)
+	}
+
+	// --session takes the task to a session that exists, here one of this daemon.
+	local, err := d.cl.CreateSession(d.ctx, protocol.CreateSessionRequest{Config: protocol.SessionConfig{Provider: "demo"}, Cwd: t.TempDir(), Prompt: "hello"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved := register("--session", local.ID, "--override"); moved.Existing || moved.Task.SessionID != local.ID || moved.Task.HostID != "" {
+		t.Fatalf("bound: %+v", moved)
+	}
+
+	out, err = runCLI(t, "--host", addr, "control", "status")
+	if err != nil || !strings.Contains(out, buildServer) || !strings.Contains(out, "PROJ-1") || !strings.Contains(out, local.ID) || strings.Contains(out, "No webhook") {
+		t.Errorf("status is\n%s%v", out, err)
+	}
+	digest := cliJSON[protocol.ControlDigest](t, addr, "control", "digest", "--send")
+	if len(digest.Tasks) != 1 || len(digest.Hosts) != 2 {
+		t.Errorf("digest: %+v", digest)
+	}
+	select {
+	case <-posted:
+	case <-time.After(20 * time.Second):
+		t.Error("the digest did not arrive")
+	}
+
+	for want, args := range map[string][]string{
+		"--session names":      {"PROJ-2", "Say hello", "--session", local.ID},
+		"--on takes only":      {"PROJ-2", "Say hello", "--on", buildServer},
+		"--eta":                {"PROJ-2", "Say hello", "--eta", "soon"},
+		"task key is required": {" ", "Say hello"},
+		"has no session yet":   {"PROJ-2"},
+		"already works on":     {"PROJ-2", "--session", local.ID},
+	} {
+		cliFails(t, addr, want, append([]string{"control", "register"}, args...)...)
+	}
+}

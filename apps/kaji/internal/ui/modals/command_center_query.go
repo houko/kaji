@@ -268,27 +268,66 @@ func equalFoldLower(s, lowerTarget string) bool {
 }
 
 type paletteItemSpan struct {
+	labelMask  uint64
+	allMask    uint64
 	labelStart uint32
 	labelEnd   uint32
 	kwEnd      uint32
 }
 
-// writeLowerString writes strings.ToLower(s) into b without intermediate allocations for ASCII inputs.
-func writeLowerString(b *strings.Builder, s string) {
+// charMaskTable maps each lowercased byte to a single bit in a 64-bit bloom mask (zero false negatives).
+var charMaskTable = func() [256]uint64 {
+	var t [256]uint64
+	for c := 'a'; c <= 'z'; c++ {
+		t[c] = uint64(1) << (c - 'a')
+	}
+	for c := '0'; c <= '9'; c++ {
+		t[c] = uint64(1) << (26 + c - '0')
+	}
+	extras := []byte{' ', '-', '_', '/', '.', ':', '@', '#', '+', '=', ',', ';', '(', ')', '[', ']', '{', '}', '!', '?', '&', '*', '$', '%', '^', '~', '\''}
+	for i, c := range extras {
+		t[c] = uint64(1) << (36 + i)
+	}
+	for c := 0; c < 128; c++ {
+		if t[c] == 0 {
+			t[c] = uint64(1) << 62
+		}
+	}
+	for c := 128; c < 256; c++ {
+		t[c] = uint64(1) << 63
+	}
+	return t
+}()
+
+func stringCharMask(s string) uint64 {
+	var m uint64
+	for i := 0; i < len(s); i++ {
+		m |= charMaskTable[s[i]]
+	}
+	return m
+}
+
+// writeLowerStringMask writes strings.ToLower(s) into b without intermediate allocations for ASCII inputs and returns its character presence mask.
+func writeLowerStringMask(b *strings.Builder, s string) uint64 {
+	var mask uint64
 	hasUpper := false
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		if c >= utf8.RuneSelf {
-			b.WriteString(strings.ToLower(s))
-			return
+			low := strings.ToLower(s)
+			b.WriteString(low)
+			return stringCharMask(low)
 		}
 		if c >= 'A' && c <= 'Z' {
 			hasUpper = true
+			mask |= charMaskTable[c+('a'-'A')]
+		} else {
+			mask |= charMaskTable[c]
 		}
 	}
 	if !hasUpper {
 		b.WriteString(s)
-		return
+		return mask
 	}
 	var buf [128]byte
 	for off := 0; off < len(s); off += len(buf) {
@@ -303,6 +342,7 @@ func writeLowerString(b *strings.Builder, s string) {
 		}
 		b.Write(chunk)
 	}
+	return mask
 }
 
 // splitQueryTerms splits a lowercased query into whitespace-separated terms using dst for ASCII inputs without heap allocation.
@@ -375,13 +415,16 @@ func (f *paletteFilter) rebuild(items []base.CommandItem) {
 	for i := range items {
 		it := &items[i]
 		lStart := uint32(b.Len())
-		writeLowerString(&b, it.Label)
+		lMask := writeLowerStringMask(&b, it.Label)
 		lEnd := uint32(b.Len())
+		allMask := lMask
 		for _, k := range it.Keywords {
 			b.WriteByte('\n')
-			writeLowerString(&b, k)
+			allMask |= writeLowerStringMask(&b, k)
 		}
 		f.spans[i] = paletteItemSpan{
+			labelMask:  lMask,
+			allMask:    allMask,
 			labelStart: lStart,
 			labelEnd:   lEnd,
 			kwEnd:      uint32(b.Len()),
@@ -390,43 +433,82 @@ func (f *paletteFilter) rebuild(items []base.CommandItem) {
 	f.blob = b.String()
 }
 
-func (f *paletteFilter) scoreTerm(i int, term string) (int, bool) {
-	sp := f.spans[i]
-	label := f.blob[sp.labelStart:sp.labelEnd]
-	if idx := strings.Index(label, term); idx >= 0 {
-		if idx == 0 {
-			if len(label) == len(term) {
-				return 0, true
-			}
-			return 1, true
-		}
-		return 2, true
+func (f *paletteFilter) scoreTerm(i int, term string, termMask uint64) (int, bool) {
+	sp := &f.spans[i]
+	if sp.allMask&termMask != termMask {
+		return 0, false
 	}
-	if sp.labelEnd < sp.kwEnd && strings.Contains(f.blob[sp.labelEnd:sp.kwEnd], term) {
-		return 3, true
+	if sp.labelMask&termMask == termMask {
+		label := f.blob[sp.labelStart:sp.labelEnd]
+		var idx int
+		if len(term) == 1 {
+			idx = strings.IndexByte(label, term[0])
+		} else {
+			idx = strings.Index(label, term)
+		}
+		if idx >= 0 {
+			if idx == 0 {
+				if len(label) == len(term) {
+					return 0, true
+				}
+				return 1, true
+			}
+			return 2, true
+		}
+	}
+	if sp.labelEnd < sp.kwEnd {
+		kw := f.blob[sp.labelEnd:sp.kwEnd]
+		if len(term) == 1 {
+			if strings.IndexByte(kw, term[0]) >= 0 {
+				return 3, true
+			}
+		} else if strings.Contains(kw, term) {
+			return 3, true
+		}
 	}
 	return 0, false
 }
 
-func (f *paletteFilter) score(i int, terms []string) (int, bool) {
-	sp := f.spans[i]
+func (f *paletteFilter) score(i int, terms []string, termMasks []uint64, unionMask uint64) (int, bool) {
+	sp := &f.spans[i]
+	if sp.allMask&unionMask != unionMask {
+		return 0, false
+	}
 	label := f.blob[sp.labelStart:sp.labelEnd]
 	keywords := f.blob[sp.labelEnd:sp.kwEnd]
 	score := 0
-	for _, term := range terms {
-		if idx := strings.Index(label, term); idx >= 0 {
-			if idx == 0 {
-				if len(label) != len(term) {
-					score++
-				}
+	for k, term := range terms {
+		tm := termMasks[k]
+		if sp.labelMask&tm == tm {
+			var idx int
+			if len(term) == 1 {
+				idx = strings.IndexByte(label, term[0])
 			} else {
-				score += 2
+				idx = strings.Index(label, term)
 			}
-		} else if len(keywords) > 0 && strings.Contains(keywords, term) {
-			score += 3
-		} else {
-			return 0, false
+			if idx >= 0 {
+				if idx == 0 {
+					if len(label) != len(term) {
+						score++
+					}
+				} else {
+					score += 2
+				}
+				continue
+			}
 		}
+		if len(keywords) > 0 {
+			if len(term) == 1 {
+				if strings.IndexByte(keywords, term[0]) >= 0 {
+					score += 3
+					continue
+				}
+			} else if strings.Contains(keywords, term) {
+				score += 3
+				continue
+			}
+		}
+		return 0, false
 	}
 	return score, true
 }
@@ -487,9 +569,10 @@ func (f *paletteFilter) Filter(items []base.CommandItem, query string) []base.Co
 	switch {
 	case len(terms) == 1:
 		term := terms[0]
+		termMask := stringCharMask(term)
 		if len(f.lastTerms) == 1 && strings.Contains(term, f.lastTerms[0]) {
 			for _, idx := range f.lastMatched {
-				if sc, ok := f.scoreTerm(idx, term); ok {
+				if sc, ok := f.scoreTerm(idx, term, termMask); ok {
 					matchedIdx = append(matchedIdx, idx)
 					matchedSc = append(matchedSc, sc)
 					counts[sc]++
@@ -497,7 +580,7 @@ func (f *paletteFilter) Filter(items []base.CommandItem, query string) []base.Co
 			}
 		} else {
 			for idx := range items {
-				if sc, ok := f.scoreTerm(idx, term); ok {
+				if sc, ok := f.scoreTerm(idx, term, termMask); ok {
 					matchedIdx = append(matchedIdx, idx)
 					matchedSc = append(matchedSc, sc)
 					counts[sc]++
@@ -508,9 +591,10 @@ func (f *paletteFilter) Filter(items []base.CommandItem, query string) []base.Co
 	case len(f.lastTerms) == len(terms)-1 && len(f.lastTerms) > 0 && slices.Equal(terms[:len(f.lastTerms)], f.lastTerms):
 		// Appended one new term (e.g. "auth" -> "auth f"): reuse cached scores for the prefix terms.
 		lastTerm := terms[len(terms)-1]
+		lastMask := stringCharMask(lastTerm)
 		nextPrefixLen = len(terms) - 1
 		for k, idx := range f.lastMatched {
-			if sc, ok := f.scoreTerm(idx, lastTerm); ok {
+			if sc, ok := f.scoreTerm(idx, lastTerm, lastMask); ok {
 				baseSc := f.lastScores[k]
 				tot := baseSc + sc
 				matchedIdx = append(matchedIdx, idx)
@@ -527,9 +611,10 @@ func (f *paletteFilter) Filter(items []base.CommandItem, query string) []base.Co
 		strings.Contains(terms[len(terms)-1], f.lastTerms[len(f.lastTerms)-1]):
 		// Extending the final term (e.g. "auth f" -> "auth fi" -> "auth fix"): reuse prefix scores.
 		lastTerm := terms[len(terms)-1]
+		lastMask := stringCharMask(lastTerm)
 		nextPrefixLen = f.lastPrefixLen
 		for k, idx := range f.lastMatched {
-			if sc, ok := f.scoreTerm(idx, lastTerm); ok {
+			if sc, ok := f.scoreTerm(idx, lastTerm, lastMask); ok {
 				baseSc := f.lastPrefixScores[k]
 				tot := baseSc + sc
 				matchedIdx = append(matchedIdx, idx)
@@ -542,8 +627,16 @@ func (f *paletteFilter) Filter(items []base.CommandItem, query string) []base.Co
 		}
 
 	case termsRefinePrevious(terms, f.lastTerms):
+		var tmBuf [8]uint64
+		termMasks := tmBuf[:0]
+		var unionMask uint64
+		for _, t := range terms {
+			m := stringCharMask(t)
+			termMasks = append(termMasks, m)
+			unionMask |= m
+		}
 		for _, idx := range f.lastMatched {
-			if sc, ok := f.score(idx, terms); ok {
+			if sc, ok := f.score(idx, terms, termMasks, unionMask); ok {
 				matchedIdx = append(matchedIdx, idx)
 				matchedSc = append(matchedSc, sc)
 				if useBucket {
@@ -553,8 +646,16 @@ func (f *paletteFilter) Filter(items []base.CommandItem, query string) []base.Co
 		}
 
 	default:
+		var tmBuf [8]uint64
+		termMasks := tmBuf[:0]
+		var unionMask uint64
+		for _, t := range terms {
+			m := stringCharMask(t)
+			termMasks = append(termMasks, m)
+			unionMask |= m
+		}
 		for idx := range items {
-			if sc, ok := f.score(idx, terms); ok {
+			if sc, ok := f.score(idx, terms, termMasks, unionMask); ok {
 				matchedIdx = append(matchedIdx, idx)
 				matchedSc = append(matchedSc, sc)
 				if useBucket {

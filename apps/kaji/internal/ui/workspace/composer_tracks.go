@@ -193,16 +193,18 @@ func twoDigits(n int) string {
 	return strconv.Itoa(n)
 }
 
-// subagentLabel names a provider subagent by its task, falling back to its type.
+// subagentLabel names a provider subagent by its task, falling back to its type; secondary is its type, unless that is the label, and the model it runs.
 func subagentLabel(s protocol.ProviderSubagent) (label, secondary string) {
 	label = strings.TrimSpace(s.Description)
-	secondary = strings.TrimSpace(s.Subtitle)
+	kind := strings.TrimSpace(s.Title)
+	model := strings.TrimSpace(s.Subtitle)
 	if label == "" {
-		label = strings.TrimSpace(s.Title)
-	} else if secondary == "" {
-		secondary = strings.TrimSpace(s.Title)
+		return kind, model
 	}
-	return label, secondary
+	if kind == "" || model == "" {
+		return label, kind + model
+	}
+	return label, kind + " · " + model
 }
 
 // trackPill is one compact pill in the composer track row.
@@ -947,7 +949,7 @@ func subagentTimelineRow(cx *core.Scope, item func() protocol.TimelineRow) core.
 				theme.Icon(toolIcon(item().Item.Detail), 13, colors.Muted),
 				core.Text{ContentFunc: func() string { return item().Item.ToolName }, Style: core.Style{FontSize: 12, FontWeight: core.FontWeightMedium}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
 				core.Text{ContentFunc: func() string { return toolSummary(item().Item.Detail) }, MaxLines: 1, Style: core.Style{FontSize: 11.5, FontFamily: ui.Mono, FlexGrow: 1, FlexShrink: core.Shrink(1)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }},
-				motion.Badge{TextFunc: func() string { return string(item().Item.ToolStatus) }},
+				theme.ToolStatusMark(cx, func() protocol.TimelineItem { return item().Item }),
 			},
 		}
 	default:

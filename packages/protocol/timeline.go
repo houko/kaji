@@ -28,7 +28,18 @@ const (
 	TimelinePromptCanceled TimelineItemType = "prompt_canceled"
 	// TimelineRestack records the verification of a restack when the session's restack turn ends; Restack holds it.
 	TimelineRestack TimelineItemType = "restack"
+	// TimelineTurnInterrupted closes a turn that ended before it was done, without an error of its own: Interrupted says why, TurnDurationMs how long it ran, and Text the same in English.
+	TimelineTurnInterrupted TimelineItemType = "turn_interrupted"
 )
+
+// Reasons of a TimelineTurnInterrupted row.
+const (
+	TurnInterruptedStopped    = "stopped"     // someone stopped it
+	TurnInterruptedDaemonExit = "daemon_exit" // the daemon went away in the middle of it
+)
+
+// TurnCutByExitText is the Text of a TurnInterruptedDaemonExit row, and the LastError of the agent whose turn it was. Clients recognize it to say it in the user's language.
+const TurnCutByExitText = "Kaji quit unexpectedly before this turn was done"
 
 // ToolCallStatus tracks the lifecycle of an individual tool invocation.
 type ToolCallStatus string
@@ -102,7 +113,9 @@ type TimelineItem struct {
 	// Stall details an ErrorCodeTurnStalled row.
 	Stall *TurnStall `json:"stall,omitempty"`
 	// Limit details an ErrorCodeTurnLimit row, or a warning notification row of a turn nearing its limit.
-	Limit        *TurnLimit `json:"limit,omitempty"`
+	Limit *TurnLimit `json:"limit,omitempty"`
+	// Retry details a warning notification row of a turn that is tried again after a passing failure.
+	Retry        *TurnRetry `json:"retry,omitempty"`
 	Severity     string     `json:"severity,omitempty"` // "info" | "warning" | "error"
 	FromProvider string     `json:"fromProvider,omitempty"`
 	ToProvider   string     `json:"toProvider,omitempty"`
@@ -132,6 +145,8 @@ type TimelineItem struct {
 	Cancel *PromptCancel `json:"cancel,omitempty"`
 	// Restack details a TimelineRestack row.
 	Restack *Restack `json:"restack,omitempty"`
+	// Interrupted is the reason of a TimelineTurnInterrupted row.
+	Interrupted string `json:"interrupted,omitempty"`
 }
 
 // TurnDiffStat summarizes what one session turn changed in its checkout, between its start and end checkpoints.

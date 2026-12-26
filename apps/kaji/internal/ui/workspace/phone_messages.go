@@ -329,6 +329,8 @@ func (t *phoneThread) message(cx *core.Scope, row func() protocol.TimelineRow) c
 		return t.event(cx, row)
 	case protocol.TimelinePromptCanceled:
 		return phoneNote(cx, lucide.MessageSquareX, colors.Faint, func() string { return promptCanceledText(cx, item()) })
+	case protocol.TimelineTurnInterrupted:
+		return PhoneTurnInterrupted(cx, item)
 	case protocol.TimelineVisual:
 		return t.visual(cx, first.Item)
 	case protocol.TimelineRestack:
@@ -448,7 +450,7 @@ func phoneBubble(cx *core.Scope, text func() string, above func(*core.Scope) cor
 func sentAttachment(cx *core.Scope, app *state.AppState, att protocol.SessionAttachment) core.Node {
 	colors := phone.ColorsOf(cx)
 	if att.Type == "image" {
-		return base.Button{TestID: "thread-image", LabelFunc: func() string { return att.Name }, OnPress: func(core.PressEvent) { app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "image:"+att.Path) }, StyleFunc: phone.Pressed(cx),
+		return base.Button{TestID: "thread-image", LabelFunc: func() string { return pictureName(cx, att) }, OnPress: func(core.PressEvent) { app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "image:"+att.Path) }, StyleFunc: phone.Pressed(cx),
 			Children: []core.Node{HostImage(cx, app, att, core.Style{Width: core.Pct(100), MinWidth: core.Pt(200), Height: core.Pt(150)}.Merge(phone.Rounded(phone.RadiusBox)), core.Cover)}}
 	}
 	icon, label, open := phone.Icon(lucide.Paperclip), cmp.Or(att.Name, path.Base(att.Path)), func() { app.OpenFileLink(att.Path) }
@@ -604,7 +606,14 @@ func (t *phoneThread) work(cx *core.Scope, item func() chatview.PhoneEntry) core
 			}}}}
 	}, Else: func(cx *core.Scope) core.Node {
 		text := func() string { return phoneWorkLabel(cx, chatview.Summarize(item().Steps)) }
-		return threadLine{TestID: "thread-steps", Icon: lucide.ListChecks, Tint: colors.Muted, Text: text, Value: func() string { return phoneSpan(cx, item().Elapsed) }, OnPress: open}
+		value := func() string {
+			failed, span := phoneWorkFailed(cx, item().Steps), phoneSpan(cx, item().Elapsed)
+			if failed == "" || span == "" {
+				return failed + span
+			}
+			return failed + " · " + span
+		}
+		return threadLine{TestID: "thread-steps", Icon: lucide.ListChecks, Tint: colors.Muted, Text: text, Value: value, OnPress: open}
 	}}
 }
 
@@ -625,7 +634,7 @@ func (t *phoneThread) answer(cx *core.Scope) core.Node {
 
 // WorkLine is the row of a session's work for a page that has no list of its steps: what they came to.
 func WorkLine(cx *core.Scope, id string, steps func() []protocol.TimelineRow) core.Node {
-	return threadLine{TestID: id, Icon: lucide.ListChecks, Tint: phone.ColorsOf(cx).Muted, Text: func() string { return phoneWorkLabel(cx, chatview.Summarize(steps())) }}
+	return threadLine{TestID: id, Icon: lucide.ListChecks, Tint: phone.ColorsOf(cx).Muted, Text: func() string { return phoneWorkLabel(cx, chatview.Summarize(steps())) }, Value: func() string { return phoneWorkFailed(cx, steps()) }}
 }
 
 // threadLine is a line of the transcript that opens something: an icon, what it is, a value and a chevron.
@@ -717,7 +726,15 @@ func (t *phoneThread) empty(cx *core.Scope) core.Node {
 	}}}
 }
 
-// phoneWorkLabel says what a turn's work came to by the two things that say most about it.
+// phoneWorkFailed says how many steps failed, or nothing. It belongs in the value of a line, which a narrow screen never cuts short.
+func phoneWorkFailed(cx *core.Scope, steps []protocol.TimelineRow) string {
+	if n := chatview.Summarize(steps).Failed; n > 0 {
+		return locales.ToolGroupFailed(cx, n)
+	}
+	return ""
+}
+
+// phoneWorkLabel says what a turn's work came to by the two things that say most about it, or by one where the line also says that steps failed.
 func phoneWorkLabel(cx *core.Scope, s chatview.Summary) string {
 	type count struct {
 		n   int
@@ -728,9 +745,13 @@ func phoneWorkLabel(cx *core.Scope, s chatview.Summary) string {
 	if edited.n == 0 {
 		counts[1], counts[2] = read, ran
 	}
+	most := 2
+	if s.Failed > 0 {
+		most = 1
+	}
 	var parts []string
 	for _, c := range counts {
-		if c.n > 0 && len(parts) < 2 {
+		if c.n > 0 && len(parts) < most {
 			parts = append(parts, c.say(cx, c.n))
 		}
 	}

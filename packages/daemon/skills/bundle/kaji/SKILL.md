@@ -73,6 +73,7 @@ Call `list_profiles` first and pick the profile whose `description` and `instruc
 kaji ls                                  # sessions
 kaji run --provider claude --cwd . "Task" # start a session and wait until its turn ends; --no-wait returns at once
 kaji run --profile "Code Reviewer" "Task" # start a session from a profile
+kaji control register PROJ-42 --provider claude "Task" # start a session for a task key once; the same key again answers with that session (needs a control center)
 kaji send <session-id> "Follow-up"
 kaji wait <session-id>
 kaji logs <session-id>
@@ -86,6 +87,7 @@ kaji workspace create --isolation worktree --new-branch feat/x --parent <workspa
 kaji worktree create --cwd . --branch feat/x --base main
 kaji profile ls
 kaji schedule ls
+kaji deploy targets | plan <target> | status <target> | releases <target> | logs <target> --since 10m   # apply, rollback and destroy are for a person
 kaji workflow ls | apply <file.yaml> | run <id> | runs | cancel <run-id> | approve <run-id> --choice <id>
 kaji skill status | install | uninstall
 ```
@@ -150,3 +152,4 @@ Workflows are YAML documents saved with `kaji workflow apply`. A linear workflow
 - Give every session a self-contained briefing: it starts with zero context.
 - Do not poll or `sleep`. End your turn and let the finish message wake you; see Waiting.
 - Do not stop, archive, or delete sessions you did not create unless the user asks.
+- `kaji deploy apply`, `rollback` and `destroy` are for a person and refuse inside a session. Do not get around that through another terminal or session. Show what `kaji deploy plan <target>` prints and ask the user to apply it in Kaji's Deploy tab or a terminal.
