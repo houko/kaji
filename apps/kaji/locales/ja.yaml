@@ -6468,6 +6468,16 @@ remoteDesktopTrackpad:
   message: "トラックパッド"
 remoteDesktopOptions:
   message: "画面のオプション"
+remoteDesktopClipTake:
+  message: "{host}からコピー"
+remoteDesktopClipGive:
+  message: "このクリップボードを{host}に送る"
+remoteDesktopClipTaken:
+  message: "コピーしました"
+remoteDesktopClipGiven:
+  message: "{host}のクリップボードに入れました。向こうでペーストしてください。"
+remoteDesktopClipEmpty:
+  message: "このクリップボードにはテキストも画像もありません"
 remoteDesktopSound:
   message: "サウンド"
 remoteDesktopSharp:

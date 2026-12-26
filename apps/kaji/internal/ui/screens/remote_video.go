@@ -25,12 +25,17 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 	th := core.Untracked(cx, cx.Theme).Clone()
 	th.Light.Colors[remoteAround], th.Dark.Colors[remoteAround] = remoteLight.Background, remoteDark.Background
 	cx.SetTheme(th)
+	// A phone's clipboard is not the computer's to replace: what is copied there waits until the user takes it.
+	byHand := cx.Env().OS() == core.OSIOS
+	var onClipboard func(remote.ClipboardContent)
+	if byHand {
+		onClipboard = func(c remote.ClipboardContent) { rd.HostCopied(state.RemoteClip{Text: c.Text, PNG: c.PNG}) }
+	}
 	return remote.SessionView{
-		TestID: "remote-desktop-video",
-		Dial:   rd.VideoDialer(),
-		Style:  core.Style{FlexGrow: 1, Overflow: core.Hidden, CornerRadius: 10, Background: core.ThemeColor(remoteAround)},
-		// A phone's clipboard is not the computer's to replace.
-		NoClipboard:      cx.Env().OS() == core.OSIOS,
+		TestID:           "remote-desktop-video",
+		Dial:             rd.VideoDialer(),
+		Style:            core.Style{FlexGrow: 1, Overflow: core.Hidden, CornerRadius: 10, Background: core.ThemeColor(remoteAround)},
+		OnClipboard:      onClipboard,
 		OneFingerScrolls: func() bool { return touch && rd.Touch.Get() == state.RemoteTouchScroll },
 		Trackpad:         func() bool { return touch && rd.Touch.Get() == state.RemoteTouchPad },
 		Muted:            rd.Muted.Get,
@@ -51,14 +56,21 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 				rd.HasSound.Set(session.HasAudio())
 				rd.CanSharp.Set(session.CanPreferSharp())
 				rd.CanPrivate.Set(session.CanPrivacyScreen())
+				var give func(state.RemoteClip) error
+				if byHand && session.SendsClipboard() {
+					give = func(c state.RemoteClip) error {
+						return session.SendClipboard(remote.ClipboardContent{Text: c.Text, PNG: c.PNG})
+					}
+				}
 				rd.VideoConnected(state.VideoSession{
 					Select: func(id string) {
 						if err := session.SelectDisplay(id); err != nil {
 							app.NotifyError(err.Error())
 						}
 					},
-					Input:   func(in protocol.RemoteDesktopInput) { sendRemoteVideoKeys(session, in) },
-					Picture: session.Picture,
+					Input:    func(in protocol.RemoteDesktopInput) { sendRemoteVideoKeys(session, in) },
+					Picture:  session.Picture,
+					GiveClip: give,
 				})
 			case remote.SessionEnded:
 				rd.VideoEnded()

@@ -143,4 +143,6 @@ type VideoSession struct {
 	Input  func(protocol.RemoteDesktopInput)
 	// Picture is a copy of the last picture, also after the session ended; nil before the first.
 	Picture func() *image.RGBA
+	// GiveClip puts content on the host's clipboard, nil where the clipboards are kept in step or apart.
+	GiveClip func(RemoteClip) error
 }

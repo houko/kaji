@@ -86,6 +86,10 @@ type RemoteDesktopState struct {
 	// Muted leaves the host's sound unplayed here; HasSound says that the video session has any.
 	Muted    *core.Persisted[bool]
 	HasSound *core.Signal[bool]
+	// CanClip says that the clipboards are apart and copied between by hand, HostClip is what was copied last at the host, and ClipOffer offers it for a moment.
+	CanClip   *core.Signal[bool]
+	HostClip  *core.Signal[*RemoteClip]
+	ClipOffer *core.Signal[bool]
 	// Private asks the host to cover its own displays while this view is open, and PrivateState is what came of it. CanPrivate says that the video session's host takes the wish, though its system may have no cover.
 	Private      *core.Signal[bool]
 	PrivateState *core.Signal[RemotePrivacy]
@@ -105,6 +109,10 @@ type RemoteDesktopState struct {
 	// streamHost is the host the last stream was started on.
 	streamHost string
 	resume     *remoteResume
+	// giveClip puts content on the host's clipboard, clipSince is when the session began, and stopClipOffer ends ClipOffer early.
+	giveClip      func(RemoteClip) error
+	clipSince     time.Time
+	stopClipOffer func() bool
 
 	videoClient *client.Client
 	// videoFailed is the connection whose last video session did not start.
@@ -150,6 +158,9 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 		CanSharp:      core.NewSignal(cx, false),
 		Muted:         core.NewPersisted(cx, "kaji.remoteDesktopMuted", false, core.PersistOptions{}),
 		HasSound:      core.NewSignal(cx, false),
+		CanClip:       core.NewSignal(cx, false),
+		HostClip:      core.NewSignal(cx, (*RemoteClip)(nil)),
+		ClipOffer:     core.NewSignal(cx, false),
 		Private:       core.NewSignal(cx, false),
 		PrivateState:  core.NewSignal(cx, RemoteVisible),
 		CanPrivate:    core.NewSignal(cx, false),
