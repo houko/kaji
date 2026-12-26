@@ -7598,8 +7598,6 @@ dockIconIris:
   message: "Iris"
 dockIconMidnight:
   message: "Midnight"
-dockIconClassic:
-  message: "Classic"
 studioTurnCeiling:
   message: "Turn ceiling"
 studioTurnCeilingHint:

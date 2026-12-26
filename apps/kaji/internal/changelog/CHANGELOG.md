@@ -5,6 +5,7 @@
 Agents you manage are now called sessions.
 
 - The control center and the event webhook also push when a pull request gets a conflict and when a `kaji rollout` is done or failed, report a low disk at once and a pull request within seconds of the end of the turn that changed it, keep events for a receiver that is away and over a restart of the daemon, and `kaji control test` sends a sample to check the receiver.
+- Kaji shows its current winged K everywhere in the phone and desktop apps, also as the app icon on Windows and Linux and in the tray; the old "Classic" Dock icon is gone.
 - On a Mac, `kaji ui screenshot` needs no Screen Recording permission any more, also over SSH and after updates, and the other `kaji ui` commands ask once for Kaji itself instead of for the command.
 - Cloud nodes at AWS and Google Cloud come with Claude Code, Codex, Antigravity and the tools of the project's language, signed in through EveryAPI with a token that belongs to the node alone and ends with it.
 - Phones, browsers and other computers connect to Kaji over the network once they are paired or with its password, so pair a device again if it is refused; `kaji host add` now takes the sign-in from a pairing link.

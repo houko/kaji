@@ -7468,8 +7468,6 @@ dockIconIris:
   message: "藤色"
 dockIconMidnight:
   message: "夜空"
-dockIconClassic:
-  message: "従来"
 studioTurnCeiling:
   message: "ターン上限"
 studioTurnCeilingHint:
