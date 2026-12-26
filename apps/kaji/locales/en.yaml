@@ -2773,6 +2773,12 @@ terminalSplitRight:
   message: Split right
 terminalSplitDown:
   message: Split down
+terminalCloseTitle:
+  message: "Close terminal?"
+terminalCloseRunning:
+  message: "A program is still running. Closing the terminal ends it."
+terminalCloseRunningNamed:
+  message: "Still running: {names}. Closing the terminal ends it."
 terminalClosePane:
   message: Close pane
 terminalSwapNext:
