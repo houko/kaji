@@ -151,7 +151,7 @@ func TestPlacementKeepsWorkHereThatOthersCannotDo(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 	defer cancel()
 	here, there, _ := newPlacedHosts(t, ctx, 8)
-	here.cpu.Store(75)
+	here.cpu.Store(70)
 	here.conn.placer.Refresh(ctx)
 	local := func(name string, req protocol.CreateWorkspaceRequest) {
 		t.Helper()
@@ -409,7 +409,7 @@ func TestPlacementFollowsLabelsAndTaints(t *testing.T) {
 	defer cancel()
 	here, there, link := newPlacedHosts(t, ctx, 8)
 	// This host is always the less loaded one.
-	there.cpu.Store(70)
+	there.cpu.Store(40)
 	here.setPlacement(t, ctx, func(c *protocol.PlacementConfig) { c.Taints = []string{"team=web"} })
 	there.setPlacement(t, ctx, func(c *protocol.PlacementConfig) { c.Labels = map[string]string{"gpu": "yes"} })
 	here.conn.placer.Refresh(ctx)
@@ -498,7 +498,7 @@ func TestPlacementWaitsForAFullHostThatMatches(t *testing.T) {
 	req.Placement.NodeSelector = map[string]string{"gpu": "yes"}
 	start := time.Now()
 	_, err := here.placeWorkspace(ctx, nil, req)
-	if err == nil || !strings.Contains(err.Error(), "no host has room") || !strings.Contains(err.Error(), "Build Server: CPU is over its cap") || !strings.Contains(err.Error(), "lacks the label gpu=yes") {
+	if err == nil || !strings.Contains(err.Error(), "no host has room") || !strings.Contains(err.Error(), "Build Server: CPU is 100% used") || !strings.Contains(err.Error(), "lacks the label gpu=yes") {
 		t.Errorf("refused with %v", err)
 	}
 	if waited := time.Since(start); waited < placementBusyWait {

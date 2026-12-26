@@ -978,6 +978,7 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 									NewValue:              newVal,
 									LanguageFunc:          lang,
 									UnifiedFunc:           app.DiffUnified.Get,
+									SoftWrapFunc:          app.DiffReview.WrapLines.Get,
 									Selectable:            true,
 									FontFamily:            app.CodeFamily(),
 									FontSize:              size,

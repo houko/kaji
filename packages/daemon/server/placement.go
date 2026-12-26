@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"time"
@@ -108,10 +109,19 @@ func (d *Daemon) loadReading(ctx context.Context) placement.Reading {
 	if d.agentWorkers != nil {
 		r.Workers = d.agentWorkers.Count()
 	}
+	_, err := exec.LookPath("git")
+	r.NoGit, r.NoAgents = err != nil, !d.anyAgentReady(ctx)
 	return r
 }
 
-// placementFromClient reads the placement config out of a daemon config that a client sent. A client that predates it, or its labels and taints, leaves those out, which must not change them, while a cap the client leaves out is at its default.
+// anyAgentReady reports whether a session could start with some provider. One that is still being looked at counts, so that a daemon that just started does not turn work away.
+func (d *Daemon) anyAgentReady(ctx context.Context) bool {
+	return slices.ContainsFunc(d.providers.Snapshots(ctx), func(p protocol.ProviderSnapshotEntry) bool {
+		return p.Enabled && (p.Status == protocol.ProviderStatusReady || p.Status == protocol.ProviderStatusLoading)
+	})
+}
+
+// placementFromClient reads the placement config out of a daemon config that a client sent. A client that predates it, or its labels, taints and session estimates, leaves those out, which must not change them, while a cap the client leaves out is at its default.
 func placementFromClient(data json.RawMessage, current protocol.PlacementConfig) (protocol.PlacementConfig, error) {
 	var sent struct {
 		Placement json.RawMessage `json:"placement"`
@@ -120,7 +130,7 @@ func placementFromClient(data json.RawMessage, current protocol.PlacementConfig)
 		return current, err
 	}
 	// The current config shares its memory with everyone who reads it, so nothing is decoded into it.
-	next := protocol.PlacementConfig{Labels: maps.Clone(current.Labels), Taints: slices.Clone(current.Taints)}
+	next := protocol.PlacementConfig{Labels: maps.Clone(current.Labels), Taints: slices.Clone(current.Taints), SessionCores: current.SessionCores, SessionMemoryGB: current.SessionMemoryGB, SessionDiskGB: current.SessionDiskGB}
 	var lists struct {
 		Labels json.RawMessage `json:"labels"`
 		Taints json.RawMessage `json:"taints"`
@@ -441,7 +451,7 @@ func (d *Daemon) forwardWorkspace(ctx context.Context, req protocol.CreateWorksp
 // lasting reports whether a refusal is about the work itself, which waiting does not change.
 func lasting(reason string) bool {
 	switch reason {
-	case protocol.PlacementNoProject, protocol.PlacementNoProvider, protocol.PlacementOtherBase, protocol.PlacementLabels, protocol.PlacementTaint:
+	case protocol.PlacementNoProject, protocol.PlacementNoProvider, protocol.PlacementNoAgents, protocol.PlacementNoGit, protocol.PlacementOtherBase, protocol.PlacementLabels, protocol.PlacementTaint:
 		return true
 	}
 	return false
@@ -477,38 +487,5 @@ func noHostError(st protocol.PlacementStatus, refused map[string]string, noClone
 }
 
 func placementReason(reason string, load *protocol.HostLoad, rules protocol.HostRules) string {
-	var caps protocol.PlacementConfig
-	if load != nil {
-		caps = load.Caps
-	}
-	_, detail := rules.Mismatch(caps.Labels, caps.Taints)
-	switch reason {
-	case protocol.PlacementLabels:
-		return "lacks the label " + detail
-	case protocol.PlacementTaint:
-		return "has the taint " + detail + ", which the work does not tolerate"
-	case protocol.PlacementOff:
-		return "takes no automatic work"
-	case protocol.PlacementDraining:
-		return "its daemon is being replaced"
-	case protocol.PlacementSessions:
-		return fmt.Sprintf("runs %d sessions, its cap", caps.MaxSessions)
-	case protocol.PlacementCPU:
-		return fmt.Sprintf("CPU is over its cap of %d%%", caps.MaxCPUPercent)
-	case protocol.PlacementMemory:
-		return fmt.Sprintf("memory is over its cap of %d%%", caps.MaxMemoryPercent)
-	case protocol.PlacementDisk:
-		return fmt.Sprintf("less than %d GB of disk space is free", caps.MinFreeDiskGB)
-	case protocol.PlacementOffline:
-		return "offline"
-	case protocol.PlacementOutdated:
-		return "its daemon is too old"
-	case protocol.PlacementNoProject:
-		return "does not have the project"
-	case protocol.PlacementNoProvider:
-		return "the provider is not ready"
-	case protocol.PlacementOtherBase:
-		return "the base branch is at another commit there, for example because commits were not pushed"
-	}
-	return "did not answer"
+	return protocol.PlacementReasonText(reason, load, rules)
 }

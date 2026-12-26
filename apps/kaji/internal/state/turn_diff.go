@@ -175,6 +175,8 @@ type DiffReviewState struct {
 	of protocol.CheckoutDiffRequest
 	// HideTests leaves test files out of the tree and the stacked diffs.
 	HideTests *core.Persisted[bool]
+	// WrapLines wraps the long lines of the desktop's diffs and file editor instead of scrolling them sideways.
+	WrapLines *core.Persisted[bool]
 	// Turns are the selected session's turns with checkpoints, newest first.
 	Turns *core.Memo[[]TurnDiff]
 	// Order is how the pane stacks the files: DiffOrderTree or DiffOrderImportance.
@@ -205,6 +207,7 @@ func newDiffReviewState(cx *core.Scope, s *AppState) *DiffReviewState {
 		Loading:   core.NewSignal(cx, false),
 		drafts:    core.NewSignalFunc(cx, map[string]protocol.ReviewNote{}, nil),
 		HideTests: core.NewPersisted(cx, "kaji.diffHideTests", false, core.PersistOptions{}),
+		WrapLines: core.NewPersisted(cx, "kaji.wrapLongLines", false, core.PersistOptions{}),
 		collapsed: core.NewPersisted(cx, "kaji.diffCollapsed", map[string]DiffCollapsedScope{}, core.PersistOptions{}),
 		viewed:    core.NewPersisted(cx, "kaji.diffViewed", map[string]DiffViewedMark{}, core.PersistOptions{}),
 		Order:     core.NewPersisted(cx, "kaji.diffFileOrder", DiffOrderTree, core.PersistOptions{}),

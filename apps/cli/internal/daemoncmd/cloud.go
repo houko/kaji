@@ -232,7 +232,8 @@ func (f *cloudSpecFlags) bind(cmd *cobra.Command) {
 	fs.IntVar(&f.spec.DiskGB, "disk", 0, "Disk size in GB (default 40)")
 	fs.StringVar(&f.spec.Subnet, "subnet", "", "Subnet of your account; for tencent VPC/SUBNET")
 	fs.StringVar(&f.spec.SecurityGroup, "security-group", "", "Security group that allows SSH from the daemon; for gcp a network tag")
-	fs.StringVar(&f.spec.Image, "image", "", "Image layer to start from: a name in cloud.<provider>.images of config.yaml, or ubuntu")
+	fs.StringVar(&f.spec.Image, "image", "", "Image layer to start from: base, go, node, rust, python, a name in cloud.<provider>.images of config.yaml, or ubuntu for plain Ubuntu (default: chosen by the project)")
+	fs.StringVar(&f.spec.Project, "project", "", "Project that the node is for, by ID, name or folder; its kaji.yaml and language choose the image (default: the project of --repo)")
 	fs.StringVar(&f.idle, "idle", "", "Destroy the node after this long without work, such as 45m, or never (default 30m)")
 	fs.StringVar(&f.spec.Repo, "repo", "", "Repository to clone on the node, so that work for it can be placed there")
 	fs.StringVar(&f.setupFile, "setup", "", "Shell script to run on the node first, for example to install and sign in agent CLIs")
@@ -277,7 +278,14 @@ func printCloudQuote(q protocol.CloudQuote) {
 	fmt.Printf("quote:    %s, valid until %s\n", q.ID, q.ExpiresAt.Local().Format(time.TimeOnly))
 	fmt.Printf("machine:  %s %s (%s), %d GB disk, %s\n", q.Spec.Provider, q.Spec.InstanceType, q.Arch, q.Spec.DiskGB, place)
 	if q.Spec.Image != "" {
-		fmt.Printf("image:    %s\n", q.Spec.Image)
+		image := q.Spec.Image
+		if q.ImageNote != "" {
+			image += ", " + q.ImageNote
+		}
+		fmt.Printf("image:    %s\n", image)
+	}
+	if q.EveryAPIQuotaUSD > 0 {
+		fmt.Printf("everyapi: a token of its own that may spend %s, revoked with the node\n", formatUSD(q.EveryAPIQuotaUSD))
 	}
 	fmt.Printf("price:    %s\n", formatCloudPrice(q.Price))
 	if q.Price.Note != "" {
@@ -392,7 +400,7 @@ func newCloudCreateCmd() *cobra.Command {
 
 The command shows the price and asks. Without a terminal, --max-hourly accepts any price up to a limit.
 
-A node starts without agent CLIs, sign-ins and projects, and placement gives it work only when it has what the work needs: use --setup and --repo.`,
+At aws and gcp a node has Claude Code, Codex and Antigravity, signed in through EveryAPI with a token of its own, and the tools of the project's language; use --image to choose. Elsewhere it is plain Ubuntu unless you name an image. Placement gives it work only when it has what the work needs: --repo clones a repository, --setup runs a script of yours.`,
 		Example: "  kaji cloud create aws --repo git@github.com:acme/app.git --setup setup.sh\n  kaji cloud create gcp --type e2-standard-4 --idle 1h --max-hourly \"0.20 USD\"",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {

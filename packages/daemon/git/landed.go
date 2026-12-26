@@ -5,6 +5,7 @@ package git
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -24,6 +25,29 @@ func (s *Service) LandedIn(ctx context.Context, cwd, rev, base string) bool {
 		}
 	}
 	return false
+}
+
+// UnpublishedCommits counts the commits on HEAD that no remote has, those on the local base branch included, unless their work landed in origin's copy of base. A repository without remote branches has 0, as nothing in it is meant to be pushed.
+func (s *Service) UnpublishedCommits(ctx context.Context, cwd, base string) (int, error) {
+	remotes, err := runGit(ctx, cwd, "for-each-ref", "--count=1", "--format=%(refname)", "refs/remotes")
+	if err != nil || strings.TrimSpace(remotes) == "" {
+		return 0, err
+	}
+	out, err := runGit(ctx, cwd, "--no-optional-locks", "rev-list", "--count", "HEAD", "--not", "--remotes")
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(out))
+	if err != nil || n == 0 {
+		return 0, err
+	}
+	if base = strings.TrimSpace(base); base == "" {
+		base = s.DefaultBranch(ctx, cwd)
+	}
+	if ref := "refs/remotes/origin/" + base; base != "" && s.resolvesToCommit(ctx, cwd, ref) && mergesToNothing(ctx, cwd, ref, "HEAD") {
+		return 0, nil
+	}
+	return n, nil
 }
 
 // mergesToNothing reports whether merging rev into base leaves base's tree as it is although rev changed something since they parted. Commits whose changes cancel out would merge to nothing as well, but nothing of them ever reached base.

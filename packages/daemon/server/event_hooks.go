@@ -206,7 +206,18 @@ func (h *eventHooks) stopIdleLocked(sessionID string) {
 }
 
 func hookSessionBase(a protocol.SessionSnapshot) protocol.HookSession {
-	return protocol.HookSession{ID: a.ID, Title: a.Title, WorkspaceID: a.WorkspaceID, ParentSessionID: a.ParentSessionID, Provider: a.Provider, Model: a.Model}
+	return protocol.HookSession{ID: a.ID, Title: a.Title, WorkspaceID: a.WorkspaceID, ParentSessionID: a.ParentSessionID, Provider: a.Provider, Model: a.Model, Kept: keptOf(a)}
+}
+
+func keptOf(a protocol.SessionSnapshot) *protocol.SessionKept {
+	if a.Finish == nil || a.Archived {
+		return nil
+	}
+	return a.Finish.Kept
+}
+
+func sameKept(a, b *protocol.SessionKept) bool {
+	return a == b || a != nil && b != nil && *a == *b
 }
 
 func (d *Daemon) controlSession(a protocol.SessionSnapshot) protocol.ControlSession {
@@ -224,7 +235,7 @@ func (h *eventHooks) turnSettled(ev session.TurnSettled) {
 	h.publish(protocol.HookEvent{Type: typ, Session: new(h.d.hookSession(ev.Session)), Turn: turn})
 }
 
-// sessionChanged reports the session's state when it is another than the last reported one. A session that turned idle is reported once it stayed so for eventHookIdleDelay (settled).
+// sessionChanged reports the session's state when it is another than the last reported one. A session that came to rest is reported once it stayed so for eventHookIdleDelay (settled).
 func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -235,7 +246,8 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 	}
 	last, known := h.sessions[sessionID]
 	prev, state := last.State, protocol.SessionHookState(snap)
-	if known && state == protocol.HookStateIdle && state != prev && !settled {
+	rests := state == protocol.HookStateDone || state == protocol.HookStateWaitingInput
+	if known && rests && state != prev && !settled {
 		if h.idle[sessionID] == nil {
 			h.idle[sessionID] = time.AfterFunc(eventHookIdleDelay, func() { h.sessionChanged(sessionID, true) })
 		}
@@ -246,8 +258,8 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 	next.State = state
 	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &next.HookSession, State: state, PreviousState: prev, NeedsInputSince: next.NeedsInputSince}
 	if state == prev {
-		// One request was answered and another is open: only a control center, which counts how long that one waits, has to know.
-		if state == protocol.HookStateNeedsInput && !sameTime(next.NeedsInputSince, last.NeedsInputSince) {
+		// Only control centers show why a finished session is kept, and count how long the oldest open request waits.
+		if !sameKept(next.Kept, last.Kept) || state == protocol.HookStateNeedsInput && !sameTime(next.NeedsInputSince, last.NeedsInputSince) {
 			h.sessions[sessionID] = next
 			h.record(ev, false)
 		}
@@ -255,8 +267,7 @@ func (h *eventHooks) sessionChanged(sessionID string, settled bool) {
 	}
 	h.sessions[sessionID] = next
 	h.publish(ev)
-	// A new session that waits for its first message did not become idle.
-	if known && state == protocol.HookStateIdle {
+	if known && state == protocol.HookStateDone {
 		ev.Type = protocol.HookSessionIdle
 		h.publish(ev)
 	}

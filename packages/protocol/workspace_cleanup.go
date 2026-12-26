@@ -213,7 +213,9 @@ const (
 	KeepOpenPR          WorkspaceCleanupKeepCause = "open_pr"
 	KeepUncommitted     WorkspaceCleanupKeepCause = "uncommitted"
 	KeepUnpushed        WorkspaceCleanupKeepCause = "unpushed"
-	KeepLocalFiles      WorkspaceCleanupKeepCause = "local_files"
+	// KeepUnmerged is a branch whose work is on a remote but not in its base branch. It keeps a finished session, not a workspace.
+	KeepUnmerged   WorkspaceCleanupKeepCause = "unmerged"
+	KeepLocalFiles WorkspaceCleanupKeepCause = "local_files"
 	// KeepNestedRepository is a repository in a gitignored folder of the worktree with work that is nowhere else, or that could not be checked. It counts at every KeepWhen level.
 	KeepNestedRepository WorkspaceCleanupKeepCause = "nested_repository"
 	KeepGitUnknown       WorkspaceCleanupKeepCause = "git_unknown"

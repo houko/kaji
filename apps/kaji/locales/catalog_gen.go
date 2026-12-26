@@ -3108,6 +3108,7 @@ const (
 	textDiffCheckpointMissing
 	textDiffSharedWorktree
 	textDiffHideTests
+	textWrapLongLines
 	textDiffFileOrder
 	textDiffOrderTree
 	textDiffOrderImportance
@@ -4195,6 +4196,10 @@ const (
 	textRemoteDesktopDrag
 	textRemoteDesktopOptions
 	textRemoteDesktopSharp
+	textRemoteDesktopPrivate
+	textRemoteDesktopPrivateFailed
+	textRemoteDesktopPrivateLifted
+	textRemoteDesktopVisibleAgain
 	textRemoteDesktopFit
 	textRemoteDesktopKeyboard
 	textRemoteDesktopDismiss
@@ -5395,6 +5400,8 @@ const (
 	textPlacementRestarting
 	textPlacementNoLabel
 	textPlacementSilent
+	textPlacementNoAgents
+	textPlacementNoGit
 	textPlacementOutdated
 	textPlacementNotLinked
 	textNodeUpdateText
@@ -7077,6 +7084,7 @@ var keyOfText = [numTexts]string{
 	"diffCheckpointMissing",
 	"diffSharedWorktree",
 	"diffHideTests",
+	"wrapLongLines",
 	"diffFileOrder",
 	"diffOrderTree",
 	"diffOrderImportance",
@@ -8164,6 +8172,10 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopDrag",
 	"remoteDesktopOptions",
 	"remoteDesktopSharp",
+	"remoteDesktopPrivate",
+	"remoteDesktopPrivateFailed",
+	"remoteDesktopPrivateLifted",
+	"remoteDesktopVisibleAgain",
 	"remoteDesktopFit",
 	"remoteDesktopKeyboard",
 	"remoteDesktopDismiss",
@@ -9364,6 +9376,8 @@ var keyOfText = [numTexts]string{
 	"placementRestarting",
 	"placementNoLabel",
 	"placementSilent",
+	"placementNoAgents",
+	"placementNoGit",
 	"placementOutdated",
 	"placementNotLinked",
 	"nodeUpdateText",
@@ -11044,6 +11058,7 @@ No session turn with a checkpoint yet
 This turn's checkpoint is no longer in the repository
 Shared worktree: other sessions ran here during this turn, so their edits are included
 Hide tests
+Wrap long lines
 File order
 Order: tree
 Order: importance
@@ -12131,6 +12146,10 @@ Scroll
 Drag
 Picture options
 Stay sharp on a slow connection
+Hide the screen at the computer
+That computer can't hide its screen.
+Someone at the computer made its screen visible again.
+The computer's screen is visible again.
 Fit the window in front to this screen
 Keyboard
 Dismiss
@@ -13331,6 +13350,8 @@ No automatic tasks: turned off
 No automatic tasks: restarting
 No automatic tasks: lacks a label the task needs
 No automatic tasks: no answer
+No automatic tasks: no agent is ready; install one or sign in
+No automatic tasks: git is not installed
 No automatic tasks: its daemon needs an update
 No automatic tasks: not linked to the current computer
 Kaji looks for the newest release, and the load balancer moves all work to it. Sessions, terminals and scripts go on, and open connections reconnect.
@@ -15011,6 +15032,7 @@ Ship のメイン操作を実行
 このターンのチェックポイントはリポジトリにもうありません
 共有ワークツリー: このターン中に他のセッションもここで実行されたため、その変更も含まれます
 テストを隠す
+長い行を折り返す
 ファイルの順序
 順序: ツリー
 順序: 重要度
@@ -16098,6 +16120,10 @@ URL をコピー
 ドラッグ
 画面のオプション
 回線が遅くても鮮明さを保つ
+相手のコンピュータの画面を隠す
+相手のコンピュータは画面を隠せません。
+コンピュータの前にいる人が画面を再び表示しました。
+相手のコンピュータの画面が再び見えるようになりました。
 手前のウインドウをこの画面に合わせる
 キーボード
 閉じる
@@ -17298,6 +17324,8 @@ CPU
 自動タスクなし：再起動中
 自動タスクなし：タスクに必要なラベルがありません
 自動タスクなし：応答なし
+自動タスクなし：使えるエージェントなし。インストールかログインが必要
+自動タスクなし：git が未インストール
 自動タスクなし：デーモンの更新が必要
 自動タスクなし：現在のコンピュータと未接続
 Kaji が最新のリリースを確認し、ロードバランサーがすべての作業をそこへ移します。セッション、ターミナル、スクリプトは動き続け、接続はつなぎ直されます。
@@ -18978,6 +19006,7 @@ HEAD 处于分离状态
 该轮次的检查点已不在仓库中
 共享 worktree：本轮期间其他会话也在此运行，其改动也包含在内
 隐藏测试
+长行自动换行
 文件顺序
 顺序：目录树
 顺序：重要性
@@ -20065,6 +20094,10 @@ Webhook 地址
 拖拽
 画面选项
 网络慢时保持清晰
+遮住那台电脑的屏幕
+那台电脑无法遮住自己的屏幕。
+有人在那台电脑前取消了遮挡。
+那台电脑的屏幕已恢复显示。
 让最前面的窗口适应这块屏幕
 键盘
 关闭提示
@@ -21265,6 +21298,8 @@ CPU
 不接收自动任务：正在重启
 不接收自动任务：缺少任务需要的标签
 不接收自动任务：没有响应
+不接收自动任务：没有可用的智能体，请安装或登录
+不接收自动任务：未安装 git
 不接收自动任务：守护进程需要更新
 不接收自动任务：未与当前电脑连接
 Kaji 会查找最新版本，负载均衡器会把所有工作转到该版本。会话、终端和脚本继续运行，已有连接会重新连接。
@@ -49255,6 +49290,13 @@ func DiffHideTests(cx *core.Scope) string { return textFor(cx, textDiffHideTests
 // DiffHideTests is the package's DiffHideTests in the language of msgs.
 func (msgs Messages) DiffHideTests() string { return msgs.text(textDiffHideTests) }
 
+// WrapLongLines says "Wrap long lines"
+// in the language the app shows under cx.
+func WrapLongLines(cx *core.Scope) string { return textFor(cx, textWrapLongLines) }
+
+// WrapLongLines is the package's WrapLongLines in the language of msgs.
+func (msgs Messages) WrapLongLines() string { return msgs.text(textWrapLongLines) }
+
 // DiffFileOrder says "File order"
 // in the language the app shows under cx.
 func DiffFileOrder(cx *core.Scope) string { return textFor(cx, textDiffFileOrder) }
@@ -69098,6 +69140,46 @@ func RemoteDesktopSharp(cx *core.Scope) string { return textFor(cx, textRemoteDe
 // RemoteDesktopSharp is the package's RemoteDesktopSharp in the language of msgs.
 func (msgs Messages) RemoteDesktopSharp() string { return msgs.text(textRemoteDesktopSharp) }
 
+// RemoteDesktopPrivate says "Hide the screen at the computer"
+// in the language the app shows under cx.
+func RemoteDesktopPrivate(cx *core.Scope) string { return textFor(cx, textRemoteDesktopPrivate) }
+
+// RemoteDesktopPrivate is the package's RemoteDesktopPrivate in the language of msgs.
+func (msgs Messages) RemoteDesktopPrivate() string { return msgs.text(textRemoteDesktopPrivate) }
+
+// RemoteDesktopPrivateFailed says "That computer can't hide its screen."
+// in the language the app shows under cx.
+func RemoteDesktopPrivateFailed(cx *core.Scope) string {
+	return textFor(cx, textRemoteDesktopPrivateFailed)
+}
+
+// RemoteDesktopPrivateFailed is the package's RemoteDesktopPrivateFailed in the language of msgs.
+func (msgs Messages) RemoteDesktopPrivateFailed() string {
+	return msgs.text(textRemoteDesktopPrivateFailed)
+}
+
+// RemoteDesktopPrivateLifted says "Someone at the computer made its screen visible again."
+// in the language the app shows under cx.
+func RemoteDesktopPrivateLifted(cx *core.Scope) string {
+	return textFor(cx, textRemoteDesktopPrivateLifted)
+}
+
+// RemoteDesktopPrivateLifted is the package's RemoteDesktopPrivateLifted in the language of msgs.
+func (msgs Messages) RemoteDesktopPrivateLifted() string {
+	return msgs.text(textRemoteDesktopPrivateLifted)
+}
+
+// RemoteDesktopVisibleAgain says "The computer's screen is visible again."
+// in the language the app shows under cx.
+func RemoteDesktopVisibleAgain(cx *core.Scope) string {
+	return textFor(cx, textRemoteDesktopVisibleAgain)
+}
+
+// RemoteDesktopVisibleAgain is the package's RemoteDesktopVisibleAgain in the language of msgs.
+func (msgs Messages) RemoteDesktopVisibleAgain() string {
+	return msgs.text(textRemoteDesktopVisibleAgain)
+}
+
 // RemoteDesktopFit says "Fit the window in front to this screen"
 // in the language the app shows under cx.
 func RemoteDesktopFit(cx *core.Scope) string { return textFor(cx, textRemoteDesktopFit) }
@@ -84837,7 +84919,7 @@ func (msgs Messages) PlacementFull(max_ string) string {
 	}
 }
 
-// PlacementCPU says "No automatic tasks: CPU is over {limit}"
+// PlacementCPU says "No automatic tasks: no CPU left below {limit}"
 // in the language the app shows under cx.
 func PlacementCPU(cx *core.Scope, limit string) string { return For(cx).PlacementCPU(limit) }
 
@@ -84873,16 +84955,16 @@ func (msgs Messages) PlacementCPU(limit string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "No automatic tasks: CPU is over " + msgs.arg(limit)
+			return "No automatic tasks: no CPU left below " + msgs.arg(limit)
 		case "ja":
-			return "自動タスクなし：CPU が " + limit + " 超"
+			return "自動タスクなし：CPU に上限 " + limit + " までの余裕なし"
 		case "zh-Hans":
-			return "不接收自动任务：CPU 超过 " + limit
+			return "不接收自动任务：CPU 在上限 " + limit + " 内已无余量"
 		}
 	}
 }
 
-// PlacementMemory says "No automatic tasks: memory is over {limit}"
+// PlacementMemory says "No automatic tasks: no memory left below {limit}"
 // in the language the app shows under cx.
 func PlacementMemory(cx *core.Scope, limit string) string { return For(cx).PlacementMemory(limit) }
 
@@ -84918,16 +85000,16 @@ func (msgs Messages) PlacementMemory(limit string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "No automatic tasks: memory is over " + msgs.arg(limit)
+			return "No automatic tasks: no memory left below " + msgs.arg(limit)
 		case "ja":
-			return "自動タスクなし：メモリが " + limit + " 超"
+			return "自動タスクなし：メモリに上限 " + limit + " までの余裕なし"
 		case "zh-Hans":
-			return "不接收自动任务：内存超过 " + limit
+			return "不接收自动任务：内存在上限 " + limit + " 内已无余量"
 		}
 	}
 }
 
-// PlacementDisk says "No automatic tasks: less than {size} of disk free"
+// PlacementDisk says "No automatic tasks: too little disk space, {size} must stay free"
 // in the language the app shows under cx.
 func PlacementDisk(cx *core.Scope, size string) string { return For(cx).PlacementDisk(size) }
 
@@ -84963,11 +85045,11 @@ func (msgs Messages) PlacementDisk(size string) string {
 		}
 		switch lang {
 		case "", "en":
-			return "No automatic tasks: less than " + msgs.arg(size) + " of disk free"
+			return "No automatic tasks: too little disk space, " + msgs.arg(size) + " must stay free"
 		case "ja":
-			return "自動タスクなし：ディスクの空きが " + size + " 未満"
+			return "自動タスクなし：ディスクの空き不足（" + size + " を確保）"
 		case "zh-Hans":
-			return "不接收自动任务：磁盘可用空间不足 " + size
+			return "不接收自动任务：磁盘空间不足，需保留 " + size
 		}
 	}
 }
@@ -85167,6 +85249,20 @@ func (msgs Messages) PlacementSlots(count string) string {
 		}
 	}
 }
+
+// PlacementNoAgents says "No automatic tasks: no agent is ready; install one or sign in"
+// in the language the app shows under cx.
+func PlacementNoAgents(cx *core.Scope) string { return textFor(cx, textPlacementNoAgents) }
+
+// PlacementNoAgents is the package's PlacementNoAgents in the language of msgs.
+func (msgs Messages) PlacementNoAgents() string { return msgs.text(textPlacementNoAgents) }
+
+// PlacementNoGit says "No automatic tasks: git is not installed"
+// in the language the app shows under cx.
+func PlacementNoGit(cx *core.Scope) string { return textFor(cx, textPlacementNoGit) }
+
+// PlacementNoGit is the package's PlacementNoGit in the language of msgs.
+func (msgs Messages) PlacementNoGit() string { return msgs.text(textPlacementNoGit) }
 
 // PlacementQueued says "{count} queued"
 // in the language the app shows under cx.

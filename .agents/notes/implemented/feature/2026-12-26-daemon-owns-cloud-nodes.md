@@ -17,7 +17,7 @@ A daemon creates virtual machines at AWS, Google Cloud, Azure, Alibaba Cloud, Te
 - **Credentials stay in the daemon's sealed secrets.** No message returns them, and none reach a node. The setup script can hold sign-ins, so it is sealed as well, goes over SSH and is deleted once it ran. The host key pair is made before the machine and pinned, so the first connection is verified already. Its private half is in the user data, which programs on the node can read.
 - **Every provider has a daily budget of its own**, 30 USD by default. Spending at one provider never uses up another's. An approval is refused when the provider's machines, the new one included, could cost more than the budget today or on any full day, so the limit also holds when nothing is destroyed. A charge is saved before the node and outlives it, because a destroyed machine still counts on its day. If the charges cannot be read, nothing is approved.
 - **Defaults and limits live in `cloud.<provider>` of `config.yaml`**: region, machine type, allowed types, budget and images. No message changes them, so a client with the right to manage the daemon still cannot raise a budget; it only reads what applies. An approval checks types and budget again, since both can change after the quote. Google Cloud has a built-in list of allowed types; the other providers allow every type until a list is configured.
-- **Image layers are names for the user's own images**, one of them the default. A missing layer refuses the quote instead of falling back to plain Ubuntu, where the node would fail later. A family is resolved with the quote, so a repeated create request is identical. A provider supports this by implementing `imageResolver`; only Google Cloud does.
+- **An image is resolved with the quote**, so a repeated create request is identical. A provider supports images by implementing `imageResolver`; AWS and Google Cloud do. Which image a node gets, and what happens without one, is in [Cloud nodes start from layered images](2026-12-26-cloud-nodes-start-from-layered-images.md).
 - **New credentials must show the machines that exist.** Those of another account would find nothing, and the daemon would take that for a destroyed machine.
 
 ### Life of a node
@@ -30,7 +30,7 @@ A daemon creates virtual machines at AWS, Google Cloud, Azure, Alibaba Cloud, Te
 
 ### Idle
 
-The manager asks a ready node every minute with `cloud.activity.get.request`. The node reports what runs or is scheduled, how long ago a session last changed, and unsaved work: changed files, commits on no remote and stashes in every project, workspace and worktree. Either one keeps the node. A node that does not answer is not idle, and after a gap of three minutes its idle time starts over.
+The manager asks a ready node every minute with `cloud.activity.get.request`. The node reports what runs or is scheduled, how long ago a session last changed, and unsaved work: changed files, commits on no remote and stashes in every project, workspace and worktree. Either one keeps the node. The home folder and the folders of tools below it, such as `.claude` and `.config`, are no project even when a session ran there: only the repositories in the home folder count. A node that does not answer is not idle, and after a gap of three minutes its idle time starts over.
 
 Before a destruction the manager holds new work with the request that also prepares a daemon restart, and asks once more, so a session that starts in between is not lost. `destroy` runs the same check unless it is forced.
 
@@ -62,7 +62,7 @@ Before a destruction the manager holds new work with the request that also prepa
 - Work can be placed on machines that exist only while they are needed, without a change to placement.
 - **Idle nodes are destroyed only while the daemon that created them runs.** One on a laptop that sleeps leaves them running, and an unreachable node is kept too. This becomes worth a second guard, such as an expiry at the provider, if nodes are found running for days.
 - The sessions of a node are destroyed with it. Their pushed branches remain.
-- A fresh node has no project and no signed-in agent CLI, so placement gives it nothing until `--setup` and `--repo` provide them. `kaji project sync` brings the repository of a project of this daemon to a node that is up.
+- A fresh node has no project, so placement gives it nothing until `--repo` provides one. `kaji project sync` brings the repository of a project of this daemon to a node that is up.
 - An open terminal, an active schedule or a forgotten uncommitted file keeps a node and its cost. `kaji cloud list` names the reason.
 - A setup script can run twice, when the daemon stops between its end and the saved record.
 - SSH of a node is open to every address, by key only, since a daemon's own address changes.
