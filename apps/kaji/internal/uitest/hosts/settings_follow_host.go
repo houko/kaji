@@ -3,6 +3,9 @@
 package hosts
 
 import (
+	"os"
+	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -18,6 +21,10 @@ import (
 
 // SettingsFollowHost switches between two hosts with Settings open: every field shows the host it belongs to, what was typed for one is not saved on the other, a save changes only the fields that were edited, and a host that does not answer shows no values, or the last ones without letting them be changed.
 func SettingsFollowHost(t *testing.T) {
+	// Skills are installed below it.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	setUp := func(cl *client.Client, language, instructions string) {
 		t.Helper()
 		cfg, err := cl.GetDaemonConfig(t.Context())
@@ -44,6 +51,7 @@ func SettingsFollowHost(t *testing.T) {
 	if _, err := localCl.SetKeepAwake(t.Context(), protocol.KeepAwakeSession); err != nil {
 		t.Fatal(err)
 	}
+	installSkill(t, localCl)
 	profile, err := localCl.SaveProfile(t.Context(), protocol.SessionProfile{Name: "Reviewer", Provider: "demo"})
 	if err != nil {
 		t.Fatal(err)
@@ -131,11 +139,15 @@ func SettingsFollowHost(t *testing.T) {
 	app.WaitFor("id:profile-edit-"+profile.ID, 5*time.Second)
 	app.Press("id:profile-edit-" + profile.ID)
 	shows("profile-name-input", "Reviewer")
+	app.WaitFor("id:repository-skill-tables", 5*time.Second)
 	switchTo(other)
 	connected(other)
 	shows("profile-name-input", "")
+	// Its button would remove a skill of the same name there.
+	app.WaitForGone("id:repository-skill-tables", 5*time.Second)
 	switchTo("local")
 	connected("local")
+	app.WaitFor("id:repository-skill-tables", 5*time.Second)
 
 	// A host that was not read shows no values and takes no edits, with one line saying why.
 	remote.Close()
@@ -175,4 +187,29 @@ func SettingsFollowHost(t *testing.T) {
 	}
 	app.Settle()
 	app.Screenshot("settings-follow-host/02-away")
+}
+
+// installSkill installs the skill tables of a repository on one host.
+func installSkill(t *testing.T, cl *client.Client) {
+	t.Helper()
+	repo := filepath.Join(t.TempDir(), "office-skills")
+	file := filepath.Join(repo, "tables", "SKILL.md")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("---\nname: tables\ndescription: Fill in tables.\n---\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "-A"}, {"commit", "-q", "-m", "Start"}} {
+		if out, err := exec.Command("git", append([]string{"-C", repo, "-c", "user.name=Test", "-c", "user.email=test@kaji.dev"}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s", args, out)
+		}
+	}
+	review, err := cl.ReviewRepositorySkills(t.Context(), protocol.RepositorySkillReviewRequest{Source: repo})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.AddRepositorySkills(t.Context(), protocol.RepositorySkillAddRequest{Repository: review.Repository, Commit: review.Commit, Paths: []string{"tables"}}); err != nil {
+		t.Fatal(err)
+	}
 }
