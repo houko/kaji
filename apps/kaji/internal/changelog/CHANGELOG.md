@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- On Linux, Kaji now also keeps a server without a desktop from going to sleep by itself when you reach it over SSH, and it no longer claims to keep the computer awake when the system refused or a desktop can still put it to sleep.
 - Automatic placement and swarms also use connected computers that do not have the project yet: the computer clones it first, with its own access to the repository.
 - A daemon that runs as a service finds agents installed in `~/.local/bin`, `~/.opencode/bin`, Homebrew and similar folders instead of showing them as not installed.
 - In the remote desktop on a phone, a button gives the window in front on your Mac the shape of the phone's screen and shows it alone, large enough to read; it gets its place back afterwards.
@@ -66,6 +67,7 @@ Agents you manage are now called sessions.
 - A program in a terminal gets one answer when it asks about the cursor or what the terminal can do, also with two apps on that terminal or none.
 - The file list, and a conversation on a phone, open the changes of the workspace even when only pictures or other files without lines changed.
 - When a new workspace is ready while you already fill in the next one, your text stays, and a notice opens the finished one.
+- On Windows, an agent you just installed is found without restarting Kaji.
 - A new window opens on the computer you are looking at also when that needs a token or SSH.
 - An open file that could not be read when you came back to a workspace keeps its tab and is read again later.
 - Files you attach to a question of another computer are sent with the answer.
@@ -140,7 +142,7 @@ Agents you manage are now called sessions.
 - Closing a terminal that still runs something asks first and names the program.
 - Above the files of a change, a line says how many of its lines are code, tests, generated files and documents.
 - The notification of a finished session takes your next message, and that of a question its options or an answer in your own words, without opening Kaji.
-- The Cloudflare console opens from More, the command center or Settings > Integrations with an API token, which stays in the keychain of this device.
+- The Cloudflare console opens from More, the command center or Settings > Integrations with an API token, which stays in the keychain of this device; leaving it asks first when something there is not saved.
 - Rest the pointer on a workspace in the sidebar to see its whole title, its state, model and branch, and the last reply.
 - While a session uses the browser, its conversation stays on screen and a small view in the corner shows the page; press it to open the browser there.
 - Drag a file or folder from the file list, an editor tab or a reply to the desktop, a mail or another app, or onto the message box to attach it, when its workspace is on this computer.
@@ -207,7 +209,7 @@ Agents you manage are now called sessions.
 - A folder in the file list that cannot be read stays open and offers to try again, instead of closing without a word.
 - The 3D office needs about 0.7 GB less graphics memory, and its models are 11 MB smaller.
 - `kaji rollout --target github` publishes builds of Kaji's repository as numbered releases, such as v0.2.0.171, and marks them as the latest once they work on your computers, instead of adding development prereleases.
-- `kaji rollout` brings a release to your computers directly from the one that built it, and uploads it to GitHub only after it worked on them.
+- `kaji rollout` brings a release to your computers directly from the one that built it, and uploads it to GitHub only after it worked on them, in the background, so that a slow upload delays no later version.
 - `kaji rollout` runs the tests of the backend and the CLI before it publishes a release, and publishes nothing when one fails.
 - `kaji rollout --target release` publishes the local build as the next official release once it works on your computers, and a rollout finds Kaji on a host wherever it is installed, not only in `~/.kaji/bin`.
 - A locked Mac that you control from Kaji now asks for its password in the language of the app, with the user name filled in.

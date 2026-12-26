@@ -4363,6 +4363,10 @@ daemonKeepAwakeSession:
   message: "会话运行时"
 daemonKeepAwakeActive:
   message: "正在保持电脑唤醒"
+daemonKeepAwakePartial:
+  message: "正在保持电脑唤醒，但电脑上的桌面环境仍可能让它睡眠"
+daemonKeepAwakePartialNotice:
+  message: "正在部分保持电脑唤醒"
 daemonKeepAwakeFailed:
   message: "无法保持唤醒：{reason}"
 daemonRunningWork:
@@ -4439,6 +4443,8 @@ quitGuardSessionsRunning:
   message: "{count} 个会话正在运行"
 quitGuardDeploysRunning:
   message: "{count} 个部署正在进行"
+quitGuardCloudflareUnsaved:
+  message: "Cloudflare 有未保存的内容"
 quitGuardPressAgain:
   message: "再按一次 {key} 退出"
 quitGuardKeepDaemon:
@@ -9167,16 +9173,6 @@ modelFavoriteAdd:
   message: "添加到收藏"
 modelFavoriteRemove:
   message: "从收藏中移除"
-cloudflareToken:
-  message: "API 令牌"
-cloudflareCreateToken:
-  message: "创建令牌"
-cloudflareRefused:
-  message: "Cloudflare 不接受这个令牌。"
-cloudflareNoAccount:
-  message: "这个令牌访问不到任何账户或网站。"
-cloudflareUnreachable:
-  message: "无法连接 Cloudflare：{reason}"
 cloudflareNotKept:
   message: "钥匙串没有保存令牌，登录只保持到 Kaji 退出：{reason}"
 cloudflareNotForgotten:

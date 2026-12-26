@@ -330,9 +330,8 @@ func TestOnlyABuildThatWorksIsReleased(t *testing.T) {
 				if err := <-done; err != nil {
 					t.Fatal(err)
 				}
-				ro := state(t, dir).Rollout
-				if target.calls != c.want || (ro.Released != nil) != c.released {
-					t.Fatalf("%d promotions, want %d; rollout %+v", target.calls, c.want, ro)
+				if pub := publication(t, dir); target.calls != c.want || (pub != nil && pub.Released != nil) != c.released {
+					t.Fatalf("%d promotions, want %d; publication %+v", target.calls, c.want, pub)
 				}
 				// Nothing is uploaded that did not work on the nodes.
 				if target.uploads != c.want {
@@ -340,6 +339,128 @@ func TestOnlyABuildThatWorksIsReleased(t *testing.T) {
 				}
 			})
 		})
+	}
+}
+
+func publication(t *testing.T, dir string) *Publication {
+	t.Helper()
+	pub, err := LoadPublication(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pub
+}
+
+// slowTarget is a target whose uploads take until gate is closed, or fail while it is offline.
+type slowTarget struct {
+	fakeTarget
+	gate     chan struct{}
+	started  []string
+	promoted []string
+}
+
+func (s *slowTarget) Upload(ctx context.Context, b Build) error {
+	s.started = append(s.started, b.Commit)
+	select {
+	case <-s.gate:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (s *slowTarget) Promote(_ context.Context, b Build) error {
+	s.promoted = append(s.promoted, b.Commit)
+	return nil
+}
+
+// TestASlowUploadHoldsNothingBack covers that the nodes get every merge while an upload hangs, that the newest build is the next one published, and that a restart goes on with the upload.
+func TestASlowUploadHoldsNothingBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		dir := t.TempDir()
+		f := &fixture{head: "c0"}
+		node := &recorder{}
+		f.nodes = []Node{node}
+		target := &slowTarget{gate: make(chan struct{})}
+		watch := func(fn func()) {
+			ctx, cancel := context.WithCancel(t.Context())
+			r := f.runner(t, dir)
+			r.Target = target
+			done := make(chan error, 1)
+			go func() { done <- r.Watch(ctx) }()
+			fn()
+			cancel()
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+		}
+		watch(func() {
+			pause(time.Second)
+			for _, commit := range []string{"c1", "c2", "c3"} {
+				f.head = commit
+				pause(3 * time.Minute)
+				if ro := state(t, dir).Rollout; ro.Commit != commit || ro.Phase != PhaseDone || node.has != "v-"+commit {
+					t.Fatalf("%s waits for an upload: %+v, the node has %s", commit, ro, node.has)
+				}
+			}
+			if pub := publication(t, dir); fmt.Sprint(target.started) != "[c1]" || pub.Build.Commit != "c1" || pub.Released != nil {
+				t.Fatalf("uploads %v, publication %+v", target.started, pub)
+			}
+		})
+		// The restart asks for c3 again and leaves c2 out, which is not wanted any more.
+		watch(func() {
+			pause(10 * time.Second)
+			close(target.gate)
+			pause(10 * time.Second)
+		})
+		if pub := publication(t, dir); fmt.Sprint(target.promoted) != "[c1 c3]" || pub.Build.Commit != "c3" || pub.Released == nil || pub.Error != "" {
+			t.Fatalf("published %v, publication %+v", target.promoted, pub)
+		}
+	})
+}
+
+// recorder is a node that takes every build.
+type recorder struct{ has string }
+
+func (*recorder) ID() string   { return "n" }
+func (*recorder) Name() string { return "n" }
+func (n *recorder) Roll(_ context.Context, b Build, _ bool) Result {
+	if n.has == b.Version {
+		return Result{Outcome: Current, Version: n.has}
+	}
+	from := n.has
+	n.has = b.Version
+	return Result{Outcome: Rolled, From: from, Version: n.has}
+}
+
+func TestNowPublishesBeforeItEnds(t *testing.T) {
+	for _, failures := range []int{0, 1} {
+		dir, target := t.TempDir(), &promoter{failures: failures}
+		f := &fixture{head: "c1", nodes: []Node{&recorder{}}}
+		r := f.runner(t, dir)
+		r.Target = target
+		ro, err := r.Now(t.Context())
+		pub := publication(t, dir)
+		if err != nil || ro.Phase != PhaseDone || target.calls != 1 || (pub.Released != nil) != (failures == 0) || (pub.Error != "") != (failures == 1) {
+			t.Fatalf("%d failures: %v, rollout %+v, publication %+v", failures, err, ro, pub)
+		}
+	}
+}
+
+func TestAnOfferedNumberIsUsedUp(t *testing.T) {
+	dir := t.TempDir()
+	f := &fixture{head: "c1", nodes: []Node{&fakeNode{id: "0", results: []Result{{Outcome: Failed, Detail: "crashed"}}}}}
+	for _, step := range []struct{ version, newest string }{{"0.2.0.171-dev.3", ""}, {"0.2.0.171", "0.2.0.171"}, {"0.2.0.99", "0.2.0.171"}, {"0.3.0.100", "0.3.0.100"}} {
+		r := f.runner(t, dir)
+		r.Build = func(_ context.Context, commit string) (Build, error) {
+			return Build{Commit: commit, Version: step.version}, nil
+		}
+		if _, err := r.Now(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := state(t, dir).Newest; got != step.newest {
+			t.Fatalf("after %s: %q, want %q", step.version, got, step.newest)
+		}
 	}
 }
 
