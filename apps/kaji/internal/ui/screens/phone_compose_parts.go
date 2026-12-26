@@ -129,7 +129,8 @@ func workMic(cx *core.Scope, w *workCompose) core.Node {
 			cx.Untrack(func() {
 				w.app.Shell.ComposeDictate.Set(false)
 				if !listening.Get() {
-					press()
+					// Under the page: what this effect starts would stop as it runs again.
+					cx.Run(press)
 				}
 			})
 		}
