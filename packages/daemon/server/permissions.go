@@ -470,6 +470,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgRemoteDesktopVideoReq:           reqDaemonManage,
 	protocol.MsgDaemonLogsReq:                   reqDaemonRead,
 	protocol.MsgKeepAwakeGetReq:                 reqDaemonRead,
+	protocol.MsgStorageUsageReq:                 reqDaemonRead,
+	protocol.MsgStorageTidyReq:                  reqDaemonManage,
 	protocol.MsgKeepAwakeSetReq:                 reqDaemonManage,
 	protocol.MsgDaemonBusyReq:                   reqDaemonRead,
 	protocol.MsgClusterStatusReq:                reqDaemonRead,

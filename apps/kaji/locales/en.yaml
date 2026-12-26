@@ -4766,6 +4766,38 @@ clusterRollBackTitle:
   message: "Roll back to v{version}?"
 clusterRollBackText:
   message: "The load balancer moves all work to the previous version, and automatic updates skip the current one. Sessions, terminals and scripts go on, but your database stays as the newer version left it."
+daemonStorage:
+  message: "Storage"
+daemonStorageShow:
+  message: "Show usage"
+storageConversations:
+  message: "Conversations"
+storageSearch:
+  message: "Search index"
+storageDatabase:
+  message: "Rest of the database"
+storageCopies:
+  message: "Copies of the database"
+storageVersions:
+  message: "Daemon versions"
+storageProjects:
+  message: "Cloned projects"
+storageBots:
+  message: "Bots"
+storageModels:
+  message: "Local models"
+storageOther:
+  message: "Other"
+storageTotal:
+  message: "Total"
+storageFree:
+  message: "Free on the disk"
+storageAtLeast:
+  message: "At least {size}"
+storageTidy:
+  message: "Free up {size}"
+storageTidied:
+  message: "{size} freed"
 daemonLogs:
   message: "Logs"
 daemonViewLogs:

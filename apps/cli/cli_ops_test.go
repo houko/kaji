@@ -52,6 +52,25 @@ func runCLI(t *testing.T, args ...string) (string, error) {
 	return <-done, runErr
 }
 
+func TestCLIDaemonStorage(t *testing.T) {
+	t.Setenv("KAJI_HOST", "")
+	t.Setenv("KAJI_HOME", "")
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	out, err := runCLI(t, "--host", d.WSURL(), "daemon", "storage")
+	if err != nil || !strings.Contains(out, "database") || !strings.Contains(out, "total") || !strings.Contains(out, "Free on the disk") {
+		t.Fatalf("daemon storage = %q %v", out, err)
+	}
+	out, err = runCLI(t, "--host", d.WSURL(), "-o", "json", "daemon", "storage", "--tidy")
+	var tidied protocol.StorageTidied
+	if err != nil || json.Unmarshal([]byte(out), &tidied) != nil || tidied.Usage.Total == 0 {
+		t.Fatalf("daemon storage --tidy = %q %v", out, err)
+	}
+}
+
 func TestCLISessionOpsEndToEnd(t *testing.T) {
 	t.Setenv("KAJI_HOST", "")
 	t.Setenv("KAJI_HOME", "")
