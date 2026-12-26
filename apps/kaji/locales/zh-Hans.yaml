@@ -2737,6 +2737,12 @@ terminalSplitRight:
   message: 向右拆分
 terminalSplitDown:
   message: 向下拆分
+terminalCloseTitle:
+  message: "关闭终端？"
+terminalCloseRunning:
+  message: "仍有程序在运行，关闭终端会结束它。"
+terminalCloseRunningNamed:
+  message: "仍在运行：{names}。关闭终端会结束它。"
 terminalClosePane:
   message: 关闭窗格
 terminalSwapNext:
