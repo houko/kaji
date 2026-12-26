@@ -109,7 +109,7 @@ func hasHandoffEntry(item protocol.TimelineItem) bool {
 		return len(item.Attachments) > 0 || hasNonSpace(item.Text)
 	case protocol.TimelineAssistantMessage:
 		return hasNonSpace(item.Text)
-	case protocol.TimelineToolCall, protocol.TimelineTurnInterrupted:
+	case protocol.TimelineToolCall:
 		return true
 	case protocol.TimelineError:
 		return hasNonSpace(item.Text)

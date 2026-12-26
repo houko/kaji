@@ -539,6 +539,8 @@ func TestSnapshotRunsNoFilter(t *testing.T) {
 	r.commitIndex()
 	t.Setenv("HOME", home)
 	t.Setenv("GIT_CONFIG_GLOBAL", settings)
+	// A system-wide git-lfs sets the filter's process, which git prefers to the smudge above.
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	if out := r.git("archive", "--format=tar", "HEAD"); !strings.Contains(out, "downloaded") {
 		t.Fatal("this git does not run the filter anyway")
 	}
