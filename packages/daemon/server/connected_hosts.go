@@ -107,8 +107,9 @@ func (d *Daemon) startConnectedHosts() {
 		d.broadcastSessionEvent(protocol.MsgTunnelExposureChanged, e)
 	})
 	if !d.opts.StudioPractice {
-		// Never serve the daemon's ordinary HTTP mux or passwordless WebSocket over the private network.
+		// Never serve the daemon's ordinary HTTP mux or passwordless WebSocket over the private network. The control pages ask everyone on it for a token.
 		mux := http.NewServeMux()
+		mux.Handle("/", d.pages.tailnetHandler())
 		mux.HandleFunc("/relay/ws", func(w http.ResponseWriter, r *http.Request) {
 			d.handleNoiseWS(w, r, connMeta{transport: protocol.SessionTransportTailscale, remoteAddr: r.RemoteAddr})
 		})

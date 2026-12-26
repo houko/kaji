@@ -56,6 +56,8 @@ type PlacementReceipt struct {
 	HostName   string `json:"hostName,omitempty"`
 	ProjectID  string `json:"projectId,omitempty"`
 	BaseBranch string `json:"baseBranch,omitempty"`
+	// HostRules are the rules the host was chosen by. A key that comes back with other rules asks for other work.
+	protocol.HostRules
 }
 
 // Message receipt states.

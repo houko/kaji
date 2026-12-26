@@ -5,6 +5,7 @@ package hosts
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -121,8 +122,38 @@ func AutomaticPlacement(t *testing.T) {
 		cfg, err := cl.GetDaemonConfig(ctx)
 		return err == nil && cfg.Placement.MaxSessions == 2 && !cfg.Placement.Disabled
 	})
+	list := func(id, text string, saved func(protocol.PlacementConfig) bool) {
+		t.Helper()
+		app.ScrollIntoView("id:" + id)
+		app.Focus("id:" + id)
+		app.Clear("id:" + id)
+		app.Type("id:"+id, text)
+		app.Key("enter")
+		app.WaitUntil(5*time.Second, func() bool {
+			cfg, err := cl.GetDaemonConfig(ctx)
+			return err == nil && saved(cfg.Placement) && cfg.Placement.MaxSessions == 2
+		})
+	}
+	list("settings-placement-labels", "zone=home, gpu=yes", func(c protocol.PlacementConfig) bool {
+		return protocol.FormatHostLabels(c.Labels) == "gpu=yes,zone=home"
+	})
+	list("settings-placement-taints", "ci, team=web", func(c protocol.PlacementConfig) bool { return slices.Equal(c.Taints, []string{"ci", "team=web"}) })
+	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:settings-placement-labels").Text == "gpu=yes,zone=home" })
 	app.Settle()
 	app.Screenshot("placement/limits")
+	// A list that cannot be read stays in the field and changes nothing.
+	app.Focus("id:settings-placement-taints")
+	app.Clear("id:settings-placement-taints")
+	app.Type("id:settings-placement-taints", "not a taint")
+	app.Key("enter")
+	app.Settle()
+	if got := app.Find("id:settings-placement-taints").Text; got != "not a taint" {
+		t.Errorf("the refused taints read %q", got)
+	}
+	if cfg, err := cl.GetDaemonConfig(ctx); err != nil || !slices.Equal(cfg.Placement.Taints, []string{"ci", "team=web"}) {
+		t.Errorf("refused taints were saved: %v, %v", cfg.Placement.Taints, err)
+	}
+	list("settings-placement-taints", "", func(c protocol.PlacementConfig) bool { return len(c.Taints) == 0 && len(c.Labels) == 2 })
 	app.Press("id:settings-placement-accept")
 	app.WaitUntil(5*time.Second, func() bool {
 		cfg, err := cl.GetDaemonConfig(ctx)
