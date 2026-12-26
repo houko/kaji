@@ -149,6 +149,7 @@ Agents you manage are now called sessions.
 - Files open in a workspace are up to date when you return to it, and one with unsaved edits says that it changed on disk.
 - Kaji gives back the memory that opening the 3D office takes, about 4 GB on a Mac, as soon as the office is on the screen.
 - The panel under the commit graph is always about the commit you picked: it no longer shows the files of the one before, and offers to try again when a commit cannot be read.
+- A review comment you have not saved yet is still there when you come back from the chat or another workspace.
 - The 3D office needs about 0.7 GB less graphics memory, and its models are 11 MB smaller.
 - `kaji rollout --target release` publishes the local build as the next official release once it works on your computers, and a rollout finds Kaji on a host wherever it is installed, not only in `~/.kaji/bin`.
 - Moving a session to another computer goes on when the connection between the two drops for a moment during the import, instead of ending as failed although the session arrived.
