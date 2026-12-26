@@ -59,7 +59,8 @@ main() {
 	*) fail install_failed "unknown source $source" ;;
 	esac
 
-	reported=$("$bin" version --json 2>/dev/null) || fail install_failed "$bin does not run on $os/$arch"
+	# KAJI_NO_FORWARD keeps this very binary from handing the command to a newer build that the daemon updated itself to.
+	reported=$(KAJI_NO_FORWARD=1 "$bin" version --json 2>/dev/null) || fail install_failed "$bin does not run on $os/$arch"
 	case "$reported" in
 	*"\"$version\""*) ;;
 	*) fail install_failed "$bin reports $reported, want $version" ;;
@@ -103,9 +104,9 @@ main() {
 
 start_daemon() {
 	if [ "$service" = "1" ]; then
-		"$link" daemon service install --listen "127.0.0.1:$port" 2>&1
+		KAJI_NO_FORWARD=1 "$link" daemon service install --listen "127.0.0.1:$port" 2>&1
 	else
-		"$link" daemon start --listen "127.0.0.1:$port" 2>&1
+		KAJI_NO_FORWARD=1 "$link" daemon start --listen "127.0.0.1:$port" 2>&1
 	fi
 }
 
