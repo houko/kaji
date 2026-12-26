@@ -112,7 +112,8 @@ func (t *phoneTerminal) screen(cx *core.Scope) core.Node {
 				app.TerminalFocusLost(id)
 			}
 			cx.Cleanup(lost)
-			return uiterm.View{TestID: "terminal-view-" + id, Label: locales.TerminalInteractive(cx), Terminal: lt.Session, Theme: theme, Font: core.Font{Size: core.Points(app.CodeSize.Get())}, Ref: t.view, Style: phone.Fill,
+			// The button comes after the view, so that it can ask the view for its selection.
+			return core.Group{uiterm.View{TestID: "terminal-view-" + id, Label: locales.TerminalInteractive(cx), Terminal: lt.Session, Theme: theme, Font: core.Font{Size: core.Points(app.CodeSize.Get())}, Ref: t.view, Style: phone.Fill,
 				OnFocus: func() {
 					t.typing.Set(true)
 					app.TerminalFocusGained(id)
@@ -120,7 +121,11 @@ func (t *phoneTerminal) screen(cx *core.Scope) core.Node {
 				KeyBarKeys: terminalBar, KeyBarStyle: core.Style{Padding: core.Edges{Right: phone.Target}, Height: core.Pt(46), Borders: core.Edges{Top: 1}}, KeyBarStyleFunc: t.barFill,
 				KeyStyle: t.keyFace().Merge(core.Style{BorderWidth: 0, Margin: core.Edges{}, CornerRadius: 0, FontSize: 15}), KeyStyleFunc: func() core.Style { return core.Style{Background: colors.Surface(), Color: colors.Text()} },
 				KeyOnStyle: core.Style{CornerRadius: 10}, KeyOnStyleFunc: func() core.Style { return core.Style{Background: colors.AccentFill(), Color: colors.OnAccent()} },
-			}
+			}, core.Show{When: t.view.Selected, Then: func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(8), Right: core.Pt(8)}, Children: []core.Node{
+					phone.Button{TestID: "btn-terminal-quote", Icon: lucide.TextQuote, Text: saying(cx, locales.ComposerQuote), OnPress: func() { t.quote(id) }},
+				}}
+			}}}
 		}),
 		core.Show{When: t.typing.Get, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Position: core.Absolute, Right: core.Pt(0), Bottom: core.Pt(0)}, StyleFunc: theme.Filled(colors.Surface), Children: []core.Node{
@@ -128,6 +133,15 @@ func (t *phoneTerminal) screen(cx *core.Scope) core.Node {
 			}}
 		}},
 	}}
+}
+
+// quote adds what is selected in terminal id to the message.
+func (t *phoneTerminal) quote(id string) {
+	for _, i := range t.app.Terminals.GetUntracked() {
+		if i.ID == id {
+			t.app.QuoteTerminal(i, t.view.SelectedText())
+		}
+	}
 }
 
 // keys are the keys at the page's foot while the keyboard is away, led by the one that brings it up.

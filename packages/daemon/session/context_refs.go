@@ -26,7 +26,7 @@ func (m *Manager) resolveContextAttachments(sessionID string, atts []protocol.Se
 				continue
 			}
 			a.Data = text
-		case protocol.AttachmentFileQuote:
+		case protocol.AttachmentFileQuote, protocol.AttachmentTerminalQuote:
 			text, _ := protocol.ClipFileQuote(a.Data)
 			if text == "" {
 				continue

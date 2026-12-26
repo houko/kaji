@@ -51,7 +51,7 @@ func forgeAttachmentRefKey(a protocol.SessionAttachment) string {
 	return forgeRefKey(kind, a.Number)
 }
 
-// AttachmentKey identifies a pending attachment: forge items by kind and number, session references by session, review comments by comment, quoted responses and side chat answers by source and text, quoted files by location and text, files by path.
+// AttachmentKey identifies a pending attachment: forge items by kind and number, session references by session, review comments by comment, quoted responses and side chat answers by source and text, quoted files and terminals by name and text, files by path.
 func AttachmentKey(a protocol.SessionAttachment) string {
 	switch {
 	case protocol.IsForgeAttachment(a):
@@ -60,8 +60,8 @@ func AttachmentKey(a protocol.SessionAttachment) string {
 		return "session:" + a.Path
 	case a.Type == protocol.AttachmentReviewComment:
 		return "review:" + a.Path
-	case a.Type == protocol.AttachmentFileQuote:
-		return fileQuoteKey(a)
+	case a.Type == protocol.AttachmentFileQuote, a.Type == protocol.AttachmentTerminalQuote:
+		return excerptKey(a)
 	case a.Type == protocol.AttachmentResponseQuote, a.Type == protocol.AttachmentSideChatResult:
 		return quoteKey(a)
 	}
