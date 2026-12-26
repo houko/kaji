@@ -65,6 +65,7 @@ Agents you manage are now called sessions.
 - Pages and HTML previews that set no background of their own are readable in the dark theme, as they stand on white like in any browser.
 - A file that could not be uploaded stays with your message, where you can try again or remove it, and the message no longer leaves without it.
 - On phones, a conversation also shows where it stands after a break, a rule it proposes for the project and in your language when it tries again, and "Always allow" can cover one command instead of the whole tool.
+- A turn that makes the same call 20 times in a row with the same result is stopped instead of running on; `turn_repeat_calls` in the daemon's settings changes the number, and 0 turns it off.
 
 ### Connected computers
 

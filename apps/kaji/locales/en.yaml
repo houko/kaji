@@ -422,6 +422,12 @@ sessionTurnStalled:
 sessionTurnStalledTools:
   message: "Still running: {tools}"
   description: Lists the tools that were in flight when a stalled turn was stopped.
+sessionTurnRepeated:
+  message: "Stuck repeating the same call — turn stopped"
+  description: Error shown when a running turn was stopped because it made one tool call over and over.
+sessionTurnRepeatedCall:
+  message: "{tool} ran {calls} times in a row with the same input and result"
+  description: Names the tool call a stopped turn kept repeating.
 turnRetrySeconds:
   message: "The model could not be reached. Trying again in {seconds} s ({attempt} of {limit})"
   description: Timeline notice of a turn that failed because the model service was overloaded or the connection dropped, and is tried again after a wait.

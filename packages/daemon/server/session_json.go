@@ -143,7 +143,7 @@ func appendJSONStringMap(dst []byte, m map[string]string) []byte {
 
 // Field-count guards ensure that adding fields to protocol structs safely falls back to encoding/json.
 var (
-	timelineItemFastEncode    = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 37
+	timelineItemFastEncode    = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 38
 	timelineRowFastEncode     = reflect.TypeOf(protocol.TimelineRow{}).NumField() == 6
 	streamEventFastEncode     = reflect.TypeOf(protocol.SessionStreamEvent{}).NumField() == 12
 	fetchTimelineFastEncode   = reflect.TypeOf(protocol.FetchTimelineResponse{}).NumField() == 13
@@ -157,6 +157,7 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 		(it.Detail != nil && len(it.Detail.RawInput) > 0) ||
 		len(it.Todos) > 0 ||
 		it.Stall != nil ||
+		it.Repeat != nil ||
 		it.Limit != nil ||
 		it.Retry != nil ||
 		it.Handover != nil ||
@@ -387,7 +388,7 @@ func appendTimelineCursorJSON(dst []byte, cur *protocol.TimelineCursor) []byte {
 }
 
 func appendFetchTimelineResponseJSONFast(dst []byte, resp *protocol.FetchTimelineResponse) ([]byte, bool) {
-	if !fetchTimelineFastEncode {
+	if !fetchTimelineFastEncode || len(resp.RetiredSequences) > 0 {
 		return dst, false
 	}
 	dst = append(dst, `{"sessionId":`...)

@@ -412,6 +412,10 @@ sessionTurnStalled:
   message: "{minutes} 分钟没有进展，已停止本轮"
 sessionTurnStalledTools:
   message: "仍在运行：{tools}"
+sessionTurnRepeated:
+  message: "一直在重复同一次调用，已停止本轮"
+sessionTurnRepeatedCall:
+  message: "{tool} 以相同的输入和结果连续运行了 {calls} 次"
 turnRetrySeconds:
   message: "暂时连不上模型，{seconds} 秒后重试（第 {attempt}/{limit} 次）"
 turnRetryMinutes:

@@ -124,6 +124,7 @@ func equalTimelineItem(a, b protocol.TimelineItem) bool {
 		slices.Equal(a.Todos, b.Todos) &&
 		a.ErrorCode == b.ErrorCode &&
 		equalTurnStallPtr(a.Stall, b.Stall) &&
+		equalPtr(a.Repeat, b.Repeat) &&
 		equalPtr(a.Limit, b.Limit) &&
 		equalPtr(a.Retry, b.Retry) &&
 		a.Severity == b.Severity &&
