@@ -3673,6 +3673,14 @@ diffOrderImportance:
   message: "顺序：重要性"
 diffApplyFileOrder:
   message: 应用更新后的文件顺序
+diffKindCode:
+  message: "代码"
+diffKindTests:
+  message: "测试"
+diffKindGenerated:
+  message: "自动生成"
+diffKindDocuments:
+  message: "文档"
 diffGeneratedFiles:
   message: "{count, plural, other {# 个生成文件}}"
 diffGeneratedDeferred:
