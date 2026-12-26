@@ -236,7 +236,7 @@ func (m *Manager) Fork(req protocol.ForkSessionRequest) (protocol.SessionSnapsho
 			ParentSessionID: orig.ID,
 			Rules:           orig.Rules,
 		},
-	}, "")
+	}, "", false)
 	if err != nil {
 		return protocol.SessionSnapshot{}, err
 	}

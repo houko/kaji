@@ -394,7 +394,7 @@ func TestArenaCLI(t *testing.T) {
 	c.refused("--workspace", "arena", "launch", "Write it", "--workspace", "", "--agent", "demo", "--agent", "demo")
 
 	var res protocol.ArenaLaunchResponse
-	c.run(&res, "arena", "launch", "Write it", "--cwd", repo, "--agent", "demo,label=Left", "--agent", "demo,label=Right")
+	c.run(&res, "arena", "launch", "Write it", "--cwd", repo, "--agent", "demo,label=Left", "--agent", "demo,label=Right", "--check", "echo looked; test -f answer.txt")
 	if len(res.Lanes) != 2 || res.Lanes[0].Workspace.Branch == res.Lanes[1].Workspace.Branch || !strings.HasSuffix(res.Lanes[1].Workspace.Title, "Right") {
 		t.Fatalf("lanes = %+v", res.Lanes)
 	}
@@ -419,8 +419,19 @@ func TestArenaCLI(t *testing.T) {
 	c.refused("uncommitted changes", "arena", "adopt", winner.ID)
 	testGit(t, winner.Cwd, "add", "answer.txt")
 	testGit(t, winner.Cwd, "commit", "-q", "-m", "Answer")
+	var check protocol.ArenaCheck
+	c.run(&check, "arena", "check", winner.ID)
+	if check.Status != protocol.ArenaCheckPassed || check.Output != "looked" {
+		t.Errorf("check = %+v", check)
+	}
+	c.refused("failed", "arena", "check", loser.ID)
 	var adopted protocol.ArenaAdoptResponse
 	c.run(&adopted, "arena", "adopt", winner.ID)
+	var standings []protocol.ArenaStanding
+	c.run(&standings, "arena", "standings")
+	if len(standings) != 1 || standings[0].Provider != "demo" || standings[0].Entered != 2 || standings[0].Kept != 1 || standings[0].Passed != 1 {
+		t.Errorf("standings = %+v", standings)
+	}
 	if _, err := os.Stat(filepath.Join(repo, "answer.txt")); err != nil {
 		t.Fatalf("the winner was not merged: %v", err)
 	}

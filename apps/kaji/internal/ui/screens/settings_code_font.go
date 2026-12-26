@@ -10,14 +10,14 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// hasCodeFonts reports whether the system tells its fonts to an app (tracked), as a computer's does and a phone's or a browser does not.
-func hasCodeFonts(cx *core.Scope) bool {
+// HasCodeFonts reports whether the system tells its fonts to an app (tracked), as a computer's does and a phone's or a browser does not.
+func HasCodeFonts(cx *core.Scope) bool {
 	return cx.Env().Desktop() && cx.Env().OS() != core.OSWeb
 }
 
 // codeFontRow chooses the font of code among this computer's monospaced ones.
 func codeFontRow(cx *core.Scope, app *state.AppState) core.Node {
-	if !hasCodeFonts(cx) {
+	if !HasCodeFonts(cx) {
 		return nil
 	}
 	fonts := core.NewSignalFunc(cx, []string(nil), slices.Equal)
