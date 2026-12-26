@@ -9349,6 +9349,10 @@ explorerMoveTo:
   message: "移到 {folder}"
 explorerMoveToTop:
   message: "移到最上层"
+explorerAddFolder:
+  message: "将文件夹加入工作区"
+explorerRemoveFolder:
+  message: "从工作区移除"
 explorerAddPreparing:
   message: "正在准备文件…"
 explorerAddProgress:

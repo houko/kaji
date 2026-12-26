@@ -34,7 +34,7 @@ func (s *AppState) MoveFiles(rels []string, dir string, moved func(paths []strin
 	var moves []fileMove
 	for _, rel := range rels {
 		if CanMoveFile(rel, dir) {
-			moves = append(moves, fileMove{rel, strings.TrimPrefix(dir+"/"+path.Base(rel), "/")})
+			moves = append(moves, fileMove{rel, path.Join(dir, path.Base(rel))})
 		}
 	}
 	s.moveFiles(moves, true, moved)
@@ -153,7 +153,12 @@ func (s *AppState) OwnFiles(uris []string) []string {
 			return nil
 		}
 		rel, err := filepath.Rel(ws.Cwd, p)
-		if rel = filepath.ToSlash(rel); err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, "../") {
+		if rel = filepath.ToSlash(rel); err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+			// A further folder of the workspace has its own by their full paths.
+			if rel = filepath.ToSlash(p); s.ExtraDirOf(rel) == "" || s.ExtraDirOf(rel) == rel {
+				return nil
+			}
+		} else if rel == "." {
 			return nil
 		}
 		out = append(out, rel)

@@ -648,10 +648,7 @@ func (s *AppState) DragOut(rel func() string) core.DesktopViewProps {
 		if ws == nil || file == "" || !s.FilesOnThisDevice() {
 			return nil
 		}
-		if !filepath.IsAbs(file) {
-			file = filepath.Join(ws.Cwd, file)
-		}
-		return []string{file}
+		return []string{FullPath(*ws, file)}
 	}}
 }
 
@@ -661,7 +658,7 @@ func (s *AppState) RevealInFileManager(rel string) {
 	if ws == nil {
 		return
 	}
-	s.Scope.RevealFile(filepath.Join(ws.Cwd, filepath.FromSlash(rel)), func(err error) {
+	s.Scope.RevealFile(FullPath(*ws, rel), func(err error) {
 		if err != nil {
 			s.NotifyError(locales.ExplorerRevealFailed(s.Scope, path.Base(rel), err.Error()))
 		}

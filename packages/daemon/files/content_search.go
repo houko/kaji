@@ -7,9 +7,11 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"path/filepath"
 	"regexp"
 	"regexp/syntax"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -414,6 +416,21 @@ func (s *Service) ContentSearch(ctx context.Context, root string, req protocol.F
 	}
 	capped := walk.capped
 	files := walk.regularFiles
+	for _, dir := range s.searchDirs(root) {
+		walk, err := s.cachedWorkspaceEntries(ctx, dir)
+		if err != nil {
+			if ctx.Err() != nil {
+				return out, err
+			}
+			continue
+		}
+		capped = capped || walk.capped
+		// A copy: the walk is shared with other searches.
+		files = slices.Clip(files)
+		for _, f := range walk.regularFiles {
+			files = append(files, cachedRegularFile{rel: filepath.ToSlash(f.absPath), absPath: f.absPath})
+		}
+	}
 	if len(files) == 0 {
 		out.Truncated = capped
 		return out, nil

@@ -97,6 +97,12 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	)
 
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleWorkspaceFoldersRPC(c, sm)
+	},
+		protocol.MsgWorkspaceFoldersSetReq,
+	)
+
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleMuteLabelsRPC(c, sm)
 	},
 		protocol.MsgWorkspaceMuteSetReq,

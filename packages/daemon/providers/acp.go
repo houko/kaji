@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -217,9 +218,9 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		case "session/request_permission":
 			go p.handleACPPermission(ctx, r, req, sink)
 		case "fs/read_text_file":
-			go p.handleACPReadTextFile(r, req.Cwd)
+			go p.handleACPReadTextFile(r, req.Cwd, req.ExtraDirs...)
 		case "fs/write_text_file":
-			go p.handleACPWriteTextFile(r, req.Cwd)
+			go p.handleACPWriteTextFile(r, req.Cwd, req.ExtraDirs...)
 		case "terminal/create", "terminal/output", "terminal/wait_for_exit", "terminal/kill", "terminal/release":
 			go terminals.handle(r.Method, r.Params, r.Reply)
 		default:
@@ -269,17 +270,24 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		mcpList = []any{}
 	}
 
+	inFolders := func(params map[string]any) map[string]any {
+		if len(req.ExtraDirs) > 0 && acpTakesDirectories(initRaw) {
+			params["additionalDirectories"] = req.ExtraDirs
+		}
+		return params
+	}
+
 	// 2. Open or resume ACP session
 	providerSessionID := ""
 	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
 		var refused error
 		replaying.Store(true)
 		for _, method := range acpResumeMethods(initRaw) {
-			raw, err := call(method, map[string]any{
+			raw, err := call(method, inFolders(map[string]any{
 				"sessionId":  req.Resume.ProviderSessionID,
 				"cwd":        req.Cwd,
 				"mcpServers": mcpList,
-			})
+			}))
 			if err != nil {
 				if !acpUnknownMethod(err) {
 					refused = err
@@ -304,10 +312,10 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		}
 	}
 	if providerSessionID == "" {
-		raw, err := call("session/new", map[string]any{
+		raw, err := call("session/new", inFolders(map[string]any{
 			"cwd":        req.Cwd,
 			"mcpServers": mcpList,
-		})
+		}))
 		if err != nil {
 			err = exitError(err)
 			stop()
@@ -2008,7 +2016,8 @@ func acpResumeMethods(initResult json.RawMessage) []string {
 	return []string{"session/load"}
 }
 
-func resolveACPPath(cwd, requested string) (string, error) {
+// resolveACPPath finds the file an agent names, which must lie in cwd or in one of the further folders of its workspace.
+func resolveACPPath(cwd, requested string, extra ...string) (string, error) {
 	if strings.TrimSpace(requested) == "" {
 		return "", errors.New("empty path")
 	}
@@ -2022,8 +2031,11 @@ func resolveACPPath(cwd, requested string) (string, error) {
 	} else {
 		target = filepath.Clean(filepath.Join(absCwd, requested))
 	}
-	rel, err := filepath.Rel(absCwd, target)
-	if err != nil || !filepath.IsLocal(rel) {
+	inside := func(dir string) bool {
+		rel, err := filepath.Rel(dir, target)
+		return err == nil && filepath.IsLocal(rel)
+	}
+	if !inside(absCwd) && !slices.ContainsFunc(extra, inside) {
 		return "", fmt.Errorf("path %q escapes workspace %q", requested, absCwd)
 	}
 	if store.OwnFile(target) {
@@ -2032,14 +2044,14 @@ func resolveACPPath(cwd, requested string) (string, error) {
 	return target, nil
 }
 
-func (p *ACPProvider) handleACPReadTextFile(r *stdiorpc.Request, cwd string) {
+func (p *ACPProvider) handleACPReadTextFile(r *stdiorpc.Request, cwd string, extra ...string) {
 	var params struct {
 		Path  string `json:"path"`
 		Line  int    `json:"line,omitempty"`
 		Limit int    `json:"limit,omitempty"`
 	}
 	_ = json.Unmarshal(r.Params, &params)
-	target, err := resolveACPPath(cwd, params.Path)
+	target, err := resolveACPPath(cwd, params.Path, extra...)
 	if err != nil {
 		_ = r.Reply(nil, stdiorpc.InvalidParams(err.Error()))
 		return
@@ -2068,13 +2080,13 @@ func (p *ACPProvider) handleACPReadTextFile(r *stdiorpc.Request, cwd string) {
 	_ = r.Reply(map[string]any{"content": content}, nil)
 }
 
-func (p *ACPProvider) handleACPWriteTextFile(r *stdiorpc.Request, cwd string) {
+func (p *ACPProvider) handleACPWriteTextFile(r *stdiorpc.Request, cwd string, extra ...string) {
 	var params struct {
 		Path    string `json:"path"`
 		Content string `json:"content"`
 	}
 	_ = json.Unmarshal(r.Params, &params)
-	target, err := resolveACPPath(cwd, params.Path)
+	target, err := resolveACPPath(cwd, params.Path, extra...)
 	if err != nil {
 		_ = r.Reply(nil, stdiorpc.InvalidParams(err.Error()))
 		return

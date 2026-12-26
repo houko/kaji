@@ -155,6 +155,8 @@ type Manager struct {
 	secrets atomic.Pointer[SecretSource]
 	// worktreeEnv supplies the port and paths of a workspace's worktree for provider env (see SetWorktreeEnv).
 	worktreeEnv atomic.Pointer[func(workspaceID string) map[string]string]
+	// workspaceFolders names the further folders of a workspace (see SetWorkspaceFolders).
+	workspaceFolders atomic.Pointer[func(workspaceID string) []string]
 	// sharedMcp supplies the MCP servers all sessions of a workspace get (see SetSharedMcpServers).
 	sharedMcp atomic.Pointer[func(workspaceID, sessionID string) map[string]protocol.McpServerConfig]
 	// worktrees lists the worktrees of a repository (see work_folder.go).
@@ -1164,10 +1166,15 @@ func (m *Manager) endTurn(la *liveSession, snap protocol.SessionSnapshot, sink *
 
 // turnRequest builds the provider request of turn turnID from the session's settings, with permission and question prompts routed through sink; the caller adds the prompt.
 func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sysPrompt string, sessionEnv map[string]string, turnID string, sink *managerSink) providers.TurnRequest {
+	dirs := m.foldersOf(snap)
+	if folders := protocol.WorkspaceFoldersPrompt(dirs); folders != "" {
+		sysPrompt = strings.TrimSpace(sysPrompt + "\n\n" + folders)
+	}
 	req := providers.TurnRequest{
 		SessionID:      snap.ID,
 		TurnID:         turnID,
 		Cwd:            snap.Cwd,
+		ExtraDirs:      dirs,
 		Model:          snap.Model,
 		Mode:           snap.Mode,
 		ThinkingOption: snap.ThinkingOption,

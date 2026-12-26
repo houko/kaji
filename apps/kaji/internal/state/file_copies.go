@@ -79,7 +79,7 @@ func (e copyEntry) count() (files int, bytes int64) {
 func (s *AppState) DropFiles(dir string, uris []string, shown func(paths []string)) {
 	into := ""
 	if ws := s.SelectedWorkspace(); ws != nil && s.FilesOnThisDevice() {
-		into = filepath.Join(ws.Cwd, filepath.FromSlash(dir))
+		into = FullPath(*ws, dir)
 	}
 	s.copyFiles(dir, shown, func(r *copyReader) {
 		for _, uri := range uris {

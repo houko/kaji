@@ -493,6 +493,8 @@ func Start(opts Options) (*Daemon, error) {
 	am.SetSessionTokenKey(secret[:])
 	am.SetSecretSource(sessionSecrets{d: d})
 	am.SetWorktreeEnv(d.sessionWorktreeEnv)
+	am.SetWorkspaceFolders(d.workspaceFolders)
+	d.files.SetExtraDirs(d.extraDirsOf)
 	am.SetSharedMcpServers(d.sharedMcpServers)
 	am.SetWorktreeLister(d.git.ListWorktrees)
 	am.SetHandoffTokenBudget(func() int { return d.cfgMgr.Config().EffectiveHandoffTokenBudget() })
@@ -594,6 +596,7 @@ func Start(opts Options) (*Daemon, error) {
 		if existingWS, err := st.ListWorkspaces(false); err == nil {
 			for _, ws := range existingWS {
 				d.watcher.Watch(ws.Cwd)
+				d.watchExtraDirs(ws)
 			}
 		}
 	}
@@ -1440,6 +1443,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			IdempotentSteer:          true,
 			FileQuotes:               true,
 			TerminalQuotes:           true,
+			WorkspaceFolders:         true,
 			ImprovePrompts:           true,
 			TranslateReplies:         true,
 			SwarmStatus:              true,

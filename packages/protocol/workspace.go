@@ -87,6 +87,8 @@ type Workspace struct {
 	OriginalWorkDir  string               `json:"originalWorkDir,omitempty"`
 	// RepositoryWorktrees are the folders below Cwd, with slashes, that are worktrees of the repositories at the same places in OriginalWorkDir, on Branch: Kaji made Cwd for this workspace out of a folder that holds several repositories.
 	RepositoryWorktrees []string `json:"repositoryWorktrees,omitempty"`
+	// ExtraDirs are further folders of the host that belong to the workspace, as absolute paths. Files name what is in them by its absolute path.
+	ExtraDirs []string `json:"extraDirs,omitempty"`
 	// ArenaStart is the commit the arena lane started from, which tells a lane without a commit of its own from one that is merged already.
 	ArenaStart string `json:"arenaStart,omitempty"`
 	// ArenaCheck judges an arena lane's work with a command, when the arena has one.
@@ -275,8 +277,9 @@ type PullRequestInfo struct {
 // FileEntry describes a file or directory inside a workspace.
 type FileEntry struct {
 	Name     string    `json:"name"`
-	Path     string    `json:"path"` // relative to workspace root
+	Path     string    `json:"path"` // relative to the workspace root, absolute in one of Workspace.ExtraDirs
 	IsDir    bool      `json:"isDir"`
+	Extra    bool      `json:"extra,omitempty"` // the entry is one of Workspace.ExtraDirs itself
 	Size     int64     `json:"size,omitempty"`
 	GitState string    `json:"gitState,omitempty"` // "M", "A", "D", "?", ""
 	ModTime  time.Time `json:"modTime,omitempty"`

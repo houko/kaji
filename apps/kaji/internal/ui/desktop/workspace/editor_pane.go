@@ -126,7 +126,7 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 															Icon:     lucide.Copy,
 															OnSelect: func() {
 																if ws := app.SelectedWorkspace(); ws != nil {
-																	cx.SetClipboard(filepath.Join(ws.Cwd, filepath.FromSlash(item().Path)))
+																	cx.SetClipboard(state.FullPath(*ws, item().Path))
 																}
 															},
 														})

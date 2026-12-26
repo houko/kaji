@@ -109,6 +109,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 	if req.SystemPrompt != "" {
 		args = append(args, "--append-system-prompt", req.SystemPrompt)
 	}
+	args = append(args, addDirArgs(req.ExtraDirs)...)
 	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
 		args = append(args, "--resume", req.Resume.ProviderSessionID)
 	}

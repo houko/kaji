@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/daemon/store"
@@ -29,6 +30,8 @@ type Service struct {
 
 	walkCache workspaceWalkCache
 	trashed   trashedEntries
+
+	extras atomic.Pointer[func(root string) []string] // see SetExtraDirs
 }
 
 func NewService() *Service { return &Service{} }
@@ -110,9 +113,9 @@ func relativeInside(dir, path string) (string, bool) {
 // hiddenEntries are the VCS, dependency and build folders the file tree leaves out.
 var hiddenEntries = map[string]bool{".git": true, "node_modules": true, ".nsgo": true}
 
-// List returns directory entries inside root/rel sorted directories-first, skipping heavy VCS/build dirs. A folder whose only entry is another folder comes as one entry with it, named "a/b" with the path of the innermost folder.
+// List returns directory entries inside root/rel sorted directories-first, skipping heavy VCS/build dirs. A folder whose only entry is another folder comes as one entry with it, named "a/b" with the path of the innermost folder. The further folders of the workspace come last in the listing of its root.
 func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
-	absRoot, dir, err := resolveSafeWithRoot(root, rel)
+	absRoot, dir, err := s.resolve(root, rel)
 	if err != nil {
 		return nil, err
 	}
@@ -137,6 +140,13 @@ func (s *Service) List(root, rel string) ([]protocol.FileEntry, error) {
 		}
 		return compareLowerASCII(a.Name, b.Name)
 	})
+	if own, _ := filepath.Abs(root); absRoot != own {
+		for i := range out {
+			out[i].Path = filepath.ToSlash(filepath.Join(absRoot, filepath.FromSlash(out[i].Path)))
+		}
+	} else if dir == absRoot {
+		out = append(out, s.extraEntries(root, out)...)
+	}
 	return out, nil
 }
 
@@ -196,7 +206,7 @@ func onlyFolderDir(full string) (string, bool) {
 
 // Read reads a file within root and detects language + binary content.
 func (s *Service) Read(root, rel string) (protocol.FileReadResponse, error) {
-	full, err := resolveSafe(root, rel)
+	_, full, err := s.resolve(root, rel)
 	if err != nil {
 		return protocol.FileReadResponse{}, err
 	}
@@ -257,15 +267,15 @@ func (s *Service) Write(root, rel, content string) error {
 
 // WriteBytes creates or updates raw file bytes within root.
 func (s *Service) WriteBytes(root, rel string, data []byte) error {
-	defer s.InvalidateGitStatus(root)
-	full, err := resolveSafe(root, rel)
+	defer s.changed(root, rel)
+	base, full, err := s.resolve(root, rel)
 	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return err
 	}
-	if err := ignoreUploads(root, filepath.Dir(full)); err != nil {
+	if err := ignoreUploads(base, filepath.Dir(full)); err != nil {
 		return err
 	}
 	info, err := os.Stat(full)
@@ -306,7 +316,7 @@ func ignoreUploads(root, dir string) error {
 
 // ReadBytes reads raw file bytes within root (up to 16 MiB).
 func (s *Service) ReadBytes(root, rel string) ([]byte, error) {
-	full, err := resolveSafe(root, rel)
+	_, full, err := s.resolve(root, rel)
 	if err != nil {
 		return nil, err
 	}
@@ -331,7 +341,7 @@ func (s *Service) ReadRange(root, rel string, offset, length int64) (data []byte
 	if offset < 0 || length <= 0 || length > protocol.MaxFileDownloadBytes {
 		return nil, 0, errors.New("the range of the file is invalid")
 	}
-	full, err := resolveSafe(root, rel)
+	_, full, err := s.resolve(root, rel)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -361,8 +371,8 @@ func (s *Service) ReadRange(root, rel string, offset, length int64) (data []byte
 
 // Delete removes a file, or a folder with everything in it, for good. The workspace root itself is refused, and an entry that is not there is an error rather than a success.
 func (s *Service) Delete(root, rel string) error {
-	defer s.InvalidateGitStatus(root)
-	full, err := deletable(root, rel)
+	defer s.changed(root, rel)
+	full, err := s.deletable(root, rel)
 	if err != nil {
 		return err
 	}
@@ -370,12 +380,12 @@ func (s *Service) Delete(root, rel string) error {
 }
 
 // deletable finds the entry rel of root that is to be removed.
-func deletable(root, rel string) (string, error) {
-	full, err := resolveSafe(root, rel)
+func (s *Service) deletable(root, rel string) (string, error) {
+	base, full, err := s.resolve(root, rel)
 	if err != nil {
 		return "", err
 	}
-	if absRoot, _ := filepath.Abs(root); full == absRoot {
+	if full == base {
 		return "", errors.New("cannot delete the workspace root")
 	}
 	_, err = os.Lstat(full)
@@ -384,16 +394,16 @@ func deletable(root, rel string) (string, error) {
 
 // Rename moves oldRel to newRel. It never replaces an existing entry, not even another link to the same file; a change of case alone is allowed, though a case-insensitive disk already finds the new name.
 func (s *Service) Rename(root, oldRel, newRel string) error {
-	defer s.InvalidateGitStatus(root)
-	oldFull, err := resolveSafe(root, oldRel)
+	defer s.changed(root, oldRel, newRel)
+	oldBase, oldFull, err := s.resolve(root, oldRel)
 	if err != nil {
 		return err
 	}
-	newFull, err := resolveSafe(root, newRel)
+	newBase, newFull, err := s.resolve(root, newRel)
 	if err != nil {
 		return err
 	}
-	if absRoot, _ := filepath.Abs(root); oldFull == absRoot || newFull == absRoot {
+	if oldFull == oldBase || newFull == newBase {
 		return errors.New("cannot rename the workspace root")
 	}
 	if oldFull != newFull {
@@ -428,7 +438,7 @@ func (s *Service) SuggestDirectories(cwd, query string, limit int) []protocol.Di
 		if err != nil {
 			return nil
 		}
-		_ = filepath.WalkDir(absRoot, func(path string, d os.DirEntry, err error) error {
+		visit := func(path string, d os.DirEntry, err error) error {
 			if err != nil || path == absRoot {
 				return nil
 			}
@@ -436,8 +446,10 @@ func (s *Service) SuggestDirectories(cwd, query string, limit int) []protocol.Di
 			if d.IsDir() && (name == ".git" || name == "node_modules" || name == ".nsgo" || name == "dist") {
 				return filepath.SkipDir
 			}
-			rel, _ := filepath.Rel(absRoot, path)
-			relSlash := filepath.ToSlash(rel)
+			relSlash := filepath.ToSlash(path)
+			if rel, ok := relativeInside(absRoot, path); ok {
+				relSlash = filepath.ToSlash(rel)
+			}
 			if q == "" || strings.Contains(strings.ToLower(relSlash), q) {
 				out = append(out, protocol.DirectorySuggestion{
 					Path:  relSlash,
@@ -449,7 +461,13 @@ func (s *Service) SuggestDirectories(cwd, query string, limit int) []protocol.Di
 				}
 			}
 			return nil
-		})
+		}
+		_ = filepath.WalkDir(absRoot, visit)
+		for _, dir := range s.searchDirs(cwd) {
+			if len(out) < limit {
+				_ = filepath.WalkDir(dir, visit)
+			}
+		}
 		return out
 	}
 

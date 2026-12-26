@@ -75,7 +75,7 @@ func versionFingerprint(v protocol.FileVersion) string {
 
 // Subscribe observes root/rel and calls listener with each new version until the returned unsubscribe runs. The initial version is returned rather than delivered. Listeners run on observer goroutines and must not block.
 func (o *Observer) Subscribe(root, rel string, listener func(protocol.FileVersion)) (protocol.FileVersion, func(), error) {
-	target, err := resolveSafe(root, rel)
+	_, target, err := o.svc.resolve(root, rel)
 	if err != nil {
 		return protocol.FileVersion{}, nil, err
 	}

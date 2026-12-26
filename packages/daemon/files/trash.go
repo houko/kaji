@@ -23,13 +23,14 @@ type trashedEntries struct {
 
 type trashedEntry struct {
 	id, root string
+	full     string // where it was
 	item     trash.Item
 }
 
 // Trash moves a file or a folder to the trash of this computer. An entry that cannot go there stays, and the result says why.
 func (s *Service) Trash(root, rel string) (protocol.FileDeleteResult, error) {
-	defer s.InvalidateGitStatus(root)
-	full, err := deletable(root, rel)
+	defer s.changed(root, rel)
+	full, err := s.deletable(root, rel)
 	if err != nil {
 		return protocol.FileDeleteResult{}, err
 	}
@@ -46,7 +47,7 @@ func (s *Service) Trash(root, rel string) (protocol.FileDeleteResult, error) {
 	t := &s.trashed
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	t.list = append(t.list, trashedEntry{id: res.UndoID, root: absRoot, item: item})
+	t.list = append(t.list, trashedEntry{id: res.UndoID, root: absRoot, full: full, item: item})
 	if n := len(t.list) - maxTrashed; n > 0 {
 		t.list = append([]trashedEntry(nil), t.list[n:]...)
 	}
@@ -70,6 +71,7 @@ func (s *Service) RestoreTrashed(root, id string) error {
 		if err := e.item.Restore(); err != nil {
 			return err
 		}
+		s.changed(root, e.full)
 		t.list = append(t.list[:i:i], t.list[i+1:]...)
 		return nil
 	}

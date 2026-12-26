@@ -459,7 +459,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			}
 		case id == "tab:copy-path":
 			if ws := app.SelectedWorkspace(); ws != nil {
-				p := filepath.Join(ws.Cwd, filepath.FromSlash(app.OpenFilePath.GetUntracked()))
+				p := state.FullPath(*ws, app.OpenFilePath.GetUntracked())
 				cx.SetClipboard(p)
 				app.NotifyInfo(locales.ShellCopied(cx, p))
 			}

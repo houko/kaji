@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -48,6 +47,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 	creatingKind := core.NewSignal(cx, "") // "" | "file" | "directory"
 	creatingParent := core.NewSignal(cx, "")
 	newEntryName := core.NewSignal(cx, "")
+	addingFolder := core.NewSignal(cx, false)
 	renamingPath := core.NewSignal(cx, "")
 	renameDraft := core.NewSignal(cx, "")
 	renameError := core.NewSignal(cx, "")
@@ -188,6 +188,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			failed.Set(map[string]string{})
 			filterQuery.Set("")
 			renamingPath.Set("")
+			addingFolder.Set(false)
 			cut.Set("")
 		})
 	})
@@ -285,6 +286,10 @@ func (v View) Render(cx *core.Scope) core.Node {
 			dirs := make([]string, 0, len(parts))
 			for i := 1; i < len(parts); i++ {
 				dirs = append(dirs, strings.Join(parts[:i], "/"))
+			}
+			if extra := app.ExtraDirOf(target); extra != "" {
+				// What is above a further folder is not in the tree.
+				dirs = slices.DeleteFunc(dirs, func(dir string) bool { return len(dir) < len(extra) })
 			}
 			if expandSelf {
 				dirs = append(dirs, target)
@@ -439,7 +444,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		ws := app.SelectedWorkspace()
 		fullPath := e.Path
 		if ws != nil {
-			fullPath = filepath.Join(ws.Cwd, filepath.FromSlash(e.Path))
+			fullPath = state.FullPath(*ws, e.Path)
 		}
 		app.PendingAttachments.Update(func(prev []protocol.SessionAttachment) []protocol.SessionAttachment {
 			return append(append([]protocol.SessionAttachment(nil), prev...), protocol.SessionAttachment{
@@ -519,7 +524,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 	}
 
 	rootStyle.Animated = motion.Swap(cx, func() { app.ExplorerTab.Get() })
-	motion.Reflow(cx, func() { renamingPath.Get(); creatingKind.Get() })
+	motion.Reflow(cx, func() { renamingPath.Get(); creatingKind.Get(); addingFolder.Get() })
 	dragEnter, dragLeave, dropFiles := drop.into("")
 	// A mouse drags a row, where a finger scrolls.
 	desktop := cx.Env().Idiom() == core.IdiomDesktop
@@ -671,8 +676,18 @@ func (v View) Render(cx *core.Scope) core.Node {
 													LabelFunc: func() string { return locales.ExplorerAddFiles(cx) },
 													OnPress:   func() { pickFiles() },
 												},
+												core.Show{When: app.CanAddFolders, Then: func(cx *core.Scope) core.Node {
+													return motion.IconButton{
+														TestID:    "btn-explorer-add-folder",
+														Icon:      lucide.FolderSymlink,
+														Size:      26,
+														LabelFunc: func() string { return locales.ExplorerAddFolder(cx) },
+														OnPress:   func() { addingFolder.Update(func(on bool) bool { return !on }) },
+													}
+												}},
 											},
 										},
+										core.Show{When: addingFolder.Get, Then: func(cx *core.Scope) core.Node { return addFolderBar(cx, app, addingFolder) }},
 										core.Show{
 											When: func() bool { return creatingKind.Get() != "" },
 											Then: func(cx *core.Scope) core.Node {
@@ -1287,6 +1302,9 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 	if e.IsDir {
 		icon = lucide.Folder
 	}
+	if e.Extra {
+		icon = lucide.FolderSymlink
+	}
 	// A long row of merged folders keeps the end in sight, the folder it opens.
 	ellipsize := core.EllipsizeTail
 	if strings.Contains(e.Name, "/") {
@@ -1298,6 +1316,10 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 	takes := core.NewMemo(cx, func() bool { over := d.drop.over.Get(); return e.IsDir && over.on && over.dir == e.Path }).Get
 	dragEnter, dragLeave, dropFiles := d.drop.into(e.Path, dropDirs(e)...)
 	isCut := core.NewMemo(cx, func() bool { return d.cut.Get() == e.Path }).Get
+	var dragOut core.DesktopViewProps
+	if !e.Extra {
+		dragOut = app.DragOut(func() string { return e.Path })
+	}
 	row := core.View{
 		Ref:   rowRef,
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
@@ -1315,7 +1337,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 				TestID:  "explorer-file-" + e.Name,
 				Label:   e.Name,
 				OnPress: func(core.PressEvent) { d.onOpen(e) },
-				Desktop: app.DragOut(func() string { return e.Path }),
+				Desktop: dragOut,
 				Style: core.Style{
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
@@ -1473,7 +1495,18 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 							}
 						},
 					},
-					motion.MenuItem{
+					core.Show{When: func() bool { return e.Extra }, Then: func(cx *core.Scope) core.Node {
+						return motion.MenuItem{
+							TestID:   "explorer-remove-folder-" + e.Name,
+							TextFunc: func() string { return locales.ExplorerRemoveFolder(cx) },
+							Icon:     lucide.X,
+							OnSelect: func() {
+								d.openMenuPath.Set("")
+								app.RemoveWorkspaceFolder(e.Path)
+							},
+						}
+					}},
+					entryOnly(e, motion.MenuItem{
 						TestID:   "explorer-duplicate-" + e.Name,
 						TextFunc: func() string { return locales.ExplorerDuplicate(cx) },
 						Icon:     lucide.CopyPlus,
@@ -1481,8 +1514,8 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 							d.openMenuPath.Set("")
 							d.onDuplicate(e)
 						},
-					},
-					motion.MenuItem{
+					}),
+					entryOnly(e, motion.MenuItem{
 						TestID:   "explorer-cut-" + e.Name,
 						TextFunc: func() string { return locales.MenuCut(cx) },
 						Icon:     lucide.Scissors,
@@ -1490,7 +1523,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 							d.openMenuPath.Set("")
 							d.cut.Set(e.Path)
 						},
-					},
+					}),
 					core.Show{
 						When: func() bool { return e.IsDir && state.CanMoveFile(d.cut.Get(), e.Path) },
 						Then: func(cx *core.Scope) core.Node {
@@ -1505,7 +1538,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 							}
 						},
 					},
-					motion.MenuItem{
+					entryOnly(e, motion.MenuItem{
 						TestID:   "explorer-rename-" + e.Name,
 						TextFunc: func() string { return locales.ExplorerRename(cx) },
 						Icon:     lucide.Pencil,
@@ -1513,16 +1546,16 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 							d.openMenuPath.Set("")
 							d.onRename(e)
 						},
-					},
-					ui.MenuSeparator{},
-					motion.MenuItem{
+					}),
+					entryOnly(e, ui.MenuSeparator{}),
+					entryOnly(e, motion.MenuItem{
 						TextFunc: func() string { return locales.ActionDelete(cx) },
 						Icon:     lucide.Trash,
 						OnSelect: func() {
 							d.openMenuPath.Set("")
 							d.onDelete(e.Path)
 						},
-					},
+					}),
 				},
 			},
 		},
@@ -1530,7 +1563,9 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 	if !d.dragged {
 		return row
 	}
-	row.Children[0] = moveSource(row.Children[0], e)
+	if !e.Extra {
+		row.Children[0] = moveSource(row.Children[0], e)
+	}
 	return d.drop.moveTarget(row, e.Path, lastDir(dropDirs(e)))
 }
 

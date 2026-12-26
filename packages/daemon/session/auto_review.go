@@ -31,7 +31,7 @@ func (m *Manager) autoReviewPermission(ctx context.Context, la *liveSession, sin
 	la.mu.Unlock()
 	rreq := autoreview.Request{
 		Permission: req,
-		Roots:      []string{snap.Cwd},
+		Roots:      append([]string{snap.Cwd}, m.foldersOf(snap)...),
 		Intent:     func() []string { return m.recentUserIntent(snap.ID) },
 		Provider:   snap.Provider,
 		Model:      snap.Model,

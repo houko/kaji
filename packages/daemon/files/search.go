@@ -428,20 +428,23 @@ func (s *Service) Search(root, query string, limit int) ([]protocol.FileEntry, e
 	}
 	qHasSlash := strings.IndexByte(q, '/') >= 0
 	qMask := stringCharMask(q)
-	for i := range walk.entries {
-		item := &walk.entries[i]
+	extra := false
+	rank := func(item *cachedWalkEntry) {
 		var bound rankedEntry
 		if heapBuilt {
 			bound = ranked[0]
 		}
 		r, ok := rankCachedEntry(q, qHasSlash, qMask, item, heapBuilt, bound)
 		if !ok {
-			continue
+			return
 		}
 		r.name = item.name
 		r.rel = item.rel
 		r.absPath = item.absPath
 		r.isDir = item.isDir
+		if extra {
+			r.rel = filepath.ToSlash(item.absPath)
+		}
 		if len(ranked) < limit {
 			ranked = append(ranked, r)
 			if len(ranked) == limit {
@@ -450,11 +453,25 @@ func (s *Service) Search(root, query string, limit int) ([]protocol.FileEntry, e
 				}
 				heapBuilt = true
 			}
-			continue
+			return
 		}
 		if lessRank(r, ranked[0]) {
 			ranked[0] = r
 			siftDownWorst(0)
+		}
+	}
+	for i := range walk.entries {
+		rank(&walk.entries[i])
+	}
+	// The further folders of the workspace compete with its own for the same places.
+	extra = true
+	for _, dir := range s.searchDirs(root) {
+		walk, err := s.cachedWorkspaceEntries(context.Background(), dir)
+		if err != nil {
+			continue
+		}
+		for i := range walk.entries {
+			rank(&walk.entries[i])
 		}
 	}
 	slices.SortFunc(ranked, func(a, b rankedEntry) int {
