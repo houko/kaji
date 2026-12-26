@@ -299,6 +299,7 @@ func TestKajiWorkspaceMuteLabels(t *testing.T)   { navigation.WorkspaceMuteLabel
 
 func TestKajiSecretsRedactionVisual(t *testing.T)   { settings.SecretsRedactionVisual(t) }
 func TestKajiSharedMcpServers(t *testing.T)         { settings.SharedMcpServers(t) }
+func TestKajiMcpDirectory(t *testing.T)             { settings.McpDirectory(t) }
 func TestKajiDarkModeVisualAcceptance(t *testing.T) { settings.DarkModeVisualAcceptance(t) }
 func TestKajiReadableColors(t *testing.T)           { settings.ReadableColors(t) }
 func TestKajiCodeFont(t *testing.T)                 { settings.CodeFont(t) }

@@ -2699,6 +2699,30 @@ mcpTesting:
   message: "テスト中…"
 mcpWorks:
   message: "動作しています。ツール {count} 個"
+mcpFind:
+  message: "MCP ディレクトリで探す"
+mcpFindPlaceholder:
+  message: "サービスまたは公開者の名前"
+mcpFindSource:
+  message: "registry.modelcontextprotocol.io を検索します。誰でも公開できるため、公開者を信頼できるサーバーだけを追加してください。"
+mcpFindShort:
+  message: "{count} 文字以上入力してください"
+mcpFindNone:
+  message: "この名前のサーバーはありません"
+mcpFindUse:
+  message: "設定"
+mcpFindUnsupported:
+  message: "ここからは設定できません"
+mcpFindDeprecated:
+  message: "非推奨"
+mcpFindFrom:
+  message: "{title}（{name} として公開）"
+mcpInputOptional:
+  message: "{name}（任意）"
+mcpInputMissing:
+  message: "{name} の値を入力してください"
+mcpInputSecret:
+  message: "値、または既存のシークレットを表す $'{NAME}'"
 secretsTitle:
   message: シークレット
 secretsSubtitle:

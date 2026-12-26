@@ -2699,6 +2699,30 @@ mcpTesting:
   message: "正在测试…"
 mcpWorks:
   message: "可用，{count} 个工具"
+mcpFind:
+  message: "在 MCP 目录中查找"
+mcpFindPlaceholder:
+  message: "服务或发布者的名称"
+mcpFindSource:
+  message: "搜索 registry.modelcontextprotocol.io，任何人都可以在那里发布。请只添加你信任其发布者的服务器。"
+mcpFindShort:
+  message: "请至少输入 {count} 个字符"
+mcpFindNone:
+  message: "没有这个名称的服务器"
+mcpFindUse:
+  message: "设置"
+mcpFindUnsupported:
+  message: "无法从这里设置"
+mcpFindDeprecated:
+  message: "已弃用"
+mcpFindFrom:
+  message: "{title}，以 {name} 发布"
+mcpInputOptional:
+  message: "{name}（可选）"
+mcpInputMissing:
+  message: "请填写 {name} 的值"
+mcpInputSecret:
+  message: "值，或用 $'{NAME}' 表示已有的密钥"
 secretsTitle:
   message: 密钥
 secretsSubtitle:

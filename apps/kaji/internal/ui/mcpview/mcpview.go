@@ -1,9 +1,10 @@
-// Package mcpview is the list of shared MCP servers in Settings (the daemon's) and in a project's settings: each with its command or URL, a switch, a test, and a form to add or change one.
+// Package mcpview is the list of shared MCP servers in Settings (the daemon's) and in a project's settings: each with its command or URL, a switch, a test, and a form to add or change one, which a search of the directory of MCP servers can fill in.
 package mcpview
 
 import (
 	"errors"
 	"maps"
+	"strconv"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -32,8 +33,10 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 	listed := core.NewSignalFunc(cx, []protocol.SharedMcpServer(nil), nil)
 	// results hold what the last test of a server, or sign-in to it, said; it runs while it has no text.
 	results := core.NewSignalFunc(cx, map[string]state.McpOutcome{}, nil)
-	// editing is the server the form changes, one without a name while it adds one.
-	editing := core.NewSignalFunc(cx, (*protocol.SharedMcpServer)(nil), nil)
+	// editing is the server the form changes or adds.
+	editing := core.NewSignalFunc(cx, (*draft)(nil), nil)
+	find := newFinder(cx, app)
+	finding := core.NewSignal(cx, false)
 
 	scopeID := func() string {
 		if opts.ScopeID == nil {
@@ -49,6 +52,8 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 			listed.Set(nil)
 			results.Set(map[string]state.McpOutcome{})
 			editing.Set(nil)
+			finding.Set(false)
+			find.reset()
 			if opts.Scope == protocol.SecretScopeDaemon || id != "" {
 				app.ListMcpServers(opts.Scope, id, listed.Set)
 			}
@@ -88,7 +93,7 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 		FooterFunc: opts.Footer,
 		Children: []core.Node{
 			core.Show{
-				When: func() bool { return len(listed.Get()) == 0 && editing.Get() == nil },
+				When: func() bool { return len(listed.Get()) == 0 && editing.Get() == nil && !finding.Get() },
 				Then: func(cx *core.Scope) core.Node {
 					return motion.FormRow{TestID: opts.TestID + "-empty", Icon: lucide.Cable, TitleFunc: func() string { return locales.McpEmpty(cx) }}
 				},
@@ -172,7 +177,7 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 											Icon:      lucide.Pencil,
 											Size:      24,
 											LabelFunc: func() string { return locales.McpEdit(cx) },
-											OnPress:   func() { s := item(); editing.Set(&s) },
+											OnPress:   func() { editing.Set(&draft{srv: item()}) },
 										},
 										motion.IconButton{
 											TestID:    opts.TestID + "-delete-" + name,
@@ -198,42 +203,81 @@ func Section(cx *core.Scope, app *state.AppState, opts Options) core.Node {
 					}
 				}),
 			core.Dynamic(func(cx *core.Scope) core.Node {
-				srv := editing.Get()
-				if srv == nil {
-					return core.Show{
-						When: canManage,
-						Then: func(cx *core.Scope) core.Node {
-							return motion.FormRow{
+				saved := func(s protocol.SharedMcpServer) {
+					editing.Set(nil)
+					finding.Set(false)
+					find.reset()
+					reload()
+					if !s.Disabled {
+						test(s)
+					}
+				}
+				if d := editing.Get(); d != nil {
+					return form(cx, opts.TestID, *d, func() { editing.Set(nil) }, func(s protocol.SharedMcpServer) {
+						app.SaveMcpServer(s, func() { saved(s) })
+					}, func(s protocol.SharedMcpServer, text state.McpDraft, values map[string]string) error {
+						return app.AddMcpServer(s, text, *d.setup, values, saved)
+					})
+				}
+				if finding.Get() {
+					return find.render(cx, opts.TestID, func() { finding.Set(false); find.reset() }, func(e protocol.McpDirectoryEntry, o protocol.McpDirectoryOption) {
+						editing.Set(&draft{
+							srv:   protocol.SharedMcpServer{Name: state.McpServerNameFor(e.Name, listed.GetUntracked()), Scope: opts.Scope, ScopeID: scopeID(), Config: o.Config},
+							setup: &state.McpSetup{Entry: e, Inputs: o.Inputs},
+						})
+					})
+				}
+				return core.Show{
+					When: canManage,
+					Then: func(cx *core.Scope) core.Node {
+						return core.Group{
+							motion.FormRow{
 								TestID:    opts.TestID + "-add",
 								Icon:      lucide.Plus,
 								TitleFunc: func() string { return locales.McpAdd(cx) },
-								OnPress:   func() { editing.Set(&protocol.SharedMcpServer{Scope: opts.Scope, ScopeID: scopeID()}) },
-							}
-						},
-					}
-				}
-				return form(cx, opts.TestID, *srv, func() { editing.Set(nil) }, func(s protocol.SharedMcpServer) {
-					app.SaveMcpServer(s, func() {
-						editing.Set(nil)
-						reload()
-						if !s.Disabled {
-							test(s)
+								OnPress:   func() { editing.Set(&draft{srv: protocol.SharedMcpServer{Scope: opts.Scope, ScopeID: scopeID()}}) },
+							},
+							core.Show{
+								When: app.CanFindMcpServers,
+								Then: func(cx *core.Scope) core.Node {
+									return motion.FormRow{
+										TestID:    opts.TestID + "-find",
+										Icon:      lucide.Search,
+										TitleFunc: func() string { return locales.McpFind(cx) },
+										OnPress:   func() { finding.Set(true) },
+									}
+								},
+							},
 						}
-					})
-				})
+					},
+				}
 			}),
 		},
 	}
 }
 
-// form adds a server or changes srv, whose name then stays: the command or URL on one line, its variables or headers below.
-func form(cx *core.Scope, testID string, srv protocol.SharedMcpServer, cancel func(), save func(protocol.SharedMcpServer)) core.Node {
+// draft is what the form works on. setup is set while it adds a server of the directory.
+type draft struct {
+	srv   protocol.SharedMcpServer
+	setup *state.McpSetup
+}
+
+// form adds a server or changes one, whose name then stays: the command or URL on one line, its variables or headers below. For a server of the directory it also says who published it and asks for the values it needs, and add saves it.
+func form(cx *core.Scope, testID string, d draft, cancel func(), save func(protocol.SharedMcpServer), add func(protocol.SharedMcpServer, state.McpDraft, map[string]string) error) core.Node {
 	colors := ui.ColorsOf(cx)
+	srv, setup := d.srv, d.setup
+	adding := setup != nil || srv.Name == ""
 	draft := state.McpDraftOf(srv.Config)
 	name := core.NewSignal(cx, srv.Name)
 	target := core.NewSignal(cx, draft.Target)
 	values := core.NewSignal(cx, draft.Values)
 	problem := core.NewSignal(cx, "")
+	inputs := map[string]*core.Signal[string]{}
+	if setup != nil {
+		for _, in := range setup.Inputs {
+			inputs[in.Name] = core.NewSignal(cx, in.Default)
+		}
+	}
 	changed := func(s *core.Signal[string]) func(string) {
 		return func(v string) { s.Set(v); problem.Set("") }
 	}
@@ -244,18 +288,31 @@ func form(cx *core.Scope, testID string, srv protocol.SharedMcpServer, cancel fu
 			problem.Set(locales.McpNameHint(cx))
 			return
 		}
-		cfg, err := state.McpDraft{Target: target.GetUntracked(), Values: values.GetUntracked()}.Config(srv.Config)
+		text := state.McpDraft{Target: target.GetUntracked(), Values: values.GetUntracked()}
+		next := srv
+		next.Name = n
+		var err error
+		if setup != nil {
+			given := make(map[string]string, len(inputs))
+			for name, v := range inputs {
+				given[name] = v.GetUntracked()
+			}
+			err = add(next, text, given)
+		} else if next.Config, err = text.Config(srv.Config); err == nil {
+			save(next)
+		}
+		var input state.McpInputError
 		switch {
+		case err == nil:
+		case errors.As(err, &input) && input.Short:
+			problem.Set(input.Name + ": " + locales.SecretsTooShort(cx, strconv.Itoa(protocol.MinSecretValueLen)))
+		case errors.As(err, &input):
+			problem.Set(locales.McpInputMissing(cx, input.Name))
 		case errors.Is(err, state.ErrMcpValues):
 			problem.Set(locales.McpValuesHint(cx))
-			return
-		case err != nil:
+		default:
 			problem.Set(locales.McpTargetHint(cx))
-			return
 		}
-		next := srv
-		next.Name, next.Config = n, cfg
-		save(next)
 	}
 	field := func(title func() string, control core.Node) core.Node {
 		return core.View{
@@ -269,16 +326,30 @@ func form(cx *core.Scope, testID string, srv protocol.SharedMcpServer, cancel fu
 		}
 		return locales.McpVariables(cx)
 	}
+	var origin, asked core.Group
+	if setup != nil {
+		e := setup.Entry
+		about := []core.Node{theme.Textf(func() string { return locales.McpFindFrom(cx, entryTitle(e), e.Name) }, 12, ui.Regular, colors.Text)}
+		if e.Website != "" {
+			about = append(about, website(cx, testID+"-website", e.Website))
+		}
+		origin = core.Group{core.View{TestID: testID + "-origin", Style: core.Style{AlignItems: core.AlignStart, Gap: 2}, Children: about}}
+		for _, in := range setup.Inputs {
+			v := inputs[in.Name]
+			asked = append(asked, inputField(cx, testID, in, v.Get, changed(v), submit))
+		}
+	}
 	return core.View{
 		TestID: testID + "-form",
 		Style:  core.Style{Padding: core.Symmetric(10, 12), Gap: 10},
 		Children: []core.Node{
+			origin,
 			field(func() string { return locales.McpName(cx) }, motion.Input{
 				TestID:         testID + "-name",
 				Value:          name.Get,
 				OnChange:       changed(name),
-				Disabled:       func() bool { return srv.Name != "" },
-				AutoFocus:      srv.Name == "",
+				Disabled:       func() bool { return !adding },
+				AutoFocus:      adding,
 				NoAutoCorrect:  true,
 				AutoCapitalize: core.AutoCapitalizeNone,
 				Placeholder:    "docs",
@@ -289,7 +360,7 @@ func form(cx *core.Scope, testID string, srv protocol.SharedMcpServer, cancel fu
 				Value:          target.Get,
 				OnChange:       changed(target),
 				OnSubmit:       func(string) { submit() },
-				AutoFocus:      srv.Name != "",
+				AutoFocus:      !adding,
 				NoAutoCorrect:  true,
 				AutoCapitalize: core.AutoCapitalizeNone,
 				Style:          core.Style{FontFamily: ui.Mono},
@@ -312,6 +383,7 @@ func form(cx *core.Scope, testID string, srv protocol.SharedMcpServer, cancel fu
 				},
 				LabelFunc: valuesTitle,
 			}),
+			asked,
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 				Children: []core.Node{

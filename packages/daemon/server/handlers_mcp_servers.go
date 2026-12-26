@@ -22,7 +22,7 @@ import (
 // mcpProbeTimeout leaves a server started through a package runner time to download itself.
 const mcpProbeTimeout = 60 * time.Second
 
-// handleMcpServersRPC serves mcp_server.list, set, delete and test, and the sign-in to a server. A request needs the permission of its scope, as for the scope's secrets; testing and saving let the daemon run a command, so both need the one to manage it.
+// handleMcpServersRPC serves mcp_server.list, set, delete and test, the sign-in to a server, and the search of the directory of servers. A request needs the permission of its scope, as for the scope's secrets; testing and saving let the daemon run a command, so both need the one to manage it.
 func (d *Daemon) handleMcpServersRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgMcpServerListReq:
@@ -136,6 +136,16 @@ func (d *Daemon) handleMcpServersRPC(ctx context.Context, client *wsClient, sm p
 			err = d.endMcpSignIn(ctx, protocol.SharedMcpServer{Name: req.Name, Scope: req.Scope, ScopeID: req.ScopeID})
 		}
 		d.sendSessionReply(client, protocol.MsgMcpSignOutResp, sm.RequestID, struct{}{}, err)
+		return true
+
+	case protocol.MsgMcpDirectorySearchReq:
+		var req protocol.McpDirectorySearchRequest
+		var res protocol.McpDirectorySearchResponse
+		err := json.Unmarshal(sm.Data, &req)
+		if err == nil {
+			res, err = d.opts.McpDirectory.Search(ctx, req.Query, req.Cursor)
+		}
+		d.sendSessionReply(client, protocol.MsgMcpDirectorySearchResp, sm.RequestID, res, err)
 		return true
 	}
 	return false
