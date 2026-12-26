@@ -38,6 +38,10 @@ type FinishSubscription struct {
 	Remote *RemoteChild `json:"remote,omitempty"`
 	// Queued is set while a swarm task waits for room on a host. ChildSessionID is then the ID its worker will get.
 	Queued *SwarmTask `json:"queued,omitempty"`
+	// Task is the task of a swarm worker for as long as it is not done, so a worker that failed or was paused can go back to the queue.
+	Task *SwarmTask `json:"task,omitempty"`
+	// Retries counts how often the worker failed and went on.
+	Retries int `json:"retries,omitempty"`
 }
 
 // SwarmTask is one part of a swarm's work.
@@ -48,6 +52,18 @@ type SwarmTask struct {
 	Host string `json:"host,omitempty"`
 	// Starting means its worker is being created.
 	Starting bool `json:"starting,omitempty"`
+	// HostRules and Requests narrow down the hosts it can go to.
+	protocol.HostRules
+	Requests protocol.WorkRequests `json:"requests,omitzero"`
+	// Priority orders the queue, highest first. Preempt lets the task pause a worker of lower priority when no host has room.
+	Priority int  `json:"priority,omitempty"`
+	Preempt  bool `json:"preempt,omitempty"`
+	// Resume means its worker exists already, on the host and branch of the subscription, and goes on there.
+	Resume bool `json:"resume,omitempty"`
+	// NotBefore holds a task back after its worker failed.
+	NotBefore *time.Time `json:"notBefore,omitempty"`
+	// Waiting says why the task has no worker at work, as last looked at.
+	Waiting string `json:"waiting,omitempty"`
 }
 
 // Swarm is what the workers of one swarm have in common. It lives until the message about all of them is out, so a restarted daemon can start the workers that are still queued.
@@ -66,6 +82,8 @@ type Swarm struct {
 	MaxWorkers int `json:"maxWorkers,omitempty"`
 	// Canvas means the workers paint on the caller's canvas instead of changing code.
 	Canvas bool `json:"canvas,omitempty"`
+	// Retries is how often a worker that failed goes on; nil means protocol.DefaultSwarmRetries.
+	Retries *int `json:"retries,omitempty"`
 }
 
 // RemoteChild locates a swarm worker on a connected host and the checkout its commits are brought back to.
@@ -111,6 +129,15 @@ CREATE TABLE IF NOT EXISTS swarms (
 	id TEXT PRIMARY KEY,
 	data TEXT NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS swarm_events (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	swarm_id TEXT NOT NULL,
+	caller_session_id TEXT NOT NULL,
+	data TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS swarm_events_swarm ON swarm_events(swarm_id, id);
+CREATE INDEX IF NOT EXISTS swarm_events_caller ON swarm_events(caller_session_id, id);
 
 CREATE TABLE IF NOT EXISTS canvases (
 	session_id TEXT PRIMARY KEY,
