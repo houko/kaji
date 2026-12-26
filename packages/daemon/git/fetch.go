@@ -84,7 +84,7 @@ func (s *Service) fetchRef(ctx context.Context, cwd, repo, remote, from, to stri
 	done := s.fetches.DoChan(repo+"\x00"+to, func() (any, error) {
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), branchFetchTimeout)
 		defer cancel()
-		return nil, fetchUnattended(fctx, cwd, remote, "+"+from+":"+to)
+		return nil, s.fetchUnattended(fctx, cwd, remote, "+"+from+":"+to)
 	})
 	select {
 	case res := <-done:
@@ -94,11 +94,17 @@ func (s *Service) fetchRef(ctx context.Context, cwd, repo, remote, from, to stri
 	}
 }
 
-func fetchUnattended(ctx context.Context, cwd, remote, refspec string) error {
+func (s *Service) fetchUnattended(ctx context.Context, cwd, remote, refspec string) error {
 	args := []string{"fetch", "--quiet", "--no-tags", "--no-prune", "--no-recurse-submodules", "--", remote, refspec}
+	return s.withGitHubToken(ctx, cwd, func() string { return resolvedRemote(ctx, cwd, remote) }, func(tokenEnv []string) error {
+		return fetchOnce(ctx, cwd, append(unattendedGitEnv(ctx, cwd), tokenEnv...), args)
+	})
+}
+
+func fetchOnce(ctx context.Context, cwd string, env, args []string) error {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Dir = cwd
-	cmd.Env = unattendedGitEnv(ctx, cwd)
+	cmd.Env = env
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	// ssh and git's HTTP helper outlive a killed git and hold its output open, which Run would otherwise wait for past the timeout.

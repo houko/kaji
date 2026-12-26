@@ -103,6 +103,16 @@ func SettingsFollowHost(t *testing.T) {
 		t.Fatalf("saving on one host changed the other: %+v", s)
 	}
 
+	// A list that could not be saved stays in its field, but not for the other host.
+	fixture.SelectSettingsSection(app, state.SettingsDaemon)
+	app.ScrollIntoView("id:settings-placement-taints")
+	app.Type("id:settings-placement-taints", "not a taint")
+	switchTo("local")
+	connected("local")
+	shows("settings-placement-taints", "")
+	switchTo(other)
+	connected(other)
+
 	fixture.SelectSettingsSection(app, state.SettingsModels)
 	app.ScrollIntoView("id:settings-auto-compact-instructions")
 	shows("settings-auto-compact-instructions", "Keep test names")

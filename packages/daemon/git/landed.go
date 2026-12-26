@@ -41,6 +41,27 @@ func mergesToNothing(ctx context.Context, cwd, base, rev string) bool {
 	return err == nil && strings.TrimSpace(merged) == fields[0]
 }
 
+// CheckoutContains reports whether the current commit of checkout has commit in its history, where commit is one of the repository of cwd. Checkouts of different repositories, clones of each other included, answer false.
+func (s *Service) CheckoutContains(ctx context.Context, checkout, cwd, commit string) bool {
+	a, okA := s.repoLayout(ctx, checkout)
+	b, okB := s.repoLayout(ctx, cwd)
+	if !okA || !okB || realPath(a.commonDir) != realPath(b.commonDir) {
+		return false
+	}
+	head, err := revParse(ctx, checkout, "HEAD^{commit}")
+	return err == nil && s.IsAncestor(ctx, checkout, commit, head)
+}
+
+// BranchContains reports whether branch has commit in its history, going by its local ref and by origin's copy as last fetched.
+func (s *Service) BranchContains(ctx context.Context, cwd, branch, commit string) bool {
+	for _, ref := range []string{"refs/heads/" + branch, "refs/remotes/origin/" + branch} {
+		if s.resolvesToCommit(ctx, cwd, ref) && s.IsAncestor(ctx, cwd, commit, ref) {
+			return true
+		}
+	}
+	return false
+}
+
 // DeleteLandedBranch deletes a local branch whose work is in base: with `git branch -d`, and when git refuses because the commits themselves are not merged, by force once LandedIn proves that their changes are. Otherwise the branch stays and the error carries git's reason.
 func (s *Service) DeleteLandedBranch(ctx context.Context, repoRoot, branch, base string) error {
 	refused := s.DeleteMergedBranch(ctx, repoRoot, branch)

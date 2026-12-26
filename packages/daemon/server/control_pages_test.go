@@ -223,8 +223,8 @@ func TestControlPagesListener(t *testing.T) {
 			t.Errorf("URL %+v", u)
 		}
 	}
-	for _, path := range []string{protocol.ControlPath, protocol.FleetPath} {
-		if code, body := pageGet(t, base+path, ""); code != http.StatusOK || strings.Contains(body, "/*page.") || !strings.Contains(body, "poll(") {
+	for path, part := range map[string]string{protocol.ControlPath: "poll(", protocol.FleetPath: `src="status/app.js"`, protocol.FleetPath + "/app.js": "refresh()", protocol.FleetPath + "/style.css": "{"} {
+		if code, body := pageGet(t, base+path, ""); code != http.StatusOK || strings.Contains(body, "/*page.") || !strings.Contains(body, part) {
 			t.Errorf("%s: %d", path, code)
 		}
 	}

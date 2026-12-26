@@ -27,7 +27,9 @@ type fakeKilnDaemonState struct {
 	mu            sync.Mutex
 	features      protocol.ServerFeatures
 	kilnAvailable bool
-	statusCalls   atomic.Int32
+	// holdFirst keeps the answer to the first question back until it is closed.
+	holdFirst   chan struct{}
+	statusCalls atomic.Int32
 }
 
 func startFakeKilnDaemon(t *testing.T) string {
@@ -85,11 +87,21 @@ func startFakeKilnDaemonWithState(t *testing.T, st *fakeKilnDaemonState) string 
 				}
 				switch sm.Type {
 				case protocol.MsgKilnStatusReq:
-					st.statusCalls.Add(1)
+					first := st.statusCalls.Add(1) == 1
 					st.mu.Lock()
 					avail := st.kilnAvailable
 					st.mu.Unlock()
-					sendReply(protocol.MsgKilnStatusResp, sm.RequestID, protocol.KilnStatusResponse{KilnAvailable: avail}, "", "")
+					answer := func() {
+						sendReply(protocol.MsgKilnStatusResp, sm.RequestID, protocol.KilnStatusResponse{KilnAvailable: avail}, "", "")
+					}
+					if first && st.holdFirst != nil {
+						go func() {
+							<-st.holdFirst
+							answer()
+						}()
+						continue
+					}
+					answer()
 				case protocol.MsgKilnReadModelReq:
 					var req protocol.KilnReadModelRequest
 					_ = json.Unmarshal(sm.Data, &req)
@@ -211,4 +223,27 @@ func TestStudioKilnCapabilityAndConnGenRefresh(t *testing.T) {
 	if modern.statusCalls.Load() <= before {
 		t.Fatalf("expected KilnStatus re-query on ConnGen bump: before=%d after=%d", before, modern.statusCalls.Load())
 	}
+}
+
+func TestStudioKilnKeepsTheNewestAnswer(t *testing.T) {
+	daemon := &fakeKilnDaemonState{features: protocol.ServerFeatures{Kiln: true}, holdFirst: make(chan struct{})}
+	url := startFakeKilnDaemonWithState(t, daemon)
+	var appState *state.AppState
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.SetTheme(theme.CampusTheme(""))
+		appState = state.NewAppState(cx, state.BootOptions{DaemonURL: url, SkipFirstRun: true})
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{studioKiln(cx, appState, func() {}, func() bool { return false }, func() string { return "" }, func(string) {})()}}
+	}, nsgotest.Size(540, 460), nsgotest.Environment(core.Environment{Locale: "en"}), nsgotest.Idiom(core.IdiomDesktop))
+
+	app.WaitUntil(5*time.Second, func() bool { return daemon.statusCalls.Load() >= 1 })
+	daemon.mu.Lock()
+	daemon.kilnAvailable = true
+	daemon.mu.Unlock()
+	appState.Scope.Post(func() { appState.ConnGen.Set(appState.ConnGen.GetUntracked() + 1) })
+	app.WaitFor("id:kiln-arcade", 5*time.Second)
+
+	close(daemon.holdFirst)
+	time.Sleep(200 * time.Millisecond)
+	app.Settle()
+	app.WaitFor("id:kiln-arcade", time.Second)
 }

@@ -39,7 +39,7 @@ func TestFileReferenceShowsTheSource(t *testing.T) {
 		s := NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		s.Workspaces.Set([]protocol.Workspace{{ID: "w", Cwd: "/work/app"}})
 		s.SelectedWorkspaceID.Set("w")
-		s.OpenFiles.Set([]OpenFileTab{{Path: "plan.md", Content: "# Plan\n"}, {Path: "README.md"}})
+		s.OpenFiles.Set([]OpenFileTab{{Path: "plan.md", Content: "# Plan\n"}, {Path: "README.md"}, {Path: "orders.csv", Content: "a,b\n1,2\n"}})
 		view := func(want string) {
 			t.Helper()
 			if got := s.FileViewer("plan.md", ""); got != want {
@@ -58,6 +58,11 @@ func TestFileReferenceShowsTheSource(t *testing.T) {
 		view(FileViewerSource)
 		s.SetFileViewer("plan.md", FileViewerPreview)
 		view(FileViewerPreview)
+		// A table selects the cell at the place, so it stays one.
+		s.OpenFileAt("orders.csv", 2, 2, 1)
+		if got := s.FileViewer("orders.csv", ""); got != FileViewerPreview {
+			t.Errorf("a table shows its %s", got)
+		}
 		return core.View{}
 	})
 }
