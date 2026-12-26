@@ -212,14 +212,7 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 		case "result":
 			if cost, ok := ev["total_cost_usd"].(float64); ok {
 				u := protocol.SessionUsage{TotalCostUSD: cost}
-				if usageMap, ok := ev["usage"].(map[string]any); ok {
-					if v, ok := usageMap["input_tokens"].(float64); ok {
-						u.InputTokens = int(v)
-					}
-					if v, ok := usageMap["output_tokens"].(float64); ok {
-						u.OutputTokens = int(v)
-					}
-				}
+				claudeResultUsage(ev, &u)
 				result.Usage = &u
 				sink.OnUsage(u)
 			}
@@ -240,8 +233,11 @@ func (c *ClaudeProvider) runOneShotStreamJSON(ctx context.Context, bin string, p
 // claudeRootHint names the ways past Claude Code's refusal to skip permissions as root. Kaji does not set IS_SANDBOX itself: only the user knows whether the machine is disposable.
 const claudeRootHint = "Run the daemon as a non-root user or, in a disposable VM only, set IS_SANDBOX=1: `kaji run --env IS_SANDBOX=1` for one session, or `env` under `providers.claude` in config.yaml and `kaji daemon reload` for all."
 
-// claudeExitError reports a Claude process that ended with msg, adding what to do when it refused full access because it runs as root.
+// claudeExitError reports a Claude process that ended with msg, adding what to do when it refused full access because it runs as root. A refused --resume is a SessionLostError.
 func claudeExitError(msg string) error {
+	if strings.Contains(msg, claudeSessionMissing) {
+		return &SessionLostError{Message: msg}
+	}
 	if strings.Contains(msg, "--dangerously-skip-permissions") && strings.Contains(msg, "root") {
 		return fmt.Errorf("claude exited with error: %s. %s", strings.TrimRight(msg, "."), claudeRootHint)
 	}

@@ -73,6 +73,7 @@ Call `list_profiles` first and pick the profile whose `description` and `instruc
 kaji ls                                  # sessions
 kaji run --provider claude --cwd . "Task" # start a session and wait until its turn ends; --no-wait returns at once
 kaji run --profile "Code Reviewer" "Task" # start a session from a profile
+kaji control register PROJ-42 --provider claude "Task" # start a session for a task key once; the same key again answers with that session (needs a control center)
 kaji send <session-id> "Follow-up"
 kaji wait <session-id>
 kaji logs <session-id>

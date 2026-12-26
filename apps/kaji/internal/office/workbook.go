@@ -205,12 +205,12 @@ func (d *Document) loadWorkbookFast(data []byte) (bool, error) {
 	if err != nil {
 		return false, nil
 	}
-	wbData, releaseWB, err := pkg.readPooled(mainPart)
+	wbData, wbBP, err := pkg.readPooled(mainPart)
 	if err != nil {
 		return false, nil
 	}
 	sheets, isDate1904, ok := parseWorkbookXML(wbData)
-	releaseWB()
+	releaseZipBuf(wbBP)
 	if !ok || len(sheets) == 0 {
 		return false, nil
 	}
@@ -223,9 +223,9 @@ func (d *Document) loadWorkbookFast(data []byte) (bool, error) {
 		sheetsByName:  make(map[string]*Sheet, len(sheets)),
 	}
 	if stylesPart := findLinkKind(links, "styles"); stylesPart != "" {
-		if sData, releaseS, err := pkg.readPooled(stylesPart); err == nil {
+		if sData, sBP, err := pkg.readPooled(stylesPart); err == nil {
 			b.parseStylesFast(sData)
-			releaseS()
+			releaseZipBuf(sBP)
 		}
 	}
 	d.book = b
@@ -235,9 +235,9 @@ func (d *Document) loadWorkbookFast(data []byte) (bool, error) {
 	for _, sh := range sheets {
 		var s *Sheet
 		if l, ok := links[sh.rid]; ok && l.kind == "worksheet" {
-			if raw, release, err := pkg.readPooled(l.target); err == nil {
+			if raw, rawBP, err := pkg.readPooled(l.target); err == nil {
 				s = b.scanSheet(ctx, sh.name, raw)
-				release()
+				releaseZipBuf(rawBP)
 			}
 		}
 		if s == nil {
@@ -706,14 +706,14 @@ func (b *workbook) loadSharedStrings() {
 	}
 	b.sstLoaded = true
 	var data []byte
-	var release func()
+	var bp *[]byte
 	if b.pkg != nil {
 		var err error
-		data, release, err = b.pkg.readPooled("xl/sharedStrings.xml")
+		data, bp, err = b.pkg.readPooled("xl/sharedStrings.xml")
 		if err != nil {
 			return
 		}
-		defer release()
+		defer releaseZipBuf(bp)
 	} else if b.file != nil {
 		raw, ok := b.file.Pkg.Load("xl/sharedStrings.xml")
 		if !ok {
@@ -754,7 +754,7 @@ func (b *workbook) loadSharedStrings() {
 	if len(spans) == 0 {
 		return
 	}
-	all := string(arena)
+	all := bytesToOwnedString(arena)
 	b.sst = make([]string, len(spans))
 	for i, sp := range spans {
 		if sp[1] > sp[0] {
@@ -1090,6 +1090,15 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 				sc.skipElement()
 			}
 		case "sheetData":
+			if s.Rows == nil {
+				estCells := min(max(512, len(raw)/40), 131072)
+				estRows := min(max(64, len(raw)/512), 65536)
+				s.Rows = make([][]string, 0, estRows)
+				s.cells = make([][]sheetCell, 0, estRows)
+				cellSlab = make([]sheetCell, estCells)
+				strSlab = make([]string, estCells)
+				valArena = make([]byte, 0, min(max(1024, len(raw)/6), 2<<20))
+			}
 			curRow := 0
 			for {
 				rk, rname, rattrs, _ := sc.next()
@@ -1360,7 +1369,7 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 				if len(rowCellBuf) > 0 {
 					n := len(rowCellBuf)
 					if len(cellSlab) < n {
-						cellSlab = make([]sheetCell, max(512, n))
+						cellSlab = make([]sheetCell, max(2048, n))
 					}
 					rowCells := cellSlab[:n:n]
 					cellSlab = cellSlab[n:]
@@ -1383,7 +1392,7 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 				if len(rowStrBuf) > 0 {
 					n := len(rowStrBuf)
 					if len(strSlab) < n {
-						strSlab = make([]string, max(512, n))
+						strSlab = make([]string, max(2048, n))
 					}
 					rowStrs := strSlab[:n:n]
 					strSlab = strSlab[n:]
@@ -1463,7 +1472,7 @@ func (b *workbook) scanSheet(ctx context.Context, name string, raw []byte) *Shee
 		s.Rows = s.Rows[:maxRowUsed]
 	}
 	if len(valArena) > 0 {
-		arenaStr := string(valArena)
+		arenaStr := bytesToOwnedString(valArena)
 		for _, cp := range cellPatches {
 			s.cells[cp.r0][cp.cellIdx].raw = arenaStr[cp.start:cp.end]
 		}

@@ -8,12 +8,13 @@ A picture waiting in the desktop composer, in the split or on Home was a papercl
 
 ## Decision
 
-`ComposerAttachmentChip` puts a small picture where the paperclip was and keeps the name and the remove button. Pressing it opens the whole picture.
+`ComposerAttachmentChip` puts a small picture where the paperclip was and keeps the name and the remove button. Pressing the chip opens the whole picture in the dialog that draws on it.
 
 - **Where it is read**: each composer passes the directory it uploads to, because the picture of a split or of Home need not be in the workspace on screen. `pictureData` is shared with the phone.
-- **Opening it**: the lightbox gets the bytes the thumbnail already read, since it would look in the workspace on screen.
+- **One target**: the picture and its name are one button. A thumbnail that opened the picture beside a name that opened the drawing dialog would be two targets for nearly the same view.
+- **Where nothing can be drawn**: the thumbnail opens the lightbox, which gets the bytes the thumbnail already read, since it would look in the workspace on screen.
 - **Same name in two drafts**: uploads keep their own names, so the key of a chip also says whose draft it is in. Without that the thumbnail of the session shown before stayed.
-- **Not readable**: the paperclip shows until the picture is read, and stays when it cannot be.
+- **Not readable**: an icon shows until the picture is read, and stays when it cannot be.
 
 ## Alternatives considered
 

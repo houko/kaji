@@ -358,15 +358,16 @@ func acpSelectionCalls(st *acpSessionState, providerSessionID string, req TurnRe
 func parseACPPromptUsage(raw json.RawMessage) *protocol.SessionUsage {
 	var resp struct {
 		Usage *struct {
-			InputTokens      int `json:"inputTokens"`
-			OutputTokens     int `json:"outputTokens"`
-			CachedReadTokens int `json:"cachedReadTokens"`
+			InputTokens       int `json:"inputTokens"`
+			OutputTokens      int `json:"outputTokens"`
+			CachedReadTokens  int `json:"cachedReadTokens"`
+			CachedWriteTokens int `json:"cachedWriteTokens"`
 		} `json:"usage"`
 	}
 	if json.Unmarshal(raw, &resp) != nil || resp.Usage == nil {
 		return nil
 	}
-	return &protocol.SessionUsage{InputTokens: resp.Usage.InputTokens, OutputTokens: resp.Usage.OutputTokens, CachedInputTokens: resp.Usage.CachedReadTokens}
+	return &protocol.SessionUsage{InputTokens: resp.Usage.InputTokens + resp.Usage.CachedWriteTokens, OutputTokens: resp.Usage.OutputTokens, CachedInputTokens: resp.Usage.CachedReadTokens}
 }
 
 // handleACPSessionUpdate handles the session-level updates: available commands, current mode, config options, context usage and session info.

@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -102,4 +103,43 @@ func TestDemoSwarmPaintsWhileAClientWatches(t *testing.T) {
 	if err := cl.Call(ctx, protocol.MsgCanvasUnwatchReq, watch, nil); err != nil {
 		t.Fatal(err)
 	}
+
+	// The swarm is over and nobody waits for its painters any more. Their pointers still go when they stop work.
+	painter := whole.Workers[0].SessionID
+	pointers := func() int { _, n := board.Waiting(); return n }
+	st, ct := sdkmcp.NewInMemoryTransports()
+	if _, err := d.mcp.SessionServer(painter).Connect(ctx, st, nil); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	res, err := cs.CallTool(ctx, &sdkmcp.CallToolParams{Name: "canvas_draw", Arguments: map[string]any{"strokes": []protocol.CanvasStroke{{Color: "#000000", Width: 2, Points: []protocol.CanvasPoint{{10, 10}, {20, 20}}}}}})
+	if err != nil || res.IsError {
+		t.Fatalf("%v %+v", err, res)
+	}
+	waitFor(t, 5*time.Second, "the pointer of a late call to leave", func() bool { return pointers() == 0 })
+	if n := len(board.Whole().Lines); n != len(whole.Lines)+1 {
+		t.Errorf("%d strokes, want %d", n, len(whole.Lines)+1)
+	}
+
+	join := func() {
+		t.Helper()
+		if _, err := d.canvases.Painter(lead.ID, painter, "Late"); err != nil || pointers() != 1 {
+			t.Fatalf("%v, %d pointers", err, pointers())
+		}
+	}
+	join()
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: painter, Text: "hello"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 20*time.Second, "the pointer to leave after a later turn", func() bool { return pointers() == 0 })
+	waitFor(t, 20*time.Second, "the painter to stop", func() bool { snap, _ := d.sessions.Get(painter); return !protocol.SessionWorking(snap) })
+	join()
+	if err := d.sessions.Delete(painter); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, 5*time.Second, "the pointer of a deleted painter to leave", func() bool { return pointers() == 0 })
 }

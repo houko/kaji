@@ -26,7 +26,7 @@ func pngData(t *testing.T, size int) string {
 	return base64.StdEncoding.EncodeToString(b.Bytes())
 }
 
-// A picture waiting in a composer shows as a thumbnail that opens it, any other file and a picture that cannot be read as a paperclip.
+// A picture waiting in a composer shows as a thumbnail that opens it to draw on, any other file and a picture that cannot be read as an icon.
 func TestComposerShowsPicturesAsThumbnails(t *testing.T) {
 	data := pngData(t, 4)
 	picture := func(name, data string) protocol.SessionAttachment {
@@ -36,19 +36,20 @@ func TestComposerShowsPicturesAsThumbnails(t *testing.T) {
 	notes := protocol.SessionAttachment{Type: "uploaded_file", Name: "notes.txt", MimeType: "text/plain", Path: ".kaji/uploads/notes.txt"}
 
 	var s *state.AppState
+	opened := ""
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		s = state.NewAppState(cx, state.BootOptions{SkipFirstRun: true})
 		return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
 			core.Each(s.PendingAttachments.Get, state.AttachmentKey, func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
 				att := item()
-				return core.View{TestID: att.Name, Children: []core.Node{ComposerAttachmentChip(cx, s, "/work", att, func() { s.RemovePendingAttachment(att) })}}
+				return core.View{TestID: att.Name, Children: []core.Node{ComposerAttachmentChip(cx, s, "/work", att, func() { opened = att.Name }, func() { s.RemovePendingAttachment(att) })}}
 			}),
 		}}
 	}, nsgotest.Size(900, 100))
 	app.Post(func() { s.PendingAttachments.Set([]protocol.SessionAttachment{harbor, notes, tower, gone}) })
 	app.Settle()
 	for name, want := range map[string]bool{"harbor.png": true, "tower.png": true, "notes.txt": false, "gone.png": false} {
-		if got := app.Exists("id:" + name + " >> id:composer-attachment-picture"); got != want {
+		if got := app.Exists("id:" + name + " >> id:composer-thumbnail"); got != want {
 			t.Errorf("%s shows a thumbnail: %v, want %v", name, got, want)
 		}
 	}
@@ -58,12 +59,12 @@ func TestComposerShowsPicturesAsThumbnails(t *testing.T) {
 	if left := s.PendingAttachments.GetUntracked(); len(left) != 3 || left[1] != tower {
 		t.Fatalf("left %+v", left)
 	}
-	if s.LightboxAttachment.GetUntracked() != nil {
+	if opened != "" {
 		t.Fatal("removing a picture opened it")
 	}
-	app.Press("id:composer-attachment-picture")
-	if open := s.LightboxAttachment.GetUntracked(); open == nil || open.Name != "tower.png" || open.Data != data {
-		t.Fatalf("opened %+v", open)
+	app.Press("id:tower.png >> id:composer-picture")
+	if opened != "tower.png" {
+		t.Fatalf("pressing tower.png opened %q", opened)
 	}
 }
 
@@ -106,8 +107,7 @@ func TestComposerPictureFollowsItsSession(t *testing.T) {
 			show("se-2")
 			attach(second)
 			show("se-1")
-			app.Press("id:composer-attachment-picture")
-			if open := s.LightboxAttachment.GetUntracked(); open == nil || open.Data != first {
+			if shown := app.Find("id:composer-thumbnail").Image.Source.Data; base64.StdEncoding.EncodeToString(shown) != first {
 				t.Fatal("the first session's composer shows the picture of the second")
 			}
 		})

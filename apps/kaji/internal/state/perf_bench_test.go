@@ -756,3 +756,199 @@ func TestPass4StateParity(t *testing.T) {
 		t.Fatal("SubagentTimelineSignal collided on NUL-containing IDs")
 	}
 }
+
+func BenchmarkSearchMatches_ASCII(b *testing.B) {
+	_, workspaces, _ := makeBenchFleet(10, 200, 0)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		matched := 0
+		for i := range workspaces {
+			w := &workspaces[i]
+			if SearchMatches("feat/task-15 workspace", w.Title, w.Branch, w.Cwd, w.Comment) {
+				matched++
+			}
+		}
+		if matched == 0 {
+			b.Fatal("expected matches")
+		}
+	}
+}
+
+func BenchmarkSearchMatches_Unicode(b *testing.B) {
+	fields := [][3]string{
+		{"Café API review", "feat/cafe-1", "修复搜索和缓存"},
+		{"Task cleanup", "feat/task-2", "Regular English summary"},
+		{"Résumé builder", "feat/resume", "日本語テキスト"},
+		{"Dashboard perf", "perf/ui", "Zero alloc search"},
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		matched := 0
+		for i := range fields {
+			if SearchMatches("CAFE 搜索", fields[i][0], fields[i][1], fields[i][2]) {
+				matched++
+			}
+		}
+		if matched != 1 {
+			b.Fatalf("matched = %d, want 1", matched)
+		}
+	}
+}
+
+func BenchmarkWorkspaceSearchMatches_200WS_500Sessions(b *testing.B) {
+	projects, workspaces, sessions := makeBenchFleet(10, 200, 500)
+	projName := make(map[string]string, len(projects))
+	for _, p := range projects {
+		projName[p.ID] = p.Name
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		matched := 0
+		for i := range workspaces {
+			w := workspaces[i]
+			if WorkspaceSearchMatches("claude-sonnet ws-15", w, projName[w.ProjectID], sessions) {
+				matched++
+			}
+		}
+		if matched == 0 {
+			b.Fatal("expected matches")
+		}
+	}
+}
+
+func BenchmarkSidebarSections_ProjectWithQuery_200WS_500Sessions(b *testing.B) {
+	s, _ := newBenchAppState(b)
+	projects, workspaces, sessions := makeBenchFleet(10, 200, 500)
+	s.Projects.Set(projects)
+	s.Workspaces.Set(workspaces)
+	s.Sessions.Set(sessions)
+	_ = s.Shell.SidebarGrouping.Set(SidebarGroupProject)
+	s.SidebarFilter.Set("claude-sonnet ws-1")
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		secs := s.Shell.sidebarSectionsProject()
+		if len(secs) == 0 {
+			b.Fatal("expected sections")
+		}
+	}
+}
+
+func BenchmarkBuildWorkspaceTimelineSections_200WS(b *testing.B) {
+	_, workspaces, _ := makeBenchFleet(10, 200, 0)
+	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	for i := range workspaces {
+		workspaces[i].UpdatedAt = now.Add(-time.Duration(i*3) * time.Hour)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		secs := BuildWorkspaceTimelineSections(workspaces, now)
+		if len(secs) == 0 {
+			b.Fatal("expected timeline sections")
+		}
+	}
+}
+
+func TestPass5StateParity(t *testing.T) {
+	now := time.Date(2026, 12, 10, 15, 30, 0, 0, time.Local)
+
+	// 1. BuildWorkspaceTimelineSections bucket & order parity.
+	wss := []protocol.Workspace{
+		{ID: "w-earlier", UpdatedAt: now.AddDate(0, 0, -10)},
+		{ID: "w-today-1", UpdatedAt: now.Add(-2 * time.Hour)},
+		{ID: "w-today-2", UpdatedAt: now.Add(-10 * time.Minute)},
+		{ID: "w-yest", UpdatedAt: now.AddDate(0, 0, -1)},
+		{ID: "w-week", UpdatedAt: now.AddDate(0, 0, -4)},
+		{ID: "w-zero"},
+	}
+	secs := BuildWorkspaceTimelineSections(wss, now)
+	if len(secs) != 4 {
+		t.Fatalf("got %d timeline sections, want 4", len(secs))
+	}
+	if secs[0].Name != TimelineToday || len(secs[0].Workspaces) != 2 || secs[0].Workspaces[0].ID != "w-today-2" || secs[0].Workspaces[1].ID != "w-today-1" {
+		t.Fatalf("unexpected Today section: %+v", secs[0])
+	}
+	if secs[1].Name != TimelineYesterday || len(secs[1].Workspaces) != 1 || secs[1].Workspaces[0].ID != "w-yest" {
+		t.Fatalf("unexpected Yesterday section: %+v", secs[1])
+	}
+	if secs[2].Name != TimelineWeek || len(secs[2].Workspaces) != 1 || secs[2].Workspaces[0].ID != "w-week" {
+		t.Fatalf("unexpected Week section: %+v", secs[2])
+	}
+	if secs[3].Name != TimelineEarlier || len(secs[3].Workspaces) != 2 || secs[3].Workspaces[0].ID != "w-earlier" || secs[3].Workspaces[1].ID != "w-zero" {
+		t.Fatalf("unexpected Earlier section: %+v", secs[3])
+	}
+
+	// 2. AttentionSlotState.Cards O(1) upsert fast path & topology change invalidation.
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	defer cx.Dispose()
+	s := NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
+	_, workspaces, sessions := makeBenchFleet(4, 20, 40)
+	s.Workspaces.Set(workspaces)
+	s.Sessions.Set(sessions)
+	s.SelectedWorkspaceID.Set("ws-0")
+	s.SelectedSessionID.Set("se-0")
+	cards0 := s.Slot.Cards.Get()
+	// Upsert an unrelated session -> fast path keeps cards unchanged.
+	other := sessions[15]
+	other.Sequence++
+	s.upsertSession(other)
+	cards1 := s.Slot.Cards.Get()
+	if len(cards1) != len(cards0) {
+		t.Fatalf("cards changed on unrelated upsert: %d vs %d", len(cards1), len(cards0))
+	}
+	// Move that session into ws-0 with a new permission -> must invalidate fast path and appear in cards.
+	other.WorkspaceID = "ws-0"
+	other.PendingPermissions = []protocol.SessionPermissionRequest{{ID: "perm-moved", CreatedAt: now}}
+	s.upsertSession(other)
+	cards2 := s.Slot.Cards.Get()
+	if len(cards2) != len(cards0)+1 {
+		t.Fatalf("cards after move into selected ws = %d, want %d", len(cards2), len(cards0)+1)
+	}
+
+	// 3. CanComplete parity vs completionStamp.
+	for i := range workspaces {
+		id := workspaces[i].ID
+		got := s.Shell.CanComplete(id)
+		_, ok := completionStamp(id, s.Sessions.GetUntracked())
+		want := ok && !s.Shell.IsCompleted(id)
+		if got != want {
+			t.Errorf("CanComplete(%s) = %v, want %v", id, got, want)
+		}
+	}
+
+	// 4. ReviewNotes.Anchored cache hit on unrelated file update and invalidation on noted file update.
+	files := []protocol.CheckoutDiffFile{
+		{Path: "a.go", Status: "modified", NewContent: "line1\nanchor\nline3\n"},
+		{Path: "b.go", Status: "modified", NewContent: "other1\nother2\n"},
+	}
+	s.DiffFiles.Set(files)
+	s.ReviewNotes.apply(protocol.ReviewNotesUpdate{
+		WorkspaceID: "ws-0",
+		Notes:       []protocol.ReviewNote{{ID: "n1", WorkspaceID: "ws-0", File: "a.go", Side: protocol.ReviewNoteSideNew, StartLine: 1, EndLine: 1, AnchorText: "anchor", Body: "check"}},
+	})
+	a1 := s.ReviewNotes.Anchored()
+	if len(a1) != 1 || a1[0].StartLine != 1 {
+		t.Fatalf("initial anchored = %+v", a1)
+	}
+	// Mutate unrelated b.go -> anchored slice must stay identical.
+	files2 := append([]protocol.CheckoutDiffFile(nil), files...)
+	files2[1].NewContent = "other1\nchanged\n"
+	s.DiffFiles.Set(files2)
+	a2 := s.ReviewNotes.Anchored()
+	if len(a2) != 1 || a2[0].StartLine != 1 {
+		t.Fatalf("anchored after unrelated edit = %+v", a2)
+	}
+	// Mutate noted a.go so anchor shifts down by 1 line -> must re-anchor.
+	files3 := append([]protocol.CheckoutDiffFile(nil), files2...)
+	files3[0].NewContent = "inserted\nline1\nanchor\nline3\n"
+	s.DiffFiles.Set(files3)
+	a3 := s.ReviewNotes.Anchored()
+	if len(a3) != 1 || a3[0].StartLine != 2 {
+		t.Fatalf("anchored after noted file edit = %+v, want StartLine=2", a3)
+	}
+}

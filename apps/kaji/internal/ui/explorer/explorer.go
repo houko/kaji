@@ -1343,7 +1343,7 @@ func parentDir(rel string) string {
 	return ""
 }
 
-// changesLink is one line under the Explorer's tabs, "Changes +N −M", which opens the Review pane; it shows while the checkout has changes.
+// changesLink is one line under the Explorer's tabs, "Changes +N −M", which opens the Review pane; it shows while the checkout has changes, and leaves the counts out when those have no lines, as for pictures.
 func changesLink(cx *core.Scope, app *state.AppState, onNavigate func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	counts := func() (int, int) {
@@ -1353,13 +1353,18 @@ func changesLink(cx *core.Scope, app *state.AppState, onNavigate func()) core.No
 		return 0, 0
 	}
 	return core.Show{
-		When: func() bool { a, d := counts(); return a > 0 || d > 0 },
+		When: func() bool {
+			st := app.CheckoutStatus.Get()
+			return st != nil && (st.Dirty || st.Additions+st.Deletions > 0)
+		},
 		Then: func(cx *core.Scope) core.Node {
 			return motion.Button{
 				TestID: "explorer-changes-link",
 				LabelFunc: func() string {
-					a, d := counts()
-					return fmt.Sprintf("%s +%d −%d", locales.ExplorerChanges(cx), a, d)
+					if a, d := counts(); a+d > 0 {
+						return fmt.Sprintf("%s +%d −%d", locales.ExplorerChanges(cx), a, d)
+					}
+					return locales.ExplorerChanges(cx)
 				},
 				OnPress: func(core.PressEvent) {
 					app.ActiveNav.Set(state.NavWorkspace)
@@ -1376,14 +1381,24 @@ func changesLink(cx *core.Scope, app *state.AppState, onNavigate func()) core.No
 					theme.Icon(lucide.GitCompare, 13, colors.Muted),
 					theme.Textf(func() string { return locales.ExplorerChanges(cx) }, 12, ui.Medium, colors.Text),
 					core.Text{
-						ContentFunc: func() string { a, _ := counts(); return fmt.Sprintf("+%d", a) },
-						Style:       core.Style{FontSize: 11.5, FontFamily: ui.Mono},
-						StyleFunc:   func() core.Style { return core.Style{Color: theme.StatusSuccess(cx.Dark())} },
+						ContentFunc: func() string {
+							if a, d := counts(); a+d > 0 {
+								return fmt.Sprintf("+%d", a)
+							}
+							return ""
+						},
+						Style:     core.Style{FontSize: 11.5, FontFamily: ui.Mono},
+						StyleFunc: func() core.Style { return core.Style{Color: theme.StatusSuccess(cx.Dark())} },
 					},
 					core.Text{
-						ContentFunc: func() string { _, d := counts(); return fmt.Sprintf("−%d", d) },
-						Style:       core.Style{FontSize: 11.5, FontFamily: ui.Mono, FlexGrow: 1},
-						StyleFunc:   func() core.Style { return core.Style{Color: theme.StatusDanger(cx.Dark())} },
+						ContentFunc: func() string {
+							if a, d := counts(); a+d > 0 {
+								return fmt.Sprintf("−%d", d)
+							}
+							return ""
+						},
+						Style:     core.Style{FontSize: 11.5, FontFamily: ui.Mono, FlexGrow: 1},
+						StyleFunc: func() core.Style { return core.Style{Color: theme.StatusDanger(cx.Dark())} },
 					},
 					theme.Icon(lucide.ChevronRight, 13, colors.Muted),
 				},

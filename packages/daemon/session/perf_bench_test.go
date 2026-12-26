@@ -365,3 +365,59 @@ func BenchmarkFinishSubscriptionsLookup(b *testing.B) {
 		}
 	}
 }
+
+func TestEarlierRowsInOrderAndOutOfOrderParity(t *testing.T) {
+	rows := []protocol.TimelineRow{
+		{Sequence: 1, Item: protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "hi"}},
+		{Sequence: 2, Item: protocol.TimelineItem{Type: protocol.TimelineToolCall, CallID: "c1"}},
+		{Sequence: 3, Item: protocol.TimelineItem{Type: protocol.TimelineToolCall, CallID: "c2"}},
+		{Sequence: 4, Item: protocol.TimelineItem{Type: protocol.TimelineToolCall, CallID: "c1"}},
+		{Sequence: 5, Item: protocol.TimelineItem{Type: protocol.TimelineNotification, Severity: "warn", Text: "heads up"}},
+		{Sequence: 6, Item: protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "done"}},
+	}
+
+	// Exact in-order replay must stay on the zero-map cursor fast path.
+	erInOrder := newEarlierRows(rows)
+	for i, r := range rows {
+		got, ok := erInOrder.take(r.Item)
+		if !ok || got.Sequence != r.Sequence {
+			t.Fatalf("in-order[%d]: got seq=%d ok=%v, want seq=%d", i, got.Sequence, ok, r.Sequence)
+		}
+	}
+	if erInOrder.indexed {
+		t.Fatal("in-order replay should not have built fallback maps")
+	}
+	if _, ok := erInOrder.take(rows[0].Item); ok {
+		t.Fatal("expected exhausted earlierRows to return false")
+	}
+
+	// Out-of-order replay triggers lazy indexing mid-stream and preserves FIFO for duplicate keys.
+	erOut := newEarlierRows(rows)
+	// First row matches cursor fast path.
+	if got, ok := erOut.take(rows[0].Item); !ok || got.Sequence != 1 {
+		t.Fatalf("first take: got seq=%d ok=%v", got.Sequence, ok)
+	}
+	// Take c2 before c1 -> triggers lazy index build over remaining rows [1:].
+	if got, ok := erOut.take(protocol.TimelineItem{Type: protocol.TimelineToolCall, CallID: "c2"}); !ok || got.Sequence != 3 {
+		t.Fatalf("out-of-order c2: got seq=%d ok=%v, want 3", got.Sequence, ok)
+	}
+	if !erOut.indexed {
+		t.Fatal("expected lazy index to be built on out-of-order take")
+	}
+	// Duplicate c1 must return seq 2 first, then seq 4 (FIFO).
+	if got, ok := erOut.take(protocol.TimelineItem{Type: protocol.TimelineToolCall, CallID: "c1"}); !ok || got.Sequence != 2 {
+		t.Fatalf("first c1: got seq=%d ok=%v, want 2", got.Sequence, ok)
+	}
+	if got, ok := erOut.take(protocol.TimelineItem{Type: protocol.TimelineToolCall, CallID: "c1"}); !ok || got.Sequence != 4 {
+		t.Fatalf("second c1: got seq=%d ok=%v, want 4", got.Sequence, ok)
+	}
+	if _, ok := erOut.take(protocol.TimelineItem{Type: protocol.TimelineToolCall, CallID: "c1"}); ok {
+		t.Fatal("third c1 should not match")
+	}
+	if got, ok := erOut.take(protocol.TimelineItem{Type: protocol.TimelineNotification, Severity: "warn", Text: "heads up"}); !ok || got.Sequence != 5 {
+		t.Fatalf("notif: got seq=%d ok=%v, want 5", got.Sequence, ok)
+	}
+	if got, ok := erOut.take(protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "anything"}); !ok || got.Sequence != 6 {
+		t.Fatalf("final assistant: got seq=%d ok=%v, want 6", got.Sequence, ok)
+	}
+}

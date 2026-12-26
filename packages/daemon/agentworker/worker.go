@@ -426,7 +426,7 @@ func (w *worker) send(conn *stdiorpc.Conn) {
 		w.mu.Unlock()
 		batch := batchBuf[:n]
 		lastSeq := batch[n-1].Seq
-		err := conn.Notify(methodEvents, batch)
+		err := conn.Notify(methodEvents, entryBatch(batch))
 		clear(batch)
 		if err != nil {
 			return

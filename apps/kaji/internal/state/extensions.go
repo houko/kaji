@@ -133,7 +133,7 @@ func (s *AppState) MoveQueuedMessage(sessionID, source, target string) {
 	}()
 }
 
-// EditQueuedMessage returns the prompt to its composer only after the daemon withdraws it.
+// EditQueuedMessage puts the prompt ahead of the draft in its composer once the daemon has withdrawn it.
 func (s *AppState) EditQueuedMessage(sessionID string, msg protocol.QueuedMessage) {
 	s.withdrawQueuedMessage(sessionID, msg, true)
 }
@@ -151,8 +151,13 @@ func (s *AppState) withdrawQueuedMessage(sessionID string, msg protocol.QueuedMe
 	key := s.Chat.SessionDraftKey(sessionID)
 	restored := false
 	restore := func() {
-		if !restored {
-			restored = true
+		if restored {
+			return
+		}
+		restored = true
+		if edit {
+			s.Chat.editQueued(key, msg)
+		} else {
 			s.Chat.recoverQueued(key, msg)
 		}
 	}
@@ -707,11 +712,10 @@ func (s *AppState) RewindSessionWithMode(sessionID string, toSeq int64, mode str
 	// Rewinding the conversation at a prompt removes that prompt; like Paseo, hand its text back to the composer so it can be edited and resent.
 	restoreDraft := ""
 	if target := s.RewindTargetRow.GetUntracked(); target != nil && target.Sequence == toSeq && mode != "files" && target.Item.Type == protocol.TimelineUserMessage {
-		restoreDraft = strings.TrimPrefix(target.Item.Text, "[Steer] ")
+		restoreDraft = SentText(*target)
 	}
 	go func() {
-		// A native provider rewind starts the provider's own tooling and git may have many files to write, so it gets longer than a plain request.
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		ctx, cancel := context.WithTimeout(context.Background(), rewindTimeout)
 		defer cancel()
 		if _, err := cl.RewindSession(ctx, protocol.RewindSessionRequest{
 			SessionID:   sessionID,

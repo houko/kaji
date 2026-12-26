@@ -54,3 +54,26 @@ func TestClaudeSessionReportsRejectedRateLimit(t *testing.T) {
 		t.Fatalf("an error result without a rate-limit signal stays as it was, got %v", err)
 	}
 }
+
+// The frames are those of Claude Code 2.1.358 whose service answered every request with 529, and with 401.
+func TestClaudeGivingUpOnTheServiceFailsTheTurn(t *testing.T) {
+	const overloaded = "API Error: 529 Overloaded. This is a server-side issue, usually temporary — try again in a moment."
+	run := func(kind, text string, status int) (*recordingSink, error) {
+		sink := newRecordingSink()
+		s, turn := liveSession(sink)
+		s.handle(map[string]any{"type": "assistant", "error": kind, "message": map[string]any{"id": "synthetic", "content": []any{map[string]any{"type": "text", "text": text}}}})
+		s.handle(map[string]any{"type": "result", "subtype": "success", "is_error": true, "api_error_status": float64(status), "terminal_reason": "api_error", "result": text})
+		<-turn.done
+		return sink, turn.err
+	}
+	sink, err := run("server_error", overloaded, 529)
+	if err == nil || err.Error() != overloaded || !IsPassingError(err.Error()) {
+		t.Errorf("error = %v", err)
+	}
+	if sink.assistant != "" {
+		t.Errorf("the failure was shown as the reply %q", sink.assistant)
+	}
+	if sink, err = run("authentication_failed", "Failed to authenticate. API Error: 401 Unauthorized", 401); err != nil || sink.assistant == "" {
+		t.Errorf("a refused login: error %v, reply %q", err, sink.assistant)
+	}
+}

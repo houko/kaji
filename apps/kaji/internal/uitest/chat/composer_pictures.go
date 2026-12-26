@@ -19,7 +19,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ComposerPictures covers pictures waiting in the composer: each shows as a thumbnail that opens it whole, one too large to travel with the draft is read from the workspace, and one whose file is gone shows as a paperclip like any other file.
+// ComposerPictures covers pictures waiting in the composer: each shows as a thumbnail that opens it whole to draw on, one too large to travel with the draft is read from the workspace, and one whose file is gone shows an icon.
 func ComposerPictures(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
@@ -52,7 +52,7 @@ func ComposerPictures(t *testing.T) {
 		app.WaitFor("id:session-composer >> text:"+name, 5*time.Second)
 	}
 	pictures := func(n int) func() bool {
-		return func() bool { return len(app.Query("id:composer-attachment-picture")) == n }
+		return func() bool { return len(app.Query("id:composer-thumbnail")) == n }
 	}
 	attach("harbor.png", "image/png", harbor)
 	attach("notes.txt", "text/plain", []byte("Low tide at noon\n"))
@@ -61,16 +61,16 @@ func ComposerPictures(t *testing.T) {
 	app.Settle()
 	app.Screenshot("composer-pictures/thumbnails")
 
-	app.Press("id:composer-attachment-picture >> nth=1")
-	app.WaitFor("id:attachment-lightbox-dialog >> text:sand.png", 3*time.Second)
+	app.Press("id:composer-picture >> nth=1")
+	app.WaitFor("id:markup-picture", 3*time.Second)
 	app.Key("escape")
-	app.WaitForGone("id:attachment-lightbox-dialog", 3*time.Second)
-	app.Press("id:composer-attachment-picture >> nth=0")
-	app.WaitFor("id:attachment-lightbox-dialog >> text:harbor.png", 3*time.Second)
+	app.WaitForGone("id:markup-picture", 3*time.Second)
+	app.Press("id:composer-picture >> nth=0")
+	app.WaitFor("id:markup-picture", 3*time.Second)
 	app.Settle()
 	app.Screenshot("composer-pictures/whole")
 	app.Key("escape")
-	app.WaitForGone("id:attachment-lightbox-dialog", 3*time.Second)
+	app.WaitForGone("id:markup-picture", 3*time.Second)
 
 	app.Press("id:session-composer >> label:Remove attachment >> nth=0")
 	app.WaitForGone("id:session-composer >> text:harbor.png", 3*time.Second)
@@ -86,7 +86,7 @@ func ComposerPictures(t *testing.T) {
 	app.Press("id:session-tab-" + sessions[0].ID)
 	app.WaitFor("id:session-composer >> text:sand.png", 5*time.Second)
 	app.Settle()
-	if n := len(app.Query("id:composer-attachment-picture")); n != 0 {
+	if n := len(app.Query("id:composer-thumbnail")); n != 0 {
 		t.Fatalf("%d thumbnails of a deleted picture", n)
 	}
 	app.Screenshot("composer-pictures/deleted")

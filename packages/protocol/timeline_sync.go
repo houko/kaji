@@ -39,7 +39,7 @@ type TimelineCursor struct {
 type TimelineFreshness string
 
 const (
-	// TimelineCurrent means the session is loaded, the epoch matches and the cursor is at the head.
+	// TimelineCurrent means the session is loaded, the epoch matches, the cursor is at the head and no row was taken back.
 	TimelineCurrent TimelineFreshness = "current"
 	// TimelineBehind means the client must run a bounded catch-up.
 	TimelineBehind TimelineFreshness = "behind"

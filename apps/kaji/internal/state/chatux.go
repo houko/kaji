@@ -41,6 +41,8 @@ type ComposerPreferences = protocol.SessionPreferences
 type ChatUXState struct {
 	queueMoving *core.Signal[map[string]bool]
 	recovered   *core.Persisted[map[string][]ComposerDraftEntry]
+	// QueueJoined is the chat pane (ChatPaneMain or ChatPaneSplit) whose draft a queued message was just taken into for editing; its composer takes the focus and clears it.
+	QueueJoined *core.Signal[string]
 	Disclosure  *core.Signal[map[string]bool]
 	app         *AppState
 
@@ -57,6 +59,12 @@ type ChatUXState struct {
 	Stash *core.Persisted[[]PromptStashEntry]
 	// PendingReplacement is content waiting for the user to confirm it replaces a composer's draft.
 	PendingReplacement *core.Signal[*DraftReplacement]
+	// edits are the sent messages being changed, by the composer they are changed in.
+	edits *core.Persisted[map[string]MessageEdit]
+	// PendingResend is a message waiting for the user to confirm that it replaces an earlier one.
+	PendingResend *core.Signal[*MessageResend]
+	// resending names the composers whose session goes back to an earlier message now.
+	resending map[string]bool
 	// ConfigOpen shows the main composer's session configuration menu: provider, model, mode, thinking, the provider's options and profile (session.config).
 	ConfigOpen *core.Signal[bool]
 
@@ -88,10 +96,14 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		Preferences:        core.NewSignalFunc(cx, ComposerPreferences{}, nil),
 		queueMoving:        core.NewSignalFunc(cx, map[string]bool{}, nil),
 		recovered:          core.NewPersisted(cx, "kaji.queue.recovered", map[string][]ComposerDraftEntry{}, core.PersistOptions{}),
+		QueueJoined:        core.NewSignal(cx, ""),
 		Disclosure:         core.NewSignalFunc(cx, map[string]bool{}, nil),
 		store:              core.NewPersisted(cx, "kaji.composerDrafts", map[string]ComposerDraftEntry{}, core.PersistOptions{}),
 		Stash:              core.NewPersisted(cx, "kaji.promptStash", []PromptStashEntry(nil), core.PersistOptions{}),
 		PendingReplacement: core.NewSignal[*DraftReplacement](cx, nil),
+		edits:              core.NewPersisted(cx, "kaji.messageEdits", map[string]MessageEdit{}, core.PersistOptions{}),
+		PendingResend:      core.NewSignal[*MessageResend](cx, nil),
+		resending:          make(map[string]bool),
 		ConfigOpen:         core.NewSignal(cx, false),
 		pendingLink:        core.NewSignal[*PromptLink](cx, nil),
 		uploads:            core.NewSignalFunc(cx, []ComposerUpload(nil), nil),
@@ -119,7 +131,13 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 			u.claimLegacy(key)
 			e := u.drafts[key]
 			s.ComposerDraft.Set(e.Text)
-			s.PendingAttachments.Set(append([]protocol.SessionAttachment(nil), e.Attachments...))
+			if len(e.Attachments) > 0 || len(atts) > 0 {
+				var nextAtts []protocol.SessionAttachment
+				if len(e.Attachments) > 0 {
+					nextAtts = append([]protocol.SessionAttachment(nil), e.Attachments...)
+				}
+				s.PendingAttachments.Set(nextAtts)
+			}
 			return
 		}
 		u.put(key, ComposerDraftEntry{Text: text, Attachments: atts})
@@ -164,9 +182,9 @@ func (u *ChatUXState) live(key string) (*core.Signal[string], *core.Signal[[]pro
 func (u *ChatUXState) draftKey() string {
 	host := u.app.ActiveHostID.Get()
 	if id := u.app.SelectedSessionID.Get(); id != "" {
-		return hostDraftKey(host, "session:"+id)
+		return host + "/session:" + id
 	}
-	return hostDraftKey(host, "new:"+u.app.SelectedWorkspaceID.Get())
+	return host + "/new:" + u.app.SelectedWorkspaceID.Get()
 }
 
 // hostDraftKey scopes a composer key to the host its session or workspace lives on, as Alma keeps drafts per computer: sessions and workspaces of two hosts never share a draft.
@@ -252,7 +270,7 @@ func (u *ChatUXState) NewSessionDraftKey(workspaceID string) string {
 	return hostDraftKey(u.app.ActiveHostID.GetUntracked(), "new:"+workspaceID)
 }
 
-// RestoreDraft puts a message that did not reach its session back into the composer it was sent from, ahead of anything typed there since, so a failed send loses nothing.
+// RestoreDraft puts a message that did not reach its session, or was withdrawn to be edited, back into the composer it was sent from, ahead of anything typed there since, so nothing is lost.
 func (u *ChatUXState) RestoreDraft(key, text string, atts []protocol.SessionAttachment) {
 	cur := u.Draft(key)
 	next := ComposerDraftEntry{Text: text}
@@ -344,6 +362,7 @@ func (u *ChatUXState) waitsForUpload(key string) bool {
 
 // dropDraft forgets a composer that is gone, as an archived session's.
 func (u *ChatUXState) dropDraft(key string) {
+	u.setEdit(key, nil)
 	u.put(key, ComposerDraftEntry{})
 }
 
