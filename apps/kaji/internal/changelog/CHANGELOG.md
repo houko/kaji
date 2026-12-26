@@ -107,6 +107,8 @@ Agents you manage are now called sessions.
 - The browser opens the web servers that run on a paired computer, on a phone too, if the device was paired with owner access.
 - A port opened from Scripts or a workspace's list of ports loads in the browser tab that is already there.
 - A cloud computer whose order took minutes to go through is found and used, or destroyed if it failed, instead of being left running.
+- When remote desktop ends while you drag or hold a key, the computer lets go of the button and the key.
+- Starting a Tailscale tunnel before Funnel is allowed says so and names the page that allows it, instead of showing that page as the public address.
 
 ### Messages
 
