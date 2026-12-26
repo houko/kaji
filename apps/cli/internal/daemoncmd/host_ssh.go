@@ -36,7 +36,7 @@ func NewVersionCmd() *cobra.Command {
 			}
 			b := cliBuild()
 			v := map[string]any{"version": b.Version, "channel": b.Channel, "commit": b.Commit, "os": runtime.GOOS, "arch": runtime.GOARCH, "protocol": protocol.ProtocolVersion, "minProtocol": protocol.MinProtocolVersion, "sha256": sum}
-			cmdutil.PrintOutput(v, func() { fmt.Printf("kaji %s %s/%s\n", b, runtime.GOOS, runtime.GOARCH) })
+			cmdutil.PrintOutput(v, func() { fmt.Println(VersionLine()) })
 			return nil
 		},
 	}

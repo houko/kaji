@@ -14,7 +14,13 @@ import (
 // pruneGrace keeps a version that was just installed: it may be waiting for the daemon to switch to it.
 const pruneGrace = 24 * time.Hour
 
-// PruneVersions removes the installed backend versions of home that nothing needs any more and returns their directories. It keeps the selected version and the one before it, version (the running daemon's, whose downloads serve SSH host setup), whatever a process still runs from, such as a worker that finishes a turn or hosts a terminal, and everything installed within the last day.
+// CLILink returns the path of the kaji command that the user's daemon keeps at its own build.
+func CLILink() (string, error) {
+	home, err := os.UserHomeDir()
+	return filepath.Join(home, ".local", "bin", "kaji"), err
+}
+
+// PruneVersions removes the installed backend versions of home that nothing needs any more and returns their directories. It keeps the selected version and the one before it, the one that the user's kaji command is a link to, version (the running daemon's, whose downloads serve SSH host setup), whatever a process still runs from, such as a worker that finishes a turn or hosts a terminal, and everything installed within the last day.
 func PruneVersions(ctx context.Context, home, version string) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -53,6 +59,9 @@ func PruneVersions(ctx context.Context, home, version string) ([]string, error) 
 		return nil, err
 	}
 	keep := []string{Binary(filepath.Join(home, "bin"), "kaji")}
+	if link, err := CLILink(); err == nil {
+		keep = append(keep, link)
+	}
 	for _, t := range []DaemonTarget{sel.Current, sel.Previous} {
 		if t.ID != "" {
 			keep = append(keep, Binary(store.Release(t.ID), "kaji-cli"))
