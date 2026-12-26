@@ -25,7 +25,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// App is a running Kaji desktop app. Home is its own Kaji home, or "" for the default one.
+// App is a running Kaji desktop app. Home is the Kaji home whose daemon it shows, or "" for the default one.
 type App struct {
 	Name, Home, Channel string
 	// Daemon is the URL of the daemon the app was started with, or "" when it uses the one of its home.

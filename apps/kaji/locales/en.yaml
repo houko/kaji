@@ -4566,6 +4566,20 @@ quitGuardPressAgain:
   message: "Press {key} again to quit"
 quitGuardKeepDaemon:
   message: "Keep daemon & quit"
+daemonHome:
+  message: "Kaji home"
+daemonHomeElsewhere:
+  message: "This computer's daemon keeps its sessions in {home}"
+daemonHomeOwn:
+  message: "Use own home"
+daemonHomeOwnDetail:
+  message: "This app also has a home of its own, {home}"
+daemonElsewhereTitle:
+  message: "This app shows another daemon"
+daemonElsewhereDetail:
+  message: "This computer's daemon, which also runs the sessions started from the terminal and other computers, uses {home}. This app uses {current}."
+daemonElsewhereSwitch:
+  message: "Switch"
 daemonRunAsService:
   message: "Run as a login service"
 daemonRunAsServiceDetail:

@@ -19,6 +19,12 @@ func TestDesktopPetOpensRemoteSession(t *testing.T) {
 	navigation.DesktopPetOpensRemoteSession(t)
 }
 
+func TestKajiServiceDaemonFound(t *testing.T) { hosts.ServiceDaemonFound(t) }
+
+func TestKajiDaemonHomeSwitch(t *testing.T) { hosts.DaemonHomeSwitch(t) }
+
+func TestKajiDaemonComesUpLater(t *testing.T) { hosts.DaemonComesUpLater(t) }
+
 func TestSSHHostUpgradeVisualAcceptance(t *testing.T) { hosts.SSHHostUpgradeVisualAcceptance(t) }
 
 func TestKajiRepositoryViewVisualAcceptance(t *testing.T) { gitops.RepositoryViewVisualAcceptance(t) }

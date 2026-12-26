@@ -22,6 +22,8 @@ type DaemonServiceStatus struct {
 	Installed bool   `json:"installed"`
 	Running   bool   `json:"running"`
 	Manager   string `json:"manager,omitempty"` // "launchd" | "systemd"
+	// Elsewhere marks a service that runs the daemon of another home than the app's own. A user has one service, so the app must neither replace nor remove that one.
+	Elsewhere bool `json:"-"`
 }
 
 func runBundledServiceCLI(ctx context.Context, args ...string) (DaemonServiceStatus, error) {
@@ -76,6 +78,7 @@ func readDaemonServiceStatus() DaemonServiceStatus {
 func (s *AppState) RefreshDaemonService() {
 	go func() {
 		st := readDaemonServiceStatus()
+		st.Elsewhere = localdaemon.ServiceElsewhere(s.opts.LocalHomeDir)
 		s.Scope.Post(func() { s.Lifecycle.Service.Set(st) })
 	}()
 }
@@ -83,7 +86,7 @@ func (s *AppState) RefreshDaemonService() {
 // SetDaemonService hands the local daemon to a launchd/systemd user service, or back to the app: the running daemon stops with its terminals kept, the other side starts it and adopts them, and the app reconnects.
 func (s *AppState) SetDaemonService(on bool) {
 	lc := s.Lifecycle
-	if lc.Busy.GetUntracked() != "" {
+	if lc.Busy.GetUntracked() != "" || localdaemon.ServiceElsewhere(s.opts.LocalHomeDir) {
 		return
 	}
 	lc.Busy.Set("service")
