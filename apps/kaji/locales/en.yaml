@@ -3263,6 +3263,16 @@ providerEnabled:
   message: "Enabled"
 providerDisabledBadge:
   message: "Disabled"
+agentUpdateRunning:
+  message: "Updating {name}"
+agentUpdatesAvailable:
+  message: "{count, plural, one {# agent has a newer version} other {# agents have a newer version}}"
+agentUpdateAll:
+  message: "Update all"
+agentUpdatesDone:
+  message: "Updated: {names}"
+agentUpdatesBusy:
+  message: "Left alone while a session works with it: {names}"
 providerUpdateBadge:
   message: "Update"
 providerUpdateAvailable:

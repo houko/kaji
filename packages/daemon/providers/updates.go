@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -229,12 +230,14 @@ func (r *Registry) CheckUpdate(ctx context.Context, providerID string, force boo
 	}
 	spec, hasSpec := updateSpecs[pp.kind]
 	bin, prefix, installed := pp.resolvedBinary()
-	result := protocol.ProviderUpdateCheck{Provider: providerID, CanUpdate: hasSpec && installed, CheckedAt: nowISO()}
+	result := protocol.ProviderUpdateCheck{Provider: providerID, CheckedAt: nowISO()}
 	if !installed {
 		result.Status, result.Message = "unknown", "not installed"
 		return result, nil
 	}
-	if !hasSpec || spec.check == nil {
+	source, packaged := packageSourceOf(bin)
+	result.CanUpdate = hasSpec || packaged
+	if spec.check == nil && !packaged {
 		result.Status, result.Message = "unknown", "this provider has no release check"
 		return result, nil
 	}
@@ -252,7 +255,12 @@ func (r *Registry) CheckUpdate(ctx context.Context, providerID string, force boo
 	tctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	installedVersion := readVersion(tctx, bin, append(append([]string(nil), prefix...), "--version"))
-	check := spec.check(tctx, bin, prefix, pp.launch, installedVersion)
+	var check protocol.ProviderUpdateCheck
+	if spec.check != nil {
+		check = spec.check(tctx, bin, prefix, pp.launch, installedVersion)
+	} else {
+		check = source.check(tctx, installedVersion)
+	}
 	check.Provider = providerID
 	check.InstalledVersion = installedVersion
 	check.CanUpdate = result.CanUpdate
@@ -266,6 +274,9 @@ func (r *Registry) CheckUpdate(ctx context.Context, providerID string, force boo
 
 // CheckUpdates checks every installed provider (in parallel) and returns snapshots carrying UpdateAvailable / LatestVersion.
 func (r *Registry) CheckUpdates(ctx context.Context, force bool) []protocol.ProviderSnapshotEntry {
+	if !force && !autoRefreshEnabled() {
+		return r.Snapshots(ctx)
+	}
 	r.mu.RLock()
 	ids := append([]string(nil), r.order...)
 	r.mu.RUnlock()
@@ -276,7 +287,11 @@ func (r *Registry) CheckUpdates(ctx context.Context, force bool) []protocol.Prov
 			continue
 		}
 		if _, ok := updateSpecs[pp.kind]; !ok {
-			continue
+			if bin, _, ok := pp.resolvedBinary(); !ok {
+				continue
+			} else if _, ok := packageSourceOf(bin); !ok {
+				continue
+			}
 		}
 		wg.Add(1)
 		go func(id string) {
@@ -323,24 +338,62 @@ func decorateWithKind(kind string, snap *protocol.ProviderSnapshotEntry) {
 	}
 }
 
-// UpdateProvider runs the provider CLI's own updater (claude update, codex update, opencode upgrade, pi update --self, omp update) and returns its output.
+// updateMu runs one update at a time: two runs of npm or Homebrew trip over each other's lock.
+var updateMu sync.Mutex
+
+// SharedProgram lists the providers that run the same program as providerID, itself included.
+func (r *Registry) SharedProgram(providerID string) []string {
+	out := []string{providerID}
+	pp, ok := r.profile(providerID)
+	if !ok {
+		return out
+	}
+	bin, _, ok := pp.resolvedBinary()
+	if !ok {
+		return out
+	}
+	r.mu.RLock()
+	ids := slices.Clone(r.order)
+	r.mu.RUnlock()
+	for _, id := range ids {
+		if other, ok := r.profile(id); ok && id != providerID {
+			if b, _, ok := other.resolvedBinary(); ok && b == bin {
+				out = append(out, id)
+			}
+		}
+	}
+	return out
+}
+
+// UpdateProvider runs the provider CLI's own updater (claude update, codex update, opencode upgrade, pi update --self, omp update), or the package manager that installed it when it has none, and returns the output.
 func (r *Registry) UpdateProvider(ctx context.Context, providerID string) (protocol.ProviderUpdateResult, error) {
 	pp, ok := r.profile(providerID)
 	if !ok {
 		return protocol.ProviderUpdateResult{}, fmt.Errorf("unknown provider %q", providerID)
 	}
-	spec, ok := updateSpecs[pp.kind]
-	if !ok {
-		return protocol.ProviderUpdateResult{}, fmt.Errorf("provider %q cannot update itself; reinstall it instead", providerID)
-	}
 	bin, prefix, installed := pp.resolvedBinary()
 	if !installed {
 		return protocol.ProviderUpdateResult{}, fmt.Errorf("provider %q is not installed", providerID)
 	}
+	spec, hasSpec := updateSpecs[pp.kind]
+	source, packaged := packageSourceOf(bin)
+	if !hasSpec && !packaged {
+		return protocol.ProviderUpdateResult{}, fmt.Errorf("provider %q cannot update itself; reinstall it instead", providerID)
+	}
+	updateMu.Lock()
+	defer updateMu.Unlock()
 	tctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(tctx, bin, append(append([]string(nil), prefix...), spec.args...)...)
-	pp.launch.apply(cmd)
+	var cmd *exec.Cmd
+	if hasSpec {
+		cmd = exec.CommandContext(tctx, bin, append(append([]string(nil), prefix...), spec.args...)...)
+		pp.launch.apply(cmd)
+	} else {
+		var err error
+		if cmd, err = source.updateCommand(tctx); err != nil {
+			return protocol.ProviderUpdateResult{}, err
+		}
+	}
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf

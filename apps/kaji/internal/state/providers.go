@@ -564,6 +564,60 @@ func (s *AppState) UpdateProviderCLI(id string, done func(protocol.ProviderUpdat
 	}()
 }
 
+// CheckProviderUpdates looks for newer releases of all agents; the daemon asks the vendors at most once an hour. It is called when the list of agents opens, so a failure says nothing.
+func (s *AppState) CheckProviderUpdates() {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	reads := s.providerReads
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
+		list, err := cl.CheckProviderUpdates(ctx, false)
+		s.Scope.Post(func() {
+			if err == nil && s.Client() == cl {
+				s.setProviders(list, reads)
+			}
+		})
+	}()
+}
+
+// ProviderUpdates is the outcome of UpdateAllProviders: the labels of the agents by what became of them.
+type ProviderUpdates struct {
+	Updated, Busy []string
+	// Failed are the errors, which name their agent.
+	Failed []string
+}
+
+// UpdateAllProviders updates every outdated agent of the active host in turn. working runs on the UI thread with the label of the one that begins, and done with the outcome.
+func (s *AppState) UpdateAllProviders(working func(label string), done func(ProviderUpdates)) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	outdated := protocol.OutdatedProviders(s.Providers.GetUntracked())
+	go func() {
+		var out ProviderUpdates
+		for _, p := range outdated {
+			s.Scope.Post(func() { working(p.Label) })
+			ctx, cancel := context.WithTimeout(context.Background(), 11*time.Minute)
+			res, err := cl.UpdateIdleProvider(ctx, p.Provider)
+			cancel()
+			switch {
+			case err != nil:
+				out.Failed = append(out.Failed, err.Error())
+			case res.Busy:
+				out.Busy = append(out.Busy, p.Label)
+			default:
+				out.Updated = append(out.Updated, p.Label)
+			}
+		}
+		s.Scope.Post(func() { done(out) })
+		s.RefreshProviders()
+	}()
+}
+
 // LoadACPCatalog fetches the ACP agent presets; done runs on the UI thread.
 func (s *AppState) LoadACPCatalog(done func([]protocol.ACPCatalogEntry, error)) {
 	cl := s.Client()

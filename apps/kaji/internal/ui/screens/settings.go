@@ -1201,6 +1201,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 		motion.FormSection{
 			TitleFunc: sectionTitle(cx, locales.SettingsProviders),
 			Children: []core.Node{
+				agentUpdates(cx, app),
 				core.Show{When: compact.Get, Then: func(cx *core.Scope) core.Node {
 					return core.Each(app.Providers.Get, func(p protocol.ProviderSnapshotEntry) string { return p.Provider }, func(cx *core.Scope, item func() protocol.ProviderSnapshotEntry, _ func() int) core.Node {
 						return providerPhoneRow(cx, item, func() { detailProv.Set(item().Provider) })

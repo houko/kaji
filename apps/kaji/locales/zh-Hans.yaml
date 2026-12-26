@@ -3187,6 +3187,16 @@ providerEnabled:
   message: "启用"
 providerDisabledBadge:
   message: "已停用"
+agentUpdateRunning:
+  message: "正在更新 {name}"
+agentUpdatesAvailable:
+  message: "{count, plural, other {# 个智能体有新版本}}"
+agentUpdateAll:
+  message: "全部更新"
+agentUpdatesDone:
+  message: "已更新：{names}"
+agentUpdatesBusy:
+  message: "会话正在使用，未更新：{names}"
 providerUpdateBadge:
   message: "可更新"
 providerUpdateAvailable:
