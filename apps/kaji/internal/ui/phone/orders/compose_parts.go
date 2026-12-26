@@ -126,9 +126,9 @@ func workMic(cx *core.Scope, w *WorkCompose) core.Node {
 	})
 	// A page opened to be dictated to listens as soon as it knows who the text goes to.
 	cx.Effect(func() {
-		if w.app.Shell.ComposeDictate.Get() && w.to.Get().Key != "" {
+		if w.App.Shell.ComposeDictate.Get() && w.To.Get().Key != "" {
 			cx.Untrack(func() {
-				w.app.Shell.ComposeDictate.Set(false)
+				w.App.Shell.ComposeDictate.Set(false)
 				if !listening.Get() {
 					// Under the page: what this effect starts would stop as it runs again.
 					cx.Run(press)
