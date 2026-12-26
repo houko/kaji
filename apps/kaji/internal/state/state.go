@@ -1719,10 +1719,7 @@ func (s *AppState) refreshAll(done func()) {
 						fetched = s.stripResolvedPermissions(fetched)
 						if cur, ok := existing[fetched.ID]; ok {
 							cur = s.stripResolvedPermissions(cur)
-							staleFetched := cur.Sequence > fetched.Sequence ||
-								(fetched.Sequence == cur.Sequence && fetched.Status == protocol.SessionStatusRunning &&
-									(len(cur.PendingPermissions) > len(fetched.PendingPermissions) || len(cur.PendingQuestions) > len(fetched.PendingQuestions)))
-							if staleFetched {
+							if s.sessionOutdated(fetched, cur, agSince) {
 								merged = append(merged, cur)
 								continue
 							}

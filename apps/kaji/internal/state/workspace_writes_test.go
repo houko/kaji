@@ -56,6 +56,32 @@ func TestMergeSessionSnapshotKeepsSessionsCreatedAfterTheRead(t *testing.T) {
 	}
 }
 
+// A list that RefreshAll read before the daemon pushed a change of a session must not undo it, also when the change added no row to the conversation.
+func TestAnOlderSessionListDoesNotUndoAPush(t *testing.T) {
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	s := &AppState{Scope: cx, Sessions: core.NewSignalFunc(cx, []protocol.SessionSnapshot(nil), nil)}
+	read := protocol.SessionSnapshot{ID: "impl", Sequence: 7, LaterMessages: []protocol.LaterMessage{{ID: "one"}}}
+	s.upsertSession(read)
+	since := s.sessionWrites.count.Load()
+	if s.sessionOutdated(read, s.Sessions.GetUntracked()[0], since) {
+		t.Fatal("a list read after every write is outdated")
+	}
+
+	pushed := read
+	pushed.LaterMessages = []protocol.LaterMessage{{ID: "one"}, {ID: "two"}}
+	s.upsertSession(pushed)
+	if !s.sessionOutdated(read, s.Sessions.GetUntracked()[0], since) {
+		t.Fatal("the older list takes the second message away")
+	}
+
+	// A record with more of the conversation is newer whatever was written.
+	further := read
+	further.Sequence = 8
+	if s.sessionOutdated(further, s.Sessions.GetUntracked()[0], since) {
+		t.Fatal("a later record is outdated")
+	}
+}
+
 // A status the daemon pushes reaches every workspace in its folder, open or not: the sidebar counts and the question before an archive read it there.
 func TestPushedStatusReachesTheWorkspaceRow(t *testing.T) {
 	read := time.Now()

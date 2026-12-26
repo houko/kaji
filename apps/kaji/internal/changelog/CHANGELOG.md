@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- A second message kept for later, a new title or a label no longer disappears from a session when the app reads its lists again at that moment.
 - With the new switch in Settings > Models, up to three replies you may want to send stand over the message box after a turn; Tab takes the first one, and nothing is sent until you send it.
 - A conversation that goes on for days shows where each day begins, and every turn when its answer came.
 - An opened step shows an edit as a colored diff, also for Codex and agents that speak ACP, whose edits showed nothing before, and a tool without output shows what it was asked.

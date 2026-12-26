@@ -65,6 +65,15 @@ func withNewestStatus(w, other protocol.Workspace) protocol.Workspace {
 	return w
 }
 
+// sessionOutdated reports whether fetched, a session of a list read after session write number since, is older than cur, the one the app has. Sequence counts the rows of the conversation only: a message kept for later, a new title or a label leaves it as it is, so between equals the one written since the read counts.
+func (s *AppState) sessionOutdated(fetched, cur protocol.SessionSnapshot, since uint64) bool {
+	if cur.Sequence != fetched.Sequence {
+		return cur.Sequence > fetched.Sequence
+	}
+	return s.sessionWrites.last[cur.ID] > since || fetched.Status == protocol.SessionStatusRunning &&
+		(len(cur.PendingPermissions) > len(fetched.PendingPermissions) || len(cur.PendingQuestions) > len(fetched.PendingQuestions))
+}
+
 // mergeSessionSnapshot returns fetched, a session list read after session write number since and already merged entry by entry, with the sessions written locally since then and missing from it put first, where upsertSession puts a new one. RefreshAll reads the sessions before its other requests, so a session created or pushed while those run is not in the list it applies, and replacing the list would drop it until the next refresh.
 func (s *AppState) mergeSessionSnapshot(fetched []protocol.SessionSnapshot, since uint64) []protocol.SessionSnapshot {
 	listed := make(map[string]bool, len(fetched))
