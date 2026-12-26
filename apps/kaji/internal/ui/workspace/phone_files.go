@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
+	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -44,6 +45,8 @@ type phoneFiles struct {
 	refused  *core.Signal[string]
 	renaming atomic.Bool
 	deleting *core.Signal[bool]
+	// noTrash is why the trash did not take the entry that is to be deleted.
+	noTrash *core.Signal[string]
 	// tools is the open file's menu, and outlined shows the outline of the document in it.
 	tools, outlined *core.Signal[bool]
 	outline         *documentOutline
@@ -54,7 +57,7 @@ func phoneFilesPage(cx *core.Scope, app *state.AppState) core.Node {
 	text := func() *core.Signal[string] { return core.NewSignal(cx, "") }
 	f := &phoneFiles{app: app, colors: phone.ColorsOf(cx), listing: flag(app.OpenFilePath.GetUntracked() == ""), listed: flag(false), dir: text(),
 		entries: core.NewSignalFunc(cx, map[string][]protocol.FileEntry{}, nil), searching: flag(false), query: text(), found: core.NewSignalFunc(cx, []protocol.FileEntry(nil), nil), answered: text(),
-		at: core.NewSignal(cx, protocol.FileEntry{}), menu: flag(false), naming: flag(false), named: text(), name: text(), refused: text(), deleting: flag(false), tools: flag(false), outlined: flag(false), outline: newDocumentOutline(cx, app)}
+		at: core.NewSignal(cx, protocol.FileEntry{}), menu: flag(false), naming: flag(false), named: text(), name: text(), refused: text(), deleting: flag(false), noTrash: text(), tools: flag(false), outlined: flag(false), outline: newDocumentOutline(cx, app)}
 	f.follow(cx)
 	open := func() bool { return app.OpenFilePath.Get() != "" }
 	list := func() bool { return f.listing.Get() || !open() }
@@ -381,19 +384,22 @@ func (f *phoneFiles) duplicate(cx *core.Scope, e protocol.FileEntry) {
 	})
 }
 
-func (f *phoneFiles) remove(cx *core.Scope) {
-	app, rel := f.app, f.at.GetUntracked().Path
-	f.call(cx, func(ctx context.Context, cl *client.Client, cwd string) (func(), error) {
-		return func() {
-			for _, t := range app.OpenFiles.GetUntracked() {
-				if t.Path == rel || strings.HasPrefix(t.Path, rel+"/") {
-					app.CloseOpenFile(t.Path)
-				}
-			}
-			app.NotifyInfo(locales.ExplorerDeleted(cx, rel))
-			f.changed()
-		}, cl.DeleteFile(ctx, cwd, rel)
+// remove deletes the entry of the menu. When the trash does not take it, the question comes again, about deleting it for good.
+func (f *phoneFiles) remove() {
+	e := f.at.GetUntracked()
+	f.app.DeleteEntry(e.Path, f.noTrash.GetUntracked() != "", f.changed, func(reason string) {
+		f.at.Set(e)
+		f.noTrash.Set(reason)
+		f.deleting.Set(true)
 	})
+}
+
+// removeAsk asks before the entry of the menu is deleted.
+func (f *phoneFiles) removeAsk(cx *core.Scope) core.Node {
+	return ui.AlertDialog{TestID: "explorer-delete-dialog", Open: f.deleting.Get, OnOpenChange: func(v bool, _ base.Reason) { f.deleting.Set(v) }, TitleFunc: func() string { return locales.PhThreadDeleteAsk(cx, f.at.Get().Name) }, DescriptionFunc: func() string { return f.app.DeleteWarning(f.noTrash.Get()) }, Actions: []ui.AlertAction{
+		{TestID: "explorer-delete-cancel", Role: core.AlertCancel, Variant: ui.ButtonOutline, TextFunc: func() string { return locales.ActionCancel(cx) }},
+		{TestID: "explorer-delete-confirm", Variant: ui.ButtonPrimary, TextFunc: func() string { return locales.ActionDelete(cx) }, OnPress: f.remove},
+	}}
 }
 
 // attach puts a file in the next message.
@@ -425,7 +431,7 @@ func (f *phoneFiles) entryRows(cx *core.Scope) core.Node {
 		if e.Name != "" {
 			copying := row("explorer-copy-path", lucide.Copy, locales.ExplorerCopyPath, func() { cx.SetClipboard(e.Path); cx.PlayHaptic(core.HapticLight) })
 			copying.Disabled = nil
-			remove := row("explorer-delete", lucide.Trash, locales.ActionDelete, func() { f.deleting.Set(true) })
+			remove := row("explorer-delete", lucide.Trash, locales.ActionDelete, func() { f.noTrash.Set(""); f.deleting.Set(true) })
 			remove.Danger = true
 			if e.Extra {
 				// A further folder of the workspace is no entry of it.
@@ -451,7 +457,7 @@ func (f *phoneFiles) sheets(cx *core.Scope) core.Node {
 		}, f.name, locales.ActionSave, func() { f.save(cx) }, core.Show{When: func() bool { return f.refused.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 			return core.View{TestID: "explorer-name-error", Children: []core.Node{phone.Label(f.refused.Get, phone.TypeBody, f.colors.Danger, 0)}}
 		}}),
-		phoneConfirm(cx, "explorer-delete", f.deleting, func(cx *core.Scope) string { return locales.PhThreadDeleteAsk(cx, f.at.Get().Name) }, locales.ActionDelete, func() { f.remove(cx) }),
+		f.removeAsk(cx),
 		phone.Sheet{TestID: "editor-menu", Open: f.tools.Get, OnClose: func() { f.tools.Set(false) }, Title: func() string { return path.Base(f.app.OpenFilePath.Get()) }, NoTitle: true, Children: []core.Node{core.Func(f.fileRows)}},
 		phone.Sheet{TestID: "editor-outline-sheet", Open: f.outlined.Get, OnClose: func() { f.outlined.Set(false) }, Title: saying(cx, locales.DocumentOutline), Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
 			return f.outline.phoneRows(cx, func() { f.outlined.Set(false) })

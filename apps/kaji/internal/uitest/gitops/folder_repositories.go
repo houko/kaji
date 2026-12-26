@@ -98,6 +98,9 @@ func FolderRepositories(t *testing.T) {
 	if app.Exists("id:btn-branch-switcher") {
 		t.Error("the folder has no branch of its own, but the header shows one")
 	}
+	if app.Exists("id:ship-primary") {
+		t.Error("the folder has nothing to push, but the header offers it")
+	}
 	app.Press("id:btn-folder-repositories")
 	const list = "id:pane-diff >> id:folder-repositories >> id:folder-repository-"
 	app.WaitFor(list+"web >> text:Working tree clean · ↑2 · ↓1", 5*time.Second)
@@ -177,6 +180,8 @@ func FolderWorktrees(t *testing.T) {
 		}
 		return ws.ID != ""
 	})
+	// The dialog lies over the header until it has left.
+	app.WaitForGone("id:new-workspace-dialog", 10*time.Second)
 	app.WaitFor("id:btn-folder-repositories >> text:3 repositories", 10*time.Second)
 	app.Press("id:btn-folder-repositories")
 	const list = "id:pane-diff >> id:folder-repositories >> id:folder-repository-"

@@ -24,6 +24,8 @@ type DaemonLifecycle struct {
 	KeepRunning *core.Persisted[bool]
 	// ManageBuiltIn lets the app start and stop its own daemon; off, it only connects to one already running.
 	ManageBuiltIn *core.Persisted[bool]
+	// OwnHome keeps an app that has a Kaji home of its own, as Kaji Studio does, on the daemon there instead of this computer's (see daemon_home.go).
+	OwnHome *core.Persisted[bool]
 	// QuitGuard asks for a second quit request when quitting would stop sessions or deploys running on the local daemon.
 	QuitGuard *core.Persisted[bool]
 	// KeepAwake is the active host's keep-awake mode and whether it holds its computer awake now.
@@ -37,7 +39,12 @@ type DaemonLifecycle struct {
 	Mode   *core.Signal[string]
 	PID    *core.Signal[int]
 	Status *core.Signal[map[string]any]
-	// Busy names the lifecycle action in flight: "start" | "stop" | "restart" | "service" | "".
+	// Home is the Kaji home of the local daemon ("" for the default one), and Foreign whether that is this computer's daemon in another home than the app's own.
+	Home    *core.Signal[string]
+	Foreign *core.Signal[bool]
+	// Elsewhere is the home of this computer's daemon while the app shows another one, else "".
+	Elsewhere *core.Signal[string]
+	// Busy names the lifecycle action in flight: "start" | "stop" | "restart" | "service" | "switch" | "".
 	Busy *core.Signal[string]
 	// Service is the launchd/systemd user service that can run the local daemon instead of the app.
 	Service *core.Signal[DaemonServiceStatus]
@@ -57,18 +64,20 @@ type DaemonLifecycle struct {
 	prefMu sync.Mutex
 	keep   bool
 	manage bool
+	own    bool
 }
 
-func (lc *DaemonLifecycle) prefs() (keep, manage bool) {
+func (lc *DaemonLifecycle) prefs() (keep, manage, own bool) {
 	lc.prefMu.Lock()
 	defer lc.prefMu.Unlock()
-	return lc.keep, lc.manage
+	return lc.keep, lc.manage, lc.own
 }
 
 func newDaemonLifecycle(cx *core.Scope) *DaemonLifecycle {
 	lc := &DaemonLifecycle{
 		KeepRunning:        core.NewPersisted(cx, "kaji.daemon.keepRunningAfterQuit", false, core.PersistOptions{}),
 		ManageBuiltIn:      core.NewPersisted(cx, "kaji.daemon.manageBuiltIn", true, core.PersistOptions{}),
+		OwnHome:            core.NewPersisted(cx, "kaji.daemon.ownHome", false, core.PersistOptions{}),
 		QuitGuard:          core.NewPersisted(cx, "kaji.daemon.quitGuard", true, core.PersistOptions{}),
 		KeepAwake:          core.NewSignal(cx, protocol.KeepAwakeStatus{}),
 		Updates:            newDaemonUpdates(cx),
@@ -76,6 +85,9 @@ func newDaemonLifecycle(cx *core.Scope) *DaemonLifecycle {
 		Mode:               core.NewSignal(cx, ""),
 		PID:                core.NewSignal(cx, 0),
 		Status:             core.NewSignalFunc(cx, map[string]any(nil), nil),
+		Home:               core.NewSignal(cx, ""),
+		Foreign:            core.NewSignal(cx, false),
+		Elsewhere:          core.NewSignal(cx, ""),
 		Busy:               core.NewSignal(cx, ""),
 		Service:            core.NewSignalFunc(cx, DaemonServiceStatus{}, nil),
 		LogsOpen:           core.NewSignal(cx, false),
@@ -85,7 +97,7 @@ func newDaemonLifecycle(cx *core.Scope) *DaemonLifecycle {
 		pendingSessionLink: core.NewSignal[*pendingSessionLink](cx, nil),
 		pressed:            core.NewSignal[*pressedTarget](cx, nil),
 	}
-	lc.keep, lc.manage = lc.KeepRunning.Get(), lc.ManageBuiltIn.Get()
+	lc.keep, lc.manage, lc.own = lc.KeepRunning.Get(), lc.ManageBuiltIn.Get(), lc.OwnHome.Get()
 	return lc
 }
 
@@ -95,34 +107,38 @@ func (s *AppState) launchLocalDaemon(resolveEnv bool) (string, error) {
 		shellenv.Apply(slog.Default())
 	}
 	lc := s.Lifecycle
-	keep, manage := lc.prefs()
-	listen := s.opts.LocalListenAddr
-	if !manage {
-		addr := listen
-		if addr == "" {
-			addr = "127.0.0.1:6767"
-		}
-		s.Scope.Post(func() { lc.Mode.Set(string(localdaemon.ModeExternal)) })
-		return "ws://" + addr + "/ws", nil
-	}
+	keep, manage, own := lc.prefs()
 	ld, err := localdaemon.Launch(localdaemon.LaunchOptions{
 		Home:          s.opts.LocalHomeDir,
-		Listen:        listen,
+		Listen:        s.opts.LocalListenAddr,
 		PreferManaged: true,
+		OwnHome:       own,
+		ConnectOnly:   !manage,
 		AppVersion:    core.App().Version,
 	})
 	if err != nil {
 		return "", err
 	}
 	ld.SetKeepRunning(keep)
+	if s.opts.LocalHomeDir == "" {
+		localdaemon.PublishShown(ld)
+	}
 	s.mu.Lock()
 	s.localDaemon = ld
 	s.mu.Unlock()
 	mode, pid, pending := string(ld.Mode()), ld.PID(), ld.PendingUpdate()
 	s.Scope.Post(func() {
+		lc.Home.Set(ld.Home())
+		lc.Foreign.Set(ld.Foreign())
+		lc.Elsewhere.Set("")
 		lc.Mode.Set(mode)
 		lc.PID.Set(pid)
 		s.offerDaemonUpdate(pending)
+		// The watch looks at once whether this is the computer's daemon.
+		select {
+		case s.launched <- struct{}{}:
+		default:
+		}
 	})
 	return ld.WSURL(), nil
 }

@@ -71,10 +71,10 @@ func TestPass6ServerFastCodecsFieldByFieldParity(t *testing.T) {
 		t.Fatalf("fast codec guard tripped")
 	}
 
-	t.Run("SessionSnapshot_All55Fields", func(t *testing.T) {
+	t.Run("SessionSnapshot_All56Fields", func(t *testing.T) {
 		st := reflect.TypeFor[protocol.SessionSnapshot]()
-		if st.NumField() != 55 {
-			t.Fatalf("expected 55 fields, got %d", st.NumField())
+		if st.NumField() != 56 {
+			t.Fatalf("expected 56 fields, got %d", st.NumField())
 		}
 		for i := 0; i < st.NumField(); i++ {
 			f := st.Field(i)
@@ -306,11 +306,11 @@ func TestPass6EventHooksRingBufferWrapAround(t *testing.T) {
 		hostByServerID: map[string]*controlHost{},
 		tasks:          map[string]store.ControlTask{},
 		taskBySession:  map[[2]string]string{},
-		sender:         eventhooks.New("srv-1", func() protocol.EventWebhookConfig { return protocol.EventWebhookConfig{} }, nil),
+		sender:         eventhooks.New("srv-1", "", func() protocol.EventWebhookConfig { return protocol.EventWebhookConfig{} }, nil),
 	}
 	h := &eventHooks{
 		d:        d,
-		sender:   eventhooks.New("srv-1", func() protocol.EventWebhookConfig { return protocol.EventWebhookConfig{} }, nil),
+		sender:   eventhooks.New("srv-1", "", func() protocol.EventWebhookConfig { return protocol.EventWebhookConfig{} }, nil),
 		sessions: map[string]protocol.ControlSession{},
 		idle:     map[string]*time.Timer{},
 		epoch:    "ep-wrap",

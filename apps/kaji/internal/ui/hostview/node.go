@@ -229,6 +229,10 @@ func PlacementWords(cx *core.Scope, p protocol.PlacementHost) string {
 		return locales.PlacementOff(cx)
 	case protocol.PlacementDraining:
 		return locales.PlacementRestarting(cx)
+	case protocol.PlacementNoAgents:
+		return locales.PlacementNoAgents(cx)
+	case protocol.PlacementNoGit:
+		return locales.PlacementNoGit(cx)
 	case protocol.PlacementSessions:
 		return locales.PlacementFull(cx, strconv.Itoa(caps.MaxSessions))
 	case protocol.PlacementCPU:

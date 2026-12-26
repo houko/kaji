@@ -462,7 +462,12 @@ func (d *Daemon) sendCreationUpdate(client *wsClient, snap protocol.CreationSnap
 	if snap.Kind == protocol.CreationKindWorkspace {
 		eventType = protocol.MsgWorkspaceCreateUpdate
 	}
-	raw, err := protocol.MarshalSessionPayload(snap)
+	d.sendClientEvent(client, eventType, snap)
+}
+
+// sendClientEvent sends an event to one client.
+func (d *Daemon) sendClientEvent(client *wsClient, eventType string, data any) {
+	raw, err := protocol.MarshalSessionPayload(data)
 	if err != nil {
 		return
 	}

@@ -29,6 +29,7 @@ type Service struct {
 	gitRuns map[string]*gitStatusRun // absolute workspace root -> its latest status read
 
 	walkCache workspaceWalkCache
+	trashed   trashedEntries
 
 	extras atomic.Pointer[func(root string) []string] // see SetExtraDirs
 }
@@ -368,20 +369,27 @@ func (s *Service) ReadRange(root, rel string, offset, length int64) (data []byte
 	return data[:n], info.Size(), nil
 }
 
-// Delete removes a file, or a folder with everything in it. The workspace root itself is refused, and an entry that is not there is an error rather than a success.
+// Delete removes a file, or a folder with everything in it, for good. The workspace root itself is refused, and an entry that is not there is an error rather than a success.
 func (s *Service) Delete(root, rel string) error {
 	defer s.changed(root, rel)
-	base, full, err := s.resolve(root, rel)
+	full, err := s.deletable(root, rel)
 	if err != nil {
 		return err
 	}
-	if full == base {
-		return errors.New("cannot delete the workspace root")
-	}
-	if _, err := os.Lstat(full); err != nil {
-		return err
-	}
 	return os.RemoveAll(full)
+}
+
+// deletable finds the entry rel of root that is to be removed.
+func (s *Service) deletable(root, rel string) (string, error) {
+	base, full, err := s.resolve(root, rel)
+	if err != nil {
+		return "", err
+	}
+	if full == base {
+		return "", errors.New("cannot delete the workspace root")
+	}
+	_, err = os.Lstat(full)
+	return full, err
 }
 
 // Rename moves oldRel to newRel. It never replaces an existing entry, not even another link to the same file; a change of case alone is allowed, though a case-insensitive disk already finds the new name.

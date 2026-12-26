@@ -128,3 +128,26 @@ func TestExtraDirs(t *testing.T) {
 }
 
 func second[T any](_ T, err error) error { return err }
+
+func TestTrashInAFurtherFolder(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_DATA_HOME", "")
+	root, lib := t.TempDir(), t.TempDir()
+	s := NewService()
+	s.SetExtraDirs(func(string) []string { return []string{lib} })
+	kept := filepath.Join(lib, "round.go")
+	writeFile(t, kept, "package money\n")
+	if res, err := s.Trash(root, filepath.ToSlash(lib)); err == nil {
+		t.Fatalf("the folder itself went to the trash: %+v", res)
+	}
+	res, err := s.Trash(root, filepath.ToSlash(kept))
+	if err != nil || !res.Deleted || res.UndoID == "" {
+		t.Fatalf("trash = %+v %v", res, err)
+	}
+	if err := s.RestoreTrashed(root, res.UndoID); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(kept); string(b) != "package money\n" {
+		t.Fatalf("restored file holds %q", b)
+	}
+}

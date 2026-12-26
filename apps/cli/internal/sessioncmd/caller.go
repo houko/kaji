@@ -119,7 +119,7 @@ func finishRun(ctx context.Context, cl *client.Client, ag protocol.SessionSnapsh
 			return err
 		}
 		cmdutil.PrintOutput(res, func() {
-			fmt.Printf("\n[%s] finished (%s)\n", res.Session.ID, res.Session.Status)
+			fmt.Printf("\n[%s] finished (%s)\n", res.Session.ID, sessionState(res.Session))
 		})
 		return nil
 	}
