@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -42,6 +43,50 @@ type HostWorkspace struct {
 	// ServerID is the host daemon's serverId, which names it among the local daemon's connected hosts.
 	ServerID  string
 	Workspace protocol.Workspace
+}
+
+// HostGroup is a saved host other than the active one with its workspaces, as the sidebar shows it.
+type HostGroup struct {
+	ID, Name, Color string
+	// Offline says that the host is out of reach; its workspaces are the last ones it listed.
+	Offline    bool
+	Workspaces []HostWorkspace
+}
+
+// HostSectionKey keys host id's group of the sidebar in ShellUIState.CollapsedSections.
+func HostSectionKey(id string) string { return "host:" + id }
+
+// OtherHosts are the saved hosts besides the active one, by name, with the workspaces query leaves of each (tracked). A host in reach is there without workspaces too, so that one can start on it, but not while query narrows the list.
+func (s *AppState) OtherHosts(query string) []HostGroup {
+	sessions := s.RemoteSessions.Get()
+	matcher := NewSearchMatcher(query)
+	all := s.RemoteWorkspaces.Get()
+	var out []HostGroup
+	index := map[string]int{}
+	for i := range all {
+		hw := &all[i]
+		if !matcher.Empty() && !matcher.Matches3(hw.Workspace.Title, hw.Workspace.Branch, hw.HostName) {
+			continue
+		}
+		at, ok := index[hw.HostID]
+		if !ok {
+			at = len(out)
+			index[hw.HostID] = at
+			out = append(out, HostGroup{ID: hw.HostID, Name: hw.HostName, Color: hw.HostColor, Offline: sessions[hw.HostID].Status == RemoteOffline})
+		}
+		out[at].Workspaces = append(out[at].Workspaces, *hw)
+	}
+	if matcher.Empty() {
+		for _, h := range s.RemoteHosts() {
+			if _, ok := index[h.ID]; !ok && !h.Hub && h.Status != RemoteOffline {
+				out = append(out, HostGroup{ID: h.ID, Name: h.Name, Color: h.Color})
+			}
+		}
+	}
+	slices.SortStableFunc(out, func(a, b HostGroup) int {
+		return cmp.Or(strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), strings.Compare(a.ID, b.ID))
+	})
+	return out
 }
 
 // MultiHost reports whether the app knows another host besides the active one (tracked).
@@ -665,22 +710,43 @@ func (s *AppState) upsertHostWorkspace(host HostEntry, w protocol.Workspace) {
 
 // OpenHostWorkspace switches the active host to hw's host and selects the workspace once it is hydrated.
 func (s *AppState) OpenHostWorkspace(hw HostWorkspace) {
-	var host *HostEntry
-	for _, h := range s.Hosts.GetUntracked() {
-		if h.ID == hw.HostID {
-			cp := h
-			host = &cp
-			break
-		}
+	if host, ok := s.savedHost(hw.HostID); ok {
+		s.openOnHost(host, hw.Workspace.ID, s.SelectWorkspace)
 	}
-	if host == nil {
-		return
-	}
-	s.openOnHost(*host, hw.Workspace.ID, s.SelectWorkspace)
 }
 
-// openOnHost switches the active host to host and runs open on workspace wsID once the host lists it, within 10 seconds.
+// NewWorkspaceOnHost switches the active host to the saved host id and opens what starts a workspace, for that host, once it is connected.
+func (s *AppState) NewWorkspaceOnHost(id string) {
+	host, ok := s.savedHost(id)
+	if !ok {
+		return
+	}
+	s.switchHost(host, func() bool {
+		if s.ActiveHostID.GetUntracked() != id || s.ConnStatus.GetUntracked() != "connected" {
+			return false
+		}
+		if s.CompactLayout.GetUntracked() {
+			s.Shell.OpenCompose(ComposeTarget{})
+		} else {
+			s.NewWorkspaceOpen.Set(true)
+		}
+		return true
+	})
+}
+
+// openOnHost switches the active host to host and runs open on workspace wsID once the host lists it.
 func (s *AppState) openOnHost(host HostEntry, wsID string, open func(wsID string)) {
+	s.switchHost(host, func() bool {
+		if s.workspaceByID(wsID) == nil {
+			return false
+		}
+		open(wsID)
+		return true
+	})
+}
+
+// switchHost switches the active host to host and runs arrive until it reports that it did what the switch was for, for at most 10 seconds.
+func (s *AppState) switchHost(host HostEntry, arrive func() bool) {
 	if host.ID != s.ActiveHostID.GetUntracked() {
 		s.Scope.Batch(func() {
 			s.leaveWorkspace()
@@ -700,14 +766,7 @@ func (s *AppState) openOnHost(host HostEntry, wsID string, open func(wsID string
 					found <- true
 					return
 				}
-				for _, w := range s.Workspaces.GetUntracked() {
-					if w.ID == wsID {
-						open(wsID)
-						found <- true
-						return
-					}
-				}
-				found <- false
+				found <- arrive()
 			})
 			select {
 			case ok := <-found:
