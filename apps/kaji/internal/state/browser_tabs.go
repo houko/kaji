@@ -37,6 +37,8 @@ type BrowserTab struct {
 	ViewportW int
 	ViewportH int
 	BySession bool
+	// Profile is the browser profile whose sign-ins the page has, "" for the default one.
+	Profile string
 	// HostID is the computer whose servers the tab has shown through a forward. Away says that the app is connected to another one, so the tab has no web view.
 	HostID string
 	Away   bool
@@ -74,6 +76,7 @@ type BrowserState struct {
 	Active *core.Signal[map[string]string]
 	// Downloads are what pages gave to keep since the app started, the newest first.
 	Downloads *core.Signal[[]BrowserDownload]
+	profiles  *core.Persisted[[]BrowserProfile]
 	// closed are the pages of the tabs the user closed, the last one at the end, for ReopenTab.
 	closed *core.Signal[[]closedTab]
 	// Console maps a tab ID to what its page says about its console.
@@ -117,6 +120,7 @@ func newBrowserState(s *AppState) *BrowserState {
 		Tabs:       core.NewSignalFunc(s.Scope, []BrowserTab{}, nil),
 		closed:     core.NewSignalFunc(s.Scope, []closedTab(nil), nil),
 		Active:     core.NewSignalFunc(s.Scope, map[string]string{}, nil),
+		profiles:   core.NewPersisted(s.Scope, "kaji.browserProfiles", []BrowserProfile{}, core.PersistOptions{}),
 		Downloads:  core.NewSignalFunc(s.Scope, []BrowserDownload{}, nil),
 		Console:    core.NewSignalFunc(s.Scope, map[string]BrowserConsole{}, nil),
 		HostLabel:  fmt.Sprintf("%s · Kaji (%s)", host, instance[:4]),
@@ -130,6 +134,7 @@ func newBrowserState(s *AppState) *BrowserState {
 		// Nothing leads to the files of the last run any more.
 		_ = os.RemoveAll(b.ownDownloads())
 	}
+	b.eraseLeftProfiles()
 	return b
 }
 
@@ -182,8 +187,13 @@ func (b *BrowserState) Tab(id string) (BrowserTab, bool) {
 	return BrowserTab{}, false
 }
 
-// OpenTab adds a tab to a workspace and returns it; activate also shows it.
+// OpenTab adds a tab of the default profile to a workspace and returns it; activate also shows it.
 func (b *BrowserState) OpenTab(workspaceID, rawURL string, activate, bySession bool) BrowserTab {
+	return b.OpenTabIn("", workspaceID, rawURL, activate, bySession)
+}
+
+// OpenTabIn is OpenTab for a profile.
+func (b *BrowserState) OpenTabIn(profile, workspaceID, rawURL string, activate, bySession bool) BrowserTab {
 	b.seq++
 	t := BrowserTab{
 		ID:          uuid.NewString(),
@@ -191,6 +201,7 @@ func (b *BrowserState) OpenTab(workspaceID, rawURL string, activate, bySession b
 		Seq:         b.seq,
 		URL:         rawURL,
 		BySession:   bySession,
+		Profile:     profile,
 	}
 	t.SourceURL, t.HostID = b.source(t.ID, rawURL)
 	t.Loading = t.SourceURL != ""
@@ -249,7 +260,7 @@ func (b *BrowserState) ReopenTab() bool {
 	}
 	c := closed[i]
 	b.closed.Set(slices.Delete(slices.Clone(closed), i, i+1))
-	t := BrowserTab{ID: uuid.NewString(), WorkspaceID: ws, Seq: c.tab.Seq, SourceURL: c.tab.URL, URL: c.tab.URL, Title: c.tab.Title, BySession: c.tab.BySession, Loading: true, ViewportW: c.tab.ViewportW, ViewportH: c.tab.ViewportH}
+	t := BrowserTab{ID: uuid.NewString(), WorkspaceID: ws, Seq: c.tab.Seq, SourceURL: c.tab.URL, URL: c.tab.URL, Title: c.tab.Title, BySession: c.tab.BySession, Profile: c.tab.Profile, Loading: true, ViewportW: c.tab.ViewportW, ViewportH: c.tab.ViewportH}
 	b.Tabs.Update(func(list []BrowserTab) []BrowserTab {
 		return slices.Insert(slices.Clone(list), min(c.at, len(list)), t)
 	})

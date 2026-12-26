@@ -4643,6 +4643,42 @@ browserDownloadEnded:
   message: "ダウンロードできませんでした"
 browserDownloadRemove:
   message: "リストから削除"
+browserProfile:
+  message: "プロファイル"
+browserProfileOf:
+  message: "ブラウザのプロファイル: {name}"
+browserProfileDefault:
+  message: "デフォルト"
+browserProfileNew:
+  message: "新しいプロファイル"
+browserProfileRename:
+  message: "プロファイル名を変更"
+browserProfileName:
+  message: "名前"
+browserProfileAbout:
+  message: "プロファイルごとにログイン状態が分かれます。Cookie とサイトデータはこのデバイスに、他のプロファイルとは別に保存されます。"
+browserProfileSignOut:
+  message: "すべてのサイトからログアウト"
+browserProfileSignOutTitle:
+  message: "{name} のすべてのサイトからログアウトしますか？"
+browserProfileSignOutText:
+  message: "このプロファイルの Cookie とサイトデータをこのデバイスから削除します。他のプロファイルはログインしたままです。"
+browserProfileSignOutRun:
+  message: "ログアウト"
+browserProfileSignedOut:
+  message: "{name} のすべてのサイトからログアウトしました"
+browserProfileSignOutFailed:
+  message: "{name} でログアウトできませんでした: {error}"
+browserProfileDelete:
+  message: "プロファイルを削除"
+browserProfileDeleteTitle:
+  message: "{name} を削除しますか？"
+browserProfileDeleteText:
+  message: "タブが閉じ、Cookie とサイトデータがこのデバイスから削除されます。他のプロファイルはそのままです。"
+browserProfileDeleted:
+  message: "プロファイル {name} を削除しました"
+browserProfileDeleteFailed:
+  message: "プロファイル {name} を削除できませんでした: {error}"
 browserCopyHostName:
   message: ブラウザーホスト名をコピー
 settingsBrowserTools:
