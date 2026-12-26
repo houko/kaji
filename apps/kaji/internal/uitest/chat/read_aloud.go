@@ -60,7 +60,7 @@ func ReadAloud(t *testing.T) {
 		fixture.PressMobileTab(app, "tab-spaces")
 		fixture.RevealRow(app, ws)
 		app.Press("id:ws-row-" + ws)
-		app.WaitFor("id:assistant-message", 10*time.Second)
+		app.WaitFor("id:assistant-message >> nth=1", 10*time.Second)
 		app.Settle()
 		for i, speaks := range []bool{true, false, true} {
 			app.LongPress("id:assistant-message >> nth=0")
