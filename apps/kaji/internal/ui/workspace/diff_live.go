@@ -206,25 +206,23 @@ func diffFileNotice(cx *core.Scope, file func() *protocol.CheckoutDiffFile, hook
 
 // patchDiffView renders the file's patch as git made it (see diffShowsPatch). With whitespace ignored that is `git diff -w`, which leaves whitespace-only lines out. onScroll and styleFunc size it inside the stacked diffs, and ref and onHunks report its changes to the Review keys (see diffFileBody).
 func patchDiffView(cx *core.Scope, app *state.AppState, file func() *protocol.CheckoutDiffFile, onScroll func(core.ScrollEvent), styleFunc func() core.Style, ref *basediff.Ref, onHunks func([]basediff.HunkBounds)) core.Node {
-	return atCodeSize(app, func(_ *core.Scope, size core.Points) core.Node {
-		return uidiff.View{
-			TestID: "diff-viewer-patch",
-			Patch: func() string {
-				if f := file(); f != nil {
-					return f.Patch
-				}
-				return ""
-			},
-			UnifiedFunc:        app.DiffUnified.Get,
-			SoftWrapFunc:       app.DiffReview.WrapLines.Get,
-			Selectable:         true,
-			FontFamily:         app.CodeFamily(),
-			FontSize:           size,
-			OnScroll:           onScroll,
-			OnHunkBoundsChange: onHunks,
-			Ref:                ref,
-			Style:              core.Style{Width: core.Pct(100)},
-			StyleFunc:          styleFunc,
-		}
-	})
+	return uidiff.View{
+		TestID: "diff-viewer-patch",
+		Patch: func() string {
+			if f := file(); f != nil {
+				return f.Patch
+			}
+			return ""
+		},
+		UnifiedFunc:        app.DiffUnified.Get,
+		SoftWrapFunc:       app.DiffReview.WrapLines.Get,
+		Selectable:         true,
+		FontFamily:         app.CodeFamily(),
+		FontSizeFunc:       app.CodeFontSize,
+		OnScroll:           onScroll,
+		OnHunkBoundsChange: onHunks,
+		Ref:                ref,
+		Style:              core.Style{Width: core.Pct(100)},
+		StyleFunc:          styleFunc,
+	}
 }

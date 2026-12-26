@@ -67,7 +67,7 @@ func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, st
 		SoftWrapFunc: app.DiffReview.WrapLines.Get,
 		Label:        file.Path,
 		FontFamily:   app.CodeFamily(),
-		FontSize:     app.CodeFontSize(),
+		FontSizeFunc: app.CodeFontSize,
 		Style:        style,
 		OnLayout: func(b core.Bounds) {
 			laidOut = b.Size.Height > 0
