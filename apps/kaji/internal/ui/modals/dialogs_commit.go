@@ -43,6 +43,8 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 	loading := core.NewSignal(cx, false)
 	generating := core.NewSignal(cx, false)
 
+	// at is the checkout the dialog opened in: its files, its message and the commit stay there.
+	var at protocol.Workspace
 	// Opening the dialog lists the working tree's changes, all of them chosen.
 	cx.Effect(func() {
 		if !open.Get() {
@@ -53,17 +55,22 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 			excluded.Set(map[string]bool{})
 			message.Set("")
 			cl := app.Client()
-			ws := app.SelectedWorkspace()
+			ws := app.GitWorkspace()
 			if cl == nil || ws == nil {
 				return
 			}
-			cwd := ws.Cwd
+			at = *ws
+			cwd := at.Cwd
 			loading.Set(true)
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 				defer cancel()
 				resp, err := cl.CheckoutDiff(ctx, protocol.CheckoutDiffRequest{Cwd: cwd, Mode: protocol.DiffModeWorkingTree})
 				app.Scope.Post(func() {
+					if at.Cwd != cwd {
+						// Open in another checkout by now, whose own files are on their way.
+						return
+					}
 					loading.Set(false)
 					if err != nil {
 						app.NotifyError(err.Error())
@@ -80,9 +87,9 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 		out := excluded.GetUntracked()
 		var sel state.CommitSelection
 		for _, f := range files.GetUntracked() {
-			paths := []string{app.WorkspacePath(f.Path)}
+			paths := []string{app.CheckoutPath(f.Path)}
 			if f.OldPath != "" && f.OldPath != f.Path {
-				paths = append(paths, app.WorkspacePath(f.OldPath))
+				paths = append(paths, app.CheckoutPath(f.OldPath))
 			}
 			switch {
 			case !out[f.Path]:
@@ -121,11 +128,10 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	generate := func() {
 		cl := app.Client()
-		ws := app.SelectedWorkspace()
-		if cl == nil || ws == nil {
+		if cl == nil || at.Cwd == "" {
 			return
 		}
-		cwd, sel := ws.Cwd, selection()
+		cwd, sel := at.Cwd, selection()
 		generating.Set(true)
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), commitRequestTimeout)
@@ -141,7 +147,9 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 					app.NotifyError(err.Error())
 					return
 				}
-				message.Set(msg)
+				if at.Cwd == cwd {
+					message.Set(msg)
+				}
 			})
 		}()
 	}
@@ -151,7 +159,7 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		sel, msg := selection(), strings.TrimSpace(message.GetUntracked())
 		open.Set(false)
-		app.Ship.Run(state.ShipCommitDialog, commitRequestTimeout, func(ctx context.Context, cl *client.Client, ws protocol.Workspace, stage func(state.ShipStage)) (state.ShipResult, error) {
+		app.Ship.RunIn(at, state.ShipCommitDialog, commitRequestTimeout, func(ctx context.Context, cl *client.Client, ws protocol.Workspace, stage func(state.ShipStage)) (state.ShipResult, error) {
 			stage(state.ShipStageCommit)
 			return state.ShipResult{Stage: state.ShipStageCommit, CommitMessage: msg}, state.CommitChanges(ctx, cl, ws.Cwd, sel, msg)
 		})

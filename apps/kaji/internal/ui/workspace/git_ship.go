@@ -43,9 +43,10 @@ func (s *shipOps) sessionID() string {
 	return ag.ID
 }
 
-// disabled keeps Ship and Restack off outside a git checkout, while a request runs, and while the session waits on a permission decision.
+// disabled keeps Ship and Restack off outside a git checkout and in a repository chosen in a folder, while a request runs, and while the session waits on a permission decision.
 func (s *shipOps) disabled() bool {
-	if s.busy.Get() {
+	// The session is asked to deliver what is in its folder, which one of several repositories is not.
+	if s.busy.Get() || s.app.ActiveRepository() != "" {
 		return true
 	}
 	if st := s.app.CheckoutStatus.Get(); st == nil || !st.IsGitRepo {
