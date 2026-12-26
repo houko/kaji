@@ -45,7 +45,8 @@ main() {
 # download fetches $url to $tmp. Its messages leave the address out.
 download() {
 	if command -v curl >/dev/null 2>&1; then
-		err=$(printf 'url = "%s"\n' "$url" | curl -fsSL --globoff --retry 2 --connect-timeout 15 --speed-limit 1000 --speed-time 30 --max-filesize "$size" -o "$tmp" --config - 2>&1) || fail download_failed "$(printf '%s' "$err" | tr '\n' ' ')"
+		# With --retry, curl 8.14 of macOS ends with status 0 when the server refuses.
+		err=$(printf 'url = "%s"\n' "$url" | curl -fsSL --globoff --retry 2 --connect-timeout 15 --speed-limit 1000 --speed-time 30 --max-filesize "$size" -o "$tmp" --config - 2>&1) && [ -s "$tmp" ] || fail download_failed "$(printf '%s' "$err" | tr '\n' ' ')"
 	elif command -v wget >/dev/null 2>&1; then
 		wget -q -T 30 -O "$tmp" "$url" 2>/dev/null || fail download_failed "wget ended with status $?"
 	else
