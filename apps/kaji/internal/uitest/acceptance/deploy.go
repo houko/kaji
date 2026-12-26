@@ -149,11 +149,18 @@ func holdApply(target *deploytest.Target) *heldApply {
 	return h
 }
 
-func arrives(t *testing.T, what string, c <-chan struct{}) {
+// arrives waits for c while the app goes on, as a stop reaches the daemon only through the app's own goroutine.
+func (a *deployApp) arrives(t *testing.T, what string, c <-chan struct{}) {
 	t.Helper()
-	select {
-	case <-c:
-	case <-time.After(15 * time.Second):
+	if !fixture.Poll(15*time.Second, func() bool {
+		a.Settle()
+		select {
+		case <-c:
+			return true
+		default:
+			return false
+		}
+	}) {
 		t.Fatalf("%s did not happen", what)
 	}
 }
@@ -179,7 +186,7 @@ func AcceptDeploy(t *testing.T) {
 	}
 	a.Screenshot("deploy/02-plan")
 	a.Press("id:apply")
-	arrives(t, "the apply", held.started)
+	a.arrives(t, "the apply", held.started)
 	a.WaitFor("text:started the new container", 10*time.Second)
 	a.Screenshot("deploy/03-applying")
 	close(held.finish)
@@ -204,7 +211,7 @@ func AcceptDeployGoesOn(t *testing.T) {
 	fixture.ShowDocument(a.App, "deploy")
 	a.plan()
 	a.Press("id:apply")
-	arrives(t, "the apply", held.started)
+	a.arrives(t, "the apply", held.started)
 	a.Press("id:tab-close-deploy")
 	a.WaitForGone("id:tab-deploy", 3*time.Second)
 	a.open(a.ids[1])
@@ -253,7 +260,7 @@ func AcceptDeployFound(t *testing.T) {
 		if err := cl.Call(ctx, protocol.MsgDeployApplyReq, protocol.DeployApplyRequest{WorkspaceID: a.ids[0], Target: "production", PlanID: p.ID, RunID: "elsewhere"}, nil); err != nil {
 			t.Fatal(err)
 		}
-		arrives(t, "the apply", held.started)
+		a.arrives(t, "the apply", held.started)
 		fixture.ShowDocument(a.App, "deploy")
 		a.WaitFor("id:deployview >> id:stop", 15*time.Second)
 		a.WaitFor("text:started the new container", 5*time.Second)
@@ -285,7 +292,7 @@ func AcceptDeployFound(t *testing.T) {
 	t.Run("stop", func(t *testing.T) {
 		a, held := found(t)
 		a.Press("id:stop")
-		arrives(t, "the stop", held.stopped)
+		a.arrives(t, "the stop", held.stopped)
 		a.WaitFor("id:plan-again", 10*time.Second)
 	})
 }
@@ -299,10 +306,10 @@ func AcceptDeployStops(t *testing.T) {
 		fixture.ShowDocument(a.App, "deploy")
 		a.plan()
 		a.Press("id:apply")
-		arrives(t, "the apply", held.started)
+		a.arrives(t, "the apply", held.started)
 		a.WaitFor("id:stop", 5*time.Second)
 		a.Press("id:stop")
-		arrives(t, "the stop", held.stopped)
+		a.arrives(t, "the stop", held.stopped)
 		a.WaitFor("id:plan-again", 10*time.Second)
 	})
 	t.Run("quit asks", func(t *testing.T) {
@@ -320,7 +327,7 @@ func AcceptDeployStops(t *testing.T) {
 		fixture.ShowDocument(a.App, "deploy")
 		a.plan()
 		a.Press("id:apply")
-		arrives(t, "the apply", held.started)
+		a.arrives(t, "the apply", held.started)
 		a.RequestQuit(false)
 		a.WaitFor("id:quit-guard >> text:1 deploy running", 3*time.Second)
 		if a.Quits != 1 {
@@ -342,7 +349,7 @@ func AcceptDeployStops(t *testing.T) {
 		fixture.ShowDocument(a.App, "deploy")
 		a.plan()
 		a.Press("id:apply")
-		arrives(t, "the apply", held.started)
+		a.arrives(t, "the apply", held.started)
 		root.Dispose()
 		select {
 		case <-held.stopped:
@@ -380,7 +387,7 @@ func AcceptDeployTakeOver(t *testing.T) {
 	a.Settle()
 	a.Screenshot("deploy/11-take-over")
 	a.Press("id:apply")
-	arrives(t, "the apply", started)
+	a.arrives(t, "the apply", started)
 	if planned := target.Planned(); len(planned) != 2 || planned[0].Adopt || !planned[1].Adopt || planned[1].App.Name != "storefront-preview" {
 		t.Errorf("the target planned %+v", planned)
 	}

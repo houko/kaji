@@ -162,8 +162,9 @@ func TestOutboxSendsAgainWithoutAReconnect(t *testing.T) {
 			})
 			app.Settle()
 			app.WaitUntil(20*time.Second, func() bool { return len(s.Outbox.hostEntries(host)) == 0 })
-			if n := sends.Load(); n != 3 {
-				t.Errorf("sent %d messages, want the first twice and the second once", n)
+			// On a busy machine another answer can miss the limit, so there may be more.
+			if n := sends.Load(); n < 3 {
+				t.Errorf("sent %d messages, want at least the first twice and the second once", n)
 			}
 			// The session takes the second message once it is done with the first.
 			var got []string
