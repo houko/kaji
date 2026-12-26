@@ -62,3 +62,51 @@ func TestPlaceWithRoomStopsAtTheCap(t *testing.T) {
 		t.Fatalf("placed on %q, want %q", got, want)
 	}
 }
+
+func TestRequestsTakeTheirRoom(t *testing.T) {
+	place := func(h *swarmHost, q protocol.WorkRequests, canvas bool) (n int) {
+		h.need = workerRoom(q, canvas)
+		for placeWithRoom([]*swarmHost{h}, 1) != nil {
+			n++
+		}
+		return n
+	}
+	fresh := func(memGB uint64) *swarmHost { return &swarmHost{name: "h", status: machine(8, 0, 0, 0, memGB)} }
+	for name, c := range map[string]struct{ got, want int }{
+		"one core and one GB by default":       {place(fresh(64), protocol.WorkRequests{}, false), 8},
+		"cores":                                {place(fresh(64), protocol.WorkRequests{CPU: 3}, false), 2},
+		"less than a core":                     {place(fresh(64), protocol.WorkRequests{CPU: .5}, false), 16},
+		"memory":                               {place(fresh(10), protocol.WorkRequests{MemoryGB: 4}, false), 2},
+		"painters need little":                 {place(fresh(2), protocol.WorkRequests{}, true), 4},
+		"more than the host has never fits":    {place(fresh(64), protocol.WorkRequests{CPU: 9}, false), 0},
+		"a painter may ask for more, like all": {place(fresh(64), protocol.WorkRequests{CPU: 4}, true), 2},
+		"what one task leaves is for a smaller": {func() int {
+			h := fresh(64)
+			place(h, protocol.WorkRequests{CPU: 5}, false)
+			return place(h, protocol.WorkRequests{}, false)
+		}(), 3},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s: %d workers, want %d", name, c.got, c.want)
+		}
+	}
+
+	// A worker that asked for four cores and waits for its model keeps them.
+	h := &swarmHost{status: machine(8, 0, 0, 1, 64), extra: 3}
+	if got := h.load(); got != .5 {
+		t.Errorf("load with a large idle worker: %v", got)
+	}
+	// Once it is gone, its room is free, whether the readings showed it or not.
+	if got := h.without(room{4, 1 << 30}, false, false).load(); got != 0 {
+		t.Errorf("load after it left: %v", got)
+	}
+	h = &swarmHost{status: machine(8, 50, 4, 1, 64), extra: 3}
+	if got := h.without(room{4, 1 << 30}, false, false); got.load() != 0 || *got.status.MemoryAvailable != 65<<30 || *h.status.CPUBusyPercent != 50 {
+		t.Errorf("after a busy worker left: %+v", got)
+	}
+	warm := room{4, 1 << 30}
+	h = &swarmHost{status: machine(8, 0, 0, 1, 64), extra: 3, placed: warm, warming: warm}
+	if got := h.without(warm, false, true); got.load() != 0 || got.placed != (room{}) {
+		t.Errorf("after a warming worker left: %+v", got)
+	}
+}

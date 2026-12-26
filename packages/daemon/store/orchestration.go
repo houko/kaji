@@ -42,6 +42,11 @@ type FinishSubscription struct {
 	Task *SwarmTask `json:"task,omitempty"`
 	// Retries counts how often the worker failed and went on.
 	Retries int `json:"retries,omitempty"`
+	// StartedAt is when the worker last began or went on, and Pausing when it was told to stop for a task of higher priority; the end of its turn clears Pausing.
+	StartedAt *time.Time `json:"startedAt,omitempty"`
+	Pausing   *time.Time `json:"pausing,omitempty"`
+	// Earlier says where work of an attempt that was given up may be left.
+	Earlier string `json:"earlier,omitempty"`
 }
 
 // SwarmTask is one part of a swarm's work.
