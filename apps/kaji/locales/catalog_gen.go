@@ -3244,6 +3244,8 @@ const (
 	textMetadataModelPlaceholder
 	textMetadataRecaps
 	textMetadataRecapsHint
+	textMetadataSuggestReplies
+	textMetadataSuggestRepliesHint
 	textMetadataTitlesFollow
 	textMetadataTitlesFollowHint
 	textSessionRecap
@@ -3760,6 +3762,7 @@ const (
 	textQuickReplies
 	textQuickRepliesEdit
 	textQuickRepliesHint
+	textSuggestedReplies
 	textQuickReplyContinue
 	textQuickReplyGoAhead
 	textQuickReplyCommit
@@ -7302,6 +7305,8 @@ var keyOfText = [numTexts]string{
 	"metadataModelPlaceholder",
 	"metadataRecaps",
 	"metadataRecapsHint",
+	"metadataSuggestReplies",
+	"metadataSuggestRepliesHint",
 	"metadataTitlesFollow",
 	"metadataTitlesFollowHint",
 	"sessionRecap",
@@ -7818,6 +7823,7 @@ var keyOfText = [numTexts]string{
 	"quickReplies",
 	"quickRepliesEdit",
 	"quickRepliesHint",
+	"suggestedReplies",
 	"quickReplyContinue",
 	"quickReplyGoAhead",
 	"quickReplyCommit",
@@ -11358,6 +11364,8 @@ Only this model is used. If it fails, Kaji does not try another model
 Choose a model
 Recap when you come back
 One or two sentences on where a session stands when you open it after it was quiet for five minutes
+Suggest replies
+After each turn of the session on screen, up to three replies you may want to send. Each costs a small request; you pick and send them.
 Titles follow the conversation
 Every four turns, a session gets a new title if it moved on to other work. Titles you gave stay.
 Recap
@@ -11874,6 +11882,7 @@ Paste as text
 Quick replies
 Edit quick replies…
 One reply per line. Leave it empty for the built-in ones.
+Suggested replies
 Continue
 OK, go ahead
 Commit and push
@@ -15414,6 +15423,8 @@ Kaji が使うモデルを選びます
 モデルを選択
 戻ったときの要約
 5分以上動きのなかったセッションを開くと、現在の状況を1〜2文で示します
+返信を提案
+表示中のセッションのターンが終わるたびに、送りたくなりそうな返信を最大 3 つ示します。毎回小さなリクエストを使います。選んで送るのは自分です。
 タイトルを会話に合わせる
 4ターンごとに、別の作業へ移ったセッションのタイトルを付け直します。自分で付けたタイトルは変わりません
 要約
@@ -15930,6 +15941,7 @@ Kaji に共有
 クイック返信
 クイック返信を編集…
 1 行に 1 つずつ入力します。空にすると標準の返信に戻ります。
+返信の提案
 続けて
 はい、進めてください
 コミットしてプッシュして
@@ -19470,6 +19482,8 @@ Kaji 会选择一个可用的快速模型
 选择模型
 返回时显示概要
 打开已安静五分钟以上的会话时，用一两句话说明进展到哪里
+建议回复
+屏幕上的会话每轮结束后，给出最多三条你可能想发的回复。每次消耗一个小请求；由你选择并发送。
 标题跟随对话
 每四轮检查一次，会话转去做别的事时换新标题。你自己取的标题不变
 概要
@@ -19986,6 +20000,7 @@ Kaji 自带同名技能
 快捷回复
 编辑快捷回复…
 每行一条。留空则使用内置的回复。
+建议的回复
 继续
 好的，开始吧
 提交并推送
@@ -50969,6 +50984,24 @@ func MetadataRecapsHint(cx *core.Scope) string { return textFor(cx, textMetadata
 // MetadataRecapsHint is the package's MetadataRecapsHint in the language of msgs.
 func (msgs Messages) MetadataRecapsHint() string { return msgs.text(textMetadataRecapsHint) }
 
+// MetadataSuggestReplies says "Suggest replies"
+// in the language the app shows under cx.
+func MetadataSuggestReplies(cx *core.Scope) string { return textFor(cx, textMetadataSuggestReplies) }
+
+// MetadataSuggestReplies is the package's MetadataSuggestReplies in the language of msgs.
+func (msgs Messages) MetadataSuggestReplies() string { return msgs.text(textMetadataSuggestReplies) }
+
+// MetadataSuggestRepliesHint says "After each turn of the session on screen, up to three replies you may want to send. Each costs a small request; you pick and send them."
+// in the language the app shows under cx.
+func MetadataSuggestRepliesHint(cx *core.Scope) string {
+	return textFor(cx, textMetadataSuggestRepliesHint)
+}
+
+// MetadataSuggestRepliesHint is the package's MetadataSuggestRepliesHint in the language of msgs.
+func (msgs Messages) MetadataSuggestRepliesHint() string {
+	return msgs.text(textMetadataSuggestRepliesHint)
+}
+
 // MetadataTitlesFollow says "Titles follow the conversation"
 // in the language the app shows under cx.
 func MetadataTitlesFollow(cx *core.Scope) string { return textFor(cx, textMetadataTitlesFollow) }
@@ -61463,6 +61496,13 @@ func QuickRepliesHint(cx *core.Scope) string { return textFor(cx, textQuickRepli
 
 // QuickRepliesHint is the package's QuickRepliesHint in the language of msgs.
 func (msgs Messages) QuickRepliesHint() string { return msgs.text(textQuickRepliesHint) }
+
+// SuggestedReplies says "Suggested replies"
+// in the language the app shows under cx.
+func SuggestedReplies(cx *core.Scope) string { return textFor(cx, textSuggestedReplies) }
+
+// SuggestedReplies is the package's SuggestedReplies in the language of msgs.
+func (msgs Messages) SuggestedReplies() string { return msgs.text(textSuggestedReplies) }
 
 // QuickReplyContinue says "Continue"
 // in the language the app shows under cx.

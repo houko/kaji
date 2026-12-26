@@ -177,6 +177,8 @@ type ServerFeatures struct {
 	ImprovePrompts bool `json:"improvePrompts,omitempty"`
 	// TranslateReplies advertises session.metadata.translate.request.
 	TranslateReplies bool `json:"translateReplies,omitempty"`
+	// SuggestReplies advertises session.metadata.suggest_replies.request.
+	SuggestReplies bool `json:"suggestReplies,omitempty"`
 	// SwarmStatus advertises swarm.status.request and swarm.events.request.
 	SwarmStatus bool `json:"swarmStatus,omitempty"`
 	// McpDirectory advertises mcp_directory.search.request.
