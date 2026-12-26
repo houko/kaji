@@ -3,6 +3,8 @@ package screens
 import (
 	"fmt"
 	"math"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -39,6 +41,9 @@ func RemoteDesktopView(cx *core.Scope, app *state.AppState) core.Node {
 		},
 	}
 }
+
+// deviceOption marks the options of the video session's display menu that are devices.
+const deviceOption = "device:"
 
 func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 	rd := app.RemoteDesktop
@@ -88,7 +93,7 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					core.Show{
-						When: func() bool { return len(rd.VideoDisplays.Get().IDs) > 1 },
+						When: func() bool { v := len(rd.VideoDisplays.Get().IDs); return v > 1 || v == 1 && len(rd.Devices()) > 0 },
 						Then: func(cx *core.Scope) core.Node {
 							return motion.Select[string]{
 								TestID: "remote-desktop-video-display",
@@ -97,10 +102,19 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 									for i, id := range rd.VideoDisplays.Get().IDs {
 										out = append(out, ui.Option[string]{Value: id, Label: locales.RemoteDesktopDisplay(cx, fmt.Sprint(i+1))})
 									}
+									for _, d := range rd.Devices() {
+										out = append(out, ui.Option[string]{Value: deviceOption + strconv.Itoa(d.ID), Label: d.Name})
+									}
 									return out
 								},
 								Value: func() string { return rd.VideoDisplays.Get().Shown },
 								OnChange: func(id string) {
+									if device, ok := strings.CutPrefix(id, deviceOption); ok {
+										if n, err := strconv.Atoi(device); err == nil {
+											rd.ShowDisplay(n)
+										}
+										return
+									}
 									if rd.SelectVideoDisplay != nil {
 										rd.SelectVideoDisplay(id)
 									}
@@ -116,12 +130,16 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 								OptionsFunc: func() []ui.Option[int] {
 									var out []ui.Option[int]
 									for i, d := range st(rd).Displays {
-										out = append(out, ui.Option[int]{Value: d.ID, Label: locales.RemoteDesktopDisplay(cx, fmt.Sprint(i+1))})
+										label := d.Name
+										if !d.IsDevice() {
+											label = locales.RemoteDesktopDisplay(cx, fmt.Sprint(i+1))
+										}
+										out = append(out, ui.Option[int]{Value: d.ID, Label: label})
 									}
 									return out
 								},
 								Value:    rd.DisplayID.Get,
-								OnChange: func(id int) { rd.DisplayID.Set(id); rd.Start() },
+								OnChange: rd.ShowDisplay,
 							}
 						},
 					},

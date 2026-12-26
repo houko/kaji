@@ -29,6 +29,8 @@ var paneShortcuts = []ShortcutAction{
 		return ok
 	}},
 
+	{ID: "browser.tab.reopen", Default: "mod+alt+shift+t", Group: ShortcutGroupPanes, Live: func(app *AppState) bool { return app.paneShown(PaneBrowser) && app.Browser.CanReopenTab() }, Run: func(app *AppState) bool { return app.Browser.ReopenTab() }},
+
 	{ID: "split.review", Default: "mod+\\", Group: ShortcutGroupPanes, Run: func(app *AppState) bool { return app.ToggleReviewSplit() }},
 	// mod+w is bound only while a split shows, so it closes the window otherwise, as the File menu's Close Window does.
 	{ID: "split.close", Default: "mod+w", Group: ShortcutGroupPanes, Live: func(app *AppState) bool { return app.SplitOpen() }, Run: func(app *AppState) bool { return app.CloseSplit() }},
@@ -102,4 +104,9 @@ func togglePane(k PaneKind) func(app *AppState) bool {
 		}
 		return app.Shell.TogglePane(k)
 	}
+}
+
+// paneShown reports whether pane k of the selected workspace is on screen, in the main view or beside it (tracked).
+func (s *AppState) paneShown(k PaneKind) bool {
+	return s.ActiveNav.Get() == NavWorkspace && (s.ActivePane.Get() == k || s.SplitPane.Get() == k)
 }

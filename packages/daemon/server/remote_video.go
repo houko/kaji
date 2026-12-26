@@ -107,8 +107,8 @@ func (d *Daemon) releaseSocket(client *wsClient) {
 	defer client.mu.Unlock()
 	if !client.closed {
 		client.closed = true
-		close(client.sendCh)
 	}
+	client.closeSend()
 }
 
 // runVideoWorker serves stream from a worker process that speaks on its stdin and stdout, until either end closes or ctx ends.

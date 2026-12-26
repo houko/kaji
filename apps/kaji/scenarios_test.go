@@ -42,6 +42,7 @@ func TestKajiSessionReferences(t *testing.T)              { sessions.SessionRefe
 func TestKajiSessionSearchQuery(t *testing.T)             { sessions.SessionSearchQuery(t) }
 func TestKajiSessionTitlesVisualAcceptance(t *testing.T)  { sessions.SessionTitlesVisualAcceptance(t) }
 func TestKajiAutoPermissionMode(t *testing.T)             { sessions.AutoPermissionMode(t) }
+func TestKajiPermissionRules(t *testing.T)                { sessions.PermissionRules(t) }
 func TestKajiSubagentModel(t *testing.T)                  { sessions.SubagentModel(t) }
 func TestKajiSessionBrief(t *testing.T)                   { sessions.SessionBrief(t) }
 func TestKajiSessionRecap(t *testing.T)                   { sessions.SessionRecap(t) }
@@ -76,6 +77,8 @@ func TestKajiBackgroundWorkAndSubagentTracks(t *testing.T) {
 }
 func TestKajiTurnLimitCard(t *testing.T)          { sessions.TurnLimitCard(t) }
 func TestKajiTurnStallWatchdog(t *testing.T)      { sessions.TurnStallWatchdog(t) }
+func TestKajiTurnRetry(t *testing.T)              { sessions.TurnRetry(t) }
+func TestKajiLostSession(t *testing.T)            { sessions.LostSession(t) }
 func TestKajiCompletionTriggers(t *testing.T)     { sessions.CompletionTriggers(t) }
 func TestKajiCompletionForgeTrigger(t *testing.T) { sessions.CompletionForgeTrigger(t) }
 func TestKajiNewSessionUnify(t *testing.T)        { sessions.NewSessionUnify(t) }
@@ -102,6 +105,7 @@ func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
 func TestKajiComposerPowerTools(t *testing.T)      { chat.ComposerPowerTools(t) }
 func TestKajiAttachmentsSentAlone(t *testing.T)    { chat.AttachmentsSentAlone(t) }
 func TestKajiComposerPromptLinks(t *testing.T)     { chat.ComposerPromptLinks(t) }
+func TestKajiPictureMarkup(t *testing.T)           { chat.PictureMarkup(t) }
 func TestKajiNativeCompaction(t *testing.T)        { chat.NativeCompaction(t) }
 func TestKajiAgentWorker(t *testing.T)             { chat.AgentWorker(t) }
 func TestKajiSideChats(t *testing.T)               { chat.SideChats(t) }
@@ -112,10 +116,14 @@ func TestKajiTurnFoldWaitsForReader(t *testing.T)  { chat.TurnFoldWaitsForReader
 func TestKajiComposerSubmenuSurvivesProviderRefresh(t *testing.T) {
 	chat.ComposerSubmenuSurvivesProviderRefresh(t)
 }
+func TestKajiToolRowStatus(t *testing.T) {
+	chat.ToolRowStatus(t)
+}
 func TestKajiChatUXVisualAcceptance(t *testing.T) { chat.ChatUXVisualAcceptance(t) }
 func TestKajiComposerSlim(t *testing.T)           { chat.ComposerSlim(t) }
 func TestKajiStepGroupStaysOpen(t *testing.T)     { chat.StepGroupStaysOpen(t) }
 func TestKajiTurnElapsed(t *testing.T)            { chat.TurnElapsed(t) }
+func TestKajiMessageActions(t *testing.T)         { chat.MessageActions(t) }
 func TestKajiCalmTranscript(t *testing.T)         { chat.CalmTranscript(t) }
 func TestKajiClaudeLiveReply(t *testing.T)        { chat.ClaudeLiveReply(t) }
 
@@ -139,6 +147,7 @@ func TestKajiReviewCommentColumn(t *testing.T)            { gitops.ReviewComment
 func TestKajiReviewThreadsMovedToReview(t *testing.T)     { gitops.ReviewThreadsMovedToReview(t) }
 func TestKajiShipPrimaryAction(t *testing.T)              { gitops.ShipPrimaryAction(t) }
 func TestKajiDiffImages(t *testing.T)                     { gitops.DiffImages(t) }
+func TestKajiChangesWithoutLines(t *testing.T)            { gitops.ChangesWithoutLines(t) }
 func TestKajiVeryLargeDiff(t *testing.T)                  { gitops.VeryLargeDiff(t) }
 func TestKajiGitSurfaceBelongsToWorkspace(t *testing.T)   { gitops.GitSurfaceBelongsToWorkspace(t) }
 func TestKajiGitPaneTrueNumbers(t *testing.T)             { gitops.GitPaneTrueNumbers(t) }
@@ -175,6 +184,7 @@ func TestRemoteDesktopFromDesktop(t *testing.T) { hosts.RemoteDesktopFromDesktop
 func TestRemoteDesktopFallsBackToFrames(t *testing.T) {
 	hosts.RemoteDesktopFallsBackToFrames(t)
 }
+func TestRemoteDesktopShowsDevice(t *testing.T)    { hosts.RemoteDesktopShowsDevice(t) }
 func TestRemoteDesktopSettingsSwitch(t *testing.T) { hosts.RemoteDesktopSettingsSwitch(t) }
 func TestRemoteDesktopGrants(t *testing.T)         { hosts.RemoteDesktopGrants(t) }
 func TestRemoteDesktopHostNoticeEndsControl(t *testing.T) {
@@ -184,6 +194,7 @@ func TestRemoteDesktopTransfers(t *testing.T)              { hosts.RemoteDesktop
 func TestRemoteDesktopVideoFromPhone(t *testing.T)         { hosts.RemoteDesktopVideoFromPhone(t) }
 func TestRemoteDesktopFromPhone(t *testing.T)              { hosts.RemoteDesktopFromPhone(t) }
 func TestSSHHostBootstrapVisualAcceptance(t *testing.T)    { hosts.SSHHostBootstrapVisualAcceptance(t) }
+func TestKajiAddSSHHostInPlace(t *testing.T)               { hosts.AddSSHHostInPlace(t) }
 func TestKajiStudioHostSwitch(t *testing.T)                { hosts.StudioHostSwitch(t) }
 func TestKajiLocalHostName(t *testing.T)                   { hosts.LocalHostName(t) }
 func TestKajiConnectionReason(t *testing.T)                { hosts.ConnectionReason(t) }
@@ -229,6 +240,7 @@ func TestKajiAttentionVisualAcceptance(t *testing.T)    { navigation.AttentionVi
 func TestKajiAttentionNotificationRouting(t *testing.T) { navigation.AttentionNotificationRouting(t) }
 func TestKajiAttentionRank(t *testing.T)                { navigation.AttentionRank(t) }
 func TestKajiQueueControls(t *testing.T)                { navigation.QueueControls(t) }
+func TestKajiQueueEditJoinsDraft(t *testing.T)          { navigation.QueueEditJoinsDraft(t) }
 func TestKajiAttentionSlot(t *testing.T)                { navigation.AttentionSlot(t) }
 func TestKajiCrossHostAttention(t *testing.T)           { navigation.CrossHostAttention(t) }
 func TestKajiDevelopmentLaunch(t *testing.T)            { navigation.DevelopmentLaunch(t) }
@@ -236,6 +248,7 @@ func TestKajiProjectLauncher(t *testing.T)              { navigation.ProjectLaun
 func TestKajiHomeTriage(t *testing.T)                   { navigation.HomeTriage(t) }
 func TestKajiHomeLanding(t *testing.T)                  { navigation.HomeLanding(t) }
 func TestKajiHomeRecovery(t *testing.T)                 { navigation.HomeRecovery(t) }
+func TestKajiQuickTask(t *testing.T)                    { navigation.QuickTask(t) }
 func TestKajiHomeCompact(t *testing.T)                  { navigation.HomeCompact(t) }
 func TestKajiNavConsolidation(t *testing.T)             { navigation.NavConsolidation(t) }
 func TestKajiOpenAttention(t *testing.T)                { navigation.OpenAttention(t) }
@@ -247,7 +260,9 @@ func TestKajiEscapeInterruptsSessionOnDesktop(t *testing.T) {
 }
 func TestKajiPaletteRedesign(t *testing.T)       { navigation.PaletteRedesign(t) }
 func TestKajiSidebarStatus(t *testing.T)         { navigation.SidebarStatus(t) }
+func TestKajiSidebarRowReadsRight(t *testing.T)  { navigation.SidebarRowReadsRight(t) }
 func TestKajiSidebarFooterNarrow(t *testing.T)   { navigation.SidebarFooterNarrow(t) }
+func TestKajiWorkingRowsHoldStill(t *testing.T)  { navigation.WorkingRowsHoldStill(t) }
 func TestKajiWaitingSessions(t *testing.T)       { navigation.WaitingSessions(t) }
 func TestKajiMobileWaitingSessions(t *testing.T) { mobile.MobileWaitingSessions(t) }
 func TestKajiMobileSessionActivity(t *testing.T) { mobile.MobileSessionActivity(t) }
@@ -296,6 +311,7 @@ func TestKajiSettingsStudio(t *testing.T)            { settings.SettingsStudio(t
 func TestKajiSettingsStudioFollowsHost(t *testing.T) { settings.SettingsStudioFollowsHost(t) }
 func TestKajiSettingsStudioReadOnly(t *testing.T)    { settings.SettingsStudioReadOnly(t) }
 func TestKajiShortcutScopes(t *testing.T)            { settings.ShortcutScopes(t) }
+func TestKajiReturnKey(t *testing.T)                 { settings.ReturnKey(t) }
 func TestKajiUsagePaceAndPinsVisualAcceptance(t *testing.T) {
 	settings.UsagePaceAndPinsVisualAcceptance(t)
 }
@@ -313,9 +329,12 @@ func TestKajiExplorerTreeMarksAndMergedFolders(t *testing.T) {
 func TestKajiOfficeDocuments(t *testing.T)               { workspaces.OfficeDocuments(t) }
 func TestKajiOfficeDocumentAfterRestart(t *testing.T)    { workspaces.OfficeDocumentAfterRestart(t) }
 func TestKajiPhoneOfficeDocument(t *testing.T)           { workspaces.PhoneOfficeDocument(t) }
+func TestKajiTableFiles(t *testing.T)                    { workspaces.TableFiles(t) }
+func TestKajiPhoneTableFile(t *testing.T)                { workspaces.PhoneTableFile(t) }
 func TestKajiPhoneFilesMergedFolders(t *testing.T)       { workspaces.PhoneFilesMergedFolders(t) }
 func TestKajiExplorerRenameKeepsTakenNames(t *testing.T) { workspaces.ExplorerRenameKeepsTakenNames(t) }
 func TestKajiPhoneRenameKeepsTakenNames(t *testing.T)    { workspaces.PhoneRenameKeepsTakenNames(t) }
+func TestKajiFileQuotes(t *testing.T)                    { workspaces.FileQuotes(t) }
 func TestKajiProjectContentSearch(t *testing.T)          { workspaces.ProjectContentSearch(t) }
 func TestKajiNewWorkspaceCreationProgress(t *testing.T)  { workspaces.NewWorkspaceCreationProgress(t) }
 func TestKajiWorktreeCreationFailed(t *testing.T)        { workspaces.WorktreeCreationFailed(t) }
@@ -341,10 +360,16 @@ func TestKajiWorktreeRemovalTold(t *testing.T) { workspaces.WorktreeRemovalTold(
 
 func TestKajiOutsideAgentMCPAccess(t *testing.T) { sessions.OutsideAgentMCPAccess(t) }
 
+func TestKajiCommandOutputEnd(t *testing.T) { chat.CommandOutputEnd(t) }
+
 func TestKajiVisualRepliesVisualAcceptance(t *testing.T) { chat.VisualRepliesVisualAcceptance(t) }
 func TestKajiSwarmCanvas(t *testing.T)                   { chat.SwarmCanvas(t) }
 
+func TestKajiTurnEnds(t *testing.T) { chat.TurnEnds(t) }
+
 func TestKajiAttentionInboxSnooze(t *testing.T) { navigation.AttentionInboxSnooze(t) }
+
+func TestKajiComposerSaysWhatReturnDoes(t *testing.T) { chat.ComposerSaysWhatReturnDoes(t) }
 
 func TestKajiBrandMark(t *testing.T)                   { settings.BrandMark(t) }
 func TestSidebarShowsEachProjectsOwnIcon(t *testing.T) { settings.SidebarShowsEachProjectsOwnIcon(t) }
@@ -359,8 +384,9 @@ func TestKajiWorkspaceStatusLineage(t *testing.T) { workspaces.WorkspaceStatusLi
 
 func TestKajiAddProjectReadyForATask(t *testing.T) { workspaces.AddProjectReadyForATask(t) }
 
-func TestKajiRuleReview(t *testing.T) { workspaces.RuleReview(t) }
-func TestKajiDesign(t *testing.T)     { workspaces.Design(t) }
+func TestKajiRuleReview(t *testing.T)   { workspaces.RuleReview(t) }
+func TestKajiRuleProposal(t *testing.T) { sessions.RuleProposal(t) }
+func TestKajiDesign(t *testing.T)       { workspaces.Design(t) }
 
 func TestKajiDesignLive(t *testing.T) { workspaces.DesignLive(t) }
 

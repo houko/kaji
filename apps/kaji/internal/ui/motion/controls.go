@@ -169,9 +169,17 @@ func (r FormRow) Render(cx *core.Scope) core.Node {
 	return node
 }
 
+// withFeedback gives a button Kaji's own easing, also over the one NSGo returns from StyleFunc.
 func withFeedback(node core.Node) core.Node {
 	if button, ok := node.(base.Button); ok {
 		button.Style.Transition = Feedback
+		if own := button.StyleFunc; own != nil {
+			button.StyleFunc = func() core.Style {
+				st := own()
+				st.Transition = Feedback
+				return st
+			}
+		}
 		return button
 	}
 	return node

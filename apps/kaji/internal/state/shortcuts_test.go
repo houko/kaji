@@ -16,6 +16,7 @@ func TestShortcutScopeOverlaps(t *testing.T) {
 		R = ScopeReview
 		C = ScopeComposer
 		D = ScopeDispatch
+		Y = ScopeSystem
 	)
 	cases := []struct {
 		a, b ShortcutScope
@@ -28,6 +29,7 @@ func TestShortcutScopeOverlaps(t *testing.T) {
 		{R, R, true}, {R, C, false}, {R, D, false},
 		{C, C, true}, {C, D, false},
 		{D, D, true},
+		{Y, G, true}, {Y, N, true}, {Y, L, true}, {Y, S, true}, {Y, R, true}, {Y, C, true}, {Y, D, true}, {Y, Y, true},
 	}
 	for _, c := range cases {
 		if got := c.a.Overlaps(c.b); got != c.want {
@@ -67,6 +69,11 @@ func TestShortcutScopeAllows(t *testing.T) {
 		{ScopeGlobal, "f5", true},
 		{ScopeGlobal, "f", false},
 		{ScopeGlobal, "", true},
+		{ScopeSystem, "alt+space", true},
+		{ScopeSystem, "a", false},
+		{ScopeSystem, "f5", false},
+		{ScopeSystem, "escape", false},
+		{ScopeSystem, "", true},
 	}
 	for _, c := range cases {
 		if got := c.scope.Allows(c.combo); got != c.want {

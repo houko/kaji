@@ -88,7 +88,7 @@ type atRiskScan struct {
 	own func(path string) bool
 }
 
-// AtRiskLocalFiles lists the gitignored files of worktreeDir that `git worktree remove` would delete and that mainCheckout has no identical copy of (Orca readWorktreeAtRiskLocalFiles). Regenerable output, disposable files, attachments and links (shared directories included) never count; the rest is compared by size, then by content hash. A deadline or budget that cuts the scan short sets Unknown rather than calling the rest safe.
+// AtRiskLocalFiles lists the gitignored files of worktreeDir that `git worktree remove` would delete and that mainCheckout has no identical copy of (Orca readWorktreeAtRiskLocalFiles). Regenerable output, disposable files, attachments and links (shared directories included) never count, but a repository with work of its own does wherever it is; the rest is compared by size, then by content hash. A deadline or budget that cuts the scan short sets Unknown rather than calling the rest safe.
 func (s *Service) AtRiskLocalFiles(ctx context.Context, worktreeDir, mainCheckout string) protocol.AtRiskLocalFiles {
 	return s.atRiskLocalFiles(ctx, worktreeDir, mainCheckout, defaultAtRiskBudget)
 }
@@ -119,7 +119,13 @@ func (s *Service) atRiskLocalFiles(ctx context.Context, worktreeDir, mainCheckou
 			complete = false
 		}
 	}
-	return summarizeAtRisk(unsaved, complete)
+	nested := s.NestedRepositories(ctx, worktreeDir)
+	for _, rel := range slices.Concat(nested.Unsaved, nested.Unreadable) {
+		if !slices.ContainsFunc(unsaved, func(p string) bool { return strings.HasPrefix(rel+"/", p) }) {
+			unsaved = append(unsaved, rel+"/")
+		}
+	}
+	return summarizeAtRisk(unsaved, complete && !nested.Unknown)
 }
 
 // listIgnoredPaths streams `git ls-files --others --ignored --directory`, which collapses wholly ignored directories into one "dir/" row, dropping regenerable and disposable entries. complete is false when the path cap, the deadline or a git failure cut the listing short.

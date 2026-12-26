@@ -23,6 +23,13 @@ import (
 // startHomeTestApp starts a daemon that already lists a git project, then the app at width×height (1440×900 is wide enough for Home's detail pane) with the given storage entries, and returns the app, a client of the daemon and the project's folder.
 func startHomeTestApp(t *testing.T, width, height core.Points, storage map[string]string, recovery ...state.HomeDispatch) (*nsgotest.App, *client.Client, string) {
 	t.Helper()
+	view, opts, cl, repo := homeTestApp(t, width, height, storage, recovery...)
+	return nsgotest.Start(t, view, opts...), cl, repo
+}
+
+// homeTestApp is what startHomeTestApp starts: the app's view and the options it opens with, a client of its daemon and its project's folder.
+func homeTestApp(t *testing.T, width, height core.Points, storage map[string]string, recovery ...state.HomeDispatch) (func(*core.Scope) core.Node, []nsgotest.Option, *client.Client, string) {
+	t.Helper()
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
@@ -59,10 +66,10 @@ func startHomeTestApp(t *testing.T, width, height core.Points, storage map[strin
 		}
 		storage["kaji.home.dispatch"] = string(raw)
 	}
-	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+	view := func(cx *core.Scope) core.Node {
 		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
-	}, nsgotest.Size(width, height), nsgotest.Idiom(core.IdiomDesktop), fixture.FocusingViews(), fixture.EnglishStorage(storage))
-	return app, cl, repo
+	}
+	return view, []nsgotest.Option{nsgotest.Size(width, height), nsgotest.Idiom(core.IdiomDesktop), fixture.FocusingViews(), fixture.EnglishStorage(storage)}, cl, repo
 }
 
 // HomeTriage covers Home: it is where the app lands, with the dispatch bar focused; mod+shift+enter dispatches a task and stays with an empty bar while the task works; the list approves a permission with a and answers a question with a digit without opening the workspace; e finishes a ready workspace and mod+z takes it back; a row's Open lands on its session and mod+8 comes back; a saved Bots destination and a key bound to nav.bots land on Home; and without projects Home offers to add one or try the demo.
