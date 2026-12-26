@@ -175,6 +175,10 @@ func (c *wsClient) permissions() sessionPermissions {
 	if p := c.permBits.Load(); p != 0 {
 		return sessionPermissions(p)
 	}
+	return c.permissionsSlow()
+}
+
+func (c *wsClient) permissionsSlow() sessionPermissions {
 	if c.authFlag.Load() {
 		return 0
 	}

@@ -36,18 +36,21 @@ type storeCache struct {
 	mu sync.RWMutex
 
 	// Raw JSON caches (deep isolation via json.Unmarshal on read; zero aliasing risk).
-	projectsByID   map[string][]byte
-	projectsByPath map[string][]byte
+	projectsByID    map[string][]byte
+	projectsByPath  map[string][]byte
+	projectNameByID map[string]string
 
 	// Parsed workspace caches (deep-cloned on read via cloneWorkspace; invalidated on any workspace write/delete).
 	workspacesParsed       map[string]protocol.Workspace
+	wsProjectID            map[string]string
 	wsListGen              uint64
 	wsListActiveValid      bool
 	wsListActive           []protocol.Workspace
 	wsListActiveUnreadable []UnreadableRow
-	wsActiveDirs           map[string]struct{}  // exact Cwd and OriginalWorkDir of active workspaces (valid iff wsListActiveValid)
-	wsActiveBaseByCwd      map[string]string    // exact Cwd -> trimmed BaseBranch of active workspaces (valid iff wsListActiveValid)
-	wsActiveBases          []workspaceBaseEntry // non-empty (Cwd, BaseBranch) pairs of active workspaces (valid iff wsListActiveValid)
+	wsActiveDirs           map[string]struct{}  // lazily built from wsListActive on first lookup
+	wsActiveBaseByCwd      map[string]string    // lazily built from wsListActive on first lookup
+	wsActiveBases          []workspaceBaseEntry // lazily built from wsListActive on first lookup
+	wsActiveBasesBuilt     bool
 	wsListAllValid         bool
 	wsListAll              []protocol.Workspace
 	wsListAllUnreadable    []UnreadableRow
@@ -132,7 +135,7 @@ type storeCache struct {
 	pluginListValid bool
 	pluginListRaw   [][]byte
 
-	// Usage records caches (invalidated on SaveUsageRecord).
+	// Usage records caches (invalidated/updated on SaveUsageRecord).
 	usageGen          uint64
 	usageMinValid     bool
 	usageMinHasRow    bool
@@ -140,6 +143,15 @@ type storeCache struct {
 	usageTokensValid  bool
 	usageTokens       map[string]protocol.SessionUsage
 	usageHistoryCache map[uint64]cachedUsageHistory
+	usageLogValid     bool
+	usageLogOverflow  bool
+	usageLog          []compactUsageRec
+	usageIntern       []string
+	usageInternMap    map[string]uint32
+
+	// Secrets cache keyed by (scope, scopeID); invalidated on UpsertSecret/DeleteSecret and DeleteProject/DeleteWorkspace.
+	secretsGen     uint64
+	secretsByScope map[secretScopeKey][]SecretRow
 
 	// Shared MCP servers cache keyed by (scope, scopeID); invalidated on Save/Delete and DeleteProject.
 	mcpServersGen     uint64
@@ -168,6 +180,23 @@ type retiredSeqsKey struct {
 type cachedUsageHistory struct {
 	queryKey string
 	history  protocol.UsageHistory
+}
+
+type compactUsageRec struct {
+	endedAt    int64
+	inTok      int64
+	cachedTok  int64
+	outTok     int64
+	costUSD    float64
+	provID     uint16
+	modelID    uint16
+	projID     uint16
+	projNameID uint16
+}
+
+type secretScopeKey struct {
+	scope   string
+	scopeID string
 }
 
 type mcpScopeKey struct {
@@ -218,7 +247,9 @@ func newStoreCache() *storeCache {
 	return &storeCache{
 		projectsByID:        make(map[string][]byte),
 		projectsByPath:      make(map[string][]byte),
+		projectNameByID:     make(map[string]string),
 		workspacesParsed:    make(map[string]protocol.Workspace),
+		wsProjectID:         make(map[string]string),
 		agentsByID:          make(map[string]cachedAgent),
 		agentLists:          make(map[agentListKey]cachedAgentList),
 		wsMeta:              make(map[string]wsTitleMeta),
@@ -253,6 +284,7 @@ func newStoreCache() *storeCache {
 		usageHistoryCache:   make(map[uint64]cachedUsageHistory),
 		mcpServersByScope:   make(map[mcpScopeKey][]protocol.SharedMcpServer),
 		settledRules:        make(map[settledRuleKey]bool),
+		secretsByScope:      make(map[secretScopeKey][]SecretRow),
 	}
 }
 
@@ -921,7 +953,9 @@ func (c *storeCache) clearAll() {
 	defer c.mu.Unlock()
 	clear(c.projectsByID)
 	clear(c.projectsByPath)
+	clear(c.projectNameByID)
 	clear(c.workspacesParsed)
+	clear(c.wsProjectID)
 	c.wsListGen++
 	c.wsListActiveValid = false
 	c.wsListActive = nil
@@ -929,6 +963,7 @@ func (c *storeCache) clearAll() {
 	c.wsActiveDirs = nil
 	c.wsActiveBaseByCwd = nil
 	c.wsActiveBases = nil
+	c.wsActiveBasesBuilt = false
 	c.wsListAllValid = false
 	c.wsListAll = nil
 	c.wsListAllUnreadable = nil
@@ -943,6 +978,7 @@ func (c *storeCache) clearAll() {
 	clear(c.timelinePages)
 	c.timelineCachedRow = 0
 	clear(c.timelinePrompts)
+	clear(c.timelineRetiredSeqs)
 	clear(c.timelineRowMeta)
 	c.searchGen++
 	clear(c.searchCache)
@@ -983,6 +1019,20 @@ func (c *storeCache) clearAll() {
 	clear(c.pluginsByID)
 	c.pluginListValid = false
 	c.pluginListRaw = nil
+	c.usageGen++
+	c.usageMinValid = false
+	c.usageMinHasRow = false
+	c.usageMinEnded = 0
+	c.usageTokensValid = false
+	c.usageTokens = nil
+	clear(c.usageHistoryCache)
+	c.usageLogValid = false
+	c.usageLogOverflow = false
+	c.usageLog = nil
+	c.usageIntern = nil
+	c.usageInternMap = nil
+	c.secretsGen++
+	clear(c.secretsByScope)
 }
 
 func (c *storeCache) getProject(id string) ([]byte, bool) {
@@ -992,6 +1042,20 @@ func (c *storeCache) getProject(id string) ([]byte, bool) {
 	return b, ok
 }
 
+func (c *storeCache) getProjectName(id string) (string, bool) {
+	c.mu.RLock()
+	name, ok := c.projectNameByID[id]
+	c.mu.RUnlock()
+	return name, ok
+}
+
+func (c *storeCache) getWorkspaceProjectID(id string) (string, bool) {
+	c.mu.RLock()
+	pid, ok := c.wsProjectID[id]
+	c.mu.RUnlock()
+	return pid, ok
+}
+
 func (c *storeCache) getProjectByPath(path string) ([]byte, bool) {
 	c.mu.RLock()
 	b, ok := c.projectsByPath[path]
@@ -999,7 +1063,7 @@ func (c *storeCache) getProjectByPath(path string) ([]byte, bool) {
 	return b, ok
 }
 
-func (c *storeCache) setProject(id, path string, raw []byte) {
+func (c *storeCache) setProject(id, path, name string, raw []byte) {
 	cp := slices.Clone(raw)
 	c.mu.Lock()
 	// If path changed for this id, clear path index so stale path doesn't linger.
@@ -1007,6 +1071,7 @@ func (c *storeCache) setProject(id, path string, raw []byte) {
 		clear(c.projectsByPath)
 	}
 	c.projectsByID[id] = cp
+	c.projectNameByID[id] = name
 	if path != "" {
 		c.projectsByPath[path] = cp
 	}
@@ -1016,9 +1081,12 @@ func (c *storeCache) setProject(id, path string, raw []byte) {
 func (c *storeCache) deleteProject(id string) {
 	c.mu.Lock()
 	delete(c.projectsByID, id)
+	delete(c.projectNameByID, id)
 	clear(c.projectsByPath)
 	c.mcpServersGen++
 	delete(c.mcpServersByScope, mcpScopeKey{scope: protocol.SecretScopeProject, scopeID: id})
+	c.secretsGen++
+	delete(c.secretsByScope, secretScopeKey{scope: string(protocol.SecretScopeProject), scopeID: id})
 	c.invalidateSettledRulesScopeLocked(id)
 	c.mu.Unlock()
 }
@@ -1058,28 +1126,6 @@ func (c *storeCache) getWorkspaceList(includeArchived bool) ([]protocol.Workspac
 func (c *storeCache) setWorkspaceList(includeArchived bool, gen uint64, list []protocol.Workspace, unreadable []UnreadableRow) {
 	clonedList := cloneWorkspaces(list)
 	clonedUnreadable := slices.Clone(unreadable)
-	var activeDirs map[string]struct{}
-	var activeBaseByCwd map[string]string
-	var activeBases []workspaceBaseEntry
-	if !includeArchived {
-		activeDirs = make(map[string]struct{}, len(clonedList)*2)
-		activeBaseByCwd = make(map[string]string, len(clonedList))
-		for i := range clonedList {
-			w := &clonedList[i]
-			if w.Cwd != "" {
-				activeDirs[w.Cwd] = struct{}{}
-			}
-			if w.OriginalWorkDir != "" {
-				activeDirs[w.OriginalWorkDir] = struct{}{}
-			}
-			if base := strings.TrimSpace(w.BaseBranch); base != "" && w.Cwd != "" {
-				if _, exists := activeBaseByCwd[w.Cwd]; !exists {
-					activeBaseByCwd[w.Cwd] = base
-				}
-				activeBases = append(activeBases, workspaceBaseEntry{cwd: w.Cwd, baseBranch: base})
-			}
-		}
-	}
 	c.mu.Lock()
 	if c.wsListGen == gen {
 		if includeArchived {
@@ -1089,13 +1135,42 @@ func (c *storeCache) setWorkspaceList(includeArchived bool, gen uint64, list []p
 		} else {
 			c.wsListActive = clonedList
 			c.wsListActiveUnreadable = clonedUnreadable
-			c.wsActiveDirs = activeDirs
-			c.wsActiveBaseByCwd = activeBaseByCwd
-			c.wsActiveBases = activeBases
+			c.wsActiveDirs = nil
+			c.wsActiveBaseByCwd = nil
+			c.wsActiveBases = nil
+			c.wsActiveBasesBuilt = false
 			c.wsListActiveValid = true
 		}
 	}
 	c.mu.Unlock()
+}
+
+func (c *storeCache) buildActiveWorkspaceIndexesLocked() {
+	if c.wsActiveBasesBuilt {
+		return
+	}
+	activeDirs := make(map[string]struct{}, len(c.wsListActive)*2)
+	activeBaseByCwd := make(map[string]string, len(c.wsListActive))
+	var activeBases []workspaceBaseEntry
+	for i := range c.wsListActive {
+		w := &c.wsListActive[i]
+		if w.Cwd != "" {
+			activeDirs[w.Cwd] = struct{}{}
+		}
+		if w.OriginalWorkDir != "" {
+			activeDirs[w.OriginalWorkDir] = struct{}{}
+		}
+		if base := strings.TrimSpace(w.BaseBranch); base != "" && w.Cwd != "" {
+			if _, exists := activeBaseByCwd[w.Cwd]; !exists {
+				activeBaseByCwd[w.Cwd] = base
+			}
+			activeBases = append(activeBases, workspaceBaseEntry{cwd: w.Cwd, baseBranch: base})
+		}
+	}
+	c.wsActiveDirs = activeDirs
+	c.wsActiveBaseByCwd = activeBaseByCwd
+	c.wsActiveBases = activeBases
+	c.wsActiveBasesBuilt = true
 }
 
 func (c *storeCache) exactActiveWorkspaceBase(cwd string) (base string, found bool, cacheValid bool) {
@@ -1104,8 +1179,20 @@ func (c *storeCache) exactActiveWorkspaceBase(cwd string) (base string, found bo
 		c.mu.RUnlock()
 		return "", false, false
 	}
-	base, found = c.wsActiveBaseByCwd[cwd]
+	if c.wsActiveBasesBuilt {
+		base, found = c.wsActiveBaseByCwd[cwd]
+		c.mu.RUnlock()
+		return base, found, true
+	}
 	c.mu.RUnlock()
+	c.mu.Lock()
+	if !c.wsListActiveValid {
+		c.mu.Unlock()
+		return "", false, false
+	}
+	c.buildActiveWorkspaceIndexesLocked()
+	base, found = c.wsActiveBaseByCwd[cwd]
+	c.mu.Unlock()
 	return base, found, true
 }
 
@@ -1115,8 +1202,20 @@ func (c *storeCache) isActiveWorkspaceDir(dir string) (matched bool, cacheValid 
 		c.mu.RUnlock()
 		return false, false
 	}
-	_, matched = c.wsActiveDirs[dir]
+	if c.wsActiveBasesBuilt {
+		_, matched = c.wsActiveDirs[dir]
+		c.mu.RUnlock()
+		return matched, true
+	}
 	c.mu.RUnlock()
+	c.mu.Lock()
+	if !c.wsListActiveValid {
+		c.mu.Unlock()
+		return false, false
+	}
+	c.buildActiveWorkspaceIndexesLocked()
+	_, matched = c.wsActiveDirs[dir]
+	c.mu.Unlock()
 	return matched, true
 }
 
@@ -1125,6 +1224,21 @@ func (c *storeCache) visitActiveWorkspaceBases(fn func(cwd, baseBranch string) b
 	if !c.wsListActiveValid {
 		c.mu.RUnlock()
 		return false
+	}
+	if !c.wsActiveBasesBuilt {
+		c.mu.RUnlock()
+		c.mu.Lock()
+		if !c.wsListActiveValid {
+			c.mu.Unlock()
+			return false
+		}
+		c.buildActiveWorkspaceIndexesLocked()
+		c.mu.Unlock()
+		c.mu.RLock()
+		if !c.wsListActiveValid {
+			c.mu.RUnlock()
+			return false
+		}
 	}
 	for i := range c.wsActiveBases {
 		if !fn(c.wsActiveBases[i].cwd, c.wsActiveBases[i].baseBranch) {
@@ -1141,6 +1255,7 @@ func (c *storeCache) setWorkspace(w protocol.Workspace) (metaChanged bool) {
 	c.mu.Lock()
 	prev, hadMeta := c.wsMeta[w.ID]
 	c.workspacesParsed[w.ID] = cw
+	c.wsProjectID[w.ID] = w.ProjectID
 	c.wsMeta[w.ID] = next
 	c.wsListGen++
 	c.wsListActiveValid = false
@@ -1149,6 +1264,7 @@ func (c *storeCache) setWorkspace(w protocol.Workspace) (metaChanged bool) {
 	c.wsActiveDirs = nil
 	c.wsActiveBaseByCwd = nil
 	c.wsActiveBases = nil
+	c.wsActiveBasesBuilt = false
 	c.wsListAllValid = false
 	c.wsListAll = nil
 	c.wsListAllUnreadable = nil
@@ -1170,6 +1286,7 @@ func (c *storeCache) cacheWorkspaceRead(w protocol.Workspace) {
 	cw := cloneWorkspace(w)
 	c.mu.Lock()
 	c.workspacesParsed[w.ID] = cw
+	c.wsProjectID[w.ID] = w.ProjectID
 	c.wsMeta[w.ID] = wsTitleMeta{title: w.Title, branch: w.Branch}
 	c.mu.Unlock()
 }
@@ -1177,6 +1294,7 @@ func (c *storeCache) cacheWorkspaceRead(w protocol.Workspace) {
 func (c *storeCache) deleteWorkspace(id string) {
 	c.mu.Lock()
 	delete(c.workspacesParsed, id)
+	delete(c.wsProjectID, id)
 	delete(c.wsMeta, id)
 	c.wsListGen++
 	c.wsListActiveValid = false
@@ -1185,6 +1303,7 @@ func (c *storeCache) deleteWorkspace(id string) {
 	c.wsActiveDirs = nil
 	c.wsActiveBaseByCwd = nil
 	c.wsActiveBases = nil
+	c.wsActiveBasesBuilt = false
 	c.wsListAllValid = false
 	c.wsListAll = nil
 	c.wsListAllUnreadable = nil
@@ -1194,6 +1313,8 @@ func (c *storeCache) deleteWorkspace(id string) {
 			c.agentMeta[aid] = am
 		}
 	}
+	c.secretsGen++
+	delete(c.secretsByScope, secretScopeKey{scope: string(protocol.SecretScopeWorkspace), scopeID: id})
 	c.invalidateSettledRulesScopeLocked(id)
 	c.mu.Unlock()
 }
@@ -1365,6 +1486,7 @@ func (c *storeCache) invalidateAgentsAndWorkspaces() {
 	c.mu.Lock()
 	clear(c.agentsByID)
 	clear(c.workspacesParsed)
+	clear(c.wsProjectID)
 	c.wsListGen++
 	c.wsListActiveValid = false
 	c.wsListActive = nil
@@ -1372,6 +1494,7 @@ func (c *storeCache) invalidateAgentsAndWorkspaces() {
 	c.wsActiveDirs = nil
 	c.wsActiveBaseByCwd = nil
 	c.wsActiveBases = nil
+	c.wsActiveBasesBuilt = false
 	c.wsListAllValid = false
 	c.wsListAll = nil
 	c.wsListAllUnreadable = nil
@@ -2454,12 +2577,16 @@ type preparedStmts struct {
 	listPlugins             *sql.Stmt
 	usageMinEnded           *sql.Stmt
 	usageRecordsSince       *sql.Stmt
+	usageRecordsAll         *sql.Stmt
+	usageHistoryUniform     *sql.Stmt
 	usageTokens             *sql.Stmt
 	listMcpServers          *sql.Stmt
 	listCloudNodes          *sql.Stmt
 	isRuleSettled           *sql.Stmt
 	listControlTasks        *sql.Stmt
 	retiredTimelineSeqs     *sql.Stmt
+	listSecrets             *sql.Stmt
+	getSecret               *sql.Stmt
 }
 
 func (s *Store) prepareHotStmts() error {
@@ -2528,7 +2655,7 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.findProjectByPath, `SELECT data FROM projects WHERE path = ?`)
 	prep(r, &ps.getWorkspace, `SELECT data FROM workspaces WHERE id = ?`)
 	prep(r, &ps.getAgent, `SELECT data FROM sessions WHERE id = ?`)
-	prep(r, &ps.fetchTimelineActive, `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND retired = 0 AND seq > ? ORDER BY seq ASC LIMIT ?`)
+	prep(r, &ps.fetchTimelineActive, `SELECT epoch, seq, ts, item_json FROM timeline_rows WHERE session_id = ? AND retired = 0 AND seq > ? ORDER BY seq ASC LIMIT ?`)
 	prep(r, &ps.fetchTimelineAll, `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND seq > ? ORDER BY seq ASC LIMIT ?`)
 	prep(r, &ps.timelineMaxSeq, `SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ?`)
 	prep(r, &ps.timelineHeadSeq, `SELECT COALESCE(MAX(seq), 0) FROM timeline_rows WHERE session_id = ? AND retired = 0`)
@@ -2543,12 +2670,12 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.findTimelineByItemID, `SELECT epoch, seq, retired, ts, item_json FROM timeline_rows WHERE session_id = ? AND item_id != '' AND item_id = ? AND retired = 0 ORDER BY seq DESC LIMIT 1`)
 	prep(r, &ps.firstUserItem, `SELECT item_json FROM timeline_rows WHERE session_id = ? AND item_type = 'user_message' ORDER BY seq ASC LIMIT 1`)
 	prep(r, &ps.firstExchangeReplies, `SELECT item_json FROM timeline_rows WHERE session_id = ? AND turn_id != '' AND turn_id = ? AND item_type = 'assistant_message' ORDER BY seq ASC`)
-	prep(r, &ps.listAgentsByWSActive, `SELECT id, workspace_id, cwd, data FROM sessions WHERE workspace_id = ? AND archived = 0 ORDER BY updated_at DESC`)
-	prep(r, &ps.listAgentsByWSAll, `SELECT id, workspace_id, cwd, data FROM sessions WHERE workspace_id = ? ORDER BY updated_at DESC`)
-	prep(r, &ps.listAgentsActive, `SELECT id, workspace_id, cwd, data FROM sessions WHERE archived = 0 ORDER BY updated_at DESC`)
-	prep(r, &ps.listAgentsAll, `SELECT id, workspace_id, cwd, data FROM sessions ORDER BY updated_at DESC`)
-	prep(r, &ps.listWorkspacesActive, `SELECT id, project_id, cwd, data FROM workspaces WHERE archived = 0 ORDER BY updated_at DESC`)
-	prep(r, &ps.listWorkspacesAll, `SELECT id, project_id, cwd, data FROM workspaces ORDER BY updated_at DESC`)
+	prep(r, &ps.listAgentsByWSActive, `SELECT rowid, data FROM sessions WHERE workspace_id = ? AND archived = 0 ORDER BY updated_at DESC`)
+	prep(r, &ps.listAgentsByWSAll, `SELECT rowid, data FROM sessions WHERE workspace_id = ? ORDER BY updated_at DESC`)
+	prep(r, &ps.listAgentsActive, `SELECT rowid, data FROM sessions WHERE archived = 0 ORDER BY updated_at DESC`)
+	prep(r, &ps.listAgentsAll, `SELECT rowid, data FROM sessions ORDER BY updated_at DESC`)
+	prep(r, &ps.listWorkspacesActive, `SELECT rowid, data FROM workspaces WHERE archived = 0 ORDER BY updated_at DESC`)
+	prep(r, &ps.listWorkspacesAll, `SELECT rowid, data FROM workspaces ORDER BY updated_at DESC`)
 	prep(r, &ps.principalForCredential, `SELECT p.data FROM access_credentials c JOIN access_principals p ON p.id = c.principal_id WHERE c.token_hash = ?`)
 	prep(r, &ps.listBotItemCounts, `SELECT bot_id, SUM(CASE WHEN status = 'needs_you' THEN 1 ELSE 0 END), COUNT(*) FROM bot_items WHERE status != 'closed' GROUP BY bot_id`)
 	prep(r, &ps.listBotSuggestionCounts, `SELECT bot_id, COUNT(*) FROM bot_suggestions WHERE status = 'open' GROUP BY bot_id`)
@@ -2578,12 +2705,16 @@ func (s *Store) prepareHotStmts() error {
 	prep(r, &ps.listPlugins, `SELECT id, data FROM plugins ORDER BY id ASC`)
 	prep(r, &ps.usageMinEnded, `SELECT MIN(ended_at) FROM usage_records`)
 	prep(r, &ps.usageRecordsSince, `SELECT ended_at, provider, model, project_id, project, input_tokens, cached_input_tokens, output_tokens, cost_usd FROM usage_records WHERE ended_at >= ? AND ended_at < ? ORDER BY ended_at ASC`)
+	prep(r, &ps.usageRecordsAll, `SELECT ended_at, provider, model, project_id, project, input_tokens, cached_input_tokens, output_tokens, cost_usd FROM usage_records ORDER BY ended_at ASC LIMIT 65537`)
+	prep(r, &ps.usageHistoryUniform, `SELECT MIN((ended_at - ?) / ?, ?) AS pidx, provider, model, project_id, MAX(project), COUNT(*), SUM(input_tokens), SUM(cached_input_tokens), SUM(output_tokens), SUM(cost_usd) FROM usage_records WHERE ended_at >= ? AND ended_at < ? GROUP BY pidx, provider, model, project_id ORDER BY pidx ASC`)
 	prep(r, &ps.usageTokens, `SELECT provider, SUM(input_tokens), SUM(cached_input_tokens), SUM(output_tokens) FROM usage_records GROUP BY provider`)
 	prep(r, &ps.listMcpServers, `SELECT name, disabled, config, updated_at FROM mcp_servers WHERE scope = ? AND scope_id = ? ORDER BY name ASC`)
 	prep(r, &ps.listCloudNodes, `SELECT data FROM cloud_nodes ORDER BY rowid`)
 	prep(r, &ps.isRuleSettled, `SELECT EXISTS(SELECT 1 FROM settled_rules WHERE scope_id = ? AND rule = ?)`)
 	prep(r, &ps.listControlTasks, `SELECT data FROM control_tasks`)
 	prep(r, &ps.retiredTimelineSeqs, `SELECT seq FROM timeline_rows WHERE session_id = ? AND retired = 1 AND epoch = ? ORDER BY seq ASC`)
+	prep(r, &ps.listSecrets, `SELECT id, scope, scope_id, name, nonce, ciphertext, created_at, updated_at FROM secrets WHERE scope = ? AND scope_id = ? ORDER BY name ASC`)
+	prep(r, &ps.getSecret, `SELECT id, scope, scope_id, name, nonce, ciphertext, created_at, updated_at FROM secrets WHERE scope = ? AND scope_id = ? AND name = ?`)
 	if s.searchFTS {
 		prep(r, &ps.searchTextFTSSingleTerm, `
 			SELECT s.session_id, s.seq, s.kind, s.ts
@@ -2620,8 +2751,9 @@ func (ps *preparedStmts) closeReadStmts() {
 		ps.getBot, ps.listBots, ps.botItemCountsByBot, ps.botSugCountByBot,
 		ps.getBotItem, ps.listBotItemsByBotOpen, ps.getBotSuggestion, ps.listBotSugsAll, ps.listBotSugsOpen,
 		ps.getPlugin, ps.listPlugins,
-		ps.usageMinEnded, ps.usageRecordsSince, ps.usageTokens,
+		ps.usageMinEnded, ps.usageRecordsSince, ps.usageRecordsAll, ps.usageHistoryUniform, ps.usageTokens,
 		ps.listMcpServers, ps.listCloudNodes, ps.isRuleSettled, ps.listControlTasks, ps.retiredTimelineSeqs,
+		ps.listSecrets, ps.getSecret,
 	} {
 		if st != nil {
 			_ = st.Close()
@@ -2662,8 +2794,166 @@ func (ps *preparedStmts) closeAll() {
 
 const (
 	maxUsageHistoryCacheEntries = 16
+	maxUsageLogEntries          = 65536
+	maxUsageInternStrings       = 65000
 	maxSettledRulesCacheEntries = 2048
 )
+
+func (c *storeCache) internUsageLocked(s string) (uint16, bool) {
+	if c.usageInternMap == nil {
+		c.usageInternMap = make(map[string]uint32, 32)
+	}
+	if id, ok := c.usageInternMap[s]; ok {
+		return uint16(id), true
+	}
+	if len(c.usageIntern) >= maxUsageInternStrings {
+		return 0, false
+	}
+	id := uint32(len(c.usageIntern))
+	c.usageIntern = append(c.usageIntern, s)
+	c.usageInternMap[s] = id
+	return uint16(id), true
+}
+
+func (c *storeCache) noteUsageRecordSaved(endedAt int64, provider, model, projectID, project string, inTok, cachedTok, outTok int64, costUSD float64, inserted bool) {
+	c.mu.Lock()
+	c.usageGen++
+	c.usageTokensValid = false
+	c.usageTokens = nil
+	clear(c.usageHistoryCache)
+	if inserted {
+		if c.usageMinValid {
+			if !c.usageMinHasRow || endedAt < c.usageMinEnded {
+				c.usageMinHasRow = true
+				c.usageMinEnded = endedAt
+			}
+		}
+		if c.usageLogValid {
+			if len(c.usageLog) >= maxUsageLogEntries {
+				c.usageLogValid = false
+				c.usageLogOverflow = true
+				c.usageLog = nil
+				c.usageIntern = nil
+				c.usageInternMap = nil
+			} else {
+				provID, ok1 := c.internUsageLocked(provider)
+				modelID, ok2 := c.internUsageLocked(model)
+				projID, ok3 := c.internUsageLocked(projectID)
+				projNameID, ok4 := c.internUsageLocked(project)
+				if !ok1 || !ok2 || !ok3 || !ok4 {
+					c.usageLogValid = false
+					c.usageLogOverflow = true
+					c.usageLog = nil
+					c.usageIntern = nil
+					c.usageInternMap = nil
+				} else {
+					rec := compactUsageRec{
+						endedAt:    endedAt,
+						inTok:      inTok,
+						cachedTok:  cachedTok,
+						outTok:     outTok,
+						costUSD:    costUSD,
+						provID:     provID,
+						modelID:    modelID,
+						projID:     projID,
+						projNameID: projNameID,
+					}
+					n := len(c.usageLog)
+					if n == 0 || endedAt >= c.usageLog[n-1].endedAt {
+						c.usageLog = append(c.usageLog, rec)
+					} else {
+						// Binary search for upper_bound of endedAt to preserve insertion order for equal timestamps.
+						lo, hi := 0, n
+						for lo < hi {
+							mid := int(uint(lo+hi) >> 1)
+							if c.usageLog[mid].endedAt <= endedAt {
+								lo = mid + 1
+							} else {
+								hi = mid
+							}
+						}
+						c.usageLog = slices.Insert(c.usageLog, lo, rec)
+					}
+				}
+			}
+		}
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) setUsageLog(gen uint64, recs []compactUsageRec, intern []string, internMap map[string]uint32, overflow bool) {
+	c.mu.Lock()
+	if c.usageGen == gen {
+		if overflow {
+			c.usageLogValid = false
+			c.usageLogOverflow = true
+			c.usageLog = nil
+			c.usageIntern = nil
+			c.usageInternMap = nil
+		} else {
+			c.usageLog = recs
+			c.usageIntern = intern
+			c.usageInternMap = internMap
+			c.usageLogValid = true
+			c.usageLogOverflow = false
+			c.usageMinValid = true
+			if len(recs) > 0 {
+				c.usageMinHasRow = true
+				c.usageMinEnded = recs[0].endedAt
+			} else {
+				c.usageMinHasRow = false
+				c.usageMinEnded = 0
+			}
+		}
+	}
+	c.mu.Unlock()
+}
+
+func cloneSecretRows(src []SecretRow) []SecretRow {
+	if src == nil {
+		return nil
+	}
+	out := make([]SecretRow, len(src))
+	copy(out, src)
+	for i := range out {
+		if out[i].Nonce != nil {
+			out[i].Nonce = slices.Clone(out[i].Nonce)
+		}
+		if out[i].Ciphertext != nil {
+			out[i].Ciphertext = slices.Clone(out[i].Ciphertext)
+		}
+	}
+	return out
+}
+
+func (c *storeCache) getSecrets(scope, scopeID string) ([]SecretRow, bool, uint64) {
+	c.mu.RLock()
+	gen := c.secretsGen
+	list, ok := c.secretsByScope[secretScopeKey{scope: scope, scopeID: scopeID}]
+	if ok {
+		cloned := cloneSecretRows(list)
+		c.mu.RUnlock()
+		return cloned, true, gen
+	}
+	c.mu.RUnlock()
+	return nil, false, gen
+}
+
+func (c *storeCache) setSecrets(scope, scopeID string, gen uint64, list []SecretRow) {
+	cloned := cloneSecretRows(list)
+	c.mu.Lock()
+	if c.secretsGen == gen {
+		c.secretsByScope[secretScopeKey{scope: scope, scopeID: scopeID}] = cloned
+	}
+	c.mu.Unlock()
+}
+
+func (c *storeCache) invalidateSecretsScope(scope, scopeID string) {
+	c.mu.Lock()
+	c.secretsGen++
+	delete(c.secretsByScope, secretScopeKey{scope: scope, scopeID: scopeID})
+	c.mu.Unlock()
+}
 
 func appendUsageHistoryCacheKey(dst []byte, starts []time.Time) (uint64, []byte) {
 	b := dst[:0]
@@ -2755,21 +3045,11 @@ func (c *storeCache) setUsageTokens(gen uint64, tokens map[string]protocol.Sessi
 	c.mu.Unlock()
 }
 
-func (c *storeCache) noteUsageRecordSaved(endedAt int64, inserted bool) {
-	c.mu.Lock()
-	c.usageGen++
-	c.usageTokensValid = false
-	c.usageTokens = nil
-	clear(c.usageHistoryCache)
-	if inserted {
-		if c.usageMinValid {
-			if !c.usageMinHasRow || endedAt < c.usageMinEnded {
-				c.usageMinHasRow = true
-				c.usageMinEnded = endedAt
-			}
-		}
-	}
-	c.mu.Unlock()
+func (c *storeCache) getUsageLogStatus() (valid, overflow bool, gen uint64) {
+	c.mu.RLock()
+	valid, overflow, gen = c.usageLogValid, c.usageLogOverflow, c.usageGen
+	c.mu.RUnlock()
+	return valid, overflow, gen
 }
 
 func cloneSharedMcpServer(s protocol.SharedMcpServer) protocol.SharedMcpServer {

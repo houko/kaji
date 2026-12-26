@@ -58,6 +58,7 @@ func (c *controlCenter) setTaskLocked(t store.ControlTask) {
 	if t.SessionID != "" {
 		c.taskBySession[[2]string{t.ServerID, t.SessionID}] = t.Key
 	}
+	c.taskOrderValid = false
 }
 
 func (c *controlCenter) deleteTaskLocked(key string) {
@@ -68,6 +69,7 @@ func (c *controlCenter) deleteTaskLocked(key string) {
 		}
 	}
 	delete(c.tasks, key)
+	c.taskOrderValid = false
 }
 
 func (c *controlCenter) rebuildHostServerIndexLocked() {
@@ -159,18 +161,82 @@ func (c *controlCenter) syncTasksLocked(h *controlHost) {
 	}
 }
 
+func (c *controlCenter) rebuildTaskOrderLocked() {
+	type orderEntry struct {
+		key string
+		at  time.Time
+	}
+	entries := make([]orderEntry, 0, len(c.tasks))
+	for key, t := range c.tasks {
+		entries = append(entries, orderEntry{key: key, at: t.RegisteredAt})
+	}
+	slices.SortFunc(entries, func(a, b orderEntry) int {
+		return cmp.Or(a.at.Compare(b.at), cmp.Compare(a.key, b.key))
+	})
+	if cap(c.taskOrder) < len(entries) {
+		c.taskOrder = make([]string, len(entries))
+	} else {
+		c.taskOrder = c.taskOrder[:len(entries)]
+	}
+	for i, e := range entries {
+		c.taskOrder[i] = e.key
+	}
+	c.taskOrderValid = true
+	c.taskOrderCount = len(c.tasks)
+}
+
 // taskListLocked lists the tasks that are not archived, oldest first.
 func (c *controlCenter) taskListLocked() []protocol.ControlTask {
-	out := make([]protocol.ControlTask, 0, len(c.tasks))
-	now := time.Now()
-	for _, t := range c.tasks {
+	n := len(c.tasks)
+	if n == 0 {
+		return []protocol.ControlTask{}
+	}
+	if !c.taskOrderValid || c.taskOrderCount != n {
+		c.rebuildTaskOrderLocked()
+	}
+	out := make([]protocol.ControlTask, 0, n)
+	var now time.Time
+	hasNow := false
+	needFallback := false
+	var prevAt time.Time
+	var prevKey string
+	hasPrev := false
+
+	for _, key := range c.taskOrder {
+		t, ok := c.tasks[key]
+		if !ok {
+			needFallback = true
+			break
+		}
+		if hasPrev {
+			if cmp.Or(prevAt.Compare(t.RegisteredAt), cmp.Compare(prevKey, t.Key)) > 0 {
+				needFallback = true
+				break
+			}
+		}
+		prevAt, prevKey, hasPrev = t.RegisteredAt, t.Key, true
 		if t.Pending != nil || t.State != protocol.HookStateArchived {
+			if !hasNow && (t.ETA != nil || (t.Pending != nil && t.Pending.ETA != nil)) {
+				now = time.Now()
+				hasNow = true
+			}
 			out = append(out, c.taskViewLocked(t, now))
 		}
 	}
-	slices.SortFunc(out, func(a, b protocol.ControlTask) int {
-		return cmp.Or(a.RegisteredAt.Compare(b.RegisteredAt), cmp.Compare(a.Key, b.Key))
-	})
+	if needFallback {
+		c.rebuildTaskOrderLocked()
+		out = out[:0]
+		for _, key := range c.taskOrder {
+			t := c.tasks[key]
+			if t.Pending != nil || t.State != protocol.HookStateArchived {
+				if !hasNow && (t.ETA != nil || (t.Pending != nil && t.Pending.ETA != nil)) {
+					now = time.Now()
+					hasNow = true
+				}
+				out = append(out, c.taskViewLocked(t, now))
+			}
+		}
+	}
 	return out
 }
 

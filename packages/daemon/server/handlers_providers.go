@@ -23,8 +23,8 @@ const acpLookPathCacheTTL = 5 * time.Second
 func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	switch sm.Type {
 	case protocol.MsgSessionPreferencesGetReq:
-		prefs, err := d.sessionPreferences(nil)
-		d.sendSessionReply(client, protocol.MsgSessionPreferencesGetResp, sm.RequestID, prefs, err)
+		raw, err := d.sessionPreferencesRaw()
+		d.sendSessionReply(client, protocol.MsgSessionPreferencesGetResp, sm.RequestID, raw, err)
 		return true
 	case protocol.MsgSessionPreferencesUpdateReq:
 		var change protocol.SessionPreferenceChange

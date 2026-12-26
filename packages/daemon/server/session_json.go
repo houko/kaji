@@ -101,12 +101,77 @@ func appendJSONString(dst []byte, s string) []byte {
 }
 
 func appendJSONTime(dst []byte, t time.Time) ([]byte, bool) {
-	if y := t.Year(); y < 0 || y >= 10000 {
+	year, month, day := t.Date()
+	if year < 0 || year >= 10000 {
 		return dst, false
 	}
-	dst = append(dst, '"')
-	dst = t.AppendFormat(dst, time.RFC3339Nano)
-	return append(dst, '"'), true
+	hour, min, sec := t.Clock()
+	nsec := t.Nanosecond()
+	_, off := t.Zone()
+	var buf [38]byte
+	buf[0] = '"'
+	buf[1] = byte('0' + year/1000)
+	buf[2] = byte('0' + (year/100)%10)
+	buf[3] = byte('0' + (year/10)%10)
+	buf[4] = byte('0' + year%10)
+	buf[5] = '-'
+	m := int(month)
+	buf[6] = byte('0' + m/10)
+	buf[7] = byte('0' + m%10)
+	buf[8] = '-'
+	buf[9] = byte('0' + day/10)
+	buf[10] = byte('0' + day%10)
+	buf[11] = 'T'
+	buf[12] = byte('0' + hour/10)
+	buf[13] = byte('0' + hour%10)
+	buf[14] = ':'
+	buf[15] = byte('0' + min/10)
+	buf[16] = byte('0' + min%10)
+	buf[17] = ':'
+	buf[18] = byte('0' + sec/10)
+	buf[19] = byte('0' + sec%10)
+	pos := 20
+	if nsec != 0 {
+		buf[pos] = '.'
+		pos++
+		v := nsec
+		for i := pos + 8; i >= pos; i-- {
+			buf[i] = byte('0' + v%10)
+			v /= 10
+		}
+		end := pos + 9
+		for end > pos && buf[end-1] == '0' {
+			end--
+		}
+		pos = end
+	}
+	if off == 0 {
+		buf[pos] = 'Z'
+		pos++
+	} else {
+		sign := byte('+')
+		if off < 0 {
+			sign = '-'
+			off = -off
+		}
+		offMin := off / 60
+		offH := offMin / 60
+		offM := offMin % 60
+		if offH >= 100 {
+			dst = append(dst, '"')
+			dst = t.AppendFormat(dst, time.RFC3339Nano)
+			return append(dst, '"'), true
+		}
+		buf[pos] = sign
+		buf[pos+1] = byte('0' + offH/10)
+		buf[pos+2] = byte('0' + offH%10)
+		buf[pos+3] = ':'
+		buf[pos+4] = byte('0' + offM/10)
+		buf[pos+5] = byte('0' + offM%10)
+		pos += 6
+	}
+	buf[pos] = '"'
+	return append(dst, buf[:pos+1]...), true
 }
 
 // appendJSONFloat64 formats f matching Go's encoding/json floatEncoder rules.
@@ -588,15 +653,46 @@ func appendFetchTimelineResponseJSONFast(dst []byte, resp *protocol.FetchTimelin
 		dst = append(dst, "null"...)
 	} else {
 		dst = append(dst, '[')
+		var prevTS time.Time
+		var prevTSBuf [38]byte
+		prevTSLen := 0
 		for i := range resp.Rows {
 			if i > 0 {
 				dst = append(dst, ',')
 			}
-			var ok bool
-			dst, ok = appendTimelineRowJSONFast(dst, &resp.Rows[i])
-			if !ok {
+			r := &resp.Rows[i]
+			if !timelineRowFastEncode {
 				return dst, false
 			}
+			dst = append(dst, `{"sessionId":`...)
+			dst = appendJSONString(dst, r.SessionID)
+			dst = append(dst, `,"epoch":`...)
+			dst = strconv.AppendInt(dst, int64(r.Epoch), 10)
+			dst = append(dst, `,"sequence":`...)
+			dst = strconv.AppendInt(dst, r.Sequence, 10)
+			if r.Retired {
+				dst = append(dst, `,"retired":true`...)
+			}
+			dst = append(dst, `,"timestamp":`...)
+			if prevTSLen > 0 && r.Timestamp == prevTS {
+				dst = append(dst, prevTSBuf[:prevTSLen]...)
+			} else {
+				tsStart := len(dst)
+				var ok bool
+				if dst, ok = appendJSONTime(dst, r.Timestamp); !ok {
+					return dst, false
+				}
+				if tsLen := len(dst) - tsStart; tsLen <= len(prevTSBuf) {
+					prevTS = r.Timestamp
+					prevTSLen = copy(prevTSBuf[:], dst[tsStart:])
+				}
+			}
+			dst = append(dst, `,"item":`...)
+			var ok bool
+			if dst, ok = appendTimelineItemJSONFast(dst, &r.Item); !ok {
+				return dst, false
+			}
+			dst = append(dst, '}')
 		}
 		dst = append(dst, ']')
 	}
@@ -1009,14 +1105,26 @@ func appendUsageHistoryJSONFast(dst []byte, h *protocol.UsageHistory) ([]byte, b
 		dst = append(dst, "null"...)
 	} else {
 		dst = append(dst, '[')
+		var prevStart time.Time
+		var prevStartBuf [38]byte
+		prevStartLen := 0
 		for i := range h.Rows {
 			if i > 0 {
 				dst = append(dst, ',')
 			}
 			r := &h.Rows[i]
 			dst = append(dst, `{"start":`...)
-			if dst, ok = appendJSONTime(dst, r.Start); !ok {
-				return dst, false
+			if prevStartLen > 0 && r.Start == prevStart {
+				dst = append(dst, prevStartBuf[:prevStartLen]...)
+			} else {
+				tsStart := len(dst)
+				if dst, ok = appendJSONTime(dst, r.Start); !ok {
+					return dst, false
+				}
+				if tsLen := len(dst) - tsStart; tsLen <= len(prevStartBuf) {
+					prevStart = r.Start
+					prevStartLen = copy(prevStartBuf[:], dst[tsStart:])
+				}
 			}
 			dst = append(dst, `,"provider":`...)
 			dst = appendJSONString(dst, r.Provider)
@@ -1063,6 +1171,63 @@ func appendUsageHistoryJSONFast(dst []byte, h *protocol.UsageHistory) ([]byte, b
 		}
 	}
 	return append(dst, '}'), true
+}
+
+// appendConnectedClientSplitJSONWithPerms appends a ConnectedClient JSON object into dst
+// using a sessionPermissions bitmask directly (avoiding a []DaemonPermission slice allocation),
+// returning the byte offset of the `"isCurrentSession":` boolean value.
+func appendConnectedClientSplitJSONWithPerms(dst []byte, cc *protocol.ConnectedClient, perms sessionPermissions) (out []byte, boolOff int, ok bool) {
+	if !connectedClientFastEncode {
+		return dst, 0, false
+	}
+	dst = append(dst, `{"sessionId":`...)
+	dst = appendJSONString(dst, cc.SessionID)
+	if cc.ClientID != "" {
+		dst = append(dst, `,"clientId":`...)
+		dst = appendJSONString(dst, cc.ClientID)
+	}
+	if cc.Name != "" {
+		dst = append(dst, `,"name":`...)
+		dst = appendJSONString(dst, cc.Name)
+	}
+	if cc.Platform != "" {
+		dst = append(dst, `,"platform":`...)
+		dst = appendJSONString(dst, cc.Platform)
+	}
+	if cc.ClientType != "" {
+		dst = append(dst, `,"clientType":`...)
+		dst = appendJSONString(dst, string(cc.ClientType))
+	}
+	if cc.AppVersion != "" {
+		dst = append(dst, `,"appVersion":`...)
+		dst = appendJSONString(dst, cc.AppVersion)
+	}
+	dst = append(dst, `,"principalId":`...)
+	dst = appendJSONString(dst, cc.PrincipalID)
+	if cc.PrincipalName != "" {
+		dst = append(dst, `,"principalName":`...)
+		dst = appendJSONString(dst, cc.PrincipalName)
+	}
+	dst = append(dst, `,"transport":`...)
+	dst = appendJSONString(dst, cc.Transport)
+	if cc.RemoteAddr != "" {
+		dst = append(dst, `,"remoteAddr":`...)
+		dst = appendJSONString(dst, cc.RemoteAddr)
+	}
+	dst = append(dst, `,"permissions":`...)
+	dst = perms.appendJSON(dst)
+	dst = append(dst, `,"connectedAt":`...)
+	if dst, ok = appendJSONTime(dst, cc.ConnectedAt); !ok {
+		return dst, 0, false
+	}
+	dst = append(dst, `,"isCurrentSession":`...)
+	boolOff = len(dst)
+	dst = append(dst, "false"...)
+	if cc.ViaHostLink {
+		dst = append(dst, `,"viaHostLink":true`...)
+	}
+	dst = append(dst, '}')
+	return dst, boolOff, true
 }
 
 // appendConnectedClientSplitJSON appends a ConnectedClient JSON object into dst and returns
@@ -1242,6 +1407,28 @@ func skipScalarJSONValue(b []byte, i int) (int, bool) {
 	}
 }
 
+func asciiEqualFold(b []byte, s string) bool {
+	if len(b) != len(s) {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c1 := b[i]
+		c2 := s[i]
+		if c1 == c2 {
+			continue
+		}
+		if c1 >= 'A' && c1 <= 'Z' {
+			c1 += 'a' - 'A'
+		}
+		if c2 >= 'A' && c2 <= 'Z' {
+			c2 += 'a' - 'A'
+		}
+		if c1 != c2 {
+			return false
+		}
+	}
+	return true
+}
 func parseJSONBoolBytes(b []byte, i int) (val bool, isNull bool, next int, ok bool) {
 	if i+4 <= len(b) && string(b[i:i+4]) == "true" {
 		return true, false, i + 4, true
@@ -1383,14 +1570,24 @@ func decodeClientHeartbeatFast(b []byte, dst *protocol.ClientHeartbeat) bool {
 		default:
 			// Check case-insensitive collision with known keys so fallback matches encoding/json.
 			switch len(key) {
-			case 10, 14, 16, 17, 22:
-				if strings.EqualFold(string(key), "deviceType") ||
-					strings.EqualFold(string(key), "focusedSessionId") ||
-					strings.EqualFold(string(key), "splitSessionId") ||
-					strings.EqualFold(string(key), "focusedTerminalId") ||
-					strings.EqualFold(string(key), "lastActivityAt") ||
-					strings.EqualFold(string(key), "appVisible") ||
-					strings.EqualFold(string(key), "appVisibilityChangedAt") {
+			case 10:
+				if asciiEqualFold(key, "deviceType") || asciiEqualFold(key, "appVisible") {
+					return false
+				}
+			case 14:
+				if asciiEqualFold(key, "splitSessionId") || asciiEqualFold(key, "lastActivityAt") {
+					return false
+				}
+			case 16:
+				if asciiEqualFold(key, "focusedSessionId") {
+					return false
+				}
+			case 17:
+				if asciiEqualFold(key, "focusedTerminalId") {
+					return false
+				}
+			case 22:
+				if asciiEqualFold(key, "appVisibilityChangedAt") {
 					return false
 				}
 			}
