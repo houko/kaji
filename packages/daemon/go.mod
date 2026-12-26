@@ -38,7 +38,7 @@ require (
 	github.com/joho/godotenv v1.5.1
 	github.com/kovidgoyal/imaging v1.11.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261225.0.20261225175822-b5a4af0687df
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226100313-4b0d335e53e6
 	github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924
 	github.com/nsgo-dev/nsgo-deployer v0.1.1-0.20261226000620-d4103227da37
 	github.com/ollama/ollama v0.40.26
@@ -120,7 +120,7 @@ require (
 	github.com/benbjohnson/immutable v0.4.3 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/bradfitz/reco v0.0.0-20260929154613-b883fbd17e3f // indirect
-	github.com/buger/jsonparser v1.1.2 // indirect
+	github.com/buger/jsonparser v1.6.1 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/clbanning/mxj/v2 v2.7.0 // indirect
