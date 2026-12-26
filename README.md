@@ -8,23 +8,24 @@ Kaji lets you run AI coding agents on your computer or a remote host. Follow the
 
 ## Install Kaji
 
+Kaji supports Linux, macOS and iOS. Linux runs the daemon and the CLI, macOS also has the desktop app, and an iPhone or iPad connects to a computer that runs Kaji, see [Pair a phone](#pair-a-phone).
+
 The desktop app includes the CLI and manages a local daemon for you. Choose the standalone CLI only if you want to run Kaji from a terminal without installing the app.
 
 | Platform | Desktop app | Standalone CLI ([latest release](https://github.com/yldm-ai/kaji/releases/latest)) |
 | --- | --- | --- |
 | macOS · Apple silicon | [DMG](https://kaji.yldm.ai/download) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-darwin-arm64) |
-| Windows · x64 | [Setup EXE](https://kaji.yldm.ai/download) | [kaji-cli.exe](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-windows-amd64.exe) |
 | macOS · Intel | None | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-darwin-amd64) |
 | Linux · x64 | None, [run the daemon](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-linux-amd64) |
 | Linux · arm64 | None, [run the daemon](#linux) | [kaji-cli](https://github.com/yldm-ai/kaji/releases/latest/download/kaji-cli-linux-arm64) |
 
-On macOS, open the signed and notarized DMG and drag Kaji to Applications. On Windows, run the installer. The installer has no Authenticode signature, so Windows may show an unknown publisher.
+On macOS, open the signed and notarized DMG and drag Kaji to Applications.
 
-To check a standalone CLI download, run `chmod +x kaji-cli && ./kaji-cli version --json` on macOS or Linux, or `.\kaji-cli.exe version --json` in PowerShell on Windows.
+To check a standalone CLI download, run `chmod +x kaji-cli && ./kaji-cli version --json` on macOS or Linux.
 
 ### Linux
 
-Kaji has no desktop app for Linux. A Linux computer runs the daemon and your sessions, and you work with it from Kaji on a Mac or Windows PC. The easiest way is to install it [over SSH](#another-computer-over-ssh) from there. To install it on the Linux computer itself, put `kaji-cli` in `~/.local/bin`, make it executable and run `kaji-cli daemon service install`. `kaji-cli daemon pair` then prints a link that connects another computer.
+Kaji has no desktop app for Linux. A Linux computer runs the daemon and your sessions, and you work with it from Kaji on a Mac. The easiest way is to install it [over SSH](#another-computer-over-ssh) from there. To install it on the Linux computer itself, put `kaji-cli` in `~/.local/bin`, make it executable and run `kaji-cli daemon service install`. `kaji-cli daemon pair` then prints a link that connects another computer.
 
 The daemon updates itself, see [Updates](#standalone-daemons).
 
@@ -319,7 +320,7 @@ kaji-cli daemon devices revoke <id>                             # takes a link b
 
 ### Updates
 
-In the desktop app, open **Settings → General → Software Updates** and choose **Check for updates**. With **Automatic** enabled, Kaji can also download a compatible CLI from the same release, verify its signed manifest and restart the local daemon once nothing would be interrupted. On macOS and Linux, running session turns and terminals live in processes of their own: they go on during the restart, and the next turn runs on the new version. On Windows, the restart waits until they end. The desktop window stays open during a backend update. Remote hosts update themselves, as described below. CLI binaries selected through `KAJI_CLI_PATH` are managed separately.
+In the desktop app, open **Settings → General → Software Updates** and choose **Check for updates**. With **Automatic** enabled, Kaji can also download a compatible CLI from the same release, verify its signed manifest and restart the local daemon once nothing would be interrupted. On macOS and Linux, running session turns and terminals live in processes of their own: they go on during the restart, and the next turn runs on the new version. The desktop window stays open during a backend update. Remote hosts update themselves, as described below. CLI binaries selected through `KAJI_CLI_PATH` are managed separately.
 
 `kaji daemon swap <binary>` and `kaji daemon upgrade --from <repo>` select a local daemon build for a home. The app keeps using it until the CLI it ships with is newer. `kaji daemon swap --bundled` returns to the daemon of the running app right away (macOS).
 
@@ -366,7 +367,7 @@ kaji daemon config set auto_update.enabled false
 kaji daemon config set auto_update.interval_minutes 60
 ```
 
-Only official releases update themselves: not a build of your own, the Docker image, a daemon pinned with `kaji daemon swap`, or a daemon on Windows. Public tunnel addresses of scripts close when the daemon changes. The balancer itself is updated the next time the service starts.
+Only official releases update themselves: not a build of your own, the Docker image or a daemon pinned with `kaji daemon swap`. Public tunnel addresses of scripts close when the daemon changes. The balancer itself is updated the next time the service starts.
 
 #### Rolling out merges without CI
 
@@ -387,7 +388,7 @@ kaji rollout status                    # the last rollout and what each host run
 5. When a daemon does not start, crashes or stops answering, its host goes back to the previous version, and the rollout stops. The remaining hosts keep what they have until the next merge or `kaji rollout now`. A host that already has the build keeps it.
 6. A build that becomes a release of Kaji is uploaded to GitHub now, after it worked on the hosts. The next merge does not wait for that.
 
-A host that is busy or out of reach is tried again every minute. Kaji is found in `~/.kaji/bin`, as a service, on the `PATH` or in `~/.local/bin`, and the home of the daemon that runs there is used. Hosts that were not added over SSH, have no Kaji, run Windows, are managed by the desktop app or are pinned with `kaji daemon swap` (unless you pass `--replace-pinned`) are left alone; `kaji rollout status` says why. Desktop apps are not built.
+A host that is busy or out of reach is tried again every minute. Kaji is found in `~/.kaji/bin`, as a service, on the `PATH` or in `~/.local/bin`, and the home of the daemon that runs there is used. Hosts that were not added over SSH, have no Kaji, are managed by the desktop app or are pinned with `kaji daemon swap` (unless you pass `--replace-pinned`) are left alone; `kaji rollout status` says why. Desktop apps are not built.
 
 By default each host receives the build over its SSH connection, and nobody else gets it. To let the hosts download it from a bucket, or to publish it, choose a target. `--target ssh`, `r2`, `github` or `release` overrides the setting for one command:
 
@@ -409,7 +410,7 @@ kaji rollout now --repo ~/src/kaji --target release
 
 - **R2**: the credentials are read from the environment or from the profile `AWS_PROFILE` names, never from Kaji's configuration. The builds are in the folder `kaji-rollout`, or `rollout.r2.prefix`.
 - **GitHub**: it uses the sign-in of `gh`, or `GH_TOKEN`. When you follow `yldm-ai/kaji`, each build is its next release, as described under Release, but the signing key is optional. **Without `NSGO_UPDATES_KEY` the release is the latest one and yet not signed**: your hosts get it from the computer that runs the rollout, other daemons report an update that they cannot install, and a computer that runs it cannot install Kaji over SSH on a host of another platform. When you follow a fork, or `rollout.github.repo` names another repository, each build is a development build there, in a prerelease with a tag that starts with `kaji-rollout-`.
-- **Release**: the build gets the next version number, such as `v0.2.0.171`, and is signed like a release of the workflow. The hosts receive it over SSH from the computer that built it, not from GitHub. Once at least one host runs it and none failed, it is uploaded, first as a prerelease `vX.Y.Z.BUILD`, which no updater sees, and becomes the latest release when all files are there. From then on **every daemon with automatic updates installs it**, also those of other users and the hosts that were busy or out of reach. The upload runs in the background: while it is slow or GitHub is out of reach, the hosts still get every merge, and it is tried again until it works. Versions that were replaced in the meantime are left out on GitHub. A build that fails on a host is never uploaded. A number that a host was offered is not used again. It needs a Mac or Linux computer, `gh`, write access to `yldm-ai/kaji` and the signing key. The desktop installers and the Windows command are those of the release before, and the commands for macOS are not signed with a Developer ID, so macOS may ask for permissions again.
+- **Release**: the build gets the next version number, such as `v0.2.0.171`, and is signed like a release of the workflow. The hosts receive it over SSH from the computer that built it, not from GitHub. Once at least one host runs it and none failed, it is uploaded, first as a prerelease `vX.Y.Z.BUILD`, which no updater sees, and becomes the latest release when all files are there. From then on **every daemon with automatic updates installs it**, also those of other users and the hosts that were busy or out of reach. The upload runs in the background: while it is slow or GitHub is out of reach, the hosts still get every merge, and it is tried again until it works. Versions that were replaced in the meantime are left out on GitHub. A build that fails on a host is never uploaded. A number that a host was offered is not used again. It needs a Mac or Linux computer, `gh`, write access to `yldm-ai/kaji` and the signing key. The desktop installer is that of the release before, and the commands for macOS are not signed with a Developer ID, so macOS may ask for permissions again.
 - With R2, or with GitHub for development builds, the hosts need `curl` or `wget` and no credentials: `kaji rollout` tells each host over SSH to download the build, with a link that expires. The host runs only a file with the SHA-256 it was told over SSH, so write access to the bucket or the release is not enough to change what it runs.
 - The local daemon takes the build from the disk. The newest three builds stay at the target, and nothing else there is removed. Official releases all stay.
 
@@ -424,7 +425,7 @@ Kaji collects no usage statistics. Crash reports are off until you turn on **Set
 
 A report holds the kind of error, the functions, source file names and lines of the stack, the app version, the system and the processor type. It never holds your code, prompts, terminal output, commands, environment values, file paths, project or host names, user name or the text of an error. As with any server, Sentry sees the IP address a report comes from. One run sends at most 20 reports and each kind once.
 
-Turning the setting off stops reports at once, including those waiting to be sent. `KAJI_CRASH_REPORTS=off` in the app's environment also turns them off, whatever the setting says. The daemon, the `kaji` command, the phone apps and builds made from source send none. The app keeps its crash logs on the computer either way, in `~/Library/Logs/dev.yldm.kaji/crashes` on macOS and `%LOCALAPPDATA%\dev.yldm.kaji\Logs\crashes` on Windows, and removes one after reporting it.
+Turning the setting off stops reports at once, including those waiting to be sent. `KAJI_CRASH_REPORTS=off` in the app's environment also turns them off, whatever the setting says. The daemon, the `kaji` command, the phone apps and builds made from source send none. The app keeps its crash logs on the computer either way, in `~/Library/Logs/dev.yldm.kaji/crashes`, and removes one after reporting it.
 
 ## Skyport
 
@@ -488,7 +489,7 @@ Run `python3 assets/studio/rebuild.py --sources-only` to verify source inputs. O
 
 ## Architecture
 
-Kaji is a native reimplementation of [Paseo](https://github.com/getpaseo/paseo) built in Go with [NSGo](https://github.com/nsgo-dev/nsgo). The project targets macOS, Windows, Linux, iOS, Android, Web and the CLI.
+Kaji is a native reimplementation of [Paseo](https://github.com/getpaseo/paseo) built in Go with [NSGo](https://github.com/nsgo-dev/nsgo). The project supports Linux, macOS and iOS.
 
 The Go workspace contains runnable apps (`apps/`) and shared libraries (`packages/`).
 
@@ -577,11 +578,11 @@ New versions reach daemons in one of two ways, and somebody starts both:
 A release builds the `kaji-cli` commands for macOS and Linux. The repository variable `KAJI_DESKTOP_TARGETS` lists the desktop apps to build as well, and desktop apps then offer the new version:
 
 ```sh
-gh variable set KAJI_DESKTOP_TARGETS --body macos_arm64,windows_x64   # both; or only one of them
-gh variable delete KAJI_DESKTOP_TARGETS                               # none
+gh variable set KAJI_DESKTOP_TARGETS --body macos_arm64   # the macOS app
+gh variable delete KAJI_DESKTOP_TARGETS                   # none
 ```
 
-A desktop app that is not built keeps the installer of the release before, which is attached to the new release again, so downloads and the update check of installed apps go on working. The Windows command is built only together with the Windows app.
+A desktop app that is not built keeps the installer of the release before, which is attached to the new release again, so downloads and the update check of installed apps go on working.
 
 When a release fails, nothing is published and all daemons stay as they are. If the cause needs a fix, merge it and run `gh workflow run release-on-main.yml` again. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main` and release again: daemons only move to higher versions.
 
