@@ -3,6 +3,8 @@ package modals
 import (
 	"slices"
 	"testing"
+
+	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 )
 
 func TestChatSearchSuggestions(t *testing.T) {
@@ -10,8 +12,8 @@ func TestChatSearchSuggestions(t *testing.T) {
 	labels := []string{"Urgent", "Needs review"}
 	labelsOf := func(query string) []string {
 		var out []string
-		for _, s := range chatSearchSuggestions(query, providers, labels) {
-			out = append(out, s.label)
+		for _, s := range formdata.ChatSearchSuggestions(query, providers, labels) {
+			out = append(out, s.Label)
 		}
 		return out
 	}
@@ -38,11 +40,11 @@ func TestChatSearchSuggestions(t *testing.T) {
 			t.Errorf("suggestions for %q = %v, want %v", tc.query, got, tc.want)
 		}
 	}
-	s := chatSearchSuggestions("fix status:ru", providers, labels)
-	if len(s) != 1 || s[0].query != "fix status:running " {
+	s := formdata.ChatSearchSuggestions("fix status:ru", providers, labels)
+	if len(s) != 1 || s[0].Query != "fix status:running " {
 		t.Fatalf("a value completes the token and moves on: %+v", s)
 	}
-	if s := chatSearchSuggestions("fix pro:", providers, labels); s[0].query != "fix provider:" {
+	if s := formdata.ChatSearchSuggestions("fix pro:", providers, labels); s[0].Query != "fix provider:" {
 		t.Fatalf("a field completes in place: %+v", s)
 	}
 }

@@ -314,6 +314,8 @@ type AppState struct {
 	designs      map[designKey]*DesignDraft
 	fileWatches  map[string]func(protocol.FileVersion) // by subscription
 	Instructions *core.Persisted[InstructionBook]
+	HostRules    *core.Signal[HostRules]
+	ruleSync     ruleSync
 	Deliveries   *core.Persisted[map[string]DesignDelivery]
 	// Outbox holds messages written while their host is disconnected (outbox.go).
 	Outbox *OutboxState
@@ -471,6 +473,7 @@ type AppState struct {
 	SidebarGroupByProj   *core.Signal[bool]
 	FleetViewMode        *core.Signal[string] // "lanes" | "kanban"
 	ArenaLauncherOpen    *core.Signal[bool]
+	ArenaStandings       *core.Signal[[]protocol.ArenaStanding]
 	ListeningPorts       *core.Signal[[]protocol.ListeningPort]
 	WorkspaceEnv         *core.Signal[map[string]string]
 	WorkspaceEnvPath     *core.Signal[string]
@@ -818,6 +821,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		SidebarGroupByProj:   core.NewSignal(cx, false),
 		FleetViewMode:        core.NewSignal(cx, "lanes"),
 		ArenaLauncherOpen:    core.NewSignal(cx, false),
+		ArenaStandings:       core.NewSignalFunc(cx, []protocol.ArenaStanding(nil), nil),
 		ListeningPorts:       core.NewSignalFunc(cx, []protocol.ListeningPort(nil), nil),
 		WorkspaceEnv:         core.NewSignalFunc(cx, map[string]string{}, nil),
 		WorkspaceEnvPath:     core.NewSignal(cx, ""),
@@ -1782,6 +1786,7 @@ func (s *AppState) refreshAll(done func()) {
 		s.RefreshTunnelsAndHub()
 		s.RefreshWorkflows()
 		s.Scope.Post(s.Prompts.Refresh)
+		s.Scope.Post(s.LoadRules)
 		s.Scope.Post(s.Bots.Refresh)
 	}()
 }
@@ -3891,6 +3896,9 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 		s.noteLiveTimelineRowDelta(*ev.Row, rowIdx, rows)
 	}
 	s.voiceTurnEnded(ev)
+	if h := s.turnHaptic(ev); h != 0 {
+		s.Scope.PlayHaptic(h)
+	}
 	if ev.Type == protocol.StreamTurnCompleted {
 		if ws := s.SelectedWorkspace(); ws != nil {
 			s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)

@@ -89,7 +89,7 @@ func BenchmarkPruneVersionsNoOp(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
-		removed, err := PruneVersions(context.Background(), home, "0.1.0.9")
+		removed, err := PruneVersions(context.Background(), home, "0.1.0.9", false)
 		if err != nil || len(removed) != 0 {
 			b.Fatalf("removed=%v err=%v", removed, err)
 		}
@@ -113,7 +113,7 @@ func BenchmarkPruneVersionsWithOldDirs(b *testing.B) {
 		_ = os.Chtimes(bin, old, old)
 		_ = os.Chtimes(dir, old, old)
 		b.StartTimer()
-		removed, err := PruneVersions(context.Background(), home, "0.1.0.9")
+		removed, err := PruneVersions(context.Background(), home, "0.1.0.9", false)
 		if err != nil || len(removed) != 1 {
 			b.Fatalf("removed=%v err=%v", removed, err)
 		}

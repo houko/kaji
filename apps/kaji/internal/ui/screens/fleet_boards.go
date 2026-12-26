@@ -2,11 +2,6 @@ package screens
 
 import (
 	"fmt"
-	"maps"
-	"slices"
-	"strconv"
-	"strings"
-
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
@@ -18,18 +13,22 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	// Kanban boards that dispatch work (Alma's boards with session chats): the Fleet board's columns hold the current board's cards first and the workspaces not started from one of them after. A card dragged onto In progress, or started, gets its own worktree and session; its finished session puts it in review with its last words, where it is sent back or accepted. Arrow buttons move cards and workspaces for keyboard and touch.
+	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
 )
 
-// Kanban boards that dispatch work (Alma's boards with session chats): the Fleet board's columns hold the current board's cards first and the workspaces not started from one of them after. A card dragged onto In progress, or started, gets its own worktree and session; its finished session puts it in review with its last words, where it is sent back or accepted. Arrow buttons move cards and workspaces for keyboard and touch.
-
-// fleetBoardColumn is one column of the Fleet board.
-type fleetBoardColumn struct {
+// FleetBoardColumn is one column of the Fleet board.
+type FleetBoardColumn struct {
 	Status protocol.WorkspaceBoardStatus
 	Label  func() string
 }
 
-func fleetBoardColumns(cx *core.Scope) []fleetBoardColumn {
-	return []fleetBoardColumn{
+func FleetBoardColumns(cx *core.Scope) []FleetBoardColumn {
+	return []FleetBoardColumn{
 		{protocol.BoardTodo, func() string { return locales.BoardTodo(cx) }},
 		{protocol.BoardInProgress, func() string { return locales.BoardInProgress(cx) }},
 		{protocol.BoardInReview, func() string { return locales.BoardInReview(cx) }},
@@ -40,7 +39,7 @@ func fleetBoardColumns(cx *core.Scope) []fleetBoardColumn {
 // fleetKanbanBoard renders the board header, the compact column switcher and the four columns as drop targets.
 func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []protocol.Workspace, statsFn func() map[string]fleetWSStats, isCompact func() bool) core.Node {
 	boards := app.Boards
-	columns := fleetBoardColumns(cx)
+	columns := FleetBoardColumns(cx)
 
 	// Load the shown project's boards whenever the Kanban view opens on a project.
 	cx.Effect(func() {
@@ -77,7 +76,7 @@ func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []proto
 					continue
 				}
 				var idx uint8
-				switch effectiveBoardStatusWith(app, w, stats) {
+				switch EffectiveBoardStatusWith(app, w, stats) {
 				case protocol.BoardInProgress:
 					idx = 1
 				case protocol.BoardInReview:
@@ -117,7 +116,7 @@ func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []proto
 		cards := core.NewMemoFunc(cx, func() []protocol.BoardCard {
 			return boards.ColumnCards(c.Status)
 		}, func(a, b []protocol.BoardCard) bool {
-			return slices.EqualFunc(a, b, equalBoardCard)
+			return slices.EqualFunc(a, b, EqualBoardCard)
 		}).Get
 		items := core.NewMemoFunc(cx, func() []protocol.Workspace {
 			return columnWorkspaces.Get()[colIdx]
@@ -135,7 +134,7 @@ func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []proto
 	return core.View{
 		Style: core.Style{Gap: 10},
 		Children: []core.Node{
-			fleetBoardHeader(cx, app),
+			FleetBoardHeader(cx, app),
 			core.Show{
 				When: isCompact,
 				Then: func(cx *core.Scope) core.Node { return fleetBoardColumnSwitcher(cx, app, columns) },
@@ -152,7 +151,7 @@ func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []proto
 }
 
 // fleetBoardColumnView is one column: a drop target for cards and workspaces, its cards, its workspaces and, in To do, the Add card form.
-func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c fleetBoardColumn, cards func() []protocol.BoardCard, items func() []protocol.Workspace, prev, next protocol.WorkspaceBoardStatus, isCompact func() bool) core.Node {
+func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c FleetBoardColumn, cards func() []protocol.BoardCard, items func() []protocol.Workspace, prev, next protocol.WorkspaceBoardStatus, isCompact func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	hover := core.NewSignal(cx, false)
 	adding := core.NewSignal(cx, false)
@@ -230,17 +229,17 @@ func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c fleetBoardColum
 						motion.Reveal{
 							When: adding.Get,
 							Then: func(cx *core.Scope) core.Node {
-								return boardCardForm(cx, app, protocol.BoardCard{}, func(card protocol.BoardCard) {
+								return BoardCardForm(cx, app, protocol.BoardCard{}, func(card protocol.BoardCard) {
 									app.Boards.AddCard(card)
 									adding.Set(false)
 								}, func() { adding.Set(false) })
 							},
 						},
-						core.EachFunc(cards, func(card protocol.BoardCard) string { return card.ID }, equalBoardCard,
+						core.EachFunc(cards, func(card protocol.BoardCard) string { return card.ID }, EqualBoardCard,
 							func(cx *core.Scope, item func() protocol.BoardCard, _ func() int) core.Node {
-								return boardCardView(cx, app, item, prev, next)
+								return BoardCardView(cx, app, item, prev, next)
 							}),
-						core.EachFunc(items, func(w protocol.Workspace) string { return w.ID }, equalWorkspace,
+						core.EachFunc(items, func(w protocol.Workspace) string { return w.ID }, EqualWorkspace,
 							func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
 								return fleetWorkspaceKanbanCard(cx, app, item, prev, next)
 							}),
@@ -251,8 +250,8 @@ func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c fleetBoardColum
 	}
 }
 
-// fleetBoardHeader picks the project and board, and holds auto-run with its concurrency and the board settings.
-func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
+// FleetBoardHeader picks the project and board, and holds auto-run with its concurrency and the board settings.
+func FleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	boards := app.Boards
 	settingsOpen := core.NewSignal(cx, false)
@@ -325,7 +324,7 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 					core.Show{
 						When: hasBoard,
 						Then: func(cx *core.Scope) core.Node {
-							autoRun, autoRunPressed, autoRunFailed := pressedSwitch(cx, func() bool { return current().AutoRun.Enabled })
+							autoRun, autoRunPressed, autoRunFailed := PressedSwitch(cx, func() bool { return current().AutoRun.Enabled })
 							// A press on one board says nothing about the next one shown.
 							// On touch each stepper button is a 44-point square, which 96 points would clip the + of (https://github.com/nsgo-dev/nsgo/issues/3469).
 							concurrencyWidth := core.Pt(96)
@@ -424,7 +423,7 @@ func boardProjectLink(cx *core.Scope, app *state.AppState, current func() protoc
 		}
 		return protocol.BoardProject{}
 	}
-	name := func() string { return nonEmptyStr(project().Title, project().Ref()) }
+	name := func() string { return companydata.NonEmptyStr(project().Title, project().Ref()) }
 	return core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
 		Children: []core.Node{
@@ -474,7 +473,7 @@ func boardProjectPicker(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 						OptionsFunc: func() []ui.Option[string] {
 							var out []ui.Option[string]
 							for _, p := range list.Get() {
-								out = append(out, ui.Option[string]{Value: p.Ref(), Label: nonEmptyStr(p.Title, p.Ref())})
+								out = append(out, ui.Option[string]{Value: p.Ref(), Label: companydata.NonEmptyStr(p.Title, p.Ref())})
 							}
 							return append(out, ui.Option[string]{Value: otherProject, Label: locales.BoardGithubProjectOther(cx)})
 						},
@@ -558,7 +557,7 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 							app.Boards.SaveBoard(next)
 							ref := project.GetUntracked()
 							if ref == otherProject {
-								ref = nonEmptyStr(strings.TrimSpace(otherRef.GetUntracked()), projectBefore)
+								ref = companydata.NonEmptyStr(strings.TrimSpace(otherRef.GetUntracked()), projectBefore)
 							}
 							if ref != projectBefore {
 								app.Boards.SetProject(bd.ID, ref)
@@ -591,7 +590,7 @@ func boardSessionPickers(cx *core.Scope, app *state.AppState, idPrefix string, p
 					var out []ui.Option[string]
 					for _, p := range app.Providers.Get() {
 						if p.Enabled {
-							out = append(out, ui.Option[string]{Value: p.Provider, Label: nonEmptyStr(p.Label, p.Provider), Leading: theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 14}})
+							out = append(out, ui.Option[string]{Value: p.Provider, Label: companydata.NonEmptyStr(p.Label, p.Provider), Leading: theme.ProviderMark{Provider: p.Provider, Extends: p.Extends, Size: 14}})
 						}
 					}
 					return out
@@ -611,7 +610,7 @@ func boardSessionPickers(cx *core.Scope, app *state.AppState, idPrefix string, p
 				OptionsFunc: func() []ui.Option[string] {
 					var out []ui.Option[string]
 					for _, m := range selected().Models {
-						out = append(out, ui.Option[string]{Value: m.ID, Label: nonEmptyStr(m.Label, m.ID)})
+						out = append(out, ui.Option[string]{Value: m.ID, Label: companydata.NonEmptyStr(m.Label, m.ID)})
 					}
 					return out
 				},
@@ -628,8 +627,8 @@ func boardSessionPickers(cx *core.Scope, app *state.AppState, idPrefix string, p
 	}
 }
 
-// boardCardForm writes a new card or edits one: title, prompt, attached files and an optional provider and model.
-func boardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard, save func(protocol.BoardCard), cancel func()) core.Node {
+// BoardCardForm writes a new card or edits one: title, prompt, attached files and an optional provider and model.
+func BoardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard, save func(protocol.BoardCard), cancel func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	title := core.NewSignal(cx, card.Title)
 	prompt := core.NewSignal(cx, card.Prompt)
@@ -706,8 +705,8 @@ func boardCardForm(cx *core.Scope, app *state.AppState, card protocol.BoardCard,
 	}
 }
 
-// boardCardView is one card: draggable to another column, with its session's live state, its error or last message, and the actions its column offers.
-func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.BoardCard, prev, next protocol.WorkspaceBoardStatus) core.Node {
+// BoardCardView is one card: draggable to another column, with its session's live state, its error or last message, and the actions its column offers.
+func BoardCardView(cx *core.Scope, app *state.AppState, item func() protocol.BoardCard, prev, next protocol.WorkspaceBoardStatus) core.Node {
 	colors := ui.ColorsOf(cx)
 	id := item().ID
 	editing := core.NewSignal(cx, false)
@@ -750,7 +749,7 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 	return motion.Reveal{
 		When: editing.Get,
 		Then: func(cx *core.Scope) core.Node {
-			return boardCardForm(cx, app, item(), func(c protocol.BoardCard) {
+			return BoardCardForm(cx, app, item(), func(c protocol.BoardCard) {
 				app.Boards.EditCard(c)
 				editing.Set(false)
 			}, func() { editing.Set(false) })
@@ -988,7 +987,7 @@ func boardDragPreview(cx *core.Scope, title string) core.Node {
 }
 
 // fleetBoardColumnSwitcher picks the one column a compact window shows.
-func fleetBoardColumnSwitcher(cx *core.Scope, app *state.AppState, columns []fleetBoardColumn) core.Node {
+func fleetBoardColumnSwitcher(cx *core.Scope, app *state.AppState, columns []FleetBoardColumn) core.Node {
 	colors := ui.ColorsOf(cx)
 	tabs := make([]core.Node, 0, len(columns))
 	for _, col := range columns {

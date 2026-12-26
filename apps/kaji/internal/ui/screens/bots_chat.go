@@ -29,20 +29,20 @@ func chatKindsOf(cx *core.Scope, app *state.AppState) []ui.Option[string] {
 	})
 }
 
-// chatLogin is what one types to connect a chat service: the ID of an app where the service has apps, and the token or the app's secret.
-type chatLogin struct{ app, token *core.Signal[string] }
+// ChatLogin is what one types to connect a chat service: the ID of an app where the service has apps, and the token or the app's secret.
+type ChatLogin struct{ app, token *core.Signal[string] }
 
-func newChatLogin(cx *core.Scope) chatLogin {
-	return chatLogin{core.NewSignal(cx, ""), core.NewSignal(cx, "")}
+func NewChatLogin(cx *core.Scope) ChatLogin {
+	return ChatLogin{core.NewSignal(cx, ""), core.NewSignal(cx, "")}
 }
 
-// missing reports whether a connector of this kind needs more than was typed.
-func (l chatLogin) missing(kind string) bool {
+// Missing reports whether a connector of this kind needs more than was typed.
+func (l ChatLogin) Missing(kind string) bool {
 	return isChatKind(kind) && strings.TrimSpace(l.token.Get()) == "" || needsApp(kind) && strings.TrimSpace(l.app.Get()) == ""
 }
 
-// fill gives a new connector what it needs of it.
-func (l chatLogin) fill(c protocol.BotConnector) protocol.BotConnector {
+// Fill gives a new connector what it needs of it.
+func (l ChatLogin) Fill(c protocol.BotConnector) protocol.BotConnector {
 	if c.Kind.ChatService() {
 		c.SigningSecret = strings.TrimSpace(l.token.GetUntracked())
 	}
@@ -52,7 +52,7 @@ func (l chatLogin) fill(c protocol.BotConnector) protocol.BotConnector {
 	return c
 }
 
-func (l chatLogin) clear() {
+func (l ChatLogin) Clear() {
 	l.app.Set("")
 	l.token.Set("")
 }
@@ -61,14 +61,14 @@ func needsApp(kind string) bool { return protocol.BotConnectorKind(kind).NeedsAp
 
 func isChatKind(kind string) bool { return protocol.BotConnectorKind(kind).ChatService() }
 
-func connectorTargetHint(cx *core.Scope, kind string) string {
+func ConnectorTargetHint(cx *core.Scope, kind string) string {
 	if isChatKind(kind) {
 		return locales.BotsChatTarget(cx)
 	}
 	return locales.BotsConnectorTargetPlaceholder(cx)
 }
 
-func chatLoginFields(kind *core.Signal[string], login chatLogin, style core.Style) core.Node {
+func ChatLoginFields(kind *core.Signal[string], login ChatLogin, style core.Style) core.Node {
 	return core.Group{
 		core.Show{
 			When: func() bool { return needsApp(kind.Get()) },
@@ -106,8 +106,8 @@ func chatLoginFields(kind *core.Signal[string], login chatLogin, style core.Styl
 	}
 }
 
-// chatAppNeeds says what must be switched on in the app, without which it connects and then receives nothing.
-func chatAppNeeds(cx *core.Scope, kind *core.Signal[string], style func() core.Style) core.Node {
+// ChatAppNeeds says what must be switched on in the app, without which it connects and then receives nothing.
+func ChatAppNeeds(cx *core.Scope, kind *core.Signal[string], style func() core.Style) core.Node {
 	return core.Show{
 		When: func() bool { return needsApp(kind.Get()) },
 		Then: func(cx *core.Scope) core.Node {
@@ -125,15 +125,15 @@ func chatAppNeeds(cx *core.Scope, kind *core.Signal[string], style func() core.S
 	}
 }
 
-// chatConnectorState leads to the bot in a chat service, says why it receives nothing, and offers to let the people in that it did not answer.
-func chatConnectorState(cx *core.Scope, app *state.AppState, item func() protocol.BotConnector, button func(id string, text func() string, press func()) core.Node) core.Node {
+// ChatConnectorState leads to the bot in a chat service, says why it receives nothing, and offers to let the people in that it did not answer.
+func ChatConnectorState(cx *core.Scope, app *state.AppState, item func() protocol.BotConnector, button func(id string, text func() string, press func()) core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.Group{
 		core.Show{
 			When: func() bool { return item().Enabled && item().OpenURL != "" },
 			Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Direction: core.Row}, Children: []core.Node{
-					button("bot-connector-open-"+item().ID, func() string { return locales.BotsChatOpen(cx, connectorName(item().Kind)) }, func() { cx.OpenURL(item().OpenURL, nil) }),
+					button("bot-connector-open-"+item().ID, func() string { return locales.BotsChatOpen(cx, ConnectorName(item().Kind)) }, func() { cx.OpenURL(item().OpenURL, nil) }),
 				}}
 			},
 		},
@@ -145,9 +145,9 @@ func chatConnectorState(cx *core.Scope, app *state.AppState, item func() protoco
 					ContentFunc: func() string {
 						if item().Problem == protocol.BotConnectorProblemToken {
 							if item().Kind.NeedsApp() {
-								return locales.BotsChatAppRefused(cx, connectorName(item().Kind))
+								return locales.BotsChatAppRefused(cx, ConnectorName(item().Kind))
 							}
-							return locales.BotsChatTokenRefused(cx, connectorName(item().Kind))
+							return locales.BotsChatTokenRefused(cx, ConnectorName(item().Kind))
 						}
 						return locales.BotsChatTaken(cx)
 					},

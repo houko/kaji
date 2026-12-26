@@ -3,13 +3,13 @@
 package cloud
 
 import (
+	"errors"
 	"math"
 	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
-	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -23,8 +23,10 @@ func buy(t *testing.T, m *Manager, spec protocol.CloudNodeSpec) (protocol.CloudN
 	return m.Approve(protocol.CloudApproveRequest{QuoteID: q.ID, Hourly: q.Price.Hourly, Currency: q.Price.Currency, AcceptUnknownPrice: !q.Price.Known})
 }
 
-func signIn(t *testing.T, m *Manager) {
+// signIn stores credentials for two providers and makes disks and addresses free, so that a node costs what its machine does.
+func signIn(t *testing.T, w *world, m *Manager) {
 	t.Helper()
+	w.set(func() { w.pool.DiskGBMonthUSD, w.pool.AddressHourUSD = new(0.0), new(0.0) })
 	for _, req := range []protocol.CloudLoginRequest{login("me"), {Provider: "gcp", Credentials: map[string]string{"serviceAccount": "key"}}} {
 		if err := m.Login(t.Context(), req); err != nil {
 			t.Fatal(err)
@@ -64,7 +66,7 @@ var (
 // TestBudgetsAreSeparate: a full budget at one provider leaves the other's untouched. The fake clock starts at midnight UTC.
 func TestBudgetsAreSeparate(t *testing.T) {
 	bubble(t, func(t *testing.T, w *world, m *Manager) {
-		signIn(t, m)
+		signIn(t, w, m)
 		wantBudget(t, m, "gcp", protocol.DefaultCloudDailyBudgetUSD, 0, 0)
 		for range 5 {
 			if _, err := buy(t, m, atAWS); err != nil {
@@ -79,8 +81,7 @@ func TestBudgetsAreSeparate(t *testing.T) {
 		if _, err := buy(t, m, atGCP); err != nil {
 			t.Fatalf("AWS used up the budget of Google Cloud: %v", err)
 		}
-		ten := 10.0
-		w.set(func() { w.config = map[string]protocol.CloudProviderConfig{"gcp": {DailyBudgetUSD: &ten}} })
+		w.limit("gcp", 10)
 		if _, err := buy(t, m, atGCP); err == nil || !strings.Contains(err.Error(), "daily budget for Google Cloud is 10.00 USD") {
 			t.Fatalf("a second node over the configured budget: %v", err)
 		}
@@ -96,7 +97,7 @@ func TestDestroyedNodesCountUntilTheDayEnds(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorld()
 		m := w.manager(t, dir)
-		signIn(t, m)
+		signIn(t, w, m)
 		n, err := buy(t, m, atGCP)
 		if err != nil {
 			t.Fatal(err)
@@ -116,8 +117,7 @@ func TestDestroyedNodesCountUntilTheDayEnds(t *testing.T) {
 		defer m.Close()
 		pass(time.Hour)
 		wantBudget(t, m, "gcp", 30, 2, 2)
-		seven := 7.0
-		w.set(func() { w.config = map[string]protocol.CloudProviderConfig{"gcp": {DailyBudgetUSD: &seven}} })
+		w.limit("gcp", 7)
 		if _, err := buy(t, m, atGCP); err != nil { // 2 USD and 15 hours for 3.75 USD
 			t.Fatal(err)
 		}
@@ -131,7 +131,7 @@ func TestDestroyedNodesCountUntilTheDayEnds(t *testing.T) {
 
 func TestBudgetOfZeroAndNodesWithoutPrice(t *testing.T) {
 	bubble(t, func(t *testing.T, w *world, m *Manager) {
-		signIn(t, m)
+		signIn(t, w, m)
 		mystery := atAWS
 		mystery.InstanceType = "mystery"
 		if _, err := buy(t, m, mystery); err != nil {
@@ -140,8 +140,7 @@ func TestBudgetOfZeroAndNodesWithoutPrice(t *testing.T) {
 		if b := providerOf(t, m, "aws").Budget; b.Uncounted != 1 || b.ReservedUSD != 0 {
 			t.Fatalf("budget = %+v", b)
 		}
-		zero := 0.0
-		w.set(func() { w.config = map[string]protocol.CloudProviderConfig{"aws": {DailyBudgetUSD: &zero}} })
+		w.limit("aws", 0)
 		for _, spec := range []protocol.CloudNodeSpec{atAWS, mystery} {
 			if _, err := buy(t, m, spec); err == nil {
 				t.Errorf("%q was created with a budget of 0", spec.InstanceType)
@@ -150,34 +149,36 @@ func TestBudgetOfZeroAndNodesWithoutPrice(t *testing.T) {
 	})
 }
 
-// TestStartReconcilesCharges covers a daemon that stopped between the two saves of an approval, and nodes of a version without charges.
-func TestStartReconcilesCharges(t *testing.T) {
-	dir := t.TempDir()
-	synctest.Test(t, func(t *testing.T) {
-		w := newWorld()
-		m := w.manager(t, dir)
-		signIn(t, m)
-		n, err := buy(t, m, atGCP)
-		if err != nil {
+// TestApprovedNodesComeBeforeThePool: the budget keeps the rest of the day for a node the user approved, and the pool gets what is left.
+func TestApprovedNodesComeBeforeThePool(t *testing.T) {
+	poolBubble(t, func(t *testing.T, w *world, m *Manager) {
+		w.set(func() { w.pool.DiskGBMonthUSD, w.pool.AddressHourUSD = new(0.0), new(0.0) })
+		w.limit("aws", 7)
+		if _, err := buy(t, m, atAWS); err != nil {
 			t.Fatal(err)
 		}
-		pass(time.Hour)
-		m.Close()
-		orphan := w.charges[n.ID]
-		orphan.NodeID = "orphan"
-		w.charges = map[string]store.CloudCharge{}
-		if err := w.SaveCloudCharge(orphan); err != nil {
-			t.Fatal(err)
+		wantBudget(t, m, "aws", 7, 0, 6)
+		w.set(func() { w.activity.Working = []string{"1 running session"} })
+		pooled := poolNode(t, m)
+		wantBudget(t, m, "aws", 7, 0, 7)
+		pass(6 * time.Hour)
+		phases := map[bool]protocol.CloudNodePhase{}
+		for _, n := range nodesOf(t, m) {
+			phases[n.ID == pooled.ID] = n.Phase
 		}
-		m = w.manager(t, dir)
-		defer m.Close()
-		wantBudget(t, m, "gcp", 30, 0.25, 6)
+		if phases[true] != protocol.CloudNodePaused || phases[false] != protocol.CloudNodeReady {
+			t.Fatalf("phases = %v, want the pool's node to stop and the approved one to go on", phases)
+		}
+		pass(17 * time.Hour)
+		if b := providerOf(t, m, "aws").Budget; b.SpentUSD > 7 || b.ReservedUSD > 7.1 {
+			t.Fatalf("budget = %+v", b)
+		}
 	})
 }
 
 func TestAllowedTypesAndConfiguredDefaults(t *testing.T) {
 	bubble(t, func(t *testing.T, w *world, m *Manager) {
-		signIn(t, m)
+		signIn(t, w, m)
 		quote := func(spec protocol.CloudNodeSpec) (protocol.CloudQuote, error) {
 			return m.Quote(t.Context(), protocol.CloudQuoteRequest{Spec: spec})
 		}
@@ -213,13 +214,11 @@ func TestAllowedTypesAndConfiguredDefaults(t *testing.T) {
 	})
 }
 
-// TestUnreadableChargesStopApprovals and leave the nodes watched.
-func TestUnreadableChargesStopApprovals(t *testing.T) {
+// TestUnreadableSpendStopsApprovals and leaves the rest of the status readable.
+func TestUnreadableSpendStopsApprovals(t *testing.T) {
 	bubble(t, func(t *testing.T, w *world, m *Manager) {
-		signIn(t, m)
-		m.mu.Lock()
-		m.charged = false
-		m.mu.Unlock()
+		signIn(t, w, m)
+		w.set(func() { w.ledgerErr = errors.New("disk full") })
 		if _, err := buy(t, m, atGCP); err == nil || !strings.Contains(err.Error(), "budget is unknown") {
 			t.Fatalf("approved without knowing the budget: %v", err)
 		}

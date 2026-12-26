@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -95,6 +96,10 @@ func runHelper() {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
+	}
+	// It answers nobody any more and is still there.
+	if fileExists(filepath.Join(home, "slow-"+version)) {
+		time.Sleep(time.Second)
 	}
 	os.Exit(0)
 }
@@ -392,19 +397,25 @@ func TestDrainingDaemonKeepsItsScripts(t *testing.T) {
 	if err := os.WriteFile(script, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(f.home, "slow-2"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, v := range []string{"2", "3"} {
 		if err := f.replace(v); err != nil {
 			t.Fatal(err)
 		}
 	}
 	f.expect("3")
+	// The active member learns about them from the balancer, also while the one before it is leaving.
+	balancer := NewClient(ControlSocket(f.controlBase()))
+	if list, err := balancer.Scripts(t.Context()); err != nil || !slices.ContainsFunc(list, func(s scripts.Snapshot) bool { return s.Status.Running }) {
+		t.Fatalf("scripts while a member leaves: %+v, %v", list, err)
+	}
 	f.eventually("only the member with the script drains", func() bool { return len(f.Status().Members) == 2 })
 	st := f.Status().Members
 	if st[0].Version != "1" || st[0].State != StateDraining || st[1].State != StateActive {
 		t.Fatalf("members %+v", st)
 	}
-	// The active member learns about them from the balancer.
-	balancer := NewClient(ControlSocket(f.controlBase()))
 	list, err := balancer.Scripts(t.Context())
 	if err != nil || len(list) != 1 || !list[0].Status.Running {
 		t.Fatalf("scripts of the draining member: %+v, %v", list, err)

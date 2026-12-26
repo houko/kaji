@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -31,6 +32,7 @@ const (
 type pullRequestEvents struct {
 	d       *Daemon
 	watcher *repowatch.Watcher
+	hook    *gitHubHook
 	stop    context.CancelFunc
 	done    chan struct{}
 
@@ -38,6 +40,10 @@ type pullRequestEvents struct {
 	client   *github.Client
 	token    string
 	signInAt time.Time
+	// expires is when GitHub says that the token ends, zero for one that does not or whose end is not known. problem says why there is no sign-in although there was one, and refusedToken is the one that GitHub did not accept.
+	expires      time.Time
+	problem      string
+	refusedToken string
 
 	// remotes are the origins of projects that got one after they were added, by path. They have a lock of their own, as looking up the sign-in can take seconds.
 	remotesMu sync.Mutex
@@ -54,7 +60,9 @@ func (d *Daemon) startPullRequestEvents() {
 		Emit:     p.emit,
 		Logf:     func(format string, args ...any) { d.logger().Warn(fmt.Sprintf(format, args...)) },
 		Interval: d.opts.ChangeRequestPollInterval,
+		Settle:   d.opts.ChangeRequestPollInterval,
 	})
+	p.hook = &gitHubHook{d: d, deliver: p.watcher.Deliver}
 	ctx, cancel := context.WithCancel(context.Background())
 	p.stop, p.done = cancel, make(chan struct{})
 	p.watcher.Start()
@@ -80,6 +88,7 @@ func (d *Daemon) startPullRequestEvents() {
 func (p *pullRequestEvents) close() {
 	p.stop()
 	<-p.done
+	p.hook.close()
 	p.watcher.Close()
 }
 
@@ -89,6 +98,8 @@ func (p *pullRequestEvents) sync(ctx context.Context) {
 	if !cfg.ControlCenter.Enabled && !slices.ContainsFunc(protocol.PullRequestEventTypes, cfg.EventWebhook.Wants) {
 		off := false
 		p.watcher.Sync(nil, protocol.PullRequestEventsConfig{Enabled: &off})
+		p.hook.sync("")
+		p.watcher.Listening(false)
 		return
 	}
 	p.findRemotes(ctx)
@@ -99,9 +110,20 @@ func (p *pullRequestEvents) sync(ctx context.Context) {
 			used = append(used, o.Session.Repository)
 		}
 	}
-	if ctx.Err() == nil {
-		p.watcher.Sync(used, cfg.PullRequestEvents)
+	if ctx.Err() != nil {
+		return
 	}
+	p.watcher.Sync(used, cfg.PullRequestEvents)
+	addr := cfg.PullRequestEvents.Webhook.Listen
+	if !cfg.PullRequestEvents.Watches() || p.d.opts.StudioPractice {
+		addr = ""
+	}
+	opened, open := p.hook.sync(addr)
+	if opened {
+		// The port may have been another one until now.
+		p.watcher.Listening(false)
+	}
+	p.watcher.Listening(open)
 }
 
 // findRemotes looks up the origin of projects that had none when they were added.
@@ -135,24 +157,34 @@ func (p *pullRequestEvents) gitHub(ctx context.Context) (*github.Client, error) 
 	if p.client != nil && time.Since(p.signInAt) < gitHubSignInFresh {
 		return p.client, nil
 	}
-	token := ""
+	token, renewed := "", false
 	replaced := p.d.opts.GitHub
 	if replaced == nil {
 		token, _ = auth.TokenForHost("github.com")
 	}
 	if token == "" {
-		token = p.d.git.GitHubToken(ctx)
+		// The daemon renews this one by itself, so its end is no news.
+		token, renewed = p.d.git.GitHubToken(ctx), true
 	}
 	if token == "" {
+		if p.token != "" || p.refusedToken != "" {
+			p.problem = "This computer is not signed in to GitHub any more."
+		}
 		p.client, p.token = nil, ""
 		return nil, errors.New("this computer is not signed in to GitHub: use gh auth login or kaji project github login")
 	}
 	p.signInAt = time.Now()
+	if token != p.refusedToken {
+		p.problem, p.refusedToken = "", ""
+	}
 	// The client knows GitHub's limits, so it is kept while the sign-in is the same.
 	if p.client != nil && p.token == token {
 		return p.client, nil
 	}
 	opts := []github.ClientOptionsFunc{github.WithTimeout(gitHubTimeout), github.WithAuthToken(token)}
+	if !renewed {
+		opts = append(opts, github.WithTransport(expiryReader{p}))
+	}
 	if replaced != nil && replaced.APIURL != "" {
 		opts = append(opts, github.WithURLs(&replaced.APIURL, nil))
 	}
@@ -160,15 +192,45 @@ func (p *pullRequestEvents) gitHub(ctx context.Context) (*github.Client, error) 
 	if err != nil {
 		return nil, err
 	}
-	p.client, p.token = client, token
+	p.client, p.token, p.expires = client, token, time.Time{}
 	return client, nil
+}
+
+// expiryReader notes when the token ends, which GitHub says in every answer to a token that does.
+type expiryReader struct{ p *pullRequestEvents }
+
+func (r expiryReader) RoundTrip(req *http.Request) (*http.Response, error) {
+	res, err := http.DefaultTransport.RoundTrip(req)
+	if err != nil {
+		return res, err
+	}
+	raw := res.Header.Get("GitHub-Authentication-Token-Expiration")
+	for _, layout := range []string{"2006-01-02 15:04:05 MST", "2006-01-02 15:04:05 -0700"} {
+		if at, err := time.Parse(layout, raw); err == nil {
+			r.p.mu.Lock()
+			r.p.expires = at.UTC()
+			r.p.mu.Unlock()
+			break
+		}
+	}
+	return res, nil
+}
+
+// signIn says when the sign-in to GitHub ends, zero when that is not known, and what is wrong with it.
+func (p *pullRequestEvents) signIn() (expires time.Time, problem string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.expires, p.problem
 }
 
 // refused looks the sign-in up again at the next read.
 func (p *pullRequestEvents) refused() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.client, p.token = nil, ""
+	if p.token != "" {
+		p.problem, p.refusedToken = "GitHub does not accept the sign-in any more.", p.token
+	}
+	p.client, p.token, p.expires = nil, "", time.Time{}
 }
 
 // owners lists the sessions that are not archived: those of this daemon, and those of the hosts it is the control center of as they last reported them.
@@ -211,6 +273,10 @@ func (p *pullRequestEvents) emit(ev repowatch.Event) {
 	if local {
 		// The event webhook reports on this daemon only.
 		p.d.eventHooks.sender.Emit(out)
+		if out.Type == protocol.HookPRReviewRequested {
+			// The task ledger learns the rest from the link that the session keeps, on hosts that watch nothing too.
+			p.d.tasks.event(out)
+		}
 	}
 }
 

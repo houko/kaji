@@ -164,7 +164,7 @@ type controlPagesServer struct {
 	err           error
 
 	dataMu sync.Mutex
-	data   protocol.ControlStatus
+	data   controlPageData
 	dataAt time.Time
 }
 
@@ -246,18 +246,53 @@ func (s *controlPagesServer) tailnetHandler() http.Handler {
 	})
 }
 
+// controlPageTasks is how many records of the task ledger the page shows.
+const controlPageTasks = 100
+
+// controlPageData is what the control page shows.
+type controlPageData struct {
+	protocol.ControlStatus
+	Ledger []protocol.TaskRecord `json:"ledger"`
+}
+
+// pageTasks are the last changed records of the task ledger, without what a session was told and where it works: that stays off the network.
+func (l *taskLedger) pageTasks() ([]protocol.TaskRecord, error) {
+	res, err := l.list(protocol.TaskListRequest{Limit: controlPageTasks})
+	for i := range res.Tasks {
+		r := &res.Tasks[i]
+		r.Prompt, r.Worktree, r.Failure, r.Checkpoint = "", "", "", ""
+		if r.Progress != nil {
+			r.Progress.Step = ""
+		}
+		if r.Acceptance != nil {
+			r.Acceptance.Note = ""
+		}
+		for n := range r.Needs {
+			r.Needs[n].Text = ""
+		}
+	}
+	return res.Tasks, err
+}
+
 // controlStatus is the state of the control center for the page.
-func (s *controlPagesServer) controlStatus(ctx context.Context) (protocol.ControlStatus, error) {
+func (s *controlPagesServer) controlStatus(ctx context.Context) (controlPageData, error) {
 	if !s.d.control.config().Enabled {
-		return protocol.ControlStatus{}, errNoControlCenter
+		return controlPageData{}, errNoControlCenter
 	}
 	s.dataMu.Lock()
 	defer s.dataMu.Unlock()
 	if time.Since(s.dataAt) >= controlDataMaxAge {
 		// The answer is for everyone who waits, so it does not end with the request that asked first.
-		s.data = s.d.control.status(context.WithoutCancel(ctx))
+		ledger, err := s.d.tasks.pageTasks()
+		if err != nil {
+			return controlPageData{}, err
+		}
+		s.data = controlPageData{s.d.control.status(context.WithoutCancel(ctx)), ledger}
 		for i, h := range s.data.Hosts {
 			// The page needs to know what is short and how much; the processes and disks behind it stay off the network.
+			for n := range h.Sessions {
+				h.Sessions[n].Requests = nil
+			}
 			if h.Load != nil {
 				load := &protocol.HookHost{Level: h.Load.Level}
 				if p := h.Load.Pressure; p != nil {
@@ -265,6 +300,10 @@ func (s *controlPagesServer) controlStatus(ctx context.Context) (protocol.Contro
 				}
 				s.data.Hosts[i].Load = load
 			}
+		}
+		for i, n := range s.data.NeedsInput {
+			// Nor what a session wants to run.
+			s.data.NeedsInput[i].Needs = slices.DeleteFunc(n.Needs, func(n protocol.ControlNeed) bool { return n.RequestID != "" })
 		}
 		s.dataAt = time.Now()
 	}

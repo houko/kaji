@@ -11,11 +11,12 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func benchBuild() Build {
-	bins := make(map[string]devrelease.PlatformBinary, len(Platforms))
-	for i, p := range Platforms {
+	bins := make(map[string]devrelease.PlatformBinary, len(protocol.RolloutPlatforms))
+	for i, p := range protocol.RolloutPlatforms {
 		bins[p] = devrelease.PlatformBinary{
 			Path:   "/tmp/builds/" + fileName(p),
 			SHA256: fmt.Sprintf("%064x", i+1),
@@ -43,7 +44,7 @@ func BenchmarkBuildUploadID(b *testing.B) {
 func BenchmarkFileName(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
-		for _, p := range Platforms {
+		for _, p := range protocol.RolloutPlatforms {
 			if len(fileName(p)) == 0 {
 				b.Fatal("empty")
 			}

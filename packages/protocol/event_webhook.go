@@ -18,32 +18,29 @@ const (
 	HookSessionFailed   = "session.failed"   // a turn ended with an error
 	HookSessionIdle     = "session.idle"     // the session has nothing left to do: no turn, no queued message and nothing it waits for
 	HookSessionState    = "session.state"    // the session's state changed, to done too
+	HookSessionProgress = "session.progress" // the session reported its progress, or its to-do list changed
 	HookHostPressure    = "host.pressure"    // the machine ran short of CPU, memory or disk, the shortage changed, or it ended
+	HookHostGC          = "host.gc"          // garbage collection freed disk space
 
 	HookPROpened          = "pr.opened"           // a pull request was opened, or opened again
 	HookPRMerged          = "pr.merged"           // a pull request was merged, or a merge request of another forge that a session opened
 	HookPRClosed          = "pr.closed"           // a pull request was closed without being merged
 	HookPRReviewRequested = "pr.review_requested" // somebody was asked for a review
 	HookPRChecksFailed    = "pr.checks_failed"    // checks failed on the newest commit of an open pull request
+	HookPRChecksPassed    = "pr.checks_passed"    // all checks of the newest commit of an open pull request ended, and none failed
 	HookPRConflict        = "pr.conflict"         // an open pull request can no longer be merged without solving conflicts
-
-	HookRolloutDone   = "rollout.done"   // a `kaji rollout` of this computer reached every node
-	HookRolloutFailed = "rollout.failed" // a `kaji rollout` of this computer was given up
 )
 
 // PullRequestEventTypes lists the events of the watched GitHub repositories (PullRequestEventsConfig).
-var PullRequestEventTypes = []string{HookPROpened, HookPRMerged, HookPRClosed, HookPRReviewRequested, HookPRChecksFailed, HookPRConflict}
-
-// RolloutEventTypes lists the events of `kaji rollout`.
-var RolloutEventTypes = []string{HookRolloutDone, HookRolloutFailed}
+var PullRequestEventTypes = []string{HookPROpened, HookPRMerged, HookPRClosed, HookPRReviewRequested, HookPRChecksFailed, HookPRChecksPassed, HookPRConflict}
 
 // EventWebhookTypes lists every event type of the outbound webhook.
-var EventWebhookTypes = slices.Concat([]string{HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookHostPressure}, PullRequestEventTypes, RolloutEventTypes)
+var EventWebhookTypes = slices.Concat([]string{HookSessionCreated, HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookSessionPhase, HookSessionProgress, HookSessionPermission, HookSessionArchived, HookHostPressure, HookHostGC}, PullRequestEventTypes, RolloutEventTypes, FleetEventTypes)
 
 // Session states of session.state events. Unlike the state buckets of the sidebar they do not depend on what the user has read.
 const (
 	HookStateRunning      = "running"
-	HookStateNeedsInput   = "needs_input"   // a permission or question waits for an answer
+	HookStateNeedsInput   = "needs_input"   // a permission or question waits for an answer, or the session stopped and said what it needs
 	HookStateWaiting      = "waiting"       // between turns, waiting for its subagents, other sessions, a lock or the time of a later message
 	HookStateWaitingInput = "waiting_input" // goes on only when someone says so: no message yet, a stopped goal, a limit it reached, a turn that was cut off, or a proposal
 	HookStateWaitingReset = "waiting_reset" // continues by itself when the account's usage limit resets
@@ -66,6 +63,8 @@ func SessionHookState(a SessionSnapshot) string {
 		return HookStateWaitingReset
 	case a.Status == SessionStatusError:
 		return HookStateFailed
+	case a.Status != SessionStatusClosed && a.Progress.NeedsSince() != nil:
+		return HookStateNeedsInput
 	case SessionWorking(a) || len(a.LaterMessages) > 0:
 		return HookStateWaiting
 	case waitsForInput(a):
@@ -162,6 +161,17 @@ func (c DaemonConfig) ArchiveFinishedDelay() (time.Duration, error) {
 	}
 }
 
+// SessionHookNeedsInputSince is since when a session in the state needs_input has waited; nil in the other states and when the time is not known.
+func SessionHookNeedsInputSince(a SessionSnapshot) *time.Time {
+	switch {
+	case SessionNeedsInput(a):
+		return SessionNeedsInputSince(a)
+	case SessionHookState(a) == HookStateNeedsInput:
+		return a.Progress.NeedsSince()
+	}
+	return nil
+}
+
 // EventWebhookConfig says where the daemon sends its events. An empty URL sends nothing.
 type EventWebhookConfig struct {
 	URL string `yaml:"url,omitempty"`
@@ -204,23 +214,44 @@ type HookEvent struct {
 	HostName string `json:"hostName,omitempty"`
 	// Sequence counts the events the sending daemon sent since it started; a gap means that events were lost, and a lower number that the daemon restarted.
 	Sequence int64 `json:"sequence"`
+	// Summary says the event in one plain line.
+	Summary string `json:"summary"`
 	// Session is set on every session event, and on the event of a pull request when the session it belongs to is known.
 	Session *HookSession `json:"session,omitempty"`
 	// Turn is set on session.started, session.finished and session.failed. A failure that the control center only learned from the state of a restarted host has none.
 	Turn *HookTurn `json:"turn,omitempty"`
 	// TaskKey is the task the session is registered for. Only the control center sets it.
 	TaskKey string `json:"taskKey,omitempty"`
-	// State and PreviousState are set on session.state, session.idle, session.question and session.stuck; PreviousState is empty for a new session.
+	// State is set on session.state, session.idle, session.progress, session.question and session.stuck, and PreviousState on the first two and on session.question; PreviousState is empty for a new session.
 	State         string `json:"state,omitempty"`
 	PreviousState string `json:"previousState,omitempty"`
 	// NeedsInputSince is when the oldest open request was made. It is set with the state needs_input.
 	NeedsInputSince *time.Time `json:"needsInputSince,omitempty"`
+	// Needs is what the session waits for, with the age of each. It is set with the state needs_input, on session.question and session.stuck, and on session.permission_requested, which has that request alone.
+	Needs []ControlNeed `json:"needs,omitempty"`
+	// PreviousPhase is the phase before the one in Progress, on session.phase.
+	PreviousPhase string `json:"previousPhase,omitempty"`
+	// Progress is what the session last said about its work. It is set with State when the session said anything.
+	Progress *SessionProgress `json:"progress,omitempty"`
+	// Stuck says why a session is stuck. It is set on session.stuck.
+	Stuck *ControlStuck `json:"stuck,omitempty"`
 	// Host is set on host.pressure.
 	Host *HookHost `json:"host,omitempty"`
+	// GC is set on host.gc.
+	GC *GCSummary `json:"gc,omitempty"`
 	// PullRequest is set on the pr events.
 	PullRequest *HookPullRequest `json:"pullRequest,omitempty"`
-	// Rollout is set on the rollout events.
+	// Rollout is set on the rollout events and on release.published.
 	Rollout *HookRollout `json:"rollout,omitempty"`
+	// Budget is set on cloud.budget, beside Cloud, which names the provider.
+	Budget *HookBudget `json:"budget,omitempty"`
+	// Each of these is set on the events that start with its name; Provider is on host.provider_lost and host.provider_ready.
+	Swarm     *HookSwarm     `json:"swarm,omitempty"`
+	Placement *HookPlacement `json:"placement,omitempty"`
+	Provider  *HookProvider  `json:"provider,omitempty"`
+	Cloud     *HookCloud     `json:"cloud,omitempty"`
+	Daemon    *HookDaemon    `json:"daemon,omitempty"`
+	Auth      *HookAuth      `json:"auth,omitempty"`
 	// Test says that nothing happened: somebody asked for a sample with `kaji control test`.
 	Test bool `json:"test,omitempty"`
 	// Error says why a host is offline, when known.
@@ -229,7 +260,14 @@ type HookEvent struct {
 	Digest *ControlDigest `json:"digest,omitempty"`
 }
 
-// HookSession identifies the session of an event. It carries no conversation text.
+// HookBudget is what the cloud nodes of a provider cost, in US dollars.
+type HookBudget struct {
+	SpentUSD  float64 `json:"spentUsd"`
+	HourlyUSD float64 `json:"hourlyUsd"`
+	DailyUSD  float64 `json:"dailyUsd"`
+}
+
+// HookSession identifies the session of an event. It carries no conversation text; what a session writes about its own work is in HookEvent.Progress.
 type HookSession struct {
 	ID          string `json:"id"`
 	Title       string `json:"title,omitempty"`
@@ -273,17 +311,6 @@ type HookHost struct {
 	// Pressure says what the machine is short of; nil at level none.
 	Pressure *HostPressure `json:"pressure,omitempty"`
 	Machine  MachineStatus `json:"machine"`
-}
-
-// HookRollout is a finished rollout of a build to the nodes of this computer.
-type HookRollout struct {
-	Commit     string    `json:"commit"`
-	Version    string    `json:"version,omitempty"`
-	Error      string    `json:"error,omitempty"`
-	StartedAt  time.Time `json:"startedAt"`
-	FinishedAt time.Time `json:"finishedAt"`
-	// Nodes are the nodes that were asked, in that order.
-	Nodes []HookRolloutNode `json:"nodes,omitempty"`
 }
 
 // HookRolloutNode says how a rollout went on one node.

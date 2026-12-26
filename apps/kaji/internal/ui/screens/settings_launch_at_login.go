@@ -8,14 +8,14 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// startsAtLogin reports whether this is an app a computer can start at login (tracked): neither a phone's nor a page in a browser.
-func startsAtLogin(cx *core.Scope) bool {
+// StartsAtLogin reports whether this is an app a computer can start at login (tracked): neither a phone's nor a page in a browser.
+func StartsAtLogin(cx *core.Scope) bool {
 	return cx.Env().Desktop() && cx.Env().OS() != core.OSWeb
 }
 
 // launchAtLoginRow has the system start Kaji as the user logs in. The switch shows what the system answers, asked again whenever the user comes back to the app, since the system's own settings hold the same switch and may keep an app off that asks. The app remembers nothing itself.
 func launchAtLoginRow(cx *core.Scope, app *state.AppState) core.Node {
-	if !startsAtLogin(cx) {
+	if !StartsAtLogin(cx) {
 		return nil
 	}
 	on := core.NewSignal(cx, false)
