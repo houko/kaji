@@ -383,14 +383,23 @@ go run ./apps/cli run --provider demo "Summarize this repository"
 
 ### Tests and releases
 
-**Every merge to `main` is released, and no test runs on GitHub before it.** Pull requests start no tests either; they only get a `conflict` label while they do not merge. Run the tests that cover your change before you merge, on your computer with the commands above or on GitHub:
+**A merge to `main` starts no tests and no release on GitHub.** Pull requests start no tests either; they only get a `conflict` label while they do not merge. Run the tests that cover your change before you merge, on your computer with the commands above or on GitHub:
 
 ```sh
 gh workflow run ci.yml --ref <branch>      # backend, CLI, Docker image and stage companion; on main also the desktop app
 gh workflow run site.yml --ref <branch>    # website; with -f deploy=true on main it is also deployed
 ```
 
-A merge starts `release-on-main.yml`, which tags the newest commit of `main` and starts `backend-release.yml` on the tag to build, sign, notarize and publish it. Releases are published one at a time and in order. When several merges arrive during a release, only the newest one waits and contains the others, so some tags have no release. Standalone daemons [replace themselves](#standalone-daemons) with the new version.
+New versions reach daemons in one of two ways, and somebody starts both:
+
+- **A local build** goes to your own computers with [`kaji rollout`](#rolling-out-merges-without-ci). It builds on your computer and can upload the build to a Cloudflare R2 bucket, from which the hosts download it. No GitHub workflow runs.
+- **A GitHub release** goes to everybody. Start it by hand:
+
+  ```sh
+  gh workflow run release-on-main.yml
+  ```
+
+  It tags the newest commit of `main` and starts `backend-release.yml` on the tag to build, sign, notarize and publish it. Releases are published one at a time and in order. Standalone daemons that run an official release [replace themselves](#standalone-daemons) with the new version.
 
 A release builds the `kaji-cli` commands for macOS and Linux. The repository variable `KAJI_DESKTOP_TARGETS` lists the desktop apps to build as well, and desktop apps then offer the new version:
 
@@ -401,6 +410,6 @@ gh variable delete KAJI_DESKTOP_TARGETS                               # none
 
 A desktop app that is not built keeps the installer of the release before, which is attached to the new release again, so downloads and the update check of installed apps go on working. The Windows command is built only together with the Windows app.
 
-When a release fails, nothing is published and all daemons stay as they are. Fix the cause with another merge, or run `gh workflow run release-on-main.yml` if a merge is not needed and the commit has no tag yet. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main`: daemons only move to higher versions.
+When a release fails, nothing is published and all daemons stay as they are. If the cause needs a fix, merge it and run `gh workflow run release-on-main.yml` again. To start a failed release of an existing tag again, use `gh run rerun <run> --failed`. To take back a bad release, revert it on `main` and release again: daemons only move to higher versions.
 
 A change that raises `MinProtocolVersion` shuts out the apps, tools and daemons of earlier releases, so it also needs a new MAJOR.MINOR.PATCH in `apps/kaji/nsgo.yaml`; the release is refused otherwise. Standalone daemons do not install such a release by themselves. Install it on all your devices together.
