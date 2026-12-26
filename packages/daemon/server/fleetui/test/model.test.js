@@ -21,7 +21,7 @@ function wellFormed(fleet) {
   const text = (v, what) => { assert.equal(typeof v, "string", what); assert.doesNotMatch(v, /undefined|null|NaN|Infinity|\[object/, what); };
   const maybeNumber = (v, what) => assert.ok(v === null || Number.isFinite(v), `${what}: ${v}`);
   assert.ok(Number.isFinite(fleet.collectedAt));
-  for (const [key, v] of Object.entries(fleet.summary)) key === "next" || key === "nextRoom" ? text(v, key) : key === "attention" ? v.forEach(name => text(name, key)) : assert.ok(Number.isFinite(v), key);
+  for (const [key, v] of Object.entries(fleet.summary)) key === "next" || key === "nextRoom" || key === "why" ? text(v, key) : key === "attention" ? v.forEach(name => text(name, key)) : assert.ok(Number.isFinite(v), key);
   for (const h of fleet.hosts) {
     for (const key of ["key", "name", "state", "stateLabel", "icon", "version", "uptime", "problem", "action", "error", "search"]) text(h[key], `${h.key}.${key}`);
     assert.equal(typeof h.attention, "boolean");
@@ -44,7 +44,7 @@ function wellFormed(fleet) {
 test("the fixture in every language", () => {
   for (const t of Object.values(words)) wellFormed(fleetModel(fixture, t));
   const { summary, hosts } = fleetModel(fixture, words.en);
-  assert.deepEqual(summary, { hosts: 8, online: 6, attention: ["macbook-pro", "macbook-air", "gpu-box", "blackmac"], running: 22, slots: 11, queued: 4, next: "oracle", nextRoom: "Room for about 3 more sessions" });
+  assert.deepEqual(summary, { hosts: 8, online: 6, attention: ["macbook-pro", "macbook-air", "gpu-box", "blackmac"], running: 22, slots: 9, queued: 4, next: "oracle", nextRoom: "Room for about 2 more sessions", why: fixture.why });
   assert.deepEqual(hosts.map(h => [h.name.slice(0, 10), h.state, h.attention, h.placement && `${h.placement.kind}: ${h.placement.detail}`]), [
     ["build-serv", "active", false, "ready: Limited by memory at 53%, limit 85%"],
     ["oracle", "active", false, "next: Limited by memory at 22%, limit 85%"],
@@ -210,6 +210,19 @@ test("the free slots count what the load leaves, not what the session limit allo
     [{ running: 2, queued: 9 }, 1, "Room for 1 more session", "Closest limit: 11 of 4 sessions running or queued"],
     [{ cpuPercent: null, memoryPercent: null, running: 0 }, 4, "Room for 4 more sessions", "Closest limit: 0 of 4 sessions running or queued"],
     [{ caps: {} }, null, "Takes automatic tasks", ""],
+  ]) {
+    const p = placed(over);
+    assert.deepEqual([p.slots, p.title, p.detail], [slots, title, detail]);
+  }
+});
+
+test("a daemon that counts its slots is taken at its word", () => {
+  const big = { cores: 20, caps: { ...caps, maxSessions: 20 }, running: 1 };
+  for (const [over, slots, title, detail] of [
+    [{ slots: 3 }, 3, "Room for 3 more sessions", "Closest limit: memory at 30%, limit 85%"],
+    [{ ...big, slots: 6, cpuPercent: 50 }, 6, "Room for about 6 more sessions", "Limited by CPU at 50%, limit 80%"],
+    [{ ...big, slots: 0, cpuPercent: 45, load1: 47 }, 0, "No free slots", "Limited by a load average of 47 on 20 cores"],
+    [{ ...big, slots: 1, diskFree: 13 * GB }, 1, "Room for about 1 more session", "Limited by 13 GB of disk free, of which 10 GB stay free"],
   ]) {
     const p = placed(over);
     assert.deepEqual([p.slots, p.title, p.detail], [slots, title, detail]);

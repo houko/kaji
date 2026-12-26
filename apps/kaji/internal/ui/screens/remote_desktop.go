@@ -553,6 +553,28 @@ func remoteScreen(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 	var pinchZoom float64
 	var pinchAnchor [2]float64
 	var wheel core.Point
+	pinchFrom := func(p core.Point) {
+		pinchZoom = zoom.GetUntracked()
+		x, y, _ := norm(p)
+		pinchAnchor = [2]float64{x, y}
+	}
+	// pinchTo zooms by scale since pinchFrom, with what was under its point now under p.
+	pinchTo := func(scale float64, p core.Point) {
+		zoom.Set(math.Max(remoteMinZoom, math.Min(remoteMaxZoom, pinchZoom*scale)))
+		w, h := shownSize(false)
+		offset.Set(clampOffset(core.Point{X: p.X - core.Points(pinchAnchor[0]*w), Y: p.Y - core.Points(pinchAnchor[1]*h)}))
+	}
+	// scrollBy scrolls what is under at so that it has followed the fingers by d in all: up shows what is further down.
+	scrollBy := func(at, d core.Point, line float64) {
+		lines := func(t, done core.Points) int { return int(-float64(t)/line) - int(done) }
+		dx, dy := lines(d.X, scrolled.X), lines(d.Y, scrolled.Y)
+		if dx == 0 && dy == 0 {
+			return
+		}
+		scrolled.X += core.Points(dx)
+		scrolled.Y += core.Points(dy)
+		send(protocol.RemoteInputScroll, at, func(in *protocol.RemoteDesktopInput) { in.DX, in.DY = dx, dy })
+	}
 
 	view := core.View{
 		TestID: "remote-desktop-screen",
@@ -564,14 +586,9 @@ func remoteScreen(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 		OnPinch: func(e core.GestureEvent) {
 			switch e.Phase {
 			case core.GestureBegan:
-				pinchZoom = zoom.GetUntracked()
-				x, y, _ := norm(e.Position)
-				pinchAnchor = [2]float64{x, y}
+				pinchFrom(e.Position)
 			case core.GestureChanged:
-				z := math.Max(remoteMinZoom, math.Min(remoteMaxZoom, pinchZoom*float64(e.Value)))
-				zoom.Set(z)
-				w, h := shownSize(false)
-				offset.Set(clampOffset(core.Point{X: e.Position.X - core.Points(pinchAnchor[0]*w), Y: e.Position.Y - core.Points(pinchAnchor[1]*h)}))
+				pinchTo(float64(e.Value), e.Position)
 			}
 		},
 		Children: []core.Node{
@@ -613,18 +630,55 @@ func remoteScreen(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 		view.OnLongPress = func(e core.PressEvent) {
 			send(protocol.RemoteInputClick, e.Position, func(in *protocol.RemoteDesktopInput) { in.Button, in.Clicks = protocol.RemoteButtonRight, 1 })
 		}
+		// Two fingers zoom or scroll, never both, so they are read from the touches rather than from a pinch.
+		view.OnPinch = nil
+		zooming := false
+		fingers := &remoteFingers{
+			zoom: func(scale float64, from, to core.Point) {
+				if !zooming {
+					zooming = true
+					pinchFrom(from)
+				}
+				pinchTo(scale, to)
+			},
+			// A zoomed picture shows less of the host, so the same way over it is a shorter one there.
+			scroll: func(from, d core.Point) { scrollBy(from, d, remoteTouchLine*zoom.GetUntracked()) },
+		}
+		// panning is whether the pan in progress is one finger's; holding whether it holds the button down.
+		var panning, holding bool
+		release := func(p core.Point) {
+			if holding {
+				holding = false
+				send(protocol.RemoteInputUp, p, func(in *protocol.RemoteDesktopInput) { in.Button = protocol.RemoteButtonLeft })
+			}
+		}
+		view.OnTouch = func(e core.TouchEvent) {
+			before := fingers.two()
+			fingers.handle(e)
+			if fingers.two() && !before {
+				zooming, panning, scrolled = false, false, core.Point{}
+				release(fingers.from)
+			}
+		}
 		view.OnPan = func(e core.PanEvent) {
+			if e.Phase == core.GestureBegan {
+				panning = !fingers.two()
+			}
+			if !panning {
+				return
+			}
 			start := core.Point{X: e.Position.X - e.Translation.X, Y: e.Position.Y - e.Translation.Y}
 			switch {
 			case rd.Drag.GetUntracked():
 				switch e.Phase {
 				case core.GestureBegan:
+					holding = true
 					send(protocol.RemoteInputDown, start, func(in *protocol.RemoteDesktopInput) { in.Button = protocol.RemoteButtonLeft })
 					send(protocol.RemoteInputMove, e.Position, nil)
 				case core.GestureChanged:
 					send(protocol.RemoteInputMove, e.Position, nil)
 				case core.GestureEnded, core.GestureCancelled:
-					send(protocol.RemoteInputUp, e.Position, func(in *protocol.RemoteDesktopInput) { in.Button = protocol.RemoteButtonLeft })
+					release(e.Position)
 				}
 			case zoom.GetUntracked() > remoteMinZoom:
 				// A zoomed picture moves under the finger.
@@ -637,13 +691,7 @@ func remoteScreen(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 				if e.Phase == core.GestureBegan {
 					panStart, scrolled = start, core.Point{}
 				}
-				lines := func(t, done core.Points) int { return int((-float64(t))/remoteTouchLine) - int(done) }
-				dx, dy := lines(e.Translation.X, scrolled.X), lines(e.Translation.Y, scrolled.Y)
-				if dx != 0 || dy != 0 {
-					scrolled.X += core.Points(dx)
-					scrolled.Y += core.Points(dy)
-					send(protocol.RemoteInputScroll, panStart, func(in *protocol.RemoteDesktopInput) { in.DX, in.DY = dx, dy })
-				}
+				scrollBy(panStart, e.Translation, remoteTouchLine)
 			}
 		}
 		return view

@@ -202,9 +202,9 @@ function createStat(cls, ...foot) {
  * @returns {{el: HTMLElement, update(summary: import("./model.js").Summary, t: object): void}}
  */
 export function createOverview() {
-  const work = el("span"), names = el("span", "names"), room = el("span");
+  const work = el("span"), names = el("span", "names"), room = el("span"), why = el("p", "foot why");
   const slots = createStat("slots", el("p", "foot", work)), hosts = createStat("hosts");
-  const attention = createStat("attention", el("p", "foot", names)), next = createStat("next", el("p", "foot", room));
+  const attention = createStat("attention", el("p", "foot", names)), next = createStat("next", el("p", "foot", room), why);
   const root = el("section", "overview", el("dl", "stats", slots.el, hosts.el, attention.el, next.el));
   return {
     el: root,
@@ -221,6 +221,7 @@ export function createOverview() {
       next.set(t.nextTask, s.next || t.nowhere);
       next.el.classList.toggle("nowhere", !s.next);
       text(room, s.nextRoom);
+      text(why, s.why);
       const value = next.el.querySelector("b");
       if (value.title !== value.textContent) value.title = value.textContent;
     },

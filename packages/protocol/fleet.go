@@ -52,6 +52,8 @@ type FleetNode struct {
 
 // FleetStatus lists every host a daemon knows, itself first.
 type FleetStatus struct {
-	Nodes       []FleetNode `json:"nodes"`
-	CollectedAt time.Time   `json:"collectedAt"`
+	Nodes []FleetNode `json:"nodes"`
+	// Why is PlacementStatus.Why.
+	Why         string    `json:"why,omitempty"`
+	CollectedAt time.Time `json:"collectedAt"`
 }

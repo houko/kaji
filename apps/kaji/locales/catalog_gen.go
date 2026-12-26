@@ -790,6 +790,7 @@ var Parameters = map[string][]string{
 	"PlacementTainted":                  {"taints"},
 	"PlacementUsed":                     {"percent"},
 	"PlacementSessions":                 {"running", "max_"},
+	"PlacementSlots":                    {"count"},
 	"PlacementQueued":                   {"count"},
 	"PlacementLimits":                   {"cpu", "memory", "disk"},
 	"NodeDrainTitle":                    {"pid", "host"},
@@ -1440,6 +1441,7 @@ type Translation struct {
 	PlacementTainted                  func(taints string) string
 	PlacementUsed                     func(percent string) string
 	PlacementSessions                 func(running string, max_ string) string
+	PlacementSlots                    func(count string) string
 	PlacementQueued                   func(count string) string
 	PlacementLimits                   func(cpu string, memory string, disk string) string
 	NodeDrainTitle                    func(pid string, host string) string
@@ -21957,6 +21959,7 @@ func init() {
 		i18n.MessageSpec{Key: "placementTainted", Params: []i18n.Param{{Name: "taints", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "placementUsed", Params: []i18n.Param{{Name: "percent", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "placementSessions", Params: []i18n.Param{{Name: "running", Kind: i18n.ParamString}, {Name: "max", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "placementSlots", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "placementQueued", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "placementLimits", Params: []i18n.Param{{Name: "cpu", Kind: i18n.ParamString}, {Name: "memory", Kind: i18n.ParamString}, {Name: "disk", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "nodeDrainTitle", Params: []i18n.Param{{Name: "pid", Kind: i18n.ParamString}, {Name: "host", Kind: i18n.ParamString}}},
@@ -23863,6 +23866,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PlacementSessions != nil {
 		s.PlacementSessions = t.PlacementSessions
+	}
+	if t.PlacementSlots != nil {
+		s.PlacementSlots = t.PlacementSlots
 	}
 	if t.PlacementQueued != nil {
 		s.PlacementQueued = t.PlacementQueued
@@ -84903,6 +84909,51 @@ func (msgs Messages) PlacementSessions(running string, max_ string) string {
 			return "セッション " + running + " / " + max_
 		case "zh-Hans":
 			return "会话 " + running + "/" + max_
+		}
+	}
+}
+
+// PlacementSlots says "Room for {count} more"
+// in the language the app shows under cx.
+func PlacementSlots(cx *core.Scope, count string) string { return For(cx).PlacementSlots(count) }
+
+// PlacementSlots is the package's PlacementSlots in the language of msgs.
+func (msgs Messages) PlacementSlots(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PlacementSlots(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "placementSlots", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].PlacementSlots; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "placementSlots", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].PlacementSlots; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Room for " + msgs.arg(count) + " more"
+		case "ja":
+			return "あと " + count + " 件実行可能"
+		case "zh-Hans":
+			return "还可运行 " + count + " 个"
 		}
 	}
 }

@@ -24,12 +24,18 @@ func TestControlCenterSetByDottedPath(t *testing.T) {
 		"control_center.events":          "[host.offline, session.question]",
 		"control_center.digest_interval": "30m",
 		"control_center.listen":          "0.0.0.0:6768",
+
+		"control_center.needs_input_after": "20m",
+		"control_center.pressure_after":    "0",
+		"control_center.pressure_level":    "warning",
+		"control_center.offline_after":     "1m",
+		"control_center.digest_unchanged":  "true",
 	} {
 		if _, err := mgr.SetConfigValue(path, ParseConfigScalar(raw)); err != nil {
 			t.Fatalf("set %s: %v", path, err)
 		}
 	}
-	for path, raw := range map[string]string{"control_center.events": "[control.digest]", "control_center.digest_interval": "1s"} {
+	for path, raw := range map[string]string{"control_center.events": "[control.digest]", "control_center.digest_interval": "1s", "control_center.needs_input_after": "1s", "control_center.pressure_level": "high"} {
 		if _, err := mgr.SetConfigValue(path, ParseConfigScalar(raw)); err == nil {
 			t.Errorf("%s = %s was accepted", path, raw)
 		}
@@ -51,6 +57,9 @@ func TestControlCenterSetByDottedPath(t *testing.T) {
 	got := reopened.Config().ControlCenter
 	if !got.Enabled || got.Listen != "0.0.0.0:6768" || got.WebhookURL != "http://127.0.0.1:9000/muse" || got.Secret != "s3cret" || !slices.Equal(got.Events, []string{protocol.HookHostOffline, protocol.HookSessionQuestion}) {
 		t.Errorf("control center = %+v", got)
+	}
+	if got.NeedsInputAfter != "20m" || got.PressureAfter != "0" || got.PressureLevel != protocol.PressureWarning || got.OfflineAfter != "1m" || !got.DigestUnchanged {
+		t.Errorf("thresholds = %+v", got)
 	}
 	if d, err := got.Digest(); err != nil || d != 30*time.Minute {
 		t.Errorf("digest interval = %s, %v", d, err)

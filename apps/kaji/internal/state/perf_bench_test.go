@@ -1,7 +1,12 @@
 package state
 
 import (
+	"crypto/sha1"
+	"encoding/hex"
 	"fmt"
+	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1105,5 +1110,320 @@ func TestPass6StateParity(t *testing.T) {
 	shown := FreezeLayout(fresh, frozen)
 	if pending := PendingWhileFrozen(fresh, shown); pending != 2 {
 		t.Fatalf("PendingWhileFrozen = %d, want 2", pending)
+	}
+}
+
+func BenchmarkRemoteHosts_20Hosts(b *testing.B) {
+	s, _ := newBenchAppState(b)
+	remotes := make(map[string]RemoteHost, 20)
+	for i := range 20 {
+		id := fmt.Sprintf("host-%02d", i)
+		remotes[id] = RemoteHost{
+			ID:       id,
+			Name:     fmt.Sprintf("BuildHost-%02d", 20-i),
+			ServerID: fmt.Sprintf("srv-%02d", i%15),
+			Hub:      i%3 == 0,
+			Status:   RemoteOnline,
+		}
+	}
+	s.RemoteSessions.Set(remotes)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		list := s.RemoteHosts()
+		if len(list) == 0 {
+			b.Fatal("expected remote hosts")
+		}
+	}
+}
+
+func BenchmarkControlStateHotReads_200WS_500Sessions(b *testing.B) {
+	s, _ := newBenchAppState(b)
+	_, workspaces, sessions := makeBenchFleet(10, 200, 500)
+	s.CompactLayout.Set(true)
+	s.Workspaces.Set(workspaces)
+	s.Sessions.Set(sessions)
+	s.SelectedWorkspaceID.Set("ws-150")
+	// Warm the Rows memo once.
+	rows := s.Control.Rows.Get()
+	if len(rows) == 0 {
+		b.Fatal("expected control rows")
+	}
+	targetKey := rows[len(rows)/2].Key
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if _, ok := s.Control.Current(); !ok {
+			b.Fatal("expected current")
+		}
+		_ = s.Control.Requests()
+		_ = s.Control.Waiting()
+		_ = s.Control.WaitingElsewhere()
+		if _, ok := s.Control.Row(targetKey); !ok {
+			b.Fatal("expected row")
+		}
+	}
+}
+
+func BenchmarkTranslationsText_NoTranslations(b *testing.B) {
+	s, _ := newBenchAppState(b)
+	msg := "Here is the streaming assistant reply with markdown and details."
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if s.Translations.Text("se-0", "item-123", msg) != msg {
+			b.Fatal("unexpected text")
+		}
+		if s.Translations.Running("se-0", "item-123", msg) || s.Translations.Shown("se-0", "item-123", msg) {
+			b.Fatal("unexpected translation state")
+		}
+	}
+}
+
+func BenchmarkDiffFileFingerprint_64KB(b *testing.B) {
+	s, _ := newBenchAppState(b)
+	body := strings.Repeat("func processRequest(ctx context.Context, id string) error { return nil }\n", 900)
+	f := protocol.CheckoutDiffFile{
+		Path:       "pkg/handler/server.go",
+		Status:     "modified",
+		NewContent: body,
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		fp := DiffFileFingerprint(f)
+		if len(fp) != 40 {
+			b.Fatalf("fp len = %d", len(fp))
+		}
+		if s.DiffReview.Viewed("ws-0", f) || s.DiffReview.Collapsed("ws-0", f) {
+			b.Fatal("unexpected viewed/collapsed")
+		}
+	}
+}
+
+func BenchmarkNodesListAndAppendReading_30Nodes(b *testing.B) {
+	s, _ := newBenchAppState(b)
+	hosts := make([]HostEntry, 30)
+	remotes := make(map[string]RemoteHost, 30)
+	for i := range 30 {
+		id := fmt.Sprintf("h-%02d", i)
+		hosts[i] = HostEntry{ID: id, Name: fmt.Sprintf("Node-%02d", i), URL: fmt.Sprintf("ws://192.168.1.%d:6767/ws", 10+i)}
+		remotes[id] = RemoteHost{ID: id, Name: hosts[i].Name, ServerID: fmt.Sprintf("srv-%02d", i), Status: RemoteOnline}
+	}
+	s.Hosts.Set(hosts)
+	s.RemoteSessions.Set(remotes)
+	readings := make([]float64, NodeHistory)
+	for i := range readings {
+		readings[i] = float64(i)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		nodes := s.Nodes.List()
+		if len(nodes) != 30 {
+			b.Fatalf("nodes = %d", len(nodes))
+		}
+		readings = appendReading(readings, float64(i%100))
+	}
+}
+
+func BenchmarkSideChatsOf_500Sessions(b *testing.B) {
+	s, _ := newBenchAppState(b)
+	_, workspaces, sessions := makeBenchFleet(10, 200, 500)
+	s.Workspaces.Set(workspaces)
+	s.Sessions.Set(sessions)
+	s.SideChatID.Set("se-250")
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		_ = s.SideChatsOf("se-0")
+		if s.SideChat() == nil {
+			b.Fatal("expected side chat")
+		}
+	}
+}
+
+func BenchmarkHomeSections_200WS(b *testing.B) {
+	_, workspaces, sessions := makeBenchFleet(10, 200, 500)
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	ranked := RankWorkspaces(workspaces, sessions, now)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		secs := HomeSections(ranked)
+		if len(secs) == 0 {
+			b.Fatal("expected sections")
+		}
+	}
+}
+
+func BenchmarkReadableHostNameAndOnLAN(b *testing.B) {
+	hosts := []HostEntry{
+		{ID: "h1", Name: "Studio", URL: "ws://192.168.1.20:6767/ws"},
+		{ID: "h2", Name: "a1b2c3d4e5f6", URL: "ws://mac-mini.local:6767/ws"},
+		{ID: "h3", Name: "", URL: "wss://box.example.com:8443/ws"},
+		{ID: "h4", Name: "Workstation", URL: "ws://10.0.0.5:6767/ws"},
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		lan := 0
+		for i := range hosts {
+			if ReadableHostName(hosts[i].Name, hosts[i].URL) == "" {
+				b.Fatal("empty name")
+			}
+			if hosts[i].OnLAN() {
+				lan++
+			}
+		}
+		if lan != 3 {
+			b.Fatalf("lan = %d", lan)
+		}
+	}
+}
+
+func BenchmarkGroupResourceUsage_200WS(b *testing.B) {
+	projects, workspaces, _ := makeBenchFleet(20, 200, 0)
+	usage := make([]protocol.ResourceUsage, 100)
+	for i := range usage {
+		usage[i] = protocol.ResourceUsage{
+			ID:          fmt.Sprintf("proc-%03d", i),
+			WorkspaceID: workspaces[i%len(workspaces)].ID,
+			Name:        fmt.Sprintf("worker-%03d", i),
+			MemoryBytes: uint64(100+i) << 20,
+			CPUPercent:  float64(i % 80),
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		groups := GroupResourceUsage(usage, workspaces, projects, ResourceSortMemory)
+		if len(groups) == 0 {
+			b.Fatal("expected groups")
+		}
+	}
+}
+
+func TestPass7StateParity(t *testing.T) {
+	// 1. URLHost parity vs url.Parse across valid, IPv6, userinfo, percent-escaped, empty-port, and invalid URLs.
+	rawURLs := []string{
+		"",
+		"ws://192.168.1.20:6767/ws",
+		"ws://[::1]:6767/ws",
+		"ws://[::1]/ws",
+		"wss://box.example.com:8443/ws?a=1#frag",
+		"anytls://edge.example.com:443?daemon=10.0.0.1:6767",
+		"http://host:/path",
+		"http://user:pass@host.example.com:8080/a",
+		"http://[fe80::1%25en0]:8080/path",
+		"http://host.example.com/with%20space",
+		"http://host:notaport/x",
+		"http://host:80:90/x",
+		"http://[bad",
+		"://missing-scheme",
+		"plain-host-without-scheme",
+		"http://bad\x00host",
+	}
+	for _, raw := range rawURLs {
+		gotHost, gotHostname, gotOK := URLHost(raw)
+		u, err := url.Parse(raw)
+		wantOK := err == nil
+		if gotOK != wantOK {
+			t.Errorf("URLHost(%q) ok=%v, want %v (err=%v)", raw, gotOK, wantOK, err)
+			continue
+		}
+		if wantOK && (gotHost != u.Host || gotHostname != u.Hostname()) {
+			t.Errorf("URLHost(%q) = (%q, %q), want (%q, %q)", raw, gotHost, gotHostname, u.Host, u.Hostname())
+		}
+	}
+
+	// 2. isContainerID parity vs regexp.
+	re := regexp.MustCompile(`^[0-9a-f]{12}$`)
+	for _, name := range []string{"", "a1b2c3d4e5f6", "0123456789ab", "A1b2c3d4e5f6", "a1b2c3d4e5f", "a1b2c3d4e5f67", "g1b2c3d4e5f6", "studio-mac"} {
+		if got, want := isContainerID(name), re.MatchString(name); got != want {
+			t.Errorf("isContainerID(%q) = %v, want %v", name, got, want)
+		}
+	}
+
+	// 3. DiffFileFingerprint parity vs reference sha1.Sum.
+	refSHA1 := func(s string) string {
+		sum := sha1.Sum([]byte(s))
+		return hex.EncodeToString(sum[:])
+	}
+	for _, f := range []protocol.CheckoutDiffFile{
+		{Path: "a.go", Status: "modified", NewContent: "package main\nfunc main() {}\n"},
+		{Path: "empty.go", Status: "added", NewContent: ""},
+		{Path: "del.go", Status: "deleted", OldContent: "old body\n"},
+		{Path: "bin.png", Status: "untracked", Binary: true, Additions: 3, Deletions: 1, Patch: "@@ -1 +1 @@"},
+		{Path: "blob.go", Status: "modified", NewBlob: "abc123"},
+		{Path: "delblob.go", Status: "deleted", OldBlob: "def456"},
+	} {
+		var want string
+		switch {
+		case f.NewBlob != "":
+			want = f.NewBlob
+		case f.NewContent != "" || (f.Patch == "" && f.Status != "deleted" && !f.Binary && !f.TooLarge && !f.Deferred):
+			want = refSHA1("blob " + strconv.Itoa(len(f.NewContent)) + "\x00" + f.NewContent)
+		case f.Status == "deleted" && f.OldBlob != "":
+			want = "deleted " + f.OldBlob
+		case f.Status == "deleted" && f.OldContent != "":
+			want = "deleted " + refSHA1("blob "+strconv.Itoa(len(f.OldContent))+"\x00"+f.OldContent)
+		default:
+			st := f.Status
+			if st == "untracked" {
+				st = "added"
+			}
+			want = refSHA1(st + "\x00" + strconv.Itoa(f.Additions) + "\x00" + strconv.Itoa(f.Deletions) + "\x00" + f.Patch)
+		}
+		if got := DiffFileFingerprint(f); got != want {
+			t.Errorf("DiffFileFingerprint(%s) = %q, want %q", f.Path, got, want)
+		}
+	}
+
+	// 4. appendReading keeps capacity <= NodeHistory and preserves oldest-first order.
+	var readings []float64
+	for i := 1; i <= NodeHistory+10; i++ {
+		readings = appendReading(readings, float64(i))
+	}
+	if len(readings) != NodeHistory || readings[0] != 11 || readings[NodeHistory-1] != float64(NodeHistory+10) {
+		t.Fatalf("appendReading = len %d [%v..%v]", len(readings), readings[0], readings[len(readings)-1])
+	}
+
+	// 5. HoldControl preserves prev order and appends new rows stably.
+	prev := []ControlRow{{Key: "b"}, {Key: "a"}}
+	next := []ControlRow{{Key: "c"}, {Key: "a"}, {Key: "d"}, {Key: "b"}}
+	held := HoldControl(prev, next)
+	if len(held) != 4 || held[0].Key != "b" || held[1].Key != "a" || held[2].Key != "c" || held[3].Key != "d" {
+		t.Fatalf("HoldControl order = %v,%v,%v,%v", held[0].Key, held[1].Key, held[2].Key, held[3].Key)
+	}
+
+	// 6. ControlState indexed lookups, SideChatsOf, ChildSessionsOf, ProjectName, RemoteHosts memo.
+	cx := core.NewRoot(core.RootOptions{Post: func(func()) {}})
+	t.Cleanup(cx.Dispose)
+	s := NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1/ws", SkipFirstRun: true})
+	s.CompactLayout.Set(true)
+	s.Projects.Set([]protocol.Project{{ID: "p1", Name: "Alpha"}, {ID: "p2", Name: "Beta"}})
+	s.Workspaces.Set([]protocol.Workspace{{ID: "w1", ProjectID: "p1", Title: "One"}, {ID: "w2", ProjectID: "p2", Title: "Two"}})
+	s.Sessions.Set([]protocol.SessionSnapshot{
+		{ID: "s1", WorkspaceID: "w1", Title: "Main"},
+		{ID: "s2", WorkspaceID: "w1", ParentSessionID: "s1", Title: "Child"},
+		{ID: "s3", WorkspaceID: "w1", SideChatOf: "s1", Title: "Side"},
+		{ID: "s4", WorkspaceID: "w2", Title: "Main 2"},
+	})
+	s.SelectedWorkspaceID.Set("w1")
+	if got := s.ProjectName("p2"); got != "Beta" {
+		t.Fatalf("ProjectName(p2) = %q", got)
+	}
+	if kids := s.ChildSessionsOf("s1"); len(kids) != 1 || kids[0].ID != "s2" {
+		t.Fatalf("ChildSessionsOf(s1) = %+v", kids)
+	}
+	if sides := s.SideChatsOf("s1"); len(sides) != 1 || sides[0].ID != "s3" {
+		t.Fatalf("SideChatsOf(s1) = %+v", sides)
+	}
+	if cur, ok := s.Control.Current(); !ok || cur.Workspace.ID != "w1" {
+		t.Fatalf("Control.Current() = (%+v, %v)", cur, ok)
+	}
+	if row, ok := s.Control.MainWorkspaceRow("w2"); !ok || row.Workspace.ID != "w2" {
+		t.Fatalf("Control.MainWorkspaceRow(w2) = (%+v, %v)", row, ok)
 	}
 }

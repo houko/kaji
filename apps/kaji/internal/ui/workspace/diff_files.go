@@ -166,10 +166,7 @@ func diffScopeSelect(cx *core.Scope, app *state.AppState, refresh func()) core.N
 			}
 			colors := ui.ColorsOf(cx)
 			for _, t := range app.DiffReview.Turns.Get() {
-				prompt := t.Prompt
-				if r := []rune(prompt); len(r) > 40 {
-					prompt = string(r[:40]) + "…"
-				}
+				prompt := clipEllipsis(t.Prompt, 40)
 				opts = append(opts, ui.Option[string]{
 					Value:    diffScopeTurnPrefix + t.TurnID,
 					Label:    locales.DiffTurnOption(cx, strconv.Itoa(t.Number), prompt),

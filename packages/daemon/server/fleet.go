@@ -86,10 +86,11 @@ func (d *Daemon) collectFleetStatus() protocol.FleetStatus {
 		}
 	}
 	// The answer is for everyone who waits, so it does not end with the request that asked first. The placer bounds its own questions.
-	placed := d.conn.placer.Status(context.Background()).Hosts
+	status := d.placementStatus(context.Background())
+	placed := status.Hosts
 	ctx, cancel := context.WithTimeout(context.Background(), fleetTimeout)
 	defer cancel()
-	st := protocol.FleetStatus{Nodes: make([]protocol.FleetNode, len(placed))}
+	st := protocol.FleetStatus{Nodes: make([]protocol.FleetNode, len(placed)), Why: status.Why}
 	var wg sync.WaitGroup
 	for i, p := range placed {
 		wg.Go(func() {

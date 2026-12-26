@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -605,7 +606,7 @@ func (t *phoneThread) work(cx *core.Scope, item func() chatview.PhoneEntry) core
 		}
 	}
 	return core.Show{When: func() bool { return item().Live }, Then: func(cx *core.Scope) core.Node {
-		call := core.NewMemoFunc(cx, func() protocol.TimelineRow { r, _ := chatview.CurrentCall(item().Steps); return r }, nil).Get
+		call := core.NewMemoFunc(cx, func() protocol.TimelineRow { r, _ := chatview.CurrentCall(item().Steps); return r }, equalTimelineRow).Get
 		title := func() string {
 			if d := call().Item.Detail; d != nil && toolSummary(d) != "" {
 				return oneLine(toolSummary(d))
@@ -721,7 +722,7 @@ func (t *phoneThread) rules(cx *core.Scope) core.Node {
 	return core.Show{When: func() bool { return count() > 0 || hasBrief(t.app, t.sessionID()) }, Then: func(cx *core.Scope) core.Node {
 		return threadLine{TestID: "task-basis", Icon: lucide.BookOpen, Tint: t.colors.Muted, Text: func() string { return locales.TaskRuleBasis(cx) }, Value: func() string {
 			if n := count(); n > 0 {
-				return fmt.Sprint(n)
+				return strconv.Itoa(n)
 			}
 			return ""
 		},
@@ -782,7 +783,7 @@ func phoneWorkLabel(cx *core.Scope, s chatview.Summary) string {
 		say func(*core.Scope, int) string
 	}
 	edited, ran, read := count{s.EditedFiles, locales.PhThreadEdited}, count{s.Commands, locales.PhThreadRan}, count{s.ReadFiles, locales.PhThreadRead}
-	counts := []count{edited, ran, read, {s.Searches, locales.PhThreadSearched}, {s.OtherTools, locales.PhThreadUsed}}
+	counts := [5]count{edited, ran, read, {s.Searches, locales.PhThreadSearched}, {s.OtherTools, locales.PhThreadUsed}}
 	if edited.n == 0 {
 		counts[1], counts[2] = read, ran
 	}
@@ -790,14 +791,16 @@ func phoneWorkLabel(cx *core.Scope, s chatview.Summary) string {
 	if s.Failed > 0 {
 		most = 1
 	}
-	var parts []string
+	var parts [2]string
+	nParts := 0
 	for _, c := range counts {
-		if c.n > 0 && len(parts) < most {
-			parts = append(parts, c.say(cx, c.n))
+		if c.n > 0 && nParts < most {
+			parts[nParts] = c.say(cx, c.n)
+			nParts++
 		}
 	}
 	text := locales.PhThreadThought(cx)
-	switch len(parts) {
+	switch nParts {
 	case 1:
 		text = parts[0]
 	case 2:
@@ -826,7 +829,7 @@ func phoneWhen(cx *core.Scope, at time.Time) string {
 		return locales.PhThreadYesterday(cx, phoneClock(at))
 	}
 	at = at.Local()
-	return locales.InboxWakeDate(cx, fmt.Sprint(int(at.Month())), fmt.Sprint(at.Day()), phoneClock(at))
+	return locales.InboxWakeDate(cx, strconv.Itoa(int(at.Month())), strconv.Itoa(at.Day()), phoneClock(at))
 }
 
 // daysAgo counts the midnights between at and now.
@@ -842,15 +845,69 @@ func phoneSpan(cx *core.Scope, d time.Duration) string {
 	case d <= 0:
 		return ""
 	case d < time.Minute:
-		return locales.PhThreadSeconds(cx, fmt.Sprint(int(d/time.Second)))
+		return locales.PhThreadSeconds(cx, strconv.Itoa(int(d/time.Second)))
 	case d < time.Hour:
-		return locales.PhThreadMinutes(cx, fmt.Sprint(max(1, int(d.Round(time.Minute)/time.Minute))))
+		return locales.PhThreadMinutes(cx, strconv.Itoa(max(1, int(d.Round(time.Minute)/time.Minute))))
 	}
-	return locales.PhThreadHours(cx, fmt.Sprint(int(d/time.Hour)), fmt.Sprint(int(d%time.Hour/time.Minute)))
+	return locales.PhThreadHours(cx, strconv.Itoa(int(d/time.Hour)), strconv.Itoa(int(d%time.Hour/time.Minute)))
 }
 
 // oneLine folds a command's lines into one.
-func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+func oneLine(s string) string {
+	if s == "" {
+		return ""
+	}
+	// Fast path: already clean ASCII single-spaced single line with no leading/trailing space.
+	clean := true
+	prevSpace := false
+	for i := 0; i < len(s); i++ {
+		b := s[i]
+		if b >= 0x80 {
+			return strings.Join(strings.Fields(s), " ")
+		}
+		if b == ' ' {
+			if i == 0 || i == len(s)-1 || prevSpace {
+				clean = false
+			}
+			prevSpace = true
+		} else if b <= ' ' {
+			clean = false
+			prevSpace = true
+		} else {
+			prevSpace = false
+		}
+	}
+	if clean {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	inField := false
+	wrote := false
+	start := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] <= ' ' {
+			if inField {
+				if wrote {
+					b.WriteByte(' ')
+				}
+				b.WriteString(s[start:i])
+				wrote = true
+				inField = false
+			}
+		} else if !inField {
+			start = i
+			inField = true
+		}
+	}
+	if inField {
+		if wrote {
+			b.WriteByte(' ')
+		}
+		b.WriteString(s[start:])
+	}
+	return b.String()
+}
 
 // lastOf is the last line of s with something in it.
 func lastOf(s string) string {

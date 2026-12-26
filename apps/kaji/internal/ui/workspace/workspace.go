@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"maps"
 	"slices"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -143,11 +144,11 @@ func (v View) Render(cx *core.Scope) core.Node {
 							wsTitles := core.NewMemoFunc(cx, func() map[string]string {
 								ws := app.Workspaces.Get()
 								m := make(map[string]string, len(ws))
-								for _, w := range ws {
-									m[w.ID] = w.Title
+								for i := range ws {
+									m[ws[i].ID] = ws[i].Title
 								}
 								return m
-							}, nil)
+							}, maps.Equal)
 							isActiveTab := core.NewSelector(cx, app.SelectedWorkspaceID.Get)
 							return core.Scroll{
 								Horizontal: true,

@@ -23,27 +23,36 @@ func (s *AppState) SideChatsOf(parentID string) []protocol.SessionSnapshot {
 		return nil
 	}
 	var out []protocol.SessionSnapshot
-	for _, a := range s.Sessions.Get() {
-		if a.SideChatOf == parentID && !a.Archived {
-			out = append(out, a)
+	if s.sessionTree != nil {
+		ix := s.sessionTree.Get()
+		sp, ok := ix.sideChatSpan[parentID]
+		if !ok {
+			return nil
+		}
+		for idx := sp.head; idx >= 0; idx = ix.sideChatNext[idx] {
+			a := &ix.sessions[idx]
+			if !a.Archived {
+				out = append(out, *a)
+			}
+		}
+	} else {
+		sessions := s.Sessions.Get()
+		for i := range sessions {
+			a := &sessions[i]
+			if a.SideChatOf == parentID && !a.Archived {
+				out = append(out, *a)
+			}
 		}
 	}
-	slices.SortStableFunc(out, func(a, b protocol.SessionSnapshot) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	if len(out) > 1 {
+		slices.SortStableFunc(out, func(a, b protocol.SessionSnapshot) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	}
 	return out
 }
 
 // SideChat returns the side chat the side pane shows, or nil (tracked).
 func (s *AppState) SideChat() *protocol.SessionSnapshot {
-	id := s.SideChatID.Get()
-	if id == "" {
-		return nil
-	}
-	for _, a := range s.Sessions.Get() {
-		if a.ID == id {
-			return &a
-		}
-	}
-	return nil
+	return s.Session(s.SideChatID.Get())
 }
 
 // sideChatParent is the session a side chat started from the composer on screen goes beside: the selected session, or the parent of a side chat opened in the main view.
