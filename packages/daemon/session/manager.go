@@ -599,7 +599,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		la.mu.Unlock()
 		return snap, nil
 	}
-	if m.swarmGoOnStale(req.SessionID, userMessageID, src) {
+	if m.swarmGoOnStale(req.SessionID, userMessageID, src, queued) {
 		snap := la.snap
 		la.mu.Unlock()
 		return snap, nil

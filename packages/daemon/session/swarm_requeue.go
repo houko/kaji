@@ -89,10 +89,13 @@ func (m *Manager) swarmTurnBegan(sessionID string) {
 	}
 }
 
-// swarmGoOnStale reports whether the message messageID lets a worker go on that somebody else already gave work, or that is not to go on any more. The caller holds the session's lock.
-func (m *Manager) swarmGoOnStale(sessionID, messageID string, src *protocol.SessionMessageSource) bool {
+// swarmGoOnStale reports whether the message messageID lets a worker go on that somebody else already gave work, or that is not to go on any more. The task of a message that waited in the session's queue counts as at work since then. The caller holds the session's lock.
+func (m *Manager) swarmGoOnStale(sessionID, messageID string, src *protocol.SessionMessageSource, queued bool) bool {
 	return src != nil && strings.HasPrefix(messageID, swarmGoOnPrefix) && !slices.ContainsFunc(m.subsForChild(sessionID), func(s store.FinishSubscription) bool {
-		return s.Queued != nil && s.Queued.Resume && s.Queued.Starting
+		if s.Queued == nil {
+			return queued && !s.Done && s.Task != nil
+		}
+		return s.Queued.Resume && s.Queued.Starting
 	})
 }
 
