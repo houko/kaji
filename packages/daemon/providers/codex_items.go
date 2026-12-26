@@ -150,6 +150,7 @@ func codexToolItem(item map[string]any) (name string, status protocol.ToolCallSt
 				detail.Output = strings.Join(files, "\n")
 			}
 		}
+		detail.OldString, detail.NewString = joinEditParts(codexEditParts(item))
 	case "mcptoolcall", "mcp_tool_call":
 		name = "mcp__" + firstString(item, "server") + "__" + firstString(item, "tool")
 		input, _ := item["arguments"].(map[string]any)

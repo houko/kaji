@@ -95,8 +95,8 @@ func FirstRunReadOnlyDevice(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		return fixture.Root(cx, state.BootOptions{})
 	}, nsgotest.Idiom(core.IdiomDesktop), nsgotest.Size(1280, 820), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
-	app.WaitFor("id:campus-add-host", 5*time.Second)
-	app.Press("id:campus-add-host")
+	fixture.OpenJournal(app)
+	fixture.OpenFromMore(app, "nav-more-add-host")
 	fixture.PairLimitedDevice(t, app, d, "Viewer computer", fixture.StudioReaderPermissions)
 	app.WaitFor("id:onboarding-dialog >> id:onboarding-languages", 10*time.Second)
 	// An owner's wizard on this host has six steps with the company second (FirstRunCompany).

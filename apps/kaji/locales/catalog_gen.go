@@ -301,6 +301,9 @@ var Parameters = map[string][]string{
 	"ContentSearchSummaryTruncated":     {"results", "files"},
 	"QuestionRemoveAttachment":          {"name"},
 	"QuestionAttachmentLimit":           {"count"},
+	"RewindFilesChange":                 {"count"},
+	"RewindFilesKept":                   {"count"},
+	"RewindFilesMore":                   {"count"},
 	"ComposerHandedOff":                 {"provider"},
 	"ComposerModeSet":                   {"mode"},
 	"SlashCommandRan":                   {"command"},
@@ -481,6 +484,8 @@ var Parameters = map[string][]string{
 	"SchedulesDeferredDaemonRestart":    {"time_"},
 	"SchedulesEveryInterval":            {"interval"},
 	"DaemonRunning":                     {"pid"},
+	"SettingsProxyWorks":                {"host", "ms"},
+	"SettingsProxyWorksFrom":            {"host", "ms", "exit"},
 	"DaemonKeepAwakeFailed":             {"reason"},
 	"DaemonBusyTurns":                   {"count"},
 	"DaemonBusySchedules":               {"count"},
@@ -650,6 +655,7 @@ var Parameters = map[string][]string{
 	"BotsChatConnecting":                {"service"},
 	"BotsConnectorRefused":              {"name"},
 	"BotsChatTokenRefused":              {"service"},
+	"BotsChatAppRefused":                {"service"},
 	"BotsDeleteTitle":                   {"name"},
 	"BotsGroupClearDetail":              {"name"},
 	"DirSyncDone":                       {"copied", "updated"},
@@ -971,6 +977,9 @@ type Translation struct {
 	ContentSearchSummaryTruncated     func(results int, files int) string
 	QuestionRemoveAttachment          func(name string) string
 	QuestionAttachmentLimit           func(count string) string
+	RewindFilesChange                 func(count int) string
+	RewindFilesKept                   func(count int) string
+	RewindFilesMore                   func(count string) string
 	ComposerHandedOff                 func(provider string) string
 	ComposerModeSet                   func(mode string) string
 	SlashCommandRan                   func(command string) string
@@ -1151,6 +1160,8 @@ type Translation struct {
 	SchedulesDeferredDaemonRestart    func(time_ string) string
 	SchedulesEveryInterval            func(interval string) string
 	DaemonRunning                     func(pid string) string
+	SettingsProxyWorks                func(host string, ms string) string
+	SettingsProxyWorksFrom            func(host string, ms string, exit string) string
 	DaemonKeepAwakeFailed             func(reason string) string
 	DaemonBusyTurns                   func(count int) string
 	DaemonBusySchedules               func(count int) string
@@ -1320,6 +1331,7 @@ type Translation struct {
 	BotsChatConnecting                func(service string) string
 	BotsConnectorRefused              func(name string) string
 	BotsChatTokenRefused              func(service string) string
+	BotsChatAppRefused                func(service string) string
 	BotsDeleteTitle                   func(name string) string
 	BotsGroupClearDetail              func(name string) string
 	DirSyncDone                       func(copied string, updated string) string
@@ -2134,6 +2146,10 @@ const (
 	textRewindModeFiles
 	textRewindModeBoth
 	textRewindConfirmBtn
+	textRewindFilesNone
+	textRewindFileRestored
+	textRewindFilesNoCheckpoint
+	textRewindFilesInsideTurn
 	textRewindDoneConversation
 	textRewindDoneFiles
 	textRewindDoneBoth
@@ -2717,6 +2733,7 @@ const (
 	textMcpNeedsSignIn
 	textMcpSigningIn
 	textMcpTesting
+	textMcpTools
 	textMcpFind
 	textMcpFindPlaceholder
 	textMcpFindSource
@@ -3431,6 +3448,7 @@ const (
 	textSettingsProxyDetail
 	textSettingsProxyPasswordSaved
 	textSettingsProxyBypass
+	textSettingsProxyConnection
 	textSettingsHostPressure
 	textSettingsHostPressureDetail
 	textDaemonManageBuiltIn
@@ -4093,6 +4111,8 @@ const (
 	textBotsDiscordToken
 	textBotsChatTarget
 	textBotsConnectorAllow
+	textBotsFeishuNeeds
+	textBotsDingtalkNeeds
 	textBotsChatTaken
 	textBotsAccessPrincipalPlaceholder
 	textBotsAccessNamePlaceholder
@@ -4235,6 +4255,8 @@ const (
 	textEventShowMessage
 	textChatJumpToLatest
 	textChatUnreadLine
+	textChatDayToday
+	textChatDayYesterday
 	textMessageCopied
 	textMessageEdit
 	textMessageResend
@@ -6168,6 +6190,10 @@ var keyOfText = [numTexts]string{
 	"rewindModeFiles",
 	"rewindModeBoth",
 	"rewindConfirmBtn",
+	"rewindFilesNone",
+	"rewindFileRestored",
+	"rewindFilesNoCheckpoint",
+	"rewindFilesInsideTurn",
 	"rewindDoneConversation",
 	"rewindDoneFiles",
 	"rewindDoneBoth",
@@ -6751,6 +6777,7 @@ var keyOfText = [numTexts]string{
 	"mcpNeedsSignIn",
 	"mcpSigningIn",
 	"mcpTesting",
+	"mcpTools",
 	"mcpFind",
 	"mcpFindPlaceholder",
 	"mcpFindSource",
@@ -7465,6 +7492,7 @@ var keyOfText = [numTexts]string{
 	"settingsProxyDetail",
 	"settingsProxyPasswordSaved",
 	"settingsProxyBypass",
+	"settingsProxyConnection",
 	"settingsHostPressure",
 	"settingsHostPressureDetail",
 	"daemonManageBuiltIn",
@@ -8127,6 +8155,8 @@ var keyOfText = [numTexts]string{
 	"botsDiscordToken",
 	"botsChatTarget",
 	"botsConnectorAllow",
+	"botsFeishuNeeds",
+	"botsDingtalkNeeds",
 	"botsChatTaken",
 	"botsAccessPrincipalPlaceholder",
 	"botsAccessNamePlaceholder",
@@ -8269,6 +8299,8 @@ var keyOfText = [numTexts]string{
 	"eventShowMessage",
 	"chatJumpToLatest",
 	"chatUnreadLine",
+	"chatDayToday",
+	"chatDayYesterday",
 	"messageCopied",
 	"messageEdit",
 	"messageResend",
@@ -10200,6 +10232,10 @@ Conversation only
 Files only (Git checkpoint)
 Both conversation and files
 Rewind Now
+No file changes
+comes back
+The files stay: there is no checkpoint for this message
+The files stay: this message was sent into a running turn
 Rewound the conversation
 Rewound the files
 Rewound the conversation and files
@@ -10783,6 +10819,7 @@ Sign out
 Asks for a sign-in
 Sign in on the page that opened in your browser
 Testing…
+Tools
 Find in the MCP directory
 Name of a service or a publisher
 Searches registry.modelcontextprotocol.io, where anyone can publish. Add only servers whose publisher you trust.
@@ -11497,6 +11534,7 @@ Proxy
 Sessions, terminals and Kaji on this host reach the internet through it.
 The host keeps the password.
 Hosts reached directly
+Connection
 Resource warnings
 Warn in the sidebar when memory, disk or CPU runs short.
 Manage built-in daemon
@@ -12159,6 +12197,8 @@ Token from @BotFather
 Bot token from the Discord Developer Portal
 Chat ID, to answer in one chat only
 Allow
+In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection.
+In its developer console the app needs a robot in Stream mode, and a published version.
 Another program already receives the messages of this bot.
 U12345 or @username
 Display name
@@ -12301,6 +12341,8 @@ Rewind to here
 Show message
 Jump to latest
 New
+Today
+Yesterday
 Message copied
 Edit and send again
 Send again
@@ -14232,6 +14274,10 @@ Kaji を終了
 ファイルのみ（Git チェックポイント）
 会話とファイルの両方
 巻き戻しを実行
+変わるファイルはありません
+復元
+ファイルは戻せません: このメッセージのチェックポイントがありません
+ファイルは戻せません: 実行中のターンに送られたメッセージです
 会話を巻き戻しました
 ファイルを巻き戻しました
 会話とファイルを巻き戻しました
@@ -14815,6 +14861,7 @@ MCP サーバーを編集
 サインインが必要です
 ブラウザーで開いたページでサインインしてください
 テスト中…
+ツール
 MCP ディレクトリで探す
 サービスまたは公開者の名前
 registry.modelcontextprotocol.io を検索します。誰でも公開できるため、公開者を信頼できるサーバーだけを追加してください。
@@ -15529,6 +15576,7 @@ Kaji を閉じてもセッションが動き続けます
 このホストのセッション、ターミナル、Kaji はこのプロキシを通してインターネットに接続します。
 パスワードはホストに保存されています。
 直接接続するホスト
+接続
 リソース警告
 メモリ、ディスク、CPU が不足したときにサイドバーで警告します。
 内蔵デーモンを管理
@@ -16191,6 +16239,8 @@ Markdown メモ...
 Discord Developer Portal の Bot トークン
 チャット ID（1 つのチャットだけで答える場合）
 許可
+開発者コンソールでアプリに必要なもの：ボット、公開済みのバージョン、権限 im:message.p2p_msg:readonly・im:message.group_at_msg:readonly・im:message:send_as_bot、長時間接続で受け取るイベント im.message.receive_v1。
+開発者コンソールでアプリに必要なもの：Stream モードのロボットと公開済みのバージョン。
 別のプログラムがこのボットのメッセージを受信しています。
 U12345 または @ユーザー名
 表示名
@@ -16333,6 +16383,8 @@ notes.md
 メッセージを表示
 最新へ移動
 ここから未読
+今日
+昨日
 メッセージをコピーしました
 編集して再送信
 もう一度送信
@@ -18264,6 +18316,10 @@ commit: 需要提交尾注（commit trailers），目前不会筛选任何内容
 仅还原文件（Git 检查点）
 同时回退对话与文件
 立即回退
+没有文件会变化
+恢复
+文件无法还原：这条消息没有检查点
+文件无法还原：这条消息是在运行中的轮次里发送的
 已回退对话
 已回退文件
 已回退对话与文件
@@ -18847,6 +18903,7 @@ MCP 服务器
 需要登录
 请在浏览器打开的页面上登录
 正在测试…
+工具
 在 MCP 目录中查找
 服务或发布者的名称
 搜索 registry.modelcontextprotocol.io，任何人都可以在那里发布。请只添加你信任其发布者的服务器。
@@ -19561,6 +19618,7 @@ Pull Request
 此主机上的会话、终端和 Kaji 都通过它访问互联网。
 密码已保存在主机上。
 直接访问的主机
+连接
 资源警告
 内存、磁盘或 CPU 不足时在侧边栏提醒。
 管理内置守护进程
@@ -20223,6 +20281,8 @@ Markdown 笔记内容...
 Discord Developer Portal 中的机器人令牌
 聊天 ID（只在一个聊天中回答时填写）
 允许
+在开发者后台，应用需要：启用机器人，发布版本，开通权限 im:message.p2p_msg:readonly、im:message.group_at_msg:readonly、im:message:send_as_bot，并用长连接订阅事件 im.message.receive_v1。
+在开发者后台，应用需要：Stream 模式的机器人，并发布版本。
 另一个程序已在接收此机器人的消息。
 U12345 或 @用户名
 显示名称
@@ -20365,6 +20425,8 @@ Webhook 地址
 显示消息
 跳到最新
 以下为新内容
+今天
+昨天
 已复制消息
 编辑后重新发送
 重新发送
@@ -21873,6 +21935,9 @@ func init() {
 		i18n.MessageSpec{Key: "contentSearchSummaryTruncated", Params: []i18n.Param{{Name: "results", Kind: i18n.ParamInt}, {Name: "files", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "questionRemoveAttachment", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "questionAttachmentLimit", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "rewindFilesChange", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "rewindFilesKept", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "rewindFilesMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerHandedOff", Params: []i18n.Param{{Name: "provider", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerModeSet", Params: []i18n.Param{{Name: "mode", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "slashCommandRan", Params: []i18n.Param{{Name: "command", Kind: i18n.ParamString}}},
@@ -22053,6 +22118,8 @@ func init() {
 		i18n.MessageSpec{Key: "schedulesDeferredDaemonRestart", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesEveryInterval", Params: []i18n.Param{{Name: "interval", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "daemonRunning", Params: []i18n.Param{{Name: "pid", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsProxyWorks", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}, {Name: "ms", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsProxyWorksFrom", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}, {Name: "ms", Kind: i18n.ParamString}, {Name: "exit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "daemonKeepAwakeFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "daemonBusyTurns", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "daemonBusySchedules", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -22222,6 +22289,7 @@ func init() {
 		i18n.MessageSpec{Key: "botsChatConnecting", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsConnectorRefused", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsChatTokenRefused", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsChatAppRefused", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsDeleteTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsGroupClearDetail", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "dirSyncDone", Params: []i18n.Param{{Name: "copied", Kind: i18n.ParamString}, {Name: "updated", Kind: i18n.ParamString}}},
@@ -22822,6 +22890,15 @@ func Supply(lang string, t Translation) {
 	if t.QuestionAttachmentLimit != nil {
 		s.QuestionAttachmentLimit = t.QuestionAttachmentLimit
 	}
+	if t.RewindFilesChange != nil {
+		s.RewindFilesChange = t.RewindFilesChange
+	}
+	if t.RewindFilesKept != nil {
+		s.RewindFilesKept = t.RewindFilesKept
+	}
+	if t.RewindFilesMore != nil {
+		s.RewindFilesMore = t.RewindFilesMore
+	}
 	if t.ComposerHandedOff != nil {
 		s.ComposerHandedOff = t.ComposerHandedOff
 	}
@@ -23362,6 +23439,12 @@ func Supply(lang string, t Translation) {
 	if t.DaemonRunning != nil {
 		s.DaemonRunning = t.DaemonRunning
 	}
+	if t.SettingsProxyWorks != nil {
+		s.SettingsProxyWorks = t.SettingsProxyWorks
+	}
+	if t.SettingsProxyWorksFrom != nil {
+		s.SettingsProxyWorksFrom = t.SettingsProxyWorksFrom
+	}
 	if t.DaemonKeepAwakeFailed != nil {
 		s.DaemonKeepAwakeFailed = t.DaemonKeepAwakeFailed
 	}
@@ -23868,6 +23951,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BotsChatTokenRefused != nil {
 		s.BotsChatTokenRefused = t.BotsChatTokenRefused
+	}
+	if t.BotsChatAppRefused != nil {
+		s.BotsChatAppRefused = t.BotsChatAppRefused
 	}
 	if t.BotsDeleteTitle != nil {
 		s.BotsDeleteTitle = t.BotsDeleteTitle
@@ -35535,6 +35621,213 @@ func RewindConfirmBtn(cx *core.Scope) string { return textFor(cx, textRewindConf
 // RewindConfirmBtn is the package's RewindConfirmBtn in the language of msgs.
 func (msgs Messages) RewindConfirmBtn() string { return msgs.text(textRewindConfirmBtn) }
 
+// RewindFilesChange says "{count, plural, one {# file goes back} other {# files go back}}"
+// in the language the app shows under cx.
+func RewindFilesChange(cx *core.Scope, count int) string { return For(cx).RewindFilesChange(count) }
+
+// RewindFilesChange is the package's RewindFilesChange in the language of msgs.
+func (msgs Messages) RewindFilesChange(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RewindFilesChange(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "rewindFilesChange", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RewindFilesChange; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "rewindFilesChange", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RewindFilesChange; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" file goes back")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" files go back")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" ファイルが元に戻ります")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个文件会还原")
+			}
+			return b.String()
+		}
+	}
+}
+
+// RewindFilesNone says "No file changes"
+// in the language the app shows under cx.
+func RewindFilesNone(cx *core.Scope) string { return textFor(cx, textRewindFilesNone) }
+
+// RewindFilesNone is the package's RewindFilesNone in the language of msgs.
+func (msgs Messages) RewindFilesNone() string { return msgs.text(textRewindFilesNone) }
+
+// RewindFilesKept says "{count, plural, one {# file created since stays} other {# files created since stay}}"
+// in the language the app shows under cx.
+func RewindFilesKept(cx *core.Scope, count int) string { return For(cx).RewindFilesKept(count) }
+
+// RewindFilesKept is the package's RewindFilesKept in the language of msgs.
+func (msgs Messages) RewindFilesKept(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RewindFilesKept(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "rewindFilesKept", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RewindFilesKept; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "rewindFilesKept", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RewindFilesKept; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" file created since stays")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" files created since stay")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("その後に作られた ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" ファイルは残ります")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("之后新建的 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个文件保留")
+			}
+			return b.String()
+		}
+	}
+}
+
+// RewindFilesMore says "{count} more"
+// in the language the app shows under cx.
+func RewindFilesMore(cx *core.Scope, count string) string { return For(cx).RewindFilesMore(count) }
+
+// RewindFilesMore is the package's RewindFilesMore in the language of msgs.
+func (msgs Messages) RewindFilesMore(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RewindFilesMore(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "rewindFilesMore", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RewindFilesMore; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "rewindFilesMore", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RewindFilesMore; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " more"
+		case "ja":
+			return "ほか " + count + " 件"
+		case "zh-Hans":
+			return "还有 " + count + " 个"
+		}
+	}
+}
+
+// RewindFileRestored says "comes back"
+// in the language the app shows under cx.
+func RewindFileRestored(cx *core.Scope) string { return textFor(cx, textRewindFileRestored) }
+
+// RewindFileRestored is the package's RewindFileRestored in the language of msgs.
+func (msgs Messages) RewindFileRestored() string { return msgs.text(textRewindFileRestored) }
+
+// RewindFilesNoCheckpoint says "The files stay: there is no checkpoint for this message"
+// in the language the app shows under cx.
+func RewindFilesNoCheckpoint(cx *core.Scope) string { return textFor(cx, textRewindFilesNoCheckpoint) }
+
+// RewindFilesNoCheckpoint is the package's RewindFilesNoCheckpoint in the language of msgs.
+func (msgs Messages) RewindFilesNoCheckpoint() string { return msgs.text(textRewindFilesNoCheckpoint) }
+
+// RewindFilesInsideTurn says "The files stay: this message was sent into a running turn"
+// in the language the app shows under cx.
+func RewindFilesInsideTurn(cx *core.Scope) string { return textFor(cx, textRewindFilesInsideTurn) }
+
+// RewindFilesInsideTurn is the package's RewindFilesInsideTurn in the language of msgs.
+func (msgs Messages) RewindFilesInsideTurn() string { return msgs.text(textRewindFilesInsideTurn) }
+
 // RewindDoneConversation says "Rewound the conversation"
 // in the language the app shows under cx.
 func RewindDoneConversation(cx *core.Scope) string { return textFor(cx, textRewindDoneConversation) }
@@ -42580,6 +42873,13 @@ func McpTesting(cx *core.Scope) string { return textFor(cx, textMcpTesting) }
 
 // McpTesting is the package's McpTesting in the language of msgs.
 func (msgs Messages) McpTesting() string { return msgs.text(textMcpTesting) }
+
+// McpTools says "Tools"
+// in the language the app shows under cx.
+func McpTools(cx *core.Scope) string { return textFor(cx, textMcpTools) }
+
+// McpTools is the package's McpTools in the language of msgs.
+func (msgs Messages) McpTools() string { return msgs.text(textMcpTools) }
 
 // McpWorks says "{count, plural, one {Works, # tool} other {Works, # tools}}"
 // in the language the app shows under cx.
@@ -54278,6 +54578,107 @@ func SettingsProxyBypass(cx *core.Scope) string { return textFor(cx, textSetting
 
 // SettingsProxyBypass is the package's SettingsProxyBypass in the language of msgs.
 func (msgs Messages) SettingsProxyBypass() string { return msgs.text(textSettingsProxyBypass) }
+
+// SettingsProxyConnection says "Connection"
+// in the language the app shows under cx.
+func SettingsProxyConnection(cx *core.Scope) string { return textFor(cx, textSettingsProxyConnection) }
+
+// SettingsProxyConnection is the package's SettingsProxyConnection in the language of msgs.
+func (msgs Messages) SettingsProxyConnection() string { return msgs.text(textSettingsProxyConnection) }
+
+// SettingsProxyWorks says "{host} answered in {ms} ms"
+// in the language the app shows under cx.
+func SettingsProxyWorks(cx *core.Scope, host string, ms string) string {
+	return For(cx).SettingsProxyWorks(host, ms)
+}
+
+// SettingsProxyWorks is the package's SettingsProxyWorks in the language of msgs.
+func (msgs Messages) SettingsProxyWorks(host string, ms string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsProxyWorks(host, ms))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsProxyWorks", host, ms); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SettingsProxyWorks; f != nil {
+					return f(host, ms)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsProxyWorks", host, ms); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SettingsProxyWorks; f != nil {
+					return f(host, ms)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(host) + " answered in " + msgs.arg(ms) + " ms"
+		case "ja":
+			return host + " が " + ms + " ミリ秒で応答"
+		case "zh-Hans":
+			return host + " 在 " + ms + " 毫秒内应答"
+		}
+	}
+}
+
+// SettingsProxyWorksFrom says "{host} answered in {ms} ms. Requests leave from {exit}."
+// in the language the app shows under cx.
+func SettingsProxyWorksFrom(cx *core.Scope, host string, ms string, exit string) string {
+	return For(cx).SettingsProxyWorksFrom(host, ms, exit)
+}
+
+// SettingsProxyWorksFrom is the package's SettingsProxyWorksFrom in the language of msgs.
+func (msgs Messages) SettingsProxyWorksFrom(host string, ms string, exit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsProxyWorksFrom(host, ms, exit))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsProxyWorksFrom", host, ms, exit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SettingsProxyWorksFrom; f != nil {
+					return f(host, ms, exit)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsProxyWorksFrom", host, ms, exit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SettingsProxyWorksFrom; f != nil {
+					return f(host, ms, exit)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(host) + " answered in " + msgs.arg(ms) + " ms. Requests leave from " + msgs.arg(exit) + "."
+		case "ja":
+			return host + " が " + ms + " ミリ秒で応答。送信元は " + exit
+		case "zh-Hans":
+			return host + " 在 " + ms + " 毫秒内应答，出口地址 " + exit
+		}
+	}
+}
 
 // SettingsHostPressure says "Resource warnings"
 // in the language the app shows under cx.
@@ -67743,6 +68144,67 @@ func (msgs Messages) BotsChatTokenRefused(service string) string {
 	}
 }
 
+// BotsChatAppRefused says "{service} refused the App ID or the secret."
+// in the language the app shows under cx.
+func BotsChatAppRefused(cx *core.Scope, service string) string {
+	return For(cx).BotsChatAppRefused(service)
+}
+
+// BotsChatAppRefused is the package's BotsChatAppRefused in the language of msgs.
+func (msgs Messages) BotsChatAppRefused(service string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsChatAppRefused(service))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsChatAppRefused", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsChatAppRefused; f != nil {
+					return f(service)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsChatAppRefused", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsChatAppRefused; f != nil {
+					return f(service)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(service) + " refused the App ID or the secret."
+		case "ja":
+			return service + " が App ID またはシークレットを受け付けませんでした。"
+		case "zh-Hans":
+			return service + " 拒绝了 App ID 或密钥。"
+		}
+	}
+}
+
+// BotsFeishuNeeds says "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection."
+// in the language the app shows under cx.
+func BotsFeishuNeeds(cx *core.Scope) string { return textFor(cx, textBotsFeishuNeeds) }
+
+// BotsFeishuNeeds is the package's BotsFeishuNeeds in the language of msgs.
+func (msgs Messages) BotsFeishuNeeds() string { return msgs.text(textBotsFeishuNeeds) }
+
+// BotsDingtalkNeeds says "In its developer console the app needs a robot in Stream mode, and a published version."
+// in the language the app shows under cx.
+func BotsDingtalkNeeds(cx *core.Scope) string { return textFor(cx, textBotsDingtalkNeeds) }
+
+// BotsDingtalkNeeds is the package's BotsDingtalkNeeds in the language of msgs.
+func (msgs Messages) BotsDingtalkNeeds() string { return msgs.text(textBotsDingtalkNeeds) }
+
 // BotsChatTaken says "Another program already receives the messages of this bot."
 // in the language the app shows under cx.
 func BotsChatTaken(cx *core.Scope) string { return textFor(cx, textBotsChatTaken) }
@@ -70234,6 +70696,22 @@ func ChatUnreadLine(cx *core.Scope) string { return textFor(cx, textChatUnreadLi
 
 // ChatUnreadLine is the package's ChatUnreadLine in the language of msgs.
 func (msgs Messages) ChatUnreadLine() string { return msgs.text(textChatUnreadLine) }
+
+// ChatDayToday says "Today"
+// in the language the app shows under cx.
+//
+// The label of the line in a conversation above what was said today, after what was said on an earlier day.
+func ChatDayToday(cx *core.Scope) string { return textFor(cx, textChatDayToday) }
+
+// ChatDayToday is the package's ChatDayToday in the language of msgs.
+func (msgs Messages) ChatDayToday() string { return msgs.text(textChatDayToday) }
+
+// ChatDayYesterday says "Yesterday"
+// in the language the app shows under cx.
+func ChatDayYesterday(cx *core.Scope) string { return textFor(cx, textChatDayYesterday) }
+
+// ChatDayYesterday is the package's ChatDayYesterday in the language of msgs.
+func (msgs Messages) ChatDayYesterday() string { return msgs.text(textChatDayYesterday) }
 
 // MessageCopied says "Message copied"
 // in the language the app shows under cx.

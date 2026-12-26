@@ -4,14 +4,18 @@ package server
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/proxyenv"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -125,5 +129,56 @@ func TestConfigFromAnOlderClientKeepsTheProxy(t *testing.T) {
 	}
 	if got := d.cfgMgr.Config().Proxy.Bypass; got != "example.com" {
 		t.Errorf("bypass = %q", got)
+	}
+}
+
+// A test of the proxy says what is wrong without the password, and which proxy it was about.
+func TestProxyTest(t *testing.T) {
+	for _, name := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "NODE_USE_ENV_PROXY"} {
+		t.Setenv(name, "")
+	}
+	d := startTestDaemon(t, t.TempDir())
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	if !cl.ServerInfo().Features.ProxyTest {
+		t.Fatal("the daemon does not say that it can test its proxy")
+	}
+	if _, err := cl.TestProxy(ctx); err == nil {
+		t.Fatal("tested without a proxy")
+	}
+
+	const password = "given$by@client"
+	var asked, signedIn atomic.Value
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, given, _ := (&http.Request{Header: http.Header{"Authorization": r.Header.Values("Proxy-Authorization")}}).BasicAuth()
+		asked.Store(r.Method + " " + r.Host)
+		signedIn.Store(given)
+		w.WriteHeader(http.StatusProxyAuthRequired)
+	}))
+	defer proxy.Close()
+	host := strings.TrimPrefix(proxy.URL, "http://")
+	cfg, err := cl.GetDaemonConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Proxy.URL = "http://" + url.UserPassword("me", password).String() + "@" + host
+	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	defer proxyenv.Set(nil, nil)
+	res, err := cl.TestProxy(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Proxy != "http://me@"+host || res.Host == "" || res.Error == "" || strings.Contains(res.Error, "client") {
+		t.Errorf("result: %+v", res)
+	}
+	if asked.Load() != "CONNECT "+res.Host+":443" || signedIn.Load() != password {
+		t.Errorf("the proxy was asked for %v, signed in with %v", asked.Load(), signedIn.Load())
 	}
 }

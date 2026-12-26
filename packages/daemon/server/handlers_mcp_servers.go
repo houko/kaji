@@ -253,7 +253,10 @@ func (d *Daemon) testMcpServer(ctx context.Context, srv protocol.SharedMcpServer
 	if err != nil {
 		return protocol.McpServerTestResponse{Tools: []string{}, Error: redact(err.Error()), NeedsSignIn: handler.asked}
 	}
-	return protocol.McpServerTestResponse{Tools: tools}
+	for i := range tools {
+		tools[i].Description = redact(tools[i].Description)
+	}
+	return protocol.McpServerTestResponse{}.WithTools(tools)
 }
 
 // mcpTestAuth signs a test in with what is there and notices when the server asks for a sign-in.

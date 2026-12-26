@@ -1,17 +1,20 @@
 package workspace
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -210,4 +213,40 @@ func TestUnreadLineAfterARewind(t *testing.T) {
 	s.Settle()
 	s.open("a")
 	s.line("the history went back and on", "Reply 9 of a.")
+}
+
+// TestConversationShowsWhereADayBegins draws one line between a reply of the day before and the next prompt, and says when each turn was answered.
+func TestConversationShowsWhereADayBegins(t *testing.T) {
+	s := startReading(t)
+	noon := func(daysBefore int) time.Time {
+		y, m, d := s.Clock.WallTime().Local().Date()
+		return time.Date(y, m, d-daysBefore, 12, 34, 0, 0, time.Local)
+	}
+	row := func(seq int64, kind protocol.TimelineItemType, text string, at time.Time) protocol.TimelineRow {
+		return protocol.TimelineRow{SessionID: "a", Sequence: seq, Timestamp: at, Item: protocol.TimelineItem{Type: kind, Text: text}}
+	}
+	user, reply := protocol.TimelineUserMessage, protocol.TimelineAssistantMessage
+	s.Post(func() {
+		s.state.TimelineSignal("a").Set([]protocol.TimelineRow{
+			row(1, user, "First", noon(1)), row(2, reply, "One.", noon(1)), row(3, user, "Second", noon(0)), row(4, reply, "Two.", noon(0)),
+		})
+		s.state.TimelineView("a").Loaded.Set(true)
+	})
+	s.open("a")
+	lines := s.Query(transcript + " >> id:day-line")
+	if len(lines) != 1 {
+		t.Fatalf("%d day lines", len(lines))
+	}
+	if y := lines[0].WindowFrame().Origin.Y; y < s.y(transcript+" >> text:One.") || y > s.y(transcript+" >> text:Second") {
+		t.Error("the line does not stand between the two days")
+	}
+	var times []string
+	views := s.Query(transcript + " >> id:reply-time")
+	slices.SortFunc(views, func(a, b *nsgotest.View) int { return cmp.Compare(a.WindowFrame().Origin.Y, b.WindowFrame().Origin.Y) })
+	for _, v := range views {
+		times = append(times, v.Text)
+	}
+	if want := []string{locales.In("en").PhThreadYesterday("12:34"), "12:34"}; !slices.Equal(times, want) {
+		t.Errorf("the replies came at %q, want %q", times, want)
+	}
 }

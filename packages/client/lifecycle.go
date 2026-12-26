@@ -36,3 +36,9 @@ func (c *Client) ReloadDaemonConfig(ctx context.Context) (protocol.DaemonConfig,
 	var out protocol.DaemonConfig
 	return out, c.Call(ctx, protocol.MsgDaemonReloadReq, nil, &out)
 }
+
+// TestProxy lets the daemon ask a host through its proxy. It may take 15 seconds.
+func (c *Client) TestProxy(ctx context.Context) (protocol.ProxyTestResponse, error) {
+	var out protocol.ProxyTestResponse
+	return out, c.Call(ctx, protocol.MsgProxyTestReq, nil, &out)
+}

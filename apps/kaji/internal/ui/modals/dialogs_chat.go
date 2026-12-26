@@ -176,6 +176,11 @@ func toolCallDetailsDialog(cx *core.Scope, app *state.AppState) core.Node {
 func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 	colors := ui.ColorsOf(cx)
 	mode := core.NewSignal(cx, "both")
+	cx.Effect(func() {
+		if row := app.RewindTargetRow.Get(); row != nil {
+			app.Rewind.Load(*row)
+		}
+	})
 	if s := phoneSheets.Use(cx); s != nil {
 		return s.rewind(cx, app, mode)
 	}
@@ -205,12 +210,16 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 					for _, m := range modes {
 						md := m
 						btns = append(btns, motion.Button{
-							TestID:  "rewind-mode-" + md.id,
-							Label:   md.id,
-							OnPress: func(core.PressEvent) { mode.Set(md.id) },
-							Style:   core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1},
+							TestID:   "rewind-mode-" + md.id,
+							Label:    md.id,
+							Disabled: func() bool { return md.id != "conversation" && app.Rewind.FilesStay() },
+							OnPress:  func(core.PressEvent) { mode.Set(md.id) },
+							Style:    core.Style{Padding: core.All(10), CornerRadius: 8, BorderWidth: 1},
 							StyleFunc: func() core.Style {
-								if mode.Get() == md.id {
+								if md.id != "conversation" && app.Rewind.FilesStay() {
+									return core.Style{Background: colors.Inset(), BorderColor: colors.Line(), Opacity: core.Alpha(0.5)}
+								}
+								if app.Rewind.Mode(mode.Get()) == md.id {
 									return core.Style{Background: colors.Now().Selection, BorderColor: colors.Accent()}
 								}
 								return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
@@ -232,6 +241,7 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 								},
 							},
 							core.View{Style: core.Style{Gap: 6}, Children: btns},
+							core.Show{When: func() bool { return mode.Get() != "conversation" || app.Rewind.FilesStay() }, Then: func(cx *core.Scope) core.Node { return workspace.RewindFiles(cx, app) }},
 							core.View{
 								Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 8},
 								Children: []core.Node{
@@ -249,7 +259,7 @@ func rewindModalDialog(cx *core.Scope, app *state.AppState) core.Node {
 										Size:     ui.SizeSmall,
 										OnPress: func() {
 											if ag := app.SelectedSession(); ag != nil {
-												app.RewindSessionWithMode(ag.ID, row.Sequence, mode.GetUntracked())
+												app.RewindSessionWithMode(ag.ID, row.Sequence, app.Rewind.Mode(mode.GetUntracked()))
 											}
 										},
 									},

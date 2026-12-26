@@ -251,6 +251,10 @@ func DeepParityVisualAcceptance(t *testing.T) {
 	app.Screenshot("26-desktop-tool-detail-diff")
 	app.Press("id:tool-details-close")
 	app.WaitForGone("id:tool-details-dialog", 2*time.Second)
+	app.Press("id:session-conversation >> role:button /^Edit(,|$)/")
+	app.WaitFor("id:session-conversation >> id:tool-diff", 3*time.Second)
+	app.Press("id:session-conversation >> role:button /^Edit(,|$)/")
+	app.WaitForGone("id:tool-diff", 3*time.Second)
 
 	// 2. Interactive QuestionFormCard flow
 	app.Type("id:session-composer", "Please ask a question about storage")

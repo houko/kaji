@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -572,4 +573,41 @@ func (s *AppState) watchLaunchSession(cx *core.Scope, target SessionDeepLink) {
 			}
 		}
 	})
+}
+
+// ProxyOutcome is what a test of a host's proxy came to, in the app's language.
+type ProxyOutcome struct {
+	// Proxy is the address that was tested, empty when the host could not say.
+	Proxy, Text string
+}
+
+// TestProxy lets the active host ask another host through its proxy and hands done the outcome.
+func (s *AppState) TestProxy(done func(ProxyOutcome)) {
+	cl := s.Client()
+	if cl == nil {
+		done(ProxyOutcome{Text: "not connected to a daemon"})
+		return
+	}
+	go func() {
+		// The host gives the proxy 15 seconds.
+		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+		defer cancel()
+		res, err := cl.TestProxy(ctx)
+		s.Scope.Post(func() { done(s.proxyOutcome(res, err)) })
+	}()
+}
+
+func (s *AppState) proxyOutcome(res protocol.ProxyTestResponse, err error) ProxyOutcome {
+	out := ProxyOutcome{Proxy: res.Proxy}
+	switch {
+	case err != nil:
+		out.Text = err.Error()
+	case res.Error != "":
+		out.Text = res.Error
+	case res.ExitAddress == "":
+		out.Text = locales.SettingsProxyWorks(s.Scope, res.Host, strconv.FormatInt(res.Milliseconds, 10))
+	default:
+		out.Text = locales.SettingsProxyWorksFrom(s.Scope, res.Host, strconv.FormatInt(res.Milliseconds, 10), strings.TrimSpace(res.ExitAddress+" "+res.ExitCountry))
+	}
+	return out
 }

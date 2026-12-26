@@ -180,6 +180,7 @@ func TestHasToolOutputEquivalence(t *testing.T) {
 		{Output: "ok"},
 		{ExitCode: &zero},
 		{Content: "hello"},
+		{RawInput: map[string]any{"q": "go"}},
 	}
 	for i, d := range cases {
 		if got, want := hasToolOutput(d), reviewdata.ToolOutput(d) != ""; got != want {

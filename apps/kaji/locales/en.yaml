@@ -1527,6 +1527,20 @@ rewindModeBoth:
   message: Both conversation and files
 rewindConfirmBtn:
   message: Rewind Now
+rewindFilesChange:
+  message: "{count, plural, one {# file goes back} other {# files go back}}"
+rewindFilesNone:
+  message: "No file changes"
+rewindFilesKept:
+  message: "{count, plural, one {# file created since stays} other {# files created since stay}}"
+rewindFilesMore:
+  message: "{count} more"
+rewindFileRestored:
+  message: "comes back"
+rewindFilesNoCheckpoint:
+  message: "The files stay: there is no checkpoint for this message"
+rewindFilesInsideTurn:
+  message: "The files stay: this message was sent into a running turn"
 rewindDoneConversation:
   message: "Rewound the conversation"
 rewindDoneFiles:
@@ -2811,6 +2825,8 @@ mcpSigningIn:
   message: "Sign in on the page that opened in your browser"
 mcpTesting:
   message: "Testing…"
+mcpTools:
+  message: "Tools"
 mcpWorks:
   message: "{count, plural, one {Works, # tool} other {Works, # tools}}"
 mcpFind:
@@ -4534,6 +4550,12 @@ settingsProxyPasswordSaved:
   message: "The host keeps the password."
 settingsProxyBypass:
   message: "Hosts reached directly"
+settingsProxyConnection:
+  message: "Connection"
+settingsProxyWorks:
+  message: "{host} answered in {ms} ms"
+settingsProxyWorksFrom:
+  message: "{host} answered in {ms} ms. Requests leave from {exit}."
 settingsHostPressure:
   message: "Resource warnings"
 settingsHostPressureDetail:
@@ -6240,6 +6262,12 @@ botsConnectorAllow:
   message: "Allow"
 botsChatTokenRefused:
   message: "{service} refused the token."
+botsChatAppRefused:
+  message: "{service} refused the App ID or the secret."
+botsFeishuNeeds:
+  message: "In its developer console the app needs the bot, a published version, the permissions im:message.p2p_msg:readonly, im:message.group_at_msg:readonly and im:message:send_as_bot, and the event im.message.receive_v1 over a persistent connection."
+botsDingtalkNeeds:
+  message: "In its developer console the app needs a robot in Stream mode, and a published version."
 botsChatTaken:
   message: "Another program already receives the messages of this bot."
 botsAccessPrincipalPlaceholder:
@@ -6587,6 +6615,11 @@ chatJumpToLatest:
 chatUnreadLine:
   message: New
   description: The label of the line in a conversation above what arrived while the user was away.
+chatDayToday:
+  message: Today
+  description: The label of the line in a conversation above what was said today, after what was said on an earlier day.
+chatDayYesterday:
+  message: Yesterday
 messageCopied:
   message: "Message copied"
 messageEdit:

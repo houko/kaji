@@ -129,6 +129,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgShutdownServerReq,
 		protocol.MsgDiagnosticsReq,
 		protocol.MsgDaemonLogsReq,
+		protocol.MsgProxyTestReq,
 	)
 	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleUpdateGateRPC(c, sm)
