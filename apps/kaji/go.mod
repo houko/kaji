@@ -23,7 +23,7 @@ require (
 	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261225175745-74ad2cdd66b0
 	github.com/nsgo-dev/nsgo-remote v0.0.0-20261224004045-a37452a7a07e
 	github.com/nsgo-dev/nsgo-rich v0.0.0-20261223043626-e039798f9d03
-	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261224230832-2b76ef751694
+	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261226051122-1da9b42857db
 	github.com/nsgo-dev/nsgo-voice v0.0.0-20261219080528-e5c1d4fc79a6
 	github.com/sergeymakinen/go-ico v1.0.0
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e

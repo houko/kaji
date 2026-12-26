@@ -9,6 +9,9 @@ const (
 	// MsgTerminalFocusReq tells the daemon a client is looking at a terminal, which clears its attention (Paseo's heartbeat focusedTerminalId).
 	MsgTerminalFocusReq  = "terminal.focus.request"
 	MsgTerminalFocusResp = "terminal.focus.response"
+	// MsgTerminalRunningReq asks which terminals run a program that closing them would end.
+	MsgTerminalRunningReq  = "terminal.running.request"
+	MsgTerminalRunningResp = "terminal.running.response"
 )
 
 // Terminal activity states, as Paseo's TerminalActivityState.
@@ -42,6 +45,22 @@ type TerminalActivityReport struct {
 type TerminalRenameRequest struct {
 	TerminalID string `json:"terminalId"`
 	Title      string `json:"title"`
+}
+
+// TerminalRunningRequest names the terminals to look at.
+type TerminalRunningRequest struct {
+	TerminalIDs []string `json:"terminalIds"`
+}
+
+// TerminalRunningResult is the response of MsgTerminalRunningReq, without the terminals whose shell waits for a command.
+type TerminalRunningResult struct {
+	Running []RunningTerminal `json:"running"`
+}
+
+// RunningTerminal is a terminal with a program in the foreground. Name is empty when the daemon only knows that there is one.
+type RunningTerminal struct {
+	TerminalID string `json:"terminalId"`
+	Name       string `json:"name,omitempty"`
 }
 
 // TerminalInputRequest writes data to a terminal as if typed.
