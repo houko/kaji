@@ -5,6 +5,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ type backupProvider struct {
 	modes []string
 	fail  map[string]error
 	say   map[string]string
+	calls int
 
 	mu   sync.Mutex
 	reqs []providers.TurnRequest
@@ -44,6 +46,11 @@ func (p *backupProvider) RunTurn(_ context.Context, req providers.TurnRequest, s
 	p.mu.Lock()
 	p.reqs = append(p.reqs, req)
 	p.mu.Unlock()
+	for i := range p.calls {
+		id := fmt.Sprintf("%s-%s-%d", p.id, req.Model, i)
+		sink.OnToolCallStart(id, "Read", &protocol.ToolCallDetail{Command: id})
+		sink.OnToolCallUpdate(id, protocol.ToolCallCompleted, &protocol.ToolCallDetail{Command: id, Output: "ok"})
+	}
 	if say := p.say[req.Model]; say != "" {
 		sink.OnAssistantDelta(say)
 	} else if p.fail[req.Model] == nil {
@@ -134,6 +141,18 @@ func TestBackupModelGoesOn(t *testing.T) {
 	sendAndWait(t, mgr, ag.ID, "thanks")
 	if last := other.requests(); len(last) != 2 || last[1].Prompt != "thanks" {
 		t.Errorf("next request = %+v", last)
+	}
+}
+
+// A model that fails late in a long turn is replaced like one that fails at once.
+func TestBackupModelGoesOnWithALongTurn(t *testing.T) {
+	own := &backupProvider{id: "own", calls: 600, fail: map[string]error{"big": errUsedUp}}
+	other := &backupProvider{id: "other", modes: []string{"default"}}
+	mgr := newBackupManager(t, []protocol.BackupModel{{Provider: "other", Model: "big"}}, own, other)
+	ag := createBackupSession(t, mgr, "")
+	if got := handovers(t, mgr, ag.ID); !slices.Equal(got, []string{"own big > other big: " + errUsedUp.Error()}) {
+		snap, _ := mgr.Get(ag.ID)
+		t.Fatalf("handovers = %q, session = %s, error %q", got, snap.Status, snap.LastError)
 	}
 }
 
