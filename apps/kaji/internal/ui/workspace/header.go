@@ -79,13 +79,7 @@ func headerBreadcrumbs(cx *core.Scope, app *state.AppState, short func() bool) c
 		if ws == nil {
 			return location{}
 		}
-		loc := location{app.ActiveHostID.Get(), app.ActiveHostName(), ws.ProjectID, "", ws.ID, ws.Title, short()}
-		for _, p := range app.Projects.Get() {
-			if p.ID == ws.ProjectID {
-				loc.project = p.Name
-				break
-			}
-		}
+		loc := location{app.ActiveHostID.Get(), app.ActiveHostName(), ws.ProjectID, app.ProjectName(ws.ProjectID), ws.ID, ws.Title, short()}
 		return loc
 	})
 	return core.Dynamic(func(cx *core.Scope) core.Node {

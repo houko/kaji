@@ -3,8 +3,6 @@ package hostview
 
 import (
 	"cmp"
-	"net/url"
-	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -33,16 +31,15 @@ func Via(cx *core.Scope, h state.HostEntry) string {
 	case h.OnLAN():
 		return locales.PhSettingsLan(cx)
 	}
-	if u, err := url.Parse(h.URL); err == nil {
-		return u.Hostname()
+	if _, host, ok := state.URLHost(h.URL); ok {
+		return host
 	}
 	return ""
 }
 
 // Address is the address of h when another computer has the same name, which tells the two apart (tracked).
 func Address(app *state.AppState, h state.HostEntry) string {
-	name := Name(h)
-	if !slices.ContainsFunc(app.Hosts.Get(), func(other state.HostEntry) bool { return other.ID != h.ID && Name(other) == name }) {
+	if !app.HasDuplicateHostName(h) {
 		return ""
 	}
 	if h.SSHTarget != "" {
@@ -51,8 +48,8 @@ func Address(app *state.AppState, h state.HostEntry) string {
 	if h.Transport == state.HostTransportAnyTLS {
 		return h.Address()
 	}
-	if u, err := url.Parse(h.URL); err == nil {
-		return u.Host
+	if hostPort, _, ok := state.URLHost(h.URL); ok {
+		return hostPort
 	}
 	return ""
 }
@@ -110,13 +107,12 @@ func Words(cx *core.Scope, app *state.AppState, h state.HostEntry, now time.Time
 func Since(cx *core.Scope, at, now time.Time) string {
 	at = at.In(now.Location())
 	lang := i18n.WithHourCycle(cx, i18n.Language(cx))
-	clock := i18n.FormatDate(lang, at, i18n.DateOptions{Skeleton: "jm"})
 	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
 	switch {
 	case !at.Before(midnight):
-		return clock
+		return i18n.FormatDate(lang, at, i18n.DateOptions{Skeleton: "jm"})
 	case !at.Before(midnight.AddDate(0, 0, -1)):
-		return locales.PhSettingsYesterday(cx, clock)
+		return locales.PhSettingsYesterday(cx, i18n.FormatDate(lang, at, i18n.DateOptions{Skeleton: "jm"}))
 	}
 	return i18n.FormatDate(lang, at, i18n.DateOptions{Skeleton: "MMMd"})
 }
