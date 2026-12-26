@@ -8937,6 +8937,18 @@ nsgoBotAccessHint:
   message: "ボットのコンピューターで次を実行し、出力を貼り付けてください: {command}"
 nsgoBotAccessKept:
   message: "空欄なら保存済みのコードを使います"
+agentAccount:
+  message: "アカウント"
+agentAccountAnother:
+  message: "別のアカウントを追加"
+agentAccountName:
+  message: "名前"
+agentAccountHint:
+  message: "別にサインインし、設定と会話も別になります。"
+agentAccountAdd:
+  message: "追加"
+agentAccountFolder:
+  message: "フォルダ"
 shellAgentNoBot:
   message: "プロバイダー設定で NSGo Bot への接続を設定してから更新してください。"
 forgeCliNotInstalled:

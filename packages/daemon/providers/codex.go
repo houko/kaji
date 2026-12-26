@@ -1087,7 +1087,7 @@ func (c *CodexProvider) runExecTurn(ctx context.Context, bin string, prefix []st
 }
 
 func (c *CodexProvider) ListProviderSessions(ctx context.Context, cwd string) ([]protocol.ProviderSessionSummary, error) {
-	root, err := codexSessionsDir()
+	root, err := codexSessionsDir(c.conf.Env)
 	if err != nil {
 		return nil, err
 	}
