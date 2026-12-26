@@ -10,7 +10,6 @@ import (
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
-	"github.com/nsgo-dev/nsgo/widget"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/errtrack"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localbuild"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
@@ -62,9 +61,7 @@ func main() {
 	if localbuild.Forward() {
 		return
 	}
-	// A press can start the app without its window, so this is set before Run.
-	widget.OnAction(state.HandleLivePress)
-	nsgo.Run(appMain(Root), nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.WindowTitleBar(core.TitleBarHidden, 0), nsgo.LaunchFiles(launchProjectPaths))
+	nsgo.Run(appMain(Root), nsgo.WindowSize(1280, 820), nsgo.WindowMaximized(), nsgo.WindowTitleBar(core.TitleBarHidden, 0), nsgo.WindowConstraints(shell.WindowLimits), nsgo.LaunchFiles(launchProjectPaths))
 }
 
 // The saved regular frame is the restore target of the maximized main window.

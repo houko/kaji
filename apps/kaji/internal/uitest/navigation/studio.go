@@ -13,7 +13,6 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/studio"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
@@ -137,7 +136,7 @@ func StudioPractice(t *testing.T) {
 				options = append(options, nsgotest.NoGPU())
 			}
 			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-				return shell.RootWithOptions(cx, state.BootOptions{LocalHomeDir: opts.HomeDir, DaemonURL: d.WSURL(), LaunchStudio: true, SkipFirstRun: true})
+				return fixture.Root(cx, state.BootOptions{LocalHomeDir: opts.HomeDir, DaemonURL: d.WSURL(), LaunchStudio: true, SkipFirstRun: true})
 			}, options...)
 			app.WaitFor("id:studio-map", 10*time.Second)
 			waitStudioReady(app)
@@ -1252,13 +1251,6 @@ func Campus(t *testing.T) {
 
 func CampusLandscape(t *testing.T) {
 	app, _ := fixture.StartTestApp(t, 844, 390, nsgotest.Idiom(core.IdiomPhone))
-	// Native desktop targets keep their real idiom. Check their wide view,
-	// then resize to the compact layout. Headless runs a landscape phone.
-	switch nsgotest.Target() {
-	case "macos", "windows", "linux":
-		app.WaitFor("id:campus-desk", 6*time.Second)
-		app.Resize(390, 844)
-	}
 	app.WaitFor("id:tabbar", 6*time.Second)
 	app.WaitFor("id:control-room-surface", 5*time.Second)
 	if app.Exists("id:campus-gpu") || app.Exists("id:studio-gpu") {
@@ -1424,23 +1416,6 @@ func CampusEquipment(t *testing.T) {
 	wait("screen-projects")
 	shot("archive")
 	press("campus-explore")
-	app.Resize(390, 844)
-	wait("control-room-surface")
-	if app.Exists("id:slot-setting-general") || app.Exists("id:gear-radio") {
-		t.Fatal("the compact layout kept the explorer's equipment")
-	}
-	fixture.PressMobileTab(app, "tab-settings")
-	wait("more-surface")
-	shot("links")
-	app.Press("id:settings-group-sessions")
-	press("settings-nav-bots")
-	press("settings-bots-enabled-switch")
-	// Without bots the Team tab has only the staff.
-	fixture.PressMobileTab(app, "tab-team")
-	app.WaitForGone("id:screen-bots", 5*time.Second)
-	if app.Exists("id:campus-floor") || app.Exists("id:studio-gpu") {
-		t.Fatal("phone mounted a local world")
-	}
 	items, err := host.ListBotItems(ctx, protocol.BotItemListRequest{IncludeClosed: true})
 	if err != nil || len(items) != 0 {
 		t.Fatal("navigation commissioned a team", err)
@@ -1694,10 +1669,6 @@ func City(t *testing.T) {
 		}
 	}
 	app.Press("id:atlas-close")
-	// A window narrowed to a phone's width leaves the world for the control room, and widening brings the world back.
-	app.Resize(390, 844)
-	app.WaitFor("id:control-room-surface", 5*time.Second)
-	app.WaitForGone("id:campus-map", 3*time.Second)
 	app.Resize(1440, 960)
 	app.WaitFor("id:campus-map", 5*time.Second)
 	host := fixture.DialTestDaemon(t, daemon)

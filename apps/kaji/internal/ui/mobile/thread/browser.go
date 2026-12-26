@@ -2,7 +2,6 @@ package thread
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -13,18 +12,14 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// phoneBrowser shows the workspace's web pages, and until one is open what runs that could be.
+// phoneBrowser shows the workspace's web pages, and until one is open what runs that could be. It is for looking at what the sessions built: the profiles, the developer tools and picking an element belong to the desktop.
 type phoneBrowser struct {
 	*workspace.BrowserModel
-	colors              phone.Colors
-	menu                *core.Signal[bool]
-	profiles            *workspace.BrowserProfiles
-	script, instruction *core.Signal[string]
+	menu *core.Signal[bool]
 }
 
 func phoneBrowserPage(cx *core.Scope, app *state.AppState) core.Node {
-	b := &phoneBrowser{BrowserModel: workspace.NewBrowserModel(cx, app), colors: phone.ColorsOf(cx), menu: core.NewSignal(cx, false), script: core.NewSignal(cx, ""), instruction: core.NewSignal(cx, "")}
-	b.profiles = workspace.NewBrowserProfiles(cx, b.BrowserModel)
+	b := &phoneBrowser{BrowserModel: workspace.NewBrowserModel(cx, app), menu: core.NewSignal(cx, false)}
 	b.Bar.Touch = true
 	br := app.Browser
 	cx.Effect(func() {
@@ -54,7 +49,6 @@ func phoneBrowserPage(cx *core.Scope, app *state.AppState) core.Node {
 			}), nil)
 		}},
 		b.address(cx),
-		b.designing(cx),
 		core.View{Style: phone.Fill, Children: []core.Node{
 			// The pages stay behind the start page, hidden but in their full size, as a session may drive a tab that nobody looks at.
 			core.View{Style: core.Style{Position: core.Absolute, Top: core.Pt(0), Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)}, StyleFunc: func() core.Style {
@@ -73,7 +67,6 @@ func phoneBrowserPage(cx *core.Scope, app *state.AppState) core.Node {
 			}},
 		}},
 		workspace.BrowserDownloads(cx, app),
-		b.picked(cx),
 		b.sheets(cx),
 	}}
 }
@@ -147,91 +140,20 @@ func (b *phoneBrowser) start(cx *core.Scope) core.Node {
 	}}
 }
 
-// designing says that a tap on the page picks what it hits, and ends that.
-func (b *phoneBrowser) designing(cx *core.Scope) core.Node {
-	return core.Show{When: b.App.BrowserDesignMode.Get, Then: func(cx *core.Scope) core.Node {
-		return core.View{TestID: "browser-design-bar", Style: core.Style{FlexShrink: core.NoShrink}, Children: []core.Node{
-			phoneNotice{TestID: "browser-design-notice", Icon: lucide.Crosshair, Tint: b.colors.AccentText, Text: reviewdata.Saying(cx, locales.BrowserDesignMode), ActionID: "browser-design-end", Action: reviewdata.Saying(cx, locales.ActionClose), Run: b.ToggleDesignMode},
-		}}
-	}}
-}
-
-// picked is the element the user tapped, and what they want of it.
-func (b *phoneBrowser) picked(cx *core.Scope) core.Node {
-	app := b.App
-	pick := func() state.BrowserElementPick {
-		if p := app.BrowserPickedElement.Get(); p != nil {
-			return *p
-		}
-		return state.BrowserElementPick{}
-	}
-	return core.Show{When: func() bool { return app.BrowserDesignMode.Get() && app.BrowserPickedElement.Get() != nil }, Then: func(cx *core.Scope) core.Node {
-		send := func() {
-			if app.SendDesignPickToSession(core.Untracked(cx, pick), b.instruction.GetUntracked()) {
-				b.instruction.Set("")
-			}
-		}
-		return core.View{TestID: "browser-design-card", Children: []core.Node{phoneDock(cx,
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Margin: core.Edges{Right: -12}}, Children: []core.Node{
-				phone.Label(func() string { return pick().Selector }, phone.TypeMonoName.Merge(phone.Grow), b.colors.Text, 1),
-				phone.IconButton{TestID: "browser-design-clear", Icon: lucide.X, Label: reviewdata.Saying(cx, locales.BrowserClearCapture), OnPress: func() { app.BrowserPickedElement.Set(nil) }},
-			}},
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 4}, Children: []core.Node{
-				phone.Field{TestID: "browser-design-instruction-input", Value: b.instruction.Get, OnChange: b.instruction.Set, Placeholder: reviewdata.Saying(cx, locales.PhThreadMessage), Multiline: true},
-				phone.SendButton(cx, "btn-browser-design-send", reviewdata.Saying(cx, locales.BrowserDesignSend), func() bool { return !phone.Online(app) }, send),
-			}},
-		)}}
-	}}
-}
-
 func (b *phoneBrowser) sheets(cx *core.Scope) core.Node {
 	app, br := b.App, b.App.Browser
 	row := func(id string, icon phone.Icon, text func(*core.Scope) string, off func() bool, press func()) core.Node {
 		return closing(b.menu, phone.ActionRow{TestID: id, Icon: icon, Text: reviewdata.Saying(cx, text), Disabled: off, OnPress: press})
 	}
-	run := func(script string) {
-		b.EvalJS(script)
-		b.script.Set("")
-	}
-	return core.Group{
-		phone.Sheet{TestID: "browser-menu", Open: b.menu.Get, OnClose: func() { b.menu.Set(false) }, Title: reviewdata.Saying(cx, locales.PaneBrowser), NoTitle: true, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
-			return core.Group{
-				phone.Actions(cx,
-					row("browser-copy-url", lucide.Copy, locales.ExplorerCopyURL, b.Empty, func() { cx.SetClipboard(app.BrowserURL.GetUntracked()) }),
-					core.Show{When: app.BrowserDesignMode.Get, Then: func(cx *core.Scope) core.Node {
-						return row("btn-browser-design-pick", lucide.Crosshair, locales.BrowserDesignCaptureSample, b.Empty, b.CaptureActiveElement)
-					}, Else: func(cx *core.Scope) core.Node {
-						return row("btn-browser-design-mode", lucide.Crosshair, locales.BrowserDesignMode, b.Empty, b.ToggleDesignMode)
-					}},
-					row("browser-devtools-toggle", lucide.Terminal, b.Console.Title, b.Empty, func() { b.Console.Open.Set(true) }),
-					profileRow(b.profiles, cx, b.menu),
-					switchRow(cx, "browser-mobile-toggle", reviewdata.Saying(cx, locales.BrowserMobileToggle), app.BrowserMobileMode.Get, app.BrowserMobileMode.Set),
-				),
-				core.Show{When: func() bool { t, ok := b.ActiveTab(); return ok && t.ViewportW > 0 && t.ViewportH > 0 }, Then: func(cx *core.Scope) core.Node {
-					return row("browser-viewport-reset", lucide.Minimize2, locales.BrowserViewportReset, nil, func() { br.SetViewport(core.Untracked(cx, b.ActiveID), 0, 0) })
-				}},
-				core.Show{When: func() bool { return len(br.WorkspaceTabs(b.WorkspaceID())) > 1 }, Then: func(cx *core.Scope) core.Node {
-					return row("browser-close-tab", lucide.X, locales.ActionClose, nil, func() { br.CloseTab(core.Untracked(cx, b.ActiveID)) })
-				}},
-			}
-		})}},
-		profileSheets(b.profiles, cx),
-		phone.Sheet{TestID: "browser-devtools-drawer", Open: b.Console.Open.Get, OnClose: func() { b.Console.Open.Set(false) }, Title: reviewdata.Saying(cx, locales.BrowserDevtoolsTitle), Children: []core.Node{phone.Pad(10,
-			core.Show{When: func() bool { return len(b.Console.Lines()) > 0 }, Then: func(cx *core.Scope) core.Node {
-				return phone.MonoBox(cx, "browser-devtools-log", func() string { return workspace.ConsoleWords(b.Console.Lines()) })
+	return phone.Sheet{TestID: "browser-menu", Open: b.menu.Get, OnClose: func() { b.menu.Set(false) }, Title: reviewdata.Saying(cx, locales.PaneBrowser), NoTitle: true, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+		return core.Group{
+			phone.Actions(cx, row("browser-copy-url", lucide.Copy, locales.ExplorerCopyURL, b.Empty, func() { cx.SetClipboard(app.BrowserURL.GetUntracked()) })),
+			core.Show{When: func() bool { t, ok := b.ActiveTab(); return ok && t.ViewportW > 0 && t.ViewportH > 0 }, Then: func(cx *core.Scope) core.Node {
+				return row("browser-viewport-reset", lucide.Minimize2, locales.BrowserViewportReset, nil, func() { br.SetViewport(core.Untracked(cx, b.ActiveID), 0, 0) })
 			}},
-			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap}, Children: []core.Node{
-				phone.TextAction(cx, "browser-devtools-dom", reviewdata.Saying(cx, locales.BrowserInspectDom), func() { b.EvalJS(workspace.BrowserInspectJS) }),
-				phone.TextAction(cx, "browser-devtools-links", reviewdata.Saying(cx, locales.BrowserListLinks), func() { b.EvalJS(workspace.BrowserLinksJS) }),
-				phone.TextAction(cx, "browser-devtools-clear", reviewdata.Saying(cx, locales.BrowserClearLogs), b.Console.Clear),
-				core.Show{When: func() bool { return len(b.Console.Errors()) > 0 }, Then: func(cx *core.Scope) core.Node {
-					return phone.TextAction(cx, "browser-console-send", reviewdata.Saying(cx, locales.BrowserConsoleSendErrors), func() { b.Console.Quote(core.Untracked(cx, b.Console.Errors)) })
-				}},
+			core.Show{When: func() bool { return len(br.WorkspaceTabs(b.WorkspaceID())) > 1 }, Then: func(cx *core.Scope) core.Node {
+				return row("browser-close-tab", lucide.X, locales.ActionClose, nil, func() { br.CloseTab(core.Untracked(cx, b.ActiveID)) })
 			}},
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-				phone.Field{TestID: "browser-devtools-input", Exact: true, Value: b.script.Get, OnChange: b.script.Set, OnSubmit: func() { run(b.script.GetUntracked()) }, Placeholder: func() string { return "document.title" }, Mono: true},
-				phone.Button{TestID: "browser-devtools-run", Text: reviewdata.Saying(cx, locales.BrowserEvalBtn), Disabled: func() bool { return strings.TrimSpace(b.script.Get()) == "" }, OnPress: func() { run(b.script.GetUntracked()) }},
-			}},
-		)}},
-	}
+		}
+	})}}
 }

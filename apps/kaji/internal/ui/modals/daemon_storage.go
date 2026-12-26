@@ -7,7 +7,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -21,8 +20,8 @@ func daemonStorageDialog(cx *core.Scope, app *state.AppState) core.Node {
 	tidyText := func() string { return locales.StorageTidy(cx, forms.StorageBytes(st.Usage.Get().Unused)) }
 	items := func() []protocol.StorageItem { return st.Usage.Get().Items }
 	key := func(item protocol.StorageItem) string { return string(item.Kind) }
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.StorageSheet(cx, app)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.storage(cx, app)
 	}
 	colors := ui.ColorsOf(cx)
 	line := func(id string, name, value func() string) core.Node {

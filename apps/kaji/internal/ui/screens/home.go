@@ -20,7 +20,7 @@ import (
 )
 
 // DispatchForm is the bar itself, whose composer ref names and opens into a page where opens says there is room for one; dispatch starts its task.
-func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus, opens bool, dispatch func(stay bool)) core.Node {
+func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, opens bool, dispatch func(stay bool)) core.Node {
 	h := app.Home
 	colors := ui.ColorsOf(cx)
 	focused := core.NewSignal(cx, false)
@@ -47,7 +47,7 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 					core.View{
 						Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6},
 						Children: []core.Node{
-							core.Show{When: func() bool { return !app.CompactLayout.Get() }, Then: func(*core.Scope) core.Node { return motion.Miniature("commission", 54, 38) }},
+							motion.Miniature("commission", 54, 38),
 							homeHostMenu(cx, app),
 							theme.Text("◆", 11, ui.Medium, colors.Accent),
 							homeProjectMenu(cx, app),
@@ -77,7 +77,7 @@ func DispatchForm(cx *core.Scope, app *state.AppState, ref *core.Ref, autoFocus,
 					chat.Composer{
 						TestID:             "home-dispatch",
 						Ref:                ref,
-						AutoFocus:          autoFocus,
+						AutoFocus:          true,
 						Draft:              h.Draft,
 						OnDraftChange:      large.Typed(h.SetDraft),
 						EditorHeight:       large.Height(cx),

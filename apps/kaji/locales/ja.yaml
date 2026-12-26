@@ -9015,12 +9015,8 @@ phThreadScope:
   message: "表示する変更"
 phThreadFiles:
   message: "{count}ファイル"
-phThreadDeleteAsk:
-  message: "{name} を削除しますか？"
 phThreadDiscardAsk:
   message: "{name} の変更を破棄しますか？"
-phThreadNoTerminal:
-  message: "ターミナルはありません"
 # Phone, Compose, Team, orders and a contact's page (phWork*)
 phWorkWhat:
   message: "何をしますか？"

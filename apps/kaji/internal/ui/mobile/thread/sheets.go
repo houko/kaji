@@ -140,15 +140,8 @@ func (t *phoneThread) sheets(cx *core.Scope) core.Node {
 		t.ownSheet(cx),
 		t.besideSheet(cx),
 		sideChatSheet(cx, app),
-		subagentTranscript(cx, app),
+		reviewui.SubagentTranscriptSheet(cx, app),
 	}
-}
-
-func subagentTranscript(cx *core.Scope, app *state.AppState) core.Node {
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return reviewui.SubagentTranscriptSheet(cx, app)
-	}
-	return workspace.SubagentTranscriptDialog(cx, app)
 }
 
 // selectSheet shows a message as text to select from, which the transcript itself leaves to its long press. A selection of the session's words can be quoted in the next message.

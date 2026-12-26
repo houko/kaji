@@ -24,7 +24,7 @@ The find bar of the desktop editor said how many matches a file has and nothing 
 
 - Text that comes back from the editor has `\n` at every line end. Replace now goes through the editor, so `withLineEndings` restores `\r\n` in files that use it everywhere. This also stops typing from changing every line of such a file.
 - Replace All changes 10,000 matches at a time, the most the editor finds. The count shows what is left.
-- The phone keeps its own bar, and Replace there still changes the first match.
+- The phone keeps its own bar, which has no Replace.
 
 ## Verification
 

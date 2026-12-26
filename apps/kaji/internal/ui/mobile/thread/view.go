@@ -408,7 +408,7 @@ func phoneStatusNotice(cx *core.Scope, app *state.AppState, n workspace.Workspac
 				return locales.SetupRun(cx)
 			}
 			return locales.SetupRunAgain(cx)
-		}, Run: selected(app.RunWorkspaceSetup), OnPress: func() { app.OpenPane(state.PaneScripts) }}
+		}, Run: selected(app.RunWorkspaceSetup), OnPress: func() { app.Shell.OpenPhoneDetail(state.PhoneThreadDetail, "setup") }}
 	case workspace.NoticeMirror:
 		mirror := func() protocol.MirrorSnapshot {
 			if ws := app.SelectedWorkspace(); ws != nil {

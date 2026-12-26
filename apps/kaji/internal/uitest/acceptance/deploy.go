@@ -20,7 +20,6 @@ import (
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/localdaemon"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/deploy/deploytest"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -101,7 +100,7 @@ func startDeployApp(t *testing.T, target *deploytest.Target, files []string, opt
 	a.App = nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		ui.SetAdapt(cx, ui.Adapt{Touch: ui.TouchAuto, Compact: ui.CompactAuto}) // as shell.RootWithOptions does
 		a.st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: a.st}
+		return fixture.RootOf(cx, a.st)
 	}, append([]nsgotest.Option{nsgotest.Size(1280, 820), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), fixture.EnglishStorage(nil)}, opts...)...)
 	a.WaitFor("id:kaji-root", 8*time.Second)
 	fixture.WaitState(t, a.App, 15*time.Second, func() bool {

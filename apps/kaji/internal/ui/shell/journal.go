@@ -27,9 +27,6 @@ func (j *journey) objective(d location) string {
 	a, cx := j.app, j.cx
 	switch d.nav {
 	case state.NavWorkspace:
-		if a.CompactLayout.Get() && a.SidebarOpen.Get() {
-			return locales.NavSpaces(cx)
-		}
 	case state.NavSettings:
 		if a.Shell.MoreOpen.Get() {
 			return a.ActiveHostName()

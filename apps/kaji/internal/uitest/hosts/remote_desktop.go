@@ -19,7 +19,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/remotedesktop"
@@ -190,7 +189,7 @@ func startRemoteDesktopApp(t *testing.T, env core.Environment, w, h core.Points)
 	var app *state.AppState
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: app}
+		return fixture.RootOf(cx, app)
 	}, nsgotest.Size(w, h), nsgotest.Idiom(env.Idiom), nsgotest.Environment(env), fixture.EnglishStorage(nil))
 	return ui, d, app, screen
 }
@@ -282,7 +281,7 @@ func RemoteDesktopFallsBackToFrames(t *testing.T) {
 	var app *state.AppState
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: app}
+		return fixture.RootOf(cx, app)
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(env.Idiom), nsgotest.Environment(env), fixture.EnglishStorage(nil))
 	ui.WaitUntil(5*time.Second, app.RemoteDesktop.Supported)
 	ui.Post(app.RemoteDesktop.Show)

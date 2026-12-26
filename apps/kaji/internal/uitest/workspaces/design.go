@@ -255,13 +255,13 @@ func DesignCompact(t *testing.T) {
 	if !fixture.Headless() {
 		app.Screenshot("design-dark")
 	}
-	app.Resize(420, 820)
+	app.Resize(600, 820)
 	app.WaitFor("id:design-style-Neon", 3*time.Second)
 	app.Settle()
 	first := app.Find("id:design-style-Minimal").WindowFrame()
 	last := app.Find("id:design-style-Neon").WindowFrame()
-	if last.Origin.Y <= first.Origin.Y || last.Origin.X+last.Size.Width > 420 {
-		t.Fatalf("style grid did not wrap at phone width: %+v, %+v", first, last)
+	if last.Origin.Y <= first.Origin.Y || last.Origin.X+last.Size.Width > 600 {
+		t.Fatalf("style grid did not wrap in a narrow window: %+v, %+v", first, last)
 	}
 	if !fixture.Headless() {
 		app.Screenshot("design-compact")
@@ -344,24 +344,11 @@ func DesignNavigation(t *testing.T) {
 	if app.Exists("id:desktop-explorer-panel") {
 		t.Fatal("resizing reopened a manually closed explorer")
 	}
-	app.Resize(390, 844)
-	app.WaitFor("id:mobile-workspace-header", 5*time.Second)
-	app.Settle()
-	if !fixture.Headless() {
-		app.Screenshot("nav-mobile")
-	}
-	if app.Exists("id:right-tool-stripe") {
-		t.Fatal("phone shows a desktop tool stripe")
-	}
-
 	app.Key("mod+alt+8")
-	app.WaitFor("id:phone-pane-design >> id:design-brief", 3*time.Second)
+	app.WaitFor("id:design-brief", 3*time.Second)
 	if app.Find("id:design-submit").Props.Disabled {
 		t.Fatal("design draft lost after changing tabs and resizing")
 	}
-	app.Press("id:btn-mobile-back")
-	app.WaitForGone("id:phone-pane-design", 3*time.Second)
-	app.WaitFor("id:pane-chat", 3*time.Second)
 }
 
 func checkPaneBounds(t *testing.T, app *nsgotest.App) {

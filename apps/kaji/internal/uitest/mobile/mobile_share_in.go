@@ -20,20 +20,19 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// startShareInApp starts Kaji in a phone-sized window on daemon d with storage seeded from entries, keeping viewed files for offline reading as a phone build does, and hands back the app state.
+// startShareInApp starts Kaji on a phone on daemon d with storage seeded from entries, keeping viewed files for offline reading as a phone build does, and hands back the app state.
 func startShareInApp(t *testing.T, d *server.Daemon, entries map[string]string) (*nsgotest.App, *state.AppState) {
 	t.Helper()
 	var app *state.AppState
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true, CacheViewedFiles: true})
-		return shell.Root{App: app}
-	}, nsgotest.Size(390, 844), fixture.EnglishStorage(entries))
+		return fixture.RootOf(cx, app)
+	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(entries))
 	return ui, app
 }
 

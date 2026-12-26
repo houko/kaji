@@ -249,8 +249,8 @@ func arenaLauncherDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}
 
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.ArenaSheet(cx, app, sheetui.ArenaForm{
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.arena(cx, app, sheetui.ArenaForm{
 			Base: selectedWSID, Prompt: prompt, Check: check, Checks: checks, Slots: slots.Get, Workspaces: activeWorkspaces, Providers: availableProviders,
 			SetProvider: func(slotID string, p protocol.ProviderSnapshotEntry) {
 				switchSlotProvider(slotID, func(string) protocol.ProviderSnapshotEntry { return p })

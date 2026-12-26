@@ -20,11 +20,8 @@ import (
 var phoneTools = []struct{ kind, key, ready string }{
 	{"diff", "mod+alt+4", "id:diff-files"},
 	{"git", "mod+alt+5", "id:git-branch-select"},
-	{"terminal", "mod+alt+2", "id:terminal-keys"},
 	{"editor", "mod+alt+3", "id:explorer-entry-README.md"},
 	{"browser", "mod+alt+6", "id:browser-url-input"},
-	{"scripts", "mod+alt+7", "id:ws-env-section"},
-	{"design", "mod+alt+8", "id:design-brief"},
 	{"deploy", "mod+alt+0", "id:deploy-example"},
 }
 
@@ -177,7 +174,7 @@ func sessionIdle(ctx context.Context, t *testing.T, get func(context.Context, st
 	}
 }
 
-// AcceptPhoneTools opens every tool as a page of the narrowest phone, in each language with large text, and checks that nothing leaves the screen, that every target is big enough and that back returns to the conversation. The terminal must not bring the keyboard up by itself.
+// AcceptPhoneTools opens every tool as a page of the narrowest phone, in each language with large text, and checks that nothing leaves the screen, that every target is big enough and that back returns to the conversation.
 func AcceptPhoneTools(t *testing.T) {
 	const w = 320
 	for _, lang := range []string{"en", "ja", "zh-Hans"} {
@@ -199,12 +196,8 @@ func AcceptPhoneTools(t *testing.T) {
 				if of := overflowing(app, w); len(of) > 0 {
 					t.Errorf("%s: texts overflow %d points: %q", tool.kind, w, of)
 				}
-				// The Design studio is the desktop's, which is laid out for a narrow pane with small controls.
-				if small := smallTargets(app, "id:phone-pane-"+tool.kind); tool.kind != "design" && len(small) > 0 {
+				if small := smallTargets(app, "id:phone-pane-"+tool.kind); len(small) > 0 {
 					t.Errorf("%s has small targets: %q", tool.kind, small)
-				}
-				if tool.kind == "terminal" && !app.Exists("id:terminal-keyboard") {
-					t.Error("the terminal took the keyboard before it was tapped")
 				}
 				app.Back()
 				app.WaitFor("id:session-composer", 5*time.Second)

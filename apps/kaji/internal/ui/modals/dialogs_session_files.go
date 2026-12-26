@@ -10,15 +10,14 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
 // sessionFilesDialog lists the files a session wrote or edited, the last changed first; choosing one opens it.
 func sessionFilesDialog(cx *core.Scope, app *state.AppState) core.Node {
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.SessionFilesSheet(cx, app)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.sessionFiles(cx, app)
 	}
 	sf := app.SessionFiles
 	colors := ui.ColorsOf(cx)

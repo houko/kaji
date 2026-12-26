@@ -77,18 +77,6 @@ func InteractionMotion(t *testing.T) {
 	assertIncoming("right-explorer")
 	app.Press("id:explorer-tab-files")
 	assertIncoming("right-explorer")
-	app.Resize(390, 844)
-	app.Advance(350 * time.Millisecond)
-	app.Key("mod+alt+8")
-	app.Advance(500 * time.Millisecond)
-	if !app.Exists("id:phone-pane-design >> id:design-brief") || app.Exists("id:pane-chat") {
-		t.Fatal("the tool did not open as a page over the chat")
-	}
-	app.Press("id:btn-mobile-back")
-	app.Advance(500 * time.Millisecond)
-	if app.Exists("id:phone-pane-design") || !app.Exists("id:pane-chat") {
-		t.Fatal("back from the tool did not return to the chat")
-	}
 
 	app.Resize(1280, 820)
 	app.Advance(350 * time.Millisecond)

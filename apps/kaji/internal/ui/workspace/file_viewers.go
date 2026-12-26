@@ -109,8 +109,8 @@ func editorModel(cx *core.Scope, app *state.AppState) core.Node {
 	})
 }
 
-// EditorSurface renders the active tab with its viewer. With quotes, text selected in a source or a Markdown document can go to the composer. outline is that of a Markdown document, which stands beside it unless the page is a phone's. With find, the source shows its matches.
-func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline, quotes bool, find *EditorFind) core.Node {
+// EditorSurface renders the active tab with its viewer. With edits, a source or an Office document can be changed, and text selected in a source or in a Markdown document can go to the composer. outline is that of a Markdown document, which stands beside it unless the page is a phone's. With find, the source shows its matches.
+func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline, edits bool, find *EditorFind) core.Node {
 	colors := ui.ColorsOf(cx)
 	fill := core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
 	view := core.NewMemo(cx, func() string { return activeView(app) })
@@ -141,7 +141,7 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 		case viewModel:
 			return editorModel(cx, app)
 		case viewOffice:
-			return editorOffice(cx, app)
+			return editorOffice(cx, app, edits)
 		case viewTable:
 			return editorTable(cx, app)
 		case viewMedia:
@@ -149,7 +149,7 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 		case viewMarkdown:
 			var selected func(core.TextSelection)
 			var quote core.Node = core.Group{}
-			if quotes {
+			if edits {
 				selection := core.NewSignalFunc(cx, core.TextSelection{}, nil)
 				selected = selection.Set
 				cx.Effect(func() {
@@ -240,7 +240,7 @@ func EditorSurface(cx *core.Scope, app *state.AppState, outline *DocumentOutline
 			return notice(cx, "editor-binary-notice", lucide.FileX, func() string { return locales.EditorBinaryFile(cx) })
 		default:
 			// Each file has an editor of its own: undo in one would take back what was typed in another.
-			return sourceEditor(cx, app, file.Get(), fill, quotes, find)
+			return sourceEditor(cx, app, file.Get(), fill, edits, find)
 		}
 	})
 }

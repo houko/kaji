@@ -11,7 +11,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -19,8 +18,8 @@ import (
 
 // contentSearchDialog searches the text of every file in the selected workspace (T3 Code ProjectContentSearchDialog): case, whole-word and regular expression toggles beside the query, matching lines grouped under their files with the matches highlighted, Up and Down to move and Return to open the file at the line.
 func contentSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.ContentSearchSheet(cx, app)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.contentSearch(cx, app)
 	}
 	cs := app.ContentSearch
 	colors := ui.ColorsOf(cx)

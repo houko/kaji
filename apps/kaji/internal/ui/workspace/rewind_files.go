@@ -23,7 +23,7 @@ func RewindFiles(cx *core.Scope, app *state.AppState) core.Node {
 			return protocol.RewindPreview{}
 		}
 		size := core.Points(12)
-		if cx.Env().Idiom() == core.IdiomPhone {
+		if idiom := cx.Env().Idiom(); idiom == core.IdiomPhone || idiom == core.IdiomTablet {
 			size = 14
 		}
 		line := theme.Textf(func() string { return rewindSummary(cx, preview()) }, size, ui.Regular, colors.Muted)

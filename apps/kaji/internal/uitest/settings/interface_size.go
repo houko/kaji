@@ -109,7 +109,7 @@ func InterfaceSize(t *testing.T) {
 func InterfaceSizePhone(t *testing.T) {
 	d := fixture.StartTestDaemon(t)
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 	}, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{OS: core.OSIOS, Simulated: true, Idiom: core.IdiomPhone, Locale: "en", FontScale: 1.2, SafeArea: core.Edges{Top: 47, Bottom: 34}}), fixture.EnglishStorage(nil))
 	app.WaitFor("id:tab-bar", 10*time.Second)
 	fixture.PressMobileTab(app, "tab-settings")

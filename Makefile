@@ -1,4 +1,4 @@
-.PHONY: dev dev-web test test-app check build cli verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy
+.PHONY: dev dev-web dev-phone build-phone test test-app check build cli verify-notes test-status-page archive-note notes-board note-anchors site-dev site-build site-check site-test site-deploy
 
 # A shell may still point Go at a temporary directory on an unmounted volume.
 ifeq ($(origin GOTMPDIR),environment)
@@ -23,6 +23,10 @@ dev: cli
 dev-web:
 	go tool nsgo dev -target web apps/kaji
 
+# The phone's app in a browser, or with TARGET=ios or TARGET=android_arm64 on a simulator or device.
+dev-phone:
+	go tool nsgo dev -target $(if $(filter command line environment,$(origin TARGET)),$(TARGET),web) apps/kaji/mobile
+
 test:
 	go test ./packages/protocol/...
 	go test ./packages/sshtunnel/...
@@ -37,10 +41,15 @@ test-app:
 
 check:
 	go tool nsgo check apps/kaji
+	go tool nsgo check apps/kaji/mobile
 
 # "-sign -" signs a Mac build ad hoc: without it NSGo leaves the app unsigned and only writes its entitlements beside it.
 build:
 	go tool nsgo build -target $(TARGET) -sign - -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION) -X $(SERVER).Commit=$$(git rev-parse HEAD)" apps/kaji
+
+# The phone's app: TARGET=ios needs Xcode, android_arm64 the Android SDK.
+build-phone:
+	go tool nsgo build -target $(if $(filter command line environment,$(origin TARGET)),$(TARGET),ios) -version "$(DEV_VERSION)" -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" apps/kaji/mobile
 
 cli:
 	go build -ldflags "-X $(SERVER).Version=$(DEV_VERSION)" -o bin/kaji ./apps/cli

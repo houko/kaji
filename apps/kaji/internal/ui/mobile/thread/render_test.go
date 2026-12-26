@@ -12,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -43,6 +44,7 @@ func startPhoneOn(t *testing.T, url string, env core.Environment, size core.Size
 			}
 		})
 		app.CompactLayout.Set(true)
+		workspace.UseSheets(cx)
 		app.Workspaces.Set([]protocol.Workspace{{ID: "w", Title: "Fix the login on phones", Cwd: "/work", CreatedAt: cx.WallTime()}})
 		app.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "w", Cwd: "/work", Title: "Fix the login on phones", Provider: "claude", Status: protocol.SessionStatusIdle, CreatedAt: cx.WallTime(), UpdatedAt: cx.WallTime()}})
 		start := cx.WallTime().Add(-5 * time.Minute)

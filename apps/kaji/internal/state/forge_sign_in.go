@@ -30,7 +30,7 @@ func (s *AppState) RunInTerminal(command string) {
 				if s.SelectedWorkspaceID.GetUntracked() == ws.ID {
 					s.OpenPane(PaneTerminal)
 				}
-				s.showNewTerminal(cl, info)
+				s.activateTerminal(info)
 			}
 		})
 	}()

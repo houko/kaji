@@ -12,7 +12,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -30,7 +29,7 @@ func startShellNavApp(t *testing.T, w, h core.Points, extra ...nsgotest.Option) 
 	opts := append([]nsgotest.Option{nsgotest.Size(w, h), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), fixture.EnglishStorage(nil)}, extra...)
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: st}
+		return fixture.RootOf(cx, st)
 	}, opts...)
 	return app, d, func() *state.AppState { return st }
 }
@@ -357,39 +356,17 @@ func AcceptShellNavigation(t *testing.T) {
 		t.Fatalf("quit with no running sessions was held (%d quits)", app.Quits)
 	}
 
-	// 12. Compact layout: tab bar, Spaces, More and back.
+	// 12. A narrow window is still the desktop: it has none of the phone's tabs, and widening it brings the sidebar back.
 	app.Resize(420, 820)
-	// A workspace covers the tab bar in a compact window; the key that shows Home elsewhere brings the tabs back.
-	app.WaitForGone("id:left-sidebar", 3*time.Second)
-	app.WaitForGone("id:tab-bar", 3*time.Second)
 	app.Key("mod+8")
-	app.WaitFor("id:control-room-surface", 3*time.Second)
-	app.WaitFor("id:tabbar", 3*time.Second)
+	app.WaitFor("id:home-dispatch-bar", 3*time.Second)
+	if app.Exists("id:tabbar") {
+		t.Fatal("a narrow window shows the phone's tabs")
+	}
 	app.Settle()
-	app.Screenshot("shell-nav/16-compact-control")
-	fixture.PressMobileTab(app, "tab-settings")
-	app.WaitFor("id:more-surface", 3*time.Second)
-	app.Settle()
-	app.Screenshot("shell-nav/17-compact-more")
-	app.Press("id:more-projects")
-	app.WaitFor("id:screen-projects", 3*time.Second)
-	app.Back()
-	app.WaitFor("id:more-surface", 3*time.Second)
-	// Settings covers the tab it was opened from.
-	app.Back()
-	app.WaitFor("id:control-room-surface", 3*time.Second)
-	fixture.PressMobileTab(app, "tab-spaces")
-	app.WaitFor("id:spaces-surface", 3*time.Second)
-	app.Settle()
-	app.Screenshot("shell-nav/18-compact-spaces")
-	app.Press("id:ws-row-" + demoID)
-	app.WaitFor("id:workspace-surface", 3*time.Second)
-	app.WaitForGone("id:tab-bar", 3*time.Second)
-	app.Back()
-	app.WaitFor("id:spaces-surface", 3*time.Second)
+	app.Screenshot("shell-nav/16-narrow")
 	app.Resize(1280, 820)
 	app.WaitFor("id:left-sidebar", 3*time.Second)
-	app.WaitForGone("id:tab-bar", 3*time.Second)
 }
 
 // MotionIsolation checks that the displayed surface drives transitions, even when background state changes in the same window.
@@ -494,9 +471,8 @@ func PaneNavigation(t *testing.T) {
 	app.Press("id:home-pane-diff")
 	app.WaitFor("id:pane-diff", 3*time.Second)
 	app.WaitFor("id:right-explorer", 3*time.Second)
-	// The tool that shows is a page of its own in a compact window, and again a document of the workspace in a wide one.
-	app.Resize(390, 844)
-	app.WaitFor("id:phone-pane-diff >> id:pane-diff", 5*time.Second)
+	app.Resize(700, 760)
+	app.Settle()
 	app.Resize(1100, 760)
 	app.WaitFor("id:right-explorer", 5*time.Second)
 	app.WaitFor("id:nav-home", 5*time.Second)
@@ -532,8 +508,8 @@ func PaneNavigation(t *testing.T) {
 		app.WaitFor("id:design-brief", 3*time.Second)
 		app.Press("id:btn-toggle-explorer")
 		app.Press("id:btn-toggle-sidebar")
-		app.Resize(390, 844)
-		app.WaitFor("id:phone-pane-design", 3*time.Second)
+		app.Resize(700, 760)
+		app.Settle()
 		app.Resize(1100, 760)
 		app.WaitFor("id:ws-header", 3*time.Second)
 		if app.Exists("id:left-sidebar") || app.Exists("id:right-explorer") {
@@ -609,9 +585,4 @@ func DesktopNavigation(t *testing.T) {
 	}
 	app.Press("id:terminal-dock-hide")
 	app.WaitForGone("id:terminal-dock", 3*time.Second)
-	app.Resize(390, 844)
-	app.WaitFor("id:mobile-workspace-header", 3*time.Second)
-	if app.Exists("id:tool-stripe") {
-		t.Fatal("desktop tool windows leaked into the phone layout")
-	}
 }

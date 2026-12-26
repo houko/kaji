@@ -10,7 +10,6 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -33,7 +32,7 @@ func StudioHostSwitch(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: local.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: st}
+		return fixture.RootOf(cx, st)
 	}, opts...)
 	floors := func(n int) func() bool {
 		return func() bool { return st.StudioCompany.Loaded.Get() && st.StudioCompany.Profile.Get().Floors == n }
@@ -112,7 +111,7 @@ func LocalHostName(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: local.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: st}
+		return fixture.RootOf(cx, st)
 	}, fixture.FocusingViews(), nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(map[string]string{"kaji.language": `{"version":0,"value":"zh-Hans"}`}))
 	fixture.WaitState(t, app, 10*time.Second, func() bool { return st.ConnStatus.Get() == "connected" })
 	app.WaitFor("id:btn-host-status >> text:本机", 5*time.Second)

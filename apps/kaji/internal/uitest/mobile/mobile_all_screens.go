@@ -10,7 +10,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 )
@@ -29,7 +28,7 @@ func MobileAllScreensVisualAcceptance(t *testing.T) {
 	t.Cleanup(func() { d.Close() })
 
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{
+		return fixture.Root(cx, state.BootOptions{
 			DaemonURL:      d.WSURL(),
 			AutoStartLocal: false,
 			SkipFirstRun:   true,
@@ -45,7 +44,7 @@ func MobileAllScreensVisualAcceptance(t *testing.T) {
 	app.WaitFor("text:Analysis for", 8*time.Second)
 	app.Settle()
 
-	// 1. The page of who does the work, and the workspace's tools it opens: commits and scripts.
+	// 1. The page of who does the work, and one of the workspace's tools it opens: the commits.
 	app.Press("id:thread-contact")
 	app.WaitFor("id:phone-contact", 3*time.Second)
 	app.Settle()
@@ -57,14 +56,6 @@ func MobileAllScreensVisualAcceptance(t *testing.T) {
 	app.Screenshot("mobile-all/16-workspace-git")
 	app.Back()
 	app.WaitForGone("id:phone-pane-git", 3*time.Second)
-
-	app.ScrollIntoView("id:contact-pane-scripts")
-	app.Press("id:contact-pane-scripts")
-	app.WaitFor("id:phone-pane-scripts", 3*time.Second)
-	app.Settle()
-	app.Screenshot("mobile-all/18-workspace-scripts")
-	app.Back()
-	app.WaitForGone("id:phone-pane-scripts", 3*time.Second)
 
 	// Find, back in the conversation, and from there to the tab it was opened from.
 	app.WaitFor("id:contact-find", 3*time.Second)

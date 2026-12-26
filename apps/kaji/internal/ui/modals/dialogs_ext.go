@@ -12,15 +12,14 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func chatSearchDialog(cx *core.Scope, app *state.AppState) core.Node {
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.ChatSearchSheet(cx, app)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.chatSearch(cx, app)
 	}
 	colors := ui.ColorsOf(cx)
 	return motion.Dialog{
@@ -140,8 +139,8 @@ func labelManagerDialog(cx *core.Scope, app *state.AppState) core.Node {
 		app.CreateOrUpdateLabel("", n, colorIn.GetUntracked())
 		nameIn.Set("")
 	}
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.LabelManagerSheet(cx, app, nameIn, colorIn, create)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.labelManager(cx, app, nameIn, colorIn, create)
 	}
 
 	colorBtns := make([]core.Node, 0, len(formdata.LabelPalette))

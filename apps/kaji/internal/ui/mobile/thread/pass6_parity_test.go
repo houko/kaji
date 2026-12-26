@@ -62,11 +62,11 @@ func TestPass6WorkspaceParity(t *testing.T) {
 	// 4. mergeConsole stability & unsorted fallback.
 	own := []workspace.ConsoleLine{{Text: "o1", At: 10}, {Text: "o2", At: 20}}
 	page := []workspace.ConsoleLine{{Text: "p1", At: 10}, {Text: "p2", At: 15}}
-	if got := workspace.ConsoleWords(workspace.MergeConsole(own, page)); got != "o1\np1\np2\no2" {
+	if got := consoleWords(workspace.MergeConsole(own, page)); got != "o1\np1\np2\no2" {
 		t.Fatalf("mergeConsole stable = %q, want o1\\np1\\np2\\no2", got)
 	}
 	unsorted := []workspace.ConsoleLine{{Text: "b", At: 30}, {Text: "a", At: 10}}
-	if got := workspace.ConsoleWords(workspace.MergeConsole(nil, unsorted)); got != "a\nb" {
+	if got := consoleWords(workspace.MergeConsole(nil, unsorted)); got != "a\nb" {
 		t.Fatalf("mergeConsole unsorted = %q, want a\\nb", got)
 	}
 
@@ -82,4 +82,13 @@ func TestPass6WorkspaceParity(t *testing.T) {
 	if reviewdata.EqualTimelineItem(h1, h2) {
 		t.Fatal("equalTimelineItem missed Handover change")
 	}
+}
+
+// consoleWords is lines as one text.
+func consoleWords(lines []workspace.ConsoleLine) string {
+	words := make([]string, len(lines))
+	for i, l := range lines {
+		words[i] = l.Text
+	}
+	return strings.Join(words, "\n")
 }

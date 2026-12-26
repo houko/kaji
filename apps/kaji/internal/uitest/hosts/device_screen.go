@@ -16,7 +16,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/remotedesktop"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -82,7 +81,7 @@ func RemoteDesktopShowsDevice(t *testing.T) {
 	var app *state.AppState
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: app}
+		return fixture.RootOf(cx, app)
 	}, nsgotest.Size(1280, 820), nsgotest.Idiom(env.Idiom), nsgotest.Environment(env), fixture.EnglishStorage(nil))
 	// The app's state belongs to its own goroutine on a target, so a condition asks there and gets the answer on a later look.
 	frame := func(cond func(core.Size) bool) func() bool {

@@ -35,7 +35,7 @@ func ForgeSignInHint(cx *core.Scope, app *state.AppState, refresh func(), style 
 					}
 					return locales.ForgeNotSignedIn(cx, def().CLI, forge().Host)
 				}, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1), FlexGrow: 1, FlexBasis: core.Pt(180)}, StyleFunc: theme.Colored(colors.Muted)},
-				core.Show{When: func() bool { return forge().NeedsSignIn() }, Then: func(cx *core.Scope) core.Node {
+				core.Show{When: func() bool { return forge().NeedsSignIn() && app.HasPane(state.PaneTerminal) }, Then: func(cx *core.Scope) core.Node {
 					return motion.Action{
 						TestID:   "forge-sign-in-btn",
 						TextFunc: func() string { return locales.ForgeSignInTerminal(cx) },

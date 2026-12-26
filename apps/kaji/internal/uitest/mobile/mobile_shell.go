@@ -15,7 +15,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -47,7 +46,7 @@ func startMobileShellApp(t *testing.T, extra ...nsgotest.Option) (*nsgotest.App,
 		t.Fatal(err)
 	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, append([]nsgotest.Option{nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(nil)}, extra...)...)
 	return app, cl, repo
 }
@@ -467,7 +466,7 @@ func CampusPairing(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{SkipFirstRun: true})
+		return fixture.Root(cx, state.BootOptions{SkipFirstRun: true})
 	}, nsgotest.Idiom(core.IdiomPhone), nsgotest.Size(390, 844), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.WaitFor("id:campus-pair", 3*time.Second)
 	if app.Exists("id:campus-gpu") || app.Exists("id:home-surface") {
@@ -517,7 +516,7 @@ func MobilePairAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{SkipFirstRun: true})
+		return fixture.Root(cx, state.BootOptions{SkipFirstRun: true})
 	}, nsgotest.Idiom(core.IdiomPhone), nsgotest.Size(390, 844), nsgotest.Storage(map[string]string{
 		"kaji.language":    `{"version":0,"value":"en"}`,
 		"kaji.remoteHosts": `{"version":0,"value":"[{\"id\":\"office\",\"name\":\"Office\",\"url\":\"wss://relay.example.test/ws\",\"relayUrl\":\"wss://relay.example.test/ws\",\"pubKey\":\"k\"}]"}`,

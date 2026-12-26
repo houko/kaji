@@ -1,9 +1,7 @@
 package workspace
 
 import (
-	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -53,66 +51,6 @@ func TerminalActivityDot(cx *core.Scope, item func() protocol.TerminalInfo) core
 			}
 		},
 	}
-}
-
-// terminalSearch looks for text in the active terminal's scrollback, with NSGo's terminal search highlighting the matches.
-type terminalSearch struct {
-	app    *state.AppState
-	Query  *core.Signal[string]
-	Status *core.Signal[terminal.SearchStatus]
-}
-
-// NewTerminalSearch follows the active terminal's search status, and ends the search of a terminal it leaves.
-func NewTerminalSearch(cx *core.Scope, app *state.AppState) *terminalSearch {
-	s := &terminalSearch{app: app, Query: core.NewSignal(cx, ""), Status: core.NewSignal(cx, terminal.SearchStatus{})}
-	cx.Effect(func() {
-		lt := app.LiveTerminal(app.ActiveTerminalID.Get())
-		if lt == nil || lt.Session == nil {
-			return
-		}
-		lt.SetSearchListener(func(st terminal.SearchStatus) { app.Scope.Post(func() { s.Status.Set(st) }) })
-		if q := s.Query.GetUntracked(); q != "" {
-			lt.Session.Search(q)
-		}
-		cx.Cleanup(func() {
-			lt.SetSearchListener(nil)
-			lt.Session.EndSearch()
-		})
-	})
-	return s
-}
-
-// session is the active terminal's, nil without one.
-func (s *terminalSearch) session() *terminal.Terminal {
-	if lt := s.app.LiveTerminal(s.app.ActiveTerminalID.GetUntracked()); lt != nil {
-		return lt.Session
-	}
-	return nil
-}
-
-func (s *terminalSearch) Set(text string) {
-	s.Query.Set(text)
-	if t := s.session(); t != nil {
-		t.Search(text)
-	}
-}
-
-func (s *terminalSearch) Step(back bool) {
-	switch t := s.session(); {
-	case t == nil:
-	case back:
-		t.SearchPrevious()
-	default:
-		t.SearchNext()
-	}
-}
-
-func (s *terminalSearch) End() {
-	if t := s.session(); t != nil {
-		t.EndSearch()
-	}
-	s.Query.Set("")
-	s.Status.Set(terminal.SearchStatus{})
 }
 
 func ProfileLabel(p protocol.TerminalProfile) string {

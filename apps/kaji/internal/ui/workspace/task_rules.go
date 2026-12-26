@@ -12,7 +12,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	reviewui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/review"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace/reviewdata"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
@@ -163,8 +162,8 @@ func NewRuleForm(cx *core.Scope, app *state.AppState, p state.RuleSuggestion, cl
 // RuleDialog reviews p before it becomes a rule. Closing it keeps p for later.
 func RuleDialog(cx *core.Scope, app *state.AppState, p state.RuleSuggestion, close func()) core.Node {
 	f := NewRuleForm(cx, app, p, close)
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return reviewui.RuleSheet(cx, f, func() bool { return true })
+	if sheet := ruleLook.Use(cx); sheet != nil {
+		return sheet(cx, f, func() bool { return true })
 	}
 	colors := ui.ColorsOf(cx)
 	return motion.Dialog{TestID: "rule-dialog", Open: func() bool { return true }, TitleFunc: func() string { return locales.TaskRuleReview(cx) }, OnOpenChange: func(on bool, _ base.Reason) {

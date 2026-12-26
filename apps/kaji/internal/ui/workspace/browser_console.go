@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -179,29 +178,6 @@ func MergeConsole(own, page []ConsoleLine) []ConsoleLine {
 	out = append(out, page...)
 	slices.SortStableFunc(out, func(a, b ConsoleLine) int { return cmp.Compare(a.At, b.At) })
 	return out
-}
-
-// ConsoleWords is lines as one text.
-func ConsoleWords(lines []ConsoleLine) string {
-	if len(lines) == 0 {
-		return ""
-	}
-	if len(lines) == 1 {
-		return lines[0].Text
-	}
-	total := len(lines) - 1
-	for i := range lines {
-		total += len(lines[i].Text)
-	}
-	var b strings.Builder
-	b.Grow(total)
-	for i := range lines {
-		if i > 0 {
-			b.WriteByte('\n')
-		}
-		b.WriteString(lines[i].Text)
-	}
-	return b.String()
 }
 
 // List shows the lines, the last one in view as they come, with a button on each one of the page that quotes it to the session.

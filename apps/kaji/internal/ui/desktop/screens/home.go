@@ -205,7 +205,7 @@ func dispatchBar(cx *core.Scope, app *state.AppState) core.Node {
 			cx.Post(ref.Focus)
 		})
 	})
-	return screens.DispatchForm(cx, app, ref, true, true, func(stay bool) { h.Dispatch(stay) })
+	return screens.DispatchForm(cx, app, ref, true, func(stay bool) { h.Dispatch(stay) })
 }
 
 // homeList is the triage list. While it has the keyboard focus its keys walk and decide the rows (state.ScopeList); the pointer on it or the focus in it holds its layout, so rows do not move under either.

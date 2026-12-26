@@ -24,7 +24,7 @@ A tablet and an unfolded phone got the phone's single column: a conversation cov
 ## Consequences
 
 - A page must take its width from its own layout and not from the window. The composer's list of suggestions did, and no longer does.
-- Narrow windows on a desktop keep the single column.
+- A window on a desktop has neither: it keeps the desktop's layout at any width.
 - Where the hinge of a dual-screen phone lies is not asked for: the columns share the window and do not avoid it.
 
 ## Verification

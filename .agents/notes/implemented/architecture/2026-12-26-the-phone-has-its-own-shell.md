@@ -8,19 +8,19 @@ People use a phone to look at sessions, answer them, start one and hear from the
 
 ## Decision
 
-`internal/ui/shell` chooses the layout. Phones and tablets keep the compact layout in landscape. Desktop windows use it below 600 points once they have a positive width. Both layouts use the same app state.
+`internal/ui/mobile` is the phone's shell and `internal/ui/shell` the desktop's. Each is mounted by [a project of its own](2026-12-26-the-phone-is-a-project-of-its-own.md), and both use the same app state.
 
 - **The phone has four tabs**: Control, Spaces, Hosts and Team. Control opens notifications from its bell, and says above the sessions when a host runs short of something.
-- **Only `ui/shell` assembles the two layouts.** The phone shell routes to `ui/mobile/pages`, `ui/mobile/spaces` and `ui/mobile/thread`. The desktop opens `ui/desktop/screens`, `ui/desktop/sidebar` and `ui/desktop/workspace`. Cross-layout tests can exercise both presentations.
+- **Each shell routes to its own presentation.** The phone's opens `ui/mobile/pages`, `ui/mobile/spaces` and `ui/mobile/thread`. The desktop's opens `ui/desktop/screens`, `ui/desktop/sidebar` and `ui/desktop/workspace`. Only tests can exercise both.
 - **State goes to `internal/state`, words and thresholds to `ui/hostview`, phone controls to `ui/phone`.** A screen never decides itself when a reading is high: `hostview.Reading.Level` does.
-- **Keep a single owner for each form and action.** The feature packages in `ui/screens`, `ui/sidebar`, `ui/workspace` and `ui/modals` expose shared controllers, views and data. Phone-specific presenters in `ui/phone/orders`, `ui/phone/preferences`, `ui/phone/review` and `ui/phone/sheets` consume those models. Compact navigation and phone sheets are separate decisions. A narrow desktop window still uses a desktop dialog where the device determines presentation.
+- **Keep a single owner for each form and action.** The feature packages in `ui/screens`, `ui/sidebar`, `ui/workspace` and `ui/modals` expose shared controllers, views and data. Phone-specific presenters in `ui/phone/orders`, `ui/phone/preferences`, `ui/phone/review` and `ui/phone/sheets` consume those models. A dialog asks for the sheets its root provides and never for the device.
 - **Whoever shows readings calls `Nodes.Watch`.** Hosts are asked while a watcher is shown and the app is in front. Tabs stay mounted when they are hidden, so mounting must never start the polling. After a pause of more than 5 seconds the charts start again, because a line across the gap would show readings nobody took.
 - **A webhook added on the phone gets the events chosen on that phone**, with notifications on. Its token is a whole UUID, made once per opened form, so that a retry replaces the entry instead of adding a second one.
 - **A list that could not be read says so.** It never shows as empty.
 
 ## Alternatives considered
 
-- **A separate mobile app module**: a smaller binary and no desktop code on a phone. Both would need the same state, protocol and locale packages, and one window changes between the layouts when it is resized, on a tablet or a desktop.
+- **Keep the phone's pages in the shared packages**: fewer exported names. The desktop and phone versions of a screen then share private helpers, and no import test can keep them apart.
 - **Copy private helpers into each layout** would let the same edit, submission or host check produce different results depending on which layout was open.
 - **Hosts inside Control**: three tabs. Load is what people look at between approvals, and the session list pushes it off the screen.
 - **Remote push to the device itself**: the right end state. NSGo has no APNs or FCM registration yet, so a token could not be obtained. The host's push to webhook addresses exists and works while Kaji is closed.
@@ -35,4 +35,4 @@ People use a phone to look at sessions, answer them, start one and hear from the
 
 ## Verification
 
-`TestCompactLayout` checks rotation, the width threshold and the initial unmeasured desktop window. `TestOfficeSurvivesANarrowWindow` exercises a layout transition. `TestKajiMobileHostsTab`, `TestKajiMobileHostSwitch` and `TestKajiMobileNotify` drive the screens against a real daemon.
+`TestPhoneRoutesWithAndWithoutAHost` checks the phone's root on its side, and `TestNarrowWindowStaysTheDesktop` and `TestOfficeSurvivesANarrowWindow` the desktop's in a narrow window. `TestKajiMobileHostsTab`, `TestKajiMobileHostSwitch` and `TestKajiMobileNotify` drive the screens against a real daemon.

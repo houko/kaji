@@ -26,8 +26,8 @@ import (
 
 // bulkArchiveDialog confirms archiving several workspaces when some could lose work (Paseo confirmRiskyBulkWorktreeArchive).
 func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.BulkArchiveSheet(cx, app)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.bulkArchive(cx, app)
 	}
 	sh := app.Shell
 	return motion.AlertDialog{
@@ -70,8 +70,8 @@ func bulkArchiveDialog(cx *core.Scope, app *state.AppState) core.Node {
 
 // dirtyCloseDialog confirms closing editor tabs with unsaved edits.
 func dirtyCloseDialog(cx *core.Scope, app *state.AppState) core.Node {
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.DirtyCloseSheet(cx, app)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.dirtyClose(cx, app)
 	}
 	sh := app.Shell
 	return motion.AlertDialog{
@@ -331,8 +331,8 @@ func addProjectDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return locales.ShellAddProject(cx)
 	}
 
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.AddProjectSheet(cx, app, sheetui.AddProjectForm{
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.addProject(cx, app, sheetui.AddProjectForm{
 			Folder: folder, Repo: repo, CloneDir: cloneDir, Parent: parent, Name: name, Github: github,
 			Err: errText.Get, Busy: busy.Get, Tabs: tabs, SetTab: setTab, Tab: tab,
 			Submit: submit, SubmitLabel: submitLabel, Close: func() { setOpen(false) }, Added: added,
@@ -618,8 +618,8 @@ func onboardingDialog(cx *core.Scope, app *state.AppState, openDesk func(state.N
 		}
 	}
 
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.OnboardingSheet(cx, app, sheetui.OnboardingForm{
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.onboarding(cx, app, sheetui.OnboardingForm{
 			Title: stepTitle, Busy: busy.Get, Failure: failure.Get, NextLabel: nextLabel, Next: next, RunDemo: runDemo, Close: closeWizard,
 			Back: func() { failure.Set(""); sh.MoveOnboarding(-1) },
 		})
@@ -1127,8 +1127,8 @@ func changelogDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return releases[:n]
 	}
 	more := func() { shown.Update(func(v int) int { return v + 10 }) }
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.ChangelogSheet(cx, app, visible, func() bool { return shown.Get() < len(releases) }, more)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.changelog(cx, app, visible, func() bool { return shown.Get() < len(releases) }, more)
 	}
 	return motion.Dialog{
 		TestID:    "changelog-dialog",

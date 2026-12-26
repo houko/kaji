@@ -40,6 +40,7 @@ func startPhone(t *testing.T, size core.Size, scale float32) (*nsgotest.App, *st
 	t.Cleanup(func() { _ = cl.Close() })
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		phoneSheets.Provide(cx, PhoneSheets())
 		cx.SetTheme(theme.PhoneTheme(""))
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 		st.CompactLayout.Set(true)

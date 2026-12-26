@@ -12,7 +12,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -154,8 +153,8 @@ func commitDialog(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.CommitSheet(cx, app, formdata.CommitForm{Files: files, Message: message, Loading: loading, Generating: generating, Included: func(path string) bool { return !excluded.Get()[path] }, Include: include, Chosen: chosen, Generate: generate, Commit: commit})
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.commit(cx, app, formdata.CommitForm{Files: files, Message: message, Loading: loading, Generating: generating, Included: func(path string) bool { return !excluded.Get()[path] }, Include: include, Chosen: chosen, Generate: generate, Commit: commit})
 	}
 	return motion.Dialog{
 		TestID:    "ship-commit-dialog",

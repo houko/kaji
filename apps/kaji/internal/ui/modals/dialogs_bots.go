@@ -164,8 +164,8 @@ func newBotDialog(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.NewBotSheet(cx, app, sheetui.NewBotForm{
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.newBot(cx, app, sheetui.NewBotForm{
 			Name: nameVal, Handle: handleVal, Purpose: purposeVal, Provider: providerVal, Permission: permVal,
 			Category: catFilter, ImportDir: importDir, ImportReply: importReply,
 			Templates: filteredTemplates.Get, Providers: providers, Permissions: permissions,
@@ -576,8 +576,8 @@ func newBotGroupDialog(cx *core.Scope, app *state.AppState) core.Node {
 		selectedIDs.Set(nil)
 	}
 
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.NewBotGroupSheet(cx, app, sheetui.NewBotGroupForm{
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.newBotGroup(cx, app, sheetui.NewBotGroupForm{
 			Name: nameVal, Purpose: descVal, Routing: routingVal, Lead: leadVal, Members: selectedIDs.Get,
 			Toggle: toggleMember, Routings: routings, LeadOptions: leadOptions, Leads: leads, Create: create,
 		})

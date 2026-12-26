@@ -14,7 +14,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	companydata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens/company"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
@@ -264,21 +263,13 @@ func (w *WorkCompose) Sheets(cx *core.Scope) core.Node {
 	}
 }
 
-// sessionOptions are what a session's task may set besides its project and branch: the computer, the model and its mode, how many work on it side by side, and the project's own tools.
+// sessionOptions are what a session's task may set besides its project and branch: the computer, the model and its mode and how many work on it side by side.
 func (w *WorkCompose) sessionOptions(cx *core.Scope) core.Node {
 	app, h, colors := w.App, w.App.Home, phone.ColorsOf(cx)
 	line := func(icon phone.Icon, label func(*core.Scope) string, value core.Node) core.Node {
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(50), Padding: core.Edges{Left: phone.Inset, Right: 8}}, Children: []core.Node{
 			theme.IconOf(icon, 21, colors.Muted), phone.Label(func() string { return label(cx) }, phone.TypeLabel.Merge(core.Style{FlexGrow: 1, FlexShrink: core.NoShrink}), colors.Text, 1), value,
 		}}
-	}
-	tools := []core.Node{}
-	for _, pane := range []state.PaneKind{state.PaneTerminal, state.PaneDiff, state.PaneScripts} {
-		icon, label := shellkit.PaneMeta(cx, pane)
-		tools = append(tools, phone.ActionRow{TestID: "home-tool-" + string(pane), Icon: icon, Text: label, Push: true, Disabled: func() bool { return h.Project() == nil || !phone.Online(app) }, OnPress: func() {
-			w.Close()
-			h.OpenProjectPane(pane)
-		}})
 	}
 	return core.View{Style: core.Style{Padding: core.Edges{Bottom: 8}}, Children: []core.Node{
 		phone.Actions(cx,
@@ -291,8 +282,6 @@ func (w *WorkCompose) sessionOptions(cx *core.Scope) core.Node {
 				app.Shell.HostsOpen.Set(true)
 			}},
 		),
-		phone.SectionHeader(cx, func() string { return locales.HomeProjectTools(cx) }, nil),
-		phone.Actions(cx, tools...),
 		phoneDispatchRecords(cx, h),
 	}}
 }

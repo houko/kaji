@@ -9,7 +9,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -50,7 +49,7 @@ func startSpaces(t *testing.T, name string, storage map[string]string) (*nsgotes
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		clock = cx.Now
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: st}
+		return fixture.RootOf(cx, st)
 	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone), fixture.EnglishStorage(storage))
 	fixture.PressMobileTab(app, "tab-spaces")
 	app.WaitFor("id:sidebar-empty-new", 8*time.Second)

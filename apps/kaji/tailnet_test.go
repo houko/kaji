@@ -9,7 +9,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -50,7 +49,7 @@ func TestPhoneQRPairing(t *testing.T) {
 	}
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, opts)
-		return shell.Root{App: st}
+		return fixture.RootOf(cx, st)
 	}, nsgotest.Size(390, 844), nsgotest.Environment(core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone, Locale: "en", ScanCode: true}), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	// The macOS runner keeps its desktop idiom. Wait for bootstrap before disconnecting the test daemon to present the unpaired compact view.
 	if opts.DaemonURL != "" {

@@ -1,4 +1,4 @@
-package shell
+package approot
 
 import (
 	"github.com/nsgo-dev/nsgo/core"
@@ -6,8 +6,8 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// runAction performs a keyboard action from state.ShortcutActions (Paseo keyboard-action-dispatcher.ts): by its Run when it has one, else here. It reports false when the action did not apply, as session.interrupt with no running session on screen.
-func runAction(cx *core.Scope, app *state.AppState, id string) bool {
+// RunAction performs a keyboard action from state.ShortcutActions (Paseo keyboard-action-dispatcher.ts): by its Run when it has one, else here. It reports false when the action did not apply, as session.interrupt with no running session on screen.
+func RunAction(cx *core.Scope, app *state.AppState, id string) bool {
 	if a, ok := state.ShortcutActionByID(id); ok && a.Run != nil {
 		return a.Run(app)
 	}

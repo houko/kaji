@@ -15,7 +15,6 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -56,7 +55,7 @@ func startRepositoryApp(t *testing.T, session *protocol.SessionConfig, prompt st
 
 	a.App = nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		a.st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: a.st}
+		return fixture.RootOf(cx, a.st)
 	}, nsgotest.Size(1360, 860), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}), fixture.EnglishStorage(nil))
 	a.WaitFor("id:home-surface", 8*time.Second)
 	a.cl = fixture.DialTestDaemon(t, d)

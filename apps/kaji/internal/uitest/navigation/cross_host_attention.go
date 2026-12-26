@@ -12,7 +12,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -105,7 +104,7 @@ func seedCrossHost(t *testing.T) crossHostSeed {
 func startCrossHostApp(t *testing.T, s crossHostSeed) *nsgotest.App {
 	t.Helper()
 	return nsgotest.Start(t, func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: s.local.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+		return fixture.Root(cx, state.BootOptions{DaemonURL: s.local.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}, nsgotest.Size(1440, 900), nsgotest.Idiom(core.IdiomDesktop), fixture.FocusingViews(), fixture.EnglishStorage(nil))
 }
 
@@ -239,7 +238,7 @@ func DesktopPetOpensRemoteSession(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: s.local.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: st}
+		return fixture.RootOf(cx, st)
 	}, nsgotest.Size(1440, 900), nsgotest.Idiom(core.IdiomDesktop), fixture.FocusingViews(), fixture.EnglishStorage(nil))
 	waitPermission(t, app, s.remoteCli, s.deploy.Session.ID)
 	app.WaitFor("id:home-section-needs >> id:home-row-"+state.RemoteHostKey(s.host.ID, s.deploy.Workspace.ID), 15*time.Second)

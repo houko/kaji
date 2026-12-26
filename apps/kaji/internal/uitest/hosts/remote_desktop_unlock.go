@@ -17,7 +17,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -132,7 +131,7 @@ func RemoteDesktopUnlock(t *testing.T) {
 	var app *state.AppState
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: app}
+		return fixture.RootOf(cx, app)
 	}, nsgotest.Size(1100, 760), fixture.EnglishStorage(nil))
 	ui.WaitUntil(10*time.Second, app.RemoteDesktop.Supported)
 	ui.Post(app.RemoteDesktop.Show)
@@ -178,7 +177,7 @@ func RemoteDesktopNoScreenSharing(t *testing.T) {
 	var app *state.AppState
 	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: app}
+		return fixture.RootOf(cx, app)
 	}, nsgotest.Size(1100, 760), fixture.EnglishStorage(nil))
 	ui.WaitUntil(10*time.Second, app.RemoteDesktop.Supported)
 	ui.Post(app.RemoteDesktop.Show)

@@ -12,7 +12,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -67,7 +66,7 @@ func SidebarRowReadsRight(t *testing.T) {
 	for _, look := range []struct{ name, appearance, variant string }{{"light", "light", ""}, {"dark", "dark", ""}, {"zinc", "dark", "zinc"}} {
 		t.Run(look.name, func(t *testing.T) {
 			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-				return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+				return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 			}, nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.FocusingViews(), fixture.EnglishStorage(map[string]string{
 				"kaji.appearance":      `{"version":0,"value":"` + look.appearance + `"}`,
 				"kaji.themeVariant":    `{"version":0,"value":"` + look.variant + `"}`,

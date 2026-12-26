@@ -56,8 +56,8 @@ func promptFormDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return locales.SavedPromptInsert(cx)
 	}
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.PromptFormSheet(cx, app, sheetui.PromptForm{Values: values.Get, Set: setValue, Missing: missing, Submit: submit, SubmitLabel: submitLabel})
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.promptForm(cx, app, sheetui.PromptForm{Values: values.Get, Set: setValue, Missing: missing, Submit: submit, SubmitLabel: submitLabel})
 	}
 	return motion.Dialog{
 		TestID:    "prompt-form-dialog",
@@ -344,8 +344,8 @@ func promptEditorDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return out
 	}
 
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.PromptEditorSheet(cx, app, sheetui.PromptEditorForm{
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.promptEditor(cx, app, sheetui.PromptEditorForm{
 			Name: name, Title: title, Desc: desc, Body: body, Provider: provider, Model: model, Mode: mode, Thinking: thinking,
 			Heading: editorTitle, Problem: problem, Variables: variables, Rows: rows.Get, UpdateRow: updateRow, AddField: addField, RemoveField: removeField, FieldTypes: fieldTypeOptions,
 			SetProvider: setProvider, SetModel: setModel, Providers: providerOptions, Models: modelOptions, Modes: modeOptions, Thinkings: thinkingOptions,
@@ -611,8 +611,8 @@ func promptDeleteDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return locales.ActionDelete(cx)
 	}
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.PromptDeleteSheet(cx, app, title, description, confirm)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.promptDelete(cx, app, title, description, confirm)
 	}
 	return motion.AlertDialog{
 		TestID:          "prompt-delete-dialog",

@@ -9015,12 +9015,8 @@ phThreadScope:
   message: "改动范围"
 phThreadFiles:
   message: "{count} 个文件"
-phThreadDeleteAsk:
-  message: "删除 {name}？"
 phThreadDiscardAsk:
   message: "放弃对 {name} 的修改？"
-phThreadNoTerminal:
-  message: "没有终端"
 # Phone, Compose, Team, orders and a contact's page (phWork*)
 phWorkWhat:
   message: "要做什么？"

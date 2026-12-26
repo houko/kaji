@@ -113,8 +113,7 @@ func TestKajiScheduleRunnerReliabilityVisual(t *testing.T) {
 func TestKajiScheduleWebhookTriggersVisual(t *testing.T) { automation.ScheduleWebhookTriggersVisual(t) }
 func TestKajiSchedulesAndScriptsVisual(t *testing.T)     { automation.SchedulesAndScriptsVisual(t) }
 func TestKajiHeaderRun(t *testing.T)                     { automation.HeaderRun(t) }
-func TestKajiScriptsConfigDesktop(t *testing.T)          { automation.ScriptsConfigDesktop(t) }
-func TestKajiScriptsConfigPhone(t *testing.T)            { automation.ScriptsConfigPhone(t) }
+func TestKajiScriptsConfig(t *testing.T)                 { automation.ScriptsConfig(t) }
 func TestKajiWorkflowsSkillsVisualAcceptance(t *testing.T) {
 	automation.WorkflowsSkillsVisualAcceptance(t)
 }
@@ -397,20 +396,18 @@ func TestKajiTableFiles(t *testing.T)                    { workspaces.TableFiles
 func TestKajiPhoneTableFile(t *testing.T)                { workspaces.PhoneTableFile(t) }
 func TestKajiMediaFiles(t *testing.T)                    { workspaces.MediaFiles(t) }
 func TestKajiMediaFilesPhone(t *testing.T)               { workspaces.MediaFilesPhone(t) }
+func TestKajiPhoneFilesAreReadOnly(t *testing.T)         { workspaces.PhoneFilesAreReadOnly(t) }
 func TestKajiPhoneFilesMergedFolders(t *testing.T)       { workspaces.PhoneFilesMergedFolders(t) }
 func TestKajiExplorerRenameKeepsTakenNames(t *testing.T) { workspaces.ExplorerRenameKeepsTakenNames(t) }
-func TestKajiPhoneRenameKeepsTakenNames(t *testing.T)    { workspaces.PhoneRenameKeepsTakenNames(t) }
 func TestKajiFileQuotes(t *testing.T)                    { workspaces.FileQuotes(t) }
 func TestKajiDocumentOutline(t *testing.T)               { workspaces.DocumentOutline(t) }
 func TestKajiDocumentOutlinePhone(t *testing.T)          { workspaces.DocumentOutlinePhone(t) }
 func TestKajiTerminalQuotes(t *testing.T)                { workspaces.TerminalQuotes(t) }
-func TestKajiPhoneTerminalQuotes(t *testing.T)           { workspaces.PhoneTerminalQuotes(t) }
 func TestKajiFileFind(t *testing.T)                      { workspaces.FileFind(t) }
 func TestKajiFilePlace(t *testing.T)                     { workspaces.FilePlace(t) }
 func TestKajiWrapLines(t *testing.T)                     { workspaces.WrapLines(t) }
 func TestKajiBrowserConsole(t *testing.T)                { workspaces.BrowserConsole(t) }
 func TestKajiBrowserProfiles(t *testing.T)               { workspaces.BrowserProfiles(t) }
-func TestKajiBrowserProfilesPhone(t *testing.T)          { workspaces.BrowserProfilesPhone(t) }
 func TestKajiProjectContentSearch(t *testing.T)          { workspaces.ProjectContentSearch(t) }
 func TestKajiNewWorkspaceCreationProgress(t *testing.T)  { workspaces.NewWorkspaceCreationProgress(t) }
 func TestKajiWorktreeCreationFailed(t *testing.T)        { workspaces.WorktreeCreationFailed(t) }

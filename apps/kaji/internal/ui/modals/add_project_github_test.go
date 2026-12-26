@@ -36,6 +36,9 @@ func startGitHubImport(t *testing.T, gh *githubtest.Server, size core.Size, idio
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		cx.SetTheme(theme.CampusTheme(""))
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		if idiom == core.IdiomPhone {
+			phoneSheets.Provide(cx, PhoneSheets())
+		}
 		return addProjectDialog(cx, st)
 	}, nsgotest.Size(size.Width, size.Height), nsgotest.Idiom(idiom), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
 	app.WaitUntil(30*time.Second, func() bool { return st.ServerInfo.GetUntracked().Features.ProjectImport })

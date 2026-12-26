@@ -61,22 +61,6 @@ func TestPhoneBackClosesTheFindBarOfAFile(t *testing.T) {
 	}
 }
 
-func TestPhoneBackClosesTheFindBarOfATerminal(t *testing.T) {
-	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 844}, nil, pushed(phoneTerminalPage))
-	s.state.Terminals.Set([]protocol.TerminalInfo{{ID: "term", WorkspaceID: "w", Title: "zsh"}})
-	s.state.ActiveTerminalID.Set("term")
-	s.Settle()
-	s.Press("id:terminal-more")
-	s.WaitFor("id:btn-terminal-find", 3*time.Second)
-	s.Press("id:btn-terminal-find")
-	s.WaitFor("id:terminal-find", 3*time.Second)
-	s.Press("id:btn-mobile-back")
-	s.WaitForGone("id:terminal-find", 3*time.Second)
-	if !s.Exists("id:pane-terminal") {
-		t.Error("back left the terminal with its find bar")
-	}
-}
-
 // spoken fails unless assistive technology reads want for id, whose button is read by its label alone.
 func (s phoneScene) spoken(t *testing.T, id, want string) {
 	t.Helper()
@@ -118,13 +102,11 @@ func TestPhoneRowsBesideTheTurnSayHowTheyStand(t *testing.T) {
 	s.spoken(t, "provider-subagent-open-sub", "Read the session package, Running · Explore")
 }
 
-func TestPhoneScriptRowsSayHowTheyStand(t *testing.T) {
-	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 844}, nil, phoneScriptsPage)
+func TestPhoneSetupStepsSayHowTheyWent(t *testing.T) {
+	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 844}, nil, setupPage)
 	s.state.WorkspaceSetups.Set(map[string]protocol.WorkspaceSetupSnapshot{"w": {Status: protocol.SetupFailed, Detail: protocol.WorktreeSetupDetail{Commands: []protocol.WorktreeSetupCommand{{Command: "npm ci", Log: "npm error", Status: protocol.SetupCommandFailed, DurationMs: 4000}}}}})
-	s.state.WorkspaceScripts.Set([]protocol.ScriptStatus{{ScriptID: "dev", WorkspaceID: "w", Name: "Dev server", Command: "npm run dev", Running: true, Health: protocol.ScriptHealthUnhealthy, OutputTail: "listening"}})
 	s.Settle()
 	s.spoken(t, "setup-command-0-toggle", "npm ci, Failed, 4 sec")
-	s.spoken(t, "toggle-script-log-dev", "Dev server, Unreachable")
 }
 
 // TestPhoneMessageFilesKeepTheirNames opens the actions of a reply that names long paths, which are cut in the folder and never in the file's name.

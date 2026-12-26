@@ -29,4 +29,4 @@ Every page of Kaji's browser shared one set of cookies. Someone who tests a site
 
 ## Verification
 
-`browser_profiles_test.go` covers what signing out and deleting leave alone, which profile a tab, a window and a tab opened again have, and a deletion that fails or was cut off. `TestKajiBrowserProfiles` signs in to one site as two people; in a real window the site itself says who is signed in. `TestKajiBrowserProfilesPhone` uses the sheets of a phone.
+`browser_profiles_test.go` covers what signing out and deleting leave alone, which profile a tab, a window and a tab opened again have, and a deletion that fails or was cut off. `TestKajiBrowserProfiles` signs in to one site as two people; in a real window the site itself says who is signed in.

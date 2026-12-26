@@ -773,7 +773,6 @@ var Parameters = map[string][]string{
 	"PhThreadAcceptedOn":                {"date"},
 	"PhThreadTokensOf":                  {"input", "output"},
 	"PhThreadFiles":                     {"count"},
-	"PhThreadDeleteAsk":                 {"name"},
 	"PhThreadDiscardAsk":                {"name"},
 	"PhWorkAssign":                      {"name"},
 	"PhWorkToAccept":                    {"count"},
@@ -1453,7 +1452,6 @@ type Translation struct {
 	PhThreadAcceptedOn                func(date string) string
 	PhThreadTokensOf                  func(input string, output string) string
 	PhThreadFiles                     func(count int) string
-	PhThreadDeleteAsk                 func(name string) string
 	PhThreadDiscardAsk                func(name string) string
 	PhWorkAssign                      func(name string) string
 	PhWorkToAccept                    func(count string) string
@@ -5437,7 +5435,6 @@ const (
 	textPhThreadBrief
 	textPhThreadShowAll
 	textPhThreadScope
-	textPhThreadNoTerminal
 	textPhWorkWhat
 	textPhWorkStart
 	textPhWorkSendAll
@@ -9498,7 +9495,6 @@ var keyOfText = [numTexts]string{
 	"phThreadBrief",
 	"phThreadShowAll",
 	"phThreadScope",
-	"phThreadNoTerminal",
 	"phWorkWhat",
 	"phWorkStart",
 	"phWorkSendAll",
@@ -13557,7 +13553,6 @@ Spent this month
 Instructions for the session
 Show all
 Changes to show
-No terminals
 What needs doing?
 Start
 Send to all
@@ -17616,7 +17611,6 @@ https:// または http:// で始まるアドレスを入力してください
 セッションへの指示
 すべて表示
 表示する変更
-ターミナルはありません
 何をしますか？
 開始
 全員に送信
@@ -21675,7 +21669,6 @@ Token
 给会话的指令
 显示全部
 改动范围
-没有终端
 要做什么？
 开始
 群发
@@ -22500,7 +22493,6 @@ func init() {
 		i18n.MessageSpec{Key: "phThreadAcceptedOn", Params: []i18n.Param{{Name: "date", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phThreadTokensOf", Params: []i18n.Param{{Name: "input", Kind: i18n.ParamString}, {Name: "output", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phThreadFiles", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
-		i18n.MessageSpec{Key: "phThreadDeleteAsk", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phThreadDiscardAsk", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phWorkAssign", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "phWorkToAccept", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
@@ -24402,9 +24394,6 @@ func Supply(lang string, t Translation) {
 	}
 	if t.PhThreadFiles != nil {
 		s.PhThreadFiles = t.PhThreadFiles
-	}
-	if t.PhThreadDeleteAsk != nil {
-		s.PhThreadDeleteAsk = t.PhThreadDeleteAsk
 	}
 	if t.PhThreadDiscardAsk != nil {
 		s.PhThreadDiscardAsk = t.PhThreadDiscardAsk
@@ -84781,51 +84770,6 @@ func (msgs Messages) PhThreadFiles(count int) string {
 	}
 }
 
-// PhThreadDeleteAsk says "Delete {name}?"
-// in the language the app shows under cx.
-func PhThreadDeleteAsk(cx *core.Scope, name string) string { return For(cx).PhThreadDeleteAsk(name) }
-
-// PhThreadDeleteAsk is the package's PhThreadDeleteAsk in the language of msgs.
-func (msgs Messages) PhThreadDeleteAsk(name string) string {
-	if i18n.IsPseudo(msgs.lang) {
-		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.PhThreadDeleteAsk(name))
-	}
-	s := supplied.Load()
-	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
-		if lang != "" {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(lang, msgs.hc, "phThreadDeleteAsk", name); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[lang].PhThreadDeleteAsk; f != nil {
-					return f(name)
-				}
-			}
-		} else {
-			if msgs.overlay != nil {
-				if t, ok := msgs.overlay.Format(Source, msgs.hc, "phThreadDeleteAsk", name); ok {
-					return t
-				}
-			}
-			if s != nil {
-				if f := (*s)[Source].PhThreadDeleteAsk; f != nil {
-					return f(name)
-				}
-			}
-		}
-		switch lang {
-		case "", "en":
-			return "Delete " + msgs.arg(name) + "?"
-		case "ja":
-			return name + " を削除しますか？"
-		case "zh-Hans":
-			return "删除 " + name + "？"
-		}
-	}
-}
-
 // PhThreadDiscardAsk says "Discard changes to {name}?"
 // in the language the app shows under cx.
 func PhThreadDiscardAsk(cx *core.Scope, name string) string { return For(cx).PhThreadDiscardAsk(name) }
@@ -84870,13 +84814,6 @@ func (msgs Messages) PhThreadDiscardAsk(name string) string {
 		}
 	}
 }
-
-// PhThreadNoTerminal says "No terminals"
-// in the language the app shows under cx.
-func PhThreadNoTerminal(cx *core.Scope) string { return textFor(cx, textPhThreadNoTerminal) }
-
-// PhThreadNoTerminal is the package's PhThreadNoTerminal in the language of msgs.
-func (msgs Messages) PhThreadNoTerminal() string { return msgs.text(textPhThreadNoTerminal) }
 
 // PhWorkWhat says "What needs doing?"
 // in the language the app shows under cx.

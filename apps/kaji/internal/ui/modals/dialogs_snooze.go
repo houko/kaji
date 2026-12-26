@@ -9,7 +9,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -72,8 +71,8 @@ func timeDialog(cx *core.Scope, choice formdata.TimeChoice) core.Node {
 		today := base.NewDate(now.Year(), now.Month(), now.Day(), base.TimeOfDay{})
 		return d.Before(today) || d.Sub(today) > protocol.MaxSnoozeAhead
 	}
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.TimeSheet(cx, choice, day, clock, disabled, valid, closeDialog, save)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.time(cx, choice, day, clock, disabled, valid, closeDialog, save)
 	}
 	return motion.Dialog{
 		TestID:    choice.ID + "-dialog",

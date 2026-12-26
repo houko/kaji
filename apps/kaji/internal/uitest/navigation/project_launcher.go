@@ -65,23 +65,6 @@ func ProjectLauncher(t *testing.T) {
 	}
 	app.Key("escape")
 	app.WaitForGone("id:home-project-search", 3*time.Second)
-	app.Resize(390, 844)
-	// On a phone the composer is a sheet, and its projects are a list.
-	fixture.PressMobileTab(app, "tab-spaces")
-	fixture.PressCompose(app)
-	app.Press("id:home-project")
-	app.WaitFor("id:home-project-"+second, 3*time.Second)
-	app.Settle()
-	app.Advance(350 * time.Millisecond)
-	app.Screenshot("project-launcher/compact")
-	a, b = app.Find("id:home-project-"+second).WindowFrame(), app.Find("id:home-project-"+third).WindowFrame()
-	if a.Size.Width < 200 || a.Origin.Y+a.Size.Height > b.Origin.Y || a.Origin.X+a.Size.Width > 390 {
-		t.Fatalf("compact cards: %v %v", a, b)
-	}
-	app.Key("escape")
-	app.WaitForGone("id:home-project-search", 3*time.Second)
-	app.Key("escape")
-	app.WaitForGone("id:home-dispatch", 3*time.Second)
 	app.Resize(1440, 900)
 	app.Press("id:home-project")
 	app.WaitFor("id:home-project-search", 3*time.Second)

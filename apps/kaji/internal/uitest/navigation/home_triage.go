@@ -13,7 +13,6 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
@@ -67,9 +66,13 @@ func homeTestApp(t *testing.T, width, height core.Points, storage map[string]str
 		storage["kaji.home.dispatch"] = string(raw)
 	}
 	view := func(cx *core.Scope) core.Node {
-		return shell.RootWithOptions(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
+		return fixture.Root(cx, state.BootOptions{DaemonURL: d.WSURL(), AutoStartLocal: false, SkipFirstRun: true})
 	}
-	return view, []nsgotest.Option{nsgotest.Size(width, height), nsgotest.Idiom(core.IdiomDesktop), fixture.FocusingViews(), fixture.EnglishStorage(storage)}, cl, repo
+	idiom := core.IdiomDesktop
+	if width < 600 {
+		idiom = core.IdiomPhone
+	}
+	return view, []nsgotest.Option{nsgotest.Size(width, height), nsgotest.Idiom(idiom), fixture.FocusingViews(), fixture.EnglishStorage(storage)}, cl, repo
 }
 
 // HomeTriage covers Home: it is where the app lands, with the dispatch bar focused; mod+shift+enter dispatches a task and stays with an empty bar while the task works; the list approves a permission with a and answers a question with a digit without opening the workspace; e finishes a ready workspace and mod+z takes it back; a row's Open lands on its session and mod+8 comes back; a saved Bots destination and a key bound to nav.bots land on Home; and without projects Home offers to add one or try the demo.
@@ -350,7 +353,7 @@ func DevelopmentLaunch(t *testing.T) {
 			var s *state.AppState
 			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 				s = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true, LaunchSession: &state.SessionDeepLink{ServerID: d.ServerID(), SessionID: id}})
-				return shell.Root{App: s}
+				return fixture.RootOf(cx, s)
 			}, nsgotest.Size(1280, 820), fixture.EnglishStorage(nil), fixture.FocusingViews())
 			app.WaitFor("id:home-dispatch-input", 8*time.Second)
 			observe := func(read func() bool) bool {

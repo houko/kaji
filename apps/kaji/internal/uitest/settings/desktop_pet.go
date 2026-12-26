@@ -16,7 +16,6 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -51,7 +50,7 @@ func startPet(t *testing.T, env core.Environment, storage map[string]string) *pe
 	a := &petApp{t: t, env: env}
 	a.App = nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		a.st = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true, InitialAppearance: "light"})
-		return shell.Root{App: a.st}
+		return fixture.RootOf(cx, a.st)
 	}, nsgotest.Size(1280, 820), nsgotest.NoGPU(), nsgotest.Environment(env), nsgotest.Trace(&a.commits), fixture.EnglishStorage(storage))
 	a.WaitFor("id:kaji-root", 10*time.Second)
 	return a

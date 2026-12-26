@@ -15,7 +15,6 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/office"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -69,7 +68,7 @@ func OfficeDocuments(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: st}
+		return fixture.RootOf(cx, st)
 	}, nsgotest.Size(1440, 860), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil))
 	app.WaitFor("id:ws-row-"+id, 10*time.Second)
 	app.Press("id:ws-row-" + id)
@@ -193,7 +192,7 @@ func OfficeDocumentAfterRestart(t *testing.T) {
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
-		return shell.Root{App: st}
+		return fixture.RootOf(cx, st)
 	}, nsgotest.Size(1440, 860), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(map[string]string{"kaji.workspaceLayouts": string(layout)}))
 	app.WaitFor("id:ws-row-"+id, 10*time.Second)
 	app.Press("id:ws-row-" + id)
@@ -214,7 +213,7 @@ func OfficeDocumentAfterRestart(t *testing.T) {
 	}
 }
 
-// PhoneOfficeDocument reads and edits a workbook on a phone.
+// PhoneOfficeDocument reads a workbook on a phone, which cannot change it.
 func PhoneOfficeDocument(t *testing.T) {
 	app, _, ws := fixture.AcceptI18nApp(t, "en", 390, 844, core.IdiomPhone)
 	data, err := os.ReadFile(filepath.Join("internal", "office", "testdata", "budget.xlsx"))
@@ -236,11 +235,8 @@ func PhoneOfficeDocument(t *testing.T) {
 	app.Settle()
 	app.Screenshot("office/phone")
 	app.Press("id:office-grid >> text:Desks")
-	app.WaitFor("label:Cell A2", 3*time.Second)
-	app.Type("id:office-cell-input", " and more")
-	app.WaitFor("id:editor-save", 3*time.Second)
-	app.Press("id:editor-save")
-	app.WaitUntil(10*time.Second, func() bool {
-		return readOffice(t, ws.Workspace.Cwd, "budget.xlsx").Text("Budget!A2") == "Desks and more"
-	})
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:office-cell-text").Text == "Desks" })
+	if app.Exists("id:office-cell-input") {
+		t.Fatal("a phone can write in a document it cannot save")
+	}
 }

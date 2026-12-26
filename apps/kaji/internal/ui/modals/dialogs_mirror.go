@@ -8,7 +8,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	formdata "github.com/yldm-ai/kaji/apps/kaji/internal/ui/modals/forms"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
-	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -24,8 +23,8 @@ func workspaceMirrorDialog(cx *core.Scope, app *state.AppState) core.Node {
 		}
 		return state.MirrorSource{}
 	}
-	if cx.Env().Idiom() == core.IdiomPhone {
-		return sheetui.WorkspaceMirrorSheet(cx, app, source)
+	if s := phoneSheets.Use(cx); s != nil {
+		return s.workspaceMirror(cx, app, source)
 	}
 	return motion.Dialog{
 		TestID:    "workspace-mirror-dialog",

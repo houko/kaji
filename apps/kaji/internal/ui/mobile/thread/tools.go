@@ -6,7 +6,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/design"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
@@ -37,27 +36,21 @@ func PhonePane(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.No
 	})
 }
 
+// phoneTool is the page of kind, one of the panes state.PhonePaneKind knows.
 func phoneTool(cx *core.Scope, app *state.AppState, kind state.PaneKind) core.Node {
 	switch kind {
 	case state.PaneDiff:
 		return phoneRepositoriesOr(cx, app, kind, func(cx *core.Scope) core.Node { return newPhoneChanges(cx, app).render(cx) })
-	// A window that narrows with the repository view open shows the commits instead.
-	case state.PaneGit, state.PaneRepository:
-		return phoneRepositoriesOr(cx, app, state.PaneGit, func(cx *core.Scope) core.Node { return phoneGitPage(cx, app) })
-	case state.PaneTerminal:
-		return phoneTerminalPage(cx, app)
+	case state.PaneGit:
+		return phoneRepositoriesOr(cx, app, kind, func(cx *core.Scope) core.Node { return phoneGitPage(cx, app) })
 	case state.PaneEditor:
 		return phoneFilesPage(cx, app)
 	case state.PaneBrowser:
 		return phoneBrowserPage(cx, app)
-	case state.PaneScripts:
-		return phoneScriptsPage(cx, app)
 	case state.PaneDeploy:
 		return core.View{TestID: "pane-deploy-phone", Style: phone.Fill, Children: []core.Node{toolHeader(cx, app, kind), phone.OfflineBar(cx, app), workspace.DeployPane(cx, app)}}
-	case state.PaneCanvas:
-		return core.View{TestID: "pane-canvas-phone", Style: phone.Fill, Children: []core.Node{toolHeader(cx, app, kind), phone.OfflineBar(cx, app), workspace.CanvasPane(cx, app)}}
 	}
-	return core.View{TestID: "pane-design", Style: phone.Fill, Children: []core.Node{toolHeader(cx, app, state.PaneDesign), phone.OfflineBar(cx, app), core.View{Style: phone.Fill.Merge(core.Style{Padding: core.Edges{Bottom: 8}}), Children: []core.Node{design.Pane(cx, app)}}}}
+	return core.View{TestID: "pane-canvas-phone", Style: phone.Fill, Children: []core.Node{toolHeader(cx, app, state.PaneCanvas), phone.OfflineBar(cx, app), workspace.CanvasPane(cx, app)}}
 }
 
 // toolTitle names the tool kind, as the contact's page does.
@@ -93,6 +86,8 @@ func PhoneThreadDetail(cx *core.Scope, app *state.AppState, id string) core.Node
 				return outputPage(cx, app, arg)
 			case "rules":
 				return rulesPage(cx, app, arg)
+			case "setup":
+				return setupPage(cx, app)
 			case "commit":
 				return commitPage(cx, app, arg)
 			}

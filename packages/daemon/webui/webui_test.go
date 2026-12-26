@@ -69,3 +69,46 @@ func TestHandlerServesWebBuild(t *testing.T) {
 		t.Fatal("a build without index.html must not validate")
 	}
 }
+
+func TestHandlerSendsPhonesToTheirOwnApp(t *testing.T) {
+	const (
+		iPhone = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1"
+		mac    = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+	)
+	both := fstest.MapFS{
+		"index.html":                {Data: []byte("<head></head>desktop")},
+		"app.60b8d1deb2.wasm":       {Data: []byte("desktop-wasm")},
+		"phone/index.html":          {Data: []byte("<head></head>phone")},
+		"phone/app.0a1b2c3d4e.wasm": {Data: []byte("phone-wasm")},
+	}
+	get := func(assets fstest.MapFS, path, agent string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("User-Agent", agent)
+		rec := httptest.NewRecorder()
+		Handler(assets).ServeHTTP(rec, req)
+		return rec
+	}
+	for _, tc := range []struct{ path, agent, to, body string }{
+		{"/", iPhone, "/phone/", ""},
+		{"/workspace/abc?x=1", iPhone, "/phone/?x=1", ""},
+		{"/", mac, "", SameOriginMeta + "</head>desktop"},
+		{"/phone", mac, "/phone/", ""},
+		{"/phone/", iPhone, "", SameOriginMeta + "</head>phone"},
+		{"/phone/workspace/abc", iPhone, "", SameOriginMeta + "</head>phone"},
+		{"/phone/app.0a1b2c3d4e.wasm", iPhone, "", "phone-wasm"},
+		{"/app.60b8d1deb2.wasm", iPhone, "", "desktop-wasm"},
+	} {
+		rec := get(both, tc.path, tc.agent)
+		if got := rec.Header().Get("Location"); got != tc.to {
+			t.Errorf("%s leads to %q, want %q", tc.path, got, tc.to)
+		}
+		if tc.to == "" && !strings.Contains(rec.Body.String(), tc.body) {
+			t.Errorf("%s holds %q, want %q", tc.path, rec.Body.String(), tc.body)
+		}
+	}
+	// A build without the phone's app serves the one it has.
+	alone := fstest.MapFS{"index.html": both["index.html"]}
+	if rec := get(alone, "/", iPhone); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "desktop") {
+		t.Errorf("without a phone build a phone got %d %q", rec.Code, rec.Body.String())
+	}
+}
