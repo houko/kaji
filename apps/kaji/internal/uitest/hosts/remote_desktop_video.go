@@ -267,6 +267,20 @@ func RemoteDesktopVideoFromPhone(t *testing.T) {
 	waitHeld(t, ui, screen, remote.ButtonLeft)
 	f.Lift()
 
+	// As a trackpad the screen moves the pointer, and a tap clicks where that is.
+	ui.Press("id:remote-desktop-trackpad")
+	screen.reset()
+	f = ui.Touch("id:session", mid)
+	f.Move(core.Point{X: mid.X + 60, Y: mid.Y + 20})
+	f.Lift()
+	moved := strings.TrimSuffix(screen.waitInput(t, ui, "move "), " held 0")
+	screen.reset()
+	ui.Touch("id:session", core.Point{X: mid.X - 50, Y: mid.Y - 30}).Lift()
+	waitHeld(t, ui, screen, remote.ButtonLeft)
+	if all := screen.all(); !slices.Contains(all, moved+" held 1") {
+		t.Fatalf("a tap clicked at %q, away from the pointer at %q", all, moved)
+	}
+
 	// The key bar types text and sends shortcuts with a held modifier.
 	ui.Press("id:remote-desktop-keyboard")
 	ui.WaitFor("id:remote-desktop-keybar", 3*time.Second)

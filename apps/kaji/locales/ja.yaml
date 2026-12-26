@@ -6462,6 +6462,10 @@ remoteDesktopScroll:
   message: "スクロール"
 remoteDesktopDrag:
   message: "ドラッグ"
+remoteDesktopModeTrackpad:
+  message: "トラックパッドモード：指でポインタを動かし、タップでその位置をクリックします"
+remoteDesktopTrackpad:
+  message: "トラックパッド"
 remoteDesktopOptions:
   message: "画面のオプション"
 remoteDesktopSound:

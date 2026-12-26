@@ -6587,6 +6587,10 @@ remoteDesktopScroll:
   message: "Scroll"
 remoteDesktopDrag:
   message: "Drag"
+remoteDesktopModeTrackpad:
+  message: "Trackpad mode: a finger moves the pointer, a tap clicks where it is"
+remoteDesktopTrackpad:
+  message: "Trackpad"
 remoteDesktopOptions:
   message: "Picture options"
 remoteDesktopSound:
