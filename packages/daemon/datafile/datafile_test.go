@@ -6,9 +6,11 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -77,7 +79,7 @@ func must(t *testing.T, err error) {
 func export(t *testing.T, mgr *config.Manager, version string) []byte {
 	t.Helper()
 	var buf bytes.Buffer
-	if _, err := Export(&buf, mgr, version, password); err != nil {
+	if _, err := Export(t.Context(), &buf, mgr, version, password); err != nil {
 		t.Fatal(err)
 	}
 	return buf.Bytes()
@@ -95,7 +97,7 @@ func leftovers(t *testing.T, dir string) {
 
 func apply(t *testing.T, data []byte, to *config.Manager, goOn bool) Result {
 	t.Helper()
-	f, err := Open(bytes.NewReader(data), to.HomeDir(), "1.2.3.4", password)
+	f, err := Open(t.Context(), bytes.NewReader(data), to.HomeDir(), "1.2.3.4", password)
 	must(t, err)
 	res, err := f.Apply(to, goOn)
 	must(t, errors.Join(err, f.Close()))
@@ -270,7 +272,7 @@ func TestRefusedFiles(t *testing.T) {
 		"no database":     {pack("config.yaml"), password, "not complete"},
 		"broken database": {pack("config.yaml", "kaji.db"), password, "database"},
 	} {
-		f, err := Open(bytes.NewReader(c.data), to.HomeDir(), "1.2.3.4", c.password)
+		f, err := Open(t.Context(), bytes.NewReader(c.data), to.HomeDir(), "1.2.3.4", c.password)
 		if err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s: %v, want %q", name, err, c.want)
 		}
@@ -279,7 +281,102 @@ func TestRefusedFiles(t *testing.T) {
 		}
 		leftovers(t, to.HomeDir())
 	}
-	if _, err := Export(&bytes.Buffer{}, from, "1.2.3.4", "short"); err == nil {
+	if _, err := Export(t.Context(), &bytes.Buffer{}, from, "1.2.3.4", "short"); err == nil {
 		t.Error("a short password was taken")
+	}
+}
+
+type afterBytes struct {
+	n    int
+	then func()
+}
+
+func (a *afterBytes) Write(p []byte) (int, error) {
+	if a.n -= len(p); a.n < 0 {
+		a.then()
+	}
+	return len(p), nil
+}
+
+func TestStoppedHalfWay(t *testing.T) {
+	from, to := home(t, "1"), home(t, "2")
+	data := export(t, from, "1.2.3.4")
+	ctx, stop := context.WithCancel(t.Context())
+	if _, err := Export(ctx, &afterBytes{n: 100, then: stop}, from, "1.2.3.4", password); !errors.Is(err, context.Canceled) {
+		t.Errorf("a stopped export: %v", err)
+	}
+	leftovers(t, from.HomeDir())
+	if _, err := Open(ctx, bytes.NewReader(data), to.HomeDir(), "1.2.3.4", password); !errors.Is(err, context.Canceled) {
+		t.Errorf("a stopped import: %v", err)
+	}
+	leftovers(t, to.HomeDir())
+}
+
+// A process that is killed cannot remove what it unpacked.
+func TestLeftoversOfAKilledProcess(t *testing.T) {
+	from, to := home(t, "1"), home(t, "2")
+	left := func(mgr *config.Manager, name string, age time.Duration) string {
+		dir := filepath.Join(mgr.HomeDir(), name)
+		must(t, os.Mkdir(dir, 0o700))
+		must(t, os.WriteFile(filepath.Join(dir, "secrets.key"), []byte("x"), 0o600))
+		at := time.Now().Add(-age)
+		must(t, os.Chtimes(dir, at, at))
+		return dir
+	}
+	left(from, ".export-old", 48*time.Hour)
+	running := left(from, ".export-now", time.Minute)
+	data := export(t, from, "1.2.3.4")
+	if _, err := os.Stat(running); err != nil {
+		t.Errorf("an export took the folder of another one: %v", err)
+	}
+	must(t, os.RemoveAll(running))
+	leftovers(t, from.HomeDir())
+	left(to, ".import-old", time.Minute)
+	apply(t, data, to, false)
+}
+
+func TestScriptsOfABotStayExecutable(t *testing.T) {
+	from, to := home(t, "1"), home(t, "2")
+	must(t, os.WriteFile(filepath.Join(from.HomeDir(), "bots", "bot1", "check.sh"), []byte("#!/bin/sh\n"), 0o755))
+	apply(t, export(t, from, "1.2.3.4"), to, false)
+	for name, want := range map[string]os.FileMode{"check.sh": 0o700, "SOUL.md": 0o600} {
+		info, err := os.Stat(filepath.Join(to.HomeDir(), "bots", "bot1", name))
+		must(t, err)
+		if got := info.Mode().Perm(); got != want && runtime.GOOS != "windows" {
+			t.Errorf("%s has the permissions %v, want %v", name, got, want)
+		}
+	}
+}
+
+func TestFailedImportPutsEverythingBack(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Getuid() == 0 {
+		t.Skip("needs a folder that cannot be moved")
+	}
+	from, to := home(t, "1"), home(t, "2")
+	f, err := Open(t.Context(), bytes.NewReader(export(t, from, "1.2.3.4")), to.HomeDir(), "1.2.3.4", password)
+	must(t, err)
+	// The folder of the bots comes after the database, the settings and the key, which have moved by then.
+	bots := filepath.Join(to.HomeDir(), "bots")
+	must(t, os.Chmod(bots, 0o500))
+	_, err = f.Apply(to, false)
+	must(t, os.Chmod(bots, 0o700))
+	if err == nil {
+		t.Fatal("the import did not fail")
+	}
+	must(t, f.Close())
+	leftovers(t, to.HomeDir())
+	st, err := store.Open(to.HomeDir())
+	must(t, err)
+	defer st.Close()
+	projects, err := st.ListProjects()
+	must(t, err)
+	if len(projects) != 1 || projects[0].Name != "project-2" {
+		t.Errorf("projects after a failed import = %+v", projects)
+	}
+	if soul, err := os.ReadFile(filepath.Join(bots, "bot2", "SOUL.md")); err != nil || string(soul) != "soul-2" {
+		t.Errorf("the bot after a failed import = %q %v", soul, err)
+	}
+	if kept, _ := os.ReadDir(filepath.Join(to.HomeDir(), "backups")); len(kept) > 0 {
+		t.Errorf("a failed import kept %v", kept)
 	}
 }

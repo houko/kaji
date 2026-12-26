@@ -3,6 +3,7 @@
 package daemoncmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -39,13 +40,17 @@ func newDaemonExportCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			ctx, stop := cmdutil.SignalContext()
+			defer stop()
+			// The first Ctrl+C lets the export clean up, the second ends it at once.
+			context.AfterFunc(ctx, stop)
 			// The name appears only once the file is complete.
 			tmp, err := os.CreateTemp(filepath.Dir(args[0]), ".kaji-export-*")
 			if err != nil {
 				return err
 			}
 			defer os.Remove(tmp.Name())
-			manifest, err := datafile.Export(tmp, mgr, server.Version, password)
+			manifest, err := datafile.Export(ctx, tmp, mgr, server.Version, password)
 			if err = errors.Join(err, tmp.Sync(), tmp.Close()); err != nil {
 				return err
 			}
@@ -105,13 +110,16 @@ func newDaemonImportCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			file, err := datafile.Open(in, mgr.HomeDir(), server.Version, password)
+			// From here on Ctrl+C must not leave the unpacked keys behind, nor half replaced data.
+			ctx, stop := cmdutil.SignalContext()
+			defer stop()
+			file, err := datafile.Open(ctx, in, mgr.HomeDir(), server.Version, password)
 			if err != nil {
 				return err
 			}
 			defer file.Close()
 			m := file.Manifest
-			if !yes && !cmdutil.Confirm(fmt.Sprintf("Replace the data in %s with the file made on %s by Kaji %s?", mgr.HomeDir(), m.MadeAt.Local().Format("2006-01-02 15:04"), m.Version)) {
+			if !yes && !confirmUntil(ctx, fmt.Sprintf("Replace the data in %s with the file made on %s by Kaji %s?", mgr.HomeDir(), m.MadeAt.Local().Format("2006-01-02 15:04"), m.Version)) {
 				return errors.New("import canceled (pass --yes to skip the question)")
 			}
 			res, err := file.Apply(mgr, goOn)
@@ -140,6 +148,18 @@ func newDaemonImportCmd() *cobra.Command {
 	cmd.MarkFlagsMutuallyExclusive("undo", "moved")
 	cmd.MarkFlagsMutuallyExclusive("undo", "password-file")
 	return cmd
+}
+
+// confirmUntil asks like cmdutil.Confirm and takes the end of ctx for a no.
+func confirmUntil(ctx context.Context, prompt string) bool {
+	answer := make(chan bool, 1)
+	go func() { answer <- cmdutil.Confirm(prompt) }()
+	select {
+	case yes := <-answer:
+		return yes
+	case <-ctx.Done():
+		return false
+	}
 }
 
 func undoImport(mgr *config.Manager, yes bool) error {
