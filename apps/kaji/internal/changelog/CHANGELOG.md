@@ -307,6 +307,7 @@ Agents you manage are now called sessions.
 - `kaji daemon export` writes everything Kaji keeps, with your keys, to one file encrypted with a password, and `kaji daemon import` brings it in on another computer; the replaced data is kept and `--undo` brings it back.
 - A bot can also answer in Feishu, Lark and DingTalk: give it the ID and the secret of an app made in their developer console, in the bot’s settings or with `kaji bots connector add`.
 - The test of an MCP server also shows its tools with what each one does, folded under the server, and so does `kaji mcp test`.
+- Settings > Daemon tests the proxy: whether it works, how long an answer takes and from which address requests leave; `kaji daemon proxy-test` does the same.
 - The quick replies of the message box are your own list, in Settings > Prompts, and the same on the computer and the phone.
 
 ## 0.1.1 - 2026-12-25

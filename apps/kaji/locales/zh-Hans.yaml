@@ -4463,6 +4463,12 @@ settingsProxyPasswordSaved:
   message: "密码已保存在主机上。"
 settingsProxyBypass:
   message: "直接访问的主机"
+settingsProxyConnection:
+  message: "连接"
+settingsProxyWorks:
+  message: "{host} 在 {ms} 毫秒内应答"
+settingsProxyWorksFrom:
+  message: "{host} 在 {ms} 毫秒内应答，出口地址 {exit}"
 settingsHostPressure:
   message: "资源警告"
 settingsHostPressureDetail:

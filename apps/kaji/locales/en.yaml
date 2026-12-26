@@ -4550,6 +4550,12 @@ settingsProxyPasswordSaved:
   message: "The host keeps the password."
 settingsProxyBypass:
   message: "Hosts reached directly"
+settingsProxyConnection:
+  message: "Connection"
+settingsProxyWorks:
+  message: "{host} answered in {ms} ms"
+settingsProxyWorksFrom:
+  message: "{host} answered in {ms} ms. Requests leave from {exit}."
 settingsHostPressure:
   message: "Resource warnings"
 settingsHostPressureDetail:

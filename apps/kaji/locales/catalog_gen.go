@@ -484,6 +484,8 @@ var Parameters = map[string][]string{
 	"SchedulesDeferredDaemonRestart":    {"time_"},
 	"SchedulesEveryInterval":            {"interval"},
 	"DaemonRunning":                     {"pid"},
+	"SettingsProxyWorks":                {"host", "ms"},
+	"SettingsProxyWorksFrom":            {"host", "ms", "exit"},
 	"DaemonKeepAwakeFailed":             {"reason"},
 	"DaemonBusyTurns":                   {"count"},
 	"DaemonBusySchedules":               {"count"},
@@ -1159,6 +1161,8 @@ type Translation struct {
 	SchedulesDeferredDaemonRestart    func(time_ string) string
 	SchedulesEveryInterval            func(interval string) string
 	DaemonRunning                     func(pid string) string
+	SettingsProxyWorks                func(host string, ms string) string
+	SettingsProxyWorksFrom            func(host string, ms string, exit string) string
 	DaemonKeepAwakeFailed             func(reason string) string
 	DaemonBusyTurns                   func(count int) string
 	DaemonBusySchedules               func(count int) string
@@ -3446,6 +3450,7 @@ const (
 	textSettingsProxyDetail
 	textSettingsProxyPasswordSaved
 	textSettingsProxyBypass
+	textSettingsProxyConnection
 	textSettingsHostPressure
 	textSettingsHostPressureDetail
 	textDaemonManageBuiltIn
@@ -7488,6 +7493,7 @@ var keyOfText = [numTexts]string{
 	"settingsProxyDetail",
 	"settingsProxyPasswordSaved",
 	"settingsProxyBypass",
+	"settingsProxyConnection",
 	"settingsHostPressure",
 	"settingsHostPressureDetail",
 	"daemonManageBuiltIn",
@@ -11528,6 +11534,7 @@ Proxy
 Sessions, terminals and Kaji on this host reach the internet through it.
 The host keeps the password.
 Hosts reached directly
+Connection
 Resource warnings
 Warn in the sidebar when memory, disk or CPU runs short.
 Manage built-in daemon
@@ -15568,6 +15575,7 @@ Kaji を閉じてもセッションが動き続けます
 このホストのセッション、ターミナル、Kaji はこのプロキシを通してインターネットに接続します。
 パスワードはホストに保存されています。
 直接接続するホスト
+接続
 リソース警告
 メモリ、ディスク、CPU が不足したときにサイドバーで警告します。
 内蔵デーモンを管理
@@ -19608,6 +19616,7 @@ Pull Request
 此主机上的会话、终端和 Kaji 都通过它访问互联网。
 密码已保存在主机上。
 直接访问的主机
+连接
 资源警告
 内存、磁盘或 CPU 不足时在侧边栏提醒。
 管理内置守护进程
@@ -22106,6 +22115,8 @@ func init() {
 		i18n.MessageSpec{Key: "schedulesDeferredDaemonRestart", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "schedulesEveryInterval", Params: []i18n.Param{{Name: "interval", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "daemonRunning", Params: []i18n.Param{{Name: "pid", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsProxyWorks", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}, {Name: "ms", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "settingsProxyWorksFrom", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}, {Name: "ms", Kind: i18n.ParamString}, {Name: "exit", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "daemonKeepAwakeFailed", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "daemonBusyTurns", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "daemonBusySchedules", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
@@ -23425,6 +23436,12 @@ func Supply(lang string, t Translation) {
 	}
 	if t.DaemonRunning != nil {
 		s.DaemonRunning = t.DaemonRunning
+	}
+	if t.SettingsProxyWorks != nil {
+		s.SettingsProxyWorks = t.SettingsProxyWorks
+	}
+	if t.SettingsProxyWorksFrom != nil {
+		s.SettingsProxyWorksFrom = t.SettingsProxyWorksFrom
 	}
 	if t.DaemonKeepAwakeFailed != nil {
 		s.DaemonKeepAwakeFailed = t.DaemonKeepAwakeFailed
@@ -54562,6 +54579,107 @@ func SettingsProxyBypass(cx *core.Scope) string { return textFor(cx, textSetting
 
 // SettingsProxyBypass is the package's SettingsProxyBypass in the language of msgs.
 func (msgs Messages) SettingsProxyBypass() string { return msgs.text(textSettingsProxyBypass) }
+
+// SettingsProxyConnection says "Connection"
+// in the language the app shows under cx.
+func SettingsProxyConnection(cx *core.Scope) string { return textFor(cx, textSettingsProxyConnection) }
+
+// SettingsProxyConnection is the package's SettingsProxyConnection in the language of msgs.
+func (msgs Messages) SettingsProxyConnection() string { return msgs.text(textSettingsProxyConnection) }
+
+// SettingsProxyWorks says "{host} answered in {ms} ms"
+// in the language the app shows under cx.
+func SettingsProxyWorks(cx *core.Scope, host string, ms string) string {
+	return For(cx).SettingsProxyWorks(host, ms)
+}
+
+// SettingsProxyWorks is the package's SettingsProxyWorks in the language of msgs.
+func (msgs Messages) SettingsProxyWorks(host string, ms string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsProxyWorks(host, ms))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsProxyWorks", host, ms); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SettingsProxyWorks; f != nil {
+					return f(host, ms)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsProxyWorks", host, ms); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SettingsProxyWorks; f != nil {
+					return f(host, ms)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(host) + " answered in " + msgs.arg(ms) + " ms"
+		case "ja":
+			return host + " が " + ms + " ミリ秒で応答"
+		case "zh-Hans":
+			return host + " 在 " + ms + " 毫秒内应答"
+		}
+	}
+}
+
+// SettingsProxyWorksFrom says "{host} answered in {ms} ms. Requests leave from {exit}."
+// in the language the app shows under cx.
+func SettingsProxyWorksFrom(cx *core.Scope, host string, ms string, exit string) string {
+	return For(cx).SettingsProxyWorksFrom(host, ms, exit)
+}
+
+// SettingsProxyWorksFrom is the package's SettingsProxyWorksFrom in the language of msgs.
+func (msgs Messages) SettingsProxyWorksFrom(host string, ms string, exit string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.SettingsProxyWorksFrom(host, ms, exit))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "settingsProxyWorksFrom", host, ms, exit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].SettingsProxyWorksFrom; f != nil {
+					return f(host, ms, exit)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "settingsProxyWorksFrom", host, ms, exit); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].SettingsProxyWorksFrom; f != nil {
+					return f(host, ms, exit)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(host) + " answered in " + msgs.arg(ms) + " ms. Requests leave from " + msgs.arg(exit) + "."
+		case "ja":
+			return host + " が " + ms + " ミリ秒で応答。送信元は " + exit
+		case "zh-Hans":
+			return host + " 在 " + ms + " 毫秒内应答，出口地址 " + exit
+		}
+	}
+}
 
 // SettingsHostPressure says "Resource warnings"
 // in the language the app shows under cx.
