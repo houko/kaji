@@ -12,6 +12,7 @@ func TestRolloutTargetSetByDottedPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, kv := range [][2]string{
+		{"rollout.target", "release"},
 		{"rollout.target", "r2"},
 		{"rollout.r2.endpoint", "https://0123.r2.cloudflarestorage.com"},
 		{"rollout.r2.bucket", "builds"},
