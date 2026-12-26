@@ -110,8 +110,9 @@ func TestEmptyQuerySections(t *testing.T) {
 		t.Errorf("the actions %v are out of order", verbs)
 	}
 
-	// Approve and Deny join while the slot's card is a permission of the session on screen.
+	// Approve and Deny join while the slot's card is a permission of the session on screen, and Ship, whose step would be that same answer, leaves.
 	ui.Post(func() {
+		app.CheckoutStatus.Set(&protocol.CheckoutStatus{IsGitRepo: true, Branch: "fix", Dirty: true})
 		sessions := slices.Clone(app.Sessions.GetUntracked())
 		sessions[0].PendingPermissions = []protocol.SessionPermissionRequest{{ID: "p-2", SessionID: "session-1", ToolName: "Edit"}}
 		app.Sessions.Set(sessions)
@@ -124,6 +125,9 @@ func TestEmptyQuerySections(t *testing.T) {
 	}
 	if !slices.Contains(ids, "verb:attention.approve") || !slices.Contains(ids, "verb:attention.deny") {
 		t.Errorf("rows %v lack Approve and Deny for the permission on show", ids)
+	}
+	if slices.Contains(ids, "verb:ship.primary") {
+		t.Errorf("rows %v offer the answer a second time as Ship", ids)
 	}
 	if !slices.Contains(ids, "needs:ws-1") {
 		t.Errorf("rows %v lack the open workspace that now waits", ids)
