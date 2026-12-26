@@ -7,6 +7,7 @@ import (
 	"image"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -67,6 +68,8 @@ type Service struct {
 	opts    Options
 	mu      sync.Mutex
 	streams map[streamKey]*stream
+	// fitMu lets one stream at a time fit a window, from ending those that did before to being listed.
+	fitMu sync.Mutex
 	// inputMu orders input across streams, which all drive the same pointer; held is the button a drag holds down.
 	inputMu sync.Mutex
 	held    string
@@ -96,6 +99,11 @@ type stream struct {
 	inputs    chan protocol.RemoteDesktopInput
 	cancel    context.CancelFunc
 	done      chan struct{}
+
+	// fitted is the window the stream shows instead of the whole display, nil without one, and part where that is; looked is when it was found out.
+	fitted FittedWindow
+	part   atomic.Pointer[protocol.RemoteDisplay]
+	looked time.Time
 
 	errMu    sync.Mutex
 	inputErr string
@@ -183,8 +191,19 @@ func (s *Service) Start(owner Owner, req protocol.RemoteDesktopStartRequest) (pr
 	if err != nil {
 		return protocol.RemoteDesktopStartResponse{}, err
 	}
+	var fitted FittedWindow
+	giveBack := func() {}
+	if req.FitWidth > 0 && req.FitHeight > 0 {
+		s.fitMu.Lock()
+		defer s.fitMu.Unlock()
+		if fitted, err = s.fit(owner.ClientID, display, req.FitWidth, req.FitHeight); err != nil {
+			return protocol.RemoteDesktopStartResponse{}, err
+		}
+		giveBack = fitted.Restore
+	}
 	first, display, err := s.capture(display)
 	if err != nil {
+		giveBack()
 		return protocol.RemoteDesktopStartResponse{}, err
 	}
 	maxW, maxH := clampSide(req.MaxWidth), clampSide(req.MaxHeight)
@@ -192,14 +211,16 @@ func (s *Service) Start(owner Owner, req protocol.RemoteDesktopStartRequest) (pr
 	if quality <= 0 || quality > 100 {
 		quality = defaultQuality
 	}
-	fw, fh := frameSize(first.Bounds().Dx(), first.Bounds().Dy(), maxW, maxH)
 	ctx, cancel := context.WithCancel(context.Background())
 	st := &stream{
-		key: streamKey{client: owner.ClientID, id: req.StreamID}, owner: owner, display: display,
+		key: streamKey{client: owner.ClientID, id: req.StreamID}, owner: owner, display: display, fitted: fitted,
 		maxW: maxW, maxH: maxH, quality: quality, startedAt: time.Now(),
 		acks: make(chan uint64, 8), inputs: make(chan protocol.RemoteDesktopInput, 256),
 		cancel: cancel, done: make(chan struct{}),
 	}
+	st.look()
+	first = cropTo(first, display, st.view())
+	fw, fh := frameSize(first.Bounds().Dx(), first.Bounds().Dy(), maxW, maxH)
 	s.mu.Lock()
 	old := s.streams[st.key]
 	s.streams[st.key] = st
@@ -211,6 +232,7 @@ func (s *Service) Start(owner Owner, req protocol.RemoteDesktopStartRequest) (pr
 	// The switch may have gone off before the stream was listed.
 	if !s.opts.Enabled() {
 		cancel()
+		giveBack()
 		close(st.done)
 		s.takeIf(st)
 		return protocol.RemoteDesktopStartResponse{}, ErrDisabled
@@ -218,7 +240,7 @@ func (s *Service) Start(owner Owner, req protocol.RemoteDesktopStartRequest) (pr
 	go s.inputLoop(ctx, st)
 	go s.run(ctx, st, first)
 	s.notify()
-	return protocol.RemoteDesktopStartResponse{StreamID: req.StreamID, Display: display, FrameWidth: fw, FrameHeight: fh}, nil
+	return protocol.RemoteDesktopStartResponse{StreamID: req.StreamID, Display: st.view(), FrameWidth: fw, FrameHeight: fh}, nil
 }
 
 func clampSide(v int) int {
@@ -261,12 +283,12 @@ func (s *Service) Stop(clientID string, streamID uint32) error {
 
 // StopClient ends every stream of a client, when its socket closes.
 func (s *Service) StopClient(clientID string) {
-	s.stopWhere(func(k streamKey) bool { return k.client == clientID }, "")
+	s.stopWhere(func(st *stream) bool { return st.key.client == clientID }, "")
 }
 
 // StopStreams ends every stream, telling each client why, when the host turns remote desktop off; sessions operating the computer go on.
 func (s *Service) StopStreams(reason string) {
-	s.stopWhere(func(streamKey) bool { return true }, reason)
+	s.stopWhere(func(*stream) bool { return true }, reason)
 }
 
 // StopAll ends all control of the computer when the host's user disconnects everyone: every stream, telling each client why, and every session operating it, which stays shut out until computer use is turned off and on again.
@@ -274,14 +296,14 @@ func (s *Service) StopAll(reason string) {
 	if s.endSessions(true) {
 		s.notify()
 	}
-	s.stopWhere(func(streamKey) bool { return true }, reason)
+	s.stopWhere(func(*stream) bool { return true }, reason)
 }
 
-func (s *Service) stopWhere(match func(streamKey) bool, reason string) {
+func (s *Service) stopWhere(match func(*stream) bool, reason string) {
 	s.mu.Lock()
 	var stopped []*stream
 	for k, st := range s.streams {
-		if match(k) {
+		if match(st) {
 			stopped = append(stopped, st)
 			delete(s.streams, k)
 		}
@@ -351,7 +373,7 @@ func (s *Service) inputLoop(ctx context.Context, st *stream) {
 	defer func() {
 		// The client is gone with buttons or keys down, and nobody else would let go of them.
 		for _, in := range held {
-			_ = s.apply(st.display, in)
+			_ = s.apply(st.view(), in)
 		}
 	}()
 	for {
@@ -371,7 +393,7 @@ func (s *Service) inputLoop(ctx context.Context, st *stream) {
 		if !s.opts.Enabled() {
 			continue
 		}
-		if err := s.apply(st.display, in); err != nil {
+		if err := s.apply(st.view(), in); err != nil {
 			st.errMu.Lock()
 			st.inputErr = err.Error()
 			st.errMu.Unlock()
@@ -480,6 +502,9 @@ func clamp01(v float64) float64 { return min(max(v, 0), 1) }
 // run captures and sends frames until ctx ends, the client stops acking, or capture fails.
 func (s *Service) run(ctx context.Context, st *stream, first *image.RGBA) {
 	defer close(st.done)
+	if st.fitted != nil {
+		defer st.fitted.Restore()
+	}
 	end := func(reason string) {
 		if s.takeIf(st) {
 			st.owner.Send(protocol.EncodeRemoteDesktopEnd(st.key.id, reason))
@@ -541,10 +566,12 @@ func (s *Service) run(ctx context.Context, st *stream, first *image.RGBA) {
 		next = time.Now().Add(s.opts.Interval)
 		if capture == nil {
 			var err error
+			st.look()
 			if capture, _, err = s.capture(st.display); err != nil {
 				end(err.Error())
 				return
 			}
+			capture = cropTo(capture, st.display, st.view())
 		}
 		fw, fh := frameSize(capture.Bounds().Dx(), capture.Bounds().Dy(), st.maxW, st.maxH)
 		var frame *image.RGBA
@@ -562,7 +589,7 @@ func (s *Service) run(ctx context.Context, st *stream, first *image.RGBA) {
 			frame = cur
 		}
 		capture = nil
-		cx, cy := s.cursorIn(st.display, fw, fh)
+		cx, cy := s.cursorIn(st.view(), fw, fh)
 		rects, key := changedRects(prev, frame)
 		st.errMu.Lock()
 		inputErr := st.inputErr
