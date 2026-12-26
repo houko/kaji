@@ -19,6 +19,11 @@ type ComputerTools interface {
 	Displays(a remotedesktop.Controller) ([]protocol.RemoteDisplay, error)
 	Screenshot(a remotedesktop.Controller, displayID int) (remotedesktop.SessionShot, error)
 	Input(a remotedesktop.Controller, displayID int, in protocol.RemoteDesktopInput) error
+	// CanReadControls reports whether this computer has the tools below.
+	CanReadControls() bool
+	Controls(a remotedesktop.Controller, app, search string, menus bool) (remotedesktop.ControlList, error)
+	ControlDo(a remotedesktop.Controller, number int, action string) error
+	ControlText(a remotedesktop.Controller, number int, text string) error
 }
 
 const computerXYHint = "x and y are pixels of the latest computer_screenshot of the same display, from its top left corner."
@@ -301,6 +306,10 @@ func (s *Server) registerComputerTools(c *catalog) {
 		return input(req, in.DisplayID, string(p),
 			protocol.RemoteDesktopInput{Kind: protocol.RemoteInputKey, Key: in.Key, Modifiers: in.Modifiers})
 	})
+
+	if ct != nil && ct.CanReadControls() {
+		s.registerControlTools(c, sessionOf, fail, ok)
+	}
 }
 
 // computerSessionName is how the host's notice names a session operating the computer, its bot's name else its title, and who Disconnect stops: the bot, across all its sessions, for a bot's session.
