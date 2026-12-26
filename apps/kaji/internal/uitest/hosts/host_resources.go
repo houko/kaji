@@ -128,7 +128,7 @@ func HostResourcesVisualAcceptance(t *testing.T) {
 	app.Press("id:usage-resource-end-" + testWatch.ID)
 	app.WaitFor("id:resource-end-dialog", 3*time.Second)
 	app.Press("id:resource-end-confirm")
-	app.WaitForGone("id:usage-resource-row-"+testWatch.ID, 10*time.Second)
+	app.WaitForGone("id:usage-resource-row-"+testWatch.ID, 30*time.Second)
 	app.Key("escape")
 	app.WaitForGone("id:usage-modal", 3*time.Second)
 
@@ -136,7 +136,7 @@ func HostResourcesVisualAcceptance(t *testing.T) {
 	app.Press("id:nav-settings")
 	app.WaitFor("id:screen-settings", 3*time.Second)
 	fixture.SelectSettingsSection(app, "hosts")
-	app.WaitUntil(30*time.Second, func() bool {
+	app.WaitUntil(10*time.Second, func() bool {
 		app.Advance(time.Second)
 		return app.Exists("id:settings-node-local >> text:Active")
 	})
