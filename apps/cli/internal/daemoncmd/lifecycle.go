@@ -693,13 +693,25 @@ func newDaemonConfigCmd() *cobra.Command {
 	setCmd := &cobra.Command{
 		Use:   "set <path> <value>",
 		Short: "Set a config value and apply it to a running daemon",
-		Args:  cobra.ExactArgs(2),
+		Long:  "Set a config value and apply it to a running daemon. The value is read as YAML. The labels and taints of this host for automatic placement are comma lists, and an empty value removes them.",
+		Example: "  kaji daemon config set swarm_max_workers 4\n" +
+			"  kaji daemon config set placement.labels gpu=yes,zone=home\n" +
+			"  kaji daemon config set placement.taints ci,team=web",
+		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var value any = args[1]
 			if !literal {
 				value = config.ParseConfigScalar(args[1])
 			}
+			value, err := hostListValue(args[0], args[1], value)
+			if err != nil {
+				return err
+			}
 			return editConfigAndApply(func(mgr *config.Manager) error {
+				if value == nil {
+					_, err := mgr.UnsetConfigValue(args[0])
+					return err
+				}
 				_, err := mgr.SetConfigValue(args[0], value)
 				return err
 			})
@@ -719,6 +731,29 @@ func newDaemonConfigCmd() *cobra.Command {
 	}
 	cmd.AddCommand(getCmd, setCmd, unsetCmd)
 	return cmd
+}
+
+// hostListValue turns the comma lists of placement.labels and placement.taints into what config.yaml holds, or nil for an empty one. Every other value, and a map or list written as YAML, stays as it is.
+func hostListValue(path, raw string, value any) (any, error) {
+	switch value.(type) {
+	case map[string]any, []any:
+		return value, nil
+	}
+	switch strings.TrimSpace(path) {
+	case "placement.labels":
+		labels, err := protocol.ParseHostLabels(raw)
+		if err != nil || len(labels) == 0 {
+			return nil, err
+		}
+		return labels, nil
+	case "placement.taints":
+		taints, err := protocol.ParseHostTaints(raw)
+		if err != nil || len(taints) == 0 {
+			return nil, err
+		}
+		return taints, nil
+	}
+	return value, nil
 }
 
 // OpenLocalConfig opens config.yaml of this computer's home for the named command. With --host or $KAJI_HOST it would read or change a file the other daemon never sees and still report success.

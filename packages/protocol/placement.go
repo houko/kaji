@@ -1,6 +1,12 @@
 package protocol
 
-import "time"
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+)
 
 // Placement across hosts: every daemon reports its live load and enforces its own caps, and the daemon a client talks to starts new work on the least loaded of the hosts it is linked to, itself included.
 const (
@@ -34,9 +40,10 @@ type PlacementConfig struct {
 	// MinFreeDiskGB is the free space that must be left on every volume with workspaces.
 	MinFreeDiskGB int `json:"minFreeDiskGb,omitempty" yaml:"min_free_disk_gb,omitempty"`
 	// Labels describe the machine to work that needs a certain kind, such as gpu=yes. They come on top of HostLabelOS and HostLabelArch and win over them.
-	Labels map[string]string `json:"labels,omitempty" yaml:"labels,omitempty"`
+	// Labels and Taints are sent when they are empty too: a config that leaves them out comes from a client that does not know them and must not clear them.
+	Labels map[string]string `json:"labels" yaml:"labels,omitempty"`
 	// Taints, each key or key=value, keep off all placed work that does not tolerate them. Work a user starts here by choosing the host ignores them.
-	Taints []string `json:"taints,omitempty" yaml:"taints,omitempty"`
+	Taints []string `json:"taints" yaml:"taints,omitempty"`
 }
 
 // Effective is the config with its defaults filled in and its caps in range, for a machine with that many cores and bytes of memory.
@@ -59,6 +66,53 @@ func (c PlacementConfig) Effective(cores int, memoryTotal uint64) PlacementConfi
 		c.MinFreeDiskGB = DefaultPlacementMinFreeDiskGB
 	}
 	return c
+}
+
+// ParseHostLabels reads labels written as key=value in a comma-separated list. An empty list gives nil.
+func ParseHostLabels(list string) (labels map[string]string, err error) {
+	for _, item := range splitList(list) {
+		k, v, ok := strings.Cut(item, "=")
+		if !ok {
+			return nil, fmt.Errorf("label %q: write it as key=value", item)
+		}
+		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+		if old, dup := labels[k]; dup && old != v {
+			return nil, fmt.Errorf("label %q has two values, %q and %q", k, old, v)
+		}
+		if labels == nil {
+			labels = map[string]string{}
+		}
+		labels[k] = v
+	}
+	return labels, ValidateHostLabels(labels)
+}
+
+// FormatHostLabels writes labels in the form ParseHostLabels reads, in the order of their keys.
+func FormatHostLabels(labels map[string]string) string {
+	items := make([]string, 0, len(labels))
+	for _, k := range slices.Sorted(maps.Keys(labels)) {
+		items = append(items, k+"="+labels[k])
+	}
+	return strings.Join(items, ",")
+}
+
+// ParseHostTaints reads taints written as key or key=value in a comma-separated list. An empty list gives nil.
+func ParseHostTaints(list string) (taints []string, err error) {
+	for _, item := range splitList(list) {
+		if !slices.Contains(taints, item) {
+			taints = append(taints, item)
+		}
+	}
+	return taints, ValidateHostTaints(taints)
+}
+
+// splitList splits a comma-separated list and leaves out empty items.
+func splitList(list string) []string {
+	items := strings.Split(list, ",")
+	for i := range items {
+		items[i] = strings.TrimSpace(items[i])
+	}
+	return slices.DeleteFunc(items, func(s string) bool { return s == "" })
 }
 
 // Reasons why a host takes no automatically placed work.

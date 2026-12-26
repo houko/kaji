@@ -93,6 +93,8 @@ type ServerFeatures struct {
 	AgentWorker bool `json:"sessionWorker,omitempty"`
 	// Placement means the daemon reports its load and follows CreateWorkspaceRequest.Placement.
 	Placement bool `json:"placement,omitempty"`
+	// HostRules means the daemon keeps labels and taints in its placement config and follows the HostRules of a PlacementRequest, which an older daemon would ignore.
+	HostRules bool `json:"hostRules,omitempty"`
 	// CloudNodes advertises the cloud.* requests.
 	CloudNodes bool `json:"cloudNodes,omitempty"`
 	// ControlCenter advertises the control.* requests.

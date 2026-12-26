@@ -52,7 +52,7 @@ const words = {
     up: d => `up ${d}`, cpu: "CPU", memory: "Memory", limit: (v, l) => `${v} / ${l}`, load: v => `${v} of its limits used`,
     sessions: n => `${n} session${n === 1 ? "" : "s"}`, running: n => `${n} running`, workers: n => `${n} worker${n === 1 ? "" : "s"}`, terminals: n => `${n} terminal${n === 1 ? "" : "s"}`, scripts: n => `${n} script${n === 1 ? "" : "s"}`, queued: n => `${n} queued`, disk: v => `${v} GB disk free`,
     next: "Gets the next automatic task", ready: "Takes automatic tasks", no: "No automatic tasks: ",
-    reasons: { off: "turned off", draining: "about to restart", sessions: "as many sessions run as allowed", cpu: "CPU over its limit", memory: "memory over its limit", disk: "disk nearly full", outdated: "its Kaji is too old", no_answer: "no answer" },
+    reasons: { off: "turned off", draining: "about to restart", sessions: "as many sessions run as allowed", cpu: "CPU over its limit", memory: "memory over its limit", disk: "disk nearly full", taint: "only for tasks that tolerate its taints", outdated: "its Kaji is too old", no_answer: "no answer" },
     balancer: p => `Load balancer PID ${p}`, rollout: { running: "Replacing", waiting: "Waiting to replace", done: "Replaced", failed: "Could not replace" }, with: (s, a, b) => `${s} v${a} with v${b}`,
   },
   zh: {
@@ -62,7 +62,7 @@ const words = {
     up: d => `已运行 ${d}`, cpu: "CPU", memory: "内存", limit: (v, l) => `${v} / ${l}`, load: v => `已用上限的 ${v}`,
     sessions: n => `${n} 个会话`, running: n => `${n} 个运行中`, workers: n => `${n} 个工作进程`, terminals: n => `${n} 个终端`, scripts: n => `${n} 个脚本`, queued: n => `${n} 个排队中`, disk: v => `磁盘可用 ${v} GB`,
     next: "下一个自动任务在此运行", ready: "接收自动任务", no: "不接收自动任务：",
-    reasons: { off: "已关闭", draining: "即将重启", sessions: "运行中的会话已达上限", cpu: "CPU 超过上限", memory: "内存超过上限", disk: "磁盘空间不足", outdated: "Kaji 版本过旧", no_answer: "没有响应" },
+    reasons: { off: "已关闭", draining: "即将重启", sessions: "运行中的会话已达上限", cpu: "CPU 超过上限", memory: "内存超过上限", disk: "磁盘空间不足", taint: "仅接收容忍其污点的任务", outdated: "Kaji 版本过旧", no_answer: "没有响应" },
     balancer: p => `负载均衡器 PID ${p}`, rollout: { running: "正在替换", waiting: "等待替换", done: "已替换", failed: "替换失败" }, with: (s, a, b) => `${s}：v${a} → v${b}`,
   },
   ja: {
@@ -72,7 +72,7 @@ const words = {
     up: d => `稼働 ${d}`, cpu: "CPU", memory: "メモリ", limit: (v, l) => `${v} / ${l}`, load: v => `上限の ${v} を使用`,
     sessions: n => `セッション ${n}`, running: n => `実行中 ${n}`, workers: n => `ワーカー ${n}`, terminals: n => `ターミナル ${n}`, scripts: n => `スクリプト ${n}`, queued: n => `待機中 ${n}`, disk: v => `ディスク空き ${v} GB`,
     next: "次の自動タスクはここで実行", ready: "自動タスクを受け入れ", no: "自動タスクなし：",
-    reasons: { off: "オフ", draining: "まもなく再起動", sessions: "実行中のセッションが上限", cpu: "CPU が上限超過", memory: "メモリが上限超過", disk: "ディスクの空き不足", outdated: "Kaji が古すぎます", no_answer: "応答なし" },
+    reasons: { off: "オフ", draining: "まもなく再起動", sessions: "実行中のセッションが上限", cpu: "CPU が上限超過", memory: "メモリが上限超過", disk: "ディスクの空き不足", taint: "テイントを許容するタスクのみ", outdated: "Kaji が古すぎます", no_answer: "応答なし" },
     balancer: p => `ロードバランサー PID ${p}`, rollout: { running: "置き換え中", waiting: "置き換え待ち", done: "置き換え済み", failed: "置き換え失敗" }, with: (s, a, b) => `${s}：v${a} → v${b}`,
   },
 };
