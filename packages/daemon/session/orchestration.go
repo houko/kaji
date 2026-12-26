@@ -159,7 +159,7 @@ func (m *Manager) loadOrchestration() error {
 	if err != nil {
 		return err
 	}
-	groups := make(map[string]bool)
+	groups, callers := make(map[string]bool), make(map[string]string)
 	for _, sub := range subs {
 		if m.Gone(sub.CallerSessionID) || (sub.Remote == nil && sub.Queued == nil && m.Gone(sub.ChildSessionID)) {
 			_ = m.store.DeleteFinishSubscription(sub.ID)
@@ -180,15 +180,18 @@ func (m *Manager) loadOrchestration() error {
 			time.AfterFunc(m.orch.ownTurnGrace, func() { m.reportSettled(sub.ChildSessionID) })
 		}
 		if sub.GroupID != "" {
-			groups[sub.GroupID] = true
+			groups[sub.GroupID], callers[sub.GroupID] = true, sub.CallerSessionID
 		}
 	}
 	if err := m.loadSwarms(groups); err != nil {
 		return err
 	}
-	for id := range groups {
-		// The daemon may have stopped between the last child's end and the message about it.
-		time.AfterFunc(0, func() { m.deliverGathered(id) })
+	for id, caller := range callers {
+		// The daemon may have stopped between the last child's end and the message about it, or restoreWorker ends the last child right now. Either way a caller that was cut off as well goes on only when the user says so.
+		time.AfterFunc(0, func() {
+			callerCut, _ := m.cutByExit(caller)
+			m.sendGathered(id, callerCut)
+		})
 	}
 	return m.loadParentQuestions()
 }
