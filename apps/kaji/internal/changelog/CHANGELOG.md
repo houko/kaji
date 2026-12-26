@@ -41,8 +41,10 @@ Agents you manage are now called sessions.
 - A step that worked says nothing more, a failed one stands out with its reason, and folded steps say how many failed.
 - A long turn that fills the context or loses its model goes on by itself like a short one, and a large picture of an earlier message can be marked up again.
 - Adding an SSH host keeps the dialog open until the host is connected, says why it is not, and installs Kaji there when it is missing.
+- When checks fail on a pull request that a session opened, or that you opened from its workspace, the session hears of them once per run and stops after three failed runs in a row; Settings > General switches this off.
 - On a Mac you reach over SSH, agents find the login they keep in the keychain, as long as somebody is logged in at that Mac.
 - Workspace cleanup recognises work that was squash or rebase merged, and removes its worktree and branch instead of keeping them for review.
+- An issue in the PR tab's list goes on the project's board with one press, as a card that links back to it; `kaji board add --issue` does the same, and an issue that is on the board already is not added twice.
 - A worktree that holds another repository with changes or commits that are nowhere else is no longer removed without asking, also when that repository lies in an ignored folder.
 - The "Orbit arcade" model can be built with newer versions of Kiln too.
 - In a workspace on a plain folder you choose which of its git repositories Changes, Git and the header work with, and each action stays in the repository it was started in.
@@ -82,6 +84,9 @@ Agents you manage are now called sessions.
 - "Send later" in the Send menu keeps a message and sends it to the session at the time you choose, even with the app closed; `kaji session later` does the same on the command line.
 - A `localhost` link in a reply, a document or a terminal of another computer opens the page of that computer in Kaji's browser, the menu of a web link offers both browsers, and in Kaji's browser links for a new window get a tab and downloads go to your downloads folder.
 - The browser can keep several accounts of one site apart: its new profile button gives a tab sign-ins of its own, signs out of all sites in one profile, or deletes a profile with its cookies.
+- On a Mac, a key that works in any app can put a picture of the window in front into your message; record it under Settings › Shortcuts, at "Attach a picture of the front window". Nothing is sent until you send it.
+- Files and folders dropped on the file list are copied into the folder under the pointer, also on another computer; nothing there is replaced, and what did not arrive can be tried again.
+- Models you mark with the star in the model browser stand above all others there, in the model menu of the message box and on Home, and choosing one switches to its agent too.
 - Files shows PDFs, plays videos and sounds, and lists what a zip archive holds, also for large files on another computer.
 
 ### Connected computers

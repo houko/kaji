@@ -49,6 +49,14 @@ func TestPhoneTurnsKeepLiveWorkLast(t *testing.T) {
 	}
 }
 
+func TestPhoneTurnsShowThatFailedChecksAreNoLongerReported(t *testing.T) {
+	stopped := tool(4, "checks_given_up", protocol.ToolDetailSubAgent, "", protocol.ToolCallCompleted)
+	rows := []protocol.TimelineRow{user(1, "go"), tool(2, "Bash", protocol.ToolDetailShell, "", protocol.ToolCallCompleted), reply(3, "Done."), stopped}
+	if got := PhoneTurns(rows, false, false, nil); !slices.Equal(phoneKeys(got), []string{"r:1", "w:1", "r:3", "r:4"}) || len(got[1].Steps) != 1 {
+		t.Fatalf("keys %v", phoneKeys(got))
+	}
+}
+
 func TestPhoneTurnsSayWhenTheConversationWentOn(t *testing.T) {
 	start := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
 	rows := []protocol.TimelineRow{user(1, "a"), reply(2, "b"), user(3, "c"), user(4, "d")}

@@ -573,12 +573,12 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 															// Blank title or body is drafted by the daemon from the branch diff.
 															title := strings.TrimSpace(prTitle.GetUntracked())
 															body := prBody.GetUntracked()
-															draft := prDraft.GetUntracked()
+															draft, session := prDraft.GetUntracked(), app.SelectedSessionID.GetUntracked()
 															creatingPR.Set(true)
 															go func() {
 																ctx, cancel := context.WithTimeout(context.Background(), metadataRequestTimeout)
 																defer cancel()
-																_, err := cl.CreatePR(ctx, ws.Cwd, title, body, ws.BaseBranch, draft)
+																_, err := cl.CreatePR(ctx, ws.Cwd, title, body, ws.BaseBranch, draft, session)
 																app.Scope.Post(func() { creatingPR.Set(false) })
 																if err != nil {
 																	app.Scope.Post(func() { app.NotifyError(err.Error()) })
@@ -815,6 +815,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																		Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 																		StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
 																	},
+																	issueBoardAction(cx, app, is),
 																	motion.Action{
 																		TestID:   "btn-issue-start-" + nonEmptyIssueID(is),
 																		TextFunc: func() string { return locales.GitIssueStartWorktree(cx) },

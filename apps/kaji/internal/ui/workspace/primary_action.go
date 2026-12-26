@@ -727,19 +727,19 @@ func runShipStep(cx *core.Scope, app *state.AppState, in shipTarget, step state.
 	case state.ShipReview:
 		app.DiffReview.OpenTurn("")
 	case state.ShipCommitPushPR:
-		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(true, true, true))
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(true, true, true, app.SelectedSessionID.GetUntracked()))
 	case state.ShipCommitPush:
-		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(true, true, false))
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(true, true, false, ""))
 	case state.ShipCommit:
-		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(true, false, false))
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(true, false, false, ""))
 	case state.ShipCommitDialog:
 		app.Ship.CommitOpen.Set(true)
 	case state.ShipPush, state.ShipPublish:
-		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(false, true, false))
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(false, true, false, ""))
 	case state.ShipPushPR:
-		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(false, true, true))
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(false, true, true, app.SelectedSessionID.GetUntracked()))
 	case state.ShipCreatePR:
-		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(false, false, true))
+		app.Ship.RunIn(in.ws, step.Kind, shipTimeout, shipDeliverOp(false, false, true, app.SelectedSessionID.GetUntracked()))
 	case state.ShipCreatePRForm:
 		app.ActivePane.Set(state.PaneGit)
 		app.Ship.PRFormOpen.Set(true)

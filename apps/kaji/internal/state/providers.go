@@ -1,6 +1,7 @@
 package state
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net"
@@ -230,7 +231,19 @@ func pruneOptions(opts map[string]any, controls []protocol.AgentOptionControl) m
 }
 
 // SelectComposerProvider switches the composer to a provider with the model, mode and thinking level last used with it, else the provider's defaults.
-func (s *AppState) SelectComposerProvider(id string) {
+func (s *AppState) SelectComposerProvider(id string) { s.selectComposerProvider(id, "") }
+
+// SelectModel switches the composer (and active session) to a model of any provider.
+func (s *AppState) SelectModel(provider, model string) {
+	if provider == s.ComposerProvider.GetUntracked() {
+		s.SelectComposerModel(model)
+		return
+	}
+	s.selectComposerProvider(provider, model)
+}
+
+// selectComposerProvider is SelectComposerProvider with the model wanted, "" for the one last used.
+func (s *AppState) selectComposerProvider(id, wanted string) {
 	p := s.ProviderByID(id)
 	if p == nil {
 		return
@@ -238,7 +251,7 @@ func (s *AppState) SelectComposerProvider(id string) {
 	pref := s.Chat.Preferences.GetUntracked().ProviderPreferences[id]
 	s.Scope.Batch(func() {
 		s.ComposerProvider.Set(id)
-		model := findModelDef(*p, pref.Model)
+		model := findModelDef(*p, cmp.Or(wanted, pref.Model))
 		if model != nil {
 			s.ComposerModel.Set(model.ID)
 		} else {

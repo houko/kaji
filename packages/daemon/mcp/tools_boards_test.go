@@ -23,8 +23,11 @@ func (boardToolOps) Session(string) (protocol.SessionSnapshot, bool) {
 func (boardToolOps) SendMessage(string, string, []protocol.SessionAttachment) error {
 	return nil
 }
-func (boardToolOps) LastReply(string) string                                             { return "" }
-func (boardToolOps) ArchiveWorkspace(string) error                                       { return nil }
+func (boardToolOps) LastReply(string) string       { return "" }
+func (boardToolOps) ArchiveWorkspace(string) error { return nil }
+func (boardToolOps) IssuePrompt(_ context.Context, _ protocol.Board, issue protocol.ForgeIssue) string {
+	return "Resolve: " + issue.Title
+}
 func (boardToolOps) MirrorWorkspaceStatus(string, string, protocol.WorkspaceBoardStatus) {}
 func (boardToolOps) DefaultProvider() string                                             { return "" }
 func (boardToolOps) ProviderModes(string) []protocol.SessionMode                         { return nil }

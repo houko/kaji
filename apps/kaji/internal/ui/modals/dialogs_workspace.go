@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"math/bits"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -121,17 +123,111 @@ func modelBrowserEntries(app *state.AppState, query string) []modelBrowserEntry 
 
 // chooseBrowsedModel puts the composer and the open session on e and closes the browser.
 func chooseBrowsedModel(app *state.AppState, e modelBrowserEntry) {
-	app.ComposerProvider.Set(e.ProviderID)
-	app.ComposerModel.Set(e.Model.ID)
-	if ag := app.SelectedSession(); ag != nil {
-		app.UpdateActiveSession(protocol.UpdateSessionRequest{
-			SessionID: ag.ID,
-			Provider:  e.ProviderID,
-			Model:     e.Model.ID,
-		})
-	}
-	app.RememberComposerSelection()
+	app.SelectModel(e.ProviderID, e.Model.ID)
 	app.ModelBrowserOpen.Set(false)
+}
+
+// favoriteEntries are the entries the user marked, in the order of the marks (tracked).
+func favoriteEntries(app *state.AppState, entries []modelBrowserEntry) []modelBrowserEntry {
+	var out []modelBrowserEntry
+	for _, f := range app.FavoriteModels() {
+		if i := slices.IndexFunc(entries, func(e modelBrowserEntry) bool { return e.Key == f.Key() }); i >= 0 {
+			out = append(out, entries[i])
+		}
+	}
+	return out
+}
+
+// favoriteLabel says what the star of e does.
+func favoriteLabel(cx *core.Scope, app *state.AppState, e modelBrowserEntry) string {
+	if app.IsFavoriteModel(e.ProviderID, e.Model.ID) {
+		return locales.ModelFavoriteRemove(cx)
+	}
+	return locales.ModelFavoriteAdd(cx)
+}
+
+// markedStar is Lucide's star filled, so that a mark can be told without its color.
+var markedStar = sync.OnceValue(func() *core.SVG {
+	return core.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.525 2.295a.53.53 0 0 1 .95 0l2.31 4.679a2.123 2.123 0 0 0 1.595 1.16l5.166.756a.53.53 0 0 1 .294.904l-3.736 3.638a2.123 2.123 0 0 0-.611 1.878l.882 5.14a.53.53 0 0 1-.771.56l-4.618-2.428a2.122 2.122 0 0 0-1.973 0L6.396 21.01a.53.53 0 0 1-.77-.56l.881-5.139a2.122 2.122 0 0 0-.611-1.879L2.16 9.795a.53.53 0 0 1 .294-.906l5.165-.755a2.122 2.122 0 0 0 1.597-1.16z"/></svg>`))
+})
+
+// favoriteStar is filled while e is marked.
+func favoriteStar(app *state.AppState, e modelBrowserEntry) *core.SVG {
+	if app.IsFavoriteModel(e.ProviderID, e.Model.ID) {
+		return markedStar()
+	}
+	return lucide.Star()
+}
+
+// modelBrowserRow is one model with its star.
+func modelBrowserRow(cx *core.Scope, app *state.AppState, e modelBrowserEntry, testID string) core.Node {
+	colors := ui.ColorsOf(cx)
+	isSelected := func() bool {
+		return app.ComposerProvider.Get() == e.ProviderID && app.ComposerModel.Get() == e.Model.ID
+	}
+	choice := motion.Button{
+		TestID:  testID + e.Model.ID,
+		Label:   e.Model.Label,
+		OnPress: func(core.PressEvent) { chooseBrowsedModel(app, e) },
+		Style: core.Style{
+			Direction:      core.Row,
+			AlignItems:     core.AlignCenter,
+			JustifyContent: core.JustifySpaceBetween,
+			Padding:        core.Symmetric(8, 10),
+			CornerRadius:   8,
+			BorderWidth:    1,
+			Gap:            8,
+			FlexGrow:       1,
+			MinWidth:       core.Pt(0),
+		},
+		StyleFunc: func() core.Style {
+			if isSelected() {
+				return core.Style{Background: colors.Now().Selection, BorderColor: colors.Accent()}
+			}
+			return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
+		},
+		Children: []core.Node{
+			theme.ProviderMark{Provider: e.ProviderID, Extends: e.ProviderExtends, Size: 18},
+			core.View{
+				Style: core.Style{Gap: 2, FlexGrow: 1},
+				Children: []core.Node{
+					theme.Text(e.Model.Label, 13, ui.Semibold, colors.Text),
+					theme.Text(e.ProviderName+" · "+e.Model.ID, 11.5, ui.Regular, colors.Muted),
+				},
+			},
+			core.View{
+				Style: core.Style{Direction: core.Row, Gap: 4},
+				Children: []core.Node{
+					core.Show{
+						When: func() bool { return e.Model.ContextWindowMaxTokens > 0 },
+						Then: func(cx *core.Scope) core.Node {
+							return motion.Badge{Text: fmt.Sprintf("%dK", e.Model.ContextWindowMaxTokens/1000)}
+						},
+					},
+					core.Show{
+						When: func() bool { return len(e.Model.ThinkingOptions) > 0 },
+						Then: func(cx *core.Scope) core.Node {
+							return motion.Badge{TextFunc: func() string { return locales.ModelBadgeReasoning(cx) }}
+						},
+					},
+				},
+			},
+		},
+	}
+	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
+		choice,
+		motion.IconButton{TestID: testID + "star-" + e.Model.ID, Icon: func() *core.SVG { return favoriteStar(app, e) }, Size: 28,
+			Tint: func() core.Color {
+				if app.IsFavoriteModel(e.ProviderID, e.Model.ID) {
+					return colors.Accent()
+				}
+				return colors.Faint()
+			},
+			LabelFunc: func() string { return favoriteLabel(cx, app, e) + ", " + e.Model.Label },
+			Tooltip:   func() string { return favoriteLabel(cx, app, e) },
+			OnPress:   func() { app.ToggleFavoriteModel(e.ProviderID, e.Model.ID) },
+		},
+	}}
 }
 
 // modelBrowserDialog provides Paseo-style cross-provider searchable model selection.
@@ -143,6 +239,10 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 	query := core.NewSignal(cx, "")
 
 	filtered := core.NewMemoFunc(cx, func() []modelBrowserEntry { return modelBrowserEntries(app, query.Get()) }, nil)
+	favorites := core.NewMemoFunc(cx, func() []modelBrowserEntry { return favoriteEntries(app, filtered.Get()) }, nil)
+	section := func(text func() string) core.Node {
+		return core.View{Style: core.Style{Padding: core.Symmetric(4, 2)}, Children: []core.Node{theme.Textf(text, 11.5, ui.Semibold, colors.Muted)}}
+	}
 
 	return motion.Dialog{
 		TestID:    "model-browser-dialog",
@@ -174,60 +274,18 @@ func modelBrowserDialog(cx *core.Scope, app *state.AppState) core.Node {
 							core.View{
 								Style: core.Style{Gap: 6},
 								Children: []core.Node{
-									core.Each(filtered.Get, func(e modelBrowserEntry) string { return e.Key },
-										func(cx *core.Scope, item func() modelBrowserEntry, _ func() int) core.Node {
-											e := item()
-											isSelected := func() bool {
-												return app.ComposerProvider.Get() == e.ProviderID && app.ComposerModel.Get() == e.Model.ID
-											}
-											return motion.Button{
-												TestID:  "model-opt-" + e.Model.ID,
-												Label:   e.Model.Label,
-												OnPress: func(core.PressEvent) { chooseBrowsedModel(app, e) },
-												Style: core.Style{
-													Direction:      core.Row,
-													AlignItems:     core.AlignCenter,
-													JustifyContent: core.JustifySpaceBetween,
-													Padding:        core.Symmetric(8, 10),
-													CornerRadius:   8,
-													BorderWidth:    1,
-													Gap:            8,
-												},
-												StyleFunc: func() core.Style {
-													if isSelected() {
-														return core.Style{Background: colors.Now().Selection, BorderColor: colors.Accent()}
-													}
-													return core.Style{Background: colors.Inset(), BorderColor: colors.Line()}
-												},
-												Children: []core.Node{
-													theme.ProviderMark{Provider: e.ProviderID, Extends: e.ProviderExtends, Size: 18},
-													core.View{
-														Style: core.Style{Gap: 2, FlexGrow: 1},
-														Children: []core.Node{
-															theme.Text(e.Model.Label, 13, ui.Semibold, colors.Text),
-															theme.Text(e.ProviderName+" · "+e.Model.ID, 11.5, ui.Regular, colors.Muted),
-														},
-													},
-													core.View{
-														Style: core.Style{Direction: core.Row, Gap: 4},
-														Children: []core.Node{
-															core.Show{
-																When: func() bool { return e.Model.ContextWindowMaxTokens > 0 },
-																Then: func(cx *core.Scope) core.Node {
-																	return motion.Badge{Text: fmt.Sprintf("%dK", e.Model.ContextWindowMaxTokens/1000)}
-																},
-															},
-															core.Show{
-																When: func() bool { return len(e.Model.ThinkingOptions) > 0 },
-																Then: func(cx *core.Scope) core.Node {
-																	return motion.Badge{TextFunc: func() string { return locales.ModelBadgeReasoning(cx) }}
-																},
-															},
-														},
-													},
-												},
-											}
-										}),
+									core.Show{When: func() bool { return len(favorites.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+										return core.Group{
+											section(func() string { return locales.ModelFavorites(cx) }),
+											core.Each(favorites.Get, func(e modelBrowserEntry) string { return e.Key }, func(cx *core.Scope, item func() modelBrowserEntry, _ func() int) core.Node {
+												return modelBrowserRow(cx, app, item(), "model-favorite-")
+											}),
+											section(func() string { return locales.ModelAll(cx) }),
+										}
+									}},
+									core.Each(filtered.Get, func(e modelBrowserEntry) string { return e.Key }, func(cx *core.Scope, item func() modelBrowserEntry, _ func() int) core.Node {
+										return modelBrowserRow(cx, app, item(), "model-opt-")
+									}),
 								},
 							},
 						},
