@@ -53,7 +53,10 @@ func StartInDesktopSession(argv []string, timeout time.Duration) bool {
 
 // desktopEnv is environ without what belongs to the SSH connection or to the launchd session it came from. The desktop session has its own SSH agent, which outlives the connection.
 func desktopEnv(environ []string) []string {
-	var out []string
+	if len(environ) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(environ))
 	for _, kv := range environ {
 		if name, _, ok := strings.Cut(kv, "="); ok && name != "" && !strings.HasPrefix(name, "SSH_") && !strings.HasPrefix(name, "XPC_") {
 			out = append(out, kv)
@@ -62,41 +65,46 @@ func desktopEnv(environ []string) []string {
 	return out
 }
 
-// renderJob renders a launchd job that runs argv once and leaves the processes it started alone when it ends.
-func renderJob(label, cwd string, argv, env []string) string {
-	var b strings.Builder
-	text := func(tag, s string) {
-		b.WriteString("<" + tag + ">")
-		writeXMLText(&b, s)
-		b.WriteString("</" + tag + ">\n")
-	}
-	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>
+const jobPlistHeader = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-`)
-	text("key", "Label")
-	text("string", label)
-	text("key", "RunAtLoad")
-	b.WriteString("<true/>\n")
-	text("key", "AbandonProcessGroup")
-	b.WriteString("<true/>\n")
-	if cwd != "" {
-		text("key", "WorkingDirectory")
-		text("string", cwd)
-	}
-	text("key", "ProgramArguments")
-	b.WriteString("<array>\n")
+<key>Label</key>
+<string>`
+
+// renderJob renders a launchd job that runs argv once and leaves the processes it started alone when it ends.
+func renderJob(label, cwd string, argv, env []string) string {
+	size := len(jobPlistHeader) + len(label) + len(cwd) + 256
 	for _, a := range argv {
-		text("string", a)
+		size += len(a) + 20
 	}
-	b.WriteString("</array>\n")
-	text("key", "EnvironmentVariables")
-	b.WriteString("<dict>\n")
+	for _, kv := range env {
+		size += len(kv) + 32
+	}
+	var b strings.Builder
+	b.Grow(size)
+	b.WriteString(jobPlistHeader)
+	writeXMLText(&b, label)
+	b.WriteString("</string>\n<key>RunAtLoad</key>\n<true/>\n<key>AbandonProcessGroup</key>\n<true/>\n")
+	if cwd != "" {
+		b.WriteString("<key>WorkingDirectory</key>\n<string>")
+		writeXMLText(&b, cwd)
+		b.WriteString("</string>\n")
+	}
+	b.WriteString("<key>ProgramArguments</key>\n<array>\n")
+	for _, a := range argv {
+		b.WriteString("<string>")
+		writeXMLText(&b, a)
+		b.WriteString("</string>\n")
+	}
+	b.WriteString("</array>\n<key>EnvironmentVariables</key>\n<dict>\n")
 	for _, kv := range env {
 		name, value, _ := strings.Cut(kv, "=")
-		text("key", name)
-		text("string", value)
+		b.WriteString("<key>")
+		writeXMLText(&b, name)
+		b.WriteString("</key>\n<string>")
+		writeXMLText(&b, value)
+		b.WriteString("</string>\n")
 	}
 	b.WriteString("</dict>\n</dict>\n</plist>\n")
 	return b.String()

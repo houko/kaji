@@ -360,10 +360,15 @@ func withReason(text, reason string) string {
 	return text
 }
 
-// recap says where the session stands, for a user who comes back to it. It goes with the next turn.
+// recap says what the session was for and where it stands, for a user who comes back to it. It goes with the next turn.
 func (t *phoneThread) recap(cx *core.Scope) core.Node {
-	text := func() string { return currentRecap(t.app) }
-	return core.Show{When: func() bool { return text() != "" }, Then: func(cx *core.Scope) core.Node {
+	text := func() string {
+		if ask := recapAsk(cx, t.app); ask != "" {
+			return ask + "\n" + currentRecap(t.app)
+		}
+		return currentRecap(t.app)
+	}
+	return core.Show{When: func() bool { return currentRecap(t.app) != "" }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "session-recap", LabelFunc: saying(cx, locales.SessionRecap), Children: []core.Node{phoneNote(cx, lucide.ClockFading, t.colors.Faint, text)}}
 	}}
 }
