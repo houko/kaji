@@ -4657,6 +4657,10 @@ composerAttachmentTooLarge:
   message: "{name} は {limit} を超えています"
 composerAttachmentUploading:
   message: 添付をアップロード中です。完了してからもう一度送信してください
+composerAttachmentMissing:
+  message: "{name} は添付されていません。再試行するか、削除してください。"
+composerAttachmentRetry:
+  message: "再試行"
 composerAttachmentFailed:
   message: "{name} を添付できませんでした: {error}"
 composerStash:

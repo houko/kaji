@@ -4657,6 +4657,10 @@ composerAttachmentTooLarge:
   message: "{name} 超过 {limit}"
 composerAttachmentUploading:
   message: 附件还在上传，完成后再发送
+composerAttachmentMissing:
+  message: "{name} 未能添加。请先重试或移除它。"
+composerAttachmentRetry:
+  message: "重试"
 composerAttachmentFailed:
   message: "{name} 未能添加：{error}"
 composerStash:
