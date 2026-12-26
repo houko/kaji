@@ -167,6 +167,7 @@ func ReplyTranslation(t *testing.T) {
 	const failure = "label:/could not be translated.*overloaded/"
 	phone.WaitFor(failure, 10*time.Second)
 	phone.Press(failure + " >> role:button")
+	fixture.ExpireToasts(phone)
 	phone.WaitForGone(failure, 3*time.Second)
 	phone.LongPress("id:assistant-message")
 	phone.WaitFor("id:message-translate", 3*time.Second)
