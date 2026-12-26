@@ -29,6 +29,17 @@ const (
 	grantWatchTime     = 2 * time.Minute
 )
 
+// RemoteTouch is what one finger does on a remote screen.
+type RemoteTouch int
+
+const (
+	RemoteTouchScroll RemoteTouch = iota
+	// RemoteTouchDrag holds the left button.
+	RemoteTouchDrag
+	// RemoteTouchPad moves the pointer from where it is, as on a trackpad.
+	RemoteTouchPad
+)
+
 // RemoteDesktopState is this device's view of the active host's screen, and who controls the active host now.
 type RemoteDesktopState struct {
 	app *AppState
@@ -53,8 +64,10 @@ type RemoteDesktopState struct {
 	Fit *core.Signal[bool]
 	// ViewSize is the room the view has for the picture.
 	ViewSize *core.Signal[core.Size]
-	// Drag makes a one-finger drag hold the left button rather than scroll.
-	Drag *core.Signal[bool]
+	// Touch is what one finger does.
+	Touch *core.Signal[RemoteTouch]
+	// trackpad has the user start with RemoteTouchPad, as they last chose.
+	trackpad *core.Persisted[bool]
 	// Resuming says that the stream broke off and the view connects again by itself, and Still is the last picture before that, until there is a new one.
 	Resuming *core.Signal[bool]
 	Still    *core.Signal[core.ImageSource]
@@ -122,7 +135,8 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 		InputError: core.NewSignal(cx, ""),
 		Fit:        core.NewSignal(cx, false),
 		ViewSize:   core.NewSignal(cx, core.Size{}),
-		Drag:       core.NewSignal(cx, false),
+		Touch:      core.NewSignal(cx, RemoteTouchScroll),
+		trackpad:   core.NewPersisted(cx, "kaji.remoteDesktopTrackpad", false, core.PersistOptions{}),
 		Resuming:   core.NewSignal(cx, false),
 		Still:      core.NewSignalFunc(cx, core.ImageSource{}, nil),
 		Sessions:   core.NewSignalFunc(cx, []protocol.RemoteDesktopSession(nil), nil),
@@ -267,6 +281,7 @@ func (r *RemoteDesktopState) Show() {
 	if r.ShowsDevice() {
 		r.DisplayID.Set(0)
 	}
+	r.startTouch()
 	r.videoFailed = nil
 	r.Start()
 }
@@ -299,17 +314,37 @@ func (r *RemoteDesktopState) ShowsDevice() bool {
 	return protocol.RemoteDisplay{ID: r.DisplayID.GetUntracked()}.IsDevice()
 }
 
-// ShowDisplay streams another display or device. A finger drags on a device, as it does on the device itself.
+// ShowDisplay streams another display or device.
 func (r *RemoteDesktopState) ShowDisplay(id int) {
 	was := r.ShowsDevice()
 	r.DisplayID.Set(id)
 	if r.ShowsDevice() {
 		r.Fit.Set(false)
 	}
-	if is := r.ShowsDevice(); is != was {
-		r.Drag.Set(is)
+	if r.ShowsDevice() != was {
+		r.startTouch()
 	}
 	r.Start()
+}
+
+// startTouch takes the mode a finger starts in: it drags on a device, as it does on the device itself, and is on a computer what the user last chose of a trackpad and a touch screen.
+func (r *RemoteDesktopState) startTouch() {
+	switch {
+	case r.ShowsDevice():
+		r.Touch.Set(RemoteTouchDrag)
+	case r.trackpad.GetUntracked():
+		r.Touch.Set(RemoteTouchPad)
+	default:
+		r.Touch.Set(RemoteTouchScroll)
+	}
+}
+
+// SetTouch changes what one finger does.
+func (r *RemoteDesktopState) SetTouch(t RemoteTouch) {
+	r.Touch.Set(t)
+	if !r.ShowsDevice() {
+		_ = r.trackpad.Set(t == RemoteTouchPad)
+	}
 }
 
 // Start starts streaming DisplayID of the active host, replacing a running stream.

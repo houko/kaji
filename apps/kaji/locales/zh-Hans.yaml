@@ -6608,6 +6608,10 @@ remoteDesktopScroll:
   message: "滚动"
 remoteDesktopDrag:
   message: "拖拽"
+remoteDesktopModeTrackpad:
+  message: "触控板模式：手指移动指针，轻点即在指针处点击"
+remoteDesktopTrackpad:
+  message: "触控板"
 remoteDesktopOptions:
   message: "画面选项"
 remoteDesktopSound:

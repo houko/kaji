@@ -31,7 +31,8 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 		Style:  core.Style{FlexGrow: 1, Overflow: core.Hidden, CornerRadius: 10, Background: core.ThemeColor(remoteAround)},
 		// A phone's clipboard is not the computer's to replace.
 		NoClipboard:      cx.Env().OS() == core.OSIOS,
-		OneFingerScrolls: func() bool { return touch && !rd.Drag.Get() },
+		OneFingerScrolls: func() bool { return touch && rd.Touch.Get() == state.RemoteTouchScroll },
+		Trackpad:         func() bool { return touch && rd.Touch.Get() == state.RemoteTouchPad },
 		Muted:            rd.Muted.Get,
 		PreferSharp:      rd.Sharp.Get,
 		PrivacyScreen:    rd.Private.Get,

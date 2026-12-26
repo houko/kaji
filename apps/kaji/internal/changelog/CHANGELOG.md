@@ -37,6 +37,7 @@ Agents you manage are now called sessions.
 - While you control a Mac from another device, the new switch at the top right darkens the Mac's own screens so nobody in front of it can watch; holding Esc there brings them back.
 - A schedule with a webhook lists its latest deliveries and why one was refused or started nothing, sends itself a test, and takes deliveries of Stripe, Slack and every sender of Standard Webhooks; `kaji schedule hooks` does the same with `--log`, `--test` and `--set-secret`.
 - The key bar of the remote desktop on a phone has the usual shortcuts, function keys behind fn, and modifiers that stay held after a second tap; the computer's sound can be turned off at the top right.
+- The remote desktop on a phone can use the screen as a trackpad: the finger moves the pointer instead of covering what it points at.
 - When the connection to a computer breaks, the remote desktop keeps its last picture and connects again by itself, on the display it showed.
 - `kaji demo` always starts with its sample work; it sometimes showed none.
 - A Parallel Arena can run a check such as `make test` on each agent's result, and Kaji remembers whose work you kept: `kaji arena standings` and the launcher show it for each agent and model.

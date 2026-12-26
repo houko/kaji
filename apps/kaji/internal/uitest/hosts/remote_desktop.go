@@ -574,6 +574,35 @@ func RemoteDesktopFromPhone(t *testing.T) {
 		t.Fatalf("no move during the drag held the button: %q", all)
 	}
 
+	// As a trackpad the screen moves the pointer from where it is, and a tap clicks there, wherever the finger is.
+	ui.Press("id:remote-desktop-trackpad")
+	ui.Settle()
+	shotBothThemes(t, ui, app, ui, "remote-desktop-phone-trackpad")
+	lastMove := func() (x, y int) {
+		for _, in := range screen.all() {
+			if strings.HasPrefix(in, "move ") {
+				_, _ = fmt.Sscanf(in, "move %d,%d", &x, &y)
+			}
+		}
+		return x, y
+	}
+	screen.clear(t, ui, app)
+	f := ui.Touch(area, mid)
+	f.Move(core.Point{X: mid.X + 60, Y: mid.Y + 20})
+	f.Lift()
+	screen.waitInput(t, ui, "move ")
+	screen.drain(t, ui, app)
+	x, y := lastMove()
+	screen.reset()
+	ui.Touch(area, core.Point{X: mid.X - 90, Y: mid.Y - 40}).Lift()
+	screen.waitInput(t, ui, "click left 1")
+	if cx, cy := lastMove(); cx != x || cy != y {
+		t.Fatalf("a tap clicked at %d,%d, away from the pointer at %d,%d", cx, cy, x, y)
+	}
+	if app.RemoteDesktop.Touch.GetUntracked() != state.RemoteTouchPad {
+		t.Fatal("the trackpad is not chosen")
+	}
+
 	// The key bar types text and sends shortcuts with a held modifier.
 	ui.Press("id:remote-desktop-keyboard")
 	ui.WaitFor("id:remote-desktop-keybar", 3*time.Second)
