@@ -111,6 +111,8 @@ type ServerFeatures struct {
 	SessionBrief bool `json:"sessionBrief,omitempty"`
 	// SaveFileData advertises versioned uploads (FileBeginMeta.Save).
 	SaveFileData bool `json:"saveFileData,omitempty"`
+	// AddFiles advertises uploads that never replace a file (FileBeginMeta.Add).
+	AddFiles bool `json:"addFiles,omitempty"`
 	// IdempotentSteer means a repeated SteerSessionRequest.ClientMessageID is not delivered again.
 	IdempotentSteer bool `json:"idempotentSteer,omitempty"`
 	// FileQuotes means the daemon gives the session the text of an AttachmentFileQuote.

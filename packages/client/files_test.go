@@ -196,3 +196,62 @@ func TestClientSaveFileData(t *testing.T) {
 		t.Fatal("a stale save overwrote the file")
 	}
 }
+
+func TestClientAddsFiles(t *testing.T) {
+	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "film.mov"), []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// More than an upload that is held in memory may have.
+	film := bytes.Repeat([]byte("0123456789abcdef"), 20<<16)
+	var sent int64
+	got, err := cl.AddFile(ctx, root, "film.mov", bytes.NewReader(film), int64(len(film)), false, func(n int64) { sent = n })
+	if err != nil || got != "film (2).mov" || sent != int64(len(film)) {
+		t.Fatalf("added as %q after %d bytes: %v", got, sent, err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(root, got)); !bytes.Equal(data, film) {
+		t.Fatalf("%d bytes arrived of %d", len(data), len(film))
+	}
+	if data, _ := os.ReadFile(filepath.Join(root, "film.mov")); string(data) != "mine" {
+		t.Fatalf("the file that was there holds %q", data)
+	}
+	if got, err := cl.AddFolder(ctx, root, "docs/new"); err != nil || got != "docs/new" {
+		t.Fatalf("the folder was added as %q: %v", got, err)
+	}
+	if _, err := cl.AddFile(ctx, root, "../out.txt", bytes.NewReader(nil), 0, false, nil); err == nil {
+		t.Fatal("a file was added outside the workspace")
+	}
+
+	// A file that ends early and one that is given up leave nothing.
+	if _, err := cl.AddFile(ctx, root, "short.txt", bytes.NewReader([]byte("abc")), 10, false, nil); err == nil {
+		t.Fatal("a file that ended early was added")
+	}
+	stop, giveUp := context.WithCancel(ctx)
+	if _, err := cl.AddFile(stop, root, "stopped.mov", bytes.NewReader(film), int64(len(film)), false, func(int64) { giveUp() }); err == nil {
+		t.Fatal("a file that was given up was added")
+	}
+	for _, name := range []string{"short.txt", "stopped.mov"} {
+		for {
+			if _, err := os.Lstat(filepath.Join(root, name)); os.IsNotExist(err) {
+				break
+			}
+			if ctx.Err() != nil {
+				t.Fatalf("%s stays", name)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+}

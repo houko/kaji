@@ -265,6 +265,8 @@ type pendingFileUpload struct {
 	buf  []byte
 	// move streams a part of a session move package to the staging area instead of buf (see handlers_move.go).
 	move *moveUpload
+	// add streams a new file of the workspace to its place instead of buf.
+	add *files.NewFile
 }
 
 type wsClient struct {
@@ -1146,6 +1148,9 @@ func (c *wsClient) close() {
 		if up.move != nil {
 			up.move.abort()
 		}
+		if up.add != nil {
+			up.add.Abort()
+		}
 	}
 	c.fileUploads = nil
 	for _, fn := range c.fileSubs {
@@ -1220,6 +1225,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			GitHost:                  true,
 			SessionBrief:             true,
 			SaveFileData:             true,
+			AddFiles:                 true,
 			IdempotentSteer:          true,
 			FileQuotes:               true,
 		},
@@ -1734,6 +1740,17 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 	sendErr := func(msg string) {
 		client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpError, frame.StreamID, []byte(msg)))
 	}
+	sendAdded := func(path string, err error) {
+		var result []byte
+		if err == nil {
+			result, err = json.Marshal(protocol.FileAddResult{Path: path})
+		}
+		if err != nil {
+			sendErr(err.Error())
+			return
+		}
+		client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, frame.StreamID, result))
+	}
 	switch frame.Opcode {
 	case protocol.FileOpBegin:
 		var meta protocol.FileBeginMeta
@@ -1788,7 +1805,19 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 			go d.sendFile(client, frame.StreamID, meta)
 			return
 		}
-		if meta.Size > 16*1024*1024 {
+		if meta.Add && meta.Folder {
+			path, err := d.files.AddFolder(meta.Cwd, meta.Path)
+			sendAdded(path, err)
+			return
+		}
+		var add *files.NewFile
+		if meta.Add {
+			var err error
+			if add, err = d.files.AddFile(meta.Cwd, meta.Path, meta.Size, meta.Executable); err != nil {
+				sendErr(err.Error())
+				return
+			}
+		} else if meta.Size > 16*1024*1024 {
 			sendErr("upload exceeds 16 MiB limit")
 			return
 		}
@@ -1796,11 +1825,20 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 		if client.fileUploads == nil {
 			client.fileUploads = make(map[uint32]*pendingFileUpload)
 		}
-		client.fileUploads[frame.StreamID] = &pendingFileUpload{
-			meta: meta,
-			buf:  make([]byte, 0, min(int(meta.Size), 1024*1024)),
+		prev, closed := client.fileUploads[frame.StreamID], client.closed
+		up := &pendingFileUpload{meta: meta, add: add}
+		if add == nil {
+			up.buf = make([]byte, 0, min(int(meta.Size), 1024*1024))
 		}
+		client.fileUploads[frame.StreamID] = up
 		client.mu.Unlock()
+		if prev != nil && prev.add != nil {
+			prev.add.Abort()
+		}
+		if closed && add != nil {
+			// The connection ended meanwhile, and what it had begun is cleared already.
+			add.Abort()
+		}
 
 	case protocol.FileOpChunk:
 		client.mu.Lock()
@@ -1810,6 +1848,14 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 				delete(client.fileUploads, frame.StreamID)
 				client.mu.Unlock()
 				up.move.abort()
+				sendErr(err.Error())
+				return
+			}
+		} else if up != nil && up.add != nil {
+			if _, err := up.add.Write(frame.Payload); err != nil {
+				delete(client.fileUploads, frame.StreamID)
+				client.mu.Unlock()
+				up.add.Abort()
 				sendErr(err.Error())
 				return
 			}
@@ -1839,6 +1885,10 @@ func (d *Daemon) handleFileTransferFrame(client *wsClient, raw []byte) {
 				return
 			}
 			client.enqueue(websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, frame.StreamID, nil))
+			return
+		}
+		if up.add != nil {
+			sendAdded(up.add.Finish())
 			return
 		}
 		if up.meta.Save {

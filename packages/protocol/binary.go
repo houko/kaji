@@ -125,7 +125,19 @@ type FileBeginMeta struct {
 	// Save makes an upload a versioned write, as file.save.request is for text: the file is replaced only while it still matches ExpectedRevision (empty requires it to be absent), and the daemon's end frame carries a FileSaveResult. Hosts that know it advertise ServerFeatures.SaveFileData; others overwrite the file.
 	Save             bool   `json:"save,omitempty"`
 	ExpectedRevision string `json:"expectedRevision,omitempty"`
+	// Add makes an upload a new entry of the workspace that takes nothing away: when Path is taken it gets the next free name, "notes (2).txt", and the daemon's end frame carries a FileAddResult. It may have MaxFileAddBytes. Folder adds an empty folder, and Executable a file that can be run. Hosts that know it advertise ServerFeatures.AddFiles; others overwrite the file.
+	Add        bool `json:"add,omitempty"`
+	Folder     bool `json:"folder,omitempty"`
+	Executable bool `json:"executable,omitempty"`
 }
+
+// FileAddResult names what an upload with FileBeginMeta.Add made, relative to the workspace.
+type FileAddResult struct {
+	Path string `json:"path"`
+}
+
+// MaxFileAddBytes caps a single file added to a workspace. The daemon writes it as it arrives, so it is not held in memory.
+const MaxFileAddBytes = 512 << 20
 
 // IsImagePath reports whether path names an image whose content is not text. An SVG is text, and its diff shows as such.
 func IsImagePath(p string) bool {
