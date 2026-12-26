@@ -14,21 +14,28 @@ Agents you manage are now called sessions.
 - When you open a session that was quiet for five minutes, one or two sentences say where it stands; Settings > Models switches this off, and `kaji session inspect` shows it too.
 - "Always allow" for a shell command can cover just what it does, such as `go test`, instead of everything the tool runs; it now survives a restart, and the session's settings menu and `kaji permit rules` list what is allowed and take it back.
 - The models you or your organization list for Claude Code's own model menu (`modelPicker`) are offered in Kaji too, after the built-in ones or instead of them.
+- Kaji's own agent gives a model of Ollama a context that holds a whole turn, instead of the 4,096 tokens in which it soon forgot what it was asked.
 - A session that found out something lasting about a project can offer it as a rule for later sessions; it applies only after you review and adopt it.
+- Skills can be installed from a repository, in Settings > Profiles & Skills or with `kaji skill add`: you see every file first, and exactly the commit you saw is installed.
 - `kaji plugin update`, `kaji workspace cleanup run`, `kaji hub status` and `kaji ssh-tunnel` end with an error when their work failed, instead of reporting success.
+- Settings > General > Translate replies shows the reply that ends a turn in the language of the app without a press, when it is written in another one.
 - Press a picture waiting in the message box to draw boxes, arrows and numbered notes on it before you send it.
 - Phone message copy now matches the readable assistant reply shown on screen while keeping user prompts verbatim.
 - Sidebar and inbox search now accepts multiple words, accents and agent identity fields consistently across desktop, phone and remote-host workspaces.
 - What you open and manage is now called a session instead of an agent, in the app and on the command line, where `kaji session` replaces `kaji agent`.
+- A HEIC or AVIF photo you attach reaches every agent as a picture when the session runs on a Mac, or on Linux with the tools of libheif.
 - This version cannot open the data of earlier versions: start with a new Kaji folder and pair your devices again.
 - `kaji session move`, `kaji mirror`, `kaji creation status --follow` and `kaji file watch` end with an error when they lose the daemon, and `kaji permit` answers a request only when the ID you give names exactly one.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
 - `kaji open` on a folder that is already open goes back to its workspace instead of adding another one.
+- MCP servers that ask for a sign-in can be signed in to, in Settings > MCP servers or with `kaji mcp login`; the host keeps and renews the sign-in, and sessions never see it.
 - Saving a file that is a link, such as a CLAUDE.md that leads to AGENTS.md, changes the file it leads to and keeps the link.
 - Pictures you attach show as thumbnails in the composer as well, and open in full.
+- New work in a folder that holds several repositories can have a worktree of its own too: Kaji makes one of every repository, all on one new branch, with copies of the files beside them.
 - Settings > Daemon takes a proxy that sessions, terminals and Kaji itself reach the internet through; its password stays sealed on the host.
 - Finished steps of OpenCode, Gemini and other ACP agents keep their command, file and output, and a Pi turn whose model request failed says so instead of ending as if it had worked.
 - Workspaces at work keep their places in the sidebar and on Home: the one that started last is on top.
+- A worktree that you open again while its archived workspace is still being cleaned up stays, instead of being deleted under you.
 - Turning off "Press Enter to send" in Settings takes effect: Return starts a new line in every composer of the desktop app, and Command+Return or Ctrl+Return sends.
 - A turn that an ACP agent ended early, because it refused the request or reached a limit, says so instead of looking finished, and Muse Code starts with the command and environment you set for it.
 - Command+Return and Ctrl+Return deny an open permission request with the text as the reason, like Return, instead of sending the text as a message.
@@ -39,6 +46,7 @@ Agents you manage are now called sessions.
 - A computer with a CPU or memory limit of 10% or less takes automatic tasks again after it once reached that limit.
 - Codex sessions with sub-agents no longer end their turn early or mix the sub-agents' text into the reply, and imported Codex sessions show their messages and commands and can be continued.
 - Editing a queued message puts it ahead of what you have already typed.
+- Settings > Models & permissions > Titles follow the conversation gives a session that moved on to other work a new title; one you gave yourself stays.
 - A message to a bot or a group, a reply to a work item and a reply written on Home come back into their field when they cannot be sent.
 - A reply in another language can be translated into the language of the app: Translate stands with its other actions, code and file paths stay as they are, and the original is one press away.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
@@ -121,6 +129,7 @@ Agents you manage are now called sessions.
 - Above the files of a change, a line says how many of its lines are code, tests, generated files and documents.
 - The notification of a finished session takes your next message, and that of a question its options or an answer in your own words, without opening Kaji.
 - The Cloudflare console opens from More, the command center or Settings > Integrations with an API token, which stays in the keychain of this device.
+- While a session uses the browser, its conversation stays on screen and a small view in the corner shows the page; press it to open the browser there.
 - Drag a file or folder from the file list, an editor tab or a reply to the desktop, a mail or another app, or onto the message box to attach it, when its workspace is on this computer.
 
 ### Connected computers
@@ -164,6 +173,7 @@ Agents you manage are now called sessions.
 - Icon buttons ease into their hover and pressed colors like the other buttons again.
 - Remote desktop also shows and operates the Android phones, tablets and emulators attached to the computer, and so can sessions that may use it.
 - On a Mac with Xcode, remote desktop and the sessions that may use it also show and operate the iOS simulators that run.
+- Settings show the values of the selected host and keep edits for one host from being saved on another; until a host has answered they show a dash and say why.
 - A session that started others is told when Kaji quitting unexpectedly cut one of them off, no longer takes a turn for a permission request you already answered, and once it is archived the others ask you themselves.
 - Sessions that end while the one that started them is busy are reported to it in one message, which costs one turn instead of one for each.
 - A session that gives another round of work to a session it started is told when that round is done, too.

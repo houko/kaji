@@ -117,3 +117,28 @@ func TestTranslateReplyGivesUp(t *testing.T) {
 		t.Errorf("a very long reply: %v after %d calls", err, len(idle.reqs))
 	}
 }
+
+func TestWrittenIn(t *testing.T) {
+	const english = "The sender now retries up to five times, and each wait is twice as long as the one before. Should I change the checkout in the same way, or leave it for another day?"
+	for _, c := range []struct {
+		name, reply, code string
+		want              bool
+	}{
+		{"English", english, "en", true},
+		{"English for a Japanese reader", english, "ja", false},
+		{"German for an English reader", "Der Versand wiederholt jetzt bis zu fünf Mal, und jede Wartezeit ist doppelt so lang wie die vorige. Soll ich die Kasse genauso ändern oder lassen wir das für später?", "en", false},
+		{"Chinese full of English terms", "我更新了 README，把 sender 的 retry 改成 exponential backoff，测试全部通过。", "zh-Hans", true},
+		{"Chinese full of English terms for an English reader", "我更新了 README，把 sender 的 retry 改成 exponential backoff，测试全部通过。", "en", false},
+		{"Japanese with many Chinese characters", "送信処理の再試行回数を五回に変更し、単体試験の全件成功を確認しました。", "ja", true},
+		{"Japanese for a Chinese reader", "送信処理の再試行回数を五回に変更し、単体試験の全件成功を確認しました。", "zh-Hans", false},
+		{"Japanese around English code", "変更しました。\n\n```go\n// Wait doubles each time, up to the limit that the caller has set for it.\nwait *= 2\n```\n\n`go test ./sender/internal/queue` は通ります。", "ja", true},
+		{"half and half", "The button says 変更を保存 and the page is titled 設定.", "en", false},
+		{"a word", "Done.", "ja", false},
+		{"code only", "```\ncode only\n```", "en", false},
+		{"no language", english, "?", false},
+	} {
+		if got := WrittenIn(c.reply, c.code); got != c.want {
+			t.Errorf("%s: WrittenIn = %v", c.name, got)
+		}
+	}
+}

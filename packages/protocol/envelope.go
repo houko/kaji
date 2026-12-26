@@ -121,6 +121,8 @@ type ServerFeatures struct {
 	GoogleWork bool `json:"googleWork,omitempty"`
 	// ProjectImport advertises project.import, project.sync and the github.* sign-in requests.
 	ProjectImport bool `json:"projectImport,omitempty"`
+	// RepositorySkills advertises the agent.skills.repository.* requests.
+	RepositorySkills bool `json:"repositorySkills,omitempty"`
 	// DemoWorkspace advertises workspace.create_demo.request.
 	DemoWorkspace bool `json:"demoWorkspace,omitempty"`
 	// GitHost advertises the git_host.* requests, which a full Git view of a checkout runs on.

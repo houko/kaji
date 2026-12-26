@@ -43,7 +43,7 @@ func settingsSessionTools(cx *core.Scope, app *state.AppState) core.Node {
 		})
 	}
 
-	return motion.FormSection{
+	return hostSettings(cx, app, motion.FormSection{
 		TitleFunc: sectionTitle(cx, locales.SettingsSessionTools),
 		Children: []core.Node{
 			settingItem(cx, app, "session-tools.enabled", motion.FormRow{
@@ -76,5 +76,5 @@ func settingsSessionTools(cx *core.Scope, app *state.AppState) core.Node {
 				func() string { return locales.SettingsToolGroupVisuals(cx) },
 				func() string { return locales.SettingsToolGroupVisualsDesc(cx) }),
 		},
-	}
+	})
 }

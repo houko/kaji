@@ -239,6 +239,7 @@ type Daemon struct {
 	gitHost    *githost.Service
 	deploys    *deploy.Service
 	googlework googleWorkState
+	mcpSignIns mcpSignIns
 	imports    *projectImports
 
 	dirSyncOnce sync.Once
@@ -436,6 +437,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.awake = d.newKeepAwake()
 	d.screenOn = power.NewDisplayHolder()
 	d.skills = skills.NewManager(cfgMgr.HomeDir())
+	d.skills.Snapshot = d.git.RemoteSnapshot
 	// Refresh installed orchestration skills to this daemon's bundle; never installs fresh or deletes.
 	go func() { _, _ = d.skills.AutoUpdate() }()
 	d.plugins.SeedBuiltins()
@@ -664,6 +666,7 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc(terminalActivityPath, d.handleTerminalActivity)
 	d.setupTerminalActivity()
 	mux.Handle("/mcp/sessions", d.sessionMCPHandler())
+	mux.Handle(mcpServersPath+"{scope}/{name}", d.signedInMcpHandler())
 	mux.Handle(plugins.ToolsPathPrefix, d.plugins.ToolsHandler())
 	if opts.WebUIHandler != nil {
 		mux.Handle("/", opts.WebUIHandler)
@@ -1355,6 +1358,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Kiln:                     true,
 			GoogleWork:               true,
 			ProjectImport:            true,
+			RepositorySkills:         true,
 			DemoWorkspace:            true,
 			GitHost:                  true,
 			IssueCards:               true,
@@ -2235,7 +2239,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			ProjectID string `json:"projectId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
+		servers, _ := d.store.ListMcpServers(protocol.SecretScopeProject, req.ProjectID)
 		err := d.store.DeleteProject(req.ProjectID)
+		if err == nil {
+			for _, srv := range servers {
+				err = errors.Join(err, d.endMcpSignIn(ctx, srv))
+			}
+		}
 		d.sendSessionReply(client, protocol.MsgProjectRemoveResp, sm.RequestID, rawJSONRemovedTrue, err)
 
 	case protocol.MsgDirSuggestReq:
@@ -3215,8 +3225,11 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 		return protocol.Workspace{}, creationRejectedError{err}
 	}
 	// Asked now, because a project may have become a repository after it was added. Whoever asked for a worktree must not get a session that edits the directory itself.
+	var repositories []string
 	if req.CreateWorktree && !d.git.IsGitRepo(ctx, source) {
-		return protocol.Workspace{}, creationRejectedError{notARepository(source)}
+		if repositories, err = d.folderWorktreeSources(ctx, source, req, groupID); err != nil {
+			return protocol.Workspace{}, creationRejectedError{err}
+		}
 	}
 	if proj == nil {
 		p, err := d.createProject(ctx, protocol.CreateProjectRequest{Path: absCwd})
@@ -3247,7 +3260,14 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 		}
 	}
 	var untrusted *protocol.UntrustedWorkspaceSource
-	if req.CreateWorktree {
+	if len(repositories) > 0 {
+		wctx, release := d.creationService().untilStopped(ctx)
+		absCwd, branch, err = d.createFolderWorktrees(wctx, proj.Path, repositories, req)
+		release()
+		if err != nil {
+			return protocol.Workspace{}, err
+		}
+	} else if req.CreateWorktree {
 		wctx, release := d.creationService().untilStopped(ctx)
 		wt, err := d.createWorkspaceWorktree(wctx, proj.Path, req, baseBranch)
 		release()
@@ -3311,6 +3331,9 @@ func (d *Daemon) provisionWorkspaceInGroup(ctx context.Context, req protocol.Cre
 	if kind == protocol.WorkspaceKindWorktree {
 		ws.OriginalWorkDir = proj.Path
 		d.prepareWorktreeLifecycle(&ws, proj)
+	}
+	if len(repositories) > 0 {
+		ws.OriginalWorkDir, ws.RepositoryWorktrees = proj.Path, repositories
 	}
 	savedWS, err := d.store.SaveWorkspace(ws)
 	if err != nil {
