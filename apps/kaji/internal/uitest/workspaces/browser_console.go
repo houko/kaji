@@ -40,6 +40,15 @@ func BrowserConsole(t *testing.T) {
 	if got := canvas(); got != white {
 		t.Fatalf("a page without a background is drawn on %08x", uint32(got))
 	}
+	// The page stays as it is while another pane shows.
+	before := pageView(app.FindMounted("id:browser-tab-stack")).ID
+	fixture.ShowDocument(app, "chat")
+	app.Settle()
+	fixture.ShowDocument(app, "browser")
+	app.WaitFor("id:browser-url-input", 3*time.Second)
+	if after := pageView(app.FindMounted("id:browser-tab-stack")).ID; after != before {
+		t.Fatal("going to the conversation and back loaded the page again")
+	}
 	// Only a real web view runs the page.
 	if fixture.Headless() {
 		app.Press("id:browser-devtools-toggle")

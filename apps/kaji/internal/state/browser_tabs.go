@@ -89,6 +89,8 @@ type BrowserState struct {
 	HostLabel  string
 	instanceID string
 
+	// awake are the tabs whose page runs.
+	awake *core.Signal[map[string]bool]
 	// uses maps a session ID to the tab it works in during its turn.
 	uses *core.Signal[map[string]browserUse]
 
@@ -102,6 +104,7 @@ type BrowserState struct {
 	// forwards maps a tab ID to what its web view reaches another computer's servers through.
 	forwards map[string][]shownForward
 	host     string // the computer of the last hostChanged
+	rest     pageRest
 	// editAddress puts the keyboard into the address over the pages; nil while none shows.
 	editAddress *func()
 	// given counts the files each tab's pages gave since the user was last asked.
@@ -136,6 +139,8 @@ func newBrowserState(s *AppState) *BrowserState {
 		recent:     newRecentPages(s.Scope),
 		Downloads:  core.NewSignalFunc(s.Scope, []BrowserDownload{}, nil),
 		Console:    core.NewSignalFunc(s.Scope, map[string]BrowserConsole{}, nil),
+		awake:      core.NewSignalFunc(s.Scope, map[string]bool{}, nil),
+		rest:       newPageRest(),
 		uses:       core.NewSignalFunc(s.Scope, map[string]browserUse{}, nil),
 		HostLabel:  fmt.Sprintf("%s · Kaji (%s)", host, instance[:4]),
 		instanceID: instance,
@@ -305,12 +310,10 @@ func (b *BrowserState) EditAddress() bool {
 // ReloadShown loads the page the selected workspace shows again. It reports whether there is one.
 func (b *BrowserState) ReloadShown() bool {
 	id := b.Active.GetUntracked()[b.app.SelectedWorkspaceID.GetUntracked()]
-	ref := b.refs[id]
-	if ref == nil {
+	if b.refs[id] == nil {
 		return false
 	}
-	b.refStore.Clear(id)
-	ref.Reload()
+	b.Reload(id)
 	return true
 }
 
@@ -382,9 +385,11 @@ func (b *BrowserState) SetViewport(id string, w, h int) {
 // AttachWebView registers a tab's mounted web view; the returned function detaches it.
 func (b *BrowserState) AttachWebView(id string, ref *core.Ref) func() {
 	b.refs[id] = ref
+	b.pageStarts(id)
 	return func() {
 		if b.refs[id] == ref {
 			delete(b.refs, id)
+			b.pageEnded(id)
 		}
 	}
 }
@@ -577,10 +582,18 @@ func (b *BrowserState) handleAutomation(req protocol.BrowserAutomationRequest) {
 		b.reply(protocol.BrowserSuccess(req.RequestID, protocol.BrowserAutomationResult{Command: cmd.Command, BrowserID: tab.ID, Width: cmd.Width, Height: cmd.Height}))
 		return
 	}
-	if b.refs[tab.ID] == nil && !b.runsUnseen() {
-		b.revealBrowserPane(tab)
+	// A page that starts only now has to be there before the command looks at it.
+	var loaded chan error
+	if b.refs[tab.ID] == nil {
+		if tab.SourceURL != "" && cmd.Command != protocol.BrowserCmdNavigate {
+			loaded = b.addLoadWaiter(tab.ID)
+		}
+		if !b.runsUnseen() {
+			b.revealBrowserPane(tab)
+		}
 	}
-	go b.runPageCommand(req)
+	b.wake(tab.ID)
+	go b.runPageCommand(req, loaded)
 }
 
 // revealBrowserPane shows the Browser pane so the tab's web view mounts: a web view only runs while it is in the view tree.
@@ -720,14 +733,29 @@ func (b *BrowserState) lockTab(id string) func() {
 	return mu.Unlock
 }
 
+func notLoaded(requestID, url, why string) protocol.BrowserAutomationResponse {
+	return protocol.BrowserFailure(requestID, protocol.BrowserErrLoadFailed, "The page "+url+" could not be loaded: "+why, true)
+}
+
 // runPageCommand runs a command that needs the tab's page, answering the request with its dialogs.
-func (b *BrowserState) runPageCommand(req protocol.BrowserAutomationRequest) {
+func (b *BrowserState) runPageCommand(req protocol.BrowserAutomationRequest, loaded chan error) {
 	cmd := req.Command
 	id := cmd.BrowserID
 	defer b.lockTab(id)()
 	if !b.waitMounted(id, 5*time.Second) {
 		b.reply(protocol.BrowserFailure(req.RequestID, protocol.BrowserErrUnsupported, "The tab's web view is not running: open a workspace's Browser pane in Kaji and try again.", true))
 		return
+	}
+	if loaded != nil {
+		select {
+		case err := <-loaded:
+			if err != nil {
+				t, _ := onUI(b, time.Second, func() BrowserTab { t, _ := b.Tab(id); return t })
+				b.reply(notLoaded(req.RequestID, t.URL, err.Error()))
+				return
+			}
+		case <-time.After(10 * time.Second):
+		}
 	}
 	began := false
 	if cmd.Command != protocol.BrowserCmdScreenshot {
@@ -851,9 +879,6 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 			return nil
 		}
 	}
-	notLoaded := func(url, why string) protocol.BrowserAutomationResponse {
-		return fail(protocol.BrowserErrLoadFailed, "The page "+url+" could not be loaded: "+why, true)
-	}
 	currentTab := func() BrowserTab {
 		t, _ := onUI(b, time.Second, func() BrowserTab { t, _ := b.Tab(id); return t })
 		return t
@@ -868,7 +893,7 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 	switch cmd.Command {
 	case protocol.BrowserCmdSnapshot:
 		if t := currentTab(); t.Failed != "" {
-			return notLoaded(t.URL, t.Failed)
+			return notLoaded(rid, t.URL, t.Failed)
 		}
 		raw, err := b.eval(id, browserauto.SnapshotScript, 10*time.Second)
 		if err != nil {
@@ -1116,7 +1141,7 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 				return pageErr(err)
 			}
 			if t := currentTab(); t.Failed != "" {
-				return notLoaded(t.URL, t.Failed)
+				return notLoaded(rid, t.URL, t.Failed)
 			}
 			if time.Now().After(deadline) {
 				break
@@ -1130,7 +1155,7 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 
 	case protocol.BrowserCmdNavigate:
 		if err := waitLoad(func() { b.Navigate(id, cmd.URL) }, 10*time.Second); err != nil {
-			return notLoaded(cmd.URL, err.Error())
+			return notLoaded(rid, cmd.URL, err.Error())
 		}
 		return ok(protocol.BrowserAutomationResult{URL: cmd.URL})
 
@@ -1159,7 +1184,7 @@ func (b *BrowserState) execPage(req protocol.BrowserAutomationRequest) protocol.
 				ref.GoForward()
 			}
 		}, 10*time.Second); err != nil {
-			return notLoaded(currentTab().URL, err.Error())
+			return notLoaded(rid, currentTab().URL, err.Error())
 		}
 		return ok(protocol.BrowserAutomationResult{})
 
