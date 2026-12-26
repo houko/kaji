@@ -241,6 +241,7 @@ export const en = {
       terminal: "Create terminals and send keys to them.",
       script: "Start and stop a project's dev servers and scripts.",
       secret: "Store keys that sessions receive as environment variables.",
+      mcp: "Set up MCP servers that all sessions get.",
       schedule: "Start a session at set times, on a webhook or when a pull request changes.",
       heartbeat: "Send the same session a prompt at regular times.",
       workflow: "Run steps from a YAML file, with stops for your approval.",

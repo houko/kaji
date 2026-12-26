@@ -407,6 +407,7 @@ func Start(opts Options) (*Daemon, error) {
 	am.SetSessionTokenKey(secret[:])
 	am.SetSecretSource(sessionSecrets{d: d})
 	am.SetWorktreeEnv(d.sessionWorktreeEnv)
+	am.SetSharedMcpServers(d.sharedMcpServers)
 	am.SetHandoffTokenBudget(func() int { return d.cfgMgr.Config().EffectiveHandoffTokenBudget() })
 	am.SetTurnStallMinutes(func() int { return cfgMgr.Config().TurnStallMinutes })
 	am.SetLimitConfig(cfgMgr.Config)
@@ -2798,9 +2799,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash, webhook, center := c.PasswordHash, c.EventWebhook, c.ControlCenter
+			passHash, webhook, center, rollout := c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout
 			*c = next
-			c.PasswordHash, c.EventWebhook, c.ControlCenter = passHash, webhook, center
+			c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout = passHash, webhook, center, rollout
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)
