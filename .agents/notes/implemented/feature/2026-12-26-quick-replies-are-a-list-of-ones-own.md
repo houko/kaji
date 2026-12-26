@@ -10,7 +10,7 @@ The message box offers six short replies, such as "Continue" and "Commit and pus
 
 - **The host keeps the list** (`quick_replies` in its config), so one written on the computer is there on the phone. A host without one offers the built-in six in the language of the app.
 - **Settings > Prompts edits it as a text with one reply on each line.** Order, removal and addition need no controls of their own. An empty text brings the built-in ones back, and saving exactly those keeps the host without a list, so they still follow the language.
-- **The menu beside Send leads there.**
+- **The menu beside Send leads there**, and so does a pencil after the last reply in the row of a phone.
 - `AppState.QuickReplies` and `AppState.SetQuickReplies` are the one way to read and write the list, for the phone too.
 
 ## Alternatives considered

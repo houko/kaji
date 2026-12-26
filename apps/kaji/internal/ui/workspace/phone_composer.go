@@ -245,6 +245,13 @@ func (c *phoneComposer) quickReplies(cx *core.Scope) core.Node {
 					return core.Style{Background: colors.Surface2(), Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}
 				}, Children: []core.Node{theme.Icon(lucide.MessageCircle, 15, colors.Muted), phone.Label(item, phone.TypeBody.Merge(core.Style{MaxWidth: core.Pt(220)}), colors.Text, 1)}}
 			}),
+			core.Show{When: app.CanEditQuickReplies, Then: func(cx *core.Scope) core.Node {
+				return base.Button{TestID: "composer-quick-replies-edit", LabelFunc: func() string { return locales.QuickRepliesEdit(cx) }, OnPress: func(core.PressEvent) {
+					app.OpenSetting("prompts.quick-replies")
+				}, Style: core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Width: core.Pt(44), Height: core.Pt(44)}, StyleFunc: func() core.Style {
+					return core.Style{Active: &core.Style{Opacity: core.Alpha(.7)}, FocusVisible: ui.FocusRing(-2)}
+				}, Children: []core.Node{theme.Icon(lucide.Pencil, 17, colors.Muted)}}
+			}},
 		}},
 	}}
 }
