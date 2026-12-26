@@ -36,7 +36,7 @@ Without a rollout, a merge reaches standalone daemons only as a signed release: 
 
 ## Consequences
 
-- A merge is on all nodes some minutes after the merges pause, with no CI involved. The tests of the commit may not have finished or may fail; the health check is the only gate.
+- A merge is on all nodes some minutes after the merges pause, with no CI involved. The tests of the commit may not have finished or may fail; the health check is the only gate, except for a build that becomes a release, whose tests run first ([2026-12-26-releases-from-a-local-build](2026-12-26-releases-from-a-local-build.md)).
 - The computer that runs the watch needs git, Go, SSH access to the nodes without a password prompt, and a running daemon, which has the list of hosts. With `r2` or `github` the nodes also need `curl` or `wget` and access to the internet.
 - What the `github` target publishes is visible to everyone who sees the repository, and GitHub tells those who watch its releases; `rollout.github.repo` puts development builds elsewhere.
 - A rolled-out build is a development build unless it was published as a release, so auto-update is off on that node, and `kaji cluster rollback` does not offer its predecessor. The node follows the rollout until someone installs a release.
