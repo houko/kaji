@@ -9430,6 +9430,10 @@ officeCellPlaceholder:
   message: "Value or =formula"
 officeEditText:
   message: "Edit text"
+browserEditAddress:
+  message: Edit Address
+browserReloadPage:
+  message: Reload Page
 browserReopenTab:
   message: Reopen Closed Browser Tab
 shortcutPromptPrevious:
