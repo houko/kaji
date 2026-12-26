@@ -59,7 +59,11 @@ func SwarmCanvas(t *testing.T) {
 	app.Settle()
 
 	// Everybody leaves when done, and the picture stays.
-	app.WaitForGone("id:canvas-painters", 60*time.Second)
+	app.WaitUntil(60*time.Second, func() bool {
+		// The picture moves on with the frames of the app's clock, which stands still on a target.
+		app.Advance(50 * time.Millisecond)
+		return !app.Exists("id:canvas-painters")
+	})
 	app.Settle()
 	app.Screenshot("swarm-canvas/finished")
 	app.WaitFor("label:Canvas, 0 workers at work", 5*time.Second)

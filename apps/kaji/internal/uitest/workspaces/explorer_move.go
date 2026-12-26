@@ -71,7 +71,7 @@ func ExplorerMoveFiles(t *testing.T) {
 	open(hereID)
 	app.Press("id:explorer-file-notes.txt")
 	app.WaitFor("id:editor-tab-notes.txt", 5*time.Second)
-	app.WaitUntil(5*time.Second, func() bool { return st.OpenFileContent.GetUntracked() == "notes.txt\n" })
+	fixture.WaitState(t, app, 5*time.Second, func() bool { return st.OpenFileContent.GetUntracked() == "notes.txt\n" })
 	app.Post(func() { st.UpdateOpenFileContent("not saved yet") })
 	app.Press("id:explorer-menu-notes.txt")
 	app.WaitFor("id:explorer-cut-notes.txt", 3*time.Second)
@@ -86,9 +86,10 @@ func ExplorerMoveFiles(t *testing.T) {
 	app.WaitFor("id:explorer-paste-docs", 3*time.Second)
 	app.Press("id:explorer-paste-docs")
 	at(here, "docs/notes.txt", "notes.txt")
-	app.WaitUntil(5*time.Second, func() bool { return st.OpenFilePath.GetUntracked() == "docs/notes.txt" })
-	if got := st.OpenFileContent.GetUntracked(); got != "not saved yet" || len(st.OpenFiles.GetUntracked()) != 1 {
-		t.Fatalf("the open file holds %q in %d tabs", got, len(st.OpenFiles.GetUntracked()))
+	fixture.WaitState(t, app, 5*time.Second, func() bool { return st.OpenFilePath.GetUntracked() == "docs/notes.txt" })
+	got := fixture.ReadState(app, st.OpenFileContent.GetUntracked)
+	if tabs := fixture.ReadState(app, func() int { return len(st.OpenFiles.GetUntracked()) }); got != "not saved yet" || tabs != 1 {
+		t.Fatalf("the open file holds %q in %d tabs", got, tabs)
 	}
 	app.WaitForGone("id:explorer-cut", 3*time.Second)
 	app.WaitFor("text:notes.txt → docs", 5*time.Second)
@@ -97,14 +98,14 @@ func ExplorerMoveFiles(t *testing.T) {
 	app.Screenshot("explorer-move/after")
 	app.Press("text:Undo")
 	at(here, "notes.txt", "notes.txt")
-	app.WaitUntil(5*time.Second, func() bool { return st.OpenFilePath.GetUntracked() == "notes.txt" })
+	fixture.WaitState(t, app, 5*time.Second, func() bool { return st.OpenFilePath.GetUntracked() == "notes.txt" })
 	fixture.ExpireToasts(app)
 
 	// 2. A row of this computer is a file for every app, and comes back as one.
 	if fixture.Headless() {
 		app.DropFiles("id:explorer-file-src", fileURL(here, "notes.txt"))
 		at(here, "src/notes.txt", "notes.txt")
-		app.WaitUntil(5*time.Second, func() bool { return st.OpenFilePath.GetUntracked() == "src/notes.txt" })
+		fixture.WaitState(t, app, 5*time.Second, func() bool { return st.OpenFilePath.GetUntracked() == "src/notes.txt" })
 		fixture.ExpireToasts(app)
 	}
 
