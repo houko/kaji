@@ -23,6 +23,7 @@ Agents you manage are now called sessions.
 - `kaji session move`, `kaji mirror`, `kaji creation status --follow` and `kaji file watch` end with an error when they lose the daemon, and `kaji permit` answers a request only when the ID you give names exactly one.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
 - `kaji open` on a folder that is already open goes back to its workspace instead of adding another one.
+- MCP servers that ask for a sign-in can be signed in to, in Settings > MCP servers or with `kaji mcp login`; the host keeps and renews the sign-in, and sessions never see it.
 - Saving a file that is a link, such as a CLAUDE.md that leads to AGENTS.md, changes the file it leads to and keeps the link.
 - Pictures you attach show as thumbnails in the composer as well, and open in full.
 - Settings > Daemon takes a proxy that sessions, terminals and Kaji itself reach the internet through; its password stays sealed on the host.

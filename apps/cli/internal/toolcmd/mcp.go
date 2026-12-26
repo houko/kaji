@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -20,7 +21,7 @@ import (
 // NewMcpCmd manages the MCP servers all sessions of the daemon, or of one project, get.
 func NewMcpCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "mcp", Short: "Manage the MCP servers that all sessions get, whatever their agent"}
-	cmd.AddCommand(newMcpLsCmd(), newMcpAddCmd(), newMcpImportCmd(), newMcpRmCmd(), newMcpTestCmd(), newMcpSwitchCmd("enable", "Turn a server on again", false), newMcpSwitchCmd("disable", "Turn a server off without removing it", true))
+	cmd.AddCommand(newMcpLsCmd(), newMcpAddCmd(), newMcpImportCmd(), newMcpRmCmd(), newMcpTestCmd(), newMcpLoginCmd(), newMcpLogoutCmd(), newMcpSwitchCmd("enable", "Turn a server on again", false), newMcpSwitchCmd("disable", "Turn a server off without removing it", true))
 	return cmd
 }
 
@@ -80,6 +81,9 @@ func newMcpLsCmd() *cobra.Command {
 						state := "on"
 						if s.Disabled {
 							state = "off"
+						}
+						if s.SignedIn {
+							state += ", signed in"
 						}
 						rows[i] = []string{s.Name, state, s.Config.Type, cmdutil.OneLine(mcpTarget(s.Config), 80)}
 					}
@@ -235,6 +239,9 @@ func newMcpTestCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
+				if res.NeedsSignIn {
+					return fmt.Errorf("%s asks for a sign-in: run kaji mcp login %s", srv.Name, srv.Name)
+				}
 				if res.Error != "" {
 					return fmt.Errorf("%s does not work: %s", srv.Name, res.Error)
 				}
@@ -244,6 +251,58 @@ func newMcpTestCmd() *cobra.Command {
 						fmt.Println("  " + t)
 					}
 				})
+				return nil
+			})
+		},
+	}
+	scope.register(cmd)
+	return cmd
+}
+
+func newMcpLoginCmd() *cobra.Command {
+	var scope mcpScopeFlags
+	cmd := &cobra.Command{
+		Use:   "login <name>",
+		Short: "Sign in to a server with OAuth",
+		Long:  "Sign in to a server with OAuth. Open the printed page in a browser on this computer, which need not be the daemon's. The daemon keeps the sign-in sealed, renews it, and adds it to what sessions send to the server; they never see it.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(10*time.Minute, func(ctx context.Context, cl *client.Client) error {
+				srv, err := findMcpServer(ctx, cl, scope.scope(), scope.project, args[0])
+				if err != nil {
+					return err
+				}
+				res, err := cl.SignInMcpServer(ctx, srv, func(page string) {
+					fmt.Fprintln(os.Stderr, "Sign in at "+page)
+				})
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutputIDs(res, []string{srv.Name}, func() { fmt.Printf("Signed in to %s, which has %d tools\n", srv.Name, len(res.Tools)) })
+				return nil
+			})
+		},
+	}
+	scope.register(cmd)
+	return cmd
+}
+
+func newMcpLogoutCmd() *cobra.Command {
+	var scope mcpScopeFlags
+	cmd := &cobra.Command{
+		Use:   "logout <name>",
+		Short: "Forget the sign-in to a server",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				srv, err := findMcpServer(ctx, cl, scope.scope(), scope.project, args[0])
+				if err != nil {
+					return err
+				}
+				if err := cl.SignOutMcpServer(ctx, srv); err != nil {
+					return err
+				}
+				cmdutil.PrintDone("signed-out", srv.Name, "Signed out of "+srv.Name)
 				return nil
 			})
 		},

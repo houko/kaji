@@ -403,6 +403,9 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgMcpServerSetReq,
 		protocol.MsgMcpServerDeleteReq,
 		protocol.MsgMcpServerTestReq,
+		protocol.MsgMcpSignInStartReq,
+		protocol.MsgMcpSignInFinishReq,
+		protocol.MsgMcpSignOutReq,
 	)
 
 	// Orca & its nested sub-handlers directly routed in 1 hop

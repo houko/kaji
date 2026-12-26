@@ -2687,6 +2687,14 @@ mcpValuesHint:
   message: "各行に名前と値が必要です"
 mcpTest:
   message: "テスト"
+mcpSignIn:
+  message: "サインイン"
+mcpSignOut:
+  message: "サインアウト"
+mcpNeedsSignIn:
+  message: "サインインが必要です"
+mcpSigningIn:
+  message: "ブラウザーで開いたページでサインインしてください"
 mcpTesting:
   message: "テスト中…"
 mcpWorks:

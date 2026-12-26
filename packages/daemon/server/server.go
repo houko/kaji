@@ -239,6 +239,7 @@ type Daemon struct {
 	gitHost    *githost.Service
 	deploys    *deploy.Service
 	googlework googleWorkState
+	mcpSignIns mcpSignIns
 	imports    *projectImports
 
 	dirSyncOnce sync.Once
@@ -664,6 +665,7 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc(terminalActivityPath, d.handleTerminalActivity)
 	d.setupTerminalActivity()
 	mux.Handle("/mcp/sessions", d.sessionMCPHandler())
+	mux.Handle(mcpServersPath+"{scope}/{name}", d.signedInMcpHandler())
 	mux.Handle(plugins.ToolsPathPrefix, d.plugins.ToolsHandler())
 	if opts.WebUIHandler != nil {
 		mux.Handle("/", opts.WebUIHandler)
@@ -2230,7 +2232,13 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			ProjectID string `json:"projectId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
+		servers, _ := d.store.ListMcpServers(protocol.SecretScopeProject, req.ProjectID)
 		err := d.store.DeleteProject(req.ProjectID)
+		if err == nil {
+			for _, srv := range servers {
+				err = errors.Join(err, d.endMcpSignIn(ctx, srv))
+			}
+		}
 		d.sendSessionReply(client, protocol.MsgProjectRemoveResp, sm.RequestID, rawJSONRemovedTrue, err)
 
 	case protocol.MsgDirSuggestReq:
