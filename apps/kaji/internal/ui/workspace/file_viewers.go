@@ -265,8 +265,8 @@ func editorModel(cx *core.Scope, app *state.AppState) core.Node {
 	})
 }
 
-// editorSurface renders the active tab with its viewer. With quotes, text selected in a source or a Markdown document can go to the composer.
-func editorSurface(cx *core.Scope, app *state.AppState, quotes bool) core.Node {
+// editorSurface renders the active tab with its viewer. With quotes, text selected in a source or a Markdown document can go to the composer. outline is that of a Markdown document, which stands beside it unless the page is a phone's.
+func editorSurface(cx *core.Scope, app *state.AppState, outline *documentOutline, quotes bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	fill := core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}
 	view := core.NewMemo(cx, func() string { return activeView(app) })
@@ -313,9 +313,16 @@ func editorSurface(cx *core.Scope, app *state.AppState, quotes bool) core.Node {
 				})
 				quote = quoteSelectionButton(cx, selection, func(text string) { app.QuoteOpenFile(text, 0) })
 			}
-			return core.Scroll{
-				TestID: "editor-markdown-preview",
-				Style:  fill,
+			// Another document starts at its first section.
+			cx.Effect(func() {
+				app.OpenFilePath.Get()
+				outline.current.Set("")
+			})
+			document := core.Scroll{
+				TestID:   "editor-markdown-preview",
+				Ref:      outline.scroll,
+				Style:    fill,
+				OnScroll: outline.follow,
 				Children: []core.Node{
 					core.View{
 						Style: core.Style{Padding: core.Symmetric(16, 24), MaxWidth: core.Pt(860)},
@@ -326,8 +333,15 @@ func editorSurface(cx *core.Scope, app *state.AppState, quotes bool) core.Node {
 								StyleOf:         theme.CodeText(app),
 								Selectable:      true,
 								OnTextSelection: selected,
-								OnLinkPress:     func(e textview.LinkPressEvent) { openLink(app, documentLink(e.URL)) },
-								LinkMenu:        referenceLinkMenu(cx, app, documentLink),
+								Headings:        outline.headings,
+								OnLinkPress: func(e textview.LinkPressEvent) {
+									if anchor, ok := strings.CutPrefix(e.URL, "#"); ok {
+										outline.open(anchor)
+										return
+									}
+									openLink(app, documentLink(e.URL))
+								},
+								LinkMenu: referenceLinkMenu(cx, app, documentLink),
 								RenderImage: func(cx *core.Scope, img textview.Image) core.Node {
 									return documentImage(cx, app, core.Untracked(cx, activePath), img)
 								},
@@ -337,6 +351,10 @@ func editorSurface(cx *core.Scope, app *state.AppState, quotes bool) core.Node {
 					},
 				},
 			}
+			if cx.Env().Idiom() == core.IdiomPhone {
+				return document
+			}
+			return outline.beside(cx, document)
 		case viewHTML:
 			return core.Show{
 				When: func() bool { return cx.Env().HasWebView() },

@@ -45,8 +45,9 @@ type phoneFiles struct {
 	refused  *core.Signal[string]
 	renaming atomic.Bool
 	deleting *core.Signal[bool]
-	// tools is the open file's menu.
-	tools *core.Signal[bool]
+	// tools is the open file's menu, and outlined shows the outline of the document in it.
+	tools, outlined *core.Signal[bool]
+	outline         *documentOutline
 }
 
 func phoneFilesPage(cx *core.Scope, app *state.AppState) core.Node {
@@ -54,7 +55,7 @@ func phoneFilesPage(cx *core.Scope, app *state.AppState) core.Node {
 	text := func() *core.Signal[string] { return core.NewSignal(cx, "") }
 	f := &phoneFiles{app: app, colors: phone.ColorsOf(cx), listing: flag(app.OpenFilePath.GetUntracked() == ""), listed: flag(false), dir: text(),
 		entries: core.NewSignalFunc(cx, map[string][]protocol.FileEntry{}, nil), searching: flag(false), query: text(), found: core.NewSignalFunc(cx, []protocol.FileEntry(nil), nil), answered: text(),
-		at: core.NewSignal(cx, protocol.FileEntry{}), menu: flag(false), naming: flag(false), named: text(), name: text(), refused: text(), deleting: flag(false), tools: flag(false)}
+		at: core.NewSignal(cx, protocol.FileEntry{}), menu: flag(false), naming: flag(false), named: text(), name: text(), refused: text(), deleting: flag(false), tools: flag(false), outlined: flag(false), outline: newDocumentOutline(cx, app)}
 	f.follow(cx)
 	open := func() bool { return app.OpenFilePath.Get() != "" }
 	list := func() bool { return f.listing.Get() || !open() }
@@ -451,6 +452,9 @@ func (f *phoneFiles) sheets(cx *core.Scope) core.Node {
 		}}),
 		phoneConfirm(cx, "explorer-delete", f.deleting, func(cx *core.Scope) string { return locales.PhThreadDeleteAsk(cx, f.at.Get().Name) }, locales.ActionDelete, func() { f.remove(cx) }),
 		phone.Sheet{TestID: "editor-menu", Open: f.tools.Get, OnClose: func() { f.tools.Set(false) }, Title: func() string { return path.Base(f.app.OpenFilePath.Get()) }, NoTitle: true, Children: []core.Node{core.Func(f.fileRows)}},
+		phone.Sheet{TestID: "editor-outline-sheet", Open: f.outlined.Get, OnClose: func() { f.outlined.Set(false) }, Title: saying(cx, locales.DocumentOutline), Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+			return f.outline.phoneRows(cx, func() { f.outlined.Set(false) })
+		})}},
 	}
 }
 
@@ -490,7 +494,7 @@ func (f *phoneFiles) file(cx *core.Scope) core.Node {
 		}},
 		f.notices(cx),
 		core.Show{When: func() bool { return app.PaneFindOpen.Get() && !officeOpen(app) }, Then: f.find},
-		editorSurface(cx, app, false),
+		editorSurface(cx, app, f.outline, false),
 	}}
 }
 
@@ -592,6 +596,9 @@ func (f *phoneFiles) fileRows(cx *core.Scope) core.Node {
 		}},
 		phone.Actions(cx,
 			find,
+			core.Show{When: f.outline.available, Then: func(cx *core.Scope) core.Node {
+				return row("editor-outline", lucide.ListTree, locales.DocumentOutline, func() { f.outlined.Set(true) })
+			}},
 			row("editor-attach", lucide.Paperclip, locales.ExplorerAttachChat, func() { f.attach(cx, protocol.FileEntry{Path: app.OpenFilePath.GetUntracked()}) }),
 			row("editor-copy-path", lucide.Copy, locales.ExplorerCopyPath, func() { cx.SetClipboard(app.OpenFilePath.GetUntracked()); cx.PlayHaptic(core.HapticLight) }),
 			row("editor-reveal-in-files", lucide.FolderOpen, locales.EditorRevealInFiles, func() {
