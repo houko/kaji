@@ -549,11 +549,11 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	id := item().ID
 	menuOpen := core.NewSignal(cx, false)
 	now := l.idx.now
-	summary := core.NewMemo(cx, func() wsSessionSummary { return l.idx.summaryFor(id) }).Get
+	summary := l.idx.summaryFor(cx, id)
 	kind := core.NewMemo(cx, func() state.AttentionKind {
 		return kindFromSummaryNow(item(), summary())
 	}).Get
-	picked := core.NewMemo(cx, func() bool { return l.idx.isPicked(id) }).Get
+	picked := l.idx.pickedFor(cx, id)
 	choosing := func() bool { return l.selecting.Get() || sh.SelectionActive() }
 	open := func() {
 		if sh.PressWorkspaceRow(id, core.Modifiers{}, cx.Env().AppleKeys(), core.Untracked(cx, l.order)) {
@@ -604,7 +604,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 			return phone.Label(func() string { return phone.ProjectName(app, item().ProjectID) }, phone.TypeMeta.Merge(core.Style{FlexShrink: core.NoShrink, MaxWidth: core.Pct(45), Margin: core.Edges{Right: 6}, FontWeight: ui.Medium}), colors.Muted, 1)
 		}})
 	}
-	second = append(second, phone.Label(branch, phone.TypeMono.Merge(core.Style{LineHeight: 18, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Faint, 1), phoneRowEnd(cx, app, item, l.idx))
+	second = append(second, phone.Label(branch, phone.TypeMono.Merge(core.Style{LineHeight: 18, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Faint, 1), phoneRowEnd(cx, app, item, summary))
 	row := base.Button{
 		TestID:   "ws-row-" + id,
 		Selected: picked,
@@ -644,7 +644,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 			return core.Style{Background: colors.Background()}
 		},
 		Children: []core.Node{
-			phoneTint(cx, app, item),
+			phoneTint(cx, l.idx, item),
 			row,
 			phoneRowBelow(cx, app, item, slot, open),
 			// While rows are being chosen, a mark stands in the column of the projects' tiles.
@@ -702,8 +702,8 @@ func phoneSwipe(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 }
 
 // phoneTint is the color a workspace was given, as a bar at the page's edge.
-func phoneTint(cx *core.Scope, app *state.AppState, item func() protocol.Workspace) core.Node {
-	tint := func() string { return app.WorkspaceTint(item()) }
+func phoneTint(cx *core.Scope, idx *sidebarIndex, item func() protocol.Workspace) core.Node {
+	tint := func() string { return idx.tintFor(item()) }
 	return core.Show{When: func() bool { return tint() != "" }, Then: func(cx *core.Scope) core.Node {
 		return core.View{TestID: "ws-tint-" + item().ID, Style: core.Style{Position: core.Absolute, Left: core.Pt(5), Top: core.Pt(10), Height: core.Pt(38), Width: core.Pt(3), CornerRadius: 1.5}, StyleFunc: func() core.Style {
 			return core.Style{Background: theme.IdentityFill(tint())}
@@ -712,13 +712,13 @@ func phoneTint(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 }
 
 // phoneRowEnd ends a row's second line: where the workspace came from while the options show it, whether it is muted, and its line counts.
-func phoneRowEnd(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, idx *sidebarIndex) core.Node {
+func phoneRowEnd(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, summary func() wsSessionSummary) core.Node {
 	colors := phone.ColorsOf(cx)
 	icon := func(when func() bool, svg func() *core.SVG) core.Node {
 		return core.Show{When: when, Then: func(*core.Scope) core.Node { return theme.IconOf(svg, 14, colors.Faint) }}
 	}
 	provenance := core.NewMemo(cx, func() protocol.WorkspaceProvenance {
-		return idx.sessions.Get().provenanceOf(item())
+		return provenanceOfSummary(item(), summary())
 	}).Get
 	counts := func() *protocol.CheckoutStatus {
 		if st := item().CheckoutStatus; st != nil && (st.Additions > 0 || st.Deletions > 0) {

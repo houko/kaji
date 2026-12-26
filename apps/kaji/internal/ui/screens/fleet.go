@@ -55,35 +55,51 @@ func fleetSessionNeedsInputPtr(a *protocol.SessionSnapshot) bool {
 }
 
 func fillFleetSessionStats(out map[string]fleetWSStats, sessions []protocol.SessionSnapshot) {
+	lastWS := ""
+	hasLast := false
+	var lastStat fleetWSStats
+	flush := func() {
+		if hasLast {
+			out[lastWS] = lastStat
+			hasLast = false
+		}
+	}
 	for i := range sessions {
 		a := &sessions[i]
 		if a.Archived {
 			continue
 		}
-		st, ok := out[a.WorkspaceID]
-		if !ok {
-			st.rank = 3
+		wsID := a.WorkspaceID
+		if !hasLast || wsID != lastWS {
+			flush()
+			st, ok := out[wsID]
+			if !ok {
+				st.rank = 3
+			}
+			lastWS = wsID
+			lastStat = st
+			hasLast = true
 		}
-		st.total++
+		lastStat.total++
 		if fleetSessionNeedsInputPtr(a) {
-			st.attention++
-			st.rank = 0
+			lastStat.attention++
+			lastStat.rank = 0
 		}
 		if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
-			st.running++
-			if st.rank > 1 {
-				st.rank = 1
+			lastStat.running++
+			if lastStat.rank > 1 {
+				lastStat.rank = 1
 			}
 		} else {
 			if a.LastSequence > 0 && a.Status == protocol.SessionStatusIdle {
-				st.hasCompleted = true
+				lastStat.hasCompleted = true
 			}
-			if st.rank > 2 {
-				st.rank = 2
+			if lastStat.rank > 2 {
+				lastStat.rank = 2
 			}
 		}
-		out[a.WorkspaceID] = st
 	}
+	flush()
 }
 
 func buildFleetSessionStats(sessions []protocol.SessionSnapshot) map[string]fleetWSStats {
@@ -224,6 +240,37 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 		return prevSnap
 	}, func(a, b fleetStatsSnapshot) bool { return a.rev == b.rev })
 	wsSessionStats := func() map[string]fleetWSStats { return wsSessionStatsSnap.Get().byWS }
+
+	type keyedFleetStat struct {
+		sig  *core.Signal[fleetWSStats]
+		refs int
+	}
+	rowStatSigs := make(map[string]*keyedFleetStat, 64)
+	cx.Effect(func() {
+		stats := wsSessionStats()
+		for wsID, entry := range rowStatSigs {
+			next := stats[wsID]
+			if entry.sig.GetUntracked() != next {
+				entry.sig.Set(next)
+			}
+		}
+	})
+	rowStatsFor := func(rowScope *core.Scope, wsID string) func() fleetWSStats {
+		entry := rowStatSigs[wsID]
+		if entry == nil {
+			initial := core.Untracked(cx, wsSessionStats)[wsID]
+			entry = &keyedFleetStat{sig: core.NewSignal(cx, initial)}
+			rowStatSigs[wsID] = entry
+		}
+		entry.refs++
+		rowScope.Cleanup(func() {
+			entry.refs--
+			if entry.refs == 0 && rowStatSigs[wsID] == entry {
+				delete(rowStatSigs, wsID)
+			}
+		})
+		return entry.sig.Get
+	}
 
 	activeWorkspaces := core.NewMemoFunc(cx, func() []protocol.Workspace {
 		all := app.Workspaces.Get()
@@ -547,7 +594,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 																Children: []core.Node{
 																	core.EachFunc(func() []protocol.Workspace { return item().Lanes }, func(w protocol.Workspace) string { return w.ID }, equalWorkspace,
 																		func(cx *core.Scope, wItem func() protocol.Workspace, _ func() int) core.Node {
-																			return arenaLaneCard(cx, app, wItem)
+																			return arenaLaneCard(cx, app, wItem, isCompact.Get)
 																		}),
 																},
 															},
@@ -566,7 +613,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 									return fleetKanbanBoard(cx, app, activeWorkspaces.Get, wsSessionStats, isCompact.Get)
 								},
 								Else: func(cx *core.Scope) core.Node {
-									return fleetActiveLanes(cx, app, activeWorkspaces.Get, wsSessionStats)
+									return fleetActiveLanes(cx, app, activeWorkspaces.Get, rowStatsFor, isCompact.Get)
 								},
 							},
 						},
@@ -578,9 +625,8 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 }
 
 // arenaLaneCard is one lane of an arena; its title, diff and branch follow the workspace as its session works.
-func arenaLaneCard(cx *core.Scope, app *state.AppState, item func() protocol.Workspace) core.Node {
+func arenaLaneCard(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, compact func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
-	compact := compactMemo(cx)
 	w := item()
 	diffSummary := func() string {
 		if st := item().CheckoutStatus; st != nil && (st.Additions > 0 || st.Deletions > 0) {
@@ -592,7 +638,7 @@ func arenaLaneCard(cx *core.Scope, app *state.AppState, item func() protocol.Wor
 		TestID: "arena-lane-" + w.ID,
 		Style:  core.Style{FlexGrow: 1, MinWidth: core.Pt(240), Gap: 8},
 		StyleFunc: func() core.Style {
-			if compact.Get() {
+			if compact() {
 				return core.Style{Width: core.Pct(100), Padding: core.Symmetric(10, 0), Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: colors.Line()}}
 			}
 			return core.Style{Padding: core.All(12), CornerRadius: 10, BorderWidth: 1, Background: colors.Surface(), BorderColor: colors.Line()}
@@ -635,16 +681,15 @@ func arenaLaneCard(cx *core.Scope, app *state.AppState, item func() protocol.Wor
 	}
 }
 
-func fleetActiveLanes(cx *core.Scope, app *state.AppState, listFn func() []protocol.Workspace, statsFn func() map[string]fleetWSStats) core.Node {
+func fleetActiveLanes(cx *core.Scope, app *state.AppState, listFn func() []protocol.Workspace, rowStatsFor func(*core.Scope, string) func() fleetWSStats, compact func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
-	compact := compactMemo(cx)
 	return core.Show{
 		When: func() bool { return len(listFn()) == 0 },
 		Then: func(cx *core.Scope) core.Node {
 			return core.View{
 				Style: core.Style{Padding: core.All(28), AlignItems: core.AlignCenter, Gap: 8},
 				StyleFunc: func() core.Style {
-					if compact.Get() {
+					if compact() {
 						return core.Style{}
 					}
 					return core.Style{CornerRadius: 12, BorderWidth: 1, Background: colors.Inset(), BorderColor: colors.Line()}
@@ -677,7 +722,7 @@ func fleetActiveLanes(cx *core.Scope, app *state.AppState, listFn func() []proto
 			return core.View{
 				TestID: "fleet-lanes-list",
 				StyleFunc: func() core.Style {
-					if compact.Get() {
+					if compact() {
 						return core.Style{}
 					}
 					return core.Style{Gap: 8}
@@ -685,7 +730,7 @@ func fleetActiveLanes(cx *core.Scope, app *state.AppState, listFn func() []proto
 				Children: []core.Node{
 					core.EachFunc(listFn, func(w protocol.Workspace) string { return w.ID }, equalWorkspace,
 						func(cx *core.Scope, item func() protocol.Workspace, _ func() int) core.Node {
-							return fleetWorkspaceRow(cx, app, item, statsFn)
+							return fleetWorkspaceRow(cx, app, item, rowStatsFor, compact)
 						}),
 				},
 			}
@@ -693,21 +738,18 @@ func fleetActiveLanes(cx *core.Scope, app *state.AppState, listFn func() []proto
 	}
 }
 
-func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, statsFn func() map[string]fleetWSStats) core.Node {
+func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, rowStatsFor func(*core.Scope, string) func() fleetWSStats, compact func() bool) core.Node {
 	colors := ui.ColorsOf(cx)
-	compact := compactMemo(cx)
 	w := item()
 	wsID := w.ID
 
-	rowStats := core.NewMemo(cx, func() fleetWSStats {
-		return statsFn()[wsID]
-	})
+	rowStats := rowStatsFor(cx, wsID)
 	boardStatus := core.NewMemo(cx, func() protocol.WorkspaceBoardStatus {
-		return effectiveBoardStatusFromStat(app, item(), rowStats.Get())
+		return effectiveBoardStatusFromStat(app, item(), rowStats())
 	})
 
 	sessionSummary := func() string {
-		st := rowStats.Get()
+		st := rowStats()
 		if st.attention > 0 {
 			return locales.FleetLaneApprovalSummary(cx, st.total, fmt.Sprint(st.attention))
 		}
@@ -727,7 +769,7 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 			Gap:            12,
 		},
 		StyleFunc: func() core.Style {
-			if compact.Get() {
+			if compact() {
 				return phoneLine(cx, 12).Merge(core.Style{Direction: core.Column, AlignItems: core.AlignStretch, Wrap: core.NoWrap, Gap: 6})
 			}
 			return core.Style{Padding: core.Symmetric(12, 14), CornerRadius: 10, BorderWidth: 1, Background: colors.Inset(), BorderColor: colors.Line()}
@@ -802,7 +844,7 @@ func fleetWorkspaceRow(cx *core.Scope, app *state.AppState, item func() protocol
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 				StyleFunc: func() core.Style {
-					if compact.Get() {
+					if compact() {
 						return core.Style{Direction: core.RowReverse, JustifyContent: core.JustifyEnd, Padding: core.Edges{Left: 19}}
 					}
 					return core.Style{}

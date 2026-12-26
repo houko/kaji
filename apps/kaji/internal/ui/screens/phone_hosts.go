@@ -50,11 +50,41 @@ func settingsHostWordsFrom(cx *core.Scope, app *state.AppState, h state.HostEntr
 	return locales.HomeHostOffline(cx)
 }
 
-// hostListIndex shares one MinuteClock, one O(N) duplicate-name set, and one O(1) active-host selector across every row of a paired-computers list.
+type keyedHostState struct {
+	sig  *core.Signal[hostview.State]
+	refs int
+}
+
+// hostListIndex shares one MinuteClock, one O(N) duplicate-name set, one keyed per-host state dispatcher, and one O(1) active-host selector across every row of a paired-computers list.
 type hostListIndex struct {
-	now      *core.Signal[time.Time]
-	dupNames *core.Memo[map[string]struct{}]
-	isActive func(string) bool
+	scope     *core.Scope
+	app       *state.AppState
+	now       *core.Signal[time.Time]
+	dupNames  *core.Memo[map[string]struct{}]
+	isActive  func(string) bool
+	stateSigs map[string]*keyedHostState
+}
+
+func resolveHostState(hostID, activeID, connStatus string, lostAt time.Time, remotes map[string]state.RemoteHost, dialing map[string]bool) hostview.State {
+	if hostID == activeID {
+		switch connStatus {
+		case "connected":
+			return hostview.State{Online: true}
+		case "connecting":
+			return hostview.State{Connecting: true}
+		}
+		return hostview.State{Since: lostAt}
+	}
+	remote, ok := remotes[hostID]
+	switch {
+	case ok && remote.Status == state.RemoteOnline:
+		return hostview.State{Online: true}
+	case dialing[hostID]:
+		return hostview.State{Connecting: true}
+	case remote.Hub:
+		return hostview.State{Since: remote.Fetched}
+	}
+	return hostview.State{Since: remote.Lost}
 }
 
 func newHostListIndex(cx *core.Scope, app *state.AppState) *hostListIndex {
@@ -78,11 +108,53 @@ func newHostListIndex(cx *core.Scope, app *state.AppState) *hostListIndex {
 		}
 		return dups
 	}, maps.Equal)
-	return &hostListIndex{
-		now:      usageview.MinuteClock(cx),
-		dupNames: dupNames,
-		isActive: core.NewSelector(cx, app.ActiveHostID.Get),
+	idx := &hostListIndex{
+		scope:     cx,
+		app:       app,
+		now:       usageview.MinuteClock(cx),
+		dupNames:  dupNames,
+		isActive:  core.NewSelector(cx, app.ActiveHostID.Get),
+		stateSigs: make(map[string]*keyedHostState, 16),
 	}
+	// Single effect fans out host status changes only to the specific host row(s) whose hostview.State changed.
+	cx.Effect(func() {
+		activeID := app.ActiveHostID.Get()
+		connStatus := app.ConnStatus.Get()
+		lostAt := app.LostAt.Get()
+		remotes := app.RemoteSessions.Get()
+		dialing := app.DialingHosts.Get()
+		for hostID, entry := range idx.stateSigs {
+			next := resolveHostState(hostID, activeID, connStatus, lostAt, remotes, dialing)
+			if entry.sig.GetUntracked() != next {
+				entry.sig.Set(next)
+			}
+		}
+	})
+	return idx
+}
+
+func (idx *hostListIndex) stateFor(rowScope *core.Scope, hostID string) func() hostview.State {
+	entry := idx.stateSigs[hostID]
+	if entry == nil {
+		initial := resolveHostState(
+			hostID,
+			idx.app.ActiveHostID.GetUntracked(),
+			idx.app.ConnStatus.GetUntracked(),
+			idx.app.LostAt.GetUntracked(),
+			idx.app.RemoteSessions.GetUntracked(),
+			idx.app.DialingHosts.GetUntracked(),
+		)
+		entry = &keyedHostState{sig: core.NewSignal(idx.scope, initial)}
+		idx.stateSigs[hostID] = entry
+	}
+	entry.refs++
+	rowScope.Cleanup(func() {
+		entry.refs--
+		if entry.refs == 0 && idx.stateSigs[hostID] == entry {
+			delete(idx.stateSigs, hostID)
+		}
+	})
+	return entry.sig.Get
 }
 
 // settingsHostRow is a computer in a card: its name and how it is, with a check mark on the one the app shows.
@@ -91,28 +163,7 @@ func settingsHostRow(cx *core.Scope, app *state.AppState, idx *hostListIndex, id
 	hostID := core.Untracked(cx, item).ID
 	current := func() bool { return idx.isActive(hostID) }
 	name := core.NewMemo(cx, func() string { return hostview.Name(item()) }).Get
-	hostState := core.NewMemo(cx, func() hostview.State {
-		h := item()
-		if idx.isActive(h.ID) {
-			switch app.ConnStatus.Get() {
-			case "connected":
-				return hostview.State{Online: true}
-			case "connecting":
-				return hostview.State{Connecting: true}
-			}
-			return hostview.State{Since: app.LostAt.Get()}
-		}
-		remote, ok := app.RemoteSessions.Get()[h.ID]
-		switch {
-		case ok && remote.Status == state.RemoteOnline:
-			return hostview.State{Online: true}
-		case app.DialingHosts.Get()[h.ID]:
-			return hostview.State{Connecting: true}
-		case remote.Hub:
-			return hostview.State{Since: remote.Fetched}
-		}
-		return hostview.State{Since: remote.Lost}
-	}).Get
+	hostState := idx.stateFor(cx, hostID)
 	words := core.NewMemo(cx, func() string {
 		h := item()
 		st := hostState()

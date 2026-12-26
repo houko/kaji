@@ -225,7 +225,7 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 	var room, kind string
 	s := w.ensurePickables()
 	entries := s.pickables
-	testEntry := func(e *pickableEntry) {
+	testEntry := func(e *pickableEntry, checkAABB bool) {
 		d := e.drawable
 		id := e.room
 		station := e.station
@@ -237,12 +237,17 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 				return
 			}
 		}
-		bounds := e.bounds
-		if e.dynamic {
-			bounds = d.Node.WorldBounds()
+		if checkAABB {
+			bounds := e.bounds
+			if e.dynamic {
+				bounds = d.Node.WorldBounds()
+			}
+			near, _, hit := ray.IntersectAABB(bounds)
+			if !hit || near >= limit {
+				return
+			}
 		}
-		near, _, hit := ray.IntersectAABB(bounds)
-		if !hit || near >= limit || !d.Node.EffectiveVisible() || !d.Node.EffectiveEnabled() {
+		if !d.Node.EffectiveVisible() || !d.Node.EffectiveEnabled() {
 			return
 		}
 		var mat math3d.Mat4
@@ -341,17 +346,39 @@ func (w *world) pickObject(ray math3d.Ray, f Floor) (string, string, *scene3d.No
 		}
 		hits[j+1] = cur
 	}
+	var entryBuf [48]groupHit
 	for _, gh := range hits {
 		if gh.near >= limit {
 			break
 		}
 		g := &s.pickableGroups[gh.idx]
+		entryHits := entryBuf[:0]
 		for idx := g.start; idx < g.end; idx++ {
-			testEntry(&entries[idx])
+			near, _, hit := ray.IntersectAABB(entries[idx].bounds)
+			if !hit || near >= limit {
+				continue
+			}
+			entryHits = append(entryHits, groupHit{idx: idx, near: near})
+		}
+		// Test hit entries within the room front-to-back so closer meshes tighten limit and skip occluded meshes.
+		for i := 1; i < len(entryHits); i++ {
+			cur := entryHits[i]
+			j := i - 1
+			for j >= 0 && entryHits[j].near > cur.near {
+				entryHits[j+1] = entryHits[j]
+				j--
+			}
+			entryHits[j+1] = cur
+		}
+		for _, eh := range entryHits {
+			if eh.near >= limit {
+				break
+			}
+			testEntry(&entries[eh.idx], false)
 		}
 	}
 	for _, idx := range s.pickableDynamic {
-		testEntry(&entries[idx])
+		testEntry(&entries[idx], true)
 	}
 	at := ray.At(limit)
 	if picked != nil && kind == "" {

@@ -505,7 +505,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			return core.Style{Margin: core.Edges{Top: desktop.TitleBar(cx).Top}}
 		}, Children: []core.Node{
 			j.companion(cx), j.ribbon(cx),
-			core.Show{When: func() bool { return j.guideWidth() > 0 }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: j.hasGuide, Then: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Position: core.Absolute, Left: core.Pt(12), Top: core.Pt(26)}, StyleFunc: func() core.Style { return core.Style{Width: core.Pt(j.guideWidth() - 24)} }, Children: []core.Node{j.nextGuide(cx, "desk-quest")}}
 			}},
 			core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), Overflow: core.Hidden}, StyleFunc: func() core.Style {
