@@ -253,10 +253,12 @@ func reviewSessionMenu(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			},
 			ui.MenuSeparator{},
+			core.Show{When: func() bool { return app.ActiveRepository() != "" }, Then: func(cx *core.Scope) core.Node { return ui.MenuLabel{Text: locales.ReviewNeedsWorkspace(cx)} }},
 			motion.MenuItem{
 				TestID:   "review-run",
 				TextFunc: func() string { return locales.DiffReviewSessionRun(cx) },
 				Icon:     lucide.ScanSearch,
+				Disabled: func() bool { return app.ActiveRepository() != "" },
 				OnSelect: func() {
 					open.Set(false)
 					app.Reviews.StartFromDiff()

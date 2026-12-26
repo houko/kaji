@@ -61,6 +61,8 @@ type Service struct {
 
 	// foundPRs is the pull request each checkout's branch had when the forge last answered, as a foundPR by cwd.
 	foundPRs sync.Map
+
+	folderSearches folderSearches
 }
 
 type foundPR struct {
@@ -281,7 +283,9 @@ func (s *Service) ReadStatus(ctx context.Context, cwd string, baseBranch string)
 		return st, err
 	}
 	// Best-effort change request detection through the forge that hosts origin (gh, glab, or tea). When origin is not on a recognized forge, gh still gets a chance to resolve the PR, as it did before forges were resolved per remote.
-	st.Forge = s.ForgeInfo(ctx, cwd)
+	origin := s.RemoteURL(ctx, cwd)
+	st.HasOrigin = origin != ""
+	st.Forge = s.forgeOf(ctx, origin)
 	if ctx.Err() != nil {
 		return st, ctx.Err()
 	}
@@ -417,6 +421,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 					st.Behind, _ = strconv.Atoi(strings.TrimPrefix(parts[1], "-"))
 				}
 			case strings.HasPrefix(line, "1 ") || strings.HasPrefix(line, "2 "):
+				st.ChangedFiles++
 				fields := strings.Fields(line)
 				if len(fields) >= 2 && len(fields[1]) == 2 {
 					xy := fields[1]
@@ -432,6 +437,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 					i++
 				}
 			case strings.HasPrefix(line, "? "):
+				st.ChangedFiles++
 				st.Untracked++
 				p := line[2:]
 				if strings.HasSuffix(p, "/") {
@@ -440,6 +446,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 					untrackedPaths = append(untrackedPaths, p)
 				}
 			case strings.HasPrefix(line, "u "):
+				st.ChangedFiles++
 				// u <XY> <sub> <m1> <m2> <m3> <mW> <h1> <h2> <h3> <path>
 				if fields := strings.SplitN(line, " ", 11); len(fields) == 11 {
 					st.ConflictFiles = append(st.ConflictFiles, fields[10])
