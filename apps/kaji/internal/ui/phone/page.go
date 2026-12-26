@@ -82,9 +82,11 @@ func ListPage(cx *core.Scope, page func(*core.Scope) core.Node) core.Node {
 
 // TabHeader is the header of a tab's root page: its title, the computer it shows, the page's own actions and the user's portrait, which opens Settings. The title stays whole: a long name of a computer is cut first, and very large text gets smaller. The bar that says the computer is offline stands under it.
 func TabHeader(cx *core.Scope, app *state.AppState, title func() string, actions ...core.Node) core.Node {
+	// tight says that the title and the actions leave no room for the computer's name. The room does not depend on what stands in it.
+	tight := core.NewSignal(cx, false)
 	kids := []core.Node{
 		core.Text{Role: core.RoleHeader, ContentFunc: title, MaxLines: 1, AdjustsFontSizeToFit: true, MinimumFontScale: .5, Style: TypeTitle.Merge(core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}), StyleFunc: theme.Colored(ColorsOf(cx).Text)},
-		core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(Target)}, Children: []core.Node{HostScope(cx, app)}},
+		core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(Target)}, OnLayout: func(b core.Bounds) { tight.Set(b.Size.Width < hostNameRoom) }, Children: []core.Node{hostScope(cx, app, func() bool { return !tight.Get() })}},
 	}
 	kids = append(append(kids, actions...), base.Button{TestID: "open-settings", LabelFunc: func() string { return locales.NavSettings(cx) }, OnPress: func(core.PressEvent) { app.Shell.OpenSettings() },
 		Style: core.Style{Width: core.Pt(Target), Height: core.Pt(Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, FlexShrink: core.NoShrink}, StyleFunc: Pressed(cx),
@@ -93,6 +95,44 @@ func TabHeader(cx *core.Scope, app *state.AppState, title func() string, actions
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(56), Padding: core.Edges{Left: Inset, Right: 8}}, Children: kids},
 		OfflineBar(cx, app),
 	}}
+}
+
+// Notifying is whether this device tells the user that a session waits.
+type Notifying struct {
+	// Known is false until the system has answered for the first time.
+	Known      bool
+	Permission core.NotificationPermission
+	// Paused says that the user has turned the app's notifications off.
+	Paused bool
+}
+
+// Silent reports whether the device tells nothing although it could.
+func (n Notifying) Silent() bool {
+	return n.Known && n.Permission != core.NotificationsUnavailable && (n.Paused || n.Permission != core.NotificationsGranted)
+}
+
+// WatchNotifying follows whether this device tells the user, for as long as cx lives, and returns with it what asks for the permission while the system has not asked yet. The system does not say when the permission changes, so it is read again when the app comes back to the foreground, where the user may have come from its settings, and when a page comes or goes, which may have asked for it.
+func WatchNotifying(cx *core.Scope, app *state.AppState) (notifying func() Notifying, ask func()) {
+	known, permission := core.NewSignal(cx, false), core.NewSignal(cx, core.NotificationsUnavailable)
+	answer := func(p core.NotificationPermission) {
+		cx.Batch(func() {
+			permission.Set(p)
+			known.Set(true)
+		})
+	}
+	cx.Effect(func() {
+		app.Shell.PhoneTop()
+		if cx.Env().Lifecycle() != core.LifecycleBackground {
+			cx.Untrack(func() { cx.NotificationPermission(answer) })
+		}
+	})
+	return func() Notifying {
+			return Notifying{Known: known.Get(), Permission: permission.Get(), Paused: !app.NotificationPreferences().Enabled}
+		}, func() {
+			if permission.GetUntracked() == core.NotificationsNotAsked {
+				cx.RequestNotificationPermission(answer)
+			}
+		}
 }
 
 // HostName is the name of the computer the app shows.
@@ -109,8 +149,11 @@ func HostName(app *state.AppState) string {
 	return id
 }
 
-// HostScope names the computer the page shows, with a dot that goes out while it does not answer, and opens the list of paired ones.
-func HostScope(cx *core.Scope, app *state.AppState) core.Node {
+// hostNameRoom is the least room in which a few letters of a computer's name stand beside its dot and chevron.
+const hostNameRoom core.Points = 84
+
+// hostScope names the computer the page shows, with a dot that goes out while it does not answer, and opens the list of paired ones. The name gives way where not even its first letters fit, and the label still says it.
+func hostScope(cx *core.Scope, app *state.AppState, named func() bool) core.Node {
 	colors := ColorsOf(cx)
 	name := func() string { return HostName(app) }
 	return base.Button{TestID: "home-host", LabelFunc: func() string { return locales.HomeHost(cx) + ", " + name() }, OnPress: func(core.PressEvent) { app.Shell.HostsOpen.Set(true) },
@@ -121,7 +164,9 @@ func HostScope(cx *core.Scope, app *state.AppState) core.Node {
 				}
 				return core.Style{Background: colors.Faint()}
 			}},
-			Label(name, TypeScope.Merge(core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pt(96)}), colors.Muted, 1), theme.Icon(lucide.ChevronDown, 15, colors.Muted),
+			core.Show{When: named, Then: func(*core.Scope) core.Node {
+				return Label(name, TypeScope.Merge(core.Style{FlexShrink: core.Shrink(1), MaxWidth: core.Pt(96)}), colors.Muted, 1)
+			}}, theme.Icon(lucide.ChevronDown, 15, colors.Muted),
 		}}
 }
 

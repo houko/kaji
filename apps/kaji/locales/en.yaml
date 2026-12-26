@@ -8404,6 +8404,76 @@ phoneWaitingElsewhere:
   message: "{count, plural, one {# other conversation waits for you} other {# other conversations wait for you}}"
 phoneTeam:
   message: "Team"
+phHostsOnline:
+  message: "{online} of {total} online"
+phHostsEmpty:
+  message: "No hosts yet"
+phHostsEmptyDetail:
+  message: "Add a computer that runs Kaji to see its load and give it work."
+phHostCurrent:
+  message: "Current host"
+phHostSwitch:
+  message: "Switch to this host"
+phHostStart:
+  message: "Start a session here"
+phHostLastMinute:
+  message: "Last minute"
+phHostTasks:
+  message: "Automatic tasks"
+phHostLimits:
+  message: "Limits in use"
+phHostQueued:
+  message: "Queued"
+phHostRunning:
+  message: "Running"
+phHostDisk:
+  message: "Disk free"
+phHostSettings:
+  message: "Connection settings"
+phHostLinked:
+  message: "Linked by {host}"
+phHostNoLoad:
+  message: "No load while it is offline"
+phNotifyOn:
+  message: "Notifications are on"
+phNotifyOnDetail:
+  message: "This device tells you when a session needs you, while Kaji runs."
+phNotifyOff:
+  message: "Notifications are paused"
+phNotifyOffDetail:
+  message: "Nothing on this device tells you that a session waits."
+phNotifyAsk:
+  message: "Know when a session needs you"
+phNotifyAskDetail:
+  message: "With notifications on, you can answer approval requests without opening Kaji."
+phNotifyResume:
+  message: "Turn on"
+phNotifyMore:
+  message: "Sound and more"
+phNotifyPush:
+  message: "Push from {host}"
+phNotifyPushDetail:
+  message: "The host also sends events to these addresses while Kaji is closed."
+phNotifyPushEmpty:
+  message: "No push address yet"
+phNotifyPushAdd:
+  message: "Add webhook"
+phNotifyPushName:
+  message: "Name"
+phNotifyPushBad:
+  message: "Enter an address that starts with https:// or http://"
+phNotifyPushRemove:
+  message: "Remove {name}"
+phNotifyPushRemoveDetail:
+  message: "The host stops sending events to it."
+phNotifyPushRemoveTitle:
+  message: "Remove push address"
+phNotifyOpenSettings:
+  message: "Open system settings"
+phHostGone:
+  message: "This host is no longer here"
+phHostGoneDetail:
+  message: "It was removed, or the current host no longer links to it."
 phoneNewConversation:
   message: "New conversation"
 # Phone, the Control list and its deck (phControl*)
