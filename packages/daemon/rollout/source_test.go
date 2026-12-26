@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -76,6 +77,12 @@ func TestSourceFollowsAndBuildsABranch(t *testing.T) {
 	for platform, bin := range built {
 		if sum, err := devrelease.Digest(bin.Path); err != nil || sum != bin.SHA256 || bin.Size == 0 {
 			t.Errorf("%s: %+v, %v", platform, bin, err)
+		}
+		// The hash above is that of the signed file.
+		if runtime.GOOS == "darwin" && strings.HasPrefix(platform, "darwin/") {
+			if out, err := exec.Command("/usr/bin/codesign", "--verify", "--strict", bin.Path).CombinedOutput(); err != nil {
+				t.Errorf("%s has no valid signature: %v: %s", platform, err, out)
+			}
 		}
 	}
 	if out, err := exec.Command(built[hostPlatform].Path).CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != head {

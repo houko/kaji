@@ -66,6 +66,18 @@ func TestPruneVersionsKeepsWhatIsNeeded(t *testing.T) {
 	}
 	forHosts := install(cli, builds, "downloads", "v0.1.0.8", "linux-amd64", "kaji-cli")
 	linked := install(cli, home, "server", "0.1.0.7", "kaji")
+	command := install(cli, builds, "versions", "0.2.0.170-0123456789ab", "kaji-cli")
+	t.Setenv("HOME", t.TempDir())
+	link, err := CLILink()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(command, link); err != nil {
+		t.Fatal(err)
+	}
 	foreign := install(cli, builds, "downloads", "v0.1.0.3", "kaji-cli")
 	install(cli, builds, "downloads", "v0.1.0.3", "notes.txt")
 	unused := []string{
@@ -101,7 +113,7 @@ func TestPruneVersionsKeepsWhatIsNeeded(t *testing.T) {
 	if !slices.Equal(removed, unused) {
 		t.Fatalf("removed %v, want %v", removed, unused)
 	}
-	for _, path := range []string{current, previous, busy, fresh, forHosts, linked, foreign} {
+	for _, path := range []string{current, previous, busy, fresh, forHosts, linked, command, foreign} {
 		if _, err := os.Stat(path); err != nil {
 			t.Errorf("a needed version is gone: %v", err)
 		}
