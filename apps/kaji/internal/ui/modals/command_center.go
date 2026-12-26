@@ -881,7 +881,7 @@ var (
 	kwVoiceDictate    = []string{"voice", "dictation", "microphone"}
 	kwNavBots         = []string{"bot", "orca"}
 	kwRepoPane        = []string{"git", "rebase", "bisect", "blame"}
-	kwDeployPane      = []string{"release", "rollback", "kubernetes", "docker", "fly", "railway"}
+	kwDeployPane      = []string{"release", "rollback", "kubernetes", "docker", "fly", "railway", "argo cd"}
 	kwSessionMove     = []string{"move", "copy", "host", "another machine"}
 	kwSessionFork     = []string{"fork session", "fork session"}
 	kwSessionFiles    = []string{"changed files", "written files", "output"}

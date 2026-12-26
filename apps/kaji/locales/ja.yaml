@@ -138,12 +138,14 @@ deployFileFailed:
   message: "デプロイ先を読み込めませんでした"
 deployChooseTarget:
   message: "{app} のデプロイ先を選択"
+deployChooseTargetUnnamed:
+  message: "デプロイ先を選択"
 deployChangeTarget:
   message: "別のデプロイ先を選択"
 deployEmptyTitle:
   message: "{file} にデプロイ先を書きます"
 deployEmptyDetail:
-  message: "実行するコンテナイメージと、Kubernetes、Fly.io、Railway、または Docker を入れた自分のサーバーを指定します。パスワードはシークレットに保存します。"
+  message: "実行するコンテナイメージと、Kubernetes、Fly.io、Railway、Docker を入れた自分のサーバー、または Argo CD がデプロイに使う Git リポジトリを指定します。パスワードはシークレットに保存します。"
 deployConfigure:
   message: "セッションに書いてもらう"
 deployCopyExample:
@@ -152,6 +154,8 @@ deployApplied:
   message: "変更を適用しました"
 deployNotApplied:
   message: "変更を完了できませんでした"
+deployPending:
+  message: "まだデプロイされていません"
 deployNotStopped:
   message: "デプロイがまだ続いている可能性があります"
 deployNotStoppedDetail:
@@ -9166,6 +9170,7 @@ github.com/nsgo-dev/nsgo-deployer/deployview/locales:
   destroy: "削除"
   destroyMenu: "削除…"
   tryAgain: "再試行"
+  takeOver: "引き継ぐ…"
   cancel: "キャンセル"
   close: "閉じる"
   releases: "リリース"
@@ -9179,13 +9184,15 @@ github.com/nsgo-dev/nsgo-deployer/deployview/locales:
   releaseTime: "{time, date, medium} {time, time, short}"
   planning: "変更内容を調べています…"
   planDeploy: "{app} をデプロイ"
+  planTakeOver: "{app} を引き継ぐ"
   planRollback: "{app} を {release} に戻す"
   planDestroy: "{app} を削除"
   planFailed: "計画を作成できませんでした"
   changeCount: "{count} 件の変更"
   upToDate: "最新の状態です"
+  notRunning: "変更はありませんが、まだ稼働していません"
   waitHealthy: "正常になるまで待つ"
-  neverHealthy: "このリリースが正常に動いた記録はありません。"
+  healthUnknown: "このリリースが正常に動いたかどうかは分かりません。"
   warnings: "注意"
   create: "作成"
   update: "更新"
@@ -9205,11 +9212,13 @@ github.com/nsgo-dev/nsgo-deployer/deployview/locales:
   deployed: "デプロイ済み、正常に稼働中"
   rolledBack: "ロールバック済み、正常に稼働中"
   destroyed: "削除しました"
+  pending: "まだデプロイされていません"
   stopped: "停止しました"
   stoppedDetail: "適用済みの変更は残り、プラットフォーム側で展開が続くことがあります。もう一度計画すると続きを完了できます。"
   stale: "計画の作成後に実際の状態が変わりました"
   staleDetail: "これ以上の変更は行っていません。もう一度計画すると現在の差分を確認できます。"
   unhealthy: "新しいリリースが正常になりませんでした"
+  releaseCommandFailed: "リリースコマンドが失敗しました"
   applyFailed: "完了できませんでした"
   planAgain: "もう一度計画"
   follow: "追跡"

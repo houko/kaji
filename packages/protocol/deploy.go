@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"strings"
@@ -60,16 +61,21 @@ type DeployProject struct {
 // DeployTarget is one place to deploy to.
 type DeployTarget struct {
 	Name     string `json:"name"`
-	Platform string `json:"platform"` // k8s | fly | railway | dockerhost
+	Platform string `json:"platform"` // k8s | fly | railway | dockerhost | argocd
+	// App is what the app is called there, which can differ from DeployProject.App. Older daemons leave it empty, and know no such difference; see AppName.
+	App string `json:"app,omitempty"`
 	// Destination says in words where the target deploys to, for a person to check.
 	Destination string `json:"destination"`
 }
+
+// AppName is what the app of p is called on the target t.
+func (p DeployProject) AppName(t DeployTarget) string { return cmp.Or(t.App, p.App) }
 
 // DeployTargetRequest asks for the status or the releases of the app on a target.
 type DeployTargetRequest struct {
 	WorkspaceID string `json:"workspaceId"`
 	Target      string `json:"target"`
-	// App, unless empty, is the name of the app the client shows. The request is refused if the file names another one by now.
+	// App, unless empty, is the name of the app the client shows for the target. The request is refused if the file names another one by now.
 	App string `json:"app,omitempty"`
 }
 
@@ -129,6 +135,8 @@ type DeployPlanRequest struct {
 	Image string `json:"image,omitempty"`
 	// Release is the one a DeployPlanRollback brings back.
 	Release string `json:"release,omitempty"`
+	// Adopt names the app that a DeployPlanDeploy may take over although something else created it, after DeployErrAdoptable. It has to be the app of the target. Older daemons ignore it and refuse again.
+	Adopt string `json:"adopt,omitempty"`
 }
 
 // DeployPlan is a set of changes nobody has made yet.
@@ -139,7 +147,9 @@ type DeployPlan struct {
 	Destination string         `json:"destination"` // where this plan makes its changes
 	Changes     []DeployChange `json:"changes,omitempty"`
 	Warnings    []string       `json:"warnings,omitempty"`
-	ExpiresAt   time.Time      `json:"expiresAt"`
+	// NotRunning says that nothing is left to change and yet the release does not run, as another program has to pick it up, such as Argo CD.
+	NotRunning bool      `json:"notRunning,omitempty"`
+	ExpiresAt  time.Time `json:"expiresAt"`
 }
 
 // DeployChange is one resource a plan touches.
@@ -233,7 +243,10 @@ const (
 	DeployErrFailed      = "deploy_failed" // none of the others
 	DeployErrStale       = "deploy_stale"
 	DeployErrNotOwned    = "deploy_not_owned"
+	DeployErrAdoptable   = "deploy_adoptable" // like DeployErrNotOwned, but a plan with DeployPlanRequest.Adopt takes the app over
 	DeployErrUnhealthy   = "deploy_unhealthy"
+	DeployErrCommand     = "deploy_release_command" // the release command failed, and what ran before still runs
+	DeployErrPending     = "deploy_pending"         // no failure: the changes are made and wait for something else, such as a pull request to be merged
 	DeployErrPlanUsed    = "deploy_plan_used"
 	DeployErrPlanExpired = "deploy_plan_expired" // the daemon does not have the plan, or not any more
 	DeployErrNoRelease   = "deploy_no_release"

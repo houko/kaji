@@ -269,7 +269,7 @@ func TestDeployErrorsCrossTheWire(t *testing.T) {
 	target := &deploytest.Target{}
 	_, cl, ctx := startDeployDaemon(t, target)
 	remote := cl.DeployTarget("ws-1", protocol.DeployTarget{Name: "prod"})
-	for _, want := range []error{deployer.ErrStale, deployer.ErrNotOwned, deployer.ErrUnhealthy, deployer.ErrPlanUsed, deployer.ErrNoRelease} {
+	for _, want := range []error{deployer.ErrStale, deployer.ErrNotOwned, deployer.ErrAdoptable, deployer.ErrUnhealthy, deployer.ErrReleaseCommand, deployer.ErrPending, deployer.ErrPlanUsed, deployer.ErrNoRelease} {
 		failure := fmt.Errorf("Deployment/web: %w", want)
 		target.Err = failure
 		if _, err := remote.PlanDestroy(ctx, "web"); !errors.Is(err, want) || err.Error() != failure.Error() {
@@ -284,10 +284,43 @@ func TestDeployErrorsCrossTheWire(t *testing.T) {
 			t.Errorf("an apply: %v", err)
 		}
 	}
+	target.Err = deployer.ErrNotOwned
+	if _, err := remote.PlanDestroy(ctx, "web"); errors.Is(err, deployer.ErrAdoptable) {
+		t.Errorf("an app that cannot be taken over: %v", err)
+	}
 	target.Err = errors.New("no")
 	var known *protocol.DeployError
 	if _, err := remote.Status(ctx, "web"); !errors.As(err, &known) || known.Code != protocol.DeployErrFailed || errors.Is(err, deployer.ErrStale) {
 		t.Errorf("any other error: %v", err)
+	}
+}
+
+// Only a deploy that names the app takes over what something else created, and the next plan does not.
+func TestDeployTakeOver(t *testing.T) {
+	target := &deploytest.Target{Foreign: true, NotRunning: true}
+	_, cl, ctx := startDeployDaemon(t, target)
+	at := protocol.DeployTarget{Name: "prod"}
+	mine := cl.DeployTarget("ws-1", at)
+	if _, err := mine.Plan(ctx, deployer.App{Name: "web"}); !errors.Is(err, deployer.ErrAdoptable) || !errors.Is(err, deployer.ErrNotOwned) {
+		t.Fatalf("a deploy to somebody else's app: %v", err)
+	}
+	over := client.NewDeployTakeOver(func(context.Context, *client.Client) (*client.Client, error) { return cl, nil }, "ws-1", at)
+	if p, err := over.Plan(ctx, deployer.App{Name: "web"}); err != nil || !p.NotRunning {
+		t.Fatalf("the plan to take it over: %+v, %v", p, err)
+	}
+	if _, err := over.PlanDestroy(ctx, "web"); !errors.Is(err, deployer.ErrAdoptable) {
+		t.Fatalf("a destroy: %v", err)
+	}
+	if _, err := mine.Plan(ctx, deployer.App{Name: "web"}); !errors.Is(err, deployer.ErrAdoptable) {
+		t.Fatalf("the plan after it: %v", err)
+	}
+	for _, req := range []protocol.DeployPlanRequest{
+		{DeployTargetRequest: deployTargetReq("ws-1", "prod"), Kind: protocol.DeployPlanDeploy, Adopt: "billing"},
+		{DeployTargetRequest: deployTargetReq("ws-1", "prod"), Kind: protocol.DeployPlanDestroy, Adopt: "web"},
+	} {
+		if _, err := cl.DeployPlan(ctx, req); err == nil || errors.Is(err, deployer.ErrNotOwned) {
+			t.Errorf("%+v: %v", req, err)
+		}
 	}
 }
 

@@ -218,8 +218,11 @@ func (m *mask) wire(err error) *protocol.DeployError {
 		code string
 	}{
 		{deployer.ErrStale, protocol.DeployErrStale},
+		{deployer.ErrAdoptable, protocol.DeployErrAdoptable}, // is an ErrNotOwned as well
 		{deployer.ErrNotOwned, protocol.DeployErrNotOwned},
 		{deployer.ErrUnhealthy, protocol.DeployErrUnhealthy},
+		{deployer.ErrReleaseCommand, protocol.DeployErrCommand},
+		{deployer.ErrPending, protocol.DeployErrPending},
 		{deployer.ErrPlanUsed, protocol.DeployErrPlanUsed},
 		{deployer.ErrNoRelease, protocol.DeployErrNoRelease},
 		{context.Canceled, protocol.DeployErrCanceled},
