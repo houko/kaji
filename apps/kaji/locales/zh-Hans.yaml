@@ -1530,6 +1530,16 @@ browserClearLogs:
   message: 清空
 browserEvalBtn:
   message: 执行
+browserConsoleOf:
+  message: "{page} 的控制台"
+browserConsoleAdded:
+  message: "已添加到消息"
+browserConsoleErrors:
+  message: "{count, plural, other {控制台，页面有 # 个错误}}"
+browserConsoleQuote:
+  message: "添加到消息"
+browserConsoleSendErrors:
+  message: "将错误添加到消息"
 browserDevtoolsHint:
   message: 在当前 WebView 中执行 JavaScript 表达式，或点击「检视 DOM」。
 dirSyncTitle:

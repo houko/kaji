@@ -1558,6 +1558,16 @@ browserClearLogs:
   message: Clear
 browserEvalBtn:
   message: Eval
+browserConsoleOf:
+  message: "Console of {page}"
+browserConsoleAdded:
+  message: "Added to your message"
+browserConsoleErrors:
+  message: "{count, plural, one {Console, # error on the page} other {Console, # errors on the page}}"
+browserConsoleQuote:
+  message: "Add to message"
+browserConsoleSendErrors:
+  message: "Add errors to message"
 browserDevtoolsHint:
   message: Run JavaScript expressions against the active WebView or click Inspect DOM.
 dirSyncTitle:

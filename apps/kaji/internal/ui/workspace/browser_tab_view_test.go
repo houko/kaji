@@ -41,6 +41,32 @@ func TestBrowserTabOfAnotherComputerHasNoWebView(t *testing.T) {
 	}
 }
 
+// TestAPageIsDrawnOnTheCanvasOfItsScheme covers pages that set no background: the text of a light page is black, and that of a dark one white.
+func TestAPageIsDrawnOnTheCanvasOfItsScheme(t *testing.T) {
+	var id string
+	s, _ := startLive(t, nil, func(cx *core.Scope, app *state.AppState) core.Node {
+		id = app.Browser.OpenTab("w1", "https://example.com/", true, false).ID
+		return browserTabLayer(cx, app, id, browserTabLayerHooks{visible: func() bool { return true }, onMessage: func(raw string) { app.Browser.NoteConsole(id, raw) }, onLoad: func() {}})
+	})
+	webView := "id:browser-webview-" + id
+	s.WaitUntil(3*time.Second, func() bool { return len(s.QueryMounted(webView)) == 1 })
+	want := func(when string, canvas core.Color) {
+		t.Helper()
+		if got := s.QueryMounted(webView)[0].Style.Background; got != canvas {
+			t.Errorf("%s the page is drawn on %08x, want %08x", when, uint32(got), uint32(canvas))
+		}
+	}
+	say := func(message string) {
+		s.Post(func() { s.state.Browser.NoteConsole(id, message) })
+		s.Settle()
+	}
+	want("as it loads", pageCanvas)
+	say(`{"type":"kaji-console","page":"a","dark":true}`)
+	want("in the dark scheme", pageCanvasDark)
+	say(`{"type":"kaji-console","page":"b"}`)
+	want("as the next one comes,", pageCanvas)
+}
+
 // TestOpeningAPortLoadsItInTheTabThatIsThere opens a server from Scripts or from the ports of a contact, where no browser is on screen to notice the address.
 func TestOpeningAPortLoadsItInTheTabThatIsThere(t *testing.T) {
 	for name, before := range map[string]string{"a blank tab": "", "another server": "http://127.0.0.1:3000", "no tab": "-"} {

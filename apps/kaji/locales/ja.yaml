@@ -1530,6 +1530,16 @@ browserClearLogs:
   message: クリア
 browserEvalBtn:
   message: 実行
+browserConsoleOf:
+  message: "{page} のコンソール"
+browserConsoleAdded:
+  message: "メッセージに追加しました"
+browserConsoleErrors:
+  message: "{count, plural, other {コンソール、ページのエラー # 件}}"
+browserConsoleQuote:
+  message: "メッセージに追加"
+browserConsoleSendErrors:
+  message: "エラーをメッセージに追加"
 browserDevtoolsHint:
   message: アクティブな WebView で JavaScript を実行するか「DOM を検査」をクリックしてください。
 dirSyncTitle:

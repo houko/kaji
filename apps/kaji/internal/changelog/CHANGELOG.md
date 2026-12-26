@@ -53,6 +53,8 @@ Agents you manage are now called sessions.
 - CSV and TSV files open as a table, with their text one press away under Source.
 - Shortcuts take you to your previous or next message in a conversation and reopen the browser tab you closed last.
 - The list of subagents names the model that really answers for each of Claude's subagents, next to its type.
+- The browser console shows what the page logs and its errors, counts the errors on its button, and adds them to your message.
+- Pages and HTML previews that set no background of their own are readable in the dark theme, as they stand on white like in any browser.
 
 ### Connected computers
 
