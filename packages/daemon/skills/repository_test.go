@@ -527,14 +527,15 @@ func TestSnapshotRunsNoFilter(t *testing.T) {
 	home := t.TempDir()
 	ran := filepath.Join(home, "ran")
 	settings := filepath.Join(home, ".gitconfig")
-	if err := os.WriteFile(settings, []byte("[filter \"lfs\"]\n\tsmudge = touch "+ran+" && echo downloaded\n\trequired = true\n"), 0o644); err != nil {
+	// Not named lfs, which the system's settings may define as well.
+	if err := os.WriteFile(settings, []byte("[filter \"demo\"]\n\tsmudge = touch "+ran+" && echo downloaded\n\trequired = true\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	r := emptySkillRepository(t)
 	pointer := "version https://git-lfs.github.com/spec/v1\noid sha256:00\nsize 3\n"
 	r.index("tables/SKILL.md", "Fill in tables\n")
 	r.index("tables/data.txt", pointer)
-	r.index(".gitattributes", "*.txt filter=lfs\n")
+	r.index(".gitattributes", "*.txt filter=demo\n")
 	r.commitIndex()
 	t.Setenv("HOME", home)
 	t.Setenv("GIT_CONFIG_GLOBAL", settings)
