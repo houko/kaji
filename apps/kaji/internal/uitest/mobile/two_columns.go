@@ -91,7 +91,7 @@ func MobileTwoColumns(t *testing.T) {
 	kept := func(what string) {
 		t.Helper()
 		app.Settle()
-		if got := app.Find("id:session-composer-input").Props.Value; got != "Keep this draft" {
+		if got := app.Find("id:session-composer-input").Text; got != "Keep this draft" {
 			t.Fatalf("%s: the draft is %q", what, got)
 		}
 		if at := app.Find("id:session-conversation").Offset.Y; at < 60 || !app.Exists("id:thread-latest") {
@@ -124,6 +124,6 @@ func MobileTwoColumns(t *testing.T) {
 	app.Settle()
 	app.Focus("id:session-composer-input")
 	app.Key("mod+enter")
-	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:session-composer-input").Props.Value == "" })
+	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:session-composer-input").Text == "" })
 	app.WaitFor("id:session-conversation >> text:Keep this draft", 5*time.Second)
 }
