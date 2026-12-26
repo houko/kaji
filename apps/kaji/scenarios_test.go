@@ -390,6 +390,8 @@ func TestKajiPhoneFilesMergedFolders(t *testing.T)       { workspaces.PhoneFiles
 func TestKajiExplorerRenameKeepsTakenNames(t *testing.T) { workspaces.ExplorerRenameKeepsTakenNames(t) }
 func TestKajiPhoneRenameKeepsTakenNames(t *testing.T)    { workspaces.PhoneRenameKeepsTakenNames(t) }
 func TestKajiFileQuotes(t *testing.T)                    { workspaces.FileQuotes(t) }
+func TestKajiDocumentOutline(t *testing.T)               { workspaces.DocumentOutline(t) }
+func TestKajiDocumentOutlinePhone(t *testing.T)          { workspaces.DocumentOutlinePhone(t) }
 func TestKajiTerminalQuotes(t *testing.T)                { workspaces.TerminalQuotes(t) }
 func TestKajiPhoneTerminalQuotes(t *testing.T)           { workspaces.PhoneTerminalQuotes(t) }
 func TestKajiFileFind(t *testing.T)                      { workspaces.FileFind(t) }

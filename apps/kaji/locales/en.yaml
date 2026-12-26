@@ -5362,6 +5362,8 @@ chatDisplayCollapseToolCalls:
   message: Collapse tool calls
 chatDisplayCollapseTurns:
   message: Collapse turns
+documentOutline:
+  message: "Outline"
 chatOutlineTitle:
   message: Chat outline
 chatOutlineDescription:
