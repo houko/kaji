@@ -186,8 +186,9 @@ type AppState struct {
 	LanguagePref   *core.Persisted[string] // "" | "en" | "zh-Hans" | "ja"
 	// TranslateReplies translates the reply that ends a turn of an open conversation into the language of the app without a press.
 	TranslateReplies *core.Persisted[bool]
-	InterfaceSize    *core.Persisted[int]
-	CodeSize         *core.Persisted[int]
+	// InterfaceSize is the text size of the interface in points, DefaultInterfaceSize for texts as they are written, and CodeSize that of the file editor, terminals and a computer's diffs, whatever the interface size (CodeFontSize).
+	InterfaceSize *core.Persisted[int]
+	CodeSize      *core.Persisted[int]
 	// CodeFont is the name of the font code is shown in, "" for the system's monospaced one; CodeFamily is what a style takes.
 	CodeFont *core.Persisted[string]
 	// TerminalLook is how terminals look on this device.
@@ -665,7 +666,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		AppearancePref:       core.NewPersisted(cx, "kaji.appearance", "dark", core.PersistOptions{}),
 		LanguagePref:         core.NewPersisted(cx, "kaji.language", defaultLanguage(cx), core.PersistOptions{}),
 		TranslateReplies:     core.NewPersisted(cx, "kaji.translateReplies", false, core.PersistOptions{}),
-		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", 14, core.PersistOptions{}),
+		InterfaceSize:        core.NewPersisted(cx, "kaji.interfaceSize", DefaultInterfaceSize, core.PersistOptions{}),
 		CodeSize:             core.NewPersisted(cx, "kaji.codeSize", 13, core.PersistOptions{}),
 		CodeFont:             core.NewPersisted(cx, "kaji.codeFont", "", core.PersistOptions{}),
 		TerminalLook:         core.NewPersisted(cx, "kaji.terminalLook", TerminalLook{}, core.PersistOptions{}),

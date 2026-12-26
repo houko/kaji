@@ -122,7 +122,7 @@ func MobileSettingsPages(t *testing.T) {
 	app.Settle()
 	app.Screenshot("settings/phone-appearance")
 	app.Press("id:theme-choice-dark")
-	// Two sizes have no name of their own, and each still opens its own page.
+	// The code size has no name of its own and still opens its own page.
 	app.Press("id:settings-row-appearance.code-size-choice")
 	app.WaitFor("id:settings-choice >> text:12 pt", 3*time.Second)
 	app.Settle()

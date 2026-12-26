@@ -76,7 +76,7 @@ func TestAnotherComputerIsOfflineSinceItWasLost(t *testing.T) {
 	}
 }
 
-// Pairing another device, copying folders, sending with Return and the interface size are for the computer itself, and neither a page nor the search offers them on a phone.
+// Pairing another device, copying folders and sending with Return are for the computer itself, and neither a page nor the search offers them on a phone.
 func TestPhoneSettingsLeaveOutDesktopTools(t *testing.T) {
 	section := func(id string) *nsgotest.App {
 		app, _ := startHosts(t, []state.HostEntry{{ID: "a", Name: "studio", URL: "ws://192.168.1.20:6767/ws"}}, func(cx *core.Scope, s *state.AppState) core.Node {
@@ -100,8 +100,8 @@ func TestPhoneSettingsLeaveOutDesktopTools(t *testing.T) {
 	if len(section(state.SettingsGeneral).QueryMounted("id:settings-item-general.enter-to-send")) > 0 {
 		t.Error("General offers to send with Return, which starts a new line on a phone")
 	}
-	if app = section(state.SettingsAppearance); len(app.QueryMounted("id:settings-item-appearance.interface-size")) > 0 || len(app.QueryMounted("id:settings-item-appearance.code-size")) == 0 {
-		t.Error("Appearance does not leave out the interface size alone, which the phone's own text size covers")
+	if app = section(state.SettingsAppearance); len(app.QueryMounted("id:settings-item-appearance.interface-size")) == 0 || len(app.QueryMounted("id:settings-item-appearance.code-size")) == 0 {
+		t.Error("Appearance leaves out the interface size or the code size")
 	}
 	if len(app.QueryMounted("id:settings-item-appearance.code-font")) > 0 {
 		t.Error("Appearance offers a font for code, though a phone does not tell its fonts")
@@ -110,8 +110,8 @@ func TestPhoneSettingsLeaveOutDesktopTools(t *testing.T) {
 	app.Press("id:settings-search-toggle")
 	app.Type("id:settings-search", "zoom")
 	app.Settle()
-	if app.Exists("id:settings-result-appearance.interface-size") {
-		t.Error("the search finds the interface size")
+	if !app.Exists("id:settings-result-appearance.interface-size") {
+		t.Error("the search misses the interface size")
 	}
 	app.Clear("id:settings-search")
 	app.Type("id:settings-search", "newline")
@@ -156,9 +156,9 @@ func searchSettings(app *nsgotest.App) func(query, id string) bool {
 	}
 }
 
-// A phone has no terminal settings, no daemon of its own, no login and no keys to record, its Return key only starts a new line and its system sets the text size, so its search leads to none of them. A narrow window on a computer has them all.
+// A phone has no terminal settings, no daemon of its own, no login and no keys to record, and its Return key only starts a new line, so its search leads to none of them. A narrow window on a computer has them all.
 func TestPhoneSearchLeavesOutTheComputersOwnSettings(t *testing.T) {
-	queries := map[string]string{"terminal.font-size": "terminal", state.SettingsShortcuts: "shortcut", "daemon.service": "login", "daemon.quit-guard": "quit", "daemon.cli": "command line", "general.enter-to-send": "newline", "general.launch-at-login": "startup", "appearance.interface-size": "zoom"}
+	queries := map[string]string{"terminal.font-size": "terminal", state.SettingsShortcuts: "shortcut", "daemon.service": "login", "daemon.quit-guard": "quit", "daemon.cli": "command line", "general.enter-to-send": "newline", "general.launch-at-login": "startup"}
 	app, _ := startHosts(t, nil, MoreScreen)
 	onPhone := searchSettings(app)
 	for id, query := range queries {

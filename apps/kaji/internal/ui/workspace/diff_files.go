@@ -971,25 +971,27 @@ func diffFileBody(cx *core.Scope, app *state.AppState, file func() protocol.Chec
 							return patchDiffView(cx, app, fileFn, onScroll, styleFunc, hunks.view, onHunks)
 						},
 						Else: func(cx *core.Scope) core.Node {
-							return uidiff.View{
-								TestID:                "diff-viewer",
-								OldValue:              oldVal,
-								NewValue:              newVal,
-								LanguageFunc:          lang,
-								UnifiedFunc:           app.DiffUnified.Get,
-								Selectable:            true,
-								FontFamily:            app.CodeFamily(),
-								FontSize:              core.Points(app.CodeSize.Get()),
-								Annotations:           annotations,
-								RenderAnnotation:      renderAnnotation,
-								RenderAddAnnotation:   renderAdd,
-								OnLineSelectionChange: selectLines,
-								OnScroll:              onScroll,
-								OnHunkBoundsChange:    onHunks,
-								Ref:                   hunks.view,
-								Style:                 sized,
-								StyleFunc:             styleFunc,
-							}
+							return atCodeSize(app, func(_ *core.Scope, size core.Points) core.Node {
+								return uidiff.View{
+									TestID:                "diff-viewer",
+									OldValue:              oldVal,
+									NewValue:              newVal,
+									LanguageFunc:          lang,
+									UnifiedFunc:           app.DiffUnified.Get,
+									Selectable:            true,
+									FontFamily:            app.CodeFamily(),
+									FontSize:              size,
+									Annotations:           annotations,
+									RenderAnnotation:      renderAnnotation,
+									RenderAddAnnotation:   renderAdd,
+									OnLineSelectionChange: selectLines,
+									OnScroll:              onScroll,
+									OnHunkBoundsChange:    onHunks,
+									Ref:                   hunks.view,
+									Style:                 sized,
+									StyleFunc:             styleFunc,
+								}
+							})
 						},
 					}
 				},
