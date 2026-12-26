@@ -237,13 +237,13 @@ type HookSession struct {
 	ParentSessionID string `json:"parentSessionId,omitempty"`
 	Provider        string `json:"provider"`
 	Model           string `json:"model,omitempty"`
-	// Kept is why a finished session is not archived yet.
-	Kept *SessionKept `json:"kept,omitempty"`
 	// Repository is the GitHub repository of the session's project as owner/name, and Branch what is checked out in its workspace.
 	Repository string `json:"repository,omitempty"`
 	Branch     string `json:"branch,omitempty"`
 	// PullRequests are the URLs of the change requests the session opened.
 	PullRequests []string `json:"pullRequests,omitempty"`
+	// Kept is why a finished session is not archived yet.
+	Kept *SessionKept `json:"kept,omitempty"`
 }
 
 // Outcomes of a turn.

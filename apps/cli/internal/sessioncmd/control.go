@@ -63,7 +63,7 @@ func newControlStatusCmd() *cobra.Command {
 					hosts := make([]protocol.ControlDigestHost, 0, len(st.Hosts))
 					var kept [][]string
 					for _, h := range st.Hosts {
-						sum := protocol.ControlDigestHost{Name: h.Name, Online: h.Online, Error: h.Error, Load: h.Load, Sessions: map[string]int{}}
+						sum := protocol.ControlDigestHost{Name: h.Name, Online: h.Online, Error: h.Error, Load: h.Load, Placement: h.Placement, Sessions: map[string]int{}}
 						for _, s := range h.Sessions {
 							if !protocol.SessionStateFinished(s.State) {
 								sum.Sessions[s.State]++

@@ -624,8 +624,8 @@ func (c *controlCenter) placements(ctx context.Context) func(*controlHost) *prot
 
 func (c *controlCenter) status(ctx context.Context) protocol.ControlStatus {
 	c.refreshTasks(ctx)
-	placement := c.placements(ctx)
 	repos := c.d.pulls.watcher.Repositories()
+	placement := c.placements(ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	st := protocol.ControlStatus{Sequence: c.sender.Sequence(), Webhook: c.config().Webhook().URL != "", Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now()), Repositories: repos}
@@ -634,9 +634,10 @@ func (c *controlCenter) status(ctx context.Context) protocol.ControlStatus {
 		st.NextDigest = &next
 	}
 	for _, h := range c.hostsLocked() {
-		out := protocol.ControlHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Error: h.err, Load: h.load, Placement: placement(h)}
+		out := protocol.ControlHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Error: h.err, Load: h.load}
 		out.Sessions = slices.AppendSeq(make([]protocol.ControlSession, 0, len(h.sessions)), maps.Values(h.sessions))
 		slices.SortFunc(out.Sessions, func(a, b protocol.ControlSession) int { return cmp.Compare(a.ID, b.ID) })
+		out.Placement = placement(h)
 		st.Hosts = append(st.Hosts, out)
 	}
 	return st
@@ -662,9 +663,9 @@ func (c *controlCenter) needsInputLocked(now time.Time) []protocol.ControlNeedsI
 
 func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 	c.refreshTasks(ctx)
-	placement := c.placements(ctx)
 	// The watcher takes its lock before c.mu.
 	pulls := c.d.pulls.watcher.Recent()
+	placement := c.placements(ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	out := protocol.ControlDigest{Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now())}
