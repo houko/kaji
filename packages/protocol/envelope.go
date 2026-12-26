@@ -127,6 +127,8 @@ type ServerFeatures struct {
 	SaveFileData bool `json:"saveFileData,omitempty"`
 	// Deploy advertises the deploy.* requests.
 	Deploy bool `json:"deploy,omitempty"`
+	// AddFiles advertises uploads that never replace a file (FileBeginMeta.Add).
+	AddFiles bool `json:"addFiles,omitempty"`
 	// FileRanges advertises downloads of a part of a file (FileBeginMeta.Length).
 	FileRanges bool `json:"fileRanges,omitempty"`
 	// IdempotentSteer means a repeated SteerSessionRequest.ClientMessageID is not delivered again.
@@ -135,6 +137,8 @@ type ServerFeatures struct {
 	FileQuotes bool `json:"fileQuotes,omitempty"`
 	// ImprovePrompts advertises session.metadata.improve_prompt.request.
 	ImprovePrompts bool `json:"improvePrompts,omitempty"`
+	// TranslateReplies advertises session.metadata.translate.request.
+	TranslateReplies bool `json:"translateReplies,omitempty"`
 	// SwarmStatus advertises swarm.status.request and swarm.events.request.
 	SwarmStatus bool `json:"swarmStatus,omitempty"`
 }

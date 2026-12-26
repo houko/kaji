@@ -225,6 +225,14 @@ func FileReference(p, root string) Link {
 	return Link{Kind: LinkFile, Path: relativeTo(strings.ReplaceAll(p, "\\", "/"), root), Place: at}
 }
 
+// fileURLPath is the path of a file that p, the path of a file URL, names: "/C:/a.go" is C:/a.go.
+func fileURLPath(p string) string {
+	if strings.HasPrefix(p, "/") && hasWindowsDrive(p[1:]) {
+		return p[1:]
+	}
+	return p
+}
+
 // ClassifyLink says what href, a link pressed in a reply, opens. root is the workspace root that absolute paths inside it are made relative to.
 func ClassifyLink(href, root string) Link {
 	href = strings.TrimSpace(href)
@@ -236,15 +244,14 @@ func ClassifyLink(href, root string) Link {
 		if len(rest) > 0 && rest[0] == '/' && strings.IndexByte(rest, '%') < 0 && strings.IndexByte(rest, '?') < 0 {
 			p, frag, _ := strings.Cut(rest, "#")
 			at, _ := parseLineFragment(frag)
-			return Link{Kind: LinkFile, Path: relativeTo(p, root), Place: at}
+			return Link{Kind: LinkFile, Path: relativeTo(fileURLPath(p), root), Place: at}
 		}
 		u, err := url.Parse(href)
 		if err != nil {
 			return Link{}
 		}
-		p := u.Path
 		at, _ := parseLineFragment(u.Fragment)
-		return Link{Kind: LinkFile, Path: relativeTo(p, root), Place: at}
+		return Link{Kind: LinkFile, Path: relativeTo(fileURLPath(u.Path), root), Place: at}
 	}
 	if hasScheme(href) && !hasWindowsDrive(href) {
 		return Link{Kind: LinkExternal, URL: href}

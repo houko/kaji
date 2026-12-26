@@ -336,8 +336,16 @@ type AppState struct {
 	repositoriesDue  bool
 	repositoriesRead int
 	// MergeMethod is the change request merge method Ship's Merge last used: protocol.MergeMethodSquash, MergeMethodMerge or MergeMethodRebase.
-	MergeMethod       *core.Persisted[string]
-	RevealFilePath    *core.Signal[string] // explorer reveal request, cleared once handled
+	MergeMethod    *core.Persisted[string]
+	RevealFilePath *core.Signal[string] // explorer reveal request, cleared once handled
+	// FavoriteModelKeys are the ModelKeys of the models the user marked, in that order.
+	FavoriteModelKeys *core.Persisted[[]string]
+	// FileCopies is what is on its way from this device into workspaces, or did not get there (see file_copies.go). stopFileCopy ends the ones on their way, and fileCopyTurn lets one at a time through.
+	FileCopies   *core.Signal[[]FileCopy]
+	nextFileCopy uint64
+	stopFileCopy map[uint64]context.CancelFunc
+	fileCopyTurn semaphore
+
 	CheckoutStatus    *core.Signal[*protocol.CheckoutStatus]
 	DiffMode          *core.Signal[protocol.CheckoutDiffMode]
 	DiffUnified       *core.Signal[bool]
@@ -542,6 +550,8 @@ type AppState struct {
 	Mirror *MirrorState
 	// Deploys holds what the Deploy tabs show and the applies under way (deploy.go).
 	Deploys *DeployState
+	// Translations shows replies in the language of the app (see translations.go).
+	Translations *TranslationsState
 
 	// hostAhead is how far the active host's clock is ahead of this device's (see host_clock.go).
 	hostAhead *core.Signal[time.Duration]
@@ -810,6 +820,9 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.FileViewerPrefs = core.NewPersisted(cx, "kaji.fileViewers", map[string]string{}, core.PersistOptions{})
 	s.MergeMethod = core.NewPersisted(cx, "kaji.mergeMethod", protocol.MergeMethodSquash, core.PersistOptions{})
 	s.RevealFilePath = core.NewSignal(cx, "")
+	s.FileCopies = core.NewSignalFunc(cx, []FileCopy(nil), nil)
+	s.fileCopyTurn, s.stopFileCopy = make(semaphore, 1), map[uint64]context.CancelFunc{}
+	s.FavoriteModelKeys = core.NewPersisted(cx, "kaji.favoriteModels", []string(nil), core.PersistOptions{})
 	landing, open := opts.landing(s.NavPref.GetUntracked())
 	s.ActiveNav = core.NewSignal(cx, landing)
 	if open != nil {
@@ -932,6 +945,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.SessionMove = newSessionMoveState(cx, s)
 	s.Mirror = newMirrorState(cx, s)
 	s.Deploys = newDeployState(cx, s)
+	s.Translations = newTranslationsState(cx, s)
 	s.initSessionSplit(cx)
 	s.initLocalUpdate(cx)
 	s.initLocalVoice(cx)

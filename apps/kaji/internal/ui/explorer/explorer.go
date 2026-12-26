@@ -414,6 +414,33 @@ func (v View) Render(cx *core.Scope) core.Node {
 		}
 	}
 
+	added := func(dirs []string) func([]string) {
+		return func(paths []string) {
+			if len(dirs) == 0 {
+				loadDir("")
+			}
+			setExpanded(true, dirs...)
+			if strings.TrimSpace(filterQuery.GetUntracked()) == "" {
+				revealTarget.Set(paths[0])
+			}
+		}
+	}
+	pickFiles := func(dirs ...string) {
+		cx.PickFiles(core.PickFilesOptions{Multiple: true, Title: locales.ExplorerAddFiles(cx)}, func(files []core.File, err error) {
+			if err != nil {
+				app.NotifyError(err.Error())
+				return
+			}
+			if len(files) > 0 {
+				app.AddFiles(lastDir(dirs), files, added(dirs))
+			}
+		})
+	}
+	drop := fileDrop{over: core.NewSignal(cx, dropPlace{}), add: func(uris []string, dirs ...string) {
+		app.ExplorerTab.Set("files")
+		app.DropFiles(lastDir(dirs), uris, added(dirs))
+	}}
+
 	rootStyle := core.Style{
 		Width:      core.Pt(256),
 		FlexShrink: core.NoShrink,
@@ -429,9 +456,13 @@ func (v View) Render(cx *core.Scope) core.Node {
 
 	rootStyle.Animated = motion.Swap(cx, func() { app.ExplorerTab.Get() })
 	motion.Reflow(cx, func() { renamingPath.Get(); creatingKind.Get() })
+	dragEnter, dragLeave, dropFiles := drop.into("")
 	return core.View{
-		TestID: "right-explorer",
-		Style:  rootStyle,
+		TestID:          "right-explorer",
+		Style:           rootStyle,
+		OnFileDragEnter: dragEnter,
+		OnFileDragLeave: dragLeave,
+		OnFileDrop:      dropFiles,
 		StyleFunc: func() core.Style {
 			if v.FullWidth {
 				return core.Style{Background: colors.Surface()}
@@ -513,6 +544,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 
 			// The checkout's changes are the Review pane's; one line counts them and opens it.
 			changesLink(cx, app, v.OnNavigate),
+			fileCopies(cx, app),
+			dropHint(cx, app, drop.over.Get),
 
 			// Body
 			core.Scroll{
@@ -564,6 +597,13 @@ func (v View) Render(cx *core.Scope) core.Node {
 														}
 														startCreate("directory")
 													},
+												},
+												motion.IconButton{
+													TestID:    "btn-explorer-add-files",
+													Icon:      lucide.Upload,
+													Size:      26,
+													LabelFunc: func() string { return locales.ExplorerAddFiles(cx) },
+													OnPress:   func() { pickFiles() },
 												},
 											},
 										},
@@ -670,6 +710,8 @@ func (v View) Render(cx *core.Scope) core.Node {
 															onOpen:       openEntry,
 															onAttach:     attachToChat,
 															onCreate:     startCreate,
+															onAddFiles:   pickFiles,
+															drop:         drop,
 															onDuplicate:  duplicateEntry,
 															onRename: func(e protocol.FileEntry) {
 																renamingPath.Set(e.Path)
@@ -1076,6 +1118,8 @@ type rowDeps struct {
 	onOpen       func(protocol.FileEntry)
 	onAttach     func(protocol.FileEntry)
 	onCreate     func(kind string, dirs ...string)
+	onAddFiles   func(dirs ...string)
+	drop         fileDrop
 	onDuplicate  func(protocol.FileEntry)
 	onRename     func(protocol.FileEntry)
 	onDelete     func(string)
@@ -1124,9 +1168,14 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 	isOpen := core.NewMemo(cx, func() bool { return d.open(e) }).Get
 	isSelected := core.NewMemo(cx, func() bool { return !e.IsDir && app.OpenFilePath.Get() == e.Path }).Get
 	menuOpen := core.NewMemo(cx, func() bool { return d.openMenuPath.Get() == e.Path }).Get
+	takes := core.NewMemo(cx, func() bool { over := d.drop.over.Get(); return e.IsDir && over.on && over.dir == e.Path }).Get
+	dragEnter, dragLeave, dropFiles := d.drop.into(e.Path, dropDirs(e)...)
 	return core.View{
-		Ref:   rowRef,
-		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
+		Ref:             rowRef,
+		Style:           core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
+		OnFileDragEnter: dragEnter,
+		OnFileDragLeave: dragLeave,
+		OnFileDrop:      dropFiles,
 		Children: []core.Node{
 			motion.Button{
 				TestID:  "explorer-file-" + e.Name,
@@ -1143,6 +1192,9 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 					MinWidth:       core.Pt(0),
 				},
 				StyleFunc: func() core.Style {
+					if takes() {
+						return core.Style{Background: ui.Alpha(colors.Accent(), .15), Color: colors.Text()}
+					}
 					if isSelected() {
 						return core.Style{Background: colors.Now().Selection, Color: colors.Text()}
 					}
@@ -1219,6 +1271,15 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 									OnSelect: func() {
 										d.openMenuPath.Set("")
 										d.onCreate("directory", rowDirs(e)...)
+									},
+								},
+								motion.MenuItem{
+									TestID:   "explorer-add-files-in-" + e.Name,
+									TextFunc: func() string { return locales.ExplorerAddFiles(cx) },
+									Icon:     lucide.Upload,
+									OnSelect: func() {
+										d.openMenuPath.Set("")
+										d.onAddFiles(rowDirs(e)...)
 									},
 								},
 								ui.MenuSeparator{},
