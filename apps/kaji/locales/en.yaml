@@ -9028,6 +9028,8 @@ phThreadTokensOf:
   message: "{input} in, {output} out"
 phThreadCost:
   message: "Cost"
+phThreadYourMessages:
+  message: "Your messages"
 phThreadDetails:
   message: "Details"
 phThreadSendNow:

@@ -8883,6 +8883,8 @@ phThreadTokensOf:
   message: "输入 {input}，输出 {output}"
 phThreadCost:
   message: "费用"
+phThreadYourMessages:
+  message: "我的消息"
 phThreadDetails:
   message: "详情"
 phThreadSendNow:

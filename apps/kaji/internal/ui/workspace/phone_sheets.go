@@ -124,6 +124,7 @@ func (t *phoneThread) sheets(cx *core.Scope) core.Node {
 			return phone.Actions(cx, rows...)
 		})}},
 		t.stepsSheet(cx),
+		t.ownSheet(cx),
 		t.besideSheet(cx),
 		sideChatSheet(cx, app),
 		subagentTranscriptDialog(cx, app),

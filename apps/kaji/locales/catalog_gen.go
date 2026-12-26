@@ -5359,6 +5359,7 @@ const (
 	textPhThreadDuration
 	textPhThreadTokens
 	textPhThreadCost
+	textPhThreadYourMessages
 	textPhThreadDetails
 	textPhThreadSendNow
 	textPhThreadWithdraw
@@ -9379,6 +9380,7 @@ var keyOfText = [numTexts]string{
 	"phThreadDuration",
 	"phThreadTokens",
 	"phThreadCost",
+	"phThreadYourMessages",
 	"phThreadDetails",
 	"phThreadSendNow",
 	"phThreadWithdraw",
@@ -13397,6 +13399,7 @@ Model
 Duration
 Tokens
 Cost
+Your messages
 Details
 Send now
 Withdraw
@@ -17415,6 +17418,7 @@ https:// または http:// で始まるアドレスを入力してください
 所要時間
 トークン
 費用
+自分のメッセージ
 詳細
 今すぐ送信
 取り消す
@@ -21433,6 +21437,7 @@ Kaji 运行时，会话需要你就会在此设备上通知。
 用时
 Token
 费用
+我的消息
 详情
 立即发送
 撤回
@@ -83518,6 +83523,13 @@ func PhThreadCost(cx *core.Scope) string { return textFor(cx, textPhThreadCost) 
 
 // PhThreadCost is the package's PhThreadCost in the language of msgs.
 func (msgs Messages) PhThreadCost() string { return msgs.text(textPhThreadCost) }
+
+// PhThreadYourMessages says "Your messages"
+// in the language the app shows under cx.
+func PhThreadYourMessages(cx *core.Scope) string { return textFor(cx, textPhThreadYourMessages) }
+
+// PhThreadYourMessages is the package's PhThreadYourMessages in the language of msgs.
+func (msgs Messages) PhThreadYourMessages() string { return msgs.text(textPhThreadYourMessages) }
 
 // PhThreadDetails says "Details"
 // in the language the app shows under cx.
