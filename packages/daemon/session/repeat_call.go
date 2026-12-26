@@ -4,11 +4,18 @@ package session
 
 import (
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"hash"
+	"math"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -24,7 +31,10 @@ const repeatPause = 30 * time.Second
 type repeatGuard struct {
 	// max is how many identical calls in a row stop the turn; 0 is never.
 	max int
-	// inputs holds the input of running calls: some agents send it only when a call starts.
+	// singleID/singleIn hold a lone in-flight call without allocating the inputs map.
+	singleID string
+	singleIn *protocol.ToolCallDetail
+	// inputs holds the input of running calls when more than one overlaps: some agents send it only when a call starts.
 	inputs map[string]*protocol.ToolCallDetail
 	last   [sha256.Size]byte
 	run    int
@@ -45,8 +55,17 @@ func (g *repeatGuard) input(callID string, d *protocol.ToolCallDetail) {
 	if g.max <= 0 || d == nil || d.Command == "" && len(d.RawInput) == 0 {
 		return
 	}
+	if len(g.inputs) == 0 && (g.singleIn == nil || g.singleID == callID) {
+		g.singleID = callID
+		g.singleIn = d
+		return
+	}
 	if g.inputs == nil {
-		g.inputs = make(map[string]*protocol.ToolCallDetail)
+		g.inputs = make(map[string]*protocol.ToolCallDetail, 4)
+	}
+	if g.singleIn != nil {
+		g.inputs[g.singleID] = g.singleIn
+		g.singleID, g.singleIn = "", nil
 	}
 	g.inputs[callID] = d
 }
@@ -57,8 +76,14 @@ func (g *repeatGuard) finished(callID, tool string, status protocol.ToolCallStat
 		return false
 	}
 	g.ended = now
-	in := g.inputs[callID]
-	delete(g.inputs, callID)
+	var in *protocol.ToolCallDetail
+	if g.singleIn != nil && g.singleID == callID {
+		in = g.singleIn
+		g.singleID, g.singleIn = "", nil
+	} else if len(g.inputs) > 0 {
+		in = g.inputs[callID]
+		delete(g.inputs, callID)
+	}
 	if in == nil || d == nil || d.Output == "" && d.ExitCode == nil {
 		g.run = 0
 		return false
@@ -76,9 +101,149 @@ func isFinished(status protocol.ToolCallStatus) bool {
 	return status == protocol.ToolCallCompleted || status == protocol.ToolCallFailed
 }
 
+var repeatHashPool = sync.Pool{
+	New: func() any { return sha256.New() },
+}
+
+func hashStr(h hash.Hash, hdr *[16]byte, s string) {
+	hdr[0] = 'S'
+	binary.LittleEndian.PutUint64(hdr[1:9], uint64(len(s)))
+	_, _ = h.Write(hdr[:9])
+	if len(s) > 0 {
+		_, _ = h.Write(unsafe.Slice(unsafe.StringData(s), len(s)))
+	}
+}
+
+func hashAny(h hash.Hash, hdr *[16]byte, v any) {
+	switch x := v.(type) {
+	case nil:
+		hdr[0] = '0'
+		_, _ = h.Write(hdr[:1])
+	case bool:
+		hdr[0] = 'B'
+		if x {
+			hdr[1] = 1
+		} else {
+			hdr[1] = 0
+		}
+		_, _ = h.Write(hdr[:2])
+	case string:
+		hashStr(h, hdr, x)
+	case int:
+		hdr[0] = 'N'
+		binary.LittleEndian.PutUint64(hdr[1:9], math.Float64bits(float64(x)))
+		_, _ = h.Write(hdr[:9])
+	case int64:
+		hdr[0] = 'N'
+		binary.LittleEndian.PutUint64(hdr[1:9], math.Float64bits(float64(x)))
+		_, _ = h.Write(hdr[:9])
+	case uint64:
+		hdr[0] = 'N'
+		binary.LittleEndian.PutUint64(hdr[1:9], math.Float64bits(float64(x)))
+		_, _ = h.Write(hdr[:9])
+	case float64:
+		hdr[0] = 'N'
+		binary.LittleEndian.PutUint64(hdr[1:9], math.Float64bits(x))
+		_, _ = h.Write(hdr[:9])
+	case json.Number:
+		hdr[0] = 'J'
+		binary.LittleEndian.PutUint64(hdr[1:9], uint64(len(x)))
+		_, _ = h.Write(hdr[:9])
+		if len(x) > 0 {
+			s := string(x)
+			_, _ = h.Write(unsafe.Slice(unsafe.StringData(s), len(s)))
+		}
+	case []any:
+		hdr[0] = 'A'
+		binary.LittleEndian.PutUint64(hdr[1:9], uint64(len(x)))
+		_, _ = h.Write(hdr[:9])
+		for _, elem := range x {
+			hashAny(h, hdr, elem)
+		}
+	case map[string]any:
+		n := len(x)
+		hdr[0] = 'M'
+		binary.LittleEndian.PutUint64(hdr[1:9], uint64(n))
+		_, _ = h.Write(hdr[:9])
+		switch n {
+		case 0:
+		case 1:
+			for k, val := range x {
+				hashStr(h, hdr, k)
+				hashAny(h, hdr, val)
+			}
+		case 2:
+			var k0, k1 string
+			var v0, v1 any
+			first := true
+			for k, val := range x {
+				if first {
+					k0, v0, first = k, val, false
+				} else {
+					k1, v1 = k, val
+				}
+			}
+			if k0 > k1 {
+				k0, k1 = k1, k0
+				v0, v1 = v1, v0
+			}
+			hashStr(h, hdr, k0)
+			hashAny(h, hdr, v0)
+			hashStr(h, hdr, k1)
+			hashAny(h, hdr, v1)
+		default:
+			var keyBuf [16]string
+			var keys []string
+			if n <= len(keyBuf) {
+				keys = keyBuf[:0]
+			} else {
+				keys = make([]string, 0, n)
+			}
+			for k := range x {
+				keys = append(keys, k)
+			}
+			slices.Sort(keys)
+			for _, k := range keys {
+				hashStr(h, hdr, k)
+				hashAny(h, hdr, x[k])
+			}
+		}
+	default:
+		hdr[0] = 'X'
+		b, _ := json.Marshal(v)
+		binary.LittleEndian.PutUint64(hdr[1:9], uint64(len(b)))
+		_, _ = h.Write(hdr[:9])
+		_, _ = h.Write(b)
+	}
+}
+
 func callKey(tool string, status protocol.ToolCallStatus, in, out *protocol.ToolCallDetail) [sha256.Size]byte {
-	b, _ := json.Marshal([]any{tool, status, in.Command, in.Cwd, in.RawInput, out.ExitCode, out.Output})
-	return sha256.Sum256(b)
+	h := repeatHashPool.Get().(hash.Hash)
+	h.Reset()
+	var hdr [16]byte
+	hashStr(h, &hdr, tool)
+	hashStr(h, &hdr, string(status))
+	hashStr(h, &hdr, in.Command)
+	hashStr(h, &hdr, in.Cwd)
+	if len(in.RawInput) == 0 {
+		hdr[0] = '0'
+		_, _ = h.Write(hdr[:1])
+	} else {
+		hashAny(h, &hdr, in.RawInput)
+	}
+	if out.ExitCode == nil {
+		hdr[0] = 0
+		_, _ = h.Write(hdr[:1])
+	} else {
+		hdr[0] = 1
+		binary.LittleEndian.PutUint64(hdr[1:9], uint64(int64(*out.ExitCode)))
+		_, _ = h.Write(hdr[:9])
+	}
+	hashStr(h, &hdr, out.Output)
+	var sum [sha256.Size]byte
+	h.Sum(sum[:0])
+	repeatHashPool.Put(h)
+	return sum
 }
 
 // repeatableWords mark tools whose calls may well repeat: they wait for something, look whether it changed, or act on a page, a screen or a terminal, whose picture is not part of the result Kaji sees.
@@ -93,15 +258,85 @@ func waitsOrActs(tool string, in *protocol.ToolCallDetail) bool {
 		return true
 	}
 	// A name with spaces is a title that quotes the call's input.
-	if strings.ContainsFunc(tool, unicode.IsSpace) {
-		return false
-	}
-	for _, w := range nameWords(tool) {
-		if repeatableWords[w] {
-			return true
+	return hasRepeatableWord(tool)
+}
+
+// hasRepeatableWord scans camelCase and punctuation-delimited words of tool without allocating,
+// returning false if tool contains any whitespace.
+func hasRepeatableWord(tool string) bool {
+	var buf [32]byte
+	n := 0
+	overflow := false
+	prevLower := false
+	matched := false
+	for i := 0; i < len(tool); {
+		b := tool[i]
+		if b < utf8.RuneSelf {
+			if b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\v' || b == '\f' {
+				return false
+			}
+			isUpper := b >= 'A' && b <= 'Z'
+			isLower := b >= 'a' && b <= 'z'
+			isDigit := b >= '0' && b <= '9'
+			switch {
+			case !isUpper && !isLower && !isDigit:
+				if !matched && n > 0 && !overflow && repeatableWords[string(buf[:n])] {
+					matched = true
+				}
+				n, overflow = 0, false
+				prevLower = false
+			case isUpper && prevLower:
+				if !matched && n > 0 && !overflow && repeatableWords[string(buf[:n])] {
+					matched = true
+				}
+				buf[0] = b + ('a' - 'A')
+				n, overflow = 1, false
+				prevLower = false
+			default:
+				if !matched && !overflow {
+					if n < len(buf) {
+						if isUpper {
+							buf[n] = b + ('a' - 'A')
+						} else {
+							buf[n] = b
+						}
+						n++
+					} else {
+						overflow = true
+					}
+				}
+				prevLower = isLower
+			}
+			i++
+			continue
 		}
+		r, sz := utf8.DecodeRuneInString(tool[i:])
+		if unicode.IsSpace(r) {
+			return false
+		}
+		switch {
+		case !unicode.IsLetter(r) && !unicode.IsDigit(r):
+			if !matched && n > 0 && !overflow && repeatableWords[string(buf[:n])] {
+				matched = true
+			}
+			n, overflow = 0, false
+			prevLower = false
+		case unicode.IsUpper(r) && prevLower:
+			if !matched && n > 0 && !overflow && repeatableWords[string(buf[:n])] {
+				matched = true
+			}
+			n, overflow = 0, true
+			prevLower = false
+		default:
+			overflow = true
+			prevLower = unicode.IsLower(r)
+		}
+		i += sz
 	}
-	return false
+	if !matched && n > 0 && !overflow && repeatableWords[string(buf[:n])] {
+		return true
+	}
+	return matched
 }
 
 // nameWords splits a tool name such as mcp__kaji__get_session_status or BashOutput into lower-case words.

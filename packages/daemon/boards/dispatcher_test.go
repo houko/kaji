@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -30,6 +31,7 @@ type recordingOps struct {
 	sessions  map[string]protocol.SessionSnapshot
 	replies   map[string]string
 	st        *store.Store
+	project   fakeProject
 }
 
 func (o *recordingOps) ProjectExists(string) bool { return true }
@@ -74,6 +76,10 @@ func (o *recordingOps) ArchiveWorkspace(id string) error {
 	defer o.mu.Unlock()
 	o.archived = append(o.archived, id)
 	return nil
+}
+
+func (o *recordingOps) IssuePrompt(_ context.Context, _ protocol.Board, issue protocol.ForgeIssue) string {
+	return "Resolve: " + issue.Title + "\n\n" + issue.Body
 }
 
 func (o *recordingOps) MirrorWorkspaceStatus(workspaceID, _ string, status protocol.WorkspaceBoardStatus) {
@@ -427,5 +433,73 @@ func TestSortCardsParityAndStability(t *testing.T) {
 	SortCards(one)
 	if one[0].ID != "only" {
 		t.Fatalf("single card mutated: %+v", one)
+	}
+}
+
+// An issue is one card of its project, however often, from wherever and to whichever board it is added.
+func TestDispatcherIssueCard(t *testing.T) {
+	d, _, b := newTestDispatcher(t)
+	ctx := context.Background()
+	issue := protocol.ForgeIssue{Provider: "github", Number: 12, Title: "Checkout crashes", Body: "Open an empty cart.", URL: "https://github.com/acme/shop/issues/12"}
+	card, err := d.AddIssueCard(ctx, protocol.BoardCard{BoardID: b.ID, Provider: "codex"}, issue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if card.Title != "Checkout crashes" || card.Prompt != "Resolve: Checkout crashes\n\nOpen an empty cart." || card.Status != protocol.BoardTodo || card.Provider != "codex" || card.Issue == nil || card.Issue.Ref() != "#12" || card.Issue.URL != issue.URL {
+		t.Fatalf("card: %+v, issue %+v", card, card.Issue)
+	}
+
+	card.Title, card.Issue = "Checkout crashes on an empty cart", nil
+	if card, err = d.UpsertCard(card); err != nil || card.Issue == nil {
+		t.Fatalf("an edited card lost its issue: %+v %v", card, err)
+	}
+	if card, err = d.MoveCard(protocol.BoardCardMoveRequest{CardID: card.ID, Status: protocol.BoardDone}); err != nil {
+		t.Fatal(err)
+	}
+	other, err := d.UpsertBoard(protocol.Board{ProjectID: "proj-1", Name: "Later"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			again, err := d.AddIssueCard(ctx, protocol.BoardCard{BoardID: other.ID}, issue)
+			if err != nil || again.ID != card.ID || again.Status != protocol.BoardDone || again.Title != card.Title {
+				t.Errorf("added again: %+v %v", again, err)
+			}
+		})
+	}
+	wg.Wait()
+	if n := statuses(t, d, other.ID); len(n) != 0 {
+		t.Fatalf("the other board got %v", n)
+	}
+
+	issue.URL = "https://github.com/acme/docs/issues/12"
+	var ids [4]string
+	for i := range ids {
+		wg.Go(func() {
+			c, err := d.AddIssueCard(ctx, protocol.BoardCard{BoardID: other.ID, Title: "Typo", Prompt: "Fix the typo"}, issue)
+			if err != nil || c.Title != "Typo" || c.Prompt != "Fix the typo" {
+				t.Errorf("issue of another repository: %+v %v", c, err)
+			}
+			ids[i] = c.ID
+		})
+	}
+	wg.Wait()
+	if n := statuses(t, d, other.ID); n[protocol.BoardTodo] != 1 || slices.ContainsFunc(ids[:], func(id string) bool { return id != ids[0] }) {
+		t.Fatalf("four adds at once made %v, answers %v", n, ids)
+	}
+
+	issue.Number, issue.URL, issue.Body = 13, "https://github.com/acme/shop/issues/13", strings.Repeat("é", 2*protocol.MaxBoardCardPromptRunes)
+	long, err := d.AddIssueCard(ctx, protocol.BoardCard{BoardID: b.ID}, issue)
+	if err != nil || !strings.HasSuffix(long.Prompt, "[Shortened. Read the whole issue: "+issue.URL+"]") {
+		t.Fatalf("a long issue: %d characters, %v", len([]rune(long.Prompt)), err)
+	}
+
+	if _, err := d.AddIssueCard(ctx, protocol.BoardCard{BoardID: b.ID}, protocol.ForgeIssue{Title: "Nameless"}); err == nil {
+		t.Fatal("an issue without a number or a key was added")
+	}
+	if c, err := d.UpsertCard(protocol.BoardCard{BoardID: b.ID, Title: "Plain", Issue: card.Issue}); err != nil || c.Issue != nil {
+		t.Fatalf("a plain card claims an issue: %+v %v", c, err)
 	}
 }

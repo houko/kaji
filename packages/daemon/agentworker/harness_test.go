@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -433,5 +434,29 @@ func TestLostSessionGoesOnInTheWorker(t *testing.T) {
 	}
 	if after := f.workers(); len(before) != 1 || !slices.Equal(before, after) {
 		t.Fatalf("the turn must stay in the session's worker: %v then %v", before, after)
+	}
+}
+
+// A worker that ends gives Claude Code the time to end its background shells, which nobody else can find once it is gone.
+func TestEndingWorkerLetsClaudeCleanUp(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.release("slow-exit")
+	f.await(f.session("hello"), "the first answer", idle)
+	workers := f.workers()
+	if len(workers) != 1 {
+		t.Fatalf("workers: %v", workers)
+	}
+	if err := syscall.Kill(workers[0], syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	for range 500 {
+		if len(f.workers()) == 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, err := os.Stat(filepath.Join(f.cwd, "cleaned-up")); err != nil {
+		t.Fatal("the worker was gone before Claude Code had cleaned up")
 	}
 }

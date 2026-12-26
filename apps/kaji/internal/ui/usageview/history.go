@@ -67,7 +67,7 @@ func History(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 28}, Children: []core.Node{
 						historyFigure("tokens", colors, func() string { return locales.UsageHistoryTokens(cx) }, func() string { return CompactTokens(total.Get().Tokens()) }),
 						historyFigure("cached", colors, func() string { return locales.UsageHistoryCached(cx) }, func() string { return CompactTokens(total.Get().CachedInputTokens) }),
-						historyFigure("spend", colors, func() string { return locales.UsageHistorySpend(cx) }, func() string { return historySpend(total.Get().CostUSD) }),
+						historyFigure("spend", colors, func() string { return locales.UsageHistorySpend(cx) }, func() string { return Spend(total.Get().CostUSD) }),
 						historyFigure("turns", colors, func() string { return locales.UsageHistoryTurns(cx) }, func() string { return i18n.FormatInteger(i18n.Language(cx), float64(total.Get().Turns)) }),
 					}},
 					historyChart(cx, h),
@@ -107,10 +107,31 @@ func historyFigure(id string, colors ui.Colors, label, value func() string) core
 
 // historyBar is one day of the chart.
 type historyBar struct {
-	Start time.Time
+	Start   time.Time
+	dateKey string
 	protocol.UsageTotal
 	// Share is the day's part of the highest day.
 	Share float32
+}
+
+// appendDateOnly appends YYYY-MM-DD without time.Format layout parsing.
+func appendDateOnly(b []byte, t time.Time) []byte {
+	y, m, d := t.Date()
+	if y >= 0 && y < 10000 {
+		b = append(b,
+			byte('0'+(y/1000)%10),
+			byte('0'+(y/100)%10),
+			byte('0'+(y/10)%10),
+			byte('0'+y%10),
+		)
+	} else {
+		b = strconv.AppendInt(b, int64(y), 10)
+	}
+	return append(b, '-',
+		byte('0'+int(m)/10), byte('0'+int(m)%10),
+		'-',
+		byte('0'+d/10), byte('0'+d%10),
+	)
 }
 
 // historyBars sums the view's rows per day, days without a turn included.
@@ -118,21 +139,120 @@ func historyBars(v *state.UsageHistoryView) []historyBar {
 	if v == nil {
 		return nil
 	}
-	bars := make([]historyBar, len(v.Starts))
-	index := make(map[int64]int, len(bars))
-	for i, at := range v.Starts {
-		bars[i].Start = at
-		index[at.Unix()] = i
+	n := len(v.Starts)
+	bars := make([]historyBar, n)
+	if n == 0 {
+		return bars
 	}
-	var top int64
-	for _, r := range v.History.Rows {
-		if i, ok := index[r.Start.Unix()]; ok {
-			bars[i].Add(r)
-			top = max(top, bars[i].Tokens())
+
+	var stackUnix [96]int64
+	var startsUnix []int64
+	if n <= len(stackUnix) {
+		startsUnix = stackUnix[:n]
+	} else {
+		startsUnix = make([]int64, n)
+	}
+	// Pack all YYYY-MM-DD date keys into one string backing allocation instead of n separate strings.
+	var stackDates [96 * 10]byte
+	var dateBuf []byte
+	if n <= 96 {
+		dateBuf = stackDates[:0]
+	} else {
+		dateBuf = make([]byte, 0, n*10)
+	}
+	var stackOffsets [96 + 1]int
+	var dateOff []int
+	if n <= 96 {
+		dateOff = stackOffsets[:n+1]
+	} else {
+		dateOff = make([]int, n+1)
+	}
+	sorted := true
+	for i, at := range v.Starts {
+		u := at.Unix()
+		startsUnix[i] = u
+		bars[i].Start = at
+		dateOff[i] = len(dateBuf)
+		dateBuf = appendDateOnly(dateBuf, at)
+		if i > 0 && u <= startsUnix[i-1] {
+			sorted = false
 		}
 	}
+	dateOff[n] = len(dateBuf)
+	allDates := string(dateBuf)
 	for i := range bars {
-		bars[i].Share = float32(bars[i].Tokens()) / float32(max(top, 1))
+		bars[i].dateKey = allDates[dateOff[i]:dateOff[i+1]]
+	}
+
+	var top int64
+	if sorted {
+		firstUnix, lastDayUnix := startsUnix[0], startsUnix[n-1]
+		lastUnix := int64(0)
+		lastIdx := -1
+		for _, r := range v.History.Rows {
+			u := r.Start.Unix()
+			if u < firstUnix || u > lastDayUnix {
+				continue
+			}
+			idx := -1
+			if lastIdx >= 0 {
+				if u == lastUnix {
+					idx = lastIdx
+				} else if lastIdx+1 < n && startsUnix[lastIdx+1] == u {
+					idx = lastIdx + 1
+				} else if lastIdx > 0 && startsUnix[lastIdx-1] == u {
+					idx = lastIdx - 1
+				}
+			}
+			if idx < 0 {
+				// Direct day-offset estimate handles 24h days in O(1) and DST 23h/25h days in ±1 check.
+				est := int((u - firstUnix) / 86400)
+				if est >= 0 && est < n && startsUnix[est] == u {
+					idx = est
+				} else if est+1 >= 0 && est+1 < n && startsUnix[est+1] == u {
+					idx = est + 1
+				} else if est-1 >= 0 && est-1 < n && startsUnix[est-1] == u {
+					idx = est - 1
+				} else {
+					lo, hi := 0, n
+					for lo < hi {
+						mid := int(uint(lo+hi) >> 1)
+						if startsUnix[mid] < u {
+							lo = mid + 1
+						} else {
+							hi = mid
+						}
+					}
+					if lo < n && startsUnix[lo] == u {
+						idx = lo
+					}
+				}
+			}
+			if idx >= 0 {
+				lastUnix, lastIdx = u, idx
+				bars[idx].Add(r)
+				if tok := bars[idx].Tokens(); tok > top {
+					top = tok
+				}
+			}
+		}
+	} else {
+		index := make(map[int64]int, n)
+		for i, u := range startsUnix {
+			index[u] = i
+		}
+		for _, r := range v.History.Rows {
+			if i, ok := index[r.Start.Unix()]; ok {
+				bars[i].Add(r)
+				if tok := bars[i].Tokens(); tok > top {
+					top = tok
+				}
+			}
+		}
+	}
+	invTop := float32(1) / float32(max(top, 1))
+	for i := range bars {
+		bars[i].Share = float32(bars[i].Tokens()) * invTop
 	}
 	return bars
 }
@@ -143,7 +263,9 @@ func historyChart(cx *core.Scope, h *state.UsageHistoryState) core.Node {
 	top := func() string {
 		var n int64
 		for _, b := range bars.Get() {
-			n = max(n, b.Tokens())
+			if tok := b.Tokens(); tok > n {
+				n = tok
+			}
 		}
 		return CompactTokens(n)
 	}
@@ -167,8 +289,8 @@ func historyChart(cx *core.Scope, h *state.UsageHistoryState) core.Node {
 				return core.Style{BorderColors: core.EdgeColors{Top: colors.Line(), Bottom: colors.Border()}}
 			},
 			Children: []core.Node{
-				core.Each(bars.Get, func(b historyBar) string { return b.Start.Format(time.DateOnly) }, func(cx *core.Scope, bar func() historyBar, _ func() int) core.Node {
-					id := bar().Start.Format(time.DateOnly)
+				core.Each(bars.Get, func(b historyBar) string { return b.dateKey }, func(cx *core.Scope, bar func() historyBar, _ func() int) core.Node {
+					id := bar().dateKey
 					say := func() string { return historyBarText(cx, bar()) }
 					return ui.Tooltip{TestID: "usage-history-tip-" + id, TextFunc: say, Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Trigger: core.View{
 						TestID: "usage-history-day-" + id, Role: core.RoleImage, LabelFunc: say,
@@ -199,27 +321,71 @@ func historyChart(cx *core.Scope, h *state.UsageHistoryState) core.Node {
 
 // historyBarText is what a day's bar says to the pointer and to a screen reader.
 func historyBarText(cx *core.Scope, b historyBar) string {
-	parts := []string{historyDay(cx, b.Start), CompactTokens(b.Tokens()) + " " + locales.UsageHistoryTokens(cx)}
+	var out strings.Builder
+	out.Grow(48)
+	out.WriteString(historyDay(cx, b.Start))
+	out.WriteString(" · ")
+	out.WriteString(CompactTokens(b.Tokens()))
+	out.WriteByte(' ')
+	out.WriteString(locales.UsageHistoryTokens(cx))
 	if b.CostUSD > 0 {
-		parts = append(parts, historySpend(b.CostUSD))
+		out.WriteString(" · ")
+		out.WriteString(Spend(b.CostUSD))
 	}
-	return strings.Join(parts, " · ")
+	return out.String()
+}
+
+type historyModelPair struct {
+	provider string
+	model    string
+}
+
+// historyTotals aggregates v's rows by model or project and sorts them by descending tokens then cost.
+// Model grouping uses a struct key to avoid concatenating Provider+"\x00"+Model on every input row.
+func historyTotals(v *state.UsageHistoryView, by string) []protocol.UsageTotal {
+	if v == nil {
+		return nil
+	}
+	rows := v.History.Rows
+	if len(rows) == 0 {
+		return []protocol.UsageTotal{}
+	}
+	var totals []protocol.UsageTotal
+	if by == state.UsageByProject {
+		totals = make([]protocol.UsageTotal, 0, 8)
+		index := make(map[string]int, 8)
+		for _, r := range rows {
+			k := historyProjectKey(r)
+			i, ok := index[k]
+			if !ok {
+				i = len(totals)
+				index[k] = i
+				totals = append(totals, protocol.UsageTotal{Key: k})
+			}
+			totals[i].Add(r)
+		}
+	} else {
+		totals = make([]protocol.UsageTotal, 0, 8)
+		index := make(map[historyModelPair]int, 8)
+		for _, r := range rows {
+			pair := historyModelPair{provider: r.Provider, model: r.Model}
+			i, ok := index[pair]
+			if !ok {
+				i = len(totals)
+				index[pair] = i
+				totals = append(totals, protocol.UsageTotal{Key: r.Provider + "\x00" + r.Model})
+			}
+			totals[i].Add(r)
+		}
+	}
+	protocol.SortUsageTotals(totals)
+	return totals
 }
 
 func historyTable(cx *core.Scope, app *state.AppState, h *state.UsageHistoryState) core.Node {
 	colors := ui.ColorsOf(cx)
 	rows := core.NewMemoFunc(cx, func() []protocol.UsageTotal {
-		v := h.View.Get()
-		if v == nil {
-			return nil
-		}
-		key := historyModelKey
-		if h.By.Get() == state.UsageByProject {
-			key = historyProjectKey
-		}
-		totals := v.History.Totals(key)
-		protocol.SortUsageTotals(totals)
-		return totals
+		return historyTotals(h.View.Get(), h.By.Get())
 	}, nil)
 	number := func(value func() string, color func() core.Color) core.Node {
 		return core.View{Style: core.Style{Width: core.Pt(historyColumnWidth), AlignItems: core.AlignEnd, FlexShrink: core.NoShrink}, Children: []core.Node{theme.Textf(value, 12.5, ui.Regular, color)}}
@@ -263,7 +429,7 @@ func historyTable(cx *core.Scope, app *state.AppState, h *state.UsageHistoryStat
 					}},
 					number(func() string { return CompactTokens(row().Tokens()) }, colors.Text),
 					number(func() string { return CompactTokens(row().OutputTokens) }, colors.Text),
-					number(func() string { return historySpend(row().CostUSD) }, colors.Text),
+					number(func() string { return Spend(row().CostUSD) }, colors.Text),
 					number(func() string { return i18n.FormatInteger(i18n.Language(cx), float64(row().Turns)) }, colors.Text),
 				},
 			}
@@ -279,27 +445,42 @@ func historyDay(cx *core.Scope, at time.Time) string {
 	return i18n.FormatDate(i18n.Language(cx), at, i18n.DateOptions{Skeleton: "MMMd"})
 }
 
-// historySpend is a dash for agents that report no cost.
-func historySpend(usd float64) string {
+// Spend writes a cost in cents, and a dash for agents that report none.
+func Spend(usd float64) string {
 	if usd == 0 {
 		return "–"
 	}
-	return "$" + strconv.FormatFloat(usd, 'f', 2, 64)
+	if usd < .005 {
+		return "<$0.01"
+	}
+	var buf [32]byte
+	buf[0] = '$'
+	b := strconv.AppendFloat(buf[:1], usd, 'f', 2, 64)
+	return string(b)
 }
 
 // CompactTokens writes a token count in three digits or so: 940, 12.4k, 3.1M.
 func CompactTokens(n int64) string {
-	for _, u := range []struct {
-		size float64
-		name string
-	}{{1e9, "B"}, {1e6, "M"}, {1e3, "k"}} {
-		// Half a step below the unit rounds up to it.
-		if v := float64(n) / u.size; v >= .9995 {
-			if v >= 99.95 {
-				return strconv.FormatFloat(v, 'f', 0, 64) + u.name
-			}
-			return strconv.FormatFloat(v, 'f', 1, 64) + u.name
-		}
+	var (
+		v      float64
+		suffix byte
+	)
+	switch {
+	case n < 1000:
+		return strconv.FormatInt(n, 10)
+	case n < 999_500:
+		v, suffix = float64(n)/1e3, 'k'
+	case n < 999_500_000:
+		v, suffix = float64(n)/1e6, 'M'
+	default:
+		v, suffix = float64(n)/1e9, 'B'
 	}
-	return strconv.FormatInt(n, 10)
+	prec := 1
+	if v >= 99.95 {
+		prec = 0
+	}
+	var buf [24]byte
+	b := strconv.AppendFloat(buf[:0], v, 'f', prec, 64)
+	b = append(b, suffix)
+	return string(b)
 }

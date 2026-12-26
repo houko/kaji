@@ -6,7 +6,10 @@ package placement
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"maps"
 	"math"
+	"runtime"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -15,12 +18,14 @@ import (
 )
 
 const (
-	// cpuSmoothing is the time constant of the CPU reading: a burst of a few seconds must not turn work away.
-	cpuSmoothing = 10 * time.Second
+	// cpuSmoothing is the time constant of the CPU reading: a burst, such as a short build or test run, must not turn work away.
+	cpuSmoothing = 20 * time.Second
 	// cpuMaxGap is how old the previous CPU reading may be to still count.
 	cpuMaxGap = time.Minute
 	// reopenPercent is how far CPU or memory must fall below its cap before a machine that reached it accepts work again.
 	reopenPercent = 10
+	// reopenShare takes the place of reopenPercent for a cap so low that nothing is that far below it.
+	reopenShare = 0.5
 	// reopenDisk is the same for the free disk space, as a factor of the minimum.
 	reopenDisk = 1.2
 	// reservationTTL ends a reservation nobody used, for example because the host that asked for it went away.
@@ -57,6 +62,9 @@ type Gauge struct {
 	resPrefix [17]byte
 	resInit   bool
 	resSeq    uint64
+	// labels and taints are what every load reports. They are built again only when the config has other ones, and never changed afterwards, as the loads that were handed out share them.
+	labels, configured map[string]string
+	taints             []string
 }
 
 func NewGauge() *Gauge {
@@ -139,9 +147,23 @@ func (g *Gauge) pruneExpiredLocked(now time.Time) {
 	g.earliest = nextEarliest
 }
 
+// hostLabelsLocked is the labels every host has with the configured ones on top, and the taints, both apart from the config's own memory.
+func (g *Gauge) hostLabelsLocked(cfg protocol.PlacementConfig) (map[string]string, []string) {
+	if g.labels == nil || !maps.Equal(g.configured, cfg.Labels) {
+		g.configured = maps.Clone(cfg.Labels)
+		g.labels = map[string]string{protocol.HostLabelOS: runtime.GOOS, protocol.HostLabelArch: runtime.GOARCH}
+		maps.Copy(g.labels, cfg.Labels)
+	}
+	if !slices.Equal(g.taints, cfg.Taints) {
+		g.taints = slices.Clone(cfg.Taints)
+	}
+	return g.labels, g.taints
+}
+
 func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Time) protocol.HostLoad {
 	g.pruneExpiredLocked(now)
 	caps := cfg.Effective(r.Cores, r.MemoryTotal)
+	caps.Labels, caps.Taints = g.hostLabelsLocked(cfg)
 	l := protocol.HostLoad{
 		Cores:         r.Cores,
 		MemoryPercent: r.MemoryPercent,
@@ -170,7 +192,8 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 		if s := v / limit; s > l.Score {
 			l.Score = s
 		}
-		cpu = updateClosed(&g.closedCPU, v >= limit, v <= float64(caps.MaxCPUPercent-reopenPercent))
+		// A smoothed reading only approaches 100, so it is rounded for a cap of 100 to be reached.
+		cpu = updateClosed(&g.closedCPU, math.Round(v) >= limit, v <= reopenAt(limit))
 	}
 
 	memory := false
@@ -182,7 +205,7 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 		if s := v / limit; s > l.Score {
 			l.Score = s
 		}
-		memory = updateClosed(&g.closedMemory, v >= limit, v <= float64(caps.MaxMemoryPercent-reopenPercent))
+		memory = updateClosed(&g.closedMemory, v >= limit, v <= reopenAt(limit))
 	}
 
 	disk := false
@@ -209,6 +232,9 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 	l.Accepting = l.Reason == ""
 	return l
 }
+
+// reopenAt is the reading at which a machine that reached limit accepts work again.
+func reopenAt(limit float64) float64 { return max(limit-reopenPercent, limit*reopenShare) }
 
 // updateClosed remembers that a cap was reached until it is clear again, and reports whether it holds work back.
 func updateClosed(closed *bool, reached, clear bool) bool {

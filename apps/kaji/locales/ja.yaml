@@ -80,6 +80,12 @@ hostAdd:
   message: ホストを追加
 hostPair:
   message: デバイスをペアリング
+hostRemoveTitle:
+  message: "{name} を削除しますか？"
+hostRemoveText:
+  message: "Kaji は引き続きそこで動作します。あとで追加し直せます。"
+hostRemovePairedText:
+  message: "Kaji は引き続きそこで動作します。再び接続するには、もう一度ペアリングが必要です。"
 hostRemove:
   message: ホストを削除
 machineLoad:
@@ -658,6 +664,8 @@ diffReviewSessionChecksSkipped:
   message: 読み込めないリポジトリのチェックがあります
 reviewNeedsSession:
   message: 変更をレビューするセッションを選択してください
+reviewNeedsWorkspace:
+  message: "セッションによるレビューは、専用のワークスペースで使えます。"
 reviewAttached:
   message: 実行中のレビューに追加しました
 reviewRunning:
@@ -870,6 +878,16 @@ settingsInterfaceSize:
   message: インターフェースサイズ
 settingsCodeSize:
   message: コードサイズ
+settingsCodeFont:
+  message: コードフォント
+settingsChatWidth:
+  message: チャットの幅
+settingsChatWidthStandard:
+  message: 標準
+settingsChatWidthWide:
+  message: 広い
+settingsChatWidthFull:
+  message: 全幅
 terminalFont:
   message: "ターミナルのフォント"
 terminalFontSystem:
@@ -904,6 +922,10 @@ terminalImportFailed:
   message: "{app} から読み込めませんでした: {error}"
 settingsShowWorkspaceTabs:
   message: "ワークスペースのタブ"
+settingsTranslateReplies:
+  message: "返信を翻訳"
+settingsTranslateRepliesDetail:
+  message: "ターンを締めくくる返信をアプリの言語で表示します。原文はボタン一つで表示できます。翻訳ごとにメタデータ生成のモデルを使います。"
 settingsEnterToSend:
   message: Enter で送信
 settingsEnterToSendDetail:
@@ -1020,6 +1042,26 @@ hostConnect:
   message: 接続
 hostPairSubtitle:
   message: モバイル端末用の QR コードと E2EE ペアリングリンクを表示
+folderRepositories:
+  message: "{count, plural, other {リポジトリ # 件}}"
+folderRepositoriesIncomplete:
+  message: フォルダーが大きいため、ほかにもリポジトリがある可能性があります。
+folderRepositoryChanged:
+  message: "{count, plural, other {変更ファイル # 件}}"
+folderRepositoryAhead:
+  message: "{count, plural, other {未プッシュのコミット # 件}}"
+folderRepositoryBehind:
+  message: "{count, plural, other {未プルのコミット # 件}}"
+folderRepositoryGone:
+  message: "リポジトリ {name} はこのフォルダーにありません。"
+folderRepositoriesAll:
+  message: "すべてのリポジトリ"
+folderRepositoryLimits:
+  message: "シップ、コミットの整理、ベースブランチの変更、リポジトリビューは、専用のワークスペースで使えます。"
+folderRepositoryLimitsPhone:
+  message: "シップ、整理、ベース変更はここでは使えません。"
+folderRepositoryOpen:
+  message: "ワークスペースとして開く"
 gitNewBranch:
   message: 新しいブランチ
 actionDelete:
@@ -1042,6 +1084,8 @@ settingsAllOff:
   message: "すべてオフ"
 settingsEnabledCount:
   message: "{count} 件有効"
+settingsHostReading:
+  message: "このホストの設定を読み込んでいます"
 settingsGroupSessions:
   message: セッション
 settingsGroupCode:
@@ -1268,6 +1312,10 @@ voiceModeToggle:
   message: 双方向音声モード（自動送信と応答の読み上げ）
 voiceServerSTTToggle:
   message: マイク＋サーバー Whisper STT を優先
+voiceSpeechToText:
+  message: "文字起こし"
+voiceTextToSpeech:
+  message: "読み上げ"
 voiceTestTTS:
   message: 読み上げテスト
 voiceStopAudio:
@@ -1336,6 +1384,12 @@ searchChatsWarnInvalid:
   message: "{token} は有効な絞り込み条件ではないため無視します"
 searchChatsWarnCommit:
   message: "commit: にはコミットトレーラーが必要なため、まだ何も絞り込みません"
+sessionFilesTitle:
+  message: "このセッションのファイル"
+sessionFilesNone:
+  message: "このセッションはまだファイルを変更していません。"
+sessionFilesOlder:
+  message: "最後に変更された {count} 件のファイルだけを表示しています。"
 contentSearchTitle:
   message: ファイル内を検索
 contentSearchPlaceholder:
@@ -1452,6 +1506,8 @@ paletteSnooze:
   message: "スヌーズ…"
 paletteNothingToRewind:
   message: "巻き戻せるプロンプトがありません"
+chatMessageGone:
+  message: "このメッセージはもう会話にありません"
 chatNothingToExport:
   message: "書き出せる会話がありません"
 composerFreshConversation:
@@ -2411,6 +2467,8 @@ cleanupReasonScheduleRun:
   message: 完了したスケジュール実行
 cleanupReasonArenaLane:
   message: 完了したアリーナのレーン
+cleanupReasonSwarmWorker:
+  message: 完了したスウォームのワーカー
 cleanupReasonManual:
   message: 手動で選択
 cleanupKeepNotRemovable:
@@ -2517,6 +2575,8 @@ boardCardMoveLeft:
   message: 左へ移動
 boardCardMoveRight:
   message: 右へ移動
+boardCardOpenIssue:
+  message: "Issue {ref} を開く"
 boardProject:
   message: プロジェクト
 boardSelect:
@@ -2539,6 +2599,22 @@ boardBaseBranch:
   message: ベースブランチ
 boardArchiveOnAccept:
   message: カードの承認時にワークスペースをアーカイブ
+boardGithubProject:
+  message: "GitHub プロジェクト"
+boardGithubProjectOther:
+  message: "別のプロジェクト…"
+boardGithubProjectRef:
+  message: "番号、所有者/番号、または URL"
+boardGithubProjectOpen:
+  message: "GitHub で {project} を開く"
+boardGithubProjectSync:
+  message: "GitHub プロジェクトと同期"
+boardGithubProjectFailed:
+  message: "GitHub プロジェクトを同期できませんでした: {error}"
+boardCardAddToProject:
+  message: "GitHub プロジェクトに追加"
+boardCardByHand:
+  message: "手動で開始"
 sidebarActiveFirst:
   message: アクティブ優先
 sidebarHideAutomation:
@@ -2653,10 +2729,42 @@ mcpValuesHint:
   message: "各行に名前と値が必要です"
 mcpTest:
   message: "テスト"
+mcpSignIn:
+  message: "サインイン"
+mcpSignOut:
+  message: "サインアウト"
+mcpNeedsSignIn:
+  message: "サインインが必要です"
+mcpSigningIn:
+  message: "ブラウザーで開いたページでサインインしてください"
 mcpTesting:
   message: "テスト中…"
 mcpWorks:
   message: "動作しています。ツール {count} 個"
+mcpFind:
+  message: "MCP ディレクトリで探す"
+mcpFindPlaceholder:
+  message: "サービスまたは公開者の名前"
+mcpFindSource:
+  message: "registry.modelcontextprotocol.io を検索します。誰でも公開できるため、公開者を信頼できるサーバーだけを追加してください。"
+mcpFindShort:
+  message: "{count} 文字以上入力してください"
+mcpFindNone:
+  message: "この名前のサーバーはありません"
+mcpFindUse:
+  message: "設定"
+mcpFindUnsupported:
+  message: "ここからは設定できません"
+mcpFindDeprecated:
+  message: "非推奨"
+mcpFindFrom:
+  message: "{title}（{name} として公開）"
+mcpInputOptional:
+  message: "{name}（任意）"
+mcpInputMissing:
+  message: "{name} の値を入力してください"
+mcpInputSecret:
+  message: "値、または既存のシークレットを表す $'{NAME}'"
 secretsTitle:
   message: シークレット
 secretsSubtitle:
@@ -2695,6 +2803,12 @@ terminalSplitRight:
   message: 右に分割
 terminalSplitDown:
   message: 下に分割
+terminalCloseTitle:
+  message: "ターミナルを閉じますか？"
+terminalCloseRunning:
+  message: "プログラムがまだ実行中です。閉じると終了します。"
+terminalCloseRunningNamed:
+  message: "実行中：{names}。閉じると終了します。"
 terminalClosePane:
   message: ペインを閉じる
 terminalSwapNext:
@@ -2725,6 +2839,10 @@ gitIssuesEmpty:
   message: Issue が読み込まれていません（リポジトリのホストにログイン済みの gh、glab、tea のいずれかが必要です）
 gitIssueStartWorktree:
   message: Worktree 作成
+gitIssueToBoard:
+  message: ボードに追加
+gitIssueOnBoard:
+  message: ボードにあり
 gitChecksSendSession:
   message: 失敗チェックをセッションに送信
 settingsAccess:
@@ -2741,6 +2859,12 @@ accessOnline:
   message: オンライン
 accessOffline:
   message: オフライン
+accessRevokeTitle:
+  message: "{name} のアクセスを取り消しますか？"
+accessRevokeDeviceText:
+  message: "接続が切れ、もう一度ペアリングが必要になります。"
+accessRevokeMCPText:
+  message: "キーが使えなくなります。"
 accessRevoke:
   message: アクセスを取り消す
 accessInviteTitle:
@@ -3149,10 +3273,22 @@ providerEnabled:
   message: "有効"
 providerDisabledBadge:
   message: "無効"
+agentUpdateRunning:
+  message: "{name} を更新中"
+agentUpdatesAvailable:
+  message: "{count, plural, other {# 件のエージェントに新しいバージョンがあります}}"
+agentUpdateAll:
+  message: "すべて更新"
+agentUpdatesDone:
+  message: "更新しました: {names}"
+agentUpdatesBusy:
+  message: "セッションが使用中のため更新していません: {names}"
 providerUpdateBadge:
   message: "更新あり"
 providerUpdateAvailable:
   message: "アップデートがあります: {version}"
+providerBasedOn:
+  message: "{name} がベース"
 providerUpToDate:
   message: "最新です"
 providerUpdateUnknown:
@@ -3635,6 +3771,14 @@ diffOrderImportance:
   message: "順序: 重要度"
 diffApplyFileOrder:
   message: 更新されたファイル順を適用
+diffKindCode:
+  message: "コード"
+diffKindTests:
+  message: "テスト"
+diffKindGenerated:
+  message: "自動生成"
+diffKindDocuments:
+  message: "ドキュメント"
 diffGeneratedFiles:
   message: "{count, plural, other {生成ファイル # 件}}"
 diffGeneratedDeferred:
@@ -3769,6 +3913,10 @@ metadataRecaps:
   message: "戻ったときの要約"
 metadataRecapsHint:
   message: "5分以上動きのなかったセッションを開くと、現在の状況を1〜2文で示します"
+metadataTitlesFollow:
+  message: "タイトルを会話に合わせる"
+metadataTitlesFollowHint:
+  message: "4ターンごとに、別の作業へ移ったセッションのタイトルを付け直します。自分で付けたタイトルは変わりません"
 sessionRecap:
   message: "要約"
 metadataInstructions:
@@ -3871,6 +4019,28 @@ editorBinaryFile:
   message: バイナリファイルのため表示できません。
 editorTableEmpty:
   message: このファイルは空です。
+mediaUnavailable:
+  message: "このファイルのあるコンピューターに接続できないため、表示できません。"
+mediaHostOutdated:
+  message: "そのコンピューターの Kaji が古いため、このサイズのファイルを表示できません。そちらで更新してください。"
+mediaFailed:
+  message: "このデバイスではこのファイルを開けませんでした。"
+mediaRetry:
+  message: "再試行"
+mediaPlay:
+  message: "再生"
+mediaPause:
+  message: "一時停止"
+mediaPosition:
+  message: "再生位置"
+archiveSummary:
+  message: "{count, plural, other {# 個のファイル}}、展開後 {size}"
+archiveTooLong:
+  message: "このアーカイブはファイルが多すぎるため、一覧を表示できません。"
+archiveUnreadable:
+  message: "このアーカイブを読み取れませんでした。"
+archiveEmpty:
+  message: "このアーカイブは空です。"
 editorWebPreviewUnavailable:
   message: このデバイスでは Web プレビューを利用できません。
 editorOfflineCopy:
@@ -3891,6 +4061,8 @@ explorerRenamed:
   message: "{path} に名前を変更しました"
 explorerFilterFiles:
   message: ファイルを絞り込み...
+explorerReadFailed:
+  message: "このフォルダを読み込めませんでした"
 explorerNoMatches:
   message: 一致するファイルはありません
 explorerGitAdded:
@@ -3939,6 +4111,10 @@ settingsTerminalHooks:
   message: ターミナルエージェントフック
 settingsTerminalHooksDetail:
   message: ターミナルで動く Claude Code・Codex・OpenCode の状態と通知を表示します。各設定ファイルにフックをインストールします。
+settingsWorktreeFolder:
+  message: 新しいワークツリーの保存先
+settingsWorktreeFolderDefault:
+  message: リポジトリの隣
 settingsCleanupTitle:
   message: ワークスペースのクリーンアップ
 settingsCleanupMerged:
@@ -3961,6 +4137,10 @@ settingsCleanupScheduleRuns:
   message: 完了したスケジュール実行
 settingsCleanupArenaLanes:
   message: 完了したアリーナのレーン
+settingsCleanupSwarmWorkers:
+  message: 完了したスウォームのワーカー
+settingsCleanupSwarmWorkersDetail:
+  message: リードセッションのブランチにワーカーのコミットが含まれたら、その worktree を削除します。スカッシュマージされたブランチは判別できないため、worktree は残ります。
 settingsCleanupKeepWhen:
   message: 次を含む worktree を保持
 settingsCleanupKeepAnyLocal:
@@ -4157,6 +4337,14 @@ daemonKeepRunning:
   message: "終了後も実行を続ける"
 daemonKeepRunningDetail:
   message: "Kaji を閉じてもセッションが動き続けます"
+settingsProxy:
+  message: "プロキシ"
+settingsProxyDetail:
+  message: "このホストのセッション、ターミナル、Kaji はこのプロキシを通してインターネットに接続します。"
+settingsProxyPasswordSaved:
+  message: "パスワードはホストに保存されています。"
+settingsProxyBypass:
+  message: "直接接続するホスト"
 settingsHostPressure:
   message: "リソース警告"
 settingsHostPressureDetail:
@@ -4565,8 +4753,68 @@ pluginsActions:
   message: "アクション"
 browserSessionTab:
   message: セッションが開いたタブ
+browserMiniOpen:
+  message: "{page}：ブラウザーで開く"
 browserViewportReset:
   message: ビューポートをリセット
+linkOpenInKaji:
+  message: "Kaji のブラウザーで開く"
+linkOpenInSystem:
+  message: "システムのブラウザーで開く"
+browserWindowHeld:
+  message: "このページが {address} を開こうとしています"
+browserDownloaded:
+  message: "{name} をダウンロードしました"
+browserDownloadFailed:
+  message: "{name} をダウンロードできませんでした: {error}"
+browserDownloadPageClosed:
+  message: "ページが閉じられました"
+browserDownloadsHeld:
+  message: "{address} がさらにファイルをダウンロードしようとしています"
+browserDownloadsAllow:
+  message: "許可"
+browserDownloading:
+  message: "ダウンロード中…"
+browserDownloadEnded:
+  message: "ダウンロードできませんでした"
+browserDownloadRemove:
+  message: "リストから削除"
+browserProfile:
+  message: "プロファイル"
+browserProfileOf:
+  message: "ブラウザのプロファイル: {name}"
+browserProfileDefault:
+  message: "デフォルト"
+browserProfileNew:
+  message: "新しいプロファイル"
+browserProfileRename:
+  message: "プロファイル名を変更"
+browserProfileName:
+  message: "名前"
+browserProfileAbout:
+  message: "プロファイルごとにログイン状態が分かれます。Cookie とサイトデータはこのデバイスに、他のプロファイルとは別に保存されます。"
+browserProfileSignOut:
+  message: "すべてのサイトからログアウト"
+browserProfileSignOutTitle:
+  message: "{name} のすべてのサイトからログアウトしますか？"
+browserProfileSignOutText:
+  message: "このプロファイルの Cookie とサイトデータをこのデバイスから削除します。他のプロファイルはログインしたままです。"
+browserProfileSignOutRun:
+  message: "ログアウト"
+browserProfileSignedOut:
+  message: "{name} のすべてのサイトからログアウトしました"
+browserProfileSignOutFailed:
+  message: "{name} でログアウトできませんでした: {error}"
+browserProfileDelete:
+  message: "プロファイルを削除"
+browserProfileDeleteTitle:
+  message: "{name} を削除しますか？"
+browserProfileDeleteText:
+  message: "タブが閉じ、Cookie とサイトデータがこのデバイスから削除されます。他のプロファイルはそのままです。"
+browserProfileDeleted:
+  message: "プロファイル {name} を削除しました"
+browserProfileDeleteFailed:
+  message: "プロファイル {name} を削除できませんでした: {error}"
 browserCopyHostName:
   message: ブラウザーホスト名をコピー
 settingsBrowserTools:
@@ -4577,6 +4825,10 @@ settingsUsageLimitAutoResume:
   message: 使用量上限のリセット後に自動で再開
 settingsUsageLimitAutoResumeDetail:
   message: Claude Code や Codex のターンがアカウントの使用量上限で止まったとき、上限がリセットされたら自動で再開します
+settingsFailedChecks:
+  message: 失敗したチェックをセッションに送る
+settingsFailedChecksDetail:
+  message: "セッションが作成したプルリクエストのチェックが失敗したとき、セッションが修正を始めます（連続 3 回まで）"
 settingsReviewAutoSend:
   message: レビューの指摘を自動で送信
 settingsReviewAutoSendDetail:
@@ -4649,6 +4901,44 @@ skillsBundleKeep:
   message: 残す
 skillsBundleFolders:
   message: "インストール先：{folders}"
+skillsRepoTitle:
+  message: "リポジトリのスキル"
+skillsRepoPlaceholder:
+  message: "owner/repo またはアドレス"
+skillsRepoLook:
+  message: "スキルを表示"
+skillsRepoUpdate:
+  message: "変更を確認"
+skillsRepoEdited:
+  message: "このホストで変更あり"
+skillsRepoAt:
+  message: "コミット {commit}、{date}"
+skillsRepoInstall:
+  message: "{count, plural, =0 {インストール} other {#件のスキルをインストール}}"
+skillsRepoCurrent:
+  message: "インストール済み、変更なし"
+skillsRepoChanges:
+  message: "インストール済み。以後の変更：{files}"
+skillsRepoExecutable:
+  message: "実行可能"
+skillsRepoOmitted:
+  message: "表示できません：テキストでないか、長すぎます（{size}）"
+skillsRepoRemoveTitle:
+  message: "{name} を削除しますか？"
+skillsRepoRemoveText:
+  message: "ホスト上のフォルダーが、そこで加えた変更ごと削除されます。"
+skillsRepoProblemName:
+  message: "この名前、または中のファイル名は使えません"
+skillsRepoProblemBundled:
+  message: "同じ名前のスキルが Kaji に付属しています"
+skillsRepoProblemTaken:
+  message: "同じ名前の別のスキルがインストールされています"
+skillsRepoProblemEdited:
+  message: "このホストで変更されています。再インストールするには先に削除してください"
+skillsRepoProblemTwice:
+  message: "リポジトリ内に同じ名前のスキルがもう一つあります"
+skillsRepoProblemTooLarge:
+  message: "ファイルが多すぎるか、大きすぎます"
 sessionArchivedToast:
   message: "{title} をアーカイブしました"
 sessionNothingToArchive:
@@ -4733,6 +5023,20 @@ composerStashAttachments:
   message: "{count, plural, other {添付 # 件}}"
 composerStashDelete:
   message: 退避したプロンプトを削除
+improvePrompt:
+  message: "プロンプトを改善"
+improvePromptRunning:
+  message: "プロンプトを改善しています…"
+improvePromptDone:
+  message: "プロンプトを書き直しました"
+improvePromptStop:
+  message: "中止"
+improvePromptUndo:
+  message: "元に戻す"
+improvePromptFailed:
+  message: "プロンプトを改善できませんでした: {error}"
+improvePromptNothing:
+  message: "このプロンプトに直すところはありませんでした。"
 composerReplaceDraftTitle:
   message: 下書きを置き換えますか？
 composerReplaceDraftDescription:
@@ -4763,6 +5067,20 @@ composerPasteAsText:
   message: テキストとして貼り付け
 composerPasteAttached:
   message: "大きな貼り付けを {name} として添付しました"
+quickReplies:
+  message: "クイック返信"
+quickReplyContinue:
+  message: "続けて"
+quickReplyGoAhead:
+  message: "はい、進めてください"
+quickReplyCommit:
+  message: "コミットしてプッシュして"
+quickReplySimpler:
+  message: "もう一度、もっと簡単に説明して"
+quickReplyStop:
+  message: "止めて、まだ何も変更しないで"
+quickReplyThanks:
+  message: "ありがとう！"
 composerQuote:
   message: 引用
 composerQuoteAdded:
@@ -4891,6 +5209,14 @@ shortcutScopeReview:
   message: レビュー
 shortcutScopeDispatch:
   message: ディスパッチバー
+windowPicture:
+  message: "手前のウインドウの画像を添付"
+windowPictureNone:
+  message: "画像にできるウインドウが手前にありません"
+windowPictureRefused:
+  message: "Kaji はまだほかのアプリのウインドウを見られません。システム設定で許可してから、Kaji を開き直してください。"
+windowPictureAllow:
+  message: "許可"
 quickTask:
   message: "クイックタスク"
 shortcutScopeSystem:
@@ -5355,6 +5681,40 @@ shellTabFolder:
   message: "フォルダ"
 shellTabNewFolder:
   message: "新しいフォルダ"
+shellGithubPick:
+  message: "リポジトリを選択してください"
+shellImport:
+  message: "インポート"
+shellImportExisting:
+  message: "{path} はすでにこのホストにあります"
+shellGithubIntro:
+  message: "サインインすると自分のリポジトリから選べます。サインイン情報はホストが保管し、クローン先のフォルダもホストが決めます。トークンがセッションに渡ることはありません。"
+shellGithubClientId:
+  message: "GitHub OAuth アプリのクライアント ID"
+shellGithubClientIdHint:
+  message: "このビルドには専用の GitHub アプリがありません。GitHub で OAuth アプリを作成し、デバイスフローを有効にして、クライアント ID を入力してください。"
+shellGithubSignIn:
+  message: "GitHub でサインイン"
+shellGithubCode:
+  message: "GitHub でこのコードを入力してください："
+shellGithubCopyOpen:
+  message: "コードをコピーして GitHub を開く"
+shellGithubCancel:
+  message: "サインインを中止"
+shellGithubWaiting:
+  message: "GitHub を待っています…"
+shellGithubSignedIn:
+  message: "{login} としてサインイン中"
+shellGithubSignOut:
+  message: "サインアウト"
+shellGithubSearch:
+  message: "自分のリポジトリを検索、または owner/repo を入力"
+shellGithubNone:
+  message: "一致するリポジトリはありません"
+shellGithubMore:
+  message: "{total} 件中 {shown} 件を表示中。ほかは検索してください"
+shellGithubPrivate:
+  message: "非公開"
 shellThemeClaude:
   message: "Claude"
 shellThemeGhostty:
@@ -5787,9 +6147,9 @@ browserForwardDenied:
 browserForwardFailed:
   message: "{host} のポート {port} を開けませんでした: {error}"
 voiceSTTEndpoint:
-  message: STT エンドポイント
+  message: 文字起こしの接続先
 voiceTTSEndpoint:
-  message: TTS エンドポイント
+  message: 読み上げの接続先
 pushTokenLabel:
   message: トークン
 pushWebhookURLLabel:
@@ -5894,6 +6254,20 @@ chatCopiedResponse:
   message: 応答をコピーしました
 chatReadAloud:
   message: 読み上げ
+translateReply:
+  message: "翻訳"
+translateShowOriginal:
+  message: "原文を表示"
+translateStop:
+  message: "翻訳を中止"
+translateRunning:
+  message: "翻訳中…"
+translateShown:
+  message: "翻訳"
+translateFailed:
+  message: "この返信を翻訳できませんでした: {error}"
+translateNothing:
+  message: "この返信はすでに表示言語で書かれています。"
 chatForkFromHere:
   message: ここからフォーク
 chatRewindToHere:
@@ -5918,6 +6292,10 @@ eventLockGranted:
   message: "ロック {name} を取得しました"
 eventLockLost:
   message: "ロック {name} を失いました"
+eventChecksFailed:
+  message: "{name} のチェックが失敗しました"
+eventChecksGivenUp:
+  message: "{name} のチェックは 3 回試しても失敗しています。続けるにはセッションにメッセージを送ってください。"
 eventShowMessage:
   message: "メッセージを表示"
 chatTurnTook:
@@ -6006,12 +6384,30 @@ remoteDesktopScroll:
   message: "スクロール"
 remoteDesktopDrag:
   message: "ドラッグ"
+remoteDesktopFit:
+  message: "手前のウインドウをこの画面に合わせる"
 remoteDesktopKeyboard:
   message: "キーボード"
 remoteDesktopDismiss:
   message: "閉じる"
 remoteDesktopConnecting:
   message: "接続中…"
+remoteDesktopLocked:
+  message: "{host}はロックされています"
+remoteDesktopUnlockHint:
+  message: "そのコンピュータのアカウントでロックを解除します。パスワードはそのコンピュータにだけ送られ、保存されません。"
+remoteDesktopUnlockRefused:
+  message: "ユーザ名またはパスワードが違います。"
+remoteDesktopUnlockUser:
+  message: "ユーザ名"
+remoteDesktopUnlockPassword:
+  message: "パスワード"
+remoteDesktopUnlock:
+  message: "ロックを解除"
+remoteDesktopUnlockCanceled:
+  message: "コンピュータはロックされたままです。"
+remoteDesktopNoScreenSharing:
+  message: "{host}はロックされています。ここから解除するには、そのMacのシステム設定の「一般」>「共有」で画面共有をオンにしてください。"
 remoteDesktopTransferProgress:
   message: "{done} / {total}"
 remoteDesktopTransferCancel:
@@ -8041,6 +8437,76 @@ phoneWaitingElsewhere:
   message: "ほかに{count}件の会話が待っています"
 phoneTeam:
   message: "チーム"
+phHostsOnline:
+  message: "{total} 台中 {online} 台がオンライン"
+phHostsEmpty:
+  message: "ホストはまだありません"
+phHostsEmptyDetail:
+  message: "Kaji が動いているコンピューターを追加すると、負荷を確認して作業を任せられます。"
+phHostCurrent:
+  message: "現在のホスト"
+phHostSwitch:
+  message: "このホストに切り替える"
+phHostStart:
+  message: "ここでセッションを開始"
+phHostLastMinute:
+  message: "直近 1 分"
+phHostTasks:
+  message: "自動タスク"
+phHostLimits:
+  message: "上限の使用率"
+phHostQueued:
+  message: "待機中"
+phHostRunning:
+  message: "実行中"
+phHostDisk:
+  message: "ディスクの空き"
+phHostSettings:
+  message: "接続の設定"
+phHostLinked:
+  message: "{host} からリンク"
+phHostNoLoad:
+  message: "オフラインの間は負荷を表示できません"
+phNotifyOn:
+  message: "通知はオンです"
+phNotifyOnDetail:
+  message: "Kaji の実行中、セッションがあなたを必要とするとこのデバイスで知らせます。"
+phNotifyOff:
+  message: "通知は一時停止中です"
+phNotifyOffDetail:
+  message: "セッションが待っていても、このデバイスでは知らせません。"
+phNotifyAsk:
+  message: "セッションがあなたを必要とするときに知る"
+phNotifyAskDetail:
+  message: "通知を許可すると、Kaji を開かずに承認に答えられます。"
+phNotifyResume:
+  message: "オンにする"
+phNotifyMore:
+  message: "サウンドとその他"
+phNotifyPush:
+  message: "{host} からのプッシュ"
+phNotifyPushDetail:
+  message: "Kaji を閉じている間も、ホストはこれらの宛先にイベントを送ります。"
+phNotifyPushEmpty:
+  message: "プッシュの宛先はまだありません"
+phNotifyPushAdd:
+  message: "Webhook を追加"
+phNotifyPushName:
+  message: "名前"
+phNotifyPushBad:
+  message: "https:// または http:// で始まるアドレスを入力してください"
+phNotifyPushRemove:
+  message: "{name} を削除"
+phNotifyPushRemoveDetail:
+  message: "ホストはここへのイベント送信を停止します。"
+phNotifyPushRemoveTitle:
+  message: "プッシュの宛先を削除"
+phNotifyOpenSettings:
+  message: "システム設定を開く"
+phHostGone:
+  message: "このホストはもうありません"
+phHostGoneDetail:
+  message: "削除されたか、現在のホストからのリンクがなくなりました。"
 phoneNewConversation:
   message: "新しい会話"
 # Phone, the Control list and its deck (phControl*)
@@ -8553,6 +9019,10 @@ placementMemory:
   message: "自動タスクなし：メモリが {limit} 超"
 placementDisk:
   message: "自動タスクなし：ディスクの空きが {size} 未満"
+placementTainted:
+  message: "テイント {taints} を許容するタスクのみ"
+placementNoLabel:
+  message: "自動タスクなし：タスクに必要なラベルがありません"
 placementSilent:
   message: "自動タスクなし：応答なし"
 placementUsed:
@@ -8589,6 +9059,14 @@ settingsPlacementMemory:
   message: "メモリの上限"
 settingsPlacementDisk:
   message: "残しておくディスクの空き"
+settingsPlacementLabels:
+  message: "ラベル"
+settingsPlacementLabelsDetail:
+  message: "特定のコンピュータが必要なタスクは、gpu=yes のようなラベルで探します。カンマで区切ります。"
+settingsPlacementTaints:
+  message: "テイント"
+settingsPlacementTaintsDetail:
+  message: "これらをすべて許容する自動タスクだけがここで開始されます。カンマで区切ります。"
 settingsPlacementDefault:
   message: "既定"
 officeLoading:
@@ -8727,3 +9205,65 @@ github.com/nsgo-dev/nsgo-deployer/deployview/locales:
   copyLogs: "すべての行をコピー"
   statusFailed: "稼働状況を読み取れませんでした"
   releasesFailed: "リリースを読み取れませんでした"
+explorerAddFiles:
+  message: "ファイルを追加…"
+explorerDropHint:
+  message: "{folder} に追加"
+explorerAddPreparing:
+  message: "ファイルを準備しています…"
+explorerAddProgress:
+  message: "{name} · {number} / {count}"
+explorerAddStop:
+  message: "停止"
+explorerAddRetry:
+  message: "再試行"
+explorerAddDismiss:
+  message: "閉じる"
+explorerAddFailed:
+  message: "{count, plural, other {# 件を追加できませんでした}}"
+explorerAddFailedMore:
+  message: "{count, plural, other {ほか # 件}}"
+explorerAddFailedElsewhere:
+  message: "{count, plural, other {# 件が {folder} に届きませんでした}}"
+explorerAddedOne:
+  message: "{name} を {folder} に追加しました"
+explorerAdded:
+  message: "{count, plural, other {# 件を {folder} に追加しました}}"
+explorerAddLinksLeftOut:
+  message: "{count, plural, other {中のリンク # 件は除外しました。}}"
+explorerAddStopped:
+  message: "{count, plural, other {{folder} への追加を # 件で停止しました}}"
+explorerAddTooMany:
+  message: "一度に追加できるのは {count} ファイルまでです"
+explorerAddOffline:
+  message: "このワークスペースのコンピューターに接続していません"
+explorerAddHostOutdated:
+  message: "「{host}」の Kaji は古いためファイルを追加できません。そのホストで更新してください。"
+explorerAddTooLarge:
+  message: "{size} を超えています"
+explorerAddNotAFile:
+  message: "ファイルではありません"
+modelFavorites:
+  message: "お気に入り"
+modelAll:
+  message: "すべてのモデル"
+modelFavoriteAdd:
+  message: "お気に入りに追加"
+modelFavoriteRemove:
+  message: "お気に入りから削除"
+cloudflareToken:
+  message: "API トークン"
+cloudflareCreateToken:
+  message: "トークンを作成"
+cloudflareRefused:
+  message: "このトークンは Cloudflare に受け付けられませんでした。"
+cloudflareNoAccount:
+  message: "このトークンでアクセスできるアカウントやウェブサイトがありません。"
+cloudflareUnreachable:
+  message: "Cloudflare に接続できません：{reason}"
+cloudflareNotKept:
+  message: "トークンをキーチェーンに保存できなかったため、Kaji を終了するとサインアウトします：{reason}"
+cloudflareNotForgotten:
+  message: "キーチェーンからトークンを削除できませんでした：{reason}"
+cloudflareNotRead:
+  message: "キーチェーンを読み取れません：{reason}"

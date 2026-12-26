@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -202,6 +203,10 @@ func (s *Service) Read(root, rel string) (protocol.FileReadResponse, error) {
 	if info.IsDir() {
 		return protocol.FileReadResponse{}, errors.New("cannot read a directory")
 	}
+	// Opening a named pipe waits for somebody to write into it.
+	if !info.Mode().IsRegular() {
+		return protocol.FileReadResponse{}, errors.New("requested path is not a file")
+	}
 	if info.Size() > MaxEditableFileBytes {
 		kind, mimeType := classifyFile(rel, readSample(full))
 		return protocol.FileReadResponse{
@@ -259,7 +264,23 @@ func (s *Service) WriteBytes(root, rel string, data []byte) error {
 	if err := ignoreUploads(root, filepath.Dir(full)); err != nil {
 		return err
 	}
-	return os.WriteFile(full, data, 0o644)
+	info, err := os.Stat(full)
+	if errors.Is(err, fs.ErrNotExist) {
+		return os.WriteFile(full, data, 0o644)
+	}
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("requested path is not a file")
+	}
+	// Replacing a file takes no permission to write to it, which its owner may have withheld.
+	f, err := os.OpenFile(full, os.O_WRONLY, 0)
+	if err != nil {
+		return err
+	}
+	_ = f.Close()
+	return replaceFile(full, data, info.Mode().Perm(), nil)
 }
 
 // ignoreUploads keeps attachments out of git when dir is root's upload directory: they are no part of the project, so they must not be committed with its changes nor make its worktree count as changed. The rule lives in the directory itself, which leaves the project's own ignore files alone.
@@ -292,10 +313,46 @@ func (s *Service) ReadBytes(root, rel string) ([]byte, error) {
 	if info.IsDir() {
 		return nil, errors.New("cannot read a directory")
 	}
+	if !info.Mode().IsRegular() {
+		return nil, errors.New("requested path is not a file")
+	}
 	if info.Size() > protocol.MaxFileDownloadBytes {
 		return nil, errors.New("file exceeds 16 MiB transfer limit")
 	}
 	return os.ReadFile(full)
+}
+
+// ReadRange reads up to length bytes of a file within root from offset on, at most one download's worth, and returns the size of the whole file with them.
+func (s *Service) ReadRange(root, rel string, offset, length int64) (data []byte, size int64, err error) {
+	if offset < 0 || length <= 0 || length > protocol.MaxFileDownloadBytes {
+		return nil, 0, errors.New("the range of the file is invalid")
+	}
+	full, err := resolveSafe(root, rel)
+	if err != nil {
+		return nil, 0, err
+	}
+	info, err := os.Stat(full)
+	if err != nil {
+		return nil, 0, err
+	}
+	// Opening a pipe would wait for its other end.
+	if !info.Mode().IsRegular() {
+		return nil, 0, errors.New("only a file can be read in parts")
+	}
+	f, err := os.Open(full)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer f.Close()
+	if info, err = f.Stat(); err != nil {
+		return nil, 0, err
+	}
+	data = make([]byte, min(length, max(info.Size()-offset, 0)))
+	n, err := f.ReadAt(data, offset)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, 0, err
+	}
+	return data[:n], info.Size(), nil
 }
 
 // Delete removes a file, or a folder with everything in it. The workspace root itself is refused, and an entry that is not there is an error rather than a success.

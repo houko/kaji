@@ -734,6 +734,8 @@ type HomeState struct {
 	FocusReply    *core.Signal[bool]
 	// DetailShown is whether the window is wide enough for the detail pane, whose reply box list.reply focuses; the view sets it.
 	DetailShown *core.Signal[bool]
+	// ReplyDrafts are what the reply box holds for each session.
+	ReplyDrafts map[string]string
 
 	// frozen is the layout held while a FreezeReason is on (Freeze), nil otherwise.
 	frozen *core.Signal[[]SidebarSection]
@@ -763,6 +765,7 @@ func newHomeState(cx *core.Scope, s *AppState) *HomeState {
 		FocusList:      core.NewSignal(cx, false),
 		FocusReply:     core.NewSignal(cx, false),
 		DetailShown:    core.NewSignal(cx, false),
+		ReplyDrafts:    map[string]string{},
 		frozen:         core.NewSignalFunc(cx, []SidebarSection(nil), nil),
 	}
 	lastHost := s.ActiveHostID.GetUntracked()
@@ -1235,7 +1238,10 @@ func (h *HomeState) Reply(text string) bool {
 	}
 	sessionID := r.Session.ID
 	go app.sendSessionMessage(sessionID, text, nil, newClientMessageID(), func(err error) {
-		app.Scope.Post(func() { app.NotifyError(err.Error()) })
+		app.Scope.Post(func() {
+			app.NotifyError(err.Error())
+			app.keepUnsent(UnsentFromHome(sessionID), Unsent{Text: text})
+		})
 	})
 	return true
 }
@@ -1402,6 +1408,14 @@ func (h *HomeState) SetModel(id string) {
 		c.Model = id
 		return c
 	})
+}
+
+// SetProviderModel picks a model of any provider for the new session.
+func (h *HomeState) SetProviderModel(provider, model string) {
+	if h.Config.GetUntracked().Provider != provider {
+		h.SetProvider(provider)
+	}
+	h.SetModel(model)
 }
 
 // SetMode picks the new session's mode.

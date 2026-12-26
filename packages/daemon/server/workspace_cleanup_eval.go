@@ -25,7 +25,9 @@ type cleanupInput struct {
 	// scheduleRun is the status of the schedule run that created the workspace, empty when no run did.
 	scheduleRun   string
 	arenaFinished bool
-	git           protocol.WorkspaceCleanupGit
+	// swarmTaken is true when only swarm workers that are done worked here and their lead has the work.
+	swarmTaken bool
+	git        protocol.WorkspaceCleanupGit
 	// localFiles is nil until the gitignored files were checked.
 	localFiles *protocol.AtRiskLocalFiles
 	// nested is nil until the worktree was searched for other repositories.
@@ -36,6 +38,8 @@ type cleanupInput struct {
 type cleanupMode struct {
 	manual bool
 	force  bool
+	// merged is the moment a pull request turned out to be merged: the work that just ended there is what the rule waits for, so it does not count as recent activity.
+	merged bool
 }
 
 type cleanupVerdict struct {
@@ -70,7 +74,7 @@ func evaluateCleanup(in cleanupInput, rules protocol.WorkspaceCleanupRules, sour
 	keep := func(cause protocol.WorkspaceCleanupKeepCause) cleanupVerdict {
 		return cleanupVerdict{action: protocol.CleanupKeep, reason: v.reason, keep: cause}
 	}
-	if !mode.manual && now.Sub(in.lastActivity) < cleanupGrace {
+	if !mode.manual && !mode.merged && now.Sub(in.lastActivity) < cleanupGrace {
 		return keep(protocol.KeepRecentlyActive)
 	}
 	switch {
@@ -103,7 +107,8 @@ func evaluateCleanup(in cleanupInput, rules protocol.WorkspaceCleanupRules, sour
 	case in.nested != nil && in.nested.Risky():
 		// The commits of the worktree's own branch stay in the main repository. Those of a repository inside it do not, so no level lets it go.
 		return keep(protocol.KeepNestedRepository)
-	case keepWhen != protocol.KeepWhenUncommitted && in.git.Unpushed > 0:
+	case keepWhen != protocol.KeepWhenUncommitted && in.git.Unpushed > 0 && v.reason != protocol.CleanupReasonSwarmWorker:
+		// A lead often merges its workers before it pushes, so the swarm rule does not wait for the push. It only matches when the lead's branch or the default branch contains these commits, and the deletion keeps the worker's own branch unless git finds it merged, so no commit becomes unreachable.
 		return keep(protocol.KeepUnpushed)
 	case keepWhen == protocol.KeepWhenAnyLocalFiles && in.localFiles != nil && in.localFiles.Risky():
 		return keep(protocol.KeepLocalFiles)
@@ -111,7 +116,7 @@ func evaluateCleanup(in cleanupInput, rules protocol.WorkspaceCleanupRules, sour
 	return v
 }
 
-// matchCleanupRule returns the first rule that matches, in the order merged, finished schedule run, finished arena lane, inactivity; without a match it says why: waiting for the inactivity rule, already archived, or no rule.
+// matchCleanupRule returns the first rule that matches, in the order merged, finished schedule run, finished arena lane, finished swarm worker, inactivity; without a match it says why: waiting for the inactivity rule, already archived, or no rule.
 func matchCleanupRule(in cleanupInput, rules protocol.WorkspaceCleanupRules, now time.Time) cleanupVerdict {
 	del := func(reason protocol.WorkspaceCleanupReason) cleanupVerdict {
 		return cleanupVerdict{action: protocol.CleanupDelete, reason: reason}
@@ -123,6 +128,8 @@ func matchCleanupRule(in cleanupInput, rules protocol.WorkspaceCleanupRules, now
 		return del(protocol.CleanupReasonScheduleRun)
 	case rules.FinishedArenaLanes && in.arenaFinished:
 		return del(protocol.CleanupReasonArenaLane)
+	case rules.FinishedSwarmWorkers && in.swarmTaken:
+		return del(protocol.CleanupReasonSwarmWorker)
 	}
 	none := cleanupVerdict{action: protocol.CleanupKeep, keep: protocol.KeepNoRule}
 	if rules.Inactive.Days <= 0 {

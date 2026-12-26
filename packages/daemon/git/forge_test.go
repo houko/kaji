@@ -371,3 +371,21 @@ func TestGitHubCurrentChangeRequestReportsMissingCLI(t *testing.T) {
 		t.Fatalf("err = %v, want gh CLI not found", err)
 	}
 }
+
+// TestGiteaWriteTellsAnErrorPage reports a page of a proxy in front of Gitea as the failure it is, since tea exits 0 whatever the server answers.
+func TestGiteaWriteTellsAnErrorPage(t *testing.T) {
+	prev := forgeCLIInput
+	t.Cleanup(func() { forgeCLIInput = prev })
+	for answer, ok := range map[string]bool{
+		`{"id":3,"body":"hi"}`: true,
+		"":                     true,
+		`{"message":"token does not have the required scope"}`: false,
+		"<html><title>502 Bad Gateway</title></html>\n":        false,
+		"404 page not found\n":                                 false,
+	} {
+		forgeCLIInput = func(context.Context, string, string, []byte, ...string) (string, error) { return answer, nil }
+		if err := giteaAPIWrite(context.Background(), t.TempDir(), "POST", "repos/a/b/issues/1/comments", map[string]any{"body": "hi"}); (err == nil) != ok {
+			t.Errorf("answer %q: err = %v", answer, err)
+		}
+	}
+}

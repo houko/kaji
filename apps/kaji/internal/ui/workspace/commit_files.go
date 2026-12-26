@@ -52,7 +52,7 @@ func (g *gitOps) commitFilesView(cx *core.Scope) core.Node {
 	return core.View{
 		TestID:   "git-commit-diff-viewer",
 		Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-		Children: []core.Node{diffFilesView(cx, g.app, files.Get, nil, diffNoteHooks{}, hooks)},
+		Children: []core.Node{diffKindsBar(cx, files.Get), diffFilesView(cx, g.app, files.Get, nil, diffNoteHooks{}, hooks)},
 	}
 }
 
@@ -138,6 +138,7 @@ func fileVersionDialog(cx *core.Scope, app *state.AppState, open *core.Signal[bo
 					LanguageFunc: func() string { return file.Get().Path },
 					Label:        locales.DiffViewVersion(cx),
 					ReadOnly:     true,
+					FontFamily:   app.CodeFamily(),
 					FontSize:     core.Points(app.CodeSize.Get()),
 					Style:        core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				}},

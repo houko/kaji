@@ -26,7 +26,7 @@ func NewControlCmd() *cobra.Command {
 		Short: "Follow the sessions of all connected hosts from one control center",
 		Long:  "A control center is a daemon that follows the sessions and the machines of its connected hosts (kaji hub), keeps a register of the tasks given out, and reports to a webhook: what matters at once, and a digest from time to time. Make a daemon one with kaji daemon config set control_center.enabled true and control_center.webhook_url. Hosts need no configuration, and where work runs stays as it is.",
 	}
-	cmd.AddCommand(newControlStatusCmd(), newControlRegisterCmd(), newControlDigestCmd())
+	cmd.AddCommand(newControlStatusCmd(), newControlRegisterCmd(), newControlDigestCmd(), newControlLinkCmd())
 	return cmd
 }
 
@@ -38,6 +38,12 @@ func withControlCenter(timeout time.Duration, fn func(ctx context.Context, cl *c
 		}
 		return fn(ctx, cl)
 	})
+}
+
+// controlStatus is what kaji control status prints with --json.
+type controlStatus struct {
+	protocol.ControlStatus
+	Pages *protocol.ControlPages `json:"pages,omitempty"`
 }
 
 func newControlStatusCmd() *cobra.Command {
@@ -52,7 +58,8 @@ func newControlStatusCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				cmdutil.PrintOutput(st, func() {
+				pages := cmdutil.ControlPages(ctx, cl)
+				cmdutil.PrintOutput(controlStatus{st, pages}, func() {
 					hosts := make([]protocol.ControlDigestHost, 0, len(st.Hosts))
 					for _, h := range st.Hosts {
 						sum := protocol.ControlDigestHost{Name: h.Name, Online: h.Online, Error: h.Error, Load: h.Load, Sessions: map[string]int{}}
@@ -67,6 +74,10 @@ func newControlStatusCmd() *cobra.Command {
 						fmt.Println("\nNo webhook is set: kaji daemon config set control_center.webhook_url URL")
 					case st.NextDigest != nil:
 						fmt.Printf("\nNext digest: %s\n", st.NextDigest.Local().Format("2006-01-02 15:04"))
+					}
+					if pages != nil {
+						fmt.Println()
+						printPages(*pages)
 					}
 				})
 				return nil
@@ -108,13 +119,14 @@ func newControlRegisterCmd() *cobra.Command {
 		options, labels                                     []string
 		prNumber                                            int
 		override                                            bool
+		placement                                           placementFlags
 	)
 	cmd := &cobra.Command{
 		Use:   "register KEY [prompt]",
 		Short: "Register a task and start a session for it, unless it has one",
 		Long:  "Register a task under a key of your choice, such as an issue ID, and start a session for it with the prompt. A key that is registered already starts nothing: the answer is its session, whatever its state, until that session is archived or --override gives the task to a new one. Registering again with --title or --eta updates them. With --session the task goes to a session that exists. The command does not wait for the session to finish.",
 		Example: "  kaji control register PROJ-42 \"Fix the login redirect\" --provider claude --eta 2h --new-workspace worktree\n" +
-			"  kaji control register PROJ-42 \"Fix the login redirect\" --provider claude --on auto\n" +
+			"  kaji control register PROJ-42 \"Fix the login redirect\" --provider claude --on auto --node-selector os=darwin\n" +
 			"  kaji control register PROJ-43 --session se-1a2b3c4d",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -137,10 +149,18 @@ func newControlRegisterCmd() *cobra.Command {
 			case on != "" && isolation == "":
 				isolation = "worktree"
 			}
+			rules, err := placement.rules(on == onAuto)
+			if err != nil {
+				return err
+			}
 			if err := cmdutil.CheckPRNumber(cmd.Flags(), prNumber); err != nil {
 				return err
 			}
-			return withControlCenter(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
+			timeout := cmdutil.WorktreeTimeout
+			if on == onAuto {
+				timeout = protocol.PlacedWorktreeTimeout
+			}
+			return withControlCenter(timeout, func(ctx context.Context, cl *client.Client) error {
 				switch {
 				case session != "":
 					// A session of another host is known by its whole ID only.
@@ -176,7 +196,9 @@ func newControlRegisterCmd() *cobra.Command {
 						return err
 					}
 					if on != "" {
-						ws.Placement = &protocol.PlacementRequest{Provider: cfg.Provider}
+						if ws.Placement, err = placementRequest(cl, cfg.Provider, rules); err != nil {
+							return err
+						}
 					}
 					ws.InitialSession, ws.InitialPrompt = &cfg, prompt
 					ws.CallerSessionID = cmdutil.ResolveCallerSessionID(ctx, cl)
@@ -197,6 +219,7 @@ func newControlRegisterCmd() *cobra.Command {
 	f.StringVar(&session, "session", "", "Give the task to this session of the control center or of a connected host")
 	f.BoolVar(&override, "override", false, "Start a new session even if the task has one, which goes on")
 	f.StringVar(&on, "on", "", "auto starts the session in a new worktree on the least loaded host")
+	placement.bind(f)
 	f.StringVar(&provider, "provider", "demo", "Session provider, or provider/model")
 	f.StringVar(&model, "model", "", "Model ID")
 	f.StringVar(&mode, "mode", "default", "Session mode")

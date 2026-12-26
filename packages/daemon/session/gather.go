@@ -3,6 +3,7 @@
 package session
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -27,6 +28,10 @@ func (m *Manager) GatherFinish(callerID string, sessionIDs []string) ([]string, 
 		}
 		if snap, ok := m.Get(id); !ok || snap.Archived {
 			return nil, fmt.Errorf("session %q not found", id)
+		}
+		if slices.ContainsFunc(m.subsForChild(id), func(s store.FinishSubscription) bool { return s.CallerSessionID == callerID && s.Queued != nil }) {
+			// Outside its swarm nobody would let it go on.
+			return nil, fmt.Errorf("session %q is a worker of your swarm that waits to go on; the message about the swarm tells of it", id)
 		}
 		ids = append(ids, id)
 	}
@@ -110,6 +115,13 @@ func (m *Manager) endSubscription(sub store.FinishSubscription, child protocol.S
 	if n.work == "" && sub.Branch != "" {
 		n.work = fmt.Sprintf("Its work is on branch %s of your repository.", sub.Branch)
 	}
+	if n.work != "" && sub.Earlier != "" {
+		n.work += " "
+	}
+	n.work += sub.Earlier
+	if n.event == protocol.SessionNotificationErrored {
+		n.retries = sub.Retries
+	}
 	report := formatFinishNotificationBody(child, n, m.lastTurnReply(child.ID, turnID))
 	m.orch.mu.Lock()
 	cur, ok := m.orch.subs[sub.ID]
@@ -132,20 +144,24 @@ func (m *Manager) endSubscription(sub store.FinishSubscription, child protocol.S
 	if tellNow {
 		report = fmt.Sprintf("Session %s (%s) %s, as you were told before.", child.ID, child.Title, n.reason)
 	}
-	cur.Done, cur.Report, cur.FollowingSince = true, report, nil
+	cur.Done, cur.Report, cur.FollowingSince, cur.Pausing = true, report, nil, nil
 	m.orch.subs[cur.ID] = cur
 	m.stopFollowTimerLocked(cur.ID)
 	m.orch.mu.Unlock()
 	_ = m.store.SaveFinishSubscription(cur)
+	m.noteSwarmEnd(cur, child, n)
 	m.tellSwarm(cur.GroupID, cur.ChildSessionID)
 	if tellNow {
 		m.deliverNotice(cur, child, n)
 	}
-	m.deliverGathered(cur.GroupID)
+	m.sendGathered(cur.GroupID, n.wait)
 }
 
 // deliverGathered sends the caller the reports of a group and ends its subscriptions, once every child of it is done.
-func (m *Manager) deliverGathered(groupID string) {
+func (m *Manager) deliverGathered(groupID string) { m.sendGathered(groupID, false) }
+
+// sendGathered is deliverGathered; wait is that of tellCaller.
+func (m *Manager) sendGathered(groupID string, wait bool) {
 	var group []store.FinishSubscription
 	m.orch.mu.Lock()
 	for _, sub := range m.orch.subs {
@@ -172,35 +188,42 @@ func (m *Manager) deliverGathered(groupID string) {
 		reports = append(reports, fmt.Sprintf("All %d sessions you gathered are done.", len(group)))
 	}
 	titles := make([]string, len(group))
-	// The reports of a large group share the space of a dozen full ones.
-	limit := max(600, 12*finishNotificationMessageLimit/len(group))
 	for i, sub := range group {
-		if r := []rune(sub.Report); len(group) > 12 && len(r) > limit {
-			sub.Report = string(r[:limit]) + "\n[shortened; use get_session_activity for the full response]"
-		}
-		reports = append(reports, sub.Report)
+		reports = append(reports, shareOfReports(sub.Report, len(group)))
 		child, _ := m.Get(sub.ChildSessionID)
 		titles[i] = child.Title
 		if sub.Remote != nil {
 			titles[i] = sub.Remote.Title
-		} else if sub.Queued != nil {
-			titles[i] = sub.Queued.Title
+		} else if t := cmp.Or(sub.Queued, sub.Task); t != nil {
+			titles[i] = t.Title
 		}
 		if titles[i] == "" {
 			titles[i] = sub.ChildSessionID
 		}
 	}
 	if caller, ok := m.Get(group[0].CallerSessionID); ok && !caller.Archived && caller.Status != protocol.SessionStatusClosed {
-		_, _ = m.sendMessage(protocol.SendSessionMessageRequest{SessionID: caller.ID, Text: strings.Join(reports, "\n\n")}, &protocol.SessionMessageSource{
+		m.tellCaller(caller.ID, strings.Join(reports, "\n\n"), &protocol.SessionMessageSource{
 			Kind:      protocol.SessionMessageKindNotification,
 			SessionID: group[len(group)-1].ChildSessionID,
 			Title:     strings.Join(titles, ", "),
 			Event:     protocol.SessionNotificationFinished,
-		})
+		}, wait)
 	}
 	// Forgotten only now, so a daemon that stops before the message is out sends it after the restart.
 	for _, sub := range group {
 		_ = m.store.DeleteFinishSubscription(sub.ID)
 	}
 	m.forgetSwarm(groupID)
+}
+
+// shareOfReports shortens one of n reports that go out in one message, as the reports of more than a dozen sessions share the space of a dozen full ones.
+func shareOfReports(report string, n int) string {
+	if n <= 12 {
+		return report
+	}
+	limit := max(600, 12*finishNotificationMessageLimit/n)
+	if r := []rune(report); len(r) > limit {
+		return string(r[:limit]) + "\n[shortened; use get_session_activity for the full response]"
+	}
+	return report
 }

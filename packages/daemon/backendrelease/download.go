@@ -74,7 +74,7 @@ func check(ctx context.Context, key updatekey.PublicKey, version, platform strin
 	return verify(data, tag, platform, key)
 }
 
-// targets maps GOOS/GOARCH to the NSGo targets backend-release.yml signs a CLI for.
+// targets maps GOOS/GOARCH to the NSGo targets a release signs a CLI for (see backend-release.yml and Sign).
 var targets = map[string]string{
 	"darwin/arm64":  "macos_arm64",
 	"darwin/amd64":  "macos_x64",
@@ -83,14 +83,27 @@ var targets = map[string]string{
 	"windows/amd64": "windows_x64",
 }
 
+var componentApp = fmt.Sprintf("dev.yldm.kaji.cli.p%d", protocol.ProtocolVersion)
+
 // Include the protocol in the component identity so an incompatible release is rejected before downloading or executing the CLI.
 func verify(data []byte, tag, platform string, key updatekey.PublicKey) (Release, error) {
+	return verifyProtocol(data, tag, platform, protocol.ProtocolVersion, key)
+}
+
+func app(protocolVersion int) string {
+	if protocolVersion == protocol.ProtocolVersion {
+		return componentApp
+	}
+	return fmt.Sprintf("dev.yldm.kaji.cli.p%d", protocolVersion)
+}
+
+func verifyProtocol(data []byte, tag, platform string, protocolVersion int, key updatekey.PublicKey) (Release, error) {
 	target := targets[platform]
 	if target == "" || Version(tag) == "" {
 		return Release{}, errors.New("unsupported backend release")
 	}
 	req := component.Request{
-		App:         fmt.Sprintf("dev.yldm.kaji.cli.p%d", protocol.ProtocolVersion),
+		App:         app(protocolVersion),
 		Version:     strings.TrimPrefix(tag, "v"),
 		Target:      target,
 		ManifestURL: download + tag + "/" + Index,

@@ -24,13 +24,9 @@ import (
 const toolSearchLimit = 10
 
 var (
-	deferredSchemaCache    sync.Map // reflect.Type -> json.RawMessage (pre-marshaled JSON, or struct{} sentinel)
-	deferredMatchJSONCache sync.Map // deferredMatchKey -> []byte (pre-marshaled toolMatch JSON)
-
-	toolSearchSchemaOnce sync.Once
-	toolSearchSchema     *jsonschema.Schema
-	toolCallSchemaOnce   sync.Once
-	toolCallSchema       *jsonschema.Schema
+	toolSchemaCache     sync.Map // reflect.Type -> *cachedToolSchema
+	deferredArgsCache   sync.Map // reflect.Type -> *jsonschema.Resolved
+	deferredToolMetaMap sync.Map // deferredMatchKey -> *deferredToolMeta
 
 	toolSearchBufPool = sync.Pool{
 		New: func() any {
@@ -40,6 +36,138 @@ var (
 	}
 )
 
+type cachedToolSchema struct {
+	raw         json.RawMessage
+	resolved    *jsonschema.Resolved
+	hasDefaults bool
+	emptyValid  bool
+}
+
+func schemaHasDefaults(s *jsonschema.Schema) bool {
+	if s == nil {
+		return false
+	}
+	if s.Default != nil {
+		return true
+	}
+	for _, prop := range s.Properties {
+		if schemaHasDefaults(prop) {
+			return true
+		}
+	}
+	if schemaHasDefaults(s.Items) || schemaHasDefaults(s.AdditionalProperties) {
+		return true
+	}
+	for _, sub := range s.AnyOf {
+		if schemaHasDefaults(sub) {
+			return true
+		}
+	}
+	for _, sub := range s.OneOf {
+		if schemaHasDefaults(sub) {
+			return true
+		}
+	}
+	for _, sub := range s.AllOf {
+		if schemaHasDefaults(sub) {
+			return true
+		}
+	}
+	return false
+}
+
+func getCachedToolSchema[In any]() *cachedToolSchema {
+	t := reflect.TypeFor[In]()
+	if v, ok := toolSchemaCache.Load(t); ok {
+		return v.(*cachedToolSchema)
+	}
+	var s *jsonschema.Schema
+	if t == reflect.TypeFor[any]() {
+		s = &jsonschema.Schema{Type: "object"}
+	} else {
+		var err error
+		s, err = jsonschema.For[In](nil)
+		if err != nil {
+			panic(fmt.Sprintf("schema for %v: %v", t, err))
+		}
+	}
+	resolved, err := s.Resolve(&jsonschema.ResolveOptions{ValidateDefaults: true})
+	if err != nil {
+		panic(fmt.Sprintf("resolve schema for %v: %v", t, err))
+	}
+	raw, err := json.Marshal(s)
+	if err != nil {
+		panic(fmt.Sprintf("marshal schema for %v: %v", t, err))
+	}
+	cs := &cachedToolSchema{
+		raw:         json.RawMessage(raw),
+		resolved:    resolved,
+		hasDefaults: schemaHasDefaults(s),
+		emptyValid:  resolved.Validate(map[string]any{}) == nil,
+	}
+	actual, _ := toolSchemaCache.LoadOrStore(t, cs)
+	return actual.(*cachedToolSchema)
+}
+
+func addToolFast[In any](srv *sdkmcp.Server, t *sdkmcp.Tool, h sdkmcp.ToolHandlerFor[In, any]) {
+	if t.InputSchema != nil || t.OutputSchema != nil {
+		sdkmcp.AddTool(srv, t, h)
+		return
+	}
+	cs := getCachedToolSchema[In]()
+	tt := *t
+	tt.InputSchema = cs.raw
+	srv.AddTool(&tt, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
+		var rawArgs json.RawMessage
+		if req != nil && req.Params != nil {
+			rawArgs = req.Params.Arguments
+		}
+		var in In
+		isEmpty := len(rawArgs) == 0 || (len(rawArgs) == 2 && rawArgs[0] == '{' && rawArgs[1] == '}') || (len(rawArgs) == 4 && string(rawArgs) == "null")
+		if isEmpty && cs.emptyValid && !cs.hasDefaults {
+			// Zero-value struct is valid and has no schema defaults; skip reflection-heavy generic map unmarshal.
+		} else {
+			input := rawArgs
+			if len(input) == 0 {
+				input = json.RawMessage(`{}`)
+			}
+			var v any
+			if err := json.Unmarshal(input, &v); err != nil {
+				return errorResult(fmt.Errorf(`validating "arguments": %v`, err)), nil
+			}
+			if v == nil {
+				v = map[string]any{}
+			}
+			if cs.hasDefaults {
+				if err := cs.resolved.ApplyDefaults(&v); err != nil {
+					return errorResult(fmt.Errorf(`validating "arguments": %v`, err)), nil
+				}
+				var err error
+				input, err = json.Marshal(v)
+				if err != nil {
+					return errorResult(fmt.Errorf(`validating "arguments": %v`, err)), nil
+				}
+			}
+			if err := cs.resolved.Validate(v); err != nil {
+				return errorResult(fmt.Errorf(`validating "arguments": %v`, err)), nil
+			}
+			if len(input) > 0 {
+				if err := json.Unmarshal(input, &in); err != nil {
+					return errorResult(err), nil
+				}
+			}
+		}
+		res, _, err := h(ctx, req, in)
+		if err != nil {
+			return errorResult(err), nil
+		}
+		if res == nil {
+			res = &sdkmcp.CallToolResult{}
+		}
+		return res, nil
+	})
+}
+
 type deferredMatchKey struct {
 	name        string
 	description string
@@ -47,96 +175,101 @@ type deferredMatchKey struct {
 	inType      reflect.Type
 }
 
-func getToolSearchSchema() *jsonschema.Schema {
-	toolSearchSchemaOnce.Do(func() {
-		s, err := jsonschema.For[toolSearchInput](nil)
-		if err != nil {
-			panic(err)
-		}
-		toolSearchSchema = s
-	})
-	return toolSearchSchema
+type deferredToolMeta struct {
+	nameLower string
+	descLower string
+	matchOnce sync.Once
+	matchJSON []byte
+	buildJSON func() []byte
 }
 
-func getToolCallSchema() *jsonschema.Schema {
-	toolCallSchemaOnce.Do(func() {
-		s, err := jsonschema.For[toolCallInput](nil)
-		if err != nil {
-			panic(err)
-		}
-		toolCallSchema = s
+func (m *deferredToolMeta) getMatchJSON() []byte {
+	m.matchOnce.Do(func() {
+		m.matchJSON = m.buildJSON()
 	})
-	return toolCallSchema
+	return m.matchJSON
 }
 
-func cachedInputSchema[In any]() json.RawMessage {
+// checkArguments holds args to the schema that tool_search shows for In, as the SDK does for a tool that is called directly.
+func checkArguments[In any](args json.RawMessage) error {
 	t := reflect.TypeFor[In]()
-	if v, ok := deferredSchemaCache.Load(t); ok {
-		if raw, ok := v.(json.RawMessage); ok {
-			return raw
+	v, ok := deferredArgsCache.Load(t)
+	if !ok {
+		s, err := jsonschema.For[In](nil)
+		if err != nil {
+			return err
 		}
-		return nil
+		resolved, err := s.Resolve(nil)
+		if err != nil {
+			return err
+		}
+		v, _ = deferredArgsCache.LoadOrStore(t, resolved)
 	}
-	s, err := jsonschema.For[In](nil)
-	if err != nil {
-		deferredSchemaCache.Store(t, struct{}{})
-		return nil
+	given := map[string]any{}
+	if err := json.Unmarshal(args, &given); err != nil {
+		return err
 	}
-	raw, err := json.Marshal(s)
-	if err != nil {
-		deferredSchemaCache.Store(t, struct{}{})
-		return nil
-	}
-	rm := json.RawMessage(raw)
-	deferredSchemaCache.Store(t, rm)
-	return rm
+	return v.(*jsonschema.Resolved).Validate(given)
 }
 
-func cachedMatchJSON[In any](group string, t *sdkmcp.Tool) []byte {
+func getDeferredToolMeta[In any](group string, t *sdkmcp.Tool) *deferredToolMeta {
 	key := deferredMatchKey{
 		name:        t.Name,
 		description: t.Description,
 		group:       group,
 		inType:      reflect.TypeFor[In](),
 	}
-	if v, ok := deferredMatchJSONCache.Load(key); ok {
-		return v.([]byte)
+	if v, ok := deferredToolMetaMap.Load(key); ok {
+		return v.(*deferredToolMeta)
 	}
-	b, _ := json.Marshal(toolMatch{
-		Name:        t.Name,
-		Description: t.Description,
-		Group:       group,
-		InputSchema: cachedInputSchema[In](),
-	})
-	deferredMatchJSONCache.Store(key, b)
-	return b
+	name, desc := t.Name, t.Description
+	meta := &deferredToolMeta{
+		nameLower: strings.ToLower(name),
+		descLower: strings.ToLower(desc),
+		buildJSON: func() []byte {
+			b, _ := json.Marshal(toolMatch{
+				Name:        name,
+				Description: desc,
+				Group:       group,
+				InputSchema: getCachedToolSchema[In]().raw,
+			})
+			return b
+		},
+	}
+	actual, _ := deferredToolMetaMap.LoadOrStore(key, meta)
+	return actual.(*deferredToolMeta)
 }
 
 // deferredTool is a tool withheld from a deferred-mode session until tool_search loads its group.
 type deferredTool struct {
 	group     string
 	tool      *sdkmcp.Tool
+	meta      *deferredToolMeta
 	nameLower string
 	descLower string
 	add       func(*sdkmcp.Server)
 	call      func(ctx context.Context, req *sdkmcp.CallToolRequest, args json.RawMessage) *sdkmcp.CallToolResult
-	schema    func() json.RawMessage
-	matchJSON func() []byte
 }
 
 func deferTool[In any](group string, t *sdkmcp.Tool, h sdkmcp.ToolHandlerFor[In, any]) deferredTool {
+	meta := getDeferredToolMeta[In](group, t)
 	return deferredTool{
 		group:     group,
 		tool:      t,
-		nameLower: strings.ToLower(t.Name),
-		descLower: strings.ToLower(t.Description),
-		add:       func(srv *sdkmcp.Server) { sdkmcp.AddTool(srv, t, h) },
+		meta:      meta,
+		nameLower: meta.nameLower,
+		descLower: meta.descLower,
+		add:       func(srv *sdkmcp.Server) { addToolFast(srv, t, h) },
 		call: func(ctx context.Context, req *sdkmcp.CallToolRequest, args json.RawMessage) *sdkmcp.CallToolResult {
+			if len(args) == 0 {
+				args = json.RawMessage("{}")
+			}
+			if err := checkArguments[In](args); err != nil {
+				return errorResult(fmt.Errorf("arguments for %s: %w", t.Name, err))
+			}
 			var in In
-			if len(args) > 0 {
-				if err := json.Unmarshal(args, &in); err != nil {
-					return errorResult(fmt.Errorf("arguments for %s: %w", t.Name, err))
-				}
+			if err := json.Unmarshal(args, &in); err != nil {
+				return errorResult(fmt.Errorf("arguments for %s: %w", t.Name, err))
 			}
 			res, _, err := h(ctx, req, in)
 			if err != nil {
@@ -147,8 +280,6 @@ func deferTool[In any](group string, t *sdkmcp.Tool, h sdkmcp.ToolHandlerFor[In,
 			}
 			return res
 		},
-		schema:    cachedInputSchema[In],
-		matchJSON: func() []byte { return cachedMatchJSON[In](group, t) },
 	}
 }
 
@@ -386,7 +517,7 @@ func registerToolSearch(c *catalog) {
 	c.srv.AddTool(&sdkmcp.Tool{
 		Name:        "tool_search",
 		Description: "Find and load more Kaji tools by name or purpose. Not loaded yet: " + groups + ". Matching tools are added to your tool list; if your client does not refresh it, call them through tool_call.",
-		InputSchema: getToolSearchSchema(),
+		InputSchema: getCachedToolSchema[toolSearchInput]().raw,
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 		var rawArgs []byte
 		if req != nil && req.Params != nil {
@@ -458,7 +589,7 @@ func registerToolSearch(c *catalog) {
 			if i > 0 {
 				buf = append(buf, ',')
 			}
-			buf = append(buf, c.deferred[f.idx].matchJSON()...)
+			buf = append(buf, c.deferred[f.idx].meta.getMatchJSON()...)
 		}
 		buf = append(buf, `],"loadedGroups":`...)
 		buf = appendJSONStringSlice(buf, loaded)
@@ -481,7 +612,7 @@ func registerToolSearch(c *catalog) {
 	c.srv.AddTool(&sdkmcp.Tool{
 		Name:        "tool_call",
 		Description: "Call a tool found with tool_search when it does not appear in your tool list.",
-		InputSchema: getToolCallSchema(),
+		InputSchema: getCachedToolSchema[toolCallInput]().raw,
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest) (*sdkmcp.CallToolResult, error) {
 		var rawArgs []byte
 		if req != nil && req.Params != nil {

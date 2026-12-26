@@ -64,7 +64,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 
 	loadOpenPRs := func() {
 		cl := app.Client()
-		ws := app.SelectedWorkspace()
+		ws := app.GitWorkspace()
 		if cl == nil || ws == nil {
 			return
 		}
@@ -72,7 +72,11 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 			ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 			defer cancel()
 			if prs, err := cl.ListGitHubPRs(ctx, ws.Cwd, "open"); err == nil {
-				app.Scope.Post(func() { openPRs.Set(prs) })
+				app.Scope.Post(func() {
+					if app.InCheckout(*ws) {
+						openPRs.Set(prs)
+					}
+				})
 			}
 		}()
 	}
@@ -80,7 +84,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 	// Git operation goroutines call this after their RPC, so the selection is read on the graph goroutine.
 	refresh := func() {
 		app.Scope.Post(func() {
-			if ws := app.SelectedWorkspace(); ws != nil {
+			if ws := app.GitWorkspace(); ws != nil {
 				app.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 			}
 		})
@@ -167,7 +171,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								},
 								OnChange: func(branch string) {
 									cl := app.Client()
-									ws := app.SelectedWorkspace()
+									ws := app.GitWorkspace()
 									if cl == nil || ws == nil || branch == "" {
 										return
 									}
@@ -198,7 +202,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								LabelFunc: func() string { return locales.GitNewBranch(cx) },
 								OnPress:   func() { showNewBranch.Update(func(v bool) bool { return !v }) },
 							},
-							ops.baseBranchSelect(cx),
+							core.Show{When: func() bool { return app.ActiveRepository() == "" }, Then: ops.baseBranchSelect},
 							ops.mergeMenu(cx),
 						},
 					},
@@ -214,7 +218,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 								Size:     ui.SizeSmall,
 								OnPress: func() {
 									cl := app.Client()
-									ws := app.SelectedWorkspace()
+									ws := app.GitWorkspace()
 									if cl == nil || ws == nil {
 										return
 									}
@@ -262,6 +266,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			}),
 			forgeSignInHint(cx, app, refresh, core.Style{Padding: core.Symmetric(8, 12), Borders: core.Edges{Bottom: 1}}),
+			repositoryLimits(cx, app),
 			ops.ship.dialog(cx),
 			// New branch inline form
 			motion.Reveal{
@@ -269,7 +274,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 				Then: func(cx *core.Scope) core.Node {
 					createBranch := func() {
 						cl := app.Client()
-						ws := app.SelectedWorkspace()
+						ws := app.GitWorkspace()
 						name := strings.TrimSpace(newBranchName.GetUntracked())
 						if cl == nil || ws == nil || name == "" {
 							return
@@ -422,7 +427,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																		Size:     ui.SizeSmall,
 																		OnPress: func() {
 																			app.ActivePane.Set(state.PaneChat)
-																			app.SendRawPrompt(failedChecksPrompt(pr()))
+																			app.SendRawPrompt(app.InRepository(failedChecksPrompt(pr())))
 																		},
 																	}
 																},
@@ -561,28 +566,30 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 														Disabled: generatingPR.Get,
 														OnPress: func() {
 															cl := app.Client()
-															ws := app.SelectedWorkspace()
+															ws := app.GitWorkspace()
 															if cl == nil || ws == nil {
 																return
 															}
 															// Blank title or body is drafted by the daemon from the branch diff.
 															title := strings.TrimSpace(prTitle.GetUntracked())
 															body := prBody.GetUntracked()
-															draft := prDraft.GetUntracked()
+															draft, session := prDraft.GetUntracked(), app.SelectedSessionID.GetUntracked()
 															creatingPR.Set(true)
 															go func() {
 																ctx, cancel := context.WithTimeout(context.Background(), metadataRequestTimeout)
 																defer cancel()
-																_, err := cl.CreatePR(ctx, ws.Cwd, title, body, ws.BaseBranch, draft)
+																_, err := cl.CreatePR(ctx, ws.Cwd, title, body, ws.BaseBranch, draft, session)
 																app.Scope.Post(func() { creatingPR.Set(false) })
 																if err != nil {
 																	app.Scope.Post(func() { app.NotifyError(err.Error()) })
 																	return
 																}
 																app.Scope.Post(func() {
-																	showPRForm.Set(false)
-																	prTitle.Set("")
-																	prBody.Set("")
+																	if app.InCheckout(*ws) {
+																		showPRForm.Set(false)
+																		prTitle.Set("")
+																		prBody.Set("")
+																	}
 																	app.NotifyInfo(locales.GitPRCreated(cx))
 																})
 																refresh()
@@ -600,7 +607,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 														Disabled:      creatingPR.Get,
 														OnPress: func() {
 															cl := app.Client()
-															ws := app.SelectedWorkspace()
+															ws := app.GitWorkspace()
 															if cl == nil || ws == nil {
 																return
 															}
@@ -615,8 +622,10 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																		app.NotifyError(err.Error())
 																		return
 																	}
-																	prTitle.Set(pr.Title)
-																	prBody.Set(pr.Body)
+																	if app.InCheckout(*ws) {
+																		prTitle.Set(pr.Title)
+																		prBody.Set(pr.Body)
+																	}
 																})
 															}()
 														},
@@ -806,6 +815,7 @@ func gitPane(cx *core.Scope, app *state.AppState) core.Node {
 																		Style:     core.Style{FontSize: 12, FontWeight: core.FontWeightMedium, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 																		StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} },
 																	},
+																	issueBoardAction(cx, app, is),
 																	motion.Action{
 																		TestID:   "btn-issue-start-" + nonEmptyIssueID(is),
 																		TextFunc: func() string { return locales.GitIssueStartWorktree(cx) },

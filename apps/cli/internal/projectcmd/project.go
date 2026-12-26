@@ -63,9 +63,10 @@ func NewProjectCmd() *cobra.Command {
 	}
 
 	createCmd := &cobra.Command{
-		Use:   "create [path]",
-		Short: "Register a project directory (default: current directory)",
-		Args:  cobra.MaximumNArgs(1),
+		Use:     "add [path]",
+		Aliases: []string{"create"},
+		Short:   "Register a project directory (default: current directory)",
+		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path := ""
 			if len(args) == 1 {
@@ -153,6 +154,7 @@ func NewProjectCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(lsCmd, createCmd, renameCmd, deleteCmd)
+	addProjectImportCommands(cmd)
 	addProjectShellCommands(cmd)
 	addProjectSettingsCommands(cmd)
 	cmdutil.AddOnFlag(cmd)
@@ -231,7 +233,7 @@ func NewWorkspaceCmd() *cobra.Command {
 				}
 				cwd = abs
 			}
-			if isolation == "" && (mode != "" || slug != "" || newBranch != "" || base != "" || branch != "" || prNumber > 0 || issue.ref != "") {
+			if isolation == "" && (mode != "" || slug != "" || newBranch != "" || base != "" || branch != "" || prNumber > 0 || issue.issue.Ref != "") {
 				isolation = "worktree"
 			}
 			req, err := cmdutil.WorkspaceRequest("--isolation", "--mode", cwd, title, isolation, mode, slug, newBranch, base, branch, prNumber)
@@ -242,7 +244,7 @@ func NewWorkspaceCmd() *cobra.Command {
 			req.ParentWorkspaceID = strings.TrimSpace(parent)
 			return cmdutil.WithClient(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
 				req.CallerSessionID = cmdutil.ResolveCallerSessionID(ctx, cl)
-				if issue.ref != "" {
+				if issue.issue.Ref != "" {
 					if err := issue.apply(ctx, cl, &req); err != nil {
 						return err
 					}
@@ -335,19 +337,41 @@ func collectPermissions(sessions []protocol.SessionSnapshot) []PendingPermission
 	return out
 }
 
-// selectPermissions picks the requests to answer: all of them, or the one matching reqID (exact or prefix).
+// permissionArg returns the permission ID of a permit command, "" when none was given. An empty one is refused, because without an ID every pending request is answered.
+func permissionArg(args []string, all bool) (string, error) {
+	switch {
+	case len(args) < 2:
+		return "", nil
+	case all:
+		return "", errors.New("pass either a permission ID or --all, not both")
+	case strings.TrimSpace(args[1]) == "":
+		return "", errors.New("the permission ID is empty")
+	}
+	return strings.TrimSpace(args[1]), nil
+}
+
+// selectPermissions picks the requests to answer: all of them, or the one matching reqID (exact or a unique prefix).
 func selectPermissions(pending []protocol.SessionPermissionRequest, reqID string, all bool) ([]protocol.SessionPermissionRequest, error) {
 	if all || reqID == "" {
 		return pending, nil
 	}
-	for _, p := range pending {
-		if p.ID == reqID || strings.HasPrefix(p.ID, reqID) {
-			return []protocol.SessionPermissionRequest{p}, nil
-		}
-	}
+	var found []protocol.SessionPermissionRequest
 	ids := make([]string, len(pending))
 	for i, p := range pending {
+		if p.ID == reqID {
+			return []protocol.SessionPermissionRequest{p}, nil
+		}
+		if strings.HasPrefix(p.ID, reqID) {
+			found = append(found, p)
+		}
 		ids[i] = p.ID
+	}
+	switch len(found) {
+	case 0:
+	case 1:
+		return found, nil
+	default:
+		return nil, fmt.Errorf("permission request %q is ambiguous (available: %s)", reqID, strings.Join(ids, ", "))
 	}
 	return nil, fmt.Errorf("permission request not found: %s (available: %s)", reqID, strings.Join(ids, ", "))
 }
@@ -460,9 +484,9 @@ func NewPermitCmd() *cobra.Command {
 					return fmt.Errorf("invalid JSON for --input: %w", err)
 				}
 			}
-			reqID := ""
-			if len(args) == 2 {
-				reqID = args[1]
+			reqID, err := permissionArg(args, allowAll)
+			if err != nil {
+				return err
 			}
 			switch {
 			case scope != protocol.PermissionScopeTool && scope != protocol.PermissionScopeCommand:
@@ -494,9 +518,9 @@ func NewPermitCmd() *cobra.Command {
 			if len(args) < 2 && !denyAll {
 				return errors.New("permission ID is required unless --all is specified")
 			}
-			reqID := ""
-			if len(args) == 2 {
-				reqID = args[1]
+			reqID, err := permissionArg(args, denyAll)
+			if err != nil {
+				return err
 			}
 			return respondPermissions(args[0], reqID, denyAll, func(last bool) protocol.PermissionResponseRequest {
 				return protocol.PermissionResponseRequest{Decision: protocol.PermissionDeny, Message: message, Interrupt: interrupt && last}

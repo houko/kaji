@@ -25,6 +25,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 	conversation := newSessionConversation(cx, app, sessionID, convState)
 	conversation.reading.follow(cx, "split", func() bool { return app.ActiveNav.Get() == state.NavWorkspace })
 	conversation.followPromptKeys(cx, state.ChatPaneSplit)
+	translateArrivals(cx, conversation, nil)
 	composerFocused := core.NewSignal(cx, false)
 	editor := &core.Ref{}
 	focusJoinedDraft(cx, app, state.ChatPaneSplit, editor, app.SplitDraft.Get)
@@ -134,7 +135,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			},
-			conversation.Viewport(cx, "session-split-conversation", 640, func(cx *core.Scope) core.Node {
+			conversation.Viewport(cx, "session-split-conversation", app.Chat.ColumnWidth(640), func(cx *core.Scope) core.Node {
 				return core.View{
 					Style:    core.Style{Padding: core.Symmetric(16, 16)},
 					Children: []core.Node{theme.Textf(func() string { return locales.SessionSplitEmpty(cx) }, 12.5, ui.Regular, colors.Muted)},
@@ -147,13 +148,14 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 					goalChip(cx, app, sessionID),
 					shipChip(cx, app, sessionID),
 					core.View{
-						Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(640)},
+						Style: core.Style{Width: core.Pct(100), MaxWidth: app.Chat.MaxWidth(640)},
 						// Focus anywhere in the composer makes the split the focused chat pane; the composer shortcuts follow its editor's focus, as in chatPane.
 						OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneSplit) },
 						Children: []core.Node{
 							queueRecovery(cx, app, sessionID),
 							messageEditing(cx, app, sessionID),
 							chatRecipient(cx, app, sessionID, "split"),
+							promptImprovement{app, state.ChatPaneSplit}.line(cx),
 							core.Show{
 								When: composerFocused.Get,
 								Then: func(cx *core.Scope) core.Node {
@@ -183,9 +185,15 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 									return core.View{
 										Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Padding: core.Symmetric(4, 8)},
 										Children: []core.Node{
-											core.Each(app.SplitAttachments.Get, state.AttachmentKey,
+											core.Each(app.SplitAttachments.Get, func(a protocol.SessionAttachment) string {
+												return app.SplitSessionID.GetUntracked() + " " + state.AttachmentKey(a)
+											},
 												func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
-													return ComposerAttachmentChip(cx, item(), func() { app.MarkUpSplitPicture(item()) }, func() { app.RemoveSplitAttachment(item()) })
+													cwd := ""
+													if a := core.Untracked(cx, app.SplitSession); a != nil {
+														cwd = a.Cwd
+													}
+													return ComposerAttachmentChip(cx, app, cwd, item(), func() { app.MarkUpSplitPicture(item()) }, func() { app.RemoveSplitAttachment(item()) })
 												}),
 											uploadChips(app, uploads),
 										},

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/daemon/boards"
+	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -23,13 +24,28 @@ func (boardToolOps) Session(string) (protocol.SessionSnapshot, bool) {
 func (boardToolOps) SendMessage(string, string, []protocol.SessionAttachment) error {
 	return nil
 }
-func (boardToolOps) LastReply(string) string                                             { return "" }
-func (boardToolOps) ArchiveWorkspace(string) error                                       { return nil }
+func (boardToolOps) LastReply(string) string       { return "" }
+func (boardToolOps) ArchiveWorkspace(string) error { return nil }
+func (boardToolOps) IssuePrompt(_ context.Context, _ protocol.Board, issue protocol.ForgeIssue) string {
+	return "Resolve: " + issue.Title
+}
 func (boardToolOps) MirrorWorkspaceStatus(string, string, protocol.WorkspaceBoardStatus) {}
 func (boardToolOps) DefaultProvider() string                                             { return "" }
 func (boardToolOps) ProviderModes(string) []protocol.SessionMode                         { return nil }
 func (boardToolOps) ScheduleCapReached() bool                                            { return false }
-func (boardToolOps) Changed(protocol.BoardChanged)                                       {}
+func (boardToolOps) ParseProject(context.Context, protocol.Board, string) (protocol.BoardProject, error) {
+	return protocol.BoardProject{}, nil
+}
+func (boardToolOps) ReadProject(context.Context, protocol.Board, protocol.BoardProject) (git.GitHubProject, error) {
+	return git.GitHubProject{}, nil
+}
+func (boardToolOps) SetItemStatus(context.Context, protocol.Board, git.GitHubProject, string, string) error {
+	return nil
+}
+func (boardToolOps) AddItem(context.Context, protocol.Board, git.GitHubProject, protocol.BoardCard) (string, error) {
+	return "", nil
+}
+func (boardToolOps) Changed(protocol.BoardChanged) {}
 
 // TestBoardCardModeCeiling checks that a supervised client cannot plant a card whose session would run above the client's mode ceiling once auto-run or a person starts it.
 func TestBoardCardModeCeiling(t *testing.T) {

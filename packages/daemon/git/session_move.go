@@ -370,7 +370,7 @@ func (s *Service) IsAncestor(ctx context.Context, repo, a, b string) bool {
 			}
 			_, err := runGit(ctx, repo, "merge-base", "--is-ancestor", la, lb)
 			val := err == nil
-			if ctx.Err() == nil {
+			if val || finalNo(layout, err) {
 				s.ancestors.set(layout.commonDir, la, lb, val)
 			}
 			return val
@@ -442,7 +442,7 @@ func (s *Service) fetchMoveCommits(ctx context.Context, repoRoot string, g proto
 	fetchRemote := func() {
 		if remote != "" {
 			// A failed fetch (offline) is fine while the commits are already here; the checks below report what is missing.
-			_, _ = runGit(ctx, repoRoot, "fetch", "--quiet", "--no-tags", remote)
+			_ = s.runFetch(ctx, repoRoot, remote)
 		}
 	}
 	if bundle != "" {
@@ -474,8 +474,10 @@ func (s *Service) CloneMoveRemote(ctx context.Context, remoteURL, targetDir stri
 	if err := os.MkdirAll(filepath.Dir(targetDir), 0o755); err != nil {
 		return err
 	}
-	_, err := runGit(ctx, filepath.Dir(targetDir), "clone", "--quiet", "--", remoteURL, targetDir)
-	return err
+	parent := filepath.Dir(targetDir)
+	return s.withGitHubToken(ctx, parent, func() string { return resolvedRemote(ctx, parent, remoteURL) }, func(tokenEnv []string) error {
+		return errOf(runGitWith(ctx, parent, tokenEnv, "clone", "--quiet", "--", remoteURL, targetDir))
+	})
 }
 
 // RefExists reports whether ref resolves in repo.

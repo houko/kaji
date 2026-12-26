@@ -7,6 +7,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/providers"
@@ -386,4 +387,37 @@ func TestUsageLimitClearedByReload(t *testing.T) {
 	if got := p.received(); len(got) != 1 {
 		t.Fatalf("prompts = %q, want no continuation after the reload", got)
 	}
+}
+
+// A timer stands still while the machine sleeps, so the clock decides when the reset has passed.
+func TestUsageLimitContinuesSoonAfterASleep(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		st, err := store.Open(":memory:")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer st.Close()
+		p := &limitProvider{Provider: providers.NewMockProvider(), failures: 1, resetAt: time.Now().Add(5 * time.Hour)}
+		mgr := newLimitManager(t, st, p)
+		ag, err := mgr.Create(protocol.CreateSessionRequest{WorkspaceID: "ws-1", Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "limit-test"}, Prompt: "Prompt"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		la, _ := mgr.lookup(ag.ID)
+		la.mu.Lock()
+		if !la.snap.UsageLimit.WaitingForReset() {
+			t.Fatalf("limit = %+v", la.snap.UsageLimit)
+		}
+		// To a daemon that wakes up after the reset, it looks as if the reset had moved into the past.
+		lim := *la.snap.UsageLimit
+		lim.ResetAt = new(time.Now().Add(-time.Hour))
+		la.snap.UsageLimit = &lim
+		la.mu.Unlock()
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if got := p.received(); len(got) != 2 {
+			t.Fatalf("prompts = %q, want the continuation within a minute", got)
+		}
+	})
 }

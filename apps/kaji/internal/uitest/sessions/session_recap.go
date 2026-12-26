@@ -54,6 +54,20 @@ func (recapProvider) RunTurn(_ context.Context, req providers.TurnRequest, sink 
 // seedRecapHome writes a daemon home with a session that did some work and waits for an answer.
 func seedRecapHome(t *testing.T) string {
 	t.Helper()
+	return seedConversation(t, "recapper", func(dir string) []protocol.TimelineItem {
+		return []protocol.TimelineItem{
+			{Type: protocol.TimelineUserMessage, ID: "msg-1", TurnID: "turn-1", Text: "Add a retry with exponential backoff to the webhook sender."},
+			{Type: protocol.TimelineToolCall, ID: "tool-1", TurnID: "turn-1", ToolName: "Edit", ToolStatus: protocol.ToolCallCompleted, Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailEdit, FilePath: dir + "/sender.go"}},
+			{Type: protocol.TimelineAssistantMessage, ID: "reply-1", TurnID: "turn-1", Text: "The sender now retries five times, doubling the wait each time. All tests pass."},
+			{Type: protocol.TimelineUserMessage, ID: "msg-2", TurnID: "turn-2", Text: "Good. Do the same for the checkout."},
+			{Type: protocol.TimelineAssistantMessage, ID: "reply-2", TurnID: "turn-2", Text: "Before I change it: should a declined card count as a failure, so that the checkout tries it again?"},
+		}
+	})
+}
+
+// seedConversation writes a daemon home with the session "Payment webhooks" of a provider and what was said in it.
+func seedConversation(t *testing.T, provider string, items func(dir string) []protocol.TimelineItem) string {
+	t.Helper()
 	home := t.TempDir()
 	st, err := store.Open(home)
 	if err != nil {
@@ -76,16 +90,10 @@ func seedRecapHome(t *testing.T) string {
 	must(err)
 	_, err = st.SaveWorkspace(protocol.Workspace{ID: "ws-payments", ProjectID: "proj-shop", Title: "Payments", Cwd: dir})
 	must(err)
-	snap := protocol.SessionSnapshot{ID: "se-webhooks", Title: "Payment webhooks", WorkspaceID: "ws-payments", ProjectID: "proj-shop", Cwd: dir, Provider: "recapper", Model: "standard", Status: protocol.SessionStatusIdle}
+	snap := protocol.SessionSnapshot{ID: "se-webhooks", Title: "Payment webhooks", WorkspaceID: "ws-payments", ProjectID: "proj-shop", Cwd: dir, Provider: provider, Model: "standard", Status: protocol.SessionStatusIdle}
 	_, err = st.SaveSession(snap)
 	must(err)
-	for _, it := range []protocol.TimelineItem{
-		{Type: protocol.TimelineUserMessage, ID: "msg-1", TurnID: "turn-1", Text: "Add a retry with exponential backoff to the webhook sender."},
-		{Type: protocol.TimelineToolCall, ID: "tool-1", TurnID: "turn-1", ToolName: "Edit", ToolStatus: protocol.ToolCallCompleted, Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailEdit, FilePath: dir + "/sender.go"}},
-		{Type: protocol.TimelineAssistantMessage, ID: "reply-1", TurnID: "turn-1", Text: "The sender now retries five times, doubling the wait each time. All tests pass."},
-		{Type: protocol.TimelineUserMessage, ID: "msg-2", TurnID: "turn-2", Text: "Good. Do the same for the checkout."},
-		{Type: protocol.TimelineAssistantMessage, ID: "reply-2", TurnID: "turn-2", Text: "Before I change it: should a declined card count as a failure, so that the checkout tries it again?"},
-	} {
+	for _, it := range items(dir) {
 		row, err := st.AppendTimelineRow(snap.ID, 0, it)
 		must(err)
 		snap.LastSequence = row.Sequence
@@ -164,4 +172,11 @@ func SessionRecap(t *testing.T) {
 		cfg, err := cl.GetDaemonConfig(ctx)
 		return err == nil && cfg.MetadataGeneration.SkipRecaps
 	})
+	app.Press("id:settings-metadata-titles-follow")
+	app.WaitUntil(5*time.Second, func() bool {
+		cfg, err := cl.GetDaemonConfig(ctx)
+		return err == nil && cfg.MetadataGeneration.TitlesFollow
+	})
+	app.Settle()
+	app.Screenshot("session-recap/titles-follow")
 }

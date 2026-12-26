@@ -87,6 +87,8 @@ type orchestration struct {
 	followLimit  time.Duration
 	// ownTurnGrace is the constant of that name, shorter in tests.
 	ownTurnGrace time.Duration
+	// retryDelay is the constant swarmRetryDelay, shorter in tests.
+	retryDelay time.Duration
 	// questions holds open ask_parent questions by ID; questionTimers their deadlines.
 	questions      map[string]store.ParentQuestion
 	questionTimers map[string]*time.Timer
@@ -94,6 +96,9 @@ type orchestration struct {
 	waitsForLock func(sessionID string) (string, bool)
 	// waitCheckInterval is the constant of that name, shorter in tests.
 	waitCheckInterval time.Duration
+	// cutMu is held while the callers of cut sessions are told, so none is told twice; cutTold is set once that was done for all of them. It is locked before every other lock.
+	cutMu   sync.Mutex
+	cutTold bool
 }
 
 func newOrchestration() *orchestration {
@@ -112,6 +117,7 @@ func newOrchestration() *orchestration {
 		following:    make(map[string]bool),
 		swarms:       make(map[string]store.Swarm),
 		remotePoll:   remotePollInterval,
+		retryDelay:   swarmRetryDelay,
 
 		ownTurnGrace:      ownTurnGrace,
 		waitCheckInterval: waitCheckInterval,
@@ -276,7 +282,7 @@ func (m *Manager) saveLaunchConfig(sessionID string, cfg protocol.SessionConfig)
 }
 
 // SetSharedMcpServers installs the MCP servers a workspace's sessions get besides those of their own configuration.
-func (m *Manager) SetSharedMcpServers(fn func(workspaceID string) map[string]protocol.McpServerConfig) {
+func (m *Manager) SetSharedMcpServers(fn func(workspaceID, sessionID string) map[string]protocol.McpServerConfig) {
 	m.sharedMcp.Store(&fn)
 }
 
@@ -290,7 +296,7 @@ func (m *Manager) turnMcpServers(snap protocol.SessionSnapshot) map[string]proto
 	out := make(map[string]protocol.McpServerConfig, len(launch.McpServers)+1)
 	// Nobody chose the shared servers for this session, so an agent that takes none simply goes without.
 	if shared := m.sharedMcp.Load(); shared != nil && m.providerTakesMcp(snap.Provider) {
-		maps.Copy(out, (*shared)(snap.WorkspaceID))
+		maps.Copy(out, (*shared)(snap.WorkspaceID, snap.ID))
 	}
 	for name, cfg := range launch.McpServers {
 		out[name] = cfg
@@ -585,6 +591,8 @@ var notificationToolNames = map[string]string{
 	protocol.SessionNotificationClosed:             "session_closed",
 	protocol.SessionNotificationLockGranted:        "lock_granted",
 	protocol.SessionNotificationLockLost:           "lock_lost",
+	protocol.SessionNotificationChecksFailed:       "checks_failed",
+	protocol.SessionNotificationChecksGivenUp:      "checks_given_up",
 }
 
 // Timeline tool names for the other marked message kinds.
@@ -597,10 +605,21 @@ var sourcedKindToolNames = map[string]string{
 // sessionMessageCallPrefix starts the call ID of every row sourcedMessageItem makes.
 const sessionMessageCallPrefix = "kaji-session-message:"
 
+// daemonSourceAttr is the attribute that names what a message of the daemon itself is about, or "" for one that has a session or a plugin as its source.
+func daemonSourceAttr(src *protocol.SessionMessageSource) string {
+	switch src.Kind {
+	case protocol.SessionMessageKindLock:
+		return "lock"
+	case protocol.SessionMessageKindChecks:
+		return "change-request"
+	}
+	return ""
+}
+
 // sourcedMessageItem turns a prompt row into the completed tool-call row clients show for a message from another session or the daemon.
 func sourcedMessageItem(item protocol.TimelineItem, src *protocol.SessionMessageSource) protocol.TimelineItem {
 	name := "session_message"
-	if src.Kind == protocol.SessionMessageKindNotification || src.Kind == protocol.SessionMessageKindLock {
+	if src.Kind == protocol.SessionMessageKindNotification || daemonSourceAttr(src) != "" {
 		if n, ok := notificationToolNames[src.Event]; ok {
 			name = n
 		}
@@ -612,7 +631,7 @@ func sourcedMessageItem(item protocol.TimelineItem, src *protocol.SessionMessage
 		label = src.SessionID
 	}
 	detailType := protocol.ToolDetailSubAgent
-	if src.Kind == protocol.SessionMessageKindLock {
+	if daemonSourceAttr(src) != "" {
 		detailType = protocol.ToolDetailPlainText
 	}
 	return protocol.TimelineItem{
@@ -637,8 +656,8 @@ func sourcedMessageItem(item protocol.TimelineItem, src *protocol.SessionMessage
 func formatSessionMessage(id string, src *protocol.SessionMessageSource, text string) string {
 	text = strings.TrimLeft(text, " \t\r\n")
 	attrs := [][2]string{{"kind", src.Kind}, {"message-id", id}}
-	if src.Kind == protocol.SessionMessageKindLock {
-		attrs = append(attrs, [2]string{"lock", src.Title})
+	if attr := daemonSourceAttr(src); attr != "" {
+		attrs = append(attrs, [2]string{attr, src.Title})
 	} else {
 		attrs = append(attrs, [2]string{"source-session-id", src.SessionID})
 		if src.Title != "" {
@@ -733,7 +752,7 @@ func (o *orchestration) deleteSubLocked(id string) {
 
 // ---- finish subscriptions ----
 
-// SubscribeFinish records that caller wants a message when child finishes, errors, needs permission or is closed, and returns the subscription ID. It replaces an earlier subscription for the same pair.
+// SubscribeFinish records that caller wants a message when child finishes, errors, needs permission or is closed, and returns the subscription ID. It replaces an earlier subscription for the same pair, except that a swarm worker keeps the one with its task.
 func (m *Manager) SubscribeFinish(callerID, childID string) string {
 	if callerID == "" || childID == "" || callerID == childID {
 		return ""
@@ -744,6 +763,14 @@ func (m *Manager) SubscribeFinish(callerID, childID string) string {
 	for i := len(ids) - 1; i >= 0; i-- {
 		id := ids[i]
 		sub := m.orch.subs[id]
+		if sub.CallerSessionID == callerID && !sub.Done && cmp.Or(sub.Queued, sub.Task) != nil {
+			sub.FollowingSince, sub.ReportedTurnID = nil, ""
+			m.stopFollowTimerLocked(id)
+			m.orch.putSubLocked(sub)
+			m.orch.mu.Unlock()
+			_ = m.store.SaveFinishSubscription(sub)
+			return id
+		}
 		if sub.CallerSessionID == callerID {
 			// More work for a gathered child keeps its group waiting for it.
 			groupID = sub.GroupID
@@ -840,6 +867,7 @@ func (m *Manager) stopFollowTimerLocked(id string) {
 func (m *Manager) UnsubscribeFinish(callerID, childID string) {
 	for _, sub := range m.FinishSubscriptions(callerID) {
 		if sub.ChildSessionID == childID && !sub.Done {
+			m.NoteSwarmTask(sub, protocol.SwarmTaskCanceled, "The session that started it stopped it.")
 			m.dropSubscription(sub.ID)
 		}
 	}
@@ -847,7 +875,8 @@ func (m *Manager) UnsubscribeFinish(callerID, childID string) {
 
 // AbortFor is Abort on behalf of callerID, which needs no message about the end it causes. Stopping a session between two turns does not end its work, so the caller keeps following that one.
 func (m *Manager) AbortFor(callerID, sessionID string) error {
-	if snap, ok := m.Get(sessionID); ok && callerID != "" && snap.ActiveTurnID != "" {
+	waits := slices.ContainsFunc(m.subsForChild(sessionID), func(s store.FinishSubscription) bool { return s.Queued != nil })
+	if snap, ok := m.Get(sessionID); ok && callerID != "" && (snap.ActiveTurnID != "" || waits) {
 		m.UnsubscribeFinish(callerID, sessionID)
 	}
 	return m.Abort(sessionID)
@@ -870,9 +899,23 @@ func (m *Manager) WaitForSession(ctx context.Context, callerID, sessionID string
 
 // withdrawTurnNotice takes the message about the end of childID's turn turnID off the caller's queue, if it still waits there unchanged.
 func (m *Manager) withdrawTurnNotice(callerID, childID, turnID string) {
+	m.withdrawNotice(callerID, childID, func(src protocol.SessionMessageSource) bool { return src.TurnID == turnID })
+}
+
+// withdrawPermissionNotice takes the message about a permission request of childID off every queue it still waits in unchanged. The callers are not looked up by their subscriptions, as one that stopped the child has none any more.
+func (m *Manager) withdrawPermissionNotice(childID, requestID string) {
+	for _, s := range m.List("", false) {
+		if len(s.QueuedMessages) > 0 {
+			m.withdrawNotice(s.ID, childID, func(src protocol.SessionMessageSource) bool { return src.RequestID == requestID })
+		}
+	}
+}
+
+// withdrawNotice takes the notices about childID that match off the caller's queue.
+func (m *Manager) withdrawNotice(callerID, childID string, match func(protocol.SessionMessageSource) bool) {
 	_, _ = m.editQueue(callerID, func(snap protocol.SessionSnapshot) ([]protocol.QueuedMessage, error) {
 		next := slices.DeleteFunc(slices.Clone(snap.QueuedMessages), func(q protocol.QueuedMessage) bool {
-			return q.Source != nil && q.Source.Kind == protocol.SessionMessageKindNotification && q.Source.SessionID == childID && q.Source.TurnID == turnID
+			return q.Source != nil && q.Source.Kind == protocol.SessionMessageKindNotification && q.Source.SessionID == childID && match(*q.Source)
 		})
 		if len(next) == len(snap.QueuedMessages) {
 			return nil, errNoNotice
@@ -930,6 +973,10 @@ type finishNotice struct {
 	lastReply string
 	// work says where the commits of a swarm worker are.
 	work string
+	// retries is how often the child went on after an error before this one.
+	retries int
+	// wait leaves the notice in the caller's queue instead of starting a turn with it.
+	wait bool
 }
 
 // notifyFinishSettled runs when a child's turn ends. Each turn end reports at once; when queued work will start the child's next turn, the notice says so and the subscription follows the child until it settles or FollowLimit passes. followers are the subscriptions there were as the child read as settled: whoever saw that and gave the child more work subscribed to the end of that work, not to this one.
@@ -941,10 +988,16 @@ func (m *Manager) notifyFinishSettled(child protocol.SessionSnapshot, followers 
 		if !slices.ContainsFunc(followers, func(f store.FinishSubscription) bool { return f.ID == sub.ID }) {
 			continue
 		}
+		if sub.Queued != nil {
+			// It waits for its next attempt; the turn that ended was none of its work.
+			continue
+		}
 		switch {
-		case errors.Is(turnErr, context.Canceled) && pendingWork:
-			// The turn was replaced by queued work (an interrupt); keep watching silently.
+		case errors.Is(turnErr, context.Canceled) && (pendingWork || (sub.Task != nil && m.inLaterTurn(child.ID, turnID))):
+			// The turn was replaced by other work (an interrupt); keep watching silently.
 			m.startFollowing(sub)
+		case errors.Is(turnErr, context.Canceled) && m.requeuePaused(sub, turnID), turnErr != nil && !errors.Is(turnErr, context.Canceled) && m.retryWorker(sub, child, turnID, turnErr):
+			// The worker goes on later, so its end is no news yet.
 		case errors.Is(turnErr, context.Canceled):
 			m.endSubscription(sub, child, finishNotice{reason: "was canceled", event: protocol.SessionNotificationErrored}, turnID)
 		case turnErr != nil:
@@ -952,11 +1005,7 @@ func (m *Manager) notifyFinishSettled(child protocol.SessionSnapshot, followers 
 		case heldAt(child, turnID) != nil:
 			// The child stopped for its cost cap or budget; its next turn waits until the limit is raised.
 			held := heldAt(child, turnID)
-			reason := "stopped: it used up its budget"
-			if held.Kind == protocol.LimitCostCap {
-				reason = "stopped: it reached its cost cap"
-			}
-			m.endSubscription(sub, child, finishNotice{reason: reason, event: protocol.SessionNotificationFinished, held: held}, turnID)
+			m.endSubscription(sub, child, finishNotice{reason: heldReason(held), event: protocol.SessionNotificationFinished, held: held}, turnID)
 		case pendingWork:
 			m.startFollowing(sub)
 			if sub.GroupID == "" {
@@ -1017,6 +1066,13 @@ func (m *Manager) reportSettled(sessionID string) {
 	}
 }
 
+func heldReason(held *protocol.TurnLimit) string {
+	if held.Kind == protocol.LimitCostCap {
+		return "stopped: it reached its cost cap"
+	}
+	return "stopped: it used up its budget"
+}
+
 // heldAt returns the cost cap or budget that the child's turn turnID ended in, or nil.
 func heldAt(child protocol.SessionSnapshot, turnID string) *protocol.TurnLimit {
 	if child.Limits == nil || !child.Limits.Stop.Holds() || child.Limits.Stop.TurnID != turnID {
@@ -1025,12 +1081,105 @@ func heldAt(child protocol.SessionSnapshot, turnID string) *protocol.TurnLimit {
 	return child.Limits.Stop
 }
 
-// notifyFinishPermission reports a permission request; the subscription stays so the caller still hears how the child ends.
+// notifyFinishPermission reports a permission request; the subscription stays so the caller still hears how the child ends. The answer may come meanwhile: clearPendingPermission ends the request before it looks for the notices, so one of the two sides always takes them back.
 func (m *Manager) notifyFinishPermission(child protocol.SessionSnapshot, req protocol.SessionPermissionRequest) {
 	for _, sub := range m.subsForChild(child.ID) {
+		if !m.permissionPending(child.ID, req.ID) {
+			break
+		}
 		r := req
 		m.deliverNotice(sub, child, finishNotice{reason: "needs permission", event: protocol.SessionNotificationPermissionRequired, permission: &r})
 	}
+	if !m.permissionPending(child.ID, req.ID) {
+		m.withdrawPermissionNotice(child.ID, req.ID)
+	}
+}
+
+func (m *Manager) permissionPending(sessionID, requestID string) bool {
+	la, ok := m.lookup(sessionID)
+	if !ok {
+		return false
+	}
+	la.mu.Lock()
+	defer la.mu.Unlock()
+	return slices.ContainsFunc(la.snap.PendingPermissions, func(p protocol.SessionPermissionRequest) bool { return p.ID == requestID })
+}
+
+// reportCutChildren tells the callers of the sessions whose turn the end of a daemon cut off, as no turn end will do it. A caller whose own turn was cut as well goes on only when the user says so, so it finds the message in its queue. A session whose worker lives is left to reportCutChild.
+func (m *Manager) reportCutChildren() {
+	m.orch.cutMu.Lock()
+	defer m.orch.cutMu.Unlock()
+	m.orch.cutTold = true
+	m.orch.mu.RLock()
+	subs := make([]store.FinishSubscription, 0, len(m.orch.subs))
+	for _, sub := range m.orch.subs {
+		if !sub.Done {
+			subs = append(subs, sub)
+		}
+	}
+	m.orch.mu.RUnlock()
+	slices.SortFunc(subs, func(a, b store.FinishSubscription) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	for _, sub := range subs {
+		m.reportCut(sub)
+	}
+}
+
+// reportCutChild is reportCutChildren for a session whose worker outlived the daemon without the turn, once the worker's past events are applied. Before that they could still have started another turn.
+func (m *Manager) reportCutChild(sessionID string) {
+	m.orch.cutMu.Lock()
+	defer m.orch.cutMu.Unlock()
+	if !m.orch.cutTold {
+		return
+	}
+	for _, sub := range m.subsForChild(sessionID) {
+		m.reportCut(sub)
+	}
+}
+
+// reportCut ends a subscription whose child was cut off. A child on another host is none of these, and restoreWorker settles the workers of a swarm. The caller holds orch.cutMu.
+func (m *Manager) reportCut(sub store.FinishSubscription) {
+	if sub.Remote != nil || sub.Queued != nil || sub.Task != nil {
+		return
+	}
+	cut, now := m.cutByExit(sub.ChildSessionID)
+	child, _ := m.Get(sub.ChildSessionID)
+	// Messages behind a turn that an earlier daemon settled may be held for a restart and start any moment.
+	if !cut || !now && len(child.QueuedMessages) > 0 || m.isReattaching(sub.ChildSessionID) {
+		return
+	}
+	callerCut, _ := m.cutByExit(sub.CallerSessionID)
+	// Without the turn: what the child told its caller during it was not its end.
+	m.endSubscription(sub, child, finishNotice{reason: "was interrupted: " + protocol.TurnCutByExitText, event: protocol.SessionNotificationErrored, wait: callerCut}, "")
+}
+
+func (m *Manager) isReattaching(sessionID string) bool {
+	la, ok := m.lookup(sessionID)
+	if !ok {
+		return false
+	}
+	la.mu.Lock()
+	defer la.mu.Unlock()
+	return la.reattaching
+}
+
+// cutByExit reports whether the last thing a session did was a turn that the end of a daemon cut off, with nothing going on from there, and whether that was the daemon right before this one.
+func (m *Manager) cutByExit(sessionID string) (cut, now bool) {
+	la, ok := m.lookup(sessionID)
+	if !ok {
+		return false, false
+	}
+	la.mu.Lock()
+	cutTurnID := la.cutTurnID
+	goesOn := la.snap.Status != protocol.SessionStatusIdle || la.handover != nil || runsSubagents(la.snap)
+	la.mu.Unlock()
+	if goesOn || m.waitsForLock(sessionID) {
+		return false, false
+	}
+	rows, _, err := m.store.FetchTimelineTail(sessionID, 1, false)
+	if err != nil || len(rows) == 0 || rows[0].Item.Interrupted != protocol.TurnInterruptedDaemonExit {
+		return false, false
+	}
+	return true, rows[0].Item.TurnID == cutTurnID
 }
 
 // releaseOrchestration runs before a session is deleted: callers following it hear it was closed, children waiting on its answer are released, and its own subscriptions, questions and launch config go away.
@@ -1057,6 +1206,10 @@ func (m *Manager) notifyFinishClosed(child protocol.SessionSnapshot) {
 }
 
 func (m *Manager) startFollowing(sub store.FinishSubscription) {
+	if sub.Pausing != nil {
+		// The turn that was to stop is over, and the worker has something else to go on with.
+		m.keepSwarmWorker(sub.ChildSessionID)
+	}
 	if sub.FollowingSince != nil {
 		return
 	}
@@ -1094,7 +1247,7 @@ func (m *Manager) followLimitReached(subID string) {
 	sub, ok := m.orch.subs[subID]
 	delete(m.orch.timers, subID)
 	m.orch.mu.Unlock()
-	if !ok {
+	if !ok || sub.FollowingSince == nil {
 		return
 	}
 	child, ok := m.Get(sub.ChildSessionID)
@@ -1131,7 +1284,21 @@ func (m *Manager) deliverNotice(sub store.FinishSubscription, child protocol.Ses
 		Event:     n.event,
 		TurnID:    n.turnID,
 	}
-	_, _ = m.sendMessage(protocol.SendSessionMessageRequest{SessionID: caller.ID, Text: body}, src)
+	if n.permission != nil {
+		src.RequestID = n.permission.ID
+	}
+	m.tellCaller(caller.ID, body, src, n.wait)
+}
+
+// tellCaller sends a session a notice. With wait it starts no turn: the notice stays in the queue behind the next one.
+func (m *Manager) tellCaller(callerID, text string, src *protocol.SessionMessageSource, wait bool) {
+	if !wait {
+		_, _ = m.sendMessage(protocol.SendSessionMessageRequest{SessionID: callerID, Text: text}, src)
+		return
+	}
+	_, _ = m.editQueue(callerID, func(snap protocol.SessionSnapshot) ([]protocol.QueuedMessage, error) {
+		return append(slices.Clone(snap.QueuedMessages), protocol.QueuedMessage{ID: "q-" + uuid.NewString()[:8], Text: text, CreatedAt: time.Now().UTC(), Source: src}), nil
+	})
 }
 
 func formatFinishNotificationBody(child protocol.SessionSnapshot, n finishNotice, lastAssistant string) string {
@@ -1139,6 +1306,9 @@ func formatFinishNotificationBody(child protocol.SessionSnapshot, n finishNotice
 	sections := []string{fmt.Sprintf("Session %s (%s) %s.", child.ID, child.Title, n.reason)}
 	if n.reason == "errored" && child.LastError != "" {
 		sections = append(sections, "Error: "+child.LastError)
+	}
+	if n.retries > 0 {
+		sections = append(sections, fmt.Sprintf("Kaji tried it %d times.", n.retries+1))
 	}
 	if n.pendingWork {
 		sections = append(sections, "It still has queued messages. You will be notified again when it settles, errors, or needs permission.")

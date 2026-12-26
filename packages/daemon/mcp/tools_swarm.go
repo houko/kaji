@@ -3,9 +3,11 @@
 package mcp
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,7 +21,7 @@ import (
 const (
 	// swarmHostTimeout bounds asking one host whether it can take workers.
 	swarmHostTimeout = 15 * time.Second
-	// swarmStartTimeout bounds one round of starting workers, which on a large repository is mostly checking out files.
+	// swarmStartTimeout bounds one round of starting workers, which on a large repository is mostly checking out files, or cloning it on a host that lacks it.
 	swarmStartTimeout = 15 * time.Minute
 )
 
@@ -27,6 +29,13 @@ type swarmTask struct {
 	Title  string `json:"title" jsonschema:"Short name of the part, shown as the worker's title and used in its branch name"`
 	Prompt string `json:"prompt" jsonschema:"Complete, self-contained assignment: the worker knows nothing of your conversation. Say which files or area are its own"`
 	Host   string `json:"host,omitempty" jsonschema:"Only when this part needs a certain host: its serverId or name from list_hosts, or local. Omitted: the least loaded host takes it"`
+
+	NodeSelector map[string]string `json:"nodeSelector,omitempty" jsonschema:"Only when this part needs a certain kind of host: labels the host must have, such as {\"os\": \"linux\", \"gpu\": \"yes\"}. Every host has os and arch"`
+	Tolerations  []string          `json:"tolerations,omitempty" jsonschema:"Taints of hosts this part may go to all the same: key for any value, key=value for that one, * for all. Hosts with other taints take it only when it names them with host"`
+	CPU          float64           `json:"cpu,omitempty" jsonschema:"Cores to set aside for this part when it needs more or less than one, such as 4 for a large build"`
+	MemoryGB     float64           `json:"memoryGb,omitempty" jsonschema:"Memory to set aside for this part in GB when it needs more or less than one"`
+	Priority     int               `json:"priority,omitempty" jsonschema:"-100 to 100, 0 when omitted. Parts with a higher priority start first"`
+	Preempt      bool              `json:"preempt,omitempty" jsonschema:"Let this part pause a running worker of lower priority when no host has room. The paused worker goes on later where it stopped. Use it only when the part really cannot wait"`
 }
 
 type swarmInput struct {
@@ -37,13 +46,14 @@ type swarmInput struct {
 	ModeID           string       `json:"modeId,omitempty" jsonschema:"Session mode of the workers, at most your own; omitted: your own"`
 	ThinkingOptionID string       `json:"thinkingOptionId,omitempty" jsonschema:"Thinking option ID from list_models"`
 	Canvas           *canvasInput `json:"canvas,omitempty" jsonschema:"Set it to let the workers paint one picture together instead of changing code. Each gets a pointer on your shared canvas, and the user watches all of them live"`
+	Retries          *int         `json:"retries,omitempty" jsonschema:"How often a worker that fails goes on by itself, in the same session after a growing pause, before you hear of the error: 0 to 5, 2 when omitted"`
 	Budget           *budgetInput `json:"budget,omitempty" jsonschema:"What each worker may spend (turns, tokens, costUsd). Omitted: the daemon's default child budget"`
 }
 
 type swarmUpdateInput struct {
 	Add         []swarmTask `json:"add,omitempty" jsonschema:"More parts of the work, each for a worker of its own"`
 	MaxWorkers  *int        `json:"maxWorkers,omitempty" jsonschema:"New cap on the workers that run at once; 0 leaves it to the load of the computers, within the user's limit. Running workers go on"`
-	CancelQueue bool        `json:"cancelQueue,omitempty" jsonschema:"Drop the tasks that have no worker yet; running workers go on"`
+	CancelQueue bool        `json:"cancelQueue,omitempty" jsonschema:"Drop the tasks that have no worker yet; running workers go on, and so do those that wait to be tried again"`
 }
 
 type swarmWorkerResult struct {
@@ -76,13 +86,20 @@ type swarmResult struct {
 	Guidance   string            `json:"guidance"`
 }
 
+type swarmWaiting struct {
+	Title  string `json:"title"`
+	Reason string `json:"reason,omitempty"`
+}
+
 type swarmStatus struct {
-	Queued     int      `json:"queued"`
-	Running    []string `json:"running"`
-	Done       int      `json:"done"`
-	Canceled   int      `json:"canceled,omitempty"`
-	MaxTasks   int      `json:"maxTasks"`
-	MaxWorkers int      `json:"maxWorkers"`
+	Queued   int      `json:"queued"`
+	Running  []string `json:"running"`
+	Done     int      `json:"done"`
+	Canceled int      `json:"canceled,omitempty"`
+	// Waiting lists the queued tasks in the order they get their turn.
+	Waiting    []swarmWaiting `json:"waiting,omitempty"`
+	MaxTasks   int            `json:"maxTasks"`
+	MaxWorkers int            `json:"maxWorkers"`
 }
 
 func (s *Server) registerSwarmTool(c *catalog) {
@@ -93,7 +110,7 @@ func (s *Server) registerSwarmTool(c *catalog) {
 	limits := fmt.Sprintf(" The user allows up to %d tasks in a swarm and %d workers at once. When the work needs more, ask the user to raise the limits; do not start several swarms to get around them.", c.cfg.SwarmTaskCap(), c.cfg.SwarmWorkerCap())
 	addTool(c, protocol.KajiToolGroupOrchestration, &sdkmcp.Tool{
 		Name:        "swarm",
-		Description: "Split work among several workers that run in parallel, each in its own git worktree and branch off your current commit. Give one task per independent part, be it 3 or 30: Kaji runs as many workers at once as this computer and the connected hosts that have the repository can carry, starts the next task when there is room, and holds back while they are busy. When all are done you get one message with every worker's last response and branch; branches of workers on other hosts are fetched into your repository. Commit first: workers do not see uncommitted changes. End your turn after calling it, then merge the branches when the message arrives." + limits,
+		Description: "Split work among several workers that run in parallel, each in its own git worktree and branch off your current commit. Give one task per independent part, be it 3 or 30: Kaji runs as many workers at once as this computer and the connected hosts can carry, starts the next task when there is room, and holds back while they are busy. When all are done you get one message with every worker's last response and branch; branches of workers on other hosts are fetched into your repository. Commit first: workers do not see uncommitted changes. End your turn after calling it, then merge the branches when the message arrives." + limits,
 	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in swarmInput) (*sdkmcp.CallToolResult, any, error) {
 		// A client that stops waiting must not leave half a swarm behind; the results reach the caller by message anyway.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), swarmStartTimeout)
@@ -106,7 +123,7 @@ func (s *Server) registerSwarmTool(c *catalog) {
 	})
 	addTool(c, protocol.KajiToolGroupOrchestration, &sdkmcp.Tool{
 		Name:        "update_swarm",
-		Description: "Change the swarm you started while it is at work: add tasks when the work turns out bigger, cap how many workers run at once, or drop the tasks that have not started. Without arguments it only tells how far the swarm is." + limits,
+		Description: "Change the swarm you started while it is at work: add tasks when the work turns out bigger, cap how many workers run at once, or drop the tasks that have not started. Without arguments it only tells how far the swarm is and why tasks wait." + limits,
 	}, func(_ context.Context, _ *sdkmcp.CallToolRequest, in swarmUpdateInput) (*sdkmcp.CallToolResult, any, error) {
 		res, err := s.updateSwarm(c.caller, in)
 		if err != nil {
@@ -122,6 +139,18 @@ func checkSwarmTasks(tasks []swarmTask) ([]store.SwarmTask, error) {
 		out[i] = store.SwarmTask{Title: strings.TrimSpace(t.Title), Prompt: t.Prompt, Host: strings.TrimSpace(t.Host)}
 		if out[i].Title == "" || strings.TrimSpace(t.Prompt) == "" {
 			return nil, fmt.Errorf("task %d needs a title and a prompt", i+1)
+		}
+		out[i].HostRules = protocol.HostRules{NodeSelector: t.NodeSelector, Tolerations: t.Tolerations}
+		out[i].Requests = protocol.WorkRequests{CPU: t.CPU, MemoryGB: t.MemoryGB}
+		out[i].Priority, out[i].Preempt = t.Priority, t.Preempt
+		if err := cmp.Or(out[i].HostRules.Validate(), out[i].Requests.Validate()); err != nil {
+			return nil, fmt.Errorf("task %q: %w", out[i].Title, err)
+		}
+		if t.Priority < -protocol.MaxSwarmPriority || t.Priority > protocol.MaxSwarmPriority {
+			return nil, fmt.Errorf("task %q: priority must be %d to %d", out[i].Title, -protocol.MaxSwarmPriority, protocol.MaxSwarmPriority)
+		}
+		if t.Preempt && t.Priority == -protocol.MaxSwarmPriority {
+			return nil, fmt.Errorf("task %q: preempt needs a priority above that of other tasks", out[i].Title)
 		}
 	}
 	return out, nil
@@ -175,6 +204,9 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 	if err := s.checkSwarmWorkers(in.MaxWorkers); err != nil {
 		return swarmResult{}, err
 	}
+	if n := in.Retries; n != nil && (*n < 0 || *n > protocol.MaxSwarmRetries) {
+		return swarmResult{}, fmt.Errorf("retries must be 0 to %d", protocol.MaxSwarmRetries)
+	}
 	caller, ok := s.callerSnapshot(c)
 	if !ok {
 		return swarmResult{}, errCallerOnly
@@ -182,7 +214,7 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 	if ws, ok := s.callerWorkspace(c); !ok || (ws.ProjectID == "" && in.Canvas == nil) {
 		return swarmResult{}, errors.New("a swarm needs a session that works in a project's workspace")
 	}
-	sw := store.Swarm{CallerSessionID: caller.ID, RepoDir: caller.Cwd, Budget: in.Budget.budget(), MaxWorkers: in.MaxWorkers, Canvas: in.Canvas != nil}
+	sw := store.Swarm{CallerSessionID: caller.ID, RepoDir: caller.Cwd, Budget: in.Budget.budget(), MaxWorkers: in.MaxWorkers, Canvas: in.Canvas != nil, Retries: in.Retries}
 	if sw.Budget != nil {
 		if err := sw.Budget.Validate(); err != nil {
 			return swarmResult{}, err
@@ -209,12 +241,17 @@ func (s *Server) startSwarm(ctx context.Context, c *catalog, in swarmInput) (swa
 		return swarmResult{}, err
 	}
 	for _, t := range tasks {
-		if t.Host != "" {
-			if h, err := r.pinned(t.Host); err != nil {
-				return swarmResult{}, fmt.Errorf("task %q: %w", t.Title, err)
-			} else if h.skip != "" {
-				return swarmResult{}, fmt.Errorf("task %q: host %s cannot take workers: %s", t.Title, h.name, h.skip)
+		r.consider(store.FinishSubscription{Queued: &t})
+		if t.Host == "" {
+			if !slices.ContainsFunc(r.hosts, (*swarmHost).usable) {
+				return swarmResult{}, fmt.Errorf("task %q: %s", t.Title, r.nobody())
 			}
+			continue
+		}
+		if h, err := r.pinned(t.Host); err != nil {
+			return swarmResult{}, fmt.Errorf("task %q: %w", t.Title, err)
+		} else if !h.usable() {
+			return swarmResult{}, fmt.Errorf("task %q: host %s cannot take workers: %s", t.Title, h.name, cmp.Or(h.skip, h.unfit))
 		}
 	}
 
@@ -286,6 +323,7 @@ func (s *Server) updateSwarm(callerID string, in swarmUpdateInput) (swarmStatus,
 	var old []store.FinishSubscription
 	if in.CancelQueue {
 		_, old, _, _ = s.sessions.SwarmState(sw.ID)
+		old = slices.DeleteFunc(old, func(sub store.FinishSubscription) bool { return sub.Queued.Resume })
 	}
 	if len(tasks) > 0 {
 		if err := s.sessions.AddSwarmTasks(sw.ID, tasks); err != nil {
@@ -303,6 +341,9 @@ func (s *Server) updateSwarm(callerID string, in swarmUpdateInput) (swarmStatus,
 
 	now, queued, running, done := s.sessions.SwarmState(sw.ID)
 	res.Queued, res.Done, res.MaxTasks, res.MaxWorkers, res.Running = len(queued), done, s.config().SwarmTaskCap(), s.swarmWorkers(now), []string{}
+	for _, sub := range queued {
+		res.Waiting = append(res.Waiting, swarmWaiting{sub.Queued.Title, sub.Queued.Waiting})
+	}
 	for _, sub := range running {
 		res.Running = append(res.Running, sub.ChildSessionID)
 	}

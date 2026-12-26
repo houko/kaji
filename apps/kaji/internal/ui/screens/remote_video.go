@@ -53,6 +53,10 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 				rd.VideoEnded()
 			}
 		},
+		// The message says only why the computer asks again.
+		OnAuth: func(session *remote.Session, req remote.AuthRequest) {
+			rd.AskUnlock(req.NeedUsername, req.Message != "", session.Authenticate)
+		},
 		OnDisplays: func(list remote.DisplayList) {
 			next := state.RemoteVideoDisplays{Shown: list.Shown}
 			for _, d := range list.Displays {
@@ -69,6 +73,7 @@ func remoteVideo(cx *core.Scope, app *state.AppState, touch bool) core.Node {
 			tick = func() {
 				s := session.Stats()
 				rd.VideoStats.Set(state.RemoteVideoStats{RTT: s.RTT, FPS: int(s.FPS + 0.5)})
+				rd.VideoPictures(int(s.FPS + 0.5))
 				cx.Run(func() { cx.AfterFunc(time.Second, tick) })
 			}
 			cx.AfterFunc(time.Second, tick)

@@ -15,6 +15,8 @@ const (
 	TimelineToolCallBudget = 64 * 1024
 	// TimelineItemBudget bounds every other item.
 	TimelineItemBudget = 256 * 1024
+	// TimelinePageBudget bounds the JSON of the rows of one page. It is a quarter of MaxOutboundBufferBytes, so a page also fits a connection that still holds other messages.
+	TimelinePageBudget = 2 * 1024 * 1024
 
 	boundNodeCost   = 8
 	boundMarkerCost = 32
@@ -33,12 +35,12 @@ func TimelineItemBudgetFor(t TimelineItemType) int {
 
 func fitsTimelineBudgetFast(item *TimelineItem, budget int) bool {
 	if len(item.Attachments) != 0 || len(item.Todos) != 0 || len(item.PluginData) != 0 ||
-		item.Stall != nil || item.Repeat != nil || item.Limit != nil || item.Retry != nil || item.Handover != nil || item.Goal != nil ||
-		item.AutoReview != nil || item.Compaction != nil || item.Cancel != nil || item.Restack != nil {
+		item.Stall != nil || item.Goal != nil || item.AutoReview != nil || item.Restack != nil {
 		return false
 	}
-	// Max structural nodeCost across all remaining scalar/string fields, TurnDiff, TurnUsage and Detail
-	// (without RawInput) is 820 bytes; leave 1024 bytes of headroom.
+	// Max structural nodeCost across all remaining scalar/string fields, TurnDiff, TurnUsage, Detail
+	// (without RawInput), and bounded small sub-structs (Repeat, Limit, Retry, Handover, Compaction, Cancel)
+	// is well under 1536 bytes; leave 2048 bytes of headroom.
 	strLen := len(item.Type) + len(item.ID) + len(item.TurnID) + len(item.ProviderMessageID) +
 		len(item.Text) + len(item.CallID) + len(item.ToolName) + len(item.ToolStatus) +
 		len(item.ErrorCode) + len(item.Severity) + len(item.FromProvider) + len(item.ToProvider) +
@@ -52,7 +54,25 @@ func fitsTimelineBudgetFast(item *TimelineItem, budget int) bool {
 			len(d.FilePath) + len(d.OldString) + len(d.NewString) + len(d.Content) +
 			len(d.Query) + len(d.URL) + len(d.SubAgentID) + len(d.Description)
 	}
-	return strLen <= budget-1024
+	if r := item.Repeat; r != nil {
+		strLen += len(r.Tool)
+	}
+	if l := item.Limit; l != nil {
+		strLen += len(l.StopID) + len(l.Kind) + len(l.Measure) + len(l.TurnID)
+	}
+	if r := item.Retry; r != nil {
+		strLen += len(r.Error)
+	}
+	if h := item.Handover; h != nil {
+		strLen += len(h.FromModel) + len(h.ToModel) + len(h.Error)
+	}
+	if c := item.Compaction; c != nil {
+		strLen += len(c.Trigger) + len(c.Instructions) + len(c.Error)
+	}
+	if c := item.Cancel; c != nil {
+		strLen += len(c.Reason)
+	}
+	return strLen <= budget-2048
 }
 
 // BoundTimelineItem returns item unchanged when it fits its budget; otherwise a copy whose largest strings are cut to a shared length with a "…[truncated N]" marker, at their end or, in a tool call's output, between its start and its end, whose oversized data: URLs are replaced by the marker, and whose arrays drop trailing elements that do not fit. Strings up to 1 KiB stay whole. Bounding an already bounded item returns it unchanged. Budgets count string bytes plus a fixed cost per JSON node, so they bound long strings and long arrays but not wide objects.
@@ -812,7 +832,16 @@ func cutToolOutput(out string, limit int) string {
 	for tail < len(out) && !utf8.RuneStart(out[tail]) {
 		tail++
 	}
-	return out[:head] + "\n" + truncatedMarker(tail-head) + "\n" + out[tail:]
+	var markerBuf [40]byte
+	marker := appendTruncatedMarker(markerBuf[:0], tail-head)
+	var b strings.Builder
+	b.Grow(head + 1 + len(marker) + 1 + len(out) - tail)
+	b.WriteString(out[:head])
+	b.WriteByte('\n')
+	b.Write(marker)
+	b.WriteByte('\n')
+	b.WriteString(out[tail:])
+	return b.String()
 }
 
 func appendTruncatedMarker(b []byte, n int) []byte {

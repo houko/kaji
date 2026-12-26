@@ -480,3 +480,50 @@ func TestMCPPrimaryBotOrchestrationTools(t *testing.T) {
 		t.Fatalf("look_around role should receive read-only bot_group_list, got %v", laNames)
 	}
 }
+
+func TestBotCreateNeverExceedsTheCallersPermission(t *testing.T) {
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	am, err := session.NewManager(st, providers.NewRegistry(protocol.DaemonConfig{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bs := bots.NewService(bots.Deps{HomeDir: t.TempDir(), Store: st, Sessions: am, Config: func() protocol.DaemonConfig { return protocol.DaemonConfig{} }})
+	srv := NewServer(st, am, git.NewService(), ExtendedDeps{Bots: bs})
+	for _, tc := range []struct{ caller, asked, want protocol.BotPermissionMode }{
+		{protocol.BotPermAsk, protocol.BotPermAuto, protocol.BotPermAsk},
+		{protocol.BotPermAsk, protocol.BotPermAcceptEdits, protocol.BotPermAsk},
+		{protocol.BotPermAcceptEdits, protocol.BotPermAuto, protocol.BotPermAcceptEdits},
+		{protocol.BotPermAuto, protocol.BotPermFull, protocol.BotPermAuto},
+		{protocol.BotPermAuto, protocol.BotPermAsk, protocol.BotPermAsk},
+		{protocol.BotPermFull, protocol.BotPermFull, protocol.BotPermFull},
+	} {
+		t.Run(string(tc.caller)+" asks for "+string(tc.asked), func(t *testing.T) {
+			caller, err := bs.CreateBot(protocol.BotCreateRequest{Name: "Caller", Provider: "demo", PermissionMode: tc.caller})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sess, err := am.Create(protocol.CreateSessionRequest{Cwd: caller.Dir, Config: protocol.SessionConfig{Provider: "demo", Labels: map[string]string{"kaji.bot_id": caller.ID, "kaji.bot_role": "home"}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			serverSide, clientSide := sdkmcp.NewInMemoryTransports()
+			if _, err := srv.SessionServer(sess.ID).Connect(t.Context(), serverSide, nil); err != nil {
+				t.Fatal(err)
+			}
+			cs, err := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), clientSide, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cs.Close()
+			var created protocol.Bot
+			call(t, cs, "bot_create", map[string]any{"name": "Helper", "permissionMode": string(tc.asked)}, &created)
+			if created.PermissionMode != tc.want {
+				t.Fatalf("permission = %q, want %q", created.PermissionMode, tc.want)
+			}
+		})
+	}
+}

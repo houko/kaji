@@ -2,11 +2,13 @@ package state
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"time"
 
 	"github.com/nsgo-dev/nsgo-terminal/pkg/workspace"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -73,13 +75,23 @@ func (sh *ShellUIState) watchLayout(cx *core.Scope) {
 			if wsID == "" || sh.switching || sh.pendingRestore[wsID] {
 				return
 			}
-			paths := make([]string, 0, len(tabs))
-			for _, t := range tabs {
-				paths = append(paths, t.Path)
-			}
-			sh.storeLayout(wsID, WorkspaceLayout{ActivePane: active, SplitPane: split, OpenFiles: paths, ActiveFile: cur, SideChat: sideChat, SplitSession: splitSession, SplitRatio: ratio, ToolPanes: tools, Terminals: terminals})
+			sh.storeLayout(wsID, WorkspaceLayout{ActivePane: active, SplitPane: split, OpenFiles: sh.layoutFiles(wsID, tabs), ActiveFile: cur, SideChat: sideChat, SplitSession: splitSession, SplitRatio: ratio, ToolPanes: tools, Terminals: terminals})
 		})
 	})
+}
+
+// layoutFiles are the paths of workspace wsID's editor tabs, with those that wait to be read.
+func (sh *ShellUIState) layoutFiles(wsID string, tabs []OpenFileTab) []string {
+	paths := make([]string, 0, len(tabs)+len(sh.unreadFiles[wsID]))
+	for _, t := range tabs {
+		paths = append(paths, t.Path)
+	}
+	if unread := sh.unreadFiles[wsID]; len(unread) > 0 {
+		// One that was opened by hand meanwhile is a tab like any other.
+		sh.unreadFiles[wsID] = slices.DeleteFunc(slices.Clone(unread), func(p string) bool { return slices.Contains(paths, p) })
+		paths = append(paths, sh.unreadFiles[wsID]...)
+	}
+	return paths
 }
 
 func (sh *ShellUIState) storeLayout(wsID string, l WorkspaceLayout) {
@@ -130,13 +142,7 @@ func (sh *ShellUIState) saveWorkspaceSession(wsID string) {
 	}
 	app := sh.app
 	tabs := app.OpenFiles.GetUntracked()
-	var paths []string
-	if len(tabs) > 0 {
-		paths = make([]string, len(tabs))
-		for i, t := range tabs {
-			paths[i] = t.Path
-		}
-	}
+	paths := sh.layoutFiles(wsID, tabs)
 	layout := WorkspaceLayout{
 		ActivePane:   app.ActivePane.GetUntracked(),
 		SplitPane:    app.SplitPane.GetUntracked(),
@@ -212,6 +218,8 @@ func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
 		app.OpenFileLang.Set(sess.openFileLang)
 		app.OpenFileContent.Set(sess.openFileContent)
 		app.OpenFileOriginal.Set(sess.openFileOrig)
+		// The files may have changed while nobody watched them.
+		app.resubscribeOpenFiles()
 		app.SelectedDiffPath.Set(sess.selectedDiff)
 		app.ActiveTerminalID.Set(sess.activeTerminal)
 		if len(sess.attachments) > 0 || len(app.PendingAttachments.GetUntracked()) > 0 {
@@ -288,7 +296,7 @@ func (sh *ShellUIState) liveSideChat(id string) bool {
 	return a != nil && a.SideChatOf != "" && !a.Archived
 }
 
-// reopenFiles loads a persisted layout's editor tabs from the host without moving the user to the editor.
+// reopenFiles loads a persisted layout's editor tabs from the host, beside those that are open, without moving the user to the editor.
 func (sh *ShellUIState) reopenFiles(wsID string, l WorkspaceLayout) {
 	app := sh.app
 	// Until the files are read the stored layout stays as it is, also while the host is away.
@@ -307,9 +315,14 @@ func (sh *ShellUIState) reopenFiles(wsID string, l WorkspaceLayout) {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		tabs := make([]OpenFileTab, 0, len(l.OpenFiles))
+		var unread []string
 		for _, p := range l.OpenFiles {
 			res, err := cl.ReadFile(ctx, cwd, p)
 			if err != nil {
+				// A file the host cannot read is gone, and its tab with it. One it was not reached for is not.
+				if ctx.Err() != nil || errors.Is(err, client.ErrConnectionLost) {
+					unread = append(unread, p)
+				}
 				continue
 			}
 			tabs = append(tabs, openFileTabFrom(res))
@@ -320,13 +333,18 @@ func (sh *ShellUIState) reopenFiles(wsID string, l WorkspaceLayout) {
 				return
 			}
 			delete(sh.pendingRestore, wsID)
-			if len(app.OpenFiles.GetUntracked()) > 0 {
-				return
-			}
-			app.OpenFiles.Set(tabs)
+			sh.unreadFiles[wsID] = unread
+			open := app.OpenFiles.GetUntracked()
+			tabs = slices.DeleteFunc(tabs, func(t OpenFileTab) bool {
+				return slices.ContainsFunc(open, func(o OpenFileTab) bool { return o.Path == t.Path })
+			})
+			app.OpenFiles.Set(append(slices.Clone(open), tabs...))
 			active := tabs
+			if len(open) > 0 {
+				active = nil
+			}
 			for _, t := range tabs {
-				if t.Path == l.ActiveFile {
+				if t.Path == l.ActiveFile && len(open) == 0 {
 					active = []OpenFileTab{t}
 				}
 			}
@@ -348,6 +366,8 @@ func (sh *ShellUIState) reopenFiles(wsID string, l WorkspaceLayout) {
 func (sh *ShellUIState) resumeRestore(wsID string) {
 	if sh.pendingRestore[wsID] {
 		sh.reopenFiles(wsID, core.Untracked(sh.app.Scope, sh.WorkspaceLayouts.Get)[sh.layoutKey(wsID)])
+	} else if unread := sh.unreadFiles[wsID]; len(unread) > 0 {
+		sh.reopenFiles(wsID, WorkspaceLayout{OpenFiles: unread})
 	}
 }
 

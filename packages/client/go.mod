@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/coder/websocket v1.8.17
 	github.com/google/uuid v1.6.0
-	github.com/nsgo-dev/nsgo-deployer v0.0.0-20261225215121-9dd232c416f5
+	github.com/nsgo-dev/nsgo-deployer v0.1.1-0.20261226000620-d4103227da37
 	github.com/yldm-ai/kaji/packages/daemon v0.0.0
 	github.com/yldm-ai/kaji/packages/protocol v0.0.0
 	github.com/yldm-ai/kaji/packages/relay v0.0.0

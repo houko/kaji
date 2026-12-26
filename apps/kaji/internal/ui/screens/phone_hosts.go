@@ -2,54 +2,24 @@ package screens
 
 import (
 	"cmp"
+	"maps"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/i18n"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/usageview"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
-	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// settingsHostName is what a computer is called in a list.
-func settingsHostName(h state.HostEntry) string {
-	return cmp.Or(state.ReadableHostName(h.Name, h.URL), h.ID)
-}
-
-// settingsHostVia is how a computer is reached.
-func settingsHostVia(cx *core.Scope, h state.HostEntry) string {
-	switch {
-	case h.IsLocal:
-		return locales.HostLocal(cx)
-	case h.Transport == state.HostTransportSSH:
-		return "SSH"
-	case h.Transport == protocol.SessionTransportTailscale:
-		return "Tailscale"
-	case h.Transport == state.HostTransportAnyTLS:
-		return "AnyTLS"
-	case h.OnLAN():
-		return locales.PhSettingsLan(cx)
-	}
-	if u, err := url.Parse(h.URL); err == nil {
-		return u.Hostname()
-	}
-	return ""
-}
-
-// settingsHostAddress is the address of h when another computer has the same name, which tells the two apart (tracked).
-func settingsHostAddress(app *state.AppState, h state.HostEntry) string {
-	name := settingsHostName(h)
-	if !slices.ContainsFunc(app.Hosts.Get(), func(other state.HostEntry) bool { return other.ID != h.ID && settingsHostName(other) == name }) {
-		return ""
-	}
+// settingsHostAddressFrom returns the address of h when its name is shared by another computer.
+func settingsHostAddressFrom(h state.HostEntry) string {
 	if h.SSHTarget != "" {
 		return h.SSHTarget
 	}
@@ -62,82 +32,104 @@ func settingsHostAddress(app *state.AppState, h state.HostEntry) string {
 	return ""
 }
 
-// settingsHostState is whether a computer answers.
-type settingsHostState struct {
-	Online, Connecting bool
-	// Since is when it stopped answering, zero when that is not known.
-	Since time.Time
-}
-
-// settingsHostStateOf reads the state of h: of the current computer from the connection, of another one from the session that keeps its workspaces listed (tracked).
-func settingsHostStateOf(app *state.AppState, h state.HostEntry) settingsHostState {
-	if h.ID == app.ActiveHostID.Get() {
-		switch app.ConnStatus.Get() {
-		case "connected":
-			return settingsHostState{Online: true}
-		case "connecting":
-			return settingsHostState{Connecting: true}
-		}
-		return settingsHostState{Since: app.LostAt.Get()}
-	}
-	remote, ok := app.RemoteSessions.Get()[h.ID]
+// settingsHostWordsFrom formats how a computer is from its pre-resolved hostview.State.
+func settingsHostWordsFrom(cx *core.Scope, app *state.AppState, h state.HostEntry, s hostview.State, active bool, now time.Time) string {
 	switch {
-	case ok && remote.Status == state.RemoteOnline:
-		return settingsHostState{Online: true}
-	case app.DialingHosts.Get()[h.ID]:
-		return settingsHostState{Connecting: true}
-	case remote.Hub:
-		// One that is polled was there when its last list came.
-		return settingsHostState{Since: remote.Fetched}
-	}
-	return settingsHostState{Since: remote.Lost}
-}
-
-// settingsHostWords says how a computer is: connected and how, connecting, or since when it is offline.
-func settingsHostWords(cx *core.Scope, app *state.AppState, h state.HostEntry, now time.Time) string {
-	switch s := settingsHostStateOf(app, h); {
 	case s.Online:
-		if via := settingsHostVia(cx, h); via != "" {
+		if via := hostview.Via(cx, h); via != "" {
 			return locales.PhSettingsOn(cx, via)
 		}
 		return locales.HostConnected(cx)
 	case s.Connecting:
 		return locales.PhSettingsConnecting(cx)
-	case h.ID == app.ActiveHostID.Get() && app.ActiveHostNeedsPairing():
+	case active && app.ActiveHostNeedsPairing():
 		return locales.PhonePairAgain(cx)
 	case !s.Since.IsZero():
-		return locales.PhSettingsOff(cx, settingsHostSince(cx, s.Since, now))
+		return locales.PhSettingsOff(cx, hostview.Since(cx, s.Since, now))
 	}
 	return locales.HomeHostOffline(cx)
 }
 
-func settingsHostSince(cx *core.Scope, at, now time.Time) string {
-	at = at.In(now.Location())
-	lang := i18n.WithHourCycle(cx, i18n.Language(cx))
-	clock := i18n.FormatDate(lang, at, i18n.DateOptions{Skeleton: "jm"})
-	midnight := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
-	switch {
-	case !at.Before(midnight):
-		return clock
-	case !at.Before(midnight.AddDate(0, 0, -1)):
-		return locales.PhSettingsYesterday(cx, clock)
+// hostListIndex shares one MinuteClock, one O(N) duplicate-name set, and one O(1) active-host selector across every row of a paired-computers list.
+type hostListIndex struct {
+	now      *core.Signal[time.Time]
+	dupNames *core.Memo[map[string]struct{}]
+	isActive func(string) bool
+}
+
+func newHostListIndex(cx *core.Scope, app *state.AppState) *hostListIndex {
+	dupNames := core.NewMemoFunc(cx, func() map[string]struct{} {
+		hosts := app.Hosts.Get()
+		if len(hosts) < 2 {
+			return nil
+		}
+		seen := make(map[string]bool, len(hosts))
+		var dups map[string]struct{}
+		for _, h := range hosts {
+			name := hostview.Name(h)
+			if seen[name] {
+				if dups == nil {
+					dups = make(map[string]struct{}, 4)
+				}
+				dups[name] = struct{}{}
+			} else {
+				seen[name] = true
+			}
+		}
+		return dups
+	}, maps.Equal)
+	return &hostListIndex{
+		now:      usageview.MinuteClock(cx),
+		dupNames: dupNames,
+		isActive: core.NewSelector(cx, app.ActiveHostID.Get),
 	}
-	return i18n.FormatDate(lang, at, i18n.DateOptions{Skeleton: "MMMd"})
 }
 
 // settingsHostRow is a computer in a card: its name and how it is, with a check mark on the one the app shows.
-func settingsHostRow(cx *core.Scope, app *state.AppState, id string, item func() state.HostEntry, push bool, press func()) core.Node {
+func settingsHostRow(cx *core.Scope, app *state.AppState, idx *hostListIndex, id string, item func() state.HostEntry, push bool, press func()) core.Node {
 	colors := phone.ColorsOf(cx)
-	now := usageview.MinuteClock(cx)
-	current := func() bool { return item().ID == app.ActiveHostID.Get() }
-	name := func() string { return settingsHostName(item()) }
-	words := func() string {
-		words := settingsHostWords(cx, app, item(), now.Get())
-		if address := settingsHostAddress(app, item()); address != "" {
-			return address + " · " + words
+	hostID := core.Untracked(cx, item).ID
+	current := func() bool { return idx.isActive(hostID) }
+	name := core.NewMemo(cx, func() string { return hostview.Name(item()) }).Get
+	hostState := core.NewMemo(cx, func() hostview.State {
+		h := item()
+		if idx.isActive(h.ID) {
+			switch app.ConnStatus.Get() {
+			case "connected":
+				return hostview.State{Online: true}
+			case "connecting":
+				return hostview.State{Connecting: true}
+			}
+			return hostview.State{Since: app.LostAt.Get()}
 		}
-		return words
-	}
+		remote, ok := app.RemoteSessions.Get()[h.ID]
+		switch {
+		case ok && remote.Status == state.RemoteOnline:
+			return hostview.State{Online: true}
+		case app.DialingHosts.Get()[h.ID]:
+			return hostview.State{Connecting: true}
+		case remote.Hub:
+			return hostview.State{Since: remote.Fetched}
+		}
+		return hostview.State{Since: remote.Lost}
+	}).Get
+	words := core.NewMemo(cx, func() string {
+		h := item()
+		st := hostState()
+		var now time.Time
+		if !st.Online && !st.Connecting && !st.Since.IsZero() {
+			now = idx.now.Get()
+		}
+		w := settingsHostWordsFrom(cx, app, h, st, current(), now)
+		if dups := idx.dupNames.Get(); len(dups) > 0 {
+			if _, ok := dups[name()]; ok {
+				if address := settingsHostAddressFrom(h); address != "" {
+					return address + " · " + w
+				}
+			}
+		}
+		return w
+	}).Get
 	title := phone.Label(name, phone.TypeLabel, nil, 1)
 	title.StyleFunc = func() core.Style {
 		if current() {
@@ -150,13 +142,13 @@ func settingsHostRow(cx *core.Scope, app *state.AppState, id string, item func()
 		core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
 			title,
 			phone.Label(words, phone.TypeMeta, func() core.Color {
-				if settingsHostStateOf(app, item()).Online {
+				if hostState().Online {
 					return colors.Up()
 				}
 				return colors.Faint()
 			}, 1),
 		}},
-		core.Show{When: func() bool { return settingsHostStateOf(app, item()).Connecting }, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted} }, Else: func(*core.Scope) core.Node {
+		core.Show{When: func() bool { return hostState().Connecting }, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 18, LineWidth: 2, Tint: colors.Muted} }, Else: func(*core.Scope) core.Node {
 			return core.Show{When: current, Then: func(*core.Scope) core.Node { return theme.Icon(lucide.Check, 20, colors.Text) }}
 		}},
 	}
@@ -166,22 +158,14 @@ func settingsHostRow(cx *core.Scope, app *state.AppState, id string, item func()
 	return settingsPress(cx, id, func() string { return name() + ", " + words() }, core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 13, MinHeight: core.Pt(60), Padding: core.Symmetric(8, phone.Inset)}, press, kids...)
 }
 
-// settingsConnect shows another computer, or dials the current one again.
-func settingsConnect(app *state.AppState, h state.HostEntry) {
-	if h.ID == app.ActiveHostID.GetUntracked() {
-		app.Reconnect()
-		return
-	}
-	go app.ConnectHost(h)
-}
-
 // settingsComputers is the card of the paired computers on the settings page. Another one becomes the current one, which opens its own page.
 func settingsComputers(cx *core.Scope, app *state.AppState) core.Node {
+	idx := newHostListIndex(cx, app)
 	return phone.Card(cx, "settings-computers",
 		core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID }, func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
-			return settingsHostRow(cx, app, "settings-host-"+item().ID, item, false, func() {
+			return settingsHostRow(cx, app, idx, "settings-host-"+item().ID, item, false, func() {
 				if h := item(); h.ID != app.ActiveHostID.GetUntracked() {
-					settingsConnect(app, h)
+					hostview.Connect(app, h)
 				} else {
 					settingsOpenDetail(app, settingsHostPage+h.ID)
 				}
@@ -206,10 +190,10 @@ func settingsHostScreen(cx *core.Scope, app *state.AppState, id string) core.Nod
 		}
 		return last
 	}
-	title := func() string { return settingsHostName(host()) }
+	title := func() string { return hostview.Name(host()) }
 	current := func() bool { return app.ActiveHostID.Get() == id }
-	online := func() bool { return settingsHostStateOf(app, host()).Online }
-	connecting := func() bool { return settingsHostStateOf(app, host()).Connecting }
+	online := func() bool { return hostview.StateOf(app, host()).Online }
+	connecting := func() bool { return hostview.StateOf(app, host()).Connecting }
 	needsPairing := func() bool { return current() && app.ActiveHostNeedsPairing() }
 	cx.Effect(func() {
 		_ = app.ConnStatus.Get()
@@ -228,7 +212,7 @@ func settingsHostScreen(cx *core.Scope, app *state.AppState, id string) core.Nod
 		if needsPairing() && !connecting() {
 			return locales.PhonePairNeeded(cx, title())
 		}
-		return settingsHostWords(cx, app, host(), now.Get())
+		return hostview.Words(cx, app, host(), now.Get())
 	}
 	// Why the current computer does not answer, once it has been tried.
 	why := func() string {
@@ -253,7 +237,7 @@ func settingsHostScreen(cx *core.Scope, app *state.AppState, id string) core.Nod
 							return locales.PhoneReconnect(cx)
 						}
 						return locales.HostConnect(cx)
-					}, OnPress: func() { settingsConnect(app, core.Untracked(cx, host)) }}
+					}, OnPress: func() { hostview.Connect(app, core.Untracked(cx, host)) }}
 				}},
 				core.Show{When: needsPairing, Then: func(cx *core.Scope) core.Node {
 					return settingsLine{TestID: "settings-host-pair", Accent: true, Icon: lucide.QrCode, Title: func() string { return locales.PhonePairAgain(cx) }, OnPress: app.OpenAddHost}
@@ -304,14 +288,15 @@ func PhoneHosts(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		})
 	}
+	idx := newHostListIndex(cx, app)
 	return phone.Sheet{TestID: "hosts-sheet", Open: open.Get, OnClose: func() { open.Set(false) }, Title: func() string { return locales.PhoneComputers(cx) }, Children: []core.Node{
 		core.View{Style: core.Style{Padding: core.Edges{Top: 4, Bottom: 16}}, Children: []core.Node{phone.Card(cx, "",
 			core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID }, func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
-				return settingsHostRow(cx, app, "home-host-"+item().ID, item, false, func() {
+				return settingsHostRow(cx, app, idx, "home-host-"+item().ID, item, false, func() {
 					h := item()
 					open.Set(false)
-					if h.ID != app.ActiveHostID.GetUntracked() || !core.Untracked(cx, func() bool { return settingsHostStateOf(app, h).Online }) {
-						settingsConnect(app, h)
+					if h.ID != app.ActiveHostID.GetUntracked() || !core.Untracked(cx, func() bool { return hostview.StateOf(app, h).Online }) {
+						hostview.Connect(app, h)
 					}
 				})
 			}),
@@ -331,8 +316,9 @@ func PhoneNoHost(cx *core.Scope, app *state.AppState) core.Node {
 				core.Text{Role: core.RoleHeader, ContentFunc: func() string { return locales.PhoneComputers(cx) }, Style: phone.TypeTitle, StyleFunc: theme.Colored(colors.Text)},
 			}},
 			core.Show{When: saved, Then: func(cx *core.Scope) core.Node {
+				idx := newHostListIndex(cx, app)
 				return phone.Column("campus-hosts", phone.Card(cx, "", core.Each(app.Hosts.Get, func(h state.HostEntry) string { return h.ID }, func(cx *core.Scope, item func() state.HostEntry, _ func() int) core.Node {
-					return settingsHostRow(cx, app, "connect-"+item().ID, item, true, func() { settingsConnect(app, item()) })
+					return settingsHostRow(cx, app, idx, "connect-"+item().ID, item, true, func() { hostview.Connect(app, item()) })
 				})))
 			}, Else: func(cx *core.Scope) core.Node {
 				return core.View{Style: phone.Fill.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 16, Padding: core.All(32)}), Children: []core.Node{

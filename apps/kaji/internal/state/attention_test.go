@@ -68,7 +68,7 @@ func TestAttentionClearerClearsOnEnteringFocus(t *testing.T) {
 	if got := c.observe("a1", true, unread); got != "a1" {
 		t.Fatalf("entering focus should clear, got %q", got)
 	}
-	c.inFlight = false
+	clear(c.inFlight)
 	// Still on screen: a later finish stays unread until the user comes back.
 	if got := c.observe("a1", true, unread); got != "" {
 		t.Fatalf("a finish while on screen must stay unread, got %q", got)
@@ -82,7 +82,7 @@ func TestAttentionClearerClearsOnEnteringFocus(t *testing.T) {
 	if got := c.observe("a1", true, unread); got != "a1" {
 		t.Fatalf("typing in the session's composer should clear, got %q", got)
 	}
-	c.inFlight = false
+	clear(c.inFlight)
 	c.observe("", true, nil)
 	if got := c.observe("a1", true, read); got != "" {
 		t.Fatalf("a read session needs no clear, got %q", got)
@@ -93,9 +93,12 @@ func TestAttentionClearerClearsOnEnteringFocus(t *testing.T) {
 		t.Fatalf("a pending permission is never cleared by viewing, got %q", got)
 	}
 	c.observe("b1", true, nil)
-	c.inFlight = true
+	c.inFlight["a1"] = true
 	if got := c.observe("a1", true, unread); got != "" {
 		t.Fatal("no second clear while one is in flight")
+	}
+	if got := c.observe("b1", true, &protocol.SessionSnapshot{ID: "b1", AttentionRequired: true, AttentionReason: protocol.AttentionFinished}); got != "b1" {
+		t.Fatalf("another session's clear holds back b1's: %q", got)
 	}
 }
 

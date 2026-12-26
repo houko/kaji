@@ -161,6 +161,8 @@ type NotificationAction struct {
 	RequestID     string   `json:"requestId,omitempty"`
 	OperationText string   `json:"operationText,omitempty"`
 	Options       []string `json:"options,omitempty"`
+	// OptionsOnly means a question takes one of its options and no reply in the user's own words.
+	OptionsOnly bool `json:"optionsOnly,omitempty"`
 }
 
 // NotificationActionCategory is the push category (Expo's categoryId) that shows a kind's buttons on mobile.
@@ -186,6 +188,73 @@ const GlanceableOperationLimit = 220
 // highRiskCommand matches commands never offered to allow outside the app (Cindy's notification actions): deleting recursively or by force, running as root, rewriting history, wiping disks and piping downloads into a shell. Options may come before the subcommand and before or after the operands. These are approved in the app only.
 var highRiskCommand = regexp.MustCompile(`(?i)((^|[^\w-])rm\b[^|;&]*\s["']?-(-r|-f|[a-z]*[rf])|\bfind\b[^|;&]*\s-(delete\b|exec(dir)?\s+(\S*/)?rm\b)|\bsudo\b|\bdoas\b|\bmkfs|\bdd\s+if=|\bshutdown\b|\breboot\b|\bgit\b[^|;&]*\spush\b.*(--force|\s-[a-z]*f|\s\+)|\bgit\b[^|;&]*\sreset\b[^|;&]*\s--hard\b|\bgit\b[^|;&]*\sclean\b[^|;&]*\s-(-force|[a-z]*f)|\b(chmod|chown)\b[^|;&]*\s-(-recursive|[a-z]*R)|\b(curl|wget)\b.*\|\s*(sudo\s+)?(ba|z|fi)?sh\b|>\s*/dev/(sd|disk|nvme|hd)|:\(\)\s*\{)`)
 
+// maybeHighRiskCommand is a zero-alloc fast pre-filter that rejects commands containing none of
+// the keywords/tokens required by highRiskCommand before invoking the regexp engine.
+func maybeHighRiskCommand(op string) bool {
+	n := len(op)
+	for i := 0; i < n; i++ {
+		c := op[i]
+		if c >= 'A' && c <= 'Z' {
+			c += 'a' - 'A'
+		}
+		switch c {
+		case 'r':
+			if i+1 < n && (op[i+1] == 'm' || op[i+1] == 'M') {
+				return true
+			}
+			if i+5 < n && strings.EqualFold(op[i:i+6], "reboot") {
+				return true
+			}
+		case 'f':
+			if i+3 < n && strings.EqualFold(op[i:i+4], "find") {
+				return true
+			}
+		case 's':
+			if i+3 < n && strings.EqualFold(op[i:i+4], "sudo") {
+				return true
+			}
+			if i+7 < n && strings.EqualFold(op[i:i+8], "shutdown") {
+				return true
+			}
+		case 'd':
+			if i+1 < n && (op[i+1] == 'd' || op[i+1] == 'D') {
+				return true
+			}
+			if i+3 < n && strings.EqualFold(op[i:i+4], "doas") {
+				return true
+			}
+		case 'm':
+			if i+3 < n && strings.EqualFold(op[i:i+4], "mkfs") {
+				return true
+			}
+		case 'g':
+			if i+2 < n && strings.EqualFold(op[i:i+3], "git") {
+				return true
+			}
+		case 'c':
+			if i+4 < n && (strings.EqualFold(op[i:i+5], "chmod") || strings.EqualFold(op[i:i+5], "chown")) {
+				return true
+			}
+			if i+3 < n && strings.EqualFold(op[i:i+4], "curl") {
+				return true
+			}
+		case 'w':
+			if i+3 < n && strings.EqualFold(op[i:i+4], "wget") {
+				return true
+			}
+		case '/':
+			if i+4 < n && strings.EqualFold(op[i:i+5], "/dev/") {
+				return true
+			}
+		case ':':
+			if i+1 < n && op[i+1] == '(' {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // GlanceablePermission returns the permission session a waits on and its operation, when it may be answered at a glance, from a notification or the Lock Screen: it is the only request pending, so a press cannot answer a different one, it has a plain operation short enough to show in full and not high-risk, and auto mode did not hand it to the user for a reason, which only the app shows.
 func GlanceablePermission(a SessionSnapshot) (p SessionPermissionRequest, op string, ok bool) {
 	if len(a.PendingPermissions) != 1 || len(a.PendingQuestions) != 0 {
@@ -196,7 +265,13 @@ func GlanceablePermission(a SessionSnapshot) (p SessionPermissionRequest, op str
 		return p, "", false
 	}
 	op = PermissionOperationText(p)
-	return p, op, op != "" && utf8.RuneCountInString(op) <= GlanceableOperationLimit && !highRiskCommand.MatchString(op)
+	if op == "" || utf8.RuneCountInString(op) > GlanceableOperationLimit {
+		return p, op, false
+	}
+	if !maybeHighRiskCommand(op) {
+		return p, op, true
+	}
+	return p, op, !highRiskCommand.MatchString(op)
 }
 
 // SessionAttentionEvent tells clients a session finished, failed or asked for permission. ShouldNotify is true only for the one client the daemon picked to show an in-app/OS notification.

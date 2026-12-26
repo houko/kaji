@@ -39,6 +39,8 @@ type ExtendedDeps struct {
 	Ops DaemonOps
 	// MachineStatus reads this host's live load for placing swarm workers; nil counts as idle.
 	MachineStatus func(ctx context.Context) protocol.MachineStatus
+	// HostLoad reads this host's labels and taints for the same purpose; nil means it has none.
+	HostLoad func(ctx context.Context) protocol.HostLoad
 	// Config returns the live daemon config used for tool group and per-provider tool policies; nil enables every tool.
 	Config func() protocol.DaemonConfig
 	// ChangeRequests backs the subscribe_change_request / unsubscribe_change_request tools.
@@ -112,11 +114,26 @@ type sessionCacheKey struct {
 	profiles       *profiles.Manager
 	workflows      *workflows.Engine
 	changeRequests *prwatch.Watches
+	canvases       *canvas.Boards
 	locks          *locks.Table
 	boards         *boards.Dispatcher
 	bots           *bots.Service
 	prompts        *prompts.Library
 	reviews        *review.Runner
+
+	// Caller-scoped tool shape fields (all zero for callerID == "").
+	hasCaller      bool
+	hasCallerSnap  bool
+	isReview       bool
+	isAdvisor      bool
+	hasParent      bool
+	inSwarm        bool
+	canvasMode     uint8 // 0=none, 1=lead, 2=painter
+	hasBotID       bool
+	botRole        string
+	policyDisabled bool
+	policyDeferred bool
+	policyDisTools string
 }
 
 const maxCachedSessionServers = 64
@@ -244,13 +261,13 @@ var sharedSchemaCache = sdkmcp.NewSchemaCache()
 
 // catalog registers tools for one MCP session after applying the tool group and provider policies.
 type catalog struct {
-	owner          *Server
-	srv            *sdkmcp.Server
-	caller         string
-	cfg            protocol.DaemonConfig
-	policy         *protocol.KajiToolsPolicy
-	names          []string
-	hasDeferred    bool
+	owner       *Server
+	srv         *sdkmcp.Server
+	caller      string
+	cfg         protocol.DaemonConfig
+	policy      *protocol.KajiToolsPolicy
+	names       []string
+	hasDeferred bool
 	// deferred holds the tools a deferred-mode policy withholds until tool_search loads their group (see tool_search.go).
 	deferred       []deferredTool
 	deferredByName map[string]int
@@ -308,7 +325,7 @@ func addTool[In any](c *catalog, group string, t *sdkmcp.Tool, h sdkmcp.ToolHand
 		c.deferred = append(c.deferred, deferTool(group, t, h))
 		return
 	}
-	sdkmcp.AddTool(c.srv, t, h)
+	addToolFast(c.srv, t, h)
 	c.names = append(c.names, t.Name)
 }
 
@@ -320,6 +337,7 @@ func (s *Server) staticSessionCacheKey(cfg protocol.DaemonConfig, principal *pro
 		profiles:       s.deps.Profiles,
 		workflows:      s.deps.Workflows,
 		changeRequests: s.deps.ChangeRequests,
+		canvases:       s.deps.Canvases,
 		locks:          s.deps.Locks,
 		boards:         s.deps.Boards,
 		bots:           s.deps.Bots,
@@ -425,13 +443,59 @@ func (s *Server) PrincipalSessionServer(p protocol.AccessPrincipal) *sdkmcp.Serv
 	return s.cachedOrBuildSession(&p)
 }
 
+func (s *Server) callerToolNamesCacheKey(cfg protocol.DaemonConfig, callerID string) sessionCacheKey {
+	k := s.staticSessionCacheKey(cfg, nil)
+	k.hasCaller = true
+	if snap, ok := s.sessions.Get(callerID); ok {
+		k.hasCallerSnap = true
+		k.isReview = protocol.IsReviewSession(snap)
+		k.isAdvisor = session.IsAdvisor(snap)
+		k.hasParent = snap.ParentSessionID != ""
+		if snap.Labels != nil {
+			k.inSwarm = snap.Labels[session.LabelSwarm] != ""
+			if lead := snap.Labels[protocol.LabelCanvas]; lead != "" {
+				if lead == callerID {
+					k.canvasMode = 1
+				} else {
+					k.canvasMode = 2
+				}
+			}
+			k.hasBotID = snap.Labels["kaji.bot_id"] != ""
+			k.botRole = snap.Labels["kaji.bot_role"]
+		}
+		if policy := cfg.KajiToolsPolicyFor(snap.Provider); policy != nil {
+			k.policyDisabled = !policy.ToolsEnabled()
+			k.policyDeferred = policy.Deferred()
+			if len(policy.DisabledTools) > 0 {
+				k.policyDisTools = strings.Join(policy.DisabledTools, "\x00")
+			}
+		}
+	}
+	return k
+}
+
 // ToolNames lists the tools a session of callerID lists at start; deferred groups are left out.
 func (s *Server) ToolNames(callerID string) []string {
 	if callerID == "" {
 		return s.cachedOrBuildToolNames(nil)
 	}
-	_, names := s.buildSession(callerID, nil, true)
-	return names
+	cfg := s.config()
+	key := s.callerToolNamesCacheKey(cfg, callerID)
+	s.sessionMu.RLock()
+	if names, ok := s.toolNamesCache[key]; ok {
+		s.sessionMu.RUnlock()
+		return slices.Clone(names)
+	}
+	s.sessionMu.RUnlock()
+
+	_, names := s.buildSessionWithConfig(callerID, nil, cfg, true)
+	s.sessionMu.Lock()
+	if s.toolNamesCache == nil || len(s.toolNamesCache) >= maxCachedSessionServers {
+		s.toolNamesCache = make(map[sessionCacheKey][]string, 8)
+	}
+	s.toolNamesCache[key] = names
+	s.sessionMu.Unlock()
+	return slices.Clone(names)
 }
 
 // PrincipalToolNames lists the tools an outside client authenticated as p receives.

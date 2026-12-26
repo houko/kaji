@@ -29,6 +29,9 @@ const (
 // EnvelopeRemoteDesktopVideoHello is the first frame of a socket that carries an nsgo-remote session, picture, input, sound and clipboard, instead of a Kaji session; it redeems a single-use ticket. Binary messages after it are the session's bytes.
 const EnvelopeRemoteDesktopVideoHello EnvelopeType = "remote_desktop_video_hello"
 
+// RemoteDesktopNoScreenSharing is the reason in a RemoteDesktopOpEnd frame when a locked Mac has Screen Sharing off, which its account can only be entered through. The app says it in its own words; an older one shows this sentence.
+const RemoteDesktopNoScreenSharing = "the Mac is locked and has Screen Sharing off; turn it on in its System Settings, under General > Sharing, to unlock the Mac from here"
+
 // RemoteDesktopVideoRequest asks for a video session. StreamID is picked by the client, as for RemoteDesktopStartRequest; a RemoteDesktopOpEnd frame with it says why the session ended.
 type RemoteDesktopVideoRequest struct {
 	StreamID uint32 `json:"streamId"`
@@ -118,9 +121,12 @@ type RemoteDesktopStartRequest struct {
 	MaxHeight int    `json:"maxHeight"`
 	// Quality is the JPEG quality, 1 to 100; 0 is the daemon's default.
 	Quality int `json:"quality,omitempty"`
+	// FitWidth and FitHeight are the size of the client's screen, in its points. With both, the window in front gets that shape and the stream shows it alone, whichever window comes to the front; each gets its place back afterwards. Only with the feature RemoteDesktopFit.
+	FitWidth  int `json:"fitWidth,omitempty"`
+	FitHeight int `json:"fitHeight,omitempty"`
 }
 
-// RemoteDesktopStartResponse names the display the stream shows and the size of its frames.
+// RemoteDesktopStartResponse names the display the stream shows, or the part of it a fitted window covers, and the size of its frames.
 type RemoteDesktopStartResponse struct {
 	StreamID    uint32        `json:"streamId"`
 	Display     RemoteDisplay `json:"display"`

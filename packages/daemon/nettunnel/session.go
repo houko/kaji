@@ -363,10 +363,29 @@ func (s *session) shutdown() {
 	_ = s.transport.Close(websocket.StatusGoingAway, "tunnel closed")
 }
 
-// closeStreamLocked releases a stream's socket and queue; callers hold s.mu.
-func (s *session) closeStreamLocked(st *stream) {
-	if st.done {
+// creditConn gives n received bytes that were written out or dropped back to the client's connection window, which all streams share.
+func (s *session) creditConn(n int64) {
+	if n == 0 {
 		return
+	}
+	var window uint32
+	s.mu.Lock()
+	s.pendingConnWindow += uint32(n)
+	if s.pendingConnWindow >= connWindowUpdateThreshold {
+		window = s.pendingConnWindow
+		s.pendingConnWindow = 0
+		s.connRecvAvail += int64(window)
+	}
+	s.mu.Unlock()
+	if window > 0 {
+		_ = s.sendWindowUpdate(0, window)
+	}
+}
+
+// closeStreamLocked releases a stream's socket and queue and returns how many received bytes it dropped; callers hold s.mu.
+func (s *session) closeStreamLocked(st *stream) (dropped int64) {
+	if st.done {
+		return 0
 	}
 	st.done = true
 	if st.conn != nil {
@@ -379,6 +398,7 @@ func (s *session) closeStreamLocked(st *stream) {
 	}
 	if st.conn == nil && len(st.inQueue) > 0 {
 		for i := range st.inQueue {
+			dropped += int64(len(st.inQueue[i].data))
 			st.inQueue[i].release()
 		}
 		putInboundQueue(st.inQueueP, st.inQueue)
@@ -387,6 +407,7 @@ func (s *session) closeStreamLocked(st *stream) {
 	}
 	st.inMu.Unlock()
 	s.cond.Broadcast()
+	return dropped
 }
 
 // finish removes a stream and optionally tells the client why.
@@ -396,8 +417,9 @@ func (s *session) finish(st *stream, reason protocol.NetTunnelCloseReason, msg s
 		delete(s.streams, st.id)
 	}
 	already := st.done
-	s.closeStreamLocked(st)
+	dropped := s.closeStreamLocked(st)
 	s.mu.Unlock()
+	s.creditConn(dropped)
 	if notify && !already {
 		_ = s.send(protocol.NetTunnelFrame{Type: protocol.NetTunnelClose, StreamID: st.id, Reason: reason, Message: msg})
 	}
@@ -412,7 +434,9 @@ func (s *session) handle(f protocol.NetTunnelFrame) {
 		pb := getInboundBuf(len(f.Data))
 		copy(pb.data, f.Data)
 
+		n := int64(len(f.Data))
 		s.mu.Lock()
+		s.connRecvAvail -= n
 		st := s.lastStream
 		if st == nil || s.lastStreamID != f.StreamID {
 			st = s.streams[f.StreamID]
@@ -427,16 +451,16 @@ func (s *session) handle(f protocol.NetTunnelFrame) {
 			}
 			s.mu.Unlock()
 			pb.release()
+			s.creditConn(n)
 			return
 		}
-		n := int64(len(f.Data))
 		st.recvAvail -= n
-		s.connRecvAvail -= n
 		overflow := st.recvAvail < 0 || s.connRecvAvail < 0
 		s.mu.Unlock()
 
 		if overflow {
 			pb.release()
+			s.creditConn(n)
 			s.finish(st, protocol.NetTunnelCloseFlowControlError, "receive window exceeded", true)
 			return
 		}
@@ -444,11 +468,13 @@ func (s *session) handle(f protocol.NetTunnelFrame) {
 		if st.inClosed {
 			st.inMu.Unlock()
 			pb.release()
+			s.creditConn(n)
 			return
 		}
 		if len(st.inQueue) >= maxQueuedFrames {
 			st.inMu.Unlock()
 			pb.release()
+			s.creditConn(n)
 			s.finish(st, protocol.NetTunnelCloseFlowControlError, "receive window exceeded", true)
 			return
 		}
@@ -580,7 +606,7 @@ func (s *session) pumpIn(st *stream) {
 		iovStorage    [maxBatch][]byte
 		iov           net.Buffers
 		pendingStream uint32
-		pendingConn   uint32
+		pendingConn   int64
 	)
 	coalesceP := coalesceWritePool.Get().(*[]byte)
 	coalesceBuf := *coalesceP
@@ -590,26 +616,14 @@ func (s *session) pumpIn(st *stream) {
 		putInboundQueue(batchP, batch)
 		st.inMu.Lock()
 		for i := range st.inQueue {
+			pendingConn += int64(len(st.inQueue[i].data))
 			st.inQueue[i].release()
 		}
 		putInboundQueue(st.inQueueP, st.inQueue)
 		st.inQueue = nil
 		st.inQueueP = nil
 		st.inMu.Unlock()
-		if pendingConn > 0 {
-			var sendConn uint32
-			s.mu.Lock()
-			s.pendingConnWindow += pendingConn
-			if s.pendingConnWindow >= connWindowUpdateThreshold {
-				sendConn = s.pendingConnWindow
-				s.pendingConnWindow = 0
-				s.connRecvAvail += int64(sendConn)
-			}
-			s.mu.Unlock()
-			if sendConn > 0 {
-				_ = s.sendWindowUpdate(0, sendConn)
-			}
-		}
+		s.creditConn(pendingConn)
 	}()
 
 	for {
@@ -674,7 +688,9 @@ func (s *session) pumpIn(st *stream) {
 				chunk[i] = pooledBuf{}
 			}
 			if werr != nil {
+				pendingConn += int64(total)
 				for j := off + len(chunk); j < len(batch); j++ {
+					pendingConn += int64(len(batch[j].data))
 					batch[j].release()
 					batch[j] = pooledBuf{}
 				}
@@ -689,33 +705,21 @@ func (s *session) pumpIn(st *stream) {
 		}
 
 		pendingStream += total
-		pendingConn += total
-		var sendStream, sendConn uint32
+		pendingConn += int64(total)
+		var sendStream uint32
 		if pendingStream >= streamWindowUpdateThreshold {
 			sendStream = pendingStream
 			pendingStream = 0
 		}
-		if sendStream > 0 || pendingConn >= 32*1024 {
-			addConn := pendingConn
-			pendingConn = 0
-			s.mu.Lock()
-			if sendStream > 0 {
-				st.recvAvail += int64(sendStream)
-			}
-			s.pendingConnWindow += addConn
-			if s.pendingConnWindow >= connWindowUpdateThreshold {
-				sendConn = s.pendingConnWindow
-				s.pendingConnWindow = 0
-				s.connRecvAvail += int64(sendConn)
-			}
-			s.mu.Unlock()
-		}
-
 		if sendStream > 0 {
+			s.mu.Lock()
+			st.recvAvail += int64(sendStream)
+			s.mu.Unlock()
 			_ = s.sendWindowUpdate(st.id, sendStream)
 		}
-		if sendConn > 0 {
-			_ = s.sendWindowUpdate(0, sendConn)
+		if sendStream > 0 || pendingConn >= 32*1024 {
+			s.creditConn(pendingConn)
+			pendingConn = 0
 		}
 	}
 	s.mu.Lock()

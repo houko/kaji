@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -60,24 +61,50 @@ func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []proto
 	}, maps.Equal)
 
 	// Partition non-card workspaces into all four columns in a single O(N) pass using pre-aggregated session stats.
-	columnWorkspaces := core.NewMemoFunc(cx, func() map[protocol.WorkspaceBoardStatus][]protocol.Workspace {
+	columnWorkspaces := core.NewMemoFunc(cx, func() [4][]protocol.Workspace {
 		ids := boardCardIDs.Get()
 		stats := statsFn()
-		grouped := make(map[protocol.WorkspaceBoardStatus][]protocol.Workspace, len(columns))
-		for _, w := range listFn() {
-			if !ids[w.BoardCardID] {
-				st := effectiveBoardStatusWith(app, w, stats)
-				grouped[st] = append(grouped[st], w)
+		all := listFn()
+		var grouped [4][]protocol.Workspace
+		var counts [4]int
+		var slots []uint8
+		if len(all) > 0 {
+			slots = make([]uint8, len(all))
+			for i := range all {
+				w := all[i]
+				if ids[w.BoardCardID] {
+					slots[i] = 255
+					continue
+				}
+				var idx uint8
+				switch effectiveBoardStatusWith(app, w, stats) {
+				case protocol.BoardInProgress:
+					idx = 1
+				case protocol.BoardInReview:
+					idx = 2
+				case protocol.BoardDone:
+					idx = 3
+				default:
+					idx = 0
+				}
+				slots[i] = idx
+				counts[idx]++
+			}
+			for k := range counts {
+				if counts[k] > 0 {
+					grouped[k] = make([]protocol.Workspace, 0, counts[k])
+				}
+			}
+			for i := range all {
+				if s := slots[i]; s < 4 {
+					grouped[s] = append(grouped[s], all[i])
+				}
 			}
 		}
 		return grouped
-	}, func(a, b map[protocol.WorkspaceBoardStatus][]protocol.Workspace) bool {
-		if len(a) != len(b) {
-			return false
-		}
-		for k, va := range a {
-			vb, ok := b[k]
-			if !ok || !fleetWorkspacesEqual(va, vb) {
+	}, func(a, b [4][]protocol.Workspace) bool {
+		for i := range 4 {
+			if !fleetWorkspacesEqual(a[i], b[i]) {
 				return false
 			}
 		}
@@ -87,8 +114,14 @@ func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []proto
 	colNodes := make([]core.Node, 0, len(columns))
 	for idx, col := range columns {
 		c, colIdx := col, idx
-		cards := func() []protocol.BoardCard { return boards.ColumnCards(c.Status) }
-		items := func() []protocol.Workspace { return columnWorkspaces.Get()[c.Status] }
+		cards := core.NewMemoFunc(cx, func() []protocol.BoardCard {
+			return boards.ColumnCards(c.Status)
+		}, func(a, b []protocol.BoardCard) bool {
+			return slices.EqualFunc(a, b, equalBoardCard)
+		}).Get
+		items := core.NewMemoFunc(cx, func() []protocol.Workspace {
+			return columnWorkspaces.Get()[colIdx]
+		}, fleetWorkspacesEqual).Get
 		var prev, next protocol.WorkspaceBoardStatus
 		if colIdx > 0 {
 			prev = columns[colIdx-1].Status
@@ -174,7 +207,7 @@ func fleetBoardColumnView(cx *core.Scope, app *state.AppState, c fleetBoardColum
 											StyleFunc: func() core.Style { return core.Style{Background: boardStatusColor(cx, c.Status)} },
 										},
 										theme.Textf(c.Label, 12.5, ui.Semibold, colors.Text),
-										theme.Textf(func() string { return fmt.Sprintf("%d", len(cards())+len(items())) }, 11.5, ui.Medium, colors.Muted),
+										theme.Textf(func() string { return strconv.Itoa(len(cards()) + len(items())) }, 11.5, ui.Medium, colors.Muted),
 									},
 								},
 								core.Show{
@@ -286,6 +319,10 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					core.Show{
+						When: func() bool { return current().Project != nil },
+						Then: func(cx *core.Scope) core.Node { return boardProjectLink(cx, app, current) },
+					},
+					core.Show{
 						When: hasBoard,
 						Then: func(cx *core.Scope) core.Node {
 							autoRun, autoRunPressed, autoRunFailed := pressedSwitch(cx, func() bool { return current().AutoRun.Enabled })
@@ -351,6 +388,23 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				},
 			},
+			core.Show{
+				When: func() bool { p := current().Project; return p != nil && p.Error != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return core.View{
+						Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 4},
+						Children: []core.Node{
+							theme.Icon(lucide.CircleAlert, 12, colors.Danger),
+							core.Text{TestID: "board-project-error", ContentFunc: func() string {
+								if p := current().Project; p != nil {
+									return locales.BoardGithubProjectFailed(cx, p.Error)
+								}
+								return ""
+							}, Style: core.Style{FontSize: 11.5, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(colors.Danger)},
+						},
+					}
+				},
+			},
 			motion.Reveal{
 				When: func() bool { return settingsOpen.Get() && hasBoard() },
 				Then: func(cx *core.Scope) core.Node {
@@ -361,7 +415,95 @@ func fleetBoardHeader(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// boardSettingsPanel edits the board's name, the session its cards start and what accepting a card does.
+// boardProjectLink leads to the GitHub project the board is in step with, and syncs with it.
+func boardProjectLink(cx *core.Scope, app *state.AppState, current func() protocol.Board) core.Node {
+	syncing := core.NewSignal(cx, false)
+	project := func() protocol.BoardProject {
+		if p := current().Project; p != nil {
+			return *p
+		}
+		return protocol.BoardProject{}
+	}
+	name := func() string { return nonEmptyStr(project().Title, project().Ref()) }
+	return core.View{
+		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2},
+		Children: []core.Node{
+			motion.Action{TestID: "board-project-link", TextFunc: name, LabelFunc: func() string { return locales.BoardGithubProjectOpen(cx, name()) }, Icon: lucide.ExternalLink, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() {
+				if url := core.Untracked(cx, project).URL; url != "" {
+					cx.OpenURL(url, nil)
+				}
+			}},
+			motion.IconButton{TestID: "board-project-sync", Icon: lucide.RefreshCw, Size: 26, Disabled: syncing.Get, LabelFunc: func() string { return locales.BoardGithubProjectSync(cx) }, OnPress: func() {
+				syncing.Set(true)
+				app.Boards.SyncProject(core.Untracked(cx, current).ID, func() { syncing.Set(false) })
+			}},
+		},
+	}
+}
+
+// otherProject is the choice in boardProjectPicker that takes the project of another owner.
+const otherProject = "other"
+
+// boardProjectPicker chooses the GitHub project the board is kept in step with. picked is a project as BoardProjectSetRequest takes it, empty for none, or otherProject for the one written in other.
+func boardProjectPicker(cx *core.Scope, app *state.AppState, bd protocol.Board, picked, other *core.Signal[string]) core.Node {
+	colors := ui.ColorsOf(cx)
+	var known []protocol.BoardProject
+	if bd.Project != nil {
+		known = append(known, *bd.Project)
+	}
+	list := core.NewSignalFunc(cx, known, nil)
+	failed := core.NewSignal(cx, "")
+	app.Boards.ListProjects(bd.ID, func(got []protocol.BoardProject, err error) {
+		if err != nil {
+			failed.Set(err.Error())
+			return
+		}
+		if bd.Project != nil && !slices.ContainsFunc(got, func(p protocol.BoardProject) bool { return p.Ref() == bd.Project.Ref() }) {
+			got = slices.Concat(known, got)
+		}
+		list.Set(got)
+	})
+	return core.View{
+		Style: core.Style{Gap: 6},
+		Children: []core.Node{
+			core.View{
+				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8},
+				Children: []core.Node{
+					motion.Select[string]{
+						TestID: "board-github-project",
+						OptionsFunc: func() []ui.Option[string] {
+							var out []ui.Option[string]
+							for _, p := range list.Get() {
+								out = append(out, ui.Option[string]{Value: p.Ref(), Label: nonEmptyStr(p.Title, p.Ref())})
+							}
+							return append(out, ui.Option[string]{Value: otherProject, Label: locales.BoardGithubProjectOther(cx)})
+						},
+						Value:       picked.Get,
+						OnChange:    picked.Set,
+						OnClear:     func() { picked.Set("") },
+						Placeholder: locales.BoardGithubProject(cx),
+						LabelFunc:   func() string { return locales.BoardGithubProject(cx) },
+						Style:       core.Style{FlexGrow: 1, MinWidth: core.Pt(140)},
+					},
+					core.Show{
+						When: func() bool { return picked.Get() == otherProject },
+						Then: func(cx *core.Scope) core.Node {
+							return motion.Input{TestID: "board-github-project-ref", Value: other.Get, OnChange: other.Set, LabelFunc: func() string { return locales.BoardGithubProjectOther(cx) }, PlaceholderFunc: func() string { return locales.BoardGithubProjectRef(cx) }, Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(140)}}
+						},
+					},
+				},
+			},
+			core.Show{
+				When: func() bool { return failed.Get() != "" },
+				Then: func(cx *core.Scope) core.Node {
+					return core.Text{TestID: "board-github-project-error", ContentFunc: failed.Get, Selectable: core.SelectableOn, Style: core.Style{FontSize: 11.5}, StyleFunc: theme.Colored(colors.Danger)}
+				},
+			},
+		},
+	}
+}
+
+// boardSettingsPanel edits the board's name, the session its cards start, the GitHub project it is in step with and what accepting a card does.
 func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, done func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	name := core.NewSignal(cx, bd.Name)
@@ -369,6 +511,11 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 	model := core.NewSignal(cx, bd.Model)
 	baseBranch := core.NewSignal(cx, bd.BaseBranch)
 	archive := core.NewSignal(cx, bd.ArchiveOnAccept)
+	projectBefore := ""
+	if bd.Project != nil {
+		projectBefore = bd.Project.Ref()
+	}
+	project, otherRef := core.NewSignal(cx, projectBefore), core.NewSignal(cx, "")
 	return core.View{
 		TestID: "board-settings-panel",
 		Style:  core.Style{Padding: core.All(12), CornerRadius: 10, BorderWidth: 1, Gap: 8},
@@ -384,6 +531,10 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 				},
 			},
 			boardSessionPickers(cx, app, "board", provider, model),
+			core.Show{
+				When: app.Boards.HasProjects,
+				Then: func(cx *core.Scope) core.Node { return boardProjectPicker(cx, app, bd, project, otherRef) },
+			},
 			core.View{
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8},
 				Children: []core.Node{
@@ -405,6 +556,13 @@ func boardSettingsPanel(cx *core.Scope, app *state.AppState, bd protocol.Board, 
 							next.Name, next.BaseBranch, next.ArchiveOnAccept = name.GetUntracked(), baseBranch.GetUntracked(), archive.GetUntracked()
 							next.Provider, next.Model = provider.GetUntracked(), model.GetUntracked()
 							app.Boards.SaveBoard(next)
+							ref := project.GetUntracked()
+							if ref == otherProject {
+								ref = nonEmptyStr(strings.TrimSpace(otherRef.GetUntracked()), projectBefore)
+							}
+							if ref != projectBefore {
+								app.Boards.SetProject(bd.ID, ref)
+							}
 							done()
 						},
 					},
@@ -648,6 +806,36 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 									},
 								},
 								core.Show{
+									When: func() bool {
+										bd, _ := app.Boards.Current()
+										return item().ByHand && item().Status == protocol.BoardTodo && bd.AutoRun.Enabled
+									},
+									Then: func(cx *core.Scope) core.Node {
+										return core.View{TestID: "board-card-by-hand-" + id, Children: []core.Node{
+											motion.Badge{TextFunc: func() string { return locales.BoardCardByHand(cx) }, Variant: ui.BadgeNeutral},
+										}}
+									},
+								},
+								core.Show{
+									When: func() bool { return item().Issue != nil },
+									Then: func(cx *core.Scope) core.Node {
+										ref := func() string {
+											if issue := item().Issue; issue != nil {
+												return issue.Ref()
+											}
+											return ""
+										}
+										if issue := core.Untracked(cx, item).Issue; issue == nil || issue.URL == "" {
+											return motion.Badge{TextFunc: ref, Variant: ui.BadgeNeutral}
+										}
+										return motion.Action{TestID: "board-card-issue-" + id, TextFunc: ref, LabelFunc: func() string { return locales.BoardCardOpenIssue(cx, ref()) }, Icon: lucide.ExternalLink, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() {
+											if issue := core.Untracked(cx, item).Issue; issue != nil {
+												cx.OpenURL(issue.URL, nil)
+											}
+										}}
+									},
+								},
+								core.Show{
 									When: func() bool { return item().Provider != "" },
 									Then: func(cx *core.Scope) core.Node {
 										return theme.ProviderMark{Provider: item().Provider, Size: 13}
@@ -755,7 +943,7 @@ func boardCardActions(cx *core.Scope, app *state.AppState, item func() protocol.
 	}
 }
 
-// boardCardMenu holds Edit and Delete.
+// boardCardMenu holds Edit, Add to the GitHub project and Delete.
 func boardCardMenu(cx *core.Scope, app *state.AppState, item func() protocol.BoardCard, editing *core.Signal[bool]) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := core.NewSignal(cx, false)
@@ -771,6 +959,15 @@ func boardCardMenu(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 		},
 		Children: []core.Node{
 			motion.MenuItem{TestID: "board-card-edit-" + id, TextFunc: func() string { return locales.BoardCardEdit(cx) }, Icon: lucide.Pencil, OnSelect: func() { open.Set(false); editing.Set(true) }},
+			core.Show{
+				When: func() bool {
+					bd, _ := app.Boards.Current()
+					return bd.Project != nil && item().Item == nil
+				},
+				Then: func(cx *core.Scope) core.Node {
+					return motion.MenuItem{TestID: "board-card-to-project-" + id, TextFunc: func() string { return locales.BoardCardAddToProject(cx) }, Icon: lucide.SquareKanban, OnSelect: func() { open.Set(false); app.Boards.AddToProject(id) }}
+				},
+			},
 			motion.MenuItem{TestID: "board-card-delete-" + id, TextFunc: func() string { return locales.ActionDelete(cx) }, Icon: lucide.Trash, Variant: ui.MenuItemDanger, OnSelect: func() { open.Set(false); app.Boards.DeleteCard(id) }},
 		},
 	}

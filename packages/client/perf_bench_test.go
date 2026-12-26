@@ -248,11 +248,8 @@ func BenchmarkDirectoryMirror_5000Items(b *testing.B) {
 
 func BenchmarkClientTerminalBinaryDispatch(b *testing.B) {
 	cl := New(Options{ClientID: "bench-term"}, EventHandlers{})
-	tc := &TerminalConn{
-		client: cl,
-		Info:   protocol.TerminalInfo{ID: "term-1", Slot: 1},
-		outCh:  make(chan []byte, 4),
-	}
+	tc := newTerminalConn(cl)
+	tc.Info = protocol.TerminalInfo{ID: "term-1", Slot: 1}
 	cl.termSlots[1] = tc
 
 	chunk := make([]byte, 4096)
@@ -263,7 +260,7 @@ func BenchmarkClientTerminalBinaryDispatch(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		cl.dispatchBinary(frame)
-		<-tc.outCh
+		tc.next()
 	}
 }
 
@@ -704,8 +701,13 @@ func TestParseFastStreamEventParity(t *testing.T) {
 			expect: true,
 		},
 		{
-			name:   "escaped string falls back",
+			name:   "escaped string fast path",
 			raw:    `{"type":"timeline","sessionId":"se-1","delta":"line1\nline2"}`,
+			expect: true,
+		},
+		{
+			name:   "unicode escape falls back",
+			raw:    `{"type":"timeline","sessionId":"se-1","delta":"line1\u003cline2"}`,
 			expect: false,
 		},
 		{

@@ -32,7 +32,11 @@ func newSessionBackgroundCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withDaemonClient(10*time.Second, func(ctx context.Context, cl *client.Client) error {
-				res, err := cl.ListBackgroundWork(ctx, args[0])
+				a, err := cmdutil.ResolveSession(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				res, err := cl.ListBackgroundWork(ctx, a.ID)
 				if err != nil {
 					return err
 				}
@@ -62,7 +66,11 @@ func newSessionBackgroundCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withDaemonClient(30*time.Second, func(ctx context.Context, cl *client.Client) error {
-				res, err := cl.ListBackgroundWork(ctx, args[0])
+				a, err := cmdutil.ResolveSession(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				res, err := cl.ListBackgroundWork(ctx, a.ID)
 				if err != nil {
 					return err
 				}
@@ -74,12 +82,12 @@ func newSessionBackgroundCmd() *cobra.Command {
 					}
 				}
 				if item == nil {
-					return fmt.Errorf("session %s has no background work %q", args[0], args[1])
+					return fmt.Errorf("session %s has no background work %q", a.ID, args[1])
 				}
 				if !item.CanStop {
 					return fmt.Errorf("background work %q cannot be stopped", args[1])
 				}
-				out, err := cl.StopBackgroundWork(ctx, args[0], item.ID, item.StopToken)
+				out, err := cl.StopBackgroundWork(ctx, a.ID, item.ID, item.StopToken)
 				if err != nil {
 					return err
 				}
@@ -92,6 +100,24 @@ func newSessionBackgroundCmd() *cobra.Command {
 	return cmd
 }
 
+// subagentTranscript reads a provider subagent's transcript to its end. A page ends after a number of rows or bytes, whichever comes first.
+func subagentTranscript(ctx context.Context, cl *client.Client, sessionID, subagentID string) (protocol.ProviderSubagentTimelineResponse, error) {
+	var out protocol.ProviderSubagentTimelineResponse
+	var after int64
+	for {
+		page, err := cl.FetchProviderSubagentTimeline(ctx, protocol.ProviderSubagentTimelineRequest{ParentSessionID: sessionID, SubagentID: subagentID, AfterSequence: after, Limit: 500})
+		if err != nil {
+			return page, err
+		}
+		page.Rows = append(out.Rows, page.Rows...)
+		out = page
+		if !page.HasMore || len(page.Rows) == 0 || page.Rows[len(page.Rows)-1].Sequence <= after {
+			return out, nil
+		}
+		after = page.Rows[len(page.Rows)-1].Sequence
+	}
+}
+
 func newSessionSubagentsCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "subagents", Short: "Manage a session's subagents"}
 	var includeDismissed bool
@@ -101,17 +127,21 @@ func newSessionSubagentsCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withDaemonClient(10*time.Second, func(ctx context.Context, cl *client.Client) error {
+				a, err := cmdutil.ResolveSession(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
 				sessions, err := cl.ListSessions(ctx, "", false)
 				if err != nil {
 					return err
 				}
 				var children []protocol.SessionSnapshot
-				for _, a := range sessions {
-					if a.ParentSessionID == args[0] {
-						children = append(children, a)
+				for _, child := range sessions {
+					if child.ParentSessionID == a.ID {
+						children = append(children, child)
 					}
 				}
-				subs, err := cl.ListProviderSubagents(ctx, args[0], includeDismissed)
+				subs, err := cl.ListProviderSubagents(ctx, a.ID, includeDismissed)
 				if err != nil {
 					return err
 				}
@@ -149,8 +179,12 @@ func newSessionSubagentsCmd() *cobra.Command {
 		Short: "Print a provider subagent's transcript",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return withDaemonClient(15*time.Second, func(ctx context.Context, cl *client.Client) error {
-				tl, err := cl.FetchProviderSubagentTimeline(ctx, protocol.ProviderSubagentTimelineRequest{ParentSessionID: args[0], SubagentID: args[1], Limit: 500})
+			return withDaemonClient(time.Minute, func(ctx context.Context, cl *client.Client) error {
+				a, err := cmdutil.ResolveSession(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				tl, err := subagentTranscript(ctx, cl, a.ID, args[1])
 				if err != nil {
 					return err
 				}
@@ -173,7 +207,11 @@ func newSessionSubagentsCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withDaemonClient(10*time.Second, func(ctx context.Context, cl *client.Client) error {
-				ag, err := cl.DetachSession(ctx, args[0])
+				a, err := cmdutil.ResolveSession(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				ag, err := cl.DetachSession(ctx, a.ID)
 				if err != nil {
 					return err
 				}
@@ -188,16 +226,20 @@ func newSessionSubagentsCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return withDaemonClient(30*time.Second, func(ctx context.Context, cl *client.Client) error {
-				res, err := cl.ArchiveFinishedSubagents(ctx, args[0])
+				a, err := cmdutil.ResolveSession(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				res, err := cl.ArchiveFinishedSubagents(ctx, a.ID)
 				if err != nil {
 					return err
 				}
 				cmdutil.PrintOutput(res, func() {
 					fmt.Printf("Archived %d session(s), dismissed %d provider subagent(s)\n", len(res.ArchivedSessionIDs), len(res.DismissedSubagentIDs))
-					for _, f := range res.Failures {
-						fmt.Printf("failed: %s\n", f)
-					}
 				})
+				if len(res.Failures) > 0 {
+					return fmt.Errorf("not all subagents were archived: %s", strings.Join(res.Failures, "; "))
+				}
 				return nil
 			})
 		},

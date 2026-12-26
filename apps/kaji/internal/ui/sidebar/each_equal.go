@@ -99,6 +99,7 @@ func equalCheckoutStatusPtr(a, b *protocol.CheckoutStatus) bool {
 		a.Behind == b.Behind &&
 		a.Dirty == b.Dirty &&
 		a.StagedCount == b.StagedCount &&
+		a.ChangedFiles == b.ChangedFiles &&
 		a.ModifiedCount == b.ModifiedCount &&
 		a.Untracked == b.Untracked &&
 		a.Additions == b.Additions &&
@@ -106,6 +107,7 @@ func equalCheckoutStatusPtr(a, b *protocol.CheckoutStatus) bool {
 		equalPullRequestPtr(a.PullRequest, b.PullRequest) &&
 		equalTime(a.UpdatedAt, b.UpdatedAt) &&
 		a.HeadSHA == b.HeadSHA &&
+		a.HasOrigin == b.HasOrigin &&
 		equalForgeInfoPtr(a.Forge, b.Forge) &&
 		slices.Equal(a.ConflictFiles, b.ConflictFiles) &&
 		a.Operation == b.Operation
@@ -149,6 +151,7 @@ func equalWorkspace(a, b protocol.Workspace) bool {
 		a.OriginalWorkDir == b.OriginalWorkDir &&
 		a.ArenaStart == b.ArenaStart &&
 		slices.Equal(a.ArchivedSessionIDs, b.ArchivedSessionIDs) &&
+		slices.Equal(a.RepositoryWorktrees, b.RepositoryWorktrees) &&
 		equalWorktreeRemovalErrorPtr(a.WorktreeRemovalError, b.WorktreeRemovalError) &&
 		a.WorktreePort == b.WorktreePort &&
 		a.SetupBlocked == b.SetupBlocked &&

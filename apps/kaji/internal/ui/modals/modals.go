@@ -50,6 +50,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		promptDeleteDialog(cx, r.App),
 		chatSearchDialog(cx, r.App),
 		contentSearchDialog(cx, r.App),
+		sessionFilesDialog(cx, r.App),
 		labelManagerDialog(cx, r.App),
 		toolCallDetailsDialog(cx, r.App),
 		rewindModalDialog(cx, r.App),
@@ -70,6 +71,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		bulkArchiveDialog(cx, r.App),
 		keptBranchesDialog(cx, r.App),
 		dirtyCloseDialog(cx, r.App),
+		terminalCloseDialog(cx, r.App),
 		commitDialog(cx, r.App),
 		addProjectDialog(cx, r.App),
 		onboardingDialog(cx, r.App, r.OpenDesk),
@@ -823,7 +825,7 @@ func pairDeviceDialog(cx *core.Scope, app *state.AppState) core.Node {
 func archiveConfirmDialog(cx *core.Scope, app *state.AppState) core.Node {
 	isWorktree := func() bool {
 		w := app.ArchiveConfirmWS.Get()
-		return w != nil && w.Kind == protocol.WorkspaceKindWorktree
+		return w != nil && w.OwnsWorktree()
 	}
 	archive := func(deleteWorktree bool) {
 		w := app.ArchiveConfirmWS.GetUntracked()

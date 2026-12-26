@@ -11,6 +11,11 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// SessionCostKeeper is implemented by providers whose reported cost is that of the whole provider session, so that it goes on in a new process. The others count from zero in every process.
+type SessionCostKeeper interface {
+	KeepsSessionCost() bool
+}
+
 // SteeringProvider is implemented by providers that can take a message into a running turn through TurnRequest.SteerCh.
 type SteeringProvider interface {
 	SupportsSteering() bool

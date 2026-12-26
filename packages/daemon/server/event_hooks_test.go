@@ -133,6 +133,35 @@ func TestEventWebhookReportsSessions(t *testing.T) {
 	}
 }
 
+// A session that compacts its context after its last turn is done only after that, so the end of the turn is reported twice.
+func TestEventWebhookReportsATurnAgainAfterItsCompaction(t *testing.T) {
+	mock := providers.NewMockProvider()
+	mock.StepDelay = 20 * time.Millisecond
+	_, cl, events := startHookedDaemon(t, server.Options{Providers: []providers.Provider{mock}})
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+
+	ag, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{Config: protocol.SessionConfig{Provider: "demo"}, Cwd: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.SetSessionAutoCompact(ctx, protocol.SessionAutoCompactSetRequest{SessionID: ag.ID, Setting: &protocol.AutoCompactSetting{Enabled: true}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: ag.ID, Text: "fill context with the whole repository"}); err != nil {
+		t.Fatal(err)
+	}
+	var ends []protocol.HookTurn
+	for _, ev := range until(t, events, ag.ID, isIdle) {
+		if ev.Type == protocol.HookSessionFinished {
+			ends = append(ends, *ev.Turn)
+		}
+	}
+	if len(ends) != 2 || !ends[0].Continues || ends[1].Continues || ends[0].ID == "" || ends[0].ID != ends[1].ID || ends[1].Outcome != protocol.HookTurnCompleted {
+		t.Fatalf("the turn ended as %+v, want it once with a compaction to follow and once as the last", ends)
+	}
+}
+
 func TestEventWebhookReportsHostPressure(t *testing.T) {
 	th := resources.DefaultThresholds()
 	// Any machine is short of memory by these, and none is past the severe threshold.

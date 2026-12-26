@@ -1,6 +1,6 @@
 //go:build !js && !ios && !android
 
-// Package rollout follows a branch and rolls the daemon of every new commit out to all nodes: it waits until the merges pause, builds the CLI on this computer, uploads it when a Target is set, brings it to one node after the other and lets the load balancer there (package cluster) replace the daemon. It needs git and Go, but no CI and no published release.
+// Package rollout follows a branch and rolls the daemon of every new commit out to all nodes: it waits until the merges pause, builds the CLI on this computer, uploads it when a Target is set, brings it to one node after the other and lets the load balancer there (package cluster) replace the daemon. It needs git and Go, but no CI. The build can become an official release on the way (see RolloutRelease in package protocol).
 package rollout
 
 import (
@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/config"
@@ -50,13 +51,15 @@ func (p *Pending) due(now time.Time, quiet, limit time.Duration) bool {
 
 // Rollout is the last commit that was built, and how far it got.
 type Rollout struct {
-	Commit     string      `json:"commit"`
-	Version    string      `json:"version,omitempty"`
-	Phase      string      `json:"phase"`
-	Error      string      `json:"error,omitempty"`
-	StartedAt  time.Time   `json:"startedAt"`
-	FinishedAt *time.Time  `json:"finishedAt,omitempty"`
-	Nodes      []NodeState `json:"nodes,omitempty"`
+	Commit     string     `json:"commit"`
+	Version    string     `json:"version,omitempty"`
+	Phase      string     `json:"phase"`
+	Error      string     `json:"error,omitempty"`
+	StartedAt  time.Time  `json:"startedAt"`
+	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+	// Released is when the build became an official release.
+	Released *time.Time  `json:"released,omitempty"`
+	Nodes    []NodeState `json:"nodes,omitempty"`
 }
 
 // NodeState is the last result of a node.
@@ -330,6 +333,14 @@ func (r *Runner) roll(ctx context.Context, build Build) error {
 			return err
 		}
 	}
+	if err := r.promote(ctx, build); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		r.next = time.Now().Add(r.Retry)
+		ro.Phase, ro.Error = PhaseWaiting, fmt.Sprintf("release %s: %v", build.Version, err)
+		return errors.Join(errors.New(ro.Error), r.save())
+	}
 	if waiting {
 		r.next = time.Now().Add(r.Retry)
 		ro.Phase = PhaseWaiting
@@ -341,6 +352,27 @@ func (r *Runner) roll(ctx context.Context, build Build) error {
 		ro.Phase, ro.FinishedAt = PhaseDone, &now
 		r.Log("the rollout of %s is done", build.Version)
 	}
+	return r.save()
+}
+
+// promote makes the build an official release once it works on a node and failed on none. Nodes that are busy or out of reach do not hold it back: their daemons update themselves to it.
+func (r *Runner) promote(ctx context.Context, build Build) error {
+	ro := r.state.Rollout
+	target, ok := r.Target.(Promoter)
+	works := slices.ContainsFunc(ro.Nodes, func(n NodeState) bool {
+		return (n.Outcome == Rolled || n.Outcome == Current) && n.Version == build.Version
+	})
+	if !ok || ro.Released != nil || !works {
+		return nil
+	}
+	uctx, cancel := context.WithTimeout(ctx, uploadTimeout)
+	defer cancel()
+	if err := target.Promote(uctx, build); err != nil {
+		return err
+	}
+	now := time.Now()
+	ro.Released = &now
+	r.Log("%s is released", build.Version)
 	return r.save()
 }
 

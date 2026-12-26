@@ -33,37 +33,32 @@ func (s *Service) Observe(obs Observation) (protocol.UsageSnapshot, bool) {
 	if !hasQuota(snap) {
 		return protocol.UsageSnapshot{}, false
 	}
-	next, ok := mergeObservation(snap, obs)
+	next, ok, resetChanged := mergeObservation(snap, obs)
 	if !ok {
 		return protocol.UsageSnapshot{}, false
 	}
 	next.FetchedAt = time.Now().UTC()
 	s.cached[idx] = next
-	s.updateResetMetaOnObserveLocked(snap.Metrics, obs.Windows)
+	if resetChanged {
+		s.updateResetMetaOnObserveLocked(snap.Metrics, next.Metrics)
+	}
 	return next, true
 }
 
 // updateResetMetaOnObserveLocked keeps cached earliest-reset metadata coherent after Observe
 // without forcing the next Snapshot() to upgrade to an exclusive lock and rescan all providers.
-func (s *Service) updateResetMetaOnObserveLocked(prevMetrics, obsWindows []protocol.UsageMetric) {
+func (s *Service) updateResetMetaOnObserveLocked(prevMetrics, nextMetrics []protocol.UsageMetric) {
 	if !s.resetMetaValid {
 		return
 	}
-	// If any observed window changed a reset time that was our cached minimum, invalidate to recompute.
-	hasNewReset := false
-	for i := range obsWindows {
-		if obsWindows[i].ResetAt != "" {
-			hasNewReset = true
-			break
-		}
-	}
-	if !hasNewReset {
-		return
-	}
 	if s.hasNextReset {
+		// Invalidate only if a metric whose ResetAt changed (or was replaced) held the cached minimum.
 		for i := range prevMetrics {
 			ra := prevMetrics[i].ResetAt
 			if ra == "" {
+				continue
+			}
+			if i < len(nextMetrics) && nextMetrics[i].ID == prevMetrics[i].ID && nextMetrics[i].ResetAt == ra {
 				continue
 			}
 			if sec, ok := parseRFC3339UTCSecond(ra); ok {
@@ -78,9 +73,12 @@ func (s *Service) updateResetMetaOnObserveLocked(prevMetrics, obsWindows []proto
 		}
 	}
 	cachedSec := s.cachedAt.Unix()
-	for i := range obsWindows {
-		ra := obsWindows[i].ResetAt
+	for i := range nextMetrics {
+		ra := nextMetrics[i].ResetAt
 		if ra == "" {
+			continue
+		}
+		if i < len(prevMetrics) && prevMetrics[i].ID == nextMetrics[i].ID && prevMetrics[i].ResetAt == ra {
 			continue
 		}
 		if sec, ok := parseRFC3339UTCSecond(ra); ok {
@@ -137,8 +135,9 @@ func (s *Service) Windows(provider string) []protocol.UsageMetric {
 	return snap.Metrics
 }
 
-func mergeObservation(snap protocol.UsageSnapshot, obs Observation) (protocol.UsageSnapshot, bool) {
+func mergeObservation(snap protocol.UsageSnapshot, obs Observation) (protocol.UsageSnapshot, bool, bool) {
 	matched := false
+	resetChanged := false
 	var metrics []protocol.UsageMetric
 	ensureCloned := func() {
 		if metrics == nil {
@@ -161,8 +160,9 @@ func mergeObservation(snap protocol.UsageSnapshot, obs Observation) (protocol.Us
 				matched = true
 				m := metrics[i]
 				m.UsedPercent = w.UsedPercent
-				if w.ResetAt != "" {
+				if w.ResetAt != "" && w.ResetAt != m.ResetAt {
 					m.ResetAt = w.ResetAt
+					resetChanged = true
 				}
 				if m.DurationSeconds == 0 && w.DurationSeconds > 0 {
 					m.DurationSeconds = w.DurationSeconds
@@ -182,19 +182,25 @@ func mergeObservation(snap protocol.UsageSnapshot, obs Observation) (protocol.Us
 		replaced := false
 		for i := range metrics {
 			if metrics[i].ID != "" && metrics[i].ID == b.ID {
+				if metrics[i].ResetAt != b.ResetAt {
+					resetChanged = true
+				}
 				metrics[i] = b
 				replaced = true
 				break
 			}
 		}
 		if !replaced {
+			if b.ResetAt != "" {
+				resetChanged = true
+			}
 			metrics = append(metrics, b)
 		}
 		matched = true
 	}
 	planChanged := obs.Plan != "" && obs.Plan != snap.Plan
 	if !matched && !planChanged {
-		return snap, false
+		return snap, false, false
 	}
 	if obs.Plan != "" {
 		snap.Plan = obs.Plan
@@ -202,5 +208,5 @@ func mergeObservation(snap protocol.UsageSnapshot, obs Observation) (protocol.Us
 	if metrics != nil {
 		snap.Metrics = metrics
 	}
-	return snap, true
+	return snap, true, resetChanged
 }

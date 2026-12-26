@@ -27,6 +27,11 @@ for dir in "$HOME" "$KAJI_HOME" "$CLAUDE_CONFIG_DIR" "$CODEX_HOME" "$XDG_CONFIG_
   ensure_dir "$dir"
 done
 
+# Docker also creates the folder of a bind mount for the code as root. One that holds something is the user's own and stays as it is.
+if [[ "$(id -u)" == "0" && -d /workspace && "$(stat -c %u /workspace)" == "0" && -z "$(ls -A /workspace)" ]]; then
+  chown kaji:kaji /workspace
+fi
+
 run() {
   if [[ "$(id -u)" == "0" ]]; then
     exec gosu kaji "$@"

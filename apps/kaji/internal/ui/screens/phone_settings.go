@@ -144,12 +144,11 @@ func settingsList(cx *core.Scope, app *state.AppState) core.Node {
 			own = append(own, settingsNav(cx, app, sec))
 		}
 	}
-	list := phone.Column("more-scroll", core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Top: 2}}, Children: []core.Node{
-		settingsComputers(cx, app),
-		settingsUsageCard(cx, app),
-		phone.Card(cx, "", computer...),
-		phone.Card(cx, "", own...),
-	}})
+	cards := []core.Node{settingsComputers(cx, app), settingsUsageCard(cx, app), phone.Card(cx, "", computer...)}
+	if app.Cloudflare != nil {
+		cards = append(cards, phone.Card(cx, "", settingsLine{TestID: "more-cloudflare", Icon: lucide.Cloud, Title: func() string { return "Cloudflare" }, Push: true, OnPress: app.Cloudflare.Show}))
+	}
+	list := phone.Column("more-scroll", core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Top: 2}}, Children: append(cards, phone.Card(cx, "", own...))})
 	return core.View{TestID: "more-list", Style: phone.Fill, Children: []core.Node{list}}
 }
 
@@ -167,11 +166,13 @@ func settingShown(cx *core.Scope, app *state.AppState, id string) bool {
 	switch id {
 	case "appearance.desktop-pet":
 		return pet.Available(cx)
-	case "appearance.theme", "appearance.workspace-tabs", "chat.display", "chat.outline":
+	case "appearance.theme", "appearance.workspace-tabs", "appearance.chat-width", "chat.display", "chat.outline":
 		// settingsBesideList leaves these out.
 		return false
 	case "general.launch-at-login":
 		return startsAtLogin(cx)
+	case "appearance.code-font":
+		return hasCodeFonts(cx)
 	case "general.enter-to-send", "appearance.interface-size", "hosts.pair", "hosts.directory-sync", "hub.directory-sync":
 		return !settingsOnTouch(cx)
 	case "daemon.cli", "daemon.service", "daemon.keep-running", "daemon.manage-built-in", "daemon.quit-guard", "daemon.keep-awake", "daemon.running-work", "daemon.update-restarts":

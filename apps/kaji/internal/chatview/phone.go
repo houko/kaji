@@ -1,7 +1,6 @@
 package chatview
 
 import (
-	"slices"
 	"strings"
 	"time"
 
@@ -143,7 +142,8 @@ func isStepPtr(r *protocol.TimelineRow) bool {
 	case protocol.TimelineReasoning, protocol.TimelineTodo:
 		return true
 	case protocol.TimelineToolCall:
-		return !isTurnTriggerPtr(r)
+		// That Kaji stopped reporting failed checks waits for the user, who does not open the work of a finished turn to find it.
+		return !isTurnTriggerPtr(r) && r.Item.ToolName != "checks_given_up"
 	}
 	return false
 }
@@ -174,29 +174,60 @@ func (s Step) Row() protocol.TimelineRow { return s.Rows[len(s.Rows)-1] }
 
 // Failed reports a tool call that did not work.
 func (s Step) Failed() bool {
-	return slices.ContainsFunc(s.Rows, func(r protocol.TimelineRow) bool { return CallFailed(r.Item) })
+	for i := range s.Rows {
+		if callFailed(&s.Rows[i].Item) {
+			return true
+		}
+	}
+	return false
+}
+
+func isReadStepPtr(r *protocol.TimelineRow) bool {
+	return r.Item.Type == protocol.TimelineToolCall && r.Item.Detail != nil && r.Item.Detail.Type == protocol.ToolDetailRead && r.Item.ToolStatus != protocol.ToolCallFailed
 }
 
 // Steps groups what the session did into steps. Of the task lists only the latest is one, at the place of the first.
 func Steps(rows []protocol.TimelineRow) []Step {
-	reads := func(r protocol.TimelineRow) bool {
-		return r.Item.Type == protocol.TimelineToolCall && r.Item.Detail != nil && r.Item.Detail.Type == protocol.ToolDetailRead && r.Item.ToolStatus != protocol.ToolCallFailed
+	if len(rows) == 0 {
+		return nil
 	}
-	var out []Step
+	out := make([]Step, 0, len(rows))
 	todo := -1
-	for _, r := range rows {
+	// Track contiguous subslice bounds of the tail Step when it is a read run directly aliasing rows.
+	lastReadStart, lastReadEnd := -1, -1
+	for i := range rows {
+		r := &rows[i]
 		n := len(out)
 		switch {
 		case r.Item.Type == protocol.TimelineTodo && todo >= 0:
-			out[todo].Rows = []protocol.TimelineRow{r}
+			out[todo].Rows = rows[i : i+1 : i+1]
 			continue
 		case r.Item.Type == protocol.TimelineTodo:
 			todo = n
-		case n > 0 && reads(r) && reads(out[n-1].Row()):
-			out[n-1].Rows = append(out[n-1].Rows, r)
+			lastReadStart, lastReadEnd = -1, -1
+		case n > 0 && isReadStepPtr(r) && isReadStepPtr(&out[n-1].Rows[len(out[n-1].Rows)-1]):
+			if lastReadStart >= 0 && lastReadEnd == i {
+				lastReadEnd = i + 1
+				out[n-1].Rows = rows[lastReadStart:lastReadEnd:lastReadEnd]
+			} else {
+				if lastReadStart >= 0 {
+					// Discontiguous read after an intervening todo update: materialize owned slice once.
+					cp := make([]protocol.TimelineRow, len(out[n-1].Rows), len(out[n-1].Rows)+2)
+					copy(cp, out[n-1].Rows)
+					out[n-1].Rows = cp
+					lastReadStart, lastReadEnd = -1, -1
+				}
+				out[n-1].Rows = append(out[n-1].Rows, *r)
+			}
 			continue
+		default:
+			if isReadStepPtr(r) {
+				lastReadStart, lastReadEnd = i, i+1
+			} else {
+				lastReadStart, lastReadEnd = -1, -1
+			}
 		}
-		out = append(out, Step{Key: rowKey(r.Sequence), Rows: []protocol.TimelineRow{r}})
+		out = append(out, Step{Key: rowKey(r.Sequence), Rows: rows[i : i+1 : i+1]})
 	}
 	return out
 }
@@ -204,8 +235,9 @@ func Steps(rows []protocol.TimelineRow) []Step {
 // CurrentCall is the tool call that runs now, false between calls.
 func CurrentCall(rows []protocol.TimelineRow) (protocol.TimelineRow, bool) {
 	for i := len(rows) - 1; i >= 0; i-- {
-		if r := rows[i]; r.Item.Type == protocol.TimelineToolCall && isRunning(r) {
-			return r, true
+		r := &rows[i]
+		if r.Item.Type == protocol.TimelineToolCall && isRunningPtr(r) {
+			return *r, true
 		}
 	}
 	return protocol.TimelineRow{}, false
@@ -213,19 +245,65 @@ func CurrentCall(rows []protocol.TimelineRow) (protocol.TimelineRow, bool) {
 
 // LineDelta counts the lines an edit added and removed, without the unchanged ones around the change.
 func LineDelta(before, after string) (added, removed int) {
-	a, b := lines(before), lines(after)
-	for len(a) > 0 && len(b) > 0 && a[0] == b[0] {
-		a, b = a[1:], b[1:]
+	if before == "" {
+		if after == "" {
+			return 0, 0
+		}
+		return 1 + strings.Count(strings.TrimSuffix(after, "\n"), "\n"), 0
 	}
-	for len(a) > 0 && len(b) > 0 && a[len(a)-1] == b[len(b)-1] {
-		a, b = a[:len(a)-1], b[:len(b)-1]
+	if after == "" {
+		return 0, 1 + strings.Count(strings.TrimSuffix(before, "\n"), "\n")
 	}
-	return len(b), len(a)
-}
-
-func lines(s string) []string {
-	if s == "" {
-		return nil
+	a := strings.TrimSuffix(before, "\n")
+	b := strings.TrimSuffix(after, "\n")
+	if a == b {
+		return 0, 0
 	}
-	return strings.Split(strings.TrimSuffix(s, "\n"), "\n")
+	// Strip matching leading lines without allocating.
+	for {
+		ia := strings.IndexByte(a, '\n')
+		ib := strings.IndexByte(b, '\n')
+		lineA := a
+		if ia >= 0 {
+			lineA = a[:ia]
+		}
+		lineB := b
+		if ib >= 0 {
+			lineB = b[:ib]
+		}
+		if lineA != lineB {
+			break
+		}
+		if ia < 0 && ib < 0 {
+			return 0, 0
+		}
+		if ia < 0 {
+			return 1 + strings.Count(b[ib+1:], "\n"), 0
+		}
+		if ib < 0 {
+			return 0, 1 + strings.Count(a[ia+1:], "\n")
+		}
+		a = a[ia+1:]
+		b = b[ib+1:]
+	}
+	// Strip matching trailing lines without allocating.
+	for {
+		ia := strings.LastIndexByte(a, '\n')
+		ib := strings.LastIndexByte(b, '\n')
+		if a[ia+1:] != b[ib+1:] {
+			break
+		}
+		if ia < 0 && ib < 0 {
+			return 0, 0
+		}
+		if ia < 0 {
+			return 1 + strings.Count(b[:ib], "\n"), 0
+		}
+		if ib < 0 {
+			return 0, 1 + strings.Count(a[:ia], "\n")
+		}
+		a = a[:ia]
+		b = b[:ib]
+	}
+	return 1 + strings.Count(b, "\n"), 1 + strings.Count(a, "\n")
 }

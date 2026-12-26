@@ -42,7 +42,12 @@ func newComposerTestState(backend mapBackend) *AppState {
 
 // newComposerTestStateOn is newComposerTestState with post taking the posted work.
 func newComposerTestStateOn(backend mapBackend, post func(func())) *AppState {
-	cx := core.NewRoot(core.RootOptions{Storage: core.NewStore(backend), Post: post})
+	return newComposerTestWindow(core.NewStore(backend), post)
+}
+
+// newComposerTestWindow is newComposerTestStateOn as one of several windows that share the app's storage.
+func newComposerTestWindow(store *core.Store, post func(func())) *AppState {
+	cx := core.NewRoot(core.RootOptions{Storage: store, Post: post})
 	s := &AppState{
 		Scope:               cx,
 		Toasts:              ui.NewToaster(cx),
@@ -70,6 +75,7 @@ func newComposerTestStateOn(backend mapBackend, post func(func())) *AppState {
 		ServerInfo:          core.NewSignal(cx, protocol.ServerInfoPayload{}),
 		RemoteSessions:      core.NewSignalFunc(cx, map[string]RemoteHost(nil), nil),
 	}
+	s.remoteSessions = remoteSessionsState{inFlight: map[string]bool{}, tried: map[string]time.Time{}, answers: map[string][]*remoteAnswer{}}
 	s.ForgeComposer = newForgeComposerState(cx)
 	s.Chat = newChatUXState(cx, s)
 	addDictationTestState(s)
