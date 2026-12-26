@@ -155,7 +155,7 @@ func FolderWorktrees(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := startOn(t, d, core.Size{Width: 1280, Height: 860}, core.IdiomDesktop)
-	app.WaitFor("id:sidebar", 20*time.Second)
+	app.WaitFor("id:sidebar-new", 20*time.Second)
 	fixture.OpenNewWorkspaceDialog(app)
 	app.Type("id:new-ws-path", folder)
 	app.Type("id:new-ws-title", "Round the totals")
