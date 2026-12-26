@@ -158,11 +158,9 @@ func immutableTailString(slab []byte) string {
 }
 
 type discoverCacheEntry struct {
-	kajiPath  string
-	paseoPath string
-	pkgPath   string
-	goModPath string
+	paths     [4]string
 	sigs      [4]fileSig
+	sourceIdx int
 	configs   []protocol.ScriptConfig
 }
 
@@ -232,7 +230,11 @@ func (m *Manager) outputTail(rs *runningScript) string {
 		}
 		return string(b)
 	}
-	return strings.Clone(tailString(red.Redact(string(rs.output)), maxScriptTailBytes))
+	if len(rs.output) == 0 {
+		return ""
+	}
+	view := unsafe.String(unsafe.SliceData(rs.output), len(rs.output))
+	return strings.Clone(tailString(red.Redact(view), maxScriptTailBytes))
 }
 
 // outputTailIncremental updates the cached immutable tail slab with the newly written chunk p instead of allocating 4 KiB per Write. The caller holds rs.mu.
@@ -267,15 +269,23 @@ func (m *Manager) outputTailIncremental(rs *runningScript, p []byte) string {
 		rs.tailDirty = false
 		if len(rs.output) > 0 {
 			var tail string
-			rs.tailSlab, tail = appendImmutableTailString(nil, rs.tailStream.Write(string(rs.output)))
+			rs.tailStream.WriteTo(rs.output, func(chunk string) {
+				rs.tailSlab, tail = appendImmutableTailString(rs.tailSlab, chunk)
+			})
 			return tail
 		}
 		return ""
 	}
 	if len(p) > 0 {
 		var tail string
-		rs.tailSlab, tail = appendImmutableTailString(rs.tailSlab, rs.tailStream.Write(string(p)))
-		return tail
+		emitted := false
+		rs.tailStream.WriteTo(p, func(chunk string) {
+			rs.tailSlab, tail = appendImmutableTailString(rs.tailSlab, chunk)
+			emitted = true
+		})
+		if emitted {
+			return tail
+		}
 	}
 	return immutableTailString(rs.tailSlab)
 }
@@ -365,24 +375,25 @@ func (m *Manager) Discover(cwd string) ([]protocol.ScriptConfig, error) {
 	cached := m.discoverCache[cwd]
 	m.discoverMu.RUnlock()
 	if cached != nil {
-		if statFileSig(cached.kajiPath) == cached.sigs[0] &&
-			statFileSig(cached.paseoPath) == cached.sigs[1] &&
-			statFileSig(cached.pkgPath) == cached.sigs[2] &&
-			statFileSig(cached.goModPath) == cached.sigs[3] {
+		hit := true
+		for i := 0; i <= cached.sourceIdx; i++ {
+			if statFileSig(cached.paths[i]) != cached.sigs[i] {
+				hit = false
+				break
+			}
+		}
+		if hit {
 			return slices.Clone(cached.configs), nil
 		}
 	}
-	kajiPath := filepath.Join(cwd, "kaji.yaml")
-	paseoPath := filepath.Join(cwd, "paseo.json")
-	pkgPath := filepath.Join(cwd, "package.json")
-	goModPath := filepath.Join(cwd, "go.mod")
-	sigs := [4]fileSig{
-		statFileSig(kajiPath),
-		statFileSig(paseoPath),
-		statFileSig(pkgPath),
-		statFileSig(goModPath),
+	paths := [4]string{
+		filepath.Join(cwd, "kaji.yaml"),
+		filepath.Join(cwd, "paseo.json"),
+		filepath.Join(cwd, "package.json"),
+		filepath.Join(cwd, "go.mod"),
 	}
-	configs, err := discoverUncached(cwd, kajiPath, paseoPath, pkgPath, goModPath, sigs)
+	var sigs [4]fileSig
+	configs, sourceIdx, err := discoverUncached(cwd, paths, &sigs)
 	if err != nil {
 		return nil, err
 	}
@@ -393,27 +404,27 @@ func (m *Manager) Discover(cwd string) ([]protocol.ScriptConfig, error) {
 		clear(m.discoverCache)
 	}
 	m.discoverCache[cwd] = &discoverCacheEntry{
-		kajiPath:  kajiPath,
-		paseoPath: paseoPath,
-		pkgPath:   pkgPath,
-		goModPath: goModPath,
+		paths:     paths,
 		sigs:      sigs,
+		sourceIdx: sourceIdx,
 		configs:   slices.Clone(configs),
 	}
 	m.discoverMu.Unlock()
 	return configs, nil
 }
 
-func discoverUncached(cwd, kajiPath, paseoPath, pkgPath, goModPath string, sigs [4]fileSig) ([]protocol.ScriptConfig, error) {
+func discoverUncached(cwd string, paths [4]string, sigs *[4]fileSig) ([]protocol.ScriptConfig, int, error) {
 	// 1. kaji.yaml
+	sigs[0] = statFileSig(paths[0])
 	if sigs[0].exists {
 		if list, err := kajiYAMLScripts(cwd); err != nil || len(list) > 0 {
-			return list, err
+			return list, 0, err
 		}
 	}
 	// 2. paseo.json
+	sigs[1] = statFileSig(paths[1])
 	if sigs[1].exists {
-		if b, err := os.ReadFile(paseoPath); err == nil {
+		if b, err := os.ReadFile(paths[1]); err == nil {
 			var cfg struct {
 				Scripts map[string]any `json:"scripts"`
 			}
@@ -438,14 +449,15 @@ func discoverUncached(cwd, kajiPath, paseoPath, pkgPath, goModPath string, sigs 
 				}
 				if len(out) > 0 {
 					sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
-					return out, nil
+					return out, 1, nil
 				}
 			}
 		}
 	}
 	// 3. package.json fallback
+	sigs[2] = statFileSig(paths[2])
 	if sigs[2].exists {
-		if b, err := os.ReadFile(pkgPath); err == nil {
+		if b, err := os.ReadFile(paths[2]); err == nil {
 			var pkg struct {
 				Scripts map[string]string `json:"scripts"`
 			}
@@ -461,19 +473,20 @@ func discoverUncached(cwd, kajiPath, paseoPath, pkgPath, goModPath string, sigs 
 					}
 				}
 				if len(out) > 0 {
-					return out, nil
+					return out, 2, nil
 				}
 			}
 		}
 	}
 	// 4. go.mod fallback
+	sigs[3] = statFileSig(paths[3])
 	if sigs[3].exists {
 		return []protocol.ScriptConfig{
 			{ID: "test", Name: "go test", Command: "go test ./..."},
 			{ID: "vet", Name: "go vet", Command: "go vet ./..."},
-		}, nil
+		}, 3, nil
 	}
-	return nil, nil
+	return nil, 3, nil
 }
 
 // kajiScript is one entry of kaji.yaml's scripts section.

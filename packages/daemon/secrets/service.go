@@ -159,12 +159,17 @@ func (s *Service) List(scope protocol.SecretScope, scopeID string) ([]protocol.S
 	}
 	out := make([]protocol.SecretInfo, 0, len(rows))
 	var adBuf [128]byte
-	var plainBuf [256]byte
+	var plainBuf [64]byte
+	shortCipherLimit := protocol.ShortSecretValueLen + sl.aead.Overhead()
 	for _, r := range rows {
 		info := infoOf(r)
-		ad := appendAdditionalData(adBuf[:0], r.Scope, r.ScopeID, r.Name)
-		if v, err := sl.openBuf(plainBuf[:0], r.Nonce, r.Ciphertext, ad); err == nil {
-			info.Short = len(v) < protocol.ShortSecretValueLen
+		// XChaCha20-Poly1305 plaintext length is always len(ciphertext)-Overhead; values at or above
+		// ShortSecretValueLen can never have Short=true regardless of authentication outcome.
+		if len(r.Ciphertext) < shortCipherLimit {
+			ad := appendAdditionalData(adBuf[:0], r.Scope, r.ScopeID, r.Name)
+			if v, err := sl.openBuf(plainBuf[:0], r.Nonce, r.Ciphertext, ad); err == nil {
+				info.Short = len(v) < protocol.ShortSecretValueLen
+			}
 		}
 		out = append(out, info)
 	}
