@@ -163,6 +163,52 @@ var toolSubcommands = map[string]map[string]protocol.ActivityKind{
 	"docker":  {"build": protocol.ActivityBuilding, "buildx": protocol.ActivityBuilding},
 }
 
+// inlineScript is the script a shell gets as an argument, as in bash -lc.
+func inlineScript(args []string) (string, bool) {
+	i := slices.IndexFunc(args, func(a string) bool {
+		return strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.HasSuffix(a, "c")
+	})
+	if i < 0 || i+1 >= len(args) {
+		return "", false
+	}
+	return args[i+1], true
+}
+
+// outsideCommands ask a service, another machine or the system's processes, whose answer can change while the agent does nothing.
+var outsideCommands = set("gh glab hub curl wget http https xh nc ping dig ssh aws gcloud az kubectl helm argocd docker podman ps pgrep lsof jobs systemctl launchctl journalctl")
+
+// asksOutside reports a script with a command from outsideCommands.
+func asksOutside(script string, depth int) bool {
+	if len(script) > maxActivityCommand || depth > maxActivityNesting {
+		return false
+	}
+	f, err := syntax.NewParser(syntax.Variant(syntax.LangBash)).Parse(strings.NewReader(script), "")
+	if err != nil {
+		return false
+	}
+	found := false
+	syntax.Walk(f, func(n syntax.Node) bool {
+		call, ok := n.(*syntax.CallExpr)
+		if !ok || found {
+			return !found
+		}
+		args := make([]string, len(call.Args))
+		for i, w := range call.Args {
+			args[i] = literalWord(w)
+		}
+		if args = unwrapCommand(args); len(args) == 0 {
+			return true
+		}
+		name := path.Base(args[0])
+		found = outsideCommands[name]
+		if inner, ok := inlineScript(args[1:]); ok && shellCommands[name] {
+			found = asksOutside(inner, depth+1)
+		}
+		return !found
+	})
+	return found
+}
+
 // argvActivity is what one command does, "" when it says nothing about the script it is in.
 func argvActivity(args []string, depth int) protocol.ActivityKind {
 	args = unwrapCommand(args)
@@ -178,10 +224,8 @@ func argvActivity(args []string, depth int) protocol.ActivityKind {
 	case name == "sleep", name == "tail" && (slices.Contains(args, "-f") || slices.Contains(args, "-F")):
 		return protocol.ActivityWaiting
 	case shellCommands[name]:
-		if i := slices.IndexFunc(args, func(a string) bool {
-			return strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.HasSuffix(a, "c")
-		}); i >= 0 && i+1 < len(args) {
-			return scriptActivity(args[i+1], depth+1)
+		if script, ok := inlineScript(args); ok {
+			return scriptActivity(script, depth+1)
 		}
 	case name == "apply_patch", name == "patch", name == "git" && first == "apply", (name == "sed" || name == "perl") && editsInPlace(args):
 		return protocol.ActivityWriting

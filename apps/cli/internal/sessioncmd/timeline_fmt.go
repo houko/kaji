@@ -258,7 +258,7 @@ func appendToolCallDetailJSON(dst []byte, d *protocol.ToolCallDetail) []byte {
 // appendTimelineItemJSON encodes common TimelineItem values directly into dst matching json.Marshal byte-for-byte.
 // Returns (dst, false) when exotic nested fields are present so the caller falls back to encoding/json.
 func appendTimelineItemJSON(dst []byte, item *protocol.TimelineItem, stripCheckpoints bool) ([]byte, bool) {
-	if len(item.Attachments) > 0 || len(item.Todos) > 0 || item.Stall != nil || item.Limit != nil || item.Retry != nil || item.Handover != nil ||
+	if len(item.Attachments) > 0 || len(item.Todos) > 0 || item.Stall != nil || item.Repeat != nil || item.Limit != nil || item.Retry != nil || item.Handover != nil ||
 		(!stripCheckpoints && item.TurnDiff != nil) || item.TurnUsage != nil || len(item.PluginData) > 0 ||
 		item.Goal != nil || item.AutoReview != nil || item.Compaction != nil || item.Cancel != nil || item.Restack != nil ||
 		(item.Detail != nil && len(item.Detail.RawInput) > 0) {

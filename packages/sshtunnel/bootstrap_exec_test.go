@@ -276,3 +276,21 @@ func TestCheckTunnelReadsWhatAnExitedSSHLeft(t *testing.T) {
 		})
 	}
 }
+
+func TestRunSeparatesAFailedScriptFromAnUnreachableHost(t *testing.T) {
+	setupFakeSSH(t)
+	out, err := Run(t.Context(), Target{Host: "box"}, "echo hello\necho oops >&2\n")
+	if err != nil || !strings.Contains(out, "hello") || !strings.Contains(out, "oops") {
+		t.Fatalf("Run = %q, %v", out, err)
+	}
+	_, err = Run(t.Context(), Target{Host: "box"}, "echo broken\nexit 3\n")
+	var failed *ScriptError
+	if !errors.As(err, &failed) || failed.ExitCode != 3 || !strings.Contains(failed.Output, "broken") {
+		t.Fatalf("failed script: %v", err)
+	}
+	_, err = Run(t.Context(), Target{Host: "locked-box"}, "true")
+	var ssh *BootstrapError
+	if !errors.As(err, &ssh) || ssh.Code != ErrAuthFailed {
+		t.Fatalf("locked host: %v", err)
+	}
+}

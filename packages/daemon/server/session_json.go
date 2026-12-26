@@ -143,11 +143,11 @@ func appendJSONStringMap(dst []byte, m map[string]string) []byte {
 
 // Field-count guards ensure that adding fields to protocol structs safely falls back to encoding/json.
 var (
-	timelineItemFastEncode    = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 37
+	timelineItemFastEncode    = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 38
 	timelineRowFastEncode     = reflect.TypeOf(protocol.TimelineRow{}).NumField() == 6
 	streamEventFastEncode     = reflect.TypeOf(protocol.SessionStreamEvent{}).NumField() == 12
 	fetchTimelineFastEncode   = reflect.TypeOf(protocol.FetchTimelineResponse{}).NumField() == 13
-	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 53
+	sessionSnapshotFastEncode = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 55
 	connectedClientFastEncode = reflect.TypeOf(protocol.ConnectedClient{}).NumField() == 14
 )
 
@@ -157,6 +157,7 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 		(it.Detail != nil && len(it.Detail.RawInput) > 0) ||
 		len(it.Todos) > 0 ||
 		it.Stall != nil ||
+		it.Repeat != nil ||
 		it.Limit != nil ||
 		it.Retry != nil ||
 		it.Handover != nil ||
@@ -387,7 +388,7 @@ func appendTimelineCursorJSON(dst []byte, cur *protocol.TimelineCursor) []byte {
 }
 
 func appendFetchTimelineResponseJSONFast(dst []byte, resp *protocol.FetchTimelineResponse) ([]byte, bool) {
-	if !fetchTimelineFastEncode {
+	if !fetchTimelineFastEncode || len(resp.RetiredSequences) > 0 {
 		return dst, false
 	}
 	dst = append(dst, `{"sessionId":`...)
@@ -442,16 +443,15 @@ func appendFetchTimelineResponseJSONFast(dst []byte, resp *protocol.FetchTimelin
 	if resp.HasNewer {
 		dst = append(dst, `,"hasNewer":true`...)
 	}
-	for i, seq := range resp.RetiredSequences {
-		if i == 0 {
-			dst = append(dst, `,"retiredSequences":[`...)
-		} else {
-			dst = append(dst, ',')
+	if len(resp.RetiredSequences) > 0 {
+		dst = append(dst, `,"retiredSequences":[`...)
+		for i, seq := range resp.RetiredSequences {
+			if i > 0 {
+				dst = append(dst, ',')
+			}
+			dst = strconv.AppendInt(dst, seq, 10)
 		}
-		dst = strconv.AppendInt(dst, seq, 10)
-		if i == len(resp.RetiredSequences)-1 {
-			dst = append(dst, ']')
-		}
+		dst = append(dst, ']')
 	}
 	return append(dst, '}'), true
 }
@@ -476,7 +476,8 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 		a.MoveProposal != nil ||
 		len(a.RuleProposals) > 0 ||
 		a.AutoCompact != nil ||
-		len(a.PermissionRules) > 0 {
+		len(a.PermissionRules) > 0 ||
+		len(a.LaterMessages) > 0 {
 		return dst, false
 	}
 	var ok bool
@@ -600,6 +601,10 @@ func appendSessionSnapshotJSONFast(dst []byte, a *protocol.SessionSnapshot) ([]b
 	if a.ProfileName != "" {
 		dst = append(dst, `,"profileName":`...)
 		dst = appendJSONString(dst, a.ProfileName)
+	}
+	if a.WorkFolder != "" {
+		dst = append(dst, `,"workFolder":`...)
+		dst = appendJSONString(dst, a.WorkFolder)
 	}
 	return append(dst, '}'), true
 }
