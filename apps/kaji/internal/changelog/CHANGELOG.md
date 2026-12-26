@@ -278,6 +278,7 @@ Agents you manage are now called sessions.
 - Files and folders move within the file tree: drag one onto a folder, or use Cut and Paste in its menu; open files stay open with what you typed, and Undo brings them back.
 - A workspace can span further folders: add one in the file tree or with `kaji workspace folder add`, and its files are opened, searched and worked on by sessions like those of the project.
 - The header switches Changes and Git to the repository of a further folder of the workspace, and back.
+- The remote desktop starts the iOS simulators and Android emulators of the other computer from a menu at the top right, shows them and shuts them down again; `kaji simulator` does the same in a terminal.
 
 ## 0.1.1 - 2026-12-25
 

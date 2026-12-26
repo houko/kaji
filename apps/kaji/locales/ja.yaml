@@ -6476,6 +6476,12 @@ remoteDesktopPrivateLifted:
   message: "コンピュータの前にいる人が画面を再び表示しました。"
 remoteDesktopVisibleAgain:
   message: "相手のコンピュータの画面が再び見えるようになりました。"
+remoteDesktopSimulators:
+  message: "シミュレータ"
+remoteSimulatorShutDown:
+  message: "終了"
+remoteSimulatorForeign:
+  message: "Kaji が起動したものではないため、ほかで使用中かもしれません。"
 remoteDesktopFit:
   message: "手前のウインドウをこの画面に合わせる"
 remoteDesktopKeyboard:

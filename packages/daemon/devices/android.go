@@ -54,20 +54,22 @@ type adb struct {
 func newADB() *adb { return &adb{path: findADB, run: runADB, known: map[string]*android{}} }
 
 // findADB looks on the PATH and then where Android Studio puts the SDK; the PATH of a daemon started from the desktop often lacks it.
-func findADB() string {
-	if p, err := exec.LookPath("adb"); err == nil {
+func findADB() string { return findInSDK("platform-tools", "adb") }
+
+// findInSDK finds program name, which is in folder of the SDK.
+func findInSDK(folder, name string) string {
+	if p, err := exec.LookPath(name); err == nil {
 		return p
 	}
-	name := "adb"
 	if runtime.GOOS == "windows" {
-		name = "adb.exe"
+		name += ".exe"
 	}
 	home, _ := os.UserHomeDir()
 	for _, sdk := range []string{os.Getenv("ANDROID_HOME"), os.Getenv("ANDROID_SDK_ROOT"), filepath.Join(home, "Library", "Android", "sdk"), filepath.Join(home, "Android", "Sdk"), filepath.Join(os.Getenv("LOCALAPPDATA"), "Android", "Sdk")} {
 		if !filepath.IsAbs(sdk) {
 			continue
 		}
-		p := filepath.Join(sdk, "platform-tools", name)
+		p := filepath.Join(sdk, folder, name)
 		if info, err := os.Stat(p); err == nil && !info.IsDir() {
 			return p
 		}

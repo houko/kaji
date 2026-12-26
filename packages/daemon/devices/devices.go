@@ -28,6 +28,8 @@ type device interface {
 // Attached are the devices attached to this computer.
 type Attached struct {
 	list func() []device
+	// Simulators are the installed ones, nil in tests that need none.
+	Simulators *Simulators
 
 	mu       sync.RWMutex
 	ids      map[string]int
@@ -40,15 +42,20 @@ type Attached struct {
 // New returns the Android devices and emulators adb knows and, on a Mac, the booted iOS simulators, which kaji, the command line program, operates.
 func New(kaji string) *Attached {
 	android := newADB()
+	avds := namedMaker{"avd:", newAVDs(android)}
 	if runtime.GOOS != "darwin" {
-		return newAttached(android.devices)
+		a := newAttached(android.devices)
+		a.Simulators = newSimulators(a, avds)
+		return a
 	}
 	ios := newSimctl(kaji)
-	return newAttached(func() []device {
+	a := newAttached(func() []device {
 		sims := make(chan []device, 1)
 		go func() { sims <- ios.devices() }()
 		return append(android.devices(), <-sims...)
 	})
+	a.Simulators = newSimulators(a, namedMaker{"ios:", iosMaker{ios}}, avds)
+	return a
 }
 
 func newAttached(list func() []device) *Attached {
@@ -104,4 +111,29 @@ func (a *Attached) Screen(id int) remotedesktop.DeviceScreen {
 		return d
 	}
 	return nil
+}
+
+// displayOf returns the display ID of the attached device with key, 0 while it is not attached.
+func (a *Attached) displayOf(key string) int {
+	for range 2 {
+		a.Displays()
+		a.mu.RLock()
+		for id, d := range a.byID {
+			if d.key() == key {
+				a.mu.RUnlock()
+				return id
+			}
+		}
+		a.mu.RUnlock()
+		// It may have come after the list was made.
+		a.forget()
+	}
+	return 0
+}
+
+// forget has the next call list the devices anew.
+func (a *Attached) forget() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.listed = time.Time{}
 }

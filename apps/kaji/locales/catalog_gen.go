@@ -4236,6 +4236,9 @@ const (
 	textRemoteDesktopPrivateFailed
 	textRemoteDesktopPrivateLifted
 	textRemoteDesktopVisibleAgain
+	textRemoteDesktopSimulators
+	textRemoteSimulatorShutDown
+	textRemoteSimulatorForeign
 	textRemoteDesktopFit
 	textRemoteDesktopKeyboard
 	textRemoteDesktopUndo
@@ -8233,6 +8236,9 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopPrivateFailed",
 	"remoteDesktopPrivateLifted",
 	"remoteDesktopVisibleAgain",
+	"remoteDesktopSimulators",
+	"remoteSimulatorShutDown",
+	"remoteSimulatorForeign",
 	"remoteDesktopFit",
 	"remoteDesktopKeyboard",
 	"remoteDesktopUndo",
@@ -12228,6 +12234,9 @@ Hide the screen at the computer
 That computer can't hide its screen.
 Someone at the computer made its screen visible again.
 The computer's screen is visible again.
+Simulators
+Shut down
+Kaji didn't start this one, so something else may be using it.
 Fit the window in front to this screen
 Keyboard
 Undo
@@ -16223,6 +16232,9 @@ URL をコピー
 相手のコンピュータは画面を隠せません。
 コンピュータの前にいる人が画面を再び表示しました。
 相手のコンピュータの画面が再び見えるようになりました。
+シミュレータ
+終了
+Kaji が起動したものではないため、ほかで使用中かもしれません。
 手前のウインドウをこの画面に合わせる
 キーボード
 取り消す
@@ -20218,6 +20230,9 @@ Webhook 地址
 那台电脑无法遮住自己的屏幕。
 有人在那台电脑前取消了遮挡。
 那台电脑的屏幕已恢复显示。
+模拟器
+关机
+它不是由 Kaji 启动的，可能正被其他程序使用。
 让最前面的窗口适应这块屏幕
 键盘
 撤销
@@ -69986,6 +70001,27 @@ func RemoteDesktopVisibleAgain(cx *core.Scope) string {
 func (msgs Messages) RemoteDesktopVisibleAgain() string {
 	return msgs.text(textRemoteDesktopVisibleAgain)
 }
+
+// RemoteDesktopSimulators says "Simulators"
+// in the language the app shows under cx.
+func RemoteDesktopSimulators(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSimulators) }
+
+// RemoteDesktopSimulators is the package's RemoteDesktopSimulators in the language of msgs.
+func (msgs Messages) RemoteDesktopSimulators() string { return msgs.text(textRemoteDesktopSimulators) }
+
+// RemoteSimulatorShutDown says "Shut down"
+// in the language the app shows under cx.
+func RemoteSimulatorShutDown(cx *core.Scope) string { return textFor(cx, textRemoteSimulatorShutDown) }
+
+// RemoteSimulatorShutDown is the package's RemoteSimulatorShutDown in the language of msgs.
+func (msgs Messages) RemoteSimulatorShutDown() string { return msgs.text(textRemoteSimulatorShutDown) }
+
+// RemoteSimulatorForeign says "Kaji didn't start this one, so something else may be using it."
+// in the language the app shows under cx.
+func RemoteSimulatorForeign(cx *core.Scope) string { return textFor(cx, textRemoteSimulatorForeign) }
+
+// RemoteSimulatorForeign is the package's RemoteSimulatorForeign in the language of msgs.
+func (msgs Messages) RemoteSimulatorForeign() string { return msgs.text(textRemoteSimulatorForeign) }
 
 // RemoteDesktopFit says "Fit the window in front to this screen"
 // in the language the app shows under cx.
