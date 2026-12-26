@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/files"
+	"github.com/yldm-ai/kaji/packages/daemon/worktree"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -59,8 +60,37 @@ func (d *Daemon) handleWorkspaceShellRPC(ctx context.Context, client *wsClient, 
 		resp, err := d.projectIcon(ctx, client, req.ProjectID)
 		d.sendSessionReply(client, protocol.MsgProjectIconResp, sm.RequestID, resp, err)
 		return true
+
+	case protocol.MsgProjectSetupSuggestReq:
+		var req protocol.ProjectSetupSuggestRequest
+		if err := json.Unmarshal(sm.Data, &req); err != nil {
+			d.sendSessionReply(client, protocol.MsgProjectSetupSuggestResp, sm.RequestID, nil, err)
+			return true
+		}
+		command, err := d.suggestProjectSetup(req.ProjectID)
+		d.sendSessionReply(client, protocol.MsgProjectSetupSuggestResp, sm.RequestID, protocol.ProjectSetupSuggestResponse{Command: command}, err)
+		return true
 	}
 	return false
+}
+
+// suggestProjectSetup is the command that would install the dependencies of a project in its new worktrees. A repository with setup commands of its own gets none, as those run instead of the project's.
+func (d *Daemon) suggestProjectSetup(id string) (string, error) {
+	proj, ok, err := d.store.GetProject(id)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", fmt.Errorf("project %q not found", id)
+	}
+	if !proj.IsGitRepo {
+		return "", nil
+	}
+	cfg, err := worktree.Load(proj.Path)
+	if err != nil || len(cfg.Setup) > 0 {
+		return "", err
+	}
+	return worktree.SuggestSetup(proj.Path, append(cfg.SharedDirectories, proj.SharedPaths...))
 }
 
 // projectIcon finds the icon among the files of the project id names (files.ProjectIcon). The icon may be a link, so a read-only session only gets one that lies in a registered workspace.

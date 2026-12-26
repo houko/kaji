@@ -818,6 +818,8 @@ projectsName:
   message: 名前
 projectsWorktreeSetup:
   message: Worktree セットアップコマンド
+projectsUseSetup:
+  message: このコマンドを使う
 projectsSharedPaths:
   message: 共有ディレクトリ
 projectsCleanup:

@@ -1827,6 +1827,7 @@ const (
 	textProjectsPath
 	textProjectsName
 	textProjectsWorktreeSetup
+	textProjectsUseSetup
 	textProjectsSharedPaths
 	textProjectsCleanup
 	textProjectsCleanupInherit
@@ -5862,6 +5863,7 @@ var keyOfText = [numTexts]string{
 	"projectsPath",
 	"projectsName",
 	"projectsWorktreeSetup",
+	"projectsUseSetup",
 	"projectsSharedPaths",
 	"projectsCleanup",
 	"projectsCleanupInherit",
@@ -9895,6 +9897,7 @@ Select a project
 Directory path
 Name
 Worktree setup command
+Use this command
 Shared directories
 Workspace cleanup
 Use global rules
@@ -13928,6 +13931,7 @@ kaji.yaml のスクリプトを読み込めませんでした
 ディレクトリパス
 名前
 Worktree セットアップコマンド
+このコマンドを使う
 共有ディレクトリ
 ワークスペースのクリーンアップ
 全体のルールを使用
@@ -17961,6 +17965,7 @@ Pull Request
 目录路径
 名称
 Worktree 初始化命令
+使用此命令
 共享目录
 工作区清理
 使用全局规则
@@ -31821,6 +31826,13 @@ func ProjectsWorktreeSetup(cx *core.Scope) string { return textFor(cx, textProje
 
 // ProjectsWorktreeSetup is the package's ProjectsWorktreeSetup in the language of msgs.
 func (msgs Messages) ProjectsWorktreeSetup() string { return msgs.text(textProjectsWorktreeSetup) }
+
+// ProjectsUseSetup says "Use this command"
+// in the language the app shows under cx.
+func ProjectsUseSetup(cx *core.Scope) string { return textFor(cx, textProjectsUseSetup) }
+
+// ProjectsUseSetup is the package's ProjectsUseSetup in the language of msgs.
+func (msgs Messages) ProjectsUseSetup() string { return msgs.text(textProjectsUseSetup) }
 
 // ProjectsSharedPaths says "Shared directories"
 // in the language the app shows under cx.

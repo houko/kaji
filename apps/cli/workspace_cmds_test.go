@@ -258,6 +258,22 @@ func TestCLIProjectSettings(t *testing.T) {
 	if got := read(); got.WorktreeSetup != "" || got.Cleanup != nil && got.Cleanup.Mode != protocol.ProjectCleanupInherit || len(got.SharedPaths) != 2 || got.IconColor != "blue" {
 		t.Fatalf("project after clearing two settings = %+v", got)
 	}
+	web := t.TempDir()
+	testGit(t, web, "init", "-q", "-b", "main")
+	writeTestFile(t, web, "pnpm-lock.yaml", "")
+	writeTestFile(t, web, "package.json", "{}")
+	r := cliJSON[[]protocol.Project](t, addr, "project", "create", web)[0]
+	const install = "pnpm install --frozen-lockfile"
+	if got := cliJSON[protocol.ProjectSetupSuggestResponse](t, addr, "project", "suggest-setup", r.ID); got.Command != install {
+		t.Fatalf("suggested setup = %+v", got)
+	}
+	if got := cliJSON[protocol.Project](t, addr, "project", "show", r.ID); got.WorktreeSetup != "" {
+		t.Fatalf("a suggestion was saved: %q", got.WorktreeSetup)
+	}
+	if got := cliJSON[protocol.Project](t, addr, "project", "suggest-setup", r.ID, "--use"); got.WorktreeSetup != install {
+		t.Fatalf("setup after --use = %q", got.WorktreeSetup)
+	}
+	cliFails(t, addr, "no setup command", "project", "suggest-setup", p.ID, "--use")
 	if err := os.Mkdir(filepath.Join(dir, "a,b"), 0o755); err != nil {
 		t.Fatal(err)
 	}

@@ -30,3 +30,10 @@ func (c *Client) ProjectIcon(ctx context.Context, projectID string) (protocol.Pr
 	var out protocol.ProjectIconResponse
 	return out, c.Call(ctx, protocol.MsgProjectIconReq, protocol.ProjectIconRequest{ProjectID: projectID}, &out)
 }
+
+// SuggestProjectSetup asks the host for the command that installs a project's dependencies in a new worktree; it is empty when there is none to suggest. Only hosts that advertise ServerFeatures.ProjectSetupSuggest answer it.
+func (c *Client) SuggestProjectSetup(ctx context.Context, projectID string) (string, error) {
+	var out protocol.ProjectSetupSuggestResponse
+	err := c.Call(ctx, protocol.MsgProjectSetupSuggestReq, protocol.ProjectSetupSuggestRequest{ProjectID: projectID}, &out)
+	return out.Command, err
+}
