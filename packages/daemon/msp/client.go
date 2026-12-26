@@ -64,10 +64,11 @@ type Conn struct {
 	rpc     *stdiorpc.Conn
 	timeout time.Duration
 
-	mu      sync.Mutex
-	failure error
-	failed  chan struct{}
-	closing bool
+	mu         sync.Mutex
+	failure    error
+	failCtx    context.Context
+	failCancel context.CancelFunc
+	closing    bool
 
 	notify    chan Notification
 	exited    chan struct{}
@@ -93,12 +94,14 @@ func Start(opts Options) (*Conn, error) {
 	if err != nil {
 		return nil, err
 	}
+	failCtx, failCancel := context.WithCancel(context.Background())
 	c := &Conn{
-		cmd:     cmd,
-		timeout: opts.Timeout,
-		failed:  make(chan struct{}),
-		notify:  make(chan Notification, 256),
-		exited:  make(chan struct{}),
+		cmd:        cmd,
+		timeout:    opts.Timeout,
+		failCtx:    failCtx,
+		failCancel: failCancel,
+		notify:     make(chan Notification, 256),
+		exited:     make(chan struct{}),
 	}
 	if c.timeout == 0 {
 		c.timeout = 10 * time.Second
@@ -267,7 +270,9 @@ func (c *Conn) fail(err *Error) {
 		return
 	}
 	c.failure = err
-	close(c.failed)
+	if c.failCancel != nil {
+		c.failCancel()
+	}
 }
 
 // Notifications delivers server notifications in order; it closes when the host exits.
@@ -349,13 +354,10 @@ func (c *Conn) request(ctx context.Context, method string, params any, out any, 
 	}
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	go func() {
-		select {
-		case <-c.failed:
-			cancel()
-		case <-callCtx.Done():
-		}
-	}()
+	if c.failCtx != nil {
+		stop := context.AfterFunc(c.failCtx, cancel)
+		defer stop()
+	}
 	raw, err := c.rpc.Call(callCtx, method, params)
 	if err == nil {
 		if out != nil && len(raw) > 0 {

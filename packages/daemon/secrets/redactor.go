@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"unsafe"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -76,15 +77,25 @@ type triePattern struct {
 
 func buildFlatTrie(pats []triePattern, reverse bool) flatTrie {
 	type buildEdge struct {
-		b    byte
-		next int32
+		b        byte
+		next     int32
+		nextEdge int32
 	}
 	type buildNode struct {
-		children []buildEdge
-		marker   string
+		firstEdge int32
+		edgeCount uint32
+		marker    string
 	}
 
-	bnodes := make([]buildNode, 1, 64)
+	totalChars := 0
+	for _, tp := range pats {
+		totalChars += len(tp.pattern)
+	}
+	initCap := max(64, totalChars/2)
+	bnodes := make([]buildNode, 1, initCap)
+	bnodes[0].firstEdge = -1
+	bedges := make([]buildEdge, 0, initCap)
+
 	for _, tp := range pats {
 		p := tp.pattern
 		if len(p) == 0 {
@@ -94,36 +105,40 @@ func buildFlatTrie(pats []triePattern, reverse bool) flatTrie {
 		if !reverse {
 			for i := 0; i < len(p); i++ {
 				c := p[i]
-				bn := &bnodes[cur]
 				next := int32(0)
-				for _, e := range bn.children {
-					if e.b == c {
-						next = e.next
+				for ei := bnodes[cur].firstEdge; ei >= 0; ei = bedges[ei].nextEdge {
+					if bedges[ei].b == c {
+						next = bedges[ei].next
 						break
 					}
 				}
 				if next == 0 {
 					next = int32(len(bnodes))
-					bnodes = append(bnodes, buildNode{})
-					bnodes[cur].children = append(bnodes[cur].children, buildEdge{b: c, next: next})
+					bnodes = append(bnodes, buildNode{firstEdge: -1})
+					ei := int32(len(bedges))
+					bedges = append(bedges, buildEdge{b: c, next: next, nextEdge: bnodes[cur].firstEdge})
+					bnodes[cur].firstEdge = ei
+					bnodes[cur].edgeCount++
 				}
 				cur = next
 			}
 		} else {
 			for i := len(p) - 1; i >= 0; i-- {
 				c := p[i]
-				bn := &bnodes[cur]
 				next := int32(0)
-				for _, e := range bn.children {
-					if e.b == c {
-						next = e.next
+				for ei := bnodes[cur].firstEdge; ei >= 0; ei = bedges[ei].nextEdge {
+					if bedges[ei].b == c {
+						next = bedges[ei].next
 						break
 					}
 				}
 				if next == 0 {
 					next = int32(len(bnodes))
-					bnodes = append(bnodes, buildNode{})
-					bnodes[cur].children = append(bnodes[cur].children, buildEdge{b: c, next: next})
+					bnodes = append(bnodes, buildNode{firstEdge: -1})
+					ei := int32(len(bedges))
+					bedges = append(bedges, buildEdge{b: c, next: next, nextEdge: bnodes[cur].firstEdge})
+					bnodes[cur].firstEdge = ei
+					bnodes[cur].edgeCount++
 				}
 				cur = next
 			}
@@ -135,29 +150,40 @@ func buildFlatTrie(pats []triePattern, reverse bool) flatTrie {
 
 	var ft flatTrie
 	ft.nodes = make([]trieNode, len(bnodes))
-	totalEdges := 0
-	for i := range bnodes {
-		totalEdges += len(bnodes[i].children)
-	}
-	ft.edges = make([]trieEdge, 0, totalEdges)
+	ft.edges = make([]trieEdge, 0, len(bedges))
 
 	for i := range bnodes {
-		ch := bnodes[i].children
-		if len(ch) > 1 {
-			sort.Slice(ch, func(a, b int) bool { return ch[a].b < ch[b].b })
-		}
+		cnt := bnodes[i].edgeCount
 		start := uint32(len(ft.edges))
-		for _, e := range ch {
+		if cnt == 1 {
+			e := bedges[bnodes[i].firstEdge]
 			ft.edges = append(ft.edges, trieEdge{b: e.b, next: e.next})
+		} else if cnt > 1 {
+			for ei := bnodes[i].firstEdge; ei >= 0; ei = bedges[ei].nextEdge {
+				e := bedges[ei]
+				ft.edges = append(ft.edges, trieEdge{b: e.b, next: e.next})
+			}
+			// Insertion sort in-place on the small per-node edge slice (typically 2-16 edges).
+			seg := ft.edges[start : start+cnt]
+			for j := 1; j < len(seg); j++ {
+				key := seg[j]
+				k := j - 1
+				for k >= 0 && seg[k].b > key.b {
+					seg[k+1] = seg[k]
+					k--
+				}
+				seg[k+1] = key
+			}
 		}
 		ft.nodes[i] = trieNode{
 			edgeStart: start,
-			edgeCount: uint32(len(ch)),
+			edgeCount: cnt,
 			marker:    bnodes[i].marker,
-			hasChild:  len(ch) > 0,
+			hasChild:  cnt > 0,
 		}
 		if i == 0 {
-			for _, e := range ch {
+			for j := start; j < start+cnt; j++ {
+				e := ft.edges[j]
 				ft.rootFast[e.b] = 1
 				ft.rootNext[e.b] = e.next
 			}
@@ -219,31 +245,45 @@ type namedValue struct{ name, value string }
 
 func newRedactor(values []namedValue) *Redactor {
 	sort.SliceStable(values, func(i, j int) bool { return values[i].name < values[j].name })
-	owner := make(map[string]string)
+	owner := make(map[string]string, len(values)*4)
+	addForm := func(f, name string) {
+		if _, taken := owner[f]; !taken {
+			owner[f] = name
+		}
+	}
 	for _, nv := range values {
 		name, v := nv.name, nv.value
 		if len(v) < protocol.MinSecretValueLen {
 			continue
 		}
-		forms := [7]string{
-			v,
-			base64.StdEncoding.EncodeToString([]byte(v)),
-			base64.URLEncoding.EncodeToString([]byte(v)),
-			base64.RawStdEncoding.EncodeToString([]byte(v)),
-			base64.RawURLEncoding.EncodeToString([]byte(v)),
-			url.QueryEscape(v),
-			url.PathEscape(v),
+		addForm(v, name)
+		vb := unsafe.Slice(unsafe.StringData(v), len(v))
+		b64Std := base64.StdEncoding.EncodeToString(vb)
+		addForm(b64Std, name)
+		rawStd := strings.TrimRight(b64Std, "=")
+		if rawStd != b64Std {
+			addForm(rawStd, name)
 		}
-		for _, f := range forms {
-			if _, taken := owner[f]; !taken {
-				owner[f] = name
+		if strings.IndexByte(b64Std, '+') >= 0 || strings.IndexByte(b64Std, '/') >= 0 {
+			b64URL := base64.URLEncoding.EncodeToString(vb)
+			addForm(b64URL, name)
+			rawURL := strings.TrimRight(b64URL, "=")
+			if rawURL != b64URL {
+				addForm(rawURL, name)
 			}
+		}
+		if qe := url.QueryEscape(v); qe != v {
+			addForm(qe, name)
+		}
+		if pe := url.PathEscape(v); pe != v {
+			addForm(pe, name)
 		}
 	}
 	if len(owner) == 0 {
 		return nil
 	}
 	pats := make([]triePattern, 0, len(owner))
+	markers := make(map[string]string, len(values))
 	minLen := int(^uint(0) >> 1)
 	maxLen := 0
 	for f, name := range owner {
@@ -253,9 +293,14 @@ func newRedactor(values []namedValue) *Redactor {
 		if len(f) > maxLen {
 			maxLen = len(f)
 		}
+		mk, ok := markers[name]
+		if !ok {
+			mk = protocol.RedactedMarker(name)
+			markers[name] = mk
+		}
 		pats = append(pats, triePattern{
 			pattern: f,
-			marker:  protocol.RedactedMarker(name),
+			marker:  mk,
 		})
 	}
 	r := &Redactor{
@@ -384,15 +429,16 @@ func (r *Redactor) Redact(s string) string {
 	lastCopied := 0
 	pos := m - 1
 	if m >= 4 {
+		wm := &r.wmShift
 		for pos < n {
 			c := s[pos]
-			sh := int(r.wmShift[wmHash3(s[pos-2], s[pos-1], c)])
+			sh := int(wm[wmHash3(s[pos-2], s[pos-1], c)])
 			if sh > 0 {
 				pos += sh
 				continue
 			}
 			start := pos - m + 1
-			if r.fwd.rootFast[s[start]] != 0 && r.hasFwdPair(s[start], s[start+1]) {
+			if r.hasFwdPair(s[start], s[start+1]) {
 				if bestEnd, bestMarker := r.matchAt(s, start); bestEnd > 0 {
 					if b.Cap() == 0 {
 						b.Grow(n)
@@ -407,14 +453,15 @@ func (r *Redactor) Redact(s string) string {
 			pos++
 		}
 	} else {
+		wm := &r.wmShift
 		for pos < n {
-			sh := int(r.wmShift[wmHash2(s[pos-1], s[pos])])
+			sh := int(wm[wmHash2(s[pos-1], s[pos])])
 			if sh > 0 {
 				pos += sh
 				continue
 			}
 			start := pos - m + 1
-			if r.fwd.rootFast[s[start]] != 0 && r.hasFwdPair(s[start], s[start+1]) {
+			if r.hasFwdPair(s[start], s[start+1]) {
 				if bestEnd, bestMarker := r.matchAt(s, start); bestEnd > 0 {
 					if b.Cap() == 0 {
 						b.Grow(n)
@@ -543,15 +590,16 @@ func (r *Redactor) isCleanPiece(s string) bool {
 	// Check complete matches anywhere in s using Wu-Manber shift skips.
 	pos := m - 1
 	if m >= 4 {
+		wm := &r.wmShift
 		for pos < n {
 			c := s[pos]
-			sh := int(r.wmShift[wmHash3(s[pos-2], s[pos-1], c)])
+			sh := int(wm[wmHash3(s[pos-2], s[pos-1], c)])
 			if sh > 0 {
 				pos += sh
 				continue
 			}
 			start := pos - m + 1
-			if r.fwd.rootFast[s[start]] != 0 && r.hasFwdPair(s[start], s[start+1]) {
+			if r.hasFwdPair(s[start], s[start+1]) {
 				if bestEnd, _ := r.matchAt(s, start); bestEnd > 0 {
 					return false
 				}
@@ -559,14 +607,15 @@ func (r *Redactor) isCleanPiece(s string) bool {
 			pos++
 		}
 	} else {
+		wm := &r.wmShift
 		for pos < n {
-			sh := int(r.wmShift[wmHash2(s[pos-1], s[pos])])
+			sh := int(wm[wmHash2(s[pos-1], s[pos])])
 			if sh > 0 {
 				pos += sh
 				continue
 			}
 			start := pos - m + 1
-			if r.fwd.rootFast[s[start]] != 0 && r.hasFwdPair(s[start], s[start+1]) {
+			if r.hasFwdPair(s[start], s[start+1]) {
 				if bestEnd, _ := r.matchAt(s, start); bestEnd > 0 {
 					return false
 				}
@@ -724,6 +773,41 @@ func (st *Stream) Write(piece string) string {
 		return ""
 	}
 	return st.r.Redact(pending[:cut])
+}
+
+// WriteTo feeds a byte slice into the stream and passes the safe-to-emit redacted text to emit without allocating a string copy of piece on the common clean path. The string passed to emit must not be retained beyond the callback.
+func (st *Stream) WriteTo(piece []byte, emit func(string)) {
+	if len(piece) == 0 {
+		return
+	}
+	if st.r == nil {
+		emit(unsafe.String(unsafe.SliceData(piece), len(piece)))
+		return
+	}
+	if st.carry == "" {
+		view := unsafe.String(unsafe.SliceData(piece), len(piece))
+		if (len(piece) < st.r.minLen && st.r.inPattern[piece[len(piece)-1]] == 0) || st.r.isCleanPiece(view) {
+			emit(view)
+			return
+		}
+		cut := st.r.SafeCut(view)
+		if cut < len(piece) {
+			// Copy held tail so st.carry never aliases caller's mutable slice.
+			st.carry = string(piece[cut:])
+		}
+		if cut == 0 {
+			return
+		}
+		emit(st.r.Redact(view[:cut]))
+		return
+	}
+	pending := st.carry + string(piece)
+	cut := st.r.SafeCut(pending)
+	st.carry = pending[cut:]
+	if cut == 0 {
+		return
+	}
+	emit(st.r.Redact(pending[:cut]))
 }
 
 // Flush returns the redacted text Write held back.

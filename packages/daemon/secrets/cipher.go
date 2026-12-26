@@ -11,10 +11,18 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 	"unsafe"
 
 	"golang.org/x/crypto/chacha20poly1305"
 )
+
+var openScratchPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 256)
+		return &b
+	},
+}
 
 // KeyFileName is the host key's file in the Kaji home. It is never sent to a client, and diagnostics and session moves leave it out.
 const KeyFileName = "secrets.key"
@@ -77,12 +85,15 @@ func newSealer(key []byte) (sealer, error) {
 }
 
 func (s sealer) seal(value string, ad []byte) (nonce, ciphertext []byte, err error) {
-	nonce = make([]byte, s.aead.NonceSize())
+	ns := s.aead.NonceSize()
+	plain := unsafe.Slice(unsafe.StringData(value), len(value))
+	buf := make([]byte, ns, ns+len(plain)+s.aead.Overhead())
+	nonce = buf[:ns:ns]
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, nil, err
 	}
-	plain := unsafe.Slice(unsafe.StringData(value), len(value))
-	return nonce, s.aead.Seal(nil, nonce, plain, ad), nil
+	ciphertext = s.aead.Seal(buf[ns:ns], nonce, plain, ad)
+	return nonce, ciphertext, nil
 }
 
 func (s sealer) openBuf(dst, nonce, ciphertext, ad []byte) ([]byte, error) {
@@ -97,16 +108,22 @@ func (s sealer) openBuf(dst, nonce, ciphertext, ad []byte) ([]byte, error) {
 }
 
 func (s sealer) open(nonce, ciphertext, ad []byte) (string, error) {
-	var stackBuf [256]byte
-	var dst []byte
-	if len(ciphertext) <= len(stackBuf)+s.aead.Overhead() {
-		dst = stackBuf[:0]
-	}
-	plain, err := s.openBuf(dst, nonce, ciphertext, ad)
+	bp := openScratchPool.Get().(*[]byte)
+	plain, err := s.openBuf((*bp)[:0], nonce, ciphertext, ad)
 	if err != nil {
+		if cap(plain) <= 16*1024 {
+			*bp = plain[:0]
+			openScratchPool.Put(bp)
+		}
 		return "", err
 	}
-	return string(plain), nil
+	out := string(plain)
+	if cap(plain) <= 16*1024 {
+		clear(plain)
+		*bp = plain[:0]
+		openScratchPool.Put(bp)
+	}
+	return out, nil
 }
 
 // appendAdditionalData appends the scope and name binding for a sealed value into dst without allocating when dst has capacity.

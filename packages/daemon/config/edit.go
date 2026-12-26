@@ -219,7 +219,7 @@ func (m *Manager) editConfigTree(path string, apply func(parent map[string]any, 
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	tree, ref, _, _, err := m.readConfigTree()
+	tree, ref, agentData, agentSigs, err := m.readConfigTree()
 	if err != nil {
 		return m.config, err
 	}
@@ -255,7 +255,11 @@ func (m *Manager) editConfigTree(path string, apply func(parent map[string]any, 
 		return m.config, fmt.Errorf("invalid value for %s: %w", path, err)
 	}
 	m.agentRef = ref
-	if err := m.writeConfig(out); err != nil {
+	if ref != "" {
+		m.lastAgentYAML = agentData
+		m.lastAgentSigs = agentSigs
+	}
+	if err := m.writeConfigTree(tree, !isAgentKey(segs[0])); err != nil {
 		return m.config, err
 	}
 	m.config = cfg
