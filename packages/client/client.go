@@ -1077,6 +1077,8 @@ func (c *Client) Connect(ctx context.Context) error {
 		return nil
 	case err := <-errCh:
 		cancel()
+		// A refusal ends the read loop but not the connection, and the app tries again every few seconds.
+		_ = transport.Close(websocket.StatusNormalClosure, "connect failed")
 		return err
 	case <-ctx.Done():
 		cancel()
