@@ -40,6 +40,7 @@ Agents you manage are now called sessions.
 - "Allow once" and "Always allow" no longer make agents such as Gemini CLI, Qwen Code and goose save a permission for the whole project or for good.
 - The Usage window has a History tab with the tokens and spend of past turns by day, model and project, deleted sessions included; `kaji usage history` shows the same, and total tokens now count every turn from this version on.
 - On phones, the message field of a conversation shows again while you are not writing in it.
+- `kaji rollout` builds every merge to Kaji's main branch on your computer and brings it to all your computers, directly or through a Cloudflare R2 bucket or a GitHub release, one after the other, going back where it does not work.
 - The daemon copies its database once a day while it changes, and `kaji daemon backup` lists, makes and restores copies.
 - `kaji session export` prints a whole conversation as Markdown or JSON.
 - A session whose model service is overloaded or whose connection drops waits a moment and goes on by itself instead of stopping with an error.
