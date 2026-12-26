@@ -114,7 +114,7 @@ func formatModTime(t time.Time) string { return t.UTC().Format(time.RFC3339Nano)
 func (s *Service) Version(root, rel string) protocol.FileVersion {
 	cwd, _ := filepath.Abs(root)
 	out := protocol.FileVersion{Cwd: cwd, Path: filepath.ToSlash(filepath.Clean(rel))}
-	full, err := resolveSafe(root, rel)
+	_, full, err := s.resolve(root, rel)
 	if err != nil {
 		out.Status = protocol.FileVersionError
 		out.Error = err.Error()
@@ -181,8 +181,8 @@ func (s *Service) SaveBytes(root, rel string, data []byte, expectedRevision stri
 }
 
 func (s *Service) save(root, rel string, data []byte, expectedRevision string, binary bool) protocol.FileSaveResult {
-	defer s.InvalidateGitStatus(root)
-	full, err := resolveSafe(root, rel)
+	defer s.changed(root, rel)
+	_, full, err := s.resolve(root, rel)
 	if err != nil {
 		return protocol.FileSaveResult{Status: protocol.FileSaveError, Error: err.Error()}
 	}
@@ -257,9 +257,9 @@ func replaceFile(full string, data []byte, mode os.FileMode, check func() error)
 	return os.Rename(tmp, full)
 }
 
-// CreateEntry creates an empty file or a directory called name inside parentRel and returns its workspace-relative path. It never overwrites an existing entry.
+// CreateEntry creates an empty file or a directory called name inside parentRel and returns its path in the workspace. It never overwrites an existing entry.
 func (s *Service) CreateEntry(root, parentRel, name, kind string) (string, error) {
-	defer s.InvalidateGitStatus(root)
+	defer s.changed(root, parentRel)
 	name = strings.TrimSpace(name)
 	if name == "" || name == "." || name == ".." {
 		return "", errors.New("invalid name")
@@ -267,7 +267,7 @@ func (s *Service) CreateEntry(root, parentRel, name, kind string) (string, error
 	if strings.ContainsAny(name, `/\`) {
 		return "", errors.New("name cannot contain path separators")
 	}
-	parent, err := resolveSafe(root, parentRel)
+	base, parent, err := s.resolve(root, parentRel)
 	if err != nil {
 		return "", err
 	}
@@ -297,18 +297,17 @@ func (s *Service) CreateEntry(root, parentRel, name, kind string) (string, error
 	if err != nil {
 		return "", err
 	}
-	return relativeTo(root, target), nil
+	return nameOf(root, base, target), nil
 }
 
 // Duplicate copies the file or directory at rel next to itself as "<base> copy<ext>", then "<base> copy 2<ext>" and so on, preserving modes, timestamps and symlinks.
 func (s *Service) Duplicate(root, rel string) (string, error) {
-	defer s.InvalidateGitStatus(root)
-	src, err := resolveSafe(root, rel)
+	defer s.changed(root, rel)
+	base, src, err := s.resolve(root, rel)
 	if err != nil {
 		return "", err
 	}
-	absRoot, _ := filepath.Abs(root)
-	if src == absRoot {
+	if src == base {
 		return "", errors.New("cannot duplicate the workspace root")
 	}
 	info, err := os.Lstat(src)
@@ -326,13 +325,13 @@ func (s *Service) Duplicate(root, rel string) (string, error) {
 			ext = ""
 		}
 	}
-	base := strings.TrimSuffix(name, ext)
+	stem := strings.TrimSuffix(name, ext)
 	for n := 1; ; n++ {
 		suffix := " copy"
 		if n > 1 {
 			suffix = fmt.Sprintf(" copy %d", n)
 		}
-		target := filepath.Join(filepath.Dir(src), base+suffix+ext)
+		target := filepath.Join(filepath.Dir(src), stem+suffix+ext)
 		if _, err := os.Lstat(target); err == nil {
 			continue
 		} else if !errors.Is(err, fs.ErrNotExist) {
@@ -340,7 +339,7 @@ func (s *Service) Duplicate(root, rel string) (string, error) {
 		}
 		created, err := copyEntry(src, target)
 		if err == nil {
-			return relativeTo(root, target), nil
+			return nameOf(root, base, target), nil
 		}
 		if !created {
 			// Something else claimed this name between the check and the create: try the next one, and never remove an entry this call did not create.
