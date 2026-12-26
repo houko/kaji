@@ -235,40 +235,10 @@ func (t *phoneThread) diffButton(cx *core.Scope) core.Node {
 	}}
 }
 
-// phoneFind is a bar that looks for a word in what the page shows. While it is open, back closes it and not the page. id starts the test ids of its parts.
-type phoneFind struct {
-	ID          string
-	Value       func() string
-	OnChange    func(string)
-	Placeholder func() string
-	// At is where among how many matches the page stands, and None whether there is nothing to step through.
-	At         func() string
-	None       func() bool
-	Prev, Next func()
-	Close      func()
-}
-
-func (f phoneFind) Render(cx *core.Scope) core.Node {
-	colors, field := phone.ColorsOf(cx), &core.Ref{}
-	cx.Post(field.Focus)
-	phone.InPage(cx, func() bool { return true }, f.Close)
-	return core.View{TestID: f.ID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Edges{Left: phone.Inset, Right: 4, Top: 6, Bottom: 6}, FlexShrink: core.NoShrink}, StyleFunc: theme.Filled(colors.Background), Children: []core.Node{
-		ui.Input{TestID: f.ID + "-input", Ref: field, Value: f.Value, OnChange: f.OnChange, OnSubmit: func(string) { f.Next() }, PlaceholderFunc: f.Placeholder, LabelFunc: f.Placeholder, Style: phone.Grow.Merge(core.Style{MinHeight: core.Pt(phone.Target), FontSize: 16}).Merge(phone.Rounded(phone.RadiusButton))},
-		core.Show{When: func() bool { return f.Value() != "" }, Then: func(*core.Scope) core.Node {
-			at := phone.Label(f.At, phone.TypeMeta.Merge(core.Style{Padding: core.Edges{Left: 8}, FlexShrink: core.NoShrink}), colors.Muted, 1)
-			at.TestID = f.ID + "-count"
-			return at
-		}},
-		phone.IconButton{TestID: f.ID + "-prev", Icon: lucide.ChevronUp, Label: func() string { return locales.PhThreadFindPrev(cx) }, Disabled: f.None, OnPress: f.Prev},
-		phone.IconButton{TestID: f.ID + "-next", Icon: lucide.ChevronDown, Label: func() string { return locales.PhThreadFindNext(cx) }, Disabled: f.None, OnPress: f.Next},
-		phone.IconButton{TestID: f.ID + "-close", Icon: lucide.X, Label: func() string { return locales.ActionClose(cx) }, OnPress: f.Close},
-	}}
-}
-
 // findBar looks for a word in the conversation.
 func (t *phoneThread) findBar(cx *core.Scope) core.Node {
 	search := t.Conv.Search()
-	return phoneFind{ID: "thread-find", Value: search.Query, OnChange: search.SetQuery, Placeholder: func() string { return locales.ChatFindPlaceholder(cx) },
+	return phone.Find{ID: "thread-find", Value: search.Query, OnChange: search.SetQuery, Placeholder: func() string { return locales.ChatFindPlaceholder(cx) },
 		At: func() string { return workspace.MatchAt(search.Selected(), search.Count()) }, None: func() bool { return search.Count() == 0 }, Prev: search.Previous, Next: search.Next, Close: t.Conv.CloseSearch}
 }
 

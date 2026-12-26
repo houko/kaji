@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,16 +41,48 @@ func largeClip() []byte {
 	return out
 }
 
-// guidePDF is a PDF of one page.
+// lockedPDF needs the password harbor.
+//
+//go:embed testdata/locked.pdf
+var lockedPDF []byte
+
+// guidePDF is a PDF of three pages with an outline.
 func guidePDF() []byte {
-	text := "BT /F1 26 Tf 72 700 Td (Shipping guide) Tj /F1 13 Tf 0 -40 Td (1. Pack the order and weigh it.) Tj 0 -24 Td (2. Print the label for the country it goes to.) Tj 0 -24 Td (3. Hand it over before 17:00.) Tj ET"
-	objects := []string{
-		"<< /Type /Catalog /Pages 2 0 R >>",
-		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(text), text),
-		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+	pages := [][]string{
+		{"Shipping guide", "1. Pack the order and weigh it.", "2. Print the label for the country it goes to.", "3. Hand it over before 17:00."},
+		{"Customs", "Orders outside the union need a customs form.", "Put the form in the pouch next to the label."},
+		{"Returns", "A return has its own label.", "Check the order before you refund it."},
 	}
+	objects := []string{
+		"<< /Type /Catalog /Pages 2 0 R /Outlines 4 0 R >>",
+		"",
+		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+		"",
+	}
+	var kids, items []string
+	for i, lines := range pages {
+		text := "BT /F1 26 Tf 72 700 Td (" + lines[0] + ") Tj /F1 13 Tf"
+		for _, line := range lines[1:] {
+			text += " 0 -32 Td (" + line + ") Tj"
+		}
+		text += " ET"
+		at := len(objects) + 1
+		link := ""
+		if i > 0 {
+			link += fmt.Sprintf(" /Prev %d 0 R", at-1)
+		}
+		if i < len(pages)-1 {
+			link += fmt.Sprintf(" /Next %d 0 R", at+5)
+		}
+		objects = append(objects,
+			fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents %d 0 R /Resources << /Font << /F1 3 0 R >> >> >>", at+1),
+			fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(text), text),
+			fmt.Sprintf("<< /Title (%s) /Parent 4 0 R /Dest [%d 0 R /Fit]%s >>", lines[0], at, link),
+		)
+		kids, items = append(kids, fmt.Sprintf("%d 0 R", at)), append(items, fmt.Sprintf("%d 0 R", at+2))
+	}
+	objects[1] = fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.Join(kids, " "), len(pages))
+	objects[3] = fmt.Sprintf("<< /Type /Outlines /First %s /Last %s /Count %d >>", items[0], items[len(items)-1], len(pages))
 	var b bytes.Buffer
 	b.WriteString("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
 	var at []int
@@ -111,7 +144,7 @@ func release(t *testing.T) []byte {
 	return b.Bytes()
 }
 
-// MediaFiles opens a PDF, a video that is too large to be sent whole, a sound and archives from the file tree. What the players ask for comes from the host in parts, and a file that changes is shown anew.
+// MediaFiles opens PDFs, a video that is too large to be sent whole, a sound and archives from the file tree. What the players ask for comes from the host in parts, and a file that changes is shown anew.
 func MediaFiles(t *testing.T) {
 	d := fixture.StartTestDaemon(t)
 	// A short neutral path keeps the machine's temp directory out of screenshots.
@@ -120,7 +153,7 @@ func MediaFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
-	for name, data := range map[string][]byte{"guide.pdf": guidePDF(), "clip.mp4": largeClip(), "jingle.wav": tone(5 * time.Second), "release.zip": release(t), "broken.zip": []byte("PK\x03\x04\x00 cut off")} {
+	for name, data := range map[string][]byte{"guide.pdf": guidePDF(), "locked.pdf": lockedPDF, "broken.pdf": []byte("%PDF-1.4 cut off"), "clip.mp4": largeClip(), "jingle.wav": tone(5 * time.Second), "release.zip": release(t), "broken.zip": []byte("PK\x03\x04\x00 cut off")} {
 		writeTreeFile(t, root, name, string(data))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
@@ -178,13 +211,37 @@ func MediaFiles(t *testing.T) {
 		return data
 	}
 
-	open("guide.pdf", "id:media-pdf")
-	if fixture.Headless() {
-		if got := part(app.FindMounted("id:media-pdf").Web.Source.Src, 0, 8); string(got) != "%PDF-1.4" {
-			t.Fatalf("the page is given %q", got)
-		}
-	}
+	open("guide.pdf", "text:1 / 3")
 	shoot("pdf")
+	app.Press("id:document-outline-toggle")
+	app.WaitFor("id:document-outline >> text:Customs", 3*time.Second)
+	app.Press("id:editor-find-toggle")
+	app.WaitFor("id:editor-find-input", 3*time.Second)
+	app.Type("id:editor-find-input", "label")
+	app.WaitFor("text:1/3", 10*time.Second)
+	app.Press("id:editor-find-next")
+	app.WaitFor("text:2/3", 3*time.Second)
+	app.WaitFor("text:2 / 3", 3*time.Second)
+	shoot("pdf-find")
+	app.Press("id:editor-find-toggle")
+	app.WaitForGone("id:editor-find-bar", 3*time.Second)
+	app.Press("id:document-outline >> text:Returns")
+	app.WaitFor("text:3 / 3", 3*time.Second)
+	app.Press("id:document-zoom-in")
+	app.Press("id:document-fit-width")
+
+	open("locked.pdf", "id:document-password")
+	shoot("pdf-locked")
+	app.Type("id:document-password", "wrong")
+	app.Press("id:document-unlock")
+	app.WaitFor("text:Wrong password. Try again.", 5*time.Second)
+	app.Type("id:document-password", "harbor")
+	app.Press("id:document-unlock")
+	app.WaitFor("text:1 / 1", 5*time.Second)
+	open("broken.pdf", "text:This document is damaged.")
+	if app.Exists("id:media-retry") {
+		t.Fatal("a damaged document offers another try")
+	}
 
 	open("clip.mp4", "id:media-video")
 	if fixture.Headless() {
@@ -248,4 +305,32 @@ func MediaFilesPhone(t *testing.T) {
 	app.WaitFor("text:5 files, 233 KB unpacked", 10*time.Second)
 	app.Settle()
 	app.Screenshot("media-files/phone")
+}
+
+// PDFPhone shows a PDF on a phone and searches it.
+func PDFPhone(t *testing.T) {
+	app, _, ws := fixture.AcceptI18nApp(t, "en", 390, 844, core.IdiomPhone)
+	writeTreeFile(t, ws.Workspace.Cwd, "guide.pdf", string(guidePDF()))
+	fixture.PressMobileTab(app, "tab-spaces")
+	fixture.RevealRow(app, ws.Workspace.ID)
+	app.Press("id:ws-row-" + ws.Workspace.ID)
+	app.WaitFor("id:thread-contact", 5*time.Second)
+	app.Press("id:thread-contact")
+	app.WaitFor("id:contact-pane-editor", 3*time.Second)
+	app.ScrollIntoView("id:contact-pane-editor")
+	app.Press("id:contact-pane-editor")
+	app.WaitFor("id:explorer-entry-guide.pdf", 8*time.Second)
+	app.Press("id:explorer-entry-guide.pdf")
+	app.WaitFor("text:1 / 3", 10*time.Second)
+	if app.Exists("id:document-zoom-in") {
+		t.Fatal("the phone layout has the controls of the desktop")
+	}
+	app.Press("id:editor-more")
+	app.WaitFor("id:editor-find-toggle", 3*time.Second)
+	app.Press("id:editor-find-toggle")
+	app.WaitFor("id:editor-find-input", 3*time.Second)
+	app.Type("id:editor-find-input", "customs")
+	app.WaitFor("text:1/2", 10*time.Second)
+	app.Settle()
+	app.Screenshot("media-files/pdf-phone")
 }

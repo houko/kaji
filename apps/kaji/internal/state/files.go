@@ -67,9 +67,19 @@ func viewerKey(path string) string {
 	return "ext:" + strings.TrimPrefix(ext, ".")
 }
 
-// FileViewer returns the viewer for path: the one remembered for its extension, else the preview when the file has one (Paseo's built-in panels claim their files before Source).
+// FileViewer returns the viewer for path: the one remembered for its extension, else the preview when the file has one (Paseo's built-in panels claim their files before Source). The source of an Office document is its editor.
 func (s *AppState) FileViewer(path, kind string) string {
 	pk := PreviewKind(path, kind)
+	if doc := office.KindOf(path); doc != "" {
+		if v := s.FileViewerPrefs.Get()[viewerKey(path)]; v == FileViewerSource || v == FileViewerPreview {
+			return v
+		}
+		// A workbook is mostly opened to work in it.
+		if doc == office.KindWorkbook {
+			return FileViewerSource
+		}
+		return FileViewerPreview
+	}
 	if pk == "" {
 		return FileViewerSource
 	}

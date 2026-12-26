@@ -13,11 +13,11 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// editorViewerToggle switches between the rendered preview and the source of files that have both; the choice is remembered per extension.
+// editorViewerToggle switches between the rendered preview and the source of files that have both, or the pages and the editor of an Office document; the choice is remembered per extension.
 func editorViewerToggle(cx *core.Scope, app *state.AppState) core.Node {
 	hasBoth := func() bool {
 		t, ok := app.ActiveOpenFileTab()
-		return ok && !t.Binary && !workspace.RasterImage(t) && state.PreviewKind(t.Path, t.Kind) != ""
+		return ok && workspace.TwoViewers(t)
 	}
 	return core.Show{
 		When: hasBoth,
@@ -44,12 +44,22 @@ func editorViewerToggle(cx *core.Scope, app *state.AppState) core.Node {
 						OnPress:   func() { set(state.FileViewerPreview) },
 					},
 					motion.IconButton{
-						TestID:    "editor-view-source",
-						Icon:      lucide.CodeXml,
-						Size:      26,
-						Selected:  func() bool { return viewer() == state.FileViewerSource },
-						LabelFunc: func() string { return locales.EditorViewSource(cx) },
-						OnPress:   func() { set(state.FileViewerSource) },
+						TestID: "editor-view-source",
+						Icon: func() *core.SVG {
+							if workspace.OfficeOpen(app) {
+								return lucide.Pencil()
+							}
+							return lucide.CodeXml()
+						},
+						Size:     26,
+						Selected: func() bool { return viewer() == state.FileViewerSource },
+						LabelFunc: func() string {
+							if workspace.OfficeOpen(app) {
+								return locales.EditorViewEdit(cx)
+							}
+							return locales.EditorViewSource(cx)
+						},
+						OnPress: func() { set(state.FileViewerSource) },
 					},
 				},
 			}

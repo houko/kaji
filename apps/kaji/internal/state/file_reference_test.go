@@ -66,3 +66,21 @@ func TestFileReferenceShowsTheSource(t *testing.T) {
 		return core.View{}
 	})
 }
+
+// Word documents and presentations open as their pages and workbooks in the editor, until another view is chosen for the format.
+func TestOfficeDocumentsRememberTheirViewer(t *testing.T) {
+	nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s := NewAppState(cx, BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		for path, want := range map[string]string{"a.docx": FileViewerPreview, "a.pptx": FileViewerPreview, "a.xlsx": FileViewerSource} {
+			if got := s.FileViewer(path, protocol.FileKindBinary); got != want {
+				t.Errorf("%s opens as %s, want %s", path, got, want)
+			}
+		}
+		s.SetFileViewer("a.docx", FileViewerSource)
+		s.SetFileViewer("a.xlsx", FileViewerPreview)
+		if s.FileViewer("b.docx", protocol.FileKindBinary) != FileViewerSource || s.FileViewer("b.xlsx", protocol.FileKindBinary) != FileViewerPreview {
+			t.Error("the chosen viewer is not kept for the format")
+		}
+		return core.View{}
+	})
+}

@@ -1,8 +1,11 @@
 package workspace
 
 import (
+	"bytes"
 	"cmp"
+	"context"
 	"errors"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,18 +35,22 @@ func OfficeOpen(app *state.AppState) bool {
 	return ok && t.Office()
 }
 
-// editorOffice shows the Office document of the active tab. It stays mounted while the tab's bytes are the same, so saving keeps the place in the document.
-func editorOffice(cx *core.Scope, app *state.AppState) core.Node {
+// editorOffice shows the Office document of the active tab. It stays mounted while the tab's bytes are the same, so saving keeps the place in the document. With reading it shows the document's pages, with the edits made so far, instead of its editor.
+func editorOffice(cx *core.Scope, app *state.AppState, reading, onPhone bool) core.Node {
 	type source struct {
 		path    string
 		bytes   *byte // where the tab's bytes are, which a reload replaces
 		problem string
+		edits   string // while reading
 	}
 	file := core.NewMemo(cx, func() source {
 		t, _ := app.ActiveOpenFileTab()
 		s := source{path: t.Path, problem: t.DataError}
 		if len(t.Data) > 0 {
 			s.bytes = &t.Data[0]
+			if reading {
+				s.edits = t.Content
+			}
 		} else if s.problem == "" && !t.OfflineAt.IsZero() {
 			s.problem = locales.OfficeOffline(cx)
 		}
@@ -58,6 +65,16 @@ func editorOffice(cx *core.Scope, app *state.AppState) core.Node {
 			return officeNotice(cx, "office-loading", locales.OfficeLoading(cx))
 		}
 		t := core.Untracked(cx, func() state.OpenFileTab { t, _ := app.ActiveOpenFileTab(); return t })
+		if reading {
+			return documentView(cx, app, t.Path, func(ctx context.Context) (io.ReadCloser, error) {
+				edits, err := office.ParseEdits(src.edits)
+				if err != nil {
+					return nil, err
+				}
+				data, err := office.Reading(ctx, t.Path, t.Data, edits)
+				return io.NopCloser(bytes.NewReader(data)), err
+			}, onPhone, nil)
+		}
 		return newOfficeView(cx, app, t).node(cx)
 	})
 }

@@ -61,7 +61,7 @@ func readOffice(t *testing.T, root, name string) *office.Document {
 	return doc
 }
 
-// OfficeDocuments opens a workbook, a Word document and a presentation from the file tree, edits each and saves it, and covers what is particular to them: results of formulas follow an edit, a clean document reloads when its file changes, an edited one says so instead, and Revert takes the edits back.
+// OfficeDocuments opens a workbook, a Word document and a presentation from the file tree, looks at its pages, edits it and saves it, and covers what is particular to them: results of formulas follow an edit, a clean document reloads when its file changes, an edited one says so instead, and Revert takes the edits back.
 func OfficeDocuments(t *testing.T) {
 	d := fixture.StartTestDaemon(t)
 	id, root := officeWorkspace(t, d)
@@ -97,6 +97,8 @@ func OfficeDocuments(t *testing.T) {
 	app.Press("id:office-grid >> text:250.00")
 	app.WaitFor("label:Cell C2", 3*time.Second)
 	fill("id:office-cell-input", "300")
+	// In a real window the clock stands still, and with it the pause after which formulas are worked out.
+	app.Advance(time.Second)
 	app.WaitFor("id:office-grid >> text:2,514.00", 10*time.Second)
 	if got := onDisk("budget.xlsx").Text("Budget!C2"); got != "250" {
 		t.Fatalf("an edit that is not saved is on disk: %s", got)
@@ -140,8 +142,31 @@ func OfficeDocuments(t *testing.T) {
 	app.WaitFor("id:office-grid >> text:Stools", 10*time.Second)
 	app.WaitFor("id:office-grid >> text:Tables", 3*time.Second)
 
-	// 3. A paragraph of a Word document is edited in place.
+	// The pages of a workbook show the results that its file lacks since the edits, and searching finds them.
+	app.Press("id:editor-view-preview")
+	find := func(text, count string) {
+		t.Helper()
+		if !app.Exists("id:editor-find-input") {
+			app.Press("id:editor-find-toggle")
+			app.WaitFor("id:editor-find-input", 10*time.Second)
+		}
+		fill("id:editor-find-input", text)
+		app.WaitFor("text:"+count, 10*time.Second)
+	}
+	app.WaitFor("id:document-sheets", 10*time.Second)
+	find("2,514.00", "1/1")
+	app.Settle()
+	app.Screenshot("office/workbook-pages")
+
+	// 3. A Word document opens as its pages. A paragraph is edited in place in its editor, and the pages show the edit before it is saved.
 	app.Press("id:explorer-file-report.docx")
+	app.WaitFor("text:/^1 \\/ /", 10*time.Second)
+	find("quarterly report", "1/1")
+	app.Press("id:editor-find-toggle")
+	app.WaitForGone("id:editor-find-bar", 3*time.Second)
+	app.Settle()
+	app.Screenshot("office/document-pages")
+	app.Press("id:editor-view-source")
 	app.WaitFor("text:Quarterly report", 10*time.Second)
 	app.WaitFor("id:office-table >> text:North", 3*time.Second)
 	app.Settle()
@@ -153,6 +178,11 @@ func OfficeDocuments(t *testing.T) {
 	app.Press("id:editor-revert")
 	fixture.WaitState(t, app, 5*time.Second, func() bool { tab, ok := st.ActiveOpenFileTab(); return ok && !tab.Dirty() })
 	fill("id:office-text-input", "Revenue grew by 15 percent over the last quarter.")
+	app.Press("id:editor-view-preview")
+	app.WaitFor("id:document-page", 10*time.Second)
+	find("15 percent", "1/1")
+	app.Press("id:editor-find-toggle")
+	app.WaitForGone("id:editor-find-bar", 3*time.Second)
 	save()
 	doc := onDisk("report.docx")
 	if runs := doc.Runs(revenue); len(runs) != 3 || runs[1].Text != "15 percent" || !runs[1].Bold {
@@ -161,6 +191,10 @@ func OfficeDocuments(t *testing.T) {
 
 	// 4. So is one of a slide.
 	app.Press("id:explorer-file-deck.pptx")
+	app.WaitFor("text:1 / 2", 10*time.Second)
+	app.Settle()
+	app.Screenshot("office/presentation-pages")
+	app.Press("id:editor-view-source")
 	app.WaitFor("id:office-slide-2", 10*time.Second)
 	app.WaitFor("text:Show the demo here.", 3*time.Second)
 	app.Press("id:office-text-ppt/slides/slide1.xml#0")
@@ -175,6 +209,8 @@ func OfficeDocuments(t *testing.T) {
 
 	// 5. A damaged file says so.
 	app.Press("id:explorer-file-broken.docx")
+	app.WaitFor("text:This document is damaged.", 10*time.Second)
+	app.Press("id:editor-view-source")
 	app.WaitFor("id:office-error", 10*time.Second)
 }
 
@@ -194,7 +230,7 @@ func OfficeDocumentAfterRestart(t *testing.T) {
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
 		return shell.Root{App: st}
-	}, nsgotest.Size(1440, 860), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(map[string]string{"kaji.workspaceLayouts": string(layout)}))
+	}, nsgotest.Size(1440, 860), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(map[string]string{"kaji.workspaceLayouts": string(layout), "kaji.fileViewers": `{"version":0,"value":{"ext:docx":"source"}}`}))
 	app.WaitFor("id:ws-row-"+id, 10*time.Second)
 	app.Press("id:ws-row-" + id)
 	const title = "id:office-text-word/document.xml#0"

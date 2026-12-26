@@ -677,7 +677,7 @@ The Go workspace contains runnable apps (`apps/`) and shared libraries (`package
 
 ## Development
 
-Use the Go version in [go.work](go.work) and run these commands from the repository root. Building the desktop app from source requires read access to the private `github.com/nsgo-dev/nsgo-voice` module. The [desktop installers](#install-kaji) already include voice support.
+Use the Go version in [go.work](go.work) and run these commands from the repository root. Building the desktop app from source requires read access to two private modules, `github.com/nsgo-dev/nsgo-voice` for local voice and `github.com/nsgo-dev/nsgo-office` for the pages of PDF and Office documents. Go finds the second under its module path, `github.com/oneo-dev/nsgo-office`. The [desktop installers](#install-kaji) already include both.
 
 Versions of builds made with `make` count from the newest release tag: `0.1.0.3-dev.11` is the eleventh commit after `v0.1.0.2`. Run `git fetch --tags` first to get new tags.
 

@@ -170,7 +170,7 @@ func (t *phoneTerminal) keys(cx *core.Scope) core.Node {
 
 func (t *phoneTerminal) findBar(cx *core.Scope) core.Node {
 	search := workspace.NewTerminalSearch(cx, t.app)
-	return phoneFind{ID: "terminal-find", Value: search.Query.Get, OnChange: search.Set, Placeholder: reviewdata.Saying(cx, locales.TerminalFind),
+	return phone.Find{ID: "terminal-find", Value: search.Query.Get, OnChange: search.Set, Placeholder: reviewdata.Saying(cx, locales.TerminalFind),
 		At: func() string { return workspace.MatchAt(search.Status.Get().Selected, search.Status.Get().Total) }, None: func() bool { return search.Status.Get().Total == 0 },
 		Prev: func() { search.Step(true) }, Next: func() { search.Step(false) }, Close: func() { search.End(); t.find.Set(false) }}
 }
