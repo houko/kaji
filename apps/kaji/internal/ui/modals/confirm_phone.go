@@ -9,7 +9,6 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
-	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // whileOpen follows value only while a sheet is open. Closing one clears what it was about, and the sheet would empty and shrink as it slides away.

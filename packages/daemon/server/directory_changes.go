@@ -238,7 +238,7 @@ func (sh *structHasher) writeStringMap(m map[string]string, omitempty bool) {
 // hashing automatically falls back to reflection until the typed hasher is updated.
 var (
 	projectTypedFast   = reflect.TypeOf(protocol.Project{}).NumField() == 18
-	workspaceTypedFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 39
+	workspaceTypedFast = reflect.TypeOf(protocol.Workspace{}).NumField() == 40
 	sessionTypedFast   = reflect.TypeOf(protocol.SessionSnapshot{}).NumField() == 55
 )
 
