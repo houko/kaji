@@ -93,7 +93,7 @@ func (d *Daemon) handleProviderCatalogRPC(ctx context.Context, client *wsClient,
 		var req protocol.ACPCatalogAddRequest
 		_ = json.Unmarshal(sm.Data, &req)
 		cfg, err := d.addACPCatalogEntry(req.ID)
-		d.sendSessionReply(client, protocol.MsgACPCatalogAddResp, sm.RequestID, publicDaemonConfig(cfg), err)
+		d.sendSessionReply(client, protocol.MsgACPCatalogAddResp, sm.RequestID, d.clientConfig(cfg), err)
 		return true
 	}
 	return false

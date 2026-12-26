@@ -626,6 +626,8 @@ type DaemonConfig struct {
 	Placement PlacementConfig `json:"placement" yaml:"placement,omitempty"`
 	// Projects says where imported repositories go and how the daemon signs in to GitHub for them.
 	Projects ProjectsConfig `json:"projects" yaml:"projects,omitempty"`
+	// Proxy is how the daemon and what it starts reach the internet.
+	Proxy ProxyConfig `json:"proxy" yaml:"proxy,omitempty"`
 	// Worktrees says where new worktrees go.
 	Worktrees WorktreesConfig `json:"worktrees" yaml:"worktrees,omitempty"`
 	// Bots configures Orca-style persistent AI teammate bots (enabled by default).

@@ -4251,6 +4251,14 @@ daemonKeepRunning:
   message: "終了後も実行を続ける"
 daemonKeepRunningDetail:
   message: "Kaji を閉じてもセッションが動き続けます"
+settingsProxy:
+  message: "プロキシ"
+settingsProxyDetail:
+  message: "このホストのセッション、ターミナル、Kaji はこのプロキシを通してインターネットに接続します。"
+settingsProxyPasswordSaved:
+  message: "パスワードはホストに保存されています。"
+settingsProxyBypass:
+  message: "直接接続するホスト"
 settingsHostPressure:
   message: "リソース警告"
 settingsHostPressureDetail:
