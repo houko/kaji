@@ -105,6 +105,12 @@ func (c *controlCenter) resumeLocalLocked(now time.Time) {
 	if c.atStart == nil || now.Before(c.resumeAt) {
 		return
 	}
+	for id, s := range c.local.sessions {
+		// The last run may have ended before it wrote down a new session.
+		if _, ok := c.resume[id]; !ok && s.State == c.atStart[id].State {
+			c.cutLocked(c.local, s, protocol.ControlSession{})
+		}
+	}
 	for id, last := range c.resume {
 		s, ok := c.local.sessions[id]
 		if !ok || s.State != c.atStart[id].State {
@@ -116,12 +122,6 @@ func (c *controlCenter) resumeLocalLocked(now time.Time) {
 		}
 		c.local.sessions[id] = last
 		c.changedLocked(c.local, s, last, true)
-	}
-	for id, s := range c.local.sessions {
-		// The last run may have ended before it wrote down a new session.
-		if _, ok := c.resume[id]; !ok && s.State == c.atStart[id].State {
-			c.cutLocked(c.local, s, protocol.ControlSession{})
-		}
 	}
 	c.resume, c.atStart = nil, nil
 }

@@ -134,13 +134,13 @@ func TestControlCenterReportsItsOwnCutPrompts(t *testing.T) {
 	c.resumeLocalLocked(time.Now().Add(time.Hour))
 	kept := c.local.sessions["ran"].Cut
 	c.mu.Unlock()
-	got := map[string]bool{}
+	got := map[string]int{}
 	for c.sender.Sequence() > b.sent {
 		b.sent++
 		ev := <-b.got
-		got[ev.Type+" "+ev.Session.ID] = true
+		got[ev.Type+" "+ev.Session.ID]++
 	}
-	if len(got) != 3 || !got["session.prompt_cut new"] || !got["session.prompt_cut ran"] || !got["session.prompt_cut waited"] || kept == nil {
+	if len(got) != 3 || got["session.prompt_cut new"] != 1 || got["session.prompt_cut ran"] != 1 || got["session.prompt_cut waited"] != 1 || kept == nil {
 		t.Errorf("events = %v, kept %v", got, kept)
 	}
 }
