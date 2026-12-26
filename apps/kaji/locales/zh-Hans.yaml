@@ -3915,6 +3915,8 @@ metadataTitlesFollowHint:
   message: "每四轮检查一次，会话转去做别的事时换新标题。你自己取的标题不变"
 sessionRecap:
   message: "概要"
+sessionRecapAsk:
+  message: "最初的要求：{ask}"
 metadataInstructions:
   message: "指令"
 metadataInstructionsHint:

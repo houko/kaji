@@ -13,12 +13,12 @@ import (
 
 // wireRecaps gives sessions their recaps, written like titles on the metadata generation models with the session's own model as the last choice.
 func (d *Daemon) wireRecaps() {
-	d.sessions.SetRecapGenerator(func(ctx context.Context, req session.RecapRequest) (string, error) {
+	d.sessions.SetRecapGenerator(func(ctx context.Context, req session.RecapRequest) (string, string, error) {
 		var current *metadata.Candidate
 		if req.Provider != "" {
 			current = &metadata.Candidate{Provider: req.Provider, Model: req.Model, ThinkingOptionID: req.ThinkingOption}
 		}
-		return d.metadataService().GenerateSessionRecap(ctx, req.Cwd, req.History, current)
+		return d.metadataService().GenerateSessionRecap(ctx, req.Cwd, req.Opening, req.History, current)
 	}, cmp.Or(d.opts.RecapIdle, session.RecapIdle))
 }
 
