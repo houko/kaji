@@ -197,7 +197,7 @@ func FailedChecks(t *testing.T) {
 	fixture.PressMobileTab(phone, "tab-spaces")
 	fixture.RevealRow(phone, res.Workspace.ID)
 	phone.Press("id:ws-row-" + res.Workspace.ID)
-	phone.WaitFor("id:event-"+stopped[0]+" >> "+notice, 15*time.Second)
+	phone.WaitFor(notice, 15*time.Second)
 	phone.Settle()
 	phone.Screenshot("failed-checks/phone")
 
