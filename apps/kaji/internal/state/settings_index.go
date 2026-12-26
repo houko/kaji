@@ -108,6 +108,7 @@ func literalTitle(title string) func(locales.Messages) string {
 // SettingsIndex lists every setting, section by section in the order the rows show.
 var SettingsIndex = []SettingEntry{
 	{"general.language", SettingsGeneral, locales.Messages.Language, []string{"locale", "english", "chinese", "japanese"}},
+	{"general.translate-replies", SettingsGeneral, locales.Messages.SettingsTranslateReplies, []string{"language", "translation", "translate", "automatic"}},
 	{"general.enter-to-send", SettingsGeneral, locales.Messages.SettingsEnterToSend, []string{"return", "newline", "composer"}},
 	{"general.terminal-hooks", SettingsGeneral, locales.Messages.SettingsTerminalHooks, []string{"claude code", "codex", "opencode", "terminal"}},
 	{"general.browser-tools", SettingsGeneral, locales.Messages.SettingsBrowserTools, []string{"browser", "mcp"}},
@@ -184,6 +185,7 @@ var SettingsIndex = []SettingEntry{
 	{"metadata.instructions", SettingsModels, locales.Messages.MetadataInstructions, []string{"metadata", "commit messages", "conventions"}},
 
 	{"skills.bundle", SettingsProfiles, locales.Messages.SkillsBundleTitle, []string{"skills", "install"}},
+	{"skills.repository", SettingsProfiles, locales.Messages.SkillsRepoTitle, []string{"skills", "install", "github"}},
 
 	{"session-tools.enabled", SettingsSessionTools, locales.Messages.SettingsKajiTools, []string{"mcp", "tools", "orchestration"}},
 	{"session-tools.group-" + protocol.KajiToolGroupOrchestration, SettingsSessionTools, locales.Messages.SettingsToolGroupOrchestration, []string{"mcp", "subagents", "queues"}},

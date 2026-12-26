@@ -43,9 +43,9 @@ func (c *Client) RegenerateWorkspaceTitle(ctx context.Context, workspaceID strin
 	return out, err
 }
 
-// TranslateReply asks the daemon's metadata model for a session's reply, Markdown, in language (a BCP 47 tag). Code, links and file paths stay as they are.
-func (c *Client) TranslateReply(ctx context.Context, sessionID, text, language string) (string, error) {
+// TranslateReply asks the daemon's metadata model for a session's reply in another language. Code, links and file paths stay as they are.
+func (c *Client) TranslateReply(ctx context.Context, req protocol.MetadataTranslateRequest) (string, error) {
 	var out protocol.MetadataTranslateResponse
-	err := c.Call(ctx, protocol.MsgMetadataTranslateReq, protocol.MetadataTranslateRequest{SessionID: sessionID, Text: text, Language: language}, &out)
+	err := c.Call(ctx, protocol.MsgMetadataTranslateReq, req, &out)
 	return out.Text, err
 }

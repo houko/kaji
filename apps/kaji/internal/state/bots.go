@@ -693,6 +693,9 @@ func (b *BotsState) SetPrimaryBot(botID string) {
 				b.app.NotifyError(err.Error())
 				return
 			}
+			if b.app.Client() != cl {
+				return
+			}
 			primaryID := ""
 			if bot != nil {
 				primaryID = bot.ID

@@ -101,6 +101,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 		return app.ActiveNav.Get() == state.NavWorkspace && (app.ActivePane.Get() == state.PaneChat || app.SplitPane.Get() == state.PaneChat)
 	})
 	conversation.followPromptKeys(cx, state.ChatPaneMain)
+	translateArrivals(cx, conversation, nil)
 
 	repository := newRepositoryPane(cx, app)
 

@@ -17,13 +17,13 @@ var cleanupInactiveDayChoices = []int{0, 7, 14, 30, 60, 90}
 
 // settingsWorkspaceCleanup edits the daemon-wide workspace cleanup rules (Orca workspace cleanup policy, T3 Code storage cleanup).
 func settingsWorkspaceCleanup(cx *core.Scope, app *state.AppState) core.Node {
-	return motion.FormSection{
+	return hostSettings(cx, app, motion.FormSection{
 		TitleFunc: func() string { return locales.SettingsCleanupTitle(cx) },
 		Children: workspaceCleanupRuleRows(cx, "settings-cleanup",
 			func() protocol.WorkspaceCleanupRules { return app.DaemonConfig.Get().WorkspaceCleanupRules() },
 			app.SetWorkspaceCleanupRules,
 			func(id string, row core.Node) core.Node { return settingItem(cx, app, "cleanup."+id, row) }),
-	}
+	})
 }
 
 // settingsWorktrees is the folder new worktrees go to, above the rules that remove them.

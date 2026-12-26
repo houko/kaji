@@ -97,6 +97,10 @@ func TestKajiNewWorkspaceRemembersWorktreePerProject(t *testing.T) {
 }
 func TestKajiUsageLimitAutoResumeBanner(t *testing.T) { sessions.UsageLimitAutoResumeBanner(t) }
 
+func TestKajiSkillsFromRepository(t *testing.T) {
+	automation.SkillsFromRepository(t)
+}
+
 func TestKajiPluginRuntimeVisualAcceptance(t *testing.T) { automation.PluginRuntimeVisualAcceptance(t) }
 func TestKajiSavedPromptsVisualAcceptance(t *testing.T)  { automation.SavedPromptsVisualAcceptance(t) }
 func TestKajiSchedulePreRunSilentVisual(t *testing.T)    { automation.SchedulePreRunSilentVisual(t) }
@@ -220,6 +224,7 @@ func TestKajiAddSSHHostInPlace(t *testing.T)               { hosts.AddSSHHostInP
 func TestKajiStudioHostSwitch(t *testing.T)                { hosts.StudioHostSwitch(t) }
 func TestKajiLocalHostName(t *testing.T)                   { hosts.LocalHostName(t) }
 func TestKajiConnectionReason(t *testing.T)                { hosts.ConnectionReason(t) }
+func TestKajiSettingsFollowHost(t *testing.T)              { hosts.SettingsFollowHost(t) }
 func TestKajiSaveRemoteFiles(t *testing.T)                 { hosts.SaveRemoteFiles(t) }
 func TestKajiPhoneSaveFile(t *testing.T)                   { hosts.PhoneSaveFile(t) }
 func TestKajiDaemonSecurityVisual(t *testing.T)            { hosts.DaemonSecurityVisual(t) }
