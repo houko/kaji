@@ -43,6 +43,7 @@ func TestWorkspaceCleanupSettings(t *testing.T) {
 		r := c.WorkspaceCleanupRules()
 		r.Merged = false
 		r.FinishedArenaLanes = true
+		r.FinishedSwarmWorkers = true
 		c.SetWorkspaceCleanupRules(r)
 	})
 	if err != nil {
@@ -52,8 +53,16 @@ func TestWorkspaceCleanupSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := cfg.WorkspaceCleanupRules()
-	if r.Merged || cfg.AutoArchiveMerge || r.Inactive.Days != 30 || !r.FinishedArenaLanes || r.EffectiveKeepWhen() != protocol.KeepWhenUnpushed || r.InactiveAction() != protocol.CleanupArchive {
+	if r.Merged || cfg.AutoArchiveMerge || r.Inactive.Days != 30 || !r.FinishedArenaLanes || !r.FinishedSwarmWorkers || r.EffectiveKeepWhen() != protocol.KeepWhenUnpushed || r.InactiveAction() != protocol.CleanupArchive {
 		t.Fatalf("reloaded cleanup rules = %+v (auto_archive_on_merge %v)", r, cfg.AutoArchiveMerge)
+	}
+
+	// The rule can be set alone by its key, as the CLI does, and then turns cleanup on.
+	if cfg, err = mgr.SetConfigValue("workspace_cleanup", map[string]any{"finished_swarm_workers": true}); err != nil {
+		t.Fatal(err)
+	}
+	if r := cfg.WorkspaceCleanupRules(); !r.FinishedSwarmWorkers || r.FinishedArenaLanes || !r.AnyEnabled() {
+		t.Fatalf("only the swarm rule = %+v", r)
 	}
 
 	for key, bad := range map[string]string{"workspace_cleanup.inactive.days": "-1", "workspace_cleanup.inactive.action": "wipe", "workspace_cleanup.keep_when": "never"} {

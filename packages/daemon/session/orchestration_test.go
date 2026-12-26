@@ -21,10 +21,11 @@ type scriptedProvider struct {
 	requests []providers.TurnRequest
 	gates    map[string]chan struct{}
 	started  chan string
+	errs     map[string]error // how the turns of a session end
 }
 
 func newScriptedProvider() *scriptedProvider {
-	return &scriptedProvider{gates: make(map[string]chan struct{}), started: make(chan string, 64)}
+	return &scriptedProvider{gates: make(map[string]chan struct{}), started: make(chan string, 64), errs: make(map[string]error)}
 }
 
 func (p *scriptedProvider) ID() string { return "scripted" }
@@ -44,6 +45,12 @@ func (p *scriptedProvider) ListProviderSessions(context.Context, string) ([]prot
 func (p *scriptedProvider) gate(sessionID string) {
 	p.mu.Lock()
 	p.gates[sessionID] = make(chan struct{})
+	p.mu.Unlock()
+}
+
+func (p *scriptedProvider) failWith(sessionID string, err error) {
+	p.mu.Lock()
+	p.errs[sessionID] = err
 	p.mu.Unlock()
 }
 
@@ -86,6 +93,12 @@ func (p *scriptedProvider) RunTurn(ctx context.Context, req providers.TurnReques
 		case <-ctx.Done():
 			return providers.TurnResult{}, ctx.Err()
 		}
+	}
+	p.mu.Lock()
+	err := p.errs[req.SessionID]
+	p.mu.Unlock()
+	if err != nil {
+		return providers.TurnResult{}, err
 	}
 	first, _, _ := strings.Cut(req.Prompt, "\n")
 	sink.OnAssistantDelta("done: " + first)
