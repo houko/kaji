@@ -33,7 +33,7 @@ func (s *Store) migrateScheduleHooks() error {
 // ScheduleHookOutage returns the schedule's open transient gate outage, if any.
 func (s *Store) ScheduleHookOutage(scheduleID string) (ScheduleHookOutage, bool, error) {
 	var first, escalated int64
-	err := s.db.QueryRow(`SELECT first_failed_at, last_escalated_at FROM schedule_hook_outages WHERE schedule_id = ?`, scheduleID).Scan(&first, &escalated)
+	err := s.roDB().QueryRow(`SELECT first_failed_at, last_escalated_at FROM schedule_hook_outages WHERE schedule_id = ?`, scheduleID).Scan(&first, &escalated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return ScheduleHookOutage{}, false, nil
 	}
@@ -73,7 +73,7 @@ func (s *Store) ClearScheduleHookOutage(scheduleID string) error {
 // GetScheduleRun returns one run by ID.
 func (s *Store) GetScheduleRun(id string) (protocol.ScheduleRun, bool, error) {
 	var raw string
-	err := s.db.QueryRow(`SELECT data FROM schedule_runs WHERE id = ?`, id).Scan(&raw)
+	err := s.roDB().QueryRow(`SELECT data FROM schedule_runs WHERE id = ?`, id).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.ScheduleRun{}, false, nil
 	}

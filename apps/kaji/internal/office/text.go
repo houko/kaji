@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+	"unsafe"
 
 	"github.com/beevik/etree"
 )
@@ -97,36 +98,142 @@ type runTextPatch struct {
 
 // proseShared holds reusable scratch buffers and slabs shared across all parts of a single Load (or worker).
 type proseShared struct {
-	runBuf      []byte
-	rawScratch  []byte
-	runScratch  []Run
-	spanScratch [][2]int
-	paraSlab    []Paragraph
-	runSlab     []Run
-	useArena    bool
-	keyArena    []byte
-	keyPatches  []keyPatch
-	textArena   []byte
-	textPatches []runTextPatch
+	runBuf       []byte
+	rawScratch   []byte
+	runScratch   []Run
+	spanScratch  [][2]int
+	paraSlab     []Paragraph
+	runSlab      []Run
+	blockSlab    []Block
+	cellSlab     []TableCell
+	rowSlab      [][]TableCell
+	tableSlab    []Table
+	useArena     bool
+	keyArena     []byte
+	keyPatches   []keyPatch
+	textArena    []byte
+	textPatches  []runTextPatch
+	colorInterns [8]string
+	colorCount   int
+	colorMap     map[string]string
+}
+
+func (sh *proseShared) internRGB(b []byte) string {
+	if len(b) != 6 {
+		return ""
+	}
+	for i := range 6 {
+		c := b[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+			return ""
+		}
+	}
+	if sh.colorMap != nil {
+		if s, ok := sh.colorMap[string(b)]; ok {
+			return s
+		}
+		s := string(b)
+		sh.colorMap[s] = s
+		return s
+	}
+	for i := range sh.colorCount {
+		if sh.colorInterns[i] == string(b) {
+			return sh.colorInterns[i]
+		}
+	}
+	s := string(b)
+	if sh.colorCount < len(sh.colorInterns) {
+		sh.colorInterns[sh.colorCount] = s
+		sh.colorCount++
+		return s
+	}
+	sh.colorMap = make(map[string]string, 16)
+	for i := range sh.colorCount {
+		c := sh.colorInterns[i]
+		sh.colorMap[c] = c
+	}
+	sh.colorMap[s] = s
+	return s
+}
+
+func (sh *proseShared) allocTable() *Table {
+	if len(sh.tableSlab) == 0 {
+		sh.tableSlab = make([]Table, 16)
+	}
+	t := &sh.tableSlab[0]
+	sh.tableSlab = sh.tableSlab[1:]
+	return t
+}
+
+func (sh *proseShared) copyBlocks(src []Block) []Block {
+	n := len(src)
+	if n == 0 {
+		return nil
+	}
+	if len(sh.blockSlab) < n {
+		sh.blockSlab = make([]Block, max(64, n))
+	}
+	out := sh.blockSlab[:n:n]
+	sh.blockSlab = sh.blockSlab[n:]
+	copy(out, src)
+	return out
+}
+
+func (sh *proseShared) copyCells(src []TableCell) []TableCell {
+	n := len(src)
+	if n == 0 {
+		return nil
+	}
+	if len(sh.cellSlab) < n {
+		sh.cellSlab = make([]TableCell, max(64, n))
+	}
+	out := sh.cellSlab[:n:n]
+	sh.cellSlab = sh.cellSlab[n:]
+	copy(out, src)
+	return out
+}
+
+func (sh *proseShared) copyTableRows(src [][]TableCell) [][]TableCell {
+	n := len(src)
+	if n == 0 {
+		return nil
+	}
+	if len(sh.rowSlab) < n {
+		sh.rowSlab = make([][]TableCell, max(32, n))
+	}
+	out := sh.rowSlab[:n:n]
+	sh.rowSlab = sh.rowSlab[n:]
+	copy(out, src)
+	return out
+}
+
+func bytesToOwnedString(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	if cap(b) <= len(b)*2+4096 {
+		return unsafe.String(unsafe.SliceData(b), len(b))
+	}
+	return string(b)
 }
 
 // finalizeArena materializes batched arena strings into Paragraph.Key and Run.Text with at most two string allocations.
 func (sh *proseShared) finalizeArena() {
 	if len(sh.keyPatches) > 0 {
-		s := string(sh.keyArena)
+		s := bytesToOwnedString(sh.keyArena)
 		for _, kp := range sh.keyPatches {
 			kp.p.Key = s[kp.start:kp.end]
 		}
 		sh.keyPatches = sh.keyPatches[:0]
-		sh.keyArena = sh.keyArena[:0]
+		sh.keyArena = nil
 	}
 	if len(sh.textPatches) > 0 {
-		s := string(sh.textArena)
+		s := bytesToOwnedString(sh.textArena)
 		for _, tp := range sh.textPatches {
 			tp.runs[tp.idx].Text = s[tp.start:tp.end]
 		}
 		sh.textPatches = sh.textPatches[:0]
-		sh.textArena = sh.textArena[:0]
+		sh.textArena = nil
 	}
 }
 

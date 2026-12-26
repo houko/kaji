@@ -84,3 +84,25 @@ func TestStatusTextIsReadable(t *testing.T) {
 		}
 	}
 }
+
+// TestQuietTextIsReadableOnTheOpenRow covers the muted text of the sidebar's open row, such as its branch and how long its turn has run, on the highlight as it lies on the desktop's sidebar.
+func TestQuietTextIsReadableOnTheOpenRow(t *testing.T) {
+	for name, p := range everyPalette() {
+		if strings.HasPrefix(name, "phone ") {
+			continue
+		}
+		sidebar, _ := p.Color(sidebarRole)
+		if got := contrast(p.TextMuted, over(p.Selection, sidebar)); got < readable {
+			t.Errorf("%s: muted text on the open row is %.2f, want %.1f", name, got, readable)
+		}
+	}
+}
+
+// over is what c looks like on the opaque color under it.
+func over(c, under core.Color) core.Color {
+	alpha := float64(c&0xff) / 255
+	mix := func(shift int) uint32 {
+		return uint32(math.Round(float64(uint8(c>>shift))*alpha + float64(uint8(under>>shift))*(1-alpha)))
+	}
+	return core.RGB(mix(24)<<16 | mix(16)<<8 | mix(8))
+}

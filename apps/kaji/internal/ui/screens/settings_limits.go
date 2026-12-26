@@ -13,7 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Preset choices of the limits editor; 0 turns a limit off. A value set elsewhere (config.yaml, the CLI) joins the list.
+// Preset choices of the limits editor; 0 turns a limit off, except those of swarms, which always have one. A value set elsewhere (config.yaml, the CLI) joins the list.
 var (
 	limitMinuteChoices      = []int{0, 15, 30, 60, 120, 240}
 	limitTurnCostChoices    = []float64{0, 1, 2, 5, 10, 20}
@@ -21,9 +21,11 @@ var (
 	limitBudgetTurnChoices  = []int{0, 5, 10, 20, 50, 100}
 	limitBudgetTokenChoices = []int{0, 100_000, 500_000, 1_000_000, 5_000_000}
 	limitBudgetCostChoices  = []float64{0, 1, 2, 5, 10, 20}
+	limitSwarmTaskChoices   = []int{8, 16, protocol.DefaultSwarmMaxTasks, 64, 100, protocol.MaxSwarmTasks}
+	limitSwarmWorkerChoices = []int{2, 4, protocol.DefaultSwarmMaxWorkers, 16, 32, protocol.MaxSwarmWorkers}
 )
 
-// settingsLimits edits the daemon's guard rails for unattended sessions (Alma's run limits): the wall-time and cost limit of every turn, the lifetime cost cap of every session, and the budget sessions give the sessions they create. Sessions can override them with `kaji session limits`.
+// settingsLimits edits the daemon's guard rails for unattended sessions (Alma's run limits): the wall-time and cost limit of every turn, the lifetime cost cap of every session, the budget sessions give the sessions they create, and the size of swarms. Sessions can override all but the last with `kaji session limits`.
 func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 	cfg := func() protocol.DaemonConfig { return app.DaemonConfig.Get() }
 	set := app.SetLimitSettings
@@ -126,6 +128,32 @@ func settingsLimits(cx *core.Scope, app *state.AppState) core.Node {
 						return limitOptions(limitBudgetCostChoices, cfg().ChildSessionDefaultBudget.CostUSD, usd)
 					},
 					OnChange: func(v float64) { set(func(c *protocol.DaemonConfig) { c.ChildSessionDefaultBudget.CostUSD = v }) },
+				},
+			}),
+			settingItem(cx, app, "limits.swarm-tasks", motion.FormRow{
+				TitleFunc:  func() string { return locales.SettingsLimitsSwarmTasks(cx) },
+				DetailFunc: func() string { return locales.SettingsLimitsSwarmTasksDetail(cx) },
+				Control: motion.Select[int]{
+					TestID:    "settings-limits-swarm-tasks",
+					LabelFunc: func() string { return locales.SettingsLimitsSwarmTasks(cx) },
+					Value:     func() int { return cfg().SwarmTaskCap() },
+					OptionsFunc: func() []ui.Option[int] {
+						return limitOptions(limitSwarmTaskChoices, cfg().SwarmTaskCap(), func(v int) string { return locales.SettingsLimitsSwarmTaskCount(cx, v) })
+					},
+					OnChange: func(v int) { set(func(c *protocol.DaemonConfig) { c.SwarmMaxTasks = v }) },
+				},
+			}),
+			settingItem(cx, app, "limits.swarm-workers", motion.FormRow{
+				TitleFunc:  func() string { return locales.SettingsLimitsSwarmWorkers(cx) },
+				DetailFunc: func() string { return locales.SettingsLimitsSwarmWorkersDetail(cx) },
+				Control: motion.Select[int]{
+					TestID:    "settings-limits-swarm-workers",
+					LabelFunc: func() string { return locales.SettingsLimitsSwarmWorkers(cx) },
+					Value:     func() int { return cfg().SwarmWorkerCap() },
+					OptionsFunc: func() []ui.Option[int] {
+						return limitOptions(limitSwarmWorkerChoices, cfg().SwarmWorkerCap(), func(v int) string { return locales.SettingsLimitsSwarmWorkerCount(cx, v) })
+					},
+					OnChange: func(v int) { set(func(c *protocol.DaemonConfig) { c.SwarmMaxWorkers = v }) },
 				},
 			}),
 		},

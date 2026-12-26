@@ -393,3 +393,64 @@ func TestLastSequence(t *testing.T) {
 		t.Fatalf("last sequence of nothing = %d", got)
 	}
 }
+
+// Failed counts calls, not files, and a call the user canceled did not fail.
+func TestSummarizeCountsFailedCalls(t *testing.T) {
+	exit := func(r protocol.TimelineRow, code int) protocol.TimelineRow {
+		r.Item.Detail.ExitCode = &code
+		return r
+	}
+	shell := func(status protocol.ToolCallStatus) protocol.TimelineRow {
+		return tool(1, "Bash", protocol.ToolDetailShell, "", status)
+	}
+	edit := func(status protocol.ToolCallStatus) protocol.TimelineRow {
+		return tool(1, "Edit", protocol.ToolDetailEdit, "main.go", status)
+	}
+	for _, tc := range []struct {
+		name  string
+		calls []protocol.TimelineRow
+		want  Summary
+	}{
+		{"all fine", []protocol.TimelineRow{exit(shell(protocol.ToolCallCompleted), 0), thought(2), edit(protocol.ToolCallCompleted)}, Summary{Thoughts: 1, Commands: 1, EditedFiles: 1}},
+		{"some failed", []protocol.TimelineRow{shell(protocol.ToolCallFailed), thought(2), edit(protocol.ToolCallFailed), edit(protocol.ToolCallFailed), edit(protocol.ToolCallCompleted)}, Summary{Thoughts: 1, Commands: 1, EditedFiles: 1, Failed: 3}},
+		{"exit code alone", []protocol.TimelineRow{exit(shell(protocol.ToolCallCompleted), 2)}, Summary{Commands: 1, Failed: 1}},
+		{"canceled", []protocol.TimelineRow{exit(shell(protocol.ToolCallCanceled), 130), shell(protocol.ToolCallRunning), shell(protocol.ToolCallWaiting)}, Summary{Commands: 3}},
+	} {
+		if got := Summarize(tc.calls); got != tc.want {
+			t.Errorf("%s: %+v, want %+v", tc.name, got, tc.want)
+		}
+	}
+	if (Summary{Thoughts: 1, Failed: 1}).HasWork() {
+		t.Error("a failure counts as work of its own")
+	}
+}
+
+// The note that a turn was cut short closes it: it shows whether the turn has a reply or not, and the reply above it keeps its actions.
+func TestProjectKeepsTheNoteOfATurnCutShort(t *testing.T) {
+	note := func(seq int64) protocol.TimelineRow {
+		return protocol.TimelineRow{Sequence: seq, Item: protocol.TimelineItem{Type: protocol.TimelineTurnInterrupted, Interrupted: protocol.TurnInterruptedStopped}}
+	}
+	run := func(seq int64) protocol.TimelineRow {
+		return tool(seq, "Bash", protocol.ToolDetailShell, "", protocol.ToolCallCanceled)
+	}
+	for _, tc := range []struct {
+		name string
+		rows []protocol.TimelineRow
+		want []string
+	}{
+		{"after a reply", []protocol.TimelineRow{user(1, "fix it"), run(2), reply(3, "Halfway."), note(4)}, []string{"r:1", "t:1", "r:3", "r:4"}},
+		{"after a command that follows a reply", []protocol.TimelineRow{user(1, "fix it"), run(2), reply(3, "Halfway."), run(4), note(5)}, []string{"r:1", "t:1", "r:3", "r:4", "r:5"}},
+		{"without a reply", []protocol.TimelineRow{user(1, "fix it"), run(2), note(3)}, []string{"r:1", "r:2", "r:3"}},
+		{"before a late reply", []protocol.TimelineRow{user(1, "fix it"), run(2), note(3), reply(4, "Halfway.")}, []string{"r:1", "t:1", "r:3", "r:4"}},
+	} {
+		got := Project(tc.rows, DisplayCollapseTurns, false, nil)
+		if !slices.Equal(keys(got), tc.want) {
+			t.Errorf("%s: keys = %v, want %v", tc.name, keys(got), tc.want)
+		}
+		for _, e := range got {
+			if isReply(e) && (!e.FirstReply || !e.LastReply) {
+				t.Errorf("%s: the reply lost its speaker or its actions", tc.name)
+			}
+		}
+	}
+}

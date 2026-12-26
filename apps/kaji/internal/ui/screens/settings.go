@@ -520,8 +520,13 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 					},
 				}),
 				settingsAtComputer(cx, settingItem(cx, app, "general.enter-to-send", motion.FormRow{
-					TitleFunc:  func() string { return locales.SettingsEnterToSend(cx) },
-					DetailFunc: func() string { return locales.SettingsEnterToSendDetail(cx) },
+					TitleFunc: func() string { return locales.SettingsEnterToSend(cx) },
+					DetailFunc: func() string {
+						if app.EnterToSend.Get() {
+							return locales.SettingsEnterToSendDetail(cx)
+						}
+						return locales.SettingsEnterToSendOffDetail(cx, cx.KeyLabel("mod+enter"))
+					},
 					Control: motion.Switch{
 						Checked:  app.EnterToSend.Get,
 						OnChange: func(v bool) { _ = app.EnterToSend.Set(v) },

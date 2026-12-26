@@ -2,7 +2,6 @@ package sidebar
 
 import (
 	"strconv"
-	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -53,8 +52,8 @@ func taskGroup(cx *core.Scope, app *state.AppState, id string, label func(*core.
 						}
 						return theme.Icon(lucide.ChevronRight, 12, colors.Faint)
 					}),
-					core.Text{ContentFunc: func() string { return strings.ToUpper(label(cx)) }, MaxLines: 1,
-						Style:     core.Style{FontSize: 10.5, FontWeight: core.FontWeightSemibold, LetterSpacing: 0.4, FlexGrow: 1, FlexShrink: core.Shrink(1)},
+					core.Text{ContentFunc: func() string { return label(cx) }, MaxLines: 1,
+						Style:     core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 						StyleFunc: theme.Colored(colors.Muted)},
 					theme.Textf(func() string { return strconv.Itoa(len(rows())) }, 11, ui.Medium, colors.Muted),
 				},

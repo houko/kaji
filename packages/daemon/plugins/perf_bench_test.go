@@ -3,6 +3,8 @@
 package plugins
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -229,5 +231,71 @@ func TestSlashCommandsCacheIsolationAndGlobalToggle(t *testing.T) {
 	mgr.SetGlobalEnabled(false)
 	if off := mgr.SlashCommands(); len(off) != 0 {
 		t.Fatalf("expected 0 commands when global disabled, got %+v", off)
+	}
+}
+
+func TestPluginProcessSendAndFastReadParity(t *testing.T) {
+	var gotBuf bytes.Buffer
+	proc := &pluginProcess{
+		pluginID: "parity",
+		stdin:    discardWriteCloser{Writer: &gotBuf},
+		logs:     &logRing{},
+		pending:  make(map[string]chan processReply),
+		tunnels:  make(map[string]chan tunnelEvent),
+		ready:    make(chan struct{}),
+		done:     make(chan struct{}),
+	}
+
+	messages := []map[string]any{
+		{"type": "hook", "requestId": "req-1", "name": HookSessionTurnBefore, "input": map[string]any{"turnId": "t-1", "count": 42, "ok": true, "nilVal": nil}},
+		{"type": "html", "text": "<a href=\"x&y\">line1\nline2\t\\end</a>\x01"},
+		{"type": "unicode", "msg": "hello 世界 \"quoted\" \u2028"},
+		{"type": "raw", "data": json.RawMessage(`{"k":[1,2]}`), "env": map[string]string{"B": "2", "A": "1"}},
+	}
+	for i, msg := range messages {
+		gotBuf.Reset()
+		if err := proc.send(msg); err != nil {
+			t.Fatalf("case %d send: %v", i, err)
+		}
+		var wantBuf bytes.Buffer
+		enc := json.NewEncoder(&wantBuf)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(msg); err != nil {
+			t.Fatal(err)
+		}
+		if gotBuf.String() != wantBuf.String() {
+			t.Fatalf("case %d mismatch:\n got: %s\nwant: %s", i, gotBuf.String(), wantBuf.String())
+		}
+	}
+
+	// Verify fast readLoop path for log, result, error, fatal, and escaped fallback.
+	resCh := make(chan processReply, 1)
+	errCh := make(chan processReply, 1)
+	proc.pending["r1"] = resCh
+	proc.pending["r2"] = errCh
+	stream := strings.Join([]string{
+		`{"type":"log","level":"info","message":"hello"}`,
+		`{"type":"log","message":"plain"}`,
+		`{"type":"log","level":"warn","message":"escaped \"quote\"\nline"}`,
+		`{"type":"result","requestId":"r1","output":{"ok":true}}`,
+		`{"type":"error","requestId":"r2","error":"boom"}`,
+		`{"type":"fatal","error":"died"}`,
+	}, "\n") + "\n"
+	proc.readLoop(strings.NewReader(stream))
+
+	r1 := <-resCh
+	if r1.err != nil || string(r1.output) != `{"ok":true}` {
+		t.Fatalf("r1: %+v", r1)
+	}
+	r2 := <-errCh
+	if r2.err == nil || r2.err.Error() != "boom" {
+		t.Fatalf("r2: %+v", r2)
+	}
+	if proc.lastError() != "died" {
+		t.Fatalf("lastError=%q want died", proc.lastError())
+	}
+	logs := proc.logs.tail(10)
+	if len(logs) != 4 || logs[0].Text != "[info] hello" || logs[1].Text != "plain" || logs[2].Text != "[warn] escaped \"quote\"\nline" || logs[3].Text != "fatal: died" {
+		t.Fatalf("unexpected logs: %+v", logs)
 	}
 }

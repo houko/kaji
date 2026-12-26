@@ -72,6 +72,8 @@ type BrowserState struct {
 	Tabs *core.Signal[[]BrowserTab]
 	// Active maps a workspace ID to its shown tab.
 	Active *core.Signal[map[string]string]
+	// closed are the pages of the tabs the user closed, the last one at the end, for ReopenTab.
+	closed *core.Signal[[]closedTab]
 	// HostLabel is the name sessions see for this window in browser_list_hosts.
 	HostLabel  string
 	instanceID string
@@ -88,6 +90,15 @@ type BrowserState struct {
 	tabLocks sync.Map // tab ID -> *sync.Mutex
 }
 
+// closedTab is a tab the user closed and the place it had among all tabs.
+type closedTab struct {
+	tab BrowserTab
+	at  int
+}
+
+// closedTabsMax is how many closed tabs can be opened again.
+const closedTabsMax = 25
+
 func newBrowserState(s *AppState) *BrowserState {
 	host, err := os.Hostname()
 	if err != nil || host == "" {
@@ -98,6 +109,7 @@ func newBrowserState(s *AppState) *BrowserState {
 	return &BrowserState{
 		app:        s,
 		Tabs:       core.NewSignalFunc(s.Scope, []BrowserTab{}, nil),
+		closed:     core.NewSignalFunc(s.Scope, []closedTab(nil), nil),
 		Active:     core.NewSignalFunc(s.Scope, map[string]string{}, nil),
 		HostLabel:  fmt.Sprintf("%s · Kaji (%s)", host, instance[:4]),
 		instanceID: instance,
@@ -190,8 +202,49 @@ func (b *BrowserState) Activate(workspaceID, tabID string) {
 	})
 }
 
-// CloseTab removes a tab; the workspace then shows its last remaining tab.
+// CloseTab closes a tab for the user, who can open it again (ReopenTab).
 func (b *BrowserState) CloseTab(id string) {
+	list := b.Tabs.GetUntracked()
+	if at := slices.IndexFunc(list, func(t BrowserTab) bool { return t.ID == id }); at >= 0 && list[at].URL != "about:blank" {
+		closed := append(slices.Clone(b.closed.GetUntracked()), closedTab{tab: list[at], at: at})
+		b.closed.Set(closed[max(0, len(closed)-closedTabsMax):])
+	}
+	b.removeTab(id)
+}
+
+// CanReopenTab reports whether the user closed a tab of the selected workspace that can open again (tracked).
+func (b *BrowserState) CanReopenTab() bool {
+	return lastClosedTab(b.app.SelectedWorkspaceID.Get(), b.closed.Get()) >= 0
+}
+
+func lastClosedTab(workspaceID string, closed []closedTab) int {
+	for i := len(closed) - 1; i >= 0; i-- {
+		if closed[i].tab.WorkspaceID == workspaceID {
+			return i
+		}
+	}
+	return -1
+}
+
+// ReopenTab opens the tab of the selected workspace that the user closed last at the page it showed, in the place it had, and shows it. It reports whether there was one.
+func (b *BrowserState) ReopenTab() bool {
+	ws, closed := b.app.SelectedWorkspaceID.GetUntracked(), b.closed.GetUntracked()
+	i := lastClosedTab(ws, closed)
+	if i < 0 {
+		return false
+	}
+	c := closed[i]
+	b.closed.Set(slices.Delete(slices.Clone(closed), i, i+1))
+	t := BrowserTab{ID: uuid.NewString(), WorkspaceID: ws, Seq: c.tab.Seq, SourceURL: c.tab.URL, URL: c.tab.URL, Title: c.tab.Title, BySession: c.tab.BySession, Loading: true, ViewportW: c.tab.ViewportW, ViewportH: c.tab.ViewportH}
+	b.Tabs.Update(func(list []BrowserTab) []BrowserTab {
+		return slices.Insert(slices.Clone(list), min(c.at, len(list)), t)
+	})
+	b.Activate(ws, t.ID)
+	return true
+}
+
+// removeTab removes a tab; the workspace then shows its last remaining tab.
+func (b *BrowserState) removeTab(id string) {
 	tab, ok := b.Tab(id)
 	if !ok {
 		return
@@ -381,7 +434,7 @@ func (b *BrowserState) handleAutomation(req protocol.BrowserAutomationRequest) {
 	}
 	switch cmd.Command {
 	case protocol.BrowserCmdCloseTab:
-		b.CloseTab(tab.ID)
+		b.removeTab(tab.ID)
 		b.reply(protocol.BrowserSuccess(req.RequestID, protocol.BrowserAutomationResult{Command: cmd.Command, BrowserID: tab.ID}))
 		return
 	case protocol.BrowserCmdResize:

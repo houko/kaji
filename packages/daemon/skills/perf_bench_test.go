@@ -79,4 +79,17 @@ func TestInstalledSkillCacheFreshness(t *testing.T) {
 	if snap, err := m.AutoUpdate(); err != nil || snap.State != protocol.SkillsStateUpToDate {
 		t.Fatalf("expected up_to_date after AutoUpdate, got state=%q err=%v", snap.State, err)
 	}
+	// Verify parallel root scan catches drift in every install root individually.
+	for ri, root := range roots {
+		p := filepath.Join(root, "kaji", "SKILL.md")
+		if err := os.WriteFile(p, []byte("drifted root\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if snap, err := m.Status(); err != nil || snap.State != protocol.SkillsStateDrift {
+			t.Fatalf("root %d: expected drift, got state=%q err=%v", ri, snap.State, err)
+		}
+		if snap, err := m.AutoUpdate(); err != nil || snap.State != protocol.SkillsStateUpToDate {
+			t.Fatalf("root %d: expected up_to_date, got state=%q err=%v", ri, snap.State, err)
+		}
+	}
 }

@@ -96,3 +96,25 @@ func TestHeuristicNoTestsAndMultiTestPairing(t *testing.T) {
 		t.Fatalf("multi-test Heuristic = %q, want %q", got, wantMulti)
 	}
 }
+
+func TestHeuristicDuplicateBaseSameDirAndStability(t *testing.T) {
+	files := []protocol.CheckoutDiffRankFile{
+		{Path: "pkg/a/util.go", Additions: 100},
+		{Path: "pkg/b/util.go", Additions: 20},
+		{Path: "pkg/c/util.go", Additions: 20},
+		{Path: "pkg/b/util_test.go", Additions: 5},
+		{Path: "pkg/d/util_test.go", Additions: 5},
+	}
+	// pkg/b/util_test.go must pair with same-dir pkg/b/util.go,
+	// while pkg/d/util_test.go (no source in pkg/d) falls back to first util.go (pkg/a/util.go).
+	want := []string{
+		"pkg/a/util.go",
+		"pkg/d/util_test.go",
+		"pkg/b/util.go",
+		"pkg/b/util_test.go",
+		"pkg/c/util.go",
+	}
+	if got := Heuristic(files); !slices.Equal(got, want) {
+		t.Fatalf("duplicate-base Heuristic =\n%q\nwant\n%q", got, want)
+	}
+}
