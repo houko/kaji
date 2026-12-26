@@ -63,6 +63,29 @@ func TestEventWebhookReportsACutPrompt(t *testing.T) {
 	}
 }
 
+// A center that was killed says so of its own session too, also when it had not written that one down yet.
+func TestControlCenterReportsACutPromptAfterACrash(t *testing.T) {
+	url, events := hookReceiver(t)
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("control_center:\n  enabled: true\n  webhook_url: "+url+"\n  events: [session.prompt_cut]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	saveCutSession(t, home)
+	d := startMockDaemon(t, home, "127.0.0.1:0")
+	c := d.control
+	for range 2 {
+		c.mu.Lock()
+		c.resumeLocalLocked(time.Now().Add(controlResumeAfter))
+		c.mu.Unlock()
+	}
+	if ev := nextControlEvent(t, events, "the cut prompt", func(protocol.HookEvent) bool { return true }); ev.Type != protocol.HookSessionPromptCut || ev.Session.ID != "se-cut" || ev.Cut.Queued != 1 {
+		t.Fatalf("event = %+v", ev)
+	}
+	if n := c.sender.Sequence(); n != 1 {
+		t.Errorf("%d events, want one", n)
+	}
+}
+
 // The center hears of a host's restart by its new state, whether that differs from the last known one or not.
 func TestControlCenterReportsACutPrompt(t *testing.T) {
 	b := newFilterBench(t, "[session.failed, session.question, session.prompt_cut]")
@@ -99,7 +122,7 @@ func TestControlCenterReportsItsOwnCutPrompts(t *testing.T) {
 	se := func(id, state string, cut *protocol.HookPromptCut) protocol.ControlSession {
 		return protocol.ControlSession{HookSession: protocol.HookSession{ID: id}, State: state, Cut: cut}
 	}
-	now := []protocol.ControlSession{se("ran", "waiting_input", cut), se("waited", "waiting_input", cut), se("known", "waiting_input", cut), se("resumed", "running", nil)}
+	now := []protocol.ControlSession{se("ran", "waiting_input", cut), se("waited", "waiting_input", cut), se("known", "waiting_input", cut), se("resumed", "running", nil), se("new", "waiting_input", cut)}
 	c := b.c
 	c.mu.Lock()
 	c.local.setSessions(now)
@@ -117,7 +140,7 @@ func TestControlCenterReportsItsOwnCutPrompts(t *testing.T) {
 		ev := <-b.got
 		got[ev.Type+" "+ev.Session.ID] = true
 	}
-	if len(got) != 2 || !got["session.prompt_cut ran"] || !got["session.prompt_cut waited"] || kept == nil {
+	if len(got) != 3 || !got["session.prompt_cut new"] || !got["session.prompt_cut ran"] || !got["session.prompt_cut waited"] || kept == nil {
 		t.Errorf("events = %v, kept %v", got, kept)
 	}
 }
