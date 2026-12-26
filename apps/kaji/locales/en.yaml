@@ -2461,6 +2461,8 @@ cleanupReasonScheduleRun:
   message: Finished schedule run
 cleanupReasonArenaLane:
   message: Finished arena lane
+cleanupReasonSwarmWorker:
+  message: Finished swarm worker
 cleanupReasonManual:
   message: Picked by hand
 cleanupKeepNotRemovable:
@@ -4057,6 +4059,10 @@ settingsCleanupScheduleRuns:
   message: Finished schedule runs
 settingsCleanupArenaLanes:
   message: Finished arena lanes
+settingsCleanupSwarmWorkers:
+  message: Finished swarm workers
+settingsCleanupSwarmWorkersDetail:
+  message: Delete a worker's worktree once the lead session's branch contains its commits. A squash-merged branch cannot be recognized, so its worktree stays.
 settingsCleanupKeepWhen:
   message: Keep worktrees with
 settingsCleanupKeepAnyLocal:
@@ -8693,6 +8699,10 @@ placementMemory:
   message: "No automatic tasks: memory is over {limit}"
 placementDisk:
   message: "No automatic tasks: less than {size} of disk free"
+placementTainted:
+  message: "Only tasks that tolerate the taints {taints}"
+placementNoLabel:
+  message: "No automatic tasks: lacks a label the task needs"
 placementSilent:
   message: "No automatic tasks: no answer"
 placementUsed:
@@ -8729,6 +8739,14 @@ settingsPlacementMemory:
   message: "Memory limit"
 settingsPlacementDisk:
   message: "Free disk space to keep"
+settingsPlacementLabels:
+  message: "Labels"
+settingsPlacementLabelsDetail:
+  message: "Tasks that need a certain computer look for these, such as gpu=yes. Separate them with commas."
+settingsPlacementTaints:
+  message: "Taints"
+settingsPlacementTaintsDetail:
+  message: "Only automatic tasks that tolerate all of these come here. Separate them with commas."
 settingsPlacementDefault:
   message: "Default"
 officeLoading:

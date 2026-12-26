@@ -428,6 +428,12 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := cfg.WorkspaceCleanup.Validate(); err != nil {
 		return err
 	}
+	if err := protocol.ValidateHostLabels(cfg.Placement.Labels); err != nil {
+		return fmt.Errorf("placement.labels: %w", err)
+	}
+	if err := protocol.ValidateHostTaints(cfg.Placement.Taints); err != nil {
+		return fmt.Errorf("placement.taints: %w", err)
+	}
 	if err := protocol.ValidateSwarmSettings(cfg); err != nil {
 		return err
 	}
