@@ -67,8 +67,21 @@ func ExplorerDropFiles(t *testing.T) {
 		}
 	}
 
+	// drop lets files go on the view that takes them into dir. No test can make a drag in a real window, so there the app is told of the files.
+	drop := func(on, dir string, uris ...string) {
+		t.Helper()
+		if fixture.Headless() {
+			app.DropFiles(on, uris...)
+			return
+		}
+		app.Post(func() { st.DropFiles(dir, uris, nil) })
+	}
+	if !fixture.Headless() {
+		app.Press("id:explorer-file-docs")
+	}
+
 	// 1. On a folder that is closed: it opens, and the file that was there stays.
-	app.DropFiles("id:explorer-file-docs", uri("notes.txt"))
+	drop("id:explorer-file-docs", "docs", uri("notes.txt"))
 	app.WaitFor("text:Added notes (2).txt to docs", 10*time.Second)
 	app.WaitFor("id:explorer-file-notes (2).txt", 5*time.Second)
 	holds("docs/notes.txt", "theirs\n")
@@ -78,7 +91,7 @@ func ExplorerDropFiles(t *testing.T) {
 	fixture.ExpireToasts(app)
 
 	// 2. On a file: next to it. A folder comes with everything in it.
-	app.DropFiles("id:explorer-file-notes.txt", uri("brand"), uri("logo.svg"))
+	drop("id:explorer-file-notes.txt", "docs", uri("brand"), uri("logo.svg"))
 	app.WaitFor("text:Added 2 items to docs", 10*time.Second)
 	app.WaitFor("id:explorer-file-brand", 5*time.Second)
 	holds("docs/brand/fonts/inter.txt", "mine\n")
@@ -91,7 +104,7 @@ func ExplorerDropFiles(t *testing.T) {
 		if err := os.Chmod(sales, 0); err != nil {
 			t.Fatal(err)
 		}
-		app.DropFiles("id:right-explorer", uri("sales.csv"), uri("logo.svg"))
+		drop("id:right-explorer", "", uri("sales.csv"), uri("logo.svg"))
 		app.WaitFor("text:1 item was not added", 10*time.Second)
 		app.WaitFor("text:sales.csv: permission denied", 3*time.Second)
 		// The open folder shows its own logo.svg as well.
