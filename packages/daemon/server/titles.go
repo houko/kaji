@@ -21,8 +21,12 @@ func (d *Daemon) wireTitleGenerator() {
 		if req.Provider != "" {
 			current = &metadata.Candidate{Provider: req.Provider, Model: req.Model, ThinkingOptionID: req.ThinkingOption}
 		}
+		if req.History != "" {
+			return d.metadataService().FollowSessionTitle(ctx, req.Cwd, req.Title, req.History, current)
+		}
 		return d.metadataService().GenerateSessionTitle(ctx, req.Cwd, req.Prompt, req.Reply, current)
 	})
+	d.sessions.SetTitlesFollow(func() bool { return d.cfgMgr.Config().MetadataGeneration.TitlesFollow })
 }
 
 // handleTitleRPC serves the session and workspace Regenerate title requests.

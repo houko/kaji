@@ -100,9 +100,24 @@ type ProjectsConfig struct {
 
 // Validate refuses a folder that would depend on where the daemon was started.
 func (c ProjectsConfig) Validate() error {
-	root := strings.TrimSpace(c.Root)
-	if root == "" || root == "~" || strings.HasPrefix(root, "~/") || strings.HasPrefix(root, `~\`) || filepath.IsAbs(root) {
+	return validateFolder("imported projects", c.Root)
+}
+
+// WorktreesConfig is about worktrees the caller names no folder for.
+type WorktreesConfig struct {
+	// Root is the folder new worktrees go to, as <repository>-wt-<branch>. Without one each goes beside its repository. It is sent when it is empty too: a config that leaves it out comes from a client that does not know it and must not clear it.
+	Root string `json:"root" yaml:"root,omitempty"`
+}
+
+// Validate refuses a folder that would depend on where the daemon was started.
+func (c WorktreesConfig) Validate() error {
+	return validateFolder("worktrees", c.Root)
+}
+
+func validateFolder(what, folder string) error {
+	folder = strings.TrimSpace(folder)
+	if folder == "" || folder == "~" || strings.HasPrefix(folder, "~/") || strings.HasPrefix(folder, `~\`) || filepath.IsAbs(folder) {
 		return nil
 	}
-	return fmt.Errorf("the folder for imported projects must be an absolute path or start with ~/: %s", root)
+	return fmt.Errorf("the folder for %s must be an absolute path or start with ~/: %s", what, folder)
 }

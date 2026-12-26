@@ -34,6 +34,7 @@ targets:
 var deployRequests = []string{
 	protocol.MsgDeployProjectReq, protocol.MsgDeployStatusReq, protocol.MsgDeployReleasesReq, protocol.MsgDeployPlanReq,
 	protocol.MsgDeployApplyReq, protocol.MsgDeployLogsReq, protocol.MsgDeployReadReq, protocol.MsgDeployCancelReq,
+	protocol.MsgDeployAppliesReq, protocol.MsgDeployFollowReq,
 }
 
 func TestDeployPermission(t *testing.T) {
@@ -387,6 +388,99 @@ func TestDeployCancel(t *testing.T) {
 	}
 	if err := cl.Call(ctx, protocol.MsgDeployApplyReq, protocol.DeployApplyRequest{WorkspaceID: "ws-1", Target: "prod", PlanID: plan.ID, RunID: "early"}, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("an apply after its cancel: %v", err)
+	}
+}
+
+// TestDeployFollow reads an apply that another client started, from its beginning to its end.
+func TestDeployFollow(t *testing.T) {
+	target, gate, runs := gatedDeploy(func(emit func(deployer.Event)) error {
+		emit(deployer.Event{Change: 1, Done: true, Message: "created two"})
+		return deployer.ErrUnhealthy
+	})
+	d, cl, ctx := startDeployDaemon(t, target)
+	if applies, err := cl.DeployApplies(ctx, "ws-1"); err != nil || len(applies) != 0 {
+		t.Fatalf("with nothing under way: %+v, %v", applies, err)
+	}
+	connect := func(cl *client.Client) client.GitHostConnect {
+		return func(context.Context, *client.Client) (*client.Client, error) { return cl, nil }
+	}
+	p := deployPlanT(t, ctx, cl)
+	started, first := make(chan struct{}, 10), make(chan error, 1)
+	go func() {
+		first <- client.DeployApplyOver(ctx, connect(cl), protocol.DeployApplyRequest{WorkspaceID: "ws-1", Target: "prod", PlanID: p.ID}, func(protocol.DeployEvent) { started <- struct{}{} })
+	}()
+	<-started
+
+	other := dialTestClient(t, ctx, client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if applies, err := other.DeployApplies(ctx, "ws-2"); err != nil || len(applies) != 0 {
+		t.Fatalf("the other workspace has %+v, %v", applies, err)
+	}
+	applies, err := other.DeployApplies(ctx, "ws-1")
+	if err != nil || len(applies) != 1 {
+		t.Fatalf("applies = %+v, %v", applies, err)
+	}
+	a := applies[0]
+	if a.Target.Name != "prod" || a.Target.Platform != "fly" || a.Target.Destination != p.Destination || a.Plan.ID != p.ID || a.Plan.App != "web" || a.Plan.Kind != protocol.DeployPlanDeploy || len(a.Plan.Changes) != 2 {
+		t.Fatalf("the apply = %+v", a)
+	}
+	for _, req := range []protocol.DeployFollowRequest{{WorkspaceID: "ws-2", ApplyID: a.RunID, RunID: "f1"}, {WorkspaceID: "ws-1", ApplyID: "unknown", RunID: "f2"}} {
+		if err := other.Call(ctx, protocol.MsgDeployFollowReq, req, nil); err == nil {
+			t.Errorf("%+v was not refused", req)
+		}
+	}
+
+	events, second := make(chan deployer.Event, 10), make(chan error, 1)
+	go func() {
+		second <- client.NewDeployFollowPlan(connect(other), "ws-1", a).Apply(ctx, func(e deployer.Event) { events <- e })
+	}()
+	if e := <-events; e.Change != 0 || !e.Done || e.Message != "created one" {
+		t.Fatalf("event = %+v", e)
+	}
+	close(gate)
+	if err := <-first; !errors.Is(err, deployer.ErrUnhealthy) {
+		t.Fatalf("the apply = %v", err)
+	}
+	var failed *deployer.ApplyError
+	if err := <-second; !errors.Is(err, deployer.ErrUnhealthy) || !errors.As(err, &failed) || len(failed.Done) != 2 {
+		t.Fatalf("the follower's end = %v", err)
+	}
+	if e := <-events; e.Change != 1 || e.Message != "created two" {
+		t.Fatalf("event = %+v", e)
+	}
+	if applies, err := other.DeployApplies(ctx, "ws-1"); err != nil || len(applies) != 0 || runs.Load() != 1 {
+		t.Fatalf("afterwards: %+v, %v, %d applies", applies, err, runs.Load())
+	}
+	// One that ended meanwhile is still told, as a client may ask just after its end.
+	late := 0
+	if err := client.DeployFollowOver(ctx, connect(other), "ws-1", a.RunID, func(protocol.DeployEvent) { late++ }); !errors.Is(err, deployer.ErrUnhealthy) || late != 2 {
+		t.Fatalf("followed after its end: %d events, %v", late, err)
+	}
+}
+
+// TestDeployFollowerStops ends an apply through a client that did not start it.
+func TestDeployFollowerStops(t *testing.T) {
+	target, _, _ := gatedDeploy(nil)
+	d, cl, ctx := startDeployDaemon(t, target)
+	p := deployPlanT(t, ctx, cl)
+	if err := cl.Call(ctx, protocol.MsgDeployApplyReq, protocol.DeployApplyRequest{WorkspaceID: "ws-1", Target: "prod", PlanID: p.ID, RunID: "run"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	applies, err := cl.DeployApplies(ctx, "ws-1")
+	if err != nil || len(applies) != 1 {
+		t.Fatalf("applies = %+v, %v", applies, err)
+	}
+	followCtx, stop := context.WithCancel(ctx)
+	defer stop()
+	var said []string
+	err = client.NewDeployFollowPlan(func(context.Context, *client.Client) (*client.Client, error) { return cl, nil }, "ws-1", applies[0]).Apply(followCtx, func(e deployer.Event) {
+		said = append(said, e.Message)
+		stop()
+	})
+	if !errors.Is(err, context.Canceled) || !slices.Equal(said, []string{"created one", "gave back the lease"}) {
+		t.Fatalf("a stopped apply = %v after %q", err, said)
+	}
+	if b := d.daemonBusy(); b.Busy {
+		t.Fatalf("still busy: %+v", b)
 	}
 }
 

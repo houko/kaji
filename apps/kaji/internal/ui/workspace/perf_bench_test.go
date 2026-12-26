@@ -15,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui/chat"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/delimited"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -333,6 +334,146 @@ func BenchmarkDiffFilesViewUpdate120(b *testing.B) {
 		next[0].NewContent = fmt.Sprintf("%s// rev %d\n", fileBody, i)
 		app.Post(func() { s.DiffFiles.Set(next) })
 		app.Settle()
+	}
+}
+
+// BenchmarkBrowserConsoleMerge200 measures merging page console lines with user eval lines and flattening words.
+func BenchmarkBrowserConsoleMerge200(b *testing.B) {
+	page := make([]consoleLine, 200)
+	for i := range page {
+		page[i] = consoleLine{
+			key:   fmt.Sprintf("page-%d", i+1),
+			text:  fmt.Sprintf("console message line %d (http://localhost:3000/app.js:%d)", i, i+10),
+			level: "log",
+			at:    float64(1000 + i*10),
+		}
+	}
+	own := make([]consoleLine, 20)
+	for i := range own {
+		own[i] = consoleLine{
+			key:  fmt.Sprintf("own-%d", i+1),
+			text: fmt.Sprintf("> expr %d", i),
+			at:   float64(1005 + i*100),
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		var merged []consoleLine
+		if i%2 == 0 {
+			merged = mergeConsole(nil, page)
+		} else {
+			merged = mergeConsole(own, page)
+		}
+		if len(merged) == 0 {
+			b.Fatal("expected merged lines")
+		}
+		if i%8 == 0 {
+			_ = consoleWords(merged)
+		}
+	}
+}
+
+// BenchmarkTableColumnsAndReveal measures CSV table column sizing, UTF-16 line offset lookup, and editor reveal selection.
+func BenchmarkTableColumnsAndReveal(b *testing.B) {
+	var sb strings.Builder
+	sb.WriteString("id,name,email,amount,status,region,created_at,updated_at,notes,score\n")
+	for i := range 300 {
+		fmt.Fprintf(&sb, "%d,User %d,user%d@example.com,%.2f,active,us-east-1,2026-12-01,2026-12-25,regular account note %d,%d\n",
+			i, i, i, float64(i)*12.34, i, i%100)
+	}
+	csvText := sb.String()
+	tbl := delimited.Parse(csvText, false)
+	lines := strings.Split(csvText, "\n")
+	rev := state.EditorReveal{Path: "data.csv", Line: 50, Column: 8, EndLine: 52, EndColumn: 0}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		cols := tableColumns(tbl)
+		if len(cols) != 10 {
+			b.Fatalf("cols = %d", len(cols))
+		}
+		_ = lineOffset(csvText, 50, 24)
+		_ = revealSelection(rev, len(lines), func(i int) string { return lines[i] })
+	}
+}
+
+// BenchmarkPhoneThreadStreaming200Rows measures appending streaming tokens to an active 200-row phone conversation.
+func BenchmarkPhoneThreadStreaming200Rows(b *testing.B) {
+	now := time.Now()
+	rows := make([]protocol.TimelineRow, 0, 200)
+	exit1 := 1
+	for i := range 199 {
+		seq := int64(i + 1)
+		switch i % 4 {
+		case 0:
+			rows = append(rows, protocol.TimelineRow{
+				SessionID: "se-1", Sequence: seq, Timestamp: now.Add(time.Duration(i) * time.Second),
+				Item: protocol.TimelineItem{Type: protocol.TimelineUserMessage, Text: fmt.Sprintf("User prompt %d", i)},
+			})
+		case 1, 2:
+			status := protocol.ToolCallCompleted
+			var ec *int
+			if i%16 == 1 {
+				ec = &exit1
+			}
+			rows = append(rows, protocol.TimelineRow{
+				SessionID: "se-1", Sequence: seq, Timestamp: now.Add(time.Duration(i) * time.Second),
+				Item: protocol.TimelineItem{
+					Type:       protocol.TimelineToolCall,
+					ToolName:   "shell",
+					ToolStatus: status,
+					Detail:     &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: "go test ./...", ExitCode: ec},
+				},
+			})
+		case 3:
+			rows = append(rows, protocol.TimelineRow{
+				SessionID: "se-1", Sequence: seq, Timestamp: now.Add(time.Duration(i) * time.Second),
+				Item: protocol.TimelineItem{
+					Type: protocol.TimelineAssistantMessage,
+					Text: fmt.Sprintf("Finished step %d.", i),
+				},
+			})
+		}
+	}
+	rows = append(rows, protocol.TimelineRow{
+		SessionID: "se-1", Sequence: 200, Timestamp: now.Add(200 * time.Second),
+		Item: protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "Streaming reply: ", Streaming: true},
+	})
+
+	var s *state.AppState
+	app := nsgotest.Start(b, func(cx *core.Scope) core.Node {
+		s = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.Workspaces.Set([]protocol.Workspace{{ID: "ws-1", Title: "Main"}})
+		s.Sessions.Set([]protocol.SessionSnapshot{{ID: "se-1", WorkspaceID: "ws-1", Provider: "claude", Status: protocol.SessionStatusRunning}})
+		s.SelectedWorkspaceID.Set("ws-1")
+		s.SelectedSessionID.Set("se-1")
+		s.TimelineSignal("se-1").Set(rows)
+		return PhoneView(cx, s)
+	}, nsgotest.Size(390, 844), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	app.Settle()
+
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := range b.N {
+		next := make([]protocol.TimelineRow, len(rows))
+		copy(next, rows)
+		next[len(next)-1].Item.Text = fmt.Sprintf("Streaming reply chunk %d with details.", i)
+		app.Post(func() { s.TimelineSignal("se-1").Set(next) })
+		app.Settle()
+	}
+}
+
+// BenchmarkStepChunksAndTail measures chunking a 2,000-line tool log for mobile outputPage.
+func BenchmarkStepChunksAndTail(b *testing.B) {
+	big := strings.Repeat("FAIL\tgithub.com/yldm-ai/kaji/apps/kaji/internal/state\t0.421s\n", 2000)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		chunks := chunksOf(big, outputChunk)
+		if len(chunks) == 0 {
+			b.Fatal("expected chunks")
+		}
 	}
 }
 

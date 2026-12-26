@@ -119,13 +119,17 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 							core.Each(fileLinks.Get, func(p string) string { return p },
 								func(cx *core.Scope, item func() string, _ func() int) core.Node {
 									path := item()
-									return referenceMenu(cx, app, func() chatview.Link { return chatview.FileReference(path, workspaceRoot(app)) }, motion.Action{
-										TestID:  "reply-file-" + path,
-										Text:    path,
-										Icon:    lucide.FileCode,
-										Variant: ui.ButtonOutline,
-										Size:    ui.SizeSmall,
-										OnPress: func() { app.OpenFileLink(path) },
+									reference := func() chatview.Link { return chatview.FileReference(path, workspaceRoot(app)) }
+									return referenceMenu(cx, app, reference, core.View{
+										Desktop: app.DragOut(func() string { return reference().Path }),
+										Children: []core.Node{motion.Action{
+											TestID:  "reply-file-" + path,
+											Text:    path,
+											Icon:    lucide.FileCode,
+											Variant: ui.ButtonOutline,
+											Size:    ui.SizeSmall,
+											OnPress: func() { app.OpenFileLink(path) },
+										}},
 									})
 								}),
 						},

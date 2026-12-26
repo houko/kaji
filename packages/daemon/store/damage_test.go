@@ -3,6 +3,10 @@
 package store
 
 import (
+	"bytes"
+	"log"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -107,5 +111,80 @@ func TestSessionOfAnUnreadableWorkspaceIsStillSaved(t *testing.T) {
 	}
 	if _, err := st.SaveSession(protocol.SessionSnapshot{ID: "session", WorkspaceID: "ws", Title: "Fix the parser"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The same holds for schedules, their runs, boards, cards and plugins.
+func TestUnreadableRowLeavesTheOtherSchedulesBoardsAndPluginsListed(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	const broken = `{"id":"bad","name":"cut o`
+	for _, id := range []string{"good", "bad"} {
+		if _, err := st.SaveSchedule(protocol.Schedule{ID: id}); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SaveScheduleRun(protocol.ScheduleRun{ID: id, ScheduleID: "good"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.SaveBoard(protocol.Board{ID: id, ProjectID: "project"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.SaveBoardCard(protocol.BoardCard{ID: id, BoardID: "good", SessionID: "session"}); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SavePlugin(protocol.PluginManifest{ID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tables := []string{"schedules", "schedule_runs", "boards", "board_cards", "plugins"}
+	for _, table := range tables {
+		if _, err := st.db.Exec(`UPDATE `+table+` SET data = ? WHERE id = 'bad'`, broken); err != nil {
+			t.Fatal(err)
+		}
+	}
+	st.cache.clearAll()
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	defer log.SetOutput(os.Stderr)
+	// Twice, as the second reading comes from the cache where there is one.
+	for range 2 {
+		schedules, err := st.ListSchedules()
+		if err != nil || len(schedules) != 1 || schedules[0].ID != "good" {
+			t.Errorf("schedules = %+v, %v", schedules, err)
+		}
+		runs, err := st.ListScheduleRuns("good", 0)
+		if err != nil || len(runs) != 1 || runs[0].ID != "good" {
+			t.Errorf("schedule runs = %+v, %v", runs, err)
+		}
+		for _, project := range []string{"", "project"} {
+			boards, err := st.ListBoards(project)
+			if err != nil || len(boards) != 1 || boards[0].ID != "good" {
+				t.Errorf("boards of %q = %+v, %v", project, boards, err)
+			}
+		}
+		cards, err := st.ListBoardCards("good")
+		if err != nil || len(cards) != 1 || cards[0].ID != "good" {
+			t.Errorf("cards = %+v, %v", cards, err)
+		}
+		cards, err = st.BoardCardsForSession("session")
+		if err != nil || len(cards) != 1 || cards[0].ID != "good" {
+			t.Errorf("cards of the session = %+v, %v", cards, err)
+		}
+		plugins, err := st.ListPlugins()
+		if err != nil || len(plugins) != 1 || plugins[0].ID != "good" {
+			t.Errorf("plugins = %+v, %v", plugins, err)
+		}
+	}
+	for _, table := range tables {
+		if n := strings.Count(logged.String(), "left out "+table+" bad,"); n != 1 {
+			t.Errorf("%s: logged %d times", table, n)
+		}
+		var raw string
+		if err := st.db.QueryRow(`SELECT data FROM ` + table + ` WHERE id = 'bad'`).Scan(&raw); err != nil || raw != broken {
+			t.Errorf("the damaged row in %s became %q, %v", table, raw, err)
+		}
 	}
 }

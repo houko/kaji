@@ -7,7 +7,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// The compact (phone) layout: three root tabs, Control, Spaces and Team, and a stack of pages pushed over them. The pages follow the signals the rest of the app navigates with (ActiveNav, SelectedWorkspaceID, ActivePane and the ones below), so a notification, a link or a shortcut opens its page without knowing about the stack. Back only navigates; no session stops.
+// The compact (phone) layout: four root tabs, Control, Spaces, Hosts and Team, and a stack of pages pushed over them. The pages follow the signals the rest of the app navigates with (ActiveNav, SelectedWorkspaceID, ActivePane and the ones below), so a notification, a link or a shortcut opens its page without knowing about the stack. Back only navigates; no session stops.
 
 // MobileTab is a root page of the compact layout.
 type MobileTab string
@@ -17,6 +17,8 @@ const (
 	MobileTabControl MobileTab = "control"
 	// MobileTabSpaces is the workspace list: the sidebar, which the compact layout shows while SidebarOpen.
 	MobileTabSpaces MobileTab = "spaces"
+	// MobileTabHosts is every computer with its live load.
+	MobileTabHosts MobileTab = "hosts"
 	// MobileTabTeam is the staff, the bots and the bot groups.
 	MobileTabTeam MobileTab = "team"
 )
@@ -42,6 +44,9 @@ const (
 	PhoneSettingsPage PhonePage = "settings-page"
 	PhoneSection      PhonePage = "section"
 	PhoneUsage        PhonePage = "usage"
+	// PhoneHost is the load of the state.Node with ID, and PhoneNotifications what tells the user that a session waits. OpenPhoneDetail pushes both.
+	PhoneHost          PhonePage = "host"
+	PhoneNotifications PhonePage = "notifications"
 	// These are pages with an ID of their own making, pushed by OpenPhoneDetail over the page that opens them.
 	PhoneThreadDetail   PhonePage = "thread-detail"
 	PhoneTeamDetail     PhonePage = "team-detail"
@@ -62,7 +67,7 @@ func (r PhoneRoute) Same(o PhoneRoute) bool { return r.Page == o.Page && r.ID ==
 // overlay reports whether r says nothing about where ActiveNav is: it lies over any page.
 func (r PhoneRoute) overlay() bool {
 	switch r.Page {
-	case PhoneSettings, PhoneUsage, PhoneThreadDetail, PhoneTeamDetail, PhoneSettingsDetail:
+	case PhoneSettings, PhoneUsage, PhoneThreadDetail, PhoneTeamDetail, PhoneSettingsDetail, PhoneHost, PhoneNotifications:
 		return true
 	}
 	return false

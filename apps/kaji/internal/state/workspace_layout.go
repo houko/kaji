@@ -218,6 +218,8 @@ func (sh *ShellUIState) restoreWorkspaceSession(wsID string) {
 		app.OpenFileLang.Set(sess.openFileLang)
 		app.OpenFileContent.Set(sess.openFileContent)
 		app.OpenFileOriginal.Set(sess.openFileOrig)
+		// The files may have changed while nobody watched them.
+		app.resubscribeOpenFiles()
 		app.SelectedDiffPath.Set(sess.selectedDiff)
 		app.ActiveTerminalID.Set(sess.activeTerminal)
 		if len(sess.attachments) > 0 || len(app.PendingAttachments.GetUntracked()) > 0 {

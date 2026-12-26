@@ -351,3 +351,51 @@ func TestPhoneOriginLeavesTheWideSidebar(t *testing.T) {
 	}
 	wantPhone(t, s, "a wide window has no pages", MobileTabControl)
 }
+
+// A computer's page belongs to no host, so nothing about the active one closes it.
+func TestPhoneHostPages(t *testing.T) {
+	s := newMobileTestState(t)
+	sh := s.Shell
+	sh.SelectMobileTab(MobileTabHosts)
+	wantPhone(t, s, "Hosts", MobileTabHosts)
+	sh.OpenPhoneDetail(PhoneHost, "h1")
+	wantPhone(t, s, "a computer", MobileTabHosts, "host/h1")
+	s.ActiveHostID.Set("h1")
+	wantPhone(t, s, "it becomes the active one", MobileTabHosts, "host/h1")
+	sh.OpenPhoneDetail(PhoneNotifications, "")
+	wantPhone(t, s, "notifications over it", MobileTabHosts, "host/h1", "notifications")
+	s.ActiveHostID.Set("local")
+	wantPhone(t, s, "back to the first host", MobileTabHosts, "host/h1", "notifications")
+	back(t, s)
+	wantPhone(t, s, "back from notifications", MobileTabHosts, "host/h1")
+
+	// A conversation opened from there comes back to it.
+	openWorkspace(s, "ws-1")
+	wantPhone(t, s, "a conversation", MobileTabHosts, "host/h1", "thread")
+	back(t, s)
+	wantPhone(t, s, "back from the conversation", MobileTabHosts, "host/h1")
+	back(t, s)
+	wantPhone(t, s, "back to Hosts", MobileTabHosts)
+	back(t, s)
+	wantPhone(t, s, "back from Hosts", MobileTabControl)
+
+	// From another tab the pages lie over that tab, and back leads to it.
+	for _, tab := range []MobileTab{MobileTabControl, MobileTabTeam, MobileTabSpaces} {
+		sh.SelectMobileTab(tab)
+		sh.OpenPhoneDetail(PhoneHost, "h2")
+		wantPhone(t, s, "a computer from another tab", tab, "host/h2")
+		back(t, s)
+		sh.OpenPhoneDetail(PhoneNotifications, "")
+		wantPhone(t, s, "notifications from another tab", tab, "notifications")
+		back(t, s)
+		wantPhone(t, s, "back to that tab", tab)
+	}
+
+	// Another tab closes what lay over Hosts, which opens on its list again.
+	sh.SelectMobileTab(MobileTabHosts)
+	sh.OpenPhoneDetail(PhoneHost, "h1")
+	sh.SelectMobileTab(MobileTabTeam)
+	wantPhone(t, s, "another tab", MobileTabTeam)
+	sh.SelectMobileTab(MobileTabHosts)
+	wantPhone(t, s, "Hosts again", MobileTabHosts)
+}

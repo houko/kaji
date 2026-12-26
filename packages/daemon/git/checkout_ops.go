@@ -102,7 +102,7 @@ func mergeName(ctx context.Context, cwd, ref string) string {
 }
 
 func (s *Service) isDirty(ctx context.Context, cwd string) (bool, error) {
-	out, err := runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain")
+	out, err := runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain", "--untracked-files=normal")
 	if err != nil {
 		return false, err
 	}

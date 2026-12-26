@@ -159,8 +159,8 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 func composerQuickReplyItems(cx *core.Scope, app *state.AppState, closeMenu func()) core.Node {
 	return core.Group{
 		ui.MenuSeparator{},
-		ui.MenuLabel{Text: "Quick replies"},
-		core.Each(state.QuickReplies, func(reply string) string { return reply },
+		ui.MenuLabel{Text: locales.QuickReplies(cx)},
+		core.Each(func() []string { return state.QuickReplies(locales.For(cx)) }, func(reply string) string { return reply },
 			func(cx *core.Scope, item func() string, _ func() int) core.Node {
 				return motion.MenuItem{
 					TestID:   "composer-quick-reply-" + item(),
@@ -168,7 +168,13 @@ func composerQuickReplyItems(cx *core.Scope, app *state.AppState, closeMenu func
 					TextFunc: item,
 					OnSelect: func() {
 						closeMenu()
-						app.ComposerDraft.Set(item())
+						// A typed draft is replaced only once the user says so; its attachments stay either way.
+						key, reply := app.Chat.ActiveDraftKey(), item()
+						if cur := app.Chat.Draft(key); strings.TrimSpace(cur.Text) == "" || cur.Text == reply {
+							app.ComposerDraft.Set(reply)
+						} else {
+							app.Chat.OfferDraft(key, state.ComposerDraftEntry{Text: reply, Attachments: cur.Attachments}, "")
+						}
 						app.Shell.FocusComposer.Set(true)
 					},
 				}

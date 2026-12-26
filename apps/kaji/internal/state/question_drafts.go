@@ -128,6 +128,27 @@ func (s *AppState) clearQuestionDraft(questionID string) {
 	})
 }
 
+// takeQuestionDraft forgets a question's draft and answer as they are sent, and returns what puts them back when they did not arrive, unless something else was entered since.
+func (s *AppState) takeQuestionDraft(questionID string) (restore func()) {
+	answer, answered := s.QuestionAnswers.GetUntracked()[questionID]
+	draft, drafted := s.QuestionDrafts.GetUntracked()[questionID]
+	s.clearQuestionDraft(questionID)
+	return func() {
+		answers, drafts := maps.Clone(s.QuestionAnswers.GetUntracked()), copyQuestionDrafts(s.QuestionDrafts.GetUntracked())
+		if _, ok := answers[questionID]; ok || len(drafts[questionID]) > 0 {
+			return
+		}
+		if answered {
+			answers[questionID] = answer
+			s.QuestionAnswers.Set(answers)
+		}
+		if drafted {
+			drafts[questionID] = draft
+			s.QuestionDrafts.Set(drafts)
+		}
+	}
+}
+
 // QuestionAnswer is a pending question's answer as the user builds it: the option picked or the text typed for each of its questions by answer key (QuestionAnswerKey), comma-joined for a multiple choice, the question the digit keys answer, and the notes, a form's free-text answer or a plan's feedback.
 type QuestionAnswer struct {
 	Picked map[string]string

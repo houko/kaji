@@ -235,7 +235,60 @@ func (d *DeployState) keep() {
 	})
 }
 
-// applying counts the applies this app started on a host.
+// Follow connects the workspace at place to the applies under way there that this app does not show yet, such as one from before it was started again. project is what the project file says now: an apply to a target that is another one by now is left out, as the view asks that target for its state.
+func (d *DeployState) Follow(place DeployPlace, project protocol.DeployProject) {
+	cl := d.app.HostClient(place.HostID)
+	if cl == nil {
+		return
+	}
+	ctx := d.app.Scope.Context()
+	go func() {
+		// Without an answer the tab is as it would be without an apply, and the next connection asks again.
+		applies, err := cl.DeployApplies(ctx, place.WorkspaceID)
+		if err != nil {
+			return
+		}
+		applies = slices.DeleteFunc(applies, func(a protocol.DeployApply) bool {
+			return a.Plan.App != project.App || !slices.Contains(project.Targets, a.Target)
+		})
+		d.app.Scope.Post(func() { d.app.Scope.Untrack(func() { d.follow(place, applies) }) })
+	}()
+}
+
+func (d *DeployState) follow(place DeployPlace, applies []protocol.DeployApply) {
+	views := slices.Clone(d.views.Get())
+	bound := 0
+	for _, a := range applies {
+		choice := DeployChoice{a.Plan.App, a.Target}
+		v := d.view(place, choice)
+		if v == nil {
+			v = d.bind(place, choice)
+			views = append(views, v)
+			bound++
+		}
+		if v.Model.Applying() {
+			continue
+		}
+		kind := deployview.Deploy
+		switch a.Plan.Kind {
+		case protocol.DeployPlanRollback:
+			kind = deployview.Rollback
+		case protocol.DeployPlanDestroy:
+			kind = deployview.Destroy
+		}
+		v.Model.Resume(kind, a.Release, v.watched(client.NewDeployFollowPlan(v.connect, place.WorkspaceID, a)))
+	}
+	if bound == 0 {
+		return
+	}
+	d.views.Set(views)
+	// Nobody has picked a target since the app started, and there is only one they can mean.
+	if _, picked := d.chosen.Get()[place]; !picked && len(applies) == 1 {
+		d.choose(place, DeployChoice{applies[0].Plan.App, applies[0].Target})
+	}
+}
+
+// applying counts the applies this app shows on a host.
 func (d *DeployState) applying(hostID string) (n int) {
 	d.app.Scope.Untrack(func() {
 		for _, v := range d.views.Get() {
@@ -339,7 +392,11 @@ func (t *deployTarget) watched(p *deployer.Plan, err error) (*deployer.Plan, err
 	if err != nil {
 		return nil, err
 	}
-	v := t.view
+	return t.view.watched(p), nil
+}
+
+// watched is a plan whose apply ends only when the user stops it, and whose end the user hears of.
+func (v *DeployView) watched(p *deployer.Plan) *deployer.Plan {
 	return deployer.NewPlan(p.Changes, p.Warnings, func(ctx context.Context, emit func(deployer.Event)) error {
 		run, stop := context.WithCancel(context.WithoutCancel(ctx))
 		defer stop()
@@ -353,5 +410,5 @@ func (t *deployTarget) watched(p *deployer.Plan, err error) (*deployer.Plan, err
 			return failed.Err
 		}
 		return err
-	}), nil
+	})
 }

@@ -44,11 +44,17 @@ func (s *AppState) QuoteOpenFile(text string, line int) {
 
 // quotedLine is the line of source, counted from 1, at which text starts, 0 when the source does not have it word for word or has it more than once.
 func quotedLine(source, text string) int {
-	source = pasteLineBreaks.Replace(source)
-	if strings.Count(source, text) != 1 {
+	if strings.IndexByte(source, '\r') >= 0 {
+		source = pasteLineBreaks.Replace(source)
+	}
+	idx := strings.Index(source, text)
+	if idx < 0 {
 		return 0
 	}
-	return 1 + strings.Count(source[:strings.Index(source, text)], "\n")
+	if len(text) == 0 || strings.Index(source[idx+len(text):], text) >= 0 {
+		return 0
+	}
+	return 1 + strings.Count(source[:idx], "\n")
 }
 
 func fileQuoteLocation(path, text string, line int) string {

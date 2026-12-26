@@ -22,7 +22,7 @@ import (
 type recordingHost struct {
 	url string
 	mu  sync.Mutex
-	// calls are the requests of each type, and answers what a type gets instead of a refusal.
+	// calls are the requests of each type, and answers what a type gets instead of a refusal; a function answers by the request, with nil for a refusal.
 	calls   map[string][]json.RawMessage
 	answers map[string]any
 }
@@ -60,7 +60,12 @@ func newRecordingHost(t *testing.T) *recordingHost {
 				reply := protocol.SessionMessage{Type: protocol.MsgRPCError, RequestID: sm.RequestID, Error: "refused"}
 				h.mu.Lock()
 				h.calls[sm.Type] = append(h.calls[sm.Type], sm.Data)
-				if a, ok := h.answers[sm.Type]; ok {
+				a, ok := h.answers[sm.Type]
+				if by, isFunc := a.(func(json.RawMessage) any); isFunc {
+					a = by(sm.Data)
+					ok = a != nil
+				}
+				if ok {
 					reply.Type, reply.Error = "answer", ""
 					reply.Data, _ = json.Marshal(a)
 				}

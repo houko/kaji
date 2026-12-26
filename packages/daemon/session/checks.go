@@ -11,12 +11,12 @@ import (
 
 var errChecksNotReady = errors.New("the session works or waits for something")
 
-// checksReadyLocked reports whether the session is at rest: it neither works nor waits for the user, a queued prompt, its goal or a usage limit. Caller holds la.mu.
+// checksReadyLocked reports whether the session is at rest: it neither works nor waits for the user, a queued prompt, its goal or a usage limit. A prompt taken from the queue that has not started its turn yet still counts as queued. Caller holds la.mu.
 func (la *liveSession) checksReadyLocked() bool {
 	if g := la.snap.Goal; g != nil && (g.Status == protocol.GoalActive || g.Status == protocol.GoalUsageLimited) {
 		return false
 	}
-	return !la.moving && la.goalCanStartLocked()
+	return !la.moving && la.handover == nil && la.goalCanStartLocked()
 }
 
 // ReadyForChecks reports whether SendFailedChecks would start a turn of the session now.

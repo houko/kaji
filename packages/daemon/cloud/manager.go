@@ -14,7 +14,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -193,7 +192,7 @@ func (m *Manager) provider(id string) (Provider, error) {
 
 // Status lists the providers and nodes.
 func (m *Manager) Status() (protocol.CloudStatus, error) {
-	out := protocol.CloudStatus{Providers: []protocol.CloudProvider{}, Nodes: []protocol.CloudNode{}}
+	out := protocol.CloudStatus{Providers: make([]protocol.CloudProvider, 0, len(catalog))}
 	for _, e := range catalog {
 		_, ok, err := m.o.Secrets.GetInternal(credentialsKey(e.ID))
 		if err != nil {
@@ -204,6 +203,7 @@ func (m *Manager) Status() (protocol.CloudStatus, error) {
 		out.Providers = append(out.Providers, p)
 	}
 	m.mu.Lock()
+	out.Nodes = make([]protocol.CloudNode, 0, len(m.nodes))
 	for _, n := range m.nodes {
 		out.Nodes = append(out.Nodes, n.rec.Node)
 	}
@@ -277,7 +277,22 @@ func (m *Manager) Logout(req protocol.CloudLogoutRequest) error {
 	return nil
 }
 
-var nodeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _-]{0,59}$`)
+func validNodeName(s string) bool {
+	if len(s) == 0 || len(s) > 60 {
+		return false
+	}
+	c := s[0]
+	if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
+		return false
+	}
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		if !((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == ' ' || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
 
 // Quote prices a node. It creates nothing, here or at the provider.
 func (m *Manager) Quote(ctx context.Context, req protocol.CloudQuoteRequest) (protocol.CloudQuote, error) {
@@ -289,7 +304,7 @@ func (m *Manager) Quote(ctx context.Context, req protocol.CloudQuoteRequest) (pr
 	if err != nil {
 		return protocol.CloudQuote{}, err
 	}
-	if spec.Name != "" && !nodeName.MatchString(spec.Name) {
+	if spec.Name != "" && !validNodeName(spec.Name) {
 		return protocol.CloudQuote{}, errors.New("a node name has up to 60 letters, digits, spaces, dashes and underscores and starts with a letter or digit")
 	}
 	if len(req.Setup) > maxSetup {
@@ -306,10 +321,10 @@ func (m *Manager) Quote(ctx context.Context, req protocol.CloudQuoteRequest) (pr
 	if err := m.o.Installable(offer.Arch); err != nil {
 		return protocol.CloudQuote{}, err
 	}
-	id := make([]byte, 6)
-	_, _ = rand.Read(id)
+	var id [6]byte
+	_, _ = rand.Read(id[:])
 	now := time.Now().UTC()
-	q := quote{protocol.CloudQuote{ID: hex.EncodeToString(id), Spec: offer.Spec, Arch: offer.Arch, Price: offer.Price, ExpiresAt: now.Add(quoteTTL)}, offer.Image, req.Setup}
+	q := quote{protocol.CloudQuote{ID: hex.EncodeToString(id[:]), Spec: offer.Spec, Arch: offer.Arch, Price: offer.Price, ExpiresAt: now.Add(quoteTTL)}, offer.Image, req.Setup}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for id, old := range m.quotes {
@@ -372,14 +387,14 @@ func (m *Manager) cleanup(id string) {
 
 // OwnsHost reports whether a connected host is a cloud node, which goes away with its machine only.
 func (m *Manager) OwnsHost(host string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for id := range m.nodes {
-		if hostID(id) == host {
-			return true
-		}
+	id, ok := strings.CutPrefix(host, "cloud-")
+	if !ok {
+		return false
 	}
-	return false
+	m.mu.Lock()
+	_, owned := m.nodes[id]
+	m.mu.Unlock()
+	return owned
 }
 
 // find returns a node by ID or name.
@@ -806,9 +821,14 @@ func (m *Manager) setup(ctx context.Context, n *node, target sshtunnel.Target) e
 
 // wrap breaks base64 into lines.
 func wrap(s string) string {
+	if len(s) == 0 {
+		return ""
+	}
 	var b strings.Builder
-	for line := range slices.Chunk([]byte(s), 76) {
-		b.Write(line)
+	b.Grow(len(s) + (len(s)+75)/76)
+	for i := 0; i < len(s); i += 76 {
+		end := min(i+76, len(s))
+		b.WriteString(s[i:end])
 		b.WriteByte('\n')
 	}
 	return b.String()

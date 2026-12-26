@@ -100,9 +100,39 @@ func TestGaugeSmoothsCPU(t *testing.T) {
 	if l := load(100); l.Accepting {
 		t.Errorf("half a minute at full load still accepts work at %v%%", *l.CPUPercent)
 	}
+	for range 5 {
+		c.t = c.t.Add(2 * time.Second)
+		load(5)
+	}
+	if l := load(5); !l.Accepting {
+		t.Errorf("ten idle seconds after the load the host is still closed at %v%%", *l.CPUPercent)
+	}
 	c.t = c.t.Add(2 * time.Minute)
 	if l := load(10); *l.CPUPercent != 10 {
 		t.Errorf("an old reading still counts: %v%%", *l.CPUPercent)
+	}
+}
+
+func TestGaugeRidesOutAShortBuild(t *testing.T) {
+	c := &clock{time.Unix(1000, 0)}
+	g := NewGauge()
+	g.now = c.now
+	r := idle()
+	r.CPUPercent = ptr(40.0)
+	g.Load(r, protocol.PlacementConfig{})
+	r.CPUPercent = ptr(100.0)
+	for range 5 {
+		c.t = c.t.Add(3 * time.Second)
+		if l := g.Load(r, protocol.PlacementConfig{}); !l.Accepting {
+			t.Fatalf("a build of 15 seconds closed the host at %v%%", *l.CPUPercent)
+		}
+	}
+	for range 60 {
+		c.t = c.t.Add(3 * time.Second)
+		g.Load(r, protocol.PlacementConfig{MaxCPUPercent: 100})
+	}
+	if l := g.Load(r, protocol.PlacementConfig{MaxCPUPercent: 100}); l.Accepting {
+		t.Errorf("a cap of 100 is never reached: %v%%", *l.CPUPercent)
 	}
 }
 
