@@ -97,6 +97,10 @@ func TestKajiNewWorkspaceRemembersWorktreePerProject(t *testing.T) {
 }
 func TestKajiUsageLimitAutoResumeBanner(t *testing.T) { sessions.UsageLimitAutoResumeBanner(t) }
 
+func TestKajiSkillsFromRepository(t *testing.T) {
+	automation.SkillsFromRepository(t)
+}
+
 func TestKajiPluginRuntimeVisualAcceptance(t *testing.T) { automation.PluginRuntimeVisualAcceptance(t) }
 func TestKajiSavedPromptsVisualAcceptance(t *testing.T)  { automation.SavedPromptsVisualAcceptance(t) }
 func TestKajiSchedulePreRunSilentVisual(t *testing.T)    { automation.SchedulePreRunSilentVisual(t) }

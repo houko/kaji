@@ -4831,6 +4831,44 @@ skillsBundleKeep:
   message: 保留
 skillsBundleFolders:
   message: "安装位置：{folders}"
+skillsRepoTitle:
+  message: "来自仓库的技能"
+skillsRepoPlaceholder:
+  message: "owner/repo 或仓库地址"
+skillsRepoLook:
+  message: "查看技能"
+skillsRepoUpdate:
+  message: "检查更新"
+skillsRepoEdited:
+  message: "已在此主机上修改"
+skillsRepoAt:
+  message: "提交 {commit}，{date}"
+skillsRepoInstall:
+  message: "{count, plural, =0 {安装} other {安装 # 个技能}}"
+skillsRepoCurrent:
+  message: "已安装，没有新的更改"
+skillsRepoChanges:
+  message: "已安装；之后的更改：{files}"
+skillsRepoExecutable:
+  message: "可执行"
+skillsRepoOmitted:
+  message: "未显示：不是文本或内容过长（{size}）"
+skillsRepoRemoveTitle:
+  message: "移除 {name}？"
+skillsRepoRemoveText:
+  message: "主机上的技能文件夹会被删除，其中的修改也会丢失。"
+skillsRepoProblemName:
+  message: "它的名称或其中的文件名无法使用"
+skillsRepoProblemBundled:
+  message: "Kaji 自带同名技能"
+skillsRepoProblemTaken:
+  message: "已安装另一个同名技能"
+skillsRepoProblemEdited:
+  message: "已在此主机上修改；要重新安装，请先移除"
+skillsRepoProblemTwice:
+  message: "仓库中有另一个同名技能"
+skillsRepoProblemTooLarge:
+  message: "文件过多或过大"
 sessionArchivedToast:
   message: "已归档 {title}"
 sessionNothingToArchive:

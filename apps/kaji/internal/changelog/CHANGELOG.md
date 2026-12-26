@@ -15,6 +15,7 @@ Agents you manage are now called sessions.
 - The models you or your organization list for Claude Code's own model menu (`modelPicker`) are offered in Kaji too, after the built-in ones or instead of them.
 - Kaji's own agent gives a model of Ollama a context that holds a whole turn, instead of the 4,096 tokens in which it soon forgot what it was asked.
 - A session that found out something lasting about a project can offer it as a rule for later sessions; it applies only after you review and adopt it.
+- Skills can be installed from a repository, in Settings > Profiles & Skills or with `kaji skill add`: you see every file first, and exactly the commit you saw is installed.
 - `kaji plugin update`, `kaji workspace cleanup run`, `kaji hub status` and `kaji ssh-tunnel` end with an error when their work failed, instead of reporting success.
 - Settings > General > Translate replies shows the reply that ends a turn in the language of the app without a press, when it is written in another one.
 - Press a picture waiting in the message box to draw boxes, arrows and numbered notes on it before you send it.
