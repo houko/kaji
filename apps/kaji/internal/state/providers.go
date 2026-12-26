@@ -643,7 +643,7 @@ func (s *AppState) AddACPPreset(id string, done func(error)) {
 		defer cancel()
 		cfg, err := cl.AddACPCatalogEntry(ctx, id)
 		s.Scope.Post(func() {
-			if err == nil {
+			if err == nil && s.Client() == cl {
 				s.applyDaemonConfigRead(cfg)
 			}
 			done(err)

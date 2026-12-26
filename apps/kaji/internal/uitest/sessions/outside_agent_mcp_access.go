@@ -93,6 +93,8 @@ func OutsideAgentMCPAccess(t *testing.T) {
 	app.Screenshot("outside-agent-mcp-access/after-settings-access")
 
 	app.Press("id:access-revoke-" + p.ID)
+	app.WaitFor("id:access-revoke-ask-go", 3*time.Second)
+	app.Press("id:access-revoke-ask-go")
 	app.WaitForGone("id:access-mcp-client-"+p.ID, 5*time.Second)
 	app.WaitFor("id:access-mcp-connect", 3*time.Second)
 }

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 func BenchmarkInitialASCII(b *testing.B) {
@@ -95,6 +96,28 @@ func BenchmarkPressedStyle(b *testing.B) {
 	}
 }
 
+func BenchmarkSpokenAndPermissionText(b *testing.B) {
+	reqs := []protocol.SessionPermissionRequest{
+		{Command: "go test ./apps/kaji/internal/state/..."},
+		{FilePath: "apps/kaji/internal/ui/workspace/chat_pane.go"},
+		{Description: "Run lint verification"},
+		{Title: "Tool permission"},
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	var sink string
+	for i := range b.N {
+		sink = Spoken("Main workspace", "", "Needs approval", "2m", "")
+		t, _ := permissionText(reqs[i%len(reqs)])
+		if t == "" {
+			b.Fatal("expected text")
+		}
+	}
+	if sink == "" {
+		b.Fatal("unexpected empty")
+	}
+}
+
 func TestPass4PhoneParity(t *testing.T) {
 	// 1. Initial CJK & ASCII fast-path parity.
 	cases := [][2]string{
@@ -127,5 +150,23 @@ func TestPass4PhoneParity(t *testing.T) {
 	}
 	if got := unbroken("-count=1"); got != "-"+joiner+"count="+joiner+"1" {
 		t.Errorf("unbroken flags = %q", got)
+	}
+}
+
+func TestPass6PhoneParity(t *testing.T) {
+	if got := Spoken("", ""); got != "" {
+		t.Errorf("Spoken empty = %q", got)
+	}
+	if got := Spoken("", "Only", ""); got != "Only" {
+		t.Errorf("Spoken single = %q", got)
+	}
+	if got := Spoken("Alice", "", "Running", "2m", ""); got != "Alice, Running, 2m" {
+		t.Errorf("Spoken multi = %q", got)
+	}
+	if text, mono := permissionText(protocol.SessionPermissionRequest{Command: "  ls -la "}); text != "ls -la" || !mono {
+		t.Errorf("permissionText(Command) = (%q, %v)", text, mono)
+	}
+	if text, mono := permissionText(protocol.SessionPermissionRequest{Description: "Allow read"}); text != "Allow read" || mono {
+		t.Errorf("permissionText(Description) = (%q, %v)", text, mono)
 	}
 }

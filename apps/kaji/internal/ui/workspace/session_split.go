@@ -25,6 +25,7 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 	conversation := newSessionConversation(cx, app, sessionID, convState)
 	conversation.reading.follow(cx, "split", func() bool { return app.ActiveNav.Get() == state.NavWorkspace })
 	conversation.followPromptKeys(cx, state.ChatPaneSplit)
+	translateArrivals(cx, conversation, nil)
 	composerFocused := core.NewSignal(cx, false)
 	editor := &core.Ref{}
 	focusJoinedDraft(cx, app, state.ChatPaneSplit, editor, app.SplitDraft.Get)

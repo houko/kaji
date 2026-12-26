@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	// cpuSmoothing is the time constant of the CPU reading: a burst of a few seconds must not turn work away.
-	cpuSmoothing = 10 * time.Second
+	// cpuSmoothing is the time constant of the CPU reading: a burst, such as a short build or test run, must not turn work away.
+	cpuSmoothing = 20 * time.Second
 	// cpuMaxGap is how old the previous CPU reading may be to still count.
 	cpuMaxGap = time.Minute
 	// reopenPercent is how far CPU or memory must fall below its cap before a machine that reached it accepts work again.
@@ -192,7 +192,8 @@ func (g *Gauge) loadLocked(r Reading, cfg protocol.PlacementConfig, now time.Tim
 		if s := v / limit; s > l.Score {
 			l.Score = s
 		}
-		cpu = updateClosed(&g.closedCPU, v >= limit, v <= reopenAt(limit))
+		// A smoothed reading only approaches 100, so it is rounded for a cap of 100 to be reached.
+		cpu = updateClosed(&g.closedCPU, math.Round(v) >= limit, v <= reopenAt(limit))
 	}
 
 	memory := false

@@ -172,4 +172,11 @@ func SessionRecap(t *testing.T) {
 		cfg, err := cl.GetDaemonConfig(ctx)
 		return err == nil && cfg.MetadataGeneration.SkipRecaps
 	})
+	app.Press("id:settings-metadata-titles-follow")
+	app.WaitUntil(5*time.Second, func() bool {
+		cfg, err := cl.GetDaemonConfig(ctx)
+		return err == nil && cfg.MetadataGeneration.TitlesFollow
+	})
+	app.Settle()
+	app.Screenshot("session-recap/titles-follow")
 }

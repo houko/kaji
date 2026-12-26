@@ -483,6 +483,9 @@ func settingsOptions(cx *core.Scope, app *state.AppState, id string, icon func()
 		}
 	})
 	summary := func() string {
+		if !app.ConfigKnown() {
+			return "—"
+		}
 		count := 0
 		for _, enabled := range flags(app.DaemonConfig.Get()) {
 			if enabled {
@@ -519,6 +522,15 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 				}),
+				settingItem(cx, app, "general.translate-replies", motion.FormRow{
+					TitleFunc:  func() string { return locales.SettingsTranslateReplies(cx) },
+					DetailFunc: func() string { return locales.SettingsTranslateRepliesDetail(cx) },
+					Control: motion.Switch{
+						TestID:   "settings-translate-replies",
+						Checked:  app.TranslateReplies.Get,
+						OnChange: func(v bool) { _ = app.TranslateReplies.Set(v) },
+					},
+				}),
 				settingsAtComputer(cx, settingItem(cx, app, "general.enter-to-send", motion.FormRow{
 					TitleFunc: func() string { return locales.SettingsEnterToSend(cx) },
 					DetailFunc: func() string {
@@ -534,7 +546,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 				})),
 			},
 		},
-		motion.FormSection{
+		hostSettings(cx, app, motion.FormSection{
 			// These belong to the active host's daemon, the rest of the page to this app.
 			TitleFunc: func() string {
 				if app.MultiHost() {
@@ -639,7 +651,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						}
 					}),
 			},
-		},
+		}),
 		motion.FormSection{
 			TitleFunc: func() string { return locales.SettingsUpdatesTitle(cx) },
 			Children: []core.Node{
@@ -900,6 +912,14 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 	syncDst := core.NewSignal(cx, "")
 	syncHost := core.NewSignal(cx, "")
 	syncStatus := core.NewSignal(cx, "")
+	removing := core.NewSignal[*settingsQuestion](cx, nil)
+	remove := func(h state.HostEntry) {
+		q := settingsQuestion{Title: locales.HostRemoveTitle(cx, h.Name), Text: locales.HostRemoveText(cx), Action: locales.HostRemove(cx), Go: func() { app.RemoveHost(h.ID) }}
+		if h.Transport == "" && (h.Token != "" || h.HasCredential) {
+			q.Text = locales.HostRemovePairedText(cx)
+		}
+		removing.Set(&q)
+	}
 
 	runDirSync := func(direction string) {
 		cl := app.Client()
@@ -987,10 +1007,11 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 										When: func() bool { return !h.IsLocal },
 										Then: func(cx *core.Scope) core.Node {
 											return motion.IconButton{
+												TestID:    "host-remove-" + h.ID,
 												Icon:      lucide.Trash,
 												Size:      24,
 												LabelFunc: func() string { return locales.HostRemove(cx) },
-												OnPress:   func() { app.RemoveHost(h.ID) },
+												OnPress:   func() { remove(item()) },
 											}
 										},
 									},
@@ -1014,6 +1035,7 @@ func settingsHosts(cx *core.Scope, app *state.AppState) core.Node {
 				})),
 			},
 		},
+		settingsAsk(cx, "host-remove-ask", removing),
 		core.Show{When: func() bool { return runtime.GOOS != "js" }, Then: func(cx *core.Scope) core.Node {
 			return motion.FormSection{Children: []core.Node{core.View{Style: core.Style{Padding: core.All(12)}, Children: []core.Node{
 				core.Show{When: func() bool { return app.ActiveHostID.Get() == "local" }, Then: func(cx *core.Scope) core.Node { return shellkit.TailnetPanel(cx, app, true, nil) }, Else: func(cx *core.Scope) core.Node { return shellkit.TailnetPanel(cx, app, false, nil) }},
@@ -1147,6 +1169,7 @@ func settingsProviders(cx *core.Scope, app *state.AppState) core.Node {
 		},
 	}
 
+	onHostChange(cx, app, func() { editingProv.Set("") })
 	saveBinaryOverride := func() {
 		pid := editingProv.GetUntracked()
 		if app.Client() == nil || pid == "" {
@@ -1474,13 +1497,13 @@ func providerPhoneRow(cx *core.Scope, item func() protocol.ProviderSnapshotEntry
 
 // settingsModels is Settings → Sessions → Models & permissions: the reviewer of tool requests in auto permission mode, the backup models, the turn and cost limits, auto-compact and the model of one-shot metadata generations.
 func settingsModels(cx *core.Scope, app *state.AppState) core.Node {
-	return core.Group{
+	return hostSettings(cx, app,
 		settingsAutoReview(cx, app),
 		settingsBackupModels(cx, app),
 		settingsLimits(cx, app),
 		settingsAutoCompact(cx, app),
 		settingsMetadataGeneration(cx, app),
-	}
+	)
 }
 
 // settingsShortcuts lists every keyboard action with its key under where the key works, and lets the user record a new key, unassign it or reset it (Paseo keyboard/shortcut-override-store.ts).

@@ -106,7 +106,7 @@ func (o daemonOps) ArchiveWorkspace(ctx context.Context, workspaceID string, rem
 	}
 	const askUser = "nothing was archived; ask the user to archive it in Kaji, or archive it without removeWorktree"
 	// What a deletion that broke off left of a worktree looks changed; the next attempt tells that apart itself.
-	if removeWorktree && ws.Kind == protocol.WorkspaceKindWorktree && isDir(ws.Cwd) && !partlyRemoved(ws) && !o.d.worktreeUsedByOtherWorkspace(ws) {
+	if removeWorktree && ws.Kind == protocol.WorkspaceKindWorktree && isDir(ws.Cwd) && !partlyRemoved(ws) && o.d.worktreeMayGo(ws) {
 		switch st := o.d.git.WorktreeCleanupState(ctx, ws.Cwd, ws.BaseBranch); {
 		case !st.Known:
 			return protocol.Workspace{}, fmt.Errorf("git could not tell whether worktree %s has uncommitted changes: %s", filepath.Base(ws.Cwd), askUser)

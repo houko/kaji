@@ -67,8 +67,8 @@ func populateReflectValue(v reflect.Value, seed int) {
 
 func TestPass6FieldByFieldCodecParity_Workspace(t *testing.T) {
 	wt := reflect.TypeFor[protocol.Workspace]()
-	if wt.NumField() != 39 {
-		t.Fatalf("protocol.Workspace has %d fields (expected 39)", wt.NumField())
+	if wt.NumField() != 40 {
+		t.Fatalf("protocol.Workspace has %d fields (expected 40)", wt.NumField())
 	}
 	for i := 0; i < wt.NumField(); i++ {
 		f := wt.Field(i)
