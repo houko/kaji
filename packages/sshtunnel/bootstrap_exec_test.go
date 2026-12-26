@@ -176,10 +176,11 @@ func TestBootstrapReportsAuthFailure(t *testing.T) {
 	}
 }
 
-// versionedKaji is a kaji of version whose daemon commands keep the running version in $HOME/running. A daemon with $HOME/busy does not stop when idle is asked for, and version 0.9.1 does not start.
+// versionedKaji is a kaji of version whose daemon commands keep the running version in $HOME/running. A daemon with $HOME/busy does not stop when idle is asked for, and version 0.9.1 does not start. Unless told not to, it forwards as if the daemon had updated itself to 9.9.9.
 func versionedKaji(version string) string {
 	return `#!/bin/sh
 version=` + version + `
+case "$*" in "version --json" | "daemon start"*) [ "${KAJI_NO_FORWARD:-}" = 1 ] || version=9.9.9 ;; esac
 case "$*" in
   "version --json") echo "{\"version\":\"$version\"}" ;;
   "daemon status --json")

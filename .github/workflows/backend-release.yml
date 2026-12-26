@@ -1,10 +1,8 @@
 name: Publish desktop release
-# release-on-main.yml tags main and starts this workflow on the tag; a tag pushed by hand starts it as well.
+# release-on-main.yml, which is started by hand, tags main and starts this workflow on the tag. A pushed tag does not start it, so a GitHub release made by hand stays as it is. For a tag that exists: `gh workflow run backend-release.yml --ref <tag>`.
 #
 # The repository variable KAJI_DESKTOP_TARGETS lists the desktop apps a release builds: macos_arm64, windows_x64, or both separated by a comma. Without it a release builds only the commands for macOS and Linux and carries over the desktop files of the release before it. The Windows command is built with the Windows app.
 on:
-  push:
-    tags: ['v[0-9]*']
   workflow_dispatch:
 
 permissions:

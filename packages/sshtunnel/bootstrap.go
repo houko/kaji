@@ -168,7 +168,7 @@ const probeScript = `bin="$HOME/.kaji/bin/kaji"
 echo ` + probeUname + `
 uname -sm
 echo ` + probeVersion + `
-[ -x "$bin" ] && "$bin" version --json 2>/dev/null
+[ -x "$bin" ] && KAJI_NO_FORWARD=1 "$bin" version --json 2>/dev/null
 echo
 echo ` + probeSHA + `
 if [ -x "$bin" ]; then

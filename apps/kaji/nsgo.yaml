@@ -1,6 +1,6 @@
 name: Kaji
 id: dev.yldm.kaji
-# MAJOR.MINOR.PATCH.BUILD. A merge to main is released with the next BUILD, counted from 100, without waiting for tests, which is not written back here. Raise one of the others here, with BUILD 0, for a release with its own changelog entry.
+# MAJOR.MINOR.PATCH.BUILD. A release, started by hand with release-on-main.yml, takes the next BUILD, counted from 100, which is not written back here. Raise one of the others here, with BUILD 0, for a release with its own changelog entry.
 version: 0.2.0.0
 
 release:

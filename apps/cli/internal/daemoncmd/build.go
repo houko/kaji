@@ -49,6 +49,24 @@ func (b Build) Differs(other Build) bool {
 	return known(b.Version, other.Version) || known(b.Channel, other.Channel) || known(b.Commit, other.Commit)
 }
 
+// buildLines is the part of `kaji daemon status` that names the builds: one version when the CLI and the daemon agree, and otherwise which is which and why.
+func buildLines(cli, daemon Build, online, remote bool) string {
+	if !online {
+		return fmt.Sprintf("CLI:      %s\n", cli)
+	}
+	if !cli.Differs(daemon) {
+		return fmt.Sprintf("Version:  %s\n", cli)
+	}
+	why := "this CLI and the daemon are different builds"
+	switch {
+	case remote:
+		why = "the CLI of this computer and the daemon of the other host are different builds"
+	case cli.Channel != server.ChannelRelease:
+		why = "this CLI is a development build, which does not follow the version of the daemon"
+	}
+	return fmt.Sprintf("Daemon:   %s\nCLI:      %s\nWarning:  %s\n", daemon, cli, why)
+}
+
 // HomeBuild asks the daemon that serves home for its build. It reports false when none answers.
 func HomeBuild(ctx context.Context, home string) (Build, bool) {
 	inst, ok, err := control.Find(home)
