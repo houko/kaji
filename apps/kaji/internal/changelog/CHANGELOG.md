@@ -99,6 +99,7 @@ Agents you manage are now called sessions.
 - Pages and HTML previews that set no background of their own are readable in the dark theme, as they stand on white like in any browser.
 - A file that could not be uploaded stays with your message, where you can try again or remove it, and the message no longer leaves without it.
 - On phones, a conversation also shows where it stands after a break, a rule it proposes for the project and in your language when it tries again, and "Always allow" can cover one command instead of the whole tool.
+- Sending from a phone includes the word the keyboard is still composing, and quick replies speak the app's language and ask before they replace a draft.
 - A turn that makes the same call 20 times in a row with the same result is stopped instead of running on; `turn_repeat_calls` in the daemon's settings changes the number, and 0 turns it off.
 - "Send later" in the Send menu keeps a message and sends it to the session at the time you choose, even with the app closed; `kaji session later` does the same on the command line.
 - Appearance has a code font for files, diffs, code in replies and terminals, and a wide or full width for conversations; the file editor now also follows the code size.

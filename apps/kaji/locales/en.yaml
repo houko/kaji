@@ -5005,6 +5005,20 @@ composerPasteAsText:
   message: Paste as text
 composerPasteAttached:
   message: "Large paste attached as {name}"
+quickReplies:
+  message: "Quick replies"
+quickReplyContinue:
+  message: "Continue"
+quickReplyGoAhead:
+  message: "OK, go ahead"
+quickReplyCommit:
+  message: "Commit and push"
+quickReplySimpler:
+  message: "Explain that again, simpler"
+quickReplyStop:
+  message: "Stop, don't change anything yet"
+quickReplyThanks:
+  message: "Thanks!"
 composerQuote:
   message: Quote
 composerQuoteAdded:
