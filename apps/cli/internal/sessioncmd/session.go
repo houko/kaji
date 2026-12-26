@@ -76,7 +76,7 @@ func NewRunCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "run [prompt]",
 		Short: "Create a session with a task and wait for it to finish",
-		Long:  "Create a session with a task and wait for it to finish. The exit code is not zero when the turn failed, was stopped or did not finish within --wait-timeout. A session that asks for permission or an answer ends the wait with exit code 0 and the status permission or question. With --on auto the daemon starts the session in a new worktree on the least loaded host that has the project and room for it, see kaji cluster load. --node-selector and --toleration narrow down or widen the hosts it chooses from by their labels and taints. The prompt may be left out when --image or --file gives the session something to look at.",
+		Long:  "Create a session with a task and wait for it to finish. The exit code is not zero when the turn failed, was stopped or did not finish within --wait-timeout. A session that asks for permission or an answer ends the wait with exit code 0 and the status permission or question. With --on auto the daemon starts the session in a new worktree on the least loaded host that has room for it, see kaji cluster load. A host without the project clones it first. --node-selector and --toleration narrow down or widen the hosts it chooses from by their labels and taints. The prompt may be left out when --image or --file gives the session something to look at.",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			prompt := strings.TrimSpace(strings.Join(args, " "))
 			files, err := o.attach.Read()
@@ -190,7 +190,11 @@ func NewRunCmd() *cobra.Command {
 			}
 			defer func() { _ = cl.Close() }()
 
-			rctx, rcancel := context.WithTimeout(ctx, cmdutil.WorktreeTimeout)
+			timeout := cmdutil.WorktreeTimeout
+			if placed {
+				timeout = protocol.PlacedWorktreeTimeout
+			}
+			rctx, rcancel := context.WithTimeout(ctx, timeout)
 			defer rcancel()
 			var ws protocol.Workspace
 			// From inside a session (or a workspace terminal), run creates a subagent in the same workspace unless a workspace is named or a new one is requested.

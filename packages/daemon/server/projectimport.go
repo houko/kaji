@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/daemon/git"
 	"github.com/yldm-ai/kaji/packages/daemon/githubauth"
@@ -260,7 +261,7 @@ func folderName(s string) string {
 	return s
 }
 
-// syncProject has another host import the repository of a project, so that placement can give it the project's work. The host uses its own access: neither the token nor a login in the address goes there.
+// syncProject has another host import the repository of a project ahead of the work that placement gives it.
 func (d *Daemon) syncProject(ctx context.Context, req protocol.ProjectSyncRequest) (protocol.ProjectSyncResponse, error) {
 	var resp protocol.ProjectSyncResponse
 	proj, ok, err := d.store.GetProject(req.ProjectID)
@@ -273,23 +274,35 @@ func (d *Daemon) syncProject(ctx context.Context, req protocol.ProjectSyncReques
 	if d.conn.links.IsLocal(req.HostID) {
 		return resp, errors.New("the project is on this host already: choose another one")
 	}
-	cli, host, err := d.conn.links.Client(req.HostID)
-	if err != nil {
-		return resp, err
+	host, ok := d.conn.links.Resolve(req.HostID)
+	if !ok {
+		return resp, fmt.Errorf("connected host %q not found", req.HostID)
 	}
-	if !cli.ServerInfo().Features.ProjectImport {
-		return resp, fmt.Errorf("Kaji on %s is too old to import a project: update it there first", host.Name)
-	}
-	remote := withoutLogin(d.git.RemoteURL(ctx, proj.Path))
+	remote := d.git.RemoteURL(ctx, proj.Path)
 	if remote == "" {
 		return resp, fmt.Errorf("%s has no remote named origin that %s could clone", proj.Name, host.Name)
 	}
 	resp.Host = protocol.PlacedHost{ID: host.ID, ServerID: host.ServerID, Name: host.Name}
-	resp.ProjectImportResponse, err = cli.ImportProject(ctx, protocol.ProjectImportRequest{Repo: remote})
+	resp.ProjectImportResponse, err = d.importProjectOn(ctx, host.ID, remote)
 	if err != nil {
 		return resp, fmt.Errorf("%s could not import %s: %w", host.Name, proj.Name, err)
 	}
 	return resp, nil
+}
+
+// importProjectOn has a connected host make the repository at remote a project of its own, which clones it unless the host has it. The host uses its own access: a login in the address does not go there.
+func (d *Daemon) importProjectOn(ctx context.Context, hostID, remote string) (protocol.ProjectImportResponse, error) {
+	cli, _, err := d.conn.links.Client(hostID)
+	if err != nil {
+		return protocol.ProjectImportResponse{}, err
+	}
+	if !cli.ServerInfo().Features.ProjectImport {
+		return protocol.ProjectImportResponse{}, errors.New("its Kaji is too old to import a project: update it there first")
+	}
+	// The host ends a clone after GitCloneTimeout and then says so.
+	ctx, cancel := context.WithTimeout(ctx, protocol.GitCloneTimeout+time.Minute)
+	defer cancel()
+	return cli.ImportProject(ctx, protocol.ProjectImportRequest{Repo: withoutLogin(remote)})
 }
 
 // withoutLogin is address without a password, and without a user name unless ssh needs it.

@@ -2,7 +2,12 @@
 
 package daemoncmd
 
-import "os"
+import (
+	"log/slog"
+	"os"
+
+	"github.com/yldm-ai/kaji/packages/daemon/toolpath"
+)
 
 // sessionEnv names the variables that say which session or terminal session a process belongs to.
 var sessionEnv = []string{
@@ -14,6 +19,14 @@ var sessionEnv = []string{
 	"CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "AI_AGENT",
 	// Codex.
 	"CODEX_THREAD_ID", "CODEX_SESSION_ID",
+}
+
+// prepareDaemonEnv makes the environment this process was started with one for a daemon, which passes it on to everything it starts.
+func prepareDaemonEnv() {
+	leaveCallerSession()
+	if err := toolpath.Augment(); err != nil {
+		slog.Warn("complete the PATH of the daemon", "err", err)
+	}
 }
 
 // leaveCallerSession drops the variables of the session or terminal session the daemon was started from. The daemon outlives that session and passes its environment on to every terminal, script and session it starts, which would then take themselves for that session. Everything else, such as API keys, proxies and SSH_AUTH_SOCK, stays.
