@@ -1,7 +1,6 @@
 package state
 
 import (
-	"maps"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -17,19 +16,16 @@ type ReadVisit struct {
 type ReadMarks struct {
 	app   *AppState
 	store *core.Persisted[map[string]int64]
-	marks map[string]int64
+	// marks are what this window changed since it last wrote, and unsaved the keys of those, which marks lacks for a session that is gone: the other windows of the app keep theirs in the same store.
+	marks   map[string]int64
+	unsaved map[string]bool
 	// visits are the last conversations opened, by the place of the window that shows them.
 	visits         map[string]ReadVisit
 	persistPending bool
 }
 
 func newReadMarks(cx *core.Scope, s *AppState) *ReadMarks {
-	m := &ReadMarks{app: s, store: core.NewPersisted(cx, "kaji.readMarks", map[string]int64{}, core.PersistOptions{}), visits: make(map[string]ReadVisit)}
-	m.marks = maps.Clone(core.Untracked(cx, m.store.Get))
-	if m.marks == nil {
-		m.marks = make(map[string]int64)
-	}
-	return m
+	return &ReadMarks{app: s, store: core.NewPersisted(cx, "kaji.readMarks", map[string]int64{}, core.PersistOptions{}), visits: make(map[string]ReadVisit), marks: make(map[string]int64), unsaved: make(map[string]bool)}
 }
 
 func (m *ReadMarks) key(sessionID string) string {
@@ -37,16 +33,23 @@ func (m *ReadMarks) key(sessionID string) string {
 }
 
 // At is the last row of the session's conversation that was read, 0 for one never read.
-func (m *ReadMarks) At(sessionID string) int64 { return m.marks[m.key(sessionID)] }
+func (m *ReadMarks) At(sessionID string) int64 { return m.at(m.key(sessionID)) }
+
+func (m *ReadMarks) at(key string) int64 {
+	if m.unsaved[key] {
+		return m.marks[key]
+	}
+	return m.store.GetUntracked()[key]
+}
 
 // Set remembers that the session's conversation was read as far as row seq.
 func (m *ReadMarks) Set(sessionID string, seq int64) {
 	key := m.key(sessionID)
-	if m.marks[key] == seq {
+	if m.at(key) == seq {
 		return
 	}
 	m.marks[key] = seq
-	m.schedulePersist()
+	m.schedulePersist(key)
 }
 
 // Enter ends the visit place still has of another session's conversation, also when the one it shows now has nothing to read.
@@ -66,17 +69,17 @@ func (m *ReadMarks) Open(place, sessionID string, last int64) ReadVisit {
 	return v
 }
 
-// forget drops the mark of a session that is gone.
-func (m *ReadMarks) forget(sessionID string) {
-	key := m.key(sessionID)
-	if _, ok := m.marks[key]; ok {
+// forget drops the mark of a session that is gone, by its key.
+func (m *ReadMarks) forget(key string) {
+	if m.at(key) != 0 {
 		delete(m.marks, key)
-		m.schedulePersist()
+		m.schedulePersist(key)
 	}
 }
 
 // schedulePersist batches the rows a turn adds into one storage write.
-func (m *ReadMarks) schedulePersist() {
+func (m *ReadMarks) schedulePersist(key string) {
+	m.unsaved[key] = true
 	if m.persistPending {
 		return
 	}
@@ -84,7 +87,10 @@ func (m *ReadMarks) schedulePersist() {
 	time.AfterFunc(draftPersistDelay, func() {
 		m.app.Scope.Post(func() {
 			m.persistPending = false
-			_ = m.store.Set(maps.Clone(m.marks))
+			if err := m.store.Update(func(stored map[string]int64) map[string]int64 { return withChanges(stored, m.marks, m.unsaved) }); err == nil {
+				clear(m.marks)
+				clear(m.unsaved)
+			}
 		})
 	})
 }
