@@ -133,7 +133,7 @@ kaji daemon config set placement.labels gpu=yes,zone=home   # on the host; os an
 kaji daemon config set placement.taints ci,team=web         # an empty value removes them
 kaji run --on auto --node-selector gpu=yes "Train the model"
 kaji run --on auto --toleration ci "Run the slow tests"
-kaji cluster load                                           # load, labels and taints of every host
+kaji cluster load                                           # load and free slots of every host, and why the next one is next
 ```
 
 - A host gets work only if it has every label the work selects, with the same value, and if the work tolerates each of its taints. `--toleration team` accepts the taint `team` with any value, and `--toleration '*'` accepts every taint.

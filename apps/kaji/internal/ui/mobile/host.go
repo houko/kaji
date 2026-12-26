@@ -169,7 +169,7 @@ func hostTasks(cx *core.Scope, node func() state.Node) core.Node {
 			return hostFact{TestID: id, Icon: icon, Text: func() string { return label(cx) }, Value: value}
 		}
 		return core.Group{phone.CardTitle(cx, func() string { return locales.PhHostTasks(cx) }), phone.Card(cx, "host-tasks",
-			hostFact{TestID: "host-tasks-state", Icon: lucide.Route, Text: words},
+			hostFact{TestID: "host-tasks-state", Icon: lucide.Route, Text: words, Value: func() string { return hostview.FreeSlots(cx, load()) }},
 			core.Show{When: func() bool { _, ok := placementLoad(node()); return ok }, Then: func(cx *core.Scope) core.Node {
 				return core.Group{
 					core.View{Style: core.Style{Padding: core.Symmetric(12, phone.Inset)}, Children: []core.Node{phone.Meter{

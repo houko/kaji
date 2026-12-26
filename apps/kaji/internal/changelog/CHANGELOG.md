@@ -13,6 +13,7 @@ Agents you manage are now called sessions.
 - Text selected in a terminal can be quoted in your message, from the terminal's menu or with the Quote button.
 - Each cloud provider has its own daily budget, 30 USD unless you change it, which `kaji cloud list` shows; Google Cloud nodes now show their price for small shared-core machines too, start in Tokyo by default and can use images of your own.
 - On Linux, Kaji now also keeps a server without a desktop from going to sleep by itself when you reach it over SSH, and it no longer claims to keep the computer awake when the system refused or a desktop can still put it to sleep.
+- Automatic placement goes to the least loaded computer that can take the work and says in one line why, a used-up GitHub API quota no longer keeps a computer from cloning the project, and the app shows how many more sessions fit on each computer now, whatever else keeps it busy.
 - Automatic placement and swarms also use connected computers that do not have the project yet: the computer clones it first, with its own access to the repository.
 - A daemon that runs as a service finds agents installed in `~/.local/bin`, `~/.opencode/bin`, Homebrew and similar folders instead of showing them as not installed.
 - In the remote desktop on a phone, a button gives the window in front on your Mac the shape of the phone's screen and shows it alone, large enough to read; it gets its place back afterwards.

@@ -4,6 +4,7 @@ package git
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -138,6 +139,32 @@ func TestCloneUsesTheAccountGHIsSignedInTo(t *testing.T) {
 				t.Fatalf("the clone is private to the daemon: %v, %v", info.Mode(), err)
 			}
 		})
+	}
+}
+
+// gh asks GitHub's API before it clones, and git does not need to.
+func TestCloneGoesOnWithoutAPIQuota(t *testing.T) {
+	b := newCloneBench(t)
+	b.script("gh", `if [ "$1 $2" = "auth token" ]; then echo gho_secret; exit 0; fi
+echo "gh $*" >>"$CALLS"
+mkdir -p "$4"; echo part >"$4/part"
+echo "GraphQL: API rate limit already exceeded for user ID 1." >&2; exit 1`)
+	b.git(`"$REAL_GIT" config --get-all credential.https://github.com.helper >"$CALLS.helpers"`)
+	b.wantClone(b.clone("acme/rocket"))
+	if got := b.calls(); !strings.HasPrefix(got, "gh ") || !strings.Contains(got, "\ngit clone ") || strings.Count(got, "\n") != 2 {
+		t.Fatalf("cloned with %q, want gh and then git", got)
+	}
+	if helpers, _ := os.ReadFile(b.log + ".helpers"); string(helpers) != "\n!gh auth git-credential\n" {
+		t.Fatalf("git signs in with %q, want gh alone", helpers)
+	}
+	// Another failure of gh is not tried again.
+	if err := errors.Join(os.RemoveAll(filepath.Join(b.parent, "rocket")), os.Remove(b.log)); err != nil {
+		t.Fatal(err)
+	}
+	b.script("gh", `if [ "$1 $2" = "auth token" ]; then echo gho_secret; exit 0; fi
+echo "gh $*" >>"$CALLS"; echo "something else" >&2; exit 1`)
+	if _, err := b.clone("acme/rocket"); err == nil || strings.Contains(b.calls(), "git clone") {
+		t.Fatalf("error = %v after %q", err, b.calls())
 	}
 }
 

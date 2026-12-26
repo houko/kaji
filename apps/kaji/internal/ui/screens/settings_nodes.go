@@ -151,6 +151,7 @@ func nodePlacement(cx *core.Scope, id string, item func() state.Node) core.Node 
 			theme.Icon(lucide.Route, 13, tone),
 			core.Text{TestID: id + "-state", ContentFunc: func() string { return hostview.PlacementWords(cx, place()) }, MaxLines: 2, Style: core.Style{FontSize: 12, LineHeight: 16, FontWeight: ui.Medium, FlexShrink: core.Shrink(1), MinWidth: core.Pt(0)}, StyleFunc: theme.Colored(tone)},
 		}},
+		count(lucide.CirclePlus, func(l protocol.HostLoad) string { return hostview.FreeSlots(cx, l) }),
 		count(lucide.Gauge, func(l protocol.HostLoad) string { return locales.PlacementUsed(cx, hostview.Percent(100*l.Score)) }),
 		count(lucide.Bot, func(l protocol.HostLoad) string {
 			return locales.PlacementSessions(cx, strconv.Itoa(l.Running+l.Reserved), strconv.Itoa(l.Caps.MaxSessions))

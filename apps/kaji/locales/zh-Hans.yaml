@@ -9059,6 +9059,8 @@ placementUsed:
   message: "已用上限的 {percent}"
 placementSessions:
   message: "会话 {running}/{max}"
+placementSlots:
+  message: "还可运行 {count} 个"
 placementQueued:
   message: "{count} 个排队中"
 placementOutdated:

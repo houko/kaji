@@ -47,6 +47,7 @@ b { font-weight: 600; }
 .figure .of { color: var(--faint); font-size: 15px; white-space: nowrap; }
 .foot { display: flex; align-items: center; gap: 6px; min-height: 20px; color: var(--muted); font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; }
 .names { min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.foot.why { overflow-wrap: anywhere; }
 .stat.slots b { color: var(--ok); }
 .stat.slots.none b { color: var(--waiting); }
 .stat.attention.some b { color: var(--waiting); }

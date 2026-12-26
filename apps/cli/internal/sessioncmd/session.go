@@ -271,6 +271,9 @@ func NewRunCmd() *cobra.Command {
 					label += " (" + ws.Branch + ")"
 				}
 				fmt.Fprintf(os.Stderr, "Created workspace %s - %s%s\n", ws.ID, label, where)
+				if resp.PlacedBecause != "" {
+					fmt.Fprintln(os.Stderr, "Placed there because:", resp.PlacedBecause)
+				}
 				cmdutil.NoteOtherBranch(wsReq, ws)
 				cmdutil.WarnUntrusted(ws)
 			}
