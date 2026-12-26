@@ -135,7 +135,7 @@ func TestControlCenterMergesDaemons(t *testing.T) {
 		t.Fatalf("status = %+v", st)
 	}
 	for _, h := range st.Hosts {
-		if !h.Online || h.Error != "" || len(h.Sessions) != 1 || h.Sessions[0].State != protocol.ControlStateDone {
+		if !h.Online || h.Error != "" || len(h.Sessions) != 1 || h.Sessions[0].State != protocol.HookStateDone {
 			t.Fatalf("host = %+v, want one idle session", h)
 		}
 	}
@@ -195,8 +195,8 @@ func TestControlCenterReconcilesRestartedDaemon(t *testing.T) {
 	}
 	c, cli := d.control, &client.Client{}
 	h := &controlHost{id: "h", serverID: "srv-h", name: "h", cli: cli, epoch: "one", seq: 9}
-	h.setSessions([]protocol.ControlSession{se("done", "running"), se("same", "running"), se("gone", "idle")})
-	c.watching(h, cli, protocol.ControlWatchResponse{Epoch: "two", Sequence: 2, Sessions: []protocol.ControlSession{se("done", "idle"), se("same", "running"), se("asks", "needs_input"), se("broke", "failed")}})
+	h.setSessions([]protocol.ControlSession{se("done", "running"), se("same", "running"), se("gone", "done")})
+	c.watching(h, cli, protocol.ControlWatchResponse{Epoch: "two", Sequence: 2, Sessions: []protocol.ControlSession{se("done", "done"), se("same", "running"), se("asks", "needs_input"), se("broke", "failed")}})
 	// An event of the old run and one already in the state are left out, and so is one only the center may send.
 	c.mu.Lock()
 	for _, ce := range []protocol.ControlEvent{{Epoch: "one", Sequence: 10}, {Epoch: "two", Sequence: 2}, {Epoch: "two", Sequence: 3}} {

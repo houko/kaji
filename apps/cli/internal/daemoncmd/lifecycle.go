@@ -681,7 +681,7 @@ func newDaemonDiagnosticsCmd() *cobra.Command {
 }
 
 func newDaemonConfigCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "config", Short: "Read or edit config.yaml with dotted keys (e.g. keep_awake, swarm_max_tasks, swarm_max_workers, swarm_max_cost_usd, swarm_max_minutes, providers.claude.enabled)"}
+	cmd := &cobra.Command{Use: "config", Short: "Read or edit config.yaml with dotted keys (e.g. keep_awake, archive_finished_after, swarm_max_tasks, swarm_max_workers, swarm_max_cost_usd, swarm_max_minutes, providers.claude.enabled)"}
 	getCmd := &cobra.Command{
 		Use:   "get [path]",
 		Short: "Print a config value, or the whole config",

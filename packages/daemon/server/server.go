@@ -230,7 +230,9 @@ type Daemon struct {
 	worktreeOwnersMu sync.Mutex
 	// cleanup runs the workspace cleanup rules daily and remembers measured worktree sizes.
 	cleanup workspaceCleanup
-	moves   sessionMoves
+	// stopSessionArchive ends the job that archives finished sessions.
+	stopSessionArchive func()
+	moves              sessionMoves
 	// stopDatabaseCopies ends the daily copies of the database.
 	stopDatabaseCopies func()
 	// searchBackfill indexes timelines older than the session search index.
@@ -641,6 +643,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.reviews.Start()
 	d.recoverShipState()
 	d.scheduleWorkspaceCleanup()
+	d.stopSessionArchive = d.startSessionArchive()
 	d.startSearchBackfill()
 	d.stopDatabaseCopies = startDatabaseCopies(cfgMgr.HomeDir())
 
@@ -902,6 +905,9 @@ func (d *Daemon) Close() {
 		d.bots.Close()
 	}
 	d.stopWorkspaceCleanup()
+	if d.stopSessionArchive != nil {
+		d.stopSessionArchive()
+	}
 	d.stopSearchBackfill()
 	if d.stopDatabaseCopies != nil {
 		d.stopDatabaseCopies()
@@ -3222,13 +3228,6 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 
 	// --- Daemon Config & Pairing ---
 	case protocol.MsgDaemonStatusReq:
-		activeSessions := d.sessions.List("", false)
-		runningSessions := 0
-		for i := range activeSessions {
-			if activeSessions[i].Status == protocol.SessionStatusRunning || activeSessions[i].Status == protocol.SessionStatusInitializing {
-				runningSessions++
-			}
-		}
 		status := daemonStatusResponse{
 			ServerID:        d.cfgMgr.ServerID(),
 			Version:         Version,
@@ -3237,8 +3236,8 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			ListenAddr:      d.listenAddr,
 			HomeDir:         d.cfgMgr.HomeDir(),
 			UptimeSec:       int(time.Since(d.startedAt).Seconds()),
-			Sessions:        len(activeSessions),
-			RunningSessions: runningSessions,
+			Sessions:        d.activeSessionCount(),
+			RunningSessions: d.runningSessionCount(),
 			Terminals:       len(d.terminals.List("")),
 			PID:             os.Getpid(),
 			StartedAt:       d.startedAt,
@@ -3262,9 +3261,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgDaemonConfigGetResp, sm.RequestID, d.clientConfig(d.cfgMgr.Config()), nil)
 
 	case protocol.MsgDaemonConfigSetReq:
-		// A client that predates auto_update, placement, projects, proxy, worktrees, turn_repeat_calls, turn_retries or backup_models sends the config without it, which must not change it.
+		// A client that predates auto_update, placement, projects, proxy, worktrees, turn_repeat_calls, turn_retries, backup_models or archive_finished_after sends the config without it, which must not change it.
 		current := d.cfgMgr.Config()
-		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels)}
+		next := protocol.DaemonConfig{AutoUpdate: current.AutoUpdate, Projects: current.Projects, Proxy: current.Proxy, Worktrees: current.Worktrees, TurnRepeatCalls: current.TurnRepeatCalls, TurnRetries: current.TurnRetries, BackupModels: slices.Clone(current.BackupModels), ArchiveFinishedAfter: current.ArchiveFinishedAfter}
 		err := json.Unmarshal(sm.Data, &next)
 		if err == nil {
 			next.Placement, err = placementFromClient(sm.Data, current.Placement)

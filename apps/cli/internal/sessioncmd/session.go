@@ -3,6 +3,7 @@
 package sessioncmd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -445,7 +446,7 @@ type sessionListOptions struct {
 	cwd         string
 }
 
-// filterSessions applies Paseo's `ls` scoping: without -g/-a only sessions in active (non-archived) workspaces, without -a no archived sessions, then label/thinking/status/cwd filters, sorted running → idle → others and newest first.
+// filterSessions applies Paseo's `ls` scoping: without -g/-a only sessions in active (non-archived) workspaces, without -a no archived sessions, then label/thinking/status/cwd filters, sorted by state as in sessionStates and newest first.
 func filterSessions(list []protocol.SessionSnapshot, activeWorkspaces map[string]bool, o sessionListOptions, labelFilter map[string]string) []protocol.SessionSnapshot {
 	var out []protocol.SessionSnapshot
 	for _, a := range list {
@@ -475,18 +476,8 @@ func filterSessions(list []protocol.SessionSnapshot, activeWorkspaces map[string
 			out = append(out, a)
 		}
 	}
-	order := map[protocol.SessionStatus]int{protocol.SessionStatusRunning: 0, protocol.SessionStatusIdle: 1}
-	rank := func(s protocol.SessionStatus) int {
-		if r, ok := order[s]; ok {
-			return r
-		}
-		return 2
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if ri, rj := rank(out[i].Status), rank(out[j].Status); ri != rj {
-			return ri < rj
-		}
-		return out[i].CreatedAt.After(out[j].CreatedAt)
+	slices.SortStableFunc(out, func(a, b protocol.SessionSnapshot) int {
+		return cmp.Or(cmp.Compare(slices.Index(sessionStates, sessionState(a)), slices.Index(sessionStates, sessionState(b))), b.CreatedAt.Compare(a.CreatedAt))
 	})
 	return out
 }
@@ -504,7 +495,7 @@ func isSameOrDescendant(root, path string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// listSessions returns the sessions the options ask for, each with its Activity filled in as protocol.SessionActivity reads it, so structured output says waiting and idle too.
+// listSessions returns the sessions the options ask for, each with its Activity filled in as protocol.SessionActivity reads it, so structured output says it for every session.
 func listSessions(ctx context.Context, cl *client.Client, o sessionListOptions, labelFilter map[string]string) ([]protocol.SessionSnapshot, error) {
 	list, err := cl.ListSessions(ctx, "", true)
 	if err != nil {
@@ -530,15 +521,25 @@ func listSessions(ctx context.Context, cl *client.Client, o sessionListOptions, 
 	return sessions, nil
 }
 
+// listedSession is a session as kaji ls prints it with --json.
+type listedSession struct {
+	protocol.SessionSnapshot
+	State string `json:"state"`
+}
+
 func printSessionList(sessions []protocol.SessionSnapshot, all bool) {
-	cmdutil.PrintOutput(sessions, func() {
+	listed := make([]listedSession, 0, len(sessions))
+	for _, a := range sessions {
+		listed = append(listed, listedSession{a, sessionState(a)})
+	}
+	cmdutil.PrintOutput(listed, func() {
 		if len(sessions) == 0 {
 			fmt.Println("No sessions found.")
 			return
 		}
 		rows := make([][]string, 0, len(sessions))
 		for _, a := range sessions {
-			row := []string{a.ID, sessionState(a), activityLabels[a.Activity], a.Provider, cmdutil.OrDash(a.Model), cmdutil.OrDash(a.Title), cmdutil.OrDash(cmdutil.FirstNonEmpty(turnElapsed(a), waitingLabel(a.WaitingOn)))}
+			row := []string{a.ID, stateLabel(a), cmdutil.OrDash(activityLabels[a.Activity]), a.Provider, cmdutil.OrDash(a.Model), cmdutil.OrDash(a.Title), cmdutil.OrDash(cmdutil.FirstNonEmpty(turnElapsed(a), waitingLabel(a.WaitingOn)))}
 			if all {
 				row = append(row, strconv.FormatBool(a.Archived))
 			}
@@ -567,6 +568,9 @@ func NewListSessionsCmd(name string) *cobra.Command {
 			labelFilter, err := parseKeyValues("--label", o.labels)
 			if err != nil {
 				return err
+			}
+			if o.status != "" && !slices.Contains(sessionStates, o.status) {
+				return fmt.Errorf("--status must be one of %s", strings.Join(sessionStates, ", "))
 			}
 			if o.cwd != "" {
 				if o.cwd, err = cmdutil.WorkingDir(o.cwd); err != nil {
@@ -602,7 +606,7 @@ func NewListSessionsCmd(name string) *cobra.Command {
 	cmd.Flags().BoolVarP(&o.global, "global", "g", false, "Include sessions outside active workspaces")
 	cmd.Flags().StringArrayVar(&o.labels, "label", nil, "Filter by label key=value (repeatable)")
 	cmd.Flags().StringVar(&o.thinking, "thinking", "", "Filter by thinking option ID")
-	cmd.Flags().StringVar(&o.status, "status", "", "Filter by status (running, idle, waiting, error, ...); an idle session that still waits for others counts as waiting")
+	cmd.Flags().StringVar(&o.status, "status", "", "Filter by status: "+strings.Join(sessionStates, ", "))
 	cmd.Flags().StringVar(&o.cwd, "cwd", "", "Only sessions in this directory or below")
 	return cmd
 }
@@ -618,7 +622,7 @@ type WaitResult struct {
 // failure is the error a command ends with when the wait did not end with the session's answer; a session that asks for something has not failed.
 func (r WaitResult) failure() error {
 	switch r.Status {
-	case "idle", "permission", "question":
+	case "done", "permission", "question":
 		return nil
 	case "error":
 		return fmt.Errorf("the session's turn failed: %s", r.Message)
@@ -632,7 +636,7 @@ func describeWait(out waitOutcome, sessionID string, timeout time.Duration) Wait
 	sessionID += cmdutil.OnArg()
 	switch out.Status {
 	case "completed":
-		r.Status = "idle"
+		r.Status = "done"
 		r.Message = out.LastMessage
 	case "timeout":
 		if on := waitingLabel(out.Session.WaitingOn); on != "" {
@@ -675,7 +679,7 @@ func finishWait(r WaitResult) error {
 		return failure
 	}
 	cmdutil.PrintOutput(r, func() {
-		if r.Status == "idle" {
+		if r.Status == "done" {
 			fmt.Println(r.Message)
 			return
 		}
@@ -877,8 +881,8 @@ func NewWaitCmd() *cobra.Command {
 	var timeoutFlag string
 	cmd := &cobra.Command{
 		Use:   "wait <session-id>",
-		Short: "Wait for a session to become idle",
-		Long:  "Wait for a session to become idle and print its answer. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout.",
+		Short: "Wait for a session to finish",
+		Long:  "Wait for a session to finish and print its answer. The exit code is not zero when the turn failed, was stopped or did not finish within --timeout.",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			timeout, err := cmdutil.ParseDurationFlag("--timeout", timeoutFlag)
@@ -1092,6 +1096,8 @@ type sessionInspect struct {
 	Thinking           string                              `json:"thinking"`
 	Mode               string                              `json:"mode"`
 	Status             string                              `json:"status"`
+	State              string                              `json:"state"`
+	Finish             *protocol.SessionFinish             `json:"finish,omitempty"`
 	Archived           bool                                `json:"archived"`
 	Cwd                string                              `json:"cwd"`
 	WorkspaceID        string                              `json:"workspaceId,omitempty"`
@@ -1213,7 +1219,7 @@ func NewInspectCmd() *cobra.Command {
 			}
 			info := sessionInspect{
 				ID: a.ID, Title: a.Title, Provider: a.Provider, Model: cmdutil.OrDash(a.Model),
-				Thinking: a.ThinkingOption, Mode: a.Mode, Status: string(a.Status), Archived: a.Archived,
+				Thinking: a.ThinkingOption, Mode: a.Mode, Status: string(a.Status), State: sessionState(a), Finish: a.Finish, Archived: a.Archived,
 				Cwd: a.Cwd, WorkspaceID: a.WorkspaceID, ParentSessionID: a.ParentSessionID, Labels: a.Labels,
 				LastError: a.LastError, Usage: a.Usage, PendingPermissions: a.PendingPermissions,
 				QueuedMessages: len(a.QueuedMessages), Persistence: a.Persistence,
@@ -1245,7 +1251,7 @@ func NewInspectCmd() *cobra.Command {
 				rows := [][]string{
 					{"Id", info.ID}, {"Name", cmdutil.OrDash(info.Title)}, {"Provider", info.Provider},
 					{"Model", info.Model}, {"Thinking", info.Thinking}, {"Mode", info.Mode},
-					{"Status", sessionState(a)}, {"Activity", activityLabels[info.Activity]}, {"Archived", strconv.FormatBool(info.Archived)},
+					{"Status", stateLabel(a)}, {"Activity", cmdutil.OrDash(activityLabels[info.Activity])}, {"Archived", strconv.FormatBool(info.Archived)},
 					{"Cwd", info.Cwd}, {"Workspace", cmdutil.OrDash(info.WorkspaceID)}, {"Parent", cmdutil.OrDash(info.ParentSessionID)},
 				}
 				for _, row := range [][]string{

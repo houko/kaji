@@ -256,6 +256,8 @@ Agents you manage are now called sessions.
 - A bot in Slack answers a message once, and people who may not ask it no longer make Slack stop its events.
 - Notes that several bots write to a memory at the same moment are all kept, and importing a bot keeps notes of the same name and notes with names in any script.
 - The version of an agent is no longer replaced by a warning that its program prints, and its updates are found again.
+- Lists of sessions say whether one is done, waits for an answer or waits for you to go on, and finished sessions no longer count as active.
+- Sessions that have been done for a day are archived by themselves and stay searchable; one with changes that are not committed, pushed or merged stays and says why, and `kaji daemon config set archive_finished_after off` switches this off.
 - Settings > Appearance > Interface size takes effect, on phones and tablets too: 13 to 16 points scale the text of every window at once, on top of the text size of your system, while the file editor, terminals and a computer's diffs keep the Code size.
 
 ## 0.1.1 - 2026-12-25
