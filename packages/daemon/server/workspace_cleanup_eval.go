@@ -38,6 +38,8 @@ type cleanupInput struct {
 type cleanupMode struct {
 	manual bool
 	force  bool
+	// merged is the moment a pull request turned out to be merged: the work that just ended there is what the rule waits for, so it does not count as recent activity.
+	merged bool
 }
 
 type cleanupVerdict struct {
@@ -72,7 +74,7 @@ func evaluateCleanup(in cleanupInput, rules protocol.WorkspaceCleanupRules, sour
 	keep := func(cause protocol.WorkspaceCleanupKeepCause) cleanupVerdict {
 		return cleanupVerdict{action: protocol.CleanupKeep, reason: v.reason, keep: cause}
 	}
-	if !mode.manual && now.Sub(in.lastActivity) < cleanupGrace {
+	if !mode.manual && !mode.merged && now.Sub(in.lastActivity) < cleanupGrace {
 		return keep(protocol.KeepRecentlyActive)
 	}
 	switch {

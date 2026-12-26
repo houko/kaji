@@ -19,10 +19,10 @@ Without the wait the call came too early. The copies were still queued for the G
 
 ## Consequences
 
-- 3.2 GB of graphics memory, which are the textures. The models hold 506 million pixels, 356 million of them in 20 pieces of furniture with one picture of 3072 and two of 2048 pixels each.
+- 3.2 GB of graphics memory, which are the textures. The models hold 506 million pixels, 356 million of them in 20 pieces of furniture with one picture of 3072 and two of 2048 pixels each. A later `kaji-assets/runtime` brings that furniture down to one picture of 1536 and two of 1024 pixels, 89 million in all, which takes the graphics memory to 2.5 GB. The characters stay at 4096 pixels, because their painted faces blur below that (`TestSkinnedInstances`).
 - 620 MB of decoded pictures, which the scene's assets keep so that another floor opens without decoding them again.
 - The highest point during the loading is as before.
 
 ## Verification
 
-Measured in a macOS window on Apple silicon with `footprint` and `runtime.MemStats`, 40 seconds after the start: 10 GB before, 6.1 GB after; Go memory 5978 MB before, 2043 MB after. There is no automatic test, because the headless tests have no GPU.
+Measured in a macOS window on Apple silicon with `footprint` and `runtime.MemStats`, 40 seconds after the start: 10 GB before, 6.1 GB after; Go memory 5978 MB before, 2043 MB after. With the smaller furniture textures the footprint is 5.3 GB, and each piece rendered alone at 720 pixels looks the same. There is no automatic test, because the headless tests have no GPU.

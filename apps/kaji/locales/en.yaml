@@ -1513,6 +1513,8 @@ paletteSnooze:
   message: "Snooze…"
 paletteNothingToRewind:
   message: "No prompt to rewind to"
+chatMessageGone:
+  message: "This message is no longer in the conversation"
 chatNothingToExport:
   message: "No conversation to export"
 composerFreshConversation:

@@ -1,19 +1,20 @@
 # Installs a kaji build beside the others of a host's Kaji home and runs it, streamed over `ssh <host> bash -s -- <args>`. The running daemon is left to that build.
-# Arguments: <name> <size> <sha256> <source> <kaji arguments...>
+# Arguments: <name> <size> <sha256> <source> <home> <kaji arguments...>
 #   source "stdin":     the binary follows this script on stdin.
 #   source "url":       a line with the address to download the binary from follows this script on stdin. It is a line and not an argument because it may be signed, and other users of the host can see arguments.
 #   source "installed": it was delivered before; prints MISSING when it is not there or differs.
+#   home:               the Kaji home to install to and to run the build for; empty for the default one.
 # Prints "ERROR <code> <detail>" when it cannot install the build, and otherwise what the build prints.
 # Everything runs inside main, which bash parses in full before it reads the streamed binary.
 set -u
 umask 077
 
 main() {
-	name=$1 size=$2 want=$3 source=$4
-	shift 4
+	name=$1 size=$2 want=$3 source=$4 home=$5
+	shift 5
 	# The daemon of this host is meant, whichever one the user's shell points kaji at.
 	unset KAJI_HOST
-	home="${KAJI_HOME:-$HOME/.kaji}"
+	home="${home:-${KAJI_HOME:-$HOME/.kaji}}"
 	builds="$home/daemon-builds"
 	dir="$builds/versions/$name"
 	bin="$dir/kaji-cli"
