@@ -27,6 +27,12 @@ func TestMain(m *testing.M) {
 	if os.Getenv(clusterHelperEnv) == "1" && len(os.Args) > 2 {
 		os.Exit(runClusterHelper(os.Args[1:]))
 	}
+	if filepath.Base(os.Args[0]) == "launchctl" && len(os.Args) > 1 {
+		os.Exit(runFakeLaunchctl(os.Args[1:]))
+	}
+	if os.Getenv(launchdDirEnv) != "" && len(os.Args) > 2 && os.Args[1] == "daemon" && os.Args[2] == "start" {
+		os.Exit(runDaemonStartHelper(os.Args[3:]))
+	}
 	if os.Getenv(swapHelperEnv) == "1" && len(os.Args) > 2 && os.Args[1] == "daemon" && os.Args[2] == "run" {
 		os.Exit(runSwapHelperDaemon(os.Args[3:]))
 	}
@@ -49,6 +55,9 @@ func runSwapHelperDaemon(args []string) int {
 	serviceManaged := fs.Bool("service-managed", false, "")
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	if session := os.Getenv(launchdSessionEnv); session != "" {
+		_ = os.WriteFile(filepath.Join(*home, "started-in"), []byte(session+"|"+os.Getenv("SSH_AUTH_SOCK")+"|"+os.Getenv("SHOP_NAME")), 0o600)
 	}
 	intents := make(chan server.LifecycleIntent, 1)
 	d, err := server.Start(server.Options{

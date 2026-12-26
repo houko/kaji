@@ -5,6 +5,7 @@
 Agents you manage are now called sessions.
 
 - Computers can carry labels and taints that decide which automatic work they get, swarm tasks can ask for CPU, memory and priority, failed swarm workers try again by themselves, `kaji swarm status` and `kaji swarm events` show what happens, and workspace cleanup can remove the worktrees of finished workers.
+- Add project > GitHub signs a computer in to GitHub, lists and searches your repositories and imports one into a folder that Kaji chooses; `kaji project import`, `repos` and `github login` do the same on the command line, and `kaji project sync` brings a project to another connected computer.
 - Settings > Models & permissions > Backup models lists models that go on with a turn when its own model stops, such as with a used-up quota or a refused login, and the conversation says which one took over and why.
 - MCP servers can be set once for all sessions, or for those of one project, whatever their agent: Settings > MCP servers, a project's settings and `kaji mcp` add, test and switch them.
 - When you open a session that was quiet for five minutes, one or two sentences say where it stands; Settings > Models switches this off, and `kaji session inspect` shows it too.
@@ -17,27 +18,34 @@ Agents you manage are now called sessions.
 - What you open and manage is now called a session instead of an agent, in the app and on the command line, where `kaji session` replaces `kaji agent`.
 - This version cannot open the data of earlier versions: start with a new Kaji folder and pair your devices again.
 - Update the desktop app, the command line, remote computers and the phone together, since they cannot connect to earlier versions.
+- `kaji open` on a folder that is already open goes back to its workspace instead of adding another one.
 - Pictures you attach show as thumbnails in the composer as well, and open in full.
 - Workspaces at work keep their places in the sidebar and on Home: the one that started last is on top.
 - Turning off "Press Enter to send" in Settings takes effect: Return starts a new line in every composer of the desktop app, and Command+Return or Ctrl+Return sends.
 - Command+Return and Ctrl+Return deny an open permission request with the text as the reason, like Return, instead of sending the text as a message.
 - After the daemon updates itself, the installed `kaji` command runs as the same version, and `kaji daemon status` shows one version instead of two.
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
+- The `/status` page charts the last half hour of each computer, says with numbers why one gets no automatic tasks, and can be filtered, sorted and searched in light and dark, on a phone too.
+- A computer with a CPU or memory limit of 10% or less takes automatic tasks again after it once reached that limit.
 - Editing a queued message puts it ahead of what you have already typed.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
 - A turn you stop says after how long it was stopped, and one cut off because Kaji quit unexpectedly says so instead of seeming to run on.
 - While an agent works, the composer says that Return queues your message and which key steers the turn instead, and the thinking level shows beside the model.
 - Opening a workspace from the sidebar shows the model its agent runs in the composer, not the one used last.
+- A conversation with very long turns opens instead of losing the connection again and again, and a jump to an earlier message reaches it however far back it is.
 - A message sent into a running turn that was not read there no longer stays in the chat twice when the app was away meanwhile.
 - A command's long output keeps its end, where the failures are, and the output of a running command shows its last line.
 - The file list, and a conversation on a phone, open the changes of the workspace even when only pictures or other files without lines changed.
 - When a new workspace is ready while you already fill in the next one, your text stays, and a notice opens the finished one.
 - The open workspace keeps its state in the sidebar, selected workspaces carry a check, and a project is titled as you named it.
 - A step that worked says nothing more, a failed one stands out with its reason, and folded steps say how many failed.
+- A long turn that fills the context or loses its model goes on by itself like a short one, and a large picture of an earlier message can be marked up again.
 - Adding an SSH host keeps the dialog open until the host is connected, says why it is not, and installs Kaji there when it is missing.
+- On a Mac you reach over SSH, agents find the login they keep in the keychain, as long as somebody is logged in at that Mac.
 - Workspace cleanup recognises work that was squash or rebase merged, and removes its worktree and branch instead of keeping them for review.
 - A worktree that holds another repository with changes or commits that are nowhere else is no longer removed without asking, also when that repository lies in an ignored folder.
 - The "Orbit arcade" model can be built with newer versions of Kiln too.
+- In a workspace on a plain folder you choose which of its git repositories Changes, Git and the header work with, and each action stays in the repository it was started in.
 - The new Deploy tab deploys a workspace to Kubernetes, Fly.io, Railway or your own Docker server, and shows every change before it is made.
 - Sessions that start at the same moment no longer fail because git was still adding the worktree of another one.
 - Token counts now cover every request of a turn and list cached input on its own, so the token budgets of goals and child sessions count what the agent really used; budgets of Codex sessions run out sooner than before.
@@ -48,6 +56,7 @@ Agents you manage are now called sessions.
 - The Usage window has a History tab with the tokens and spend of past turns by day, model and project, deleted sessions included; `kaji usage history` shows the same, and total tokens now count every turn from this version on.
 - A session you come back to marks where the messages begin that arrived while you were away.
 - On phones, the message field of a conversation shows again while you are not writing in it.
+- A workspace on a plain folder with several git repositories below it lists them with their branches and changes instead of saying that it is not a git repository, and `kaji checkout repositories` does the same.
 - `kaji cloud` creates machines at AWS, Google Cloud, Azure, Alibaba Cloud, Tencent Cloud or Volcengine once you accept the price, lets placement put work on them, and destroys them when they are idle.
 - When a session works in another worktree than its own, its conversation says so and opens that worktree as a workspace.
 - `kaji rollout` builds every merge to Kaji's main branch on your computer and brings it to all your computers, directly or through a Cloudflare R2 bucket or a GitHub release, one after the other, going back where it does not work.
@@ -56,6 +65,7 @@ Agents you manage are now called sessions.
 - A session whose model service is overloaded or whose connection drops waits a moment and goes on by itself instead of stopping with an error.
 - A session whose agent has deleted or lost its copy of the conversation goes on in a new one that starts with the chat history, instead of failing or forgetting everything.
 - A Claude Code turn whose login, model or credit is refused now ends as failed, with the reason, instead of looking finished.
+- A merged pull request no longer archives its workspace while a session or a terminal still works there, or when you pinned it; the daily cleanup takes it later.
 - A name, label or archive that you change while Kaji sets a base branch, adopts an arena winner or restores a worktree is kept.
 - A picture you attach reaches Kaji Agent, Gemini CLI, Pi and other agents as a picture instead of a file name, and a photo taken upright reaches every agent upright.
 - Select text in an open file or a rendered Markdown document and press Quote to add it to your message, with the path and lines it came from.
@@ -71,6 +81,7 @@ Agents you manage are now called sessions.
 - A turn that makes the same call 20 times in a row with the same result is stopped instead of running on; `turn_repeat_calls` in the daemon's settings changes the number, and 0 turns it off.
 - "Send later" in the Send menu keeps a message and sends it to the session at the time you choose, even with the app closed; `kaji session later` does the same on the command line.
 - On a Mac, a key that works in any app can put a picture of the window in front into your message; record it under Settings › Shortcuts, at "Attach a picture of the front window". Nothing is sent until you send it.
+- Files shows PDFs, plays videos and sounds, and lists what a zip archive holds, also for large files on another computer.
 
 ### Connected computers
 
@@ -109,6 +120,9 @@ Agents you manage are now called sessions.
 - Icon buttons ease into their hover and pressed colors like the other buttons again.
 - Remote desktop also shows and operates the Android phones, tablets and emulators attached to the computer, and so can sessions that may use it.
 - On a Mac with Xcode, remote desktop and the sessions that may use it also show and operate the iOS simulators that run.
+- Kaji gives back the memory that opening the 3D office takes, about 4 GB on a Mac, as soon as the office is on the screen.
+- The 3D office needs about 0.7 GB less graphics memory, and its models are 11 MB smaller.
+- `kaji rollout --target release` publishes the local build as the next official release once it works on your computers, and a rollout finds Kaji on a host wherever it is installed, not only in `~/.kaji/bin`.
 
 ## 0.1.1 - 2026-12-25
 

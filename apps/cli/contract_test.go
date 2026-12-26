@@ -267,7 +267,9 @@ func TestOpenLeavesOtherAppsAlone(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	var done map[string]string
+	// Opening it again goes back to the same workspace.
 	c.run(&done, "open", dir)
+	c.run(&done, "open", dir+string(filepath.Separator))
 	if args, err := os.ReadFile(called); err == nil {
 		t.Fatalf("the directory was handed to an app: open %s", args)
 	}

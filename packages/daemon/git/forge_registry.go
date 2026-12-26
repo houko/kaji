@@ -284,7 +284,11 @@ var forgeFactories = map[string]func(*Service) Forge{
 
 // ForgeInfo resolves the forge hosting cwd's origin remote, or nil when origin is missing or on an unrecognized host.
 func (s *Service) ForgeInfo(ctx context.Context, cwd string) *protocol.ForgeInfo {
-	remote, ok := forgeRemote(s.RemoteURL(ctx, cwd))
+	return s.forgeOf(ctx, s.RemoteURL(ctx, cwd))
+}
+
+func (s *Service) forgeOf(ctx context.Context, remoteURL string) *protocol.ForgeInfo {
+	remote, ok := forgeRemote(remoteURL)
 	if !ok {
 		return nil
 	}

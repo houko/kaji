@@ -58,9 +58,10 @@ func download(t *testing.T, target Target, b Build) (string, error) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("KAJI_HOME", "")
 	const platform = "linux/amd64"
 	p := b.Binaries[platform]
-	return sshtunnel.RunDelivered(t.Context(), sshtunnel.Target{Host: "box"}, sshtunnel.LocalBinary{Path: "gone", SHA256: p.SHA256, Size: p.Size}, b.name(platform),
+	return sshtunnel.RunDelivered(t.Context(), sshtunnel.Target{Host: "box"}, sshtunnel.LocalBinary{Path: "gone", SHA256: p.SHA256, Size: p.Size}, "", b.name(platform),
 		func(ctx context.Context) (string, error) { return target.Link(ctx, b, platform) }, "apply")
 }
 
@@ -209,6 +210,7 @@ type releases struct {
 	tags   []string
 	failOn string
 	seen   []string
+	latest string
 }
 
 func (s *releases) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -232,6 +234,20 @@ func (s *releases) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case r.Method == http.MethodGet && path == "releases":
 		_ = json.NewEncoder(w).Encode(s.list)
+	case r.Method == http.MethodGet && path == "releases/latest":
+		for _, rel := range s.list {
+			if rel.TagName == s.latest {
+				_ = json.NewEncoder(w).Encode(rel)
+				return
+			}
+		}
+		w.WriteHeader(http.StatusNotFound)
+	case r.Method == http.MethodGet && strings.HasPrefix(path, "git/ref/tags/"):
+		if !slices.Contains(s.tags, part[3]) {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(github.Reference{Ref: new("refs/tags/" + part[3])})
 	case r.Method == http.MethodGet && strings.HasPrefix(path, "releases/tags/"):
 		for _, rel := range s.list {
 			if rel.TagName == part[2] && !rel.Draft {
@@ -246,7 +262,7 @@ func (s *releases) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var req github.CreateReleaseRequest
 		_ = json.NewDecoder(r.Body).Decode(&req)
 		s.seen = append(s.seen, fmt.Sprintf("draft=%v prerelease=%v latest=%s %s", *req.Draft, *req.Prerelease, *req.MakeLatest, *req.TargetCommitish))
-		rel := &github.RepositoryRelease{ID: s.next, TagName: req.TagName, Draft: *req.Draft, Prerelease: *req.Prerelease, CreatedAt: github.Timestamp{Time: time.Now()}}
+		rel := &github.RepositoryRelease{ID: s.next, TagName: req.TagName, Draft: *req.Draft, Prerelease: *req.Prerelease, Body: req.Body, CreatedAt: github.Timestamp{Time: time.Now()}}
 		s.list = append(s.list, rel)
 		_ = json.NewEncoder(w).Encode(rel)
 	case r.Method == http.MethodPost && len(part) == 3 && part[2] == "assets":
@@ -262,9 +278,16 @@ func (s *releases) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rel.Assets = append(rel.Assets, a)
 		_ = json.NewEncoder(w).Encode(a)
 	case r.Method == http.MethodPatch:
+		var req github.UpdateReleaseRequest
+		_ = json.NewDecoder(r.Body).Decode(&req)
 		rel := s.list[byID(part[1])]
-		rel.Draft, rel.PublishedAt = false, &github.Timestamp{Time: time.Unix(s.next, 0)}
-		s.tags = append(s.tags, rel.TagName)
+		if rel.Draft {
+			s.tags = append(s.tags, rel.TagName)
+		}
+		rel.Draft, rel.Prerelease, rel.PublishedAt = false, *req.Prerelease, &github.Timestamp{Time: time.Unix(s.next, 0)}
+		if *req.MakeLatest == "true" {
+			s.latest = rel.TagName
+		}
 		_ = json.NewEncoder(w).Encode(rel)
 	case r.Method == http.MethodDelete && part[0] == "releases":
 		i := byID(part[1])
@@ -365,6 +388,8 @@ func TestNewTargetSaysWhatIsMissing(t *testing.T) {
 		{protocol.RolloutConfig{Target: "r2", R2: bucket}, "", "AWS_ACCESS_KEY_ID"},
 		{protocol.RolloutConfig{Target: "github"}, "/srv/git/kaji", "rollout.github.repo"},
 		{protocol.RolloutConfig{Target: "github"}, "https://git.example.com/o/r", "rollout.github.repo"},
+		{protocol.RolloutConfig{Target: "release"}, "https://github.com/o/r", "only from the releases of"},
+		{protocol.RolloutConfig{Target: "release"}, "https://git.example.com/yldm-ai/kaji", "only from the releases of"},
 		{protocol.RolloutConfig{Target: "github", GitHub: protocol.RolloutGitHubConfig{Repo: "just-a-name"}}, "", "owner/name"},
 	} {
 		if target, err := NewTarget(t.Context(), c.config, c.source); err == nil || !strings.Contains(err.Error(), c.want) {

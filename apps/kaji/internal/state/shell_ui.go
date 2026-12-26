@@ -26,6 +26,7 @@ const (
 // Add-project dialog tabs (Paseo add-project-flow).
 const (
 	AddProjectFolder    = "folder"
+	AddProjectGitHub    = "github"
 	AddProjectClone     = "clone"
 	AddProjectNewFolder = "new-folder"
 )
@@ -1082,6 +1083,35 @@ func (sh *ShellUIState) CloneProject(repo, parentDir string, waiting func() bool
 			if done != nil {
 				done(err)
 			}
+		})
+	}()
+}
+
+// ImportProject makes a repository a project in a folder that the host chooses. waiting reports whether the user still waits for it.
+func (sh *ShellUIState) ImportProject(repo string, waiting func() bool, done func(err error)) {
+	app := sh.app
+	cl := app.Client()
+	if cl == nil {
+		done(errors.New(locales.DaemonNotConnected(app.Scope)))
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), protocol.GitCloneTimeout+time.Minute)
+		defer cancel()
+		resp, err := cl.ImportProject(ctx, protocol.ProjectImportRequest{Repo: repo})
+		app.Scope.Post(func() {
+			if app.Client() != cl {
+				err = errors.New(locales.DaemonNotConnected(app.Scope))
+			}
+			if err == nil {
+				sh.selectCreatedProject(resp.Project, waiting())
+				if resp.Existing {
+					app.NotifyInfo(locales.ShellImportExisting(app.Scope, resp.Project.Path))
+				} else {
+					app.NotifyInfo(locales.ShellClonedInto(app.Scope, resp.Project.Path))
+				}
+			}
+			done(err)
 		})
 	}()
 }

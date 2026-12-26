@@ -159,6 +159,13 @@ func TestClientBinaryFileTransfer(t *testing.T) {
 	if len(got) != len(payload) || string(got) != string(payload) {
 		t.Fatalf("downloaded bytes mismatch: got %d want %d", len(got), len(payload))
 	}
+	part, size, err := cl.DownloadFileRange(ctx, workDir, "assets/blob.bin", 70*1024, 300*1024)
+	if err != nil || size != int64(len(payload)) || !bytes.Equal(part, payload[70*1024:]) {
+		t.Fatalf("the end of the file: %d bytes of %d, %v", len(part), size, err)
+	}
+	if _, _, err := cl.DownloadFileRange(ctx, workDir, "assets/blob.bin", 0, protocol.MaxFileDownloadBytes+1); err == nil {
+		t.Fatal("a part larger than a download was sent")
+	}
 }
 
 // slowTransport reads slower than the daemon can queue, as a remote link does.
