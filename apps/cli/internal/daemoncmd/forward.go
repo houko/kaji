@@ -3,10 +3,14 @@
 package daemoncmd
 
 import (
+	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -40,10 +44,22 @@ func ForwardToDaemonBuild(root *cobra.Command, args []string) {
 	}
 }
 
-// forwards reports whether another build may run the command line. A daemon, its workers and what a rollout offers are the binary they were started as, and a service must not name a build that is cleaned up later.
+// bare reports whether the command line names no command, so that kaji shows its welcome. That must come at once from the binary that was called, whatever state the daemon and its builds are in.
+func bare(args []string) bool {
+	fs := pflag.NewFlagSet("", pflag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	fs.BoolP("help", "h", false, "")
+	fs.String("home", "", "")
+	return fs.Parse(args) == nil && fs.NArg() == 0 && !fs.Changed("help")
+}
+
+// forwards reports whether another build may run the command line. Bare kaji does not need one. A daemon, its workers and what a rollout offers are the binary they were started as, and a service must not name a build that is cleaned up later.
 func forwards(root *cobra.Command, args []string) bool {
 	// An unknown command is found as root: a newer build may know it.
 	cmd, _, _ := root.Find(args)
+	if bare(args) {
+		return false
+	}
 	for c := cmd; c != nil && c.HasParent(); c = c.Parent() {
 		if strings.HasPrefix(c.Name(), "_") {
 			return false
@@ -67,6 +83,21 @@ func homeFlag(args []string) string {
 	return *home
 }
 
+// startTimeout is how long a build may take to print its version. The system can check a new program for a few seconds when it runs for the first time.
+var startTimeout = 5 * time.Second
+
+// starts reports whether binary runs and ends in time.
+func starts(binary string) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, binary, "version")
+	cmd.Env = append(os.Environ(), NoForwardEnv+"=1")
+	cmd.WaitDelay = time.Second
+	err := cmd.Run()
+	var exit *exec.ExitError
+	return ctx.Err() == nil && (err == nil || errors.As(err, &exit))
+}
+
 // daemonBuildBinary returns the binary of the newer build that the daemon of home runs, or would run when it starts, and "" when this binary is to be used.
 func daemonBuildBinary(home string) string {
 	next, ok := newerSelection(home)
@@ -85,6 +116,11 @@ func daemonBuildBinary(home string) string {
 		}
 	} else {
 		binary = devrelease.ActiveDaemonBinary(home)
+		// No daemon shows that this build runs here, and once it replaced this process nothing could end the wait for it.
+		if binary != "" && !starts(binary) {
+			slog.Warn("the installed update does not start, so this command runs in the older version", "binary", binary)
+			return ""
+		}
 	}
 	if binary == "" || !trustedOwner(binary) {
 		return ""

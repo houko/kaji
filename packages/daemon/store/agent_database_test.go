@@ -25,6 +25,12 @@ func TestDatabaseOfAKajiWithAgentsIsRefusedUnchanged(t *testing.T) {
 		}
 		t.Fatalf("err = %v, want ErrAgentDatabase", err)
 	}
+	if err := CheckReadable(home); !errors.Is(err, ErrAgentDatabase) {
+		t.Fatalf("check = %v, want ErrAgentDatabase", err)
+	}
+	if err := CheckReadable(t.TempDir()); err != nil {
+		t.Fatalf("check of a home without a database = %v", err)
+	}
 	after, err := openDatabase(home)
 	if err != nil {
 		t.Fatal(err)

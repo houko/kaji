@@ -3,6 +3,7 @@ module github.com/yldm-ai/kaji/apps/cli
 go 1.27.5
 
 require (
+	github.com/charmbracelet/x/ansi v0.12.0
 	github.com/coder/websocket v1.8.17
 	github.com/ebitengine/purego v0.11.3
 	github.com/google/jsonschema-go v0.4.4
@@ -87,7 +88,6 @@ require (
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/chainguard-dev/git-urls v1.0.2 // indirect
-	github.com/charmbracelet/x/ansi v0.12.0 // indirect
 	github.com/clbanning/mxj/v2 v2.7.0 // indirect
 	github.com/cli/go-gh/v2 v2.17.1 // indirect
 	github.com/cli/safeexec v1.0.1 // indirect

@@ -206,10 +206,10 @@ func TestReplaceLeavesTheDaemonOnAHomeWhoseConfigIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("agent_max_cost_usd: 5\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("session_max_cost_usd: [\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.Replace(); err == nil || !strings.Contains(err.Error(), "earlier version") {
+	if _, err := h.Replace(); err == nil || !strings.Contains(err.Error(), "config.yaml") {
 		t.Fatalf("replace = %v", err)
 	}
 	if inst := running(t, home); inst.PID != old.PID {

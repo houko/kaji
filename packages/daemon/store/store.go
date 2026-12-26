@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -109,6 +110,19 @@ func (s *Store) refuseAgentDatabase(homeDir string) error {
 		return fmt.Errorf("%w: nothing was changed. Go back to the earlier version, or move %s away to start fresh", ErrAgentDatabase, homeDir)
 	}
 	return nil
+}
+
+// CheckReadable reports ErrAgentDatabase when this version cannot read the database of homeDir. Ask it before a running daemon is stopped for one of this version. A home without a database is fine.
+func CheckReadable(homeDir string) error {
+	if _, err := os.Stat(filepath.Join(homeDir, "kaji.db")); errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	s, err := openDatabase(homeDir)
+	if err != nil {
+		return err
+	}
+	defer s.Close()
+	return s.refuseAgentDatabase(homeDir)
 }
 
 // OpenSecrets opens just the sealed records for the offline config CLI, without running unrelated daemon migrations.

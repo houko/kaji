@@ -142,7 +142,8 @@ func detectRC(e Env) *rcInfo {
 	}
 	switch filepath.Base(e.Shell) {
 	case "zsh":
-		return &rcInfo{file: filepath.Join(e.Home, ".zshrc"), exportLine: `export PATH="$HOME/.local/bin:$PATH"`}
+		// Unlike .zshrc, zsh also reads it for scripts and for commands over SSH.
+		return &rcInfo{file: filepath.Join(e.Home, ".zshenv"), exportLine: `export PATH="$HOME/.local/bin:$PATH"`}
 	case "bash":
 		file := filepath.Join(e.Home, ".bashrc")
 		if e.GOOS == "darwin" {
