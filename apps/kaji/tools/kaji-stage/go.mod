@@ -6,7 +6,7 @@ require (
 	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226110654-718520914196
 	github.com/nsgo-dev/nsgo-stage/audio v0.0.0
 	github.com/nsgo-dev/nsgo-stage/motion v0.0.0
-	github.com/nsgo-dev/nsgo-stage/stage3d v0.0.0-20261226110911-9ee07d921177
+	github.com/nsgo-dev/nsgo-stage/stage3d v0.0.0-20261226112320-a526f0c4a610
 )
 
 require (
@@ -38,6 +38,6 @@ require (
 	golang.org/x/xerrors v0.0.0-20240903120638-7835f813f4da // indirect
 )
 
-replace github.com/nsgo-dev/nsgo-stage/audio v0.0.0 => github.com/nsgo-dev/nsgo-stage/audio v0.0.0-20261226110911-9ee07d921177
+replace github.com/nsgo-dev/nsgo-stage/audio v0.0.0 => github.com/nsgo-dev/nsgo-stage/audio v0.0.0-20261226112320-a526f0c4a610
 
-replace github.com/nsgo-dev/nsgo-stage/motion v0.0.0 => github.com/nsgo-dev/nsgo-stage/motion v0.0.0-20261226110911-9ee07d921177
+replace github.com/nsgo-dev/nsgo-stage/motion v0.0.0 => github.com/nsgo-dev/nsgo-stage/motion v0.0.0-20261226112320-a526f0c4a610
