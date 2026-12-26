@@ -216,6 +216,10 @@ func equalQueuedMessage(a, b protocol.QueuedMessage) bool {
 		equalPtr(a.TurnStallMinutes, b.TurnStallMinutes)
 }
 
+func equalLaterMessage(a, b protocol.LaterMessage) bool {
+	return a.ID == b.ID && a.Text == b.Text && slices.Equal(a.Attachments, b.Attachments) && a.SendAt.Equal(b.SendAt) && a.CreatedAt.Equal(b.CreatedAt) && a.Error == b.Error
+}
+
 func equalPermissionRequest(a, b protocol.SessionPermissionRequest) bool {
 	return a.ID == b.ID &&
 		a.SessionID == b.SessionID &&
@@ -390,6 +394,7 @@ func equalSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		slices.EqualFunc(a.PendingPermissions, b.PendingPermissions, equalPermissionRequest) &&
 		slices.EqualFunc(a.PendingQuestions, b.PendingQuestions, equalQuestionRequest) &&
 		slices.EqualFunc(a.QueuedMessages, b.QueuedMessages, equalQueuedMessage) &&
+		slices.EqualFunc(a.LaterMessages, b.LaterMessages, equalLaterMessage) &&
 		maps.Equal(a.Labels, b.Labels) &&
 		equalAnyMap(a.ProviderOptions, b.ProviderOptions) &&
 		a.Epoch == b.Epoch &&
@@ -791,6 +796,7 @@ func equalTimelineItem(a, b protocol.TimelineItem) bool {
 		slices.Equal(a.Todos, b.Todos) &&
 		a.ErrorCode == b.ErrorCode &&
 		equalTurnStallPtr(a.Stall, b.Stall) &&
+		equalPtr(a.Repeat, b.Repeat) &&
 		equalPtr(a.Limit, b.Limit) &&
 		equalPtr(a.Retry, b.Retry) &&
 		a.Severity == b.Severity &&

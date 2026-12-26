@@ -59,7 +59,7 @@ type turnLimitRun struct {
 	cost       float64
 	timeWarned bool
 	costWarned bool
-	// stopping is set once a limit stops the turn, so the other limit does not stop it again.
+	// stopping is set once a limit or the repeat guard stops the turn, so nothing else stops it again.
 	stopping bool
 }
 
@@ -70,7 +70,7 @@ type turnLimitError struct {
 
 func (e *turnLimitError) Error() string { return e.limit.Text() }
 
-// SetLimitConfig registers the source of the daemon's limit settings (turn_max_minutes, turn_max_cost_usd, session_max_cost_usd, child_session_default_budget) and of child_session_model; it is read when sessions are created and turns start and end.
+// SetLimitConfig registers the source of the daemon's limit settings (turn_repeat_calls, turn_max_minutes, turn_max_cost_usd, session_max_cost_usd, child_session_default_budget) and of child_session_model; it is read when sessions are created and turns start and end.
 func (m *Manager) SetLimitConfig(fn func() protocol.DaemonConfig) {
 	m.limits.mu.Lock()
 	m.limits.config = fn
@@ -318,7 +318,11 @@ func (m *Manager) noteTurnUsage(la *liveSession, turnID string, u protocol.Sessi
 // stopTurnForLimit stops a turn that reached its time or cost limit; it settles as failed with the limit as its reason.
 func (m *Manager) stopTurnForLimit(la *liveSession, r *turnLimitRun, lim protocol.TurnLimit, grace time.Duration) {
 	lim.StopID = newStopID()
-	m.stopTurn(la, r.sessionID, r.turnID, r.settled, func() { m.settleTurnLimitsWatch(r.sessionID, r.turnID) }, func(cause error) { m.finishTurn(la, r.turnID, nil, cause) }, grace, &turnLimitError{limit: lim})
+	m.stopTurnWithCause(la, r, grace, &turnLimitError{limit: lim})
+}
+
+func (m *Manager) stopTurnWithCause(la *liveSession, r *turnLimitRun, grace time.Duration, cause error) {
+	m.stopTurn(la, r.sessionID, r.turnID, r.settled, func() { m.settleTurnLimitsWatch(r.sessionID, r.turnID) }, func(cause error) { m.finishTurn(la, r.turnID, nil, cause) }, grace, cause)
 }
 
 // stopTurnForCost stops a turn that reached its cost limit unless it ends on its own within the settle window; a turn that ended gets the limit as a warning instead, so a finished reply does not read as a stopped turn.

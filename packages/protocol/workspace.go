@@ -580,8 +580,12 @@ type DaemonConfig struct {
 	HandoffTokenBudget int `json:"handoffTokenBudget,omitempty" yaml:"handoff_token_budget,omitempty"`
 	// TurnStallMinutes stops a running turn that has had no progress events for this many minutes (0 disables, at most MaxTurnStallMinutes). Time spent waiting for the user, running background tasks or with the machine asleep does not count.
 	TurnStallMinutes int `json:"turnStallMinutes" yaml:"turn_stall_minutes"`
+	// TurnRepeatCalls stops a running turn that made one tool call this many times in a row with the same input and the same result (0 disables, else MinTurnRepeatCalls to MaxTurnRepeatCalls). Tools that wait, look for a change or act on a page, a screen or a terminal do not count.
+	TurnRepeatCalls int `json:"turnRepeatCalls" yaml:"turn_repeat_calls"`
 	// TurnRetries is how often in a row a running turn is tried again after its agent gave up on an overloaded service or a lost connection (0 disables, at most MaxTurnRetries).
 	TurnRetries int `json:"turnRetries" yaml:"turn_retries"`
+	// BackupModels go on, in this order, with a turn whose own model fails for good, such as with a used-up quota, a refused login or a service that stays down. None by default: a model of another provider gets the conversation's history.
+	BackupModels []BackupModel `json:"backupModels" yaml:"backup_models,omitempty"`
 	// TurnMaxMinutes stops a running turn after this many minutes (0 disables, at most MaxTurnMaxMinutes); time spent waiting for the user or with the machine asleep does not count. Sessions can override it (SessionLimits).
 	TurnMaxMinutes int `json:"turnMaxMinutes,omitempty" yaml:"turn_max_minutes,omitempty"`
 	// TurnMaxCostUSD stops a running turn once its reported cost reaches this many USD (0 disables); providers that report no cost are not limited.

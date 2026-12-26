@@ -178,8 +178,10 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 		(it.Detail != nil && len(it.Detail.RawInput) > 0) ||
 		len(it.Todos) > 0 ||
 		it.Stall != nil ||
+		it.Repeat != nil ||
 		it.Limit != nil ||
 		it.Retry != nil ||
+		it.Handover != nil ||
 		it.TurnDiff != nil ||
 		it.TurnUsage != nil ||
 		len(it.PluginData) > 0 ||
@@ -373,6 +375,8 @@ func internTimelineItemType(s string) protocol.TimelineItemType {
 		return protocol.TimelineProviderSwitch
 	case string(protocol.TimelineUsageResumed):
 		return protocol.TimelineUsageResumed
+	case string(protocol.TimelineModelBackup):
+		return protocol.TimelineModelBackup
 	case string(protocol.TimelineVisual):
 		return protocol.TimelineVisual
 	case string(protocol.TimelineGoalTurn):
