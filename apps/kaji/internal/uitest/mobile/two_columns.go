@@ -67,9 +67,9 @@ func MobileTwoColumns(t *testing.T) {
 	// 2. Another row changes the conversation, and another tab the list alone.
 	app.Type("id:session-composer-input", "Keep this draft")
 	app.Press("id:ws-row-" + second.Workspace.ID)
-	app.WaitFor("id:session-conversation >> text:Explain the storage layer", 5*time.Second)
+	app.WaitFor("id:session-conversation >> id:user-message >> text:Explain the storage layer", 5*time.Second)
 	app.Press("id:ws-row-" + first.Workspace.ID)
-	app.WaitFor("id:session-conversation >> text:Explain the login flow", 5*time.Second)
+	app.WaitFor("id:session-conversation >> id:user-message >> text:Explain the login flow", 5*time.Second)
 	fixture.PressMobileTab(app, "tab-hosts")
 	app.WaitFor("id:hosts-surface", 3*time.Second)
 	fixture.TabSelected(t, app, "tab-hosts")
@@ -125,5 +125,5 @@ func MobileTwoColumns(t *testing.T) {
 	app.Focus("id:session-composer-input")
 	app.Key("mod+enter")
 	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:session-composer-input").Text == "" })
-	app.WaitFor("id:session-conversation >> text:Keep this draft", 5*time.Second)
+	app.WaitFor("id:session-conversation >> id:user-message >> text:Keep this draft", 5*time.Second)
 }
