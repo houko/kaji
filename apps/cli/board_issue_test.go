@@ -15,6 +15,7 @@ import (
 func TestBoardCardFromIssueCLI(t *testing.T) {
 	gh := installReviewGH(t)
 	repo, _ := newShipRepo(t)
+	t.Setenv("KAJI_HOME", "")
 	c := startGitCLI(t)
 	var ws []protocol.Workspace
 	c.run(&ws, "workspace", "create", "--path", repo)
