@@ -3859,6 +3859,8 @@ diffSharedWorktree:
   message: "Shared worktree: other sessions ran here during this turn, so their edits are included"
 diffHideTests:
   message: Hide tests
+wrapLongLines:
+  message: Wrap long lines
 diffFileOrder:
   message: File order
 diffOrderTree:

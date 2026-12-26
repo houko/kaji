@@ -164,6 +164,15 @@ func editorPane(cx *core.Scope, app *state.AppState) core.Node {
 										OnPress:   func() { app.RevealInExplorer(app.OpenFilePath.GetUntracked()) },
 									},
 									motion.IconButton{
+										TestID:    "editor-wrap-lines",
+										Icon:      lucide.TextWrap,
+										Size:      26,
+										Selected:  app.DiffReview.WrapLines.Get,
+										Disabled:  func() bool { return !find.available() },
+										LabelFunc: func() string { return locales.WrapLongLines(cx) },
+										OnPress:   func() { _ = app.DiffReview.WrapLines.Set(!app.DiffReview.WrapLines.GetUntracked()) },
+									},
+									motion.IconButton{
 										TestID:    "editor-find-toggle",
 										Icon:      lucide.Search,
 										Size:      26,
