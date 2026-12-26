@@ -75,6 +75,8 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 			ev.Provider = &protocol.HookProvider{ID: "demo", Name: "Sample agent", Ready: true}
 		case protocol.HookHostOffline:
 			ev.Error = "a sample error"
+		case protocol.HookHostGC:
+			ev.GC = &protocol.GCSummary{Trigger: protocol.GCTriggerManual, At: now, FreedBytes: 2e9, Freed: map[protocol.GCKind]int64{}, DiskFree: 50e9}
 		case protocol.HookHostPressure:
 			ev.Host = &protocol.HookHost{Level: protocol.PressureWarning, Pressure: &protocol.HostPressure{Kind: protocol.PressureDisk, Severity: protocol.PressureWarning, Since: now}}
 		}
