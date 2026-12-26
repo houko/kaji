@@ -163,6 +163,7 @@ func (m *Manager) hold(n *node, a protocol.CloudActivity) {
 	}); err != nil && !errors.Is(err, errDestroying) {
 		m.o.Logger.Error("save cloud node", "node", rec.Node.ID, "error", err)
 	}
+	m.event(protocol.HookCloudPaused, rec.Node, protocol.HookCloud{})
 	m.o.Logger.Info("stopped cloud node, as the budget is used up", "node", rec.Node.ID)
 }
 

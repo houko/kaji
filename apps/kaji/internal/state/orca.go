@@ -218,7 +218,7 @@ func (s *AppState) reserveArena(req protocol.ArenaLaunchRequest) (protocol.Arena
 		if h.Running(prev.IdempotencyKey) {
 			return prev, false
 		}
-		if prev.Prompt == req.Prompt && slices.Equal(prev.Slots, req.Slots) {
+		if prev.Prompt == req.Prompt && prev.Check == req.Check && slices.Equal(prev.Slots, req.Slots) {
 			return prev, true
 		}
 	}
@@ -318,6 +318,73 @@ func (s *AppState) AdoptArenaWinner(winnerWorkspaceID string, archiveLosers bool
 		})
 		s.RefreshAll()
 	}()
+}
+
+// CheckArenaLane runs an arena lane's check again; the workspace shows the outcome.
+func (s *AppState) CheckArenaLane(workspaceID string) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := cl.RunArenaCheck(ctx, workspaceID); err != nil {
+			s.Scope.Post(func() { s.NotifyError(err.Error()) })
+		}
+	}()
+}
+
+// LoadArenaStandings asks the host how the agents did in its decided arenas.
+func (s *AppState) LoadArenaStandings() {
+	cl := s.Client()
+	if cl == nil || !cl.ServerInfo().Features.ArenaChecks {
+		s.ArenaStandings.Set(nil)
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		list, err := cl.ArenaStandings(ctx, "")
+		s.Scope.Post(func() {
+			if s.Client() != cl {
+				return
+			}
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			s.ArenaStandings.Set(list)
+		})
+	}()
+}
+
+// ArenaStanding is how the model did in the host's decided arenas; ok is false for one that never entered.
+func (s *AppState) ArenaStanding(provider, model string) (st protocol.ArenaStanding, ok bool) {
+	for _, st := range s.ArenaStandings.Get() {
+		if st.Provider == provider && st.Model == model {
+			return st, true
+		}
+	}
+	return protocol.ArenaStanding{}, false
+}
+
+// LastArenaCheck is the check of the latest arena in the project of a workspace, which the next one there probably wants too.
+func (s *AppState) LastArenaCheck(workspaceID string) string {
+	list := s.Workspaces.GetUntracked()
+	project := ""
+	for _, ws := range list {
+		if ws.ID == workspaceID {
+			project = ws.ProjectID
+		}
+	}
+	check, at := "", time.Time{}
+	for _, ws := range list {
+		if project != "" && ws.ProjectID == project && ws.ArenaCheck != nil && ws.CreatedAt.After(at) {
+			check, at = ws.ArenaCheck.Command, ws.CreatedAt
+		}
+	}
+	return check
 }
 
 // RefreshForgeIssues fetches open GitHub issues for the active workspace via gh CLI.

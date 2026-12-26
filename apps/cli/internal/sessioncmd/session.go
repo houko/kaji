@@ -60,7 +60,7 @@ const onAuto = "auto"
 type runOptions struct {
 	provider, model, mode, thinking, title, cwd string
 	profile                                     string
-	noWait, legacyWait                          bool
+	noWait, legacyWait, noRules                 bool
 	workspace, newWorkspace, legacyWorktree     string
 	worktreeMode, worktreeSlug, newBranch       string
 	base, branch                                string
@@ -221,6 +221,7 @@ func NewRunCmd() *cobra.Command {
 				Title:          o.title,
 				Labels:         labels,
 				Env:            env,
+				NoRules:        o.noRules,
 			}
 			dir, where := cwd, target
 			if o.workspace != "" {
@@ -412,6 +413,7 @@ func NewRunCmd() *cobra.Command {
 	f.StringVar(&o.thinking, "thinking", "", "Thinking option ID for this run")
 	f.StringArrayVar(&o.options, "option", nil, "Provider option key=value, on or off for a toggle (repeatable; see kaji provider models --options)")
 	f.StringVar(&o.title, "title", "", "Session title")
+	f.BoolVar(&o.noRules, "no-rules", false, "Do not give it your rules (see kaji rule), as for a review that is to judge on its own")
 	f.StringVar(&o.cwd, "cwd", "", "Working directory (default: current, or that of the workspace or session the run belongs to)")
 	f.BoolVar(&o.noWait, "no-wait", false, "Return immediately without waiting for completion")
 	f.BoolVar(&o.legacyWait, "wait", true, "Wait for completion (default)")
@@ -1801,7 +1803,7 @@ func NewSessionCmd() *cobra.Command {
 		NewStopCmd(), NewDeleteSessionCmd(), NewSendCmd(), NewInspectCmd(), NewWaitCmd(),
 		newModeCmd(), NewArchiveSessionCmd(), newReloadCmd(), newResumeCmd(), newLimitsCmd(), newDetachCmd(), newUpdateSessionCmd(),
 	)
-	cmd.AddCommand(newSessionBackgroundCmd(), newSessionSubagentsCmd(), newSessionGoalCmd(), newSessionCompactCmd(), newSessionTitleCmd(), newSessionReadCmd(), newSessionMuteCmd())
+	cmd.AddCommand(newSessionBackgroundCmd(), newSessionSubagentsCmd(), newSessionGoalCmd(), newSessionProgressCmd(), newSessionCompactCmd(), newSessionTitleCmd(), newSessionReadCmd(), newSessionMuteCmd())
 	cmd.AddCommand(newSessionMoveCmd(protocol.SessionMoveModeMove), newSessionMoveCmd(protocol.SessionMoveModeCopy))
 	cmd.AddCommand(newSessionPromptsCmd(), newSessionRewindCmd(), newSessionForkCmd(), newSessionExportCmd(), newSessionSideChatCmd(), newSessionQueueCmd(), newSessionLaterCmd(), newSessionAutoCompactCmd(), newSessionMarkReadCmd(), newSessionMarkUnreadCmd(), newSessionMovesCmd(), newSessionBriefCmd(), newSessionFilesCmd(), newSessionPreferencesCmd())
 	cmdutil.AddOnFlag(cmd)

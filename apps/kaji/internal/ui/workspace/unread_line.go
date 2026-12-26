@@ -11,17 +11,17 @@ import (
 
 // readingPlace follows how far the user reads the conversation on screen, and names the entry the line above its unread part goes before.
 type readingPlace struct {
-	conv    *sessionConversation
+	conv    *SessionConversation
 	visit   *core.Signal[state.ReadVisit]
 	entry   *core.Memo[string]
 	isEntry func(string) bool
 }
 
-func newReadingPlace(cx *core.Scope, c *sessionConversation) *readingPlace {
+func newReadingPlace(cx *core.Scope, c *SessionConversation) *readingPlace {
 	r := &readingPlace{conv: c, visit: core.NewSignal(cx, state.ReadVisit{})}
 	r.entry = core.NewMemo(cx, func() string {
 		v := r.visit.Get()
-		if v.Read == 0 || v.Session != c.sessionID() || v.Host != c.app.ActiveHostID.Get() {
+		if v.Read == 0 || v.Session != c.SessionID() || v.Host != c.App.ActiveHostID.Get() {
 			return ""
 		}
 		rows := c.Timeline.Get()
@@ -35,13 +35,13 @@ func newReadingPlace(cx *core.Scope, c *sessionConversation) *readingPlace {
 	return r
 }
 
-// follow notes what the user reads at place, the main chat or the split, while shown holds: opening the conversation places the line, and being at its end reads it. The line stays until the conversation opens again with something new, or another session's does.
-func (r *readingPlace) follow(cx *core.Scope, place string, shown func() bool) {
-	c, app := r.conv, r.conv.app
+// Follow notes what the user reads at place, the main chat or the split, while shown holds: opening the conversation places the line, and being at its end reads it. The line stays until the conversation opens again with something new, or another session's does.
+func (r *readingPlace) Follow(cx *core.Scope, place string, shown func() bool) {
+	c, app := r.conv, r.conv.App
 	open := false
 	host, session := "", ""
 	cx.Effect(func() {
-		if h, id := app.ActiveHostID.Get(), c.sessionID(); h != host || id != session {
+		if h, id := app.ActiveHostID.Get(), c.SessionID(); h != host || id != session {
 			open, host, session = false, h, id
 			if id != "" {
 				app.Chat.Read.Enter(place, id)
@@ -51,7 +51,7 @@ func (r *readingPlace) follow(cx *core.Scope, place string, shown func() bool) {
 			open = false
 			return
 		}
-		view, conn, rows, latest := c.View.Get(), app.ConnStatus.Get(), c.Timeline.Get(), c.conv.AtLatest()
+		view, conn, rows, latest := c.View.Get(), app.ConnStatus.Get(), c.Timeline.Get(), c.Conv.AtLatest()
 		// Until the chat holds the newest rows, the ones still to come are unread as well.
 		if conn != "connected" || view == nil || !view.Loaded.Get() || view.Status.Get() != state.TimelineSynced || len(rows) == 0 {
 			return

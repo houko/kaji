@@ -2685,6 +2685,20 @@ arenaAddSlot:
   message: レーンを追加
 arenaLaunchBtn:
   message: 並列レーンを起動
+arenaCheck:
+  message: "チェック"
+arenaCheckPlaceholder:
+  message: "成功すべきコマンド（例：make test）"
+arenaCheckRunning:
+  message: "チェック中"
+arenaCheckPassed:
+  message: "チェック成功"
+arenaCheckFailed:
+  message: "チェック失敗"
+arenaCheckAgain:
+  message: "もう一度チェック"
+arenaKept:
+  message: "{entered} 回中 {kept} 回採用"
 arenaLaunched:
   message: "{count, plural, other {#本の並列レーンを起動しました}}"
 workspaceEnvSaved:
@@ -6804,8 +6818,18 @@ taskRuleChanged:
   message: "ルールが変更されました。選び直して比較してください。"
 taskRuleManage:
   message: "タスクルール"
-taskRuleDisable:
-  message: "無効にする"
+taskRuleText:
+  message: "ルール"
+taskRuleEdit:
+  message: "ルールを編集"
+taskRuleOwner:
+  message: "このホストの所有者"
+taskRuleAuthor:
+  message: "作成者: {name}"
+taskRuleAppOnly:
+  message: "このアプリで開始したセッションのみ"
+taskRuleDeleteTitle:
+  message: "このルールを削除しますか？"
 taskRuleEnable:
   message: "有効にする"
 taskRepair:

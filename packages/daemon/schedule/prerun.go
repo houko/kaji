@@ -288,3 +288,24 @@ func runPreRun(ctx context.Context, hook protocol.ScheduleHook, in protocol.Sche
 		return done("pre-run command could not start: " + runErr.Error())
 	}
 }
+
+// RunCheck runs command in cwd as a pre-run gate runs and returns its exit code with the last limit bytes it printed. The code is -1 when it could not start or did not end within timeout, and the output then says so.
+func RunCheck(ctx context.Context, command, cwd string, env map[string]string, timeout time.Duration, limit int) (exitCode int, output string) {
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	shell, args, _ := hookShell(command)
+	out := &tailBuffer{limit: limit}
+	cmd := hookCommand(runCtx, shell, args, cwd, hookEnviron(env))
+	cmd.Stdout, cmd.Stderr = out, out
+	err := cmd.Run()
+	var exitErr *exec.ExitError
+	switch {
+	case err == nil:
+		return 0, out.String()
+	case errors.Is(runCtx.Err(), context.DeadlineExceeded):
+		return -1, strings.TrimSpace(out.String() + fmt.Sprintf("\nstopped after %s", timeout))
+	case errors.As(err, &exitErr):
+		return exitErr.ExitCode(), out.String()
+	}
+	return -1, err.Error()
+}

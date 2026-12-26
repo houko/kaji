@@ -307,6 +307,34 @@ func (w *Watcher) Recent() []Event {
 	return slices.Clone(w.recent)
 }
 
+// Known is a pull request of a watched repository as it was last read.
+type Known struct {
+	protocol.HookPullRequest
+	Owner *Owner
+	// Failed are the checks that fail on the newest commit; ChecksKnown says that they were read, and Settled that no check is still running.
+	Failed      []string
+	ChecksKnown bool
+	Settled     bool
+	ReadAt      time.Time
+}
+
+// Pulls lists the pull requests that the watcher remembers: the open ones, and those that were closed lately.
+func (w *Watcher) Pulls() []Known {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var out []Known
+	for _, r := range w.repos {
+		for _, p := range r.Pulls {
+			k := Known{HookPullRequest: p.HookPullRequest, Owner: p.Owner, ChecksKnown: p.RunsETag != "", Settled: p.Settled, ReadAt: r.ReadAt}
+			for _, c := range slices.Concat(p.FailedRuns, p.FailedStatuses) {
+				k.Failed = append(k.Failed, c.Name)
+			}
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
 // Forget drops the recent events up to the one with the ID last.
 func (w *Watcher) Forget(last string) {
 	w.mu.Lock()

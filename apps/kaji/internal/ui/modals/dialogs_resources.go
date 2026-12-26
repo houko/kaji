@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	sheetui "github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone/sheets"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -33,7 +34,7 @@ func resourceEndDialog(cx *core.Scope, app *state.AppState) core.Node {
 		return locales.ResourcesEndSession(cx)
 	}
 	if cx.Env().Idiom() == core.IdiomPhone {
-		return resourceEndSheet(cx, app, title, description)
+		return sheetui.ResourceEndSheet(cx, app, title, description)
 	}
 	return motion.AlertDialog{
 		TestID:          "resource-end-dialog",
