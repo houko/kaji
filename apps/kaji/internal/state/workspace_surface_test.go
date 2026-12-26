@@ -219,7 +219,10 @@ func startSurfaceApp(t *testing.T) (*nsgotest.App, *AppState, *surfaceDaemon) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cl.Close() })
+	// The app's own first connection has failed by now. A new number for it ends its retries, the first of which would take this client away within a second.
+	app.WaitUntil(5*time.Second, func() bool { return s.ConnStatus.GetUntracked() == "error" })
 	s.mu.Lock()
+	s.reconnectSeq++
 	s.client = cl
 	s.mu.Unlock()
 	s.Workspaces.Set([]protocol.Workspace{{ID: "a", Cwd: "/a"}, {ID: "b", Cwd: "/b"}, {ID: "empty", Cwd: "/empty"}})
