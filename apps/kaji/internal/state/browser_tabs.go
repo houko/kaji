@@ -102,6 +102,8 @@ type BrowserState struct {
 	// forwards maps a tab ID to what its web view reaches another computer's servers through.
 	forwards map[string][]shownForward
 	host     string // the computer of the last hostChanged
+	// editAddress puts the keyboard into the address over the pages; nil while none shows.
+	editAddress *func()
 	// given counts the files each tab's pages gave since the user was last asked.
 	given map[string]int
 
@@ -278,6 +280,37 @@ func (b *BrowserState) ReopenTab() bool {
 		return slices.Insert(slices.Clone(list), min(c.at, len(list)), t)
 	})
 	b.Activate(ws, t.ID)
+	return true
+}
+
+// OnEditAddress says how the address over the pages is reached until the returned function runs.
+func (b *BrowserState) OnEditAddress(edit func()) func() {
+	b.editAddress = &edit
+	return func() {
+		if b.editAddress == &edit {
+			b.editAddress = nil
+		}
+	}
+}
+
+// EditAddress puts the keyboard into the address over the pages, to type another one over it. It reports whether one shows.
+func (b *BrowserState) EditAddress() bool {
+	if b.editAddress == nil {
+		return false
+	}
+	(*b.editAddress)()
+	return true
+}
+
+// ReloadShown loads the page the selected workspace shows again. It reports whether there is one.
+func (b *BrowserState) ReloadShown() bool {
+	id := b.Active.GetUntracked()[b.app.SelectedWorkspaceID.GetUntracked()]
+	ref := b.refs[id]
+	if ref == nil {
+		return false
+	}
+	b.refStore.Clear(id)
+	ref.Reload()
 	return true
 }
 
