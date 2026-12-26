@@ -636,10 +636,14 @@ func Start(opts Options) (*Daemon, error) {
 	})
 	d.schedules.ResumeQueuedTriggers()
 	d.boards.Start()
-	for _, ev := range d.sessions.TakeCutTurns() {
+	cut := d.sessions.TakeCutTurns()
+	for _, ev := range cut {
 		d.boards.TurnSettled(ev)
 	}
 	d.bots.Start()
+	for _, ev := range cut {
+		d.bots.TurnCut(ev)
+	}
 	d.reviews.Start()
 	d.recoverShipState()
 	d.scheduleWorkspaceCleanup()
@@ -1348,6 +1352,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Generation:         d.store.Generation(),
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:          true,
+			ChatBots:                 true,
 			RunningScripts:           true,
 			ScriptOutput:             true,
 			SessionFiles:             true,

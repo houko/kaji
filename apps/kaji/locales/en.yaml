@@ -6133,6 +6133,26 @@ botsSkillContentPlaceholder:
   message: Skill instructions (SKILL.md)...
 botsConnectorTargetPlaceholder:
   message: "#channel or org/repo"
+botsTelegramToken:
+  message: "Token from @BotFather"
+botsDiscordToken:
+  message: "Bot token from the Discord Developer Portal"
+botsChatOpen:
+  message: "Open in {service}"
+botsChatTarget:
+  message: "Chat ID, to answer in one chat only"
+botsChatHint:
+  message: "Write to {name} in {service}, or mention it in a group"
+botsChatConnecting:
+  message: "Connecting to {service}"
+botsConnectorRefused:
+  message: "{name} wants to ask"
+botsConnectorAllow:
+  message: "Allow"
+botsChatTokenRefused:
+  message: "{service} refused the token."
+botsChatTaken:
+  message: "Another program already receives the messages of this bot."
 botsAccessPrincipalPlaceholder:
   message: "U12345 or @username"
 botsAccessNamePlaceholder:

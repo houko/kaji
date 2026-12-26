@@ -13,6 +13,7 @@ Agents you manage are now called sessions.
 - On Linux, a connection to Kaji on the same computer no longer slows to a crawl now and then while a long chat loads.
 - In the remote desktop on a phone, two fingers that slide side by side scroll what is under them, also while the picture is zoomed in.
 - Long lines can wrap: one switch, in the bar of the file editor and of the Review pane, wraps them in files and diffs alike, keeps your place and what you can undo, and is remembered.
+- A bot can answer in Telegram and Discord: give it the token of a bot made there, in the bot’s settings or with `kaji bots connector add`, and only the people you allow get an answer.
 - The last line of a conversation stays in view when the message box grows, as with pictures or a long draft.
 - Replace All in the file editor replaces every match, also past the first 10,000, and long lines of very large files scroll to their end.
 - The remote desktop can stay sharp on a slow connection: with the new switch at the top right, the other computer sends fewer pictures instead of blurry ones.

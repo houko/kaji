@@ -637,6 +637,11 @@ var Parameters = map[string][]string{
 	"ShellLocalFilesAtRisk":             {"count", "paths"},
 	"ShellUseProfile":                   {"name"},
 	"BotsLookAroundDone":                {"new_", "open"},
+	"BotsChatOpen":                      {"service"},
+	"BotsChatHint":                      {"name", "service"},
+	"BotsChatConnecting":                {"service"},
+	"BotsConnectorRefused":              {"name"},
+	"BotsChatTokenRefused":              {"service"},
 	"BotsDeleteTitle":                   {"name"},
 	"BotsGroupClearDetail":              {"name"},
 	"DirSyncDone":                       {"copied", "updated"},
@@ -1293,6 +1298,11 @@ type Translation struct {
 	ShellLocalFilesAtRisk             func(count int, paths string) string
 	ShellUseProfile                   func(name string) string
 	BotsLookAroundDone                func(new_ string, open string) string
+	BotsChatOpen                      func(service string) string
+	BotsChatHint                      func(name string, service string) string
+	BotsChatConnecting                func(service string) string
+	BotsConnectorRefused              func(name string) string
+	BotsChatTokenRefused              func(service string) string
 	BotsDeleteTitle                   func(name string) string
 	BotsGroupClearDetail              func(name string) string
 	DirSyncDone                       func(copied string, updated string) string
@@ -4026,6 +4036,11 @@ const (
 	textBotsSkillSlugPlaceholder
 	textBotsSkillContentPlaceholder
 	textBotsConnectorTargetPlaceholder
+	textBotsTelegramToken
+	textBotsDiscordToken
+	textBotsChatTarget
+	textBotsConnectorAllow
+	textBotsChatTaken
 	textBotsAccessPrincipalPlaceholder
 	textBotsAccessNamePlaceholder
 	textBotsHomeSessionTitle
@@ -8005,6 +8020,11 @@ var keyOfText = [numTexts]string{
 	"botsSkillSlugPlaceholder",
 	"botsSkillContentPlaceholder",
 	"botsConnectorTargetPlaceholder",
+	"botsTelegramToken",
+	"botsDiscordToken",
+	"botsChatTarget",
+	"botsConnectorAllow",
+	"botsChatTaken",
 	"botsAccessPrincipalPlaceholder",
 	"botsAccessNamePlaceholder",
 	"botsHomeSessionTitle",
@@ -11982,6 +12002,11 @@ Markdown note...
 skill-slug
 Skill instructions (SKILL.md)...
 #channel or org/repo
+Token from @BotFather
+Bot token from the Discord Developer Portal
+Chat ID, to answer in one chat only
+Allow
+Another program already receives the messages of this bot.
 U12345 or @username
 Display name
 Live bot session
@@ -15959,6 +15984,11 @@ Markdown メモ...
 スキル名
 スキル手順 (SKILL.md)...
 #チャンネル または org/repo
+@BotFather のトークン
+Discord Developer Portal の Bot トークン
+チャット ID（1 つのチャットだけで答える場合）
+許可
+別のプログラムがこのボットのメッセージを受信しています。
 U12345 または @ユーザー名
 表示名
 ボット実行セッション
@@ -19936,6 +19966,11 @@ Markdown 笔记内容...
 技能标识
 技能说明 (SKILL.md)...
 #频道名 或 org/repo
+来自 @BotFather 的令牌
+Discord Developer Portal 中的机器人令牌
+聊天 ID（只在一个聊天中回答时填写）
+允许
+另一个程序已在接收此机器人的消息。
 U12345 或 @用户名
 显示名称
 机器人实时对话
@@ -21906,6 +21941,11 @@ func init() {
 		i18n.MessageSpec{Key: "shellLocalFilesAtRisk", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}, {Name: "paths", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "shellUseProfile", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsLookAroundDone", Params: []i18n.Param{{Name: "new", Kind: i18n.ParamString}, {Name: "open", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsChatOpen", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsChatHint", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}, {Name: "service", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsChatConnecting", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsConnectorRefused", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "botsChatTokenRefused", Params: []i18n.Param{{Name: "service", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsDeleteTitle", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "botsGroupClearDetail", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "dirSyncDone", Params: []i18n.Param{{Name: "copied", Kind: i18n.ParamString}, {Name: "updated", Kind: i18n.ParamString}}},
@@ -23512,6 +23552,21 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BotsLookAroundDone != nil {
 		s.BotsLookAroundDone = t.BotsLookAroundDone
+	}
+	if t.BotsChatOpen != nil {
+		s.BotsChatOpen = t.BotsChatOpen
+	}
+	if t.BotsChatHint != nil {
+		s.BotsChatHint = t.BotsChatHint
+	}
+	if t.BotsChatConnecting != nil {
+		s.BotsChatConnecting = t.BotsChatConnecting
+	}
+	if t.BotsConnectorRefused != nil {
+		s.BotsConnectorRefused = t.BotsConnectorRefused
+	}
+	if t.BotsChatTokenRefused != nil {
+		s.BotsChatTokenRefused = t.BotsChatTokenRefused
 	}
 	if t.BotsDeleteTitle != nil {
 		s.BotsDeleteTitle = t.BotsDeleteTitle
@@ -66465,6 +66520,274 @@ func BotsConnectorTargetPlaceholder(cx *core.Scope) string {
 func (msgs Messages) BotsConnectorTargetPlaceholder() string {
 	return msgs.text(textBotsConnectorTargetPlaceholder)
 }
+
+// BotsTelegramToken says "Token from @BotFather"
+// in the language the app shows under cx.
+func BotsTelegramToken(cx *core.Scope) string { return textFor(cx, textBotsTelegramToken) }
+
+// BotsTelegramToken is the package's BotsTelegramToken in the language of msgs.
+func (msgs Messages) BotsTelegramToken() string { return msgs.text(textBotsTelegramToken) }
+
+// BotsDiscordToken says "Bot token from the Discord Developer Portal"
+// in the language the app shows under cx.
+func BotsDiscordToken(cx *core.Scope) string { return textFor(cx, textBotsDiscordToken) }
+
+// BotsDiscordToken is the package's BotsDiscordToken in the language of msgs.
+func (msgs Messages) BotsDiscordToken() string { return msgs.text(textBotsDiscordToken) }
+
+// BotsChatOpen says "Open in {service}"
+// in the language the app shows under cx.
+func BotsChatOpen(cx *core.Scope, service string) string { return For(cx).BotsChatOpen(service) }
+
+// BotsChatOpen is the package's BotsChatOpen in the language of msgs.
+func (msgs Messages) BotsChatOpen(service string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsChatOpen(service))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsChatOpen", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsChatOpen; f != nil {
+					return f(service)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsChatOpen", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsChatOpen; f != nil {
+					return f(service)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Open in " + msgs.arg(service)
+		case "ja":
+			return service + " で開く"
+		case "zh-Hans":
+			return "在 " + service + " 中打开"
+		}
+	}
+}
+
+// BotsChatTarget says "Chat ID, to answer in one chat only"
+// in the language the app shows under cx.
+func BotsChatTarget(cx *core.Scope) string { return textFor(cx, textBotsChatTarget) }
+
+// BotsChatTarget is the package's BotsChatTarget in the language of msgs.
+func (msgs Messages) BotsChatTarget() string { return msgs.text(textBotsChatTarget) }
+
+// BotsChatHint says "Write to {name} in {service}, or mention it in a group"
+// in the language the app shows under cx.
+func BotsChatHint(cx *core.Scope, name string, service string) string {
+	return For(cx).BotsChatHint(name, service)
+}
+
+// BotsChatHint is the package's BotsChatHint in the language of msgs.
+func (msgs Messages) BotsChatHint(name string, service string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsChatHint(name, service))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsChatHint", name, service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsChatHint; f != nil {
+					return f(name, service)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsChatHint", name, service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsChatHint; f != nil {
+					return f(name, service)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Write to " + msgs.arg(name) + " in " + msgs.arg(service) + ", or mention it in a group"
+		case "ja":
+			return service + " で " + name + " にメッセージを送るか、グループでメンション"
+		case "zh-Hans":
+			return "在 " + service + " 中给 " + name + " 发消息，或在群组中提及它"
+		}
+	}
+}
+
+// BotsChatConnecting says "Connecting to {service}"
+// in the language the app shows under cx.
+func BotsChatConnecting(cx *core.Scope, service string) string {
+	return For(cx).BotsChatConnecting(service)
+}
+
+// BotsChatConnecting is the package's BotsChatConnecting in the language of msgs.
+func (msgs Messages) BotsChatConnecting(service string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsChatConnecting(service))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsChatConnecting", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsChatConnecting; f != nil {
+					return f(service)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsChatConnecting", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsChatConnecting; f != nil {
+					return f(service)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Connecting to " + msgs.arg(service)
+		case "ja":
+			return service + " に接続中"
+		case "zh-Hans":
+			return "正在连接 " + service
+		}
+	}
+}
+
+// BotsConnectorRefused says "{name} wants to ask"
+// in the language the app shows under cx.
+func BotsConnectorRefused(cx *core.Scope, name string) string {
+	return For(cx).BotsConnectorRefused(name)
+}
+
+// BotsConnectorRefused is the package's BotsConnectorRefused in the language of msgs.
+func (msgs Messages) BotsConnectorRefused(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsConnectorRefused(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsConnectorRefused", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsConnectorRefused; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsConnectorRefused", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsConnectorRefused; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(name) + " wants to ask"
+		case "ja":
+			return name + " が質問しようとしています"
+		case "zh-Hans":
+			return name + " 想要提问"
+		}
+	}
+}
+
+// BotsConnectorAllow says "Allow"
+// in the language the app shows under cx.
+func BotsConnectorAllow(cx *core.Scope) string { return textFor(cx, textBotsConnectorAllow) }
+
+// BotsConnectorAllow is the package's BotsConnectorAllow in the language of msgs.
+func (msgs Messages) BotsConnectorAllow() string { return msgs.text(textBotsConnectorAllow) }
+
+// BotsChatTokenRefused says "{service} refused the token."
+// in the language the app shows under cx.
+func BotsChatTokenRefused(cx *core.Scope, service string) string {
+	return For(cx).BotsChatTokenRefused(service)
+}
+
+// BotsChatTokenRefused is the package's BotsChatTokenRefused in the language of msgs.
+func (msgs Messages) BotsChatTokenRefused(service string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BotsChatTokenRefused(service))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "botsChatTokenRefused", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BotsChatTokenRefused; f != nil {
+					return f(service)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "botsChatTokenRefused", service); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BotsChatTokenRefused; f != nil {
+					return f(service)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(service) + " refused the token."
+		case "ja":
+			return service + " がトークンを拒否しました。"
+		case "zh-Hans":
+			return service + " 拒绝了此令牌。"
+		}
+	}
+}
+
+// BotsChatTaken says "Another program already receives the messages of this bot."
+// in the language the app shows under cx.
+func BotsChatTaken(cx *core.Scope) string { return textFor(cx, textBotsChatTaken) }
+
+// BotsChatTaken is the package's BotsChatTaken in the language of msgs.
+func (msgs Messages) BotsChatTaken() string { return msgs.text(textBotsChatTaken) }
 
 // BotsAccessPrincipalPlaceholder says "U12345 or @username"
 // in the language the app shows under cx.

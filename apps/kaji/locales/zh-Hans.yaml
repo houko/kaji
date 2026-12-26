@@ -6014,6 +6014,26 @@ botsSkillContentPlaceholder:
   message: 技能说明 (SKILL.md)...
 botsConnectorTargetPlaceholder:
   message: "#频道名 或 org/repo"
+botsTelegramToken:
+  message: "来自 @BotFather 的令牌"
+botsDiscordToken:
+  message: "Discord Developer Portal 中的机器人令牌"
+botsChatOpen:
+  message: "在 {service} 中打开"
+botsChatTarget:
+  message: "聊天 ID（只在一个聊天中回答时填写）"
+botsChatHint:
+  message: "在 {service} 中给 {name} 发消息，或在群组中提及它"
+botsChatConnecting:
+  message: "正在连接 {service}"
+botsConnectorRefused:
+  message: "{name} 想要提问"
+botsConnectorAllow:
+  message: "允许"
+botsChatTokenRefused:
+  message: "{service} 拒绝了此令牌。"
+botsChatTaken:
+  message: "另一个程序已在接收此机器人的消息。"
 botsAccessPrincipalPlaceholder:
   message: "U12345 或 @用户名"
 botsAccessNamePlaceholder:

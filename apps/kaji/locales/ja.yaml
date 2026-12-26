@@ -6014,6 +6014,26 @@ botsSkillContentPlaceholder:
   message: スキル手順 (SKILL.md)...
 botsConnectorTargetPlaceholder:
   message: "#チャンネル または org/repo"
+botsTelegramToken:
+  message: "@BotFather のトークン"
+botsDiscordToken:
+  message: "Discord Developer Portal の Bot トークン"
+botsChatOpen:
+  message: "{service} で開く"
+botsChatTarget:
+  message: "チャット ID（1 つのチャットだけで答える場合）"
+botsChatHint:
+  message: "{service} で {name} にメッセージを送るか、グループでメンション"
+botsChatConnecting:
+  message: "{service} に接続中"
+botsConnectorRefused:
+  message: "{name} が質問しようとしています"
+botsConnectorAllow:
+  message: "許可"
+botsChatTokenRefused:
+  message: "{service} がトークンを拒否しました。"
+botsChatTaken:
+  message: "別のプログラムがこのボットのメッセージを受信しています。"
 botsAccessPrincipalPlaceholder:
   message: "U12345 または @ユーザー名"
 botsAccessNamePlaceholder:
