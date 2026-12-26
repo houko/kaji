@@ -87,6 +87,7 @@ Agents you manage are now called sessions.
 - A Claude Code turn whose login, model or credit is refused now ends as failed, with the reason, instead of looking finished.
 - A merged pull request no longer archives its workspace while a session or a terminal still works there, or when you pinned it; the daily cleanup takes it later.
 - A name, label or archive that you change while Kaji sets a base branch, adopts an arena winner or restores a worktree is kept.
+- Pages and ports opened through a connected computer keep loading after many downloads or uploads were cut off, instead of stopping until you reconnect.
 - A picture you attach reaches Kaji Agent, Gemini CLI, Pi and other agents as a picture instead of a file name, and a photo taken upright reaches every agent upright.
 - Select text in an open file or a rendered Markdown document and press Quote to add it to your message, with the path and lines it came from.
 - A swarm now has at most 32 tasks and 8 workers at once unless you raise it in Settings > Models & permissions > Limits, and painters' pointers leave the shared canvas when they stop work.
