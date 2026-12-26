@@ -169,6 +169,7 @@ func TestKajiChangeRequestsVisualAcceptance(t *testing.T) { gitops.ChangeRequest
 func TestKajiMultiForgeVisualAcceptance(t *testing.T)     { gitops.MultiForgeVisualAcceptance(t) }
 func TestKajiIssueCards(t *testing.T)                     { gitops.IssueCards(t) }
 func TestKajiBoardProject(t *testing.T)                   { gitops.BoardProject(t) }
+func TestKajiBoardIssues(t *testing.T)                    { gitops.BoardIssues(t) }
 func TestKajiForgeSignIn(t *testing.T)                    { gitops.ForgeSignIn(t) }
 func TestKajiForgeSignInTerminal(t *testing.T)            { gitops.ForgeSignInTerminal(t) }
 func TestKajiTurnDiffFileTree(t *testing.T)               { gitops.TurnDiffFileTree(t) }

@@ -540,6 +540,41 @@ func (b *BoardsState) SyncProject(boardID string, done func()) {
 	}()
 }
 
+// HasIssues reports whether the daemon knows boards that follow issues (tracked).
+func (b *BoardsState) HasIssues() bool { return b.app.ServerInfo.Get().Features.BoardIssues }
+
+// SetIssues makes a board follow the issues of its repository, or ends that.
+func (b *BoardsState) SetIssues(req protocol.BoardIssuesSetRequest) {
+	b.do(projectSyncTimeout, func(ctx context.Context, cl *client.Client) error {
+		_, err := cl.SetBoardIssues(ctx, req)
+		return err
+	})
+}
+
+// SyncIssues looks at the issues a board follows now. What goes wrong shows on the board.
+func (b *BoardsState) SyncIssues(boardID string, done func()) {
+	cl := b.app.Client()
+	if cl == nil {
+		done()
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), projectSyncTimeout)
+		defer cancel()
+		_, _ = cl.SyncBoardIssues(ctx, boardID)
+		b.app.Scope.Post(done)
+	}()
+}
+
+// OpenIssue opens an issue with the title and prompt of a card. done runs on the graph goroutine.
+func (b *BoardsState) OpenIssue(cardID string, done func()) {
+	b.do(projectSyncTimeout, func(ctx context.Context, cl *client.Client) error {
+		_, err := cl.OpenBoardIssue(ctx, cardID)
+		b.app.Scope.Post(done)
+		return err
+	})
+}
+
 // AddToProject adds a card to the GitHub project of its board.
 func (b *BoardsState) AddToProject(cardID string) {
 	b.do(projectSyncTimeout, func(ctx context.Context, cl *client.Client) error {
