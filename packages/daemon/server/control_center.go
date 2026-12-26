@@ -942,6 +942,10 @@ func (c *controlCenter) applyLocked(h *controlHost, ce protocol.ControlEvent) {
 			c.rollouts.hear(h.serverID, ev)
 		}
 		return
+	case ev.Type == protocol.HookWorktreeCleanup:
+		if ev.Cleanup == nil {
+			return
+		}
 	case ev.Session == nil:
 		return
 	case slices.Contains(protocol.PullRequestEventTypes, ev.Type):

@@ -1281,7 +1281,7 @@ func httpURL(raw string) string {
 
 // PullRequestForCheckout looks up the pull request of the branch checked out at cwd, returning a RateLimitError when GitHub throttles the read and (nil, nil) when the branch has no pull request.
 func (s *Service) PullRequestForCheckout(ctx context.Context, cwd string) (*protocol.PullRequestInfo, error) {
-	out, err := runGHTimeout(ctx, cwd, 10*time.Second, "pr", "view", "--json", "number,title,body,state,url,isDraft,headRefName,baseRefName,author,statusCheckRollup")
+	out, err := runGHTimeout(ctx, cwd, 10*time.Second, "pr", "view", "--json", "number,title,body,state,url,isDraft,headRefName,headRefOid,baseRefName,author,statusCheckRollup")
 	if err != nil {
 		msg := strings.ToLower(err.Error())
 		switch {
@@ -1305,6 +1305,7 @@ func (s *Service) PullRequestForCheckout(ctx context.Context, cwd string) (*prot
 		URL         string `json:"url"`
 		IsDraft     bool   `json:"isDraft"`
 		HeadRefName string `json:"headRefName"`
+		HeadRefOid  string `json:"headRefOid"`
 		BaseRefName string `json:"baseRefName"`
 		Author      struct {
 			Login string `json:"login"`
@@ -1326,6 +1327,7 @@ func (s *Service) PullRequestForCheckout(ctx context.Context, cwd string) (*prot
 		Author:     raw.Author.Login,
 		HeadBranch: raw.HeadRefName,
 		BaseBranch: raw.BaseRefName,
+		HeadSHA:    raw.HeadRefOid,
 		Draft:      raw.IsDraft,
 		UpdatedAt:  time.Now().UTC(),
 	}

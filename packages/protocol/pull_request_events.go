@@ -19,7 +19,7 @@ const (
 	MinGitHubHookSecret = 16
 )
 
-// PullRequestEventsConfig says which GitHub repositories the daemon watches for pull request events. Those of the sessions that are not archived are watched by default, as long as the event webhook or the control center has a use for the events.
+// PullRequestEventsConfig says which GitHub repositories the daemon watches for pull request events. Those of the sessions that are not archived are watched by default, as long as the event webhook, the control center or the cleanup of merged worktrees has a use for the events.
 type PullRequestEventsConfig struct {
 	// Enabled false watches nothing; without it the repositories are watched.
 	Enabled *bool `yaml:"enabled,omitempty"`
@@ -27,6 +27,8 @@ type PullRequestEventsConfig struct {
 	Interval string `yaml:"interval,omitempty"`
 	// Repos are settings of single repositories. One that is listed is watched without a session too.
 	Repos []PullRequestEventsRepo `yaml:"repos,omitempty"`
+	// MergesOnly is set by a daemon whose only use for the events is to clean up after a merge. It is no setting.
+	MergesOnly bool `yaml:"-"`
 	// Webhook has GitHub deliver the events, and then no repository is read at an interval.
 	Webhook GitHubHookConfig `yaml:"webhook,omitempty"`
 }
@@ -85,6 +87,17 @@ func (c PullRequestEventsConfig) Every() (time.Duration, error) {
 
 // Events are the event types reported of repo, none when it is not watched.
 func (c PullRequestEventsConfig) Events(repo string) []string {
+	events := c.eventsOf(repo)
+	if c.MergesOnly {
+		if !slices.Contains(events, HookPRMerged) {
+			return nil
+		}
+		return []string{HookPRMerged}
+	}
+	return events
+}
+
+func (c PullRequestEventsConfig) eventsOf(repo string) []string {
 	if !c.Watches() {
 		return nil
 	}

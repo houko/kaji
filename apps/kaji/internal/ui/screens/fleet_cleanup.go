@@ -491,6 +491,8 @@ func cleanupKeepText(cx *core.Scope, k protocol.WorkspaceCleanupKeepCause, daysL
 		return locales.ShellUncommitted(cx)
 	case protocol.KeepUnpushed:
 		return locales.CleanupKeepUnpushed(cx)
+	case protocol.KeepUnmerged:
+		return locales.CleanupKeepUnmerged(cx)
 	case protocol.KeepLocalFiles:
 		if files != nil && files.Total > 0 {
 			return locales.ShellLocalFilesAtRisk(cx, files.Total, strings.Join(files.Sample(3), ", "))

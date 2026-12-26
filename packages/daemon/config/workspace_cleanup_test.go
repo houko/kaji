@@ -16,7 +16,7 @@ func TestWorkspaceCleanupSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r := mgr.Config().WorkspaceCleanupRules(); r.AnyEnabled() || r.EffectiveKeepWhen() != protocol.KeepWhenAnyLocalFiles {
+	if r := mgr.Config().WorkspaceCleanupRules(); !r.Merged || r.Inactive.Days != 0 || r.FinishedScheduleRuns || r.FinishedArenaLanes || r.FinishedSwarmWorkers || r.EffectiveKeepWhen() != protocol.KeepWhenAnyLocalFiles {
 		t.Fatalf("default cleanup rules = %+v", r)
 	}
 
@@ -74,5 +74,30 @@ func TestWorkspaceCleanupSettings(t *testing.T) {
 		c.WorkspaceCleanup.Inactive.Days = protocol.MaxWorkspaceCleanupDays + 1
 	}); err == nil {
 		t.Fatal("UpdateConfig accepted inactive days above the maximum")
+	}
+}
+
+// Every config was saved with the merged rule off, its old default. It is switched on once, and whoever switches it off after that has the last word.
+func TestMergedCleanupIsSwitchedOnOnce(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, "config.yaml")
+	if err := os.WriteFile(path, []byte("listen_addr: 127.0.0.1:6767\nauto_archive_on_merge: false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mgr, err := Open(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !mgr.Config().AutoArchiveMerge {
+		t.Fatal("the rule is still off")
+	}
+	// A client saves the config as it knows it, without the marker.
+	next := mgr.Config()
+	next.AutoArchiveMerge, next.MergedCleanupVersion = false, 0
+	if _, err := mgr.UpdateConfig(func(c *protocol.DaemonConfig) { *c = next }); err != nil {
+		t.Fatal(err)
+	}
+	if mgr, err = Open(home); err != nil || mgr.Config().AutoArchiveMerge {
+		t.Fatalf("switched on again: %v", err)
 	}
 }

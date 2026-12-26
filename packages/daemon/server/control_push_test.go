@@ -144,7 +144,7 @@ func TestControlWebhookTest(t *testing.T) {
 		if ev.Type != typ || ev.ID != res.Event.ID || ev.ServerID != d.ServerID() || ev.HostName == "" {
 			t.Errorf("%s: received %+v", typ, ev)
 		}
-		payload := map[string]bool{"session": ev.Session != nil, "pr": ev.PullRequest != nil && ev.PullRequest.Number == 1, "rollout": ev.Rollout != nil, "release": ev.Rollout != nil, "host": true, "control": true, "swarm": ev.Swarm != nil, "placement": ev.Placement != nil, "cloud": ev.Cloud != nil, "daemon": ev.Daemon != nil, "auth": ev.Auth != nil}
+		payload := map[string]bool{"session": ev.Session != nil, "pr": ev.PullRequest != nil && ev.PullRequest.Number == 1, "rollout": ev.Rollout != nil, "release": ev.Rollout != nil, "worktree": ev.Cleanup != nil, "host": true, "control": true, "swarm": ev.Swarm != nil, "placement": ev.Placement != nil, "cloud": ev.Cloud != nil, "daemon": ev.Daemon != nil, "auth": ev.Auth != nil}
 		if kind, _, _ := strings.Cut(typ, "."); !payload[kind] {
 			b, _ := json.Marshal(ev)
 			t.Errorf("%s has no payload: %s", typ, b)

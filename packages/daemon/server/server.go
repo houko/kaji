@@ -590,7 +590,6 @@ func Start(opts Options) (*Daemon, error) {
 			d.touchWorkspaceMirrors(root)
 			d.refreshCheckoutDiffs(root)
 		})
-		d.watcher.StartPoll(prPollInterval, d.autoArchivePollRoots)
 		if existingWS, err := st.ListWorkspaces(false); err == nil {
 			for _, ws := range existingWS {
 				d.watcher.Watch(ws.Cwd)

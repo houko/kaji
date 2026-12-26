@@ -21,6 +21,7 @@ const (
 	HookSessionProgress = "session.progress" // the session reported its progress, or its to-do list changed
 	HookHostPressure    = "host.pressure"    // the machine ran short of CPU, memory or disk, the shortage changed, or it ended
 	HookHostGC          = "host.gc"          // garbage collection freed disk space
+	HookWorktreeCleanup = "worktree.cleanup" // the worktree of a merged pull request was removed, or stays and why
 
 	HookPROpened          = "pr.opened"           // a pull request was opened, or opened again
 	HookPRMerged          = "pr.merged"           // a pull request was merged, or a merge request of another forge that a session opened
@@ -35,7 +36,7 @@ const (
 var PullRequestEventTypes = []string{HookPROpened, HookPRMerged, HookPRClosed, HookPRReviewRequested, HookPRChecksFailed, HookPRChecksPassed, HookPRConflict}
 
 // EventWebhookTypes lists every event type of the outbound webhook.
-var EventWebhookTypes = slices.Concat([]string{HookSessionCreated, HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookSessionPhase, HookSessionProgress, HookSessionPermission, HookSessionArchived, HookHostPressure, HookHostGC}, PullRequestEventTypes, RolloutEventTypes, FleetEventTypes)
+var EventWebhookTypes = slices.Concat([]string{HookSessionCreated, HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookSessionPhase, HookSessionProgress, HookSessionPermission, HookSessionArchived, HookHostPressure, HookHostGC, HookWorktreeCleanup}, PullRequestEventTypes, RolloutEventTypes, FleetEventTypes)
 
 // Session states of session.state events. Unlike the state buckets of the sidebar they do not depend on what the user has read.
 const (
@@ -239,6 +240,8 @@ type HookEvent struct {
 	Host *HookHost `json:"host,omitempty"`
 	// GC is set on host.gc.
 	GC *GCSummary `json:"gc,omitempty"`
+	// Cleanup is set on worktree.cleanup.
+	Cleanup *HookCleanup `json:"cleanup,omitempty"`
 	// PullRequest is set on the pr events.
 	PullRequest *HookPullRequest `json:"pullRequest,omitempty"`
 	// Rollout is set on the rollout events and on release.published.
@@ -258,6 +261,23 @@ type HookEvent struct {
 	Error string `json:"error,omitempty"`
 	// Digest is set on control.digest.
 	Digest *ControlDigest `json:"digest,omitempty"`
+}
+
+// HookCleanup is what became of the worktree of a merged pull request.
+type HookCleanup struct {
+	WorkspaceID string `json:"workspaceId"`
+	Title       string `json:"title,omitempty"`
+	Path        string `json:"path"`
+	Branch      string `json:"branch,omitempty"`
+	// PullRequest is the URL of the pull request.
+	PullRequest string `json:"pullRequest,omitempty"`
+	// Outcome is removed, kept or failed. Keep is the cause of kept, and Why says it, or the error, in plain words.
+	Outcome WorkspaceCleanupOutcome   `json:"outcome"`
+	Keep    WorkspaceCleanupKeepCause `json:"keep,omitempty"`
+	Why     string                    `json:"why,omitempty"`
+	// BranchKept is set when the branch stays although the worktree is gone.
+	BranchKept string `json:"branchKept,omitempty"`
+	FreedBytes int64  `json:"freedBytes,omitempty"`
 }
 
 // HookBudget is what the cloud nodes of a provider cost, in US dollars.

@@ -283,32 +283,6 @@ func latchedRoots(d *Daemon) []string {
 	return out
 }
 
-func TestAutoArchivePollRootsCoverWorktreeWorkspaces(t *testing.T) {
-	repo := seedCheckoutRepo(t)
-	d, cl, ctx := startCheckoutDaemon(t)
-	resp, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{Cwd: repo, Title: "wt", CreateWorktree: true, BranchName: "feat/poll-me", BaseBranch: "main"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if roots := d.autoArchivePollRoots(); len(roots) != 0 {
-		t.Fatalf("polling with auto-archive off: %v", roots)
-	}
-	if _, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) { c.AutoArchiveMerge = true }); err != nil {
-		t.Fatal(err)
-	}
-	roots := d.autoArchivePollRoots()
-	want := absRoot(resp.Workspace.Cwd)
-	found := false
-	for _, r := range roots {
-		if r == want {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("worktree workspace %s not polled before any PR is latched: %v", want, roots)
-	}
-}
-
 func TestMergeToBaseDefaultsToWorkspaceBaseBranch(t *testing.T) {
 	repo := seedCheckoutRepo(t)
 	_, cl, ctx := startCheckoutDaemon(t)
