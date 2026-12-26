@@ -32,10 +32,10 @@ func TestSessionFilesNeedNoRepository(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := st.RecordSessionFiles("se-claude", row.Seq, at.Add(after), paths, source); err != nil {
+		if err := st.RecordSessionFiles("se-claude", row.Sequence, at.Add(after), paths, source); err != nil {
 			t.Fatal(err)
 		}
-		return row.Seq
+		return row.Sequence
 	}
 	record(0, protocol.SessionFileSourceTool, root+"/docs/plan.md", root+"/gone.txt")
 	record(time.Minute, protocol.SessionFileSourceTool, "/elsewhere/notes.md")
