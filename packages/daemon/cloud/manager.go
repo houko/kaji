@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -56,6 +57,8 @@ type Store interface {
 	SaveCloudNode(store.CloudNodeRecord) error
 	DeleteCloudNode(id string) error
 	ListCloudNodes() ([]store.CloudNodeRecord, error)
+	SaveCloudCharge(store.CloudCharge) error
+	ListCloudCharges(since time.Time) ([]store.CloudCharge, error)
 }
 
 // Secrets seals values that never leave the daemon.
@@ -77,6 +80,8 @@ type Options struct {
 	Store   Store
 	Secrets Secrets
 	Hosts   Hosts
+	// Config returns the current configuration of the providers, by their ID.
+	Config func() map[string]protocol.CloudProviderConfig
 	// Dir holds the SSH keys of the nodes.
 	Dir  string
 	Open Opener
@@ -101,6 +106,9 @@ type Manager struct {
 	closed bool
 	quotes map[string]quote
 	nodes  map[string]*node
+	// charges are the costs of the machines that exist or existed today, by node; charged is whether those of earlier runs are in it.
+	charges map[string]store.CloudCharge
+	charged bool
 }
 
 type quote struct {
@@ -122,7 +130,7 @@ var errDestroying = errors.New("the node is being destroyed")
 
 // NewManager returns a manager that does nothing until Start.
 func NewManager(o Options) *Manager {
-	m := &Manager{o: o, quotes: map[string]quote{}, nodes: map[string]*node{}}
+	m := &Manager{o: o, quotes: map[string]quote{}, nodes: map[string]*node{}, charges: map[string]store.CloudCharge{}}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
 	return m
 }
@@ -138,7 +146,8 @@ func (m *Manager) Start() error {
 	for _, rec := range recs {
 		m.launch(rec)
 	}
-	return nil
+	// After the nodes, which have to be watched even if this fails.
+	return m.loadCharges(time.Now())
 }
 
 // Close stops driving the nodes and leaves their machines alone.
@@ -193,13 +202,20 @@ func (m *Manager) provider(id string) (Provider, error) {
 // Status lists the providers and nodes.
 func (m *Manager) Status() (protocol.CloudStatus, error) {
 	out := protocol.CloudStatus{Providers: make([]protocol.CloudProvider, 0, len(catalog))}
+	now := time.Now()
 	for _, e := range catalog {
+		e, c := m.configured(e)
 		_, ok, err := m.o.Secrets.GetInternal(credentialsKey(e.ID))
 		if err != nil {
 			return out, err
 		}
 		p := e.CloudProvider
 		p.Configured = ok
+		p.Images = append(slices.Sorted(maps.Keys(c.Images)), protocol.CloudStockImage)
+		p.Image = cmp.Or(c.Image, protocol.CloudStockImage)
+		m.mu.Lock()
+		p.Budget = m.budget(e.ID, c, now)
+		m.mu.Unlock()
 		out.Providers = append(out.Providers, p)
 	}
 	m.mu.Lock()
@@ -300,8 +316,12 @@ func (m *Manager) Quote(ctx context.Context, req protocol.CloudQuoteRequest) (pr
 	if err != nil {
 		return protocol.CloudQuote{}, err
 	}
+	e, c := m.configured(e)
 	spec, err := e.complete(req.Spec)
 	if err != nil {
+		return protocol.CloudQuote{}, err
+	}
+	if err := e.allows(spec.InstanceType); err != nil {
 		return protocol.CloudQuote{}, err
 	}
 	if spec.Name != "" && !validNodeName(spec.Name) {
@@ -317,6 +337,9 @@ func (m *Manager) Quote(ctx context.Context, req protocol.CloudQuoteRequest) (pr
 	offer, err := p.Offer(ctx, spec)
 	if err != nil {
 		return protocol.CloudQuote{}, fmt.Errorf("%s: %w", e.Name, err)
+	}
+	if offer, err = e.image(ctx, p, c, offer); err != nil {
+		return protocol.CloudQuote{}, err
 	}
 	if err := m.o.Installable(offer.Arch); err != nil {
 		return protocol.CloudQuote{}, err
@@ -361,16 +384,36 @@ func (m *Manager) Approve(req protocol.CloudApproveRequest) (protocol.CloudNode,
 	rec := store.CloudNodeRecord{Image: q.image, SetupDone: q.setup == "", Node: protocol.CloudNode{
 		ID: q.ID, Spec: q.Spec, Arch: q.Arch, Price: q.Price, Phase: protocol.CloudNodeCreating, CreatedAt: now, HostID: hostID(q.ID),
 	}}
-	err := createKeys(m.dir(q.ID))
+	e, err := lookup(q.Spec.Provider)
+	if err != nil {
+		return protocol.CloudNode{}, err
+	}
+	// Again and not only with the quote: the configuration may have changed since, and other nodes may have been created.
+	e, c := m.configured(e)
+	if err := e.allows(q.Spec.InstanceType); err != nil {
+		return protocol.CloudNode{}, err
+	}
+	if err := m.admit(rec.Node, e, c, now); err != nil {
+		return protocol.CloudNode{}, err
+	}
+	err = createKeys(m.dir(q.ID))
 	if err == nil && q.setup != "" {
 		err = m.o.Secrets.SetInternal(setupKey(q.ID), q.setup)
+	}
+	cost, counts := charge(rec.Node)
+	if err == nil && counts {
+		err = m.o.Store.SaveCloudCharge(cost)
 	}
 	if err == nil {
 		err = m.o.Store.SaveCloudNode(rec)
 	}
 	if err != nil {
+		// A charge that was saved already is ended by the next start of the daemon, which finds no node for it.
 		m.cleanup(q.ID)
 		return protocol.CloudNode{}, err
+	}
+	if counts {
+		m.charges[q.ID] = cost
 	}
 	delete(m.quotes, q.ID)
 	m.launch(rec)
@@ -437,6 +480,9 @@ func (m *Manager) Destroy(ctx context.Context, req protocol.CloudDestroyRequest)
 			return errors.New("the node is being destroyed and nothing has gone wrong yet; wait for it")
 		}
 		n.stop()
+		if err := m.endCharge(rec.Node.ID); err != nil {
+			return err
+		}
 		return m.drop(n)
 	case protocol.CloudNodeReady:
 		if req.Forget {
@@ -1008,6 +1054,9 @@ func (m *Manager) destroyOnce(rec store.CloudNodeRecord) (gone bool, err error) 
 // finish ends a node whose machine is gone. One that failed stays listed with the reason.
 func (m *Manager) finish(n *node) error {
 	rec := m.record(n)
+	if err := m.endCharge(rec.Node.ID); err != nil {
+		return err
+	}
 	if rec.Failure == "" {
 		return m.drop(n)
 	}
