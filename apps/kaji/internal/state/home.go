@@ -282,24 +282,32 @@ func (c SlotCard) Summary() string {
 	return ""
 }
 
+// ErrorText is a session's LastError as the user reads it: Kaji's own reason in their language, a provider's as it was given.
+func ErrorText(cx *core.Scope, lastError string) string {
+	if lastError == protocol.TurnCutByExitText {
+		return locales.TurnCutByExit(cx)
+	}
+	return lastError
+}
+
 // Summary is what row r says under its title: the question or permission it waits on, else its session's last error, reply or prompt.
-func (r HomeRow) Summary() string {
+func (r HomeRow) Summary(cx *core.Scope) string {
 	if r.HasCard {
 		return r.Card.Summary()
 	}
 	if r.Kind == AttentionFailed && r.Session.LastError != "" {
-		return r.Session.LastError
+		return ErrorText(cx, r.Session.LastError)
 	}
 	return nonEmptyString(r.Session.LastAssistantText, r.Session.LastUserText)
 }
 
 // WaitSummary is what ranked workspace r waits on the user for, in the one line its row in Home's Needs you says (HomeRow.Summary): its most urgent decision's ask, else its session's last error, reply or prompt.
-func WaitSummary(r RankedWorkspace, sessions []protocol.SessionSnapshot) string {
+func WaitSummary(cx *core.Scope, r RankedWorkspace, sessions []protocol.SessionSnapshot) string {
 	row := HomeRow{Workspace: r.Workspace, Kind: r.Kind, Session: r.Top}
 	if cards := decisionCards(r.Workspace.ID, sessions); len(cards) > 0 {
 		row.Card, row.HasCard, row.Session = cards[0], true, cards[0].Session
 	}
-	return row.Summary()
+	return row.Summary(cx)
 }
 
 // HomeView lays out Home's sections from the ranking they were placed from (HomeSections), with the active host's sessions and the remote hosts' entries: sections are collapsed when key is a collapsed-by-default section (Working, Snoozed) not in expanded, or any other section in expanded; a section shows its first HomeSectionRows workspaces until its HomeMoreKey is in expanded; a row in expanded shows its sub-rows.
@@ -1407,17 +1415,28 @@ func (h *HomeState) SetMode(id string) {
 
 // Dispatch starts the dispatch bar's task in a new workspace of the picked project, with its own worktree when the switch is on, or in Count arena lanes. Unless stay, it opens the workspace (Fleet's lanes for an arena); with stay the user stays on Home with an empty bar, ready for the next task. It reports whether it started one.
 func (h *HomeState) Dispatch(stay bool) bool {
-	r, ok := h.takeDispatch()
-	if !ok {
+	if _, ok := h.start(stay); !ok {
 		return false
 	}
-	h.app.RememberProjectWorktree(r.Path, r.Worktree)
-	h.app.Chat.remember(r.Provider, r.Model, r.Mode, r.Thinking)
 	if stay {
 		h.FocusDispatch.Set(true)
 	}
-	h.launch(r, stay)
 	return true
+}
+
+// DispatchQuick starts the dispatch bar's task as Dispatch does and leaves the window and its focus alone. It returns the key of the task's record, which stays in Dispatches when the task could not start.
+func (h *HomeState) DispatchQuick() (string, bool) { return h.start(true) }
+
+// start takes the task from the dispatch bar and launches it.
+func (h *HomeState) start(stay bool) (string, bool) {
+	r, ok := h.takeDispatch()
+	if !ok {
+		return "", false
+	}
+	h.app.RememberProjectWorktree(r.Path, r.Worktree)
+	h.app.Chat.remember(r.Provider, r.Model, r.Mode, r.Thinking)
+	h.launch(r, stay)
+	return r.Key, true
 }
 
 // projectBaseWorkspace is the workspace on the project's own checkout at path that an arena branches from, "" when none is open.

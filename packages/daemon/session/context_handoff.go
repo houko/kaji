@@ -698,6 +698,8 @@ func handoffEntryText(item protocol.TimelineItem) string {
 		if text := collapseSpaces(item.Text); text != "" {
 			return "[Error] " + truncateRunes(text, maxHandoffErrorChars)
 		}
+	case protocol.TimelineTurnInterrupted:
+		return "[Interrupted] " + item.Text
 	case protocol.TimelineGoalTurn, protocol.TimelineGoalAchieved:
 		return goalRowLine(item, maxHandoffErrorChars)
 	}

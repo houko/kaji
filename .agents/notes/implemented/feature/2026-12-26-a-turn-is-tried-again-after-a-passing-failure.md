@@ -15,7 +15,7 @@ Agents repeat a failed model request for a minute or so and then give up. An ove
 - **Usage limits keep their own continuation at the reset.** Only a rate limit that names neither a reset nor an account limit is tried again.
 - **A try that said or did something is continued, not repeated**: the next prompt asks the agent to go on in the same conversation. A try that did nothing gets the same prompt again. Without a conversation to resume, a try that did something is not repeated.
 - **A finished tool call starts the count again**, since the outage was over in between. Four times `turn_retries` tries is the most for one turn.
-- **Claude's failed result becomes the turn's error** when it passes, and the error is no longer shown as a reply. Other failed results of Claude, such as a refused login, still end the turn as finished.
+- **Claude's failed result becomes the turn's error**, and is no longer shown as a reply. That holds for every failed request, such as a refused login, an unknown model or used-up credit, so a goal stops there instead of starting its next turn into the same error; only the passing ones are tried again.
 - **The worker lets go of the failed try before the wait**, so the same turn ID can run again. After a daemon restart the worker replays only the last try, whose events may use only the rows after the last retry (`rowsOfLastTry`). A daemon that ends during the wait marks the session to continue at the next start, as for any turn it ends.
 
 ## Alternatives considered
@@ -33,4 +33,4 @@ Agents repeat a failed model request for a minute or so and then give up. An ove
 
 ## Verification
 
-`TestIsPassingError` holds texts recorded from Claude Code and Codex against a local server that refused every request. `TestTurnIsTriedAgainAfterPassingErrors`, `TestTurnIsNotTriedAgain` and `TestWaitingToRetryKeepsTheSessionRunning` cover the prompts, the rows, the limits and Stop, `TestClaudeGivingUpOnTheServiceFailsTheTurn` Claude's result, and `TestRetriedTurnGoesOnAcrossARestart` and `TestSessionWaitingToRetryContinuesAfterARestart` real workers. `TestKajiTurnRetry` shows the wait in the app.
+`TestIsPassingError` holds texts recorded from Claude Code and Codex against a local server that refused every request. `TestTurnIsTriedAgainAfterPassingErrors`, `TestTurnIsNotTriedAgain` and `TestWaitingToRetryKeepsTheSessionRunning` cover the prompts, the rows, the limits and Stop, `TestClaudeFailedRequestFailsTheTurn` Claude's result, and `TestRetriedTurnGoesOnAcrossARestart` and `TestSessionWaitingToRetryContinuesAfterARestart` real workers. `TestKajiTurnRetry` shows the wait in the app.

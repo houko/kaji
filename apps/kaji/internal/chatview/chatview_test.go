@@ -220,16 +220,49 @@ func TestClassifyLink(t *testing.T) {
 		{"mailto:dev@example.com", Link{Kind: LinkExternal, URL: "mailto:dev@example.com"}},
 		{"#heading", Link{}},
 		{"", Link{}},
-		{"main.go:12", Link{Kind: LinkFile, Path: "main.go", Line: 12}},
-		{"./pkg/a.go#L5-L9", Link{Kind: LinkFile, Path: "pkg/a.go", Line: 5}},
+		{"main.go:12", Link{Kind: LinkFile, Path: "main.go", Place: Place{Line: 12}}},
+		{"./pkg/a.go#L5-L9", Link{Kind: LinkFile, Path: "pkg/a.go", Place: Place{Line: 5, EndLine: 9}}},
+		{"pkg/a.go#L5C3-L9C2", Link{Kind: LinkFile, Path: "pkg/a.go", Place: Place{Line: 5, Column: 3, EndLine: 9, EndColumn: 2}}},
+		{"pkg/a.go:5:3-9:2", Link{Kind: LinkFile, Path: "pkg/a.go", Place: Place{Line: 5, Column: 3, EndLine: 9, EndColumn: 2}}},
+		{"pkg/a.go:9-5", Link{Kind: LinkFile, Path: "pkg/a.go", Place: Place{Line: 9}}},
 		{"/work/demo/pkg/my%20file.go", Link{Kind: LinkFile, Path: "pkg/my file.go"}},
-		{"file:///work/demo/README.md#L3", Link{Kind: LinkFile, Path: "README.md", Line: 3}},
+		{"file:///work/demo/README.md#L3", Link{Kind: LinkFile, Path: "README.md", Place: Place{Line: 3}}},
 		{"/etc/hosts", Link{Kind: LinkFile, Path: "/etc/hosts"}},
-		{`C:\repo\main.go:4`, Link{Kind: LinkFile, Path: "C:/repo/main.go", Line: 4}},
+		{"/work/demo/../demo2/a.go", Link{Kind: LinkFile, Path: "/work/demo2/a.go"}},
+		{"/work/demo2/a.go", Link{Kind: LinkFile, Path: "/work/demo2/a.go"}},
+		{"/work/demo/pkg/../a.go", Link{Kind: LinkFile, Path: "a.go"}},
+		{`C:\repo\main.go:4`, Link{Kind: LinkFile, Path: "C:/repo/main.go", Place: Place{Line: 4}}},
 	}
 	for _, c := range cases {
 		if got := ClassifyLink(c.href, root); got != c.want {
 			t.Errorf("ClassifyLink(%q) = %+v, want %+v", c.href, got, c.want)
+		}
+	}
+}
+
+func TestFileReference(t *testing.T) {
+	cases := []struct {
+		text, root string
+		want       Link
+		places     string
+	}{
+		{"/work/demo/pkg/a.go:12:4", "/work/demo", Link{Kind: LinkFile, Path: "pkg/a.go", Place: Place{Line: 12, Column: 4}}, ":12:4"},
+		{"pkg/a.go:12-20", "/work/demo", Link{Kind: LinkFile, Path: "pkg/a.go", Place: Place{Line: 12, EndLine: 20}}, ":12-20"},
+		{"pkg/a.go#L12-L20", "/work/demo", Link{Kind: LinkFile, Path: "pkg/a.go", Place: Place{Line: 12, EndLine: 20}}, ":12-20"},
+		{"pkg/a.go:1:2-3:4", "", Link{Kind: LinkFile, Path: "pkg/a.go", Place: Place{Line: 1, Column: 2, EndLine: 3, EndColumn: 4}}, ":1:2-3:4"},
+		// Names are taken as they are: no percent-decoding, and only a line cuts a "#" off.
+		{"100%25 #1.png", "/work/demo", Link{Kind: LinkFile, Path: "100%25 #1.png"}, ""},
+		{`c:\Work\demo\pkg\a.go:7`, `C:\work\demo`, Link{Kind: LinkFile, Path: "pkg/a.go", Place: Place{Line: 7}}, ":7"},
+		{"/etc/hosts:3", "/work/demo", Link{Kind: LinkFile, Path: "/etc/hosts", Place: Place{Line: 3}}, ":3"},
+		{" ", "/work/demo", Link{}, ""},
+	}
+	for _, c := range cases {
+		got := FileReference(c.text, c.root)
+		if got != c.want {
+			t.Errorf("FileReference(%q) = %+v, want %+v", c.text, got, c.want)
+		}
+		if got.Place.String() != c.places {
+			t.Errorf("the place of %q reads %q, want %q", c.text, got.Place, c.places)
 		}
 	}
 }
@@ -239,7 +272,7 @@ func TestClassifyDocumentLink(t *testing.T) {
 	for href, want := range map[string]Link{
 		"shot.png":                    {Kind: LinkFile, Path: "docs/guide/shot.png"},
 		"./img/a%20b.png":             {Kind: LinkFile, Path: "docs/guide/img/a b.png"},
-		"../../README.md#L12":         {Kind: LinkFile, Path: "README.md", Line: 12},
+		"../../README.md#L12":         {Kind: LinkFile, Path: "README.md", Place: Place{Line: 12}},
 		"/assets/logo.png":            {Kind: LinkFile, Path: "assets/logo.png"},
 		"/work/app/assets/logo.png":   {Kind: LinkFile, Path: "assets/logo.png"},
 		"../../../secret.txt":         {},
@@ -422,5 +455,35 @@ func TestSummarizeCountsFailedCalls(t *testing.T) {
 	}
 	if (Summary{Thoughts: 1, Failed: 1}).HasWork() {
 		t.Error("a failure counts as work of its own")
+	}
+}
+
+// The note that a turn was cut short closes it: it shows whether the turn has a reply or not, and the reply above it keeps its actions.
+func TestProjectKeepsTheNoteOfATurnCutShort(t *testing.T) {
+	note := func(seq int64) protocol.TimelineRow {
+		return protocol.TimelineRow{Sequence: seq, Item: protocol.TimelineItem{Type: protocol.TimelineTurnInterrupted, Interrupted: protocol.TurnInterruptedStopped}}
+	}
+	run := func(seq int64) protocol.TimelineRow {
+		return tool(seq, "Bash", protocol.ToolDetailShell, "", protocol.ToolCallCanceled)
+	}
+	for _, tc := range []struct {
+		name string
+		rows []protocol.TimelineRow
+		want []string
+	}{
+		{"after a reply", []protocol.TimelineRow{user(1, "fix it"), run(2), reply(3, "Halfway."), note(4)}, []string{"r:1", "t:1", "r:3", "r:4"}},
+		{"after a command that follows a reply", []protocol.TimelineRow{user(1, "fix it"), run(2), reply(3, "Halfway."), run(4), note(5)}, []string{"r:1", "t:1", "r:3", "r:4", "r:5"}},
+		{"without a reply", []protocol.TimelineRow{user(1, "fix it"), run(2), note(3)}, []string{"r:1", "r:2", "r:3"}},
+		{"before a late reply", []protocol.TimelineRow{user(1, "fix it"), run(2), note(3), reply(4, "Halfway.")}, []string{"r:1", "t:1", "r:3", "r:4"}},
+	} {
+		got := Project(tc.rows, DisplayCollapseTurns, false, nil)
+		if !slices.Equal(keys(got), tc.want) {
+			t.Errorf("%s: keys = %v, want %v", tc.name, keys(got), tc.want)
+		}
+		for _, e := range got {
+			if isReply(e) && (!e.FirstReply || !e.LastReply) {
+				t.Errorf("%s: the reply lost its speaker or its actions", tc.name)
+			}
+		}
 	}
 }

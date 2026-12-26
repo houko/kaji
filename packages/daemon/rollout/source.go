@@ -1,0 +1,185 @@
+//go:build !js && !ios && !android
+
+package rollout
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
+)
+
+// Platforms are the platforms a rollout builds the CLI for, the same as a release.
+var Platforms = []string{"darwin/arm64", "darwin/amd64", "linux/amd64", "linux/arm64", "windows/amd64"}
+
+// keepBuilds is how many builds stay on disk.
+const keepBuilds = 3
+
+// Build is the CLI of one commit for every platform.
+type Build struct {
+	Commit   string                               `json:"commit"`
+	Version  string                               `json:"version"`
+	Binaries map[string]devrelease.PlatformBinary `json:"binaries"`
+}
+
+// name identifies the build for a platform on a node.
+func (b Build) name(platform string) string {
+	return b.Version + "-" + b.Binaries[platform].SHA256[:12]
+}
+
+// Source is a branch of a git remote, and the directory where its commits are fetched and built. It never touches a checkout.
+type Source struct {
+	URL, Branch, Dir string
+}
+
+// OriginOf returns the URL of the remote "origin" when repo is a checkout, and repo itself otherwise.
+func OriginOf(ctx context.Context, repo string) (string, error) {
+	if info, err := os.Stat(repo); err != nil || !info.IsDir() {
+		return repo, nil
+	}
+	url, err := git(ctx, repo, "remote", "get-url", "origin")
+	if err != nil {
+		return "", fmt.Errorf("find the remote of %s: %w", repo, err)
+	}
+	return url, nil
+}
+
+func git(ctx context.Context, dir string, args ...string) (string, error) {
+	// A stalled transfer or a question nobody can answer must not stop the watch.
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_HTTP_LOW_SPEED_LIMIT=1000", "GIT_HTTP_LOW_SPEED_TIME=30")
+	if os.Getenv("GIT_SSH_COMMAND") == "" {
+		cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout=15")
+	}
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("git %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// Head returns the newest commit of the branch without fetching it.
+func (s Source) Head(ctx context.Context) (string, error) {
+	if err := os.MkdirAll(s.Dir, 0o700); err != nil {
+		return "", err
+	}
+	out, err := git(ctx, s.Dir, "ls-remote", "--exit-code", s.URL, "refs/heads/"+s.Branch)
+	if err != nil {
+		return "", err
+	}
+	commit, _, _ := strings.Cut(out, "\t")
+	if len(commit) != 40 {
+		return "", fmt.Errorf("the remote has no branch %s", s.Branch)
+	}
+	return commit, nil
+}
+
+func (s Source) repo() string { return filepath.Join(s.Dir, "source.git") }
+
+// Fetch gets the branch and the release tags, which number the builds.
+func (s Source) Fetch(ctx context.Context) error {
+	if _, err := git(ctx, s.Dir, "init", "--quiet", "--bare", s.repo()); err != nil {
+		return err
+	}
+	_, err := git(ctx, s.repo(), "fetch", "--quiet", "--force", "--no-tags", s.URL, "+refs/heads/"+s.Branch+":refs/heads/"+s.Branch, "+refs/tags/v*:refs/tags/v*")
+	return err
+}
+
+func (s Source) buildDir(commit string) string { return filepath.Join(s.Dir, "builds", commit) }
+
+// Load returns the finished build of commit, if it is still on disk.
+func (s Source) Load(commit string) (Build, error) {
+	var b Build
+	data, err := os.ReadFile(filepath.Join(s.buildDir(commit), "build.json"))
+	if err != nil {
+		return b, err
+	}
+	return b, json.Unmarshal(data, &b)
+}
+
+// Build builds a fetched commit for all platforms and starts the build for this computer in an empty home, so that nothing reaches a node that does not compile everywhere or does not start.
+func (s Source) Build(ctx context.Context, commit string) (Build, error) {
+	if b, err := s.Load(commit); err == nil {
+		return b, nil
+	}
+	dir := s.buildDir(commit)
+	if err := os.RemoveAll(dir); err != nil {
+		return Build{}, err
+	}
+	version, binaries, err := devrelease.BuildPlatforms(ctx, s.repo(), commit, dir, Platforms)
+	if err != nil {
+		_ = os.RemoveAll(dir)
+		return Build{}, err
+	}
+	b := Build{Commit: commit, Version: version, Binaries: binaries}
+	if bin, ok := binaries[hostPlatform]; ok {
+		info, err := devrelease.ProbeBinary(ctx, bin.Path)
+		if err == nil && info.Version != version {
+			err = fmt.Errorf("it is version %s, not %s", info.Version, version)
+		}
+		if err != nil {
+			_ = os.RemoveAll(dir)
+			return Build{}, fmt.Errorf("try out the build: %w", err)
+		}
+	}
+	if err := devrelease.WriteJSON(filepath.Join(dir, "build.json"), b); err != nil {
+		return Build{}, err
+	}
+	s.prune(commit)
+	return b, nil
+}
+
+// prune removes all but the newest builds. What is on the nodes does not depend on them.
+func (s Source) prune(keep string) {
+	entries, _ := os.ReadDir(filepath.Join(s.Dir, "builds"))
+	type old struct {
+		dir string
+		at  time.Time
+	}
+	var olds []old
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil && e.IsDir() && e.Name() != keep {
+			olds = append(olds, old{s.buildDir(e.Name()), info.ModTime()})
+		}
+	}
+	slices.SortFunc(olds, func(a, b old) int { return b.at.Compare(a.at) })
+	for i, o := range olds {
+		if i >= keepBuilds-1 {
+			_ = os.RemoveAll(o.dir)
+		}
+	}
+}
+
+// copyFile copies the program src to dst by way of a temporary file in tmpDir on the same disk.
+func copyFile(dst, src, tmpDir string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	tmp, err := os.CreateTemp(tmpDir, ".receiving-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = io.Copy(tmp, in)
+	if err = errors.Join(err, tmp.Chmod(0o700), tmp.Close()); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), dst)
+}

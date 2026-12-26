@@ -120,7 +120,7 @@ func addMissed(req *providers.TurnRequest, missed []string) {
 // waitToRetry closes what the failed try left open, shows the wait in the timeline and sits it out. It returns false when the turn was stopped meanwhile.
 func (m *Manager) waitToRetry(ctx context.Context, la *liveSession, sink *managerSink, handle *protocol.SessionPersistenceHandle, attempt, retries int, cause error) bool {
 	sink.closeTry()
-	m.cancelStalledTools(sink.sessionID, sink.turnID)
+	m.settleOpenRows(sink.sessionID, sink.turnID)
 	la.mu.Lock()
 	if la.deleted || la.snap.ActiveTurnID != sink.turnID {
 		la.mu.Unlock()

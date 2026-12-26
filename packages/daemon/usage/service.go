@@ -438,11 +438,18 @@ func (s *Service) aggregateLocalAgentUsage() map[string]localAgg {
 		agg := res[a.Provider]
 		agg.sessions++
 		if a.Usage != nil {
-			agg.inTok += int64(a.Usage.InputTokens)
-			agg.outTok += int64(a.Usage.OutputTokens)
 			agg.cost += a.Usage.TotalCostUSD
 		}
 		res[a.Provider] = agg
+	}
+	tokens, err := s.store.UsageTokens()
+	if err != nil {
+		return res
+	}
+	for provider, u := range tokens {
+		agg := res[provider]
+		agg.inTok, agg.outTok = int64(u.InputTokens), int64(u.OutputTokens)
+		res[provider] = agg
 	}
 	return res
 }

@@ -133,3 +133,35 @@ func TestSubagentEndingWithTheTurnLeavesTheDaemonIdle(t *testing.T) {
 		t.Errorf("keep-awake leases with nothing running = %d, want 0", n)
 	}
 }
+
+// Two changes at once must not leave the older state as the last one the clients hear of.
+func TestLastPushedBusyStateIsTheCurrentOne(t *testing.T) {
+	d, err := Start(Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{providers.NewMockProvider()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	for i := range 2000 {
+		var wg sync.WaitGroup
+		for _, working := range []bool{true, false} {
+			wg.Go(func() {
+				d.gate.mu.Lock()
+				if working {
+					d.gate.turns["se-1"] = busySession{title: "Survey", turnID: "turn-1"}
+				} else {
+					delete(d.gate.turns, "se-1")
+				}
+				d.gate.mu.Unlock()
+				d.busyChanged()
+			})
+		}
+		wg.Wait()
+		now := keyOf(d.daemonBusy())
+		d.gate.mu.Lock()
+		pushed := d.gate.pushed
+		d.gate.mu.Unlock()
+		if pushed != now {
+			t.Fatalf("round %d: last pushed %+v, but the daemon is %+v", i, pushed, now)
+		}
+	}
+}

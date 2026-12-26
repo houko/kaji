@@ -4,6 +4,8 @@
 
 Agents you manage are now called sessions.
 
+- MCP servers can be set once for all sessions, or for those of one project, whatever their agent: Settings > MCP servers, a project's settings and `kaji mcp` add, test and switch them.
+- When you open a session that was quiet for five minutes, one or two sentences say where it stands; Settings > Models switches this off, and `kaji session inspect` shows it too.
 - "Always allow" for a shell command can cover just what it does, such as `go test`, instead of everything the tool runs; it now survives a restart, and the session's settings menu and `kaji permit rules` list what is allowed and take it back.
 - The models you or your organization list for Claude Code's own model menu (`modelPicker`) are offered in Kaji too, after the built-in ones or instead of them.
 - A session that found out something lasting about a project can offer it as a rule for later sessions; it applies only after you review and adopt it.
@@ -20,6 +22,7 @@ Agents you manage are now called sessions.
 - Every daemon serves a web page at `/status` that shows the live state of itself and all computers it is connected to.
 - Editing a queued message puts it ahead of what you have already typed.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
+- A turn you stop says after how long it was stopped, and one cut off because Kaji quit unexpectedly says so instead of seeming to run on.
 - While an agent works, the composer says that Return queues your message and which key steers the turn instead, and the thinking level shows beside the model.
 - Opening a workspace from the sidebar shows the model its agent runs in the composer, not the one used last.
 - A message sent into a running turn that was not read there no longer stays in the chat twice when the app was away meanwhile.
@@ -34,13 +37,18 @@ Agents you manage are now called sessions.
 - The "Orbit arcade" model can be built with newer versions of Kiln too.
 - Sessions that start at the same moment no longer fail because git was still adding the worktree of another one.
 - Token counts now cover every request of a turn and list cached input on its own, so the token budgets of goals and child sessions count what the agent really used; budgets of Codex sessions run out sooner than before.
+- A shortcut you choose in Settings > Shortcuts opens a small panel over any app to start a task, without leaving what you are doing.
+- A file reference in a reply opens at the line, column or range it names, and a right click on it opens the file in another editor, shows it in the files or copies it.
 - A daemon with many or large workspaces on a Mac no longer runs out of files and stops answering.
 - "Allow once" and "Always allow" no longer make agents such as Gemini CLI, Qwen Code and goose save a permission for the whole project or for good.
+- The Usage window has a History tab with the tokens and spend of past turns by day, model and project, deleted sessions included; `kaji usage history` shows the same, and total tokens now count every turn from this version on.
 - On phones, the message field of a conversation shows again while you are not writing in it.
+- `kaji rollout` builds every merge to Kaji's main branch on your computer and brings it to all your computers, directly or through a Cloudflare R2 bucket or a GitHub release, one after the other, going back where it does not work.
 - The daemon copies its database once a day while it changes, and `kaji daemon backup` lists, makes and restores copies.
 - `kaji session export` prints a whole conversation as Markdown or JSON.
 - A session whose model service is overloaded or whose connection drops waits a moment and goes on by itself instead of stopping with an error.
 - A session whose agent has deleted or lost its copy of the conversation goes on in a new one that starts with the chat history, instead of failing or forgetting everything.
+- A Claude Code turn whose login, model or credit is refused now ends as failed, with the reason, instead of looking finished.
 - A name, label or archive that you change while Kaji sets a base branch, adopts an arena winner or restores a worktree is kept.
 - A picture you attach reaches Kaji Agent, Gemini CLI, Pi and other agents as a picture instead of a file name, and a photo taken upright reaches every agent upright.
 - Select text in an open file or a rendered Markdown document and press Quote to add it to your message, with the path and lines it came from.
@@ -48,6 +56,10 @@ Agents you manage are now called sessions.
 - Point at a message you sent to see when you sent it, copy it, send it again, or change it and send the new version in its place.
 - CSV and TSV files open as a table, with their text one press away under Source.
 - Shortcuts take you to your previous or next message in a conversation and reopen the browser tab you closed last.
+- The list of subagents names the model that really answers for each of Claude's subagents, next to its type.
+- The browser console shows what the page logs and its errors, counts the errors on its button, and adds them to your message.
+- Pages and HTML previews that set no background of their own are readable in the dark theme, as they stand on white like in any browser.
+- A file that could not be uploaded stays with your message, where you can try again or remove it, and the message no longer leaves without it.
 
 ### Connected computers
 

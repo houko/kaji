@@ -433,6 +433,9 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := cfg.ControlCenter.Validate(); err != nil {
 		return err
 	}
+	if err := cfg.Rollout.Validate(); err != nil {
+		return err
+	}
 	return protocol.ValidateKajiToolsModes(cfg)
 }
 

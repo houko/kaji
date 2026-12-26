@@ -83,12 +83,16 @@ type liveSession struct {
 	continueGuard pluginContinueGuard
 	// lastTurnCanceled is set when lastTurnID was stopped.
 	lastTurnCanceled bool
+	// stoppedTurnID is the turn Abort was called on, and cutTurnID the latest turn that ended before it was done (see turn_end.go).
+	stoppedTurnID, cutTurnID string
 	// subagentsDone reports the session's end to its followers when no turn follows its last background subagent (see awaitOwnTurnLocked).
 	subagentsDone *time.Timer
 	// waitCheck looks again at what the session waits for (see waiting.go).
 	waitCheck *time.Timer
 	// titleTried is set once this daemon run tried to generate the session's title after a turn (see titles.go).
 	titleTried bool
+	// recapTried is the end of the timeline this daemon run last tried to write a recap for (see recap.go).
+	recapTried timelineEnd
 	// reattaching is set after a daemon restart until everything the agent's worker did meanwhile is applied; prompts wait in the queue until then, and reattachHeld records that one did (see reattach.go).
 	reattaching  bool
 	reattachHeld bool
@@ -131,10 +135,14 @@ type Manager struct {
 	autoReviewer atomic.Pointer[autoreview.Generator]
 	// titleGen writes session titles after the first turn and on regenerate (see titles.go).
 	titleGen atomic.Pointer[TitleGenerator]
+	// recaps writes the recaps of sessions the user comes back to (see recap.go).
+	recaps atomic.Pointer[recapWriter]
 	// secrets supplies workspace secrets for provider env and output redaction (see secrets.go).
 	secrets atomic.Pointer[SecretSource]
 	// worktreeEnv supplies the port and paths of a workspace's worktree for provider env (see SetWorktreeEnv).
 	worktreeEnv atomic.Pointer[func(workspaceID string) map[string]string]
+	// sharedMcp supplies the MCP servers all sessions of a workspace get (see SetSharedMcpServers).
+	sharedMcp atomic.Pointer[func(workspaceID string) map[string]protocol.McpServerConfig]
 	// reading serves read_session and references to sessions on connected hosts (see read_session.go).
 	reading sessionReading
 	// timelineViews caches rendered read/activity lines per session, validated by headSeq/epoch (see timeline_view.go).
@@ -186,10 +194,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			a.PendingQuestions = nil
 			a, _ = st.SaveSession(a)
 		} else if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
-			a.Status = protocol.SessionStatusIdle
-			a.ActiveTurnID = ""
-			a.TurnStartedAt = nil
-			a.PendingPermissions = nil
+			m.settleCutTurn(&a)
 			a, _ = st.SaveSession(a)
 		}
 		if settleRecoveredRuntime(&a, live) {
@@ -1382,6 +1387,13 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	if stalled {
 		turnErr = la.stallErr
 	}
+	m.recordUsageLocked(la, turnID, res)
+	cut := turnErr != nil
+	if cut {
+		la.cutTurnID = turnID
+	}
+	stopped := errors.Is(turnErr, context.Canceled) && la.stoppedTurnID == turnID && !la.dispatchAfterCancel && !la.deleted
+	startedAt := la.snap.TurnStartedAt
 	la.cancelTurn = nil
 	la.lastTurnID = turnID
 	la.lastTurnCanceled = errors.Is(turnErr, context.Canceled)
@@ -1498,8 +1510,8 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	}
 	la.mu.Unlock()
 	m.settleTurnWatch(saved.ID, turnID)
-	if stalled {
-		m.cancelStalledTools(saved.ID, turnID)
+	if cut {
+		m.settleOpenRows(saved.ID, turnID)
 	}
 
 	m.broadcastRetired(la, retired)
@@ -1525,6 +1537,9 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			Timestamp: time.Now().UTC(),
 		})
 	} else if errors.Is(turnErr, context.Canceled) {
+		if stopped {
+			m.recordStopped(saved, turnID, startedAt)
+		}
 		m.broadcastStream(protocol.SessionStreamEvent{
 			Type:      protocol.StreamTurnCanceled,
 			SessionID: saved.ID,
@@ -1611,6 +1626,9 @@ func (m *Manager) Abort(sessionID string) error {
 	}
 	la.mu.Lock()
 	cancel := la.cancelTurn
+	if cancel != nil {
+		la.stoppedTurnID = la.snap.ActiveTurnID
+	}
 	la.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -2090,7 +2108,7 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	row, ok := s.tools[callID]
-	if !ok {
+	if !ok || unfinishedTool(status) && s.turnCut() {
 		return
 	}
 	row.Item.ToolStatus = status
@@ -2116,6 +2134,13 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 		Timestamp: time.Now().UTC(),
 	})
 	s.noteCallLocked(row.Item)
+}
+
+// turnCut reports whether the sink's turn was stopped or failed, after which a provider can still pass on what its harness sent late.
+func (s *managerSink) turnCut() bool {
+	s.la.mu.Lock()
+	defer s.la.mu.Unlock()
+	return s.turnID != "" && s.la.cutTurnID == s.turnID
 }
 
 func (s *managerSink) OnTodos(todos []protocol.TodoItem) {
