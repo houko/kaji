@@ -91,6 +91,8 @@ type Options struct {
 	WebUIHandler http.Handler // optional embedded web client handler
 	// ChangeRequestPollInterval overrides the 20s PR polling interval (tests).
 	ChangeRequestPollInterval time.Duration
+	// RecapIdle overrides how long a session must be quiet before it gets a recap (tests).
+	RecapIdle time.Duration
 	// ResourceSampleInterval and ResourceThresholds override the host pressure sampler's 15s interval and default thresholds (tests).
 	ResourceSampleInterval time.Duration
 	ResourceThresholds     *resources.Thresholds
@@ -407,6 +409,7 @@ func Start(opts Options) (*Daemon, error) {
 	am.SetSessionTokenKey(secret[:])
 	am.SetSecretSource(sessionSecrets{d: d})
 	am.SetWorktreeEnv(d.sessionWorktreeEnv)
+	am.SetSharedMcpServers(d.sharedMcpServers)
 	am.SetHandoffTokenBudget(func() int { return d.cfgMgr.Config().EffectiveHandoffTokenBudget() })
 	am.SetTurnStallMinutes(func() int { return cfgMgr.Config().TurnStallMinutes })
 	am.SetLimitConfig(cfgMgr.Config)
@@ -414,6 +417,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.wireLiveUsage()
 	d.wireAutoReview()
 	d.wireTitleGenerator()
+	d.wireRecaps()
 	d.wireSessionReader()
 	d.workflows = workflows.NewEngine(st, am, func(run protocol.WorkflowRun) {
 		d.keepAwakeWorkflowRun(run)
@@ -2798,9 +2802,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash, webhook, center := c.PasswordHash, c.EventWebhook, c.ControlCenter
+			passHash, webhook, center, rollout := c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout
 			*c = next
-			c.PasswordHash, c.EventWebhook, c.ControlCenter = passHash, webhook, center
+			c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout = passHash, webhook, center, rollout
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)

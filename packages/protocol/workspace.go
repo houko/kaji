@@ -621,6 +621,8 @@ type DaemonConfig struct {
 	EventWebhook EventWebhookConfig `json:"-" yaml:"event_webhook,omitempty"`
 	// ControlCenter makes the daemon report on its connected hosts too. It is only set in config.yaml, for the same reason.
 	ControlCenter ControlCenterConfig `json:"-" yaml:"control_center,omitempty"`
+	// Rollout is where `kaji rollout` puts its builds. It is only set in config.yaml: only the command on this computer reads it.
+	Rollout RolloutConfig `json:"-" yaml:"rollout,omitempty"`
 }
 
 // ChildSessionModel is a provider with one of its models and thinking levels, each its own default when empty.

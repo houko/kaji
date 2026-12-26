@@ -1,0 +1,197 @@
+package state
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/protocol"
+	"mvdan.cc/sh/v3/shell"
+	"mvdan.cc/sh/v3/syntax"
+)
+
+// McpDraft is an MCP server as its form shows it: one line with the command or URL, and one line for each environment variable (NAME=value) or header (Name: value).
+type McpDraft struct {
+	Target string
+	Values string
+}
+
+// IsURL reports whether the draft is a server reached at a URL, whose values are headers.
+func (d McpDraft) IsURL() bool {
+	t := strings.ToLower(strings.TrimSpace(d.Target))
+	return strings.HasPrefix(t, "http://") || strings.HasPrefix(t, "https://")
+}
+
+// McpDraftOf is the form's text for a saved server.
+func McpDraftOf(c protocol.McpServerConfig) McpDraft {
+	values, sep := c.Env, "="
+	if c.URL != "" {
+		values, sep = c.Headers, ": "
+	}
+	var lines []string
+	for _, k := range slices.Sorted(maps.Keys(values)) {
+		lines = append(lines, k+sep+values[k])
+	}
+	return McpDraft{Target: McpTarget(c), Values: strings.Join(lines, "\n")}
+}
+
+// McpTarget is the command line or URL of a server.
+func McpTarget(c protocol.McpServerConfig) string {
+	if c.URL != "" {
+		return c.URL
+	}
+	if c.Command == "" {
+		return ""
+	}
+	words := make([]string, 0, len(c.Args)+1)
+	for _, w := range append([]string{c.Command}, c.Args...) {
+		// "${NAME}" names a secret and stays readable; the shell rules below leave it as it is.
+		if strings.Trim(w, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-./:=@,+%${}") == "" && w != "" {
+			words = append(words, w)
+			continue
+		}
+		q, err := syntax.Quote(w, syntax.LangPOSIX)
+		if err != nil {
+			q = w
+		}
+		words = append(words, q)
+	}
+	return strings.Join(words, " ")
+}
+
+// ErrMcpValues says that a line of a draft's values is not a name and a value.
+var ErrMcpValues = errors.New("invalid value line")
+
+// Config parses the draft over prev, the server it edits, whose remaining settings it keeps.
+func (d McpDraft) Config(prev protocol.McpServerConfig) (protocol.McpServerConfig, error) {
+	out := protocol.McpServerConfig{AlwaysLoad: prev.AlwaysLoad}
+	sep := "="
+	if d.IsURL() {
+		sep = ":"
+		out.URL = strings.TrimSpace(d.Target)
+		if prev.URL != "" {
+			out.Type = prev.Type
+		}
+	} else {
+		words, err := shell.Fields(d.Target, func(name string) string {
+			if name == "IFS" {
+				// Unset, so words split on the default blanks.
+				return ""
+			}
+			return "${" + name + "}"
+		})
+		if err != nil {
+			return out, err
+		}
+		if len(words) > 0 {
+			out.Command, out.Args = words[0], words[1:]
+		}
+	}
+	values := map[string]string{}
+	for line := range strings.Lines(d.Values) {
+		if line = strings.TrimSpace(line); line == "" {
+			continue
+		}
+		name, value, ok := strings.Cut(line, sep)
+		if name = strings.TrimSpace(name); !ok || name == "" {
+			return out, ErrMcpValues
+		}
+		values[name] = strings.TrimSpace(value)
+	}
+	if len(values) > 0 {
+		if out.URL != "" {
+			out.Headers = values
+		} else {
+			out.Env = values
+		}
+	}
+	return protocol.NormalizeMcpServer(out)
+}
+
+// ListMcpServers hands the shared MCP servers of one scope to done on the UI thread.
+func (s *AppState) ListMcpServers(scope protocol.SecretScope, scopeID string, done func([]protocol.SharedMcpServer)) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		list, err := cl.ListMcpServers(ctx, scope, scopeID)
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			done(list)
+		})
+	}()
+}
+
+// SaveMcpServer adds a shared MCP server or replaces the one of its scope and name, and calls done on success.
+func (s *AppState) SaveMcpServer(srv protocol.SharedMcpServer, done func()) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, err := cl.SaveMcpServer(ctx, srv)
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			done()
+		})
+	}()
+}
+
+// DeleteMcpServer removes a shared MCP server and calls done on success.
+func (s *AppState) DeleteMcpServer(srv protocol.SharedMcpServer, done func()) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_, err := cl.DeleteMcpServer(ctx, srv.Scope, srv.ScopeID, srv.Name)
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			done()
+		})
+	}()
+}
+
+// TestMcpServer lets the host start or reach a server and hands done the outcome in the app's language.
+func (s *AppState) TestMcpServer(srv protocol.SharedMcpServer, done func(ok bool, text string)) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		// The host gives a server a minute, which may include its download.
+		ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
+		defer cancel()
+		res, err := cl.TestMcpServer(ctx, srv)
+		s.Scope.Post(func() {
+			switch {
+			case err != nil:
+				done(false, err.Error())
+			case res.Error != "":
+				done(false, res.Error)
+			default:
+				done(true, locales.McpWorks(s.Scope, len(res.Tools)))
+			}
+		})
+	}()
+}
