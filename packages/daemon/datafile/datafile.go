@@ -49,7 +49,7 @@ var moved = append([]string{databaseName + "-wal", databaseName + "-shm", databa
 var hostSettings = []string{
 	"listen_addr", "require_protected_security", "password_hash", "serve_web_ui", "hostnames", "cors_allowed_origins",
 	"remote_desktop", "session_computer_use", "placement", "private_hosts", "proxy", "worktrees", "projects",
-	"event_webhook", "control_center", "pull_request_events", "rollout", "cloud",
+	"event_webhook", "control_center", "pull_request_events", "rollout", "cloud", "cloud_pool",
 }
 
 // hostSecrets begin the names of the daemon's own sealed values that go with hostSettings and the rented computers.
