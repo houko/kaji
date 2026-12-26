@@ -54,6 +54,8 @@ type phoneComposer struct {
 	tools *core.Signal[core.Points]
 	// steer sends into the running turn instead of after it.
 	steer *core.Signal[bool]
+	// whole waits for the word the keyboard composes before the draft goes.
+	whole phone.WholeDraft
 	// Each is a sheet: what to add, how to send, and what else to do with the draft.
 	adding, choosing, more *core.Signal[bool]
 }
@@ -104,6 +106,9 @@ func (c *phoneComposer) denies() (state.SlotCard, bool) {
 	_, held := app.Control.Held(all[0].Key)
 	return all[0].Card, !held
 }
+
+// deliver sends the draft with the word the keyboard still composes.
+func (c *phoneComposer) deliver(cx *core.Scope) { c.whole.Take(c.editor, func() { c.send(cx) }) }
 
 func (c *phoneComposer) send(cx *core.Scope) {
 	app := c.t.app
@@ -188,6 +193,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 			core.Show{When: c.focused.Get, Then: func(cx *core.Scope) core.Node {
 				return shortcuts.ComposerBindings(app, func(id string) { runComposerAction(app, id) })
 			}},
+			promptImprovement{app, state.ChatPaneMain}.phoneLine(cx),
 			core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(phone.MaxWidth), BorderCurve: core.BorderCurveContinuous}, StyleFunc: func() core.Style {
 				if open() {
 					return core.Style{Padding: core.All(4), CornerRadius: 22, BorderWidth: 1, BorderColor: colors.Line(), Background: colors.Surface()}
@@ -229,10 +235,9 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 // quickReplies exposes Alma's high-frequency follow-ups while the mobile composer is empty. A choice fills the editable draft and leaves sending to the user.
 func (c *phoneComposer) quickReplies(cx *core.Scope) core.Node {
 	app, colors := c.t.app, c.t.colors
-	phrases := phoneQuickReplyPhrases()
 	return core.Scroll{Behavior: phone.Typing, TestID: "composer-quick-replies", Horizontal: true, HideIndicator: true, Style: core.Style{Height: core.Pt(44), FlexShrink: core.NoShrink}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Left: 8, Right: 8}}, Children: []core.Node{
-			core.Each(func() []string { return phrases }, func(phrase string) string { return phrase }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
+			core.Each(func() []string { return state.QuickReplies(locales.For(cx)) }, func(phrase string) string { return phrase }, func(cx *core.Scope, item func() string, _ func() int) core.Node {
 				return base.Button{TestID: "composer-quick-reply-" + item(), LabelFunc: item, OnPress: func(core.PressEvent) {
 					app.UpdateComposerDraft(item())
 					c.editor.Focus()
@@ -242,10 +247,6 @@ func (c *phoneComposer) quickReplies(cx *core.Scope) core.Node {
 			}),
 		}},
 	}}
-}
-
-func phoneQuickReplyPhrases() []string {
-	return []string{"Continue", "OK, go ahead", "Commit and push", "Explain that again, simpler", "Stop, don't change anything yet", "Thanks!"}
 }
 
 func (c *phoneComposer) placeholder(cx *core.Scope) string {
@@ -288,7 +289,7 @@ func (c *phoneComposer) field(cx *core.Scope, open func() bool) core.Node {
 		return min(max(composerLine*core.Points(env.FontScale()), c.text.Get()), limit)
 	}
 	var shown []chat.Suggestion
-	input := base.Input{TestID: "session-composer-input", Ref: c.editor, Value: app.ComposerDraft.Get, OnChange: app.UpdateComposerDraft, OnPaste: app.AttachPasted, Multiline: true, SubmitBehavior: enter, OnSubmit: func(string) { c.send(cx) },
+	input := base.Input{TestID: "session-composer-input", Ref: c.editor, Value: app.ComposerDraft.Get, OnChange: app.UpdateComposerDraft, OnPaste: app.AttachPasted, Multiline: true, SubmitBehavior: enter, OnSubmit: func(string) { c.deliver(cx) }, OnCompositionChange: c.whole.Composition,
 		LabelFunc: func() string { return locales.PhThreadMessage(cx) }, PlaceholderFunc: func() string { return c.placeholder(cx) },
 		Suggest: suggest, Role: core.RoleCombobox, Expanded: listed.Get,
 		OnFocus:             func() { c.focused.Set(true) },
@@ -393,7 +394,7 @@ func (c *phoneComposer) stop(cx *core.Scope, disc bool) core.Node {
 // sendButton sends, and holds the other things a draft can become.
 func (c *phoneComposer) sendButton(cx *core.Scope) core.Node {
 	colors := c.t.colors
-	return base.Button{TestID: "composer-send", LabelFunc: func() string { return locales.SessionSend(cx) }, Disabled: c.holds, OnPress: func(core.PressEvent) { c.send(cx) },
+	return base.Button{TestID: "composer-send", LabelFunc: func() string { return locales.SessionSend(cx) }, Disabled: c.holds, OnPress: func(core.PressEvent) { c.deliver(cx) },
 		OnLongPress: func(core.PressEvent) {
 			cx.PlayHaptic(core.HapticLight)
 			c.more.Set(true)
@@ -683,6 +684,9 @@ func (c *phoneComposer) sheets(cx *core.Scope) core.Node {
 			phone.Actions(cx,
 				phone.ActionRow{TestID: "composer-send-and-new", Icon: lucide.SquarePen, Text: words(locales.PhThreadSendNew), Disabled: empty, OnPress: leave(c.more, func() { app.SendPromptToNewSession(app.ComposerDraft.GetUntracked()) })},
 				phone.ActionRow{TestID: "composer-stash-prompt", Icon: lucide.Archive, Text: words(locales.PhThreadStash), Disabled: empty, OnPress: leave(c.more, func() { app.Chat.StashComposer() })},
+				core.Show{When: app.Improver.Available, Then: func(*core.Scope) core.Node {
+					return phone.ActionRow{TestID: "composer-improve-prompt", Icon: lucide.WandSparkles, Text: words(locales.ImprovePrompt), Disabled: func() bool { return !app.Improver.Offered() }, OnPress: leave(c.more, app.Improver.Improve)}
+				}},
 				phone.ActionRow{TestID: "composer-send-more", Icon: lucide.Ellipsis, Text: words(locales.ComposerSendMore), OnPress: leave(c.more, app.Shell.OpenComposerCommands)},
 			),
 			core.Show{When: func() bool { return len(app.Chat.StashEntries()) > 0 }, Then: func(cx *core.Scope) core.Node {

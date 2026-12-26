@@ -83,6 +83,15 @@ type EventHandlers struct {
 
 type pendingRPC struct {
 	ch chan protocol.SessionMessage
+	// onReply, when set, takes the reply on the read loop, ahead of the frames that follow it.
+	onReply func(protocol.SessionMessage)
+}
+
+func (p *pendingRPC) deliver(sm protocol.SessionMessage) {
+	if p.onReply != nil {
+		p.onReply(sm)
+	}
+	p.ch <- sm
 }
 
 type pooledClientEncoder struct {
@@ -946,18 +955,15 @@ type Client struct {
 	rpcTimers       []*time.Timer
 	nextReqID       atomic.Uint64
 	termSlots       map[uint8]*TerminalConn
-	termEarlyBuf    map[uint8][][]byte
-	// termSlotOf is the slot of each terminal attached since the last connection, by terminal ID.
-	termSlotOf   map[string]uint8
-	fileStreams  map[uint32]*pendingFileStream
-	rdStreams    map[uint32]*RemoteDesktopStream
-	nextStreamID atomic.Uint32
-	writeMu      sync.Mutex
-	owned        map[string]*ownedSubscription
-	diffSubs     checkoutDiffSubscriptions
-	routes       map[string]*RouteTransport
-	dictations   map[string]*DictationStream
-	spaceScans   map[string]func(protocol.WorkspaceSpaceProgress)
+	fileStreams     map[uint32]*pendingFileStream
+	rdStreams       map[uint32]*RemoteDesktopStream
+	nextStreamID    atomic.Uint32
+	writeMu         sync.Mutex
+	owned           map[string]*ownedSubscription
+	diffSubs        checkoutDiffSubscriptions
+	routes          map[string]*RouteTransport
+	dictations      map[string]*DictationStream
+	spaceScans      map[string]func(protocol.WorkspaceSpaceProgress)
 
 	pingInterval, silenceLimit time.Duration
 }
@@ -977,8 +983,6 @@ func New(opts Options, handlers EventHandlers) *Client {
 		handlers:     handlers,
 		pending:      make(map[uint64]*pendingRPC),
 		termSlots:    make(map[uint8]*TerminalConn),
-		termEarlyBuf: make(map[uint8][][]byte),
-		termSlotOf:   make(map[string]uint8),
 		fileStreams:  make(map[uint32]*pendingFileStream),
 		pingInterval: pingInterval,
 		silenceLimit: silenceLimit,
@@ -1115,8 +1119,6 @@ func (c *Client) Close() error {
 		terms = append(terms, tc)
 	}
 	c.termSlots = make(map[uint8]*TerminalConn)
-	c.termEarlyBuf = make(map[uint8][][]byte)
-	c.termSlotOf = make(map[string]uint8)
 	c.pendingMu.Lock()
 	for id, p := range c.pending {
 		close(p.ch)
@@ -1243,8 +1245,6 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *
 				terms = append(terms, tc)
 			}
 			c.termSlots = make(map[uint8]*TerminalConn)
-			c.termEarlyBuf = make(map[uint8][][]byte)
-			c.termSlotOf = make(map[string]uint8)
 			c.pendingMu.Lock()
 			for id, p := range c.pending {
 				close(p.ch)
@@ -1312,7 +1312,7 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *
 				}
 				c.pendingMu.Unlock()
 				if found {
-					p.ch <- sm
+					p.deliver(sm)
 					continue
 				}
 			}
@@ -1373,7 +1373,7 @@ func (c *Client) readLoop(ctx context.Context, transport relay.Transport, live *
 				}
 				c.pendingMu.Unlock()
 				if ok {
-					p.ch <- sm
+					p.deliver(sm)
 					continue
 				}
 			}
@@ -1391,15 +1391,15 @@ func (c *Client) dispatchBinary(raw []byte) {
 		if err != nil {
 			return
 		}
+		// Close closes the channel under this lock, so the frame is handed over under it too; that never waits.
 		c.mu.RLock()
-		fs := c.fileStreams[frame.StreamID]
-		c.mu.RUnlock()
-		if fs != nil {
+		if fs := c.fileStreams[frame.StreamID]; fs != nil {
 			select {
 			case fs.ch <- frame:
 			default:
 			}
 		}
+		c.mu.RUnlock()
 		return
 	}
 	if protocol.IsRemoteDesktopOpcode(raw[0]) {
@@ -1420,20 +1420,8 @@ func (c *Client) dispatchBinary(raw []byte) {
 		tc := c.termSlots[slot]
 		c.mu.RUnlock()
 		if tc != nil {
-			tc.pushOutputOwned(payload)
-			return
+			tc.push(payload)
 		}
-		c.mu.Lock()
-		tc = c.termSlots[slot]
-		if tc == nil {
-			if len(c.termEarlyBuf[slot]) < 64 {
-				c.termEarlyBuf[slot] = append(c.termEarlyBuf[slot], payload)
-			}
-			c.mu.Unlock()
-			return
-		}
-		c.mu.Unlock()
-		tc.pushOutputOwned(payload)
 	}
 }
 
@@ -1660,6 +1648,11 @@ func (c *Client) Call(ctx context.Context, msgType string, req any, out any) err
 
 // roundTrip sends a request and returns the daemon's reply, or its refusal as an error.
 func (c *Client) roundTrip(ctx context.Context, msgType string, req any) (protocol.SessionMessage, error) {
+	return c.roundTripThen(ctx, msgType, req, nil)
+}
+
+// roundTripThen is roundTrip with a function that takes the reply on the read loop, for replies that belong in order with the frames around them. It must not wait.
+func (c *Client) roundTripThen(ctx context.Context, msgType string, req any, onReply func(protocol.SessionMessage)) (protocol.SessionMessage, error) {
 	_, hasDeadline := ctx.Deadline()
 	reqID := c.nextReqID.Add(1)
 	envBytes, err := encodeSessionFrameID(msgType, reqID, req)
@@ -1667,7 +1660,7 @@ func (c *Client) roundTrip(ctx context.Context, msgType string, req any) (protoc
 		return protocol.SessionMessage{}, err
 	}
 
-	p := &pendingRPC{ch: make(chan protocol.SessionMessage, 1)}
+	p := &pendingRPC{ch: make(chan protocol.SessionMessage, 1), onReply: onReply}
 	var timer *time.Timer
 	c.pendingMu.Lock()
 	c.pending[reqID] = p
@@ -2066,72 +2059,132 @@ func (c *Client) CaptureTerminal(ctx context.Context, terminalID string) (string
 	return out.Output, c.Call(ctx, protocol.MsgTerminalCaptureReq, map[string]string{"terminalId": terminalID}, &out)
 }
 
+const (
+	// terminalReadBacklog is how much output may wait for a terminal that is slow to read it, more than a snapshot of a screen and its scrollback takes.
+	terminalReadBacklog = 16 << 20
+	// terminalReset (RIS) makes a terminal fresh again, which a snapshot starts from.
+	terminalReset = "\x1bc"
+)
+
 // TerminalConn adapts a daemon binary terminal slot to io.ReadWriteCloser for NSGo's base/terminal.Options.Conn.
 type TerminalConn struct {
 	client *Client
 	Info   protocol.TerminalInfo
 	pr     *io.PipeReader
 	pw     *io.PipeWriter
-	outCh  chan []byte
-	mu     sync.Mutex
+
+	mu   sync.Mutex
+	cond *sync.Cond // the queue, behind or closed changed
+	// queue is the output that was not read yet, of queued bytes. A reader that falls behind by more than terminalReadBacklog loses it and gets the screen again.
+	queue  [][]byte
+	queued int
+	behind bool
 	closed bool
+}
+
+func newTerminalConn(c *Client) *TerminalConn {
+	t := &TerminalConn{client: c}
+	t.pr, t.pw = io.Pipe()
+	t.cond = sync.NewCond(&t.mu)
+	return t
 }
 
 // OpenTerminalConn attaches to terminalID and returns a streaming TerminalConn.
 func (c *Client) OpenTerminalConn(ctx context.Context, terminalID string) (*TerminalConn, error) {
-	pr, pw := io.Pipe()
-	tc := &TerminalConn{
-		client: c,
-		pr:     pr,
-		pw:     pw,
-		outCh:  make(chan []byte, 256),
-	}
-	go func() {
-		for chunk := range tc.outCh {
-			if _, err := tc.pw.Write(chunk); err != nil {
-				return
-			}
-		}
-	}()
-	// The daemon keeps sending the output of a terminal this client let go of. The attachment replays the screen, so what waits here is old, and could leave no room for the replay.
-	c.mu.Lock()
-	if slot, ok := c.termSlotOf[terminalID]; ok {
-		delete(c.termEarlyBuf, slot)
-	}
-	c.mu.Unlock()
-	var info protocol.TerminalInfo
-	if err := c.Call(ctx, protocol.MsgTerminalAttachReq, map[string]string{"terminalId": terminalID}, &info); err != nil {
-		tc.closeLocal()
+	t := newTerminalConn(c)
+	if _, err := c.roundTripThen(ctx, protocol.MsgTerminalAttachReq, map[string]string{"terminalId": terminalID}, t.attached); err != nil {
+		_ = t.Close()
 		return nil, err
 	}
-	tc.Info = info
-	c.mu.Lock()
-	c.termSlots[info.Slot] = tc
-	c.termSlotOf[info.ID] = info.Slot
-	early := c.termEarlyBuf[info.Slot]
-	delete(c.termEarlyBuf, info.Slot)
-	c.mu.Unlock()
-	for _, chunk := range early {
-		tc.pushOutput(chunk)
-	}
-	return tc, nil
+	go t.pump()
+	return t, nil
 }
 
-func (t *TerminalConn) pushOutput(data []byte) {
-	t.pushOutputOwned(append([]byte(nil), data...))
-}
-
-func (t *TerminalConn) pushOutputOwned(buf []byte) {
-	t.mu.Lock()
-	if t.closed {
-		t.mu.Unlock()
+// attached takes the slot of the reply to the attach request. The terminal's screen follows the reply, and what came before it belongs to an earlier attachment.
+func (t *TerminalConn) attached(sm protocol.SessionMessage) {
+	var info protocol.TerminalInfo
+	if sm.Type == protocol.MsgRPCError || json.Unmarshal(sm.Data, &info) != nil {
 		return
 	}
-	select {
-	case t.outCh <- buf:
-	default:
+	t.client.mu.Lock()
+	defer t.client.mu.Unlock()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.closed {
+		t.Info = info
+		t.client.termSlots[info.Slot] = t
 	}
-	t.mu.Unlock()
+}
+
+// attachedAgain starts the terminal over with the screen that follows the reply.
+func (t *TerminalConn) attachedAgain(sm protocol.SessionMessage) {
+	if sm.Type == protocol.MsgRPCError {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.queue, t.queued, t.behind = [][]byte{[]byte(terminalReset)}, len(terminalReset), false
+}
+
+// push queues output for the reader without waiting for it, as it runs on the connection's read loop.
+func (t *TerminalConn) push(data []byte) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed || t.behind {
+		return
+	}
+	if t.queued+len(data) > terminalReadBacklog {
+		t.queue, t.queued, t.behind = nil, 0, true
+	} else {
+		t.queue = append(t.queue, data)
+		t.queued += len(data)
+	}
+	t.cond.Signal()
+}
+
+// next waits for output, or for the reader to have fallen behind, which it reports with nil. ok is false once the connection closed.
+func (t *TerminalConn) next() (data []byte, ok bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for len(t.queue) == 0 && !t.behind && !t.closed {
+		t.cond.Wait()
+	}
+	if t.closed || t.behind {
+		return nil, !t.closed
+	}
+	data, t.queue = t.queue[0], t.queue[1:]
+	t.queued -= len(data)
+	return data, true
+}
+
+// pump hands the output to the reader.
+func (t *TerminalConn) pump() {
+	for {
+		data, ok := t.next()
+		if !ok {
+			return
+		}
+		if data != nil {
+			if _, err := t.pw.Write(data); err != nil {
+				return
+			}
+			continue
+		}
+		t.client.mu.RLock()
+		current := t.client.termSlots[t.Info.Slot] == t
+		t.client.mu.RUnlock()
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		var err error
+		if current {
+			_, err = t.client.roundTripThen(ctx, protocol.MsgTerminalAttachReq, map[string]string{"terminalId": t.Info.ID}, t.attachedAgain)
+		}
+		cancel()
+		// Another TerminalConn shows the terminal, or it is gone: the reader is to open it again rather than show a screen that stands still.
+		if !current || err != nil {
+			_ = t.Close()
+			return
+		}
+	}
 }
 
 func (t *TerminalConn) Read(p []byte) (int, error) {
@@ -2166,7 +2219,7 @@ func (t *TerminalConn) closeLocal() {
 		return
 	}
 	t.closed = true
-	close(t.outCh)
+	t.cond.Broadcast()
 	t.mu.Unlock()
 	_ = t.pw.Close()
 	_ = t.pr.Close()
@@ -2194,8 +2247,41 @@ func (c *Client) SaveFileData(ctx context.Context, cwd, relPath string, data []b
 // ErrSaveFileDataUnsupported is SaveFileData's error for a host whose Kaji is too old.
 var ErrSaveFileDataUnsupported = errors.New("the host's Kaji is too old to save this kind of file")
 
+// AddFile adds the size bytes that r gives to the workspace cwd as the new file relPath, or next to what is there already under the next free name, and returns its path. sent, when not nil, hears how much is on its way.
+func (c *Client) AddFile(ctx context.Context, cwd, relPath string, r io.Reader, size int64, executable bool, sent func(int64)) (string, error) {
+	return c.addEntry(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath, Size: size, Executable: executable}, r, sent)
+}
+
+// AddFolder adds an empty folder to the workspace cwd, as AddFile adds a file.
+func (c *Client) AddFolder(ctx context.Context, cwd, relPath string) (string, error) {
+	return c.addEntry(ctx, protocol.FileBeginMeta{Cwd: cwd, Path: relPath, Folder: true}, nil, nil)
+}
+
+// ErrAddFilesUnsupported is AddFile's error for a host whose Kaji is too old.
+var ErrAddFilesUnsupported = errors.New("the host's Kaji is too old to add files without replacing others")
+
+func (c *Client) addEntry(ctx context.Context, begin protocol.FileBeginMeta, r io.Reader, sent func(int64)) (string, error) {
+	if !c.ServerInfo().Features.AddFiles {
+		return "", ErrAddFilesUnsupported
+	}
+	begin.Add = true
+	answer, err := c.uploadFrom(ctx, begin, r, sent)
+	if err != nil {
+		return "", err
+	}
+	var out protocol.FileAddResult
+	err = json.Unmarshal(answer, &out)
+	return out.Path, err
+}
+
 // upload sends data as begin describes and returns what the daemon's end frame carries.
 func (c *Client) upload(ctx context.Context, begin protocol.FileBeginMeta, data []byte) ([]byte, error) {
+	begin.Size = int64(len(data))
+	return c.uploadFrom(ctx, begin, bytes.NewReader(data), nil)
+}
+
+// uploadFrom sends the begin.Size bytes that r gives. The daemon may refuse them while they are on their way, which ends the upload early.
+func (c *Client) uploadFrom(ctx context.Context, begin protocol.FileBeginMeta, r io.Reader, sent func(int64)) ([]byte, error) {
 	sid := c.nextStreamID.Add(1)
 	fs := &pendingFileStream{ch: make(chan protocol.FileTransferFrame, 8)}
 	c.mu.Lock()
@@ -2207,7 +2293,7 @@ func (c *Client) upload(ctx context.Context, begin protocol.FileBeginMeta, data 
 		c.mu.Unlock()
 	}()
 
-	begin.Direction, begin.Size = "upload", int64(len(data))
+	begin.Direction = "upload"
 	meta, err := json.Marshal(begin)
 	if err != nil {
 		return nil, err
@@ -2215,17 +2301,7 @@ func (c *Client) upload(ctx context.Context, begin protocol.FileBeginMeta, data 
 	if err := c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpBegin, sid, meta)); err != nil {
 		return nil, err
 	}
-	for off := 0; off < len(data); off += protocol.FileTransferChunkSize {
-		end := min(off+protocol.FileTransferChunkSize, len(data))
-		if err := c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpChunk, sid, data[off:end])); err != nil {
-			return nil, err
-		}
-	}
-	if err := c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpEnd, sid, nil)); err != nil {
-		return nil, err
-	}
-	select {
-	case frame, ok := <-fs.ch:
+	answer := func(frame protocol.FileTransferFrame, ok bool) ([]byte, error) {
 		if !ok {
 			return nil, errors.New("connection closed during upload")
 		}
@@ -2233,6 +2309,41 @@ func (c *Client) upload(ctx context.Context, begin protocol.FileBeginMeta, data 
 			return nil, errors.New(string(frame.Payload))
 		}
 		return frame.Payload, nil
+	}
+	end := protocol.EncodeFileTransferFrame(protocol.FileOpEnd, sid, nil)
+	// A new file has its place already, so one that is given up has to be ended: too short, it is removed.
+	giveUp := func(err error) ([]byte, error) {
+		if begin.Add {
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			_ = c.writeRaw(ctx, websocket.MessageBinary, end)
+		}
+		return nil, err
+	}
+	buf := make([]byte, min(begin.Size, protocol.FileTransferChunkSize))
+	for off := int64(0); off < begin.Size; {
+		select {
+		case frame, ok := <-fs.ch:
+			return answer(frame, ok)
+		default:
+		}
+		n, err := io.ReadFull(r, buf[:min(begin.Size-off, int64(len(buf)))])
+		if err != nil {
+			return giveUp(err)
+		}
+		if err := c.writeRaw(ctx, websocket.MessageBinary, protocol.EncodeFileTransferFrame(protocol.FileOpChunk, sid, buf[:n])); err != nil {
+			return giveUp(err)
+		}
+		if off += int64(n); sent != nil {
+			sent(off)
+		}
+	}
+	if err := c.writeRaw(ctx, websocket.MessageBinary, end); err != nil {
+		return giveUp(err)
+	}
+	select {
+	case frame, ok := <-fs.ch:
+		return answer(frame, ok)
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
@@ -2338,8 +2449,8 @@ func (t *TerminalConn) Close() error {
 	if cur, ok := t.client.termSlots[t.Info.Slot]; ok && cur == t {
 		delete(t.client.termSlots, t.Info.Slot)
 	}
-	t.client.mu.Unlock()
 	t.closeLocal()
+	t.client.mu.Unlock()
 	return nil
 }
 

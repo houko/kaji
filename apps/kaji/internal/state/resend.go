@@ -44,6 +44,11 @@ func (u *ChatUXState) edit(key string) (MessageEdit, bool) {
 
 // setEdit keeps the edit of composer key, or drops it when e is nil. It is stored, so the saved draft outlives the app.
 func (u *ChatUXState) setEdit(key string, e *MessageEdit) {
+	if e == nil {
+		if _, ok := core.Untracked(u.app.Scope, u.edits.Get)[key]; !ok {
+			return
+		}
+	}
 	_ = u.edits.Update(func(cur map[string]MessageEdit) map[string]MessageEdit {
 		next := maps.Clone(cur)
 		if next == nil {

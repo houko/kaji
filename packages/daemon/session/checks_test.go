@@ -75,6 +75,29 @@ func TestFailedChecksDoNotQueueBehindATurn(t *testing.T) {
 	}
 }
 
+// A prompt taken from the queue starts its turn a moment later, and a report must not get in ahead of it.
+func TestFailedChecksDoNotOvertakeAQueuedPrompt(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	s := createChild(t, mgr, "", "Dark mode")
+	la, _ := mgr.lookup(s.ID)
+	la.mu.Lock()
+	delivered := la.beginHandoverLocked()
+	la.mu.Unlock()
+	if mgr.ReadyForChecks(s.ID) {
+		t.Fatal("the session is not at rest while a prompt is on its way")
+	}
+	if _, err := mgr.deliverMessage(protocol.SendSessionMessageRequest{SessionID: s.ID, Text: "Checks failed."}, "", checksSource(protocol.SessionNotificationChecksFailed, "acme/widgets #9")); !errors.Is(err, errChecksNotReady) {
+		t.Fatalf("deliver = %v", err)
+	}
+	if n := len(sp.requestsFor(s.ID)); n != 0 {
+		t.Fatalf("the report started %d turns", n)
+	}
+	delivered()
+	if !mgr.ReadyForChecks(s.ID) {
+		t.Fatal("the session should take a report once the prompt was delivered")
+	}
+}
+
 func TestGivenUpChecksAreARowWithoutATurn(t *testing.T) {
 	mgr, sp, _ := newOrchestrationManager(t)
 	s := createChild(t, mgr, "", "Dark mode")

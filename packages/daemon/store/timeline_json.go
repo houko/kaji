@@ -5,6 +5,8 @@ package store
 import (
 	"bytes"
 	"encoding/json"
+	"math"
+	"reflect"
 	"strconv"
 	"sync"
 	"unicode"
@@ -14,6 +16,150 @@ import (
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+var timelineItemCodecFast = reflect.TypeOf(protocol.TimelineItem{}).NumField() == 38 &&
+	reflect.TypeOf(protocol.ToolCallDetail{}).NumField() == 14 &&
+	reflect.TypeOf(protocol.TurnRepeat{}).NumField() == 2 &&
+	reflect.TypeOf(protocol.TurnRetry{}).NumField() == 4 &&
+	reflect.TypeOf(protocol.ModelHandover{}).NumField() == 3 &&
+	reflect.TypeOf(protocol.TurnDiffStat{}).NumField() == 4 &&
+	reflect.TypeOf(protocol.SessionUsage{}).NumField() == 6
+
+// appendJSONFloat64 formats f matching Go's encoding/json floatEncoder rules.
+func appendJSONFloat64(dst []byte, f float64) ([]byte, bool) {
+	if math.IsInf(f, 0) || math.IsNaN(f) {
+		return dst, false
+	}
+	abs := math.Abs(f)
+	fmtByte := byte('f')
+	if abs != 0 && (abs < 1e-6 || abs >= 1e21) {
+		fmtByte = 'e'
+	}
+	start := len(dst)
+	dst = strconv.AppendFloat(dst, f, fmtByte, -1, 64)
+	if fmtByte == 'e' {
+		n := len(dst)
+		if n >= start+4 && dst[n-4] == 'e' && dst[n-3] == '-' && dst[n-2] == '0' {
+			dst[n-2] = dst[n-1]
+			dst = dst[:n-1]
+		}
+	}
+	return dst, true
+}
+
+func appendSessionUsageJSONFast(dst []byte, u *protocol.SessionUsage) ([]byte, bool) {
+	dst = append(dst, '{')
+	wrote := false
+	if u.InputTokens != 0 {
+		dst = append(dst, `"inputTokens":`...)
+		dst = strconv.AppendInt(dst, int64(u.InputTokens), 10)
+		wrote = true
+	}
+	if u.CachedInputTokens != 0 {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"cachedInputTokens":`...)
+		dst = strconv.AppendInt(dst, int64(u.CachedInputTokens), 10)
+		wrote = true
+	}
+	if u.OutputTokens != 0 {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"outputTokens":`...)
+		dst = strconv.AppendInt(dst, int64(u.OutputTokens), 10)
+		wrote = true
+	}
+	if u.TotalCostUSD != 0 {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"totalCostUsd":`...)
+		var ok bool
+		if dst, ok = appendJSONFloat64(dst, u.TotalCostUSD); !ok {
+			return dst, false
+		}
+		wrote = true
+	}
+	if u.ContextWindowMaxTokens != 0 {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"contextWindowMaxTokens":`...)
+		dst = strconv.AppendInt(dst, int64(u.ContextWindowMaxTokens), 10)
+		wrote = true
+	}
+	if u.ContextWindowUsed != 0 {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"contextWindowUsedTokens":`...)
+		dst = strconv.AppendInt(dst, int64(u.ContextWindowUsed), 10)
+	}
+	return append(dst, '}'), true
+}
+
+func appendTurnRepeatJSONFast(dst []byte, r *protocol.TurnRepeat) []byte {
+	dst = append(dst, `{"tool":`...)
+	dst = appendJSONString(dst, r.Tool)
+	dst = append(dst, `,"calls":`...)
+	dst = strconv.AppendInt(dst, int64(r.Calls), 10)
+	return append(dst, '}')
+}
+
+func appendTurnRetryJSONFast(dst []byte, r *protocol.TurnRetry) []byte {
+	dst = append(dst, `{"attempt":`...)
+	dst = strconv.AppendInt(dst, int64(r.Attempt), 10)
+	dst = append(dst, `,"max":`...)
+	dst = strconv.AppendInt(dst, int64(r.Max), 10)
+	dst = append(dst, `,"waitSeconds":`...)
+	dst = strconv.AppendInt(dst, int64(r.WaitSeconds), 10)
+	if r.Error != "" {
+		dst = append(dst, `,"error":`...)
+		dst = appendJSONString(dst, r.Error)
+	}
+	return append(dst, '}')
+}
+
+func appendModelHandoverJSONFast(dst []byte, h *protocol.ModelHandover) []byte {
+	dst = append(dst, '{')
+	wrote := false
+	if h.FromModel != "" {
+		dst = append(dst, `"fromModel":`...)
+		dst = appendJSONString(dst, h.FromModel)
+		wrote = true
+	}
+	if h.ToModel != "" {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"toModel":`...)
+		dst = appendJSONString(dst, h.ToModel)
+		wrote = true
+	}
+	if h.Error != "" {
+		if wrote {
+			dst = append(dst, ',')
+		}
+		dst = append(dst, `"error":`...)
+		dst = appendJSONString(dst, h.Error)
+	}
+	return append(dst, '}')
+}
+
+func appendTurnDiffStatJSONFast(dst []byte, d *protocol.TurnDiffStat) []byte {
+	dst = append(dst, `{"additions":`...)
+	dst = strconv.AppendInt(dst, int64(d.Additions), 10)
+	dst = append(dst, `,"deletions":`...)
+	dst = strconv.AppendInt(dst, int64(d.Deletions), 10)
+	dst = append(dst, `,"files":`...)
+	dst = strconv.AppendInt(dst, int64(d.Files), 10)
+	if d.SharedWorktree {
+		dst = append(dst, `,"sharedWorktree":true`...)
+	}
+	return append(dst, '}')
+}
 
 const hexDigits = "0123456789abcdef"
 
@@ -174,16 +320,12 @@ func appendJSONString(dst []byte, s string) []byte {
 }
 
 func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, bool) {
-	if len(it.Attachments) > 0 ||
+	if !timelineItemCodecFast ||
+		len(it.Attachments) > 0 ||
 		(it.Detail != nil && len(it.Detail.RawInput) > 0) ||
 		len(it.Todos) > 0 ||
 		it.Stall != nil ||
-		it.Repeat != nil ||
 		it.Limit != nil ||
-		it.Retry != nil ||
-		it.Handover != nil ||
-		it.TurnDiff != nil ||
-		it.TurnUsage != nil ||
 		len(it.PluginData) > 0 ||
 		it.Goal != nil ||
 		it.AutoReview != nil ||
@@ -280,9 +422,21 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 		dst = append(dst, `,"errorCode":`...)
 		dst = appendJSONString(dst, it.ErrorCode)
 	}
+	if it.Repeat != nil {
+		dst = append(dst, `,"repeat":`...)
+		dst = appendTurnRepeatJSONFast(dst, it.Repeat)
+	}
+	if it.Retry != nil {
+		dst = append(dst, `,"retry":`...)
+		dst = appendTurnRetryJSONFast(dst, it.Retry)
+	}
 	if it.Severity != "" {
 		dst = append(dst, `,"severity":`...)
 		dst = appendJSONString(dst, it.Severity)
+	}
+	if it.Handover != nil {
+		dst = append(dst, `,"handover":`...)
+		dst = appendModelHandoverJSONFast(dst, it.Handover)
 	}
 	if it.FromProvider != "" {
 		dst = append(dst, `,"fromProvider":`...)
@@ -300,6 +454,10 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 		dst = append(dst, `,"endCheckpointRef":`...)
 		dst = appendJSONString(dst, it.EndCheckpointRef)
 	}
+	if it.TurnDiff != nil {
+		dst = append(dst, `,"turnDiff":`...)
+		dst = appendTurnDiffStatJSONFast(dst, it.TurnDiff)
+	}
 	if it.TurnDurationMs != 0 {
 		dst = append(dst, `,"turnDurationMs":`...)
 		dst = strconv.AppendInt(dst, it.TurnDurationMs, 10)
@@ -307,6 +465,13 @@ func appendTimelineItemJSONFast(dst []byte, it *protocol.TimelineItem) ([]byte, 
 	if it.TurnModel != "" {
 		dst = append(dst, `,"turnModel":`...)
 		dst = appendJSONString(dst, it.TurnModel)
+	}
+	if it.TurnUsage != nil {
+		dst = append(dst, `,"turnUsage":`...)
+		var ok bool
+		if dst, ok = appendSessionUsageJSONFast(dst, it.TurnUsage); !ok {
+			return dst, false
+		}
 	}
 	if it.Streaming {
 		dst = append(dst, `,"streaming":true`...)
@@ -694,6 +859,433 @@ func parseJSONBoolValue(s string, i int) (val bool, isNull bool, next int, ok bo
 	return false, false, i, false
 }
 
+func parseJSONFloat64Value(s string, i int) (val float64, isNull bool, next int, ok bool) {
+	if i >= len(s) {
+		return 0, false, i, false
+	}
+	if s[i] == 'n' {
+		if i+4 <= len(s) && s[i:i+4] == "null" {
+			return 0, true, i + 4, true
+		}
+		return 0, false, i, false
+	}
+	start := i
+	if s[i] == '-' {
+		i++
+		if i >= len(s) {
+			return 0, false, start, false
+		}
+	}
+	if s[i] == '0' {
+		i++
+		if i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			return 0, false, start, false
+		}
+	} else if s[i] >= '1' && s[i] <= '9' {
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+	} else {
+		return 0, false, start, false
+	}
+	if i < len(s) && s[i] == '.' {
+		i++
+		fracStart := i
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+		if i == fracStart {
+			return 0, false, start, false
+		}
+	}
+	if i < len(s) && (s[i] == 'e' || s[i] == 'E') {
+		i++
+		if i < len(s) && (s[i] == '+' || s[i] == '-') {
+			i++
+		}
+		expStart := i
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+		if i == expStart {
+			return 0, false, start, false
+		}
+	}
+	v, err := strconv.ParseFloat(s[start:i], 64)
+	if err != nil {
+		return 0, false, start, false
+	}
+	return v, false, i, true
+}
+
+func parseJSONIntValue(s string, i int) (val int, isNull bool, next int, ok bool) {
+	v, isNull, n, ok := parseJSONInt64Value(s, i)
+	if !ok || isNull {
+		return 0, isNull, n, ok
+	}
+	iv := int(v)
+	if int64(iv) != v {
+		return 0, false, i, false
+	}
+	return iv, false, n, true
+}
+
+func parseSessionUsageFast(s string, i int, u *protocol.SessionUsage) (int, bool) {
+	if i >= len(s) || s[i] != '{' {
+		return i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, next, ok := parseJSONKey(s, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONWS(s, next)
+		if i >= len(s) || s[i] != ':' {
+			return i, false
+		}
+		i = skipJSONWS(s, i+1)
+		switch key {
+		case "inputTokens":
+			v, isNull, n, ok := parseJSONIntValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				u.InputTokens = v
+			}
+			i = n
+		case "cachedInputTokens":
+			v, isNull, n, ok := parseJSONIntValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				u.CachedInputTokens = v
+			}
+			i = n
+		case "outputTokens":
+			v, isNull, n, ok := parseJSONIntValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				u.OutputTokens = v
+			}
+			i = n
+		case "totalCostUsd":
+			v, isNull, n, ok := parseJSONFloat64Value(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				u.TotalCostUSD = v
+			}
+			i = n
+		case "contextWindowMaxTokens":
+			v, isNull, n, ok := parseJSONIntValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				u.ContextWindowMaxTokens = v
+			}
+			i = n
+		case "contextWindowUsedTokens":
+			v, isNull, n, ok := parseJSONIntValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				u.ContextWindowUsed = v
+			}
+			i = n
+		default:
+			return i, false
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			return i + 1, true
+		}
+		return i, false
+	}
+}
+
+func parseTurnRepeatFast(s string, i int, r *protocol.TurnRepeat, slab *detailSlab) (int, bool) {
+	if i >= len(s) || s[i] != '{' {
+		return i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, next, ok := parseJSONKey(s, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONWS(s, next)
+		if i >= len(s) || s[i] != ':' {
+			return i, false
+		}
+		i = skipJSONWS(s, i+1)
+		switch key {
+		case "tool":
+			v, isNull, n, ok := parseJSONStringValueSlab(s, i, slab)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				r.Tool = internToolName(v)
+			}
+			i = n
+		case "calls":
+			v, isNull, n, ok := parseJSONIntValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				r.Calls = v
+			}
+			i = n
+		default:
+			return i, false
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			return i + 1, true
+		}
+		return i, false
+	}
+}
+
+func parseTurnRetryFast(s string, i int, r *protocol.TurnRetry, slab *detailSlab) (int, bool) {
+	if i >= len(s) || s[i] != '{' {
+		return i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, next, ok := parseJSONKey(s, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONWS(s, next)
+		if i >= len(s) || s[i] != ':' {
+			return i, false
+		}
+		i = skipJSONWS(s, i+1)
+		switch key {
+		case "attempt":
+			v, isNull, n, ok := parseJSONIntValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				r.Attempt = v
+			}
+			i = n
+		case "max":
+			v, isNull, n, ok := parseJSONIntValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				r.Max = v
+			}
+			i = n
+		case "waitSeconds":
+			v, isNull, n, ok := parseJSONIntValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				r.WaitSeconds = v
+			}
+			i = n
+		case "error":
+			v, isNull, n, ok := parseJSONStringValueSlab(s, i, slab)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				r.Error = v
+			}
+			i = n
+		default:
+			return i, false
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			return i + 1, true
+		}
+		return i, false
+	}
+}
+
+func parseModelHandoverFast(s string, i int, h *protocol.ModelHandover, slab *detailSlab) (int, bool) {
+	if i >= len(s) || s[i] != '{' {
+		return i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, next, ok := parseJSONKey(s, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONWS(s, next)
+		if i >= len(s) || s[i] != ':' {
+			return i, false
+		}
+		i = skipJSONWS(s, i+1)
+		switch key {
+		case "fromModel":
+			v, isNull, n, ok := parseJSONStringValueSlab(s, i, slab)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				h.FromModel = v
+			}
+			i = n
+		case "toModel":
+			v, isNull, n, ok := parseJSONStringValueSlab(s, i, slab)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				h.ToModel = v
+			}
+			i = n
+		case "error":
+			v, isNull, n, ok := parseJSONStringValueSlab(s, i, slab)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				h.Error = v
+			}
+			i = n
+		default:
+			return i, false
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			return i + 1, true
+		}
+		return i, false
+	}
+}
+
+func parseTurnDiffStatFast(s string, i int, d *protocol.TurnDiffStat) (int, bool) {
+	if i >= len(s) || s[i] != '{' {
+		return i, false
+	}
+	i = skipJSONWS(s, i+1)
+	if i < len(s) && s[i] == '}' {
+		return i + 1, true
+	}
+	for {
+		key, next, ok := parseJSONKey(s, i)
+		if !ok {
+			return i, false
+		}
+		i = skipJSONWS(s, next)
+		if i >= len(s) || s[i] != ':' {
+			return i, false
+		}
+		i = skipJSONWS(s, i+1)
+		switch key {
+		case "additions":
+			v, isNull, n, ok := parseJSONIntValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				d.Additions = v
+			}
+			i = n
+		case "deletions":
+			v, isNull, n, ok := parseJSONIntValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				d.Deletions = v
+			}
+			i = n
+		case "files":
+			v, isNull, n, ok := parseJSONIntValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				d.Files = v
+			}
+			i = n
+		case "sharedWorktree":
+			v, isNull, n, ok := parseJSONBoolValue(s, i)
+			if !ok {
+				return i, false
+			}
+			if !isNull {
+				d.SharedWorktree = v
+			}
+			i = n
+		default:
+			return i, false
+		}
+		i = skipJSONWS(s, i)
+		if i >= len(s) {
+			return i, false
+		}
+		if s[i] == ',' {
+			i = skipJSONWS(s, i+1)
+			continue
+		}
+		if s[i] == '}' {
+			return i + 1, true
+		}
+		return i, false
+	}
+}
+
 func parseToolCallDetailFast(s string, i int, d *protocol.ToolCallDetail, slab *detailSlab) (int, bool) {
 	if i >= len(s) || s[i] != '{' {
 		return i, false
@@ -947,7 +1539,7 @@ func internToolName(s string) string {
 }
 
 func unmarshalTimelineItemFast(data string, dst *protocol.TimelineItem, slab *detailSlab) error {
-	if parseTimelineItemFast(data, dst, slab) {
+	if timelineItemCodecFast && parseTimelineItemFast(data, dst, slab) {
 		return nil
 	}
 	*dst = protocol.TimelineItem{}
@@ -1075,6 +1667,38 @@ func parseTimelineItemFast(s string, dst *protocol.TimelineItem, slab *detailSla
 				dst.ErrorCode = v
 			}
 			i = n
+		case "repeat":
+			if i+4 <= len(s) && s[i:i+4] == "null" {
+				dst.Repeat = nil
+				i += 4
+			} else {
+				r := dst.Repeat
+				if r == nil {
+					r = new(protocol.TurnRepeat)
+				}
+				n, ok := parseTurnRepeatFast(s, i, r, slab)
+				if !ok {
+					return false
+				}
+				dst.Repeat = r
+				i = n
+			}
+		case "retry":
+			if i+4 <= len(s) && s[i:i+4] == "null" {
+				dst.Retry = nil
+				i += 4
+			} else {
+				r := dst.Retry
+				if r == nil {
+					r = new(protocol.TurnRetry)
+				}
+				n, ok := parseTurnRetryFast(s, i, r, slab)
+				if !ok {
+					return false
+				}
+				dst.Retry = r
+				i = n
+			}
 		case "severity":
 			v, isNull, n, ok := parseJSONStringValue(s, i)
 			if !ok {
@@ -1084,6 +1708,22 @@ func parseTimelineItemFast(s string, dst *protocol.TimelineItem, slab *detailSla
 				dst.Severity = v
 			}
 			i = n
+		case "handover":
+			if i+4 <= len(s) && s[i:i+4] == "null" {
+				dst.Handover = nil
+				i += 4
+			} else {
+				h := dst.Handover
+				if h == nil {
+					h = new(protocol.ModelHandover)
+				}
+				n, ok := parseModelHandoverFast(s, i, h, slab)
+				if !ok {
+					return false
+				}
+				dst.Handover = h
+				i = n
+			}
 		case "fromProvider":
 			v, isNull, n, ok := parseJSONStringValue(s, i)
 			if !ok {
@@ -1120,6 +1760,22 @@ func parseTimelineItemFast(s string, dst *protocol.TimelineItem, slab *detailSla
 				dst.EndCheckpointRef = v
 			}
 			i = n
+		case "turnDiff":
+			if i+4 <= len(s) && s[i:i+4] == "null" {
+				dst.TurnDiff = nil
+				i += 4
+			} else {
+				d := dst.TurnDiff
+				if d == nil {
+					d = new(protocol.TurnDiffStat)
+				}
+				n, ok := parseTurnDiffStatFast(s, i, d)
+				if !ok {
+					return false
+				}
+				dst.TurnDiff = d
+				i = n
+			}
 		case "turnDurationMs":
 			v, isNull, n, ok := parseJSONInt64Value(s, i)
 			if !ok {
@@ -1138,6 +1794,22 @@ func parseTimelineItemFast(s string, dst *protocol.TimelineItem, slab *detailSla
 				dst.TurnModel = v
 			}
 			i = n
+		case "turnUsage":
+			if i+4 <= len(s) && s[i:i+4] == "null" {
+				dst.TurnUsage = nil
+				i += 4
+			} else {
+				u := dst.TurnUsage
+				if u == nil {
+					u = new(protocol.SessionUsage)
+				}
+				n, ok := parseSessionUsageFast(s, i, u)
+				if !ok {
+					return false
+				}
+				dst.TurnUsage = u
+				i = n
+			}
 		case "streaming":
 			v, isNull, n, ok := parseJSONBoolValue(s, i)
 			if !ok {

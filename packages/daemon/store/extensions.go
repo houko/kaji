@@ -233,16 +233,37 @@ func (s *Store) ListWorkflows() ([]protocol.WorkflowSpec, error) {
 	return out, nil
 }
 
+// deleteOrphanedWorkflowRuns deletes the runs of workflow ?1 when it is gone, except those that still go on or wait at a gate: they are read again until they end.
+const deleteOrphanedWorkflowRuns = `
+	DELETE FROM workflow_runs WHERE workflow_id = ?1 AND NOT EXISTS (SELECT 1 FROM workflows WHERE id = ?1)
+	AND CASE WHEN json_valid(data) THEN json_extract(data, '$.status') NOT IN ('running', 'waiting_gate') ELSE 1 END`
+
+// DeleteWorkflow deletes a workflow and its runs. One that has not ended goes when it does (see SaveWorkflowRun).
 func (s *Store) DeleteWorkflow(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	res, err := s.db.Exec(`DELETE FROM workflows WHERE id = ?`, id)
-	if err == nil && s.cache != nil {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.Exec(`DELETE FROM workflows WHERE id = ?`, id)
+	if err := deleted(res, err, "workflow", id); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(deleteOrphanedWorkflowRuns, id); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if s.cache != nil {
 		s.cache.deleteWorkflow(id)
 	}
-	return deleted(res, err, "workflow", id)
+	return nil
 }
 
+// SaveWorkflowRun saves a run. One that ended after its workflow was deleted leaves no record.
 func (s *Store) SaveWorkflowRun(run protocol.WorkflowRun) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -250,11 +271,21 @@ func (s *Store) SaveWorkflowRun(run protocol.WorkflowRun) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`
 		INSERT INTO workflow_runs(id, workflow_id, data, started_at) VALUES (?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET data=excluded.data
-	`, run.ID, run.WorkflowID, string(b), run.StartedAt.UnixNano())
-	return err
+	`, run.ID, run.WorkflowID, string(b), run.StartedAt.UnixNano()); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(deleteOrphanedWorkflowRuns, run.WorkflowID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) ListWorkflowRuns(workflowID string, limit int) ([]protocol.WorkflowRun, error) {

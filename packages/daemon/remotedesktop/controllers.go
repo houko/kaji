@@ -6,10 +6,38 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
+	"sync"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
+
+const maxPooledShotPixBytes = SessionShotSide * SessionShotSide * 4
+
+var sessionShotImgPool = sync.Pool{
+	New: func() any {
+		return &image.RGBA{}
+	},
+}
+
+func getPooledShotRGBA(w, h int) *image.RGBA {
+	img := sessionShotImgPool.Get().(*image.RGBA)
+	need := w * h * 4
+	if cap(img.Pix) < need {
+		img.Pix = make([]uint8, need)
+	} else {
+		img.Pix = img.Pix[:need]
+	}
+	img.Stride = w * 4
+	img.Rect = image.Rect(0, 0, w, h)
+	return img
+}
+
+func putPooledShotRGBA(img *image.RGBA) {
+	if img != nil && cap(img.Pix) <= maxPooledShotPixBytes {
+		sessionShotImgPool.Put(img)
+	}
+}
 
 const (
 	// SessionShotSide caps the longer side of a session's screenshot, in pixels; coordinates the session sends back are in that picture's pixels.
@@ -159,13 +187,18 @@ func (s *Service) SessionScreenshot(a Controller, displayID int) (SessionShot, e
 	}
 	w, h := sessionShotSize(d)
 	pic := capture
+	var pooledPic *image.RGBA
 	if capture.Bounds().Dx() != w || capture.Bounds().Dy() != h {
-		pic = image.NewRGBA(image.Rect(0, 0, w, h))
-		scaleInto(pic, capture)
+		pooledPic = getPooledShotRGBA(w, h)
+		scaleInto(pooledPic, capture)
+		pic = pooledPic
 	}
 	buf := jpegBufPool.Get().(*bytes.Buffer)
 	buf.Reset()
-	err = jpeg.Encode(buf, pic, &jpeg.Options{Quality: sessionShotQuality})
+	err = jpeg.Encode(flushableBuffer{buf}, pic, &jpeg.Options{Quality: sessionShotQuality})
+	if pooledPic != nil {
+		putPooledShotRGBA(pooledPic)
+	}
 	var jpegBytes []byte
 	if err == nil {
 		jpegBytes = bytes.Clone(buf.Bytes())

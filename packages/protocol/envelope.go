@@ -97,6 +97,10 @@ type ServerFeatures struct {
 	Placement bool `json:"placement,omitempty"`
 	// HostRules means the daemon keeps labels and taints in its placement config and follows the HostRules of a PlacementRequest, which an older daemon would ignore.
 	HostRules bool `json:"hostRules,omitempty"`
+	// Proxy means the daemon follows DaemonConfig.Proxy.
+	Proxy bool `json:"proxy,omitempty"`
+	// WorktreeFolder means the daemon keeps and follows DaemonConfig.Worktrees.
+	WorktreeFolder bool `json:"worktreeFolder,omitempty"`
 	// CloudNodes advertises the cloud.* requests.
 	CloudNodes bool `json:"cloudNodes,omitempty"`
 	// ControlCenter advertises the control.* requests.
@@ -107,6 +111,8 @@ type ServerFeatures struct {
 	RemoteDesktop bool `json:"remoteDesktop,omitempty"`
 	// RemoteDesktopVideo advertises remote_desktop.video.request and the remote_desktop_video_hello socket.
 	RemoteDesktopVideo bool `json:"remoteDesktopVideo,omitempty"`
+	// RemoteDesktopFit means a stream can show the window in front in the shape of the client's screen (RemoteDesktopStartRequest.FitWidth).
+	RemoteDesktopFit bool `json:"remoteDesktopFit,omitempty"`
 	// ProjectIcons advertises project.icon.request.
 	ProjectIcons bool `json:"projectIcons,omitempty"`
 	// Kiln advertises the kiln.* 3D build, stage movie export, and GLB read RPCs.
@@ -115,6 +121,8 @@ type ServerFeatures struct {
 	GoogleWork bool `json:"googleWork,omitempty"`
 	// ProjectImport advertises project.import, project.sync and the github.* sign-in requests.
 	ProjectImport bool `json:"projectImport,omitempty"`
+	// RepositorySkills advertises the agent.skills.repository.* requests.
+	RepositorySkills bool `json:"repositorySkills,omitempty"`
 	// DemoWorkspace advertises workspace.create_demo.request.
 	DemoWorkspace bool `json:"demoWorkspace,omitempty"`
 	// GitHost advertises the git_host.* requests, which a full Git view of a checkout runs on.
@@ -127,12 +135,20 @@ type ServerFeatures struct {
 	SaveFileData bool `json:"saveFileData,omitempty"`
 	// Deploy advertises the deploy.* requests.
 	Deploy bool `json:"deploy,omitempty"`
+	// AddFiles advertises uploads that never replace a file (FileBeginMeta.Add).
+	AddFiles bool `json:"addFiles,omitempty"`
 	// FileRanges advertises downloads of a part of a file (FileBeginMeta.Length).
 	FileRanges bool `json:"fileRanges,omitempty"`
+	// RunningTerminals advertises terminal.running.request.
+	RunningTerminals bool `json:"runningTerminals,omitempty"`
 	// IdempotentSteer means a repeated SteerSessionRequest.ClientMessageID is not delivered again.
 	IdempotentSteer bool `json:"idempotentSteer,omitempty"`
 	// FileQuotes means the daemon gives the session the text of an AttachmentFileQuote.
 	FileQuotes bool `json:"fileQuotes,omitempty"`
+	// ImprovePrompts advertises session.metadata.improve_prompt.request.
+	ImprovePrompts bool `json:"improvePrompts,omitempty"`
+	// TranslateReplies advertises session.metadata.translate.request.
+	TranslateReplies bool `json:"translateReplies,omitempty"`
 	// SwarmStatus advertises swarm.status.request and swarm.events.request.
 	SwarmStatus bool `json:"swarmStatus,omitempty"`
 }

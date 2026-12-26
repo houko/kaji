@@ -6,6 +6,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shortcuts"
@@ -164,6 +165,9 @@ func moreMenu(cx *core.Scope, app *state.AppState, narrow func() bool, dismiss f
 			item("nav-more-remote-desktop", lucide.Monitor, func() string { return locales.NavRemoteDesktop(cx) }, app.RemoteDesktop.Show),
 		},
 	}
+	if app.Cloudflare != nil {
+		menu.Children = append(menu.Children, item("nav-more-cloudflare", lucide.Cloud, func() string { return "Cloudflare" }, app.Cloudflare.Show))
+	}
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		if narrow() {
 			return shellkit.IconTip(cx, "nav-more-tip", label, open.Get, menu)
@@ -192,12 +196,10 @@ func hostSwitcher(cx *core.Scope, app *state.AppState) core.Node {
 		})
 }
 
-// keepAwakeShown, pressureShown and updateShown report whether each of the host's notices has something to say (tracked).
+// keepAwakeShown and updateShown report whether each of these notices has something to say (tracked), as hostview.PressureShown does.
 func keepAwakeShown(app *state.AppState) bool {
 	return app.ConnStatus.Get() == "connected" && app.Lifecycle.KeepAwake.Get().Active
 }
-
-func pressureShown(app *state.AppState) bool { return app.Resources.Notice() != nil }
 
 func updateShown(app *state.AppState) bool {
 	return app.Lifecycle.Updates.Current.Get().Phase != "" && app.ActiveHostID.Get() == "local"
@@ -206,13 +208,13 @@ func updateShown(app *state.AppState) bool {
 // notices is a dotted bell beside the host switcher while the host has something to say (its daemon holds the computer awake, it runs short of memory, disk or CPU, or the local daemon has an update pending), opening them as a list; nothing while it has none. Its color is the most pressing notice's.
 func notices(cx *core.Scope, app *state.AppState) core.Node {
 	tone := func() core.Color {
-		if pressureShown(app) || updateShown(app) {
+		if hostview.PressureShown(app) || updateShown(app) {
 			return theme.StatusWarning(cx.Dark())
 		}
 		return theme.DotWarning(cx.Dark())
 	}
 	return core.Show{
-		When: func() bool { return keepAwakeShown(app) || pressureShown(app) || updateShown(app) },
+		When: func() bool { return keepAwakeShown(app) || hostview.PressureShown(app) || updateShown(app) },
 		Then: func(cx *core.Scope) core.Node {
 			// The list's open state lives as long as the bell: a bell that hides (its notices cleared, or the host disconnected) and comes back starts closed instead of opening the list by itself, after an Escape that found nothing to close while it was gone.
 			open := core.NewSignal(cx, false)

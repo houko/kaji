@@ -44,7 +44,8 @@ type NodeOptions struct {
 
 // Nodes returns the local daemon, which proves a build first, and then a node for each saved host.
 func Nodes(hosts []protocol.ConnectedHost, o NodeOptions) []Node {
-	nodes := []Node{localNode{o}}
+	nodes := make([]Node, 1, len(hosts)+1)
+	nodes[0] = localNode{o}
 	for _, h := range hosts {
 		n := sshNode{host: h, opts: o}
 		switch {
@@ -148,19 +149,163 @@ func undelivered(err error) Result {
 	return Result{Outcome: Waiting, Detail: err.Error()}
 }
 
+func isPlainJSONString(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 0x20 || c == '"' || c == '\\' || c == '<' || c == '>' || c == '&' || c >= 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
 // FormatResult writes the line by which `kaji rollout apply` reports to the computer that runs the rollout.
 func FormatResult(r Result) string {
+	if isPlainJSONString(string(r.Outcome)) && isPlainJSONString(r.From) && isPlainJSONString(r.Version) && isPlainJSONString(r.Detail) {
+		var b strings.Builder
+		b.Grow(len(resultPrefix) + 48 + len(r.Outcome) + len(r.From) + len(r.Version) + len(r.Detail))
+		b.WriteString(resultPrefix)
+		b.WriteString(`{"outcome":"`)
+		b.WriteString(string(r.Outcome))
+		b.WriteByte('"')
+		if r.From != "" {
+			b.WriteString(`,"from":"`)
+			b.WriteString(r.From)
+			b.WriteByte('"')
+		}
+		if r.Version != "" {
+			b.WriteString(`,"version":"`)
+			b.WriteString(r.Version)
+			b.WriteByte('"')
+		}
+		if r.Detail != "" {
+			b.WriteString(`,"detail":"`)
+			b.WriteString(r.Detail)
+			b.WriteByte('"')
+		}
+		b.WriteByte('}')
+		return b.String()
+	}
 	data, _ := json.Marshal(r)
 	return resultPrefix + string(data)
+}
+
+func parseResultFast(s string, r *Result) bool {
+	n := len(s)
+	i := 0
+	for i < n && (s[i] == ' ' || s[i] == '\t') {
+		i++
+	}
+	if i >= n || s[i] != '{' {
+		return false
+	}
+	i++
+	parsed := *r
+	for {
+		for i < n && (s[i] == ' ' || s[i] == '\t') {
+			i++
+		}
+		if i >= n {
+			return false
+		}
+		if s[i] == '}' {
+			i++
+			for i < n && (s[i] == ' ' || s[i] == '\t') {
+				i++
+			}
+			if i != n {
+				return false
+			}
+			*r = parsed
+			return true
+		}
+		if s[i] != '"' {
+			return false
+		}
+		i++
+		kStart := i
+		for i < n && s[i] != '"' {
+			if s[i] == '\\' || s[i] < 0x20 {
+				return false
+			}
+			i++
+		}
+		if i >= n {
+			return false
+		}
+		key := s[kStart:i]
+		i++
+		for i < n && (s[i] == ' ' || s[i] == '\t') {
+			i++
+		}
+		if i >= n || s[i] != ':' {
+			return false
+		}
+		i++
+		for i < n && (s[i] == ' ' || s[i] == '\t') {
+			i++
+		}
+		if i >= n || s[i] != '"' {
+			return false
+		}
+		i++
+		vStart := i
+		for i < n && s[i] != '"' {
+			if s[i] == '\\' || s[i] < 0x20 {
+				return false
+			}
+			i++
+		}
+		if i >= n {
+			return false
+		}
+		val := s[vStart:i]
+		i++
+		switch key {
+		case "outcome":
+			parsed.Outcome = Outcome(val)
+		case "from":
+			parsed.From = val
+		case "version":
+			parsed.Version = val
+		case "detail":
+			parsed.Detail = val
+		default:
+			return false
+		}
+		for i < n && (s[i] == ' ' || s[i] == '\t') {
+			i++
+		}
+		if i < n && s[i] == ',' {
+			i++
+			continue
+		}
+		if i < n && s[i] == '}' {
+			continue
+		}
+		return false
+	}
 }
 
 // ParseResult finds the line of FormatResult in the output of a node.
 func ParseResult(out string) (Result, error) {
 	var r Result
-	for line := range strings.Lines(out) {
-		if data, ok := strings.CutPrefix(strings.TrimSpace(line), resultPrefix); ok {
-			if err := json.Unmarshal([]byte(data), &r); err != nil {
-				return r, fmt.Errorf("read the result of the node: %w", err)
+	if strings.Contains(out, resultPrefix) {
+		for len(out) > 0 {
+			var line string
+			if nl := strings.IndexByte(out, '\n'); nl >= 0 {
+				line = out[:nl]
+				out = out[nl+1:]
+			} else {
+				line = out
+				out = ""
+			}
+			if data, ok := strings.CutPrefix(strings.TrimSpace(line), resultPrefix); ok {
+				if !parseResultFast(data, &r) {
+					if err := json.Unmarshal([]byte(data), &r); err != nil {
+						return r, fmt.Errorf("read the result of the node: %w", err)
+					}
+				}
 			}
 		}
 	}

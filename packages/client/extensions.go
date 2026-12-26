@@ -80,9 +80,10 @@ func (c *Client) ListSkills(ctx context.Context, cwd string) ([]protocol.AgentSk
 
 // --- Provider Install & Updates ---
 
-func (c *Client) CheckProviderUpdates(ctx context.Context) ([]protocol.ProviderSnapshotEntry, error) {
+// CheckProviderUpdates looks for newer releases of every installed provider CLI. Without force, results of the last hour are used, and a daemon that was told not to look by itself does not.
+func (c *Client) CheckProviderUpdates(ctx context.Context, force bool) ([]protocol.ProviderSnapshotEntry, error) {
 	var out []protocol.ProviderSnapshotEntry
-	err := c.Call(ctx, protocol.MsgProviderCheckUpdatesReq, nil, &out)
+	err := c.Call(ctx, protocol.MsgProviderCheckUpdatesReq, protocol.ProviderTargetRequest{Force: force}, &out)
 	return out, err
 }
 

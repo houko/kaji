@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -29,7 +30,7 @@ func (s slowConn) Read(p []byte) (int, error) {
 }
 
 // connectShort connects to a daemon that says hello and then answers frames with reply, over a client that gives up after a second. The channel gets the error of the disconnect.
-func connectShort(t *testing.T, handlers EventHandlers, wrap func(net.Conn) net.Conn, reply func(ctx context.Context, conn *websocket.Conn, env protocol.Envelope)) (*Client, <-chan error) {
+func connectShort(t *testing.T, handlers EventHandlers, wrap func(net.Conn) net.Conn, reply func(ctx context.Context, conn *websocket.Conn, env protocol.Envelope), tune ...func(*Client)) (*Client, <-chan error) {
 	t.Helper()
 	send := func(ctx context.Context, conn *websocket.Conn, env protocol.Envelope) {
 		b, _ := json.Marshal(env)
@@ -69,6 +70,9 @@ func connectShort(t *testing.T, handlers EventHandlers, wrap func(net.Conn) net.
 		return dialWebSocket(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), "", &websocket.DialOptions{HTTPClient: &http.Client{Transport: &http.Transport{DialContext: dial}}})
 	}}, handlers)
 	cl.pingInterval, cl.silenceLimit = 100*time.Millisecond, time.Second
+	for _, fn := range tune {
+		fn(cl)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	if err := cl.Connect(ctx); err != nil {
@@ -98,6 +102,118 @@ func TestSilentDaemonDisconnects(t *testing.T) {
 		}
 	case <-time.After(15 * time.Second):
 		t.Fatal("a daemon that answers nothing still counts as connected")
+	}
+}
+
+// patient leaves it to Probe to find out whether the daemon is there.
+func patient(cl *Client) { cl.pingInterval, cl.silenceLimit = time.Hour, time.Hour }
+
+// watched returns the liveness of the connection once something watches it, which is what Probe needs. That begins a moment after Connect.
+func watched(t *testing.T, cl *Client) *liveness {
+	t.Helper()
+	live := cl.activeTransport.Load().live
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
+		live.mu.Lock()
+		ok := live.drop != nil
+		live.mu.Unlock()
+		if ok {
+			return live
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("nothing watches the connection")
+		}
+	}
+}
+
+func TestProbeDropsAConnectionThatIsGone(t *testing.T) {
+	cl, lost := connectShort(t, EventHandlers{}, plain, func(context.Context, *websocket.Conn, protocol.Envelope) {}, patient)
+	watched(t, cl)
+	cl.Probe(300 * time.Millisecond)
+	select {
+	case err := <-lost:
+		if !errors.Is(err, errSilent) {
+			t.Fatalf("disconnected with %v, want %v", err, errSilent)
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("a daemon that does not answer the check still counts as connected")
+	}
+	cl.Probe(300 * time.Millisecond)
+}
+
+func TestProbeLeavesALivingConnectionAlone(t *testing.T) {
+	var pings atomic.Int32
+	cl, lost := connectShort(t, EventHandlers{}, plain, func(ctx context.Context, conn *websocket.Conn, env protocol.Envelope) {
+		if env.Type == protocol.EnvelopePing {
+			pings.Add(1)
+			time.Sleep(200 * time.Millisecond)
+		}
+		pong(ctx, conn, env)
+	}, patient)
+	live := watched(t, cl)
+	for range 3 {
+		cl.Probe(2 * time.Second)
+	}
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		live.mu.Lock()
+		over := live.probe == 0
+		live.mu.Unlock()
+		if over {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the check goes on after the answer")
+		}
+	}
+	if n := pings.Load(); n != 1 {
+		t.Fatalf("three checks at once sent %d pings, want 1", n)
+	}
+	select {
+	case err := <-lost:
+		t.Fatalf("a daemon that answers was dropped: %v", err)
+	case <-time.After(3 * time.Second):
+	}
+}
+
+func TestProbeWaitsForASlowLink(t *testing.T) {
+	const limit = 5 * time.Second
+	l := &liveness{drop: func(error) {}}
+	l.setReading(true)
+	if !l.startProbe(7) || l.startProbe(8) {
+		t.Fatal("two checks at once")
+	}
+	// The rest of an upload that runs goes out ahead of the ping, which waits for its turn.
+	l.wrote(1 << 20)
+	failed := func(ago time.Duration) bool {
+		l.since, l.probeSince = time.Now().Add(-ago), time.Now().Add(-ago)
+		_, failed := l.probed(7, limit)
+		return failed
+	}
+	if failed(time.Minute) {
+		t.Error("a ping that waits behind an upload was given no time to get out")
+	}
+	l.probeSent(7)
+	l.wrote(1 << 30)
+	if failed(time.Minute) {
+		t.Error("a ping behind an upload was given no time to get through")
+	}
+	if !failed(time.Hour) {
+		t.Error("an upload keeps a dead connection")
+	}
+	l.heard()
+	if _, failed := l.probed(7, limit); failed {
+		t.Error("failed while something arrives")
+	}
+	l.setReading(false)
+	if failed(time.Hour) {
+		t.Error("the time spent on a frame counts as silence")
+	}
+	l.answered(6)
+	if over, _ := l.probed(7, limit); over {
+		t.Error("the answer to an earlier ping ended the check")
+	}
+	l.answered(9)
+	if over, failed := l.probed(7, limit); !over || failed {
+		t.Errorf("after the answer: over %v, failed %v", over, failed)
 	}
 }
 

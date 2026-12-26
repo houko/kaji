@@ -97,8 +97,12 @@ func (t *phoneThread) transcript(cx *core.Scope) core.Node {
 					t.older(cx),
 					t.earlierWork(cx),
 					t.rules(cx),
-					core.EachFunc(t.entries.Get, func(e chatview.PhoneEntry) string {
-						return app.ActiveHostID.Get() + "/" + t.sessionID() + "/" + e.Key
+					core.EachFunc(t.entries.Get, func(e chatview.PhoneEntry) chatEntryKey {
+						return chatEntryKey{
+							host:    t.entriesHost,
+							session: t.entriesSess,
+							key:     e.Key,
+						}
 					}, equalPhoneEntry, func(cx *core.Scope, item func() chatview.PhoneEntry, _ func() int) core.Node {
 						return t.entry(cx, item)
 					}),
@@ -498,7 +502,8 @@ func sentAttachment(cx *core.Scope, app *state.AppState, att protocol.SessionAtt
 
 // reply is what the session says: text on the page, without a bubble, a name or a portrait.
 func (t *phoneThread) reply(cx *core.Scope, row func() protocol.TimelineRow) core.Node {
-	return t.acting(cx, "assistant-message", core.Style{MinWidth: core.Pt(0)}, row, phoneText(cx, t.app, func() string { return readableReply(row().Item.Text) }, core.Untracked(cx, row).Item.Streaming, false, nil))
+	translation := translationOf(t.app, t.sessionID, row, readableReply)
+	return t.acting(cx, "assistant-message", core.Style{MinWidth: core.Pt(0)}, row, phoneText(cx, t.app, translation.text, core.Untracked(cx, row).Item.Streaming, false, nil), translation.phoneLine(cx))
 }
 
 // phoneText is Markdown in the type of the conversation. Selectable text goes to selection as the user selects.
@@ -507,7 +512,8 @@ func phoneText(cx *core.Scope, app *state.AppState, text func() string, streamin
 	return ui.TextView{
 		MarkdownFunc: text, Options: textview.Options{Streaming: streaming}, FadeIn: 140 * time.Millisecond, Selectable: selectable, OnTextSelection: selection,
 		Plugins:     rich.Plugins(),
-		OnLinkPress: func(e textview.LinkPressEvent) { openReplyLink(cx, app, e.URL) },
+		OnLinkPress: func(e textview.LinkPressEvent) { openReplyLink(app, e.URL) },
+		LinkMenu:    webLinkMenu(cx, app),
 		RenderImage: func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
 		Extensions:  []textview.Extension{redactedExtension}, RenderCustom: redactedChip,
 		StyleOf:              phoneTextStyle(colors),
@@ -628,9 +634,10 @@ func (t *phoneThread) work(cx *core.Scope, item func() chatview.PhoneEntry) core
 				}},
 			}}}}
 	}, Else: func(cx *core.Scope) core.Node {
-		text := func() string { return phoneWorkLabel(cx, chatview.Summarize(item().Steps)) }
+		summary := core.NewMemo(cx, func() chatview.Summary { return chatview.Summarize(item().Steps) }).Get
+		text := func() string { return phoneWorkLabel(cx, summary()) }
 		value := func() string {
-			failed, span := phoneWorkFailed(cx, item().Steps), phoneSpan(cx, item().Elapsed)
+			failed, span := phoneWorkFailedCount(cx, summary().Failed), phoneSpan(cx, item().Elapsed)
 			if failed == "" || span == "" {
 				return failed + span
 			}
@@ -657,7 +664,8 @@ func (t *phoneThread) answer(cx *core.Scope) core.Node {
 
 // WorkLine is the row of a session's work for a page that has no list of its steps: what they came to.
 func WorkLine(cx *core.Scope, id string, steps func() []protocol.TimelineRow) core.Node {
-	return threadLine{TestID: id, Icon: lucide.ListChecks, Tint: phone.ColorsOf(cx).Muted, Text: func() string { return phoneWorkLabel(cx, chatview.Summarize(steps())) }, Value: func() string { return phoneWorkFailed(cx, steps()) }}
+	summary := core.NewMemo(cx, func() chatview.Summary { return chatview.Summarize(steps()) }).Get
+	return threadLine{TestID: id, Icon: lucide.ListChecks, Tint: phone.ColorsOf(cx).Muted, Text: func() string { return phoneWorkLabel(cx, summary()) }, Value: func() string { return phoneWorkFailedCount(cx, summary().Failed) }}
 }
 
 // threadLine is a line of the transcript that opens something: an icon, what it is, a value and a chevron.
@@ -749,12 +757,17 @@ func (t *phoneThread) empty(cx *core.Scope) core.Node {
 	}}}
 }
 
-// phoneWorkFailed says how many steps failed, or nothing. It belongs in the value of a line, which a narrow screen never cuts short.
-func phoneWorkFailed(cx *core.Scope, steps []protocol.TimelineRow) string {
-	if n := chatview.Summarize(steps).Failed; n > 0 {
+// phoneWorkFailedCount says how many steps failed, or nothing. It belongs in the value of a line, which a narrow screen never cuts short.
+func phoneWorkFailedCount(cx *core.Scope, n int) string {
+	if n > 0 {
 		return locales.ToolGroupFailed(cx, n)
 	}
 	return ""
+}
+
+// phoneWorkFailed says how many steps failed, or nothing. It belongs in the value of a line, which a narrow screen never cuts short.
+func phoneWorkFailed(cx *core.Scope, steps []protocol.TimelineRow) string {
+	return phoneWorkFailedCount(cx, chatview.Summarize(steps).Failed)
 }
 
 // phoneWorkLabel says what a turn's work came to by the two things that say most about it, or by one where the line also says that steps failed.

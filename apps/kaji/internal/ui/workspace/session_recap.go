@@ -32,7 +32,7 @@ func sessionRecap(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{
 						TestID:    "session-recap",
 						LabelFunc: func() string { return locales.SessionRecap(cx) },
-						Style:     core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760), Direction: core.Row, AlignItems: core.AlignStart, Gap: 8},
+						Style:     core.Style{Width: core.Pct(100), MaxWidth: app.Chat.MaxWidth(760), Direction: core.Row, AlignItems: core.AlignStart, Gap: 8},
 						Children: []core.Node{
 							core.View{Style: core.Style{Padding: core.Edges{Top: 2}, FlexShrink: core.NoShrink}, Children: []core.Node{theme.Icon(lucide.ClockFading, 14, colors.Muted)}},
 							core.Text{

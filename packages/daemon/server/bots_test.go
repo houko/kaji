@@ -761,7 +761,7 @@ func TestOrcaBotsEndToEnd(t *testing.T) {
 		t.Fatalf("expected 200 on signed GitHub PR webhook, got %d", prResp.StatusCode)
 	}
 
-	// 13b. Slack connector (v0 signature, url_verification challenge, Who Can Ask 403 -> allow -> 200).
+	// 13b. Slack connector (v0 signature, url_verification challenge, Who Can Ask ignored -> allow -> chat).
 	slackConn, err := cl.UpsertBotConnector(ctx, protocol.BotConnector{
 		BotID:         reviewer.ID,
 		Kind:          protocol.BotConnectorSlack,
@@ -795,7 +795,7 @@ func TestOrcaBotsEndToEnd(t *testing.T) {
 	}
 
 	slackMention := []byte(`{"type":"event_callback","event":{"type":"app_mention","user":"U_MAYA","channel":"C12345","text":"<@BOT> please review PR #99","ts":"1700000001.000100"}}`)
-	// Before adding U_MAYA to Who Can Ask, Slack mention must be rejected with 403.
+	// Before adding U_MAYA to Who Can Ask, a Slack mention is acknowledged, or Slack would repeat it, and does not reach the bot.
 	unauthReq, _ := http.NewRequest(http.MethodPost, slackConn.WebhookURL, bytes.NewReader(slackMention))
 	unauthReq.Header.Set("X-Slack-Request-Timestamp", nowTS)
 	unauthReq.Header.Set("X-Slack-Signature", signSlack(nowTS, slackMention))
@@ -803,9 +803,14 @@ func TestOrcaBotsEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var ignored struct {
+		Ignored bool   `json:"ignored"`
+		Reason  string `json:"reason"`
+	}
+	_ = json.NewDecoder(unauthResp.Body).Decode(&ignored)
 	unauthResp.Body.Close()
-	if unauthResp.StatusCode != http.StatusForbidden {
-		t.Fatalf("expected 403 for unlisted Slack user, got %d", unauthResp.StatusCode)
+	if unauthResp.StatusCode != http.StatusOK || !ignored.Ignored || !strings.Contains(ignored.Reason, "Who Can Ask") {
+		t.Fatalf("unlisted Slack user: status %d, %+v, want an acknowledged delivery that is ignored", unauthResp.StatusCode, ignored)
 	}
 	// After adding U_MAYA to Who Can Ask, Slack mention succeeds with 200.
 	if _, err := cl.AddBotAccessRule(ctx, protocol.BotAccessRule{

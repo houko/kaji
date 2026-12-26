@@ -202,6 +202,36 @@ func TestPausedWorkerGoesBackToTheQueue(t *testing.T) {
 	waitFor(t, "the cancel", func() bool { return m.taskNow(id).Done })
 }
 
+// A worker that is let go on while its session cannot start a turn gets the message later, and then it still has to go on.
+func TestWorkerGoesOnAfterItsMessageWaitedInTheQueue(t *testing.T) {
+	m, sp, _ := newOrchestrationManager(t)
+	lead := createChild(t, m, "", "Lead")
+	w := createChild(t, m, lead.ID, "a")
+	_, id := oneWorker(t, m, lead.ID, w.ID, nil)
+	sp.gate(w.ID)
+	deliver(t, m, w.ID, "do a")
+	waitStarted(t, sp, w.ID)
+	if !m.PauseSwarmTask(context.Background(), m.taskNow(id)) {
+		t.Fatal("not paused")
+	}
+	waitFor(t, "the pause", waitsToGoOn(m, id))
+	waitSettled(t, m, w.ID)
+	sp.release(w.ID)
+
+	m.HoldTurns(true)
+	if err := m.ResumeSwarmTask(context.Background(), m.taskNow(id)); err != nil {
+		t.Fatal(err)
+	}
+	if child, _ := m.Get(w.ID); len(child.QueuedMessages) != 1 {
+		t.Fatalf("%d messages wait for the end of the hold", len(child.QueuedMessages))
+	}
+	m.HoldTurns(false)
+	waitFor(t, "the end", func() bool { return m.taskNow(id).Done })
+	if n := len(sp.requestsFor(w.ID)); n != 2 {
+		t.Fatalf("%d turns", n)
+	}
+}
+
 // The daemon can stop at any point of a pause or a retry, and the task is then queued or at work exactly once.
 func TestSwarmStatesSurviveARestart(t *testing.T) {
 	later := time.Now().Add(time.Hour).UTC().Truncate(time.Second)

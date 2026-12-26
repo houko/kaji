@@ -68,6 +68,8 @@ type SessionMessageSource struct {
 	Event     string `json:"event,omitempty"`
 	// TurnID is the turn of SessionID whose end a finish notice reports. A queued notice whose text was edited loses it.
 	TurnID string `json:"turnId,omitempty"`
+	// RequestID is the permission request of SessionID that a notice is about. A queued notice whose text was edited loses it.
+	RequestID string `json:"requestId,omitempty"`
 	// Handover and FromProvider name the failed model of a SessionMessageKindModelBackup turn.
 	Handover     *ModelHandover `json:"handover,omitempty"`
 	FromProvider string         `json:"fromProvider,omitempty"`

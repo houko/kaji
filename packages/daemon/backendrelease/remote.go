@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"net/http"
 	"os"
@@ -31,7 +32,31 @@ var (
 			return &buf
 		},
 	}
+	sha256Pool = sync.Pool{
+		New: func() any {
+			return sha256.New()
+		},
+	}
+	latestHTTP = &http.Client{
+		Timeout: 30 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
 )
+
+type fileHashWriter struct {
+	f *os.File
+	h hash.Hash
+}
+
+func (w fileHashWriter) Write(p []byte) (int, error) {
+	n, err := w.f.Write(p)
+	if n > 0 {
+		_, _ = w.h.Write(p[:n])
+	}
+	return n, err
+}
 
 // Latest returns the version of the newest published release. It reads where GitHub's page for it redirects, which needs no API access and has no hourly limit.
 func Latest(ctx context.Context) (string, error) {
@@ -43,8 +68,7 @@ func latest(ctx context.Context, page string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	client := http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Do(req)
+	resp, err := latestHTTP.Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -97,14 +121,17 @@ func (r Release) fetch(ctx context.Context, home string, p sshtunnel.Platform) (
 		return nil, err
 	}
 	defer os.Remove(f.Name())
-	h := sha256.New()
-	n, writeErr := r.write(ctx, io.MultiWriter(f, h), p)
+	h := sha256Pool.Get().(hash.Hash)
+	h.Reset()
+	n, writeErr := r.write(ctx, fileHashWriter{f: f, h: h}, p)
+	var sumBuf [sha256.Size]byte
+	var hexBuf [sha256.Size * 2]byte
+	hex.Encode(hexBuf[:], h.Sum(sumBuf[:0]))
+	sha256Pool.Put(h)
 	if err = errors.Join(writeErr, f.Close()); err != nil {
 		return nil, err
 	}
-	var sumBuf [sha256.Size]byte
-	sum := hex.EncodeToString(h.Sum(sumBuf[:0]))
-	if n != r.Size || sum != r.SHA256 {
+	if n != r.Size || string(hexBuf[:]) != r.SHA256 {
 		return nil, errors.New("the kaji release does not match its signed hash")
 	}
 	if err = os.Rename(f.Name(), bin); err != nil {
@@ -114,7 +141,7 @@ func (r Release) fetch(ctx context.Context, home string, p sshtunnel.Platform) (
 		Path:     bin,
 		Platform: p,
 		Version:  r.Version(),
-		SHA256:   sum,
+		SHA256:   r.SHA256,
 		Size:     n,
 	}, nil
 }

@@ -62,6 +62,8 @@ type workCompose struct {
 
 	finding, projects, branches, checking, options *core.Signal[bool]
 	text                                           *core.Ref
+	// whole waits for the word the keyboard composes before the text goes.
+	whole phone.WholeDraft
 }
 
 // PhoneCompose is what the compose key opens over any page (ShellUIState.ComposeOpen), for the person, session or project ShellUIState.ComposeTo names. It keeps its text until the host has taken it.
@@ -613,6 +615,9 @@ func (w *workCompose) ready() bool {
 
 func (w *workCompose) cycling() bool { return w.form.canCycle() && w.form.cycling.Get() }
 
+// deliver sends the text with the word the keyboard still composes.
+func (w *workCompose) deliver(cx *core.Scope) { w.whole.Take(w.text, func() { w.send(cx) }) }
+
 func (w *workCompose) send(cx *core.Scope) {
 	if !core.Untracked(cx, w.ready) {
 		return
@@ -871,10 +876,10 @@ func (w *workCompose) tools(cx *core.Scope, tight func() bool) core.Node {
 		core.Show{When: everyone, Then: func(cx *core.Scope) core.Node {
 			return phone.Button{TestID: "compose-meet", Icon: lucide.Presentation, Text: func() string { return locales.PhWorkMeeting(cx) }, Disabled: func() bool {
 				return offline() || w.desk.deps.game.Busy.Get() || !w.desk.deps.game.Ready.Get()
-			}, OnPress: func() { w.meet(cx) }}
+			}, OnPress: func() { w.whole.Take(w.text, func() { w.meet(cx) }) }}
 		}},
 		core.View{Style: core.Style{MinWidth: core.Pt(112), MaxWidth: core.Pct(70), FlexShrink: core.Shrink(1), Margin: core.Edges{Left: 4}}, Children: []core.Node{
-			phone.Button{TestID: "home-dispatch-send", Kind: phone.Primary, Text: label, Disabled: idle, Busy: func() bool { return w.to.Get().Provider == "" && w.desk.deps.game.Busy.Get() }, OnPress: func() { w.send(cx) }},
+			phone.Button{TestID: "home-dispatch-send", Kind: phone.Primary, Text: label, Disabled: idle, Busy: func() bool { return w.to.Get().Provider == "" && w.desk.deps.game.Busy.Get() }, OnPress: func() { w.deliver(cx) }},
 		}},
 	}}
 }

@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yldm-ai/kaji/packages/daemon/devices/iossim"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -130,6 +131,42 @@ type bootedSim struct {
 	Type  string `json:"deviceTypeIdentifier"`
 }
 
+// compareConcat compares (a1+a2) with (b1+b2) lexicographically without allocating.
+func compareConcat(a1, a2, b1, b2 string) int {
+	i, j := 0, 0
+	n1, n2 := len(a1), len(a2)
+	m1, m2 := len(b1), len(b2)
+	totA, totB := n1+n2, m1+m2
+	for i < totA && j < totB {
+		var ca, cb byte
+		if i < n1 {
+			ca = a1[i]
+		} else {
+			ca = a2[i-n1]
+		}
+		if j < m1 {
+			cb = b1[j]
+		} else {
+			cb = b2[j-m1]
+		}
+		if ca != cb {
+			if ca < cb {
+				return -1
+			}
+			return 1
+		}
+		i++
+		j++
+	}
+	if totA < totB {
+		return -1
+	}
+	if totA > totB {
+		return 1
+	}
+	return 0
+}
+
 // parseSimulators reads `simctl list -j devices booted`, leaving out watches and TVs, which take other input.
 func parseSimulators(out []byte) ([]bootedSim, error) {
 	var listed struct {
@@ -150,7 +187,7 @@ func parseSimulators(out []byte) ([]bootedSim, error) {
 		}
 	}
 	slices.SortFunc(sims, func(a, b bootedSim) int {
-		return strings.Compare(a.Name+a.UDID, b.Name+b.UDID)
+		return compareConcat(a.Name, a.UDID, b.Name, b.UDID)
 	})
 	return sims, nil
 }
@@ -194,6 +231,7 @@ type simProcess struct {
 	out    *bufio.Reader
 	stop   func()
 	reason func() string
+	hangs  *time.Timer
 }
 
 func startSimProcess(kaji, developer, udid string) (*simProcess, error) {
@@ -279,9 +317,13 @@ func (d *iosSim) call(op iossim.Op) (*image.RGBA, error) {
 	}
 	p := d.proc
 	d.idle.Reset(workerIdle)
-	hangs := time.AfterFunc(workerHangs, p.stop)
+	if p.hangs == nil {
+		p.hangs = time.AfterFunc(workerHangs, p.stop)
+	} else {
+		p.hangs.Reset(workerHangs)
+	}
 	pic, err := iossim.Call(p.in, p.out, op)
-	hangs.Stop()
+	p.hangs.Stop()
 	var refused *iossim.Refusal
 	if err != nil && !errors.As(err, &refused) {
 		d.end()
@@ -297,6 +339,9 @@ func (d *iosSim) call(op iossim.Op) (*image.RGBA, error) {
 // end stops the process; the caller holds callMu.
 func (d *iosSim) end() {
 	d.idle.Stop()
+	if d.proc.hangs != nil {
+		d.proc.hangs.Stop()
+	}
 	d.proc.stop()
 	d.proc = nil
 }
@@ -467,47 +512,71 @@ const (
 	shiftedDigits      = "!@#$%^&*()"
 )
 
+type charKeyEntry struct {
+	usage uint8
+	shift bool
+	ok    bool
+}
+
+var charKeyTable = func() [128]charKeyEntry {
+	var t [128]charKeyEntry
+	for c := byte('a'); c <= 'z'; c++ {
+		t[c] = charKeyEntry{usage: usageA + (c - 'a'), ok: true}
+	}
+	for c := byte('A'); c <= 'Z'; c++ {
+		t[c] = charKeyEntry{usage: usageA + (c - 'A'), shift: true, ok: true}
+	}
+	for c := byte('1'); c <= '9'; c++ {
+		t[c] = charKeyEntry{usage: usage1 + (c - '1'), ok: true}
+	}
+	t['0'] = charKeyEntry{usage: usage0, ok: true}
+	t[' '] = charKeyEntry{usage: usageSpace, ok: true}
+	t['\n'] = charKeyEntry{usage: usageEnter, ok: true}
+	for i := 0; i < len(shiftedDigits); i++ {
+		t[shiftedDigits[i]] = charKeyEntry{usage: usage1 + uint8(i), shift: true, ok: true}
+	}
+	for i := 0; i < len(punctuation); i++ {
+		if c := punctuation[i]; c != 0 {
+			t[c] = charKeyEntry{usage: 0x2d + uint8(i), ok: true}
+		}
+	}
+	for i := 0; i < len(shiftedPunctuation); i++ {
+		if c := shiftedPunctuation[i]; c != 0 {
+			t[c] = charKeyEntry{usage: 0x2d + uint8(i), shift: true, ok: true}
+		}
+	}
+	return t
+}()
+
 // charKey is the key that types r on a US keyboard.
 func charKey(r rune) (usage uint32, shift, ok bool) {
-	switch {
-	case r >= 'a' && r <= 'z':
-		return usageA + uint32(r-'a'), false, true
-	case r >= 'A' && r <= 'Z':
-		return usageA + uint32(r-'A'), true, true
-	case r >= '1' && r <= '9':
-		return usage1 + uint32(r-'1'), false, true
-	case r == '0':
-		return usage0, false, true
-	case r == ' ':
-		return usageSpace, false, true
-	case r == '\n':
-		return usageEnter, false, true
-	case r <= 0 || r > '~':
+	if uint32(r) >= 128 {
 		return 0, false, false
 	}
-	if i := strings.IndexRune(shiftedDigits, r); i >= 0 {
-		return usage1 + uint32(i), true, true
-	}
-	if i := strings.IndexRune(punctuation, r); i >= 0 {
-		return 0x2d + uint32(i), false, true
-	}
-	if i := strings.IndexRune(shiftedPunctuation, r); i >= 0 {
-		return 0x2d + uint32(i), true, true
-	}
-	return 0, false, false
+	e := charKeyTable[r]
+	return uint32(e.usage), e.shift, e.ok
 }
 
 // chord presses a key while others are held.
 func (d *iosSim) chord(usage uint32, held ...uint32) error {
-	var errs []error
-	for _, k := range append(held, usage) {
-		errs = append(errs, d.do(iossim.Op{Op: iossim.OpKey, Usage: k}))
+	var err error
+	for _, k := range held {
+		if e := d.do(iossim.Op{Op: iossim.OpKey, Usage: k}); e != nil {
+			err = errors.Join(err, e)
+		}
 	}
-	errs = append(errs, d.do(iossim.Op{Op: iossim.OpKey, Usage: usage, Up: true}))
-	for _, k := range slices.Backward(held) {
-		errs = append(errs, d.do(iossim.Op{Op: iossim.OpKey, Usage: k, Up: true}))
+	if e := d.do(iossim.Op{Op: iossim.OpKey, Usage: usage}); e != nil {
+		err = errors.Join(err, e)
 	}
-	return errors.Join(errs...)
+	if e := d.do(iossim.Op{Op: iossim.OpKey, Usage: usage, Up: true}); e != nil {
+		err = errors.Join(err, e)
+	}
+	for i := len(held) - 1; i >= 0; i-- {
+		if e := d.do(iossim.Op{Op: iossim.OpKey, Usage: held[i], Up: true}); e != nil {
+			err = errors.Join(err, e)
+		}
+	}
+	return err
 }
 
 func (d *iosSim) pressKey(key string, modifiers []string) error {
@@ -519,19 +588,20 @@ func (d *iosSim) pressKey(key string, modifiers []string) error {
 		return d.turn(key == protocol.RemoteKeyLeft)
 	}
 	usage, named := hidKeys[key]
-	var held []uint32
+	var heldBuf [5]uint32
+	held := heldBuf[:0]
 	for _, m := range modifiers {
 		if k, ok := hidModifiers[m]; ok && !slices.Contains(held, k) {
 			held = append(held, k)
 		}
 	}
 	if !named {
-		r := []rune(key)
-		if len(r) != 1 {
+		r, size := utf8.DecodeRuneInString(key)
+		if size == 0 || size != len(key) {
 			return fmt.Errorf("a simulator has no key %q", key)
 		}
 		var shift, ok bool
-		if usage, shift, ok = charKey(r[0]); !ok {
+		if usage, shift, ok = charKey(r); !ok {
 			if len(held) > 0 {
 				return fmt.Errorf("a simulator has no key %q", key)
 			}
@@ -546,12 +616,12 @@ func (d *iosSim) pressKey(key string, modifiers []string) error {
 
 // turn rotates the device by a quarter.
 func (d *iosSim) turn(left bool) error {
-	round := []int{iossim.Portrait, iossim.LandscapeLeft, iossim.UpsideDown, iossim.LandscapeRight}
+	round := [4]int{iossim.Portrait, iossim.LandscapeLeft, iossim.UpsideDown, iossim.LandscapeRight}
 	step := 1
 	if !left {
 		step = len(round) - 1
 	}
-	next := round[(slices.Index(round, d.orientation)+step)%len(round)]
+	next := round[(slices.Index(round[:], d.orientation)+step)%len(round)]
 	if err := d.do(iossim.Op{Op: iossim.OpRotate, Orientation: next}); err != nil {
 		return err
 	}
@@ -561,22 +631,26 @@ func (d *iosSim) turn(left bool) error {
 
 // typeText types on the simulator's hardware keyboard. Text with a character that keyboard lacks is pasted, which replaces the simulator's own clipboard.
 func (d *iosSim) typeText(text string) error {
-	if strings.ContainsFunc(text, func(r rune) bool { _, _, ok := charKey(r); return !ok }) {
-		ctx, cancel := context.WithTimeout(context.Background(), simctlTimeout)
-		defer cancel()
-		if _, err := d.ctl.run(ctx, text, filepath.Join(d.developer, "usr", "bin", "simctl"), "pbcopy", d.udid); err != nil {
-			return err
+	for _, r := range text {
+		if _, _, ok := charKey(r); !ok {
+			ctx, cancel := context.WithTimeout(context.Background(), simctlTimeout)
+			defer cancel()
+			if _, err := d.ctl.run(ctx, text, filepath.Join(d.developer, "usr", "bin", "simctl"), "pbcopy", d.udid); err != nil {
+				return err
+			}
+			v, _, _ := charKey('v')
+			return d.chord(v, usageLeftCmd)
 		}
-		v, _, _ := charKey('v')
-		return d.chord(v, usageLeftCmd)
 	}
 	for _, r := range text {
 		usage, shift, _ := charKey(r)
-		var held []uint32
+		var err error
 		if shift {
-			held = append(held, usageLeftShift)
+			err = d.chord(usage, usageLeftShift)
+		} else {
+			err = d.chord(usage)
 		}
-		if err := d.chord(usage, held...); err != nil {
+		if err != nil {
 			return err
 		}
 	}
