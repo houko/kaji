@@ -92,7 +92,7 @@ func TestPracticeOpening(t *testing.T) {
 	check()
 	d.providers.Unregister("demo")
 	check()
-	d.replaceProviders(d.cfgMgr.Config())
+	d.replaceProviders()
 	check()
 	d.Close()
 	d = nil
