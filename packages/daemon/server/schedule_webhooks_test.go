@@ -7,6 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -191,8 +194,8 @@ func TestWorkflowWebhookTrigger(t *testing.T) {
 	if err != nil || !ok || ep.Preset != protocol.WebhookPresetGenericHMAC {
 		t.Fatalf("workflow endpoint: %+v %v %v", ep, ok, err)
 	}
-	deliver := func(event, id string) webhookResponse {
-		body := []byte(`{"event":"` + event + `","id":"` + id + `","repository":"acme/site"}`)
+	send := func(event, id, repository string) webhookResponse {
+		body := []byte(`{"event":"` + event + `","id":"` + id + `","repository":"` + repository + `"}`)
 		now := time.Now().Unix()
 		name, value := schedule.SignWebhook(protocol.WebhookPresetGenericHMAC, ep.Secret, body, now)
 		h := http.Header{}
@@ -200,6 +203,7 @@ func TestWorkflowWebhookTrigger(t *testing.T) {
 		h.Set(schedule.WebhookTimestampHeader(protocol.WebhookPresetGenericHMAC), strconv.FormatInt(now, 10))
 		return postWebhook(t, "http://"+d.Addr()+protocol.WebhookPathPrefix+ep.ID, body, h)
 	}
+	deliver := func(event, id string) webhookResponse { return send(event, id, "acme/site") }
 	if r := deliver("deploy.started", "evt-1"); r.result != protocol.WebhookResultFiltered {
 		t.Fatalf("filtered workflow event: %+v", r)
 	}
@@ -225,6 +229,26 @@ func TestWorkflowWebhookTrigger(t *testing.T) {
 			t.Fatalf("workflow runs: %+v", runs)
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+	// A signed payload still carries what strangers wrote, and it must not become a command.
+	planted := filepath.Join(wf.Cwd, "planted")
+	if r := send("deploy.finished", "evt-3", "acme/site'; touch planted; '"); r.status != http.StatusAccepted {
+		t.Fatalf("workflow delivery: %+v", r)
+	}
+	for deadline = time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		runs, err := d.workflows.ListRuns(wf.ID, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(runs) == 2 && !slices.ContainsFunc(runs, func(r protocol.WorkflowRun) bool { return r.Status != "completed" }) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("workflow runs: %+v", runs)
+		}
+	}
+	if _, err := os.Stat(planted); err == nil {
+		t.Fatal("a value of the payload ran as a command")
 	}
 	if err := d.workflows.Delete(wf.ID); err != nil {
 		t.Fatal(err)

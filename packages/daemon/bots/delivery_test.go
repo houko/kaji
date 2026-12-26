@@ -7,6 +7,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -103,6 +104,58 @@ func TestSlackMessageIsDeliveredOnce(t *testing.T) {
 	setPaused(false)
 	if res, err := deliver("message", "1.3"); err != nil || res.Chat == nil {
 		t.Fatalf("the retry of a message that was never taken was dropped: %+v, err=%v", res, err)
+	}
+}
+
+func TestSignedEventWakesTheBotOnce(t *testing.T) {
+	f := newGroupFixture(t, func(context.Context, string) string { return "ok" })
+	_, bots := f.group(t, "Ann")
+	for _, tc := range []struct {
+		kind             protocol.BotConnectorKind
+		signed, id, body string
+	}{
+		{protocol.BotConnectorGitHub, "X-Hub-Signature-256", "X-GitHub-Delivery", `{"action":"opened","repository":{"full_name":"acme/site"},"sender":{"login":"maya"},"issue":{"number":%d,"title":"Broken link"}}`},
+		{protocol.BotConnectorLinear, "Linear-Signature", "Linear-Delivery", `{"action":"create","type":"Issue","actor":{"name":"Maya"},"data":{"identifier":"WEB-%d","title":"Broken link"}}`},
+	} {
+		t.Run(string(tc.kind), func(t *testing.T) {
+			conn, err := f.svc.UpsertConnector(protocol.BotConnector{BotID: bots[0].ID, Kind: tc.kind, Enabled: true, SigningSecret: "test-key"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			deliver := func(id string, number int) (ConnectorDeliveryResult, error) {
+				body := fmt.Appendf(nil, tc.body, number)
+				mac := hmac.New(sha256.New, []byte("test-key"))
+				mac.Write(body)
+				header := http.Header{}
+				header.Set(tc.signed, "sha256="+hex.EncodeToString(mac.Sum(nil)))
+				header.Set("X-GitHub-Event", "issues")
+				header.Set(tc.id, id)
+				return f.svc.HandleConnectorDelivery(t.Context(), bots[0].ID, conn.ID, header, body)
+			}
+			setPaused := func(paused bool) {
+				t.Helper()
+				if _, err := f.svc.UpdateBot(protocol.BotUpdateRequest{BotID: bots[0].ID, Paused: &paused}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			setPaused(true)
+			if _, err := deliver("d-1", 1); err == nil {
+				t.Fatal("a paused bot took an event")
+			}
+			setPaused(false)
+			if res, err := deliver("d-1", 1); err != nil || res.Chat == nil {
+				t.Fatalf("the retry of an event that was never taken was dropped: %+v, err=%v", res, err)
+			}
+			// The delivery id is not signed: somebody who recorded a delivery can send it again under another one.
+			for _, id := range []string{"d-1", "d-2"} {
+				if res, err := deliver(id, 1); err != nil || res.Chat != nil || !res.Ignored {
+					t.Fatalf("the same event as %s woke the bot again: %+v, err=%v", id, res, err)
+				}
+			}
+			if res, err := deliver("d-3", 2); err != nil || res.Chat == nil {
+				t.Fatalf("the next event was dropped: %+v, err=%v", res, err)
+			}
+		})
 	}
 }
 

@@ -168,6 +168,34 @@ func TestFrameTriggerRedactsAndFrames(t *testing.T) {
 	}
 }
 
+func TestWorkflowVariablesCarryNoShellSyntax(t *testing.T) {
+	vars := WorkflowTriggerVariables(protocol.ScheduleRunTrigger{
+		Source:     protocol.ScheduleTriggerWebhook,
+		Event:      "deploy.finished",
+		Action:     "--upload-pack=touch x",
+		Repository: "acme/site'; touch pwned; '",
+		URL:        "https://example.com/a`id`?q=$(id)&b",
+		Sender:     "dependabot[bot] --force #1 \"$HOME\" 李雷",
+		HeadSha:    "0a1b|sh",
+		DeliveryID: "evt-1\n<x>",
+	})
+	for name, want := range map[string]string{
+		"webhook_event":       "deploy.finished",
+		"webhook_action":      "upload-pack=touch x",
+		"webhook_repository":  "acme/site touch pwned",
+		"webhook_sender":      "dependabot[bot] force 1 HOME 李雷",
+		"webhook_head_sha":    "0a1bsh",
+		"webhook_delivery_id": "evt-1 x",
+	} {
+		if vars[name] != want {
+			t.Errorf("%s = %q, want %q", name, vars[name], want)
+		}
+	}
+	if strings.ContainsAny(vars["webhook"], "'\"`$;|&\\") {
+		t.Errorf("the framed block leaves its quotes:\n%s", vars["webhook"])
+	}
+}
+
 func TestWebhookAdmissionTokenBuckets(t *testing.T) {
 	now := time.Unix(1_000, 0)
 	a := NewWebhookAdmission()

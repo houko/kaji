@@ -1454,16 +1454,32 @@ func FrameTrigger(t protocol.ScheduleRunTrigger) string {
 	return b.String()
 }
 
+var (
+	// workflowUnsafe matches what a value from outside could use to end its quotes or start a command in a shell step.
+	workflowUnsafe = regexp.MustCompile(`[^\p{L}\p{M}\p{N} ._/@:#+=,\[\]-]+`)
+	// workflowOption matches a word start that a command or the shell would read as an option, a comment or an expansion.
+	workflowOption = regexp.MustCompile(`(^| )[-#=+@ ]+`)
+)
+
+// workflowValue makes a field of a delivery safe for a workflow, whose steps put {{variables}} into a shell command as they are.
+func workflowValue(v string) string {
+	v = workflowUnsafe.ReplaceAllString(cleanWebhookValue(v), "")
+	return strings.TrimSpace(workflowOption.ReplaceAllString(v, "$1"))
+}
+
 // WorkflowTriggerVariables are the variables a webhook-triggered workflow run receives: each field as webhook_<field>, and webhook with the framed block for prompts.
 func WorkflowTriggerVariables(t protocol.ScheduleRunTrigger) map[string]string {
+	for _, v := range []*string{&t.Event, &t.Action, &t.Repository, &t.URL, &t.Sender, &t.HeadSha, &t.DeliveryID} {
+		*v = workflowValue(*v)
+	}
 	vars := map[string]string{
 		"webhook":             FrameTrigger(t),
-		"webhook_event":       cleanWebhookValue(t.Event),
-		"webhook_action":      cleanWebhookValue(t.Action),
-		"webhook_repository":  cleanWebhookValue(t.Repository),
-		"webhook_sender":      cleanWebhookValue(t.Sender),
-		"webhook_head_sha":    cleanWebhookValue(t.HeadSha),
-		"webhook_delivery_id": cleanWebhookValue(t.DeliveryID),
+		"webhook_event":       t.Event,
+		"webhook_action":      t.Action,
+		"webhook_repository":  t.Repository,
+		"webhook_sender":      t.Sender,
+		"webhook_head_sha":    t.HeadSha,
+		"webhook_delivery_id": t.DeliveryID,
 		"webhook_number":      "",
 	}
 	if t.Number > 0 {

@@ -89,7 +89,7 @@ func (s *Service) HandleConnectorDelivery(ctx context.Context, botID, connectorI
 	case protocol.BotConnectorGitHub:
 		return s.handleGitHubDelivery(ctx, conn, headers, body)
 	case protocol.BotConnectorLinear:
-		return s.handleLinearDelivery(ctx, conn, body)
+		return s.handleLinearDelivery(ctx, conn, headers, body)
 	default:
 		res, err := s.Chat(ctx, protocol.BotChatRequest{
 			BotID:          botID,
@@ -305,20 +305,16 @@ func (s *Service) handleGitHubDelivery(ctx context.Context, conn protocol.BotCon
 		fmt.Fprintf(&b, "\nReview [%s] (%s):\n%s", payload.Review.State, payload.Review.HTMLURL, truncateExcerpt(payload.Review.Body, 1200))
 	}
 
-	res, err := s.Chat(ctx, protocol.BotChatRequest{
+	return s.chatOnce(ctx, conn, headers.Get("X-GitHub-Delivery"), body, protocol.BotChatRequest{
 		BotID:          conn.BotID,
 		Prompt:         b.String(),
 		Source:         "github:" + firstNonEmpty(repo, conn.ID),
 		AskedBy:        sender,
 		UntrustedInput: true,
 	})
-	if err != nil {
-		return ConnectorDeliveryResult{}, err
-	}
-	return ConnectorDeliveryResult{Chat: &res}, nil
 }
 
-func (s *Service) handleLinearDelivery(ctx context.Context, conn protocol.BotConnector, body []byte) (ConnectorDeliveryResult, error) {
+func (s *Service) handleLinearDelivery(ctx context.Context, conn protocol.BotConnector, headers http.Header, body []byte) (ConnectorDeliveryResult, error) {
 	var payload struct {
 		Action string `json:"action"`
 		Type   string `json:"type"`
@@ -378,14 +374,37 @@ func (s *Service) handleLinearDelivery(ctx context.Context, conn protocol.BotCon
 		fmt.Fprintf(&b, "\nDetails:\n%s", detail)
 	}
 
-	res, err := s.Chat(ctx, protocol.BotChatRequest{
+	return s.chatOnce(ctx, conn, headers.Get("Linear-Delivery"), body, protocol.BotChatRequest{
 		BotID:          conn.BotID,
 		Prompt:         b.String(),
 		Source:         "linear:" + firstNonEmpty(team, conn.ID),
 		AskedBy:        actor,
 		UntrustedInput: true,
 	})
+}
+
+// chatOnce hands a delivery to the bot unless it already did. A retry keeps the sender's delivery id, but only the body is signed, so a recorded delivery sent again under a new id is recognized by its body.
+func (s *Service) chatOnce(ctx context.Context, conn protocol.BotConnector, id string, body []byte, req protocol.BotChatRequest) (ConnectorDeliveryResult, error) {
+	sum := sha256.Sum256(body)
+	claims := []string{"body:" + hex.EncodeToString(sum[:])}
+	if id = strings.TrimSpace(id); id != "" {
+		claims = append(claims, "id:"+id)
+	}
+	for _, claim := range claims {
+		fresh, err := s.deps.Store.ClaimWebhookDelivery(conn.ID, claim, time.Now(), schedule.WebhookReceiptTTL)
+		if err != nil {
+			return ConnectorDeliveryResult{}, err
+		}
+		if !fresh {
+			return ConnectorDeliveryResult{Ignored: true, Reason: "event was already delivered"}, nil
+		}
+	}
+	res, err := s.Chat(ctx, req)
 	if err != nil {
+		// The sender's retry must not be taken for a duplicate of an event the bot never got.
+		for _, claim := range claims {
+			_ = s.deps.Store.ReleaseWebhookDelivery(conn.ID, claim)
+		}
 		return ConnectorDeliveryResult{}, err
 	}
 	return ConnectorDeliveryResult{Chat: &res}, nil
