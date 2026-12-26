@@ -2367,6 +2367,14 @@ cleanupKeepUnpushed:
   message: 有未推送的提交
 cleanupKeepLocalFiles:
   message: 有主检出目录中没有的本地文件
+cleanupKeepNestedRepository:
+  message: "其中另一个仓库有未保存的工作"
+cleanupKeepNestedRepositoryAt:
+  message: "另一个仓库有未保存的工作：{paths}"
+cleanupKeepNestedUnreadable:
+  message: "另一个仓库无法用 Git 读取：{paths}"
+cleanupKeepNestedUnknown:
+  message: "未能查完其中是否有其他仓库"
 cleanupKeepGitUnknown:
   message: Git 状态未知
 cleanupKeepAlreadyArchived:

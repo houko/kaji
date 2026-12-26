@@ -2396,6 +2396,14 @@ cleanupKeepUnpushed:
   message: Unpushed commits
 cleanupKeepLocalFiles:
   message: Local files not in the main checkout
+cleanupKeepNestedRepository:
+  message: "Unsaved work in another repository inside it"
+cleanupKeepNestedRepositoryAt:
+  message: "Unsaved work in another repository: {paths}"
+cleanupKeepNestedUnreadable:
+  message: "Another repository that git cannot read: {paths}"
+cleanupKeepNestedUnknown:
+  message: "Could not be searched for other repositories"
 cleanupKeepGitUnknown:
   message: Git state unknown
 cleanupKeepAlreadyArchived:

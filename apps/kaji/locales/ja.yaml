@@ -2367,6 +2367,14 @@ cleanupKeepUnpushed:
   message: 未プッシュのコミットあり
 cleanupKeepLocalFiles:
   message: メインのチェックアウトにないローカルファイルあり
+cleanupKeepNestedRepository:
+  message: "中にある別のリポジトリに未保存の作業あり"
+cleanupKeepNestedRepositoryAt:
+  message: "別のリポジトリに未保存の作業あり: {paths}"
+cleanupKeepNestedUnreadable:
+  message: "Git で読み取れない別のリポジトリあり: {paths}"
+cleanupKeepNestedUnknown:
+  message: "別のリポジトリの有無を確認できませんでした"
 cleanupKeepGitUnknown:
   message: Git の状態が不明
 cleanupKeepAlreadyArchived:
