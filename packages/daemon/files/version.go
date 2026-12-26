@@ -207,37 +207,54 @@ func (s *Service) save(root, rel string, data []byte, expectedRevision string, b
 		}
 	}
 
-	dir := filepath.Dir(full)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return protocol.FileSaveResult{Status: protocol.FileSaveError, Error: err.Error()}
 	}
-	tmp := filepath.Join(dir, ".kaji-"+uuid.NewString()+".tmp")
-	defer os.Remove(tmp)
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
-	if err != nil {
-		return protocol.FileSaveResult{Status: protocol.FileSaveError, Error: err.Error()}
-	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		return protocol.FileSaveResult{Status: protocol.FileSaveError, Error: err.Error()}
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return protocol.FileSaveResult{Status: protocol.FileSaveError, Error: err.Error()}
-	}
-	if err := f.Close(); err != nil {
-		return protocol.FileSaveResult{Status: protocol.FileSaveError, Error: err.Error()}
-	}
-	_ = os.Chmod(tmp, mode)
-
-	latest := s.Version(root, rel)
-	if latest.Status != current.Status || latest.Revision != current.Revision {
+	var latest protocol.FileVersion
+	err = replaceFile(full, data, mode, func() error {
+		if latest = s.Version(root, rel); latest.Status != current.Status || latest.Revision != current.Revision {
+			return errChangedMeanwhile
+		}
+		return nil
+	})
+	switch {
+	case errors.Is(err, errChangedMeanwhile):
 		return protocol.FileSaveResult{Status: protocol.FileSaveConflict, Version: latest}
-	}
-	if err := os.Rename(tmp, full); err != nil {
+	case err != nil:
 		return protocol.FileSaveResult{Status: protocol.FileSaveError, Error: err.Error()}
 	}
 	return protocol.FileSaveResult{Status: protocol.FileSaveWritten, Version: s.Version(root, rel)}
+}
+
+var errChangedMeanwhile = errors.New("the file changed meanwhile")
+
+// replaceFile writes data to the file full, or to the file it leads to when it is a link, through a temporary file and a rename, so the file always holds either its old content or all of the new. check, unless nil, can still call it off right before the rename.
+func replaceFile(full string, data []byte, mode os.FileMode, check func() error) error {
+	if target, err := filepath.EvalSymlinks(full); err == nil {
+		full = target
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	tmp := filepath.Join(filepath.Dir(full), ".kaji-"+uuid.NewString()+".tmp")
+	defer os.Remove(tmp)
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	_ = os.Chmod(tmp, mode)
+	if check != nil {
+		if err := check(); err != nil {
+			return err
+		}
+	}
+	return os.Rename(tmp, full)
 }
 
 // CreateEntry creates an empty file or a directory called name inside parentRel and returns its workspace-relative path. It never overwrites an existing entry.
@@ -367,6 +384,9 @@ func copyEntry(src, dst string) (bool, error) {
 			}
 		}
 	default:
+		if !info.Mode().IsRegular() {
+			return false, fmt.Errorf("%s is not a regular file", src)
+		}
 		// It can be in the folder that is copied.
 		if store.OwnFile(src) {
 			return false, store.ErrOwnFile

@@ -3673,6 +3673,14 @@ diffOrderImportance:
   message: "顺序：重要性"
 diffApplyFileOrder:
   message: 应用更新后的文件顺序
+diffKindCode:
+  message: "代码"
+diffKindTests:
+  message: "测试"
+diffKindGenerated:
+  message: "自动生成"
+diffKindDocuments:
+  message: "文档"
 diffGeneratedFiles:
   message: "{count, plural, other {# 个生成文件}}"
 diffGeneratedDeferred:
@@ -4909,6 +4917,20 @@ composerPasteAsText:
   message: 以文本粘贴
 composerPasteAttached:
   message: "大段粘贴已作为 {name} 附加"
+quickReplies:
+  message: "快捷回复"
+quickReplyContinue:
+  message: "继续"
+quickReplyGoAhead:
+  message: "好的，开始吧"
+quickReplyCommit:
+  message: "提交并推送"
+quickReplySimpler:
+  message: "再解释一遍，简单一点"
+quickReplyStop:
+  message: "先停下，暂时什么都不要改"
+quickReplyThanks:
+  message: "谢谢！"
 composerQuote:
   message: 引用
 composerQuoteAdded:

@@ -3673,6 +3673,14 @@ diffOrderImportance:
   message: "順序: 重要度"
 diffApplyFileOrder:
   message: 更新されたファイル順を適用
+diffKindCode:
+  message: "コード"
+diffKindTests:
+  message: "テスト"
+diffKindGenerated:
+  message: "自動生成"
+diffKindDocuments:
+  message: "ドキュメント"
 diffGeneratedFiles:
   message: "{count, plural, other {生成ファイル # 件}}"
 diffGeneratedDeferred:
@@ -4909,6 +4917,20 @@ composerPasteAsText:
   message: テキストとして貼り付け
 composerPasteAttached:
   message: "大きな貼り付けを {name} として添付しました"
+quickReplies:
+  message: "クイック返信"
+quickReplyContinue:
+  message: "続けて"
+quickReplyGoAhead:
+  message: "はい、進めてください"
+quickReplyCommit:
+  message: "コミットしてプッシュして"
+quickReplySimpler:
+  message: "もう一度、もっと簡単に説明して"
+quickReplyStop:
+  message: "止めて、まだ何も変更しないで"
+quickReplyThanks:
+  message: "ありがとう！"
 composerQuote:
   message: 引用
 composerQuoteAdded:

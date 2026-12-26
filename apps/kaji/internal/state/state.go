@@ -424,6 +424,7 @@ type AppState struct {
 	VoiceModeEnabled          *core.Signal[bool]
 	DictationEngine           *core.Persisted[string]
 	VoiceLiveTranscript       *core.Signal[string]
+	unsent                    *core.Signal[map[string]Unsent] // messages the daemon did not take, by the field they go back to (see ReturnUnsent)
 	ChatSearchOpen            *core.Signal[bool]
 	ChatSearchQuery           *core.Signal[string]
 	ChatSearchResults         *core.Signal[[]protocol.ChatSearchMatch]
@@ -762,6 +763,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		VoiceModeEnabled:     core.NewSignal(cx, false),
 		DictationEngine:      core.NewPersisted(cx, "kaji.dictation-engine", DictationSystem, core.PersistOptions{}),
 		VoiceLiveTranscript:  core.NewSignal(cx, ""),
+		unsent:               core.NewSignalFunc(cx, map[string]Unsent(nil), nil),
 		ChatSearchOpen:       core.NewSignal(cx, false),
 		ChatSearchQuery:      core.NewSignal(cx, ""),
 		ChatSearchResults:    core.NewSignalFunc(cx, []protocol.ChatSearchMatch(nil), nil),
@@ -2608,7 +2610,7 @@ func (s *AppState) resolvePermission(sessionID, permID string, dec protocol.Perm
 		scoped(h.Sessions)
 		s.routeToRemote(h, protocol.MsgPermissionRespReq, req, func(a *protocol.SessionSnapshot) {
 			a.PendingPermissions = slices.DeleteFunc(slices.Clone(a.PendingPermissions), func(p protocol.SessionPermissionRequest) bool { return p.ID == permID })
-		}, sessionID)
+		}, sessionID, nil)
 		return
 	}
 	scoped(s.Sessions.GetUntracked())

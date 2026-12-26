@@ -276,6 +276,7 @@ func diffPane(cx *core.Scope, app *state.AppState) core.Node {
 				},
 			}),
 			diffSharedWorktreeHint(cx, app),
+			diffKindsBar(cx, app.DiffFiles.Get),
 
 			// Changed file tree + stacked diffs, with the comment column beside them, or under them in a narrow pane
 			core.View{
