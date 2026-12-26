@@ -265,7 +265,7 @@ func AcceptFleetHome(t *testing.T) {
 		return len(list) == 1 && list[0].AutoRun.Enabled && list[0].AutoRun.PausedUntil != nil
 	})
 	app.WaitFor("id:board-paused", 5*time.Second)
-	if text := app.Find("id:board-paused").Text(); !strings.Contains(text, until.Format("15:04")) {
+	if text := app.Find("id:board-paused").Text; !strings.Contains(text, until.Format("15:04")) {
 		t.Fatalf("the board says it is %q", text)
 	}
 	app.Press("id:board-autorun")
