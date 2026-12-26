@@ -14,7 +14,7 @@ require (
 	github.com/jackmordaunt/icns/v3 v3.0.1
 	github.com/mattn/go-runewidth v0.0.31
 	github.com/modelcontextprotocol/go-sdk v1.9.1
-	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226110654-718520914196
+	github.com/nsgo-dev/nsgo v0.7.1-nightly.20261226.0.20261226114808-977d7238cb1d
 	github.com/nsgo-dev/nsgo-cloudflare v0.0.0-20261226095549-32c782675888
 	github.com/nsgo-dev/nsgo-deployer v0.2.0
 	github.com/nsgo-dev/nsgo-game v0.7.1-0.20261226075611-3c410ceb0bf3

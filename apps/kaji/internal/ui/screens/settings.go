@@ -824,9 +824,10 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 					})
 				},
 			},
-			settingsAtComputer(cx, settingItem(cx, app, "appearance.interface-size", motion.FormRow{
+			settingItem(cx, app, "appearance.interface-size", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsInterfaceSize(cx) },
 				Control: motion.Select[int]{
+					TestID:   "settings-interface-size",
 					Value:    app.InterfaceSize.Get,
 					OnChange: func(v int) { _ = app.InterfaceSize.Set(v) },
 					Options: []ui.Option[int]{
@@ -836,7 +837,7 @@ func settingsAppearanceForm(cx *core.Scope, app *state.AppState) core.Node {
 						{Value: 16, Label: "16 pt"},
 					},
 				},
-			})),
+			}),
 			settingItem(cx, app, "appearance.code-size", motion.FormRow{
 				TitleFunc: func() string { return locales.SettingsCodeSize(cx) },
 				Control: motion.Select[int]{
@@ -904,7 +905,7 @@ func settingsOnTouch(cx *core.Scope) bool {
 	return idiom == core.IdiomPhone || idiom == core.IdiomTablet
 }
 
-// settingsAtComputer is node, or nothing on a phone or tablet: pairing another device and copying folders between typed paths are done at the computer, Return on a touch keyboard always starts a new line, and the system sets the text size.
+// settingsAtComputer is node, or nothing on a phone or tablet: pairing another device and copying folders between typed paths are done at the computer, and Return on a touch keyboard always starts a new line.
 func settingsAtComputer(cx *core.Scope, node core.Node) core.Node {
 	if settingsOnTouch(cx) {
 		return nil
