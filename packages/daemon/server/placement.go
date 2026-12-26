@@ -313,8 +313,8 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 					d.logger().Warn("host could not clone the project for new work", "host", h.Name, "err", err)
 					continue
 				}
-				// placementWait is for hosts without room.
-				deadline = deadline.Add(time.Since(began))
+				// The wait is for hosts without room, so the time a clone took does not count.
+				start = start.Add(time.Since(began))
 				if res, err = d.reserveOn(ctx, h, want); err != nil {
 					refused[h.ID] = protocol.PlacementNoAnswer
 					d.logger().Warn("host did not answer a reservation", "host", h.Name, "err", err)
