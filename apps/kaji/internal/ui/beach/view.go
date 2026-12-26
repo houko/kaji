@@ -112,7 +112,7 @@ func View(cx *core.Scope, back func(*core.Scope) string, leave func()) core.Node
 	keys.BindAxis("look", "q", "e")
 	keys.WatchKeys(cx)
 	var elapsed, width, height float32
-	loop := gameloop.Loop{Rate: 30, OnDemand: true, MatchDisplayToRate: true, Update: func(dt time.Duration) {
+	loop := gameloop.Loop{Rate: 30, OnDemand: true, MatchDisplayToRate: true, AllowDisplaySleep: true, Update: func(dt time.Duration) {
 		keys.Step()
 		if keys.JustPressed("m") {
 			leave()

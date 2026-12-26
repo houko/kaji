@@ -1339,7 +1339,7 @@ func stage(cx *core.Scope, id string, floor func() Floor, talk func(int), arrive
 	// sleep and let the loop follow the OS lifecycle across backgrounding.
 	// A gpu.View renders on every display frame, so without MatchDisplayToRate a 120 Hz display draws each step twice.
 	var loop *gameloop.Loop
-	loop = &gameloop.Loop{Rate: liveRate, OnDemand: true, MatchDisplayToRate: true, Idle: func() bool { return chart.GetUntracked() && floor().Portrait }, Update: func(dt time.Duration) {
+	loop = &gameloop.Loop{Rate: liveRate, OnDemand: true, MatchDisplayToRate: true, AllowDisplaySleep: true, Idle: func() bool { return chart.GetUntracked() && floor().Portrait }, Update: func(dt time.Duration) {
 		f := floor()
 		if opening.GetUntracked() {
 			elapsed += float32(dt.Seconds())
