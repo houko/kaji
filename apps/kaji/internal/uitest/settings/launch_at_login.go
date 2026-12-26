@@ -9,7 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
-// SettingsLaunchAtLogin: Kaji does not start at login until the user turns it on, the switch follows the system's own settings once the user comes back from them, and it says so when the system keeps it off.
+// SettingsLaunchAtLogin: Kaji does not start at login until the user turns it on, the switch follows the system's own settings once the user comes back from them, it says so when the system keeps it off, and whether it then opens its window can be chosen only while it is on.
 func SettingsLaunchAtLogin(t *testing.T) {
 	const toggle = "id:settings-launch-at-login"
 	app, st := startSettingsApp(t, 1280, 820, nil)
@@ -23,12 +23,21 @@ func SettingsLaunchAtLogin(t *testing.T) {
 	if app.Find(toggle).Props.Checked || app.LaunchAtLogin {
 		t.Fatal("Kaji starts at login before the user turned it on")
 	}
+	if app.Enabled("id:settings-start-hidden") {
+		t.Fatal("the choice for a start at login is offered while Kaji does not start at login")
+	}
 	app.Advance(1500 * time.Millisecond)
 	app.Press(toggle)
 	expect(true)
 	if !app.LaunchAtLogin {
 		t.Fatal("the switch is on and the system does not start Kaji at login")
 	}
+	const hidden = "id:settings-start-hidden"
+	if app.Find(hidden).Props.Checked {
+		t.Fatal("a start at login opens no window before the user asked for that")
+	}
+	app.Press(hidden)
+	app.WaitUntil(3*time.Second, func() bool { return app.Find(hidden).Props.Checked })
 	app.Screenshot("settings/launch-at-login")
 
 	// The user removes Kaji in the system's settings and comes back.

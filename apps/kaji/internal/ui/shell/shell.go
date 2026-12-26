@@ -191,9 +191,13 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			}
 		})
 	}
-	// showing is a menu item that shows a place, which the Cloudflare page would cover.
+	window := desktop.CurrentWindow(cx)
+	// showing is a menu item that shows a place, which a hidden window would not show and the Cloudflare page would cover.
 	showing := func(show func()) func() {
-		return func() { app.Cloudflare.Leave(show) }
+		return func() {
+			bringBack(window)
+			app.Cloudflare.Leave(show)
+		}
 	}
 	dispatchAction := func(id string) bool {
 		ok := runAction(cx, app, id)
@@ -209,7 +213,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		installNewWindow(cx, app)
 		rememberWindowFrame(cx, app)
 		showFirstRunSheets(cx, app, func() bool { return isCompact.Get() || j.journal.Get() })
-		installQuitGuard(cx, app)
+		installQuitGuard(cx, app, window)
 	}
 
 	// Native OS notification press -> jump straight to the session or terminal that raised it. Only the primary window owns notifications and the badge.
@@ -218,6 +222,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		if !notificationsOwner {
 			return
 		}
+		bringBack(window)
 		// The studio's orders open where the player is, also on the map.
 		if strings.HasPrefix(id, "studio:") {
 			app.Cloudflare.Leave(func() { app.OpenNotificationTarget(id, reveal) })
@@ -262,6 +267,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		}
 	}
 	handleLinks := func(links []string) {
+		bringBack(window)
 		app.Cloudflare.Leave(func() { openLinks(links) })
 	}
 	if !r.Secondary {
@@ -274,6 +280,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 	if !r.Secondary {
 		// Folders opened from the Finder, the Dock, `kaji open` or the command line select (or create) their workspace.
 		desktop.OnOpenFiles(cx, func(paths []string) {
+			bringBack(window)
 			app.Cloudflare.Leave(func() {
 				for _, p := range paths {
 					if dir := openProjectDir(p); dir != "" {
@@ -298,7 +305,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 		pet.Run(cx, app, reveal)
 		screens.QuickTask(cx, app)
 		screens.WindowPicture(cx, app)
-		desktop.NewTray(cx, desktop.TrayOptions{
+		tray := desktop.NewTray(cx, desktop.TrayOptions{
 			Tooltip: locales.AppName(cx),
 			Width:   28,
 			View: func(tcx *core.Scope) core.Node {
@@ -325,16 +332,15 @@ func (r Root) Render(cx *core.Scope) core.Node {
 					items = append(items, desktop.MenuItem{Label: locales.TrayStopRemoteControl(cx), OnSelect: app.RemoteDesktop.StopAll}, desktop.MenuItem{Separator: true})
 				}
 				items = append(items, []desktop.MenuItem{
-					{Label: locales.TrayShowWindow(cx), OnSelect: func() {
-						if w := desktop.CurrentWindow(cx); w != nil {
-							w.Show()
-						}
-					}},
+					{Label: locales.TrayShowWindow(cx), OnSelect: window.Focus},
 					{Label: locales.NewWorkspace(cx), OnSelect: showing(func() { runAction(cx, app, "workspace.new") })},
 					{Label: locales.NavUsage(cx), OnSelect: showing(func() { app.UsageOpen.Set(true) })},
 				}...)
 				if app.Cloudflare != nil {
-					items = append(items, desktop.MenuItem{Label: "Cloudflare", OnSelect: app.Cloudflare.Show})
+					items = append(items, desktop.MenuItem{Label: "Cloudflare", OnSelect: func() {
+						bringBack(window)
+						app.Cloudflare.Show()
+					}})
 				}
 				return append(items, []desktop.MenuItem{
 					{Label: locales.NavSettings(cx), OnSelect: showing(func() { app.ActiveNav.Set(state.NavSettings) })},
@@ -344,6 +350,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				}...)
 			},
 		})
+		keepWithoutWindow(cx, app, window, tray)
 		// The menu is rebuilt when a shortcut is rebound, so its key equivalents (which take the key before the window's bindings) follow the user's overrides.
 		key := app.Shell.ShortcutCombo
 		cx.Effect(func() {
@@ -363,7 +370,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 					Label: locales.AppName(cx),
 					Items: []desktop.MenuItem{
 						{Label: locales.SettingsCheckUpdates(cx), OnSelect: func() { updater.Check(cx) }},
-						{Label: locales.ShellWhatsNew(cx), OnSelect: func() { app.Shell.ChangelogOpen.Set(true) }},
+						{Label: locales.ShellWhatsNew(cx), OnSelect: func() {
+							bringBack(window)
+							app.Shell.ChangelogOpen.Set(true)
+						}},
 						{Label: locales.NavSettings(cx), Shortcut: key("settings.open"), OnSelect: showing(func() { app.ActiveNav.Set(state.NavSettings) })},
 						{Separator: true},
 						{Label: locales.TrayQuit(cx), Role: core.MenuQuit, Shortcut: "mod+q"},
@@ -398,7 +408,10 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				{
 					Label: locales.MenuView(cx),
 					Items: []desktop.MenuItem{
-						{Label: locales.CommandCenter(cx), Shortcut: key("command-center.toggle"), OnSelect: func() { runAction(cx, app, "command-center.toggle") }},
+						{Label: locales.CommandCenter(cx), Shortcut: key("command-center.toggle"), OnSelect: func() {
+							bringBack(window)
+							runAction(cx, app, "command-center.toggle")
+						}},
 						{Label: locales.NavigationBack(cx), Shortcut: key("nav.back"), Disabled: !app.Shell.CanGoBack.Get(), OnSelect: showing(func() { app.Shell.Navigate(-1) })},
 						{Label: locales.NavigationForward(cx), Shortcut: key("nav.forward"), Disabled: !app.Shell.CanGoForward.Get(), OnSelect: showing(func() { app.Shell.Navigate(1) })},
 						{Label: locales.ShellGroupPanes(cx), Items: panes},
@@ -413,16 +426,22 @@ func (r Root) Render(cx *core.Scope) core.Node {
 						{Label: locales.ShellFocusMode(cx), OnSelect: func() { app.Shell.ToggleFocusMode() }},
 						{Label: locales.ShellCycleTheme(cx), OnSelect: func() { app.Shell.CycleTheme() }},
 						{Separator: true},
-						{Label: locales.MenuToggleFullScreen(cx), OnSelect: func() { desktop.ToggleFullScreen(cx) }},
+						{Label: locales.MenuToggleFullScreen(cx), Disabled: !window.Visible(), OnSelect: func() { desktop.ToggleFullScreen(cx) }},
 					},
 				},
 				{
 					Label: locales.ShellSession(cx),
 					Items: []desktop.MenuItem{
-						{Label: locales.SessionNew(cx), Shortcut: key("session.new"), OnSelect: func() { dispatchAction("session.new") }},
+						{Label: locales.SessionNew(cx), Shortcut: key("session.new"), OnSelect: func() {
+							bringBack(window)
+							dispatchAction("session.new")
+						}},
 						{Label: locales.SessionStop(cx), OnSelect: func() { app.StopActiveSession() }},
 						{Separator: true},
-						{Label: locales.HostPair(cx), OnSelect: func() { app.PairDialogOpen.Set(true) }},
+						{Label: locales.HostPair(cx), OnSelect: func() {
+							bringBack(window)
+							app.PairDialogOpen.Set(true)
+						}},
 					},
 				},
 			})

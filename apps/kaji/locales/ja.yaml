@@ -950,6 +950,8 @@ settingsLaunchAtLogin:
   message: "ログイン時に Kaji を起動"
 settingsLaunchAtLoginRefused:
   message: "システムがオフのままにしています。システムのログイン項目で Kaji をオンにしてください。"
+settingsStartHidden:
+  message: "ログイン時はウインドウを開かずに起動"
 settingsPrivacy:
   message: "プライバシー"
 settingsCrashReports:

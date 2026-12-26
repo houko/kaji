@@ -216,6 +216,7 @@ Agents you manage are now called sessions.
 - When a page cannot be loaded, Kaji's browser says why and offers to try again, and the session that opened it is told at once instead of going on with the page before.
 - The browser offers the pages you were at under its address as you type; the arrow keys pick one, and each can be forgotten.
 - In the browser, Command+L or Ctrl+L goes to the address, Command+R or Ctrl+R reloads the page, and a tab shows the title of its page.
+- Closing Kaji's window no longer ends Kaji on a Mac, nor on Windows and Linux while its icon shows in the tray, so sessions, notifications and the quick task key go on; the Dock, the tray or a notification brings the window back, and Settings > General can start Kaji without a window at login.
 
 ### Connected computers
 

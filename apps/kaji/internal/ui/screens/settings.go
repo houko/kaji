@@ -525,7 +525,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{
 		motion.FormSection{
 			TitleFunc: sectionTitle(cx, locales.SettingsGeneral),
-			Children: []core.Node{
+			Children: append([]core.Node{
 				settingItem(cx, app, "general.language", motion.FormRow{
 					TitleFunc: func() string { return locales.Language(cx) },
 					Control: motion.Select[string]{
@@ -562,8 +562,7 @@ func settingsGeneral(cx *core.Scope, app *state.AppState) core.Node {
 						OnChange: func(v bool) { _ = app.EnterToSend.Set(v) },
 					},
 				})),
-				launchAtLoginRow(cx, app),
-			},
+			}, launchAtLoginRows(cx, app)...),
 		},
 		hostSettings(cx, app, motion.FormSection{
 			// These belong to the active host's daemon, the rest of the page to this app.

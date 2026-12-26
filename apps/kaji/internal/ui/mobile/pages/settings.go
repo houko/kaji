@@ -87,7 +87,7 @@ func settingShown(cx *core.Scope, app *state.AppState, id string) bool {
 	case "appearance.theme", "appearance.workspace-tabs", "appearance.chat-width", "chat.display", "chat.outline":
 		// settingsBesideList leaves these out.
 		return false
-	case "general.launch-at-login":
+	case "general.launch-at-login", "general.start-hidden":
 		return screens.StartsAtLogin(cx)
 	case "appearance.code-font":
 		return screens.HasCodeFonts(cx)

@@ -196,7 +196,9 @@ type AppState struct {
 	// ShowWorkspaceTabs shows the row of open workspace tabs under the workspace header; the sidebar and the workspace tab keys reach them without it.
 	ShowWorkspaceTabs *core.Persisted[bool]
 	EnterToSend       *core.Persisted[bool]
-	RemoteHostsPref   *core.Persisted[string] // JSON-encoded remote HostEntry slice
+	// StartHidden has a start at login open no window.
+	StartHidden     *core.Persisted[bool]
+	RemoteHostsPref *core.Persisted[string] // JSON-encoded remote HostEntry slice
 	// UsagePinsPref holds the windows pinned to the sidebar usage summary; nil means the default summary windows (see usage.go).
 	UsagePinsPref *core.Persisted[[]UsagePin]
 
@@ -676,6 +678,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		TerminalLook:         core.NewPersisted(cx, "kaji.terminalLook", TerminalLook{}, core.PersistOptions{}),
 		ShowWorkspaceTabs:    core.NewPersisted(cx, "kaji.showWorkspaceTabs", false, core.PersistOptions{}),
 		EnterToSend:          core.NewPersisted(cx, "kaji.enterToSend", true, core.PersistOptions{}),
+		StartHidden:          core.NewPersisted(cx, "kaji.startHidden", false, core.PersistOptions{}),
 		RemoteHostsPref:      core.NewPersisted(cx, "kaji.remoteHosts", "", core.PersistOptions{}),
 		UsagePinsPref:        core.NewPersisted(cx, "kaji.usagePins", []UsagePin(nil), core.PersistOptions{}),
 		NavPref:              core.NewPersisted(cx, "kaji.activeNav", "", core.PersistOptions{}),

@@ -13,8 +13,8 @@ func StartsAtLogin(cx *core.Scope) bool {
 	return cx.Env().Desktop() && cx.Env().OS() != core.OSWeb
 }
 
-// launchAtLoginRow has the system start Kaji as the user logs in. The switch shows what the system answers, asked again whenever the user comes back to the app, since the system's own settings hold the same switch and may keep an app off that asks. The app remembers nothing itself.
-func launchAtLoginRow(cx *core.Scope, app *state.AppState) core.Node {
+// launchAtLoginRows has the system start Kaji as the user logs in, and says whether it then opens its window. The first switch shows what the system answers, asked again whenever the user comes back to the app, since the system's own settings hold the same switch and may keep an app off that asks. The app remembers nothing of it itself.
+func launchAtLoginRows(cx *core.Scope, app *state.AppState) []core.Node {
 	if !StartsAtLogin(cx) {
 		return nil
 	}
@@ -31,7 +31,7 @@ func launchAtLoginRow(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		})
 	})
-	return settingItem(cx, app, "general.launch-at-login", motion.FormRow{
+	return []core.Node{settingItem(cx, app, "general.launch-at-login", motion.FormRow{
 		TitleFunc: func() string { return locales.SettingsLaunchAtLogin(cx) },
 		DetailFunc: func() string {
 			if refused.Get() {
@@ -52,5 +52,13 @@ func launchAtLoginRow(cx *core.Scope, app *state.AppState) core.Node {
 				})
 			},
 		},
-	})
+	}), settingItem(cx, app, "general.start-hidden", motion.FormRow{
+		TitleFunc: func() string { return locales.SettingsStartHidden(cx) },
+		Control: motion.Switch{
+			TestID:   "settings-start-hidden",
+			Checked:  app.StartHidden.Get,
+			Disabled: func() bool { return !on.Get() },
+			OnChange: func(v bool) { _ = app.StartHidden.Set(v) },
+		},
+	})}
 }

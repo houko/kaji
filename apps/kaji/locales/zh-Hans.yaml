@@ -950,6 +950,8 @@ settingsLaunchAtLogin:
   message: "登录时启动 Kaji"
 settingsLaunchAtLoginRefused:
   message: "系统没有允许。请在系统的登录项中打开 Kaji。"
+settingsStartHidden:
+  message: "登录时启动后不打开窗口"
 settingsPrivacy:
   message: "隐私"
 settingsCrashReports:

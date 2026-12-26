@@ -1890,6 +1890,7 @@ const (
 	textSettingsEnterToSendDetail
 	textSettingsLaunchAtLogin
 	textSettingsLaunchAtLoginRefused
+	textSettingsStartHidden
 	textSettingsPrivacy
 	textSettingsCrashReports
 	textSettingsCrashReportsDetail
@@ -5925,6 +5926,7 @@ var keyOfText = [numTexts]string{
 	"settingsEnterToSendDetail",
 	"settingsLaunchAtLogin",
 	"settingsLaunchAtLoginRefused",
+	"settingsStartHidden",
 	"settingsPrivacy",
 	"settingsCrashReports",
 	"settingsCrashReportsDetail",
@@ -9958,6 +9960,7 @@ Press Enter to send
 Send messages on Return; use Shift+Return for a newline
 Start Kaji when you log in
 Your system keeps this off. Turn Kaji on in the system's login items.
+Start without a window at login
 Privacy
 Send crash reports
 Reports go to Sentry with the app version, the system and the part of Kaji that failed. Never your code, prompts, terminal output, file paths, or project and host names.
@@ -13991,6 +13994,7 @@ Enter で送信
 Return で送信、Shift+Return で改行します
 ログイン時に Kaji を起動
 システムがオフのままにしています。システムのログイン項目で Kaji をオンにしてください。
+ログイン時はウインドウを開かずに起動
 プライバシー
 クラッシュレポートを送信
 アプリのバージョン、システム、Kaji で問題が起きた箇所を Sentry に送信します。コード、プロンプト、ターミナルの出力、ファイルパス、プロジェクト名、ホスト名は含まれません。
@@ -18024,6 +18028,7 @@ Kaji
 按回车发送消息，Shift+回车换行
 登录时启动 Kaji
 系统没有允许。请在系统的登录项中打开 Kaji。
+登录时启动后不打开窗口
 隐私
 发送崩溃报告
 报告发送到 Sentry，只包含应用版本、系统和 Kaji 出错的位置，不包含代码、提示词、终端输出、文件路径、项目名和主机名。
@@ -32425,6 +32430,13 @@ func SettingsLaunchAtLoginRefused(cx *core.Scope) string {
 func (msgs Messages) SettingsLaunchAtLoginRefused() string {
 	return msgs.text(textSettingsLaunchAtLoginRefused)
 }
+
+// SettingsStartHidden says "Start without a window at login"
+// in the language the app shows under cx.
+func SettingsStartHidden(cx *core.Scope) string { return textFor(cx, textSettingsStartHidden) }
+
+// SettingsStartHidden is the package's SettingsStartHidden in the language of msgs.
+func (msgs Messages) SettingsStartHidden() string { return msgs.text(textSettingsStartHidden) }
 
 // SettingsPrivacy says "Privacy"
 // in the language the app shows under cx.

@@ -985,6 +985,8 @@ settingsLaunchAtLogin:
   message: "Start Kaji when you log in"
 settingsLaunchAtLoginRefused:
   message: "Your system keeps this off. Turn Kaji on in the system's login items."
+settingsStartHidden:
+  message: "Start without a window at login"
 settingsPrivacy:
   message: "Privacy"
 settingsCrashReports:
