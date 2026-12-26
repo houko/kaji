@@ -38,12 +38,15 @@ type NodeOptions struct {
 	Home          string
 	Soak          time.Duration
 	ReplacePinned bool
-	// Target is where the SSH hosts download the build. When it is nil they receive it over SSH.
+	// Target is where the SSH hosts download the build. When it is nil or a Promoter they receive it over SSH.
 	Target Target
 }
 
 // Nodes returns the local daemon, which proves a build first, and then a node for each saved host.
 func Nodes(hosts []protocol.ConnectedHost, o NodeOptions) []Node {
+	if _, ok := o.Target.(Promoter); ok {
+		o.Target = nil
+	}
 	nodes := make([]Node, 1, len(hosts)+1)
 	nodes[0] = localNode{o}
 	for _, h := range hosts {

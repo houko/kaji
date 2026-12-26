@@ -33,7 +33,7 @@ type Target interface {
 	Prune(ctx context.Context, b Build) error
 }
 
-// Promoter is a Target that offers a build to everybody after it worked on the nodes.
+// Promoter is a Target for everybody else. The nodes receive the build from this computer over SSH, and it is only uploaded and offered after it worked on them.
 type Promoter interface {
 	Promote(ctx context.Context, b Build) error
 }

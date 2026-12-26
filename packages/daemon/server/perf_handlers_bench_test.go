@@ -58,7 +58,7 @@ func newHandlerBenchDaemon(b *testing.B) *Daemon {
 		terminals:  tm,
 		hub:        hub.NewManager(st),
 		secrets:    secrets.NewService(st, home),
-		awake:      power.NewHolder(protocol.KeepAwakeOff, nil),
+		awake:      power.NewHolder(protocol.KeepAwakeOff, nil, nil),
 		listenAddr: "127.0.0.1:6767",
 		clients:    make(map[string]*wsClient),
 		startedAt:  time.Now().UTC(),

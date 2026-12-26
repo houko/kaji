@@ -96,8 +96,26 @@ func SettingsRegroup(t *testing.T) {
 	app.WaitFor("id:settings-page-models >> id:settings-limits", 3*time.Second)
 	app.Settle()
 	app.Screenshot("settings/after-sessions-models")
+	app.ScrollIntoView("id:settings-metadata-instructions")
+	scrolled := func(page string) core.Points {
+		t.Helper()
+		for v := app.FindMounted("id:settings-page-" + page).Parent; v != nil; v = v.Parent {
+			if v.Kind == nsgotest.KindScroll {
+				return v.Offset.Y
+			}
+		}
+		t.Fatalf("the page %s does not scroll", page)
+		return 0
+	}
+	if scrolled("models") == 0 {
+		t.Fatal("the page did not scroll")
+	}
 	fixture.SelectSettingsSection(app, "providers")
 	app.WaitFor("id:settings-page-providers", 3*time.Second)
+	app.Settle()
+	if at := scrolled("providers"); at != 0 {
+		t.Fatalf("another page opens %v down, where the one before was", at)
+	}
 	for _, moved := range []string{"settings-auto-review", "settings-limits", "settings-metadata-generation", "settings-auto-compact-switch"} {
 		if len(app.QueryMounted("id:"+moved)) > 0 {
 			t.Fatalf("Providers still shows %s", moved)
@@ -126,6 +144,10 @@ func SettingsRegroup(t *testing.T) {
 	// A moved setting opens where it lives now: keep-awake left General for Daemon.
 	app.Post(func() { st.OpenSetting("daemon.keep-awake") })
 	app.WaitFor("id:settings-page-daemon >> id:settings-item-daemon.keep-awake", 3*time.Second)
+	// One far down its page is scrolled to there, although the page starts at its top.
+	app.Post(func() { st.OpenSetting("metadata.recaps") })
+	app.WaitFor("id:settings-page-models >> id:settings-item-metadata.recaps", 3*time.Second)
+	app.WaitUntil(3*time.Second, func() bool { return scrolled("models") > 0 })
 
 	// Plugins is a section of Settings, with the install row, the global switch and the plugin lists.
 	app.Press("id:settings-nav-plugins")

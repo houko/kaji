@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -40,9 +42,14 @@ esac
 func setupProbe(t *testing.T) string {
 	home, _ := setupFakeSSH(t)
 	t.Setenv("KAJI_HOST", "somewhere:1")
-	// Neither the shell nor the services of the computer that runs the test take part.
+	// Neither the shell nor the services nor an installed kaji of the computer that runs the test take part.
 	t.Setenv("SHELL", writeProgram(t, t.TempDir(), "shell", "echo 'Welcome!'\n"))
-	t.Setenv("PATH", filepath.Dir(writeProgram(t, t.TempDir(), "systemctl", "exit 1\n"))+string(os.PathListSeparator)+os.Getenv("PATH"))
+	path := slices.DeleteFunc(filepath.SplitList(os.Getenv("PATH")), func(dir string) bool {
+		_, err := os.Stat(filepath.Join(dir, "kaji"))
+		return err == nil
+	})
+	path = append([]string{filepath.Dir(writeProgram(t, t.TempDir(), "systemctl", "exit 1\n"))}, path...)
+	t.Setenv("PATH", strings.Join(path, string(os.PathListSeparator)))
 	return home
 }
 
