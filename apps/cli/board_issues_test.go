@@ -111,7 +111,7 @@ func TestBoardIssuesCLI(t *testing.T) {
 	if opened.Issue == nil || opened.Issue.Number != 9 || strings.Count(calls(), "POST") != 1 {
 		t.Fatalf("card: %+v, calls:\n%s", opened.Issue, calls())
 	}
-	var done protocol.BoardCard
+	var done []protocol.BoardCard
 	c.run(&done, "board", "accept", leak.ID)
 	c.run(&b, on("issues", "sync")...)
 	if !strings.Contains(calls(), `PATCH 3 {"state":"closed"}`) {

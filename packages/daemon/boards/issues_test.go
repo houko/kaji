@@ -342,6 +342,8 @@ func TestAnIssueIsOpenedFromACardOnce(t *testing.T) {
 		}
 		return c
 	}
+	// The board follows a repository without issues, so its first sync takes the time from the daemon's clock.
+	ops.repo.clock = time.Now()
 	one := add("Leak")
 	if _, err := d.OpenIssue(t.Context(), one.ID); err == nil || ops.repo.opened != 0 {
 		t.Fatal("a board that follows no issues opened one")
