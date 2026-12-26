@@ -2,7 +2,9 @@ package screens
 
 import (
 	"cmp"
+	"context"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -10,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 )
 
 // hostSettings are settings the active host's daemon keeps, under one line that says why they cannot be changed while it does not answer or its config is not read yet.
@@ -70,6 +73,46 @@ func onHostChange(cx *core.Scope, app *state.AppState, forget func()) {
 		app.ActiveHostID.Get()
 		cx.Untrack(forget)
 	})
+}
+
+// hostLoad shows what load reads from the active host: as the page opens, once the host answers again, and when another host becomes the active one, which forgets what the one before said first.
+func hostLoad[T any](cx *core.Scope, app *state.AppState, forget func(), load func(context.Context, *client.Client) (T, error), show func(T)) {
+	was := app.ActiveHostID.GetUntracked()
+	cx.Effect(func() {
+		host, connected := app.ActiveHostID.Get(), app.ConnStatus.Get() == "connected"
+		cx.Untrack(func() {
+			if host != was {
+				was = host
+				forget()
+			}
+			if !connected {
+				return
+			}
+			hostRead(app, load, show)
+		})
+	})
+}
+
+// hostRead shows what load reads from the active host, unless another one is active by the time it answers.
+func hostRead[T any](app *state.AppState, load func(context.Context, *client.Client) (T, error), show func(T)) {
+	host, cl := app.ActiveHostID.GetUntracked(), app.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		res, err := load(ctx, cl)
+		app.Scope.Post(func() {
+			switch {
+			case app.ActiveHostID.GetUntracked() != host:
+			case err != nil:
+				app.NotifyError(err.Error())
+			default:
+				show(res)
+			}
+		})
+	}()
 }
 
 func (f hostField) Get() string {

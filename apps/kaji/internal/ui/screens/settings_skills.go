@@ -12,6 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
+	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -45,6 +46,7 @@ func settingsBundledSkills(cx *core.Scope, app *state.AppState) core.Node {
 			return
 		}
 		busy.Set(true)
+		host := app.ActiveHostID.GetUntracked()
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
@@ -55,6 +57,9 @@ func settingsBundledSkills(cx *core.Scope, app *state.AppState) core.Node {
 					app.NotifyError(err.Error())
 					return
 				}
+				if app.ActiveHostID.GetUntracked() != host {
+					return
+				}
 				snap.Set(&res)
 				if onDone != nil {
 					onDone(res)
@@ -62,21 +67,12 @@ func settingsBundledSkills(cx *core.Scope, app *state.AppState) core.Node {
 			})
 		}()
 	}
-	// Load the current status once when the section is shown; this runs during construction, so it posts the result instead of toggling busy.
-	if cl := app.Client(); cl != nil {
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			defer cancel()
-			res, err := cl.AgentSkillsStatus(ctx)
-			app.Scope.Post(func() {
-				if err != nil {
-					app.NotifyError(err.Error())
-					return
-				}
-				snap.Set(&res)
-			})
-		}()
-	}
+	hostLoad(cx, app, func() {
+		snap.Set(nil)
+		pending.Set(nil)
+	}, func(ctx context.Context, cl *client.Client) (protocol.AgentSkillsSnapshot, error) {
+		return cl.AgentSkillsStatus(ctx)
+	}, func(res protocol.AgentSkillsSnapshot) { snap.Set(&res) })
 	save := func(sel protocol.AgentSkillSelection, confirmed []string) {
 		cl := app.Client()
 		if cl == nil {
