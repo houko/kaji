@@ -31,6 +31,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/bots"
 	"github.com/yldm-ai/kaji/packages/daemon/browsertools"
 	"github.com/yldm-ai/kaji/packages/daemon/canvas"
+	"github.com/yldm-ai/kaji/packages/daemon/cloud"
 	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/deploy"
 	"github.com/yldm-ai/kaji/packages/daemon/files"
@@ -100,6 +101,8 @@ type Options struct {
 	ResourceThresholds     *resources.Thresholds
 	// MachineLoad overrides the machine status that placement measures (tests).
 	MachineLoad func() protocol.MachineStatus
+	// Cloud replaces the clouds and machines of cloud nodes (tests).
+	Cloud *CloudOptions
 	// RemoteDesktopBackend replaces the OS screen capture and input backend (tests).
 	RemoteDesktopBackend remotedesktop.Backend
 	// RemoteDesktopDevices replaces the attached phones and emulators (tests); with a RemoteDesktopBackend and without this there are none.
@@ -141,9 +144,11 @@ type Daemon struct {
 	skills    *skills.Manager
 	tunnels   *tunnels.Manager
 	hub       *hub.Manager
-	speech    *speech.Service
-	mcp       *mcp.Server
-	prompts   *prompts.Library
+	// cloud owns the machines that this daemon created in public clouds (see cloud.go).
+	cloud   *cloud.Manager
+	speech  *speech.Service
+	mcp     *mcp.Server
+	prompts *prompts.Library
 	// reviews runs the review session (see handlers_review.go).
 	reviews   *review.Runner
 	watcher   *workspaceWatcher
@@ -618,6 +623,9 @@ func Start(opts Options) (*Daemon, error) {
 	mux.HandleFunc("/ws", d.handleWS)
 	d.startConnectedHosts()
 	d.startPlacement()
+	if err := d.startCloud(); err != nil {
+		d.logger().Error("read cloud nodes; their machines are not watched", "error", err)
+	}
 	mux.HandleFunc("/health", d.handleHealth)
 	mux.HandleFunc("GET "+protocol.FleetPath, d.handleFleetPage)
 	mux.HandleFunc("GET "+protocol.FleetDataPath, d.handleFleetData)
@@ -762,6 +770,9 @@ func (d *Daemon) Close() {
 		d.providers.Close()
 	}
 	d.stopMirrors()
+	if d.cloud != nil {
+		d.cloud.Close()
+	}
 	d.stopConnectedHosts()
 	d.kiln.cancelAll()
 	d.gitHost.Close()
@@ -1237,6 +1248,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Cluster:                  true,
 			AgentWorker:              d.agentWorkers != nil,
 			Placement:                true,
+			CloudNodes:               true,
 			ControlCenter:            true,
 			RemoteDesktop:            true,
 			RemoteDesktopVideo:       d.remoteVideo != nil,

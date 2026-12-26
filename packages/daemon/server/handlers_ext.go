@@ -406,8 +406,10 @@ func (d *Daemon) handleExtendedSessionRPC(ctx context.Context, client *wsClient,
 			ID string `json:"id"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		err := d.hub.RemoveHost(req.ID)
-		if err == nil {
+		var err error
+		if d.cloud.OwnsHost(req.ID) {
+			err = errors.New("this host is a cloud node, whose machine costs money until it is destroyed; run `kaji cloud destroy` instead")
+		} else if err = d.hub.RemoveHost(req.ID); err == nil {
 			d.conn.links.Sync()
 		}
 		d.sendSessionReply(client, protocol.MsgHubRemoveResp, sm.RequestID, rawJSONRemovedTrue, err)
