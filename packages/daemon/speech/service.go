@@ -28,6 +28,7 @@ type Service struct {
 	httpCli   *http.Client
 	models    *ModelLibrary
 	dictation *DictationManager
+	account   *everyAPIAccount
 }
 
 func NewService(getCfg func() protocol.SpeechConfig) *Service {
@@ -36,6 +37,7 @@ func NewService(getCfg func() protocol.SpeechConfig) *Service {
 		httpCli: &http.Client{Timeout: 30 * time.Second},
 	}
 	s.dictation = NewDictationManager(s.transcribeSegment, "")
+	s.dictation.recognize = s.recognize
 	return s
 }
 
@@ -50,6 +52,7 @@ func (s *Service) WithHomeDir(homeDir string) *Service {
 		debugDir = filepath.Join(homeDir, "recordings", "dictation")
 	}
 	s.dictation = NewDictationManager(s.transcribeSegment, debugDir)
+	s.dictation.recognize = s.recognize
 	return s
 }
 
@@ -121,6 +124,15 @@ func (s *Service) StartDictation(owner string, req protocol.DictationStartReques
 	if !plan.Streaming() {
 		return protocol.DictationStartResponse{}, errors.New("dictation STT not configured")
 	}
+	if plan.Provider == providerEveryAPI {
+		// Say now that nobody is signed in, not once the user has spoken.
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		_, err := s.account.credential(ctx)
+		cancel()
+		if err != nil {
+			return protocol.DictationStartResponse{}, err
+		}
+	}
 	resp, err := s.dictation.Start(owner, req, emit)
 	resp.Provider = plan.Provider
 	return resp, err
@@ -131,6 +143,8 @@ func (s *Service) transcribeAudio(ctx context.Context, plan sttPlan, raw []byte,
 		return "", errors.New("speech-to-text is disabled for this feature")
 	}
 	switch plan.Provider {
+	case providerEveryAPI:
+		return "", errors.New("a voice call streams its audio")
 	case providerOpenAI:
 		var body bytes.Buffer
 		mw := multipart.NewWriter(&body)
@@ -211,11 +225,19 @@ func (s *Service) Synthesize(ctx context.Context, req protocol.SpeechSynthesizeR
 	if strings.TrimSpace(site) == "" {
 		site = protocol.SpeechSiteVoiceMode
 	}
-	plan := s.resolveTTS(site)
+	var plan ttsPlan
+	if normalizeSite(site) == protocol.SpeechSiteCall {
+		var err error
+		if plan, err = s.callTTS(ctx); err != nil {
+			return protocol.SpeechSynthesizeResponse{}, err
+		}
+	} else {
+		plan = s.resolveTTS(site)
+	}
 	voice := firstNonEmpty(req.Voice, plan.Voice)
 
 	switch plan.Provider {
-	case providerOpenAI:
+	case providerOpenAI, providerEveryAPI:
 		body := map[string]any{
 			"model":           plan.Model,
 			"input":           text,
@@ -241,12 +263,15 @@ func (s *Service) Synthesize(ctx context.Context, req protocol.SpeechSynthesizeR
 		defer resp.Body.Close()
 		audioBytes, _ := io.ReadAll(resp.Body)
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			if plan.Provider == providerEveryAPI {
+				s.account.refused(resp.StatusCode)
+			}
 			return protocol.SpeechSynthesizeResponse{}, fmt.Errorf("tts api (%d): %s", resp.StatusCode, strings.TrimSpace(string(audioBytes)))
 		}
 		return protocol.SpeechSynthesizeResponse{
 			AudioBase64: base64.StdEncoding.EncodeToString(audioBytes),
 			MimeType:    "audio/wav",
-			Provider:    providerOpenAI,
+			Provider:    plan.Provider,
 		}, nil
 	case providerMacSay, providerEspeak:
 		// Speaking goes on after the reply, so it must not end with the request's context, which the client's connection owns.

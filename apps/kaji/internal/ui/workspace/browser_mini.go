@@ -20,10 +20,10 @@ const (
 	browserMiniEvery = time.Second
 )
 
-// browserMini is a small view of the page a session works in, over the corner of its conversation, while the Browser pane does not show. A press opens the pane there.
+// browserMini is a small view of the page a session works in, over the corner of its conversation, while neither the Browser pane nor the panel of a call shows. A press opens the pane there.
 func browserMini(cx *core.Scope, app *state.AppState, sessionID func() string) core.Node {
 	watched := func() []state.BrowserTab {
-		if t, ok := app.Browser.WatchedTab(sessionID()); ok {
+		if t, ok := app.Browser.WatchedTab(sessionID()); ok && app.Call.SessionID.Get() == "" {
 			return []state.BrowserTab{t}
 		}
 		return nil

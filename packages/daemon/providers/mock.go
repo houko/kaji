@@ -107,6 +107,8 @@ func (m *MockProvider) sleep(ctx context.Context, d time.Duration) error {
 func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventSink) (TurnResult, error) {
 	// The demo agent keeps no memory between turns, so chat history handed to a forked, rewound or switched session only gets in the way of its prompt keywords.
 	req.Prompt = stripChatHistoryHandoff(req.Prompt)
+	words, _, spoken := strings.Cut(req.Prompt, "\n\n"+VoiceCallTag)
+	req.Prompt = words
 	if reply := studioDemo(req.Prompt); reply != "" {
 		if err := m.sleep(ctx, 8*m.StepDelay); err != nil {
 			return TurnResult{}, err
@@ -363,6 +365,10 @@ func (m *MockProvider) RunTurn(ctx context.Context, req TurnRequest, sink EventS
 		summary += goal.verdict()
 	}
 	chunks := strings.SplitAfter(summary, "\n")
+	if spoken {
+		summary = fmt.Sprintf("I heard: %s I looked through %d files and folders in this workspace. What should I do next?", strings.TrimSpace(req.Prompt), len(entries))
+		chunks = strings.SplitAfter(summary, " ")
+	}
 	for _, ch := range chunks {
 		sink.OnAssistantDelta(ch)
 		if err := m.sleep(ctx, m.StepDelay/2); err != nil {

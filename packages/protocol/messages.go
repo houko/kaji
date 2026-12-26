@@ -315,6 +315,8 @@ type SendSessionMessageRequest struct {
 	NotifyOnFinish bool `json:"notifyOnFinish,omitempty"`
 	// TurnStallMinutes overrides the daemon's turn_stall_minutes for the turn this message starts; 0 disables the stall watchdog for it.
 	TurnStallMinutes *int `json:"turnStallMinutes,omitempty"`
+	// Spoken marks what the user said in a voice call. The agent is told to answer for the ear; the timeline shows the words alone.
+	Spoken bool `json:"spoken,omitempty"`
 }
 
 type UpdateSessionRequest struct {

@@ -482,3 +482,43 @@ func TestARepeatedSteerIsDeliveredOnce(t *testing.T) {
 		}
 	})
 }
+
+// What the user says in a call reaches the agent with a note on how to answer, whether it starts a turn, waits or joins one; the conversation and the queue show the words alone.
+func TestSpokenMessagesTellOnlyTheAgent(t *testing.T) {
+	mgr, sp, _ := newOrchestrationManager(t)
+	id := startGated(t, mgr, sp, "scripted")
+	snap, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: "open the readme", Spoken: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := queuedTexts(snap); !slices.Equal(got, []string{"open the readme"}) || !snap.QueuedMessages[0].Spoken {
+		t.Fatalf("queue: %+v", snap.QueuedMessages)
+	}
+	sp.release(id)
+	waitStarted(t, sp, id)
+	waitSettled(t, mgr, id)
+	if got := userTexts(t, mgr, id); !slices.Equal(got, []string{"task", "open the readme"}) {
+		t.Fatalf("conversation: %q", got)
+	}
+	reqs := sp.requestsFor(id)
+	if len(reqs) != 2 || strings.Contains(reqs[0].Prompt, "kaji-voice-call") || !strings.HasPrefix(reqs[1].Prompt, "open the readme\n\n<kaji-voice-call>") {
+		t.Fatalf("prompts: %+v", reqs)
+	}
+
+	steered := &steerableProvider{scriptedProvider: sp, take: 1}
+	mgr.getRegistry().Register(steered)
+	id = startGated(t, mgr, sp, steered.ID())
+	if _, err := mgr.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: "and run it", ActiveTurnBehavior: protocol.ActiveTurnSteer, Spoken: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := userTexts(t, mgr, id); !slices.Equal(got, []string{"task", steerRowPrefix + "and run it"}) {
+		t.Fatalf("conversation while it runs: %q", got)
+	}
+	// The turn did not read it, so it is sent after it, still as spoken.
+	sp.release(id)
+	waitStarted(t, sp, id)
+	waitSettled(t, mgr, id)
+	if reqs := sp.requestsFor(id); !strings.HasPrefix(reqs[len(reqs)-1].Prompt, "and run it\n\n<kaji-voice-call>") || strings.Count(reqs[len(reqs)-1].Prompt, "<kaji-voice-call>") != 1 {
+		t.Fatalf("prompt after the turn: %q", reqs[len(reqs)-1].Prompt)
+	}
+}

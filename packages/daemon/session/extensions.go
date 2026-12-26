@@ -128,6 +128,7 @@ func (m *Manager) PromoteQueuedMessageNow(sessionID, messageID string) (protocol
 		Text:             sent.Text,
 		Attachments:      sent.Attachments,
 		TurnStallMinutes: sent.TurnStallMinutes,
+		Spoken:           sent.Spoken,
 	}, sent.ClientMessageID, sent.Source, true)
 }
 

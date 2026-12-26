@@ -141,7 +141,8 @@ func equalQueuedMessage(a, b protocol.QueuedMessage) bool {
 		companydata.EqualTime(a.CreatedAt, b.CreatedAt) &&
 		a.ClientMessageID == b.ClientMessageID &&
 		companydata.EqualPtr(a.Source, b.Source) &&
-		companydata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes)
+		companydata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes) &&
+		a.Spoken == b.Spoken
 }
 
 func equalLaterMessage(a, b protocol.LaterMessage) bool {

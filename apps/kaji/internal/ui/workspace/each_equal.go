@@ -53,7 +53,8 @@ func EqualQueuedMessage(a, b protocol.QueuedMessage) bool {
 		reviewdata.EqualTime(a.CreatedAt, b.CreatedAt) &&
 		a.ClientMessageID == b.ClientMessageID &&
 		reviewdata.EqualPtr(a.Source, b.Source) &&
-		reviewdata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes)
+		reviewdata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes) &&
+		a.Spoken == b.Spoken
 }
 
 func EqualLaterMessage(a, b protocol.LaterMessage) bool {

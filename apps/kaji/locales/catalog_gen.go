@@ -837,6 +837,7 @@ var Parameters = map[string][]string{
 	"CloudflareNotKept":                 {"reason"},
 	"CloudflareNotForgotten":            {"reason"},
 	"CloudflareNotRead":                 {"reason"},
+	"CallPanel":                         {"name"},
 }
 
 // Translation is a language's messages another package supplies:
@@ -1508,6 +1509,7 @@ type Translation struct {
 	CloudflareNotKept                 func(reason string) string
 	CloudflareNotForgotten            func(reason string) string
 	CloudflareNotRead                 func(reason string) string
+	CallPanel                         func(name string) string
 }
 
 var supplyMu sync.Mutex
@@ -5545,6 +5547,14 @@ const (
 	textModelAll
 	textModelFavoriteAdd
 	textModelFavoriteRemove
+	textCallStart
+	textCallConnecting
+	textCallHangUp
+	textCallSpeakerOff
+	textCallSpeakerOn
+	textCallMicOff
+	textCallMicOn
+	textCallHasMicrophone
 	numTexts
 )
 
@@ -9580,6 +9590,14 @@ var keyOfText = [numTexts]string{
 	"modelAll",
 	"modelFavoriteAdd",
 	"modelFavoriteRemove",
+	"callStart",
+	"callConnecting",
+	"callHangUp",
+	"callSpeakerOff",
+	"callSpeakerOn",
+	"callMicOff",
+	"callMicOn",
+	"callHasMicrophone",
 }
 
 // textsEn are the messages without arguments in en, one a line.
@@ -13613,6 +13631,14 @@ Favorites
 All models
 Add to favorites
 Remove from favorites
+Call
+Connecting…
+Hang up
+Turn speaker off
+Turn speaker on
+Mute microphone
+Unmute microphone
+The voice call is using the microphone
 `)
 
 // textsJa are the messages without arguments in ja, one a line.
@@ -17646,6 +17672,14 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 すべてのモデル
 お気に入りに追加
 お気に入りから削除
+通話
+接続中…
+通話を終了
+スピーカーをオフ
+スピーカーをオン
+マイクをミュート
+マイクのミュートを解除
+音声通話がマイクを使用中です
 `)
 
 // textsZhHans are the messages without arguments in zh-Hans, one a line.
@@ -21679,6 +21713,14 @@ CPU 上限
 全部模型
 添加到收藏
 从收藏中移除
+语音通话
+正在接通…
+挂断
+关闭扬声器
+打开扬声器
+麦克风静音
+取消麦克风静音
+语音通话正在使用麦克风
 `)
 
 // texts returns the messages without arguments in lang, nil for a
@@ -22416,6 +22458,7 @@ func init() {
 		i18n.MessageSpec{Key: "cloudflareNotKept", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "cloudflareNotForgotten", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "cloudflareNotRead", Params: []i18n.Param{{Name: "reason", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "callPanel", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 	)
 }
 
@@ -24437,6 +24480,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.CloudflareNotRead != nil {
 		s.CloudflareNotRead = t.CloudflareNotRead
+	}
+	if t.CallPanel != nil {
+		s.CallPanel = t.CallPanel
 	}
 	next[lang] = s
 	supplied.Store(&next)
@@ -88678,6 +88724,111 @@ func (msgs Messages) CloudflareNotRead(reason string) string {
 		}
 	}
 }
+
+// CallStart says "Call"
+// in the language the app shows under cx.
+//
+// Accessible name and tooltip of the button in a chat's header that starts a voice call with the session's agent.
+func CallStart(cx *core.Scope) string { return textFor(cx, textCallStart) }
+
+// CallStart is the package's CallStart in the language of msgs.
+func (msgs Messages) CallStart() string { return msgs.text(textCallStart) }
+
+// CallPanel says "Call with {name}"
+// in the language the app shows under cx.
+//
+// Accessible name of the panel of a voice call; name is the session or the bot.
+func CallPanel(cx *core.Scope, name string) string { return For(cx).CallPanel(name) }
+
+// CallPanel is the package's CallPanel in the language of msgs.
+func (msgs Messages) CallPanel(name string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.CallPanel(name))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "callPanel", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].CallPanel; f != nil {
+					return f(name)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "callPanel", name); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].CallPanel; f != nil {
+					return f(name)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "Call with " + msgs.arg(name)
+		case "ja":
+			return name + " との通話"
+		case "zh-Hans":
+			return "与 " + name + " 的通话"
+		}
+	}
+}
+
+// CallConnecting says "Connecting…"
+// in the language the app shows under cx.
+func CallConnecting(cx *core.Scope) string { return textFor(cx, textCallConnecting) }
+
+// CallConnecting is the package's CallConnecting in the language of msgs.
+func (msgs Messages) CallConnecting() string { return msgs.text(textCallConnecting) }
+
+// CallHangUp says "Hang up"
+// in the language the app shows under cx.
+func CallHangUp(cx *core.Scope) string { return textFor(cx, textCallHangUp) }
+
+// CallHangUp is the package's CallHangUp in the language of msgs.
+func (msgs Messages) CallHangUp() string { return msgs.text(textCallHangUp) }
+
+// CallSpeakerOff says "Turn speaker off"
+// in the language the app shows under cx.
+func CallSpeakerOff(cx *core.Scope) string { return textFor(cx, textCallSpeakerOff) }
+
+// CallSpeakerOff is the package's CallSpeakerOff in the language of msgs.
+func (msgs Messages) CallSpeakerOff() string { return msgs.text(textCallSpeakerOff) }
+
+// CallSpeakerOn says "Turn speaker on"
+// in the language the app shows under cx.
+func CallSpeakerOn(cx *core.Scope) string { return textFor(cx, textCallSpeakerOn) }
+
+// CallSpeakerOn is the package's CallSpeakerOn in the language of msgs.
+func (msgs Messages) CallSpeakerOn() string { return msgs.text(textCallSpeakerOn) }
+
+// CallMicOff says "Mute microphone"
+// in the language the app shows under cx.
+func CallMicOff(cx *core.Scope) string { return textFor(cx, textCallMicOff) }
+
+// CallMicOff is the package's CallMicOff in the language of msgs.
+func (msgs Messages) CallMicOff() string { return msgs.text(textCallMicOff) }
+
+// CallMicOn says "Unmute microphone"
+// in the language the app shows under cx.
+func CallMicOn(cx *core.Scope) string { return textFor(cx, textCallMicOn) }
+
+// CallMicOn is the package's CallMicOn in the language of msgs.
+func (msgs Messages) CallMicOn() string { return msgs.text(textCallMicOn) }
+
+// CallHasMicrophone says "The voice call is using the microphone"
+// in the language the app shows under cx.
+func CallHasMicrophone(cx *core.Scope) string { return textFor(cx, textCallHasMicrophone) }
+
+// CallHasMicrophone is the package's CallHasMicrophone in the language of msgs.
+func (msgs Messages) CallHasMicrophone() string { return msgs.text(textCallHasMicrophone) }
 
 // dated is lang with the hour cycle the user set, which times take.
 func (msgs Messages) dated(lang string) string {

@@ -31,6 +31,8 @@ const DictationPCMFormat = "audio/pcm;rate=16000;bits=16"
 const (
 	SpeechSiteDictation = "dictation"
 	SpeechSiteVoiceMode = "voiceMode"
+	// SpeechSiteCall is a voice call with a session. It always uses EveryAPI, with the account of the daemon's computer, and none of the speech settings.
+	SpeechSiteCall = "call"
 )
 
 // VoiceSessionLabel marks the hidden voice-mode orchestration session; clients hide sessions carrying it.
@@ -48,7 +50,7 @@ type DictationStartRequest struct {
 	DictationID string `json:"dictationId"`
 	Format      string `json:"format,omitempty"`
 	Language    string `json:"language,omitempty"`
-	Site        string `json:"site,omitempty"` // "dictation" (default) | "voiceMode"
+	Site        string `json:"site,omitempty"` // "dictation" (default) | "voiceMode" | "call"
 }
 
 type DictationStartResponse struct {

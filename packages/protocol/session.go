@@ -345,6 +345,8 @@ type QueuedMessage struct {
 	Source *SessionMessageSource `json:"source,omitempty"`
 	// TurnStallMinutes carries the sender's stall limit override to the turn the queued prompt starts.
 	TurnStallMinutes *int `json:"turnStallMinutes,omitempty"`
+	// Spoken is SendSessionMessageRequest.Spoken.
+	Spoken bool `json:"spoken,omitempty"`
 }
 
 // SessionSnapshot is the daemon's authoritative view of a managed session.

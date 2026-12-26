@@ -9482,3 +9482,21 @@ cloudflareNotForgotten:
   message: "キーチェーンからトークンを削除できませんでした：{reason}"
 cloudflareNotRead:
   message: "キーチェーンを読み取れません：{reason}"
+callStart:
+  message: "通話"
+callPanel:
+  message: "{name} との通話"
+callConnecting:
+  message: "接続中…"
+callHangUp:
+  message: "通話を終了"
+callSpeakerOff:
+  message: "スピーカーをオフ"
+callSpeakerOn:
+  message: "スピーカーをオン"
+callMicOff:
+  message: "マイクをミュート"
+callMicOn:
+  message: "マイクのミュートを解除"
+callHasMicrophone:
+  message: "音声通話がマイクを使用中です"

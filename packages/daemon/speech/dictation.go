@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -108,6 +109,8 @@ const (
 	// Input rates outside this range are rejected: upsampling from a tiny rate would multiply each chunk into an unbounded allocation.
 	dictationMinInputRate = 8000
 	dictationMaxInputRate = 192000
+	// liveBacklog is how many chunks of about 100 ms wait for a recognizer that is still connecting.
+	liveBacklog = 256
 )
 
 // SegmentTranscriber transcribes one committed 16 kHz mono WAV segment for a speech site.
@@ -119,7 +122,9 @@ type DictationEmitter func(protocol.DictationStreamEvent)
 // DictationManager runs chunked PCM dictation streams: it reorders sequenced chunks, resamples them to 16 kHz, commits segments on a size budget or a pause after speech, transcribes each segment, and pushes partial and final transcripts (port of Paseo's DictationStreamManager on top of segment STT).
 type DictationManager struct {
 	transcribe SegmentTranscriber
-	debugDir   string
+	// recognize serves the streams of a voice call, which are recognized while the user speaks and not segment by segment.
+	recognize func(ctx context.Context, audio <-chan []int16, partial func(string)) (string, error)
+	debugDir  string
 
 	// Tunables; tests shrink them.
 	FinalTimeout     time.Duration
@@ -171,6 +176,10 @@ type dictationStream struct {
 	debugAudio      []int16
 	debugRecording  string
 	finished        bool
+
+	// live carries the audio to the recognizer of a voice call, nil for a stream that is transcribed in segments. It is closed once the stream is sealed.
+	live     chan []int16
+	liveDone bool // the recognizer has given its final text
 }
 
 // NewDictationManager creates a manager. debugDir, when non-empty, receives a WAV of every finished or failed stream.
@@ -264,9 +273,20 @@ func (m *DictationManager) Start(owner string, req protocol.DictationStartReques
 	if inputRate != dictationSampleRate {
 		st.resampler = newPCM16Resampler(inputRate, dictationSampleRate)
 	}
+	if st.site == protocol.SpeechSiteCall {
+		if m.recognize == nil {
+			cancel()
+			putPendingPCM(pendingPtr, pending)
+			return protocol.DictationStartResponse{}, errNoEveryAPI
+		}
+		st.live = make(chan []int16, liveBacklog)
+	}
 	m.mu.Lock()
 	m.streams[id] = st
 	m.mu.Unlock()
+	if st.live != nil {
+		go m.runLive(st)
+	}
 	return protocol.DictationStartResponse{DictationID: id, AckSeq: -1}, nil
 }
 
@@ -471,6 +491,17 @@ func (m *DictationManager) appendLocked(st *dictationStream, samples []int16) {
 }
 
 func (m *DictationManager) afterAppendLocked(st *dictationStream, added, peak int) {
+	if st.live != nil {
+		if !st.finishSealed {
+			select {
+			case st.live <- slices.Clone(st.pending):
+			default:
+				// The recognizer fell far behind; the words are lost rather than the daemon's memory.
+			}
+		}
+		m.clearPendingLocked(st)
+		return
+	}
 	if peak > st.peakSinceCommit {
 		st.peakSinceCommit = peak
 	}
@@ -543,6 +574,32 @@ func (m *DictationManager) runSegment(st *dictationStream, seg *dictationSegment
 	m.unlockAndEmit(st, emit, events)
 }
 
+// runLive recognizes a voice call's stream while it arrives.
+func (m *DictationManager) runLive(st *dictationStream) {
+	text, err := m.recognize(st.ctx, st.live, func(text string) {
+		m.mu.Lock()
+		if m.streams[st.id] != st {
+			m.mu.Unlock()
+			return
+		}
+		m.unlockAndEmitOne(st, st.emit, protocol.DictationStreamEvent{DictationID: st.id, Kind: protocol.DictationEventPartial, Text: text})
+	})
+	m.mu.Lock()
+	if m.streams[st.id] != st {
+		m.mu.Unlock()
+		return
+	}
+	var events []protocol.DictationStreamEvent
+	if err != nil {
+		events = m.failLocked(st, err.Error(), true)
+	} else {
+		st.segments = []*dictationSegment{{text: text, final: true}}
+		st.liveDone, st.awaitingFinal = true, false
+		events = m.finalizeLocked(st)
+	}
+	m.unlockAndEmit(st, st.emit, events)
+}
+
 // joinFinalPrefix joins the transcribed segments up to the first one still in flight, so a later segment that finishes first never shows ahead of the audio before it.
 func joinFinalPrefix(segs []*dictationSegment) string {
 	for i, s := range segs {
@@ -566,6 +623,11 @@ func joinSegments(segs []*dictationSegment) string {
 // sealLocked commits (or discards, if silent) the tail once every chunk up to finalSeq has arrived.
 func (m *DictationManager) sealLocked(st *dictationStream) []protocol.DictationStreamEvent {
 	if st.finished || !st.finishRequested || st.finishSealed || st.ackSeq < st.finalSeq {
+		return nil
+	}
+	if st.live != nil {
+		close(st.live)
+		st.awaitingFinal, st.finishSealed = !st.liveDone, true
 		return nil
 	}
 	if len(st.pending) > 0 {

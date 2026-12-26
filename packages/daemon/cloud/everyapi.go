@@ -86,20 +86,30 @@ func (e EveryAPI) find(ctx context.Context, name string) ([]string, error) {
 	return ids, nil
 }
 
-// gateway returns the address of the account's gateway and how many units of quota it counts for one USD.
-func (e EveryAPI) gateway(ctx context.Context) (address string, perUSD float64, err error) {
+// Credential returns the address of the account's API, with its /v1, and the key that the account's requests use.
+func (e EveryAPI) Credential(ctx context.Context) (baseURL, key string, err error) {
 	out, err := e.Run(ctx, "auth", "credential")
 	if err != nil {
-		return "", 0, err
+		return "", "", err
 	}
 	var account struct {
 		BaseURL string `json:"base_url"`
+		APIKey  string `json:"api_key"`
 	}
 	// The parser's error could quote the account's key.
 	if json.Unmarshal([]byte(out), &account) != nil || account.BaseURL == "" {
-		return "", 0, errors.New("the everyapi CLI does not name its gateway")
+		return "", "", errors.New("the everyapi CLI does not name its gateway")
 	}
-	address = strings.TrimSuffix(account.BaseURL, "/v1")
+	return account.BaseURL, account.APIKey, nil
+}
+
+// gateway returns the address of the account's gateway and how many units of quota it counts for one USD.
+func (e EveryAPI) gateway(ctx context.Context) (address string, perUSD float64, err error) {
+	base, _, err := e.Credential(ctx)
+	if err != nil {
+		return "", 0, err
+	}
+	address = strings.TrimSuffix(base, "/v1")
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address+"/api/status", nil)
 	if err != nil {
 		return "", 0, err

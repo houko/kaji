@@ -603,7 +603,7 @@ type SpeechTranscribeResponse struct {
 type SpeechSynthesizeRequest struct {
 	Text  string `json:"text"`
 	Voice string `json:"voice,omitempty"`
-	Site  string `json:"site,omitempty"` // "voiceMode" (default) | "dictation"
+	Site  string `json:"site,omitempty"` // "voiceMode" (default) | "dictation" | "call"
 }
 
 type SpeechSynthesizeResponse struct {

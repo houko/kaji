@@ -3,6 +3,7 @@
 package speech
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"runtime"
@@ -31,7 +32,7 @@ const (
 // sttPlan is the resolved speech-to-text engine for one site.
 type sttPlan struct {
 	Enabled   bool
-	Provider  string // openai | whisper-cli | native
+	Provider  string // openai | whisper-cli | native | everyapi
 	Endpoint  string
 	Model     string
 	Language  string
@@ -43,12 +44,12 @@ type sttPlan struct {
 
 // Streaming reports whether the daemon itself can transcribe audio for this site.
 func (p sttPlan) Streaming() bool {
-	return p.Enabled && (p.Provider == providerOpenAI || (p.Provider == providerWhisperCLI && p.Binary != ""))
+	return p.Enabled && (p.Provider == providerOpenAI || p.Provider == providerEveryAPI || (p.Provider == providerWhisperCLI && p.Binary != ""))
 }
 
 // ttsPlan is the resolved text-to-speech engine for one site.
 type ttsPlan struct {
-	Provider string // openai | macos-say | espeak | ""
+	Provider string // openai | macos-say | espeak | everyapi | ""
 	Endpoint string
 	Model    string
 	Voice    string
@@ -58,6 +59,9 @@ type ttsPlan struct {
 }
 
 func normalizeSite(site string) string {
+	if strings.EqualFold(strings.TrimSpace(site), protocol.SpeechSiteCall) {
+		return protocol.SpeechSiteCall
+	}
 	if strings.EqualFold(strings.TrimSpace(site), protocol.SpeechSiteVoiceMode) || strings.EqualFold(strings.TrimSpace(site), "voice") {
 		return protocol.SpeechSiteVoiceMode
 	}
@@ -113,6 +117,9 @@ func joinBaseURL(base, path string) string {
 
 func (s *Service) resolveSTT(site string) sttPlan {
 	site = normalizeSite(site)
+	if site == protocol.SpeechSiteCall {
+		return sttPlan{Enabled: true, Provider: providerEveryAPI, Model: callSTTModel}
+	}
 	cfg := s.getCfg()
 	feat := featureFor(cfg, site)
 	eng := feat.STT
@@ -177,6 +184,15 @@ func (s *Service) resolveSTT(site string) sttPlan {
 		plan.Model = firstNonEmpty(plan.ModelID, "whisper-cli")
 	}
 	return plan
+}
+
+// callTTS is the engine of a voice call.
+func (s *Service) callTTS(ctx context.Context) (ttsPlan, error) {
+	cred, err := s.account.credential(ctx)
+	if err != nil {
+		return ttsPlan{}, err
+	}
+	return ttsPlan{Provider: providerEveryAPI, Endpoint: joinBaseURL(cred.BaseURL, "/audio/speech"), Model: callTTSModel, Voice: defaultVoice, APIKey: cred.Key}, nil
 }
 
 func (s *Service) resolveTTS(site string) ttsPlan {

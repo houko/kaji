@@ -9397,3 +9397,21 @@ cloudflareNotForgotten:
   message: "钥匙串没有删除令牌：{reason}"
 cloudflareNotRead:
   message: "无法读取钥匙串：{reason}"
+callStart:
+  message: "语音通话"
+callPanel:
+  message: "与 {name} 的通话"
+callConnecting:
+  message: "正在接通…"
+callHangUp:
+  message: "挂断"
+callSpeakerOff:
+  message: "关闭扬声器"
+callSpeakerOn:
+  message: "打开扬声器"
+callMicOff:
+  message: "麦克风静音"
+callMicOn:
+  message: "取消麦克风静音"
+callHasMicrophone:
+  message: "语音通话正在使用麦克风"

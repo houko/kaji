@@ -701,6 +701,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 			ClientMessageID:  userMessageID,
 			Source:           src,
 			TurnStallMinutes: req.TurnStallMinutes,
+			Spoken:           req.Spoken,
 		}
 		if isCompactionSource(src) {
 			// A compaction runs right after the running turn, ahead of queued prompts, and once however often it is asked for; one already running answers the request.
@@ -800,6 +801,9 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		messageID := item.ID
 		in.frame = func(text string) string { return formatSessionMessage(messageID, src, text) }
 	}
+	if req.Spoken {
+		in.text = spokenPrompt(in.text)
+	}
 	if budgetNote != "" {
 		// The note reaches the model only; the conversation shows the prompt as sent.
 		in.text += "\n\n" + budgetNote
@@ -868,6 +872,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 		ClientMessageID:  messageID,
 		Source:           src,
 		TurnStallMinutes: req.TurnStallMinutes,
+		Spoken:           req.Spoken,
 	}
 	if la.steerCh == nil || len(la.steerCh) == cap(la.steerCh) || len(req.Attachments) > 0 {
 		la.queueFirstLocked(msg)
@@ -889,6 +894,9 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 		item.Text = text
 		item = sourcedMessageItem(item, src)
 		text = formatSessionMessage(item.ID, src, text)
+	}
+	if req.Spoken {
+		text = spokenPrompt(text)
 	}
 	row, err := m.store.AppendTimelineRow(la.snap.ID, la.snap.Epoch, item)
 	if err == nil {
@@ -1023,6 +1031,11 @@ func (m *Manager) openSteering(la *liveSession, providerID string, rows []protoc
 		}
 		la.mu.Unlock()
 	}
+}
+
+// spokenPrompt tells the agent that the user said text in a voice call, which reads its answer aloud. The words stay first, and the timeline shows them alone.
+func spokenPrompt(text string) string {
+	return text + "\n\n" + providers.VoiceCallTag + "The user said this in a voice call and hears your reply read aloud. The words come from speech recognition, so names may be misspelled; ask when the meaning is unclear. Answer in the user's language, in one to three short spoken sentences, without markdown, code, lists or links. Before longer work say in one sentence what you will do, and say the result when it is done.</kaji-voice-call>"
 }
 
 // steerRowPrefix starts the timeline text of a message the user sent into a running turn.
@@ -1710,6 +1723,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			Text:             nextQueued.Text,
 			Attachments:      nextQueued.Attachments,
 			TurnStallMinutes: nextQueued.TurnStallMinutes,
+			Spoken:           nextQueued.Spoken,
 		}, nextQueued.ClientMessageID, nextQueued.Source, true)
 		delivered()
 	}

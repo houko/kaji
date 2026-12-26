@@ -525,6 +525,8 @@ type AppState struct {
 
 	// Streaming dictation, voice-mode phase and assistant session, and local speech models.
 	Speech *SpeechState
+	// Call is the voice call with a session.
+	Call *CallState
 
 	// Workspace shell UI (sidebar grouping, tab layouts, shortcuts, onboarding, changelog, window state)
 	Shell *ShellUIState
@@ -1012,6 +1014,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.initLocalUpdate(cx)
 	s.initCloudflare(cx)
 	s.initLocalVoice(cx)
+	s.Call = newCallState(cx, s)
 	if opts.Tailnet == nil {
 		s.Live = newLiveState(cx, s)
 	}
@@ -3896,6 +3899,7 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 		s.noteLiveTimelineRowDelta(*ev.Row, rowIdx, rows)
 	}
 	s.voiceTurnEnded(ev)
+	s.Call.follow(ev)
 	if h := s.turnHaptic(ev); h != 0 {
 		s.Scope.PlayHaptic(h)
 	}
@@ -3905,7 +3909,7 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 			// The turn may have cloned one.
 			s.SearchRepositories()
 		}
-		if s.VoiceModeEnabled.GetUntracked() && (ev.SessionID == s.SelectedSessionID.GetUntracked() || ev.SessionID == s.Speech.VoiceSessionID()) {
+		if !s.Call.active() && s.VoiceModeEnabled.GetUntracked() && (ev.SessionID == s.SelectedSessionID.GetUntracked() || ev.SessionID == s.Speech.VoiceSessionID()) {
 			rows := s.TimelineSignal(ev.SessionID).GetUntracked()
 			for i := len(rows) - 1; i >= 0; i-- {
 				if rows[i].Item.Type == protocol.TimelineAssistantMessage && strings.TrimSpace(rows[i].Item.Text) != "" {

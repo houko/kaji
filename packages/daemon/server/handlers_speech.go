@@ -9,7 +9,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/yldm-ai/kaji/packages/daemon/cloud"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
+	"github.com/yldm-ai/kaji/packages/daemon/speech"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -18,6 +20,18 @@ const voiceSessionRole = "orchestrator"
 
 // voiceSessionSystemPrompt adapts Paseo's voice-mode instructions (voice-config.ts) to Kaji, where the client speaks the session's final reply aloud instead of exposing a speak tool.
 const voiceSessionSystemPrompt = "Kaji voice mode is on. You are the Kaji voice assistant. The user talks to you through speech and hears your final reply read aloud; they cannot see tool calls. Treat user input as transcribed speech. If the intent is clear, proceed without extra confirmation. If the transcription seems incomplete, cut off, ambiguous, or may contain a non-obvious mistake or misspelling, ask a short clarifying question before acting. When the Kaji session tools are available, use them to launch, message, and inspect coding agents on the user's behalf. Reply in concise plain language suitable for speech: no markdown, code blocks, tables, or long lists."
+
+// callCredential is the EveryAPI account that voice calls use, the one the everyapi CLI on this computer is signed in to.
+func callCredential(ctx context.Context) (speech.Credential, error) {
+	base, key, err := cloud.NewEveryAPI().Credential(ctx)
+	if err != nil {
+		return speech.Credential{}, err
+	}
+	if key == "" {
+		return speech.Credential{}, errors.New("the everyapi CLI is not signed in; run everyapi auth login on the daemon's computer")
+	}
+	return speech.Credential{BaseURL: base, Key: key}, nil
+}
 
 // voiceSessionMu serializes voice session creation so concurrent ensure calls never create two sessions.
 var voiceSessionMu sync.Mutex

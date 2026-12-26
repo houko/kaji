@@ -9542,3 +9542,23 @@ cloudflareNotForgotten:
   message: "The keychain did not delete the token: {reason}"
 cloudflareNotRead:
   message: "The keychain could not be read: {reason}"
+callStart:
+  message: "Call"
+  description: "Accessible name and tooltip of the button in a chat's header that starts a voice call with the session's agent."
+callPanel:
+  message: "Call with {name}"
+  description: "Accessible name of the panel of a voice call; name is the session or the bot."
+callConnecting:
+  message: "Connecting…"
+callHangUp:
+  message: "Hang up"
+callSpeakerOff:
+  message: "Turn speaker off"
+callSpeakerOn:
+  message: "Turn speaker on"
+callMicOff:
+  message: "Mute microphone"
+callMicOn:
+  message: "Unmute microphone"
+callHasMicrophone:
+  message: "The voice call is using the microphone"

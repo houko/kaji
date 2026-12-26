@@ -93,6 +93,7 @@ func (m *Manager) resumeHeld(sessionID string) {
 		Text:             next.Text,
 		Attachments:      next.Attachments,
 		TurnStallMinutes: next.TurnStallMinutes,
+		Spoken:           next.Spoken,
 	}, next.ClientMessageID, next.Source, true); err != nil {
 		log.Printf("session %s: send prompt held for restart: %v", sessionID, err)
 	}

@@ -12,7 +12,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// ComposerSlim covers the slim chat header and composer: the header keeps find, the context ring and ⋯, whose menu holds the chat's other actions; the composer keeps attach, the session configuration chip, the microphone and Send, whose ▾ stashes the draft; mod+shift+m opens the configuration, whose model choice the chip follows; and a long press on the microphone opens the voice conversation.
+// ComposerSlim covers the slim chat header and composer: the header keeps the call, find, the context ring and ⋯, whose menu holds the chat's other actions; the composer keeps attach, the session configuration chip, the microphone and Send, whose ▾ stashes the draft; mod+shift+m opens the configuration, whose model choice the chip follows; and a long press on the microphone opens the voice conversation.
 func ComposerSlim(t *testing.T) {
 	// Keep the host's own provider settings out of the test, and give it a provider with two models.
 	t.Setenv("HOME", t.TempDir())
@@ -33,8 +33,8 @@ func ComposerSlim(t *testing.T) {
 		return out
 	}
 
-	// 1. The chat header has three buttons: find, the context ring and ⋯.
-	if got, want := buttons("id:chat-header"), map[string]int{"btn-chat-find": 1, "context-meter": 1, "chat-more": 1}; !maps.Equal(got, want) {
+	// 1. The chat header has four buttons: a call, find, the context ring and ⋯.
+	if got, want := buttons("id:chat-header"), map[string]int{"btn-call": 1, "btn-chat-find": 1, "context-meter": 1, "chat-more": 1}; !maps.Equal(got, want) {
 		t.Fatalf("chat header buttons %v, want %v", got, want)
 	}
 	app.WaitFor("id:context-meter-face >> text:/^[0-9]+%$/", 3*time.Second)

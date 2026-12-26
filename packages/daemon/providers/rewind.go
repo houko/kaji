@@ -47,6 +47,9 @@ const (
 	chatHistoryCloseTag = "</chat-history-summary>"
 )
 
+// VoiceCallTag opens the note after a prompt that the user spoke in a voice call.
+const VoiceCallTag = "<kaji-voice-call>"
+
 // stripChatHistoryHandoff removes the chat-history block Kaji prefixes to the first prompt of a forked, rewound or switched agent.
 func stripChatHistoryHandoff(prompt string) string {
 	if !strings.HasPrefix(prompt, chatHistoryOpenTag) {

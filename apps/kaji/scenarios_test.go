@@ -142,15 +142,20 @@ func TestKajiToolRowStatus(t *testing.T) {
 }
 func TestKajiChatUXVisualAcceptance(t *testing.T) { chat.ChatUXVisualAcceptance(t) }
 func TestKajiComposerSlim(t *testing.T)           { chat.ComposerSlim(t) }
-func TestKajiFavoriteModels(t *testing.T)         { chat.FavoriteModels(t) }
-func TestKajiStepGroupStaysOpen(t *testing.T)     { chat.StepGroupStaysOpen(t) }
-func TestKajiTurnElapsed(t *testing.T)            { chat.TurnElapsed(t) }
-func TestKajiSessionFolder(t *testing.T)          { chat.SessionFolder(t) }
-func TestKajiUnreadLine(t *testing.T)             { chat.UnreadLine(t) }
-func TestKajiMessageActions(t *testing.T)         { chat.MessageActions(t) }
-func TestKajiCalmTranscript(t *testing.T)         { chat.CalmTranscript(t) }
-func TestKajiFileReferences(t *testing.T)         { chat.FileReferences(t) }
-func TestKajiClaudeLiveReply(t *testing.T)        { chat.ClaudeLiveReply(t) }
+func TestKajiVoiceCall(t *testing.T)              { chat.VoiceCall(t) }
+func TestKajiVoiceCallSignedOut(t *testing.T)     { chat.VoiceCallSignedOut(t) }
+func TestKajiVoiceCallWithoutMicrophone(t *testing.T) {
+	chat.VoiceCallWithoutMicrophone(t)
+}
+func TestKajiFavoriteModels(t *testing.T)     { chat.FavoriteModels(t) }
+func TestKajiStepGroupStaysOpen(t *testing.T) { chat.StepGroupStaysOpen(t) }
+func TestKajiTurnElapsed(t *testing.T)        { chat.TurnElapsed(t) }
+func TestKajiSessionFolder(t *testing.T)      { chat.SessionFolder(t) }
+func TestKajiUnreadLine(t *testing.T)         { chat.UnreadLine(t) }
+func TestKajiMessageActions(t *testing.T)     { chat.MessageActions(t) }
+func TestKajiCalmTranscript(t *testing.T)     { chat.CalmTranscript(t) }
+func TestKajiFileReferences(t *testing.T)     { chat.FileReferences(t) }
+func TestKajiClaudeLiveReply(t *testing.T)    { chat.ClaudeLiveReply(t) }
 
 func TestKajiDiffFileOrdering(t *testing.T) { gitops.DiffFileOrdering(t) }
 func TestKajiDurableDiffNotesVisualAcceptance(t *testing.T) {
@@ -443,7 +448,7 @@ func TestKajiTurnEnds(t *testing.T) { chat.TurnEnds(t) }
 
 func TestKajiAttentionInboxSnooze(t *testing.T) { navigation.AttentionInboxSnooze(t) }
 
-func TestKajiTypingGoesToTheComposer(t *testing.T) { chat.TypingGoesToTheComposer(t) }
+func TestKajiTypingGoesToTheComposer(t *testing.T)    { chat.TypingGoesToTheComposer(t) }
 func TestKajiComposerSaysWhatReturnDoes(t *testing.T) { chat.ComposerSaysWhatReturnDoes(t) }
 
 func TestKajiBrandMark(t *testing.T)                   { settings.BrandMark(t) }

@@ -546,6 +546,7 @@ func (m *Manager) interruptWith(req protocol.SendSessionMessageRequest, messageI
 		Source:          src,
 		// A message that interrupts the turn keeps its own stall limit.
 		TurnStallMinutes: req.TurnStallMinutes,
+		Spoken:           req.Spoken,
 	}
 	la.snap.QueuedMessages = append([]protocol.QueuedMessage{msg}, la.snap.QueuedMessages...)
 	la.dispatchAfterCancel = true

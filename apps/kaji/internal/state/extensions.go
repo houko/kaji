@@ -451,6 +451,10 @@ func (s *AppState) UpsertWorkflowRun(run protocol.WorkflowRun) {
 
 // ToggleVoiceDictation stops the current microphone owner before routing new recordings.
 func (s *AppState) ToggleVoiceDictation(cx *core.Scope) {
+	if s.Call.active() {
+		s.NotifyInfo(locales.CallHasMicrophone(cx))
+		return
+	}
 	s.mu.Lock()
 	hasMic := s.micStream != nil
 	s.mu.Unlock()
