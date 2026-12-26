@@ -1,9 +1,11 @@
 package workspace
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -24,9 +27,12 @@ type gitOps struct {
 	app     *state.AppState
 	refresh func()
 
-	showRename   *core.Signal[bool]
-	renameText   *core.Signal[string]
+	showRename *core.Signal[bool]
+	renameText *core.Signal[string]
+	// commit is the commit chosen in the graph, "" when none; commitDiff is its files once they are read, commitErr why they could not be.
+	commit       *core.Signal[string]
 	commitDiff   *core.Signal[*protocol.CommitDiffResponse]
+	commitErr    *core.Signal[string]
 	checkOpen    *core.Signal[bool]
 	checkLoading *core.Signal[bool]
 	checkName    *core.Signal[string]
@@ -47,7 +53,9 @@ func newGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *u
 		refresh:      refresh,
 		showRename:   app.Ship.RenameOpen,
 		renameText:   core.NewSignal(cx, ""),
+		commit:       core.NewSignal(cx, ""),
 		commitDiff:   core.NewSignal[*protocol.CommitDiffResponse](cx, nil),
+		commitErr:    core.NewSignal(cx, ""),
 		commitLoads:  core.NewSignalFunc(cx, map[string]bool{}, nil),
 		checkOpen:    core.NewSignal(cx, false),
 		checkLoading: core.NewSignal(cx, false),
@@ -80,16 +88,21 @@ func newGitOps(cx *core.Scope, app *state.AppState, refresh func(), selection *u
 			cx.Untrack(app.Ship.FetchUpstream)
 		}
 	})
-	// Choosing a commit in the graph opens its diff, as Paseo's commit rows open a commit_diff tab.
+	// Choosing a commit in the graph opens its diff, as Paseo's commit rows open a commit_diff tab. What was read of another commit goes at once.
 	cx.Effect(func() {
-		keys := selection.Keys()
-		g.commitSeq++
-		if len(keys) != 1 {
-			return
+		sha := ""
+		if keys := selection.Keys(); len(keys) == 1 {
+			sha, _ = keys[0].(string)
 		}
-		if sha, ok := keys[0].(string); ok && sha != "" {
-			g.loadCommitDiff(sha)
-		}
+		cx.Untrack(func() {
+			g.commit.Set(sha)
+			g.loadCommitDiff()
+		})
+	})
+	// A commit belongs to the checkout it was chosen in.
+	cx.Effect(func() {
+		checkout.Get()
+		cx.Untrack(selection.Clear)
 	})
 	return g
 }
@@ -342,13 +355,23 @@ func (g *gitOps) setBaseBranch(cx *core.Scope, branch string) {
 	}, func() string { return locales.GitBaseBranchChanged(cx, branch) })
 }
 
-func (g *gitOps) loadCommitDiff(sha string) {
+// loadCommitDiff reads the files of the commit chosen, and forgets what was read before.
+func (g *gitOps) loadCommitDiff() {
+	g.commitSeq++
+	seq := g.commitSeq
+	g.commitDiff.Set(nil)
+	g.commitErr.Set("")
+	sha := g.commit.GetUntracked()
+	if sha == "" {
+		return
+	}
 	cl := g.app.Client()
 	ws := g.app.GitWorkspace()
 	if cl == nil || ws == nil {
+		g.commitErr.Set(cmp.Or(shellkit.ConnProblem(g.app.Scope, g.app), shellkit.HostStatus(g.app.Scope, g.app)))
 		return
 	}
-	cwd, seq := ws.Cwd, g.commitSeq
+	cwd := ws.Cwd
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
@@ -358,7 +381,7 @@ func (g *gitOps) loadCommitDiff(sha string) {
 				return
 			}
 			if err != nil {
-				g.app.NotifyError(err.Error())
+				g.commitErr.Set(err.Error())
 				return
 			}
 			g.commitDiff.Set(&resp)
@@ -522,7 +545,7 @@ func (g *gitOps) renameForm(cx *core.Scope) core.Node {
 func (g *gitOps) commitDiffPanel(cx *core.Scope, selection *ui.Selection) core.Node {
 	colors := ui.ColorsOf(cx)
 	return motion.Reveal{
-		When: func() bool { return g.commitDiff.Get() != nil },
+		When: func() bool { return g.commit.Get() != "" },
 		Then: func(cx *core.Scope) core.Node {
 			cd := func() *protocol.CommitDiffResponse { return g.commitDiff.Get() }
 			return core.View{
@@ -539,10 +562,8 @@ func (g *gitOps) commitDiffPanel(cx *core.Scope, selection *ui.Selection) core.N
 							theme.Icon(lucide.GitCommitHorizontal, 14, colors.Muted),
 							core.Text{
 								ContentFunc: func() string {
-									if d := cd(); d != nil && len(d.Sha) >= 7 {
-										return d.Sha[:7]
-									}
-									return ""
+									sha := g.commit.Get()
+									return sha[:min(7, len(sha))]
 								},
 								Style:     core.Style{FontFamily: ui.Mono, FontSize: 12},
 								StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} },
@@ -551,6 +572,10 @@ func (g *gitOps) commitDiffPanel(cx *core.Scope, selection *ui.Selection) core.N
 								ContentFunc: func() string {
 									if d := cd(); d != nil {
 										return d.Subject
+									}
+									commits, sha := g.app.GitCommits.Get(), g.commit.Get()
+									if i := slices.IndexFunc(commits, func(c protocol.GitCommit) bool { return c.Hash == sha }); i >= 0 {
+										return commits[i].Subject
 									}
 									return ""
 								},
@@ -579,13 +604,23 @@ func (g *gitOps) commitDiffPanel(cx *core.Scope, selection *ui.Selection) core.N
 								Icon:      lucide.X,
 								Size:      22,
 								LabelFunc: func() string { return locales.GitCommitDiffClose(cx) },
-								OnPress: func() {
-									g.commitDiff.Set(nil)
-									selection.Clear()
-								},
+								OnPress:   selection.Clear,
 							},
 						},
 					},
+					core.Show{When: func() bool { return cd() == nil && g.commitErr.Get() == "" && g.commit.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+						return paneLoading("git-commit-loading", colors.Muted, func() string { return locales.DiffLoading(cx) })
+					}},
+					core.Show{When: func() bool { return g.commitErr.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+						return core.View{
+							TestID: "git-commit-error",
+							Style:  core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8, Padding: core.All(16)},
+							Children: []core.Node{
+								theme.Textf(g.commitErr.Get, 13, ui.Regular, colors.Muted),
+								motion.Action{TestID: "git-commit-retry", TextFunc: func() string { return locales.GitReadRetry(cx) }, Variant: ui.ButtonOutline, Size: ui.SizeSmall, OnPress: g.loadCommitDiff},
+							},
+						}
+					}},
 					// Each commit starts at its first file.
 					core.Each(func() []string {
 						if d := cd(); d != nil {
