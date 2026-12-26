@@ -686,6 +686,9 @@ func equalBotConnector(a, b protocol.BotConnector) bool {
 		a.SigningEnabled == b.SigningEnabled &&
 		a.SigningSecret == b.SigningSecret &&
 		maps.Equal(a.Config, b.Config) &&
+		a.Problem == b.Problem &&
+		slices.Equal(a.Refused, b.Refused) &&
+		a.OpenURL == b.OpenURL &&
 		equalTime(a.UpdatedAt, b.UpdatedAt)
 }
 

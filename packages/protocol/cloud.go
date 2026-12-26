@@ -97,6 +97,8 @@ type CloudNodeSpec struct {
 	IdleMinutes int `json:"idleMinutes,omitempty"`
 	// Repo is cloned on the node once it is ready, so that placement can put work for it there.
 	Repo string `json:"repo,omitempty"`
+	// Exclusive keeps placement away from the node: only work that names it runs there.
+	Exclusive bool `json:"exclusive,omitempty"`
 }
 
 // CloudPrice is what a machine costs per hour, in the currency the provider bills.
@@ -165,8 +167,10 @@ type CloudNode struct {
 	Price CloudPrice     `json:"price"`
 	Phase CloudNodePhase `json:"phase"`
 	// Detail says what the node is doing or waiting for, Error why it failed or could not be destroyed.
-	Detail  string `json:"detail,omitempty"`
-	Error   string `json:"error,omitempty"`
+	Detail string `json:"detail,omitempty"`
+	Error  string `json:"error,omitempty"`
+	// Missing is what a ready node lacks of what it was meant to have, such as a provider that is not signed in.
+	Missing string `json:"missing,omitempty"`
 	Address string `json:"address,omitempty"`
 	// HostID is the connected host that placement sees.
 	HostID    string     `json:"hostId,omitempty"`

@@ -32,6 +32,7 @@ var everyAPIPrograms = map[string]string{"claude": "claude", "codex": "codex", "
 
 var (
 	errEveryAPICLINotFound = errors.New("everyapi CLI not found on PATH")
+	errEveryAPISignedOut   = errors.New("the everyapi CLI is not signed in; run `everyapi auth login`")
 	everyAPIMissingToolErr = map[string]error{
 		"claude":      errors.New("claude CLI not found on PATH; EveryAPI starts the installed one"),
 		"codex":       errors.New("codex CLI not found on PATH; EveryAPI starts the installed one"),
@@ -112,6 +113,25 @@ func (p *profileProvider) describeEveryAPI(snap *protocol.ProviderSnapshotEntry,
 	}
 }
 
+// EveryAPICredentials is the file in which the everyapi CLI keeps its sign-in.
+func EveryAPICredentials() string {
+	dir := os.Getenv("XDG_CONFIG_HOME")
+	if dir == "" {
+		home, _ := os.UserHomeDir()
+		dir = filepath.Join(home, ".config")
+	}
+	return filepath.Join(dir, "everyapi", "credentials.json")
+}
+
+// everyAPISignedIn is false only when the CLI certainly has no account. EveryAPI documents the place of its file for Unix alone.
+func everyAPISignedIn() bool {
+	if runtime.GOOS == "windows" {
+		return true
+	}
+	_, err := os.Stat(EveryAPICredentials())
+	return !errors.Is(err, os.ErrNotExist)
+}
+
 // everyAPIProblem says why a launch through EveryAPI cannot work, nil for any other launch. found tells whether the launcher itself is installed.
 func (p *profileProvider) everyAPIProblem(found bool) error {
 	tool := p.everyAPIToolStr
@@ -122,6 +142,8 @@ func (p *profileProvider) everyAPIProblem(found bool) error {
 		return errEveryAPICLINotFound
 	case p.launchErr != nil:
 		return p.launchErr
+	case !everyAPISignedIn():
+		return errEveryAPISignedOut
 	}
 	if _, ok := lookupBinary(everyAPIPrograms[tool], ""); !ok {
 		if err, known := everyAPIMissingToolErr[tool]; known {

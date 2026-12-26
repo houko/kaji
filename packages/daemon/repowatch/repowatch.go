@@ -1,6 +1,6 @@
 //go:build !js
 
-// Package repowatch follows the pull requests of GitHub repositories over REST and tells of the ones that are opened, merged, closed without a merge, waiting for a review or failing their checks. Unlike prwatch, which reads single pull requests that a session watches, it finds the pull requests itself. Requests are conditional, so a repository in which nothing happens costs none of the hour's quota.
+// Package repowatch follows the pull requests of GitHub repositories over REST and tells of the ones that are opened, merged, closed without a merge, waiting for a review, failing their checks or in conflict with their base. Unlike prwatch, which reads single pull requests that a session watches, it finds the pull requests itself. Requests are conditional, so a repository in which nothing happens costs none of the hour's quota.
 package repowatch
 
 import (
@@ -136,6 +136,10 @@ type pull struct {
 	// Reported says that the failure was reported. It is taken back once nothing fails any more, so a rerun that fails is reported again.
 	Reported  bool `json:"reported,omitempty"`
 	checkedAt time.Time
+
+	// Mergeable is what GitHub last said of the merge into the base branch, nil before the first answer.
+	Mergeable *bool  `json:"mergeable,omitempty"`
+	MergeETag string `json:"mergeEtag,omitempty"`
 }
 
 // New reads what an earlier run saw. Nothing is watched before Sync, and nothing is read before Start.
@@ -220,6 +224,16 @@ func (w *Watcher) Sync(used []string, cfg protocol.PullRequestEventsConfig) {
 		}
 	}
 }
+
+// SetInterval replaces the configured interval (tests).
+func (w *Watcher) SetInterval(d time.Duration) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.deps.Interval = d
+}
+
+// Soon has the repository name read within seconds, for when a session that works in it may have changed a pull request. It takes only the poller's lock, so it can be called with others held.
+func (w *Watcher) Soon(name string) { w.poller.Soon(strings.ToLower(name)) }
 
 // Repositories tells how the watch of each repository goes.
 func (w *Watcher) Repositories() []protocol.WatchedRepository {
@@ -421,6 +435,10 @@ func (r *repo) apply(pr *github.PullRequest) []Event {
 		// The oldest open pull requests of a large repository, and closed ones that were forgotten, turn up late.
 		p = &pull{}
 		opened = !pr.GetCreatedAt().Before(floor)
+		if opened {
+			// So that one that is in conflict from the start is reported.
+			p.Mergeable = new(true)
+		}
 		// A merge closes it at the same time.
 		ended = next.State != stateOpen && !pr.GetClosedAt().Before(floor)
 		asked = opened
@@ -461,14 +479,16 @@ func (r *repo) apply(pr *github.PullRequest) []Event {
 	return events
 }
 
-// readChecks looks at the checks of the open pull requests, those with running checks first.
+// readChecks looks at the checks of the open pull requests, those with running checks first, and at whether they can be merged.
 func (w *Watcher) readChecks(ctx context.Context, cl *github.Client, r *repo) error {
 	if time.Now().Before(r.checksAfter) {
 		return nil
 	}
 	var due []*pull
 	w.mu.Lock()
-	if slices.Contains(w.cfg.Events(r.Name), protocol.HookPRChecksFailed) {
+	wanted := w.cfg.Events(r.Name)
+	checks, conflicts := slices.Contains(wanted, protocol.HookPRChecksFailed), slices.Contains(wanted, protocol.HookPRConflict)
+	if checks || conflicts {
 		for _, p := range r.Pulls {
 			if p.State == stateOpen && p.HeadSHA != "" && time.Since(p.UpdatedAt) < checkedFor {
 				due = append(due, p)
@@ -486,7 +506,14 @@ func (w *Watcher) readChecks(ctx context.Context, cl *github.Client, r *repo) er
 		return cmp.Or(a.checkedAt.Compare(b.checkedAt), cmp.Compare(b.Number, a.Number))
 	})
 	for _, p := range due[:min(len(due), checksPerRead)] {
-		if err := w.readPullChecks(ctx, cl, r, p); err != nil {
+		var err error
+		if checks {
+			err = w.readPullChecks(ctx, cl, r, p)
+		}
+		if err == nil && conflicts {
+			err = w.readMergeable(ctx, cl, r, p)
+		}
+		if err != nil {
 			var limited *git.RateLimitError
 			if errors.As(err, &limited) || errors.Is(err, errDropped) || ctx.Err() != nil {
 				return err
@@ -498,6 +525,27 @@ func (w *Watcher) readChecks(ctx context.Context, cl *github.Client, r *repo) er
 		}
 	}
 	return nil
+}
+
+// readMergeable reports p when GitHub finds a conflict with the base branch where there was none. The list of pull requests does not say so, and a merge of another pull request changes it without an update of this one.
+func (w *Watcher) readMergeable(ctx context.Context, cl *github.Client, r *repo, p *pull) error {
+	mergeable, tag, err := w.mergeable(ctx, cl, r.Name, p.Number, p.MergeETag)
+	if err != nil {
+		return err
+	}
+	return w.commit(r, func() []Event {
+		p.checkedAt = time.Now()
+		// GitHub works it out after it was asked, so the answer comes with a later read.
+		if mergeable == nil {
+			return nil
+		}
+		before := p.Mergeable
+		p.Mergeable, p.MergeETag = mergeable, tag
+		if *mergeable || before == nil || !*before || p.State != stateOpen {
+			return nil
+		}
+		return []Event{{Type: protocol.HookPRConflict, PullRequest: p.HookPullRequest}}
+	})
 }
 
 func (w *Watcher) readPullChecks(ctx context.Context, cl *github.Client, r *repo, p *pull) error {

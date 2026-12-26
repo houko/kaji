@@ -22,7 +22,7 @@ require (
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261224062050-c77c7bc403e0
 	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261224213006-ed1ffe2e1735
 	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261225175745-74ad2cdd66b0
-	github.com/nsgo-dev/nsgo-remote v0.0.0-20261226140028-ac0a8aae8a7e
+	github.com/nsgo-dev/nsgo-remote v0.0.0-20261226151031-97fdfaba1c66
 	github.com/nsgo-dev/nsgo-rich v0.0.0-20261223043626-e039798f9d03
 	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261226113725-685b32768229
 	github.com/nsgo-dev/nsgo-voice v0.0.0-20261219080528-e5c1d4fc79a6
@@ -116,6 +116,7 @@ require (
 	github.com/charmbracelet/x/ansi v0.12.0 // indirect
 	github.com/clbanning/mxj/v2 v2.7.0 // indirect
 	github.com/cli/go-gh/v2 v2.17.1 // indirect
+	github.com/cli/safeexec v1.0.1 // indirect
 	github.com/clipperhouse/displaywidth v0.11.0 // indirect
 	github.com/cloudflare/cloudflare-go/v7 v7.16.0 // indirect
 	github.com/containerd/errdefs v1.0.0 // indirect
@@ -127,6 +128,10 @@ require (
 	github.com/dblohm7/wingoes v0.0.0-20260526185140-fb298caac7ca // indirect
 	github.com/dgryski/go-metro v0.0.0-20250106013310-edb8663e5e33 // indirect
 	github.com/digitalocean/go-smbios v0.0.0-20180907143718-390a4f403a8e // indirect
+	github.com/disgoorg/disgo v0.21.0 // indirect
+	github.com/disgoorg/json/v2 v2.0.0 // indirect
+	github.com/disgoorg/omit v1.0.0 // indirect
+	github.com/disgoorg/snowflake/v2 v2.0.3 // indirect
 	github.com/distribution/reference v0.6.0 // indirect
 	github.com/djherbis/times v1.6.0 // indirect
 	github.com/dlclark/regexp2/v2 v2.14.0 // indirect
@@ -150,6 +155,7 @@ require (
 	github.com/go-ole/go-ole v1.3.0 // indirect
 	github.com/go-openapi/jsonpointer v1.0.2 // indirect
 	github.com/go-openapi/jsonreference v1.0.2 // indirect
+	github.com/go-telegram/bot v1.32.0 // indirect
 	github.com/go-text/typesetting v0.3.5 // indirect
 	github.com/go-typeset/bidi v0.3.1 // indirect
 	github.com/go-vgo/robotgo v1.3.9 // indirect
@@ -237,6 +243,7 @@ require (
 	github.com/richardlehane/msoleps v1.0.6 // indirect
 	github.com/robfig/cron/v3 v3.0.1 // indirect
 	github.com/safchain/ethtool v0.7.0 // indirect
+	github.com/sasha-s/go-csync v0.0.0-20240107134140-fcbab37b09ad // indirect
 	github.com/segmentio/asm v1.2.1 // indirect
 	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/sergeymakinen/go-bmp v1.0.0 // indirect

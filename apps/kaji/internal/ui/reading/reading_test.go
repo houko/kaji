@@ -21,7 +21,7 @@ func start(t *testing.T, idiom core.Idiom, view func(*core.Scope, *state.AppStat
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		st = state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
 		return core.View{Style: core.Style{Width: core.Pt(600)}, Children: []core.Node{view(cx, st)}}
-	}, nsgotest.Environment(core.Environment{Idiom: idiom, Locale: "en"}))
+	}, nsgotest.Size(1000, 800), nsgotest.Environment(core.Environment{Idiom: idiom, Locale: "en"}))
 	app.Settle()
 	return app, st
 }

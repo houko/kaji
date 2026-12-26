@@ -269,7 +269,7 @@ func NewDaemonStatusCmd() *cobra.Command {
 				printCluster(out["rpc"])
 				fmt.Printf("Endpoint: %s%s\n", out["endpoint"], endpointNote)
 				if online {
-					fmt.Printf("RPC:      online · serverId=%v · sessions=%v · terminals=%v · uptime=%vs\n", st["serverId"], st["sessions"], st["terminals"], st["uptimeSec"])
+					fmt.Printf("RPC:      online · serverId=%v · sessions=%v · terminals=%v · uptime=%.0fs\n", st["serverId"], st["sessions"], st["terminals"], st["uptimeSec"])
 				} else {
 					fmt.Printf("RPC:      unreachable (%v)\n", rpcErr)
 				}
@@ -681,7 +681,7 @@ func newDaemonDiagnosticsCmd() *cobra.Command {
 }
 
 func newDaemonConfigCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "config", Short: "Read or edit config.yaml with dotted keys (e.g. keep_awake, swarm_max_tasks, swarm_max_workers, swarm_max_cost_usd, swarm_max_minutes, providers.claude.enabled)"}
+	cmd := &cobra.Command{Use: "config", Short: "Read or edit config.yaml with dotted keys (e.g. keep_awake, archive_finished_after, swarm_max_tasks, swarm_max_workers, swarm_max_cost_usd, swarm_max_minutes, providers.claude.enabled)"}
 	getCmd := &cobra.Command{
 		Use:   "get [path]",
 		Short: "Print a config value, or the whole config",
