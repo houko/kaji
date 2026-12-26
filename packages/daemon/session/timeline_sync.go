@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -67,6 +68,15 @@ func (m *Manager) fetchTimelinePage(req protocol.FetchTimelineRequest) (protocol
 	if resp.LastSequence, err = m.store.TimelineHeadSeq(req.SessionID); err != nil {
 		return protocol.FetchTimelineResponse{}, err
 	}
+	boundTimelineRows(resp.Rows)
+	if n := rowsInPage(resp.Rows, dir != protocol.TimelineDirectionAfter); n < len(resp.Rows) {
+		// What does not fit is left out at the far end, where the next page goes on, also when that is in the middle of a turn.
+		if dir == protocol.TimelineDirectionAfter {
+			resp.Rows, resp.HasNewer = resp.Rows[:n], true
+		} else {
+			resp.Rows, resp.HasOlder = resp.Rows[len(resp.Rows)-n:], true
+		}
+	}
 	resp.HasMore = resp.HasNewer
 	if n := len(resp.Rows); n > 0 {
 		resp.StartCursor = &protocol.TimelineCursor{Epoch: snap.Epoch, Seq: resp.Rows[0].Sequence}
@@ -78,7 +88,6 @@ func (m *Manager) fetchTimelinePage(req protocol.FetchTimelineRequest) (protocol
 	if resp.Rows == nil {
 		resp.Rows = []protocol.TimelineRow{}
 	}
-	boundTimelineRows(resp.Rows)
 	return resp, nil
 }
 
@@ -128,6 +137,22 @@ func boundTimelineRows(rows []protocol.TimelineRow) {
 	for i := range rows {
 		rows[i].Item = protocol.BoundTimelineItem(rows[i].Item)
 	}
+}
+
+// rowsInPage returns how many of rows fit into one page, counted from the newest or from the oldest. It is at least one, so that reading page by page always gets on.
+func rowsInPage(rows []protocol.TimelineRow, newest bool) int {
+	size := 0
+	for n := range rows {
+		i := n
+		if newest {
+			i = len(rows) - 1 - n
+		}
+		b, err := json.Marshal(&rows[i])
+		if size += len(b) + 1; n > 0 && (err != nil || size > protocol.TimelinePageBudget) {
+			return n
+		}
+	}
+	return len(rows)
 }
 
 // changeRequestCreateCommand matches the forge CLI commands that open a change request and print its URL.
