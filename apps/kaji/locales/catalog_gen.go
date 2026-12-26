@@ -4228,6 +4228,7 @@ const (
 	textRemoteDesktopScroll
 	textRemoteDesktopDrag
 	textRemoteDesktopOptions
+	textRemoteDesktopSound
 	textRemoteDesktopSharp
 	textRemoteDesktopPrivate
 	textRemoteDesktopPrivateFailed
@@ -4235,6 +4236,14 @@ const (
 	textRemoteDesktopVisibleAgain
 	textRemoteDesktopFit
 	textRemoteDesktopKeyboard
+	textRemoteDesktopUndo
+	textRemoteDesktopRedo
+	textRemoteDesktopCut
+	textRemoteDesktopCopy
+	textRemoteDesktopPaste
+	textRemoteDesktopSelectAll
+	textRemoteDesktopSwitchApp
+	textRemoteDesktopSearch
 	textRemoteDesktopDismiss
 	textRemoteDesktopConnecting
 	textRemoteDesktopUnlockHint
@@ -8213,6 +8222,7 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopScroll",
 	"remoteDesktopDrag",
 	"remoteDesktopOptions",
+	"remoteDesktopSound",
 	"remoteDesktopSharp",
 	"remoteDesktopPrivate",
 	"remoteDesktopPrivateFailed",
@@ -8220,6 +8230,14 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopVisibleAgain",
 	"remoteDesktopFit",
 	"remoteDesktopKeyboard",
+	"remoteDesktopUndo",
+	"remoteDesktopRedo",
+	"remoteDesktopCut",
+	"remoteDesktopCopy",
+	"remoteDesktopPaste",
+	"remoteDesktopSelectAll",
+	"remoteDesktopSwitchApp",
+	"remoteDesktopSearch",
 	"remoteDesktopDismiss",
 	"remoteDesktopConnecting",
 	"remoteDesktopUnlockHint",
@@ -12196,6 +12214,7 @@ Scroll mode: dragging scrolls
 Scroll
 Drag
 Picture options
+Sound
 Stay sharp on a slow connection
 Hide the screen at the computer
 That computer can't hide its screen.
@@ -12203,6 +12222,14 @@ Someone at the computer made its screen visible again.
 The computer's screen is visible again.
 Fit the window in front to this screen
 Keyboard
+Undo
+Redo
+Cut
+Copy
+Paste
+Select all
+Switch app
+Search
 Dismiss
 Connecting…
 Unlock it with an account of that computer. The password goes only there and is not saved.
@@ -16179,6 +16206,7 @@ URL をコピー
 スクロール
 ドラッグ
 画面のオプション
+サウンド
 回線が遅くても鮮明さを保つ
 相手のコンピュータの画面を隠す
 相手のコンピュータは画面を隠せません。
@@ -16186,6 +16214,14 @@ URL をコピー
 相手のコンピュータの画面が再び見えるようになりました。
 手前のウインドウをこの画面に合わせる
 キーボード
+取り消す
+やり直す
+カット
+コピー
+ペースト
+すべて選択
+アプリを切り替える
+検索
 閉じる
 接続中…
 そのコンピュータのアカウントでロックを解除します。パスワードはそのコンピュータにだけ送られ、保存されません。
@@ -20162,6 +20198,7 @@ Webhook 地址
 滚动
 拖拽
 画面选项
+声音
 网络慢时保持清晰
 遮住那台电脑的屏幕
 那台电脑无法遮住自己的屏幕。
@@ -20169,6 +20206,14 @@ Webhook 地址
 那台电脑的屏幕已恢复显示。
 让最前面的窗口适应这块屏幕
 键盘
+撤销
+重做
+剪切
+拷贝
+粘贴
+全选
+切换应用
+搜索
 关闭提示
 正在连接…
 用那台电脑上的账户解锁。密码只发给那台电脑，不会保存。
@@ -69867,6 +69912,13 @@ func RemoteDesktopOptions(cx *core.Scope) string { return textFor(cx, textRemote
 // RemoteDesktopOptions is the package's RemoteDesktopOptions in the language of msgs.
 func (msgs Messages) RemoteDesktopOptions() string { return msgs.text(textRemoteDesktopOptions) }
 
+// RemoteDesktopSound says "Sound"
+// in the language the app shows under cx.
+func RemoteDesktopSound(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSound) }
+
+// RemoteDesktopSound is the package's RemoteDesktopSound in the language of msgs.
+func (msgs Messages) RemoteDesktopSound() string { return msgs.text(textRemoteDesktopSound) }
+
 // RemoteDesktopSharp says "Stay sharp on a slow connection"
 // in the language the app shows under cx.
 func RemoteDesktopSharp(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSharp) }
@@ -69927,6 +69979,62 @@ func RemoteDesktopKeyboard(cx *core.Scope) string { return textFor(cx, textRemot
 
 // RemoteDesktopKeyboard is the package's RemoteDesktopKeyboard in the language of msgs.
 func (msgs Messages) RemoteDesktopKeyboard() string { return msgs.text(textRemoteDesktopKeyboard) }
+
+// RemoteDesktopUndo says "Undo"
+// in the language the app shows under cx.
+func RemoteDesktopUndo(cx *core.Scope) string { return textFor(cx, textRemoteDesktopUndo) }
+
+// RemoteDesktopUndo is the package's RemoteDesktopUndo in the language of msgs.
+func (msgs Messages) RemoteDesktopUndo() string { return msgs.text(textRemoteDesktopUndo) }
+
+// RemoteDesktopRedo says "Redo"
+// in the language the app shows under cx.
+func RemoteDesktopRedo(cx *core.Scope) string { return textFor(cx, textRemoteDesktopRedo) }
+
+// RemoteDesktopRedo is the package's RemoteDesktopRedo in the language of msgs.
+func (msgs Messages) RemoteDesktopRedo() string { return msgs.text(textRemoteDesktopRedo) }
+
+// RemoteDesktopCut says "Cut"
+// in the language the app shows under cx.
+func RemoteDesktopCut(cx *core.Scope) string { return textFor(cx, textRemoteDesktopCut) }
+
+// RemoteDesktopCut is the package's RemoteDesktopCut in the language of msgs.
+func (msgs Messages) RemoteDesktopCut() string { return msgs.text(textRemoteDesktopCut) }
+
+// RemoteDesktopCopy says "Copy"
+// in the language the app shows under cx.
+func RemoteDesktopCopy(cx *core.Scope) string { return textFor(cx, textRemoteDesktopCopy) }
+
+// RemoteDesktopCopy is the package's RemoteDesktopCopy in the language of msgs.
+func (msgs Messages) RemoteDesktopCopy() string { return msgs.text(textRemoteDesktopCopy) }
+
+// RemoteDesktopPaste says "Paste"
+// in the language the app shows under cx.
+func RemoteDesktopPaste(cx *core.Scope) string { return textFor(cx, textRemoteDesktopPaste) }
+
+// RemoteDesktopPaste is the package's RemoteDesktopPaste in the language of msgs.
+func (msgs Messages) RemoteDesktopPaste() string { return msgs.text(textRemoteDesktopPaste) }
+
+// RemoteDesktopSelectAll says "Select all"
+// in the language the app shows under cx.
+func RemoteDesktopSelectAll(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSelectAll) }
+
+// RemoteDesktopSelectAll is the package's RemoteDesktopSelectAll in the language of msgs.
+func (msgs Messages) RemoteDesktopSelectAll() string { return msgs.text(textRemoteDesktopSelectAll) }
+
+// RemoteDesktopSwitchApp says "Switch app"
+// in the language the app shows under cx.
+func RemoteDesktopSwitchApp(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSwitchApp) }
+
+// RemoteDesktopSwitchApp is the package's RemoteDesktopSwitchApp in the language of msgs.
+func (msgs Messages) RemoteDesktopSwitchApp() string { return msgs.text(textRemoteDesktopSwitchApp) }
+
+// RemoteDesktopSearch says "Search"
+// in the language the app shows under cx.
+func RemoteDesktopSearch(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSearch) }
+
+// RemoteDesktopSearch is the package's RemoteDesktopSearch in the language of msgs.
+func (msgs Messages) RemoteDesktopSearch() string { return msgs.text(textRemoteDesktopSearch) }
 
 // RemoteDesktopDismiss says "Dismiss"
 // in the language the app shows under cx.

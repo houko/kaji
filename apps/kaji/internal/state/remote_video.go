@@ -102,6 +102,7 @@ func (r *RemoteDesktopState) stopVideo() {
 	r.SelectVideoDisplay = nil
 	r.CancelTransfer = nil
 	r.CanSharp.Set(false)
+	r.HasSound.Set(false)
 	r.CanPrivate.Set(false)
 	r.PrivateState.Set(RemoteVisible)
 	r.Transfers.Set(nil)
