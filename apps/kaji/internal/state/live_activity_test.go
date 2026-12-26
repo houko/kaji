@@ -496,6 +496,10 @@ func TestLiveActivityFollowsSettings(t *testing.T) {
 	if shown := fmt.Sprintf("%+v", entries); len(entries) != 2 || entries[1].Date.IsZero() || strings.Contains(shown, "git status") || !strings.Contains(shown, "Check the build") || entries[0].URL == "" {
 		t.Fatalf("widget timeline: %s", shown)
 	}
+	// A small widget opens the session, and a medium one a new conversation as well.
+	if medium := fmt.Sprintf("%+v", entries[0].Families[widget.Medium]); entries[0].URL == composeLink || !strings.Contains(medium, composeLink) {
+		t.Fatalf("the widget opens %q, a medium one shows %s", entries[0].URL, medium)
+	}
 	if n := len(l.app.LiveActivities()); n != 0 {
 		t.Fatalf("%d activities while the switch is off", n)
 	}

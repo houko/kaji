@@ -88,7 +88,7 @@ func makeLiveWidgetKey(v liveView, list []liveSession) liveWidgetKey {
 // widgetEntry is the widget at one time; a stale one keeps the titles and says when they were true, without colors or running clocks.
 func (l *LiveState) widgetEntry(v liveView, list []liveSession, asOf string, stale bool) widget.Entry {
 	small, medium := l.widgetSmall(v, list, asOf, stale), l.widgetMedium(v, list, asOf, stale)
-	e := widget.Entry{View: small, Families: map[widget.Family]widget.View{widget.Small: small, widget.Medium: medium}}
+	e := widget.Entry{View: small, Families: map[widget.Family]widget.View{widget.Small: small, widget.Medium: medium}, URL: composeLink}
 	if len(list) > 0 {
 		e.URL = BuildSessionDeepLink(list[0].ServerID, list[0].ID)
 	}
@@ -121,7 +121,16 @@ func liveEmpty(words locales.Messages, asOf string) widget.View {
 	return widget.Column{Style: widget.Style{Gap: 4, AlignItems: widget.AlignStart, FillWidth: true, FillHeight: true}, Children: []widget.View{
 		widget.Text{Content: words.LiveNone(), Style: widget.Style{TextStyle: widget.Headline, MaxLines: 3}},
 		widget.Spacer{},
+		liveCompose(words),
 		liveCaption(asOf, widget.Secondary),
+	}}
+}
+
+// liveCompose opens the page of a new conversation. A small widget has one link alone, its entry's.
+func liveCompose(words locales.Messages) widget.View {
+	return widget.Row{Style: widget.Style{Gap: 4, Link: composeLink}, Children: []widget.View{
+		widget.Symbol{Name: "plus", Style: widget.Style{TextStyle: widget.Caption, FontWeight: core.FontWeightSemibold}},
+		widget.Text{Content: words.PhoneNewConversation(), Style: widget.Style{TextStyle: widget.Caption, FontWeight: core.FontWeightSemibold, MaxLines: 1}},
 	}}
 }
 
@@ -163,9 +172,9 @@ func (l *LiveState) widgetMedium(v liveView, list []liveSession, asOf string, st
 		}
 		rows = append(rows, widget.Row{Style: widget.Style{Gap: 8, FillWidth: true, Link: BuildSessionDeepLink(a.ServerID, a.ID)}, Children: row})
 	}
-	foot := []widget.View{liveCaptionFill(asOf, widget.AlignEnd)}
+	foot := []widget.View{liveCompose(v.words), liveCaptionFill(asOf, widget.AlignEnd)}
 	if n := len(list) - liveWidgetRows; n > 0 {
-		foot = append([]widget.View{liveCaption(v.words.LiveMore(strconv.Itoa(n)), widget.Secondary)}, foot...)
+		foot = []widget.View{foot[0], liveCaption(v.words.LiveMore(strconv.Itoa(n)), widget.Secondary), foot[1]}
 	}
-	return widget.Column{Style: widget.Style{Gap: 7, AlignItems: widget.AlignStart, FillWidth: true, FillHeight: true}, Children: append(rows, widget.Spacer{}, widget.Row{Style: widget.Style{FillWidth: true}, Children: foot})}
+	return widget.Column{Style: widget.Style{Gap: 7, AlignItems: widget.AlignStart, FillWidth: true, FillHeight: true}, Children: append(rows, widget.Spacer{}, widget.Row{Style: widget.Style{Gap: 8, FillWidth: true}, Children: foot})}
 }
