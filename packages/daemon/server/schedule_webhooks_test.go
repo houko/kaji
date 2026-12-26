@@ -260,7 +260,7 @@ func TestWebhookLogAndTestDelivery(t *testing.T) {
 		h, body := schedule.WebhookTestDelivery(protocol.WebhookPresetStripe, secret, event, delivery, time.Now())
 		return postWebhook(t, url, body, h)
 	}
-	last := func() protocol.WebhookDelivery {
+	last := func() protocol.HookDelivery {
 		t.Helper()
 		list, err := cl.WebhookLog(ctx, id)
 		if err != nil || len(list) == 0 {

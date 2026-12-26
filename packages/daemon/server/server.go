@@ -272,7 +272,7 @@ type Daemon struct {
 	// webhookRefusals bounds how many refused deliveries are written to the delivery log.
 	webhookRefusals *schedule.WebhookAdmission
 	// webhookTests are the test deliveries that are on their way, by delivery id.
-	webhookTests sync.Map // string -> chan protocol.WebhookDelivery
+	webhookTests sync.Map // string -> chan protocol.HookDelivery
 
 	mu         sync.RWMutex
 	clients    map[string]*wsClient

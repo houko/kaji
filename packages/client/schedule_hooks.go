@@ -24,8 +24,8 @@ func (c *Client) SetWebhookSecret(ctx context.Context, endpointID, secret string
 }
 
 // WebhookLog lists an endpoint's latest deliveries, newest first.
-func (c *Client) WebhookLog(ctx context.Context, endpointID string) ([]protocol.WebhookDelivery, error) {
-	var out []protocol.WebhookDelivery
+func (c *Client) WebhookLog(ctx context.Context, endpointID string) ([]protocol.HookDelivery, error) {
+	var out []protocol.HookDelivery
 	return out, c.Call(ctx, protocol.MsgScheduleHookLogReq, protocol.WebhookEndpointRequest{EndpointID: endpointID}, &out)
 }
 

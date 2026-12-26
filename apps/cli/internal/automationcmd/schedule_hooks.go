@@ -173,7 +173,7 @@ func webhookRefusalText(reason string) string {
 	return reason
 }
 
-func printWebhookLog(list []protocol.WebhookDelivery) {
+func printWebhookLog(list []protocol.HookDelivery) {
 	if len(list) == 0 {
 		fmt.Println("No deliveries in the last week.")
 		return

@@ -31,7 +31,7 @@ type triggerForm struct {
 	secret         *core.Signal[string]
 	// senderSecret is the secret a sender made (protocol.WebhookSenderSecret), which saving the dialog stores.
 	senderSecret *core.Signal[string]
-	deliveries   *core.Signal[[]protocol.WebhookDelivery]
+	deliveries   *core.Signal[[]protocol.HookDelivery]
 	testing      *core.Signal[bool]
 	// endpointWanted is the endpoint the dialog last asked for, so a reply that arrives after the dialog moved to another schedule is dropped.
 	endpointWanted string
@@ -47,7 +47,7 @@ func newTriggerForm(cx *core.Scope) triggerForm {
 		endpoint:       core.NewSignal[*protocol.WebhookEndpoint](cx, nil),
 		secret:         core.NewSignal(cx, ""),
 		senderSecret:   core.NewSignal(cx, ""),
-		deliveries:     core.NewSignalFunc(cx, []protocol.WebhookDelivery(nil), nil),
+		deliveries:     core.NewSignalFunc(cx, []protocol.HookDelivery(nil), nil),
 		testing:        core.NewSignal(cx, false),
 	}
 }

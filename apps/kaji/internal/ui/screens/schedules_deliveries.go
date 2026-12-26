@@ -95,7 +95,7 @@ func webhookRefusal(cx *core.Scope, reason string) string {
 }
 
 // deliveryBadge labels what became of a delivery.
-func deliveryBadge(cx *core.Scope, d protocol.WebhookDelivery) (string, ui.BadgeVariant) {
+func deliveryBadge(cx *core.Scope, d protocol.HookDelivery) (string, ui.BadgeVariant) {
 	switch d.Result {
 	case protocol.WebhookResultQueued:
 		if d.Test {
@@ -153,7 +153,7 @@ func (f *triggerForm) deliveriesRow(app *state.AppState) func(cx *core.Scope) co
 						Style:  core.Style{Gap: 6},
 						Children: []core.Node{
 							// A counted refusal keeps its id, so its row reads the delivery reactively.
-							core.Each(f.deliveries.Get, func(d protocol.WebhookDelivery) string { return strconv.FormatInt(d.ID, 10) }, func(cx *core.Scope, item func() protocol.WebhookDelivery, _ func() int) core.Node {
+							core.Each(f.deliveries.Get, func(d protocol.HookDelivery) string { return strconv.FormatInt(d.ID, 10) }, func(cx *core.Scope, item func() protocol.HookDelivery, _ func() int) core.Node {
 								return core.View{
 									Style: core.Style{Direction: core.Row, Gap: 8, AlignItems: core.AlignCenter},
 									Children: []core.Node{

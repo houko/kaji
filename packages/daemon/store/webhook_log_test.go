@@ -24,11 +24,11 @@ func TestWebhookLogIsBounded(t *testing.T) {
 	now := time.Now().UTC()
 	add := func(at time.Time, result, reason, id string) {
 		t.Helper()
-		if err := st.AddWebhookLog(ep.ID, protocol.WebhookDelivery{ReceivedAt: at, Result: result, Reason: reason, DeliveryID: id}); err != nil {
+		if err := st.AddWebhookLog(ep.ID, protocol.HookDelivery{ReceivedAt: at, Result: result, Reason: reason, DeliveryID: id}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	list := func(at time.Time) []protocol.WebhookDelivery {
+	list := func(at time.Time) []protocol.HookDelivery {
 		t.Helper()
 		out, err := st.WebhookLog(ep.ID, at)
 		if err != nil {

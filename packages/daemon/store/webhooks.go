@@ -244,7 +244,7 @@ const (
 )
 
 // AddWebhookLog appends a delivery to its endpoint's log. A refusal for the same reason as the line before it only counts that line up, so a sender with a wrong secret does not push the others out.
-func (s *Store) AddWebhookLog(endpointID string, d protocol.WebhookDelivery) error {
+func (s *Store) AddWebhookLog(endpointID string, d protocol.HookDelivery) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	tx, err := s.db.Begin()
@@ -258,7 +258,7 @@ func (s *Store) AddWebhookLog(endpointID string, d protocol.WebhookDelivery) err
 	if d.Result == protocol.WebhookResultRefused && !d.Test {
 		var seq int64
 		var raw string
-		var last protocol.WebhookDelivery
+		var last protocol.HookDelivery
 		err := tx.QueryRow(`SELECT seq, data FROM webhook_log WHERE endpoint_id = ? ORDER BY seq DESC LIMIT 1`, endpointID).Scan(&seq, &raw)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -289,20 +289,20 @@ func (s *Store) AddWebhookLog(endpointID string, d protocol.WebhookDelivery) err
 }
 
 // WebhookLog returns an endpoint's logged deliveries, newest first.
-func (s *Store) WebhookLog(endpointID string, now time.Time) ([]protocol.WebhookDelivery, error) {
+func (s *Store) WebhookLog(endpointID string, now time.Time) ([]protocol.HookDelivery, error) {
 	rows, err := s.roDB().Query(`SELECT seq, data FROM webhook_log WHERE endpoint_id = ? AND at >= ? ORDER BY seq DESC`, endpointID, now.Add(-webhookLogAge).UnixNano())
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := []protocol.WebhookDelivery{}
+	out := []protocol.HookDelivery{}
 	for rows.Next() {
 		var seq int64
 		var raw string
 		if err := rows.Scan(&seq, &raw); err != nil {
 			return nil, err
 		}
-		var d protocol.WebhookDelivery
+		var d protocol.HookDelivery
 		if err := json.Unmarshal([]byte(raw), &d); err != nil {
 			return nil, err
 		}

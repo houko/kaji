@@ -95,7 +95,7 @@ func (d *Daemon) handleScheduleWebhook(w http.ResponseWriter, r *http.Request) {
 		done := webhookLogLine(ev, result, http.StatusOK, now)
 		done.Test = true
 		d.logWebhook(ep, done)
-		waiting.(chan protocol.WebhookDelivery) <- done
+		waiting.(chan protocol.HookDelivery) <- done
 		webhookReply(w, http.StatusOK, "result", result)
 		return
 	}
@@ -154,12 +154,12 @@ func webhookNeedsSecret(ep store.WebhookEndpoint) bool {
 	return protocol.WebhookSenderSecret(ep.Preset) && !ep.Revealed
 }
 
-func webhookLogLine(ev protocol.ScheduleRunTrigger, result string, status int, now time.Time) protocol.WebhookDelivery {
-	return protocol.WebhookDelivery{ReceivedAt: now.UTC(), Result: result, Status: status, Event: ev.Event, Action: ev.Action, Repository: ev.Repository, Number: ev.Number, DeliveryID: ev.DeliveryID}
+func webhookLogLine(ev protocol.ScheduleRunTrigger, result string, status int, now time.Time) protocol.HookDelivery {
+	return protocol.HookDelivery{ReceivedAt: now.UTC(), Result: result, Status: status, Event: ev.Event, Action: ev.Action, Repository: ev.Repository, Number: ev.Number, DeliveryID: ev.DeliveryID}
 }
 
 // logWebhook adds a delivery to the endpoint's log and tells the clients that show its schedule.
-func (d *Daemon) logWebhook(ep store.WebhookEndpoint, line protocol.WebhookDelivery) {
+func (d *Daemon) logWebhook(ep store.WebhookEndpoint, line protocol.HookDelivery) {
 	if err := d.store.AddWebhookLog(ep.ID, line); err != nil {
 		d.logger().Warn("webhook delivery not logged", "endpoint", ep.ID, "err", err)
 		return
@@ -175,7 +175,7 @@ func (d *Daemon) logWebhook(ep store.WebhookEndpoint, line protocol.WebhookDeliv
 // logRefusedWebhook logs a delivery that did not prove its sender. Nothing it says about itself is kept, and past a rate the refusals are not written down, so that unsigned traffic can neither fill the log with its text nor keep the disk busy.
 func (d *Daemon) logRefusedWebhook(ep store.WebhookEndpoint, reason string, status int, now time.Time) {
 	if d.webhookRefusals.Allow(ep.ID) {
-		d.logWebhook(ep, protocol.WebhookDelivery{ReceivedAt: now.UTC(), Result: protocol.WebhookResultRefused, Reason: reason, Status: status})
+		d.logWebhook(ep, protocol.HookDelivery{ReceivedAt: now.UTC(), Result: protocol.WebhookResultRefused, Reason: reason, Status: status})
 	}
 }
 
@@ -208,7 +208,7 @@ func (d *Daemon) testWebhook(ctx context.Context, req protocol.WebhookTestReques
 	}
 	id := schedule.NewTestDeliveryID()
 	header, payload := schedule.WebhookTestDelivery(ep.Preset, ep.Secret, out.Event, id, time.Now())
-	arrived := make(chan protocol.WebhookDelivery, 1)
+	arrived := make(chan protocol.HookDelivery, 1)
 	d.webhookTests.Store(id, arrived)
 	defer d.webhookTests.Delete(id)
 	ctx, cancel := context.WithTimeout(ctx, webhookTestTimeout)

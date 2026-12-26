@@ -215,8 +215,8 @@ type WebhookEndpointRequest struct {
 	EndpointID string `json:"endpointId"`
 }
 
-// WebhookDelivery is one line of an endpoint's delivery log. It holds neither the body nor a header nor any secret, and of a delivery that did not prove its sender only that it came and why it was refused.
-type WebhookDelivery struct {
+// HookDelivery is one line of an endpoint's delivery log. It holds neither the body nor a header nor any secret, and of a delivery that did not prove its sender only that it came and why it was refused.
+type HookDelivery struct {
 	ID         int64     `json:"id"`
 	ReceivedAt time.Time `json:"receivedAt"`
 	Result     string    `json:"result"`           // WebhookResult*
@@ -234,7 +234,7 @@ type WebhookDelivery struct {
 }
 
 // Label renders the delivery's event like ScheduleRunTrigger.Label.
-func (d WebhookDelivery) Label() string {
+func (d HookDelivery) Label() string {
 	return ScheduleRunTrigger{Event: d.Event, Action: d.Action, Repository: d.Repository, Number: d.Number}.Label()
 }
 

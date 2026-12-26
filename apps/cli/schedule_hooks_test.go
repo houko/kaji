@@ -20,7 +20,7 @@ func TestCLIScheduleHooksLogAndTest(t *testing.T) {
 	if res.Result != protocol.WebhookResultFiltered {
 		t.Fatalf("test of another event %+v", res)
 	}
-	log := cliJSON[[]protocol.WebhookDelivery](t, d.Addr(), "schedule", "hooks", "--log", id)
+	log := cliJSON[[]protocol.HookDelivery](t, d.Addr(), "schedule", "hooks", "--log", id)
 	if len(log) != 2 || log[0].Label() != "issues.opened" || !log[1].Test {
 		t.Fatalf("log %+v", log)
 	}
