@@ -5440,6 +5440,8 @@ const (
 	textReferenceCopy
 	textExplorerAddFiles
 	textExplorerMoveToTop
+	textExplorerAddFolder
+	textExplorerRemoveFolder
 	textExplorerAddPreparing
 	textExplorerAddStop
 	textExplorerAddRetry
@@ -9414,6 +9416,8 @@ var keyOfText = [numTexts]string{
 	"referenceCopy",
 	"explorerAddFiles",
 	"explorerMoveToTop",
+	"explorerAddFolder",
+	"explorerRemoveFolder",
 	"explorerAddPreparing",
 	"explorerAddStop",
 	"explorerAddRetry",
@@ -13386,6 +13390,8 @@ Withdraw message
 Copy as reference
 Add files…
 Move to top level
+Add folder to workspace
+Remove from workspace
 Getting the files ready…
 Stop
 Try again
@@ -17358,6 +17364,8 @@ Office 文書を保存するには、このホストの Kaji を更新してく�
 参照としてコピー
 ファイルを追加…
 最上位へ移動
+ワークスペースにフォルダを追加
+ワークスペースから外す
 ファイルを準備しています…
 停止
 再試行
@@ -21330,6 +21338,8 @@ CPU 上限
 复制为引用
 添加文件…
 移到最上层
+将文件夹加入工作区
+从工作区移除
 正在准备文件…
 停止
 重试
@@ -86131,6 +86141,20 @@ func ExplorerMoveToTop(cx *core.Scope) string { return textFor(cx, textExplorerM
 
 // ExplorerMoveToTop is the package's ExplorerMoveToTop in the language of msgs.
 func (msgs Messages) ExplorerMoveToTop() string { return msgs.text(textExplorerMoveToTop) }
+
+// ExplorerAddFolder says "Add folder to workspace"
+// in the language the app shows under cx.
+func ExplorerAddFolder(cx *core.Scope) string { return textFor(cx, textExplorerAddFolder) }
+
+// ExplorerAddFolder is the package's ExplorerAddFolder in the language of msgs.
+func (msgs Messages) ExplorerAddFolder() string { return msgs.text(textExplorerAddFolder) }
+
+// ExplorerRemoveFolder says "Remove from workspace"
+// in the language the app shows under cx.
+func ExplorerRemoveFolder(cx *core.Scope) string { return textFor(cx, textExplorerRemoveFolder) }
+
+// ExplorerRemoveFolder is the package's ExplorerRemoveFolder in the language of msgs.
+func (msgs Messages) ExplorerRemoveFolder() string { return msgs.text(textExplorerRemoveFolder) }
 
 // ExplorerAddPreparing says "Getting the files ready…"
 // in the language the app shows under cx.

@@ -579,6 +579,7 @@ func Start(opts Options) (*Daemon, error) {
 		if existingWS, err := st.ListWorkspaces(false); err == nil {
 			for _, ws := range existingWS {
 				d.watcher.Watch(ws.Cwd)
+				d.watchExtraDirs(ws)
 			}
 		}
 	}

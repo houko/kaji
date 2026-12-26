@@ -41,7 +41,21 @@ func (d *Daemon) setWorkspaceFolders(req protocol.WorkspaceFoldersRequest) (prot
 	if slices.Equal(dirs, ws.ExtraDirs) {
 		return ws, nil
 	}
-	return d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.ExtraDirs = dirs })
+	saved, err := d.changeWorkspace(ws.ID, func(ws *protocol.Workspace) { ws.ExtraDirs = dirs })
+	if err == nil {
+		d.watchExtraDirs(saved)
+	}
+	return saved, err
+}
+
+// watchExtraDirs lets clients hear of changes in the further folders of ws, as they do of its own.
+func (d *Daemon) watchExtraDirs(ws protocol.Workspace) {
+	if d.watcher == nil {
+		return
+	}
+	for _, dir := range ws.ExtraDirs {
+		d.watcher.Watch(dir)
+	}
 }
 
 func workspaceFolders(ws protocol.Workspace, folders []string) ([]string, error) {

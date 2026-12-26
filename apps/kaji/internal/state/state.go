@@ -1415,7 +1415,7 @@ func (s *AppState) connectHostAttempt(host HostEntry, attempt int) {
 						s.setCheckoutStatus(status)
 					}
 					s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
-				} else if filepath.Clean(folder.Cwd) == filepath.Clean(cwd) {
+				} else if filepath.Clean(folder.Cwd) == filepath.Clean(cwd) || slices.Contains(folder.ExtraDirs, cwd) {
 					// The files, the scripts and the list of repositories are the folder's.
 					s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)
 				}

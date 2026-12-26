@@ -9335,6 +9335,10 @@ explorerMoveTo:
   message: "Move to {folder}"
 explorerMoveToTop:
   message: "Move to top level"
+explorerAddFolder:
+  message: "Add folder to workspace"
+explorerRemoveFolder:
+  message: "Remove from workspace"
 explorerAddPreparing:
   message: "Getting the files ready…"
 explorerAddProgress:

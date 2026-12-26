@@ -401,7 +401,7 @@ func (f *phoneFiles) remove(cx *core.Scope) {
 func (f *phoneFiles) attach(cx *core.Scope, e protocol.FileEntry) {
 	app, full := f.app, e.Path
 	if ws := core.Untracked(cx, app.SelectedWorkspace); ws != nil {
-		full = filepath.Join(ws.Cwd, filepath.FromSlash(e.Path))
+		full = state.FullPath(*ws, e.Path)
 	}
 	app.PendingAttachments.Update(func(prev []protocol.SessionAttachment) []protocol.SessionAttachment {
 		return append(slices.Clone(prev), protocol.SessionAttachment{Type: "file", Name: path.Base(e.Path), Path: full})
@@ -428,6 +428,10 @@ func (f *phoneFiles) entryRows(cx *core.Scope) core.Node {
 			copying.Disabled = nil
 			remove := row("explorer-delete", lucide.Trash, locales.ActionDelete, func() { f.deleting.Set(true) })
 			remove.Danger = true
+			if e.Extra {
+				// A further folder of the workspace is no entry of it.
+				return phone.Actions(cx, append(rows, copying)...)
+			}
 			rows = append(rows, copying, row("explorer-duplicate", lucide.CopyPlus, locales.ExplorerDuplicate, func() { f.duplicate(cx, e) }), row("explorer-rename", lucide.Pencil, locales.ExplorerRename, f.ask("rename", e.Path)), remove)
 		}
 		return phone.Actions(cx, rows...)

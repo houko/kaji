@@ -152,6 +152,7 @@ func equalWorkspace(a, b protocol.Workspace) bool {
 		a.ArenaStart == b.ArenaStart &&
 		slices.Equal(a.ArchivedSessionIDs, b.ArchivedSessionIDs) &&
 		slices.Equal(a.RepositoryWorktrees, b.RepositoryWorktrees) &&
+		slices.Equal(a.ExtraDirs, b.ExtraDirs) &&
 		equalWorktreeRemovalErrorPtr(a.WorktreeRemovalError, b.WorktreeRemovalError) &&
 		a.WorktreePort == b.WorktreePort &&
 		a.SetupBlocked == b.SetupBlocked &&

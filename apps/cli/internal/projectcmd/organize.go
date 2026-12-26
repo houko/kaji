@@ -20,7 +20,7 @@ import (
 )
 
 func addWorkspaceOrganizeCommands(cmd *cobra.Command) {
-	cmd.AddCommand(newWorkspacePinCmd(), newWorkspaceColorCmd(), newWorkspaceMarkCmd(true), newWorkspaceMarkCmd(false), newWorkspaceEnvCmd())
+	cmd.AddCommand(newWorkspacePinCmd(), newWorkspaceColorCmd(), newWorkspaceMarkCmd(true), newWorkspaceMarkCmd(false), newWorkspaceEnvCmd(), newWorkspaceFolderCmd())
 }
 
 // printWorkspaceMarks adds to `workspace current` how the user sorts and silences the workspace, one line for each mark it carries.
@@ -50,6 +50,9 @@ func printWorkspaceMarks(w protocol.Workspace, labels []protocol.WorkspaceLabel)
 			until = "until " + w.SnoozedUntil.Local().Format("2006-01-02 15:04")
 		}
 		fmt.Printf("snoozed:    %s\n", until)
+	}
+	for _, dir := range w.ExtraDirs {
+		fmt.Printf("folder:     %s\n", dir)
 	}
 	if w.SetupBlocked {
 		fmt.Printf("setup:      waits for approval (kaji workspace setup %s)\n", w.ID+cmdutil.OnArg())
