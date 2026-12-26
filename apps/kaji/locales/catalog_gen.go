@@ -4745,7 +4745,6 @@ const (
 	textDockIconSunset
 	textDockIconIris
 	textDockIconMidnight
-	textDockIconClassic
 	textStudioTurnCeiling
 	textStudioTurnCeilingHint
 	textStudioDesignCheck
@@ -8766,7 +8765,6 @@ var keyOfText = [numTexts]string{
 	"dockIconSunset",
 	"dockIconIris",
 	"dockIconMidnight",
-	"dockIconClassic",
 	"studioTurnCeiling",
 	"studioTurnCeilingHint",
 	"studioDesignCheck",
@@ -12785,7 +12783,6 @@ Mint
 Sunset
 Iris
 Midnight
-Classic
 Turn ceiling
 Turns per round, failed turns included (optional)
 Design check
@@ -16804,7 +16801,6 @@ Dock アイコン
 夕焼け
 藤色
 夜空
-従来
 ターン上限
 1ラウンドのターン数、失敗を含む（任意）
 デザイン検証
@@ -20823,7 +20819,6 @@ Dock 图标
 日落
 紫藤
 午夜
-原版
 轮次上限
 每轮可用轮次，含失败轮次（可选）
 设计验收
@@ -74778,13 +74773,6 @@ func DockIconMidnight(cx *core.Scope) string { return textFor(cx, textDockIconMi
 
 // DockIconMidnight is the package's DockIconMidnight in the language of msgs.
 func (msgs Messages) DockIconMidnight() string { return msgs.text(textDockIconMidnight) }
-
-// DockIconClassic says "Classic"
-// in the language the app shows under cx.
-func DockIconClassic(cx *core.Scope) string { return textFor(cx, textDockIconClassic) }
-
-// DockIconClassic is the package's DockIconClassic in the language of msgs.
-func (msgs Messages) DockIconClassic() string { return msgs.text(textDockIconClassic) }
 
 // StudioTurnCeiling says "Turn ceiling"
 // in the language the app shows under cx.
