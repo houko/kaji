@@ -80,6 +80,12 @@ hostAdd:
   message: ホストを追加
 hostPair:
   message: デバイスをペアリング
+hostRemoveTitle:
+  message: "{name} を削除しますか？"
+hostRemoveText:
+  message: "Kaji は引き続きそこで動作します。あとで追加し直せます。"
+hostRemovePairedText:
+  message: "Kaji は引き続きそこで動作します。再び接続するには、もう一度ペアリングが必要です。"
 hostRemove:
   message: ホストを削除
 machineLoad:
@@ -1302,6 +1308,10 @@ voiceModeToggle:
   message: 双方向音声モード（自動送信と応答の読み上げ）
 voiceServerSTTToggle:
   message: マイク＋サーバー Whisper STT を優先
+voiceSpeechToText:
+  message: "文字起こし"
+voiceTextToSpeech:
+  message: "読み上げ"
 voiceTestTTS:
   message: 読み上げテスト
 voiceStopAudio:
@@ -2799,6 +2809,12 @@ accessOnline:
   message: オンライン
 accessOffline:
   message: オフライン
+accessRevokeTitle:
+  message: "{name} のアクセスを取り消しますか？"
+accessRevokeDeviceText:
+  message: "接続が切れ、もう一度ペアリングが必要になります。"
+accessRevokeMCPText:
+  message: "キーが使えなくなります。"
 accessRevoke:
   message: アクセスを取り消す
 accessInviteTitle:
@@ -3221,6 +3237,8 @@ providerUpdateBadge:
   message: "更新あり"
 providerUpdateAvailable:
   message: "アップデートがあります: {version}"
+providerBasedOn:
+  message: "{name} がベース"
 providerUpToDate:
   message: "最新です"
 providerUpdateUnknown:
@@ -6079,9 +6097,9 @@ browserForwardDenied:
 browserForwardFailed:
   message: "{host} のポート {port} を開けませんでした: {error}"
 voiceSTTEndpoint:
-  message: STT エンドポイント
+  message: 文字起こしの接続先
 voiceTTSEndpoint:
-  message: TTS エンドポイント
+  message: 読み上げの接続先
 pushTokenLabel:
   message: トークン
 pushWebhookURLLabel:
@@ -6316,12 +6334,28 @@ remoteDesktopScroll:
   message: "スクロール"
 remoteDesktopDrag:
   message: "ドラッグ"
+remoteDesktopFit:
+  message: "手前のウインドウをこの画面に合わせる"
 remoteDesktopKeyboard:
   message: "キーボード"
 remoteDesktopDismiss:
   message: "閉じる"
 remoteDesktopConnecting:
   message: "接続中…"
+remoteDesktopLocked:
+  message: "{host}はロックされています"
+remoteDesktopUnlockHint:
+  message: "そのコンピュータのアカウントでロックを解除します。パスワードはそのコンピュータにだけ送られ、保存されません。"
+remoteDesktopUnlockRefused:
+  message: "ユーザ名またはパスワードが違います。"
+remoteDesktopUnlockUser:
+  message: "ユーザ名"
+remoteDesktopUnlockPassword:
+  message: "パスワード"
+remoteDesktopUnlock:
+  message: "ロックを解除"
+remoteDesktopUnlockCanceled:
+  message: "コンピュータはロックされたままです。"
 remoteDesktopTransferProgress:
   message: "{done} / {total}"
 remoteDesktopTransferCancel:

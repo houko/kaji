@@ -26,3 +26,14 @@ func BenchmarkControl_ProbeHealth(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkControl_ParseHealthFast(b *testing.B) {
+	raw := []byte(`{"status":"ok","serverId":"srv-bench-0123456789abcdef","version":"0.2.0.12","ready":true}`)
+	b.ReportAllocs()
+	for b.Loop() {
+		ok, handled := parseHealthFast(raw, "srv-bench-0123456789abcdef")
+		if !ok || !handled {
+			b.Fatal("unexpected")
+		}
+	}
+}

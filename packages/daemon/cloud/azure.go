@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -52,15 +51,53 @@ func newAzure(c map[string]string, hc *http.Client) (Provider, error) {
 	return azureCloud{hc, clients.NewResourceGroupsClient(), clients.NewDeploymentsClient()}, nil
 }
 
-// azureSize takes a size name apart: family, cores, features and version. The feature "p" is an Arm processor.
-var azureSize = regexp.MustCompile(`^Standard_[A-Z]+[0-9]+(?:-[0-9]+)?([a-z]*)(?:_|$)`)
+// parseAzureSizeFeatures matches ^Standard_[A-Z]+[0-9]+(?:-[0-9]+)?([a-z]*)(?:_|$)
+// and returns the feature letters (e.g. "p" for Arm).
+func parseAzureSizeFeatures(s string) (string, bool) {
+	rest, ok := strings.CutPrefix(s, "Standard_")
+	if !ok {
+		return "", false
+	}
+	i := 0
+	for i < len(rest) && rest[i] >= 'A' && rest[i] <= 'Z' {
+		i++
+	}
+	if i == 0 {
+		return "", false
+	}
+	dStart := i
+	for i < len(rest) && rest[i] >= '0' && rest[i] <= '9' {
+		i++
+	}
+	if i == dStart {
+		return "", false
+	}
+	if i < len(rest) && rest[i] == '-' {
+		i++
+		cStart := i
+		for i < len(rest) && rest[i] >= '0' && rest[i] <= '9' {
+			i++
+		}
+		if i == cStart {
+			return "", false
+		}
+	}
+	fStart := i
+	for i < len(rest) && rest[i] >= 'a' && rest[i] <= 'z' {
+		i++
+	}
+	if i < len(rest) && rest[i] != '_' {
+		return "", false
+	}
+	return rest[fStart:i], true
+}
 
 func (a azureCloud) Offer(ctx context.Context, s protocol.CloudNodeSpec) (Offer, error) {
 	if s.Subnet != "" || s.SecurityGroup != "" {
 		return Offer{}, errors.New("an Azure node gets a network of its own; leave out the subnet and the security group")
 	}
-	size := azureSize.FindStringSubmatch(s.InstanceType)
-	if size == nil {
+	features, ok := parseAzureSizeFeatures(s.InstanceType)
+	if !ok {
 		return Offer{}, fmt.Errorf("%q is not an Azure machine size such as Standard_D2s_v5", s.InstanceType)
 	}
 	// Prices need no account, so this is what finds out now that the credentials do not work.
@@ -68,7 +105,7 @@ func (a azureCloud) Offer(ctx context.Context, s protocol.CloudNodeSpec) (Offer,
 		return Offer{}, err
 	}
 	o := Offer{Spec: s, Arch: amd64, Image: "server", Price: a.price(ctx, s)}
-	if strings.Contains(size[1], "p") {
+	if strings.IndexByte(features, 'p') >= 0 {
 		o.Arch, o.Image = arm64, "server-arm64"
 	}
 	return o, nil

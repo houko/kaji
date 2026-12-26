@@ -1,7 +1,6 @@
 package phone
 
 import (
-	"slices"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -239,7 +238,39 @@ type ActionRow struct {
 
 // Spoken is a row's label for assistive technology, which reads it instead of the texts in the row. It joins the parts that are not empty.
 func Spoken(parts ...string) string {
-	return strings.Join(slices.DeleteFunc(slices.Clone(parts), func(p string) bool { return p == "" }), ", ")
+	first := ""
+	count := 0
+	total := 0
+	for _, p := range parts {
+		if p == "" {
+			continue
+		}
+		if count == 0 {
+			first = p
+		}
+		count++
+		total += len(p)
+	}
+	if count == 0 {
+		return ""
+	}
+	if count == 1 {
+		return first
+	}
+	var b strings.Builder
+	b.Grow(total + (count-1)*2)
+	wrote := false
+	for _, p := range parts {
+		if p == "" {
+			continue
+		}
+		if wrote {
+			b.WriteString(", ")
+		}
+		b.WriteString(p)
+		wrote = true
+	}
+	return b.String()
 }
 
 // Edge is where the row's label starts.

@@ -80,6 +80,12 @@ hostAdd:
   message: 添加主机
 hostPair:
   message: 配对设备
+hostRemoveTitle:
+  message: "移除 {name}？"
+hostRemoveText:
+  message: "那边的 Kaji 会继续运行，以后可以重新添加。"
+hostRemovePairedText:
+  message: "那边的 Kaji 会继续运行。要再次连接，需要重新配对。"
 hostRemove:
   message: 移除主机
 machineLoad:
@@ -1302,6 +1308,10 @@ voiceModeToggle:
   message: 双工语音模式（听写自动发送并朗读回复）
 voiceServerSTTToggle:
   message: 优先使用麦克风 + 服务端 Whisper STT
+voiceSpeechToText:
+  message: "语音转文字"
+voiceTextToSpeech:
+  message: "文字转语音"
 voiceTestTTS:
   message: 测试朗读
 voiceStopAudio:
@@ -2799,6 +2809,12 @@ accessOnline:
   message: 在线
 accessOffline:
   message: 离线
+accessRevokeTitle:
+  message: "撤销 {name} 的访问？"
+accessRevokeDeviceText:
+  message: "它会断开连接，需要重新配对。"
+accessRevokeMCPText:
+  message: "它的密钥会失效。"
 accessRevoke:
   message: 撤销访问
 accessInviteTitle:
@@ -3221,6 +3237,8 @@ providerUpdateBadge:
   message: "可更新"
 providerUpdateAvailable:
   message: "有可用更新：{version}"
+providerBasedOn:
+  message: "基于 {name}"
 providerUpToDate:
   message: "已是最新版本"
 providerUpdateUnknown:
@@ -6079,9 +6097,9 @@ browserForwardDenied:
 browserForwardFailed:
   message: "无法打开 {host} 的端口 {port}：{error}"
 voiceSTTEndpoint:
-  message: STT 接口地址
+  message: 语音转文字接口地址
 voiceTTSEndpoint:
-  message: TTS 接口地址
+  message: 文字转语音接口地址
 pushTokenLabel:
   message: 推送令牌
 pushWebhookURLLabel:
@@ -6316,12 +6334,28 @@ remoteDesktopScroll:
   message: "滚动"
 remoteDesktopDrag:
   message: "拖拽"
+remoteDesktopFit:
+  message: "让最前面的窗口适应这块屏幕"
 remoteDesktopKeyboard:
   message: "键盘"
 remoteDesktopDismiss:
   message: "关闭提示"
 remoteDesktopConnecting:
   message: "正在连接…"
+remoteDesktopLocked:
+  message: "{host} 已锁定"
+remoteDesktopUnlockHint:
+  message: "用那台电脑上的账户解锁。密码只发给那台电脑，不会保存。"
+remoteDesktopUnlockRefused:
+  message: "用户名或密码不正确。"
+remoteDesktopUnlockUser:
+  message: "用户名"
+remoteDesktopUnlockPassword:
+  message: "密码"
+remoteDesktopUnlock:
+  message: "解锁"
+remoteDesktopUnlockCanceled:
+  message: "那台电脑仍然锁定。"
 remoteDesktopTransferProgress:
   message: "{done} / {total}"
 remoteDesktopTransferCancel:

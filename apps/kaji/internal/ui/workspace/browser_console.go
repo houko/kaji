@@ -66,8 +66,14 @@ func (c *browserConsole) read(cx *core.Scope, id string) {
 			return
 		}
 		lines := make([]consoleLine, len(entries))
-		for i, e := range entries {
-			lines[i] = consoleLine{key: "page-" + strconv.Itoa(e.ID) + "-" + strconv.FormatFloat(e.Timestamp, 'f', -1, 64), text: state.ConsoleText(e), level: e.Level, at: e.Timestamp, entry: &e}
+		var keyBuf [64]byte
+		for i := range entries {
+			e := &entries[i]
+			b := append(keyBuf[:0], "page-"...)
+			b = strconv.AppendInt(b, int64(e.ID), 10)
+			b = append(b, '-')
+			b = strconv.AppendFloat(b, e.Timestamp, 'f', -1, 64)
+			lines[i] = consoleLine{key: string(b), text: state.ConsoleText(*e), level: e.Level, at: e.Timestamp, entry: e}
 		}
 		c.page.Set(lines)
 	})
@@ -78,8 +84,15 @@ func (c *browserConsole) add(level, text string) {
 	c.seq++
 	line := consoleLine{key: "own-" + strconv.Itoa(c.seq), text: text, level: level, at: float64(time.Now().UnixMilli())}
 	c.own.Update(func(prev []consoleLine) []consoleLine {
-		next := append(slices.Clone(prev), line)
-		return next[max(0, len(next)-ownConsoleLines):]
+		start := 0
+		if len(prev) >= ownConsoleLines {
+			start = len(prev) - ownConsoleLines + 1
+		}
+		keep := prev[start:]
+		next := make([]consoleLine, len(keep)+1)
+		copy(next, keep)
+		next[len(keep)] = line
+		return next
 	})
 }
 
@@ -119,20 +132,76 @@ func (c *browserConsole) title(cx *core.Scope) string {
 	return locales.BrowserDevtoolsTitle(cx)
 }
 
+func consoleLinesSorted(s []consoleLine) bool {
+	for i := 1; i < len(s); i++ {
+		if cmp.Compare(s[i-1].at, s[i].at) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // mergeConsole puts the user's own lines among those of the page by their time.
 func mergeConsole(own, page []consoleLine) []consoleLine {
-	out := append(slices.Clone(own), page...)
+	if len(own) == 0 {
+		if len(page) <= 1 || consoleLinesSorted(page) {
+			return page
+		}
+		out := slices.Clone(page)
+		slices.SortStableFunc(out, func(a, b consoleLine) int { return cmp.Compare(a.at, b.at) })
+		return out
+	}
+	if len(page) == 0 {
+		if len(own) <= 1 || consoleLinesSorted(own) {
+			return own
+		}
+		out := slices.Clone(own)
+		slices.SortStableFunc(out, func(a, b consoleLine) int { return cmp.Compare(a.at, b.at) })
+		return out
+	}
+	out := make([]consoleLine, 0, len(own)+len(page))
+	if consoleLinesSorted(own) && consoleLinesSorted(page) {
+		i, j := 0, 0
+		for i < len(own) && j < len(page) {
+			if cmp.Compare(own[i].at, page[j].at) <= 0 {
+				out = append(out, own[i])
+				i++
+			} else {
+				out = append(out, page[j])
+				j++
+			}
+		}
+		out = append(out, own[i:]...)
+		out = append(out, page[j:]...)
+		return out
+	}
+	out = append(out, own...)
+	out = append(out, page...)
 	slices.SortStableFunc(out, func(a, b consoleLine) int { return cmp.Compare(a.at, b.at) })
 	return out
 }
 
 // consoleWords is lines as one text.
 func consoleWords(lines []consoleLine) string {
-	texts := make([]string, len(lines))
-	for i, l := range lines {
-		texts[i] = l.text
+	if len(lines) == 0 {
+		return ""
 	}
-	return strings.Join(texts, "\n")
+	if len(lines) == 1 {
+		return lines[0].text
+	}
+	total := len(lines) - 1
+	for i := range lines {
+		total += len(lines[i].text)
+	}
+	var b strings.Builder
+	b.Grow(total)
+	for i := range lines {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(lines[i].text)
+	}
+	return b.String()
 }
 
 // list shows the lines, the last one in view as they come, with a button on each one of the page that quotes it to the session.

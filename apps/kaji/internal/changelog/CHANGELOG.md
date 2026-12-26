@@ -4,6 +4,7 @@
 
 Agents you manage are now called sessions.
 
+- In the remote desktop on a phone, a button gives the window in front on your Mac the shape of the phone's screen and shows it alone, large enough to read; it gets its place back afterwards.
 - Computers can carry labels and taints that decide which automatic work they get, swarm tasks can ask for CPU, memory and priority, failed swarm workers try again by themselves, `kaji swarm status` and `kaji swarm events` show what happens, and workspace cleanup can remove the worktrees of finished workers.
 - Add project > GitHub signs a computer in to GitHub, lists and searches your repositories and imports one into a folder that Kaji chooses; `kaji project import`, `repos` and `github login` do the same on the command line, and `kaji project sync` brings a project to another connected computer.
 - The button at the top right of a workspace offers only what delivers the work: a waiting request is answered in its card, which Command+G or Ctrl+G goes to, and a running session is stopped from the message box.
@@ -131,6 +132,7 @@ Agents you manage are now called sessions.
 - The Cloudflare console opens from More, the command center or Settings > Integrations with an API token, which stays in the keychain of this device.
 - While a session uses the browser, its conversation stays on screen and a small view in the corner shows the page; press it to open the browser there.
 - Drag a file or folder from the file list, an editor tab or a reply to the desktop, a mail or another app, or onto the message box to attach it, when its workspace is on this computer.
+- Automatic placement no longer takes idle computers for busy after a burst of work, and a task waits up to five minutes for a computer whose CPU is busy instead of failing after 30 seconds.
 
 ### Connected computers
 
@@ -184,13 +186,16 @@ Agents you manage are now called sessions.
 - The sidebar, the file list and a conversation keep only the glow and small stars of the chart behind their text, and the row the keyboard is on no longer has a cut-off ring around the whole list.
 - The switches of an open workspace's panels no longer look like the button to press: an open one is teal with a gold rim, like the open tool in the row below.
 - The usage page and the breakdown of the context window write token counts and costs short, such as 12.4k and $0.02, and the Chinese interface uses one word for each thing.
+- Settings asks before it removes a computer or revokes access, and says so when a removal fails.
 - Kaji gives back the memory that opening the 3D office takes, about 4 GB on a Mac, as soon as the office is on the screen.
 - Kaji loads the 3D office only when its window can be seen, so it stays small when it starts behind a locked screen.
 - The panel under the commit graph is always about the commit you picked: it no longer shows the files of the one before, and offers to try again when a commit cannot be read.
 - A review comment you have not saved yet is still there when you come back from the chat or another workspace.
 - A folder in the file list that cannot be read stays open and offers to try again, instead of closing without a word.
 - The 3D office needs about 0.7 GB less graphics memory, and its models are 11 MB smaller.
+- `kaji rollout --target github` publishes builds of Kaji's repository as numbered releases, such as v0.2.0.171, and marks them as the latest once they work on your computers, instead of adding development prereleases.
 - `kaji rollout --target release` publishes the local build as the next official release once it works on your computers, and a rollout finds Kaji on a host wherever it is installed, not only in `~/.kaji/bin`.
+- A locked Mac that you control from Kaji now asks for its password in the language of the app, with the user name filled in.
 - Moving a session to another computer goes on when the connection between the two drops for a moment during the import, instead of ending as failed although the session arrived.
 - When an app closes or loses its connection, a dictation it was just starting ends too, and sessions are no longer offered the browser of an app that is gone.
 - A bot can no longer give a bot it creates more permissions than it has itself.
