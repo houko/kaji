@@ -174,7 +174,8 @@ func MobileSpaces(t *testing.T) {
 	app.WaitForGone("id:sidebar-filter", 2*time.Second)
 	app.WaitFor(row("fix"), 2*time.Second)
 
-	// 6. Select in a row's menu starts choosing rows, which a tap then adds.
+	// 6. Select in a row's menu starts choosing rows, which a tap then adds. The menu has no command for the windows and tabs a phone does not have.
+	app.Post(func() { st.OpenWorkspaceTabs.Set([]string{"relay", "fix"}) })
 	if fixture.Headless() {
 		app.LongPress(row("fix"))
 	} else {
@@ -183,15 +184,28 @@ func MobileSpaces(t *testing.T) {
 	app.WaitFor("id:ws-menu-more-fix", 3*time.Second)
 	app.Press("id:ws-menu-more-fix")
 	app.WaitFor("id:ws-menu-select-fix", 3*time.Second)
+	for _, sel := range []string{"id:ws-menu-tab-fix", "text:Open in new window"} {
+		if app.Exists(sel) {
+			t.Errorf("the menu offers %s", sel)
+		}
+	}
 	app.Press("id:ws-menu-select-fix")
 	app.WaitFor("id:ws-picked-fix", 3*time.Second)
 	app.WaitForGone("id:ws-menu-select-fix", 3*time.Second)
 	app.Press(row("relay"))
 	app.WaitFor("id:sidebar-selection-bar >> text:2 selected", 3*time.Second)
 	app.Settle()
+	for id, chosen := range map[string]bool{"fix": true, "relay": true, "pages": false} {
+		if app.Find(row(id)).Props.Selected != chosen {
+			t.Errorf("%s says it is chosen: %v", id, !chosen)
+		}
+	}
 	app.Screenshot("spaces/selecting")
 	app.Press("id:btn-selection-clear")
 	app.WaitForGone("id:sidebar-selection-bar", 3*time.Second)
+	if app.Find(row("fix")).Props.Selected {
+		t.Error("a row that is no longer chosen says it is")
+	}
 
 	// 7. The list can follow the status instead, as Home does.
 	fixture.SidebarOption(app, "sidebar-group-status")

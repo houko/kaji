@@ -196,3 +196,31 @@ func TestEventWebhookHiddenFromClients(t *testing.T) {
 		t.Fatalf("a client sees the webhook: %s", b)
 	}
 }
+
+func TestClientEditsKeepTheRolloutTarget(t *testing.T) {
+	home := t.TempDir()
+	path := filepath.Join(home, "config.yaml")
+	if err := os.WriteFile(path, []byte("rollout:\n  target: r2\n  r2:\n    bucket: builds\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := server.Start(server.Options{HomeDir: home, ListenAddr: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cl.Close() })
+	cfg, err := cl.GetDaemonConfig(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.SetDaemonConfig(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(path); err != nil || !strings.Contains(string(data), "target: r2") || !strings.Contains(string(data), "bucket: builds") {
+		t.Fatalf("config.yaml: %s, %v", data, err)
+	}
+}

@@ -3,6 +3,8 @@
 package screens
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -44,7 +47,34 @@ func TestHostsOfOneNameShowTheirAddress(t *testing.T) {
 	}
 }
 
-// Pairing another device and copying folders are for the computer itself, and neither a page nor the search offers them on a phone.
+// Another computer is offline since it stopped answering, however long it had answered before.
+func TestAnotherComputerIsOfflineSinceItWasLost(t *testing.T) {
+	host := state.HostEntry{ID: "a", Name: "studio", URL: "ws://192.168.1.20:6767/ws"}
+	app, s := startHosts(t, []state.HostEntry{host}, func(*core.Scope, *state.AppState) core.Node { return core.View{} })
+	now := time.Date(2026, 12, 24, 21, 0, 0, 0, time.UTC)
+	listed, lost := time.Date(2026, 12, 24, 9, 10, 0, 0, time.UTC), time.Date(2026, 12, 24, 17, 40, 0, 0, time.UTC)
+	words := func(remote state.RemoteHost) string {
+		app.Post(func() { s.RemoteSessions.Set(map[string]state.RemoteHost{"a": remote}) })
+		app.Settle()
+		return core.Untracked(s.Scope, func() string { return settingsHostWords(s.Scope, s, host, now) })
+	}
+	since := func(at time.Time) string {
+		return locales.PhSettingsOff(s.Scope, settingsHostSince(s.Scope, at, now))
+	}
+	if got := words(state.RemoteHost{ID: "a", Status: state.RemoteOffline, Fetched: listed, Lost: lost}); got != since(lost) {
+		t.Errorf("a computer lost at 17:40 is %q", got)
+	}
+	if got := words(state.RemoteHost{ID: "a", Status: state.RemoteOffline, Fetched: listed}); got != locales.HomeHostOffline(s.Scope) {
+		t.Errorf("a computer lost at an unknown time is %q", got)
+	}
+	// It is not offline before the first try has failed.
+	app.Post(func() { s.DialingHosts.Set(map[string]bool{"a": true}) })
+	if got := words(state.RemoteHost{ID: "a", Status: state.RemoteOffline, Fetched: listed, Lost: lost}); got != locales.PhSettingsConnecting(s.Scope) {
+		t.Errorf("a computer that is dialed is %q", got)
+	}
+}
+
+// Pairing another device, copying folders, sending with Return and the interface size are for the computer itself, and neither a page nor the search offers them on a phone.
 func TestPhoneSettingsLeaveOutDesktopTools(t *testing.T) {
 	section := func(id string) *nsgotest.App {
 		app, _ := startHosts(t, []state.HostEntry{{ID: "a", Name: "studio", URL: "ws://192.168.1.20:6767/ws"}}, func(cx *core.Scope, s *state.AppState) core.Node {
@@ -65,8 +95,26 @@ func TestPhoneSettingsLeaveOutDesktopTools(t *testing.T) {
 	if !app.Exists("id:settings-item-hub.add-host") || app.Exists("id:settings-item-hub.directory-sync") {
 		t.Error("the page of the hub offers the folder sync")
 	}
+	if len(section(state.SettingsGeneral).QueryMounted("id:settings-item-general.enter-to-send")) > 0 {
+		t.Error("General offers to send with Return, which starts a new line on a phone")
+	}
+	if app = section(state.SettingsAppearance); len(app.QueryMounted("id:settings-item-appearance.interface-size")) > 0 || len(app.QueryMounted("id:settings-item-appearance.code-size")) == 0 {
+		t.Error("Appearance does not leave out the interface size alone, which the phone's own text size covers")
+	}
 	app, _ = startHosts(t, nil, MoreScreen)
 	app.Press("id:settings-search-toggle")
+	app.Type("id:settings-search", "zoom")
+	app.Settle()
+	if app.Exists("id:settings-result-appearance.interface-size") {
+		t.Error("the search finds the interface size")
+	}
+	app.Clear("id:settings-search")
+	app.Type("id:settings-search", "newline")
+	app.Settle()
+	if app.Exists("id:settings-result-general.enter-to-send") {
+		t.Error("the search finds sending with Return")
+	}
+	app.Clear("id:settings-search")
 	app.Type("id:settings-search", "sync")
 	app.Settle()
 	if app.Exists("id:settings-result-hosts.directory-sync") || app.Exists("id:settings-result-hub.directory-sync") {
@@ -89,6 +137,101 @@ func TestPhoneSettingsLeaveOutDesktopTools(t *testing.T) {
 	app.Settle()
 	if app.Exists("id:settings-result-appearance.theme") || !app.Exists("id:settings-result-appearance.color-theme") {
 		t.Error("the search for a theme does not lead to the grid of themes alone")
+	}
+}
+
+// searchSettings opens the search over MoreScreen and returns whether a query lists the setting or section id.
+func searchSettings(app *nsgotest.App) func(query, id string) bool {
+	app.Press("id:settings-search-toggle")
+	return func(query, id string) bool {
+		app.Clear("id:settings-search")
+		app.Type("id:settings-search", query)
+		app.Settle()
+		return len(app.QueryMounted("id:settings-result-"+id)) > 0
+	}
+}
+
+// A phone has no terminal settings, no daemon of its own and no keys to record, its Return key only starts a new line and its system sets the text size, so its search leads to none of them. A narrow window on a computer has them all.
+func TestPhoneSearchLeavesOutTheComputersOwnSettings(t *testing.T) {
+	queries := map[string]string{"terminal.font-size": "terminal", state.SettingsShortcuts: "shortcut", "daemon.service": "login", "daemon.quit-guard": "quit", "daemon.cli": "command line", "general.enter-to-send": "newline", "appearance.interface-size": "zoom"}
+	app, _ := startHosts(t, nil, MoreScreen)
+	onPhone := searchSettings(app)
+	for id, query := range queries {
+		if onPhone(query, id) {
+			t.Errorf("searching %q on a phone finds %s", query, id)
+		}
+	}
+	narrow := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		s := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+		s.CompactLayout.Set(true)
+		return core.View{Style: phone.Fill, Children: []core.Node{MoreScreen(cx, s)}}
+	}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Storage(map[string]string{"kaji.language": `{"version":0,"value":"en"}`}))
+	narrow.Settle()
+	onComputer := searchSettings(narrow)
+	for id, query := range queries {
+		if !onComputer(query, id) {
+			t.Errorf("searching %q in a narrow window on a computer misses %s", query, id)
+		}
+	}
+}
+
+// A phone's conversation folds its finished turns by itself and has no outline, so neither is a setting there.
+func TestPhoneLeavesOutTheChatDisplay(t *testing.T) {
+	page, _ := startSettings(t, state.SettingsAppearance)
+	more, _ := startHosts(t, nil, MoreScreen)
+	finds := searchSettings(more)
+	for id, query := range map[string]string{"chat.display": "collapse", "chat.outline": "outline"} {
+		if len(page.QueryMounted("id:settings-item-"+id)) > 0 {
+			t.Errorf("Appearance shows %s", id)
+		}
+		if finds(query, id) {
+			t.Errorf("searching %q finds %s", query, id)
+		}
+	}
+}
+
+// The search knows a setting by the name its page shows, in the app's language.
+func TestPhoneSearchInJapanese(t *testing.T) {
+	app, _ := startHosts(t, nil, func(cx *core.Scope, s *state.AppState) core.Node {
+		cx.SetLocale("ja")
+		return MoreScreen(cx, s)
+	})
+	name := locales.In("ja").DaemonHostMachine()
+	if finds := searchSettings(app); !finds(name, "daemon.host-machine") || !app.Exists("id:settings-result-daemon.host-machine >> text:"+name) {
+		t.Errorf("searching %q does not find the setting under that name", name)
+	}
+}
+
+// Every setting the search finds has its row on the page the result opens.
+func TestPhoneSearchFindsOnlyWhatItsPagesShow(t *testing.T) {
+	// These rows wait for a connected computer, or for a choice or data that brings them up.
+	waits := func(id string) bool {
+		return strings.HasPrefix(id, "access.") || strings.HasPrefix(id, "tunnels.") || strings.HasPrefix(id, "daemon.placement") || slices.Contains([]string{"daemon.cluster", "appearance.plugin-theme", "notifications.volume", "metadata.model", "backup-models.add", "cleanup.inactive-action", "about.licenses"}, id)
+	}
+	more, _ := startHosts(t, nil, MoreScreen)
+	finds := searchSettings(more)
+	en := locales.In("en")
+	found := 0
+	for _, sec := range state.SettingsSections {
+		app, s := startHosts(t, nil, func(cx *core.Scope, s *state.AppState) core.Node {
+			s.SettingsSection.Set(sec.ID)
+			s.Shell.MoreDetailOpen.Set(true)
+			return PhoneSettingsPage(cx, s, sec.ID)
+		})
+		for _, e := range state.SettingsIndex {
+			if e.Section != sec.ID || waits(e.ID) || !finds(e.Title(en), e.ID) {
+				continue
+			}
+			found++
+			app.Post(func() { s.OpenSetting(e.ID) })
+			app.Settle()
+			if len(app.QueryMounted("id:settings-item-"+e.ID)) == 0 {
+				t.Errorf("the search finds %s, which its page %s does not have", e.ID, sec.ID)
+			}
+		}
+	}
+	if found < 50 {
+		t.Errorf("the search found only %d settings by their names", found)
 	}
 }
 

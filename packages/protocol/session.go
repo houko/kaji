@@ -105,6 +105,8 @@ type ProviderSnapshotEntry struct {
 	CatalogPending bool `json:"catalogPending,omitempty"`
 	// ProjectCatalog says that the listed models and modes are those of a session outside any project, and that the configuration of a project can add its own (see ProviderTargetRequest.Cwd).
 	ProjectCatalog bool `json:"projectCatalog,omitempty"`
+	// Steers says that a message can join a running turn of this provider. A daemon older than the field leaves it false.
+	Steers bool `json:"steers,omitempty"`
 }
 
 // AgentCapabilityFlags advertises what a provider supports.
@@ -131,8 +133,9 @@ type SessionPersistenceHandle struct {
 	Metadata          map[string]any `json:"metadata,omitempty"`
 }
 
-// SessionUsage captures token and cost metrics for a session or turn.
+// SessionUsage captures token and cost metrics of a turn. The tokens are those of all requests the turn made; TotalCostUSD is a running total that goes on over turns.
 type SessionUsage struct {
+	// InputTokens leaves out what the model read from its cache, which CachedInputTokens counts and which costs a fraction of it.
 	InputTokens            int     `json:"inputTokens,omitempty"`
 	CachedInputTokens      int     `json:"cachedInputTokens,omitempty"`
 	OutputTokens           int     `json:"outputTokens,omitempty"`
@@ -195,6 +198,48 @@ const (
 	PermissionDeny        PermissionDecision = "deny"
 )
 
+// What an allow_always answer covers from then on. PermissionScopeTool is every later use of the tool, whatever it runs, and what an answer without a scope means. PermissionScopeCommand is the rules the request offers as AlwaysRules, and the tool when it offers none.
+const (
+	PermissionScopeTool    = "tool"
+	PermissionScopeCommand = "command"
+)
+
+// PermissionRule is something the user allowed for the rest of a session. It covers either Tool, whatever it runs, or Command, whichever tool runs it: what a shell command does, such as "go test" or "git commit", with any arguments, or with Exact that one command text.
+type PermissionRule struct {
+	ID      string `json:"id,omitempty"`
+	Tool    string `json:"tool,omitempty"`
+	Command string `json:"command,omitempty"`
+	Exact   bool   `json:"exact,omitempty"`
+}
+
+const (
+	MsgSessionPermissionRuleRemoveReq  = "session.permission_rule.remove.request"
+	MsgSessionPermissionRuleRemoveResp = "session.permission_rule.remove.response"
+)
+
+// PermissionRuleRemoveRequest takes back one of a session's PermissionRules, or all of them without a RuleID.
+type PermissionRuleRemoveRequest struct {
+	SessionID string `json:"sessionId"`
+	RuleID    string `json:"ruleId,omitempty"`
+}
+
+// PermissionRuleRemoveResponse returns the session after the change.
+type PermissionRuleRemoveResponse struct {
+	Session SessionSnapshot `json:"session"`
+}
+
+// PermissionRulesText is the commands of rules in one line, e.g. "go vet, go test".
+func PermissionRulesText(rules []PermissionRule) string {
+	var b strings.Builder
+	for i, r := range rules {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteString(r.Command)
+	}
+	return b.String()
+}
+
 // SessionPermissionRequest represents a pending tool approval from a running session.
 type SessionPermissionRequest struct {
 	ID          string         `json:"id"`
@@ -210,6 +255,8 @@ type SessionPermissionRequest struct {
 	Decision    string         `json:"decision,omitempty"`
 	// AutoReview is set when auto mode handed the request to the user, with the reviewer's reason or its unavailability.
 	AutoReview *AutoReview `json:"autoReview,omitempty"`
+	// AlwaysRules are what an allow_always answer with PermissionScopeCommand adds to the session's PermissionRules.
+	AlwaysRules []PermissionRule `json:"alwaysRules,omitempty"`
 }
 
 // SessionQuestionOption represents a selectable choice in a structured session question.
@@ -224,7 +271,12 @@ type SessionQuestionItem struct {
 	Question    string                  `json:"question"`
 	MultiSelect bool                    `json:"multiSelect,omitempty"`
 	Options     []SessionQuestionOption `json:"options,omitempty"`
+	// OptionsOnly means the session takes one of Options and no answer in the user's own words. A daemon that does not know it leaves it out.
+	OptionsOnly bool `json:"optionsOnly,omitempty"`
 }
+
+// QuestionNotes is the key in QuestionAnswerRequest.Answers for text typed beside a form's questions instead of as the answer to one of them.
+const QuestionNotes = "Notes"
 
 // SessionQuestionRequest represents a pending structured question or plan approval card.
 type SessionQuestionRequest struct {
@@ -344,12 +396,20 @@ type SessionSnapshot struct {
 	// LastUserText and LastAssistantText preview the latest prompt and the latest finished reply (PreviewText), for inbox rows and cards.
 	LastUserText      string `json:"lastUserText,omitempty"`
 	LastAssistantText string `json:"lastAssistantText,omitempty"`
+	// Recap is the latest one the session got; read it through CurrentRecap, as the session may have gone on since.
+	Recap *SessionRecap `json:"recap,omitempty"`
 	// SideChatOf is set on a side chat: a quick conversation beside session SideChatOf (also its ParentSessionID), seeded with that session's context, kept out of session lists and archived or deleted with it.
 	SideChatOf string `json:"sideChatOf,omitempty"`
 	// MoveProposal is a move to another host the session asked for, waiting on the user's confirmation.
 	MoveProposal *SessionMoveProposal `json:"moveProposal,omitempty"`
+	// RuleProposals are rules for the project's later sessions that the session offers, waiting on the user, oldest first.
+	RuleProposals []RuleProposal `json:"ruleProposals,omitempty"`
 	// AutoCompact overrides the daemon's auto-compact default for this session; nil follows it.
 	AutoCompact *AutoCompactSetting `json:"autoCompact,omitempty"`
+	// PermissionRules are what the user allowed for the rest of the session.
+	PermissionRules []PermissionRule `json:"permissionRules,omitempty"`
+	// LaterMessages wait for the time the user chose to send them, the earliest first.
+	LaterMessages []LaterMessage `json:"laterMessages,omitempty"`
 	// CompactionCount is how many times the session's provider context was compacted.
 	CompactionCount int `json:"compactionCount,omitempty"`
 	// Muted silences this session's notifications as Workspace.Muted does a workspace's; MutedUntil ends the mute (nil: until unmuted).
@@ -358,6 +418,8 @@ type SessionSnapshot struct {
 	// ProfileID and ProfileName are the session profile the session was created from, as it was called then. Later edits of the profile do not reach the session.
 	ProfileID   string `json:"profileId,omitempty"`
 	ProfileName string `json:"profileName,omitempty"`
+	// WorkFolder is another worktree of the repository of Cwd that the session changed files in last, as one it made for itself; empty while it works in its own and from daemons that do not say.
+	WorkFolder string `json:"workFolder,omitempty"`
 }
 
 // SessionWaitingOn names what wakes a session that ended its turn to wait.

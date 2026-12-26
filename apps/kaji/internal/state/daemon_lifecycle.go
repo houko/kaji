@@ -24,7 +24,7 @@ type DaemonLifecycle struct {
 	KeepRunning *core.Persisted[bool]
 	// ManageBuiltIn lets the app start and stop its own daemon; off, it only connects to one already running.
 	ManageBuiltIn *core.Persisted[bool]
-	// QuitGuard asks for a second quit request when quitting would stop sessions running on the local daemon.
+	// QuitGuard asks for a second quit request when quitting would stop sessions or deploys running on the local daemon.
 	QuitGuard *core.Persisted[bool]
 	// KeepAwake is the active host's keep-awake mode and whether it holds its computer awake now.
 	KeepAwake *core.Signal[protocol.KeepAwakeStatus]
@@ -50,6 +50,8 @@ type DaemonLifecycle struct {
 
 	// pendingSessionLink is a session deep link waiting for its host and its session to appear.
 	pendingSessionLink *core.Signal[*pendingSessionLink]
+	// pressed is a pressed notification or link waiting for its session or terminal to appear.
+	pressed *core.Signal[*pressedTarget]
 
 	// prefMu guards copies of the preferences that launch code reads off the engine goroutine.
 	prefMu sync.Mutex
@@ -81,6 +83,7 @@ func newDaemonLifecycle(cx *core.Scope) *DaemonLifecycle {
 		LogPath:            core.NewSignal(cx, ""),
 		CLI:                core.NewSignalFunc(cx, cliinstall.Status{}, nil),
 		pendingSessionLink: core.NewSignal[*pendingSessionLink](cx, nil),
+		pressed:            core.NewSignal[*pressedTarget](cx, nil),
 	}
 	lc.keep, lc.manage = lc.KeepRunning.Get(), lc.ManageBuiltIn.Get()
 	return lc
@@ -394,6 +397,7 @@ func BuildSessionDeepLink(serverID, sessionID string) string {
 // OpenSessionDeepLink switches to the link's host and opens the session. The link waits up to sessionLinkWait for a host the app does not know by its server ID yet and for the session to load, unless the user goes elsewhere meanwhile.
 func (s *AppState) OpenSessionDeepLink(link SessionDeepLink) {
 	l := &pendingSessionLink{SessionDeepLink: link, host: s.ActiveHostID.GetUntracked(), workspace: s.SelectedWorkspaceID.GetUntracked(), session: s.SelectedSessionID.GetUntracked()}
+	s.Lifecycle.pressed.Set(nil)
 	s.Lifecycle.pendingSessionLink.Set(l)
 	s.resolvePendingSessionLink()
 	// The timer must outlive the handler or effect that opens the link.
@@ -456,6 +460,10 @@ func (s *AppState) resolvePendingSessionLink() {
 		}
 		return
 	}
+	// The sessions kept of the host are listed before it is connected, when a workspace could not be read.
+	if s.Client() == nil {
+		return
+	}
 	for _, a := range s.Sessions.GetUntracked() {
 		if a.ID == link.SessionID {
 			s.Lifecycle.pendingSessionLink.Set(nil)
@@ -467,7 +475,7 @@ func (s *AppState) resolvePendingSessionLink() {
 	}
 }
 
-// WatchPendingSessionLinks resolves a queued session deep link as soon as its host and its session arrive.
+// WatchPendingSessionLinks resolves a queued session deep link, and a pressed notification, as soon as its host and its session arrive.
 func (s *AppState) WatchPendingSessionLinks(cx *core.Scope) {
 	if target := s.opts.LaunchSession; target != nil {
 		s.opts.LaunchSession = nil
@@ -479,8 +487,18 @@ func (s *AppState) WatchPendingSessionLinks(cx *core.Scope) {
 		}
 		_, _, _ = s.Sessions.Get(), s.ServerInfo.Get(), s.RemoteSessions.Get()
 		_, _, _ = s.ActiveHostID.Get(), s.SelectedWorkspaceID.Get(), s.SelectedSessionID.Get()
-		_ = s.dialed.Get()
+		_, _ = s.dialed.Get(), s.ConnGen.Get()
 		cx.Untrack(s.resolvePendingSessionLink)
+	})
+	cx.Effect(func() {
+		if s.Lifecycle.pressed.Get() == nil {
+			return
+		}
+		_ = s.Sessions.Get()
+		_ = s.Workspaces.Get()
+		_ = s.RemoteSessions.Get()
+		_ = s.whereabouts()
+		cx.Untrack(s.resolvePressed)
 	})
 }
 
@@ -519,7 +537,7 @@ func (s *AppState) watchLaunchSession(cx *core.Scope, target SessionDeepLink) {
 		if !pending {
 			return
 		}
-		if s.ActiveNav.Get() != nav || s.ActiveHostID.Get() != host || s.SelectedWorkspaceID.Get() != ws || s.SelectedSessionID.Get() != session || s.ComposerDraft.Get() != text || s.Home.interaction != interaction || s.Lifecycle.pendingSessionLink.Get() != nil {
+		if s.ActiveNav.Get() != nav || s.ActiveHostID.Get() != host || s.SelectedWorkspaceID.Get() != ws || s.SelectedSessionID.Get() != session || s.ComposerDraft.Get() != text || s.Home.interaction != interaction || s.Lifecycle.pendingSessionLink.Get() != nil || s.Lifecycle.pressed.Get() != nil {
 			pending = false
 			return
 		}

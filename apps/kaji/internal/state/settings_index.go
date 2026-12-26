@@ -34,6 +34,7 @@ const (
 	SettingsProfiles      = "profiles"
 	SettingsPrompts       = "prompts"
 	SettingsSessionTools  = "session-tools"
+	SettingsMcp           = "mcp"
 	SettingsBots          = "bots"
 	SettingsStudio        = "studio"
 	SettingsWorktrees     = "worktrees"
@@ -66,6 +67,7 @@ var SettingsSections = []SettingsSectionDef{
 	{SettingsProfiles, SettingsGroupSessions},
 	{SettingsPrompts, SettingsGroupSessions},
 	{SettingsSessionTools, SettingsGroupSessions},
+	{SettingsMcp, SettingsGroupSessions},
 	{SettingsBots, SettingsGroupSessions},
 	{SettingsStudio, SettingsGroupSessions},
 	{SettingsWorktrees, SettingsGroupCode},
@@ -98,7 +100,7 @@ type SettingEntry struct {
 	Keywords []string
 }
 
-// literalTitle is the title of a row that shows a fixed English title.
+// literalTitle is the title of a row that shows a product's name, the same in every language.
 func literalTitle(title string) func(locales.Messages) string {
 	return func(locales.Messages) string { return title }
 }
@@ -153,24 +155,28 @@ var SettingsIndex = []SettingEntry{
 	{"voice.mode", SettingsVoice, locales.Messages.VoiceModeToggle, []string{"voice", "speech"}},
 	{"voice.server-stt", SettingsVoice, locales.Messages.VoiceRecognition, []string{"whisper", "dictation", "stt", "x-asr", "nsgo-voice"}},
 	{"voice.assistant", SettingsVoice, locales.Messages.VoiceAssistantToggle, []string{"voice", "assistant", "session"}},
-	{"voice.stt-endpoint", SettingsVoice, literalTitle("STT Endpoint"), []string{"openai", "whisper", "transcription"}},
-	{"voice.tts-endpoint", SettingsVoice, literalTitle("TTS Endpoint"), []string{"openai", "speech"}},
+	{"voice.stt-endpoint", SettingsVoice, locales.Messages.VoiceSTTEndpoint, []string{"openai", "whisper", "transcription"}},
+	{"voice.tts-endpoint", SettingsVoice, locales.Messages.VoiceTTSEndpoint, []string{"openai", "speech"}},
 	{"voice.name", SettingsVoice, locales.Messages.SettingsVoice, []string{"alloy", "nova", "tts"}},
 	{"voice.language", SettingsVoice, locales.Messages.VoiceLanguage, []string{"speech", "language"}},
 	{"voice.assistant-provider", SettingsVoice, locales.Messages.VoiceAssistantProvider, []string{"voice", "provider"}},
 
 	{"auto-review.model", SettingsModels, locales.Messages.AutoReviewModel, []string{"auto review", "reviewer", "permission", "auto mode"}},
+	{"backup-models.add", SettingsModels, locales.Messages.BackupModelsTitle, []string{"fallback", "backup", "usage limit", "quota", "outage"}},
 	{"limits.turn-time", SettingsModels, locales.Messages.SettingsLimitsTurnTime, []string{"turn limit", "timeout", "minutes"}},
 	{"limits.turn-cost", SettingsModels, locales.Messages.SettingsLimitsTurnCost, []string{"turn limit", "cost", "budget"}},
 	{"limits.session-cost", SettingsModels, locales.Messages.SettingsLimitsSessionCost, []string{"cost", "cap", "budget"}},
 	{"limits.subagent-turns", SettingsModels, locales.Messages.SettingsLimitsChildTurns, []string{"subagent", "budget", "turns"}},
 	{"limits.subagent-tokens", SettingsModels, locales.Messages.SettingsLimitsChildTokens, []string{"subagent", "budget", "tokens"}},
 	{"limits.subagent-cost", SettingsModels, locales.Messages.SettingsLimitsChildCost, []string{"subagent", "budget", "cost"}},
+	{"limits.swarm-tasks", SettingsModels, locales.Messages.SettingsLimitsSwarmTasks, []string{"swarm", "budget", "parts"}},
+	{"limits.swarm-workers", SettingsModels, locales.Messages.SettingsLimitsSwarmWorkers, []string{"swarm", "budget", "parallel", "concurrency"}},
 	{"auto-compact.enabled", SettingsModels, locales.Messages.SettingsAutoCompact, []string{"compact", "context window"}},
 	{"auto-compact.threshold", SettingsModels, locales.Messages.SettingsAutoCompactThreshold, []string{"compact", "context", "percent"}},
 	{"auto-compact.instructions", SettingsModels, locales.Messages.SettingsAutoCompactInstructions, []string{"compact", "summary"}},
 	{"metadata.selection", SettingsModels, locales.Messages.MetadataSelection, []string{"metadata", "titles", "branch names", "commit messages"}},
 	{"metadata.model", SettingsModels, locales.Messages.MetadataModel, []string{"metadata", "model"}},
+	{"metadata.recaps", SettingsModels, locales.Messages.MetadataRecaps, []string{"recap", "summary", "idle"}},
 	{"metadata.instructions", SettingsModels, locales.Messages.MetadataInstructions, []string{"metadata", "commit messages", "conventions"}},
 
 	{"skills.bundle", SettingsProfiles, locales.Messages.SkillsBundleTitle, []string{"skills", "install"}},
@@ -228,9 +234,9 @@ var SettingsIndex = []SettingEntry{
 	{"hub.directory-sync", SettingsTunnels, locales.Messages.DirSyncTitle, []string{"hub", "sync", "source", "target"}},
 	{"push.register-device", SettingsTunnels, locales.Messages.PushTitle, []string{"push", "expo", "webhook", "token", "device"}},
 
-	{"daemon.server-id", SettingsDaemon, literalTitle("Server ID"), []string{"daemon", "id"}},
-	{"daemon.version", SettingsDaemon, literalTitle("Daemon version"), []string{"daemon", "version"}},
-	{"daemon.host-machine", SettingsDaemon, literalTitle("Host machine"), []string{"daemon", "hostname", "os"}},
+	{"daemon.server-id", SettingsDaemon, locales.Messages.DaemonServerId, []string{"daemon", "id"}},
+	{"daemon.version", SettingsDaemon, locales.Messages.DaemonVersionLabel, []string{"daemon", "version"}},
+	{"daemon.host-machine", SettingsDaemon, locales.Messages.DaemonHostMachine, []string{"daemon", "hostname", "os"}},
 	{"daemon.status", SettingsDaemon, locales.Messages.DaemonStatus, []string{"daemon", "restart", "stop", "pid"}},
 	{"daemon.cluster", SettingsDaemon, locales.Messages.ClusterUpdates, []string{"daemon", "cluster", "update", "drain", "roll back", "version"}},
 	{"daemon.cli", SettingsDaemon, locales.Messages.CliToolTitle, []string{"cli", "command line", "install"}},

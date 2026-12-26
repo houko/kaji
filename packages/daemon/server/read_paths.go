@@ -69,7 +69,7 @@ var readPathScopes = scopesByRequest(map[readPathScope][]string{
 		protocol.MsgCanvasWatchReq, protocol.MsgCanvasUnwatchReq, protocol.MsgSessionReadReq, protocol.MsgSessionActivityReq, protocol.MsgSessionBriefReq, protocol.MsgAgentWorkerReq, protocol.MsgBackgroundWorkListReq, protocol.MsgProviderSubagentsListReq, protocol.MsgProviderSubagentTimelineReq, protocol.MsgSessionLockListReq,
 		protocol.MsgSessionMoveEstimateReq, protocol.MsgSessionMoveListReq, protocol.MsgSessionImportPreflightReq, protocol.MsgMirrorListReq, protocol.MsgWorkspaceMirrorPackageReq, protocol.MsgWorkspaceMirrorUnsubscribeReq,
 		// Projects, workspaces, reviews and boards
-		protocol.MsgProjectListReq, protocol.MsgProjectIconReq, protocol.MsgProjectSuggestReq, protocol.MsgFetchWorkspacesReq, protocol.MsgWorkspaceEnvGetReq, protocol.MsgSecretListReq, protocol.MsgLabelListReq, protocol.MsgDirectoryChangesReq,
+		protocol.MsgProjectListReq, protocol.MsgProjectIconReq, protocol.MsgProjectSuggestReq, protocol.MsgFetchWorkspacesReq, protocol.MsgWorkspaceEnvGetReq, protocol.MsgSecretListReq, protocol.MsgMcpServerListReq, protocol.MsgLabelListReq, protocol.MsgDirectoryChangesReq,
 		protocol.MsgWorkspaceSetupStatusReq, protocol.MsgWorkspaceRecoveryInspectReq, protocol.MsgWorkspaceArchiveInspectReq, protocol.MsgWorkspaceCleanupPreviewReq, protocol.MsgWorkspaceCleanupReportReq, protocol.MsgWorkspaceSpaceScanReq,
 		protocol.MsgReviewNoteListReq, protocol.MsgReviewListReq, protocol.MsgReviewChecksReq, protocol.MsgPromptListReq, protocol.MsgPromptRenderReq, protocol.MsgBoardListReq, protocol.MsgBoardCardListReq,
 		protocol.MsgCheckoutDiffUnsubscribeReq, protocol.MsgFileUnsubscribeReq, protocol.MsgScriptRunningReq, protocol.MsgTerminalListReq, protocol.MsgTerminalAttachReq, protocol.MsgTerminalCaptureReq, protocol.MsgTerminalFocusReq,
@@ -79,8 +79,8 @@ var readPathScopes = scopesByRequest(map[readPathScope][]string{
 		protocol.MsgBotImportScanReq, protocol.MsgBotListReq, protocol.MsgBotGetReq, protocol.MsgBotTemplatesReq, protocol.MsgBotMemoryGetReq, protocol.MsgBotItemListReq, protocol.MsgBotLookAroundReq, protocol.MsgBotSuggestionListReq,
 		protocol.MsgBotGroupListReq, protocol.MsgBotGroupMessagesReq, protocol.MsgBotGroupMemoryGetReq, protocol.MsgBotConnectorListReq, protocol.MsgStudioOperationsReq, protocol.MsgStudioReportsReq, protocol.MsgStudioStaffReq,
 		// Host, providers and connections
-		protocol.MsgDaemonStatusReq, protocol.MsgDaemonConfigGetReq, protocol.MsgDiagnosticsReq, protocol.MsgDaemonLogsReq, protocol.MsgDaemonBusyReq, protocol.MsgClusterStatusReq, protocol.MsgHostLoadReq, protocol.MsgPlacementStatusReq, protocol.MsgMachineStatusReq, protocol.MsgResourcesSnapshotReq, protocol.MsgRemoteDesktopStatusReq, protocol.MsgKeepAwakeGetReq,
-		protocol.MsgProfileListReq, protocol.MsgAgentSkillsStatusReq, protocol.MsgSessionPreferencesGetReq, protocol.MsgProvidersListReq, protocol.MsgProviderCheckUpdatesReq, protocol.MsgProviderRefreshReq, protocol.MsgProviderDiagnosticReq, protocol.MsgProviderUpdateCheckReq, protocol.MsgACPCatalogListReq, protocol.MsgUsageSnapshotReq,
+		protocol.MsgDaemonStatusReq, protocol.MsgDaemonConfigGetReq, protocol.MsgDiagnosticsReq, protocol.MsgDaemonLogsReq, protocol.MsgDaemonBusyReq, protocol.MsgClusterStatusReq, protocol.MsgHostLoadReq, protocol.MsgPlacementStatusReq, protocol.MsgCloudStatusReq, protocol.MsgCloudActivityReq, protocol.MsgControlWatchReq, protocol.MsgControlStatusReq, protocol.MsgControlDigestReq, protocol.MsgMachineStatusReq, protocol.MsgResourcesSnapshotReq, protocol.MsgRemoteDesktopStatusReq, protocol.MsgKeepAwakeGetReq,
+		protocol.MsgProfileListReq, protocol.MsgAgentSkillsStatusReq, protocol.MsgSessionPreferencesGetReq, protocol.MsgProvidersListReq, protocol.MsgProviderCheckUpdatesReq, protocol.MsgProviderRefreshReq, protocol.MsgProviderDiagnosticReq, protocol.MsgProviderUpdateCheckReq, protocol.MsgACPCatalogListReq, protocol.MsgUsageSnapshotReq, protocol.MsgUsageHistoryReq,
 		protocol.MsgTunnelStatusReq, protocol.MsgTunnelProvidersReq, protocol.MsgTunnelExposuresReq, protocol.MsgHubHostsReq, protocol.MsgPushRegisterReq, protocol.MsgPushUnregisterReq, protocol.MsgPushListReq, protocol.MsgPushTestReq, protocol.MsgSpeechStatusReq, protocol.MsgSpeechLocalModelsListReq,
 		protocol.MsgKilnStatusReq, protocol.MsgGoogleWorkStatusReq, protocol.MsgGoogleWorkRecentReq, protocol.MsgGoogleWorkMailReviewReq,
 		protocol.MsgUnsubscribeReq, protocol.MsgSessionEventsSetSubscriptionReq, protocol.MsgClientHeartbeat,
@@ -138,7 +138,7 @@ func (d *Daemon) resolveRootRealPath(dir string) (string, bool) {
 	if d.rootRealCache == nil || len(d.rootRealCache) >= rootRealCacheMaxSize {
 		d.rootRealCache = make(map[string]cachedRealPath, 64)
 	}
-	d.rootRealCache[dir] = cachedRealPath{real: real, ok: ok, expiresAt: now.Add(rootRealCacheTTL)}
+	d.rootRealCache[strings.Clone(dir)] = cachedRealPath{real: real, ok: ok, expiresAt: now.Add(rootRealCacheTTL)}
 	d.rootRealMu.Unlock()
 	return real, ok
 }
@@ -431,10 +431,42 @@ func (d *Daemon) checkReadableInWorkspaces(dir string, rels []string, workspaces
 	return true
 }
 
+// checkReadableInActiveDir is the zero-clone fast path when dir exactly matches an active registered
+// workspace directory and every rel is either empty or a plain single-component non-symlink entry inside it.
+func (d *Daemon) checkReadableInActiveDir(dir string, rels []string) (bool, error) {
+	exact, err := d.store.IsActiveWorkspaceDir(dir)
+	if err != nil || !exact {
+		return false, err
+	}
+	realDir, ok := d.resolveRootRealPath(dir)
+	if !ok {
+		return false, nil
+	}
+	for _, rel := range rels {
+		if rel == "" {
+			continue
+		}
+		if strings.ContainsAny(rel, `/\`) || rel == "." || rel == ".." {
+			return false, nil
+		}
+		candidate := realDir + string(filepath.Separator) + rel
+		info, lerr := os.Lstat(candidate)
+		if lerr != nil || info.Mode()&os.ModeSymlink != 0 {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // checkReadable requires dir, and each of rels inside it, to lie in a registered workspace or project, or in another checkout of the same repository, once symbolic links are resolved.
 func (d *Daemon) checkReadable(ctx context.Context, dir string, rels ...string) error {
 	if !plainAbsPath(dir) {
 		return errReadOutside
+	}
+	if ok, err := d.checkReadableInActiveDir(dir, rels); err != nil {
+		return err
+	} else if ok {
+		return nil
 	}
 	workspaces, err := d.store.ListWorkspaces(false)
 	if err != nil {

@@ -449,20 +449,51 @@ func (c *requestCard) permission() []core.Node {
 	if c.Place != InThread {
 		return append(out, c.answers(row))
 	}
-	// Always counts for every later use of the tool and not for this command alone, so it names the tool.
-	sure := core.NewSignal(cx, false)
 	return append(out, c.answers(core.View{Style: core.Style{Gap: 2, Margin: core.Edges{Bottom: -10}}, Children: []core.Node{
 		row,
-		core.Show{When: func() bool { return !cut() && p.ToolName != "" }, Then: func(cx *core.Scope) core.Node {
-			return core.Group{
-				Button{TestID: c.TestID + "-always", Kind: Plain, Text: func() string { return locales.PhoneAlwaysAllow(cx, p.ToolName) }, Disabled: c.off, OnPress: c.guarded(func() { sure.Set(true) })},
-				ui.AlertDialog{TestID: c.TestID + "-always-confirm", Open: sure.Get, OnOpenChange: func(v bool, _ base.Reason) { sure.Set(v) }, TitleFunc: func() string { return locales.PhoneAlwaysAllowAsk(cx, p.ToolName) }, DescriptionFunc: func() string { return locales.PhoneAlwaysAllowScope(cx, p.ToolName) }, Actions: []ui.AlertAction{
-					{TestID: c.TestID + "-always-cancel", Role: core.AlertCancel, Variant: ui.ButtonOutline, TextFunc: func() string { return locales.ActionCancel(cx) }},
-					{TestID: c.TestID + "-always-yes", Variant: ui.ButtonPrimary, TextFunc: func() string { return locales.PermissionAllowAlways(cx) }, OnPress: func() { decide(locales.PhoneAlwaysAllowed(cx), true, protocol.PermissionAllowAlways) }},
-				}},
+		core.Show{When: func() bool { return !cut() }, Then: func(cx *core.Scope) core.Node {
+			allow := func(answer func() bool) func() {
+				return func() { c.answer(locales.PhoneAlwaysAllowed(cx), true, answer) }
 			}
+			return core.Group(c.always(cx, allow))
 		}},
 	}}))
+}
+
+// always are the buttons that allow a request for the rest of the session. Each names what it covers from then on, and asks again before it does: the command, when the request says what that is, and the whole tool, whatever it runs. An agent that puts the command into the tool's name has no tool to allow beside its command.
+func (c *requestCard) always(cx *core.Scope, allow func(func() bool) func()) []core.Node {
+	p, card := c.Request.Card.Permission, c.Request.Card
+	button := func(id string, text, title, scope func() string, answer func() bool) core.Node {
+		sure := core.NewSignal(cx, false)
+		return core.Group{
+			Button{TestID: id, Kind: Plain, Text: text, Disabled: c.off, OnPress: c.guarded(func() { sure.Set(true) })},
+			ui.AlertDialog{TestID: id + "-confirm", Open: sure.Get, OnOpenChange: func(v bool, _ base.Reason) { sure.Set(v) }, TitleFunc: title, DescriptionFunc: scope, Actions: []ui.AlertAction{
+				{TestID: id + "-cancel", Role: core.AlertCancel, Variant: ui.ButtonOutline, TextFunc: func() string { return locales.ActionCancel(cx) }},
+				{TestID: id + "-yes", Variant: ui.ButtonPrimary, TextFunc: func() string { return locales.PermissionAllowAlways(cx) }, OnPress: allow(answer)},
+			}},
+		}
+	}
+	tool := func() bool { return c.App.DecidePermission(card, protocol.PermissionAllowAlways, "") }
+	ask := func() string { return locales.PhoneAlwaysAllowAsk(cx, p.ToolName) }
+	scope := func() string { return locales.PhoneAlwaysAllowScope(cx, p.ToolName) }
+	if len(p.AlwaysRules) == 0 {
+		if p.ToolName == "" {
+			return nil
+		}
+		return []core.Node{button(c.TestID+"-always", func() string { return locales.PhoneAlwaysAllow(cx, p.ToolName) }, ask, scope, tool)}
+	}
+	command := protocol.PermissionRulesText(p.AlwaysRules)
+	only := func() bool { return c.App.AlwaysAllowCard(card) }
+	var out []core.Node
+	if p.AlwaysRules[0].Exact {
+		out = append(out, button(c.TestID+"-always", func() string { return locales.PermissionAllowAlwaysExact(cx) }, func() string { return locales.PhoneAlwaysAllowExactAsk(cx) }, func() string { return locales.PhoneAlwaysAllowExactScope(cx) }, only))
+	} else {
+		out = append(out, button(c.TestID+"-always", func() string { return locales.PermissionAllowAlwaysCommand(cx, command) }, func() string { return locales.PhoneAlwaysAllowAsk(cx, command) }, func() string { return locales.PhoneAlwaysAllowCommandScope(cx, command) }, only))
+	}
+	if p.ToolName != "" && !strings.Contains(p.ToolName, " ") {
+		out = append(out, button(c.TestID+"-always-tool", func() string { return locales.PermissionAllowAlwaysAny(cx, p.ToolName) }, ask, scope, tool))
+	}
+	return out
 }
 
 // plan asks to approve a plan. In the conversation what is written goes back with it, or along with the approval.
@@ -528,7 +559,7 @@ func (c *requestCard) pick(q protocol.SessionQuestionRequest, label string) {
 	})
 }
 
-// question asks one or more questions. One choice of a single question answers at once; a form or a free answer has a send button, which only the conversation has room for.
+// question asks one or more questions. One choice of a single question answers at once; a form or an answer in the user's own words has a send button, which only the conversation has room for.
 func (c *requestCard) question() []core.Node {
 	cx, colors := c.cx, c.colors
 	q := c.Request.Card.DraftQuestion()
@@ -563,9 +594,27 @@ func (c *requestCard) question() []core.Node {
 	}
 
 	var asked, form []core.Node
-	free := len(q.Questions) == 0
+	var open []int
 	for i, item := range q.Questions {
-		free = free || len(item.Options) == 0
+		if len(item.Options) == 0 {
+			open = append(open, i)
+		}
+	}
+	typed := func(i int) string { return c.App.QuestionAnswerOf(q).Picked[state.QuestionAnswerKey(q.Questions[i])] }
+	notes := func() string { return c.App.QuestionAnswerOf(q).Notes }
+	// What has no options needs words.
+	missing := func() bool {
+		return len(q.Questions) == 0 && strings.TrimSpace(notes()) == "" || slices.ContainsFunc(open, func(i int) bool { return strings.TrimSpace(typed(i)) == "" })
+	}
+	send := c.guarded(func() {
+		if !core.Untracked(cx, missing) {
+			c.answer(locales.PhoneAnswered(cx), false, func() bool { return c.App.ApproveCard(c.Request.Card, false) })
+		}
+	})
+	field := func(id string, value func() string, write func(string), send func()) core.Node {
+		return Field{TestID: c.TestID + id, Value: value, OnChange: write, OnSubmit: send, Multiline: true, Disabled: c.off, Placeholder: func() string { return locales.StudioControlReplyPlaceholder(cx) }}
+	}
+	for i, item := range q.Questions {
 		if len(q.Questions) == 1 {
 			// The question stays readable while its answer shows.
 			asked = append(asked, title(item, 0))
@@ -573,6 +622,9 @@ func (c *requestCard) question() []core.Node {
 			form = append(form, title(item, 0))
 		}
 		if len(item.Options) == 0 {
+			if len(q.Questions) > 1 {
+				form = append(form, field(fmt.Sprintf("-reply-input-%d", i), func() string { return typed(i) }, func(v string) { c.App.SetQuestionAnswer(q, i, v) }, send))
+			}
 			continue
 		}
 		key := state.QuestionAnswerKey(item)
@@ -594,25 +646,33 @@ func (c *requestCard) question() []core.Node {
 	if len(q.Questions) == 0 && q.Title != "" {
 		asked = append(asked, Label(func() string { return q.Title }, TypeTask, colors.Text, 0))
 	}
-	if options == nil {
-		reply := func() string { return c.App.QuestionAnswerOf(q).Notes }
-		write := func(v string) { c.App.SetQuestionNotes(q, v) }
-		if len(q.Questions) == 1 && free && !q.Questions[0].MultiSelect {
-			// A free answer goes under its question's own key, which every provider reads.
-			key := state.QuestionAnswerKey(q.Questions[0])
-			reply = func() string { return c.App.QuestionAnswerOf(q).Picked[key] }
-			write = func(v string) { c.App.PickQuestionOption(q, 0, v) }
-		}
-		empty := func() bool { return free && strings.TrimSpace(reply()) == "" }
-		send := c.guarded(func() {
-			if !core.Untracked(cx, empty) {
-				c.answer(locales.PhoneAnswered(cx), false, func() bool { return c.App.ApproveCard(c.Request.Card, false) })
+	label := func() string { return locales.StudioControlReply(cx) }
+	reply := func(value func() string, write func(string), off func() bool, send func()) core.Node {
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 8}, Children: []core.Node{
+			field("-reply-input", value, write, send),
+			SendButton(cx, c.TestID+"-reply-send", label, off, send),
+		}}
+	}
+	wordless := len(q.Questions) > 0 && !slices.ContainsFunc(q.Questions, func(item protocol.SessionQuestionItem) bool { return !item.OptionsOnly })
+	off := func() bool { return c.off() || missing() }
+	switch {
+	case options != nil && wordless:
+	case options != nil:
+		// None of the options may fit. The words stay apart from the pick, which starts at the first option.
+		own := core.NewSignal(cx, "")
+		words := func() string { return strings.TrimSpace(own.Get()) }
+		form = append(form, reply(own.Get, own.Set, func() bool { return c.off() || words() == "" }, c.guarded(func() {
+			if text := core.Untracked(cx, words); text != "" {
+				c.pick(q, text)
 			}
-		})
-		form = append(form, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignEnd, Gap: 8}, Children: []core.Node{
-			Field{TestID: c.TestID + "-reply-input", Value: reply, OnChange: write, OnSubmit: send, Multiline: true, Disabled: c.off, Placeholder: func() string { return locales.StudioControlReplyPlaceholder(cx) }},
-			SendButton(cx, c.TestID+"-reply-send", func() string { return locales.StudioControlReply(cx) }, func() bool { return c.off() || empty() }, send),
-		}})
+		})))
+	case wordless || len(open) > 0 && len(q.Questions) > 1:
+		// Each question has its options or its own field, and the answers go together.
+		form = append(form, buttonRow(Equal(cx, Button{TestID: c.TestID + "-reply-send", Kind: Primary, Text: label, Disabled: off, OnPress: send})))
+	case len(open) > 0:
+		form = append(form, reply(func() string { return typed(0) }, func(v string) { c.App.SetQuestionAnswer(q, 0, v) }, off, send))
+	default:
+		form = append(form, reply(notes, func(v string) { c.App.SetQuestionNotes(q, v) }, off, send))
 	}
 	return append(asked, c.answers(core.View{Style: core.Style{Gap: 10}, Children: form}))
 }

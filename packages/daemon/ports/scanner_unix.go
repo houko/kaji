@@ -179,8 +179,35 @@ func parsePortFromAddrBytes(addr []byte) int {
 }
 
 func parseLsofPorts(data []byte) []protocol.ListeningPort {
+	if len(data) == 0 {
+		return nil
+	}
+	// Estimate capacity by counting "\nn" line starts so res doesn't grow repeatedly.
+	est := bytes.Count(data, []byte("\nn"))
+	if data[0] == 'n' {
+		est++
+	}
+	if est == 0 {
+		return nil
+	}
+	res := make([]protocol.ListeningPort, 0, est)
+	// Pack Process, Address, and URL strings into one append-only byte arena.
+	arena := make([]byte, 0, est*56)
+	intern := func(b []byte) string {
+		if len(b) == 0 {
+			return ""
+		}
+		start := len(arena)
+		arena = append(arena, b...)
+		return unsafe.String(unsafe.SliceData(arena[start:]), len(b))
+	}
+	internURL := func(port int) string {
+		start := len(arena)
+		arena = append(arena, "http://127.0.0.1:"...)
+		arena = strconv.AppendInt(arena, int64(port), 10)
+		return unsafe.String(unsafe.SliceData(arena[start:]), len(arena)-start)
+	}
 	var (
-		res     []protocol.ListeningPort
 		curPID  int
 		curProc string
 	)
@@ -201,7 +228,7 @@ func parseLsofPorts(data []byte) []protocol.ListeningPort {
 			curPID = parsePositiveIntBytes(trimSpaceBytes(line[1:]))
 			curProc = ""
 		case 'c':
-			curProc = string(trimSpaceBytes(line[1:]))
+			curProc = intern(trimSpaceBytes(line[1:]))
 		case 'n':
 			addrBytes := trimSpaceBytes(line[1:])
 			port := parsePortFromAddrBytes(addrBytes)
@@ -210,8 +237,8 @@ func parseLsofPorts(data []byte) []protocol.ListeningPort {
 					Port:    port,
 					PID:     curPID,
 					Process: curProc,
-					Address: string(addrBytes),
-					URL:     "http://127.0.0.1:" + strconv.Itoa(port),
+					Address: intern(addrBytes),
+					URL:     internURL(port),
 				})
 			}
 		}

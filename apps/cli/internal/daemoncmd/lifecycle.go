@@ -121,6 +121,7 @@ func NewDaemonLifecycleCmds(bundledCLI func(home string) (string, error)) []*cob
 		newDaemonAwakeCmd(),
 		newDaemonBusyCmd(),
 		newDaemonServiceCmd(),
+		newDaemonBackupCmd(),
 	}
 }
 
@@ -228,7 +229,8 @@ func NewDaemonStatusCmd() *cobra.Command {
 				out["rpcError"] = rpcErr.Error()
 			}
 			cmdutil.PrintOutput(out, func() {
-				fmt.Printf("CLI:      %s\n", cli)
+				st, online := out["rpc"].(map[string]any)
+				fmt.Print(buildLines(cli, DaemonBuild(st), online, host != ""))
 				endpointNote := ""
 				if p, ok := out["process"].(map[string]any); ok {
 					if p["running"] == true {
@@ -246,13 +248,10 @@ func NewDaemonStatusCmd() *cobra.Command {
 				}
 				printCluster(out["rpc"])
 				fmt.Printf("Endpoint: %s%s\n", out["endpoint"], endpointNote)
-				if st, ok := out["rpc"].(map[string]any); ok {
-					fmt.Printf("RPC:      online · %s · serverId=%v · sessions=%v · terminals=%v · uptime=%vs\n", DaemonBuild(st), st["serverId"], st["sessions"], st["terminals"], st["uptimeSec"])
+				if online {
+					fmt.Printf("RPC:      online · serverId=%v · sessions=%v · terminals=%v · uptime=%vs\n", st["serverId"], st["sessions"], st["terminals"], st["uptimeSec"])
 				} else {
 					fmt.Printf("RPC:      unreachable (%v)\n", rpcErr)
-				}
-				if out["buildMismatch"] == true {
-					fmt.Println("Warning:  this CLI and the daemon are different builds")
 				}
 				if binary, ok := out["pinnedBinary"]; ok {
 					hint := ""
@@ -648,7 +647,7 @@ func newDaemonDiagnosticsCmd() *cobra.Command {
 }
 
 func newDaemonConfigCmd() *cobra.Command {
-	cmd := &cobra.Command{Use: "config", Short: "Read or edit config.yaml with dotted keys (e.g. keep_awake, providers.claude.enabled)"}
+	cmd := &cobra.Command{Use: "config", Short: "Read or edit config.yaml with dotted keys (e.g. keep_awake, swarm_max_tasks, swarm_max_workers, providers.claude.enabled)"}
 	getCmd := &cobra.Command{
 		Use:   "get [path]",
 		Short: "Print a config value, or the whole config",

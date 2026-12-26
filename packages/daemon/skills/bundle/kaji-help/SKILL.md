@@ -24,6 +24,8 @@ kaji provider ls            # installed providers and their binaries
 kaji plugin ls              # installed plugins and whether they are enabled
 kaji skill status           # bundled orchestration skills and their install state
 kaji host ls                # connected remote hosts
+kaji cloud list             # machines Kaji created in the user's cloud account
+kaji control status         # hosts and registered tasks, on a daemon that is a control center
 kaji usage                  # provider usage snapshots
 ```
 
@@ -31,7 +33,7 @@ kaji usage                  # provider usage snapshots
 
 The daemon home is `$KAJI_HOME`, `~/.kaji` by default, or the `--home` flag.
 
-- `config.yaml`: daemon settings (listen address, providers, speech, event webhook)
+- `config.yaml`: daemon settings (listen address, providers, speech, event webhook, control center)
 - `kaji.db`: SQLite store for sessions, timelines, workspaces, schedules, workflows, and plugins
 - `kaji.pid`: the running daemon's PID, listen address, and version
 - `skills.json`: the orchestration skill selection

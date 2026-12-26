@@ -4,7 +4,7 @@ A swarm splits work among parallel sessions. This page covers how many run at on
 
 ## How large a swarm is
 
-The lead gives one task per part of the work, from 2 to 200. It never chooses a number of workers: that follows from the tasks left and from what the computers can carry.
+The lead gives one task per part of the work, from 2 to 32 unless the user allows more. It never chooses a number of workers: that follows from the tasks left and from what the computers can carry, up to the limit below.
 
 | Question | Answer |
 | --- | --- |
@@ -12,8 +12,18 @@ The lead gives one task per part of the work, from 2 to 200. It never chooses a 
 | What is the load of a host? | The highest of CPU use, load average and running sessions, per core. Workers started in the last minute count on top, because load averages rise slowly. |
 | What if every host is over the cap? | No new workers. Running ones go on, so the swarm shrinks as they finish. One always runs, so work never stands still. |
 | When is it looked at again? | When a worker ends, and every 15 seconds. |
-| What is the cap? | 85% of the cores. `swarm_max_load` in the daemon's `config.yaml` changes it. The lead can also set `maxWorkers`; 64 is the most in any case, since all share one provider account. |
+| What is the cap? | 85% of the cores. `swarm_max_load` in the daemon's `config.yaml` changes it. |
+| How many run at once at most? | 8, on all hosts together, since they share one provider account. The lead can ask for fewer with `maxWorkers`. |
 | What if the work grows? | The lead calls `update_swarm` to add tasks, change `maxWorkers` or drop what has not started. |
+
+### Limits the user raises
+
+| Setting | Default | At most | What happens beyond it |
+| --- | --- | --- | --- |
+| `swarm_max_tasks` | 32 | 200 | `swarm` and `update_swarm` fail and say how the user can raise it. |
+| `swarm_max_workers` | 8 | 64 | A higher `maxWorkers` fails the same way. Other tasks wait in the queue. |
+
+They are in **Settings > Models & permissions > Limits** and in `kaji daemon config get` and `set`. A change applies to running swarms too: a higher limit starts more workers, and a lower one replaces fewer of those that finish. The tools name the limits in their descriptions and results, so the lead plans within them.
 
 The queue is stored, so a restarted daemon goes on with it. The lead gets one message when all tasks are done, queued ones included. A worker's provider process ends once the worker is done, which frees its memory for the next; a message to it starts it again.
 
@@ -34,9 +44,11 @@ With `canvas` in the call, the workers of a swarm paint one picture instead of c
 
 **Layers instead of turns.** Every stroke has a layer from 0 to 9, so a slow background painter never covers the work of a faster one, and nobody waits.
 
-**Pointers come and go with the workers.** A pointer appears with a worker's first stroke and leaves once the worker is done and everything is drawn. Colors and starting places are spread evenly for any number.
+**Pointers come and go with the workers.** A pointer appears with a worker's first stroke and leaves once the worker stops work or is deleted and everything is drawn, also when the user sends it more work after its swarm has ended. Colors and starting places are spread evenly for any number.
 
 A painter waits for its model and its pointer most of the time. It counts as a quarter of a core and 512 MB.
+
+**A still picture costs nothing.** While no pointer has anything to do, the board's clock stands still and the picture is not saved again. New strokes, a new pointer or one that leaves start it.
 
 ## From the daemon to the app
 

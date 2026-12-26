@@ -2,6 +2,7 @@ package client
 
 import (
 	"context"
+	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -162,6 +163,13 @@ func (c *Client) RemoveWorktree(ctx context.Context, repoRoot, worktreeDir strin
 func (c *Client) UsageSnapshot(ctx context.Context, refresh bool) ([]protocol.UsageSnapshot, error) {
 	var out []protocol.UsageSnapshot
 	err := c.Call(ctx, protocol.MsgUsageSnapshotReq, map[string]bool{"refresh": refresh}, &out)
+	return out, err
+}
+
+// UsageHistory returns what the daemon's sessions used in the periods that begin at starts, oldest first.
+func (c *Client) UsageHistory(ctx context.Context, starts []time.Time) (protocol.UsageHistory, error) {
+	var out protocol.UsageHistory
+	err := c.Call(ctx, protocol.MsgUsageHistoryReq, protocol.UsageHistoryRequest{Starts: starts}, &out)
 	return out, err
 }
 
@@ -353,11 +361,8 @@ func (c *Client) ExecutePluginCommand(ctx context.Context, req protocol.PluginEx
 	return out, err
 }
 
-func (c *Client) SteerSession(ctx context.Context, sessionID, text string) (protocol.SessionSnapshot, error) {
+func (c *Client) SteerSession(ctx context.Context, req protocol.SteerSessionRequest) (protocol.SessionSnapshot, error) {
 	var out protocol.SessionSnapshot
-	err := c.Call(ctx, protocol.MsgSessionSteerReq, protocol.SteerSessionRequest{
-		SessionID: sessionID,
-		Text:      text,
-	}, &out)
+	err := c.Call(ctx, protocol.MsgSessionSteerReq, req, &out)
 	return out, err
 }

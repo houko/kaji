@@ -15,7 +15,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// Composer power tools (T3 Code): Send's ▾ with the stash, the floating Quote button over a selected response, and the chips of quoted responses, review comments and session references.
+// Composer power tools (T3 Code): Send's ▾ with the stash, the floating Quote button over a selected response, and the chips of quoted responses and files, review comments and session references.
 
 // runComposerAction performs a composer keyboard action (state.ScopeComposer) in the main composer.
 func runComposerAction(app *state.AppState, id string) {
@@ -32,11 +32,13 @@ func contextAttachmentIcon(a protocol.SessionAttachment) func() *core.SVG {
 		return lucide.MessageSquareQuote
 	case protocol.AttachmentReviewComment:
 		return lucide.MessageSquareText
+	case protocol.AttachmentFileQuote:
+		return lucide.FileText
 	}
 	return lucide.TextQuote
 }
 
-// sentQuoteChip shows a quoted excerpt, side chat answer or review comment a sent prompt carried; it is not pressable, since the quote is the message's own context.
+// sentQuoteChip shows a quoted excerpt of a response or file, side chat answer or review comment a sent prompt carried; it is not pressable, since the quote is the message's own context.
 func sentQuoteChip(cx *core.Scope, att protocol.SessionAttachment) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{
@@ -111,6 +113,7 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 					}
 				},
 			},
+			sendLaterMenu(cx, app, empty, func() { open.Set(false) }),
 			motion.MenuItem{
 				TestID:   "composer-stash-prompt",
 				Icon:     lucide.Archive,
@@ -213,8 +216,8 @@ func composerStashItems(cx *core.Scope, app *state.AppState, closeMenu func()) c
 	}
 }
 
-// quoteSelectionButton floats a Quote button over the text selected in an assistant response; it cites the selection in the composer (T3 Code AssistantSelectionToolbar).
-func quoteSelectionButton(cx *core.Scope, app *state.AppState, sessionID func() string, itemFn func() protocol.TimelineRow, selection *core.Signal[core.TextSelection]) core.Node {
+// quoteSelectionButton floats a Quote button over the text selected in rendered Markdown, an assistant response or a document; quote cites the selection in the composer (T3 Code AssistantSelectionToolbar).
+func quoteSelectionButton(cx *core.Scope, selection *core.Signal[core.TextSelection], quote func(text string)) core.Node {
 	selected := func() string {
 		sel := selection.Get()
 		if strings.TrimSpace(sel.Markdown) != "" {
@@ -225,16 +228,18 @@ func quoteSelectionButton(cx *core.Scope, app *state.AppState, sessionID func() 
 	return core.Show{
 		When: func() bool { return strings.TrimSpace(selected()) != "" && selection.Get().Bounds.Size.Height > 0 },
 		Then: func(cx *core.Scope) core.Node {
+			colors := ui.ColorsOf(cx)
 			return core.View{
-				Style: core.Style{Position: core.Absolute, ZIndex: 10},
+				// The button's own fill lets the text under it through.
+				Style: core.Style{Position: core.Absolute, ZIndex: 10, CornerRadius: ui.RadiusControl},
 				StyleFunc: func() core.Style {
 					b := selection.Get().Bounds
-					// Above the selection, or below it when it starts at the top of the response.
+					// Above the selection, or below it when it starts at the top of the text.
 					top := b.Origin.Y - 32
 					if top < 0 {
 						top = b.Origin.Y + b.Size.Height + 4
 					}
-					return core.Style{Top: core.Pt(top), Left: core.Pt(b.Origin.X)}
+					return core.Style{Top: core.Pt(top), Left: core.Pt(b.Origin.X), Background: colors.Surface()}
 				},
 				Children: []core.Node{
 					motion.Action{
@@ -242,11 +247,12 @@ func quoteSelectionButton(cx *core.Scope, app *state.AppState, sessionID func() 
 						TextFunc: func() string { return locales.ComposerQuote(cx) },
 						Icon:     lucide.TextQuote,
 						Variant:  ui.ButtonSecondary,
+						Style:    core.Style{CornerRadius: ui.RadiusControl},
 						Size:     ui.SizeSmall,
 						OnPress: func() {
 							text := core.Untracked(cx, selected)
 							selection.Set(core.TextSelection{})
-							app.AttachResponseQuote(core.Untracked(cx, sessionID), itemFn().Item.ID, text)
+							quote(text)
 						},
 					},
 				},

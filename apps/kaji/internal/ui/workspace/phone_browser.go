@@ -15,12 +15,12 @@ import (
 type phoneBrowser struct {
 	*browserModel
 	colors              phone.Colors
-	menu, console       *core.Signal[bool]
+	menu                *core.Signal[bool]
 	script, instruction *core.Signal[string]
 }
 
 func phoneBrowserPage(cx *core.Scope, app *state.AppState) core.Node {
-	b := &phoneBrowser{browserModel: newBrowserModel(cx, app), colors: phone.ColorsOf(cx), menu: core.NewSignal(cx, false), console: core.NewSignal(cx, false), script: core.NewSignal(cx, ""), instruction: core.NewSignal(cx, "")}
+	b := &phoneBrowser{browserModel: newBrowserModel(cx, app), colors: phone.ColorsOf(cx), menu: core.NewSignal(cx, false), script: core.NewSignal(cx, ""), instruction: core.NewSignal(cx, "")}
 	br := app.Browser
 	cx.Effect(func() {
 		if phone.Online(app) {
@@ -150,8 +150,9 @@ func (b *phoneBrowser) picked(cx *core.Scope) core.Node {
 	}
 	return core.Show{When: func() bool { return app.BrowserDesignMode.Get() && app.BrowserPickedElement.Get() != nil }, Then: func(cx *core.Scope) core.Node {
 		send := func() {
-			app.SendDesignPickToSession(core.Untracked(cx, pick), b.instruction.GetUntracked())
-			b.instruction.Set("")
+			if app.SendDesignPickToSession(core.Untracked(cx, pick), b.instruction.GetUntracked()) {
+				b.instruction.Set("")
+			}
 		}
 		return core.View{TestID: "browser-design-card", Children: []core.Node{phoneDock(cx,
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Margin: core.Edges{Right: -12}}, Children: []core.Node{
@@ -185,7 +186,7 @@ func (b *phoneBrowser) sheets(cx *core.Scope) core.Node {
 					}, Else: func(cx *core.Scope) core.Node {
 						return row("btn-browser-design-mode", lucide.Crosshair, locales.BrowserDesignMode, b.empty, b.toggleDesignMode)
 					}},
-					row("browser-devtools-toggle", lucide.Terminal, locales.BrowserDevtoolsTitle, b.empty, func() { b.console.Set(true) }),
+					row("browser-devtools-toggle", lucide.Terminal, b.console.title, b.empty, func() { b.console.open.Set(true) }),
 					switchRow(cx, "browser-mobile-toggle", saying(cx, locales.BrowserMobileToggle), app.BrowserMobileMode.Get, app.BrowserMobileMode.Set),
 				),
 				core.Show{When: func() bool { t, ok := b.activeTab(); return ok && t.ViewportW > 0 && t.ViewportH > 0 }, Then: func(cx *core.Scope) core.Node {
@@ -196,14 +197,17 @@ func (b *phoneBrowser) sheets(cx *core.Scope) core.Node {
 				}},
 			}
 		})}},
-		phone.Sheet{TestID: "browser-devtools-drawer", Open: b.console.Get, OnClose: func() { b.console.Set(false) }, Title: saying(cx, locales.BrowserDevtoolsTitle), Children: []core.Node{phone.Pad(10,
-			core.Show{When: func() bool { return len(b.consoleLogs.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
-				return phone.MonoBox(cx, "browser-devtools-log", func() string { return strings.Join(b.consoleLogs.Get(), "\n") })
+		phone.Sheet{TestID: "browser-devtools-drawer", Open: b.console.open.Get, OnClose: func() { b.console.open.Set(false) }, Title: saying(cx, locales.BrowserDevtoolsTitle), Children: []core.Node{phone.Pad(10,
+			core.Show{When: func() bool { return len(b.console.lines()) > 0 }, Then: func(cx *core.Scope) core.Node {
+				return phone.MonoBox(cx, "browser-devtools-log", func() string { return consoleWords(b.console.lines()) })
 			}},
 			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap}, Children: []core.Node{
 				phone.TextAction(cx, "browser-devtools-dom", saying(cx, locales.BrowserInspectDom), func() { b.evalJS(browserInspectJS) }),
 				phone.TextAction(cx, "browser-devtools-links", saying(cx, locales.BrowserListLinks), func() { b.evalJS(browserLinksJS) }),
-				phone.TextAction(cx, "browser-devtools-clear", saying(cx, locales.BrowserClearLogs), func() { b.consoleLogs.Set(nil) }),
+				phone.TextAction(cx, "browser-devtools-clear", saying(cx, locales.BrowserClearLogs), b.console.clear),
+				core.Show{When: func() bool { return len(b.console.errors()) > 0 }, Then: func(cx *core.Scope) core.Node {
+					return phone.TextAction(cx, "browser-console-send", saying(cx, locales.BrowserConsoleSendErrors), func() { b.console.quote(core.Untracked(cx, b.console.errors)) })
+				}},
 			}},
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
 				phone.Field{TestID: "browser-devtools-input", Exact: true, Value: b.script.Get, OnChange: b.script.Set, OnSubmit: func() { run(b.script.GetUntracked()) }, Placeholder: func() string { return "document.title" }, Mono: true},

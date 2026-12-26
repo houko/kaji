@@ -176,10 +176,11 @@ func TestBootstrapReportsAuthFailure(t *testing.T) {
 	}
 }
 
-// versionedKaji is a kaji of version whose daemon commands keep the running version in $HOME/running. A daemon with $HOME/busy does not stop when idle is asked for, and version 0.9.1 does not start.
+// versionedKaji is a kaji of version whose daemon commands keep the running version in $HOME/running. A daemon with $HOME/busy does not stop when idle is asked for, and version 0.9.1 does not start. Unless told not to, it forwards as if the daemon had updated itself to 9.9.9.
 func versionedKaji(version string) string {
 	return `#!/bin/sh
 version=` + version + `
+case "$*" in "version --json" | "daemon start"*) [ "${KAJI_NO_FORWARD:-}" = 1 ] || version=9.9.9 ;; esac
 case "$*" in
   "version --json") echo "{\"version\":\"$version\"}" ;;
   "daemon status --json")
@@ -274,5 +275,23 @@ func TestCheckTunnelReadsWhatAnExitedSSHLeft(t *testing.T) {
 				t.Fatalf("got %v, want %s", err, c.want)
 			}
 		})
+	}
+}
+
+func TestRunSeparatesAFailedScriptFromAnUnreachableHost(t *testing.T) {
+	setupFakeSSH(t)
+	out, err := Run(t.Context(), Target{Host: "box"}, "echo hello\necho oops >&2\n")
+	if err != nil || !strings.Contains(out, "hello") || !strings.Contains(out, "oops") {
+		t.Fatalf("Run = %q, %v", out, err)
+	}
+	_, err = Run(t.Context(), Target{Host: "box"}, "echo broken\nexit 3\n")
+	var failed *ScriptError
+	if !errors.As(err, &failed) || failed.ExitCode != 3 || !strings.Contains(failed.Output, "broken") {
+		t.Fatalf("failed script: %v", err)
+	}
+	_, err = Run(t.Context(), Target{Host: "locked-box"}, "true")
+	var ssh *BootstrapError
+	if !errors.As(err, &ssh) || ssh.Code != ErrAuthFailed {
+		t.Fatalf("locked host: %v", err)
 	}
 }

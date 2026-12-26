@@ -297,6 +297,8 @@ func planConversationCut(rows []protocol.TimelineRow, cutSeq int64) conversation
 		switch r.Item.Type {
 		case protocol.TimelineProviderSwitch:
 			plan.crossesSwitch = true
+		case protocol.TimelineModelBackup:
+			plan.crossesSwitch = plan.crossesSwitch || r.Item.FromProvider != r.Item.ToProvider
 		case protocol.TimelineUserMessage:
 			if !isSteerRow(r.Item) {
 				if firstDropped < 0 {
@@ -321,7 +323,7 @@ func isSteerRow(item protocol.TimelineItem) bool {
 // isTurnContent reports rows a provider produced or received within a turn, as opposed to Kaji's own notices.
 func isTurnContent(t protocol.TimelineItemType) bool {
 	switch t {
-	case protocol.TimelineUserMessage, protocol.TimelineAssistantMessage, protocol.TimelineReasoning, protocol.TimelineToolCall, protocol.TimelineUsageResumed, protocol.TimelineGoalTurn:
+	case protocol.TimelineUserMessage, protocol.TimelineAssistantMessage, protocol.TimelineReasoning, protocol.TimelineToolCall, protocol.TimelineUsageResumed, protocol.TimelineModelBackup, protocol.TimelineGoalTurn:
 		return true
 	}
 	return false
@@ -330,7 +332,7 @@ func isTurnContent(t protocol.TimelineItemType) bool {
 // opensTurn reports whether a row is the prompt that started a turn, which carries the turn's start checkpoint when there is one.
 func opensTurn(item protocol.TimelineItem) bool {
 	switch item.Type {
-	case protocol.TimelineUserMessage, protocol.TimelineUsageResumed, protocol.TimelineGoalTurn:
+	case protocol.TimelineUserMessage, protocol.TimelineUsageResumed, protocol.TimelineModelBackup, protocol.TimelineGoalTurn:
 		return !isSteerRow(item)
 	case protocol.TimelineToolCall:
 		return strings.HasPrefix(item.CallID, sessionMessageCallPrefix) && !isSteerRow(item)
@@ -543,6 +545,7 @@ const (
 	chatHistoryResumed
 	chatHistoryContinued
 	chatHistoryCompacted
+	chatHistoryLost
 )
 
 func chatHistoryHeader(kind chatHistoryKind, sourceTitle, sourceCwd string) string {
@@ -560,6 +563,8 @@ func chatHistoryHeader(kind chatHistoryKind, sourceTitle, sourceCwd string) stri
 		lines = append(lines, "Chat history of this conversation so far. It moved here from another Kaji host together with its uncommitted code; continue where it left off.")
 	case chatHistoryCompacted:
 		lines = append(lines, "Chat history of this conversation so far. Its previous session grew too long for the context window, so this new session starts from this history; continue where it left off.")
+	case chatHistoryLost:
+		lines = append(lines, "Chat history of this conversation so far. Its previous session is no longer available, so this new session starts from this history; continue where it left off.")
 	default:
 		lines = append(lines, "Chat history of this conversation so far.")
 	}

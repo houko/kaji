@@ -168,7 +168,7 @@ const probeScript = `bin="$HOME/.kaji/bin/kaji"
 echo ` + probeUname + `
 uname -sm
 echo ` + probeVersion + `
-[ -x "$bin" ] && "$bin" version --json 2>/dev/null
+[ -x "$bin" ] && KAJI_NO_FORWARD=1 "$bin" version --json 2>/dev/null
 echo
 echo ` + probeSHA + `
 if [ -x "$bin" ]; then
@@ -471,7 +471,7 @@ func (t Target) sshArgs(remoteCommand string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	args := connectOptions("15")
+	args := t.connectOptions("15")
 	if t.SSHPort != 0 {
 		args = append(args, "-p", fmt.Sprint(t.SSHPort))
 	}

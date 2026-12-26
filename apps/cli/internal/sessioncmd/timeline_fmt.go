@@ -102,6 +102,9 @@ func appendTimelineItem(dst []byte, item *protocol.TimelineItem) []byte {
 	case protocol.TimelineProviderSwitch:
 		dst = append(dst, "[Provider] "...)
 		return append(dst, text...)
+	case protocol.TimelineModelBackup:
+		dst = append(dst, "[Backup model] "...)
+		return append(dst, text...)
 	case protocol.TimelineUsageResumed:
 		dst = append(dst, "[Usage restored] "...)
 		return append(dst, text...)
@@ -255,7 +258,7 @@ func appendToolCallDetailJSON(dst []byte, d *protocol.ToolCallDetail) []byte {
 // appendTimelineItemJSON encodes common TimelineItem values directly into dst matching json.Marshal byte-for-byte.
 // Returns (dst, false) when exotic nested fields are present so the caller falls back to encoding/json.
 func appendTimelineItemJSON(dst []byte, item *protocol.TimelineItem, stripCheckpoints bool) ([]byte, bool) {
-	if len(item.Attachments) > 0 || len(item.Todos) > 0 || item.Stall != nil || item.Limit != nil ||
+	if len(item.Attachments) > 0 || len(item.Todos) > 0 || item.Stall != nil || item.Repeat != nil || item.Limit != nil || item.Retry != nil || item.Handover != nil ||
 		(!stripCheckpoints && item.TurnDiff != nil) || item.TurnUsage != nil || len(item.PluginData) > 0 ||
 		item.Goal != nil || item.AutoReview != nil || item.Compaction != nil || item.Cancel != nil || item.Restack != nil ||
 		(item.Detail != nil && len(item.Detail.RawInput) > 0) {
@@ -297,6 +300,7 @@ func appendTimelineItemJSON(dst []byte, item *protocol.TimelineItem, stripCheckp
 		dst = append(dst, `,"visualHeight":`...)
 		dst = strconv.AppendInt(dst, int64(item.VisualHeight), 10)
 	}
+	dst = appendJSONStrField(dst, `"interrupted":`, item.Interrupted)
 	return append(dst, '}'), true
 }
 

@@ -206,9 +206,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			return
 		}
 		// The studio's orders open where the player is, also on the map.
-		if app.OpenNotificationTarget(id) && !strings.HasPrefix(id, "studio:") {
-			reveal()
-		}
+		app.OpenNotificationTarget(id, reveal)
 	})
 	// Allow once and Deny on a permission notification answer the request without bringing the app to the front; every window hears the choice and the one that showed the notification answers it.
 	cx.OnNotificationAction(app.AnswerNotificationAction)
@@ -234,7 +232,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 				continue
 			}
 			if target := state.NotificationLinkTarget(u); target != "" {
-				app.OpenNotificationTarget(target)
+				app.OpenNotificationTarget(target, func() {})
 				continue
 			}
 			if strings.Contains(u, "pair") {
@@ -275,6 +273,7 @@ func (r Root) Render(cx *core.Scope) core.Node {
 			screens.RemoteControlDot(cx, app)
 		}
 		pet.Run(cx, app, reveal)
+		screens.QuickTask(cx, app)
 		desktop.NewTray(cx, desktop.TrayOptions{
 			Tooltip: locales.AppName(cx),
 			Width:   28,

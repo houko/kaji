@@ -122,6 +122,34 @@ paneScripts:
   message: 脚本
 paneRepository:
   message: "仓库"
+paneDeploy:
+  message: "部署"
+deployUnavailable:
+  message: "此工作区不能部署"
+deployLoading:
+  message: "正在读取部署目标"
+deployFileFailed:
+  message: "无法读取部署目标"
+deployChooseTarget:
+  message: "把 {app} 部署到哪里？"
+deployChangeTarget:
+  message: "选择其他目标"
+deployEmptyTitle:
+  message: "{file} 说明这个项目部署到哪里"
+deployEmptyDetail:
+  message: "它写明要运行的容器镜像和目标：Kubernetes、Fly.io、Railway，或装有 Docker 的自有服务器。密码放在“密钥”里。"
+deployConfigure:
+  message: "让会话来写"
+deployCopyExample:
+  message: "复制示例"
+deployApplied:
+  message: "变更已应用"
+deployNotApplied:
+  message: "未能完成变更"
+deployNotStopped:
+  message: "部署可能仍在进行"
+deployNotStoppedDetail:
+  message: "Kaji 的守护进程没有确认已停止。再次部署前请先查看运行状态。"
 repositoryUnavailable:
   message: "此工作区没有仓库视图"
 repositorySessionTitle:
@@ -384,6 +412,14 @@ sessionTurnStalled:
   message: "{minutes} 分钟没有进展，已停止本轮"
 sessionTurnStalledTools:
   message: "仍在运行：{tools}"
+sessionTurnRepeated:
+  message: "一直在重复同一次调用，已停止本轮"
+sessionTurnRepeatedCall:
+  message: "{tool} 以相同的输入和结果连续运行了 {calls} 次"
+turnRetrySeconds:
+  message: "暂时连不上模型，{seconds} 秒后重试（第 {attempt}/{limit} 次）"
+turnRetryMinutes:
+  message: "暂时连不上模型，{minutes} 分钟后重试（第 {attempt}/{limit} 次）"
 turnLimitTimeNotice:
   message: "单轮时长上限：还剩 {left} 分钟（共 {limit} 分钟）"
 turnLimitCostNotice:
@@ -424,6 +460,12 @@ sessionNoMessagesHint:
   message: 描述任务、使用 @ 引用文件或输入斜杠命令。
 composerPlaceholder:
   message: 让会话在这个工作区中执行任务...
+composerQueues:
+  message: "{enter} 排队，本回合结束后发送"
+composerQueuesOrSteers:
+  message: "{enter} 排队，{steer} 引导进行中的回合"
+composerSteers:
+  message: "{steer} 引导进行中的回合"
 composerProvider:
   message: 提供商
 composerModel:
@@ -452,6 +494,18 @@ permissionAllowOnce:
   message: 仅允许一次
 permissionAllowAlways:
   message: 始终允许
+permissionAllowAlwaysCommand:
+  message: "始终允许 {command}"
+permissionAllowAlwaysExact:
+  message: "始终允许这条命令"
+permissionAllowAlwaysAny:
+  message: "始终允许所有 {tool}"
+permissionRuleAny:
+  message: "所有 {tool}"
+composerAllowed:
+  message: "始终允许：{what}"
+composerAllowedRevoke:
+  message: "恢复询问"
 permissionDeny:
   message: 拒绝
 attentionFocus:
@@ -854,6 +908,8 @@ settingsEnterToSend:
   message: 按 Enter 发送
 settingsEnterToSendDetail:
   message: 按回车发送消息，Shift+回车换行
+settingsEnterToSendOffDetail:
+  message: "回车换行，{key} 发送"
 settingsPrivacy:
   message: "隐私"
 settingsCrashReports:
@@ -906,6 +962,8 @@ settingsProviderCustom:
   message: 添加自定义 ACP 提供商
 settingsProviderCustomInvalid:
   message: "命令无效：{error}"
+settingsProviderPathSaved:
+  message: "已保存 {name} 的可执行文件路径"
 settingsPluginInstall:
   message: 安装插件
 settingsPluginEmpty:
@@ -1060,6 +1118,34 @@ usageNoSources:
   message: 尚未启用用量源，请在“插件”中开启用量源插件。
 usageTabQuotas:
   message: "配额"
+usageTabHistory:
+  message: "历史"
+usageHistoryTokens:
+  message: "Token"
+usageHistoryCached:
+  message: "缓存输入"
+usageHistoryOutput:
+  message: "输出"
+usageHistoryTurns:
+  message: "轮次"
+usageHistorySpend:
+  message: "费用"
+usageHistoryModels:
+  message: "模型"
+usageHistoryProjects:
+  message: "项目"
+usageHistoryDays:
+  message: "{count} 天"
+usageHistoryEmpty:
+  message: "这段时间没有结束的轮次。"
+usageHistoryNoProject:
+  message: "无项目"
+usageHistoryDefaultModel:
+  message: "默认模型"
+usageHistoryNeedsUpdate:
+  message: "更新这台主机后才能查看用量历史。"
+usageHistorySince:
+  message: "自 {date} 起记录"
 usageTabResources:
   message: "资源"
 resourcesEmpty:
@@ -1444,6 +1530,28 @@ providerInstallOutput:
   message: 安装日志输出
 lightboxTitle:
   message: 附件预览
+markupTitle:
+  message: 标注图片
+markupBox:
+  message: 方框
+markupArrow:
+  message: 箭头
+markupPen:
+  message: 画笔
+markupNote:
+  message: 编号备注
+markupUndo:
+  message: 撤销
+markupRedo:
+  message: 重做
+markupNoteText:
+  message: "备注 {number}"
+markupNoteRemove:
+  message: "删除备注 {number}"
+markupSave:
+  message: 加入消息
+markupUnreadable:
+  message: 无法打开这张图片。
 browserDevtoolsTitle:
   message: 开发者控制台
 browserInspectDom:
@@ -1454,6 +1562,16 @@ browserClearLogs:
   message: 清空
 browserEvalBtn:
   message: 执行
+browserConsoleOf:
+  message: "{page} 的控制台"
+browserConsoleAdded:
+  message: "已添加到消息"
+browserConsoleErrors:
+  message: "{count, plural, other {控制台，页面有 # 个错误}}"
+browserConsoleQuote:
+  message: "添加到消息"
+browserConsoleSendErrors:
+  message: "将错误添加到消息"
 browserDevtoolsHint:
   message: 在当前 WebView 中执行 JavaScript 表达式，或点击「检视 DOM」。
 dirSyncTitle:
@@ -1568,6 +1686,8 @@ compactionCanceled:
   message: 已取消压缩
 compactionHandoff:
   message: 已用对话记录开始新会话
+compactionSessionLost:
+  message: 智能体那边已没有这段对话的记录。
 compactUnsupportedTitle:
   message: 此提供方不支持原生压缩
 compactUnsupportedMessage:
@@ -2319,6 +2439,14 @@ cleanupKeepUnpushed:
   message: 有未推送的提交
 cleanupKeepLocalFiles:
   message: 有主检出目录中没有的本地文件
+cleanupKeepNestedRepository:
+  message: "其中另一个仓库有未保存的工作"
+cleanupKeepNestedRepositoryAt:
+  message: "另一个仓库有未保存的工作：{paths}"
+cleanupKeepNestedUnreadable:
+  message: "另一个仓库无法用 Git 读取：{paths}"
+cleanupKeepNestedUnknown:
+  message: "未能查完其中是否有其他仓库"
 cleanupKeepGitUnknown:
   message: Git 状态未知
 cleanupKeepAlreadyArchived:
@@ -2493,6 +2621,38 @@ wsEnvValPlaceholder:
   message: 变量值
 wsEnvSyncDisk:
   message: 同步写入 .env 文件
+mcpTitle:
+  message: "MCP 服务器"
+mcpSubtitle:
+  message: "无论使用哪个智能体，所有会话从下一轮起都能使用这些服务器的工具。$'{NAME}' 会替换为同名密钥。"
+mcpProjectSubtitle:
+  message: "供本项目的会话使用。它会替换设置中的同名服务器；关闭后，同名服务器也会关闭。"
+mcpEmpty:
+  message: "没有 MCP 服务器"
+mcpAdd:
+  message: "添加 MCP 服务器"
+mcpEdit:
+  message: "编辑 MCP 服务器"
+mcpName:
+  message: "名称"
+mcpTarget:
+  message: "命令或 URL"
+mcpVariables:
+  message: "环境变量，每行一个"
+mcpHeaders:
+  message: "请求头，每行一个"
+mcpNameHint:
+  message: "仅限字母、数字、- 和 _，kaji 已被占用"
+mcpTargetHint:
+  message: "请输入命令，或以 http://、https:// 开头的 URL"
+mcpValuesHint:
+  message: "每行都需要名称和值"
+mcpTest:
+  message: "测试"
+mcpTesting:
+  message: "正在测试…"
+mcpWorks:
+  message: "可用，{count} 个工具"
 secretsTitle:
   message: 密钥
 secretsSubtitle:
@@ -2887,6 +3047,8 @@ notifyTitleTerminalNeedsInput:
   message: 终端等待输入
 notifyTerminalNeedsInputDetail:
   message: 当终端中的智能体等待输入时
+notifyTargetNotFound:
+  message: "在 {host} 上找不到"
 notifyTitleTerminalFinished:
   message: 终端命令完成
 notifyTerminalFinishedDetail:
@@ -3069,6 +3231,12 @@ subagentDetachTitle:
   message: "分离子智能体？"
 subagentDetachMessage:
   message: "{title} 将离开此列表，作为独立会话继续运行。"
+sessionFolder:
+  message: "此会话正在 {folder} 中工作"
+sessionFolderGo:
+  message: "前往工作区"
+sessionFolderOpen:
+  message: "作为工作区打开"
 subagentParent:
   message: "父会话"
 subagentStatusRunning:
@@ -3087,6 +3255,10 @@ subagentStatusAwaitingApproval:
   message: "等待审批"
 subagentTranscriptEmpty:
   message: "暂无活动"
+toolStatusWaiting:
+  message: 等待中
+toolStatusFailedExit:
+  message: "失败，退出码 {code}"
 toolOpenSubagent:
   message: "打开子智能体记录"
 sideChatTitle:
@@ -3572,7 +3744,7 @@ metadataPRBodyPlaceholder:
 metadataTitle:
   message: "元数据生成"
 metadataDescription:
-  message: "用于生成工作区标题、分支名、提交说明和 Pull Request 草稿的模型与指令"
+  message: "用于生成工作区标题、分支名、提交说明、Pull Request 草稿和概要的模型与指令"
 metadataSelection:
   message: "模型选择"
 metadataAutomatic:
@@ -3589,6 +3761,12 @@ metadataModelHint:
   message: "只使用这个模型。失败时 Kaji 不会改用其他模型"
 metadataModelPlaceholder:
   message: "选择模型"
+metadataRecaps:
+  message: "返回时显示概要"
+metadataRecapsHint:
+  message: "打开已安静五分钟以上的会话时，用一两句话说明进展到哪里"
+sessionRecap:
+  message: "概要"
 metadataInstructions:
   message: "指令"
 metadataInstructionsHint:
@@ -3609,6 +3787,14 @@ autoReviewModelInherit:
   message: "自动"
 autoReviewSaveError:
   message: "无法更新自动审查设置"
+backupModelsTitle:
+  message: "备用模型"
+backupModelsHint:
+  message: "模型因额度用完、登录被拒或服务持续中断而停下时，由这里第一个可用的模型接着完成这一轮。换到其他代理的模型时，会把聊天记录交给它。"
+backupModelsAdd:
+  message: "添加模型"
+modelHandover:
+  message: "{from} 已停止，由 {to} 继续。"
 settingsLimitsTitle:
   message: 上限
 settingsLimitsFooter:
@@ -3633,6 +3819,18 @@ settingsLimitsChildTokens:
   message: 子代理 token 预算
 settingsLimitsChildCost:
   message: 子代理费用预算
+settingsLimitsSwarmTasks:
+  message: "蜂群任务数"
+settingsLimitsSwarmTasksDetail:
+  message: "代理用蜂群最多可以把工作拆成多少份。代理无法自行提高此上限。"
+settingsLimitsSwarmWorkers:
+  message: "蜂群同时运行数"
+settingsLimitsSwarmWorkersDetail:
+  message: "一个蜂群最多同时运行多少个工作者，所有电脑合计。它们共用同一个提供方账号。"
+settingsLimitsSwarmTaskCount:
+  message: "{count, plural, other {# 个任务}}"
+settingsLimitsSwarmWorkerCount:
+  message: "{count, plural, other {# 个工作者}}"
 settingsLimitsOff:
   message: 关闭
 settingsLimitsMinutes:
@@ -3667,6 +3865,8 @@ editorRevealInFiles:
   message: 在文件中显示
 editorBinaryFile:
   message: 这是二进制文件，无法显示。
+editorTableEmpty:
+  message: 这个文件是空的。
 editorWebPreviewUnavailable:
   message: 此设备不支持网页预览。
 editorOfflineCopy:
@@ -3689,6 +3889,16 @@ explorerFilterFiles:
   message: 筛选文件...
 explorerNoMatches:
   message: 没有匹配的文件
+explorerGitAdded:
+  message: 已新增
+explorerGitModified:
+  message: 已修改
+explorerGitDeleted:
+  message: 已删除
+explorerGitRenamed:
+  message: 已重命名
+explorerGitUntracked:
+  message: 未跟踪
 terminalAttentionFinished:
   message: 终端已完成
 terminalAttentionNeedsInput:
@@ -3954,7 +4164,7 @@ daemonManageBuiltInDetail:
 daemonQuitGuard:
   message: "会话运行时确认退出"
 daemonQuitGuardDetail:
-  message: "退出会停止运行中的会话时需再按一次"
+  message: "退出会停止运行中的会话或部署时需再按一次"
 daemonKeepAwake:
   message: "保持电脑唤醒"
 daemonKeepAwakeOff:
@@ -3987,6 +4197,8 @@ daemonBusyOAuthFlows:
   message: "{count} 个 OAuth 授权流程"
 daemonBusyGitCommands:
   message: "{count} 个 Git 命令"
+daemonBusyDeploys:
+  message: "{count} 个部署"
 daemonBusySeparator:
   message: "、"
 daemonBusyScheduleItem:
@@ -4037,6 +4249,8 @@ daemonUpdateConfirmStops:
   message: "立即重启会停止以下工作："
 quitGuardSessionsRunning:
   message: "{count} 个会话正在运行"
+quitGuardDeploysRunning:
+  message: "{count} 个部署正在进行"
 quitGuardPressAgain:
   message: "再按一次 {key} 退出"
 quitGuardKeepDaemon:
@@ -4209,6 +4423,14 @@ hostHidePassword:
   message: "隐藏密码"
 hostSSHConfigHost:
   message: "SSH 配置主机"
+hostSSHAdvanced:
+  message: "高级"
+hostSSHPasswordRefused:
+  message: "守护进程密码缺失或不正确"
+hostSSHInstallKey:
+  message: "或者把你的公钥装到主机上："
+hostSSHNoPublicKey:
+  message: "这台电脑的 ~/.ssh 里没有公钥，先生成一个："
 hostSetupInstall:
   message: "安装 / 启动 Kaji"
 hostSetupRunning:
@@ -4489,6 +4711,14 @@ shareFilesUnsupported:
   message: 此版本的 Kaji 无法接收分享的文件
 composerAttachmentTooLarge:
   message: "{name} 超过 {limit}"
+composerAttachmentUploading:
+  message: 附件还在上传，完成后再发送
+composerAttachmentMissing:
+  message: "{name} 未能添加。请先重试或移除它。"
+composerAttachmentRetry:
+  message: "重试"
+composerAttachmentFailed:
+  message: "{name} 未能添加：{error}"
 composerStash:
   message: 暂存提示词
 composerStashFull:
@@ -4531,6 +4761,8 @@ composerPasteAttached:
   message: "大段粘贴已作为 {name} 附加"
 composerQuote:
   message: 引用
+composerQuoteAdded:
+  message: "已将 {location} 添加到消息"
 composerQuoteClipped:
   message: "引用已截短至 {limit} 个字符"
 composerReferenceSession:
@@ -4655,6 +4887,14 @@ shortcutScopeReview:
   message: 审阅
 shortcutScopeDispatch:
   message: 派发栏
+quickTask:
+  message: "快速任务"
+shortcutScopeSystem:
+  message: "在任何应用中"
+shortcutSystemTaken:
+  message: "{key} 已被其他应用占用"
+shortcutSystemUnsupported:
+  message: "这台电脑无法在任何应用中使用 {key}"
 shortcutListDown:
   message: "下一行"
 shortcutListUp:
@@ -4701,8 +4941,14 @@ toolGroupSearches:
   message: "搜索了 {count} 次"
 toolGroupOtherTools:
   message: "使用了 {count} 个其他工具"
+toolGroupFailed:
+  message: "{count} 个失败"
 toolGroupAnd:
   message: 并
+turnStoppedAfter:
+  message: "在 {time} 时停止"
+turnCutByExit:
+  message: "Kaji 意外退出，这一轮没有做完"
 turnSummaryDetails:
   message: 查看轮次详情
 usageResetsIn:
@@ -5532,6 +5778,10 @@ rewindGitCheckpoint:
   message: "Git 检查点：{ref}"
 browserWebViewUnavailable:
   message: 当前平台不支持内置 WebView
+browserForwardDenied:
+  message: "此设备无权打开在 {host} 上运行的页面。要允许，请在 {host} 上以“{role}”权限重新配对。"
+browserForwardFailed:
+  message: "无法打开 {host} 的端口 {port}：{error}"
 voiceSTTEndpoint:
   message: STT 接口地址
 voiceTTSEndpoint:
@@ -5674,6 +5924,26 @@ chatTurnCost:
   message: "费用：{cost}"
 chatJumpToLatest:
   message: 跳到最新
+chatUnreadLine:
+  message: 以下为新内容
+messageCopied:
+  message: "已复制消息"
+messageEdit:
+  message: "编辑后重新发送"
+messageResend:
+  message: "重新发送"
+messageEditing:
+  message: "正在修改已发送的消息。发送后，对话中它之后的内容会被移除，文件保持不变。"
+messageResendTitle:
+  message: "重新发送这条消息？"
+messageResendDescription:
+  message: "对话中它之后的内容会被移除，文件保持不变。"
+messageResendRunning:
+  message: "正在进行的工作会停止。对话中这条消息之后的内容会被移除，文件保持不变。"
+messageGone:
+  message: "那条消息已不在对话中。再次发送会作为新消息发出。"
+messageBehindQueue:
+  message: "这个会话还有排队的消息，请先发送或移除它们。"
 composerViewDiff:
   message: 查看差异
 workspaceResizePanes:
@@ -5924,6 +6194,10 @@ searchScopeAll:
   message: "全部"
 searchEverywhere:
   message: "全局搜索"
+ruleProposalTitle:
+  message: "要设为此项目后续会话的规则吗？"
+ruleProposalDecline:
+  message: "不需要"
 taskRuleReview:
   message: "审阅为规则"
 taskRuleBasis:
@@ -7745,6 +8019,12 @@ phoneAlwaysAllowAsk:
   message: "始终允许 {tool}？"
 phoneAlwaysAllowScope:
   message: "此后这个会话使用 {tool} 前不再询问，无论用它执行什么。"
+phoneAlwaysAllowCommandScope:
+  message: "此后这个会话运行 {command} 前不再询问，参数不同也一样。"
+phoneAlwaysAllowExactAsk:
+  message: "始终允许这条命令？"
+phoneAlwaysAllowExactScope:
+  message: "此后这个会话运行与此完全相同的命令前不再询问，其他命令仍会询问。"
 phoneAlwaysAllowed:
   message: "已始终允许"
 phoneApproved:
@@ -8341,3 +8621,25 @@ officeCellPlaceholder:
   message: "值或 =公式"
 officeEditText:
   message: "编辑文本"
+browserReopenTab:
+  message: 重新打开关闭的浏览器标签页
+shortcutPromptPrevious:
+  message: 上一条自己发送的消息
+shortcutPromptNext:
+  message: 下一条自己发送的消息
+composerSendLater:
+  message: "稍后发送"
+trayLaterCount:
+  message: "{count} 条定时发送"
+laterCustomTitle:
+  message: "发送时间"
+laterSchedule:
+  message: "定时发送"
+laterWithdrawn:
+  message: "已撤回定时消息"
+laterWithdraw:
+  message: "撤回定时消息"
+laterNotSent:
+  message: "未能发送：{error}"
+referenceCopy:
+  message: "复制为引用"

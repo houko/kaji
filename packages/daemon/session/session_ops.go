@@ -42,7 +42,8 @@ func (m *Manager) Reload(ctx context.Context, sessionID string) (protocol.Sessio
 	// Reloading settles the failed turn, so a usage-limit continuation armed for it would later act on a session that no longer shows the limit.
 	la.snap.UsageLimit = nil
 	la.usage.settle(false)
-	la.alwaysAllow = make(map[string]bool)
+	la.snap.PermissionRules = nil
+	m.armLaterLocked(la, 0)
 	saved, err := m.store.SaveSession(la.snap)
 	if err == nil {
 		la.snap = saved

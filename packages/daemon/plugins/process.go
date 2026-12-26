@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -288,34 +289,224 @@ func (p *pluginProcess) alive() bool {
 	}
 }
 
-var pluginSendBufPool = sync.Pool{
+type pooledPluginEncoder struct {
+	buf bytes.Buffer
+	enc *json.Encoder
+}
+
+var pluginSendEncPool = sync.Pool{
 	New: func() any {
-		b := new(bytes.Buffer)
-		b.Grow(512)
-		return b
+		pe := &pooledPluginEncoder{}
+		pe.buf.Grow(512)
+		pe.enc = json.NewEncoder(&pe.buf)
+		pe.enc.SetEscapeHTML(false)
+		return pe
 	},
 }
 
+func (pe *pooledPluginEncoder) writeJSONStringFallback(s string) error {
+	if err := pe.enc.Encode(s); err != nil {
+		return err
+	}
+	b := pe.buf.Bytes()
+	if len(b) > 0 && b[len(b)-1] == '\n' {
+		pe.buf.Truncate(len(b) - 1)
+	}
+	return nil
+}
+
+func (pe *pooledPluginEncoder) writeJSONStringSafe(s string) error {
+	baseLen := pe.buf.Len()
+	const hexDigits = "0123456789abcdef"
+	pe.buf.WriteByte('"')
+	mark := 0
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 0x20 && c < 0x80 && c != '"' && c != '\\' {
+			continue
+		}
+		if c >= 0x80 {
+			pe.buf.Truncate(baseLen)
+			return pe.writeJSONStringFallback(s)
+		}
+		if mark < i {
+			pe.buf.WriteString(s[mark:i])
+		}
+		switch c {
+		case '"':
+			pe.buf.WriteString(`\"`)
+		case '\\':
+			pe.buf.WriteString(`\\`)
+		case '\n':
+			pe.buf.WriteString(`\n`)
+		case '\r':
+			pe.buf.WriteString(`\r`)
+		case '\t':
+			pe.buf.WriteString(`\t`)
+		case '\b':
+			pe.buf.WriteString(`\b`)
+		case '\f':
+			pe.buf.WriteString(`\f`)
+		default:
+			var esc [6]byte
+			esc[0] = '\\'
+			esc[1] = 'u'
+			esc[2] = '0'
+			esc[3] = '0'
+			esc[4] = hexDigits[c>>4]
+			esc[5] = hexDigits[c&0x0f]
+			pe.buf.Write(esc[:])
+		}
+		mark = i + 1
+	}
+	if mark < len(s) {
+		pe.buf.WriteString(s[mark:])
+	}
+	pe.buf.WriteByte('"')
+	return nil
+}
+
+func (pe *pooledPluginEncoder) writeAnyValue(v any) error {
+	switch tv := v.(type) {
+	case nil:
+		pe.buf.WriteString("null")
+		return nil
+	case string:
+		return pe.writeJSONStringSafe(tv)
+	case bool:
+		if tv {
+			pe.buf.WriteString("true")
+		} else {
+			pe.buf.WriteString("false")
+		}
+		return nil
+	case int:
+		var nb [24]byte
+		pe.buf.Write(strconv.AppendInt(nb[:0], int64(tv), 10))
+		return nil
+	case int64:
+		var nb [24]byte
+		pe.buf.Write(strconv.AppendInt(nb[:0], tv, 10))
+		return nil
+	case uint64:
+		var nb [24]byte
+		pe.buf.Write(strconv.AppendUint(nb[:0], tv, 10))
+		return nil
+	case json.RawMessage:
+		if len(tv) == 0 {
+			pe.buf.WriteString("null")
+		} else {
+			pe.buf.Write(tv)
+		}
+		return nil
+	case map[string]any:
+		if len(tv) <= 16 {
+			return pe.writeAnyMap(tv)
+		}
+	case map[string]string:
+		if len(tv) <= 16 {
+			return pe.writeStringMap(tv)
+		}
+	}
+	if err := pe.enc.Encode(v); err != nil {
+		return err
+	}
+	b := pe.buf.Bytes()
+	if len(b) > 0 && b[len(b)-1] == '\n' {
+		pe.buf.Truncate(len(b) - 1)
+	}
+	return nil
+}
+
+func (pe *pooledPluginEncoder) writeStringMap(m map[string]string) error {
+	if m == nil {
+		pe.buf.WriteString("null")
+		return nil
+	}
+	if len(m) == 0 {
+		pe.buf.WriteString("{}")
+		return nil
+	}
+	var stackKeys [16]string
+	keys := stackKeys[:0]
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	pe.buf.WriteByte('{')
+	for i, k := range keys {
+		if i > 0 {
+			pe.buf.WriteByte(',')
+		}
+		if err := pe.writeJSONStringSafe(k); err != nil {
+			return err
+		}
+		pe.buf.WriteByte(':')
+		if err := pe.writeJSONStringSafe(m[k]); err != nil {
+			return err
+		}
+	}
+	pe.buf.WriteByte('}')
+	return nil
+}
+
+func (pe *pooledPluginEncoder) writeAnyMap(m map[string]any) error {
+	if m == nil {
+		pe.buf.WriteString("null")
+		return nil
+	}
+	if len(m) == 0 {
+		pe.buf.WriteString("{}")
+		return nil
+	}
+	var stackKeys [16]string
+	keys := stackKeys[:0]
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	pe.buf.WriteByte('{')
+	for i, k := range keys {
+		if i > 0 {
+			pe.buf.WriteByte(',')
+		}
+		if err := pe.writeJSONStringSafe(k); err != nil {
+			return err
+		}
+		pe.buf.WriteByte(':')
+		if err := pe.writeAnyValue(m[k]); err != nil {
+			return err
+		}
+	}
+	pe.buf.WriteByte('}')
+	return nil
+}
+
 func (p *pluginProcess) send(msg map[string]any) error {
-	buf := pluginSendBufPool.Get().(*bytes.Buffer)
-	buf.Reset()
+	pe := pluginSendEncPool.Get().(*pooledPluginEncoder)
+	pe.buf.Reset()
 	defer func() {
-		if buf.Cap() <= 64*1024 {
-			buf.Reset()
-			pluginSendBufPool.Put(buf)
+		if pe.buf.Cap() <= 64*1024 {
+			pe.buf.Reset()
+			pluginSendEncPool.Put(pe)
 		}
 	}()
-	enc := json.NewEncoder(buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(msg); err != nil {
-		return err
+	if len(msg) <= 16 {
+		if err := pe.writeAnyMap(msg); err != nil {
+			return err
+		}
+		pe.buf.WriteByte('\n')
+	} else {
+		if err := pe.enc.Encode(msg); err != nil {
+			return err
+		}
 	}
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
 	if !p.alive() {
 		return fmt.Errorf("plugin %s is not running", p.pluginID)
 	}
-	_, err := p.stdin.Write(buf.Bytes())
+	_, err := p.stdin.Write(pe.buf.Bytes())
 	return err
 }
 
@@ -353,11 +544,264 @@ func (p *pluginProcess) call(ctx context.Context, msg map[string]any) (json.RawM
 	}
 }
 
+func skipPluginSpaces(b []byte, i int) int {
+	for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\r' || b[i] == '\n') {
+		i++
+	}
+	return i
+}
+
+func scanPluginPlainString(b []byte, i int) ([]byte, int, bool) {
+	if i >= len(b) || b[i] != '"' {
+		return nil, i, false
+	}
+	i++
+	start := i
+	for i < len(b) {
+		c := b[i]
+		if c == '"' {
+			return b[start:i], i + 1, true
+		}
+		if c == '\\' || c < 0x20 {
+			return nil, i, false
+		}
+		i++
+	}
+	return nil, i, false
+}
+
+func skipPluginJSONValue(b []byte, i int) (int, bool) {
+	i = skipPluginSpaces(b, i)
+	if i >= len(b) {
+		return i, false
+	}
+	switch b[i] {
+	case '"':
+		i++
+		for i < len(b) {
+			c := b[i]
+			if c == '"' {
+				return i + 1, true
+			}
+			if c == '\\' {
+				i += 2
+				continue
+			}
+			if c < 0x20 {
+				return i, false
+			}
+			i++
+		}
+		return i, false
+	case '{', '[':
+		depth := 0
+		inStr := false
+		for i < len(b) {
+			c := b[i]
+			if inStr {
+				if c == '\\' {
+					i += 2
+					continue
+				}
+				if c == '"' {
+					inStr = false
+				}
+				i++
+				continue
+			}
+			switch c {
+			case '"':
+				inStr = true
+			case '{', '[':
+				depth++
+			case '}', ']':
+				depth--
+				if depth == 0 {
+					return i + 1, true
+				}
+			}
+			i++
+		}
+		return i, false
+	case 't':
+		if i+4 <= len(b) && string(b[i:i+4]) == "true" {
+			return i + 4, true
+		}
+		return i, false
+	case 'f':
+		if i+5 <= len(b) && string(b[i:i+5]) == "false" {
+			return i + 5, true
+		}
+		return i, false
+	case 'n':
+		if i+4 <= len(b) && string(b[i:i+4]) == "null" {
+			return i + 4, true
+		}
+		return i, false
+	default:
+		start := i
+		for i < len(b) {
+			c := b[i]
+			if (c >= '0' && c <= '9') || c == '-' || c == '+' || c == '.' || c == 'e' || c == 'E' {
+				i++
+				continue
+			}
+			break
+		}
+		return i, i > start
+	}
+}
+
+// handleFastPluginLine handles the common unescaped plugin messages (log, result, error, fatal)
+// without reflection or encoding/json overhead. Returns false to fall back to json.Unmarshal.
+func (p *pluginProcess) handleFastPluginLine(data []byte) bool {
+	if len(data) < 2 || data[0] != '{' {
+		return false
+	}
+	i := skipPluginSpaces(data, 1)
+	if i < len(data) && data[i] == '}' {
+		return false
+	}
+	var (
+		typRaw    []byte
+		reqIDRaw  []byte
+		outputRaw []byte
+		errRaw    []byte
+		levelRaw  []byte
+		msgRaw    []byte
+	)
+	for {
+		key, next, ok := scanPluginPlainString(data, i)
+		if !ok {
+			return false
+		}
+		i = skipPluginSpaces(data, next)
+		if i >= len(data) || data[i] != ':' {
+			return false
+		}
+		i = skipPluginSpaces(data, i+1)
+		switch string(key) {
+		case "type":
+			v, vn, vok := scanPluginPlainString(data, i)
+			if !vok {
+				return false
+			}
+			typRaw = v
+			i = vn
+		case "requestId":
+			v, vn, vok := scanPluginPlainString(data, i)
+			if !vok {
+				return false
+			}
+			reqIDRaw = v
+			i = vn
+		case "output":
+			start := i
+			end, vok := skipPluginJSONValue(data, i)
+			if !vok {
+				return false
+			}
+			outputRaw = data[start:end]
+			i = end
+		case "error":
+			v, vn, vok := scanPluginPlainString(data, i)
+			if !vok {
+				return false
+			}
+			errRaw = v
+			i = vn
+		case "level":
+			v, vn, vok := scanPluginPlainString(data, i)
+			if !vok {
+				return false
+			}
+			levelRaw = v
+			i = vn
+		case "message":
+			v, vn, vok := scanPluginPlainString(data, i)
+			if !vok {
+				return false
+			}
+			msgRaw = v
+			i = vn
+		default:
+			return false
+		}
+		i = skipPluginSpaces(data, i)
+		if i >= len(data) {
+			return false
+		}
+		if data[i] == ',' {
+			i = skipPluginSpaces(data, i+1)
+			continue
+		}
+		if data[i] == '}' {
+			if skipPluginSpaces(data, i+1) != len(data) {
+				return false
+			}
+			break
+		}
+		return false
+	}
+	switch string(typRaw) {
+	case "log":
+		if len(levelRaw) > 0 {
+			var b [128]byte
+			need := len(levelRaw) + len(msgRaw) + 3
+			var buf []byte
+			if need <= len(b) {
+				buf = b[:0]
+			} else {
+				buf = make([]byte, 0, need)
+			}
+			buf = append(buf, '[')
+			buf = append(buf, levelRaw...)
+			buf = append(buf, ']', ' ')
+			buf = append(buf, msgRaw...)
+			p.logs.add("stdout", string(buf))
+		} else {
+			p.logs.add("stdout", string(msgRaw))
+		}
+		return true
+	case "result", "error":
+		p.mu.Lock()
+		ch := p.pending[string(reqIDRaw)]
+		p.mu.Unlock()
+		if ch == nil {
+			return true
+		}
+		var reply processReply
+		if len(typRaw) == 5 { // "error"
+			reply = processReply{err: errors.New(string(errRaw))}
+		} else if len(outputRaw) > 0 {
+			reply = processReply{output: bytes.Clone(outputRaw)}
+		}
+		select {
+		case ch <- reply:
+		default:
+			p.logs.add("kaji", "ignored duplicate reply for "+string(reqIDRaw))
+		}
+		return true
+	case "fatal":
+		errStr := string(errRaw)
+		p.mu.Lock()
+		p.lastErr = errStr
+		p.mu.Unlock()
+		p.logs.add("stderr", "fatal: "+errStr)
+		return true
+	default:
+		return false
+	}
+}
+
 func (p *pluginProcess) readLoop(r io.Reader) {
 	lines := stdiorpc.NewLineReader(r)
 	for line := range lines.Lines() {
 		trimmed := bytes.TrimSpace(line)
 		if len(trimmed) == 0 {
+			continue
+		}
+		if trimmed[0] == '{' && p.handleFastPluginLine(trimmed) {
 			continue
 		}
 		var msg processMessage

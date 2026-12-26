@@ -52,18 +52,21 @@ type liveSession struct {
 	// handover is open while a message taken from the queue has not started its turn yet: the session already reads as idle although that work is still to come. Waiters hold on until it closes.
 	handover chan struct{}
 	// withdrawn holds, by ID, a channel for every queued message that was withdrawn or whose sender waits for it; withdrawing the message closes it.
-	withdrawn   map[string]chan struct{}
-	alwaysAllow map[string]bool
-	env         map[string]string
+	withdrawn map[string]chan struct{}
+	env       map[string]string
 	// deleted stops late provider callbacks (background work, subagents) from writing a deleted session back to the store.
 	deleted   bool
 	createEnv map[string]string // session.create.before env, used by the first launch only
 	opened    bool
-	// stalledTurnID and stallErr mark the turn the stall watchdog or a turn limit stopped, so it settles with that error however the provider returns.
+	// stalledTurnID and stallErr mark the turn the stall watchdog, the repeat guard or a turn limit stopped, so it settles with that error however the provider returns.
 	stalledTurnID string
 	stallErr      error
+	// retrying is set while the running turn waits to be tried again (see turn_retry.go).
+	retrying bool
 	// usage tracks the running turn's usage-limit evidence and the armed continuation at reset (see usage_limit.go).
 	usage usageLimitState
+	// backup tracks the models that failed on the running work (see backup_model.go).
+	backup backupState
 	// goal tracks the running turn's goal progress evidence (see goal.go).
 	goal goalRun
 	// turnCP is the running turn's start checkpoint (see turn_checkpoint.go).
@@ -74,6 +77,8 @@ type liveSession struct {
 	moving bool
 	// compact tracks the prompt resent after a context window overflow (see compaction.go).
 	compact compactionState
+	// folderSeq counts the calls that may tell the folder the session works in, and folderSetBy is the last one that did (see work_folder.go).
+	folderSeq, folderSetBy int
 	// limits tracks the provider's cost counter and a "Continue once" waiver (see limits.go).
 	limits limitState
 	// lastTurnID is the turn that settled last, scheduleRun the schedule run whose prompt already started a turn, and continueGuard the session.turn.after loop guard (see plugin_turn_hooks.go).
@@ -82,12 +87,19 @@ type liveSession struct {
 	continueGuard pluginContinueGuard
 	// lastTurnCanceled is set when lastTurnID was stopped.
 	lastTurnCanceled bool
+	// stoppedTurnID is the turn Abort was called on, and cutTurnID the latest turn that ended before it was done (see turn_end.go).
+	stoppedTurnID, cutTurnID string
 	// subagentsDone reports the session's end to its followers when no turn follows its last background subagent (see awaitOwnTurnLocked).
 	subagentsDone *time.Timer
 	// waitCheck looks again at what the session waits for (see waiting.go).
 	waitCheck *time.Timer
+	// laterTimer looks for messages whose time has come, and sendingLater is set while such a look sends them (see later.go).
+	laterTimer   *time.Timer
+	sendingLater bool
 	// titleTried is set once this daemon run tried to generate the session's title after a turn (see titles.go).
 	titleTried bool
+	// recapTried is the end of the timeline this daemon run last tried to write a recap for (see recap.go).
+	recapTried timelineEnd
 	// reattaching is set after a daemon restart until everything the agent's worker did meanwhile is applied; prompts wait in the queue until then, and reattachHeld records that one did (see reattach.go).
 	reattaching  bool
 	reattachHeld bool
@@ -130,10 +142,16 @@ type Manager struct {
 	autoReviewer atomic.Pointer[autoreview.Generator]
 	// titleGen writes session titles after the first turn and on regenerate (see titles.go).
 	titleGen atomic.Pointer[TitleGenerator]
+	// recaps writes the recaps of sessions the user comes back to (see recap.go).
+	recaps atomic.Pointer[recapWriter]
 	// secrets supplies workspace secrets for provider env and output redaction (see secrets.go).
 	secrets atomic.Pointer[SecretSource]
 	// worktreeEnv supplies the port and paths of a workspace's worktree for provider env (see SetWorktreeEnv).
 	worktreeEnv atomic.Pointer[func(workspaceID string) map[string]string]
+	// sharedMcp supplies the MCP servers all sessions of a workspace get (see SetSharedMcpServers).
+	sharedMcp atomic.Pointer[func(workspaceID string) map[string]protocol.McpServerConfig]
+	// worktrees lists the worktrees of a repository (see work_folder.go).
+	worktrees atomic.Pointer[func(ctx context.Context, cwd string) ([]protocol.WorktreeEntry, error)]
 	// reading serves read_session and references to sessions on connected hosts (see read_session.go).
 	reading sessionReading
 	// timelineViews caches rendered read/activity lines per session, validated by headSeq/epoch (see timeline_view.go).
@@ -148,6 +166,8 @@ type Manager struct {
 	unreadable map[string]string
 	// activityLinger is how long a turn still shows what its last tool call did (see live_activity.go).
 	activityLinger time.Duration
+	// retryWait is the pause before the attempt-th try of a failed turn; tests shorten turnRetryWait.
+	retryWait func(attempt int) time.Duration
 }
 
 func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
@@ -164,6 +184,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		unreadable:  make(map[string]string),
 
 		activityLinger: activityLinger,
+		retryWait:      turnRetryWait,
 	}
 	existing, unreadable, err := st.ScanSessions("", true)
 	if err != nil {
@@ -176,16 +197,18 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		live, resumes := m.survivingSession(&a)
 		// A turn that goes on reports its calls again.
 		a.Activity = ""
+		if a.WorkFolder != "" {
+			if _, err := os.Stat(a.WorkFolder); os.IsNotExist(err) {
+				a.WorkFolder = ""
+			}
+		}
 		// Any session left "running" or "initializing" before a daemon restart settles to idle, unless its turn goes on in a worker.
 		if resumes {
 			a.PendingPermissions = nil
 			a.PendingQuestions = nil
 			a, _ = st.SaveSession(a)
 		} else if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
-			a.Status = protocol.SessionStatusIdle
-			a.ActiveTurnID = ""
-			a.TurnStartedAt = nil
-			a.PendingPermissions = nil
+			m.settleCutTurn(&a)
 			a, _ = st.SaveSession(a)
 		}
 		if settleRecoveredRuntime(&a, live) {
@@ -199,7 +222,6 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			snap:            a,
 			permWaiters:     make(map[string]chan protocol.PermissionResponseRequest),
 			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
-			alwaysAllow:     make(map[string]bool),
 			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
 			reattaching:     live,
 		}
@@ -219,6 +241,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		return nil, err
 	}
 	m.rearmUsageResumes()
+	m.rearmLater()
 	m.resumeWaits()
 	return m, nil
 }
@@ -469,7 +492,6 @@ func (m *Manager) create(req protocol.CreateSessionRequest, sideChatOf string) (
 		env:             copyStringMap(req.Config.Env),
 		permWaiters:     make(map[string]chan protocol.PermissionResponseRequest),
 		questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
-		alwaysAllow:     make(map[string]bool),
 		createEnv:       createEnv,
 	}
 	m.mu.Lock()
@@ -665,6 +687,9 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		la.compact.retryTurnID = turnID
 		la.compact.resendPending = false
 	}
+	if src == nil || src.Kind != protocol.SessionMessageKindModelBackup {
+		la.backup = backupState{}
+	}
 	budgetNote, waive := la.beginTurnLimitsLocked()
 	source := la.turnSourceLocked(src, queued)
 	la.beginTurnUsageLocked()
@@ -706,6 +731,11 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		in = goalTurnInput(in, req.Text)
 	case src != nil && src.Kind == protocol.SessionMessageKindPlugin:
 		item = sourcedMessageItem(item, src)
+	case src != nil && src.Kind == protocol.SessionMessageKindModelBackup && src.Handover != nil:
+		item = handoverItem(item, src, currentModel(&snap))
+		if goalRow != nil {
+			in = goalTurnInput(in, req.Text)
+		}
 	case src != nil && src.Kind == protocol.SessionMessageKindCompactRetry:
 		// The prompt whose turn overflowed the context window is sent again as it was.
 	case src != nil:
@@ -742,12 +772,13 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	return snap, nil
 }
 
-// Steer sends a live mid-turn steering instruction to a running session (e.g. Codex turn/steer). A message the running turn cannot take waits first in the queue. If the session is currently idle, it falls back cleanly to SendMessage.
-func (m *Manager) Steer(sessionID, text string) (protocol.SessionSnapshot, error) {
-	return m.steer(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text}, "", nil)
+// Steer sends a live mid-turn steering instruction to a running session (e.g. Codex turn/steer). A message the running turn cannot take waits first in the queue. If the session is currently idle, it falls back cleanly to SendMessage. A ClientMessageID makes the steer idempotent.
+func (m *Manager) Steer(req protocol.SteerSessionRequest) (protocol.SessionSnapshot, error) {
+	msg := protocol.SendSessionMessageRequest{SessionID: req.SessionID, Text: req.Text, ClientMessageID: req.ClientMessageID}
+	return m.withReceipt(msg, func(messageID string) (protocol.SessionSnapshot, error) { return m.steer(msg, messageID, nil) })
 }
 
-// steer is Steer for a whole request, whose message ID and stall limit apply when the message waits in the queue. A running turn takes text only, so a message with attachments always waits.
+// steer is Steer for a whole request, without the receipt. A messageID names the message wherever it ends up: its row, its place in the queue or its own turn. The stall limit applies when the message waits in the queue. A running turn takes text only, so a message with attachments always waits.
 func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string, src *protocol.SessionMessageSource) (protocol.SessionSnapshot, error) {
 	sessionID, text := req.SessionID, strings.TrimSpace(req.Text)
 	if text == "" && len(req.Attachments) == 0 {
@@ -792,7 +823,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 	// The lock is held until the message is in the channel, so the turn cannot end in between, and only this function writes to it, so there is room.
 	item := protocol.TimelineItem{
 		Type:   protocol.TimelineUserMessage,
-		ID:     "steer-" + uuid.NewString()[:8],
+		ID:     "steer-" + cmp.Or(messageID, uuid.NewString()[:8]),
 		TurnID: la.snap.ActiveTurnID,
 		Text:   steerRowPrefix + text,
 	}
@@ -897,7 +928,7 @@ func (m *Manager) executeTurn(ctx context.Context, la *liveSession, turnID strin
 	applyOpenLaunch(&turnReq, launch)
 
 	startedAt := time.Now()
-	res, err := prov.RunTurn(ctx, turnReq, sink)
+	res, err := m.runProviderTurn(ctx, la, prov, turnReq, sink)
 	m.endTurn(la, snap, sink, startedAt, res, err, hooks)
 }
 
@@ -908,8 +939,18 @@ func (m *Manager) openSteering(la *liveSession, providerID string, rows []protoc
 	}
 	var steered []steeredMessage
 	for _, r := range rows {
-		if text, ok := strings.CutPrefix(r.Item.Text, steerRowPrefix); ok && isSteerRow(r.Item) {
+		if !isSteerRow(r.Item) {
+			continue
+		}
+		if text, ok := strings.CutPrefix(r.Item.Text, steerRowPrefix); ok {
 			steered = append(steered, steeredMessage{sent: text, msg: protocol.QueuedMessage{Text: text, CreatedAt: r.Timestamp}, row: r})
+		} else if d := r.Item.Detail; d != nil {
+			// The row may hold a shortened body, so the texts stay empty and requeueSteersLocked reads them from the message itself.
+			src := &protocol.SessionMessageSource{Kind: protocol.SessionMessageKindMessage, SessionID: d.SubAgentID, Title: d.Description}
+			if src.Title == src.SessionID {
+				src.Title = ""
+			}
+			steered = append(steered, steeredMessage{msg: protocol.QueuedMessage{CreatedAt: r.Timestamp, Source: src}, row: r})
 		}
 	}
 	steerCh := make(chan string, 8)
@@ -929,7 +970,7 @@ func (m *Manager) openSteering(la *liveSession, providerID string, rows []protoc
 // steerRowPrefix starts the timeline text of a message the user sent into a running turn.
 const steerRowPrefix = "[Steer] "
 
-// steeredMessage is a message handed to the running turn: the text the provider got, the message to queue again when it did not take it, and the row that shows it.
+// steeredMessage is a message handed to the running turn: the text the provider got, the message to queue again when it did not take it, and the row that shows it. The texts are empty for another session's message to a turn that outlived a daemon restart; its row ID identifies it.
 type steeredMessage struct {
 	sent string
 	msg  protocol.QueuedMessage
@@ -940,7 +981,7 @@ type steeredMessage struct {
 func (la *liveSession) queueFirstLocked(msgs ...protocol.QueuedMessage) {
 	q := la.snap.QueuedMessages
 	at := 0
-	for at < len(q) && q[at].Source != nil && (q[at].Source.Kind == protocol.SessionMessageKindCompaction || q[at].Source.Kind == protocol.SessionMessageKindCompactRetry) {
+	for at < len(q) && q[at].Source != nil && (q[at].Source.Kind == protocol.SessionMessageKindCompaction || q[at].Source.Kind == protocol.SessionMessageKindCompactRetry || q[at].Source.Kind == protocol.SessionMessageKindModelBackup) {
 		at++
 	}
 	if at == 0 && len(q) > 0 && la.dispatchAfterCancel {
@@ -968,9 +1009,15 @@ func (m *Manager) requeueSteersLocked(la *liveSession, undelivered []string) (re
 	var msgs []protocol.QueuedMessage
 	for _, text := range undelivered {
 		msg := protocol.QueuedMessage{Text: text, CreatedAt: time.Now().UTC()}
-		if i := slices.IndexFunc(la.steered, func(s steeredMessage) bool { return s.sent == text }); i >= 0 {
+		body, rowID := splitSessionMessage(text)
+		if i := slices.IndexFunc(la.steered, func(s steeredMessage) bool {
+			return s.sent == text || s.sent == "" && s.row.Item.ID == rowID
+		}); i >= 0 {
 			row := la.steered[i].row
 			msg = la.steered[i].msg
+			if msg.Text == "" {
+				msg.Text = body
+			}
 			la.steered = slices.Delete(la.steered, i, i+1)
 			if row.Sequence > 0 && m.store.RetireTimelineRow(la.snap.ID, row.Sequence) == nil {
 				m.invalidateTimelineView(la.snap.ID)
@@ -1026,6 +1073,7 @@ func (m *Manager) newSink(la *liveSession, snap protocol.SessionSnapshot, turnID
 		turnID:    turnID,
 		tools:     make(map[string]*protocol.TimelineRow),
 		red:       m.redactorFor(snap.WorkspaceID),
+		repeat:    repeatGuard{max: m.limitConfig().TurnRepeatCalls},
 	}
 	if turnID != "" {
 		la.mu.Lock()
@@ -1218,9 +1266,13 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 	req = sink.redactPermission(req)
 	la.mu.Lock()
 	auto := la.snap.Mode == protocol.SessionModeAuto
-	alwaysAllowed := la.alwaysAllow[req.ToolName]
+	rules, cwd := la.snap.PermissionRules, la.snap.Cwd
 	la.mu.Unlock()
-	if !auto && alwaysAllowed {
+	grant := grantOf(rules, req, cwd)
+	if !auto && grant == commandGranted {
+		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowOnce}, nil
+	}
+	if !auto && grant == toolGranted {
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionAllowAlways}, nil
 	}
 	// Plugins see only the requests that would otherwise reach auto mode's review or the user.
@@ -1233,7 +1285,7 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 	}
 	if auto {
 		// Auto mode classifies before "allow always" applies, so one allow-always on a shell tool cannot switch off review of every later command.
-		resp, review, done := m.autoReviewPermission(ctx, la, sink, req, alwaysAllowed)
+		resp, review, done := m.autoReviewPermission(ctx, la, sink, req, grant)
 		if done {
 			return resp, nil
 		}
@@ -1243,6 +1295,7 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		}
 		req.AutoReview = review
 	}
+	req.AlwaysRules = autoreview.CommandRules(req, cwd)
 	la.mu.Lock()
 	ch := make(chan protocol.PermissionResponseRequest, 1)
 	la.permWaiters[req.ID] = ch
@@ -1273,9 +1326,7 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 		return protocol.PermissionResponseRequest{SessionID: req.SessionID, PermissionID: req.ID, Decision: protocol.PermissionDeny}, ctx.Err()
 	case resp := <-ch:
 		if resp.Decision == protocol.PermissionAllowAlways {
-			la.mu.Lock()
-			la.alwaysAllow[req.ToolName] = true
-			la.mu.Unlock()
+			resp.Decision = m.addPermissionRules(la, req, resp.Scope)
 		}
 		return resp, nil
 	}
@@ -1346,6 +1397,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	// The end checkpoint is taken before the session reads as idle, so a queued prompt's next turn cannot start in between.
 	m.settleTurnCheckpoint(la, turnID)
 	waits := m.turnWaits(la, turnErr)
+	backup := m.planBackup(la, turnID, turnErr)
 
 	la.mu.Lock()
 	if la.snap.ActiveTurnID != turnID {
@@ -1360,6 +1412,13 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	if stalled {
 		turnErr = la.stallErr
 	}
+	m.recordUsageLocked(la, turnID, res)
+	cut := turnErr != nil
+	if cut {
+		la.cutTurnID = turnID
+	}
+	stopped := errors.Is(turnErr, context.Canceled) && la.stoppedTurnID == turnID && !la.dispatchAfterCancel && !la.deleted
+	startedAt := la.snap.TurnStartedAt
 	la.cancelTurn = nil
 	la.lastTurnID = turnID
 	la.lastTurnCanceled = errors.Is(turnErr, context.Canceled)
@@ -1381,6 +1440,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		}
 	}
 	m.settleHandoffLocked(la, res, turnErr)
+	m.leaveLostSessionLocked(la, turnErr)
 	var undelivered []string
 	if res != nil {
 		undelivered = res.Undelivered
@@ -1397,7 +1457,15 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	if !stalled && turnErr != nil && m.queueOverflowCompactionLocked(la, compactIn, turnID, turnErr) {
 		// The context window overflowed: the queued compaction runs next and the prompt is sent again after it, so the turn settles as handed over rather than failed.
 		turnErr = nil
+		backup = nil
 	}
+	backupFrom, handedOver := "", false
+	if backup != nil && !backup.back {
+		if backupFrom, handedOver = m.handOverLocked(la, backup, limitInputs, turnID, turnErr); handedOver {
+			turnErr = nil
+		}
+	}
+	la.backup.goingOn = handedOver
 	switch {
 	case errors.Is(turnErr, context.Canceled):
 		la.snap.Status = protocol.SessionStatusIdle
@@ -1415,7 +1483,11 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		la.snap.Status = protocol.SessionStatusError
 		la.snap.LastError = m.redactorFor(la.snap.WorkspaceID).Redact(turnErr.Error())
 		la.dispatchAfterCancel = false
-		la.snap.UsageLimit = limitInputs.classifyLocked(la, turnID, turnErr, time.Now())
+		if backup != nil && backup.back {
+			backupFrom = m.goBackLocked(la, backup)
+		} else {
+			la.snap.UsageLimit = limitInputs.classifyLocked(la, turnID, turnErr, time.Now())
+		}
 		if la.snap.UsageLimit.WaitingForReset() {
 			m.armUsageResumeLocked(la)
 		}
@@ -1444,7 +1516,11 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		nextQueued = nil
 	}
 	failed := turnErr != nil && !errors.Is(turnErr, context.Canceled)
-	goalFires, goalAchieved := m.settleGoalLocked(la, turnID, res, turnErr, nextQueued != nil)
+	goalFires, goalAchieved := false, (*protocol.TimelineGoal)(nil)
+	if !handedOver {
+		// A goal turn another model goes on with is not over yet.
+		goalFires, goalAchieved = m.settleGoalLocked(la, turnID, res, turnErr, nextQueued != nil)
+	}
 	if limitHeld {
 		goalFires = false
 	}
@@ -1469,14 +1545,14 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	waiters := la.finishChans
 	la.finishChans = nil
 	followers := m.subsForChild(saved.ID)
-	handedOver := func() {}
+	delivered := func() {}
 	if nextQueued != nil {
-		handedOver = la.beginHandoverLocked()
+		delivered = la.beginHandoverLocked()
 	}
 	la.mu.Unlock()
 	m.settleTurnWatch(saved.ID, turnID)
-	if stalled {
-		m.cancelStalledTools(saved.ID, turnID)
+	if cut {
+		m.settleOpenRows(saved.ID, turnID)
 	}
 
 	m.broadcastRetired(la, retired)
@@ -1502,6 +1578,9 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			Timestamp: time.Now().UTC(),
 		})
 	} else if errors.Is(turnErr, context.Canceled) {
+		if stopped {
+			m.recordStopped(saved, turnID, startedAt)
+		}
 		m.broadcastStream(protocol.SessionStreamEvent{
 			Type:      protocol.StreamTurnCanceled,
 			SessionID: saved.ID,
@@ -1526,6 +1605,9 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	}
 	if switchFrom != "" {
 		m.finishProviderSwitch(saved, switchFrom, switchResumed)
+	}
+	if backupFrom != "" {
+		m.releaseProviderSession(saved.ID, backupFrom)
 	}
 	if goalAchieved != nil {
 		m.recordGoalAchieved(saved, turnID, goalAchieved)
@@ -1560,7 +1642,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			Attachments:      nextQueued.Attachments,
 			TurnStallMinutes: nextQueued.TurnStallMinutes,
 		}, nextQueued.ClientMessageID, nextQueued.Source, true)
-		handedOver()
+		delivered()
 	}
 }
 
@@ -1588,6 +1670,9 @@ func (m *Manager) Abort(sessionID string) error {
 	}
 	la.mu.Lock()
 	cancel := la.cancelTurn
+	if cancel != nil {
+		la.stoppedTurnID = la.snap.ActiveTurnID
+	}
 	la.mu.Unlock()
 	if cancel != nil {
 		cancel()
@@ -1654,6 +1739,7 @@ func (m *Manager) Update(req protocol.UpdateSessionRequest) (protocol.SessionSna
 	if la.snap.Provider != oldProvider || la.snap.Model != oldModel {
 		// The limit belonged to the previous model's account window.
 		la.snap.UsageLimit = nil
+		la.backup = backupState{}
 		la.usage.settle(false)
 	}
 	if req.Mode != "" {
@@ -1704,6 +1790,7 @@ func (m *Manager) Archive(sessionID string, archived bool) (protocol.SessionSnap
 		la.cancelUsageResumeLocked()
 		pauseGoalLocked(&la.snap)
 	}
+	m.armLaterLocked(la, 0)
 	saved, err := m.store.SaveSession(la.snap)
 	if err == nil {
 		la.snap = saved
@@ -1740,6 +1827,7 @@ func (m *Manager) Delete(sessionID string) error {
 		la.mu.Lock()
 		la.deleted = true
 		la.usage.settle(false)
+		m.armLaterLocked(la, 0)
 		providerID := la.snap.Provider
 		cwd = la.snap.Cwd
 		la.mu.Unlock()
@@ -1797,7 +1885,7 @@ func (m *Manager) WaitForQueuedMessage(ctx context.Context, sessionID, messageID
 	}
 }
 
-// waitForFinish is WaitForFinish that also names the turn whose end it returned: "" when the wait timed out or that turn was stopped. A turn that overflowed the context window ends once its prompt, sent again after the compaction, is answered.
+// waitForFinish is WaitForFinish that also names the turn whose end it returned: "" when the wait timed out or that turn was stopped. A turn that overflowed the context window ends once its prompt, sent again after the compaction, is answered, and one whose model failed ends with the backup model that goes on.
 func (m *Manager) waitForFinish(ctx context.Context, sessionID string) (protocol.WaitForFinishResponse, string, error) {
 	m.mu.RLock()
 	la, ok := m.sessions[sessionID]
@@ -1829,7 +1917,7 @@ func (m *Manager) waitForFinish(ctx context.Context, sessionID string) (protocol
 			}
 		}
 		la.mu.Lock()
-		if running && la.compact.resending(la.snap.ActiveTurnID) {
+		if running && (la.compact.resending(la.snap.ActiveTurnID) || la.backup.goingOn) {
 			la.mu.Unlock()
 			continue
 		}
@@ -1969,6 +2057,8 @@ type managerSink struct {
 	// doing is what each running tool call does, and lingerTimer clears the activity a while after the last one (see live_activity.go).
 	doing       map[string]protocol.ActivityKind
 	lingerTimer *time.Timer
+	// repeat finds a turn stuck on one tool call.
+	repeat repeatGuard
 	// earlier holds the rows a turn taken up again after a daemon restart already has, indexed for O(1) FIFO matching (see reattach.go).
 	earlier *earlierRows
 	// shownLen is the byte length of the text those rows had, by sequence.
@@ -1980,6 +2070,8 @@ type managerSink struct {
 	// outputMarked and toolUseMarked avoid re-locking la.mu on every streamed delta/tool call.
 	outputMarked  atomic.Bool
 	toolUseMarked atomic.Bool
+	// tryOutput and tryProgress record that the current try of the turn produced anything, and that it finished a tool call (see turn_retry.go).
+	tryOutput, tryProgress atomic.Bool
 }
 
 func (s *managerSink) updateLastSeq(seq int64) {
@@ -2049,6 +2141,7 @@ func (s *managerSink) OnToolCallStart(callID, name string, detail *protocol.Tool
 		return
 	}
 	s.tools[callID] = &row
+	s.repeat.started(callID, detail, time.Now())
 	s.updateLastSeq(row.Sequence)
 	rowCopy := row
 	s.mgr.broadcastStream(protocol.SessionStreamEvent{
@@ -2065,11 +2158,20 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	row, ok := s.tools[callID]
-	if !ok {
+	if !ok || unfinishedTool(status) && s.turnCut() {
 		return
 	}
+	finished := isFinished(status) && !isFinished(row.Item.ToolStatus)
 	row.Item.ToolStatus = status
 	detail = s.red.RedactDetail(detail)
+	if status == protocol.ToolCallCompleted || status == protocol.ToolCallFailed {
+		s.tryProgress.Store(true)
+	}
+	s.repeat.input(callID, detail)
+	if finished && s.repeat.finished(callID, row.Item.ToolName, status, detail, time.Now()) {
+		// Stopping waits for the provider, which calls this from its own stream.
+		go s.mgr.stopRepeatingTurn(s.la, s.sessionID, s.turnID, protocol.TurnRepeat{Tool: clip(row.Item.ToolName, repeatToolTextLimit), Calls: s.repeat.run})
+	}
 	if detail != nil {
 		if row.Item.Detail != nil && detail.Type == protocol.ToolDetailPlainText {
 			row.Item.Detail.Output = detail.Output
@@ -2088,6 +2190,14 @@ func (s *managerSink) OnToolCallUpdate(callID string, status protocol.ToolCallSt
 		Timestamp: time.Now().UTC(),
 	})
 	s.noteCallLocked(row.Item)
+	s.mgr.followFolder(s.la, row.Item)
+}
+
+// turnCut reports whether the sink's turn was stopped or failed, after which a provider can still pass on what its harness sent late.
+func (s *managerSink) turnCut() bool {
+	s.la.mu.Lock()
+	defer s.la.mu.Unlock()
+	return s.turnID != "" && s.la.cutTurnID == s.turnID
 }
 
 func (s *managerSink) OnTodos(todos []protocol.TodoItem) {
@@ -2113,15 +2223,16 @@ func (s *managerSink) OnTodos(todos []protocol.TodoItem) {
 }
 
 func (s *managerSink) OnNotice(severity, text string) {
+	s.notice(protocol.TimelineItem{Severity: severity, Text: s.red.Redact(text)})
+}
+
+// notice adds a notification row with the severity, text and details of item.
+func (s *managerSink) notice(item protocol.TimelineItem) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.passOnTextLocked(true)
-	row, err := s.addRowLocked(protocol.TimelineItem{
-		Type:     protocol.TimelineNotification,
-		TurnID:   s.turnID,
-		Severity: severity,
-		Text:     s.red.Redact(text),
-	})
+	item.Type, item.TurnID = cmp.Or(item.Type, protocol.TimelineNotification), s.turnID
+	row, err := s.addRowLocked(item)
 	if err != nil {
 		return
 	}
