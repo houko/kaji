@@ -4591,6 +4591,38 @@ clusterRollBackTitle:
   message: "v{version} に戻しますか？"
 clusterRollBackText:
   message: "ロードバランサーがすべての作業を前のバージョンへ移し、自動更新は現在のバージョンをスキップします。セッション、ターミナル、スクリプトは動き続けますが、データベースは新しいバージョンが変更した状態のままです。"
+daemonStorage:
+  message: "ストレージ"
+daemonStorageShow:
+  message: "使用量を表示"
+storageConversations:
+  message: "会話"
+storageSearch:
+  message: "検索インデックス"
+storageDatabase:
+  message: "データベースのその他"
+storageCopies:
+  message: "データベースのコピー"
+storageVersions:
+  message: "デーモンのバージョン"
+storageProjects:
+  message: "クローンしたプロジェクト"
+storageBots:
+  message: "ボット"
+storageModels:
+  message: "ローカルモデル"
+storageOther:
+  message: "その他"
+storageTotal:
+  message: "合計"
+storageFree:
+  message: "ディスクの空き"
+storageAtLeast:
+  message: "{size} 以上"
+storageTidy:
+  message: "{size} を解放"
+storageTidied:
+  message: "{size} を解放しました"
 daemonLogs:
   message: "ログ"
 daemonViewLogs:

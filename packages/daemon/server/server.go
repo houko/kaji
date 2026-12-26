@@ -297,6 +297,8 @@ type Daemon struct {
 	logFile *config.LogFile
 	// lifecycleOnce makes the first restart/shutdown request the only one acted on.
 	lifecycleOnce sync.Once
+	// tidyingStorage is set while the database is written anew.
+	tidyingStorage atomic.Bool
 }
 
 type pendingFileUpload struct {
@@ -1354,6 +1356,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 		Features: protocol.ServerFeatures{
 			ScriptRunTarget:          true,
 			ChatBots:                 true,
+			Storage:                  true,
 			RunningScripts:           true,
 			ScriptOutput:             true,
 			SessionFiles:             true,

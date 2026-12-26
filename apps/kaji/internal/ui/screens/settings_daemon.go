@@ -202,6 +202,20 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 				OnChange: app.SetHostPressureWarnings,
 			},
 		})}},
+		core.Show{When: func() bool { return app.ServerInfo.Get().Features.Storage }, Then: func(cx *core.Scope) core.Node {
+			return settingItem(cx, app, "daemon.storage", motion.FormRow{
+				TitleFunc: func() string { return locales.DaemonStorage(cx) },
+				Control: motion.Action{
+					TestID:   "settings-daemon-storage",
+					TextFunc: func() string { return locales.DaemonStorageShow(cx) },
+					Icon:     lucide.HardDrive,
+					Variant:  ui.ButtonOutline,
+					Size:     ui.SizeSmall,
+					Disabled: func() bool { return app.ConnStatus.Get() != "connected" },
+					OnPress:  app.OpenDaemonStorage,
+				},
+			})
+		}},
 		settingItem(cx, app, "daemon.logs", motion.FormRow{
 			TitleFunc: func() string { return locales.DaemonLogs(cx) },
 			Control: motion.Action{

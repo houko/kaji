@@ -4591,6 +4591,38 @@ clusterRollBackTitle:
   message: "要回退到 v{version} 吗？"
 clusterRollBackText:
   message: "负载均衡器会把所有工作转到上一版本，自动更新会跳过当前版本。会话、终端和脚本继续运行，但数据库保持新版本修改后的状态。"
+daemonStorage:
+  message: "存储空间"
+daemonStorageShow:
+  message: "查看占用"
+storageConversations:
+  message: "对话"
+storageSearch:
+  message: "搜索索引"
+storageDatabase:
+  message: "数据库其余部分"
+storageCopies:
+  message: "数据库副本"
+storageVersions:
+  message: "守护进程版本"
+storageProjects:
+  message: "克隆的项目"
+storageBots:
+  message: "机器人"
+storageModels:
+  message: "本地模型"
+storageOther:
+  message: "其他"
+storageTotal:
+  message: "合计"
+storageFree:
+  message: "磁盘剩余"
+storageAtLeast:
+  message: "至少 {size}"
+storageTidy:
+  message: "释放 {size}"
+storageTidied:
+  message: "已释放 {size}"
 daemonLogs:
   message: "日志"
 daemonViewLogs:

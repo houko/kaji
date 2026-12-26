@@ -34,6 +34,8 @@ type DaemonLifecycle struct {
 	Updates *DaemonUpdates
 	// Cluster is the active host's daemons (see daemon_cluster.go).
 	Cluster *DaemonCluster
+	// Storage is what the active host's daemon keeps on the disk (see daemon_storage.go).
+	Storage *DaemonStorage
 
 	// Mode is the local daemon's localdaemon.Mode, "stopped" after the user stops it, or "" before launch and for remote hosts.
 	Mode   *core.Signal[string]
@@ -82,6 +84,7 @@ func newDaemonLifecycle(cx *core.Scope) *DaemonLifecycle {
 		KeepAwake:          core.NewSignal(cx, protocol.KeepAwakeStatus{}),
 		Updates:            newDaemonUpdates(cx),
 		Cluster:            newDaemonCluster(cx),
+		Storage:            newDaemonStorage(cx),
 		Mode:               core.NewSignal(cx, ""),
 		PID:                core.NewSignal(cx, 0),
 		Status:             core.NewSignalFunc(cx, map[string]any(nil), nil),
