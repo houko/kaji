@@ -227,8 +227,11 @@ func Open(r io.Reader, home, version, password string) (*File, error) {
 		return nil, fmt.Errorf("this is not a data file of Kaji: %w", err)
 	}
 	zr, err := gzip.NewReader(plain)
+	if errors.Is(err, gzip.ErrHeader) {
+		return nil, errors.New("this is not a data file of Kaji")
+	}
 	if err != nil {
-		return nil, fmt.Errorf("this is not a data file of Kaji: %w", err)
+		return nil, fmt.Errorf("the file is damaged: %w", err)
 	}
 	dir, err := os.MkdirTemp(home, ".import-*")
 	if err != nil {
