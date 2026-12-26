@@ -13,7 +13,7 @@ import (
 )
 
 // demoFilesPrompt in a demo prompt makes the demo agent write a few documents into its folder, as a session about something other than code does.
-const demoFilesPrompt = "write the travel plan"
+const demoFilesPrompt = "write the trip guide"
 
 var demoFiles = []struct{ path, text string }{
 	{"trip/plan.md", "# Three days in Kyoto\n\n1. Fushimi Inari and the southern temples\n2. Arashiyama and the river\n3. Nishiki market\n"},

@@ -33,7 +33,7 @@ func SessionFiles(t *testing.T) {
 		Cwd:            dir,
 		Title:          "Kyoto in spring",
 		InitialSession: &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Travel plan"},
-		InitialPrompt:  "Write the travel plan",
+		InitialPrompt:  "Write the trip guide",
 	})
 	if err != nil || res.Session == nil {
 		t.Fatalf("create workspace: %v", err)
