@@ -201,6 +201,9 @@ func BrowserPane(cx *core.Scope, app *state.AppState) core.Node {
 								core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{address()}},
 								goButton(ui.ButtonSecondary),
 							),
+							core.Show{When: b.Selected, Then: func(cx *core.Scope) core.Node {
+								return motion.Action{TestID: "btn-browser-quote", TextFunc: func() string { return locales.ComposerQuote(cx) }, Icon: lucide.TextQuote, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: b.Quote}
+							}},
 							motion.Action{
 								TestID:   "btn-browser-design-mode",
 								TextFunc: func() string { return locales.BrowserDesignMode(cx) },

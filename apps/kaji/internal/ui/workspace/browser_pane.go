@@ -33,7 +33,9 @@ type BrowserModel struct {
 	Navigate  func(raw string)
 	AddTab    func(url string)
 	EvalJS    func(expr string)
-	// empty reports a shown tab nobody has opened a page in.
+	Selected  func() bool
+	Quote     func()
+	// Empty reports a shown tab nobody has opened a page in.
 	Empty                func() bool
 	ToggleDesignMode     func()
 	CaptureActiveElement func()
@@ -381,13 +383,16 @@ return 'design-mode-disabled';
 		})
 	})
 
+	empty := func() bool {
+		t, ok := activeTab()
+		return ok && t.SourceURL == "" && (t.URL == "" || t.URL == "about:blank") && !t.BySession
+	}
 	return &BrowserModel{
 		App: app, Bar: bar, Console: console, WorkspaceID: wsID, ActiveID: activeID, ActiveTab: activeTab, ActiveRef: activeRef,
 		Navigate: navigate, AddTab: addTab, EvalJS: evalJS, ToggleDesignMode: toggleDesignMode, CaptureActiveElement: captureActiveElement, handleWebMessage: handleWebMessage,
-		Empty: func() bool {
-			t, ok := activeTab()
-			return ok && t.SourceURL == "" && (t.URL == "" || t.URL == "about:blank") && !t.BySession
-		},
+		Empty:    empty,
+		Selected: func() bool { return !empty() && br.Console.Get()[activeID()].Selected },
+		Quote:    func() { br.QuoteSelection(core.Untracked(cx, activeID)) },
 		loaded: func(id string) {
 			if app.BrowserDesignMode.GetUntracked() && core.Untracked(cx, activeID) == id {
 				evalActive(designModeEnableJS, func(_ string, _ error) {})

@@ -30,8 +30,6 @@ const controlQueued state.ControlFilter = "queued"
 const (
 	// controlQuiet is how many rows a page has at most to leave out the filters and give each row more lines.
 	controlQuiet = 8
-	// controlLift is how long after the finger is up the list may move: the press it made is still on its way.
-	controlLift = 120 * time.Millisecond
 	// controlTurn is how long after a page came or went choosing the tab still belongs to that, and does not scroll.
 	controlTurn = 300 * time.Millisecond
 	// controlSlide is how long the next card takes to come in.
@@ -92,10 +90,10 @@ type controlPage struct {
 	last   controlView
 	asked  controlAsk
 	built  bool
-	// touched is true while a finger is down and scrolled while the page is away from its top. The list keeps its order for both, and held says that it did. sort has it put in order again.
-	touched, dragging, scrolled, held bool
-	sort                              *core.Signal[int]
-	stopLift                          func() bool
+	// touched is true while the user's hand is on the list (hand) and scrolled while the page is away from its top. The list keeps its order for both, and held says that it did. sort has it put in order again.
+	touched, scrolled, held bool
+	sort                    *core.Signal[int]
+	hand                    *phone.ListHold
 	// dealt is true once a card has shown, whose place the next one takes.
 	dealt bool
 	// moved is when the row with the key came to where it is, and shift how many times the card with the key has moved since it came.
@@ -118,6 +116,10 @@ func newControlPage(cx *core.Scope, app *state.AppState) *controlPage {
 		later: core.NewSignal(cx, ""), task: core.NewSignal(cx, ""), retrying: core.NewSignalFunc(cx, map[string]bool{}, nil),
 		scroll: &core.Ref{}, moved: map[string]time.Time{}, shift: map[string]int{}, swipes: ui.NewSwipeActionsGroup(), followed: map[string]bool{},
 	}
+	c.hand = phone.NewListHold(cx, func(held bool) {
+		c.touched = held
+		c.release()
+	})
 	c.view = core.NewMemoFunc(cx, c.build, nil).Get
 	c.followTurns()
 	c.watchTab()
@@ -364,39 +366,10 @@ func (c *controlPage) steady(key string, press func()) func() {
 	}
 }
 
-// down holds the list from the moment a finger is on it.
-func (c *controlPage) down() {
-	if c.stopLift != nil {
-		c.stopLift()
-		c.stopLift = nil
-	}
-	c.touched = true
-}
-
-// up lets the list move again, a moment later.
-func (c *controlPage) up() {
-	if c.stopLift != nil || c.dragging || !c.touched {
-		return
-	}
-	// Under the page: a timer armed by the handler of a row would stop with the row.
-	c.cx.Run(func() {
-		c.stopLift = c.cx.AfterFunc(controlLift, func() { c.stopLift, c.touched = nil, false; c.release() })
-	})
-}
-
 // release puts a list that was held in order, once nothing holds it.
 func (c *controlPage) release() {
 	if c.held && !c.touched {
 		c.sort.Update(func(n int) int { return n + 1 })
-	}
-}
-
-func (c *controlPage) onTouch(e core.TouchEvent) {
-	switch e.Phase {
-	case core.TouchStart:
-		c.down()
-	case core.TouchEnd, core.TouchCancel:
-		c.up()
 	}
 }
 
@@ -454,7 +427,7 @@ func (c *controlPage) render(cx *core.Scope) core.Node {
 		}
 		first = false
 	})
-	return core.View{TestID: "control-room-surface", Style: phone.Fill, OnTouchCapture: c.onTouch, Children: []core.Node{
+	return core.View{TestID: "control-room-surface", Style: phone.Fill, OnTouchCapture: c.hand.OnTouch, Children: []core.Node{
 		c.header(cx),
 		core.Show{When: c.searching.Get, Then: func(cx *core.Scope) core.Node {
 			return phone.FilterField(cx, "control-search-field", c.query.Get, c.query.Set, func() string { return locales.SidebarSearch(cx) }, func() { c.search(false) })
@@ -546,8 +519,8 @@ func (c *controlPage) list(cx *core.Scope) core.Node {
 			c.release()
 		}
 	}
-	page.OnScrollDragStart = func(core.ScrollEvent) { c.dragging = true; c.down(); c.swipes.Close() }
-	page.OnScrollDragEnd = func(core.ScrollEvent) { c.dragging = false; c.up() }
+	page.OnScrollDragStart = func(core.ScrollEvent) { c.swipes.Close() }
+	page = c.hand.Scrolls(page)
 	page.Refreshing = refreshing.Get
 	page.OnRefresh = func() {
 		refreshing.Set(true)

@@ -371,9 +371,7 @@ func (f *phoneFiles) rename(cx *core.Scope, from, name string) {
 			case asking:
 				f.naming.Set(false)
 			}
-			if app.OpenFilePath.GetUntracked() == from {
-				app.OpenFile(name)
-			}
+			app.FollowMovedFile(from, name)
 			app.NotifyInfo(locales.ExplorerRenamed(cx, name))
 			f.changed()
 		}, nil

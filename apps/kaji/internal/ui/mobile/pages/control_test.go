@@ -147,6 +147,26 @@ func TestControlHoldsItsOrderUnderAFinger(t *testing.T) {
 	r.wantOrder("once the finger is up", "c", "a", "b")
 }
 
+func TestControlHoldsItsOrderJustAfterAScroll(t *testing.T) {
+	var sessions []protocol.SessionSnapshot
+	for i := range 20 {
+		sessions = append(sessions, controlTalk(string(rune('a'+i)), 10+i))
+	}
+	r := startControl(t, sessions)
+	before := r.order()
+	r.DragScroll("id:control-list", core.Point{Y: 300}, 0)
+	r.DragScroll("id:control-list", core.Point{}, 0)
+	news := slices.Clone(sessions)
+	news[2] = controlTalk("c", 0, controlDone(protocol.AttentionFinished))
+	r.set(func() { r.put(news) })
+	r.Advance(400 * time.Millisecond)
+	r.wantOrder("back at the top, about to tap", before...)
+	r.Advance(time.Second)
+	if got := r.order(); got[0] != "c" {
+		t.Fatalf("a moment later: rows %v, want c first", got)
+	}
+}
+
 func TestControlRowThatMovedTakesNoTap(t *testing.T) {
 	sessions := []protocol.SessionSnapshot{controlTalk("a", 10), controlTalk("b", 20)}
 	r := startControl(t, sessions)

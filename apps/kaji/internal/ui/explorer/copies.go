@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/nsgo-dev/nsgo/base/dragdrop"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -16,9 +17,10 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// dropPlace is what files are being dragged over: the view, and the folder that takes them.
+// dropPlace is what files are being dragged over: the view, and the folder that takes them. moving says that they are the workspace's own.
 type dropPlace struct {
 	on        bool
+	moving    bool
 	view, dir string
 }
 
@@ -26,6 +28,7 @@ type dropPlace struct {
 type fileDrop struct {
 	over *core.Signal[dropPlace]
 	add  func(uris []string, dirs ...string)
+	move func(rel, dir string)
 }
 
 // into returns the handlers of a view that hands files to the last of dirs, or to the workspace itself without one.
@@ -40,6 +43,54 @@ func (d fileDrop) into(view string, dirs ...string) (enter, leave func(), drop f
 	return enter, leave, func(uris []string) {
 		d.over.Set(dropPlace{})
 		d.add(uris, dirs...)
+	}
+}
+
+// moveTarget lets view take entries of the tree into dir. It takes hold of an entry that cannot go there too, or the view around it would.
+func (d fileDrop) moveTarget(view core.View, name, dir string) core.Node {
+	return dragdrop.Target{
+		View: view,
+		OnEnter: func(e dragdrop.Event) {
+			rel, _ := e.Data.(string)
+			d.over.Set(dropPlace{on: state.CanMoveFile(rel, dir), moving: true, view: name, dir: dir})
+		},
+		OnLeave: func(dragdrop.Event) {
+			if d.over.GetUntracked().view == name {
+				d.over.Set(dropPlace{})
+			}
+		},
+		OnDrop: func(e dragdrop.Event) {
+			d.over.Set(dropPlace{})
+			if rel, _ := e.Data.(string); state.CanMoveFile(rel, dir) {
+				d.move(rel, dir)
+			}
+		},
+	}
+}
+
+// moveSource lets the entry that view shows be dragged within the tree.
+func moveSource(view core.Node, e protocol.FileEntry) core.Node {
+	icon := lucide.FileText
+	if e.IsDir {
+		icon = lucide.Folder
+	}
+	return dragdrop.Source{
+		View: core.View{Style: core.Style{FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{view}},
+		Data: func() any { return e.Path },
+		Preview: func(any) core.Node {
+			return core.Func(func(cx *core.Scope) core.Node {
+				colors := ui.ColorsOf(cx)
+				return core.View{
+					TestID:    "explorer-drag-preview",
+					Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(4, 9), CornerRadius: 999, BorderWidth: 1},
+					StyleFunc: func() core.Style { return core.Style{Background: colors.Surface(), BorderColor: colors.Border()} },
+					Children: []core.Node{
+						theme.Icon(icon, 12, colors.Muted),
+						core.Text{Content: path.Base(e.Path), MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: 12, MaxWidth: core.Pt(220)}, StyleFunc: theme.Colored(colors.Text)},
+					},
+				}
+			})
+		},
 	}
 }
 
@@ -74,12 +125,20 @@ func dropHint(cx *core.Scope, app *state.AppState, over func() dropPlace) core.N
 					return core.Style{Background: colors.Raised(), BorderColor: colors.Accent()}
 				},
 				Children: []core.Node{
-					theme.Icon(lucide.Upload, 15, colors.Accent),
+					core.Dynamic(func(*core.Scope) core.Node {
+						if over().moving {
+							return theme.Icon(lucide.FolderInput, 15, colors.Accent)
+						}
+						return theme.Icon(lucide.Upload, 15, colors.Accent)
+					}),
 					core.Text{
 						ContentFunc: func() string {
 							dir := over().dir
 							if ws := app.SelectedWorkspace(); dir == "" && ws != nil {
 								dir = path.Base(strings.ReplaceAll(ws.Cwd, `\`, "/"))
+							}
+							if over().moving {
+								return locales.ExplorerMoveTo(cx, dir)
 							}
 							return locales.ExplorerDropHint(cx, dir)
 						},
@@ -87,6 +146,28 @@ func dropHint(cx *core.Scope, app *state.AppState, over func() dropPlace) core.N
 						Style:     core.Style{FontSize: 12.5, FontWeight: ui.Medium, FlexShrink: core.Shrink(1)},
 						StyleFunc: theme.Colored(colors.Text),
 					},
+				},
+			}
+		},
+	}
+}
+
+// cutStrip names the entry that waits for the folder it is to be moved to.
+func cutStrip(cx *core.Scope, cut *core.Signal[string], move func(rel, dir string)) core.Node {
+	return core.Show{
+		When: func() bool { return cut.Get() != "" },
+		Then: func(cx *core.Scope) core.Node {
+			colors := ui.ColorsOf(cx)
+			return core.View{
+				TestID: "explorer-cut",
+				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Edges{Left: 8}},
+				Children: []core.Node{
+					theme.Icon(lucide.Scissors, 13, colors.Muted),
+					core.Text{ContentFunc: func() string { return path.Base(cut.Get()) }, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: 12, FlexGrow: 1, FlexShrink: core.Shrink(1), FlexBasis: core.Pt(0)}, StyleFunc: theme.Colored(colors.Text)},
+					core.Show{When: func() bool { return parentDir(cut.Get()) != "" }, Then: func(cx *core.Scope) core.Node {
+						return motion.Action{TestID: "explorer-cut-top", TextFunc: func() string { return locales.ExplorerMoveToTop(cx) }, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { move(cut.GetUntracked(), "") }}
+					}},
+					motion.IconButton{TestID: "explorer-cut-cancel", Icon: lucide.X, Size: 22, LabelFunc: func() string { return locales.ActionCancel(cx) }, OnPress: func() { cut.Set("") }},
 				},
 			}
 		},
