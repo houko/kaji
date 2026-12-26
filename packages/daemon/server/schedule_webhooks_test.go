@@ -233,3 +233,95 @@ func TestWorkflowWebhookTrigger(t *testing.T) {
 		t.Fatal("deleted workflow kept its endpoint")
 	}
 }
+
+func TestWebhookLogAndTestDelivery(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	d := startTestDaemon(t, t.TempDir())
+	sc, err := d.schedules.Create(protocol.Schedule{
+		Name: "Paid", Prompt: "Thank the customer", Provider: "demo", Cwd: t.TempDir(),
+		Webhook: &protocol.ScheduleWebhookTrigger{Preset: protocol.WebhookPresetStripe, Events: []string{"invoice.paid"}},
+		PreRun:  &protocol.ScheduleHook{Command: "exit 2"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
+	if err := cl.Connect(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer cl.Close()
+	id := sc.Webhook.EndpointID
+	url := "http://" + d.Addr() + protocol.WebhookPathPrefix + id
+	const secret = "whsec_stripe_example"
+	post := func(secret, event, delivery string) webhookResponse {
+		t.Helper()
+		h, body := schedule.WebhookTestDelivery(protocol.WebhookPresetStripe, secret, event, delivery, time.Now())
+		return postWebhook(t, url, body, h)
+	}
+	last := func() protocol.WebhookDelivery {
+		t.Helper()
+		list, err := cl.WebhookLog(ctx, id)
+		if err != nil || len(list) == 0 {
+			t.Fatalf("log %+v %v", list, err)
+		}
+		return list[0]
+	}
+
+	// Until the endpoint has Stripe's secret no delivery passes, whatever signed it, and the log says why.
+	if r := post(secret, "invoice.paid", "evt_0"); r.status != http.StatusUnauthorized {
+		t.Fatalf("no secret yet: %+v", r)
+	}
+	if got := last(); got.Result != protocol.WebhookResultRefused || got.Reason != protocol.WebhookRefusedNoSecret {
+		t.Fatalf("logged %+v", got)
+	}
+	if res, err := cl.TestWebhook(ctx, id, ""); err != nil || res.Arrived || res.Reason != protocol.WebhookRefusedNoSecret {
+		t.Fatalf("test %+v %v", res, err)
+	}
+	if _, err := cl.WebhookSecret(ctx, id, true); err == nil {
+		t.Fatal("the daemon made a secret for Stripe")
+	}
+	if err := cl.SetWebhookSecret(ctx, id, secret); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := cl.TestWebhook(ctx, id, "")
+	if err != nil || !res.Arrived || res.Event != "invoice.paid" || res.Status != http.StatusOK || res.Result != protocol.WebhookResultQueued || res.URL != url {
+		t.Fatalf("test %+v %v", res, err)
+	}
+	if got := last(); !got.Test || got.Label() != "invoice.paid" {
+		t.Fatalf("logged %+v", got)
+	}
+	if res, err = cl.TestWebhook(ctx, id, "charge.failed"); err != nil || res.Result != protocol.WebhookResultFiltered {
+		t.Fatalf("test of another event %+v %v", res, err)
+	}
+	if runs, err := cl.ScheduleLogs(ctx, sc.ID, 10); err != nil || len(runs) != 0 {
+		t.Fatalf("a test started something: %+v %v", runs, err)
+	}
+
+	for range 2 {
+		if r := post("whsec_wrong", "sk-secretsecretsecret", "evt_1"); r.status != http.StatusUnauthorized {
+			t.Fatalf("wrong secret: %+v", r)
+		}
+	}
+	// A delivery that did not prove its sender leaves nothing of what it said.
+	if got := last(); got.Reason != protocol.WebhookRefusedSignature || got.Count != 2 || got.Event != "" || got.DeliveryID != "" {
+		t.Fatalf("logged %+v", got)
+	}
+	if r := post(secret, "invoice.paid", "evt_2"); r.status != http.StatusAccepted {
+		t.Fatalf("signed: %+v", r)
+	}
+	if got := last(); got.Result != protocol.WebhookResultQueued || got.DeliveryID != "evt_2" || got.Status != http.StatusAccepted || got.Test {
+		t.Fatalf("logged %+v", got)
+	}
+	if r := post(secret, "invoice.paid", "evt_2"); r.result != protocol.WebhookResultDuplicate || last().Result != protocol.WebhookResultDuplicate {
+		t.Fatalf("again: %+v, logged %+v", r, last())
+	}
+	if _, err := d.schedules.SetPaused(sc.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if res, err = cl.TestWebhook(ctx, id, ""); err != nil || !res.Arrived || res.Result != protocol.WebhookResultIgnored {
+		t.Fatalf("test of a paused schedule %+v %v", res, err)
+	}
+}

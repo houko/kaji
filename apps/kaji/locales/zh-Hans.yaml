@@ -4273,6 +4273,48 @@ schedulesWebhookSecretShown:
   message: "已显示过；重新生成会替换它"
 schedulesWebhookCopied:
   message: "已复制"
+schedulesWebhookSenderSecret:
+  message: "从 {sender} 的设置中复制"
+schedulesWebhookSecretStored:
+  message: "已保存"
+schedulesDeliveries:
+  message: "接收记录"
+schedulesDeliveriesNone:
+  message: "最近一周没有"
+schedulesDeliveryTest:
+  message: "发送测试"
+schedulesWebhookTestLost:
+  message: "测试没有送达：{reason}"
+schedulesDeliveryTestPassed:
+  message: "测试通过"
+schedulesDeliveryStarted:
+  message: "已启动"
+schedulesDeliveryDuplicate:
+  message: "重复"
+schedulesDeliveryFiltered:
+  message: "其他事件"
+schedulesDeliveryPaused:
+  message: "已暂停"
+schedulesDeliveryPing:
+  message: "已验证"
+schedulesDeliveryRefused:
+  message: "已拒绝"
+schedulesRefusedNoSecret:
+  message: "缺少密钥"
+schedulesRefusedUnsigned:
+  message: "没有签名"
+schedulesRefusedSignature:
+  message: "用其他密钥签名"
+schedulesRefusedStale:
+  message: "签名已超过 5 分钟"
+schedulesRefusedTooLarge:
+  message: "超过 1 MB"
+schedulesRefusedRate:
+  message: "接收过于频繁"
+schedulesRefusedFull:
+  message: "等待处理的事件过多"
+schedulesRefusedFailed:
+  message: "无法启动运行"
 schedulesPRTrigger:
   message: "Pull Request"
 schedulesPRChange:

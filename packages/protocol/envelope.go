@@ -85,6 +85,8 @@ type ServerFeatures struct {
 	WholeTurnTimeline        bool `json:"wholeTurnTimeline,omitempty"`
 	// StudioProfile advertises bot.studio.profile.request and the profile in Studio operations.
 	StudioProfile bool `json:"studioProfile,omitempty"`
+	// WebhookLog means webhook endpoints keep a delivery log, take a test delivery, and know senders that make their own secret (WebhookSenderSecret).
+	WebhookLog bool `json:"webhookLog,omitempty"`
 	// DaemonLifecycle advertises restart_server_request, shutdown_server_request, diagnostics.request and daemon.logs.request.
 	DaemonLifecycle bool `json:"daemonLifecycle,omitempty"`
 	// TerminalsSurviveRestart means terminals run in detached PTY workers that outlive a daemon restart.

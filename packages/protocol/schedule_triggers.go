@@ -12,6 +12,10 @@ const (
 	MsgScheduleHooksResp      = "schedule.hooks.list.response"
 	MsgScheduleHookSecretReq  = "schedule.hooks.secret.request"
 	MsgScheduleHookSecretResp = "schedule.hooks.secret.response"
+	MsgScheduleHookLogReq     = "schedule.hooks.log.request"
+	MsgScheduleHookLogResp    = "schedule.hooks.log.response"
+	MsgScheduleHookTestReq    = "schedule.hooks.test.request"
+	MsgScheduleHookTestResp   = "schedule.hooks.test.response"
 )
 
 // WebhookPathPrefix is the daemon HTTP route that receives webhook deliveries; the endpoint id follows it.
@@ -22,10 +26,19 @@ const (
 	WebhookPresetGitHub      = "github"
 	WebhookPresetGitLabToken = "gitlab-token"
 	WebhookPresetGenericHMAC = "generic-hmac"
+	WebhookPresetStripe      = "stripe"
+	WebhookPresetSlack       = "slack"
+	// WebhookPresetStandard is the Standard Webhooks signature, which Svix and the services built on it use.
+	WebhookPresetStandard = "standard-webhooks"
 )
 
 // WebhookPresets lists the supported presets in display order.
-var WebhookPresets = []string{WebhookPresetGitHub, WebhookPresetGitLabToken, WebhookPresetGenericHMAC}
+var WebhookPresets = []string{WebhookPresetGitHub, WebhookPresetGitLabToken, WebhookPresetStripe, WebhookPresetSlack, WebhookPresetStandard, WebhookPresetGenericHMAC}
+
+// WebhookSenderSecret reports a preset whose sender makes the signing secret: it is given to the endpoint instead of being shown by it.
+func WebhookSenderSecret(preset string) bool {
+	return preset == WebhookPresetStripe || preset == WebhookPresetSlack || preset == WebhookPresetStandard
+}
 
 // ValidWebhookPreset reports whether id names a supported preset.
 func ValidWebhookPreset(id string) bool {
@@ -44,6 +57,12 @@ func WebhookPresetLabel(id string) string {
 		return "GitHub"
 	case WebhookPresetGitLabToken:
 		return "GitLab"
+	case WebhookPresetStripe:
+		return "Stripe"
+	case WebhookPresetSlack:
+		return "Slack"
+	case WebhookPresetStandard:
+		return "Standard Webhooks"
 	case WebhookPresetGenericHMAC:
 		return "HMAC"
 	}
@@ -164,7 +183,7 @@ type WebhookEndpoint struct {
 	// LocalURL reaches the daemon's own listener; PublicURL goes through a running tunnel of the daemon, when one is open.
 	LocalURL  string `json:"localUrl"`
 	PublicURL string `json:"publicUrl,omitempty"`
-	// SecretRevealed is set once the signing secret was shown; after that only rotating it shows a new one.
+	// SecretRevealed is set once the signing secret was shown; after that only rotating it shows a new one. With a sender that makes the secret (WebhookSenderSecret) it is set once the endpoint was given it.
 	SecretRevealed bool       `json:"secretRevealed"`
 	CreatedAt      time.Time  `json:"createdAt"`
 	LastDeliveryAt *time.Time `json:"lastDeliveryAt,omitempty"`
@@ -178,25 +197,86 @@ func (e WebhookEndpoint) URL() string {
 	return e.LocalURL
 }
 
-// WebhookSecretRequest shows an endpoint's signing secret, which works once, or rotates it to a new one that is shown instead.
+// WebhookSecretRequest shows an endpoint's signing secret, which works once, or rotates it to a new one that is shown instead. Secret stores the one a sender made (WebhookSenderSecret).
 type WebhookSecretRequest struct {
 	EndpointID string `json:"endpointId"`
 	Rotate     bool   `json:"rotate,omitempty"`
+	Secret     string `json:"secret,omitempty"`
 }
 
-// WebhookSecret is the plaintext signing secret of an endpoint.
+// WebhookSecret is the plaintext signing secret of an endpoint; it is empty in the answer to a request that stored one.
 type WebhookSecret struct {
 	EndpointID string `json:"endpointId"`
 	Secret     string `json:"secret"`
 }
 
-// Outcomes of one webhook delivery, returned to the sender as {"result": ...}.
+// WebhookEndpointRequest names an endpoint, for its delivery log.
+type WebhookEndpointRequest struct {
+	EndpointID string `json:"endpointId"`
+}
+
+// WebhookDelivery is one line of an endpoint's delivery log. It holds neither the body nor a header nor any secret, and of a delivery that did not prove its sender only that it came and why it was refused.
+type WebhookDelivery struct {
+	ID         int64     `json:"id"`
+	ReceivedAt time.Time `json:"receivedAt"`
+	Result     string    `json:"result"`           // WebhookResult*
+	Reason     string    `json:"reason,omitempty"` // WebhookRefused*, with WebhookResultRefused
+	Status     int       `json:"status"`           // the HTTP status the sender got
+	// Count is how many refusals in a row with the same reason the line stands for; ReceivedAt is the last one.
+	Count      int    `json:"count,omitempty"`
+	Event      string `json:"event,omitempty"`
+	Action     string `json:"action,omitempty"`
+	Repository string `json:"repository,omitempty"`
+	Number     int    `json:"number,omitempty"`
+	DeliveryID string `json:"deliveryId,omitempty"`
+	// Test marks a delivery made by WebhookTestRequest, which starts nothing.
+	Test bool `json:"test,omitempty"`
+}
+
+// Label renders the delivery's event like ScheduleRunTrigger.Label.
+func (d WebhookDelivery) Label() string {
+	return ScheduleRunTrigger{Event: d.Event, Action: d.Action, Repository: d.Repository, Number: d.Number}.Label()
+}
+
+// WebhookTestRequest has the daemon sign a delivery as the endpoint's sender would and post it to the endpoint's URL, through the tunnel when one is open. Nothing starts: the answer says what a real delivery would have done.
+type WebhookTestRequest struct {
+	EndpointID string `json:"endpointId"`
+	// Event is the event to send; empty takes the first event the trigger accepts.
+	Event string `json:"event,omitempty"`
+}
+
+// WebhookTest is the outcome of a test delivery.
+type WebhookTest struct {
+	URL   string `json:"url"`
+	Event string `json:"event"`
+	// Arrived is false when the delivery did not come back to this daemon; Error or Status then says what answered instead.
+	Arrived bool   `json:"arrived"`
+	Status  int    `json:"status,omitempty"`
+	Result  string `json:"result,omitempty"`
+	Reason  string `json:"reason,omitempty"`
+	Error   string `json:"error,omitempty"`
+}
+
+// Outcomes of one webhook delivery, returned to the sender as {"result": ...}. A refused one is answered with {"error": ...}; WebhookResultRefused is for the delivery log.
 const (
 	WebhookResultQueued    = "queued"
 	WebhookResultDuplicate = "duplicate"
 	WebhookResultFiltered  = "filtered"
 	WebhookResultIgnored   = "ignored"
 	WebhookResultPing      = "ping"
+	WebhookResultRefused   = "refused"
+)
+
+// Why a delivery was refused. The sender is only told that its signature is invalid.
+const (
+	WebhookRefusedNoSecret  = "noSecret"  // the sender's secret was not stored yet
+	WebhookRefusedUnsigned  = "unsigned"  // no signature, or an incomplete one
+	WebhookRefusedSignature = "signature" // signed with another secret, or changed on the way
+	WebhookRefusedStale     = "stale"     // signed too long ago, or by a wrong clock
+	WebhookRefusedTooLarge  = "tooLarge"
+	WebhookRefusedRate      = "rate"   // too many deliveries a minute
+	WebhookRefusedFull      = "full"   // too many events wait for the schedule
+	WebhookRefusedFailed    = "failed" // the daemon could not start the run
 )
 
 // WorkflowWebhookTriggerPrefix starts a workflow trigger fired by webhook deliveries: "webhook:<preset>" or "webhook:<preset>:<event>,<event>".

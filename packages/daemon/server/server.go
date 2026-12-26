@@ -269,6 +269,10 @@ type Daemon struct {
 	mcpAuthFailures authFailureLimiter
 	// webhookAdmission rate-limits deliveries to schedule and workflow webhook endpoints.
 	webhookAdmission *schedule.WebhookAdmission
+	// webhookRefusals bounds how many refused deliveries are written to the delivery log.
+	webhookRefusals *schedule.WebhookAdmission
+	// webhookTests are the test deliveries that are on their way, by delivery id.
+	webhookTests sync.Map // string -> chan protocol.WebhookDelivery
 
 	mu         sync.RWMutex
 	clients    map[string]*wsClient
@@ -411,6 +415,7 @@ func Start(opts Options) (*Daemon, error) {
 		openPRLatch:      make(map[string]string),
 		opts:             opts,
 		webhookAdmission: schedule.NewWebhookAdmission(),
+		webhookRefusals:  schedule.NewWebhookAdmission(),
 		clients:          make(map[string]*wsClient),
 		startedAt:        time.Now().UTC(),
 		instanceLock:     lock,
@@ -1362,6 +1367,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			WholeTurnTimeline:        true,
 			DaemonLifecycle:          true,
 			StudioProfile:            true,
+			WebhookLog:               true,
 			TerminalsSurviveRestart:  d.terminals.SurvivesRestart(),
 			UpdateGate:               true,
 			Cluster:                  true,
