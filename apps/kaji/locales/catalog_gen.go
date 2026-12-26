@@ -28,75 +28,79 @@ func init() {
 func init() {
 	deployviewlocales.Supply("ja", deployviewlocales.Translation{
 		Texts: map[string]string{
-			"absent":         "未デプロイ",
-			"updating":       "更新中",
-			"running":        "稼働中",
-			"idle":           "停止中",
-			"failing":        "異常",
-			"image":          "イメージ",
-			"release":        "リリース",
-			"address":        "アドレス",
-			"problems":       "問題",
-			"loading":        "読み込み中…",
-			"refresh":        "更新",
-			"more":           "その他の操作",
-			"reviewChanges":  "変更を確認",
-			"rollBack":       "ロールバック",
-			"rollBackLast":   "最後に正常だったリリースへ戻す",
-			"destroy":        "削除",
-			"destroyMenu":    "削除…",
-			"tryAgain":       "再試行",
-			"cancel":         "キャンセル",
-			"close":          "閉じる",
-			"releases":       "リリース",
-			"logs":           "ログ",
-			"sections":       "リリースまたはログ",
-			"noReleases":     "リリースはまだありません",
-			"current":        "現在",
-			"healthy":        "正常",
-			"unverified":     "未確認",
-			"lastHealthy":    "最後に正常",
-			"planning":       "変更内容を調べています…",
-			"planFailed":     "計画を作成できませんでした",
-			"upToDate":       "最新の状態です",
-			"waitHealthy":    "正常になるまで待つ",
-			"neverHealthy":   "このリリースが正常に動いた記録はありません。",
-			"warnings":       "注意",
-			"create":         "作成",
-			"update":         "更新",
-			"delete":         "削除",
-			"removed":        "削除済み",
-			"drift":          "外部で変更",
-			"copy":           "コピー",
-			"stopWaiting":    "停止",
-			"stopping":       "停止中…",
-			"applying":       "適用中",
-			"waiting":        "正常になるのを待っています",
-			"done":           "完了",
-			"notDone":        "未完了",
-			"deployed":       "デプロイ済み、正常に稼働中",
-			"rolledBack":     "ロールバック済み、正常に稼働中",
-			"destroyed":      "削除しました",
-			"stopped":        "停止しました",
-			"stoppedDetail":  "適用済みの変更は残り、プラットフォーム側で展開が続くことがあります。もう一度計画すると続きを完了できます。",
-			"stale":          "計画の作成後に実際の状態が変わりました",
-			"staleDetail":    "これ以上の変更は行っていません。もう一度計画すると現在の差分を確認できます。",
-			"unhealthy":      "新しいリリースが正常になりませんでした",
-			"applyFailed":    "完了できませんでした",
-			"planAgain":      "もう一度計画",
-			"follow":         "追跡",
-			"since":          "期間",
-			"since15m":       "過去 15 分",
-			"since1h":        "過去 1 時間",
-			"since24h":       "過去 24 時間",
-			"sinceAll":       "すべて",
-			"noLogs":         "ログはありません",
-			"waitingForLogs": "ログを待っています",
-			"logsFailed":     "ログの受信が途切れました",
-			"reload":         "再読み込み",
-			"copyLogs":       "すべての行をコピー",
-			"statusFailed":   "稼働状況を読み取れませんでした",
-			"releasesFailed": "リリースを読み取れませんでした",
+			"absent":               "未デプロイ",
+			"updating":             "更新中",
+			"running":              "稼働中",
+			"idle":                 "停止中",
+			"failing":              "異常",
+			"image":                "イメージ",
+			"release":              "リリース",
+			"address":              "アドレス",
+			"problems":             "問題",
+			"loading":              "読み込み中…",
+			"refresh":              "更新",
+			"more":                 "その他の操作",
+			"reviewChanges":        "変更を確認",
+			"rollBack":             "ロールバック",
+			"rollBackLast":         "最後に正常だったリリースへ戻す",
+			"destroy":              "削除",
+			"destroyMenu":          "削除…",
+			"tryAgain":             "再試行",
+			"takeOver":             "引き継ぐ…",
+			"cancel":               "キャンセル",
+			"close":                "閉じる",
+			"releases":             "リリース",
+			"logs":                 "ログ",
+			"sections":             "リリースまたはログ",
+			"noReleases":           "リリースはまだありません",
+			"current":              "現在",
+			"healthy":              "正常",
+			"unverified":           "未確認",
+			"lastHealthy":          "最後に正常",
+			"planning":             "変更内容を調べています…",
+			"planFailed":           "計画を作成できませんでした",
+			"upToDate":             "最新の状態です",
+			"notRunning":           "変更はありませんが、まだ稼働していません",
+			"waitHealthy":          "正常になるまで待つ",
+			"healthUnknown":        "このリリースが正常に動いたかどうかは分かりません。",
+			"warnings":             "注意",
+			"create":               "作成",
+			"update":               "更新",
+			"delete":               "削除",
+			"removed":              "削除済み",
+			"drift":                "外部で変更",
+			"copy":                 "コピー",
+			"stopWaiting":          "停止",
+			"stopping":             "停止中…",
+			"applying":             "適用中",
+			"waiting":              "正常になるのを待っています",
+			"done":                 "完了",
+			"notDone":              "未完了",
+			"deployed":             "デプロイ済み、正常に稼働中",
+			"rolledBack":           "ロールバック済み、正常に稼働中",
+			"destroyed":            "削除しました",
+			"pending":              "まだデプロイされていません",
+			"stopped":              "停止しました",
+			"stoppedDetail":        "適用済みの変更は残り、プラットフォーム側で展開が続くことがあります。もう一度計画すると続きを完了できます。",
+			"stale":                "計画の作成後に実際の状態が変わりました",
+			"staleDetail":          "これ以上の変更は行っていません。もう一度計画すると現在の差分を確認できます。",
+			"unhealthy":            "新しいリリースが正常になりませんでした",
+			"releaseCommandFailed": "リリースコマンドが失敗しました",
+			"applyFailed":          "完了できませんでした",
+			"planAgain":            "もう一度計画",
+			"follow":               "追跡",
+			"since":                "期間",
+			"since15m":             "過去 15 分",
+			"since1h":              "過去 1 時間",
+			"since24h":             "過去 24 時間",
+			"sinceAll":             "すべて",
+			"noLogs":               "ログはありません",
+			"waitingForLogs":       "ログを待っています",
+			"logsFailed":           "ログの受信が途切れました",
+			"reload":               "再読み込み",
+			"copyLogs":             "すべての行をコピー",
+			"statusFailed":         "稼働状況を読み取れませんでした",
+			"releasesFailed":       "リリースを読み取れませんでした",
 		},
 		Ready: func(ready int, wanted int) string {
 			return i18n.FormatNumber("ja", float64(ready)) + "/" + i18n.FormatNumber("ja", float64(wanted)) + " 準備完了"
@@ -107,6 +111,9 @@ func init() {
 		},
 		PlanDeploy: func(app string) string {
 			return app + " をデプロイ"
+		},
+		PlanTakeOver: func(app string) string {
+			return app + " を引き継ぐ"
 		},
 		PlanRollback: func(app string, release string) string {
 			return app + " を " + release + " に戻す"
@@ -1528,12 +1535,14 @@ const (
 	textDeployUnavailable
 	textDeployLoading
 	textDeployFileFailed
+	textDeployChooseTargetUnnamed
 	textDeployChangeTarget
 	textDeployEmptyDetail
 	textDeployConfigure
 	textDeployCopyExample
 	textDeployApplied
 	textDeployNotApplied
+	textDeployPending
 	textDeployNotStopped
 	textDeployNotStoppedDetail
 	textRepositoryUnavailable
@@ -5485,12 +5494,14 @@ var keyOfText = [numTexts]string{
 	"deployUnavailable",
 	"deployLoading",
 	"deployFileFailed",
+	"deployChooseTargetUnnamed",
 	"deployChangeTarget",
 	"deployEmptyDetail",
 	"deployConfigure",
 	"deployCopyExample",
 	"deployApplied",
 	"deployNotApplied",
+	"deployPending",
 	"deployNotStopped",
 	"deployNotStoppedDetail",
 	"repositoryUnavailable",
@@ -9440,12 +9451,14 @@ Deploy
 No deploys for this workspace
 Reading the deploy targets
 The deploy targets could not be read
+Where should it go?
 Choose another target
-It names the container image to run and the servers it goes to: Kubernetes, Fly.io, Railway or your own with Docker. Passwords stay in Secrets.
+It names the container image to run and the servers it goes to: Kubernetes, Fly.io, Railway or your own with Docker, or the Git repository that Argo CD deploys from. Passwords stay in Secrets.
 Let a session write it
 Copy the example
 Changes applied
 Could not finish the changes
+Not deployed yet
 The deploy may still be running
 Kaji's daemon did not confirm that it stopped. Check what runs before you deploy again.
 No repository view for this workspace
@@ -13395,12 +13408,14 @@ PR
 このワークスペースではデプロイできません
 デプロイ先を読み込み中
 デプロイ先を読み込めませんでした
+デプロイ先を選択
 別のデプロイ先を選択
-実行するコンテナイメージと、Kubernetes、Fly.io、Railway、または Docker を入れた自分のサーバーを指定します。パスワードはシークレットに保存します。
+実行するコンテナイメージと、Kubernetes、Fly.io、Railway、Docker を入れた自分のサーバー、または Argo CD がデプロイに使う Git リポジトリを指定します。パスワードはシークレットに保存します。
 セッションに書いてもらう
 例をコピー
 変更を適用しました
 変更を完了できませんでした
+まだデプロイされていません
 デプロイがまだ続いている可能性があります
 Kaji のデーモンから停止の確認が取れませんでした。再度デプロイする前に稼働状況を確認してください。
 このワークスペースにはリポジトリビューがありません
@@ -17350,12 +17365,14 @@ PR
 此工作区不能部署
 正在读取部署目标
 无法读取部署目标
+部署到哪里？
 选择其他目标
-它写明要运行的容器镜像和目标：Kubernetes、Fly.io、Railway，或装有 Docker 的自有服务器。密码放在“密钥”里。
+它写明要运行的容器镜像和目标：Kubernetes、Fly.io、Railway、装有 Docker 的自有服务器，或 Argo CD 部署所用的 Git 仓库。密码放在“密钥”里。
 让会话来写
 复制示例
 变更已应用
 未能完成变更
+尚未部署
 部署可能仍在进行
 Kaji 的守护进程没有确认已停止。再次部署前请先查看运行状态。
 此工作区没有仓库视图
@@ -24814,6 +24831,19 @@ func (msgs Messages) DeployChooseTarget(app string) string {
 	}
 }
 
+// DeployChooseTargetUnnamed says "Where should it go?"
+// in the language the app shows under cx.
+//
+// Like deployChooseTarget, where the app has another name on each target.
+func DeployChooseTargetUnnamed(cx *core.Scope) string {
+	return textFor(cx, textDeployChooseTargetUnnamed)
+}
+
+// DeployChooseTargetUnnamed is the package's DeployChooseTargetUnnamed in the language of msgs.
+func (msgs Messages) DeployChooseTargetUnnamed() string {
+	return msgs.text(textDeployChooseTargetUnnamed)
+}
+
 // DeployChangeTarget says "Choose another target"
 // in the language the app shows under cx.
 func DeployChangeTarget(cx *core.Scope) string { return textFor(cx, textDeployChangeTarget) }
@@ -24866,7 +24896,7 @@ func (msgs Messages) DeployEmptyTitle(file string) string {
 	}
 }
 
-// DeployEmptyDetail says "It names the container image to run and the servers it goes to: Kubernetes, Fly.io, Railway or your own with Docker. Passwords stay in Secrets."
+// DeployEmptyDetail says "It names the container image to run and the servers it goes to: Kubernetes, Fly.io, Railway or your own with Docker, or the Git repository that Argo CD deploys from. Passwords stay in Secrets."
 // in the language the app shows under cx.
 func DeployEmptyDetail(cx *core.Scope) string { return textFor(cx, textDeployEmptyDetail) }
 
@@ -24900,6 +24930,15 @@ func DeployNotApplied(cx *core.Scope) string { return textFor(cx, textDeployNotA
 
 // DeployNotApplied is the package's DeployNotApplied in the language of msgs.
 func (msgs Messages) DeployNotApplied() string { return msgs.text(textDeployNotApplied) }
+
+// DeployPending says "Not deployed yet"
+// in the language the app shows under cx.
+//
+// A deploy made its changes and waits for something else before the new version runs, such as a pull request to be merged. The reason follows.
+func DeployPending(cx *core.Scope) string { return textFor(cx, textDeployPending) }
+
+// DeployPending is the package's DeployPending in the language of msgs.
+func (msgs Messages) DeployPending() string { return msgs.text(textDeployPending) }
 
 // DeployNotStopped says "The deploy may still be running"
 // in the language the app shows under cx.

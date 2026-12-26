@@ -33,6 +33,7 @@ func TestKajiAcceptDeploy(t *testing.T)                 { acceptance.AcceptDeplo
 func TestKajiAcceptDeployGoesOn(t *testing.T)           { acceptance.AcceptDeployGoesOn(t) }
 func TestKajiAcceptDeployFound(t *testing.T)            { acceptance.AcceptDeployFound(t) }
 func TestKajiAcceptDeployStops(t *testing.T)            { acceptance.AcceptDeployStops(t) }
+func TestKajiAcceptDeployTakeOver(t *testing.T)         { acceptance.AcceptDeployTakeOver(t) }
 func TestKajiAcceptDeployFile(t *testing.T)             { acceptance.AcceptDeployFile(t) }
 func TestKajiAcceptDeployPhone(t *testing.T)            { acceptance.AcceptDeployPhone(t) }
 func TestKajiAcceptModals(t *testing.T)                 { acceptance.AcceptModals(t) }

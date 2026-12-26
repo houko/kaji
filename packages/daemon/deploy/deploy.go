@@ -27,6 +27,8 @@ import (
 const (
 	// requestLimit bounds what a request waits for a platform.
 	requestLimit = 2 * time.Minute
+	// argoPlanLimit is that for a plan with Argo CD, which has to fetch a repository first. The library gives that alone 10 minutes. The client waits a little longer.
+	argoPlanLimit = 14 * time.Minute
 	// maxFileBytes bounds a project file.
 	maxFileBytes = 1 << 20
 	// maxPlans is how many plans are kept, as each holds secret values. The oldest goes first.
@@ -120,7 +122,7 @@ func New(options Options) *Service {
 	return s
 }
 
-// Close stops the runs and waits a moment for them.
+// Close stops the runs and the plans being made, and waits a moment for them.
 func (s *Service) Close() {
 	s.mu.Lock()
 	s.closed = true
@@ -223,13 +225,13 @@ func (s *Service) Project(workspaceID string) (protocol.DeployProject, error) {
 	for _, name := range f.TargetNames() {
 		t := f.Targets[name]
 		var opened deployer.Target
-		if t.K8s != nil && s.Target == nil {
+		if (t.K8s != nil || t.ArgoCD != nil) && s.Target == nil {
 			// The file may leave the cluster to the kubeconfig. Opening the target reads that and contacts nobody.
 			if target, _, err := f.Open(name, project.Credentials{}); err == nil {
 				opened = target
 			}
 		}
-		out.Targets = append(out.Targets, protocol.DeployTarget{Name: name, Platform: t.Platform(), Destination: printable(t.Destination(opened), "")})
+		out.Targets = append(out.Targets, protocol.DeployTarget{Name: name, Platform: t.Platform(), App: appName(f, t), Destination: printable(t.Destination(opened), "")})
 	}
 	return out, nil
 }
@@ -238,7 +240,7 @@ func (s *Service) Project(workspaceID string) (protocol.DeployProject, error) {
 func (s *Service) Status(ctx context.Context, req protocol.DeployTargetRequest) (protocol.DeployStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestLimit)
 	defer cancel()
-	o, err := s.open(ctx, req)
+	o, err := s.open(ctx, req, "")
 	if err != nil {
 		return protocol.DeployStatus{}, err
 	}
@@ -256,7 +258,7 @@ func (s *Service) Status(ctx context.Context, req protocol.DeployTargetRequest) 
 func (s *Service) Releases(ctx context.Context, req protocol.DeployTargetRequest) (protocol.DeployReleases, error) {
 	ctx, cancel := context.WithTimeout(ctx, requestLimit)
 	defer cancel()
-	o, err := s.open(ctx, req)
+	o, err := s.open(ctx, req, "")
 	if err != nil {
 		return protocol.DeployReleases{}, err
 	}
@@ -276,6 +278,7 @@ func (s *Service) Releases(ctx context.Context, req protocol.DeployTargetRequest
 // Plan makes a plan and keeps it for an Apply.
 func (s *Service) Plan(ctx context.Context, req protocol.DeployPlanRequest) (protocol.DeployPlan, error) {
 	var none protocol.DeployPlan
+	asked := ctx
 	ctx, cancel := context.WithTimeout(ctx, requestLimit)
 	defer cancel()
 	if req.Image != "" && req.Kind != protocol.DeployPlanDeploy {
@@ -284,9 +287,24 @@ func (s *Service) Plan(ctx context.Context, req protocol.DeployPlanRequest) (pro
 	if (req.Release != "") != (req.Kind == protocol.DeployPlanRollback) {
 		return none, errors.New("a rollback names a release, and nothing else does")
 	}
-	o, err := s.open(ctx, req.DeployTargetRequest)
+	if req.Adopt != "" && req.Kind != protocol.DeployPlanDeploy {
+		// A destroy would delete what others made.
+		return none, errors.New("only a deploy takes an app over")
+	}
+	// A target can have started a program and written files for the plan, so the daemon waits for it before it ends, like for an apply.
+	if err := s.begin(); err != nil {
+		return none, err
+	}
+	defer s.running.Done()
+	defer context.AfterFunc(s.ctx, cancel)()
+	o, err := s.open(ctx, req.DeployTargetRequest, req.Adopt)
 	if err != nil {
 		return none, err
+	}
+	if o.platform == "argocd" {
+		ctx, cancel = context.WithTimeout(asked, argoPlanLimit)
+		defer cancel()
+		defer context.AfterFunc(s.ctx, cancel)()
 	}
 	var made *deployer.Plan
 	verb := "deploy"
@@ -312,7 +330,7 @@ func (s *Service) Plan(ctx context.Context, req protocol.DeployPlanRequest) (pro
 		id: uuid.NewString(), place: place{req.WorkspaceID, req.Target}, plan: made, mask: o.mask,
 		title: verb + " " + o.app.Name + " → " + req.Target, expires: time.Now().Add(s.planTTL),
 	}
-	out := protocol.DeployPlan{ID: p.id, Kind: req.Kind, App: o.app.Name, Destination: printable(o.destination, ""), ExpiresAt: p.expires}
+	out := protocol.DeployPlan{ID: p.id, Kind: req.Kind, App: o.app.Name, Destination: printable(o.destination, ""), NotRunning: made.NotRunning, ExpiresAt: p.expires}
 	if req.Kind == protocol.DeployPlanDeploy {
 		out.Warnings = o.mask.lines(o.warnings)
 	}
@@ -324,8 +342,19 @@ func (s *Service) Plan(ctx context.Context, req protocol.DeployPlanRequest) (pro
 		}
 		out.Changes = append(out.Changes, change)
 	}
-	p.shown = protocol.DeployApply{Target: protocol.DeployTarget{Name: req.Target, Platform: o.platform, Destination: out.Destination}, Release: req.Release, Plan: out}
+	p.shown = protocol.DeployApply{Target: protocol.DeployTarget{Name: req.Target, Platform: o.platform, App: o.app.Name, Destination: out.Destination}, Release: req.Release, Plan: out}
 	return out, s.keep(p)
+}
+
+// begin counts something that Close waits for; the caller calls running.Done.
+func (s *Service) begin() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return errClosed
+	}
+	s.running.Add(1)
+	return nil
 }
 
 func (s *Service) keep(p *plan) error {
@@ -443,8 +472,11 @@ func (s *Service) apply(r *run, p *plan, made *deployer.Plan) {
 	}
 	var end *protocol.DeployError
 	switch {
-	case err != nil && r.ctx.Err() != nil:
+	case errors.Is(err, deployer.ErrPending): // also if it was stopped just then, as everything is done
+		end = p.mask.wire(err)
+	case err != nil && r.ctx.Err() != nil && errors.Is(err, context.Canceled):
 		end = errStopped
+	// Anything else can matter to who stopped it, such as a release command that may still run.
 	case err != nil:
 		end = p.mask.wire(err)
 	}
@@ -525,7 +557,7 @@ func (s *Service) Logs(ctx context.Context, req protocol.DeployLogsRequest) (pro
 	}
 	openCtx, cancel := context.WithTimeout(ctx, requestLimit)
 	defer cancel()
-	o, err := s.open(openCtx, req.DeployTargetRequest)
+	o, err := s.open(openCtx, req.DeployTargetRequest, "")
 	if err != nil {
 		return none, err
 	}

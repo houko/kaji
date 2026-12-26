@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -29,6 +30,7 @@ type deployResult struct {
 	Release string
 	Events  []protocol.DeployEvent
 	Applied bool
+	Pending string
 }
 
 var deployChanges = []deployer.Change{
@@ -173,8 +175,35 @@ func TestDeployCLIChanges(t *testing.T) {
 	target.Apply = func(context.Context, func(deployer.Event)) error { return deployer.ErrStale }
 	c.refused("Run the command again to see the new plan", in("apply", "-y")...)
 
+	// Waiting for somebody is no failure of the deploy, and the data says what for.
+	target.Apply = func(_ context.Context, emit func(deployer.Event)) error {
+		emit(deployer.Event{Change: 0, Done: true})
+		return fmt.Errorf("the pull request waits to be merged: %w", deployer.ErrPending)
+	}
+	out, err = runCLI(t, append([]string{"--host", c.addr, "-o", "json"}, in("apply", "-y")...)...)
+	if err == nil || !strings.HasPrefix(err.Error(), "not deployed yet: the pull request waits to be merged\n") || json.Unmarshal([]byte(out), &got) != nil || got.Applied || got.Pending != "the pull request waits to be merged" {
+		t.Fatalf("a deploy that waits printed %q, %v", out, err)
+	}
+	c.refused("run rollback again and name release r1", in("rollback", "r1", "-y")...)
+
+	// Something else created the app.
+	target.Apply, target.Foreign = nil, true
+	c.refused("add --adopt with the name of the app", in("apply", "-y")...)
+	c.refused("the value is empty", in("apply", "-y", "--adopt", "")...)
+	c.refused("unknown flag", in("destroy", "-y", "--adopt", "web")...)
+	for _, args := range [][]string{in("destroy", "-y"), in("rollback", "r1", "-y")} {
+		if _, err := runCLI(t, append([]string{"--host", c.addr}, args...)...); err == nil || strings.Contains(err.Error(), "--adopt") {
+			t.Errorf("%v on somebody else's app: %v", args, err)
+		}
+	}
+	got = deployResult{}
+	if c.run(&got, in("apply", "-y", "--adopt", "web")...); !got.Applied {
+		t.Fatalf("taking the app over = %+v", got)
+	}
+	target.Foreign = false
+
 	c.refused("the release is empty", in("rollback", " ")...)
-	c.refused("no earlier healthy release", in("rollback")...)
+	c.refused("no earlier release is known to be healthy", in("rollback")...)
 	target.Apply = nil
 	release := func(id string, current, healthy bool) deployer.Release {
 		return deployer.Release{ID: id, Current: current, Healthy: healthy}
@@ -190,6 +219,8 @@ func TestDeployCLIChanges(t *testing.T) {
 		// A newer release failed and r2 still serves, so going back means r2.
 		{[]deployer.Release{release("r3", false, false), release("r2", true, true), release("r1", false, true)}, true, nil, "r2"},
 		{[]deployer.Release{release("r3", false, true), release("r2", true, true), release("r1", false, true)}, false, nil, "r1"},
+		// Argo CD could not deploy the newer one, which is not in the list then.
+		{[]deployer.Release{release("r2", true, true), release("r1", false, true)}, true, nil, "r2"},
 		{[]deployer.Release{release("r2", true, true), release("r1", false, true)}, false, []string{"r0"}, "r0"},
 	} {
 		target.Known, target.Current.NewerFailed = step.known, step.newerFailed
