@@ -26,7 +26,9 @@ func RemoteDesktopUnlockCard(t *testing.T) {
 	rd := app.RemoteDesktop
 	ui.WaitUntil(10*time.Second, rd.Supported)
 	ui.Post(rd.Show)
-	ui.WaitFor("id:remote-desktop-frame", 20*time.Second)
+	ui.WaitFor("id:remote-desktop-enable", 5*time.Second)
+	ui.Press("id:remote-desktop-enable")
+	ui.WaitFor("id:remote-desktop-frame", 10*time.Second)
 
 	var answers []string
 	var answer func(user, password string) error
