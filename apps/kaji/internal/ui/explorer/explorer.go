@@ -1287,6 +1287,7 @@ func explorerRow(cx *core.Scope, d rowDeps) core.Node {
 				TestID:  "explorer-file-" + e.Name,
 				Label:   e.Name,
 				OnPress: func(core.PressEvent) { d.onOpen(e) },
+				Desktop: app.DragOut(func() string { return e.Path }),
 				Style: core.Style{
 					Direction:      core.Row,
 					AlignItems:     core.AlignCenter,
