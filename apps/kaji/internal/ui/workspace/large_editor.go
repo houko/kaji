@@ -13,11 +13,15 @@ type LargeEditor struct {
 	open *core.Signal[bool]
 	// last is the draft as the user left it, so that a draft taken away to be sent can be told from one the user deletes to write another.
 	last string
+	// room is the height of the column the box closes at the bottom, nil where the page scrolls. rest is what else stands in the box's dock, and given the height the editor has in it while it is large.
+	room  func() core.Points
+	rest  *core.Signal[core.Points]
+	given core.Points
 }
 
 // NewLargeEditor opens the box draft is written in. about names what the draft is for; another one starts with the small box.
 func NewLargeEditor(cx *core.Scope, draft, about func() string) *LargeEditor {
-	l := &LargeEditor{open: core.NewSignal(cx, false)}
+	l := &LargeEditor{open: core.NewSignal(cx, false), rest: core.NewSignal(cx, core.Points(0))}
 	cx.Effect(func() {
 		text := draft()
 		cx.Untrack(func() {
@@ -42,14 +46,29 @@ func (l *LargeEditor) Typed(change func(string)) func(string) {
 	}
 }
 
+// In keeps the large box inside a column of the height room says, with what stands beside the editor in the dock Dock measures.
+func (l *LargeEditor) In(room func() core.Points) { l.room = room }
+
+// Dock is the OnLayout of the view at the column's bottom that holds the box.
+func (l *LargeEditor) Dock(b core.Bounds) { l.rest.Set(max(0, b.Size.Height-l.given)) }
+
+// columnTop is what a column keeps over the large box: its tabs or its header, and some of the conversation.
+const columnTop = 80
+
 // Height is the box's EditorHeight: most of the window, with room for what stands above and below it in a small one.
 func (l *LargeEditor) Height(cx *core.Scope) func() core.Points {
 	return func() core.Points {
 		if !l.open.Get() {
+			l.given = 0
 			return 0
 		}
 		window := cx.Env().Window().Height
-		return max(120, min(window*.6, window-320))
+		most := window - 320
+		if l.room != nil && l.room() > 0 {
+			most = l.room() - columnTop - l.rest.Get()
+		}
+		l.given = max(120, min(window*.6, most))
+		return l.given
 	}
 }
 

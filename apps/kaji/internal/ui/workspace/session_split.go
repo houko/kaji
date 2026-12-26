@@ -57,6 +57,8 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 	}
 	uploads := func() []state.ComposerUpload { return app.Chat.SessionUploads(sessionID()) }
 	large := NewLargeEditor(cx, app.SplitDraft.Get, sessionID)
+	height := core.NewSignal(cx, core.Points(0))
+	large.In(height.Get)
 	send := func() { app.SendSplitPrompt(app.SplitDraft.GetUntracked()) }
 	placeholder := func() string {
 		if conversation.Running() {
@@ -66,8 +68,9 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 	}
 
 	return core.View{
-		TestID: "pane-session-split",
-		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+		TestID:   "pane-session-split",
+		OnLayout: func(b core.Bounds) { height.Set(b.Size.Height) },
+		Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 		Children: []core.Node{
 			core.View{
 				Style: core.Style{
@@ -150,7 +153,8 @@ func sessionSplitPane(cx *core.Scope, app *state.AppState) core.Node {
 			}, func() bool { return false }),
 			sessionQueueDrawer(cx, app, sessionID),
 			core.View{
-				Style: core.Style{Padding: core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12}, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Gap: 6},
+				OnLayout: large.Dock,
+				Style:    core.Style{Padding: core.Edges{Top: 6, Right: 12, Bottom: 12, Left: 12}, FlexShrink: core.NoShrink, AlignItems: core.AlignCenter, Gap: 6},
 				Children: []core.Node{
 					goalChip(cx, app, sessionID),
 					shipChip(cx, app, sessionID),
