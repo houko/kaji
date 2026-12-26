@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -105,7 +106,7 @@ func (t *phoneThread) pending(cx *core.Scope) core.Node {
 		core.EachFunc(queued, func(m protocol.QueuedMessage) string { return app.ActiveHostID.Get() + owner() + m.ID }, equalQueuedMessage, func(cx *core.Scope, msg func() protocol.QueuedMessage, index func() int) core.Node {
 			session, m := core.Untracked(cx, owner), core.Untracked(cx, msg)
 			busy := func() bool { return app.QueueMoving(session) || app.SelectedSessionMoved() || !phone.Online(app) }
-			return pendingBubble(cx, "queue-row-"+m.ID, "queue-sheet", func() string { return messageText(msg().Text, attachmentNames(msg().Attachments)) }, func() string { return locales.PhThreadPending(cx) }, func(cx *core.Scope) []phone.ActionRow {
+			return pendingBubble(cx, "queue-row-"+m.ID, "queue-sheet", func() string { return messageText(msg().Text, attachmentNames(msg().Attachments)) }, func() string { return locales.PhThreadPending(cx) }, nil, func(cx *core.Scope) []phone.ActionRow {
 				move := func(id string, icon phone.Icon, text func(*core.Scope) string, by int) phone.ActionRow {
 					return phone.ActionRow{TestID: id, Icon: icon, Text: func() string { return text(cx) }, Disabled: busy, OnPress: func() {
 						if all, i := core.Untracked(cx, queued), core.Untracked(cx, index)+by; i >= 0 && i < len(all) {
@@ -136,11 +137,48 @@ func (t *phoneThread) pending(cx *core.Scope) core.Node {
 		}),
 		core.EachFunc(app.Outbox.ForComposer, func(e state.OutboxEntry) string { return e.ID }, equalOutboxEntry, func(cx *core.Scope, entry func() state.OutboxEntry, _ func() int) core.Node {
 			id := core.Untracked(cx, entry).ID
-			return pendingBubble(cx, "tray-outbox", "outbox-drawer", func() string { return entry().Summary() }, func() string { return locales.OutboxWaiting(cx) }, func(cx *core.Scope) []phone.ActionRow {
+			return pendingBubble(cx, "tray-outbox", "outbox-drawer", func() string { return entry().Summary() }, func() string { return locales.OutboxWaiting(cx) }, nil, func(cx *core.Scope) []phone.ActionRow {
 				return []phone.ActionRow{{TestID: "outbox-cancel", Icon: lucide.Undo2, Text: func() string { return locales.PhThreadWithdraw(cx) }, OnPress: func() { app.Outbox.Cancel(id) }}}
 			})
 		}),
+		t.scheduled(cx),
 	}
+}
+
+// scheduled are the messages that wait for their time, the next one first. Each says when it goes, or why it did not.
+func (t *phoneThread) scheduled(cx *core.Scope) core.Node {
+	app, colors := t.app, t.colors
+	return core.EachFunc(func() []protocol.LaterMessage {
+		if a := t.Session(); a != nil {
+			return a.LaterMessages
+		}
+		return nil
+	}, func(m protocol.LaterMessage) string { return app.ActiveHostID.Get() + t.sessionID() + m.ID }, equalLaterMessage, func(cx *core.Scope, msg func() protocol.LaterMessage, _ func() int) core.Node {
+		session, id := core.Untracked(cx, t.sessionID), core.Untracked(cx, msg).ID
+		offline := func() bool { return !phone.Online(app) }
+		when := func() string {
+			if m := msg(); m.Error == "" {
+				return shellkit.WakeLabel(cx, m.SendAt, cx.WallTime())
+			}
+			return locales.LaterNotSent(cx, msg().Error)
+		}
+		tint := func() core.Color {
+			if msg().Error != "" {
+				return colors.Danger()
+			}
+			return colors.Muted()
+		}
+		return pendingBubble(cx, "later-row-"+id, "later-sheet", func() string { return messageText(msg().Text, attachmentNames(msg().Attachments)) }, when, phone.Label(when, phone.TypeMeta, tint, 2), func(cx *core.Scope) []phone.ActionRow {
+			return []phone.ActionRow{
+				{TestID: "later-send-now", Icon: lucide.Send, Text: func() string { return locales.PhThreadSendNow(cx) }, Disabled: offline, OnPress: func() { app.SendLaterNow(session, id) }},
+				{TestID: "later-edit", Icon: lucide.Pencil, Text: func() string { return locales.PhThreadEdit(cx) }, Disabled: offline, OnPress: func() {
+					app.EditLater(session, core.Untracked(cx, msg))
+					app.Shell.FocusComposer.Set(true)
+				}},
+				{TestID: "later-withdraw", Icon: lucide.X, Danger: true, Text: func() string { return locales.PhThreadWithdraw(cx) }, Disabled: offline, OnPress: func() { app.WithdrawLater(session, core.Untracked(cx, msg)) }},
+			}
+		})
+	})
 }
 
 func attachmentNames(all []protocol.SessionAttachment) []string {
@@ -156,8 +194,8 @@ func messageText(text string, names []string) string {
 	return strings.TrimSpace(strings.Join(append([]string{text}, names...), "\n"))
 }
 
-// pendingBubble is a message that is not sent yet: the user's bubble, faded, with a clock. A tap opens what can still be done about it.
-func pendingBubble(cx *core.Scope, id, sheet string, text, why func() string, rows func(*core.Scope) []phone.ActionRow) core.Node {
+// pendingBubble is a message that is not sent yet: the user's bubble, faded, with a clock. A tap opens what can still be done about it. note, when not nil, stands under it.
+func pendingBubble(cx *core.Scope, id, sheet string, text, why func() string, note core.Node, rows func(*core.Scope) []phone.ActionRow) core.Node {
 	colors := phone.ColorsOf(cx)
 	open := core.NewSignal(cx, false)
 	return core.View{Style: core.Style{AlignItems: core.AlignEnd, Padding: core.Edges{Left: 44}}, Children: []core.Node{
@@ -166,6 +204,7 @@ func pendingBubble(cx *core.Scope, id, sheet string, text, why func() string, ro
 				core.View{Style: core.Style{Height: core.Pt(41), JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.Clock, 16, colors.Faint)}},
 				core.View{Style: core.Style{Opacity: core.Alpha(.55), FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pt(bubbleWidth)}, Children: []core.Node{phoneBubble(cx, text, func(*core.Scope) core.Node { return core.Group{} })}},
 			}},
+		note,
 		phone.Sheet{TestID: sheet, Open: open.Get, OnClose: func() { open.Set(false) }, Title: why, Children: []core.Node{
 			phone.Pad(0, core.View{Style: core.Style{Padding: core.Edges{Bottom: 8}}, Children: []core.Node{phone.Label(text, phone.TypeBody, colors.Muted, 3)}}),
 			core.Dynamic(func(cx *core.Scope) core.Node {
