@@ -153,8 +153,8 @@ func phoneSwatch(ch themeChoice) []core.Node {
 
 // --- Debounced host lookups ---
 
-// debounce runs fetch for the latest query delay after it last changed, dropping answers to older queries.
-func debounce[T any](cx *core.Scope, query func() string, delay time.Duration, fetch func(q string) (T, error), apply func(q string, v T)) {
+// debounce runs fetch for the latest query delay after it last changed, dropping answers to older queries. fetch runs on a goroutine of its own, so what it needs of the state goes into the query.
+func debounce[Q, T any](cx *core.Scope, query func() Q, delay time.Duration, fetch func(q Q) (T, error), apply func(q Q, v T)) {
 	var timer *time.Timer
 	seq := 0
 	cx.Effect(func() {
@@ -326,26 +326,30 @@ type GitHubRepos struct {
 // SearchGitHubRepos searches the repositories of the host's GitHub sign-in as query is typed, while on. Without a query it lists those pushed to last.
 func SearchGitHubRepos(cx *core.Scope, app *state.AppState, query func() string, on func() bool) func() GitHubRepos {
 	found := core.NewSignalFunc(cx, GitHubRepos{}, nil)
+	type search struct {
+		text string
+		on   bool
+	}
 	searching := false
-	debounce(cx, func() string {
+	debounce(cx, func() search {
 		q := strings.TrimSpace(query())
 		// Another host has another sign-in.
 		app.ActiveHostID.Get()
 		if searching = on(); !searching {
 			found.Set(GitHubRepos{})
-			return ""
+			return search{}
 		}
-		return q
-	}, 250*time.Millisecond, func(q string) (GitHubRepos, error) {
+		return search{q, true}
+	}, 250*time.Millisecond, func(q search) (GitHubRepos, error) {
 		cl := app.Client()
-		if cl == nil || !core.Untracked(cx, on) {
+		if cl == nil || !q.on {
 			return GitHubRepos{}, nil
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 		defer cancel()
-		resp, err := cl.GitHubRepos(ctx, protocol.GitHubRepoListRequest{Query: q, Limit: 50})
+		resp, err := cl.GitHubRepos(ctx, protocol.GitHubRepoListRequest{Query: q.text, Limit: 50})
 		return GitHubRepos{Repos: resp.Repos, Total: resp.Total, Err: err, Loaded: true}, nil
-	}, func(_ string, v GitHubRepos) {
+	}, func(_ search, v GitHubRepos) {
 		if searching {
 			found.Set(v)
 		}
