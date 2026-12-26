@@ -4170,6 +4170,16 @@ explorerAttached:
   message: "Attached {name}"
 explorerDeleted:
   message: "Deleted {path}"
+explorerTrashed:
+  message: "Moved {path} to the trash"
+explorerRestored:
+  message: "Restored {path}"
+explorerToTrash:
+  message: "It goes to the trash."
+explorerToTrashOf:
+  message: "It goes to the trash of {host}."
+explorerNoTrash:
+  message: "It cannot go to the trash: {reason}"
 explorerRenamed:
   message: "Renamed to {path}"
 explorerFilterFiles:

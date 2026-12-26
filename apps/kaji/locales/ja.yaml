@@ -4083,6 +4083,16 @@ explorerAttached:
   message: "{name} を添付しました"
 explorerDeleted:
   message: "{path} を削除しました"
+explorerTrashed:
+  message: "{path} をゴミ箱に移動しました"
+explorerRestored:
+  message: "{path} を元に戻しました"
+explorerToTrash:
+  message: "ゴミ箱に移動します。"
+explorerToTrashOf:
+  message: "{host} のゴミ箱に移動します。"
+explorerNoTrash:
+  message: "ゴミ箱に移動できません：{reason}"
 explorerRenamed:
   message: "{path} に名前を変更しました"
 explorerFilterFiles:

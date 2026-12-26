@@ -4083,6 +4083,16 @@ explorerAttached:
   message: "已添加附件 {name}"
 explorerDeleted:
   message: "已删除 {path}"
+explorerTrashed:
+  message: "已将 {path} 移到废纸篓"
+explorerRestored:
+  message: "已恢复 {path}"
+explorerToTrash:
+  message: "会移到废纸篓。"
+explorerToTrashOf:
+  message: "会移到 {host} 的废纸篓。"
+explorerNoTrash:
+  message: "无法移到废纸篓：{reason}"
 explorerRenamed:
   message: "已重命名为 {path}"
 explorerFilterFiles:

@@ -63,6 +63,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/daemon/speech"
 	"github.com/yldm-ai/kaji/packages/daemon/store"
 	"github.com/yldm-ai/kaji/packages/daemon/terminal"
+	"github.com/yldm-ai/kaji/packages/daemon/trash"
 	"github.com/yldm-ai/kaji/packages/daemon/tunnels"
 	"github.com/yldm-ai/kaji/packages/daemon/usage"
 	"github.com/yldm-ai/kaji/packages/daemon/workerlink"
@@ -1404,6 +1405,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			SaveFileData:             true,
 			Deploy:                   true,
 			AddFiles:                 true,
+			Trash:                    trash.Supported,
 			FileRanges:               true,
 			RunningTerminals:         true,
 			IdempotentSteer:          true,
@@ -3020,13 +3022,21 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		d.sendSessionReply(client, protocol.MsgFileWriteResp, sm.RequestID, rawJSONSavedTrue, err)
 
 	case protocol.MsgFileDeleteReq:
-		var req struct {
-			Cwd  string `json:"cwd"`
-			Path string `json:"path"`
-		}
+		var req protocol.FileDeleteRequest
 		_ = json.Unmarshal(sm.Data, &req)
+		if req.Trash {
+			res, err := d.files.Trash(req.Cwd, req.Path)
+			d.sendSessionReply(client, protocol.MsgFileDeleteResp, sm.RequestID, res, err)
+			return
+		}
 		err := d.files.Delete(req.Cwd, req.Path)
 		d.sendSessionReply(client, protocol.MsgFileDeleteResp, sm.RequestID, rawJSONDeletedTrue, err)
+
+	case protocol.MsgFileRestoreReq:
+		var req protocol.FileRestoreRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		err := d.files.RestoreTrashed(req.Cwd, req.UndoID)
+		d.sendSessionReply(client, protocol.MsgFileRestoreResp, sm.RequestID, rawJSONOKTrue, err)
 
 	case protocol.MsgFileRenameReq:
 		var req struct {

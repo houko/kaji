@@ -143,6 +143,8 @@ type ServerFeatures struct {
 	Deploy bool `json:"deploy,omitempty"`
 	// AddFiles advertises uploads that never replace a file (FileBeginMeta.Add).
 	AddFiles bool `json:"addFiles,omitempty"`
+	// Trash means the daemon can move files to the trash of its computer (FileDeleteRequest.Trash) and back.
+	Trash bool `json:"trash,omitempty"`
 	// FileRanges advertises downloads of a part of a file (FileBeginMeta.Length).
 	FileRanges bool `json:"fileRanges,omitempty"`
 	// RunningTerminals advertises terminal.running.request.
