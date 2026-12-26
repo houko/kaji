@@ -1870,65 +1870,31 @@ func (p *ACPProvider) dispatchACPToolCall(
 		callID = title
 	}
 
+	// An update only names what changed, so the row is made from everything known about the call.
+	prev := toolCalls[callID]
+	var call ACPToolCall
+	if prev != nil {
+		call = *prev
+	}
+	call.merge(u, title, rawInputVal, hasRawInput, rawOutputVal, hasRawOutput)
+	call.MCPServers = mcpNames
 	name := title
 	var detail *protocol.ToolCallDetail
 	if p.vendor.toolCall != nil {
-		prev := toolCalls[callID]
-		var call ACPToolCall
-		if prev != nil {
-			call = *prev
-		}
-		if u.ToolCallID != "" {
-			call.ID = u.ToolCallID
-		}
-		if u.Name != "" {
-			call.Name = u.Name
-		}
-		if title != "" {
-			call.Title = title
-		}
-		if u.Kind != "" {
-			call.Kind = u.Kind
-		}
-		if u.Status != "" {
-			call.Status = u.Status
-		}
-		if hasRawInput {
-			call.Input = rawInputVal
-		}
-		if hasRawOutput {
-			call.Output = rawOutputVal
-		}
-		if len(u.Content) > 0 {
-			call.Content = decodeACPJSONValue(u.Content)
-		}
-		if len(u.Locations) > 0 {
-			locs := make([]string, 0, len(u.Locations))
-			for _, l := range u.Locations {
-				if l.Path != "" {
-					locs = append(locs, l.Path)
-				}
-			}
-			call.Locations = locs
-		}
-		call.MCPServers = mcpNames
 		if n, d := p.vendor.toolCall(call, prev); d != nil {
 			detail = d
 			if n != "" {
 				name = n
 			}
 		}
-		if prev != nil {
-			*prev = call
-		} else {
-			toolCalls[callID] = &call
-		}
 	}
 	if detail == nil {
-		detail = normalizeToolDetail(title, rawInputMap)
-		if out, _ := rawOutputVal.(string); out != "" {
-			detail.Output = out
-		}
+		detail = acpToolDetail(call)
+	}
+	if prev != nil {
+		*prev = call
+	} else {
+		toolCalls[callID] = &call
 	}
 	if !seenTools[callID] {
 		seenTools[callID] = true
@@ -2133,7 +2099,8 @@ func buildACPMcpServers(servers map[string]protocol.McpServerConfig) []any {
 			if typ == "" {
 				typ = "http"
 			}
-			var headers []map[string]string
+			// Agents that check the types refuse the session when one of these lists is null.
+			headers := []map[string]string{}
 			for k, v := range cfg.Headers {
 				headers = append(headers, map[string]string{"name": k, "value": v})
 			}
@@ -2144,14 +2111,14 @@ func buildACPMcpServers(servers map[string]protocol.McpServerConfig) []any {
 				"headers": headers,
 			})
 		} else if cfg.Command != "" {
-			var envList []map[string]string
+			envList := []map[string]string{}
 			for k, v := range cfg.Env {
 				envList = append(envList, map[string]string{"name": k, "value": v})
 			}
 			out = append(out, map[string]any{
 				"name":    name,
 				"command": cfg.Command,
-				"args":    cfg.Args,
+				"args":    append([]string{}, cfg.Args...),
 				"env":     envList,
 			})
 		}

@@ -5,6 +5,7 @@ package providers
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -358,7 +359,8 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 				// Fallback if provider emitted final assistant content without text_delta chunks.
 				if msg, ok := raw["message"].(map[string]any); ok {
 					if role, _ := msg["role"].(string); role == "assistant" {
-						if errMsg, _ := msg["errorMessage"].(string); errMsg != "" {
+						// A request that failed ends the turn or is tried again, which agent_end says.
+						if errMsg, _ := msg["errorMessage"].(string); errMsg != "" && msg["stopReason"] != "error" {
 							sink.OnNotice("error", errMsg)
 						}
 						resMu.Lock()
@@ -447,7 +449,7 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 					continue
 				}
 				select {
-				case turnDone <- nil:
+				case turnDone <- piRunError(raw):
 				default:
 				}
 			case "process_exit":
@@ -565,8 +567,8 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		}
 	}
 
-	// 5. Fetch session stats (tokens & cost) if still healthy.
-	if runErr == nil && ctx.Err() == nil {
+	// 5. Fetch session stats (tokens & cost), which a failed request has used up too.
+	if ctx.Err() == nil {
 		if u, ok := extSession.usage(); ok {
 			resMu.Lock()
 			result.Usage = &u
@@ -594,6 +596,19 @@ func (p *PiRPCProvider) run(ctx context.Context, req TurnRequest, sink EventSink
 		return result, waitErr
 	}
 	return result, nil
+}
+
+// piRunError is why the run that an agent_end event ended failed, nil when it did not: Pi answers the prompt itself with success before it asks the model.
+func piRunError(ev map[string]any) error {
+	messages, _ := ev["messages"].([]any)
+	if len(messages) == 0 {
+		return nil
+	}
+	last, _ := messages[len(messages)-1].(map[string]any)
+	if firstString(last, "role") != "assistant" || firstString(last, "stopReason") != "error" {
+		return nil
+	}
+	return errors.New(cmp.Or(firstString(last, "errorMessage"), "the model request failed"))
 }
 
 func (p *PiRPCProvider) handleExtensionUIRequest(ctx context.Context, raw map[string]any, req TurnRequest, sendJSON func(any) error) {
