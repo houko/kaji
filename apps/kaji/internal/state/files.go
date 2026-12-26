@@ -616,6 +616,20 @@ func (s *AppState) FilesOnThisDevice() bool {
 	return s.LocalProviderHost() && s.Scope.Env().OS() != core.OSWeb
 }
 
+// DragOut lets a view hand the file or folder rel names to another app: a path in the workspace on screen, or a full one. Files of another computer are not on this device, so there is nothing to drag; "Save to this device" fetches them.
+func (s *AppState) DragOut(rel func() string) core.DesktopViewProps {
+	return core.DesktopViewProps{DragFiles: func() []string {
+		ws, file := s.SelectedWorkspace(), filepath.FromSlash(rel())
+		if ws == nil || file == "" || !s.FilesOnThisDevice() {
+			return nil
+		}
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(ws.Cwd, file)
+		}
+		return []string{file}
+	}}
+}
+
 // RevealInFileManager shows a workspace file or folder in this device's file manager.
 func (s *AppState) RevealInFileManager(rel string) {
 	ws := s.SelectedWorkspace()
