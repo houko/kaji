@@ -145,3 +145,26 @@ func TestAppendWithPeakParity(t *testing.T) {
 		}
 	}
 }
+
+func TestParsePCMRateEdgeCases(t *testing.T) {
+	cases := []struct {
+		format string
+		want   int
+	}{
+		{"audio/pcm;rate=48000;bits=16", 48000},
+		{"audio/pcm;bits=16; RATE = 24000 ", 24000},
+		{"rate=8000", 8000},
+		{"audio/pcm;myrate=48000;rate=32000", 32000},
+		{"audio/pcm;myrate=48000", 16000},
+		{"audio/pcm;rate=0", 16000},
+		{"audio/pcm;rate=abc", 16000},
+		{"audio/pcm;rate=999999999999999999999999", 16000},
+		{"audio/pcm;rate=48000hz", 16000},
+		{"", 16000},
+	}
+	for _, tc := range cases {
+		if got := parsePCMRate(tc.format, 16000); got != tc.want {
+			t.Errorf("parsePCMRate(%q) = %d, want %d", tc.format, got, tc.want)
+		}
+	}
+}

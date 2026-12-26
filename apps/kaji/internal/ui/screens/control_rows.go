@@ -308,9 +308,9 @@ func (r controlRowState) preview() string {
 		return locales.PhControlToSend(cx, protocol.PreviewText(r.unsent(r.row())))
 	case phone.ToneFailed:
 		if r.openMission() {
-			return protocol.PreviewText(cmp.Or(controlWaitText(cx, row.Mission.WaitReason), row.Session.LastError, studioPhase(cx, row.Mission)))
+			return protocol.PreviewText(cmp.Or(controlWaitText(cx, row.Mission.WaitReason), state.ErrorText(cx, row.Session.LastError), studioPhase(cx, row.Mission)))
 		}
-		return protocol.PreviewText(cmp.Or(row.Session.LastError, theme.AttentionLabel(cx, row.Kind)))
+		return protocol.PreviewText(cmp.Or(state.ErrorText(cx, row.Session.LastError), theme.AttentionLabel(cx, row.Kind)))
 	}
 	if row.Kind == state.AttentionWorking {
 		if waits := theme.WaitingLabel(cx, row.Session); waits != "" && r.live() {

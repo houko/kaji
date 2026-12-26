@@ -193,22 +193,24 @@ type WorkspaceCleanupKeepCause string
 
 const (
 	// KeepNotRemovable is a main checkout or plain directory: cleanup only ever removes worktrees.
-	KeepNotRemovable     WorkspaceCleanupKeepCause = "not_removable"
-	KeepProjectOff       WorkspaceCleanupKeepCause = "project_off"
-	KeepRulesOff         WorkspaceCleanupKeepCause = "rules_off"
-	KeepPinned           WorkspaceCleanupKeepCause = "pinned"
-	KeepNoRule           WorkspaceCleanupKeepCause = "no_rule"
-	KeepWaiting          WorkspaceCleanupKeepCause = "waiting"
-	KeepRecentlyActive   WorkspaceCleanupKeepCause = "recently_active"
-	KeepSessionRunning   WorkspaceCleanupKeepCause = "session_running"
-	KeepTerminalRunning  WorkspaceCleanupKeepCause = "terminal_running"
-	KeepSetupRunning     WorkspaceCleanupKeepCause = "setup_running"
-	KeepScheduleRunning  WorkspaceCleanupKeepCause = "schedule_running"
-	KeepSharedWorktree   WorkspaceCleanupKeepCause = "shared_worktree"
-	KeepOpenPR           WorkspaceCleanupKeepCause = "open_pr"
-	KeepUncommitted      WorkspaceCleanupKeepCause = "uncommitted"
-	KeepUnpushed         WorkspaceCleanupKeepCause = "unpushed"
-	KeepLocalFiles       WorkspaceCleanupKeepCause = "local_files"
+	KeepNotRemovable    WorkspaceCleanupKeepCause = "not_removable"
+	KeepProjectOff      WorkspaceCleanupKeepCause = "project_off"
+	KeepRulesOff        WorkspaceCleanupKeepCause = "rules_off"
+	KeepPinned          WorkspaceCleanupKeepCause = "pinned"
+	KeepNoRule          WorkspaceCleanupKeepCause = "no_rule"
+	KeepWaiting         WorkspaceCleanupKeepCause = "waiting"
+	KeepRecentlyActive  WorkspaceCleanupKeepCause = "recently_active"
+	KeepSessionRunning  WorkspaceCleanupKeepCause = "session_running"
+	KeepTerminalRunning WorkspaceCleanupKeepCause = "terminal_running"
+	KeepSetupRunning    WorkspaceCleanupKeepCause = "setup_running"
+	KeepScheduleRunning WorkspaceCleanupKeepCause = "schedule_running"
+	KeepSharedWorktree  WorkspaceCleanupKeepCause = "shared_worktree"
+	KeepOpenPR          WorkspaceCleanupKeepCause = "open_pr"
+	KeepUncommitted     WorkspaceCleanupKeepCause = "uncommitted"
+	KeepUnpushed        WorkspaceCleanupKeepCause = "unpushed"
+	KeepLocalFiles      WorkspaceCleanupKeepCause = "local_files"
+	// KeepNestedRepository is a repository in a gitignored folder of the worktree with work that is nowhere else, or that could not be checked. It counts at every KeepWhen level.
+	KeepNestedRepository WorkspaceCleanupKeepCause = "nested_repository"
 	KeepGitUnknown       WorkspaceCleanupKeepCause = "git_unknown"
 	KeepAlreadyArchived  WorkspaceCleanupKeepCause = "already_archived"
 	KeepWorkspaceMissing WorkspaceCleanupKeepCause = "workspace_missing"
@@ -217,7 +219,7 @@ const (
 // Forceable reports whether a user may override the cause with "delete anyway": it only guards local work, which the confirmation names.
 func (k WorkspaceCleanupKeepCause) Forceable() bool {
 	switch k {
-	case KeepUncommitted, KeepUnpushed, KeepLocalFiles, KeepGitUnknown:
+	case KeepUncommitted, KeepUnpushed, KeepLocalFiles, KeepNestedRepository, KeepGitUnknown:
 		return true
 	}
 	return false
@@ -241,17 +243,19 @@ type WorkspaceCleanupGit struct {
 
 // WorkspaceCleanupCandidate is one worktree workspace with the evidence cleanup read and its verdict.
 type WorkspaceCleanupCandidate struct {
-	WorkspaceID    string                 `json:"workspaceId"`
-	ProjectID      string                 `json:"projectId,omitempty"`
-	ProjectName    string                 `json:"projectName,omitempty"`
-	Title          string                 `json:"title"`
-	Branch         string                 `json:"branch,omitempty"`
-	Path           string                 `json:"path"`
-	Archived       bool                   `json:"archived,omitempty"`
-	LastActivityAt time.Time              `json:"lastActivityAt"`
-	Git            WorkspaceCleanupGit    `json:"git"`
-	LocalFiles     *AtRiskLocalFiles      `json:"localFiles,omitempty"`
-	Action         WorkspaceCleanupAction `json:"action"`
+	WorkspaceID    string              `json:"workspaceId"`
+	ProjectID      string              `json:"projectId,omitempty"`
+	ProjectName    string              `json:"projectName,omitempty"`
+	Title          string              `json:"title"`
+	Branch         string              `json:"branch,omitempty"`
+	Path           string              `json:"path"`
+	Archived       bool                `json:"archived,omitempty"`
+	LastActivityAt time.Time           `json:"lastActivityAt"`
+	Git            WorkspaceCleanupGit `json:"git"`
+	LocalFiles     *AtRiskLocalFiles   `json:"localFiles,omitempty"`
+	// NestedRepositories is set once a rule or the user would delete the worktree.
+	NestedRepositories *NestedRepositories    `json:"nestedRepositories,omitempty"`
+	Action             WorkspaceCleanupAction `json:"action"`
 	// Reason is the rule that matched, also when a protection keeps the workspace.
 	Reason WorkspaceCleanupReason    `json:"reason,omitempty"`
 	Keep   WorkspaceCleanupKeepCause `json:"keep,omitempty"`

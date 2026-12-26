@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/office"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -41,13 +43,15 @@ func openFileTabFrom(res protocol.FileReadResponse) OpenFileTab {
 	}
 }
 
-// PreviewKind returns which rendered preview a file supports: "markdown", "html", "image", or "" for source only.
+// PreviewKind returns which rendered preview a file supports: "markdown", "html", "table", "image", or "" for source only.
 func PreviewKind(path, kind string) string {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".md", ".markdown":
 		return "markdown"
 	case ".html", ".htm":
 		return "html"
+	case ".csv", ".tsv":
+		return "table"
 	}
 	if kind == protocol.FileKindImage {
 		return "image"
@@ -73,6 +77,9 @@ func (s *AppState) FileViewer(path, kind string) string {
 	if pk == "image" && kind == protocol.FileKindImage && !strings.EqualFold(filepath.Ext(path), ".svg") {
 		return FileViewerPreview
 	}
+	if s.sourceViews.Get()[path] {
+		return FileViewerSource
+	}
 	if v := s.FileViewerPrefs.Get()[viewerKey(path)]; v == FileViewerSource || v == FileViewerPreview {
 		return v
 	}
@@ -81,6 +88,7 @@ func (s *AppState) FileViewer(path, kind string) string {
 
 // SetFileViewer remembers the viewer for every file sharing path's extension.
 func (s *AppState) SetFileViewer(path, viewer string) {
+	s.setSourceView(path, false)
 	key := viewerKey(path)
 	_ = s.FileViewerPrefs.Update(func(prev map[string]string) map[string]string {
 		next := make(map[string]string, len(prev)+1)
@@ -543,16 +551,54 @@ func (s *AppState) applyConflict(path string, v protocol.FileVersion) {
 	s.updateOpenTab(path, func(t *OpenFileTab) { t.DiskState, t.DiskRevision = DiskChanged, v.Revision })
 }
 
-// EditorReveal is a place in a file to select once that file shows in the source editor: Line from 1, Column and Length in UTF-16 units.
+// EditorReveal is a place in a file to select once that file shows in the source editor: Line from 1, Column and Length in UTF-16 units. With EndLine it ends on that line instead of after Length, at EndColumn or, when that is 0, with the line.
 type EditorReveal struct {
 	Path                 string
 	Line, Column, Length int
+	EndLine, EndColumn   int
 }
 
 // OpenFileAt opens relPath in the Editor and selects Length units at Line and Column, as a content search match opens.
 func (s *AppState) OpenFileAt(relPath string, line, column, length int) {
-	s.OpenFile(relPath)
-	s.EditorReveal.Set(EditorReveal{Path: relPath, Line: line, Column: column, Length: length})
+	s.openFileReveal(EditorReveal{Path: relPath, Line: line, Column: column, Length: length})
+}
+
+// OpenFileReference opens the file l names in the Editor and selects the place it names: a line, the rest of a line from a column on, or a range.
+func (s *AppState) OpenFileReference(l chatview.Link) {
+	if l.Kind != chatview.LinkFile || l.Path == "" {
+		return
+	}
+	if l.Line == 0 {
+		s.OpenFile(l.Path)
+		return
+	}
+	s.openFileReveal(EditorReveal{Path: l.Path, Line: l.Line, Column: max(l.Column-1, 0), EndLine: max(l.EndLine, l.Line), EndColumn: l.EndColumn})
+}
+
+// openFileReveal opens the file of r with r selected. Only the source has lines, so the file shows it whatever its kind usually opens as.
+func (s *AppState) openFileReveal(r EditorReveal) {
+	s.OpenFile(r.Path)
+	s.setSourceView(r.Path, true)
+	s.EditorReveal.Set(r)
+}
+
+// setSourceView makes the file at path show its source, or what its kind usually opens as.
+func (s *AppState) setSourceView(path string, on bool) {
+	if s.sourceViews.GetUntracked()[path] == on {
+		return
+	}
+	next := maps.Clone(s.sourceViews.GetUntracked())
+	if on {
+		next[path] = true
+	} else {
+		delete(next, path)
+	}
+	s.sourceViews.Set(next)
+}
+
+// outsideWorkspace reports whether the daemon refused err's path because it leaves the workspace.
+func outsideWorkspace(err error) bool {
+	return strings.Contains(err.Error(), "outside the workspace") || strings.Contains(err.Error(), "path escapes workspace")
 }
 
 // RevealInExplorer shows path in the Files tree: the explorer expands its ancestors and scrolls to it.

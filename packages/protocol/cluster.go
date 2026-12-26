@@ -26,6 +26,8 @@ const (
 	ClusterDrain = "drain"
 	// ClusterRollBack rolls the previous version in again. Auto-update then skips the version it replaces.
 	ClusterRollBack = "roll_back"
+	// ClusterDeploy rolls in a build that `kaji rollout` delivered. It appears only in ClusterRollout.
+	ClusterDeploy = "deploy"
 )
 
 // Rollout states.

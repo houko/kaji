@@ -378,11 +378,16 @@ func (d *Daemon) workspaceLastActivity(ws protocol.Workspace) time.Time {
 	return last
 }
 
-// evaluateWorkspace gathers the evidence of one workspace and decides; a deletion under keep_when any_local_files first checks the gitignored files only the worktree holds.
+// evaluateWorkspace gathers the evidence of one workspace and decides; a deletion first looks for other repositories inside the worktree and, under keep_when any_local_files, checks the gitignored files only the worktree holds.
 func (d *Daemon) evaluateWorkspace(ctx context.Context, cc cleanupContext, ws protocol.Workspace, mode cleanupMode, now time.Time) (cleanupInput, cleanupVerdict, protocol.WorkspaceCleanupRules) {
 	rules, source := cc.rules(ws)
 	in := d.cleanupEvidence(ctx, cc, ws)
 	v := evaluateCleanup(in, rules, source, now, mode)
+	if v.action == protocol.CleanupDelete && !mode.force {
+		nested := d.git.NestedRepositories(ctx, ws.Cwd)
+		in.nested = &nested
+		v = evaluateCleanup(in, rules, source, now, mode)
+	}
 	if v.action == protocol.CleanupDelete && !mode.force && rules.EffectiveKeepWhen() == protocol.KeepWhenAnyLocalFiles {
 		files := d.workspaceLocalFilesAtRisk(ctx, ws)
 		in.localFiles = &files
@@ -458,20 +463,21 @@ func cleanupActionRank(a protocol.WorkspaceCleanupAction) int {
 func (d *Daemon) cleanupCandidate(cc cleanupContext, in cleanupInput, v cleanupVerdict) protocol.WorkspaceCleanupCandidate {
 	ws := in.ws
 	c := protocol.WorkspaceCleanupCandidate{
-		WorkspaceID:    ws.ID,
-		ProjectID:      ws.ProjectID,
-		ProjectName:    cc.projects[ws.ProjectID].Name,
-		Title:          ws.Title,
-		Branch:         ws.Branch,
-		Path:           ws.Cwd,
-		Archived:       ws.Archived,
-		LastActivityAt: in.lastActivity,
-		Git:            in.git,
-		LocalFiles:     in.localFiles,
-		Action:         v.action,
-		Reason:         v.reason,
-		Keep:           v.keep,
-		DaysLeft:       v.daysLeft,
+		WorkspaceID:        ws.ID,
+		ProjectID:          ws.ProjectID,
+		ProjectName:        cc.projects[ws.ProjectID].Name,
+		Title:              ws.Title,
+		Branch:             ws.Branch,
+		Path:               ws.Cwd,
+		Archived:           ws.Archived,
+		LastActivityAt:     in.lastActivity,
+		Git:                in.git,
+		LocalFiles:         in.localFiles,
+		NestedRepositories: in.nested,
+		Action:             v.action,
+		Reason:             v.reason,
+		Keep:               v.keep,
+		DaysLeft:           v.daysLeft,
 	}
 	if usage, ok := d.cachedSpace(ws.ID); ok {
 		c.SizeKnown = true

@@ -511,18 +511,34 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		}
 	}
 
-	nodes := core.NewMemoFunc(cx, func() []*state.DiffTreeNode { return state.BuildDiffTree(files()) }, nil)
-	byKey := core.NewMemoFunc(cx, func() map[string]*state.DiffTreeNode {
-		m := map[string]*state.DiffTreeNode{}
-		var walk func(ns []*state.DiffTreeNode)
-		walk = func(ns []*state.DiffTreeNode) {
-			for _, n := range ns {
-				m[n.Key] = n
-				walk(n.Children)
+	type diffTreeIndex struct {
+		roots     []*state.DiffTreeNode
+		rootKeys  []any
+		byKey     map[string]*state.DiffTreeNode
+		childKeys map[string][]any
+	}
+	treeIdx := core.NewMemoFunc(cx, func() diffTreeIndex {
+		roots := state.BuildDiffTree(files())
+		ix := diffTreeIndex{
+			roots:     roots,
+			rootKeys:  make([]any, len(roots)),
+			byKey:     make(map[string]*state.DiffTreeNode, len(roots)*2+4),
+			childKeys: make(map[string][]any, len(roots)+4),
+		}
+		var walk func(ns []*state.DiffTreeNode, dst []any)
+		walk = func(ns []*state.DiffTreeNode, dst []any) {
+			for i, n := range ns {
+				dst[i] = n.Key
+				ix.byKey[n.Key] = n
+				if len(n.Children) > 0 {
+					ck := make([]any, len(n.Children))
+					walk(n.Children, ck)
+					ix.childKeys[n.Key] = ck
+				}
 			}
 		}
-		walk(nodes.Get())
-		return m
+		walk(roots, ix.rootKeys)
+		return ix
 	}, nil)
 	closedDirs := core.NewSignalFunc(cx, map[string]bool{}, nil)
 	motion.Reflow(cx, func() { closedDirs.Get() })
@@ -548,16 +564,9 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		}
 		cx.Untrack(func() { reveal(p) })
 	})
-	keysOf := func(ns []*state.DiffTreeNode) []any {
-		out := make([]any, len(ns))
-		for i, n := range ns {
-			out[i] = n.Key
-		}
-		return out
-	}
 	node := func(key any) *state.DiffTreeNode {
 		k, _ := key.(string)
-		return byKey.Get()[k]
+		return treeIdx.Get().byKey[k]
 	}
 
 	tree := ui.Tree{
@@ -565,12 +574,10 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		Label:       locales.DiffChangedFiles(cx),
 		ToggleLabel: locales.DiffToggleFolder(cx),
 		Selection:   selection,
-		Roots:       func() []any { return keysOf(nodes.Get()) },
+		Roots:       func() []any { return treeIdx.Get().rootKeys },
 		Children: func(key any) []any {
-			if n := node(key); n != nil {
-				return keysOf(n.Children)
-			}
-			return nil
+			k, _ := key.(string)
+			return treeIdx.Get().childKeys[k]
 		},
 		Expanded: func(key any) bool { k, _ := key.(string); return !closedDirs.Get()[k] },
 		OnExpand: func(key any, expanded bool) {
@@ -665,7 +672,9 @@ func diffFilesView(cx *core.Scope, app *state.AppState, files func() []protocol.
 		staged bool
 		path   string
 	}
-	sectionKey := func(f protocol.CheckoutDiffFile) diffSectionKey { return diffSectionKey{staged: f.Staged, path: f.Path} }
+	sectionKey := func(f protocol.CheckoutDiffFile) diffSectionKey {
+		return diffSectionKey{staged: f.Staged, path: f.Path}
+	}
 	// j and k step through the files in the stack's order, selecting each in the tree.
 	hooks.nav.file = func(step int) bool {
 		fs := files()

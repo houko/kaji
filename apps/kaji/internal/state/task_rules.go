@@ -1,9 +1,11 @@
 package state
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"strings"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -99,6 +101,38 @@ func (s *AppState) storeRules(b InstructionBook) bool {
 
 func (s *AppState) RuleOrigin(session string, seq int64) string {
 	return fmt.Sprintf("%s/%s#%d", s.ActiveHostID.Get(), session, seq)
+}
+
+// ProposedRule is proposal p of session a as a suggestion to review: a rule of the project, or of the host for work without one.
+func (s *AppState) ProposedRule(a *protocol.SessionSnapshot, p protocol.RuleProposal) RuleSuggestion {
+	out := RuleSuggestion{Host: s.ActiveHostID.GetUntracked(), Project: a.ProjectID, Source: fmt.Sprintf("%s/%s#%s", s.ActiveHostID.GetUntracked(), a.ID, p.ID), Reason: p.Reason, Body: p.Text, Scope: "project"}
+	if out.Project == "" {
+		out.Project = s.projectForTask(a.WorkspaceID, "")
+	}
+	if out.Project == "" {
+		out.Scope = "host"
+	}
+	return out
+}
+
+// ResolveRuleProposal takes a proposed rule off its session: the user adopted or declined it, or keeps it among the suggestions for later.
+func (s *AppState) ResolveRuleProposal(sessionID, proposalID string) {
+	cl := s.Client()
+	if cl == nil {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		a, err := cl.ResolveRuleProposal(ctx, sessionID, proposalID)
+		s.Scope.Post(func() {
+			if err != nil {
+				s.NotifyError(err.Error())
+				return
+			}
+			s.upsertSession(a)
+		})
+	}()
 }
 
 // Saving a proposal never changes the rules used for dispatch.
