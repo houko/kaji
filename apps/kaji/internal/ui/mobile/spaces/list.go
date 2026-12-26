@@ -413,7 +413,7 @@ func phoneWorkspaces(cx *core.Scope, app *state.AppState, selecting *core.Signal
 			phoneOtherHosts(cx, app, l.leave),
 		},
 	}
-	page := phone.Column("spaces-scroll", phoneNotices(cx, app), list)
+	page := phone.KeepOffset(cx, phone.Column("spaces-scroll", phoneNotices(cx, app), list))
 	page.Refreshing = refreshing.Get
 	page.OnRefresh = func() {
 		refreshing.Set(true)
@@ -573,6 +573,7 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 	working := func() bool {
 		return kind() == state.AttentionWorking && !item().Archived && !sh.IsCompleted(id)
 	}
+	shown := core.NewMemo(cx, func() bool { return sh.PhoneShows(state.PhoneThread, id) }).Get
 	stateWord := core.NewMemo(cx, func() string {
 		if working() {
 			return cmp.Or(sidebar.WorkingLabelFromSummary(cx, summary()), theme.AttentionLabel(cx, state.AttentionWorking))
@@ -644,6 +645,9 @@ func phoneRow(cx *core.Scope, app *state.AppState, item func() protocol.Workspac
 		StyleFunc: func() core.Style {
 			if picked() || l.idx.IsCursor(id) {
 				return core.Style{Background: colors.Inset()}
+			}
+			if shown() {
+				return core.Style{Background: colors.Surface()}
 			}
 			return core.Style{Background: colors.Background()}
 		},
