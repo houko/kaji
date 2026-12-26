@@ -1183,7 +1183,7 @@ func (m *Manager) turnRequest(la *liveSession, snap protocol.SessionSnapshot, sy
 		ReadOnly:   snap.ReadOnly,
 	}
 	if snap.ReadOnly {
-		req.SystemPrompt = strings.TrimSpace(sysPrompt + "\n\n" + readOnlyInstructions)
+		req.SystemPrompt = strings.TrimSpace(readOnlyInstructions + "\n\n" + sysPrompt)
 	}
 	// Ephemeral read-only Look Around scans run unattended and must never block waiting
 	// for interactive permission or question clicks on a hidden session.

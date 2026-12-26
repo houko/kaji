@@ -748,7 +748,7 @@ func (c *shellCheck) cd(args []string) {
 	p := absPath(ops[0], c.cwd)
 	// A cd that could fail would leave later commands in the old directory, so only an existing directory is followed.
 	realP := resolvePath(p)
-	if info, err := os.Stat(p); err != nil || !info.IsDir() || !insideResolvedRoots(realP, c.roots) {
+	if info, err := os.Stat(p); err != nil || !info.IsDir() || !c.readsOnly && !insideResolvedRoots(realP, c.roots) {
 		c.review(reasonOutsideWorkspace)
 		return
 	}

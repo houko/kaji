@@ -3,6 +3,8 @@
 package autoreview
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -10,6 +12,9 @@ import (
 
 func TestReads(t *testing.T) {
 	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		tool, command string
 		want          bool
@@ -24,6 +29,8 @@ func TestReads(t *testing.T) {
 		{"Bash", "git log --oneline | head -5", true},
 		{"Bash", "rg -n 'func main' . 2>/dev/null", true},
 		{"Bash", "cd src && ls -la", true},
+		{"Bash", "cd src && touch notes.txt", false},
+		{"Bash", "cd missing && ls", false},
 		{"Bash", "git checkout main", false},
 		{"Bash", "go test ./...", false},
 		{"Bash", "gofmt -w main.go", false},
