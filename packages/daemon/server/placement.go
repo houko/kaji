@@ -83,7 +83,7 @@ func (d *Daemon) loadReading(ctx context.Context) placement.Reading {
 	} else {
 		m = d.resources.Load(ctx)
 	}
-	r := placement.Reading{Cores: m.Cores, CPUPercent: m.CPUBusyPercent, Draining: d.restartHeld()}
+	r := placement.Reading{Cores: m.Cores, CPUPercent: m.CPUBusyPercent, Load1: m.Load1, Draining: d.restartHeld()}
 	// The load average only stands in for an unknown CPU reading: it stays high for minutes after a burst, and on Linux it counts processes that wait for a disk, so it would close an idle host.
 	if r.CPUPercent == nil && m.Load1 != nil && m.Cores > 0 {
 		perCore := 100 * *m.Load1 / float64(m.Cores)
@@ -143,7 +143,7 @@ func (d *Daemon) handlePlacementRPC(ctx context.Context, client *wsClient, sm pr
 	case protocol.MsgHostLoadReq:
 		d.sendSessionReply(client, protocol.MsgHostLoadResp, sm.RequestID, d.hostLoad(ctx), nil)
 	case protocol.MsgPlacementStatusReq:
-		d.sendSessionReply(client, protocol.MsgPlacementStatusResp, sm.RequestID, d.conn.placer.Status(ctx), nil)
+		d.sendSessionReply(client, protocol.MsgPlacementStatusResp, sm.RequestID, d.placementStatus(ctx), nil)
 	case protocol.MsgHostReserveReq:
 		var req protocol.HostReserveRequest
 		var res protocol.HostReserveResponse
@@ -218,7 +218,7 @@ func (d *Daemon) createWorkspaceHere(ctx context.Context, client *wsClient, req 
 	return d.createWorkspace(ctx, req)
 }
 
-// placeWorkspace creates a workspace on the least loaded host that can do the work.
+// placeWorkspace creates a workspace on the least loaded host that can do the work. The response, the log and placement.get_status say why it was that one.
 func (d *Daemon) placeWorkspace(ctx context.Context, client *wsClient, req protocol.CreateWorkspaceRequest) (protocol.CreateWorkspaceResponse, error) {
 	key, err := protocol.NormalizeIdempotencyKey(req.IdempotencyKey)
 	if err != nil {
@@ -268,7 +268,9 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 			return resp, creationKeyConflictError{protocol.CreationKindWorkspace}
 		}
 		if ok && r.HostID == "" {
-			return d.createWorkspaceHere(ctx, client, req)
+			resp, err := d.createWorkspaceHere(ctx, client, req)
+			resp.PlacedBecause = r.Why
+			return resp, err
 		}
 		if ok && !links {
 			return resp, errors.New("this work was placed on another host, which this client may not reach")
@@ -287,7 +289,9 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 	for {
 		// What passes is asked again, so that the reason given is not one from the start of a long wait.
 		maps.DeleteFunc(refused, func(_, r string) bool { return !lasting(r) })
-		for _, h := range d.conn.placer.Order(ctx, want.HostRules) {
+		order := d.conn.placer.Order(ctx, want.HostRules)
+		for _, c := range order {
+			h := c.Host
 			if h.ID != "" && !movable || lasting(refused[h.ID]) {
 				continue
 			}
@@ -326,20 +330,27 @@ func (d *Daemon) placeKeyed(ctx context.Context, client *wsClient, req protocol.
 				refused[h.ID] = res.Reason
 				continue
 			}
-			receipt := store.PlacementReceipt{HostID: h.ID, HostName: h.Name, ProjectID: res.ProjectID, BaseBranch: want.BaseBranch, HostRules: want.HostRules}
+			receipt := store.PlacementReceipt{HostID: h.ID, HostName: h.Name, ProjectID: res.ProjectID, BaseBranch: want.BaseBranch, Why: "the work can only run on this host", HostRules: want.HostRules}
+			if movable {
+				st := d.conn.placer.StatusFor(want.HostRules)
+				receipt.Why = whyPlaced(c, order, st, passedOver(st, refused, noClone, want.HostRules), want.HostRules)
+			}
 			if key != "" {
 				if err := d.store.SavePlacementReceipt(key, receipt); err != nil {
 					return resp, err
 				}
 			}
-			d.logger().Info("placed new work", "host", h.Name, "score", res.Load.Score)
+			d.conn.lastPlaced.Store(&protocol.PlacementDecision{At: time.Now().UTC(), Host: h.Name, Why: receipt.Why})
+			d.logger().Info("placed new work", "host", h.Name, "why", receipt.Why)
 			if h.ID == "" {
 				req.Reservation = res.ID
-				return d.createWorkspaceHere(ctx, client, req)
+				resp, err := d.createWorkspaceHere(ctx, client, req)
+				resp.PlacedBecause = receipt.Why
+				return resp, err
 			}
 			return d.forwardWorkspace(ctx, req, receipt, res.ID)
 		}
-		st := d.conn.placer.StatusFor(ctx, want.HostRules)
+		st := d.conn.placer.StatusFor(want.HostRules)
 		waits, barred, busy := false, false, false
 		for _, h := range st.Hosts {
 			if h.ID == "" || movable {
@@ -422,6 +433,7 @@ func (d *Daemon) forwardWorkspace(ctx context.Context, req protocol.CreateWorksp
 		return resp, fmt.Errorf("the work was sent to %s: %w", cmp.Or(r.HostName, r.HostID), err)
 	}
 	h, _ := d.conn.links.Resolve(r.HostID)
+	resp.PlacedBecause = r.Why
 	resp.Host = &protocol.PlacedHost{ID: r.HostID, ServerID: h.ServerID, Name: cmp.Or(h.Name, r.HostName)}
 	return resp, nil
 }

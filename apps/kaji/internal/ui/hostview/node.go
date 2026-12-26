@@ -184,6 +184,14 @@ func About(cx *core.Scope, n state.Node) string {
 	return strings.Join(parts, " · ")
 }
 
+// FreeSlots says how many more sessions fit now, and nothing for a daemon that does not tell.
+func FreeSlots(cx *core.Scope, l protocol.HostLoad) string {
+	if l.Slots == nil {
+		return ""
+	}
+	return locales.PlacementSlots(cx, strconv.Itoa(*l.Slots))
+}
+
 // PlacementWords says whether a daemon gets tasks that are placed automatically, or what holds them back.
 func PlacementWords(cx *core.Scope, p protocol.PlacementHost) string {
 	var caps protocol.PlacementConfig

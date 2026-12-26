@@ -5,6 +5,7 @@ package placement
 import (
 	"cmp"
 	"context"
+	"math"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -18,8 +19,6 @@ const (
 	Interval = 3 * time.Second
 	// maxAge is how old a host's load may be for work to go there.
 	maxAge = 10 * time.Second
-	// switchMargin is how much less loaded another host must be to take over from the host that gets new work, so that two similar hosts do not alternate.
-	switchMargin = 0.15
 	// askTimeout bounds one request for a host's load.
 	askTimeout = 5 * time.Second
 )
@@ -50,12 +49,13 @@ type reading struct {
 	history *history
 }
 
-type scoredIdx struct {
-	idx   int
-	score float64
+// Candidate is a host that takes work, with the load it was judged by.
+type Candidate struct {
+	Host
+	Load protocol.HostLoad
 }
 
-// Placer keeps the load of every host and the host that gets the next work.
+// Placer keeps the load of every host and orders the hosts for new work.
 type Placer struct {
 	src Source
 	now func() time.Time
@@ -68,8 +68,6 @@ type Placer struct {
 	hostReadings     []*reading // aligned 1:1 with hosts to avoid per-host map lookups
 	readings         map[string]*reading
 	gen              uint64
-	next             string
-	chosen           bool
 	asked            time.Time
 	refreshingActive bool
 }
@@ -94,7 +92,7 @@ func (p *Placer) Run(ctx context.Context) {
 	}
 }
 
-// Refresh asks every host in reach for its load and then chooses again, once all answers are in: choosing earlier would favor the host that answers first. A host that still owes an answer is not asked twice, and one that is slow does not hold up the others for longer than an Interval.
+// Refresh asks every host in reach for its load. Whoever orders the hosts meanwhile waits until all answers are in: choosing earlier would favor the host that answers first. A host that still owes an answer is not asked twice, and one that is slow does not hold up the others for longer than an Interval.
 func (p *Placer) Refresh(ctx context.Context) {
 	p.refreshing.Lock()
 	defer p.refreshing.Unlock()
@@ -195,7 +193,6 @@ func (p *Placer) refresh(ctx context.Context) {
 	}
 	p.mu.Lock()
 	p.refreshingActive = false
-	p.chooseLocked(p.now())
 	p.mu.Unlock()
 }
 
@@ -224,35 +221,43 @@ func mismatch(r *reading, rules protocol.HostRules) string {
 	return reason
 }
 
-// chooseLocked keeps the current choice until it takes no more work or another host is clearly less loaded.
-func (p *Placer) chooseLocked(now time.Time) {
-	var (
-		bestID    string
-		bestScore float64
-		foundBest bool
-		nextValid bool
-		nextScore float64
-	)
-	for i, h := range p.hosts {
-		r := p.hostReadings[i]
-		if reasonFor(h, r, now, anyWork) != "" {
-			continue
+// Advantage is what puts one host before another.
+type Advantage string
+
+const (
+	AdvantageRoom     Advantage = "room"     // it has a free slot and the other has none
+	AdvantageLoad     Advantage = "load"     // it uses less of its limits
+	AdvantageSlots    Advantage = "slots"    // as loaded, with more free slots
+	AdvantageSessions Advantage = "sessions" // as loaded and as roomy, with fewer sessions
+	AdvantageNone     Advantage = ""         // the hosts are equal, and the one listed first goes first
+)
+
+// Compare orders two hosts that take work: negative when a goes first. by is what decided. Loads are compared in whole percent, so that noise below that does not outweigh the number of free slots.
+func Compare(a, b *protocol.HostLoad) (order int, by Advantage) {
+	if a.HasRoom() != b.HasRoom() {
+		if a.HasRoom() {
+			return -1, AdvantageRoom
 		}
-		score := r.load.Score
-		if !foundBest || score < bestScore {
-			bestID, bestScore, foundBest = h.ID, score, true
-		}
-		if p.chosen && h.ID == p.next {
-			nextValid, nextScore = true, score
-		}
+		return 1, AdvantageRoom
 	}
-	if !foundBest {
-		p.chosen = false
-		return
+	if c := cmp.Compare(math.Round(100*a.Score), math.Round(100*b.Score)); c != 0 {
+		return c, AdvantageLoad
 	}
-	if !nextValid || nextScore-bestScore > switchMargin {
-		p.next, p.chosen = bestID, true
+	if c := cmp.Compare(slots(b), slots(a)); c != 0 {
+		return c, AdvantageSlots
 	}
+	if c := cmp.Compare(a.Running+a.Reserved, b.Running+b.Reserved); c != 0 {
+		return c, AdvantageSessions
+	}
+	return 0, AdvantageNone
+}
+
+// slots is the number of free slots. A daemon that predates them and accepts work counts as having one, since nothing more is known.
+func slots(l *protocol.HostLoad) int {
+	if l.Slots == nil {
+		return 1
+	}
+	return *l.Slots
 }
 
 // fresh refreshes unless that was just done, and waits for a round that is under way.
@@ -280,91 +285,25 @@ func (p *Placer) lockFresh(ctx context.Context) time.Time {
 	return p.now()
 }
 
-// Order lists the hosts that new work with these rules may go to, in the order in which it should try them, starting with the one that is next.
-func (p *Placer) Order(ctx context.Context, rules protocol.HostRules) []Host {
+// Order lists the hosts that new work with these rules may go to, the least loaded first. See Compare.
+func (p *Placer) Order(ctx context.Context, rules protocol.HostRules) []Candidate {
 	now := p.lockFresh(ctx)
 	defer p.mu.Unlock()
+	return p.orderLocked(now, rules)
+}
 
-	var stackBuf [32]scoredIdx
-	var scored []scoredIdx
-	if len(p.hosts) <= len(stackBuf) {
-		scored = stackBuf[:0]
-	} else {
-		scored = make([]scoredIdx, 0, len(p.hosts))
-	}
-
-	var (
-		bestHostIdx = -1
-		bestScore   float64
-		nextHostIdx = -1
-		nextScore   float64
-	)
+func (p *Placer) orderLocked(now time.Time, rules protocol.HostRules) []Candidate {
+	out := make([]Candidate, 0, len(p.hosts))
 	for i, h := range p.hosts {
-		r := p.hostReadings[i]
-		if reasonFor(h, r, now, rules) != "" {
-			continue
-		}
-		score := r.load.Score
-		if len(scored) == 0 || score < bestScore {
-			bestHostIdx, bestScore = i, score
-		}
-		if p.chosen && h.ID == p.next {
-			nextHostIdx, nextScore = i, score
-		}
-		scored = append(scored, scoredIdx{idx: i, score: score})
-	}
-	// Work with rules sees only some of the hosts, so what it finds best says nothing about the next work without rules.
-	plain := len(rules.NodeSelector) == 0 && len(rules.Tolerations) == 0
-	if len(scored) == 0 {
-		if plain {
-			p.chosen = false
-		}
-		return nil
-	}
-	firstHostIdx := nextHostIdx
-	if nextHostIdx < 0 || nextScore-bestScore > switchMargin {
-		firstHostIdx = bestHostIdx
-	}
-	if plain {
-		p.next, p.chosen = p.hosts[firstHostIdx].ID, true
-	}
-	if len(scored) <= 32 {
-		for i := 1; i < len(scored); i++ {
-			cur := scored[i]
-			j := i - 1
-			for j >= 0 && cur.score < scored[j].score {
-				scored[j+1] = scored[j]
-				j--
-			}
-			scored[j+1] = cur
-		}
-	} else {
-		slices.SortStableFunc(scored, func(a, b scoredIdx) int {
-			return cmp.Compare(a.score, b.score)
-		})
-	}
-
-	out := make([]Host, len(scored))
-	nextPos := -1
-	for i, s := range scored {
-		if s.idx == firstHostIdx {
-			nextPos = i
-			break
+		if r := p.hostReadings[i]; reasonFor(h, r, now, rules) == "" {
+			out = append(out, Candidate{Host: h, Load: r.load})
 		}
 	}
-	if nextPos > 0 {
-		out[0] = p.hosts[scored[nextPos].idx]
-		for i := 0; i < nextPos; i++ {
-			out[i+1] = p.hosts[scored[i].idx]
-		}
-		for i := nextPos + 1; i < len(scored); i++ {
-			out[i] = p.hosts[scored[i].idx]
-		}
-	} else {
-		for i, s := range scored {
-			out[i] = p.hosts[s.idx]
-		}
-	}
+	// Among equal hosts the order of the list stays, which begins with this daemon.
+	slices.SortStableFunc(out, func(a, b Candidate) int {
+		c, _ := Compare(&a.Load, &b.Load)
+		return c
+	})
 	return out
 }
 
@@ -373,79 +312,59 @@ func (p *Placer) Note(id string, load protocol.HostLoad) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if r := p.readings[id]; r != nil {
-		now := p.now()
-		r.load, r.at, r.known = load, now, true
-		p.chooseLocked(now)
+		r.load, r.at, r.known = load, p.now(), true
 	}
 }
 
-// Status lists all hosts with their load, and why they get no work that has no rules.
+// Status lists all hosts with their load, and why they get no work that has no rules. Next is the host that Order puts first for such work.
 func (p *Placer) Status(ctx context.Context) protocol.PlacementStatus {
-	return p.status(ctx, nil)
-}
-
-// StatusFor is Status for work with these rules. A host that such work may never go to says so even while it is offline, as far as its labels and taints were read before, so that nobody waits for it.
-func (p *Placer) StatusFor(ctx context.Context, rules protocol.HostRules) protocol.PlacementStatus {
-	return p.status(ctx, &rules)
-}
-
-func (p *Placer) status(ctx context.Context, rules *protocol.HostRules) protocol.PlacementStatus {
 	now := p.lockFresh(ctx)
 	defer p.mu.Unlock()
-	n := len(p.hosts)
-	st := protocol.PlacementStatus{Hosts: make([]protocol.PlacementHost, n)}
-	loads := make([]protocol.HostLoad, 0, n)
-	if rules == nil {
-		// Fuse chooseLocked into the status pass so reasonFor runs once per host instead of twice.
-		var (
-			bestIdx   = -1
-			bestScore float64
-			nextIdx   = -1
-			nextScore float64
-		)
-		for i, h := range p.hosts {
-			r := p.hostReadings[i]
-			reason := reasonFor(h, r, now, anyWork)
-			if reason == "" {
-				score := r.load.Score
-				if bestIdx < 0 || score < bestScore {
-					bestIdx, bestScore = i, score
-				}
-				if p.chosen && h.ID == p.next {
-					nextIdx, nextScore = i, score
-				}
-			}
-			out := protocol.PlacementHost{ID: h.ID, ServerID: h.ServerID, Name: h.Name, Reason: reason}
-			if r != nil && !r.at.IsZero() {
-				loads = append(loads, r.load)
-				out.Load = &loads[len(loads)-1]
-			}
-			st.Hosts[i] = out
+	return p.statusLocked(now, anyWork)
+}
+
+// StatusFor is Status for work with these rules, from the readings at hand: it asks no host. A host that such work may never go to says so even while it is offline, as far as its labels and taints were read before, so that nobody waits for it.
+func (p *Placer) StatusFor(rules protocol.HostRules) protocol.PlacementStatus {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	st := p.statusLocked(p.now(), rules)
+	for i := range st.Hosts {
+		h, r := &st.Hosts[i], p.hostReadings[i]
+		if r == nil || !r.known {
+			continue
 		}
-		if bestIdx < 0 {
-			p.chosen = false
-		} else if nextIdx < 0 || nextScore-bestScore > switchMargin {
-			p.next, p.chosen = p.hosts[bestIdx].ID, true
-			st.Hosts[bestIdx].Next = true
-		} else {
-			st.Hosts[nextIdx].Next = true
+		if never := mismatch(r, rules); never != "" {
+			load := r.load
+			h.Reason, h.Load = never, &load
 		}
-		return st
 	}
-	p.chooseLocked(now)
+	return st
+}
+
+func (p *Placer) statusLocked(now time.Time, rules protocol.HostRules) protocol.PlacementStatus {
+	st := protocol.PlacementStatus{Hosts: make([]protocol.PlacementHost, len(p.hosts))}
+	loads := make([]protocol.HostLoad, 0, len(p.hosts))
+	next := -1
 	for i, h := range p.hosts {
 		r := p.hostReadings[i]
-		out := protocol.PlacementHost{ID: h.ID, ServerID: h.ServerID, Name: h.Name, Next: p.chosen && p.next == h.ID}
-		never := ""
-		if r != nil && r.known {
-			never = mismatch(r, *rules)
-		}
-		out.Reason = cmp.Or(never, reasonFor(h, r, now, *rules))
-		if r != nil && (!r.at.IsZero() || never != "") {
+		out := protocol.PlacementHost{ID: h.ID, ServerID: h.ServerID, Name: h.Name, Reason: reasonFor(h, r, now, rules)}
+		if r != nil && !r.at.IsZero() {
 			loads = append(loads, r.load)
 			out.Load = &loads[len(loads)-1]
 		}
 		st.Hosts[i] = out
+		if out.Reason != "" {
+			continue
+		}
+		if next >= 0 {
+			if c, _ := Compare(out.Load, st.Hosts[next].Load); c >= 0 {
+				continue
+			}
+		}
+		next = i
+	}
+	if next >= 0 {
+		st.Hosts[next].Next = true
 	}
 	return st
 }

@@ -13,11 +13,13 @@ import { words } from "./words.js";
  * @typedef {{state: string, title: string, error: string, action: string}} Rollout
  * @typedef {{balancerPid: number, title: string, members: Member[], rollout: Rollout|null}} Cluster
  * @typedef {{key: string, name: string, self: boolean, state: string, stateLabel: string, icon: string, attention: boolean, version: string, uptime: string, problem: string, action: string, error: string, metrics: Metric[], facts: Fact[], placement: Placement|null, cluster: Cluster|null, search: string}} Host
- * @typedef {{hosts: number, online: number, attention: string[], running: number, slots: number, queued: number, next: string, nextRoom: string}} Summary  attention holds names
+ * @typedef {{hosts: number, online: number, attention: string[], running: number, slots: number, queued: number, next: string, nextRoom: string, why: string}} Summary  attention holds names
  * @typedef {{collectedAt: number, summary: Summary, hosts: Host[]}} Fleet
  */
 
 const UNKNOWN = "–", GB = 2 ** 30;
+// SESSION_DISK is protocol.SessionDiskGB.
+const SESSION_DISK = 2;
 // STEP is the time between two samples of a history. Samples further apart than GAP have a gap between them.
 const STEP = 10_000, GAP = 3 * STEP;
 const STATES = ["active", "draining", "updating", "failed", "offline", "standby"];
@@ -111,18 +113,23 @@ const isDown = n => n.state === "offline" || n.state === "failed";
 // A host that is about to restart, or was turned off or tainted on purpose, takes no tasks, but nothing is wrong with it.
 const calmReasons = new Set(["off", "draining", "taint"]);
 
-// room says how many more sessions fit now and which limit is closest. A session limit alone promises slots that a busy machine does not have, so the share of the closest limit that is left counts for the sessions too. It is an estimate: nobody knows what the next session will need. A daemon that takes tasks has room for one at least.
+// room says how many more sessions fit now and which limit is closest. A session limit alone promises slots that a busy machine does not have, so the share of the closest limit that is left counts for the sessions too. It is an estimate: nobody knows what the next session will need. A daemon that counts its slots itself (freeSlots of packages/daemon/placement/gauge.go) is taken at its word, which can be none while it still takes tasks. One that does not has room for one at least.
 function room(l, t) {
   const caps = l?.caps ?? {}, max = caps.maxSessions, taken = running(l ?? {}) + (number(l?.queued) ?? 0), limits = [];
   const limit = (value, cap, text) => number(value) !== null && cap > 0 && limits.push({ share: value / cap, text });
   limit(l?.cpuPercent, caps.maxCpuPercent, () => t.of.cpu(percent(l.cpuPercent), percent(caps.maxCpuPercent)));
   limit(l?.memoryPercent, caps.maxMemoryPercent, () => t.of.memory(percent(l.memoryPercent), percent(caps.maxMemoryPercent)));
   limit(l && taken, max, () => t.of.sessions(taken, max));
+  const queue = l?.cores > 0 ? (number(l.load1) ?? 0) / l.cores : 0;
+  if (queue > 1) limits.push({ share: queue, text: () => t.of.load(Math.round(l.load1), l.cores) });
   if (!limits.length) return { slots: null, title: t.ready, detail: "" };
   const closest = limits.reduce((a, b) => (b.share > a.share ? b : a));
   if (!(max > 0)) return { slots: null, title: t.ready, detail: t.closest(closest.text()) };
-  const free = max - taken, slots = Math.max(1, Math.min(free, Math.round(max * (1 - closest.share))));
-  return { slots, title: (slots < free ? t.roomAbout : t.room)(slots), detail: (slots < free ? t.heldBy : t.closest)(closest.text()) };
+  const left = max - taken, told = number(l.slots), slots = told ?? Math.max(1, Math.min(left, Math.round(max * (1 - closest.share))));
+  // The disk has no share of a limit, but it holds a host back when it has space for no more sessions than this.
+  const disk = told !== null && told < left && number(l.diskFree) !== null && caps.minFreeDiskGb > 0 && Math.floor((l.diskFree / GB - caps.minFreeDiskGb) / SESSION_DISK) <= told;
+  const held = disk ? t.of.disk(free(l.diskFree), needed(caps.minFreeDiskGb * GB)) : closest.text();
+  return { slots, title: slots ? (slots < left ? t.roomAbout : t.room)(slots) : t.full, detail: (slots < left ? t.heldBy : t.closest)(held) };
 }
 
 function placement(n, now, t) {
@@ -204,7 +211,7 @@ export function fleetModel(status, t) {
     summary: {
       hosts: hosts.length, online: nodes.filter(n => !isDown(n)).length, attention: hosts.filter(h => h.attention).map(h => h.name),
       running: total(n => (n.load ? running(n.load) : n.status?.runningSessions)), slots: hosts.reduce((sum, h) => sum + (h.placement?.slots ?? 0), 0),
-      queued: total(n => n.load?.queued), next: next?.name || "", nextRoom: next?.placement?.title || "",
+      queued: total(n => n.load?.queued), next: next?.name || "", nextRoom: next?.placement?.title || "", why: status?.why || "",
     },
   };
 }

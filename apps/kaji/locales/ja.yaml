@@ -9059,6 +9059,8 @@ placementUsed:
   message: "上限の {percent}"
 placementSessions:
   message: "セッション {running} / {max}"
+placementSlots:
+  message: "あと {count} 件実行可能"
 placementQueued:
   message: "{count} 件待機中"
 placementOutdated:

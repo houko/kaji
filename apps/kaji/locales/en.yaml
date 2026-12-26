@@ -9201,6 +9201,8 @@ placementUsed:
   message: "{percent} of its limits"
 placementSessions:
   message: "{running} of {max} sessions"
+placementSlots:
+  message: "Room for {count} more"
 placementQueued:
   message: "{count} queued"
 placementOutdated:

@@ -15,6 +15,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -35,6 +36,8 @@ type connectedHostsState struct {
 
 	placer     *placement.Placer
 	stopPlacer context.CancelFunc
+	// lastPlaced is the last decision of placeKeyed.
+	lastPlaced atomic.Pointer[protocol.PlacementDecision]
 
 	notifyMu    sync.Mutex
 	notifyTimer *time.Timer
