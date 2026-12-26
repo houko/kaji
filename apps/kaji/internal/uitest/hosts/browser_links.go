@@ -117,7 +117,7 @@ func BrowserLinks(t *testing.T) {
 	downloads := filepath.Join(t.TempDir(), "Downloads")
 	opts := []nsgotest.Option{nsgotest.Size(1280, 820), nsgotest.Idiom(core.IdiomDesktop), fixture.EnglishStorage(nil), nsgotest.UserDirs(map[core.StandardDir]string{core.DownloadsDir: downloads})}
 	if fixture.Headless() {
-		opts = append(opts, nsgotest.Environment(core.Environment{HasWebView: true}))
+		opts = append(opts, nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop, HasWebView: true}))
 	}
 	var st *state.AppState
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
