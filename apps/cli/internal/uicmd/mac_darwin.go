@@ -20,6 +20,7 @@ import (
 	"github.com/shirou/gopsutil/v4/process"
 	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
 	"github.com/yldm-ai/kaji/apps/cli/internal/daemoncmd"
+	"github.com/yldm-ai/kaji/packages/daemon/service"
 )
 
 type id = objc.ID
@@ -171,6 +172,11 @@ func appInfo(app id, pid int) App {
 	} else if env := bundleInfo(app, "LSEnvironment"); env != 0 {
 		// An app variant such as Kaji Studio names its home in Info.plist.
 		v.Home = text(field(env, "KAJI_HOME"))
+	}
+	if own, err := v.home(); err == nil && v.Daemon == "" {
+		if shown := service.ShownHome(own, pid); shown != own {
+			v.Home = shown
+		}
 	}
 	return v
 }

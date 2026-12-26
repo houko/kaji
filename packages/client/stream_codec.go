@@ -1,6 +1,7 @@
 package client
 
 import (
+	"bytes"
 	"time"
 	"unsafe"
 
@@ -740,10 +741,20 @@ func parseFastStreamEvent(data []byte, ev *protocol.SessionStreamEvent) bool {
 		hasSeverityIntern   bool
 		interruptInterned   string
 		hasInterruptIntern  bool
+		sameRowSessionID    bool
+		sameRowTurnID       bool
 	)
 	totalStr := len(sessionIDRaw.raw) + len(turnIDRaw.raw) + len(deltaRaw.raw) + len(errRaw.raw) + len(reasonRaw.raw) + len(subagentIDRaw.raw)
 	if row.present {
-		totalStr += len(row.sessionID.raw) + len(row.item.id.raw) + len(row.item.turnID.raw) +
+		sameRowSessionID = !sessionIDRaw.escaped && !row.sessionID.escaped && len(row.sessionID.raw) > 0 && bytes.Equal(row.sessionID.raw, sessionIDRaw.raw)
+		sameRowTurnID = !turnIDRaw.escaped && !row.item.turnID.escaped && len(row.item.turnID.raw) > 0 && bytes.Equal(row.item.turnID.raw, turnIDRaw.raw)
+		if !sameRowSessionID {
+			totalStr += len(row.sessionID.raw)
+		}
+		if !sameRowTurnID {
+			totalStr += len(row.item.turnID.raw)
+		}
+		totalStr += len(row.item.id.raw) +
 			len(row.item.providerMessageID.raw) + len(row.item.text.raw) + len(row.item.callID.raw) +
 			len(row.item.toolName.raw) + len(row.item.errorCode.raw) +
 			len(row.item.fromProvider.raw) + len(row.item.toProvider.raw) +
@@ -799,14 +810,22 @@ func parseFastStreamEvent(data []byte, ev *protocol.SessionStreamEvent) bool {
 	ev.SubagentID = arena.copyJSON(subagentIDRaw)
 	ev.Timestamp = ts
 	if row.present {
-		ev.Row.SessionID = arena.copyJSON(row.sessionID)
+		if sameRowSessionID {
+			ev.Row.SessionID = ev.SessionID
+		} else {
+			ev.Row.SessionID = arena.copyJSON(row.sessionID)
+		}
 		ev.Row.Epoch = row.epoch
 		ev.Row.Sequence = row.sequence
 		ev.Row.Retired = row.retired
 		ev.Row.Timestamp = row.timestamp
 		ev.Row.Item.Type = internTimelineItemType(row.item.typ)
 		ev.Row.Item.ID = arena.copyJSON(row.item.id)
-		ev.Row.Item.TurnID = arena.copyJSON(row.item.turnID)
+		if sameRowTurnID {
+			ev.Row.Item.TurnID = ev.TurnID
+		} else {
+			ev.Row.Item.TurnID = arena.copyJSON(row.item.turnID)
+		}
 		ev.Row.Item.ProviderMessageID = arena.copyJSON(row.item.providerMessageID)
 		ev.Row.Item.Text = arena.copyJSON(row.item.text)
 		ev.Row.Item.CallID = arena.copyJSON(row.item.callID)

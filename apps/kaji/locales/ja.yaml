@@ -4083,6 +4083,16 @@ explorerAttached:
   message: "{name} を添付しました"
 explorerDeleted:
   message: "{path} を削除しました"
+explorerTrashed:
+  message: "{path} をゴミ箱に移動しました"
+explorerRestored:
+  message: "{path} を元に戻しました"
+explorerToTrash:
+  message: "ゴミ箱に移動します。"
+explorerToTrashOf:
+  message: "{host} のゴミ箱に移動します。"
+explorerNoTrash:
+  message: "ゴミ箱に移動できません：{reason}"
 explorerRenamed:
   message: "{path} に名前を変更しました"
 explorerFilterFiles:
@@ -4479,6 +4489,20 @@ quitGuardPressAgain:
   message: "もう一度 {key} を押すと終了します"
 quitGuardKeepDaemon:
   message: "デーモンを残して終了"
+daemonHome:
+  message: "Kaji ホーム"
+daemonHomeElsewhere:
+  message: "このコンピューターのデーモンはセッションを {home} に保存しています"
+daemonHomeOwn:
+  message: "独自のホームを使う"
+daemonHomeOwnDetail:
+  message: "このアプリには独自のホーム {home} もあります"
+daemonElsewhereTitle:
+  message: "このアプリは別のデーモンを表示しています"
+daemonElsewhereDetail:
+  message: "ターミナルや他のコンピューターから開始したセッションは、{home} を使うこのコンピューターのデーモンで実行されています。このアプリは {current} を使っています。"
+daemonElsewhereSwitch:
+  message: "切り替える"
 daemonRunAsService:
   message: "ログインサービスとして実行"
 daemonRunAsServiceDetail:
@@ -6000,6 +6024,26 @@ botsSkillContentPlaceholder:
   message: スキル手順 (SKILL.md)...
 botsConnectorTargetPlaceholder:
   message: "#チャンネル または org/repo"
+botsTelegramToken:
+  message: "@BotFather のトークン"
+botsDiscordToken:
+  message: "Discord Developer Portal の Bot トークン"
+botsChatOpen:
+  message: "{service} で開く"
+botsChatTarget:
+  message: "チャット ID（1 つのチャットだけで答える場合）"
+botsChatHint:
+  message: "{service} で {name} にメッセージを送るか、グループでメンション"
+botsChatConnecting:
+  message: "{service} に接続中"
+botsConnectorRefused:
+  message: "{name} が質問しようとしています"
+botsConnectorAllow:
+  message: "許可"
+botsChatTokenRefused:
+  message: "{service} がトークンを拒否しました。"
+botsChatTaken:
+  message: "別のプログラムがこのボットのメッセージを受信しています。"
 botsAccessPrincipalPlaceholder:
   message: "U12345 または @ユーザー名"
 botsAccessNamePlaceholder:
@@ -6420,6 +6464,8 @@ remoteDesktopDrag:
   message: "ドラッグ"
 remoteDesktopOptions:
   message: "画面のオプション"
+remoteDesktopSound:
+  message: "サウンド"
 remoteDesktopSharp:
   message: "回線が遅くても鮮明さを保つ"
 remoteDesktopPrivate:
@@ -6434,6 +6480,22 @@ remoteDesktopFit:
   message: "手前のウインドウをこの画面に合わせる"
 remoteDesktopKeyboard:
   message: "キーボード"
+remoteDesktopUndo:
+  message: "取り消す"
+remoteDesktopRedo:
+  message: "やり直す"
+remoteDesktopCut:
+  message: "カット"
+remoteDesktopCopy:
+  message: "コピー"
+remoteDesktopPaste:
+  message: "ペースト"
+remoteDesktopSelectAll:
+  message: "すべて選択"
+remoteDesktopSwitchApp:
+  message: "アプリを切り替える"
+remoteDesktopSearch:
+  message: "検索"
 remoteDesktopDismiss:
   message: "閉じる"
 remoteDesktopConnecting:
