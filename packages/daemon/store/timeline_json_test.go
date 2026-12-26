@@ -183,22 +183,22 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 			expectFast: false,
 		},
 		{
-			name: "fallback_turn_diff",
+			name: "fast_turn_diff",
 			item: protocol.TimelineItem{
 				Type:     protocol.TimelineUserMessage,
 				Text:     "hi",
 				TurnDiff: &protocol.TurnDiffStat{Additions: 10, Deletions: 2, Files: 3, SharedWorktree: true},
 			},
-			expectFast: false,
+			expectFast: true,
 		},
 		{
-			name: "fallback_turn_usage",
+			name: "fast_turn_usage",
 			item: protocol.TimelineItem{
 				Type:      protocol.TimelineAssistantMessage,
 				Text:      "done",
 				TurnUsage: &protocol.SessionUsage{InputTokens: 100, OutputTokens: 50},
 			},
-			expectFast: false,
+			expectFast: true,
 		},
 		{
 			name: "fallback_plugin_data",
@@ -210,20 +210,28 @@ func TestTimelineJSONParityAllEscapesAndShapes(t *testing.T) {
 			expectFast: false,
 		},
 		{
-			name: "fallback_repeat",
+			name: "fast_repeat",
 			item: protocol.TimelineItem{
 				Type:   protocol.TimelineError,
 				Repeat: &protocol.TurnRepeat{Tool: "Bash", Calls: 10},
 			},
-			expectFast: false,
+			expectFast: true,
 		},
 		{
-			name: "fallback_retry",
+			name: "fast_retry",
 			item: protocol.TimelineItem{
 				Type:  protocol.TimelineNotification,
 				Retry: &protocol.TurnRetry{Attempt: 1, Max: 5, WaitSeconds: 15, Error: "API Error: 529 Overloaded"},
 			},
-			expectFast: false,
+			expectFast: true,
+		},
+		{
+			name: "fast_handover",
+			item: protocol.TimelineItem{
+				Type:     protocol.TimelineModelBackup,
+				Handover: &protocol.ModelHandover{FromModel: "claude-opus-4-6", ToModel: "claude-sonnet-4-6", Error: "quota"},
+			},
+			expectFast: true,
 		},
 	}
 

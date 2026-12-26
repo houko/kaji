@@ -144,12 +144,11 @@ func settingsList(cx *core.Scope, app *state.AppState) core.Node {
 			own = append(own, settingsNav(cx, app, sec))
 		}
 	}
-	list := phone.Column("more-scroll", core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Top: 2}}, Children: []core.Node{
-		settingsComputers(cx, app),
-		settingsUsageCard(cx, app),
-		phone.Card(cx, "", computer...),
-		phone.Card(cx, "", own...),
-	}})
+	cards := []core.Node{settingsComputers(cx, app), settingsUsageCard(cx, app), phone.Card(cx, "", computer...)}
+	if app.Cloudflare != nil {
+		cards = append(cards, phone.Card(cx, "", settingsLine{TestID: "more-cloudflare", Icon: lucide.Cloud, Title: func() string { return "Cloudflare" }, Push: true, OnPress: app.Cloudflare.Show}))
+	}
+	list := phone.Column("more-scroll", core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Top: 2}}, Children: append(cards, phone.Card(cx, "", own...))})
 	return core.View{TestID: "more-list", Style: phone.Fill, Children: []core.Node{list}}
 }
 

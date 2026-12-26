@@ -3951,6 +3951,8 @@ explorerRenamed:
   message: "{path} に名前を変更しました"
 explorerFilterFiles:
   message: ファイルを絞り込み...
+explorerReadFailed:
+  message: "このフォルダを読み込めませんでした"
 explorerNoMatches:
   message: 一致するファイルはありません
 explorerGitAdded:
@@ -8989,3 +8991,19 @@ modelFavoriteAdd:
   message: "お気に入りに追加"
 modelFavoriteRemove:
   message: "お気に入りから削除"
+cloudflareToken:
+  message: "API トークン"
+cloudflareCreateToken:
+  message: "トークンを作成"
+cloudflareRefused:
+  message: "このトークンは Cloudflare に受け付けられませんでした。"
+cloudflareNoAccount:
+  message: "このトークンでアクセスできるアカウントやウェブサイトがありません。"
+cloudflareUnreachable:
+  message: "Cloudflare に接続できません：{reason}"
+cloudflareNotKept:
+  message: "トークンをキーチェーンに保存できなかったため、Kaji を終了するとサインアウトします：{reason}"
+cloudflareNotForgotten:
+  message: "キーチェーンからトークンを削除できませんでした：{reason}"
+cloudflareNotRead:
+  message: "キーチェーンを読み取れません：{reason}"

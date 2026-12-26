@@ -62,8 +62,8 @@ Pass the remaining arguments through as that skill's input.
 
 ## Launch and synthesize
 
-Call `create_session` with the briefing and the chosen `profile`, then `wait_for_session` with a generous `timeout_ms` (call it again if it times out). Read the response and give the user the advisor's verdict plus your recommendation.
+Call `create_session` with the briefing and the chosen `profile`, then end your turn. The response arrives as a message; without `gather_sessions` in your tools you are no Kaji session and get none, so call `wait_for_session` until it is there. Read it and give the user the advisor's verdict plus your recommendation.
 
 ## Persistent advisor
 
-If the user wants ongoing input, keep the session and use `send_session_message` for follow-ups. Stop using it when the topic shifts and fresh context would serve better.
+If the user wants ongoing input, keep the session and use `send_session_message` for follow-ups; each answer arrives as a message too. Stop using it when the topic shifts and fresh context would serve better.

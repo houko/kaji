@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -839,9 +838,7 @@ func (s *Store) ScanWorkspaces(includeArchived bool) ([]protocol.Workspace, []Un
 		list = append(list, protocol.Workspace{})
 		if err := unmarshalWorkspaceFast(raw, &list[len(list)-1]); err != nil {
 			list = list[:len(list)-1]
-			if _, told := s.toldUnreadable.LoadOrStore("workspaces/"+row.ID, true); !told {
-				log.Printf("store: left out workspaces %s, whose record cannot be read: %v", row.ID, err)
-			}
+			s.tellUnreadable("workspaces", row.ID, err)
 			unreadable = append(unreadable, row)
 			continue
 		}
@@ -1168,9 +1165,7 @@ func (s *Store) ScanSessions(workspaceID string, includeArchived bool) ([]protoc
 		out = append(out, protocol.SessionSnapshot{})
 		if err := unmarshalSessionSnapshotFast(raw, &out[len(out)-1]); err != nil {
 			out = out[:len(out)-1]
-			if _, told := s.toldUnreadable.LoadOrStore("sessions/"+row.ID, true); !told {
-				log.Printf("store: left out sessions %s, whose record cannot be read: %v", row.ID, err)
-			}
+			s.tellUnreadable("sessions", row.ID, err)
 			unreadable = append(unreadable, row)
 			continue
 		}
@@ -2195,25 +2190,13 @@ func (s *Store) ListSchedules() ([]protocol.Schedule, error) {
 	if s.stmts != nil && s.stmts.listSchedules != nil {
 		rows, err = s.stmts.listSchedules.Query()
 	} else {
-		rows, err = s.roDB().Query(`SELECT data FROM schedules ORDER BY updated_at DESC`)
+		rows, err = s.roDB().Query(`SELECT id, data FROM schedules ORDER BY updated_at DESC`)
 	}
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []protocol.Schedule
-	var raw sql.RawBytes
-	for rows.Next() {
-		if err := rows.Scan(&raw); err != nil {
-			return nil, err
-		}
-		var sc protocol.Schedule
-		if err := json.Unmarshal(raw, &sc); err != nil {
-			return nil, err
-		}
-		out = append(out, sc)
-	}
-	if err := rows.Err(); err != nil {
+	out, err := scanJSONRows[protocol.Schedule](s, "schedules", rows)
+	if err != nil {
 		return nil, err
 	}
 	if s.cache != nil {
@@ -2244,6 +2227,7 @@ func (s *Store) DeleteSchedule(id string) error {
 	return nil
 }
 
+// SaveScheduleRun saves a run of a schedule that exists. One that ends after its schedule was deleted leaves no record, as nothing would ever list or delete it.
 func (s *Store) SaveScheduleRun(r protocol.ScheduleRun) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -2252,7 +2236,7 @@ func (s *Store) SaveScheduleRun(r protocol.ScheduleRun) error {
 		return err
 	}
 	_, err = s.db.Exec(`
-		INSERT INTO schedule_runs(id, schedule_id, data, started_at) VALUES (?, ?, ?, ?)
+		INSERT INTO schedule_runs(id, schedule_id, data, started_at) SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM schedules WHERE id = ?2)
 		ON CONFLICT(id) DO UPDATE SET data=excluded.data
 	`, r.ID, r.ScheduleID, string(b), r.StartedAt.UnixNano())
 	return err
@@ -2262,24 +2246,11 @@ func (s *Store) ListScheduleRuns(scheduleID string, limit int) ([]protocol.Sched
 	if limit <= 0 {
 		limit = 50
 	}
-	rows, err := s.roDB().Query(`SELECT data FROM schedule_runs WHERE schedule_id = ? ORDER BY started_at DESC LIMIT ?`, scheduleID, limit)
+	rows, err := s.roDB().Query(`SELECT id, data FROM schedule_runs WHERE schedule_id = ? ORDER BY started_at DESC LIMIT ?`, scheduleID, limit)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []protocol.ScheduleRun
-	var raw sql.RawBytes
-	for rows.Next() {
-		if err := rows.Scan(&raw); err != nil {
-			return nil, err
-		}
-		var r protocol.ScheduleRun
-		if err := json.Unmarshal(raw, &r); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return scanJSONRows[protocol.ScheduleRun](s, "schedule_runs", rows)
 }
 
 // --- Plugins ---
@@ -2389,7 +2360,8 @@ func (s *Store) ListPlugins() ([]protocol.PluginManifest, error) {
 		}
 		var p protocol.PluginManifest
 		if err := json.Unmarshal(raw, &p); err != nil {
-			return nil, err
+			s.tellUnreadable("plugins", id, err)
+			continue
 		}
 		out = append(out, p)
 		if s.cache != nil {

@@ -37,7 +37,7 @@ func TestTableSelectsASearchMatch(t *testing.T) {
 		st.OpenFiles.Set([]state.OpenFileTab{{Path: "list.csv", Content: text, Original: text}})
 		st.OpenFileContent.Set(text)
 		st.OpenFilePath.Set("list.csv")
-		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{editorSurface(cx, st, true)}}
+		return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{editorSurface(cx, st, true, nil)}}
 	}, nsgotest.Size(700, 400), nsgotest.Idiom(core.IdiomDesktop), nsgotest.Environment(core.Environment{OS: core.OSMacOS, Idiom: core.IdiomDesktop}))
 	app.WaitFor("id:editor-table-preview >> text:Tea", 5*time.Second)
 	for _, c := range []struct {

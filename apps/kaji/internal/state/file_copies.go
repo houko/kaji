@@ -75,12 +75,18 @@ func (e copyEntry) count() (files int, bytes int64) {
 	return files, bytes
 }
 
-// DropFiles copies the files and folders of a drop into the folder dir of the workspace on screen. Nothing there is replaced: what has a name that is taken gets the next free one. shown hears what was added at the top of dir, once, on the graph goroutine.
+// DropFiles copies the files and folders of a drop into the folder dir of the workspace on screen. Nothing there is replaced: what has a name that is taken gets the next free one. What is in dir already stays as it is, as in a file manager. shown hears what was added at the top of dir, once, on the graph goroutine.
 func (s *AppState) DropFiles(dir string, uris []string, shown func(paths []string)) {
+	into := ""
+	if ws := s.SelectedWorkspace(); ws != nil && s.FilesOnThisDevice() {
+		into = filepath.Join(ws.Cwd, filepath.FromSlash(dir))
+	}
 	s.copyFiles(dir, shown, func(r *copyReader) {
 		for _, uri := range uris {
 			if p, err := droppedPath(uri, runtime.GOOS == "windows"); err != nil {
 				r.fail(path.Base(uri), err)
+			} else if p != "" && into != "" && (sameFolder(p, into) || sameFolder(filepath.Dir(p), into)) {
+				continue
 			} else if p != "" {
 				r.local(p)
 			} else if f, err := core.FileFromURL(uri); err != nil {
@@ -90,6 +96,16 @@ func (s *AppState) DropFiles(dir string, uris []string, shown func(paths []strin
 			}
 		}
 	})
+}
+
+// sameFolder reports whether a and b are one folder, whatever links lead to it.
+func sameFolder(a, b string) bool {
+	x, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	y, err := os.Stat(b)
+	return err == nil && os.SameFile(x, y)
 }
 
 // AddFiles copies picked files as DropFiles copies dropped ones.

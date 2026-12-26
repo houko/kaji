@@ -72,3 +72,15 @@ func TestMotionOrnamentsEmitOps(t *testing.T) {
 		}
 	}
 }
+
+// The star chart behind text keeps out of the lines: it draws the stars and none of the over 100 steps of the rings and diamonds.
+func TestQuietSkyIsStarsAlone(t *testing.T) {
+	steps := func(n core.Node) int {
+		d := core.NewDrawing(nil)
+		n.(ornament).art.(core.Canvas).Draw(d, core.Size{Width: 244, Height: 800})
+		return len(d.Ops)
+	}
+	if quiet, full := steps(QuietSky(Gilt)), steps(Sky(Gilt)); quiet == 0 || quiet > full-100 {
+		t.Fatalf("the quiet chart draws %d steps, the full one %d", quiet, full)
+	}
+}

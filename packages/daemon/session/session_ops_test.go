@@ -276,3 +276,94 @@ func TestMergeLabelsDropsEmptyResult(t *testing.T) {
 		t.Fatalf("expected nil, got %v", got)
 	}
 }
+
+// Snapshots handed out earlier share the lists of pending prompts, so answering one must leave them as they were.
+func TestAnsweringAPromptLeavesEarlierSnapshotsAlone(t *testing.T) {
+	mgr := newOpsTestManager(t)
+	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	la, _ := mgr.lookup(ag.ID)
+	la.mu.Lock()
+	la.snap.PendingPermissions = []protocol.SessionPermissionRequest{{ID: "perm-1"}, {ID: "perm-2"}}
+	la.snap.PendingQuestions = []protocol.SessionQuestionRequest{{ID: "qst-1"}, {ID: "qst-2"}}
+	la.mu.Unlock()
+	before, _ := mgr.Get(ag.ID)
+	mgr.clearPendingPermission(la, "perm-1", "allow")
+	mgr.clearPendingQuestion(la, "qst-1")
+	if p, q := before.PendingPermissions, before.PendingQuestions; p[0].ID != "perm-1" || p[1].ID != "perm-2" || q[0].ID != "qst-1" || q[1].ID != "qst-2" {
+		t.Fatalf("earlier snapshot now holds %+v and %+v", p, q)
+	}
+	if now, _ := mgr.Get(ag.ID); len(now.PendingPermissions) != 1 || now.PendingPermissions[0].ID != "perm-2" || len(now.PendingQuestions) != 1 || now.PendingQuestions[0].ID != "qst-2" {
+		t.Fatalf("session holds %+v and %+v", now.PendingPermissions, now.PendingQuestions)
+	}
+}
+
+// Clients read a snapshot's labels while they get it, so the restart marks must not change the map of an earlier one.
+func TestRestartMarksLeaveEarlierSnapshotsAlone(t *testing.T) {
+	mgr := newOpsTestManager(t)
+	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo", Labels: map[string]string{"team": "a"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	la, _ := mgr.lookup(ag.ID)
+	la.mu.Lock()
+	la.snap.Status = protocol.SessionStatusRunning
+	la.mu.Unlock()
+	running, _ := mgr.Get(ag.ID)
+	if n := mgr.CaptureRunningForRestart(); n != 1 {
+		t.Fatalf("marked %d sessions, want 1", n)
+	}
+	marked, _ := mgr.Get(ag.ID)
+	la.mu.Lock()
+	la.snap.Status = protocol.SessionStatusIdle
+	la.mu.Unlock()
+	if n := mgr.ResumeRecoveredSessions(""); n != 1 {
+		t.Fatalf("resumed %d sessions, want 1", n)
+	}
+	if running.Labels[resumeOnStartupLabel] != "" || marked.Labels[resumeOnStartupLabel] != "true" {
+		t.Fatalf("earlier snapshots now hold the labels %v and %v", running.Labels, marked.Labels)
+	}
+	if now, _ := mgr.Get(ag.ID); now.Labels[resumeOnStartupLabel] != "" || now.Labels["team"] != "a" {
+		t.Fatalf("labels after the resume = %v", now.Labels)
+	}
+}
+
+// The end of a turn takes back its open prompts; the provider hears of it later, and that must not hide how the turn ended.
+func TestPromptTakenBackLateKeepsTheAttentionOfTheTurn(t *testing.T) {
+	mgr := newOpsTestManager(t)
+	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	la, _ := mgr.lookup(ag.ID)
+	la.mu.Lock()
+	la.snap.AttentionRequired, la.snap.AttentionReason = true, protocol.AttentionError
+	la.mu.Unlock()
+	mgr.clearPendingPermission(la, "perm-1", "canceled")
+	mgr.clearPendingQuestion(la, "qst-1")
+	if now, _ := mgr.Get(ag.ID); !now.AttentionRequired || now.AttentionReason != protocol.AttentionError {
+		t.Fatalf("attention = %v %q", now.AttentionRequired, now.AttentionReason)
+	}
+}
+
+// A message taken from the queue is on its way to a turn, so the session cannot move yet: the move would refuse the message and lose it.
+func TestSessionDoesNotMoveBetweenTheQueueAndTheTurn(t *testing.T) {
+	mgr := newOpsTestManager(t)
+	ag, err := mgr.Create(protocol.CreateSessionRequest{Cwd: t.TempDir(), Config: protocol.SessionConfig{Provider: "demo"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	la, _ := mgr.lookup(ag.ID)
+	la.mu.Lock()
+	delivered := la.beginHandoverLocked()
+	la.mu.Unlock()
+	if _, blocker, err := mgr.MoveBlocker(ag.ID); err != nil || blocker == nil || blocker.Code != protocol.SessionMoveBlockBusy {
+		t.Fatalf("blocker = %+v, %v", blocker, err)
+	}
+	delivered()
+	if _, blocker, err := mgr.MoveBlocker(ag.ID); err != nil || blocker != nil {
+		t.Fatalf("blocker = %+v, %v", blocker, err)
+	}
+}
