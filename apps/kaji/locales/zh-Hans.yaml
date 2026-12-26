@@ -5357,6 +5357,40 @@ shellTabFolder:
   message: "文件夹"
 shellTabNewFolder:
   message: "新建文件夹"
+shellGithubPick:
+  message: "请选择仓库"
+shellImport:
+  message: "导入"
+shellImportExisting:
+  message: "{path} 已在此主机上"
+shellGithubIntro:
+  message: "登录后即可从你的仓库中选择。登录信息保存在主机上，克隆位置由主机决定，令牌绝不会交给会话。"
+shellGithubClientId:
+  message: "GitHub OAuth 应用的客户端 ID"
+shellGithubClientIdHint:
+  message: "此版本没有自带的 GitHub 应用。请在 GitHub 上创建 OAuth 应用，启用设备流程，然后输入其客户端 ID。"
+shellGithubSignIn:
+  message: "使用 GitHub 登录"
+shellGithubCode:
+  message: "在 GitHub 上输入此代码："
+shellGithubCopyOpen:
+  message: "复制代码并打开 GitHub"
+shellGithubCancel:
+  message: "取消登录"
+shellGithubWaiting:
+  message: "正在等待 GitHub…"
+shellGithubSignedIn:
+  message: "已登录为 {login}"
+shellGithubSignOut:
+  message: "退出登录"
+shellGithubSearch:
+  message: "搜索你的仓库，或输入 owner/repo"
+shellGithubNone:
+  message: "没有匹配的仓库"
+shellGithubMore:
+  message: "显示 {total} 个仓库中的 {shown} 个；可搜索其余仓库"
+shellGithubPrivate:
+  message: "私有"
 shellThemeClaude:
   message: "Claude"
 shellThemeGhostty:

@@ -63,9 +63,10 @@ func NewProjectCmd() *cobra.Command {
 	}
 
 	createCmd := &cobra.Command{
-		Use:   "create [path]",
-		Short: "Register a project directory (default: current directory)",
-		Args:  cobra.MaximumNArgs(1),
+		Use:     "add [path]",
+		Aliases: []string{"create"},
+		Short:   "Register a project directory (default: current directory)",
+		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path := ""
 			if len(args) == 1 {
@@ -153,6 +154,7 @@ func NewProjectCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(lsCmd, createCmd, renameCmd, deleteCmd)
+	addProjectImportCommands(cmd)
 	addProjectShellCommands(cmd)
 	addProjectSettingsCommands(cmd)
 	cmdutil.AddOnFlag(cmd)
