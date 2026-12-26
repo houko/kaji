@@ -128,7 +128,6 @@ func RuleProposal(t *testing.T) {
 		t.Fatalf("the host keeps %+v and %+v", old, adopted)
 	}
 
-
 	app.WaitFor("text:Orders are exported in UTC.", 5*time.Second)
 	app.Press("id:rule-proposal-decline")
 	app.WaitForGone("id:rule-proposal", 5*time.Second)
