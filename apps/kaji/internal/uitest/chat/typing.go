@@ -9,7 +9,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
-// TypingGoesToTheComposer types without choosing a field first: on Home the text is the task, beside a conversation the message, and in a pane of files nothing.
+// TypingGoesToTheComposer types without choosing a field first: on Home the text is the task, beside a conversation the message, and a terminal that has the keyboard keeps it.
 func TypingGoesToTheComposer(t *testing.T) {
 	app, _ := fixture.StartTestApp(t, 1280, 820)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
@@ -22,9 +22,8 @@ func TypingGoesToTheComposer(t *testing.T) {
 		return v.Text, v.Focused
 	}
 
-	// Another pane takes the keyboard from the composer, and coming back gives it to nobody.
-	fixture.ShowDocument(app, "terminal")
-	fixture.ShowDocument(app, "chat")
+	// Opening another pane takes the keyboard from the composer.
+	fixture.ShowDocument(app, "editor")
 	if _, focused := typed("session-composer"); focused {
 		t.Fatal("the composer has the keyboard before anything is typed")
 	}
@@ -34,10 +33,12 @@ func TypingGoesToTheComposer(t *testing.T) {
 		t.Fatalf("the message is %q, focused %v; want what was typed", got, focused)
 	}
 
-	fixture.ShowDocument(app, "editor")
+	fixture.ShowDocument(app, "terminal")
+	app.WaitFor("id:terminal-active", 10*time.Second)
+	app.Press("id:terminal-active")
 	app.Key("x")
 	if got, focused := typed("session-composer"); got != "hi" || focused {
-		t.Fatalf("typing beside a file made the message %q, focused %v", got, focused)
+		t.Fatalf("typing in a terminal made the message %q, focused %v", got, focused)
 	}
 
 	app.Press("id:nav-home")

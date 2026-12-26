@@ -10,7 +10,7 @@ After a click on the transcript, or on the way back from another pane, no field 
 
 The composer asks for the keys that nothing else takes, with NSGo's `Scope.FocusOnTyping`: the first character gives it the keyboard and is part of the message. On Home the field of the new task does the same.
 
-- **Only while the chat is in front**: the composer stays under every pane, and the others have keys of their own, such as j and k in Review.
+- **Whichever pane is open beside the chat**: the single-key shortcuts, such as j and k in Review, work only while their pane has the keyboard, and then nothing goes to the composer. A terminal keeps the keyboard in the same way.
 - **With two chats beside each other**, the one that was written in last gets the text.
 
 ## Alternatives considered
@@ -19,8 +19,8 @@ The composer asks for the keys that nothing else takes, with NSGo's `Scope.Focus
 
 ## Consequences
 
-- A key without a field no longer does nothing while a chat is in front, so a new single-key shortcut there has to take its key before the composer does.
+- A letter pressed while nothing has the keyboard is no longer without effect beside a chat, so a new single-key shortcut has to be bound in the scope that takes it.
 
 ## Verification
 
-`TestKajiTypingGoesToTheComposer` types in the chat, beside a file and on Home without choosing a field first.
+`TestKajiTypingGoesToTheComposer` types beside a chat and on Home without choosing a field first, and in a terminal that has the keyboard.

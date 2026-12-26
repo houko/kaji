@@ -124,9 +124,9 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		}
 	})
 	focusJoinedDraft(cx, app, state.ChatPaneMain, editor, app.ComposerDraft.Get)
-	// What the user types while nothing has the keyboard, as after a click on the transcript, goes to the composer. The other panes have keys of their own.
+	// What the user types while nothing has the keyboard, as after a click on the transcript, goes to the composer, whichever pane is open beside it: a pane with keys of its own has the keyboard while they work.
 	cx.Effect(func() {
-		if app.ActivePane.Get() == state.PaneChat && (app.FocusedChatPane.Get() != state.ChatPaneSplit || !app.SessionSplitVisible()) {
+		if app.FocusedChatPane.Get() != state.ChatPaneSplit || !app.SessionSplitVisible() {
 			cx.FocusOnTyping(editor)
 		}
 	})
