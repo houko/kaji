@@ -275,6 +275,19 @@ kaji-cli control digest --send                                                  
 
 The key is free again once somebody archives its session; the daemon archiving a finished one keeps it. A task follows its session when that moves to another host.
 
+#### Task ledger
+
+Every daemon keeps a record of each task that one of its sessions was given, with or without a key, and copies the records of its connected hosts. So each of them can tell what became of a task, also after its session was archived or deleted, after a restart, and while its host is away. A record has the task's ID, title and the beginning of its prompt, who gave it out, its host, provider, model, session, branch and worktree, its status with phase, progress and open questions, its pull requests with their merge commits, the outcome of its acceptance check, its times, why it failed and its history. Sessions from before the ledger are taken in when the daemon starts.
+
+```bash
+kaji-cli tasks list --status running,needs-input        # queued, running, needs-input, done, failed or archived
+kaji-cli tasks list --host studio --since 24h --json    # tasks of one host that changed in the last day
+kaji-cli tasks show <task-id>                           # one record with its history; a key or a session ID works too
+kaji-cli tasks accept <task-id> --by QA --note "..."    # or reject; without --by, the calling session or you
+```
+
+The control page shows the ledger too, without prompts, the text of questions and failures, and paths. For a pull request of Kaji's own repository the record names the first version with it that runs on the task's host. A host whose daemon is older than the ledger has no records until it is updated; `tasks list` names it.
+
 #### Pull requests
 
 The control center, and a daemon whose event webhook takes these events, watch the GitHub repositories of all sessions that are not archived, on every host. Nothing has to be set up on GitHub. An event is sent about half a minute after it happened, and within seconds when a turn of a session in that repository has just ended:
