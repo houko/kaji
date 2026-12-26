@@ -139,6 +139,8 @@ func Label(cx *core.Scope, id string) string {
 		return locales.PaneDesign(cx)
 	case "pane.repository":
 		return locales.PaneRepository(cx)
+	case "pane.deploy":
+		return locales.PaneDeploy(cx)
 	case "pane.canvas":
 		return locales.PaneCanvas(cx)
 	case "pane.scripts":

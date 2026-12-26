@@ -36,6 +36,8 @@ type sessionConversation struct {
 	expandedTurns *core.Signal[map[string]bool]
 	// held names the turns that stay unfolded once they end, as the reader left the end of the transcript.
 	held *core.Signal[heldTurns]
+	// reading is where the unread part begins.
+	reading *readingPlace
 	// rowRefs locate rendered rows so jumping to a prompt can reveal one; promptRefs are the user messages on screen, by sequence, for the outline rail to scroll to.
 	rowRefs    map[int64]*core.Ref
 	promptRefs map[int64]*core.Ref
@@ -134,6 +136,7 @@ func newSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		}
 		c.held.Set(held)
 	})
+	c.reading = newReadingPlace(cx, c)
 	var prevPrompts []protocol.TimelineRow
 	c.Prompts = core.NewMemoFunc(cx, func() []protocol.TimelineRow {
 		rows := c.Timeline.Get()
@@ -484,7 +487,7 @@ func (c *sessionConversation) entryNode(cx *core.Scope, item func() chatview.Ent
 			Else: func(cx *core.Scope) core.Node { return row },
 		}
 	}
-	return core.View{Ref: ref, Children: []core.Node{node}}
+	return core.View{Ref: ref, Children: []core.Node{c.reading.lineAbove(cx, func() string { return item().Key }), node}}
 }
 
 // sessionQueueDrawer shows pending messages and lets the user reorder them without interrupting the active turn.

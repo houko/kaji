@@ -57,6 +57,8 @@ type ChatUXState struct {
 	preferenceClient *client.Client
 	// Stash holds composer content set aside with composer.stash, newest first (see composer_power.go).
 	Stash *core.Persisted[[]PromptStashEntry]
+	// Read is how far the user has read each conversation.
+	Read *ReadMarks
 	// PendingReplacement is content waiting for the user to confirm it replaces a composer's draft.
 	PendingReplacement *core.Signal[*DraftReplacement]
 	// edits are the sent messages being changed, by the composer they are changed in.
@@ -99,6 +101,7 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		QueueJoined:        core.NewSignal(cx, ""),
 		Disclosure:         core.NewSignalFunc(cx, map[string]bool{}, nil),
 		store:              core.NewPersisted(cx, "kaji.composerDrafts", map[string]ComposerDraftEntry{}, core.PersistOptions{}),
+		Read:               newReadMarks(cx, s),
 		Stash:              core.NewPersisted(cx, "kaji.promptStash", []PromptStashEntry(nil), core.PersistOptions{}),
 		PendingReplacement: core.NewSignal[*DraftReplacement](cx, nil),
 		edits:              core.NewPersisted(cx, "kaji.messageEdits", map[string]MessageEdit{}, core.PersistOptions{}),
@@ -617,6 +620,7 @@ func (s *AppState) ArchiveSession(sessionID string) {
 		}
 	}
 	s.Chat.dropDraft(s.Chat.SessionDraftKey(sessionID))
+	s.Chat.Read.forget(sessionID)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()

@@ -391,8 +391,8 @@ func (h *Handle) stop(keepTerminals bool) error {
 	h.mu.Unlock()
 	wsURL := "ws://" + addr + "/ws"
 	_, err := control.Stop(home, control.StopOptions{
-		Timeout: 8 * time.Second,
-		Force:   !update && !keepTerminals,
+		// The usual time to stop: a daemon that is deploying needs most of it to give back what it holds on the platform.
+		Force: !update && !keepTerminals,
 		RequestShutdown: func(ctx context.Context, inst control.Instance) error {
 			target := wsURL
 			if inst.ListenAddr != "" {
