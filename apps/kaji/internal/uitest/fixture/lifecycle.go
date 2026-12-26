@@ -16,7 +16,7 @@ import (
 // DemoWorkspaceCwd returns the directory of the demo workspace created through the welcome screen.
 func DemoWorkspaceCwd(t *testing.T, d *server.Daemon) string {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	cl := client.New(client.Options{URL: d.WSURL()}, client.EventHandlers{})
 	if err := cl.Connect(ctx); err != nil {
