@@ -657,6 +657,7 @@ var Parameters = map[string][]string{
 	"ExplorerEntryActions":              {"name"},
 	"RemoteDesktopDisplay":              {"n"},
 	"RemoteDesktopLocked":               {"host"},
+	"RemoteDesktopNoScreenSharing":      {"host"},
 	"RemoteDesktopTransferProgress":     {"done", "total"},
 	"RemoteDesktopTransferFailed":       {"error_"},
 	"RemoteDesktopClipboardSkipped":     {"size", "limit"},
@@ -1306,6 +1307,7 @@ type Translation struct {
 	ExplorerEntryActions              func(name string) string
 	RemoteDesktopDisplay              func(n string) string
 	RemoteDesktopLocked               func(host string) string
+	RemoteDesktopNoScreenSharing      func(host string) string
 	RemoteDesktopTransferProgress     func(done string, total string) string
 	RemoteDesktopTransferFailed       func(error_ string) string
 	RemoteDesktopClipboardSkipped     func(size string, limit string) string
@@ -10677,6 +10679,7 @@ func init() {
 		i18n.MessageSpec{Key: "explorerEntryActions", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopDisplay", Params: []i18n.Param{{Name: "n", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopLocked", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "remoteDesktopNoScreenSharing", Params: []i18n.Param{{Name: "host", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopTransferProgress", Params: []i18n.Param{{Name: "done", Kind: i18n.ParamString}, {Name: "total", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopTransferFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "remoteDesktopClipboardSkipped", Params: []i18n.Param{{Name: "size", Kind: i18n.ParamString}, {Name: "limit", Kind: i18n.ParamString}}},
@@ -12330,6 +12333,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.RemoteDesktopLocked != nil {
 		s.RemoteDesktopLocked = t.RemoteDesktopLocked
+	}
+	if t.RemoteDesktopNoScreenSharing != nil {
+		s.RemoteDesktopNoScreenSharing = t.RemoteDesktopNoScreenSharing
 	}
 	if t.RemoteDesktopTransferProgress != nil {
 		s.RemoteDesktopTransferProgress = t.RemoteDesktopTransferProgress
@@ -57712,6 +57718,53 @@ func RemoteDesktopUnlockCanceled(cx *core.Scope) string {
 // RemoteDesktopUnlockCanceled is the package's RemoteDesktopUnlockCanceled in the language of msgs.
 func (msgs Messages) RemoteDesktopUnlockCanceled() string {
 	return msgs.text(textRemoteDesktopUnlockCanceled)
+}
+
+// RemoteDesktopNoScreenSharing says "{host} is locked. To unlock it from here, turn on Screen Sharing in its System Settings, under General > Sharing."
+// in the language the app shows under cx.
+func RemoteDesktopNoScreenSharing(cx *core.Scope, host string) string {
+	return For(cx).RemoteDesktopNoScreenSharing(host)
+}
+
+// RemoteDesktopNoScreenSharing is the package's RemoteDesktopNoScreenSharing in the language of msgs.
+func (msgs Messages) RemoteDesktopNoScreenSharing(host string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RemoteDesktopNoScreenSharing(host))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "remoteDesktopNoScreenSharing", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RemoteDesktopNoScreenSharing; f != nil {
+					return f(host)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "remoteDesktopNoScreenSharing", host); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RemoteDesktopNoScreenSharing; f != nil {
+					return f(host)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(host) + " is locked. To unlock it from here, turn on Screen Sharing in its System Settings, under General > Sharing."
+		case "ja":
+			return host + "はロックされています。ここから解除するには、そのMacのシステム設定の「一般」>「共有」で画面共有をオンにしてください。"
+		case "zh-Hans":
+			return host + " 已锁定。要从这里解锁，请在那台 Mac 的“系统设置 > 通用 > 共享”中打开“屏幕共享”。"
+		}
+	}
 }
 
 // RemoteDesktopTransferProgress says "{done} of {total}"

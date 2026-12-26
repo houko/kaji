@@ -21,7 +21,7 @@ require (
 	github.com/nsgo-dev/nsgo-media v0.2.1-0.20261224062050-c77c7bc403e0
 	github.com/nsgo-dev/nsgo-onegit v0.2.1-0.20261224213006-ed1ffe2e1735
 	github.com/nsgo-dev/nsgo-pet/pet v0.0.0-20261225175745-74ad2cdd66b0
-	github.com/nsgo-dev/nsgo-remote v0.0.0-20261224004045-a37452a7a07e
+	github.com/nsgo-dev/nsgo-remote v0.0.0-20261226091528-a64c9c649512
 	github.com/nsgo-dev/nsgo-rich v0.0.0-20261223043626-e039798f9d03
 	github.com/nsgo-dev/nsgo-terminal v0.1.2-0.20261226051122-1da9b42857db
 	github.com/nsgo-dev/nsgo-voice v0.0.0-20261219080528-e5c1d4fc79a6
@@ -106,7 +106,7 @@ require (
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/bmatcuk/doublestar/v4 v4.10.7 // indirect
 	github.com/bradfitz/reco v0.0.0-20260929154613-b883fbd17e3f // indirect
-	github.com/buger/jsonparser v1.1.2 // indirect
+	github.com/buger/jsonparser v1.6.1 // indirect
 	github.com/caelyreth/untie v0.5.1 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect

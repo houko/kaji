@@ -6523,6 +6523,8 @@ remoteDesktopUnlock:
   message: "Unlock"
 remoteDesktopUnlockCanceled:
   message: "The computer is still locked."
+remoteDesktopNoScreenSharing:
+  message: "{host} is locked. To unlock it from here, turn on Screen Sharing in its System Settings, under General > Sharing."
 remoteDesktopTransferProgress:
   message: "{done} of {total}"
 remoteDesktopTransferCancel:

@@ -8,6 +8,7 @@ import (
 	"io"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // RemoteDesktopUnlockCard answers a locked computer's question in the view: the button waits for a password, a refused one is said, and the question goes when it is answered or when pictures come again.
@@ -155,4 +157,44 @@ func RemoteDesktopUnlock(t *testing.T) {
 	ui.WaitFor("id:remote-unlock-cancel", 20*time.Second)
 	ui.Press("id:remote-unlock-cancel")
 	ui.WaitFor("id:remote-desktop-notice >> text:The computer is still locked.", 10*time.Second)
+}
+
+// RemoteDesktopNoScreenSharing says what to turn on when a locked Mac cannot be unlocked from afar, before the session connected and after, and tries again when asked.
+func RemoteDesktopNoScreenSharing(t *testing.T) {
+	var sessions atomic.Int32
+	var connects atomic.Bool
+	screen := &fakeHostScreen{}
+	d := startVideoHost(t, screen, func(ctx context.Context, stream io.ReadWriteCloser, cfg remote.Config) error {
+		sessions.Add(1)
+		if connects.Load() {
+			cfg.Capturer = &unreachableLock{videoHost{screen}}
+			_ = remote.New(cfg).Serve(ctx, stream)
+		}
+		return errors.New(protocol.RemoteDesktopNoScreenSharing)
+	})
+	var app *state.AppState
+	ui := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		app = state.NewAppState(cx, state.BootOptions{DaemonURL: d.WSURL(), SkipFirstRun: true})
+		return shell.Root{App: app}
+	}, nsgotest.Size(1100, 760), fixture.EnglishStorage(nil))
+	ui.WaitUntil(10*time.Second, app.RemoteDesktop.Supported)
+	ui.Post(app.RemoteDesktop.Show)
+	const notice = "id:remote-desktop-notice >> text:/turn on Screen Sharing in its System Settings/"
+	ui.WaitFor(notice, 20*time.Second)
+	ui.Settle()
+	shotBothThemes(t, ui, app, ui, "remote-desktop-no-screen-sharing")
+	if ui.Exists("id:remote-desktop-frame") {
+		t.Fatal("frames replaced the reason")
+	}
+	connects.Store(true)
+	ui.Press("id:remote-desktop-retry")
+	ui.WaitUntil(20*time.Second, func() bool { return sessions.Load() == 2 })
+	ui.WaitFor(notice, 20*time.Second)
+}
+
+// unreachableLock is a videoHost whose lock screen cannot be reached.
+type unreachableLock struct{ videoHost }
+
+func (*unreachableLock) Next(context.Context) (remote.Frame, error) {
+	return nil, remote.ErrScreenSharingUnavailable
 }

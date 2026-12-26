@@ -6402,6 +6402,8 @@ remoteDesktopUnlock:
   message: "ロックを解除"
 remoteDesktopUnlockCanceled:
   message: "コンピュータはロックされたままです。"
+remoteDesktopNoScreenSharing:
+  message: "{host}はロックされています。ここから解除するには、そのMacのシステム設定の「一般」>「共有」で画面共有をオンにしてください。"
 remoteDesktopTransferProgress:
   message: "{done} / {total}"
 remoteDesktopTransferCancel:

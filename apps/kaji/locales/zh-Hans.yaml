@@ -6402,6 +6402,8 @@ remoteDesktopUnlock:
   message: "解锁"
 remoteDesktopUnlockCanceled:
   message: "那台电脑仍然锁定。"
+remoteDesktopNoScreenSharing:
+  message: "{host} 已锁定。要从这里解锁，请在那台 Mac 的“系统设置 > 通用 > 共享”中打开“屏幕共享”。"
 remoteDesktopTransferProgress:
   message: "{done} / {total}"
 remoteDesktopTransferCancel:
