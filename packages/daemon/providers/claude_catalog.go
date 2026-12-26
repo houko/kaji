@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -63,6 +64,26 @@ func claudeFamilyOf(model string) (claudeModelFamily, bool) {
 		}
 	}
 	return claudeModelFamily{}, false
+}
+
+// claudeModelVersion is the version in a full Claude model name, which an optional release date follows.
+var claudeModelVersion = regexp.MustCompile(`^(\d{1,2})(?:-(\d{1,2}))?(?:-\d{8})?$`)
+
+// claudeModelName names a full Claude model name for people: "Haiku 4.5" for claude-haiku-4-5-20251001. Other names stay as they are.
+func claudeModelName(model string) string {
+	f, ok := claudeFamilyOf(model)
+	if !ok {
+		return model
+	}
+	v := claudeModelVersion.FindStringSubmatch(strings.TrimPrefix(model, "claude-"+f.alias+"-"))
+	switch {
+	case v == nil:
+		return model
+	case v[2] == "":
+		return f.label + " " + v[1]
+	default:
+		return f.label + " " + v[1] + "." + v[2]
+	}
 }
 
 var claudeEffortLabels = map[string]string{"low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max"}

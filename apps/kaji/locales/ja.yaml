@@ -4789,6 +4789,14 @@ shortcutScopeReview:
   message: レビュー
 shortcutScopeDispatch:
   message: ディスパッチバー
+quickTask:
+  message: "クイックタスク"
+shortcutScopeSystem:
+  message: "すべてのアプリ"
+shortcutSystemTaken:
+  message: "{key} は別のアプリが使用中です"
+shortcutSystemUnsupported:
+  message: "このコンピュータでは {key} をすべてのアプリで使えません"
 shortcutListDown:
   message: "次の行"
 shortcutListUp:
