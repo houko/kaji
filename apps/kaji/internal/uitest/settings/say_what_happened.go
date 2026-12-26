@@ -105,6 +105,9 @@ esac
 	app.WaitFor("id:provider-check-update-btn", 5*time.Second)
 	app.Press("id:provider-check-update-btn")
 	app.WaitFor("id:provider-update-btn", 15*time.Second)
+	// The list of providers can tell of the new version before the answer to the check does, and until then the button is off.
+	app.WaitUntil(15*time.Second, func() bool { return app.Enabled("id:provider-update-btn") })
+	app.Settle()
 	if err := os.WriteFile(broken, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
