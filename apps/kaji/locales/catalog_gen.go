@@ -4183,6 +4183,8 @@ const (
 	textRemoteDesktopModeScroll
 	textRemoteDesktopScroll
 	textRemoteDesktopDrag
+	textRemoteDesktopOptions
+	textRemoteDesktopSharp
 	textRemoteDesktopFit
 	textRemoteDesktopKeyboard
 	textRemoteDesktopDismiss
@@ -8144,6 +8146,8 @@ var keyOfText = [numTexts]string{
 	"remoteDesktopModeScroll",
 	"remoteDesktopScroll",
 	"remoteDesktopDrag",
+	"remoteDesktopOptions",
+	"remoteDesktopSharp",
 	"remoteDesktopFit",
 	"remoteDesktopKeyboard",
 	"remoteDesktopDismiss",
@@ -12103,6 +12107,8 @@ Drag mode: dragging holds the mouse button
 Scroll mode: dragging scrolls
 Scroll
 Drag
+Picture options
+Stay sharp on a slow connection
 Fit the window in front to this screen
 Keyboard
 Dismiss
@@ -16062,6 +16068,8 @@ URL をコピー
 スクロールモード：ドラッグでスクロールします
 スクロール
 ドラッグ
+画面のオプション
+回線が遅くても鮮明さを保つ
 手前のウインドウをこの画面に合わせる
 キーボード
 閉じる
@@ -20021,6 +20029,8 @@ Webhook 地址
 滚动模式：拖动即滚动
 滚动
 拖拽
+画面选项
+网络慢时保持清晰
 让最前面的窗口适应这块屏幕
 键盘
 关闭提示
@@ -68887,6 +68897,20 @@ func RemoteDesktopDrag(cx *core.Scope) string { return textFor(cx, textRemoteDes
 
 // RemoteDesktopDrag is the package's RemoteDesktopDrag in the language of msgs.
 func (msgs Messages) RemoteDesktopDrag() string { return msgs.text(textRemoteDesktopDrag) }
+
+// RemoteDesktopOptions says "Picture options"
+// in the language the app shows under cx.
+func RemoteDesktopOptions(cx *core.Scope) string { return textFor(cx, textRemoteDesktopOptions) }
+
+// RemoteDesktopOptions is the package's RemoteDesktopOptions in the language of msgs.
+func (msgs Messages) RemoteDesktopOptions() string { return msgs.text(textRemoteDesktopOptions) }
+
+// RemoteDesktopSharp says "Stay sharp on a slow connection"
+// in the language the app shows under cx.
+func RemoteDesktopSharp(cx *core.Scope) string { return textFor(cx, textRemoteDesktopSharp) }
+
+// RemoteDesktopSharp is the package's RemoteDesktopSharp in the language of msgs.
+func (msgs Messages) RemoteDesktopSharp() string { return msgs.text(textRemoteDesktopSharp) }
 
 // RemoteDesktopFit says "Fit the window in front to this screen"
 // in the language the app shows under cx.

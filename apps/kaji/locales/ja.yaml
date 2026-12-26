@@ -6402,6 +6402,10 @@ remoteDesktopScroll:
   message: "スクロール"
 remoteDesktopDrag:
   message: "ドラッグ"
+remoteDesktopOptions:
+  message: "画面のオプション"
+remoteDesktopSharp:
+  message: "回線が遅くても鮮明さを保つ"
 remoteDesktopFit:
   message: "手前のウインドウをこの画面に合わせる"
 remoteDesktopKeyboard:
