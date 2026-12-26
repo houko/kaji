@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -233,13 +234,115 @@ var (
 	claudeSettingsCache   = make(map[string]cachedClaudeSettings)
 )
 
-func buildMergedClaudeCatalogModels(c *ClaudeProvider, settingsModels []protocol.AgentModelDefinition) []protocol.AgentModelDefinition {
-	if len(settingsModels) == 0 {
+// claudePicker is Claude Code's modelPicker setting (https://code.claude.com/docs/en/settings-reference#modelpicker): the models its own /model menu shows, after the built-in ones or instead of them.
+type claudePicker struct {
+	models  []protocol.AgentModelDefinition
+	replace bool
+}
+
+// parseClaudePicker reads modelPicker from a settings file; nil when the file does not set it. Rows without a model are dropped, as Claude Code does, and a setting without any row replaces nothing.
+func parseClaudePicker(c *ClaudeProvider, settings map[string]any) *claudePicker {
+	raw, ok := settings["modelPicker"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	p := &claudePicker{}
+	rows, _ := raw["options"].([]any)
+	for _, row := range rows {
+		fields, _ := row.(map[string]any)
+		text := func(key string) string {
+			v, _ := fields[key].(string)
+			return strings.TrimSpace(v)
+		}
+		id := text("model")
+		if id == "" || slices.ContainsFunc(p.models, func(m protocol.AgentModelDefinition) bool { return m.ID == id }) {
+			continue
+		}
+		m := protocol.AgentModelDefinition{Provider: "claude", ID: id, Label: id, Description: "From Claude settings.json modelPicker", IsSelectable: true}
+		if i := slices.IndexFunc(claudeAliasModels(), func(a protocol.AgentModelDefinition) bool { return a.ID == id }); i >= 0 {
+			m = claudeAliasModels()[i]
+			m.IsDefault = false
+		}
+		if v := text("label"); v != "" {
+			m.Label = v
+		}
+		if v := text("description"); v != "" {
+			m.Description = v
+		}
+		// behavesAs names the known model whose abilities a gateway's own model has.
+		like := text("behavesAs")
+		if like == "" {
+			like = id
+		}
+		m.ThinkingOptions, m.DefaultThinkingOptionID = claudeThinkingFor(c, like)
+		p.models = append(p.models, m)
+	}
+	p.replace = raw["replaceBuiltInOptions"] == true && len(p.models) > 0
+	return p
+}
+
+// claudeManagedSettingsDir is where an organization puts the settings of Claude Code that go before the user's.
+var claudeManagedSettingsDir = func() string {
+	switch runtime.GOOS {
+	case "darwin":
+		return "/Library/Application Support/ClaudeCode"
+	case "windows":
+		return `C:\Program Files\ClaudeCode`
+	}
+	return "/etc/claude-code"
+}()
+
+// readManagedClaudePicker returns modelPicker from the managed settings files, nil when none sets it. Files in managed-settings.d come after managed-settings.json, in alphabetical order, and the last one that sets it counts.
+func readManagedClaudePicker(c *ClaudeProvider) *claudePicker {
+	files, _ := filepath.Glob(filepath.Join(claudeManagedSettingsDir, "managed-settings.d", "*.json"))
+	files = append([]string{filepath.Join(claudeManagedSettingsDir, "managed-settings.json")}, files...)
+	var picker *claudePicker
+	for _, file := range files {
+		b, err := os.ReadFile(file)
+		if err != nil || strings.HasPrefix(filepath.Base(file), ".") {
+			continue
+		}
+		var parsed map[string]any
+		if json.Unmarshal(b, &parsed) != nil {
+			continue
+		}
+		if p := parseClaudePicker(c, parsed); p != nil {
+			picker = p
+		}
+	}
+	return picker
+}
+
+// claudeThinkingFor returns the thinking levels of a model by its family, or the standard ones for a model of no known family.
+func claudeThinkingFor(c *ClaudeProvider, id string) ([]protocol.AgentSelectOption, string) {
+	if known, ok := c.DescribeModel(id); ok {
+		return known.ThinkingOptions, known.DefaultThinkingOptionID
+	}
+	return defaultClaudeStandardThinkingOptions, "high"
+}
+
+func buildMergedClaudeCatalogModels(c *ClaudeProvider, settingsModels []protocol.AgentModelDefinition, picker *claudePicker) []protocol.AgentModelDefinition {
+	if picker != nil && picker.replace {
+		// The list is the whole choice, so a new session starts with the model Claude Code is set to, or else with the first of the list.
+		models := slices.Clone(picker.models)
+		def := 0
+		if len(settingsModels) > 0 {
+			def = max(0, slices.IndexFunc(models, func(m protocol.AgentModelDefinition) bool { return m.ID == settingsModels[0].ID }))
+		}
+		models[def].IsDefault = true
+		return models
+	}
+	if len(settingsModels) == 0 && picker == nil {
 		return claudeAliasModels()
 	}
-	base := claudeAliasModels()
-	models := make([]protocol.AgentModelDefinition, len(base), len(base)+len(settingsModels))
-	copy(models, base)
+	models := slices.Clone(claudeAliasModels())
+	if picker != nil {
+		for _, m := range picker.models {
+			if !slices.ContainsFunc(models, func(o protocol.AgentModelDefinition) bool { return o.ID == m.ID }) {
+				models = append(models, m)
+			}
+		}
+	}
 	for _, sm := range settingsModels {
 		found := false
 		for _, m := range models {
@@ -249,12 +352,7 @@ func buildMergedClaudeCatalogModels(c *ClaudeProvider, settingsModels []protocol
 			}
 		}
 		if !found {
-			if known, ok := c.DescribeModel(sm.ID); ok {
-				sm.ThinkingOptions, sm.DefaultThinkingOptionID = known.ThinkingOptions, known.DefaultThinkingOptionID
-			} else {
-				sm.ThinkingOptions = defaultClaudeStandardThinkingOptions
-				sm.DefaultThinkingOptionID = "high"
-			}
+			sm.ThinkingOptions, sm.DefaultThinkingOptionID = claudeThinkingFor(c, sm.ID)
 			models = append(models, sm)
 		}
 	}
@@ -322,7 +420,7 @@ func readClaudeSettingsCatalog(c *ClaudeProvider, configDir string) ([]protocol.
 			add(env[k], "env."+k)
 		}
 	}
-	merged := buildMergedClaudeCatalogModels(c, out)
+	merged := buildMergedClaudeCatalogModels(c, out, parseClaudePicker(c, parsed))
 	claudeSettingsCacheMu.Lock()
 	claudeSettingsCache[configDir] = cachedClaudeSettings{path: p, exists: true, size: sz, modNano: mt, models: out, catalogModels: merged}
 	claudeSettingsCacheMu.Unlock()
@@ -335,9 +433,12 @@ func readClaudeSettingsModels(configDir string) []protocol.AgentModelDefinition 
 	return models
 }
 
-// FetchCatalog returns the aliases of the Claude model families plus models configured in settings.json.
+// FetchCatalog returns the aliases of the Claude model families plus the models configured in Claude Code's settings. The organization's modelPicker counts instead of the user's, never both.
 func (c *ClaudeProvider) FetchCatalog(_ context.Context, launch LaunchOverride) (ProviderCatalog, error) {
-	_, models := readClaudeSettingsCatalog(c, claudeConfigDir(launch))
+	configured, models := readClaudeSettingsCatalog(c, claudeConfigDir(launch))
+	if managed := readManagedClaudePicker(c); managed != nil {
+		models = buildMergedClaudeCatalogModels(c, configured, managed)
+	}
 	return ProviderCatalog{Models: models, Modes: defaultModes(), Controls: claudeControls()}, nil
 }
 

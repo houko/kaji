@@ -100,7 +100,7 @@ func (s *Store) PruneReceipts(cutoff time.Time) error {
 
 func (s *Store) GetPlacementReceipt(key string) (r PlacementReceipt, ok bool, err error) {
 	var raw string
-	err = s.db.QueryRow(`SELECT data FROM placement_receipts WHERE key = ?`, key).Scan(&raw)
+	err = s.roDB().QueryRow(`SELECT data FROM placement_receipts WHERE key = ?`, key).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, false, nil
 	}

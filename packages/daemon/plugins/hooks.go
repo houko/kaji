@@ -79,7 +79,8 @@ func (m *Manager) participants(hook string) []hookParticipant {
 	}
 	m.mu.Unlock()
 
-	var out []hookParticipant
+	var outBuf [8]hookParticipant
+	out := outBuf[:0]
 	for i := range list {
 		p := list[i]
 		if !activeWithGlobal(p, global) {
@@ -97,12 +98,17 @@ func (m *Manager) participants(hook string) []hookParticipant {
 			}
 		}
 	}
+	if len(out) == 0 {
+		return nil
+	}
 	if len(out) > 1 {
 		slices.SortStableFunc(out, func(a, b hookParticipant) int {
 			return cmp.Or(cmp.Compare(hookPriority(a.plugin, hook), hookPriority(b.plugin, hook)), cmp.Compare(a.id(), b.id()))
 		})
 	}
-	return out
+	res := make([]hookParticipant, len(out))
+	copy(res, out)
+	return res
 }
 
 // call runs one participant with input and returns its JSON output (nil means unchanged).

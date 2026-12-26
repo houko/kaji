@@ -28,6 +28,18 @@ type piRPCSession struct {
 	sink EventSink
 	call func(cmdType string, fields map[string]any) (piRPCResponse, error)
 	send func(v any) error
+	// base are the stats of the session before this turn. Its stats count every turn since the session began.
+	base protocol.SessionUsage
+}
+
+// usage reads what the turn used so far; it reports false when the stats carry nothing.
+func (s *piRPCSession) usage() (protocol.SessionUsage, bool) {
+	resp, err := s.call("get_session_stats", nil)
+	if err != nil {
+		return protocol.SessionUsage{}, false
+	}
+	u, ok := piSessionStats(resp.Data)
+	return tokensSince(s.base, u), ok
 }
 
 // piRPCExtension adds harness-specific behavior on top of the generic Pi JSONL-RPC provider (pi_rpc.go). One instance serves one turn.
@@ -104,11 +116,7 @@ func (e *ompExtension) pollUsage(s *piRPCSession) {
 		case <-s.ctx.Done():
 			return
 		case <-ticker.C:
-			resp, err := s.call("get_session_stats", nil)
-			if err != nil || len(resp.Data) == 0 {
-				continue
-			}
-			if u, ok := ompUsageFromStats(resp.Data); ok {
+			if u, ok := s.usage(); ok {
 				e.mu.Lock()
 				changed := u != e.lastUsage
 				e.lastUsage = u
@@ -119,40 +127,6 @@ func (e *ompExtension) pollUsage(s *piRPCSession) {
 			}
 		}
 	}
-}
-
-// ompUsageFromStats maps get_session_stats to agent usage; it reports false when the stats carry nothing.
-func ompUsageFromStats(data json.RawMessage) (protocol.SessionUsage, bool) {
-	var st struct {
-		Tokens struct {
-			Input     float64 `json:"input"`
-			Output    float64 `json:"output"`
-			CacheRead float64 `json:"cacheRead"`
-		} `json:"tokens"`
-		Cost         float64 `json:"cost"`
-		ContextUsage *struct {
-			ContextWindow *float64 `json:"contextWindow"`
-			Tokens        *float64 `json:"tokens"`
-		} `json:"contextUsage"`
-	}
-	if json.Unmarshal(data, &st) != nil {
-		return protocol.SessionUsage{}, false
-	}
-	u := protocol.SessionUsage{
-		InputTokens:       int(st.Tokens.Input),
-		OutputTokens:      int(st.Tokens.Output),
-		CachedInputTokens: int(st.Tokens.CacheRead),
-		TotalCostUSD:      st.Cost,
-	}
-	if st.ContextUsage != nil {
-		if st.ContextUsage.ContextWindow != nil {
-			u.ContextWindowMaxTokens = int(*st.ContextUsage.ContextWindow)
-		}
-		if st.ContextUsage.Tokens != nil {
-			u.ContextWindowUsed = int(*st.ContextUsage.Tokens)
-		}
-	}
-	return u, u != protocol.SessionUsage{}
 }
 
 func (e *ompExtension) handleEvent(s *piRPCSession, typ string, raw map[string]any) bool {

@@ -250,22 +250,23 @@ func DispatchBar(cx *core.Scope, app *state.AppState, autoFocus bool) core.Node 
 						},
 					},
 					chat.Composer{
-						TestID:          "home-dispatch",
-						Ref:             ref,
-						AutoFocus:       autoFocus,
-						Draft:           h.Draft,
-						OnDraftChange:   h.SetDraft,
-						Label:           locales.HomeDispatchPlaceholder(cx),
-						PlaceholderFunc: func() string { return locales.HomeDispatchPlaceholder(cx) },
-						SendLabel:       locales.HomeDispatch(cx),
-						OnSend:          func() { h.Dispatch(false) },
-						SendDisabled:    func() bool { return h.Project() == nil || h.Uploading() || strings.TrimSpace(h.Draft()) == "" },
-						OnPaste:         h.Paste, OnDropFiles: h.DropFiles,
+						TestID:             "home-dispatch",
+						Ref:                ref,
+						AutoFocus:          autoFocus,
+						Draft:              h.Draft,
+						OnDraftChange:      h.SetDraft,
+						SubmitBehaviorFunc: workspace.ReturnKey(cx, app),
+						Label:              locales.HomeDispatchPlaceholder(cx),
+						PlaceholderFunc:    func() string { return locales.HomeDispatchPlaceholder(cx) },
+						SendLabel:          locales.HomeDispatch(cx),
+						OnSend:             func() { h.Dispatch(false) },
+						SendDisabled:       func() bool { return h.Project() == nil || h.Uploading() || strings.TrimSpace(h.Draft()) == "" },
+						OnPaste:            h.Paste, OnDropFiles: h.DropFiles,
 						HasAttachments: func() bool { return len(h.Attachments()) > 0 || h.Uploading() },
 						Attachments: func(cx *core.Scope) core.Node {
 							return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: []core.Node{
 								core.Each(h.Attachments, state.AttachmentKey, func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
-									return workspace.ComposerAttachmentChip(cx, item(), func() { h.RemoveAttachment(item()) })
+									return workspace.ComposerAttachmentChip(cx, item(), func() { h.MarkUp(item()) }, func() { h.RemoveAttachment(item()) })
 								}),
 								core.Show{When: h.Uploading, Then: func(cx *core.Scope) core.Node { return theme.Text("…", 13, ui.Regular, colors.Muted) }},
 							}}
@@ -1007,11 +1008,11 @@ func homeRow(cx *core.Scope, app *state.AppState, row func() state.HomeRow, proj
 								},
 							},
 							core.Show{
-								When: func() bool { return row().Summary() != "" },
+								When: func() bool { return row().Summary(cx) != "" },
 								Then: func(cx *core.Scope) core.Node {
 									return core.Text{
 										TestID:      "home-summary-" + key,
-										ContentFunc: func() string { return row().Summary() },
+										ContentFunc: func() string { return row().Summary(cx) },
 										MaxLines:    1,
 										Style:       core.Style{FontSize: 12.5},
 										StyleFunc:   func() core.Style { return core.Style{Color: colors.Muted()} },
@@ -1346,7 +1347,7 @@ func homeLastTurn(cx *core.Scope, row func() state.HomeRow) core.Node {
 	reply := func() string {
 		a := row().Session
 		if row().Kind == state.AttentionFailed && a.LastError != "" {
-			return a.LastError
+			return state.ErrorText(cx, a.LastError)
 		}
 		return a.LastAssistantText
 	}

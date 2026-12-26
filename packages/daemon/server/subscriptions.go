@@ -43,13 +43,15 @@ func (b *subBucket) rebuild() {
 }
 
 // subscriptionHub indexes connected clients by ownership mode, timeline session ID, and subscribable event type
-// so broadcastSessionEvent fans out in O(K) over actual subscribers instead of scanning all N clients.
+// so broadcastSessionEvent fans out in O(K) over actual subscribers without acquiring locks on the hot read path.
 type subscriptionHub struct {
-	mu         sync.RWMutex
-	legacy     map[*wsClient]struct{}
-	legacySnap atomic.Pointer[[]*wsClient]
-	timelines  map[string]*subBucket // sessionID -> subscribed owned clients
-	events     map[string]*subBucket // eventType -> subscribed owned clients
+	mu            sync.Mutex
+	legacy        map[*wsClient]struct{}
+	legacySnap    atomic.Pointer[[]*wsClient]
+	timelines     map[string]*subBucket // sessionID -> subscribed owned clients
+	timelinesSnap atomic.Pointer[map[string][]*wsClient]
+	events        map[string]*subBucket // eventType -> subscribed owned clients
+	eventsSnap    atomic.Pointer[map[string][]*wsClient]
 }
 
 func (h *subscriptionHub) rebuildLegacyLocked() {
@@ -64,7 +66,25 @@ func (h *subscriptionHub) rebuildLegacyLocked() {
 	h.legacySnap.Store(&snap)
 }
 
-func (h *subscriptionHub) addBucketRefLocked(table *map[string]*subBucket, key string, c *wsClient) {
+func publishBucketTableSnap(target *atomic.Pointer[map[string][]*wsClient], table map[string]*subBucket) {
+	if len(table) == 0 {
+		target.Store(nil)
+		return
+	}
+	snap := make(map[string][]*wsClient, len(table))
+	for k, b := range table {
+		if len(b.snap) > 0 {
+			snap[k] = b.snap
+		}
+	}
+	if len(snap) == 0 {
+		target.Store(nil)
+		return
+	}
+	target.Store(&snap)
+}
+
+func (h *subscriptionHub) addBucketRefLocked(table *map[string]*subBucket, key string, c *wsClient) bool {
 	if *table == nil {
 		*table = make(map[string]*subBucket)
 	}
@@ -76,13 +96,15 @@ func (h *subscriptionHub) addBucketRefLocked(table *map[string]*subBucket, key s
 	b.counts[c]++
 	if b.counts[c] == 1 {
 		b.rebuild()
+		return true
 	}
+	return false
 }
 
-func (h *subscriptionHub) removeBucketRefLocked(table map[string]*subBucket, key string, c *wsClient) {
+func (h *subscriptionHub) removeBucketRefLocked(table map[string]*subBucket, key string, c *wsClient) bool {
 	b := table[key]
 	if b == nil {
-		return
+		return false
 	}
 	n := b.counts[c]
 	if n <= 1 {
@@ -92,9 +114,10 @@ func (h *subscriptionHub) removeBucketRefLocked(table map[string]*subBucket, key
 		} else {
 			b.rebuild()
 		}
-		return
+		return true
 	}
 	b.counts[c] = n - 1
+	return false
 }
 
 func (h *subscriptionHub) addClient(c *wsClient, owned bool, timelines, events map[string]map[string]struct{}) {
@@ -108,15 +131,27 @@ func (h *subscriptionHub) addClient(c *wsClient, owned bool, timelines, events m
 		h.rebuildLegacyLocked()
 		return
 	}
+	tlDirty := false
 	for _, set := range timelines {
 		for sessionID := range set {
-			h.addBucketRefLocked(&h.timelines, sessionID, c)
+			if h.addBucketRefLocked(&h.timelines, sessionID, c) {
+				tlDirty = true
+			}
 		}
 	}
+	if tlDirty {
+		publishBucketTableSnap(&h.timelinesSnap, h.timelines)
+	}
+	evDirty := false
 	for _, set := range events {
 		for ev := range set {
-			h.addBucketRefLocked(&h.events, ev, c)
+			if h.addBucketRefLocked(&h.events, ev, c) {
+				evDirty = true
+			}
 		}
+	}
+	if evDirty {
+		publishBucketTableSnap(&h.eventsSnap, h.events)
 	}
 }
 
@@ -130,15 +165,27 @@ func (h *subscriptionHub) removeClient(c *wsClient, owned bool, timelines, event
 		}
 		return
 	}
+	tlDirty := false
 	for _, set := range timelines {
 		for sessionID := range set {
-			h.removeBucketRefLocked(h.timelines, sessionID, c)
+			if h.removeBucketRefLocked(h.timelines, sessionID, c) {
+				tlDirty = true
+			}
 		}
 	}
+	if tlDirty {
+		publishBucketTableSnap(&h.timelinesSnap, h.timelines)
+	}
+	evDirty := false
 	for _, set := range events {
 		for ev := range set {
-			h.removeBucketRefLocked(h.events, ev, c)
+			if h.removeBucketRefLocked(h.events, ev, c) {
+				evDirty = true
+			}
 		}
+	}
+	if evDirty {
+		publishBucketTableSnap(&h.eventsSnap, h.events)
 	}
 }
 
@@ -153,27 +200,51 @@ func (h *subscriptionHub) setOwned(c *wsClient, prevOwned, nextOwned bool, timel
 			delete(h.legacy, c)
 			h.rebuildLegacyLocked()
 		}
+		tlDirty := false
 		for _, set := range timelines {
 			for sessionID := range set {
-				h.addBucketRefLocked(&h.timelines, sessionID, c)
+				if h.addBucketRefLocked(&h.timelines, sessionID, c) {
+					tlDirty = true
+				}
 			}
 		}
+		if tlDirty {
+			publishBucketTableSnap(&h.timelinesSnap, h.timelines)
+		}
+		evDirty := false
 		for _, set := range events {
 			for ev := range set {
-				h.addBucketRefLocked(&h.events, ev, c)
+				if h.addBucketRefLocked(&h.events, ev, c) {
+					evDirty = true
+				}
 			}
+		}
+		if evDirty {
+			publishBucketTableSnap(&h.eventsSnap, h.events)
 		}
 		return
 	}
+	tlDirty := false
 	for _, set := range timelines {
 		for sessionID := range set {
-			h.removeBucketRefLocked(h.timelines, sessionID, c)
+			if h.removeBucketRefLocked(h.timelines, sessionID, c) {
+				tlDirty = true
+			}
 		}
 	}
+	if tlDirty {
+		publishBucketTableSnap(&h.timelinesSnap, h.timelines)
+	}
+	evDirty := false
 	for _, set := range events {
 		for ev := range set {
-			h.removeBucketRefLocked(h.events, ev, c)
+			if h.removeBucketRefLocked(h.events, ev, c) {
+				evDirty = true
+			}
 		}
+	}
+	if evDirty {
+		publishBucketTableSnap(&h.eventsSnap, h.events)
 	}
 	if h.legacy == nil {
 		h.legacy = make(map[*wsClient]struct{})
@@ -187,8 +258,14 @@ func (h *subscriptionHub) addTimelineSet(c *wsClient, set map[string]struct{}) {
 		return
 	}
 	h.mu.Lock()
+	dirty := false
 	for sessionID := range set {
-		h.addBucketRefLocked(&h.timelines, sessionID, c)
+		if h.addBucketRefLocked(&h.timelines, sessionID, c) {
+			dirty = true
+		}
+	}
+	if dirty {
+		publishBucketTableSnap(&h.timelinesSnap, h.timelines)
 	}
 	h.mu.Unlock()
 }
@@ -198,8 +275,14 @@ func (h *subscriptionHub) removeTimelineSet(c *wsClient, set map[string]struct{}
 		return
 	}
 	h.mu.Lock()
+	dirty := false
 	for sessionID := range set {
-		h.removeBucketRefLocked(h.timelines, sessionID, c)
+		if h.removeBucketRefLocked(h.timelines, sessionID, c) {
+			dirty = true
+		}
+	}
+	if dirty {
+		publishBucketTableSnap(&h.timelinesSnap, h.timelines)
 	}
 	h.mu.Unlock()
 }
@@ -209,8 +292,14 @@ func (h *subscriptionHub) addEventSet(c *wsClient, set map[string]struct{}) {
 		return
 	}
 	h.mu.Lock()
+	dirty := false
 	for ev := range set {
-		h.addBucketRefLocked(&h.events, ev, c)
+		if h.addBucketRefLocked(&h.events, ev, c) {
+			dirty = true
+		}
+	}
+	if dirty {
+		publishBucketTableSnap(&h.eventsSnap, h.events)
 	}
 	h.mu.Unlock()
 }
@@ -220,8 +309,14 @@ func (h *subscriptionHub) removeEventSet(c *wsClient, set map[string]struct{}) {
 		return
 	}
 	h.mu.Lock()
+	dirty := false
 	for ev := range set {
-		h.removeBucketRefLocked(h.events, ev, c)
+		if h.removeBucketRefLocked(h.events, ev, c) {
+			dirty = true
+		}
+	}
+	if dirty {
+		publishBucketTableSnap(&h.eventsSnap, h.events)
 	}
 	h.mu.Unlock()
 }
@@ -234,25 +329,17 @@ func (h *subscriptionHub) legacySnapshot() []*wsClient {
 }
 
 func (h *subscriptionHub) timelineSubscribers(sessionID string) []*wsClient {
-	h.mu.RLock()
-	b := h.timelines[sessionID]
-	var snap []*wsClient
-	if b != nil {
-		snap = b.snap
+	if p := h.timelinesSnap.Load(); p != nil {
+		return (*p)[sessionID]
 	}
-	h.mu.RUnlock()
-	return snap
+	return nil
 }
 
 func (h *subscriptionHub) eventSubscribers(eventType string) []*wsClient {
-	h.mu.RLock()
-	b := h.events[eventType]
-	var snap []*wsClient
-	if b != nil {
-		snap = b.snap
+	if p := h.eventsSnap.Load(); p != nil {
+		return (*p)[eventType]
 	}
-	h.mu.RUnlock()
-	return snap
+	return nil
 }
 
 func (h *subscriptionHub) clear() {
@@ -260,7 +347,9 @@ func (h *subscriptionHub) clear() {
 	h.legacy = nil
 	h.legacySnap.Store(nil)
 	h.timelines = nil
+	h.timelinesSnap.Store(nil)
 	h.events = nil
+	h.eventsSnap.Store(nil)
 	h.mu.Unlock()
 }
 

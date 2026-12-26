@@ -111,7 +111,7 @@ func RankWorkspace(ws protocol.Workspace, sessions []protocol.SessionSnapshot, n
 	return rankWorkspace(ws, sessions, now)
 }
 
-// RankWorkspaces orders workspaces by kind, most urgent first. Within a kind that needs the user the longest waiting comes first; within the others the most recently active.
+// RankWorkspaces orders workspaces by kind, most urgent first. Within a kind that needs the user the longest waiting comes first, among those at work the one that began last, and within the others the most recently active.
 func RankWorkspaces(workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, now time.Time) []RankedWorkspace {
 	if len(workspaces) == 0 {
 		return nil
@@ -125,6 +125,7 @@ func RankWorkspaces(workspaces []protocol.Workspace, sessions []protocol.Session
 	}()
 	metas := rankHostMetasScratch(sc, 0, workspaces, sessions, now, sc.metas[:0])
 	sc.metas = metas
+	setBegan(metas, workStarts(nil, sessions, nil), "", workspaces)
 	metas = sortRankMetasBucketed(metas, &sc.sorted)
 	out := make([]RankedWorkspace, len(metas))
 	for i := range metas {
@@ -143,6 +144,10 @@ func RankWorkspaces(workspaces []protocol.Workspace, sessions []protocol.Session
 
 // RankAllWorkspaces ranks the active host's workspaces (when local) together with those of the remote hosts, in one order as RankWorkspaces ranks one host's; each host's workspaces rank against its own sessions, and a remote one carries its host's ID.
 func RankAllWorkspaces(local bool, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, remote []RemoteHost, now time.Time) []RankedWorkspace {
+	return rankAllWorkspaces(local, workspaces, sessions, remote, workStarts(nil, sessions, remote), now)
+}
+
+func rankAllWorkspaces(local bool, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, remote []RemoteHost, starts map[string]workStart, now time.Time) []RankedWorkspace {
 	total := 0
 	if local {
 		total += len(workspaces)
@@ -168,11 +173,14 @@ func RankAllWorkspaces(local bool, workspaces []protocol.Workspace, sessions []p
 	metas := sc.metas
 	if local {
 		metas = rankHostMetasScratch(sc, -1, workspaces, sessions, now, metas)
+		setBegan(metas, starts, "", workspaces)
 	}
 	for i := range remote {
+		n := len(metas)
 		clear(sc.wsSpan)
 		clear(sc.liveIdx)
 		metas = rankHostMetasScratch(sc, i, remote[i].Workspaces, remote[i].Sessions, now, metas)
+		setBegan(metas[n:], starts, remote[i].ID, remote[i].Workspaces)
 	}
 	sc.metas = metas
 	metas = sortRankMetasBucketed(metas, &sc.sorted)
@@ -214,6 +222,9 @@ type rankMeta struct {
 	sinceSec  int64
 	sinceNsec int32
 	since     time.Time
+	// id and began, when its work began, order the workspaces at work (setBegan), since every update moves since.
+	id    string
+	began time.Time
 }
 
 func rankHostMetasScratch(sc *rankScratch, hostIdx int, workspaces []protocol.Workspace, sessions []protocol.SessionSnapshot, now time.Time, out []rankMeta) []rankMeta {
@@ -288,8 +299,97 @@ func sortRankMetas(out []rankMeta) {
 		if a.kind.NeedsUser() {
 			return cmpRankMetaTime(&a, &b)
 		}
+		if a.kind == AttentionWorking {
+			return a.newestFirst(&b)
+		}
 		return cmpRankMetaTime(&b, &a)
 	})
+}
+
+// newestFirst puts m before o when its work began later, by ID when they began together, so two rows never trade places without a reason.
+func (m *rankMeta) newestFirst(o *rankMeta) int {
+	if c := o.began.Compare(m.began); c != 0 {
+		return c
+	}
+	return strings.Compare(m.id, o.id)
+}
+
+// setBegan notes when the work of each workspace of host hostID ("" for the active one) began, its creation while none of its sessions works.
+func setBegan(metas []rankMeta, starts map[string]workStart, hostID string, workspaces []protocol.Workspace) {
+	for i := range metas {
+		m := &metas[i]
+		w := &workspaces[m.wsIdx]
+		m.id, m.began = w.ID, w.CreatedAt
+		if s, ok := starts[workKey(hostID, w.ID)]; ok {
+			m.began = s.at
+		}
+	}
+}
+
+// workStart is when the work of a workspace began, and whether a turn began it.
+type workStart struct {
+	at   time.Time
+	turn bool
+}
+
+func workKey(hostID, wsID string) string {
+	if hostID == "" {
+		return wsID
+	}
+	return RemoteHostKey(hostID, wsID)
+}
+
+// workStarts is when the work of each workspace with a session at work began, a remote host's under its RemoteHostKey: the start of its longest running top-level turn, or the creation of a top-level session when all that works goes on between two turns, such as its subagents. A workspace that was at work keeps the beginning it had in was: the snapshots forget it when a turn ends, while its subagents go on or it waits for other sessions and takes its next turn.
+func workStarts(was map[string]workStart, sessions []protocol.SessionSnapshot, remote []RemoteHost) map[string]workStart {
+	out := map[string]workStart{}
+	add := func(hostID string, sessions []protocol.SessionSnapshot) {
+		for i := range sessions {
+			if sessions[i].Archived || !protocol.SessionWorking(sessions[i]) {
+				continue
+			}
+			top := liveTopSession(sessions, i)
+			s := workStart{at: top.CreatedAt}
+			if top.TurnStartedAt != nil {
+				s = workStart{at: *top.TurnStartedAt, turn: true}
+			}
+			key := workKey(hostID, top.WorkspaceID)
+			if had, ok := out[key]; !ok || s.turn && !had.turn || s.turn == had.turn && s.at.Before(had.at) {
+				out[key] = s
+			}
+		}
+	}
+	add("", sessions)
+	for i := range remote {
+		add(remote[i].ID, remote[i].Sessions)
+	}
+	for key := range out {
+		if had, ok := was[key]; ok && had.turn {
+			out[key] = had
+		}
+	}
+	return out
+}
+
+// liveTopSession is the top-level session that sessions[i] belongs to in its workspace, the session itself when it is one.
+func liveTopSession(sessions []protocol.SessionSnapshot, i int) *protocol.SessionSnapshot {
+	a := &sessions[i]
+	for range sessions {
+		if a.ParentSessionID == "" {
+			break
+		}
+		var parent *protocol.SessionSnapshot
+		for j := range sessions {
+			if p := &sessions[j]; p.ID == a.ParentSessionID && !p.Archived && p.WorkspaceID == a.WorkspaceID {
+				parent = p
+				break
+			}
+		}
+		if parent == nil {
+			break
+		}
+		a = parent
+	}
+	return a
 }
 
 // sortRankMetasBucketed partitions out by AttentionKind (8 buckets) into *buf in O(N), then sorts only within each non-trivial bucket using integer timestamps.
@@ -332,9 +432,12 @@ func sortRankMetasBucketed(in []rankMeta, buf *[]rankMeta) []rankMeta {
 			continue
 		}
 		sub := dst[offsets[k] : offsets[k]+cnt]
-		if AttentionKind(k).NeedsUser() {
+		switch {
+		case AttentionKind(k).NeedsUser():
 			slices.SortStableFunc(sub, func(a, b rankMeta) int { return cmpRankMetaTime(&a, &b) })
-		} else {
+		case AttentionKind(k) == AttentionWorking:
+			slices.SortStableFunc(sub, func(a, b rankMeta) int { return a.newestFirst(&b) })
+		default:
 			slices.SortStableFunc(sub, func(a, b rankMeta) int { return cmpRankMetaTime(&b, &a) })
 		}
 	}

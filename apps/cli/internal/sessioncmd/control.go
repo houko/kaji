@@ -1,0 +1,297 @@
+//go:build !js
+
+package sessioncmd
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+	"github.com/yldm-ai/kaji/apps/cli/internal/cmdutil"
+	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/protocol"
+)
+
+// NewControlCmd is the kaji control group, for whoever manages the work of several hosts.
+func NewControlCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:   "control",
+		Short: "Follow the sessions of all connected hosts from one control center",
+		Long:  "A control center is a daemon that follows the sessions and the machines of its connected hosts (kaji hub), keeps a register of the tasks given out, and reports to a webhook: what matters at once, and a digest from time to time. Make a daemon one with kaji daemon config set control_center.enabled true and control_center.webhook_url. Hosts need no configuration, and where work runs stays as it is.",
+	}
+	cmd.AddCommand(newControlStatusCmd(), newControlRegisterCmd(), newControlDigestCmd())
+	return cmd
+}
+
+// withControlCenter calls fn with a client of a daemon that knows control centers.
+func withControlCenter(timeout time.Duration, fn func(ctx context.Context, cl *client.Client) error) error {
+	return cmdutil.WithClient(timeout, func(ctx context.Context, cl *client.Client) error {
+		if !cl.ServerInfo().Features.ControlCenter {
+			return fmt.Errorf("the daemon %s is too old for kaji control; update it first", cl.ServerInfo().Version)
+		}
+		return fn(ctx, cl)
+	})
+}
+
+func newControlStatusCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "status",
+		Short: "Show the hosts and the registered tasks",
+		Long:  "Show the hosts and the registered tasks as the control center knows them. With --json the sessions of every host are listed too. An offline host is shown with its last known state.",
+		Args:  cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			return withControlCenter(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				st, err := cl.ControlStatus(ctx)
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(st, func() {
+					hosts := make([]protocol.ControlDigestHost, 0, len(st.Hosts))
+					for _, h := range st.Hosts {
+						sum := protocol.ControlDigestHost{Name: h.Name, Online: h.Online, Error: h.Error, Load: h.Load, Sessions: map[string]int{}}
+						for _, s := range h.Sessions {
+							sum.Sessions[s.State]++
+						}
+						hosts = append(hosts, sum)
+					}
+					printControl(hosts, st.Tasks)
+					switch {
+					case !st.Webhook:
+						fmt.Println("\nNo webhook is set: kaji daemon config set control_center.webhook_url URL")
+					case st.NextDigest != nil:
+						fmt.Printf("\nNext digest: %s\n", st.NextDigest.Local().Format("2006-01-02 15:04"))
+					}
+				})
+				return nil
+			})
+		},
+	}
+}
+
+func newControlDigestCmd() *cobra.Command {
+	var send bool
+	cmd := &cobra.Command{
+		Use:   "digest",
+		Short: "Show the digest as it would be sent now, or send it",
+		Long:  "Show the digest of the tasks and hosts as it would be sent to the webhook now. With --send it is sent too; the periodic digest stays on its schedule, which control_center.digest_interval sets.",
+		Args:  cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			return withControlCenter(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				digest, err := cl.ControlDigest(ctx, send)
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutput(digest, func() { printControl(digest.Hosts, digest.Tasks) })
+				if send {
+					fmt.Fprintln(os.Stderr, "The digest is on its way to the webhook.")
+				}
+				return nil
+			})
+		},
+	}
+	cmd.Flags().BoolVar(&send, "send", false, "Also send the digest to the webhook")
+	return cmd
+}
+
+func newControlRegisterCmd() *cobra.Command {
+	var (
+		title, eta, session, on                             string
+		provider, model, mode, thinking, profile, cwd       string
+		isolation, worktreeMode, slug, newBranch, base, ref string
+		options, labels                                     []string
+		prNumber                                            int
+		override                                            bool
+	)
+	cmd := &cobra.Command{
+		Use:   "register KEY [prompt]",
+		Short: "Register a task and start a session for it, unless it has one",
+		Long:  "Register a task under a key of your choice, such as an issue ID, and start a session for it with the prompt. A key that is registered already starts nothing: the answer is its session, whatever its state, until that session is archived or --override gives the task to a new one. Registering again with --title or --eta updates them. With --session the task goes to a session that exists. The command does not wait for the session to finish.",
+		Example: "  kaji control register PROJ-42 \"Fix the login redirect\" --provider claude --eta 2h --new-workspace worktree\n" +
+			"  kaji control register PROJ-42 \"Fix the login redirect\" --provider claude --on auto\n" +
+			"  kaji control register PROJ-43 --session se-1a2b3c4d",
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			req := protocol.ControlTaskRegisterRequest{Title: strings.TrimSpace(title), Override: override}
+			var err error
+			if req.Key, err = protocol.NormalizeControlTaskKey(args[0]); err != nil {
+				return err
+			}
+			if req.ETA, err = parseETA(eta); err != nil {
+				return err
+			}
+			prompt := strings.TrimSpace(strings.Join(args[1:], " "))
+			switch {
+			case session != "" && (prompt != "" || on != ""):
+				return errors.New("--session names the session of the task, so it cannot be combined with a prompt or --on")
+			case on != "" && on != onAuto:
+				return fmt.Errorf("--on takes only %s; to choose the host yourself, start the session there and register it with --session", onAuto)
+			case on != "" && profile != "":
+				return errors.New("--on auto cannot be combined with --profile, which belongs to one host")
+			case on != "" && isolation == "":
+				isolation = "worktree"
+			}
+			if err := cmdutil.CheckPRNumber(cmd.Flags(), prNumber); err != nil {
+				return err
+			}
+			return withControlCenter(cmdutil.WorktreeTimeout, func(ctx context.Context, cl *client.Client) error {
+				switch {
+				case session != "":
+					// A session of another host is known by its whole ID only.
+					req.SessionID = session
+					if s, err := cmdutil.ResolveSession(ctx, cl, session); err == nil {
+						req.SessionID = s.ID
+					}
+				case prompt != "":
+					dir, err := cmdutil.WorkingDir(cwd)
+					if err != nil {
+						return err
+					}
+					ws, err := cmdutil.WorkspaceRequest("--new-workspace", "--worktree-mode", dir, "", isolation, worktreeMode, slug, newBranch, base, ref, prNumber)
+					if err != nil {
+						return err
+					}
+					cfg := protocol.SessionConfig{ProfileID: profile, Mode: mode, ThinkingOption: strings.TrimSpace(thinking), Title: req.Title}
+					cfg.Provider, cfg.Model = cmdutil.SplitProviderModel(provider)
+					cfg.Model = cmp.Or(model, cfg.Model)
+					if profile != "" {
+						// As for kaji run, the defaults of these flags stand for a session without a profile.
+						if !cmd.Flags().Changed("provider") {
+							cfg.Provider = ""
+						}
+						if !cmd.Flags().Changed("mode") {
+							cfg.Mode = ""
+						}
+					}
+					if cfg.Labels, err = parseKeyValues("--label", labels); err != nil {
+						return err
+					}
+					if cfg.ProviderOptions, err = checkRunConfig(ctx, cl, cfg, dir, "", cmd.Flags().Changed("mode"), options); err != nil {
+						return err
+					}
+					if on != "" {
+						ws.Placement = &protocol.PlacementRequest{Provider: cfg.Provider}
+					}
+					ws.InitialSession, ws.InitialPrompt = &cfg, prompt
+					ws.CallerSessionID = cmdutil.ResolveCallerSessionID(ctx, cl)
+					req.Workspace = &ws
+				}
+				res, err := cl.RegisterControlTask(ctx, req)
+				if err != nil {
+					return err
+				}
+				cmdutil.PrintOutputIDs(res, []string{res.Task.SessionID}, func() { printRegistered(res) })
+				return nil
+			})
+		},
+	}
+	f := cmd.Flags()
+	f.StringVar(&title, "title", "", "Title of the task and its session")
+	f.StringVar(&eta, "eta", "", "When the task should be done: a duration from now such as 2h, or an RFC 3339 time")
+	f.StringVar(&session, "session", "", "Give the task to this session of the control center or of a connected host")
+	f.BoolVar(&override, "override", false, "Start a new session even if the task has one, which goes on")
+	f.StringVar(&on, "on", "", "auto starts the session in a new worktree on the least loaded host")
+	f.StringVar(&provider, "provider", "demo", "Session provider, or provider/model")
+	f.StringVar(&model, "model", "", "Model ID")
+	f.StringVar(&mode, "mode", "default", "Session mode")
+	f.StringVar(&thinking, "thinking", "", "Thinking option")
+	f.StringVar(&profile, "profile", "", "Session profile")
+	f.StringArrayVar(&options, "option", nil, "Provider option as key=value (repeatable)")
+	f.StringArrayVar(&labels, "label", nil, "Session label as key=value (repeatable)")
+	f.StringVar(&cwd, "cwd", "", "Directory of the project (default: the current one)")
+	f.StringVar(&isolation, "new-workspace", "", "Workspace to create: local or worktree")
+	f.StringVar(&worktreeMode, "worktree-mode", "", "How the worktree is made, as for kaji run")
+	f.StringVar(&slug, "worktree-slug", "", "Directory name of the worktree")
+	f.StringVar(&newBranch, "new-branch", "", "Name of the worktree's new branch")
+	f.StringVar(&base, "base", "", "Branch the new branch starts from")
+	f.StringVar(&ref, "branch", "", "Existing branch to check out in the worktree")
+	f.IntVar(&prNumber, "pr-number", 0, "Pull request to check out in the worktree")
+	return cmd
+}
+
+// parseETA reads a duration from now or a point in time; empty is no ETA.
+func parseETA(raw string) (*time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	if t, err := time.Parse(time.RFC3339, raw); err == nil {
+		t = t.UTC()
+		return &t, nil
+	}
+	d, err := cmdutil.ParseDurationFlag("--eta", raw)
+	if err != nil {
+		return nil, fmt.Errorf("%w; give a duration such as 2h or an RFC 3339 time", err)
+	}
+	t := time.Now().Add(d).UTC().Truncate(time.Second)
+	return &t, nil
+}
+
+func printRegistered(res protocol.ControlTaskRegisterResponse) {
+	t := res.Task
+	where := ""
+	if t.HostID != "" {
+		where = " on " + t.HostName
+	}
+	if res.Existing {
+		fmt.Printf("Task %s already has session %s%s (%s). Nothing was started; use --override to start another.\n", t.Key, t.SessionID, where, controlState(t))
+		return
+	}
+	fmt.Printf("Task %s has session %s%s (%s).\n", t.Key, t.SessionID, where, controlState(t))
+}
+
+func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTask) {
+	rows := make([][]string, 0, len(hosts))
+	for _, h := range hosts {
+		state, load := "online", "-"
+		if !h.Online {
+			state = "offline"
+		}
+		if h.Error != "" {
+			state += ": " + cmdutil.OneLine(h.Error, 60)
+		}
+		if h.Load != nil {
+			load = h.Load.Level
+		}
+		var counts []string
+		for _, s := range slices.Sorted(maps.Keys(h.Sessions)) {
+			counts = append(counts, fmt.Sprintf("%d %s", h.Sessions[s], s))
+		}
+		rows = append(rows, []string{h.Name, state, cmdutil.OrDash(strings.Join(counts, ", ")), load})
+	}
+	cmdutil.PrintTable([]string{"HOST", "STATUS", "SESSIONS", "PRESSURE"}, rows)
+	fmt.Println()
+	if len(tasks) == 0 {
+		fmt.Println("No tasks are registered.")
+		return
+	}
+	rows = rows[:0]
+	for _, t := range tasks {
+		eta := "-"
+		if t.ETA != nil {
+			eta = t.ETA.Local().Format("2006-01-02 15:04")
+			if t.Overdue {
+				eta += " (overdue)"
+			}
+		}
+		rows = append(rows, []string{t.Key, cmdutil.OrDash(cmdutil.OneLine(t.Title, 40)), controlState(t), cmdutil.OrDash(t.SessionID), cmdutil.OrDash(t.HostName), eta})
+	}
+	cmdutil.PrintTable([]string{"TASK", "TITLE", "STATE", "SESSION", "HOST", "ETA"}, rows)
+}
+
+func controlState(t protocol.ControlTask) string {
+	state := cmp.Or(t.State, "unknown")
+	switch {
+	case t.Pending:
+		return "start unfinished"
+	case t.HostOffline:
+		return state + " (host offline)"
+	}
+	return state
+}

@@ -168,6 +168,78 @@ func BenchmarkEntryBatchMarshalUnmarshal64(b *testing.B) {
 			}
 		}
 	})
+	wireBatch := entryBatch(batch)
+	b.Run("WireBatchMarshal", func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			raw, err := json.Marshal(wireBatch)
+			if err != nil || len(raw) == 0 {
+				b.Fatal(err)
+			}
+		}
+	})
+	wireRaw, err := json.Marshal(wireBatch)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.Run("WireBatchUnmarshal", func(b *testing.B) {
+		b.ReportAllocs()
+		b.ResetTimer()
+		for range b.N {
+			var out entryBatch
+			if err := json.Unmarshal(wireRaw, &out); err != nil || len(out) != len(batch) {
+				b.Fatalf("wire unmarshal: len=%d err=%v", len(out), err)
+			}
+		}
+	})
+}
+
+func TestEntryBatchFastCodecParity(t *testing.T) {
+	batches := [][]entry{
+		nil,
+		{},
+		{
+			{Seq: 1, Kind: kindAssistant, TurnID: "turn-1", Text: "hello world"},
+			{Seq: 2, Kind: kindAssistant, TurnID: "turn-1", Text: "line1\nline2\r\n\t\"quoted\" \\slash\\"},
+			{Seq: 3, Kind: kindReasoning, TurnID: "turn-1", Text: "日本語 café 🚀"},
+			{Seq: 4, Kind: kindReplayed},
+		},
+		{
+			{Seq: 10, Kind: kindAssistant, TurnID: "turn-2", Text: "with <html> & \u2028 \u2029 \x00"},
+			{Seq: 11, Kind: kindToolStart, TurnID: "turn-2", extra: &entryExtra{CallID: "c-1", Tool: "Bash", Detail: &protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: "go test"}}},
+			{Seq: 12, Kind: kindAssistant, TurnID: "turn-2", Text: "after tool"},
+		},
+	}
+	for bi, entries := range batches {
+		wantBytes, err := json.Marshal(entries)
+		if err != nil {
+			t.Fatalf("batch %d ref marshal: %v", bi, err)
+		}
+		gotBytes, err := json.Marshal(entryBatch(entries))
+		if err != nil {
+			t.Fatalf("batch %d wire marshal: %v", bi, err)
+		}
+		if string(gotBytes) != string(wantBytes) {
+			t.Fatalf("batch %d marshal mismatch:\ngot:  %s\nwant: %s", bi, gotBytes, wantBytes)
+		}
+		var round entryBatch
+		if err := json.Unmarshal(gotBytes, &round); err != nil {
+			t.Fatalf("batch %d wire unmarshal: %v", bi, err)
+		}
+		var ref []entry
+		if err := json.Unmarshal(gotBytes, &ref); err != nil {
+			t.Fatalf("batch %d ref unmarshal: %v", bi, err)
+		}
+		if (round == nil) != (ref == nil) || len(round) != len(ref) {
+			t.Fatalf("batch %d len/nil mismatch: got=%v want=%v", bi, round, ref)
+		}
+		for i := range round {
+			if round[i].Seq != ref[i].Seq || round[i].Kind != ref[i].Kind || round[i].TurnID != ref[i].TurnID || round[i].Text != ref[i].Text || (round[i].extra != nil) != (ref[i].extra != nil) {
+				t.Fatalf("batch %d item %d mismatch: got=%+v want=%+v", bi, i, round[i], ref[i])
+			}
+		}
+	}
 }
 
 func TestEntryFastCodecParity(t *testing.T) {

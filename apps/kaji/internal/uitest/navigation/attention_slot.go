@@ -13,7 +13,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// AttentionSlot covers the one attention slot above the composer: a parent's permission and its child's question show as one card at a time with a 1/N stepper naming the session that asks; the tray counts the parent's queue and opens its drawer; with the composer focused a letter is text and mod+shift+a focuses the slot; the sidebar row focuses the slot so a, digits and Enter decide the cards and then open the next workspace that needs the user; and there Tab hands the keyboard to the composer, where text sent while a permission waits denies it with that reason.
+// AttentionSlot covers the one attention slot above the composer: a parent's permission and its child's question show as one card at a time with a 1/N stepper naming the session that asks; the tray counts the parent's queue and opens its drawer; with the composer focused a letter is text and mod+shift+a focuses the slot; the sidebar row focuses the slot so a, digits and Enter decide the cards and then open the next workspace that needs the user; and there Tab hands the keyboard to the composer, where text sent while a permission waits, with Return or mod+enter, denies it with that reason.
 func AttentionSlot(t *testing.T) {
 	app, cl, parent := fixture.StartApprovalsTestApp(t, fixture.FocusingViews())
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -137,6 +137,23 @@ func AttentionSlot(t *testing.T) {
 	app.WaitUntil(8*time.Second, func() bool { return len(fixture.SessionAttention(t, cl, other.Session.ID).PendingPermissions) == 0 })
 	if got := fixture.SessionAttention(t, cl, other.Session.ID).LastUserText; got == "Not before the changelog is merged" {
 		t.Fatal("the reason went to the session as a prompt")
+	}
+	app.WaitForGone("id:attention-slot >> id:permission-card", 5*time.Second)
+
+	// 8. mod+enter denies the next permission with a reason too, instead of steering the waiting turn with the text.
+	if _, err := cl.WaitForFinish(ctx, other.Session.ID, 10000); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: other.Session.ID, Text: "Run shell verification with permission"}); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitFor("id:attention-slot >> id:permission-card", 8*time.Second)
+	app.Type("id:session-composer", "Not on a Friday")
+	app.Focus("id:session-composer-input")
+	app.Key("mod+enter")
+	app.WaitUntil(8*time.Second, func() bool { return len(fixture.SessionAttention(t, cl, other.Session.ID).PendingPermissions) == 0 })
+	if got := fixture.SessionAttention(t, cl, other.Session.ID).LastUserText; got == "Not on a Friday" {
+		t.Fatal("mod+enter sent the reason to the session as a prompt")
 	}
 	app.WaitForGone("id:attention-slot >> id:permission-card", 5*time.Second)
 

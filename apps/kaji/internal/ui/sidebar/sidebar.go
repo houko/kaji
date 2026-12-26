@@ -57,7 +57,28 @@ func (v View) Render(cx *core.Scope) core.Node {
 		app.SelectedLabelID.Get()
 	})
 	sections := core.NewMemoFunc(cx, sh.SidebarSections, sidebarSectionsEqual)
-	order := core.NewMemoFunc(cx, sh.VisibleWorkspaceOrder, slices.Equal)
+	order := core.NewMemoFunc(cx, func() []string {
+		secs := sections.Get()
+		total := 0
+		for i := range secs {
+			if !sh.SectionCollapsed(secs[i].Key) {
+				total += len(secs[i].Workspaces)
+			}
+		}
+		if total == 0 {
+			return nil
+		}
+		ids := make([]string, 0, total)
+		for i := range secs {
+			if sh.SectionCollapsed(secs[i].Key) {
+				continue
+			}
+			for j := range secs[i].Workspaces {
+				ids = append(ids, secs[i].Workspaces[j].ID)
+			}
+		}
+		return ids
+	}, slices.Equal)
 	listFocused := core.NewSignal(cx, false)
 	filterShown := core.NewSignal(cx, false)
 	cursor := core.NewMemo(cx, func() string {
@@ -353,6 +374,13 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 	kind := core.NewMemo(cx, func() state.AttentionKind {
 		return kindFromSummary(item(), summary(), time.Now())
 	}).Get
+	// quiet is the color of a row's least important texts, which the faint one is too close to the highlight for.
+	quiet := func() core.Color {
+		if isSelected() {
+			return colors.Muted()
+		}
+		return colors.Faint()
+	}
 
 	lead := core.Dynamic(func(cx *core.Scope) core.Node {
 		if lv.modHeld() {
@@ -367,12 +395,20 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 				}
 			}
 		}
-		return statusGlyph(cx, "ws-status-"+wsID, kind)
+		if isPicked() {
+			return core.View{
+				TestID:   "ws-picked-" + wsID,
+				Style:    core.Style{Width: core.Pt(14), AlignItems: core.AlignCenter, FlexShrink: core.NoShrink},
+				Children: []core.Node{theme.Icon(lucide.SquareCheck, 14, colors.Accent)},
+			}
+		}
+		return statusGlyph(cx, "ws-status-"+wsID, kind, quiet)
 	})
 
 	row := motion.Button{
 		TestID:    "ws-row-" + item().ID,
 		LabelFunc: func() string { return item().Title },
+		Selected:  isPicked,
 		OnPress: func(ev core.PressEvent) {
 			if sh.PressWorkspaceRow(item().ID, ev.Modifiers, cx.Env().AppleKeys(), core.Untracked(cx, lv.order)) {
 				return
@@ -391,14 +427,14 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 			MinWidth:     core.Pt(0),
 		},
 		StyleFunc: func() core.Style {
-			border := core.Transparent
-			if isPicked() || isCursor() || isSelected() {
-				border = colors.Accent()
+			s := core.Style{BorderWidth: 1, BorderColor: core.Transparent}
+			if isCursor() {
+				s.BorderColor = colors.Accent()
 			}
-			if isPicked() || isSelected() {
-				return core.Style{Background: colors.Now().Selection, BorderWidth: 1, BorderColor: border}
+			if isSelected() {
+				s.Background = colors.Now().Selection
 			}
-			return core.Style{BorderWidth: 1, BorderColor: border}
+			return s
 		},
 		Children: []core.Node{
 			rowTint(cx, app, item),
@@ -436,13 +472,13 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 							}
 						},
 					},
-					rowDetails(cx, app, item, kind, summary, lv.idx),
+					rowDetails(cx, app, item, kind, summary, lv.idx, quiet),
 				},
 			},
 			rowLineCounts(cx, item),
 		},
 	}
-	status := rowStatus(cx, app, item, kind, summary)
+	status := rowStatus(cx, app, item, kind, summary, isSelected, quiet)
 
 	var trigger core.Node
 	if item().Archived {
@@ -453,7 +489,7 @@ func workspaceRow(cx *core.Scope, app *state.AppState, item func() protocol.Work
 		}
 		trigger = row
 	} else {
-		frame := rowFrame(cx, app, item, kind, row, status, isSelected, lv.idx.snoozeOpen)
+		frame := rowFrame(cx, app, item, kind, row, status, isCursor, lv.idx.snoozeOpen)
 		if nest != nil {
 			frame.Style.FlexGrow = 1
 			frame.Style.FlexShrink = core.Shrink(1)
@@ -487,9 +523,8 @@ func rowRunningGlyph(cx *core.Scope, app *state.AppState, item func() protocol.W
 	}}
 }
 
-// statusGlyph leads a row with its workspace's attention kind, by shape and color.
-func statusGlyph(cx *core.Scope, testID string, kind func() state.AttentionKind) core.Node {
-	colors := ui.ColorsOf(cx)
+// statusGlyph leads a row with its workspace's attention kind, by shape and color, quiet's when nothing goes on.
+func statusGlyph(cx *core.Scope, testID string, kind func() state.AttentionKind, quiet func() core.Color) core.Node {
 	return core.View{
 		Style: core.Style{Width: core.Pt(14), AlignItems: core.AlignCenter, FlexShrink: core.NoShrink},
 		Children: []core.Node{core.Icon{
@@ -498,7 +533,7 @@ func statusGlyph(cx *core.Scope, testID string, kind func() state.AttentionKind)
 			LabelFunc: func() string { return theme.AttentionLabel(cx, kind()) },
 			Style:     core.Style{Width: core.Pt(12), Height: core.Pt(12), FlexShrink: core.NoShrink},
 			StyleFunc: func() core.Style {
-				return core.Style{Color: theme.AttentionColor(kind(), cx.Dark(), colors.Faint())}
+				return core.Style{Color: theme.AttentionColor(kind(), cx.Dark(), quiet())}
 			},
 		}},
 	}
@@ -534,7 +569,7 @@ func rowActivityFromSummary(cx *core.Scope, st wsSessionSummary, kind state.Atte
 }
 
 // rowDetails is the line under a row's title with what its sessions do, its branch and where it came from, the last two while the list's Display options show them. The activity stands here and not beside the time, where it would take the title's room.
-func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() wsSessionSummary, idx *sidebarIndex) core.Node {
+func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() wsSessionSummary, idx *sidebarIndex, quiet func() core.Color) core.Node {
 	colors := ui.ColorsOf(cx)
 	sh := app.Shell
 	doing := core.NewMemo(cx, func() string { return rowActivityFromSummary(cx, summary(), kind()) })
@@ -551,7 +586,7 @@ func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 					}},
 					core.Show{
 						When: sh.SidebarShowSource.Get,
-						Then: func(cx *core.Scope) core.Node { return provenanceBadge(cx, app, item, idx) },
+						Then: func(cx *core.Scope) core.Node { return provenanceBadge(cx, app, item, idx, quiet) },
 					},
 					core.Show{When: app.MultiHost, Then: func(cx *core.Scope) core.Node {
 						return core.Text{TestID: "ws-owner-" + item().ID, ContentFunc: app.ActiveHostName, MaxLines: 1, Style: core.Style{FontSize: 11, MaxWidth: core.Pt(88)}, StyleFunc: theme.Colored(colors.Muted)}
@@ -570,7 +605,7 @@ func rowDetails(cx *core.Scope, app *state.AppState, item func() protocol.Worksp
 								MaxLines: 1,
 								// The branch gives way to the activity.
 								Style:     core.Style{FontSize: 11, FlexShrink: core.Shrink(1000)},
-								StyleFunc: theme.Colored(colors.Faint),
+								StyleFunc: theme.Colored(quiet),
 							}
 						},
 					},
@@ -616,7 +651,7 @@ func rowLineCounts(cx *core.Scope, item func() protocol.Workspace) core.Node {
 }
 
 // rowStatus is a row's last place: what the workspace waits on while it waits on the user, on other sessions or on a lock, its wake time while snoozed, how long its longest turn has run while it works, else how long ago it was last active.
-func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() wsSessionSummary) core.Node {
+func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspace, kind func() state.AttentionKind, summary func() wsSessionSummary, isSelected func() bool, quiet func() core.Color) core.Node {
 	colors := ui.ColorsOf(cx)
 	now := usageview.MinuteClock(cx)
 	wsID := core.Untracked(cx, item).ID
@@ -630,9 +665,13 @@ func rowStatus(cx *core.Scope, app *state.AppState, item func() protocol.Workspa
 		Style:       core.Style{FontSize: 11, FlexShrink: core.NoShrink, MaxWidth: core.Pt(120)},
 		StyleFunc: func() core.Style {
 			if kind().NeedsUser() && kind() != state.AttentionReady {
-				return core.Style{FontWeight: core.FontWeightMedium, Color: theme.AttentionColor(kind(), cx.Dark(), colors.Faint())}
+				// The status hues are too close to the default dark highlight for text this small; the glyph keeps its own.
+				if isSelected() {
+					return core.Style{FontWeight: core.FontWeightMedium, Color: colors.Text()}
+				}
+				return core.Style{FontWeight: core.FontWeightMedium, Color: theme.AttentionColor(kind(), cx.Dark(), quiet())}
 			}
-			return core.Style{Color: colors.Faint()}
+			return core.Style{Color: quiet()}
 		},
 	}
 }
@@ -1000,9 +1039,9 @@ func sidebarSection(cx *core.Scope, app *state.AppState, item func() state.Sideb
 			}),
 			mark,
 			core.Text{
-				ContentFunc: func() string { return strings.ToUpper(sectionTitle(cx, item())) },
+				ContentFunc: func() string { return sectionTitle(cx, item()) },
 				MaxLines:    1,
-				Style:       core.Style{FontSize: 10.5, FontWeight: core.FontWeightSemibold, LetterSpacing: 0.4, FlexGrow: 1, FlexShrink: core.Shrink(1)},
+				Style:       core.Style{FontSize: 11, FontWeight: core.FontWeightSemibold, FlexGrow: 1, FlexShrink: core.Shrink(1)},
 				StyleFunc:   theme.Colored(colors.Muted),
 			},
 			core.Text{
