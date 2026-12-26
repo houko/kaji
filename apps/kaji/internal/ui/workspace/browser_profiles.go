@@ -156,7 +156,7 @@ func (p *browserProfiles) menu(cx *core.Scope, named bool) core.Node {
 				}},
 				motion.MenuItem{TestID: "browser-profile-sign-out", Icon: lucide.LogOut, TextFunc: func() string { return locales.BrowserProfileSignOut(cx) + "…" }, OnSelect: choose(func() { p.ask(cx, profileSignOut) })},
 				core.Show{When: func() bool { return p.current() != "" }, Then: func(cx *core.Scope) core.Node {
-					return motion.MenuItem{TestID: "browser-profile-delete", Icon: lucide.Trash2, Variant: ui.MenuItemDanger, TextFunc: func() string { return locales.BrowserProfileDelete(cx) + "…" }, OnSelect: choose(func() { p.ask(cx, profileDelete) })}
+					return motion.MenuItem{TestID: "browser-profile-delete", Icon: lucide.Trash, Variant: ui.MenuItemDanger, TextFunc: func() string { return locales.BrowserProfileDelete(cx) + "…" }, OnSelect: choose(func() { p.ask(cx, profileDelete) })}
 				}},
 			},
 		}
@@ -236,7 +236,7 @@ func (p *browserProfiles) phoneSheets(cx *core.Scope) core.Node {
 					row("browser-profile-new", lucide.Plus, locales.BrowserProfileNew, profileNew),
 					own(row("browser-profile-rename", lucide.Pencil, locales.BrowserProfileRename, profileRename)),
 					row("browser-profile-sign-out", lucide.LogOut, locales.BrowserProfileSignOut, profileSignOut),
-					own(row("browser-profile-delete", lucide.Trash2, locales.BrowserProfileDelete, profileDelete)),
+					own(row("browser-profile-delete", lucide.Trash, locales.BrowserProfileDelete, profileDelete)),
 				),
 			}
 		})}},
