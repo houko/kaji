@@ -109,7 +109,9 @@ func ExplorerDropFiles(t *testing.T) {
 
 	// 4. The menu of a folder picks files for it.
 	if fixture.Headless() {
-		app.PickFiles = func(nsgotest.FilePick) []core.File { return []core.File{{Name: "logo.svg", Path: filepath.Join(desk, "logo.svg")}} }
+		app.PickFiles = func(nsgotest.FilePick) []core.File {
+			return []core.File{{Name: "logo.svg", Path: filepath.Join(desk, "logo.svg")}}
+		}
 		app.Press("id:explorer-menu-src")
 		app.WaitFor("id:explorer-add-files-in-src", 3*time.Second)
 		app.Press("id:explorer-add-files-in-src")
