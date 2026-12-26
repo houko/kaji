@@ -21,6 +21,10 @@ type ReadMarks struct {
 	// visits are the last conversations opened, by the place of the window that shows them.
 	visits         map[string]ReadVisit
 	persistPending bool
+	// Single-entry cache for active host+session key to avoid allocating on every streaming token. UI thread only.
+	lastHost    string
+	lastSession string
+	lastKey     string
 }
 
 func newReadMarks(cx *core.Scope, s *AppState) *ReadMarks {
@@ -33,7 +37,15 @@ func newReadMarks(cx *core.Scope, s *AppState) *ReadMarks {
 }
 
 func (m *ReadMarks) key(sessionID string) string {
-	return hostDraftKey(m.app.ActiveHostID.GetUntracked(), "session:"+sessionID)
+	host := m.app.ActiveHostID.GetUntracked()
+	if m.lastKey != "" && m.lastHost == host && m.lastSession == sessionID {
+		return m.lastKey
+	}
+	k := host + "/session:" + sessionID
+	m.lastHost = host
+	m.lastSession = sessionID
+	m.lastKey = k
+	return k
 }
 
 // At is the last row of the session's conversation that was read, 0 for one never read.

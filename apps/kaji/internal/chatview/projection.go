@@ -793,22 +793,40 @@ func LastSequence(entries []Entry) int64 {
 	return entries[len(entries)-1].rep().Sequence
 }
 
+func entryFirstSeq(e *Entry) int64 {
+	switch e.Kind {
+	case EntryToolGroup:
+		return e.Calls[0].Sequence
+	case EntryRow:
+		return e.Row.Sequence
+	default:
+		// The rows a turn summary stands for follow its prompt.
+		return e.HostSeq + 1
+	}
+}
+
 // UnreadEntry is the key of the entry that opens the unread part of a conversation, "" without one: the first entry with only rows after read, the last row the user has read, and with one no later than opened, the last row as the conversation was opened. A summary that also stands for read rows is not unread, nor is a message of the user's own.
 func UnreadEntry(entries []Entry, read, opened int64) string {
-	for i := range entries {
-		e := &entries[i]
-		// The rows a turn summary stands for follow its prompt.
-		first := e.HostSeq + 1
-		switch e.Kind {
-		case EntryToolGroup:
-			first = e.Calls[0].Sequence
-		case EntryRow:
-			first = e.Row.Sequence
+	n := len(entries)
+	if n == 0 || read >= opened || entryFirstSeq(&entries[n-1]) <= read {
+		return ""
+	}
+	// Projected entries have monotonically non-decreasing first sequences; binary search to the first entry after read.
+	lo, hi := 0, n
+	for lo < hi {
+		mid := int(uint(lo+hi) >> 1)
+		if entryFirstSeq(&entries[mid]) <= read {
+			lo = mid + 1
+		} else {
+			hi = mid
 		}
-		if first > opened {
+	}
+	for i := lo; i < n; i++ {
+		e := &entries[i]
+		if entryFirstSeq(e) > opened {
 			return ""
 		}
-		if first > read && !(e.Kind == EntryRow && e.Row.Item.Type == protocol.TimelineUserMessage) {
+		if !(e.Kind == EntryRow && e.Row.Item.Type == protocol.TimelineUserMessage) {
 			return e.Key
 		}
 	}
@@ -845,9 +863,10 @@ func markReplies(entries []Entry) {
 // Prompts returns the user messages of a timeline, oldest first, for the outline rail.
 func Prompts(rows []protocol.TimelineRow) []protocol.TimelineRow {
 	var out []protocol.TimelineRow
-	for _, r := range rows {
+	for i := range rows {
+		r := &rows[i]
 		if r.Item.Type == protocol.TimelineUserMessage && strings.TrimSpace(r.Item.Text) != "" {
-			out = append(out, r)
+			out = append(out, *r)
 		}
 	}
 	return out
@@ -856,12 +875,12 @@ func Prompts(rows []protocol.TimelineRow) []protocol.TimelineRow {
 // CurrentStep reports only a live operation in the latest turn, never an earlier turn's last command.
 func CurrentStep(rows []protocol.TimelineRow) string {
 	for i := len(rows) - 1; i >= 0; i-- {
-		r := rows[i]
-		if IsTurnTrigger(r) {
+		r := &rows[i]
+		if isTurnTriggerPtr(r) {
 			break
 		}
-		if isRunning(r) && r.Item.Type == protocol.TimelineToolCall {
-			return stepName(r)
+		if isRunningPtr(r) && r.Item.Type == protocol.TimelineToolCall {
+			return stepNamePtr(r)
 		}
 	}
 	return ""
@@ -874,15 +893,19 @@ func LatestStep(calls []protocol.TimelineRow) string {
 	}
 	for i := len(calls) - 1; i >= 0; i-- {
 		if calls[i].Item.Type == protocol.TimelineToolCall {
-			return stepName(calls[i])
+			return stepNamePtr(&calls[i])
 		}
 	}
 	return ""
 }
 
-func stepName(r protocol.TimelineRow) string {
+func stepNamePtr(r *protocol.TimelineRow) string {
 	if d := r.Item.Detail; d != nil {
-		for _, s := range []string{d.Command, d.FilePath, d.Query, d.Description, d.URL} {
+		candidates := [5]string{d.Command, d.FilePath, d.Query, d.Description, d.URL}
+		for _, s := range candidates {
+			if s == "" {
+				continue
+			}
 			if v := strings.TrimSpace(s); v != "" {
 				first, _, _ := strings.Cut(v, "\n")
 				return r.Item.ToolName + " · " + first

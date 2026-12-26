@@ -128,6 +128,7 @@ func equalTimelineItem(a, b protocol.TimelineItem) bool {
 		equalPtr(a.Limit, b.Limit) &&
 		equalPtr(a.Retry, b.Retry) &&
 		a.Severity == b.Severity &&
+		equalPtr(a.Handover, b.Handover) &&
 		a.FromProvider == b.FromProvider &&
 		a.ToProvider == b.ToProvider &&
 		a.CheckpointRef == b.CheckpointRef &&
@@ -146,7 +147,8 @@ func equalTimelineItem(a, b protocol.TimelineItem) bool {
 		equalPtr(a.AutoReview, b.AutoReview) &&
 		equalPtr(a.Compaction, b.Compaction) &&
 		equalPtr(a.Cancel, b.Cancel) &&
-		equalRestackPtr(a.Restack, b.Restack)
+		equalRestackPtr(a.Restack, b.Restack) &&
+		a.Interrupted == b.Interrupted
 }
 
 func equalTimelineRow(a, b protocol.TimelineRow) bool {
@@ -181,18 +183,32 @@ func equalChatEntry(a, b chatview.Entry) bool {
 }
 
 func equalPhoneEntry(a, b chatview.PhoneEntry) bool {
-	return a.Kind == b.Kind &&
-		a.Key == b.Key &&
-		a.Turn == b.Turn &&
-		a.Live == b.Live &&
-		a.Elapsed == b.Elapsed &&
-		equalTime(a.At, b.At) &&
-		equalTimelineRow(a.Row, b.Row) &&
-		slices.EqualFunc(a.Steps, b.Steps, equalTimelineRow)
+	if a.Kind != b.Kind ||
+		a.Key != b.Key ||
+		a.Turn != b.Turn ||
+		a.Live != b.Live ||
+		a.Elapsed != b.Elapsed ||
+		!equalTime(a.At, b.At) ||
+		!equalTimelineRow(a.Row, b.Row) {
+		return false
+	}
+	if len(a.Steps) != len(b.Steps) {
+		return false
+	}
+	if len(a.Steps) == 0 || unsafe.SliceData(a.Steps) == unsafe.SliceData(b.Steps) {
+		return true
+	}
+	return slices.EqualFunc(a.Steps, b.Steps, equalTimelineRow)
 }
 
 func equalStep(a, b chatview.Step) bool {
-	return a.Key == b.Key && slices.EqualFunc(a.Rows, b.Rows, equalTimelineRow)
+	if a.Key != b.Key || len(a.Rows) != len(b.Rows) {
+		return false
+	}
+	if len(a.Rows) == 0 || unsafe.SliceData(a.Rows) == unsafe.SliceData(b.Rows) {
+		return true
+	}
+	return slices.EqualFunc(a.Rows, b.Rows, equalTimelineRow)
 }
 
 func equalQueuedMessage(a, b protocol.QueuedMessage) bool {

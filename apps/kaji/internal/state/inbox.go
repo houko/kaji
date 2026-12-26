@@ -348,77 +348,119 @@ func WorkspacePreview(sessions []protocol.SessionSnapshot, wsID string) string {
 
 // FreezeLayout keeps rows where frozen had them while the sidebar holds its layout (FreezeReason), so rows do not jump under the pointer, the keyboard focus or a held mod (Cindy taskInboxPlacement freezeInboxLayout). Rows still show their fresh data; a row the user moved into the inbox's Snoozed or Done takes effect at once (Done at the top, Snoozed at the end); rows that are gone leave, and new rows wait until the freeze ends (PendingWhileFrozen counts them). Sections keep frozen's order, one only fresh has joins after the fresh section before it, and a section left without rows goes, except the inbox's Needs you, which always shows.
 func FreezeLayout(fresh, frozen []SidebarSection) []SidebarSection {
-	freshSec := map[string]string{}
-	freshWS := map[string]protocol.Workspace{}
-	depth, children := map[string]int{}, map[string]int{}
-	meta := map[string]SidebarSection{}
-	for _, sec := range frozen {
-		meta[sec.Key] = sec
+	totalFresh := 0
+	for i := range fresh {
+		totalFresh += len(fresh[i].Workspaces)
 	}
-	for _, sec := range fresh {
-		meta[sec.Key] = sec
-		for _, w := range sec.Workspaces {
-			freshSec[w.ID] = sec.Key
-			freshWS[w.ID] = w
-			depth[w.ID] = sec.Depth[w.ID]
-			if n := sec.Children[w.ID]; n > 0 {
-				children[w.ID] = n
+	secCap := len(frozen) + len(fresh)
+	type freshMeta struct {
+		secKey   string
+		ws       *protocol.Workspace
+		depth    int
+		children int
+	}
+	freshByID := make(map[string]freshMeta, totalFresh)
+	meta := make(map[string]SidebarSection, secCap)
+	for i := range frozen {
+		meta[frozen[i].Key] = frozen[i]
+	}
+	for i := range fresh {
+		sec := &fresh[i]
+		meta[sec.Key] = *sec
+		hasDepth := sec.Depth != nil
+		hasChildren := sec.Children != nil
+		for j := range sec.Workspaces {
+			w := &sec.Workspaces[j]
+			fm := freshMeta{secKey: sec.Key, ws: w}
+			if hasDepth {
+				fm.depth = sec.Depth[w.ID]
 			}
+			if hasChildren {
+				fm.children = sec.Children[w.ID]
+			}
+			freshByID[w.ID] = fm
 		}
 	}
 	explicit := func(key string) bool { return key == "inbox:"+InboxSnoozed || key == "inbox:"+InboxDone }
-	placed := map[string]bool{}
-	rows := map[string][]protocol.Workspace{}
-	keys := make([]string, 0, len(frozen)+len(fresh))
-	for _, sec := range frozen {
+	placed := make(map[string]struct{}, totalFresh)
+	rows := make(map[string][]protocol.Workspace, secCap)
+	keys := make([]string, 0, secCap)
+	for i := range frozen {
+		sec := &frozen[i]
 		keys = append(keys, sec.Key)
-		for _, w := range sec.Workspaces {
-			key, ok := freshSec[w.ID]
-			if !ok || (key != sec.Key && explicit(key)) {
+		if len(sec.Workspaces) == 0 {
+			continue
+		}
+		dst := make([]protocol.Workspace, 0, len(sec.Workspaces))
+		for j := range sec.Workspaces {
+			id := sec.Workspaces[j].ID
+			fm, ok := freshByID[id]
+			if !ok || (fm.secKey != sec.Key && explicit(fm.secKey)) {
 				continue
 			}
-			rows[sec.Key] = append(rows[sec.Key], freshWS[w.ID])
-			placed[w.ID] = true
+			dst = append(dst, *fm.ws)
+			placed[id] = struct{}{}
+		}
+		if len(dst) > 0 {
+			rows[sec.Key] = dst
 		}
 	}
 	after := -1
-	for _, sec := range fresh {
-		if i := slices.Index(keys, sec.Key); i >= 0 {
-			after = i
+	for i := range fresh {
+		k := fresh[i].Key
+		if idx := slices.Index(keys, k); idx >= 0 {
+			after = idx
 			continue
 		}
 		after++
-		keys = slices.Insert(keys, after, sec.Key)
+		keys = slices.Insert(keys, after, k)
 	}
-	for _, sec := range fresh {
+	for i := range fresh {
+		sec := &fresh[i]
 		if !explicit(sec.Key) {
 			continue
 		}
 		var moved []protocol.Workspace
-		for _, w := range sec.Workspaces {
-			if !placed[w.ID] {
-				moved = append(moved, w)
+		for j := range sec.Workspaces {
+			w := &sec.Workspaces[j]
+			if _, ok := placed[w.ID]; !ok {
+				moved = append(moved, *w)
 			}
 		}
+		if len(moved) == 0 {
+			continue
+		}
 		if sec.Key == "inbox:"+InboxDone {
-			rows[sec.Key] = append(moved, rows[sec.Key]...)
+			existing := rows[sec.Key]
+			if len(existing) == 0 {
+				rows[sec.Key] = moved
+			} else {
+				combined := make([]protocol.Workspace, len(moved)+len(existing))
+				copy(combined, moved)
+				copy(combined[len(moved):], existing)
+				rows[sec.Key] = combined
+			}
 		} else {
 			rows[sec.Key] = append(rows[sec.Key], moved...)
 		}
 	}
 	out := make([]SidebarSection, 0, len(keys))
 	for _, key := range keys {
-		if key != "inbox:"+InboxNeedsYou && len(rows[key]) == 0 {
+		ws := rows[key]
+		if key != "inbox:"+InboxNeedsYou && len(ws) == 0 {
 			continue
 		}
 		sec := meta[key]
-		sec.Workspaces = rows[key]
+		sec.Workspaces = ws
 		if sec.Depth != nil {
-			sec.Depth, sec.Children = map[string]int{}, map[string]int{}
-			for _, w := range sec.Workspaces {
-				sec.Depth[w.ID] = depth[w.ID]
-				if n := children[w.ID]; n > 0 {
-					sec.Children[w.ID] = n
+			sec.Depth = make(map[string]int, len(ws))
+			sec.Children = make(map[string]int, len(ws))
+			for j := range ws {
+				id := ws[j].ID
+				fm := freshByID[id]
+				sec.Depth[id] = fm.depth
+				if fm.children > 0 {
+					sec.Children[id] = fm.children
 				}
 			}
 		}
@@ -434,16 +476,22 @@ func FreezeInboxLayout(fresh, frozen []SidebarSection) []SidebarSection {
 
 // PendingWhileFrozen counts the rows of fresh that shown, the frozen layout on screen, holds back until the freeze ends.
 func PendingWhileFrozen(fresh, shown []SidebarSection) int {
-	on := map[string]bool{}
-	for _, sec := range shown {
-		for _, w := range sec.Workspaces {
-			on[w.ID] = true
+	totalShown := 0
+	for i := range shown {
+		totalShown += len(shown[i].Workspaces)
+	}
+	on := make(map[string]struct{}, totalShown)
+	for i := range shown {
+		ws := shown[i].Workspaces
+		for j := range ws {
+			on[ws[j].ID] = struct{}{}
 		}
 	}
 	n := 0
-	for _, sec := range fresh {
-		for _, w := range sec.Workspaces {
-			if !on[w.ID] {
+	for i := range fresh {
+		ws := fresh[i].Workspaces
+		for j := range ws {
+			if _, ok := on[ws[j].ID]; !ok {
 				n++
 			}
 		}

@@ -330,18 +330,28 @@ type ComposerUpload struct {
 }
 
 // Uploads are the files that have not arrived in the draft of the composer on screen (tracked).
-func (u *ChatUXState) Uploads() []ComposerUpload { return u.uploadsInto(u.draftKey()) }
+func (u *ChatUXState) Uploads() []ComposerUpload {
+	all := u.uploads.Get()
+	if len(all) == 0 {
+		return nil
+	}
+	return u.filterUploads(all, u.draftKey())
+}
 
 // SessionUploads are the files that have not arrived in the draft of a session's composer (tracked).
 func (u *ChatUXState) SessionUploads(sessionID string) []ComposerUpload {
-	return u.uploadsInto(hostDraftKey(u.app.ActiveHostID.Get(), "session:"+sessionID))
+	all := u.uploads.Get()
+	if len(all) == 0 {
+		return nil
+	}
+	return u.filterUploads(all, hostDraftKey(u.app.ActiveHostID.Get(), "session:"+sessionID))
 }
 
-func (u *ChatUXState) uploadsInto(key string) []ComposerUpload {
+func (u *ChatUXState) filterUploads(all []ComposerUpload, key string) []ComposerUpload {
 	var out []ComposerUpload
-	for _, up := range u.uploads.Get() {
-		if up.key == key {
-			out = append(out, up)
+	for i := range all {
+		if all[i].key == key {
+			out = append(out, all[i])
 		}
 	}
 	return out
@@ -407,7 +417,14 @@ func (u *ChatUXState) waitsForUpload(key string) bool {
 func (u *ChatUXState) dropDraft(key string) {
 	u.setEdit(key, nil)
 	u.put(key, ComposerDraftEntry{})
-	u.uploads.Set(slices.DeleteFunc(slices.Clone(u.uploads.GetUntracked()), func(up ComposerUpload) bool { return up.key == key }))
+	cur := u.uploads.GetUntracked()
+	if len(cur) == 0 {
+		return
+	}
+	next := slices.DeleteFunc(slices.Clone(cur), func(up ComposerUpload) bool { return up.key == key })
+	if len(next) != len(cur) {
+		u.uploads.Set(next)
+	}
 }
 
 // applyProviderPreference selects the model, mode and thinking level last used with provider, else the provider's first model.
