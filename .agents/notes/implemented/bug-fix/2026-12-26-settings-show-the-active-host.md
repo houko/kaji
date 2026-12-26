@@ -28,7 +28,7 @@ What was asked of a host stays with it: an edit waiting for a config names its h
 ## Consequences
 
 - A new setting kept by the daemon belongs inside `hostSettings` or `hostValues`; a text field for one uses `newHostField`.
-- What the config does not hold, such as the installed skills, is read with `hostLoad`, which drops what the host before said and reads again. An answer of a host the app left changes nothing on the page.
+- What the config does not hold, such as the installed skills and who has access, is read with `hostLoad`, which drops what the host before said and reads again. A question about one of those, with `settingsAsk` or a dialog of its own, goes in the same `forget`, so what it removes is always on the host shown. An answer of a host the app left changes nothing on the page.
 - For the moment between a switch and the first read the rows show dashes and the line shows.
 - Edits made elsewhere before the config is read still wait for it, as `UpdateDaemonConfigLabeled` describes. One that is dropped because the app went to another host says nothing.
 
