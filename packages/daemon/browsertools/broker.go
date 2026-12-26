@@ -117,6 +117,7 @@ func (h *registeredHost) supports(cmd string) bool {
 
 type pendingRequest struct {
 	host     *registeredHost
+	command  string
 	remember bool
 	ch       chan protocol.BrowserAutomationResponse
 }
@@ -249,7 +250,7 @@ func (b *Broker) unregisterLocked(hostID string, seq int) {
 			continue
 		}
 		delete(b.pending, reqID)
-		p.ch <- protocol.BrowserFailure(reqID, protocol.BrowserErrNoHost, "The browser automation host disconnected before responding.", true)
+		p.ch <- unansweredFailure(reqID, p.command, protocol.BrowserErrNoHost, "The browser automation host disconnected before responding.")
 	}
 }
 
@@ -310,7 +311,7 @@ func (b *Broker) Execute(ctx context.Context, in ExecuteInput) protocol.BrowserA
 		return *fail
 	}
 	ch := make(chan protocol.BrowserAutomationResponse, 1)
-	b.pending[req.RequestID] = pendingRequest{host: host, remember: true, ch: ch}
+	b.pending[req.RequestID] = pendingRequest{host: host, command: cmd.Command, remember: true, ch: ch}
 	b.mu.Unlock()
 	return b.sendPending(ctx, host, req, ch, timeout)
 }
@@ -353,7 +354,7 @@ func (b *Broker) executeListTabs(ctx context.Context, req protocol.BrowserAutoma
 			return *f
 		}
 		ch := make(chan protocol.BrowserAutomationResponse, 1)
-		b.pending[req.RequestID] = pendingRequest{host: h, remember: true, ch: ch}
+		b.pending[req.RequestID] = pendingRequest{host: h, command: req.Command.Command, remember: true, ch: ch}
 		b.mu.Unlock()
 		return b.sendPending(ctx, h, req, ch, timeout)
 	}
@@ -375,7 +376,7 @@ func (b *Broker) executeListTabs(ctx context.Context, req protocol.BrowserAutoma
 		ch := make(chan protocol.BrowserAutomationResponse, 1)
 		subReqs[i] = sub
 		chs[i] = ch
-		b.pending[sub.RequestID] = pendingRequest{host: h, remember: false, ch: ch}
+		b.pending[sub.RequestID] = pendingRequest{host: h, command: sub.Command.Command, remember: false, ch: ch}
 	}
 	b.mu.Unlock()
 
@@ -501,7 +502,7 @@ func (b *Broker) send(ctx context.Context, h *registeredHost, req protocol.Brows
 		b.mu.Unlock()
 		return protocol.BrowserFailure(req.RequestID, protocol.BrowserErrNoHost, "The browser automation host disconnected before responding.", true)
 	}
-	b.pending[req.RequestID] = pendingRequest{host: h, remember: remember, ch: ch}
+	b.pending[req.RequestID] = pendingRequest{host: h, command: req.Command.Command, remember: remember, ch: ch}
 	b.mu.Unlock()
 	return b.sendPending(ctx, h, req, ch, timeout)
 }
@@ -532,12 +533,12 @@ func (b *Broker) sendPending(ctx context.Context, h *registeredHost, req protoco
 		return resp
 	case <-timer.C:
 		if b.drop(req.RequestID) {
-			return protocol.BrowserFailure(req.RequestID, protocol.BrowserErrTimeout, fmt.Sprintf("The browser host did not respond within %dms. Try again or check the browser host.", timeout.Milliseconds()), true)
+			return unansweredFailure(req.RequestID, req.Command.Command, protocol.BrowserErrTimeout, fmt.Sprintf("The browser host did not respond within %dms.", timeout.Milliseconds()))
 		}
 		return <-ch
 	case <-ctx.Done():
 		if b.drop(req.RequestID) {
-			return protocol.BrowserFailure(req.RequestID, protocol.BrowserErrTimeout, "The browser tool call was cancelled: "+ctx.Err().Error(), true)
+			return unansweredFailure(req.RequestID, req.Command.Command, protocol.BrowserErrTimeout, "The browser tool call was cancelled: "+ctx.Err().Error()+".")
 		}
 		return <-ch
 	}
@@ -552,6 +553,23 @@ func (b *Broker) drop(reqID string) bool {
 	}
 	delete(b.pending, reqID)
 	return true
+}
+
+// onlyReads reports whether a command leaves the page and the tabs as they are, so that running it twice does no harm. Every other command, also one this build does not know, may act on the page.
+func onlyReads(command string) bool {
+	switch command {
+	case protocol.BrowserCmdListTabs, protocol.BrowserCmdSnapshot, protocol.BrowserCmdWait, protocol.BrowserCmdScreenshot, protocol.BrowserCmdLogs:
+		return true
+	}
+	return false
+}
+
+// unansweredFailure is the failure of a command that was given to the host and got no answer. The host may have run it or may still run it, so only a command that reads is safe to repeat: a second click could submit a form twice.
+func unansweredFailure(reqID, command, code, reason string) protocol.BrowserAutomationResponse {
+	if onlyReads(command) {
+		return protocol.BrowserFailure(reqID, code, reason+" Try again or check the browser host.", true)
+	}
+	return protocol.BrowserFailure(reqID, code, reason+" The "+command+" command may have run anyway, or may still run. Do not repeat it before you have checked the page with browser_snapshot, or the open tabs with browser_list_tabs.", false)
 }
 
 func attachHost(res *protocol.BrowserAutomationResult, target protocol.BrowserHostTarget) {

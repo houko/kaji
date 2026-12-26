@@ -19,6 +19,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"github.com/yldm-ai/kaji/packages/relay"
 	"github.com/yldm-ai/kaji/packages/relay/anytls"
+	"github.com/yldm-ai/kaji/packages/sshtunnel"
 )
 
 // ErrNoPairingAddress reports a pairing link that names no address the CLI can dial, as links made for the former relay do.
@@ -62,17 +63,25 @@ func isPairingLink(host string) bool {
 	return strings.HasPrefix(h, "https://") && (strings.Contains(h, "offer=") || strings.Contains(h, "#offer"))
 }
 
-// hostToWSURL turns host:port or a ws(s):// URL into the daemon's WebSocket URL. An anytls:// URI stays as it is for client.DialTransport.
+// hostToWSURL turns host:port or a ws(s):// URL into the daemon's WebSocket URL. An anytls:// or ssh:// URI stays as it is for client.DialTransport.
 func hostToWSURL(host string) string {
-	if strings.HasPrefix(host, "ws://") || strings.HasPrefix(host, "wss://") || anytls.IsURI(host) {
+	if strings.HasPrefix(host, "ws://") || strings.HasPrefix(host, "wss://") || anytls.IsURI(host) || isSSHURI(host) {
 		return host
 	}
 	return "ws://" + host + "/ws"
 }
 
+func isSSHURI(host string) bool { return strings.HasPrefix(host, "ssh://") }
+
 // targetFromHost builds the client options for an explicit host value.
 func targetFromHost(host, token string) (client.Options, error) {
+	host = strings.TrimSpace(host)
 	base := client.Options{ClientType: protocol.ClientCLI, AuthToken: token}
+	if isSSHURI(host) {
+		if _, err := sshtunnel.ParseURI(host); err != nil {
+			return client.Options{}, err
+		}
+	}
 	if !isPairingLink(host) {
 		base.URL = hostToWSURL(host)
 		return base, nil

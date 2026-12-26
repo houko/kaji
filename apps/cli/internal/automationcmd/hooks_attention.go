@@ -3,35 +3,31 @@
 package automationcmd
 
 import (
-	"encoding/json"
 	"io"
 	"os"
 	"strings"
+
+	"github.com/yldm-ai/kaji/packages/daemon/terminal/agenthooks"
 )
 
-// hookActivityState is the state `kaji hooks` reports for a provider hook event. Claude Code fires Notification for several reasons and only an idle prompt means the agent waits for input, which the hook's stdin payload tells (as Paseo's claude hook provider reads it); every other event reports itself and the daemon maps it.
+// hookActivityState is the state `kaji hooks` reports to the daemon's /hooks/activity for a provider hook event. What some of Claude Code's events mean is only in the hook's stdin payload, which the daemon never sees; every other event reports itself and the daemon maps it.
 func hookActivityState(provider, event string, stdin *os.File) string {
-	if !strings.EqualFold(provider, "claude") || event != "Notification" {
+	if !strings.EqualFold(provider, "claude") {
 		return event
 	}
-	if stdin == nil {
-		return ""
+	switch event {
+	case "Notification", "PostToolUse", "PostToolUseFailure":
+	default:
+		return event
 	}
-	if fi, err := stdin.Stat(); err != nil || fi.Mode()&os.ModeCharDevice != 0 {
-		return ""
-	}
-	return claudeNotificationState(io.LimitReader(stdin, 1<<20))
-}
-
-func claudeNotificationState(r io.Reader) string {
-	var payload struct {
-		NotificationType string `json:"notification_type"`
-	}
-	if err := json.NewDecoder(r).Decode(&payload); err != nil {
-		return ""
-	}
-	if payload.NotificationType == "idle_prompt" {
-		return "needs-input"
-	}
-	return ""
+	return agenthooks.ResolveActivity(provider, event, func() string {
+		if stdin == nil {
+			return ""
+		}
+		if fi, err := stdin.Stat(); err != nil || fi.Mode()&os.ModeCharDevice != 0 {
+			return ""
+		}
+		b, _ := io.ReadAll(io.LimitReader(stdin, 1<<20))
+		return string(b)
+	})
 }

@@ -38,6 +38,19 @@ func TestActivityTrackerTransitions(t *testing.T) {
 	}
 }
 
+// A prompt that was answered in the middle of a turn must not hide that the turn goes on, or that it finished.
+func TestActivityTrackerGoesOnAfterAPrompt(t *testing.T) {
+	var a activityTracker
+	a.set(protocol.TerminalActivityWorking)
+	a.set(activityAttention)
+	if !a.set(protocol.TerminalActivityWorking) || a.state != protocol.TerminalActivityWorking || a.reason != "" {
+		t.Fatalf("after the answer: %+v", a)
+	}
+	if !a.set(protocol.TerminalActivityIdle) || a.reason != protocol.TerminalAttentionFinished {
+		t.Fatalf("after the turn: %+v", a)
+	}
+}
+
 func TestActivityTrackerInterrupt(t *testing.T) {
 	var a activityTracker
 	if a.interrupt() {
