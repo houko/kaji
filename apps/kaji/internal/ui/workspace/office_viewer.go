@@ -327,7 +327,7 @@ func (v *officeView) sheet(cx *core.Scope, base *office.Document, index int) cor
 				Selection:         selected.Get,
 				OnSelectionChange: selected.Set,
 				OnDoublePress:     func(int, int) { field.Focus() },
-				StylesFunc:        v.gridStyles(cx),
+				StylesFunc:        gridStyles(cx),
 				Style:             core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 				StyleFunc:         func() core.Style { return core.Style{Color: colors.Text()} },
 			},
@@ -335,7 +335,8 @@ func (v *officeView) sheet(cx *core.Scope, base *office.Document, index int) cor
 	}
 }
 
-func (v *officeView) gridStyles(cx *core.Scope) func() datatable.Styles {
+// gridStyles is the look of a sheet or table of a file.
+func gridStyles(cx *core.Scope) func() datatable.Styles {
 	return ui.Themed(cx, func() datatable.Styles {
 		c := ui.ColorsOf(cx).Now()
 		line := core.Style{Borders: core.Edges{Right: 1}, BorderColor: c.Line}

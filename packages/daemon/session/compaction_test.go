@@ -21,6 +21,7 @@ type overflowProvider struct {
 	mu          sync.Mutex
 	prompts     []string
 	compactions int
+	compactErr  error
 }
 
 func (p *overflowProvider) ID() string { return "overflow-test" }
@@ -45,6 +46,9 @@ func (p *overflowProvider) Compact(ctx context.Context, req providers.CompactReq
 	p.mu.Lock()
 	p.compactions++
 	p.mu.Unlock()
+	if p.compactErr != nil {
+		return providers.TurnResult{}, p.compactErr
+	}
 	return p.MockProvider.Compact(ctx, req, sink)
 }
 

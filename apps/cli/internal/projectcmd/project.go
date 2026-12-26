@@ -3,6 +3,7 @@
 package projectcmd
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -393,6 +394,30 @@ func respondPermissions(sessionRef, reqID string, all bool, build func(last bool
 	})
 }
 
+func printPermissionRules(rules []protocol.PermissionRule) {
+	if rules == nil {
+		rules = []protocol.PermissionRule{}
+	}
+	cmdutil.PrintOutput(rules, func() {
+		if len(rules) == 0 {
+			fmt.Println("Nothing is allowed for the rest of the session.")
+			return
+		}
+		rows := make([][]string, len(rules))
+		for i, r := range rules {
+			covers := "with any arguments"
+			switch {
+			case r.Command == "":
+				covers = "whatever it runs"
+			case r.Exact:
+				covers = "exactly this command"
+			}
+			rows[i] = []string{r.ID, cmdutil.OneLine(cmp.Or(r.Command, r.Tool), 60), covers}
+		}
+		cmdutil.PrintTable([]string{"RULE", "ALLOWED", "COVERS"}, rows)
+	})
+}
+
 func NewPermitCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "permit", Short: "Manage pending session permission requests"}
 
@@ -423,7 +448,7 @@ func NewPermitCmd() *cobra.Command {
 	}
 
 	var allowAll, always bool
-	var input string
+	var input, scope string
 	allowCmd := &cobra.Command{
 		Use:   "allow <session-id> [permission-id]",
 		Short: "Allow a pending permission (all pending ones when no ID is given)",
@@ -439,18 +464,25 @@ func NewPermitCmd() *cobra.Command {
 			if len(args) == 2 {
 				reqID = args[1]
 			}
-			decision := protocol.PermissionAllowOnce
+			switch {
+			case scope != protocol.PermissionScopeTool && scope != protocol.PermissionScopeCommand:
+				return fmt.Errorf("invalid --scope %q (use %s or %s)", scope, protocol.PermissionScopeTool, protocol.PermissionScopeCommand)
+			case cmd.Flags().Changed("scope") && !always:
+				return errors.New("--scope needs --always")
+			}
+			answer := protocol.PermissionResponseRequest{Decision: protocol.PermissionAllowOnce, UpdatedInput: updated}
 			if always {
-				decision = protocol.PermissionAllowAlways
+				answer.Decision, answer.Scope = protocol.PermissionAllowAlways, scope
 			}
 			return respondPermissions(args[0], reqID, allowAll, func(bool) protocol.PermissionResponseRequest {
-				return protocol.PermissionResponseRequest{Decision: decision, UpdatedInput: updated}
+				return answer
 			}, "allowed")
 		},
 	}
 	allowCmd.Flags().BoolVar(&allowAll, "all", false, "Allow all pending permissions for this session")
 	allowCmd.Flags().StringVar(&input, "input", "", "Modified tool input parameters (JSON object)")
-	allowCmd.Flags().BoolVar(&always, "always", false, "Allow this tool for the rest of the session")
+	allowCmd.Flags().BoolVar(&always, "always", false, "Do not ask again for the rest of the session (see --scope)")
+	allowCmd.Flags().StringVar(&scope, "scope", protocol.PermissionScopeTool, "What --always covers: tool (whatever the tool runs) or command (what this shell command does, e.g. \"go test\")")
 
 	var denyAll, interrupt bool
 	var message string
@@ -475,7 +507,51 @@ func NewPermitCmd() *cobra.Command {
 	denyCmd.Flags().StringVar(&message, "message", "", "Denial reason passed to the session")
 	denyCmd.Flags().BoolVar(&interrupt, "interrupt", false, "Stop the session after denial")
 
-	cmd.AddCommand(lsCmd, allowCmd, denyCmd)
+	rulesCmd := &cobra.Command{
+		Use:   "rules <session-id>",
+		Short: "List what is allowed for the rest of a session",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				a, err := cmdutil.ResolveSession(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				printPermissionRules(a.PermissionRules)
+				return nil
+			})
+		},
+	}
+
+	var revokeAll bool
+	revokeCmd := &cobra.Command{
+		Use:   "revoke <session-id> [rule-id]",
+		Short: "Ask again about something that was allowed for the rest of a session",
+		Args:  cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if (len(args) == 2) == revokeAll {
+				return errors.New("give either a rule ID (see \"kaji permit rules\") or --all")
+			}
+			return cmdutil.WithClient(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
+				a, err := cmdutil.ResolveSession(ctx, cl, args[0])
+				if err != nil {
+					return err
+				}
+				req := protocol.PermissionRuleRemoveRequest{SessionID: a.ID}
+				if len(args) == 2 {
+					req.RuleID = args[1]
+				}
+				if a, err = cl.RemovePermissionRule(ctx, req); err != nil {
+					return err
+				}
+				printPermissionRules(a.PermissionRules)
+				return nil
+			})
+		},
+	}
+	revokeCmd.Flags().BoolVar(&revokeAll, "all", false, "Take back everything that was allowed")
+
+	cmd.AddCommand(lsCmd, allowCmd, denyCmd, rulesCmd, revokeCmd)
 	cmdutil.AddOnFlag(cmd)
 	return cmd
 }

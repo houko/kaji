@@ -93,19 +93,27 @@ type HookEvent struct {
 	ID   string    `json:"id"`
 	Type string    `json:"type"`
 	Time time.Time `json:"time"`
-	// ServerID is the daemon that sent the event.
+	// ServerID is the daemon the event is about.
 	ServerID string `json:"serverId"`
-	// Sequence counts the events since the daemon started; a gap means that events were lost, and a lower number that the daemon restarted.
+	// HostName is that daemon's name. Only the control center sets it.
+	HostName string `json:"hostName,omitempty"`
+	// Sequence counts the events the sending daemon sent since it started; a gap means that events were lost, and a lower number that the daemon restarted.
 	Sequence int64 `json:"sequence"`
 	// Session is set on every session event.
 	Session *HookSession `json:"session,omitempty"`
 	// Turn is set on session.started, session.finished and session.failed.
 	Turn *HookTurn `json:"turn,omitempty"`
-	// State and PreviousState are set on session.state and session.idle; PreviousState is empty for a new session.
+	// TaskKey is the task the session is registered for. Only the control center sets it.
+	TaskKey string `json:"taskKey,omitempty"`
+	// State and PreviousState are set on session.state, session.idle and session.question; PreviousState is empty for a new session.
 	State         string `json:"state,omitempty"`
 	PreviousState string `json:"previousState,omitempty"`
 	// Host is set on host.pressure.
 	Host *HookHost `json:"host,omitempty"`
+	// Error says why a host is offline, when known.
+	Error string `json:"error,omitempty"`
+	// Digest is set on control.digest.
+	Digest *ControlDigest `json:"digest,omitempty"`
 }
 
 // HookSession identifies the session of an event. It carries no conversation text.

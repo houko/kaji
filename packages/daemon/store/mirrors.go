@@ -54,7 +54,7 @@ func (s *Store) DeleteMirror(id string) error {
 
 // ListMirrors returns every mirror, oldest first.
 func (s *Store) ListMirrors() ([]MirrorRecord, error) {
-	rows, err := s.db.Query(`SELECT data FROM mirrors ORDER BY rowid`)
+	rows, err := s.roDB().Query(`SELECT data FROM mirrors ORDER BY rowid`)
 	if err != nil {
 		return nil, err
 	}

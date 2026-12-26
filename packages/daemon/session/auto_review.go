@@ -24,8 +24,8 @@ func (m *Manager) autoReviewGenerator() autoreview.Generator {
 	return nil
 }
 
-// autoReviewPermission decides a permission request of a session in auto mode. done reports that the request was settled without the user and resp is the answer; otherwise review is the ask decision to attach to the pending permission. alwaysAllowed is the user's earlier "allow always" for this tool name: it still covers tools the classifier cannot vouch for, but never shell commands or file edits, whose risk depends on their input rather than the tool.
-func (m *Manager) autoReviewPermission(ctx context.Context, la *liveSession, sink *managerSink, req protocol.SessionPermissionRequest, alwaysAllowed bool) (resp protocol.PermissionResponseRequest, review *protocol.AutoReview, done bool) {
+// autoReviewPermission decides a permission request of a session in auto mode. done reports that the request was settled without the user and resp is the answer; otherwise review is the ask decision to attach to the pending permission. grant is the user's earlier "allow always": one for the tool still covers tools the classifier cannot vouch for, but never shell commands or file edits, whose risk depends on their input rather than the tool; one for this command covers it.
+func (m *Manager) autoReviewPermission(ctx context.Context, la *liveSession, sink *managerSink, req protocol.SessionPermissionRequest, grant permissionGrant) (resp protocol.PermissionResponseRequest, review *protocol.AutoReview, done bool) {
 	la.mu.Lock()
 	snap := la.snap
 	la.mu.Unlock()
@@ -47,7 +47,10 @@ func (m *Manager) autoReviewPermission(ctx context.Context, la *liveSession, sin
 		log.Printf("auto review: session %s %s needs the user: %s", snap.ID, action.Tool, verdict.Reason)
 		return protocol.PermissionResponseRequest{}, &protocol.AutoReview{Decision: protocol.AutoReviewAsk, Source: protocol.AutoReviewSourcePolicy, ToolName: action.Tool, Target: action.Target(), Reason: verdict.Code}, false
 	}
-	if alwaysAllowed && action.Kind != autoreview.KindShell && action.Kind != autoreview.KindEdit {
+	if grant == commandGranted {
+		return answer(protocol.PermissionAllowOnce), nil, true
+	}
+	if grant == toolGranted && action.Kind != autoreview.KindShell && action.Kind != autoreview.KindEdit {
 		return answer(protocol.PermissionAllowAlways), nil, true
 	}
 

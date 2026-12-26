@@ -456,3 +456,50 @@ func TestParseFastWireEdgeCases(t *testing.T) {
 		t.Fatal("expected fast parse to decline escaped method string")
 	}
 }
+
+func TestReadArenaNotificationIsolation(t *testing.T) {
+	const count = 100
+	var sb strings.Builder
+	for i := 0; i < count; i++ {
+		if i == 50 {
+			// Oversized params (> notifMaxSlabParam) exercises direct clone path.
+			sb.WriteString(`{"jsonrpc":"2.0","method":"session/update","params":{"big":"` + strings.Repeat("x", 3000) + `"}}` + "\n")
+		} else {
+			sb.WriteString(`{"jsonrpc":"2.0","method":"session/update","params":{"idx":` + string(rune('0'+i%10)) + `}}` + "\n")
+		}
+	}
+	var got []*Request
+	c := New(nopWriteCloser{io.Discard}, strings.NewReader(sb.String()), Options{
+		Handle: func(r *Request) {
+			// Verify slab-allocated params have cap == len so appending cannot corrupt subsequent slab entries.
+			if len(r.Params) <= notifMaxSlabParam && cap(r.Params) != len(r.Params) {
+				t.Errorf("slab params cap %d != len %d", cap(r.Params), len(r.Params))
+			}
+			_ = append(r.Params, '!')
+			got = append(got, r)
+		},
+	})
+	<-c.Drained()
+	_ = c.Close()
+
+	if len(got) != count {
+		t.Fatalf("got %d notifications, want %d", len(got), count)
+	}
+	seen := make(map[*Request]bool, count)
+	for i, r := range got {
+		if seen[r] {
+			t.Fatalf("duplicate *Request pointer at %d", i)
+		}
+		seen[r] = true
+		if i == 50 {
+			if len(r.Params) < 3000 {
+				t.Fatalf("oversized params truncated: %d", len(r.Params))
+			}
+		} else {
+			want := `{"idx":` + string(rune('0'+i%10)) + `}`
+			if string(r.Params) != want {
+				t.Fatalf("idx %d params=%q want %q", i, r.Params, want)
+			}
+		}
+	}
+}

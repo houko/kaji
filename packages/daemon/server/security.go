@@ -118,6 +118,7 @@ var (
 // securityMiddleware rejects requests whose Host header is not allowlisted (DNS rebinding) and requests from browser origins that are not allowed (cross-site WebSocket hijacking and CSRF). Allowed origins receive CORS headers.
 func (d *Daemon) securityMiddleware(next http.Handler) http.Handler {
 	cachedAddr := d.listenAddr
+	cachedHostDefaultAllowed := cachedAddr != "" && isDefaultAllowedHostname(parseHostnameFromHostHeader(cachedAddr))
 	var localhostOrigin, ipv4Origin, ipv6Origin string
 	var localhostHeader, ipv4Header, ipv6Header []string
 	if _, port, err := net.SplitHostPort(cachedAddr); err == nil && port != "" {
@@ -135,7 +136,7 @@ func (d *Daemon) securityMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if !d.hostAllowed(r.Host) {
+		if !(cachedHostDefaultAllowed && r.Host == cachedAddr) && !d.hostAllowed(r.Host) {
 			http.Error(w, "invalid Host header", http.StatusForbidden)
 			return
 		}
@@ -248,7 +249,7 @@ func matchesHostnamePattern(hostname, pattern string) bool {
 
 // isDefaultAllowedHostname mirrors Vite's defaults: localhost, *.localhost, and IP literals.
 func isDefaultAllowedHostname(hostname string) bool {
-	if hostname == "localhost" || strings.HasSuffix(hostname, ".localhost") {
+	if hostname == "127.0.0.1" || hostname == "localhost" || hostname == "::1" || strings.HasSuffix(hostname, ".localhost") {
 		return true
 	}
 	_, err := netip.ParseAddr(hostname)

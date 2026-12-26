@@ -74,6 +74,12 @@ func (s *Server) registerCanvasTools(c *catalog) {
 		if err != nil {
 			return nil, nil, err
 		}
+		// A call that outlives its painter's turn may have put a new pointer there after the old one left.
+		defer func() {
+			if snap, ok := s.sessions.Get(c.caller); !ok || !protocol.SessionWorking(snap) {
+				s.deps.Canvases.Leave(lead, c.caller)
+			}
+		}()
 		late := time.NewTimer(canvasDrawWait)
 		defer late.Stop()
 		select {

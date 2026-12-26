@@ -202,16 +202,15 @@ func (m *Manager) scanEntries(sessionID string, terms []string) ([]readEntry, er
 	}
 	view.mu.RLock()
 	src := view.readEntries
-	out := make([]readEntry, len(src))
-	for i := range src {
-		out[i] = readEntry{seq: src[i].seq, compaction: src[i].compaction}
-	}
+	out := make([]readEntry, len(view.baseEntries))
+	copy(out, view.baseEntries)
 	if len(terms) == 0 {
 		view.mu.RUnlock()
 		return out, nil
 	}
 
-	var missing []int
+	var missingBuf [readSessionMaxTerms]int
+	missing := missingBuf[:0]
 	for ti, t := range terms {
 		if hits, ok := view.termPostings[t]; ok {
 			bit := uint64(1) << ti
@@ -272,10 +271,24 @@ func bestMatches(entries []readEntry, termCount, n int) []int {
 	var dfBuf [readSessionMaxTerms]int
 	var idfBuf [readSessionMaxTerms]float64
 	df := dfBuf[:termCount]
+	type matchedEntry struct {
+		idx  int
+		mask uint64
+	}
+	var matchedBuf [256]matchedEntry
+	matched := matchedBuf[:0]
 	for i := range entries {
-		for mask := entries[i].terms; mask != 0; mask &= mask - 1 {
+		mask := entries[i].terms
+		if mask == 0 {
+			continue
+		}
+		matched = append(matched, matchedEntry{idx: i, mask: mask})
+		for ; mask != 0; mask &= mask - 1 {
 			df[bits.TrailingZeros64(mask)]++
 		}
+	}
+	if len(matched) == 0 {
+		return nil
 	}
 	idf := idfBuf[:termCount]
 	numEntries := float64(len(entries)) + 1
@@ -286,19 +299,21 @@ func bestMatches(entries []readEntry, termCount, n int) []int {
 		idx   int
 		score float64
 	}
+	var hitsBuf [256]scored
 	var hits []scored
-	for i := range entries {
-		mask := entries[i].terms
-		if mask == 0 {
-			continue
-		}
+	if len(matched) <= len(hitsBuf) {
+		hits = hitsBuf[:len(matched)]
+	} else {
+		hits = make([]scored, len(matched))
+	}
+	for i, m := range matched {
 		var s float64
-		for ; mask != 0; mask &= mask - 1 {
+		for mask := m.mask; mask != 0; mask &= mask - 1 {
 			s += idf[bits.TrailingZeros64(mask)]
 		}
-		hits = append(hits, scored{i, s})
+		hits[i] = scored{idx: m.idx, score: s}
 	}
-	slices.SortStableFunc(hits, func(a, b scored) int {
+	slices.SortFunc(hits, func(a, b scored) int {
 		if a.score != b.score {
 			if a.score > b.score {
 				return -1
@@ -307,9 +322,10 @@ func bestMatches(entries []readEntry, termCount, n int) []int {
 		}
 		return b.idx - a.idx
 	})
-	out := make([]int, 0, min(n, len(hits)))
-	for _, h := range hits[:min(n, len(hits))] {
-		out = append(out, h.idx)
+	k := min(n, len(hits))
+	out := make([]int, k)
+	for i := range k {
+		out[i] = hits[i].idx
 	}
 	return out
 }

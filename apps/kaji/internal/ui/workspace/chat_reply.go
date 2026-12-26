@@ -20,7 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// replyAction is something to do with one reply, a button under a turn's last reply and an item in every reply's menu.
+// replyAction is something to do with one message, a button by it and an item in its menu.
 type replyAction struct {
 	id    string
 	icon  func() *core.SVG
@@ -28,6 +28,22 @@ type replyAction struct {
 	// shown is nil for an action every conversation has.
 	shown func() bool
 	run   func()
+}
+
+// menuItem is the action in a menu, and button by its message; prefix starts their test IDs.
+func (a replyAction) menuItem(cx *core.Scope, prefix string) core.Node {
+	return a.whenShown(motion.MenuItem{TestID: prefix + a.id, Icon: a.icon, TextFunc: func() string { return a.label(cx) }, OnSelect: a.run})
+}
+
+func (a replyAction) button(cx *core.Scope, prefix string) core.Node {
+	return a.whenShown(motion.IconButton{TestID: prefix + a.id, Icon: a.icon, Size: 24, LabelFunc: func() string { return a.label(cx) }, OnPress: a.run})
+}
+
+func (a replyAction) whenShown(node core.Node) core.Node {
+	if a.shown == nil {
+		return node
+	}
+	return core.Show{When: a.shown, Then: func(*core.Scope) core.Node { return node }}
 }
 
 // replyNode is one reply of session sessionID. first shows who speaks and last the actions; a turn's other replies keep their actions in the menu.
@@ -55,15 +71,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 	}
 	menu, buttons := make([]core.Node, 0, len(actions)), make([]core.Node, 0, len(actions))
 	for _, a := range actions {
-		label := func() string { return a.label(cx) }
-		item := core.Node(motion.MenuItem{TestID: "reply-menu-" + a.id, Icon: a.icon, TextFunc: label, OnSelect: a.run})
-		button := core.Node(motion.IconButton{TestID: "reply-" + a.id, Icon: a.icon, Size: 24, LabelFunc: label, OnPress: a.run})
-		if a.shown != nil {
-			in, bn := item, button
-			item = core.Show{When: a.shown, Then: func(*core.Scope) core.Node { return in }}
-			button = core.Show{When: a.shown, Then: func(*core.Scope) core.Node { return bn }}
-		}
-		menu, buttons = append(menu, item), append(buttons, button)
+		menu, buttons = append(menu, a.menuItem(cx, "reply-menu-")), append(buttons, a.button(cx, "reply-"))
 	}
 	firstMemo := core.NewMemo(cx, first).Get
 	lastMemo := core.NewMemo(cx, last).Get
@@ -90,7 +98,9 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 						Extensions:      []textview.Extension{redactedExtension},
 						RenderCustom:    redactedChip,
 					},
-					quoteSelectionButton(cx, app, sessionID, itemFn, selection),
+					quoteSelectionButton(cx, selection, func(text string) {
+						app.AttachResponseQuote(core.Untracked(cx, sessionID), itemFn().Item.ID, text)
+					}),
 				},
 			},
 			// Clickable file-path chips extracted from assistant response (opens directly in Editor!)

@@ -3,6 +3,7 @@
 package acceptance
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -145,6 +146,15 @@ func PhaseADVisualAcceptance(t *testing.T) {
 	app.Press("id:welcome-start-demo")
 	app.WaitFor("id:workspace-surface", fixture.DemoStart)
 	app.WaitFor("text:Analysis for", 5*time.Second)
+	// The search finds a reply once it is complete.
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cl := fixture.DialTestDaemon(t, d)
+	sessions, err := cl.ListSessions(ctx, "", false)
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("%d sessions, %v", len(sessions), err)
+	}
+	fixture.WaitSessionIdle(t, ctx, cl, sessions[0].ID)
 	fixture.ShowTools(app)
 
 	// 1. Global Chat Search dialog, from the chat header's ⋯
