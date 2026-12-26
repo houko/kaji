@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/uiserver"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
@@ -45,6 +46,7 @@ func open(cx *core.Scope, app *state.AppState, reveal func()) *desktop.Window {
 }
 
 func body(cx *core.Scope, app *state.AppState, main *desktop.Window, reveal func()) core.Node {
+	uiserver.Window(cx)
 	status := watch(cx, app)
 	goTo := func(a state.PetSession) {
 		main.Focus()

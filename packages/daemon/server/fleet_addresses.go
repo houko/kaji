@@ -78,7 +78,7 @@ func onlyHere(host string) bool {
 	return err == nil && (addr.Unmap().IsLoopback() || addr.IsUnspecified())
 }
 
-// selfAddresses lists the URLs under which peer may reach this daemon. This computer cannot know which of them work from there, so the peer tries them. SSH goes first, because it proves who both sides are.
+// selfAddresses lists the URLs under which peer may reach this daemon. This computer cannot know which of them work from there, so the peer tries them. They all go over SSH, because this daemon lets nobody in from the network without a credential, and an exchange carries none.
 func (d *Daemon) selfAddresses(ctx context.Context, peer protocol.ConnectedHost) []string {
 	host, port, err := net.SplitHostPort(d.listenAddr)
 	if err != nil {
@@ -89,22 +89,15 @@ func (d *Daemon) selfAddresses(ctx context.Context, peer protocol.ConnectedHost)
 		return nil
 	}
 	everywhere := host == "" || err == nil && listen.IsUnspecified()
-	loopback := everywhere || host == "localhost" || listen.IsLoopback()
-	daemonPort, _ := strconv.Atoi(port)
-	ips := addressesToward(ctx, peer)
-	var out []string
-	if user := sshtunnel.LocalUser(); loopback && user != "" {
-		for _, ip := range ips {
-			if acceptsSSH(ctx, ip) {
-				out = append(out, sshtunnel.Target{Host: user + "@" + ip.String(), DaemonPort: daemonPort}.URI())
-			}
-		}
+	user := sshtunnel.LocalUser()
+	if !everywhere && host != "localhost" && !listen.IsLoopback() || user == "" {
+		return nil
 	}
-	if !d.cfgMgr.PasswordConfigured() {
-		for _, ip := range ips {
-			if everywhere || listen.Unmap() == ip {
-				out = append(out, "ws://"+net.JoinHostPort(ip.String(), port)+"/ws")
-			}
+	daemonPort, _ := strconv.Atoi(port)
+	var out []string
+	for _, ip := range addressesToward(ctx, peer) {
+		if acceptsSSH(ctx, ip) {
+			out = append(out, sshtunnel.Target{Host: user + "@" + ip.String(), DaemonPort: daemonPort}.URI())
 		}
 	}
 	return out
