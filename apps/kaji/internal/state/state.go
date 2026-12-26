@@ -548,6 +548,8 @@ type AppState struct {
 	Mirror *MirrorState
 	// Deploys holds what the Deploy tabs show and the applies under way (deploy.go).
 	Deploys *DeployState
+	// Translations shows replies in the language of the app (see translations.go).
+	Translations *TranslationsState
 
 	// hostAhead is how far the active host's clock is ahead of this device's (see host_clock.go).
 	hostAhead *core.Signal[time.Duration]
@@ -940,6 +942,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.SessionMove = newSessionMoveState(cx, s)
 	s.Mirror = newMirrorState(cx, s)
 	s.Deploys = newDeployState(cx, s)
+	s.Translations = newTranslationsState(cx, s)
 	s.initSessionSplit(cx)
 	s.initLocalUpdate(cx)
 	s.initLocalVoice(cx)
