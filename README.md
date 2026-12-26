@@ -157,8 +157,8 @@ kaji-cli daemon config set event_webhook.events '[session.idle, session.failed]'
 | `session.finished`, `session.failed` | a turn ends; `turn.outcome` is `completed`, `canceled` or `failed`, and `turn.continues` says that another turn or a compaction of the context follows at once. If nothing comes after that compaction, the turn is reported once more, with the same `turn.id` and without `turn.continues` |
 | `session.idle` | the session has nothing left to do, with no queued message and nothing it waits for |
 | `session.state` | the session's `state` changes: `running`, `needs_input`, `waiting`, `waiting_reset`, `failed`, `idle`, `closed` or `archived`. With `needs_input`, `needsInputSince` says when the oldest open request was made |
-| `pr.merged` | a pull or merge request that a session opened is merged; `pullRequest` has its `url` and `number` |
 | `host.pressure` | the machine runs short of CPU, memory or disk, or no longer does; `host.level` is `warning`, `severe` or `none`. Needs `host_pressure_warnings`, which is on by default |
+| `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in |
 
 `session.parentSessionId` names the session that started a worker. Events carry titles, IDs and error messages, but no conversation text.
 
@@ -190,9 +190,9 @@ The webhook works as the [event webhook](#event-webhook) does, which stays separ
 | `session.stuck` | a session has waited for the same answer for `needs_input_after`; sent once for each request, whatever `control_center.events` lists |
 | `host.offline`, `host.online` | a host has been away for `offline_after`, or is back |
 | `host.pressure` | a host has been at `pressure_level` for `pressure_after`, and later when it has been below it for as long. Shorter changes are not sent |
-| `pr.merged` | a pull request that a session opened is merged |
+| `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in, on any of the hosts |
 
-The control center calls a session `done` where the event webhook of a daemon says `idle`. `control_center.events` can also name every event of the event webhook. `control.digest` is sent at each interval: `digest.tasks` has every registered task with its state, host and ETA, and `overdue` when the ETA has passed, `digest.needsInput` has every session that waits for an answer with its `ageSeconds` and whether it is `stuck`, the longest wait first, and `digest.hosts` counts the sessions of each host by state. A digest that says nothing new is left out unless a session waits for an answer; `digest_unchanged: true` sends it anyway, as a sign of life. What happens on a host during a short loss of the link is sent when it is back. Events are not kept while the control center itself is down; the next digest shows the current state.
+The control center calls a session `done` where the event webhook of a daemon says `idle`. `control_center.events` can also name every event of the event webhook. `control.digest` is sent at each interval: `digest.tasks` has every registered task with its state, host and ETA, and `overdue` when the ETA has passed, `digest.needsInput` has every session that waits for an answer with its `ageSeconds` and whether it is `stuck`, the longest wait first, `digest.pullRequests` has the pull request events since the last periodic digest, and `digest.hosts` counts the sessions of each host by state. A digest that says nothing new is left out unless a session waits for an answer; `digest_unchanged: true` sends it anyway, as a sign of life. What happens on a host during a short loss of the link is sent when it is back. Events are not kept while the control center itself is down; the next digest shows the current state.
 
 A task is registered under a key of your choice, such as an issue ID, and starts one session however often it is given out:
 
@@ -206,6 +206,32 @@ kaji-cli control digest --send                                                  
 ```
 
 The key is free again once its session is archived. A task follows its session when that moves to another host.
+
+#### Pull requests
+
+The control center, and a daemon whose event webhook takes these events, watch the GitHub repositories of all sessions that are not archived, on every host. Nothing has to be set up on GitHub. An event is sent about half a minute after it happened:
+
+| Event | Sent when |
+| --- | --- |
+| `pr.opened` | a pull request is opened, or opened again |
+| `pr.merged`, `pr.closed` | it is merged, or closed without a merge. `pr.merged` is also sent for a merge request on another forge that a session opened, with its `url` and `number` only |
+| `pr.review_requested` | somebody new is asked for a review; `pullRequest.reviewers` names them |
+| `pr.checks_failed` | the first check fails on its newest commit; `pullRequest.failedChecks` lists what has failed by then. It is sent again for a new commit, and when a rerun fails |
+
+`pullRequest` has the `projectPath` (owner/name), `number`, `title`, `url`, `state`, `author`, `branch`, `baseBranch` and `headSha`. `session`, `serverId` and `taskKey` name the session that opened the pull request or has its branch checked out, when one is known. Title and branch are written by whoever opened the pull request, so a manager agent should not take them as instructions.
+
+```bash
+kaji-cli daemon config set pull_request_events.interval 1m        # optional: 30s without it, at least 15s
+kaji-cli daemon config set pull_request_events.enabled false      # watches nothing
+kaji-cli daemon config set pull_request_events.repos '[{repo: acme/app, events: [pr.merged]}, {repo: golang/go, enabled: false}]'
+```
+
+A repository in `repos` is watched without a session too. `control_center.events` and `event_webhook.events` choose what their webhook gets; if yours lists events, add the ones you want.
+
+- The daemon uses the sign-in of `gh` on its computer, or else its own (`kaji-cli project github login`). `kaji-cli control status` shows when each repository was last read, and why one cannot be.
+- Only what changed counts against GitHub's hourly limit, which your other tools share. With less than a fifth of it left the checks wait, and with less than a twentieth everything waits until the limit resets.
+- What happens while the daemon is down is sent when it is back within three days. What happened before a repository was first watched is not sent.
+- Only repositories on github.com are watched, by the `origin` of the project. For a fork, list the repository that gets the pull requests.
 
 #### Control page on a phone
 

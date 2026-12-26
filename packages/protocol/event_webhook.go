@@ -19,11 +19,19 @@ const (
 	HookSessionIdle     = "session.idle"     // the session has nothing left to do: no turn, no queued message and nothing it waits for
 	HookSessionState    = "session.state"    // the session's state changed, to idle too
 	HookHostPressure    = "host.pressure"    // the machine ran short of CPU, memory or disk, the shortage changed, or it ended
-	HookPRMerged        = "pr.merged"        // a pull or merge request that a session opened was merged
+
+	HookPROpened          = "pr.opened"           // a pull request was opened, or opened again
+	HookPRMerged          = "pr.merged"           // a pull request was merged, or a merge request of another forge that a session opened
+	HookPRClosed          = "pr.closed"           // a pull request was closed without being merged
+	HookPRReviewRequested = "pr.review_requested" // somebody was asked for a review
+	HookPRChecksFailed    = "pr.checks_failed"    // checks failed on the newest commit of an open pull request
 )
 
+// PullRequestEventTypes lists the events of the watched GitHub repositories (PullRequestEventsConfig).
+var PullRequestEventTypes = []string{HookPROpened, HookPRMerged, HookPRClosed, HookPRReviewRequested, HookPRChecksFailed}
+
 // EventWebhookTypes lists every event type of the outbound webhook.
-var EventWebhookTypes = []string{HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookHostPressure, HookPRMerged}
+var EventWebhookTypes = append([]string{HookSessionStarted, HookSessionFinished, HookSessionFailed, HookSessionIdle, HookSessionState, HookHostPressure}, PullRequestEventTypes...)
 
 // Session states of session.state events. Unlike the state buckets of the sidebar they do not depend on what the user has read.
 const (
@@ -100,7 +108,7 @@ type HookEvent struct {
 	HostName string `json:"hostName,omitempty"`
 	// Sequence counts the events the sending daemon sent since it started; a gap means that events were lost, and a lower number that the daemon restarted.
 	Sequence int64 `json:"sequence"`
-	// Session is set on every session event and on pr.merged.
+	// Session is set on every session event, and on the event of a pull request when the session it belongs to is known.
 	Session *HookSession `json:"session,omitempty"`
 	// Turn is set on session.started, session.finished and session.failed. A failure that the control center only learned from the state of a restarted host has none.
 	Turn *HookTurn `json:"turn,omitempty"`
@@ -111,10 +119,10 @@ type HookEvent struct {
 	PreviousState string `json:"previousState,omitempty"`
 	// NeedsInputSince is when the oldest open request was made. It is set with the state needs_input.
 	NeedsInputSince *time.Time `json:"needsInputSince,omitempty"`
-	// PullRequest is set on pr.merged; Session is the one that opened it.
-	PullRequest *ChangeRequestRef `json:"pullRequest,omitempty"`
 	// Host is set on host.pressure.
 	Host *HookHost `json:"host,omitempty"`
+	// PullRequest is set on the pr events.
+	PullRequest *HookPullRequest `json:"pullRequest,omitempty"`
 	// Error says why a host is offline, when known.
 	Error string `json:"error,omitempty"`
 	// Digest is set on control.digest.
@@ -130,6 +138,11 @@ type HookSession struct {
 	ParentSessionID string `json:"parentSessionId,omitempty"`
 	Provider        string `json:"provider"`
 	Model           string `json:"model,omitempty"`
+	// Repository is the GitHub repository of the session's project as owner/name, and Branch what is checked out in its workspace.
+	Repository string `json:"repository,omitempty"`
+	Branch     string `json:"branch,omitempty"`
+	// PullRequests are the URLs of the change requests the session opened.
+	PullRequests []string `json:"pullRequests,omitempty"`
 }
 
 // Outcomes of a turn.

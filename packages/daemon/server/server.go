@@ -248,6 +248,7 @@ type Daemon struct {
 	deploys    *deploy.Service
 	googlework googleWorkState
 	mcpSignIns mcpSignIns
+	pulls      *pullRequestEvents
 	imports    *projectImports
 
 	dirSyncOnce sync.Once
@@ -446,6 +447,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.git.Log, d.git.Home = d.log, cfgMgr.HomeDir()
 	d.git.WorktreeRoot = d.worktreeRoot
 	d.imports = d.newProjectImports()
+	d.pulls = &pullRequestEvents{d: d, remotes: make(map[string]string)}
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
 	d.awake = d.newKeepAwake(opts.SleepAssertion)
 	d.screenOn = power.NewDisplayHolder()
@@ -3281,9 +3283,9 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		hooksWereEnabled := d.cfgMgr.Config().EnableTerminalAgentHooks
 		saved, err := d.cfgMgr.UpdateConfig(func(c *protocol.DaemonConfig) {
 			preserveEnvironments(&next, *c)
-			passHash, webhook, center, rollout, clouds, private := c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout, c.Cloud, c.PrivateHosts
+			passHash, webhook, center, pulls, rollout, clouds, private := c.PasswordHash, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.PrivateHosts
 			*c = next
-			c.PasswordHash, c.EventWebhook, c.ControlCenter, c.Rollout, c.Cloud, c.PrivateHosts = passHash, webhook, center, rollout, clouds, private
+			c.PasswordHash, c.EventWebhook, c.ControlCenter, c.PullRequestEvents, c.Rollout, c.Cloud, c.PrivateHosts = passHash, webhook, center, pulls, rollout, clouds, private
 		})
 		if err == nil && saved.EnableTerminalAgentHooks != hooksWereEnabled {
 			go applyTerminalAgentHooks(saved.EnableTerminalAgentHooks)

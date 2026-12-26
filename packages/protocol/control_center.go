@@ -41,8 +41,8 @@ const (
 // ControlEventTypes lists every event type of control_center.events.
 var ControlEventTypes = append(slices.Clone(EventWebhookTypes), HookSessionQuestion, HookHostOffline, HookHostOnline)
 
-// DefaultControlEvents are the events sent at once unless control_center.events names others: a session is done, failed or needs an answer, a host is lost, back or short of resources for long, or a pull request is merged.
-var DefaultControlEvents = []string{HookSessionIdle, HookSessionFailed, HookSessionQuestion, HookHostOffline, HookHostOnline, HookHostPressure, HookPRMerged}
+// DefaultControlEvents are the events sent at once unless control_center.events names others: a session is done, failed or needs an answer, a host is lost, back or short of resources for long, or something happened to a pull request.
+var DefaultControlEvents = append([]string{HookSessionIdle, HookSessionFailed, HookSessionQuestion, HookHostOffline, HookHostOnline, HookHostPressure}, PullRequestEventTypes...)
 
 // ControlStateDone is what the control center calls HookStateIdle: whoever manages the work asks whether a session is done, not whether it is quiet.
 const ControlStateDone = "done"
@@ -285,6 +285,8 @@ type ControlStatus struct {
 	Tasks      []ControlTask `json:"tasks"`
 	// NeedsInput lists the sessions that wait for an answer, registered as a task or not, the longest wait first.
 	NeedsInput []ControlNeedsInput `json:"needsInput"`
+	// Repositories are the GitHub repositories whose pull requests are watched.
+	Repositories []WatchedRepository `json:"repositories,omitempty"`
 }
 
 // ControlDigest sums up the tasks and the hosts.
@@ -294,6 +296,8 @@ type ControlDigest struct {
 	Hosts []ControlDigestHost `json:"hosts"`
 	// NeedsInput lists the sessions that wait for an answer, registered as a task or not, the longest wait first.
 	NeedsInput []ControlNeedsInput `json:"needsInput"`
+	// PullRequests are the events of pull requests since the last periodic digest, the oldest first.
+	PullRequests []ControlPullRequestEvent `json:"pullRequests,omitempty"`
 }
 
 // ControlDigestHost sums up one host.
