@@ -39,6 +39,7 @@ Agents you manage are now called sessions.
 - The open workspace keeps its state in the sidebar, selected workspaces carry a check, and a project is titled as you named it.
 - A step that worked says nothing more, a failed one stands out with its reason, and folded steps say how many failed.
 - Adding an SSH host keeps the dialog open until the host is connected, says why it is not, and installs Kaji there when it is missing.
+- On a Mac you reach over SSH, agents find the login they keep in the keychain, as long as somebody is logged in at that Mac.
 - Workspace cleanup recognises work that was squash or rebase merged, and removes its worktree and branch instead of keeping them for review.
 - A worktree that holds another repository with changes or commits that are nowhere else is no longer removed without asking, also when that repository lies in an ignored folder.
 - The "Orbit arcade" model can be built with newer versions of Kiln too.
