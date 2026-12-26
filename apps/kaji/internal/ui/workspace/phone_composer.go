@@ -52,6 +52,8 @@ type phoneComposer struct {
 	focused *core.Signal[bool]
 	// tools is the room the open composer has for its choices.
 	tools *core.Signal[core.Points]
+	// width is the page's, which on a tablet is not the window's.
+	width *core.Signal[core.Points]
 	// steer sends into the running turn instead of after it.
 	steer *core.Signal[bool]
 	// whole waits for the word the keyboard composes before the draft goes.
@@ -62,7 +64,7 @@ type phoneComposer struct {
 
 func newPhoneComposer(cx *core.Scope, t *phoneThread) *phoneComposer {
 	sheet := func() *core.Signal[bool] { return core.NewSignal(cx, false) }
-	return &phoneComposer{t: t, editor: &core.Ref{}, text: core.NewSignal(cx, composerLine), tools: core.NewSignal(cx, core.Points(0)), focused: sheet(), steer: sheet(), adding: sheet(), choosing: sheet(), more: sheet()}
+	return &phoneComposer{t: t, editor: &core.Ref{}, text: core.NewSignal(cx, composerLine), tools: core.NewSignal(cx, core.Points(0)), width: core.NewSignal(cx, cx.Env().Window().Width), focused: sheet(), steer: sheet(), adding: sheet(), choosing: sheet(), more: sheet()}
 }
 
 func (c *phoneComposer) blur() {
@@ -181,7 +183,7 @@ func (c *phoneComposer) render(cx *core.Scope) core.Node {
 	plus := func(cx *core.Scope) core.Node {
 		return phone.IconButton{TestID: "composer-add", Icon: lucide.Plus, Size: 24, Tint: colors.Text, Label: func() string { return locales.ComposerAttach(cx) }, OnPress: func() { c.adding.Set(true) }}
 	}
-	return core.View{TestID: "session-composer", OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
+	return core.View{TestID: "session-composer", OnLayout: func(b core.Bounds) { c.width.Set(b.Size.Width) }, OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
 		Style: core.Style{FlexShrink: core.NoShrink, AlignItems: core.AlignCenter}, StyleFunc: func() core.Style {
 			st := core.Style{Padding: core.Edges{Top: 6, Right: 8, Bottom: 8, Left: 8}, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}, Background: colors.Background()}
 			if cx.Env().KeyboardHeight() > 0 {
@@ -305,7 +307,7 @@ func (c *phoneComposer) field(cx *core.Scope, open func() bool) core.Node {
 			OnOpen: func() { listed.Set(true) }, OnClose: func() { listed.Set(false) },
 			PopupStyle: core.Style{MaxHeight: core.Pt(236), Padding: core.Symmetric(6, 0), Overflow: core.Hidden, BorderWidth: 1}.Merge(phone.Rounded(phone.RadiusCard)),
 			PopupStyleFunc: func() core.Style {
-				return core.Style{Width: core.Pt(min(env.Window().Width-16, phone.MaxWidth)), Background: colors.Surface2(), BorderColor: colors.Line()}
+				return core.Style{Width: core.Pt(min(c.width.Get()-16, phone.MaxWidth)), Background: colors.Surface2(), BorderColor: colors.Line()}
 			},
 			ItemStyle: core.Style{MinHeight: core.Pt(52), JustifyContent: core.JustifyCenter, Padding: core.Symmetric(4, 14)},
 			ItemStyleFunc: func() core.Style {

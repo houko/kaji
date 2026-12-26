@@ -550,6 +550,8 @@ func (c *controlPage) list(cx *core.Scope) core.Node {
 			c.release()
 		}
 	}
+	page = phone.KeepOffset(cx, page)
+	c.scrolled = page.ContentOffset.Y > 8
 	page.OnScrollDragStart = func(core.ScrollEvent) { c.dragging = true; c.down(); c.swipes.Close() }
 	page.OnScrollDragEnd = func(core.ScrollEvent) { c.dragging = false; c.up() }
 	page.Refreshing = refreshing.Get

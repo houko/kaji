@@ -19,7 +19,7 @@ func hostsTab(cx *core.Scope, app *state.AppState) core.Node {
 	// A page over the tab hides it, and so does the compose page.
 	app.Nodes.Watch(cx, func() bool {
 		sh := app.Shell
-		return sh.MobileTab() == state.MobileTabHosts && len(sh.PhoneRoutes()) == 0 && !sh.ComposeOpen.Get()
+		return sh.MobileTab() == state.MobileTabHosts && (len(sh.PhoneRoutes()) == 0 || sh.PhoneColumns.Get()) && !sh.ComposeOpen.Get()
 	})
 	nodes := core.NewMemoFunc(cx, func() []state.Node { return hostOrder(app.Nodes.List(), app.ActiveHostID.Get()) }, nil).Get
 	some := core.NewMemo(cx, func() bool { return len(nodes()) > 0 }).Get
@@ -51,6 +51,7 @@ func hostsTab(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		}})
 		list.OnRefresh = app.Nodes.Refresh
+		list = phone.KeepOffset(cx, list)
 		return core.View{TestID: "hosts-surface", Style: phone.Fill, Children: []core.Node{
 			phone.TabHeader(cx, app, func() string { return locales.SettingsHosts(cx) }), list,
 		}}

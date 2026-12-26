@@ -78,3 +78,32 @@ func Back(cx *core.Scope, app *state.AppState) func() {
 		}
 	}
 }
+
+var firstKey = core.NewKey[func() bool]("kaji.phone.first", nil)
+
+// ProvideFirst tells the page built under cx whether it is the lowest one beside the tabs, which has nothing to go back to (tracked).
+func ProvideFirst(cx *core.Scope, first func() bool) { firstKey.Provide(cx, first) }
+
+var offsetsKey = core.NewKey[map[string]core.Point]("kaji.phone.offsets", nil)
+
+// ProvideOffsets keeps where the lists under cx are scrolled in offsets, by test id, so that a page built anew shows what it showed (KeepOffset).
+func ProvideOffsets(cx *core.Scope, offsets map[string]core.Point) { offsetsKey.Provide(cx, offsets) }
+
+// KeepOffset has list start where one with its test id was left.
+func KeepOffset(cx *core.Scope, list core.Scroll) core.Scroll {
+	offsets := offsetsKey.Use(cx)
+	if offsets == nil {
+		return list
+	}
+	id, scrolled := list.TestID, list.OnScroll
+	list.ContentOffset = offsets[id]
+	list.OnScroll = func(e core.ScrollEvent) {
+		if !e.Stale {
+			offsets[id] = core.Point{Y: max(e.Offset.Y, 0)}
+		}
+		if scrolled != nil {
+			scrolled(e)
+		}
+	}
+	return list
+}
