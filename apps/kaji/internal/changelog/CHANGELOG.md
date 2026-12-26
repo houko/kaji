@@ -143,6 +143,7 @@ Agents you manage are now called sessions.
 - Closing a terminal that still runs something asks first and names the program.
 - Above the files of a change, a line says how many of its lines are code, tests, generated files and documents.
 - The notification of a finished session takes your next message, and that of a question its options or an answer in your own words, without opening Kaji.
+- On Linux text after a tab stands in its column and words that are too long for their box break, and holding Escape closes only the dialog on top.
 - The Cloudflare console opens from More, the command center or Settings > Integrations with an API token, which stays in the keychain of this device; leaving it asks first when something there is not saved.
 - Rest the pointer on a workspace in the sidebar to see its whole title, its state, model and branch, and the last reply.
 - While a session uses the browser, its conversation stays on screen and a small view in the corner shows the page; press it to open the browser there.
