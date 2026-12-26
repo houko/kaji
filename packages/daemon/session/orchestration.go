@@ -96,6 +96,9 @@ type orchestration struct {
 	waitsForLock func(sessionID string) (string, bool)
 	// waitCheckInterval is the constant of that name, shorter in tests.
 	waitCheckInterval time.Duration
+	// cutMu is held while the callers of cut sessions are told, so none is told twice; cutTold is set once that was done for all of them. It is locked before every other lock.
+	cutMu   sync.Mutex
+	cutTold bool
 }
 
 func newOrchestration() *orchestration {
@@ -1089,8 +1092,11 @@ func (m *Manager) permissionPending(sessionID, requestID string) bool {
 	return slices.ContainsFunc(la.snap.PendingPermissions, func(p protocol.SessionPermissionRequest) bool { return p.ID == requestID })
 }
 
-// reportCutChildren tells the callers of the sessions whose turn the end of a daemon cut off, as no turn end will do it. A caller whose own turn was cut as well goes on only when the user says so, so it finds the message in its queue.
+// reportCutChildren tells the callers of the sessions whose turn the end of a daemon cut off, as no turn end will do it. A caller whose own turn was cut as well goes on only when the user says so, so it finds the message in its queue. A session whose worker lives is left to reportCutChild.
 func (m *Manager) reportCutChildren() {
+	m.orch.cutMu.Lock()
+	defer m.orch.cutMu.Unlock()
+	m.orch.cutTold = true
 	m.orch.mu.RLock()
 	subs := make([]store.FinishSubscription, 0, len(m.orch.subs))
 	for _, sub := range m.orch.subs {
@@ -1101,16 +1107,43 @@ func (m *Manager) reportCutChildren() {
 	m.orch.mu.RUnlock()
 	slices.SortFunc(subs, func(a, b store.FinishSubscription) int { return a.CreatedAt.Compare(b.CreatedAt) })
 	for _, sub := range subs {
-		cut, now := m.cutByExit(sub.ChildSessionID)
-		child, _ := m.Get(sub.ChildSessionID)
-		// Messages behind a turn that an earlier daemon settled may be held for a restart and start any moment.
-		if !cut || !now && len(child.QueuedMessages) > 0 {
-			continue
-		}
-		callerCut, _ := m.cutByExit(sub.CallerSessionID)
-		// Without the turn: what the child told its caller during it was not its end.
-		m.endSubscription(sub, child, finishNotice{reason: "was interrupted: " + protocol.TurnCutByExitText, event: protocol.SessionNotificationErrored, wait: callerCut}, "")
+		m.reportCut(sub)
 	}
+}
+
+// reportCutChild is reportCutChildren for a session whose worker outlived the daemon without the turn, once the worker's past events are applied. Before that they could still have started another turn.
+func (m *Manager) reportCutChild(sessionID string) {
+	m.orch.cutMu.Lock()
+	defer m.orch.cutMu.Unlock()
+	if !m.orch.cutTold {
+		return
+	}
+	for _, sub := range m.subsForChild(sessionID) {
+		m.reportCut(sub)
+	}
+}
+
+// reportCut ends a subscription whose child was cut off. The caller holds orch.cutMu.
+func (m *Manager) reportCut(sub store.FinishSubscription) {
+	cut, now := m.cutByExit(sub.ChildSessionID)
+	child, _ := m.Get(sub.ChildSessionID)
+	// Messages behind a turn that an earlier daemon settled may be held for a restart and start any moment.
+	if !cut || !now && len(child.QueuedMessages) > 0 || m.isReattaching(sub.ChildSessionID) {
+		return
+	}
+	callerCut, _ := m.cutByExit(sub.CallerSessionID)
+	// Without the turn: what the child told its caller during it was not its end.
+	m.endSubscription(sub, child, finishNotice{reason: "was interrupted: " + protocol.TurnCutByExitText, event: protocol.SessionNotificationErrored, wait: callerCut}, "")
+}
+
+func (m *Manager) isReattaching(sessionID string) bool {
+	la, ok := m.lookup(sessionID)
+	if !ok {
+		return false
+	}
+	la.mu.Lock()
+	defer la.mu.Unlock()
+	return la.reattaching
 }
 
 // cutByExit reports whether the last thing a session did was a turn that the end of a daemon cut off, with nothing going on from there, and whether that was the daemon right before this one.
@@ -1121,7 +1154,7 @@ func (m *Manager) cutByExit(sessionID string) (cut, now bool) {
 	}
 	la.mu.Lock()
 	cutTurnID := la.cutTurnID
-	goesOn := la.snap.Status != protocol.SessionStatusIdle || la.handover != nil || la.reattaching || runsSubagents(la.snap)
+	goesOn := la.snap.Status != protocol.SessionStatusIdle || la.handover != nil || runsSubagents(la.snap)
 	la.mu.Unlock()
 	if goesOn || m.waitsForLock(sessionID) {
 		return false, false

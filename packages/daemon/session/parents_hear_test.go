@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -290,6 +291,71 @@ func TestChildThatGoesOnIsNotReportedAsCut(t *testing.T) {
 			t.Fatalf("told %d times about one crash", n)
 		}
 	})
+}
+
+// idleWorkers is a session host whose workers outlived the daemon without a turn. What they did meanwhile is applied once drain is called.
+type idleWorkers struct {
+	survivingTurn
+	mu      sync.Mutex
+	drained []func()
+}
+
+func (h *idleWorkers) LiveTurns(string) ([]providers.LiveTurn, bool) { return nil, true }
+
+func (h *idleWorkers) ResumeSession(_ providers.TurnRequest, drained func()) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.drained = append(h.drained, drained)
+}
+
+func (h *idleWorkers) drain() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, fn := range h.drained {
+		fn()
+	}
+	h.drained = nil
+}
+
+// A worker that waits between two turns outlives a daemon that ends before it handed over the next one.
+func TestCutChildWithALiveWorkerTellsItsParent(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// early has the workers done before the callers are told.
+		early, leadCut bool
+	}{
+		{"the callers are told first", false, false}, {"the worker is done first", true, false}, {"the lead was cut too", false, true}, {"the lead was cut too and the worker is done first", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			old, sp, st := newOrchestrationManager(t)
+			lead := createChild(t, old, "", "Lead")
+			startWorker(t, old, sp, lead.ID, "Alpha")
+			before := 0
+			if tc.leadCut {
+				startLead(t, old, sp, lead.ID)
+				before = 1
+			}
+			host := &idleWorkers{}
+			mgr := crash(t, st, sp, host)
+			mgr.ReattachSessions()
+			if tc.early {
+				host.drain()
+			}
+			mgr.ResumeRecoveredSessions("")
+			host.drain()
+			waitFor(t, "the end of the subscription", func() bool { return len(mgr.FinishSubscriptions(lead.ID)) == 0 })
+			if tc.leadCut {
+				if q := queueText(mgr, lead.ID); strings.Count(q, "(Alpha) was interrupted") != 1 || len(sp.requestsFor(lead.ID)) != before {
+					t.Fatalf("%d turns, queue: %s", len(sp.requestsFor(lead.ID)), q)
+				}
+				return
+			}
+			waitSettled(t, mgr, lead.ID)
+			if n := toldInterrupted(t, mgr, lead.ID); n != 1 {
+				t.Fatalf("told %d times", n)
+			}
+		})
+	}
 }
 
 // The user decides whether a session goes on whose own turn the crash cut off.
