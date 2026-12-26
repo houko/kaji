@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"regexp"
@@ -572,21 +573,49 @@ func connectMCPServer(ctx context.Context, cwd string, cfg protocol.McpServerCon
 		for k, v := range cfg.Env {
 			cmd.Env = append(cmd.Env, k+"="+v)
 		}
-		transport = &mcp.CommandTransport{Command: cmd}
+		transport = stdioTransport{cmd}
 	case cfg.Type == "sse":
-		transport = &mcp.SSEClientTransport{Endpoint: cfg.URL, HTTPClient: headerClient(cfg.Headers)}
+		transport = &mcp.SSEClientTransport{Endpoint: cfg.URL, HTTPClient: headerClient(cfg.URL, cfg.Headers)}
 	default:
-		transport = &mcp.StreamableClientTransport{Endpoint: cfg.URL, HTTPClient: headerClient(cfg.Headers), OAuthHandler: signIn}
+		transport = &mcp.StreamableClientTransport{Endpoint: cfg.URL, HTTPClient: headerClient(cfg.URL, cfg.Headers), OAuthHandler: signIn}
 	}
 	return client.Connect(ctx, transport, nil)
 }
 
+// stdioTransport runs a server in its own process group and ends the group with the connection: a wrapper script or a package runner may leave the server it started behind.
+type stdioTransport struct{ cmd *exec.Cmd }
+
+func (t stdioTransport) Connect(ctx context.Context) (mcp.Connection, error) {
+	isolateProcessGroup(t.cmd)
+	conn, err := (&mcp.CommandTransport{Command: t.cmd}).Connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &stdioConnection{Connection: conn, end: sync.OnceValue(func() error {
+		err := conn.Close()
+		killProcessGroup(t.cmd)
+		return err
+	})}, nil
+}
+
+type stdioConnection struct {
+	mcp.Connection
+	end func() error
+}
+
+func (c *stdioConnection) Close() error { return c.end() }
+
+// headerTransport adds the headers of a server to the requests to that server. They often hold a credential, so a redirect to another one does not get them.
 type headerTransport struct {
+	server  *url.URL
 	headers map[string]string
 	next    http.RoundTripper
 }
 
 func (t headerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.URL.Host != t.server.Host || r.URL.Scheme != t.server.Scheme && r.URL.Scheme != "https" {
+		return t.next.RoundTrip(r)
+	}
 	r = r.Clone(r.Context())
 	for k, v := range t.headers {
 		r.Header.Set(k, v)
@@ -594,11 +623,12 @@ func (t headerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return t.next.RoundTrip(r)
 }
 
-func headerClient(headers map[string]string) *http.Client {
-	if len(headers) == 0 {
+func headerClient(server string, headers map[string]string) *http.Client {
+	u, err := url.Parse(server)
+	if err != nil || len(headers) == 0 {
 		return nil
 	}
-	return &http.Client{Transport: headerTransport{headers: headers, next: http.DefaultTransport}}
+	return &http.Client{Transport: headerTransport{server: u, headers: headers, next: http.DefaultTransport}}
 }
 
 var ompUnsafeName = regexp.MustCompile(`[^A-Za-z0-9_-]`)
