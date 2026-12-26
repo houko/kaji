@@ -28,6 +28,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/unicode/norm"
+	"mvdan.cc/sh/v3/shell"
 )
 
 const (
@@ -64,7 +65,8 @@ func (m *Manager) RepositorySkills() ([]protocol.RepositorySkill, error) {
 
 // ReviewRepository reads what the skills of a repository consist of. It installs and runs nothing.
 func (m *Manager) ReviewRepository(ctx context.Context, req protocol.RepositorySkillReviewRequest) (protocol.RepositorySkillReview, error) {
-	repo, folder, ref, err := parseSkillSource(req.Source)
+	source, names := pastedSkills(req.Source)
+	repo, folder, ref, err := parseSkillSource(source)
 	if err != nil {
 		return protocol.RepositorySkillReview{}, err
 	}
@@ -81,6 +83,16 @@ func (m *Manager) ReviewRepository(ctx context.Context, req protocol.RepositoryS
 	found, err := m.review(roots, repo, folder, snap)
 	if err != nil {
 		return protocol.RepositorySkillReview{}, err
+	}
+	if len(names) > 0 {
+		found = slices.DeleteFunc(found, func(s protocol.SkillUnderReview) bool {
+			return !slices.ContainsFunc(names, func(name string) bool {
+				return strings.EqualFold(name, s.Name) || strings.EqualFold(name, path.Base(s.Path))
+			})
+		})
+		if len(found) == 0 {
+			return protocol.RepositorySkillReview{}, fmt.Errorf("the repository has no skill named %s", strings.Join(names, " or "))
+		}
 	}
 	return protocol.RepositorySkillReview{Repository: repo, Folder: folder, Ref: cmp.Or(strings.TrimSpace(req.Ref), ref), Commit: snap.Commit, CommittedAt: snap.CommittedAt, Skills: found}, nil
 }
@@ -192,6 +204,41 @@ func (m *Manager) readyRoots() ([]string, error) {
 		return nil, err
 	}
 	return roots, recoverTransactionsAt(m.txnDir)
+}
+
+// skillNamedRe is how skills.sh and its command name one skill of a repository on GitHub.
+var skillNamedRe = regexp.MustCompile(`^(?:https://(?:www\.)?skills\.sh/)?([\w.-]+/[\w.-]+)[/@]([\w.-]+)/?$`)
+
+// pastedSkills takes what people copy from skills.sh, the page of a skill or the command there that installs it, and returns the repository and the names of the skills. Everything else is returned as it is.
+func pastedSkills(source string) (string, []string) {
+	source = strings.TrimSpace(source)
+	var names []string
+	if words, err := shell.Fields(strings.TrimPrefix(source, "$ "), func(string) string { return "" }); err == nil && len(words) > 2 {
+		i := slices.Index(words, "add")
+		if i < 1 || i+1 == len(words) || words[i-1] != "skills" && !strings.HasPrefix(words[i-1], "skills@") {
+			return source, nil
+		}
+		source = words[i+1]
+		named := false
+		for _, w := range words[i+2:] {
+			switch name, set := strings.CutPrefix(w, "--skill="); {
+			case set:
+				names = append(names, name)
+			case strings.HasPrefix(w, "-"):
+				named = w == "--skill" || w == "-s"
+			case named && w != "*":
+				names = append(names, w)
+			}
+		}
+	}
+	page := strings.HasPrefix(source, "https://skills.sh/") || strings.HasPrefix(source, "https://www.skills.sh/")
+	if m := skillNamedRe.FindStringSubmatch(source); m != nil && (page || strings.Contains(source, "@")) {
+		return m[1], append(names, m[2])
+	}
+	if page {
+		_, source, _ = strings.Cut(source, "skills.sh/")
+	}
+	return source, names
 }
 
 // parseSkillSource takes apart what names a repository: owner/repo[/folder] on GitHub, the page of a folder or file there, or an address of git.
