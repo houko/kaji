@@ -3,7 +3,9 @@
 package store
 
 import (
+	"database/sql"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -47,43 +49,102 @@ func (s *Store) migrateControlTasks() error {
 
 // SaveControlTask inserts or replaces one task.
 func (s *Store) SaveControlTask(t ControlTask) error {
-	b, err := json.Marshal(t)
+	pb, b, err := encodePooledJSON(&t)
 	if err != nil {
 		return err
 	}
+	defer putPooledJSON(pb)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err = s.db.Exec(`
-		INSERT INTO control_tasks(key, data, updated_at) VALUES (?, ?, ?)
-		ON CONFLICT(key) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
-	`, t.Key, string(b), time.Now().UnixNano())
+	if s.stmts != nil && s.stmts.upsertControlTask != nil {
+		_, err = s.stmts.upsertControlTask.Exec(t.Key, bytesToString(b), time.Now().UnixNano())
+	} else {
+		_, err = s.db.Exec(`
+			INSERT INTO control_tasks(key, data, updated_at) VALUES (?, ?, ?)
+			ON CONFLICT(key) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at
+		`, t.Key, bytesToString(b), time.Now().UnixNano())
+	}
+	if err == nil && s.cache != nil {
+		s.cache.invalidateControlTasks()
+	}
 	return err
 }
 
 func (s *Store) DeleteControlTask(key string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`DELETE FROM control_tasks WHERE key = ?`, key)
+	var err error
+	if s.stmts != nil && s.stmts.deleteControlTask != nil {
+		_, err = s.stmts.deleteControlTask.Exec(key)
+	} else {
+		_, err = s.db.Exec(`DELETE FROM control_tasks WHERE key = ?`, key)
+	}
+	if err == nil && s.cache != nil {
+		s.cache.invalidateControlTasks()
+	}
 	return err
 }
 
 func (s *Store) ListControlTasks() ([]ControlTask, error) {
-	rows, err := s.roDB().Query(`SELECT data FROM control_tasks`)
+	var cacheGen uint64
+	if s.cache != nil {
+		if entries, hit, gen := s.cache.getControlTasks(); hit {
+			if len(entries) == 0 {
+				return nil, nil
+			}
+			out := make([]ControlTask, len(entries))
+			for i, e := range entries {
+				if e.hasRaw {
+					if err := json.Unmarshal(e.raw, &out[i]); err != nil {
+						return nil, err
+					}
+				} else {
+					out[i] = cloneFlatControlTask(e.task)
+				}
+			}
+			return out, nil
+		} else {
+			cacheGen = gen
+		}
+	}
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if s.stmts != nil && s.stmts.listControlTasks != nil {
+		rows, err = s.stmts.listControlTasks.Query()
+	} else {
+		rows, err = s.roDB().Query(`SELECT data FROM control_tasks`)
+	}
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 	var out []ControlTask
+	var cached []cachedControlTask
 	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
+		var data string
+		if err := rows.Scan(&data); err != nil {
 			return nil, err
 		}
 		var t ControlTask
-		if err := json.Unmarshal(raw, &t); err != nil {
+		if err := json.Unmarshal(stringBytes(data), &t); err != nil {
 			return nil, err
 		}
 		out = append(out, t)
+		if s.cache != nil {
+			if t.Pending == nil {
+				cached = append(cached, cachedControlTask{task: cloneFlatControlTask(t)})
+			} else {
+				cached = append(cached, cachedControlTask{raw: slices.Clone(stringBytes(data)), hasRaw: true})
+			}
+		}
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if s.cache != nil {
+		s.cache.setControlTasks(cacheGen, cached)
+	}
+	return out, nil
 }

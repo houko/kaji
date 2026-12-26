@@ -9,6 +9,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 )
 
@@ -27,7 +28,8 @@ func TestToolLogFollowsARunningCommand(t *testing.T) {
 		app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 			cx.SetTheme(theme.PhoneTheme(""))
 			output, running = core.NewSignal(cx, text), core.NewSignal(cx, runs)
-			return selectableToolLog(cx, output.Get, running.Get, nil)
+			app := state.NewAppState(cx, state.BootOptions{DaemonURL: "ws://127.0.0.1:1", SkipFirstRun: true})
+			return selectableToolLog(cx, app, output.Get, running.Get, nil)
 		})
 		app.Settle()
 		return app

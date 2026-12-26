@@ -40,6 +40,8 @@ const (
 	SessionMessageKindModelBackup = "model-backup"
 	// SessionMessageKindLock tells a session that a lock became its own or was taken from it; Title is the name of the lock, and no session is the source.
 	SessionMessageKindLock = "lock"
+	// SessionMessageKindChecks tells a session that checks of a change request failed; Title names the change request, and no session is the source.
+	SessionMessageKindChecks = "checks"
 )
 
 // Events carried by a session-notification source.
@@ -53,6 +55,9 @@ const (
 	// SessionNotificationLockGranted and SessionNotificationLockLost are the events of a lock source.
 	SessionNotificationLockGranted = "lock-granted"
 	SessionNotificationLockLost    = "lock-lost"
+	// SessionNotificationChecksFailed and SessionNotificationChecksGivenUp are the events of a checks source. The second starts no turn: it notes that Kaji stopped sending the failures.
+	SessionNotificationChecksFailed  = "checks-failed"
+	SessionNotificationChecksGivenUp = "checks-given-up"
 )
 
 // SessionMessageSource marks a prompt that was sent by another session or by the daemon on a session's behalf (for example a child session's finish notification).
@@ -63,6 +68,8 @@ type SessionMessageSource struct {
 	Event     string `json:"event,omitempty"`
 	// TurnID is the turn of SessionID whose end a finish notice reports. A queued notice whose text was edited loses it.
 	TurnID string `json:"turnId,omitempty"`
+	// RequestID is the permission request of SessionID that a notice is about. A queued notice whose text was edited loses it.
+	RequestID string `json:"requestId,omitempty"`
 	// Handover and FromProvider name the failed model of a SessionMessageKindModelBackup turn.
 	Handover     *ModelHandover `json:"handover,omitempty"`
 	FromProvider string         `json:"fromProvider,omitempty"`

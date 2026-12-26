@@ -100,3 +100,31 @@ func TestDeleteLandedBranch(t *testing.T) {
 		t.Fatalf("deleting squash-merged work: %v", err)
 	}
 }
+
+func TestCheckoutAndBranchContain(t *testing.T) {
+	ctx := context.Background()
+	s := NewService()
+	repo := landedRepo(t)
+	feat := s.BranchCommit(ctx, repo, "feat")
+	lead := filepath.Join(t.TempDir(), "lead")
+	mustGit(t, repo, "worktree", "add", "--quiet", "-b", "lead", lead, "main")
+	if s.CheckoutContains(ctx, lead, repo, feat) || s.BranchContains(ctx, repo, "lead", feat) {
+		t.Fatal("contained before the merge")
+	}
+	mustGit(t, lead, "merge", "--quiet", "--no-ff", "-m", "merge", "feat")
+	if !s.CheckoutContains(ctx, lead, repo, feat) || !s.BranchContains(ctx, repo, "lead", feat) {
+		t.Fatal("not contained after the merge")
+	}
+	if s.BranchContains(ctx, repo, "main", feat) || s.BranchContains(ctx, repo, feat, feat) || s.BranchContains(ctx, repo, "", feat) {
+		t.Fatal("contained in a branch without the commit or in no branch")
+	}
+	// A clone has the same commits but would not keep them for this repository.
+	clone := filepath.Join(t.TempDir(), "clone")
+	mustGit(t, repo, "clone", "--quiet", "--branch", "lead", repo, clone)
+	if s.CheckoutContains(ctx, clone, repo, feat) || s.CheckoutContains(ctx, t.TempDir(), repo, feat) {
+		t.Fatal("another repository counts as the lead's checkout")
+	}
+	if !s.BranchContains(ctx, clone, "feat", feat) {
+		t.Fatal("origin's copy of the branch does not count")
+	}
+}

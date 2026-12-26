@@ -121,7 +121,7 @@ func composerTray(cx *core.Scope, app *state.AppState, timeline func() []protoco
 			Then: func(cx *core.Scope) core.Node {
 				return core.View{
 					TestID: "composer-tray",
-					Style:  core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760), Gap: 6},
+					Style:  core.Style{Width: core.Pct(100), MaxWidth: app.Chat.MaxWidth(760), Gap: 6},
 					Children: []core.Node{
 						motion.Reveal{When: func() bool { return active(trayOutbox) }, Then: func(cx *core.Scope) core.Node { return outboxDrawer(cx, app) }},
 						motion.Reveal{When: func() bool { return active(trayQueue) }, Then: func(cx *core.Scope) core.Node { return sessionQueueDrawer(cx, app, sessionID) }},

@@ -3,6 +3,7 @@ package state
 import (
 	"crypto/sha1"
 	"encoding/hex"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
@@ -158,6 +159,9 @@ type DiffReviewState struct {
 	keysGen    int
 	pendingKey string
 
+	// drafts are the review notes being written, by host and checkout.
+	drafts *core.Signal[map[string]protocol.ReviewNote]
+
 	// modes is the compare mode the user last picked per workspace (ChooseMode), which the pane shows again when the workspace is selected.
 	modes *core.Persisted[map[string]protocol.CheckoutDiffMode]
 
@@ -174,6 +178,7 @@ func newDiffReviewState(cx *core.Scope, s *AppState) *DiffReviewState {
 		TurnID:    core.NewSignal(cx, ""),
 		Error:     core.NewSignal[*protocol.CheckoutError](cx, nil),
 		Loading:   core.NewSignal(cx, false),
+		drafts:    core.NewSignalFunc(cx, map[string]protocol.ReviewNote{}, nil),
 		HideTests: core.NewPersisted(cx, "kaji.diffHideTests", false, core.PersistOptions{}),
 		collapsed: core.NewPersisted(cx, "kaji.diffCollapsed", map[string]DiffCollapsedScope{}, core.PersistOptions{}),
 		viewed:    core.NewPersisted(cx, "kaji.diffViewed", map[string]DiffViewedMark{}, core.PersistOptions{}),
@@ -331,6 +336,34 @@ func (d *DiffReviewState) clear() {
 		d.Error.Set(nil)
 	}
 	d.Loading.Set(true)
+}
+
+// Draft is the review note being written in the checkout shown, with what was typed as its body; ok is false when there is none (tracked). It stays while another pane, workspace or host is on screen.
+func (d *DiffReviewState) Draft() (n protocol.ReviewNote, ok bool) {
+	n, ok = d.drafts.Get()[d.draftKey()]
+	return n, ok
+}
+
+// SetDraft keeps n as the review note being written in the checkout shown.
+func (d *DiffReviewState) SetDraft(n protocol.ReviewNote) {
+	d.app.Scope.Untrack(func() {
+		next := maps.Clone(d.drafts.Get())
+		next[d.draftKey()] = n
+		d.drafts.Set(next)
+	})
+}
+
+// DropDraft forgets the review note being written in the checkout shown, once it is saved or cancelled.
+func (d *DiffReviewState) DropDraft() {
+	d.app.Scope.Untrack(func() {
+		next := maps.Clone(d.drafts.Get())
+		delete(next, d.draftKey())
+		d.drafts.Set(next)
+	})
+}
+
+func (d *DiffReviewState) draftKey() string {
+	return d.app.ActiveHostID.Get() + "/" + d.app.CheckoutID()
 }
 
 // OpenTurn shows one turn's changes in the diff pane, as the chat's turn chip does; "" opens the latest turn.

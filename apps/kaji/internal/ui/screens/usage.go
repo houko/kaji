@@ -1,6 +1,7 @@
 package screens
 
 import (
+	"cmp"
 	"fmt"
 
 	"github.com/nsgo-dev/nsgo/base"
@@ -143,14 +144,14 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 						for _, s := range app.UsageSnapshots.Get() {
 							tot += s.InputTokens + s.OutputToken
 						}
-						return fmt.Sprintf("%d", tot)
+						return usageview.CompactTokens(tot)
 					}),
 					usageStatCard(cx, colors, func() string { return locales.UsageRecordedSpend(cx) }, func() string {
 						var tot float64
 						for _, s := range app.UsageSnapshots.Get() {
 							tot += s.CostUSD
 						}
-						return fmt.Sprintf("$%.4f", tot)
+						return usageview.Spend(tot)
 					}),
 				},
 			},
@@ -259,7 +260,7 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 							core.Show{
 								When: func() bool { return item().CostUSD > 0 },
 								Then: func(cx *core.Scope) core.Node {
-									return theme.Textf(func() string { return fmt.Sprintf("$%.4f", item().CostUSD) }, 12.5, ui.Medium, colors.Text)
+									return theme.Textf(func() string { return usageview.Spend(item().CostUSD) }, 12.5, ui.Medium, colors.Text)
 								},
 							},
 							core.Show{When: compact.Get, Then: func(cx *core.Scope) core.Node {
@@ -290,10 +291,7 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 								Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween},
 								Children: []core.Node{
 									theme.Textf(func() string {
-										if item().ResetAt != "" {
-											return item().ResetAt
-										}
-										return locales.UsageTitle(cx)
+										return cmp.Or(usageview.ResetLabel(cx, item().ResetAt, now.Get()), locales.UsageTitle(cx))
 									}, 12, ui.Regular, colors.Muted),
 									theme.Textf(func() string { return usageview.ShareText(cx, total(), now.Get()) }, 12, ui.Medium, colors.Text),
 								},

@@ -4,13 +4,14 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
 // Keep selected output stable while a tool appends text or replaces its tail. While running, a log shows its last line until the reader scrolls up, and again once they are back at the end; one opened later starts at its first line. A nil running is a text that is complete.
-func selectableToolLog(cx *core.Scope, output func() string, running func() bool, conv *chat.ConversationState) core.Node {
+func selectableToolLog(cx *core.Scope, app *state.AppState, output func() string, running func() bool, conv *chat.ConversationState) core.Node {
 	colors := ui.ColorsOf(cx)
 	held := core.NewSignal(cx, "")
 	scroll := &core.Ref{}
@@ -49,7 +50,7 @@ func selectableToolLog(cx *core.Scope, output func() string, running func() bool
 						return v
 					}
 					return output()
-				}, Style: core.Style{FontFamily: ui.Mono, FontSize: 11.5}, StyleFunc: theme.Colored(colors.Text)},
+				}, Style: core.Style{FontFamily: app.CodeFamily(), FontSize: 11.5}, StyleFunc: theme.Colored(colors.Text)},
 			}},
 		}},
 		core.Show{When: func() bool { return held.Get() != "" && held.Get() != output() }, Then: func(cx *core.Scope) core.Node {

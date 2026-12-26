@@ -36,9 +36,14 @@ func (t *phoneThread) actions(cx *core.Scope, row protocol.TimelineRow) []phone.
 	action := func(id string, icon phone.Icon, text func(*core.Scope) string, run func()) phone.ActionRow {
 		return phone.ActionRow{TestID: id, Icon: icon, Text: func() string { return text(cx) }, OnPress: run}
 	}
+	// said is the message as it shows: a reply can show its translation.
+	said, translation := phoneMessageCopyText(item), translationOf(app, t.sessionID, func() protocol.TimelineRow { return row }, readableReply)
+	if item.Type == protocol.TimelineAssistantMessage {
+		said = translation.text()
+	}
 	rows := []phone.ActionRow{
 		action("message-copy", lucide.Copy, locales.ActionCopy, func() {
-			cx.SetClipboard(phoneMessageCopyText(item))
+			cx.SetClipboard(said)
 			cx.PlayHaptic(core.HapticLight)
 		}),
 		action("message-select", lucide.TextCursorInput, locales.PhThreadSelectText, func() { t.selecting.show(row) }),
@@ -49,8 +54,11 @@ func (t *phoneThread) actions(cx *core.Scope, row protocol.TimelineRow) []phone.
 			app.NotifyInfo(locales.ComposerPromptLinkCopied(cx))
 		}))
 	}
+	if translation.offered() {
+		rows = append(rows, action("message-translate", lucide.Languages, translation.label, func() { translation.toggle(cx) }))
+	}
 	rows = append(rows,
-		action("message-speak", lucide.Volume2, locales.ChatReadAloud, func() { app.SpeakText(item.Text) }),
+		action("message-speak", lucide.Volume2, locales.ChatReadAloud, func() { app.SpeakText(said) }),
 		action("message-rule", lucide.BookOpen, locales.PhThreadSaveRule, func() { t.ruling.show(row) }),
 		action("message-fork", lucide.GitFork, locales.PhThreadForkHere, func() { t.forking.show(row) }),
 		action("message-rewind", lucide.RotateCcw, locales.PhThreadRewind, func() { t.rewinding.show(row) }),
@@ -132,7 +140,11 @@ func (t *phoneThread) selectSheet(cx *core.Scope) core.Node {
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				row := t.selecting.row.Get()
 				selection.Set(core.TextSelection{})
-				return phoneText(cx, app, func() string { return row.Item.Text }, false, true, selection.Set)
+				said := func() string { return row.Item.Text }
+				if row.Item.Type == protocol.TimelineAssistantMessage {
+					said = translationOf(app, t.sessionID, func() protocol.TimelineRow { return row }, readableReply).text
+				}
+				return phoneText(cx, app, said, false, true, selection.Set)
 			}),
 			core.Show{When: func() bool { return t.selecting.row.Get().Item.Type == protocol.TimelineAssistantMessage }, Then: func(cx *core.Scope) core.Node {
 				return phone.Button{TestID: "quote-selection", Icon: lucide.TextQuote, Text: func() string { return locales.ComposerQuote(cx) }, Disabled: func() bool { return selected() == "" }, OnPress: func() {

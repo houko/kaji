@@ -16,6 +16,10 @@ import (
 func TestCLIControlCenter(t *testing.T) {
 	remote := startLoadedCLIDaemon(t, machineAt(10))
 	cliFails(t, remote.Addr(), "control_center.enabled", "control", "status")
+	cliFails(t, remote.Addr(), "control_center.listen", "control", "link")
+	if list, err := remote.cl.ListPrincipals(remote.ctx); err != nil || len(list) != 0 {
+		t.Errorf("a link nobody can use was made: %+v, %v", list, err)
+	}
 
 	posted := make(chan struct{}, 100)
 	hook := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { posted <- struct{}{} }))
@@ -53,6 +57,7 @@ func TestCLIControlCenter(t *testing.T) {
 	if first.Existing || first.Task.HostID != host.ID || first.Task.Title != "Greet" || first.Task.ETA == nil || time.Until(*first.Task.ETA) < time.Hour {
 		t.Fatalf("registered: %+v", first)
 	}
+	cliFails(t, addr, "lacks the label gpu=yes", "control", "register", "PROJ-2", "Say hello", "--on", "auto", "--cwd", repo, "--node-selector", "gpu=yes")
 	if again := register("Say hello", "--on", "auto", "--cwd", repo); !again.Existing || again.Task.SessionID != first.Task.SessionID {
 		t.Fatalf("registered again: %+v", again)
 	}
@@ -76,6 +81,16 @@ func TestCLIControlCenter(t *testing.T) {
 	out, err = runCLI(t, "--host", addr, "control", "status")
 	if err != nil || !strings.Contains(out, buildServer) || !strings.Contains(out, "PROJ-1") || !strings.Contains(out, local.ID) || strings.Contains(out, "No webhook") {
 		t.Errorf("status is\n%s%v", out, err)
+	}
+	if !strings.Contains(out, "http://"+addr+"/control") || !strings.Contains(out, "control_center.listen") {
+		t.Errorf("status does not say where the page is:\n%s", out)
+	}
+	if out, err = runCLI(t, "--host", addr, "daemon", "status"); err != nil || !strings.Contains(out, "http://"+addr+"/status") {
+		t.Errorf("daemon status does not say where the page is:\n%s%v", out, err)
+	}
+	link := cliJSON[struct{ Link, Token string }](t, addr, "control", "link", "--name", "phone", "--url", "https://desk.example.ts.net/")
+	if link.Token == "" || link.Link != "https://desk.example.ts.net/control#token="+link.Token {
+		t.Errorf("link: %+v", link)
 	}
 	digest := cliJSON[protocol.ControlDigest](t, addr, "control", "digest", "--send")
 	if len(digest.Tasks) != 1 || len(digest.Hosts) != 2 {

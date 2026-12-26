@@ -123,6 +123,8 @@ func Label(cx *core.Scope, id string) string {
 		return locales.HomeDispatchStay(cx)
 	case state.ActionQuickTask:
 		return locales.QuickTask(cx)
+	case state.ActionWindowPicture:
+		return locales.WindowPicture(cx)
 	case "pane.chat":
 		return locales.PaneChat(cx)
 	case "pane.terminal":

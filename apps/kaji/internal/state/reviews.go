@@ -112,6 +112,11 @@ func (r *ReviewsState) Start(sessionID string, scope protocol.ReviewScope, check
 
 // StartFromDiff reviews the selected session's changes in the scope the diff pane shows, with the checks picked in its Review menu.
 func (r *ReviewsState) StartFromDiff() {
+	// The daemon reviews what changed in the session's folder, which one of several repositories is not.
+	if r.app.ActiveRepository() != "" {
+		r.app.NotifyError(locales.ReviewNeedsWorkspace(r.app.Scope))
+		return
+	}
 	sessionID := ""
 	if a := r.app.SelectedSession(); a != nil && a.SideChatOf == "" && !protocol.IsReviewSession(*a) {
 		sessionID = a.ID

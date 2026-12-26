@@ -132,11 +132,14 @@ type CheckoutStatus struct {
 	StagedCount   int              `json:"stagedCount,omitempty"`
 	ModifiedCount int              `json:"modifiedCount,omitempty"`
 	Untracked     int              `json:"untrackedCount,omitempty"`
+	ChangedFiles  int              `json:"changedFiles,omitempty"` // files that are staged, modified, untracked or in conflict, each once; 0 from an older daemon
 	Additions     int              `json:"additions,omitempty"`
 	Deletions     int              `json:"deletions,omitempty"`
 	PullRequest   *PullRequestInfo `json:"pullRequest,omitempty"`
 	UpdatedAt     time.Time        `json:"updatedAt"`
 	HeadSHA       string           `json:"headSha,omitempty"`
+	// HasOrigin reports an origin remote, which a branch without an upstream is pushed to. Only a full status says so, not one of FolderRepositories, and not an older daemon's.
+	HasOrigin bool `json:"hasOrigin,omitempty"`
 	// Forge describes the forge hosting the origin remote, when one is recognized.
 	Forge *ForgeInfo `json:"forge,omitempty"`
 	// ConflictFiles are the unmerged paths of a merge, rebase or cherry-pick paused in this checkout, and Operation is that operation ("" when git left no marker, e.g. a conflicted stash pop).
@@ -603,6 +606,8 @@ type DaemonConfig struct {
 	SwarmMaxWorkers int `json:"swarmMaxWorkers,omitempty" yaml:"swarm_max_workers,omitempty"`
 	// UsageLimitAutoResume continues a session automatically when the account usage limit its turn hit resets; on by default, and each session's banner can cancel or re-arm it.
 	UsageLimitAutoResume bool `json:"usageLimitAutoResume" yaml:"usage_limit_auto_resume"`
+	// SendFailedChecks starts a session with the checks that failed on a change request it opened or watches; on by default.
+	SendFailedChecks bool `json:"sendFailedChecks" yaml:"send_failed_checks"`
 	// AutoCompact compacts a session's provider context once a finished turn used its threshold share of the context window; off by default, and each session can override it.
 	AutoCompact AutoCompactConfig `json:"autoCompact" yaml:"auto_compact,omitempty"`
 	// KeepAwake keeps the daemon's host from idle-sleeping: off, on, or session (only while sessions, schedule runs and workflow runs work; the default). Read it through KeepAwakeMode.
@@ -619,6 +624,10 @@ type DaemonConfig struct {
 	AutoUpdate AutoUpdateConfig `json:"autoUpdate" yaml:"auto_update"`
 	// Placement caps what automatic placement may start on this machine.
 	Placement PlacementConfig `json:"placement" yaml:"placement,omitempty"`
+	// Projects says where imported repositories go and how the daemon signs in to GitHub for them.
+	Projects ProjectsConfig `json:"projects" yaml:"projects,omitempty"`
+	// Worktrees says where new worktrees go.
+	Worktrees WorktreesConfig `json:"worktrees" yaml:"worktrees,omitempty"`
 	// Bots configures Orca-style persistent AI teammate bots (enabled by default).
 	Bots BotsConfig `json:"bots" yaml:"bots,omitempty"`
 	// EventWebhook is where the daemon posts what its sessions and its machine do. It is only set in config.yaml: its URL and secret are credentials, so clients neither see nor replace it.

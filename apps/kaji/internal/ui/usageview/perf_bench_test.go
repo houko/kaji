@@ -219,7 +219,7 @@ func BenchmarkHistorySpend(b *testing.B) {
 	var sink string
 	for range b.N {
 		for _, v := range vals {
-			sink = historySpend(v)
+			sink = Spend(v)
 		}
 	}
 	if sink == "" {

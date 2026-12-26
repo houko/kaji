@@ -52,6 +52,8 @@ func phoneGitPage(cx *core.Scope, app *state.AppState) core.Node {
 	return core.View{TestID: "pane-git", Style: phone.Fill, Children: []core.Node{
 		toolHeader(cx, app, state.PaneGit, phone.IconButton{TestID: "git-more", Icon: lucide.Ellipsis, Label: saying(cx, locales.WorkspaceHeaderMore), OnPress: func() { g.menu.Set(true) }}),
 		phone.OfflineBar(cx, app),
+		phoneRepository(cx, app),
+		phoneRepositoryLimits(cx, app),
 		phone.Column("git-page", g.standing(cx), g.checks(cx), g.activity(cx), g.commits(cx)),
 		g.sheets(cx),
 		g.ship.layers(cx),
@@ -236,7 +238,7 @@ func (g *phoneGit) activity(cx *core.Scope) core.Node {
 
 // attach adds something of the pull request to the next message.
 func (g *phoneGit) attach(cx *core.Scope, name, key, text string) {
-	g.app.AttachPRContext(name, fmt.Sprintf("pr:%d:%s", core.Untracked(cx, g.request).Number, key), text)
+	g.app.AttachPRContext(name, fmt.Sprintf("pr:%d:%s", core.Untracked(cx, g.request).Number, key), g.app.InRepository(text))
 	g.app.NotifyInfo(locales.GitPRAddToChat(cx) + ": " + name)
 }
 
@@ -301,7 +303,7 @@ func (g *phoneGit) step(cx *core.Scope, kind state.ShipStepKind, id string) phon
 func (g *phoneGit) menuRows(cx *core.Scope) core.Node {
 	app, ops := g.app, g.ops
 	push := func(r phone.ActionRow) phone.ActionRow { r.Push = true; return r }
-	baseRow := push(g.row(cx, "git-base-branch-select", lucide.GitCompare, locales.GitBaseBranch, nil, func() { g.bases.Set(true) }))
+	baseRow := push(g.row(cx, "git-base-branch-select", lucide.GitCompare, locales.GitBaseBranch, func() bool { return app.ActiveRepository() != "" }, func() { g.bases.Set(true) }))
 	baseRow.Value, baseRow.ValueMono = ops.baseBranch, true
 	noRequest := func() bool { return ops.openPR() == nil }
 	source := func(id, text string) phone.ActionRow {
@@ -338,7 +340,7 @@ func (g *phoneGit) menuRows(cx *core.Scope) core.Node {
 			push(g.row(cx, "ws-more-tasks-"+state.TaskSourceForge, lucide.CircleDot, locales.GitIssuesTitle, nil, func() { app.OpenTaskDrawer(state.TaskSourceForge) })),
 			source(state.TaskSourceLinear, "Linear"),
 			source(state.TaskSourceJira, "Jira"),
-			core.Show{When: ops.mergedPR, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool { return ops.mergedPR() && app.ActiveRepository() == "" }, Then: func(cx *core.Scope) core.Node {
 				return g.row(cx, "git-archive-workspace", lucide.Archive, locales.GitArchiveWorkspace, nil, func() { g.ship.press(cx, state.ShipStep{Kind: state.ShipArchive}) })
 			}},
 		),
@@ -498,7 +500,7 @@ func (g *phoneGit) checkSheet(cx *core.Scope) core.Node {
 						d := core.Untracked(cx, details)
 						ops.checkOpen.Set(false)
 						app.ActivePane.Set(state.PaneChat)
-						app.SendRawPrompt(checkLogsPrompt(d))
+						app.SendRawPrompt(app.InRepository(checkLogsPrompt(d)))
 					}}
 				}},
 			)
@@ -528,7 +530,7 @@ func (g *phoneGit) requestSheet(cx *core.Scope) core.Node {
 	writing, creating := core.NewSignal(cx, false), core.NewSignal(cx, false)
 	// call asks the host for something about the branch and tells what went wrong.
 	call := func(busy *core.Signal[bool], ask func(context.Context, protocol.Workspace) (func(), error)) {
-		ws := core.Untracked(cx, app.SelectedWorkspace)
+		ws := core.Untracked(cx, app.GitWorkspace)
 		if app.Client() == nil || ws == nil {
 			return
 		}
@@ -549,13 +551,15 @@ func (g *phoneGit) requestSheet(cx *core.Scope) core.Node {
 		}()
 	}
 	create := func() {
-		cl, t, b, d := app.Client(), strings.TrimSpace(title.GetUntracked()), body.GetUntracked(), draft.GetUntracked()
+		cl, t, b, d, session := app.Client(), strings.TrimSpace(title.GetUntracked()), body.GetUntracked(), draft.GetUntracked(), app.SelectedSessionID.GetUntracked()
 		call(creating, func(ctx context.Context, ws protocol.Workspace) (func(), error) {
-			_, err := shipCreatePR(ctx, cl, ws, t, b, d)
+			_, err := shipCreatePR(ctx, cl, ws, t, b, d, session)
 			return func() {
-				open.Set(false)
-				title.Set("")
-				body.Set("")
+				if app.InCheckout(ws) {
+					open.Set(false)
+					title.Set("")
+					body.Set("")
+				}
 				app.NotifyInfo(locales.GitPRCreated(cx))
 				refreshCheckout(app)
 			}, err
@@ -565,7 +569,12 @@ func (g *phoneGit) requestSheet(cx *core.Scope) core.Node {
 		cl := app.Client()
 		call(writing, func(ctx context.Context, ws protocol.Workspace) (func(), error) {
 			pr, err := cl.GeneratePullRequestText(ctx, ws.Cwd, ws.BaseBranch)
-			return func() { title.Set(pr.Title); body.Set(pr.Body) }, err
+			return func() {
+				if app.InCheckout(ws) {
+					title.Set(pr.Title)
+					body.Set(pr.Body)
+				}
+			}, err
 		})
 	}
 	name := func(cx *core.Scope) string {
@@ -621,7 +630,7 @@ func (g *phoneGit) reviewSheet(cx *core.Scope) core.Node {
 // list opens the repository's open pull requests, read afresh.
 func (g *phoneGit) list() {
 	g.requests.Set(true)
-	cl, ws := g.app.Client(), g.app.SelectedWorkspace()
+	cl, ws := g.app.Client(), g.app.GitWorkspace()
 	if cl == nil || ws == nil {
 		return
 	}
@@ -637,7 +646,9 @@ func (g *phoneGit) list() {
 				g.app.NotifyError(err.Error())
 				return
 			}
-			g.open.Set(prs)
+			if g.app.InCheckout(*ws) {
+				g.open.Set(prs)
+			}
 		})
 	}()
 }
@@ -680,7 +691,7 @@ func (g *phoneGit) openRequests(cx *core.Scope) core.Node {
 }
 
 // started is a pull request or an issue: a tap opens it where it lives, when it has an address, and the button starts work on it.
-func (g *phoneGit) started(cx *core.Scope, id string, title, detail func() string, action func(*core.Scope) string, start, open func()) core.Node {
+func (g *phoneGit) started(cx *core.Scope, id string, title, detail func() string, action func(*core.Scope) string, start, open func(), more ...core.Node) core.Node {
 	colors := g.colors
 	text := []core.Node{phone.Label(title, phone.TypeLabel, colors.Text, 2), phone.Label(detail, phone.TypeMeta, colors.Faint, 1)}
 	fill := phone.Grow.Merge(core.Style{Gap: 1, MinHeight: core.Pt(phone.Target), JustifyContent: core.JustifyCenter})
@@ -688,7 +699,7 @@ func (g *phoneGit) started(cx *core.Scope, id string, title, detail func() strin
 	if open != nil {
 		lead = base.Button{TestID: id + "-open", LabelFunc: title, OnPress: func(core.PressEvent) { open() }, Style: fill, StyleFunc: phone.Pressed(cx), Children: text}
 	}
-	return core.Group{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Left: phone.Inset, Right: 8, Top: 6, Bottom: 6}}, Children: []core.Node{lead, phone.TextAction(cx, id, saying(cx, action), start)}}, phone.Hairline(cx, phone.Inset)}
+	return core.Group{core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Left: phone.Inset, Right: 8, Top: 6, Bottom: 6}}, Children: append(append([]core.Node{lead}, more...), phone.TextAction(cx, id, saying(cx, action), start))}, phone.Hairline(cx, phone.Inset)}
 }
 
 // tasks are the open issues of the forge, Linear or Jira, each to start work on.
@@ -720,7 +731,17 @@ func (g *phoneGit) tasks(cx *core.Scope) core.Node {
 			return g.started(cx, "btn-issue-start-"+id, func() string { return is().Title }, func() string { return id }, locales.GitIssueStartWorktree, func() {
 				app.TaskDrawer.Set("")
 				app.StartWorkspaceFromIssue(core.Untracked(cx, is))
-			}, nil)
+			}, nil, core.Show{When: app.Boards.TakesIssues, Then: func(cx *core.Scope) core.Node {
+				onBoard := func() bool { _, ok := app.Boards.IssueCard(is()); return ok }
+				return core.Show{When: onBoard, Then: func(cx *core.Scope) core.Node {
+					return phone.IconButton{TestID: "btn-issue-on-board-" + id, Icon: lucide.SquareCheck, Label: saying(cx, locales.GitIssueOnBoard), OnPress: func() {
+						app.TaskDrawer.Set("")
+						showIssueCard(cx, app, core.Untracked(cx, is))
+					}}
+				}, Else: func(cx *core.Scope) core.Node {
+					return phone.IconButton{TestID: "btn-issue-to-board-" + id, Icon: lucide.SquareKanban, Label: saying(cx, locales.GitIssueToBoard), OnPress: func() { app.Boards.AddIssue(core.Untracked(cx, is)) }}
+				}}
+			}})
 		}),
 	}}
 }
@@ -733,7 +754,7 @@ func commitPage(cx *core.Scope, app *state.AppState, sha string) core.Node {
 		if !phone.Online(app) || got.GetUntracked().Sha != "" {
 			return
 		}
-		cl, ws := app.Client(), core.Untracked(cx, app.SelectedWorkspace)
+		cl, ws := app.Client(), core.Untracked(cx, app.GitWorkspace)
 		if cl == nil || ws == nil {
 			return
 		}

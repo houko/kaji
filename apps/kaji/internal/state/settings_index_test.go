@@ -131,6 +131,7 @@ func TestSettingsIndex(t *testing.T) {
 		"integrations.github-issues": SettingsIntegrations,
 		"integrations.linear":        SettingsIntegrations,
 		"integrations.jira":          SettingsIntegrations,
+		"integrations.cloudflare":    SettingsIntegrations,
 	} {
 		if section, _ := ResolveSetting(id); section != want {
 			t.Errorf("ResolveSetting(%q) = %q, want %q", id, section, want)

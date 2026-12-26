@@ -210,6 +210,21 @@ func TestRecallWalksSentMessagesFromEmptyComposer(t *testing.T) {
 	}
 }
 
+// A file URL has a slash before a Windows drive that the path does not have.
+func TestFileURLOfWindowsComputer(t *testing.T) {
+	const root = `C:\work\demo`
+	for href, want := range map[string]Link{
+		"file:///C:/work/demo/README.md#L3":     {Kind: LinkFile, Path: "README.md", Place: Place{Line: 3}},
+		"file:///c:/work/demo/my%20notes.md":    {Kind: LinkFile, Path: "my notes.md"},
+		"file:///C:/other/a.go":                 {Kind: LinkFile, Path: "C:/other/a.go"},
+		"file:///D%3A/other/with%20space.go#L2": {Kind: LinkFile, Path: "D:/other/with space.go", Place: Place{Line: 2}},
+	} {
+		if got := ClassifyLink(href, root); got != want {
+			t.Errorf("ClassifyLink(%q) = %+v, want %+v", href, got, want)
+		}
+	}
+}
+
 func TestClassifyLink(t *testing.T) {
 	root := "/work/demo"
 	cases := []struct {

@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"encoding/base64"
 	"maps"
 	"strconv"
 	"strings"
@@ -367,13 +368,22 @@ func (c *sessionConversation) Viewport(cx *core.Scope, testID string, contentWid
 									core.Show{
 										When: c.working,
 										Then: func(cx *core.Scope) core.Node {
+											step := core.NewMemo(cx, func() string { return chatview.CurrentStep(c.Timeline.Get()) }).Get
+											// The title of the group the session is at names the step and spins. A call that still runs in an earlier group is not in that title.
+											named := core.NewMemo(cx, func() bool {
+												entries := c.projected.Get()
+												if len(entries) == 0 || !entries[len(entries)-1].Live {
+													return false
+												}
+												return step() == "" || step() == chatview.LatestStep(entries[len(entries)-1].Calls)
+											}).Get
 											return core.View{
 												Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(4, 2)},
 												Children: []core.Node{
-													ui.Spinner{Size: 14},
+													core.Show{When: func() bool { return !named() }, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 14} }},
 													core.Text{ContentFunc: func() string {
-														if target := chatview.CurrentStep(c.Timeline.Get()); target != "" {
-															return target
+														if !named() && step() != "" {
+															return step()
 														}
 														return locales.SessionStatusRunning(cx)
 													}, MaxLines: 1, Style: core.Style{FlexShrink: core.Shrink(1), FontSize: 12.5}, StyleFunc: theme.Colored(colors.Muted)},
@@ -470,7 +480,7 @@ func (c *sessionConversation) entryNode(cx *core.Scope, item func() chatview.Ent
 	var node core.Node
 	switch item().Kind {
 	case chatview.EntryToolGroup:
-		node = toolGroupNode(cx, c.app, c.sessionID, item, c.conv, c.promptRefs, func(first, last int64) bool { return c.held.Get().holds(c.sessionID(), first, last) })
+		node = toolGroupNode(cx, c.app, c.sessionID, item, c.conv, c.promptRefs, func(first, last int64) bool { return c.held.Get().holds(c.sessionID(), first, last) }, c.working)
 	case chatview.EntryTurnSummary:
 		node = turnSummaryNode(cx, item, c.toggleTurn)
 	default:
@@ -550,9 +560,45 @@ func sessionQueueDrawer(cx *core.Scope, app *state.AppState, sessionID func() st
 	}
 }
 
+// composerPicture is the thumbnail of the picture att, or an icon until it is read and when it cannot be shown. With opens, pressing it opens the picture whole.
+func composerPicture(cx *core.Scope, app *state.AppState, cwd string, att protocol.SessionAttachment, opens bool) core.Node {
+	data := pictureData(cx, app, cwd, att)
+	broken := core.NewSignal(cx, false)
+	return core.Show{
+		When: func() bool { return len(data.Get()) > 0 && !broken.Get() },
+		Then: func(cx *core.Scope) core.Node {
+			picture := core.Image{
+				TestID:         "composer-thumbnail",
+				Source:         core.ImageSource{Data: data.GetUntracked()},
+				ResizeMode:     core.Cover,
+				Still:          true,
+				Style:          core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 5, Overflow: core.Hidden, FlexShrink: core.NoShrink},
+				ElementsHidden: true,
+				OnError:        func(error) { broken.Set(true) },
+			}
+			if !opens {
+				return picture
+			}
+			return motion.Button{
+				TestID:    "composer-attachment-picture",
+				LabelFunc: func() string { return att.Name },
+				Tooltip:   core.Text{Content: att.Name},
+				OnPress: func(core.PressEvent) {
+					// The lightbox reads in the workspace on screen, which need not be where this picture is.
+					whole := att
+					whole.Data = base64.StdEncoding.EncodeToString(data.GetUntracked())
+					app.LightboxAttachment.Set(&whole)
+				},
+				Children: []core.Node{picture},
+			}
+		},
+		Else: func(cx *core.Scope) core.Node { return theme.Icon(lucide.Image, 11, ui.ColorsOf(cx).Muted) },
+	}
+}
+
 // composerAttachmentChip is one attachment waiting in a composer, with the button that removes it.
-// ComposerAttachmentChip displays a removable reference in any prompt editor. Pressing a picture's calls onMarkUp, which opens it to draw on.
-func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onMarkUp, onRemove func()) core.Node {
+// ComposerAttachmentChip displays a removable reference in any prompt editor. A picture, which is read in the directory cwd, shows small, and pressing it calls onMarkUp, which opens it to draw on. Where nothing can be drawn, it opens whole.
+func ComposerAttachmentChip(cx *core.Scope, app *state.AppState, cwd string, att protocol.SessionAttachment, onMarkUp, onRemove func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	icon, label, testID := lucide.Paperclip, att.Name, ""
 	if protocol.IsForgeAttachment(att) {
@@ -565,16 +611,19 @@ func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onMa
 	if protocol.IsContextAttachment(att) {
 		icon, label, testID = contextAttachmentIcon(att), state.ContextAttachmentLabel(att), "composer-context-attachment-"+att.Type
 	}
-	if IsPicture(att) && cx.Env().CanRenderDrawings() {
+	if IsPicture(att) {
 		name := core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }}
-		face := motion.Button{
-			TestID:    "composer-picture",
-			LabelFunc: func() string { return locales.MarkupTitle(cx) + ": " + label },
-			OnPress:   func(core.PressEvent) { onMarkUp() },
-			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
-			Children:  []core.Node{theme.Icon(lucide.Image, 11, colors.Muted), name},
+		if cx.Env().CanRenderDrawings() {
+			face := motion.Button{
+				TestID:    "composer-picture",
+				LabelFunc: func() string { return locales.MarkupTitle(cx) + ": " + label },
+				OnPress:   func(core.PressEvent) { onMarkUp() },
+				Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
+				Children:  []core.Node{composerPicture(cx, app, cwd, att, false), name},
+			}
+			return composerChipFrame(cx, testID, onRemove, face)
 		}
-		return composerChipFrame(cx, testID, onRemove, face)
+		return composerChipFrame(cx, testID, onRemove, composerPicture(cx, app, cwd, att, true), name)
 	}
 	return composerChip(cx, testID, icon, colors.Muted, label, onRemove)
 }

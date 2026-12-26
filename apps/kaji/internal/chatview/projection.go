@@ -96,6 +96,8 @@ func isDeliveredPromptTool(name string) bool {
 		return name == "heartbeat"
 	case 'l':
 		return name == "lock_granted" || name == "lock_lost"
+	case 'c':
+		return name == "checks_failed"
 	case 'p':
 		return name == "plugin_continue"
 	}

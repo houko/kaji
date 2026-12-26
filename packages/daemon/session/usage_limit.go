@@ -152,18 +152,37 @@ func (m *Manager) rearmUsageResumes() {
 	}
 }
 
-// armUsageResumeLocked schedules the continuation of la's current usage limit. Caller holds la.mu.
+// armUsageResumeLocked schedules the continuation of la's current usage limit, at least the grace from now. Caller holds la.mu.
 func (m *Manager) armUsageResumeLocked(la *liveSession) {
+	m.lookAtUsageLimitLocked(la, max(untilUsageResume(la.snap.UsageLimit), usageResumeGrace))
+}
+
+// lookAtUsageLimitLocked continues the limited turn after delay when its time has come by then, and looks again otherwise. It looks at the clock at least every laterLook, since a timer stands still while the machine sleeps. Caller holds la.mu.
+func (m *Manager) lookAtUsageLimitLocked(la *liveSession, delay time.Duration) {
 	if la.usage.timer != nil {
 		la.usage.timer.Stop()
 	}
-	lim := la.snap.UsageLimit
-	sessionID, runID := la.snap.ID, lim.RunID
-	delay := time.Until(*lim.ResetAt) + usageResumeGrace
-	if delay < usageResumeGrace {
-		delay = usageResumeGrace
-	}
-	la.usage.timer = time.AfterFunc(delay, func() { _ = m.resumeAfterUsageLimit(sessionID, runID, false) })
+	sessionID, runID := la.snap.ID, la.snap.UsageLimit.RunID
+	la.usage.timer = time.AfterFunc(min(delay, laterLook), func() {
+		la.mu.Lock()
+		lim := la.snap.UsageLimit
+		if !lim.WaitingForReset() || lim.RunID != runID {
+			la.mu.Unlock()
+			return
+		}
+		if left := untilUsageResume(lim); left > 0 {
+			m.lookAtUsageLimitLocked(la, left)
+			la.mu.Unlock()
+			return
+		}
+		la.mu.Unlock()
+		_ = m.resumeAfterUsageLimit(sessionID, runID, false)
+	})
+}
+
+// untilUsageResume is how long lim's continuation still waits by the wall clock, which goes on while the machine sleeps.
+func untilUsageResume(lim *protocol.SessionUsageLimit) time.Duration {
+	return lim.ResetAt.Sub(time.Now().Round(0)) + usageResumeGrace
 }
 
 // beginTurnUsageLocked resets the usage evidence for a starting turn and drops any limit of the previous one: the user sent, retried or the session woke by itself, so a continuation would act on a stale turn. Caller holds la.mu.
@@ -309,15 +328,12 @@ func (m *Manager) resumeAfterUsageLimit(sessionID, runID string, now bool) error
 
 // turnPrompt finds the prompt that started turn turnID: a user message, an earlier continuation, a goal turn's directive, or a message another session sent.
 func (m *Manager) turnPrompt(sessionID, turnID string) (string, []protocol.SessionAttachment, bool) {
-	rows, _, err := m.store.FetchTimelineTail(sessionID, 500, false)
+	rows, err := m.store.TurnRows(sessionID, turnID)
 	if err != nil {
 		return "", nil, false
 	}
 	for _, r := range rows {
 		it := r.Item
-		if it.TurnID != turnID {
-			continue
-		}
 		switch {
 		case it.Type == protocol.TimelineUserMessage && !isSteerRow(it), it.Type == protocol.TimelineUsageResumed, it.Type == protocol.TimelineGoalTurn:
 			return it.Text, it.Attachments, true
