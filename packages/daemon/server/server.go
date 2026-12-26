@@ -184,7 +184,10 @@ type Daemon struct {
 	acpPathCached  map[string]bool
 
 	// awake holds the host sleep assertion per DaemonConfig.KeepAwake.
-	awake      *power.Holder
+	awake *power.Holder
+	// screenOn keeps the display on while someone watches it (see screenWatchedChanged).
+	screenOn   *power.Holder
+	screenOnMu sync.Mutex
 	unsubAwake func()
 	// gate tracks the work that blocks a restart and the prepare_restart hold (see update_gate.go).
 	gate updateGate
@@ -302,7 +305,8 @@ type wsClient struct {
 	sendClosed    bool
 	sendCh        chan outboundFrame
 	bufBytes      atomic.Int64
-	pageMu        sync.Mutex // held while a history page waits for its turn
+	termBytes     atomic.Int64 // the part of bufBytes that is terminal output
+	pageMu        sync.Mutex   // held while a history page waits for its turn
 	closedFlag    atomic.Bool
 	mu            sync.Mutex
 	closed        bool
@@ -326,8 +330,9 @@ type wsClient struct {
 }
 
 type outboundFrame struct {
-	msgType websocket.MessageType
-	data    []byte
+	msgType  websocket.MessageType
+	data     []byte
+	terminal bool // output of a terminal, which termBytes counts
 }
 
 // Start bootstraps storage, providers, sessions, PTY worker, MCP server, scheduler, and HTTP/WS listeners.
@@ -423,6 +428,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.imports = d.newProjectImports()
 	d.logger().Info("daemon starting", "version", Version, "pid", os.Getpid(), "home", cfgMgr.HomeDir(), "desktopManaged", opts.DesktopManaged)
 	d.awake = d.newKeepAwake()
+	d.screenOn = power.NewDisplayHolder()
 	d.skills = skills.NewManager(cfgMgr.HomeDir())
 	// Refresh installed orchestration skills to this daemon's bundle; never installs fresh or deletes.
 	go func() { _, _ = d.skills.AutoUpdate() }()
@@ -601,6 +607,9 @@ func Start(opts Options) (*Daemon, error) {
 	})
 	d.schedules.ResumeQueuedTriggers()
 	d.boards.Start()
+	for _, ev := range d.sessions.TakeCutTurns() {
+		d.boards.TurnSettled(ev)
+	}
 	d.bots.Start()
 	d.reviews.Start()
 	d.recoverShipState()
@@ -669,6 +678,12 @@ func Start(opts Options) (*Daemon, error) {
 	d.httpServer = &http.Server{
 		Handler:           d.securityMiddleware(mux),
 		ReadHeaderTimeout: 15 * time.Second,
+		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
+			if c, ok := conn.(interface{ SetWriteBuffer(bytes int) error }); ok {
+				_ = c.SetWriteBuffer(socketSendBytes)
+			}
+			return ctx
+		},
 	}
 
 	buildSHA, _ := ExecutableSHA256()
@@ -863,6 +878,9 @@ func (d *Daemon) Close() {
 	if d.awake != nil {
 		d.awake.Close()
 	}
+	if d.screenOn != nil {
+		d.screenOn.Close()
+	}
 	if d.scripts != nil && !d.draining {
 		d.scripts.Close()
 	}
@@ -989,6 +1007,9 @@ func (d *Daemon) handleNoiseWS(w http.ResponseWriter, r *http.Request, meta conn
 	d.serveTransport(r.Context(), st, meta)
 }
 
+// socketSendBytes bounds what the system holds of a connection's output. By itself it takes several megabytes and lets the next write go on only once a good part of them is gone, which on a slow connection takes longer than writeTimeout although the client reads all the time.
+const socketSendBytes = 512 << 10
+
 // writeTimeout is how long a client may take to receive a message of size bytes. It grows with the message, so a slow connection gets a large one as well, such as the files of a pull.
 func writeTimeout(size int) time.Duration {
 	const slowestBytesPerSecond = 32 << 10
@@ -1042,6 +1063,9 @@ func (d *Daemon) serveTransport(parentCtx context.Context, transport relay.Trans
 		for frame := range client.sendCh {
 			if client.bufBytes.Add(-int64(len(frame.data))) < 0 {
 				client.bufBytes.Store(0)
+			}
+			if frame.terminal {
+				client.termBytes.Add(-int64(len(frame.data)))
 			}
 			watchdog.arm(writeTimeout(len(frame.data)))
 			err := transport.Write(ctx, frame.msgType, frame.data)
@@ -1163,10 +1187,14 @@ func (c *wsClient) closeSend() {
 }
 
 func (c *wsClient) enqueue(msgType websocket.MessageType, data []byte) {
+	c.enqueueFrame(outboundFrame{msgType: msgType, data: data})
+}
+
+func (c *wsClient) enqueueFrame(frame outboundFrame) {
 	if c.closedFlag.Load() {
 		return
 	}
-	n := int64(len(data))
+	n := int64(len(frame.data))
 	c.sendMu.Lock()
 	if c.sendClosed {
 		c.sendMu.Unlock()
@@ -1183,8 +1211,11 @@ func (c *wsClient) enqueue(msgType websocket.MessageType, data []byte) {
 		return
 	}
 	c.bufBytes.Add(n)
+	if frame.terminal {
+		c.termBytes.Add(n)
+	}
 	select {
-	case c.sendCh <- outboundFrame{msgType: msgType, data: data}:
+	case c.sendCh <- frame:
 	default:
 		c.sendClosed = true
 		c.closedFlag.Store(true)
@@ -1468,6 +1499,22 @@ func (pe *pooledSessionEncoder) writeValue(v any) error {
 			return nil
 		}
 		if out, ok := appendFetchTimelineResponseJSONFast(pe.scratch[:0], x); ok {
+			pe.scratch = out
+			pe.buf.Write(out)
+			return nil
+		}
+	case protocol.UsageHistory:
+		if out, ok := appendUsageHistoryJSONFast(pe.scratch[:0], &x); ok {
+			pe.scratch = out
+			pe.buf.Write(out)
+			return nil
+		}
+	case *protocol.UsageHistory:
+		if x == nil {
+			pe.buf.WriteString("null")
+			return nil
+		}
+		if out, ok := appendUsageHistoryJSONFast(pe.scratch[:0], x); ok {
 			pe.scratch = out
 			pe.buf.Write(out)
 			return nil
@@ -2752,39 +2799,11 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 			TerminalID string `json:"terminalId"`
 		}
 		_ = json.Unmarshal(sm.Data, &req)
-		// Output that arrives before the snapshot is on its way waits for it: the snapshot does not have it, and would put the screen back to before it.
-		var feedMu sync.Mutex
-		var early [][]byte
-		started := false
-		info, snap, detach, err := d.terminals.Attach(req.TerminalID, client.id, terminal.Subscriber{
-			OnOutput: func(slot uint8, data []byte) {
-				frame := protocol.EncodeTerminalFrame(protocol.TerminalOpOutput, slot, data)
-				feedMu.Lock()
-				defer feedMu.Unlock()
-				if !started {
-					early = append(early, frame)
-					return
-				}
-				client.enqueue(websocket.MessageBinary, frame)
-			},
-		})
-		if err != nil {
-			d.sendSessionReply(client, protocol.MsgTerminalAttachResp, sm.RequestID, info, err)
-			return
+		st, info, err := d.attachTerminal(client, req.TerminalID)
+		d.sendSessionReply(client, protocol.MsgTerminalAttachResp, sm.RequestID, info, err)
+		if err == nil {
+			go st.send()
 		}
-		if !client.onClose(req.TerminalID, detach) {
-			return
-		}
-		d.sendSessionReply(client, protocol.MsgTerminalAttachResp, sm.RequestID, info, nil)
-		if len(snap) > 0 {
-			client.enqueue(websocket.MessageBinary, protocol.EncodeTerminalFrame(protocol.TerminalOpOutput, info.Slot, snap))
-		}
-		feedMu.Lock()
-		defer feedMu.Unlock()
-		for _, frame := range early {
-			client.enqueue(websocket.MessageBinary, frame)
-		}
-		early, started = nil, true
 
 	case protocol.MsgTerminalKillReq:
 		var req struct {

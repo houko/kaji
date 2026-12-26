@@ -811,7 +811,7 @@ projectsCleanupCustom:
 projectsShipMode:
   message: 交付方式
 projectsShipBranchPR:
-  message: 分支与拉取请求
+  message: 分支与 Pull Request
 projectsShipTrunk:
   message: 直接推送到主干
 projectsShipCustom:
@@ -1079,7 +1079,7 @@ settingsGroupConnections:
 settingsModels:
   message: 模型与权限
 settingsWorktrees:
-  message: 工作树与清理
+  message: worktree 与清理
 settingsIntegrations:
   message: 集成
 settingsDevices:
@@ -1723,7 +1723,7 @@ compactionHandoff:
 compactionSessionLost:
   message: 智能体那边已没有这段对话的记录。
 compactUnsupportedTitle:
-  message: 此提供方不支持原生压缩
+  message: 此提供商不支持原生压缩
 compactUnsupportedMessage:
   message: 改为开始一个新会话，并用这段对话的记录作为开头？当前对话保持不变。
 compactStartFresh:
@@ -2145,7 +2145,7 @@ studioChangedFiles:
 studioResumeTask:
   message: "从中断处继续"
 studioWorkerProvider:
-  message: "服务商 · 留空跟随主管"
+  message: "提供商 · 留空跟随主管"
 studioWorkerModel:
   message: "模型 · 可选"
 studioTasks:
@@ -2163,7 +2163,7 @@ studioDepends:
 studioReviewCommit:
   message: "审查并提交"
 studioShipping:
-  message: "拉取请求与 CI"
+  message: "Pull Request 与 CI"
 studioJoin:
   message: "入职日期"
 studioActivity:
@@ -2325,7 +2325,7 @@ studioDesk:
 studioFolder:
   message: "直接在选中目录工作"
 studioTree:
-  message: "新建独立工作树"
+  message: "新建独立 worktree"
 studioWaiting:
   message: "等待交接"
 studioEmpty:
@@ -2566,7 +2566,7 @@ boardSettings:
 boardName:
   message: 名称
 boardProvider:
-  message: 提供方
+  message: 提供商
 boardModel:
   message: 模型
 boardBaseBranch:
@@ -2696,7 +2696,7 @@ secretsTitle:
 secretsSubtitle:
   message: 以环境变量注入会话、终端和脚本，并在时间线、通知和工具结果中显示为 [REDACTED:NAME]。保存后无法再读取值。
 secretsModelNote:
-  message: 遮盖发生在 Kaji 内。会话打印出的值仍会被模型看到，因为提供方会先收到输出。
+  message: 遮盖发生在 Kaji 内。会话打印出的值仍会被模型看到，因为提供商会先收到输出。
 secretsEmpty:
   message: 暂无密钥
 secretsAdd:
@@ -3170,7 +3170,7 @@ settingsToolGroupWorkspaceDesc:
 settingsToolGroupSchedules:
   message: 定时任务
 settingsToolGroupPullRequests:
-  message: 拉取请求
+  message: Pull Request
 settingsToolGroupComputer:
   message: "电脑操作"
 settingsToolGroupBrowser:
@@ -3668,7 +3668,7 @@ diffNoTurns:
 diffCheckpointMissing:
   message: 该轮次的检查点已不在仓库中
 diffSharedWorktree:
-  message: 共享工作树：本轮期间其他会话也在此运行，其改动也包含在内
+  message: 共享 worktree：本轮期间其他会话也在此运行，其改动也包含在内
 diffHideTests:
   message: 隐藏测试
 diffFileOrder:
@@ -3679,6 +3679,14 @@ diffOrderImportance:
   message: "顺序：重要性"
 diffApplyFileOrder:
   message: 应用更新后的文件顺序
+diffKindCode:
+  message: "代码"
+diffKindTests:
+  message: "测试"
+diffKindGenerated:
+  message: "自动生成"
+diffKindDocuments:
+  message: "文档"
 diffGeneratedFiles:
   message: "{count, plural, other {# 个生成文件}}"
 diffGeneratedDeferred:
@@ -3846,7 +3854,7 @@ modelHandover:
 settingsLimitsTitle:
   message: 上限
 settingsLimitsFooter:
-  message: 等待你回复或电脑休眠的时间不计入。费用上限只对会报告费用的提供方生效；Claude 在一轮结束时才报告费用，所以单轮费用上限对它只提醒、不中止。其他提供方受时长、轮数和 token 限制。可用 kaji session limits 为单个会话单独设置。
+  message: 等待你回复或电脑休眠的时间不计入。费用上限只对会报告费用的提供商生效；Claude 在一轮结束时才报告费用，所以单轮费用上限对它只提醒、不中止。其他提供商受时长、轮数和 token 限制。可用 kaji session limits 为单个会话单独设置。
 settingsLimitsTurnTime:
   message: 单轮时长上限
 settingsLimitsTurnTimeDetail:
@@ -3860,13 +3868,13 @@ settingsLimitsSessionCost:
 settingsLimitsSessionCostDetail:
   message: 达到后暂停该会话的下一轮，直到你调高上限
 settingsLimitsChildTurns:
-  message: 子代理轮数预算
+  message: 子智能体轮数预算
 settingsLimitsChildDetail:
   message: 用于其他会话创建且未指定预算的会话，用到 80% 时会提醒它
 settingsLimitsChildTokens:
-  message: 子代理 token 预算
+  message: 子智能体 token 预算
 settingsLimitsChildCost:
-  message: 子代理费用预算
+  message: 子智能体费用预算
 settingsLimitsSwarmTasks:
   message: "蜂群任务数"
 settingsLimitsSwarmTasksDetail:
@@ -3874,7 +3882,7 @@ settingsLimitsSwarmTasksDetail:
 settingsLimitsSwarmWorkers:
   message: "蜂群同时运行数"
 settingsLimitsSwarmWorkersDetail:
-  message: "一个蜂群最多同时运行多少个工作者，所有电脑合计。它们共用同一个提供方账号。"
+  message: "一个蜂群最多同时运行多少个工作者，所有电脑合计。它们共用同一个提供商账号。"
 settingsLimitsSwarmTaskCount:
   message: "{count, plural, other {# 个任务}}"
 settingsLimitsSwarmWorkerCount:
@@ -3957,6 +3965,8 @@ explorerRenamed:
   message: "已重命名为 {path}"
 explorerFilterFiles:
   message: 筛选文件...
+explorerReadFailed:
+  message: "无法读取此文件夹"
 explorerNoMatches:
   message: 没有匹配的文件
 explorerGitAdded:
@@ -4080,7 +4090,7 @@ schedulesSession:
 schedulesSessionRequired:
   message: "请选择接收提示词的会话"
 schedulesProvider:
-  message: "提供方"
+  message: "提供商"
 schedulesModel:
   message: "模型"
 schedulesMode:
@@ -4118,11 +4128,11 @@ schedulesWebhookEvents:
 schedulesWebhookMaxRuns:
   message: "Webhook 运行上限"
 schedulesWebhookMaxRunsDetail:
-  message: "达到后暂停该计划"
+  message: "达到后暂停该定时任务"
 schedulesWebhookURL:
   message: "地址"
 schedulesWebhookSaveFirst:
-  message: "保存计划后显示"
+  message: "保存定时任务后显示"
 schedulesWebhookLocalOnly:
   message: "仅限本机；外部发送方需先为守护进程开启隧道"
 schedulesWebhookSecret:
@@ -4138,7 +4148,7 @@ schedulesWebhookSecretShown:
 schedulesWebhookCopied:
   message: "已复制"
 schedulesPRTrigger:
-  message: "拉取请求"
+  message: "Pull Request"
 schedulesPRChange:
   message: "触发条件"
 schedulesPRChangeAny:
@@ -4150,7 +4160,7 @@ schedulesPRChangeReview:
 schedulesPRChangeCI:
   message: "有新的 CI 结果"
 schedulesTriggerRequired:
-  message: "由事件触发时，请选择 Webhook 或拉取请求"
+  message: "由事件触发时，请选择 Webhook 或 Pull Request"
 schedulesOnEvents:
   message: "事件触发"
 schedulesTriggerWebhook:
@@ -4708,7 +4718,7 @@ settingsUsageLimitAutoResumeDetail:
 settingsFailedChecks:
   message: 把失败的检查交给会话
 settingsFailedChecksDetail:
-  message: "会话创建的拉取请求检查失败时，会话自动开始修复，最多连续三次"
+  message: "会话创建的 Pull Request 检查失败时，会话自动开始修复，最多连续三次"
 settingsReviewAutoSend:
   message: 自动发送审查结果
 settingsReviewAutoSendDetail:
@@ -4716,7 +4726,7 @@ settingsReviewAutoSendDetail:
 settingsAutoCompact:
   message: 自动压缩上下文
 settingsAutoCompactDetail:
-  message: 回合结束后若会话的上下文窗口用量达到阈值，先用提供方原生的 /compact 压缩，再继续工作
+  message: 回合结束后若会话的上下文窗口用量达到阈值，先用提供商原生的 /compact 压缩，再继续工作
 settingsAutoCompactThreshold:
   message: 自动压缩阈值
 settingsAutoCompactInstructions:
@@ -5338,7 +5348,7 @@ homeShowMore:
 homeSessionConfig:
   message: "智能体"
 homeWorktree:
-  message: "工作树"
+  message: "worktree"
 homeSessionCount:
   message: "{count, plural, other {# 个会话}}"
 homeOtherLocation:
@@ -5414,7 +5424,7 @@ shellOnboardUseExample:
 shellOnboardExample:
   message: "概括这个项目的用途和运行方法，不要修改任何文件。"
 shellOnboardCharges:
-  message: "此任务会使用你的服务商账号，可能产生费用。"
+  message: "此任务会使用你的提供商账号，可能产生费用。"
 shellOnboardReviewDraft:
   message: "请先完成设置，在首页确认附件或会话数量后再发送。"
 shellOnboardDefaultAgent:
@@ -5448,7 +5458,7 @@ shellProviderMissing:
 shellProviderReady:
   message: "就绪"
 shellProviderSettings:
-  message: "提供方设置"
+  message: "提供商设置"
 shellReadingHistory:
   message: "正在读取会话历史…"
 shellRecordShortcut:
@@ -5601,7 +5611,7 @@ composerSuggestSkills:
   message: 技能
 
 composerSuggestForge:
-  message: Issue 和拉取请求
+  message: Issue 和 Pull Request
 
 # --- Orca Bots ---
 botsSectionTitle:
@@ -6269,7 +6279,7 @@ settingsRemoteDesktopDetail:
 settingsSessionComputerUse:
   message: "允许会话操作这台电脑"
 settingsSessionComputerUseDetail:
-  message: "会话和 Bot 可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点"
+  message: "会话和机器人可以查看屏幕并操作鼠标和键盘；操作时屏幕顶部会显示圆点"
 settingsRemoteDesktopScreen:
   message: "屏幕录制"
 settingsRemoteDesktopInput:
@@ -7951,9 +7961,9 @@ settingsStudioTurnMinutes:
 settingsStudioTurnMinutesDetail:
   message: "非托管的单轮不限时"
 settingsStudioSwarmMembers:
-  message: "集群成员"
+  message: "蜂群成员"
 settingsStudioSwarmParallel:
-  message: "集群并行回合"
+  message: "蜂群并行回合"
 settingsStudioRepairRounds:
   message: "{count, plural, other {# 轮}}"
 settingsStudioPracticeHour:
@@ -8678,7 +8688,7 @@ nsgoBotAccessKept:
 shellAgentNoBot:
   message: "请先在提供商设置里配置 NSGo Bot 的连接，然后刷新。"
 forgeCliNotInstalled:
-  message: "这台主机没有安装 {cli}，无法使用拉取请求"
+  message: "这台主机没有安装 {cli}，无法使用 Pull Request"
 forgeNotSignedIn:
   message: "{cli} 未登录 {host}"
 forgeSignInTerminal:
@@ -8698,7 +8708,7 @@ canvasLeft:
 canvasNames:
   message: "显示名称"
 canvasNone:
-  message: "此工作区中没有正在绘画的集群。"
+  message: "此工作区中没有正在绘画的蜂群。"
 canvasFailed:
   message: "无法加载画布。"
 nodesTitle:
@@ -8911,3 +8921,19 @@ modelFavoriteAdd:
   message: "添加到收藏"
 modelFavoriteRemove:
   message: "从收藏中移除"
+cloudflareToken:
+  message: "API 令牌"
+cloudflareCreateToken:
+  message: "创建令牌"
+cloudflareRefused:
+  message: "Cloudflare 不接受这个令牌。"
+cloudflareNoAccount:
+  message: "这个令牌访问不到任何账户或网站。"
+cloudflareUnreachable:
+  message: "无法连接 Cloudflare：{reason}"
+cloudflareNotKept:
+  message: "钥匙串没有保存令牌，登录只保持到 Kaji 退出：{reason}"
+cloudflareNotForgotten:
+  message: "钥匙串没有删除令牌：{reason}"
+cloudflareNotRead:
+  message: "无法读取钥匙串：{reason}"

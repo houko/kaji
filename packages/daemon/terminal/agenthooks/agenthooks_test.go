@@ -243,3 +243,31 @@ func TestShellCommandQuoting(t *testing.T) {
 		t.Fatal("unsafe tokens are quoted")
 	}
 }
+
+// TestInstallWritesThroughALinkedConfig keeps the link of a settings file that lives with the user's dotfiles.
+func TestInstallWritesThroughALinkedConfig(t *testing.T) {
+	home, dotfiles := t.TempDir(), t.TempDir()
+	target := filepath.Join(dotfiles, "settings.json")
+	if err := os.WriteFile(target, []byte(`{"model": "opus"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(home, ".claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skip(err)
+	}
+	o := Options{HomeDir: home, Env: func(string) string { return "" }}
+	p := Lookup("claude")
+	if _, err := p.Install(o); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.Readlink(link); err != nil || got != target {
+		t.Fatalf("settings.json is no longer the link it was: %q, %v", got, err)
+	}
+	b, err := os.ReadFile(target)
+	if err != nil || !strings.Contains(string(b), "KAJI_HOOK_CLI") || !strings.Contains(string(b), `"model": "opus"`) {
+		t.Fatalf("linked settings: %s, %v", b, err)
+	}
+}

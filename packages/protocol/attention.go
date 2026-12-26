@@ -161,6 +161,8 @@ type NotificationAction struct {
 	RequestID     string   `json:"requestId,omitempty"`
 	OperationText string   `json:"operationText,omitempty"`
 	Options       []string `json:"options,omitempty"`
+	// OptionsOnly means a question takes one of its options and no reply in the user's own words.
+	OptionsOnly bool `json:"optionsOnly,omitempty"`
 }
 
 // NotificationActionCategory is the push category (Expo's categoryId) that shows a kind's buttons on mobile.

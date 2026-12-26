@@ -212,6 +212,8 @@ func startPluginProcess(mgr *Manager, p protocol.PluginManifest, logs *logRing) 
 	}
 	stderrW := &lineWriter{stream: "stderr", ring: logs}
 	cmd.Stderr = stderrW
+	// A child that outlives the server and holds its output must not hide that the server is gone.
+	cmd.WaitDelay = toolExitGrace
 	proc := &pluginProcess{
 		pluginID: p.ID,
 		mgr:      mgr,
@@ -232,6 +234,9 @@ func startPluginProcess(mgr *Manager, p protocol.PluginManifest, logs *logRing) 
 	go proc.readLoop(stdout)
 	go func() {
 		werr := cmd.Wait()
+		if errors.Is(werr, exec.ErrWaitDelay) {
+			werr = nil
+		}
 		stderrW.flush()
 		proc.exited(werr)
 	}()

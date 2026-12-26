@@ -124,7 +124,7 @@ func (s *Service) PRCheckoutTarget(ctx context.Context, repoRoot string, number 
 	}
 	out, err := runGHTimeout(ctx, repoRoot, 15*time.Second, "api", "graphql",
 		"-f", "query="+prCheckoutTargetQuery,
-		"-F", "owner="+owner, "-F", "name="+name, "-F", "number="+strconv.Itoa(number))
+		"-f", "owner="+owner, "-f", "name="+name, "-F", "number="+strconv.Itoa(number))
 	if err != nil {
 		return PullRequestCheckoutTarget{}, err
 	}
@@ -734,7 +734,7 @@ func (s *Service) WorktreeDirty(ctx context.Context, worktreeDir, mainCheckout s
 
 // dirtyIgnoringSharedLinks reports uncommitted or untracked changes in a worktree, not counting shared directory links, which removal unlinks without touching their targets.
 func (s *Service) dirtyIgnoringSharedLinks(ctx context.Context, worktreeDir, mainCheckout string) (bool, error) {
-	out, err := runGit(ctx, worktreeDir, "--no-optional-locks", "status", "--porcelain", "-z")
+	out, err := runGit(ctx, worktreeDir, "--no-optional-locks", "status", "--porcelain", "--untracked-files=normal", "-z")
 	if err != nil {
 		return false, err
 	}
@@ -813,7 +813,7 @@ func (s *Service) PRActivity(ctx context.Context, cwd string, number int) (proto
 	}
 	out, err := runGHTimeout(ctx, cwd, 20*time.Second, "api", "graphql",
 		"-f", "query="+prTimelineQuery,
-		"-F", "owner="+owner, "-F", "name="+name, "-F", "number="+strconv.Itoa(number))
+		"-f", "owner="+owner, "-f", "name="+name, "-F", "number="+strconv.Itoa(number))
 	if err != nil {
 		return protocol.PRTimeline{}, err
 	}
@@ -1119,7 +1119,7 @@ func (s *Service) ReadGitHubChangeRequest(ctx context.Context, canonical string)
 	if host != "github.com" {
 		args = append(args, "--hostname", host)
 	}
-	args = append(args, "-f", "query="+changeRequestSnapshotQuery, "-F", "owner="+owner, "-F", "name="+repo, "-F", "number="+strconv.Itoa(number))
+	args = append(args, "-f", "query="+changeRequestSnapshotQuery, "-f", "owner="+owner, "-f", "name="+repo, "-F", "number="+strconv.Itoa(number))
 	wd, _ := os.Getwd()
 	out, runErr := runGHTimeout(ctx, wd, 30*time.Second, args...)
 	status, headers, body := ParseCLIHTTPResponse(string(out))
@@ -1306,12 +1306,7 @@ func (s *Service) PullRequestForCheckout(ctx context.Context, cwd string) (*prot
 		Author      struct {
 			Login string `json:"login"`
 		} `json:"author"`
-		StatusCheckRollup []struct {
-			Name       string `json:"name"`
-			Status     string `json:"status"`
-			Conclusion string `json:"conclusion"`
-			DetailsURL string `json:"detailsUrl"`
-		} `json:"statusCheckRollup"`
+		StatusCheckRollup ghStatusRollup `json:"statusCheckRollup"`
 	}
 	if err := json.Unmarshal(out, &raw); err != nil {
 		return nil, err
@@ -1331,9 +1326,7 @@ func (s *Service) PullRequestForCheckout(ctx context.Context, cwd string) (*prot
 		Draft:      raw.IsDraft,
 		UpdatedAt:  time.Now().UTC(),
 	}
-	for _, c := range raw.StatusCheckRollup {
-		pr.Checks = append(pr.Checks, protocol.CICheck{Name: c.Name, Status: strings.ToLower(c.Status), Conclusion: strings.ToLower(c.Conclusion), URL: c.DetailsURL})
-	}
+	pr.Checks = raw.StatusCheckRollup.checks()
 	// A status gives gh less time than this lookup has, so on a slow connection this is the only answer there is.
 	s.noteFoundPR(cwd, s.CurrentBranch(ctx, cwd), pr)
 	return pr, nil

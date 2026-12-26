@@ -1116,3 +1116,44 @@ func TestStudioLeadInitialLook(t *testing.T) {
 		t.Fatal(staff, err)
 	}
 }
+
+// A worker's session may compact itself after the reply, and the end of the work is reported only then.
+func TestWorkerReplyBeforeACompactionIsDelivered(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status protocol.SessionStatus
+		turnID string
+	}{
+		{"compacted", protocol.SessionStatusIdle, "count"},
+		{"compaction failed", protocol.SessionStatusError, "count"},
+		{"recovered", protocol.SessionStatusIdle, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, _ := newTestBotsService(t)
+			bot, err := svc.CreateBot(protocol.BotCreateRequest{Name: "Stock"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			item, err := svc.linkWorker(bot, protocol.BotWorkerSpawnRequest{Prompt: "Count stock"}, "Worker", "ws", "se-stock")
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, row := range []protocol.TimelineItem{
+				{ID: "reply", TurnID: "count", Type: protocol.TimelineAssistantMessage, Text: "47 + 23 = 70"},
+				{ID: "compaction", TurnID: "compact-1", Type: protocol.TimelineCompaction, Compaction: &protocol.CompactionDetail{Trigger: protocol.CompactionAuto}},
+			} {
+				if _, err := svc.deps.Store.AppendTimelineRow("se-stock", 1, row); err != nil {
+					t.Fatal(err)
+				}
+			}
+			svc.handleWorkerTurnSettled(session.TurnSettled{TurnID: tc.turnID, Session: protocol.SessionSnapshot{
+				ID: "se-stock", WorkspaceID: "ws", Status: tc.status, LastError: "compacting failed",
+				Labels: map[string]string{"kaji.bot_role": "worker", "kaji.bot_id": bot.ID, "kaji.bot_item_id": item.ID},
+			}})
+			got, err := svc.GetItem(bot.ID, item.ID)
+			if err != nil || got.WaitReason != "Review the worker result" || !strings.Contains(got.Comments[len(got.Comments)-1].Body, "47 + 23 = 70") {
+				t.Fatalf("delivery: %+v, err=%v", got, err)
+			}
+		})
+	}
+}

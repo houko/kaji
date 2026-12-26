@@ -23,13 +23,39 @@ func (s *Store) migrateSettledRules() error {
 func (s *Store) SettleRule(scopeID, rule string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.db.Exec(`INSERT INTO settled_rules(scope_id, rule, settled_at) VALUES (?, ?, ?) ON CONFLICT(scope_id, rule) DO NOTHING`, scopeID, rule, time.Now().UnixNano())
+	var err error
+	if s.stmts != nil && s.stmts.insertSettledRule != nil {
+		_, err = s.stmts.insertSettledRule.Exec(scopeID, rule, time.Now().UnixNano())
+	} else {
+		_, err = s.db.Exec(`INSERT INTO settled_rules(scope_id, rule, settled_at) VALUES (?, ?, ?) ON CONFLICT(scope_id, rule) DO NOTHING`, scopeID, rule, time.Now().UnixNano())
+	}
+	if err == nil && s.cache != nil {
+		s.cache.putSettledRule(scopeID, rule)
+	}
 	return err
 }
 
 // RuleSettled reports whether the user decided about rule before.
 func (s *Store) RuleSettled(scopeID, rule string) (bool, error) {
-	var settled bool
-	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM settled_rules WHERE scope_id = ? AND rule = ?)`, scopeID, rule).Scan(&settled)
+	var cacheGen uint64
+	if s.cache != nil {
+		if settled, hit, gen := s.cache.getSettledRule(scopeID, rule); hit {
+			return settled, nil
+		} else {
+			cacheGen = gen
+		}
+	}
+	var (
+		settled bool
+		err     error
+	)
+	if s.stmts != nil && s.stmts.isRuleSettled != nil {
+		err = s.stmts.isRuleSettled.QueryRow(scopeID, rule).Scan(&settled)
+	} else {
+		err = s.roDB().QueryRow(`SELECT EXISTS(SELECT 1 FROM settled_rules WHERE scope_id = ? AND rule = ?)`, scopeID, rule).Scan(&settled)
+	}
+	if err == nil && s.cache != nil {
+		s.cache.setSettledRule(scopeID, rule, cacheGen, settled)
+	}
 	return settled, err
 }

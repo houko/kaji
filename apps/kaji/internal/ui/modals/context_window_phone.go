@@ -1,7 +1,6 @@
 package modals
 
 import (
-	"fmt"
 	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
@@ -34,7 +33,7 @@ func contextWindowSheet(cx *core.Scope, app *state.AppState) core.Node {
 				phone.OrderFact(cx, "", func() string { return locales.ContextInputTokens(cx) }, func() string { return number(int64(usage().InputTokens)) }),
 				phone.OrderFact(cx, "", func() string { return locales.ContextCachedTokens(cx) }, func() string { return number(int64(usage().CachedInputTokens)) }),
 				phone.OrderFact(cx, "", func() string { return locales.ContextOutputTokens(cx) }, func() string { return number(int64(usage().OutputTokens)) }),
-				phone.OrderFact(cx, "", func() string { return locales.ContextEstCost(cx) }, func() string { return fmt.Sprintf("$%.4f", usage().TotalCostUSD) }),
+				phone.OrderFact(cx, "", func() string { return locales.ContextEstCost(cx) }, func() string { return usageview.Spend(usage().TotalCostUSD) }),
 			),
 			accountUsage(cx, app),
 			core.View{Style: core.Style{Padding: core.Edges{Top: 12, Left: phone.Inset, Right: phone.Inset}}, Children: []core.Node{

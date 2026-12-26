@@ -72,6 +72,9 @@ func (f *fakeBackend) Scroll(dx, dy int) error {
 }
 func (f *fakeBackend) Type(t string) error { return f.record("type " + t) }
 func (f *fakeBackend) Key(k string, m []string, down, up bool) error {
+	if up {
+		k += " up"
+	}
 	return f.record("key " + k)
 }
 func (f *fakeBackend) paint(r image.Rectangle, c color.RGBA) {
@@ -310,6 +313,9 @@ func TestStopAllTellsClientsAndStopClientIsQuiet(t *testing.T) {
 	a.next(t)
 	b.next(t)
 	s.StopClient("a")
+	if !s.ScreenWatched() {
+		t.Fatal("the other client still watches")
+	}
 	a.none(t, 30*time.Millisecond)
 	enabled.Store(false)
 	s.StopAll("turned off")
@@ -317,7 +323,7 @@ func TestStopAllTellsClientsAndStopClientIsQuiet(t *testing.T) {
 	if err != nil || op != protocol.RemoteDesktopOpEnd || id != 1 || reason != "turned off" {
 		t.Fatalf("end %#x %d %q %v", op, id, reason, err)
 	}
-	if len(s.Sessions()) != 0 {
+	if len(s.Sessions()) != 0 || s.ScreenWatched() {
 		t.Fatal("sessions left")
 	}
 }
@@ -360,5 +366,101 @@ func TestRequestGrant(t *testing.T) {
 	}
 	if err := New(Options{Backend: unsupported{"no display"}}).RequestGrant(""); err != nil {
 		t.Errorf("a host without a screen should answer with its status, not %v", err)
+	}
+}
+
+// waitCalls returns the backend's calls once the last of them is want.
+func waitCalls(t *testing.T, fb *fakeBackend, want string) []string {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		calls := fb.callsSnapshot()
+		if len(calls) > 0 && calls[len(calls)-1] == want {
+			return calls
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("calls %q, want them to end with %q", calls, want)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// Whoever sits at the computer must not find a button or key held down by a client that is gone.
+func TestEndOfStreamReleasesWhatItHolds(t *testing.T) {
+	for _, c := range []struct {
+		name          string
+		press         protocol.RemoteDesktopInput
+		pressed, want string
+	}{
+		{"button", protocol.RemoteDesktopInput{Kind: protocol.RemoteInputDown, X: 1, Y: 1, Button: protocol.RemoteButtonRight}, "down right", "up right"},
+		{"key", protocol.RemoteDesktopInput{Kind: protocol.RemoteInputKey, Key: "a", Down: true}, "key a", "key a up"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fb := newFake(256, 128)
+			s, _ := newService(fb, on())
+			if _, err := s.Start(Owner{ClientID: "c", Send: newSink().send}, protocol.RemoteDesktopStartRequest{StreamID: 1, DisplayID: 1}); err != nil {
+				t.Fatal(err)
+			}
+			c.press.StreamID = 1
+			if err := s.Input("c", c.press); err != nil {
+				t.Fatal(err)
+			}
+			waitCalls(t, fb, c.pressed)
+			s.StopClient("c")
+			waitCalls(t, fb, c.want)
+		})
+	}
+	t.Run("nothing held", func(t *testing.T) {
+		fb := newFake(256, 128)
+		s, _ := newService(fb, on())
+		if _, err := s.Start(Owner{ClientID: "c", Send: newSink().send}, protocol.RemoteDesktopStartRequest{StreamID: 1, DisplayID: 1}); err != nil {
+			t.Fatal(err)
+		}
+		for _, kind := range []string{protocol.RemoteInputDown, protocol.RemoteInputUp} {
+			if err := s.Input("c", protocol.RemoteDesktopInput{StreamID: 1, Kind: kind, Button: protocol.RemoteButtonLeft}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		before := waitCalls(t, fb, "up left")
+		s.StopClient("c")
+		time.Sleep(30 * time.Millisecond)
+		if after := fb.callsSnapshot(); len(after) != len(before) {
+			t.Fatalf("calls after the end: %q", after[len(before):])
+		}
+	})
+}
+
+// The first picture takes a while, and the host's user can turn remote desktop off during it.
+func TestStartWhileRemoteDesktopIsTurnedOff(t *testing.T) {
+	var asked atomic.Int32
+	s := New(Options{Backend: newFake(64, 64), Enabled: func() bool { return asked.Add(1) == 1 }, Interval: 5 * time.Millisecond})
+	if _, err := s.Start(Owner{ClientID: "c", Send: newSink().send}, protocol.RemoteDesktopStartRequest{StreamID: 1}); !errors.Is(err, ErrDisabled) {
+		t.Fatalf("Start = %v, want %v", err, ErrDisabled)
+	}
+	if got := s.Sessions(); len(got) != 0 {
+		t.Fatalf("the screen is still sent to %+v", got)
+	}
+}
+
+// A stream that ends by itself while its client replaces it must leave the new one listed, or nothing can stop that any more.
+func TestEndingStreamKeepsItsReplacement(t *testing.T) {
+	fb := newFake(64, 64)
+	s, _ := newService(fb, on())
+	out := newSink()
+	if _, err := s.Start(Owner{ClientID: "c", Send: out.send}, protocol.RemoteDesktopStartRequest{StreamID: 1}); err != nil {
+		t.Fatal(err)
+	}
+	out.next(t)
+	key := streamKey{client: "c", id: 1}
+	replacement := &stream{key: key}
+	s.mu.Lock()
+	ending := s.streams[key]
+	s.streams[key] = replacement
+	s.mu.Unlock()
+	out.closed.Store(true)
+	fb.paint(image.Rect(0, 0, 8, 8), color.RGBA{1, 2, 3, 255})
+	<-ending.done
+	if s.get(key) != replacement {
+		t.Fatal("the end of the old stream took the new one from the list")
 	}
 }

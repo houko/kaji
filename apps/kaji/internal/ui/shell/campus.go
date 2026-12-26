@@ -300,7 +300,11 @@ func (j *journey) visitors() []visitor {
 		}
 		guest("Aya", locales.CampusEquip(cx), choice{label, lucide.Compass, func() { _ = j.startInTools.Set(!j.startInTools.GetUntracked()) }})
 		guest("Sol", locales.CampusMessage(cx), choice{locales.HostPair(cx), lucide.Radio, func() { a.PairDialogOpen.Set(true) }})
-		guest("Noa", locales.CampusEnergy(cx), choice{locales.NavUsage(cx), lucide.ChartColumn, func() { a.UsageOpen.Set(true) }})
+		tools := []choice{{locales.NavUsage(cx), lucide.ChartColumn, func() { a.UsageOpen.Set(true) }}}
+		if a.Cloudflare != nil {
+			tools = append(tools, choice{"Cloudflare", lucide.Cloud, a.Cloudflare.Show})
+		}
+		guest("Noa", locales.CampusEnergy(cx), tools...)
 	}
 	return cast
 }
@@ -456,7 +460,7 @@ func (j *journey) world(cx *core.Scope, journal func(*core.Scope) core.Node) cor
 		}
 		f := studio.Floor{Room: room().room, Selected: j.speaking.Get(), Active: -1, Explore: true, Map: p.atlas.Get(), Walk: p.walk.Get(), Gate: p.gate.Get(), Entry: j.entry, Crossing: j.crossing, Jump: p.jump.Get(), Approach: p.approach.Get(), Closeup: j.speaking.Get() >= 0,
 			Star: !slices.Contains(p.stars.Get(), room().room), Spirit: len(p.stars.Get()) >= 7, Night: p.night.Get(),
-			Menu: j.gear.open.Get() || p.atlas.Get() || j.speaking.Get() >= 0 || a.ImportSessionOpen.Get() || a.Bots.NewBotGroupOpen.Get() || a.Shell.PanePicker.Get() != "" || a.PairDialogOpen.Get() || a.CommandOpen.Get() || a.UsageOpen.Get() || a.NewWorkspaceOpen.Get() || a.Shell.OnboardingOpen.Get() || a.Bots.NewBotOpen.Get() || a.Shell.AddProjectOpen.Get() || a.RemoteDesktop.Open.Get()}
+			Menu: j.gear.open.Get() || p.atlas.Get() || j.speaking.Get() >= 0 || a.ImportSessionOpen.Get() || a.Bots.NewBotGroupOpen.Get() || a.Shell.PanePicker.Get() != "" || a.PairDialogOpen.Get() || a.CommandOpen.Get() || a.UsageOpen.Get() || a.NewWorkspaceOpen.Get() || a.Shell.OnboardingOpen.Get() || a.Bots.NewBotOpen.Get() || a.Shell.AddProjectOpen.Get() || a.RemoteDesktop.Open.Get() || a.Cloudflare.Showing()}
 		if f.Selected < 0 {
 			f.Selected = 0
 		}
