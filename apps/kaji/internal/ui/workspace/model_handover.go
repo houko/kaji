@@ -10,6 +10,11 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
+// modelHandoverText says which model took over from which one in row it.
+func modelHandoverText(cx *core.Scope, app *state.AppState, it protocol.TimelineItem) string {
+	return locales.ModelHandover(cx, app.ModelTitle(it.FromProvider, it.Handover.FromModel), app.ModelTitle(it.ToProvider, it.Handover.ToModel))
+}
+
 // modelHandoverRow says which model went on with a turn, which one it took over from and why. Such a row never changes once appended.
 func modelHandoverRow(cx *core.Scope, app *state.AppState, it protocol.TimelineItem) core.Node {
 	warning := func() core.Color { return theme.StatusWarning(cx.Dark()) }
@@ -18,9 +23,7 @@ func modelHandoverRow(cx *core.Scope, app *state.AppState, it protocol.TimelineI
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
 		Children: []core.Node{
 			theme.Icon(lucide.ArrowRightLeft, 13, warning),
-			theme.Textf(func() string {
-				return locales.ModelHandover(cx, app.ModelTitle(it.FromProvider, h.FromModel), app.ModelTitle(it.ToProvider, h.ToModel))
-			}, 11.5, ui.Regular, warning),
+			theme.Textf(func() string { return modelHandoverText(cx, app, it) }, 11.5, ui.Regular, warning),
 		},
 	}}
 	if h.Error != "" {

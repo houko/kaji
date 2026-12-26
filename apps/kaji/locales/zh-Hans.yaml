@@ -8009,6 +8009,12 @@ phoneAlwaysAllowAsk:
   message: "始终允许 {tool}？"
 phoneAlwaysAllowScope:
   message: "此后这个会话使用 {tool} 前不再询问，无论用它执行什么。"
+phoneAlwaysAllowCommandScope:
+  message: "此后这个会话运行 {command} 前不再询问，参数不同也一样。"
+phoneAlwaysAllowExactAsk:
+  message: "始终允许这条命令？"
+phoneAlwaysAllowExactScope:
+  message: "此后这个会话运行与此完全相同的命令前不再询问，其他命令仍会询问。"
 phoneAlwaysAllowed:
   message: "已始终允许"
 phoneApproved:

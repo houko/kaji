@@ -63,6 +63,7 @@ Agents you manage are now called sessions.
 - The browser console shows what the page logs and its errors, counts the errors on its button, and adds them to your message.
 - Pages and HTML previews that set no background of their own are readable in the dark theme, as they stand on white like in any browser.
 - A file that could not be uploaded stays with your message, where you can try again or remove it, and the message no longer leaves without it.
+- On phones, a conversation also shows where it stands after a break, a rule it proposes for the project and in your language when it tries again, and "Always allow" can cover one command instead of the whole tool.
 
 ### Connected computers
 
