@@ -142,6 +142,7 @@ Agents you manage are now called sessions.
 - Sessions that end while the one that started them is busy are reported to it in one message, which costs one turn instead of one for each.
 - A session that gives another round of work to a session it started is told when that round is done, too.
 - A terminal that prints faster than the connection can carry no longer cuts off the computer: it catches up with its current screen, while chat and Git go on.
+- After the computer wakes up, changes its network, or the app comes back on a phone, dead connections are noticed and dialed again within seconds.
 - Kaji gives back the memory that opening the 3D office takes, about 4 GB on a Mac, as soon as the office is on the screen.
 - The 3D office needs about 0.7 GB less graphics memory, and its models are 11 MB smaller.
 - `kaji rollout --target release` publishes the local build as the next official release once it works on your computers, and a rollout finds Kaji on a host wherever it is installed, not only in `~/.kaji/bin`.

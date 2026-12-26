@@ -584,6 +584,7 @@ type AppState struct {
 	clientHostID         string
 	localDaemon          *localdaemon.Handle
 	reconnectSeq         uint64
+	retrySeq             uint64     // the dial whose next try waits for its time, while it equals reconnectSeq
 	launchMu             sync.Mutex // held while this computer's daemon starts
 	launchedURL          string     // where the daemon started by launchLocalDaemon at startup answers; guarded by launchMu
 	shownDial            uint64     // the dial the connection's status is about (UI goroutine)
@@ -944,6 +945,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 	s.initAttention(cx)
 	s.watchLost(cx)
 	s.retryStopped(cx)
+	s.checkAfterWake(cx)
 
 	s.Shell = newShellUIState(cx, s)
 	s.watchTerminalDesk(cx)
@@ -1558,6 +1560,9 @@ func (s *AppState) scheduleReconnect(host HostEntry, seq uint64, attempt int) {
 	}
 	// Equal jitter in [base/2, base] matching Paseo's reconnect backoff.
 	delay := base/2 + time.Duration(rand.Int64N(int64(base/2)+1))
+	s.mu.Lock()
+	s.retrySeq = max(s.retrySeq, seq)
+	s.mu.Unlock()
 	time.AfterFunc(delay, func() {
 		s.mu.Lock()
 		ok := !s.closed && s.reconnectSeq == seq
