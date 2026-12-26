@@ -112,7 +112,8 @@ func (p *presenceTracker) heartbeat() protocol.ClientHeartbeat {
 type attentionClearer struct {
 	focusedSessionID string
 	pending          bool
-	inFlight         bool
+	// inFlight are the sessions being marked as read.
+	inFlight map[string]bool
 }
 
 // request asks to read the session on screen again, as Paseo's controller does when its input gains focus; observe performs it.
@@ -135,20 +136,27 @@ func (c *attentionClearer) observe(focusedSessionID string, ready bool, session 
 		return ""
 	}
 	c.pending = false
-	if !session.AttentionRequired || protocol.AttentionKind(session.AttentionReason) == protocol.AttentionPermission || c.inFlight {
+	return c.start(session)
+}
+
+// start returns session as one being marked as read from now on, or "" when it has nothing to clear.
+func (c *attentionClearer) start(session *protocol.SessionSnapshot) string {
+	if !session.AttentionRequired || protocol.AttentionKind(session.AttentionReason) == protocol.AttentionPermission || c.inFlight[session.ID] {
 		return ""
 	}
-	c.inFlight = true
+	if c.inFlight == nil {
+		c.inFlight = map[string]bool{}
+	}
+	c.inFlight[session.ID] = true
 	return session.ID
 }
 
 // leave takes the session whose conversation the user just left on a phone and returns it when it has something to clear, or "". The conversation fills a phone's screen, so what arrived while it was open was seen, unlike at a desk the user may be away from.
 func (c *attentionClearer) leave(session *protocol.SessionSnapshot) string {
-	if session == nil || !session.AttentionRequired || protocol.AttentionKind(session.AttentionReason) == protocol.AttentionPermission || c.inFlight {
+	if session == nil {
 		return ""
 	}
-	c.inFlight = true
-	return session.ID
+	return c.start(session)
 }
 
 // initAttention binds notification preferences and starts presence reporting, attention clearing and the icon badge.
@@ -309,7 +317,7 @@ func (s *AppState) writeHeartbeat() {
 func (s *AppState) clearSessionAttentionAsync(sessionID string) {
 	cl := s.Client()
 	if cl == nil {
-		s.attnClear.inFlight = false
+		delete(s.attnClear.inFlight, sessionID)
 		return
 	}
 	go func() {
@@ -317,8 +325,12 @@ func (s *AppState) clearSessionAttentionAsync(sessionID string) {
 		defer cancel()
 		sessions, err := cl.ClearSessionAttention(ctx, sessionID)
 		s.Scope.Post(func() {
-			s.attnClear.inFlight = false
+			delete(s.attnClear.inFlight, sessionID)
 			if err != nil {
+				if outboxRetryable(err) {
+					// The connection was lost, so the session on screen is read once it is back.
+					s.attnClear.request(sessionID)
+				}
 				return
 			}
 			for _, a := range sessions {
@@ -442,6 +454,7 @@ func (s *AppState) handleSessionAttention(ev protocol.SessionAttentionEvent) {
 		Body:  ev.Notification.Body,
 	}
 	s.offerPermissionActions(ev, &n)
+	s.offerReply(ev, &n)
 	s.showNotification(n, nil)
 }
 

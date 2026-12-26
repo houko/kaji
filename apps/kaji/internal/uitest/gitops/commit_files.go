@@ -5,6 +5,7 @@ package gitops
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,7 +14,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
 )
 
-// CommitFiles covers a chosen commit: its files stand in a folder tree beside their diffs, to read only, a large generated file loads when asked for, and a file opens as it was after the commit although the file on disk has moved on.
+// CommitFiles covers a chosen commit: its files stand in a folder tree beside their diffs, to read only, a large generated file loads when asked for, and a file opens as it was after the commit although the file on disk has moved on. A commit that cannot be read says why.
 func CommitFiles(t *testing.T) {
 	app, d := fixture.StartTestApp(t, 1280, 900)
 	app.WaitFor("id:welcome-start-demo", 3*time.Second)
@@ -93,6 +94,30 @@ func CommitFiles(t *testing.T) {
 	app.Press("id:git-commit-graph >> text:Drop the discount")
 	app.WaitForGone(panel+"id:diff-file-go.sum", 5*time.Second)
 	app.WaitFor(discount+" >> id:diff-viewer", 5*time.Second)
+
+	// A commit that cannot be read says so under its own name, without the files of the one before, and can be read again.
+	out, err := exec.Command("git", "-C", cwd, "rev-parse", "HEAD~2").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sha := strings.TrimSpace(string(out))
+	object := filepath.Join(cwd, ".git", "objects", sha[:2], sha[2:])
+	if err := os.Rename(object, object+".away"); err != nil {
+		t.Fatal(err)
+	}
+	app.Press("id:git-commit-graph >> text:Add prices")
+	app.WaitFor(panel+"id:git-commit-error", 5*time.Second)
+	app.WaitFor(panel+"text:Add prices", 3*time.Second)
+	if app.Exists(discount) {
+		t.Error("the panel shows the files of the commit chosen before")
+	}
+	app.Settle()
+	app.Screenshot("commit-files/unreadable")
+	if err := os.Rename(object+".away", object); err != nil {
+		t.Fatal(err)
+	}
+	app.Press(panel + "id:git-commit-retry")
+	app.WaitFor(panel+"id:diff-file-internal/pricing/names.go", 5*time.Second)
 	app.Press("id:git-commit-diff-close")
 	app.WaitForGone("id:git-commit-diff", 3*time.Second)
 }

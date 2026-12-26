@@ -138,6 +138,14 @@ func (m *Manager) Rewind(req protocol.RewindSessionRequest) (protocol.SessionSna
 	if rewindConversation {
 		// The stopped turn is no longer part of the conversation.
 		la.lastTurnCanceled = false
+		if plan.dropTurns > 0 || plan.partialTurn {
+			// The turn that hit a usage limit was the last one, so nothing is left to continue at the reset.
+			la.snap.UsageLimit = nil
+			la.usage.settle(false)
+			if la.snap.Goal != nil && la.snap.Goal.Status == protocol.GoalUsageLimited {
+				pauseGoalLocked(&la.snap)
+			}
+		}
 		switch {
 		case native:
 			la.snap.Persistence = nativeHandle
@@ -236,6 +244,10 @@ func (m *Manager) Fork(req protocol.ForkSessionRequest) (protocol.SessionSnapsho
 	if err != nil {
 		return forked, err
 	}
+	if orig.ActiveTurnID != "" {
+		// The copied turn does not go on in the fork.
+		m.settleOpenRows(forked.ID, orig.ActiveTurnID)
+	}
 	if clonedCount > 0 && strings.TrimSpace(forked.Cwd) != "" {
 		if checkpoints, err := m.store.ListTimelineCheckpoints(forked.ID); err == nil && len(checkpoints) > 0 {
 			pinForkedCheckpointRefs(forked.Cwd, forked.ID, checkpoints)
@@ -275,45 +287,61 @@ func (m *Manager) Fork(req protocol.ForkSessionRequest) (protocol.SessionSnapsho
 type conversationCut struct {
 	cutSeq int64
 	kept   []protocol.TimelineRow
-	// dropTurns counts the removed prompts that each started a provider turn (steered prompts join a running turn).
+	// dropTurns counts the removed rows that each started a provider turn (steered prompts join a running turn).
 	dropTurns  int
 	targetText string
 	// partialTurn is set when the cut lands inside a turn, keeping its prompt but removing some of what followed. No provider can rewind to such a point.
 	partialTurn bool
 	// crossesSwitch is set when the removed rows include a provider switch, so they span more than the current provider session.
 	crossesSwitch bool
+	// inexact is set when the provider session cannot be cut there by counting turns: a removed prompt was sent more than once or never arrived, or the first removed one also brought the earlier conversation to the provider session.
+	inexact bool
 }
 
-func (c conversationCut) native() bool { return !c.partialTurn && !c.crossesSwitch }
+func (c conversationCut) native() bool { return !c.partialTurn && !c.crossesSwitch && !c.inexact }
 
 func planConversationCut(rows []protocol.TimelineRow, cutSeq int64) conversationCut {
 	plan := conversationCut{cutSeq: cutSeq}
 	firstDropped := int64(-1)
+	// seeds is set while the next turn brings the earlier conversation to the provider session.
+	seeds := false
 	for _, r := range rows {
 		if r.Sequence <= cutSeq {
 			plan.kept = append(plan.kept, r)
+			seeds = !opensTurn(r.Item) && (seeds || startsProviderSession(r.Item))
 			continue
 		}
-		switch r.Item.Type {
-		case protocol.TimelineProviderSwitch:
-			plan.crossesSwitch = true
-		case protocol.TimelineModelBackup:
-			plan.crossesSwitch = plan.crossesSwitch || r.Item.FromProvider != r.Item.ToProvider
-		case protocol.TimelineUserMessage:
-			if !isSteerRow(r.Item) {
-				if firstDropped < 0 {
-					firstDropped = r.Sequence
-					plan.targetText = r.Item.Text
-				}
-				plan.dropTurns++
-				continue
-			}
+		plan.crossesSwitch = plan.crossesSwitch || startsProviderSession(r.Item)
+		if firstDropped < 0 && r.Item.Type == protocol.TimelineUserMessage && !isSteerRow(r.Item) {
+			firstDropped = r.Sequence
+			plan.targetText = r.Item.Text
+			plan.inexact = seeds
 		}
-		if firstDropped < 0 && isTurnContent(r.Item.Type) {
-			plan.partialTurn = true
+		if firstDropped < 0 {
+			plan.partialTurn = plan.partialTurn || isTurnContent(r.Item.Type)
+			continue
+		}
+		if opensTurn(r.Item) {
+			plan.dropTurns++
+		}
+		if r.Item.Retry != nil || r.Item.Type == protocol.TimelinePromptCanceled {
+			plan.inexact = true
 		}
 	}
 	return plan
+}
+
+// startsProviderSession reports whether the turns after a row run in another provider session than those before it, which gets the conversation so far with its first prompt.
+func startsProviderSession(item protocol.TimelineItem) bool {
+	switch item.Type {
+	case protocol.TimelineProviderSwitch:
+		return true
+	case protocol.TimelineModelBackup:
+		return item.FromProvider != item.ToProvider
+	case protocol.TimelineCompaction:
+		return item.Compaction != nil && item.Compaction.Trigger == protocol.CompactionHandoff
+	}
+	return false
 }
 
 func isSteerRow(item protocol.TimelineItem) bool {
@@ -425,8 +453,7 @@ func (m *Manager) endRewind(la *liveSession) {
 		la.mu.Unlock()
 		return
 	}
-	next := la.snap.QueuedMessages[0]
-	la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
+	next := la.takeQueuedLocked()
 	saved, err := m.store.SaveSession(la.snap)
 	if err == nil {
 		la.snap = saved

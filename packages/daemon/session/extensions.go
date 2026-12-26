@@ -107,9 +107,9 @@ func (m *Manager) PromoteQueuedMessageNow(sessionID, messageID string) (protocol
 		return protocol.SessionSnapshot{}, fmt.Errorf("queued message %q not found", messageID)
 	}
 	// Put promoted message at the front so aborting the current turn dispatches it next if running.
+	la.snap.QueuedMessages = append([]protocol.QueuedMessage{*target}, next...)
 	cancel := la.cancelTurn
 	if cancel != nil {
-		la.snap.QueuedMessages = append([]protocol.QueuedMessage{*target}, next...)
 		la.dispatchAfterCancel = true
 		saved, _ := m.store.SaveSession(la.snap)
 		la.snap = saved
@@ -118,17 +118,17 @@ func (m *Manager) PromoteQueuedMessageNow(sessionID, messageID string) (protocol
 		cancel()
 		return saved, nil
 	}
-	la.snap.QueuedMessages = next
+	sent := la.takeQueuedLocked()
 	saved, _ := m.store.SaveSession(la.snap)
 	la.snap = saved
 	la.mu.Unlock()
 	m.broadcastUpdate(saved)
 	return m.deliverPrompt(protocol.SendSessionMessageRequest{
 		SessionID:        sessionID,
-		Text:             target.Text,
-		Attachments:      target.Attachments,
-		TurnStallMinutes: target.TurnStallMinutes,
-	}, target.ClientMessageID, target.Source, true)
+		Text:             sent.Text,
+		Attachments:      sent.Attachments,
+		TurnStallMinutes: sent.TurnStallMinutes,
+	}, sent.ClientMessageID, sent.Source, true)
 }
 
 // CaptureRunningForRestart tags active running sessions so they can be resumed on next daemon startup.
@@ -145,10 +145,7 @@ func (m *Manager) CaptureRunningForRestart() int {
 		la.mu.Lock()
 		// Studio owns its task checkpoints. A generic continuation would race the project coordinator.
 		if !la.snap.Archived && la.snap.Labels["kaji.bot_role"] != "studio" && (la.snap.Status == protocol.SessionStatusRunning || la.snap.Status == protocol.SessionStatusInitializing) {
-			if la.snap.Labels == nil {
-				la.snap.Labels = make(map[string]string)
-			}
-			la.snap.Labels[resumeOnStartupLabel] = "true"
+			la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{resumeOnStartupLabel: "true"})
 			if saved, err := m.store.SaveSession(la.snap); err == nil {
 				la.snap = saved
 			}
@@ -159,7 +156,7 @@ func (m *Manager) CaptureRunningForRestart() int {
 	return count
 }
 
-// ResumeRecoveredSessions dispatches a continuation prompt to any sessions marked during shutdown.
+// ResumeRecoveredSessions dispatches a continuation prompt to any sessions marked during shutdown, and tells the callers of those that do not go on.
 func (m *Manager) ResumeRecoveredSessions(resumePrompt string) int {
 	if strings.TrimSpace(resumePrompt) == "" {
 		resumePrompt = "Daemon restarted while your turn was in progress. Review workspace state and continue cleanly."
@@ -168,8 +165,8 @@ func (m *Manager) ResumeRecoveredSessions(resumePrompt string) int {
 	var ids []string
 	for id, la := range m.sessions {
 		la.mu.Lock()
-		if !la.snap.Archived && la.snap.Labels != nil && la.snap.Labels[resumeOnStartupLabel] == "true" {
-			delete(la.snap.Labels, resumeOnStartupLabel)
+		if !la.snap.Archived && la.snap.Labels[resumeOnStartupLabel] == "true" {
+			la.snap.Labels = mergeLabels(la.snap.Labels, map[string]string{resumeOnStartupLabel: ""})
 			if saved, err := m.store.SaveSession(la.snap); err == nil {
 				la.snap = saved
 			}
@@ -187,5 +184,6 @@ func (m *Manager) ResumeRecoveredSessions(resumePrompt string) int {
 			Text:      resumePrompt,
 		})
 	}
+	m.reportCutChildren()
 	return len(ids)
 }

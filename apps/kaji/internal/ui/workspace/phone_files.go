@@ -490,7 +490,7 @@ func (f *phoneFiles) file(cx *core.Scope) core.Node {
 		}},
 		f.notices(cx),
 		core.Show{When: func() bool { return app.PaneFindOpen.Get() && !officeOpen(app) }, Then: f.find},
-		editorSurface(cx, app, false),
+		editorSurface(cx, app, false, nil),
 	}}
 }
 

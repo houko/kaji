@@ -711,6 +711,8 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgDeployLogsReq,
 		protocol.MsgDeployReadReq,
 		protocol.MsgDeployCancelReq,
+		protocol.MsgDeployAppliesReq,
+		protocol.MsgDeployFollowReq,
 	)
 
 	return m

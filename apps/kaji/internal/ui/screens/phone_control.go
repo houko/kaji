@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shellkit"
@@ -64,6 +65,8 @@ type controlView struct {
 	Deck    []state.ControlRequest
 	Front   string
 	Stacked bool
+	// Pressure is how many lines the notice has that the host runs short of something, 0 without one. It stands between what needs an answer and what works.
+	Pressure int
 	// Tasks are the new conversations whose workspace is still being made, or could not be.
 	Tasks []state.HomeDispatch
 	Rows  []state.ControlRow
@@ -140,6 +143,9 @@ func (c *controlPage) wanted() controlView {
 	}
 	if filter == state.ControlAll || v.Stacked {
 		v.Deck = ctl.Deck.Get()
+		if p := c.app.Resources.Notice(); p != nil {
+			v.Pressure = 1 + len(p.Heaviest)
+		}
 	}
 	if filter == state.ControlAll {
 		v.Tasks = c.app.Home.Dispatches()
@@ -338,7 +344,7 @@ func controlMoved(last, next controlView) []string {
 		}
 		return keys
 	}
-	all := last.Away != next.Away || (len(last.Chips) > 0) != (len(next.Chips) > 0) || (len(last.Near) > 0) != (len(next.Near) > 0) || !slices.Equal(above(last), above(next))
+	all := last.Away != next.Away || (len(last.Chips) > 0) != (len(next.Chips) > 0) || (len(last.Near) > 0) != (len(next.Near) > 0) || last.Pressure != next.Pressure || !slices.Equal(above(last), above(next))
 	var out []string
 	for i, r := range next.Rows {
 		if all || i >= len(last.Rows) || last.Rows[i].Key != r.Key {
@@ -467,7 +473,29 @@ func (c *controlPage) render(cx *core.Scope) core.Node {
 
 func (c *controlPage) header(cx *core.Scope) core.Node {
 	return phone.TabHeader(cx, c.app, func() string { return locales.TabControl(cx) },
-		phone.IconButton{TestID: "control-search", Icon: lucide.Search, Label: func() string { return locales.SidebarSearch(cx) }, Tint: c.colors.Text, OnPress: func() { c.search(!c.searching.GetUntracked()) }})
+		phone.IconButton{TestID: "control-search", Icon: lucide.Search, Label: func() string { return locales.SidebarSearch(cx) }, Tint: c.colors.Text, OnPress: func() { c.search(!c.searching.GetUntracked()) }},
+		c.bell(cx))
+}
+
+// bell opens what notifies the user. While this device does not, the bell is crossed out and says so.
+func (c *controlPage) bell(cx *core.Scope) core.Node {
+	notify, _ := phone.WatchNotifying(cx, c.app)
+	return phone.IconButton{TestID: "control-notifications", Icon: func() *core.SVG {
+		if notify().Silent() {
+			return lucide.BellOff()
+		}
+		return lucide.Bell()
+	}, Label: func() string {
+		if notify().Silent() {
+			return phone.Spoken(locales.SettingsNotifications(cx), locales.PhNotifyOffDetail(cx))
+		}
+		return locales.SettingsNotifications(cx)
+	}, Tint: func() core.Color {
+		if notify().Silent() {
+			return c.colors.Waiting()
+		}
+		return c.colors.Text()
+	}, OnPress: func() { c.app.Shell.OpenPhoneDetail(state.PhoneNotifications, "") }}
 }
 
 func (c *controlPage) chips(cx *core.Scope) core.Node {
@@ -507,6 +535,7 @@ func (c *controlPage) list(cx *core.Scope) core.Node {
 		core.View{Style: core.Style{Height: core.Pt(1)}},
 		core.Show{When: func() bool { return len(c.view().Near) > 0 }, Then: c.strip},
 		core.EachFunc(func() []state.ControlRequest { return c.view().cards() }, c.cardKey, equalControlRequest, c.card),
+		core.Show{When: func() bool { return c.view().Pressure > 0 }, Then: func(cx *core.Scope) core.Node { return hostview.PhonePressure(cx, app) }},
 		core.EachFunc(func() []state.HomeDispatch { return c.view().Tasks }, func(t state.HomeDispatch) string { return t.Key }, equalHomeDispatch, c.taskRow),
 		core.View{TestID: "control-threads", Children: []core.Node{
 			core.EachFunc(func() []state.ControlRow { return c.view().Rows }, func(r state.ControlRow) string { return r.Key }, equalControlRow, c.thread),

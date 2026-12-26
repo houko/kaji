@@ -134,6 +134,17 @@ func WorkspaceHeader(t *testing.T) {
 	app.WaitFor("id:session-composer", 3*time.Second)
 	app.Settle()
 	app.Screenshot("ws-header/after-review-with-slot")
+	// The header leaves the answer to the card: mod+g moves the keyboard to it and answers nothing.
+	if app.Exists("id:ship-primary") {
+		t.Fatal("the header repeats the request that waits in its card")
+	}
+	app.Key("mod+g")
+	app.WaitUntil(3*time.Second, func() bool { return app.Find("id:attention-slot").Focused })
+	app.Settle()
+	app.Screenshot("ws-header/request-focused")
+	if a, err := cl.GetSession(ctx, session.ID); err != nil || len(a.PendingPermissions) != 1 || !app.Exists("id:pane-diff") {
+		t.Fatalf("mod+g answered the request or left Review: %v, %d waiting", err, len(a.PendingPermissions))
+	}
 	app.Press("id:attention-slot >> id:perm-allow-once")
 	app.WaitForGone("id:attention-slot >> id:permission-card", 10*time.Second)
 	app.WaitUntil(15*time.Second, func() bool {

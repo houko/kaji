@@ -20,13 +20,16 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// pausingSteps is a session whose turn runs commands one after another without a word: a value of run is a command to start, the next one finishes it, and an empty one in place of a command lets it answer.
+// pausingSteps is a session whose turn runs commands one after another without a word: a value of run is a command to start, the next one finishes it, an empty one in place of a command lets it answer, and askStep asks the user first.
 type pausingSteps struct {
 	*providers.MockProvider
 	run chan string
 }
 
-const pausingPrompt = "Prepare the release"
+const (
+	pausingPrompt = "Prepare the release"
+	askStep       = "?"
+)
 
 func (p pausingSteps) ID() string { return "pausing-steps" }
 
@@ -57,6 +60,13 @@ func (p pausingSteps) RunTurn(ctx context.Context, r providers.TurnRequest, sink
 		if cmd == "" {
 			break
 		}
+		if cmd == askStep {
+			req := protocol.SessionPermissionRequest{ID: fmt.Sprintf("perm-%s-%d", r.TurnID, i), SessionID: r.SessionID, ToolName: "Bash", Title: "Publish the release", Command: "git push origin v1.4", CreatedAt: time.Now().UTC()}
+			if _, err := r.AskPermissionDetailed(ctx, req); err != nil {
+				return providers.TurnResult{}, err
+			}
+			continue
+		}
 		id, zero := fmt.Sprintf("%s-%d", r.TurnID, i), 0
 		d := protocol.ToolCallDetail{Type: protocol.ToolDetailShell, Command: cmd}
 		sink.OnToolCallStart(id, "Bash", &d)
@@ -72,7 +82,7 @@ func (p pausingSteps) RunTurn(ctx context.Context, r providers.TurnRequest, sink
 	return providers.TurnResult{LastText: text}, nil
 }
 
-// StepGroupStaysOpen covers the steps of a running turn: their rows stay in view from one command to the next, also while none runs, a group the reader closed stays closed, and a turn that ends while the reader is above the end leaves the rows where they are until the reader is back.
+// StepGroupStaysOpen covers the steps of a running turn: their rows stay in view from one command to the next, also while none runs, the title of the group alone names the current one and spins until the session asks the user, a group the reader closed stays closed, and a turn that ends while the reader is above the end leaves the rows where they are until the reader is back.
 func StepGroupStaysOpen(t *testing.T) {
 	run := make(chan string)
 	d, err := server.Start(server.Options{HomeDir: t.TempDir(), ListenAddr: "127.0.0.1:0", Providers: []providers.Provider{pausingSteps{providers.NewMockProvider(), run}}})
@@ -162,6 +172,11 @@ func StepGroupStaysOpen(t *testing.T) {
 	third := start()
 	app.WaitFor(group+" >> text:Bash · "+third, 3*time.Second)
 	rows(first, true, "during the third command")
+	if n := len(app.Query(chat + " >> text:Bash · " + third)); n != 1 {
+		t.Fatalf("the current step is named %d times, want once", n)
+	}
+	app.Settle()
+	app.Screenshot("step-group/03-current-step")
 	finish()
 
 	// 2. The turn ends while the reader is above the end: the rows stay until the reader is back.
@@ -198,4 +213,16 @@ func StepGroupStaysOpen(t *testing.T) {
 	finish()
 	start()
 	rows(again, false, "closed by the reader")
+
+	// 4. Nothing turns while the session waits for an answer.
+	const spinner = group + " >> role:progressbar"
+	app.WaitFor(spinner, 3*time.Second)
+	finish()
+	signal(askStep)
+	app.WaitFor("id:perm-allow-once", 8*time.Second)
+	app.WaitForGone(spinner, 3*time.Second)
+	app.Settle()
+	app.Screenshot("step-group/04-waits-for-an-answer")
+	app.Press("id:perm-allow-once")
+	app.WaitFor(spinner, 8*time.Second)
 }
