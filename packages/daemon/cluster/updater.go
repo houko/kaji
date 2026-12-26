@@ -36,7 +36,9 @@ type Updater struct {
 	Fetch func(ctx context.Context, version string) (devrelease.DaemonTarget, error)
 	// Replace offers a target to the balancer (see Client.Replace).
 	Replace func(ctx context.Context, target devrelease.DaemonTarget) error
-	Log     *slog.Logger
+	// Failed reports a release that does not run here, once. rolledBack says that it did and is gone again. It may be nil.
+	Failed func(version, reason string, rolledBack bool)
+	Log    *slog.Logger
 	// now wakes Run after Check.
 	now chan struct{}
 
@@ -53,6 +55,8 @@ type attempt struct {
 	Version string    `json:"version"`
 	At      time.Time `json:"at"`
 	Error   string    `json:"error,omitempty"`
+	// Told is set once Failed was called for it.
+	Told bool `json:"told,omitempty"`
 }
 
 func (u *Updater) recordPath() string { return filepath.Join(u.Home, "auto-update.json") }
@@ -158,6 +162,12 @@ func (u *Updater) confirm() {
 	}
 }
 
+func (u *Updater) failed(version, reason string, rolledBack bool) {
+	if u.Failed != nil {
+		u.Failed(version, reason, rolledBack)
+	}
+}
+
 // Step looks for a newer release once, lets it take over if it can, and returns when to look again.
 func (u *Updater) Step(ctx context.Context) time.Duration {
 	cfg := u.Config()
@@ -186,6 +196,13 @@ func (u *Updater) Step(ctx context.Context) time.Duration {
 		detail := a.Error
 		if detail == "" {
 			detail = "it took over and did not keep running"
+		}
+		if !a.Told {
+			a.Told = true
+			// Without the record it would be reported again and again.
+			if devrelease.WriteJSON(u.recordPath(), a) == nil {
+				u.failed(latest, detail, true)
+			}
 		}
 		u.set(protocol.AutoUpdateFailed, latest, detail+"; waiting for a newer release")
 		return cfg.Interval()
@@ -218,7 +235,8 @@ func (u *Updater) Step(ctx context.Context) time.Duration {
 		u.set(protocol.AutoUpdateWaiting, latest, busy.Error())
 		return busyRetry
 	}
-	_ = devrelease.WriteJSON(u.recordPath(), attempt{Version: latest, At: time.Now().UTC(), Error: err.Error()})
+	_ = devrelease.WriteJSON(u.recordPath(), attempt{Version: latest, At: time.Now().UTC(), Error: err.Error(), Told: true})
+	u.failed(latest, err.Error(), false)
 	u.ready = devrelease.DaemonTarget{}
 	u.set(protocol.AutoUpdateFailed, latest, err.Error())
 	return cfg.Interval()

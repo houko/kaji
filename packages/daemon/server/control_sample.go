@@ -51,6 +51,8 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 			ev.Turn = &protocol.HookTurn{ID: "turn-sample", Outcome: protocol.HookTurnFailed, Error: "a sample error"}
 		case protocol.HookSessionQuestion, protocol.HookSessionStuck:
 			ev.State, ev.PreviousState, ev.NeedsInputSince = protocol.HookStateNeedsInput, protocol.HookStateRunning, &now
+		case protocol.HookSessionProgress:
+			ev.State, ev.Progress = protocol.HookStateRunning, &protocol.SessionProgress{Phase: protocol.PhaseTesting, Activity: "A sample activity", Step: 1, Steps: 2, ReportedAt: &now}
 		default:
 			ev.State, ev.PreviousState = protocol.HookStateDone, protocol.HookStateRunning
 		}
@@ -75,12 +77,35 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 			ev.PullRequest.FailedChecks = []protocol.HookCheck{{Name: "test", URL: url + "/checks"}}
 		}
 	case "rollout":
-		node := protocol.HookRolloutNode{Name: "this computer", Outcome: "rolled", Version: "0.0.0.1"}
-		ev.Rollout = &protocol.HookRollout{Commit: strings.Repeat("0", 40), Version: node.Version, StartedAt: now.Add(-time.Minute), FinishedAt: now}
-		if eventType == protocol.HookRolloutFailed {
-			node.Outcome, node.Detail, ev.Rollout.Error = "failed", "a sample error", "this computer: a sample error"
-		}
-		ev.Rollout.Nodes = []protocol.HookRolloutNode{node}
+		ev.Rollout = sampleRollout(eventType, now)
+	case "release":
+		ev.Rollout = sampleRollout(eventType, now)
+		ev.Rollout.URL = "https://github.com/example/app/releases/tag/v" + ev.Rollout.Version
 	}
 	return ev
+}
+
+func sampleRollout(eventType string, now time.Time) *protocol.HookRollout {
+	const url = "https://github.com/example/app/pull/1"
+	host := protocol.RolloutHost{Name: "this computer", State: protocol.RolloutHostLive, Version: "0.0.0.1"}
+	node := protocol.HookRolloutNode{Name: host.Name, Outcome: "rolled", Version: host.Version}
+	r := &protocol.HookRollout{Repository: "example/app", Commit: strings.Repeat("0", 40), Version: host.Version, PullRequests: []protocol.RolloutPullRequest{{Number: 1, Title: "Sample pull request", URL: url}}, Commits: 1, StartedAt: new(now.Add(-time.Minute))}
+	switch eventType {
+	case protocol.HookRolloutBuildStarted, protocol.HookRolloutWaiting:
+		host.State, host.Version = protocol.RolloutHostWaiting, ""
+	case protocol.HookRolloutBuildFailed:
+		host.State, host.Version, r.Error = protocol.RolloutHostWaiting, "", "a sample error"
+	case protocol.HookRolloutHostFailed, protocol.HookRolloutFailed:
+		host.State, host.Version, host.Reason, r.Error = protocol.RolloutHostFailed, "", "a sample error", "a sample error"
+		node.Outcome, node.Version, node.Detail = "failed", "", "a sample error"
+	}
+	if eventType == protocol.HookRolloutHostRolled || eventType == protocol.HookRolloutHostFailed || eventType == protocol.HookRolloutFailed {
+		r.Host = &host
+	}
+	if eventType == protocol.HookRolloutDone || eventType == protocol.HookRolloutFailed {
+		r.FinishedAt, r.Nodes = &now, []protocol.HookRolloutNode{node}
+	}
+	r.Hosts = []protocol.RolloutHost{host}
+	r.Describe(eventType)
+	return r
 }

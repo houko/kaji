@@ -64,6 +64,7 @@ func (b *filterBench) check(now time.Time) {
 	defer b.c.mu.Unlock()
 	cfg := b.c.config()
 	b.c.escalateLocked(b.h, cfg, now)
+	b.c.stallLocked(b.h, cfg, now)
 	b.c.pressureLocked(b.h, cfg, now)
 }
 

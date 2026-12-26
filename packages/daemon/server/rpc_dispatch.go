@@ -583,6 +583,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgSessionGoalSetReq,
 		protocol.MsgSessionGoalUpdateReq,
 		protocol.MsgSessionGoalClearReq,
+		protocol.MsgSessionProgressReportReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleBrowserHostRPC(ctx, c, sm)
@@ -626,6 +627,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgControlWatchReq,
 		protocol.MsgControlStatusReq,
+		protocol.MsgControlSessionsReq,
 		protocol.MsgControlTaskRegisterReq,
 		protocol.MsgControlDigestReq,
 		protocol.MsgControlTestReq,

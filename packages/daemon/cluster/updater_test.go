@@ -5,8 +5,10 @@ package cluster
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
@@ -20,6 +22,8 @@ type fakeReleases struct {
 	replaceErr error
 	fetched    []string
 	replaced   []string
+	// failed are the reports of releases that do not run here.
+	failed []string
 }
 
 func (f *fakeReleases) updater(home, version string) *Updater {
@@ -34,6 +38,9 @@ func (f *fakeReleases) updater(home, version string) *Updater {
 		Replace: func(_ context.Context, target devrelease.DaemonTarget) error {
 			f.replaced = append(f.replaced, target.Version)
 			return f.replaceErr
+		},
+		Failed: func(version, reason string, rolledBack bool) {
+			f.failed = append(f.failed, fmt.Sprintf("%s %s %v", version, reason, rolledBack))
 		},
 		Log: slog.New(slog.DiscardHandler),
 	}
@@ -113,10 +120,28 @@ func TestUpdaterDoesNotRepeatAFailedRelease(t *testing.T) {
 	u = f.updater(home, "0.1.0.5")
 	u.Step(t.Context())
 	expect(t, u, f, protocol.AutoUpdateFailed, 1, 1)
+	if want := []string{"0.1.0.6 not healthy false"}; !slices.Equal(f.failed, want) {
+		t.Fatalf("reported %q, want %q", f.failed, want)
+	}
 	f.latest, f.replaceErr = "0.1.0.7", nil
 	u.Step(t.Context())
 	if f.replaced[len(f.replaced)-1] != "0.1.0.7" {
 		t.Fatalf("a newer release was not tried: %v", f.replaced)
+	}
+}
+
+// A release that took over and crashed is found by the daemon that comes back.
+func TestUpdaterReportsAReleaseThatDidNotStay(t *testing.T) {
+	home := t.TempDir()
+	f := &fakeReleases{latest: "0.1.0.6"}
+	f.updater(home, "0.1.0.5").Step(t.Context())
+	for range 2 {
+		u := f.updater(home, "0.1.0.5")
+		u.Step(t.Context())
+		u.Step(t.Context())
+	}
+	if want := []string{"0.1.0.6 it took over and did not keep running true"}; !slices.Equal(f.failed, want) {
+		t.Fatalf("reported %q, want %q", f.failed, want)
 	}
 }
 

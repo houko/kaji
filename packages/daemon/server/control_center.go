@@ -27,6 +27,8 @@ const (
 	controlWatchRetry   = 5 * time.Second
 	// controlTick is how often the center looks whether a digest is due and whether the config changed its role.
 	controlTick = 5 * time.Second
+	// controlSleepGap is the time without a tick after which the computer is taken to have slept. A long digest stays below it.
+	controlSleepGap = time.Minute
 	// controlRefreshTimeout bounds how long a digest or a status waits for the hosts of idle tasks.
 	controlRefreshTimeout = 5 * time.Second
 )
@@ -62,6 +64,10 @@ type controlCenter struct {
 	nextDigest time.Time
 	// lastDigest is what the last sent digest said (digestKeyLocked).
 	lastDigest string
+	// lastTick is when tick last ran, by the wall clock, which goes on while the computer sleeps.
+	lastTick time.Time
+	// branches holds what git said about the directories of this daemon's sessions.
+	branches branchReads
 	// merges are the merged pull requests that hosts reported and takeMerges has to pass on.
 	merges []repowatch.Event
 	// saved is what the last run knew of the hosts, until they are watched again (control_state.go).
@@ -72,14 +78,19 @@ type controlCenter struct {
 	saveMu          sync.Mutex
 	// written is the content of the state file.
 	written []byte
+	// rollouts follows the versions of the hosts, and following waits for its goroutine.
+	rollouts  *controlRollouts
+	following sync.WaitGroup
 }
 
 // controlHost is the last known state of one daemon.
 type controlHost struct {
 	id, serverID, name, err string
-	online                  bool
-	sessions                map[string]protocol.ControlSession
-	load                    *protocol.HookHost
+	// version is the version of Kaji it runs, or ran when it was last online.
+	version  string
+	online   bool
+	sessions map[string]protocol.ControlSession
+	load     *protocol.HookHost
 
 	// cli is the link being watched, nil while the host is offline.
 	cli   *client.Client
@@ -98,6 +109,10 @@ type controlHost struct {
 	escalated map[string]time.Time
 	// diskLow is the worst level that was sent for the disk during the shortage.
 	diskLow string
+	// reportsProgress says that the daemon tells of the progress of its sessions. stalled holds, by session, the last progress that session.stuck was sent for, and followedSince is from when on a lack of progress counts: the center may just have started, or the computer have slept.
+	reportsProgress bool
+	stalled         map[string]time.Time
+	followedSince   time.Time
 	// underPressure is what host.pressure said last, and pressureChanged since when load says otherwise; zero while they agree.
 	underPressure   bool
 	pressureChanged time.Time
@@ -142,7 +157,7 @@ func newControlCenter(d *Daemon, sessions []protocol.ControlSession) *controlCen
 	c := &controlCenter{
 		d:              d,
 		sender:         eventhooks.New(serverID, filepath.Join(d.cfgMgr.HomeDir(), "control-webhook-queue.json"), func() protocol.EventWebhookConfig { return d.cfgMgr.Config().ControlCenter.Webhook() }, d.logger()),
-		local:          &controlHost{serverID: serverID, name: cmp.Or(name, "this daemon"), online: true, load: &protocol.HookHost{Level: protocol.PressureNone}},
+		local:          &controlHost{serverID: serverID, version: Version, name: cmp.Or(name, "this daemon"), online: true, load: &protocol.HookHost{Level: protocol.PressureNone}, reportsProgress: true, followedSince: time.Now()},
 		hosts:          map[string]*controlHost{},
 		hostByServerID: map[string]*controlHost{},
 		tasks:          map[string]store.ControlTask{},
@@ -150,6 +165,7 @@ func newControlCenter(d *Daemon, sessions []protocol.ControlSession) *controlCen
 		keys:           map[string]chan struct{}{},
 	}
 	c.stopped, c.stop = context.WithCancel(context.Background())
+	c.rollouts = newControlRollouts(c)
 	tasks, err := d.store.ListControlTasks()
 	if err != nil {
 		d.logger().Error("control center: read tasks", "error", err)
@@ -166,6 +182,7 @@ func newControlCenter(d *Daemon, sessions []protocol.ControlSession) *controlCen
 // start follows the hosts and sends the digests until close.
 func (c *controlCenter) start() {
 	c.hostsChanged()
+	c.following.Go(func() { c.rollouts.run(c.stopped) })
 	go func() {
 		t := time.NewTicker(controlTick)
 		defer t.Stop()
@@ -184,6 +201,7 @@ func (c *controlCenter) start() {
 
 func (c *controlCenter) close() {
 	c.stop()
+	c.following.Wait()
 	c.mu.Lock()
 	c.closed = true
 	for _, h := range c.hosts {
@@ -210,10 +228,15 @@ func (c *controlCenter) tick(now time.Time) {
 	// The config was validated when it was read.
 	interval, _ := cfg.Digest()
 	c.mu.Lock()
+	if wall := now.Round(0); !c.lastTick.IsZero() && wall.Sub(c.lastTick) > controlSleepGap {
+		c.local.followedSince = now
+	}
+	c.lastTick = now.Round(0)
 	c.resumeLocalLocked(now)
 	for _, h := range c.hostsLocked() {
 		c.stoppedLocked(h, now)
 		c.escalateLocked(h, cfg, now)
+		c.stallLocked(h, cfg, now)
 		c.pressureLocked(h, cfg, now)
 	}
 	due := false
@@ -260,7 +283,7 @@ func (c *controlCenter) stoppedLocked(h *controlHost, now time.Time) {
 // escalateLocked sends session.stuck, once per request, for the sessions of h that have waited for an answer too long. A host that is away is left out: whether its sessions still wait is not known until it is back.
 func (c *controlCenter) escalateLocked(h *controlHost, cfg protocol.ControlCenterConfig, now time.Time) {
 	for id, since := range h.escalated {
-		if s := h.sessions[id]; s.NeedsInputSince == nil || !s.NeedsInputSince.Equal(since) {
+		if at := h.sessions[id].WaitingSince(); at == nil || !at.Equal(since) {
 			delete(h.escalated, id)
 		}
 	}
@@ -269,27 +292,84 @@ func (c *controlCenter) escalateLocked(h *controlHost, cfg protocol.ControlCente
 		return
 	}
 	for _, s := range waitingSessions(h) {
-		if _, sent := h.escalated[s.ID]; sent || now.Sub(*s.NeedsInputSince) < after {
+		since := s.WaitingSince()
+		stuck := protocol.NoAnswer(*since, now, after)
+		if _, sent := h.escalated[s.ID]; sent || stuck == nil {
 			continue
 		}
 		if h.escalated == nil {
 			h.escalated = map[string]time.Time{}
 		}
-		h.escalated[s.ID] = *s.NeedsInputSince
-		c.emitLocked(h, protocol.HookEvent{Type: protocol.HookSessionStuck, Session: &s.HookSession, State: s.State, NeedsInputSince: s.NeedsInputSince})
+		h.escalated[s.ID] = *since
+		c.emitLocked(h, protocol.HookEvent{Type: protocol.HookSessionStuck, Session: &s.HookSession, State: s.State, NeedsInputSince: since, Progress: s.Progress, Stuck: stuck})
 	}
 }
 
-// waitingSessions lists the sessions of h that wait for an answer, the longest wait first.
+// stallLocked sends session.stuck for the unfinished sessions of h that have shown no progress for too long, once until they do again.
+func (c *controlCenter) stallLocked(h *controlHost, cfg protocol.ControlCenterConfig, now time.Time) {
+	after, _ := cfg.ProgressAfter()
+	if after == 0 || !h.reportsProgress || !c.current(h) || !c.sender.Wants(protocol.HookSessionStuck) {
+		return
+	}
+	for id := range h.stalled {
+		if _, ok := h.sessions[id]; !ok {
+			delete(h.stalled, id)
+		}
+	}
+	ids := slices.Sorted(maps.Keys(h.sessions))
+	for _, id := range ids {
+		s := h.sessions[id]
+		at := h.progressAt(s)
+		if at == nil {
+			continue
+		}
+		counted := *at
+		if h.followedSince.After(counted) {
+			counted = h.followedSince
+		}
+		if sent, ok := h.stalled[id]; ok && sent.Equal(*at) || protocol.NoProgress(s.State, phaseOf(s.Progress), s.WaitingSince() != nil, &counted, now, after) == nil {
+			continue
+		}
+		if h.stalled == nil {
+			h.stalled = map[string]time.Time{}
+		}
+		h.stalled[id] = *at
+		stuck := protocol.NoProgress(s.State, phaseOf(s.Progress), false, at, now, after)
+		c.emitLocked(h, protocol.HookEvent{Type: protocol.HookSessionStuck, Session: &s.HookSession, State: s.State, Progress: s.Progress, Stuck: stuck})
+	}
+}
+
+func phaseOf(p *protocol.SessionProgress) string {
+	if p == nil {
+		return ""
+	}
+	return p.Phase
+}
+
+// progressAt is the last sign of progress that counts for s. A session that waits for the ones it started gets on when they do.
+func (h *controlHost) progressAt(s protocol.ControlSession) *time.Time {
+	at := s.ProgressAt
+	if s.State != protocol.HookStateWaiting || at == nil {
+		return at
+	}
+	for _, child := range h.sessions {
+		if child.ParentSessionID == s.ID && child.ProgressAt != nil && child.ProgressAt.After(*at) {
+			at = child.ProgressAt
+		}
+	}
+	return at
+}
+
+// waitingSessions lists the sessions of h that wait for an answer, or need something while they work on, the longest wait first.
 func waitingSessions(h *controlHost) []protocol.ControlSession {
 	var out []protocol.ControlSession
 	for _, s := range h.sessions {
-		if s.State == protocol.HookStateNeedsInput && s.NeedsInputSince != nil {
+		if s.WaitingSince() != nil {
 			out = append(out, s)
 		}
 	}
 	slices.SortFunc(out, func(a, b protocol.ControlSession) int {
-		return cmp.Or(a.NeedsInputSince.Compare(*b.NeedsInputSince), cmp.Compare(a.ID, b.ID))
+		return cmp.Or(a.WaitingSince().Compare(*b.WaitingSince()), cmp.Compare(a.ID, b.ID))
 	})
 	return out
 }
@@ -348,9 +428,18 @@ func (c *controlCenter) emitDigest(digest protocol.ControlDigest) {
 	c.sender.Emit(protocol.HookEvent{Type: protocol.HookControlDigest, HostName: c.local.name, Digest: &digest})
 }
 
-// digestKeyLocked is what a digest says apart from pull requests, which are news each time, and from what changes all the time: the load, of which only a reported pressure counts, the wording of a connection error and how long a session has waited.
+// digestKeyLocked is what a digest says apart from pull requests, which are news each time, and from what changes all the time: the load, of which only a reported pressure counts, the wording of a connection error, how long a session has waited and what it does at the moment. How far a session is counts.
 func (c *controlCenter) digestKeyLocked(digest protocol.ControlDigest) string {
-	digest.NeedsInput, digest.PullRequests = nil, nil
+	digest.NeedsInput, digest.PullRequests, digest.FinishedEarlier = nil, nil, 0
+	digest.Sessions = sessionsNews(digest.Sessions)
+	if r := digest.Rollout; r != nil {
+		// Whether a host is away at the moment is no news about a rollout.
+		key := protocol.HookRollout{Version: r.Version, Commit: r.Commit}
+		for _, h := range r.Hosts {
+			key.Hosts = append(key.Hosts, protocol.RolloutHost{ServerID: h.ServerID, Name: h.Name, Version: h.Version})
+		}
+		digest.Rollout = &key
+	}
 	digest.Hosts = slices.Clone(digest.Hosts)
 	for i := range digest.Hosts {
 		d := &digest.Hosts[i]
@@ -371,13 +460,39 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 	if ev.ID == "" {
 		ev.ID, ev.Time = uuid.NewString(), time.Now().UTC()
 	}
+	asked := false
 	switch ev.Type {
+	case protocol.HookSessionStarted:
+		if s, ok := h.sessions[ev.Session.ID]; ok && h.reportsProgress {
+			s.ProgressAt = &ev.Time
+			h.sessions[s.ID] = s
+		}
+	case protocol.HookSessionProgress:
+		last, known := h.sessions[ev.Session.ID]
+		if !known {
+			return
+		}
+		next := last
+		next.HookSession, next.Progress, next.ProgressAt = *ev.Session, ev.Progress, &ev.Time
+		h.sessions[last.ID] = next
+		c.sendLocked(h, ev)
+		// A session can say what it needs and work on with the rest. When it has stopped, the change of its state asks.
+		if last.State != protocol.HookStateNeedsInput && next.WaitingSince() != nil && newNeed(last.Progress, next.Progress) {
+			ev.Type, ev.ID, ev.State, ev.NeedsInputSince = protocol.HookSessionQuestion, uuid.NewString(), last.State, next.WaitingSince()
+			c.sendLocked(h, ev)
+		}
+		return
 	case protocol.HookSessionState:
 		last, known := h.sessions[ev.Session.ID]
+		asked = ev.NeedsInputSince != nil && sameTime(last.WaitingSince(), ev.NeedsInputSince) && !newNeed(last.Progress, ev.Progress)
 		if ev.State == protocol.HookStateArchived {
 			delete(h.sessions, ev.Session.ID)
 		} else {
-			h.put(protocol.ControlSession{HookSession: *ev.Session, State: ev.State, NeedsInputSince: ev.NeedsInputSince}, last, ev.Time)
+			next := protocol.ControlSession{HookSession: *ev.Session, State: ev.State, NeedsInputSince: ev.NeedsInputSince, Progress: ev.Progress}
+			if h.reportsProgress {
+				next.ProgressAt = &ev.Time
+			}
+			h.put(next, last, ev.Time)
 			ev.NeedsInputSince = h.sessions[ev.Session.ID].NeedsInputSince
 		}
 		if key := c.taskOfLocked(h.serverID, ev.Session.ID); key != "" {
@@ -407,7 +522,7 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 		return
 	}
 	c.sendLocked(h, ev)
-	if ev.Type == protocol.HookSessionState && ev.State == protocol.HookStateNeedsInput {
+	if ev.Type == protocol.HookSessionState && ev.State == protocol.HookStateNeedsInput && !asked {
 		ev.Type, ev.ID = protocol.HookSessionQuestion, uuid.NewString()
 		c.sendLocked(h, ev)
 	}
@@ -418,6 +533,14 @@ func (c *controlCenter) readSoon(ev protocol.HookEvent) {
 	if ev.Session != nil && ev.Session.Repository != "" {
 		c.d.pulls.watcher.Soon(ev.Session.Repository)
 	}
+}
+
+// newNeed reports whether next has a need that last had not.
+func newNeed(last, next *protocol.SessionProgress) bool {
+	if next == nil {
+		return false
+	}
+	return slices.ContainsFunc(next.Needs, func(n protocol.SessionNeed) bool { return last == nil || !slices.Contains(last.Needs, n) })
 }
 
 // sendLocked passes ev to the webhook as an event of h.
@@ -433,7 +556,11 @@ func (c *controlCenter) sendLocked(h *controlHost, ev protocol.HookEvent) {
 func (c *controlCenter) localEvent(ev protocol.HookEvent) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.closed {
+	switch {
+	case c.closed:
+	case slices.Contains(protocol.RolloutEventTypes, ev.Type):
+		c.rollouts.hear(c.local.serverID, ev)
+	default:
 		c.emitLocked(c.local, ev)
 	}
 }
@@ -471,7 +598,7 @@ func (c *controlCenter) hostsChanged() {
 			c.restoreLocked(h, ch.ServerID)
 			c.hosts[ch.ID] = h
 		}
-		h.name, h.serverID = cmp.Or(ch.Name, ch.ID), ch.ServerID
+		h.name, h.serverID, h.version = cmp.Or(ch.Name, ch.ID), ch.ServerID, cmp.Or(ch.Version, h.version)
 		cli, _, err := c.d.conn.links.Client(ch.ID)
 		switch {
 		case err != nil:
@@ -579,7 +706,11 @@ func (c *controlCenter) watching(h *controlHost, cli *client.Client, res protoco
 	default:
 		c.reconcileLocked(h, res)
 	}
+	for _, ev := range res.Rollouts {
+		c.rollouts.hear(h.serverID, ev)
+	}
 	h.setSessions(res.Sessions)
+	h.reportsProgress, h.followedSince = res.Progress, time.Now()
 	c.syncTasksLocked(h)
 	// A daemon reports its pressure once it has some.
 	if res.Load == nil {
@@ -613,7 +744,7 @@ func (c *controlCenter) reconcileLocked(h *controlHost, res protocol.ControlWatc
 
 // changedLocked reports that a session is in another state than the last known one, whose events are lost.
 func (c *controlCenter) changedLocked(h *controlHost, s, last protocol.ControlSession, known bool) {
-	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &s.HookSession, State: s.State, PreviousState: last.State, NeedsInputSince: s.NeedsInputSince}
+	ev := protocol.HookEvent{Type: protocol.HookSessionState, Session: &s.HookSession, State: s.State, PreviousState: last.State, NeedsInputSince: s.NeedsInputSince, Progress: s.Progress}
 	c.emitLocked(h, ev)
 	if s.State == protocol.HookStateFailed {
 		ev.Type = protocol.HookSessionFailed
@@ -660,9 +791,10 @@ func (c *controlCenter) applyLocked(h *controlHost, ce protocol.ControlEvent) {
 			return
 		}
 	case slices.Contains(protocol.RolloutEventTypes, ev.Type):
-		if ev.Rollout == nil {
-			return
+		if ev.Rollout != nil {
+			c.rollouts.hear(h.serverID, ev)
 		}
+		return
 	case ev.Session == nil:
 		return
 	case slices.Contains(protocol.PullRequestEventTypes, ev.Type):
@@ -712,7 +844,7 @@ func (c *controlCenter) status(ctx context.Context) protocol.ControlStatus {
 	placement := c.placements(ctx)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	st := protocol.ControlStatus{Sequence: c.sender.Sequence(), Webhook: c.config().Webhook().URL != "", Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now()), Repositories: repos}
+	st := protocol.ControlStatus{Sequence: c.sender.Sequence(), Webhook: c.config().Webhook().URL != "", Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now()), Repositories: repos, Rollout: c.rollouts.current()}
 	if st.Webhook {
 		st.Delivery = new(c.sender.Delivery())
 	}
@@ -721,7 +853,7 @@ func (c *controlCenter) status(ctx context.Context) protocol.ControlStatus {
 		st.NextDigest = &next
 	}
 	for _, h := range c.hostsLocked() {
-		out := protocol.ControlHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Error: h.err, Load: h.load}
+		out := protocol.ControlHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Version: h.version, Error: h.err, Load: h.load}
 		out.Sessions = slices.AppendSeq(make([]protocol.ControlSession, 0, len(h.sessions)), maps.Values(h.sessions))
 		slices.SortFunc(out.Sessions, func(a, b protocol.ControlSession) int { return cmp.Compare(a.ID, b.ID) })
 		out.Placement = placement(h)
@@ -737,10 +869,15 @@ func (c *controlCenter) needsInputLocked(now time.Time) []protocol.ControlNeedsI
 	for _, h := range c.hostsLocked() {
 		for _, s := range waitingSessions(h) {
 			// The clock of a host can be ahead.
-			age := max(0, now.Sub(*s.NeedsInputSince))
+			since := *s.WaitingSince()
+			age := max(0, now.Sub(since))
+			var needs []protocol.SessionNeed
+			if s.Progress != nil {
+				needs = s.Progress.Needs
+			}
 			out = append(out, protocol.ControlNeedsInput{
 				Session: s.HookSession, HostID: h.id, ServerID: h.serverID, HostName: h.name, HostOffline: !h.online,
-				TaskKey: c.taskOfLocked(h.serverID, s.ID), Since: *s.NeedsInputSince, AgeSeconds: int64(age / time.Second), Stuck: after > 0 && age >= after,
+				TaskKey: c.taskOfLocked(h.serverID, s.ID), Since: since, AgeSeconds: int64(age / time.Second), Needs: needs, Stuck: after > 0 && age >= after,
 			})
 		}
 	}
@@ -753,11 +890,12 @@ func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 	// The watcher takes its lock before c.mu.
 	pulls := c.d.pulls.watcher.Recent()
 	placement := c.placements(ctx)
+	sessions, earlier := digestSessions(c.sessions(ctx, protocol.ControlSessionsRequest{}).Sessions, time.Now())
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	out := protocol.ControlDigest{Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now())}
+	out := protocol.ControlDigest{Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now()), Sessions: sessions, FinishedEarlier: earlier, Rollout: c.rollouts.current()}
 	for _, h := range c.hostsLocked() {
-		sum := protocol.ControlDigestHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Error: h.err, Load: h.load, Placement: placement(h), Sessions: map[string]int{}}
+		sum := protocol.ControlDigestHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Version: h.version, Error: h.err, Load: h.load, Placement: placement(h), Sessions: map[string]int{}}
 		for _, s := range h.sessions {
 			if !protocol.SessionStateFinished(s.State) {
 				sum.Sessions[s.State]++
@@ -776,7 +914,7 @@ func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 	return out
 }
 
-// handleControlRPC serves control.*. Every daemon can be watched and has pages; the rest needs the role.
+// handleControlRPC serves control.*. Every daemon can be watched, has pages and reports on its own sessions; the rest needs the role.
 func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	center := func() error {
 		if !d.control.config().Enabled {
@@ -791,7 +929,10 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 			d.sendSessionReply(client, protocol.MsgControlWatchResp, sm.RequestID, nil, err)
 			return true
 		}
-		d.sendSessionReply(client, protocol.MsgControlWatchResp, sm.RequestID, d.eventHooks.watch(client, req), nil)
+		res := d.eventHooks.watch(client, req)
+		// Read after the client is registered, so that nothing falls in between.
+		res.Rollouts = d.rolloutEvents()
+		d.sendSessionReply(client, protocol.MsgControlWatchResp, sm.RequestID, res, nil)
 	case protocol.MsgControlStatusReq:
 		var res protocol.ControlStatus
 		err := center()
@@ -799,6 +940,14 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 			res = d.control.status(ctx)
 		}
 		d.sendSessionReply(client, protocol.MsgControlStatusResp, sm.RequestID, res, err)
+	case protocol.MsgControlSessionsReq:
+		var req protocol.ControlSessionsRequest
+		var res protocol.ControlSessionsResponse
+		err := json.Unmarshal(sm.Data, &req)
+		if err == nil {
+			res = d.control.sessions(ctx, req)
+		}
+		d.sendSessionReply(client, protocol.MsgControlSessionsResp, sm.RequestID, res, err)
 	case protocol.MsgControlTaskRegisterReq:
 		var req protocol.ControlTaskRegisterRequest
 		var res protocol.ControlTaskRegisterResponse

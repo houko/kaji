@@ -741,6 +741,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 	la.snap.WaitingOn = nil
 	la.snap.TurnStartedAt = new(time.Now().UTC())
 	la.snap.LastError = ""
+	la.resumeProgressLocked(src, req.Text)
 	if preview := protocol.PreviewText(req.Text); src == nil && preview != "" {
 		la.snap.LastUserText = preview
 	}
@@ -845,6 +846,7 @@ func (m *Manager) steer(req protocol.SendSessionMessageRequest, messageID string
 
 	m.followMessage(req, src)
 	la.snap.MoveProposal = nil
+	la.resumeProgressLocked(src, text)
 	msg := protocol.QueuedMessage{
 		ID:               "q-" + uuid.NewString()[:8],
 		Text:             text,
@@ -2264,14 +2266,16 @@ func (s *managerSink) OnTodos(todos []protocol.TodoItem) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.passOnTextLocked(true)
+	todos = s.redactTodos(todos)
 	row, err := s.addRowLocked(protocol.TimelineItem{
 		Type:   protocol.TimelineTodo,
 		TurnID: s.turnID,
-		Todos:  s.redactTodos(todos),
+		Todos:  todos,
 	})
 	if err != nil {
 		return
 	}
+	s.mgr.noteTodos(s.la, s.turnID, todos)
 	s.updateLastSeq(row.Sequence)
 	s.mgr.broadcastStream(protocol.SessionStreamEvent{
 		Type:      protocol.StreamTimeline,

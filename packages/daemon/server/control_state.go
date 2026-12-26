@@ -39,6 +39,7 @@ type savedControlHost struct {
 	ReportedOffline bool                               `json:"reportedOffline,omitempty"`
 	Stopped         map[string]time.Time               `json:"stopped,omitempty"`
 	Escalated       map[string]time.Time               `json:"escalated,omitempty"`
+	Stalled         map[string]time.Time               `json:"stalled,omitempty"`
 	UnderPressure   bool                               `json:"underPressure,omitempty"`
 	DiskLow         string                             `json:"diskLow,omitempty"`
 }
@@ -77,7 +78,7 @@ func (c *controlCenter) loadState(now time.Time) {
 	if own.ServerID != c.local.serverID {
 		return
 	}
-	c.local.stopped = own.Stopped
+	c.local.stopped, c.local.stalled = own.Stopped, own.Stalled
 	c.local.escalated, c.local.underPressure, c.local.diskLow = own.Escalated, own.UnderPressure, own.DiskLow
 	c.resume, c.resumeAt = own.Sessions, now.Add(controlResumeAfter)
 	c.atStart = make(map[string]protocol.ControlSession, len(c.local.sessions))
@@ -94,7 +95,7 @@ func (c *controlCenter) restoreLocked(h *controlHost, serverID string) {
 		return
 	}
 	h.epoch, h.seq, h.load, h.reportedOffline = old.Epoch, old.Sequence, old.Load, old.ReportedOffline
-	h.stopped = old.Stopped
+	h.stopped, h.stalled = old.Stopped, old.Stalled
 	h.escalated, h.underPressure, h.diskLow = old.Escalated, old.UnderPressure, old.DiskLow
 	if old.Sessions != nil {
 		h.sessions = old.Sessions
@@ -136,7 +137,7 @@ func (c *controlCenter) saveState() {
 	for _, h := range c.hostsLocked() {
 		s := savedControlHost{
 			ServerID: h.serverID, Epoch: h.epoch, Sequence: h.seq, Sessions: h.sessions, Load: h.load,
-			ReportedOffline: h.reportedOffline, Stopped: h.stopped, Escalated: h.escalated, UnderPressure: h.underPressure, DiskLow: h.diskLow,
+			ReportedOffline: h.reportedOffline, Stopped: h.stopped, Escalated: h.escalated, Stalled: h.stalled, UnderPressure: h.underPressure, DiskLow: h.diskLow,
 		}
 		if h == c.local && c.resume != nil {
 			s.Sessions = c.resume

@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cli/go-gh/v2/pkg/repository"
 	"github.com/yldm-ai/kaji/packages/daemon/backendrelease"
 	"github.com/yldm-ai/kaji/packages/daemon/devrelease"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -101,6 +102,15 @@ func (s Source) Head(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("the remote has no branch %s", s.Branch)
 	}
 	return commit, nil
+}
+
+// Repository returns the GitHub repository of the source as owner/name, or "" for one elsewhere.
+func (s Source) Repository() string {
+	r, err := repository.Parse(s.URL)
+	if err != nil || r.Host != gitHubHost {
+		return ""
+	}
+	return r.Owner + "/" + r.Name
 }
 
 func (s Source) repo() string { return filepath.Join(s.Dir, "source.git") }

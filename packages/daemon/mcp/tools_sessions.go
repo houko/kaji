@@ -164,6 +164,7 @@ type sessionSummary struct {
 	PendingPermissions []protocol.SessionPermissionRequest `json:"pendingPermissions,omitempty"`
 	UsageLimit         *protocol.SessionUsageLimit         `json:"usageLimit,omitempty"`
 	Goal               *protocol.SessionGoal               `json:"goal,omitempty"`
+	Progress           *protocol.SessionProgress           `json:"progress,omitempty"`
 	Limits             *protocol.SessionLimits             `json:"limits,omitempty"`
 	// AwaitingQuestionID is the ask_parent question the session waits on.
 	AwaitingQuestionID string `json:"awaitingQuestionId,omitempty"`
@@ -190,6 +191,7 @@ func summarize(a protocol.SessionSnapshot) sessionSummary {
 		PendingPermissions: a.PendingPermissions,
 		UsageLimit:         a.UsageLimit,
 		Goal:               a.Goal,
+		Progress:           a.Progress,
 		Limits:             a.Limits,
 		UpdatedAt:          a.UpdatedAt,
 	}

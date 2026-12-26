@@ -24,6 +24,9 @@ const (
 	// MsgControlTaskRegisterReq registers a task, and starts a session for it unless its key has one.
 	MsgControlTaskRegisterReq  = "control.task.register.request"
 	MsgControlTaskRegisterResp = "control.task.register.response"
+	// MsgControlSessionsReq asks for everything known of each session: of all hosts from the center, and of its own sessions from any other daemon.
+	MsgControlSessionsReq  = "control.sessions.request"
+	MsgControlSessionsResp = "control.sessions.response"
 	// MsgControlDigestReq reads the digest as it is now, and can send it.
 	MsgControlDigestReq  = "control.digest.request"
 	MsgControlDigestResp = "control.digest.response"
@@ -34,10 +37,10 @@ const (
 
 // Event types only the control center sends. control_center.events does not list the last three: two have switches of their own, and the test is sent when asked for.
 const (
-	HookSessionQuestion = "session.question" // the session waits for a permission or an answer, or came to a stop and goes on only when somebody says so (HookStateWaitingInput)
+	HookSessionQuestion = "session.question" // the session waits for a permission or an answer, said that it needs something, or came to a stop and goes on only when somebody says so (HookStateWaitingInput)
 	HookHostOffline     = "host.offline"     // the control center lost a host, or never reached it
 	HookHostOnline      = "host.online"      // a host reported offline is back
-	HookSessionStuck    = "session.stuck"    // the session has waited for an answer for control_center.needs_input_after
+	HookSessionStuck    = "session.stuck"    // the session has waited for an answer for control_center.needs_input_after, or shown no progress for control_center.no_progress_after
 	HookControlDigest   = "control.digest"   // the periodic digest, every control_center.digest_interval
 	HookControlTest     = "control.test"     // the sample that `kaji control test` sends unless it names another type
 )
@@ -45,7 +48,7 @@ const (
 // ControlEventTypes lists every event type of control_center.events.
 var ControlEventTypes = append(slices.Clone(EventWebhookTypes), HookSessionQuestion, HookHostOffline, HookHostOnline)
 
-// DefaultControlEvents are the events sent at once unless control_center.events names others: a session is done, failed or needs an answer, a host is lost, back or short of resources, something happened to a pull request, or a rollout ended.
+// DefaultControlEvents are the events sent at once unless control_center.events names others: a session is done, failed or needs an answer, a host is lost, back or short of resources, or something happened to a pull request or on its way to the hosts.
 var DefaultControlEvents = slices.Concat([]string{HookSessionIdle, HookSessionFailed, HookSessionQuestion, HookHostOffline, HookHostOnline, HookHostPressure}, PullRequestEventTypes, RolloutEventTypes)
 
 const (
@@ -57,6 +60,10 @@ const (
 	DefaultControlNeedsInputAfter = 10 * time.Minute
 	// MinControlNeedsInputAfter leaves someone the time to answer.
 	MinControlNeedsInputAfter = time.Minute
+	// DefaultControlNoProgressAfter applies while control_center.no_progress_after is empty.
+	DefaultControlNoProgressAfter = 30 * time.Minute
+	// MinControlNoProgressAfter leaves a session the time to report.
+	MinControlNoProgressAfter = 5 * time.Minute
 	// DefaultControlPressureAfter applies while control_center.pressure_after is empty.
 	DefaultControlPressureAfter = 5 * time.Minute
 	// DefaultControlOfflineAfter applies while control_center.offline_after is empty. A restart or a short network failure stays below it.
@@ -78,6 +85,8 @@ type ControlCenterConfig struct {
 	DigestUnchanged bool `yaml:"digest_unchanged,omitempty"`
 	// NeedsInputAfter is how long a session waits for an answer before session.stuck is sent; empty means DefaultControlNeedsInputAfter and off or 0 sends none.
 	NeedsInputAfter string `yaml:"needs_input_after,omitempty"`
+	// NoProgressAfter is how long an unfinished session may go without a progress update before session.stuck is sent; empty means DefaultControlNoProgressAfter and off or 0 sends none.
+	NoProgressAfter string `yaml:"no_progress_after,omitempty"`
 	// PressureLevel is the least level host.pressure is sent for, warning or severe; empty means severe.
 	PressureLevel string `yaml:"pressure_level,omitempty"`
 	// PressureAfter is how long a host has to be at that level, or below it again, before host.pressure says so; empty means DefaultControlPressureAfter and 0 at once. A disk that runs low is reported at once whatever it says, and at the level warning too.
@@ -96,6 +105,11 @@ func (c ControlCenterConfig) Digest() (time.Duration, error) {
 // StuckAfter is how long a session may wait for an answer before session.stuck, 0 for no such event.
 func (c ControlCenterConfig) StuckAfter() (time.Duration, error) {
 	return controlSwitch("needs_input_after", c.NeedsInputAfter, DefaultControlNeedsInputAfter, MinControlNeedsInputAfter)
+}
+
+// ProgressAfter is how long an unfinished session may go without a progress update before session.stuck, 0 for no such event.
+func (c ControlCenterConfig) ProgressAfter() (time.Duration, error) {
+	return controlSwitch("no_progress_after", c.NoProgressAfter, DefaultControlNoProgressAfter, MinControlNoProgressAfter)
 }
 
 // PressureSustain is how long a pressure has to last, or to be over, before it is reported.
@@ -174,7 +188,7 @@ func (c ControlCenterConfig) Validate() error {
 	if c.PressureLevel != "" && c.PressureLevel != PressureWarning && c.PressureLevel != PressureSevere {
 		return fmt.Errorf("control_center.pressure_level must be %s or %s", PressureWarning, PressureSevere)
 	}
-	for _, read := range []func() (time.Duration, error){c.Digest, c.StuckAfter, c.PressureSustain, c.OfflineGrace} {
+	for _, read := range []func() (time.Duration, error){c.Digest, c.StuckAfter, c.ProgressAfter, c.PressureSustain, c.OfflineGrace} {
 		if _, err := read(); err != nil {
 			return err
 		}
@@ -194,10 +208,24 @@ type ControlSession struct {
 	HookSession
 	State string `json:"state"`
 	// NeedsInputSince is when the oldest open request was made, in the state needs_input.
-	NeedsInputSince *time.Time `json:"needsInputSince,omitempty"`
+	NeedsInputSince *time.Time       `json:"needsInputSince,omitempty"`
+	Progress        *SessionProgress `json:"progress,omitempty"`
+	// ProgressAt is the last sign of progress: a report, a change of the to-do list or of the state, or the start of a turn. A daemon too old to say leaves it out.
+	ProgressAt *time.Time `json:"progressAt,omitempty"`
 }
 
-// ControlNeedsInput is a session that waits for a permission or an answer.
+// WaitingSince is since when the session has waited for somebody: in the state needs_input, or while it works on and has said what it needs. Nil when it does not wait.
+func (s ControlSession) WaitingSince() *time.Time {
+	switch s.State {
+	case HookStateNeedsInput:
+		return s.NeedsInputSince
+	case HookStateRunning, HookStateWaiting:
+		return s.Progress.NeedsSince()
+	}
+	return nil
+}
+
+// ControlNeedsInput is a session that waits for a permission or an answer, or said that it needs something.
 type ControlNeedsInput struct {
 	Session  HookSession `json:"session"`
 	HostID   string      `json:"hostId,omitempty"`
@@ -208,6 +236,8 @@ type ControlNeedsInput struct {
 	TaskKey     string    `json:"taskKey,omitempty"`
 	Since       time.Time `json:"since"`
 	AgeSeconds  int64     `json:"ageSeconds"`
+	// Needs is what the session said that it needs; empty for a permission or a question, which kaji control sessions shows.
+	Needs []SessionNeed `json:"needs,omitempty"`
 	// Stuck says that the session has waited for control_center.needs_input_after.
 	Stuck bool `json:"stuck,omitempty"`
 }
@@ -227,8 +257,12 @@ type ControlWatchResponse struct {
 	// Load is the last reported pressure; nil when there was none.
 	Load *HookHost `json:"load,omitempty"`
 	// Resumed says that Missed holds every event after the one the caller has. Otherwise the daemon restarted or no longer has them all, and the caller compares the state instead.
-	Resumed bool           `json:"resumed,omitempty"`
-	Missed  []ControlEvent `json:"missed,omitempty"`
+	Resumed bool `json:"resumed,omitempty"`
+	// Progress says that the daemon reports the progress of its sessions. One that does not gives no reason to call a session stuck.
+	Progress bool           `json:"progress,omitempty"`
+	Missed   []ControlEvent `json:"missed,omitempty"`
+	// Rollouts are the last rollout events that the daemon has on disk, the oldest first. They survive its restart, which a rollout causes in the middle of its work, and the caller passes over the ones it had.
+	Rollouts []HookEvent `json:"rollouts,omitempty"`
 }
 
 // ControlHost is one daemon as the control center knows it. While it is offline, its sessions and load are the last known ones.
@@ -238,6 +272,8 @@ type ControlHost struct {
 	ServerID string `json:"serverId,omitempty"`
 	Name     string `json:"name"`
 	Online   bool   `json:"online"`
+	// Version is the version of Kaji that the host runs, or ran when it was last online.
+	Version string `json:"version,omitempty"`
 	// Error says why the host is offline or reports no events.
 	Error    string           `json:"error,omitempty"`
 	Sessions []ControlSession `json:"sessions"`
@@ -285,6 +321,8 @@ type ControlStatus struct {
 	NeedsInput []ControlNeedsInput `json:"needsInput"`
 	// Repositories are the GitHub repositories whose pull requests are watched.
 	Repositories []WatchedRepository `json:"repositories,omitempty"`
+	// Rollout is the newest version on its way to the hosts, and where it is live by now.
+	Rollout *HookRollout `json:"rollout,omitempty"`
 }
 
 // ControlDigest sums up the tasks and the hosts.
@@ -294,8 +332,13 @@ type ControlDigest struct {
 	Hosts []ControlDigestHost `json:"hosts"`
 	// NeedsInput lists the sessions that wait for an answer, registered as a task or not, the longest wait first.
 	NeedsInput []ControlNeedsInput `json:"needsInput"`
+	// Sessions has the sessions in the same shape as control.sessions.response, apart from those that finished more than a day ago, which FinishedEarlier counts.
+	Sessions        []ControlSessionReport `json:"sessions"`
+	FinishedEarlier int                    `json:"finishedEarlier,omitempty"`
 	// PullRequests are the events of pull requests since the last periodic digest, the oldest first.
 	PullRequests []ControlPullRequestEvent `json:"pullRequests,omitempty"`
+	// Rollout is the newest version on its way to the hosts, and where it is live by now.
+	Rollout *HookRollout `json:"rollout,omitempty"`
 }
 
 // ControlDigestHost sums up one host.
@@ -304,6 +347,7 @@ type ControlDigestHost struct {
 	ServerID string `json:"serverId,omitempty"`
 	Name     string `json:"name"`
 	Online   bool   `json:"online"`
+	Version  string `json:"version,omitempty"`
 	Error    string `json:"error,omitempty"`
 	// Sessions counts the host's sessions by state, registered as a task or not. Finished ones are left out.
 	Sessions map[string]int `json:"sessions"`
