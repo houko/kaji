@@ -229,7 +229,8 @@ func NewDaemonStatusCmd() *cobra.Command {
 				out["rpcError"] = rpcErr.Error()
 			}
 			cmdutil.PrintOutput(out, func() {
-				fmt.Printf("CLI:      %s\n", cli)
+				st, online := out["rpc"].(map[string]any)
+				fmt.Print(buildLines(cli, DaemonBuild(st), online, host != ""))
 				endpointNote := ""
 				if p, ok := out["process"].(map[string]any); ok {
 					if p["running"] == true {
@@ -247,13 +248,10 @@ func NewDaemonStatusCmd() *cobra.Command {
 				}
 				printCluster(out["rpc"])
 				fmt.Printf("Endpoint: %s%s\n", out["endpoint"], endpointNote)
-				if st, ok := out["rpc"].(map[string]any); ok {
-					fmt.Printf("RPC:      online · %s · serverId=%v · sessions=%v · terminals=%v · uptime=%vs\n", DaemonBuild(st), st["serverId"], st["sessions"], st["terminals"], st["uptimeSec"])
+				if online {
+					fmt.Printf("RPC:      online · serverId=%v · sessions=%v · terminals=%v · uptime=%vs\n", st["serverId"], st["sessions"], st["terminals"], st["uptimeSec"])
 				} else {
 					fmt.Printf("RPC:      unreachable (%v)\n", rpcErr)
-				}
-				if out["buildMismatch"] == true {
-					fmt.Println("Warning:  this CLI and the daemon are different builds")
 				}
 				if binary, ok := out["pinnedBinary"]; ok {
 					hint := ""
