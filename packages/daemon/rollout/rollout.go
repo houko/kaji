@@ -77,7 +77,7 @@ type Runner struct {
 	Fetch func(ctx context.Context) error
 	Build func(ctx context.Context, commit string) (Build, error)
 	Nodes func(ctx context.Context) ([]Node, error)
-	// Target gets each build before the first node does. It is nil when the nodes receive builds over SSH.
+	// Target gets each build before the first node does, and a Promoter after it worked on the nodes. It is nil when builds only go to the nodes, over SSH.
 	Target Target
 	Log    func(format string, args ...any)
 	// Poll is how often the branch is looked at. Quiet and Limit are the debounce (see Pending). Retry is how soon waiting nodes are tried again, and Check how often all nodes are checked after a rollout.
@@ -230,7 +230,7 @@ func (r *Runner) start(ctx context.Context) error {
 		return r.fail(ro, "build: "+err.Error())
 	}
 	ro.Version = build.Version
-	if r.Target != nil {
+	if _, last := r.Target.(Promoter); r.Target != nil && !last {
 		if err := r.upload(ctx, build); err != nil {
 			return err
 		}
@@ -355,7 +355,7 @@ func (r *Runner) roll(ctx context.Context, build Build) error {
 	return r.save()
 }
 
-// promote makes the build an official release once it works on a node and failed on none. Nodes that are busy or out of reach do not hold it back: their daemons update themselves to it.
+// promote uploads the build and makes it an official release once it works on a node and failed on none. Nodes that are busy or out of reach do not hold it back: their daemons update themselves to it.
 func (r *Runner) promote(ctx context.Context, build Build) error {
 	ro := r.state.Rollout
 	target, ok := r.Target.(Promoter)
@@ -365,8 +365,16 @@ func (r *Runner) promote(ctx context.Context, build Build) error {
 	if !ok || ro.Released != nil || !works {
 		return nil
 	}
+	ro.Phase = PhaseUploading
+	if err := r.save(); err != nil {
+		return err
+	}
+	r.Log("uploading %s to %s", build.Version, r.Target)
 	uctx, cancel := context.WithTimeout(ctx, uploadTimeout)
 	defer cancel()
+	if err := r.Target.Upload(uctx, build); err != nil {
+		return fmt.Errorf("upload to %s: %w", r.Target, err)
+	}
 	if err := target.Promote(uctx, build); err != nil {
 		return err
 	}

@@ -330,8 +330,13 @@ func TestOnlyABuildThatWorksIsReleased(t *testing.T) {
 				if err := <-done; err != nil {
 					t.Fatal(err)
 				}
-				if ro := state(t, dir).Rollout; target.calls != c.want || (ro.Released != nil) != c.released {
+				ro := state(t, dir).Rollout
+				if target.calls != c.want || (ro.Released != nil) != c.released {
 					t.Fatalf("%d promotions, want %d; rollout %+v", target.calls, c.want, ro)
+				}
+				// Nothing is uploaded that did not work on the nodes.
+				if target.uploads != c.want {
+					t.Fatalf("%d uploads, want %d", target.uploads, c.want)
 				}
 			})
 		})
