@@ -39,7 +39,7 @@ func TestViewerOnTheDesktop(t *testing.T) {
 	app, st := startViewer(t, core.Environment{Idiom: core.IdiomDesktop, Locale: "en"})
 	st.OpenPictures([]state.Picture{{Name: "one.png", Data: pngOf(t, 4000, 3000)}, {Name: "two.png", Data: pngOf(t, 40, 30)}, {Name: "gone.png"}}, 0)
 	app.Settle()
-	app.Find("id:picture-count >> text:1 / 3")
+	app.Find("id:picture-viewer >> text:1 / 3")
 	fitted := app.Find("id:picture-scale").Text
 	if fitted == "100%" {
 		t.Errorf("a picture larger than the window shows at %s", fitted)
@@ -56,7 +56,7 @@ func TestViewerOnTheDesktop(t *testing.T) {
 		t.Error("there is a picture before the first")
 	}
 	app.Key("right")
-	app.Find("id:picture-name >> text:two.png")
+	app.Find("id:picture-viewer >> text:two.png")
 	if got := app.Find("id:picture-scale").Text; got != "100%" {
 		t.Errorf("a small picture shows at %s", got)
 	}
@@ -80,11 +80,11 @@ func TestViewerOnAPhone(t *testing.T) {
 	app, st := startViewer(t, core.Environment{Idiom: core.IdiomPhone, Locale: "en"})
 	st.OpenPictures([]state.Picture{{Name: "one.png", Data: pngOf(t, 1200, 2600)}, {Name: "two.png", Data: pngOf(t, 2600, 1200)}}, 1)
 	app.Settle()
-	app.Find("id:picture-name >> text:two.png")
+	app.Find("id:picture-viewer >> text:two.png")
 	page := app.Find("id:picture-pages").Frame.Size.Width
 	app.Scroll("id:picture-pages", -page)
 	app.Settle()
-	app.Find("id:picture-name >> text:one.png")
+	app.Find("id:picture-viewer >> text:one.png")
 	zoom := app.Find("id:picture-zoom >> nth=0")
 	fitted := zoom.Scroll.MinZoomScale
 	if fitted >= 1 || zoom.ZoomScale != fitted {

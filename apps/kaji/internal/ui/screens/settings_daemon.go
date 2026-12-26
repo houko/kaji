@@ -2,6 +2,7 @@ package screens
 
 import (
 	"fmt"
+	"strconv"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -17,6 +18,15 @@ import (
 // settingsLocalDaemon reports whether this app can run a daemon of its own (tracked), which the rows for its service, command-line tool, quitting and updates are about.
 func settingsLocalDaemon(cx *core.Scope) bool {
 	return localdaemon.Supported() && !settingsOnTouch(cx)
+}
+
+// daemonPID is the process id in a daemon's status. JSON numbers decode as float64, which fmt would print as 1.881694e+06 from a million on, an ordinary PID on Linux.
+func daemonPID(st map[string]any) string {
+	pid, ok := st["pid"].(float64)
+	if !ok {
+		return "—"
+	}
+	return strconv.FormatFloat(pid, 'f', 0, 64)
 }
 
 // settingsDaemonSection shows the connected daemon and Paseo's desktop daemon controls: status, restart, stop/start, the kaji CLI, keep-running-after-quit, built-in daemon management, the quit guard, keep-awake, the work that holds an update restart and the daily restart cap, logs and diagnostics.
@@ -41,7 +51,7 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 		if st == nil {
 			return "—"
 		}
-		running := locales.DaemonRunning(cx, fmt.Sprint(st["pid"]))
+		running := locales.DaemonRunning(cx, daemonPID(st))
 		mode := ""
 		switch {
 		case !isLocal():
@@ -143,6 +153,7 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 	if desktop {
 		app.RefreshDaemonService()
 		rows = append(rows,
+			daemonHomeRow(cx, app),
 			cliToolRow(cx, app),
 			settingItem(cx, app, "daemon.service", motion.FormRow{
 				TitleFunc:  func() string { return locales.DaemonRunAsService(cx) },
@@ -153,7 +164,7 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 					OnChange:  app.SetDaemonService,
 					LabelFunc: func() string { return locales.DaemonRunAsService(cx) },
 					Disabled: func() bool {
-						return !lc.Service.Get().Supported || busy() || !isLocal()
+						return !lc.Service.Get().Supported || lc.Service.Get().Elsewhere || busy() || !isLocal()
 					},
 				},
 			}),
@@ -224,6 +235,43 @@ func settingsDaemonSection(cx *core.Scope, app *state.AppState) core.Node {
 		daemonPlacementSection(cx, app),
 		daemonClusterSection(cx, app),
 	}
+}
+
+// daemonHomeRow shows which Kaji home the local daemon keeps its sessions in. While that is not the home of this computer's daemon it offers to switch, and an app that switched can go back to its own.
+func daemonHomeRow(cx *core.Scope, app *state.AppState) core.Node {
+	lc := app.Lifecycle
+	return settingItem(cx, app, "daemon.home", motion.FormRow{
+		TitleFunc: func() string { return locales.DaemonHome(cx) },
+		TestID:    "settings-daemon-home",
+		Value:     func() string { return state.ShownHome(lc.Home.Get()) },
+		DetailFunc: func() string {
+			if home := lc.Elsewhere.Get(); home != "" {
+				return locales.DaemonHomeElsewhere(cx, state.ShownHome(home))
+			}
+			if app.CanLeaveHostDaemon() {
+				return locales.DaemonHomeOwnDetail(cx, state.ShownHome(""))
+			}
+			return ""
+		},
+		Control: core.Show{
+			When: func() bool { return lc.Elsewhere.Get() != "" || app.CanLeaveHostDaemon() },
+			Then: func(cx *core.Scope) core.Node {
+				return motion.Action{
+					TestID: "settings-daemon-home-switch",
+					TextFunc: func() string {
+						if lc.Elsewhere.Get() != "" {
+							return locales.DaemonElsewhereSwitch(cx)
+						}
+						return locales.DaemonHomeOwn(cx)
+					},
+					Variant:  ui.ButtonOutline,
+					Size:     ui.SizeSmall,
+					Disabled: func() bool { return lc.Busy.Get() != "" },
+					OnPress:  func() { app.FollowHostDaemon(lc.Elsewhere.GetUntracked() != "") },
+				}
+			},
+		},
+	})
 }
 
 // cliToolRow installs the bundled kaji CLI into ~/.local/bin, as Paseo's desktop "Install CLI" integration does.

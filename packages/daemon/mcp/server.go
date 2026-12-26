@@ -261,13 +261,18 @@ var sharedSchemaCache = sdkmcp.NewSchemaCache()
 
 // catalog registers tools for one MCP session after applying the tool group and provider policies.
 type catalog struct {
-	owner       *Server
-	srv         *sdkmcp.Server
-	caller      string
-	cfg         protocol.DaemonConfig
-	policy      *protocol.KajiToolsPolicy
-	names       []string
-	hasDeferred bool
+	owner                   *Server
+	srv                     *sdkmcp.Server
+	caller                  string
+	cfg                     protocol.DaemonConfig
+	policy                  *protocol.KajiToolsPolicy
+	disabledGroupMask       uint64
+	hasUnknownDisabledGroup bool
+	policyDisabled          bool
+	policyDeferred          bool
+	disabledTools           map[string]struct{}
+	names                   []string
+	hasDeferred             bool
 	// deferred holds the tools a deferred-mode policy withholds until tool_search loads their group (see tool_search.go).
 	deferred       []deferredTool
 	deferredByName map[string]int
@@ -284,6 +289,9 @@ type catalog struct {
 }
 
 func (c *catalog) allows(group, name string) bool {
+	if c.policyDisabled {
+		return false
+	}
 	if c.principal != nil {
 		need, ok := toolPermissions[name]
 		if !ok {
@@ -293,7 +301,19 @@ func (c *catalog) allows(group, name string) bool {
 			return false
 		}
 	}
-	return c.cfg.KajiToolGroupEnabled(group) && c.policy.ToolEnabled(name)
+	if bit := toolGroupBit(group); bit != 0 {
+		if c.disabledGroupMask&bit != 0 {
+			return false
+		}
+	} else if c.hasUnknownDisabledGroup && !c.cfg.KajiToolGroupEnabled(group) {
+		return false
+	}
+	if c.disabledTools != nil {
+		if _, disabled := c.disabledTools[name]; disabled {
+			return false
+		}
+	}
+	return true
 }
 
 func addTool[In any](c *catalog, group string, t *sdkmcp.Tool, h sdkmcp.ToolHandlerFor[In, any]) {
@@ -518,9 +538,17 @@ func (s *Server) buildSessionWithConfig(callerID string, principal *protocol.Acc
 		owner:            s,
 		caller:           callerID,
 		cfg:              cfg,
+		names:            make([]string, 0, 32),
 		principal:        principalCopy,
 		resolvePrincipal: s.deps.Principal,
 		readDir:          s.deps.ReadDir,
+	}
+	for _, g := range cfg.DisabledKajiToolGroups {
+		if bit := toolGroupBit(g); bit != 0 {
+			c.disabledGroupMask |= bit
+		} else {
+			c.hasUnknownDisabledGroup = true
+		}
 	}
 	if !namesOnly {
 		c.srv = sdkmcp.NewServer(&sdkmcp.Implementation{
@@ -540,7 +568,20 @@ func (s *Server) buildSessionWithConfig(callerID string, principal *protocol.Acc
 	if callerID != "" {
 		if snap, ok := s.sessions.Get(callerID); ok {
 			c.policy = c.cfg.KajiToolsPolicyFor(snap.Provider)
+			if c.policy != nil {
+				c.policyDisabled = !c.policy.ToolsEnabled()
+				c.policyDeferred = c.policy.Deferred()
+				if len(c.policy.DisabledTools) > 0 {
+					c.disabledTools = make(map[string]struct{}, len(c.policy.DisabledTools))
+					for _, dt := range c.policy.DisabledTools {
+						c.disabledTools[dt] = struct{}{}
+					}
+				}
+			}
 		}
+	}
+	if c.policyDeferred && !namesOnly {
+		c.deferred = make([]deferredTool, 0, 96)
 	}
 	s.registerSessionTools(c)
 	s.registerSessionReadTools(c)
