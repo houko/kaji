@@ -99,6 +99,11 @@ func eventRow(cx *core.Scope, app *state.AppState, sessionID func() string, item
 		}
 		return colors.Muted()
 	}
+	// The notice that Kaji stopped says how to go on, which a narrow window must not cut off.
+	lines := 1
+	if core.Untracked(cx, event).Name == "checks_given_up" {
+		lines = 3
+	}
 	return core.View{
 		TestID: "event-" + id,
 		Children: []core.Node{
@@ -125,7 +130,7 @@ func eventRow(cx *core.Scope, app *state.AppState, sessionID func() string, item
 						StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
 						Children: []core.Node{
 							theme.IconOf(func() *core.SVG { return eventIcon(event().Name)() }, 14, tint),
-							core.Text{ContentFunc: func() string { return eventText(cx, app, itemFn(), event()) }, MaxLines: 1, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(func() core.Color {
+							core.Text{ContentFunc: func() string { return eventText(cx, app, itemFn(), event()) }, MaxLines: lines, Style: core.Style{FontSize: 12.5, FlexShrink: core.Shrink(1)}, StyleFunc: theme.Colored(func() core.Color {
 								if event().Name == "session_errored" {
 									return theme.StatusDanger(cx.Dark())
 								}
