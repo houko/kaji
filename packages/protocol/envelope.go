@@ -91,6 +91,8 @@ type ServerFeatures struct {
 	TerminalsSurviveRestart bool `json:"terminalsSurviveRestart,omitempty"`
 	// UpdateGate advertises daemon.busy.request and daemon.prepare_restart.request, so an updating client can wait for the daemon to be idle.
 	UpdateGate bool `json:"updateGate,omitempty"`
+	// ArenaChecks means an arena can judge its entries with a command and the daemon remembers whose work was kept.
+	ArenaChecks bool `json:"arenaChecks,omitempty"`
 	// Cluster advertises daemon.cluster.get_status.request and daemon.cluster.action.request.
 	Cluster bool `json:"cluster,omitempty"`
 	// AgentWorker advertises session.worker.get.request, on hosts where sessions run in worker processes.

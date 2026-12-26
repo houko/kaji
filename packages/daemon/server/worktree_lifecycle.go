@@ -536,6 +536,9 @@ func (d *Daemon) archiveWorkspaceContents(ws protocol.Workspace, removeWorktree,
 		_ = d.terminals.Kill(t.ID)
 	}
 	d.scripts.StopWorkspace(ws.ID)
+	if ws.ArenaCheck != nil {
+		d.arenaChecks.outdate(ws.ID)
+	}
 
 	// Stopping the above takes a while and changes the record itself, so the archive goes onto the record as it is now, not onto ws.
 	saved, ok, err := d.store.UpdateWorkspace(ws.ID, func(cur *protocol.Workspace) bool {

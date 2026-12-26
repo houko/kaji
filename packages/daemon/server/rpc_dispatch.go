@@ -112,6 +112,13 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 		protocol.MsgScheduleHookSecretReq,
 	)
 
+	add(func(d *Daemon, _ context.Context, c *wsClient, sm protocol.SessionMessage) bool {
+		return d.handleArenaCheckRPC(c, sm)
+	},
+		protocol.MsgArenaCheckReq,
+		protocol.MsgArenaStandingsReq,
+	)
+
 	// Lifecycle / Update gate / Cluster / Keep-awake
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
 		return d.handleLifecycleSessionRPC(ctx, c, sm)

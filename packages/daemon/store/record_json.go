@@ -331,6 +331,7 @@ func parseJSONStringMapValue(s string, i int) (out map[string]string, isNull boo
 func appendWorkspaceJSONFast(dst []byte, w *protocol.Workspace) ([]byte, bool) {
 	if !workspaceCodecFast ||
 		w.CheckoutStatus != nil ||
+		w.ArenaCheck != nil ||
 		w.WorktreeRemovalError != nil ||
 		w.UntrustedSource != nil {
 		return dst, false

@@ -74,6 +74,8 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgImportProviderSessionReq:       reqWorkspaceWrite,
 	protocol.MsgArenaLaunchReq:                 reqWorkspaceManage,
 	protocol.MsgArenaAdoptReq:                  reqWorkspaceManage,
+	protocol.MsgArenaCheckReq:                  reqWorkspaceWrite,
+	protocol.MsgArenaStandingsReq:              reqWorkspaceRead,
 	protocol.MsgClearSessionAttentionReq:       reqWorkspaceWrite,
 	// Moving a session creates a workspace and session on the destination and leaves the source read-only, so starting or canceling one needs workspace.manage, like creating a workspace. The destination's preflight reads its projects; its import creates a worktree, maybe a cloned project, and a session.
 	protocol.MsgSessionMoveEstimateReq:    reqWorkspaceRead,

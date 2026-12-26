@@ -471,6 +471,7 @@ type AppState struct {
 	SidebarGroupByProj   *core.Signal[bool]
 	FleetViewMode        *core.Signal[string] // "lanes" | "kanban"
 	ArenaLauncherOpen    *core.Signal[bool]
+	ArenaStandings       *core.Signal[[]protocol.ArenaStanding]
 	ListeningPorts       *core.Signal[[]protocol.ListeningPort]
 	WorkspaceEnv         *core.Signal[map[string]string]
 	WorkspaceEnvPath     *core.Signal[string]
@@ -817,6 +818,7 @@ func NewAppState(cx *core.Scope, opts BootOptions) *AppState {
 		SidebarGroupByProj:   core.NewSignal(cx, false),
 		FleetViewMode:        core.NewSignal(cx, "lanes"),
 		ArenaLauncherOpen:    core.NewSignal(cx, false),
+		ArenaStandings:       core.NewSignal[[]protocol.ArenaStanding](cx, nil),
 		ListeningPorts:       core.NewSignalFunc(cx, []protocol.ListeningPort(nil), nil),
 		WorkspaceEnv:         core.NewSignalFunc(cx, map[string]string{}, nil),
 		WorkspaceEnvPath:     core.NewSignal(cx, ""),

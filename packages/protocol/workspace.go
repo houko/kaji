@@ -89,6 +89,8 @@ type Workspace struct {
 	RepositoryWorktrees []string `json:"repositoryWorktrees,omitempty"`
 	// ArenaStart is the commit the arena lane started from, which tells a lane without a commit of its own from one that is merged already.
 	ArenaStart string `json:"arenaStart,omitempty"`
+	// ArenaCheck judges an arena lane's work with a command, when the arena has one.
+	ArenaCheck *ArenaCheck `json:"arenaCheck,omitempty"`
 	// ArchivedSessionIDs records the sessions archived together with the workspace so undo can restore them.
 	ArchivedSessionIDs []string `json:"archivedSessionIds,omitempty"`
 	// WorktreeRemovalError is why the worktree of this archived workspace is still on disk although it was to be deleted; nil once it is gone or the workspace is restored.

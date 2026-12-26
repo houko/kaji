@@ -2725,6 +2725,20 @@ arenaAddSlot:
   message: Add lane
 arenaLaunchBtn:
   message: Launch Parallel Lanes
+arenaCheck:
+  message: "Check"
+arenaCheckPlaceholder:
+  message: "A command that must pass, such as make test"
+arenaCheckRunning:
+  message: "Checking"
+arenaCheckPassed:
+  message: "Check passed"
+arenaCheckFailed:
+  message: "Check failed"
+arenaCheckAgain:
+  message: "Check again"
+arenaKept:
+  message: "kept {kept} of {entered}"
 arenaLaunched:
   message: "{count, plural, one {Launched # parallel worktree lane} other {Launched # parallel worktree lanes}}"
 workspaceEnvSaved:

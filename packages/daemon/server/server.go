@@ -270,6 +270,9 @@ type Daemon struct {
 	// webhookAdmission rate-limits deliveries to schedule and workflow webhook endpoints.
 	webhookAdmission *schedule.WebhookAdmission
 
+	// arenaChecks judges the entries of arenas with their check command.
+	arenaChecks *arenaChecks
+
 	mu         sync.RWMutex
 	clients    map[string]*wsClient
 	clientSnap atomic.Pointer[[]*wsClient]
@@ -616,6 +619,7 @@ func Start(opts Options) (*Daemon, error) {
 	d.startLocks()
 	d.scheduleSnoozeWake()
 	d.wireWorkflowHooks()
+	d.arenaChecks = startArenaChecks(d)
 	d.startEventHooks()
 	// It reports merged pull requests as events.
 	d.cr.start()
@@ -879,6 +883,9 @@ func (d *Daemon) Close() {
 	}
 	if d.unsubHook != nil {
 		d.unsubHook()
+	}
+	if d.arenaChecks != nil {
+		d.arenaChecks.close()
 	}
 	if d.unsubAwake != nil {
 		d.unsubAwake()
@@ -1360,6 +1367,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			SelectiveSessionTimeline: true,
 			TimelineFreshnessCheck:   true,
 			WholeTurnTimeline:        true,
+			ArenaChecks:              true,
 			DaemonLifecycle:          true,
 			StudioProfile:            true,
 			TerminalsSurviveRestart:  d.terminals.SurvivesRestart(),

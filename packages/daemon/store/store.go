@@ -350,6 +350,9 @@ CREATE TABLE IF NOT EXISTS push_devices (
 	if err := s.migrateWebhooks(); err != nil {
 		return err
 	}
+	if err := s.migrateArena(); err != nil {
+		return err
+	}
 	if err := s.migrateSearchIndex(); err != nil {
 		return err
 	}
