@@ -145,7 +145,7 @@ func AcceptSettings(t *testing.T) {
 	fixture.WaitState(t, app, 3*time.Second, func() bool { return st.NotificationPreferences().Sound == protocol.NotificationSoundChime })
 	app.WaitFor("id:settings-notify-sound-preview", 3*time.Second)
 	app.Press("id:settings-notify-test")
-	app.WaitFor("id:settings-item-notifications.test >> text:/Sent|not shown/", 5*time.Second)
+	app.WaitFor("id:settings-item-notifications.test >> text:/Sent|Not shown/", 5*time.Second)
 	shot("07-notifications-chime")
 
 	// Shortcuts: record, conflict, unassign, reset, reset all.
