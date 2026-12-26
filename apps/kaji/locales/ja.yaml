@@ -2483,6 +2483,8 @@ cleanupReasonArenaLane:
   message: 完了したアリーナのレーン
 cleanupReasonSwarmWorker:
   message: 完了したスウォームのワーカー
+cleanupReasonArchived:
+  message: アーカイブから日数が経過
 cleanupReasonManual:
   message: 手動で選択
 cleanupKeepNotRemovable:

@@ -2519,6 +2519,8 @@ cleanupReasonArenaLane:
   message: Finished arena lane
 cleanupReasonSwarmWorker:
   message: Finished swarm worker
+cleanupReasonArchived:
+  message: Archived a while ago
 cleanupReasonManual:
   message: Picked by hand
 cleanupKeepNotRemovable:
