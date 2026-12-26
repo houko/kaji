@@ -32,7 +32,7 @@ kaji tasks list             # every task given out on any connected host; --stat
 kaji tasks show <id>        # one task: who gave it out, branch, pull request, acceptance, failure, history
 kaji control link           # makes a sign-in link for the control and status pages on a phone; needs control_center.listen
 kaji usage                  # provider usage snapshots
-kaji gc --dry-run           # what garbage collection would remove from the disk, and which archived worktrees stay and why
+kaji gc --dry-run           # what garbage collection would remove from the disk, and which worktrees stay and why
 ```
 
 ## Files

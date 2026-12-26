@@ -17,7 +17,7 @@ import (
 var gcKindNames = map[protocol.GCKind]string{
 	protocol.GCDaemonBuild: "daemon build",
 	protocol.GCDownload:    "download",
-	protocol.GCWorktree:    "archived worktree",
+	protocol.GCWorktree:    "worktree",
 	protocol.GCBuildCache:  "build cache",
 	protocol.GCTemp:        "temporary files",
 }
@@ -28,7 +28,7 @@ func NewGCCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "gc",
 		Short: "Free disk space that Kaji uses and nothing needs any more",
-		Long: "Remove daemon builds other than the current and the previous one, old downloads, the worktrees of workspaces archived a while ago, the least recently used part of build and test caches that grew too large, and temporary files that were left behind. " +
+		Long: "Remove daemon builds other than the current and the previous one, old downloads, the worktrees of merged pull requests and of workspaces archived a while ago, the least recently used part of build and test caches that grew too large, and temporary files that were left behind. " +
 			"Worktrees with uncommitted or unpushed work, with files that only exist there or with a running session stay, and so do builds that a process still runs from.\n\n" +
 			"The daemon also does this by itself every few hours and when the disk runs low. Its thresholds are the gc settings: kaji daemon config get gc.",
 		Example: "  kaji gc --dry-run\n  kaji gc\n  kaji daemon config set gc.build_cache_max_gb 10",
@@ -85,6 +85,9 @@ func printGC(rep protocol.GCReport) {
 			why := cleanupWhy("", k.Keep, k.DaysLeft)
 			if k.Keep == protocol.KeepWaiting {
 				why = fmt.Sprintf("goes in %d day(s)", k.DaysLeft)
+			}
+			if k.PullRequest != "" {
+				why = "merged, kept: " + k.Why()
 			}
 			rows = append(rows, []string{cmdutil.OrDash(k.Title), why, k.Path})
 		}

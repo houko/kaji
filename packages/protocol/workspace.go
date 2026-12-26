@@ -581,6 +581,8 @@ type DaemonConfig struct {
 	InjectKajiTools  bool                        `json:"injectKajiTools" yaml:"inject_kaji_tools"`
 	// AutoArchiveMerge is the workspace cleanup merged rule, kept under its original key; read the rule set through WorkspaceCleanupRules.
 	AutoArchiveMerge bool `json:"autoArchiveOnMerge" yaml:"auto_archive_on_merge"`
+	// MergedCleanupVersion is 1 once the merged rule was switched on for a config from before it was the default (MigrateMergedCleanup). The daemon owns it.
+	MergedCleanupVersion int `json:"-" yaml:"merged_cleanup_version,omitempty"`
 	// WorkspaceCleanup holds the other daemon-wide workspace cleanup rules, run daily and on demand.
 	WorkspaceCleanup WorkspaceCleanupConfig `json:"workspaceCleanup" yaml:"workspace_cleanup,omitempty"`
 	// ArchiveFinishedAfter is how long a session stays done before the daemon archives it, such as 24h or 3d; empty means DefaultArchiveFinishedAfter and off or 0 never. Read it through ArchiveFinishedDelay.

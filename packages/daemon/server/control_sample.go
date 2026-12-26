@@ -80,6 +80,8 @@ func sampleEvent(eventType string, now time.Time) protocol.HookEvent {
 		case protocol.HookHostPressure:
 			ev.Host = &protocol.HookHost{Level: protocol.PressureWarning, Pressure: &protocol.HostPressure{Kind: protocol.PressureDisk, Severity: protocol.PressureWarning, Since: now}}
 		}
+	case "worktree":
+		ev.Cleanup = &protocol.HookCleanup{WorkspaceID: session.WorkspaceID, Title: session.Title, Path: "/sample/app-feat-sample", Branch: session.Branch, PullRequest: "https://github.com/example/app/pull/1", Outcome: protocol.CleanupKept, Keep: protocol.KeepUncommitted, Why: protocol.KeepUncommitted.Text()}
 	case "pr":
 		ev.Session = session
 		const url = "https://github.com/example/app/pull/1"

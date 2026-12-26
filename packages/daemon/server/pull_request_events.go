@@ -3,6 +3,7 @@
 package server
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -92,12 +93,11 @@ func (p *pullRequestEvents) close() {
 	p.watcher.Close()
 }
 
-// sync watches the repositories of the current sessions, or none while nobody wants the events.
+// sync watches the repositories of the current sessions. While nobody wants the events it watches for merges in those that have worktrees, which are cleaned up then, or nothing when that is off too.
 func (p *pullRequestEvents) sync(ctx context.Context) {
 	cfg := p.d.cfgMgr.Config()
 	if !cfg.ControlCenter.Enabled && !slices.ContainsFunc(protocol.PullRequestEventTypes, cfg.EventWebhook.Wants) {
-		off := false
-		p.watcher.Sync(nil, protocol.PullRequestEventsConfig{Enabled: &off})
+		p.syncMerges(ctx, cfg.PullRequestEvents)
 		p.hook.sync("")
 		p.watcher.Listening(false)
 		return
@@ -124,6 +124,39 @@ func (p *pullRequestEvents) sync(ctx context.Context) {
 		p.watcher.Listening(false)
 	}
 	p.watcher.Listening(open)
+}
+
+// syncMerges is sync for a daemon that only cleans up after merges. The poller of the workspaces sees a merge as well, but it asks with GraphQL, whose quota every tool of the user shares and which is often used up.
+func (p *pullRequestEvents) syncMerges(ctx context.Context, cfg protocol.PullRequestEventsConfig) {
+	var used []string
+	if p.d.mergedCleanupRuleOn() {
+		p.findRemotes(ctx)
+		targets, err := p.d.cleanupTargets("")
+		if err != nil {
+			return
+		}
+		seen := map[string]bool{}
+		for _, ws := range targets {
+			if seen[ws.ProjectID] || !p.d.workspaceMergedRuleOn(ws) {
+				continue
+			}
+			seen[ws.ProjectID] = true
+			if proj, ok, err := p.d.store.GetProject(ws.ProjectID); err == nil && ok {
+				if repo := gitHubRepository(cmp.Or(proj.RemoteURL, p.remote(proj.Path))); repo != "" {
+					used = append(used, repo)
+				}
+			}
+		}
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	if len(used) == 0 {
+		off := false
+		cfg = protocol.PullRequestEventsConfig{Enabled: &off}
+	}
+	cfg.MergesOnly = true
+	p.watcher.Sync(used, cfg)
 }
 
 // findRemotes looks up the origin of projects that had none when they were added.
@@ -255,6 +288,7 @@ func (p *pullRequestEvents) owners() []repowatch.Owner {
 func (p *pullRequestEvents) sessionMerged(snap protocol.SessionSnapshot, ref protocol.ChangeRequestRef) {
 	s := p.d.hookSession(snap)
 	p.d.eventHooks.record(protocol.HookEvent{Type: protocol.HookPRMerged, Session: &s, PullRequest: &protocol.HookPullRequest{ChangeRequestRef: ref, State: protocol.PRChangeMerged}}, false)
+	p.d.pullRequestMerged(protocol.HookPullRequest{ChangeRequestRef: ref}, s.WorkspaceID)
 	p.watcher.Merged(ref, repowatch.Owner{ServerID: p.d.cfgMgr.ServerID(), Session: s})
 }
 
@@ -270,6 +304,13 @@ func (p *pullRequestEvents) emit(ev repowatch.Event) {
 	}
 	local := h == c.local
 	c.mu.Unlock()
+	if ev.Type == protocol.HookPRMerged {
+		workspace := ""
+		if local && s != nil {
+			workspace = s.WorkspaceID
+		}
+		p.d.pullRequestMerged(ev.PullRequest, workspace)
+	}
 	if local {
 		// The event webhook reports on this daemon only.
 		p.d.eventHooks.sender.Emit(out)

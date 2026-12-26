@@ -2529,6 +2529,8 @@ cleanupKeepOpenPR:
   message: プルリクエストがオープン
 cleanupKeepUnpushed:
   message: 未プッシュのコミットあり
+cleanupKeepUnmerged:
+  message: マージされていないコミットあり
 cleanupKeepLocalFiles:
   message: メインのチェックアウトにないローカルファイルあり
 cleanupKeepNestedRepository:

@@ -230,6 +230,8 @@ func (ev *HookEvent) describe() string {
 		return ev.Placement.describe(ev.Type)
 	case ev.GC != nil:
 		return fmt.Sprintf("%s freed %.1f GB of disk space and has %.1f GB free.", host, float64(ev.GC.FreedBytes)/1e9, float64(ev.GC.DiskFree)/1e9)
+	case ev.Cleanup != nil:
+		return ev.Cleanup.describe(host)
 	case ev.Provider != nil:
 		name := cmp.Or(ev.Provider.Name, ev.Provider.ID)
 		if ev.Provider.Ready {
@@ -270,6 +272,17 @@ func (h *HookHost) describe() string {
 		return "is very short of " + short + "."
 	}
 	return "is getting short of " + short + "."
+}
+
+func (c *HookCleanup) describe(host string) string {
+	what := fmt.Sprintf("%s: the worktree of %q, whose pull request is merged,", host, cmp.Or(oneLine(c.Title, 80), c.Branch, c.WorkspaceID))
+	switch c.Outcome {
+	case CleanupRemoved:
+		return what + " was removed."
+	case CleanupKept:
+		return what + " stays." + because(c.Why)
+	}
+	return what + " could not be removed." + because(c.Why)
 }
 
 func (ev *HookEvent) describeSession() string {
