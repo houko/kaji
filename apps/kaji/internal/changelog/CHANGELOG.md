@@ -120,6 +120,7 @@ Agents you manage are now called sessions.
 
 - A photo or a file shows in the composer while it uploads, the message waits for it, and one that cannot be uploaded says so.
 - A new session or a fork that takes a while to start no longer replaces the conversation you have opened meanwhile.
+- Two windows no longer bring back or remove each other's unsent messages, and sessions you read in one stay read in the other.
 - "Send to a new session" on a phone starts a new session with the message, set up like the one on screen, instead of giving it to that one.
 - A message sent into a running turn reaches the session once when the connection drops before the answer comes back.
 - A stop that does not reach the computer says so, and the phone's stop button is off while the computer is away.
