@@ -18,7 +18,7 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-// gitHub keeps each build in a prerelease of its own. Its tag does not start with "v", and it is never the latest release, so neither the release workflows nor any updater takes it for an official release.
+// gitHub keeps each build in a prerelease of its own, in a repository that does not have the releases of Kaji (see Release for the one that has). Its tag does not start with "v", and it is never the latest release, so neither the release workflows nor any updater takes it for an official release.
 type gitHub struct {
 	client      *github.Client
 	owner, repo string
