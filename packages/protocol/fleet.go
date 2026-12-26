@@ -17,6 +17,15 @@ const (
 	FleetOffline  = "offline"
 )
 
+// FleetSample is the load of a host at one moment. A nil percentage is unknown.
+type FleetSample struct {
+	At            time.Time `json:"at"`
+	CPUPercent    *float64  `json:"cpuPercent"`
+	MemoryPercent *float64  `json:"memoryPercent"`
+	// Running counts the sessions at work, and the ones about to start.
+	Running int `json:"running"`
+}
+
 // FleetNode is a host with its daemon, or its daemons behind a load balancer.
 type FleetNode struct {
 	// ID is the connected host's ID, or empty for the daemon that answers.
@@ -32,6 +41,8 @@ type FleetNode struct {
 	Status *DaemonStatus `json:"status,omitempty"`
 	// Load is nil for a host that did not answer or predates placement.
 	Load *HostLoad `json:"load,omitempty"`
+	// History is the load of about the last half hour, oldest first, with a sample every 10 seconds or so and none from when the host did not answer. A host that is out of reach now keeps it.
+	History []FleetSample `json:"history,omitempty"`
 	// Reason says why the host gets no automatically placed work, and Next marks the one that gets the next.
 	Reason string `json:"reason,omitempty"`
 	Next   bool   `json:"next,omitempty"`

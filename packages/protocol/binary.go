@@ -120,6 +120,9 @@ type FileBeginMeta struct {
 	SHA256 string `json:"sha256,omitempty"`
 	// Blob downloads the version of Path with this git blob id (CheckoutDiffFile.OldBlob or NewBlob) instead of the file as it is now.
 	Blob string `json:"blob,omitempty"`
+	// Length downloads that many bytes of Path from Offset on, at most MaxFileDownloadBytes and fewer at the end of the file. The daemon's begin frame then carries the size of the whole file. Hosts that know it advertise ServerFeatures.FileRanges; others send the whole file.
+	Offset int64 `json:"offset,omitempty"`
+	Length int64 `json:"length,omitempty"`
 	// MirrorPackage downloads Path as a part of the workspace mirror package with this ID (WorkspaceMirrorPackage.PackageID) instead of a file under Cwd.
 	MirrorPackage string `json:"mirrorPackage,omitempty"`
 	// Save makes an upload a versioned write, as file.save.request is for text: the file is replaced only while it still matches ExpectedRevision (empty requires it to be absent), and the daemon's end frame carries a FileSaveResult. Hosts that know it advertise ServerFeatures.SaveFileData; others overwrite the file.

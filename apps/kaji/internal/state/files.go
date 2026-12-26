@@ -575,10 +575,10 @@ func (s *AppState) OpenFileReference(l chatview.Link) {
 	s.openFileReveal(EditorReveal{Path: l.Path, Line: l.Line, Column: max(l.Column-1, 0), EndLine: max(l.EndLine, l.Line), EndColumn: l.EndColumn})
 }
 
-// openFileReveal opens the file of r with r selected. Only the source has lines, so the file shows it whatever its kind usually opens as.
+// openFileReveal opens the file of r with r selected. Only the source and a table can show a place in the text, so any other file shows its source, whatever its kind usually opens as.
 func (s *AppState) openFileReveal(r EditorReveal) {
 	s.OpenFile(r.Path)
-	s.setSourceView(r.Path, true)
+	s.setSourceView(r.Path, PreviewKind(r.Path, "") != "table")
 	s.EditorReveal.Set(r)
 }
 

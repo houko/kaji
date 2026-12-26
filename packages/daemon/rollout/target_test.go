@@ -58,6 +58,7 @@ func download(t *testing.T, target Target, b Build) (string, error) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("HOME", t.TempDir())
+	t.Setenv("KAJI_HOME", "")
 	const platform = "linux/amd64"
 	p := b.Binaries[platform]
 	return sshtunnel.RunDelivered(t.Context(), sshtunnel.Target{Host: "box"}, sshtunnel.LocalBinary{Path: "gone", SHA256: p.SHA256, Size: p.Size}, b.name(platform),

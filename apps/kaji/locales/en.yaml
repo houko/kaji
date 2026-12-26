@@ -3953,6 +3953,31 @@ editorBinaryFile:
   message: This file is binary and cannot be shown.
 editorTableEmpty:
   message: This file is empty.
+mediaUnavailable:
+  message: "This file cannot be shown while its computer is out of reach."
+mediaHostOutdated:
+  message: "Kaji on that computer is too old to show a file of this size. Update it there."
+  description: "Shown in place of a large video, sound, PDF or archive."
+mediaFailed:
+  message: "This file could not be opened on this device."
+mediaRetry:
+  message: "Try again"
+mediaPlay:
+  message: "Play"
+mediaPause:
+  message: "Pause"
+mediaPosition:
+  message: "Position"
+  description: "Name of the slider that moves through a sound, for screen readers."
+archiveSummary:
+  message: "{count, plural, one {# file} other {# files}}, {size} unpacked"
+  description: "Above the list of what a zip archive holds. size is the size of all its files once unpacked, such as 4.2 MB."
+archiveTooLong:
+  message: "This archive holds too many files to list."
+archiveUnreadable:
+  message: "This archive could not be read."
+archiveEmpty:
+  message: "This archive is empty."
 editorWebPreviewUnavailable:
   message: Web preview is not available on this device.
 editorOfflineCopy:
@@ -5459,6 +5484,40 @@ shellTabFolder:
   message: "Folder"
 shellTabNewFolder:
   message: "New folder"
+shellGithubPick:
+  message: "Choose a repository"
+shellImport:
+  message: "Import"
+shellImportExisting:
+  message: "{path} is already on this host"
+shellGithubIntro:
+  message: "Sign in to choose from your repositories. The host keeps the sign-in, finds a folder for the clone, and never gives the token to sessions."
+shellGithubClientId:
+  message: "Client ID of a GitHub OAuth app"
+shellGithubClientIdHint:
+  message: "This build has no GitHub app of its own. Create an OAuth app on GitHub, enable device flow in it, and enter its client ID."
+shellGithubSignIn:
+  message: "Sign in with GitHub"
+shellGithubCode:
+  message: "Enter this code on GitHub:"
+shellGithubCopyOpen:
+  message: "Copy code and open GitHub"
+shellGithubCancel:
+  message: "Cancel sign-in"
+shellGithubWaiting:
+  message: "Waiting for GitHub…"
+shellGithubSignedIn:
+  message: "Signed in as {login}"
+shellGithubSignOut:
+  message: "Sign out"
+shellGithubSearch:
+  message: "Search your repositories, or enter owner/repo"
+shellGithubNone:
+  message: "No repository matches"
+shellGithubMore:
+  message: "{shown} of {total} repositories; search for the others"
+shellGithubPrivate:
+  message: "Private"
 shellThemeClaude:
   message: "Claude"
 shellThemeGhostty:
