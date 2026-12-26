@@ -2580,8 +2580,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *orderui.PhoneStudio, l
 			}
 		},
 	}
-	// Phones operate the selected daemon directly. Never mount a GPU view,
-	// movement controls or a local game loop on the remote console.
+	// The remote console operates the host directly and never mounts the office scene or its local game loop.
 	if terminal {
 		stage := slices.IndexFunc(companydata.Rooms, companydata.StudioRoom.Assignable)
 		// A draft belongs to a project and a department. Picking another one in the form takes what was typed along, unless a draft waits there.
@@ -2683,29 +2682,7 @@ func StudioGame(cx *core.Scope, app *state.AppState, out *orderui.PhoneStudio, l
 				},
 			},
 		}
-		// The missions stay out of the way of what lies over them: a revision left with its page is dropped, and a mission that opens becomes the current one.
-		cx.Effect(func() {
-			if slices.ContainsFunc(app.Shell.PhoneRoutes(), func(r state.PhoneRoute) bool { return r.Page == state.PhoneOrders || r.Page == state.PhoneOrder }) {
-				return
-			}
-			cx.Untrack(func() { revising.Set("") })
-		})
-		cx.Effect(func() {
-			id := app.Shell.StudioOrder.Get()
-			// An order being written over the mission's page has the form until it is sent or left.
-			if ordering.Get() || id == "" || !game.Ready.Get() {
-				return
-			}
-			it := find(id)
-			cx.Untrack(func() {
-				switch {
-				case it.Studio == nil:
-					app.Shell.StudioOrder.Set("")
-				case current().ID != id:
-					show(it)
-				}
-			})
-		})
+		page.BindRoutes(cx)
 		out.Orders = page
 		out.Control = orderui.NewControlPhone(cx, controlDeps, phoneProject)
 		return nil

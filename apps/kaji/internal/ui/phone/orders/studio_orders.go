@@ -235,6 +235,33 @@ type OrdersPage struct {
 	Operations func(cx *core.Scope, back func()) core.Node
 }
 
+// BindRoutes keeps the selected mission and editing state in sync with the navigation stack.
+func (p *OrdersPage) BindRoutes(cx *core.Scope) {
+	// The missions stay out of the way of what lies over them: a revision left with its page is dropped, and a mission that opens becomes the current one.
+	cx.Effect(func() {
+		if slices.ContainsFunc(p.App.Shell.PhoneRoutes(), func(r state.PhoneRoute) bool { return r.Page == state.PhoneOrders || r.Page == state.PhoneOrder }) {
+			return
+		}
+		cx.Untrack(func() { p.Revising.Set("") })
+	})
+	cx.Effect(func() {
+		id := p.App.Shell.StudioOrder.Get()
+		// An order being written over the mission's page has the form until it is sent or left.
+		if p.Form.Ordering.Get() || id == "" || !p.Game.Ready.Get() {
+			return
+		}
+		it := p.Find(id)
+		cx.Untrack(func() {
+			switch {
+			case it.Studio == nil:
+				p.App.Shell.StudioOrder.Set("")
+			case p.Current().ID != id:
+				p.Show(it)
+			}
+		})
+	})
+}
+
 func (p OrdersPage) place(it protocol.BotItem) string {
 	return p.ProjectLabel(it.Studio.ProjectID) + " · " + p.Department(it)
 }
