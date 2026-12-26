@@ -561,6 +561,20 @@ func (s *AppState) applyConflict(path string, v protocol.FileVersion) {
 	s.updateOpenTab(path, func(t *OpenFileTab) { t.DiskState, t.DiskRevision = DiskChanged, v.Revision })
 }
 
+// EditorFile is the file the editor shows: the same path in another workspace is another file.
+type EditorFile struct{ Host, Workspace, Path string }
+
+// EditorPlace is where a file open in the source editor was left: how far it was scrolled and what was selected, from AnchorLine and AnchorColumn to the caret, lines from 0 and columns in UTF-16 units.
+type EditorPlace struct {
+	Scroll                                           core.Point
+	AnchorLine, AnchorColumn, CaretLine, CaretColumn int
+}
+
+// EditorFile is the file the editor shows, with an empty path for none (tracked).
+func (s *AppState) EditorFile() EditorFile {
+	return EditorFile{Host: s.ActiveHostID.Get(), Workspace: s.SelectedWorkspaceID.Get(), Path: s.OpenFilePath.Get()}
+}
+
 // EditorReveal is a place in a file to select once that file shows in the source editor: Line from 1, Column and Length in UTF-16 units. With EndLine it ends on that line instead of after Length, at EndColumn or, when that is 0, with the line.
 type EditorReveal struct {
 	Path                 string
