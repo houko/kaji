@@ -501,7 +501,7 @@ func sentAttachment(cx *core.Scope, app *state.AppState, att protocol.SessionAtt
 // reply is what the session says: text on the page, without a bubble, a name or a portrait.
 func (t *phoneThread) reply(cx *core.Scope, row func() protocol.TimelineRow) core.Node {
 	translation := translationOf(t.app, t.sessionID, row, readableReply)
-	return t.acting(cx, "assistant-message", core.Style{MinWidth: core.Pt(0)}, row, phoneText(cx, t.app, translation.text, core.Untracked(cx, row).Item.Streaming, false, nil), translation.phoneLine(cx))
+	return t.quotable(cx, row, t.acting(cx, "assistant-message", core.Style{MinWidth: core.Pt(0)}, row, phoneText(cx, t.app, translation.text, core.Untracked(cx, row).Item.Streaming, false, nil), translation.phoneLine(cx)))
 }
 
 // phoneText is Markdown in the type of the conversation. Selectable text goes to selection as the user selects.

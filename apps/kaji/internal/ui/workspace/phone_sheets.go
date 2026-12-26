@@ -54,6 +54,9 @@ func (t *phoneThread) actions(cx *core.Scope, row protocol.TimelineRow) []phone.
 			app.NotifyInfo(locales.ComposerPromptLinkCopied(cx))
 		}))
 	}
+	if !item.Streaming {
+		rows = append(rows, action("message-quote", lucide.TextQuote, locales.ComposerQuote, func() { t.quote(cx, row) }))
+	}
 	if translation.offered() {
 		rows = append(rows, action("message-translate", lucide.Languages, translation.label, func() { translation.toggle(cx) }))
 	}
