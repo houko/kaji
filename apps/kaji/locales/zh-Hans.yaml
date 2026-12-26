@@ -482,6 +482,10 @@ composerVoiceStop:
   message: 停止语音
 composerMicHint:
   message: "听写 · 长按进入语音对话"
+composerLarge:
+  message: "用大输入框书写"
+composerSmall:
+  message: "恢复输入框大小"
 composerSessionConfig:
   message: "会话配置"
 composerCommands:

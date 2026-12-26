@@ -134,6 +134,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 		}
 	})
 	cx.Cleanup(app.EndDictation)
+	large := NewLargeEditor(cx, app.ComposerDraft.Get, app.SelectedSessionID.Get)
 	mentions, triggers := composerTriggers(cx, app)
 	// "#" lists the forge's items, which a list asks for once per query, so they load when the composer takes the focus over a checkout with a forge, again once they are a minute old, rather than on each keystroke.
 	cx.Effect(func() {
@@ -192,6 +193,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 							return shortcuts.ComposerBindings(app, func(id string) { runComposerAction(app, id) })
 						},
 					},
+					large.Escape(composerFocused.Get),
 					chat.Composer{
 						TestID:             "session-composer",
 						Ref:                editor,
@@ -200,8 +202,9 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 						OnPaste:            app.AttachPasted,
 						State:              conv,
 						Draft:              app.ComposerDraft.Get,
-						OnDraftChange:      app.UpdateComposerDraft,
-						SubmitBehaviorFunc: ReturnKey(cx, app),
+						OnDraftChange:      large.Typed(app.UpdateComposerDraft),
+						EditorHeight:       large.Height(cx),
+						SubmitBehaviorFunc: large.ReturnKey(cx, app),
 						Label:              locales.ComposerPlaceholder(cx),
 						PlaceholderFunc:    placeholder,
 						SendLabel:          locales.SessionSend(cx),
@@ -248,7 +251,7 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 							return composerAccessories(cx, app)
 						},
 						Trailing: func(cx *core.Scope) core.Node {
-							return composerTrailing(cx, app)
+							return core.Group{large.Button(cx, "composer-large", editor), composerTrailing(cx, app)}
 						},
 					},
 				},
