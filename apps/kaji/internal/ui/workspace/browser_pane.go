@@ -356,7 +356,7 @@ return 'design-mode-disabled';
 				navigate(cmd.URL)
 				reply(true, app.BrowserURL.GetUntracked(), "")
 			case "reload":
-				webRef.Reload()
+				app.Browser.Reload(core.Untracked(cx, activeID))
 				reply(true, "reloaded", "")
 			case "click":
 				webRef.SendInput(core.WebClick(core.Points(cmd.X), core.Points(cmd.Y)))
@@ -591,9 +591,7 @@ func browserPane(cx *core.Scope, app *state.AppState) core.Node {
 								Size:      26,
 								LabelFunc: func() string { return locales.BrowserReload(cx) },
 								OnPress: func() {
-									if ref := activeRef(); ref != nil {
-										ref.Reload()
-									}
+									br.Reload(core.Untracked(cx, activeID))
 								},
 							},
 							bar.around(core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, MinWidth: core.Pt(190)},

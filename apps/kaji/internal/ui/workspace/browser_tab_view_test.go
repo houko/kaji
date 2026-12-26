@@ -67,6 +67,41 @@ func TestAPageIsDrawnOnTheCanvasOfItsScheme(t *testing.T) {
 	want("as the next one comes,", pageCanvas)
 }
 
+// TestAPageThatCannotBeLoadedSaysWhy covers the notice over the web view, the address it keeps for another try, and the next page taking it away.
+func TestAPageThatCannotBeLoadedSaysWhy(t *testing.T) {
+	const page = "http://localhost:3000/orders"
+	var id string
+	s, _ := startLive(t, nil, func(cx *core.Scope, app *state.AppState) core.Node {
+		id = app.Browser.OpenTab("w1", page, true, false).ID
+		return browserTabLayer(cx, app, id, browserTabLayerHooks{visible: func() bool { return true }, onMessage: func(string) {}, onLoad: func() {}})
+	})
+	s.WaitUntil(3*time.Second, func() bool { return len(s.QueryMounted("id:browser-webview-"+id)) == 1 })
+	const notice = "id:browser-failure"
+	do := func(fn func(b *state.BrowserState)) {
+		s.Post(func() { fn(s.state.Browser) })
+		s.Settle()
+	}
+	do(func(b *state.BrowserState) {
+		b.NoteFailure(id, &core.WebError{URL: page, Message: "Could not connect to the server."})
+		b.NoteNavigation(id, core.WebNavigation{URL: "https://example.com/", Title: "The page before"})
+	})
+	s.Find(notice + " >> text:" + page)
+	s.Find(notice + " >> text:Could not connect to the server.")
+	s.Press("id:browser-failure-retry")
+	s.Settle()
+	if len(s.QueryMounted(notice)) != 0 {
+		t.Fatal("the notice stays while the page is tried again")
+	}
+	do(func(b *state.BrowserState) {
+		b.NoteFailure(id, &core.WebError{URL: page, Message: "Could not connect to the server."})
+	})
+	s.Find(notice)
+	do(func(b *state.BrowserState) { b.NoteLoad(id, core.WebNavigation{URL: page, Title: "Orders"}) })
+	if len(s.QueryMounted(notice)) != 0 {
+		t.Fatal("the notice stays over the page that loaded")
+	}
+}
+
 // TestOpeningAPortLoadsItInTheTabThatIsThere opens a server from Scripts or from the ports of a contact, where no browser is on screen to notice the address.
 func TestOpeningAPortLoadsItInTheTabThatIsThere(t *testing.T) {
 	for name, before := range map[string]string{"a blank tab": "", "another server": "http://127.0.0.1:3000", "no tab": "-"} {
