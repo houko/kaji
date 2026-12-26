@@ -40,6 +40,8 @@ esac
 	// Only the fakes are installed.
 	t.Setenv("PATH", "/usr/bin:/bin")
 	t.Setenv("HOME", t.TempDir())
+	// CI holds back everything that asks agents something by itself, which this looks for.
+	t.Setenv("KAJI_PROVIDER_CATALOG_REFRESH", "")
 	d := fixture.StartTestDaemon(t)
 	fixture.SetUpCompany(t, d)
 	cl := fixture.DialTestDaemon(t, d)
