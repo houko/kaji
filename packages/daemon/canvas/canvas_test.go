@@ -448,3 +448,37 @@ func TestBoardsKeepTheirPictures(t *testing.T) {
 		t.Fatalf("%v %+v", err, f)
 	}
 }
+
+func TestPointerComesBackAsItWas(t *testing.T) {
+	b := NewBoard(1000, 1000)
+	first, other := join(t, b, "A"), join(t, b, "B")
+	// Viewers learn the place of a pointer that never draws.
+	f := b.Step(Tick)
+	if len(f.Workers) != 2 || len(f.Cursors) != 2 || f.Cursors[0][1] != first.pos[0] || f.Cursors[1][1] != other.pos[0] || f.Cursors[0][2] != 980 {
+		t.Fatalf("%+v", f)
+	}
+	if busy, here := b.busy(); busy || here != 2 {
+		t.Fatalf("busy is %v with %d pointers that wait", busy, here)
+	}
+
+	// One that is about to leave stays, and one that left returns with its ID and color.
+	color := first.info.Color
+	first.Leave()
+	if again := join(t, b, "A"); again != first || first.leaving() {
+		t.Fatal("a pointer that was leaving did not stay")
+	}
+	first.Leave()
+	if b.Step(Tick); !first.info.Gone {
+		t.Fatal("it did not leave")
+	}
+	if again := join(t, b, "A"); again != first || first.info.Gone || first.info.Color != color {
+		t.Fatalf("%+v", first.info)
+	}
+	if f := b.Step(Tick); len(f.Workers) != 1 || f.Workers[0].Gone || len(f.Cursors) != 1 {
+		t.Fatalf("%+v", f)
+	}
+	if _, here := b.busy(); here != 2 || len(b.workers) != 2 {
+		t.Fatalf("%d pointers here, %d known", here, len(b.workers))
+	}
+	queue(t, first, Stroke{Color: "#0000ff", Width: 6, Points: []Point{{10, 10}}})
+}

@@ -91,6 +91,7 @@ type controlHost struct {
 	online   bool
 	sessions map[string]protocol.ControlSession
 	load     *protocol.HookHost
+	gc       *protocol.GCSummary
 
 	// cli is the link being watched, nil while the host is offline.
 	cli   *client.Client
@@ -157,7 +158,7 @@ func newControlCenter(d *Daemon, sessions []protocol.ControlSession) *controlCen
 	c := &controlCenter{
 		d:              d,
 		sender:         eventhooks.New(serverID, filepath.Join(d.cfgMgr.HomeDir(), "control-webhook-queue.json"), func() protocol.EventWebhookConfig { return d.cfgMgr.Config().ControlCenter.Webhook() }, d.logger()),
-		local:          &controlHost{serverID: serverID, version: Version, name: cmp.Or(name, "this daemon"), online: true, load: &protocol.HookHost{Level: protocol.PressureNone}, reportsProgress: true, followedSince: time.Now()},
+		local:          &controlHost{serverID: serverID, version: Version, name: cmp.Or(name, "this daemon"), online: true, load: &protocol.HookHost{Level: protocol.PressureNone}, gc: d.gc.lastFreed(), reportsProgress: true, followedSince: time.Now()},
 		hosts:          map[string]*controlHost{},
 		hostByServerID: map[string]*controlHost{},
 		tasks:          map[string]store.ControlTask{},
@@ -428,7 +429,7 @@ func (c *controlCenter) emitDigest(digest protocol.ControlDigest) {
 	c.sender.Emit(protocol.HookEvent{Type: protocol.HookControlDigest, HostName: c.local.name, Digest: &digest})
 }
 
-// digestKeyLocked is what a digest says apart from pull requests, which are news each time, and from what changes all the time: the load, of which only a reported pressure counts, the wording of a connection error, how long a session has waited and what it does at the moment. How far a session is counts.
+// digestKeyLocked is what a digest says apart from pull requests, which are news each time, and from what changes all the time: the load, of which only a reported pressure counts, freed disk space, the wording of a connection error, how long a session has waited and what it does at the moment. How far a session is counts.
 func (c *controlCenter) digestKeyLocked(digest protocol.ControlDigest) string {
 	digest.NeedsInput, digest.PullRequests, digest.FinishedEarlier = nil, nil, 0
 	digest.Sessions = sessionsNews(digest.Sessions)
@@ -443,7 +444,7 @@ func (c *controlCenter) digestKeyLocked(digest protocol.ControlDigest) string {
 	digest.Hosts = slices.Clone(digest.Hosts)
 	for i := range digest.Hosts {
 		d := &digest.Hosts[i]
-		d.Load = nil
+		d.Load, d.GC = nil, nil
 		if !d.Online {
 			d.Error = ""
 		}
@@ -520,6 +521,8 @@ func (c *controlCenter) emitLocked(h *controlHost, ev protocol.HookEvent) {
 		h.load = ev.Host
 		c.pressureLocked(h, c.config(), time.Now())
 		return
+	case protocol.HookHostGC:
+		h.gc = ev.GC
 	}
 	c.sendLocked(h, ev)
 	if ev.Type == protocol.HookSessionState && ev.State == protocol.HookStateNeedsInput && !asked {
@@ -716,7 +719,7 @@ func (c *controlCenter) watching(h *controlHost, cli *client.Client, res protoco
 	if res.Load == nil {
 		res.Load = &protocol.HookHost{Level: protocol.PressureNone}
 	}
-	h.load, h.epoch, h.seq, h.err, h.ready = res.Load, res.Epoch, res.Sequence, "", true
+	h.load, h.gc, h.epoch, h.seq, h.err, h.ready = res.Load, res.GC, res.Epoch, res.Sequence, "", true
 	c.pressureLocked(h, c.config(), time.Now())
 	pending := h.pending
 	h.pending = nil
@@ -790,6 +793,10 @@ func (c *controlCenter) applyLocked(h *controlHost, ce protocol.ControlEvent) {
 		if ev.Host == nil {
 			return
 		}
+	case ev.Type == protocol.HookHostGC:
+		if ev.GC == nil {
+			return
+		}
 	case slices.Contains(protocol.RolloutEventTypes, ev.Type):
 		if ev.Rollout != nil {
 			c.rollouts.hear(h.serverID, ev)
@@ -853,7 +860,7 @@ func (c *controlCenter) status(ctx context.Context) protocol.ControlStatus {
 		st.NextDigest = &next
 	}
 	for _, h := range c.hostsLocked() {
-		out := protocol.ControlHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Version: h.version, Error: h.err, Load: h.load}
+		out := protocol.ControlHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Version: h.version, Error: h.err, Load: h.load, GC: h.gc}
 		out.Sessions = slices.AppendSeq(make([]protocol.ControlSession, 0, len(h.sessions)), maps.Values(h.sessions))
 		slices.SortFunc(out.Sessions, func(a, b protocol.ControlSession) int { return cmp.Compare(a.ID, b.ID) })
 		out.Placement = placement(h)
@@ -895,7 +902,7 @@ func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 	defer c.mu.Unlock()
 	out := protocol.ControlDigest{Tasks: c.taskListLocked(), NeedsInput: c.needsInputLocked(time.Now()), Sessions: sessions, FinishedEarlier: earlier, Rollout: c.rollouts.current()}
 	for _, h := range c.hostsLocked() {
-		sum := protocol.ControlDigestHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Version: h.version, Error: h.err, Load: h.load, Placement: placement(h), Sessions: map[string]int{}}
+		sum := protocol.ControlDigestHost{HostID: h.id, ServerID: h.serverID, Name: h.name, Online: h.online, Version: h.version, Error: h.err, Load: h.load, Placement: placement(h), GC: h.gc, Sessions: map[string]int{}}
 		for _, s := range h.sessions {
 			if !protocol.SessionStateFinished(s.State) {
 				sum.Sessions[s.State]++

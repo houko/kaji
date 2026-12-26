@@ -5,7 +5,6 @@ package terminal
 import (
 	"context"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -19,22 +18,59 @@ var shells = map[string]bool{
 	"cmd": true, "powershell": true, "pwsh": true,
 }
 
-// commandFlag is a shell's flag that runs the command after it, alone or with others as in -lc.
-var commandFlag = regexp.MustCompile(`^-[a-z]*c$`)
+// isCommandFlag reports whether arg matches ^-[a-z]*c$ (a shell flag running the command after it, alone or combined as in -lc).
+func isCommandFlag(arg string) bool {
+	if len(arg) < 2 || arg[0] != '-' || arg[len(arg)-1] != 'c' {
+		return false
+	}
+	for i := 1; i < len(arg)-1; i++ {
+		if arg[i] < 'a' || arg[i] > 'z' {
+			return false
+		}
+	}
+	return true
+}
 
 // Running tells which of the terminals run a program that closing them would end, in the order of ids. A shell that waits for a command does not count, nor does what it runs in the background.
 func (m *Manager) Running(ctx context.Context, ids []string) []protocol.RunningTerminal {
-	live := m.Processes()
 	out := []protocol.RunningTerminal{}
+	if len(ids) == 0 {
+		return out
+	}
+	type target struct {
+		id             string
+		pid            int32
+		commandRunning bool
+	}
+	var targetsBuf [16]target
+	targets := targetsBuf[:0]
+	if len(ids) > len(targetsBuf) {
+		targets = make([]target, 0, len(ids))
+	}
+	m.mu.RLock()
 	for _, id := range ids {
-		i := slices.IndexFunc(live, func(p TerminalProcess) bool { return p.Info.ID == id })
-		if i < 0 {
+		s, ok := m.sessions[id]
+		if !ok {
 			continue
 		}
-		name, running := runningProgram(ctx, int32(live[i].PID))
+		s.mu.Lock()
+		active := !s.closed && s.proc != nil && s.proc.PID > 0
+		if active {
+			targets = append(targets, target{
+				id:             id,
+				pid:            int32(s.proc.PID),
+				commandRunning: s.info.CommandRunning,
+			})
+		}
+		s.mu.Unlock()
+	}
+	m.mu.RUnlock()
+
+	for _, t := range targets {
+		name, running := runningProgram(ctx, t.pid)
 		// The shell integration also knows of commands the shell runs by itself, such as a loop.
-		if running || live[i].Info.CommandRunning {
-			out = append(out, protocol.RunningTerminal{TerminalID: id, Name: name})
+		if running || t.commandRunning {
+			out = append(out, protocol.RunningTerminal{TerminalID: t.id, Name: name})
 		}
 	}
 	return out
@@ -51,14 +87,12 @@ func runningProgram(ctx context.Context, pid int32) (name string, running bool) 
 		return name, true
 	}
 	args, _ := root.CmdlineSliceWithContext(ctx)
-	if len(args) > 1 && slices.ContainsFunc(args[1:], commandFlag.MatchString) {
+	if len(args) > 1 && slices.ContainsFunc(args[1:], isCommandFlag) {
 		return name, true
 	}
 	children, _ := root.ChildrenWithContext(ctx)
-	for _, child := range children {
-		if inForeground(ctx, root, child) {
-			return programName(ctx, child), true
-		}
+	if child := findForegroundChild(ctx, root, children); child != nil {
+		return programName(ctx, child), true
 	}
 	return "", false
 }

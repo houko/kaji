@@ -196,6 +196,8 @@ type Server struct {
 	// done is closed when the daemon stops.
 	done     chan struct{}
 	stopOnce sync.Once
+	// pointerMu orders the changes to the pointers of workers on other hosts.
+	pointerMu sync.Mutex
 
 	sessionMu      sync.RWMutex
 	sessionCache   map[sessionCacheKey]*sdkmcp.Server
@@ -233,10 +235,15 @@ func NewServer(st *store.Store, am *session.Manager, gitSvc *git.Service, ext ..
 // ResumeSwarms goes on with the swarms of the previous daemon. It runs once the host links are there.
 func (s *Server) ResumeSwarms() {
 	s.sessions.SetSwarmListener(func(swarmID, childID string) {
-		s.painterDone(childID)
+		s.followPointer(childID)
 		s.swarms.ended(childID)
 		s.swarms.wake(s, swarmID)
 	})
+	for _, w := range s.sessions.SwarmWorkers() {
+		if w.Remote != nil {
+			s.followPointer(w.ChildSessionID)
+		}
+	}
 	for _, sw := range s.sessions.Swarms() {
 		s.swarms.wake(s, sw.ID)
 	}

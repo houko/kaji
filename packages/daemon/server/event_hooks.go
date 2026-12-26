@@ -187,7 +187,7 @@ func (h *eventHooks) watch(client *wsClient, req protocol.ControlWatchRequest) p
 	h.logMu.Lock()
 	defer h.logMu.Unlock()
 	h.watchers[client] = struct{}{}
-	res := protocol.ControlWatchResponse{Epoch: h.epoch, Sequence: h.seq, Sessions: h.activeSessionsLocked(), Load: h.load, Progress: true}
+	res := protocol.ControlWatchResponse{Epoch: h.epoch, Sequence: h.seq, Sessions: h.activeSessionsLocked(), Load: h.load, GC: h.d.gc.lastFreed(), Progress: true}
 	missed := h.seq - req.After
 	if req.Epoch == h.epoch && missed >= 0 && missed <= int64(h.logLen) {
 		res.Resumed = true
