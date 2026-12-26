@@ -41,6 +41,8 @@ type ComposerPreferences = protocol.SessionPreferences
 type ChatUXState struct {
 	queueMoving *core.Signal[map[string]bool]
 	recovered   *core.Persisted[map[string][]ComposerDraftEntry]
+	// QueueJoined is the chat pane (ChatPaneMain or ChatPaneSplit) whose draft a queued message was just taken into for editing; its composer takes the focus and clears it.
+	QueueJoined *core.Signal[string]
 	Disclosure  *core.Signal[map[string]bool]
 	app         *AppState
 
@@ -57,10 +59,18 @@ type ChatUXState struct {
 	Stash *core.Persisted[[]PromptStashEntry]
 	// PendingReplacement is content waiting for the user to confirm it replaces a composer's draft.
 	PendingReplacement *core.Signal[*DraftReplacement]
+	// edits are the sent messages being changed, by the composer they are changed in.
+	edits *core.Persisted[map[string]MessageEdit]
+	// PendingResend is a message waiting for the user to confirm that it replaces an earlier one.
+	PendingResend *core.Signal[*MessageResend]
+	// resending names the composers whose session goes back to an earlier message now.
+	resending map[string]bool
 	// ConfigOpen shows the main composer's session configuration menu: provider, model, mode, thinking, the provider's options and profile (session.config).
 	ConfigOpen *core.Signal[bool]
 
 	pendingLink *core.Signal[*PromptLink]
+	// uploads are the files on their way into a draft, which its message waits for.
+	uploads *core.Signal[[]ComposerUpload]
 	// suppressedPaste is a large paste attached as a file, whose text the composer's next edit must not insert.
 	suppressedPaste string
 	// removedSessionRefs are sessions the user detached; their @session mention does not attach them again while it stays in the draft.
@@ -86,12 +96,17 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 		Preferences:        core.NewSignalFunc(cx, ComposerPreferences{}, nil),
 		queueMoving:        core.NewSignalFunc(cx, map[string]bool{}, nil),
 		recovered:          core.NewPersisted(cx, "kaji.queue.recovered", map[string][]ComposerDraftEntry{}, core.PersistOptions{}),
+		QueueJoined:        core.NewSignal(cx, ""),
 		Disclosure:         core.NewSignalFunc(cx, map[string]bool{}, nil),
 		store:              core.NewPersisted(cx, "kaji.composerDrafts", map[string]ComposerDraftEntry{}, core.PersistOptions{}),
 		Stash:              core.NewPersisted(cx, "kaji.promptStash", []PromptStashEntry(nil), core.PersistOptions{}),
 		PendingReplacement: core.NewSignal[*DraftReplacement](cx, nil),
+		edits:              core.NewPersisted(cx, "kaji.messageEdits", map[string]MessageEdit{}, core.PersistOptions{}),
+		PendingResend:      core.NewSignal[*MessageResend](cx, nil),
+		resending:          make(map[string]bool),
 		ConfigOpen:         core.NewSignal(cx, false),
 		pendingLink:        core.NewSignal[*PromptLink](cx, nil),
+		uploads:            core.NewSignalFunc(cx, []ComposerUpload(nil), nil),
 	}
 	u.drafts = make(map[string]ComposerDraftEntry)
 	u.legacy = make(map[string]ComposerDraftEntry)
@@ -116,7 +131,13 @@ func newChatUXState(cx *core.Scope, s *AppState) *ChatUXState {
 			u.claimLegacy(key)
 			e := u.drafts[key]
 			s.ComposerDraft.Set(e.Text)
-			s.PendingAttachments.Set(append([]protocol.SessionAttachment(nil), e.Attachments...))
+			if len(e.Attachments) > 0 || len(atts) > 0 {
+				var nextAtts []protocol.SessionAttachment
+				if len(e.Attachments) > 0 {
+					nextAtts = append([]protocol.SessionAttachment(nil), e.Attachments...)
+				}
+				s.PendingAttachments.Set(nextAtts)
+			}
 			return
 		}
 		u.put(key, ComposerDraftEntry{Text: text, Attachments: atts})
@@ -161,9 +182,9 @@ func (u *ChatUXState) live(key string) (*core.Signal[string], *core.Signal[[]pro
 func (u *ChatUXState) draftKey() string {
 	host := u.app.ActiveHostID.Get()
 	if id := u.app.SelectedSessionID.Get(); id != "" {
-		return hostDraftKey(host, "session:"+id)
+		return host + "/session:" + id
 	}
-	return hostDraftKey(host, "new:"+u.app.SelectedWorkspaceID.Get())
+	return host + "/new:" + u.app.SelectedWorkspaceID.Get()
 }
 
 // hostDraftKey scopes a composer key to the host its session or workspace lives on, as Alma keeps drafts per computer: sessions and workspaces of two hosts never share a draft.
@@ -249,7 +270,7 @@ func (u *ChatUXState) NewSessionDraftKey(workspaceID string) string {
 	return hostDraftKey(u.app.ActiveHostID.GetUntracked(), "new:"+workspaceID)
 }
 
-// RestoreDraft puts a message that did not reach its session back into the composer it was sent from, ahead of anything typed there since, so a failed send loses nothing.
+// RestoreDraft puts a message that did not reach its session, or was withdrawn to be edited, back into the composer it was sent from, ahead of anything typed there since, so nothing is lost.
 func (u *ChatUXState) RestoreDraft(key, text string, atts []protocol.SessionAttachment) {
 	cur := u.Draft(key)
 	next := ComposerDraftEntry{Text: text}
@@ -292,8 +313,56 @@ func (u *ChatUXState) appendAttachment(key string, att protocol.SessionAttachmen
 	u.put(key, e)
 }
 
+// ComposerUpload is a file on its way into the workspace for a composer's draft.
+type ComposerUpload struct {
+	ID   string
+	Name string
+	// Preview is a picture's bytes, nil for other files and for one still read from the disk.
+	Preview []byte
+	key     string
+}
+
+// Uploads are the files still on their way into the draft of the composer on screen (tracked).
+func (u *ChatUXState) Uploads() []ComposerUpload { return u.uploadsInto(u.draftKey()) }
+
+// SessionUploads are the files still on their way into the draft of a session's composer (tracked).
+func (u *ChatUXState) SessionUploads(sessionID string) []ComposerUpload {
+	return u.uploadsInto(hostDraftKey(u.app.ActiveHostID.Get(), "session:"+sessionID))
+}
+
+func (u *ChatUXState) uploadsInto(key string) []ComposerUpload {
+	var out []ComposerUpload
+	for _, up := range u.uploads.Get() {
+		if up.key == key {
+			out = append(out, up)
+		}
+	}
+	return out
+}
+
+// CancelUpload takes back a file that is still on its way into a draft. It reports whether there was one.
+func (u *ChatUXState) CancelUpload(id string) bool {
+	cur := u.uploads.GetUntracked()
+	next := slices.DeleteFunc(slices.Clone(cur), func(up ComposerUpload) bool { return up.ID == id })
+	if len(next) == len(cur) {
+		return false
+	}
+	u.uploads.Set(next)
+	return true
+}
+
+// waitsForUpload reports whether a file is still on its way into draft key, and says so: a message sent now would go without it.
+func (u *ChatUXState) waitsForUpload(key string) bool {
+	if !slices.ContainsFunc(u.uploads.GetUntracked(), func(up ComposerUpload) bool { return up.key == key }) {
+		return false
+	}
+	u.app.NotifyInfo(locales.ComposerAttachmentUploading(u.app.Scope))
+	return true
+}
+
 // dropDraft forgets a composer that is gone, as an archived session's.
 func (u *ChatUXState) dropDraft(key string) {
+	u.setEdit(key, nil)
 	u.put(key, ComposerDraftEntry{})
 }
 
@@ -347,6 +416,13 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.SessionAtt
 	host := s.ActiveHostID.GetUntracked()
 	wsID := s.SelectedWorkspaceID.GetUntracked()
 	sessionID := s.SelectedSessionID.GetUntracked()
+	if how == sendToNew {
+		if a := s.sessionUntracked(sessionID); a != nil {
+			s.composeLike(*a)
+		}
+		sessionID = ""
+		key = s.Chat.NewSessionDraftKey(wsID)
+	}
 	provider := s.ComposerProvider.GetUntracked()
 	model := s.ComposerModel.GetUntracked()
 	mode := s.ComposerMode.GetUntracked()
@@ -389,7 +465,7 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.SessionAtt
 	}
 	fail := func(err error) {
 		s.Scope.Post(func() {
-			if outboxRetryable(err) && how != sendSteer {
+			if outboxRetryable(err) {
 				s.Outbox.Enqueue(host, outboxEntry())
 				return
 			}
@@ -428,9 +504,14 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.SessionAtt
 				return
 			}
 			s.Scope.Post(func() {
+				if s.ActiveHostID.GetUntracked() != host {
+					return
+				}
 				s.Chat.remember(provider, model, mode, thinking)
 				s.upsertSession(ag)
-				if how == sendBackground {
+				// The new session opens where its draft was. A conversation opened meanwhile stays.
+				open := s.SelectedSessionID.GetUntracked()
+				if how == sendBackground || s.SelectedWorkspaceID.GetUntracked() != wsID || open != "" && open != ag.ID {
 					s.notifyBackgroundStart(ag)
 					return
 				}
@@ -439,7 +520,7 @@ func (s *AppState) dispatchPrompt(text string, attachments []protocol.SessionAtt
 			return
 		}
 		if how == sendSteer {
-			s.steerPrompt(sessionID, text, fail)
+			s.steerPrompt(sessionID, text, messageID, fail)
 			return
 		}
 		s.sendSessionMessage(sessionID, text, attachments, messageID, fail)
@@ -538,6 +619,22 @@ func (s *AppState) ReplaceSessionWithDraft(sessionID string) {
 	if slices.ContainsFunc(s.Profiles.GetUntracked(), func(p protocol.SessionProfile) bool { return p.ID == ag.ProfileID }) {
 		s.SelectedProfileID.Set(ag.ProfileID)
 	}
+}
+
+// composeLike sets the composer up as session a is, also where a leaves the choice to its provider. What the composer last held can be another session's.
+func (s *AppState) composeLike(a protocol.SessionSnapshot) {
+	profile := ""
+	if slices.ContainsFunc(s.Profiles.GetUntracked(), func(p protocol.SessionProfile) bool { return p.ID == a.ProfileID }) {
+		profile = a.ProfileID
+	}
+	s.Scope.Batch(func() {
+		s.ComposerProvider.Set(a.Provider)
+		s.ComposerModel.Set(a.Model)
+		s.ComposerMode.Set(a.Mode)
+		s.ComposerThinking.Set(a.ThinkingOption)
+		s.ComposerOptions.Set(a.ProviderOptions)
+		s.SelectedProfileID.Set(profile)
+	})
 }
 
 // StartNewSessionDraft opens the selected workspace's new-session draft with the create-session preferences.
@@ -679,8 +776,17 @@ func (s *AppState) AttachBytes(name, mimeType string, data []byte) {
 
 // attachBytesTo uploads data into directory cwd and queues it as a prompt attachment of composer key.
 func (s *AppState) attachBytesTo(key, cwd, name, mimeType string, data []byte) {
+	s.uploadAttachment(key, cwd, name, mimeType, data, "")
+}
+
+// uploadAttachment is attachBytesTo; local, when set, is the file to read data from.
+func (s *AppState) uploadAttachment(key, cwd, name, mimeType string, data []byte, local string) {
+	if cwd == "" || name == "" {
+		return
+	}
 	cl := s.Client()
-	if cl == nil || cwd == "" || name == "" {
+	if cl == nil {
+		s.NotifyError(locales.DaemonNotConnected(s.Scope))
 		return
 	}
 	if len(data) > FileUploadMaxBytes {
@@ -693,16 +799,31 @@ func (s *AppState) attachBytesTo(key, cwd, name, mimeType string, data []byte) {
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}
+	up := ComposerUpload{ID: uuid.NewString(), Name: name, key: key}
+	if strings.HasPrefix(mimeType, "image/") && len(data) > 0 {
+		up.Preview = data
+	}
+	s.Chat.uploads.Set(append(slices.Clone(s.Chat.uploads.GetUntracked()), up))
 	go func() {
 		relUpload := protocol.AttachmentUploadPath(name)
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		if err := cl.UploadFile(ctx, cwd, relUpload, mimeType, data); err != nil {
-			s.Scope.Post(func() { s.NotifyError(err.Error()) })
-			return
+		var err error
+		if local != "" {
+			data, err = os.ReadFile(local)
+		}
+		if err == nil {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			err = cl.UploadFile(ctx, cwd, relUpload, mimeType, data)
 		}
 		att := attachmentFor(name, mimeType, relUpload, data)
 		s.Scope.Post(func() {
+			if !s.Chat.CancelUpload(up.ID) {
+				return
+			}
+			if err != nil {
+				s.NotifyError(locales.ComposerAttachmentFailed(s.Scope, name, err.Error()))
+				return
+			}
 			// The upload belongs to the composer it was attached in, even if the user switched sessions meanwhile.
 			s.Chat.appendAttachment(key, att)
 		})

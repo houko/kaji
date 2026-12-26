@@ -234,10 +234,9 @@ func (v controlView) frozen(rows []state.ControlRow, tasks []state.HomeDispatch)
 		outRows := make([]state.ControlRow, len(v.Rows))
 		if len(rows) > 0 {
 			byKey := controlByKeyPool.Get().(map[string]int)
-			for j := range rows {
-				if _, exists := byKey[rows[j].Key]; !exists {
-					byKey[rows[j].Key] = j
-				}
+			// Iterate backwards so the earliest occurrence wins in a single map write per row.
+			for j := len(rows) - 1; j >= 0; j-- {
+				byKey[rows[j].Key] = j
 			}
 			for i := range v.Rows {
 				if j, ok := byKey[v.Rows[i].Key]; ok {
@@ -257,10 +256,8 @@ func (v controlView) frozen(rows []state.ControlRow, tasks []state.HomeDispatch)
 		outTasks := make([]state.HomeDispatch, len(v.Tasks))
 		if len(tasks) > 0 {
 			byKey := controlByKeyPool.Get().(map[string]int)
-			for j := range tasks {
-				if _, exists := byKey[tasks[j].Key]; !exists {
-					byKey[tasks[j].Key] = j
-				}
+			for j := len(tasks) - 1; j >= 0; j-- {
+				byKey[tasks[j].Key] = j
 			}
 			for i := range v.Tasks {
 				if j, ok := byKey[v.Tasks[i].Key]; ok {

@@ -50,6 +50,8 @@ func newRecordingHost(t *testing.T) *recordingHost {
 			case protocol.EnvelopeHello:
 				out.Type = protocol.EnvelopeStatus
 				out.Payload, _ = json.Marshal(protocol.ServerInfoPayload{Status: "server_info", ProtocolVersion: protocol.ProtocolVersion, ServerID: "host"})
+			case protocol.EnvelopePing:
+				out.Type, out.Timestamp = protocol.EnvelopePong, env.Timestamp
 			case protocol.EnvelopeSession:
 				var sm protocol.SessionMessage
 				if json.Unmarshal(env.Payload, &sm) != nil || sm.RequestID == "" {
@@ -355,7 +357,7 @@ func TestPhoneChangesOfferOneCommit(t *testing.T) {
 
 func threadPage(cx *core.Scope, app *state.AppState) core.Node { return PhoneView(cx, app) }
 
-// TestPhoneSendDeniesTheRequestOnScreen has a question on screen with a permission of the same session behind it.
+// TestPhoneSendDeniesTheRequestOnScreen denies a permission on a host that refuses the answer first, and then has a question on screen with a permission of the same session behind it.
 func TestPhoneSendDeniesTheRequestOnScreen(t *testing.T) {
 	s, host := startLive(t, loginTurn(), threadPage)
 	at := time.Now().Add(-time.Hour)
@@ -380,6 +382,15 @@ func TestPhoneSendDeniesTheRequestOnScreen(t *testing.T) {
 	if req.PermissionID != "p1" || req.Decision != protocol.PermissionDeny || req.Message != "Not on main" {
 		t.Fatalf("answered %+v", req)
 	}
+	// The host refused, so the request waits again and so does the reason.
+	s.WaitUntil(3*time.Second, func() bool {
+		return s.state.ComposerDraft.GetUntracked() == "Not on main" && len(s.state.Session("a").PendingPermissions) == 1
+	})
+	host.answer(protocol.MsgPermissionRespReq, nil)
+	s.Settle()
+	s.Press("id:composer-send")
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgPermissionRespReq) == 2 })
+	s.Settle()
 	if draft := s.state.ComposerDraft.GetUntracked(); draft != "" || host.count(protocol.MsgSendSessionMsgReq) != 0 {
 		t.Fatalf("the reason stayed as %q or went out as a message", draft)
 	}
@@ -391,9 +402,33 @@ func TestPhoneSendDeniesTheRequestOnScreen(t *testing.T) {
 	s.Type("id:session-composer-input", "The second one")
 	s.Press("id:composer-send")
 	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgSendSessionMsgReq) == 1 })
-	if host.count(protocol.MsgPermissionRespReq) != 1 {
+	if host.count(protocol.MsgPermissionRespReq) != 2 {
 		t.Fatal("a permission that is not on screen was denied")
 	}
+}
+
+func TestPhoneStopIsOffWhileTheHostIsAway(t *testing.T) {
+	s, host := startLive(t, loginTurn(), threadPage)
+	s.state.Sessions.Update(func(all []protocol.SessionSnapshot) []protocol.SessionSnapshot {
+		a := all[0]
+		a.Status = protocol.SessionStatusRunning
+		return append([]protocol.SessionSnapshot{a}, all[1:]...)
+	})
+	s.Settle()
+	if s.Find("id:composer-stop").Props.Disabled {
+		t.Fatal("a running turn cannot be stopped")
+	}
+	*s.conn = "disconnected"
+	s.state.ConnStatus.Set("disconnected")
+	s.Settle()
+	if !s.Find("id:composer-stop").Props.Disabled {
+		t.Fatal("stop looks as if it could reach a host that is away")
+	}
+	*s.conn = "connected"
+	s.state.ConnStatus.Set("connected")
+	s.Settle()
+	s.Press("id:composer-stop")
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgAbortSessionReq) == 1 })
 }
 
 // TestPhoneThreadSheetsStayWithTheirConversation opens what acts on a conversation and then follows a notification to another one.
@@ -462,12 +497,17 @@ func TestPhoneMergeStaysWithItsWorkspace(t *testing.T) {
 	s.WaitForGone("id:ship-confirm-run", 3*time.Second)
 }
 
-// TestPhoneRecoveredMessageWaitsForAnEmptyComposer checks that the line of a withdrawn message shows when it can be taken back.
+// TestPhoneRecoveredMessageWaitsForAnEmptyComposer checks that the line of a message withdrawn while another conversation was on screen shows when it can be taken back.
 func TestPhoneRecoveredMessageWaitsForAnEmptyComposer(t *testing.T) {
 	s, host := startLive(t, loginTurn(), threadPage)
 	host.answer(protocol.MsgSessionQueueRemoveReq, nil)
-	s.state.ComposerDraft.Set("a draft")
+	s.state.SelectedSessionID.Set("")
+	s.Settle()
 	s.state.EditQueuedMessage("a", protocol.QueuedMessage{ID: "m", Text: "withdrawn"})
+	s.WaitUntil(3*time.Second, func() bool { return len(s.state.Chat.Recovered(s.state.Chat.SessionDraftKey("a"))) == 1 })
+	s.state.SelectedSessionID.Set("a")
+	s.Settle()
+	s.state.ComposerDraft.Set("a draft")
 	s.WaitFor("id:queue-recovered", 3*time.Second)
 	if !s.Find("id:queue-recovered").Props.Disabled {
 		t.Error("the message looks as if it could be taken back over a draft")
@@ -478,6 +518,19 @@ func TestPhoneRecoveredMessageWaitsForAnEmptyComposer(t *testing.T) {
 	s.WaitForGone("id:queue-recovered", 3*time.Second)
 	if got := s.state.ComposerDraft.GetUntracked(); got != "withdrawn" {
 		t.Fatalf("the composer holds %q", got)
+	}
+}
+
+// TestPhoneEditedMessageJoinsTheDraft edits a queued message while a draft waits in the composer.
+func TestPhoneEditedMessageJoinsTheDraft(t *testing.T) {
+	s, host := startLive(t, loginTurn(), threadPage)
+	host.answer(protocol.MsgSessionQueueRemoveReq, nil)
+	s.state.ComposerDraft.Set("a draft")
+	s.state.EditQueuedMessage("a", protocol.QueuedMessage{ID: "m", Text: "withdrawn"})
+	s.WaitUntil(3*time.Second, func() bool { return s.state.ComposerDraft.GetUntracked() == "withdrawn\n\na draft" })
+	s.WaitUntil(3*time.Second, func() bool { return s.Find("id:session-composer-input").Focused })
+	if s.Exists("id:queue-recovered") {
+		t.Error("the message was put aside as well")
 	}
 }
 

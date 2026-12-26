@@ -164,6 +164,40 @@ func (e *AtRiskLocalFilesError) Error() string {
 	return fmt.Sprintf("worktree %s has %d local file(s) that are not in the main checkout (%s); archive with force to delete them", name, e.Files.Total, strings.Join(e.Files.Sample(3), ", "))
 }
 
+// NestedRepositories is the work that removing a worktree would delete with the repositories in its untracked and gitignored folders. Paths are relative to the worktree.
+type NestedRepositories struct {
+	// Unsaved are repositories with changes, stashes or commits that are nowhere else.
+	Unsaved []string `json:"unsaved,omitempty"`
+	// Unreadable are repositories git could not read.
+	Unreadable []string `json:"unreadable,omitempty"`
+	// Unknown is true when the search did not finish, so there may be more.
+	Unknown bool `json:"unknown,omitempty"`
+}
+
+// Risky reports whether removing the worktree may lose the work of a repository inside it.
+func (n NestedRepositories) Risky() bool {
+	return len(n.Unsaved) > 0 || len(n.Unreadable) > 0 || n.Unknown
+}
+
+// NestedRepositoriesError refuses the removal of a worktree that would delete the work of a repository inside it; force deletes it.
+type NestedRepositoriesError struct {
+	Path         string             `json:"path"`
+	Repositories NestedRepositories `json:"repositories"`
+}
+
+func (e *NestedRepositoriesError) Error() string {
+	var why string
+	switch {
+	case len(e.Repositories.Unsaved) > 0:
+		why = fmt.Sprintf("holds another repository with changes or commits that are nowhere else (%s); push them", strings.Join(e.Repositories.Unsaved, ", "))
+	case len(e.Repositories.Unreadable) > 0:
+		why = fmt.Sprintf("holds another repository that git cannot read (%s); look there", strings.Join(e.Repositories.Unreadable, ", "))
+	default:
+		why = "could not be searched to the end for other repositories; look there"
+	}
+	return fmt.Sprintf("worktree %s %s, or remove it with force", filepath.Base(e.Path), why)
+}
+
 // WorkspaceArchiveInspectRequest addresses the workspace a client is about to archive.
 type WorkspaceArchiveInspectRequest struct {
 	WorkspaceID string `json:"workspaceId"`

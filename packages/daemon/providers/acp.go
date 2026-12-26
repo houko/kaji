@@ -4,7 +4,6 @@ package providers
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -216,7 +215,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 		case "session/update":
 			p.handleACPSessionNotification(r.Params, sink, &lastText, seenTools, toolCalls, mcpNames, &stateMu, &state, &usage, replaying.Load(), onCommands)
 		case "session/request_permission":
-			go p.handleACPPermission(ctx, r, req)
+			go p.handleACPPermission(ctx, r, req, sink)
 		case "fs/read_text_file":
 			go p.handleACPReadTextFile(r, req.Cwd)
 		case "fs/write_text_file":
@@ -273,6 +272,7 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 	// 2. Open or resume ACP session
 	providerSessionID := ""
 	if req.Resume != nil && req.Resume.ProviderSessionID != "" {
+		var refused error
 		replaying.Store(true)
 		for _, method := range acpResumeMethods(initRaw) {
 			raw, err := call(method, map[string]any{
@@ -281,6 +281,9 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 				"mcpServers": mcpList,
 			})
 			if err != nil {
+				if !acpUnknownMethod(err) {
+					refused = err
+				}
 				continue
 			}
 			providerSessionID = req.Resume.ProviderSessionID
@@ -290,6 +293,15 @@ func (p *ACPProvider) runACPTurn(ctx context.Context, bin string, args, env []st
 			break
 		}
 		replaying.Store(false)
+		// An agent that cannot reopen sessions at all starts a new one below.
+		if providerSessionID == "" && refused != nil && acpCanReload(initRaw) {
+			err := exitError(refused)
+			stop()
+			if acpLostSession(refused) {
+				err = &SessionLostError{Message: refused.Error()}
+			}
+			return result, err
+		}
 	}
 	if providerSessionID == "" {
 		raw, err := call("session/new", map[string]any{
@@ -2174,21 +2186,15 @@ func buildACPPromptBlocks(req TurnRequest) []map[string]any {
 			blocks = append(blocks, map[string]any{"type": "text", "text": protocol.RenderContextAttachment(a)})
 			continue
 		}
-		if strings.HasPrefix(strings.ToLower(a.MimeType), "image/") && a.Path != "" {
-			if b, err := store.ReadFile(a.Path); err == nil && len(b) <= 10*1024*1024 {
-				blocks = append(blocks, map[string]any{
-					"type":     "image",
-					"mimeType": a.MimeType,
-					"data":     base64.StdEncoding.EncodeToString(b),
-				})
-				continue
-			}
+		if pic, ok := openPicture(req.Cwd, a); ok {
+			blocks = append(blocks, map[string]any{"type": "image", "mimeType": pic.MimeType, "data": pic.base64()})
+			continue
 		}
 		if a.Path != "" {
 			blocks = append(blocks, map[string]any{
 				"type":     "resource_link",
 				"name":     a.Name,
-				"uri":      "file://" + a.Path,
+				"uri":      fileURI(attachedFile(req.Cwd, a.Path)),
 				"mimeType": a.MimeType,
 			})
 		}
@@ -2196,17 +2202,14 @@ func buildACPPromptBlocks(req TurnRequest) []map[string]any {
 	return blocks
 }
 
-func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Request, req TurnRequest) {
+func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Request, req TurnRequest, sink EventSink) {
 	var params struct {
 		ToolCall struct {
 			ToolCallID string         `json:"toolCallId"`
 			Title      string         `json:"title"`
 			RawInput   map[string]any `json:"rawInput"`
 		} `json:"toolCall"`
-		Options []struct {
-			OptionID string `json:"optionId"`
-			Kind     string `json:"kind"`
-		} `json:"options"`
+		Options []acpPermissionOption `json:"options"`
 	}
 	_ = json.Unmarshal(r.Params, &params)
 	decision := protocol.PermissionAllowOnce
@@ -2222,36 +2225,54 @@ func (p *ACPProvider) handleACPPermission(ctx context.Context, r *stdiorpc.Reque
 			decision = protocol.PermissionDeny
 		}
 	}
-	chosen := ""
-	for _, opt := range params.Options {
-		switch decision {
-		case protocol.PermissionAllowAlways:
-			if strings.Contains(opt.Kind, "allow_always") || strings.Contains(opt.OptionID, "always") {
-				chosen = opt.OptionID
-			}
-		case protocol.PermissionAllowOnce:
-			if strings.Contains(opt.Kind, "allow") {
-				chosen = opt.OptionID
-			}
-		case protocol.PermissionDeny:
-			if strings.Contains(opt.Kind, "reject") || strings.Contains(opt.Kind, "deny") {
-				chosen = opt.OptionID
-			}
-		}
-		if chosen != "" {
-			break
-		}
-	}
-	var outcome map[string]any
-	if decision == protocol.PermissionDeny && chosen == "" {
-		outcome = map[string]any{"outcome": "cancelled"}
-	} else {
-		if chosen == "" && len(params.Options) > 0 {
-			chosen = params.Options[0].OptionID
-		}
-		outcome = map[string]any{"outcome": "selected", "optionId": chosen}
+	outcome := map[string]any{"outcome": "cancelled"}
+	if id, ok := chooseACPPermissionOption(params.Options, decision); ok {
+		outcome = map[string]any{"outcome": "selected", "optionId": id}
+	} else if decision != protocol.PermissionDeny {
+		sink.OnNotice("warning", "The agent offered no option that grants only what was allowed, so the request was cancelled")
 	}
 	_ = r.Reply(map[string]any{"outcome": outcome}, nil)
+}
+
+// acpPermissionOption is one answer an agent offers for a permission request.
+type acpPermissionOption struct {
+	OptionID string `json:"optionId"`
+	Kind     string `json:"kind"`
+}
+
+// acpSessionAllowOptions are the ids of grants that end with the agent's session. ACP has no kind for them, so agents send them as allow_always, next to grants they save for good.
+var acpSessionAllowOptions = map[string]bool{"allow_for_session": true, "allow_session": true, "allow_permissions_session": true}
+
+// chooseACPPermissionOption picks the agent's option for a decision; ok is false when none of them fits. Agents save an allow_always for the project or the user, and several list it first, so both approvals take the single grant: Kaji itself remembers "always" for the session. A grant for the agent's session comes next, and allow_always is left to the user who chose "always" and to agents that offer nothing narrower. A denial never becomes a saved rejection.
+// CodeBuddy Code sends the bare kinds "allow" and "reject", which stand for this one request.
+func chooseACPPermissionOption(options []acpPermissionOption, d protocol.PermissionDecision) (id string, ok bool) {
+	find := func(match func(acpPermissionOption) bool) bool {
+		for _, o := range options {
+			if o.OptionID != "" && match(o) {
+				id, ok = o.OptionID, true
+				return true
+			}
+		}
+		return false
+	}
+	if d != protocol.PermissionAllowOnce && d != protocol.PermissionAllowAlways {
+		find(func(o acpPermissionOption) bool { return o.Kind == "reject_once" || o.Kind == "reject" })
+		return id, ok
+	}
+	if find(func(o acpPermissionOption) bool {
+		return (o.Kind == "allow_once" || o.Kind == "allow") && !acpSessionAllowOptions[o.OptionID]
+	}) {
+		return id, ok
+	}
+	if find(func(o acpPermissionOption) bool {
+		return (o.Kind == "allow_always" || o.Kind == "allow") && acpSessionAllowOptions[o.OptionID]
+	}) {
+		return id, ok
+	}
+	if d == protocol.PermissionAllowAlways {
+		find(func(o acpPermissionOption) bool { return o.Kind == "allow_always" })
+	}
+	return id, ok
 }
 
 func (p *ACPProvider) runStreamingCLITurn(ctx context.Context, bin string, args, env []string, req TurnRequest, sink EventSink) (TurnResult, error) {

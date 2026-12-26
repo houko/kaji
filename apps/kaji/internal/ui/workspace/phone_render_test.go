@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -18,6 +19,7 @@ import (
 type phoneScene struct {
 	*nsgotest.App
 	state *state.AppState
+	conn  *string // the connection status the page is kept at
 }
 
 func startPhone(t *testing.T, env core.Environment, size core.Size, rows []protocol.TimelineItem, page func(*core.Scope, *state.AppState) core.Node) phoneScene {
@@ -28,15 +30,16 @@ func startPhone(t *testing.T, env core.Environment, size core.Size, rows []proto
 // startPhoneOn is startPhone on the host at url.
 func startPhoneOn(t *testing.T, url string, env core.Environment, size core.Size, rows []protocol.TimelineItem, page func(*core.Scope, *state.AppState) core.Node) phoneScene {
 	t.Helper()
-	var s phoneScene
+	conn := "connected"
+	s := phoneScene{conn: &conn}
 	env.OS, env.Idiom = core.OSIOS, core.IdiomPhone
 	s.App = nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		cx.SetTheme(theme.PhoneTheme(""))
 		app := state.NewAppState(cx, state.BootOptions{DaemonURL: url, SkipFirstRun: true})
 		s.state = app
 		cx.Effect(func() {
-			if app.ConnStatus.Get() != "connected" {
-				cx.Untrack(func() { app.ConnStatus.Set("connected") })
+			if app.ConnStatus.Get() != conn {
+				cx.Untrack(func() { app.ConnStatus.Set(conn) })
 			}
 		})
 		app.CompactLayout.Set(true)
@@ -85,6 +88,9 @@ func TestPhoneThreadFitsANarrowPhone(t *testing.T) {
 					t.Errorf("%s is missing", id)
 				}
 			}
+			if w := app.FindMounted("id:session-composer-input").WindowFrame().Size.Width; w < 120 {
+				t.Errorf("the closed composer leaves %.0f points to write in", w)
+			}
 			for _, role := range []string{"button", "tab", "switch"} {
 				for _, v := range app.Query("role:" + role) {
 					f, slop := v.WindowFrame(), v.Props.HitSlop
@@ -97,6 +103,44 @@ func TestPhoneThreadFitsANarrowPhone(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestPhoneFoldedStepsSayHowManyFailed reads the line of a finished turn in which a command failed: the number is there whole on the narrowest screen, and a page without a list of the steps has it too.
+func TestPhoneFoldedStepsSayHowManyFailed(t *testing.T) {
+	for lang, want := range map[string]string{"en": "1 failed", "ja": "1件失敗", "zh-Hans": "1 个失败"} {
+		for _, scale := range []float32{1, 1.3} {
+			t.Run(fmt.Sprintf("%s/%v", lang, scale), func(t *testing.T) {
+				var scope *core.Scope
+				s := startPhone(t, core.Environment{Locale: lang, FontScale: scale}, core.Size{Width: 320, Height: 640}, loginTurn(), func(cx *core.Scope, app *state.AppState) core.Node {
+					scope = cx
+					return core.View{Style: core.Style{FlexGrow: 1}, Children: []core.Node{PhoneView(cx, app), WorkLine(cx, "work", app.TimelineSignal("a").Get)}}
+				})
+				for _, id := range []string{"thread-steps", "work"} {
+					var got *nsgotest.View
+					for _, v := range s.Query("id:" + id + " >> text:" + want) {
+						if v.Kind == nsgotest.KindText {
+							got = v
+						}
+					}
+					if got == nil {
+						t.Errorf("%s does not say %q", id, want)
+						continue
+					}
+					need := scope.MeasureText(got.Text, core.Font{Size: phone.TypeMeta.FontSize * core.Points(scale), Weight: phone.TypeMeta.FontWeight}).Width
+					if f := got.WindowFrame(); float32(f.Size.Width) < need-.5 || f.Origin.X+f.Size.Width > 320 {
+						t.Errorf("%s cuts %q short: %+v, needs %.1f", id, got.Text, f, need)
+					}
+				}
+			})
+		}
+	}
+
+	rows := loginTurn()
+	rows[5].ToolStatus = protocol.ToolCallCompleted
+	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 700}, rows, PhoneView)
+	if len(s.Query("id:thread-steps >> text:failed")) > 0 || len(s.Query("id:thread-steps >> text:Changed 1 file, ran 2 commands")) == 0 {
+		t.Errorf("without a failed step the line reads %+v", s.Query("id:thread-steps >> text:/./"))
 	}
 }
 
@@ -176,5 +220,35 @@ func TestPhoneCopyButtonIsClearOfTheCode(t *testing.T) {
 		if copies.Size.Width < 43.5 || copies.Size.Height < 43.5 || copies.Origin.X+copies.Size.Width > width-15 {
 			t.Errorf("at %v the button is at %+v", width, copies)
 		}
+	}
+}
+
+// TestPhoneThreadOpensChangesWithoutLines has a picture as the only change of the checkout, which adds and removes no lines.
+func TestPhoneThreadOpensChangesWithoutLines(t *testing.T) {
+	s := startPhone(t, core.Environment{Locale: "en"}, core.Size{Width: 390, Height: 844}, loginTurn(), PhoneView)
+	show := func(st protocol.CheckoutStatus) {
+		st.Cwd, st.IsGitRepo = "/work", true
+		s.state.CheckoutStatus.Set(&st)
+		s.Settle()
+	}
+	show(protocol.CheckoutStatus{})
+	if s.Exists("id:thread-diff") {
+		t.Fatal("a checkout without changes offers to show them")
+	}
+	show(protocol.CheckoutStatus{Dirty: true, ModifiedCount: 2, Additions: 3, Deletions: 1})
+	if got := s.Find("id:thread-diff").Props.Label; got != "View changes, +3 −1" {
+		t.Errorf("the button is called %q", got)
+	}
+	show(protocol.CheckoutStatus{Dirty: true, ModifiedCount: 1})
+	if !s.Exists("id:thread-diff") {
+		t.Fatal("no way to the changes of a picture")
+	}
+	if got := s.Find("id:thread-diff").Props.Label; got != "View changes" {
+		t.Errorf("the button is called %q", got)
+	}
+	s.Press("id:thread-diff")
+	s.Settle()
+	if pane := s.state.ActivePane.GetUntracked(); pane != state.PaneDiff {
+		t.Errorf("the button opened %q", pane)
 	}
 }

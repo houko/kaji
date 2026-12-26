@@ -26,6 +26,8 @@ func runFakeOMPServer() {
 	}
 	var hostTools []string
 	var hostResult, formData string
+	// The stats count the session's earlier turns too.
+	input := 1000
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	for sc.Scan() {
@@ -47,8 +49,9 @@ func runFakeOMPServer() {
 			}
 			ok(id, "set_host_tools", hostTools)
 		case "get_session_stats":
-			ok(id, "get_session_stats", map[string]any{"tokens": map[string]any{"input": 10, "output": 5, "cacheRead": 2}, "cost": 0.01, "contextUsage": map[string]any{"contextWindow": 1000, "tokens": 300}})
+			ok(id, "get_session_stats", map[string]any{"tokens": map[string]any{"input": input, "output": 5, "cacheRead": 2}, "cost": 0.01, "contextUsage": map[string]any{"contextWindow": 1000, "tokens": 300}})
 		case "prompt":
+			input = 1010
 			ok(id, "prompt", nil)
 			emit(map[string]any{"type": "tool_execution_start", "toolCallId": "task-1", "toolName": "task", "args": map[string]any{"agent": "explore", "tasks": []any{map[string]any{"name": "explore", "task": "# Goal Map the repo\nthen report"}}}})
 			emit(map[string]any{"type": "subagent_progress", "payload": map[string]any{"index": 0, "agent": "explore", "task": "map", "parentToolCallId": "task-1", "sessionFile": "/tmp/child-1.jsonl", "progress": map[string]any{"id": "s1", "status": "running", "description": "Mapping the repo"}}})
@@ -189,6 +192,9 @@ prefilled</textarea>
 	if !strings.HasSuffix(qs[3].Question, "- Note one\n- Note two") || qs[3].Options[0].Label != "prefilled" {
 		t.Fatalf("textarea = %+v", qs[3])
 	}
+	if !qs[0].OptionsOnly || qs[1].OptionsOnly || !qs[2].OptionsOnly || qs[3].OptionsOnly {
+		t.Fatalf("only the select and the lone checkbox take nothing but their options: %+v", qs)
+	}
 	data := fq.data(map[string]string{"db": "Postgres", "feat": "Auth,SSO, Billing, custom", "agree": "Yes"})
 	b, _ := json.Marshal(data)
 	if string(b) != `{"agree":"yes","db":"Postgres","feat":["auth","billing","custom"],"notes":"prefilled"}` {
@@ -197,5 +203,30 @@ prefilled</textarea>
 	defaults, _ := json.Marshal(fq.data(map[string]string{}))
 	if string(defaults) != `{"db":"sqlite","feat":["auth"],"notes":"prefilled"}` {
 		t.Fatalf("default data = %s", defaults)
+	}
+}
+
+// Text typed beside a form's questions goes to a field that takes typed text, never into a select, which would fall back to its default.
+func TestOMPFormTakesTheTextTypedBesideIt(t *testing.T) {
+	fq, err := newOMPFormQuestion(`<form>
+		<label for="db">Database</label><select id="db" name="db"><option>Postgres</option><option selected>SQLite</option></select>
+		<fieldset><legend>Cache</legend><label><input type="radio" name="cache" value="redis" checked> Redis</label><label><input type="radio" name="cache" value="none"> None</label></fieldset>
+		<label>Name <input name="name" value="app"></label>
+	</form>`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		answers map[string]string
+		want    string
+	}{
+		{map[string]string{"db": "Postgres", "cache": "Redis", "Notes": "shop"}, `{"cache":"redis","db":"Postgres","name":"shop"}`},
+		{map[string]string{"db": "Postgres", "cache": "Redis", "name": "app", "Notes": "shop"}, `{"cache":"redis","db":"Postgres","name":"shop"}`},
+		{map[string]string{"db": "Postgres", "name": "app", "Notes": "memcached"}, `{"cache":"memcached","db":"Postgres","name":"app"}`},
+		{map[string]string{"db": "Postgres", "cache": "Redis", "name": "till", "Notes": "or shop"}, `{"cache":"redis","db":"Postgres","name":"till\nor shop"}`},
+	} {
+		if b, _ := json.Marshal(fq.data(c.answers)); string(b) != c.want {
+			t.Errorf("%v gives %s, want %s", c.answers, b, c.want)
+		}
 	}
 }

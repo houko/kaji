@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -39,7 +38,7 @@ type gitCommand struct {
 }
 
 // gitCommands are the git commands a Git view uses, but for git config, which checkConfig knows.
-var gitCommands = map[string]gitCommand{
+var gitCommands = map[string]*gitCommand{
 	"add":          {options: "--all -A --update -u --intent-to-add -N --force -f"},
 	"am":           {actions: "--continue --abort --skip", options: "--continue --abort --skip"},
 	"apply":        {options: "--check --cached --index --3way --reverse -R --recount --unidiff-zero --whitespace"},
@@ -94,8 +93,35 @@ var remoteCommands = []string{"git fetch", "git lfs", "git pull", "git push", "g
 // reachesRemote reports whether the command that makes change, as checkGit calls it, may talk to a remote.
 func reachesRemote(change string) bool { return slices.Contains(remoteCommands, change) }
 
-// writableConfig are the settings a Git view changes; others, such as core.fsmonitor or an alias, can name a command.
-var writableConfig = regexp.MustCompile(`^(user\.(name|email)|gitflow\.(branch|prefix)\.[a-z]+)$`)
+// isWritableConfigKey matches ^(user\.(name|email)|gitflow\.(branch|prefix)\.[a-z]+)$ without regex overhead.
+func isWritableConfigKey(k string) bool {
+	if k == "user.name" || k == "user.email" {
+		return true
+	}
+	rest, ok := strings.CutPrefix(k, "gitflow.")
+	if !ok {
+		return false
+	}
+	if tail, ok := strings.CutPrefix(rest, "branch."); ok {
+		return isNonEmptyLowerASCII(tail)
+	}
+	if tail, ok := strings.CutPrefix(rest, "prefix."); ok {
+		return isNonEmptyLowerASCII(tail)
+	}
+	return false
+}
+
+func isNonEmptyLowerASCII(s string) bool {
+	if len(s) == 0 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < 'a' || s[i] > 'z' {
+			return false
+		}
+	}
+	return true
+}
 
 // hostingCommands are the commands and options allowed of the hosting CLIs, by program.
 var hostingCommands = map[string]map[string][]string{
@@ -117,7 +143,7 @@ var allowedEnv = []string{"GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "GIT_
 
 var (
 	allowedEnvSet  map[string]struct{}
-	hostingAllowed map[string]map[string]map[string]struct{}
+	hostingAllowed map[string]map[string]map[string]map[string]struct{}
 )
 
 func wordSet(list string) map[string]struct{} {
@@ -159,18 +185,32 @@ func init() {
 	for _, e := range allowedEnv {
 		allowedEnvSet[e] = struct{}{}
 	}
-	hostingAllowed = make(map[string]map[string]map[string]struct{}, len(hostingCommands))
+	hostingAllowed = make(map[string]map[string]map[string]map[string]struct{}, len(hostingCommands))
 	for prog, cmds := range hostingCommands {
-		m := make(map[string]map[string]struct{}, len(cmds))
+		m := make(map[string]map[string]map[string]struct{}, len(cmds))
 		for cmd, opts := range cmds {
+			sub, act, _ := strings.Cut(cmd, " ")
+			if m[sub] == nil {
+				m[sub] = make(map[string]map[string]struct{}, 4)
+			}
 			set := make(map[string]struct{}, len(opts))
 			for _, o := range opts {
 				set[o] = struct{}{}
 			}
-			m[cmd] = set
+			m[sub][act] = set
 		}
 		hostingAllowed[prog] = m
 	}
+}
+
+func isOutsideRelPath(arg string) bool {
+	if filepath.IsAbs(arg) {
+		return true
+	}
+	if !strings.Contains(arg, "..") {
+		return false
+	}
+	return strings.HasPrefix(filepath.ToSlash(filepath.Clean(arg)), "../")
 }
 
 // pathCheck reports why a path is outside what a command may use.
@@ -227,12 +267,12 @@ func checkGit(args []string, dir, newWorktree pathCheck) (change string, err err
 	case "diff":
 		// Outside paths turn git diff into a plain diff of any two files.
 		for _, arg := range operands {
-			if filepath.IsAbs(arg) || strings.HasPrefix(filepath.ToSlash(filepath.Clean(arg)), "../") {
+			if isOutsideRelPath(arg) {
 				return "", fmt.Errorf("git diff %s is outside the repository", arg)
 			}
 		}
 		for _, arg := range paths {
-			if filepath.IsAbs(arg) || strings.HasPrefix(filepath.ToSlash(filepath.Clean(arg)), "../") {
+			if isOutsideRelPath(arg) {
 				return "", fmt.Errorf("git diff %s is outside the repository", arg)
 			}
 		}
@@ -262,7 +302,7 @@ func checkGit(args []string, dir, newWorktree pathCheck) (change string, err err
 }
 
 // split takes the options of git name from args and returns what is left, and the paths after "--". It refuses options outside the command's lists, also shortened ones, which git would take for the option they begin.
-func (c gitCommand) split(name string, args, operands []string) (_, paths []string, err error) {
+func (c *gitCommand) split(name string, args, operands []string) (_, paths []string, err error) {
 	fk := c.flagKinds
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
@@ -300,7 +340,8 @@ func (c gitCommand) split(name string, args, operands []string) (_, paths []stri
 // checkConfig allows reading settings, also those of a .gitmodules file, and changing those of writableConfig in the repository.
 func checkConfig(options []string, dir pathCheck) (reads bool, err error) {
 	file := false
-	var rest []string
+	firstArg := ""
+	hasArg := false
 	for i := 0; i < len(options); i++ {
 		switch options[i] {
 		case "--get", "--get-regexp", "--get-all":
@@ -315,10 +356,13 @@ func checkConfig(options []string, dir pathCheck) (reads bool, err error) {
 			if strings.HasPrefix(options[i], "-") {
 				return false, fmt.Errorf("git config %s is not allowed", options[i])
 			}
-			rest = append(rest, options[i])
+			if !hasArg {
+				firstArg = options[i]
+				hasArg = true
+			}
 		}
 	}
-	if !reads && (file || len(rest) == 0 || !writableConfig.MatchString(rest[0])) {
+	if !reads && (file || !hasArg || !isWritableConfigKey(firstArg)) {
 		return false, errors.New("this git setting cannot be changed here")
 	}
 	return reads, nil
@@ -329,17 +373,16 @@ func checkHosting(program string, args []string, dir pathCheck) (change string, 
 	if len(args) < 2 {
 		return "", fmt.Errorf("this %s command is not allowed", program)
 	}
-	command := args[0] + " " + args[1]
-	allowed, ok := hostingAllowed[program][command]
+	allowed, ok := hostingAllowed[program][args[0]][args[1]]
 	if !ok {
-		return "", fmt.Errorf("%s %s is not allowed", program, command)
+		return "", fmt.Errorf("%s %s %s is not allowed", program, args[0], args[1])
 	}
 	for i := 2; i < len(args); i++ {
 		if !strings.HasPrefix(args[i], "-") {
 			continue
 		}
 		if _, ok := allowed[args[i]]; !ok {
-			return "", fmt.Errorf("%s %s %s is not allowed", program, command, args[i])
+			return "", fmt.Errorf("%s %s %s %s is not allowed", program, args[0], args[1], args[i])
 		}
 		switch args[i] {
 		case "--draft", "--closed", "--merged", "--all", "--yes", "--public", "--private":
@@ -357,7 +400,7 @@ func checkHosting(program string, args []string, dir pathCheck) (change string, 
 		}
 	}
 	if args[1] == "create" {
-		change = program + " " + command
+		change = program + " " + args[0] + " " + args[1]
 	}
 	return change, nil
 }

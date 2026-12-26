@@ -345,6 +345,10 @@ func (d *Daemon) cleanupEvidence(ctx context.Context, cc cleanupContext, ws prot
 	if pr := cleanupStoredPR(ws); pr != nil && in.git.PRState == "merged" && pr.HeadSHA != "" && pr.HeadSHA == st.Status.HeadSHA {
 		in.git.Unpushed = 0
 	}
+	// Without a recorded pull request, as after a squash or rebase merge made with git or on another computer, git can still prove that the base branch has the work.
+	if in.git.Unpushed > 0 && d.git.LandedIn(ctx, ws.Cwd, st.Status.HeadSHA, ws.BaseBranch) {
+		in.git.Unpushed = 0
+	}
 	return in
 }
 
@@ -374,11 +378,16 @@ func (d *Daemon) workspaceLastActivity(ws protocol.Workspace) time.Time {
 	return last
 }
 
-// evaluateWorkspace gathers the evidence of one workspace and decides; a deletion under keep_when any_local_files first checks the gitignored files only the worktree holds.
+// evaluateWorkspace gathers the evidence of one workspace and decides; a deletion first looks for other repositories inside the worktree and, under keep_when any_local_files, checks the gitignored files only the worktree holds.
 func (d *Daemon) evaluateWorkspace(ctx context.Context, cc cleanupContext, ws protocol.Workspace, mode cleanupMode, now time.Time) (cleanupInput, cleanupVerdict, protocol.WorkspaceCleanupRules) {
 	rules, source := cc.rules(ws)
 	in := d.cleanupEvidence(ctx, cc, ws)
 	v := evaluateCleanup(in, rules, source, now, mode)
+	if v.action == protocol.CleanupDelete && !mode.force {
+		nested := d.git.NestedRepositories(ctx, ws.Cwd)
+		in.nested = &nested
+		v = evaluateCleanup(in, rules, source, now, mode)
+	}
 	if v.action == protocol.CleanupDelete && !mode.force && rules.EffectiveKeepWhen() == protocol.KeepWhenAnyLocalFiles {
 		files := d.workspaceLocalFilesAtRisk(ctx, ws)
 		in.localFiles = &files
@@ -454,20 +463,21 @@ func cleanupActionRank(a protocol.WorkspaceCleanupAction) int {
 func (d *Daemon) cleanupCandidate(cc cleanupContext, in cleanupInput, v cleanupVerdict) protocol.WorkspaceCleanupCandidate {
 	ws := in.ws
 	c := protocol.WorkspaceCleanupCandidate{
-		WorkspaceID:    ws.ID,
-		ProjectID:      ws.ProjectID,
-		ProjectName:    cc.projects[ws.ProjectID].Name,
-		Title:          ws.Title,
-		Branch:         ws.Branch,
-		Path:           ws.Cwd,
-		Archived:       ws.Archived,
-		LastActivityAt: in.lastActivity,
-		Git:            in.git,
-		LocalFiles:     in.localFiles,
-		Action:         v.action,
-		Reason:         v.reason,
-		Keep:           v.keep,
-		DaysLeft:       v.daysLeft,
+		WorkspaceID:        ws.ID,
+		ProjectID:          ws.ProjectID,
+		ProjectName:        cc.projects[ws.ProjectID].Name,
+		Title:              ws.Title,
+		Branch:             ws.Branch,
+		Path:               ws.Cwd,
+		Archived:           ws.Archived,
+		LastActivityAt:     in.lastActivity,
+		Git:                in.git,
+		LocalFiles:         in.localFiles,
+		NestedRepositories: in.nested,
+		Action:             v.action,
+		Reason:             v.reason,
+		Keep:               v.keep,
+		DaysLeft:           v.daysLeft,
 	}
 	if usage, ok := d.cachedSpace(ws.ID); ok {
 		c.SizeKnown = true
@@ -594,7 +604,7 @@ func (d *Daemon) archiveForCleanup(ws protocol.Workspace, row *protocol.Workspac
 	row.Outcome = protocol.CleanupArchived
 }
 
-// deleteForCleanup archives the workspace, removes its worktree and then deletes its branch with `git branch -d`; a branch git refuses to delete is kept and reported for review.
+// deleteForCleanup archives the workspace, removes its worktree and then deletes its branch when its work is in the base branch; any other branch is kept and reported for review.
 func (d *Daemon) deleteForCleanup(ctx context.Context, ws protocol.Workspace, rules protocol.WorkspaceCleanupRules, force bool, row *protocol.WorkspaceCleanupRunRow) {
 	onDisk := isDir(ws.Cwd)
 	if onDisk {
@@ -637,7 +647,7 @@ func (d *Daemon) deleteForCleanup(ctx context.Context, ws protocol.Workspace, ru
 	d.forgetSpace(ws.ID)
 	if branch := d.cleanupDeletableBranch(ws); branch != "" {
 		dir := d.worktreeSourceCheckout(ws)
-		if err := d.git.DeleteMergedBranch(ctx, dir, branch); err != nil {
+		if err := d.git.DeleteLandedBranch(ctx, dir, branch, ws.BaseBranch); err != nil {
 			row.BranchKept, row.BranchError, row.BranchCommit = branch, err.Error(), d.git.BranchCommit(ctx, dir, branch)
 		}
 	}

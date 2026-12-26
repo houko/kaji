@@ -34,10 +34,12 @@ func TestTurnStartedAtFollowsTheTurn(t *testing.T) {
 	}
 }
 
-// survivingTurn is a session host that kept one turn running while the daemon was away. The turn ends with end.
+// survivingTurn is a session host that kept one turn running while the daemon was away. The turn ends with end, as res and err say.
 type survivingTurn struct {
 	turnID string
 	end    chan struct{}
+	res    providers.TurnResult
+	err    error
 }
 
 func (h survivingTurn) Wrap(p providers.Provider, _ providers.Adapter) providers.Provider { return p }
@@ -48,7 +50,7 @@ func (h survivingTurn) HoldsTurn(_, turnID string) bool                       { 
 func (h survivingTurn) ResumeSession(_ providers.TurnRequest, drained func()) { drained() }
 func (h survivingTurn) ResumeTurn(context.Context, providers.TurnRequest, providers.EventSink) (providers.TurnResult, error) {
 	<-h.end
-	return providers.TurnResult{}, nil
+	return h.res, h.err
 }
 func (h survivingTurn) DiscardTurn(string, string) {}
 func (h survivingTurn) Prune(func(string) bool)    {}
