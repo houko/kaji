@@ -121,6 +121,8 @@ type ServerFeatures struct {
 	IdempotentSteer bool `json:"idempotentSteer,omitempty"`
 	// FileQuotes means the daemon gives the session the text of an AttachmentFileQuote.
 	FileQuotes bool `json:"fileQuotes,omitempty"`
+	// TranslateReplies advertises session.metadata.translate.request.
+	TranslateReplies bool `json:"translateReplies,omitempty"`
 }
 
 // Protocols is the range of wire protocol versions the daemon speaks.

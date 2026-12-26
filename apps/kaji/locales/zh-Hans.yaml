@@ -5890,6 +5890,20 @@ chatCopiedResponse:
   message: 已复制回复
 chatReadAloud:
   message: 朗读
+translateReply:
+  message: "翻译"
+translateShowOriginal:
+  message: "显示原文"
+translateStop:
+  message: "停止翻译"
+translateRunning:
+  message: "正在翻译…"
+translateShown:
+  message: "译文"
+translateFailed:
+  message: "无法翻译这条回复：{error}"
+translateNothing:
+  message: "这条回复已经是当前语言。"
 chatForkFromHere:
   message: 从此处分叉
 chatRewindToHere:

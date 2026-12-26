@@ -1262,6 +1262,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Deploy:                   true,
 			IdempotentSteer:          true,
 			FileQuotes:               true,
+			TranslateReplies:         true,
 		},
 		Access:           &protocol.SessionAccess{PrincipalID: principalID, Permissions: perms},
 		IssuedCredential: client.takeIssuedCredential(),

@@ -5890,6 +5890,20 @@ chatCopiedResponse:
   message: 応答をコピーしました
 chatReadAloud:
   message: 読み上げ
+translateReply:
+  message: "翻訳"
+translateShowOriginal:
+  message: "原文を表示"
+translateStop:
+  message: "翻訳を中止"
+translateRunning:
+  message: "翻訳中…"
+translateShown:
+  message: "翻訳"
+translateFailed:
+  message: "この返信を翻訳できませんでした: {error}"
+translateNothing:
+  message: "この返信はすでに表示言語で書かれています。"
 chatForkFromHere:
   message: ここからフォーク
 chatRewindToHere:

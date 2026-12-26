@@ -535,6 +535,7 @@ func buildSessionSubRoutes() map[string]sessionRouteHandler {
 	},
 		protocol.MsgMetadataCommitMessageReq,
 		protocol.MsgMetadataPullRequestReq,
+		protocol.MsgMetadataTranslateReq,
 		protocol.MsgCheckoutDiffRankReq,
 	)
 	add(func(d *Daemon, ctx context.Context, c *wsClient, sm protocol.SessionMessage) bool {
