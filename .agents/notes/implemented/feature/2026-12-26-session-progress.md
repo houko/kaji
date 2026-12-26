@@ -37,7 +37,7 @@ A manager behind the [control center](2026-12-26-control-center.md) knew that a 
 - **Remind a silent session with a message**: would raise the number of reports. It spends a turn of the user's quota and interrupts work that is fine; the manager decides whether to ask.
 - **Any output counts as progress**: fewer false alarms in long builds. It misses the loop, which is the expensive case. `lastActivityAt` is in the report, so a reader can tell the two apart.
 - **Hosts push complete reports to the center**: a query would answer at once. Git and check results change without an event, so they would be old or cause constant traffic.
-- **`session.progress` in the default events of the center**: a manager agent would spend a turn on each step of each session. It can be listed in `control_center.events`; the digest and the query have the same facts.
+- **Every `session.progress` in the default events of the center**: a manager agent would spend a turn on each step of each session. The center therefore sends a change of phase at once and other progress at most every 5 minutes for each session, as the [event catalog](2026-12-27-events-instead-of-polling.md) describes.
 
 ## Consequences
 

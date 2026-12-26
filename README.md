@@ -238,17 +238,21 @@ kaji-cli daemon config set event_webhook.events '[session.idle, session.failed]'
 
 | Event | Sent when |
 | --- | --- |
+| `session.created`, `session.archived` | a session is new, or was archived or deleted |
 | `session.started` | a turn starts |
 | `session.finished`, `session.failed` | a turn ends; `turn.outcome` is `completed`, `canceled` or `failed`, and `turn.continues` says that another turn or a compaction of the context follows at once. If nothing comes after that compaction, the turn is reported once more, with the same `turn.id` and without `turn.continues` |
 | `session.idle` | the session has nothing left to do, with no queued message and nothing it waits for |
 | `session.state` | the session's `state` changes: `running`, `needs_input`, `waiting`, `waiting_reset`, `failed`, `waiting_input`, `done`, `closed` or `archived` ([what they mean](#finished-sessions)); `session.kept` says why a finished session is not archived. With `needs_input`, `needsInputSince` says when the oldest open request was made |
+| `session.permission_requested` | the session asks for a permission; `needs` has the request with its `text`, `since`, `ageSeconds` and the `requestId` to answer it with |
+| `session.phase` | the session reports that its work is in another phase; `progress.phase` has it, `previousPhase` the one before |
 | `session.progress` | a session reports how its work goes, or its to-do list moves on; `progress` has all of it |
 | `host.pressure` | the machine runs short of CPU, memory or disk, or no longer does; `host.level` is `warning`, `severe` or `none`. Needs `host_pressure_warnings`, which is on by default |
 | `host.gc` | [garbage collection](#disk-space) freed disk space; `gc.freedBytes` is how much, `gc.freed` splits it by kind, and `gc.trigger` is `scheduled`, `low_disk` or `manual` |
 | `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed`, `pr.checks_passed`, `pr.conflict` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in |
 | `rollout.*`, `release.published` | a new version of Kaji is on its way to the hosts, as far as this computer [knows](#rollouts-of-kaji) |
+| `swarm.*`, `placement.*`, `host.provider_*`, `cloud.*`, `daemon.*`, `auth.*` | [something else](#events-of-hosts-swarms-and-cloud-nodes) happens on this computer |
 
-`session.parentSessionId` names the session that started a worker. Events carry titles, IDs and error messages, but no conversation text.
+Each event has an `id`, its `type` and `time`, the `summary` that says it in one plain sentence, and what it is about in fields of its own. `session.parentSessionId` names the session that started a worker. Events carry titles, IDs and error messages, but no conversation text.
 
 Events arrive one at a time and in order. While the receiver cannot be reached they wait for up to a day, also over a restart of the daemon, and are tried at least every 15 seconds or so. An event that the receiver answers with status 408, 429 or 5xx is tried up to five times, and one that it refuses with another status is not tried again. `id` stays the same, also in the header `X-Webhook-Id`, so a receiver that keeps the IDs it has seen can leave a repeated delivery out; `X-Webhook-Event` has the type. `sequence` counts up from 1 at each start of the daemon, so a gap means that events were lost: read the current state with `kaji-cli ls` then. With a secret, `X-Webhook-Signature` is `sha256=` and the hex HMAC-SHA256 of `<X-Webhook-Timestamp>.<body>`. That is the generic HMAC preset of Kaji's own webhook triggers, so another Kaji can receive the events.
 
@@ -277,18 +281,22 @@ The webhook works as the [event webhook](#event-webhook) does, which stays separ
 
 | Event | Sent when |
 | --- | --- |
+| `session.created`, `session.started`, `session.archived` | a session is new, starts a turn, or was archived or deleted |
+| `session.phase` | a session reports that its work is in another phase |
+| `session.progress` | a session reports how its work goes within a phase, at most once in 5 minutes for each session; then the newest report is sent |
 | `session.idle` | a session is done; its `state` is `done` |
 | `session.failed` | a turn failed and nothing follows it by itself |
-| `session.question` | a session waits for a permission or an answer (`state` is `needs_input`), [reports](#progress-of-sessions) that it needs something, or came to a stop, for example at a limit, and has waited for you for 15 seconds (`waiting_input`) |
+| `session.permission_requested` | a session asks for a permission |
+| `session.question` | a session waits for an answer (`state` is `needs_input`), or for a permission if the event above is not sent, [reports](#progress-of-sessions) that it needs something, or came to a stop, for example at a limit, and has waited for you for 15 seconds (`waiting_input`). `needs` has each thing it waits for with its `ageSeconds` |
 | `session.stuck` | a session gets nowhere; `stuck.reason` is `no_answer` (it has waited for the same answer for `needs_input_after`), `no_progress` (it works, but no progress was seen for `no_progress_after`) or `stopped` (it ended its turn that long ago in the middle of a phase it had reported). Sent once each time, whatever `control_center.events` lists |
 | `host.offline`, `host.online` | a host has been away for `offline_after`, or is back |
 | `host.pressure` | a host has been at `pressure_level` for `pressure_after`, and later when it has been below it for as long. Shorter changes are not sent. A disk that runs low (under 5 GB free, `warning`) is sent at once, and again when it gets `severe` (under 1 GB) |
 | `host.gc` | [garbage collection](#disk-space) freed disk space on a host |
 | `pr.opened`, `pr.merged`, `pr.closed`, `pr.review_requested`, `pr.checks_failed`, `pr.checks_passed`, `pr.conflict` | something happens to a [pull request](#pull-requests) of a GitHub repository that sessions work in, on any of the hosts |
 | `rollout.*`, `release.published` | a new version of Kaji is [on its way](#rollouts-of-kaji) to the hosts |
+| `swarm.*`, `placement.*`, `host.provider_*`, `cloud.*`, `daemon.*`, `auth.*` | [something else](#events-of-hosts-swarms-and-cloud-nodes) happens on a host |
 
-
-`control_center.events` can also name every event of the event webhook, such as `session.progress` for each report of a session. `control.digest` is sent at each interval: `digest.tasks` has every registered task with its state, host and ETA, and `overdue` when the ETA has passed, `digest.needsInput` has every session that waits for an answer with its `ageSeconds` and whether it is `stuck`, the longest wait first, `digest.sessions` has every session as `kaji-cli control sessions` shows it, without those that finished more than a day ago (`digest.finishedEarlier` counts them), `digest.rollout` says where the newest version of Kaji is live, `digest.pullRequests` has the pull request events since the last periodic digest, and `digest.hosts` counts the sessions of each host by state, without the finished ones. A digest that says nothing new is left out unless a session waits for an answer; `digest_unchanged: true` sends it anyway, as a sign of life. What happens on a host during a short loss of the link is sent when it is back. After a restart of the control center itself, the sessions that are in another state than before are reported then, unless it was down for more than three days.
+`control_center.events` can also name `session.state` and `session.finished`, which say again what the events above say. A list that you wrote yourself does not grow with a new version of Kaji: add the events you want, or remove the list. `control.digest` is sent at each interval: `digest.tasks` has every registered task with its state, host and ETA, and `overdue` when the ETA has passed, `digest.needsInput` has every session that waits for an answer with its `ageSeconds` and whether it is `stuck`, the longest wait first, `digest.sessions` has every session as `kaji-cli control sessions` shows it, without those that finished more than a day ago (`digest.finishedEarlier` counts them), `digest.rollout` says where the newest version of Kaji is live, `digest.pullRequests` has the pull request events since the last periodic digest, and `digest.hosts` counts the sessions of each host by state, without the finished ones, and has its `details`. A digest that says nothing new is left out unless a session waits for an answer; `digest_unchanged: true` sends it anyway, as a sign of life. What happens on a host during a short loss of the link is sent when it is back. After a restart of the control center itself, the sessions that are in another state than before are reported then, unless it was down for more than three days.
 
 A task is registered under a key of your choice, such as an issue ID, and starts one session however often it is given out:
 
@@ -302,6 +310,33 @@ kaji-cli control digest --send                                                  
 ```
 
 The key is free again once somebody archives its session; the daemon archiving a finished one keeps it. A task follows its session when that moves to another host.
+
+#### Events of hosts, swarms and cloud nodes
+
+| Event | Sent when |
+| --- | --- |
+| `swarm.worker_spawned`, `swarm.worker_finished` | a task of a swarm got a worker, or ended; `swarm.outcome` is `finished`, `failed`, `canceled` or `stopped` |
+| `swarm.budget_hit` | a swarm used up its money or its time and stops; `swarm.budget` has the limit |
+| `placement.queued` | new work waits because no host can take it; `placement.reasons` says why for each host. Sent once for each piece of work, and for a swarm once for each reason |
+| `placement.dispatched`, `placement.failed` | a host was chosen, with `chosenHost`, `why` and the `sessionId`; or no host took the work or could start it |
+| `host.provider_lost`, `host.provider_ready` | an agent such as Codex cannot be used any more on a host, or can be; it has to stay so for a minute |
+| `cloud.approved`, `cloud.created`, `cloud.ready`, `cloud.destroyed` | somebody accepted the price of a cloud node, its machine exists, it takes work, it is gone |
+| `cloud.step_failed` | a step of setting up a node failed: `cloud.step`, `cloud.error`, and `cloud.fatal` when the node is destroyed because of it |
+| `cloud.destroy_failed` | a machine could not be destroyed three times in a row, and goes on costing money |
+| `cloud.budget_crossed` | the nodes of a provider used 50, 80 or 100 % of its budget of the day; each once a day |
+| `daemon.update_started`, `daemon.update_failed` | a daemon downloads its next version, or cannot get it. `rollout.host_rolled` and `rollout.host_failed` say how the installation went |
+| `daemon.config_error`, `daemon.config_fixed` | `config.yaml` has an error, or no longer has it |
+| `auth.expiring`, `auth.expired` | the sign-in to GitHub or the access of a paired device ends within three days, or ended. For a sign-in to GitHub without a known end, GitHub refusing it is the first sign |
+
+Error messages in them are shortened, and secrets of known formats are taken out. None has credentials.
+
+A manager agent can run everything from these events and never has to ask at an interval. It asks once when it starts, and again when `sequence` shows a gap:
+
+```bash
+kaji-cli control digest --json    # sessions, tasks, hosts, pull requests and the rollout in one answer
+```
+
+`hosts[].details` has the state behind the events above, read from each host at that moment: the `providers` and whether they are ready, `cloudNodes` and `cloudBudgets`, the `queue` of work without a host, the `swarms` with what they have used, the `update`, the `configError`, and the sign-ins in `auth` that end. For a host that is away it is the last known state. `kaji-cli control status` shows the same as text.
 
 #### Progress of sessions
 

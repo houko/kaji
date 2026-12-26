@@ -26,7 +26,7 @@ kaji skill status           # bundled orchestration skills and their install sta
 kaji skill added            # skills installed from repositories, with their commits
 kaji host ls                # connected remote hosts
 kaji cloud list             # machines Kaji created in the user's cloud account
-kaji control status         # hosts, sessions that wait for an answer and registered tasks, on a daemon that is a control center
+kaji control status         # hosts, sessions that wait for an answer, registered tasks, swarms, waiting work and cloud nodes, on a daemon that is a control center
 kaji tasks list             # every task given out on any connected host; --status, --host, --since, --json
 kaji tasks show <id>        # one task: who gave it out, branch, pull request, acceptance, failure, history
 kaji control link           # makes a sign-in link for the control and status pages on a phone; needs control_center.listen

@@ -224,6 +224,8 @@ func (ev *HookEvent) describe() string {
 		return ev.Swarm.describe(ev.Type)
 	case ev.Placement != nil:
 		return ev.Placement.describe(ev.Type)
+	case ev.GC != nil:
+		return fmt.Sprintf("%s freed %.1f GB of disk space and has %.1f GB free.", host, float64(ev.GC.FreedBytes)/1e9, float64(ev.GC.DiskFree)/1e9)
 	case ev.Provider != nil:
 		name := cmp.Or(ev.Provider.Name, ev.Provider.ID)
 		if ev.Provider.Ready {

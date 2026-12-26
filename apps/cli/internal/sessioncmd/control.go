@@ -50,7 +50,7 @@ func newControlStatusCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
 		Short: "Show the hosts and the registered tasks",
-		Long:  "Show the hosts, the sessions that wait for an answer and for how long, and the registered tasks as the control center knows them. With --json the sessions of every host are listed too. An offline host is shown with its last known state.",
+		Long:  "Show the hosts, the sessions that wait for an answer and for how long, and the registered tasks as the control center knows them, and what else goes on at the hosts: agents that cannot be used, new work that waits for a host, swarms, cloud nodes and what they cost today, updates, errors in config.yaml and sign-ins that end. With --json the sessions of every host are listed too. An offline host is shown with its last known state.",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			return withControlCenter(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -63,7 +63,7 @@ func newControlStatusCmd() *cobra.Command {
 					hosts := make([]protocol.ControlDigestHost, 0, len(st.Hosts))
 					var kept [][]string
 					for _, h := range st.Hosts {
-						sum := protocol.ControlDigestHost{Name: h.Name, Online: h.Online, Version: h.Version, Error: h.Error, Load: h.Load, Placement: h.Placement, GC: h.GC, Sessions: map[string]int{}}
+						sum := protocol.ControlDigestHost{Name: h.Name, Online: h.Online, Version: h.Version, Error: h.Error, Load: h.Load, Placement: h.Placement, GC: h.GC, Details: h.Details, Sessions: map[string]int{}}
 						for _, s := range h.Sessions {
 							if !protocol.SessionStateFinished(s.State) {
 								sum.Sessions[s.State]++
@@ -75,6 +75,7 @@ func newControlStatusCmd() *cobra.Command {
 						hosts = append(hosts, sum)
 					}
 					printControl(hosts, st.Tasks, st.NeedsInput)
+					printHostDetails(hosts)
 					if len(kept) > 0 {
 						fmt.Println("\nFinished sessions that are kept:")
 						cmdutil.PrintTable([]string{"SESSION", "TITLE", "HOST", "KEPT FOR"}, kept)
@@ -104,7 +105,7 @@ func newControlDigestCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "digest",
 		Short: "Show the digest as it would be sent now, or send it",
-		Long:  "Show the digest of the tasks, hosts and sessions as it would be sent to the webhook now. With --send it is sent too; the periodic digest stays on its schedule, which control_center.digest_interval sets, and is left out when it would say nothing new.",
+		Long:  "Show the digest of the tasks, hosts, sessions, swarms and cloud nodes as it would be sent to the webhook now. With --send it is sent too; the periodic digest stays on its schedule, which control_center.digest_interval sets, and is left out when it would say nothing new.",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			return withControlCenter(cmdutil.RequestTimeout, func(ctx context.Context, cl *client.Client) error {
@@ -114,6 +115,7 @@ func newControlDigestCmd() *cobra.Command {
 				}
 				cmdutil.PrintOutput(digest, func() {
 					printControl(digest.Hosts, digest.Tasks, digest.NeedsInput)
+					printHostDetails(digest.Hosts)
 					fmt.Println()
 					printSessionReports(digest.Sessions)
 					if n := digest.FinishedEarlier; n > 0 {
@@ -394,6 +396,68 @@ func printControl(hosts []protocol.ControlDigestHost, tasks []protocol.ControlTa
 		rows = append(rows, []string{t.Key, cmdutil.OrDash(cmdutil.OneLine(t.Title, 40)), controlState(t), cmdutil.OrDash(t.SessionID), cmdutil.OrDash(t.HostName), eta})
 	}
 	cmdutil.PrintTable([]string{"TASK", "TITLE", "STATE", "SESSION", "HOST", "ETA"}, rows)
+}
+
+// printHostDetails lists what goes on at the hosts besides their sessions, as far as it is worth a look.
+func printHostDetails(hosts []protocol.ControlDigestHost) {
+	if rows := hostDetailRows(hosts); len(rows) > 0 {
+		fmt.Println("\nAt the hosts:")
+		cmdutil.PrintTable([]string{"HOST", "WHAT", "STATE"}, rows)
+	}
+}
+
+func hostDetailRows(hosts []protocol.ControlDigestHost) (rows [][]string) {
+	for _, h := range hosts {
+		d := h.Details
+		if d == nil {
+			continue
+		}
+		add := func(what, state string) {
+			rows = append(rows, []string{h.Name, cmdutil.OneLine(what, 50), cmdutil.OneLine(state, 160)})
+		}
+		if d.ConfigError != "" {
+			add("config.yaml", d.ConfigError)
+		}
+		for _, p := range d.Providers {
+			if !p.Ready {
+				add(cmp.Or(p.Name, p.ID), "cannot be used: "+cmp.Or(p.Error, "not ready"))
+			}
+		}
+		for _, a := range d.Auth {
+			switch {
+			case a.Error != "":
+				add(a.Name, a.Error)
+			case a.ExpiresAt != nil:
+				add(a.Name, "ends "+a.ExpiresAt.Local().Format("2006-01-02 15:04"))
+			}
+		}
+		if u := d.Update; u != nil && slices.Contains([]string{protocol.AutoUpdateInstalling, protocol.AutoUpdateWaiting, protocol.AutoUpdateFailed, protocol.AutoUpdateError}, u.State) {
+			add(strings.TrimSpace("Kaji "+u.Latest), "update "+strings.TrimSuffix(u.State+": "+u.Detail, ": "))
+		}
+		for _, w := range d.Queue {
+			add(cmp.Or(w.Title, w.Key, "new work"), "waits for a host: "+strings.Join(w.Reasons, "; "))
+		}
+		for _, s := range d.Swarms {
+			state := fmt.Sprintf("%d queued, %d running, %d done", s.Queued, s.Running, s.Done)
+			if s.Waiting != "" {
+				state += "; " + s.Waiting
+			}
+			add("swarm "+s.SwarmID, state)
+		}
+		for _, n := range d.CloudNodes {
+			state := string(n.Phase)
+			if why := cmp.Or(n.Error, n.Missing, n.Detail); why != "" {
+				state += ": " + why
+			}
+			add("cloud node "+cmp.Or(n.Spec.Name, n.ID)+" at "+n.Spec.Provider, state)
+		}
+		for _, b := range d.CloudBudgets {
+			if b.Budget != nil {
+				add("cloud budget of "+b.Provider, fmt.Sprintf("%.2f of %.2f USD used today", b.Budget.SpentUSD, b.Budget.DailyUSD))
+			}
+		}
+	}
+	return rows
 }
 
 // waitedFor is how long a session has waited for an answer, in minutes.
