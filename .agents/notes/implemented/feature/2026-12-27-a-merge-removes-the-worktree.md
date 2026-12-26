@@ -11,6 +11,7 @@ Worktrees stayed after their pull request was merged, until somebody deleted the
 The merged rule (`auto_archive_on_merge`) is on by default. `server/merged_cleanup.go` handles a merge, and all ways to it end in `cleanUpWorkspaces`, so the protections are those of every cleanup.
 
 - **Three ways to notice a merge**: the event `pr.merged` of the repository watch or of a session's own pull request, the poller of the workspaces, and the sweep of garbage collection. The sweep reads the pull requests of archived workspaces, which nothing else does.
+- **The repository watch runs for this alone**, when no webhook or control center wants its events, and then reports merges only. It costs one REST request per repository every 30 seconds, which is free while nothing changed. The poller asks with GraphQL, whose quota all tools of the user share. On the host this was made for it was used up again and again, and a merge would have gone unseen until it was back.
 - **The commit is the proof.** What is in the head of the merged pull request, or in the base branch after a fetch, is merged. This covers a squash merge whose branch the forge deleted, which leaves the commits on no remote. The local branch is then deleted by force, as `git branch -d` does not know of the merge.
 - **Commits from after the merge keep the worktree** (`unmerged`), also when they are pushed. Somebody goes on working on that branch.
 - **What stays is reported once for each cause**, as the event `worktree.cleanup` and in the daemon status, and looked at again every 10 minutes. Causes that pass by themselves, such as a running session, are in the status only.
@@ -30,8 +31,9 @@ The merged rule (`auto_archive_on_merge`) is on by default. `server/merged_clean
 - Somebody who had switched the rule off on purpose has to do it once more.
 - Ignored files that exist only in the worktree keep it, as in every cleanup.
 - Without an answer from the forge nothing is removed, unless the event carries the commit that is checked out.
-- On a host whose control center watches the repositories, the merge is noticed by the host's own poller, which needs a sign-in there.
+- A host notices its merges itself, also when a control center watches the same repositories, and needs a GitHub sign-in for it.
+- The sweep reads archived workspaces with GraphQL, so it can miss one while the quota is used up and finds it at the next run.
 
 ## Verification
 
-`TestMergeRemovesTheWorktree`, `TestMergeKeepsWorkAndSaysWhy` and `TestGarbageCollectionSweepsMergedWorktrees` squash-merge into a real remote that deletes the branch, with a stand-in for `gh`. `TestMergedCleanupIsSwitchedOnOnce` covers the config.
+`TestMergeRemovesTheWorktree`, `TestMergeKeepsWorkAndSaysWhy` and `TestGarbageCollectionSweepsMergedWorktrees` squash-merge into a real remote that deletes the branch, with a stand-in for `gh`. `TestMergeIsSeenWithoutTheQuotaOfGh` has a `gh` without quota. `TestMergedCleanupIsSwitchedOnOnce` covers the config.

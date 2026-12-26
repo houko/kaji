@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yldm-ai/kaji/packages/client"
+	"github.com/yldm-ai/kaji/packages/daemon/githubauth/githubtest"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -253,4 +254,52 @@ func TestGarbageCollectionSweepsMergedWorktrees(t *testing.T) {
 		t.Fatalf("report: %+v", rep)
 	}
 	b.gone(ws)
+}
+
+// The quota that gh uses is shared with every tool of the user. While it is used up, the watch of the repository still tells of a merge, although nobody subscribed to its events.
+func TestMergeIsSeenWithoutTheQuotaOfGh(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake gh is a shell script")
+	}
+	isolateGit(t)
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!/bin/sh\necho 'GraphQL: API rate limit already exceeded' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	gh := githubtest.New(t)
+	h := startOnGitHub(t, gh, t.TempDir(), "listen_addr: 127.0.0.1:0\n")
+	h.signIn(t, t.Context(), gh)
+	repo := seedCheckoutRepo(t)
+	resp, err := h.cl.CreateWorkspace(t.Context(), protocol.CreateWorkspaceRequest{Cwd: repo, Title: "x", CreateWorktree: true, BranchName: "feat/x", BaseBranch: "main"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := resp.Workspace
+	waitSetupDone(t, h.Daemon, ws.ID)
+	writeFile(t, ws.Cwd, "x.txt", "x\n")
+	gitCmd(t, ws.Cwd, "add", ".")
+	gitCmd(t, ws.Cwd, "commit", "--quiet", "-m", "feat: x")
+	proj, ok, err := h.store.GetProject(ws.ProjectID)
+	if err != nil || !ok {
+		t.Fatalf("project: %v", err)
+	}
+	proj.RemoteURL = "git@github.com:acme/app.git"
+	if _, err := h.store.SaveProject(proj); err != nil {
+		t.Fatal(err)
+	}
+	pull := appPull(7, "feat/x", "open")
+	pull.SHA = strings.TrimSpace(gitCmd(t, ws.Cwd, "rev-parse", "HEAD"))
+	gh.SetPull(pull)
+	waitFor(t, 20*time.Second, "the repository to be read", func() bool {
+		repos := h.pulls.watcher.Repositories()
+		return len(repos) == 1 && repos[0].ReadAt != nil
+	})
+	if !isDir(ws.Cwd) {
+		t.Fatal("the worktree went before the merge")
+	}
+	pull.State = "merged"
+	gh.SetPull(pull)
+	waitFor(t, 30*time.Second, "the worktree to go", func() bool { return !isDir(ws.Cwd) })
+	waitFor(t, 10*time.Second, "the branch to go", func() bool { return gitCmd(t, repo, "branch", "--list", "feat/x") == "" })
 }
