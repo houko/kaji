@@ -22,8 +22,14 @@ func TypingGoesToTheComposer(t *testing.T) {
 		return v.Text, v.Focused
 	}
 
-	// Opening another pane takes the keyboard from the composer.
-	fixture.ShowDocument(app, "editor")
+	// show opens a pane and leaves nothing with the keyboard: opening one takes it from the composer, the menu it is opened from gives it to its button, and the press on the pane's tab takes it from there.
+	show := func(pane string) {
+		t.Helper()
+		fixture.ShowDocument(app, pane)
+		app.WaitFor("id:tab-"+pane, 3*time.Second)
+		app.Press("id:tab-" + pane)
+	}
+	show("editor")
 	if _, focused := typed("session-composer"); focused {
 		t.Fatal("the composer has the keyboard before anything is typed")
 	}
@@ -34,7 +40,7 @@ func TypingGoesToTheComposer(t *testing.T) {
 	}
 
 	// Review has letters for keys of its own.
-	fixture.ShowDocument(app, "diff")
+	show("diff")
 	app.Key("x")
 	if got, focused := typed("session-composer"); got != "hi" || focused {
 		t.Fatalf("typing beside Review made the message %q, focused %v", got, focused)
