@@ -143,6 +143,7 @@ Agents you manage are now called sessions.
 - Rest the pointer on a workspace in the sidebar to see its whole title, its state, model and branch, and the last reply.
 - While a session uses the browser, its conversation stays on screen and a small view in the corner shows the page; press it to open the browser there.
 - Drag a file or folder from the file list, an editor tab or a reply to the desktop, a mail or another app, or onto the message box to attach it, when its workspace is on this computer.
+- Settings > MCP servers and a project's settings find servers in the official MCP registry: a result shows who published it and the whole command or address, and fills in the form, where keys go to the secrets; `kaji mcp search` lists them.
 - Automatic placement no longer takes idle computers for busy after a burst of work, and a task waits up to five minutes for a computer whose CPU is busy instead of failing after 30 seconds.
 
 ### Connected computers
@@ -208,6 +209,7 @@ Agents you manage are now called sessions.
 - `kaji rollout` runs the tests of the backend and the CLI before it publishes a release, and publishes nothing when one fails.
 - `kaji rollout --target release` publishes the local build as the next official release once it works on your computers, and a rollout finds Kaji on a host wherever it is installed, not only in `~/.kaji/bin`.
 - A locked Mac that you control from Kaji now asks for its password in the language of the app, with the user name filled in.
+- When a locked Mac cannot be unlocked from Kaji because its Screen Sharing is off, the remote desktop says so and names the setting to turn on.
 - Moving a session to another computer goes on when the connection between the two drops for a moment during the import, instead of ending as failed although the session arrived.
 - When an app closes or loses its connection, a dictation it was just starting ends too, and sessions are no longer offered the browser of an app that is gone.
 - A bot can no longer give a bot it creates more permissions than it has itself.
