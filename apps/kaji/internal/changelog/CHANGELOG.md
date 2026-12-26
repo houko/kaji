@@ -40,7 +40,6 @@ Agents you manage are now called sessions.
 - A message to a bot or a group, a reply to a work item and a reply written on Home come back into their field when they cannot be sent.
 - A reply in another language can be translated into the language of the app: Translate stands with its other actions, code and file paths stay as they are, and the original is one press away.
 - Settings > Hosts says whether each computer gets the next automatic task or what holds it back, and drains, updates or rolls back the daemons behind its load balancer.
-- Codex sessions with sub-agents no longer end their turn early or mix the sub-agents' text into the reply, and imported Codex sessions show their messages and commands and can be continued.
 - A turn you stop says after how long it was stopped, and one cut off because Kaji quit unexpectedly says so instead of seeming to run on.
 - Stopping a turn or closing a session also ends the commands its agent started, instead of leaving them running on the computer.
 - While an agent works, the composer says that Return queues your message and which key steers the turn instead, and the thinking level shows beside the model.
@@ -65,7 +64,6 @@ Agents you manage are now called sessions.
 - In a workspace on a plain folder you choose which of its git repositories Changes, Git and the header work with, and each action stays in the repository it was started in.
 - The new Deploy tab deploys a workspace to Kubernetes, Fly.io, Railway or your own Docker server, and shows every change before it is made.
 - Settings > Providers says which agents have a newer version, also those installed with npm, Homebrew, uv or pipx, and updates them all with one press; `kaji provider update --all` does the same.
-- Finished steps of OpenCode, Gemini and other ACP agents keep their command, file and output, and a Pi turn whose model request failed says so instead of ending as if it had worked.
 - The Deploy tab picks up a deploy that is still running after you quit and reopen the app, or that was started elsewhere: it shows the progress from the beginning and can stop it.
 - Sessions that start at the same moment no longer fail because git was still adding the worktree of another one.
 - Token counts now cover every request of a turn and list cached input on its own, so the token budgets of goals and child sessions count what the agent really used; budgets of Codex sessions run out sooner than before.
@@ -117,6 +115,7 @@ Agents you manage are now called sessions.
 - An open file comes back at the lines where you left it, and undo no longer takes back in one file what you typed in another.
 - While a session works, its current step is named once, in the title of its steps, and that title no longer spins while the session waits for your answer.
 - Files shows PDFs, plays videos and sounds, and lists what a zip archive holds, also for large files on another computer.
+- Closing a terminal that still runs something asks first and names the program.
 - Above the files of a change, a line says how many of its lines are code, tests, generated files and documents.
 - The notification of a finished session takes your next message, and that of a question its options or an answer in your own words, without opening Kaji.
 - The Cloudflare console opens from More, the command center or Settings > Integrations with an API token, which stays in the keychain of this device.

@@ -1351,6 +1351,7 @@ func (d *Daemon) sendServerInfo(client *wsClient, sessionProtocol int) {
 			Deploy:                   true,
 			AddFiles:                 true,
 			FileRanges:               true,
+			RunningTerminals:         true,
 			IdempotentSteer:          true,
 			FileQuotes:               true,
 			ImprovePrompts:           true,

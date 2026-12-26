@@ -400,6 +400,7 @@ var inboundPermissions = map[string]permissionRequirement{
 	protocol.MsgTerminalRenameReq:     reqWorkspaceWrite,
 	protocol.MsgTerminalInputReq:      reqWorkspaceWrite,
 	protocol.MsgTerminalFocusReq:      reqWorkspaceRead,
+	protocol.MsgTerminalRunningReq:    reqWorkspaceRead,
 	protocol.MsgScriptListReq:         reqWorkspaceRead,
 	protocol.MsgScriptRunningReq:      reqWorkspaceRead,
 	protocol.MsgScriptOutputReq:       reqWorkspaceRead,
