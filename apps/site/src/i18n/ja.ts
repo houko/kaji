@@ -209,7 +209,7 @@ export const ja: Messages = {
     help: "どのコマンドも、--help を付けると全オプションを表示し、--json を付けるとスクリプトで読み取れる形式で出力します。",
     groups: {
       sessions: "セッション",
-      review: "あるセッションの変更を、別のセッションにレビューさせます。",
+      review: "レビューと Git",
       workspaces: "プロジェクトとワークスペース",
       automation: "自動化とボット",
       hosts: "ほかのコンピューター",
@@ -292,7 +292,7 @@ export const ja: Messages = {
       arm64: "64 ビット ARM",
     },
     terminal: "ターミナルからインストール",
-    terminalLinux: "Linux（64 ビット x86）",
+    terminalLinux: "Linux",
     terminalWindows: "Windows PowerShell",
     cli: "コマンドラインツールのみ",
     cliText: "サーバーやスクリプト向けの単一ファイルです。デスクトップアプリには最初から含まれています。",

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kaji</title>
+<style>
+/*page.css*/
+main { max-width: 720px; }
+body { font-size: 16px; }
+h1 { font-size: 22px; }
+h2 { font-size: 17px; margin: 20px 4px 8px; }
+h2 .muted { font-weight: 400; font-size: 14px; }
+article { padding: 0; gap: 0; overflow: hidden; }
+article.urgent { border-color: var(--warn); }
+.row { min-height: 52px; padding: 10px 14px; display: grid; gap: 2px; }
+.row + .row, .row + details, details .row { border-top: 1px solid var(--line); }
+.name { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.sub { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.sub.bad { color: var(--bad); }
+.running { color: var(--ok); } .needs_input, .waiting_reset, .warning { color: var(--warn); } .failed, .severe { color: var(--bad); } .waiting { color: var(--bar); } .idle, .closed, .archived, .unknown, .offline { color: var(--muted); }
+.state { font-size: 14px; }
+summary { min-height: 44px; padding: 10px 14px; cursor: pointer; color: var(--muted); }
+.empty { padding: 14px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+<header><h1 id="title"></h1><span id="summary" class="muted"></span><span id="note" class="muted" role="status"></span></header>
+<form id="login" hidden><label for="password" id="login-label"></label><input id="password" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required><button id="login-go"></button><span id="login-error" class="bad" role="alert"></span></form>
+<div id="content"></div>
+<nav><a id="other" href="status"></a></nav>
+<noscript>This page needs JavaScript.</noscript>
+</main>
+<script>
+/*page.js*/
+const words = {
+  en: {
+    title: "Kaji control center", other: "All daemons ›", summary: (n, r) => `${n ? `${n} need${n === 1 ? "s" : ""} you · ` : ""}${r} running`,
+    attention: "Needs you", tasks: "Tasks", quiet: n => `${n} idle`, none: "No sessions", untitled: "Untitled session", eta: v => `due ${v}`, overdue: "overdue", pending: "Start unfinished", stale: "last known",
+    off: "This daemon is not a control center. To make it one, run “kaji daemon config set control_center.enabled true” on its computer.",
+    states: { running: "Running", needs_input: "Needs an answer", waiting: "Waiting", waiting_reset: "Waiting for its limit", failed: "Failed", idle: "Idle", closed: "Closed", archived: "Archived", unknown: "Unknown" },
+    online: "Online", offline: "Offline", pressure: { warning: "Short of resources", severe: "Very short of resources" },
+  },
+  zh: {
+    title: "Kaji 控制中心", other: "所有守护进程 ›", summary: (n, r) => `${n ? `${n} 个需要你 · ` : ""}${r} 个运行中`,
+    attention: "需要你处理", tasks: "任务", quiet: n => `${n} 个空闲`, none: "没有会话", untitled: "未命名会话", eta: v => `预计 ${v} 完成`, overdue: "已逾期", pending: "启动未完成", stale: "最后已知状态",
+    off: "此守护进程不是控制中心。要启用，请在其电脑上运行 “kaji daemon config set control_center.enabled true”。",
+    states: { running: "运行中", needs_input: "等待答复", waiting: "等待中", waiting_reset: "等待额度重置", failed: "失败", idle: "空闲", closed: "已关闭", archived: "已归档", unknown: "未知" },
+    online: "在线", offline: "离线", pressure: { warning: "资源紧张", severe: "资源严重不足" },
+  },
+  ja: {
+    title: "Kaji コントロールセンター", other: "すべてのデーモン ›", summary: (n, r) => `${n ? `要対応 ${n} · ` : ""}実行中 ${r}`,
+    attention: "対応が必要", tasks: "タスク", quiet: n => `アイドル ${n}`, none: "セッションなし", untitled: "無題のセッション", eta: v => `期限 ${v}`, overdue: "期限超過", pending: "開始が未完了", stale: "最後に確認した状態",
+    off: "このデーモンはコントロールセンターではありません。有効にするには、そのコンピュータで「kaji daemon config set control_center.enabled true」を実行してください。",
+    states: { running: "実行中", needs_input: "回答待ち", waiting: "待機中", waiting_reset: "上限のリセット待ち", failed: "失敗", idle: "アイドル", closed: "終了", archived: "アーカイブ済み", unknown: "不明" },
+    online: "オンライン", offline: "オフライン", pressure: { warning: "リソース不足", severe: "深刻なリソース不足" },
+  },
+};
+const t = start(words);
+const order = ["needs_input", "failed", "running", "waiting", "waiting_reset", "idle", "closed"];
+const urgent = s => s.state === "needs_input" || s.state === "failed";
+const quiet = s => s.state === "idle" || s.state === "closed";
+const rank = s => (order.indexOf(s.state) + order.length + 1) % (order.length + 1);
+const join = (...parts) => parts.filter(Boolean).join(" · ");
+const badge = (state, label) => el("span", "state " + state, label);
+const row = (name, mark, sub) => el("div", "row", el("div", "top", el("span", "name", name), mark), sub && el("div", "sub", sub));
+const section = (title, note, body) => el("section", "", el("h2", "", title, note && " ", note), body);
+
+function sessionRow(s, host) {
+  return row(s.title || t.untitled, badge(s.state, t.states[s.state] || s.state), join(host, s.task, s.provider, s.model));
+}
+function taskRow(k) {
+  const state = k.pending ? "needs_input" : k.state || "unknown";
+  const eta = k.eta && t.eta(new Date(k.eta).toLocaleString([], { dateStyle: "short", timeStyle: "short" }));
+  const r = row(join(k.key, k.title), badge(state, k.pending ? t.pending : t.states[state] || state), join(k.hostName, k.hostOffline && t.stale, eta));
+  if (k.overdue) r.append(el("div", "sub bad", t.overdue));
+  return r;
+}
+// The hosts whose quiet sessions are unfolded, so that an update does not fold them again.
+const unfolded = new Set();
+function hostSection(h) {
+  const id = h.hostId || "", busy = h.sessions.filter(s => !quiet(s)), rest = h.sessions.filter(quiet);
+  const card = el("article", "", ...busy.map(s => sessionRow(s, "")));
+  if (rest.length) {
+    const more = el("details", "", el("summary", "", t.quiet(rest.length)), ...rest.map(s => sessionRow(s, "")));
+    more.open = unfolded.has(id);
+    more.addEventListener("toggle", () => more.open ? unfolded.add(id) : unfolded.delete(id));
+    card.append(more);
+  }
+  if (!h.sessions.length) card.append(el("div", "empty", t.none));
+  const level = h.load && t.pressure[h.load.level];
+  if (h.error) card.prepend(el("div", "row sub bad", h.error));
+  return section(h.name, el("span", "", badge(h.online ? "running" : "offline", h.online ? t.online : t.offline), level && " ", level && badge(h.load.level, level)), card);
+}
+poll("control.json", data => {
+  if (!data) {
+    $("summary").textContent = "";
+    $("content").replaceChildren(el("p", "", t.off));
+    return;
+  }
+  const tasks = data.tasks || [], hosts = data.hosts || [];
+  const taskOf = new Map(tasks.filter(k => k.sessionId).map(k => [k.sessionId, k.key]));
+  for (const h of hosts) h.sessions = (h.sessions || []).map(s => ({ ...s, task: taskOf.get(s.id) })).sort((a, b) => rank(a) - rank(b));
+  const waiting = hosts.flatMap(h => h.sessions.filter(urgent).map(s => [s, h.name])).sort((a, b) => rank(a[0]) - rank(b[0]));
+  const parts = [];
+  if (waiting.length) parts.push(section(t.attention, "", el("article", "urgent", ...waiting.map(([s, host]) => sessionRow(s, host)))));
+  if (tasks.length) parts.push(section(t.tasks, "", el("article", "", ...tasks.map(taskRow))));
+  $("content").replaceChildren(...parts, ...hosts.map(hostSection));
+  $("summary").textContent = t.summary(waiting.length, hosts.flatMap(h => h.sessions).filter(s => s.state === "running").length);
+}, () => $("content").replaceChildren());
+</script>
+</body>
+</html>

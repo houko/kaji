@@ -74,12 +74,12 @@ func TestFleetDataNeedsTheSameCredentialAsAClient(t *testing.T) {
 	defer d.Close()
 	get := func(remote, token string) int {
 		r := httptest.NewRequest(http.MethodGet, protocol.FleetDataPath, nil)
-		r.RemoteAddr = remote
+		r.RemoteAddr, r.Host = remote, "127.0.0.1:6767"
 		if token != "" {
 			r.Header.Set("Authorization", "Bearer "+token)
 		}
 		w := httptest.NewRecorder()
-		d.handleFleetData(w, r)
+		d.httpServer.Handler.ServeHTTP(w, r)
 		return w.Code
 	}
 	const local, tailnet = "127.0.0.1:5000", "100.100.1.2:5000"

@@ -391,6 +391,7 @@ func (m *Manager) startAutonomousTurn(sessionID, turnID string) (context.Context
 	la.snap.LastError = ""
 	ctx, cancel := context.WithCancel(context.Background())
 	la.cancelTurn = cancel
+	m.swarmTurnBegan(sessionID)
 	saved, err := m.store.SaveSession(la.snap)
 	if err == nil {
 		la.snap = saved

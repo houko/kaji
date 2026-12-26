@@ -4,7 +4,7 @@ Status: implemented
 
 ## Problem
 
-The releases page opened with v0.1.1.8 while v0.1.1.24 was the latest, so a visitor who downloads the first entry gets an old version. GitHub lists releases by day, and those of one day by their tags. A tag of three numbers is a semantic version there and sorts by number. One of four numbers is compared as text, which puts 8 above 24. Kaji releases every merge to main, often more than ten times a day.
+The releases page opened with v0.1.1.8 while v0.1.1.24 was the latest, so a visitor who downloads the first entry gets an old version. GitHub lists releases by day, and those of one day by their tags. A tag of three numbers is a semantic version there and sorts by number. One of four numbers is compared as text, which puts 8 above 24. Kaji released every merge to main then, often more than ten times a day.
 
 This order is what the releases of Kaji and of three other repositories show. It was not found in GitHub's documentation.
 

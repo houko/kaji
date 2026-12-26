@@ -5,7 +5,10 @@ package placement
 import (
 	"context"
 	"errors"
+	"maps"
 	"math"
+	"runtime"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -174,7 +177,7 @@ func TestPlacerFollowsLoadWithoutFlapping(t *testing.T) {
 	next := func() string {
 		t.Helper()
 		c.t = c.t.Add(Interval)
-		order := p.Order(t.Context())
+		order := p.Order(t.Context(), anyWork)
 		if len(order) == 0 {
 			return "none"
 		}
@@ -233,7 +236,7 @@ func TestPlacerSkipsHostsItCannotJudge(t *testing.T) {
 			t.Errorf("%q: reason %q, next %v", h.ID, h.Reason, h.Next)
 		}
 	}
-	if order := p.Order(t.Context()); len(order) != 1 || order[0].ID != "" {
+	if order := p.Order(t.Context(), anyWork); len(order) != 1 || order[0].ID != "" {
 		t.Errorf("order %+v", order)
 	}
 }
@@ -261,7 +264,7 @@ func TestIndependentPlacersRespectTheCaps(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for range work {
-				for _, h := range p.Order(context.Background()) {
+				for _, h := range p.Order(context.Background(), anyWork) {
 					id, load := gauges[h.ID].Reserve(idle(), cfg)
 					p.Note(h.ID, load)
 					if id != "" {
@@ -343,14 +346,14 @@ func TestPlacerPrunesRemovedHosts(t *testing.T) {
 	f.set("a", 0.2, "")
 	f.set("b", 0.3, "")
 	p.Refresh(t.Context())
-	if len(p.Order(t.Context())) != 3 {
+	if len(p.Order(t.Context(), anyWork)) != 3 {
 		t.Fatalf("expected 3 hosts")
 	}
 	// Remove host "a" from source.
 	f.hosts = []Host{f.hosts[0], f.hosts[2]}
 	c.t = c.t.Add(Interval)
 	p.Refresh(t.Context())
-	order := p.Order(t.Context())
+	order := p.Order(t.Context(), anyWork)
 	if len(order) != 2 || order[0].ID != "b" {
 		t.Fatalf("unexpected order after removal: %+v", order)
 	}
@@ -389,5 +392,95 @@ func TestGaugeReservationIDsUnique(t *testing.T) {
 	wg.Wait()
 	if len(seen) != workers*perWorker {
 		t.Fatalf("got %d unique IDs, want %d", len(seen), workers*perWorker)
+	}
+}
+
+func TestLoadCarriesLabelsAndTaints(t *testing.T) {
+	g := NewGauge()
+	if l := g.Load(idle(), protocol.PlacementConfig{}); !maps.Equal(l.Caps.Labels, map[string]string{"os": runtime.GOOS, "arch": runtime.GOARCH}) || len(l.Caps.Taints) != 0 {
+		t.Errorf("without a config: %+v", l.Caps)
+	}
+	cfg := protocol.PlacementConfig{Labels: map[string]string{"gpu": "yes", "os": "nixos"}, Taints: []string{"ci"}}
+	first := g.Load(idle(), cfg)
+	want := map[string]string{"os": "nixos", "arch": runtime.GOARCH, "gpu": "yes"}
+	if !maps.Equal(first.Caps.Labels, want) || !slices.Equal(first.Caps.Taints, []string{"ci"}) {
+		t.Errorf("configured: %+v", first.Caps)
+	}
+	if !first.Accepting {
+		t.Error("a taint closes the host for all work")
+	}
+	if len(cfg.Labels) != 2 {
+		t.Errorf("the config now has %v", cfg.Labels)
+	}
+	// Changes to the config, even in its own memory, reach the next load and not the ones handed out.
+	cfg.Labels["gpu"], cfg.Taints[0] = "no", "slow"
+	_, second := g.Reserve(idle(), cfg)
+	if second.Caps.Labels["gpu"] != "no" || second.Caps.Taints[0] != "slow" {
+		t.Errorf("changed: %+v", second.Caps)
+	}
+	if !maps.Equal(first.Caps.Labels, want) || first.Caps.Taints[0] != "ci" {
+		t.Errorf("an earlier load changed to %+v", first.Caps)
+	}
+	if l := g.Load(idle(), protocol.PlacementConfig{}); len(l.Caps.Labels) != 2 || l.Caps.Labels["os"] != runtime.GOOS || len(l.Caps.Taints) != 0 {
+		t.Errorf("cleared: %+v", l.Caps)
+	}
+}
+
+func TestPlacerFollowsHostRules(t *testing.T) {
+	c := &clock{time.Unix(1000, 0)}
+	f, p := newFake(c, "", "ci", "gpu", "old")
+	set := func(id string, score float64, caps protocol.PlacementConfig) {
+		f.loads[id] = protocol.HostLoad{Score: score, Accepting: true, Caps: caps}
+	}
+	set("", .9, protocol.PlacementConfig{Labels: map[string]string{"os": "linux"}})
+	set("ci", .1, protocol.PlacementConfig{Labels: map[string]string{"os": "linux"}, Taints: []string{"ci"}})
+	set("gpu", .5, protocol.PlacementConfig{Labels: map[string]string{"os": "linux", "gpu": "yes"}})
+	// A daemon that predates labels reports none.
+	set("old", .6, protocol.PlacementConfig{})
+	gpu := map[string]string{"gpu": "yes"}
+	for _, tc := range []struct {
+		name  string
+		rules protocol.HostRules
+		want  []string
+	}{
+		{"no rules", protocol.HostRules{}, []string{"gpu", "old", ""}},
+		{"tolerated taint", protocol.HostRules{Tolerations: []string{"ci"}}, []string{"ci", "gpu", "old", ""}},
+		{"label", protocol.HostRules{NodeSelector: gpu}, []string{"gpu"}},
+		{"label everyone but the old host has", protocol.HostRules{NodeSelector: map[string]string{"os": "linux"}}, []string{"gpu", ""}},
+		{"label nobody has", protocol.HostRules{NodeSelector: map[string]string{"gpu": "no"}}, nil},
+		{"no rules again", protocol.HostRules{}, []string{"gpu", "old", ""}},
+	} {
+		var got []string
+		for _, h := range p.Order(t.Context(), tc.rules) {
+			got = append(got, h.ID)
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+		// Work with rules does not move the host that gets the next work without any.
+		for _, h := range p.Status(t.Context()).Hosts {
+			if h.Next != (h.ID == "gpu") {
+				t.Errorf("%s: next of %q is %v", tc.name, h.ID, h.Next)
+			}
+		}
+	}
+
+	f.hosts[1].Online = false
+	c.t = c.t.Add(Interval)
+	reasons := func(st protocol.PlacementStatus) map[string]string {
+		out := map[string]string{}
+		for _, h := range st.Hosts {
+			out[h.ID] = h.Reason
+		}
+		return out
+	}
+	if got, want := reasons(p.Status(t.Context())), map[string]string{"": "", "ci": protocol.PlacementOffline, "gpu": "", "old": ""}; !maps.Equal(got, want) {
+		t.Errorf("status %v, want %v", got, want)
+	}
+	if got, want := reasons(p.StatusFor(t.Context(), protocol.HostRules{NodeSelector: gpu})), map[string]string{"": protocol.PlacementLabels, "ci": protocol.PlacementLabels, "gpu": "", "old": protocol.PlacementLabels}; !maps.Equal(got, want) {
+		t.Errorf("status for the gpu %v, want %v", got, want)
+	}
+	if got := reasons(p.StatusFor(t.Context(), protocol.HostRules{Tolerations: []string{"ci"}})); got["ci"] != protocol.PlacementOffline {
+		t.Errorf("a host that may come back says %q", got["ci"])
 	}
 }

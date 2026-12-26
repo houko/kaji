@@ -151,24 +151,29 @@ func withdrawAddress(mgr *config.Manager) {
 
 // newerRelease returns the binary that auto-update or a rollout installed for home, when this one is an older release.
 func newerRelease(home string) string {
-	sel, err := devrelease.LoadDaemonSelection(home)
-	if err != nil || server.BuildChannel() != server.ChannelRelease {
+	if _, ok := newerSelection(home); !ok {
 		return ""
+	}
+	return devrelease.ActiveDaemonBinary(home)
+}
+
+// newerSelection returns the build selected for home when this binary is a release and an update or `kaji rollout` selected something newer.
+func newerSelection(home string) (devrelease.DaemonTarget, bool) {
+	if server.BuildChannel() != server.ChannelRelease {
+		return devrelease.DaemonTarget{}, false
+	}
+	sel, err := devrelease.LoadDaemonSelection(home)
+	if err != nil {
+		return devrelease.DaemonTarget{}, false
 	}
 	next := sel.Current
 	switch next.Repo {
 	case backendrelease.Repository:
-		if !backendrelease.Newer(next.Version, server.Version) {
-			return ""
-		}
+		return next, backendrelease.Newer(next.Version, server.Version)
 	case rollout.Repo:
-		if next.Version == server.Version || backendrelease.Downgrade(server.Version, next.Version) {
-			return ""
-		}
-	default:
-		return ""
+		return next, next.Version != server.Version && !backendrelease.Downgrade(server.Version, next.Version)
 	}
-	return devrelease.ActiveDaemonBinary(home)
+	return devrelease.DaemonTarget{}, false
 }
 
 // memberProcess is a daemon started by the balancer.
