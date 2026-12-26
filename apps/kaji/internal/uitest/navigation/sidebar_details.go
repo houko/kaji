@@ -96,7 +96,7 @@ func SidebarDetails(t *testing.T) {
 	app.Advance(time.Second)
 	app.WaitFor(card, 5*time.Second)
 	app.Advance(time.Second)
-	r, c := app.Find(other).Frame, app.Find(card).Frame
+	r, c := app.Find(other).WindowFrame(), app.Find(card).WindowFrame()
 	if c.Origin.X < r.Origin.X+r.Size.Width-core.Points(1) {
 		t.Fatalf("the card at %v covers the row at %v", c, r)
 	}
