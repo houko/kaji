@@ -362,7 +362,7 @@ func batchReadPatches(ctx context.Context, cwd string, spec diffSpec, ignoreWhit
 	if ignoreWhitespace {
 		args = append(args, "-w")
 	}
-	args = append(args, "-M", "--")
+	args = append(append(args, patchFlags...), "-M", "--")
 
 	// Map expected `diff --git ...` header lines to destination paths.
 	headerToPath := make(map[string]string, len(files)*2)
@@ -407,6 +407,10 @@ func splitUnifiedPatches(out string, headerToPath map[string]string) map[string]
 		} else {
 			sec = out[pos : pos+next+1]
 			pos = pos + next + 1
+		}
+		// The note about a conflicted file stands between the patches and belongs to none.
+		if i := strings.Index(sec, "\n* Unmerged path "); i >= 0 {
+			sec = sec[:i+1]
 		}
 		firstLine, _, _ := strings.Cut(sec, "\n")
 		firstLine = strings.TrimSuffix(firstLine, "\r")

@@ -99,6 +99,83 @@ func NotificationActionsAndRetirement(t *testing.T) {
 	app.WaitUntil(8*time.Second, func() bool { return !hasNotification(app, noteID) })
 }
 
+// NotificationReplies checks that another session's question is answered with an option on its notification or in the user's own words, and that the notification of its finish takes the next message.
+func NotificationReplies(t *testing.T) {
+	if !fixture.Headless() {
+		t.Skip("a platform target shows no notification the test can act on")
+	}
+	app, cl, first := fixture.StartApprovalsTestApp(t, nsgotest.Environment(core.Environment{Locale: "en", NotificationActions: true, NotificationReply: true}))
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	// Finished sessions notify only once the user opts in.
+	app.Press("id:nav-settings")
+	app.WaitFor("id:screen-settings", 3*time.Second)
+	app.Press("id:settings-nav-notifications")
+	app.Press("id:settings-notify-session-finished")
+	app.Press("id:nav-settings")
+
+	other, err := cl.CreateSession(ctx, protocol.CreateSessionRequest{WorkspaceID: first.WorkspaceID, Cwd: first.Cwd, Config: protocol.SessionConfig{Provider: "demo", Title: "Deploy preview"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	noteID := protocol.SessionNotificationID(other.ID)
+	// action waits for the session's notification to offer title and returns the action's ID.
+	action := func(title string, reply bool) string {
+		t.Helper()
+		id := ""
+		app.WaitUntil(10*time.Second, func() bool {
+			for _, n := range app.Notifications {
+				for _, a := range n.Actions {
+					if n.ID == noteID && a.Title == title && a.Reply == reply {
+						id = a.ID
+						return true
+					}
+				}
+			}
+			return false
+		})
+		return id
+	}
+	ask := func() {
+		t.Helper()
+		if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: other.ID, Text: "Ask me a question about storage"}); err != nil {
+			t.Fatal(err)
+		}
+		app.WaitUntil(8*time.Second, func() bool { return len(fixture.SessionAttention(t, cl, other.ID).PendingQuestions) == 1 })
+	}
+	answered := func(want string) {
+		t.Helper()
+		app.WaitUntil(10*time.Second, func() bool { return len(fixture.SessionAttention(t, cl, other.ID).PendingQuestions) == 0 })
+		if _, err := cl.WaitForFinish(ctx, other.ID, 10000); err != nil {
+			t.Fatal(err)
+		}
+		if reply := lastAssistantText(t, cl, other.ID); !strings.Contains(reply, want) {
+			t.Fatalf("the answer from the notification did not arrive: %q", reply)
+		}
+	}
+
+	ask()
+	app.ChooseNotificationAction(noteID, action("PostgreSQL", false), "")
+	answered("PostgreSQL")
+
+	ask()
+	// The finish of the turn before may still show; the question's notification is the one with options.
+	action("PostgreSQL", false)
+	app.ChooseNotificationAction(noteID, action("Reply", true), "DuckDB, in one file")
+	answered("DuckDB, in one file")
+
+	app.WaitUntil(10*time.Second, func() bool {
+		return slices.ContainsFunc(app.Notifications, func(n core.Notification) bool { return n.ID == noteID && len(n.Actions) == 1 })
+	})
+	app.ChooseNotificationAction(noteID, action("Reply", true), "  Now write the release notes  ")
+	app.WaitUntil(10*time.Second, func() bool {
+		res, err := cl.FetchTimeline(ctx, protocol.FetchTimelineRequest{SessionID: other.ID, Limit: 500})
+		return err == nil && slices.ContainsFunc(res.Rows, func(r protocol.TimelineRow) bool {
+			return r.Item.Type == protocol.TimelineUserMessage && r.Item.Text == "Now write the release notes"
+		})
+	})
+}
+
 // NotificationActionsToastFallback checks that where a notification shows no buttons, another session's permission notification offers Allow once / Deny on an in-app toast, that Allow once re-reads the request and answers it, and that answering retires the OS notification and the toast.
 func NotificationActionsToastFallback(t *testing.T) {
 	if !fixture.Headless() {

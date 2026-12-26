@@ -10,7 +10,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 )
@@ -53,9 +52,19 @@ func copyDir(homeDir string) string { return filepath.Join(homeDir, "backups") }
 
 // databaseCopies lists the copies, oldest first.
 func databaseCopies(homeDir string) []string {
-	list, _ := filepath.Glob(filepath.Join(copyDir(homeDir), "kaji-*"+copySuffix))
-	// The names begin with the time.
-	slices.Sort(list)
+	dir := copyDir(homeDir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	list := make([]string, 0, len(entries))
+	for _, e := range entries {
+		name := e.Name()
+		if strings.HasPrefix(name, "kaji-") && strings.HasSuffix(name, copySuffix) {
+			list = append(list, filepath.Join(dir, name))
+		}
+	}
+	// os.ReadDir already returns entries sorted by filename, and the names begin with the time.
 	return list
 }
 

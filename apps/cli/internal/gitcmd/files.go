@@ -174,8 +174,12 @@ func NewFileCmd() *cobra.Command {
 		Short: "Print the file's version every time it changes on disk, until interrupted",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := cmdutil.ValidateStreamFormat("file watch"); err != nil {
+				return err
+			}
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
+			lost, onDisconnect := cmdutil.ConnectionLost()
 			updates := make(chan protocol.FileUpdatePayload, 16)
 			dialCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 			cl, err := cmdutil.DialClient(dialCtx, client.EventHandlers{
@@ -185,7 +189,7 @@ func NewFileCmd() *cobra.Command {
 					case <-ctx.Done():
 					}
 				},
-				OnDisconnect: func(error) { stop() },
+				OnDisconnect: onDisconnect,
 			})
 			if err != nil {
 				cancel()
@@ -206,6 +210,8 @@ func NewFileCmd() *cobra.Command {
 				select {
 				case <-ctx.Done():
 					return nil
+				case err := <-lost:
+					return err
 				case ev := <-updates:
 					cmdutil.PrintOutput(ev.Version, func() { printFileVersion(ev.Version) })
 				}

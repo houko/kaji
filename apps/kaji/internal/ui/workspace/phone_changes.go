@@ -577,7 +577,9 @@ func (c *phoneChanges) sheets(cx *core.Scope) core.Node {
 	close := func(s *core.Signal[bool]) func() { return func() { s.Set(false) } }
 	return core.Group{
 		phone.Sheet{TestID: "diff-scopes", Open: c.scopes.Get, OnClose: close(c.scopes), Title: saying(cx, locales.PhThreadScope), Children: []core.Node{core.Func(c.scopeRows)}},
-		phone.Sheet{TestID: "diff-file-list", Open: c.list.Get, OnClose: close(c.list), Title: func() string { return locales.PhThreadFiles(cx, len(c.files.Get())) }, Children: []core.Node{core.Func(c.fileRows)}},
+		phone.Sheet{TestID: "diff-file-list", Open: c.list.Get, OnClose: close(c.list), Title: func() string { return locales.PhThreadFiles(cx, len(c.files.Get())) }, Children: []core.Node{core.Func(func(cx *core.Scope) core.Node {
+			return core.Group{phoneDiffKinds(cx, c.app.DiffFiles.Get), c.fileRows(cx)}
+		})}},
 		phone.Sheet{TestID: "diff-menu", Open: c.menu.Get, OnClose: close(c.menu), Title: func() string { return path.Base(c.about.Get()) }, NoTitle: true, Children: []core.Node{core.Func(c.menuRows)}},
 		phone.Sheet{TestID: "diff-commit-sheet", Open: c.commit.Get, OnClose: close(c.commit), Title: saying(cx, locales.PhThreadCommit), Children: []core.Node{phone.Actions(cx,
 			closing(c.commit, phone.ActionRow{TestID: "ship-commit-only", Icon: lucide.GitCommitHorizontal, Text: saying(cx, locales.PhThreadCommitOnly), OnPress: func() { c.ship.press(cx, state.ShipStep{Kind: state.ShipCommit}) }}),

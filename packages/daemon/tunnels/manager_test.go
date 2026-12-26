@@ -3,8 +3,12 @@
 package tunnels
 
 import (
+	"os"
+	"path/filepath"
 	"regexp"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -87,5 +91,76 @@ func TestExposeValidatesTarget(t *testing.T) {
 		if _, err := m.Expose(req); err == nil {
 			t.Fatalf("expected error for %+v", req)
 		}
+	}
+}
+
+// Two requests for one exposure at the same time must not start two tunnels: only one would be listed, and nothing could close the other.
+func TestExposeAtOnceStartsOneTunnel(t *testing.T) {
+	m := NewManager()
+	defer m.CloseAll()
+	var started atomic.Int32
+	if err := m.RegisterProvider(Provider{ID: "fake", Binary: "sh", Args: func(string, protocol.TunnelExposureTarget) []string {
+		started.Add(1)
+		return []string{"-c", "echo https://web.example.test; exec sleep 30"}
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	begin := make(chan struct{})
+	for range 8 {
+		wg.Go(func() {
+			<-begin
+			if _, err := m.Expose(protocol.TunnelExposureOpenRequest{ProviderID: "fake", Port: 3000}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	close(begin)
+	wg.Wait()
+	if n := started.Load(); n != 1 {
+		t.Fatalf("%d tunnels were started, want 1", n)
+	}
+}
+
+// tailscaleSays returns a manager whose tailscale command runs script.
+func tailscaleSays(t *testing.T, script string) *Manager {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "tailscale")
+	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager()
+	m.SetBinaryPath("tailscale", path)
+	t.Cleanup(m.CloseAll)
+	return m
+}
+
+func TestTailscaleFunnelAddress(t *testing.T) {
+	m := tailscaleSays(t, "printf 'Available on the internet:\\n\\nhttps://mac.example.ts.net/\\n|-- proxy http://127.0.0.1:6767\\n'; exec sleep 30")
+	st, err := m.Start("tailscale", "http://127.0.0.1:6767")
+	if err != nil || !st.Running || st.PublicURL != "https://mac.example.ts.net/" {
+		t.Fatalf("Start = %+v, %v", st, err)
+	}
+}
+
+// Without Funnel, tailscale prints where to turn it on and waits. That page is no address of this computer.
+func TestTailscaleFunnelThatIsNotTurnedOn(t *testing.T) {
+	const page = "https://login.tailscale.com/f/funnel?node=nExample"
+	m := tailscaleSays(t, "printf 'Funnel is not enabled on your tailnet.\\nTo enable, visit:\\n\\n         "+page+"\\n\\n'; exec sleep 30")
+	st, err := m.Start("tailscale", "http://127.0.0.1:6767")
+	if err == nil || !strings.Contains(err.Error(), page) {
+		t.Fatalf("Start = %+v, %v, want an error that names %s", st, err, page)
+	}
+	for _, st := range m.Status() {
+		if st.Running || st.PublicURL != "" {
+			t.Errorf("status %+v", st)
+		}
+	}
+}
+
+func TestTunnelCommandThatFails(t *testing.T) {
+	m := tailscaleSays(t, "exit 3")
+	if st, err := m.Start("tailscale", "http://127.0.0.1:6767"); err == nil {
+		t.Fatalf("Start = %+v, want an error", st)
 	}
 }

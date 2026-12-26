@@ -231,17 +231,22 @@ func versionArgs(pp *profileProvider) []string {
 func readVersion(ctx context.Context, bin string, args []string) string {
 	tctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(tctx, bin, args...)
-	var buf bytes.Buffer
-	cmd.Stdout = &buf
-	cmd.Stderr = &buf
-	if err := cmd.Run(); err != nil {
-		if line := firstLine(buf.String()); line != "" {
-			return line
-		}
-		return "unreadable (" + err.Error() + ")"
+	out, err := versionOutput(exec.CommandContext(tctx, bin, args...))
+	if line := firstLine(out); line != "" || err == nil {
+		return line
 	}
-	return firstLine(buf.String())
+	return "unreadable (" + err.Error() + ")"
+}
+
+// versionOutput runs cmd, which asks a program for its version, and returns what it printed. Errors and warnings a program prints beside its version, as Codex does when it cannot write to its folder, count only when there is nothing else.
+func versionOutput(cmd *exec.Cmd) (string, error) {
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	err := cmd.Run()
+	if strings.TrimSpace(stdout.String()) == "" {
+		return stderr.String(), err
+	}
+	return stdout.String(), err
 }
 
 func firstLine(s string) string {

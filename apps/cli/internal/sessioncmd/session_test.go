@@ -112,6 +112,25 @@ func TestTimelineWriterStreamsWithoutDuplicates(t *testing.T) {
 	}
 }
 
+// The events that arrived while the history was read are in the history already, and so are not printed again.
+func TestTimelineWriterContinuesHistoryWithoutRepeatingIt(t *testing.T) {
+	for _, jsonLines := range []bool{false, true} {
+		var out bytes.Buffer
+		tw := newTimelineWriter(&out, "", jsonLines, true)
+		row := protocol.TimelineRow{Sequence: 5, Item: protocol.TimelineItem{Type: protocol.TimelineAssistantMessage, Text: "one two"}}
+		tw.writeHistory([]protocol.TimelineRow{row})
+		out.Reset()
+		for _, step := range [][2]string{{"one", "one"}, {"one two", " two"}, {"one two three", " two three"}, {"one two three four", " four"}} {
+			row.Item.Text = step[0]
+			tw.handle(protocol.SessionStreamEvent{Type: protocol.StreamTimeline, Row: &row, Delta: step[1]})
+		}
+		got := strings.NewReplacer(`{"type":"assistant_message","text":"`, "", `"}`, "", "\n", "").Replace(out.String())
+		if got != " three four" {
+			t.Errorf("json %v: after the history came %q", jsonLines, out.String())
+		}
+	}
+}
+
 func TestFilterSessionsScopesAndSorts(t *testing.T) {
 	now := time.Now()
 	list := []protocol.SessionSnapshot{

@@ -169,6 +169,8 @@ type Manager struct {
 	checkpoints *checkpointWork
 	// unreadable maps each session whose record could not be read when the manager was made to its workspace. Such a session exists although nothing here lists it.
 	unreadable map[string]string
+	// cutTurns are the sessions whose turn ended with the previous daemon and is not continued (see TakeCutTurns).
+	cutTurns []protocol.SessionSnapshot
 	// activityLinger is how long a turn still shows what its last tool call did (see live_activity.go).
 	activityLinger time.Duration
 	// retryWait is the pause before the attempt-th try of a failed turn; tests shorten turnRetryWait.
@@ -200,6 +202,7 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 	}
 	for _, a := range existing {
 		live, resumes := m.survivingSession(&a)
+		cutTurnID := ""
 		// A turn that goes on reports its calls again.
 		a.Activity = ""
 		if a.WorkFolder != "" {
@@ -213,8 +216,12 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 			a.PendingQuestions = nil
 			a, _ = st.SaveSession(a)
 		} else if a.Status == protocol.SessionStatusRunning || a.Status == protocol.SessionStatusInitializing {
+			cutTurnID = a.ActiveTurnID
 			m.settleCutTurn(&a)
 			a, _ = st.SaveSession(a)
+			if a.Labels[resumeOnStartupLabel] != "true" && a.Labels["kaji.bot_role"] != "studio" {
+				m.cutTurns = append(m.cutTurns, a)
+			}
 		}
 		if settleRecoveredRuntime(&a, live) {
 			a, _ = st.SaveSession(a)
@@ -223,14 +230,22 @@ func NewManager(st *store.Store, reg *providers.Registry) (*Manager, error) {
 		if !resumes && a.Goal != nil && a.Goal.Status == protocol.GoalActive && pauseGoalLocked(&a) {
 			a, _ = st.SaveSession(a)
 		}
+		// A permission request ends with the daemon that asked it, and a turn that goes on asks again.
+		if n := len(a.QueuedMessages); n > 0 {
+			a.QueuedMessages = slices.DeleteFunc(a.QueuedMessages, func(q protocol.QueuedMessage) bool { return q.Source != nil && q.Source.RequestID != "" })
+			if len(a.QueuedMessages) < n {
+				a, _ = st.SaveSession(a)
+			}
+		}
 		la := &liveSession{
 			snap:            a,
+			cutTurnID:       cutTurnID,
 			permWaiters:     make(map[string]chan protocol.PermissionResponseRequest),
 			questionWaiters: make(map[string]chan protocol.QuestionAnswerRequest),
 			scheduleRun:     a.Labels[protocol.LabelScheduleRun],
 			reattaching:     live,
 		}
-		if live && a.Usage != nil {
+		if a.Usage != nil && (live || (a.Persistence != nil && m.keepsSessionCost(a.Provider))) {
 			// The session's cost counter goes on where it was.
 			la.limits.lastCost = a.Usage.TotalCostUSD
 		}
@@ -604,7 +619,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		la.mu.Unlock()
 		return snap, nil
 	}
-	if m.swarmGoOnStale(req.SessionID, userMessageID, src) {
+	if m.swarmGoOnStale(req.SessionID, userMessageID, src, queued) {
 		snap := la.snap
 		la.mu.Unlock()
 		return snap, nil
@@ -670,6 +685,9 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 			if !strings.HasPrefix(la.snap.ActiveTurnID, compactTurnPrefix) && (len(la.snap.QueuedMessages) == 0 || !isCompactionSource(la.snap.QueuedMessages[0].Source)) {
 				la.snap.QueuedMessages = append([]protocol.QueuedMessage{queuedMessage}, la.snap.QueuedMessages...)
 			}
+		} else if queued {
+			// It was taken from the front of the queue and could not start after all.
+			la.queueFirstLocked(queuedMessage)
 		} else {
 			la.snap.QueuedMessages = append(la.snap.QueuedMessages, queuedMessage)
 		}
@@ -701,6 +719,7 @@ func (m *Manager) deliverPrompt(req protocol.SendSessionMessageRequest, userMess
 		la.compact.retryTurnID = turnID
 		la.compact.resendPending = false
 	}
+	la.compact.settles = nil
 	if src == nil || src.Kind != protocol.SessionMessageKindModelBackup {
 		la.backup = backupState{}
 	}
@@ -1211,11 +1230,12 @@ func (m *Manager) requestQuestion(ctx context.Context, la *liveSession, req prot
 func (m *Manager) clearPendingQuestion(la *liveSession, qID string) {
 	la.mu.Lock()
 	delete(la.questionWaiters, qID)
-	next := la.snap.PendingQuestions[:0]
-	for _, q := range la.snap.PendingQuestions {
-		if q.ID != qID {
-			next = append(next, q)
-		}
+	// Snapshots handed out earlier share the slice.
+	next := slices.DeleteFunc(slices.Clone(la.snap.PendingQuestions), func(q protocol.SessionQuestionRequest) bool { return q.ID == qID })
+	if len(next) == len(la.snap.PendingQuestions) {
+		// The end of its turn already settled it, and the attention is that turn's now.
+		la.mu.Unlock()
+		return
 	}
 	la.snap.PendingQuestions = next
 	if len(next) == 0 && len(la.snap.PendingPermissions) == 0 {
@@ -1350,11 +1370,12 @@ func (m *Manager) requestPermission(ctx context.Context, la *liveSession, sink *
 func (m *Manager) clearPendingPermission(la *liveSession, permID, decision string) {
 	la.mu.Lock()
 	delete(la.permWaiters, permID)
-	next := la.snap.PendingPermissions[:0]
-	for _, p := range la.snap.PendingPermissions {
-		if p.ID != permID {
-			next = append(next, p)
-		}
+	// Snapshots handed out earlier share the slice.
+	next := slices.DeleteFunc(slices.Clone(la.snap.PendingPermissions), func(p protocol.SessionPermissionRequest) bool { return p.ID == permID })
+	if len(next) == len(la.snap.PendingPermissions) {
+		// The end of its turn already settled it, and the attention is that turn's now.
+		la.mu.Unlock()
+		return
 	}
 	la.snap.PendingPermissions = next
 	if len(next) == 0 && len(la.snap.PendingQuestions) == 0 {
@@ -1366,6 +1387,7 @@ func (m *Manager) clearPendingPermission(la *liveSession, permID, decision strin
 	la.snap = saved
 	la.mu.Unlock()
 	m.broadcastUpdate(saved)
+	m.withdrawPermissionNotice(saved.ID, permID)
 }
 
 // ResolvePermission delivers the user's permission decision to a paused turn.
@@ -1406,6 +1428,8 @@ func (m *Manager) ResolvePermission(req protocol.PermissionResponseRequest) erro
 
 func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.TurnResult, turnErr error) {
 	var nextQueued *protocol.QueuedMessage
+	// queue is the queue nextQueued was taken from.
+	var queue []protocol.QueuedMessage
 	limitInputs := m.usageLimitInputs()
 	limitCfg := m.limitConfig()
 	compactIn := m.compactionInputs()
@@ -1480,7 +1504,6 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			turnErr = nil
 		}
 	}
-	la.backup.goingOn = handedOver
 	switch {
 	case errors.Is(turnErr, context.Canceled):
 		la.snap.Status = protocol.SessionStatusIdle
@@ -1488,9 +1511,8 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 			if held {
 				m.noteHeldLocked(la)
 			} else {
-				q := la.snap.QueuedMessages[0]
-				la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
-				nextQueued = &q
+				queue = la.snap.QueuedMessages
+				nextQueued = new(la.takeQueuedLocked())
 			}
 		}
 		la.dispatchAfterCancel = false
@@ -1510,24 +1532,29 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		la.snap.Status = protocol.SessionStatusIdle
 		la.snap.LastError = ""
 		la.dispatchAfterCancel = false
-		if compactIn.autoCompactLocked(la) {
+		if !handedOver && compactIn.autoCompactLocked(la) {
 			la.snap.QueuedMessages = append([]protocol.QueuedMessage{compactionQueued(la.snap.ID, protocol.CompactionAuto, compactIn.def.Instructions)}, la.snap.QueuedMessages...)
 		}
 		if !la.rewinding && len(la.snap.QueuedMessages) > 0 {
 			if held {
 				m.noteHeldLocked(la)
 			} else {
-				q := la.snap.QueuedMessages[0]
-				la.snap.QueuedMessages = la.snap.QueuedMessages[1:]
-				nextQueued = &q
+				queue = la.snap.QueuedMessages
+				nextQueued = new(la.takeQueuedLocked())
 			}
 		}
+	}
+	if handedOver {
+		la.backup.goingOn = true
+	} else {
+		// The work is over, so a failure of a later turn is not one of the same work.
+		la.backup = backupState{}
 	}
 	heldStop := m.settleTurnLimitsLocked(la, turnID, res, turnErr, limitCfg)
 	limitHeld := la.snap.Limits != nil && la.snap.Limits.Stop.Holds()
 	if limitHeld && nextQueued != nil {
-		// The cost cap or budget holds the next turn, so the queued message keeps its place until the limit is raised.
-		la.snap.QueuedMessages = append([]protocol.QueuedMessage{*nextQueued}, la.snap.QueuedMessages...)
+		// The cost cap or budget holds the next turn, so the queue stays as it was until the limit is raised.
+		la.snap.QueuedMessages = queue
 		nextQueued = nil
 	}
 	failed := turnErr != nil && !errors.Is(turnErr, context.Canceled)
@@ -1560,6 +1587,14 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 	waiters := la.finishChans
 	la.finishChans = nil
 	followers := m.subsForChild(saved.ID)
+	settled := TurnSettled{Session: saved, TurnID: turnID, Failed: failed, Canceled: errors.Is(turnErr, context.Canceled), Continues: continues}
+	if res != nil && res.Usage != nil {
+		usage := *res.Usage
+		settled.Usage = &usage
+	}
+	if nextQueued != nil && isCompactionSource(nextQueued.Source) {
+		la.compact.settles = &settled
+	}
 	delivered := func() {}
 	if nextQueued != nil {
 		delivered = la.beginHandoverLocked()
@@ -1636,12 +1671,7 @@ func (m *Manager) finishTurn(la *liveSession, turnID string, res *providers.Turn
 		close(ch)
 	}
 	m.notifyFinishSettled(saved, followers, turnID, turnErr, continues)
-	var turnUsage *protocol.SessionUsage
-	if res != nil && res.Usage != nil {
-		copy := *res.Usage
-		turnUsage = &copy
-	}
-	m.broadcastTurnSettled(TurnSettled{Usage: turnUsage, Session: saved, TurnID: turnID, Failed: failed, Canceled: errors.Is(turnErr, context.Canceled), Continues: continues})
+	m.broadcastTurnSettled(settled)
 	if turnErr == nil {
 		m.scheduleAutoTitle(saved)
 	}

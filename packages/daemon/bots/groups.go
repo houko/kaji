@@ -4,9 +4,11 @@ package bots
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +18,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/daemon/session"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -25,23 +28,23 @@ const (
 	groupMemoryFileName = "SHARED_MEMORY.md"
 )
 
+// groupTurnTracker is a prompt sent to a bot's group session whose reply belongs to the message that triggered it. That message's ID is also the ID of the prompt's row, which is how the end of a turn finds its tracker.
 type groupTurnTracker struct {
 	groupID        string
 	botID          string
 	sessionID      string
+	prompt         string
 	triggerMsgID   string
 	triggerSender  string
 	triggerSnippet string
 	itemID         string
 	hop            int
 	runGen         uint64
-	afterSeq       int64
 	allowPass      bool
 	postedViaMCP   bool
-}
-
-func groupTurnKey(groupID, botID string) string {
-	return groupID + ":" + botID
+	continues      bool   // its own turn ended and more work follows for it
+	settledTurn    string // the turn that ended last with more work to follow
+	answered       bool   // that turn's end was answered in the group, or needed no answer
 }
 
 // BotGroupDir returns the shared on-disk workspace directory for a bot group.
@@ -61,22 +64,15 @@ func (s *Service) currentGroupRunGen(groupID string) uint64 {
 	return s.groupRunGen[groupID]
 }
 
-func (s *Service) bumpGroupRunGen(groupID string) uint64 {
+func (s *Service) bumpGroupRunGen(groupID string) {
 	s.groupMu.Lock()
 	defer s.groupMu.Unlock()
 	s.groupRunGen[groupID]++
-	gen := s.groupRunGen[groupID]
-	for agID, tr := range s.groupTurns {
-		if tr.groupID == groupID {
-			delete(s.groupTurns, agID)
+	for sessionID, turns := range s.groupTurns {
+		if turns[0].groupID == groupID {
+			delete(s.groupTurns, sessionID)
 		}
 	}
-	for k, tr := range s.pendingGroupTurns {
-		if tr.groupID == groupID {
-			delete(s.pendingGroupTurns, k)
-		}
-	}
-	return gen
 }
 
 func (s *Service) loadGroupMembers(g protocol.BotGroup) []protocol.Bot {
@@ -185,7 +181,7 @@ func (s *Service) UpsertGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
 		g.MaxAutoHops = 10
 	}
 
-	// Preserve persistent fields from existing group and prune removed member sessions.
+	// Preserve persistent fields from existing group.
 	if existing != nil {
 		if g.CreatedAt.IsZero() {
 			g.CreatedAt = existing.CreatedAt
@@ -193,28 +189,74 @@ func (s *Service) UpsertGroup(g protocol.BotGroup) (protocol.BotGroup, error) {
 		if g.Dir == "" {
 			g.Dir = existing.Dir
 		}
-		if g.MemberSessions == nil && len(existing.MemberSessions) > 0 {
-			g.MemberSessions = make(map[string]string, len(existing.MemberSessions))
-			for bid, agID := range existing.MemberSessions {
-				if seenIDs[bid] {
-					g.MemberSessions[bid] = agID
-				} else if s.deps.Sessions != nil && agID != "" {
-					_ = s.deps.Sessions.Abort(agID)
-					_, _ = s.deps.Sessions.Archive(agID, true)
-				}
-			}
-		}
 	}
 	if dir := s.ensureGroupWorkspace(g, members); dir != "" {
 		g.Dir = dir
 	}
 
-	saved, err := s.deps.Store.SaveBotGroup(g)
+	// Which sessions belong to the members is the daemon's to say: clients send back the group they show, which may be older than the last wake.
+	g.MemberSessions = nil
+	var removed []string
+	saved, ok, err := s.deps.Store.UpdateBotGroup(g.ID, func(cur *protocol.BotGroup) {
+		next := g
+		for botID, sessionID := range cur.MemberSessions {
+			if !seenIDs[botID] {
+				removed = append(removed, sessionID)
+				continue
+			}
+			if next.MemberSessions == nil {
+				next.MemberSessions = make(map[string]string, len(cur.MemberSessions))
+			}
+			next.MemberSessions[botID] = sessionID
+		}
+		*cur = next
+	})
+	if err == nil && !ok {
+		saved, err = s.deps.Store.SaveBotGroup(g)
+	}
 	if err != nil {
 		return protocol.BotGroup{}, err
 	}
+	s.archiveGroupSessions(removed)
 	s.emitGroupChanged(protocol.BotGroupChangedEvent{GroupID: saved.ID, Group: &saved})
 	return saved, nil
+}
+
+func (s *Service) archiveGroupSessions(sessionIDs []string) {
+	if s.deps.Sessions == nil {
+		return
+	}
+	for _, id := range sessionIDs {
+		if id != "" {
+			_ = s.deps.Sessions.Abort(id)
+			_, _ = s.deps.Sessions.Archive(id, true)
+		}
+	}
+}
+
+// withGroupDir returns g with its shared workspace directory, recording the directory of a group that had none.
+func (s *Service) withGroupDir(g protocol.BotGroup) protocol.BotGroup {
+	if g.Dir != "" {
+		return g
+	}
+	dir := s.ensureGroupWorkspace(g, s.loadGroupMembers(g))
+	if dir == "" {
+		return g
+	}
+	if saved, ok, err := s.deps.Store.UpdateBotGroup(g.ID, func(cur *protocol.BotGroup) { cur.Dir = dir }); err == nil && ok {
+		return saved
+	}
+	g.Dir = dir
+	return g
+}
+
+// cutOffGroupTurns makes every wake and reply that is under way in the group void, and returns the group with the sessions that were started until then.
+func (s *Service) cutOffGroupTurns(g protocol.BotGroup) protocol.BotGroup {
+	s.bumpGroupRunGen(g.ID)
+	if cur, ok, err := s.deps.Store.GetBotGroup(g.ID); err == nil && ok {
+		return cur
+	}
+	return g
 }
 
 // DeleteGroup stops and archives member group sessions, deletes the group and its transcript.
@@ -226,15 +268,8 @@ func (s *Service) DeleteGroup(id string) error {
 	if !ok {
 		return fmt.Errorf("bot group %q not found", id)
 	}
-	s.bumpGroupRunGen(id)
-	if s.deps.Sessions != nil {
-		for _, agID := range g.MemberSessions {
-			if agID != "" {
-				_ = s.deps.Sessions.Abort(agID)
-				_, _ = s.deps.Sessions.Archive(agID, true)
-			}
-		}
-	}
+	g = s.cutOffGroupTurns(g)
+	s.archiveGroupSessions(slices.Collect(maps.Values(g.MemberSessions)))
 	if err := s.deps.Store.DeleteBotGroup(id); err != nil {
 		return err
 	}
@@ -251,7 +286,7 @@ func (s *Service) StopGroup(groupID string) (int, error) {
 	if !ok {
 		return 0, fmt.Errorf("bot group %q not found", groupID)
 	}
-	s.bumpGroupRunGen(g.ID)
+	g = s.cutOffGroupTurns(g)
 	stopped := 0
 	if s.deps.Sessions != nil {
 		for _, agID := range g.MemberSessions {
@@ -465,13 +500,7 @@ func (s *Service) GetGroupMemory(groupID string) (protocol.BotGroupMemorySnapsho
 	if !ok {
 		return protocol.BotGroupMemorySnapshot{}, fmt.Errorf("bot group %q not found", groupID)
 	}
-	if g.Dir == "" {
-		members := s.loadGroupMembers(g)
-		if dir := s.ensureGroupWorkspace(g, members); dir != "" {
-			g.Dir = dir
-			g, _ = s.deps.Store.SaveBotGroup(g)
-		}
-	}
+	g = s.withGroupDir(g)
 	return readGroupMemorySnapshot(g), nil
 }
 
@@ -487,13 +516,7 @@ func (s *Service) SetGroupMemory(req protocol.BotGroupMemoryUpdateRequest) (prot
 	if _, redacted := RedactSecretLines(req.Content); redacted > 0 {
 		return protocol.BotGroupMemorySnapshot{}, errors.New("refused to save shared group memory containing secret or credential material")
 	}
-	if g.Dir == "" {
-		members := s.loadGroupMembers(g)
-		if dir := s.ensureGroupWorkspace(g, members); dir != "" {
-			g.Dir = dir
-			g, _ = s.deps.Store.SaveBotGroup(g)
-		}
-	}
+	g = s.withGroupDir(g)
 	if g.Dir == "" {
 		return protocol.BotGroupMemorySnapshot{}, errors.New("group workspace directory is unavailable")
 	}
@@ -502,26 +525,19 @@ func (s *Service) SetGroupMemory(req protocol.BotGroupMemoryUpdateRequest) (prot
 	}
 	path := filepath.Join(g.Dir, groupMemoryFileName)
 	content := req.Content
+	s.memoryMu.Lock()
+	defer s.memoryMu.Unlock()
 	if strings.EqualFold(strings.TrimSpace(req.Mode), "append") {
 		trimmed := strings.TrimSpace(content)
 		if existingRaw, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(existingRaw)) != "" {
-			existing := strings.TrimRight(string(existingRaw), "\n")
-			if trimmed != "" && !strings.Contains(existing, trimmed) {
-				entry := trimmed
-				if !strings.HasPrefix(entry, "- ") && !strings.HasPrefix(entry, "* ") && !strings.HasPrefix(entry, "#") {
-					entry = "- " + entry
-				}
-				content = existing + "\n" + entry + "\n"
-			} else {
-				content = existing + "\n"
-			}
+			content = appendNote(string(existingRaw), trimmed)
 		} else if trimmed != "" {
 			if !strings.HasPrefix(trimmed, "#") && !strings.HasPrefix(trimmed, "- ") {
 				content = "# Shared Group Memory\n\n- " + trimmed + "\n"
 			}
 		}
 	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+	if err := config.WriteFileAtomic(path, []byte(content), 0o644); err != nil {
 		return protocol.BotGroupMemorySnapshot{}, err
 	}
 	invalidateGroupMemoryCache(g.Dir)
@@ -538,13 +554,7 @@ func (s *Service) WriteGroupFile(req protocol.BotGroupFileWriteRequest) (protoco
 	if !ok {
 		return protocol.BotGroupMemorySnapshot{}, fmt.Errorf("bot group %q not found", req.GroupID)
 	}
-	if g.Dir == "" {
-		members := s.loadGroupMembers(g)
-		if dir := s.ensureGroupWorkspace(g, members); dir != "" {
-			g.Dir = dir
-			g, _ = s.deps.Store.SaveBotGroup(g)
-		}
-	}
+	g = s.withGroupDir(g)
 	if g.Dir == "" {
 		return protocol.BotGroupMemorySnapshot{}, errors.New("group workspace directory is unavailable")
 	}
@@ -555,7 +565,7 @@ func (s *Service) WriteGroupFile(req protocol.BotGroupFileWriteRequest) (protoco
 	if err := os.MkdirAll(g.Dir, 0o755); err != nil {
 		return protocol.BotGroupMemorySnapshot{}, err
 	}
-	if err := os.WriteFile(filepath.Join(g.Dir, name), []byte(req.Content), 0o644); err != nil {
+	if err := config.WriteFileAtomic(filepath.Join(g.Dir, name), []byte(req.Content), 0o644); err != nil {
 		return protocol.BotGroupMemorySnapshot{}, err
 	}
 	invalidateGroupMemoryCache(g.Dir)
@@ -595,22 +605,17 @@ func (s *Service) ClearGroupMessages(groupID string) (protocol.BotGroup, error) 
 	if !ok {
 		return protocol.BotGroup{}, fmt.Errorf("bot group %q not found", groupID)
 	}
-	s.bumpGroupRunGen(g.ID)
-	if s.deps.Sessions != nil {
-		for _, agID := range g.MemberSessions {
-			if agID != "" {
-				_ = s.deps.Sessions.Abort(agID)
-				_, _ = s.deps.Sessions.Archive(agID, true)
-			}
-		}
-	}
+	g = s.cutOffGroupTurns(g)
+	s.archiveGroupSessions(slices.Collect(maps.Values(g.MemberSessions)))
 	if err := s.deps.Store.ClearBotGroupMessages(g.ID); err != nil {
 		return protocol.BotGroup{}, err
 	}
-	g.MemberSessions = nil
-	saved, err := s.deps.Store.SaveBotGroup(g)
+	saved, ok, err := s.deps.Store.UpdateBotGroup(g.ID, func(cur *protocol.BotGroup) { cur.MemberSessions = nil })
 	if err != nil {
 		return protocol.BotGroup{}, err
+	}
+	if !ok {
+		return protocol.BotGroup{}, fmt.Errorf("bot group %q not found", groupID)
 	}
 	s.emitGroupChanged(protocol.BotGroupChangedEvent{GroupID: saved.ID, Cleared: true, Group: &saved})
 	return saved, nil
@@ -670,7 +675,7 @@ func (s *Service) ListGroupMessages(groupID string, limit int) ([]protocol.BotGr
 // SendGroupMessage posts a message to a bot group, applies routing (@mentions, @all, ReplyToID,
 // or group routing mode), wakes targeted bots in isolated group sessions, and supports autonomous
 // bot-to-bot handoffs up to MaxAutoHops.
-func (s *Service) SendGroupMessage(ctx context.Context, req protocol.BotGroupSendRequest) (protocol.BotGroupSendResponse, error) {
+func (s *Service) SendGroupMessage(_ context.Context, req protocol.BotGroupSendRequest) (protocol.BotGroupSendResponse, error) {
 	g, ok, err := s.deps.Store.GetBotGroup(req.GroupID)
 	if err != nil {
 		return protocol.BotGroupSendResponse{}, err
@@ -707,34 +712,11 @@ func (s *Service) SendGroupMessage(ctx context.Context, req protocol.BotGroupSen
 			req.SenderID = sb.ID
 		}
 		// Deduplicate MCP bot_post_group_message against the turn-settled auto-capture watcher.
-		s.groupMu.Lock()
-		matched := false
-		for _, tr := range s.groupTurns {
-			if tr.groupID == g.ID && tr.botID == req.SenderID {
-				tr.postedViaMCP = true
-				if hop == 0 {
-					hop = tr.hop
-				}
-				if replyToID == "" {
-					replyToID = tr.triggerMsgID
-				}
-				sessionID = tr.sessionID
-				matched = true
-				break
-			}
+		if tr, ok := s.markPostedByTool(g, req.SenderID); ok {
+			hop = cmp.Or(hop, tr.hop)
+			replyToID = cmp.Or(replyToID, tr.triggerMsgID)
+			sessionID = tr.sessionID
 		}
-		if !matched {
-			if tr := s.pendingGroupTurns[groupTurnKey(g.ID, req.SenderID)]; tr != nil {
-				tr.postedViaMCP = true
-				if hop == 0 {
-					hop = tr.hop
-				}
-				if replyToID == "" {
-					replyToID = tr.triggerMsgID
-				}
-			}
-		}
-		s.groupMu.Unlock()
 	}
 
 	var replyToMsg *protocol.BotGroupMessage
@@ -786,7 +768,7 @@ func (s *Service) SendGroupMessage(ctx context.Context, req protocol.BotGroupSen
 		nextHop = 1
 	}
 
-	woken, sessionIDs := s.wakeGroupBots(ctx, g, members, msg, targets, nextHop, allowPass)
+	woken, sessionIDs := s.wakeGroupBots(g, members, msg, targets, nextHop, allowPass)
 	return protocol.BotGroupSendResponse{
 		Message:    msg,
 		WokenBots:  woken,
@@ -1076,8 +1058,20 @@ func containsFoldTarget(useBytes bool, lowerBytes []byte, lowerStr, needle strin
 	return strings.Contains(lowerStr, low)
 }
 
+// lockGroupWake serializes the wakes of one group until the returned func is called.
+func (s *Service) lockGroupWake(groupID string) func() {
+	s.groupMu.Lock()
+	mu := s.groupWakes[groupID]
+	if mu == nil {
+		mu = &sync.Mutex{}
+		s.groupWakes[groupID] = mu
+	}
+	s.groupMu.Unlock()
+	mu.Lock()
+	return mu.Unlock
+}
+
 func (s *Service) wakeGroupBots(
-	ctx context.Context,
 	g protocol.BotGroup,
 	members []protocol.Bot,
 	trigger protocol.BotGroupMessage,
@@ -1096,77 +1090,53 @@ func (s *Service) wakeGroupBots(
 		return woken, nil
 	}
 
-	recent, _ := s.deps.Store.ListBotGroupMessages(g.ID, 20)
 	runGen := s.currentGroupRunGen(g.ID)
-	maxHops := g.EffectiveMaxAutoHops()
-	triggerSnippet := protocol.PreviewText(protocol.PlainMarkdown(trigger.Content))
-
-	var sessionIDs []string
-	groupDirty := false
-	if g.MemberSessions == nil {
-		g.MemberSessions = make(map[string]string)
+	defer s.lockGroupWake(g.ID)()
+	// Another message may have started sessions while this one waited.
+	g, ok, err := s.deps.Store.GetBotGroup(g.ID)
+	if err != nil || !ok {
+		return woken, nil
 	}
-	if g.Dir == "" {
-		if dir := s.ensureGroupWorkspace(g, members); dir != "" {
-			g.Dir = dir
-			groupDirty = true
-		}
-	}
+	recent, _ := s.deps.Store.ListBotGroupMessages(g.ID, 20)
+	g = s.withGroupDir(g)
 	groupMem := readGroupMemorySnapshot(g)
 
+	var sessionIDs []string
 	for _, mb := range targets {
-		ag, changed, err := s.dispatchGroupMemberTurn(ctx, &g, members, groupMem, mb, recent, trigger, triggerSnippet, hop, maxHops, runGen, allowPass)
+		if s.currentGroupRunGen(g.ID) != runGen {
+			break
+		}
+		ag, err := s.dispatchGroupMemberTurn(&g, members, groupMem, mb, recent, trigger, hop, runGen, allowPass)
+		if errors.Is(err, errGroupStopped) {
+			break
+		}
 		if err != nil {
 			s.appendGroupSystemNotice(g.ID, fmt.Sprintf("@%s could not start reply: %v", mb.Handle, err), true)
 			continue
 		}
 		sessionIDs = append(sessionIDs, ag.ID)
-		if changed {
-			groupDirty = true
-		}
-	}
-
-	if groupDirty {
-		if saved, err := s.deps.Store.SaveBotGroup(g); err == nil {
-			s.emitGroupChanged(protocol.BotGroupChangedEvent{GroupID: saved.ID, Group: &saved})
-		}
 	}
 	return woken, sessionIDs
 }
 
+var errGroupStopped = errors.New("the group was stopped, cleared or deleted")
+
 func (s *Service) dispatchGroupMemberTurn(
-	_ context.Context,
 	g *protocol.BotGroup,
 	members []protocol.Bot,
 	groupMem protocol.BotGroupMemorySnapshot,
 	mb protocol.Bot,
 	recent []protocol.BotGroupMessage,
 	trigger protocol.BotGroupMessage,
-	triggerSnippet string,
 	hop int,
-	maxHops int,
 	runGen uint64,
 	allowPass bool,
-) (protocol.SessionSnapshot, bool, error) {
-	snap, err := ReadMemorySnapshot(mb.ID, mb.Dir)
-	if err != nil {
-		return protocol.SessionSnapshot{}, false, err
-	}
-	sysPrompt := BuildBotSystemPrompt(mb, snap) + "\n\n" + BuildBotGroupSystemPrompt(*g, mb, members, groupMem.SharedMemory, groupMem.Files)
-	turnPrompt := BuildBotGroupTurnPrompt(*g, mb, recent, trigger, hop, maxHops, allowPass)
+) (protocol.SessionSnapshot, error) {
+	turnPrompt := BuildBotGroupTurnPrompt(*g, mb, recent, trigger, hop, g.EffectiveMaxAutoHops(), allowPass)
 	wantMode := mapBotPermToSessionMode(mb.PermissionMode)
-
-	tracker := &groupTurnTracker{
-		groupID:        g.ID,
-		botID:          mb.ID,
-		triggerMsgID:   trigger.ID,
-		triggerSender:  trigger.SenderName,
-		triggerSnippet: triggerSnippet,
-		itemID:         trigger.ItemID,
-		hop:            hop,
-		runGen:         runGen,
-		allowPass:      allowPass,
-	}
+	tracker := newGroupTurnTracker(mb.ID, trigger, hop, runGen)
+	tracker.prompt = turnPrompt
+	tracker.allowPass = allowPass
 
 	// Reuse the bot's dedicated group-scoped session if compatible and unarchived.
 	if existingID := g.MemberSessions[mb.ID]; existingID != "" {
@@ -1174,35 +1144,17 @@ func (s *Service) dispatchGroupMemberTurn(
 			existing.Provider == mb.Provider &&
 			existing.Model == mb.Model &&
 			existing.Mode == wantMode {
-			tracker.sessionID = existing.ID
-			tracker.afterSeq = s.latestSessionSeq(existing.ID)
-			s.groupMu.Lock()
-			s.groupTurns[existing.ID] = tracker
-			s.groupMu.Unlock()
-
-			sent, sendErr := s.deps.Sessions.SendMessage(protocol.SendSessionMessageRequest{
-				SessionID:          existing.ID,
-				Text:               turnPrompt,
-				ActiveTurnBehavior: "queue",
-			})
-			if sendErr == nil {
-				return sent, false, nil
+			sent, err := s.sendGroupTurn(existing.ID, tracker)
+			if err == nil || errors.Is(err, errGroupStopped) {
+				return sent, err
 			}
-			s.groupMu.Lock()
-			if s.groupTurns[existing.ID] == tracker {
-				delete(s.groupTurns, existing.ID)
-			}
-			s.groupMu.Unlock()
 		}
 	}
 
-	// Register pending tracker BEFORE Create so ultra-fast turns (e.g. Demo Agent) never race OnTurnSettled.
-	pKey := groupTurnKey(g.ID, mb.ID)
-	s.groupMu.Lock()
-	s.pendingGroupTurns[pKey] = tracker
-	s.groupMu.Unlock()
-
-	cwd := firstNonEmpty(g.Dir, mb.Dir)
+	snap, err := ReadMemorySnapshot(mb.ID, mb.Dir)
+	if err != nil {
+		return protocol.SessionSnapshot{}, err
+	}
 	labels := map[string]string{
 		"kaji.bot_id":       mb.ID,
 		"kaji.bot_handle":   mb.Handle,
@@ -1212,93 +1164,197 @@ func (s *Service) dispatchGroupMemberTurn(
 	if trigger.ItemID != "" {
 		labels["kaji.bot_item_id"] = trigger.ItemID
 	}
-
-	created, createErr := s.deps.Sessions.Create(protocol.CreateSessionRequest{
-		Cwd: cwd,
+	// The session is recorded before its first turn starts, so a turn never runs in a session that the group does not know.
+	created, err := s.deps.Sessions.Create(protocol.CreateSessionRequest{
+		Cwd: firstNonEmpty(g.Dir, mb.Dir),
 		Config: protocol.SessionConfig{
 			Provider:        mb.Provider,
 			Model:           mb.Model,
 			Mode:            wantMode,
 			Title:           fmt.Sprintf("[%s] %s (@%s)", g.Name, mb.Name, mb.Handle),
 			TitleSource:     protocol.TitleSourceUser,
-			SystemPrompt:    sysPrompt,
+			SystemPrompt:    BuildBotSystemPrompt(mb, snap) + "\n\n" + BuildBotGroupSystemPrompt(*g, mb, members, groupMem.SharedMemory, groupMem.Files),
 			InjectKajiTools: true,
 			Labels:          labels,
 		},
-		Prompt: turnPrompt,
 	})
-	if createErr != nil {
-		s.groupMu.Lock()
-		if s.pendingGroupTurns[pKey] == tracker {
-			delete(s.pendingGroupTurns, pKey)
+	if err != nil {
+		return protocol.SessionSnapshot{}, err
+	}
+	member := false
+	saved, ok, err := s.deps.Store.UpdateBotGroup(g.ID, func(cur *protocol.BotGroup) {
+		if member = slices.Contains(cur.MemberBotIDs, mb.ID); member {
+			if cur.MemberSessions == nil {
+				cur.MemberSessions = make(map[string]string)
+			}
+			cur.MemberSessions[mb.ID] = created.ID
 		}
-		s.groupMu.Unlock()
-		return protocol.SessionSnapshot{}, false, createErr
+	})
+	if err != nil {
+		s.archiveGroupSessions([]string{created.ID})
+		return protocol.SessionSnapshot{}, err
 	}
+	if !ok || !member {
+		s.archiveGroupSessions([]string{created.ID})
+		return protocol.SessionSnapshot{}, errGroupStopped
+	}
+	*g = saved
+	s.emitGroupChanged(protocol.BotGroupChangedEvent{GroupID: saved.ID, Group: &saved})
+	sent, err := s.sendGroupTurn(created.ID, tracker)
+	if errors.Is(err, errGroupStopped) {
+		s.archiveGroupSessions([]string{created.ID})
+	}
+	return sent, err
+}
 
-	s.groupMu.Lock()
-	if s.pendingGroupTurns[pKey] == tracker {
-		delete(s.pendingGroupTurns, pKey)
-		tracker.sessionID = created.ID
-		s.groupTurns[created.ID] = tracker
+func newGroupTurnTracker(botID string, trigger protocol.BotGroupMessage, hop int, runGen uint64) *groupTurnTracker {
+	return &groupTurnTracker{
+		groupID:        trigger.GroupID,
+		botID:          botID,
+		triggerMsgID:   trigger.ID,
+		triggerSender:  trigger.SenderName,
+		triggerSnippet: protocol.PreviewText(protocol.PlainMarkdown(trigger.Content)),
+		itemID:         trigger.ItemID,
+		hop:            hop,
+		runGen:         runGen,
 	}
+}
+
+// sendGroupTurn sends the tracker's prompt to the session, behind a turn that is still running there.
+func (s *Service) sendGroupTurn(sessionID string, tr *groupTurnTracker) (protocol.SessionSnapshot, error) {
+	tr.sessionID = sessionID
+	s.groupMu.Lock()
+	if s.groupRunGen[tr.groupID] != tr.runGen {
+		s.groupMu.Unlock()
+		return protocol.SessionSnapshot{}, errGroupStopped
+	}
+	s.groupTurns[sessionID] = append(s.groupTurns[sessionID], tr)
 	s.groupMu.Unlock()
 
-	g.MemberSessions[mb.ID] = created.ID
-	return created, true, nil
+	sent, err := s.deps.Sessions.SendMessage(protocol.SendSessionMessageRequest{
+		SessionID:          sessionID,
+		Text:               tr.prompt,
+		ActiveTurnBehavior: "queue",
+		ClientMessageID:    tr.triggerMsgID,
+	})
+	if err != nil {
+		s.groupMu.Lock()
+		s.setGroupTurnsLocked(sessionID, slices.DeleteFunc(slices.Clone(s.groupTurns[sessionID]), func(cur *groupTurnTracker) bool { return cur == tr }))
+		s.groupMu.Unlock()
+		return sent, err
+	}
+	if s.currentGroupRunGen(tr.groupID) != tr.runGen {
+		// The group was stopped while the prompt was on its way, too late for the stop to see the turn.
+		_ = s.deps.Sessions.Abort(sessionID)
+		return sent, errGroupStopped
+	}
+	return sent, nil
 }
 
-func (s *Service) latestSessionSeq(sessionID string) int64 {
-	if s.deps.Sessions == nil || sessionID == "" {
-		return 0
+func (s *Service) setGroupTurnsLocked(sessionID string, turns []*groupTurnTracker) {
+	if len(turns) == 0 {
+		delete(s.groupTurns, sessionID)
+		return
 	}
-	res, err := s.deps.Sessions.FetchTimeline(protocol.FetchTimelineRequest{
-		SessionID: sessionID,
-		Limit:     1,
-	})
-	if err != nil || len(res.Rows) == 0 {
-		return 0
-	}
-	return res.Rows[len(res.Rows)-1].Sequence
+	s.groupTurns[sessionID] = turns
 }
 
-func (s *Service) extractGroupReplyAfter(sessionID string, afterSeq int64) (string, int64) {
+// groupTurnLocked returns the tracker of the turn that rows belong to, and forgets the trackers of turns before it. It returns nil for a turn that no group message asked for, such as one the owner started in the session itself.
+func (s *Service) groupTurnLocked(sessionID, groupID, botID string, rows []protocol.TimelineRow) *groupTurnTracker {
+	turns := s.groupTurns[sessionID]
+	i := slices.IndexFunc(rows, func(r protocol.TimelineRow) bool { return r.Item.Type == protocol.TimelineUserMessage })
+	if i < 0 {
+		// A turn that continues the previous one, for a goal or on a backup model, has no message of its own.
+		if len(turns) > 0 && turns[0].continues {
+			return turns[0]
+		}
+		return nil
+	}
+	asked := rows[i].Item
+	at := slices.IndexFunc(turns, func(tr *groupTurnTracker) bool { return tr.triggerMsgID == asked.ID })
+	if at < 0 {
+		// The prompt of a turn that overflowed the context is sent again as a new message.
+		at = slices.IndexFunc(turns, func(tr *groupTurnTracker) bool { return tr.prompt != "" && tr.prompt == asked.Text })
+	}
+	if at >= 0 {
+		s.groupTurns[sessionID] = turns[at:]
+		return turns[at]
+	}
+	if len(turns) > 0 && turns[0].continues {
+		// Something else was asked in the session, so what was expected to follow did not.
+		turns = turns[1:]
+		s.setGroupTurnsLocked(sessionID, turns)
+	}
+	if s.groupRunGen[groupID] != 0 {
+		return nil
+	}
+	tr := s.recoverGroupTurn(groupID, botID, asked.ID)
+	if tr != nil {
+		tr.sessionID = sessionID
+		s.groupTurns[sessionID] = append([]*groupTurnTracker{tr}, turns...)
+	}
+	return tr
+}
+
+// recoverGroupTurn rebuilds the tracker of a turn that was sent before the daemon restarted, or returns nil when messageID is not a message of the group or the bot has answered it.
+func (s *Service) recoverGroupTurn(groupID, botID, messageID string) *groupTurnTracker {
+	trigger, ok, err := s.deps.Store.GetBotGroupMessage(messageID)
+	if err != nil || !ok || trigger.GroupID != groupID {
+		return nil
+	}
+	recent, err := s.deps.Store.ListBotGroupMessages(groupID, 0)
+	if err != nil || slices.ContainsFunc(recent, func(m protocol.BotGroupMessage) bool { return m.SenderID == botID && m.ReplyToID == messageID }) {
+		return nil
+	}
+	hop := 1
+	if trigger.SenderType != "owner" {
+		hop = trigger.Hop + 1
+	}
+	tr := newGroupTurnTracker(botID, trigger, hop, 0)
+	// Whether the bot was free to pass is not recorded; a pass is never meant to be read by the group.
+	tr.allowPass = true
+	return tr
+}
+
+// markPostedByTool notes that the bot's running group turn posted its reply itself, so the end of that turn does not post it again.
+func (s *Service) markPostedByTool(g protocol.BotGroup, botID string) (groupTurnTracker, bool) {
+	sessionID := g.MemberSessions[botID]
 	if s.deps.Sessions == nil || sessionID == "" {
-		return "", afterSeq
+		return groupTurnTracker{}, false
 	}
-	res, err := s.deps.Sessions.FetchTimeline(protocol.FetchTimelineRequest{
-		SessionID: sessionID,
-		Limit:     200,
-	})
-	if err != nil || len(res.Rows) == 0 {
-		return "", afterSeq
+	snap, ok := s.deps.Sessions.Get(sessionID)
+	if !ok || snap.ActiveTurnID == "" {
+		return groupTurnTracker{}, false
 	}
-	maxSeq := afterSeq
-	end := -1
-	for i := len(res.Rows) - 1; i >= 0; i-- {
-		r := res.Rows[i]
-		if r.Sequence > maxSeq {
-			maxSeq = r.Sequence
-		}
-		if r.Sequence <= afterSeq {
-			continue
-		}
-		if r.Item.Type == protocol.TimelineAssistantMessage && end < 0 {
-			end = i
-		}
+	rows, err := s.deps.Store.TurnRows(sessionID, snap.ActiveTurnID)
+	if err != nil {
+		return groupTurnTracker{}, false
 	}
-	if end < 0 {
-		return "", maxSeq
+	s.groupMu.Lock()
+	defer s.groupMu.Unlock()
+	tr := s.groupTurnLocked(sessionID, g.ID, botID, rows)
+	if tr == nil {
+		return groupTurnTracker{}, false
+	}
+	tr.postedViaMCP = true
+	return *tr, true
+}
+
+// groupReply returns the last uninterrupted text of the assistant among the rows of a turn.
+func groupReply(rows []protocol.TimelineRow) string {
+	end := len(rows)
+	for end > 0 && rows[end-1].Item.Type != protocol.TimelineAssistantMessage {
+		end--
 	}
 	start := end
-	for start > 0 && res.Rows[start-1].Sequence > afterSeq && res.Rows[start-1].Item.Type == protocol.TimelineAssistantMessage {
+	for start > 0 && rows[start-1].Item.Type == protocol.TimelineAssistantMessage {
 		start--
 	}
 	var b strings.Builder
-	for _, r := range res.Rows[start : end+1] {
-		b.WriteString(r.Item.Text)
+	for i := range rows[start:end] {
+		b.WriteString(rows[start+i].Item.Text)
 	}
-	return strings.TrimSpace(b.String()), maxSeq
+	return strings.TrimSpace(b.String())
 }
 
 func (s *Service) handleGroupTurnSettled(ev session.TurnSettled) {
@@ -1310,39 +1366,39 @@ func (s *Service) handleGroupTurnSettled(ev session.TurnSettled) {
 	if groupID == "" || botID == "" {
 		return
 	}
-
-	s.groupMu.Lock()
-	tr := s.groupTurns[ev.Session.ID]
-	if tr != nil {
-		if !ev.Continues {
-			delete(s.groupTurns, ev.Session.ID)
-		}
-	} else if pending := s.pendingGroupTurns[groupTurnKey(groupID, botID)]; pending != nil {
-		tr = pending
-		if !ev.Continues {
-			delete(s.pendingGroupTurns, groupTurnKey(groupID, botID))
-		}
-	}
-	var snap groupTurnTracker
-	hasTracker := tr != nil
-	if hasTracker {
-		snap = *tr
-		snap.sessionID = ev.Session.ID
-		if ev.Continues {
-			tr.postedViaMCP = false
-		}
-	}
-	s.groupMu.Unlock()
-
-	if !hasTracker || ev.Canceled || snap.postedViaMCP {
+	rows, err := s.deps.Store.TurnRows(ev.Session.ID, ev.TurnID)
+	if err != nil {
+		s.appendGroupSystemNotice(groupID, fmt.Sprintf("Could not read the reply of @%s: %v", ev.Session.Labels["kaji.bot_handle"], err), true)
 		return
 	}
 
-	// Capture assistant reply asynchronously so we never block session.Manager callbacks.
-	go s.finalizeGroupTurn(ev, snap)
+	s.groupMu.Lock()
+	tr := s.groupTurnLocked(ev.Session.ID, groupID, botID, rows)
+	if tr == nil {
+		s.groupMu.Unlock()
+		return
+	}
+	snap := *tr
+	reply := groupReply(rows)
+	// A turn is reported once more when the compaction after it was the last of its work.
+	answered := snap.postedViaMCP || snap.answered && snap.settledTurn == ev.TurnID
+	if ev.Continues {
+		tr.postedViaMCP, tr.continues = false, true
+		tr.settledTurn, tr.answered = ev.TurnID, answered || reply != "" || ev.Failed
+	} else {
+		s.setGroupTurnsLocked(ev.Session.ID, s.groupTurns[ev.Session.ID][1:])
+	}
+	s.groupMu.Unlock()
+
+	if ev.Canceled || answered {
+		return
+	}
+
+	// Post the reply asynchronously so we never block session.Manager callbacks.
+	go s.finalizeGroupTurn(ev, snap, reply)
 }
 
-func (s *Service) finalizeGroupTurn(ev session.TurnSettled, tr groupTurnTracker) {
+func (s *Service) finalizeGroupTurn(ev session.TurnSettled, tr groupTurnTracker, replyText string) {
 	select {
 	case <-s.stopCh:
 		return
@@ -1351,15 +1407,6 @@ func (s *Service) finalizeGroupTurn(ev session.TurnSettled, tr groupTurnTracker)
 	if s.currentGroupRunGen(tr.groupID) != tr.runGen {
 		return
 	}
-
-	replyText, maxSeq := s.extractGroupReplyAfter(tr.sessionID, tr.afterSeq)
-
-	// Advance afterSeq if a queued follow-up turn is continuing on the same tracker.
-	s.groupMu.Lock()
-	if cur := s.groupTurns[tr.sessionID]; cur != nil && cur.groupID == tr.groupID && cur.runGen == tr.runGen {
-		cur.afterSeq = maxSeq
-	}
-	s.groupMu.Unlock()
 
 	g, ok, err := s.deps.Store.GetBotGroup(tr.groupID)
 	if err != nil || !ok {
@@ -1437,5 +1484,5 @@ func (s *Service) finalizeGroupTurn(ev session.TurnSettled, tr groupTurnTracker)
 		}
 		return
 	}
-	s.wakeGroupBots(context.Background(), g, members, msg, handoffTargets, tr.hop+1, false)
+	s.wakeGroupBots(g, members, msg, handoffTargets, tr.hop+1, false)
 }

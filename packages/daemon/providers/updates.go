@@ -400,14 +400,19 @@ func (r *Registry) UpdateProvider(ctx context.Context, providerID string) (proto
 	runErr := cmd.Run()
 	out := strings.TrimSpace(buf.String())
 
-	updateCacheMu.Lock()
-	delete(updateCache, updateCacheKey{kind: pp.kind, bin: bin})
-	updateCacheGen.Add(1)
-	updateCacheMu.Unlock()
 	verCacheMu.Lock()
 	delete(verCache, binaryStamp(bin))
 	verCacheGen.Add(1)
 	verCacheMu.Unlock()
+	version := readVersion(ctx, bin, append(append([]string(nil), prefix...), "--version"))
+	key := updateCacheKey{kind: pp.kind, bin: bin}
+	updateCacheMu.Lock()
+	// A failed update that changed nothing leaves the agent outdated, so that it can be tried again.
+	if runErr == nil || version != updateCache[key].check.InstalledVersion {
+		delete(updateCache, key)
+		updateCacheGen.Add(1)
+	}
+	updateCacheMu.Unlock()
 
 	res := protocol.ProviderUpdateResult{Provider: providerID, Output: out}
 	if runErr != nil {
@@ -416,6 +421,6 @@ func (r *Registry) UpdateProvider(ctx context.Context, providerID string) (proto
 		}
 		return res, fmt.Errorf("update %s: %w", providerID, runErr)
 	}
-	res.Version = readVersion(ctx, bin, append(append([]string(nil), prefix...), "--version"))
+	res.Version = version
 	return res, nil
 }
