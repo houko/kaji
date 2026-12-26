@@ -135,7 +135,7 @@ func settingsMetadataGeneration(cx *core.Scope, app *state.AppState) core.Node {
 					LabelFunc: func() string { return locales.MetadataTitlesFollow(cx) },
 					Checked:   func() bool { return app.DaemonConfig.Get().MetadataGeneration.TitlesFollow },
 					OnChange: func(on bool) {
-						save(func(c *protocol.MetadataGenerationConfig) { c.TitlesFollow = on })
+						save(func(c *protocol.MetadataGenerationConfig) { c.TitlesFollow = on }, nil)
 					},
 				},
 			}),
