@@ -10,9 +10,12 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 )
 
-// sourceEditor is the code editor of the active tab, with a Quote button at the selection if quotes is set. When a content search match or a reference to a line opened the file (state.EditorReveal), it selects that place and scrolls it to the middle once the editor holds the file's text and has been laid out.
-func sourceEditor(cx *core.Scope, app *state.AppState, style core.Style, quotes bool) core.Node {
+// sourceEditor is the code editor of the active tab, with a Quote button at the selection if quotes is set and the matches of find unless it is nil. When a content search match or a reference to a line opened the file (state.EditorReveal), it selects that place and scrolls it to the middle once the editor holds the file's text and has been laid out.
+func sourceEditor(cx *core.Scope, app *state.AppState, style core.Style, quotes bool, find *editorFind) core.Node {
 	ref := &editor.Ref{}
+	if find != nil {
+		ref = find.ref
+	}
 	laidOut := false
 	quote := newEditorQuote(cx, app, ref)
 	reveal := func() {
@@ -34,10 +37,12 @@ func sourceEditor(cx *core.Scope, app *state.AppState, style core.Style, quotes 
 		cx.Untrack(func() { cx.Post(reveal) })
 	})
 	source := uieditor.Editor{
-		TestID:       "code-editor",
-		Ref:          ref,
-		Value:        app.OpenFileContent.Get,
-		OnChange:     app.UpdateOpenFileContent,
+		TestID: "code-editor",
+		Ref:    ref,
+		Value:  app.OpenFileContent.Get,
+		OnChange: func(text string) {
+			app.UpdateOpenFileContent(withLineEndings(text, app.OpenFileContent.GetUntracked()))
+		},
 		LanguageFunc: app.OpenFileLang.Get,
 		Label:        app.OpenFilePath.GetUntracked(),
 		FontFamily:   app.CodeFamily(),
@@ -48,6 +53,9 @@ func sourceEditor(cx *core.Scope, app *state.AppState, style core.Style, quotes 
 			quote.height = b.Size.Height
 			cx.Post(reveal)
 		},
+	}
+	if find != nil {
+		source.Search, source.OnSearchChange = find.search, find.found
 	}
 	if !quotes {
 		return source
@@ -81,4 +89,12 @@ func editorHolds(text, content string) bool {
 		return true
 	}
 	return strings.IndexByte(content, '\r') >= 0 && text == strings.ReplaceAll(strings.ReplaceAll(content, "\r\n", "\n"), "\r", "\n")
+}
+
+// withLineEndings is the editor's text with the line endings of content, which the editor turned into "\n", if they were all "\r\n".
+func withLineEndings(text, content string) string {
+	if n := strings.Count(content, "\r\n"); n > 0 && n == strings.Count(content, "\n") {
+		return strings.ReplaceAll(text, "\n", "\r\n")
+	}
+	return text
 }
