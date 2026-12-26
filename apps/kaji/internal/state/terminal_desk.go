@@ -214,8 +214,9 @@ func (s *AppState) newTerminalDesk(cx *core.Scope, p *deskPlan) *TerminalDesk {
 // terminalSettings are Kaji's look and language (tracked).
 func terminalSettings(cx *core.Scope, s *AppState) workspace.Settings {
 	st := workspace.Settings{
-		AppColors: true,
-		FontSize:  float64(s.CodeSize.Get()),
+		AppColors:  true,
+		FontFamily: s.CodeFamily(),
+		FontSize:   float64(s.CodeSize.Get()),
 		Strings: workspace.Strings{
 			CatTerminal: locales.PaneTerminal(cx), NewTab: locales.TerminalNew(cx), Close: locales.TerminalClosePane(cx),
 			SplitRight: locales.TerminalSplitRight(cx), SplitDown: locales.TerminalSplitDown(cx), SwapNextPane: locales.TerminalSwapNext(cx), BalanceSplits: locales.TerminalBalance(cx),

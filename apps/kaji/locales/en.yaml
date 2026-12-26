@@ -903,6 +903,16 @@ settingsInterfaceSize:
   message: Interface size
 settingsCodeSize:
   message: Code size
+settingsCodeFont:
+  message: Code font
+settingsChatWidth:
+  message: Chat width
+settingsChatWidthStandard:
+  message: Standard
+settingsChatWidthWide:
+  message: Wide
+settingsChatWidthFull:
+  message: Full width
 terminalFont:
   message: "Terminal font"
 terminalFontSystem:

@@ -296,6 +296,7 @@ func TestKajiSecretsRedactionVisual(t *testing.T)   { settings.SecretsRedactionV
 func TestKajiSharedMcpServers(t *testing.T)         { settings.SharedMcpServers(t) }
 func TestKajiDarkModeVisualAcceptance(t *testing.T) { settings.DarkModeVisualAcceptance(t) }
 func TestKajiReadableColors(t *testing.T)           { settings.ReadableColors(t) }
+func TestKajiCodeFont(t *testing.T)                 { settings.CodeFont(t) }
 func TestKajiProviderCatalogVisualAcceptance(t *testing.T) {
 	settings.ProviderCatalogVisualAcceptance(t)
 }
