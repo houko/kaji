@@ -2,7 +2,6 @@ package protocol
 
 import (
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -77,7 +76,17 @@ func (c PlacementConfig) Effective(cores int, memoryTotal uint64) PlacementConfi
 
 // ParseHostLabels reads labels written as key=value in a comma-separated list. An empty list gives nil.
 func ParseHostLabels(list string) (labels map[string]string, err error) {
-	for _, item := range splitList(list) {
+	for rest := list; rest != ""; {
+		var item string
+		if idx := strings.IndexByte(rest, ','); idx >= 0 {
+			item, rest = rest[:idx], rest[idx+1:]
+		} else {
+			item, rest = rest, ""
+		}
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
 		k, v, ok := strings.Cut(item, "=")
 		if !ok {
 			return nil, fmt.Errorf("label %q: write it as key=value", item)
@@ -87,7 +96,7 @@ func ParseHostLabels(list string) (labels map[string]string, err error) {
 			return nil, fmt.Errorf("label %q has two values, %q and %q", k, old, v)
 		}
 		if labels == nil {
-			labels = map[string]string{}
+			labels = make(map[string]string, strings.Count(list, ",")+1)
 		}
 		labels[k] = v
 	}
@@ -96,30 +105,47 @@ func ParseHostLabels(list string) (labels map[string]string, err error) {
 
 // FormatHostLabels writes labels in the form ParseHostLabels reads, in the order of their keys.
 func FormatHostLabels(labels map[string]string) string {
-	items := make([]string, 0, len(labels))
-	for _, k := range slices.Sorted(maps.Keys(labels)) {
-		items = append(items, k+"="+labels[k])
+	if len(labels) == 0 {
+		return ""
 	}
-	return strings.Join(items, ",")
+	keys := make([]string, 0, len(labels))
+	total := len(labels) - 1
+	for k, v := range labels {
+		keys = append(keys, k)
+		total += len(k) + 1 + len(v)
+	}
+	slices.Sort(keys)
+	var b strings.Builder
+	b.Grow(total)
+	for i, k := range keys {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString(k)
+		b.WriteByte('=')
+		b.WriteString(labels[k])
+	}
+	return b.String()
 }
 
 // ParseHostTaints reads taints written as key or key=value in a comma-separated list. An empty list gives nil.
 func ParseHostTaints(list string) (taints []string, err error) {
-	for _, item := range splitList(list) {
+	for rest := list; rest != ""; {
+		var item string
+		if idx := strings.IndexByte(rest, ','); idx >= 0 {
+			item, rest = rest[:idx], rest[idx+1:]
+		} else {
+			item, rest = rest, ""
+		}
+		item = strings.TrimSpace(item)
+		if item == "" {
+			continue
+		}
 		if !slices.Contains(taints, item) {
 			taints = append(taints, item)
 		}
 	}
 	return taints, ValidateHostTaints(taints)
-}
-
-// splitList splits a comma-separated list and leaves out empty items.
-func splitList(list string) []string {
-	items := strings.Split(list, ",")
-	for i := range items {
-		items[i] = strings.TrimSpace(items[i])
-	}
-	return slices.DeleteFunc(items, func(s string) bool { return s == "" })
 }
 
 // Reasons why a host takes no automatically placed work.
