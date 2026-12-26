@@ -113,6 +113,7 @@ func (rt *changeRequestRuntime) applyPRRefStatus(url string, st protocol.ChangeR
 		return
 	}
 	var changed []string
+	mergedFor := ""
 	now := time.Now().UTC()
 	for _, ref := range refs {
 		next := ref
@@ -134,14 +135,41 @@ func (rt *changeRequestRuntime) applyPRRefStatus(url string, st protocol.ChangeR
 			continue
 		}
 		changed = append(changed, ref.SessionID)
+		wasMerged := ref.Status != nil && ref.Status.State == protocol.PRChangeMerged
+		if mergedFor == "" && !wasMerged && st.State == protocol.PRChangeMerged && ref.Origin == protocol.SessionPRRefCreated {
+			mergedFor = ref.SessionID
+		}
 	}
 	rt.refsMu.Unlock()
 	for _, sessionID := range changed {
 		rt.broadcastSessionPRRefs(sessionID)
 	}
+	if ref, ok := protocol.ParseChangeRequestURL(url); ok && mergedFor != "" {
+		if snap, found := rt.d.sessions.Get(mergedFor); found {
+			rt.d.eventHooks.publish(protocol.HookEvent{Type: protocol.HookPRMerged, Session: webhookSession(snap), PullRequest: &ref})
+		}
+	}
 	if st.State != "" && st.State != "open" {
 		rt.syncPRRefs()
 	}
+}
+
+// noteMerged records that the change request at url was merged, for a reader that saw it before the poller did.
+func (rt *changeRequestRuntime) noteMerged(url string) {
+	ref, ok := protocol.ParseChangeRequestURL(url)
+	if !ok {
+		return
+	}
+	refs, err := rt.d.store.ListSessionPRRefsByURL(ref.URL)
+	if err != nil || len(refs) == 0 {
+		return
+	}
+	var st protocol.ChangeRequestStatus
+	if refs[0].Status != nil {
+		st = *refs[0].Status
+	}
+	st.State = protocol.PRChangeMerged
+	rt.applyPRRefStatus(ref.URL, st, nil)
 }
 
 // syncPRRefs polls every open change request linked to an active session that no watch already polls, and stops polling the rest.

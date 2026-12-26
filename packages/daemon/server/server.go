@@ -601,11 +601,12 @@ func Start(opts Options) (*Daemon, error) {
 		},
 	})
 	d.watchAgentWorkers()
-	d.cr.start()
 	d.startLocks()
 	d.scheduleSnoozeWake()
 	d.wireWorkflowHooks()
 	d.startEventHooks()
+	// It reports merged pull requests as events.
+	d.cr.start()
 	d.startResources()
 	d.startRemoteDesktop(workerBin)
 	d.schedules.SetBotChat(func(ctx context.Context, botID, prompt, source string) (string, error) {

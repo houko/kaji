@@ -18,7 +18,7 @@ article.urgent { border-color: var(--warn); }
 .name { overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .sub { font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
 .sub.bad { color: var(--bad); }
-.running { color: var(--ok); } .needs_input, .waiting_reset, .sub.warning { color: var(--warn); } .failed, .sub.severe { color: var(--bad); } .waiting { color: var(--bar); } .idle, .closed, .archived, .unknown, .offline { color: var(--muted); }
+.running { color: var(--ok); } .needs_input, .waiting_reset, .sub.warning { color: var(--warn); } .failed, .sub.severe { color: var(--bad); } .waiting { color: var(--bar); } .done, .closed, .archived, .unknown, .offline { color: var(--muted); }
 .state { font-size: 14px; }
 .problem { color: var(--text); }
 .row > .warning, .row > .severe { font-weight: 600; }
@@ -39,45 +39,55 @@ summary { min-height: 44px; padding: 10px 14px; cursor: pointer; color: var(--mu
 const words = {
   en: {
     title: "Kaji control center", other: "All daemons ›", summary: (n, r) => `${n ? `${n} need${n === 1 ? "s" : ""} you · ` : ""}${r} running`,
-    attention: "Needs you", tasks: "Tasks", quiet: n => `${n} idle`, none: "No sessions", untitled: "Untitled session", eta: v => `due ${v}`, overdue: "overdue", pending: "Start unfinished", stale: "last known",
+    attention: "Needs you", tasks: "Tasks", quiet: n => `${n} done`, waited: v => `waiting for ${v}`, stuck: v => `stuck: no answer for ${v}`, none: "No sessions", untitled: "Untitled session", eta: v => `due ${v}`, overdue: "overdue", pending: "Start unfinished", stale: "last known",
     off: "This daemon is not a control center. To make it one, run “kaji daemon config set control_center.enabled true” on its computer.",
-    states: { running: "Running", needs_input: "Needs an answer", waiting: "Waiting", waiting_reset: "Waiting for its limit", failed: "Failed", idle: "Idle", closed: "Closed", archived: "Archived", unknown: "Unknown" },
+    states: { running: "Running", needs_input: "Needs an answer", waiting: "Waiting", waiting_reset: "Waiting for its limit", failed: "Failed", done: "Done", closed: "Closed", archived: "Archived", unknown: "Unknown" },
     online: "Online", offline: "Offline", last: "last known", fine: "No shortage reported", unreachable: "Kaji cannot reach this computer. Check that it is switched on and has a network, and that its daemon runs.",
     pressure: { warning: v => `Short of ${v}`, severe: v => `Very short of ${v}` }, resource: { cpu: "CPU", memory: "memory", disk: "disk space", other: "resources" },
     relief: { cpu: "Stop a session there, or wait until it drops.", memory: "Stop a session there, or close other programs.", disk: "Free disk space there. “kaji workspace cleanup preview” lists what can go." },
   },
   zh: {
     title: "Kaji 控制中心", other: "所有守护进程 ›", summary: (n, r) => `${n ? `${n} 个需要你 · ` : ""}${r} 个运行中`,
-    attention: "需要你处理", tasks: "任务", quiet: n => `${n} 个空闲`, none: "没有会话", untitled: "未命名会话", eta: v => `预计 ${v} 完成`, overdue: "已逾期", pending: "启动未完成", stale: "最后已知状态",
+    attention: "需要你处理", tasks: "任务", quiet: n => `${n} 个已完成`, waited: v => `已等待 ${v}`, stuck: v => `卡住：${v}无人答复`, none: "没有会话", untitled: "未命名会话", eta: v => `预计 ${v} 完成`, overdue: "已逾期", pending: "启动未完成", stale: "最后已知状态",
     off: "此守护进程不是控制中心。要启用，请在其电脑上运行 “kaji daemon config set control_center.enabled true”。",
-    states: { running: "运行中", needs_input: "等待答复", waiting: "等待中", waiting_reset: "等待额度重置", failed: "失败", idle: "空闲", closed: "已关闭", archived: "已归档", unknown: "未知" },
+    states: { running: "运行中", needs_input: "等待答复", waiting: "等待中", waiting_reset: "等待额度重置", failed: "失败", done: "已完成", closed: "已关闭", archived: "已归档", unknown: "未知" },
     online: "在线", offline: "离线", last: "最后已知", fine: "未报告资源不足", unreachable: "Kaji 无法连接这台电脑。请检查它是否已开机并联网，以及守护进程是否正在运行。",
     pressure: { warning: v => `${v}紧张`, severe: v => `${v}严重不足` }, resource: { cpu: "CPU ", memory: "内存", disk: "磁盘空间", other: "资源" },
     relief: { cpu: "停止其上的一个会话，或等待负载下降。", memory: "停止其上的一个会话，或关闭其他程序。", disk: "请在其上清理磁盘空间。“kaji workspace cleanup preview” 会列出可清理的内容。" },
   },
   ja: {
     title: "Kaji コントロールセンター", other: "すべてのデーモン ›", summary: (n, r) => `${n ? `要対応 ${n} · ` : ""}実行中 ${r}`,
-    attention: "対応が必要", tasks: "タスク", quiet: n => `アイドル ${n}`, none: "セッションなし", untitled: "無題のセッション", eta: v => `期限 ${v}`, overdue: "期限超過", pending: "開始が未完了", stale: "最後に確認した状態",
+    attention: "対応が必要", tasks: "タスク", quiet: n => `完了 ${n}`, waited: v => `${v}待機中`, stuck: v => `停滞: ${v}回答なし`, none: "セッションなし", untitled: "無題のセッション", eta: v => `期限 ${v}`, overdue: "期限超過", pending: "開始が未完了", stale: "最後に確認した状態",
     off: "このデーモンはコントロールセンターではありません。有効にするには、そのコンピュータで「kaji daemon config set control_center.enabled true」を実行してください。",
-    states: { running: "実行中", needs_input: "回答待ち", waiting: "待機中", waiting_reset: "上限のリセット待ち", failed: "失敗", idle: "アイドル", closed: "終了", archived: "アーカイブ済み", unknown: "不明" },
+    states: { running: "実行中", needs_input: "回答待ち", waiting: "待機中", waiting_reset: "上限のリセット待ち", failed: "失敗", done: "完了", closed: "終了", archived: "アーカイブ済み", unknown: "不明" },
     online: "オンライン", offline: "オフライン", last: "最後の状態", fine: "リソース不足の報告なし", unreachable: "Kaji はこのコンピュータに接続できません。電源とネットワーク、デーモンが動いているかを確認してください。",
     pressure: { warning: v => `${v}不足`, severe: v => `深刻な${v}不足` }, resource: { cpu: " CPU ", memory: "メモリ", disk: "ディスク", other: "リソース" },
     relief: { cpu: "そこのセッションを停止するか、負荷が下がるのを待ってください。", memory: "そこのセッションを停止するか、ほかのアプリを終了してください。", disk: "ディスクの空きを増やしてください。「kaji workspace cleanup preview」で削除できるものを確認できます。" },
   },
 };
 const t = start(words);
-const order = ["needs_input", "failed", "running", "waiting", "waiting_reset", "idle", "closed"];
+const order = ["needs_input", "failed", "running", "waiting", "waiting_reset", "done", "closed"];
 const urgent = s => s.state === "needs_input" || s.state === "failed";
-const quiet = s => s.state === "idle" || s.state === "closed";
+const quiet = s => s.state === "done" || s.state === "closed";
 const rank = s => (order.indexOf(s.state) + order.length + 1) % (order.length + 1);
 const join = (...parts) => parts.filter(Boolean).join(" · ");
 const badge = (state, label) => el("span", "state " + state, label);
 const row = (name, mark, sub) => el("div", "row", el("div", "top", el("span", "name", name), mark), sub && el("div", "sub", sub));
 const section = (title, note, body) => el("section", "", el("h2", "", title, note && " ", note), body);
 
+const longest = (a, b) => (b.wait?.ageSeconds || 0) - (a.wait?.ageSeconds || 0);
+function duration(seconds) {
+  const unit = (value, name) => new Intl.NumberFormat(document.documentElement.lang, { style: "unit", unit: name, unitDisplay: "short" }).format(value);
+  const minutes = Math.floor(seconds / 60), hours = Math.floor(minutes / 60);
+  return hours ? unit(hours, "hour") + (minutes % 60 ? " " + unit(minutes % 60, "minute") : "") : unit(minutes, "minute");
+}
+
 function sessionRow(s, host) {
   // What an offline computer last said must not look like what happens now.
-  return row(s.title || t.untitled, badge(s.old ? "unknown" : s.state, t.states[s.state] || s.state), join(host, s.old && t.last, s.task, s.provider, s.model));
+  const wait = s.wait && duration(s.wait.ageSeconds), stuck = wait && s.wait.stuck && !s.old;
+  const r = row(s.title || t.untitled, badge(s.old ? "unknown" : s.state, t.states[s.state] || s.state), join(host, s.old && t.last, s.task, s.provider, s.model, wait && !stuck && t.waited(wait)));
+  if (stuck) r.append(el("div", "sub bad", t.stuck(wait)));
+  return r;
 }
 function taskRow(k) {
   const state = k.pending ? "needs_input" : k.state || "unknown";
@@ -113,8 +123,9 @@ poll("control.json", data => {
   }
   const tasks = data.tasks || [], hosts = data.hosts || [];
   const taskOf = new Map(tasks.filter(k => k.sessionId).map(k => [k.sessionId, k.key]));
-  for (const h of hosts) h.sessions = (h.sessions || []).map(s => ({ ...s, task: taskOf.get(s.id), old: !h.online })).sort((a, b) => rank(a) - rank(b));
-  const waiting = hosts.flatMap(h => h.sessions.filter(urgent).map(s => [s, h.name])).sort((a, b) => rank(a[0]) - rank(b[0]));
+  const waitOf = new Map((data.needsInput || []).map(w => [w.session.id, w]));
+  for (const h of hosts) h.sessions = (h.sessions || []).map(s => ({ ...s, task: taskOf.get(s.id), wait: waitOf.get(s.id), old: !h.online })).sort((a, b) => rank(a) - rank(b) || longest(a, b));
+  const waiting = hosts.flatMap(h => h.sessions.filter(urgent).map(s => [s, h.name])).sort((a, b) => rank(a[0]) - rank(b[0]) || longest(a[0], b[0]));
   const parts = [];
   if (waiting.length) parts.push(section(t.attention, "", el("article", "urgent", ...waiting.map(([s, host]) => sessionRow(s, host)))));
   if (tasks.length) parts.push(section(t.tasks, "", el("article", "", ...tasks.map(taskRow))));

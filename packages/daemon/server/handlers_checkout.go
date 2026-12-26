@@ -292,6 +292,8 @@ func (d *Daemon) autoArchiveIfSafe(cwd string, prURL string) {
 	if pr == nil || strings.ToLower(pr.State) != "merged" || pr.URL != prURL {
 		return
 	}
+	// Once its sessions are archived, nothing polls the pull request any more.
+	d.cr.noteMerged(prURL)
 	if fresh.HeadSHA == "" || pr.HeadSHA == "" || fresh.HeadSHA != pr.HeadSHA {
 		return
 	}

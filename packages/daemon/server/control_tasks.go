@@ -243,7 +243,7 @@ func (c *controlCenter) taskListLocked() []protocol.ControlTask {
 func (c *controlCenter) taskViewLocked(t store.ControlTask, now time.Time) protocol.ControlTask {
 	out := protocol.ControlTask{
 		Key: t.Key, Title: t.Title, ServerID: t.ServerID, HostName: t.HostName, SessionID: t.SessionID,
-		State: t.State, RegisteredAt: t.RegisteredAt, ETA: t.ETA,
+		State: protocol.ControlState(t.State), RegisteredAt: t.RegisteredAt, ETA: t.ETA,
 	}
 	if t.Pending != nil {
 		out.Pending, out.Title, out.ETA = true, cmp.Or(t.Pending.Title, t.Title), cmp.Or(t.Pending.ETA, t.ETA)
