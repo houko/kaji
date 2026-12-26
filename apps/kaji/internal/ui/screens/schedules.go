@@ -391,8 +391,12 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			app.NotifyError(locales.SchedulesRequired(cx))
 			return
 		}
-		// A webhook without an endpoint yet (a new schedule, or one the webhook was just turned on for) only gets its address and one-time secret from this save.
-		newWebhook := sc.Webhook != nil && sc.Webhook.EndpointID == ""
+		// A webhook without an endpoint yet (a new schedule, or one the webhook was just turned on for) only gets its address and one-time secret from this save, and one for another sender may get another secret.
+		newWebhook := sc.Webhook != nil && (sc.Webhook.EndpointID == "" || base.Webhook != nil && base.Webhook.Preset != sc.Webhook.Preset)
+		var senderSecret string
+		if sc.Webhook != nil && protocol.WebhookSenderSecret(sc.Webhook.Preset) {
+			senderSecret = strings.TrimSpace(form.senderSecret.GetUntracked())
+		}
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
@@ -406,8 +410,15 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 				app.Scope.Post(func() { app.NotifyError(err.Error()) })
 				return
 			}
+			var secretErr error
+			if senderSecret != "" && saved.Webhook != nil {
+				secretErr = cl.SetWebhookSecret(ctx, saved.Webhook.EndpointID, senderSecret)
+			}
 			app.Scope.Post(func() {
-				if newWebhook && saved.Webhook != nil {
+				if secretErr != nil {
+					app.NotifyError(secretErr.Error())
+				}
+				if (newWebhook || secretErr != nil) && saved.Webhook != nil {
 					// The dialog stays open on the saved schedule to show them.
 					openEdit(saved)
 					return
@@ -724,7 +735,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			}
 			once := form.preset.Get() == presetOnce
 			if !once {
-				keys = append(keys, form.triggerRowKeys(form.editingID.Get() != "")...)
+				keys = append(keys, form.triggerRowKeys(form.editingID.Get() != "", app.ServerInfo.Get().Features.WebhookLog)...)
 			}
 			if isNewSession() {
 				keys = append(keys, "provider")
@@ -752,7 +763,7 @@ func schedulesTab(cx *core.Scope, app *state.AppState) (actions, body core.Node)
 			return append(keys, "silent", "prompt")
 		}
 		rowOrder := []string{"name", "target", "session", "cadence", "cron", "interval", "at", "timezone",
-			"webhook", "webhookEvents", "webhookMaxRuns", "webhookURL", "webhookSecret", "prURL", "prChange",
+			"webhook", "webhookEvents", "webhookMaxRuns", "webhookURL", "webhookSecret", "webhookSenderSecret", "webhookDeliveries", "prURL", "prChange",
 			"provider", "model", "mode", "thinking", "isolation", "archive", "maxRuns", "timeLimit", "preRun", "preRunTimeout", "silent", "prompt"}
 		rows := make([]core.Node, 0, len(rowOrder)+1)
 		for _, k := range rowOrder {

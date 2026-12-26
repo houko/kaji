@@ -157,6 +157,14 @@ func ScheduleWebhookTriggersVisual(t *testing.T) {
 		t.Fatalf("events row %q", got)
 	}
 
+	// The log shows what became of the delivery, and a test goes the same way without starting a run.
+	app.WaitFor("id:sched-webhook-deliveries >> text:Started", 5*time.Second)
+	app.WaitFor("id:sched-webhook-deliveries >> text:pull_request.opened · acme/widgets #7", 3*time.Second)
+	app.Press("id:sched-webhook-test")
+	app.WaitFor("id:sched-webhook-deliveries >> text:Test passed", 10*time.Second)
+	app.Settle()
+	app.Screenshot("schedule-webhook-deliveries")
+
 	// Turning the webhook off drops its endpoint and closes the dialog; turning it back on for the saved schedule keeps the dialog open on the new endpoint's address and secret.
 	app.Press("id:sched-webhook")
 	app.Press("id:sched-webhook-0")
@@ -181,4 +189,23 @@ func ScheduleWebhookTriggersVisual(t *testing.T) {
 	if got := app.Find("id:sched-webhook-url").Text; got == url || !strings.HasPrefix(got, "http://"+d.Addr()+protocol.WebhookPathPrefix) {
 		t.Fatalf("re-enabled webhook URL %q (old %q)", got, url)
 	}
+
+	// Stripe makes the secret itself: it is pasted into the dialog and stored with the schedule, and no test can be signed before.
+	fixture.ExpireToasts(app)
+	app.Press("id:sched-webhook")
+	app.Press("id:sched-webhook-3")
+	app.WaitForGone("id:sched-webhook-secret-btn", 3*time.Second)
+	app.WaitFor("text:From Stripe's settings", 3*time.Second)
+	app.Type("id:sched-webhook-sender-secret", "whsec_example")
+	app.Press("id:sched-create-submit")
+	ctx, cancel = context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	app.WaitUntil(10*time.Second, func() bool {
+		hooks, err := cl.ScheduleHooks(ctx)
+		return err == nil && len(hooks) == 1 && hooks[0].Preset == protocol.WebhookPresetStripe && hooks[0].SecretRevealed
+	})
+	app.WaitFor("text:None in the last week", 5*time.Second)
+	fixture.ExpireToasts(app)
+	app.Press("id:sched-webhook-test")
+	app.WaitFor("id:sched-webhook-deliveries >> text:Test passed", 10*time.Second)
 }
