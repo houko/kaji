@@ -89,7 +89,7 @@ func (m *Manager) AddHost(h protocol.ConnectedHost) (protocol.ConnectedHost, err
 		h.ID = "host-" + uuid.NewString()[:8]
 	}
 	if strings.TrimSpace(h.Name) == "" {
-		h.Name = anytls.Redact(h.URL)
+		h.Name = protocol.URLWithoutPassword(anytls.Redact(h.URL))
 	}
 	if h.Status == "" {
 		h.Status = "unknown"
