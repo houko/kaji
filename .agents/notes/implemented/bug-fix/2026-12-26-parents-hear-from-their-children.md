@@ -11,6 +11,7 @@ A session that started others lives from the messages about them, and three of t
 - The source of a permission notice carries `RequestID`. `clearPendingPermission` ends the request first and then takes the notice off every queue; `notifyFinishPermission` queues the notice first and then checks that the request is still pending. One of the two always takes it back. A notice whose text was edited loses the ID and stays. A daemon that starts drops all queued permission notices, because a turn that goes on asks again.
 - `reportCutChildren` runs at the end of `ResumeRecoveredSessions` and ends the subscriptions of cut children as errored. It recognizes them by the `daemon_exit` row at the end of the transcript, which is [written only for turns that nothing continues](../feature/2026-12-25-cut-turns-end-with-a-line.md).
 - A child whose worker outlived the daemon without the turn is reported once the worker's past events are applied (`reattached`), since they can still start another turn.
+- The worker of a swarm is left to `restoreWorker`, which lets it go on or, when its retries are used up, reports it.
 - A parent whose own turn was cut by the same end is not started. The messages wait in its queue.
 - `raisesAttention` looks at the direct parent only. When that one is gone, archived or closed, the child asks the user itself.
 

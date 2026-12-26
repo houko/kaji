@@ -388,6 +388,43 @@ func TestCutParentIsNotStartedByItsCutChildren(t *testing.T) {
 	}
 }
 
+// The swarm settles its own workers, so the parent hears of each once, and one that was cut too is not started by it either.
+func TestCutSwarmWorkerIsReportedOnce(t *testing.T) {
+	for _, leadCut := range []bool{false, true} {
+		t.Run(fmt.Sprintf("lead cut: %v", leadCut), func(t *testing.T) {
+			old, sp, st := newOrchestrationManager(t)
+			lead := createChild(t, old, "", "Lead")
+			w := createChild(t, old, lead.ID, "Alpha")
+			openSwarm(t, old, lead.ID, map[string]SwarmWorker{w.ID: {Branch: "kaji/a"}}, w.ID)
+			// Its retries are used up.
+			old.editSwarmTask(old.FinishSubscriptions(lead.ID)[0].ID, func(s *store.FinishSubscription) bool { s.Retries = protocol.DefaultSwarmRetries; return true })
+			sp.gate(w.ID)
+			deliver(t, old, w.ID, "do a")
+			waitStarted(t, sp, w.ID)
+			before := 0
+			if leadCut {
+				startLead(t, old, sp, lead.ID)
+				before = 1
+			}
+			mgr := crash(t, st, sp, nil)
+			mgr.ResumeRecoveredSessions("")
+			waitFor(t, "the end of the subscription", func() bool { return len(mgr.FinishSubscriptions(lead.ID)) == 0 })
+			if leadCut {
+				waitFor(t, "the message", func() bool { return queueText(mgr, lead.ID) != "" })
+				if q := queueText(mgr, lead.ID); strings.Count(q, "(Alpha)") != 1 || len(sp.requestsFor(lead.ID)) != before {
+					t.Fatalf("%d turns, queue: %s", len(sp.requestsFor(lead.ID)), q)
+				}
+				return
+			}
+			waitFor(t, "the turn about it", func() bool { return len(sp.requestsFor(lead.ID)) == 1 })
+			waitSettled(t, mgr, lead.ID)
+			if reqs := sp.requestsFor(lead.ID); len(reqs) != 1 || strings.Count(reqs[0].Prompt, "(Alpha)") != 1 {
+				t.Fatalf("%d turns, the first about %s", len(reqs), reqs[0].Prompt)
+			}
+		})
+	}
+}
+
 // A request ends with the daemon that asked it; a turn that goes on asks again.
 func TestRestartTakesPermissionNoticesBack(t *testing.T) {
 	old, sp, st := newOrchestrationManager(t)

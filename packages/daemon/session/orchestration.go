@@ -1100,7 +1100,7 @@ func (m *Manager) reportCutChildren() {
 	m.orch.mu.RLock()
 	subs := make([]store.FinishSubscription, 0, len(m.orch.subs))
 	for _, sub := range m.orch.subs {
-		if !sub.Done && sub.Remote == nil && sub.Queued == nil {
+		if !sub.Done {
 			subs = append(subs, sub)
 		}
 	}
@@ -1123,8 +1123,11 @@ func (m *Manager) reportCutChild(sessionID string) {
 	}
 }
 
-// reportCut ends a subscription whose child was cut off. The caller holds orch.cutMu.
+// reportCut ends a subscription whose child was cut off. A child on another host is none of these, and restoreWorker settles the workers of a swarm. The caller holds orch.cutMu.
 func (m *Manager) reportCut(sub store.FinishSubscription) {
+	if sub.Remote != nil || sub.Queued != nil || sub.Task != nil {
+		return
+	}
 	cut, now := m.cutByExit(sub.ChildSessionID)
 	child, _ := m.Get(sub.ChildSessionID)
 	// Messages behind a turn that an earlier daemon settled may be held for a restart and start any moment.
