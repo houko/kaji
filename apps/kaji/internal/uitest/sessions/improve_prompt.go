@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	hastyPrompt    = "same for checkout pls, but declined card is not a failure, dont retry that, and @checkout/retry_test.go needs cases for both, max 3 not 5"
+	hastyPrompt    = "same for checkout pls, but declined card is not a failure, no retry for that, and @checkout/retry_test.go needs cases for both, max 3 not 5"
 	improvedPrompt = "Add the same retry to the checkout, with these differences:\n- Retry at most 3 times instead of 5.\n- Do not retry a declined card; it is not a failure.\n\nAdd cases for both to @checkout/retry_test.go."
 )
 
