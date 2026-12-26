@@ -8765,6 +8765,8 @@ phThreadTokensOf:
   message: "入力 {input}、出力 {output}"
 phThreadCost:
   message: "費用"
+phThreadYourMessages:
+  message: "自分のメッセージ"
 phThreadDetails:
   message: "詳細"
 phThreadSendNow:

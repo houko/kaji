@@ -6,6 +6,7 @@ Agents you manage are now called sessions.
 
 - Cloud nodes at AWS and Google Cloud come with Claude Code, Codex, Antigravity and the tools of the project's language, signed in through EveryAPI with a token that belongs to the node alone and ends with it.
 - On Linux, a connection to Kaji on the same computer no longer slows to a crawl now and then while a long chat loads.
+- Scroll up in a long conversation on a phone and a new button lists your own messages, each of which leads back to its turn.
 - In the remote desktop on a phone, two fingers that slide side by side scroll what is under them, also while the picture is zoomed in.
 - The remote desktop can stay sharp on a slow connection: with the new switch at the top right, the other computer sends fewer pictures instead of blurry ones.
 - While you control a Mac from another device, the new switch at the top right darkens the Mac's own screens so nobody in front of it can watch; holding Esc there brings them back.
