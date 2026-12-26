@@ -92,6 +92,39 @@ func TestRequestCardAlwaysAsks(t *testing.T) {
 	}
 }
 
+// TestRequestCardAlwaysNamesTheCommand covers a request that says what its command does, which can be allowed without allowing the whole tool.
+func TestRequestCardAlwaysNamesTheCommand(t *testing.T) {
+	ask := func(tool string, rules ...protocol.PermissionRule) state.ControlRequest {
+		req := askToRun("go test ./...")
+		req.Card.Permission.ToolName, req.Card.Permission.AlwaysRules = tool, rules
+		return req
+	}
+	for name, c := range map[string]struct {
+		req    state.ControlRequest
+		always string
+		tool   bool
+	}{
+		"command":              {ask("Bash", protocol.PermissionRule{Tool: "Bash", Command: "go test"}), "Always allow go test", true},
+		"exact":                {ask("Bash", protocol.PermissionRule{Tool: "Bash", Command: "go test ./...", Exact: true}), "Always allow this command", true},
+		"command as the tool":  {ask("go test ./...", protocol.PermissionRule{Command: "go test"}), "Always allow go test", false},
+		"nothing but the tool": {ask("Bash"), "Always allow Bash", false},
+	} {
+		app, _ := startCard(t, InThread, c.req)
+		app.Advance(state.CardGuard)
+		if got := app.Find("id:request-always").Props.Label; got != c.always {
+			t.Errorf("%s: always allow is labelled %q", name, got)
+		}
+		if got := app.Exists("id:request-always-tool"); got != c.tool {
+			t.Errorf("%s: the whole tool is offered = %v", name, got)
+		}
+		app.Press("id:request-always")
+		app.Advance(time.Second)
+		if !app.Exists("id:request-always-yes") || app.Exists("id:request-always-tool-yes") {
+			t.Errorf("%s: allowing for good was not confirmed", name)
+		}
+	}
+}
+
 func TestRequestCardQuestions(t *testing.T) {
 	ask := func(items ...protocol.SessionQuestionItem) state.ControlRequest {
 		return state.ControlRequest{Key: "question:q1", Kind: state.ControlQuestion, Card: state.SlotCard{Kind: state.SlotQuestion, Question: protocol.SessionQuestionRequest{ID: "q1", Questions: items}}}

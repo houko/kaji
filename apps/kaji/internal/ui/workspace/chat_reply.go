@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/chatview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/theme"
@@ -94,6 +95,7 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 						OnTextSelection: selection.Set,
 						Plugins:         rich.Plugins(),
 						OnLinkPress:     func(e textview.LinkPressEvent) { openReplyLink(cx, app, e.URL) },
+						LinkMenu:        referenceLinkMenu(cx, app, func(url string) chatview.Link { return chatview.ClassifyLink(url, workspaceRoot(app)) }),
 						RenderImage:     func(cx *core.Scope, img textview.Image) core.Node { return replyImage(cx, app, img) },
 						Extensions:      []textview.Extension{redactedExtension},
 						RenderCustom:    redactedChip,
@@ -113,13 +115,14 @@ func replyNode(cx *core.Scope, app *state.AppState, sessionID func() string, ite
 							core.Each(fileLinks.Get, func(p string) string { return p },
 								func(cx *core.Scope, item func() string, _ func() int) core.Node {
 									path := item()
-									return motion.Action{
+									return referenceMenu(cx, app, func() chatview.Link { return chatview.FileReference(path, workspaceRoot(app)) }, motion.Action{
+										TestID:  "reply-file-" + path,
 										Text:    path,
 										Icon:    lucide.FileCode,
 										Variant: ui.ButtonOutline,
 										Size:    ui.SizeSmall,
 										OnPress: func() { app.OpenFileLink(path) },
-									}
+									})
 								}),
 						},
 					}

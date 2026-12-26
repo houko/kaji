@@ -122,6 +122,34 @@ paneScripts:
   message: スクリプト
 paneRepository:
   message: "リポジトリ"
+paneDeploy:
+  message: "デプロイ"
+deployUnavailable:
+  message: "このワークスペースではデプロイできません"
+deployLoading:
+  message: "デプロイ先を読み込み中"
+deployFileFailed:
+  message: "デプロイ先を読み込めませんでした"
+deployChooseTarget:
+  message: "{app} のデプロイ先を選択"
+deployChangeTarget:
+  message: "別のデプロイ先を選択"
+deployEmptyTitle:
+  message: "{file} にデプロイ先を書きます"
+deployEmptyDetail:
+  message: "実行するコンテナイメージと、Kubernetes、Fly.io、Railway、または Docker を入れた自分のサーバーを指定します。パスワードはシークレットに保存します。"
+deployConfigure:
+  message: "セッションに書いてもらう"
+deployCopyExample:
+  message: "例をコピー"
+deployApplied:
+  message: "変更を適用しました"
+deployNotApplied:
+  message: "変更を完了できませんでした"
+deployNotStopped:
+  message: "デプロイがまだ続いている可能性があります"
+deployNotStoppedDetail:
+  message: "Kaji のデーモンから停止の確認が取れませんでした。再度デプロイする前に稼働状況を確認してください。"
 repositoryUnavailable:
   message: "このワークスペースにはリポジトリビューがありません"
 repositorySessionTitle:
@@ -384,6 +412,10 @@ sessionTurnStalled:
   message: "{minutes} 分間進捗がないため、このターンを停止しました"
 sessionTurnStalledTools:
   message: "実行中だったツール：{tools}"
+sessionTurnRepeated:
+  message: "同じ呼び出しを繰り返していたため、このターンを停止しました"
+sessionTurnRepeatedCall:
+  message: "{tool} が同じ入力と結果で {calls} 回続けて実行されました"
 turnRetrySeconds:
   message: "モデルに接続できませんでした。{seconds} 秒後に再試行します（{attempt}/{limit} 回目）"
 turnRetryMinutes:
@@ -3199,6 +3231,12 @@ subagentDetachTitle:
   message: "サブエージェントを切り離しますか？"
 subagentDetachMessage:
   message: "{title} はこの一覧から外れ、独立したセッションとして続行します。"
+sessionFolder:
+  message: "このセッションは {folder} で作業しています"
+sessionFolderGo:
+  message: "ワークスペースへ移動"
+sessionFolderOpen:
+  message: "ワークスペースとして開く"
 subagentParent:
   message: "親セッション"
 subagentStatusRunning:
@@ -3706,7 +3744,7 @@ metadataPRBodyPlaceholder:
 metadataTitle:
   message: "メタデータ生成"
 metadataDescription:
-  message: "ワークスペースのタイトル、ブランチ名、コミットメッセージ、プルリクエストの下書きに使うモデルと指示"
+  message: "ワークスペースのタイトル、ブランチ名、コミットメッセージ、プルリクエストの下書き、要約に使うモデルと指示"
 metadataSelection:
   message: "モデルの選択"
 metadataAutomatic:
@@ -3723,6 +3761,12 @@ metadataModelHint:
   message: "このモデルだけを使います。失敗しても Kaji は他のモデルを試しません"
 metadataModelPlaceholder:
   message: "モデルを選択"
+metadataRecaps:
+  message: "戻ったときの要約"
+metadataRecapsHint:
+  message: "5分以上動きのなかったセッションを開くと、現在の状況を1〜2文で示します"
+sessionRecap:
+  message: "要約"
 metadataInstructions:
   message: "指示"
 metadataInstructionsHint:
@@ -3743,6 +3787,14 @@ autoReviewModelInherit:
   message: "自動"
 autoReviewSaveError:
   message: "自動レビューの設定を更新できません"
+backupModelsTitle:
+  message: "予備のモデル"
+backupModelsHint:
+  message: "利用枠の使い切り、ログインの拒否、長引く障害などでモデルが止まると、ここで最初に使えるモデルがそのターンを続けます。別のエージェントのモデルにはチャット履歴が渡されます。"
+backupModelsAdd:
+  message: "モデルを追加"
+modelHandover:
+  message: "{from} が止まったため、{to} が続けます。"
 settingsLimitsTitle:
   message: 上限
 settingsLimitsFooter:
@@ -4112,7 +4164,7 @@ daemonManageBuiltInDetail:
 daemonQuitGuard:
   message: "セッション実行中は終了を確認"
 daemonQuitGuardDetail:
-  message: "実行中のセッションが止まる場合は 2 回で終了"
+  message: "実行中のセッションやデプロイが止まる場合は 2 回で終了"
 daemonKeepAwake:
   message: "コンピュータをスリープさせない"
 daemonKeepAwakeOff:
@@ -4145,6 +4197,8 @@ daemonBusyOAuthFlows:
   message: "OAuth 認証 {count} 件"
 daemonBusyGitCommands:
   message: "Git コマンド {count} 件"
+daemonBusyDeploys:
+  message: "デプロイ {count} 件"
 daemonBusySeparator:
   message: "、"
 daemonBusyScheduleItem:
@@ -4195,6 +4249,8 @@ daemonUpdateConfirmStops:
   message: "今すぐ再起動すると次の作業が止まります:"
 quitGuardSessionsRunning:
   message: "{count} 個のセッションが実行中"
+quitGuardDeploysRunning:
+  message: "デプロイ {count} 件が実行中"
 quitGuardPressAgain:
   message: "もう一度 {key} を押すと終了します"
 quitGuardKeepDaemon:
@@ -4657,6 +4713,10 @@ composerAttachmentTooLarge:
   message: "{name} は {limit} を超えています"
 composerAttachmentUploading:
   message: 添付をアップロード中です。完了してからもう一度送信してください
+composerAttachmentMissing:
+  message: "{name} は添付されていません。再試行するか、削除してください。"
+composerAttachmentRetry:
+  message: "再試行"
 composerAttachmentFailed:
   message: "{name} を添付できませんでした: {error}"
 composerStash:
@@ -5864,6 +5924,8 @@ chatTurnCost:
   message: "費用: {cost}"
 chatJumpToLatest:
   message: 最新へ移動
+chatUnreadLine:
+  message: ここから未読
 messageCopied:
   message: "メッセージをコピーしました"
 messageEdit:
@@ -7957,6 +8019,12 @@ phoneAlwaysAllowAsk:
   message: "{tool} を常に許可しますか？"
 phoneAlwaysAllowScope:
   message: "このセッションは今後、内容にかかわらず {tool} を使う前に確認しません。"
+phoneAlwaysAllowCommandScope:
+  message: "このセッションは今後、引数が違っても {command} を実行する前に確認しません。"
+phoneAlwaysAllowExactAsk:
+  message: "このコマンドを常に許可しますか？"
+phoneAlwaysAllowExactScope:
+  message: "このセッションは今後、このコマンドとまったく同じものを実行する前に確認しません。ほかのコマンドは引き続き確認します。"
 phoneAlwaysAllowed:
   message: "常に許可しました"
 phoneApproved:
@@ -8573,3 +8641,85 @@ laterWithdraw:
   message: "予約した送信を取り消す"
 laterNotSent:
   message: "送信できませんでした: {error}"
+referenceCopy:
+  message: "参照としてコピー"
+# The deploy panel ships without Japanese.
+github.com/nsgo-dev/nsgo-deployer/deployview/locales:
+  absent: "未デプロイ"
+  updating: "更新中"
+  running: "稼働中"
+  idle: "停止中"
+  failing: "異常"
+  ready: "{ready}/{wanted} 準備完了"
+  image: "イメージ"
+  release: "リリース"
+  address: "アドレス"
+  problems: "問題"
+  loading: "読み込み中…"
+  refresh: "更新"
+  more: "その他の操作"
+  reviewChanges: "変更を確認"
+  rollBack: "ロールバック"
+  rollBackLast: "最後に正常だったリリースへ戻す"
+  destroy: "削除"
+  destroyMenu: "削除…"
+  tryAgain: "再試行"
+  cancel: "キャンセル"
+  close: "閉じる"
+  releases: "リリース"
+  logs: "ログ"
+  sections: "リリースまたはログ"
+  noReleases: "リリースはまだありません"
+  current: "現在"
+  healthy: "正常"
+  unverified: "未確認"
+  lastHealthy: "最後に正常"
+  releaseTime: "{time, date, medium} {time, time, short}"
+  planning: "変更内容を調べています…"
+  planDeploy: "{app} をデプロイ"
+  planRollback: "{app} を {release} に戻す"
+  planDestroy: "{app} を削除"
+  planFailed: "計画を作成できませんでした"
+  changeCount: "{count} 件の変更"
+  upToDate: "最新の状態です"
+  waitHealthy: "正常になるまで待つ"
+  neverHealthy: "このリリースが正常に動いた記録はありません。"
+  warnings: "注意"
+  create: "作成"
+  update: "更新"
+  delete: "削除"
+  removed: "削除済み"
+  drift: "外部で変更"
+  showNative: "{resource} の元のオブジェクトを表示"
+  copy: "コピー"
+  apply: "{count} 件の変更を適用"
+  typeName: "確認のため {app} と入力"
+  stopWaiting: "停止"
+  stopping: "停止中…"
+  applying: "適用中"
+  waiting: "正常になるのを待っています"
+  done: "完了"
+  notDone: "未完了"
+  deployed: "デプロイ済み、正常に稼働中"
+  rolledBack: "ロールバック済み、正常に稼働中"
+  destroyed: "削除しました"
+  stopped: "停止しました"
+  stoppedDetail: "適用済みの変更は残り、プラットフォーム側で展開が続くことがあります。もう一度計画すると続きを完了できます。"
+  stale: "計画の作成後に実際の状態が変わりました"
+  staleDetail: "これ以上の変更は行っていません。もう一度計画すると現在の差分を確認できます。"
+  unhealthy: "新しいリリースが正常になりませんでした"
+  applyFailed: "完了できませんでした"
+  planAgain: "もう一度計画"
+  follow: "追跡"
+  since: "期間"
+  since15m: "過去 15 分"
+  since1h: "過去 1 時間"
+  since24h: "過去 24 時間"
+  sinceAll: "すべて"
+  noLogs: "ログはありません"
+  waitingForLogs: "ログを待っています"
+  logsFailed: "ログの受信が途切れました"
+  reload: "再読み込み"
+  copyLogs: "すべての行をコピー"
+  statusFailed: "稼働状況を読み取れませんでした"
+  releasesFailed: "リリースを読み取れませんでした"

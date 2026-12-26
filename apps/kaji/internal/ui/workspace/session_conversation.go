@@ -36,6 +36,8 @@ type sessionConversation struct {
 	expandedTurns *core.Signal[map[string]bool]
 	// held names the turns that stay unfolded once they end, as the reader left the end of the transcript.
 	held *core.Signal[heldTurns]
+	// reading is where the unread part begins.
+	reading *readingPlace
 	// rowRefs locate rendered rows so jumping to a prompt can reveal one; promptRefs are the user messages on screen, by sequence, for the outline rail to scroll to.
 	rowRefs    map[int64]*core.Ref
 	promptRefs map[int64]*core.Ref
@@ -134,6 +136,7 @@ func newSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		}
 		c.held.Set(held)
 	})
+	c.reading = newReadingPlace(cx, c)
 	var prevPrompts []protocol.TimelineRow
 	c.Prompts = core.NewMemoFunc(cx, func() []protocol.TimelineRow {
 		rows := c.Timeline.Get()
@@ -484,7 +487,7 @@ func (c *sessionConversation) entryNode(cx *core.Scope, item func() chatview.Ent
 			Else: func(cx *core.Scope) core.Node { return row },
 		}
 	}
-	return core.View{Ref: ref, Children: []core.Node{node}}
+	return core.View{Ref: ref, Children: []core.Node{c.reading.lineAbove(cx, func() string { return item().Key }), node}}
 }
 
 // sessionQueueDrawer shows pending messages and lets the user reorder them without interrupting the active turn.
@@ -562,17 +565,32 @@ func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onMa
 	if protocol.IsContextAttachment(att) {
 		icon, label, testID = contextAttachmentIcon(att), state.ContextAttachmentLabel(att), "composer-context-attachment-"+att.Type
 	}
-	name := core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }}
-	face := []core.Node{theme.Icon(icon, 11, colors.Muted), name}
 	if IsPicture(att) && cx.Env().CanRenderDrawings() {
-		face = []core.Node{motion.Button{
+		name := core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }}
+		face := motion.Button{
 			TestID:    "composer-picture",
 			LabelFunc: func() string { return locales.MarkupTitle(cx) + ": " + label },
 			OnPress:   func(core.PressEvent) { onMarkUp() },
 			Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
 			Children:  []core.Node{theme.Icon(lucide.Image, 11, colors.Muted), name},
-		}}
+		}
+		return composerChipFrame(cx, testID, onRemove, face)
 	}
+	return composerChip(cx, testID, icon, colors.Muted, label, onRemove)
+}
+
+// composerChip is a removable chip over a prompt editor, with actions before the button that removes it.
+func composerChip(cx *core.Scope, testID string, icon func() *core.SVG, tint func() core.Color, label string, onRemove func(), actions ...core.Node) core.Node {
+	colors := ui.ColorsOf(cx)
+	return composerChipFrame(cx, testID, onRemove,
+		theme.Icon(icon, 11, tint),
+		core.Text{Content: label, MaxLines: 1, Style: core.Style{FontSize: 11.5, MaxWidth: core.Pt(260)}, StyleFunc: func() core.Style { return core.Style{Color: colors.Text()} }},
+		core.Group(actions),
+	)
+}
+
+func composerChipFrame(cx *core.Scope, testID string, onRemove func(), body ...core.Node) core.Node {
+	colors := ui.ColorsOf(cx)
 	return core.View{
 		TestID: testID,
 		Style: core.Style{
@@ -586,7 +604,7 @@ func ComposerAttachmentChip(cx *core.Scope, att protocol.SessionAttachment, onMa
 		StyleFunc: func() core.Style {
 			return core.Style{Background: colors.Inset(), BorderColor: colors.Border()}
 		},
-		Children: append(face, motion.IconButton{
+		Children: append(body, motion.IconButton{
 			Icon:      lucide.X,
 			Size:      16,
 			LabelFunc: func() string { return locales.ComposerRemoveAttachment(cx) },
@@ -610,11 +628,23 @@ func focusJoinedDraft(cx *core.Scope, app *state.AppState, pane string, editor *
 	})
 }
 
-// uploadChips are the files still on their way into a draft.
+// uploadChips are the files that have not arrived in a draft: on their way, or failed with a button that tries again.
 func uploadChips(app *state.AppState, uploads func() []state.ComposerUpload) core.Node {
 	return core.Each(uploads, func(u state.ComposerUpload) string { return u.ID }, func(cx *core.Scope, item func() state.ComposerUpload, _ func() int) core.Node {
 		up := core.Untracked(cx, item)
-		return ComposerAttachmentChip(cx, protocol.SessionAttachment{Name: up.Name + "…"}, nil, func() { app.Chat.CancelUpload(up.ID) })
+		remove := func() { app.Chat.CancelUpload(up.ID) }
+		return core.Show{When: func() bool { return item().Error != "" }, Then: func(cx *core.Scope) core.Node {
+			return composerChip(cx, "composer-upload-failed", lucide.TriangleAlert, ui.ColorsOf(cx).Danger, up.Name, remove, motion.IconButton{
+				TestID:    "composer-upload-retry",
+				Icon:      lucide.RotateCcw,
+				Size:      16,
+				LabelFunc: func() string { return locales.ComposerAttachmentRetry(cx) },
+				Tooltip:   func() string { return locales.ComposerAttachmentRetry(cx) + ": " + item().Error },
+				OnPress:   func() { app.Chat.RetryUpload(up.ID) },
+			})
+		}, Else: func(cx *core.Scope) core.Node {
+			return composerChip(cx, "composer-upload", lucide.Paperclip, ui.ColorsOf(cx).Muted, up.Name+"…", remove)
+		}}
 	})
 }
 

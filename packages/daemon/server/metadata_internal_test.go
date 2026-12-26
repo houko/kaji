@@ -46,6 +46,8 @@ func (metadataFakeProvider) RunTurn(_ context.Context, req providers.TurnRequest
 		reply = `{"title":"Add greeting helper","branch":"feat/greeting-helper"}`
 	case strings.Contains(req.Prompt, "Return JSON only with a single field 'title'."):
 		reply = `{"title":"Greeting helper for the demo app."}`
+	case strings.Contains(req.Prompt, "Return JSON only with a single field 'recap'."):
+		reply = `{"recap":"I added the greeting\n and the farewell."}`
 	}
 	sink.OnAssistantDelta(reply)
 	return providers.TurnResult{LastText: reply}, nil

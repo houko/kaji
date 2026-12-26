@@ -124,6 +124,7 @@ func equalTimelineItem(a, b protocol.TimelineItem) bool {
 		slices.Equal(a.Todos, b.Todos) &&
 		a.ErrorCode == b.ErrorCode &&
 		equalTurnStallPtr(a.Stall, b.Stall) &&
+		equalPtr(a.Repeat, b.Repeat) &&
 		equalPtr(a.Limit, b.Limit) &&
 		equalPtr(a.Retry, b.Retry) &&
 		a.Severity == b.Severity &&
@@ -400,6 +401,7 @@ func equalSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		equalSessionLimitsPtr(a.Limits, b.Limits) &&
 		a.LastUserText == b.LastUserText &&
 		a.LastAssistantText == b.LastAssistantText &&
+		equalPtr(a.Recap, b.Recap) &&
 		a.SideChatOf == b.SideChatOf &&
 		equalMoveProposalPtr(a.MoveProposal, b.MoveProposal) &&
 		slices.Equal(a.RuleProposals, b.RuleProposals) &&

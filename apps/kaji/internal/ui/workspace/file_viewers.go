@@ -284,6 +284,9 @@ func editorSurface(cx *core.Scope, app *state.AppState, quotes bool) core.Node {
 		t, _ := app.ActiveOpenFileTab()
 		return t.Path
 	}
+	documentLink := func(url string) chatview.Link {
+		return chatview.ClassifyDocumentLink(url, activePath(), workspaceRoot(app))
+	}
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		switch view.Get() {
 		case viewModel:
@@ -316,13 +319,8 @@ func editorSurface(cx *core.Scope, app *state.AppState, quotes bool) core.Node {
 								MarkdownFunc:    activeContent,
 								Selectable:      true,
 								OnTextSelection: selected,
-								OnLinkPress: func(e textview.LinkPressEvent) {
-									root := ""
-									if ws := app.SelectedWorkspace(); ws != nil {
-										root = ws.Cwd
-									}
-									openLink(cx, app, chatview.ClassifyDocumentLink(e.URL, activePath(), root))
-								},
+								OnLinkPress:     func(e textview.LinkPressEvent) { openLink(cx, app, documentLink(e.URL)) },
+								LinkMenu:        referenceLinkMenu(cx, app, documentLink),
 								RenderImage: func(cx *core.Scope, img textview.Image) core.Node {
 									return documentImage(cx, app, core.Untracked(cx, activePath), img)
 								},

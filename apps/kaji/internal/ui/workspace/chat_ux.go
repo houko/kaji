@@ -277,11 +277,14 @@ func plainDocument(text string) textview.Document {
 
 // openReplyLink opens a link pressed in an assistant reply: a file in the editor, a URL outside the app (Paseo assistant-file-links).
 func openReplyLink(cx *core.Scope, app *state.AppState, url string) {
-	root := ""
+	openLink(cx, app, chatview.ClassifyLink(url, workspaceRoot(app)))
+}
+
+func workspaceRoot(app *state.AppState) string {
 	if ws := app.SelectedWorkspace(); ws != nil {
-		root = ws.Cwd
+		return ws.Cwd
 	}
-	openLink(cx, app, chatview.ClassifyLink(url, root))
+	return ""
 }
 
 func openLink(cx *core.Scope, app *state.AppState, l chatview.Link) {
@@ -289,7 +292,7 @@ func openLink(cx *core.Scope, app *state.AppState, l chatview.Link) {
 	case chatview.LinkExternal:
 		cx.OpenURL(l.URL, nil)
 	case chatview.LinkFile:
-		app.OpenFileLink(l.Path)
+		app.OpenFileReference(l)
 	}
 }
 

@@ -77,6 +77,24 @@ providers:
 
 To open it on a phone, run `kaji demo --lan` and scan the QR code with Kaji in the same local network. The code pairs one device. The connection is not encrypted, so use it only in a network you trust.
 
+### Cloud nodes
+
+Kaji can create virtual machines in your own account at AWS, Google Cloud, Azure, Alibaba Cloud, Tencent Cloud or Volcengine. Each one runs a Kaji daemon and joins the connected hosts, so placement can put work on it. After 30 minutes without work, the daemon that created it destroys it.
+
+```sh
+kaji cloud login aws                       # the daemon stores the credentials encrypted and never returns them
+kaji cloud create aws --repo git@github.com:acme/app.git --setup setup.sh --idle 45m
+kaji cloud list                            # providers, nodes, prices and what each node is doing
+kaji cloud destroy <node>
+```
+
+- Nothing is created before you accept its hourly price. `create` shows it and asks. In a script, pass `--max-hourly "0.20 USD"`, or use `kaji cloud quote` and `kaji cloud approve`. Disk and traffic can cost extra, and Volcengine does not tell its price.
+- A new node has no agent CLIs, sign-ins or projects, and it gets work only once it has what the work needs. `--setup` runs your shell script on the node first, and `--repo` clones a repository there.
+- A node stays while it runs a session, script or terminal, has an active schedule, or holds changes, commits or stashes that exist nowhere else. Its session history is destroyed with it.
+- **Only a running daemon destroys its idle nodes.** While it is off, or cannot reach a node, the machine goes on costing money. `--idle never` turns the automatic destruction off.
+- SSH on the node is open to the internet and accepts only the daemon's key. Alibaba Cloud, Tencent Cloud and Volcengine use a security group of yours (`--security-group`), which has to allow port 22 from the daemon. Alibaba Cloud and Volcengine also need a `--subnet`.
+- Use credentials that may only manage virtual machines. Temporary AWS credentials are not supported.
+
 ### Event webhook
 
 Instead of polling `kaji ls`, a script or service that manages sessions can have the daemon tell it what happens. Set a URL, and the daemon posts each event there as JSON:
@@ -182,6 +200,47 @@ kaji daemon config set auto_update.interval_minutes 60
 ```
 
 Only official releases update themselves: not a build of your own, the Docker image, a daemon pinned with `kaji daemon swap`, or a daemon on Windows. Public tunnel addresses of scripts close when the daemon changes. The balancer itself is updated the next time the service starts.
+
+#### Rolling out merges without CI
+
+If you develop Kaji, `kaji rollout` brings every merge to your computers without waiting for CI or a release:
+
+```sh
+kaji rollout watch --repo ~/src/kaji   # roll out what is merged from now on, until you stop it
+kaji rollout now --repo ~/src/kaji     # roll out the newest commit once, also when it failed before
+kaji rollout status                    # the last rollout and what each host runs
+```
+
+`watch` looks at `main` of the remote `origin` every 30 seconds; the checkout itself is not touched. It needs git, Go and the local daemon, and for each new commit it does this:
+
+1. It waits until nothing was merged for two minutes, at most ten minutes, and takes the newest commit (`--quiet-period`, `--max-wait`).
+2. It builds the `kaji` command for all platforms and starts the one for this computer in an empty home. A commit that does not build or start reaches no host.
+3. When you chose a target (see below), it uploads the build. An upload that fails is tried again every minute, and no host is touched before it worked.
+4. It gives the build to the local daemon and then to one host after the other that you added over SSH. The load balancer there rolls it in as described above. The next host follows when the new daemon stayed healthy for 30 seconds (`--soak`).
+5. When a daemon does not start, crashes or stops answering, its host goes back to the previous version, and the rollout stops. The remaining hosts keep what they have until the next merge or `kaji rollout now`. A host that already has the build keeps it.
+
+A host that is busy or out of reach is tried again every minute. Hosts that were not added over SSH, run Windows, are managed by the desktop app or are pinned with `kaji daemon swap` (unless you pass `--replace-pinned`) are left alone; `kaji rollout status` says why. Desktop apps are not built.
+
+By default each host receives the build over its SSH connection. To upload it once and let the hosts download it, choose a target. `--target ssh`, `r2` or `github` overrides the setting for one command:
+
+```sh
+# A Cloudflare R2 bucket. It can stay private.
+kaji daemon config set rollout.target r2
+kaji daemon config set rollout.r2.endpoint "https://$ACCOUNT_ID.r2.cloudflarestorage.com"
+kaji daemon config set rollout.r2.bucket kaji-builds
+export AWS_ACCESS_KEY_ID=... AWS_SECRET_ACCESS_KEY=...   # an R2 API token with "Object Read & Write"
+kaji rollout watch --repo ~/src/kaji
+
+# A GitHub release, here for one rollout by hand
+kaji rollout now --repo ~/src/kaji --target github
+```
+
+- **R2**: the credentials are read from the environment or from the profile `AWS_PROFILE` names, never from Kaji's configuration. The builds are in the folder `kaji-rollout`, or `rollout.r2.prefix`.
+- **GitHub**: it uses the sign-in of `gh`, or `GH_TOKEN`. Each build is a prerelease with a tag that starts with `kaji-rollout-`, which no Kaji updater takes for a release. It goes to the repository you follow, where everyone who can see the repository sees it; `rollout.github.repo` names another one.
+- The hosts need `curl` or `wget` and no credentials: `kaji rollout` tells each host over SSH to download the build, with a link that expires. The host runs only a file with the SHA-256 it was told over SSH, so write access to the bucket or the release is not enough to change what it runs.
+- The local daemon takes the build from the disk. The newest three builds stay at the target, and nothing else there is removed.
+
+The source, the last three builds and the state are in `rollouts` in the Kaji home; `--dir` puts them on another disk. Pass the same `--dir` to all three commands. A rolled-out build does not update itself to releases: to return to them, install a release that is as new or newer.
 
 ### Crash reports
 
