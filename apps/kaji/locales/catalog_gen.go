@@ -355,6 +355,7 @@ var Parameters = map[string][]string{
 	"CleanupReviewBranches":             {"count"},
 	"CleanupDeleteBranches":             {"count"},
 	"BoardCardOpenIssue":                {"ref"},
+	"BoardPausedUntil":                  {"time_"},
 	"BoardGithubProjectOpen":            {"project"},
 	"BoardGithubProjectFailed":          {"error_"},
 	"ArenaKept":                         {"kept", "entered"},
@@ -1035,6 +1036,7 @@ type Translation struct {
 	CleanupReviewBranches             func(count int) string
 	CleanupDeleteBranches             func(count int) string
 	BoardCardOpenIssue                func(ref string) string
+	BoardPausedUntil                  func(time_ string) string
 	BoardGithubProjectOpen            func(project string) string
 	BoardGithubProjectFailed          func(error_ string) string
 	ArenaKept                         func(kept string, entered string) string
@@ -2667,6 +2669,7 @@ const (
 	textBoardProvider
 	textBoardModel
 	textBoardBaseBranch
+	textBoardPause
 	textBoardArchiveOnAccept
 	textBoardGithubProject
 	textBoardGithubProjectOther
@@ -6728,6 +6731,7 @@ var keyOfText = [numTexts]string{
 	"boardProvider",
 	"boardModel",
 	"boardBaseBranch",
+	"boardPause",
 	"boardArchiveOnAccept",
 	"boardGithubProject",
 	"boardGithubProjectOther",
@@ -10787,6 +10791,7 @@ Name
 Provider
 Model
 Base branch
+No automatic starts between
 Archive the workspace when a card is accepted
 GitHub project
 Another project…
@@ -14846,6 +14851,7 @@ Git の状態が不明
 プロバイダー
 モデル
 ベースブランチ
+自動で開始しない時間帯
 カードの承認時にワークスペースをアーカイブ
 GitHub プロジェクト
 別のプロジェクト…
@@ -18905,6 +18911,7 @@ Git 保留了这些分支，因为它们尚未合并。删除后，仅存在于�
 提供商
 模型
 基准分支
+不自动开始的时段
 卡片通过时归档其工作区
 GitHub 项目
 其他项目…
@@ -22082,6 +22089,7 @@ func init() {
 		i18n.MessageSpec{Key: "cleanupReviewBranches", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "cleanupDeleteBranches", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "boardCardOpenIssue", Params: []i18n.Param{{Name: "ref", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "boardPausedUntil", Params: []i18n.Param{{Name: "time", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "boardGithubProjectOpen", Params: []i18n.Param{{Name: "project", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "boardGithubProjectFailed", Params: []i18n.Param{{Name: "error", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "arenaKept", Params: []i18n.Param{{Name: "kept", Kind: i18n.ParamString}, {Name: "entered", Kind: i18n.ParamString}}},
@@ -23148,6 +23156,9 @@ func Supply(lang string, t Translation) {
 	}
 	if t.BoardCardOpenIssue != nil {
 		s.BoardCardOpenIssue = t.BoardCardOpenIssue
+	}
+	if t.BoardPausedUntil != nil {
+		s.BoardPausedUntil = t.BoardPausedUntil
 	}
 	if t.BoardGithubProjectOpen != nil {
 		s.BoardGithubProjectOpen = t.BoardGithubProjectOpen
@@ -42234,6 +42245,62 @@ func BoardBaseBranch(cx *core.Scope) string { return textFor(cx, textBoardBaseBr
 
 // BoardBaseBranch is the package's BoardBaseBranch in the language of msgs.
 func (msgs Messages) BoardBaseBranch() string { return msgs.text(textBoardBaseBranch) }
+
+// BoardPause says "No automatic starts between"
+// in the language the app shows under cx.
+//
+// Field of the hours of the day in which the board's auto-run starts no card.
+func BoardPause(cx *core.Scope) string { return textFor(cx, textBoardPause) }
+
+// BoardPause is the package's BoardPause in the language of msgs.
+func (msgs Messages) BoardPause() string { return msgs.text(textBoardPause) }
+
+// BoardPausedUntil says "paused until {time}"
+// in the language the app shows under cx.
+//
+// Beside the auto-run switch while the board is in such hours; time is when they end.
+func BoardPausedUntil(cx *core.Scope, time_ string) string { return For(cx).BoardPausedUntil(time_) }
+
+// BoardPausedUntil is the package's BoardPausedUntil in the language of msgs.
+func (msgs Messages) BoardPausedUntil(time_ string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.BoardPausedUntil(time_))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "boardPausedUntil", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].BoardPausedUntil; f != nil {
+					return f(time_)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "boardPausedUntil", time_); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].BoardPausedUntil; f != nil {
+					return f(time_)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return "paused until " + msgs.arg(time_)
+		case "ja":
+			return time_ + " まで停止中"
+		case "zh-Hans":
+			return "暂停至 " + time_
+		}
+	}
+}
 
 // BoardArchiveOnAccept says "Archive the workspace when a card is accepted"
 // in the language the app shows under cx.
