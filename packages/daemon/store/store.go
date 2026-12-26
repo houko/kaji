@@ -856,7 +856,12 @@ func (s *Store) ScanWorkspaces(includeArchived bool) ([]protocol.Workspace, []Un
 	}
 	for i, id := range badRowIDs {
 		var row UnreadableRow
-		_ = s.roDB().QueryRow(`SELECT id, project_id, cwd FROM workspaces WHERE rowid = ?`, id).Scan(&row.ID, &row.ParentID, &row.Cwd)
+		// Whoever asks may be about to delete a folder that this row uses, so the row is not left out without a word.
+		if err := s.roDB().QueryRow(`SELECT id, project_id, cwd FROM workspaces WHERE rowid = ?`, id).Scan(&row.ID, &row.ParentID, &row.Cwd); errors.Is(err, sql.ErrNoRows) {
+			continue // deleted in the meantime
+		} else if err != nil {
+			return nil, nil, errors.Join(badErrs[i], err)
+		}
 		s.tellUnreadable("workspaces", row.ID, badErrs[i])
 		unreadable = append(unreadable, row)
 	}
@@ -1199,7 +1204,12 @@ func (s *Store) ScanSessions(workspaceID string, includeArchived bool) ([]protoc
 	}
 	for i, id := range badRowIDs {
 		var row UnreadableRow
-		_ = s.roDB().QueryRow(`SELECT id, workspace_id, cwd FROM sessions WHERE rowid = ?`, id).Scan(&row.ID, &row.ParentID, &row.Cwd)
+		// Whoever asks may be about to delete a folder that this row uses, so the row is not left out without a word.
+		if err := s.roDB().QueryRow(`SELECT id, workspace_id, cwd FROM sessions WHERE rowid = ?`, id).Scan(&row.ID, &row.ParentID, &row.Cwd); errors.Is(err, sql.ErrNoRows) {
+			continue // deleted in the meantime
+		} else if err != nil {
+			return nil, nil, errors.Join(badErrs[i], err)
+		}
 		s.tellUnreadable("sessions", row.ID, badErrs[i])
 		unreadable = append(unreadable, row)
 	}
