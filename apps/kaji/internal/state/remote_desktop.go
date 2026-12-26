@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -66,6 +67,10 @@ type RemoteDesktopState struct {
 	// Sharp has the host send fewer pictures rather than blurrier ones when the connection is slow; CanSharp says that the video session's host can.
 	Sharp    *core.Persisted[bool]
 	CanSharp *core.Signal[bool]
+	// Private asks the host to cover its own displays while this view is open, and PrivateState is what came of it. CanPrivate says that the video session's host takes the wish, though its system may have no cover.
+	Private      *core.Signal[bool]
+	PrivateState *core.Signal[RemotePrivacy]
+	CanPrivate   *core.Signal[bool]
 	// CancelTransfer stops one of them, nil without a video session.
 	CancelTransfer func(id uint32)
 	// SelectVideoDisplay shows another display in the video session, nil without one.
@@ -116,6 +121,9 @@ func newRemoteDesktopState(cx *core.Scope, app *AppState) *RemoteDesktopState {
 		Unlock:        core.NewSignal(cx, (*RemoteUnlock)(nil)),
 		Sharp:         core.NewPersisted(cx, "kaji.remoteDesktopSharp", false, core.PersistOptions{}),
 		CanSharp:      core.NewSignal(cx, false),
+		Private:       core.NewSignal(cx, false),
+		PrivateState:  core.NewSignal(cx, RemoteVisible),
+		CanPrivate:    core.NewSignal(cx, false),
 	}
 }
 
@@ -251,6 +259,7 @@ func (r *RemoteDesktopState) Show() {
 // Close stops the stream and closes the view.
 func (r *RemoteDesktopState) Close() {
 	r.Fit.Set(false)
+	r.Private.Set(false)
 	r.Stop()
 	r.Open.Set(false)
 }
@@ -309,6 +318,11 @@ func (r *RemoteDesktopState) Start() {
 
 // startFrames streams DisplayID as JPEG frames.
 func (r *RemoteDesktopState) startFrames(cl *client.Client) {
+	if r.Private.GetUntracked() {
+		// Only a video session covers the displays.
+		r.Private.Set(false)
+		r.app.NotifyInfo(locales.RemoteDesktopVisibleAgain(r.app.Scope))
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel = cancel
 	inputs := make(chan protocol.RemoteDesktopInput, 256)

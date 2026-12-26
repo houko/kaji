@@ -6545,6 +6545,14 @@ remoteDesktopOptions:
   message: "Picture options"
 remoteDesktopSharp:
   message: "Stay sharp on a slow connection"
+remoteDesktopPrivate:
+  message: "Hide the screen at the computer"
+remoteDesktopPrivateFailed:
+  message: "That computer can't hide its screen."
+remoteDesktopPrivateLifted:
+  message: "Someone at the computer made its screen visible again."
+remoteDesktopVisibleAgain:
+  message: "The computer's screen is visible again."
 remoteDesktopFit:
   message: "Fit the window in front to this screen"
 remoteDesktopKeyboard:

@@ -6420,6 +6420,14 @@ remoteDesktopOptions:
   message: "画面选项"
 remoteDesktopSharp:
   message: "网络慢时保持清晰"
+remoteDesktopPrivate:
+  message: "遮住那台电脑的屏幕"
+remoteDesktopPrivateFailed:
+  message: "那台电脑无法遮住自己的屏幕。"
+remoteDesktopPrivateLifted:
+  message: "有人在那台电脑前取消了遮挡。"
+remoteDesktopVisibleAgain:
+  message: "那台电脑的屏幕已恢复显示。"
 remoteDesktopFit:
   message: "让最前面的窗口适应这块屏幕"
 remoteDesktopKeyboard:

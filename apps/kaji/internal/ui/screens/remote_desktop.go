@@ -144,24 +144,8 @@ func remoteDesktopBody(cx *core.Scope, app *state.AppState) core.Node {
 						},
 					},
 					core.Show{
-						When: rd.CanSharp.Get,
-						Then: func(cx *core.Scope) core.Node {
-							return motion.Menu{
-								TestID:    "remote-desktop-options",
-								LabelFunc: func() string { return locales.RemoteDesktopOptions(cx) },
-								Align:     core.AlignEnd,
-								Face:      remoteRoundFace(cx, lucide.SlidersHorizontal),
-								Children: []core.Node{
-									motion.MenuItem{
-										TestID:          "remote-desktop-sharp",
-										TextFunc:        func() string { return locales.RemoteDesktopSharp(cx) },
-										Checked:         rd.Sharp.Get,
-										NoCloseOnSelect: true,
-										OnSelect:        func() { _ = rd.Sharp.Set(!rd.Sharp.GetUntracked()) },
-									},
-								},
-							}
-						},
+						When: func() bool { return rd.CanSharp.Get() || rd.CanPrivate.Get() },
+						Then: func(cx *core.Scope) core.Node { return remoteOptions(cx, rd) },
 					},
 				},
 			},
@@ -292,6 +276,50 @@ func remotePhaseColor(c remoteColors, p string) core.Color {
 		return c.Starting
 	}
 	return c.Dim
+}
+
+// remoteOptions is the menu of what the host can do for the picture and its own displays, whose cover shows on its button.
+func remoteOptions(cx *core.Scope, rd *state.RemoteDesktopState) core.Node {
+	return motion.Menu{
+		TestID:    "remote-desktop-options",
+		LabelFunc: func() string { return locales.RemoteDesktopOptions(cx) },
+		Align:     core.AlignEnd,
+		Face: core.Dynamic(func(cx *core.Scope) core.Node {
+			if rd.PrivateState.Get() == state.RemoteCovered {
+				return remoteRoundFace(cx, lucide.EyeOff)
+			}
+			return remoteRoundFace(cx, lucide.SlidersHorizontal)
+		}),
+		Children: []core.Node{
+			core.Show{When: rd.CanSharp.Get, Then: func(cx *core.Scope) core.Node {
+				return motion.MenuItem{
+					TestID:          "remote-desktop-sharp",
+					TextFunc:        func() string { return locales.RemoteDesktopSharp(cx) },
+					Checked:         rd.Sharp.Get,
+					NoCloseOnSelect: true,
+					OnSelect:        func() { _ = rd.Sharp.Set(!rd.Sharp.GetUntracked()) },
+				}
+			}},
+			core.Show{When: rd.CanPrivate.Get, Then: func(cx *core.Scope) core.Node {
+				return motion.MenuItem{
+					TestID:          "remote-desktop-private",
+					TextFunc:        func() string { return locales.RemoteDesktopPrivate(cx) },
+					Checked:         rd.Private.Get,
+					NoCloseOnSelect: true,
+					OnSelect:        func() { rd.Private.Set(!rd.Private.GetUntracked()) },
+				}
+			}},
+			core.Show{When: func() bool { return rd.PrivateState.Get() == state.RemoteCannotCover }, Then: func(cx *core.Scope) core.Node {
+				return core.View{
+					TestID: "remote-desktop-private-error",
+					Style:  core.Style{Padding: core.Edges{Left: 12, Right: 12, Top: 2, Bottom: 8}},
+					Children: []core.Node{
+						theme.Textf(func() string { return locales.RemoteDesktopPrivateFailed(cx) }, 12, ui.Regular, func() core.Color { return remoteTheme(cx).ErrorText }),
+					},
+				}
+			}},
+		},
+	}
 }
 
 // remoteRoundButton is a top bar button: a frosted circle with an icon.

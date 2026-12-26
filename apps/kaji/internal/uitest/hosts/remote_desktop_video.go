@@ -4,6 +4,7 @@ package hosts
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/shell"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/uitest/fixture"
+	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/daemon/server"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -80,6 +82,25 @@ func (h videoHost) Wheel(dx, dy int) { _ = h.screen.record("wheel %d,%d", dx, dy
 func (videoHost) Follow(int, int, float64) error { return nil }
 func (videoHost) Restore() error                 { return nil }
 
+// fakeCover stands in for the windows that keep a host's displays dark.
+type fakeCover struct {
+	up atomic.Bool
+	// broken has it fail to go up.
+	broken atomic.Bool
+	ended  atomic.Pointer[func(error)]
+}
+
+func (c *fakeCover) Show(_ context.Context, ended func(error)) error {
+	if c.broken.Load() {
+		return errors.New("captures show it")
+	}
+	c.ended.Store(&ended)
+	c.up.Store(true)
+	return nil
+}
+
+func (c *fakeCover) Hide() { c.up.Store(false) }
+
 // startVideoHost starts a daemon that allows remote desktop and hands each video session of screen to serve.
 func startVideoHost(t *testing.T, screen *fakeHostScreen, serve func(ctx context.Context, stream io.ReadWriteCloser, cfg remote.Config) error) *server.Daemon {
 	t.Helper()
@@ -114,8 +135,10 @@ func RemoteDesktopVideoFromPhone(t *testing.T) {
 	}
 	screen := &fakeHostScreen{}
 	var sessions atomic.Int32
+	cover := &fakeCover{}
 	d := startVideoHost(t, screen, func(ctx context.Context, stream io.ReadWriteCloser, cfg remote.Config) error {
 		sessions.Add(1)
+		cfg.PrivacyScreen = cover
 		return remote.New(cfg).Serve(ctx, stream)
 	})
 	env := core.Environment{OS: core.OSIOS, Idiom: core.IdiomPhone}
@@ -167,10 +190,46 @@ func RemoteDesktopVideoFromPhone(t *testing.T) {
 	}
 	ui.Press("id:remote-desktop-sharp")
 	ui.Settle()
-	ui.Screenshot("remote-desktop-options-phone")
 	if !app.RemoteDesktop.Sharp.GetUntracked() {
 		t.Fatal("the switch does nothing")
 	}
+
+	// The host keeps its own displays dark while the user asks for it, until somebody there wants them back.
+	privacy := func(want state.RemotePrivacy) {
+		t.Helper()
+		ui.WaitUntil(5*time.Second, func() bool { return app.RemoteDesktop.PrivateState.GetUntracked() == want })
+		if up := cover.up.Load(); up != (want == state.RemoteCovered) {
+			t.Fatalf("the host's displays are dark: %v, and the phone was told %v", up, want)
+		}
+		ui.Settle()
+	}
+	if cover.up.Load() || app.RemoteDesktop.Private.GetUntracked() {
+		t.Fatal("the host's displays are dark before anyone asked for it")
+	}
+	ui.Press("id:remote-desktop-private")
+	privacy(state.RemoteCovered)
+	ui.Screenshot("remote-desktop-options-phone")
+	ui.Press("id:remote-desktop-private")
+	privacy(state.RemoteVisible)
+	cover.broken.Store(true)
+	ui.Press("id:remote-desktop-private")
+	privacy(state.RemoteCannotCover)
+	ui.WaitFor("id:remote-desktop-private-error", 3*time.Second)
+	if !app.RemoteDesktop.Private.GetUntracked() {
+		t.Fatal("a failed switch cannot be switched off")
+	}
+	ui.Screenshot("remote-desktop-private-failed-phone")
+	ui.Press("id:remote-desktop-private")
+	privacy(state.RemoteVisible)
+	ui.WaitForGone("id:remote-desktop-private-error", 3*time.Second)
+	cover.broken.Store(false)
+	ui.Press("id:remote-desktop-private")
+	privacy(state.RemoteCovered)
+	cover.up.Store(false)
+	(*cover.ended.Load())(nil)
+	ui.WaitUntil(5*time.Second, func() bool { return !app.RemoteDesktop.Private.GetUntracked() })
+	privacy(state.RemoteVisible)
+	ui.WaitFor(locales.RemoteDesktopPrivateLifted(app.Scope), 3*time.Second)
 	ui.Key("escape")
 	ui.WaitForGone("id:remote-desktop-sharp", 3*time.Second)
 	if n := sessions.Load(); n != 1 {
