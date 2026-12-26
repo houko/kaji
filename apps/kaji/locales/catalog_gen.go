@@ -301,6 +301,9 @@ var Parameters = map[string][]string{
 	"ContentSearchSummaryTruncated":     {"results", "files"},
 	"QuestionRemoveAttachment":          {"name"},
 	"QuestionAttachmentLimit":           {"count"},
+	"RewindFilesChange":                 {"count"},
+	"RewindFilesKept":                   {"count"},
+	"RewindFilesMore":                   {"count"},
 	"ComposerHandedOff":                 {"provider"},
 	"ComposerModeSet":                   {"mode"},
 	"SlashCommandRan":                   {"command"},
@@ -972,6 +975,9 @@ type Translation struct {
 	ContentSearchSummaryTruncated     func(results int, files int) string
 	QuestionRemoveAttachment          func(name string) string
 	QuestionAttachmentLimit           func(count string) string
+	RewindFilesChange                 func(count int) string
+	RewindFilesKept                   func(count int) string
+	RewindFilesMore                   func(count string) string
 	ComposerHandedOff                 func(provider string) string
 	ComposerModeSet                   func(mode string) string
 	SlashCommandRan                   func(command string) string
@@ -2136,6 +2142,10 @@ const (
 	textRewindModeFiles
 	textRewindModeBoth
 	textRewindConfirmBtn
+	textRewindFilesNone
+	textRewindFileRestored
+	textRewindFilesNoCheckpoint
+	textRewindFilesInsideTurn
 	textRewindDoneConversation
 	textRewindDoneFiles
 	textRewindDoneBoth
@@ -6171,6 +6181,10 @@ var keyOfText = [numTexts]string{
 	"rewindModeFiles",
 	"rewindModeBoth",
 	"rewindConfirmBtn",
+	"rewindFilesNone",
+	"rewindFileRestored",
+	"rewindFilesNoCheckpoint",
+	"rewindFilesInsideTurn",
 	"rewindDoneConversation",
 	"rewindDoneFiles",
 	"rewindDoneBoth",
@@ -10204,6 +10218,10 @@ Conversation only
 Files only (Git checkpoint)
 Both conversation and files
 Rewind Now
+No file changes
+comes back
+The files stay: there is no checkpoint for this message
+The files stay: this message was sent into a running turn
 Rewound the conversation
 Rewound the files
 Rewound the conversation and files
@@ -14237,6 +14255,10 @@ Kaji を終了
 ファイルのみ（Git チェックポイント）
 会話とファイルの両方
 巻き戻しを実行
+変わるファイルはありません
+復元
+ファイルは戻せません: このメッセージのチェックポイントがありません
+ファイルは戻せません: 実行中のターンに送られたメッセージです
 会話を巻き戻しました
 ファイルを巻き戻しました
 会話とファイルを巻き戻しました
@@ -18270,6 +18292,10 @@ commit: 需要提交尾注（commit trailers），目前不会筛选任何内容
 仅还原文件（Git 检查点）
 同时回退对话与文件
 立即回退
+没有文件会变化
+恢复
+文件无法还原：这条消息没有检查点
+文件无法还原：这条消息是在运行中的轮次里发送的
 已回退对话
 已回退文件
 已回退对话与文件
@@ -21880,6 +21906,9 @@ func init() {
 		i18n.MessageSpec{Key: "contentSearchSummaryTruncated", Params: []i18n.Param{{Name: "results", Kind: i18n.ParamInt}, {Name: "files", Kind: i18n.ParamInt}}},
 		i18n.MessageSpec{Key: "questionRemoveAttachment", Params: []i18n.Param{{Name: "name", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "questionAttachmentLimit", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
+		i18n.MessageSpec{Key: "rewindFilesChange", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "rewindFilesKept", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamInt}}},
+		i18n.MessageSpec{Key: "rewindFilesMore", Params: []i18n.Param{{Name: "count", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerHandedOff", Params: []i18n.Param{{Name: "provider", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "composerModeSet", Params: []i18n.Param{{Name: "mode", Kind: i18n.ParamString}}},
 		i18n.MessageSpec{Key: "slashCommandRan", Params: []i18n.Param{{Name: "command", Kind: i18n.ParamString}}},
@@ -22829,6 +22858,15 @@ func Supply(lang string, t Translation) {
 	}
 	if t.QuestionAttachmentLimit != nil {
 		s.QuestionAttachmentLimit = t.QuestionAttachmentLimit
+	}
+	if t.RewindFilesChange != nil {
+		s.RewindFilesChange = t.RewindFilesChange
+	}
+	if t.RewindFilesKept != nil {
+		s.RewindFilesKept = t.RewindFilesKept
+	}
+	if t.RewindFilesMore != nil {
+		s.RewindFilesMore = t.RewindFilesMore
 	}
 	if t.ComposerHandedOff != nil {
 		s.ComposerHandedOff = t.ComposerHandedOff
@@ -35545,6 +35583,213 @@ func RewindConfirmBtn(cx *core.Scope) string { return textFor(cx, textRewindConf
 
 // RewindConfirmBtn is the package's RewindConfirmBtn in the language of msgs.
 func (msgs Messages) RewindConfirmBtn() string { return msgs.text(textRewindConfirmBtn) }
+
+// RewindFilesChange says "{count, plural, one {# file goes back} other {# files go back}}"
+// in the language the app shows under cx.
+func RewindFilesChange(cx *core.Scope, count int) string { return For(cx).RewindFilesChange(count) }
+
+// RewindFilesChange is the package's RewindFilesChange in the language of msgs.
+func (msgs Messages) RewindFilesChange(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RewindFilesChange(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "rewindFilesChange", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RewindFilesChange; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "rewindFilesChange", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RewindFilesChange; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" file goes back")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" files go back")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" ファイルが元に戻ります")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个文件会还原")
+			}
+			return b.String()
+		}
+	}
+}
+
+// RewindFilesNone says "No file changes"
+// in the language the app shows under cx.
+func RewindFilesNone(cx *core.Scope) string { return textFor(cx, textRewindFilesNone) }
+
+// RewindFilesNone is the package's RewindFilesNone in the language of msgs.
+func (msgs Messages) RewindFilesNone() string { return msgs.text(textRewindFilesNone) }
+
+// RewindFilesKept says "{count, plural, one {# file created since stays} other {# files created since stay}}"
+// in the language the app shows under cx.
+func RewindFilesKept(cx *core.Scope, count int) string { return For(cx).RewindFilesKept(count) }
+
+// RewindFilesKept is the package's RewindFilesKept in the language of msgs.
+func (msgs Messages) RewindFilesKept(count int) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RewindFilesKept(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "rewindFilesKept", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RewindFilesKept; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "rewindFilesKept", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RewindFilesKept; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			var b strings.Builder
+			switch i18n.Cardinal("en", float64(count)) {
+			case i18n.One:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" file created since stays")
+			default:
+				b.WriteString(msgs.arg(i18n.FormatNumber("en", float64(count))))
+				b.WriteString(" files created since stay")
+			}
+			return b.String()
+		case "ja":
+			var b strings.Builder
+			switch i18n.Cardinal("ja", float64(count)) {
+			default:
+				b.WriteString("その後に作られた ")
+				b.WriteString(i18n.FormatNumber("ja", float64(count)))
+				b.WriteString(" ファイルは残ります")
+			}
+			return b.String()
+		case "zh-Hans":
+			var b strings.Builder
+			switch i18n.Cardinal("zh-Hans", float64(count)) {
+			default:
+				b.WriteString("之后新建的 ")
+				b.WriteString(i18n.FormatNumber("zh-Hans", float64(count)))
+				b.WriteString(" 个文件保留")
+			}
+			return b.String()
+		}
+	}
+}
+
+// RewindFilesMore says "{count} more"
+// in the language the app shows under cx.
+func RewindFilesMore(cx *core.Scope, count string) string { return For(cx).RewindFilesMore(count) }
+
+// RewindFilesMore is the package's RewindFilesMore in the language of msgs.
+func (msgs Messages) RewindFilesMore(count string) string {
+	if i18n.IsPseudo(msgs.lang) {
+		return i18n.Pseudo(msgs.lang, Messages{lang: Source, mark: true}.RewindFilesMore(count))
+	}
+	s := supplied.Load()
+	for lang := msgs.lang; ; lang = i18n.Parent(lang) {
+		if lang != "" {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(lang, msgs.hc, "rewindFilesMore", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[lang].RewindFilesMore; f != nil {
+					return f(count)
+				}
+			}
+		} else {
+			if msgs.overlay != nil {
+				if t, ok := msgs.overlay.Format(Source, msgs.hc, "rewindFilesMore", count); ok {
+					return t
+				}
+			}
+			if s != nil {
+				if f := (*s)[Source].RewindFilesMore; f != nil {
+					return f(count)
+				}
+			}
+		}
+		switch lang {
+		case "", "en":
+			return msgs.arg(count) + " more"
+		case "ja":
+			return "ほか " + count + " 件"
+		case "zh-Hans":
+			return "还有 " + count + " 个"
+		}
+	}
+}
+
+// RewindFileRestored says "comes back"
+// in the language the app shows under cx.
+func RewindFileRestored(cx *core.Scope) string { return textFor(cx, textRewindFileRestored) }
+
+// RewindFileRestored is the package's RewindFileRestored in the language of msgs.
+func (msgs Messages) RewindFileRestored() string { return msgs.text(textRewindFileRestored) }
+
+// RewindFilesNoCheckpoint says "The files stay: there is no checkpoint for this message"
+// in the language the app shows under cx.
+func RewindFilesNoCheckpoint(cx *core.Scope) string { return textFor(cx, textRewindFilesNoCheckpoint) }
+
+// RewindFilesNoCheckpoint is the package's RewindFilesNoCheckpoint in the language of msgs.
+func (msgs Messages) RewindFilesNoCheckpoint() string { return msgs.text(textRewindFilesNoCheckpoint) }
+
+// RewindFilesInsideTurn says "The files stay: this message was sent into a running turn"
+// in the language the app shows under cx.
+func RewindFilesInsideTurn(cx *core.Scope) string { return textFor(cx, textRewindFilesInsideTurn) }
+
+// RewindFilesInsideTurn is the package's RewindFilesInsideTurn in the language of msgs.
+func (msgs Messages) RewindFilesInsideTurn() string { return msgs.text(textRewindFilesInsideTurn) }
 
 // RewindDoneConversation says "Rewound the conversation"
 // in the language the app shows under cx.

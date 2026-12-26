@@ -2780,6 +2780,12 @@ func (d *Daemon) handleSessionRPC(ctx context.Context, client *wsClient, sm prot
 		ag, err := d.sessions.Rewind(req)
 		d.sendSessionReply(client, protocol.MsgRewindSessionResp, sm.RequestID, ag, err)
 
+	case protocol.MsgRewindPreviewReq:
+		var req protocol.RewindPreviewRequest
+		_ = json.Unmarshal(sm.Data, &req)
+		preview, err := d.sessions.RewindPreview(req)
+		d.sendSessionReply(client, protocol.MsgRewindPreviewResp, sm.RequestID, preview, err)
+
 	case protocol.MsgForkSessionReq:
 		var req protocol.ForkSessionRequest
 		_ = json.Unmarshal(sm.Data, &req)

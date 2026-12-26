@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -166,6 +167,100 @@ func RewindRestoresPrompt(t *testing.T) {
 	const prompt = "Inspect the demo workspace and summarize the files."
 	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:session-composer-input").Text == prompt })
 	app.Screenshot("38-desktop-rewind-restores-prompt")
+}
+
+// RewindShowsFiles opens the ways back on a message with a file checkpoint, which name the files that go back, and on one without, which leaves only the conversation.
+func RewindShowsFiles(t *testing.T) {
+	app, d := fixture.StartTestApp(t, 1280, 820)
+	app.WaitFor("id:welcome-start-demo", 3*time.Second)
+	cl := fixture.DialTestDaemon(t, d)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	// A short neutral path keeps the machine's temp directory out of screenshots.
+	dir, err := os.MkdirTemp("/tmp", "rewind-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("README.md", "# Trip\n\nThree days.\n")
+	write("notes.md", "Pack light.\n")
+	res, err := cl.CreateWorkspace(ctx, protocol.CreateWorkspaceRequest{
+		Cwd: dir, Title: "Kyoto in spring",
+		InitialSession: &protocol.SessionConfig{Provider: "demo", Model: "kaji-fast", Mode: "default", Title: "Travel plan"},
+		InitialPrompt:  "Say hello",
+	})
+	if err != nil || res.Session == nil {
+		t.Fatalf("create workspace: %v", err)
+	}
+	turn := func() {
+		t.Helper()
+		if wait, err := cl.WaitForFinish(ctx, res.Session.ID, int(time.Minute.Milliseconds())); err != nil || wait.TimedOut {
+			t.Fatalf("the demo turn did not end: %v", err)
+		}
+	}
+	turn()
+	fixture.RevealRow(app, res.Workspace.ID)
+	app.Press("id:ws-row-" + res.Workspace.ID)
+	app.WaitFor("id:session-conversation", 5*time.Second)
+
+	// The first turn ran outside a repository, so there is no checkpoint to go back to.
+	app.Press("id:chat-more")
+	app.Press("id:chat-more-rewind")
+	app.WaitFor("id:rewind-modal-dialog >> text:/no checkpoint/", 5*time.Second)
+	if !app.Find("id:rewind-mode-both").Props.Disabled || !app.Find("id:rewind-mode-files").Props.Disabled || app.Find("id:rewind-mode-conversation").Props.Disabled {
+		t.Fatal("a message without a checkpoint offers to take the files back")
+	}
+	app.Settle()
+	app.Screenshot("rewind-files/01-no-checkpoint")
+	app.Key("escape")
+	app.WaitForGone("id:rewind-modal-dialog", 3*time.Second)
+
+	if out, err := exec.Command("git", "init", dir).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %s (%v)", out, err)
+	}
+	if _, err := cl.SendMessage(ctx, protocol.SendSessionMessageRequest{SessionID: res.Session.ID, Text: "Write the trip guide"}); err != nil {
+		t.Fatal(err)
+	}
+	turn()
+	write("README.md", "# Trip\n\nFour days.\nBook early.\n")
+	if err := os.Remove(filepath.Join(dir, "notes.md")); err != nil {
+		t.Fatal(err)
+	}
+	app.WaitUntil(5*time.Second, func() bool { return app.Exists("text:Write the trip guide") })
+	app.Press("id:chat-more")
+	app.Press("id:chat-more-rewind")
+	app.WaitFor("id:rewind-modal-dialog >> text:/2 files go back/", 5*time.Second)
+	app.WaitFor("id:rewind-file-README.md >> text:−2", 3*time.Second)
+	app.WaitFor("id:rewind-file-notes.md >> text:comes back", 3*time.Second)
+	app.Settle()
+	app.Screenshot("rewind-files/02-files")
+	app.Press("id:rewind-mode-conversation")
+	app.WaitForGone("id:rewind-files-summary", 3*time.Second)
+	app.Key("escape")
+	app.WaitForGone("id:rewind-modal-dialog", 3*time.Second)
+
+	phone := fixture.StartShellTestAppOn(t, d, state.BootOptions{SkipFirstRun: true}, nsgotest.Size(390, 844), nsgotest.Idiom(core.IdiomPhone))
+	fixture.PressMobileTab(phone, "tab-spaces")
+	fixture.RevealRow(phone, res.Workspace.ID)
+	phone.Press("id:ws-row-" + res.Workspace.ID)
+	phone.WaitFor("id:mobile-workspace-header", 5*time.Second)
+	phone.WaitFor("id:assistant-message >> nth=0", 5*time.Second)
+	phone.LongPress("id:assistant-message >> nth=0")
+	phone.Press("id:message-rewind")
+	phone.WaitFor("id:rewind-file-README.md", 5*time.Second)
+	phone.Settle()
+	phone.Screenshot("rewind-files/03-phone")
+	phone.Press("id:thread-rewind-files")
+	phone.WaitUntil(10*time.Second, func() bool {
+		b, err := os.ReadFile(filepath.Join(dir, "notes.md"))
+		return err == nil && string(b) == "Pack light.\n"
+	})
 }
 
 // A provider snapshot refresh (RefreshAll after a workspace is created, a catalog refresh) that lands while a composer submenu is open must not close it: the submenus are keyed by render order, so rebuilding one on an unchanged snapshot dropped the open submenu and the user's click with it.

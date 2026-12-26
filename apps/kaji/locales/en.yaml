@@ -1527,6 +1527,20 @@ rewindModeBoth:
   message: Both conversation and files
 rewindConfirmBtn:
   message: Rewind Now
+rewindFilesChange:
+  message: "{count, plural, one {# file goes back} other {# files go back}}"
+rewindFilesNone:
+  message: "No file changes"
+rewindFilesKept:
+  message: "{count, plural, one {# file created since stays} other {# files created since stay}}"
+rewindFilesMore:
+  message: "{count} more"
+rewindFileRestored:
+  message: "comes back"
+rewindFilesNoCheckpoint:
+  message: "The files stay: there is no checkpoint for this message"
+rewindFilesInsideTurn:
+  message: "The files stay: this message was sent into a running turn"
 rewindDoneConversation:
   message: "Rewound the conversation"
 rewindDoneFiles:

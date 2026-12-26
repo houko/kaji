@@ -1492,6 +1492,20 @@ rewindModeBoth:
   message: 会話とファイルの両方
 rewindConfirmBtn:
   message: 巻き戻しを実行
+rewindFilesChange:
+  message: "{count, plural, other {# ファイルが元に戻ります}}"
+rewindFilesNone:
+  message: "変わるファイルはありません"
+rewindFilesKept:
+  message: "{count, plural, other {その後に作られた # ファイルは残ります}}"
+rewindFilesMore:
+  message: "ほか {count} 件"
+rewindFileRestored:
+  message: "復元"
+rewindFilesNoCheckpoint:
+  message: "ファイルは戻せません: このメッセージのチェックポイントがありません"
+rewindFilesInsideTurn:
+  message: "ファイルは戻せません: 実行中のターンに送られたメッセージです"
 rewindDoneConversation:
   message: "会話を巻き戻しました"
 rewindDoneFiles:

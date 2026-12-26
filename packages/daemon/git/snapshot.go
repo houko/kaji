@@ -145,6 +145,44 @@ func RestoreSnapshot(ctx context.Context, cwd, ref string) error {
 	return err
 }
 
+// RestorePreview says what RestoreSnapshot would write below cwd right now and how many files the snapshot lacks, which it leaves alone. ok is false when the repository no longer holds the snapshot.
+func RestorePreview(ctx context.Context, cwd, ref string) (preview protocol.RewindPreview, ok bool, err error) {
+	if !objectExists(ctx, cwd, ref) {
+		return protocol.RewindPreview{}, false, nil
+	}
+	tree, err := snapshotTree(ctx, cwd, true)
+	if err != nil {
+		return protocol.RewindPreview{}, true, err
+	}
+	diff := func(format string) (string, error) {
+		// Submodules are left out, since git restore does not write into them.
+		return runGit(ctx, cwd, "--no-optional-locks", "diff", format, "-z", "--no-renames", "--relative", "--ignore-submodules=all", tree, ref, "--", ".")
+	}
+	status, err := diff("--name-status")
+	if err != nil {
+		return protocol.RewindPreview{}, true, err
+	}
+	numstat, err := diff("--numstat")
+	if err != nil {
+		return protocol.RewindPreview{}, true, err
+	}
+	lines := parseNumstatZ(numstat)
+	fields := strings.Split(status, "\x00")
+	for i := 0; i+1 < len(fields); i += 2 {
+		if fields[i] == "D" {
+			preview.Kept++
+			continue
+		}
+		preview.FileCount++
+		if len(preview.Files) == protocol.RewindPreviewFiles {
+			continue
+		}
+		st := lines[fields[i+1]]
+		preview.Files = append(preview.Files, protocol.RewindFile{Path: fields[i+1], Additions: st.add, Deletions: st.del, Binary: st.binary, Restored: fields[i] == "A"})
+	}
+	return preview, true, nil
+}
+
 // PinRef points ref at an existing commit, such as a forked session's copy of another session's checkpoint, so git gc keeps the commit while ref exists.
 func PinRef(ctx context.Context, cwd, ref, sha string) error {
 	_, err := runGit(ctx, cwd, "update-ref", ref, sha)
