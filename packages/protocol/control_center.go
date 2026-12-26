@@ -61,6 +61,8 @@ type ControlCenterConfig struct {
 	Events []string `yaml:"events,omitempty"`
 	// DigestInterval is how often the digest is sent, such as 30m; empty means DefaultControlDigestInterval and off or 0 sends none.
 	DigestInterval string `yaml:"digest_interval,omitempty"`
+	// Listen is an additional address, such as 0.0.0.0:6768, that serves the control and status pages and nothing else; empty opens none. It works without Enabled too, for the status page.
+	Listen string `yaml:"listen,omitempty"`
 }
 
 // Digest is the time between two digests, 0 for none.
@@ -106,6 +108,9 @@ func (c ControlCenterConfig) Validate() error {
 		if !slices.Contains(ControlEventTypes, e) {
 			return fmt.Errorf("unknown event %q in control_center.events (expected %s)", e, strings.Join(ControlEventTypes, ", "))
 		}
+	}
+	if err := validateControlListen(c.Listen); err != nil {
+		return err
 	}
 	_, err := c.Digest()
 	return err

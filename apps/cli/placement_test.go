@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yldm-ai/kaji/packages/daemon/config"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -54,5 +55,112 @@ func TestCLIRunOnTheLeastLoadedHost(t *testing.T) {
 		if err := runCLIError(d.Addr(), append([]string{"run", "--on", "auto", "Say hello"}, args...)...); err == nil || !strings.Contains(err.Error(), "--on auto") {
 			t.Errorf("%v: %v", args, err)
 		}
+	}
+}
+
+// Labels and taints set with kaji daemon config set decide where kaji run --on auto goes.
+func TestCLIPlacementByLabelsAndTaints(t *testing.T) {
+	d, remote := startLoadedCLIDaemon(t, machineAt(10)), startLoadedCLIDaemon(t, machineAt(50))
+	repo, origin := newShipRepo(t)
+	testGit(t, repo, "remote", "set-url", "origin", origin)
+	testGit(t, repo, "push", "--quiet", "origin", "main")
+	there := filepath.Join(t.TempDir(), "checkout")
+	testGit(t, repo, "clone", "--quiet", "-b", "main", origin, there)
+	if _, err := remote.cl.CreateProject(remote.ctx, protocol.CreateProjectRequest{Path: there}); err != nil {
+		t.Fatal(err)
+	}
+	host := linkHost(t, d, remote, buildServer)
+	if out, err := runCLI(t, "--host", d.Addr(), "cluster", "load"); err != nil || strings.Contains(out, "LABELS") || strings.Contains(out, "TAINTS") {
+		t.Errorf("the table without labels is\n%s%v", out, err)
+	}
+	cfg, err := remote.cl.GetDaemonConfig(remote.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Placement.Labels, cfg.Placement.Taints = map[string]string{"gpu": "yes"}, []string{"ci"}
+	if _, err := remote.cl.SetDaemonConfig(remote.ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	run := func(args ...string) string {
+		t.Helper()
+		return cliJSON[struct{ SessionID, Status, Host string }](t, d.Addr(), append([]string{"run", "--on", "auto", "--cwd", repo, "--provider", "demo", "Say hello"}, args...)...).Host
+	}
+	if got := run("--node-selector", "gpu=yes", "--toleration", "slow,ci"); got != host.ID {
+		t.Errorf("work for the gpu ran on %q", got)
+	}
+	if got := run(); got != "" {
+		t.Errorf("work without a toleration ran on %q", got)
+	}
+	st := cliJSON[protocol.PlacementStatus](t, d.Addr(), "cluster", "load")
+	if c := st.Hosts[1].Load.Caps; c.Labels["gpu"] != "yes" || c.Labels["os"] == "" || c.Labels["arch"] == "" || len(c.Taints) != 1 || st.Hosts[1].Reason != protocol.PlacementTaint {
+		t.Errorf("cluster load: %+v", st.Hosts[1])
+	}
+	out, err := runCLI(t, "--host", d.Addr(), "cluster", "load")
+	if err != nil || !strings.Contains(out, "LABELS") || !strings.Contains(out, "TAINTS") || !strings.Contains(out, "gpu=yes") || !strings.Contains(out, "no: taint") || strings.Contains(out, "arch=") {
+		t.Errorf("the table is\n%s%v", out, err)
+	}
+
+	task := []string{"control", "register", "PROJ-1", "Say hello", "--cwd", repo, "--provider", "demo"}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"run", "--on", "auto", "--cwd", repo, "Say hello", "--node-selector", "gpu=no"}, "lacks the label gpu=no"},
+		{[]string{"run", "--on", "auto", "--cwd", repo, "Say hello", "--node-selector", "gpu=yes"}, "has the taint ci"},
+		{[]string{"run", "Say hello", "--node-selector", "gpu=yes"}, "need --on auto"},
+		{[]string{"run", "Say hello", "--toleration", "ci"}, "need --on auto"},
+		{[]string{"run", "--on", "auto", "Say hello", "--node-selector", "gpu"}, "key=value"},
+		{[]string{"run", "--on", "auto", "Say hello", "--toleration", "=x"}, "--toleration"},
+		{append(task, "--toleration", "ci"), "need --on auto"},
+	} {
+		if err := runCLIError(d.Addr(), tc.args...); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%v: %v, want %q", tc.args, err, tc.want)
+		}
+	}
+}
+
+func TestCLISetsHostLabelsAndTaints(t *testing.T) {
+	home := t.TempDir()
+	set := func(args ...string) error {
+		_, err := runCLI(t, append([]string{"--home", home, "daemon", "config", "set"}, args...)...)
+		return err
+	}
+	placement := func() protocol.PlacementConfig {
+		t.Helper()
+		mgr, err := config.Open(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return mgr.Config().Placement
+	}
+	for _, args := range [][]string{{"placement.max_sessions", "3"}, {"placement.labels", "gpu=yes, zone=home"}, {"placement.taints", "ci,team=web"}} {
+		if err := set(args...); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+	if p := placement(); protocol.FormatHostLabels(p.Labels) != "gpu=yes,zone=home" || strings.Join(p.Taints, " ") != "ci team=web" || p.MaxSessions != 3 {
+		t.Errorf("set %+v", p)
+	}
+	for _, args := range [][]string{{"placement.labels", "gpu"}, {"placement.labels", "a=1,a=2"}, {"placement.taints", "=x"}, {"placement.taints", "[a b]"}} {
+		if set(args...) == nil {
+			t.Errorf("accepted %v", args)
+		}
+	}
+	for _, args := range [][]string{{"placement.labels", "{zone: work}"}, {"placement.taints", "[night]"}} {
+		if err := set(args...); err != nil {
+			t.Errorf("%v: %v", args, err)
+		}
+	}
+	if p := placement(); protocol.FormatHostLabels(p.Labels) != "zone=work" || strings.Join(p.Taints, " ") != "night" {
+		t.Errorf("set as YAML: %+v", p)
+	}
+	for _, key := range []string{"placement.labels", "placement.taints"} {
+		if err := set(key, ""); err != nil {
+			t.Errorf("clear %s: %v", key, err)
+		}
+	}
+	if p := placement(); len(p.Labels)+len(p.Taints) != 0 || p.MaxSessions != 3 {
+		t.Errorf("cleared to %+v", p)
 	}
 }

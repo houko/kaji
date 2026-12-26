@@ -3,6 +3,7 @@
 package session
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -27,6 +28,10 @@ func (m *Manager) GatherFinish(callerID string, sessionIDs []string) ([]string, 
 		}
 		if snap, ok := m.Get(id); !ok || snap.Archived {
 			return nil, fmt.Errorf("session %q not found", id)
+		}
+		if slices.ContainsFunc(m.subsForChild(id), func(s store.FinishSubscription) bool { return s.CallerSessionID == callerID && s.Queued != nil }) {
+			// Outside its swarm nobody would let it go on.
+			return nil, fmt.Errorf("session %q is a worker of your swarm that waits to go on; the message about the swarm tells of it", id)
 		}
 		ids = append(ids, id)
 	}
@@ -110,6 +115,13 @@ func (m *Manager) endSubscription(sub store.FinishSubscription, child protocol.S
 	if n.work == "" && sub.Branch != "" {
 		n.work = fmt.Sprintf("Its work is on branch %s of your repository.", sub.Branch)
 	}
+	if n.work != "" && sub.Earlier != "" {
+		n.work += " "
+	}
+	n.work += sub.Earlier
+	if n.event == protocol.SessionNotificationErrored {
+		n.retries = sub.Retries
+	}
 	report := formatFinishNotificationBody(child, n, m.lastTurnReply(child.ID, turnID))
 	m.orch.mu.Lock()
 	cur, ok := m.orch.subs[sub.ID]
@@ -132,11 +144,12 @@ func (m *Manager) endSubscription(sub store.FinishSubscription, child protocol.S
 	if tellNow {
 		report = fmt.Sprintf("Session %s (%s) %s, as you were told before.", child.ID, child.Title, n.reason)
 	}
-	cur.Done, cur.Report, cur.FollowingSince = true, report, nil
+	cur.Done, cur.Report, cur.FollowingSince, cur.Pausing = true, report, nil, nil
 	m.orch.subs[cur.ID] = cur
 	m.stopFollowTimerLocked(cur.ID)
 	m.orch.mu.Unlock()
 	_ = m.store.SaveFinishSubscription(cur)
+	m.noteSwarmEnd(cur, child, n)
 	m.tellSwarm(cur.GroupID, cur.ChildSessionID)
 	if tellNow {
 		m.deliverNotice(cur, child, n)
@@ -183,8 +196,8 @@ func (m *Manager) deliverGathered(groupID string) {
 		titles[i] = child.Title
 		if sub.Remote != nil {
 			titles[i] = sub.Remote.Title
-		} else if sub.Queued != nil {
-			titles[i] = sub.Queued.Title
+		} else if t := cmp.Or(sub.Queued, sub.Task); t != nil {
+			titles[i] = t.Title
 		}
 		if titles[i] == "" {
 			titles[i] = sub.ChildSessionID

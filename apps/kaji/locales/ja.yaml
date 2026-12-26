@@ -2407,6 +2407,8 @@ cleanupReasonScheduleRun:
   message: 完了したスケジュール実行
 cleanupReasonArenaLane:
   message: 完了したアリーナのレーン
+cleanupReasonSwarmWorker:
+  message: 完了したスウォームのワーカー
 cleanupReasonManual:
   message: 手動で選択
 cleanupKeepNotRemovable:
@@ -3867,6 +3869,28 @@ editorBinaryFile:
   message: バイナリファイルのため表示できません。
 editorTableEmpty:
   message: このファイルは空です。
+mediaUnavailable:
+  message: "このファイルのあるコンピューターに接続できないため、表示できません。"
+mediaHostOutdated:
+  message: "そのコンピューターの Kaji が古いため、このサイズのファイルを表示できません。そちらで更新してください。"
+mediaFailed:
+  message: "このデバイスではこのファイルを開けませんでした。"
+mediaRetry:
+  message: "再試行"
+mediaPlay:
+  message: "再生"
+mediaPause:
+  message: "一時停止"
+mediaPosition:
+  message: "再生位置"
+archiveSummary:
+  message: "{count, plural, other {# 個のファイル}}、展開後 {size}"
+archiveTooLong:
+  message: "このアーカイブはファイルが多すぎるため、一覧を表示できません。"
+archiveUnreadable:
+  message: "このアーカイブを読み取れませんでした。"
+archiveEmpty:
+  message: "このアーカイブは空です。"
 editorWebPreviewUnavailable:
   message: このデバイスでは Web プレビューを利用できません。
 editorOfflineCopy:
@@ -3957,6 +3981,10 @@ settingsCleanupScheduleRuns:
   message: 完了したスケジュール実行
 settingsCleanupArenaLanes:
   message: 完了したアリーナのレーン
+settingsCleanupSwarmWorkers:
+  message: 完了したスウォームのワーカー
+settingsCleanupSwarmWorkersDetail:
+  message: リードセッションのブランチにワーカーのコミットが含まれたら、その worktree を削除します。スカッシュマージされたブランチは判別できないため、worktree は残ります。
 settingsCleanupKeepWhen:
   message: 次を含む worktree を保持
 settingsCleanupKeepAnyLocal:
@@ -5351,6 +5379,40 @@ shellTabFolder:
   message: "フォルダ"
 shellTabNewFolder:
   message: "新しいフォルダ"
+shellGithubPick:
+  message: "リポジトリを選択してください"
+shellImport:
+  message: "インポート"
+shellImportExisting:
+  message: "{path} はすでにこのホストにあります"
+shellGithubIntro:
+  message: "サインインすると自分のリポジトリから選べます。サインイン情報はホストが保管し、クローン先のフォルダもホストが決めます。トークンがセッションに渡ることはありません。"
+shellGithubClientId:
+  message: "GitHub OAuth アプリのクライアント ID"
+shellGithubClientIdHint:
+  message: "このビルドには専用の GitHub アプリがありません。GitHub で OAuth アプリを作成し、デバイスフローを有効にして、クライアント ID を入力してください。"
+shellGithubSignIn:
+  message: "GitHub でサインイン"
+shellGithubCode:
+  message: "GitHub でこのコードを入力してください："
+shellGithubCopyOpen:
+  message: "コードをコピーして GitHub を開く"
+shellGithubCancel:
+  message: "サインインを中止"
+shellGithubWaiting:
+  message: "GitHub を待っています…"
+shellGithubSignedIn:
+  message: "{login} としてサインイン中"
+shellGithubSignOut:
+  message: "サインアウト"
+shellGithubSearch:
+  message: "自分のリポジトリを検索、または owner/repo を入力"
+shellGithubNone:
+  message: "一致するリポジトリはありません"
+shellGithubMore:
+  message: "{total} 件中 {shown} 件を表示中。ほかは検索してください"
+shellGithubPrivate:
+  message: "非公開"
 shellThemeClaude:
   message: "Claude"
 shellThemeGhostty:
@@ -8549,6 +8611,10 @@ placementMemory:
   message: "自動タスクなし：メモリが {limit} 超"
 placementDisk:
   message: "自動タスクなし：ディスクの空きが {size} 未満"
+placementTainted:
+  message: "テイント {taints} を許容するタスクのみ"
+placementNoLabel:
+  message: "自動タスクなし：タスクに必要なラベルがありません"
 placementSilent:
   message: "自動タスクなし：応答なし"
 placementUsed:
@@ -8585,6 +8651,14 @@ settingsPlacementMemory:
   message: "メモリの上限"
 settingsPlacementDisk:
   message: "残しておくディスクの空き"
+settingsPlacementLabels:
+  message: "ラベル"
+settingsPlacementLabelsDetail:
+  message: "特定のコンピュータが必要なタスクは、gpu=yes のようなラベルで探します。カンマで区切ります。"
+settingsPlacementTaints:
+  message: "テイント"
+settingsPlacementTaintsDetail:
+  message: "これらをすべて許容する自動タスクだけがここで開始されます。カンマで区切ります。"
 settingsPlacementDefault:
   message: "既定"
 officeLoading:

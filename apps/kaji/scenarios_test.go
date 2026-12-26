@@ -113,6 +113,7 @@ func TestKajiFailedUpload(t *testing.T)            { chat.FailedUpload(t) }
 func TestKajiComposerPowerTools(t *testing.T)      { chat.ComposerPowerTools(t) }
 func TestKajiSendLater(t *testing.T)               { chat.SendLater(t) }
 func TestKajiAttachmentsSentAlone(t *testing.T)    { chat.AttachmentsSentAlone(t) }
+func TestKajiComposerPictures(t *testing.T)        { chat.ComposerPictures(t) }
 func TestKajiComposerPromptLinks(t *testing.T)     { chat.ComposerPromptLinks(t) }
 func TestKajiPictureMarkup(t *testing.T)           { chat.PictureMarkup(t) }
 func TestKajiNativeCompaction(t *testing.T)        { chat.NativeCompaction(t) }
@@ -345,6 +346,8 @@ func TestKajiOfficeDocumentAfterRestart(t *testing.T)    { workspaces.OfficeDocu
 func TestKajiPhoneOfficeDocument(t *testing.T)           { workspaces.PhoneOfficeDocument(t) }
 func TestKajiTableFiles(t *testing.T)                    { workspaces.TableFiles(t) }
 func TestKajiPhoneTableFile(t *testing.T)                { workspaces.PhoneTableFile(t) }
+func TestKajiMediaFiles(t *testing.T)                    { workspaces.MediaFiles(t) }
+func TestKajiMediaFilesPhone(t *testing.T)               { workspaces.MediaFilesPhone(t) }
 func TestKajiPhoneFilesMergedFolders(t *testing.T)       { workspaces.PhoneFilesMergedFolders(t) }
 func TestKajiExplorerRenameKeepsTakenNames(t *testing.T) { workspaces.ExplorerRenameKeepsTakenNames(t) }
 func TestKajiPhoneRenameKeepsTakenNames(t *testing.T)    { workspaces.PhoneRenameKeepsTakenNames(t) }
