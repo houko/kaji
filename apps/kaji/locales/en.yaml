@@ -3759,6 +3759,14 @@ diffOrderImportance:
   message: "Order: importance"
 diffApplyFileOrder:
   message: Apply updated file order
+diffKindCode:
+  message: "Code"
+diffKindTests:
+  message: "Tests"
+diffKindGenerated:
+  message: "Generated"
+diffKindDocuments:
+  message: "Documents"
 diffGeneratedFiles:
   message: "{count, plural, one {# generated file} other {# generated files}}"
 diffGeneratedDeferred:
@@ -4042,6 +4050,8 @@ explorerRenamed:
   message: "Renamed to {path}"
 explorerFilterFiles:
   message: Filter files...
+explorerReadFailed:
+  message: "Couldn't read this folder"
 explorerNoMatches:
   message: No matching files
 explorerGitAdded:
@@ -5009,6 +5019,20 @@ composerPasteAsText:
   message: Paste as text
 composerPasteAttached:
   message: "Large paste attached as {name}"
+quickReplies:
+  message: "Quick replies"
+quickReplyContinue:
+  message: "Continue"
+quickReplyGoAhead:
+  message: "OK, go ahead"
+quickReplyCommit:
+  message: "Commit and push"
+quickReplySimpler:
+  message: "Explain that again, simpler"
+quickReplyStop:
+  message: "Stop, don't change anything yet"
+quickReplyThanks:
+  message: "Thanks!"
 composerQuote:
   message: Quote
 composerQuoteAdded:
@@ -9054,3 +9078,21 @@ modelFavoriteAdd:
   message: "Add to favorites"
 modelFavoriteRemove:
   message: "Remove from favorites"
+cloudflareToken:
+  message: "API token"
+  description: Label of the field for the Cloudflare API token.
+cloudflareCreateToken:
+  message: "Create a token"
+  description: Opens the token form at Cloudflare.
+cloudflareRefused:
+  message: "Cloudflare does not accept this token."
+cloudflareNoAccount:
+  message: "This token reaches no account or website."
+cloudflareUnreachable:
+  message: "Could not reach Cloudflare: {reason}"
+cloudflareNotKept:
+  message: "The keychain did not save the token, so you stay signed in only until Kaji quits: {reason}"
+cloudflareNotForgotten:
+  message: "The keychain did not delete the token: {reason}"
+cloudflareNotRead:
+  message: "The keychain could not be read: {reason}"

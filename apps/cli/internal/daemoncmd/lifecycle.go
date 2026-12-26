@@ -561,6 +561,12 @@ func newDaemonLogsCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			switch {
+			case follow && host != "":
+				return fmt.Errorf("--follow reads the log file of this computer and cannot follow the daemon at %s; run it there", host)
+			case follow && cmdutil.StructuredOutput():
+				return errors.New("--follow prints the log as plain text and has no structured output")
+			}
 			if host == "" {
 				mgr, err := config.Open(cmdutil.FlagHome)
 				if err != nil {

@@ -25,6 +25,7 @@ const toolSearchLimit = 10
 
 var (
 	deferredSchemaCache    sync.Map // reflect.Type -> json.RawMessage (pre-marshaled JSON, or struct{} sentinel)
+	deferredArgsCache      sync.Map // reflect.Type -> *jsonschema.Resolved
 	deferredMatchJSONCache sync.Map // deferredMatchKey -> []byte (pre-marshaled toolMatch JSON)
 
 	toolSearchSchemaOnce sync.Once
@@ -92,6 +93,28 @@ func cachedInputSchema[In any]() json.RawMessage {
 	return rm
 }
 
+// checkArguments holds args to the schema that tool_search shows for In, as the SDK does for a tool that is called directly.
+func checkArguments[In any](args json.RawMessage) error {
+	t := reflect.TypeFor[In]()
+	v, ok := deferredArgsCache.Load(t)
+	if !ok {
+		s, err := jsonschema.For[In](nil)
+		if err != nil {
+			return err
+		}
+		resolved, err := s.Resolve(nil)
+		if err != nil {
+			return err
+		}
+		v, _ = deferredArgsCache.LoadOrStore(t, resolved)
+	}
+	given := map[string]any{}
+	if err := json.Unmarshal(args, &given); err != nil {
+		return err
+	}
+	return v.(*jsonschema.Resolved).Validate(given)
+}
+
 func cachedMatchJSON[In any](group string, t *sdkmcp.Tool) []byte {
 	key := deferredMatchKey{
 		name:        t.Name,
@@ -132,11 +155,15 @@ func deferTool[In any](group string, t *sdkmcp.Tool, h sdkmcp.ToolHandlerFor[In,
 		descLower: strings.ToLower(t.Description),
 		add:       func(srv *sdkmcp.Server) { sdkmcp.AddTool(srv, t, h) },
 		call: func(ctx context.Context, req *sdkmcp.CallToolRequest, args json.RawMessage) *sdkmcp.CallToolResult {
+			if len(args) == 0 {
+				args = json.RawMessage("{}")
+			}
+			if err := checkArguments[In](args); err != nil {
+				return errorResult(fmt.Errorf("arguments for %s: %w", t.Name, err))
+			}
 			var in In
-			if len(args) > 0 {
-				if err := json.Unmarshal(args, &in); err != nil {
-					return errorResult(fmt.Errorf("arguments for %s: %w", t.Name, err))
-				}
+			if err := json.Unmarshal(args, &in); err != nil {
+				return errorResult(fmt.Errorf("arguments for %s: %w", t.Name, err))
 			}
 			res, _, err := h(ctx, req, in)
 			if err != nil {

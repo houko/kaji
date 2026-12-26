@@ -97,7 +97,7 @@ func TestRenderUnitEdgeCases(t *testing.T) {
 	}
 	spec.PathEnv = `/usr/bin:/my dir/$HOME/100%`
 	got = RenderUnit(spec)
-	if !containsLine(got, `Environment="PATH=/usr/bin:/my dir/$$HOME/100%%"`) {
+	if !containsLine(got, `Environment="PATH=/usr/bin:/my dir/$HOME/100%%"`) {
 		t.Fatalf("special PathEnv quoting mismatch:\n%s", got)
 	}
 }

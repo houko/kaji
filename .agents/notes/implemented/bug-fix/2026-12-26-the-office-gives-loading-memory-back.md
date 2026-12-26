@@ -10,6 +10,8 @@ Kaji took about 10 GB on a Mac within 15 seconds of its start, 6 GB of it Go mem
 
 `stage` in `apps/kaji/internal/ui/studio/world.go` remembers the device of a scene it has just set up. After that scene's first frame it waits, off the UI goroutine, until the GPU has finished the frame and calls `debug.FreeOSMemory`. This happens once for each scene that is loaded: at the start, for another floor or company, and after a lost device.
 
+A new device's scene is loaded by its first frame rather than as soon as the device is there. Nothing is drawn behind a locked screen or in a window that has not been shown yet, so there the office used to be loaded, held 3.3 GB and gave none of it back until somebody looked.
+
 Without the wait the call came too early. The copies were still queued for the GPU and nothing was returned.
 
 ## Alternatives considered

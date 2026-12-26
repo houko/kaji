@@ -550,7 +550,7 @@ func newScheduleUpdateCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				if changed("timezone") && !changed("cron") && sc.EveryMs == 0 {
+				if changed("timezone") && !changed("cron") && !changed("every") && sc.EveryMs == 0 {
 					sc.Timezone = strings.TrimSpace(cadence.timezone)
 				} else if err := cadence.apply(&sc, false); err != nil {
 					return err

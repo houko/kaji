@@ -148,7 +148,7 @@ func TestEarlyExitWithSurvivingChild(t *testing.T) {
 
 // A process killed because its turn was stopped is a canceled turn, not a failed one.
 func TestStoppedTurnIsCanceledNotFailed(t *testing.T) {
-	var gone strings.Builder
+	var gone lockedBuffer
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	if err := harnessExitError(ctx, "Fake", io.EOF, nil, nil, &gone); !errors.Is(err, context.Canceled) {

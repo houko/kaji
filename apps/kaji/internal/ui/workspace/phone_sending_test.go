@@ -51,3 +51,23 @@ func TestPhoneSendsToANewSession(t *testing.T) {
 		t.Fatalf("the session on screen got %d messages", n)
 	}
 }
+
+// TestPhoneSendsTheWordBeingComposed presses Send while the keyboard still composes the last word.
+func TestPhoneSendsTheWordBeingComposed(t *testing.T) {
+	s, host := startLive(t, loginTurn(), threadPage)
+	// A message the host refuses comes back to the field.
+	host.answer(protocol.MsgSendSessionMsgReq, protocol.SessionSnapshot{ID: "a", WorkspaceID: "w", Provider: "claude", Status: protocol.SessionStatusRunning})
+	s.Type("id:session-composer-input", "Fix the ")
+	s.Compose("id:session-composer-input", "login")
+	s.Press("id:composer-send")
+	s.WaitUntil(3*time.Second, func() bool { return host.count(protocol.MsgSendSessionMsgReq) == 1 })
+	var req protocol.SendSessionMessageRequest
+	host.last(t, protocol.MsgSendSessionMsgReq, &req)
+	if req.Text != "Fix the login" {
+		t.Errorf("sent %q", req.Text)
+	}
+	s.Settle()
+	if field := s.Find("id:session-composer-input"); field.Text != "" || field.Composing != "" {
+		t.Errorf("the field keeps %q and %q after sending", field.Text, field.Composing)
+	}
+}

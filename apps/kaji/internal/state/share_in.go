@@ -235,6 +235,7 @@ func (sh *ShareInState) Send(id string, target ShareTarget, text string, keep []
 	_ = sh.LastHost.Set(target.HostID)
 
 	// Open the chat the share went to, where it shows as waiting until the host takes it.
+	app.Cloudflare.Close()
 	app.ActiveNav.Set(NavWorkspace)
 	app.ActivePane.Set(PaneChat)
 	if target.SessionID != "" {

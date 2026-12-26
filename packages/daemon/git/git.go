@@ -390,7 +390,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 		pwg.Add(2)
 		go func() {
 			defer pwg.Done()
-			out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z")
+			out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z")
 		}()
 		go func() {
 			defer pwg.Done()
@@ -401,7 +401,7 @@ func (s *Service) localStatusUncached(ctx context.Context, cwd string, layout re
 		}()
 		pwg.Wait()
 	} else {
-		out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "-z")
+		out, err = runGit(ctx, cwd, "--no-optional-locks", "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z")
 	}
 	if err == nil {
 		lines := strings.Split(out, "\x00")
@@ -1158,7 +1158,8 @@ func (s *Service) RemoveWorktree(ctx context.Context, repoRoot, worktreeDir stri
 	if err != nil {
 		return err
 	}
-	args := []string{"worktree", "remove"}
+	// git looks for new files the way git status does, so a user who has it leave them out would lose them.
+	args := []string{"-c", "status.showUntrackedFiles=normal", "worktree", "remove"}
 	if force {
 		args = append(args, "--force")
 	}
@@ -1277,7 +1278,7 @@ func (s *Service) refuseLosingWork(ctx context.Context, worktreeDir string) erro
 	if err != nil {
 		return err
 	}
-	out, err := runGit(ctx, worktreeDir, "status", "--porcelain")
+	out, err := runGit(ctx, worktreeDir, "status", "--porcelain", "--untracked-files=normal")
 	var begun, changed, untracked bool
 	for line := range strings.Lines(out) {
 		switch {
@@ -1345,12 +1346,7 @@ func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) (*protocol.Pul
 		Author           struct {
 			Login string `json:"login"`
 		} `json:"author"`
-		StatusCheckRollup []struct {
-			Name       string `json:"name"`
-			Status     string `json:"status"`
-			Conclusion string `json:"conclusion"`
-			DetailsURL string `json:"detailsUrl"`
-		} `json:"statusCheckRollup"`
+		StatusCheckRollup ghStatusRollup `json:"statusCheckRollup"`
 	}
 	if err := json.Unmarshal(out, &raw); err != nil {
 		return nil, err
@@ -1372,14 +1368,7 @@ func (s *Service) lookupGitHubPR(ctx context.Context, cwd string) (*protocol.Pul
 		Draft:      raw.IsDraft,
 		UpdatedAt:  time.Now().UTC(),
 	}
-	for _, c := range raw.StatusCheckRollup {
-		pr.Checks = append(pr.Checks, protocol.CICheck{
-			Name:       c.Name,
-			Status:     strings.ToLower(c.Status),
-			Conclusion: strings.ToLower(c.Conclusion),
-			URL:        c.DetailsURL,
-		})
-	}
+	pr.Checks = raw.StatusCheckRollup.checks()
 	return pr, nil
 }
 

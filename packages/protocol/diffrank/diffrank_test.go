@@ -118,3 +118,23 @@ func TestHeuristicDuplicateBaseSameDirAndStability(t *testing.T) {
 		t.Fatalf("duplicate-base Heuristic =\n%q\nwant\n%q", got, want)
 	}
 }
+
+func TestKindOf(t *testing.T) {
+	for p, want := range map[string]Kind{
+		"cmd/kaji/main.go":             KindCode,
+		"api/user.proto":               KindCode,
+		"web/app.config.ts":            KindCode,
+		"internal/login/login_test.go": KindTests,
+		"web/login.spec.ts":            KindTests,
+		"tests/fixtures/user.json":     KindTests,
+		"README.md":                    KindDocuments,
+		"docs/setup/linux.html":        KindDocuments,
+	} {
+		if got := KindOf(p, false); got != want {
+			t.Errorf("KindOf(%q) = %d, want %d", p, got, want)
+		}
+		if got := KindOf(p, true); got != KindGenerated {
+			t.Errorf("KindOf(%q) of a generated file = %d, want %d", p, got, KindGenerated)
+		}
+	}
+}
