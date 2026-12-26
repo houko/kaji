@@ -143,6 +143,8 @@ Agents you manage are now called sessions.
 - Moving a session to another computer goes on when the connection between the two drops for a moment during the import, instead of ending as failed although the session arrived.
 - When an app closes or loses its connection, a dictation it was just starting ends too, and sessions are no longer offered the browser of an app that is gone.
 - A bot can no longer give a bot it creates more permissions than it has itself.
+- Updating a plugin works for annotated Git tags, leaves a switched-off plugin off without starting it, and no longer waits for programs its build left running.
+- A plugin whose server ended is shown as failed even while a program it started still runs.
 
 ## 0.1.1 - 2026-12-25
 
