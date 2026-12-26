@@ -61,6 +61,7 @@ Agents you manage are now called sessions.
 - Add project > GitHub signs a computer in to GitHub, lists and searches your repositories and imports one into a folder that Kaji chooses; `kaji project import`, `repos` and `github login` do the same on the command line, and `kaji project sync` brings a project to another connected computer.
 - The button at the top right of a workspace offers only what delivers the work: a waiting request is answered in its card, which Command+G or Ctrl+G goes to, and a running session is stopped from the message box.
 - Hold the icon of the phone app to start a conversation, to dictate one at once, or to open the session that waits for you.
+- On an iPad and an unfolded phone, the lists stay on the left while a conversation, a computer or a page of Settings opens beside them; turning or folding keeps your draft and your place.
 - On phones, the new Hosts tab shows the load of every computer and starts a session on the one you pick, and the bell in Control opens one page for notifications and push addresses.
 - Settings > Models & permissions > Backup models lists models that go on with a turn when its own model stops, such as with a used-up quota or a refused login, and the conversation says which one took over and why.
 - MCP servers can be set once for all sessions, or for those of one project, whatever their agent: Settings > MCP servers, a project's settings and `kaji mcp` add, test and switch them.
