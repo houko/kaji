@@ -20,9 +20,11 @@ func TestSessionToolsDoNotReportTheCallersOwnActions(t *testing.T) {
 		return ag
 	}
 	lead, watcher := create("Lead"), create("Watcher")
-	// The lead stays in the turn that calls the tools, so a notice would wait in its queue.
-	if _, err := am.SendMessage(protocol.SendSessionMessageRequest{SessionID: lead.ID, Text: "hang forever"}); err != nil {
-		t.Fatal(err)
+	// Both stay in a turn, the lead in the one that calls the tools, so every notice waits in a queue of its own.
+	for _, id := range []string{lead.ID, watcher.ID} {
+		if _, err := am.SendMessage(protocol.SendSessionMessageRequest{SessionID: id, Text: "hang forever"}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	cs := connect(t, srv, lead.ID)
 	child := func(title, prompt string) string {
@@ -41,29 +43,32 @@ func TestSessionToolsDoNotReportTheCallersOwnActions(t *testing.T) {
 	call(t, cs, "wait_for_session", map[string]any{"session_id": child("Five", "say hello"), "timeout_ms": 10000}, nil)
 
 	deadline := time.Now().Add(10 * time.Second)
-	for len(am.FinishSubscriptions(watcher.ID)) > 0 || len(am.FinishSubscriptions(lead.ID)) > 0 {
+	queue := func(id string) []protocol.QueuedMessage {
+		snap, _ := am.Get(id)
+		return snap.QueuedMessages
+	}
+	for len(queue(watcher.ID)) < 5 || len(am.FinishSubscriptions(lead.ID)) > 0 {
 		if time.Now().After(deadline) {
 			t.Fatalf("still followed: %+v and %+v", am.FinishSubscriptions(watcher.ID), am.FinishSubscriptions(lead.ID))
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	waitSettled(t, am, watcher.ID)
-	if snap, _ := am.Get(lead.ID); len(snap.QueuedMessages) != 0 {
-		t.Fatalf("the lead was told about its own actions: %+v", snap.QueuedMessages)
-	}
-	tl, err := am.FetchTimeline(protocol.FetchTimelineRequest{SessionID: watcher.ID, Limit: 200})
-	if err != nil {
-		t.Fatal(err)
+	if q := queue(lead.ID); len(q) != 0 {
+		t.Fatalf("the lead was told about its own actions: %+v", q)
 	}
 	told := map[string]int{}
-	for _, r := range tl.Rows {
-		told[r.Item.ToolName]++
+	for _, q := range queue(watcher.ID) {
+		told[q.Source.Event]++
 	}
-	if told["session_errored"] != 2 || told["session_closed"] != 2 || told["session_finished"] != 1 {
+	if told[protocol.SessionNotificationErrored] != 2 || told[protocol.SessionNotificationClosed] != 2 || told[protocol.SessionNotificationFinished] != 1 {
 		t.Fatalf("the watcher heard %v", told)
 	}
-	if err := am.Abort(lead.ID); err != nil {
-		t.Fatal(err)
+	for _, id := range []string{lead.ID, watcher.ID} {
+		if err := am.Abort(id); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := am.WaitForFinish(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
 	}
-	waitSettled(t, am, lead.ID)
 }

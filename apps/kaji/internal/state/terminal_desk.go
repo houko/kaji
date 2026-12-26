@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo-terminal/pkg/workspace"
+	"github.com/nsgo-dev/nsgo/base/terminal"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/client"
@@ -186,6 +187,13 @@ func (s *AppState) newTerminalDesk(cx *core.Scope, p *deskPlan) *TerminalDesk {
 		OnOrphan: d.orphaned,
 		// The pane offers to start a terminal instead.
 		OnEmpty: func() {},
+		OnOpenLink: func(l terminal.Link) bool {
+			if !s.ServedElsewhere(l.URL) {
+				return false
+			}
+			s.OpenWebLink(l.URL)
+			return true
+		},
 	}
 	if p.key.dockKey {
 		dock, _ := ShortcutActionByID("terminal.dock")
@@ -206,8 +214,9 @@ func (s *AppState) newTerminalDesk(cx *core.Scope, p *deskPlan) *TerminalDesk {
 // terminalSettings are Kaji's look and language (tracked).
 func terminalSettings(cx *core.Scope, s *AppState) workspace.Settings {
 	st := workspace.Settings{
-		AppColors: true,
-		FontSize:  float64(s.CodeSize.Get()),
+		AppColors:  true,
+		FontFamily: s.CodeFamily(),
+		FontSize:   float64(s.CodeSize.Get()),
 		Strings: workspace.Strings{
 			CatTerminal: locales.PaneTerminal(cx), NewTab: locales.TerminalNew(cx), Close: locales.TerminalClosePane(cx),
 			SplitRight: locales.TerminalSplitRight(cx), SplitDown: locales.TerminalSplitDown(cx), SwapNextPane: locales.TerminalSwapNext(cx), BalanceSplits: locales.TerminalBalance(cx),

@@ -1,0 +1,15 @@
+# Local builds, tools and worktrees that the image does not use. .git stays: the version and the commit of the build come from it.
+**/node_modules
+**/dist
+**/.nsgo
+**/.output
+**/.tanstack
+.dev
+.worktrees
+bin
+kaji
+apps/cli/webui
+**/.DS_Store
+**/*.db
+**/*.db-wal
+**/*.db-shm

@@ -122,7 +122,7 @@ func (v View) Render(cx *core.Scope) core.Node {
 			}
 		},
 		Children: []core.Node{
-			motion.Sky(colors.Accent), sidebarHeader(cx, app, filterShown, v.OnDismiss, v.Compact),
+			motion.QuietSky(colors.Accent), sidebarHeader(cx, app, filterShown, v.OnDismiss, v.Compact),
 			projectHint(cx, app),
 			filterRow(cx, app, filterShown),
 			// The label the list is filtered by, clearable wherever the filter came from (the list's options, a chip on a row or the workspace header).
@@ -133,11 +133,17 @@ func (v View) Render(cx *core.Scope) core.Node {
 				Style: core.Style{FlexGrow: 1, MinHeight: core.Pt(0)},
 				Children: []core.Node{
 					core.View{
-						TestID:       "sidebar-list",
-						Focusable:    func() bool { return true },
-						LabelFunc:    func() string { return locales.NavWorkspaces(cx) },
-						Style:        core.Style{Padding: core.Edges{Top: 2, Right: 8, Bottom: 12, Left: 8}, Gap: 2, CornerRadius: 8},
-						StyleFunc:    func() core.Style { return core.Style{FocusVisible: ui.FocusRing(2)} },
+						TestID:    "sidebar-list",
+						Focusable: func() bool { return true },
+						LabelFunc: func() string { return locales.NavWorkspaces(cx) },
+						Style:     core.Style{Padding: core.Edges{Top: 2, Right: 8, Bottom: 12, Left: 8}, Gap: 2, CornerRadius: 8},
+						StyleFunc: func() core.Style {
+							// The row the keys act on shows the focus. A ring around the list is for one without rows, inside it, as the scrolling clips what lies outside.
+							if cursor.Get() != "" {
+								return core.Style{}
+							}
+							return core.Style{FocusVisible: ui.FocusRing(-2)}
+						},
 						OnMouseEnter: func(core.MouseEvent) { sh.FreezeSidebar(state.FreezePointer, true) },
 						OnMouseLeave: func(core.MouseEvent) { sh.FreezeSidebar(state.FreezePointer, false) },
 						OnFocusIn: func() {

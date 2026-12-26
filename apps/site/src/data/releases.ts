@@ -12,14 +12,16 @@ export type PackageFormat = "dmg" | "exe" | "x64" | "arm64";
 export const INSTALL_COMMANDS = {
   macos: `curl -fsSL ${LATEST_FILES}/install.sh | sh`,
   // Kaji has no desktop app on Linux, only the background service.
-  linux: `curl -fL --create-dirs -o ~/.local/bin/kaji-cli ${LATEST_FILES}/kaji-cli-linux-amd64 && chmod +x ~/.local/bin/kaji-cli && ~/.local/bin/kaji-cli daemon service install`,
+  linux: `curl -fL --create-dirs -o ~/.local/bin/kaji-cli ${LATEST_FILES}/kaji-cli-linux-$(uname -m | sed "s/x86_64/amd64/;s/aarch64/arm64/") && chmod +x ~/.local/bin/kaji-cli && ~/.local/bin/kaji-cli daemon service install`,
   windows: `irm ${LATEST_FILES}/install.ps1 | iex`,
 } as const;
 
 /** The command line tool has the same file name in every release, so GitHub's "latest" address works without the API. */
 export const CLI_FILES: { platform: Platform; name: string; url: string }[] = [
   { platform: "macos", name: "macOS (Apple silicon)", url: `${LATEST_FILES}/kaji-cli-darwin-arm64` },
+  { platform: "macos", name: "macOS (Intel)", url: `${LATEST_FILES}/kaji-cli-darwin-amd64` },
   { platform: "linux", name: "Linux (x86-64)", url: `${LATEST_FILES}/kaji-cli-linux-amd64` },
+  { platform: "linux", name: "Linux (ARM64)", url: `${LATEST_FILES}/kaji-cli-linux-arm64` },
   { platform: "windows", name: "Windows (x86-64)", url: `${LATEST_FILES}/kaji-cli-windows-amd64.exe` },
 ];
 
@@ -83,6 +85,11 @@ export function findFile(
 ): ReleaseFile | undefined {
   const wanted = PACKAGES[platform].find((item) => !format || item.format === format);
   return release?.assets.find((asset) => wanted?.file.test(asset.name));
+}
+
+/** The version in the name of an installer. A release that builds only the commands carries the installers of an earlier one. */
+export function installerVersion(file: ReleaseFile): string | undefined {
+  return /^kaji-(\d+(?:\.\d+)+)-/.exec(file.name)?.[1];
 }
 
 /** The desktop platform of a browser, or undefined on phones and tablets, which Kaji has no release for. */

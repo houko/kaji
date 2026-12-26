@@ -14,6 +14,7 @@ import (
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/motion"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
@@ -917,7 +918,7 @@ func phoneHintShown(app *state.AppState) bool {
 // phoneNotices are what the computer has to say over the list: it runs short of memory, disk or CPU, its daemon has an update pending, or the list can be grouped by project as it was.
 func phoneNotices(cx *core.Scope, app *state.AppState) core.Node {
 	return core.Group{
-		core.Show{When: func() bool { return pressureShown(app) }, Then: func(cx *core.Scope) core.Node { return phonePressure(cx, app) }},
+		core.Show{When: func() bool { return hostview.PressureShown(app) }, Then: func(cx *core.Scope) core.Node { return hostview.PhonePressure(cx, app) }},
 		core.Show{When: func() bool { return updateShown(app) }, Then: func(cx *core.Scope) core.Node { return phoneUpdate(cx, app) }},
 		core.Show{When: func() bool { return phoneHintShown(app) }, Then: func(cx *core.Scope) core.Node {
 			sh := app.Shell
@@ -927,34 +928,6 @@ func phoneNotices(cx *core.Scope, app *state.AppState) core.Node {
 			}}
 		}},
 	}
-}
-
-// phonePressure names the scarce resource and the heaviest process trees, each with a Stop that asks first.
-func phonePressure(cx *core.Scope, app *state.AppState) core.Node {
-	colors := phone.ColorsOf(cx)
-	hide := core.NewSignal(cx, false)
-	notice := func() *protocol.HostPressure {
-		if p := app.Resources.Notice(); p != nil {
-			return p
-		}
-		return &protocol.HostPressure{}
-	}
-	return phone.Notice{TestID: "host-pressure-notice", Icon: lucide.TriangleAlert, Title: func() string { return pressureTitle(cx, notice().Kind) }, Tint: func() core.Color {
-		if notice().Severity == protocol.PressureSevere {
-			return colors.Danger()
-		}
-		return colors.Waiting()
-	}, End: motion.Menu{
-		TestID: "host-pressure-hide", LabelFunc: func() string { return locales.PressureHide(cx) }, Open: hide.Get, OnOpenChange: func(o bool, _ base.Reason) { hide.Set(o) },
-		Face:     core.View{Style: core.Style{Width: core.Pt(phone.Target), Height: core.Pt(phone.Target), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}, Children: []core.Node{theme.Icon(lucide.X, 20, colors.Muted)}},
-		Children: pressureHideItems(cx, app, func() { hide.Set(false) }),
-	}, Children: []core.Node{core.Each(func() []protocol.ResourceUsage { return notice().Heaviest }, func(u protocol.ResourceUsage) string { return u.Kind + "/" + u.WorkspaceID + "/" + u.ID }, func(cx *core.Scope, item func() protocol.ResourceUsage, _ func() int) core.Node {
-		return core.View{TestID: "host-pressure-row-" + item().ID, Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Margin: core.Edges{Right: -8}}, Children: []core.Node{
-			phone.Label(func() string { return item().Name }, phone.TypeBody.Merge(core.Style{FlexGrow: 1, FlexBasis: core.Pt(0), MinWidth: core.Pt(0)}), colors.Muted, 1),
-			phone.Label(func() string { return pressureAmount(cx, notice().Kind, item()) }, phone.TypeMeta, colors.Faint, 1),
-			phone.TextAction(cx, "host-pressure-stop-"+item().ID, func() string { return locales.PressureStop(cx) }, func() { app.Resources.ConfirmEnd(item()) }),
-		}}
-	})}}
 }
 
 // phoneUpdate says what the local daemon's pending update waits for, with a Restart now, or how it failed.

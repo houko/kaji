@@ -51,9 +51,11 @@ type controlCenter struct {
 	mu     sync.Mutex
 	closed bool
 	// enabled is the role as the hosts were last followed with.
-	enabled bool
-	hosts   map[string]*controlHost // by connected host ID
-	tasks   map[string]store.ControlTask
+	enabled        bool
+	hosts          map[string]*controlHost // by connected host ID
+	hostByServerID map[string]*controlHost // reverse index: serverID -> *controlHost
+	tasks          map[string]store.ControlTask
+	taskBySession  map[[2]string]string // reverse index: [serverID, sessionID] -> task key
 	// keys serializes what is done to one task; a lock is a full channel.
 	keys map[string]chan struct{}
 	// nextDigest is zero while no digest is due.
@@ -97,13 +99,15 @@ func newControlCenter(d *Daemon, sessions []protocol.ControlSession) *controlCen
 	name, _ := os.Hostname()
 	serverID := d.cfgMgr.ServerID()
 	c := &controlCenter{
-		d:            d,
-		sender:       eventhooks.New(serverID, func() protocol.EventWebhookConfig { return d.cfgMgr.Config().ControlCenter.Webhook() }, d.logger()),
-		offlineAfter: controlOfflineAfter,
-		local:        &controlHost{serverID: serverID, name: cmp.Or(name, "this daemon"), online: true},
-		hosts:        map[string]*controlHost{},
-		tasks:        map[string]store.ControlTask{},
-		keys:         map[string]chan struct{}{},
+		d:              d,
+		sender:         eventhooks.New(serverID, func() protocol.EventWebhookConfig { return d.cfgMgr.Config().ControlCenter.Webhook() }, d.logger()),
+		offlineAfter:   controlOfflineAfter,
+		local:          &controlHost{serverID: serverID, name: cmp.Or(name, "this daemon"), online: true},
+		hosts:          map[string]*controlHost{},
+		hostByServerID: map[string]*controlHost{},
+		tasks:          map[string]store.ControlTask{},
+		taskBySession:  map[[2]string]string{},
+		keys:           map[string]chan struct{}{},
 	}
 	c.stopped, c.stop = context.WithCancel(context.Background())
 	tasks, err := d.store.ListControlTasks()
@@ -111,7 +115,7 @@ func newControlCenter(d *Daemon, sessions []protocol.ControlSession) *controlCen
 		d.logger().Error("control center: read tasks", "error", err)
 	}
 	for _, t := range tasks {
-		c.tasks[t.Key] = t
+		c.setTaskLocked(t)
 	}
 	c.local.setSessions(sessions)
 	c.syncTasksLocked(c.local)
@@ -129,6 +133,7 @@ func (c *controlCenter) start() {
 			case <-c.stopped.Done():
 				return
 			case now := <-t.C:
+				c.d.pages.sync()
 				c.tick(now)
 			}
 		}
@@ -282,6 +287,7 @@ func (c *controlCenter) hostsChanged() {
 			delete(c.hosts, id)
 		}
 	}
+	c.rebuildHostServerIndexLocked()
 }
 
 func offlineRank(h protocol.ConnectedHost) int {
@@ -472,7 +478,7 @@ func (c *controlCenter) digest(ctx context.Context) protocol.ControlDigest {
 	return out
 }
 
-// handleControlRPC serves control.*. Every daemon can be watched; the rest needs the role.
+// handleControlRPC serves control.*. Every daemon can be watched and has pages; the rest needs the role.
 func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm protocol.SessionMessage) bool {
 	center := func() error {
 		if !d.control.config().Enabled {
@@ -519,6 +525,19 @@ func (d *Daemon) handleControlRPC(ctx context.Context, client *wsClient, sm prot
 			res = d.control.sendDigest(ctx)
 		}
 		d.sendSessionReply(client, protocol.MsgControlDigestResp, sm.RequestID, res, err)
+	case protocol.MsgControlPagesReq:
+		d.sendSessionReply(client, protocol.MsgControlPagesResp, sm.RequestID, d.controlPages(ctx), nil)
+	case protocol.MsgControlLinkCreateReq:
+		var req protocol.CreateControlLinkRequest
+		var res protocol.CreateControlLinkResponse
+		err := json.Unmarshal(sm.Data, &req)
+		if err == nil {
+			client.mu.Lock()
+			issuer := client.principalID
+			client.mu.Unlock()
+			res, err = d.createControlLink(ctx, client.permissions(), issuer, req)
+		}
+		d.sendSessionReply(client, protocol.MsgControlLinkCreateResp, sm.RequestID, res, err)
 	default:
 		return false
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/phone"
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 	"github.com/yldm-ai/kaji/packages/protocol"
@@ -56,10 +57,10 @@ func TestAnotherComputerIsOfflineSinceItWasLost(t *testing.T) {
 	words := func(remote state.RemoteHost) string {
 		app.Post(func() { s.RemoteSessions.Set(map[string]state.RemoteHost{"a": remote}) })
 		app.Settle()
-		return core.Untracked(s.Scope, func() string { return settingsHostWords(s.Scope, s, host, now) })
+		return core.Untracked(s.Scope, func() string { return hostview.Words(s.Scope, s, host, now) })
 	}
 	since := func(at time.Time) string {
-		return locales.PhSettingsOff(s.Scope, settingsHostSince(s.Scope, at, now))
+		return locales.PhSettingsOff(s.Scope, hostview.Since(s.Scope, at, now))
 	}
 	if got := words(state.RemoteHost{ID: "a", Status: state.RemoteOffline, Fetched: listed, Lost: lost}); got != since(lost) {
 		t.Errorf("a computer lost at 17:40 is %q", got)
@@ -100,6 +101,9 @@ func TestPhoneSettingsLeaveOutDesktopTools(t *testing.T) {
 	}
 	if app = section(state.SettingsAppearance); len(app.QueryMounted("id:settings-item-appearance.interface-size")) > 0 || len(app.QueryMounted("id:settings-item-appearance.code-size")) == 0 {
 		t.Error("Appearance does not leave out the interface size alone, which the phone's own text size covers")
+	}
+	if len(app.QueryMounted("id:settings-item-appearance.code-font")) > 0 {
+		t.Error("Appearance offers a font for code, though a phone does not tell its fonts")
 	}
 	app, _ = startHosts(t, nil, MoreScreen)
 	app.Press("id:settings-search-toggle")
@@ -175,12 +179,12 @@ func TestPhoneSearchLeavesOutTheComputersOwnSettings(t *testing.T) {
 	}
 }
 
-// A phone's conversation folds its finished turns by itself and has no outline, so neither is a setting there.
+// A phone's conversation folds its finished turns by itself, has no outline and is as wide as the screen, and a phone does not tell its fonts, so none of these is a setting there.
 func TestPhoneLeavesOutTheChatDisplay(t *testing.T) {
 	page, _ := startSettings(t, state.SettingsAppearance)
 	more, _ := startHosts(t, nil, MoreScreen)
 	finds := searchSettings(more)
-	for id, query := range map[string]string{"chat.display": "collapse", "chat.outline": "outline"} {
+	for id, query := range map[string]string{"chat.display": "collapse", "chat.outline": "outline", "appearance.chat-width": "chat width", "appearance.code-font": "code font"} {
 		if len(page.QueryMounted("id:settings-item-"+id)) > 0 {
 			t.Errorf("Appearance shows %s", id)
 		}
@@ -206,7 +210,7 @@ func TestPhoneSearchInJapanese(t *testing.T) {
 func TestPhoneSearchFindsOnlyWhatItsPagesShow(t *testing.T) {
 	// These rows wait for a connected computer, or for a choice or data that brings them up.
 	waits := func(id string) bool {
-		return strings.HasPrefix(id, "access.") || strings.HasPrefix(id, "tunnels.") || strings.HasPrefix(id, "daemon.placement") || slices.Contains([]string{"daemon.cluster", "appearance.plugin-theme", "notifications.volume", "metadata.model", "backup-models.add", "cleanup.inactive-action", "about.licenses"}, id)
+		return strings.HasPrefix(id, "access.") || strings.HasPrefix(id, "tunnels.") || strings.HasPrefix(id, "daemon.placement") || slices.Contains([]string{"daemon.cluster", "appearance.plugin-theme", "notifications.volume", "metadata.model", "backup-models.add", "general.failed-checks", "cleanup.inactive-action", "about.licenses", "worktrees.folder"}, id)
 	}
 	more, _ := startHosts(t, nil, MoreScreen)
 	finds := searchSettings(more)

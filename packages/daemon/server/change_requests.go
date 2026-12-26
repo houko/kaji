@@ -72,6 +72,12 @@ func (d *Daemon) newChangeRequestRuntime(interval time.Duration) *changeRequestR
 			_, err := d.sessions.SendMessage(protocol.SendSessionMessageRequest{SessionID: sessionID, Text: text})
 			return err
 		},
+		Checks: prwatch.Checks{
+			Enabled: func() bool { return d.cfgMgr.Config().SendFailedChecks },
+			Ready:   d.sessions.ReadyForChecks,
+			Send:    d.sessions.SendFailedChecks,
+			GiveUp:  d.sessions.NoteChecksGivenUp,
+		},
 		OnStatus: func(url string, st protocol.ChangeRequestStatus, err error) { rt.applyPRRefStatus(url, st, err) },
 		Logf:     log.Printf,
 		OnChange: rt.broadcastWatches,
@@ -286,7 +292,7 @@ func (d *Daemon) createWorkspaceWorktree(ctx context.Context, repoRoot string, r
 		CheckoutSource: req.CheckoutSource,
 	}
 	if strings.TrimSpace(req.WorktreeSlug) != "" {
-		wreq.TargetDir = git.WorktreeDirForSlug(repoRoot, req.WorktreeSlug)
+		wreq.TargetDir = d.git.WorktreeDir(repoRoot, req.WorktreeSlug)
 	}
 	if req.PRNumber > 0 && req.CheckoutSource == nil {
 		// The same path as a checkout source, so a fork's head is gated like one. Without a forge it may be a merge request too.

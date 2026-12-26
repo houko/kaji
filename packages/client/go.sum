@@ -466,8 +466,8 @@ github.com/nsgo-dev/nsgo v0.7.1-nightly.20261225.0.20261225175822-b5a4af0687df h
 github.com/nsgo-dev/nsgo v0.7.1-nightly.20261225.0.20261225175822-b5a4af0687df/go.mod h1:fO9Hctbnex4V7bXeKrV0r/VJHnMIovZFUjVlINpok6c=
 github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924 h1:3xG1okppmMEwa9bis8aXF+6De6VIUZwxdO7tpzCvJqw=
 github.com/nsgo-dev/nsgo-agio v0.5.2-0.20261224125705-ff1eab3b0924/go.mod h1:EY5WvQQSubuvKayf2dCzUo38emcab79PpwJLntd5bPI=
-github.com/nsgo-dev/nsgo-deployer v0.0.0-20261225215121-9dd232c416f5 h1:idZxLCDiB2i5dQK1kKCJVf8AbzCXOy0f+4x91RhXL/o=
-github.com/nsgo-dev/nsgo-deployer v0.0.0-20261225215121-9dd232c416f5/go.mod h1:SPOVtef6WpHCG9fStbnI5AOZB25l3Q1cwdLpiA0FmMA=
+github.com/nsgo-dev/nsgo-deployer v0.1.1-0.20261226000620-d4103227da37 h1:G0vATZATqKhXhBV68qUALNA5FIj30xBtbx19T3LZGK0=
+github.com/nsgo-dev/nsgo-deployer v0.1.1-0.20261226000620-d4103227da37/go.mod h1:SPOVtef6WpHCG9fStbnI5AOZB25l3Q1cwdLpiA0FmMA=
 github.com/onsi/gomega v1.44.0 h1:eAiGl3Pw5jz5GQdDff0BcxYpAX1JxW8xD7mFUuwNfZQ=
 github.com/onsi/gomega v1.44.0/go.mod h1:e/C2HwaZ1DhvjzXXuFhcR7hY7Sh9pl7MmoWKEjzwcdA=
 github.com/opencontainers/go-digest v1.0.0 h1:apOUWs51W5PlhuyGyz9FCeeBIOUDA/6nW8Oi/yOhh5U=

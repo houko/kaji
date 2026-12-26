@@ -88,7 +88,7 @@ func chatPane(cx *core.Scope, app *state.AppState, conversation *sessionConversa
 			sessionFolderCallout(cx, app),
 
 			// Conversation viewport
-			conversation.Viewport(cx, "session-conversation", 760, func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }, func() bool { return true }),
+			conversation.Viewport(cx, "session-conversation", app.Chat.ColumnWidth(760), func(cx *core.Scope) core.Node { return emptyChatState(cx, app) }, func() bool { return true }),
 
 			// Where the session stands, for a user who comes back to it
 			sessionRecap(cx, app),
@@ -178,13 +178,14 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 					}
 					return core.Style{}
 				},
-				Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(760)},
+				Style: core.Style{Width: core.Pct(100), MaxWidth: app.Chat.MaxWidth(760)},
 				// Focus anywhere in the composer, its accessories included, makes this the focused chat pane; the composer's own keys, Up and Down recall over an empty or recalled draft among them, follow its editor's focus.
 				OnFocusIn: func() { app.FocusedChatPane.Set(state.ChatPaneMain) },
 				Children: []core.Node{
 					queueRecovery(cx, app, app.SelectedSessionID.Get),
 					messageEditing(cx, app, app.SelectedSessionID.Get),
 					chatRecipient(cx, app, app.SelectedSessionID.Get, "main"),
+					promptImprovement{app, state.ChatPaneMain}.line(cx),
 					promptRecall(cx, app, timeline.GetUntracked, composerFocused.Get),
 					core.Show{
 						When: composerFocused.Get,
@@ -219,9 +220,16 @@ func ComposerDock(cx *core.Scope, app *state.AppState, conv *chat.ConversationSt
 							return core.View{
 								Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Padding: core.Symmetric(4, 8)},
 								Children: []core.Node{
-									core.Each(app.PendingAttachments.Get, state.AttachmentKey,
+									// Files of one name have one path in every workspace, so the key says whose draft the picture is in.
+									core.Each(app.PendingAttachments.Get, func(a protocol.SessionAttachment) string {
+										return app.Chat.ActiveDraftKey() + " " + state.AttachmentKey(a)
+									},
 										func(cx *core.Scope, item func() protocol.SessionAttachment, _ func() int) core.Node {
-											return ComposerAttachmentChip(cx, item(), func() { app.MarkUpComposerPicture(item()) }, func() { app.RemovePendingAttachment(item()) })
+											cwd := ""
+											if ws := core.Untracked(cx, app.SelectedWorkspace); ws != nil {
+												cwd = ws.Cwd
+											}
+											return ComposerAttachmentChip(cx, app, cwd, item(), func() { app.MarkUpComposerPicture(item()) }, func() { app.RemovePendingAttachment(item()) })
 										}),
 									uploadChips(app, app.Chat.Uploads),
 								},
@@ -602,7 +610,7 @@ func timelineRowNode(cx *core.Scope, app *state.AppState, sessionID func() strin
 								return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
 							},
 							Children: []core.Node{
-								selectableToolLog(cx, output, func() bool { return itemFn().Item.ToolStatus == protocol.ToolCallRunning }, conv),
+								selectableToolLog(cx, app, output, func() bool { return itemFn().Item.ToolStatus == protocol.ToolCallRunning }, conv),
 							},
 						}
 					},

@@ -37,9 +37,11 @@ func (s *AppState) UpdateTerminalLook(fn func(*TerminalLook)) {
 	_ = s.TerminalLook.Set(look)
 }
 
-// apply writes the look over st, whose font size is the code size.
+// apply writes the look over st, whose font and font size are those of code.
 func (l TerminalLook) apply(st *workspace.Settings) {
-	st.FontFamily = l.Font
+	if l.Font != "" {
+		st.FontFamily = l.Font
+	}
 	if l.Size > 0 {
 		st.FontSize = l.Size
 	}

@@ -32,14 +32,9 @@ var addressLoginRe = regexp.MustCompile(`://[^/\s]*@`)
 
 // CloneRepo clones a GitHub repository (owner/repo) or any address git understands into targetDir, by default a folder in the user's home named after the repository, and returns the folder. The clone ends with ctx or after protocol.GitCloneTimeout, and one that does not finish leaves nothing behind.
 func (s *Service) CloneRepo(ctx context.Context, repo, targetDir, proto string) (string, error) {
-	repo = strings.TrimSpace(repo)
-	if repo == "" {
-		return "", errors.New("repository cannot be empty")
-	}
-	address := cloneAddress(repo, proto)
-	remote, ok := gitremote.Parse(address)
-	if !ok {
-		return "", fmt.Errorf("%s is not the address of a repository", addressLoginRe.ReplaceAllString(repo, "://"))
+	address, remote, err := RemoteAddress(repo, proto)
+	if err != nil {
+		return "", err
 	}
 	dir, err := cloneTarget(targetDir, remote.Repo())
 	if err != nil {
@@ -60,7 +55,7 @@ func (s *Service) CloneRepo(ctx context.Context, repo, targetDir, proto string) 
 		}
 	}()
 	part := filepath.Join(tmp, filepath.Base(dir))
-	if err := runClone(ctx, address, remote, tmp, part); err != nil {
+	if err := s.runClone(ctx, address, remote, tmp, part); err != nil {
 		return "", err
 	}
 	// Windows does not rename onto the empty folder that cloneTarget let pass.
@@ -71,6 +66,20 @@ func (s *Service) CloneRepo(ctx context.Context, repo, targetDir, proto string) 
 		return "", err
 	}
 	return dir, nil
+}
+
+// RemoteAddress is the address CloneRepo clones repo from.
+func RemoteAddress(repo, proto string) (string, gitremote.Remote, error) {
+	repo = strings.TrimSpace(repo)
+	if repo == "" {
+		return "", gitremote.Remote{}, errors.New("repository cannot be empty")
+	}
+	address := cloneAddress(repo, proto)
+	remote, ok := gitremote.Parse(address)
+	if !ok {
+		return "", remote, fmt.Errorf("%s is not the address of a repository", addressLoginRe.ReplaceAllString(repo, "://"))
+	}
+	return address, remote, nil
 }
 
 // cloneAddress is the address to clone repo from: repo itself unless it is GitHub's owner/repo.
@@ -112,8 +121,8 @@ func folderTaken(dir string) error {
 	return fmt.Errorf("%s already exists and is not an empty folder", dir)
 }
 
-// runClone clones address into dir with gh when that has an account for its host, which is also what lists the repositories to choose from, and with git otherwise. Neither asks for a password, and a failure of one is not tried again with the other.
-func runClone(ctx context.Context, address string, remote gitremote.Remote, cwd, dir string) error {
+// runClone clones address into dir with gh when that has an account for its host, and with git otherwise. Neither asks for a password, and a failure of one is not tried again with the other. Where the host's own access was refused, the daemon's GitHub sign-in is tried.
+func (s *Service) runClone(ctx context.Context, address string, remote gitremote.Remote, cwd, dir string) error {
 	ctx, cancel := context.WithTimeout(ctx, cloneTimeout)
 	defer cancel()
 	bin, args := "git", []string{"clone", "--quiet", "--", address, dir}
@@ -122,6 +131,47 @@ func runClone(ctx context.Context, address string, remote gitremote.Remote, cwd,
 		bin, args = "gh", []string{"repo", "clone", address, dir, "--", "--quiet"}
 		env = append(env, forgeCLIEnv...)
 	}
+	why, err := cloneOnce(ctx, bin, env, cwd, args...)
+	hint := ""
+	if err != nil && ctx.Err() == nil && (cloneRefused(why) || remote.SSH() && strings.Contains(why, "Host key verification failed")) {
+		base := s.gitHubURL()
+		if onGitHub(base, remote) {
+			hint = " To clone a private GitHub repository, run gh auth login or kaji project github login on the host."
+			// A host that signed in to GitHub through Kaji only has no ssh key there, so an ssh address is cloned over https.
+			web := address
+			if remote.SSH() {
+				web = base + "/" + remote.Path + ".git"
+			}
+			if tokenEnv := s.gitHubTokenEnv(ctx, cwd, web); tokenEnv != nil {
+				if err := os.RemoveAll(dir); err != nil {
+					return err
+				}
+				hint = " Kaji's GitHub sign-in has no access to it either."
+				why, err = cloneOnce(ctx, "git", append(unattendedGitEnv(ctx, cwd), tokenEnv...), cwd, "clone", "--quiet", "--", web, dir)
+			}
+		}
+	}
+	if err == nil {
+		return nil
+	}
+	name := strings.TrimPrefix(remote.Host+"/"+remote.Path, "/")
+	switch {
+	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+		return fmt.Errorf("cloning %s took longer than %.0f minutes and was stopped", name, cloneTimeout.Minutes())
+	case ctx.Err() != nil:
+		return fmt.Errorf("cloning %s was stopped before it finished", name)
+	}
+	if why == "" {
+		why = err.Error()
+	}
+	if cloneRefused(why) {
+		return fmt.Errorf("the host has no access to %s, or it does not exist.%s\n%s", name, hint, why)
+	}
+	return fmt.Errorf("cloning %s failed: %s", name, why)
+}
+
+// cloneOnce runs one clone and returns what it printed, without the logins in addresses.
+func cloneOnce(ctx context.Context, bin string, env []string, cwd string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.Dir = cwd
 	cmd.Env = env
@@ -132,30 +182,12 @@ func runClone(ctx context.Context, address string, remote gitremote.Remote, cwd,
 	err := cmd.Run()
 	// The clone is done when git is, even if something its hooks started still holds the output.
 	if err == nil || errors.Is(err, exec.ErrWaitDelay) && ctx.Err() == nil {
-		return nil
+		return "", nil
 	}
 	if ctx.Err() != nil {
 		killChildren(cmd)
 	}
-	name := strings.TrimPrefix(remote.Host+"/"+remote.Path, "/")
-	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return fmt.Errorf("cloning %s took longer than %.0f minutes and was stopped", name, cloneTimeout.Minutes())
-	case ctx.Err() != nil:
-		return fmt.Errorf("cloning %s was stopped before it finished", name)
-	}
-	why := strings.TrimSpace(addressLoginRe.ReplaceAllString(output.String(), "://"))
-	if why == "" {
-		why = err.Error()
-	}
-	if cloneRefused(why) {
-		hint := ""
-		if bin == "git" && remote.Host == "github.com" {
-			hint = " To clone a private GitHub repository, run gh auth login on the host."
-		}
-		return fmt.Errorf("the host has no access to %s, or it does not exist.%s\n%s", name, hint, why)
-	}
-	return fmt.Errorf("cloning %s failed: %s", name, why)
+	return strings.TrimSpace(addressLoginRe.ReplaceAllString(output.String(), "://")), err
 }
 
 // ghClones reports whether gh clones address: one on GitHub that it is signed in to. An address that brings its own login, or that goes over ssh, does not need gh's.

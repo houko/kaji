@@ -103,6 +103,7 @@ func DefaultConfig() protocol.DaemonConfig {
 		TurnRepeatCalls:      protocol.DefaultTurnRepeatCalls,
 		TurnRetries:          protocol.DefaultTurnRetries,
 		UsageLimitAutoResume: true,
+		SendFailedChecks:     true,
 		AutoCompact:          protocol.AutoCompactConfig{ThresholdPercent: protocol.DefaultAutoCompactThreshold},
 		KeepAwake:            protocol.KeepAwakeSession,
 		HostPressureWarnings: true,
@@ -422,11 +423,23 @@ func validateConfig(cfg protocol.DaemonConfig) error {
 	if err := protocol.ValidateLimitSettings(cfg); err != nil {
 		return err
 	}
+	if err := cfg.Projects.Validate(); err != nil {
+		return err
+	}
+	if err := cfg.Worktrees.Validate(); err != nil {
+		return err
+	}
 	if err := cfg.Schedules.Validate(); err != nil {
 		return err
 	}
 	if err := cfg.WorkspaceCleanup.Validate(); err != nil {
 		return err
+	}
+	if err := protocol.ValidateHostLabels(cfg.Placement.Labels); err != nil {
+		return fmt.Errorf("placement.labels: %w", err)
+	}
+	if err := protocol.ValidateHostTaints(cfg.Placement.Taints); err != nil {
+		return fmt.Errorf("placement.taints: %w", err)
 	}
 	if err := protocol.ValidateSwarmSettings(cfg); err != nil {
 		return err

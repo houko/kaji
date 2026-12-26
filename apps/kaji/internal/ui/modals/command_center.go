@@ -59,6 +59,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 	slotFocus := false
 	openAttention := func(key string) {
 		app.CommandOpen.Set(false)
+		app.Cloudflare.Close()
 		if hostID, wsID := state.SplitRemoteHostKey(key); hostID != "" {
 			app.OpenRemoteAttention(hostID, wsID)
 			return
@@ -268,6 +269,7 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 		Then: func(cx *core.Scope) core.Node {
 			return paletteSlotKeys(app, func(id string) {
 				app.CommandOpen.Set(false)
+				app.Cloudflare.Close()
 				run(id)
 			})
 		},
@@ -283,6 +285,10 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 
 	onSelect := func(id string) {
 		app.CommandOpen.Set(false)
+		if id != "nav:cloudflare" {
+			// What the palette does shows under the page.
+			app.Cloudflare.Close()
+		}
 		wsID := app.SelectedWorkspaceID.GetUntracked()
 		switch {
 		case id == "action:new-workspace":
@@ -406,6 +412,8 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			app.UsageOpen.Set(true)
 		case id == "nav:remote-desktop":
 			app.RemoteDesktop.Show()
+		case id == "nav:cloudflare":
+			app.Cloudflare.Show()
 		case id == "nav:plugins":
 			app.OpenSetting(state.SettingsPlugins)
 		case id == "nav:settings":
@@ -494,6 +502,9 @@ func commandCenter(cx *core.Scope, app *state.AppState, run func(id string) bool
 			}
 		case id == "composer:stash":
 			app.Chat.StashComposer()
+		case id == "composer:improve":
+			app.Improver.Improve()
+			app.Shell.FocusComposer.Set(true)
 		case id == "composer:copy-prompt-link":
 			if link := app.ComposerPromptLink(); link != "" {
 				cx.SetClipboard(link)
@@ -1115,6 +1126,9 @@ func appendBaseCommandItems(cx *core.Scope, app *state.AppState, out []base.Comm
 		base.CommandItem{ID: "nav:plugins", Label: locales.NavPlugins(cx), Group: navGroup, Icon: lucide.Puzzle()},
 		base.CommandItem{ID: "nav:settings", Label: locales.NavSettings(cx), Group: navGroup, Icon: lucide.Settings()},
 	)
+	if app.Cloudflare != nil {
+		out = append(out, base.CommandItem{ID: "nav:cloudflare", Label: "Cloudflare", Group: navGroup, Icon: lucide.Cloud()})
+	}
 
 	// Panes
 	panes := locales.ShellGroupPanes(cx)
@@ -1559,7 +1573,7 @@ func recentItems(cx *core.Scope, app *state.AppState, waiting map[string]bool) [
 	return out
 }
 
-// verbItems are the empty query's actions: the verbs that apply now, approve and deny on the attention slot's card, the next workspace that needs the user, Ship with the step its button shows, sending review comments, stopping the session, Done, Snooze, opening Review and a new task.
+// verbItems are the empty query's actions: the verbs that apply now, approve and deny on the attention slot's card, the next workspace that needs the user, Ship with the delivery step its button shows, sending review comments, stopping the session, Done, Snooze, opening Review and a new task.
 func verbItems(cx *core.Scope, app *state.AppState, needsUser bool) []base.CommandItem {
 	sh := app.Shell
 	inWorkspace := app.ActiveNav.Get() == state.NavWorkspace && app.SelectedWorkspace() != nil
@@ -1570,7 +1584,7 @@ func verbItems(cx *core.Scope, app *state.AppState, needsUser bool) []base.Comma
 	ship := false
 	if inWorkspace && !app.CompactLayout.Get() {
 		primary, _ := app.Ship.Action()
-		ship = primary.Kind != state.ShipNone && !primary.Disabled()
+		ship = primary.Kind != state.ShipNone && !primary.Disabled() && !primary.AboutSession()
 	}
 	verbs := []struct {
 		id    string

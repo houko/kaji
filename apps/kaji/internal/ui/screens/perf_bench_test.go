@@ -10,6 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/hostview"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -488,10 +489,10 @@ func TestPass6ScreensParity(t *testing.T) {
 		dups := idx.dupNames.Get()
 		for _, h := range hosts {
 			var got string
-			if _, ok := dups[settingsHostName(h)]; ok {
+			if _, ok := dups[hostview.Name(h)]; ok {
 				got = settingsHostAddressFrom(h)
 			}
-			want := settingsHostAddress(s, h)
+			want := hostview.Address(s, h)
 			if got != want {
 				t.Errorf("host %s: fast address = %q, want %q", h.ID, got, want)
 			}

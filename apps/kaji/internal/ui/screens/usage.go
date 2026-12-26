@@ -1,7 +1,7 @@
 package screens
 
 import (
-	"fmt"
+	"cmp"
 	"slices"
 	"strconv"
 	"time"
@@ -156,10 +156,10 @@ func usageQuotas(cx *core.Scope, app *state.AppState) core.Node {
 						return strconv.Itoa(totals.Get().sessions)
 					}),
 					usageStatCard(cx, colors, func() string { return locales.UsageTotalTokens(cx) }, func() string {
-						return strconv.FormatInt(totals.Get().tokens, 10)
+						return usageview.CompactTokens(totals.Get().tokens)
 					}),
 					usageStatCard(cx, colors, func() string { return locales.UsageRecordedSpend(cx) }, func() string {
-						return fmt.Sprintf("$%.4f", totals.Get().costUSD)
+						return usageview.Spend(totals.Get().costUSD)
 					}),
 				},
 			},
@@ -270,7 +270,7 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 							core.Show{
 								When: func() bool { return item().CostUSD > 0 },
 								Then: func(cx *core.Scope) core.Node {
-									return theme.Textf(func() string { return fmt.Sprintf("$%.4f", item().CostUSD) }, 12.5, ui.Medium, colors.Text)
+									return theme.Textf(func() string { return usageview.Spend(item().CostUSD) }, 12.5, ui.Medium, colors.Text)
 								},
 							},
 							core.Show{When: compact.Get, Then: func(cx *core.Scope) core.Node {
@@ -301,10 +301,7 @@ func usageCard(cx *core.Scope, app *state.AppState, colors ui.Colors, item func(
 								Style: core.Style{Direction: core.Row, JustifyContent: core.JustifySpaceBetween},
 								Children: []core.Node{
 									theme.Textf(func() string {
-										if r := item().ResetAt; r != "" {
-											return r
-										}
-										return locales.UsageTitle(cx)
+										return cmp.Or(usageview.ResetLabel(cx, item().ResetAt, now()), locales.UsageTitle(cx))
 									}, 12, ui.Regular, colors.Muted),
 									theme.Textf(func() string { return usageview.ShareText(cx, total(), now()) }, 12, ui.Medium, colors.Text),
 								},

@@ -67,7 +67,7 @@ func History(cx *core.Scope, app *state.AppState) core.Node {
 					core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 28}, Children: []core.Node{
 						historyFigure("tokens", colors, func() string { return locales.UsageHistoryTokens(cx) }, func() string { return CompactTokens(total.Get().Tokens()) }),
 						historyFigure("cached", colors, func() string { return locales.UsageHistoryCached(cx) }, func() string { return CompactTokens(total.Get().CachedInputTokens) }),
-						historyFigure("spend", colors, func() string { return locales.UsageHistorySpend(cx) }, func() string { return historySpend(total.Get().CostUSD) }),
+						historyFigure("spend", colors, func() string { return locales.UsageHistorySpend(cx) }, func() string { return Spend(total.Get().CostUSD) }),
 						historyFigure("turns", colors, func() string { return locales.UsageHistoryTurns(cx) }, func() string { return i18n.FormatInteger(i18n.Language(cx), float64(total.Get().Turns)) }),
 					}},
 					historyChart(cx, h),
@@ -201,7 +201,7 @@ func historyChart(cx *core.Scope, h *state.UsageHistoryState) core.Node {
 func historyBarText(cx *core.Scope, b historyBar) string {
 	parts := []string{historyDay(cx, b.Start), CompactTokens(b.Tokens()) + " " + locales.UsageHistoryTokens(cx)}
 	if b.CostUSD > 0 {
-		parts = append(parts, historySpend(b.CostUSD))
+		parts = append(parts, Spend(b.CostUSD))
 	}
 	return strings.Join(parts, " · ")
 }
@@ -263,7 +263,7 @@ func historyTable(cx *core.Scope, app *state.AppState, h *state.UsageHistoryStat
 					}},
 					number(func() string { return CompactTokens(row().Tokens()) }, colors.Text),
 					number(func() string { return CompactTokens(row().OutputTokens) }, colors.Text),
-					number(func() string { return historySpend(row().CostUSD) }, colors.Text),
+					number(func() string { return Spend(row().CostUSD) }, colors.Text),
 					number(func() string { return i18n.FormatInteger(i18n.Language(cx), float64(row().Turns)) }, colors.Text),
 				},
 			}
@@ -279,10 +279,13 @@ func historyDay(cx *core.Scope, at time.Time) string {
 	return i18n.FormatDate(i18n.Language(cx), at, i18n.DateOptions{Skeleton: "MMMd"})
 }
 
-// historySpend is a dash for agents that report no cost.
-func historySpend(usd float64) string {
+// Spend writes a cost in cents, and a dash for agents that report none.
+func Spend(usd float64) string {
 	if usd == 0 {
 		return "–"
+	}
+	if usd < .005 {
+		return "<$0.01"
 	}
 	return "$" + strconv.FormatFloat(usd, 'f', 2, 64)
 }

@@ -681,6 +681,25 @@ func boardCardView(cx *core.Scope, app *state.AppState, item func() protocol.Boa
 									},
 								},
 								core.Show{
+									When: func() bool { return item().Issue != nil },
+									Then: func(cx *core.Scope) core.Node {
+										ref := func() string {
+											if issue := item().Issue; issue != nil {
+												return issue.Ref()
+											}
+											return ""
+										}
+										if issue := core.Untracked(cx, item).Issue; issue == nil || issue.URL == "" {
+											return motion.Badge{TextFunc: ref, Variant: ui.BadgeNeutral}
+										}
+										return motion.Action{TestID: "board-card-issue-" + id, TextFunc: ref, LabelFunc: func() string { return locales.BoardCardOpenIssue(cx, ref()) }, Icon: lucide.ExternalLink, Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() {
+											if issue := core.Untracked(cx, item).Issue; issue != nil {
+												cx.OpenURL(issue.URL, nil)
+											}
+										}}
+									},
+								},
+								core.Show{
 									When: func() bool { return item().Provider != "" },
 									Then: func(cx *core.Scope) core.Node {
 										return theme.ProviderMark{Provider: item().Provider, Size: 13}

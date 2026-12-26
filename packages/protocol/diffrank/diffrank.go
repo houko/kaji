@@ -306,6 +306,31 @@ func tierOfSplit(generated bool, dir, base string) int {
 	return tierSource
 }
 
+// Kind is what a changed file is to a reviewer.
+type Kind int
+
+// The kinds, in the order a summary of a change lists them.
+const (
+	KindCode Kind = iota
+	KindTests
+	KindGenerated
+	KindDocuments
+)
+
+// KindOf sorts the changed file at p by its path, by the rules Heuristic orders with. generated says that the daemon marked it as generated.
+func KindOf(p string, generated bool) Kind {
+	dir, base := splitDirBase(p)
+	switch tierOfSplit(generated, dir, base) {
+	case tierGenerated:
+		return KindGenerated
+	case tierTest:
+		return KindTests
+	case tierDocs:
+		return KindDocuments
+	}
+	return KindCode
+}
+
 type rankedFile struct {
 	path    string
 	dir     string

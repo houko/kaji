@@ -27,8 +27,13 @@ type placedHost struct {
 }
 
 func (h *placedHost) load() protocol.MachineStatus {
-	cpu, total, free := float64(h.cpu.Load()), uint64(32<<30), uint64(28<<30)
-	return protocol.MachineStatus{Cores: 8, CPUBusyPercent: &cpu, MemoryTotal: &total, MemoryAvailable: &free}
+	total, free := uint64(32<<30), uint64(28<<30)
+	st := protocol.MachineStatus{Cores: 8, MemoryTotal: &total, MemoryAvailable: &free}
+	// Unknown until the test sets it. The daemon measures itself while the test prepares, and smoothing would hold the set value back.
+	if cpu := float64(h.cpu.Load()); cpu != 0 {
+		st.CPUBusyPercent = &cpu
+	}
+	return st
 }
 
 // newPlacedHosts starts two daemons with a checkout of one origin, the first linked to the second. link is the second's ID there.
@@ -220,6 +225,7 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	}
 	cfg.Placement = protocol.PlacementConfig{MaxSessions: 3, MaxCPUPercent: 50}
 	cfg.BackupModels = []protocol.BackupModel{{Provider: "demo", Model: "kaji-careful"}}
+	cfg.Worktrees.Root = t.TempDir()
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -230,6 +236,7 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	delete(old, "turnRepeatCalls")
 	delete(old, "turnRetries")
 	delete(old, "backupModels")
+	delete(old, "worktrees")
 	if err := cl.Call(ctx, protocol.MsgDaemonConfigSetReq, old, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -245,12 +252,215 @@ func TestConfigFromAnOlderClientKeepsTheCaps(t *testing.T) {
 	if got := d.cfgMgr.Config().BackupModels; len(got) != 1 {
 		t.Errorf("backup_models are now %+v", got)
 	}
+	if got := d.cfgMgr.Config().Worktrees; got != cfg.Worktrees {
+		t.Errorf("worktrees are now %+v", got)
+	}
 	cfg.BackupModels = append(cfg.BackupModels, cfg.BackupModels[0])
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
 		t.Error("a list with the same model twice was accepted")
 	}
-	cfg.BackupModels = nil
+	cfg.BackupModels, cfg.Worktrees.Root = nil, ""
+	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil || d.cfgMgr.Config().Worktrees.Root != "" {
+		t.Errorf("the folder for worktrees was not cleared: %+v, %v", d.cfgMgr.Config().Worktrees, err)
+	}
 	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil || len(d.cfgMgr.Config().BackupModels) != 0 {
 		t.Errorf("the list was not cleared: %+v, %v", d.cfgMgr.Config().BackupModels, err)
+	}
+}
+
+// setPlacement changes the placement config of h as a client does.
+func (h *placedHost) setPlacement(t *testing.T, ctx context.Context, edit func(*protocol.PlacementConfig)) {
+	t.Helper()
+	cfg, err := h.cl.GetDaemonConfig(ctx)
+	if err == nil {
+		edit(&cfg.Placement)
+		_, err = h.cl.SetDaemonConfig(ctx, cfg)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPlacementFollowsLabelsAndTaints(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	here, there, link := newPlacedHosts(t, ctx, 8)
+	// This host is always the less loaded one.
+	there.cpu.Store(70)
+	here.setPlacement(t, ctx, func(c *protocol.PlacementConfig) { c.Taints = []string{"team=web"} })
+	there.setPlacement(t, ctx, func(c *protocol.PlacementConfig) { c.Labels = map[string]string{"gpu": "yes"} })
+	here.conn.placer.Refresh(ctx)
+	request := func(rules protocol.HostRules) protocol.CreateWorkspaceRequest {
+		req := here.request("Hello")
+		req.Placement.HostRules = rules
+		return req
+	}
+	gpu := map[string]string{"gpu": "yes"}
+	for _, tc := range []struct {
+		name  string
+		rules protocol.HostRules
+		there bool
+	}{
+		{"a taint keeps other work off this host", protocol.HostRules{}, true},
+		{"a tolerated taint does not", protocol.HostRules{Tolerations: []string{"team"}}, false},
+		{"a label only the other host has", protocol.HostRules{NodeSelector: gpu, Tolerations: []string{"*"}}, true},
+	} {
+		resp, err := here.cl.CreateWorkspace(ctx, request(tc.rules))
+		if err != nil || (resp.Host != nil && resp.Host.ID == link) != tc.there {
+			t.Errorf("%s: placed on %+v, %v", tc.name, resp.Host, err)
+		}
+	}
+	st, err := here.cl.PlacementStatus(ctx)
+	if err != nil || st.Hosts[0].Reason != protocol.PlacementTaint || st.Hosts[0].Next || !st.Hosts[1].Next || st.Hosts[1].Load.Caps.Labels["gpu"] != "yes" {
+		t.Errorf("status %+v, %v", st, err)
+	}
+
+	for _, tc := range []struct {
+		name string
+		req  protocol.CreateWorkspaceRequest
+		want []string
+	}{
+		{"nobody has the label", request(protocol.HostRules{NodeSelector: map[string]string{"gpu": "no"}, Tolerations: []string{"*"}}), []string{"no host matches", "Build Server: lacks the label gpu=no"}},
+		{"only this host may do it", func() protocol.CreateWorkspaceRequest {
+			req := request(protocol.HostRules{})
+			req.CreateWorktree = false
+			return req
+		}(), []string{"no host matches", "has the taint team=web, which the work does not tolerate"}},
+		{"a selector that is none", request(protocol.HostRules{NodeSelector: map[string]string{"a b": "c"}}), []string{"nodeSelector"}},
+	} {
+		start := time.Now()
+		_, err := here.cl.CreateWorkspace(ctx, tc.req)
+		for _, want := range tc.want {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Errorf("%s: %v, want %q", tc.name, err, want)
+			}
+		}
+		if waited := time.Since(start); waited > placementWait/2 {
+			t.Errorf("%s: waited %v for a host that cannot come", tc.name, waited)
+		}
+	}
+
+	// The host checks again, as the reading the leading daemon chose it by may be old.
+	there.setPlacement(t, ctx, func(c *protocol.PlacementConfig) { c.Labels, c.Taints = nil, []string{"ci"} })
+	res, err := there.reserve(ctx, protocol.HostReserveRequest{HostRules: protocol.HostRules{NodeSelector: gpu}})
+	if err != nil || res.ID != "" || res.Reason != protocol.PlacementLabels {
+		t.Errorf("reserved %+v, %v", res, err)
+	}
+	if res, err = there.reserve(ctx, protocol.HostReserveRequest{}); err != nil || res.Reason != protocol.PlacementTaint {
+		t.Errorf("reserved %+v, %v on a tainted host", res, err)
+	}
+	if err := there.cl.Call(ctx, protocol.MsgHostReserveReq, protocol.HostReserveRequest{RemoteURL: "x", HostRules: protocol.HostRules{Tolerations: []string{"=x"}}}, nil); err == nil || !strings.Contains(err.Error(), "tolerations") {
+		t.Errorf("a toleration without a key: %v", err)
+	}
+
+	// Taints are for automatic placement. Who chooses a host gets it.
+	req := here.request("Hello")
+	req.Placement = nil
+	if resp, err := here.cl.CreateWorkspace(ctx, req); err != nil || resp.Host != nil {
+		t.Errorf("a chosen host refused: %v", err)
+	}
+}
+
+func TestPlacementWaitsForAFullHostThatMatches(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	was := placementWait
+	placementWait = time.Second
+	t.Cleanup(func() { placementWait = was })
+	here, there, _ := newPlacedHosts(t, ctx, 8)
+	there.setPlacement(t, ctx, func(c *protocol.PlacementConfig) { c.Labels = map[string]string{"gpu": "yes"} })
+	there.cpu.Store(100)
+	here.conn.placer.Refresh(ctx)
+	req := here.request("Hello")
+	req.Placement.NodeSelector = map[string]string{"gpu": "yes"}
+	start := time.Now()
+	_, err := here.placeWorkspace(ctx, nil, req)
+	if err == nil || !strings.Contains(err.Error(), "no host has room") || !strings.Contains(err.Error(), "Build Server: CPU is over its cap") || !strings.Contains(err.Error(), "lacks the label gpu=yes") {
+		t.Errorf("refused with %v", err)
+	}
+	if waited := time.Since(start); waited < placementWait {
+		t.Errorf("gave up after %v", waited)
+	}
+}
+
+func TestPlacementKeyBelongsToItsRules(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	here, there, _ := newPlacedHosts(t, ctx, 8)
+	there.setPlacement(t, ctx, func(c *protocol.PlacementConfig) { c.Labels = map[string]string{"gpu": "yes"} })
+	here.conn.placer.Refresh(ctx)
+	req := here.request("Hello")
+	req.IdempotencyKey = "task-1"
+	req.Placement.NodeSelector = map[string]string{"gpu": "yes"}
+	first, err := here.cl.CreateWorkspace(ctx, req)
+	if err != nil || first.Host == nil {
+		t.Fatalf("placed on %+v, %v", first.Host, err)
+	}
+	// The retry finds its workspace even when the host would not match any more.
+	there.setPlacement(t, ctx, func(c *protocol.PlacementConfig) { c.Labels, c.Taints = nil, []string{"ci"} })
+	here.conn.placer.Refresh(ctx)
+	if again, err := here.cl.CreateWorkspace(ctx, req); err != nil || again.Workspace.ID != first.Workspace.ID {
+		t.Errorf("a retry made %q, %v; want %q", again.Workspace.ID, err, first.Workspace.ID)
+	}
+	req.Placement.NodeSelector = map[string]string{"gpu": "no"}
+	if _, err := here.cl.CreateWorkspace(ctx, req); err == nil || !strings.Contains(err.Error(), "key_conflict") {
+		t.Errorf("the key was taken for other rules: %v", err)
+	}
+}
+
+func TestConfigKeepsAndClearsLabelsAndTaints(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	d := startTestDaemon(t, t.TempDir())
+	cl := dialTestClient(t, ctx, client.Options{URL: d.WSURL(), ClientType: protocol.ClientCLI}, client.EventHandlers{})
+	cfg, err := cl.GetDaemonConfig(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.Placement = protocol.PlacementConfig{Disabled: true, MaxSessions: 3, Labels: map[string]string{"gpu": "yes", "zone": "home"}, Taints: []string{"ci", "slow"}}
+	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	live := d.cfgMgr.Config().Placement
+
+	// A client that predates labels and taints sends the caps without them, and leaves out the caps at their default.
+	raw, _ := json.Marshal(cfg)
+	var old map[string]any
+	_ = json.Unmarshal(raw, &old)
+	old["placement"] = map[string]any{"maxCpuPercent": 50}
+	if err := cl.Call(ctx, protocol.MsgDaemonConfigSetReq, old, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := d.cfgMgr.Config().Placement
+	if protocol.FormatHostLabels(got.Labels) != "gpu=yes,zone=home" || len(got.Taints) != 2 || got.MaxCPUPercent != 50 {
+		t.Errorf("after an older client: %+v", got)
+	}
+	if got.Disabled || got.MaxSessions != 0 {
+		t.Errorf("caps cannot be put back to their default: %+v", got)
+	}
+
+	cfg.Placement.Labels, cfg.Placement.Taints = map[string]string{"zone": "work"}, []string{"night"}
+	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.cfgMgr.Config().Placement; protocol.FormatHostLabels(got.Labels) != "zone=work" || len(got.Taints) != 1 {
+		t.Errorf("new labels and taints were mixed with the old ones: %+v", got)
+	}
+	if protocol.FormatHostLabels(live.Labels) != "gpu=yes,zone=home" || live.Taints[0] != "ci" {
+		t.Errorf("a config someone had read changed to %+v", live)
+	}
+
+	for _, bad := range []protocol.PlacementConfig{{Labels: map[string]string{"a b": "c"}}, {Taints: []string{"a=b=c"}}} {
+		cfg.Placement = bad
+		if _, err := cl.SetDaemonConfig(ctx, cfg); err == nil {
+			t.Errorf("accepted %+v", bad)
+		}
+	}
+	cfg.Placement = protocol.PlacementConfig{}
+	if _, err := cl.SetDaemonConfig(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.cfgMgr.Config().Placement; len(got.Labels)+len(got.Taints) != 0 {
+		t.Errorf("not cleared: %+v", got)
 	}
 }

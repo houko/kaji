@@ -68,8 +68,10 @@ type shellCheck struct {
 	cwd   string
 	roots []string
 	// nested counts the subshells (parentheses and pipeline stages) being walked; a cd there does not carry over to later commands, so it is not followed.
-	nested  int
-	verdict Verdict
+	nested int
+	// cwdUnsure is set when a cd was followed that runs only if an earlier command of its list succeeded.
+	cwdUnsure bool
+	verdict   Verdict
 	// naming collects what the commands do in names and reads instead of judging the programs (see CommandRules); everything around them is judged all the same.
 	naming       bool
 	names, reads []string
@@ -103,9 +105,7 @@ func (c *shellCheck) script(command string) {
 	if hasExpansion(f) {
 		c.review(reasonExpansion)
 	}
-	for _, s := range f.Stmts {
-		c.stmt(s)
-	}
+	c.stmts(f.Stmts)
 }
 
 // hasExpansion reports parameter, arithmetic, command or process substitutions and extended globs anywhere, here-document bodies included.
@@ -119,6 +119,20 @@ func hasExpansion(f *syntax.File) bool {
 		return !found
 	})
 	return found
+}
+
+func (c *shellCheck) stmts(list []*syntax.Stmt) {
+	for _, s := range list {
+		c.knowsCwd()
+		c.stmt(s)
+	}
+}
+
+// knowsCwd asks for a review of a command that may run in another directory than the one followed here.
+func (c *shellCheck) knowsCwd() {
+	if c.cwdUnsure {
+		c.review(reasonOutsideWorkspace)
+	}
 }
 
 func (c *shellCheck) stmt(s *syntax.Stmt) {
@@ -141,20 +155,26 @@ func (c *shellCheck) stmt(s *syntax.Stmt) {
 			c.nested++
 		}
 		c.stmt(cmd.X)
+		if cmd.Op == syntax.OrStmt {
+			c.knowsCwd()
+		}
+		before := c.cwd
 		c.stmt(cmd.Y)
+		if c.cwd != before {
+			c.cwdUnsure = true
+			if cmd.Op == syntax.OrStmt {
+				c.knowsCwd()
+			}
+		}
 		if pipe {
 			c.nested--
 		}
 	case *syntax.Subshell:
 		c.nested++
-		for _, st := range cmd.Stmts {
-			c.stmt(st)
-		}
+		c.stmts(cmd.Stmts)
 		c.nested--
 	case *syntax.Block:
-		for _, st := range cmd.Stmts {
-			c.stmt(st)
-		}
+		c.stmts(cmd.Stmts)
 	case *syntax.TimeClause:
 		c.stmt(cmd.Stmt)
 	default:
@@ -316,6 +336,10 @@ func (c *shellCheck) workspaceWrite(name string, args []string) {
 		c.review(reasonNotAllowlisted)
 		return
 	}
+	if (name == "cp" || name == "mv") && hasAnyFlag(args, "-t", "--target-directory") {
+		// The target is the value of an option there, not an operand.
+		c.review(reasonUnsafeOption)
+	}
 	recursive := name == "rm" && hasRecursiveFlag(args)
 	for _, op := range ops {
 		p := absPath(op, c.cwd)
@@ -434,11 +458,11 @@ func unsafeOption(name string, args []string) bool {
 	case "fd":
 		return hasAnyFlag(args, "-x", "--exec", "-X", "--exec-batch")
 	case "rg":
-		return hasAnyFlag(args, "--pre")
+		return hasAnyFlag(args, "--pre", "--hostname-bin")
 	case "ag":
 		return hasAnyFlag(args, "--pager")
 	case "sort":
-		return hasAnyFlag(args, "-o", "--output")
+		return hasAnyFlag(args, "-o", "--output", "--compress-program")
 	case "tree":
 		return hasAnyFlag(args, "-o")
 	case "date":
