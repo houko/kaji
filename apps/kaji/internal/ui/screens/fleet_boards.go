@@ -76,7 +76,7 @@ func fleetKanbanBoard(cx *core.Scope, app *state.AppState, listFn func() []proto
 					continue
 				}
 				var idx uint8
-				switch effectiveBoardStatusWith(app, w, stats) {
+				switch EffectiveBoardStatusWith(app, w, stats) {
 				case protocol.BoardInProgress:
 					idx = 1
 				case protocol.BoardInReview:

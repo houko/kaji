@@ -18,26 +18,26 @@ import (
 // diffRankTimeout bounds one ranking request, which may wait on the metadata model.
 const diffRankTimeout = 2 * time.Minute
 
-// diffStackHooks connect the stacked diffs to the pane's file order and the loading of deferred files.
-type diffStackHooks struct {
+// DiffStackHooks connect the stacked diffs to the pane's file order and the loading of deferred files.
+type DiffStackHooks struct {
 	// scrolled is whether the stack is scrolled away from its first file: the reader is in it, so a first ranking waits behind the apply button rather than reordering it.
-	scrolled *core.Signal[bool]
+	Scrolled *core.Signal[bool]
 	// top is the stack's content, revealed to scroll back to the first file.
-	top *core.Ref
+	Top *core.Ref
 	// load fetches a deferred file's diff, and loading reports one in flight.
-	load    func(f protocol.CheckoutDiffFile)
-	loading func(f protocol.CheckoutDiffFile) bool
+	Load    func(f protocol.CheckoutDiffFile)
+	Loading func(f protocol.CheckoutDiffFile) bool
 	// nav moves through the stack for the Review keys.
-	nav *diffNav
+	Nav *DiffNav
 	// commit is set for the files of a commit, which can only be read.
 	commit *commitStack
 	// version shows the whole text of a file as the diff has it.
 	version func(f protocol.CheckoutDiffFile)
 }
 
-// scrollTop scrolls the stack back to its first file.
-func (h diffStackHooks) scrollTop() {
-	h.top.RevealBox(core.Bounds{Size: core.Size{Width: 1, Height: 1}}, core.RevealOptions{Vertical: core.ScrollAlignStart, Animated: true})
+// ScrollTop scrolls the stack back to its first file.
+func (h DiffStackHooks) ScrollTop() {
+	h.Top.RevealBox(core.Bounds{Size: core.Size{Width: 1, Height: 1}}, core.RevealOptions{Vertical: core.ScrollAlignStart, Animated: true})
 }
 
 // orderedDiffFiles is the pane's files in the order the stack shows them: the applied importance order while Importance order is on, else the file tree's, generated files last either way.
@@ -76,51 +76,6 @@ func VisibleDiffFiles(cx *core.Scope, app *state.AppState, loads *GeneratedLoads
 		}
 		return orderedDiffFiles(app, files)
 	}, diffFilesEqual)
-}
-
-// diffOrderSelect switches the stack between the file tree's order and the importance order (Amp's smart diff file ordering).
-func diffOrderSelect(cx *core.Scope, app *state.AppState) core.Node {
-	return motion.Select[string]{
-		TestID:    "diff-order-select",
-		Style:     core.Style{Width: core.Pt(170), Height: core.Pt(28), FontSize: 12},
-		LabelFunc: func() string { return locales.DiffFileOrder(cx) },
-		Value:     app.DiffReview.Order.Get,
-		OnChange: func(v string) {
-			_ = app.DiffReview.Order.Set(v)
-			// Choosing the importance order is the reader's own reorder, so the latest ranking of the scope shows at once.
-			if v == state.DiffOrderImportance {
-				app.DiffReview.ApplyPending()
-			}
-		},
-		OptionsFunc: func() []ui.Option[string] {
-			return []ui.Option[string]{
-				{Value: state.DiffOrderTree, Label: locales.DiffOrderTree(cx), TestID: "diff-order-" + state.DiffOrderTree},
-				{Value: state.DiffOrderImportance, Label: locales.DiffOrderImportance(cx), TestID: "diff-order-" + state.DiffOrderImportance},
-			}
-		},
-	}
-}
-
-// diffApplyOrderButton offers a ranking that orders the shown diff differently from the stack, so files never move while being read; applying it scrolls back to the first file.
-func diffApplyOrderButton(cx *core.Scope, app *state.AppState, files func() []protocol.CheckoutDiffFile, hooks diffStackHooks) core.Node {
-	return core.Show{
-		When: func() bool {
-			return app.DiffReview.Order.Get() == state.DiffOrderImportance && app.DiffReview.PendingOrder(files()) != nil
-		},
-		Then: func(cx *core.Scope) core.Node {
-			return motion.Action{
-				TestID:   "diff-apply-order",
-				TextFunc: func() string { return locales.DiffApplyFileOrder(cx) },
-				Icon:     lucide.ListOrdered,
-				Variant:  ui.ButtonSecondary,
-				Size:     ui.SizeSmall,
-				OnPress: func() {
-					app.DiffReview.ApplyPending()
-					hooks.scrollTop()
-				},
-			}
-		},
-	}
 }
 
 // RequestDiffRanking asks the daemon to rank the shown diff's files while Importance order is on, once the diff has settled (its turn ended) and has protocol.DiffRankMinFiles to DiffRankMaxFiles files, and stores the answer for its scope. A scope's first ranking shows at once while the stack is still at its first file; any other waits behind diffApplyOrderButton.

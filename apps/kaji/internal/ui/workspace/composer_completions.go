@@ -91,7 +91,7 @@ func NewFoldQuery(lowerQuery string) foldQuery {
 		fq.ascii = true
 		return fq
 	}
-	if !isASCIIString(lowerQuery) {
+	if !IsASCIIString(lowerQuery) {
 		return fq
 	}
 	fq.ascii = true
@@ -165,7 +165,7 @@ func (fq foldQuery) Matches(s string) bool {
 			if j == off {
 				continue
 			}
-			if asciiLowerByte(s[i+j]) != q[j] {
+			if AsciiLowerByte(s[i+j]) != q[j] {
 				matched = false
 				break
 			}

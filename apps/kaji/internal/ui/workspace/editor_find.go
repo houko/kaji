@@ -13,79 +13,59 @@ import (
 	"github.com/yldm-ai/kaji/apps/kaji/locales"
 )
 
-// editorFind is find and replace in the source editor: the editor holds the matches and the step from one to the next, the bar drives it.
-type editorFind struct {
-	cx  *core.Scope
-	app *state.AppState
-	ref *editor.Ref
+// EditorFind is find and replace in the source editor: the editor holds the matches and the step from one to the next, the bar drives it.
+type EditorFind struct {
+	Cx  *core.Scope
+	App *state.AppState
+	Ref *editor.Ref
 	// field is the bar's search field.
-	field *core.Ref
+	Field *core.Ref
 	// current is the match the editor has selected, -1 for none, and total counts them, 0 while the bar is closed.
-	current *core.Signal[int]
-	total   *core.Memo[int]
+	Current *core.Signal[int]
+	Total   *core.Memo[int]
 }
 
-func newEditorFind(cx *core.Scope, app *state.AppState) *editorFind {
-	f := &editorFind{cx: cx, app: app, ref: &editor.Ref{}, field: &core.Ref{}, current: core.NewSignal(cx, -1)}
-	f.total = core.NewMemo(cx, func() int {
-		if !app.PaneFindOpen.Get() {
-			return 0
-		}
-		// The editor reports its count late in a long file and stops at 10,000.
-		return countCaseInsensitiveMatches(app.OpenFileContent.Get(), findQuery(app))
-	})
-	open := app.PaneFindOpen.GetUntracked()
-	cx.Effect(func() {
-		if now := app.PaneFindOpen.Get(); now != open {
-			open = now
-			// Posted so the bar is there, or gone.
-			cx.Post(f.toggled)
-		}
-	})
-	return f
+// FindQuery is what the bar looks for (tracked).
+func FindQuery(app *state.AppState) string { return strings.TrimSpace(app.PaneFindQuery.Get()) }
+
+// Available reports whether the source of a file shows, the only view with matches to show (tracked).
+func (f *EditorFind) Available() bool {
+	return f.App.OpenFilePath.Get() != "" && activeView(f.App) == viewSource
 }
 
-// findQuery is what the bar looks for (tracked).
-func findQuery(app *state.AppState) string { return strings.TrimSpace(app.PaneFindQuery.Get()) }
-
-// available reports whether the source of a file shows, the only view with matches to show (tracked).
-func (f *editorFind) available() bool {
-	return f.app.OpenFilePath.Get() != "" && activeView(f.app) == viewSource
-}
-
-// toggled gives the keyboard to the field, with the selected text to look for, or back to the editor.
-func (f *editorFind) toggled() {
-	if !f.available() {
+// Toggled gives the keyboard to the field, with the selected text to look for, or back to the editor.
+func (f *EditorFind) Toggled() {
+	if !f.Available() {
 		return
 	}
-	if !f.app.PaneFindOpen.Get() {
-		f.ref.Focus()
+	if !f.App.PaneFindOpen.Get() {
+		f.Ref.Focus()
 		return
 	}
-	selected := strings.TrimSpace(f.ref.SelectedText())
+	selected := strings.TrimSpace(f.Ref.SelectedText())
 	seed := selected != "" && !strings.Contains(selected, "\n")
 	if seed {
-		f.app.PaneFindQuery.Set(selected)
+		f.App.PaneFindQuery.Set(selected)
 	}
-	f.cx.Post(func() {
+	f.Cx.Post(func() {
 		if seed {
 			f.first()
 		}
-		f.field.Focus()
-		f.field.SelectAll()
+		f.Field.Focus()
+		f.Field.SelectAll()
 	})
 }
 
 // look changes the query and goes to its first match from where the editor is.
-func (f *editorFind) look(query string) {
-	f.app.PaneFindQuery.Set(query)
+func (f *EditorFind) look(query string) {
+	f.App.PaneFindQuery.Set(query)
 	// Posted so the editor has taken the query.
-	f.cx.Post(f.first)
+	f.Cx.Post(f.first)
 }
 
-func (f *editorFind) first() {
-	sels := f.ref.Selections()
-	if len(sels) == 0 || f.total.Get() == 0 {
+func (f *EditorFind) first() {
+	sels := f.Ref.Selections()
+	if len(sels) == 0 || f.Total.Get() == 0 {
 		return
 	}
 	// The next match counts from the end of the selection, which is the match itself while its text is typed on.
@@ -93,39 +73,39 @@ func (f *editorFind) first() {
 	if head := sels[len(sels)-1].Head; head.Line < at.Line || head.Line == at.Line && head.Column < at.Column {
 		at = head
 	}
-	f.ref.SetSelections([]editor.Selection{{Anchor: at, Head: at}})
-	f.ref.Run(editor.FindNext)
+	f.Ref.SetSelections([]editor.Selection{{Anchor: at, Head: at}})
+	f.Ref.Run(editor.FindNext)
 }
 
-func (f *editorFind) next()     { f.ref.Run(editor.FindNext) }
-func (f *editorFind) previous() { f.ref.Run(editor.FindPrevious) }
+func (f *EditorFind) next()     { f.Ref.Run(editor.FindNext) }
+func (f *EditorFind) previous() { f.Ref.Run(editor.FindPrevious) }
 
 // search is what the editor marks (tracked).
-func (f *editorFind) search() editor.Search {
-	if !f.app.PaneFindOpen.Get() {
+func (f *EditorFind) search() editor.Search {
+	if !f.App.PaneFindOpen.Get() {
 		return editor.Search{}
 	}
-	return editor.Search{Query: findQuery(f.app)}
+	return editor.Search{Query: FindQuery(f.App)}
 }
 
 // found follows the editor, which reports from its own effects.
-func (f *editorFind) found(r editor.SearchResult) {
-	f.cx.Post(func() { f.current.Set(r.Current) })
+func (f *EditorFind) found(r editor.SearchResult) {
+	f.Cx.Post(func() { f.Current.Set(r.Current) })
 }
 
-func (f *editorFind) bar(cx *core.Scope) core.Node {
+func (f *EditorFind) Bar(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	bar := &core.Ref{}
 	replacement := core.NewSignal(cx, "")
-	none := func() bool { return f.total.Get() == 0 }
-	hide := func() { f.app.PaneFindOpen.Set(false) }
-	cx.OnKeyWith("shift+enter", core.KeyOptions{When: core.KeyAlways, FocusWithin: f.field}, f.previous)
+	none := func() bool { return f.Total.Get() == 0 }
+	hide := func() { f.App.PaneFindOpen.Set(false) }
+	cx.OnKeyWith("shift+enter", core.KeyOptions{When: core.KeyAlways, FocusWithin: f.Field}, f.previous)
 	cx.OnKeyWith("escape", core.KeyOptions{When: core.KeyAlways, FocusWithin: bar}, hide)
 	count := theme.Textf(func() string {
-		if findQuery(f.app) == "" {
+		if FindQuery(f.App) == "" {
 			return ""
 		}
-		return MatchAt(min(f.current.Get()+1, f.total.Get()), f.total.Get())
+		return MatchAt(min(f.Current.Get()+1, f.Total.Get()), f.Total.Get())
 	}, 11.5, ui.Medium, colors.Muted)
 	count.TestID = "editor-find-count"
 	return core.View{
@@ -147,8 +127,8 @@ func (f *editorFind) bar(cx *core.Scope) core.Node {
 			theme.Icon(lucide.Search, 13, colors.Muted),
 			motion.Input{
 				TestID:          "editor-find-input",
-				Ref:             f.field,
-				Value:           f.app.PaneFindQuery.Get,
+				Ref:             f.Field,
+				Value:           f.App.PaneFindQuery.Get,
 				OnChange:        f.look,
 				OnSubmit:        func(string) { f.next() },
 				SubmitBehavior:  core.SubmitBehaviorSubmit,
@@ -186,14 +166,14 @@ func (f *editorFind) bar(cx *core.Scope) core.Node {
 				TextFunc: func() string { return locales.EditorReplace(cx) },
 				Variant:  ui.ButtonOutline,
 				Size:     ui.SizeSmall,
-				OnPress:  func() { f.ref.Replace(replacement.GetUntracked()) },
+				OnPress:  func() { f.Ref.Replace(replacement.GetUntracked()) },
 			},
 			motion.Action{
 				TestID:   "editor-replace-all",
 				TextFunc: func() string { return locales.EditorReplaceAll(cx) },
 				Variant:  ui.ButtonOutline,
 				Size:     ui.SizeSmall,
-				OnPress:  func() { f.ref.ReplaceAll(replacement.GetUntracked()) },
+				OnPress:  func() { f.Ref.ReplaceAll(replacement.GetUntracked()) },
 			},
 			motion.IconButton{
 				Icon:      lucide.X,

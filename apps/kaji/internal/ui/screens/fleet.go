@@ -102,7 +102,7 @@ func fillFleetSessionStats(out map[string]fleetWSStats, sessions []protocol.Sess
 	flush()
 }
 
-func buildFleetSessionStats(sessions []protocol.SessionSnapshot) map[string]fleetWSStats {
+func BuildFleetSessionStats(sessions []protocol.SessionSnapshot) map[string]fleetWSStats {
 	out := make(map[string]fleetWSStats, len(sessions)/2+1)
 	fillFleetSessionStats(out, sessions)
 	return out
@@ -127,8 +127,8 @@ func effectiveBoardStatusFromStat(app *state.AppState, ws protocol.Workspace, st
 	return protocol.BoardTodo
 }
 
-// effectiveBoardStatusWith matches app.EffectiveBoardStatus using pre-aggregated per-workspace session stats in O(1).
-func effectiveBoardStatusWith(app *state.AppState, ws protocol.Workspace, stats map[string]fleetWSStats) protocol.WorkspaceBoardStatus {
+// EffectiveBoardStatusWith matches app.EffectiveBoardStatus using pre-aggregated per-workspace session stats in O(1).
+func EffectiveBoardStatusWith(app *state.AppState, ws protocol.Workspace, stats map[string]fleetWSStats) protocol.WorkspaceBoardStatus {
 	return effectiveBoardStatusFromStat(app, ws, stats[ws.ID])
 }
 
@@ -222,7 +222,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 	wsSessionStatsSnap := core.NewMemoFunc(cx, func() fleetStatsSnapshot {
 		sessions := app.Sessions.Get()
 		if prevSnap.byWS == nil {
-			prevSnap = fleetStatsSnapshot{rev: 1, byWS: buildFleetSessionStats(sessions)}
+			prevSnap = fleetStatsSnapshot{rev: 1, byWS: BuildFleetSessionStats(sessions)}
 			return prevSnap
 		}
 		scratch := fleetStatsScratchPool.Get().(map[string]fleetWSStats)
@@ -351,7 +351,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 			k.running += st.running
 		}
 		for _, w := range activeWorkspaces.Get() {
-			switch effectiveBoardStatusWith(app, w, stats) {
+			switch EffectiveBoardStatusWith(app, w, stats) {
 			case protocol.BoardInReview:
 				k.review++
 			case protocol.BoardDone:
@@ -448,7 +448,7 @@ func FleetScreen(cx *core.Scope, app *state.AppState) core.Node {
 			}
 		})},
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.Telescope, func() string { return locales.NavFleet(cx) },
+			ScreenHeader(cx, app, lucide.Telescope, func() string { return locales.NavFleet(cx) },
 				core.Show{
 					When: isCompact.Get,
 					Then: func(cx *core.Scope) core.Node {

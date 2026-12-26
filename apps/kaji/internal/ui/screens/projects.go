@@ -98,7 +98,7 @@ func ProjectsScreen(cx *core.Scope, app *state.AppState, editOnOpen bool) core.N
 			}
 		})},
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.BookOpen, func() string {
+			ScreenHeader(cx, app, lucide.BookOpen, func() string {
 				if p := selectedProj.Get(); p != nil && !listLevel() {
 					return p.Name
 				}

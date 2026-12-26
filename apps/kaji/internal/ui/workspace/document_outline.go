@@ -104,8 +104,8 @@ func OutlineLevel(hs []textview.Heading, h textview.Heading) int {
 	return h.Level - top
 }
 
-// toggle shows and hides the outline beside a document that has one.
-func (o *DocumentOutline) toggle(cx *core.Scope) core.Node {
+// Toggle shows and hides the outline beside a document that has one.
+func (o *DocumentOutline) Toggle(cx *core.Scope) core.Node {
 	return core.Show{When: o.Available, Then: func(cx *core.Scope) core.Node {
 		return motion.IconButton{
 			TestID:    "editor-outline-toggle",

@@ -40,8 +40,8 @@ func EachDiffKind(cx *core.Scope, files func() []protocol.CheckoutDiffFile, arou
 	}}
 }
 
-// diffKindsBar says above the files of a change how much of it is code, tests, generated files and documents.
-func diffKindsBar(cx *core.Scope, files func() []protocol.CheckoutDiffFile) core.Node {
+// DiffKindsBar says above the files of a change how much of it is code, tests, generated files and documents.
+func DiffKindsBar(cx *core.Scope, files func() []protocol.CheckoutDiffFile) core.Node {
 	colors := ui.ColorsOf(cx)
 	return EachDiffKind(cx, files, func(kinds core.Node) core.Node {
 		return core.View{

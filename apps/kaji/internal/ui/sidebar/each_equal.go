@@ -9,18 +9,18 @@ import (
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
-func equalTime(a, b time.Time) bool {
+func EqualTime(a, b time.Time) bool {
 	return a == b || a.Equal(b)
 }
 
-func equalTimePtr(a, b *time.Time) bool {
+func EqualTimePtr(a, b *time.Time) bool {
 	if a == b {
 		return true
 	}
 	if a == nil || b == nil {
 		return false
 	}
-	return equalTime(*a, *b)
+	return EqualTime(*a, *b)
 }
 
 func equalPtr[T comparable](a, b *T) bool {
@@ -61,7 +61,7 @@ func equalPullRequestPtr(a, b *protocol.PullRequestInfo) bool {
 		a.MergeStateStatus == b.MergeStateStatus &&
 		a.AutoMerge == b.AutoMerge &&
 		slices.EqualFunc(a.Checks, b.Checks, equalCICheck) &&
-		equalTime(a.UpdatedAt, b.UpdatedAt) &&
+		EqualTime(a.UpdatedAt, b.UpdatedAt) &&
 		a.HeadSHA == b.HeadSHA &&
 		a.Forge == b.Forge &&
 		a.ProjectPath == b.ProjectPath
@@ -105,7 +105,7 @@ func equalCheckoutStatusPtr(a, b *protocol.CheckoutStatus) bool {
 		a.Additions == b.Additions &&
 		a.Deletions == b.Deletions &&
 		equalPullRequestPtr(a.PullRequest, b.PullRequest) &&
-		equalTime(a.UpdatedAt, b.UpdatedAt) &&
+		EqualTime(a.UpdatedAt, b.UpdatedAt) &&
 		a.HeadSHA == b.HeadSHA &&
 		a.HasOrigin == b.HasOrigin &&
 		equalForgeInfoPtr(a.Forge, b.Forge) &&
@@ -123,7 +123,7 @@ func equalWorktreeRemovalErrorPtr(a, b *protocol.WorktreeRemovalError) bool {
 	return a.Message == b.Message &&
 		a.Partial == b.Partial &&
 		a.Force == b.Force &&
-		equalTime(a.At, b.At)
+		EqualTime(a.At, b.At)
 }
 
 func EqualWorkspace(a, b protocol.Workspace) bool {
@@ -145,9 +145,9 @@ func EqualWorkspace(a, b protocol.Workspace) bool {
 		equalCheckoutStatusPtr(a.CheckoutStatus, b.CheckoutStatus) &&
 		slices.Equal(a.ActiveSessionIDs, b.ActiveSessionIDs) &&
 		a.Sequence == b.Sequence &&
-		equalTime(a.CreatedAt, b.CreatedAt) &&
-		equalTime(a.UpdatedAt, b.UpdatedAt) &&
-		equalTimePtr(a.ArchivedAt, b.ArchivedAt) &&
+		EqualTime(a.CreatedAt, b.CreatedAt) &&
+		EqualTime(a.UpdatedAt, b.UpdatedAt) &&
+		EqualTimePtr(a.ArchivedAt, b.ArchivedAt) &&
 		a.OriginalWorkDir == b.OriginalWorkDir &&
 		a.ArenaStart == b.ArenaStart &&
 		slices.Equal(a.ArchivedSessionIDs, b.ArchivedSessionIDs) &&
@@ -157,15 +157,15 @@ func EqualWorkspace(a, b protocol.Workspace) bool {
 		a.SetupBlocked == b.SetupBlocked &&
 		a.AutoArchivedPRURL == b.AutoArchivedPRURL &&
 		equalPtr(a.UntrustedSource, b.UntrustedSource) &&
-		equalTimePtr(a.SnoozedUntil, b.SnoozedUntil) &&
+		EqualTimePtr(a.SnoozedUntil, b.SnoozedUntil) &&
 		a.Comment == b.Comment &&
-		equalTimePtr(a.CommentUpdatedAt, b.CommentUpdatedAt) &&
+		EqualTimePtr(a.CommentUpdatedAt, b.CommentUpdatedAt) &&
 		a.ParentWorkspaceID == b.ParentWorkspaceID &&
 		a.CreatedBy == b.CreatedBy &&
 		a.CreatorSessionID == b.CreatorSessionID &&
 		a.BoardCardID == b.BoardCardID &&
 		a.Muted == b.Muted &&
-		equalTimePtr(a.MutedUntil, b.MutedUntil) &&
+		EqualTimePtr(a.MutedUntil, b.MutedUntil) &&
 		a.Color == b.Color
 }
 
@@ -195,58 +195,4 @@ func EqualHostGroup(a, b state.HostGroup) bool {
 		a.Color == b.Color &&
 		a.Offline == b.Offline &&
 		slices.EqualFunc(a.Workspaces, b.Workspaces, EqualHostWorkspace)
-}
-
-func equalTaskEntry(a, b state.TaskEntry) bool {
-	return a.SessionID == b.SessionID &&
-		a.TranscriptID == b.TranscriptID &&
-		a.Title == b.Title &&
-		a.Kind == b.Kind &&
-		equalTime(a.Updated, b.Updated) &&
-		a.Canceled == b.Canceled &&
-		a.Waiting == b.Waiting
-}
-
-func equalBot(a, b protocol.Bot) bool {
-	return a.ID == b.ID &&
-		a.Handle == b.Handle &&
-		a.Name == b.Name &&
-		a.Purpose == b.Purpose &&
-		a.Mascot == b.Mascot &&
-		a.AvatarColor == b.AvatarColor &&
-		a.Provider == b.Provider &&
-		a.Model == b.Model &&
-		a.PermissionMode == b.PermissionMode &&
-		a.Paused == b.Paused &&
-		a.IsPrimary == b.IsPrimary &&
-		a.TemplateID == b.TemplateID &&
-		a.Dir == b.Dir &&
-		a.HomeSessionID == b.HomeSessionID &&
-		a.LookAroundEnabled == b.LookAroundEnabled &&
-		a.LookAroundHours == b.LookAroundHours &&
-		a.MemoryUpkeep == b.MemoryUpkeep &&
-		equalTimePtr(a.LastLookAroundAt, b.LastLookAroundAt) &&
-		equalTimePtr(a.LastMemoryUpkeepAt, b.LastMemoryUpkeepAt) &&
-		a.NeedsYouCount == b.NeedsYouCount &&
-		a.OpenItemsCount == b.OpenItemsCount &&
-		a.OpenSuggestions == b.OpenSuggestions &&
-		a.ActiveWorkers == b.ActiveWorkers &&
-		equalTime(a.CreatedAt, b.CreatedAt) &&
-		equalTime(a.UpdatedAt, b.UpdatedAt)
-}
-
-func equalBotGroup(a, b protocol.BotGroup) bool {
-	return a.ID == b.ID &&
-		a.Name == b.Name &&
-		a.Description == b.Description &&
-		slices.Equal(a.MemberBotIDs, b.MemberBotIDs) &&
-		a.RoutingMode == b.RoutingMode &&
-		a.LeadBotID == b.LeadBotID &&
-		a.MaxAutoHops == b.MaxAutoHops &&
-		a.DisableAutoHandoff == b.DisableAutoHandoff &&
-		a.ReadOnly == b.ReadOnly &&
-		a.Dir == b.Dir &&
-		maps.Equal(a.MemberSessions, b.MemberSessions) &&
-		equalTime(a.CreatedAt, b.CreatedAt) &&
-		equalTime(a.UpdatedAt, b.UpdatedAt)
 }

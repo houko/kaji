@@ -8,7 +8,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
+	deskworkspace "github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop/workspace"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
@@ -20,7 +20,7 @@ func TestThePageLeavesATypedAddressAlone(t *testing.T) {
 		moved = "https://example.com/orders"
 		typed = "https://example.org/typed"
 	)
-	for name, page := range map[string]func(*core.Scope, *state.AppState) core.Node{"desktop": workspace.BrowserPane, "phone": phoneBrowserPage} {
+	for name, page := range map[string]func(*core.Scope, *state.AppState) core.Node{"desktop": deskworkspace.BrowserPane, "phone": phoneBrowserPage} {
 		t.Run(name, func(t *testing.T) {
 			var s *state.AppState
 			var id string

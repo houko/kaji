@@ -26,8 +26,8 @@ type WsSessionSummary struct {
 	hasWaitingOn        bool
 	waitingLock         string
 	waitingCount        int
-	rowSessionID        string
-	rowSessionTitle     string
+	RowSessionID        string
+	RowSessionTitle     string
 	splitOnlyID         string
 	splitCandidateCount uint8
 	hasSettled          bool
@@ -224,8 +224,8 @@ func fillSessionIndex(all []protocol.SessionSnapshot, byWS map[string]int, entri
 			tr.hasFall = true
 			tr.fallAt = a.UpdatedAt
 			if !tr.hasRoot {
-				e.rowSessionID = a.ID
-				e.rowSessionTitle = a.Title
+				e.RowSessionID = a.ID
+				e.RowSessionTitle = a.Title
 			}
 		}
 		if !a.Archived {
@@ -242,8 +242,8 @@ func fillSessionIndex(all []protocol.SessionSnapshot, byWS map[string]int, entri
 				if !tr.hasRoot || a.UpdatedAt.After(tr.bestRootAt) {
 					tr.hasRoot = true
 					tr.bestRootAt = a.UpdatedAt
-					e.rowSessionID = a.ID
-					e.rowSessionTitle = a.Title
+					e.RowSessionID = a.ID
+					e.RowSessionTitle = a.Title
 				}
 				switch a.Status {
 				case protocol.SessionStatusIdle, protocol.SessionStatusClosed, protocol.SessionStatusError:
@@ -409,10 +409,10 @@ type SidebarIndex struct {
 	hasChild          *core.Memo[map[string]bool]
 	openTabs          *core.Memo[map[string]bool]
 	jumpSlots         *core.Memo[map[string]int]
-	isSelected        func(string) bool
+	IsSelected        func(string) bool
 	isSelectedSession func(string) bool
 	IsCursor          func(string) bool
-	snoozeOpen        func(string) bool
+	SnoozeOpen        func(string) bool
 }
 
 func NewSidebarIndex(cx *core.Scope, app *state.AppState, order func() []string, cursor func() string) *SidebarIndex {
@@ -531,7 +531,7 @@ func NewSidebarIndex(cx *core.Scope, app *state.AppState, order func() []string,
 		return m
 	}, maps.Equal)
 
-	idx.isSelected = core.NewSelector(cx, func() string {
+	idx.IsSelected = core.NewSelector(cx, func() string {
 		if app.ActiveNav.Get() == state.NavWorkspace {
 			return app.SelectedWorkspaceID.Get()
 		}
@@ -539,7 +539,7 @@ func NewSidebarIndex(cx *core.Scope, app *state.AppState, order func() []string,
 	})
 	idx.isSelectedSession = core.NewSelector(cx, app.SelectedSessionID.Get)
 	idx.IsCursor = core.NewSelector(cx, cursor)
-	idx.snoozeOpen = core.NewSelector(cx, sh.SidebarSnoozeMenu.Get)
+	idx.SnoozeOpen = core.NewSelector(cx, sh.SidebarSnoozeMenu.Get)
 
 	return idx
 }
@@ -594,7 +594,7 @@ func (idx *SidebarIndex) TintFor(w protocol.Workspace) string {
 	return idx.projectColors.Get()[w.ProjectID]
 }
 
-func (idx *SidebarIndex) labelsFor(w protocol.Workspace) []protocol.WorkspaceLabel {
+func (idx *SidebarIndex) LabelsFor(w protocol.Workspace) []protocol.WorkspaceLabel {
 	if len(w.LabelIDs) == 0 {
 		return nil
 	}
@@ -626,7 +626,7 @@ func (idx *SidebarIndex) isOpenTab(wsID string) bool {
 	return idx.openTabs.Get()[wsID]
 }
 
-func (idx *SidebarIndex) jumpHint(wsID string) int {
+func (idx *SidebarIndex) JumpHint(wsID string) int {
 	return idx.jumpSlots.Get()[wsID]
 }
 
@@ -641,30 +641,6 @@ func ProvenanceOfSummary(w protocol.Workspace, st WsSessionSummary) protocol.Wor
 		return protocol.ProvenanceSchedule
 	}
 	return protocol.ProvenanceUser
-}
-
-// provenanceTextFromSummary matches state.WorkspaceProvenanceText without subscribing every row to the full session index.
-func provenanceTextFromSummary(cx *core.Scope, app *state.AppState, w protocol.Workspace, st WsSessionSummary) string {
-	switch ProvenanceOfSummary(w, st) {
-	case protocol.ProvenanceCLI:
-		return locales.WorkspaceCreatedByCLI(cx)
-	case protocol.ProvenanceMCPSession:
-		if w.CreatorSessionID != "" {
-			for _, a := range app.Sessions.Get() {
-				if a.ID == w.CreatorSessionID && a.Title != "" {
-					return locales.WorkspaceCreatedByNamedSession(cx, a.Title)
-				}
-			}
-		}
-		return locales.WorkspaceCreatedBySession(cx)
-	case protocol.ProvenanceOtherClient:
-		return locales.WorkspaceCreatedByOtherClient(cx)
-	case protocol.ProvenanceSchedule:
-		return locales.WorkspaceCreatedBySchedule(cx)
-	case protocol.ProvenanceArena:
-		return locales.WorkspaceCreatedByArena(cx)
-	}
-	return locales.WorkspaceCreatedByUser(cx)
 }
 
 // RowSessionFrom mirrors AppState.WorkspaceSessionID + title lookup over a workspace's pre-filtered sessions slice.

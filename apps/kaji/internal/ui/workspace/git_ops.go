@@ -184,8 +184,8 @@ func (g *GitOps) run(cx *core.Scope, timeout time.Duration, op func(ctx context.
 	}()
 }
 
-// shipTimeout bounds a Ship run: a commit whose message the daemon generates, a push whose pre-push hooks may run a test suite, and change request text generated from the branch.
-const shipTimeout = 2*MetadataRequestTimeout + 3*time.Minute
+// ShipTimeout bounds a Ship run: a commit whose message the daemon generates, a push whose pre-push hooks may run a test suite, and change request text generated from the branch.
+const ShipTimeout = 2*MetadataRequestTimeout + 3*time.Minute
 
 // shipPush pushes the current branch, returning how many commits went up when the branch already had an upstream to count against (0 for a first push).
 func shipPush(ctx context.Context, cl *client.Client, ws protocol.Workspace) (int, error) {
@@ -249,8 +249,8 @@ func shipForcePushOp(ctx context.Context, cl *client.Client, ws protocol.Workspa
 	return state.ShipResult{Stage: state.ShipStagePush}, cl.ForcePush(ctx, ws.Cwd)
 }
 
-// shipPullOp pulls the upstream: fast-forward only, or replaying the local commits onto it when rebase is set.
-func shipPullOp(rebase bool) state.ShipOp {
+// ShipPullOp pulls the upstream: fast-forward only, or replaying the local commits onto it when rebase is set.
+func ShipPullOp(rebase bool) state.ShipOp {
 	return func(ctx context.Context, cl *client.Client, ws protocol.Workspace, stage func(state.ShipStage)) (state.ShipResult, error) {
 		if rebase {
 			stage(state.ShipStageRebase)
@@ -281,11 +281,11 @@ func shipStashOp(ctx context.Context, cl *client.Client, ws protocol.Workspace, 
 	return state.ShipResult{Stage: state.ShipStageStash}, err
 }
 
-// failedChecksPrompt asks the session to fix the change request's failed checks.
-func failedChecksPrompt(pr protocol.PullRequestInfo) string {
+// FailedChecksPrompt asks the session to fix the change request's failed checks.
+func FailedChecksPrompt(pr protocol.PullRequestInfo) string {
 	lines := []string{fmt.Sprintf("Please investigate and fix the failing CI checks on %s (%s):", protocol.ForgeItemLabel(pr.Forge, protocol.ForgeItemChangeRequest, pr.Number), pr.Title)}
 	for _, c := range pr.Checks {
-		if isFailedCheck(c) {
+		if IsFailedCheck(c) {
 			lines = append(lines, fmt.Sprintf("- %s (%s) %s", c.Name, c.Conclusion, c.URL))
 		}
 	}
@@ -415,7 +415,7 @@ func (g *GitOps) OpenCheckDetails(check protocol.CICheck) {
 	}()
 }
 
-func (g *GitOps) toggleTimeline() {
+func (g *GitOps) ToggleTimeline() {
 	next := !g.showTimeline.GetUntracked()
 	g.showTimeline.Set(next)
 	if !next {
@@ -442,8 +442,8 @@ func (g *GitOps) toggleTimeline() {
 	}()
 }
 
-// baseBranchSelect picks the branch the workspace compares and merges against (Paseo's workspace-base-branch-picker).
-func (g *GitOps) baseBranchSelect(cx *core.Scope) core.Node {
+// BaseBranchSelect picks the branch the workspace compares and merges against (Paseo's workspace-base-branch-picker).
+func (g *GitOps) BaseBranchSelect(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4},
@@ -473,8 +473,8 @@ func (g *GitOps) baseBranchSelect(cx *core.Scope) core.Node {
 	}
 }
 
-// mergeMenu is the split of Paseo's git actions: the session-driven Ship and Restack, PR merge methods, auto-merge, local merges with the base branch, branch rename and archive after merge.
-func (g *GitOps) mergeMenu(cx *core.Scope) core.Node {
+// MergeMenu is the split of Paseo's git actions: the session-driven Ship and Restack, PR merge methods, auto-merge, local merges with the base branch, branch rename and archive after merge.
+func (g *GitOps) MergeMenu(cx *core.Scope) core.Node {
 	noOpenPR := func() bool { return g.OpenPR() == nil }
 	autoMergeOn := func() bool { pr := g.OpenPR(); return pr != nil && pr.AutoMerge }
 	return motion.Menu{
@@ -513,8 +513,8 @@ func (g *GitOps) mergeMenu(cx *core.Scope) core.Node {
 	}
 }
 
-// renameForm edits the current branch name inline.
-func (g *GitOps) renameForm(cx *core.Scope) core.Node {
+// RenameForm edits the current branch name inline.
+func (g *GitOps) RenameForm(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	return motion.Reveal{
 		When: g.ShowRename.Get,
@@ -541,8 +541,8 @@ func (g *GitOps) renameForm(cx *core.Scope) core.Node {
 	}
 }
 
-// commitDiffPanel shows the selected commit's files beneath the graph.
-func (g *GitOps) commitDiffPanel(cx *core.Scope, selection *ui.Selection) core.Node {
+// CommitDiffPanel shows the selected commit's files beneath the graph.
+func (g *GitOps) CommitDiffPanel(cx *core.Scope, selection *ui.Selection) core.Node {
 	colors := ui.ColorsOf(cx)
 	return motion.Reveal{
 		When: func() bool { return g.commit.Get() != "" },
@@ -634,7 +634,7 @@ func (g *GitOps) commitDiffPanel(cx *core.Scope, selection *ui.Selection) core.N
 	}
 }
 
-func isFailedCheck(c protocol.CICheck) bool {
+func IsFailedCheck(c protocol.CICheck) bool {
 	switch c.Conclusion {
 	case "failure", "cancelled", "timed_out":
 		return true
@@ -642,8 +642,8 @@ func isFailedCheck(c protocol.CICheck) bool {
 	return false
 }
 
-// checkDetailsDialog shows a failed CI check's failed jobs with their log tails (Paseo's checkout.forge.get_check_details).
-func (g *GitOps) checkDetailsDialog(cx *core.Scope) core.Node {
+// CheckDetailsDialog shows a failed CI check's failed jobs with their log tails (Paseo's checkout.forge.get_check_details).
+func (g *GitOps) CheckDetailsDialog(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	details := func() *protocol.CheckDetails { return g.CheckDetails.Get() }
 	return motion.Dialog{
@@ -743,8 +743,8 @@ func (g *GitOps) checkDetailsDialog(cx *core.Scope) core.Node {
 	}
 }
 
-// timelineSection lists the pull request's reviews and comments (Paseo's pull_request_timeline).
-func (g *GitOps) timelineSection(cx *core.Scope) core.Node {
+// TimelineSection lists the pull request's reviews and comments (Paseo's pull_request_timeline).
+func (g *GitOps) TimelineSection(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	return motion.Reveal{
 		When: g.showTimeline.Get,

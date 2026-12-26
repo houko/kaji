@@ -37,7 +37,7 @@ type SessionConversation struct {
 	// held names the turns that stay unfolded once they end, as the reader left the end of the transcript.
 	held *core.Signal[heldTurns]
 	// reading is where the unread part begins.
-	reading *readingPlace
+	Reading *readingPlace
 	// rowRefs locate rendered rows so jumping to a prompt can reveal one; promptRefs are the user messages on screen, by sequence, for the outline rail to scroll to.
 	RowRefs    map[int64]*core.Ref
 	PromptRefs map[int64]*core.Ref
@@ -133,7 +133,7 @@ func NewSessionConversation(cx *core.Scope, app *state.AppState, sessionID func(
 		}
 		c.held.Set(held)
 	})
-	c.reading = newReadingPlace(cx, c)
+	c.Reading = newReadingPlace(cx, c)
 	var (
 		prevPrompts       []protocol.TimelineRow
 		prevPromptSession string
@@ -289,8 +289,8 @@ func (c *SessionConversation) JumpToPrompt(seq int64) {
 	}
 }
 
-// followPromptKeys goes to the previous or the next prompt when the keys for it are pressed while the conversation is the one of pane.
-func (c *SessionConversation) followPromptKeys(cx *core.Scope, pane string) {
+// FollowPromptKeys goes to the previous or the next prompt when the keys for it are pressed while the conversation is the one of pane.
+func (c *SessionConversation) FollowPromptKeys(cx *core.Scope, pane string) {
 	cx.Effect(func() {
 		if step := c.App.Shell.StepPrompt.Get(); step.Pane == pane && step.By != 0 {
 			cx.Untrack(func() {
@@ -524,67 +524,7 @@ func (c *SessionConversation) entryNode(cx *core.Scope, item func() chatview.Ent
 		}
 	}
 	entryKey := core.Untracked(cx, item).Key
-	return core.View{Ref: ref, Children: []core.Node{c.reading.lineAbove(cx, func() string { return entryKey }), node}}
-}
-
-// sessionQueueDrawer shows pending messages and lets the user reorder them without interrupting the active turn.
-func sessionQueueDrawer(cx *core.Scope, app *state.AppState, sessionID func() string) core.Node {
-	colors := ui.ColorsOf(cx)
-	return core.Show{
-		When: func() bool {
-			ag := app.Session(sessionID())
-			return ag != nil && len(ag.QueuedMessages) > 0
-		},
-		Then: func(cx *core.Scope) core.Node {
-			queued := func() []protocol.QueuedMessage {
-				if ag := app.Session(sessionID()); ag != nil {
-					return ag.QueuedMessages
-				}
-				return nil
-			}
-			return core.View{
-				TestID: "session-queue-drawer",
-				Style: core.Style{
-					Gap:        4,
-					Padding:    core.Symmetric(6, 16),
-					Borders:    core.Edges{Top: 1},
-					FlexShrink: core.NoShrink,
-				},
-				StyleFunc: func() core.Style {
-					return core.Style{Background: colors.Inset(), BorderColors: core.EdgeColors{Top: colors.Line()}}
-				},
-				Children: []core.Node{
-					core.View{
-						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6},
-						Children: []core.Node{
-							theme.Icon(lucide.ListOrdered, 13, colors.Muted),
-							theme.Textf(func() string {
-								if ag := app.Session(sessionID()); ag != nil {
-									return locales.ComposerQueuedCount(cx, len(ag.QueuedMessages))
-								}
-								return ""
-							}, 12, ui.Medium, colors.Muted),
-						},
-					},
-					core.Scroll{
-						Style: core.Style{MaxHeight: core.Pt(220)},
-						Children: []core.Node{
-							core.View{
-								Style: core.Style{Gap: 4},
-								Children: []core.Node{
-									core.EachFunc(queued, func(q protocol.QueuedMessage) string {
-										return app.ActiveHostID.Get() + ":" + sessionID() + ":" + q.ID
-									}, EqualQueuedMessage, func(cx *core.Scope, item func() protocol.QueuedMessage, index func() int) core.Node {
-										return queueRow(cx, app, sessionID, queued, item, index)
-									}),
-								},
-							},
-						},
-					},
-				},
-			}
-		},
-	}
+	return core.View{Ref: ref, Children: []core.Node{c.Reading.lineAbove(cx, func() string { return entryKey }), node}}
 }
 
 // composerPicture is the thumbnail of the picture att, or an icon until it is read and when it cannot be shown. With opens, pressing it opens the picture whole.
@@ -652,11 +592,11 @@ func ComposerAttachmentChip(cx *core.Scope, app *state.AppState, cwd string, att
 		}
 		return composerChipFrame(cx, testID, onRemove, composerPicture(cx, app, cwd, att, true), name)
 	}
-	return composerChip(cx, testID, icon, colors.Muted, label, onRemove)
+	return ComposerChip(cx, testID, icon, colors.Muted, label, onRemove)
 }
 
-// composerChip is a removable chip over a prompt editor, with actions before the button that removes it.
-func composerChip(cx *core.Scope, testID string, icon func() *core.SVG, tint func() core.Color, label string, onRemove func(), actions ...core.Node) core.Node {
+// ComposerChip is a removable chip over a prompt editor, with actions before the button that removes it.
+func ComposerChip(cx *core.Scope, testID string, icon func() *core.SVG, tint func() core.Color, label string, onRemove func(), actions ...core.Node) core.Node {
 	colors := ui.ColorsOf(cx)
 	return composerChipFrame(cx, testID, onRemove,
 		theme.Icon(icon, 11, tint),
@@ -702,42 +642,4 @@ func FocusJoinedDraft(cx *core.Scope, app *state.AppState, pane string, editor *
 			editor.SetSelection(end, end)
 		})
 	})
-}
-
-// uploadChips are the files that have not arrived in a draft: on their way, or failed with a button that tries again.
-func uploadChips(app *state.AppState, uploads func() []state.ComposerUpload) core.Node {
-	return core.Each(uploads, func(u state.ComposerUpload) string { return u.ID }, func(cx *core.Scope, item func() state.ComposerUpload, _ func() int) core.Node {
-		up := core.Untracked(cx, item)
-		remove := func() { app.Chat.CancelUpload(up.ID) }
-		return core.Show{When: func() bool { return item().Error != "" }, Then: func(cx *core.Scope) core.Node {
-			return composerChip(cx, "composer-upload-failed", lucide.TriangleAlert, ui.ColorsOf(cx).Danger, up.Name, remove, motion.IconButton{
-				TestID:    "composer-upload-retry",
-				Icon:      lucide.RotateCcw,
-				Size:      16,
-				LabelFunc: func() string { return locales.ComposerAttachmentRetry(cx) },
-				Tooltip:   func() string { return locales.ComposerAttachmentRetry(cx) + ": " + item().Error },
-				OnPress:   func() { app.Chat.RetryUpload(up.ID) },
-			})
-		}, Else: func(cx *core.Scope) core.Node {
-			return composerChip(cx, "composer-upload", lucide.Paperclip, ui.ColorsOf(cx).Muted, up.Name+"…", remove)
-		}}
-	})
-}
-
-func queueRecovery(cx *core.Scope, app *state.AppState, id func() string) core.Node {
-	key := func() string { return app.ActiveHostID.Get() + "/session:" + id() }
-	return core.Show{When: func() bool { return id() != "" && len(app.Chat.Recovered(key())) > 0 }, Then: func(cx *core.Scope) core.Node {
-		return motion.Action{TestID: "queue-recovered", Variant: ui.ButtonGhost, Size: ui.SizeSmall, Icon: lucide.Undo2, TextFunc: func() string {
-			rows := app.Chat.Recovered(key())
-			if len(rows) == 0 {
-				return ""
-			}
-			return locales.QueueRecovered(cx) + " · " + rows[0].Text
-		}, Disabled: func() bool {
-			if app.SplitSessionID.Get() == id() && app.SplitPane.Get() == state.PaneSessionChat {
-				return app.SplitDraft.Get() != "" || len(app.SplitAttachments.Get()) > 0
-			}
-			return app.ComposerDraft.Get() != "" || len(app.PendingAttachments.Get()) > 0
-		}, OnPress: func() { app.Chat.RestoreQueued(key(), 0) }}
-	}}
 }

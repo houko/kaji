@@ -25,9 +25,9 @@ func TestWorkspaceNoticesMostPressingFirst(t *testing.T) {
 		{"every notice", &protocol.Workspace{UntrustedSource: untrusted}, nil, running, mirror, []WorkspaceNotice{NoticeUntrusted, NoticeSetup, NoticeMirror}},
 		{"setup over mirror", &protocol.Workspace{}, nil, &protocol.WorkspaceSetupSnapshot{Status: protocol.SetupBlocked}, mirror, []WorkspaceNotice{NoticeSetup, NoticeMirror}},
 		// An archived workspace runs no setup; one whose worktree went says so rather than that it is archived.
-		{"archived", &protocol.Workspace{Archived: true}, nil, running, mirror, []WorkspaceNotice{NoticeMirror, noticeArchived}},
+		{"archived", &protocol.Workspace{Archived: true}, nil, running, mirror, []WorkspaceNotice{NoticeMirror, NoticeArchived}},
 		{"archived and removed", &protocol.Workspace{Archived: true, UntrustedSource: untrusted}, removed, running, nil, []WorkspaceNotice{NoticeUntrusted, NoticeRecovery}},
-		{"a missing workspace is no recovery", &protocol.Workspace{Archived: true}, &protocol.WorkspaceRecoveryState{Reason: "workspace_not_found"}, nil, nil, []WorkspaceNotice{noticeArchived}},
+		{"a missing workspace is no recovery", &protocol.Workspace{Archived: true}, &protocol.WorkspaceRecoveryState{Reason: "workspace_not_found"}, nil, nil, []WorkspaceNotice{NoticeArchived}},
 	}
 	for _, c := range cases {
 		if got := WorkspaceNotices(c.ws, c.rec, c.setup, c.mirror); !slices.Equal(got, c.want) {

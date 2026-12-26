@@ -123,8 +123,8 @@ func (p *BrowserProfiles) NameAction(cx *core.Scope) string {
 	return locales.ActionCreate(cx)
 }
 
-// menu chooses the profile of the shown tab. Its button stands beside the address, where the tabs name their profiles, or named on the start page, which has no tabs.
-func (p *BrowserProfiles) menu(cx *core.Scope, named bool) core.Node {
+// Menu chooses the profile of the shown tab. Its button stands beside the address, where the tabs name their profiles, or named on the start page, which has no tabs.
+func (p *BrowserProfiles) Menu(cx *core.Scope, named bool) core.Node {
 	colors := ui.ColorsOf(cx)
 	trigger := ui.Button{Icon: lucide.CircleUserRound, Variant: ui.ButtonGhost, Size: ui.SizeSmall, Side: 26, Tint: func() core.Color {
 		if p.Current() != "" {
@@ -163,8 +163,8 @@ func (p *BrowserProfiles) menu(cx *core.Scope, named bool) core.Node {
 	}}
 }
 
-// dialogs are the questions of the menu.
-func (p *BrowserProfiles) dialogs(cx *core.Scope) core.Node {
+// Dialogs are the questions of the menu.
+func (p *BrowserProfiles) Dialogs(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	closed := func(open bool, _ base.Reason) {
 		if !open {

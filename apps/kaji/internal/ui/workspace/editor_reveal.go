@@ -11,10 +11,10 @@ import (
 )
 
 // sourceEditor is the code editor of file, the active tab's, with a Quote button at the selection if quotes is set and the matches of find unless it is nil. When a content search match or a reference to a line opened the file (state.EditorReveal), it selects that place and scrolls it to the middle once the editor holds the file's text and has been laid out; otherwise the file is where it was left.
-func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, style core.Style, quotes bool, find *editorFind) core.Node {
+func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, style core.Style, quotes bool, find *EditorFind) core.Node {
 	ref := &editor.Ref{}
 	if find != nil {
-		ref = find.ref
+		ref = find.Ref
 	}
 	laidOut, placed := false, false
 	// The text of the next file can reach this editor before the next editor takes its place.
@@ -99,7 +99,7 @@ func sourceEditor(cx *core.Scope, app *state.AppState, file state.EditorFile, st
 
 // Utf16Len returns the UTF-16 code unit length of s without allocating.
 func Utf16Len(s string) int {
-	if isASCIIString(s) {
+	if IsASCIIString(s) {
 		return len(s)
 	}
 	n := 0

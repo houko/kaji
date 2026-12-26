@@ -58,13 +58,6 @@ func stationIcon(r companydata.StudioRoom, kind func() string, level func() int,
 	})
 }
 
-func StudioScreen(cx *core.Scope, app *state.AppState, leave func()) core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		app.ActiveHostID.Get()
-		return core.Untracked(cx, func() core.Node { return StudioGame(cx, app, nil, leave) })
-	})
-}
-
 // StudioGame is the company's office. With out it builds no scene: it fills out with what the phone's pages of the company read and do.
 func StudioGame(cx *core.Scope, app *state.AppState, out *orderui.PhoneStudio, leave func()) core.Node {
 	terminal := out != nil

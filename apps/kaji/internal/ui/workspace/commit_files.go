@@ -41,18 +41,18 @@ func (g *GitOps) commitFilesView(cx *core.Scope) core.Node {
 		}
 		return nil
 	}, nil)
-	hooks := diffStackHooks{
-		nav:      &diffNav{stack: &core.Ref{}, hunks: map[*diffFileHunks]bool{}},
-		scrolled: core.NewSignal(cx, false),
-		top:      &core.Ref{},
-		load:     g.loadCommitFile,
-		loading:  func(f protocol.CheckoutDiffFile) bool { return g.commitLoads.Get()[f.Path] },
+	hooks := DiffStackHooks{
+		Nav:      &DiffNav{Stack: &core.Ref{}, Hunks: map[*DiffFileHunks]bool{}},
+		Scrolled: core.NewSignal(cx, false),
+		Top:      &core.Ref{},
+		Load:     g.loadCommitFile,
+		Loading:  func(f protocol.CheckoutDiffFile) bool { return g.commitLoads.Get()[f.Path] },
 		commit:   newCommitStack(cx),
 	}
 	return core.View{
 		TestID:   "git-commit-diff-viewer",
 		Style:    core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
-		Children: []core.Node{diffKindsBar(cx, files.Get), diffFilesView(cx, g.app, files.Get, nil, diffNoteHooks{}, hooks)},
+		Children: []core.Node{DiffKindsBar(cx, files.Get), DiffFilesView(cx, g.app, files.Get, nil, DiffNoteHooks{}, hooks)},
 	}
 }
 

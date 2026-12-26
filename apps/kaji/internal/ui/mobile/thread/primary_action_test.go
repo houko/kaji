@@ -10,14 +10,14 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
-	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/workspace"
+	deskworkspace "github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop/workspace"
 	"github.com/yldm-ai/kaji/packages/client"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
 
 // TestHeaderLeavesTheRequestToItsCard has the header offer deliveries only: what the session waits for is answered in its card, which the shortcut selects without answering, and a running session is stopped from the composer unless that shows no Stop.
 func TestHeaderLeavesTheRequestToItsCard(t *testing.T) {
-	s, host := startLive(t, nil, workspace.DesktopHeader)
+	s, host := startLive(t, nil, deskworkspace.DesktopHeader)
 	app := s.state
 	app.CompactLayout.Set(false)
 	app.ActivePane.Set(state.PaneDiff)

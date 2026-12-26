@@ -333,7 +333,7 @@ func SettingsScreen(cx *core.Scope, app *state.AppState, fromMap bool) core.Node
 		Style:  core.Style{FlexGrow: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
 
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.Settings, func() string {
+			ScreenHeader(cx, app, lucide.Settings, func() string {
 				if phone.Get() && (pushed || pageOpen.Get()) {
 					return SettingsSectionViews[app.SettingsSection.Get()].Label(cx)
 				}
@@ -1633,8 +1633,8 @@ func shortcutRow(cx *core.Scope, app *state.AppState, id string, colors ui.Color
 
 // --- Shared screen chrome helpers ---
 
-// screenHeader is a page's header: the phone's in the compact layout and otherwise the desk's, whose ribbon already names the page.
-func screenHeader(cx *core.Scope, app *state.AppState, _ func() *core.SVG, title func() string, trailing core.Node) core.Node {
+// ScreenHeader is a page's header: the phone's in the compact layout and otherwise the desk's, whose ribbon already names the page.
+func ScreenHeader(cx *core.Scope, app *state.AppState, _ func() *core.SVG, title func() string, trailing core.Node) core.Node {
 	return core.Show{When: phoneLayout(cx, app).Get, Then: func(cx *core.Scope) core.Node {
 		return phone.PageHeader(cx, title, phone.Back(cx, app), trailing)
 	}, Else: func(cx *core.Scope) core.Node { return deskHeader(cx, app, trailing) }}

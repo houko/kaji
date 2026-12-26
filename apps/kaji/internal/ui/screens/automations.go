@@ -35,7 +35,7 @@ func AutomationsScreen(cx *core.Scope, app *state.AppState) core.Node {
 			app.AutomationsTab.Get()
 		})},
 		Children: []core.Node{
-			screenHeader(cx, app, lucide.Timer, func() string { return locales.NavAutomations(cx) }, nil),
+			ScreenHeader(cx, app, lucide.Timer, func() string { return locales.NavAutomations(cx) }, nil),
 			core.Show{
 				When: func() bool { return app.AutomationsTab.Get() == state.AutomationsWorkflows },
 				Then: func(cx *core.Scope) core.Node { return layout(cx, workflowsTab) },

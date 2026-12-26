@@ -159,8 +159,8 @@ func (s *shipOps) Restack(cx *core.Scope) {
 	})
 }
 
-// button is the git pane header's primary Ship action.
-func (s *shipOps) button(cx *core.Scope) core.Node {
+// Button is the git pane header's primary Ship action.
+func (s *shipOps) Button(cx *core.Scope) core.Node {
 	return motion.Action{
 		TestID:   "git-ship-btn",
 		TextFunc: func() string { return locales.GitShip(cx) },
@@ -186,8 +186,8 @@ func ShipTargetText(cx *core.Scope, t protocol.ShipTarget) string {
 	return locales.GitShipTargetCustom(cx, t.Prompt, t.Branch)
 }
 
-// dialog is the confirmation sheet: the target the session delivers to and the session that does it.
-func (s *shipOps) dialog(cx *core.Scope) core.Node {
+// Dialog is the confirmation sheet: the target the session delivers to and the session that does it.
+func (s *shipOps) Dialog(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	preview := func() protocol.WorkspaceShipResponse {
 		if p := s.Preview.Get(); p != nil {

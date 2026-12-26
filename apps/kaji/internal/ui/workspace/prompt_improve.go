@@ -38,7 +38,7 @@ func (p PromptImprovement) Back(cx *core.Scope) string {
 	return locales.ImprovePromptUndo(cx)
 }
 
-func (p PromptImprovement) line(cx *core.Scope) core.Node {
+func (p PromptImprovement) Line(cx *core.Scope) core.Node {
 	return core.Show{When: p.Shows, Then: func(cx *core.Scope) core.Node {
 		muted := ui.ColorsOf(cx).Muted
 		return core.View{TestID: "prompt-improvement", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Edges{Top: 4, Right: 4, Bottom: 4, Left: 10}}, Children: []core.Node{

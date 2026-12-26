@@ -41,7 +41,7 @@ func TestPromptKeysGoThroughTheConversation(t *testing.T) {
 		app.Sessions.Set([]protocol.SessionSnapshot{{ID: "a", WorkspaceID: "ws", Status: protocol.SessionStatusIdle}})
 		_ = app.Chat.Display.Set(string(chatview.DisplayFull))
 		conversation := NewSessionConversation(cx, app, app.SelectedSessionID.Get, chat.NewConversationState(cx))
-		conversation.followPromptKeys(cx, state.ChatPaneMain)
+		conversation.FollowPromptKeys(cx, state.ChatPaneMain)
 		return core.View{Style: core.Style{Height: core.Pt(500)}, Children: []core.Node{
 			shortcuts.Bindings(app, func(id string) bool {
 				action, _ := state.ShortcutActionByID(id)

@@ -56,7 +56,7 @@ func EqualQueuedMessage(a, b protocol.QueuedMessage) bool {
 		reviewdata.EqualPtr(a.TurnStallMinutes, b.TurnStallMinutes)
 }
 
-func equalLaterMessage(a, b protocol.LaterMessage) bool {
+func EqualLaterMessage(a, b protocol.LaterMessage) bool {
 	return a.ID == b.ID && a.Text == b.Text && slices.Equal(a.Attachments, b.Attachments) && a.SendAt.Equal(b.SendAt) && a.CreatedAt.Equal(b.CreatedAt) && a.Error == b.Error
 }
 
@@ -234,7 +234,7 @@ func EqualSessionSnapshot(a, b protocol.SessionSnapshot) bool {
 		slices.EqualFunc(a.PendingPermissions, b.PendingPermissions, EqualPermissionRequest) &&
 		slices.EqualFunc(a.PendingQuestions, b.PendingQuestions, EqualQuestionRequest) &&
 		slices.EqualFunc(a.QueuedMessages, b.QueuedMessages, EqualQueuedMessage) &&
-		slices.EqualFunc(a.LaterMessages, b.LaterMessages, equalLaterMessage) &&
+		slices.EqualFunc(a.LaterMessages, b.LaterMessages, EqualLaterMessage) &&
 		maps.Equal(a.Labels, b.Labels) &&
 		reviewdata.EqualAnyMap(a.ProviderOptions, b.ProviderOptions) &&
 		a.Epoch == b.Epoch &&
@@ -300,13 +300,6 @@ func EqualTerminalInfo(a, b protocol.TerminalInfo) bool {
 		a.CommandRunning == b.CommandRunning &&
 		a.ProfileID == b.ProfileID &&
 		a.Named == b.Named
-}
-
-func equalTerminalTab(a, b state.TerminalTab) bool {
-	return a.ID == b.ID &&
-		a.Active == b.Active &&
-		a.Title == b.Title &&
-		slices.EqualFunc(a.Terminals, b.Terminals, EqualTerminalInfo)
 }
 
 func EqualOutboxEntry(a, b state.OutboxEntry) bool {

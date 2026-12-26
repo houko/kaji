@@ -46,7 +46,7 @@ func homeProjectMenu(cx *core.Scope, app *state.AppState) core.Node {
 		motion.Button{TestID: "home-project", LabelFunc: current,
 			Style:    core.Style{FlexShrink: core.Shrink(1), MinWidth: core.Pt(0), MaxWidth: core.Pct(100), CornerRadius: 6},
 			OnPress:  func(core.PressEvent) { open.Set(true) },
-			Children: []core.Node{homeChip(cx, "home-project-face", lucide.FolderOpen, current)}},
+			Children: []core.Node{HomeChip(cx, "home-project-face", lucide.FolderOpen, current)}},
 		motion.Dialog{TestID: "home-project-picker", Open: open.Get,
 			OnOpenChange: func(v bool, _ base.Reason) {
 				if !v {
@@ -242,7 +242,7 @@ func homeBranchPicker(cx *core.Scope, app *state.AppState) core.Node {
 				motion.Button{TestID: "home-branch", LabelFunc: func() string { return locales.GitBaseBranch(cx) + " " + h.BaseBranch() },
 					Style:    core.Style{MinWidth: core.Pt(0), MaxWidth: core.Pct(100), FlexShrink: core.Shrink(1)},
 					OnPress:  func(core.PressEvent) { open.Set(true) },
-					Children: []core.Node{homeChip(cx, "home-branch-face", lucide.GitBranch, func() string { return companydata.NonEmptyStr(h.BaseBranch(), locales.HomeBranchDefault(cx)) })}},
+					Children: []core.Node{HomeChip(cx, "home-branch-face", lucide.GitBranch, func() string { return companydata.NonEmptyStr(h.BaseBranch(), locales.HomeBranchDefault(cx)) })}},
 				motion.Dialog{TestID: "home-branch-picker", Open: open.Get, OnOpenChange: func(o bool, _ base.Reason) { open.Set(o) },
 					TitleFunc: func() string { return locales.GitBaseBranch(cx) + " · " + p.name },
 					Children:  []core.Node{core.Show{When: open.Get, Then: func(cx *core.Scope) core.Node { return branchChoices(cx, h, p.base, choose) }}},

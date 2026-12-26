@@ -117,8 +117,8 @@ func (c *browserConsole) Errors() []state.BrowserConsoleEntry {
 	return out
 }
 
-// errorCount is how many errors the shown page has had, known while the console is closed too.
-func (c *browserConsole) errorCount() int { return c.app.Browser.Console.Get()[c.activeID()].Errors() }
+// ErrorCount is how many errors the shown page has had, known while the console is closed too.
+func (c *browserConsole) ErrorCount() int { return c.app.Browser.Console.Get()[c.activeID()].Errors() }
 
 func (c *browserConsole) Quote(entries []state.BrowserConsoleEntry) {
 	c.app.Browser.QuoteConsole(c.activeID(), entries)
@@ -126,7 +126,7 @@ func (c *browserConsole) Quote(entries []state.BrowserConsoleEntry) {
 
 // title names the console and says how many errors the page has.
 func (c *browserConsole) Title(cx *core.Scope) string {
-	if n := c.errorCount(); n > 0 {
+	if n := c.ErrorCount(); n > 0 {
 		return locales.BrowserConsoleErrors(cx, n)
 	}
 	return locales.BrowserDevtoolsTitle(cx)
@@ -204,8 +204,8 @@ func ConsoleWords(lines []ConsoleLine) string {
 	return b.String()
 }
 
-// list shows the lines, the last one in view as they come, with a button on each one of the page that quotes it to the session.
-func (c *browserConsole) list(cx *core.Scope) core.Node {
+// List shows the lines, the last one in view as they come, with a button on each one of the page that quotes it to the session.
+func (c *browserConsole) List(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	scroll := &core.Ref{}
 	cx.Effect(func() {

@@ -35,8 +35,8 @@ func newReadingPlace(cx *core.Scope, c *SessionConversation) *readingPlace {
 	return r
 }
 
-// follow notes what the user reads at place, the main chat or the split, while shown holds: opening the conversation places the line, and being at its end reads it. The line stays until the conversation opens again with something new, or another session's does.
-func (r *readingPlace) follow(cx *core.Scope, place string, shown func() bool) {
+// Follow notes what the user reads at place, the main chat or the split, while shown holds: opening the conversation places the line, and being at its end reads it. The line stays until the conversation opens again with something new, or another session's does.
+func (r *readingPlace) Follow(cx *core.Scope, place string, shown func() bool) {
 	c, app := r.conv, r.conv.App
 	open := false
 	host, session := "", ""

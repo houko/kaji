@@ -9,6 +9,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/state"
+	deskscreens "github.com/yldm-ai/kaji/apps/kaji/internal/ui/desktop/screens"
 	"github.com/yldm-ai/kaji/apps/kaji/internal/ui/screens"
 	"github.com/yldm-ai/kaji/packages/protocol"
 )
@@ -47,7 +48,7 @@ func TestBotPageSaysThatItsTurnWasCutShort(t *testing.T) {
 				s.Sessions.Set([]protocol.SessionSnapshot{controlTalk("a", 10)})
 				s.TimelineSignal("agent-a").Set(rows)
 				if !c.phone {
-					return screens.BotHomeTab(cx, s)
+					return deskscreens.BotHomeTab(cx, s)
 				}
 				s.CompactLayout.Set(true)
 				return botPhoneHome(cx, s, func() protocol.Bot { return bot }, screens.BotsConfirms{NewChat: core.NewSignal(cx, false)})
@@ -81,7 +82,7 @@ func TestCutTurnIsExplainedInTheUsersLanguage(t *testing.T) {
 			contact := workContact{workTeam: workTeam{app: s}, row: func() state.ControlRow {
 				return state.ControlRow{Workspace: home.Workspace, Kind: state.AttentionFailed, Session: a}
 			}}
-			return core.View{Children: []core.Node{screens.HomeLastTurn(cx, func() state.HomeRow { return home }), contact.current(cx)}}
+			return core.View{Children: []core.Node{deskscreens.HomeLastTurn(cx, func() state.HomeRow { return home }), contact.current(cx)}}
 		}, nsgotest.Environment(core.Environment{Locale: "ja"}))
 		for _, id := range []string{"home-last-turn", "phone-contact-chat"} {
 			if !app.Exists("id:" + id + " >> text:" + want) {

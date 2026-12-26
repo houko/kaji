@@ -133,28 +133,6 @@ func AutoReviewNote(cx *core.Scope, r *protocol.AutoReview) string {
 	return r.Reason
 }
 
-// autoReviewNoteRow is the note line of a permission card auto mode handed to the user; it renders nothing for other requests.
-func autoReviewNoteRow(cx *core.Scope, r *protocol.AutoReview) core.Node {
-	colors := ui.ColorsOf(cx)
-	return core.Show{
-		When: func() bool { return AutoReviewNote(cx, r) != "" },
-		Then: func(cx *core.Scope) core.Node {
-			return core.View{
-				TestID: "perm-auto-review-note",
-				Style:  core.Style{Direction: core.Row, AlignItems: core.AlignStart, Gap: 6},
-				Children: []core.Node{
-					theme.Icon(lucide.ShieldQuestionMark, 13, colors.Muted),
-					core.Text{
-						ContentFunc: func() string { return AutoReviewNote(cx, r) },
-						Style:       core.Style{FontSize: 12, FlexShrink: core.Shrink(1)},
-						StyleFunc:   theme.Colored(colors.Muted),
-					},
-				},
-			}
-		},
-	}
-}
-
 // modeDescription is the localized description of Kaji's generic permission modes, or the provider's own description for its native modes.
 func modeDescription(cx *core.Scope, m protocol.SessionMode) string {
 	switch m.ID {
