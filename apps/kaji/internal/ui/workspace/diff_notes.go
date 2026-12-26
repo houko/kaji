@@ -319,8 +319,57 @@ const (
 	reviewCommentColumnMinPane = 880
 )
 
+// Under the diff the open comments take reviewCommentsShare of the height, and at least reviewCommentsMinHeight. A pane that would leave the diff less than reviewDiffMinHeight folds them.
+const (
+	reviewCommentsShare     = 0.4
+	reviewCommentsMinHeight = 160
+	reviewDiffMinHeight     = 200
+)
+
+// reviewCommentsRoom decides how much of the comments the pane shows (all tracked).
+type reviewCommentsRoom struct {
+	app    *state.AppState
+	beside func() bool
+	height func() core.Points
+}
+
+// folds reports whether the header folds the list: only under the diff, and only when there is one.
+func (r reviewCommentsRoom) folds() bool {
+	return !r.beside() && len(r.app.ReviewNotes.Listed()) > 0
+}
+
+// lists reports whether the list shows. The header counts the comments, so an empty list has nothing to add under the diff.
+func (r reviewCommentsRoom) lists() bool {
+	if r.beside() {
+		return true
+	}
+	if !r.folds() {
+		return false
+	}
+	switch r.app.ReviewNotes.Fold.Get() {
+	case state.ReviewCommentsOpen:
+		return true
+	case state.ReviewCommentsFolded:
+		return false
+	}
+	return r.height()*(1-reviewCommentsShare) >= reviewDiffMinHeight
+}
+
+// sends reports whether the buttons that send the comments show: with the list, and folded while there is something to send or their menu is open.
+func (r reviewCommentsRoom) sends() bool {
+	return r.lists() || len(r.app.ReviewNotes.Sendable()) > 0 || r.app.ReviewNotes.SendMenuOpen.Get()
+}
+
+func (r reviewCommentsRoom) toggle() {
+	fold := state.ReviewCommentsOpen
+	if core.Untracked(r.app.Scope, r.lists) {
+		fold = state.ReviewCommentsFolded
+	}
+	r.app.ReviewNotes.Fold.Set(fold)
+}
+
 // reviewCommentColumn is the Review pane's comment column (wireframe §6): the workspace's Kaji notes (●) and its pull request's review threads (◆) in one list by file and line, filtered to all, the local notes or the PR's. Each comment opens its file and can be quoted into the composer; a thread can be replied to, resolved and handed to the session. The footer sends the open comments to the session on screen, or through "Send to…" to another session, a new one, or the pull request as a review.
-func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path string)) core.Node {
+func reviewCommentColumn(cx *core.Scope, app *state.AppState, room reviewCommentsRoom, reveal func(path string)) core.Node {
 	colors := ui.ColorsOf(cx)
 	notes := app.ReviewNotes
 	confirmClear := core.NewSignal(cx, false)
@@ -334,10 +383,13 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 	})
 	filterButton := func(f state.ReviewCommentFilter, text string) core.Node {
 		return motion.ToggleButton{
-			TestID:   "review-comments-filter-" + string(f),
-			Text:     text,
-			On:       func() bool { return notes.Filter.Get() == f },
-			OnChange: func(bool) { notes.Filter.Set(f) },
+			TestID: "review-comments-filter-" + string(f),
+			Text:   text,
+			On:     func() bool { return notes.Filter.Get() == f },
+			OnChange: func(bool) {
+				notes.Filter.Set(f)
+				notes.Fold.Set(state.ReviewCommentsOpen)
+			},
 		}
 	}
 	targetName := func() string {
@@ -350,13 +402,36 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 		return ""
 	}
 
+	count := func() string { return locales.DiffComments(cx, len(notes.Listed())) }
 	header := core.View{
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(6, 10), Borders: core.Edges{Bottom: 1}, FlexShrink: core.NoShrink, Wrap: core.Wrap},
 		StyleFunc: func() core.Style {
 			return core.Style{BorderColors: core.EdgeColors{Bottom: colors.Line()}}
 		},
 		Children: []core.Node{
-			theme.Textf(func() string { return locales.DiffComments(cx, len(notes.Listed())) }, 12, ui.Semibold, colors.Text),
+			core.Show{
+				When: room.folds,
+				Then: func(cx *core.Scope) core.Node {
+					return motion.Button{
+						TestID:    "review-comments-fold",
+						LabelFunc: count,
+						Expanded:  room.lists,
+						OnPress:   func(core.PressEvent) { room.toggle() },
+						Style:     core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Padding: core.Symmetric(2, 4), CornerRadius: 6},
+						StyleFunc: func() core.Style { return core.Style{Hover: &core.Style{Background: colors.Hover()}} },
+						Children: []core.Node{
+							theme.IconOf(func() *core.SVG {
+								if room.lists() {
+									return lucide.ChevronDown()
+								}
+								return lucide.ChevronRight()
+							}, 14, colors.Muted),
+							theme.Textf(count, 12, ui.Semibold, colors.Text),
+						},
+					}
+				},
+				Else: func(*core.Scope) core.Node { return theme.Textf(count, 12, ui.Semibold, colors.Text) },
+			},
 			core.View{Style: core.Style{FlexGrow: 1}},
 			ui.ToggleGroup{
 				TestID: "review-comments-filter",
@@ -539,8 +614,8 @@ func reviewCommentColumn(cx *core.Scope, app *state.AppState, reveal func(path s
 		Children: []core.Node{
 			header,
 			status,
-			list,
-			footer,
+			core.Show{When: room.lists, Then: func(*core.Scope) core.Node { return list }},
+			core.Show{When: room.sends, Then: func(*core.Scope) core.Node { return footer }},
 			motion.AlertDialog{
 				TestID:    "review-notes-clear-dialog",
 				Open:      confirmClear.Get,

@@ -4,6 +4,7 @@ package gitops
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -99,6 +100,25 @@ func DurableDiffNotesVisualAcceptance(t *testing.T) {
 	app := startDiffNotesApp(t, d)
 	openDiffNotesWorkspace(app, wsID)
 
+	// In this short window the comments leave the diff its room: without any they are one line, and later that line folds them.
+	diffKeepsItsRoom := func(comments int) {
+		t.Helper()
+		app.Settle()
+		app.WaitFor(fmt.Sprintf("id:review-comments >> text:/^%d comment/", comments), 5*time.Second)
+		if app.Exists("id:review-comments-list") {
+			t.Errorf("the list of %d comments takes the room of the diff", comments)
+		}
+		if h := app.Find("id:diff-file-stack").Bounds().Size.Height; h < 160 {
+			t.Errorf("the diff is %.0f high beside %d comments", h, comments)
+		}
+		pane, part := app.Find("id:pane-diff").Bounds(), app.Find("id:review-comments").Bounds()
+		if part.Origin.Y+part.Size.Height > pane.Origin.Y+pane.Size.Height+.5 {
+			t.Errorf("the comments run past the pane: %v in %v", part, pane)
+		}
+	}
+	diffKeepsItsRoom(0)
+	app.Screenshot("durable-diff-notes/no-comments")
+
 	// 'c' opens the note composer on the selected file's first line.
 	app.Key("c")
 	app.WaitFor("id:diff-comment-input", 3*time.Second)
@@ -146,7 +166,14 @@ func DurableDiffNotesVisualAcceptance(t *testing.T) {
 	app.Settle()
 	app.Screenshot("durable-diff-notes/note-cards")
 
-	// The comment column lists both, by line.
+	// The line of the comments unfolds the list of both, by line, and folds it again.
+	diffKeepsItsRoom(2)
+	app.Screenshot("durable-diff-notes/folded")
+	app.Press("id:review-comments-fold")
+	app.WaitFor("id:review-comments >> id:review-comment-"+second.ID, 3*time.Second)
+	app.Press("id:review-comments-fold")
+	app.WaitForGone("id:review-comments-list", 3*time.Second)
+	app.Press("id:review-comments-fold")
 	app.WaitFor("id:review-comments >> id:review-comment-"+second.ID, 3*time.Second)
 	app.Settle()
 	app.Screenshot("durable-diff-notes/notes-list")
