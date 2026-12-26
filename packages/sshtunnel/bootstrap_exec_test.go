@@ -62,6 +62,7 @@ func setupFakeSSH(t *testing.T) (home, kaji string) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	home = t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("KAJI_HOME", "")
 	kaji = filepath.Join(t.TempDir(), "kaji")
 	if err := os.WriteFile(kaji, []byte(fakeKaji), 0o755); err != nil {
 		t.Fatal(err)

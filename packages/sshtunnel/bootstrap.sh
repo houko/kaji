@@ -142,7 +142,8 @@ install_binary() {
 
 download() {
 	if command -v curl >/dev/null 2>&1; then
-		curl -fsSL --retry 2 -o "$2" "$1"
+		# With --retry, curl 8.14 of macOS ends with status 0 when the server refuses.
+		curl -fsSL --retry 2 -o "$2" "$1" && [ -s "$2" ]
 	else
 		wget -q -O "$2" "$1"
 	fi
