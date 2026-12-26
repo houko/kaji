@@ -5183,6 +5183,10 @@ composerPasteAttached:
   message: "大段粘贴已作为 {name} 附加"
 quickReplies:
   message: "快捷回复"
+quickRepliesEdit:
+  message: "编辑快捷回复…"
+quickRepliesHint:
+  message: "每行一条。留空则使用内置的回复。"
 quickReplyContinue:
   message: "继续"
 quickReplyGoAhead:

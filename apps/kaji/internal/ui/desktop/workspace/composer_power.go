@@ -120,12 +120,12 @@ func composerSendMenu(cx *core.Scope, app *state.AppState) core.Node {
 	}
 }
 
-// composerQuickReplyItems brings Alma's frequent one-line follow-ups to the desktop composer. Inserting a phrase keeps it editable so the user can add context before sending, instead of silently dispatching a message.
+// composerQuickReplyItems lists the user's quick replies and leads to where they are edited. Inserting a phrase keeps it editable so the user can add context before sending, instead of silently dispatching a message.
 func composerQuickReplyItems(cx *core.Scope, app *state.AppState, closeMenu func()) core.Node {
 	return core.Group{
 		ui.MenuSeparator{},
 		ui.MenuLabel{Text: locales.QuickReplies(cx)},
-		core.Each(func() []string { return state.QuickReplies(locales.For(cx)) }, func(reply string) string { return reply },
+		core.Each(func() []string { return app.QuickReplies(locales.For(cx)) }, func(reply string) string { return reply },
 			func(cx *core.Scope, item func() string, _ func() int) core.Node {
 				return motion.MenuItem{
 					TestID:   "composer-quick-reply-" + item(),
@@ -144,6 +144,17 @@ func composerQuickReplyItems(cx *core.Scope, app *state.AppState, closeMenu func
 					},
 				}
 			}),
+		core.Show{When: app.CanEditQuickReplies, Then: func(cx *core.Scope) core.Node {
+			return motion.MenuItem{
+				TestID:   "composer-quick-replies-edit",
+				Icon:     lucide.Pencil,
+				TextFunc: func() string { return locales.QuickRepliesEdit(cx) },
+				OnSelect: func() {
+					closeMenu()
+					app.OpenSetting("prompts.quick-replies")
+				},
+			}
+		}},
 	}
 }
 
