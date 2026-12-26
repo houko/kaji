@@ -3896,6 +3896,9 @@ func (s *AppState) applyStreamEvent(ev protocol.SessionStreamEvent) {
 		s.noteLiveTimelineRowDelta(*ev.Row, rowIdx, rows)
 	}
 	s.voiceTurnEnded(ev)
+	if h := s.turnHaptic(ev); h != 0 {
+		s.Scope.PlayHaptic(h)
+	}
 	if ev.Type == protocol.StreamTurnCompleted {
 		if ws := s.SelectedWorkspace(); ws != nil {
 			s.RefreshWorkspaceSurface(ws.ID, ws.Cwd, ws.BaseBranch)

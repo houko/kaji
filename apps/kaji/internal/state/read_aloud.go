@@ -92,7 +92,7 @@ func (s *AppState) sayParts(ctx context.Context, parts []string, language string
 		s.endReading(ctx, nil)
 		return
 	}
-	err := s.Scope.Speak(parts[0], core.Voice{Lang: language}, func(stopped bool, err error) {
+	said := func(stopped bool, err error) {
 		switch {
 		case err != nil:
 			s.endReading(ctx, err)
@@ -102,10 +102,13 @@ func (s *AppState) sayParts(ctx context.Context, parts []string, language string
 		default:
 			s.sayParts(ctx, parts[1:], language)
 		}
-	})
-	if err != nil {
-		s.endReading(ctx, err)
 	}
+	// The app's own scope speaks: the button that was pressed goes away, and would take the voice with it.
+	s.Scope.Run(func() {
+		if err := s.Scope.Speak(parts[0], core.Voice{Lang: language}, said); err != nil {
+			s.endReading(ctx, err)
+		}
+	})
 }
 
 // spokenPart is one part of a text as sound, or why there is none.

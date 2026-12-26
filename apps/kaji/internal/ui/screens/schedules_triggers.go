@@ -29,6 +29,10 @@ type triggerForm struct {
 	prChange       *core.Signal[string]
 	endpoint       *core.Signal[*protocol.WebhookEndpoint]
 	secret         *core.Signal[string]
+	// senderSecret is the secret a sender made (protocol.WebhookSenderSecret), which saving the dialog stores.
+	senderSecret *core.Signal[string]
+	deliveries   *core.Signal[[]protocol.HookDelivery]
+	testing      *core.Signal[bool]
 	// endpointWanted is the endpoint the dialog last asked for, so a reply that arrives after the dialog moved to another schedule is dropped.
 	endpointWanted string
 }
@@ -42,6 +46,9 @@ func newTriggerForm(cx *core.Scope) triggerForm {
 		prChange:       core.NewSignal(cx, protocol.PRChangeAny),
 		endpoint:       core.NewSignal[*protocol.WebhookEndpoint](cx, nil),
 		secret:         core.NewSignal(cx, ""),
+		senderSecret:   core.NewSignal(cx, ""),
+		deliveries:     core.NewSignalFunc(cx, []protocol.HookDelivery(nil), nil),
+		testing:        core.NewSignal(cx, false),
 	}
 }
 
@@ -53,6 +60,8 @@ func (f *triggerForm) resetTriggers() {
 	f.prChange.Set(protocol.PRChangeAny)
 	f.endpoint.Set(nil)
 	f.secret.Set("")
+	f.senderSecret.Set("")
+	f.deliveries.Set(nil)
 	f.endpointWanted = ""
 }
 
@@ -101,13 +110,21 @@ func (f *triggerForm) applyTriggers(sc *protocol.Schedule, maxRunsLabel string) 
 	return nil
 }
 
-// triggerRowKeys are the trigger rows the dialog shows: the webhook switch with, once on, its filters, limit, address and secret, then the pull request and, once given, which of its changes starts a run.
-func (f *triggerForm) triggerRowKeys(editing bool) []string {
+// triggerRowKeys are the trigger rows the dialog shows: the webhook switch with, once on, its filters, limit, address, secret and deliveries, then the pull request and, once given, which of its changes starts a run. log says whether the host keeps deliveries.
+func (f *triggerForm) triggerRowKeys(editing, log bool) []string {
 	keys := []string{"webhook"}
-	if f.webhook.Get() != "" {
+	if preset := f.webhook.Get(); preset != "" {
 		keys = append(keys, "webhookEvents", "webhookMaxRuns")
 		if editing {
-			keys = append(keys, "webhookURL", "webhookSecret")
+			keys = append(keys, "webhookURL")
+		}
+		if protocol.WebhookSenderSecret(preset) {
+			keys = append(keys, "webhookSenderSecret")
+		} else if editing {
+			keys = append(keys, "webhookSecret")
+		}
+		if editing && log {
+			keys = append(keys, "webhookDeliveries")
 		}
 	}
 	keys = append(keys, "prURL")
@@ -215,6 +232,9 @@ func (f *triggerForm) triggerRows(app *state.AppState) map[string]func(cx *core.
 					OptionsFunc: func() []ui.Option[string] {
 						out := []ui.Option[string]{{Value: "", LabelFunc: func() string { return locales.SchedulesWebhookOff(cx) }}}
 						for _, p := range protocol.WebhookPresets {
+							if protocol.WebhookSenderSecret(p) && !app.ServerInfo.Get().Features.WebhookLog {
+								continue
+							}
 							out = append(out, ui.Option[string]{Value: p, Label: protocol.WebhookPresetLabel(p)})
 						}
 						return out
@@ -255,6 +275,25 @@ func (f *triggerForm) triggerRows(app *state.AppState) map[string]func(cx *core.
 				Control: copyButton(cx, app, "sched-webhook-url-copy", func() string { return endpointURL() }),
 			}
 		},
+		"webhookSenderSecret": func(cx *core.Scope) core.Node {
+			return motion.FormRow{
+				TitleFunc: func() string { return locales.SchedulesWebhookSecret(cx) },
+				DetailFunc: func() string {
+					return locales.SchedulesWebhookSenderSecret(cx, protocol.WebhookPresetLabel(f.webhook.Get()))
+				},
+				Control: formControl(motion.Input{
+					TestID: "sched-webhook-sender-secret", Value: f.senderSecret.Get, OnChange: f.senderSecret.Set, Masked: true, NoAutoCorrect: true,
+					PlaceholderFunc: func() string {
+						if ep := f.endpoint.Get(); ep != nil && ep.Preset == f.webhook.Get() && ep.SecretRevealed {
+							return locales.SchedulesWebhookSecretStored(cx)
+						}
+						return ""
+					},
+					LabelFunc: func() string { return locales.SchedulesWebhookSecret(cx) },
+				}),
+			}
+		},
+		"webhookDeliveries": f.deliveriesRow(app),
 		"webhookSecret": func(cx *core.Scope) core.Node {
 			return motion.FormRow{
 				TitleFunc: func() string { return locales.SchedulesWebhookSecret(cx) },
